@@ -13,7 +13,6 @@ use std::sync::{
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use crate::confined::Confined;
 mod heavy;
 mod listen;
 pub(crate) use heavy::patience;
@@ -418,7 +417,7 @@ pub(crate) fn ask(script: &str, command: impl FnOnce(&str) -> Command, limit: Du
     watch_signals();
     let tool = tool_name(Path::new(command.get_program()));
     let slot = admit(&tool, false, 0);
-    let mut child = match start(&mut command, None, slot) {
+    let mut child = match start(&mut command, slot) {
         Ok(child) => child,
         Err(error) if error.kind() == ErrorKind::NotFound => return Outcome::Missing,
         Err(error) => return Outcome::Failed(error.to_string()),
@@ -537,51 +536,6 @@ pub(crate) fn private_temp_folder() -> std::io::Result<tempfile::TempDir> {
     tempfile::tempdir()
 }
 
-#[cfg(target_os = "linux")]
-static SCRATCH: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
-
-#[cfg(target_os = "linux")]
-pub(crate) fn scratch() -> Vec<PathBuf> {
-    let folders = SCRATCH.lock().unwrap_or_else(PoisonError::into_inner);
-    folders.iter().cloned().collect()
-}
-
-#[cfg(not(target_os = "linux"))]
-pub(crate) const fn scratch() -> Vec<PathBuf> {
-    Vec::new()
-}
-
-#[cfg(target_os = "linux")]
-pub(crate) struct Scratch(tempfile::TempDir);
-
-#[cfg(target_os = "linux")]
-impl Scratch {
-    pub(crate) fn new() -> std::io::Result<Self> {
-        watch_signals();
-        let mut folders = SCRATCH.lock().unwrap_or_else(PoisonError::into_inner);
-        if rasp_ends() {
-            drop(folders);
-            crate::crash::stay_here();
-        }
-        let folder = private_temp_folder()?;
-        _ = folders.insert(folder.path().to_path_buf());
-        drop(folders);
-        Ok(Self(folder))
-    }
-
-    pub(crate) fn path(&self) -> &Path {
-        self.0.path()
-    }
-}
-
-#[cfg(target_os = "linux")]
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let mut folders = SCRATCH.lock().unwrap_or_else(PoisonError::into_inner);
-        drop(std::fs::remove_dir_all(self.0.path()));
-        _ = folders.remove(self.0.path());
-    }
-}
 static BUILDING: Mutex<Option<u32>> = Mutex::new(None);
 
 static ENDING: AtomicBool = AtomicBool::new(false);
@@ -956,19 +910,6 @@ impl Limits {
         .into()
     }
 
-    pub(crate) fn times(self, factor: u32) -> Option<Duration> {
-        self.time.map(|time| time.saturating_mul(factor))
-    }
-
-    pub(crate) fn within(self, left: Option<Duration>) -> Self {
-        Self {
-            time: self
-                .time
-                .map(|time| left.map_or(time, |left| time.min(left))),
-            ..self
-        }
-    }
-
     pub(crate) fn timed_out(self, program: &Path) -> anyhow::Error {
         Stopped {
             tool: tool_name(program),
@@ -1093,14 +1034,6 @@ pub(crate) fn output(
     stdin: Option<&str>,
     limits: Limits,
 ) -> anyhow::Result<Output> {
-    timed_output(command, stdin, limits).0
-}
-
-pub(crate) fn timed_output(
-    command: &mut Command,
-    stdin: Option<&str>,
-    limits: Limits,
-) -> (anyhow::Result<Output>, Duration) {
     _ = command
         .stdin(if stdin.is_some() {
             Stdio::piped()
@@ -1109,25 +1042,14 @@ pub(crate) fn timed_output(
         })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    run_within(command, stdin, None, limits)
-}
-
-#[cfg(target_os = "linux")]
-pub(crate) fn output_confined(
-    command: &mut Command,
-    confined: &Confined,
-    limits: Limits,
-) -> anyhow::Result<Output> {
-    _ = command.stdout(Stdio::piped()).stderr(Stdio::piped());
-    run_within(command, None, Some(confined), limits).0
+    run_within(command, stdin, limits)
 }
 
 fn run_within(
     command: &mut Command,
     stdin: Option<&str>,
-    confined: Option<&Confined>,
     limits: Limits,
-) -> (anyhow::Result<Output>, Duration) {
+) -> anyhow::Result<Output> {
     crate::tools::cache_home::give(command);
     watch_signals();
     let tool = tool_name(Path::new(command.get_program()));
@@ -1135,47 +1057,29 @@ fn run_within(
     loop {
         let slot = admit(&tool, stdin.is_some(), needed);
         let timer = crate::timings::Timer::start();
-        let started = Instant::now();
-        let attempted = attempt(command, stdin, confined, limits, slot, &tool);
-        let running = started.elapsed();
         let Attempted {
             ended,
-            busy,
             stdout,
             stderr,
-        } = match attempted {
-            Ok(attempted) => attempted,
-            Err(error) => return (Err(error.into()), running),
-        };
+        } = attempt(command, stdin, limits, slot, &tool)?;
         timer.tool(&tool, command);
-        let (result, spent) = match ended {
-            Ok(status) => {
-                let output = Output {
-                    status,
-                    stdout,
-                    stderr,
-                };
-                (Ok(output), busy)
-            }
+        return match ended {
+            Ok(status) => Ok(Output {
+                status,
+                stdout,
+                stderr,
+            }),
             Err(End::Crowded(rss)) => {
                 needed = needed.max(rss);
                 continue;
             }
-            Err(End::Stopped(reason)) => {
-                let spent = if matches!(reason, Reason::Time(_)) {
-                    running
-                } else {
-                    busy
-                };
-                let stopped = Stopped {
-                    tool,
-                    reason,
-                    stdout,
-                };
-                (Err(stopped.into()), spent)
+            Err(End::Stopped(reason)) => Err(Stopped {
+                tool,
+                reason,
+                stdout,
             }
+            .into()),
         };
-        return (result, spent);
     }
 }
 
@@ -1335,7 +1239,7 @@ pub(crate) fn converse<T: Send>(
     watch_signals();
     let tool = tool_name(Path::new(command.get_program()));
     let slot = admit(&tool, false, 0);
-    let mut child = start(command, None, slot)?;
+    let mut child = start(command, slot)?;
     let pipes = child.take_stdin().zip(child.take_stdout());
     let stderr = child.take_stderr();
     let stderr = drain(&mut child, stderr).inspect_err(|_| release(slot))?;
@@ -1364,7 +1268,6 @@ pub(crate) fn converse<T: Send>(
                 heard: None,
                 output: None,
             },
-            &mut Busy::default(),
         );
         child.kill();
         (waited, talking.join().ok().flatten())
@@ -1395,13 +1298,9 @@ pub(crate) fn converse<T: Send>(
     }
 }
 
-fn start(
-    command: &mut Command,
-    confined: Option<&Confined>,
-    slot: u64,
-) -> std::io::Result<ProcessTree> {
+fn start(command: &mut Command, slot: u64) -> std::io::Result<ProcessTree> {
     rasp_write::once_a_program_can_start(|| {
-        start_now(command, confined, slot).inspect_err(|_| {
+        start_now(command, slot).inspect_err(|_| {
             if rasp_ends() {
                 release(slot);
             }
@@ -1410,17 +1309,9 @@ fn start(
     .inspect_err(|_| release(slot))
 }
 
-fn start_now(
-    command: &mut Command,
-    confined: Option<&Confined>,
-    slot: u64,
-) -> std::io::Result<ProcessTree> {
+fn start_now(command: &mut Command, slot: u64) -> std::io::Result<ProcessTree> {
     let starting = STARTING.pass();
-    let mut spawn = || crate::tools::managed::spawn_now(command);
-    let child = match confined {
-        Some(confined) => confined.run(spawn),
-        None => spawn(),
-    }?;
+    let child = crate::tools::managed::spawn_now(command)?;
     if let Some(running) = RUNNING
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -1474,12 +1365,11 @@ impl Exchange {
 fn attempt(
     command: &mut Command,
     stdin: Option<&str>,
-    confined: Option<&Confined>,
     limits: Limits,
     slot: u64,
     tool: &str,
 ) -> std::io::Result<Attempted> {
-    let mut child = start(command, confined, slot)?;
+    let mut child = start(command, slot)?;
     let heard = limits
         .since_output
         .then(|| Arc::new(Mutex::new(Instant::now())));
@@ -1493,10 +1383,7 @@ fn attempt(
         heard: heard.as_deref(),
         output: (!limits.leaves_nothing).then_some([&stdout, &stderr]),
     };
-    let started = Instant::now();
-    let mut spent = Busy::default();
-    let waited = supervise(&mut child, limits, slot, tool, watch, &mut spent);
-    let busy = spent.at_most_since(started);
+    let waited = supervise(&mut child, limits, slot, tool, watch);
     let is_stopped = !matches!(waited, Ok(Ok(_)));
     if limits.leaves_nothing || is_stopped {
         child.kill();
@@ -1510,7 +1397,6 @@ fn attempt(
     release(slot);
     Ok(Attempted {
         ended: waited?,
-        busy,
         stdout,
         stderr,
     })
@@ -1530,7 +1416,6 @@ fn joined<T>(helper: JoinHandle<T>, stopped: Option<Instant>) -> Option<T> {
 
 struct Attempted {
     ended: Result<ExitStatus, End>,
-    busy: Duration,
     stdout: Vec<u8>,
     stderr: Vec<u8>,
 }
@@ -1578,9 +1463,9 @@ fn supervise(
     slot: u64,
     tool: &str,
     watch: Watch<'_>,
-    spent: &mut Busy,
 ) -> std::io::Result<Result<ExitStatus, End>> {
     let started = Instant::now();
+    let mut spent = Busy::default();
     let mut silent = None;
     let mut ended = None;
     let watched = limits.memory.is_some() || budget().is_some();
@@ -1604,7 +1489,6 @@ fn supervise(
         }
         if (watched || turn.is_some()) && measured.elapsed() >= MEMORY_EVERY {
             measured = Instant::now();
-            spent.looked = Some(measured);
             let Usage { look, rss, times } = group_usage(child, started);
             let busy = spent.add(times);
             let since = watch.since(started);
@@ -1637,7 +1521,6 @@ const HUNG_AFTER: u32 = 30;
 struct Busy {
     seen: BTreeMap<u32, Duration>,
     total: Duration,
-    looked: Option<Instant>,
 }
 
 impl Busy {
@@ -1648,11 +1531,6 @@ impl Busy {
             self.total = self.total.saturating_add(more);
         }
         self.total
-    }
-
-    fn at_most_since(&self, started: Instant) -> Duration {
-        self.total
-            .saturating_add(self.looked.unwrap_or(started).elapsed())
     }
 }
 
@@ -2533,10 +2411,6 @@ fn end_the_rest() {
     }
     remove_leftovers();
     end_the_companions();
-    #[cfg(target_os = "linux")]
-    if let Some(scratch) = held_within(&SCRATCH, LONGEST_END) {
-        clear(&scratch.iter().map(PathBuf::as_path).collect::<Vec<_>>());
-    }
 }
 
 fn end_the_companions() {

@@ -7,11 +7,11 @@ mod text;
 #[cfg(feature = "js")]
 mod yaml;
 
-use std::collections::BTreeMap;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use anyhow::Result;
 use rasp_ci::Severity as Level;
 use rasp_ci::shell::Script;
 
@@ -19,8 +19,8 @@ use self::text::Text;
 use crate::diagnostic::{LineIndex, Severity};
 use crate::skipped::Skipped;
 use crate::tools::lint_cache::Linted;
-use crate::tools::shell_scripts::{Embedded, Placed, Shellcheck, settings_above};
-use crate::tools::{FileFailure, Found, Linter, Unusable, missing};
+use crate::tools::shell_scripts::{Embedded, Placed, Shellcheck};
+use crate::tools::{FileFailure, Found, Linter, Unusable};
 
 const ENGINE: &str = Linter::Scripts.tool();
 const NEVER: &[u32] = &[1090, 1091, 1128, 2153, 2154, 2209];
@@ -197,13 +197,6 @@ struct File {
     text: String,
     steps: Vec<Step>,
     scripts: Vec<Script>,
-    settings: Option<PathBuf>,
-}
-
-pub(crate) fn needs_shellcheck(files: &[PathBuf]) -> bool {
-    files
-        .iter()
-        .any(|file| read(file).is_ok_and(|(_, steps)| !steps.is_empty()))
 }
 
 fn read(file: &Path) -> Result<(String, Vec<Step>), String> {
@@ -220,10 +213,9 @@ fn read(file: &Path) -> Result<(String, Vec<Step>), String> {
     Ok((text, steps))
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Linted {
+pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let mut linted = Linted::default();
     let mut checked = Vec::new();
-    let mut known = BTreeMap::new();
     for file in files {
         let rel = crate::engine::relative(root, file);
         if let Some(left_out) = FileFailure::left_out(ENGINE, file, &rel) {
@@ -233,13 +225,11 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Linted {
         }
         match read(file) {
             Ok((text, steps)) if !steps.is_empty() => {
-                let settings = settings_above(&mut known, file).then(|| file.clone());
                 checked.push(File {
                     rel,
                     text,
                     scripts: steps.iter().map(Step::script).collect(),
                     steps,
-                    settings,
                 });
             }
             Ok(_) => {}
@@ -247,7 +237,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Linted {
         }
     }
     if checked.is_empty() {
-        return linted;
+        return Ok(linted);
     }
     let shellcheck = Shellcheck {
         root,
@@ -263,11 +253,10 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Linted {
                 path: &file.rel,
                 scripts: &file.scripts,
                 lines: file.steps.iter().map(line).collect(),
-                settings: file.settings.as_deref(),
             }
         })
         .collect();
-    let answer = shellcheck.check_pieces(&scripts);
+    let answer = shellcheck.check_pieces(&scripts)?;
     linted
         .unusable
         .extend(answer.failed.into_iter().map(|failure| Unusable {
@@ -276,23 +265,15 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Linted {
             reason: failure.reason,
             fatal: false,
         }));
-    if let Some(error) = &answer.unchecked {
-        linted.unusable.push(missing::for_pieces(error));
-    }
     linted.uncacheable = linted
         .unusable
         .iter()
         .map(|unusable| unusable.path.clone())
         .collect();
-    if answer.unchecked.is_some() {
-        linted
-            .uncacheable
-            .extend(checked.iter().map(|file| file.rel.clone()));
-    }
     for (file, issues) in checked.iter().zip(&answer.issues) {
         linted.found.extend(found(file, issues));
     }
-    linted
+    Ok(linted)
 }
 
 fn found(file: &File, issues: &[Vec<Placed>]) -> Vec<Found> {

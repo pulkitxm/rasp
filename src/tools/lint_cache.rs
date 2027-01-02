@@ -10,7 +10,7 @@ use twox_hash::XxHash3_128;
 use super::SettingsKeys;
 use super::managed::Tool;
 use super::tool_key::{Key, contents};
-use super::{Found, Linter, docker, java_inputs, links, shell, shell_links};
+use super::{Found, Linter, docker, java_inputs, links, shell_settings};
 use crate::cache::{Lookup, Pending, Quiet, ResultCache, changed_since};
 
 struct Policy {
@@ -24,7 +24,7 @@ struct Policy {
 fn policy(linter: Linter) -> Option<Policy> {
     match linter {
         Linter::Shellcheck => Some(Policy {
-            tools: vec![&shell::SHELLCHECK],
+            tools: Vec::new(),
             configs: &[".shellcheckrc", "shellcheckrc", ".editorconfig"],
             home_configs: &[
                 ".shellcheckrc",
@@ -35,7 +35,7 @@ fn policy(linter: Linter) -> Option<Policy> {
             whole_run: true,
         }),
         Linter::Scripts => Some(Policy {
-            tools: vec![&shell::SHELLCHECK],
+            tools: Vec::new(),
             configs: &[
                 ".shellcheckrc",
                 "shellcheckrc",
@@ -52,7 +52,7 @@ fn policy(linter: Linter) -> Option<Policy> {
             whole_run: false,
         }),
         Linter::Hadolint => Some(Policy {
-            tools: vec![&shell::SHELLCHECK],
+            tools: Vec::new(),
             configs: &[],
             home_configs: &[],
             env_prefixes: &["HADOLINT_", "SHELLCHECK_"],
@@ -73,7 +73,7 @@ fn policy(linter: Linter) -> Option<Policy> {
             whole_run: false,
         }),
         Linter::Actionlint => Some(Policy {
-            tools: vec![&shell::SHELLCHECK],
+            tools: Vec::new(),
             configs: &[".github/actionlint.yaml", ".github/actionlint.yml"],
             home_configs: &[],
             env_prefixes: &["SHELLCHECK_"],
@@ -179,14 +179,6 @@ impl Dependency {
             state,
         }
     }
-
-    pub(crate) const fn unknown() -> Self {
-        Self {
-            path: PathBuf::new(),
-            content: false,
-            state: State::Unsure,
-        }
-    }
 }
 
 #[derive(Default)]
@@ -233,7 +225,6 @@ pub(crate) struct Linted {
     pub(crate) stopped: BTreeSet<super::Place>,
     pub(crate) refused: Vec<crate::fmt::discover::ConfigError>,
     pub(crate) uncacheable: BTreeSet<String>,
-    pub(crate) unchecked: Option<anyhow::Error>,
 }
 
 impl Linted {
@@ -249,7 +240,6 @@ impl Linted {
         self.settings.extend(other.settings);
         self.uncacheable.extend(other.uncacheable);
         self.refused.extend(other.refused);
-        self.unchecked = self.unchecked.take().or(other.unchecked);
     }
 
     pub(crate) fn fail(
@@ -531,7 +521,7 @@ fn rejects(linter: Linter) -> fn(&Path, &[u8]) -> bool {
     if linter == Linter::Java {
         java_inputs::reads_more
     } else {
-        reads_outside_inputs
+        |_, _| false
     }
 }
 
@@ -559,11 +549,8 @@ fn add_inputs(
             key.files(java_inputs::package_files(files));
         }
     }
-    let options = std::env::var_os("SHELLCHECK_OPTS").unwrap_or_default();
-    if policy.env_prefixes.contains(&"SHELLCHECK_")
-        && shell_links::options_read_others(&options.to_string_lossy())
-    {
-        return None;
+    if policy.env_prefixes.contains(&"SHELLCHECK_") {
+        key.files(shell_settings::named_by_options());
     }
     if linter == Linter::Ktlint {
         let setup = super::project_formatter::kotlin_setup;
@@ -574,17 +561,6 @@ fn add_inputs(
     }
     key.env(policy.env_prefixes);
     Some(())
-}
-
-fn reads_outside_inputs(path: &Path, bytes: &[u8]) -> bool {
-    path.file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| {
-            name.ends_with("shellcheckrc") || [".editorconfig", "editorconfig.ini"].contains(&name)
-        })
-        && String::from_utf8_lossy(bytes)
-            .to_lowercase()
-            .contains("external-sources")
 }
 
 #[cfg(all(test, feature = "sql"))]

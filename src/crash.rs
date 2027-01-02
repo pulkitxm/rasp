@@ -334,7 +334,6 @@ fn restart(written: RwLockWriteGuard<'_, ()>) -> Result<()> {
     let earlier = Earlier { crashes, kept };
     let mut state = earlier.to_json();
     let mut left = temporary();
-    left.extend(crate::child::scratch());
     left.retain(|path| path.to_str().is_some());
     if let Some(state) = state.as_object_mut() {
         drop(state.insert(LEFT.to_owned(), json!(left)));
