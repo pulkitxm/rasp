@@ -967,7 +967,7 @@ impl Reader<'_> {
             return;
         };
         let may_be_left_out = format.needs_a_sign() && path.starts_with(&self.dir);
-        if !may_be_left_out || manifests::leads_out(text, self.depth_of(path)) {
+        if !may_be_left_out || manifests::leads_out(format, text, self.depth_of(path)) {
             self.read_as(format, path, text);
         }
     }
@@ -987,7 +987,7 @@ impl Reader<'_> {
             manifests::read(format, text, found);
         });
         if matches!(format, Format::Node)
-            && manifests::leads_out(text, depth)
+            && manifests::leads_out(format, text, depth)
             && let Some(patches) = manifests::patch_folder(text)
         {
             self.mentioned(path, |found| found.sure(&patches));

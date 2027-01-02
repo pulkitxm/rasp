@@ -1628,3 +1628,67 @@ fn a_task_that_installs_packages_is_cached_after_its_first_run() {
         assert!(cached("install"), "{task}");
     }
 }
+
+#[test]
+fn a_task_that_starts_node_runs_again_when_a_tsconfig_that_its_own_reads_changes() {
+    for (task, id) in [
+        ("workspaces = true\ncache = true", "types#web"),
+        ("workspaces = true\ninputs = [\"src/**\"]", "types#web"),
+        ("cwd = \"apps/web\"\ncache = true", "types"),
+        ("cwd = \"apps/web\"\ninputs = [\"src/**\"]", "types"),
+    ] {
+        let (dir, cached) = with_node(&format!("[tasks.types]\nrun = \"node types.js\"\n{task}\n"));
+        let root = dir.path();
+        let is_seen = |path: &str, text: &str| {
+            write(root, path, text);
+            let first = cached(id);
+            assert!(cached(id), "{task}: {path}");
+            !first
+        };
+        write(
+            root,
+            "package.json",
+            "{\"name\": \"shop\", \"private\": true, \"workspaces\": [\"apps/*\"]}",
+        );
+        write(root, "apps/web/package.json", "{\"name\": \"web\"}");
+        write(root, "apps/web/src/a.ts", "export const a = 1;\n");
+        write(root, "settings/strict.json", "{\"compilerOptions\": {}}");
+        write(
+            root,
+            "tsconfig.options.json",
+            "{\n  // shared\n  \"extends\": [\"./settings/strict\"],\n}\n",
+        );
+        write(root, "libs/tea/src/tea.ts", "export const tea = 1;\n");
+        assert!(is_seen(
+            "apps/web/tsconfig.json",
+            "{\"extends\": \"../../tsconfig.options.json\", \"references\": [{\"path\": \"../../libs/tea\"}]}",
+        ));
+        assert!(
+            is_seen(
+                "settings/strict.json",
+                "{\"compilerOptions\": {\"strict\": true}}"
+            ),
+            "{task}"
+        );
+        assert!(
+            is_seen(
+                "tsconfig.options.json",
+                "{\"extends\": \"./settings/strict.json\", \"compilerOptions\": {\"noEmit\": true}}"
+            ),
+            "{task}"
+        );
+        assert_eq!(
+            is_seen("libs/tea/tsconfig.json", "{\"include\": [\"src\"]}"),
+            !task.contains("inputs"),
+            "{task}"
+        );
+        assert!(
+            is_seen("libs/tea/src/tea.ts", "export const tea = \"2\";\n"),
+            "{task}"
+        );
+        assert!(
+            !is_seen("libs/pot/src/pot.ts", "export const pot = 1;\n"),
+            "{task}"
+        );
+    }
+}
