@@ -2,7 +2,7 @@
 
 Eleven places where `rasp fmt` lost text are repaired. Each repair is one commit; numbers 6 and 8 have a second commit that corrects the first. Numbers 1 to 10 apply to 0.1.10 (`1d51d125d`) with `git cherry-pick`, in the order of this branch, without a conflict. Number 11 is the commit `cde42cfe` of the branch `text-kept-in-0-1-11`.
 
-**For 0.1.11:** the branch `wip-all-repairs-of-0-1-11` held an earlier version of number 8 when this was written (8c8cee37). That version refuses healthy TypeScript without semicolons (see below). Take these three commits as well: "Look for a wrong word only inside the constructor itself", "Keep a size in srcset whose digits a number cannot hold", "Expect the kept name of an await block that shows nothing in one more test". The first one conflicts there in `crates/rasp-oxc-formatter/src/unread.rs`: take the whole file of this branch, it holds everything the other version does. The other two apply without a conflict.
+**For 0.1.11:** the branch `wip-all-repairs-of-0-1-11` (06164c93) holds all eleven repairs, with its own correction of numbers 6 and 8. Two commits of this branch are still missing there, both change only a test that fails otherwise: "Read the name of the lost comment where rasp fmt prints it" (the message is on the standard output, the test looked at the error output) and "Expect the kept name of an await block that shows nothing in one more test".
 
 ## Faults, all present in 0.1.10
 
