@@ -17,6 +17,7 @@ mod setup;
 mod started;
 mod steady;
 mod step;
+mod turn;
 
 pub(crate) use self::scene::Vigil;
 pub(crate) use exec::{Rebase, parse_lint, resolve_links};
@@ -1021,7 +1022,13 @@ pub(crate) fn plan(args: &PlanArgs) -> Result<ExitCode> {
 #[derive(Debug)]
 struct Message {
     index: usize,
-    result: Result<Finished>,
+    news: News,
+}
+
+#[derive(Debug)]
+enum News {
+    Ended(Result<Finished>),
+    Turn(Arc<std::fs::File>),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -1142,6 +1149,8 @@ struct Scheduler<'a> {
     witness: Witness,
     scenes: BTreeMap<usize, Vec<(Arc<Hashed>, Scene)>>,
     made: BTreeMap<usize, Vec<PathBuf>>,
+    turns: BTreeMap<usize, Option<Arc<std::fs::File>>>,
+    due: BTreeSet<usize>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1150,12 +1159,13 @@ enum Files {
     Changed,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug)]
 enum Next {
     Wait,
     Done,
     Start,
     Demanded,
+    Later(std::fs::File),
 }
 
 const UP_TO_DATE: &str = "up to date";
@@ -1455,6 +1465,8 @@ impl Scheduler<'_> {
         if let Some(slot) = self.outcomes.get_mut(index) {
             *slot = Some(outcome);
         }
+        _ = self.due.remove(&index);
+        drop(self.turns.remove(&index));
         Ok(())
     }
 
@@ -1534,12 +1546,40 @@ impl Scheduler<'_> {
         }))
     }
 
+    fn take_turn(
+        &mut self,
+        index: usize,
+        node: &Node,
+        out: &mut dyn std::io::Write,
+    ) -> Result<Option<std::fs::File>> {
+        if self.turns.contains_key(&index) {
+            return Ok(None);
+        }
+        match turn::take(&self.cache, node, self.use_cache) {
+            turn::Turn::Ours(turn) => {
+                drop(self.turns.insert(index, turn.map(Arc::new)));
+                Ok(None)
+            }
+            turn::Turn::Later(turn) => {
+                let why = format!("{} waits, because another rasp runs it", node.id);
+                self.warn(out, &why)?;
+                self.running += 1;
+                self.files = Files::Changed;
+                Ok(Some(turn))
+            }
+        }
+    }
+
     fn next(&mut self, index: usize, out: &mut dyn std::io::Write) -> Result<Next> {
         let graph = self.graph;
         let Some(node) = graph.nodes.get(index) else {
             return Ok(Next::Wait);
         };
-        if self.started.get(index).copied().unwrap_or(true) || !self.is_demanded(index) {
+        let is_held_up = !self.due.is_empty() && !self.due.contains(&index);
+        if self.started.get(index).copied().unwrap_or(true)
+            || !self.is_demanded(index)
+            || is_held_up
+        {
             return Ok(Next::Wait);
         }
         let missing: Vec<usize> = node
@@ -1632,6 +1672,10 @@ impl Scheduler<'_> {
         if let Some(slot) = self.started.get_mut(index) {
             *slot = true;
         }
+        if let Some(turn) = self.take_turn(index, node, out)? {
+            return Ok(Next::Later(turn));
+        }
+        _ = self.due.remove(&index);
         if let Some(why) = self.unread.remove(&index) {
             self.warn(out, &format!("{} is not cached: {why}", node.id))?;
         }
@@ -1655,10 +1699,21 @@ impl Scheduler<'_> {
         let Some(node) = self.graph.nodes.get(message.index) else {
             return Ok(());
         };
+        let result = match message.news {
+            News::Ended(result) => result,
+            News::Turn(turn) => {
+                if let Some(slot) = self.started.get_mut(message.index) {
+                    *slot = false;
+                }
+                _ = self.due.insert(message.index);
+                drop(self.turns.insert(message.index, Some(turn)));
+                return Ok(());
+            }
+        };
         if node.spec.setup {
             programs::forget();
         }
-        if let Err(error) = &message.result
+        if let Err(error) = &result
             && let Some(why) = refusal(error)
         {
             self.stopped = true;
@@ -1666,7 +1721,7 @@ impl Scheduler<'_> {
                 .refused
                 .get_or_insert_with(|| format!("cannot run {}: {why}", node.id));
         }
-        let finished = message.result.unwrap_or_else(|error| Finished {
+        let finished = result.unwrap_or_else(|error| Finished {
             success: false,
             code: None,
             log: self.secrets.mask(&format!("{error:#}")).into_owned(),
@@ -1816,6 +1871,24 @@ fn refusal(error: &anyhow::Error) -> Option<String> {
         .then(|| format!("{error:#}"))
 }
 
+fn beside<'scope, W: FnOnce() + Send + 'scope>(
+    scope: &'scope std::thread::Scope<'scope, '_>,
+    work: impl Fn() -> W,
+) {
+    let thread = std::thread::Builder::new();
+    if thread.spawn_scoped(scope, work()).is_err() {
+        work()();
+    }
+}
+
+fn waiter(turn: Arc<std::fs::File>, sender: mpsc::Sender<Message>, index: usize) -> impl FnOnce() {
+    move || {
+        drop(turn.lock());
+        let news = News::Turn(turn);
+        drop(sender.send(Message { index, news }));
+    }
+}
+
 fn worker<'a>(
     index: usize,
     node: &'a Node,
@@ -1825,7 +1898,7 @@ fn worker<'a>(
     move || {
         drop(sender.send(Message {
             index,
-            result: exec::run(node, ctx),
+            news: News::Ended(exec::run(node, ctx)),
         }));
     }
 }
@@ -2004,6 +2077,8 @@ pub(crate) fn execute(
         witness: Witness::default(),
         scenes: BTreeMap::new(),
         made: BTreeMap::new(),
+        turns: BTreeMap::new(),
+        due: BTreeSet::new(),
     };
     let mut out = stdout();
     writeln!(
@@ -2025,16 +2100,19 @@ pub(crate) fn execute(
                 for index in 0..graph.nodes.len() {
                     let next = scheduler.next(index, &mut out)?;
                     progressed |= !matches!(next, Next::Wait);
+                    if let Next::Later(turn) = next {
+                        let turn = Arc::new(turn);
+                        let waits = || waiter(Arc::clone(&turn), sender.clone(), index);
+                        beside(scope, waits);
+                        continue;
+                    }
                     if !matches!(next, Next::Start) {
                         continue;
                     }
                     let node = graph.nodes.get(index).context("missing task")?;
                     work.before(node.spec.source.as_deref(), &mut out)?;
                     let work = || worker(index, node, &ctx, sender.clone());
-                    let thread = std::thread::Builder::new();
-                    if thread.spawn_scoped(scope, work()).is_err() {
-                        work()();
-                    }
+                    beside(scope, work);
                 }
             }
             if scheduler.running == 0 {

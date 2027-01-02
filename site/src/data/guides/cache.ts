@@ -40,6 +40,7 @@ const guide: CommandGuide = {
           },
         },
         "The task cache is explained in [Caching](/docs/pipelines/#caching). The result cache is explained in [Performance](/docs/performance/#the-result-cache). Both caches are safe to delete at any time: the next run does the work again and fills them back up.",
+        "When two rasp run the same task with `outputs` at the same time, they take turns: the second one waits, says so, and then takes the result of the first from the cache.",
         "The task cache carries its own `.gitignore` with `*`, so git never picks it up. The result cache lives outside the project. Each project gets its own directory, named by a hash of the project root's path, with a `root` file that records that path.",
       ],
     },
