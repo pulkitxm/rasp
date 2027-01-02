@@ -4924,7 +4924,7 @@ type A implements B & C { # one
 
 Prettier 3.10.3 ties such a comment to the name in front of it and prints it at the end of the line. It then passes the argument it speaks of, or breaks the list of interfaces:
 
-```graphql
+```text
 {
   f(a: 1) # three
 }
