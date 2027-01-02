@@ -43,6 +43,7 @@ pub(crate) fn with_files<T>(
         }],
         sourced: Vec::new(),
         open: Vec::new(),
+        folders: Vec::new(),
     };
     loader.follow(0, &directives);
     let Loader {

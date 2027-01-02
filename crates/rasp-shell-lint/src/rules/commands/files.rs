@@ -1,5 +1,8 @@
+use rasp_shell::ast::WordPart;
+
 use crate::found::Found;
 use crate::script::Script;
+use crate::tree::{Id, Node};
 use crate::words;
 
 pub(super) fn arguments(script: &Script<'_>, found: &mut Found) {
@@ -24,18 +27,26 @@ pub(super) fn arguments(script: &Script<'_>, found: &mut Found) {
                     );
                 }
             }
-            "ln" => {
+            program @ ("ln" | "cp" | "mv") => {
                 if let ([only], false) = (parsed.operands.as_slice(), parsed.has(&["t"]))
                     && only.word.is_some_and(|word| {
                         !words::is_glob(word) && !words::with_holes(word, '\0').contains('{')
                     })
                     && !only.is_split()
+                    && !names_every_argument(script, only.id)
                 {
-                    found.add(
-                        2226,
-                        whole_call(script, call.id),
-                        "ln gets one name here, name the place for the link as well",
-                    );
+                    let (code, message) = match program {
+                        "ln" => (
+                            2226,
+                            "ln gets one name here, name the place for the link as well",
+                        ),
+                        "cp" => (
+                            2225,
+                            "cp gets one name here, name the place for the copy as well",
+                        ),
+                        _ => (2224, "mv gets one name here, name the new place as well"),
+                    };
+                    found.add(code, whole_call(script, call.id), message);
                 }
             }
             "chmod" => {
@@ -73,7 +84,13 @@ pub(super) fn arguments(script: &Script<'_>, found: &mut Found) {
     }
 }
 
-fn whole_call(script: &Script<'_>, id: crate::tree::Id) -> (usize, usize) {
+fn names_every_argument(script: &Script<'_>, word: Id) -> bool {
+    script.tree.inside(word).any(|id| {
+        matches!(script.tree.node(id), Some(Node::Part(WordPart::Param(param))) if words::is_every_element(param))
+    })
+}
+
+fn whole_call(script: &Script<'_>, id: Id) -> (usize, usize) {
     script
         .tree
         .parent(id)
@@ -99,6 +116,14 @@ mod tests {
             ["1:1-1:5"]
         );
         assert_eq!(places(2226, "bash", "ln -s a; ln -s a b"), ["1:1-1:8"]);
+        assert_eq!(
+            places(2224, "bash", "mv -f a; mv a b; mv -t a b"),
+            ["1:1-1:8"]
+        );
+        assert_eq!(
+            places(2225, "bash", "cp a; cp $a; cp a*; cp --help; cp \"$@\""),
+            ["1:1-1:5"]
+        );
         assert_eq!(places(2253, "bash", "chmod -r a; chmod -R a"), ["1:7-1:9"]);
         assert_eq!(
             places(2174, "bash", "mkdir -p -m 700 a/b; mkdir -p -m 700 ../a"),

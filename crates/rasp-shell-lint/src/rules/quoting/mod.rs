@@ -72,13 +72,23 @@ pub(super) const CHECKS: &[Check] = &[
     script(
         &[
             warning(2211),
+            error(2270),
+            error(2271),
+            error(2272),
+            error(2273),
+            error(2274),
+            error(2275),
             error(2276),
+            error(2281),
+            error(2282),
             error(2286),
             error(2287),
             warning(2288),
         ],
         names::commands,
     ),
+    reading(&[error(1081)], names::keywords),
+    script(&[warning(2171)], names::closing_brackets),
     script(
         &[optional(style(2250), "require-variable-braces")],
         names::braces,

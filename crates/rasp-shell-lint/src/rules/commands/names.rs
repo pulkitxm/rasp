@@ -34,7 +34,7 @@ pub(super) fn functions(script: &Script<'_>, found: &mut Found) {
     }
 }
 
-const PROGRAMS: &[&str] = &[
+pub(super) const PROGRAMS: &[&str] = &[
     "admin",
     "alias",
     "ar",
@@ -221,7 +221,8 @@ pub(super) fn values(script: &Script<'_>, found: &mut Found) {
                 .filter(|child| script.tree.role(*child) == Role::Assign);
             assigns.count() == 1
         });
-        if is_program && is_alone {
+        let is_option = started.is_some_and(|call| call.at == 0 && call.name.starts_with('-'));
+        if is_program && is_alone && !is_option {
             let (start, end) = script.span(id);
             let end = assign.index.as_ref().map_or_else(
                 || name_end(assign).unwrap_or(end),
@@ -276,6 +277,14 @@ pub(super) fn options_alone(script: &Script<'_>, found: &mut Found) {
                 matches!(word.parts.first(), Some(WordPart::Lit(lit)) if lit.value.starts_with('-'))
             })
         {
+            if call.assigns.len() == 1 {
+                found.add(
+                    2037,
+                    whole(script, call),
+                    "this runs the option as a command, $(...) keeps what a command prints",
+                );
+                continue;
+            }
             found.add(
                 2215,
                 script.span(name.id),
@@ -350,6 +359,9 @@ mod tests {
             places(2215, "bash", "a\n--b c; a || -f b; a | \"-f\" b"),
             ["2:1-2:4"]
         );
+        assert_eq!(places(2215, "bash", "a=b -c; a=b d=e -c"), ["1:17-1:19"]);
+        assert_eq!(places(2037, "bash", "a=b -c; a=b d=e -c"), ["1:1-1:7"]);
+        assert_eq!(places(2209, "bash", "a=ls -c"), [""; 0]);
         assert_eq!(
             places(2217, "bash", "echo < a; cat < a; true < a; date < a"),
             ["1:1-1:9"]

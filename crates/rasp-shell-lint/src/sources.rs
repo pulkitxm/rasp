@@ -60,16 +60,34 @@ pub(crate) struct Loader<'s> {
     pub(crate) loaded: Vec<Loaded>,
     pub(crate) sourced: Vec<Sourced>,
     pub(crate) open: Vec<usize>,
+    pub(crate) folders: Vec<String>,
 }
 
 const MOST_FILES: usize = 200;
+const SCRIPT_FOLDER: &str = "SCRIPTDIR";
+
+fn search_folders(start: usize, directives: &[Directive]) -> Vec<String> {
+    directives
+        .iter()
+        .filter(|directive| directive.covers(start))
+        .flat_map(|directive| &directive.settings)
+        .filter_map(|(_, setting)| match setting {
+            Setting::SourcePath(path) => Some(path.clone()),
+            _ => None,
+        })
+        .rev()
+        .collect()
+}
 
 impl Loader<'_> {
     pub(crate) fn follow(&mut self, at: usize, directives: &[Directive]) {
-        let Some(loaded) = self.loaded.get(at) else {
+        let (Some(first), Some(loaded)) = (self.loaded.first(), self.loaded.get(at)) else {
             return;
         };
-        let name = loaded.name.clone();
+        let folder = match first.name.rsplit_once('/') {
+            Some((folder, _)) => folder.to_owned(),
+            None => ".".to_owned(),
+        };
         let wanted: Vec<(usize, Result<String, Target>)> = {
             let tree = Tree::new([&loaded.file]);
             calls(&tree)
@@ -81,7 +99,14 @@ impl Loader<'_> {
         self.open.push(at);
         for (start, wanted) in wanted {
             let target = match wanted {
-                Ok(path) => self.open(&path, start, &name, directives),
+                Ok(path) => {
+                    let known = self.folders.len();
+                    self.folders.extend(search_folders(start, directives));
+                    let path = path.replacen(SCRIPT_FOLDER, &folder, 1);
+                    let target = self.open(&path, &folder);
+                    self.folders.truncate(known);
+                    target
+                }
                 Err(target) => target,
             };
             self.sourced.push(Sourced {
@@ -93,11 +118,11 @@ impl Loader<'_> {
         _ = self.open.pop();
     }
 
-    fn open(&mut self, path: &str, start: usize, from: &str, directives: &[Directive]) -> Target {
+    fn open(&mut self, path: &str, folder: &str) -> Target {
         if path == "/dev/null" {
             return Target::Empty;
         }
-        let (found, text) = match self.read(path, start, from, directives) {
+        let (found, text) = match self.read(path, folder) {
             Ok(found) => found,
             Err(reason) => {
                 return Target::Unread {
@@ -166,13 +191,7 @@ impl Loader<'_> {
         stop.map_or(Ok((file, directives)), |stop| Err(stop.text))
     }
 
-    fn read(
-        &self,
-        path: &str,
-        start: usize,
-        from: &str,
-        directives: &[Directive],
-    ) -> Result<(String, String), Unread> {
+    fn read(&self, path: &str, folder: &str) -> Result<(String, String), Unread> {
         let read = |path: String| {
             self.files
                 .read(&path, self.settings.external_sources)
@@ -185,17 +204,11 @@ impl Loader<'_> {
         if path.starts_with('/') {
             return Err(first);
         }
-        let folder = from.rsplit_once('/').map_or(".", |(folder, _)| folder);
-        directives
+        self.folders
             .iter()
-            .filter(|directive| directive.covers(start))
-            .flat_map(|directive| &directive.settings)
-            .filter_map(|(_, setting)| match setting {
-                Setting::SourcePath(path) => Some(path),
-                _ => None,
-            })
+            .rev()
             .chain(&self.settings.source_paths)
-            .find_map(|base| read(format!("{}/{path}", base.replace("SCRIPTDIR", folder))).ok())
+            .find_map(|base| read(format!("{}/{path}", base.replace(SCRIPT_FOLDER, folder))).ok())
             .ok_or(first)
     }
 }
@@ -301,6 +314,34 @@ mod tests {
         with_files("bash", ". ./a", &files, |script| {
             matches!(script.sourced[0].target, Target::Followed(_))
         })
+    }
+
+    #[test]
+    fn folders_are_handed_down_and_belong_to_the_checked_script() {
+        let files = Folder(&[
+            ("one/two.sh", ". lib.sh"),
+            ("one/own.sh", ". SCRIPTDIR/lib.sh"),
+            ("z/lib.sh", "a=1"),
+            ("lib.sh", "a=1"),
+        ]);
+        for (text, followed) in [
+            ("# shellcheck source-path=z\n. one/two.sh", "z/lib.sh"),
+            (". one/own.sh", "lib.sh"),
+            (
+                "# shellcheck source=SCRIPTDIR/z/lib.sh\n. \"$1\"",
+                "z/lib.sh",
+            ),
+        ] {
+            with_files("bash", text, &files, |script| {
+                let targets = script.sourced.iter().map(|sourced| &sourced.target);
+                assert!(
+                    targets
+                        .clone()
+                        .all(|target| matches!(target, Target::Followed(_))),
+                    "{followed}: {targets:?}"
+                );
+            });
+        }
     }
 
     #[test]

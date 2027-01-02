@@ -251,6 +251,7 @@ fn check_file(
         }],
         sourced: Vec::new(),
         open: Vec::new(),
+        folders: Vec::new(),
     };
     loader.follow(0, &directives);
     let Loader {
