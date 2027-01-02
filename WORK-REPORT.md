@@ -1,4 +1,4 @@
-Take the newer tests/pipeline_far_during.rs from this branch: in bb48b5b3 the test "writes while the folders are looked at again" was never seen red, now it is. 3e8d441c passes all four. The older file also has a name that clippy refuses in `with_many_folders` (`named` beside `names`).
+Missing for 0.1.11: b9d301f06 (trial) does not pass clippy, in two places: `named` beside `names` in tests/pipeline_far_during.rs (seen on that commit) and `execute` in src/pipeline/mod.rs, 122 lines of 120 (seen on my branch, where the function has the same text). patches/clippy-for-0-1-11.patch repairs both on top of b9d301f06 and changes nothing else. Take the newer tests/pipeline_far_during.rs from this branch: in bb48b5b3 the test "writes while the folders are looked at again" was never seen red, now it is. 3e8d441c passes all four. The older file also has a name that clippy refuses in `with_many_folders` (`named` beside `names`).
 
 # State of 14:27 UTC, for 3e8d441c (READ-FIRST-7.md)
 

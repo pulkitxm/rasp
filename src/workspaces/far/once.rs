@@ -491,7 +491,8 @@ pub(super) fn is_of_the_system(path: &Path, base: &Path, is_absolute: bool) -> b
         || !path.starts_with("/usr/local") && SYSTEM.iter().any(is_inside)
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests {
     use std::path::Path;
 

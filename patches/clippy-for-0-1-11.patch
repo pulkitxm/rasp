@@ -1,0 +1,59 @@
+diff --git a/src/pipeline/mod.rs b/src/pipeline/mod.rs
+index 9ff9feabc..adcbdafaf 100644
+--- a/src/pipeline/mod.rs
++++ b/src/pipeline/mod.rs
+@@ -1563,6 +1563,19 @@ impl Scheduler<'_> {
+         Ok(Next::Start)
+     }
+ 
++    fn finished_with(&self, first: Message, others: &mpsc::Receiver<Message>) -> Vec<Message> {
++        let mut finished = vec![first];
++        let until = Instant::now() + self.patience;
++        while finished.len() < self.running {
++            let left = until.saturating_duration_since(Instant::now());
++            let Ok(another) = others.recv_timeout(left) else {
++                break;
++            };
++            finished.push(another);
++        }
++        finished
++    }
++
+     fn complete_all(&mut self, out: &mut dyn std::io::Write, messages: Vec<Message>) -> Result<()> {
+         let started = Instant::now();
+         self.running -= messages.len();
+@@ -1987,15 +2000,7 @@ pub(crate) fn execute(
+             let first = receiver
+                 .recv()
+                 .context("a task worker stopped unexpectedly")?;
+-            let mut finished = vec![first];
+-            let until = Instant::now() + scheduler.patience;
+-            while finished.len() < scheduler.running {
+-                let left = until.saturating_duration_since(Instant::now());
+-                let Ok(another) = receiver.recv_timeout(left) else {
+-                    break;
+-                };
+-                finished.push(another);
+-            }
++            let finished = scheduler.finished_with(first, &receiver);
+             scheduler.complete_all(&mut out, finished)?;
+         }
+     })?;
+diff --git a/tests/pipeline_far_during.rs b/tests/pipeline_far_during.rs
+index f4dce2e81..d78b39873 100644
+--- a/tests/pipeline_far_during.rs
++++ b/tests/pipeline_far_during.rs
+@@ -168,11 +168,11 @@ fn with_many_folders(root: &Path, count: usize) {
+     for name in &names {
+         write(root, &format!("{name}/src/a.ts"), "export {};\n");
+     }
+-    let named = names.join("\", \"");
++    let listed = names.join("\", \"");
+     write(
+         root,
+         "app/settings.gradle",
+-        &format!("includeFlat \"{named}\"\n"),
++        &format!("includeFlat \"{listed}\"\n"),
+     );
+ }
+ 

@@ -120,11 +120,11 @@ impl Patterns {
             return Ok(Arc::clone(known));
         }
         let new = Arc::new(Self::new(patterns)?);
-        let mut all = all();
-        if all.len() >= MOST {
-            all.clear();
+        let is_full = all().len() >= MOST;
+        if is_full {
+            all().clear();
         }
-        drop(all.insert(patterns.to_vec(), Arc::clone(&new)));
+        drop(all().insert(patterns.to_vec(), Arc::clone(&new)));
         Ok(new)
     }
 

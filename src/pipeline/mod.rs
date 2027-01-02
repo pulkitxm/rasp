@@ -1557,6 +1557,19 @@ impl Scheduler<'_> {
         Ok(Next::Start)
     }
 
+    fn finished_with(&self, first: Message, others: &mpsc::Receiver<Message>) -> Vec<Message> {
+        let mut finished = vec![first];
+        let until = Instant::now() + self.patience;
+        while finished.len() < self.running {
+            let left = until.saturating_duration_since(Instant::now());
+            let Ok(another) = others.recv_timeout(left) else {
+                break;
+            };
+            finished.push(another);
+        }
+        finished
+    }
+
     fn complete_all(&mut self, out: &mut dyn std::io::Write, messages: Vec<Message>) -> Result<()> {
         let started = Instant::now();
         self.running -= messages.len();
@@ -1979,15 +1992,7 @@ pub(crate) fn execute(
             let first = receiver
                 .recv()
                 .context("a task worker stopped unexpectedly")?;
-            let mut finished = vec![first];
-            let until = Instant::now() + scheduler.patience;
-            while finished.len() < scheduler.running {
-                let left = until.saturating_duration_since(Instant::now());
-                let Ok(another) = receiver.recv_timeout(left) else {
-                    break;
-                };
-                finished.push(another);
-            }
+            let finished = scheduler.finished_with(first, &receiver);
             scheduler.complete_all(&mut out, finished)?;
         }
     })?;
@@ -2099,7 +2104,8 @@ pub(crate) fn list() -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests {
     use std::sync::atomic::Ordering;
 
