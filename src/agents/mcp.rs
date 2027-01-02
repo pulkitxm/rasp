@@ -371,6 +371,7 @@ fn call(params: &Value, cancelled: &AtomicBool) -> Result<Value, String> {
     };
     let args = params
         .get("arguments")
+        .filter(|given| !given.is_null())
         .cloned()
         .unwrap_or_else(|| json!({}));
     if !args.is_object() {
@@ -522,6 +523,12 @@ pub(super) fn count_arg(args: &Value, key: &str) -> Result<Option<usize>, ToolEr
 pub(super) fn path_args(args: &Value, root: &Path) -> Result<Vec<PathBuf>, ToolError> {
     let items = match args.get("paths") {
         None | Some(Value::Null) => return Ok(Vec::new()),
+        Some(Value::Array(items)) if items.is_empty() => {
+            return Err(ToolError(
+                "`paths` is empty, so there is nothing to look at; leave it out to cover the whole project"
+                    .to_owned(),
+            ));
+        }
         Some(Value::Array(items)) => items,
         Some(_) => {
             return Err(ToolError(
@@ -536,9 +543,20 @@ pub(super) fn path_args(args: &Value, root: &Path) -> Result<Vec<PathBuf>, ToolE
             let text = item
                 .as_str()
                 .ok_or_else(|| ToolError("every entry in `paths` must be a string".to_owned()))?;
+            if text.trim().is_empty() {
+                return Err(ToolError(
+                    "an entry in `paths` is empty; pass \".\" or leave `paths` out to cover the whole project"
+                        .to_owned(),
+                ));
+            }
             let path = root.join(text).canonicalize().map_err(|_| {
+                let advice = if text.contains(['*', '{', '?']) {
+                    "globs are not read here, so name files or folders"
+                } else {
+                    "pass paths relative to the project root"
+                };
                 ToolError(format!(
-                    "no such path `{text}` under {}; pass paths relative to the project root",
+                    "no such path `{text}` under {}; {advice}",
                     root.display()
                 ))
             })?;
