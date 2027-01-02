@@ -78,7 +78,7 @@ The one test run is tornado, which compares a stored copy of the text of its own
 | typos | 8906 | 3437, in generated and copied files | 0 |
 | knip | 1014 | 482 | 32 |
 
-**3. Against the cache**: `eval/local_ci.py` changes a source, a config, a lockfile, a file outside of the package, a variable, a setting, a tool, and more, and looks for a "cached" that hides a failure. It runs again with this branch; the first 34 projects have no wrong and no hidden result.
+**3. Against the cache**: `eval/local_ci.py` changes a source, a config, a lockfile, a file outside of the package, a variable, a setting, a tool, and more, and looks for a "cached" that hides a failure. It runs again with this branch; the first 63 projects have no wrong and no hidden result.
 
 ## What the release notes must say
 
@@ -93,6 +93,7 @@ The one test run is tornado, which compares a stored copy of the text of its own
 
 - `cargo fmt --all --check` and `cargo clippy --all-targets -- -D warnings` are clean.
 - `cargo check --all-targets --target x86_64-pc-windows-msvc` passes, with a stand-in for the C compiler of Windows. It found an import that only a Unix test used.
+- The 45 test files that take a permission away, `tests/honest_files.rs` (30 tests) among them, pass as a user that is not root.
 - `rasp audit web` and Lighthouse 13.9.1 on two small pages with planted mistakes: the same scores for accessibility and SEO, and one audit differs (`charset`), because the server of rasp names the charset.
 - The hooks and MCP probes give the same as before the changes.
 
