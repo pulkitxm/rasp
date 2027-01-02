@@ -349,6 +349,15 @@ mod tests {
     }
 
     #[test]
+    fn a_line_end_of_windows_counts_once() {
+        let source = "/** a\n * b. */\n\nlet _a = 1\nlet _b = 1\n";
+        let expected = [(4, 5), (5, 5)];
+        assert_eq!(places("NoLeadingUnderscores", source), expected);
+        let source = source.replace('\n', "\r\n");
+        assert_eq!(places("NoLeadingUnderscores", &source), expected);
+    }
+
+    #[test]
     fn a_type_starts_with_a_capital_letter() {
         let source = "struct wall {}\nclass _wall {}\nenum Color {}\nprotocol painter { associatedtype color }\ntypealias a = Int\nactor b {}\nstruct `self` {}\n";
         assert_found(

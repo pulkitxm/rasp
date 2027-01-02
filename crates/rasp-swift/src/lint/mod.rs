@@ -398,7 +398,7 @@ fn with_readable_file<T>(
     Ok(result)
 }
 
-fn with_line_feeds(source: &str) -> Cow<'_, str> {
+pub(crate) fn with_line_feeds(source: &str) -> Cow<'_, str> {
     if source.contains("\r\n") {
         Cow::Owned(source.replace("\r\n", "\n"))
     } else {
