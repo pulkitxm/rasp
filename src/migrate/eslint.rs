@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use anyhow::{Context as _, Result, bail};
@@ -26,6 +26,7 @@ const LEGACY: &[&str] = &[
 ];
 const SETTINGS: &[&str] = &["react", "jsx-a11y", "next", "jsdoc", "vitest"];
 const SHOWN: usize = 8;
+const MOST_GLOBS: usize = 64;
 const RECOMMENDED: &[&str] = &[
     "constructor-super",
     "for-direction",
@@ -363,6 +364,61 @@ fn extends(value: &Json, source: &mut Source, out: &mut Converted) {
     }
 }
 
+fn plain_globs(glob: &str) -> Option<Vec<String>> {
+    static GROUP: std::sync::LazyLock<Option<regex::Regex>> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"([?@])\(([\w.*?|-]*)\)").ok());
+    let is_extended = glob.match_indices('(').any(|(at, _)| {
+        glob.get(..at)
+            .is_some_and(|before| before.ends_with(['?', '@', '!', '+', '*']))
+    });
+    if !is_extended {
+        return Some(vec![glob.to_owned()]);
+    }
+    if glob.contains('\\') {
+        return None;
+    }
+    let found = GROUP.as_ref()?.captures(glob)?;
+    let (all, kind, inner) = (found.get(0)?, found.get(1)?, found.get(2)?);
+    let (before, after) = (glob.get(..all.start())?, glob.get(all.end()..)?);
+    let none = (kind.as_str() == "?").then_some("");
+    let mut globs = Vec::new();
+    for name in none.into_iter().chain(inner.as_str().split('|')) {
+        let one = format!("{before}{name}{after}");
+        let has_more = |part: &str| one.matches(part).count() > glob.matches(part).count();
+        if one.is_empty() || one.starts_with(['/', '!']) || has_more("**") || has_more("//") {
+            return None;
+        }
+        globs.extend(plain_globs(&one)?);
+        if globs.len() > MOST_GLOBS {
+            return None;
+        }
+    }
+    Some(globs)
+}
+
+fn override_globs(
+    entry: &Map<String, Json>,
+    key: &str,
+    scope: &str,
+    source: &mut Source,
+) -> Option<Vec<String>> {
+    let patterns = entry.get(key).map_or_default(strings);
+    let mut globs = Vec::new();
+    let mut is_whole = true;
+    for pattern in &patterns {
+        if let Some(plain) = plain_globs(pattern) {
+            globs.extend(plain);
+        } else {
+            is_whole = false;
+            source.lost(
+                format!("{scope}{key} {pattern}"),
+                "oxlint has no glob with the same meaning",
+            );
+        }
+    }
+    (is_whole || (key == "files" && !globs.is_empty())).then_some(globs)
+}
+
 fn override_entry(
     index: usize,
     entry: &Map<String, Json>,
@@ -370,14 +426,17 @@ fn override_entry(
     out: &mut Converted,
 ) -> Option<Json> {
     let scope = format!("overrides[{index}] ");
+    let files = override_globs(entry, "files", &scope, source);
+    let excluded = override_globs(entry, "excludedFiles", &scope, source);
+    let (files, excluded) = files.zip(excluded)?;
     let mut converted = Map::new();
     for (key, value) in entry {
         match key.as_str() {
             "files" => {
-                drop(converted.insert("files".to_owned(), Json::from(strings(value))));
+                drop(converted.insert("files".to_owned(), Json::from(files.as_slice())));
             }
             "excludedFiles" => {
-                drop(converted.insert("excludeFiles".to_owned(), Json::from(strings(value))));
+                drop(converted.insert("excludeFiles".to_owned(), Json::from(excluded.as_slice())));
             }
             "rules" => {
                 let mut plugins = Vec::new();
@@ -415,6 +474,30 @@ fn override_entry(
     converted
         .contains_key("files")
         .then_some(Json::Object(converted))
+}
+
+fn levels_without_options(config: &Map<String, Json>, source: &mut Source) {
+    let overrides = config.get("overrides").and_then(Json::as_array);
+    let blocks = overrides.into_iter().flatten().enumerate();
+    let blocks = blocks.map(|(index, entry)| (format!("overrides[{index}] "), entry.get("rules")));
+    let mut with_options = Vec::new();
+    for (scope, rules) in std::iter::once((String::new(), config.get("rules"))).chain(blocks) {
+        for (name, value) in rules.and_then(Json::as_object).into_iter().flatten() {
+            let Some((rule, _)) = known(name) else {
+                continue;
+            };
+            if value.as_array().is_some_and(|items| items.len() > 1) {
+                with_options.push(rule);
+            } else if with_options.contains(&rule)
+                && rule_value(value).is_some_and(|(level, _)| level != "off")
+            {
+                source.lost(
+                    format!("options of {scope}rule {name}"),
+                    "ESLint takes them from the setting above, and oxlint runs the rule with its defaults; write them here too",
+                );
+            }
+        }
+    }
 }
 
 fn has_own_scope(config: &Map<String, Json>) -> bool {
@@ -517,6 +600,7 @@ fn convert(config: &Map<String, Json>, source: &mut Source) -> Converted {
             other => source.lost(other.to_owned(), "oxlint has no equivalent"),
         }
     }
+    levels_without_options(config, source);
     if !out.recommended.is_empty() {
         let mut rules = std::mem::take(&mut out.recommended);
         if let Some(Json::Object(own)) = out.config.remove("rules") {
@@ -756,6 +840,31 @@ fn flat_config(files: &mut Files, sources: &mut Vec<Source>, name: &str) -> Resu
     Ok(())
 }
 
+fn ignores_in_package_json(files: &Files) -> Result<bool> {
+    if files.has(".eslintignore") {
+        return Ok(false);
+    }
+    let text = files.read(&files.path("package.json"))?.unwrap_or_default();
+    let package: Json = serde_json::from_str(&text).unwrap_or_default();
+    let patterns = package.get("eslintIgnore").map_or_default(strings);
+    Ok(!patterns.is_empty())
+}
+
+pub(crate) fn extended_below(files: &Files, config: &Path) -> Option<String> {
+    let name = config.file_name()?.to_str()?;
+    let link = format!("../{name}");
+    let is_read = |path: &Path| {
+        path.file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| is_config(name) || name == "package.json")
+    };
+    crate::engine::walk(std::slice::from_ref(&files.top), true)
+        .into_iter()
+        .filter(|entry| !entry.is_dir && entry.path != config && is_read(&entry.path))
+        .find(|entry| crate::engine::read_text(&entry.path).is_ok_and(|text| text.contains(&link)))
+        .map(|entry| files.shown(&entry.path))
+}
+
 pub(crate) fn import(files: &mut Files, sources: &mut Vec<Source>) -> Result<()> {
     if let Some(name) = FLAT.iter().find(|name| files.has(name)) {
         return flat_config(files, sources, name);
@@ -803,6 +912,12 @@ pub(crate) fn import(files: &mut Files, sources: &mut Vec<Source>) -> Result<()>
     let mut source = Source::new(label, TARGET);
     source.removal = Some(removal);
     let converted = convert(&config, &mut source);
+    if ignores_in_package_json(files)? {
+        source.lost(
+            "eslintIgnore in package.json",
+            format!("move its patterns to ignorePatterns in {TARGET}"),
+        );
+    }
     let mut target = existing_target(files)?;
     merge(&mut target, converted, &mut source);
     let value = Json::Object(target);

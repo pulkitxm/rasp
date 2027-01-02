@@ -223,29 +223,56 @@ pub(crate) fn exclude_globs(pattern: &str) -> Option<Vec<String>> {
     } else {
         pattern.trim().to_owned()
     };
-    let mut body = compact.as_str();
-    body = body.strip_prefix('^').unwrap_or(body);
-    body = body.strip_suffix('$').unwrap_or(body);
-    body = body.strip_prefix('/').unwrap_or(body);
-    body = body.strip_suffix('/').unwrap_or(body);
-    let inner = body
-        .strip_prefix('(')
-        .and_then(|rest| rest.strip_suffix(')'))
-        .unwrap_or(body);
-    let mut globs = Vec::new();
-    for alternative in inner.split('|') {
-        let alternative = alternative.trim_matches('/');
-        let plain = alternative.replace("\\.", ".").replace("\\-", "-");
-        if plain.is_empty()
-            || !plain
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '/'))
-        {
-            return None;
+    let whole = compact.as_str();
+    let (before, inner, after) = match (whole.split_once('('), whole.rsplit_once(')')) {
+        (Some((before, rest)), Some((_, after))) => {
+            let inner = rest.strip_suffix(after)?.strip_suffix(')')?;
+            (before, inner, after)
         }
-        globs.push(plain);
+        _ => ("", whole, ""),
+    };
+    if before.contains('|') || after.contains('|') {
+        return None;
     }
-    Some(globs)
+    inner
+        .split('|')
+        .map(|alternative| exclude_glob(&format!("{before}{alternative}{after}")))
+        .collect()
+}
+
+fn exclude_glob(regex: &str) -> Option<String> {
+    const JOINTS: [char; 2] = ['_', '-'];
+    let body = regex.strip_prefix('^').unwrap_or(regex);
+    let is_at_the_top = body.len() < regex.len();
+    let end = body.strip_suffix('$').unwrap_or(body);
+    let plain = end
+        .trim_matches('/')
+        .replace("\\.", ".")
+        .replace("\\-", "-");
+    if plain.is_empty()
+        || !plain
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '/'))
+    {
+        return None;
+    }
+    let is_open_before = !is_at_the_top && !body.starts_with('/');
+    let is_open_after = end.len() == body.len() && !end.ends_with('/');
+    let goes_on = is_open_after && plain.ends_with(JOINTS);
+    if is_at_the_top && goes_on {
+        return None;
+    }
+    let is_a_part = goes_on || (is_open_before && plain.starts_with(JOINTS));
+    if !is_a_part && !regex.contains(['\\', '$']) {
+        return Some(plain);
+    }
+    let before = if is_open_before { "*" } else { "" };
+    let after = if is_open_after && !is_at_the_top {
+        "*"
+    } else {
+        ""
+    };
+    Some(format!("{before}{plain}{after}"))
 }
 
 fn black(files: &Files, writer: &mut Writer, sources: &mut Vec<Source>) -> Result<()> {
@@ -890,6 +917,26 @@ mod tests {
         );
         assert_eq!(exclude_globs("^/docs/").unwrap(), ["docs"]);
         assert!(exclude_globs(".*_pb2\\.py").is_none());
+    }
+
+    #[test]
+    fn a_part_of_a_name_in_a_black_exclude_becomes_a_glob() {
+        for (regex, globs) in [
+            ("_pb2\\.py$", &["*_pb2.py"][..]),
+            ("\\.pyi$", &["*.pyi"]),
+            ("gen_", &["*gen_*"]),
+            ("/gen_", &["gen_*"]),
+            ("generated", &["generated"]),
+            ("(build|dist)", &["build", "dist"]),
+            ("/(build/|a_pb2\\.py$)", &["build", "a_pb2.py"]),
+            ("/build/|_pb2\\.py$", &["build", "*_pb2.py"]),
+            ("(/build/|^/setup\\.py$)", &["build", "setup.py"]),
+        ] {
+            assert_eq!(exclude_globs(regex).unwrap(), globs, "{regex}");
+        }
+        for regex in ["^/gen_", "build|(docs|site)/", "/((a|b)/|c)", ")a("] {
+            assert_eq!(exclude_globs(regex), None, "{regex}");
+        }
     }
 
     #[test]

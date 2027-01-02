@@ -424,3 +424,116 @@ fn a_lefthook_script_that_goes_on_over_lines_stays_as_it_is() {
     let config = std::fs::read_to_string(project.root.join("rasp.toml")).unwrap();
     assert!(config.contains("rasp lint src"), "{config}{said}");
 }
+
+#[test]
+fn a_lefthook_config_with_a_part_that_was_not_imported_stays() {
+    let job = "pre-commit:\n  jobs:\n    - run: npm test\n";
+    for (more, count) in [
+        (
+            "    - group:\n        jobs:\n          - run: ./check-prices.sh\n",
+            "1 setting",
+        ),
+        ("      tags: [slow]\n      only: merge\n", "2 settings"),
+        ("      files: git ls-files\n", "1 setting"),
+        ("      fail_text: Ask Mia\n", "1 setting"),
+        ("      skip:\n        - ref: main\n", "1 setting"),
+        ("extends: [shared.yml]\n", "1 setting"),
+    ] {
+        let hooks = format!("{job}{more}");
+        let (project, said) = migrated(&[("lefthook.yml", &hooks)], &["--remove-sources"]);
+        let kept = format!("kept lefthook.yml: {count} not imported");
+        assert!(said.contains(&kept), "{more}: {said}");
+        assert!(!said.contains("removed lefthook.yml"), "{more}: {said}");
+        let now = std::fs::read_to_string(project.root.join("lefthook.yml"));
+        assert_eq!(now.unwrap_or_default(), hooks, "{said}");
+        let config = std::fs::read_to_string(project.root.join("rasp.toml")).unwrap();
+        assert!(config.contains("npm test"), "{config}");
+    }
+    let hooks = "commit-msg:\n  jobs:\n    - run: npx commitlint --edit {1}\n      skip: merge\n      env: { MODE: strict }\n";
+    let (project, said) = migrated(&[("lefthook.yml", hooks)], &["--remove-sources"]);
+    let kept = "kept lefthook.yml: 2 settings not imported";
+    assert!(said.contains(kept), "{said}");
+    assert!(project.root.join("lefthook.yml").exists(), "{said}");
+    let hooks = format!("{job}      env:\n        SHOP: null\n");
+    let (project, said) = migrated(&[("lefthook.yml", &hooks)], &["--remove-sources"]);
+    let kept = "kept lefthook.yml: 1 setting not imported";
+    assert!(said.contains(kept), "{said}");
+    assert!(project.root.join("lefthook.yml").exists(), "{said}");
+    let (project, said) = migrated(&[("lefthook.yml", job)], &["--remove-sources"]);
+    assert!(said.contains("removed lefthook.yml"), "{said}");
+    assert!(!project.root.join("lefthook.yml").exists(), "{said}");
+}
+
+#[test]
+fn a_pre_commit_config_with_a_hook_for_a_stage_that_was_not_imported_stays() {
+    let repos = |stage: &str| {
+        format!(
+            "repos:\n  - repo: local\n    hooks:\n      - id: test\n        name: test\n        entry: npm test\n        language: system\n        pass_filenames: false\n      - id: prices\n        name: prices\n        entry: ./check-prices.sh\n        language: system\n        pass_filenames: false\n        stages: [{stage}]\n"
+        )
+    };
+    let file = ".pre-commit-config.yaml";
+    for (stage, is_kept) in [("manual", true), ("pre-push", false)] {
+        let hooks = repos(stage);
+        let (project, said) = migrated(&[(file, &hooks)], &["--remove-sources"]);
+        let kept = said.contains("kept .pre-commit-config.yaml: 1 setting not imported");
+        assert_eq!(kept, is_kept, "{stage}: {said}");
+        assert_eq!(project.root.join(file).exists(), is_kept, "{stage}: {said}");
+    }
+}
+
+#[test]
+fn a_pre_commit_config_with_a_key_that_was_not_imported_stays() {
+    for (key, is_kept) in [
+        ("verbose: true", true),
+        ("log_file: prices.log", true),
+        ("verbose: false", false),
+        ("require_serial: true", false),
+    ] {
+        let file = ".pre-commit-config.yaml";
+        let config = format!(
+            "repos:\n  - repo: local\n    hooks:\n      - id: prices\n        name: prices\n        entry: ./prices.sh\n        language: system\n        {key}\n"
+        );
+        let (project, said) = migrated(&[(file, &config)], &["--remove-sources"]);
+        let kept = format!("kept {file}: 1 setting not imported");
+        assert_eq!(said.contains(&kept), is_kept, "{key}: {said}");
+        assert_eq!(project.root.join(file).exists(), is_kept, "{key}: {said}");
+    }
+}
+
+#[test]
+fn hooks_with_an_option_that_was_not_imported_stay() {
+    for (file, name, text) in [
+        (
+            "lefthook.yml",
+            "lefthook.yml",
+            "pre-commit:\n  commands:\n    fmt:\n      run: black --line-length 100 {staged_files}\n",
+        ),
+        (".husky/pre-commit", ".husky", "black --line-length 100 .\n"),
+        (
+            ".simple-git-hooks.json",
+            ".simple-git-hooks.json",
+            "{\"pre-commit\": \"black --line-length 100 .\"}\n",
+        ),
+        (
+            ".lintstagedrc.json",
+            "the lint-staged tasks in .lintstagedrc.json",
+            "{\"*.py\": \"black --line-length 100\"}\n",
+        ),
+        (
+            "package.json",
+            "`husky` in package.json",
+            "{\"husky\": {\"hooks\": {\"pre-commit\": \"black --line-length 100 .\"}}}\n",
+        ),
+    ] {
+        let (project, said) = migrated(&[(file, text)], &["--remove-sources"]);
+        let kept = format!("kept {name}: 1 setting not imported");
+        assert!(said.contains(&kept), "{file}: {said}");
+        let now = std::fs::read_to_string(project.root.join(file));
+        assert_eq!(now.unwrap_or_default(), text, "{file}: {said}");
+        let less = text.replace(" --line-length 100", "");
+        let (project, said) = migrated(&[(file, &less)], &["--remove-sources"]);
+        assert!(!said.contains("kept "), "{file}: {said}");
+        let now = std::fs::read_to_string(project.root.join(file));
+        assert_ne!(now.unwrap_or_default(), less, "{file}: {said}");
+    }
+}
