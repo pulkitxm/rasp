@@ -1,4 +1,5 @@
 mod const_eval;
+mod loop_body;
 
 use oxc_allocator::{Allocator, ArenaVec, CloneIn};
 use oxc_ast::{
@@ -398,7 +399,10 @@ fn check_useless_iterable_to_array<'a>(
     match parent.kind() {
         AstKind::ForOfStatement(for_of_stmt) => {
             if for_of_stmt.right.without_parentheses().span() == array_expr.span {
-                ctx.diagnostic(iterable_to_array_in_for_of(span));
+                if !loop_body::may_change_what_it_runs_over(for_of_stmt, &spread_elem.argument, ctx)
+                {
+                    ctx.diagnostic(iterable_to_array_in_for_of(span));
+                }
                 return true;
             }
             false
