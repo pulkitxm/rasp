@@ -6,7 +6,7 @@ mod names;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use self::manifests::Format;
 use self::names::Names;
@@ -248,6 +248,52 @@ const MADE: [&str; 8] = [
     "out",
     "target",
 ];
+
+const OF_THE_SYSTEM: [&str; 26] = [
+    "/Applications",
+    "/Library",
+    "/System",
+    "/Users",
+    "/bin",
+    "/dev",
+    "/etc",
+    "/home",
+    "/lib",
+    "/lib64",
+    "/mnt",
+    "/nix",
+    "/opt",
+    "/private",
+    "/private/etc",
+    "/private/tmp",
+    "/private/var",
+    "/proc",
+    "/root",
+    "/run",
+    "/sbin",
+    "/srv",
+    "/sys",
+    "/tmp",
+    "/usr",
+    "/var",
+];
+
+const WHOLE_OF_THE_SYSTEM: [&str; 11] = [
+    "/System", "/bin", "/dev", "/etc", "/lib", "/lib64", "/nix", "/proc", "/sbin", "/sys", "/usr",
+];
+
+static OF_THE_PERSON: LazyLock<Vec<PathBuf>> = LazyLock::new(|| {
+    let named = std::env::home_dir().into_iter();
+    let named: Vec<PathBuf> = named.chain([std::env::temp_dir()]).collect();
+    let real_ones: Vec<PathBuf> = named.iter().filter_map(|folder| real(folder)).collect();
+    named.into_iter().chain(real_ones).collect()
+});
+
+fn is_shared_by_all(path: &Path) -> bool {
+    path.parent().is_none()
+        || OF_THE_SYSTEM.iter().any(|folder| path == Path::new(folder))
+        || OF_THE_PERSON.iter().any(|folder| folder.starts_with(path))
+}
 
 fn is_made(path: &Path) -> bool {
     path.file_name()
@@ -617,6 +663,9 @@ impl Reader<'_> {
                     continue;
                 };
                 is_found = true;
+                if self.is_of_the_system(&path) {
+                    continue;
+                }
                 if mention.way == Way::Seen {
                     has_other |= !sure.contains(&path)
                         && !path.starts_with(&self.dir)
@@ -675,6 +724,18 @@ impl Reader<'_> {
             above = above.or(Some(path));
         }
         above
+    }
+
+    fn is_of_the_system(&self, path: &Path) -> bool {
+        let top = self.top.as_deref().filter(|top| top.parent().is_some());
+        if top.is_some_and(|top| path.starts_with(top)) {
+            return false;
+        }
+        let around = top.and_then(Path::parent);
+        let around = around.filter(|around| !is_shared_by_all(around));
+        let is_beside = around.is_some_and(|around| path.starts_with(around));
+        let is_inside = |folder: &&str| path.starts_with(folder);
+        is_shared_by_all(path) || !is_beside && WHOLE_OF_THE_SYSTEM.iter().any(is_inside)
     }
 
     fn count(&mut self, path: &Path, way: Way, manifest: &Path) {
@@ -804,7 +865,10 @@ impl Reader<'_> {
 
     fn use_alias(&mut self, named: &Path) -> Option<PathBuf> {
         let target = self.target(named)?;
-        if !self.is_outside(&target.path) || is_installed(&target.path, &self.dir) {
+        if !self.is_outside(&target.path)
+            || is_installed(&target.path, &self.dir)
+            || self.is_of_the_system(&target.path)
+        {
             return None;
         }
         let place = &target.place;
