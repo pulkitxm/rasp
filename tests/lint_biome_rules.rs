@@ -134,8 +134,8 @@ fn a_fix_that_can_change_what_code_does_is_only_a_suggestion() {
         (
             "noUnnecessaryTemplateExpression",
             "a.js",
-            "export const text = `\\0${\"1\"}`;\n",
-            "export const text = \"\\01\";\n",
+            "export const text = `\\0${\"a\"}1`;\n",
+            "export const text = \"\\0a1\";\n",
         ),
         (
             "noUselessContinue",
@@ -251,6 +251,10 @@ fn a_fix_that_would_no_longer_parse_is_not_offered() {
         (
             "useOptionalChain",
             "export const text = (shop || {}).sign`open`;\n",
+        ),
+        (
+            "noUnnecessaryTemplateExpression",
+            "exports.text = `\\0${\"1\"}`;\n",
         ),
     ] {
         let repo = Repo::new(rule, "");
