@@ -1494,7 +1494,9 @@ export const ruleDocs: Record<string, RuleDoc> = {
       output:
         "page.html:1:6: warning [html-syntax] this page is not checked, because it could not be read: Expected an attribute but instead found '{% if sale %}class=\"sale\"{% endif %}>Tea'.",
     },
-    fix: ["Fix the page at the reported position, or leave it out of the rules."],
+    fix: [
+      "Fix the page at the reported position, or leave it out of the rules.",
+    ],
     notes: [
       'Set `html-syntax = "error"` under `[rules]` in `rasp.toml` to fail on such a page.',
       'With `html-syntax = "off"`, or a `rasp-ignore html-syntax` comment, the page counts as skipped: the summary names it as not checked in full, and a run with `--strict` fails.',
