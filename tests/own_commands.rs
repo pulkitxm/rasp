@@ -673,3 +673,33 @@ fn a_command_of_rasp_is_cached_beside_a_path_that_cannot_be_worked_out() {
         .collect();
     assert_eq!(without, ["other", "all"]);
 }
+
+#[test]
+fn a_command_of_rasp_runs_again_when_another_folder_chooses_another_sql_dialect() {
+    let tasks: Vec<(String, String)> = [("fmt", "rasp fmt --check"), ("lint", "rasp lint")]
+        .into_iter()
+        .flat_map(|(step, command)| {
+            [
+                ("run", format!("run = {command:?}\ncache = true")),
+                ("step", format!("step = \"{step}\"")),
+            ]
+            .map(|(kind, line)| (format!("{kind}-{step}"), format!("{line}\ncwd = \"app\"")))
+        })
+        .collect();
+    let dir = project(&all(&tasks));
+    let root = dir.path();
+    let choose = |dialect: &str| {
+        let text = format!("export default {{ dialect: \"{dialect}\", out: \"./app/db\" }};\n");
+        write(root, "drizzle.config.ts", &text);
+    };
+    write(root, "app/db/a.sql", "select 1;\n");
+    choose("mysql");
+    let machine = Machine::usual("1", "1", "1");
+    let before = machine.keys(root);
+    assert_eq!(machine.keys(root), before);
+    choose("sqlite");
+    assert_eq!(
+        changed(&before, &machine.keys(root)),
+        of_each(&["fmt", "lint"])
+    );
+}

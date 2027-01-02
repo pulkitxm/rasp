@@ -562,8 +562,10 @@ fn steps_behind<'a>(node: &'a Node, own: Option<&'a Own>) -> Vec<(Step, &'a Node
         .collect()
 }
 
-fn reads_sql(node: &Node) -> bool {
-    node.spec.step.is_some_and(step::has_signs)
+fn reads_sql(node: &Node, own: Option<&Own>) -> bool {
+    let steps = own.into_iter().flat_map(|own| &own.steps);
+    let mut steps = steps.map(|(step, _)| *step).chain(node.spec.step);
+    steps.any(step::has_signs)
 }
 
 fn global_files(node: &Node) -> Vec<(String, PathBuf)> {
@@ -706,7 +708,7 @@ fn node_key(
     let named_files = beyond.hash_of_files(&ring.loaded.root)?;
     let near = beyond.of_the_workspace;
     let upstream = beyond.read;
-    let signs = reads_sql(node)
+    let signs = reads_sql(node, own.as_ref())
         .then(|| crate::tools::signs_of_sql_dialects(&node.dir, &content.files))
         .flatten();
     let mut around = Vec::new();
@@ -1259,13 +1261,14 @@ impl Scheduler<'_> {
         else {
             return Ok(());
         };
-        let chooses_sql = reads_sql(node);
+        let own = Own::of(node, self.loaded, &content.files);
+        let chooses_sql = reads_sql(node, own.as_ref());
         let reads = Reads::new(&wanted.inputs, &wanted.outputs, chooses_sql)?;
         let mut others = self.loaded.configs.clone();
         if chooses_sql {
             others.extend(content.choosers.iter().cloned());
         }
-        let own = Reads::new(&wanted.outputs, &[], false)?;
+        let written = Reads::new(&wanted.outputs, &[], false)?;
         let made = self
             .with_deps(&[index], |_| true)
             .into_iter()
@@ -1273,10 +1276,9 @@ impl Scheduler<'_> {
             .flatten()
             .filter(|path| {
                 let name = path.strip_prefix(&node.dir);
-                !name.is_ok_and(|name| own.file(&name.to_string_lossy().replace('\\', "/")))
+                !name.is_ok_and(|name| written.file(&name.to_string_lossy().replace('\\', "/")))
             });
         others.extend(scene::looks(made.cloned()));
-        let own = Own::of(node, self.loaded, &content.files);
         let mut beside = global_files(node);
         let mut beyond = Vec::new();
         for (step, node) in steps_behind(node, own.as_ref()) {
