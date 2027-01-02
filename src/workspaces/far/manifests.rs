@@ -481,7 +481,9 @@ fn type_script(json: &Json, found: &mut Mentions) {
     if let Some(extends) = json.get("extends") {
         every_json(extends, &mut |path| {
             if path.starts_with('.') || path.starts_with('/') {
-                found.first_of(&[path.to_owned(), format!("{path}.json")]);
+                let paths = [format!("{path}.json"), path.to_owned()];
+                let is_whole = path.rsplit_once('.').is_some_and(|(_, end)| end == "json");
+                found.first_of(paths.get(usize::from(is_whole)..).unwrap_or_default());
             }
         });
     }
@@ -505,7 +507,11 @@ fn type_script(json: &Json, found: &mut Mentions) {
             every_json(paths, &mut |path| found.seen(path));
         }
     }
-    let base = options.get("baseUrl").and_then(Json::as_str).unwrap_or(".");
+    let base = options.get("baseUrl").and_then(Json::as_str);
+    if let Some(base) = base.filter(|base| found.is_outside || base.contains("..")) {
+        found.base(base);
+    }
+    let base = base.unwrap_or(".");
     let aliases = options.get("paths").and_then(Json::as_object);
     for (alias, targets) in aliases.into_iter().flatten() {
         let alias = alias.split('*').next().unwrap_or(alias);

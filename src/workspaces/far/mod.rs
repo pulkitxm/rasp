@@ -52,12 +52,15 @@ struct Aliases {
     targets: BTreeMap<String, BTreeSet<PathBuf>>,
     patterns: BTreeMap<String, BTreeSet<String>>,
     lengths: BTreeSet<usize>,
+    bases: BTreeSet<PathBuf>,
     sources: Sources,
 }
 
+const ENDS_OF_SCRIPTS: [&str; 8] = ["", ".ts", ".tsx", ".d.ts", ".js", ".jsx", ".mts", ".vue"];
+
 impl Aliases {
     fn is_empty(&self) -> bool {
-        self.targets.is_empty() && self.patterns.is_empty()
+        self.targets.is_empty() && self.patterns.is_empty() && self.bases.is_empty()
     }
 
     fn add(&mut self, needle: &str, target: PathBuf) {
@@ -99,6 +102,26 @@ impl Aliases {
                 let filled = patterns.iter().map(|text| text.replacen('*', rest, 1));
                 found.extend(filled.map(PathBuf::from));
             }
+        }
+        found
+    }
+
+    fn below_the_bases(&self, names: &Names) -> BTreeSet<PathBuf> {
+        let mut found = BTreeSet::new();
+        for base in &self.bases {
+            let inner: HashSet<std::ffi::OsString> = rasp_write::folder_if_allowed(base)
+                .iter()
+                .map(std::fs::DirEntry::file_name)
+                .collect();
+            let parts = |name: &&String| name.split_once('/').map(|(first, _)| first.to_owned());
+            let is_there = |name: &&String| {
+                parts(name).is_some_and(|first| inner.contains(OsStr::new(&first)))
+            };
+            let names = names.of_kind(self.sources).filter(is_there);
+            found.extend(names.filter_map(|name| {
+                let mut files = ENDS_OF_SCRIPTS.iter();
+                files.find_map(|end| real(&base.join(format!("{name}{end}"))))
+            }));
         }
         found
     }
@@ -174,6 +197,12 @@ impl Mentions {
     fn alias(&mut self, alias: &str, path: &str) {
         let target = self.folder.join(path);
         Arc::make_mut(&mut self.aliases).add(alias, target);
+    }
+
+    fn base(&mut self, path: &str) {
+        if let Some(base) = real(&self.folder.join(path)) {
+            _ = Arc::make_mut(&mut self.aliases).bases.insert(base);
+        }
     }
 
     fn packages_of_composer(&mut self, url: &str) {
@@ -1201,7 +1230,8 @@ impl Reader<'_> {
                     let mut paths = path.ancestors().take(2);
                     paths.find_map(|path| self.known.real(path))
                 });
-                for found in used.chain(filled) {
+                let below = aliases.below_the_bases(&names).into_iter().map(Some);
+                for found in used.chain(filled).chain(below) {
                     let Some(dir) = found.and_then(|target| self.use_alias(&target)) else {
                         continue;
                     };
