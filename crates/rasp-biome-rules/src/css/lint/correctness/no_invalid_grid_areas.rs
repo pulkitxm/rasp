@@ -143,7 +143,7 @@ impl Rule for NoInvalidGridAreas {
                     rule_category!(),
                     state.span,
                     markup! {
-                        "Inconsistent cell count in grid areas are not allowed."
+                        "Every row of the grid areas must have the same number of cells."
                     },
                 )
                 .note(markup! {
@@ -155,7 +155,7 @@ impl Rule for NoInvalidGridAreas {
                     rule_category!(),
                     state.span,
                     markup! {
-                        "Duplicate filled in rectangle are not allowed."
+                        "Each named grid area must be one filled rectangle."
                     },
                 )
                 .note(markup! {
