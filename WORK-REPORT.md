@@ -79,7 +79,7 @@ The one test run is tornado, which compares a stored copy of the text of its own
 | typos | 8906 | 3437, in generated and copied files | 0 |
 | knip | 1014 | 482 | 32 |
 
-**3. Against the cache**: `eval/local_ci.py` changes a source, a config, a lockfile, a file outside of the package, a variable, a setting, a tool, and more, and looks for a "cached" that hides a failure. It runs again with this branch; the first 84 projects have no wrong and no hidden result.
+**3. Against the cache**: `eval/local_ci.py` changes a source, a config, a lockfile, a file outside of the package, a variable, a setting, a tool, and more, and looks for a "cached" that hides a failure. It runs again with this branch; the first 111 projects have no wrong and no hidden result.
 
 ## What the release notes must say
 
@@ -89,6 +89,8 @@ The one test run is tornado, which compares a stored copy of the text of its own
 - **`rasp config migrate` does not compare with ESLint itself.** It says so now. Run ESLint once more before you remove it.
 - **`biome/no-redundant-use-strict`** is quiet in a CommonJS package.
 - **`rasp run`** does not wait any more for a pipe or a device that a command names.
+
+**4. Speed.** `scripts/bench.py count` against the base found two things that no test shows: `rasp lint` parsed every Python file with a finding once more (30.7% more instructions in a Python project, repaired), and `LD_PRELOAD` in the cache key (see above, taken out again). The run with the repaired program follows.
 
 ## Checks so far
 
