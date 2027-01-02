@@ -4004,6 +4004,26 @@ fn a_tox_that_skips_the_install_of_the_package_is_a_check() {
 }
 
 #[test]
+fn a_command_that_uses_an_account_or_publishes_says_so() {
+    let steps = "      - run: cargo test\n      - run: gh extension install octo/lint\n      - run: gh pr comment 1 -b done\n      - run: gh pr view 1\n      - run: npx pkg-pr-new publish\n      - run: npx jsr publish\n      - run: deno publish\n      - run: wrangler types\n      - run: wrangler types out/types.d.ts\n      - run: wrangler deploy\n";
+    let files = [("worker-configuration.d.ts", "")];
+    let (said, config) = said_about(&files, steps);
+    for wanted in [
+        "`gh extension install octo/lint` installs a tool",
+        "`gh pr comment 1` publishes or deploys",
+        "`gh pr view 1` asks GitHub or GitLab with your own account",
+        "`pkg-pr-new publish` publishes or deploys",
+        "`jsr publish` publishes or deploys",
+        "`deno publish` publishes or deploys",
+        "`wrangler types` changes files that are in git",
+        "`wrangler deploy` publishes or deploys",
+    ] {
+        assert!(said.contains(wanted), "{wanted}\n{said}");
+    }
+    assert!(config.contains("wrangler types out/types.d.ts"), "{config}");
+}
+
+#[test]
 fn newer_builders_and_checkers_are_known() {
     takes_over(
         &[("a.ts", "")],

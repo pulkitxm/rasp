@@ -37,6 +37,7 @@ const LEAVES_THE_WORK: &[&str] = &[
     TOOL,
     CLEANS,
     PUBLISHES,
+    ACCOUNT,
     WORK_TREE,
     SETTINGS,
     FROM_THE_NETWORK,
@@ -45,6 +46,7 @@ const LEAVES_THE_WORK: &[&str] = &[
 pub(super) fn is_an_install(why: &str) -> bool {
     LEAVES_THE_WORK.iter().any(|known| why.contains(known))
 }
+const ACCOUNT: &str = "asks GitHub or GitLab with your own account";
 const DATABASE: &str = "changes a database";
 const CLONES: &str = "clones another repository";
 const WORK_TREE: &str = "changes the git repository or its settings";
@@ -84,6 +86,8 @@ const RISKS: &[Risk] = &[
             "task",
             "mix",
             "rake",
+            "deno",
+            "jsr",
         ],
         any: &[
             "publish",
@@ -138,6 +142,7 @@ const RISKS: &[Risk] = &[
     },
     Risk {
         programs: &[
+            "pkg-pr-new",
             "semantic-release",
             "standard-version",
             "release-please",
@@ -2455,11 +2460,54 @@ fn risk_of_a_tool(
             Some(WORK_TREE)
         }
         _ if pushes_an_image(name, rest) => Some(PUBLISHES),
+        "gh" | "glab" => Some(risk_of_gh(rest, project)),
+        "wrangler" if first_word(rest) == Some("types") => {
+            let file = plain(rest).nth(1).map(String::as_str);
+            risk_of_writing(file.unwrap_or("worker-configuration.d.ts"), project)
+        }
         "goreleaser" if !known::only_builds_a_release(rest) => Some(PUBLISHES),
         "yarn" if known::changes_a_package(rest) => Some(PUBLISHES),
         _ => known_risk(name, rest)
             .or_else(|| risk_in_a_container(name, rest))
             .or_else(|| risk_of_files(name, rest, project)),
+    }
+}
+
+fn risk_of_gh(rest: &[String], project: &Project) -> &'static str {
+    const OWN: &[&str] = &[
+        "alias",
+        "api",
+        "auth",
+        "cache",
+        "codespace",
+        "config",
+        "gist",
+        "gpg-key",
+        "issue",
+        "label",
+        "mr",
+        "pr",
+        "project",
+        "release",
+        "repo",
+        "ruleset",
+        "run",
+        "secret",
+        "ssh-key",
+        "variable",
+        "workflow",
+    ];
+    const READ: &[&str] = &[
+        "checks", "diff", "download", "list", "status", "view", "watch",
+    ];
+    let mut words = plain(rest).map(String::as_str);
+    let noun = words.next().unwrap_or_default();
+    let verb = words.next().unwrap_or_default();
+    match noun {
+        _ if project.is_only_publishing => PUBLISHES,
+        "extension" if verb == "install" => TOOL,
+        _ if OWN.contains(&noun) && !READ.contains(&verb) => PUBLISHES,
+        _ => ACCOUNT,
     }
 }
 
