@@ -191,6 +191,11 @@ fn eslintrc_rules_plugins_and_overrides_move_into_rasp_toml() {
         out.contains("kept .eslintrc.json: 2 settings not imported"),
         "{out}"
     );
+    assert!(
+        out.contains("`rasp lint` finds the same with [lint.javascript] as with the rules read from the ESLint config: 0 findings; run ESLint once more to compare"),
+        "{out}"
+    );
+    assert!(!out.contains("before and after [lint.javascript]"), "{out}");
     let mut written = repo.javascript();
     let rules = written["rules"].as_object_mut().unwrap();
     assert_eq!(rules.len(), 57, "{rules:?}");

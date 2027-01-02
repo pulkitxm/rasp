@@ -22,7 +22,7 @@ removed [tool.isort] from pyproject.toml
 removed .typos.toml
 `rasp fmt` finds the same before and after [fmt]: 0 findings
 removed .prettierrc
-`rasp lint` finds the same before and after [lint.javascript]: 0 findings
+`rasp lint` finds the same with [lint.javascript] as with the rules read from the ESLint config: 0 findings; run ESLint once more to compare, because rasp does not start it
 Migrated 5 configs in 162ms
 $ rasp check
 ✓ no problems

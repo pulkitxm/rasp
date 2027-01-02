@@ -304,7 +304,7 @@ fn one(
     match prove(&next, proof)? {
         Verdict::Same(count) => {
             *files = Files::new(&next.top);
-            moved.notes.push(proven(proof, &place, count));
+            moved.notes.push(proven(proof, &place, count, is_draft));
             if is_draft && source.complete() {
                 return Ok(());
             }
@@ -331,11 +331,17 @@ fn one(
     Ok(())
 }
 
-fn proven(proof: Proof, place: &str, count: usize) -> String {
+fn proven(proof: Proof, place: &str, count: usize, is_draft: bool) -> String {
     let found = crate::style::plural(count, "finding");
     if matches!(proof, Proof::FormatBesidePrettier) {
         return format!(
             "`rasp fmt` finds the same with [{place}] as with the Biome config, and with the Prettier config for the files that Biome leaves alone: {found}"
+        );
+    }
+    if is_draft {
+        return format!(
+            "{} finds the same with [{place}] as with the rules read from the ESLint config: {found}; run ESLint once more to compare, because rasp does not start it",
+            command_line(proof)
         );
     }
     format!(
