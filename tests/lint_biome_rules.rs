@@ -596,3 +596,16 @@ fn a_number_is_not_renamed_where_the_new_name_would_not_be_read() {
     drop(repo.lint(&["--fix", "--fix-suggestions"]));
     assert_eq!(repo.read("a.js"), text);
 }
+
+#[test]
+fn a_class_with_decorated_parameters_and_a_script_that_returns_are_read_too() {
+    let repo = Repo::new("useWhile", "");
+    repo.write(
+        "a.ts",
+        "for (; open;) sell();\nexport class Shop {\n  constructor(@Inject() private readonly till: Till) {}\n}\n",
+    );
+    repo.write("a.cjs", "for (; open;) sell();\nif (done) return;\n");
+    let found = repo.found();
+    assert_eq!(found["a.ts"], ["1:1"]);
+    assert_eq!(found["a.cjs"], ["1:1"]);
+}

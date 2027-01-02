@@ -26,9 +26,9 @@ use biome_analyze::{
 };
 use biome_aria::AriaRoles;
 use biome_diagnostics::{Diagnostic, PrintDescription};
-use biome_js_parser::JsParserOptions;
+use biome_js_parser::{JsParserOptions, Parse};
 use biome_js_syntax::{AnyJsRoot, JsLanguage, JsSyntaxKind, JsSyntaxNode, JsSyntaxToken};
-use biome_languages::javascript::{LanguageVariant, ModuleKind};
+use biome_languages::javascript::{JsEmbeddingKind, LanguageVariant, ModuleKind};
 use biome_package::PackageType;
 use biome_rowan::{AstNode, BatchMutation, Direction, TextRange, TextSize};
 use camino::Utf8Path;
@@ -119,6 +119,19 @@ pub fn source_in_page(is_module: bool) -> JsFileSource {
     }
 }
 
+fn read_as(text: &str, source: JsFileSource) -> Parse<AnyJsRoot> {
+    let options = JsParserOptions::default().with_parse_class_parameter_decorators();
+    let parsed = biome_js_parser::parse(text, source, options);
+    if !parsed.has_errors() || source.is_typescript() {
+        return parsed;
+    }
+    let with_return = source.with_embedding_kind(JsEmbeddingKind::Astro {
+        frontmatter: true,
+        is_class_attribute: false,
+    });
+    biome_js_parser::parse(text, with_return, options)
+}
+
 fn parsed(text: &str, source: JsFileSource) -> Result<AnyJsRoot, NotParsed> {
     LAST.with_borrow_mut(|last| {
         if let Some((known, kind, root)) = last
@@ -127,7 +140,7 @@ fn parsed(text: &str, source: JsFileSource) -> Result<AnyJsRoot, NotParsed> {
         {
             return root.clone();
         }
-        let parsed = biome_js_parser::parse(text, source, JsParserOptions::default());
+        let parsed = read_as(text, source);
         let root = if parsed.has_errors() {
             Err(NotParsed)
         } else {
@@ -247,7 +260,7 @@ pub fn organized(
     if after == text {
         return Ok(None);
     }
-    let read_again = biome_js_parser::parse(&after, source, JsParserOptions::default());
+    let read_again = read_as(&after, source);
     let keeps_everything =
         !read_again.has_errors() && comments(&read_again.tree()) == comments(&before);
     Ok(changed(text, &after, true).filter(|_| keeps_everything))
@@ -295,8 +308,7 @@ fn still_parses(after: &JsSyntaxNode, start: usize, source: JsFileSource) -> boo
         .flat_map(|list| list.children())
         .find(|item| item.text_range_with_trivia().contains_inclusive(start));
     let text = around.as_ref().unwrap_or(after).to_string();
-    let options = JsParserOptions::default().with_parse_class_parameter_decorators();
-    !biome_js_parser::parse(&text, source, options).has_errors()
+    !read_as(&text, source).has_errors()
 }
 
 pub fn organizer_options(options: &Value) -> Result<OrganizeImportsOptions, String> {
