@@ -253,6 +253,18 @@ fn a_file_left_out_by_a_table_is_named_with_the_table() {
 }
 
 #[test]
+fn piped_text_over_the_size_limit_stays_as_it_is() {
+    let config = "[fmt]\nmax_size = 10\n";
+    let text = "const  a = 1\n";
+    let repo = Repo::new(&[("rasp.toml", config), ("a.js", text)]);
+    let (code, out) = repo.pipe(&["fmt", "--stdin-filepath", "a.js"], text);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.starts_with(text), "{out}");
+    let (code, out) = repo.pipe(&["fmt", "--check", "--stdin-filepath", "a.js"], text);
+    assert_eq!(code, 0, "{out}");
+}
+
+#[test]
 fn several_files_left_out_by_one_table_share_a_line() {
     let repo = Repo::new(&[
         ("rasp.toml", "[fmt.css]\nenabled = false\n"),

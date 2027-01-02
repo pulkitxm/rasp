@@ -1039,7 +1039,9 @@ pub(crate) fn format_file(
         })?
         .map(Some);
     }
-    let settings = resolver.resolve(path, kind.group())?;
+    let settings = resolver.resolve_sized(path, kind.group(), || {
+        u64::try_from(text.len()).unwrap_or(u64::MAX)
+    })?;
     if settings.skip || Keep::skips_layout(rel, text, resolver.included(path)?).is_some() {
         return Ok(None);
     }

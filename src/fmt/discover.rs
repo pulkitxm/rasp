@@ -886,10 +886,21 @@ impl Resolver {
     }
 
     pub(crate) fn resolve_file(&self, path: &Path, group: Group) -> Result<Resolved> {
+        self.resolve_sized(path, group, || {
+            std::fs::metadata(path).map_or(0, |file| file.len())
+        })
+    }
+
+    pub(crate) fn resolve_sized(
+        &self,
+        path: &Path,
+        group: Group,
+        size: impl FnOnce() -> u64,
+    ) -> Result<Resolved> {
         let mut found = self.resolve(path, group)?;
         if !found.skip
             && let Some(limit) = found.options.max_size
-            && std::fs::metadata(path).is_ok_and(|file| file.len() > limit)
+            && size() > limit
         {
             found.skip = true;
             if !found.source.as_deref().is_some_and(is_biome_config) {
