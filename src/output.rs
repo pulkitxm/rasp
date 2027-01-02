@@ -264,6 +264,9 @@ pub(crate) fn left_out(out: &mut dyn Write, root: &str, style: Style) -> Result<
     if let Some(line) = crate::left_out::line(Path::new(root)) {
         writeln!(out, "{}", style.dim(&visible(&line)))?;
     }
+    if let Some(line) = crate::left_out::no_linter::line() {
+        writeln!(out, "{}", style.dim(&visible(&line)))?;
+    }
     Ok(())
 }
 
@@ -417,6 +420,8 @@ struct JsonReport<'a> {
     left_out: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     partly_left_out: Vec<crate::left_out::Partly>,
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    without_linter: BTreeMap<String, usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     no_file_checked: Option<crate::left_out::by::Nothing>,
     diagnostics: &'a [Diagnostic],
@@ -442,6 +447,7 @@ fn json_report(out: &mut dyn Write, outcome: &Outcome, root: &str) -> Result<()>
         skipped: &outcome.skipped,
         left_out,
         partly_left_out,
+        without_linter: crate::left_out::no_linter::counts(),
         no_file_checked: crate::left_out::by::nothing(),
         diagnostics: &outcome.diagnostics,
     };
@@ -899,6 +905,9 @@ impl Serialize for Gitlab<'_> {
 
 pub(crate) fn tell_left_out(root: &str) -> Result<()> {
     if let Some(line) = crate::left_out::line(Path::new(root)) {
+        writeln!(std::io::stderr().lock(), "{}", visible(&line))?;
+    }
+    if let Some(line) = crate::left_out::no_linter::line() {
         writeln!(std::io::stderr().lock(), "{}", visible(&line))?;
     }
     Ok(())

@@ -1,4 +1,5 @@
 pub(crate) mod by;
+pub(crate) mod no_linter;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
@@ -272,6 +273,7 @@ pub(crate) fn of_lint(mut folders: BTreeSet<PathBuf>, targets: &[PathBuf]) {
 
 pub(crate) fn start_afresh() {
     by::start_afresh();
+    no_linter::set(BTreeMap::new());
     *OF_LINT.lock().unwrap_or_else(PoisonError::into_inner) = None;
     PYTHON
         .lock()
@@ -294,6 +296,8 @@ pub(crate) struct State {
     of_lint: Option<BTreeSet<PathBuf>>,
     python: BTreeMap<PathBuf, BTreeSet<PathBuf>>,
     read: BTreeSet<PathBuf>,
+    #[serde(default)]
+    no_linter: BTreeMap<String, usize>,
 }
 
 impl State {
@@ -303,6 +307,7 @@ impl State {
             of_lint: copy(&OF_LINT),
             python: copy(&PYTHON),
             read: BTreeSet::new(),
+            no_linter: no_linter::counts(),
         };
         let nothing = state.folders.is_empty()
             && state.of_lint.as_ref().is_none_or(BTreeSet::is_empty)
@@ -318,6 +323,7 @@ impl State {
 
     pub(crate) fn restore(self) {
         insert(&FOLDERS, self.folders);
+        no_linter::set(self.no_linter);
         read().folders.extend(self.read);
         *OF_LINT.lock().unwrap_or_else(PoisonError::into_inner) = self.of_lint;
         PYTHON

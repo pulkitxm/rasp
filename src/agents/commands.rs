@@ -369,7 +369,11 @@ pub(super) fn findings(command: &str, args: &Value, cancelled: &AtomicBool) -> T
     });
     let skipped = items(report.get("skipped"));
     let note = no_file(&report, &runner);
-    let notes = untold(warnings, &skipped, &left_out, note.as_deref());
+    let mut notes = untold(warnings, &skipped, &left_out, note.as_deref());
+    let without_linter = report.get("withoutLinter").cloned();
+    let without_linter = without_linter.and_then(|counts| serde_json::from_value(counts).ok());
+    let told = without_linter.and_then(crate::left_out::no_linter::described);
+    notes.extend(told.map(Value::String));
     let mut failed = all_failures(&report, previewed.as_ref());
     if command == "check" {
         failed = failed
