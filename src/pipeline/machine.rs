@@ -314,7 +314,7 @@ impl Named {
         if programs::may_start_programs(file) {
             let found = programs::programs_in(file, text);
             add(&mut self.programs, found.into_iter());
-            self.asked.add(repository::asked_in(file, text));
+            self.asked.add(&repository::asked_in(file, text));
         }
         if file.rsplit('/').next() == Some("binding.gyp") {
             let needed = programs::to_build_an_addon();
@@ -673,9 +673,9 @@ impl Machine {
         let run = node.spec.run.as_deref().unwrap_or_default();
         let mut asked = repository::asked_in_the_command(run);
         for named in &named {
-            asked.add(named.asked);
+            asked.add(&named.asked);
         }
-        seen.extend(repository::state(&node.dir, asked, run));
+        seen.extend(repository::state(&node.dir, &asked));
         for file in chosen::settings_above(node, &tools) {
             notes.file_at(Part::Around, &file, || super::place_of(&loaded.root, &file));
             programs::add_file(around, &mut seen, &file);
