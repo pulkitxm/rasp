@@ -429,6 +429,10 @@ pub(crate) fn unsaved(path: &Path, error: &std::io::Error) {
     _ = enter(&UNSAVED, path, error);
 }
 
+pub(crate) fn is_unsaved(path: &Path) -> bool {
+    is_in(&UNSAVED, path)
+}
+
 pub(crate) type Noted = [Vec<(serde_json::Value, String)>; 6];
 
 const NOTED: [&Ledger; 6] = [&REPORTED, &LEFT_OUT, &UNREAD, &UNCHECKED, &UNSAVED, &ASKED];

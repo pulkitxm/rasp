@@ -2656,6 +2656,9 @@ fn note_unread_python(setup: &Setup, found: &[Diagnostic]) -> Vec<engine::ToolFa
     let is_shown = |diagnostic: &Diagnostic| !is_quiet || diagnostic.rule != UNREADABLE_PYTHON;
     for (path, reason) in python::unread() {
         let path = path.canonicalize().unwrap_or(path);
+        if crate::skipped::is_unsaved(&path) {
+            continue;
+        }
         let rel = engine::relative(&setup.root, &path);
         let mut shown = found
             .iter()
