@@ -79,6 +79,10 @@ The folder had grown by a few files between the two runs of Go and Ruby. So both
 
 `scripts/bench.py count`, both programs built like in the job "No command gets slower": every command between -0.3% and +0.1%. The project of that script holds no Ruby, Go, Java or PHP, so `rasp fmt` was counted over 60 real files of each as well: Ruby -0.10%, Go 0.00%, Java -0.32%, PHP +0.11%.
 
+## On top of 0.1.10
+
+The seven commits that change code, applied to `1d51d125d`: no conflict, and every test of `rasp-go`, `rasp-java` and `rasp-ruby` passes there.
+
 ## Still open
 
 - Swift: a `/// note` in front of the `;` after an enum case is written twice. Text is added, none is lost.
