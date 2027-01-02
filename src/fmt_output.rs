@@ -186,7 +186,7 @@ fn entries(root: &Path, mut items: Vec<Value>, report: &Report) -> Vec<Value> {
         report
             .failed
             .iter()
-            .map(|file| entry(root, &file.path, "failed-to-format", &file.message)),
+            .map(|file| entry(root, &file.path, "failed-to-format", file.reason())),
     );
     items.extend(crate::skipped::all_unread().iter().map(|(path, reason)| {
         let rel = crate::engine::relative(root, path);
@@ -326,7 +326,8 @@ pub(crate) fn write(root: &Path, python: &Python<'_>, report: &Report, style: St
         items.push(entry(root, "", "failed-to-format", &failure.message));
     }
     for failed in &report.failed {
-        let line = format!("{}: {}", failed.path, failed.message);
+        let (gap, reason) = failed.after_the_path(": ");
+        let line = format!("{}{gap}{reason}", failed.path);
         writeln!(
             rasp_write::stderr(),
             "error: {}",

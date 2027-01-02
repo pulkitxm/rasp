@@ -996,12 +996,14 @@ pub(crate) fn fmt_report(
         )?;
     }
     for failed in &report.failed {
+        let (gap, reason) = failed.after_the_path("  ");
         writeln!(
             out,
-            "{} {}  {}",
+            "{} {}{}{}",
             style.red("failed"),
             style.bold(&visible(&failed.path)),
-            style.dim(&visible_lines(&failed.message))
+            gap,
+            style.dim(&visible_lines(reason))
         )?;
     }
     let changed = report.changed.len() + others.changed;

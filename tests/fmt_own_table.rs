@@ -885,3 +885,16 @@ fn a_line_that_prettierignore_never_matches_is_not_moved() {
     let table = repo.read("rasp.toml");
     assert!(table.contains("exclude = [\"b.js\"]"), "{table}");
 }
+
+#[test]
+fn a_file_that_fails_is_named_once_and_with_its_path_in_the_project() {
+    let repo = Repo::new(&[("deep/run.sh", "#!/bin/sh\nif true; then\n")]);
+    let (code, out) = repo.run(&["fmt", "--check"]);
+    assert_eq!(code, 2, "{out}");
+    let failed = out
+        .lines()
+        .find(|line| line.starts_with("failed "))
+        .unwrap();
+    assert!(failed.starts_with("failed deep/run.sh:2:10: "), "{out}");
+    assert_eq!(failed.matches("run.sh").count(), 1, "{out}");
+}
