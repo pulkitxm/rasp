@@ -1072,6 +1072,18 @@ fn a_javascript_eslintrc_says_the_whole_command_that_converts_it() {
 }
 
 #[test]
+fn a_config_that_stays_as_it_is_does_not_count_as_migrated() {
+    let repo = Repo::new(&[
+        (".eslintrc.js", "module.exports = {};\n"),
+        (".prettierrc", "{ \"semi\": false }\n"),
+    ]);
+    let out = repo.rasp(&["config", "migrate"]);
+    assert!(out.contains(".eslintrc.js was not migrated\n"), "{out}");
+    assert!(!out.contains(".eslintrc.js -> "), "{out}");
+    assert!(out.contains("Migrated 1 of 2 configs"), "{out}");
+}
+
+#[test]
 fn deleting_the_old_configs_is_offered_only_when_one_can_go() {
     let hint = "rerun with --remove-sources";
     let partly = Repo::new(&[(

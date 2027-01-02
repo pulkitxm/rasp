@@ -597,7 +597,11 @@ fn unread(files: &Files) -> Option<String> {
 
 fn report(out: &mut impl std::io::Write, sources: &[Source]) -> Result<()> {
     for source in sources {
-        let mut lines = vec![format!("{} -> {}", source.name, source.target)];
+        let mut lines = vec![if source.is_left_as_it_was() {
+            format!("{} was not migrated", source.name)
+        } else {
+            format!("{} -> {}", source.name, source.target)
+        }];
         if !source.imported.is_empty() {
             lines.push(format!("  imported {}", source.imported.join(", ")));
         }
