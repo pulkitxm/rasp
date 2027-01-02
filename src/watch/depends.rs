@@ -256,6 +256,13 @@ fn mentioning<'a>(files: &[&'a PathBuf], names: &[String]) -> Vec<&'a PathBuf> {
         .collect()
 }
 
+fn in_every_spelling(name: &str) -> String {
+    name.split(|c: char| !c.is_ascii_alphanumeric())
+        .max_by_key(|part| part.len())
+        .unwrap_or_default()
+        .to_owned()
+}
+
 fn import_names(path: &Path) -> Vec<String> {
     let of = |path: &Path| Some(path.file_stem()?.to_string_lossy().into_owned());
     let ended = |name: &str| ["'", "\"", "`", ".", "/index"].map(|end| format!("/{name}{end}"));
@@ -759,6 +766,15 @@ impl Search<'_> {
         });
     }
 
+    fn stands_for_its_folder(&self, page: &Path) -> bool {
+        let is_usual = page.file_stem().is_some_and(|stem| {
+            ["index", "readme"]
+                .iter()
+                .any(|usual| stem.eq_ignore_ascii_case(usual))
+        });
+        is_usual || tools::is_an_index_page(self.root, page)
+    }
+
     fn follow_links(&mut self, delta: &Delta) {
         let pages = self.of(Linter::Lychee);
         if pages.is_empty() {
@@ -774,21 +790,32 @@ impl Search<'_> {
         }
         let mut names = Vec::new();
         for path in delta.every().filter(|path| !is_exclude(path)) {
-            let is_page = language(path) == Some(Language::Other(Linter::Lychee));
+            let is_page = language(path) == Some(Language::Other(Linter::Lychee))
+                || path.extension().is_some_and(|end| {
+                    ["htm", "html"]
+                        .iter()
+                        .any(|page| end.eq_ignore_ascii_case(page))
+                });
             let may_be_new = delta.may_have_come_or_gone(path);
             if !may_be_new && !is_page {
                 continue;
             }
-            names.extend(path.file_name().map(|n| n.to_string_lossy().into_owned()));
-            if may_be_new {
-                names.extend(
-                    path.ancestors()
-                        .skip(1)
-                        .take_while(|folder| *folder != self.root)
-                        .filter_map(|folder| folder.file_name())
-                        .map(|name| name.to_string_lossy().into_owned()),
-                );
+            let folders = path
+                .ancestors()
+                .skip(1)
+                .take_while(|folder| *folder != self.root)
+                .filter_map(|folder| folder.file_name());
+            let most = if may_be_new { usize::MAX } else { 1 };
+            let in_links = path.file_stem().into_iter().chain(folders.take(most));
+            names.extend(in_links.map(|name| in_every_spelling(&name.to_string_lossy())));
+            if is_page && self.stands_for_its_folder(path) {
+                names.push(String::new());
             }
+        }
+        if names.iter().any(String::is_empty) {
+            let pages: Vec<PathBuf> = pages.into_iter().cloned().collect();
+            self.found.lint.extend(pages);
+            return;
         }
         names.sort_unstable();
         names.dedup();

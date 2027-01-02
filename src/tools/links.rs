@@ -141,6 +141,14 @@ pub(crate) fn is_markdown(name: &str) -> bool {
         .is_some_and(|(_, ext)| matches!(ext, "md" | "markdown" | "mdx"))
 }
 
+pub(crate) fn is_an_index_page(root: &Path, page: &Path) -> bool {
+    let named = Settings::read(root)
+        .ok()
+        .and_then(|settings| settings.index_files);
+    let mut named = named.iter().flatten().map(std::ffi::OsStr::new);
+    named.any(|name| page.file_name() == Some(name))
+}
+
 pub(crate) fn may_hold_settings(path: &Path) -> bool {
     let is_one = path.file_name().is_some_and(|name| {
         ["Cargo.toml", "pyproject.toml", "package.json"]

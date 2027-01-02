@@ -953,3 +953,54 @@ fn a_config_in_a_folder_counts_for_the_files_below_it() {
     let last = watch.until(|summary| summary.has(" 3 remaining"));
     assert!(last.names("a.js:4:1") && last.names("sub/kept.js:1:1"));
 }
+
+#[test]
+fn a_page_is_linted_again_when_a_target_changes_that_its_link_spells_another_way() {
+    let fresh = "# Fresh\n";
+    let project = Project::new(&[
+        ("plain.md", "[a](other.md#fresh)\n"),
+        ("space.md", "[a](my%20page.md#fresh)\n"),
+        ("accent.md", "[a](caf%C3%A9.md#fresh)\n"),
+        ("escaped.md", "[a](a&amp;b.md#fresh)\n"),
+        ("folder.md", "[a](sub/#fresh)\n"),
+        ("short.md", "[a](guide#fresh)\n"),
+        ("site.md", "[a](p.html#fresh)\n"),
+        ("deep/up.md", "[a](../#fresh)\n"),
+        ("sub/here.md", "[a](./#fresh)\n"),
+        ("own/here.md", "[a](./#fresh)\n"),
+        ("own/start.md", fresh),
+        (
+            "lychee.toml",
+            "fallback_extensions = [\"md\"]\ninclude_fragments = true\nindex_files = [\"README.md\", \"start.md\"]\n",
+        ),
+        ("other.md", fresh),
+        ("my page.md", fresh),
+        ("café.md", fresh),
+        ("a&b.md", fresh),
+        ("sub/README.md", fresh),
+        ("guide.md", fresh),
+        ("p.html", "<h1 id=\"fresh\">Fresh</h1>\n"),
+        ("README.md", fresh),
+    ]);
+    let mut watch = project.watch(&["--only", "lint"]);
+    let first = watch.whole_project();
+    assert!(first.has("0 remaining"), "{first:?}");
+    for (pages, target) in [
+        (&["plain.md"][..], "other.md"),
+        (&["space.md"][..], "my page.md"),
+        (&["accent.md"][..], "café.md"),
+        (&["escaped.md"][..], "a&b.md"),
+        (&["folder.md", "sub/here.md"][..], "sub/README.md"),
+        (&["short.md"][..], "guide.md"),
+        (&["site.md"][..], "p.html"),
+        (&["deep/up.md"][..], "README.md"),
+        (&["own/here.md"][..], "own/start.md"),
+    ] {
+        project.write(target, "gone\n");
+        drop(watch.until(|summary| {
+            pages
+                .iter()
+                .all(|page| summary.names(&format!("{page}:1:1")))
+        }));
+    }
+}
