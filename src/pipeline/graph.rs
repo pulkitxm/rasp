@@ -386,7 +386,7 @@ impl Builder<'_> {
             }
             if packages.is_empty() {
                 bail!(
-                    "task `{name}` sets `workspaces`, but this project has no workspace packages, so it would run nowhere; take `workspaces` out to run it here"
+                    "task `{name}` sets `workspaces`, but this project has no workspace packages below its root, so it would run nowhere; take `workspaces` out to run it here"
                 );
             }
             let selected = self.selected.clone().filter(|_| top_level);

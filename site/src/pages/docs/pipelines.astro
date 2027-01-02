@@ -553,8 +553,8 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
         <td>bool or list</td>
         <td>
           <code>true</code> runs the task in every workspace package except the
-          root. A list of package names, paths or globs, such as{" "}
-          <code>["apps/*"]</code>, picks packages.
+          root, and is an error when there is none. A list of package names,
+          paths or globs, such as <code>["apps/*"]</code>, picks packages.
         </td>
       </tr>
     </tbody>
@@ -1148,6 +1148,13 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     <dd>
       Run from the repository root, or check the workspace config with{" "}
       <code>rasp workspaces</code>.
+    </dd>
+    <dt>
+      <code>this project has no workspace packages below its root</code>
+    </dt>
+    <dd>
+      The workspace config matches no package, so the task would check nothing.
+      Take <code>workspaces</code> out of the task, or correct the patterns.
     </dd>
     <dt>Every package is affected</dt>
     <dd>

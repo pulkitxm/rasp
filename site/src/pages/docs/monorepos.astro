@@ -201,7 +201,7 @@ const sections: Section[] = [
   {
     title: "Tasks across packages",
     blocks: [
-      "Pipelines use the same graph. A task with `workspaces = true` runs in every package, and a dependency written as `^build` waits for the same task in the packages it depends on:",
+      "Pipelines use the same graph. A task with `workspaces = true` runs in every package except the root, a project without such packages makes it an error, and a dependency written as `^build` waits for the same task in the packages it depends on:",
       {
         code: '[tasks.build]\nrun = "npm run build"\ndeps = ["^build"]\nworkspaces = true',
       },

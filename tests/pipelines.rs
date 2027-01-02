@@ -1551,20 +1551,53 @@ fn a_tool_that_reads_the_whole_project_finds_no_file_of_the_cache() {
 
 #[test]
 fn a_task_for_every_package_of_a_project_without_packages_is_an_error() {
-    let dir = repo();
-    write(dir.path(), "package.json", "{ \"name\": \"shop\" }\n");
-    write(
-        dir.path(),
-        "rasp.toml",
-        "[tasks.test]\nrun = \"exit 1\"\nworkspaces = true\n\n[pipelines.ci]\ntasks = [\"test\"]\n",
-    );
-    for args in [["run", "test"], ["run", "ci"]] {
-        let out = rasp(dir.path(), &args);
-        assert_eq!(out.status.code(), Some(2), "{}", text(&out.stderr));
-        assert!(
-            text(&out.stderr).contains("no workspace packages"),
-            "{}",
-            text(&out.stderr)
+    let shapes: [&[(&str, &str)]; 6] = [
+        &[("package.json", r#"{"workspaces": ["packages/*"]}"#)],
+        &[
+            ("package.json", r#"{"name": "shop"}"#),
+            ("pnpm-workspace.yaml", "minimumReleaseAge: 10\n"),
+        ],
+        &[
+            ("package.json", r#"{"name": "shop"}"#),
+            ("pnpm-workspace.yaml", "packages: [\".\"]\n"),
+        ],
+        &[(
+            "Cargo.toml",
+            "[package]\nname = \"shop\"\nversion = \"0.1.0\"\n\n[workspace]\n",
+        )],
+        &[(
+            "pyproject.toml",
+            "[project]\nname = \"shop\"\n\n[tool.uv.workspace]\nmembers = [\"services/*\"]\n",
+        )],
+        &[("go.work", "go 1.22\n")],
+    ];
+    for files in shapes {
+        let dir = repo();
+        for (path, content) in files {
+            write(dir.path(), path, content);
+        }
+        write(
+            dir.path(),
+            "rasp.toml",
+            "[tasks.lint]\nrun = \"git --version\"\n\n[tasks.test]\nrun = \"exit 1\"\nworkspaces = true\n\n[pipelines.ci]\ntasks = [\"lint\", \"test\"]\n",
         );
+        git(dir.path(), &["add", "-A"]);
+        git(dir.path(), &["commit", "-qm", "all"]);
+        for args in [
+            &["run", "test"][..],
+            &["run", "ci"],
+            &["plan", "ci"],
+            &["run", "ci", "--affected"],
+        ] {
+            let out = rasp(dir.path(), args);
+            assert_eq!(out.status.code(), Some(2), "{files:?} {args:?}");
+            assert!(
+                text(&out.stderr).contains("no workspace packages"),
+                "{files:?} {args:?}: {}",
+                text(&out.stderr)
+            );
+        }
+        let out = rasp(dir.path(), &["run", "lint"]);
+        assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
     }
 }
