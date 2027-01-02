@@ -1040,7 +1040,8 @@ fn without_rustdoc_code(written: &[String]) -> Vec<String> {
     let mut in_code = false;
     let mut is_note = |body: &&String| {
         let is_fence = is_rustdoc(body, "```");
-        in_code = is_rustdoc(body, "") && in_code != is_fence;
+        let names_a_language = is_fence && !body.trim_end().ends_with('`');
+        in_code = is_rustdoc(body, "") && (names_a_language || in_code != is_fence);
         !in_code && !is_fence
     };
     written
@@ -3851,6 +3852,20 @@ mod tests {
         assert!(keeps("// a b\n// ---------\n// ------ ---\nfn a() {}\n"));
         assert!(!keeps("// a b\n// ---------\nfn a() {}\n"));
         assert!(!keeps("// a b\nfn a() {}\n"));
+    }
+
+    #[test]
+    fn a_code_block_that_is_never_closed_ends_with_the_next_one() {
+        use crate::lang::Lang;
+
+        let open = "/// ```rust\n/// a();\nfn a() {}\n\n";
+        let block = "/// ```rust\n/// match a {\n///     b => {\n///     },\n/// }\n/// ```\n";
+        let fixed = block.replace("{\n///     },", "{}");
+        let end = "/// -----\nfn b() {}\n";
+        let source = format!("{open}{block}{end}");
+        let keeps = |after: &str| super::keeps_comments(Lang::Rust, &source, after).is_ok();
+        assert!(keeps(&format!("{open}{fixed}{end}")));
+        assert!(!keeps(&format!("{open}{fixed}fn b() {{}}\n")));
     }
 
     #[test]
