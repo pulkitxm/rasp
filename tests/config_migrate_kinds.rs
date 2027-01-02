@@ -259,3 +259,15 @@ fn a_default_of_black_that_ruff_has_set_otherwise_is_named() {
         assert!(out.contains(said), "{said} is missing:\n{out}");
     }
 }
+
+#[test]
+fn the_local_plugins_of_flake8_are_named() {
+    let config = "[flake8]\nselect = E\n\n[flake8:local-plugins]\nextension =\n    SHOP = tools.checks:Shop\n";
+    let repo = Repo::new(&[(".flake8", config)]);
+    let out = repo.migrate();
+    assert!(
+        out.contains("not imported extension in [flake8:local-plugins]: ruff runs no plugins"),
+        "{out}"
+    );
+    assert_eq!(repo.read(".flake8"), config);
+}

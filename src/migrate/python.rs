@@ -7,6 +7,7 @@ use toml_edit::{DocumentMut, Value};
 use super::toml_doc::{self, Set};
 use super::{Files, Removal, Source, ini};
 
+const LOCAL_PLUGINS: &str = "flake8:local-plugins";
 const BLACK_WIDTH: i64 = 88;
 const PEP8_WIDTH: i64 = 79;
 const OLDEST_TARGET: u32 = 7;
@@ -860,6 +861,18 @@ fn flake8(
         return Ok(());
     };
     let mut source = Source::new(name, writer.name.clone());
+    if let Removal::IniSection(path, _) = &removal {
+        let text = files.read(path)?.unwrap_or_default();
+        for plugin in ini::section(&text, &[LOCAL_PLUGINS])?
+            .into_iter()
+            .flat_map(|(_, settings)| settings.into_keys())
+        {
+            source.lost(
+                format!("{plugin} in [{LOCAL_PLUGINS}]"),
+                "ruff runs no plugins written in Python",
+            );
+        }
+    }
     source.removal = Some(removal);
     let lint: &[&'static str] = &["lint"];
     let mut ignored = Vec::new();
