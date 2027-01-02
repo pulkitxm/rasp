@@ -856,8 +856,9 @@ pub(crate) fn walked_with(
     walk: &rasp_grep::ignore::WalkBuilder,
     failed: impl FnMut(ignore::Error),
 ) -> Vec<rasp_grep::ignore::DirEntry> {
-    let (found, errors) = walk.found();
+    let (mut found, errors) = walk.found();
     errors.into_iter().map(of_our_walk).for_each(failed);
+    found.retain(|entry| !crate::engine::is_special(entry));
     found
 }
 
