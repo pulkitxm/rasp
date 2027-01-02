@@ -740,3 +740,15 @@ fn an_added_import_stands_below_what_speaks_for_the_whole_file() {
         );
     }
 }
+
+#[test]
+fn a_fix_ends_its_lines_as_the_file_does() {
+    let config = r#"{ "plugins": ["jest"], "categories": { "correctness": "off" }, "rules": { "jest/prefer-importing-jest-globals": "warn", "curly": "warn", "jest/padding-around-all": "warn" } }"#;
+    let source = "'use strict';\nconst a = 1;\ntest(\"a\", () => {\n  if (a) b();\n});\ntest(\"b\", () => {});\n";
+    let fixed = fixed_file("a.js", config, source);
+    assert!(fixed.lines().count() > source.lines().count(), "{fixed}");
+    assert_eq!(
+        fixed_file("a.js", config, &source.replace('\n', "\r\n")),
+        fixed.replace('\n', "\r\n")
+    );
+}

@@ -284,6 +284,9 @@ impl RuleFix {
         let mut fix = self.fix.normalize_fixes(source_text);
         fix.message = message;
         fix.kind = self.kind;
+        if ends_lines_as_windows_does(source_text) && fix.content.contains('\n') {
+            fix.content = fix.content.replace("\r\n", "\n").replace('\n', "\r\n").into();
+        }
         fix
     }
 
@@ -311,6 +314,10 @@ impl Deref for RuleFix {
     fn deref(&self) -> &Self::Target {
         &self.fix
     }
+}
+
+fn ends_lines_as_windows_does(source_text: &str) -> bool {
+    source_text.split_once('\n').is_some_and(|(line, _)| line.ends_with('\r'))
 }
 
 /// A completed, normalized fix ready to be applied to the source code.
