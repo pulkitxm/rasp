@@ -126,6 +126,7 @@ fn sorting_never_moves_code_or_names_into_a_comment() {
         "import { b, a } from \"b\" // both\nimport c from \"a\"\n\n;[a, b, c].forEach(log)\n",
         "import b from \"b\"\nimport a from \"a\"\n\n;(function () {})(a, b)\n",
         "import { b, a, // all\n} from \"b\";\n\nlog(a, b);\n",
+        "#!/usr/bin/env node\nimport b from \"b\"; import a from \"a\";\n\nlog(a, b);\n",
         "export { b } from \"b\" // b\nexport { a } from \"a\"; export const c = 1;\n",
     ] {
         let repo = one(ON, text);
