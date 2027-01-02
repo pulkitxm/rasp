@@ -56,6 +56,8 @@ case "$command" in
     mkdir -p "$folder"
     for pattern in "${patterns[@]}"; do cp "$assets"/$pattern "$folder"; done
     ;;
+  "api repos/owner/rasp/releases?per_page=20") jq -r "$filter" "$STATE/releases" ;;
+  "api repos/owner/rasp/releases/latest") jq -r ".[0] | $filter" "$STATE/releases" ;;
   "api repos/owner/rasp/releases/tags/v9.9.9")
     if [ -e "$STATE/no-api" ]; then echo "HTTP 502" >&2; exit 1; fi
     ls "$assets" | jq -Rn '{assets: [inputs | {name: ., state: "uploaded"}]}' | jq -r "$filter"
@@ -293,6 +295,78 @@ fn published_packages_are_never_built_again_because_a_download_failed() {
         );
         let downloaded = release.path("packages").join(names[5]);
         assert_eq!(downloaded.exists(), outcome == Some("found=true\n"));
+    }
+}
+
+#[test]
+fn a_release_without_packages_fails_the_site_that_follows_it() {
+    let steps = &workflow("site.yml")["jobs"]["repositories"]["steps"];
+    let find = steps
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .find(|step| step["id"] == "release")
+        .unwrap();
+    let complete = find["env"]["COMPLETE"].as_str().unwrap();
+    let old = r#"{"tag_name": "v9.9.8", "assets": [{"name": "SHA256SUMS"}, {"name": "rasp-x86_64.pkg.tar.zst"}]}"#;
+    for (event, assets, passes, tag) in [
+        ("workflow_run", "[]", false, None),
+        ("push", "[]", true, Some("v9.9.8")),
+        (
+            "workflow_run",
+            r#"[{"name": "SHA256SUMS"}, {"name": "rasp-x86_64.pkg.tar.zst"}]"#,
+            true,
+            Some("v9.9.9"),
+        ),
+    ] {
+        let release = Release::new();
+        write(
+            &release.path("releases"),
+            &format!(r#"[{{"tag_name": "v9.9.9", "assets": {assets}}}, {old}]"#),
+        );
+        let output = release.run(&format!(
+            "export COMPLETE='{complete}' GITHUB_EVENT_NAME={event} GITHUB_OUTPUT=\"$STATE/output\"\n{}",
+            find["run"].as_str().unwrap()
+        ));
+        let said = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(output.status.success(), passes, "{event}: {output:?}");
+        assert_eq!(said.contains("stay at v9.9.8"), assets == "[]", "{said}");
+        assert_eq!(
+            read(&release.path("output")).lines().next(),
+            tag.map(|tag| format!("tag={tag}")).as_deref()
+        );
+    }
+}
+
+#[test]
+fn a_deploy_waits_for_the_packages_of_the_latest_release() {
+    const SITE: &str = r#"#!/usr/bin/env bash
+set -euo pipefail
+case "$1 $2" in
+  "run list") echo "7 completed success" ;;
+  "run download") while [ "$1" != --dir ]; do shift; done; cp "$STATE/artifact.tar" "$2" ;;
+  "release view") echo v9.9.9 ;;
+esac
+"#;
+    for (carried, passes) in [("9.9.9", true), ("9.9.8", false)] {
+        let release = Release::new();
+        program(&release.path("bin/gh"), SITE);
+        write(&release.path("new/docs/index.html"), "docs");
+        write(
+            &release.path("new/apt/dists/stable/main/binary-amd64/Packages"),
+            &format!("Package: rasp\nVersion: {carried}-1\nArchitecture: amd64\n"),
+        );
+        let script = release.path("copy/scripts/site-from-ci.sh");
+        program(&script, &read(&root().join("scripts/site-from-ci.sh")));
+        let output = release.run(
+            "tar -cf artifact.tar -C new .
+git init -q copy
+git -C copy -c user.name=a -c user.email=a@b.c -c commit.gpgsign=false commit -q --allow-empty -m a
+copy/scripts/site-from-ci.sh",
+        );
+        assert_eq!(output.status.success(), passes, "{carried}: {output:?}");
+        let said = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(said.contains("latest release is v9.9.9"), !passes, "{said}");
     }
 }
 

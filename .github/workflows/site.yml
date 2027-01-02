@@ -65,6 +65,15 @@ jobs:
         run: |
           tag="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=20" --jq "$COMPLETE")"
           test -n "$tag"
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          if [ "$tag" != "$latest" ]; then
+            problem="$latest has no packages, so the apt, rpm, apk and pacman repositories stay at $tag"
+            if [ "$GITHUB_EVENT_NAME" = workflow_run ]; then
+              echo "::error::$problem"
+              exit 1
+            fi
+            echo "::warning::$problem"
+          fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
       - name: Use throwaway signing keys
