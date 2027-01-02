@@ -41,7 +41,7 @@ In the evaluation itself: `eval/fix_effects/checks.py` counted a moved line numb
 
 ## Left as it is, and worth knowing
 
-- **`--unsafe-fixes` breaks something in 12 of 137 projects**, all of them Python: arrow, asgiref, boltons, deepdiff, lark, markdown, parso, responses, tinydb, toolz, tornado and wcwidth. `ruff check --fix --unsafe-fixes` breaks the same projects and changes as many files. The rules behind the largest: SIM401 (`.get` on a class without it, markdown), PLC0414 and then F401 (a name that is exported again, boltons), PYI034 (asgiref), F401 for names that only a string uses (lark).
+- **`--unsafe-fixes` breaks something in 12 of 137 projects**, all of them Python: arrow, asgiref, boltons, deepdiff, lark, markdown, parso, responses, tinydb, toolz, tornado and wcwidth. `ruff check --fix --unsafe-fixes` breaks the same 12 projects, and changes as many files in 11 of them (parso: rasp 41, ruff 59). The rules behind the largest: SIM401 (`.get` on a class without it, markdown), PLC0414 and then F401 (a name that is exported again, boltons), PYI034 (asgiref), F401 for names that only a string uses (lark).
 - **tornado**: `rasp lint --fix` changes the text of its own API, which a test compares with a stored copy. No code breaks.
 - **The cache does not see** what its page names as limits: files outside of explicit `inputs`, ignored files that no command names, a program that only an input file starts, the content of `node_modules` or of a venv without a lockfile, and a `.env` that code reads itself. 102 of 144 ways to read a variable start the task again. The other 42 are names that are put together while the program runs, or variables that only a tool reads, such as `NODE_EXTRA_CA_CERTS`.
 - **ESLint leaves `.ts` files alone** when no entry of a flat config names them. rasp reads them always (sonic-boom).
@@ -79,6 +79,15 @@ The one test run is tornado, which compares a stored copy of the text of its own
 | knip | 1014 | 482 | 32 |
 
 **3. Against the cache**: `eval/local_ci.py` changes a source, a config, a lockfile, a file outside of the package, a variable, a setting, a tool, and more, and looks for a "cached" that hides a failure. It runs again with this branch; the first 34 projects have no wrong and no hidden result.
+
+## What the release notes must say
+
+- **Cache:** after the update, some tasks run once more than before. A task now runs again when a variable changes that its files read in other ways than `process.env.X` or `os.environ["X"]`, when a script or a `Makefile` that its command calls changes, also beside explicit `inputs`, and when git answers something else than before.
+- **Python fixes:** `rasp lint --fix` leaves a few places alone that it changed before (`F841`, `B009`, `B010`, `I001`, `PLR0402` and others, only in files where the fix can break a type check, a waiting `try` or a copied part). `--unsafe-fixes` still does them.
+- **`rasp config migrate`:** whoever moved a flat ESLint config with a prerelease should look whether `rasp lint` reads their files, or move once more: an entry with its own `ignores` could take every JavaScript file out of the check. The command names what it does not move or what finds more or less than before, for Biome, ESLint, Flake8 and the configs that it does not know.
+- **`rasp config migrate` does not compare with ESLint itself.** It says so now. Run ESLint once more before you remove it.
+- **`biome/no-redundant-use-strict`** is quiet in a CommonJS package.
+- **`rasp run`** does not wait any more for a pipe or a device that a command names.
 
 ## Checks so far
 
