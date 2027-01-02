@@ -275,6 +275,31 @@ needs_env = "TOKEN"
 }
 
 #[test]
+fn a_second_way_back_does_not_lead_to_the_release_taken_back_before() {
+    for rollback in ["", "\nrollback = \"echo back >> $LOG\"\n"] {
+        let project = Project::new(&format!("{TWO_STEPS}{rollback}"));
+        let out = || state(&project)["out"]["commit"].clone();
+        let mut releases = vec![project.git(&["rev-parse", "HEAD"])];
+        drop(project.passes(&["deploy"]));
+        for subject in ["Second", "Third"] {
+            releases.push(project.commit(subject));
+            drop(project.passes(&["deploy"]));
+        }
+        for wanted in releases.iter().rev().skip(1) {
+            drop(project.passes(&["deploy", "--rollback"]));
+            assert_eq!(out(), json!(wanted), "{rollback}");
+            let said = project.passes(&["deploy", "--if-new"]);
+            assert!(said.contains("nothing to deploy: "), "{said}");
+            assert!(said.contains("was rolled back"), "{said}");
+        }
+        if rollback.is_empty() {
+            let said = project.fails(&["deploy", "--rollback"], 2);
+            assert!(said.contains("knows no earlier release"), "{said}");
+        }
+    }
+}
+
+#[test]
 fn no_value_of_an_env_file_is_ever_printed_or_kept() {
     let project = Project::new(
         r#"

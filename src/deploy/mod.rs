@@ -689,7 +689,7 @@ fn deploy(
         way.check(&commit.id)?;
         release.is_good = true;
         state.put_out(release);
-        state.back_from.clone_from(&args.instead_of);
+        state.take_back(target.repo, args.instead_of.as_deref());
         Ok(())
     };
     let reason = go()
@@ -845,7 +845,10 @@ fn go_back(loaded: &Loaded, target: &Target<'_>, mut state: State, by: &str) -> 
                 ..release
             });
         }
-        state.back_from = Some(bad.clone()).filter(|bad| !bad.is_empty());
+        state.take_back(
+            target.repo,
+            Some(bad.as_str()).filter(|bad| !bad.is_empty()),
+        );
         way.check(&commit.id)
     };
     let reason = go()

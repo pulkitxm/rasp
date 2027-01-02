@@ -117,7 +117,21 @@ impl State {
 
     pub(crate) fn way_back_from(&self, commit: &str) -> Option<&Release> {
         let mut releases = self.releases.iter().rev();
-        releases.find(|release| release.commit != commit)
+        releases.find(|release| {
+            release.commit != commit && self.back_from.as_ref() != Some(&release.commit)
+        })
+    }
+
+    pub(crate) fn take_back(&mut self, repo: &Repo, bad: Option<&str>) {
+        let Some(bad) = bad else {
+            self.back_from = None;
+            return;
+        };
+        self.releases.retain(|release| release.commit != bad);
+        let known = self.back_from.as_ref();
+        if known.is_none_or(|known| !repo.contains(known, bad)) {
+            self.back_from = Some(bad.to_owned());
+        }
     }
 
     fn broke_off(&self) -> Option<&Run> {
@@ -334,6 +348,8 @@ mod tests {
         assert_eq!(state.earlier().unwrap().commit, "b");
         state.put_out(release("c", true));
         assert_eq!(state.earlier().unwrap().commit, "b");
+        state.back_from = Some("b".to_owned());
+        assert_eq!(state.earlier().unwrap().commit, "a", "b was taken back");
         for number in 0..50 {
             state.put_out(release(&format!("n{number}"), true));
         }
