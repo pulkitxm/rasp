@@ -8,6 +8,7 @@ use anyhow::{Context as _, Result, bail};
 use super::assets::Assets;
 use super::journal::{Journal, create, mode_of, put_back, read_file};
 use super::outcome::{by_page, fixes};
+use super::pictures::{self, Swap, showing};
 use super::plan::{Cure, Files, Plan, Planned, TOGETHER};
 use super::site::{Kinds, Site};
 use super::{Case, advise, origins};
@@ -119,10 +120,16 @@ fn statics(report: &Report) -> Counts {
     counts
 }
 
-fn new_finding(before: &Report, after: &Report) -> Option<String> {
+fn new_finding(before: &Report, after: &Report, heavy: usize) -> Option<String> {
     let kind = |rule: &str, path: &str| {
         let ending = Path::new(path).extension()?.to_str()?;
-        (rule == "large-asset").then(|| ending.to_owned())
+        (rule == "large-asset").then(|| {
+            if ending == "webp" {
+                "png".to_owned()
+            } else {
+                ending.to_owned()
+            }
+        })
     };
     let by_kind = |report: &Report| {
         let mut counts = Counts::new();
@@ -132,7 +139,9 @@ fn new_finding(before: &Report, after: &Report) -> Option<String> {
         }
         counts
     };
-    let was = by_kind(before);
+    let mut was = by_kind(before);
+    let pictures = (pictures::RULE.to_owned(), "png".to_owned());
+    *was.entry(pictures).or_default() += heavy;
     let (rule, about) = by_kind(after)
         .into_iter()
         .find(|(key, count)| *count > was.get(key).copied().unwrap_or_default())
@@ -201,6 +210,8 @@ struct Ledger<'a> {
     unsure: Option<PathBuf>,
     modes: BTreeMap<PathBuf, Option<u32>>,
     journal: Option<&'a Journal>,
+    swaps: Vec<&'a Swap>,
+    swapped: BTreeMap<PathBuf, Option<u32>>,
 }
 
 fn text_of(path: &Path) -> Option<Vec<u8>> {
@@ -208,6 +219,60 @@ fn text_of(path: &Path) -> Option<Vec<u8>> {
 }
 
 impl Ledger<'_> {
+    fn bring(&mut self, wanted: &[&Swap]) -> Result<()> {
+        if wanted.is_empty() && self.swapped.is_empty() {
+            return Ok(());
+        }
+        if let Some(journal) = self.journal.filter(|_| self.swapped.is_empty()) {
+            journal.note_pictures(&self.swaps)?;
+        }
+        for swap in &self.swaps {
+            let is_wanted = wanted.contains(swap);
+            if is_wanted {
+                let mode = *self
+                    .swapped
+                    .entry(swap.new.clone())
+                    .or_insert_with(|| mode_of(&swap.old));
+                if text_of(&swap.new).as_ref() != Some(&swap.made) {
+                    create(&swap.new, &swap.made, mode, &put_back)
+                        .with_context(|| format!("cannot write {}", swap.new.display()))?;
+                }
+            }
+            if !(is_wanted && swap.goes) {
+                self.bring_back(swap)
+                    .with_context(|| format!("cannot write {}", swap.old.display()))?;
+            }
+        }
+        Ok(())
+    }
+
+    fn bring_back(&self, swap: &Swap) -> std::io::Result<()> {
+        match self.swapped.get(&swap.new) {
+            Some(mode) if std::fs::symlink_metadata(&swap.old).is_err() => {
+                create(&swap.old, &swap.before, *mode, &put_back)
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn take_away(&self, wanted: &[&Swap]) -> Result<()> {
+        for swap in &self.swaps {
+            let is_wanted = wanted.contains(swap);
+            let (path, bytes) = if is_wanted && swap.goes {
+                (&swap.old, &swap.before)
+            } else if !is_wanted && self.swapped.contains_key(&swap.new) {
+                (&swap.new, &swap.made)
+            } else {
+                continue;
+            };
+            if path.exists() {
+                rasp_write::remove(path, bytes)
+                    .with_context(|| format!("cannot delete {}", path.display()))?;
+            }
+        }
+        Ok(())
+    }
+
     fn write(&mut self, next: Files) -> Result<()> {
         let next: Files = next
             .into_iter()
@@ -304,6 +369,11 @@ impl Ledger<'_> {
 
     fn restore(&mut self) -> Vec<(PathBuf, std::io::Error)> {
         let mut left = Vec::new();
+        for swap in &self.swaps {
+            if let Err(error) = self.bring_back(swap) {
+                left.push((swap.old.clone(), error));
+            }
+        }
         for (path, original) in &self.originals {
             let Some(now) = self
                 .now
@@ -319,7 +389,7 @@ impl Ledger<'_> {
                 Ok(Some(_)) => crate::write::update(path, now, original),
                 Ok(None) => {
                     let mode = self.modes.get(path).copied().flatten();
-                    create(path, original, mode, &put_back)
+                    create(path, original.as_bytes(), mode, &put_back)
                 }
                 Err(error) => Err(error),
             };
@@ -328,6 +398,16 @@ impl Ledger<'_> {
             }
         }
         self.now.clone_from(&self.originals);
+        if left.is_empty() {
+            for swap in &self.swaps {
+                if self.swapped.contains_key(&swap.new)
+                    && text_of(&swap.new).as_ref() == Some(&swap.made)
+                    && let Err(error) = rasp_write::remove(&swap.new, &swap.made)
+                {
+                    left.push((swap.new.clone(), error));
+                }
+            }
+        }
         left
     }
 
@@ -466,6 +546,12 @@ impl<'a> Trial<'a> {
                 unsure: None,
                 modes: BTreeMap::new(),
                 journal: case.journal,
+                swaps: plan
+                    .fixes
+                    .iter()
+                    .filter_map(|planned| planned.swap.as_deref())
+                    .collect(),
+                swapped: BTreeMap::new(),
             },
             tried: BTreeSet::new(),
             site,
@@ -652,9 +738,18 @@ impl<'a> Trial<'a> {
         Ok(self.attempt(&BTreeSet::new())?.report)
     }
 
+    fn swaps(&self, keep: &BTreeSet<usize>) -> Vec<&'a Swap> {
+        keep.iter()
+            .filter_map(|at| self.plan.fixes.get(*at)?.swap.as_deref())
+            .collect()
+    }
+
     fn attempt(&mut self, keep: &BTreeSet<usize>) -> Result<Attempt> {
         let next = self.plan.render(keep);
+        let swaps = self.swaps(keep);
+        self.ledger.bring(&swaps)?;
         self.ledger.write(next)?;
+        self.ledger.take_away(&swaps)?;
         self.tried.clone_from(keep);
         let failed = |trouble: String| Attempt {
             report: Report::default(),
@@ -684,7 +779,9 @@ impl<'a> Trial<'a> {
             return Ok(Attempt {
                 rewritten: (0..)
                     .zip(&self.plan.fixes)
-                    .filter(|(_, planned)| rewritten.contains(&planned.path))
+                    .filter(|(_, planned)| {
+                        planned.files().any(|(path, _)| rewritten.contains(path))
+                    })
                     .map(|(at, _)| at)
                     .collect(),
                 trouble: None,
@@ -703,9 +800,10 @@ impl<'a> Trial<'a> {
             Kinds::Known(&self.site.homes),
         )?;
         let signs = Signs::of(&site, self.case, &report);
-        let trouble = self.worse(&mut report, &signs)?;
+        let heavy = swaps.iter().filter(|swap| !swap.goes).count();
+        let trouble = self.worse(&mut report, &signs, heavy)?;
         let remaining = if trouble.is_none() {
-            self.remaining(keep, &report, &signs)
+            self.remaining(keep, &report, &signs, &site)
         } else {
             BTreeSet::new()
         };
@@ -717,11 +815,11 @@ impl<'a> Trial<'a> {
         })
     }
 
-    fn worse(&self, report: &mut Report, signs: &Signs) -> Result<Option<String>> {
+    fn worse(&self, report: &mut Report, signs: &Signs, heavy: usize) -> Result<Option<String>> {
         if let Some(page) = self.signs.pages.difference(&signs.pages).next() {
             return Ok(Some(format!("{page} is gone")));
         }
-        if let Some(new) = new_finding(self.first, report) {
+        if let Some(new) = new_finding(self.first, report, heavy) {
             return Ok(Some(new));
         }
         let key = |failure: &Failure| (failure.target.clone(), failure.form_factor);
@@ -756,7 +854,13 @@ impl<'a> Trial<'a> {
             .map(|drop| drop.said))
     }
 
-    fn remaining(&self, keep: &BTreeSet<usize>, report: &Report, signs: &Signs) -> BTreeSet<usize> {
+    fn remaining(
+        &self,
+        keep: &BTreeSet<usize>,
+        report: &Report,
+        signs: &Signs,
+        site: &Site,
+    ) -> BTreeSet<usize> {
         let kept = || {
             keep.iter()
                 .filter_map(|at| Some((*at, self.plan.fixes.get(*at)?)))
@@ -773,7 +877,7 @@ impl<'a> Trial<'a> {
                     }
                 }
                 Cure::Font(family) => *swapped.entry(family).or_default() += 1,
-                Cure::Config => {}
+                Cure::Picture | Cure::Config => {}
             }
         }
         let slow =
@@ -805,6 +909,17 @@ impl<'a> Trial<'a> {
                     let cured = swapped.get(family.as_str()).copied().unwrap_or_default();
                     slow(signs, family) + cured > slow(&self.signs, family)
                 }
+                Cure::Picture => planned.swap.as_ref().is_some_and(|swap| {
+                    let seen = super::journal::below(self.case.root, &swap.shown);
+                    let count = |site: &Site| -> usize {
+                        let shown = site.pages.iter().map(|entry| showing(site, entry, &seen));
+                        shown.map(|images| images.len()).sum()
+                    };
+                    let (was, now) = (count(self.site), count(site));
+                    let finding = (pictures::RULE.to_owned(), swap.shown.clone());
+                    (was > 0 && now >= was)
+                        || (swap.goes && (now > 0 || static_after.contains_key(&finding)))
+                }),
                 Cure::Config => unminified(report) >= unminified(self.first),
             })
             .map(|(at, _)| at)
@@ -876,6 +991,8 @@ mod tests {
             unsure: None,
             modes: std::collections::BTreeMap::new(),
             journal: None,
+            swaps: Vec::new(),
+            swapped: std::collections::BTreeMap::new(),
         };
         ledger.write(files("two")).unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "two", "written");

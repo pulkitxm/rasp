@@ -43,8 +43,10 @@ dtoa (https://github.com/dtolnay/dtoa)
 dyn-clone (https://github.com/dtolnay/dyn-clone)
 etcetera (https://github.com/lunacookies/etcetera)
 fastrand (https://github.com/smol-rs/fastrand)
+fdeflate (https://github.com/image-rs/fdeflate)
 fs-err (https://github.com/andrewhickman/fs-err)
 ident_case (https://github.com/TedDriggs/ident_case)
+image-webp (https://github.com/image-rs/image-webp)
 inventory (https://github.com/dtolnay/inventory)
 itoa (https://github.com/dtolnay/itoa)
 lazy_static (https://github.com/rust-lang-nursery/lazy-static.rs)
@@ -110,6 +112,7 @@ ahash (https://github.com/tkaitchuck/ahash)
     Copyright (c) 2018 Tom Kaitchuck
 
 aho-corasick (https://github.com/BurntSushi/aho-corasick)
+byteorder-lite (https://github.com/image-rs/byteorder-lite)
 encoding_rs_io (https://github.com/BurntSushi/encoding_rs_io)
 grep (https://github.com/BurntSushi/ripgrep/tree/master/crates/grep)
 grep-cli (https://github.com/BurntSushi/ripgrep/tree/master/crates/cli)
@@ -186,6 +189,9 @@ tikv-jemallocator (https://github.com/tikv/jemallocator)
 
 base64 (https://github.com/marshallpierce/rust-base64)
     Copyright (c) 2025 Alice Maz, Marshall Pierce
+
+bin-rs (https://github.com/mith-mmk/bin-rs)
+    Copyright (c) 2023 MITH@mmk
 
 biome_console (https://github.com/biomejs/biome)
 biome_js_syntax (https://github.com/biomejs/biome)
@@ -645,6 +651,9 @@ phf_macros (https://github.com/rust-phf/rust-phf)
 phf_shared (https://github.com/rust-phf/rust-phf)
     Copyright (c) 2014-2022 Steven Fackler, Yuki Okushi
 
+png (https://github.com/image-rs/image-png)
+    Copyright (c) 2015 nwin
+
 postcard (https://github.com/jamesmunns/postcard)
     Copyright (c) 2019 Anthony James Munns
 
@@ -676,6 +685,9 @@ pulldown-cmark (https://github.com/raphlinus/pulldown-cmark)
 
 pyproject-toml (https://github.com/PyO3/pyproject-toml-rs.git)
     Copyright (c) 2021-present PyO3 Project and Contributors
+
+quick-error (http://github.com/tailhook/quick-error)
+    Copyright (c) 2015 The quick-error Developers
 
 quick-xml (https://github.com/tafia/quick-xml)
     Copyright (c) 2016 Johann Tuffe
@@ -854,6 +866,9 @@ vte (https://github.com/alacritty/vte)
 uuid (https://github.com/uuid-rs/uuid)
     Copyright (c) 2014 The Rust Project Developers
     Copyright (c) 2018 Ashley Mannix, Christopher Armstrong, Dylan DPC, Hunar Roop Kahlon
+
+webp-rust (https://github.com/mith-mmk/webp-rust)
+    Copyright (c) 2026 MITH@mmk
 
 which (https://github.com/harryfei/which-rs.git)
     Copyright (c) 2015 fangyuanziti

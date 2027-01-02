@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 #[cfg(unix)]
 use super::outcome::fixes;
+use super::pictures::Swap;
 use super::plan::Files;
 use crate::audit::discover::relative;
 use crate::audit::run::progress;
@@ -34,6 +35,32 @@ impl Entry {
 
 type Entries = BTreeMap<String, Entry>;
 
+#[derive(Debug, Serialize, Deserialize)]
+struct Swapped {
+    old: String,
+    new: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mode: Option<u32>,
+    texts: Vec<String>,
+}
+
+impl Swapped {
+    fn is_inside(&self) -> bool {
+        [&self.old, &self.new].iter().all(|name| is_inside(name))
+    }
+}
+
+fn is_inside(name: &str) -> bool {
+    Path::new(name)
+        .components()
+        .all(|part| matches!(part, Component::Normal(_)))
+}
+
+pub(crate) fn is_committed(root: &Path, own: &str) -> bool {
+    git::succeeds(root, &["cat-file", "-e", &format!("HEAD:./{own}")])
+        && git::succeeds(root, &["diff", "--quiet", "HEAD", "--", own])
+}
+
 #[derive(Debug, Clone)]
 struct Record {
     root: PathBuf,
@@ -51,9 +78,9 @@ pub(crate) struct Journal {
     lock: File,
 }
 
-type PutBack<'a> = &'a dyn Fn(&Path, Option<&[u8]>, &str) -> std::io::Result<()>;
+type PutBack<'a> = &'a dyn Fn(&Path, Option<&[u8]>, &[u8]) -> std::io::Result<()>;
 
-pub(crate) fn put_back(path: &Path, read: Option<&[u8]>, text: &str) -> std::io::Result<()> {
+pub(crate) fn put_back(path: &Path, read: Option<&[u8]>, text: &[u8]) -> std::io::Result<()> {
     read.map_or_else(
         || crate::write::create_new(path, text),
         |read| crate::write::update(path, read, text),
@@ -103,7 +130,7 @@ fn make_private(folder: &Path) -> std::io::Result<()> {
 
 pub(crate) fn create(
     path: &Path,
-    text: &str,
+    text: &[u8],
     mode: Option<u32>,
     put_back: PutBack<'_>,
 ) -> std::io::Result<()> {
@@ -144,10 +171,10 @@ fn place(root: &Path) -> (PathBuf, String) {
 pub(crate) fn unfinished(root: &Path) -> bool {
     let record = Record::of(root);
     let earlier = record.earlier();
-    [Some(record), earlier]
-        .into_iter()
-        .flatten()
-        .any(|record| record.entries().map_or(true, |entries| !entries.is_empty()))
+    [Some(record), earlier].into_iter().flatten().any(|record| {
+        record.entries().map_or(true, |entries| !entries.is_empty())
+            || record.swapped().map_or(true, |swapped| !swapped.is_empty())
+    })
 }
 
 fn lock(dir: &Path, root: &Path) -> Result<File> {
@@ -218,7 +245,7 @@ impl Journal {
     pub(crate) fn guard(&self) {
         let record = self.record.clone();
         crate::child::before_stop(Box::new(move |blocked| {
-            let put_back = |path: &Path, read: Option<&[u8]>, text: &str| {
+            let put_back = |path: &Path, read: Option<&[u8]>, text: &[u8]| {
                 rasp_write::put_while_blocked(blocked, path, read, text)
             };
             match record.put_back(&put_back, true) {
@@ -262,13 +289,13 @@ impl Journal {
             undo
         });
         let mut left = Ok(());
-        crate::child::finish(|| left = self.record.clear(), then);
+        crate::child::finish(|| left = self.record.clear_all(), then);
         warn(left);
     }
 
     #[cfg(not(unix))]
     pub(crate) fn clear(&self, _checked: usize) {
-        warn(self.record.clear());
+        warn(self.record.clear_all());
     }
 
     pub(crate) fn keep(&self, path: &Path, before: &str) -> std::io::Result<String> {
@@ -278,6 +305,10 @@ impl Journal {
 
     pub(crate) fn note(&self, originals: &Files, next: &Files) -> Result<()> {
         self.record.note(originals, next)
+    }
+
+    pub(crate) fn note_pictures(&self, swaps: &[&Swap]) -> Result<()> {
+        self.record.note_pictures(swaps)
     }
 }
 
@@ -365,8 +396,141 @@ impl Record {
     }
 
     fn is_committed(&self, own: &str) -> bool {
-        git::succeeds(&self.root, &["cat-file", "-e", &format!("HEAD:./{own}")])
-            && git::succeeds(&self.root, &["diff", "--quiet", "HEAD", "--", own])
+        is_committed(&self.root, own)
+    }
+
+    fn pictures(&self) -> PathBuf {
+        self.file.with_file_name("fix.pictures")
+    }
+
+    fn copies(&self) -> PathBuf {
+        self.file.with_file_name("pictures")
+    }
+
+    fn swapped(&self) -> Result<Vec<Swapped>> {
+        let file = self.pictures();
+        let broken = || {
+            format!(
+                "{} is broken, and it names pictures that an earlier --fix left unfinished; look at them with git status and delete it",
+                file.display()
+            )
+        };
+        match std::fs::read(&file) {
+            Ok(text) if text.is_empty() => Ok(Vec::new()),
+            Ok(text) => serde_json::from_slice(&text).with_context(broken),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(Vec::new()),
+            Err(error) => Err(error).with_context(broken),
+        }
+    }
+
+    fn note_pictures(&self, swaps: &[&Swap]) -> Result<()> {
+        let copies = self.copies();
+        std::fs::create_dir_all(&copies)
+            .with_context(|| format!("cannot create {}", copies.display()))?;
+        let mut all = Vec::new();
+        for (at, swap) in swaps.iter().enumerate() {
+            for (kind, bytes) in [("old", &swap.before), ("new", &swap.made)] {
+                let copy = copies.join(format!("{at}.{kind}"));
+                replace_without_gap(&copy, bytes)
+                    .with_context(|| format!("cannot write {}", copy.display()))?;
+            }
+            all.push(Swapped {
+                old: self.name_of(&swap.old),
+                new: self.name_of(&swap.new),
+                mode: mode_of(&swap.old),
+                texts: swap.texts.iter().map(|path| self.name_of(path)).collect(),
+            });
+        }
+        let file = self.pictures();
+        replace_without_gap(&file, serde_json::to_string(&all)?)
+            .with_context(|| format!("cannot write {}", file.display()))
+    }
+
+    fn clear_pictures(&self) -> Result<()> {
+        let file = self.pictures();
+        if !file.exists() {
+            return Ok(());
+        }
+        rasp_write::discard(&file).with_context(|| {
+            format!(
+                "cannot delete {}, and the next --fix would undo the pictures that it names, so delete it",
+                file.display()
+            )
+        })?;
+        drop(std::fs::remove_dir_all(self.copies()));
+        Ok(())
+    }
+
+    fn old_pictures_back(
+        &self,
+        swapped: &[Swapped],
+        put_back: PutBack<'_>,
+        stopping: bool,
+    ) -> Result<Vec<String>> {
+        let mut back = Vec::new();
+        for (at, picture) in swapped.iter().enumerate() {
+            let (shown, old) = self.path_of(&picture.old);
+            let is_kept = !stopping && self.is_committed(&self.path_of(&picture.new).0);
+            if !picture.is_inside() || is_kept || std::fs::symlink_metadata(&old).is_ok() {
+                continue;
+            }
+            let copy = self.copies().join(format!("{at}.old"));
+            let again =
+                std::fs::read(&copy).and_then(|bytes| create(&old, &bytes, picture.mode, put_back));
+            again.with_context(|| {
+                format!(
+                    "an earlier --fix was stopped, and rasp cannot put back {shown}, which is in {}",
+                    copy.display()
+                )
+            })?;
+            back.push(shown);
+        }
+        Ok(back)
+    }
+
+    fn new_pictures_away(&self, swapped: &[Swapped]) -> Result<()> {
+        for (at, picture) in swapped.iter().enumerate() {
+            let (shown, new) = self.path_of(&picture.new);
+            let name = shown.rsplit('/').next().unwrap_or(&shown);
+            let is_named = picture.texts.iter().any(|text| {
+                let (_, text) = self.path_of(text);
+                read_file(&text).ok().flatten().is_some_and(|text| {
+                    super::pictures::is_named_in(&String::from_utf8_lossy(&text), name)
+                })
+            });
+            if !picture.is_inside() || is_named {
+                continue;
+            }
+            let copy = std::fs::read(self.copies().join(format!("{at}.new")));
+            let is_ours = read_file(&new)
+                .ok()
+                .flatten()
+                .is_some_and(|found| copy.is_ok_and(|copy| copy == found));
+            if is_ours {
+                rasp_write::discard(&new).with_context(|| {
+                    format!("cannot delete {shown}, which an earlier --fix made")
+                })?;
+            }
+        }
+        Ok(())
+    }
+
+    fn put_back(&self, put_back: PutBack<'_>, stopping: bool) -> Result<Vec<String>> {
+        let swapped = self.swapped()?;
+        let back = self.old_pictures_back(&swapped, put_back, stopping)?;
+        let mut notes = self.texts_back(put_back, stopping)?;
+        self.new_pictures_away(&swapped)?;
+        if !back.is_empty() {
+            notes.push(format!(
+                "rasp put {} back: {}",
+                plural(back.len(), "picture"),
+                named(&back)
+            ));
+        }
+        if let Err(error) = self.clear_pictures() {
+            notes.push(format!("{error:#}"));
+        }
+        Ok(notes)
     }
 
     fn keep(&self, name: &str, before: &str) -> std::io::Result<String> {
@@ -387,17 +551,14 @@ impl Record {
         Ok(relative(&place, &self.root))
     }
 
-    fn put_back(&self, put_back: PutBack<'_>, stopping: bool) -> Result<Vec<String>> {
+    fn texts_back(&self, put_back: PutBack<'_>, stopping: bool) -> Result<Vec<String>> {
         let mut back = Vec::new();
         let mut notes = Vec::new();
         let mut stuck = Entries::new();
         let mut why = Vec::new();
         let mut folders: BTreeSet<PathBuf> = BTreeSet::new();
         for (name, entry) in self.entries()? {
-            let inside = Path::new(&name)
-                .components()
-                .all(|part| matches!(part, Component::Normal(_)));
-            if !inside || entry.written.is_empty() {
+            if !is_inside(&name) || entry.written.is_empty() {
                 continue;
             }
             let (shown, path) = self.path_of(&name);
@@ -414,8 +575,8 @@ impl Record {
                 Ok(Some(_)) if !stopping && self.is_committed(&shown) => Ok(Some(format!(
                     "{shown} holds a fix of an earlier run that was stopped before it was checked, and it was committed since, so rasp left it"
                 ))),
-                Ok(Some(found)) => put_back(&path, Some(&found), &entry.before).map(|()| None),
-                Ok(None) if stopping && create(&path, &entry.before, entry.mode, put_back).is_ok() => Ok(None),
+                Ok(Some(found)) => put_back(&path, Some(&found), entry.before.as_bytes()).map(|()| None),
+                Ok(None) if stopping && create(&path, entry.before.as_bytes(), entry.mode, put_back).is_ok() => Ok(None),
                 Ok(None) => self.keep(&name, &entry.before).map(|kept| {
                     Some(format!(
                         "{shown} held a fix of an earlier run that was stopped, and the file is gone now; the text from before the fix is in {kept}"
@@ -490,6 +651,12 @@ impl Record {
             }
         }
         self.save(&entries)
+    }
+
+    fn clear_all(&self) -> Result<()> {
+        let texts = self.clear();
+        let pictures = self.clear_pictures();
+        texts.and(pictures)
     }
 
     fn clear(&self) -> Result<()> {

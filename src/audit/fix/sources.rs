@@ -418,7 +418,7 @@ impl SourceFile {
     }
 }
 
-fn stand_in(component: &str) -> Option<&'static str> {
+pub(super) fn stand_in(component: &str) -> Option<&'static str> {
     Some(match component.rsplit(['.', '-']).next()? {
         "Image" | "Img" | "NextImage" | "NuxtImg" | "Picture" | "StaticImage" | "GatsbyImage"
         | "img" => "img",
