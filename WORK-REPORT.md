@@ -38,11 +38,12 @@ Work in progress. The numbers of the last run are filled in at the end.
 - GraphQL: a comment behind an opening bracket or a name stays in front of what follows.
 - Swift: a file with Windows line endings gets the same layout as one with Unix line endings.
 - Swift: a property that only limits its setter stays public.
+- Markdown: the end of a container stands below its start.
 
 ## Proof
 
 - `cargo test --workspace --no-fail-fast`, with the official tools of `scripts/install-parity-tools.sh`: 12,558 tests pass, 1 fails, 32 are left out by their own mark. The one that fails is `the_installed_programs_name_the_same_options` in `rasp-ci`, which this branch does not touch: the `dnf` of this machine stops with a Python `ImportError`, so its `--help` is empty.
-- Once more as a user who is not root, all pass: `honest_files` (30), `hard_links` (30), `hostile_trees` (4), `fmt_unchecked` (24), `scoped_files` (6), `java_closed_files` (6), `kotlin_files` (4), `fmt_python_search` (9), `php_fix_keeps_meaning` (9), `pipeline_inputs` (44), `pipeline_outputs` (3), `rust_killed_fix` (7), `sql_dialects` (167), `rust_parity` (56), `proto_import_roots` (71).
+- Once more as a user who is not root, all pass: `honest_files` (30), `hard_links` (30), `hostile_trees` (4), `fmt_unchecked` (24), `scoped_files` (6), `java_closed_files` (6), `kotlin_files` (4), `fmt_python_search` (9), `php_fix_keeps_meaning` (9), `pipeline_inputs` (44), `pipeline_outputs` (3), `rust_killed_fix` (7), `sql_dialects` (167), `rust_parity` (56), `proto_import_roots` (71), `unreadable_configs` (14), `unsaved_fixes` (3), `terraform_unused_locals` (11), `sql_safety` (89), `unprepared_system` (6), `watch` (94).
 - `scripts/bench.py count` as in the job "No command gets slower": every command needs between 0.2% fewer and 0.1% more instructions than the base, the program is 15 kB larger.
 - clippy as in CI, and `scripts/clippy-elsewhere.py` for Windows and macOS: clean.
 - 308 tests of `eval/` pass without any installed package.
