@@ -22,6 +22,10 @@ Work in progress. Base: `one-settings-file-and-more-rules`.
 16. **`biome/no-redundant-use-strict`** called `"use strict"` needless in a package with `"type": "commonjs"`, where it is not. Biome is silent there.
 17. **`rasp config migrate`, Biome: rules that are on and read nothing.** `noUselessThisAlias`, `noTsIgnore` and `noTripleSlashReference` became rules of oxlint that skip every JavaScript file, `useGetterReturn` one that skips every TypeScript file, and `noShadowRestrictedNames` one that knows five names and not the other builtins (259 of 259 findings missed in the measured projects). A clean project got "finds the same" and lost the rule. They are named now with the reason, and `biome.json` stays when it asks for one of them by name.
 
+18. **Wrong "cached": two more ways to ask git.** `git -C "$(git rev-parse --show-toplevel)" describe` was cut at its brackets, and a second edit of a changed file did not count for `git diff` (found by the reader of this branch, both proven with the built program).
+19. **`rasp config migrate`, Biome: an override outside of `linter.includes`.** With a list of files or a sorting of imports beside it, an override for `**/*.test.ts` also reached folders that Biome's linter does not read (same reader, proven against Biome).
+20. **`rasp config migrate`, flat ESLint config: a function in `ignores` and a pair of globs in `files`** were dropped without a word, and the second kept everything from moving into `rasp.toml` (same reader, proven with the real converter).
+
 In the evaluation itself: `eval/fix_effects/checks.py` counted a moved line number inside of a message of mypy as a new type error (tabulate). It no longer does.
 
 ## Changed expectations
@@ -51,3 +55,9 @@ In the evaluation itself: `eval/fix_effects/checks.py` counted a moved line numb
 - `cargo check --all-targets --target x86_64-pc-windows-msvc` passes, with a stand-in for the C compiler of Windows. It found an import that only a Unix test used.
 - `rasp audit web` and Lighthouse 13.9.1 on two small pages with planted mistakes: the same scores for accessibility and SEO, and one audit differs (`charset`), because the server of rasp names the charset.
 - The hooks and MCP probes give the same as before the changes.
+
+## The reader of this branch (READ-FIRST.md on the wip branch)
+
+- Points 4, 5, 6 and 7 are proven and repaired: faults 18 to 20.
+- Point 3 is no fault: `@oxlint/migrate` 1.98.0 loads the config with the same plain `import()` as the wrapper, a `eslint.config.ts` with types moves with the real converter, and `rasp-scope:` survives it. The numbers of fault 11 come from the real converter too.
+- **For the coordinator to decide:** the file also asks to move this work onto `wip-settings-with-all-reviews`. The brief of this session names `one-settings-file-and-more-rules` as the base, so the branch stays on that one. The table of overlaps in READ-FIRST.md says which side to take where both changed the same place.
