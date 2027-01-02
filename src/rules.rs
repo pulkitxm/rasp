@@ -988,30 +988,60 @@ impl Options {
 const DIRECTIVES: &[&str] = &[
     "^#!",
     "^SPDX-[A-Za-z-]+:",
-    r"^@(license|preserve|generated|jsx|jsxImportSource|jsxRuntime|refresh|vitest-environment|jest-environment|flow|format|noflip)\b",
-    "^(eslint|eslint-disable|eslint-enable|eslint-disable-next-line|eslint-disable-line|global|globals|jshint|jscs|istanbul|c8|v8|tslint|prettier-ignore|biome-ignore|biome-ignore-all|biome-ignore-start|biome-ignore-end|oxlint-disable|oxlint-enable|deno-lint-ignore|deno-fmt-ignore|dprint-ignore|rasp-ignore|stylelint-disable|stylelint-enable|webpackChunkName|webpackIgnore|@vite-ignore|markdownlint-disable|markdownlint-enable|markdownlint-capture|markdownlint-restore|cspell:|spell-checker:|typos:)",
+    r"^@(license|preserve|generated|jsx|jsxFrag|jsxImportSource|jsxImportSourceTypes|jsxRuntime|refresh|vitest-[a-z]+|jest-[a-z]+|flow|noflow|format|noflip|knipignore)\b",
+    "^(eslint-(disable|enable|env)|prettier-ignore|biome-ignore|oxlint-(disable|enable)|oxfmt-ignore|nx-ignore-|deepscan-(disable|enable)|deno-lint-ignore|deno-fmt-ignore|dprint-ignore|rasp-ignore|stylelint-(disable|enable)|markdownlint-(disable|enable|capture|restore)|cspell:|spell-checker:|typos:|tslint:|jscs:)",
+    r"^js[hl]int\s+(ignore:|[-+]?\w+\s*:|-?W\d)",
+    r"^(istanbul|c8|v8)\s+ignore\b",
+    r"^node:coverage\s+(ignore|disable|enable)\b",
+    r"^(webpack|turbopack|rspack)[A-Z]\w*\s*:",
+    r"^@(vite-ignore|vue-(ignore|expect-error|skip|generic)|deno-types=)",
+    r"^\$Flow[A-Z]\w*",
+    r"^@?__(PURE|NO_SIDE_EFFECTS|INLINE|NOINLINE|KEY|MANGLE_PROP)__",
+    r"^@?\s*source(Mapping)?URL=",
+    r"^/?\s*<amd-(module|dependency)\s",
     r"^\[html-validate-(disable-next|disable-block|disable|enable)(\s[^\]]*)?\]$",
     r"^@ts-(ignore|expect-error|nocheck|check)\b",
     r"^<reference\s",
     r"^/\s*<reference\s",
     r"^(noqa|type:\s*ignore|pyright:|mypy:|ruff:|fmt:\s*(off|on|skip)|isort:|pylint:|pragma:|nosec|nosemgrep)",
     r"^-\*-.*-\*-$",
-    "^(frozen_string_literal|encoding|coding)[:=]",
     r"^(go:|nolint|lint:ignore|\+build)",
     "^(rustfmt::skip|clippy::)",
-    r"^(shellcheck\s|editorconfig-checker-|yaml-language-server:|zizmor:|swift-tools-version|swiftlint:|swift-format|syntax=|escape=|check=)",
+    r"^(shellcheck\s|editorconfig-checker-|yaml-language-server:|zizmor:|swift-tools-version|swiftlint:|swift-format)",
     r"^(tflint-ignore|trivy:ignore|checkov:skip|kics-scan|hadolint\s)",
-    r"^(region|endregion)\b",
-    r"^(luacheck:|stylua:|selene:|scalafmt:|scalastyle:|credo:|styler:|cmake-(format|lint):|buf:lint:ignore|clang-format\s|coverage:ignore|dart format\s|ignore(_for_file)?:\s)",
+    r"^(region|endregion)(\s|$)",
+    r"^(luacheck:|stylua:|selene:|scalafmt:|scalastyle:|credo:|styler:|cmake-(format|lint):|buf:lint:ignore|clang-format\s|coverage:ignore|dart format\s)",
     r"^@dart\s*=",
     r"^>\s*using\s",
     r"^(This file is automatically @generated|It is not intended for manual editing|Code generated .* DO NOT EDIT\.?$)",
 ];
 
-static DIRECTIVE_SET: LazyLock<regex::RegexSet> =
-    LazyLock::new(|| regex::RegexSet::new(DIRECTIVES).unwrap_or_else(|_| regex::RegexSet::empty()));
+const NOT_IN_SCRIPTS: &[&str] = &[
+    "^(frozen_string_literal|encoding|coding)[:=]",
+    "^(syntax|escape|check)=",
+    r"^ignore(_for_file)?:\s",
+];
 
-fn directive(body: &str) -> bool {
+const IN_BLOCKS_OF_SCRIPTS: &[&str] = &[
+    r"^(globals?|exported)(\s|$)",
+    r"^eslint\s[^:]*:",
+    r"^flowlint(-line|-next-line)?\s",
+];
+
+const TAGS_OF_SCRIPTS: &[&str] = &[
+    r"(?m)^[\s*]*@(license|preserve|jsx|jsxFrag|jsxImportSource|jsxImportSourceTypes|jsxRuntime|vitest-environment|jest-environment|flow|noflow|format|prettier|knipignore)\b",
+];
+
+fn set_of(patterns: &[&str]) -> regex::RegexSet {
+    regex::RegexSet::new(patterns).unwrap_or_else(|_| regex::RegexSet::empty())
+}
+
+static DIRECTIVE_SET: LazyLock<regex::RegexSet> = LazyLock::new(|| set_of(DIRECTIVES));
+static NOT_IN_SCRIPTS_SET: LazyLock<regex::RegexSet> = LazyLock::new(|| set_of(NOT_IN_SCRIPTS));
+static IN_BLOCKS_SET: LazyLock<regex::RegexSet> = LazyLock::new(|| set_of(IN_BLOCKS_OF_SCRIPTS));
+static TAGS_SET: LazyLock<regex::RegexSet> = LazyLock::new(|| set_of(TAGS_OF_SCRIPTS));
+
+fn directive(lang: Lang, body: &str) -> bool {
     if ["/*!", "#!", "--!"]
         .iter()
         .any(|mark| body.starts_with(mark))
@@ -1024,12 +1054,20 @@ fn directive(body: &str) -> bool {
         .trim_start_matches(['/', '*', '#', '-', ';', '!', ' ', '\t'])
         .trim_end_matches(['*', '/', ' ', '\t'])
         .trim();
-    DIRECTIVE_SET.is_match(inner)
+    if DIRECTIVE_SET.is_match(inner) {
+        return true;
+    }
+    if !(lang.is_js_family() || lang == Lang::Html) {
+        return NOT_IN_SCRIPTS_SET.is_match(inner);
+    }
+    body.starts_with("/*")
+        && (!body.starts_with("/**") && IN_BLOCKS_SET.is_match(inner)
+            || inner.contains('@') && TAGS_SET.is_match(inner))
 }
 
 pub(crate) fn no_comments(ctx: &FileCtx<'_>, options: &Options, out: &mut Vec<Finding>) {
     for comment in comments::every::of_a_file(ctx, options.comments_in_examples) {
-        if directive(&comment.body)
+        if directive(ctx.lang, &comment.body)
             || options
                 .comment_allow
                 .iter()
@@ -1118,7 +1156,7 @@ fn reads(ctx: &FileCtx<'_>, comment: &Comment) -> bool {
     });
     is_read_whole
         || is_in_a_doctest(ctx, comment)
-        || directive(&comment.body)
+        || directive(ctx.lang, &comment.body)
         || READ_BY_TOOLS
             .as_ref()
             .is_some_and(|regex| regex.is_match(&comment.body))
@@ -1863,10 +1901,21 @@ pub(crate) fn todo_comments(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
         return;
     }
     for comment in comments::every::of_code(ctx) {
-        if let Some(found) = re.find(&comment.body) {
+        let text = ctx.text.get(comment.start..comment.end).unwrap_or("");
+        let mut last_line = None;
+        for found in re.find_iter(text) {
+            let before = text.get(..found.start()).unwrap_or("");
+            let line = memchr::memrchr(b'\n', before.as_bytes());
+            if last_line == Some(line) {
+                continue;
+            }
+            last_line = Some(line);
+            let at = line.map_or(0, |_| found.start());
+            let rest = text.get(found.start()..).unwrap_or("");
+            let end = found.start() + rest.lines().next().unwrap_or("").len();
             out.push(Finding::new(
-                comment.start,
-                comment.end,
+                comment.start + at,
+                comment.start + end,
                 format!("{} marker", found.as_str()),
             ));
         }
