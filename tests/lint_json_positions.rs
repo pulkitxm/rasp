@@ -72,3 +72,22 @@ fn every_text_is_written_as_oxc_writes_it() {
         OxcDiagnostic::warn("\0").with_source_code(NamedSource::new("", "")),
     ]);
 }
+
+#[test]
+fn a_line_with_other_letters_also_gets_a_column_in_characters() {
+    let report = |text: &str, word: &str| {
+        let start = u32::try_from(text.find(word).unwrap()).unwrap();
+        let length = u32::try_from(word.len()).unwrap();
+        let error = OxcDiagnostic::error("found")
+            .with_label(Span::sized(start, length))
+            .with_source_code(NamedSource::new("a.js", text.to_owned()));
+        json_report::array_with_characters(&[error])
+    };
+    let counted = report("\u{e9};\n\"\u{e9}\u{1f600}\"; n\u{e9}t;", "n\u{e9}t");
+    assert!(
+        counted.contains("\"column\": 11,\"characters\": {\"column\": 7,\"length\": 3}"),
+        "{counted}"
+    );
+    let plain = report("\u{e9};\na; net;", "net");
+    assert!(!plain.contains("characters"), "{plain}");
+}

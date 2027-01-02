@@ -134,12 +134,12 @@ impl DiagnosticReporter for JsonReporter {
 
 impl JsonReporter {
     pub(super) fn render(&mut self) -> String {
-        json_report::array(&std::mem::take(&mut self.diagnostics), true)
+        json_report::array_with_characters(&std::mem::take(&mut self.diagnostics))
     }
 }
 
 pub fn format_json(diagnostics: &mut Vec<Error>) -> String {
-    json_report::array(&std::mem::take(diagnostics), false)
+    json_report::array(&std::mem::take(diagnostics))
 }
 #[cfg(test)]
 mod test {

@@ -127,7 +127,15 @@ fn render(
     Ok(())
 }
 
-pub(super) fn array(errors: &[Error], counts_characters: bool) -> String {
+pub(super) fn array(errors: &[Error]) -> String {
+    report(errors, false)
+}
+
+pub(super) fn array_with_characters(errors: &[Error]) -> String {
+    report(errors, true)
+}
+
+fn report(errors: &[Error], counts_characters: bool) -> String {
     let mut output = String::from("[");
     let mut lines = Lines::default();
     let mut indexed: &[u8] = &[];
