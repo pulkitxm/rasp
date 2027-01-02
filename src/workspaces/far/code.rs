@@ -109,7 +109,7 @@ fn until<'a>(text: &'a str, end: &str) -> (&'a str, &'a str) {
     text.split_once(end).unwrap_or((text, ""))
 }
 
-pub(super) fn closed(text: &str, open: char, close: char) -> (&str, &str) {
+fn closed(text: &str, open: char, close: char) -> (&str, &str) {
     let mut depth = 1_usize;
     for (at, sign) in text.char_indices() {
         if sign == open {
@@ -207,6 +207,61 @@ fn tokens(text: &str, language: Language) -> Vec<Token> {
             if sign == '\n' || !sign.is_whitespace() {
                 found.push(Token::Sign(sign));
             }
+            rest = after(rest, sign.len_utf8());
+        }
+    }
+    found
+}
+
+fn without_signs(text: &str) -> impl Iterator<Item = char> {
+    text.chars().map(|sign| match sign {
+        '(' | ')' | '[' | ']' | '{' | '}' | ';' | '\n' => ' ',
+        sign => sign,
+    })
+}
+
+fn pattern(text: &str, before: Option<char>) -> Option<&str> {
+    let starts = before.is_none_or(|sign| "(,=~[{:;&|!?".contains(sign));
+    let inner = text.strip_prefix('/').filter(|_| starts)?;
+    let mut is_escaped = false;
+    let mut end = None;
+    for (at, sign) in inner.char_indices() {
+        if sign == '\n' || sign == '/' && !is_escaped {
+            end = (sign == '/').then_some(at);
+            break;
+        }
+        is_escaped = sign == '\\' && !is_escaped;
+    }
+    text.get(..end? + 2)
+}
+
+pub(super) fn bare(text: &str, language: Language) -> String {
+    let mut rest = text;
+    let mut found = String::with_capacity(text.len());
+    let mut before = None;
+    while let Some(sign) = rest.chars().next() {
+        if rest.starts_with(language.comment) {
+            rest = rest.find('\n').map_or("", |end| after(rest, end));
+        } else if language.comment == "//" && rest.starts_with("/*") {
+            rest = until(after(rest, 2), "*/").1;
+            found.push(' ');
+        } else if matches!(sign, '"' | '\'') {
+            let left = quoted(rest, language.marks).1;
+            let whole = rest.get(..rest.len() - left.len()).unwrap_or(rest);
+            found.extend(without_signs(whole));
+            before = Some(sign);
+            rest = left;
+        } else if let Some(whole) = pattern(rest, before) {
+            found.extend(without_signs(whole));
+            before = Some(sign);
+            rest = after(rest, whole.len());
+        } else {
+            found.push(sign);
+            before = if sign.is_whitespace() {
+                before
+            } else {
+                Some(sign)
+            };
             rest = after(rest, sign.len_utf8());
         }
     }

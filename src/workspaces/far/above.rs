@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use serde_json::Value as Json;
 
-use super::code;
+use super::gradle;
 use super::manifests::PARTS_OF_NODE;
 use super::manifests::{self, Format, Project};
 use super::{
@@ -70,33 +70,6 @@ fn camel(name: &str) -> String {
         out.push_str(signs.as_str());
     }
     out
-}
-
-const BLOCKS_FOR_OTHERS: [&str; 3] = ["allprojects", "configure", "subprojects"];
-
-fn blocks_of_gradle(text: &str, own: &str) -> String {
-    let own = [format!("project(\":{own}\")"), format!("project(':{own}')")];
-    let words = BLOCKS_FOR_OTHERS.into_iter();
-    let mut found = String::new();
-    for word in words.chain(own.iter().map(String::as_str)) {
-        let mut end = 0;
-        for (at, _) in text.match_indices(word) {
-            if at < end {
-                continue;
-            }
-            let rest = text.get(at..).unwrap_or_default();
-            let Some((head, inner)) = rest.split_once('{') else {
-                continue;
-            };
-            if !head.contains(['\n', ';', '}']) {
-                let (block, rest) = code::closed(inner, '{', '}');
-                end = text.len() - rest.len();
-                found.push_str(block);
-                found.push('\n');
-            }
-        }
-    }
-    found
 }
 
 fn projects_of_gradle(settings: &str, folder: &Path) -> BTreeMap<String, PathBuf> {
@@ -938,7 +911,7 @@ impl Reader<'_> {
         for folder in above.iter().filter(|at| at.starts_with(&folder)) {
             for name in ["build.gradle", "build.gradle.kts"] {
                 if let Some(text) = read(&folder.join(name)) {
-                    build.push_str(&blocks_of_gradle(&text, &own));
+                    build.push_str(&gradle::given_to(&text, &own));
                     _ = self.found.files.insert(folder.join(name));
                 }
             }
