@@ -567,3 +567,22 @@ fn the_includes_of_biome_reach_the_same_files_after_the_move() {
         assert_eq!(code, i32::from(is_formatted), "{includes}:\n{out}");
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn a_link_to_a_config_is_still_a_link_when_the_move_is_taken_back() {
+    let repo = Repo::new(&[
+        ("conf/web.json", "{ \"semi\": false }\n"),
+        ("packages/a/.prettierrc", "{ \"singleQuote\": true }\n"),
+        ("packages/a/a.js", CODE),
+    ]);
+    let link = repo.root.join(".prettierrc");
+    std::os::unix::fs::symlink("conf/web.json", &link).unwrap();
+    let (code, out) = repo.run(&["config", "migrate", "--remove-sources"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("stays in use"), "{out}");
+    assert_eq!(
+        std::fs::read_link(&link).unwrap(),
+        PathBuf::from("conf/web.json")
+    );
+}

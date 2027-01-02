@@ -194,7 +194,7 @@ impl Files {
     fn originals(&self) -> Result<Originals> {
         let texts = self.changed.keys().map(|path| {
             let text = on_disk(path)?;
-            Ok((path.clone(), text))
+            Ok((path.clone(), text, std::fs::read_link(path).ok()))
         });
         Ok(Originals(texts.collect::<Result<_>>()?))
     }
@@ -261,13 +261,25 @@ impl Files {
 }
 
 #[derive(Debug)]
-struct Originals(Vec<(PathBuf, Option<String>)>);
+struct Originals(Vec<(PathBuf, Option<String>, Option<PathBuf>)>);
+
+fn link(target: &Path, path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    return std::os::unix::fs::symlink(target, path);
+    #[cfg(windows)]
+    return std::os::windows::fs::symlink_file(target, path);
+}
 
 impl Originals {
     fn restore(&self) -> Result<()> {
-        for (path, before) in &self.0 {
+        for (path, before, target) in &self.0 {
             let now = on_disk(path)?;
             if now == *before {
+                continue;
+            }
+            if let (Some(target), None) = (target, &now) {
+                link(target, path)
+                    .with_context(|| format!("cannot put back {}", path.display()))?;
                 continue;
             }
             match (before, &now) {
