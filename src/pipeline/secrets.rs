@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -23,11 +24,34 @@ pub(crate) const MASK: &str = "***";
 const SHORTEST: usize = 4;
 const SHORTEST_ENCODED: usize = 6;
 const HARMLESS: &[&str] = &["true", "false"];
+const WINDOW: usize = 12;
+const STEP: usize = 4;
+const MOST_IN_WINDOWS: usize = 16 * 1024;
+const WIDTHS: [usize; 2] = [64, 76];
+const WIDTH_OF_DIGITS: usize = 60;
 const UNRESERVED: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'-')
     .remove(b'_')
     .remove(b'.')
     .remove(b'~');
+const IN_A_PART: &AsciiSet = &UNRESERVED
+    .remove(b'!')
+    .remove(b'*')
+    .remove(b'\'')
+    .remove(b'(')
+    .remove(b')');
+const IN_AN_ADDRESS: &AsciiSet = &IN_A_PART
+    .remove(b';')
+    .remove(b',')
+    .remove(b'/')
+    .remove(b'?')
+    .remove(b':')
+    .remove(b'@')
+    .remove(b'&')
+    .remove(b'=')
+    .remove(b'+')
+    .remove(b'$')
+    .remove(b'#');
 
 type Values = BTreeMap<String, String>;
 
@@ -47,43 +71,233 @@ fn is_worth_masking(text: &str) -> bool {
     text.chars().count() >= SHORTEST && !HARMLESS.contains(&text.to_ascii_lowercase().as_str())
 }
 
-fn encoded(value: &str, before: usize) -> Vec<String> {
-    let mut bytes = vec![0; before];
-    bytes.extend_from_slice(value.as_bytes());
-    let whole = (bytes.len() * 8).saturating_sub(5).div_ceil(6);
-    let certain = (before * 8).div_ceil(6)..whole;
-    if certain.len() < SHORTEST_ENCODED {
-        return Vec::new();
+fn in_base64(value: &str) -> Vec<String> {
+    let mut all = Vec::new();
+    for before in 0..3 {
+        let mut bytes = vec![0; before];
+        bytes.extend_from_slice(value.as_bytes());
+        let whole = (bytes.len() * 8).saturating_sub(5).div_ceil(6);
+        let certain = (before * 8).div_ceil(6)..whole;
+        if certain.len() < SHORTEST_ENCODED {
+            continue;
+        }
+        let first = certain.start.next_multiple_of(STEP) - certain.start;
+        let widths = if before == 0 { &WIDTHS[..] } else { &[] };
+        let plain = BASE64_STANDARD_NO_PAD.encode(&bytes);
+        let for_addresses = BASE64_URL_SAFE_NO_PAD.encode(&bytes);
+        for (text, widths) in [(plain, widths), (for_addresses, &[])] {
+            let text = text.get(certain.clone()).unwrap_or_default();
+            all.extend(in_parts(text, first, widths));
+        }
     }
-    let cut = |text: String| text.get(certain.clone()).map(str::to_owned);
-    [
-        BASE64_STANDARD_NO_PAD.encode(&bytes),
-        BASE64_URL_SAFE_NO_PAD.encode(&bytes),
+    all
+}
+
+fn in_digits(value: &str) -> Vec<String> {
+    let digits = hex(value.as_bytes());
+    let mut all = in_parts(&digits.to_ascii_uppercase(), 0, &[]);
+    all.extend(in_parts(&digits, 0, &[WIDTH_OF_DIGITS]));
+    all
+}
+
+fn in_parts(text: &str, first: usize, widths: &[usize]) -> Vec<String> {
+    let rest = text.get(first..).unwrap_or_default().as_bytes();
+    let parts: Vec<&[u8]> = if rest.len() > MOST_IN_WINDOWS {
+        let lines = widths.iter().flat_map(|width| rest.chunks(*width));
+        lines.filter(|line| line.len() >= WINDOW).collect()
+    } else {
+        rest.windows(WINDOW).step_by(STEP).collect()
+    };
+    let start = text.len().min(WINDOW);
+    let end = text.len() - start;
+    let edges = [
+        text,
+        text.get(..start).unwrap_or_default(),
+        text.get(end..).unwrap_or_default(),
+    ];
+    parts
+        .into_iter()
+        .filter_map(|part| std::str::from_utf8(part).ok())
+        .chain(edges)
+        .map(str::to_owned)
+        .collect()
+}
+
+fn in_addresses(value: &str) -> Vec<String> {
+    let mut all = Vec::new();
+    for kept in [UNRESERVED, IN_A_PART, IN_AN_ADDRESS] {
+        let upper = utf8_percent_encode(value, kept).to_string();
+        let lower: String = utf8_percent_encode(value, kept)
+            .map(|part| {
+                if part.starts_with('%') && part.len() == 3 {
+                    part.to_ascii_lowercase()
+                } else {
+                    part.to_owned()
+                }
+            })
+            .collect();
+        all.extend([upper.replace("%20", "+"), lower.replace("%20", "+")]);
+        all.extend([upper, lower]);
+    }
+    all
+}
+
+fn in_json(value: &str) -> Vec<String> {
+    let quoted = serde_json::Value::from(value).to_string();
+    let inner = quoted
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'))
+        .unwrap_or(&quoted);
+    let for_pages = inner
+        .replace('&', "\\u0026")
+        .replace('<', "\\u003c")
+        .replace('>', "\\u003e");
+    let mut all = Vec::new();
+    for text in [inner, &for_pages] {
+        let mut ascii = String::new();
+        for part in text.chars() {
+            if part.is_ascii() {
+                ascii.push(part);
+                continue;
+            }
+            for unit in part.encode_utf16(&mut [0; 2]) {
+                _ = write!(ascii, "\\u{unit:04x}");
+            }
+        }
+        all.extend([text.replace('/', "\\/"), ascii.replace('/', "\\/")]);
+        all.extend([text.to_owned(), ascii]);
+    }
+    all
+}
+
+fn in_shells(value: &str) -> Vec<String> {
+    let after_backslashes = |special: &dyn Fn(char) -> bool| {
+        let mut text = String::with_capacity(value.len());
+        for part in value.chars() {
+            if special(part) {
+                text.push('\\');
+            }
+            text.push(part);
+        }
+        text
+    };
+    vec![
+        value.replace('\'', r"'\''"),
+        value.replace('\'', r#"'"'"'"#),
+        after_backslashes(&|part| matches!(part, '\'' | '\\')),
+        after_backslashes(&|part| matches!(part, '"' | '\\' | '$' | '`')),
+        after_backslashes(&|part| {
+            part.is_ascii() && !part.is_ascii_alphanumeric() && !"_@%+=:./-".contains(part)
+        }),
+        after_backslashes(&|part| {
+            part.is_ascii() && !part.is_ascii_alphanumeric() && !"_@%+=:,./-".contains(part)
+        }),
     ]
-    .into_iter()
-    .filter_map(cut)
-    .collect()
+}
+
+fn in_pages(value: &str) -> Vec<String> {
+    let text = value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
+    let quoted = text.replace('"', "&quot;");
+    vec![
+        quoted.replace('\'', "&#39;"),
+        quoted.replace('\'', "&#x27;"),
+        quoted.replace('\'', "&apos;"),
+        quoted,
+        text,
+    ]
 }
 
 fn spellings(value: &str) -> BTreeSet<String> {
     let trimmed = value.trim();
-    let quoted = serde_json::Value::from(value).to_string();
-    let whole = [
-        value.to_owned(),
-        trimmed.to_owned(),
-        quoted.trim_matches('"').to_owned(),
-        utf8_percent_encode(value, UNRESERVED).to_string(),
-    ];
-    let encoded = (0..3).flat_map(|before| encoded(value, before));
-    let lines = value.lines().map(|line| line.trim().to_owned());
-    let known = is_worth_masking(trimmed);
+    let whole = [value, trimmed];
+    let is_known = is_worth_masking(trimmed);
+    let encoded = [in_base64, in_digits];
+    let encoded = encoded.into_iter().filter(|_| is_known);
     whole
         .into_iter()
-        .chain(encoded)
-        .filter(|_| known)
-        .chain(lines)
+        .filter(|_| is_known)
+        .chain(value.lines().map(str::trim))
         .filter(|text| is_worth_masking(text))
+        .flat_map(|text| {
+            let is_known_by_its_lines = text.len() > MOST_IN_WINDOWS && text.contains('\n');
+            let others = [in_addresses, in_json, in_shells, in_pages];
+            let others = others
+                .into_iter()
+                .filter(|_| !is_known_by_its_lines)
+                .flat_map(|written| written(text));
+            others.chain([text.to_owned()]).collect::<Vec<_>>()
+        })
+        .chain(encoded.flat_map(|written| written(trimmed)))
         .collect()
+}
+
+fn joined(mut found: Vec<Range<usize>>) -> Vec<Range<usize>> {
+    found.sort_by_key(|range| range.start);
+    let mut all: Vec<Range<usize>> = Vec::new();
+    for range in found {
+        match all.last_mut() {
+            Some(last) if range.start < last.end => last.end = last.end.max(range.end),
+            _ => all.push(range),
+        }
+    }
+    all
+}
+
+struct Plain {
+    text: String,
+    codes: Vec<Range<usize>>,
+}
+
+impl Plain {
+    fn of(text: &str) -> Option<Self> {
+        let codes = colors(text);
+        if codes.is_empty() {
+            return None;
+        }
+        let mut plain = String::with_capacity(text.len());
+        let mut at = 0;
+        for code in &codes {
+            plain.push_str(text.get(at..code.start).unwrap_or_default());
+            at = code.end;
+        }
+        plain.push_str(text.get(at..).unwrap_or_default());
+        Some(Self { text: plain, codes })
+    }
+
+    fn places_in_the_colored_text(&self, found: Vec<Range<usize>>) -> Vec<Range<usize>> {
+        let mut codes = self.codes.iter().peekable();
+        let mut gone = 0;
+        let mut place = |at: usize| {
+            while let Some(code) = codes.next_if(|code| code.start <= at + gone) {
+                gone += code.len();
+            }
+            at + gone
+        };
+        found
+            .into_iter()
+            .map(|range| place(range.start)..place(range.end - 1) + 1)
+            .collect()
+    }
+}
+
+fn colors(text: &str) -> Vec<Range<usize>> {
+    let mut found = Vec::new();
+    for (start, _) in text.match_indices("\u{1b}[") {
+        let rest = text.as_bytes().iter().skip(start + 2);
+        let numbers = rest.take_while(|byte| matches!(byte, 0x20..=0x3f)).count();
+        let end = start + 2 + numbers;
+        if text
+            .as_bytes()
+            .get(end)
+            .is_some_and(|byte| matches!(byte, 0x40..=0x7e))
+        {
+            found.push(start..end + 1);
+        }
+    }
+    found
 }
 
 fn masks<'a>(values: impl Iterator<Item = &'a String>) -> Result<Option<Arc<AhoCorasick>>> {
@@ -125,26 +339,31 @@ impl Secrets {
         let Some(masks) = &self.masks else {
             return Cow::Borrowed(text);
         };
-        let mut hidden: Vec<Range<usize>> = Vec::new();
-        let mut found: Vec<Range<usize>> = masks
-            .find_overlapping_iter(text)
-            .map(|found| found.range())
-            .collect();
-        found.sort_by_key(|range| range.start);
-        for range in found {
-            match hidden.last_mut() {
-                Some(last) if range.start < last.end => last.end = last.end.max(range.end),
-                _ => hidden.push(range),
-            }
+        let ranges = |text: &str| -> Vec<Range<usize>> {
+            let found = masks.find_overlapping_iter(text);
+            joined(found.map(|found| found.range()).collect())
+        };
+        let mut hidden = ranges(text);
+        let plain = Plain::of(text);
+        if let Some(plain) = &plain {
+            hidden.extend(plain.places_in_the_colored_text(ranges(&plain.text)));
+            hidden = joined(hidden);
         }
         if hidden.is_empty() {
             return Cow::Borrowed(text);
         }
+        let codes = plain.map_or_default(|plain| plain.codes);
+        let mut codes = codes.into_iter().peekable();
         let mut shown = String::with_capacity(text.len());
         let mut at = 0;
         for range in hidden {
             shown.push_str(text.get(at..range.start).unwrap_or_default());
             shown.push_str(MASK);
+            while let Some(code) = codes.next_if(|code| code.start < range.end) {
+                if code.start >= range.start {
+                    shown.push_str(text.get(code).unwrap_or_default());
+                }
+            }
             at = range.end;
         }
         shown.push_str(text.get(at..).unwrap_or_default());
