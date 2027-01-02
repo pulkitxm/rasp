@@ -16,6 +16,7 @@ const LINT: &[(&str, Config)] = &[
     ("checkstyle", ("checkstyle.xml", "<module\n")),
     ("swiftlint", (".swiftlint.yml", "disabled_rules: [\n")),
     ("rubocop", (".rubocop.yml", "AllCops: [\n")),
+    ("mago", ("mago.toml", "version = [\n")),
     ("tflint", ("infra/.tflint.hcl", "plugin \"a\" {\n")),
     ("buf", ("buf.yaml", "version: [\n")),
 ];
@@ -45,6 +46,7 @@ const VERSIONS_OF_LINT: &[(&str, Config)] = &[
         ),
     ),
     ("buf", ("buf.yaml", "version: v99\n")),
+    ("mago", ("mago.toml", "version = \"0.0.1\"\n")),
 ];
 
 const VERSIONS_OF_FMT: &[(&str, Config)] = &[

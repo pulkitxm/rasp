@@ -5,7 +5,7 @@ use rayon::prelude::*;
 
 use super::discover::Resolver;
 use super::{Kind, Mode};
-use crate::tools::php::CONFIG_NAMES;
+use crate::tools::other_setups::MAGO_CONFIGS;
 
 const NAMED: &[&str] = &[
     "analysis_options.yaml",
@@ -22,7 +22,7 @@ fn holds_settings(rel: &str) -> bool {
     (name.starts_with('.') && !name.starts_with(".pnp."))
         || super::extension(name) == "toml"
         || NAMED.contains(&name)
-        || CONFIG_NAMES.contains(&name)
+        || MAGO_CONFIGS.contains(&name)
 }
 
 pub(super) fn is_last(mode: &Mode, (_, rel, kind): &(PathBuf, String, Kind)) -> bool {

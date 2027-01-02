@@ -10,7 +10,7 @@ use twox_hash::XxHash3_128;
 use super::SettingsKeys;
 use super::managed::Tool;
 use super::tool_key::{Key, contents};
-use super::{Found, Linter, docker, java_inputs, links, shell, shell_links};
+use super::{Found, Linter, docker, java_inputs, shell, shell_links};
 use crate::cache::{Lookup, Pending, Quiet, ResultCache, changed_since};
 
 struct Policy {
@@ -80,16 +80,10 @@ fn policy(linter: Linter) -> Option<Policy> {
             whole_run: false,
         }),
         Linter::Lychee => Some(Policy {
-            tools: vec![&links::LYCHEE],
-            configs: &[
-                "lychee.toml",
-                ".lycheeignore",
-                "package.json",
-                "pyproject.toml",
-                "Cargo.toml",
-            ],
+            tools: Vec::new(),
+            configs: &["lychee.toml", ".lycheeignore"],
             home_configs: &[],
-            env_prefixes: &["LYCHEE_"],
+            env_prefixes: &[],
             whole_run: false,
         }),
         #[cfg(feature = "sql")]
@@ -184,6 +178,11 @@ impl Dependency {
             content: false,
             state,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_unsure(&self) -> bool {
+        self.state == State::Unsure
     }
 
     pub(crate) const fn unknown() -> Self {

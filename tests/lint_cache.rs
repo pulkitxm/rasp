@@ -109,11 +109,11 @@ fn cached_external_lint_matches_an_uncached_run() {
     );
     assert!(
         uncached.contains("links/missing-file"),
-        "lychee ran: {uncached}"
+        "links were checked: {uncached}"
     );
     assert!(
         uncached.contains("docs/guide.md#usage"),
-        "lychee checked fragments: {uncached}"
+        "fragments were checked: {uncached}"
     );
     assert_eq!(lint(root, Some(cache.path())), uncached, "cold cached run");
     assert_eq!(lint(root, Some(cache.path())), uncached, "warm cached run");
