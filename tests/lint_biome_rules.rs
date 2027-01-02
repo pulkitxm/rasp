@@ -162,8 +162,8 @@ fn a_fix_that_can_change_what_code_does_is_only_a_suggestion() {
         (
             "noUnnecessaryTemplateExpression",
             "a.js",
-            "export const text = `\\0${\"1\"}`;\n",
-            "export const text = \"\\01\";\n",
+            "export const text = `\\0${\"a\"}`;\n",
+            "export const text = \"\\0a\";\n",
         ),
         (
             "noUselessContinue",
@@ -584,6 +584,15 @@ fn a_static_member_keeps_its_receiver_and_its_class() {
             "export class Till {\n  static make() {\n    return class Desk extends this.Base {};\n  }\n}\n"
         ),
         "export class Till {\n  static make() {\n    return class Desk extends Till.Base {};\n  }\n}\n"
+    );
+}
+
+#[test]
+fn a_joined_template_makes_no_new_escape() {
+    let text = "export const text = `\\0${\"1\"}`;\n";
+    assert_eq!(
+        repaired("noUnnecessaryTemplateExpression", "a.js", text),
+        text
     );
 }
 

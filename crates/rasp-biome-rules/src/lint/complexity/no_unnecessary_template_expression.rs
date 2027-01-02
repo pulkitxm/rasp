@@ -181,7 +181,7 @@ impl Rule for NoUnnecessaryTemplateExpression {
             match element {
                 AnyJsTemplateElement::JsTemplateChunkElement(chunk) => {
                     let token = chunk.template_chunk_token().ok()?;
-                    content.push_str(token.text_trimmed());
+                    join(&mut content, token.text_trimmed())?;
                 }
                 AnyJsTemplateElement::JsTemplateElement(elem) => {
                     let expr = elem.expression().ok()?;
@@ -193,7 +193,7 @@ impl Rule for NoUnnecessaryTemplateExpression {
                     };
                     let value_token = string_lit.value_token().ok()?;
                     let inner = inner_string_text(&value_token);
-                    content.push_str(inner.text());
+                    join(&mut content, inner.text())?;
                 }
             }
         }
@@ -228,4 +228,19 @@ impl Rule for NoUnnecessaryTemplateExpression {
             mutation,
         ))
     }
+}
+
+fn join(content: &mut String, next: &str) -> Option<()> {
+    if next.starts_with(|first: char| first.is_ascii_digit()) && ends_with_octal_escape(content) {
+        return None;
+    }
+    content.push_str(next);
+    Some(())
+}
+
+fn ends_with_octal_escape(content: &str) -> bool {
+    let before = content.trim_end_matches(|last: char| matches!(last, '0'..='7'));
+    let digits = content.len() - before.len();
+    let backslashes = before.len() - before.trim_end_matches('\\').len();
+    (1..=2).contains(&digits) && backslashes % 2 == 1
 }
