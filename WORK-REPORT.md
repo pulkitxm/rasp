@@ -180,6 +180,13 @@ on its base. A trial merge with that branch at e3a2dfad has one conflict, the li
 of exports in `crates/rasp-write/src/lib.rs`: keep the names of both sides. The
 merged tree was not built.
 
+At 11:58 UTC a second note, `READ-FIRST-3.md`, asked for one more task: end
+`rasp daemon serve` when the drive that holds the program itself disappears,
+because it then uses a whole core for ever (seen with 0.1.10 on macOS). That is
+not done. It is in neither the brief nor the area of this session, and whoever
+gives out the work has to decide it. The note names `setrlimit(RLIMIT_CPU)` as a
+way; that was not examined here.
+
 ## Checks
 
 - All 942 test programs of the workspace: SUITE
