@@ -786,6 +786,17 @@ fn a_comment_that_only_starts_like_a_directive_is_found() {
 }
 
 #[test]
+fn a_region_of_another_language_is_kept_with_a_colon_too() {
+    let text = "// region: helpers\nfn open() {}\n// endregion: helpers\n";
+    let dir = project(&[
+        ("rasp.toml", "[rules]\nno-comments = \"error\"\n"),
+        ("a.rs", text),
+    ]);
+    let run = compact(dir.path(), &["a.rs"]);
+    assert!(places(&run, "no-comments").is_empty(), "{}", run.both());
+}
+
+#[test]
 fn a_comment_that_a_tool_of_javascript_reads_is_kept() {
     let text = "\
 /**
