@@ -11,6 +11,8 @@ const EXCLUDE: &str = "`files.exclude`";
 pub(crate) const RUFF: &str = "the settings of ruff";
 pub(crate) const OXLINT: &str = "the settings of oxlint";
 
+pub(crate) const NO_FILE: &str = "no file was checked";
+
 static NOTHING: Mutex<Option<Nothing>> = Mutex::new(None);
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -50,7 +52,7 @@ impl Nothing {
         let named: Vec<String> = causes.iter().map(Cause::shown).collect();
         let shown = named.get(..named.len().min(SHOWN)).unwrap_or(&named);
         let message = match (shown, named.len().saturating_sub(SHOWN)) {
-            ([], _) => "no file was checked".to_owned(),
+            ([], _) => NO_FILE.to_owned(),
             ([before @ .., last], 0) => {
                 let before = before.join(", ");
                 let and = if before.is_empty() { "" } else { " and " };
