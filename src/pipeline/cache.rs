@@ -796,7 +796,7 @@ pub(crate) fn hash_inputs(
     hash_folder(&wanted, keeps, true)
 }
 
-fn files_of(wanted: &Hashed) -> Result<Found> {
+fn found_in(wanted: &Hashed) -> Result<Found> {
     let found = all_inputs(&wanted.dir)?;
     if wanted.takes_ignored() && found.files.is_empty() {
         return Ok(walk(&wanted.dir, Wanted::Ignored)?.into());
@@ -813,18 +813,16 @@ fn manifests_among(found: &Found) -> Vec<PathBuf> {
 }
 
 pub(super) fn manifests_of(wanted: &Hashed) -> Result<Vec<PathBuf>> {
-    Ok(manifests_among(&files_of(wanted)?))
+    Ok(manifests_among(&found_in(wanted)?))
 }
 
 pub(super) fn hash_folder(wanted: &Hashed, keeps: bool, lists: bool) -> Result<Content> {
     let (dir, inputs, outputs) = (wanted.dir.as_path(), &wanted.inputs, &wanted.outputs);
     let include = Patterns::known(inputs)?;
     let produced = Patterns::known(outputs)?;
-    let mut found = files_of(wanted)?;
-    let manifests = OnceLock::new();
-    if lists {
-        _ = manifests.set(manifests_among(&found));
-    }
+    let mut found = found_in(wanted)?;
+    let manifests = lists.then(|| manifests_among(&found));
+    let manifests = manifests.map_or_else(OnceLock::new, OnceLock::from);
     let in_full = named_inputs(dir, inputs, &found.files)?;
     if !in_full.files.is_empty() {
         found.files.extend(in_full.files);

@@ -5,7 +5,7 @@ mod names;
 mod once;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -326,11 +326,19 @@ fn manifests_in(folder: &Path, others: &BTreeSet<PathBuf>) -> Arc<[PathBuf]> {
         .collect()
 }
 
-fn key_of(dir: &Path, workspace: Option<&Path>, takes_ignored: bool) -> KeyOfFolder {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Listed {
+    OfTheFolder,
+    WithIgnored,
+    WithoutOtherPackages,
+    Walked,
+}
+
+fn key_of(dir: &Path, workspace: Option<&Path>, listed: Listed) -> KeyOfFolder {
     (
         dir.as_os_str().to_owned(),
         workspace.map(|folder| folder.as_os_str().to_owned()),
-        takes_ignored,
+        listed,
     )
 }
 
@@ -375,7 +383,7 @@ impl Known {
     }
 
     pub(crate) fn knows(&self, dir: &Path, workspace: Option<&Path>) -> bool {
-        let key = key_of(dir, workspace, false);
+        let key = key_of(dir, workspace, Listed::OfTheFolder);
         self.memory(|memory| memory.folders.contains_key(&key))
     }
 
@@ -387,13 +395,13 @@ impl Known {
         &self,
         dir: &Path,
         manifests: Option<&[PathBuf]>,
-        takes_ignored: bool,
+        listed: Listed,
         above: Above<'_>,
     ) -> Arc<Direct> {
         if manifests.is_some_and(<[PathBuf]>::is_empty) {
             return Arc::default();
         }
-        let key = key_of(dir, above.workspace, takes_ignored);
+        let key = key_of(dir, above.workspace, listed);
         if let Some(known) = self.memory(|memory| memory.folders.get(&key).cloned()) {
             return known;
         }
@@ -464,14 +472,17 @@ impl Known {
             root: &workspace.root,
             workspace: is_near.then_some(workspace.root.as_path()),
         };
-        let own = self.of(package, Some(&manifests_in(package, &others)), above(true));
+        let manifests = manifests_in(package, &others);
+        let listed = Listed::WithoutOtherPackages;
+        let own = self.of(package, Some(&manifests), listed, above(true));
         let mut left = vec![own];
         while let Some(direct) = left.pop() {
             found.extend(direct.files.iter().cloned());
             for place in &direct.places {
                 if found.insert(place.dir.clone()) {
                     let manifests = self.manifests_of_a_far_folder(&place.dir);
-                    left.push(self.of(&place.dir, Some(&manifests), above(false)));
+                    let listed = Listed::Walked;
+                    left.push(self.of(&place.dir, Some(&manifests), listed, above(false)));
                 }
             }
         }

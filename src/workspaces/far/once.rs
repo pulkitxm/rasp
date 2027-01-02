@@ -10,8 +10,8 @@ use super::above::{expanded, keys_of};
 use super::manifests::{self, Format, Project};
 use super::names::Names;
 use super::{
-    Alias, Direct, Known, Mentions, every_file, folder_of, found_at, holds_a_package, package_of,
-    read, real,
+    Alias, Direct, Known, Listed, Mentions, every_file, folder_of, found_at, holds_a_package,
+    package_of, read, real,
 };
 use crate::workspaces::{self, Upstream, Workspace, detect};
 
@@ -90,7 +90,7 @@ pub(super) enum Group {
 type Shelf<K, V> = HashMap<K, V>;
 type Tree = BTreeMap<String, Vec<PathBuf>>;
 
-pub(super) type KeyOfFolder = (OsString, Option<OsString>, bool);
+pub(super) type KeyOfFolder = (OsString, Option<OsString>, Listed);
 
 #[derive(Debug, Default)]
 pub(super) struct Memory {

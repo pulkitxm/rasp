@@ -46,7 +46,7 @@ pub(crate) use self::serve::Servers;
 use crate::cli::git_toplevel;
 use crate::style::{Style, duration, plural, visible, visible_lines};
 use crate::workspaces::Upstream;
-use crate::workspaces::far::{self, Direct, Place};
+use crate::workspaces::far::{self, Direct, Listed, Place};
 
 #[derive(Debug, Args)]
 pub(crate) struct Selection {
@@ -380,7 +380,11 @@ impl Hashed {
         loaded.far.of(
             &self.dir,
             content.manifests.get().map(Vec::as_slice),
-            self.takes_ignored(),
+            if self.takes_ignored() {
+                Listed::WithIgnored
+            } else {
+                Listed::OfTheFolder
+            },
             far::Above {
                 root: &loaded.root,
                 workspace,
@@ -586,7 +590,7 @@ fn hashed(wanted: Hashed, hashes: &mut Hashes, keeps: bool, lists: bool) -> Resu
     if let Some(known) = hashes.get(&wanted) {
         if lists && known.manifests.get().is_none() {
             let manifests = cache::manifests_of(&wanted)?;
-            _ = known.manifests.set(manifests);
+            drop(known.manifests.set(manifests));
         }
         return Ok(Arc::clone(known));
     }
