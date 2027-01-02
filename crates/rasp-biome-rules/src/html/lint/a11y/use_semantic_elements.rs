@@ -88,6 +88,10 @@ impl Rule for UseSemanticElements {
         ) {
             return None;
         }
+        let name = node.tag_name()?.text().to_ascii_lowercase();
+        if matches!(name.as_str(), "li" | "dt" | "dd" | "tr" | "td" | "th") {
+            return None;
+        }
         let semantic_elements = role.base_html_elements();
         let related_elements = role.related_html_elements();
         if semantic_elements.is_empty() && related_elements.is_empty() {
@@ -126,12 +130,21 @@ impl Rule for UseSemanticElements {
         let role_value = role_value.text().trim();
         let role = AriaRole::from_roles(role_value)?;
 
+        let elements = role.base_html_elements().iter();
+        let elements = elements.chain(role.related_html_elements());
+        let mut names: Vec<String> = Vec::new();
+        for element in elements.map(ToString::to_string) {
+            if !names.contains(&element) {
+                names.push(element);
+            }
+        }
+        let names = names.join(" or ");
         Some(
             RuleDiagnostic::new(
                 rule_category!(),
                 state.range(),
                 markup! {
-                    "The elements with this role can be changed to semantic elements."
+                    "Use "{names}" in place of the role \""{role_value}"\"."
                 },
             )
             .note(markup! {

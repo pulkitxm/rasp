@@ -1209,3 +1209,28 @@ fn the_role_of_a_list_has_a_use() {
         &[("<nav role=\"navigation\">Tea</nav>\n", "1:6")],
     );
 }
+
+#[test]
+fn a_list_item_has_no_other_element() {
+    nothing_found(
+        "html-semantic-elements",
+        &[
+            "<ul><li role=\"separator\"></li></ul>\n",
+            "<table><tr role=\"group\"><td>1</td></tr></table>\n",
+        ],
+    );
+    each_found(
+        "html-semantic-elements",
+        &[("<div role=\"main\">Tea</div>\n", "1:6")],
+    );
+}
+
+#[test]
+fn the_element_for_a_role_is_named() {
+    let config = rules(&["html-semantic-elements"]);
+    let page = "<div role=\"navigation\">Tea</div>\n";
+    let dir = project(&[("rasp.toml", &config), ("a.html", page)]);
+    let run = compact(dir.path(), &[]);
+    let told = "Use <nav> in place of the role \"navigation\".";
+    assert!(run.stdout.contains(told), "{}", run.both());
+}
