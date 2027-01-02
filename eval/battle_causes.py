@@ -20,6 +20,18 @@ def without_line_ends(text):
     return [line.rstrip() for line in text.splitlines()]
 
 
+def kotlin_imports(text):
+    lines = text.splitlines()
+    imports = [at for at, line in enumerate(lines) if line.startswith("import ")]
+    if not imports:
+        return text
+    first, last = imports[0], imports[-1] + 1
+    while first and lines[first - 1].lstrip().startswith(("//", "/*", "*")):
+        first -= 1
+    block = sorted(line for line in lines[first:last] if line.strip())
+    return lines[:first], block, lines[last:]
+
+
 REFUSED = (
     (r"MDX cannot read it", "file that MDX itself cannot read", PURPOSE),
     (
@@ -42,7 +54,9 @@ NO_BRACES = (
     "no braces around the call of a macro",
     PURPOSE,
     "C and C++: the text that a macro quotes stays as written",
-    lambda text: re.sub(r"\s*\{$|^\s*\}\n", "", text, flags=re.MULTILINE),
+    lambda text: re.sub(
+        r" \{\n([ \t]*[A-Z][A-Z0-9_]+ ?\([^{};]*\);)\n[ \t]*\}(?=\n)", r"\n\1", text
+    ),
 )
 IMPORTANT = (
     "space between `!important` and the semicolon",
@@ -102,7 +116,7 @@ REWRITES = {
             "import next to a comment",
             PURPOSE,
             "Kotlin: an import stays below its comment",
-            lambda text: sorted(line for line in text.splitlines() if line.strip()),
+            kotlin_imports,
         ),
         (
             "semicolon in front of `private set`, which makes the file invalid",

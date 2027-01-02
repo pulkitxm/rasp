@@ -149,12 +149,19 @@ class BattleTest(unittest.TestCase):
         purpose, layout = battle_causes.PURPOSE, battle_causes.LAYOUT
         cases = (
             ("css", "a {\n  b: c !important;\n}", "a {\n  b: c !important ;\n}"),
-            ("c", "if (a)\n  F(b);\n", "if (a) {\n  F(b);\n}\n"),
+            ("c", "if (a)\n  FT(b);\n", "if (a) {\n  FT(b);\n}\n"),
             ("kotlin", "import b\n// c\nimport a\n", "// c\nimport a\nimport b\n"),
         )
         for kind, ours, theirs in cases:
             self.assertEqual(cause(kind, ours, theirs), purpose, kind)
-        self.assertEqual(cause("kotlin", "val a = 1", "val a = 2"), layout)
+        others = (
+            ("c", "if (a)\n  f(b);\n", "if (a) {\n  f(b);\n}\n"),
+            ("kotlin", "val a = 1", "val a = 2"),
+            ("kotlin", "import a\n\nf()\ng()\n", "import a\n\ng()\nf()\n"),
+            ("kotlin", "import a\n\nf()\n\ng()\n", "import a\n\nf()\ng()\n"),
+        )
+        for kind, ours, theirs in others:
+            self.assertEqual(cause(kind, ours, theirs), layout, ours)
         self.assertEqual(cause("css", "a { b: c }", "a { b: d }"), layout)
 
     def test_comments_of_a_style_sheet_are_read_outside_of_texts(self):
@@ -190,6 +197,36 @@ class BattleTest(unittest.TestCase):
             battle_judge.written("kotlin", '"${ms(a, 1,)}"'), '"${ms(a, 1)}"'
         )
         self.assertEqual(battle_judge.written("kotlin", '"a, b"'), '"a, b"')
+
+    def test_an_extension_hands_its_access_level_to_members_without_one(self):
+        def node(kind, *children, text=b"", id=None):
+            return SimpleNamespace(type=kind, children=children, text=text, id=id)
+
+        def access(word):
+            return node("modifiers", node("visibility_modifier", text=word))
+
+        members = (
+            node("property_declaration", id=1),
+            node("property_declaration", access(b"private"), id=2),
+            node("property_declaration", access(b"internal(set)"), id=3),
+        )
+        for kind, expected in (
+            ("extension", ("public", [1, 3])),
+            ("class", (None, ())),
+        ):
+            declaration = node(
+                "class_declaration",
+                access(b"public"),
+                node(kind),
+                node("class_body", *members),
+            )
+            self.assertEqual(battle_judge.handed_down(declaration), expected)
+        for word, expected in (
+            ("public", "public"),
+            ("fileprivate", "private"),
+            ("internal", ""),
+        ):
+            self.assertEqual(battle_judge.written("swift", word), expected)
 
     def test_a_program_that_no_release_holds_is_named_as_such(self):
         with tempfile.TemporaryDirectory() as root:
