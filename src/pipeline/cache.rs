@@ -1109,9 +1109,15 @@ impl Cache {
         Ok(Some(target))
     }
 
-    pub(crate) fn store(&self, node: &Node, record: &mut Record) -> Result<()> {
+    pub(crate) fn store(
+        &self,
+        node: &Node,
+        record: &mut Record,
+        always_replaces: bool,
+    ) -> Result<()> {
         let replaced = self.load(&record.key);
-        if let Some(kept) = &replaced
+        if !always_replaces
+            && let Some(kept) = &replaced
             && link_in_the_way(node, kept).is_some()
         {
             record.outputs.clone_from(&kept.outputs);

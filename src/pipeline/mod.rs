@@ -1695,10 +1695,7 @@ impl Scheduler<'_> {
             let stored = if node.spec.setup {
                 setup::remember(&self.cache, node, &record.key)
             } else {
-                if self.force {
-                    self.cache.forget(&record.key);
-                }
-                self.cache.store(node, &mut record)
+                self.cache.store(node, &mut record, self.force)
             };
             self.note_outputs(message.index, node, &record);
             if let Err(error) = stored {
