@@ -685,6 +685,23 @@ fn an_arrow_function_still_parses_and_keeps_its_statements() {
 }
 
 #[test]
+fn a_server_function_with_a_plain_return_type_gets_no_async() {
+    stays_as_it_is(
+        "useReactAsyncServerFunction",
+        "a.ts",
+        &["\"use server\";\nexport function count(): number { return 1; }\n"],
+    );
+    assert_eq!(
+        fixed(
+            "useReactAsyncServerFunction",
+            "a.ts",
+            "\"use server\";\nexport function count(): Promise<number> { return load(); }\n"
+        ),
+        "\"use server\";\nexport async function count(): Promise<number> { return load(); }\n"
+    );
+}
+
+#[test]
 fn a_secret_is_found_by_its_form_and_by_its_entropy() {
     let key = ["AKIA", "1234567890", "EXAMPLE"].concat();
     let random = ["q8Zr2LxN", "v7TfWc4K", "mJ1sYbHd", "G5pRe9Ua"].concat();
