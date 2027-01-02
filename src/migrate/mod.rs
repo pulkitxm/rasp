@@ -33,6 +33,16 @@ use crate::style::visible_lines;
 
 const UNREAD: usize = 5;
 const BIOME: &[&str] = &["biome.json", "biome.jsonc", ".biome.json", ".biome.jsonc"];
+const OTHERS: &[&str] = &[
+    ".oxlintrc.json",
+    ".oxlintrc.jsonc",
+    ".swift-format",
+    "_typos.toml",
+    ".typos.toml",
+    "typos.toml",
+    "knip.json",
+    "knip.jsonc",
+];
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum ConfigCommand {
@@ -166,7 +176,12 @@ impl Files {
         let found = |path: &Path| self.found.borrow().get(path).cloned().flatten();
         for (path, text) in &self.changed {
             if let Some(text) = text {
-                crate::write::amend(path, found(path).as_deref(), text)
+                let before = found(path);
+                let ended = before
+                    .as_deref()
+                    .filter(|before| before.contains("\r\n"))
+                    .map(|before| crate::engine::like(before, text));
+                crate::write::amend(path, before.as_deref(), ended.as_deref().unwrap_or(text))
                     .with_context(|| format!("cannot write {}", self.shown(path)))?;
             }
         }
@@ -184,7 +199,7 @@ impl Files {
     fn originals(&self) -> Result<Originals> {
         let texts = self.changed.keys().map(|path| {
             let text = on_disk(path)?;
-            Ok((path.clone(), text))
+            Ok((path.clone(), text, std::fs::read_link(path).ok()))
         });
         Ok(Originals(texts.collect::<Result<_>>()?))
     }
@@ -251,13 +266,25 @@ impl Files {
 }
 
 #[derive(Debug)]
-struct Originals(Vec<(PathBuf, Option<String>)>);
+struct Originals(Vec<(PathBuf, Option<String>, Option<PathBuf>)>);
+
+fn link(target: &Path, path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    return std::os::unix::fs::symlink(target, path);
+    #[cfg(windows)]
+    return std::os::windows::fs::symlink_file(target, path);
+}
 
 impl Originals {
     fn restore(&self) -> Result<()> {
-        for (path, before) in &self.0 {
+        for (path, before, target) in &self.0 {
             let now = on_disk(path)?;
             if now == *before {
+                continue;
+            }
+            if let (Some(target), None) = (target, &now) {
+                link(target, path)
+                    .with_context(|| format!("cannot put back {}", path.display()))?;
                 continue;
             }
             match (before, &now) {
@@ -344,6 +371,10 @@ fn holds_settings(path: &Path) -> bool {
     let headers: &[&str] = match name {
         ".flake8" | ".isort.cfg" => return true,
         name if eslint::is_config(name) => return true,
+        name if BIOME.contains(&name) || OTHERS.contains(&name) => return true,
+        name if name.starts_with(".prettierrc") || name.starts_with("prettier.config.") => {
+            return true;
+        }
         "setup.cfg" | "tox.ini" => &["[flake8]", "[isort]", "[tool:isort]"],
         "pyproject.toml" => &["[tool.black]", "[tool.isort]", "[tool.flake8]"],
         _ => return false,
@@ -467,10 +498,25 @@ fn is_draft(files: &mut Files, sources: &mut [Source]) -> Result<bool> {
     if !files.changed.contains_key(&draft) || draft.is_file() {
         return Ok(false);
     }
-    let Some(known) = own::table(files, oxlint::PATH)? else {
+    let known = own::table(files, oxlint::PATH)?;
+    let steps = oxlint::moves(files)?;
+    let is_same = known
+        .as_ref()
+        .is_none_or(|known| steps.iter().all(|step| step.table == *known));
+    let lost = steps
+        .into_iter()
+        .filter(|step| step.source.name == eslint::TARGET)
+        .flat_map(|step| step.source.skipped)
+        .filter(|skip| skip.lost);
+    if let Some(source) = sources
+        .iter_mut()
+        .find(|source| source.target == eslint::TARGET)
+    {
+        source.skipped.extend(lost);
+    }
+    if known.is_none() {
         return Ok(true);
-    };
-    let is_same = oxlint::moves(files)?.iter().all(|step| step.table == known);
+    }
     if !is_same {
         let written = sources.iter_mut();
         for source in written.filter(|source| source.target == eslint::TARGET) {

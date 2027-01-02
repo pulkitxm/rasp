@@ -203,7 +203,7 @@ fn char_is_whitespace(c: u8) -> bool {
 }
 
 fn get_first_asterisk_index(line: &str) -> usize {
-    line.as_bytes().iter().take_while(|&&b| !b == b'*').count() + 1
+    line.as_bytes().iter().take_while(|&&b| b != b'*').count() + 1
 }
 
 fn get_invalid_jsdoc_line_start(text: &str) -> Option<InvalidJsDocLineIndexes> {
@@ -220,7 +220,7 @@ fn get_invalid_jsdoc_line_start(text: &str) -> Option<InvalidJsDocLineIndexes> {
             let bytes = line.as_bytes();
 
             // If first symbol is not an asterisk, we can skip the line
-            if bytes.first().is_some_and(|&b| !b == b'*') {
+            if bytes.first().is_some_and(|&b| b != b'*') {
                 return None;
             }
 
@@ -230,7 +230,7 @@ fn get_invalid_jsdoc_line_start(text: &str) -> Option<InvalidJsDocLineIndexes> {
             for (char_index, &b) in byte_it {
                 if b == b'*' {
                     if asterisk_is_part_of_comment_content(bytes, char_index + 1) {
-                        return invalid_asterisk_index.map(|_| (line_index, char_index));
+                        return invalid_asterisk_index.map(|last| (line_index, last + 1));
                     }
 
                     invalid_asterisk_index = Some(char_index);
@@ -271,6 +271,12 @@ fn get_invalid_jsdoc_last_line(text: &str) -> Option<InvalidJsDocLineIndexes> {
     let ending_marker = 2; // "*/"
     let last_line = text.lines().last()?.trim_end();
 
+    let opening = if text.lines().count() == 1 {
+        "/**".len()
+    } else {
+        0
+    };
+
     let mut last_invalid_asterisk_index = None;
 
     let byte_it = last_line
@@ -278,7 +284,8 @@ fn get_invalid_jsdoc_last_line(text: &str) -> Option<InvalidJsDocLineIndexes> {
         .iter()
         .enumerate()
         .rev()
-        .skip(ending_marker);
+        .skip(ending_marker)
+        .take_while(|(char_index, _)| *char_index >= opening);
 
     for (char_index, &b) in byte_it {
         if b == b'*' {

@@ -76,9 +76,10 @@ const fixable = reference.rules.filter((rule) => rule.fixable).length;
       <code>strict</code>
     </dt>
     <dd>
-      Turns almost every rule into an error. <code>max-lines</code>,{" "}
-      <code>todo-comments</code> and <code>no-smart-quotes</code> become
-      warnings.
+      Turns every rule that reads all files into an error, except{" "}
+      <code>max-lines</code>, <code>todo-comments</code> and{" "}
+      <code>no-smart-quotes</code>, which become warnings. Most rules for one
+      language, such as <code>css-unknown-property</code>, stay off.
     </dd>
     <dt>
       <code>none</code>
@@ -104,7 +105,8 @@ rules = { debug-leftovers = "off" }`}</code></pre>
 
   <h2>Options</h2>
   <p>
-    Four rules take options. Write the rule as a table with <code>level</code>{" "}
+    21 rules take options. The page of each rule lists its own, and this table
+    shows those of the rules for all files. Write the rule as a table with <code>level</code>{" "}
     and the option:
   </p>
   <table>
@@ -149,9 +151,12 @@ rules = { debug-leftovers = "off" }`}</code></pre>
           </a>
         </td>
         <td>
-          <code>allow</code>, regular expressions for comments to keep
+          <code>allow</code>, regular expressions for comments to keep, and{" "}
+          <code>examples</code>, whether code examples count
         </td>
-        <td>none</td>
+        <td>
+          none and <code>false</code>
+        </td>
       </tr>
       <tr>
         <td>
@@ -205,9 +210,9 @@ rules = { debug-leftovers = "off" }`}</code></pre>
     <code>shellcheck/SC2086</code>. Their levels go in the same{" "}
     <code>[rules]</code> table, either one rule at a time or for a whole family
     such as <code>sqruff = "warn"</code>. ruff and oxlint are the exception: set
-    their levels in their own files, <code>ruff.toml</code> or{" "}
-    <code>[lint.python]</code> for ruff and <code>.oxlintrc.json</code> for
-    oxlint. See <a href="/docs/configuration/#rules">Configuration</a>.
+    their levels in <code>[lint.python]</code> or <code>ruff.toml</code> for
+    ruff, and in <code>[lint.javascript]</code> or <code>.oxlintrc.json</code>{" "}
+    for oxlint. See <a href="/docs/configuration/#rules">Configuration</a>.
   </p>
 
   <h2>Related</h2>

@@ -8,6 +8,35 @@ fn text(file: &str) -> String {
 }
 
 #[test]
+fn no_page_says_that_strict_turns_every_rule_on() {
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["rules", "--json"])
+        .output()
+        .unwrap();
+    let rules: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let rules = rules.as_array().unwrap();
+    assert!(rules.iter().any(|rule| rule["strict"] == "off"));
+    for file in [
+        "plugin/skills/rasp-config/SKILL.md",
+        "site/src/pages/docs/configuration.astro",
+        "site/src/pages/docs/maintaining-config.astro",
+        "site/src/pages/docs/overview.astro",
+        "site/src/pages/docs/rules/index.astro",
+    ] {
+        let page = text(file).to_lowercase();
+        let words: Vec<&str> = page.split_whitespace().collect();
+        let words = words.join(" ");
+        for claim in [
+            "turns every rule on",
+            "turns every rule of",
+            "almost every rule",
+        ] {
+            assert!(!words.contains(claim), "{file}: {claim}");
+        }
+    }
+}
+
+#[test]
 fn no_package_promises_a_type_checker() {
     for file in [
         "Cargo.toml",
@@ -26,6 +55,29 @@ fn no_package_promises_a_type_checker() {
     }
 }
 
+#[test]
+fn the_pages_count_the_rules_with_options() {
+    let count = text("site/src/data/rules.ts")
+        .lines()
+        .filter(|line| *line == "    options: [")
+        .count();
+    for (file, sentence) in [
+        (
+            "site/src/pages/docs/configuration.astro",
+            "native rules take options",
+        ),
+        (
+            "site/src/pages/docs/rules/index.astro",
+            "rules take options",
+        ),
+    ] {
+        let page = text(file);
+        let words: Vec<&str> = page.split_whitespace().collect();
+        let sentence = format!(" {count} {sentence}");
+        assert!(words.join(" ").contains(&sentence), "{file}: {sentence}");
+    }
+}
+
 fn option(command: &str, name: &str) -> String {
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(command.split(' '))
@@ -41,6 +93,18 @@ fn option(command: &str, name: &str) -> String {
         .take_while(|line| !line.is_empty())
         .collect();
     about.join(" ")
+}
+
+#[test]
+fn the_list_of_third_party_code_names_the_rules_of_biome() {
+    let list = text("THIRD-PARTY.md");
+    for folder in ["crates/rasp-biome-rules", "crates/rasp-oxc-linter"] {
+        let row = list
+            .lines()
+            .find(|line| line.starts_with(&format!("| `{folder}`")))
+            .unwrap_or_else(|| panic!("{folder} has no row"));
+        assert!(row.contains("github.com/biomejs/biome"), "{row}");
+    }
 }
 
 #[test]
@@ -71,9 +135,51 @@ fn the_help_says_which_options_are_only_for_ruff() {
 }
 
 #[test]
+fn the_help_of_config_names_every_tool_it_imports() {
+    let dir = tempfile::tempdir().unwrap();
+    let git = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(dir.path())
+        .status()
+        .unwrap();
+    assert!(git.success());
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["config", "migrate"])
+        .current_dir(dir.path())
+        .env("NO_COLOR", "1")
+        .output()
+        .unwrap();
+    let told = String::from_utf8_lossy(&[out.stdout, out.stderr].concat()).into_owned();
+    let (_, told) = told.split_once("Found no ").unwrap();
+    let (names, _) = told.split_once(" config to migrate").unwrap();
+    let names = names.replace(" or ", " and ");
+    let help = std::process::Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["config", "--help"])
+        .env("NO_COLOR", "1")
+        .output()
+        .unwrap();
+    let help = String::from_utf8(help.stdout).unwrap();
+    for page in [help, text("site/src/pages/docs/overview.astro")] {
+        let words: Vec<&str> = page.split_whitespace().collect();
+        let sentence = format!("settings of {names}");
+        assert!(words.join(" ").contains(&sentence), "{sentence}");
+    }
+}
+
+#[test]
 fn the_help_says_what_happens_without_a_list() {
     let agents = option("init", "--agents");
     assert!(agents.contains("config file or directory"), "{agents}");
     let from = option("ci import", "--from");
     assert!(from.contains("no job rasp can import"), "{from}");
+}
+
+#[test]
+fn the_pages_name_the_tables_of_actionlint_and_oxlint() {
+    let languages = text("site/src/pages/docs/languages.astro");
+    assert_eq!(
+        languages.matches("actionlint.yaml").count(),
+        languages.matches("`[lint.actions]`").count()
+    );
+    assert!(text("site/src/pages/docs/rules/index.astro").contains("[lint.javascript]"));
 }

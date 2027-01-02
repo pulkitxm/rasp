@@ -1,5 +1,6 @@
 use camino::Utf8Path;
 use oxc_linter::loader::holds_template_tags;
+use rasp_biome_rules::css::Place;
 use rasp_biome_rules::native::Found as Theirs;
 use rasp_biome_rules::{Problem, css, html, json};
 use serde_json::Value;
@@ -25,9 +26,12 @@ pub(super) fn html(ctx: &FileCtx<'_>, wanted: &[Wanted], options: &Options) -> F
 }
 
 pub(super) fn json(ctx: &FileCtx<'_>, wanted: &[Wanted], options: &Options) -> Found {
-    found(ctx, wanted, options, "JSON", |text, path, settings| {
-        let rules = json::rules(path, settings.iter().map(|(name, own)| (*name, own)))?;
-        Ok(json::problems(text, path, &rules))
+    let path = Utf8Path::from_path(&options.base)
+        .unwrap_or_else(|| Utf8Path::new(""))
+        .join(ctx.path);
+    found(ctx, wanted, options, "JSON", |text, _, settings| {
+        let rules = json::rules(&path, settings.iter().map(|(name, own)| (*name, own)))?;
+        Ok(json::problems(text, &path, &rules))
     })
 }
 
@@ -35,8 +39,7 @@ pub(super) fn styles(ctx: &FileCtx<'_>, wanted: &[Wanted], options: &Options) ->
     let Some((first, _)) = wanted.first() else {
         return Vec::new();
     };
-    let lower = ctx.text.to_ascii_lowercase();
-    if !lower.contains("<style") && !lower.contains("style=") && !lower.contains("style =") {
+    if !may_hold_styles(ctx.text) {
         return Vec::new();
     }
     let (text, mark) = without_mark(ctx.text);
@@ -60,7 +63,11 @@ pub(super) fn styles(ctx: &FileCtx<'_>, wanted: &[Wanted], options: &Options) ->
         let Some(css) = text.get(place.clone()) else {
             continue;
         };
-        if holds_template_tags(css) {
+        if kind == Place::Attribute && ["&quot;", "&apos;", "&#"].iter().any(|c| css.contains(c)) {
+            let message = "a style with character references such as `&quot;` is not checked";
+            let finding = Finding::new(start, place.end + mark, message.to_owned());
+            found.push((*first, Outcome::Unchecked, finding));
+        } else if holds_template_tags(css) {
             let message = "a style with template tags such as `{{ }}` is not checked";
             let finding = Finding::new(start, place.end + mark, message.to_owned());
             found.push((*first, Outcome::Unchecked, finding));
@@ -70,6 +77,12 @@ pub(super) fn styles(ctx: &FileCtx<'_>, wanted: &[Wanted], options: &Options) ->
         }
     }
     found
+}
+
+fn may_hold_styles(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    let is_set = |rest: &str| rest.trim_start().starts_with('=');
+    lower.contains("<style") || lower.split("style").skip(1).any(is_set)
 }
 
 fn without_mark(text: &str) -> (&str, usize) {
@@ -114,6 +127,11 @@ fn told(problems: Result, wanted: &[Wanted], language: &str, offset: usize) -> F
                 Some((*id, Outcome::Problem, finding(found.problem, offset)))
             })
             .collect(),
+        Ok(Err(mut unread)) if language == "HTML" => {
+            let why = "this page is not checked, because it could not be read: ";
+            unread.message.insert_str(0, why);
+            vec![(*first, Outcome::Unchecked, finding(unread, offset))]
+        }
         Ok(Err(mut unread)) => {
             unread
                 .message

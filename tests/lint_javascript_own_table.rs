@@ -869,3 +869,129 @@ fn one_rule_stands_for_several_of_biome_and_stays_on_while_one_of_them_is() {
     assert_eq!(overrides[0]["rules"][numbers].as_str(), Some("warn"));
     assert_eq!(overrides[1]["rules"][numbers].as_str(), Some("off"));
 }
+
+#[test]
+fn a_lint_rule_reaches_every_file_that_the_includes_of_biome_name() {
+    for (includes, is_moved) in [
+        ("\"**\", \"src/special.js\"", true),
+        ("\"**\", \"!libs\", \"libs/keep.js\"", false),
+    ] {
+        let biome = format!(
+            "{{ \"linter\": {{ \"includes\": [{includes}], \"rules\": {{ \"preset\": \"none\", \"suspicious\": {{ \"noVar\": \"error\" }} }} }},\n  \"assist\": {{ \"enabled\": false }}, \"formatter\": {{ \"enabled\": false }} }}\n"
+        );
+        let repo = Repo::new(&[("biome.json", &biome), ("a.js", VAR)]);
+        let (code, out) = repo.run(&["config", "migrate"]);
+        assert_eq!(code, 0, "{out}");
+        assert_eq!(out.contains("takes files back in"), !is_moved, "{out}");
+        let (code, out) = repo.run(&["lint"]);
+        assert_eq!(code, i32::from(is_moved), "{includes}:\n{out}");
+    }
+}
+
+#[test]
+fn a_linter_that_is_off_does_not_delete_the_rest_of_the_biome_config() {
+    for rest in [
+        "\"linter\": { \"enabled\": false }, \"assist\": { \"actions\": { \"source\": { \"useSortedKeys\": \"on\" } } }",
+        "\"linter\": { \"enabled\": false }, \"overrides\": [{ \"includes\": [\"src/**\"], \"linter\": { \"enabled\": true, \"rules\": { \"suspicious\": { \"noVar\": \"error\" } } } }]",
+        "\"linter\": { \"rules\": { \"correctness\": { \"noUnknownUnit\": \"error\" } } }, \"javascript\": { \"linter\": { \"enabled\": false } }, \"assist\": { \"enabled\": false }",
+    ] {
+        let repo = Repo::new(&[
+            ("biome.json", &format!("{{ {rest} }}\n")),
+            ("src/a.js", "export const a = 1;\n"),
+        ]);
+        let (code, out) = repo.run(&["config", "migrate", "--remove-sources"]);
+        assert_eq!(code, 0, "{out}");
+        assert!(out.contains("not imported"), "{rest}:\n{out}");
+        assert!(repo.exists("biome.json"), "{rest}:\n{out}");
+    }
+}
+
+#[test]
+fn an_override_of_biome_that_changes_options_or_turns_a_rule_on_again_moves_too() {
+    let biome = r#"{
+  "linter": { "rules": { "preset": "none",
+    "style": { "useFilenamingConvention": { "level": "error", "options": { "filenameCases": ["PascalCase", "kebab-case"] } } },
+    "suspicious": { "noVar": "error" } } },
+  "overrides": [
+    { "includes": ["src/**"], "linter": { "rules": { "suspicious": { "noVar": "off" } } } },
+    { "includes": ["src/new/**"], "linter": { "rules": { "suspicious": { "noVar": "error" } } } },
+    { "includes": ["src/pages/**"], "linter": { "rules": { "style": { "useFilenamingConvention": { "level": "error", "options": { "filenameCases": ["kebab-case"] } } } } } }
+  ],
+  "assist": { "enabled": false }, "formatter": { "enabled": false }
+}
+"#;
+    let repo = Repo::new(&[
+        ("biome.json", biome),
+        ("src/old.js", VAR),
+        ("src/new/a.js", VAR),
+        ("src/pages/Home.js", "export const a = 1;\n"),
+    ]);
+    let (code, out) = repo.run(&["config", "migrate"]);
+    assert_eq!(code, 0, "{out}");
+    let (code, out) = repo.run(&["lint", "--format", "json"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("src/new/a.js"), "{out}");
+    assert!(out.contains("src/pages/Home.js"), "{out}");
+    assert!(!out.contains("src/old.js"), "{out}");
+}
+
+#[test]
+fn options_of_biome_that_rasp_lint_refuses_leave_no_broken_config() {
+    let biome = "{ \"linter\": { \"rules\": { \"preset\": \"none\", \"style\": { \"useFilenamingConvention\": { \"level\": \"error\", \"options\": { \"filenameCases\": \"kebab\" } } } } },\n  \"assist\": { \"enabled\": false }, \"formatter\": { \"enabled\": false } }\n";
+    let repo = Repo::new(&[("biome.json", biome), ("a.js", "export const a = 1;\n")]);
+    let (code, out) = repo.run(&["config", "migrate", "--remove-sources"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("filenameCases has an incorrect type"), "{out}");
+    assert!(repo.exists("biome.json"), "{out}");
+    assert!(!repo.read("rasp.toml").contains("lint"), "{out}");
+    let (code, out) = repo.run(&["lint"]);
+    assert_eq!(code, 0, "{out}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_second_run_deletes_the_biome_config_that_the_first_one_moved() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let biome = "{ \"linter\": { \"rules\": { \"preset\": \"none\", \"a11y\": { \"useAltText\": \"error\" } } },\n  \"assist\": { \"enabled\": false }, \"formatter\": { \"enabled\": false } }\n";
+    let repo = Repo::new(&[
+        ("biome.json", biome),
+        ("package.json", "{ \"name\": \"shop\" }\n"),
+        ("a.jsx", "export const A = () => <a href=\"#\">top</a>;\n"),
+        (".gitignore", "node_modules\n"),
+        (
+            "node_modules/.bin/biome",
+            "#!/bin/sh\necho '{ \"diagnostics\": [] }'\n",
+        ),
+    ]);
+    let program = repo.root.join("node_modules/.bin/biome");
+    std::fs::set_permissions(program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let (code, out) = repo.run(&["config", "migrate"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("turned off jsx-a11y/anchor-is-valid"), "{out}");
+    assert!(out.contains("rerun with --remove-sources"), "{out}");
+    let (code, out) = repo.run(&["config", "migrate", "--remove-sources"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(!repo.exists("biome.json"), "{out}");
+}
+
+#[test]
+fn what_an_override_of_biome_leaves_out_keeps_its_css_rules() {
+    let biome = r#"{
+  "linter": { "rules": { "preset": "none", "correctness": { "noUnknownUnit": "error" } } },
+  "overrides": [{ "includes": ["legacy/**", "!legacy/kept/**"], "linter": { "rules": { "correctness": { "noUnknownUnit": "off" } } } }]
+}
+"#;
+    let text = "a { width: 1pixels; }\n";
+    let repo = Repo::new(&[
+        ("biome.json", biome),
+        ("legacy/a.css", text),
+        ("legacy/kept/a.css", text),
+    ]);
+    let (code, out) = repo.run(&["config", "migrate"]);
+    assert_eq!(code, 0, "{out}");
+    let (_, out) = repo.run(&["check", "--format", "compact"]);
+    let found: Vec<&str> = out.lines().filter(|line| line.contains("[css-")).collect();
+    assert_eq!(found.len(), 1, "{out}");
+    assert!(found[0].starts_with("legacy/kept/a.css"), "{out}");
+}

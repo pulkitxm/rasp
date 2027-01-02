@@ -810,3 +810,53 @@ fn an_eslintrc_does_not_change_a_table_that_is_already_there() {
     assert!(!repo.exists(".eslintrc.json"), "{out}");
     assert!(!repo.exists(".oxlintrc.json"), "{out}");
 }
+
+#[test]
+fn an_option_that_toml_cannot_hold_keeps_the_eslintrc() {
+    let eslint = "{ \"rules\": { \"no-var\": \"error\", \"no-restricted-imports\": [\"error\", { \"paths\": [{ \"name\": \"lodash\", \"message\": null }] }] } }\n";
+    let repo = Repo::new(&[(".eslintrc.json", eslint)]);
+    for _ in 0..2 {
+        let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+        assert!(out.contains("TOML cannot say `null`"), "{out}");
+        assert!(repo.exists(".eslintrc.json"), "{out}");
+    }
+}
+
+#[test]
+fn every_kind_of_config_below_the_top_folder_is_named() {
+    for name in [
+        ".prettierrc",
+        "prettier.config.mjs",
+        "biome.json",
+        ".oxlintrc.json",
+        ".swift-format",
+        "typos.toml",
+        "knip.json",
+    ] {
+        let path = format!("web/{name}");
+        let repo = Repo::new(&[(&path, "{}\n")]);
+        let out = repo.rasp(&["config", "migrate"]);
+        assert!(out.contains(&format!("not read {path}: only")), "{out}");
+    }
+}
+
+#[test]
+fn windows_line_ends_stay_in_the_files_that_are_changed() {
+    let repo = Repo::new(&[
+        (
+            "rasp.toml",
+            "# shop\r\npreset = \"strict\" # why\r\n\r\n[fmt]\r\nstrict = true\r\n",
+        ),
+        (".prettierrc", "{ \"singleQuote\": true }\n"),
+        (
+            "pyproject.toml",
+            "[project]\r\nname = \"shop\"\r\n\r\n[tool.black]\r\nline-length = 90\r\n",
+        ),
+    ]);
+    drop(repo.rasp(&["config", "migrate", "--remove-sources"]));
+    for name in ["rasp.toml", "pyproject.toml"] {
+        let text = repo.read(name);
+        assert!(!text.replace("\r\n", "").contains('\n'), "{name}: {text:?}");
+    }
+    assert!(repo.read("rasp.toml").contains("# why\r\n"));
+}

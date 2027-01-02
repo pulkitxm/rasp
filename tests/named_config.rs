@@ -85,6 +85,10 @@ impl Repo {
         repo
     }
 
+    fn write(&self, path: &str, text: &str) {
+        std::fs::write(self.root.join(path), text).unwrap();
+    }
+
     fn read(&self, path: &str) -> String {
         std::fs::read_to_string(self.root.join(path)).unwrap()
     }
@@ -175,6 +179,25 @@ fn a_named_rasp_file_takes_the_place_of_rasp_toml_for_all_linters_at_once() {
 }
 
 #[test]
+fn the_globs_for_python_in_a_named_rasp_file_start_in_its_folder() {
+    let settings = "[lint.python.lint]\nselect = [\"F401\"]\n\n[lint.python.lint.per-file-ignores]\n\"src/*.py\" = [\"F401\"]\n";
+    for (name, args) in [
+        ("rasp.toml", &[][..]),
+        (OTHER, &["--config", "../team.toml"]),
+    ] {
+        let repo = Repo::new(&[
+            (name, settings),
+            ("src/a.py", "import os\n"),
+            ("lib/a.py", "import os\n"),
+        ]);
+        for (below, found) in [("src", &[][..]), ("lib", &["ruff/F401"])] {
+            let (_, diagnostics, said) = repo.linted(below, args);
+            assert_eq!(rules(&diagnostics), found, "{name} {below}: {said}");
+        }
+    }
+}
+
+#[test]
 fn a_mistake_in_a_named_rasp_file_is_told_by_rasp() {
     let repo = Repo::new(&[
         (OTHER, "[lint]\nstrict = true\n\n[filez]\nexclude = []\n"),
@@ -187,6 +210,16 @@ fn a_mistake_in_a_named_rasp_file_is_told_by_rasp() {
         assert!(err.contains("unknown field `filez`"), "{out}{err}");
         assert!(err.contains("invalid config"), "{out}{err}");
     }
+    repo.write(OTHER, "[lint.javascript]\nrule = {}\n");
+    let (code, out, err) = repo.run("", &["lint", "--config", OTHER]);
+    assert_eq!(code, Some(2), "{out}{err}");
+    assert!(err.contains("(did you mean `rules`?)"), "{out}{err}");
+    repo.write(
+        OTHER,
+        "[lint]\nselect = [\"T201\"]\n\n[format]\nquote-style = \"single\"\n",
+    );
+    let (_, found, said) = repo.linted("", &["--config", OTHER]);
+    assert!(rules(&found).contains(&"ruff/T201"), "{found} {said}");
 }
 
 #[test]
@@ -197,8 +230,10 @@ fn a_config_of_ruff_or_oxlint_reaches_only_its_own_linter() {
         ("a.py", "import os\nprint(1)\n"),
         ("a.js", "console.log(2);\n"),
     ]);
-    let (_, found, said) = repo.linted("", &["--config", "strict-ruff.toml"]);
-    assert_eq!(rules(&found), ["ruff/T201"], "{said}");
+    for flag in ["--config", "-c"] {
+        let (_, found, said) = repo.linted("", &[flag, "strict-ruff.toml"]);
+        assert_eq!(rules(&found), ["ruff/T201"], "{flag}: {said}");
+    }
     let (_, found, said) = repo.linted("", &["--config", "lint.select=['T201']"]);
     assert_eq!(rules(&found), ["ruff/T201"], "{said}");
     let (_, found, said) = repo.linted("", &["--config", "ox.json"]);
@@ -207,6 +242,23 @@ fn a_config_of_ruff_or_oxlint_reaches_only_its_own_linter() {
         text.contains("F401") && text.contains("no-console"),
         "{text}\n{said}"
     );
+}
+
+#[test]
+fn a_config_of_oxlint_wins_beside_a_named_rasp_file() {
+    let repo = Repo::new(&[
+        (OTHER, SETTINGS),
+        ("ox.json", "{ \"rules\": { \"no-debugger\": \"error\" } }\n"),
+        ("a.js", "console.log(2);\ndebugger;\n"),
+    ]);
+    for args in [
+        &["--config", OTHER, "--config", "ox.json"][..],
+        &["--config", OTHER, "--config=ox.json"],
+    ] {
+        let (code, found, said) = repo.linted("", args);
+        assert_eq!(code, Some(1), "{args:?}: {said}");
+        assert_eq!(rules(&found), ["oxlint/eslint/no-debugger"], "{args:?}");
+    }
 }
 
 #[test]
@@ -248,4 +300,33 @@ fn deadcode_reads_a_rasp_file_under_another_name() {
     assert_eq!(code, Some(1), "{out}{err}");
     assert!(out.contains("left.js"), "{out}{err}");
     assert!(!out.contains("main.js"), "{out}{err}");
+    let repo = Repo::new(&[
+        (OTHER, "[lint]\nstrict = true\n"),
+        ("knip.json", "{ \"ignore\": [\"left.js\"] }\n"),
+        (
+            "package.json",
+            "{ \"name\": \"shop\", \"main\": \"main.js\" }\n",
+        ),
+        ("main.js", "console.log(1);\n"),
+        ("left.js", "export const left = 1;\n"),
+    ]);
+    let (code, out, err) = repo.run("", &["deadcode", "--config", OTHER]);
+    assert_eq!(code, Some(0), "{out}{err}");
+    assert!(!err.contains("plain object"), "{out}{err}");
+}
+
+#[test]
+fn a_named_rasp_file_without_a_table_hides_the_one_of_rasp_toml() {
+    let repo = Repo::new(&[
+        (
+            "rasp.toml",
+            "[lint.javascript.rules]\nno-console = \"error\"\n",
+        ),
+        (OTHER, "[rules]\nno-em-dash = \"error\"\n"),
+        ("a.js", "console.log(2);\n"),
+    ]);
+    let (_, found, said) = repo.linted("", &[]);
+    assert_eq!(rules(&found), ["oxlint/eslint/no-console"], "{said}");
+    let (_, found, said) = repo.linted("", &["--config", OTHER]);
+    assert!(rules(&found).is_empty(), "{said}");
 }

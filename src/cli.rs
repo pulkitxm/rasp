@@ -102,7 +102,7 @@ enum Command {
         args: Vec<OsString>,
     },
     #[command(
-        about = "Find misspelled words, honoring the project's typos config (_typos.toml, typos.toml, .typos.toml or [tool.typos]). `--fix` corrects comments and prose, never names or strings"
+        about = "Find misspelled words, honoring [spell] in rasp.toml, or else the project's typos config (_typos.toml, typos.toml, .typos.toml or [tool.typos]). `--fix` corrects comments and prose, never names or strings"
     )]
     Spell(CheckArgs),
     #[command(
@@ -200,7 +200,7 @@ enum Command {
         command: hooks::HooksCommand,
     },
     #[command(
-        about = "Import the settings of knip, depcheck, typos, actionlint, ESLint, Black, isort and Flake8 into the configs rasp reads"
+        about = "Import the settings of knip, depcheck, typos, actionlint, oxlint, ESLint, Biome, Prettier, swift-format, Black, isort and Flake8 into the configs rasp reads"
     )]
     Config {
         #[command(subcommand)]
@@ -1178,6 +1178,20 @@ impl Setup {
 
     fn exits_zero(&self) -> bool {
         self.flag("--exit-zero") || self.flag("-e")
+    }
+
+    fn denied(&self, code: u8, found: &[Diagnostic]) -> Result<u8> {
+        if code != 0 || self.exits_zero() {
+            return Ok(code);
+        }
+        for diagnostic in found.iter().filter(|one| one.severity == Severity::Warn) {
+            let path = self.root.join(&diagnostic.path);
+            let home = self.tree.home(path.parent().unwrap_or(&self.root))?;
+            if home.config.lint.deny_warnings {
+                return Ok(1);
+            }
+        }
+        Ok(0)
     }
 
     fn add_reported(&self, skipped: &mut Vec<Skipped>) {
@@ -2216,10 +2230,15 @@ fn engine_args(rest: &[OsString]) -> (Vec<OsString>, Vec<OsString>) {
         let value = (takes_value && inline.is_none())
             .then(|| args.next())
             .flatten();
-        let owner = if name == "--config" {
+        let of_config = || {
             config_owner(inline.map_or_else(|| value.map(Path::new), |path| Some(Path::new(path))))
-        } else {
-            owner
+        };
+        let (owner, flag) = match name {
+            "--config" => (of_config(), arg.clone()),
+            "-c" if inline.is_none() && matches!(of_config(), Owner::Ruff) => {
+                (Owner::Ruff, OsString::from("--config"))
+            }
+            _ => (owner, arg.clone()),
         };
         for (engine, list) in [(Owner::Ruff, &mut ruff), (Owner::Oxlint, &mut oxlint)] {
             let is_left_out = writes_nothing
@@ -2231,13 +2250,16 @@ fn engine_args(rest: &[OsString]) -> (Vec<OsString>, Vec<OsString>) {
                     (Owner::Both, _) | (Owner::Ruff, Owner::Ruff) | (Owner::Oxlint, Owner::Oxlint)
                 )
             {
-                list.push(arg.clone());
+                list.push(flag.clone());
                 list.extend(value.cloned());
             }
         }
     }
+    let names_a_config = |arg: &OsString| {
+        arg == "--config" || arg == "-c" || arg.as_encoded_bytes().starts_with(b"--config=")
+    };
     if let Some(own) = crate::lint_javascript::named()
-        && !oxlint.iter().any(|arg| arg == "--config" || arg == "-c")
+        && !oxlint.iter().any(names_a_config)
     {
         drop(oxlint.splice(0..0, ["--config".into(), own.into()]));
     }
@@ -2659,6 +2681,7 @@ fn show_lint(
         fixes_applied: found.fixes_applied,
         ..engine::Outcome::default()
     };
+    let code = setup.denied(code, &outcome.diagnostics)?;
     nothing::linted(setup, &outcome)?;
     let format = lint_format(&setup.extras.rest);
     let quiet = setup
@@ -2766,6 +2789,7 @@ fn lint_to_file(
         fixes_applied: found.fixes_applied,
         ..engine::Outcome::default()
     };
+    let code = setup.denied(code, &outcome.diagnostics)?;
     nothing::linted(setup, &outcome)?;
     let root = setup.root.to_string_lossy();
     let render = |out: &mut dyn Write| {

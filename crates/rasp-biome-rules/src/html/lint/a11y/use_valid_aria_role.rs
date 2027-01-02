@@ -4,6 +4,7 @@ use biome_analyze::{
 use biome_aria_metadata::AriaRole;
 use biome_console::markup;
 use biome_diagnostics::Severity;
+use biome_html_syntax::HtmlSyntaxKind;
 use biome_html_syntax::element_ext::AnyHtmlTagElement;
 use biome_rowan::{AstNode, BatchMutationExt};
 use biome_rule_options::use_valid_aria_role::UseValidAriaRoleOptions;
@@ -90,6 +91,13 @@ impl Rule for UseValidAriaRole {
         let node = ctx.query();
         let options = ctx.options();
 
+        if options.ignore_non_dom.unwrap_or_default()
+            && node
+                .tag_name_kind()
+                .is_none_or(|kind| kind == HtmlSyntaxKind::HTML_UNKNOWN_TAG)
+        {
+            return None;
+        }
         let allowed_invalid_roles = &options.allow_invalid_roles;
 
         let role_attribute = node.find_attribute_or_vue_binding("role")?;

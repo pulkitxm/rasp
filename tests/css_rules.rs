@@ -238,6 +238,21 @@ fn the_rules_are_off_until_they_are_named() {
 }
 
 #[test]
+fn a_named_media_condition_may_be_newer_than_the_baseline() {
+    let page = "@media (inverted-colors: inverted) {\n  a { color: red; }\n}\n";
+    for (option, code) in [
+        ("", 1),
+        ("allow_media_conditions = [\"inverted-colors\"]\n", 0),
+    ] {
+        let config =
+            format!("preset = \"none\"\n\n[rules.css-baseline]\nlevel = \"error\"\n{option}");
+        let dir = project(&[("rasp.toml", &config), ("a.css", page)]);
+        let run = compact(dir.path(), &[]);
+        assert_eq!(run.code, Some(code), "{}", run.both());
+    }
+}
+
+#[test]
 fn one_rule_can_be_run_alone_and_explained() {
     let dir = project(&[("a.css", "a { width: 10pixels; colr: red; }\n")]);
     let run = compact(dir.path(), &["--rule", "css-unknown-unit"]);
@@ -434,4 +449,136 @@ fn a_year_or_a_name_says_which_css_counts_as_supported() {
     assert_eq!(count("available = 2024"), (Some(1), 1));
     assert_eq!(count("available = \"soon\"").0, Some(2));
     assert_eq!(count("available = 24").0, Some(2));
+}
+
+#[test]
+fn the_page_of_the_rule_for_empty_files_shows_what_rasp_prints() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = "preset = \"none\"\n\n[rules]\ncss-empty-source = \"error\"\n";
+    std::fs::write(dir.path().join("rasp.toml"), config).unwrap();
+    std::fs::write(dir.path().join("app.css"), "").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["check", "--format", "compact"])
+        .current_dir(dir.path())
+        .env("RASP_NO_CACHE", "1")
+        .output()
+        .unwrap();
+    let told = String::from_utf8(out.stdout).unwrap();
+    let line = told.lines().next().unwrap();
+    assert!(line.contains("[css-empty-source]"), "{told}");
+    assert!(
+        include_str!("../site/src/data/rules.ts").contains(line),
+        "{line}"
+    );
+}
+
+#[test]
+fn nested_lists_of_selectors_do_not_end_the_run() {
+    let config = rules(&["css-duplicate-properties", "css-unknown-unit"]);
+    for selector in ["a, b", "& &"] {
+        let deep = format!(
+            "i {{ {}color: red;{} }}\n",
+            format!("{selector} {{ ").repeat(40),
+            " }".repeat(40)
+        );
+        let dir = project(&[
+            ("rasp.toml", &config),
+            ("deep.css", &deep),
+            ("other.css", "a { width: 1pixels; }\n"),
+        ]);
+        let run = compact(dir.path(), &[]);
+        assert_eq!(run.code, Some(1), "{}", run.both());
+        assert!(run.stdout.contains("deep.css:1:"), "{}", run.both());
+        assert!(run.stdout.contains("other.css:1:"), "{}", run.both());
+    }
+}
+
+#[test]
+fn css_that_cannot_be_read_has_the_level_of_the_strictest_rule() {
+    let config =
+        "preset = \"none\"\n\n[rules]\ncss-baseline = \"warn\"\ncss-unknown-unit = \"error\"\n";
+    let text = "a { width: 1pixels; }\n}\n";
+    let dir = project(&[("rasp.toml", config), ("a.css", text)]);
+    let run = compact(dir.path(), &[]);
+    assert_eq!(run.code, Some(1), "{}", run.both());
+    assert!(run.stdout.contains("a.css:2:1: error"), "{}", run.both());
+}
+
+#[test]
+fn a_space_behind_a_code_point_keeps_its_backslash() {
+    let config = rules(&["css-useless-escape-in-string"]);
+    let text = "a { content: \"\\201C\\ x\"; }\n";
+    let dir = project(&[("rasp.toml", &config), ("a.css", text)]);
+    let run = rasp(dir.path(), &["check", "--fix", "--format", "compact"]);
+    assert_eq!(run.code, Some(0), "{}", run.both());
+    let after = std::fs::read_to_string(dir.path().join("a.css")).unwrap();
+    assert_eq!(after, text);
+}
+
+#[test]
+fn a_string_with_many_useless_escapes_is_fixed_at_once() {
+    let config = rules(&["css-useless-escape-in-string"]);
+    let text = |part: &str| format!("a {{ content: \"{}\"; }}\n", part.repeat(40));
+    let dir = project(&[("rasp.toml", &config), ("a.css", &text("\\z"))]);
+    let run = rasp(dir.path(), &["check", "--fix", "--format", "compact"]);
+    assert_eq!(run.code, Some(0), "{}", run.both());
+    let after = std::fs::read_to_string(dir.path().join("a.css")).unwrap();
+    assert_eq!(after, text("z"));
+}
+
+#[test]
+fn the_same_selector_in_another_layer_is_no_duplicate() {
+    let config = rules(&["css-duplicate-selectors"]);
+    let text = "@layer base {\n  a { color: red; }\n}\n@layer theme {\n  a { color: blue; }\n  a { margin: 0; }\n}\n";
+    let dir = project(&[("rasp.toml", &config), ("a.css", text)]);
+    let run = compact(dir.path(), &[]);
+    assert_eq!(run.stdout.matches("error [").count(), 1, "{}", run.both());
+    assert!(run.stdout.contains("a.css:6:3: error"), "{}", run.both());
+}
+
+#[test]
+fn a_wrong_value_of_an_option_is_told_once_and_not_for_every_file() {
+    for (id, option) in [
+        ("css-excessive-selector-classes", "max_classes = 70000"),
+        (
+            "css-baseline",
+            "allow_property_values = { color = \"red\" }",
+        ),
+    ] {
+        let config =
+            format!("preset = \"none\"\n\n[rules]\n{id} = {{ level = \"error\", {option} }}\n");
+        let dir = project(&[("rasp.toml", &config), ("a.css", "a { color: red; }\n")]);
+        let run = compact(dir.path(), &[]);
+        assert_eq!(run.code, Some(2), "{id}: {}", run.both());
+    }
+}
+
+#[test]
+fn the_marks_of_an_html_comment_around_css_are_no_error() {
+    let config = rules(&["css-unknown-unit"]);
+    let text = "<!--\na { width: 1pixels; }\n-->\n";
+    let page = format!("<style>{text}</style>\n");
+    let dir = project(&[("rasp.toml", &config), ("a.css", text), ("a.html", &page)]);
+    let run = compact(dir.path(), &[]);
+    assert!(!run.stdout.contains("invalid CSS"), "{}", run.both());
+    assert!(run.stdout.contains("a.css:2:13: error"), "{}", run.both());
+    assert!(run.stdout.contains("a.html:2:13: error"), "{}", run.both());
+}
+
+#[test]
+fn code_that_only_looks_like_a_mistake_is_left_alone() {
+    for (id, text) in [
+        (
+            "css-descending-specificity",
+            ".a p { color: red; }\n.b p { color: blue; }\n",
+        ),
+        (
+            "css-shorthand-property-overrides",
+            "a { & b { margin-top: 1px; } margin: 0; }\n",
+        ),
+    ] {
+        let dir = project(&[("rasp.toml", &rules(&[id])), ("a.css", text)]);
+        let run = compact(dir.path(), &[]);
+        assert_eq!(run.code, Some(0), "{}", run.both());
+    }
 }

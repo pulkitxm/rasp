@@ -2,7 +2,7 @@ use biome_analyze::{Rule, RuleDiagnostic, RuleSource, context::RuleContext, decl
 use biome_console::markup;
 use biome_css_semantic::model::{AnyRuleStart, RuleId};
 use biome_css_syntax::{
-    AnyCssRoot, CssContainerAtRule, CssLanguage, CssMediaAtRule, CssScopeAtRule,
+    AnyCssRoot, CssContainerAtRule, CssLanguage, CssLayerAtRule, CssMediaAtRule, CssScopeAtRule,
     CssStartingStyleAtRule, CssSupportsAtRule, ScssAtRootAtRule, ScssEachAtRule, ScssElseClause,
     ScssForAtRule, ScssFunctionAtRule, ScssIfAtRule, ScssIncludeAtRule, ScssMixinAtRule,
     ScssWhileAtRule,
@@ -122,6 +122,13 @@ fn scss_selector_context(rule: &AnyRuleStart) -> Option<TextRange> {
         .map(|ancestor| ancestor.text_trimmed_range())
 }
 
+fn layer_of(rule: &AnyRuleStart) -> Option<TextRange> {
+    rule.syntax()
+        .ancestors()
+        .find_map(CssLayerAtRule::cast)
+        .map(|layer| layer.range())
+}
+
 impl Rule for NoDuplicateSelectors {
     type Query = Semantic<AnyCssRoot>;
     type State = DuplicateSelectorList;
@@ -206,6 +213,7 @@ impl Rule for NoDuplicateSelectors {
                         let context_hash = *context_hash_stack.last().unwrap();
                         let context_key = (
                             context_hash,
+                            layer_of(&rule_node),
                             scss_selector_context(&rule_node),
                             list_key.clone(),
                         );

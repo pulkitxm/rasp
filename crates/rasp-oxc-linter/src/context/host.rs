@@ -206,17 +206,12 @@ impl PageNames {
                     reference.is_read() && !reference.is_write()
                 })
             };
-            for symbol in scoping.symbol_ids() {
-                if is_read(scoping.get_resolved_reference_ids(symbol)) {
-                    names.read.insert(scoping.symbol_name(symbol).to_string());
-                }
-            }
             for (name, ids) in scoping.root_unresolved_references() {
                 if is_read(ids) {
                     names.read.insert(name.to_string());
                 }
             }
-            if script.semantic.source_type().is_module() {
+            if !script.semantic.source_type().is_module() {
                 let bindings = scoping.get_bindings(scoping.root_scope_id());
                 names.declared.extend(bindings.keys().map(ToString::to_string));
             }

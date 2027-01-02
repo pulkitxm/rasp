@@ -96,6 +96,9 @@ impl Rule for NoStringCaseMismatch {
     fn action(ctx: &RuleContext<Self>, state: &Self::State) -> Option<JsRuleAction> {
         let mut mutation = ctx.root().begin();
         let static_value = state.literal.as_static_value()?;
+        if static_value.text().contains(['\\', '"', '\'']) {
+            return None;
+        }
 
         let expected_value = state.expected_case.convert(static_value.text());
         mutation.replace_node(

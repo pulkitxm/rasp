@@ -63,7 +63,7 @@ message = "use the client in src/api.ts"
 files = ["src/**/*.ts"]
 ```
 
-`preset = "strict"` turns every rule on: ask first. For a key that is not here, run `rasp schema` and look it up.
+`preset = "strict"` turns on every rule that reads all files, but not the `css-`, `html-` and `json-` rules: ask first. For a key that is not here, run `rasp schema` and look it up.
 
 ## Leave things out honestly
 

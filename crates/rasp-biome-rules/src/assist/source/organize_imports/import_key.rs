@@ -5,7 +5,7 @@ use biome_js_syntax::{
     AnyJsCombinedSpecifier, AnyJsExportClause, AnyJsImportClause, AnyJsModuleItem,
     AnyJsModuleSource, JsExport, JsImport, JsImportAssertion,
 };
-use biome_rowan::AstNode;
+use biome_rowan::{AstNode, AstSeparatedList};
 use biome_rule_options::organize_imports::import_groups::{
     ImportCandidate, ImportGroups, ImportSourceCandidate,
 };
@@ -160,6 +160,11 @@ impl ImportInfo {
                 (
                     if clause.type_token().is_some() {
                         ImportStatementKind::NamedType
+                    } else if named_specifiers
+                        .as_ref()
+                        .is_some_and(|names| names.specifiers().is_empty())
+                    {
+                        ImportStatementKind::Bare
                     } else {
                         ImportStatementKind::Named
                     },

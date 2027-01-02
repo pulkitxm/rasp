@@ -151,7 +151,7 @@ macro_rules! rules_for {
             let range = diagnostic.get_span().unwrap_or_default();
             let fix = signal
                 .actions(biome_analyze::ActionFilter::rule_fix())
-                .next()
+                .find(|action| action.applicability == biome_diagnostics::Applicability::Always)
                 .and_then(|action| {
                     crate::changed(text, &action.mutation.commit().to_string(), false)
                 });

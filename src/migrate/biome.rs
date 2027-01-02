@@ -8,7 +8,7 @@ use serde_json::{Value as Json, json};
 use toml::{Table, Value};
 
 use super::format::{has_files, with_extensions};
-use super::globs::of_biome;
+use super::globs::{TAKEN_BACK, of_biome, takes_back};
 use super::native::{self, Natives};
 use super::own::{Move, Proof};
 use super::oxlint::{PATH, TARGET, put, to_toml};
@@ -338,9 +338,7 @@ pub(super) fn moves(files: &Files) -> Result<Vec<Move>> {
     let Some(name) = BIOME.iter().find(|name| files.has(name)) else {
         return Ok(Vec::new());
     };
-    let Some(config) = crate::fmt::biome_settings(&files.path(name)) else {
-        return Ok(Vec::new());
-    };
+    let (config, notes) = crate::fmt::biome_with_notes(&files.path(name))?;
     let is_off = |section: &str| {
         let enabled = config.pointer(section).and_then(Json::as_bool);
         enabled == Some(false)
@@ -348,11 +346,36 @@ pub(super) fn moves(files: &Files) -> Result<Vec<Move>> {
     let is_linting = !is_off("/linter/enabled") && !is_off("/javascript/linter/enabled");
     let is_sorting = config.get("assist").is_some() && organizer(&config).is_some();
     let others = other_actions(&config);
-    if !is_linting && !is_sorting && others.is_empty() {
+    let own = config.get("overrides").and_then(Json::as_array);
+    let is_on_below = own
+        .into_iter()
+        .flatten()
+        .any(|item| item.pointer("/linter/enabled") == Some(&Json::Bool(true)));
+    let is_partly_on = !is_linting && (is_on_below || !is_off("/linter/enabled"));
+    if !is_linting && !is_sorting && others.is_empty() && !is_partly_on {
         return Ok(Vec::new());
     }
     let mut source = Source::new(format!("the lint rules of {name}"), TARGET);
     source.removal = Some(Removal::Files(vec![files.path(name)]));
+    for note in notes {
+        source.lost("extends", note);
+    }
+    let own = config.get("overrides").and_then(Json::as_array);
+    let places = ["files", "linter", "assist"]
+        .iter()
+        .filter_map(|key| config.get(key));
+    if takes_back(places.chain(own.into_iter().flatten())) {
+        source.lost(TAKEN_BACK.0, TAKEN_BACK.1);
+        return Ok(vec![Move {
+            source,
+            path: PATH,
+            beside: &[],
+            table: Table::new(),
+            native: None,
+            proof: Proof::Biome,
+            is_draft: false,
+        }]);
+    }
     let project = Project::read(files, &config)?;
     let (mut table, native) = if is_linting {
         table(&config, &project, &mut source)
@@ -368,6 +391,12 @@ pub(super) fn moves(files: &Files) -> Result<Vec<Move>> {
         source.dropped(
             "the JSON inside of `<script>` elements",
             "data such as JSON-LD and import maps, which rasp does not check",
+        );
+    }
+    if is_partly_on {
+        source.lost(
+            "the rules for the files or languages that the linter stays on for",
+            "biome.json turns it off for the others, so write these rules by hand",
         );
     }
     if !others.is_empty() {
@@ -397,6 +426,7 @@ fn table(config: &Json, project: &Project, source: &mut Source) -> (Table, Table
     }
     unknown(base, "", source);
     let mut overrides = Vec::new();
+    let mut changed: BTreeSet<&str> = BTreeSet::new();
     let places = [config.pointer("/files"), config.pointer("/linter")];
     let (files, exclude) = of_biome(places.into_iter().flatten());
     let everywhere = rules.clone();
@@ -427,7 +457,11 @@ fn table(config: &Json, project: &Project, source: &mut Source) -> (Table, Table
                 is_explicit: false,
             };
             let now = in_force.get(name).unwrap_or(&off);
-            if settings.get(name).unwrap_or(&off).level != now.level {
+            let known = settings.get(name).unwrap_or(&off);
+            let differs =
+                known.level != now.level || (now.level != "off" && known.options != now.options);
+            if differs || (changed.contains(name) && names_rule(item, name)) {
+                _ = changed.insert(*name);
                 missing.add(name, now, in_force, &mut rules, source);
             }
         }
@@ -464,6 +498,14 @@ fn table(config: &Json, project: &Project, source: &mut Source) -> (Table, Table
         put(&mut table, "plugins", Value::Array(all));
     }
     (table, natives.table())
+}
+
+fn names_rule(item: &Json, name: &str) -> bool {
+    let groups = item.pointer("/linter/rules").and_then(Json::as_object);
+    groups
+        .into_iter()
+        .flatten()
+        .any(|(_, rules)| rules.get(name).is_some())
 }
 
 fn like_biome(rule: &str, level: &str) -> Value {
@@ -1085,7 +1127,11 @@ fn turn_off(config: &Path, rules: &BTreeSet<String>) -> Result<()> {
             }
         }
     }
-    crate::write::amend(config, Some(&text), &doc.to_string())?;
+    let mut after = doc.to_string();
+    if text.contains("\r\n") {
+        after = crate::engine::like(&text, &after);
+    }
+    crate::write::amend(config, Some(&text), &after)?;
     Ok(())
 }
 

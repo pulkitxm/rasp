@@ -223,6 +223,33 @@ fn a_project_in_a_folder_follows_the_table_above_it() {
 }
 
 #[test]
+fn a_glob_with_a_wildcard_reaches_a_project_further_down() {
+    let shop = Project::new(&[
+        (
+            "packages/web/package.json",
+            "{\"name\":\"web\",\"main\":\"index.ts\"}\n",
+        ),
+        ("packages/web/index.ts", "console.log(1);\n"),
+        ("packages/web/made/spare.ts", "console.log(2);\n"),
+    ]);
+    std::fs::remove_file(shop.root.join("package.json")).unwrap();
+    for (table, left) in [
+        ("ignore = [\"packages/*/made/**\"]", &[][..]),
+        ("ignore_files = [\"packages/w*/made/*.ts\"]", &[]),
+        ("ignore = [\"packages/**\"]", &[]),
+        ("entry = [\"packages/*/{index,made/spare}.ts\"]", &[]),
+        (
+            "ignore_issues = { \"packages/*/made/**\" = [\"files\"] }",
+            &[],
+        ),
+        ("ignore = [\"packages/a*/made/**\"]", &["made/spare.ts"]),
+    ] {
+        shop.write("rasp.toml", &format!("[deadcode]\n{table}\n"));
+        assert_eq!(shop.found("packages/web").0, left, "{table}");
+    }
+}
+
+#[test]
 fn a_mistake_in_the_table_is_named() {
     for (table, error) in [
         ("[deadcode]\nentryy = []\n", "unknown field `entryy`"),

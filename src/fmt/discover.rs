@@ -661,6 +661,18 @@ impl Resolver {
         own.turned_off_by(&real, Group::Python)
     }
 
+    pub(crate) fn external_left_out(&self, path: &Path) -> Option<String> {
+        let own = self.rasp_for(path).ok()??;
+        if let Some(reason) = own.turned_off_by(path, Group::External) {
+            return Some(reason);
+        }
+        let mut options = Options::default();
+        own.lay_over(&mut options, path, Group::External);
+        let limit = options.max_size?;
+        let is_over = std::fs::metadata(path).is_ok_and(|file| file.len() > limit);
+        is_over.then(|| crate::skipped::TOO_LARGE_FOR_FMT.to_owned())
+    }
+
     pub(crate) fn excluded(&self, path: &Path) -> bool {
         self.rasp_for(path)
             .is_ok_and(|own| own.is_some_and(|own| ignores(&own.excluded, path, false)))
@@ -874,10 +886,21 @@ impl Resolver {
     }
 
     pub(crate) fn resolve_file(&self, path: &Path, group: Group) -> Result<Resolved> {
+        self.resolve_sized(path, group, || {
+            std::fs::metadata(path).map_or(0, |file| file.len())
+        })
+    }
+
+    pub(crate) fn resolve_sized(
+        &self,
+        path: &Path,
+        group: Group,
+        size: impl FnOnce() -> u64,
+    ) -> Result<Resolved> {
         let mut found = self.resolve(path, group)?;
         if !found.skip
             && let Some(limit) = found.options.max_size
-            && std::fs::metadata(path).is_ok_and(|file| file.len() > limit)
+            && size() > limit
         {
             found.skip = true;
             if !found.source.as_deref().is_some_and(is_biome_config) {
@@ -913,7 +936,7 @@ impl Resolver {
             Discovery::Fixed(external) => Some(Arc::clone(external)),
             Discovery::Auto => {
                 let found = match own.and_then(|own| own.style) {
-                    Some(Style::Biome) if is_asked_for() => None,
+                    Some(Style::Biome) if is_asked_for() => self.prettier_for(dir)?,
                     Some(Style::Biome) => own.map(|own| Arc::clone(&own.biome)),
                     Some(Style::Prettier) => self.prettier_for(dir)?,
                     None => self.external_for(dir)?,
@@ -1700,6 +1723,12 @@ fn nested_notes(section: &str, value: &Value, known: &str, notes: &mut Vec<Strin
 
 pub(crate) fn biome_settings(path: &Path) -> Option<Value> {
     read_biome(path, &mut Read::new(), &mut Vec::new()).ok()
+}
+
+pub(crate) fn biome_with_notes(path: &Path) -> Result<(Value, Vec<String>)> {
+    let mut notes = Vec::new();
+    let value = read_biome(path, &mut Read::new(), &mut notes)?;
+    Ok((value, notes))
 }
 
 type Read = HashMap<PathBuf, Option<Value>>;

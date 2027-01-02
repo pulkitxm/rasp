@@ -308,7 +308,13 @@ impl<'c, 'a> Search<'c, 'a> {
             TSType::TSParenthesizedType(inner) => self.type_of_member(&inner.type_annotation, name),
             TSType::TSTypeLiteral(literal) => signature(&literal.members, name),
             TSType::TSUnionType(union) => {
-                union.types.iter().find_map(|member| self.type_of_member(member, name))
+                let mut found =
+                    union.types.iter().filter_map(|member| self.type_of_member(member, name));
+                let first = found.next()?;
+                if self.matches(first) {
+                    return Some(first);
+                }
+                Some(found.find(|other| self.matches(other)).unwrap_or(first))
             }
             TSType::TSIntersectionType(all) => {
                 all.types.iter().find_map(|member| self.type_of_member(member, name))

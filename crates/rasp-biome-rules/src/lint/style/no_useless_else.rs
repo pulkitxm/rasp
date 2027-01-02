@@ -7,10 +7,11 @@ use biome_console::markup;
 use biome_diagnostics::Severity;
 use biome_js_factory::make;
 use biome_js_syntax::{
-    AnyJsStatement, AnyJsSwitchClause, JsIfStatement, JsStatementList, JsSyntaxKind,
+    AnyJsStatement, AnyJsSwitchClause, JsBlockStatement, JsBreakStatement, JsIdentifierBinding,
+    JsIfStatement, JsStatementList, JsSwitchStatement, JsSyntaxKind, JsSyntaxToken, T,
 };
 use biome_rowan::{
-    AstNode, AstNodeList, BatchMutationExt, SyntaxNodeOptionExt, chain_trivia_pieces,
+    AstNode, AstNodeList, BatchMutationExt, Direction, SyntaxNodeOptionExt, chain_trivia_pieces,
     trim_leading_trivia_pieces,
 };
 use biome_rule_options::no_useless_else::NoUselessElseOptions;
@@ -159,6 +160,15 @@ impl Rule for NoUselessElse {
                 .iter()
                 .position(|x| x.syntax() == if_stmt.syntax())?;
             let else_token = else_clause.else_token().ok()?;
+            let first = first_token_of(&else_alternative)?;
+            if runs_into(&else_token.prev_token()?, &first) {
+                return None;
+            }
+            if let AnyJsStatement::JsBlockStatement(block) = &else_alternative
+                && !can_be_unwrapped(block, &stmts_list)
+            {
+                return None;
+            }
             let new_if_stmt = AnyJsStatement::from(if_stmt.clone().with_else_clause(None))
                 .with_trailing_trivia_pieces(chain_trivia_pieces(
                     else_token.leading_trivia().pieces(),
@@ -193,10 +203,98 @@ impl Rule for NoUselessElse {
     }
 }
 
+fn first_token_of(statement: &AnyJsStatement) -> Option<JsSyntaxToken> {
+    match statement {
+        AnyJsStatement::JsBlockStatement(block) => block
+            .statements()
+            .syntax()
+            .first_token()
+            .or_else(|| block.r_curly_token().ok()),
+        other => other.syntax().first_token(),
+    }
+}
+
+fn runs_into(previous: &JsSyntaxToken, next: &JsSyntaxToken) -> bool {
+    let ends_a_statement = previous.kind() == T![;]
+        || previous
+            .parent()
+            .is_some_and(|parent| parent.kind() == JsSyntaxKind::JS_BLOCK_STATEMENT);
+    !ends_a_statement
+        && next
+            .text_trimmed()
+            .starts_with(['(', '[', '`', '+', '-', '*', '/'])
+}
+
+fn can_be_unwrapped(block: &JsBlockStatement, around: &JsStatementList) -> bool {
+    let (Ok(opening), Ok(closing)) = (block.l_curly_token(), block.r_curly_token()) else {
+        return false;
+    };
+    if opening.has_trailing_comments() || closing.has_leading_comments() {
+        return false;
+    }
+    let is_joined = closing
+        .prev_token()
+        .zip(closing.next_token())
+        .is_some_and(|(last, next)| last != opening && runs_into(&last, &next));
+    if is_joined {
+        return false;
+    }
+    let declared: Vec<JsSyntaxToken> = block
+        .syntax()
+        .descendants()
+        .filter_map(JsIdentifierBinding::cast)
+        .filter_map(|binding| binding.name_token().ok())
+        .collect();
+    if declared.is_empty() {
+        return true;
+    }
+    let function = around
+        .syntax()
+        .ancestors()
+        .find(|node| node.kind() == JsSyntaxKind::JS_FUNCTION_BODY)
+        .and_then(|body| body.parent());
+    let Some(scope) = function.or_else(|| around.syntax().ancestors().last()) else {
+        return false;
+    };
+    let inside = block.syntax().text_trimmed_range();
+    !scope
+        .descendants_tokens(Direction::Next)
+        .filter(|token| !inside.contains_range(token.text_trimmed_range()))
+        .any(|token| {
+            declared
+                .iter()
+                .any(|name| name.text_trimmed() == token.text_trimmed())
+        })
+}
+
 #[derive(Debug, Copy, Clone, Default)]
 struct ScopeMetadata {
     // We are inside a breakable structure
     is_breakable: bool,
+}
+
+fn is_left_by_break(switch_stmt: &JsSwitchStatement) -> bool {
+    switch_stmt
+        .syntax()
+        .descendants()
+        .filter_map(JsBreakStatement::cast)
+        .filter(|stmt| stmt.label().is_none())
+        .any(|stmt| {
+            stmt.syntax()
+                .ancestors()
+                .find(|node| {
+                    matches!(
+                        node.kind(),
+                        JsSyntaxKind::JS_SWITCH_STATEMENT
+                            | JsSyntaxKind::JS_FOR_STATEMENT
+                            | JsSyntaxKind::JS_FOR_IN_STATEMENT
+                            | JsSyntaxKind::JS_FOR_OF_STATEMENT
+                            | JsSyntaxKind::JS_WHILE_STATEMENT
+                            | JsSyntaxKind::JS_DO_WHILE_STATEMENT
+                    )
+                })
+                .is_some_and(|node| node == *switch_stmt.syntax())
+        })
 }
 
 fn breaks_early(statement: AnyJsStatement) -> Option<()> {
@@ -236,7 +334,7 @@ fn breaks_early(statement: AnyJsStatement) -> Option<()> {
                     // Empty switch
                     return None;
                 };
-                if last_case.consequent().is_empty() {
+                if last_case.consequent().is_empty() || is_left_by_break(&switch_stmt) {
                     return None;
                 }
                 // Without a `default` clause, no case may match and control

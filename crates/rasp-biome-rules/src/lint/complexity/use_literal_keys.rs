@@ -6,9 +6,9 @@ use biome_console::markup;
 use biome_diagnostics::Severity;
 use biome_js_factory::make;
 use biome_js_syntax::{
-    AnyJsAssignment, AnyJsComputedMember, AnyJsMemberExpression, AnyJsName, AnyJsObjectMemberName,
-    AnyTsEnumMemberName, JsComputedMemberName, JsSyntaxKind, JsSyntaxToken, T, inner_string_text,
-    static_value::StaticValue,
+    AnyJsAssignment, AnyJsClassMember, AnyJsComputedMember, AnyJsMemberExpression, AnyJsName,
+    AnyJsObjectMemberName, AnyTsEnumMemberName, JsComputedMemberName, JsSyntaxKind, JsSyntaxToken,
+    T, inner_string_text, static_value::StaticValue,
 };
 use biome_rowan::{AstNode, BatchMutationExt, SyntaxNodeOptionExt, TextRange, declare_node_union};
 use biome_rule_options::use_literal_keys::UseLiteralKeysOptions;
@@ -80,10 +80,9 @@ impl Rule for UseLiteralKeys {
         };
         let value = inner_expression.as_static_value()?;
         match value {
-            StaticValue::Number(token)
-                if is_computed_member_name => {
-                    return Some((inner_expression.range(), token, is_computed_member_name));
-                }
+            StaticValue::Number(token) if is_computed_member_name => {
+                return Some((inner_expression.range(), token, is_computed_member_name));
+            }
             StaticValue::String(token) => {
                 let value = inner_string_text(&token);
                 // `{["__proto__"]: null }` and `{"__proto__": null}`/`{"__proto__": null}`
@@ -92,6 +91,13 @@ impl Rule for UseLiteralKeys {
                 // The second is a special property that changes the object prototype.
                 // See https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Object/proto
                 if is_computed_member_name && value == "__proto__" {
+                    return None;
+                }
+                let is_of_class = node
+                    .syntax()
+                    .parent()
+                    .is_some_and(|parent| AnyJsClassMember::can_cast(parent.kind()));
+                if is_of_class && (value == "constructor" || value == "prototype") {
                     return None;
                 }
                 // A computed property `["something"]` can always be simplified to a string literal "something",

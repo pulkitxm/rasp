@@ -405,6 +405,28 @@ fn a_package_file_is_read_by_four_rules() {
     assert!(!run.stdout.contains("shop/"), "{}", run.both());
 }
 
+#[test]
+fn a_license_that_is_not_free_is_refused_when_asked() {
+    for (option, code) in [("", 0), ("require_fsf_libre = true\n", 1)] {
+        let config = format!(
+            "preset = \"none\"\n\n[rules.json-untrusted-licenses]\nlevel = \"error\"\n{option}"
+        );
+        let dir = project(&[
+            ("rasp.toml", &config),
+            (
+                "package.json",
+                "{ \"dependencies\": { \"cups\": \"1\" } }\n",
+            ),
+            (
+                "node_modules/cups/package.json",
+                "{ \"name\": \"cups\", \"license\": \"JSON\" }\n",
+            ),
+        ]);
+        let run = compact(dir.path(), &[]);
+        assert_eq!(run.code, Some(code), "{}", run.both());
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn the_license_of_a_linked_package_is_not_read() {
@@ -471,4 +493,223 @@ fn a_style_with_template_tags_is_named_and_makes_no_error() {
     );
     assert_eq!(run.code, Some(0), "{}", run.both());
     assert!(run.stdout.contains("is not checked"), "{}", run.both());
+}
+
+#[test]
+fn white_space_before_the_equals_sign_does_not_hide_a_style() {
+    let config = rules(&["css-unknown-unit"]);
+    for space in ["", " ", "  ", "\t", "\n"] {
+        let page = format!("<p STYLE{space}=\"width: 4pixels\">Tea</p>\n");
+        let run = compact(
+            project(&[("rasp.toml", &config), ("a.html", &page)]).path(),
+            &[],
+        );
+        assert_eq!(ids(&run), ["css-unknown-unit"], "{space:?}{}", run.both());
+    }
+}
+
+#[test]
+fn fix_changes_nothing_that_a_rule_of_biome_only_suggests() {
+    let page = "<marquee>Sale: <a href=\"/sale\">30% off</a></marquee>\n<button type=\"button\" accesskey=\"s\" aria-labell=\"Save\">S</button>\n<h2 role=\"button\" tabindex=\"3\">Prices</h2>\n";
+    let style = "a {\n  color: red !important;\n}\n";
+    let rules = [
+        "html-distracting-elements",
+        "html-access-key",
+        "html-valid-aria-props",
+        "html-noninteractive-element-to-interactive-role",
+        "html-positive-tabindex",
+        "css-important-styles",
+    ];
+    let config: String = rules.map(|rule| format!("{rule} = \"error\"\n")).concat();
+    let dir = project(&[
+        (
+            "rasp.toml",
+            &format!("preset = \"none\"\n\n[rules]\n{config}"),
+        ),
+        ("page.html", page),
+        ("app.css", style),
+    ]);
+    let run = compact(dir.path(), &["--fix"]);
+    assert_eq!(run.code, Some(1), "{}", run.both());
+    for rule in rules {
+        assert!(run.stdout.contains(&format!("[{rule}]")), "{}", run.both());
+    }
+    for (name, text) in [("page.html", page), ("app.css", style)] {
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join(name)).unwrap(),
+            text
+        );
+    }
+}
+
+#[test]
+fn another_license_of_an_installed_package_is_seen_in_the_next_run() {
+    let config = "preset = \"none\"\n\n[rules]\njson-untrusted-licenses = \"error\"\n";
+    let manifest = |license: &str| {
+        format!("{{ \"name\": \"cups\", \"version\": \"1.0.0\", \"license\": \"{license}\" }}\n")
+    };
+    let dir = project(&[
+        ("rasp.toml", config),
+        (
+            "package.json",
+            "{\n  \"dependencies\": { \"cups\": \"1.0.0\" }\n}\n",
+        ),
+        ("node_modules/cups/package.json", &manifest("MIT")),
+    ]);
+    let cache = tempfile::tempdir().unwrap();
+    let check = || {
+        let out = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["check", "--format", "compact"])
+            .current_dir(dir.path())
+            .env("NO_COLOR", "1")
+            .env("RASP_NO_DAEMON", "1")
+            .env("RASP_CACHE_DIR", cache.path())
+            .env_remove("RASP_NO_CACHE")
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    for _ in 0..2 {
+        assert!(!check().contains("json-untrusted-licenses"));
+    }
+    let installed = dir.path().join("node_modules/cups/package.json");
+    std::fs::write(installed, manifest("Nobody-1.0")).unwrap();
+    let after = check();
+    assert!(after.contains("json-untrusted-licenses"), "{after}");
+}
+
+#[test]
+fn the_licenses_of_a_project_are_read_from_any_folder() {
+    let config = "preset = \"none\"\n\n[rules]\njson-untrusted-licenses = \"error\"\n";
+    let dir = project(&[
+        ("rasp.toml", config),
+        (
+            "package.json",
+            "{\n  \"dependencies\": { \"cups\": \"1.0.0\" }\n}\n",
+        ),
+        ("node_modules/cups/package.json", "{ \"name\": \"cups\" }\n"),
+    ]);
+    let elsewhere = tempfile::tempdir().unwrap();
+    let shop = dir.path().to_string_lossy();
+    let run = compact(elsewhere.path(), &[&*shop]);
+    assert_eq!(ids(&run), ["json-untrusted-licenses"], "{}", run.both());
+}
+
+#[test]
+fn comments_in_json_are_left_to_the_rule_for_the_syntax() {
+    let config = "preset = \"none\"\n\n[rules]\njson-empty-object-keys = \"error\"\njson-syntax = \"error\"\n";
+    let text = "{\n  // Tea\n  \"cups\": 1,\n}\n";
+    let files = [
+        ("rasp.toml", config),
+        ("appsettings.json", text),
+        ("cspell.json", text),
+        (".swcrc", text),
+        (".mocharc.json", text),
+    ];
+    let run = compact(project(&files).path(), &[]);
+    assert_eq!(run.code, Some(0), "{}", run.both());
+}
+
+#[test]
+fn json_that_cannot_be_searched_for_repeated_keys_is_named() {
+    let config =
+        "preset = \"none\"\n\n[rules]\njson-duplicate-keys = \"error\"\njson-syntax = \"error\"\n";
+    let deep = format!(
+        "{}{{\"a\": 1, \"a\": 2}}{}\n",
+        "{\"b\": ".repeat(600),
+        "}".repeat(600)
+    );
+    let files = [
+        ("rasp.toml", config),
+        ("deep.json", &*deep),
+        ("half.json", "{\"b\": \"\\ud800\", \"a\": 1, \"a\": 2}\n"),
+    ];
+    let run = compact(project(&files).path(), &[]);
+    for name in ["deep.json", "half.json"] {
+        assert!(run.stdout.contains(name), "{name}: {}", run.both());
+    }
+}
+
+#[test]
+fn a_page_that_cannot_be_read_is_named_and_makes_no_error() {
+    let config = rules(&["html-alt-text"]);
+    for page in [
+        "<ul>\n  <li>green\n  <li>black\n</ul>\n",
+        "<div {% if sale %}class=\"sale\"{% endif %}>Tea</div>\n",
+    ] {
+        let files = [("rasp.toml", &*config), ("a.html", page)];
+        let run = compact(project(&files).path(), &[]);
+        assert_eq!(run.code, Some(0), "{}", run.both());
+        assert!(run.stdout.contains("is not checked"), "{}", run.both());
+    }
+}
+
+#[test]
+fn elements_that_html_does_not_have_can_be_left_out() {
+    let config = "preset = \"none\"\n\n[rules.html-valid-aria-role]\nlevel = \"error\"\nignore_non_dom = true\n";
+    let text = "<tea-shelf role=\"shelf\">Tea</tea-shelf>\n<div role=\"shelf\">Tea</div>\n";
+    let run = compact(
+        project(&[("rasp.toml", config), ("a.html", text)]).path(),
+        &[],
+    );
+    assert_eq!(run.stdout.matches("error [").count(), 1, "{}", run.both());
+    assert!(run.stdout.contains("a.html:2:"), "{}", run.both());
+}
+
+#[test]
+fn a_style_with_character_references_makes_no_error() {
+    let config = rules(&["css-unknown-unit"]);
+    let page = "<p style=\"font-family: &quot;Tea Sans&quot;\">Tea</p>\n";
+    let run = compact(
+        project(&[("rasp.toml", &config), ("a.html", page)]).path(),
+        &[],
+    );
+    assert_eq!(run.code, Some(0), "{}", run.both());
+    assert!(run.stdout.contains("is not checked"), "{}", run.both());
+}
+
+#[test]
+fn an_ending_in_capitals_is_the_same_ending() {
+    let config = rules(&[
+        "html-button-type",
+        "css-unknown-unit",
+        "json-empty-object-keys",
+    ]);
+    let page = "<style>a { width: 1pixels; }</style>\n<button>Tea</button>\n";
+    let dir = project(&[
+        ("rasp.toml", &config),
+        ("INDEX.HTML", page),
+        ("old.Htm", page),
+        ("LOG.JSONL", "{}\n{}\n"),
+    ]);
+    let run = compact(dir.path(), &[]);
+    assert_eq!(run.stdout.matches("error [").count(), 4, "{}", run.both());
+    assert!(!run.stdout.contains("LOG.JSONL"), "{}", run.both());
+}
+
+#[test]
+fn a_style_element_of_another_type_is_no_css() {
+    let config = rules(&["css-unknown-unit"]);
+    let page = "<style type=\"text/less\">\n@a: 1;\n.b { .c; }\n</style>\n<style type=\"TEXT/CSS\">a { width: 1pixels; }</style>\n";
+    let run = compact(
+        project(&[("rasp.toml", &config), ("a.html", page)]).path(),
+        &[],
+    );
+    assert_eq!(run.stdout.matches("error [").count(), 1, "{}", run.both());
+    assert!(run.stdout.contains("a.html:5:"), "{}", run.both());
+}
+
+#[test]
+fn a_byte_mark_moves_no_finding_in_a_page() {
+    let config = rules(&["css-unknown-unit"]);
+    let page = "<p>Tea</p>\n<p style=\"width: 1pixels\">Tea</p>\n<style>\na { width: 1pixels; }\n</style>\n";
+    let found = |page: &str| {
+        let dir = project(&[("rasp.toml", &config), ("a.html", page)]);
+        compact(dir.path(), &[]).stdout
+    };
+    let plain = found(page);
+    assert!(plain.contains("a.html:2:19: error"), "{plain}");
+    assert!(plain.contains("a.html:4:13: error"), "{plain}");
+    assert_eq!(found(&format!("\u{feff}{page}")), plain);
 }

@@ -138,7 +138,10 @@ fn instructions(rasp: &OsStr, files: &[(String, String)], args: &[&str]) -> u64 
     let log = dir.path().join("instructions");
     std::fs::create_dir_all(root.join(".git")).unwrap_or_else(|error| panic!("{error}"));
     for (file, text) in files {
-        std::fs::write(root.join(file), text).unwrap_or_else(|error| panic!("{error}"));
+        let path = root.join(file);
+        let folder = path.parent().unwrap_or(&root);
+        std::fs::create_dir_all(folder).unwrap_or_else(|error| panic!("{error}"));
+        std::fs::write(path, text).unwrap_or_else(|error| panic!("{error}"));
     }
     let status = Command::new("valgrind")
         .args(["--tool=cachegrind", "--cache-sim=no"])
@@ -328,5 +331,44 @@ fn fmt_prepares_the_sql_rules_once() {
     assert!(
         more <= MOST * u64::try_from(FILES).unwrap_or(1),
         "{more} more instructions for {FILES} more files"
+    );
+}
+
+fn uv_workspace(packages: usize) -> Vec<(String, String)> {
+    let lines = |line: fn(usize) -> String| (0..packages).map(line).collect::<String>();
+    let sources = lines(|index| format!("p{index} = {{ workspace = true }}\n"));
+    let locked = lines(|index| {
+        format!(
+            "[[package]]\nname = \"p{index}\"\nsource = {{ editable = \"p{index}\" }}\ndependencies = []\n"
+        )
+    });
+    let root = format!("[tool.uv.workspace]\nmembers = [\"p*\"]\n\n[tool.uv.sources]\n{sources}");
+    let packages = (0..packages).map(|index| {
+        (
+            format!("p{index}/pyproject.toml"),
+            format!("[project]\nname = \"p{index}\"\ndynamic = [\"dependencies\"]\n"),
+        )
+    });
+    [
+        ("pyproject.toml".to_owned(), root),
+        ("uv.lock".to_owned(), locked),
+    ]
+    .into_iter()
+    .chain(packages)
+    .collect()
+}
+
+#[test]
+#[ignore = "needs valgrind and an optimised rasp in RASP_LINEAR_TIME"]
+fn the_packages_of_uv_are_read_in_proportion_to_their_number() {
+    const FEW: usize = 25;
+    let rasp = optimised_binary();
+    let count = |packages: usize| instructions(&rasp, &uv_workspace(packages), &["workspaces"]);
+    let [small, middle, large] = [FEW, FEW * STEP, FEW * STEP * STEP].map(count);
+    let (first, second) = (middle.saturating_sub(small), large.saturating_sub(middle));
+    println!("{small} instructions, {first} more, then {second} more");
+    assert!(
+        second <= first * STEEPEST,
+        "{STEP} times the packages may take {STEP} times the instructions, not more: {small}, {first} more, then {second} more"
     );
 }

@@ -43,7 +43,7 @@ pub(crate) fn take_named(args: Vec<OsString>, folder: &Path) -> Vec<OsString> {
             break;
         }
         let text = arg.to_str().unwrap_or_default();
-        let inline = text.strip_prefix("--config=").map(|path| folder.join(path));
+        let inline = after_equals(&arg).map(|path| folder.join(path));
         if let Some(path) = inline.filter(|path| is_own(path)) {
             drop(NAMED.set(path));
             continue;
@@ -61,6 +61,18 @@ pub(crate) fn take_named(args: Vec<OsString>, folder: &Path) -> Vec<OsString> {
     }
     rest.extend(args);
     rest
+}
+
+#[cfg(unix)]
+fn after_equals(arg: &OsStr) -> Option<&OsStr> {
+    use std::os::unix::ffi::OsStrExt as _;
+    let path = arg.as_bytes().strip_prefix(b"--config=")?;
+    Some(OsStr::from_bytes(path))
+}
+
+#[cfg(not(unix))]
+fn after_equals(arg: &OsStr) -> Option<&OsStr> {
+    arg.to_str()?.strip_prefix("--config=").map(OsStr::new)
 }
 
 pub(crate) fn is_own(file: &Path) -> bool {
@@ -96,7 +108,15 @@ fn has_own_settings(table: &toml::Table) -> bool {
         value.as_table().is_some_and(|section| {
             section.iter().any(|(name, value)| {
                 let alone = toml::Table::from_iter([(name.clone(), value.clone())]);
-                read(&toml::Value::Table(alone)).is_ok()
+                read(&toml::Value::Table(alone)).map_or_else(
+                    |error| {
+                        let said = error.message();
+                        ![key, name]
+                            .iter()
+                            .any(|field| said.starts_with(&format!("unknown field `{field}`")))
+                    },
+                    |_| true,
+                )
             })
         })
     })
@@ -810,7 +830,9 @@ impl Tree {
             Some(path) => {
                 let text = crate::engine::read_text(path)
                     .with_context(|| format!("cannot read {}", path.display()))?;
-                let config = Config::from_table(table(&text, path)?, path)?;
+                let mut table = table(&text, path)?;
+                anchor_lint(&mut table, root);
+                let config = Config::from_table(table, path)?;
                 Some(Arc::new(Home::with(
                     root.to_path_buf(),
                     config,
@@ -1551,6 +1573,16 @@ const CONCATENATED: &[&str] = &[
     "i18n.exclude",
 ];
 
+fn adds_up(path: &str) -> bool {
+    let of_a_type = path
+        .strip_prefix("spell.types.")
+        .and_then(|rest| rest.rsplit_once('.'));
+    of_a_type.map_or_else(
+        || CONCATENATED.contains(&path),
+        |(_, key)| key == "files" || CONCATENATED.contains(&format!("spell.{key}").as_str()),
+    )
+}
+
 fn merge(base: &mut toml::Table, layer: toml::Table, prefix: &str) {
     for (key, value) in layer {
         let path = if prefix.is_empty() {
@@ -1566,7 +1598,7 @@ fn merge(base: &mut toml::Table, layer: toml::Table, prefix: &str) {
                 merge(existing, incoming, &path);
             }
             (Some(toml::Value::Array(existing)), toml::Value::Array(incoming))
-                if CONCATENATED.contains(&path.as_str()) =>
+                if adds_up(&path) =>
             {
                 existing.extend(incoming);
             }
@@ -1831,6 +1863,16 @@ mod tests {
 
     use super::{Config, Preset, RuleSetting, Tree};
     use crate::diagnostic::Severity;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_path_after_the_equals_sign_need_not_be_utf_8() {
+        use std::os::unix::ffi::OsStrExt as _;
+        let arg = std::ffi::OsStr::from_bytes(b"--config=d\xff/team.toml");
+        let path = super::after_equals(arg).unwrap();
+        assert_eq!(path.as_bytes(), b"d\xff/team.toml");
+        assert_eq!(super::after_equals("--configs=a".as_ref()), None);
+    }
 
     #[test]
     fn the_schema_of_one_table_knows_every_name_and_all_that_the_table_needs() {

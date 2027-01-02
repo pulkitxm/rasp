@@ -48,7 +48,10 @@ static STYLES_OF_HTML: Language = Language {
 };
 
 pub(crate) fn of(lang: Lang, path: &str) -> impl Iterator<Item = &'static Language> {
-    let extension = path.rsplit_once('.').map(|(_, extension)| extension);
+    let extension = path
+        .rsplit_once('.')
+        .map(|(_, extension)| extension.to_ascii_lowercase());
+    let extension = extension.as_deref();
     let name = match lang {
         Lang::Css => Some("css"),
         Lang::Html if matches!(extension, Some("html" | "htm")) => Some("html"),

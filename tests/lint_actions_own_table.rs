@@ -95,6 +95,17 @@ fn runner_labels_variables_and_ignored_messages_go_in_the_table() {
 }
 
 #[test]
+fn the_table_counts_in_a_folder_without_a_repository() {
+    let shop = Project::new(&[(
+        "rasp.toml",
+        "[lint.actions]\nrunner_labels = [\"big-linux\"]\nconfig_variables = [\"region\"]\n",
+    )]);
+    std::fs::remove_dir_all(shop.root.join(".git")).unwrap();
+    let (found, out, _) = shop.found();
+    assert_eq!(found, [7, 8], "{out}");
+}
+
+#[test]
 fn the_table_wins_over_actionlint_yaml() {
     let old = "self-hosted-runner:\n  labels: [big-linux]\n";
     let shop = Project::new(&[(".github/actionlint.yaml", old)]);
@@ -151,4 +162,16 @@ fn actionlint_yaml_moves_into_rasp_toml() {
         std::fs::read_to_string(shop.root.join("rasp.toml")).unwrap(),
         "[lint.actions]\nconfig_variables = [\"REGION\"]\nrunner_labels = [\"big-linux\"]\n\n[lint.actions.ignore]\n\".github/workflows/**/*.yml\" = [\"undefined variable .+\"]\n"
     );
+}
+
+#[test]
+fn a_changed_label_counts_where_shellcheck_is_off() {
+    let off = "[rules]\n\"actionlint/shellcheck\" = \"off\"\n\n[lint.actions]\n";
+    let shop = Project::new(&[("rasp.toml", off)]);
+    let (found, out, _) = shop.found();
+    assert_eq!(found, [4, 8], "{out}");
+    let label = format!("{off}runner_labels = [\"big-linux\"]\n");
+    shop.write("rasp.toml", &label);
+    let (found, out, _) = shop.found();
+    assert_eq!(found, [8], "{out}");
 }

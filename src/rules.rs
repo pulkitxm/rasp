@@ -6,6 +6,7 @@ use std::borrow::Cow;
 use std::cell::{Cell, LazyCell, OnceCell};
 use std::collections::BTreeMap;
 use std::collections::hash_map::Entry;
+use std::path::PathBuf;
 use std::sync::{Arc, LazyLock};
 
 use aho_corasick::{AhoCorasick, MatchKind};
@@ -455,7 +456,7 @@ pub(crate) const CATALOG: &[Meta] = &[
     copied(
         "html-access-key",
         "Finds `accesskey` attributes, which clash with keyboard shortcuts",
-        true,
+        false,
     ),
     copied(
         "html-alt-text",
@@ -470,7 +471,7 @@ pub(crate) const CATALOG: &[Meta] = &[
     copied(
         "html-anchor-content",
         "Finds links without content for screen readers",
-        true,
+        false,
     ),
     copied(
         "html-aria-activedescendant-with-tabindex",
@@ -480,7 +481,7 @@ pub(crate) const CATALOG: &[Meta] = &[
     copied(
         "html-aria-hidden-on-focusable",
         "Finds `aria-hidden=\"true\"` on elements that take the focus",
-        true,
+        false,
     ),
     copied(
         "html-aria-props-for-role",
@@ -495,14 +496,14 @@ pub(crate) const CATALOG: &[Meta] = &[
     copied(
         "html-aria-unsupported-elements",
         "Finds ARIA attributes on elements that do not support them",
-        true,
+        false,
     ),
-    copied("html-autofocus", "Finds `autofocus` attributes", true),
+    copied("html-autofocus", "Finds `autofocus` attributes", false),
     copied("html-button-type", "Finds buttons without a `type`", false),
     copied(
         "html-distracting-elements",
         "Finds `<marquee>` and `<blink>`",
-        true,
+        false,
     ),
     copied(
         "html-duplicate-attributes",
@@ -517,7 +518,7 @@ pub(crate) const CATALOG: &[Meta] = &[
     copied(
         "html-header-scope",
         "Finds `scope` on elements other than `<th>`",
-        true,
+        false,
     ),
     copied(
         "html-heading-content",
@@ -538,7 +539,7 @@ pub(crate) const CATALOG: &[Meta] = &[
     copied(
         "html-interactive-element-to-noninteractive-role",
         "Finds interactive elements with a role that is not interactive",
-        true,
+        false,
     ),
     copied(
         "html-key-with-click-events",
@@ -568,14 +569,14 @@ pub(crate) const CATALOG: &[Meta] = &[
     copied(
         "html-noninteractive-element-to-interactive-role",
         "Finds elements that are not interactive but have an interactive role",
-        true,
+        false,
     ),
     copied(
         "html-noninteractive-tabindex",
         "Finds `tabindex` on elements that are not interactive",
-        true,
+        false,
     ),
-    copied("html-positive-tabindex", "Finds `tabindex` above 0", true),
+    copied("html-positive-tabindex", "Finds `tabindex` above 0", false),
     copied(
         "html-redundant-alt",
         "Finds `alt` texts with words such as `image` or `photo`",
@@ -584,7 +585,7 @@ pub(crate) const CATALOG: &[Meta] = &[
     copied(
         "html-redundant-roles",
         "Finds roles that the element already has",
-        true,
+        false,
     ),
     copied(
         "html-restricted-elements",
@@ -616,12 +617,12 @@ pub(crate) const CATALOG: &[Meta] = &[
     copied(
         "html-valid-aria-props",
         "Finds ARIA attributes that do not exist",
-        true,
+        false,
     ),
     copied(
         "html-valid-aria-role",
         "Finds roles that do not exist",
-        true,
+        false,
     ),
     copied(
         "html-valid-aria-values",
@@ -782,8 +783,10 @@ pub(crate) fn check_ids<'a>(
 
 enum Takes {
     Baseline,
+    Classes,
     Count,
     Elements,
+    Lists,
     Names,
     Patterns,
     Paths,
@@ -805,10 +808,10 @@ fn options_of(rule: &str) -> &'static [(&'static str, Takes)] {
             ("allow_functions", Takes::Names),
             ("allow_media_conditions", Takes::Names),
             ("allow_properties", Takes::Names),
-            ("allow_property_values", Takes::Elements),
+            ("allow_property_values", Takes::Lists),
             ("allow_selectors", Takes::Names),
         ],
-        "css-excessive-selector-classes" => &[("max_classes", Takes::Count)],
+        "css-excessive-selector-classes" => &[("max_classes", Takes::Classes)],
         "css-deprecated-media-type" => &[("allow", Takes::Names)],
         "css-empty-source" => &[("allow_comments", Takes::Switch)],
         "css-unknown-at-rules"
@@ -853,6 +856,15 @@ fn known_options(rule: &str) -> String {
     }
 }
 
+fn holds_only_lists(value: &toml::Value) -> bool {
+    let is_list = |value: &toml::Value| {
+        let texts = value.as_array();
+        texts.is_some_and(|texts| texts.iter().all(toml::Value::is_str))
+    };
+    let table = value.as_table();
+    table.is_some_and(|table| table.values().all(is_list))
+}
+
 pub(crate) fn check_options(rule: &str, options: &toml::Table, place: &str) -> anyhow::Result<()> {
     for (key, value) in options {
         let Some((_, takes)) = options_of(rule).iter().find(|(name, _)| name == key) else {
@@ -878,6 +890,14 @@ pub(crate) fn check_options(rule: &str, options: &toml::Table, place: &str) -> a
             Takes::Count if value.as_integer().is_none_or(|count| count < 0) => {
                 "a whole number that is not negative"
             }
+            Takes::Classes
+                if value
+                    .as_integer()
+                    .is_none_or(|count| u16::try_from(count).is_err()) =>
+            {
+                "a whole number from 0 to 65535"
+            }
+            Takes::Lists if !holds_only_lists(value) => "a table with lists of strings",
             Takes::Switch if !value.is_bool() => "`true` or `false`",
             Takes::Elements if !value.is_table() => "a table",
             Takes::Patterns | Takes::Paths | Takes::Names if texts().is_none() => {
@@ -894,8 +914,10 @@ pub(crate) fn check_options(rule: &str, options: &toml::Table, place: &str) -> a
                 continue;
             }
             Takes::Baseline
+            | Takes::Classes
             | Takes::Count
             | Takes::Elements
+            | Takes::Lists
             | Takes::Names
             | Takes::Paths
             | Takes::Switch => continue,
@@ -931,6 +953,7 @@ pub(crate) struct Options {
     pub(crate) comments_in_examples: bool,
     pub(crate) debug_allow_paths: Vec<String>,
     pub(crate) by_language: BTreeMap<&'static str, toml::Table>,
+    pub(crate) base: PathBuf,
 }
 
 impl Options {
@@ -981,6 +1004,7 @@ impl Options {
                 .filter_map(|(id, _)| Some((*id, tables(id)?.clone())))
                 .filter(|(_, options)| !options.is_empty())
                 .collect(),
+            base: PathBuf::new(),
         }
     }
 }
@@ -1949,8 +1973,16 @@ pub(crate) fn json_duplicate_keys(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     let mark = ctx.text.len() - text.len();
     let parsed =
         jsonc_parser::parse_to_ast(text, &CollectOptions::default(), &ParseOptions::default());
-    let Ok(parsed) = parsed else {
-        return;
+    let parsed = match parsed {
+        Ok(parsed) => parsed,
+        Err(error) => {
+            if serde_json::from_str::<serde::de::IgnoredAny>(text).is_ok() {
+                let at = mark + error.range().start;
+                let why = format!("not checked for repeated keys: {}", error.kind());
+                out.push(Finding::new(at, at, why));
+            }
+            return;
+        }
     };
     let lines = LazyCell::new(|| memchr::memchr_iter(b'\n', text.as_bytes()).collect::<Vec<_>>());
     let first = out.len();

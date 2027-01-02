@@ -103,6 +103,23 @@ fn the_style_of_biome_needs_no_biome_json() {
 }
 
 #[test]
+fn turning_on_a_language_that_biome_leaves_alone_keeps_the_prettier_config() {
+    let text = format!("-  {}\n", "word ".repeat(30));
+    let after = |config: &str| {
+        let files = [
+            ("rasp.toml", config),
+            (".prettierrc", "proseWrap: always\n"),
+            ("a.md", &text),
+        ];
+        formatted(&files, "a.md")
+    };
+    let alone = after("[fmt]\nstyle = \"biome\"\n");
+    assert!(alone.lines().count() > 1, "{alone}");
+    let config = "[fmt]\nstyle = \"biome\"\n\n[fmt.markdown]\nenabled = true\n";
+    assert_eq!(after(config), alone);
+}
+
+#[test]
 fn a_file_can_be_left_out_by_language_by_glob_and_by_size() {
     let config = "[fmt]\nexclude = [\"dist/\", \"*.gen.js\", \"!kept.gen.js\"]\n\n[fmt.css]\nenabled = false\n\n[[fmt.overrides]]\nfiles = [\"legacy/**\"]\noptions = { enabled = false }\n\n[[fmt.overrides]]\nfiles = [\"big.js\"]\noptions = { max_size = 10 }\n";
     let ugly = "const  a = 1\n";
@@ -201,6 +218,36 @@ fn a_file_left_out_by_a_table_is_named_with_the_table() {
             "is left out by `exclude` under [fmt] in rasp.toml",
         ),
         (
+            "[[fmt.overrides]]\nfiles = [\"old/**\"]\noptions = { enabled = false }\n",
+            "old/a.sh",
+            "if true; then\n      echo\nfi\n",
+            "is left out by `enabled = false` under [[fmt.overrides]] in rasp.toml",
+        ),
+        (
+            "[[fmt.overrides]]\nfiles = [\"old/**\"]\noptions = { enabled = false }\n",
+            "old/a.swift",
+            "let  a = 1\n",
+            "is left out by `enabled = false` under [[fmt.overrides]] in rasp.toml",
+        ),
+        (
+            "[[fmt.overrides]]\nfiles = [\"old/**\"]\noptions = { max_size = 5 }\n",
+            "old/a.swift",
+            "let  a = 1\n",
+            "is left out by `max_size` in rasp.toml",
+        ),
+        (
+            "[fmt]\nexclude = [\"old/\"]\n",
+            "old/hook",
+            "#!/bin/sh\nif true; then\n      echo\nfi\n",
+            "is left out by `exclude` under [fmt] in rasp.toml",
+        ),
+        (
+            "[fmt]\noff = [\"shfmt\"]\n",
+            "a.sh",
+            "echo   'a\0b'\n",
+            "is left out by `off` under [fmt] in rasp.toml",
+        ),
+        (
             "[fmt]\noff = [\"shfmt\"]\n",
             "a.sh",
             "if true; then\n      echo\nfi\n",
@@ -220,6 +267,18 @@ fn a_file_left_out_by_a_table_is_named_with_the_table() {
         let (code, out) = repo.pipe(&["fmt", "--stdin-filepath", file], text);
         assert_eq!((code, out.as_str()), (0, text));
     }
+}
+
+#[test]
+fn piped_text_over_the_size_limit_stays_as_it_is() {
+    let config = "[fmt]\nmax_size = 10\n";
+    let text = "const  a = 1\n";
+    let repo = Repo::new(&[("rasp.toml", config), ("a.js", text)]);
+    let (code, out) = repo.pipe(&["fmt", "--stdin-filepath", "a.js"], text);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.starts_with(text), "{out}");
+    let (code, out) = repo.pipe(&["fmt", "--check", "--stdin-filepath", "a.js"], text);
+    assert_eq!(code, 0, "{out}");
 }
 
 #[test]
@@ -258,6 +317,11 @@ fn python_can_be_left_out_like_every_other_language() {
         (
             "[fmt.python]\nenabled = false\n\n[[fmt.overrides]]\nfiles = [\"new/**\"]\noptions = { enabled = true }\n",
             "new/a.py",
+            None,
+        ),
+        (
+            "[[fmt.overrides]]\nfiles = [\"old/**\"]\noptions = { enabled = false }\n\n[[fmt.overrides]]\nfiles = [\"old/new/**\"]\noptions = { enabled = true }\n",
+            "old/new/a.py",
             None,
         ),
     ] {
@@ -479,4 +543,82 @@ fn a_biome_json_and_a_prettier_config_become_one_table() {
         "{text}"
     );
     assert_eq!(repo.read("a.yml"), "a: 'b'\n");
+}
+
+#[test]
+fn the_includes_of_biome_reach_the_same_files_after_the_move() {
+    let tidy = "export const a = \"x\";\n";
+    let untidy = "export const a = \"x\"\n";
+    for (includes, file, is_moved, is_formatted) in [
+        ("\"**\", \"src/special.js\"", "a.js", true, true),
+        (
+            "\"**\", \"!libs/lib-3.6\"",
+            "libs/lib-3.6/a.js",
+            true,
+            false,
+        ),
+        ("\"**\", \"!libs\", \"libs/keep.js\"", "a.js", false, true),
+    ] {
+        let biome = format!(
+            "{{ \"files\": {{ \"includes\": [{includes}] }}, \"linter\": {{ \"enabled\": false }} }}\n"
+        );
+        let repo = Repo::new(&[("biome.json", &biome), (file, tidy)]);
+        let (code, out) = repo.run(&["config", "migrate", "--remove-sources"]);
+        assert_eq!(code, 0, "{out}");
+        assert_eq!(repo.exists("biome.json"), !is_moved, "{out}");
+        assert_eq!(out.contains("takes files back in"), !is_moved, "{out}");
+        repo.write(file, untidy);
+        let (code, out) = repo.run(&["fmt", "--check", file]);
+        assert_eq!(code, i32::from(is_formatted), "{includes}:\n{out}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_to_a_config_is_still_a_link_when_the_move_is_taken_back() {
+    let repo = Repo::new(&[
+        ("conf/web.json", "{ \"semi\": false }\n"),
+        ("packages/a/.prettierrc", "{ \"singleQuote\": true }\n"),
+        ("packages/a/a.js", CODE),
+    ]);
+    let link = repo.root.join(".prettierrc");
+    std::os::unix::fs::symlink("conf/web.json", &link).unwrap();
+    let (code, out) = repo.run(&["config", "migrate", "--remove-sources"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("stays in use"), "{out}");
+    assert_eq!(
+        std::fs::read_link(&link).unwrap(),
+        PathBuf::from("conf/web.json")
+    );
+}
+
+#[test]
+fn a_biome_json_that_cannot_be_read_in_full_is_kept() {
+    let rest = "\"linter\": { \"enabled\": false }";
+    let missing = format!("{{ \"extends\": [\"@shop/biome\"], {rest} }}\n");
+    let repo = Repo::new(&[("biome.json", &missing), ("a.js", CODE)]);
+    let (code, out) = repo.run(&["config", "migrate", "--remove-sources"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("not imported extends"), "{out}");
+    assert!(repo.exists("biome.json"), "{out}");
+    let repo = Repo::new(&[("biome.json", &format!("{{ {rest}")), ("a.js", CODE)]);
+    let (code, out) = repo.run(&["config", "migrate"]);
+    assert_eq!(code, 2, "{out}");
+    assert!(
+        out.contains("invalid") && out.contains("biome.json"),
+        "{out}"
+    );
+    assert!(!repo.exists("rasp.toml"), "{out}");
+}
+
+#[test]
+fn a_script_with_a_long_first_line_is_formatted() {
+    let text = format!(
+        "#!/nix/store/{}-bash-interactive-5.3/bin/bash\nif true; then\n      echo\nfi\n",
+        "a".repeat(32)
+    );
+    let repo = Repo::new(&[("rasp.toml", "[fmt]\n"), ("hook", &text)]);
+    let (code, out) = repo.run(&["fmt", "--check"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("hook"), "{out}");
 }

@@ -4,6 +4,7 @@ use anyhow::Result;
 use serde_json::{Map, Value as Json};
 use toml::{Table, Value};
 
+use super::globs::{TAKEN_BACK, takes_back};
 use super::own::{Move, Proof};
 use super::{BIOME, Files, Removal, Source};
 
@@ -65,12 +66,10 @@ const READ_OF_BIOME: [&str; 13] = [
 pub(super) fn moves(files: &Files) -> Result<Vec<Move>> {
     let step = |source, table| moved(source, table, Proof::Format);
     if let Some(name) = BIOME.iter().find(|name| files.has(name)) {
-        let Some(config) = crate::fmt::biome_settings(&files.path(name)) else {
-            return Ok(Vec::new());
-        };
+        let (config, notes) = crate::fmt::biome_with_notes(&files.path(name))?;
         let formats = config.pointer("/formatter/enabled") != Some(&Json::Bool(false));
         if formats || prettier_config(files)?.is_none() {
-            return of_biome(files, name, &config);
+            return of_biome(files, name, &config, notes);
         }
     }
     let Some((name, removal, config)) = prettier_config(files)? else {
@@ -99,11 +98,27 @@ fn moved(source: Source, table: Table, proof: Proof) -> Vec<Move> {
     }]
 }
 
-fn of_biome(files: &Files, name: &str, config: &Json) -> Result<Vec<Move>> {
+fn of_biome(files: &Files, name: &str, config: &Json, notes: Vec<String>) -> Result<Vec<Move>> {
     let mut source = Source::new(format!("the formatter settings of {name}"), TARGET);
+    for note in notes {
+        source.lost("extends", note);
+    }
+    let own = config.get("overrides").and_then(Json::as_array);
+    let places = ["files", "formatter"]
+        .iter()
+        .filter_map(|key| config.get(key));
+    if takes_back(places.chain(own.into_iter().flatten())) {
+        source.lost(TAKEN_BACK.0, TAKEN_BACK.1);
+        return Ok(moved(source, Table::new(), Proof::Format));
+    }
     let mut done = Vec::new();
+    #[cfg(feature = "js")]
     let has_linter = config.pointer("/linter/enabled") != Some(&Json::Bool(false));
-    if !has_linter || !cfg!(feature = "js") {
+    #[cfg(feature = "js")]
+    let is_read_twice = has_linter || !super::biome::moves(files)?.is_empty();
+    #[cfg(not(feature = "js"))]
+    let is_read_twice = false;
+    if !is_read_twice {
         done.push(files.path(name));
     }
     let mut table = biome(files, config, &mut source);

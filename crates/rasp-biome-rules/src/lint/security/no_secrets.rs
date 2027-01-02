@@ -231,7 +231,7 @@ static TWILIO_API_KEY_REGEX: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"SK[a-z0-9]{32}"#).unwrap());
 
 static GOOGLE_OAUTH_REGEX: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"ya29\\.[0-9A-Za-z\\-_]+"#).unwrap());
+    LazyLock::new(|| Regex::new(r"ya29\.[0-9A-Za-z\-_]+").unwrap());
 
 static AWS_API_KEY_REGEX: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"AKIA[0-9A-Z]{16}").unwrap());

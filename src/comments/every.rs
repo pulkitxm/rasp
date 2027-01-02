@@ -46,7 +46,12 @@ struct Block {
 pub(crate) fn of_a_file(ctx: &FileCtx<'_>, with_examples: bool) -> Vec<Comment> {
     match ctx.lang {
         Lang::Html | Lang::Vue | Lang::Svelte | Lang::Astro => {
-            page(ctx.text, ctx.lang, with_examples)
+            let blocks = if has_an_extension(ctx.path, &["xml"]) {
+                Vec::new()
+            } else {
+                blocks(ctx.text, ctx.lang)
+            };
+            page(ctx.text, blocks, with_examples)
         }
         Lang::Markdown => document(ctx.text, with_examples),
         Lang::Text => of_another_language(ctx, with_examples),
@@ -81,17 +86,29 @@ fn of_another_language(ctx: &FileCtx<'_>, with_examples: bool) -> Vec<Comment> {
         Some(Known::Like(lang)) => {
             of_a_file(&FileCtx::new(ctx.path, ctx.text, lang), with_examples)
         }
-        Some(Known::Markup) => page(ctx.text, Lang::Text, false),
+        Some(Known::Markup) => {
+            let blocks = if has_an_extension(ctx.path, &["svg", "xhtml"]) {
+                blocks(ctx.text, Lang::Text)
+            } else {
+                Vec::new()
+            };
+            page(ctx.text, blocks, false)
+        }
         Some(Known::Plain(plain)) => crate::plain::every_comment(ctx.text, plain),
         Some(Known::Prose) | None => Vec::new(),
     }
 }
 
-fn page(text: &str, lang: Lang, with_examples: bool) -> Vec<Comment> {
+fn has_an_extension(path: &str, known: &[&str]) -> bool {
+    let (_, ext) = path.rsplit_once('.').unwrap_or_default();
+    known.iter().any(|known| ext.eq_ignore_ascii_case(known))
+}
+
+fn page(text: &str, blocks: Vec<Block>, with_examples: bool) -> Vec<Comment> {
     let mut found = Vec::new();
     let mut around = markup(text).into_iter().peekable();
     let (mut commented, mut scripted) = (0, 0);
-    for block in blocks(text, lang) {
+    for block in blocks {
         while let Some(comment) = around.next_if(|comment| comment.start < block.start) {
             if comment.start >= scripted {
                 commented = comment.end;
@@ -130,11 +147,13 @@ fn blocks(text: &str, lang: Lang) -> Vec<Block> {
         .chain(styles)
         .map(|(Element { start, end, .. }, lang)| Block { start, end, lang })
         .collect();
-    let front_matter = text.strip_prefix("---").filter(|_| lang == Lang::Astro);
+    let shown = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let front_matter = shown.strip_prefix("---").filter(|_| lang == Lang::Astro);
     if let Some(end) = front_matter.and_then(|rest| rest.find("\n---")) {
+        let start = text.len() - shown.len() + 3;
         found.push(Block {
-            start: 3,
-            end: 3 + end,
+            start,
+            end: start + end,
             lang: Lang::TypeScript,
         });
     }
@@ -144,11 +163,19 @@ fn blocks(text: &str, lang: Lang) -> Vec<Block> {
 
 fn is_code(tag: &str) -> bool {
     let lower = tag.to_ascii_lowercase();
-    let is_data = lower.contains("type=")
-        && ["json", "importmap", "speculationrules"]
-            .iter()
-            .any(|kind| lower.contains(kind));
-    !is_data && !is_template(tag)
+    let after = lower
+        .split_ascii_whitespace()
+        .find_map(|part| part.strip_prefix("type="));
+    let kind = after
+        .unwrap_or("")
+        .trim_start_matches(['"', '\''])
+        .split(['"', '\'', '>'])
+        .next()
+        .unwrap_or("");
+    let is_data = ["json", "importmap", "speculationrules"]
+        .iter()
+        .any(|data| kind.contains(data));
+    !is_data && !is_template(&format!("type={kind}"))
 }
 
 fn elements<'a>(text: &'a str, name: &str, closes_itself: bool) -> Vec<Element<'a>> {
@@ -239,16 +266,33 @@ fn document(text: &str, with_examples: bool) -> Vec<Comment> {
 
 fn is_between_ticks(text: &str, at: usize) -> bool {
     let (before, after) = text.as_bytes().split_at(at);
-    let before = before.iter().rev().take(FARTHEST_TICK);
-    let ticks = before
-        .take_while(|byte| **byte != b'\n')
-        .filter(|byte| **byte == b'`')
-        .count();
-    let mut after = after.iter().take(FARTHEST_TICK);
-    ticks % 2 == 1
-        && after
-            .find(|byte| matches!(byte, b'`' | b'\n'))
-            .is_some_and(|byte| *byte == b'`')
+    let is_on_this_line = |byte: &&u8| **byte != b'\n';
+    let before_it = before.iter().rev().take(FARTHEST_TICK);
+    let start = at - before_it.take_while(is_on_this_line).count();
+    let after_it = after.iter().take(FARTHEST_TICK);
+    let end = at + after_it.take_while(is_on_this_line).count();
+    let line = text.as_bytes().get(start..end).unwrap_or(&[]);
+    let length_of = |from: usize| {
+        let run = line.iter().skip(from);
+        run.take_while(|byte| **byte == b'`').count()
+    };
+    let mut from = 0;
+    while let Some(open) = position(line, from, b"`").filter(|open| start + open < at) {
+        let length = length_of(open);
+        from = open + length;
+        let mut next = from;
+        while let Some(close) = position(line, next, b"`") {
+            next = close + length_of(close);
+            if next - close == length {
+                if start + close > at {
+                    return true;
+                }
+                from = next;
+                break;
+            }
+        }
+    }
+    false
 }
 
 fn examples_of_a_page(text: &str) -> Vec<Comment> {

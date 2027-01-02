@@ -142,12 +142,16 @@ impl Rule for UseStaticResponseMethods {
     fn action(ctx: &RuleContext<Self>, state: &Self::State) -> Option<JsRuleAction> {
         let node = ctx.query();
         let mut mutation = ctx.root().begin();
+        let method = match state {
+            ResponseSimplification::Json(_) => "json",
+            ResponseSimplification::Redirect(_) => "redirect",
+        };
 
-        let response_json_expr = make::js_static_member_expression(
+        let response_method_expr = make::js_static_member_expression(
             make::js_identifier_expression(make::js_reference_identifier(make::ident("Response")))
                 .into(),
             make::token(T![.]),
-            make::js_name(make::ident("json")).into(),
+            make::js_name(make::ident(method)).into(),
         );
 
         let args_values = match state {
@@ -178,7 +182,7 @@ impl Rule for UseStaticResponseMethods {
 
         let args = make::js_call_arguments(make::token(T!['(']), args_values, make::token(T![')']));
 
-        let new_call_expr = make::js_call_expression(response_json_expr.into(), args).build();
+        let new_call_expr = make::js_call_expression(response_method_expr.into(), args).build();
         mutation.replace_element(node.clone().into(), new_call_expr.into());
 
         let suggestion = match state {

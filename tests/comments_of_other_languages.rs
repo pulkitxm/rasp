@@ -80,6 +80,16 @@ fn a_page_shows_the_comments_of_its_scripts_and_styles() {
 }
 
 #[test]
+fn a_page_is_read_as_its_tags_and_ticks_say() {
+    let page = "<script type=\"module\" src=\"json.js\">\n// a\n</script>\n<script data-app=\"x-json\" type=module>\n// b\n</script>\n<script type=\"importmap\">\n{ \"c\": \"d\" } // e\n</script>\n";
+    assert_eq!(found_in("", "a.html", page), ["2", "5"]);
+    let astro = "\u{feff}---\n// a\n---\n<p>b</p>\n";
+    assert_eq!(found_in("", "a.astro", astro), ["2"]);
+    let guide = "`` <!-- a --> ``\n\n`b` <!-- c --> `d`\n\n``` <!-- ` --> ```\n\n`` e <!-- f -->\n";
+    assert_eq!(found_in("", "a.md", guide), ["3", "7"]);
+}
+
+#[test]
 fn a_component_shows_the_comments_of_its_styles() {
     let text = "<script lang=\"ts\">\n// a\n</script>\n<p>b</p>\n<style lang=\"scss\">\n// c\np { color: red; }\n</style>\n";
     for name in ["a.vue", "a.svelte"] {
@@ -87,6 +97,14 @@ fn a_component_shows_the_comments_of_its_styles() {
     }
     let astro = "---\n// a\nconst b = 1;\n---\n<p>c</p>\n<script src=\"d\" />\n<p>/* e */</p>\n<style>\n/* f */\n</style>\n";
     assert_eq!(found_in("", "a.astro", astro), ["2", "9"]);
+}
+
+#[test]
+fn a_style_in_xml_is_no_style_sheet() {
+    let text = "<?xml version=\"1.0\"?>\n<resources>\n<style name=\"App\">\n<item name=\"a\">b</item>\n<!-- c -->\n<item name=\"d\">https://example.com/e</item>\n</style>\n<script>http://example.com/f</script>\n</resources>\n";
+    for name in ["styles.xml", "a.xsl"] {
+        assert_eq!(found_in("", name, text), ["5"], "{name}");
+    }
 }
 
 #[test]
@@ -98,11 +116,26 @@ fn a_drawing_shows_its_comments() {
 }
 
 #[test]
+fn character_data_holds_no_comment() {
+    let text = "<svg>\n<!-- a -->\n<text><![CDATA[\n<!-- b -->\n]]></text>\n<!-- c -->\n</svg>\n";
+    for name in ["a.svg", "a.xml"] {
+        assert_eq!(found_in("", name, text), ["2", "6"], "{name}");
+    }
+}
+
+#[test]
 fn lua_shows_its_comments() {
     let text = "--!strict\nlocal x = 1 -- a\nlocal y = \"-- b\" .. '-- c'\n--[[ d\n-- e\n]]\nlocal z = [[\n-- f\n]]\n--[==[ g ]] h ]==]\nlocal w = [=[ -- i ]] -- j ]=]\n-- luacheck: ignore\nreturn x -- k\n";
     for name in ["a.lua", "a.luau"] {
         assert_eq!(found_in("", name, text), ["2", "4", "10", "13"], "{name}");
     }
+}
+
+#[test]
+fn a_mark_in_a_literal_starts_no_comment() {
+    let lua = "local a = [====[ -- b ]====]\n--[====[ c\n'd\n]====]\nlocal e = '--f' -- g\n";
+    assert_eq!(found_in("", "a.lua", lua), ["2", "5"]);
+    assert_eq!(found_in("", "a.nim", "# a\nlet b = '#'\n"), ["1"]);
 }
 
 #[test]

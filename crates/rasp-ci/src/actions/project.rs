@@ -226,26 +226,31 @@ impl Config {
 
 impl Project {
     pub fn find(path: &Path) -> Result<Option<Self>, String> {
-        Self::root_of(path)?
+        Self::root_of(path, true)?
             .map(|root| Self::open(&root))
             .transpose()
     }
 
     pub fn find_with(path: &Path, settings: &Settings) -> Result<Option<Self>, String> {
-        let Some(root) = Self::root_of(path)? else {
-            return Ok(None);
+        let repository = Self::root_of(path, true)?;
+        let root = if repository.is_some() {
+            repository
+        } else {
+            Self::root_of(path, false)?
         };
-        Ok(Some(Self {
+        let config = settings.config()?;
+        Ok(root.map(|root| Self {
             root,
-            config: Some(settings.config()?),
+            config: Some(config),
         }))
     }
 
-    fn root_of(path: &Path) -> Result<Option<PathBuf>, String> {
+    fn root_of(path: &Path, needs_git: bool) -> Result<Option<PathBuf>, String> {
         let path = std::path::absolute(path).map_err(|e| e.to_string())?;
         let path = clean(dunce::simplified(&path));
         let root = path.ancestors().find(|dir| {
-            dir.join(".github").join("workflows").is_dir() && dir.join(".git").exists()
+            dir.join(".github").join("workflows").is_dir()
+                && (!needs_git || dir.join(".git").exists())
         });
         Ok(root.map(|root| dunce::simplified(root).to_owned()))
     }

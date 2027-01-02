@@ -172,7 +172,20 @@ fn inside(pattern: &str, below: &str) -> Option<String> {
     if glob.starts_with("**") {
         return Some(pattern.to_owned());
     }
-    let rest = glob.strip_prefix(below)?.strip_prefix('/')?;
+    let mut rest = glob;
+    for folder in below.split('/') {
+        if rest == "**" {
+            break;
+        }
+        let (first, further) = rest.split_once('/')?;
+        if first == "**" {
+            break;
+        }
+        if !crate::deadcode::glob::compile(first)?.is_match(folder) {
+            return None;
+        }
+        rest = further;
+    }
     Some(format!("{not}{rest}"))
 }
 

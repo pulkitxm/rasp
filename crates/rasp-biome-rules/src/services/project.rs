@@ -185,7 +185,8 @@ fn exports_of(module: &Utf8Path) -> Option<Arc<Exports>> {
     }
     let source = JsFileSource::try_from(module).ok()?;
     let text = std::fs::read_to_string(module).ok()?;
-    let root = biome_js_parser::parse(&text, source, JsParserOptions::default()).tree();
+    let options = JsParserOptions::default().with_parse_class_parameter_decorators();
+    let root = biome_js_parser::parse(&text, source, options).tree();
     let exports = Arc::new(exports_in(&root, source));
     _ = MODULES
         .lock()

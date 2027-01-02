@@ -223,6 +223,21 @@ impl Rule for UseNumberNamespace {
                 }
             },
         };
+        let is_shadowed = ctx
+            .model()
+            .scope(node.syntax())
+            .ancestors()
+            .any(|scope| scope.get_binding("Number").is_some());
+        let touches_a_word = old_node.syntax().first_token().is_some_and(|first| {
+            first.leading_trivia().is_empty()
+                && first.prev_token().is_some_and(|previous| {
+                    previous.trailing_trivia().is_empty()
+                        && previous.text().ends_with(char::is_alphanumeric)
+                })
+        });
+        if is_shadowed || touches_a_word {
+            return None;
+        }
         let mut mutation = ctx.root().begin();
         mutation.replace_node(old_node, new_node.into());
         let equivalent_property = match global_ident.text() {

@@ -1,3 +1,5 @@
+use std::fmt::Write as _;
+
 use biome_analyze::{
     Ast, FixKind, Rule, RuleDiagnostic, RuleSource, context::RuleContext, declare_lint_rule,
 };
@@ -49,28 +51,7 @@ impl Rule for NoOctalEscape {
 
     fn run(ctx: &RuleContext<Self>) -> Self::Signals {
         let token = ctx.query().string_literal_token()?;
-        let mut it = token.text_trimmed().bytes().enumerate();
-        while let Some((index, byte)) = it.next() {
-            if byte == b'\\'
-                && let Some((_, byte)) = it.next()
-                && matches!(byte, b'0'..=b'7')
-            {
-                // A legacy octal escape sequence has at most 3 octal digits, and
-                // at most 2 when the leading digit is 4-7 (max value is `\377` = 255).
-                // See ECMAScript Annex B.1.2 (LegacyOctalEscapeSequence).
-                let max_more = if matches!(byte, b'0'..=b'3') { 2 } else { 1 };
-                let len = 2 + it
-                    .clone()
-                    .take(max_more)
-                    .take_while(|(_, b)| matches!(b, b'0'..=b'7'))
-                    .count();
-                // Ignore the non-deprecated `\0`
-                if byte != b'0' || len > 2 {
-                    return Some(RuleState { index, len });
-                }
-            }
-        }
-        None
+        octal_escape(token.text_trimmed())
     }
 
     fn diagnostic(
@@ -99,32 +80,51 @@ impl Rule for NoOctalEscape {
         RuleState { index, len }: &Self::State,
     ) -> Option<JsRuleAction> {
         let token = ctx.query().string_literal_token()?;
-        let text = token.text_trimmed();
-        let octal = &text[(index + 1)..(index + len)];
-        let codepoint = u32::from_str_radix(octal, 8).ok()?;
-        let before_octal = &text[..(index + 1)];
-        let after_octal = &text[(index + len)..];
-        let (new_text, unicode_or_hexa) = if codepoint <= 0xff {
-            (
-                format!("{before_octal}x{codepoint:02x}{after_octal}"),
-                "hexadecimal",
-            )
-        } else {
-            (
-                format!("{before_octal}u{codepoint:04x}{after_octal}"),
-                "unicode",
-            )
-        };
+        let mut rest = token.text_trimmed();
+        let mut new_text = String::with_capacity(rest.len());
+        let mut next = Some(RuleState {
+            index: *index,
+            len: *len,
+        });
+        while let Some(RuleState { index, len }) = next {
+            let codepoint = u32::from_str_radix(rest.get(index + 1..index + len)?, 8).ok()?;
+            new_text.push_str(rest.get(..index)?);
+            write!(new_text, "\\x{codepoint:02x}").ok()?;
+            rest = rest.get(index + len..)?;
+            next = octal_escape(rest);
+        }
+        new_text.push_str(rest);
         let new_token = JsSyntaxToken::new_detached(token.kind(), &new_text, [], []);
         let mut mutation = ctx.root().begin();
         mutation.replace_token_transfer_trivia(token.clone(), new_token);
         Some(JsRuleAction::new(
             ctx.metadata().action_category(ctx.category(), ctx.group()),
             ctx.metadata().applicability(),
-            markup! { "Use "{unicode_or_hexa}" escape sequences instead." }.to_owned(),
+            markup! { "Use hexadecimal escape sequences instead." }.to_owned(),
             mutation,
         ))
     }
+}
+
+fn octal_escape(text: &str) -> Option<RuleState> {
+    let mut it = text.bytes().enumerate();
+    while let Some((index, byte)) = it.next() {
+        if byte == b'\\'
+            && let Some((_, byte)) = it.next()
+            && matches!(byte, b'0'..=b'7')
+        {
+            let max_more = if matches!(byte, b'0'..=b'3') { 2 } else { 1 };
+            let len = 2 + it
+                .clone()
+                .take(max_more)
+                .take_while(|(_, b)| matches!(b, b'0'..=b'7'))
+                .count();
+            if byte != b'0' || len > 2 {
+                return Some(RuleState { index, len });
+            }
+        }
+    }
+    None
 }
 
 pub struct RuleState {

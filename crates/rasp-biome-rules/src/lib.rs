@@ -26,10 +26,11 @@ use biome_analyze::{
 };
 use biome_aria::AriaRoles;
 use biome_diagnostics::{Diagnostic, PrintDescription};
-use biome_js_parser::JsParserOptions;
-use biome_js_syntax::{AnyJsRoot, JsLanguage, JsSyntaxKind, JsSyntaxToken};
-use biome_languages::javascript::LanguageVariant;
-use biome_rowan::{AstNode, BatchMutation, TextRange};
+use biome_js_parser::{JsParserOptions, Parse};
+use biome_js_syntax::{AnyJsRoot, JsLanguage, JsSyntaxKind, JsSyntaxNode, JsSyntaxToken};
+use biome_languages::javascript::{JsEmbeddingKind, LanguageVariant, ModuleKind};
+use biome_package::PackageType;
+use biome_rowan::{AstNode, BatchMutation, Direction, TextRange, TextSize};
 use camino::Utf8Path;
 use serde_json::Value;
 
@@ -118,6 +119,19 @@ pub fn source_in_page(is_module: bool) -> JsFileSource {
     }
 }
 
+fn read_as(text: &str, source: JsFileSource) -> Parse<AnyJsRoot> {
+    let options = JsParserOptions::default().with_parse_class_parameter_decorators();
+    let parsed = biome_js_parser::parse(text, source, options);
+    if !parsed.has_errors() || source.is_typescript() {
+        return parsed;
+    }
+    let with_return = source.with_embedding_kind(JsEmbeddingKind::Astro {
+        frontmatter: true,
+        is_class_attribute: false,
+    });
+    biome_js_parser::parse(text, with_return, options)
+}
+
 fn parsed(text: &str, source: JsFileSource) -> Result<AnyJsRoot, NotParsed> {
     LAST.with_borrow_mut(|last| {
         if let Some((known, kind, root)) = last
@@ -126,7 +140,7 @@ fn parsed(text: &str, source: JsFileSource) -> Result<AnyJsRoot, NotParsed> {
         {
             return root.clone();
         }
-        let parsed = biome_js_parser::parse(text, source, JsParserOptions::default());
+        let parsed = read_as(text, source);
         let root = if parsed.has_errors() {
             Err(NotParsed)
         } else {
@@ -149,8 +163,13 @@ fn analyzed(
     let enabled = [rule.into()];
     let mut rules = AnalyzerRules::default();
     rules.push_rule(rule, options);
+    let inside = path
+        .ancestors()
+        .skip(1)
+        .find(|folder| rule_name == "noUndeclaredDependencies" && folder.join(".git").exists())
+        .and_then(|folder| path.strip_prefix(folder).ok());
     let options = AnalyzerOptions::default()
-        .with_file_path(path)
+        .with_file_path(inside.unwrap_or(path))
         .with_configuration(AnalyzerConfiguration::default().with_rules(rules));
     let filter = AnalysisFilter::from_enabled_rules(&enabled);
     let mut registry = RuleRegistry::builder(&filter, root);
@@ -219,7 +238,8 @@ pub fn organized(
     path: &Utf8Path,
     options: &OrganizeImportsOptions,
 ) -> Result<Option<Change>, NotParsed> {
-    let mut root = parsed(text, source)?;
+    let before = parsed(text, source)?;
+    let mut root = before.clone();
     for _ in 0..ROUNDS {
         let (rule, options) = organizer(options);
         let mut next = None;
@@ -236,7 +256,31 @@ pub fn organized(
         };
         root = changed;
     }
-    Ok(changed(text, &root.syntax().to_string(), true))
+    let after = root.syntax().to_string();
+    if after == text {
+        return Ok(None);
+    }
+    let read_again = read_as(&after, source);
+    let keeps_everything =
+        !read_again.has_errors() && comments(&read_again.tree()) == comments(&before);
+    Ok(changed(text, &after, true).filter(|_| keeps_everything))
+}
+
+fn comments(root: &AnyJsRoot) -> Vec<String> {
+    let mut found: Vec<String> = root
+        .syntax()
+        .descendants_tokens(Direction::Next)
+        .flat_map(|token| {
+            token
+                .leading_trivia()
+                .pieces()
+                .chain(token.trailing_trivia().pieces())
+        })
+        .filter(|piece| piece.is_comments())
+        .map(|piece| piece.text().to_owned())
+        .collect();
+    found.sort_unstable();
+    found
 }
 
 const KEEPS_BEHAVIOUR: [&str; 3] = ["noOctalEscape", "noUnusedTemplateLiteral", "useWhile"];
@@ -255,12 +299,47 @@ fn is_a_statement_of_its_own(root: &AnyJsRoot, signal: &dyn AnalyzerSignal<JsLan
     })
 }
 
+fn still_parses(after: &JsSyntaxNode, start: usize, source: JsFileSource) -> bool {
+    let Ok(start) = u32::try_from(start).map(TextSize::from) else {
+        return false;
+    };
+    let around = after
+        .children()
+        .flat_map(|list| list.children())
+        .find(|item| item.text_range_with_trivia().contains_inclusive(start));
+    let text = around.as_ref().unwrap_or(after).to_string();
+    !read_as(&text, source).has_errors()
+}
+
 pub fn organizer_options(options: &Value) -> Result<OrganizeImportsOptions, String> {
     rules::read(options)
 }
 
 pub fn check_options(rule: &str, options: &Value) -> Result<(), String> {
     rules::options(rule, options).map(drop)
+}
+
+const ABOUT_STRICT_MODE: [&str; 2] = ["noRedundantUseStrict", "useStrictMode"];
+
+fn as_its_package_says(text: &str, source: JsFileSource, path: &Utf8Path) -> JsFileSource {
+    let is_of_commonjs = || {
+        let manifest = Project::of(path).manifest();
+        manifest.is_some_and(|(_, manifest)| {
+            manifest
+                .r#type
+                .as_ref()
+                .is_some_and(PackageType::is_commonjs)
+        })
+    };
+    if !matches!(path.extension(), Some("js" | "jsx")) || !is_of_commonjs() {
+        return source;
+    }
+    let script = source.with_module_kind(ModuleKind::Script);
+    if parsed(text, script).is_ok() {
+        script
+    } else {
+        source
+    }
 }
 
 pub fn problems(
@@ -272,6 +351,11 @@ pub fn problems(
 ) -> Result<Vec<Problem>, NotParsed> {
     let (Some(rule), Ok(options)) = (rules::key(rule), rules::options(rule, options)) else {
         return Ok(Vec::new());
+    };
+    let source = if ABOUT_STRICT_MODE.contains(&rule.rule_name()) {
+        as_its_package_says(text, source, path)
+    } else {
+        source
     };
     let root = parsed(text, source)?;
     let category = format!("lint/{}/{}", rule.group(), rule.rule_name());
@@ -292,7 +376,8 @@ pub fn problems(
                 let is_safe = KEEPS_BEHAVIOUR.contains(&rule.rule_name())
                     && !is_a_statement_of_its_own(&root, signal);
                 let after = action.mutation.commit();
-                changed(text, &after.to_string(), is_safe)
+                let change = changed(text, &after.to_string(), is_safe)?;
+                still_parses(&after, change.start, source).then_some(change)
             });
         found.extend(problem(signal, fix));
     });
@@ -310,22 +395,43 @@ fn problem(signal: &dyn AnalyzerSignal<JsLanguage>, fix: Option<Change>) -> Opti
     })
 }
 
+const BLOCK: usize = 4096;
+
+fn shared_start(before: &[u8], after: &[u8]) -> usize {
+    let blocks = before
+        .as_chunks::<BLOCK>()
+        .0
+        .iter()
+        .zip(after.as_chunks::<BLOCK>().0)
+        .take_while(|(a, b)| a == b)
+        .count()
+        * BLOCK;
+    let rest = before.iter().skip(blocks).zip(after.iter().skip(blocks));
+    blocks + rest.take_while(|(a, b)| a == b).count()
+}
+
+fn shared_end(before: &[u8], after: &[u8]) -> usize {
+    let blocks = before
+        .rchunks_exact(BLOCK)
+        .zip(after.rchunks_exact(BLOCK))
+        .take_while(|(a, b)| a == b)
+        .count()
+        * BLOCK;
+    let (before, after) = (before.iter().rev(), after.iter().rev());
+    let rest = before.skip(blocks).zip(after.skip(blocks));
+    blocks + rest.take_while(|(a, b)| a == b).count()
+}
+
 fn changed(before: &str, after: &str, is_safe: bool) -> Option<Change> {
-    let same = |(a, b): &(char, char)| a == b;
-    let start: usize = before
-        .chars()
-        .zip(after.chars())
-        .take_while(same)
-        .map(|(a, _)| a.len_utf8())
-        .sum();
+    let mut start = shared_start(before.as_bytes(), after.as_bytes());
+    while !before.is_char_boundary(start) || !after.is_char_boundary(start) {
+        start -= 1;
+    }
     let (old, new) = (before.get(start..)?, after.get(start..)?);
-    let end: usize = old
-        .chars()
-        .rev()
-        .zip(new.chars().rev())
-        .take_while(same)
-        .map(|(a, _)| a.len_utf8())
-        .sum();
+    let mut end = shared_end(old.as_bytes(), new.as_bytes());
+    while !old.is_char_boundary(old.len() - end) || !new.is_char_boundary(new.len() - end) {
+        end -= 1;
+    }
     let old = old.get(..old.len() - end)?;
     let new = new.get(..new.len() - end)?;
     (!old.is_empty() || !new.is_empty()).then(|| Change {
@@ -334,4 +440,24 @@ fn changed(before: &str, after: &str, is_safe: bool) -> Option<Change> {
         text: new.to_owned(),
         is_safe,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_same_text_is_read_again_for_another_kind_of_file() {
+        let text = "export type Shop = 1;\nfor (; open;) sell();\n";
+        let found = |name: &str| {
+            let path = Utf8Path::new(name);
+            let source = JsFileSource::try_from(path).unwrap();
+            let options = serde_json::json!({});
+            problems(text, source, path, "useWhile", &options)
+                .map_or(None, |found| Some(found.len()))
+        };
+        assert_eq!(found("a.ts"), Some(1));
+        assert_eq!(found("a.js"), None);
+        assert_eq!(found("a.ts"), Some(1));
+    }
 }

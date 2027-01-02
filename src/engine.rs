@@ -468,7 +468,10 @@ impl Plan {
             rule_filter: rule_filter.to_vec(),
             overrides,
             custom,
-            options: Arc::new(Options::from_config(config)),
+            options: Arc::new(Options {
+                base: home.base.clone(),
+                ..Options::from_config(config)
+            }),
             base_options: option_tables(&config.rules),
             file_options: Mutex::new(HashMap::new()),
             keeps: crate::keep::Scope::new(&home.base, &config.fix),
@@ -502,7 +505,10 @@ impl Plan {
                             .extend(options.iter().map(|(k, v)| (k.clone(), v.clone())));
                     }
                 }
-                Arc::new(Options::from_tables(|rule| tables.get(rule)))
+                Arc::new(Options {
+                    base: self.options.base.clone(),
+                    ..Options::from_tables(|rule| tables.get(rule))
+                })
             },
         )))
     }
@@ -2228,6 +2234,8 @@ fn cached_check(
         Err(error) => return unreadable(path, &error),
     };
     let file = plan.for_file(rel);
+    let uncached = file.reads_other_files(rel).then(ResultCache::off);
+    let results = uncached.as_ref().unwrap_or(results);
     let mut analyzed = None;
     let len = rasp_write::held(path).map_or(state.len, |held| held.len() as u64);
     let oversized = file
@@ -2584,6 +2592,11 @@ fn end_like_the_rest(found: &mut [(String, Severity, Finding)]) {
 }
 
 impl FilePlan<'_> {
+    fn reads_other_files(&self, rel: &str) -> bool {
+        crate::lang::name_of(rel) == "package.json"
+            && self.level("json-untrusted-licenses") != Severity::Off
+    }
+
     fn analyze(&self, rel: &str, text: &str) -> Vec<Hit> {
         let mut out = self.built_in(rel, text, Lang::of(rel, text));
         for custom in self.custom_rules(rel) {
@@ -2660,12 +2673,13 @@ impl FilePlan<'_> {
         ctx: &FileCtx<'_>,
         out: &mut Vec<Hit>,
     ) {
-        let wanted: Vec<_> = language
+        let mut wanted: Vec<_> = language
             .rules
             .iter()
             .filter(|(id, _)| self.level(id) != Severity::Off)
             .copied()
             .collect();
+        wanted.sort_by_key(|(id, _)| std::cmp::Reverse(self.level(id)));
         let found = (language.check)(ctx, &wanted, &self.options);
         out.extend(found.into_iter().map(|(id, outcome, finding)| {
             let level = match outcome {

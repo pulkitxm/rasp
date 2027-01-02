@@ -184,7 +184,8 @@ fn the_scripts_of_a_page_know_the_names_of_each_other() {
     let expected = [
         "no-undef 7:3",
         "no-undef 8:3",
-        "no-undef 8:3",
+        "no-unused-vars 2:12",
+        "no-unused-vars 3:9",
         "no-unused-vars 4:12",
         "no-unused-vars 4:9",
     ];
@@ -246,4 +247,48 @@ fn moving_from_biome_reads_types_when_the_package_for_it_is_there() {
     );
     let (code, out) = repo.run(&["lint"]);
     assert_eq!(code, 0, "{out}");
+}
+
+#[test]
+fn every_type_that_a_browser_runs_is_read() {
+    let config = config(ON, "no-debugger = \"error\"\n");
+    for (kind, is_read) in [
+        ("type", true),
+        ("type=\"\"", true),
+        ("TYPE=Module", true),
+        ("type=\" text/javascript \"", true),
+        ("type=\"text/ecmascript\"", true),
+        ("type=\"application/x-javascript\"", true),
+        ("type=\"text/javascript1.5\"", true),
+        ("type=\" \"", false),
+        ("type=\"text/javascript; charset=utf-8\"", false),
+        ("type=\"text/babel\"", false),
+    ] {
+        let page = format!("<!doctype html>\n<script {kind}>\ndebugger;\n</script>\n");
+        let repo = Repo::new(&[("rasp.toml", &config), ("a.js", ""), ("page.html", &page)]);
+        let expected = if is_read {
+            vec!["no-debugger 3:1"]
+        } else {
+            vec![]
+        };
+        assert_eq!(repo.places(), expected, "{kind}");
+    }
+}
+
+#[test]
+fn the_escape_that_keeps_a_script_open_is_not_useless() {
+    let config = config(ON, "no-useless-escape = \"error\"\n");
+    let page = "<script>\n  document.write(\"<script src='a.js'><\\/script>\");\n</script>\n";
+    let repo = Repo::new(&[("rasp.toml", &config), ("page.html", page)]);
+    let (code, out) = repo.run(&["lint", "--fix-suggestions"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(repo.read("page.html"), page);
+}
+
+#[test]
+fn a_script_of_data_hides_no_script_after_it() {
+    let page = "<script type=\"application/json\">{}</script>\n<script>\n  debugger;\n</script>\n";
+    let config = config(ON, "no-debugger = \"error\"\n");
+    let repo = Repo::new(&[("rasp.toml", &config), ("page.html", page)]);
+    assert_eq!(repo.places(), ["no-debugger 3:3"]);
 }

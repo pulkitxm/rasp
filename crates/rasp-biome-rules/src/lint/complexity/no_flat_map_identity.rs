@@ -73,6 +73,9 @@ impl Rule for NoFlatMapIdentity {
             let arg = arg.ok()?;
             let (function_param, function_body) = match arg.as_any_js_expression()? {
                 AnyJsExpression::JsArrowFunctionExpression(arg) => {
+                    if arg.async_token().is_some() {
+                        return None;
+                    }
                     let parameter: String = match arg.parameters().ok()? {
                         biome_js_syntax::AnyJsArrowFunctionParameters::AnyJsBinding(p) => {
                             p.to_trimmed_text().trim_matches(['(', ')']).to_owned()
@@ -112,6 +115,9 @@ impl Rule for NoFlatMapIdentity {
                     (parameter, function_body)
                 }
                 AnyJsExpression::JsFunctionExpression(arg) => {
+                    if arg.async_token().is_some() || arg.star_token().is_some() {
+                        return None;
+                    }
                     let function_parameter = arg.parameters().ok()?.to_trimmed_string();
                     let function_parameter = function_parameter.trim_matches(['(', ')']).to_owned();
 

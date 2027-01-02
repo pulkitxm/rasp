@@ -98,6 +98,8 @@ fn code_that_the_formatter_would_change_is_still_found() {
     for (rule, source) in [
         ("trailing_comma", "let sizes = [1, 2, 3, ]\n"),
         ("opening_brace", "func paint(){\n}\n"),
+        ("opening_brace", "func paint()\n{\n}\n"),
+        ("opening_brace", "class Wall\n{\n}\n"),
         (
             "closure_parameter_position",
             "let sum = [1].reduce(0) { first,\n  second in first + second }\n",

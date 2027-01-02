@@ -66,8 +66,8 @@ use serde::{Deserialize, Serialize};
 
 use self::discover::ConfigError;
 pub(crate) use self::discover::{
-    BIOME_FILES, Discovery, Group, Resolver, biome_settings, deep_merge, ignore_files,
-    is_formatter_config, prettier_value, python_left_out,
+    BIOME_FILES, Discovery, Group, Resolver, biome_settings, biome_with_notes, deep_merge,
+    ignore_files, is_formatter_config, prettier_value, python_left_out,
 };
 use self::external_cache::Found;
 #[cfg(feature = "js")]
@@ -1039,7 +1039,9 @@ pub(crate) fn format_file(
         })?
         .map(Some);
     }
-    let settings = resolver.resolve(path, kind.group())?;
+    let settings = resolver.resolve_sized(path, kind.group(), || {
+        u64::try_from(text.len()).unwrap_or(u64::MAX)
+    })?;
     if settings.skip || Keep::skips_layout(rel, text, resolver.included(path)?).is_some() {
         return Ok(None);
     }
@@ -1220,7 +1222,7 @@ pub(crate) fn left_out(root: &Path, rel: &str, resolver: &Resolver) -> Result<bo
     let Some(kind) = Kind::of_file(&path, rel) else {
         return Ok(true);
     };
-    if matches!(kind, Kind::External(_)) && resolver.excluded(&path) {
+    if matches!(kind, Kind::External(tool) if off_by(resolver, &path, tool).is_some()) {
         return Ok(true);
     }
     if kind == RUST {
@@ -1605,22 +1607,20 @@ pub(crate) fn left_unformatted(path: &str, reason: &str) -> String {
 
 const RUST: Kind = Kind::External(crate::tools::Formatter::Rustfmt);
 
-fn off_by(
-    resolver: &Resolver,
-    path: &Path,
-    formatter: crate::tools::Formatter,
-) -> Option<&'static str> {
+fn off_by(resolver: &Resolver, path: &Path, formatter: crate::tools::Formatter) -> Option<String> {
     if resolver.excluded(path) {
-        return Some(crate::skipped::EXCLUDED_BY_FMT);
+        return Some(crate::skipped::EXCLUDED_BY_FMT.to_owned());
     }
     let home = resolver.home(path).ok()?;
-    let is_off = home.config.fmt.off.contains(&formatter);
-    is_off.then_some(crate::skipped::OFF_BY_FMT)
+    if home.config.fmt.off.contains(&formatter) {
+        return Some(crate::skipped::OFF_BY_FMT.to_owned());
+    }
+    resolver.external_left_out(path)
 }
 
 pub(crate) fn left_out_by_a_table(resolver: &Resolver, path: &Path, rel: &str) -> Option<String> {
-    match Kind::detect(rel)? {
-        Kind::External(tool) => off_by(resolver, path, tool).map(str::to_owned),
+    match Kind::of_file(path, rel)? {
+        Kind::External(tool) => off_by(resolver, path, tool),
         kind => resolver.resolve_file(path, kind.group()).ok()?.by_table,
     }
 }

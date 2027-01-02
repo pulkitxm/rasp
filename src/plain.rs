@@ -103,7 +103,7 @@ pub(crate) const LISP: Plain = Plain {
 pub(crate) const NIM: Plain = Plain {
     block: Some(("#[", "]#")),
     quotes: b"\"",
-    stops: &["\"\"\"", "'\"'", "##["],
+    stops: &["\"\"\"", "'\"'", "'#'", "##["],
     ..HASH
 };
 

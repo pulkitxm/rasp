@@ -555,6 +555,29 @@ fn named_by_path() -> Vec<(&'static str, Vec<(&'static str, &'static str)>)> {
 }
 
 #[test]
+fn a_named_folder_counts_with_the_packages_inside_of_it() {
+    let dir = project(&[
+        (
+            "package.json",
+            r#"{"name": "shop", "private": true, "workspaces": ["a", "vendor/x"]}"#,
+        ),
+        (
+            "a/package.json",
+            r#"{"name": "a", "dependencies": {"b": "file:../vendor"}}"#,
+        ),
+        ("vendor/x/package.json", r#"{"name": "x"}"#),
+        ("rasp.toml", PER_PACKAGE),
+    ]);
+    git(dir.path(), &["add", "-A"]);
+    git(dir.path(), &["commit", "-qm", "start"]);
+    let again = rerun_after(dir.path(), "test", || {
+        write(dir.path(), "vendor/x/index.js", "1\n");
+    });
+    assert_eq!(again, ["a", "x"]);
+    assert_eq!(affected(dir.path()), again);
+}
+
+#[test]
 fn a_folder_that_a_package_names_by_path_counts_as_a_package_below_it() {
     for (kind, files) in named_by_path() {
         let dir = project(&files);
@@ -577,6 +600,39 @@ fn a_folder_that_a_package_names_by_path_counts_as_a_package_below_it() {
             std::fs::remove_file(root.join(folder).join("new.txt")).unwrap();
         }
     }
+}
+
+#[test]
+fn a_crate_of_another_workspace_and_a_patched_crate_count() {
+    let dir = project(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"a\", \"d\", \"e\"]\nexclude = [\"vendor\"]\n[patch.crates-io]\nserde = { path = \"vendor/serde\" }\n",
+        ),
+        (
+            "a/Cargo.toml",
+            "[package]\nname = \"a\"\n[dependencies]\nb = { path = \"../vendor/own/b\" }\n",
+        ),
+        ("d/Cargo.toml", "[package]\nname = \"d\"\n"),
+        (
+            "e/Cargo.toml",
+            "[package]\nname = \"e\"\n[dependencies]\nserde = \"1\"\n",
+        ),
+        (
+            "vendor/own/Cargo.toml",
+            "[workspace]\nmembers = [\"b\", \"c\"]\n[workspace.dependencies]\nc = { path = \"c\" }\n",
+        ),
+        (
+            "vendor/own/b/Cargo.toml",
+            "[package]\nname = \"b\"\n[dependencies]\nc.workspace = true\n",
+        ),
+        ("vendor/own/c/Cargo.toml", "[package]\nname = \"c\"\n"),
+        ("vendor/serde/Cargo.toml", "[package]\nname = \"serde\"\n"),
+        ("rasp.toml", PER_PACKAGE),
+    ]);
+    let after = |path: &str| rerun_after(dir.path(), "test", || write(dir.path(), path, "2\n"));
+    assert_eq!(after("vendor/own/c/src/lib.rs"), ["a"]);
+    assert_eq!(after("vendor/serde/src/lib.rs"), ["e"]);
 }
 
 #[test]
@@ -612,6 +668,33 @@ fn a_folder_beside_the_workspace_counts_when_a_package_names_it() {
 }
 
 #[test]
+fn a_folder_that_replaces_a_package_counts() {
+    for field in [
+        r#""overrides": {"left": "file:./vendor/left"}"#,
+        r#""overrides": {"other": {"left": "file:./vendor/left"}}"#,
+        r#""resolutions": {"left": "link:./vendor/left"}"#,
+        r#""pnpm": {"overrides": {"left": "link:./vendor/left"}}"#,
+    ] {
+        let manifest =
+            format!(r#"{{"name": "shop", "private": true, "workspaces": ["a", "d"], {field}}}"#);
+        let dir = project(&[
+            ("package.json", manifest.as_str()),
+            (
+                "a/package.json",
+                r#"{"name": "a", "dependencies": {"left": "1"}}"#,
+            ),
+            ("d/package.json", r#"{"name": "d"}"#),
+            ("vendor/left/index.js", "1\n"),
+            ("rasp.toml", PER_PACKAGE),
+        ]);
+        let again = rerun_after(dir.path(), "test", || {
+            write(dir.path(), "vendor/left/index.js", "2\n");
+        });
+        assert_eq!(again, ["a"], "{field}");
+    }
+}
+
+#[test]
 fn a_folder_inside_a_package_stands_for_that_package() {
     let dir = project(&[
         ROOT,
@@ -627,4 +710,49 @@ fn a_folder_inside_a_package_stands_for_that_package() {
     let after = |path: &str| rerun_after(dir.path(), "test", || write(dir.path(), path, "2\n"));
     assert_eq!(after("packages/ui/src/a.js"), ["ui", "web"]);
     assert_eq!(after("packages/ui/lib/index.js"), ["ui", "web"]);
+}
+
+#[test]
+fn a_folder_that_a_dependency_names_counts_too() {
+    let dir = project(&[
+        (
+            "package.json",
+            r#"{"name": "shop", "private": true, "workspaces": ["a", "b"]}"#,
+        ),
+        (
+            "a/package.json",
+            r#"{"name": "a", "dependencies": {"b": "*"}}"#,
+        ),
+        (
+            "b/package.json",
+            r#"{"name": "b", "dependencies": {"c": "file:../vendor/c"}}"#,
+        ),
+        ("vendor/c/package.json", r#"{"name": "c"}"#),
+        ("rasp.toml", PER_PACKAGE),
+    ]);
+    let again = rerun_after(dir.path(), "test", || {
+        write(dir.path(), "vendor/c/index.js", "1\n");
+    });
+    assert_eq!(again, ["a", "b"]);
+}
+
+#[test]
+fn the_source_of_a_package_wins_over_the_one_of_the_root() {
+    let dir = project(&[
+        (
+            "pyproject.toml",
+            "[tool.uv.workspace]\nmembers = [\"a\", \"d\"]\n[tool.uv.sources]\nb = { path = \"vendor/old\" }\n",
+        ),
+        (
+            "a/pyproject.toml",
+            "[project]\nname = \"a\"\ndependencies = [\"b\"]\n[tool.uv.sources]\nb = { path = \"../vendor/new\" }\n",
+        ),
+        ("d/pyproject.toml", "[project]\nname = \"d\"\n"),
+        ("vendor/old/pyproject.toml", "[project]\nname = \"b\"\n"),
+        ("vendor/new/pyproject.toml", "[project]\nname = \"b\"\n"),
+        ("rasp.toml", PER_PACKAGE),
+    ]);
+    let after = |path: &str| rerun_after(dir.path(), "test", || write(dir.path(), path, "2\n"));
+    assert_eq!(after("vendor/new/b.py"), ["a"]);
+    assert_eq!(after("vendor/old/b.py"), NONE);
 }

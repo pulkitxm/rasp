@@ -187,6 +187,23 @@ fn a_nested_config_adds_its_words_for_its_folder() {
 }
 
 #[test]
+fn a_nested_config_adds_to_the_lists_of_a_file_type() {
+    let [the, _, weirdly] = wrong();
+    let shop = Project::new(&[
+        (
+            "rasp.toml",
+            &format!("[spell.types.md]\nwords = [\"{the}\"]\n"),
+        ),
+        (
+            "web/rasp.toml",
+            &format!("[spell.types.md]\nwords = [\"{weirdly}\"]\n"),
+        ),
+        ("web/more.md", &format!("It is {the} box, {weirdly}.\n")),
+    ]);
+    assert!(!shop.found(&[]).0.contains(&"web/more.md".to_owned()));
+}
+
+#[test]
 fn a_mistake_in_the_table_is_named() {
     for (table, error) in [
         ("[spell]\nword = [\"a\"]\n", "unknown field `word`"),
@@ -199,6 +216,10 @@ fn a_mistake_in_the_table_is_named() {
             "unknown file type `shopql` in [spell.types]; list its files with `files = [\"*.shopql\"]`",
         ),
         ("[spell]\nlocale = \"en-nz\"\n", "unknown variant `en-nz`"),
+        (
+            "[spell.types.notes]\nfiles = [\"docs/*.md\"]\ncheck_text = false\n",
+            "`files` in [spell.types.notes] matches the names of files, so `docs/*.md` with a `/` never matches",
+        ),
     ] {
         let shop = Project::new(&[("rasp.toml", table)]);
         let (code, _, err) = shop.run(&["spell"]);
