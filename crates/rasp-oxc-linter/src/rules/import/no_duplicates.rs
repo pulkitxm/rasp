@@ -699,7 +699,11 @@ fn push_removal<'a>(
     span: Span,
 ) {
     let mut end = span.end;
-    if ctx.semantic().source_text().as_bytes().get(end as usize) == Some(&b'\n') {
+    let source_text = ctx.semantic().source_text();
+    let before = &source_text[..span.start as usize];
+    let starts_a_line =
+        before.trim_end_matches([' ', '\t']).ends_with(['\n', '\r']) || before.trim().is_empty();
+    if starts_a_line && source_text.as_bytes().get(end as usize) == Some(&b'\n') {
         end += 1;
     }
     fixes.push(fixer.delete_range(Span::new(span.start, end)));
