@@ -99,6 +99,14 @@ fn copy(from: &Path, name: &str, repo: &Repo) {
     }
 }
 
+fn places(rule: &str, files: &[(&str, &str)]) -> Places {
+    let repo = Repo::new(rule, "");
+    for (name, text) in files {
+        repo.write(name, text);
+    }
+    repo.found()
+}
+
 #[test]
 fn every_copied_rule_finds_what_biome_finds_in_its_own_examples() {
     let expected = std::fs::read_to_string(fixtures().join("expected.json")).unwrap();
@@ -350,4 +358,23 @@ fn a_copied_rule_is_explained_by_the_pages_of_biome() {
         let out = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
         assert!(out.contains(place), "{out}");
     }
+}
+
+#[test]
+fn a_file_with_a_parameter_decorator_or_a_slip_is_linted_like_any_other() {
+    let found = places(
+        "noForIn",
+        &[
+            (
+                "till.ts",
+                "class Till {\n  constructor(@Inject(SHOP) private shop: Shop) {}\n}\nfor (const key in Till) open(key);\n",
+            ),
+            (
+                "scripts.js",
+                "var open = function (package) { return package; };\nfor (const key in open) open(key);\n",
+            ),
+        ],
+    );
+    assert_eq!(found["till.ts"], ["4:1"]);
+    assert_eq!(found["scripts.js"], ["2:1"]);
 }

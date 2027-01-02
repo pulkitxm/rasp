@@ -26,7 +26,7 @@ use biome_analyze::{
 };
 use biome_aria::AriaRoles;
 use biome_diagnostics::{Diagnostic, PrintDescription};
-use biome_js_parser::JsParserOptions;
+use biome_js_parser::{JsParserOptions, Parse};
 use biome_js_syntax::{AnyJsRoot, JsLanguage, JsSyntaxKind, JsSyntaxToken};
 use biome_languages::javascript::LanguageVariant;
 use biome_rowan::{AstNode, BatchMutation, TextRange};
@@ -50,7 +50,7 @@ static METADATA: LazyLock<MetadataRegistry> = LazyLock::new(|| {
     metadata
 });
 
-type Parsed = (Box<str>, JsFileSource, Result<AnyJsRoot, NotParsed>);
+type Parsed = (Box<str>, JsFileSource, (AnyJsRoot, bool));
 
 thread_local! {
     static LAST: RefCell<Option<Parsed>> = const { RefCell::new(None) };
@@ -118,7 +118,17 @@ pub fn source_in_page(is_module: bool) -> JsFileSource {
     }
 }
 
+fn read(text: &str, source: JsFileSource) -> Parse<AnyJsRoot> {
+    let options = JsParserOptions::default().with_parse_class_parameter_decorators();
+    biome_js_parser::parse(text, source, options)
+}
+
 fn parsed(text: &str, source: JsFileSource) -> Result<AnyJsRoot, NotParsed> {
+    let (root, has_errors) = parsed_with_errors(text, source);
+    if has_errors { Err(NotParsed) } else { Ok(root) }
+}
+
+fn parsed_with_errors(text: &str, source: JsFileSource) -> (AnyJsRoot, bool) {
     LAST.with_borrow_mut(|last| {
         if let Some((known, kind, root)) = last
             && **known == *text
@@ -126,12 +136,8 @@ fn parsed(text: &str, source: JsFileSource) -> Result<AnyJsRoot, NotParsed> {
         {
             return root.clone();
         }
-        let parsed = biome_js_parser::parse(text, source, JsParserOptions::default());
-        let root = if parsed.has_errors() {
-            Err(NotParsed)
-        } else {
-            Ok(parsed.tree())
-        };
+        let parsed = read(text, source);
+        let root = (parsed.tree(), parsed.has_errors());
         *last = Some((text.into(), source, root.clone()));
         root
     })
@@ -269,11 +275,11 @@ pub fn problems(
     path: &Utf8Path,
     rule: &str,
     options: &Value,
-) -> Result<Vec<Problem>, NotParsed> {
+) -> Vec<Problem> {
     let (Some(rule), Ok(options)) = (rules::key(rule), rules::options(rule, options)) else {
-        return Ok(Vec::new());
+        return Vec::new();
     };
-    let root = parsed(text, source)?;
+    let (root, _) = parsed_with_errors(text, source);
     let category = format!("lint/{}/{}", rule.group(), rule.rule_name());
     let mut found = Vec::new();
     analyzed(&root, source, path, rule, options, |signal| {
@@ -291,12 +297,12 @@ pub fn problems(
             .and_then(|action| {
                 let is_safe = KEEPS_BEHAVIOUR.contains(&rule.rule_name())
                     && !is_a_statement_of_its_own(&root, signal);
-                let after = action.mutation.commit();
-                changed(text, &after.to_string(), is_safe)
+                let after = action.mutation.commit().to_string();
+                changed(text, &after, is_safe)
             });
         found.extend(problem(signal, fix));
     });
-    Ok(found)
+    found
 }
 
 fn problem(signal: &dyn AnalyzerSignal<JsLanguage>, fix: Option<Change>) -> Option<Problem> {
