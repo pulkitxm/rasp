@@ -529,12 +529,12 @@ fn type_script(json: &Json, found: &mut Mentions) {
     let base = base.unwrap_or(".");
     let aliases = options.get("paths").and_then(Json::as_object);
     for (alias, targets) in aliases.into_iter().flatten() {
-        let alias = alias.split('*').next().unwrap_or(alias);
+        let (alias, end) = alias.split_once('*').unwrap_or((alias, ""));
         every_json(targets, &mut |path| {
             let path = format!("{base}/{path}");
             let has_star = path.contains('*') && !path.ends_with("/*");
             if found.is_outside || has_star {
-                found.alias(alias, &path);
+                found.alias(alias, end, &path);
             } else {
                 found.seen(&path);
             }
