@@ -210,6 +210,19 @@ fn in_head(element: &ElementRef<'_>) -> bool {
         .any(|parent| parent.value().name() == "head")
 }
 
+fn is_for_screens(media: &str) -> bool {
+    let media = media.to_ascii_lowercase();
+    media.trim().is_empty()
+        || media.split(',').any(|query| {
+            let words: Vec<&str> = query.split_ascii_whitespace().collect();
+            match words.as_slice() {
+                ["only", kind] | [kind] => matches!(*kind, "all" | "screen"),
+                ["not", kind] => matches!(*kind, "print" | "speech" | "tty" | "tv"),
+                _ => false,
+            }
+        })
+}
+
 pub(crate) fn viewport_parts(content: &str) -> Vec<String> {
     let pieces: Vec<&str> = content.split('=').map(str::trim).collect();
     pieces
@@ -395,11 +408,8 @@ fn blocking_rules(
             rel.split_ascii_whitespace()
                 .any(|r| r.eq_ignore_ascii_case("stylesheet"))
         });
-        let non_matching_media = attr(&link, "media").is_some_and(|media| {
-            let media = media.trim().to_ascii_lowercase();
-            !(media.is_empty() || media == "all" || media == "screen")
-        });
-        if !is_sheet || non_matching_media || !is_always_on(&link) || !in_head(&link) {
+        let is_for_screens = attr(&link, "media").is_none_or(is_for_screens);
+        if !is_sheet || !is_for_screens || !is_always_on(&link) || !in_head(&link) {
             continue;
         }
         let Some(href) = attr(&link, "href") else {
@@ -751,6 +761,21 @@ mod tests {
             "rel=\"stylesheet\" disabled",
         ] {
             assert!(page(link).is_empty(), "{link}");
+        }
+        for (media, blocks) in [
+            ("", true),
+            ("screen, print", true),
+            ("print, ALL", true),
+            ("only screen", true),
+            ("not print", true),
+            ("print", false),
+            ("not screen", false),
+            ("not all", false),
+            ("screen and (min-width: 60em)", false),
+            ("print, (min-width: 60em)", false),
+        ] {
+            let link = format!("rel=\"stylesheet\" media=\"{media}\"");
+            assert_eq!(!page(&link).is_empty(), blocks, "{media}");
         }
     }
 
