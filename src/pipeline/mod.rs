@@ -954,8 +954,7 @@ struct Scheduler<'a> {
     printer: Printer,
     keys: Vec<Option<String>>,
     early: Vec<Option<String>>,
-    has_changed: bool,
-    put_off: BTreeSet<usize>,
+    put_off: Option<BTreeSet<usize>>,
     setups: Setups,
     hashes: Hashes,
     unread: BTreeMap<usize, String>,
@@ -1137,12 +1136,14 @@ impl Scheduler<'_> {
     fn learn(&mut self, index: usize, key: Option<String>, find: HowToFind) -> Result<()> {
         let is_behind = key.is_some() && self.setups.are_in_front_of(index);
         self.remember(index, key);
-        if is_behind && !self.has_changed {
-            _ = self.put_off.insert(index);
-        } else if is_behind {
-            self.learn_early(index, find)?;
+        if !is_behind {
+            return Ok(());
         }
-        Ok(())
+        if let Some(put_off) = &mut self.put_off {
+            _ = put_off.insert(index);
+            return Ok(());
+        }
+        self.learn_early(index, find)
     }
 
     fn learn_early(&mut self, index: usize, find: HowToFind) -> Result<()> {
@@ -1154,11 +1155,9 @@ impl Scheduler<'_> {
     }
 
     fn before_a_change(&mut self) -> Result<()> {
-        self.has_changed = true;
-        let put_off = std::mem::take(&mut self.put_off);
-        if put_off.is_empty() {
+        let Some(put_off) = self.put_off.take().filter(|all| !all.is_empty()) else {
             return Ok(());
-        }
+        };
         for index in self.graph.levels.iter().flatten().copied() {
             if put_off.contains(&index) && self.keys.get(index).is_some_and(Option::is_some) {
                 self.learn_early(index, usable_key)?;
@@ -1963,8 +1962,7 @@ pub(crate) fn execute(
         },
         keys: vec![None; graph.nodes.len()],
         early: vec![None; graph.nodes.len()],
-        has_changed: false,
-        put_off: BTreeSet::new(),
+        put_off: Some(BTreeSet::new()),
         setups: Setups::new(graph),
         hashes: Hashes::new(),
         unread: BTreeMap::new(),
