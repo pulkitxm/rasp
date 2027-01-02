@@ -1,4 +1,4 @@
-use super::{Comment, is_template, lex, make, markup, position};
+use super::{Comment, is_template, lex, make, markup, position, tags};
 use crate::grammars::{self, Known};
 use crate::lang::Lang;
 use crate::rules::FileCtx;
@@ -50,27 +50,35 @@ pub(crate) fn of_a_file(ctx: &FileCtx<'_>, with_examples: bool) -> Vec<Comment> 
         }
         Lang::Markdown => document(ctx.text, with_examples),
         Lang::Text => of_another_language(ctx, with_examples),
-        _ => of_code(ctx),
+        _ => of_code(ctx).into_iter().cloned().collect(),
     }
 }
 
-pub(crate) fn of_code(ctx: &FileCtx<'_>) -> Vec<Comment> {
-    beside_markup(ctx).unwrap_or_else(|| ctx.lexed().every_comment().cloned().collect())
+pub(crate) fn of_code<'a>(ctx: &'a FileCtx<'_>) -> Vec<&'a Comment> {
+    ctx.comments_beside_markup().map_or_else(
+        || ctx.lexed().every_comment().collect(),
+        |comments| comments.iter().collect(),
+    )
 }
 
-fn beside_markup(ctx: &FileCtx<'_>) -> Option<Vec<Comment>> {
+pub(crate) fn beside_markup(ctx: &FileCtx<'_>) -> Option<Vec<Comment>> {
     let holds = |marks: [&str; 2]| marks.iter().any(|mark| ctx.text.contains(mark));
     let is_script = matches!(ctx.lang, Lang::JavaScript | Lang::TypeScript);
     if !is_script || !holds(["</", "/>"]) || !holds(["//", "/*"]) {
         return None;
     }
-    let (lexed, _) = ctx.parsed()?;
-    let comments = lexed.comments.iter();
-    Some(
-        comments
-            .map(|comment| make(ctx.text, comment.start, comment.end))
-            .collect(),
-    )
+    let parsed = || {
+        let (lexed, _) = ctx.parsed()?;
+        let comments = lexed.comments.iter();
+        let made = comments.map(|comment| make(ctx.text, comment.start, comment.end));
+        Some(made.collect())
+    };
+    let sure = tags::sure_comments(ctx.path, ctx.text);
+    #[cfg(test)]
+    if let (Some(sure), Some(parsed)) = (&sure, parsed()) {
+        assert_eq!(sure, &parsed, "{}: {}", ctx.path, ctx.text);
+    }
+    sure.or_else(parsed)
 }
 
 fn of_another_language(ctx: &FileCtx<'_>, with_examples: bool) -> Vec<Comment> {
@@ -204,6 +212,9 @@ fn tag_end(bytes: &[u8], open: usize) -> Option<usize> {
 }
 
 fn document(text: &str, with_examples: bool) -> Vec<Comment> {
+    if !with_examples && position(text.as_bytes(), 0, b"<!--").is_none() {
+        return Vec::new();
+    }
     let fences = crate::prose::fences(text);
     let mut found = Vec::new();
     let mut from = 0;

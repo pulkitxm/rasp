@@ -19,31 +19,47 @@ const fn bounds(span: Span) -> (usize, usize) {
     (span.start as usize, span.end as usize)
 }
 
+const fn is_in_word(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'$')
+}
+
 fn may_recurse_deeply(text: &str) -> bool {
-    let mut open = vec![0_usize];
-    let (mut tokens, mut branches) = (0_usize, 0_usize);
-    let mut last = b' ';
-    for &byte in text.as_bytes() {
-        let is_word = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'$');
+    let mut around = Vec::with_capacity(DEEPEST);
+    let (mut level, mut tokens, mut branches) = (0_usize, 0_usize, 0_usize);
+    let mut ends_a_branch = false;
+    let mut rest = text.as_bytes();
+    while let Some((&byte, after)) = rest.split_first() {
+        rest = after;
         match byte {
-            b'(' | b'[' | b'{' => open.push(0),
-            b')' | b']' | b'}' if open.len() > 1 => tokens -= open.pop().unwrap_or(0),
-            b',' | b';' => tokens -= open.last_mut().map_or(0, std::mem::take),
-            _ if byte.is_ascii_whitespace() || (is_word(byte) && is_word(last)) => {}
+            b' ' | b'\t' | b'\n' | b'\r' | b'\x0C' => continue,
+            b'(' | b'[' | b'{' => {
+                around.push(std::mem::take(&mut level));
+                if around.len() >= DEEPEST {
+                    return true;
+                }
+            }
+            b',' | b';' => tokens -= std::mem::take(&mut level),
+            b')' | b']' | b'}' if !around.is_empty() => {
+                tokens -= level;
+                level = around.pop().unwrap_or(0);
+            }
             _ => {
-                branches += usize::from(byte == b'e' && matches!(last, b';' | b'}'));
+                if is_in_word(byte) {
+                    branches += usize::from(byte == b'e' && ends_a_branch);
+                    while let Some((&next, after)) = rest.split_first()
+                        && is_in_word(next)
+                    {
+                        rest = after;
+                    }
+                }
                 tokens += 1;
-                if let Some(level) = open.last_mut() {
-                    *level += 1;
+                level += 1;
+                if tokens > LONGEST_CHAIN || branches > LONGEST_CHAIN {
+                    return true;
                 }
             }
         }
-        if !byte.is_ascii_whitespace() || is_word(last) {
-            last = byte;
-        }
-        if open.len() > DEEPEST || tokens > LONGEST_CHAIN || branches > LONGEST_CHAIN {
-            return true;
-        }
+        ends_a_branch = matches!(byte, b';' | b'}');
     }
     false
 }

@@ -1,5 +1,7 @@
 pub(crate) mod every;
+mod tags;
 
+use self::tags::{Inside, Tags};
 use crate::lang::{CommentStyle, Lang};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,6 +68,7 @@ struct Syntax {
     literals: Literals,
     escapes_outside_strings: bool,
     javascript: bool,
+    tags: Tags,
 }
 
 #[derive(Debug, Default, Clone)]
@@ -136,6 +139,7 @@ const CLIKE: Syntax = Syntax {
     literals: Literals::Quoted,
     escapes_outside_strings: true,
     javascript: false,
+    tags: Tags::Ignored,
 };
 
 const SCRIPT: Syntax = Syntax {
@@ -180,6 +184,7 @@ pub(crate) fn lex(text: &str, lang: Lang) -> Lexed {
                 literals: Literals::Python,
                 escapes_outside_strings: false,
                 javascript: false,
+                tags: Tags::Ignored,
             },
         ),
         CommentStyle::Markup => Lexed {
@@ -311,7 +316,8 @@ fn scan(text: &str, syntax: Syntax) -> Lexed {
             .filter_map(|marker| marker.bytes().next())
             .chain(syntax.quotes.iter().copied())
             .chain(openers.iter().copied())
-            .chain(b"\\\"'`{}".iter().copied()),
+            .chain(b"\\\"'`{}".iter().copied())
+            .chain(syntax.tags.are_read().then_some(b'<')),
     );
     let mut lexer = Lexer {
         marks,
@@ -321,11 +327,14 @@ fn scan(text: &str, syntax: Syntax) -> Lexed {
         found: Lexed::default(),
         last: None,
         braces: Vec::new(),
+        elements: Vec::new(),
         unclosed_regex: None,
     };
     lexer.code();
     #[cfg(test)]
-    before::compare(text, syntax, &lexer.found);
+    if syntax.tags == Tags::Ignored {
+        before::compare(text, syntax, &lexer.found);
+    }
     lexer.found
 }
 
@@ -336,7 +345,8 @@ struct Lexer<'a> {
     syntax: Syntax,
     found: Lexed,
     last: Option<usize>,
-    braces: Vec<usize>,
+    braces: Vec<(Inside, usize)>,
+    elements: Vec<Option<(usize, usize)>>,
     unclosed_regex: Option<Unclosed>,
 }
 
@@ -354,6 +364,9 @@ impl Lexer<'_> {
         loop {
             i = self.marks.next(bytes, i, &mut self.last);
             let Some(&byte) = bytes.get(i) else { break };
+            if self.found.is_doubtful && syntax.tags != Tags::Ignored {
+                return;
+            }
             if syntax.escapes_outside_strings && byte == b'\\' {
                 self.found.needs_parser = true;
                 self.last = Some(i);
@@ -378,13 +391,16 @@ impl Lexer<'_> {
             }
             if syntax.javascript && byte == b'/' && starts_regex(bytes, i, self.last) {
                 self.found.needs_parser = true;
-                i = self.string(i, skip_regex(bytes, i));
+                let end = skip_regex(bytes, i);
+                self.doubt_regex(i, end);
+                i = self.string(i, end);
                 continue;
             }
             if syntax.javascript
                 && byte == b'/'
                 && !self.found.is_doubtful
                 && may_hide_a_quote(bytes, i)
+                && !self.is_behind_a_value(i)
             {
                 self.found.is_doubtful = true;
             }
@@ -395,19 +411,26 @@ impl Lexer<'_> {
                     || (syntax.literals == Literals::Cpp && is_encoding_before(bytes, i))
                 {
                     let multiline = byte == b'`' || (byte == b'"' && rust);
-                    i = self.string(i, skip_quoted(bytes, i, byte, multiline));
+                    let end = skip_quoted(bytes, i, byte, multiline);
+                    self.doubt_string(i, end);
+                    i = self.string(i, end);
                     continue;
                 }
                 self.last = Some(i);
                 i += 1;
                 continue;
             }
-            if let Some(depth) = self.braces.last_mut() {
+            if let Some(next) = self.element(i) {
+                i = next;
+                continue;
+            }
+            if let Some((inside, depth)) = self.braces.last_mut() {
                 match byte {
                     b'{' => *depth += 1,
                     b'}' if *depth == 0 => {
+                        let inside = *inside;
                         _ = self.braces.pop();
-                        i = self.template(i);
+                        i = self.leave_braces(inside, i);
                         continue;
                     }
                     b'}' => *depth -= 1,
@@ -415,9 +438,7 @@ impl Lexer<'_> {
                 }
             }
             if let Some(end) = self.comment(i) {
-                self.found.is_doubtful |= self.is_left_open(i, end);
-                self.found.comments.push(make(self.text, i, end));
-                i = end;
+                i = self.keep(i, end);
                 continue;
             }
             self.found.needs_parser |= byte == b'/';
@@ -426,10 +447,19 @@ impl Lexer<'_> {
             }
             i += 1;
         }
+        self.found.is_doubtful |= !self.elements.is_empty()
+            || self.syntax.tags != Tags::Ignored && !self.braces.is_empty();
         if !self.braces.is_empty() {
             let end = bytes.len();
             self.found.strings.push((end.saturating_sub(1), end));
         }
+    }
+
+    fn keep(&mut self, start: usize, end: usize) -> usize {
+        let end = self.line_end(start, end);
+        self.found.is_doubtful |= self.is_left_open(start, end);
+        self.found.comments.push(make(self.text, start, end));
+        end
     }
 
     fn string(&mut self, start: usize, end: usize) -> usize {
@@ -475,7 +505,7 @@ impl Lexer<'_> {
                 b'\\' => i += 2,
                 b'`' => return self.string(segment, i + 1),
                 b'$' if self.bytes.get(i + 1) == Some(&b'{') => {
-                    self.braces.push(0);
+                    self.braces.push((Inside::Template, 0));
                     return self.string(segment, i + 2);
                 }
                 _ => i += 1,
