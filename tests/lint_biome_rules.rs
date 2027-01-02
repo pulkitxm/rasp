@@ -180,6 +180,12 @@ fn a_fix_that_can_change_what_code_does_is_only_a_suggestion() {
             "export type { Shop } from \"./shop\";\n",
         ),
         (
+            "useStaticResponseMethods",
+            "a.js",
+            "export const go = () =>\n  new Response(null, { status: 302, headers: { location: \"https://shop.example/\" } });\n",
+            "Response.redirect(\"https://shop.example/\", 302)",
+        ),
+        (
             "useNodeAssertStrict",
             "a.ts",
             "import assert from \"node:assert\";\nassert.equal(1, \"1\");\n",
