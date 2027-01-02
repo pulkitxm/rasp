@@ -617,7 +617,7 @@ fn change_between<L: Language>(
             None
         };
         let Some(shared) = first.filter(|first| Some(*first) == behind) else {
-            return Some(change);
+            return with_cut_comments(text, before, change);
         };
         if !change.text.is_empty() {
             change.text.drain(..shared.len_utf8());
@@ -626,6 +626,42 @@ fn change_between<L: Language>(
         change.start += shared.len_utf8();
         change.end += shared.len_utf8();
     }
+}
+
+fn comment_around<L: Language>(root: &SyntaxNode<L>, at: usize) -> Option<(usize, usize)> {
+    let at = TextSize::from(u32::try_from(at).ok()?);
+    root.token_at_offset(at)
+        .flat_map(|token| {
+            token
+                .leading_trivia()
+                .pieces()
+                .chain(token.trailing_trivia().pieces())
+        })
+        .filter(SyntaxTriviaPiece::is_comments)
+        .map(|piece| piece.text_range())
+        .find(|range| range.start() < at && at < range.end())
+        .map(|range| (range.start().into(), range.end().into()))
+}
+
+fn with_cut_comments<L: Language>(
+    text: &str,
+    root: &SyntaxNode<L>,
+    mut change: Change,
+) -> Option<Change> {
+    let first = comment_around(root, change.start);
+    let last = comment_around(root, change.end);
+    if first == last {
+        return Some(change);
+    }
+    if let Some((start, _)) = first {
+        change.text.insert_str(0, text.get(start..change.start)?);
+        change.start = start;
+    }
+    if let Some((_, end)) = last {
+        change.text.push_str(text.get(change.end..end)?);
+        change.end = end;
+    }
+    Some(change)
 }
 
 #[cfg(test)]
