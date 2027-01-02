@@ -31,3 +31,8 @@ Each repair has a test that fails with the program from before it.
 - Most new findings are those of scripts without an extension. In 12 projects with 495 such shell scripts rasp reports 2063 findings and ShellCheck 0.12.0 the same 2063.
 - microsoft/mssql-docker: two `#!/bin/sh` scripts with `&>` are named by `rasp fmt --check`; `&>` is no part of sh, so this is right. pyenv/pyenv: python-build reads its own lines and is left alone on purpose. github-linguist/linguist: samples in Python 2.
 - The new findings of repeated keys in JSON in jasontaylordev/CleanArchitecture and discourse/discourse were looked up and are right.
+
+## Proof
+
+- `scripts/bench.py count` against the base, both built as in CI: between -0.1% and +1.0% for all 31 commands (watch +1.0%, deadcode js +0.3%), size -0.0%.
+- `cargo fmt --all --check` and `cargo clippy --all-targets -- -D warnings`: ok.
