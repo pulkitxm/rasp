@@ -105,6 +105,29 @@ fn at(text: &str, path: &[&str]) -> Option<toml::Value> {
     Some(current)
 }
 
+fn already_there(existing: Option<&str>, path: &[&str], beside: &[&str]) -> toml::Table {
+    let mut known = existing
+        .and_then(|text| at(text, path))
+        .and_then(|known| known.as_table().cloned())
+        .unwrap_or_default();
+    known.retain(|key, _| !beside.contains(&key));
+    known
+}
+
+#[cfg(feature = "js")]
+fn without_extra(mut known: toml::Table, moved: &toml::Table) -> toml::Table {
+    let wanted = moved.get("rules").and_then(toml::Value::as_table);
+    if let Some(rules) = known.get_mut("rules").and_then(toml::Value::as_table_mut) {
+        rules.retain(|rule, level| {
+            level.as_str() != Some("off") || wanted.is_some_and(|wanted| wanted.contains_key(rule))
+        });
+        if rules.is_empty() && wanted.is_none() {
+            drop(known.remove("rules"));
+        }
+    }
+    known
+}
+
 fn written(existing: Option<&str>, path: &[&str], table: toml::Table) -> Result<String> {
     let nested = path.iter().rev().fold(table, |table, key| {
         toml::Table::from_iter([((*key).to_owned(), toml::Value::Table(table))])
@@ -212,12 +235,11 @@ fn one(
     let shown = files.shown(&config);
     let place = path.join(".");
     let existing = files.read(&config)?;
-    let mut known = existing
-        .as_deref()
-        .and_then(|text| at(text, path))
-        .and_then(|known| known.as_table().cloned())
-        .unwrap_or_default();
-    known.retain(|key, _| !beside.contains(&key));
+    let mut known = already_there(existing.as_deref(), path, beside);
+    #[cfg(feature = "js")]
+    if matches!(proof, Proof::Biome) {
+        known = without_extra(known, &table);
+    }
     let is_there = !known.is_empty();
     if is_there && known != table {
         source.imported.clear();

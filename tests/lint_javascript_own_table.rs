@@ -947,3 +947,30 @@ fn options_of_biome_that_rasp_lint_refuses_leave_no_broken_config() {
     let (code, out) = repo.run(&["lint"]);
     assert_eq!(code, 0, "{out}");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_second_run_deletes_the_biome_config_that_the_first_one_moved() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let biome = "{ \"linter\": { \"rules\": { \"preset\": \"none\", \"a11y\": { \"useAltText\": \"error\" } } },\n  \"assist\": { \"enabled\": false }, \"formatter\": { \"enabled\": false } }\n";
+    let repo = Repo::new(&[
+        ("biome.json", biome),
+        ("package.json", "{ \"name\": \"shop\" }\n"),
+        ("a.jsx", "export const A = () => <a href=\"#\">top</a>;\n"),
+        (".gitignore", "node_modules\n"),
+        (
+            "node_modules/.bin/biome",
+            "#!/bin/sh\necho '{ \"diagnostics\": [] }'\n",
+        ),
+    ]);
+    let program = repo.root.join("node_modules/.bin/biome");
+    std::fs::set_permissions(program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let (code, out) = repo.run(&["config", "migrate"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("turned off jsx-a11y/anchor-is-valid"), "{out}");
+    assert!(out.contains("rerun with --remove-sources"), "{out}");
+    let (code, out) = repo.run(&["config", "migrate", "--remove-sources"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(!repo.exists("biome.json"), "{out}");
+}
