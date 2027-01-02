@@ -22,6 +22,24 @@ Each test was run on the unpatched base first and failed there, unless the table
 
 Everything else of the 44 commits of `origin/release-0.1.11` is in the base: 19 as the same patch, the others by content. lychee settings, a rasp.toml that is a broken link, and the exclusions of Black were there already. Different on purpose: a formatter step counts only the configs that are named, not every config beside the project.
 
+## Faults of the base that its own checks show
+
+| Check that fails on 8274f3c7                                                               | Why                                                          | Repaired in                                                                           |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| Lint job (`cargo clippy --workspace --all-targets`)                                        | `format!` collected into a string in `tests/pipeline_far.rs` | the commit "Join the imports of a test without format in collect"                     |
+| `html_and_json_rules a_comment_and_a_reference_in_the_style_of_a_drawing_are_those_of_xml` | the test named the wrong column                              | 033656e2                                                                              |
+| `signals_heard every_test_program_that_sends_a_signal_can_do_so_in_the_background`         | `config_migrate` sends INT without `signals::are_heard()`    | the commit "Let the stopped move of config migrate hear its signal in the background" |
+| Job "No command gets slower"                                                               | see below                                                    |                                                                                       |
+
+### Why commands got slower
+
+| Cause, found with callgrind                                                                                                                                                                          | Commands                                          | Repair                                                                                 |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `careful::parts` of rasp-ruff parses every Python file once more to compare names between marks such as `# [START tea]`, without a look whether the file has a mark (c736cef1 and the two before it) | python lint cold, lint cold, lint, watch          | only a file with a mark and an import to move is parsed                                |
+| The key of lychee now has five config names for each folder above a file, and each went into a tree that compares paths part by part: 1.7 of the 2.3 million instructions that a warm lint has more  | lint warm, lint cold, lint                        | the tree compares bytes                                                                |
+| Every task walks its folder again and looks for manifests and for files that choose a SQL dialect in all names                                                                                       | plan, run warm, watch                             | tasks that are keyed in a row share the list, until a task starts, runs beside or ends |
+| Every list in rasp.toml is compared with all names of tables, by splitting each name                                                                                                                 | every command in a project with a large rasp.toml | only names below the same top table are compared                                       |
+
 ## The numbers of the checks
 
 Full suite, first hour: 7,020 of 12,725 tests, then the limit of 60 minutes that nextest has in its profile ended it. The other 5,741 run now.
