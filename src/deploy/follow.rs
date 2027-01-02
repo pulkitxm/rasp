@@ -2,14 +2,14 @@ use std::ffi::OsString;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, ExitStatus, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
 
 use super::config::ANY_BRANCH;
 use super::record::Book;
 use super::repo::{Repo, git, told};
-use crate::child::{Leftover, Session};
+use crate::child::{Leftover, Session, Waiting};
 use crate::pipeline::{self, Loaded, exec};
 use crate::style::{visible, visible_lines};
 
@@ -65,7 +65,7 @@ fn wait(command: Command, limit: Option<Duration>) -> Result<Option<ExitStatus>>
     let is_own = own.is_some() || cfg!(windows);
     let mut command = own.unwrap_or(command);
     let mut child = Session::start(command.stdin(Stdio::null()), is_own)?;
-    let started = Instant::now();
+    let mut started = Waiting::new();
     loop {
         if let Some(status) = child.try_wait()? {
             child.leave();
@@ -75,7 +75,7 @@ fn wait(command: Command, limit: Option<Duration>) -> Result<Option<ExitStatus>>
             _ = child.end();
             return Ok(None);
         }
-        std::thread::sleep(LOOK_EVERY);
+        started.sleep(LOOK_EVERY);
     }
 }
 

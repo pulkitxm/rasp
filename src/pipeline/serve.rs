@@ -1,12 +1,12 @@
 use std::io::Read as _;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
 
 use super::graph::Node;
-use crate::child::Session;
+use crate::child::{Session, Waiting};
 use crate::deploy::check;
 
 const LONGEST_START: Duration = Duration::from_secs(120);
@@ -103,7 +103,7 @@ impl Servers {
             session: Some(session),
             log,
         };
-        let started = Instant::now();
+        let mut started = Waiting::new();
         loop {
             if let Some(code) = server.ended() {
                 std::thread::sleep(ASK_EVERY);
@@ -120,7 +120,7 @@ impl Servers {
                 );
                 return Ok((Some(1), with_reason(server.text(), &reason)));
             }
-            std::thread::sleep(ASK_EVERY);
+            started.sleep(ASK_EVERY);
         }
         self.0
             .lock()
