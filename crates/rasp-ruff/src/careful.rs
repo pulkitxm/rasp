@@ -30,6 +30,16 @@ const SETATTR_WITH_A_CONSTANT: &str = "B010";
 const UNNECESSARY_PASS: &str = "PIE790";
 const IMPORT_FROM_PARENT: &str = "PLR0402";
 
+const MOVES_AN_IMPORT: [(&str, Rule); 6] = [
+    ("F811", Rule::RedefinedWhileUnused),
+    ("ICN001", Rule::UnconventionalImportAlias),
+    ("TC001", Rule::TypingOnlyFirstPartyImport),
+    ("TC002", Rule::TypingOnlyThirdPartyImport),
+    ("TC003", Rule::TypingOnlyStandardLibraryImport),
+    ("UP029", Rule::UnnecessaryBuiltinImport),
+];
+const TYPE_CHECKING: &str = "TYPE_CHECKING";
+
 type IsRisky = fn(&Path, &str, &[Diagnostic]) -> bool;
 
 const RISKY: [(&str, IsRisky); 8] = [
@@ -497,8 +507,35 @@ pub(crate) fn mark(
     }
 }
 
+struct Import {
+    bound: String,
+    from: String,
+    is_for_types: bool,
+}
+
 #[derive(Default)]
-struct Imported(Vec<(String, String)>);
+struct Imported {
+    found: Vec<Import>,
+    is_for_types: bool,
+}
+
+impl Imported {
+    fn add(&mut self, bound: String, from: String) {
+        self.found.push(Import {
+            bound,
+            from,
+            is_for_types: self.is_for_types,
+        });
+    }
+}
+
+fn holds_only_for_types(test: &Expr) -> bool {
+    match test {
+        Expr::Name(name) => name.id.as_str() == TYPE_CHECKING,
+        Expr::Attribute(attribute) => attribute.attr.as_str() == TYPE_CHECKING,
+        _ => false,
+    }
+}
 
 impl<'a> Visitor<'a> for Imported {
     fn visit_stmt(&mut self, statement: &'a Stmt) {
@@ -510,7 +547,7 @@ impl<'a> Visitor<'a> for Imported {
                         let first = alias.name.split('.').next();
                         first.map(str::to_owned)
                     }) {
-                        self.0.push((bound, alias.name.to_string()));
+                        self.add(bound, alias.name.to_string());
                     }
                 }
             }
@@ -520,10 +557,16 @@ impl<'a> Visitor<'a> for Imported {
                 let dot = if module.is_empty() { "" } else { "." };
                 for alias in &import.names {
                     let bound = alias.asname.as_ref().unwrap_or(&alias.name);
-                    self.0.push((
-                        bound.to_string(),
-                        format!("{above}{module}{dot}{}", alias.name),
-                    ));
+                    let from = format!("{above}{module}{dot}{}", alias.name);
+                    self.add(bound.to_string(), from);
+                }
+            }
+            Stmt::If(branch) if holds_only_for_types(&branch.test) => {
+                let outside = std::mem::replace(&mut self.is_for_types, true);
+                self.visit_body(&branch.body);
+                self.is_for_types = outside;
+                for clause in &branch.elif_else_clauses {
+                    self.visit_body(&clause.body);
                 }
             }
             Stmt::FunctionDef(_) | Stmt::ClassDef(_) => {}
@@ -532,17 +575,18 @@ impl<'a> Visitor<'a> for Imported {
     }
 }
 
-fn imported(source: &str) -> Vec<(String, String)> {
+fn imported(source: &str) -> Vec<Import> {
     let mut imported = Imported::default();
     if let Ok(module) = ruff_python_parser::parse_module(source) {
         imported.visit_body(&module.syntax().body);
     }
-    imported.0
+    imported.found
 }
 
 struct Needed {
     by: BTreeMap<String, String>,
-    gone: Vec<(String, String)>,
+    gone: Vec<Import>,
+    is_moved: bool,
 }
 
 impl Needed {
@@ -552,8 +596,12 @@ impl Needed {
         }
         let left = imported(after.source_code());
         let mut gone = imported(before.source_code());
-        gone.retain(|(bound, _)| !left.iter().any(|(other, _)| other == bound));
-        let names: Vec<&str> = gone.iter().map(|(bound, _)| bound.as_str()).collect();
+        gone.retain(|import| {
+            !left.iter().any(|other| {
+                other.bound == import.bound && (import.is_for_types || !other.is_for_types)
+            })
+        });
+        let names: Vec<&str> = gone.iter().map(|import| import.bound.as_str()).collect();
         if names.is_empty() {
             return None;
         }
@@ -561,12 +609,22 @@ impl Needed {
             .into_iter()
             .map(|(name, importer)| (name.to_owned(), importer))
             .collect();
-        gone.retain(|(bound, _)| by.contains_key(bound));
-        (!by.is_empty()).then_some(Self { by, gone })
+        gone.retain(|import| by.contains_key(&import.bound));
+        (!by.is_empty()).then_some(Self {
+            by,
+            gone,
+            is_moved: false,
+        })
+    }
+
+    fn add_moved(&mut self, other: Self) {
+        self.is_moved = true;
+        self.by.extend(other.by);
+        self.gone.extend(other.gone);
     }
 
     fn keeps_every_import(&self) -> bool {
-        self.gone.iter().any(|(_, from)| from.starts_with('.'))
+        self.gone.iter().any(|import| import.from.starts_with('.'))
     }
 
     fn without_their_fixes(&self, settings: &LinterSettings) -> LinterSettings {
@@ -575,7 +633,7 @@ impl Needed {
             settings.rules.disable(Rule::UnusedImport);
         } else {
             let allowed = &mut settings.pyflakes.allowed_unused_imports;
-            allowed.extend(self.gone.iter().map(|(_, from)| from.clone()));
+            allowed.extend(self.gone.iter().map(|import| import.from.clone()));
         }
         settings
     }
@@ -583,18 +641,20 @@ impl Needed {
     fn explain(&self, found: &mut [Diagnostic]) {
         for diagnostic in found {
             let code = diagnostic.secondary_code().map(SecondaryCode::as_str);
-            if code != Some(UNUSED_IMPORT) || diagnostic.fix().is_none() {
+            let moves = self.is_moved && MOVES_AN_IMPORT.iter().any(|(rule, _)| code == Some(rule));
+            if !moves && code != Some(UNUSED_IMPORT) || diagnostic.fix().is_none() {
                 continue;
             }
             let said = diagnostic.concise_message().to_string();
             let import = said.split('`').nth(1).unwrap_or_default();
             let import = import.split(" as ").next().unwrap_or_default();
-            let named = self.gone.iter().find(|(_, from)| from == import);
-            let reason = match named.and_then(|(name, _)| self.by.get_key_value(name)) {
+            let mut named = self.gone.iter();
+            let named = named.find(|gone| gone.from == import || moves && gone.bound == import);
+            let reason = match named.and_then(|gone| self.by.get_key_value(&gone.bound)) {
                 Some((name, importer)) => {
                     format!("kept: {importer} `{name}` from this file")
                 }
-                None if self.keeps_every_import() => {
+                None if moves || self.keeps_every_import() => {
                     "not fixed: other files need imports beside it".to_owned()
                 }
                 None => continue,
@@ -606,11 +666,12 @@ impl Needed {
     }
 }
 
-fn removes_imports(fixed: &FixerResult<'_>) -> bool {
-    fixed
-        .fixed
-        .iter()
-        .any(|(_, code, count)| count > 0 && code.map(SecondaryCode::as_str) == Some(UNUSED_IMPORT))
+fn may_take_imports_away(fixed: &FixerResult<'_>) -> bool {
+    fixed.fixed.iter().any(|(_, code, count)| {
+        let code = code.map(SecondaryCode::as_str);
+        let moves = MOVES_AN_IMPORT.iter().any(|(rule, _)| code == Some(rule));
+        count > 0 && (moves || code == Some(UNUSED_IMPORT))
+    })
 }
 
 pub(crate) fn lint_fix<'a>(
@@ -634,13 +695,21 @@ pub(crate) fn lint_fix<'a>(
         )
     };
     let fixed = fix(settings)?;
-    if !is_careful() || !removes_imports(&fixed) {
+    if !is_careful() || !may_take_imports_away(&fixed) {
         return Ok(fixed);
     }
-    let Some(needed) = Needed::of(path, source, &fixed.transformed) else {
+    let Some(mut needed) = Needed::of(path, source, &fixed.transformed) else {
         return Ok(fixed);
     };
-    let mut fixed = fix(&needed.without_their_fixes(settings))?;
+    let mut careful = needed.without_their_fixes(settings);
+    let mut fixed = fix(&careful)?;
+    if let Some(moved) = Needed::of(path, source, &fixed.transformed) {
+        for (_, rule) in MOVES_AN_IMPORT {
+            careful.rules.disable(rule);
+        }
+        needed.add_moved(moved);
+        fixed = fix(&careful)?;
+    }
     fixed.result = ruff_linter::linter::lint_only(
         path,
         package,
