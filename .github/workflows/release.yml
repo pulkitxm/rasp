@@ -95,7 +95,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: scripts/package.sh "$TAG" dist
+          PACKAGES_GPG_KEY: ${{ secrets.PACKAGES_GPG_KEY }}
+          APK_RSA_KEY: ${{ secrets.APK_RSA_KEY }}
+        run: |
+          test -n "$PACKAGES_GPG_KEY"
+          test -n "$APK_RSA_KEY"
+          umask 077
+          export RASP_GPG_KEY_FILE="$RUNNER_TEMP/gpg.asc" RASP_APK_KEY_FILE="$RUNNER_TEMP/apk.rsa"
+          printf '%s\n' "$PACKAGES_GPG_KEY" > "$RASP_GPG_KEY_FILE"
+          printf '%s\n' "$APK_RSA_KEY" > "$RASP_APK_KEY_FILE"
+          umask 022
+          scripts/package.sh "$TAG" dist
       - name: Install the Debian package
         run: |
           sudo dpkg -i dist/rasp-x86_64.deb
