@@ -210,7 +210,7 @@ impl Known {
         if HERE.contains(&name) {
             return Some(".".to_owned());
         }
-        if INSTALLED.contains(&first) {
+        if INSTALLED.contains(&first) || INSTALLED.contains(&last_name(name)) {
             return Some("node_modules".to_owned());
         }
         self.values.get(name).cloned()
