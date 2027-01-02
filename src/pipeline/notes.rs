@@ -154,16 +154,16 @@ impl Seal {
             hasher.update(part.len().to_le_bytes());
             hasher.update(part);
         }
-        let [a, b, c, d, e, f, g, h, ..] = <[u8; 32]>::from(hasher.finalize());
-        u64::from_le_bytes([a, b, c, d, e, f, g, h])
+        let digest = hasher.finalize();
+        digest.first_chunk().copied().map_or(0, u64::from_le_bytes)
     }
 }
 
 #[derive(Debug, Clone)]
 pub(super) enum Source {
     Content(Arc<Content>),
-    Read(Arc<Vec<(String, String)>>),
-    Names(Arc<Vec<String>>),
+    Read(Arc<[(String, String)]>),
+    Names(Arc<[String]>),
     Settings(Arc<Texts>),
 }
 
@@ -569,7 +569,7 @@ impl Store {
     #[cfg(test)]
     fn sealed_with(cache: &Cache, key: &str) -> Self {
         let store = Self::new(cache);
-        _ = store
+        store
             .seal
             .set(Seal::of(&short(key.as_bytes()).repeat(4)).map(Arc::new))
             .unwrap();
@@ -755,6 +755,9 @@ impl Store {
             let mut changes = between(before, notes.of(*part).unwrap_or(&none), sees);
             if part.is_of_variables() {
                 changes.retain_mut(|(name, change)| {
+                    if *change == Change::Changed {
+                        return true;
+                    }
                     let ends = [&last.parts, &notes.parts].map(|parts| variable_in(parts, name));
                     let [Some(before), Some(now)] = ends else {
                         return true;
@@ -785,8 +788,8 @@ impl Store {
         let places: BTreeSet<(Part, &str)> = before.keys().chain(now.keys()).copied().collect();
         for place in places {
             let (part, folder) = place;
-            let list = now.get(&place).copied();
-            let changes = self.changes(part, before.get(&place).copied(), list, seal, sees);
+            let ends = (before.get(&place).copied(), now.get(&place).copied());
+            let changes = self.changes(part, ends, seal, sees);
             all.extend(changes.into_iter().map(|(name, change)| Difference {
                 part,
                 folder: folder.to_owned(),
@@ -804,8 +807,7 @@ impl Store {
     fn changes(
         &self,
         part: Part,
-        before: Option<&str>,
-        now: Option<&List>,
+        (before, now): (Option<&str>, Option<&List>),
         seal: Option<&Seal>,
         sees: Sees,
     ) -> Vec<(String, Change)> {
@@ -843,7 +845,8 @@ impl Store {
         let usual = std::fs::read_to_string(&stamp).ok();
         let usual: Option<usize> = usual.and_then(|text| text.trim().parse().ok());
         let is_due = crate::cache::older_than(&stamp, TIDY_EVERY);
-        let is_fine = usual.is_some_and(|usual| count / 2 <= usual.saturating_add(SPARE_LISTS));
+        let is_fine =
+            usual.is_some_and(|usual| count <= usual.saturating_add(SPARE_LISTS).saturating_mul(2));
         if is_fine && !is_due {
             return;
         }
@@ -907,6 +910,13 @@ fn read_last(path: &Path) -> Option<LastRun> {
 }
 
 impl LastRun {
+    pub(super) fn began_before(&self, path: &Path) -> bool {
+        let found = std::fs::symlink_metadata(path).ok();
+        found
+            .and_then(|found| changed_at(&found))
+            .is_some_and(|changed| changed >= u128::from(self.at))
+    }
+
     pub(super) fn began_after(&self, path: &Path) -> bool {
         let Ok(found) = std::fs::symlink_metadata(path) else {
             return false;
@@ -921,8 +931,9 @@ impl LastRun {
 #[cfg(unix)]
 fn changed_at(found: &std::fs::Metadata) -> Option<u128> {
     use std::os::unix::fs::MetadataExt as _;
-    let seconds = u128::try_from(found.ctime()).ok()?;
-    Some(seconds * 1000 + u128::try_from(found.ctime_nsec()).ok()? / 1_000_000)
+    let seconds = u64::try_from(found.ctime()).ok()?;
+    let rest = u32::try_from(found.ctime_nsec()).ok()?;
+    Some(Duration::new(seconds, rest).as_millis())
 }
 
 #[cfg(not(unix))]
@@ -983,7 +994,7 @@ mod tests {
     fn notes(store: &Store, files: &[(String, String)]) -> Notes {
         let mut notes = store.notes_to_keep(Want::Both);
         let hash = format!("{files:?}");
-        let source = Source::Read(Arc::new(files.to_vec()));
+        let source = Source::Read(files.to_vec().into());
         notes.list(Part::Inputs, ".".to_owned(), &hash, source);
         notes
     }
@@ -1061,13 +1072,20 @@ mod tests {
 
     #[test]
     fn a_digest_needs_the_key_to_be_guessed() {
-        let seal = |key: &str| Seal::of(&key.repeat(32)).unwrap();
-        let (one, other) = (seal("a"), seal("b"));
+        let seal = |key: &str| Seal::of(&key.repeat(4)).unwrap();
+        let (one, other) = (seal("0123456789abcdef"), seal("1123456789abcdef"));
         assert_ne!(one.mark, other.mark);
         assert_ne!(one.digest("CUP", b"tea"), other.digest("CUP", b"tea"));
         assert_ne!(one.digest("CUP", b"tea"), one.digest("POT", b"tea"));
         assert_ne!(one.digest("CUP", b"tea"), one.digest("CU", b"Ptea"));
-        assert!(Seal::of("short").is_none());
+        for bad in [
+            "short",
+            &"0".repeat(64),
+            &"\0".repeat(64),
+            &"kettles!".repeat(8),
+        ] {
+            assert!(Seal::of(bad).is_none(), "{bad}");
+        }
     }
 
     #[test]

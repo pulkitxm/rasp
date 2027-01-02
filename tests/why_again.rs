@@ -437,7 +437,8 @@ fn a_cache_from_another_machine_tells_no_right_guess_from_a_wrong_one() {
     };
     let right = said("hunter2");
     assert_eq!(right, said("hunter3"));
-    assert_eq!(right[0]["text"], "conf/new is new");
+    assert_eq!(right[0]["name"], "conf/new");
+    assert_ne!(right[0]["change"], "changed");
     assert_eq!(right[1]["kind"], "elsewhere");
     assert_eq!(right.as_array().unwrap().len(), 2, "{right:#}");
 }
@@ -946,4 +947,40 @@ fn a_key_that_anybody_can_guess_is_replaced() {
     project.write("src/a.txt", "two\n");
     project.kept("tea");
     assert!(is_fine(), "a link to nothing is still the key");
+}
+
+#[test]
+fn a_passed_variable_that_was_empty_is_named() {
+    let config =
+        "[tasks.tea]\nrun = \"echo a\"\ninputs = [\"a\"]\npass_env = [\"RASP_TEST_CUP\"]\n";
+    let mut project = project(config, &[("a", "a\n")]);
+    project.set("RASP_TEST_CUP", "");
+    project.kept("tea");
+    project.set("RASP_TEST_CUP", "two");
+    let changed = (
+        "the variable RASP_TEST_CUP changed",
+        "`pass_env` of tea in rasp.toml",
+    );
+    assert_eq!(why(&project, "tea"), pairs(&[changed]));
+}
+
+#[test]
+fn a_new_name_is_new_and_a_file_that_was_ignored_counts_now() {
+    let config = "[tasks.tea]\nrun = \"echo a\"\ninputs = [\"src/**\"]\n";
+    let files = [
+        ("src/a", "a\n"),
+        ("src/log", "one\n"),
+        (".gitignore", "log\n"),
+    ];
+    let project = project(config, &files);
+    project.kept("tea");
+    std::fs::rename(project.root().join("src/a"), project.root().join("src/b")).unwrap();
+    let place = "`src/**` in `inputs` of tea in rasp.toml";
+    let renamed = [("src/a is gone", place), ("src/b is new", place)];
+    assert_eq!(why(&project, "tea"), pairs(&renamed));
+    project.kept("tea");
+    project.write("src/log", "two\n");
+    project.write(".gitignore", "other\n");
+    let counted = ("src/log counts now", place);
+    assert_eq!(why(&project, "tea"), pairs(&[counted]));
 }

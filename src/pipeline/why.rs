@@ -32,7 +32,10 @@ const NEVER: &str = "never";
 const MORE: &str = "more";
 const ELSEWHERE: &str = "elsewhere";
 const MOST_REASONS: usize = 50;
-const CHOOSE_FILES: [&str; 6] = ["inputs", "outputs", "args", "cache", "folder", "setup"];
+const CHOOSE_FILES: [&str; 9] = [
+    "inputs", "outputs", "args", "cache", "folder", "cwd", "setup", "exclude", "include",
+];
+const IGNORE_FILES: [&str; 2] = [".gitignore", ".git/info/exclude"];
 const NOT_COMPARED: &str = "an input changed, but rasp cannot say which";
 const REST_NOT_COMPARED: &str = "rasp cannot say what else changed";
 const ANOTHER_KEY: &str = "the last run was on another machine, or its key is gone";
@@ -81,11 +84,16 @@ pub(super) fn is_first(reasons: &[Reason]) -> bool {
     reasons.iter().any(|reason| reason.kind == FIRST)
 }
 
-pub(super) fn say_once(reasons: &mut [Reason], is_said: &mut bool) {
+#[derive(Debug, Default)]
+pub(super) struct Told {
+    elsewhere: bool,
+}
+
+pub(super) fn say_once(reasons: &mut [Reason], told: &mut Told) {
     if let Some(first) = reasons.first_mut()
         && first.kind == ELSEWHERE
     {
-        first.is_expected = std::mem::replace(is_said, true);
+        first.is_expected = std::mem::replace(&mut told.elsewhere, true);
     }
 }
 
@@ -157,10 +165,10 @@ pub(super) struct Question<'a> {
 
 impl Question<'_> {
     pub(super) fn answer(&self, key: Option<&str>, notes: &Notes) -> Vec<Reason> {
-        let mut reasons = match key {
-            Some(key) => self.since_the_last_run(key, notes),
-            None => vec![self.never()],
-        };
+        let mut reasons = key.map_or_else(
+            || vec![self.never()],
+            |key| self.since_the_last_run(key, notes),
+        );
         for reason in &mut reasons {
             reason.hide(self.ring.secrets);
         }
@@ -281,23 +289,42 @@ impl Question<'_> {
         }
     }
 
+    fn may_count_now(&self, found: &[Difference], last: &LastRun) -> bool {
+        let may_choose_files = |found: &Difference| {
+            let mut parts = found.name.split(INSIDE);
+            match found.part {
+                Part::Task => CHOOSE_FILES.contains(&parts.next().unwrap_or_default()),
+                Part::Settings => parts.any(|part| CHOOSE_FILES.contains(&part)),
+                part => part.is_of_files() && found.name.ends_with(IGNORE_FILES[0]),
+            }
+        };
+        found.iter().any(may_choose_files)
+            || self.node.dir.ancestors().any(|folder| {
+                let mut files = IGNORE_FILES.iter().map(|name| folder.join(name));
+                files.any(|file| last.began_before(&file))
+            })
+    }
+
     fn differences(&self, last: &LastRun, notes: &Notes) -> Differences {
         let mut compared = self.ring.loaded.store.differences(last, notes);
         let mut found = std::mem::take(&mut compared.found);
         let root = &self.ring.loaded.root;
-        let changes_what_counts = found
-            .iter()
-            .any(|found| found.part == Part::Task && CHOOSE_FILES.contains(&found.name.as_str()));
+        let may_count_now = self.may_count_now(&found, last);
         for found in &mut found {
             if !found.part.is_of_files() {
                 continue;
             }
             let path = notes::below(root, &found.folder, &found.name);
             let is_there = || path.symlink_metadata().is_ok();
+            let was_there = || match found.part {
+                Part::Inputs | Part::Upstream | Part::Far => may_count_now,
+                Part::Named => true,
+                _ => last.began_after(&path),
+            };
             found.change = match found.change {
                 Change::LeftOut if !is_there() => Change::Gone,
                 Change::Gone if !found.name.is_empty() && is_there() => Change::LeftOut,
-                Change::New if changes_what_counts || last.began_after(&path) => Change::Counted,
+                Change::New if was_there() => Change::Counted,
                 change => change,
             };
         }
