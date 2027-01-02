@@ -1,9 +1,12 @@
 #![cfg(unix)]
 
 use std::fmt::Write as _;
+use std::io::{BufRead as _, BufReader, Write as _};
+use std::net::{TcpListener, TcpStream};
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
 use sha2::Digest as _;
 
@@ -22,6 +25,18 @@ while [ $# -gt 0 ]; do
   shift
 done
 if [ -n "$url" ]; then cp "$RELEASE/${url##*/}" "$output"; fi
+"#;
+const SERVED_CURL: &str = r#"#!/bin/sh
+before=""
+for argument in "$@"; do
+  shift
+  case "$argument" in https://github.com/*) argument="$SERVER/${argument##*/}" ;; esac
+  if [ "$before" = --speed-time ]; then argument=1; fi
+  before="$argument"
+  set -- "$@" "$argument"
+done
+PATH="$REAL_PATH"
+exec curl "$@"
 "#;
 const WORKS: &str = "#!/bin/sh\necho rasp 9.9.9\n";
 
@@ -67,10 +82,11 @@ fn release(dir: &Path, rasp: &str) {
     std::fs::write(folder.join("SHA256SUMS"), format!("{sum}  {}\n", asset())).unwrap();
 }
 
-fn install(dir: &Path, path: &str) -> (Output, String) {
+fn installer(dir: &Path, path: &str) -> Command {
     let temporary = dir.join("tmp");
     std::fs::create_dir_all(&temporary).unwrap();
-    let output = Command::new("/bin/sh")
+    let mut command = Command::new("/bin/sh");
+    _ = command
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("install.sh"))
         .env_clear()
         .env("PATH", path)
@@ -78,9 +94,12 @@ fn install(dir: &Path, path: &str) -> (Output, String) {
         .env("TMPDIR", &temporary)
         .env("SHELL", "/bin/sh")
         .env("RELEASE", dir.join("release"))
-        .env("RASP_VERSION", "9.9.9")
-        .output()
-        .unwrap();
+        .env("RASP_VERSION", "9.9.9");
+    command
+}
+
+fn install(dir: &Path, path: &str) -> (Output, String) {
+    let output = installer(dir, path).output().unwrap();
     let text = format!(
         "{}{}",
         String::from_utf8_lossy(&output.stdout),
@@ -150,4 +169,126 @@ fn a_release_that_does_not_run_replaces_nothing() {
     assert!(text.contains("does not run"), "{text}");
     assert_eq!(std::fs::read_to_string(&old).unwrap(), WORKS);
     assert_eq!(installed(dir.path()), ["rasp"]);
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Answer {
+    NotFound,
+    BusyOnce,
+    Page,
+    Empty,
+    Cut,
+    CutWithoutLength,
+    Stalled,
+    Silent,
+}
+
+fn answer(mut stream: TcpStream, folder: &Path, broken: &str, how: Answer, busy: &mut bool) {
+    let mut request = String::new();
+    let mut reader = BufReader::new(stream.try_clone().unwrap());
+    while reader.read_line(&mut request).is_ok_and(|count| count > 2) {}
+    let name = request.split([' ', '/']).nth(2).unwrap_or_default();
+    let file = std::fs::read(folder.join(name)).unwrap_or_default();
+    let how = (name == broken).then_some(how);
+    let half = &file[..file.len().midpoint(0)];
+    let (status, length, body): (_, _, &[u8]) = match how {
+        Some(Answer::NotFound) => ("404 Not Found", Some(0), b""),
+        Some(Answer::BusyOnce) if !*busy => {
+            *busy = true;
+            ("503 Service Unavailable", Some(0), b"")
+        }
+        Some(Answer::Page) => ("200 OK", None, b"<html>Sign in to this network</html>\n"),
+        Some(Answer::Empty) => ("200 OK", Some(0), b""),
+        Some(Answer::CutWithoutLength) => ("200 OK", None, half),
+        Some(Answer::Cut | Answer::Stalled) => ("200 OK", Some(file.len()), half),
+        Some(Answer::Silent) => ("", None, b""),
+        _ => ("200 OK", Some(file.len()), &file),
+    };
+    if !status.is_empty() {
+        let length = length.map_or(String::new(), |length| {
+            format!("Content-Length: {length}\r\n")
+        });
+        let head = format!("HTTP/1.1 {status}\r\n{length}Connection: close\r\n\r\n");
+        drop(stream.write_all(&[head.as_bytes(), body].concat()));
+    }
+    if matches!(how, Some(Answer::Stalled | Answer::Silent)) {
+        drop(reader.read_line(&mut request));
+    }
+}
+
+fn install_from_a_server(broken: &str, how: Answer) -> (bool, String) {
+    let dir = tempfile::tempdir().unwrap();
+    release(dir.path(), WORKS);
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let server = format!("http://{}", listener.local_addr().unwrap());
+    let (folder, broken) = (dir.path().join("release"), broken.to_owned());
+    drop(std::thread::spawn(move || {
+        let mut busy = false;
+        for stream in listener.incoming() {
+            answer(stream.unwrap(), &folder, &broken, how, &mut busy);
+        }
+    }));
+    let old = dir.path().join("home/.rasp/bin/rasp");
+    std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+    program(&old, "old");
+    let log = dir.path().join("log");
+    let mut child = installer(dir.path(), &path_with(dir.path(), "curl", SERVED_CURL))
+        .env("SERVER", server)
+        .env("REAL_PATH", std::env::var("PATH").unwrap())
+        .stdout(Stdio::null())
+        .stderr(std::fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let started = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        if started.elapsed() > Duration::from_secs(90) {
+            child.kill().unwrap();
+            panic!("{how:?} keeps install.sh waiting");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let text = std::fs::read_to_string(&log).unwrap();
+    let kept = std::fs::read_to_string(&old).unwrap();
+    assert_eq!(kept == "old", !status.success(), "{how:?}: {text}");
+    assert_eq!(installed(dir.path()), ["rasp"], "{how:?}");
+    let left = std::fs::read_dir(dir.path().join("tmp")).unwrap().count();
+    assert_eq!(left, 0, "{how:?} left files in the temporary folder");
+    (status.success(), text)
+}
+
+#[test]
+fn a_broken_download_ends_with_its_reason_and_keeps_the_old_rasp() {
+    let archive = asset();
+    let missing = "rasp: could not download https://github.com/";
+    let mismatch = "rasp: checksum mismatch for ";
+    std::thread::scope(|scope| {
+        for (how, for_sums, for_archive) in [
+            (Answer::NotFound, missing, missing),
+            (Answer::Page, mismatch, mismatch),
+            (Answer::Empty, mismatch, mismatch),
+            (Answer::Cut, missing, missing),
+            (Answer::CutWithoutLength, mismatch, mismatch),
+            (Answer::Stalled, missing, missing),
+            (Answer::Silent, missing, missing),
+        ] {
+            for (file, reason) in [("SHA256SUMS", for_sums), (archive.as_str(), for_archive)] {
+                drop(scope.spawn(move || {
+                    let (success, text) = install_from_a_server(file, how);
+                    assert!(!success, "{file} {how:?}: {text}");
+                    assert!(text.contains(reason), "{file} {how:?}: {text}");
+                }));
+            }
+        }
+    });
+}
+
+#[test]
+fn a_server_that_is_busy_once_is_asked_again() {
+    for file in ["SHA256SUMS", &asset()] {
+        let (success, text) = install_from_a_server(file, Answer::BusyOnce);
+        assert!(success, "{file}: {text}");
+    }
 }

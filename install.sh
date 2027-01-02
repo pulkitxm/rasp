@@ -20,7 +20,8 @@ fetch() {
   tries=3
   while :; do
     code=0
-    curl -fsSL --connect-timeout 20 --retry 3 ${refused:+"$refused"} --retry-max-time 60 "$@" || code=$?
+    curl -fsSL --connect-timeout 20 --speed-limit 1024 --speed-time 30 \
+      --retry 3 ${refused:+"$refused"} --retry-max-time 60 "$@" || code=$?
     tries=$((tries - 1))
     case "$code:$tries" in
       18:[1-9] | 35:[1-9] | 52:[1-9] | 56:[1-9] | 92:[1-9]) sleep 1 ;;
