@@ -63,9 +63,12 @@ fn follows(value: &Value, schema: &Value) -> Result<(), String> {
             return Err(format!("{value} has no {key}"));
         }
     }
-    for (key, inner) in schema["properties"].as_object().into_iter().flatten() {
-        if let Some(found) = value.get(key) {
-            follows(found, inner)?;
+    if let Some((described, found)) = schema["properties"].as_object().zip(value.as_object()) {
+        for (key, inner) in found {
+            let Some(schema) = described.get(key) else {
+                return Err(format!("the schema does not describe `{key}` of {value}"));
+            };
+            follows(inner, schema)?;
         }
     }
     if let Some(items) = schema.get("items") {
@@ -342,5 +345,40 @@ fn explain_knows_every_id_that_a_tool_answers_with() {
         if let Err(problem) = follows(content, schema) {
             panic!("{id}: {problem}");
         }
+    }
+}
+
+#[test]
+fn a_fix_that_no_tool_applies_is_named_and_described() {
+    let project = project(&[("a.py", b"def f(a=[]):\n    return a == None\n")]);
+    std::fs::write(
+        project.path().join("ruff.toml"),
+        "[lint]\nselect = [\"E711\"]\n",
+    )
+    .unwrap();
+    let answers = answers(project.path(), &[("lint", json!({ "fix": true }))]);
+    let tools = answers[0]["result"]["tools"].as_array().unwrap();
+    let schema = &tools.iter().find(|tool| tool["name"] == "lint").unwrap()["outputSchema"];
+    let content = &answers[1]["result"]["structuredContent"];
+    assert_eq!(content["diagnostics"][0]["unsafe_fix"], true, "{content}");
+    if let Err(problem) = follows(content, schema) {
+        panic!("{problem}");
+    }
+}
+
+#[test]
+fn a_wrong_list_is_answered_with_an_example_that_fits_the_tool() {
+    let project = project(&[("a.js", b"export const a = 1;\n")]);
+    let calls = [
+        ("ci", json!({ "jobs": "test" })),
+        ("i18n_check", json!({ "locales": "fr" })),
+    ];
+    let answers = answers(project.path(), &calls);
+    for (answer, example) in answers[1..]
+        .iter()
+        .zip(["{\"jobs\": [\"test\"]}", "{\"locales\": [\"fr\"]}"])
+    {
+        let told = answer["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(told.contains(example), "{told}");
     }
 }
