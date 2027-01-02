@@ -365,6 +365,72 @@ fn a_script_that_another_script_starts_counts() {
 }
 
 #[test]
+fn a_program_on_the_path_that_the_task_sets_counts() {
+    let project = Project::new(
+        "[tasks.tea]\nrun = \"brew\"\ninputs = [\"src/**\"]\nenv = { PATH = \"tools:/usr/bin:/bin\" }\n",
+    );
+    project.write("src/a", "a\n");
+    project.write("tools/brew", "#!/bin/sh\necho green\n");
+    executable(&project, "tools/brew");
+    counts(&project, "a program on the path of the task", &[], || {
+        project.write("tools/brew", "#!/bin/sh\necho black\n");
+    });
+}
+
+#[test]
+fn a_file_above_the_folder_of_the_task_that_chooses_its_tools_counts() {
+    let mut wrong = Vec::new();
+    for (program, file) in [
+        ("cargo", "rust-toolchain.toml"),
+        ("cargo", ".cargo/config.toml"),
+        ("node", ".nvmrc"),
+        ("python3", ".python-version"),
+        ("node", ".tool-versions"),
+    ] {
+        let project = Project::new(&format!(
+            "[tasks.tea]\nrun = \"{program} tea\"\ncwd = \"app\"\ncache = true\n"
+        ));
+        project.program(program, "echo tea\n");
+        project.write("app/a", "a\n");
+        project.write(file, "1\n");
+        drop(set(&project, &[]));
+        assert!(is_cached(&set(&project, &[])), "{file}");
+        project.write(file, "2\n");
+        if is_cached(&set(&project, &[])) {
+            wrong.push(file);
+        }
+    }
+    assert_eq!(wrong, Vec::<&str>::new(), "these give a wrong cached");
+}
+
+#[test]
+fn a_file_above_the_repository_that_chooses_a_tool_counts() {
+    let project = task("node tea");
+    project.program("node", "echo tea\n");
+    counts(&project, ".nvmrc above the repository", &[], || {
+        std::fs::write(project.beside(".nvmrc"), "20\n").unwrap();
+    });
+}
+
+#[test]
+fn the_settings_of_cargo_at_home_count() {
+    let project = task("cargo tea");
+    project.program("cargo", "echo tea\n");
+    let home = project.beside("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let home = home.to_string_lossy().into_owned();
+    counts(
+        &project,
+        "the settings at home",
+        &[("CARGO_HOME", home.as_str())],
+        || {
+            let text = "[build]\nrustflags = [\"-Ctarget-cpu=native\"]\n";
+            std::fs::write(project.beside("home/config.toml"), text).unwrap();
+        },
+    );
+}
+
+#[test]
 fn a_step_runs_again_when_a_config_at_home_that_its_tool_reads_changes() {
     let mut wrong = Vec::new();
     for (step, file, text, name, config) in [

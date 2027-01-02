@@ -10,6 +10,8 @@ use twox_hash::XxHash3_128;
 use super::Loaded;
 use super::cache::{Cache, Content, Kept, Reads};
 use super::called;
+use super::chosen;
+use super::config::Shell;
 use super::graph::Node;
 use super::programs::{self, Names};
 use super::repository::{self, Asked};
@@ -432,6 +434,14 @@ fn add_variables(all: &mut Vec<u8>, node: &Node, named: &[Arc<Named>], tools: &p
     }
 }
 
+const fn shell_of(node: &Node) -> &'static str {
+    match node.spec.shell {
+        None | Some(Shell::Sh) => "sh",
+        Some(Shell::Bash) => "bash",
+        Some(Shell::Pwsh) => "pwsh",
+    }
+}
+
 fn add_called_file(programs: &mut Names, dir: &Path, name: &str) {
     let text = std::fs::read(dir.join(name)).ok();
     if let Some(text) = text.filter(|text| !is_binary(text)) {
@@ -515,12 +525,17 @@ pub(super) fn fingerprint(
         .filter(|named| !named.is_empty())
         .collect();
     let mut programs = programs_of(node, &named);
+    _ = programs.insert(shell_of(node).to_owned());
     let mut tools = programs::tools(&loaded.around, programs.clone());
     if tools.contains_key("node") {
         add_scripts_of_packages(&mut programs, node, &loaded.root);
-        tools = programs::tools(&loaded.around, programs);
+        tools = programs::tools(&loaded.around, programs.clone());
     }
     let mut all = Vec::new();
+    for part in [std::env::consts::OS, std::env::consts::ARCH] {
+        all.extend(part.as_bytes());
+        all.push(0);
+    }
     add_variables(&mut all, node, &named, &tools);
     for called in &called {
         called.add_to(&mut all);
@@ -531,6 +546,8 @@ pub(super) fn fingerprint(
         asked.add(named.asked);
     }
     all.extend(repository::state(&node.dir, asked, run));
+    chosen::add_settings(&loaded.around, node, &tools, &mut all);
+    chosen::add_programs_of_the_task(&loaded.around, node, &programs, &mut all);
     for tool in tools.values() {
         all.extend(&tool.seen);
     }
