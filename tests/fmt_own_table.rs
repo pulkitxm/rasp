@@ -103,6 +103,23 @@ fn the_style_of_biome_needs_no_biome_json() {
 }
 
 #[test]
+fn turning_on_a_language_that_biome_leaves_alone_keeps_the_prettier_config() {
+    let text = format!("-  {}\n", "word ".repeat(30));
+    let after = |config: &str| {
+        let files = [
+            ("rasp.toml", config),
+            (".prettierrc", "proseWrap: always\n"),
+            ("a.md", &text),
+        ];
+        formatted(&files, "a.md")
+    };
+    let alone = after("[fmt]\nstyle = \"biome\"\n");
+    assert!(alone.lines().count() > 1, "{alone}");
+    let config = "[fmt]\nstyle = \"biome\"\n\n[fmt.markdown]\nenabled = true\n";
+    assert_eq!(after(config), alone);
+}
+
+#[test]
 fn a_file_can_be_left_out_by_language_by_glob_and_by_size() {
     let config = "[fmt]\nexclude = [\"dist/\", \"*.gen.js\", \"!kept.gen.js\"]\n\n[fmt.css]\nenabled = false\n\n[[fmt.overrides]]\nfiles = [\"legacy/**\"]\noptions = { enabled = false }\n\n[[fmt.overrides]]\nfiles = [\"big.js\"]\noptions = { max_size = 10 }\n";
     let ugly = "const  a = 1\n";

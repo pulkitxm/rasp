@@ -936,7 +936,7 @@ impl Resolver {
             Discovery::Fixed(external) => Some(Arc::clone(external)),
             Discovery::Auto => {
                 let found = match own.and_then(|own| own.style) {
-                    Some(Style::Biome) if is_asked_for() => None,
+                    Some(Style::Biome) if is_asked_for() => self.prettier_for(dir)?,
                     Some(Style::Biome) => own.map(|own| Arc::clone(&own.biome)),
                     Some(Style::Prettier) => self.prettier_for(dir)?,
                     None => self.external_for(dir)?,
