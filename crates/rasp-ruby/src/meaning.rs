@@ -3,6 +3,7 @@ use std::hash::{Hash, Hasher};
 
 use crate::ast::{Child, LocKey, Node};
 use crate::cops::shared::heredoc::{joins_a_literal, other_readings};
+use crate::file::Comment;
 use crate::kind::Kind;
 
 #[must_use]
@@ -13,6 +14,22 @@ pub fn fingerprint(root: Option<Node<'_>>) -> u64 {
 #[must_use]
 pub fn fingerprint_without_layout_of_texts(root: Option<Node<'_>>) -> u64 {
     hash(root, true)
+}
+
+#[must_use]
+pub fn fingerprint_of_comments(comments: &[Comment<'_>]) -> u64 {
+    let texts = comments.iter().filter_map(|comment| {
+        let is_sign = |letter: char| letter == '#' || letter.is_whitespace();
+        let text = comment.text().trim_start_matches(is_sign);
+        let mut words = text.split_whitespace().peekable();
+        let _ = words.peek()?;
+        let mut hasher = DefaultHasher::new();
+        for letter in words.flat_map(str::bytes) {
+            hasher.write_u8(letter);
+        }
+        Some(hasher.finish())
+    });
+    texts.fold(0, u64::wrapping_add)
 }
 
 fn hash(root: Option<Node<'_>>, folds: bool) -> u64 {
@@ -183,7 +200,8 @@ impl Meaning<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{fingerprint, fingerprint_without_layout_of_texts};
+    use super::{fingerprint, fingerprint_of_comments, fingerprint_without_layout_of_texts};
+    use crate::file::SourceFile;
     use crate::parse::parse;
     use crate::source::Source;
 
@@ -192,6 +210,24 @@ mod tests {
         let parsed = parse(&src, 31);
         assert!(parsed.is_valid());
         fingerprint(parsed.tree.root())
+    }
+
+    fn comments(text: &str) -> u64 {
+        let src = Source::new("a.rb", text.to_owned());
+        let parsed = parse(&src, 31);
+        let file = SourceFile::new(&src, Some(&parsed.tree), &parsed.tokens, &parsed.comments);
+        fingerprint_of_comments(&file.comments)
+    }
+
+    #[test]
+    fn a_comment_may_move_but_not_change_or_go() {
+        let before = comments("#a b\n#\nc # d\n");
+        assert_eq!(before, comments("# a b\n# d\nc\n"));
+        assert_ne!(before, comments("# a b\nc\n"));
+        assert_ne!(before, comments("# a b\nc # e\n"));
+        assert_ne!(before, comments("# a b\nc # d\n# d\n"));
+        assert_eq!(comments("##a\n"), comments("# #a\n"));
+        assert_eq!(comments("### #a\n###\n"), comments("# # a\n"));
     }
 
     #[test]
