@@ -300,4 +300,17 @@ fn deadcode_reads_a_rasp_file_under_another_name() {
     assert_eq!(code, Some(1), "{out}{err}");
     assert!(out.contains("left.js"), "{out}{err}");
     assert!(!out.contains("main.js"), "{out}{err}");
+    let repo = Repo::new(&[
+        (OTHER, "[lint]\nstrict = true\n"),
+        ("knip.json", "{ \"ignore\": [\"left.js\"] }\n"),
+        (
+            "package.json",
+            "{ \"name\": \"shop\", \"main\": \"main.js\" }\n",
+        ),
+        ("main.js", "console.log(1);\n"),
+        ("left.js", "export const left = 1;\n"),
+    ]);
+    let (code, out, err) = repo.run("", &["deadcode", "--config", OTHER]);
+    assert_eq!(code, Some(0), "{out}{err}");
+    assert!(!err.contains("plain object"), "{out}{err}");
 }

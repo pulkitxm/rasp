@@ -341,6 +341,7 @@ pub(crate) fn load(root: &Path, explicit: Option<&Path>) -> Result<KnipConfig> {
     if let Some(config) = super::own::load(root, explicit)? {
         return Ok(config);
     }
+    let explicit = explicit.filter(|path| !crate::config::is_own(path));
     let candidate = explicit.map_or_else(
         || {
             CONFIG_FILES
