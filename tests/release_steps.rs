@@ -344,6 +344,27 @@ fn the_extension_is_published_when_another_channel_failed() {
 }
 
 #[test]
+fn a_snap_that_the_store_does_not_serve_fails_its_job() {
+    const CURL: &str = r#"#!/bin/sh
+echo asked >> "$STATE/calls"
+if [ "$(wc -l < "$STATE/calls")" -lt 3 ]; then exit 22; fi
+echo '{"channel-map": [
+  {"channel": {"architecture": "amd64", "name": "stable"}, "version": "9.9.9"},
+  {"channel": {"architecture": "arm64", "name": "stable"}, "version": "9.9.8"},
+  {"channel": {"architecture": "arm64", "name": "edge"}, "version": "9.9.9"}]}'
+"#;
+    let check = step("snap.yml", "snap", "Check that the store serves it");
+    for (platform, asked) in [("amd64", 3), ("arm64", 20), ("s390x", 20)] {
+        let release = Release::new();
+        program(&release.path("bin/curl"), CURL);
+        program(&release.path("bin/sleep"), "#!/bin/sh\n");
+        let output = release.run(&format!("PLATFORM={platform}\n{check}"));
+        assert_eq!(output.status.success(), platform == "amd64", "{output:?}");
+        assert_eq!(read(&release.path("calls")).lines().count(), asked);
+    }
+}
+
+#[test]
 fn an_image_on_docker_hub_passes_its_check() {
     let release = Release::new();
     let check = step(
