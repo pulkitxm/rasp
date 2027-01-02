@@ -400,6 +400,16 @@ fn a_js_file_with_jsx_is_read_too() {
 }
 
 #[test]
+fn a_title_counts_on_the_line_of_its_svg_and_behind_a_comment() {
+    let repo = Repo::new("noSvgWithoutTitle", "");
+    repo.write(
+        "a.jsx",
+        "export const signs = [\n  <svg><title>Open</title></svg>,\n  <svg>\n    {/* sign */}\n    <title>Open</title>\n  </svg>,\n  <svg><path /><title>Open</title></svg>,\n];\n",
+    );
+    assert_eq!(repo.found()["a.jsx"], ["7:3"]);
+}
+
+#[test]
 fn a_comment_for_biome_still_silences_a_copied_rule() {
     let repo = Repo::new("useWhile", "");
     repo.write(

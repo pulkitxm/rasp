@@ -2,7 +2,9 @@ use crate::services::aria::Aria;
 use biome_analyze::{Rule, RuleDiagnostic, context::RuleContext, declare_lint_rule};
 use biome_console::markup;
 use biome_diagnostics::Severity;
-use biome_js_syntax::{JsxAttribute, JsxChildList, JsxElement, jsx_ext::AnyJsxElement};
+use biome_js_syntax::{
+    AnyJsxChild, JsxAttribute, JsxChildList, JsxElement, jsx_ext::AnyJsxElement,
+};
 use biome_rowan::{AstNode, AstNodeList};
 use biome_rule_options::no_svg_without_title::NoSvgWithoutTitleOptions;
 
@@ -205,7 +207,11 @@ fn is_valid_attribute_value(
 
 /// Checks if the first element of the given `JsxChildList` is a valid `title` element.
 fn has_valid_title_element(jsx_child_list: &JsxChildList) -> Option<bool> {
-    let first_child = jsx_child_list.iter().nth(1)?;
+    let first_child = jsx_child_list.iter().find(|child| match child {
+        AnyJsxChild::JsxText(_) => false,
+        AnyJsxChild::JsxExpressionChild(child) => child.expression().is_some(),
+        _ => true,
+    })?;
     let jsx_element = first_child.as_jsx_element()?;
     let opening_element = jsx_element.opening_element().ok()?;
     let name = opening_element.name().ok()?;
