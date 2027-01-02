@@ -98,6 +98,39 @@ fn a_path_from_the_root_of_the_disk_counts() {
 }
 
 #[test]
+fn a_name_with_a_star_inside_of_its_path_counts() {
+    let paths = |up: &str| {
+        format!("{{ \"compilerOptions\": {{ \"paths\": {{ \"@x/*\": [\"{up}*/src\"] }} }} }}\n")
+    };
+    let source = || {
+        (
+            "app/src/a.ts",
+            "import { a } from \"@x/shared\";\n".to_owned(),
+        )
+    };
+    let shared = || {
+        (
+            "shared/package.json",
+            "{ \"name\": \"other\" }\n".to_owned(),
+        )
+    };
+    follows("paths of the folder", |_| {
+        vec![source(), shared(), ("app/tsconfig.json", paths("../"))]
+    });
+    follows("paths that are extended", |_| {
+        vec![
+            source(),
+            shared(),
+            ("tsconfig.base.json", paths("")),
+            (
+                "app/tsconfig.json",
+                "{ \"extends\": \"../tsconfig.base.json\" }\n".to_owned(),
+            ),
+        ]
+    });
+}
+
+#[test]
 fn a_manifest_whose_values_grow_with_every_line_ends_soon() {
     let doubled = |start: &str, line: &dyn Fn(usize, usize) -> String, end: &str| {
         let lines: String = (1..64).map(|at| line(at, at - 1)).collect();
