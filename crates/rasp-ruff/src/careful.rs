@@ -27,10 +27,11 @@ const UNUSED_VARIABLE: &str = "F841";
 const GETATTR_WITH_A_CONSTANT: &str = "B009";
 const SETATTR_WITH_A_CONSTANT: &str = "B010";
 const UNNECESSARY_PASS: &str = "PIE790";
+const IMPORT_FROM_PARENT: &str = "PLR0402";
 
 type IsRisky = fn(&Path, &str, &[Diagnostic]) -> bool;
 
-const RISKY: [(&str, IsRisky); 7] = [
+const RISKY: [(&str, IsRisky); 8] = [
     (UNUSED_IMPORT, holds_a_needed_import),
     (UNSORTED_IMPORTS, loads_in_another_order),
     (SAME_BRANCHES, loses_a_comment),
@@ -38,6 +39,7 @@ const RISKY: [(&str, IsRisky); 7] = [
     (UNUSED_VARIABLE, sets_a_caught_name_again),
     (GETATTR_WITH_A_CONSTANT, reads_an_unknown_attribute),
     (SETATTR_WITH_A_CONSTANT, sets_an_unknown_attribute),
+    (IMPORT_FROM_PARENT, waits_for_an_import_error),
 ];
 
 static IS_CAREFUL: AtomicBool = AtomicBool::new(false);
@@ -377,6 +379,19 @@ fn sets_a_caught_name_again(_: &Path, source: &str, found: &[Diagnostic]) -> boo
                         sets.found
                     })
             })
+        })
+}
+
+fn waits_for_an_import_error(_: &Path, source: &str, found: &[Diagnostic]) -> bool {
+    let imports_a_module = |statement: &Stmt| {
+        statement.as_import_stmt().is_some_and(|import| {
+            let mut names = import.names.iter();
+            names.any(|name| name.asname.is_some() && name.name.contains('.'))
+        })
+    };
+    fixes_of(found, IMPORT_FROM_PARENT).next().is_some()
+        && has_a_try(source, |tried| {
+            !tried.handlers.is_empty() && tried.body.iter().any(imports_a_module)
         })
 }
 
