@@ -1893,10 +1893,15 @@ fn cached(
     } else {
         String::new()
     };
+    let included = resolver.included(path).unwrap_or_default();
     let key = format!(
         "{rel}\n{:032x}",
         twox_hash::XxHash3_128::oneshot(
-            format!("{kind:?}{}{blocks}", described(&settings.options)).as_bytes()
+            format!(
+                "{kind:?}{included:?}{}{blocks}",
+                described(&settings.options)
+            )
+            .as_bytes()
         )
     );
     let is_enough = |verdict: &Verdict| {
@@ -1915,14 +1920,7 @@ fn cached(
     let Some(text) = bytes.and_then(engine::decode) else {
         return Some((FileOutcome::unread(path, rel), trace));
     };
-    let outcome = native(
-        (path, resolver.included(path).unwrap_or_default()),
-        rel,
-        kind,
-        &text,
-        &settings.options,
-        mode,
-    );
+    let outcome = native((path, included), rel, kind, &text, &settings.options, mode);
     let verdict = Verdict::of(&outcome).filter(|verdict| verdict.is_enough(mode));
     if let (Some(pending), Some(verdict)) = (pending, verdict) {
         results.store(pending, &verdict);
