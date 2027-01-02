@@ -627,6 +627,13 @@ fn a_task_runs_again_when_a_variable_that_its_files_read_changes() {
         ),
         ("Makefile", "all:\n\t@echo $(TEA_HOUSE)\n"),
         ("run.sh", "echo \"${TEA_HOUSE:-none}\"\n"),
+        ("env.js", "const { TEA_HOUSE } = process.env;\n"),
+        ("env.py", "import os\nknown = \"TEA_HOUSE\" in os.environ\n"),
+        (
+            "env.go",
+            "type T struct {\n\tHouse string `env:\"TEA_HOUSE\"`\n}\n",
+        ),
+        ("lines.mk", "ifdef TEA_HOUSE\nall: tea\nendif\n"),
     ] {
         let dir = repo();
         write(dir.path(), file, text);
