@@ -301,7 +301,7 @@ runs:
             *) tools="$HOME/.cache/rasp/tools" ;;
           esac
         fi
-        scope="rasp-$RUNNER_OS-$RASP_PIPELINE"
+        scope="rasp-$RUNNER_OS-$RUNNER_ARCH-$RASP_PIPELINE"
         if [ -n "$RASP_CACHE_KEY" ]; then scope="$scope-$RASP_CACHE_KEY"; fi
         {
           echo "tasks=$(pwd)/.rasp/cache"
