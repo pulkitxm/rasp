@@ -1,6 +1,6 @@
 # Battle test of everything besides formatting (BTX)
 
-Work in progress. Base: `one-settings-file-and-more-rules`.
+Base: `one-settings-file-and-more-rules` at 5a9b02bf. Measured on 2 January 2027.
 
 ## Faults found and repaired
 
@@ -79,6 +79,21 @@ The one test run is tornado, which compares a stored copy of the text of its own
 | typos | 8906 | 3437, in generated and copied files | 0 |
 | knip | 1014 | 482 | 32 |
 
+The 482 findings that only knip has are mostly files (164), exports (128) and types (106). Looked at in minimist, ajv, fastify and superagent: knip calls the tests of minimist unused, and sources of ajv and superagent whose `package.json` names a build that is not there. The other projects were not looked at one by one.
+
+**Times** without a cache, median of 5 to 7 runs, 4 cores, the release build without link-time optimization:
+
+| command | projects | rasp | the tool |
+|---|---|---|---|
+| `lint`, the same Python files | boltons, tornado, babel, lark, jinja2, markdown | 25 to 60 ms | ruff 22 to 62 ms |
+| `lint`, the same JavaScript and TypeScript files | fastify, pino, ajv, superagent, commander, handlebars | 16 to 51 ms | oxlint 53 to 79 ms, its start through Node included |
+| `lint`, the whole project | the same 12 | 79 to 285 ms | 21 to 82 ms; rasp also reads workflows, shell, Markdown, links and more |
+| `spell` | 6 | 27 to 46 ms | typos 28 to 58 ms |
+| `deadcode --lang js` | 5 | 25 to 58 ms | knip 383 to 665 ms |
+| `audit web`, one page | 2 | 8.0 to 8.5 s | Lighthouse 6.1 to 7.1 s |
+
+On both pages of the audit the scores for accessibility, performance and SEO are the same as from Lighthouse 13.9.1. Best practices differ in one audit (`charset`), because the server of rasp names the charset.
+
 **Config moves** (`rasp config migrate` on 118 public projects, with `fmt`, `lint`, `spell`, `deadcode` and `check` before and after):
 
 - 94 of the 118 move. The other 24 end with exit 2, because their ESLint config loads a package that is not installed; the message says so, and no file changes.
@@ -96,13 +111,14 @@ The one test run is tornado, which compares a stored copy of the text of its own
 
 ## Checks
 
+- `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings` and `cargo check --all-targets --target x86_64-pc-windows-msvc` (with a stand-in for the C compiler of Windows) pass on the last commit that changes code. The tests themselves did not run on macOS or Windows.
+- The 1697 unit tests, the seven test files that this branch touches and every other crate ran on that commit too. The remaining files in `tests/` ran before the two speed repairs, which change one file of the Python fixes and one list of variables.
 - `cargo test --workspace --no-fail-fast`: every test program of the workspace ran. The only failures are tests that compare with another version of a tool than this container has (vulture missing, Prettier 3.10.2, ripgrep 14). Each passes with the right version (vulture 2.16, Prettier 3.10.3, ripgrep 16.0.0), except for two of `oxlint_parity` that compare the help text: the npm package of oxlint starts through Node and leaves out the name of the program. The branch does not touch that text.
 - With the program after the speed repair, `rasp lint --fix` leaves the same files as in the measurement above in 7 projects with and without every rule (boltons, click, deepdiff, jinja2, lark, responses, wcwidth).
 - The 45 test files that take a permission away, `tests/honest_files.rs` (30 tests) among them, pass as a user that is not root.
-- `rasp audit web` and Lighthouse 13.9.1 on two small pages with planted mistakes: the same scores for accessibility and SEO, and one audit differs (`charset`), because the server of rasp names the charset.
 - The hooks and MCP probes give the same as before the changes.
 
-## The reader of this branch (READ-FIRST.md on the wip branch)
+## The reader of this branch (READ-FIRST.md, in commit 3a935eb9)
 
 - Points 4, 5, 6 and 7 are proven and repaired: faults 18 to 20.
 - Point 3 is no fault: `@oxlint/migrate` 1.98.0 loads the config with the same plain `import()` as the wrapper, a `eslint.config.ts` with types moves with the real converter, and `rasp-scope:` survives it. The numbers of fault 11 come from the real converter too.
