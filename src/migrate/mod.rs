@@ -308,9 +308,14 @@ struct Originals(Vec<(PathBuf, Option<String>)>);
 
 impl Originals {
     fn restore(&self) -> Result<()> {
-        self.0.iter().fold(Ok(()), |all, (path, before)| {
-            all.and(put_back(path, before.as_deref()))
-        })
+        let mut first = Ok(());
+        for (path, before) in &self.0 {
+            let done = put_back(path, before.as_deref());
+            if first.is_ok() {
+                first = done;
+            }
+        }
+        first
     }
 }
 
