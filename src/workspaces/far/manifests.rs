@@ -174,8 +174,12 @@ pub(super) fn format_of(path: &str) -> Option<Format> {
     }
 }
 
-pub(super) fn leads_out(text: &str) -> bool {
-    ["..", "file:/", "link:/", "portal:/", "\"/", "\"~/", "#~/"]
+pub(super) fn leads_out(text: &str, depth: usize) -> bool {
+    let mut steps = memchr::memmem::find_iter(text.as_bytes(), "..");
+    if steps.nth(depth).is_some() {
+        return true;
+    }
+    ["file:/", "link:/", "portal:/", "\"/", "\"~/", "#~/"]
         .iter()
         .any(|sign| memchr::memmem::find(text.as_bytes(), sign.as_bytes()).is_some())
 }
@@ -199,7 +203,7 @@ pub(super) fn read(format: Format, text: &str, found: &mut Mentions) {
             dot_net(text, found);
             Some(())
         }
-        _ if !found.is_outside && !leads_out(text) => Some(()),
+        _ if !found.is_outside && !leads_out(text, found.depth) => Some(()),
         Format::Node => parsed(text).map(|json| node(&json, found)),
         Format::Pnpm => yaml(text).map(|yaml| pnpm_of_its_own(&yaml, found)),
         Format::TypeScript => parsed(text).map(|json| type_script(&json, found)),
@@ -437,6 +441,7 @@ fn type_script(json: &Json, found: &mut Mentions) {
         });
     }
     let references = json.get("references").and_then(Json::as_array);
+    let references = references.filter(|_| !found.is_outside);
     for reference in references.into_iter().flatten() {
         if let Some(path) = reference.get("path").and_then(Json::as_str) {
             found.project(path);
@@ -527,8 +532,11 @@ fn requirements(text: &str, found: &mut Mentions) {
                     .map_or_else(|| option.get(1..).unwrap_or_default(), |(_, path)| path)
             })
             .trim();
+        let path = path.split(['[', ';', ' ']).next().unwrap_or(path);
         if path.starts_with('.') {
-            found.sure(path.split(['[', ';', ' ']).next().unwrap_or(path));
+            found.sure(path);
+        } else if line.starts_with('-') {
+            found.seen_beside(path);
         }
     }
 }
@@ -538,7 +546,7 @@ fn yaml_paths(value: &Yaml, found: &mut Mentions) {
         Yaml::Sequence(values) => {
             for value in values {
                 match value {
-                    Yaml::String(text) => found.seen(text),
+                    Yaml::String(text) => found.seen_beside(text),
                     _ => yaml_paths(value, found),
                 }
             }
@@ -626,7 +634,14 @@ fn without(text: &str, name: &str) -> String {
 }
 
 pub(super) fn project_of_maven(text: &str) -> Project {
-    let text = without(&without_comments(text), "dependencyManagement");
+    let text = without_comments(text);
+    let imported: Vec<String> = elements(&text, "dependencyManagement")
+        .flat_map(|managed| elements(managed, "dependency"))
+        .filter(|block| elements(block, "scope").any(|scope| scope == "import"))
+        .filter_map(|block| elements(block, "artifactId").next())
+        .map(str::to_owned)
+        .collect();
+    let text = without(&text, "dependencyManagement");
     let text = without(&text, "pluginManagement");
     let parent = elements(&text, "parent").next();
     let own = parent.map_or_else(|| text.clone(), |parent| text.replacen(parent, "", 1));
@@ -655,6 +670,7 @@ pub(super) fn project_of_maven(text: &str) -> Project {
             .flat_map(|name| elements(&own, name))
             .filter_map(|block| elements(block, "artifactId").next())
             .map(str::to_owned)
+            .chain(imported)
             .collect(),
     }
 }
@@ -722,7 +738,7 @@ fn with_properties(text: &str, known: &BTreeMap<String, String>, depth: usize) -
 }
 
 fn dot_net(text: &str, found: &mut Mentions) {
-    if !leads_out(text) && !text.contains("$(") {
+    if !found.is_outside && !leads_out(text, 0) && !text.contains("$(") {
         return;
     }
     let text = without_comments(text);
@@ -746,7 +762,7 @@ fn dot_net(text: &str, found: &mut Mentions) {
             match with_properties(path, &found.properties, 0) {
                 Some(path) if is_project => found.project(&path),
                 Some(path) => found.sure(&path),
-                None if element == "ProjectReference" => found.one_of(Vec::new(), true),
+                None if element == "ProjectReference" => found.one_of(Vec::new(), false, true),
                 None => {}
             }
         }
@@ -800,7 +816,7 @@ fn with_variables(word: &str, known: &BTreeMap<String, String>) -> Option<String
 }
 
 fn cmake(text: &str, found: &mut Mentions) {
-    if !text.contains("..") {
+    if !found.is_outside && !text.contains("..") {
         return;
     }
     let plain: String = text
@@ -840,8 +856,9 @@ fn cmake(text: &str, found: &mut Mentions) {
         for word in words.iter().take(most) {
             match with_variables(word, &known) {
                 Some(path) if path.contains("..") => found.sure(&path),
+                Some(path) => found.seen_beside(&path),
                 None if word.contains("..") && name == "add_subdirectory" => {
-                    found.one_of(Vec::new(), true);
+                    found.one_of(Vec::new(), false, true);
                 }
                 _ => {}
             }
@@ -856,7 +873,7 @@ fn make(text: &str, found: &mut Mentions) {
             .iter()
             .any(|start| line.starts_with(start));
         if is_include {
-            words.skip(1).for_each(|word| found.seen(word));
+            words.skip(1).for_each(|word| found.seen_beside(word));
             continue;
         }
         let mut is_folder = false;
@@ -882,12 +899,15 @@ fn words(text: &str, found: &mut Mentions) {
 }
 
 fn xcode(text: &str, found: &mut Mentions) {
-    for line in text.lines() {
-        let Some((name, value)) = line.trim().split_once('=') else {
+    for entry in text.split(['\n', ';', '{']) {
+        let Some((name, value)) = entry.trim().split_once('=') else {
             continue;
         };
-        let value = value.trim().trim_end_matches([';', '>']).trim_matches('"');
+        let value = value.trim().trim_end_matches('>').trim_matches('"');
         let path = value.split_once(':').map_or(value, |(_, path)| path);
+        let is_bundle = path.ends_with(".xcodeproj") || path.ends_with(".xcworkspace");
+        let folder = path.rsplit_once('/').filter(|_| is_bundle);
+        let path = folder.map_or(path, |(folder, _)| folder);
         match name.trim() {
             "relativePath" | "location" => found.sure(path),
             "path" => found.seen(path),

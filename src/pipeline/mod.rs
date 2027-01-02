@@ -348,6 +348,10 @@ impl Hashed {
         node.upstream.iter().map(of).collect()
     }
 
+    fn never_looks_far(node: &Node) -> bool {
+        step_of(node).is_some_and(|step| !step::reads_the_project(step))
+    }
+
     fn far(
         &self,
         node: &Node,
@@ -355,10 +359,17 @@ impl Hashed {
         loaded: &Loaded,
         workspace: Option<&Path>,
     ) -> Arc<Direct> {
-        if step_of(node).is_some_and(|step| !step::reads_the_project(step)) {
+        if Self::never_looks_far(node) {
             return Arc::default();
         }
-        loaded.far.of(&self.dir, &content.manifests, workspace)
+        loaded.far.of(
+            &self.dir,
+            content.manifests.as_deref(),
+            far::Above {
+                root: &loaded.root,
+                workspace,
+            },
+        )
     }
 
     fn of_a_place(node: &Node, chosen: &[String], place: &Place) -> Self {
@@ -366,7 +377,7 @@ impl Hashed {
             dir: place.dir.clone(),
             inputs: chosen.iter().chain(&place.others).cloned().collect(),
             outputs: node.spec.outputs.clone(),
-            takes_ignored: place.is_named,
+            takes_ignored: !place.is_a_guess,
         }
     }
 
@@ -429,6 +440,7 @@ impl Beyond {
         let mut left: Vec<Arc<Direct>> = near
             .map(|(read, content)| read.far(node, content, loaded, workspace))
             .collect();
+        let mut beyond = Vec::new();
         while let Some(far) = left.pop() {
             found.doubt = found.doubt.take().or_else(|| far.doubt.clone());
             let files = far
@@ -446,10 +458,12 @@ impl Beyond {
                 let wanted = Hashed::of_a_place(node, chosen, place);
                 if let Some(content) = load(&wanted)? {
                     left.push(wanted.far(node, &content, loaded, None));
-                    found.read.push((wanted, content));
+                    beyond.push((wanted, content));
                 }
             }
         }
+        beyond.sort_by_cached_key(|(read, _)| place_of(&loaded.root, &read.dir));
+        found.read.extend(beyond);
         if node.spec.inputs.is_some() || node.spec.run.is_none() {
             found.doubt = None;
         }
@@ -459,7 +473,8 @@ impl Beyond {
     fn hash_of_files(&self, root: &Path) -> Result<Option<String>> {
         let root = dunce::simplified(root);
         let named = |path: &PathBuf| (crate::workspaces::seen_from(root, path), path.clone());
-        let files: Vec<(String, PathBuf)> = self.files.iter().map(named).collect();
+        let mut files: Vec<(String, PathBuf)> = self.files.iter().map(named).collect();
+        files.sort();
         (!files.is_empty())
             .then(|| cache::hash_files(&files))
             .transpose()
@@ -530,11 +545,11 @@ fn shared_by_packages(node: &Node, hashes: &mut Hashes) -> Result<Option<String>
     Ok(Some(hash))
 }
 
-fn hashed(wanted: Hashed, hashes: &mut Hashes, keeps: bool) -> Result<Arc<Content>> {
+fn hashed(wanted: Hashed, hashes: &mut Hashes, keeps: bool, lists: bool) -> Result<Arc<Content>> {
     if let Some(known) = hashes.get(&wanted) {
         return Ok(Arc::clone(known));
     }
-    let hash = cache::hash_folder(&wanted, keeps)?;
+    let hash = cache::hash_folder(&wanted, keeps, lists)?;
     let hash = Arc::new(hash);
     drop(hashes.insert(wanted, Arc::clone(&hash)));
     Ok(hash)
@@ -551,7 +566,7 @@ fn around_step(
     let kinds = kinds_outside(node, loaded, files);
     parts.extend(loaded.around.beside(&kinds, hashes)?);
     if let Some(project) = Hashed::project(node, loaded, files) {
-        parts.push(hashed(project, hashes, false)?.hash.clone());
+        parts.push(hashed(project, hashes, false, false)?.hash.clone());
     }
     Ok(parts)
 }
@@ -624,13 +639,18 @@ fn node_key(
         return Err(std::io::Error::other(why).into());
     }
     let needs_names = node.spec.run.is_some();
+    let is_known = Hashed::never_looks_far(node)
+        || ring
+            .loaded
+            .far
+            .knows(&wanted.dir, node.workspace.as_deref());
     let content = if wanted.inputs.is_empty() {
         Arc::default()
     } else {
-        hashed(wanted.clone(), hashes, needs_names)?
+        hashed(wanted.clone(), hashes, needs_names, !is_known)?
     };
     let beyond = Beyond::of(node, ring.loaded, (&wanted, &content), |wanted| {
-        hashed(wanted.clone(), hashes, needs_names).map(Some)
+        hashed(wanted.clone(), hashes, needs_names, true).map(Some)
     })?;
     if let Some(why) = beyond.doubt {
         return Err(std::io::Error::other(why).into());

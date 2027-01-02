@@ -716,7 +716,7 @@ pub(crate) struct Content {
     pub(super) choosers: Vec<(PathBuf, Look)>,
     pub(super) apart: Vec<String>,
     pub(super) kept: Mutex<Vec<Option<Kept>>>,
-    pub(super) manifests: Vec<PathBuf>,
+    pub(super) manifests: Option<Vec<PathBuf>>,
 }
 
 impl Content {
@@ -759,10 +759,10 @@ pub(crate) fn hash_inputs(
         outputs: outputs.to_vec(),
         takes_ignored: false,
     };
-    hash_folder(&wanted, keeps)
+    hash_folder(&wanted, keeps, true)
 }
 
-pub(super) fn hash_folder(wanted: &Hashed, keeps: bool) -> Result<Content> {
+pub(super) fn hash_folder(wanted: &Hashed, keeps: bool, lists: bool) -> Result<Content> {
     let (dir, inputs, outputs) = (wanted.dir.as_path(), &wanted.inputs, &wanted.outputs);
     let include = Patterns::new(inputs)?;
     let produced = Patterns::new(outputs)?;
@@ -770,12 +770,13 @@ pub(super) fn hash_folder(wanted: &Hashed, keeps: bool) -> Result<Content> {
     if wanted.takes_ignored && found.files.is_empty() {
         found = walk(dir, Wanted::Ignored)?.into();
     }
-    let manifests = found
-        .files
-        .iter()
-        .filter(|(name, _)| far::is_manifest(name))
-        .map(|(_, path)| path.clone())
-        .collect();
+    let manifests = lists.then(|| {
+        let files = found.files.iter();
+        files
+            .filter(|(name, _)| far::is_manifest(name))
+            .map(|(_, path)| path.clone())
+            .collect()
+    });
     let in_full = named_inputs(dir, inputs, &found.files)?;
     if !in_full.files.is_empty() {
         found.files.extend(in_full.files);

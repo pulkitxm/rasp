@@ -6,7 +6,7 @@ use std::sync::Arc;
 use serde_json::Value as Json;
 
 use super::manifests::{self, Format, Project};
-use super::{Alias, Place, Reader, holds_a_package, read, real};
+use super::{Alias, Place, Reader, Sources, holds_a_package, read, real};
 use crate::workspaces::{self, Workspace, detect};
 
 const OF_DOT_NET: [&str; 7] = [
@@ -481,7 +481,7 @@ impl Reader<'_> {
                 self.aliases.push(Alias {
                     needle,
                     target,
-                    ends: &["go", "mod"],
+                    sources: Sources::Go,
                 });
             }
         }
@@ -544,7 +544,7 @@ impl Reader<'_> {
             && !dir.starts_with(&self.dir)
             && !self.dir.starts_with(&dir)
         {
-            _ = self.found.places.insert(Place::new(dir, Vec::new(), true));
+            _ = self.found.places.insert(Place::new(dir, Vec::new(), false));
         }
     }
 

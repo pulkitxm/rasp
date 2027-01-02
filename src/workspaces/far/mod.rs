@@ -1,6 +1,7 @@
 mod above;
 mod code;
 mod manifests;
+mod names;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
@@ -8,7 +9,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use self::manifests::Format;
-use super::{Upstream, Workspace, detect};
+use self::names::Names;
+use super::{Upstream, Workspace};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Way {
@@ -25,33 +27,18 @@ struct Mention {
     may_doubt: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Sources {
+    Scripts,
+    Go,
+}
+
 #[derive(Debug)]
 struct Alias {
     needle: String,
     target: PathBuf,
-    ends: &'static [&'static str],
+    sources: Sources,
 }
-
-impl Alias {
-    fn is_used_in(&self, end: &str, text: &[u8]) -> bool {
-        if end == "mod" {
-            let text = String::from_utf8_lossy(text);
-            let wanted = detect::go_directives(&text, "require");
-            return wanted.contains(&self.needle);
-        }
-        let needle = self.needle.as_bytes();
-        memchr::memmem::find_iter(text, needle).any(|at| {
-            let before = at.checked_sub(1).and_then(|at| text.get(at));
-            let after = text.get(at + needle.len());
-            matches!(before, Some(b'"' | b'\'' | b'`'))
-                && (end != "go" || matches!(after, Some(b'"' | b'/' | b'`')))
-        })
-    }
-}
-
-const SCRIPTS: &[&str] = &[
-    "ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "vue", "svelte", "astro", "mdx",
-];
 
 #[derive(Debug, Default)]
 struct Mentions {
@@ -63,6 +50,7 @@ struct Mentions {
     properties: BTreeMap<String, String>,
     is_broken: bool,
     is_outside: bool,
+    depth: usize,
 }
 
 impl Mentions {
@@ -98,8 +86,9 @@ impl Mentions {
         self.add(vec![vec![path.to_owned()]], Way::Project, false);
     }
 
-    fn one_of(&mut self, groups: Vec<Vec<String>>, may_doubt: bool) {
-        self.add(groups, Way::Sure, may_doubt);
+    fn one_of(&mut self, groups: Vec<Vec<String>>, is_of_the_top: bool, may_doubt: bool) {
+        let way = if is_of_the_top { Way::Top } else { Way::Sure };
+        self.add(groups, way, may_doubt);
     }
 
     fn seen(&mut self, path: &str) {
@@ -109,11 +98,20 @@ impl Mentions {
         }
     }
 
+    fn seen_beside(&mut self, path: &str) {
+        let is_path = path.contains(['.', '/']) && !path.contains(['\n', '\r']);
+        if self.is_outside && is_path {
+            self.add(vec![vec![path.to_owned()]], Way::Seen, false);
+        } else {
+            self.seen(path);
+        }
+    }
+
     fn alias(&mut self, alias: &str, path: &str) {
         self.aliases.push(Alias {
             needle: alias.to_owned(),
             target: self.folder.join(path),
-            ends: SCRIPTS,
+            sources: Sources::Scripts,
         });
     }
 
@@ -130,7 +128,7 @@ impl Mentions {
 pub(crate) struct Place {
     pub(crate) dir: PathBuf,
     pub(crate) others: Vec<String>,
-    pub(crate) is_named: bool,
+    pub(crate) is_a_guess: bool,
 }
 
 const MADE_BY_TOOLS: [&str; 8] = [
@@ -176,12 +174,12 @@ fn made_in(folder: &Path) -> Vec<String> {
 }
 
 impl Place {
-    fn new(dir: PathBuf, mut others: Vec<String>, is_named: bool) -> Self {
+    fn new(dir: PathBuf, mut others: Vec<String>, is_a_guess: bool) -> Self {
         others.extend(made_in(&dir));
         Self {
             dir,
             others,
-            is_named,
+            is_a_guess,
         }
     }
 }
@@ -239,8 +237,12 @@ fn is_made(path: &Path) -> bool {
         .is_some_and(|name| MADE.iter().any(|made| name == *made))
 }
 
-fn is_installed(path: &Path) -> bool {
-    path.components().any(|part| {
+fn is_installed(path: &Path, from: &Path) -> bool {
+    let mut steps = from.components();
+    let apart = path
+        .components()
+        .skip_while(|part| steps.next() == Some(*part));
+    apart.into_iter().any(|part| {
         [".git", ".rasp", "node_modules"]
             .iter()
             .any(|name| part.as_os_str() == *name)
@@ -288,20 +290,74 @@ fn every_file(folder: &Path, others: &BTreeSet<PathBuf>) -> Vec<PathBuf> {
         .collect()
 }
 
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Above<'a> {
+    pub(crate) root: &'a Path,
+    pub(crate) workspace: Option<&'a Path>,
+}
+
 type Loaded = Arc<Result<Workspace, String>>;
 
 #[derive(Debug, Default)]
 struct Memory {
     folders: BTreeMap<(PathBuf, Option<PathBuf>), Arc<Direct>>,
     workspaces: BTreeMap<PathBuf, Option<Loaded>>,
+    manifests: BTreeMap<PathBuf, Arc<[PathBuf]>>,
+    names: BTreeMap<PathBuf, Arc<Names>>,
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct Known(Mutex<Memory>);
+pub(crate) struct Known {
+    memory: Mutex<Memory>,
+    names: Mutex<BTreeMap<PathBuf, Arc<Names>>>,
+}
+
+fn manifests_in(folder: &Path, others: &BTreeSet<PathBuf>) -> Arc<[PathBuf]> {
+    every_file(folder, others)
+        .into_iter()
+        .filter(|path| is_manifest(&path.to_string_lossy()))
+        .collect()
+}
 
 impl Known {
     fn memory<T>(&self, look: impl FnOnce(&mut Memory) -> T) -> T {
-        look(&mut self.0.lock().unwrap_or_else(PoisonError::into_inner))
+        look(&mut self.memory.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    fn names_in(&self, folder: &Path) -> Arc<Names> {
+        if let Some(known) = self.memory(|memory| memory.names.get(folder).cloned()) {
+            return known;
+        }
+        let kept = || self.names.lock().unwrap_or_else(PoisonError::into_inner);
+        let before = kept().get(folder).cloned();
+        let (names, may_be_kept) = Names::of(folder, before);
+        if may_be_kept {
+            drop(kept().insert(folder.to_path_buf(), Arc::clone(&names)));
+        }
+        drop(self.memory(|memory| {
+            memory
+                .names
+                .insert(folder.to_path_buf(), Arc::clone(&names))
+        }));
+        names
+    }
+
+    fn manifests_of_a_far_folder(&self, folder: &Path) -> Arc<[PathBuf]> {
+        if let Some(known) = self.memory(|memory| memory.manifests.get(folder).cloned()) {
+            return known;
+        }
+        let found = manifests_in(folder, &BTreeSet::new());
+        drop(self.memory(|memory| {
+            memory
+                .manifests
+                .insert(folder.to_path_buf(), Arc::clone(&found))
+        }));
+        found
+    }
+
+    pub(crate) fn knows(&self, dir: &Path, workspace: Option<&Path>) -> bool {
+        let key = (dir.to_path_buf(), workspace.map(Path::to_path_buf));
+        self.memory(|memory| memory.folders.contains_key(&key))
     }
 
     pub(crate) fn forget(&self) {
@@ -311,33 +367,33 @@ impl Known {
     pub(crate) fn of(
         &self,
         dir: &Path,
-        manifests: &[PathBuf],
-        workspace: Option<&Path>,
+        manifests: Option<&[PathBuf]>,
+        above: Above<'_>,
     ) -> Arc<Direct> {
-        if manifests.is_empty() {
-            return Arc::default();
-        }
-        let key = (dir.to_path_buf(), workspace.map(Path::to_path_buf));
+        let key = (dir.to_path_buf(), above.workspace.map(Path::to_path_buf));
         if let Some(known) = self.memory(|memory| memory.folders.get(&key).cloned()) {
             return known;
         }
-        let found = Arc::new(self.look(dir, manifests, workspace));
+        let found = match manifests {
+            Some([]) => Arc::default(),
+            Some(manifests) => Arc::new(self.look(dir, manifests, above)),
+            None => Arc::new(self.look(dir, &manifests_in(dir, &BTreeSet::new()), above)),
+        };
         drop(self.memory(|memory| memory.folders.insert(key, Arc::clone(&found))));
         found
     }
 
-    fn look(&self, dir: &Path, manifests: &[PathBuf], workspace: Option<&Path>) -> Direct {
+    fn look(&self, dir: &Path, manifests: &[PathBuf], above: Above<'_>) -> Direct {
         let Some(dir) = real(dir) else {
             return Direct::default();
         };
+        let repository = dir.ancestors().find(|folder| folder.join(".git").exists());
+        let root = || real(above.root).filter(|root| dir.starts_with(root));
         let mut reader = Reader {
             known: self,
-            top: dir
-                .ancestors()
-                .find(|folder| folder.join(".git").exists())
-                .map(Path::to_path_buf),
+            top: repository.map(Path::to_path_buf).or_else(root),
             dir,
-            workspace: workspace.and_then(real),
+            workspace: above.workspace.and_then(real),
             found: Direct::default(),
             read: BTreeSet::new(),
             texts: Vec::new(),
@@ -357,17 +413,18 @@ impl Known {
             .map(|other| workspace.abs(other))
             .filter(|other| other != package && other.starts_with(package))
             .collect();
-        let mut left = vec![(package.to_path_buf(), Some(workspace.root.as_path()))];
-        while let Some((folder, root)) = left.pop() {
-            let manifests: Vec<PathBuf> = every_file(&folder, &others)
-                .into_iter()
-                .filter(|path| is_manifest(&path.to_string_lossy()))
-                .collect();
-            let direct = self.of(&folder, &manifests, root);
+        let above = |is_near: bool| Above {
+            root: &workspace.root,
+            workspace: is_near.then_some(workspace.root.as_path()),
+        };
+        let own = self.of(package, Some(&manifests_in(package, &others)), above(true));
+        let mut left = vec![own];
+        while let Some(direct) = left.pop() {
             found.extend(direct.files.iter().cloned());
             for place in &direct.places {
                 if found.insert(place.dir.clone()) {
-                    left.push((place.dir.clone(), None));
+                    let manifests = self.manifests_of_a_far_folder(&place.dir);
+                    left.push(self.of(&place.dir, Some(&manifests), above(false)));
                 }
             }
         }
@@ -443,9 +500,15 @@ impl Reader<'_> {
         if !self.read.insert(path.to_path_buf()) {
             return;
         }
-        self.mentioned(path, |found| manifests::read(format, text, found));
+        let depth = path
+            .strip_prefix(&self.dir)
+            .map_or(0, |inside| inside.components().count().saturating_sub(1));
+        self.mentioned(path, |found| {
+            found.depth = depth;
+            manifests::read(format, text, found);
+        });
         if matches!(format, Format::Node)
-            && manifests::leads_out(text)
+            && manifests::leads_out(text, depth)
             && let Some(patches) = manifests::patch_folder(text)
         {
             self.mentioned(path, |found| found.sure(&patches));
@@ -493,7 +556,7 @@ impl Reader<'_> {
                 "names a folder in a way that cannot be worked out",
             );
         }
-        if mentions.is_broken && manifest.parent() == Some(self.dir.as_path()) {
+        if mentions.is_broken && manifest.starts_with(&self.dir) {
             self.doubt(manifest, "cannot be understood");
         }
         self.aliases.extend(mentions.aliases);
@@ -502,6 +565,9 @@ impl Reader<'_> {
     }
 
     fn doubt(&mut self, manifest: &Path, why: &str) {
+        if manifest.starts_with(&self.dir) && folder_of(manifest) != self.dir {
+            return;
+        }
         let base = self.top.as_deref().unwrap_or(&self.dir);
         let name = manifest
             .strip_prefix(base)
@@ -534,7 +600,7 @@ impl Reader<'_> {
     }
 
     fn count(&mut self, path: &Path, way: Way, manifest: &Path) {
-        if is_installed(path.strip_prefix(&self.dir).unwrap_or(path)) {
+        if is_installed(path, &self.dir) {
             return;
         }
         if path.is_dir() {
@@ -586,7 +652,7 @@ impl Reader<'_> {
         _ = self
             .found
             .places
-            .insert(Place::new(path.to_path_buf(), others, way != Way::Seen));
+            .insert(Place::new(path.to_path_buf(), others, way == Way::Seen));
     }
 
     fn upstream(&mut self, upstream: &Upstream) {
@@ -598,7 +664,7 @@ impl Reader<'_> {
             let own = own.to_string_lossy().replace('\\', "/");
             others.push(format!("!{}/**", globset::escape(&own)));
         }
-        _ = self.found.places.insert(Place::new(dir, others, false));
+        _ = self.found.places.insert(Place::new(dir, others, true));
     }
 
     fn follow_aliases(&mut self) {
@@ -616,31 +682,22 @@ impl Reader<'_> {
         }
         let mut left = vec![self.dir.clone()];
         while let Some(folder) = left.pop() {
-            for path in every_file(&folder, &BTreeSet::new()) {
-                let end = path.extension().and_then(OsStr::to_str).unwrap_or_default();
-                if !aliases.iter().any(|alias| alias.ends.contains(&end)) {
-                    continue;
-                }
-                let Ok(text) = rasp_write::read(&path) else {
-                    continue;
-                };
-                let (used, others): (Vec<Alias>, Vec<Alias>) = aliases
-                    .into_iter()
-                    .partition(|alias| alias.ends.contains(&end) && alias.is_used_in(end, &text));
-                aliases = others;
-                left.extend(used.iter().filter_map(|alias| self.use_alias(alias)));
-            }
+            let names = self.known.names_in(&folder);
+            let (used, others): (Vec<Alias>, Vec<Alias>) =
+                aliases.into_iter().partition(|alias| names.has(alias));
+            aliases = others;
+            left.extend(used.iter().filter_map(|alias| self.use_alias(alias)));
         }
     }
 
     fn use_alias(&mut self, alias: &Alias) -> Option<PathBuf> {
-        if is_installed(&alias.target) {
+        if is_installed(&alias.target, &self.dir) {
             return None;
         }
         let base = self.top.as_deref().unwrap_or(&self.dir);
         let dir = package_of(&alias.target, base);
         if !self.dir.starts_with(&dir) {
-            let place = Place::new(dir.clone(), Vec::new(), true);
+            let place = Place::new(dir.clone(), Vec::new(), false);
             return self.found.places.insert(place).then_some(dir);
         }
         if alias.target.is_file() {
