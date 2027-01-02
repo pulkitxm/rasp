@@ -72,10 +72,10 @@ The test `a_command_of_rasp_starts_no_program_but_the_ones_that_count` keeps thi
 
 | Command | Before | After | Change |
 | --- | --- | --- | --- |
-| plan | 37,326,014 | 37,327,277 | +0.0 % |
-| run warm | 34,719,158 | 34,734,826 | +0.0 % |
-| run cold | 72,136,075 | 72,185,608 | +0.1 % |
-| plan of four commands of rasp alone | 66,306,833 | 66,980,264 | +1.0 % |
+| plan | 37,321,626 | 37,327,134 | +0.0 % |
+| run warm | 34,719,473 | 34,734,528 | +0.0 % |
+| run cold | 72,138,880 | 72,204,757 | +0.1 % |
+| plan of four commands of rasp alone | 66,306,871 | 66,980,783 | +1.0 % |
 
 Every other command of the benchmark, with `--limit 3`: between -0.0 % and +0.3 %, except `fmt rust` with +1.3 % (its count moves by one percent from run to run, says the script). `bench.py` ends with code 0. The binary is 30 KB bigger (+0.0 %).
 
