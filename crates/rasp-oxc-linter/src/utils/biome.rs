@@ -2,8 +2,12 @@ use std::{path::Path, sync::OnceLock};
 
 use camino::Utf8Path;
 use cow_utils::CowUtils;
+use oxc_ast::{
+    AstKind,
+    ast::{ConditionalExpression, Expression},
+};
 use oxc_diagnostics::OxcDiagnostic;
-use oxc_span::Span;
+use oxc_span::{GetSpan, Span};
 use rasp_biome_rules::{
     Change, JsFileSource, NotParsed, Problem, check_options, problems, source_in_page, source_of,
 };
@@ -26,6 +30,9 @@ pub fn tell_refused_by_biome(refused: &NotParsed, ctx: &LintContext) {
         hook(ctx.file_path(), ctx.start_of_script() + refused.start, &refused.reason);
     }
 }
+
+const FEWEST_ARROWS: usize = 12;
+const MOST_READ_AGAIN: u64 = 32 << 20;
 
 const SCRIPTS: [&str; 8] = ["js", "cjs", "mjs", "jsx", "ts", "cts", "mts", "tsx"];
 
@@ -79,7 +86,51 @@ pub fn biome_source<'c>(ctx: &'c LintContext) -> Option<(&'c Utf8Path, JsFileSou
     });
     let source =
         if is_page { source_in_page(ctx.source_type().is_module()) } else { source_of_any(path)? };
+    if let Some(refused) = read_again_too_often(ctx) {
+        tell_refused_by_biome(&refused, ctx);
+        return None;
+    }
     Some((path, source))
+}
+
+fn read_again_too_often(ctx: &LintContext) -> Option<NotParsed> {
+    if ctx.source_text().match_indices("=>").take(FEWEST_ARROWS).count() < FEWEST_ARROWS {
+        return None;
+    }
+    let mut open: Vec<Span> = Vec::new();
+    let mut read_again = 0_u64;
+    for node in ctx.nodes() {
+        let AstKind::ConditionalExpression(choice) = node.kind() else {
+            continue;
+        };
+        let Some(arrow) = arrow_that_biome_reads_twice(choice, ctx) else {
+            continue;
+        };
+        while open.last().is_some_and(|outer| outer.end <= choice.span.start) {
+            _ = open.pop();
+        }
+        open.push(Span::new(choice.span.start, arrow.end));
+        let times = u32::try_from(open.len()).ok().and_then(|depth| 1_u64.checked_shl(depth));
+        let length = u64::from(arrow.end - arrow.start);
+        read_again = read_again.saturating_add(length.saturating_mul(times.unwrap_or(u64::MAX)));
+        if read_again > MOST_READ_AGAIN {
+            return open.first().map(|outer| NotParsed {
+                start: outer.start as usize,
+                reason: "`a ? (b) : c => d` is nested too deeply to be read in time".to_owned(),
+            });
+        }
+    }
+    None
+}
+
+fn arrow_that_biome_reads_twice(choice: &ConditionalExpression, ctx: &LintContext) -> Option<Span> {
+    let Expression::ArrowFunctionExpression(arrow) = &choice.alternate else {
+        return None;
+    };
+    let first = ctx.source_range(choice.consequent.span());
+    let is_read_as_an_arrow =
+        first.starts_with('(') || first.starts_with('<') || first.starts_with("async");
+    is_read_as_an_arrow.then_some(arrow.span)
 }
 
 pub fn tell_biome_problem(problem: Problem, ctx: &LintContext) {
