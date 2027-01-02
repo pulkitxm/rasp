@@ -897,7 +897,8 @@ fn flat_config(files: &mut Files, sources: &mut Vec<Source>, name: &str) -> Resu
 
 fn needed_below(files: &Files, source: &mut Source) {
     let top = files.path("");
-    for path in super::format::with_names(files, LEGACY) {
+    let of_packages = super::format::with_names(files, &["package.json"]);
+    for path in super::format::with_names(files, LEGACY).chain(of_packages) {
         let folder = path.parent().unwrap_or(&path);
         if folder == top {
             continue;
@@ -908,7 +909,15 @@ fn needed_below(files: &Files, source: &mut Source) {
             .to_string_lossy()
             .into_owned();
         let text = crate::engine::read_text(&path).unwrap_or_default();
-        let config = parse_legacy(&name, &text).unwrap_or_default();
+        let config = if name == "package.json" {
+            let package = serde_json::from_str::<Json>(&text).unwrap_or_default();
+            let Some(config) = package.get("eslintConfig") else {
+                continue;
+            };
+            config.clone()
+        } else {
+            parse_legacy(&name, &text).unwrap_or_default()
+        };
         let extends = config.get("extends").map_or_default(strings);
         let is_apart = config.get("root") == Some(&Json::Bool(true))
             && !extends.iter().any(|one| one.starts_with("../"));
@@ -919,6 +928,16 @@ fn needed_below(files: &Files, source: &mut Source) {
             );
         }
     }
+}
+
+fn ignores_in_package_json(files: &Files) -> Result<bool> {
+    if files.has(".eslintignore") {
+        return Ok(false);
+    }
+    let text = files.read(&files.path("package.json"))?.unwrap_or_default();
+    let package: Json = serde_json::from_str(&text).unwrap_or_default();
+    let patterns = package.get("eslintIgnore").map_or_default(strings);
+    Ok(!patterns.is_empty())
 }
 
 pub(crate) fn import(files: &mut Files, sources: &mut Vec<Source>) -> Result<()> {
@@ -968,9 +987,7 @@ pub(crate) fn import(files: &mut Files, sources: &mut Vec<Source>) -> Result<()>
     let mut source = Source::new(label, TARGET);
     source.removal = Some(removal);
     needed_below(files, &mut source);
-    let package = files.read(&files.path("package.json"))?;
-    let package = package.and_then(|text| serde_json::from_str::<Json>(&text).ok());
-    if package.is_some_and(|package| package.get("eslintIgnore").is_some()) {
+    if ignores_in_package_json(files)? {
         source.lost(
             "eslintIgnore in package.json",
             "write its patterns into ignorePatterns first",

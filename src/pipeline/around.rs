@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::{Context as _, Result};
 use rayon::prelude::*;
+use serde_yaml_ng::Value as Yaml;
 use sha2::{Digest as _, Sha256};
 use twox_hash::XxHash3_128;
 
@@ -14,6 +15,7 @@ use super::config::Step;
 use crate::cache::{FileState, ResultCache};
 use crate::output::hex;
 use crate::script::ScriptKind;
+use crate::workspaces::far;
 
 pub(super) type Kind = &'static [&'static str];
 
@@ -59,12 +61,13 @@ const READ_TOGETHER: [(Kind, &[Kind]); 11] = [
 
 const CHECKED_ONE_BY_ONE: [&str; 4] = [".py", ".pyi", ".ipynb", ".json"];
 const NAMES_OF_PYTHON: Kind = &[".py", ".pyi"];
-const SETTINGS_THAT_NAME_FILES: [&str; 20] = [
+const SETTINGS_THAT_NAME_FILES: [&str; 22] = [
     ".clang-tidy",
     ".eslintrc",
     ".oxfmtrc",
     ".oxlintrc",
     ".prettierrc",
+    ".rasp.toml",
     ".rubocop",
     ".ruff.toml",
     ".swiftlint.yml",
@@ -77,6 +80,7 @@ const SETTINGS_THAT_NAME_FILES: [&str; 20] = [
     "package.json",
     "prettier.config.",
     "pyproject.toml",
+    "rasp.toml",
     "ruff.toml",
     "stylelint.config.",
     "tsconfig",
@@ -407,6 +411,11 @@ fn text_that_names_files(path: &Path) -> Option<String> {
         let package: serde_json::Value = serde_json::from_str(&text).ok()?;
         return Some(package.get("prettier")?.to_string());
     }
+    if crate::config::names_a_file(path.file_name()?) {
+        let config: toml::Table = text.parse().ok()?;
+        let javascript = config.get("lint")?.get("javascript")?;
+        return Some(javascript.get("extends")?.to_string());
+    }
     if name == "pyproject.toml" {
         let project: toml::Table = text.parse().ok()?;
         return Some(project.get("tool")?.get("ruff")?.get("extend")?.to_string());
@@ -438,6 +447,25 @@ fn config_at(folder: &Path, name: &str) -> Option<PathBuf> {
     dunce::canonicalize(file).ok()
 }
 
+fn inherited_like(file: &Path, folder: &Path, text: &str) -> Vec<PathBuf> {
+    let ending = file.extension().unwrap_or_default();
+    if !["yml", "yaml"].iter().any(|known| ending == *known) || !text.contains("inherit_from") {
+        return Vec::new();
+    }
+    let config: Yaml = serde_yaml_ng::from_str(text).unwrap_or_default();
+    let named = config.get("inherit_from");
+    let all = named.and_then(Yaml::as_sequence).into_iter().flatten();
+    named
+        .into_iter()
+        .chain(all)
+        .filter_map(Yaml::as_str)
+        .filter(|name| name.contains(['*', '?', '[', '{']))
+        .flat_map(|name| far::expanded(folder, name))
+        .filter(|path| path.is_file())
+        .filter_map(|path| dunce::canonicalize(path).ok())
+        .collect()
+}
+
 pub(super) fn named_by_settings(mut left: Vec<PathBuf>) -> Vec<PathBuf> {
     left.retain(|path| names_files(path));
     let mut found = BTreeSet::new();
@@ -451,7 +479,8 @@ pub(super) fn named_by_settings(mut left: Vec<PathBuf>) -> Vec<PathBuf> {
             .chain(text.split(is_end))
             .filter(|name| name.contains(['/', '.']) && !name.contains('*'))
             .collect();
-        for path in names.into_iter().filter_map(|name| config_at(folder, name)) {
+        let paths = names.into_iter().filter_map(|name| config_at(folder, name));
+        for path in paths.chain(inherited_like(&file, folder, &text)) {
             if found.insert(path.clone()) {
                 left.push(path);
             }

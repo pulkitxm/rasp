@@ -37,6 +37,8 @@ enum Token {
     Sign(char),
 }
 
+pub(super) const LONGEST: usize = 4096;
+
 const HERE: [&str; 15] = [
     "Context.packageDirectory",
     "filePath",
@@ -411,7 +413,7 @@ fn set(tokens: &[Token], at: usize, known: &mut Known) {
     }
     let (values, is_known) = parts(value, known);
     let text = joined(values.iter(), "");
-    if is_known && !text.is_cut && !text.text.is_empty() {
+    if is_known && !text.is_cut && (1..=LONGEST).contains(&text.text.len()) {
         drop(known.values.insert(name.clone(), text.text));
     }
 }

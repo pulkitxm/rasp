@@ -481,6 +481,25 @@ fn a_pre_commit_config_with_a_hook_for_a_stage_that_was_not_imported_stays() {
 }
 
 #[test]
+fn a_pre_commit_config_with_a_key_that_was_not_imported_stays() {
+    for (key, is_kept) in [
+        ("verbose: true", true),
+        ("log_file: prices.log", true),
+        ("verbose: false", false),
+        ("require_serial: true", false),
+    ] {
+        let file = ".pre-commit-config.yaml";
+        let config = format!(
+            "repos:\n  - repo: local\n    hooks:\n      - id: prices\n        name: prices\n        entry: ./prices.sh\n        language: system\n        {key}\n"
+        );
+        let (project, said) = migrated(&[(file, &config)], &["--remove-sources"]);
+        let kept = format!("kept {file}: 1 setting not imported");
+        assert_eq!(said.contains(&kept), is_kept, "{key}: {said}");
+        assert_eq!(project.root.join(file).exists(), is_kept, "{key}: {said}");
+    }
+}
+
+#[test]
 fn hooks_with_an_option_that_was_not_imported_stay() {
     for (file, name, text) in [
         (

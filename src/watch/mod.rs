@@ -126,8 +126,8 @@ impl Batch {
 
     fn quiet(&self, follows: bool, took: Duration) -> Duration {
         let quiet = match self.paths.len() {
-            MANY.. => QUIET_AFTER_MANY,
-            files if follows || self.lost || files > A_FEW => QUIET,
+            files if self.lost || files >= MANY => QUIET_AFTER_MANY,
+            files if follows || files > A_FEW => QUIET,
             _ => Duration::ZERO,
         };
         quiet.min(LONGEST_BURST.saturating_sub(took))
@@ -1419,6 +1419,14 @@ mod tests {
         assert_eq!(
             [900, 980, 1000].map(|took| quiet(4, false, took)),
             [40, 20, 0]
+        );
+        let lost = Batch {
+            lost: true,
+            ..Batch::default()
+        };
+        assert_eq!(
+            [0, 900].map(|took| lost.quiet(false, Duration::from_millis(took)).as_millis()),
+            [350, 100]
         );
     }
 }

@@ -876,16 +876,14 @@ fn windows_line_ends_stay_in_the_files_that_are_changed() {
 
 #[test]
 fn a_header_with_a_comment_ends_the_section_that_is_deleted() {
-    let repo = Repo::new(&[(
-        "setup.cfg",
-        "[flake8]\nmax-line-length = 99\n\n# types\n[mypy]  # strict\nstrict = True\n",
-    )]);
-    let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
-    assert_eq!(
-        repo.read("setup.cfg"),
-        "# types\n[mypy]  # strict\nstrict = True\n",
-        "{out}"
-    );
+    for end in ["\n", "\r\n"] {
+        let text = "[flake8]\nmax-line-length = 99\n\n# types\n\n[mypy]  # strict\nstrict = True\n"
+            .replace('\n', end);
+        let repo = Repo::new(&[("setup.cfg", &text)]);
+        let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+        let kept = "# types\n\n[mypy]  # strict\nstrict = True\n".replace('\n', end);
+        assert_eq!(repo.read("setup.cfg"), kept, "{out}");
+    }
 }
 
 #[test]
@@ -934,13 +932,77 @@ fn a_config_of_flake8_that_flake8_never_read_is_named_and_kept() {
     ]);
     for _ in 0..2 {
         let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+        assert!(out.contains("not imported [flake8] in tox.ini: "), "{out}");
         assert!(repo.read("tox.ini").contains("120"), "{out}");
         assert!(!repo.read("ruff.toml").contains("120"), "{out}");
     }
 }
 
 #[test]
+fn a_config_of_isort_that_isort_never_read_is_named_and_kept() {
+    let repo = Repo::new(&[
+        (
+            ".isort.cfg",
+            "[settings]\nprofile = black\nknown_first_party = shop\n",
+        ),
+        (
+            "pyproject.toml",
+            "[tool.isort]\nknown_first_party = [\"old\"]\nforce_single_line = true\n",
+        ),
+        ("setup.cfg", "[settings]\nname = shop\n"),
+    ]);
+    for _ in 0..2 {
+        let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+        assert!(
+            out.contains("not imported [tool.isort] in pyproject.toml: "),
+            "{out}"
+        );
+        assert!(
+            out.contains("kept .isort.cfg: 1 setting not imported"),
+            "{out}"
+        );
+        let config = repo.read("pyproject.toml");
+        assert!(
+            config.contains("known-first-party = [\"shop\"]"),
+            "{config}"
+        );
+        assert!(!config.contains("force-single-line"), "{config}");
+    }
+}
+
+#[test]
 fn a_folder_that_black_leaves_out_at_the_top_stays_at_the_top() {
+    for (regex, out_of_it) in [
+        ("^/docs/", "docs/a.py"),
+        ("^/gen_", "gen_a/b.py"),
+        ("/build/|^/docs/", "docs/a.py"),
+        ("^/docs/|/build/", "docs/a.py"),
+        ("^/(docs|site)/", "site/a.py"),
+    ] {
+        let text = "import os\na = {  }\n";
+        let deeper = format!("src/{out_of_it}");
+        let config = format!("[tool.black]\nexclude = '{regex}'\n");
+        let repo = Repo::new(&[
+            ("pyproject.toml", &config),
+            (out_of_it, text),
+            (&deeper, text),
+        ]);
+        let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+        assert!(out.contains("removed [tool.black]"), "{out}");
+        let (_, found) = repo.rasp_with(&["lint"], None);
+        assert!(
+            !found.contains(&format!(" {out_of_it}")),
+            "{regex}: {found}"
+        );
+        assert!(found.contains(&deeper), "{regex}: {found}");
+        drop(repo.rasp(&["fmt"]));
+        assert_eq!(repo.read(out_of_it), text, "{out}");
+        assert_eq!(repo.read(&deeper), "import os\n\na = {}\n", "{out}");
+    }
+}
+
+#[test]
+fn black_leaves_out_one_folder_at_the_top_and_one_at_every_depth() {
     let repo = Repo::new(&[
         (
             "pyproject.toml",
@@ -1163,10 +1225,13 @@ fn eslint_settings_with_unclear_options_or_readers_below_are_kept() {
     let plain = "{ \"rules\": { \"no-var\": \"error\" } }\n";
     let ignore = "{\n  \"name\": \"shop\",\n  \"eslintIgnore\": [\"made\"]\n}\n";
     let below = "packages/a/.eslintrc.json";
+    let package = "packages/a/package.json";
+    let inside = "{ \"eslintConfig\": { \"extends\": \"../../.eslintrc.json\" } }\n";
     for (config, other, text, named) in [
         (options, "b.js", "var b;\n", "options of rule no-console"),
         (plain, "package.json", ignore, "eslintIgnore"),
         (plain, below, "{ \"rules\": {} }\n", below),
+        (plain, package, inside, package),
     ] {
         let repo = Repo::new(&[
             (".eslintrc.json", config),

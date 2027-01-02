@@ -5,7 +5,7 @@ use serde_json::Value as Json;
 use serde_yaml_ng::Value as Yaml;
 
 use super::Mentions;
-use super::code::{self, Language, Marks};
+use super::code::{self, LONGEST, Language, Marks};
 
 const SWIFT: Language = Language {
     comment: "//",
@@ -195,14 +195,17 @@ pub(super) fn leads_out(text: &str, depth: usize) -> bool {
     let before = |at: usize| text.get(..at).unwrap_or_default();
     let is_a_start = |at: usize| match before(at) {
         [.., b'"' | b'\'' | b'~' | b' '] => true,
-        [start @ .., b':'] => ["file", "link", "portal"]
-            .iter()
-            .any(|protocol| start.ends_with(protocol.as_bytes())),
+        [start @ .., b':'] => {
+            ["file", "link", "portal"]
+                .iter()
+                .any(|protocol| start.ends_with(protocol.as_bytes()))
+                || matches!(start, [.., b'"' | b'\'' | b' ' | b':', drive] if drive.is_ascii_alphabetic())
+        }
         _ => false,
     };
     memchr::memmem::find_iter(text, "..").nth(depth).is_some()
         || memchr::memmem::find(text, b"{root:parent").is_some()
-        || memchr::memchr_iter(b'/', text).any(is_a_start)
+        || memchr::memchr2_iter(b'/', b'\\', text).any(is_a_start)
 }
 
 impl Format {
@@ -520,7 +523,8 @@ fn type_script(json: &Json, found: &mut Mentions) {
         let alias = alias.split('*').next().unwrap_or(alias);
         every_json(targets, &mut |path| {
             let path = format!("{base}/{path}");
-            if found.is_outside {
+            let has_star = path.contains('*') && !path.ends_with("/*");
+            if found.is_outside || has_star {
                 found.alias(alias, &path);
             } else {
                 found.seen(&path);
@@ -838,6 +842,9 @@ fn with_properties(text: &str, known: &BTreeMap<String, String>, depth: usize) -
             let value = known.get(name).filter(|_| depth < 8)?;
             out.push_str(&with_properties(value, known, depth + 1)?);
         }
+        if out.len() > LONGEST {
+            return None;
+        }
     }
     out.push_str(rest);
     Some(out.replace('\\', "/"))
@@ -938,6 +945,9 @@ fn with_variables(word: &str, known: &BTreeMap<String, String>) -> Option<String
             out.push('.');
         } else {
             out.push_str(known.get(name)?);
+        }
+        if out.len() > LONGEST {
+            return None;
         }
     }
     out.push_str(rest);
@@ -1107,5 +1117,32 @@ pub(super) fn patched(table: &toml::Table, found: &mut Mentions) {
     let paths = table.get("paths").and_then(toml::Value::as_array);
     for path in paths.into_iter().flatten().filter_map(toml::Value::as_str) {
         found.sure(path);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::leads_out;
+
+    #[test]
+    fn a_path_from_a_drive_or_from_the_root_of_one_leads_out() {
+        for text in [
+            r#"{ "a": "file:C:\\libs\\a" }"#,
+            r"path = 'C:\libs\a'",
+            r#"path = "D:/libs/a""#,
+            r"    path: C:\libs\a",
+            r"path = '\libs\a'",
+            r#"path = "/libs/a""#,
+        ] {
+            assert!(leads_out(text, 0), "{text}");
+        }
+        for text in [
+            r#"{ "main": "./dist/a.js", "see": "https://example.com/a" }"#,
+            r#"path = "libs/a""#,
+            r"path = 'libs\a'",
+            r#"{ "test": "node a.js:1" }"#,
+        ] {
+            assert!(!leads_out(text, 0), "{text}");
+        }
     }
 }

@@ -221,6 +221,15 @@ impl Hashes {
         })
     }
 
+    fn read_before(&self, wanted: &Hashed) -> Option<Arc<Content>> {
+        let other = Hashed {
+            takes_ignored: !wanted.takes_ignored,
+            ..wanted.clone()
+        };
+        let known = self.get(&other)?;
+        (!known.manifests.is_empty()).then(|| Arc::clone(known))
+    }
+
     pub(super) fn insert(&mut self, wanted: Hashed, content: Arc<Content>) {
         drop(self.fresh.insert(Arc::new(wanted), content));
     }
@@ -229,7 +238,10 @@ impl Hashes {
         if let Some(known) = self.fresh(&wanted) {
             return Ok(Arc::clone(known));
         }
-        let content = Arc::new(read(&wanted, keeps)?);
+        let content = match self.read_before(&wanted) {
+            Some(known) => known,
+            None => Arc::new(read(&wanted, keeps)?),
+        };
         self.insert(wanted, Arc::clone(&content));
         Ok(content)
     }
@@ -252,10 +264,11 @@ impl Hashes {
 
     fn checked(&self, place: usize, package: &Package, keeps: bool) -> Result<Checked> {
         let kept = package.kept.as_ref();
-        if let Some(fresh) = self.fresh(&package.wanted) {
+        let fresh = self.fresh(&package.wanted).map(Arc::clone);
+        if let Some(fresh) = fresh.or_else(|| self.read_before(&package.wanted)) {
             return Ok(Checked {
                 place,
-                content: Arc::clone(fresh),
+                content: fresh,
                 kept: kept.map(Arc::clone),
             });
         }
@@ -568,6 +581,50 @@ mod tests {
         assert!(Arc::ptr_eq(&first, &next(&mut hashes, &wanted)));
         write(dir.path(), "docs/a.md", "a\n");
         assert!(Arc::ptr_eq(&first, &next(&mut hashes, &wanted)));
+    }
+
+    #[test]
+    fn a_folder_that_a_task_read_is_not_read_again_for_another_package() {
+        let dir = repository();
+        for (is_first, takes_ignored) in [(true, false), (false, true)] {
+            let wanted = Hashed {
+                takes_ignored,
+                ..wanted(dir.path(), &["**"])
+            };
+            let other = Hashed {
+                takes_ignored: !takes_ignored,
+                ..wanted.clone()
+            };
+            let mut hashes = Hashes::default();
+            let of_a_package = |hashes: &mut Hashes, wanted: &Hashed| {
+                let mut found = hashes.upstream(0, false, || vec![wanted.clone()]).unwrap();
+                found.pop().unwrap().1
+            };
+            let (first, second) = if is_first {
+                let first = hashes.of(wanted, false).unwrap();
+                (first, of_a_package(&mut hashes, &other))
+            } else {
+                let first = of_a_package(&mut hashes, &wanted);
+                (first, hashes.of(other, false).unwrap())
+            };
+            assert!(Arc::ptr_eq(&first, &second), "{is_first}");
+        }
+    }
+
+    #[test]
+    fn a_folder_that_git_ignores_as_a_whole_is_read_for_the_package_that_names_it() {
+        let dir = repository();
+        write(dir.path(), "ui/.gitignore", "made/*\n");
+        let wanted = |takes_ignored| Hashed {
+            dir: dir.path().join("ui/made"),
+            takes_ignored,
+            ..wanted(dir.path(), &["**"])
+        };
+        let mut hashes = Hashes::default();
+        let own = hashes.of(wanted(false), false).unwrap();
+        let named = hashes.upstream(0, false, || vec![wanted(true)]).unwrap();
+        assert!(own.files.is_empty());
+        assert_eq!(named[0].1.files, ["api.json"]);
     }
 
     #[test]

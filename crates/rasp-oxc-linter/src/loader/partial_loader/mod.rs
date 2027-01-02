@@ -1,6 +1,6 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use memchr::{memchr, memmem};
+use memchr::{memchr, memchr_iter, memmem};
 use oxc_span::VALID_EXTENSIONS;
 
 use crate::loader::JavaScriptSource;
@@ -11,7 +11,7 @@ mod svelte;
 mod vue;
 pub use astro::AstroPartialLoader;
 pub use html::{HtmlPartialLoader, beside_scripts, holds_template_tags};
-use html::{length_before_a_script, length_of_comment};
+use html::{ends_a_name, holds_data, length_of_comment, names_a_script_outside_of_a_value};
 pub use svelte::SveltePartialLoader;
 pub use vue::VuePartialLoader;
 
@@ -158,34 +158,104 @@ fn find_script_closing_angle(source_text: &str, pointer: usize) -> Option<usize>
     None
 }
 
-fn find_script_start(source_text: &str, pointer: usize) -> Option<usize> {
+#[derive(Default)]
+struct Unclosed<'a> {
+    has_comment: bool,
+    has_tag: bool,
+    texts: Vec<&'a str>,
+}
+
+fn find_script_start<'a>(
+    source_text: &'a str,
+    pointer: usize,
+    unclosed: &mut Unclosed<'a>,
+) -> Option<usize> {
     let mut at = pointer;
-    let mut do_comments_end = true;
-    let mut do_tags_end = true;
+    let mut reads_tags = true;
+    let mut passed = Vec::new();
     loop {
         at += memchr(b'<', &source_text.as_bytes()[at..])?;
         let rest = &source_text[at..];
         if rest.starts_with(SCRIPT_START) {
             return Some(at + SCRIPT_START.len() - pointer);
         }
-        let (length, do_end) = if rest.starts_with(COMMENT_START) {
-            (do_comments_end.then(|| length_of_comment(rest)), &mut do_comments_end)
+        let length = if rest.starts_with(COMMENT_START) {
+            let length = (!unclosed.has_comment).then(|| length_of_comment(rest)).flatten();
+            unclosed.has_comment = length.is_none();
+            length
+        } else if reads_tags && !unclosed.has_tag {
+            let length = length_before_a_script(rest, unclosed, &mut passed);
+            reads_tags = length.is_some();
+            length
         } else {
-            (do_tags_end.then(|| length_before_a_script(rest)), &mut do_tags_end)
+            None
         };
-        *do_end = length.flatten().is_some();
-        at += length.flatten().unwrap_or(1);
+        at += length.unwrap_or(1);
     }
+}
+
+fn length_before_a_script<'a>(
+    rest: &'a str,
+    unclosed: &mut Unclosed<'a>,
+    passed: &mut Vec<&'a str>,
+) -> Option<usize> {
+    let after = &rest[1..];
+    let length = after
+        .find(|c: char| !(c.is_ascii_alphanumeric() || "-.:_".contains(c)))
+        .unwrap_or(after.len());
+    let (name, after) = after.split_at(length);
+    if name.is_empty() || !ends_a_name(after) {
+        return Some(1);
+    }
+    let Some(length) = find_script_closing_angle(rest, 1) else {
+        unclosed.has_tag = true;
+        return None;
+    };
+    let (tag, after) = rest.split_at(length + 2);
+    if names_a_script_outside_of_a_value(tag) {
+        return None;
+    }
+    let holds_text = ["style", "textarea", "title"].contains(&name)
+        && !tag.ends_with("/>")
+        && !unclosed.texts.contains(&name)
+        && !passed.contains(&name);
+    if !holds_text {
+        return Some(tag.len());
+    }
+    let end = memchr_iter(b'<', after.as_bytes())
+        .find(|at| after[*at..].starts_with(SCRIPT_START) || ends_the_text(&after[*at..], name));
+    match end {
+        Some(end) if ends_the_text(&after[end..], name) => Some(tag.len() + end),
+        Some(_) => {
+            passed.push(name);
+            Some(tag.len())
+        }
+        None => {
+            unclosed.texts.push(name);
+            Some(tag.len())
+        }
+    }
+}
+
+fn ends_the_text(rest: &str, name: &str) -> bool {
+    let after = rest.strip_prefix("</").and_then(|rest| rest.strip_prefix(name));
+    after.is_some_and(ends_a_name)
 }
 
 fn find_script_end(text: &str) -> Option<(usize, usize)> {
     memmem::find_iter(text.as_bytes(), SCRIPT_CLOSE).find_map(|start| {
         let rest = &text[start + SCRIPT_CLOSE.len()..];
-        if !rest.starts_with(|c: char| c.is_ascii_whitespace() || matches!(c, '>' | '/')) {
+        if !ends_a_name(rest) {
             return None;
         }
         Some((start, start + SCRIPT_CLOSE.len() + rest.find('>')? + 1))
     })
+}
+
+fn length_of_data(text: &str) -> usize {
+    let next_script = text.find(SCRIPT_START);
+    let data = &text[..next_script.unwrap_or(text.len())];
+    find_script_end(data).map_or(0, |(_, end)| end)
 }
 
 enum AttributeValue<'a> {

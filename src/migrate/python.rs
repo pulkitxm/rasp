@@ -691,6 +691,10 @@ fn the_one_in_use(
             }
         }
     }
+    let table = tool.to_lowercase();
+    if in_use.is_some() && pyproject_table(files, &table)?.is_some() {
+        source.lost(format!("[tool.{table}] in pyproject.toml"), why);
+    }
     Ok(source)
 }
 

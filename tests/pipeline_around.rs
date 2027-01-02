@@ -432,6 +432,54 @@ fn a_config_follows_the_configs_that_it_names_and_ends_in_a_circle() {
 }
 
 #[test]
+fn a_config_behind_extends_in_rasp_toml_or_behind_a_pattern_counts() {
+    for (table, own, config, text, near, far) in [
+        (
+            "[lint.javascript]\nextends = [\"../far/a.json\"]\n",
+            "a.js",
+            "app/other.txt",
+            "",
+            "{ \"extends\": [\"./deep/b.json\"] }\n",
+            "far/deep/b.json",
+        ),
+        (
+            "",
+            "a.rb",
+            "app/.rubocop.yml",
+            "inherit_from: ../far/deep/*.yml\n",
+            "{}\n",
+            "far/deep/b.yml",
+        ),
+        (
+            "",
+            "a.rb",
+            "app/.rubocop.yml",
+            "inherit_from:\n  - ../far/**/{b,c}.yml\n",
+            "{}\n",
+            "far/deep/b.yml",
+        ),
+    ] {
+        let project = project(&[
+            (
+                "app/rasp.toml",
+                &format!("{table}\n[tasks.lint]\nstep = \"lint\"\n"),
+            ),
+            (&format!("app/{own}"), ""),
+            (config, text),
+            ("far/a.json", near),
+            (far, "{}\n"),
+            ("far/deep/other.txt", "1\n"),
+        ]);
+        let app = project.path().join("app");
+        let before = key(&app);
+        write(project.path(), "far/deep/other.txt", "2\n");
+        assert_eq!(key(&app), before, "{far}");
+        write(project.path(), far, "{ }\n");
+        assert_ne!(key(&app), before, "{far}");
+    }
+}
+
+#[test]
 fn packages_stay_cached_when_a_file_changes_that_none_of_them_reads() {
     for (step, file, source) in [("fmt", "a.js", "a();\n"), ("lint", "a.py", "A = 1\n")] {
         let tasks = format!("[tasks.lint]\nstep = \"{step}\"\nworkspaces = true\n");
@@ -579,4 +627,81 @@ fn a_format_step_runs_again_when_a_config_in_the_home_folder_changes() {
 fn rustup() -> std::path::PathBuf {
     let named = std::env::var_os("RUSTUP_HOME").map(std::path::PathBuf::from);
     named.unwrap_or_else(|| std::env::home_dir().unwrap().join(".rustup"))
+}
+
+#[test]
+fn a_formatter_step_over_packages_runs_again_only_where_a_file_changed() {
+    for top in ["", "app/"] {
+        let all = [
+            (
+                "rasp.toml",
+                "[tasks.fmt]\nstep = \"fmt\"\nworkspaces = true\n",
+            ),
+            (
+                "package.json",
+                "{\n  \"name\": \"top\",\n  \"workspaces\": [\"packages/*\"]\n}\n",
+            ),
+            (
+                "packages/a/package.json",
+                "{\n  \"name\": \"a\",\n  \"version\": \"1.0.0\"\n}\n",
+            ),
+            (
+                "packages/b/package.json",
+                "{\n  \"name\": \"b\",\n  \"version\": \"1.0.0\"\n}\n",
+            ),
+            ("packages/a/de.json", "{ \"a\": \"1\" }\n"),
+            ("packages/b/b.py", "b = 1\n"),
+            (
+                "packages/b/pyproject.toml",
+                "[project]\nname = \"b\"\nversion = \"1\"\n",
+            ),
+        ];
+        let files: Vec<(String, &str)> = all
+            .iter()
+            .map(|(path, text)| (format!("{top}{path}"), *text))
+            .collect();
+        let files: Vec<(&str, &str)> = files.iter().map(|(path, text)| (&**path, *text)).collect();
+        let project = project(&files);
+        let root = project.path().join(top);
+        let (code, said) = run(&root, "fmt");
+        assert_eq!(code, Some(0), "{said}");
+        assert!(said.contains("(0 cached)"), "{said}");
+        let (_, said) = run(&root, "fmt");
+        assert!(said.contains("2 passed (2 cached)"), "{said}");
+        write(&root, "packages/a/de.json", "{ \"a\": \"2\" }\n");
+        let (_, said) = run(&root, "fmt");
+        assert!(said.contains("2 passed (1 cached)"), "{top}: {said}");
+    }
+}
+
+#[test]
+fn only_what_a_page_links_to_runs_its_lint_step_again() {
+    let project = project(&[
+        ("app/rasp.toml", "[tasks.lint]\nstep = \"lint\"\n"),
+        (
+            "app/README.md",
+            "# App\n\n[a](../far/b.md) [my file](<../far/my file.txt>) ![i](../far/a%20b.svg)\n\n[far]: ../far/c.txt\n\n[far]\n",
+        ),
+        ("far/b.md", "# B\n"),
+        ("far/my file.txt", "1\n"),
+        ("far/a b.svg", "<svg></svg>\n"),
+        ("far/c.txt", "1\n"),
+    ]);
+    let app = project.path().join("app");
+    passes(&app, "lint", false);
+    passes(&app, "lint", true);
+    write(project.path(), "other/notes.txt", "1\n");
+    write(project.path(), "far/d.txt", "1\n");
+    passes(&app, "lint", true);
+    for far in ["far/b.md", "far/my file.txt", "far/a b.svg", "far/c.txt"] {
+        let path = project.path().join(far);
+        let before = std::fs::read(&path).unwrap_or_else(|error| panic!("{error}"));
+        let known = key(&app);
+        std::fs::remove_file(&path).unwrap_or_else(|error| panic!("{error}"));
+        assert_ne!(key(&app), known, "{far}");
+        let (code, said) = run(&app, "lint");
+        assert_eq!(code, Some(1), "{far}: {said}");
+        std::fs::write(&path, before).unwrap_or_else(|error| panic!("{error}"));
+        passes(&app, "lint", true);
+    }
 }

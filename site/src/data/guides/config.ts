@@ -127,7 +127,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--remove-sources",
-              text: "Delete each old config, or its table or section in a shared file such as `pyproject.toml`, `setup.cfg` or the `eslintConfig` key in `package.json`, once every setting in it was imported. A config with a setting that was not imported is kept. An `eslint.config.*` file is never deleted.",
+              text: "Delete each old config, or its table or section in a shared file such as `pyproject.toml`, `setup.cfg` or the `eslintConfig` key in `package.json`, once every setting in it was imported. A config with a setting that was not imported is kept, and so is an `.eslintrc` file that the config of a folder below still takes rules from. An `eslint.config.*` file is never deleted.",
             },
           ],
         },

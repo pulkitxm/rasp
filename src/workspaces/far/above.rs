@@ -8,7 +8,7 @@ use serde_json::Value as Json;
 use super::manifests::PARTS_OF_NODE;
 use super::manifests::{self, Format, Project};
 use super::{
-    Aliases, Known, Members, Place, Reader, Sources, holds_a_package, is_of_the_system, read, real,
+    Aliases, Known, Members, Reader, Sources, holds_a_package, is_of_the_system, read, real,
 };
 use crate::workspaces::{self, detect};
 
@@ -91,7 +91,7 @@ fn projects_of_gradle(settings: &str, folder: &Path) -> BTreeMap<String, PathBuf
     found
 }
 
-fn expanded(folder: &Path, pattern: &str) -> Vec<PathBuf> {
+pub(crate) fn expanded(folder: &Path, pattern: &str) -> Vec<PathBuf> {
     let mut found = vec![folder.to_path_buf()];
     for part in pattern.split('/').filter(|part| !matches!(*part, "" | ".")) {
         if part == "**" {
@@ -222,7 +222,7 @@ impl Known {
                 found = Some(folder);
                 break;
             };
-            for next in paths.iter().filter_map(|path| real(path)) {
+            for next in paths.iter().filter_map(|path| self.real(path)) {
                 if seen.contains_key(&next) {
                     continue;
                 }
@@ -263,7 +263,7 @@ impl Known {
             .get("package")
             .and_then(|package| package.get("workspace"));
         let named = named.and_then(toml::Value::as_str);
-        let named = named.and_then(|named| real(&folder.join(named)));
+        let named = named.and_then(|named| self.real(&folder.join(named)));
         let above = folder.ancestors().map(Path::to_path_buf);
         let (root, shared) = named.into_iter().chain(above).find_map(|folder| {
             let table = self.toml(&folder.join("Cargo.toml"))?;
@@ -425,7 +425,7 @@ impl Reader<'_> {
     fn files_in(&mut self, folder: &Path, names: &[&str]) {
         for name in names {
             let path = folder.join(name);
-            if let Some(path) = real(&path).filter(|path| path.is_file()) {
+            if let Some(path) = self.known.real(&path).filter(|path| path.is_file()) {
                 self.also(&path);
             }
         }
@@ -485,11 +485,12 @@ impl Reader<'_> {
                         manifests::node_for_users(&json, &needs, found);
                     }
                 });
-                if let Some(patches) = read(&path).and_then(|text| manifests::patch_folder(&text)) {
+                let text = self.known.text(&path);
+                if let Some(patches) = text.and_then(|text| manifests::patch_folder(&text)) {
                     self.mentioned(&path, |found| found.sure(&patches));
                 }
             }
-            if let Some(text) = read(&of_pnpm) {
+            if let Some(text) = self.known.text(&of_pnpm) {
                 self.mentioned(&of_pnpm, |found| {
                     manifests::pnpm_for_all(&text, needs_any, found);
                 });
@@ -498,7 +499,7 @@ impl Reader<'_> {
     }
 
     fn members_by_hand(&mut self, folder: &Path) -> bool {
-        let members = manifests::members_of_node(folder);
+        let members = self.known.members_of_node(folder);
         if members.is_empty() {
             return false;
         }
@@ -517,7 +518,7 @@ impl Reader<'_> {
     fn members_outside(&mut self, above: &[PathBuf]) {
         let mut paths = Vec::new();
         for folder in above {
-            let members = manifests::members_of_node(folder);
+            let members = self.known.members_of_node(folder);
             self.keep_around(folder, &members, None);
             let is_out = |pattern: &&String| pattern.split('/').any(|part| part == "..");
             paths.extend(
@@ -576,7 +577,8 @@ impl Reader<'_> {
         for folder in above {
             self.files_in(folder, &OF_RUST);
             for name in [".cargo/config.toml", ".cargo/config"] {
-                if let Some(path) = real(&folder.join(name)).filter(|path| path.is_file()) {
+                let path = self.known.real(&folder.join(name));
+                if let Some(path) = path.filter(|path| path.is_file()) {
                     _ = self.found.files.insert(path);
                 }
                 if is_patched && let Some(config) = self.known.toml(&folder.join(name)) {
@@ -595,7 +597,7 @@ impl Reader<'_> {
         let named = own
             .get("package")
             .and_then(|package| package.get("workspace")?.as_str())
-            .and_then(|named| real(&self.dir.join(named)));
+            .and_then(|named| self.known.real(&self.dir.join(named)));
         let folders = self.dir.ancestors().skip(1).map(Path::to_path_buf);
         let root = named.into_iter().chain(folders).find_map(|folder| {
             let path = folder.join("Cargo.toml");
@@ -717,7 +719,7 @@ impl Reader<'_> {
             .as_ref()
             .map_or_default(|path| self.known.workspace_of_go(path));
         self.follow_replaced(&own, &workspace.replaced);
-        if !workspace.modules.targets.is_empty() {
+        if !workspace.modules.is_empty() {
             self.aliases.push(Arc::clone(&workspace.modules));
         }
     }
@@ -809,13 +811,14 @@ impl Reader<'_> {
     }
 
     fn place(&mut self, folder: &Path) {
-        if let Some(dir) = real(folder)
+        if let Some(dir) = self.known.real(folder)
             && !dir.starts_with(&self.dir)
             && !self.dir.starts_with(&dir)
             && !is_of_the_system(&dir)
             && self.is_near(&dir)
         {
-            _ = self.found.places.insert(Place::new(dir, Vec::new(), false));
+            let place = self.known.place(dir, Vec::new(), false);
+            _ = self.found.places.insert(place);
         }
     }
 

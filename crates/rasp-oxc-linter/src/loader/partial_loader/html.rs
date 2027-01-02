@@ -6,7 +6,7 @@ use oxc_span::SourceType;
 
 use super::{
     AttributeValue, COMMENT_END, COMMENT_START, JavaScriptSource, SCRIPT_CLOSE, SCRIPT_START,
-    find_attribute, find_script_closing_angle,
+    find_attribute,
 };
 
 const ELEMENTS_OF_TEXT: [&str; 8] =
@@ -134,7 +134,7 @@ pub fn beside_scripts(page: &str, is_read: impl Fn(u32) -> bool) -> (Vec<&str>, 
     (handlers, unread)
 }
 
-fn holds_data(attributes: &str) -> bool {
+pub(super) fn holds_data(attributes: &str) -> bool {
     let Some(AttributeValue::Value(kind)) = find_attribute(attributes, "type") else {
         return false;
     };
@@ -169,27 +169,7 @@ fn handlers_of(tag: &str) -> Vec<&str> {
     found
 }
 
-pub(super) fn length_before_a_script(rest: &str) -> Option<usize> {
-    let after = &rest[1..];
-    let length = after
-        .find(|c: char| !(c.is_ascii_alphanumeric() || "-.:_".contains(c)))
-        .unwrap_or(after.len());
-    let (name, after) = after.split_at(length);
-    if name.is_empty() || !ends_a_name(after) {
-        return Some(1);
-    }
-    let length = find_script_closing_angle(rest, 1)? + 2;
-    let (tag, after) = rest.split_at(length);
-    let holds_text = ["style", "textarea", "title"].contains(&name) && !tag.ends_with("/>");
-    let text = if holds_text { length_of_text(after, name)? } else { 0 };
-    if names_a_script_outside_of_a_value(tag) {
-        return None;
-    }
-    let hides_a_script = after[..text].contains(SCRIPT_START);
-    Some(if hides_a_script { length } else { length + text })
-}
-
-fn ends_a_name(rest: &str) -> bool {
+pub(super) fn ends_a_name(rest: &str) -> bool {
     rest.starts_with(|c: char| c.is_ascii_whitespace() || matches!(c, '>' | '/'))
 }
 
@@ -228,7 +208,7 @@ fn length_of_tag(text: &str) -> Option<usize> {
     None
 }
 
-fn names_a_script_outside_of_a_value(tag: &str) -> bool {
+pub(super) fn names_a_script_outside_of_a_value(tag: &str) -> bool {
     let mut part = Part::Between;
     tag.bytes().enumerate().any(|(at, byte)| {
         let is_quoted = matches!(part, Part::Quoted(_));
