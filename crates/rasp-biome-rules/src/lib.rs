@@ -29,7 +29,7 @@ use biome_diagnostics::{Diagnostic, PrintDescription};
 use biome_js_parser::{JsParserOptions, Parse};
 use biome_js_syntax::{AnyJsRoot, JsLanguage, JsSyntaxKind, JsSyntaxToken};
 use biome_languages::javascript::LanguageVariant;
-use biome_rowan::{AstNode, BatchMutation, TextRange};
+use biome_rowan::{AstNode, BatchMutation, Direction, TextRange};
 use camino::Utf8Path;
 use serde_json::Value;
 
@@ -275,6 +275,7 @@ pub fn problems(
     path: &Utf8Path,
     rule: &str,
     options: &Value,
+    writes_fixes: bool,
 ) -> Vec<Problem> {
     let (Some(rule), Ok(options)) = (rules::key(rule), rules::options(rule, options)) else {
         return Vec::new();
@@ -302,7 +303,98 @@ pub fn problems(
             });
         found.extend(problem(signal, fix));
     });
+    if writes_fixes {
+        withhold_what_breaks(&root, text, source, rule, &mut found);
+    }
     found
+}
+
+const WRITES_COMMENTS: &str = "useSingleJsDocAsterisk";
+
+fn comments(root: &AnyJsRoot) -> Vec<String> {
+    let tokens = root.syntax().descendants_tokens(Direction::Next);
+    let mut found: Vec<String> = tokens
+        .flat_map(|token| {
+            let before = token.leading_trivia().pieces();
+            let after = token.trailing_trivia().pieces();
+            before.chain(after).collect::<Vec<_>>()
+        })
+        .filter(|piece| piece.is_comments())
+        .map(|piece| piece.text().trim_end().to_owned())
+        .collect();
+    found.sort_unstable();
+    found
+}
+
+fn withhold_what_breaks(
+    root: &AnyJsRoot,
+    text: &str,
+    source: JsFileSource,
+    rule: RuleKey,
+    found: &mut [Problem],
+) {
+    let mut left: Vec<usize> = (0..found.len())
+        .filter(|&index| found[index].fix.is_some())
+        .collect();
+    if left.is_empty() {
+        return;
+    }
+    left.sort_by_key(|&index| found[index].fix.as_ref().map(|fix| (fix.start, fix.end)));
+    let known = comments(root);
+    let is_kept = |fixes: &[&Change]| {
+        let parsed = read(&with_fixes(text, fixes), source);
+        if parsed.has_errors() {
+            return false;
+        }
+        let after = comments(&parsed.tree());
+        known == after || (rule.rule_name() == WRITES_COMMENTS && known.len() == after.len())
+    };
+    let mut broken = Vec::new();
+    while !left.is_empty() {
+        let mut end = None;
+        let (group, later): (Vec<usize>, Vec<usize>) = left.iter().partition(|&&index| {
+            let Some(fix) = &found[index].fix else {
+                return true;
+            };
+            let is_apart = end.is_none_or(|end| fix.start > end);
+            if is_apart {
+                end = Some(fix.end);
+            }
+            is_apart
+        });
+        let mut groups = vec![group];
+        while let Some(group) = groups.pop() {
+            let fixes: Vec<&Change> = group
+                .iter()
+                .filter_map(|&index| found[index].fix.as_ref())
+                .collect();
+            if is_kept(&fixes) {
+                continue;
+            }
+            if group.len() < 2 {
+                broken.extend(group);
+            } else {
+                let (first, second) = group.split_at(group.len() / 2);
+                groups.extend([first.to_vec(), second.to_vec()]);
+            }
+        }
+        left = later;
+    }
+    for index in broken {
+        found[index].fix = None;
+    }
+}
+
+fn with_fixes(text: &str, fixes: &[&Change]) -> String {
+    let mut after = String::with_capacity(text.len());
+    let mut end = 0;
+    for fix in fixes {
+        after.push_str(text.get(end..fix.start).unwrap_or_default());
+        after.push_str(&fix.text);
+        end = fix.end;
+    }
+    after.push_str(text.get(end..).unwrap_or_default());
+    after
 }
 
 fn problem(signal: &dyn AnalyzerSignal<JsLanguage>, fix: Option<Change>) -> Option<Problem> {

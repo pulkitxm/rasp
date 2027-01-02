@@ -107,6 +107,13 @@ fn places(rule: &str, files: &[(&str, &str)]) -> Places {
     repo.found()
 }
 
+fn repaired(rule: &str, name: &str, text: &str) -> String {
+    let repo = Repo::new(rule, "");
+    repo.write(name, text);
+    drop(repo.lint(&["--fix", "--fix-suggestions"]));
+    repo.read(name)
+}
+
 #[test]
 fn every_copied_rule_finds_what_biome_finds_in_its_own_examples() {
     let expected = std::fs::read_to_string(fixtures().join("expected.json")).unwrap();
@@ -357,6 +364,49 @@ fn a_copied_rule_is_explained_by_the_pages_of_biome() {
             .unwrap();
         let out = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
         assert!(out.contains(place), "{out}");
+    }
+}
+
+#[test]
+fn a_repair_that_loses_a_comment_or_breaks_the_syntax_is_left_to_you() {
+    for (rule, name, text) in [
+        (
+            "useWhile",
+            "a.js",
+            "let n = 9;\nfor (; n > 0 // tills left\n; ) n -= 1;\n",
+        ),
+        (
+            "useOptionalChain",
+            "a.js",
+            "export const open = shop && /* the till */ shop.till;\n",
+        ),
+        (
+            "useOptionalChain",
+            "a.js",
+            "export const open = new (shop || {}).Till();\n",
+        ),
+        (
+            "useArrowFunction",
+            "a.js",
+            "export const open = function /* a till */ () {\n  return 1;\n};\n",
+        ),
+        (
+            "noRedundantUseStrict",
+            "a.mjs",
+            "// a shop\n\"use strict\"; // always\nexport const shop = 1;\n",
+        ),
+    ] {
+        assert_eq!(places(rule, &[(name, text)]).len(), 1, "{rule}\n{text}");
+        let after = repaired(rule, name, text);
+        for comment in [
+            "// tills left\n",
+            "/* the till */",
+            "/* a till */",
+            "// always",
+        ] {
+            assert_eq!(after.contains(comment), text.contains(comment), "{after}");
+        }
+        assert!(!after.contains("?.Till("), "{after}");
     }
 }
 
