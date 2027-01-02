@@ -761,3 +761,22 @@ fn a_direction_from_a_variable_cannot_be_judged() {
         ],
     );
 }
+
+#[test]
+fn a_name_with_two_dashes_is_not_always_a_missing_var() {
+    nothing_found(
+        "css-missing-var-function",
+        &[
+            ":root { --tea: 1px; }\na { width: theme(--tea); height: --double(--tea); }\n",
+            ":root { --tea: 1px; --move: --tea 100ms linear; }\n",
+            ":root { --tea: 1px; }\na { anchor-name: --tea; -webkit-transition: --tea 1s; }\n",
+        ],
+    );
+    each_found(
+        "css-missing-var-function",
+        &[
+            (":root { --tea: 1px; }\na { width: --tea; }\n", "2:12"),
+            (":root { --tea: 1px; --cup: --tea; }\n", "1:28"),
+        ],
+    );
+}
