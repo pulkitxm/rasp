@@ -7,6 +7,8 @@ use serde_json::{Map, Value as Json};
 use super::{Files, Removal, Source};
 
 pub(super) const TARGET: &str = ".oxlintrc.json";
+const WRAPPER: &str = include_str!("flat.mjs");
+const SCOPE: &str = "rasp-scope:";
 const DEFAULT_PLUGINS: &[&str] = &["typescript", "unicorn", "oxc"];
 const FLAT: &[&str] = &[
     "eslint.config.js",
@@ -702,7 +704,87 @@ fn readable_scope(config: &mut Json, scope: &str, source: &mut Source) {
     }
 }
 
-fn readable_config(mut config: Json, source: &mut Source) -> Json {
+fn anchored(glob: &str, sign: &str) -> String {
+    let (not, glob) = glob
+        .strip_prefix('!')
+        .map_or(("", glob), |glob| ("!", glob));
+    let inside = glob.strip_suffix('/').unwrap_or(glob);
+    if inside.contains('/') || matches!(inside, "" | "**") {
+        return format!("{not}{glob}");
+    }
+    format!("{not}{sign}{glob}")
+}
+
+fn with_scope(item: &Map<String, Json>, scope: &Json, at: usize, source: &mut Source) -> Json {
+    let (back, ignores): (Vec<String>, Vec<String>) = strings(&scope["ignores"])
+        .into_iter()
+        .partition(|glob| glob.starts_with('!'));
+    for glob in back {
+        source.lost(
+            format!("overrides[{at}] ignores {glob}"),
+            "oxlint cannot take a file back into an override",
+        );
+    }
+    let mut item = item.clone();
+    drop(item.insert("files".to_owned(), scope["files"].clone()));
+    drop(item.insert("excludeFiles".to_owned(), Json::from(ignores)));
+    Json::Object(item)
+}
+
+fn with_scopes(items: Vec<Json>, source: &mut Source) -> Vec<Json> {
+    let mut scoped = Vec::new();
+    for item in items {
+        let Some(item) = item.as_object() else {
+            continue;
+        };
+        let mut plain = Vec::new();
+        for file in strings(item.get("files").unwrap_or(&Json::Null)) {
+            match file
+                .strip_prefix(SCOPE)
+                .and_then(|scope| serde_json::from_str::<Json>(scope).ok())
+            {
+                Some(scope) => scoped.push(with_scope(item, &scope, scoped.len(), source)),
+                None => plain.push(file),
+            }
+        }
+        if !plain.is_empty() {
+            let mut item = item.clone();
+            drop(item.insert("files".to_owned(), Json::from(plain)));
+            scoped.push(Json::Object(item));
+        }
+    }
+    for item in &mut scoped {
+        for key in ["files", "excludeFiles"] {
+            if let Some(globs) = item.get_mut(key) {
+                *globs = strings(globs)
+                    .iter()
+                    .map(|glob| anchored(glob, "./"))
+                    .collect();
+            }
+        }
+    }
+    scoped
+}
+
+fn readable_config(mut config: Json, known: &Map<String, Json>, source: &mut Source) -> Json {
+    if let Some(patterns) = config.get_mut("ignorePatterns") {
+        let own = known.get("ignorePatterns").map_or_default(strings);
+        let anchor = |glob: &String| {
+            if own.contains(glob) {
+                return glob.clone();
+            }
+            anchored(glob, "/")
+        };
+        *patterns = strings(patterns).iter().map(anchor).collect();
+    }
+    if let Some(overrides) = config.get_mut("overrides").and_then(Json::as_array_mut) {
+        let own = known.get("overrides").and_then(Json::as_array);
+        let (kept, new): (Vec<Json>, Vec<Json>) = std::mem::take(overrides)
+            .into_iter()
+            .partition(|item| own.is_some_and(|own| own.contains(item)));
+        overrides.extend(kept);
+        overrides.extend(with_scopes(new, source));
+    }
     readable_scope(&mut config, "", source);
     let overrides = config.get_mut("overrides").and_then(Json::as_array_mut);
     for (at, item) in overrides.into_iter().flatten().enumerate() {
@@ -742,6 +824,7 @@ fn flat_config(files: &mut Files, sources: &mut Vec<Source>, name: &str) -> Resu
     };
     let scratch = crate::crash::folder()?;
     let output = scratch.path().join(TARGET);
+    let known = existing_target(files)?;
     if let Some(text) = files.read(&files.path(TARGET))? {
         std::fs::write(&output, text)?;
     }
@@ -756,9 +839,12 @@ fn flat_config(files: &mut Files, sources: &mut Vec<Source>, name: &str) -> Resu
     if merge {
         args.push("--merge".into());
     }
-    args.push(name.into());
+    let wrapper = scratch.path().join("eslint.config.mjs");
+    std::fs::write(&wrapper, WRAPPER)?;
+    args.push(wrapper.into());
     let status = Command::new(npx)
         .args(args)
+        .env("RASP_ESLINT_CONFIG", files.path(name))
         .current_dir(files.path(""))
         .stdout(Stdio::from(std::io::stderr()))
         .status()
@@ -772,7 +858,7 @@ fn flat_config(files: &mut Files, sources: &mut Vec<Source>, name: &str) -> Resu
         std::fs::read_to_string(&output).with_context(|| format!("`{shown}` wrote no {TARGET}"))?;
     let written: Json =
         serde_json::from_str(&text).with_context(|| format!("`{shown}` wrote no JSON"))?;
-    let text = pretty(&readable_config(written, &mut source))?;
+    let text = pretty(&readable_config(written, &known, &mut source))?;
     files.write(files.path(TARGET), text);
     source.imported(format!(
         "rules, plugins and settings with `{shown}`, which lists the rules it skipped above"
