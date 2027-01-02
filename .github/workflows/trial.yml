@@ -8,20 +8,87 @@ permissions:
   contents: read
 
 jobs:
-  parts:
-    name: Unit tests without the optional languages
+  circles:
+    name: Packages in a circle
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: false
-      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2
-        with:
-          tool: cargo-nextest@0.9.154
-      - run: cargo nextest run --locked --no-default-features --bin rasp --profile parts
-      - run: cargo nextest run --locked --no-default-features --bin rasp --profile parts --stress-count 10 -E 'test(/workspaces::far/) | test(/watch::depends/)'
+      - name: Fetch both programs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mkdir old new
+          gh release download v0.1.10 -p rasp-x86_64-unknown-linux-musl.tar.xz -D old
+          tar -xf old/rasp-x86_64-unknown-linux-musl.tar.xz -C old
+          gh run download 53300378755 -n rasp-of-this-commit-Linux -D new
+          find old -type f -name rasp -exec mv {} old/rasp-0.1.10 \;
+          chmod +x old/rasp-0.1.10 new/rasp
+          old/rasp-0.1.10 --version
+          new/rasp --version
+      - name: Measure
+        run: |
+          cat > circle.py <<'PY'
+          import json, os, shutil, statistics, subprocess, sys, tempfile, time
+          from pathlib import Path
+
+          OLD, NEW = sys.argv[1], sys.argv[2]
+
+
+          def make(top, circle, others):
+              total = circle + others
+              paths = {f"@x/l{i}": [f"libs/l{i}/src/index.ts"] for i in range(total)}
+              (top / "tsconfig.base.json").write_text(json.dumps({"compilerOptions": {"baseUrl": ".", "paths": paths}}))
+              (top / "package.json").write_text('{ "private": true, "workspaces": ["libs/*"] }\n')
+              (top / "rasp.toml").write_text('[tasks.test]\nrun = "true"\ncache = true\nworkspaces = true\n')
+              (top / ".gitignore").write_text(".rasp/\n")
+              for i in range(total):
+                  lib = top / f"libs/l{i}"
+                  (lib / "src").mkdir(parents=True)
+                  (lib / "package.json").write_text(json.dumps({"name": f"l{i}"}))
+                  (lib / "tsconfig.json").write_text('{ "extends": "../../tsconfig.base.json" }\n')
+                  uses = [(i + 1) % circle] if i < circle else [i - 1]
+                  (lib / "src/index.ts").write_text("".join(f'import "@x/l{u}";\n' for u in uses) + "export const a = 1;\n")
+              for args in (["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "s"]):
+                  subprocess.run(["git", *args], cwd=top, check=True)
+
+
+          def timed(program, top, *args):
+              started = time.perf_counter()
+              done = subprocess.run([program, *args], cwd=top, capture_output=True, text=True)
+              took = time.perf_counter() - started
+              if done.returncode != 0:
+                  sys.exit(f"{args}: {done.stdout}{done.stderr}")
+              return took
+
+
+          def measure(program, circle, others):
+              with tempfile.TemporaryDirectory() as folder:
+                  top = Path(folder).resolve()
+                  make(top, circle, others)
+                  found = {"plan": [], "first run": [], "all cached": [], "one change": []}
+                  for turn in range(7):
+                      shutil.rmtree(top / ".rasp", ignore_errors=True)
+                      found["first run"].append(timed(program, top, "run", "test"))
+                      found["all cached"].append(timed(program, top, "run", "test"))
+                      found["plan"].append(timed(program, top, "plan", "test"))
+                      (top / "libs/l0/src/index.ts").open("a").write(f"export const b{turn} = 1;\n")
+                      found["one change"].append(timed(program, top, "run", "test"))
+                  return {name: statistics.median(times) for name, times in found.items()}
+
+
+          rows = ["| circle | other packages | command | 0.1.10 | 0.1.11 | more |", "|---|---|---|---|---|---|"]
+          for circle, others in [(5, 0), (20, 0), (5, 45), (20, 80), (50, 0), (100, 0)]:
+              old, new = measure(OLD, circle, others), measure(NEW, circle, others)
+              for name in old:
+                  rows.append(f"| {circle} | {others} | {name} | {old[name]:.3f} s | {new[name]:.3f} s | {new[name] - old[name]:+.3f} s |")
+          text = "\n".join(rows)
+          print(text)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+              out.write(text + "\n")
+          PY
+          nproc
+          python3 circle.py "$PWD/old/rasp-0.1.10" "$PWD/new/rasp"
