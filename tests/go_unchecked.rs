@@ -974,6 +974,134 @@ fn a_package_that_imports_one_with_a_type_error_is_named_and_partly_checked() {
 }
 
 #[test]
+fn a_type_error_beside_cgo_is_told_once() {
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let report = Project::new(&[
+        ("go.mod", "module example.com/m\n\ngo 1.21\n"),
+        (
+            "a/a.go",
+            "package a\n\n// static int one(void) { return 1; }\nimport \"C\"\n\nvar A string = C.one()\n\nvar B int = \"\"\n",
+        ),
+        (
+            "b/b.go",
+            "package b\n\n// #include \"gone.h\"\nimport \"C\"\n\nvar A int = \"\"\n",
+        ),
+    ])
+    .lint(&[("RASP_GO", &go), ("CGO_ENABLED", Path::new("1"))]);
+    assert_eq!(
+        report.rules,
+        ["a/a.go:6 govet/compile", "a/a.go:8 govet/compile"]
+    );
+    assert_eq!(report.findings, 2, "none is told twice");
+    assert_eq!(
+        report.skipped,
+        ["b/b.go: waiting for a C library or compiler"]
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn the_compiler_is_asked_offline_and_only_about_broken_packages() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let tools = empty();
+    let (log, asked) = (tools.path().join("log"), tools.path().join("go"));
+    let script = format!(
+        "#!/bin/sh\ncase \"$*\" in *-export*) echo \"$GOPROXY $GONOPROXY $GOTOOLCHAIN $*\" >> '{}';; esac\nexec '{}' \"$@\"\n",
+        log.display(),
+        go.display(),
+    );
+    std::fs::write(&asked, script).unwrap();
+    std::fs::set_permissions(&asked, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let env: [(&str, &Path); 2] = [("RASP_GO", &asked), ("GOTOOLCHAIN", Path::new("auto"))];
+    let project = Project::new(&[
+        ("go.mod", "module example.com/m\n\ngo 1.21\n"),
+        ("a/a.go", "package a\n\nfunc A(x int) {\n\tx = x\n}\n"),
+        ("b/b.go", "package b\n"),
+        (
+            "e/e.go",
+            "package e\n\nimport _ \"embed\"\n\n//go:embed gone.txt\nvar E string\n",
+        ),
+    ]);
+    let report = project.lint(&env);
+    assert_eq!(report.rules, ["a/a.go:4 govet/assign"]);
+    assert!(!log.exists(), "no package is broken");
+    std::fs::write(project.root().join("b/b.go"), "package b\n\nvar B = gone\n").unwrap();
+    let report = project.lint(&env);
+    assert_eq!(
+        report.rules,
+        ["a/a.go:4 govet/assign", "b/b.go:3 govet/compile"]
+    );
+    assert_eq!(report.findings, 2);
+    assert_eq!(
+        std::fs::read_to_string(&log).unwrap(),
+        "off none local list -e -export -test -gcflags=-e -json=Error example.com/m/b\n"
+    );
+}
+
+#[test]
+fn every_type_error_is_told_and_not_only_the_first_of_each_package() {
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let many = |package: &str| {
+        let wrong = (1..=12).map(|at| format!("var V{at} int = \"\"\n"));
+        format!("package {package}\n{}", wrong.collect::<String>())
+    };
+    let report = go_project(&[
+        ("go.mod", "module example.com/m\n\ngo 1.21\n".to_owned()),
+        ("imported/a.go", many("imported")),
+        (
+            "importer/a.go",
+            "package importer\n\nimport \"example.com/m/imported\"\n\nvar A = imported.V1\n"
+                .to_owned(),
+        ),
+        ("lone/a.go", many("lone")),
+        (
+            "other/a.go",
+            "package other\n\nfunc A[P any]() {}\n\nfunc B() int {\n\tA()\n}\n\nvar C = gone\n"
+                .to_owned(),
+        ),
+        ("tested/a.go", "package tested\n\nvar A int\n".to_owned()),
+        (
+            "tested/a_test.go",
+            "package tested\n\nvar B string = A\n\nfunc c() { unused := 1 }\n".to_owned(),
+        ),
+        (
+            "tested/b_test.go",
+            "package tested_test\n\nvar D = gone\n\nvar E = lost\n".to_owned(),
+        ),
+    ])
+    .lint(&[("RASP_GO", &go)]);
+    let mut expected: Vec<String> = ["imported", "lone"]
+        .iter()
+        .flat_map(|package| (2..=13).map(move |line| format!("{package}/a.go:{line}")))
+        .chain(
+            [
+                "other/a.go:6",
+                "other/a.go:7",
+                "other/a.go:9",
+                "tested/a_test.go:3",
+                "tested/a_test.go:5",
+                "tested/b_test.go:3",
+                "tested/b_test.go:5",
+            ]
+            .map(str::to_owned),
+        )
+        .map(|place| format!("{place} govet/compile"))
+        .collect();
+    expected.sort();
+    assert_eq!(report.rules, expected);
+    assert_eq!(report.findings, expected.len(), "none is told twice");
+    assert_eq!(report.code, Some(1));
+}
+
+#[test]
 fn a_test_file_that_does_not_parse_leaves_the_rest_of_its_package_vetted() {
     let Some(go) = official("RASP_PARITY_GO", "go") else {
         return;
