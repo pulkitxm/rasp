@@ -3423,8 +3423,8 @@ fn a_variable_with_two_values_does_not_leave_the_folder() {
 #[test]
 fn a_composer_update_is_fine_when_the_lock_is_not_in_git() {
     let fine = [
-        "composer update --prefer-lowest --prefer-stable",
-        "composer update --no-progress --ignore-platform-req=php+",
+        "composer update --prefer-lowest --prefer-stable\ncargo test",
+        "composer update --no-progress --ignore-platform-req=php+\ncargo test",
         "composer bin phpstan update --no-progress",
         "composer --working-dir=tools/lint update",
     ];

@@ -467,7 +467,7 @@ fn the_page_of_the_rule_for_empty_files_shows_what_rasp_prints() {
     let line = told.lines().next().unwrap();
     assert!(line.contains("[css-empty-source]"), "{told}");
     assert!(
-        include_str!("../site/src/data/rules.ts").contains(line),
+        include_str!("../site/src/data/rule-examples.json").contains(line),
         "{line}"
     );
 }

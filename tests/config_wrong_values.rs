@@ -267,7 +267,7 @@ fn an_unknown_key_names_the_one_that_was_meant() {
 fn a_rule_of_a_built_in_linter_is_told_the_name_it_has_in_rasp_toml() {
     for (rule, whole) in [
         ("F401", "ruff/F401"),
-        ("no-debugger", "oxlint/eslint/no-debugger"),
+        ("no-debugger", "oxlint/no-debugger"),
         ("biome/use-while", "oxlint/biome/use-while"),
         (
             "typescript/no-explicit-any",

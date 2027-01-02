@@ -493,12 +493,16 @@ fn a_staged_file_that_is_gone_fails_the_check_only_when_it_would_be_checked() {
         repo.write("../.raspignore", "above/\n");
         repo.write("../.gitignore", "higher/\n");
         std::fs::remove_file(repo.path(file)).unwrap();
-        let run = repo.rasp(&["check", "--staged"]).exits(1);
+        let is_checked = file == "higher/a.md";
+        let code = if is_checked { 2 } else { 1 };
+        let run = repo.rasp(&["check", "--staged"]).exits(code);
         let named = run
             .stderr
             .contains(&format!("skipped {file}: it is staged"));
         assert_eq!(named, !silent, "{file}: {run}");
-        drop(run.out("app/a.md"));
+        if !is_checked {
+            drop(run.out("app/a.md"));
+        }
     }
 }
 

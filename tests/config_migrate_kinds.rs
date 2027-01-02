@@ -322,7 +322,7 @@ fn every_settings_file_at_the_top_is_named() {
         "not read [tool.codespell] in pyproject.toml: ",
         "not read `stylelint` in package.json: ",
         "not read .prettierrc.toml: Prettier reads .prettierrc and stops there, so nothing of it is in rasp.toml",
-        "not read .flake8: Flake8 reads [flake8] in setup.cfg and stops there, so nothing of it is in rasp.toml",
+        "not imported [flake8] in .flake8: Flake8 reads only the first config it finds, [flake8] in setup.cfg, so delete this one by hand",
     ] {
         assert!(out.contains(said), "{said} is missing:\n{out}");
     }
