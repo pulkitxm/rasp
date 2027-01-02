@@ -449,6 +449,24 @@ struct Where {
 }
 
 impl Where {
+    fn inside(&self, blocks: Vec<Block>) -> (Vec<Block>, BTreeSet<String>) {
+        let Some(scopes) = &self.scopes else {
+            return (blocks, BTreeSet::new());
+        };
+        let mut inside: Vec<Block> = Vec::new();
+        let mut unclear = BTreeSet::new();
+        for block in blocks {
+            for scope in scopes {
+                let (both, unknown) = block.within(scope);
+                unclear.extend(unknown);
+                if !both.files.is_empty() && !inside.contains(&both) {
+                    inside.push(both);
+                }
+            }
+        }
+        (inside, unclear)
+    }
+
     fn read(config: &Json, is_linting: bool, is_sorting: bool) -> Self {
         let of_files = Places::read(config.get("files"));
         let of_linter = Places::read(config.get("linter").filter(|_| is_linting));
@@ -506,9 +524,20 @@ fn table(config: &Json, project: &Project, places: &Where, source: &mut Source) 
     let mut was_off = false;
     let own = config.get("overrides").and_then(Json::as_array);
     for (at, item) in own.into_iter().flatten().enumerate() {
-        let blocks = Places::read(Some(item)).blocks();
+        let (blocks, unclear) = places.inside(Places::read(Some(item)).blocks());
         if blocks.is_empty() {
+            source.dropped(
+                format!("overrides[{at}].includes"),
+                "Biome does not look at these files, because other `includes` leave them out",
+            );
             continue;
+        }
+        if !unclear.is_empty() {
+            let unclear = unclear.into_iter().collect::<Vec<_>>().join(", ");
+            source.lost(
+                format!("overrides[{at}].includes {unclear}"),
+                "its rules are on, and they also reach files that linter.includes leaves out",
+            );
         }
         let mut merged = base.clone();
         let place = format!("overrides[{at}].");

@@ -442,6 +442,51 @@ fn a_later_override_of_biome_wins_over_an_earlier_one() {
 }
 
 #[test]
+fn an_override_of_biome_stays_inside_of_the_files_that_its_linter_reads() {
+    let rules = "\"linter\": { \"rules\": { \"style\": { \"noVar\": \"error\" } } }";
+    for (beside, includes, said) in [
+        (
+            "\"files\": { \"includes\": [\"**\", \"!old\"] }",
+            "**/*.test.ts",
+            None,
+        ),
+        (
+            "\"assist\": { \"actions\": { \"source\": { \"organizeImports\": \"on\" } } }",
+            "**/*.test.ts",
+            None,
+        ),
+        (
+            "\"files\": { \"includes\": [\"**\", \"!old\"] }",
+            "{src,tests}/*.test.ts",
+            Some("not imported overrides[0].includes {src,tests}/*.test.ts: its rules are on"),
+        ),
+    ] {
+        let config = format!(
+            "{{ {beside}, \"linter\": {{ \"includes\": [\"src/**\"], \"rules\": {{ \"preset\": \"none\" }} }},\n  \"overrides\": [{{ \"includes\": [\"{includes}\"], {rules} }}] }}\n"
+        );
+        let repo = Repo::new(&[
+            ("biome.json", &config),
+            ("package.json", "{ \"name\": \"shop\" }\n"),
+            ("src/a.test.ts", "export var a = 1;\n"),
+            ("tests/a.test.ts", "export var a = 1;\n"),
+        ]);
+        let (code, out) = repo.run(&["config", "migrate"]);
+        assert_eq!(code, 0, "{out}");
+        let (_, found) = repo.run(&["lint"]);
+        assert!(found.contains("src/a.test.ts"), "{beside}: {found}");
+        assert_eq!(
+            found.contains("tests/a.test.ts"),
+            said.is_some(),
+            "{beside}: {found}"
+        );
+        match said {
+            Some(said) => assert!(out.contains(said), "{out}"),
+            None => assert!(!out.contains("overrides[0]"), "{out}"),
+        }
+    }
+}
+
+#[test]
 fn options_that_only_an_override_of_biome_sets_are_not_forgotten() {
     let biome = "{ \"linter\": { \"rules\": { \"recommended\": false, \"suspicious\": { \"noDoubleEquals\": \"error\" } } }, \"overrides\": [{ \"includes\": [\"new/**\"], \"linter\": { \"rules\": { \"suspicious\": { \"noDoubleEquals\": { \"level\": \"error\", \"options\": { \"ignoreNull\": false } } } } } }] }\n";
     let text = "export const same = (a) => a == null;\n";
