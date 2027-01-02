@@ -634,3 +634,20 @@ fn the_nearest_package_json_names_the_dependencies() {
     let found: Vec<String> = repo.found().into_keys().collect();
     assert_eq!(found, ["a.js"]);
 }
+
+#[test]
+fn no_suggestion_puts_code_into_a_comment() {
+    for (rule, text) in [
+        ("noDelete", "delete shop.sign // gone\n;\n"),
+        (
+            "useLiteralKeys",
+            "export const open = shop // the shop\n[\"open\"];\n",
+        ),
+    ] {
+        let repo = Repo::new(rule, "");
+        repo.write("a.js", text);
+        drop(repo.lint(&["--fix", "--fix-suggestions"]));
+        let after = repo.read("a.js");
+        assert_eq!(after, text, "{rule}");
+    }
+}

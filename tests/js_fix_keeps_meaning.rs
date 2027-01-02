@@ -496,3 +496,47 @@ fn a_function_keeps_the_name_it_can_be_asked_for() {
         "export const a = (b) => b(() => { return 1; });\n"
     );
 }
+
+fn written_by_any_fix(rule: &str, name: &str, source: &str) -> String {
+    let plugin = rule.split_once('/').map_or("unicorn", |(plugin, _)| plugin);
+    let dir = tempfile::tempdir().unwrap();
+    let config = format!(
+        r#"{{ "plugins": ["{plugin}"], "categories": {{ "correctness": "off" }}, "rules": {{ "{rule}": "warn" }} }}"#
+    );
+    std::fs::write(dir.path().join(name), source).unwrap();
+    std::fs::write(dir.path().join(".oxlintrc.json"), config).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--fix", "--fix-suggestions", "--fix-dangerously"])
+        .arg(name)
+        .current_dir(dir.path())
+        .env("RASP_NO_CACHE", "1")
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.code() == Some(0), "{rule}: {text}");
+    std::fs::read_to_string(dir.path().join(name)).unwrap()
+}
+
+#[test]
+fn no_fix_writes_code_behind_a_line_comment() {
+    for (rule, source) in [
+        (
+            "typescript/consistent-generic-constructors",
+            "export const a // names\n: Map<string, number> = new Map();\n",
+        ),
+        (
+            "typescript/prefer-function-type",
+            "export type Name = { (): string // the name\n};\n",
+        ),
+        (
+            "sort-keys",
+            "export const a = { a: 1, c: 2, // two\nb: 3 };\n",
+        ),
+        (
+            "typescript/prefer-function-type",
+            "export type Name = {\r\n  (): string; // the name\r\n};\r\n",
+        ),
+    ] {
+        assert_eq!(written_by_any_fix(rule, "a.ts", source), source, "{rule}");
+    }
+}
