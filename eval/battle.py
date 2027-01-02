@@ -415,6 +415,8 @@ class Runner:
         if single:
             if expired:
                 self.hangs.add(files[0])
+            elif self.tool.only_refused(code, text):
+                self.said.append(text)
             else:
                 self.crashes[files[0]] = "\n".join(text.strip().splitlines()[:4])[:400]
         for path in files:
