@@ -79,6 +79,13 @@ The folder had grown by a few files between the two runs of Go and Ruby. So both
 
 `scripts/bench.py count`, both programs built like in the job "No command gets slower": every command between -0.3% and +0.1%. The project of that script holds no Ruby, Go, Java or PHP, so `rasp fmt` was counted over 60 real files of each as well: Ruby -0.10%, Go 0.00%, Java -0.32%, PHP +0.11%.
 
+## Tests
+
+- `cargo fmt --all --check` is clean. `cargo clippy` with `-D warnings` is clean over the whole workspace on Linux, and with `scripts/clippy-elsewhere.py` for Windows and macOS. A plain `cargo check` for Windows stops in this container at a dependency that needs an assembler for Windows, and that script exists for this case.
+- As a user that is not root: `tests/honest_files.rs` passes, 30 of 30. Of the other 36 test files that take a permission away, the only failures come from programs that cannot be downloaded here (lychee, ShellCheck) and from one test that needs the Rust folder of root.
+- Compared with the official programs: rasp writes what gofmt 1.27.5 writes on the Go tree (`tests/go_parity.rs`, all 9 pass), and the tests against RuboCop 1.93.0 and clang-format 23.1.8 pass. In `tests/java_format_parity.rs` one of 7 fails here, because google-java-format leaves `///` comments alone on the Java 21 of this container. Nothing else in that file differs.
+- `python3 -m unittest discover -s eval`: 311 pass.
+
 ## On top of 0.1.10
 
 The seven commits that change code, applied to `1d51d125d`: no conflict, and every test of `rasp-go`, `rasp-java` and `rasp-ruby` passes there.
