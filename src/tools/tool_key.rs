@@ -46,10 +46,56 @@ const MOST_INHERITED: usize = 4096;
 const MOST_SPELLINGS: usize = 256;
 
 #[derive(Clone)]
+struct Candidate(PathBuf);
+
+impl PartialEq for Candidate {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.as_os_str() == other.0.as_os_str()
+    }
+}
+
+impl Eq for Candidate {}
+
+impl Ord for Candidate {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.0.as_os_str().cmp(other.0.as_os_str())
+    }
+}
+
+impl PartialOrd for Candidate {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+#[derive(Clone, Default)]
+struct Candidates(BTreeSet<Candidate>);
+
+impl Candidates {
+    fn insert(&mut self, path: PathBuf) -> bool {
+        self.0.insert(Candidate(path))
+    }
+
+    fn iter(&self) -> impl Iterator<Item = &PathBuf> {
+        self.0.iter().map(|Candidate(path)| path)
+    }
+
+    fn len(&self) -> usize {
+        self.0.len()
+    }
+}
+
+impl Extend<PathBuf> for Candidates {
+    fn extend<T: IntoIterator<Item = PathBuf>>(&mut self, paths: T) {
+        self.0.extend(paths.into_iter().map(Candidate));
+    }
+}
+
+#[derive(Clone)]
 pub(crate) struct Key {
     parts: Vec<String>,
     binaries: Vec<(PathBuf, String)>,
-    candidates: BTreeSet<PathBuf>,
+    candidates: Candidates,
     watched: Vec<(PathBuf, Mark)>,
     whole_run: bool,
 }
@@ -59,7 +105,7 @@ impl Key {
         Self {
             parts: vec![settings],
             binaries: Vec::new(),
-            candidates: BTreeSet::new(),
+            candidates: Candidates::default(),
             watched: Vec::new(),
             whole_run: false,
         }
@@ -327,7 +373,7 @@ impl Key {
 
     pub(crate) fn finish(&self, name: &str, reject: impl Fn(&Path, &[u8]) -> bool) -> Option<u128> {
         let mut parts = self.parts.clone();
-        for candidate in &self.candidates {
+        for candidate in self.candidates.iter() {
             let bytes = match contents(candidate) {
                 Some(bytes) => bytes,
                 None if matches!(candidate.try_exists(), Ok(false)) => continue,
@@ -495,7 +541,7 @@ mod tests {
         std::fs::write(root.join(name), text).unwrap();
         let mut key = Key::new(String::new());
         key.ruby_code(root, name)?;
-        Some(key.candidates.into_iter().collect())
+        Some(key.candidates.iter().cloned().collect())
     }
 
     #[test]
@@ -598,8 +644,9 @@ mod tests {
         key.follow_yaml(&["inherit_from", "require"]).unwrap();
         let mut found: Vec<_> = key
             .candidates
-            .into_iter()
+            .iter()
             .filter(|path| path.is_file())
+            .cloned()
             .collect();
         found.sort();
         found.dedup_by_key(|path| path.canonicalize().unwrap());
