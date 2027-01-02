@@ -36,6 +36,21 @@ pub const ENGINE: &str = "lychee";
 
 const DAY: Duration = Duration::from_hours(24);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Skip {
+    Busy,
+    Slow,
+}
+
+impl Skip {
+    const fn reason(self) -> &'static str {
+        match self {
+            Self::Busy => "asks for fewer requests",
+            Self::Slow => "took too much time",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Why {
     NoFile,
@@ -43,7 +58,7 @@ pub enum Why {
     NoAnchor,
     NoSiteRoot,
     NoHost(String),
-    NotAsked(String),
+    NotAsked(Skip, String),
     Other(String),
 }
 
@@ -54,11 +69,9 @@ impl fmt::Display for Why {
             Self::NoIndex => "Cannot find index file within directory",
             Self::NoAnchor => "Cannot find fragment",
             Self::NoSiteRoot => "Cannot resolve root-relative link",
-            Self::NotAsked(host) => {
-                return write!(
-                    f,
-                    "{host} asks for fewer requests, so the link was not checked"
-                );
+            Self::NotAsked(skip, host) => {
+                let reason = skip.reason();
+                return write!(f, "{host} {reason}, so the link was not checked");
             }
             Self::NoHost(reason) | Self::Other(reason) => reason,
         })

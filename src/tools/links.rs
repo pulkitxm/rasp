@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use anyhow::{Result, anyhow};
 use rasp_links::{Link, Net, Outcome, Page, Settings, Why};
@@ -87,7 +87,7 @@ fn number<T: std::str::FromStr>(setting: &Setting) -> Option<T> {
     }
 }
 
-fn time(setting: &Setting) -> Option<std::time::Duration> {
+fn time(setting: &Setting) -> Option<Duration> {
     match setting {
         Setting::Text(text) => rasp_links::duration(text),
         Setting::Integer(number) => rasp_links::duration(&number.to_string()),
@@ -112,6 +112,8 @@ fn put<T>(
     }
     Ok(())
 }
+
+const PATIENCE: Duration = Duration::from_mins(5);
 
 static NOTES: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 
@@ -191,6 +193,7 @@ fn net(settings: &Settings, wants: bool) -> Option<Net> {
         agent: concat!("rasp/", env!("CARGO_PKG_VERSION")).to_owned(),
         token,
         api,
+        patience: PATIENCE,
     })
 }
 
@@ -217,8 +220,8 @@ fn target(root: &Path, link: &Link) -> String {
 fn found(root: &Path, path: &str, link: &Link, why: &Why) -> Found {
     match why {
         Why::NoSiteRoot => return unchecked::site_link(path.to_owned(), link.line, link.column),
-        Why::NotAsked(host) => {
-            return unchecked::host(host, path.to_owned(), link.line, link.column);
+        Why::NotAsked(skip, host) => {
+            return unchecked::host(*skip, host, path.to_owned(), link.line, link.column);
         }
         _ => {}
     }
@@ -364,10 +367,7 @@ mod tests {
     fn settings_of_rasp_are_numbers_and_times() {
         let given = "max_cache_age = \"2h\"\nhost_concurrency = \"3\"\ntimeout = 5\n";
         let settings = filled(given).unwrap();
-        assert_eq!(
-            settings.max_cache_age,
-            Some(std::time::Duration::from_hours(2))
-        );
+        assert_eq!(settings.max_cache_age, Some(Duration::from_hours(2)));
         assert_eq!(
             (settings.host_concurrency, settings.timeout),
             (Some(3), Some(5))

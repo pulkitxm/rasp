@@ -133,7 +133,10 @@ pub(crate) fn request(
     Ok(request)
 }
 
-fn wait(headers: &HeaderMap) -> Option<Duration> {
+fn wait(code: u16, headers: &HeaderMap) -> Option<Duration> {
+    if !matches!(code, 429 | 503) {
+        return None;
+    }
     let text = headers.get(header::RETRY_AFTER)?.to_str().ok()?.trim();
     if let Ok(seconds) = text.parse() {
         return Some(Duration::from_secs(seconds));
@@ -163,9 +166,10 @@ pub(crate) fn send(agent: &Agent, ask: &Ask, request: Request<()>) -> Result<Rep
         .get(header::LOCATION)
         .and_then(|next| ask.url.join(&String::from_utf8_lossy(next.as_bytes())).ok());
     let kind = kind(&ask.url, headers).filter(|_| ask.reads);
+    let code = answer.status().as_u16();
     let mut reply = Reply {
-        code: answer.status().as_u16(),
-        wait: wait(headers),
+        code,
+        wait: wait(code, headers),
         next,
         ..Reply::default()
     };
@@ -248,22 +252,23 @@ fn of_io(error: &io::Error, slow: &str, unknown: &str) -> Failure {
 mod tests {
     use super::*;
 
-    fn wait_of(text: &str) -> Option<Duration> {
+    fn wait_of(code: u16, text: &str) -> Option<Duration> {
         let mut headers = HeaderMap::new();
         _ = headers.insert(header::RETRY_AFTER, HeaderValue::from_str(text).unwrap());
-        wait(&headers)
+        wait(code, &headers)
     }
 
     #[test]
     fn waits_are_seconds_or_dates() {
-        assert_eq!(wait_of("7"), Some(Duration::from_secs(7)));
+        assert_eq!(wait_of(503, "7"), Some(Duration::from_secs(7)));
+        assert_eq!(wait_of(404, "7"), None);
         assert_eq!(
-            wait_of("Wed, 21 Oct 2015 07:28:00 GMT"),
+            wait_of(429, "Wed, 21 Oct 2015 07:28:00 GMT"),
             Some(Duration::ZERO)
         );
-        let long = wait_of("Tue, 31 Dec 2999 23:59:59 GMT").unwrap();
+        let long = wait_of(429, "Tue, 31 Dec 2999 23:59:59 GMT").unwrap();
         assert!(long > Duration::from_hours(24));
-        assert_eq!(wait_of("soon"), None);
+        assert_eq!(wait_of(429, "soon"), None);
     }
 
     fn sent(ask: &Ask) -> HeaderMap {
