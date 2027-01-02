@@ -47,3 +47,38 @@ fn a_finding_says_whether_the_linter_of_its_language_can_repair_it() {
         assert!(left.len() < found.len(), "{after:#}");
     }
 }
+
+#[test]
+fn a_finding_that_a_fix_leaves_is_not_called_fixable() {
+    for (name, text, kept) in [
+        (
+            "b.php",
+            "<?php\n\ndeclare(strict_types=1);\n\nfunction pick(int $n = null): int\n{\n    switch ($n) {\n        case 1;\n            return (1);\n        default:\n            return 2;\n    }\n}\n\n$all = array /* all */ (1);\n$some = array(1);\necho $all[0], $some[0];\n",
+            &[
+                "mago/array-style",
+                "mago/deprecated-switch-semicolon",
+                "mago/explicit-nullable-param",
+            ][..],
+        ),
+        (
+            "b.rb",
+            "# frozen_string_literal: true\n\nx = [1,2]\nputs(x.map { |y| y.to_s })\n",
+            &["rubocop/Style/SymbolProc"],
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(name), text).unwrap();
+        let before = lint(dir.path(), &[]);
+        let found = fixable(&before);
+        let (can, cannot): (Vec<_>, Vec<_>) = found.iter().partition(|(_, fixable)| *fixable);
+        assert!(!can.is_empty(), "{before:#}");
+        assert_eq!(before["summary"]["fixable"], can.len(), "{before:#}");
+        let mut cannot: Vec<&str> = cannot.iter().map(|(rule, _)| *rule).collect();
+        cannot.sort_unstable();
+        assert_eq!(cannot, kept, "{before:#}");
+        let after = lint(dir.path(), &["--fix"]);
+        let mut left: Vec<&str> = fixable(&after).iter().map(|(rule, _)| *rule).collect();
+        left.sort_unstable();
+        assert_eq!(left, kept, "{after:#}");
+    }
+}
