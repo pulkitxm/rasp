@@ -20,6 +20,7 @@ use super::options::{
 };
 
 mod kept;
+mod nested;
 
 pub(super) use self::kept::Lost;
 
@@ -113,6 +114,9 @@ pub(super) fn script_as(
     };
     let parse = |text: &str| biome_js_parser::parse(text, source, parser);
     let read = with_newlines(text);
+    if let Some(start) = nested::read_again_too_often(source, &read) {
+        return Err(Lost::time(&read, start).into());
+    }
     let parsed = parse(&read);
     if parsed.has_errors() {
         bail!("biome could not parse {path}");
