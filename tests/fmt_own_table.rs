@@ -307,6 +307,66 @@ fn a_language_in_off_points_to_its_table() {
 }
 
 #[test]
+fn a_comment_that_the_style_of_biome_would_lose_keeps_its_file() {
+    let config = "[fmt]\nstyle = \"biome\"\n";
+    let lost = "import { a } /* tea */ from  \"a\";\n";
+    let moved =
+        "const a = [ /* one */ 1, // two\n  /*\n * three */ 2 ]\nlet b = \"/*\" /* four */;\n";
+    let repo = Repo::new(&[
+        ("rasp.toml", config),
+        ("a.js", lost),
+        ("b.js", moved),
+        ("c.js", &moved.replace('\n', "\r\n")),
+    ]);
+    let (code, out) = repo.run(&["fmt"]);
+    assert_eq!(code, 2, "{out}");
+    let said = [
+        "lose the comment `/* tea */`",
+        "comments have not been formatted",
+    ];
+    assert!(said.iter().any(|said| out.contains(said)), "{out}");
+    assert!(out.contains("failed a.js"), "{out}");
+    assert_eq!(repo.read("a.js"), lost);
+    for file in ["b.js", "c.js"] {
+        let after = repo.read(file);
+        for comment in ["/* one */", "// two", "three */", "/* four */"] {
+            assert!(after.contains(comment), "{after}");
+        }
+        assert!(after.contains("const a = [\n"), "{after}");
+    }
+}
+
+#[test]
+fn text_beside_the_values_of_a_test_table_is_not_lost_in_the_style_of_biome() {
+    let noted =
+        "test.each`\n  a | b\n  ${1} | ${2} // the first\n  ${3}|${4}\n`(\"adds\", () => {});\n";
+    let plain = noted.replace(" // the first", "");
+    let apart = ["test. each", "test.\neach", "test./* x */ each"]
+        .map(|tag| noted.replace("test.each", tag));
+    let repo = Repo::new(&[
+        ("rasp.toml", "[fmt]\nstyle = \"biome\"\n"),
+        ("a.js", noted),
+        ("b.js", &plain),
+        ("c.js", &apart[0]),
+        ("d.js", &apart[1]),
+        ("e.js", &apart[2]),
+    ]);
+    let (code, out) = repo.run(&["fmt"]);
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("values of a test table"), "{out}");
+    assert_eq!(repo.read("a.js"), noted);
+    for (file, text) in ["c.js", "d.js", "e.js"].iter().zip(&apart) {
+        assert!(out.contains(&format!("failed {file}")), "{out}");
+        assert_eq!(&repo.read(file), text);
+    }
+    assert!(
+        repo.read("b.js").contains("${3} | ${4}\n"),
+        "{}",
+        repo.read("b.js")
+    );
+}
+
+#[test]
 fn the_folders_biome_leaves_out_keep_their_python_files() {
     let biome = "{\n  \"files\": { \"includes\": [\"**\", \"!engine\"] },\n  \"linter\": { \"enabled\": false }\n}\n";
     let ugly = "x = { 'a':1 }\n";

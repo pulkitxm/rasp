@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::collections::HashMap;
 
 use anyhow::{Result, anyhow, bail};
 use biome_formatter::{
@@ -10,6 +11,7 @@ use biome_js_formatter::context::{
     TrailingCommas,
 };
 use biome_js_parser::JsParserOptions;
+use biome_js_syntax::{JsSyntaxKind, JsSyntaxToken};
 use biome_languages::javascript::LanguageVariant;
 use biome_languages::{CssFileSource, JsFileSource, JsonFileSource};
 use camino::Utf8Path;
@@ -115,11 +117,12 @@ pub(super) fn script_as(
     let parser = JsParserOptions {
         parse_class_parameter_decorators: options.parameter_decorators == Some(true),
     };
-    let parsed = biome_js_parser::parse(&with_newlines(text), source, parser);
+    let text = with_newlines(text);
+    let parsed = biome_js_parser::parse(&text, source, parser);
     if parsed.has_errors() {
         bail!("biome could not parse {path}");
     }
-    let c = common(options, text);
+    let c = common(options, &text);
     let format = JsFormatOptions::new(source)
         .with_indent_style(c.indent_style)
         .with_indent_width(c.indent_width)
@@ -162,7 +165,97 @@ pub(super) fn script_as(
             _ => OperatorLinebreak::After,
         });
     let formatted = biome_js_formatter::format_node(format, &parsed.syntax(), Vec::new())?;
-    Ok(formatted.print()?.into_code())
+    let after = formatted.print()?.into_code();
+    if let Some(comment) = lost_comment(&after, &text, source, parser) {
+        bail!("biome would lose the comment `{comment}` of {path}");
+    }
+    if memchr::memmem::find(text.as_bytes(), b"each").is_some()
+        && beside_values(&after, source, parser) != beside_values(&text, source, parser)
+    {
+        bail!("biome would lose text beside the values of a test table of {path}");
+    }
+    Ok(after)
+}
+
+fn lost_comment(
+    after: &str,
+    before: &str,
+    source: JsFileSource,
+    parser: JsParserOptions,
+) -> Option<String> {
+    if has_the_marks(after, before) {
+        return None;
+    }
+    let mut kept: HashMap<String, usize> = HashMap::new();
+    for comment in comments(after, source, parser) {
+        *kept.entry(comment).or_default() += 1;
+    }
+    let lost = comments(before, source, parser)
+        .into_iter()
+        .find(|comment| match kept.get_mut(comment) {
+            Some(count) if *count > 0 => {
+                *count -= 1;
+                false
+            }
+            _ => true,
+        })?;
+    Some(lost.lines().next().unwrap_or_default().to_owned())
+}
+
+fn has_the_marks(after: &str, before: &str) -> bool {
+    let mut after = after;
+    for mut line in before.lines() {
+        while let Some((mark, rest)) = next_mark(line) {
+            let Some((_, left)) = after.split_once(mark) else {
+                return false;
+            };
+            (after, line) = (left, rest);
+        }
+    }
+    true
+}
+
+fn next_mark(line: &str) -> Option<(&str, &str)> {
+    let slashes = line.match_indices('/').map(|(at, _)| at);
+    let found = slashes
+        .filter_map(|at| line.get(at..))
+        .find(|text| text.starts_with("//") || text.starts_with("/*"))?;
+    let inside = found.strip_prefix("/*").unwrap_or_default();
+    let rest = inside.split_once("*/").map_or("", |(_, rest)| rest);
+    let mark = found.strip_suffix(rest)?.trim_end();
+    Some((mark, rest))
+}
+
+fn tokens(
+    text: &str,
+    source: JsFileSource,
+    parser: JsParserOptions,
+) -> impl Iterator<Item = JsSyntaxToken> {
+    let parsed = biome_js_parser::parse(&with_newlines(text), source, parser);
+    std::iter::successors(parsed.syntax().first_token(), JsSyntaxToken::next_token)
+}
+
+fn beside_values(text: &str, source: JsFileSource, parser: JsParserOptions) -> String {
+    tokens(text, source, parser)
+        .filter(|token| token.kind() == JsSyntaxKind::TEMPLATE_CHUNK)
+        .flat_map(|chunk| chunk.text().chars().collect::<Vec<char>>())
+        .filter(|c| !c.is_whitespace() && *c != '|')
+        .collect()
+}
+
+fn comments(text: &str, source: JsFileSource, parser: JsParserOptions) -> Vec<String> {
+    let mut found = Vec::new();
+    for token in tokens(text, source, parser) {
+        for side in [token.leading_trivia(), token.trailing_trivia()] {
+            for piece in side.pieces() {
+                if piece.is_comments() {
+                    let lines: Vec<&str> = piece.text().lines().map(str::trim).collect();
+                    found.push(lines.join("\n").trim().to_owned());
+                }
+            }
+        }
+    }
+    found
 }
 
 fn json(path: &Utf8Path, options: &Options, text: &str) -> Result<String> {
@@ -254,4 +347,27 @@ fn graphql(options: &Options, text: &str) -> Result<String> {
         .with_quote_style(quote(options.single_quote));
     let formatted = biome_graphql_formatter::format_node(format, &parsed.syntax())?;
     Ok(formatted.print()?.into_code())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_comment_that_is_gone_is_found_and_a_moved_one_is_not() {
+        let before = "let a = 1; // one\n/*\n  two\n */\nlet b = \"/*\"; /* three */\n";
+        let moved = "let a = 1;\n/*\n * three */\n/* three */\n/*\ntwo\n*/\nlet b = '/*'; // one\n";
+        let source = JsFileSource::js_module();
+        let lost = |after: &str| lost_comment(after, before, source, JsParserOptions::default());
+        assert_eq!(lost(before), None);
+        assert_eq!(lost(moved), None);
+        assert_eq!(lost(&moved.replace("// one", "")), Some("// one".into()));
+        assert_eq!(
+            lost(&moved.replace("/* three */", "")),
+            Some("/* three */".into())
+        );
+        let twice = before.replace("/* three */", "// one");
+        let once = lost_comment(before, &twice, source, JsParserOptions::default());
+        assert_eq!(once, Some("// one".into()));
+    }
 }
