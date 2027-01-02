@@ -7,6 +7,7 @@ use memchr::memmem::Finder;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
+use super::notes::{Notes, Part};
 use super::programs;
 
 const OF_THE_COMMIT: [&str; 20] = [
@@ -50,6 +51,10 @@ const ABOUT_THE_PLACE: [&str; 8] = [
     "--show-prefix",
     "--show-toplevel",
 ];
+const COMMIT: &str = "the commit";
+const BRANCH: &str = "the branch that git is on";
+const REFERENCES: &str = "a branch or tag in git";
+const STAGED: &str = "what is staged in git";
 const WITH_A_VALUE: [&str; 2] = ["-C", "-c"];
 const THAT_LIST_REFERENCES: [&str; 5] = [
     "for-each-ref",
@@ -322,6 +327,21 @@ impl Repository {
             })
     }
 
+    fn note_the_commit(&self, notes: &mut Notes) {
+        if !notes.are_wanted() {
+            return;
+        }
+        let head = self.commit_of("HEAD").unwrap_or_default();
+        let branch = head.trim().strip_prefix("ref: ");
+        let commit = branch.map_or_else(
+            || head.clone(),
+            |branch| self.commit_of(branch).unwrap_or_default(),
+        );
+        notes.add(Part::Compared, COMMIT, commit.trim().as_bytes());
+        let branch = branch.unwrap_or_default();
+        notes.add(Part::Compared, BRANCH, branch.as_bytes());
+    }
+
     fn add(&self, seen: &mut Vec<u8>, name: &str) -> bool {
         let Some(commit) = self.commit_of(name) else {
             return false;
@@ -382,8 +402,7 @@ fn is_no_name(word: &str) -> bool {
     ["@", "HEAD"].contains(&word) || is_a_commit || word.bytes().all(|sign| sign.is_ascii_digit())
 }
 
-fn add_the_commit(repository: &Repository, asked: &Asked, seen: &mut Vec<u8>) {
-    _ = repository.add(seen, "HEAD");
+fn add_references(repository: &Repository, asked: &Asked, seen: &mut Vec<u8>) {
     let mut listed = asked.listed;
     for word in asked.references.iter().filter(|word| !is_no_name(word)) {
         let is_at_the_top = word.ends_with("_HEAD");
@@ -406,17 +425,26 @@ fn add_the_commit(repository: &Repository, asked: &Asked, seen: &mut Vec<u8>) {
     }
 }
 
-pub(super) fn state(dir: &Path, asked: &Asked) -> Vec<u8> {
+pub(super) fn state(dir: &Path, asked: &Asked, notes: &mut Notes) -> Vec<u8> {
     let mut seen = Vec::new();
     let Some(repository) = Repository::around(dir).filter(|_| !asked.is_empty()) else {
         return seen;
     };
     if asked.commit {
-        add_the_commit(&repository, asked, &mut seen);
+        repository.note_the_commit(notes);
+        _ = repository.add(&mut seen, "HEAD");
+        let mut references = Vec::new();
+        add_references(&repository, asked, &mut references);
+        if !references.is_empty() {
+            notes.add(Part::Compared, REFERENCES, &references);
+        }
+        seen.extend(references);
     }
     if asked.index {
         let entries = crate::hooks::git::look(dir, &["ls-files", "--stage", "-z"]);
-        seen.extend(Sha256::digest(entries.map_or_default(|out| out.stdout)));
+        let staged = Sha256::digest(entries.map_or_default(|out| out.stdout));
+        notes.add(Part::Compared, STAGED, &staged);
+        seen.extend(staged);
     }
     seen
 }

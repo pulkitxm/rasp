@@ -45,6 +45,7 @@ pub(super) enum Part {
     Programs,
     Compared,
     Dependencies,
+    Called,
 }
 
 impl Part {
@@ -77,6 +78,7 @@ impl Part {
                 | Self::Around
                 | Self::Project
                 | Self::Names
+                | Self::Called
         )
     }
 }

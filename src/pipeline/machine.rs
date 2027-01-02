@@ -675,6 +675,7 @@ impl Machine {
         }
         add_variables(&mut seen, node, &named, (&tools, is_early), notes);
         for called in &called {
+            called.note(&loaded.root, notes);
             called.add_to(&mut seen);
         }
         let run = node.spec.run.as_deref().unwrap_or_default();
@@ -682,7 +683,7 @@ impl Machine {
         for named in &named {
             asked.add(&named.asked);
         }
-        seen.extend(repository::state(&node.dir, &asked));
+        seen.extend(repository::state(&node.dir, &asked, notes));
         for file in chosen::settings_above(node, &tools, is_early) {
             notes.file_at(Part::Around, &file, || super::place_of(&loaded.root, &file));
             programs::add_file(around, &mut seen, &file);

@@ -387,7 +387,7 @@ impl Question<'_> {
             Part::Inputs => 1,
             Part::Upstream | Part::Far | Part::Named | Part::Workspace => 2,
             Part::Settings => 3,
-            Part::Around | Part::Project | Part::Names => 4,
+            Part::Around | Part::Project | Part::Names | Part::Called => 4,
             Part::Targets => 5,
             Part::PassedVariables | Part::Secrets => 6,
             Part::CompilerVariables | Part::Variables => 7,
@@ -487,7 +487,8 @@ impl<'q, 'a> Finder<'q, 'a> {
             | Part::Workspace
             | Part::Around
             | Part::Project
-            | Part::Names => match name.as_str() {
+            | Part::Names
+            | Part::Called => match name.as_str() {
                 "" => ("folder", "files in its folder changed".to_owned()),
                 folder if folder.ends_with('/') && is_of(Change::Changed) => {
                     ("folder", format!("files in {folder} changed"))
@@ -571,6 +572,11 @@ impl<'q, 'a> Finder<'q, 'a> {
                 || "chooses which programs run".to_owned(),
                 |step| format!("`{step}` may read it"),
             ),
+            Part::Called if is_left => return None,
+            Part::Called if name.ends_with("package.json") => {
+                "the command runs its `scripts`".to_owned()
+            }
+            Part::Called => "the command starts it".to_owned(),
             Part::Project => format!("`{}` reads it too", self.step()?),
             Part::Names => format!("`{}` looks at the name of every such file", self.step()?),
             Part::Targets => format!("`{}` checks links to it", self.step()?),

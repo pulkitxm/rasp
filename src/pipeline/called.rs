@@ -5,6 +5,7 @@ use sha2::{Digest as _, Sha256};
 
 use super::cache::{Content, Reads};
 use super::graph::Node;
+use super::notes::{self, Notes, Part};
 
 const INTERPRETERS: [&str; 26] = [
     ".",
@@ -58,6 +59,7 @@ const MOST_IN_A_SCRIPT: usize = 1 << 20;
 pub(super) struct Called {
     pub(super) name: String,
     pub(super) text: Vec<u8>,
+    path: PathBuf,
 }
 
 impl Called {
@@ -65,6 +67,13 @@ impl Called {
         seen.extend(self.name.as_bytes());
         seen.push(0);
         seen.extend(Sha256::digest(&self.text));
+    }
+
+    pub(super) fn note(&self, root: &Path, notes: &mut Notes) {
+        if notes.are_wanted() {
+            let path = notes::below(root, "", &self.path.to_string_lossy());
+            notes.add(Part::Called, &super::place_of(root, &path), &self.text);
+        }
     }
 }
 
@@ -346,7 +355,8 @@ impl Search<'_> {
         if !self.seen.insert(name.clone()) || is_an_input && self.content.beside.is_empty() {
             return true;
         }
-        let Some(text) = rasp_write::own_file(&self.node.dir.join(&name)) else {
+        let path = self.node.dir.join(&name);
+        let Some(text) = rasp_write::own_file(&path) else {
             return false;
         };
         let is_of_a_shell = is_a_shell_script(&name, &text);
@@ -358,7 +368,7 @@ impl Search<'_> {
             self.next.push((script, dir.to_path_buf()));
         }
         if !is_an_input {
-            self.all.push(Called { name, text });
+            self.all.push(Called { name, text, path });
         }
         true
     }
@@ -406,6 +416,7 @@ impl Search<'_> {
             self.all.push(Called {
                 name: "package.json".to_owned(),
                 text: text.into_bytes(),
+                path,
             });
         }
         let Ok(dir) = package.dir.strip_prefix(&self.node.dir) else {

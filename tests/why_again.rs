@@ -335,6 +335,67 @@ fn a_file_that_git_ignores_and_a_step_read_is_named() {
 }
 
 #[test]
+fn a_script_that_the_command_starts_is_named_when_it_is_no_input() {
+    let config = "[tasks.tea]\nrun = \"sh build.sh && sh tools/pour.sh\"\ninputs = [\"src/**\"]\n\n[tasks.milk]\nrun = \"true || npm run milk\"\ncwd = \"app\"\ninputs = [\"src/**\"]\n";
+    let package = |version: &str, milk: &str| {
+        format!("{{ \"version\": \"{version}\", \"scripts\": {{ \"milk\": \"{milk}\" }} }}\n")
+    };
+    let first = package("1.0.0", "echo one");
+    let files = [
+        ("src/a.txt", "one\n"),
+        ("build.sh", "echo one\n"),
+        ("tools/pour.sh", "echo one\n"),
+        ("app/package.json", first.as_str()),
+        ("app/src/a.txt", "one\n"),
+    ];
+    let project = project(config, &files);
+    project.kept("tea");
+    for name in ["build.sh", "tools/pour.sh"] {
+        project.write(name, "echo two\n");
+        let why = &project.planned("tea", "tea")["why"];
+        assert_eq!(why.as_array().unwrap().len(), 1, "{why:#}");
+        assert_eq!(why[0]["kind"], "file", "{why:#}");
+        project.says("tea", &format!("{name} changed (the command starts it)"));
+    }
+    project.kept("milk");
+    project.write("app/package.json", &package("1.0.1", "echo one"));
+    project.kept("milk");
+    project.write("app/package.json", &package("1.0.1", "echo two"));
+    let line = "app/package.json changed (the command runs its `scripts`)";
+    project.says("milk", line);
+}
+
+#[test]
+fn what_a_task_asks_git_for_is_named() {
+    let config = "[tasks.commit]\nrun = \"git rev-parse HEAD\"\ninputs = [\"src/**\"]\n\n[tasks.files]\nrun = \"git ls-files\"\ninputs = [\"src/**\"]\n\n[tasks.tags]\nrun = \"git tag\"\ninputs = [\"src/**\"]\n";
+    let project = project(config, &[("src/a.txt", "one\n"), ("other.txt", "one\n")]);
+    let git = |args: &[&str]| {
+        let done = Command::new("git")
+            .args(["-c", "user.name=tea", "-c", "user.email=tea@example.com"])
+            .args(args)
+            .current_dir(project.root())
+            .output()
+            .unwrap();
+        assert!(done.status.success(), "git {args:?}");
+    };
+    git(&["commit", "-q", "--allow-empty", "-m", "one"]);
+    git(&["tag", "one"]);
+    for task in ["commit", "files", "tags"] {
+        project.kept(task);
+    }
+    git(&["tag", "two"]);
+    project.says("tags", "a branch or tag in git changed");
+    git(&["add", "other.txt"]);
+    project.says("files", "what is staged in git changed");
+    git(&["commit", "-q", "-m", "two"]);
+    project.says("commit", "the commit changed");
+    git(&["checkout", "-q", "-b", "other"]);
+    project.says("commit", "the branch that git is on changed");
+    let (_, shown) = project.rasp(&["run", "files"]);
+    assert!(shown.contains(" cached\n"), "{shown}");
+}
+
+#[test]
 fn a_built_in_step_names_the_settings_above_it() {
     let config = "[tasks.lint]\nstep = \"lint\"\ncwd = \"pk/a\"\n";
     let files = [("pk/a/x.py", "A = 1\n"), ("pk/b/y.py", "B = 1\n")];

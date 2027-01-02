@@ -924,6 +924,15 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       manifest that names it;
     </li>
     <li>
+      a script that the command starts, or the <code>scripts</code> of the{" "}
+      <code>package.json</code> that it runs, when they are not in{" "}
+      <code>inputs</code>;
+    </li>
+    <li>
+      for a command that <a href="#git-in-the-key">asks git</a>, the commit, the
+      branch, another branch or tag, or what is staged;
+    </li>
+    <li>
       a setting in <code>rasp.toml</code>, such as <code>tasks.build.run</code>.
       The whole file is part of every key, so a setting of another task or a
       comment counts too;
