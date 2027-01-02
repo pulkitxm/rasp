@@ -1513,10 +1513,23 @@ fn explain_ruff(raw: &[OsString], at: usize) -> Result<ExitCode> {
     python::explain(rule, &rest)
 }
 
+pub(crate) fn looks_to_add(given: &[impl AsRef<OsStr>]) -> Vec<&'static str> {
+    let has = |flag: &str| {
+        let options = given.iter().map(AsRef::as_ref);
+        options
+            .take_while(|arg| *arg != "--")
+            .any(|arg| arg == flag)
+    };
+    if has("--fix") || has("--fix-only") {
+        return Vec::new();
+    }
+    ONLY_LOOKS.into_iter().filter(|flag| !has(flag)).collect()
+}
+
 fn only_looking_at_staged(mut raw: Vec<OsString>) -> Vec<OsString> {
-    let has = |flag: &str| raw.iter().any(|arg| arg.to_str() == Some(flag));
-    if has("--staged") && !has("--fix") && !has("--fix-only") {
-        drop(raw.splice(..0, ONLY_LOOKS.map(OsString::from)));
+    if raw.iter().any(|arg| arg == "--staged") {
+        let looks = looks_to_add(&raw);
+        drop(raw.splice(..0, looks.into_iter().map(OsString::from)));
     }
     raw
 }
