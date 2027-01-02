@@ -976,6 +976,14 @@ pub(crate) fn import(files: &mut Files, sources: &mut Vec<Source>) -> Result<()>
             "write its patterns into ignorePatterns first",
         );
     }
+    let ignored = files.read(&files.path(".eslintignore"))?;
+    let takes_back = |text: String| text.lines().any(|line| line.starts_with('!'));
+    if config.get("ignorePatterns").is_some() && ignored.is_some_and(takes_back) {
+        source.lost(
+            "the lines of .eslintignore that start with `!`",
+            "they take files of ignorePatterns back in, so write both lists into ignorePatterns first",
+        );
+    }
     let converted = convert(&config, &mut source);
     let mut target = existing_target(files)?;
     merge(&mut target, converted, &mut source);
