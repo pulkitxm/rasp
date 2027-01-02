@@ -79,7 +79,44 @@ mixed (bokeh 3.6.0) 1284 files
 2. src/workspaces/far/mod.rs: after each finished task the manifests are read again, because the task may have changed them, and they were parsed again as well. Now the parsed form is kept as long as the text is the same. run cold of rxjs 107,022,782 -> 109,293,514, +2.1 %.
 
 With the patch: the same bytes and the same findings of `rasp lint --fix` in the 2,310 files as with df2431b0a. Passed with its release binary: python_fix_keeps_imports 12, check_fix_* 47, lint_fix_* 23, lint_python_* 25, ruff_parity 7, journeys 25, pipeline_far 12, pipeline_far_edges 5, pipeline_far_folders 10, pipeline_inputs 43, pipeline_outputs 3, pipeline_upstream 8, workspace_graph 7, workspaces 16.
-The list of the job with the patch is being counted now.
+The list of the job with the patch, exit code 0:
+
+```
+command                     base            head   change
+start                    2217745         2220250    +0.1%
+check cold              36081606        36105915    +0.1%
+check warm              17025803        17030399    +0.0%
+fmt cold               360057445       360968742    +0.3%
+fmt warm                28543931        28568840    +0.1%
+fmt rust                34313201        34362490    +0.1%
+lint cold              179118159       181470579    +1.3%
+lint warm               58794639        60222776    +2.4%
+spell cold             175465374       175515808    +0.0%
+spell warm              76821449        76830457    +0.0%
+grep                    12182498        12184363    +0.0%
+files                   14493485        14489383    -0.0%
+loc                     22915197        22917081    +0.0%
+lint                   146681241       147100940    +0.3%
+lint one                 4509052         4519780    +0.2%
+long line              158699555       158756973    +0.0%
+python lint cold       546320773       548365460    +0.4%
+python lint warm        18001716        18008052    +0.0%
+python fmt cold        690895048       691240836    +0.1%
+python fmt warm         15958047        15965540    +0.0%
+deadcode js            100445143       100421365    -0.0%
+deadcode python         25271640        25271108    -0.0%
+audit web               16113747        16115613    +0.0%
+i18n check              90718416        90721332    +0.0%
+schema check            26377430        26378321    +0.0%
+run warm                34719914        35287403    +1.6%
+plan                    37310904        37864444    +1.5%
+ci import               59549734        59560282    +0.0%
+doctor                  50661092        50872716    +0.4%
+watch                  264294259       265472413    +0.4%
+binary bytes           184186904       184854208    +0.4%
+```
+
+For 0.2.0 the three commits (far folders, parsed manifests kept, marked parts) lie on top of 0b1a0b578; they are merged into this branch and are being tested.
 
 Without the patch, at 0b1a0b578, the same tests of the Python fixes pass as well.
 
