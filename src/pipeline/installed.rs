@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
+use serde::de::IgnoredAny;
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 
@@ -15,12 +16,14 @@ pub(super) struct Kind {
     folder: &'static str,
     locks: &'static [(&'static str, Manager)],
     states: &'static [(&'static str, Manager)],
+    states_beside: &'static [(&'static str, Manager)],
 }
 
 pub(super) const OF_NODE: Kind = Kind {
     folder: MODULES,
     locks: &LOCKS,
     states: &STATES,
+    states_beside: &PLUG_AND_PLAY,
 };
 
 const VENDOR: &str = "vendor";
@@ -30,10 +33,15 @@ pub(super) const OF_PHP: Kind = Kind {
     folder: VENDOR,
     locks: &[("composer.lock", Manager::Composer)],
     states: &[("composer/installed.json", Manager::Composer)],
+    states_beside: &[],
 };
 
 const LIBRARIES: [(&str, &str); 2] = [("glibc", "gnu"), ("musl", "musl")];
-const PLUG_AND_PLAY: [&str; 2] = [".pnp.cjs", ".pnp.data.json"];
+const PLUG_AND_PLAY: [(&str, Manager); 3] = [
+    (".pnp.data.json", Manager::YarnPnp),
+    (".pnp.cjs", Manager::YarnPnp),
+    (".pnp.js", Manager::YarnPnp),
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Manager {
@@ -41,6 +49,7 @@ enum Manager {
     Pnpm,
     YarnOne,
     Yarn,
+    YarnPnp,
     Bun,
     Composer,
 }
@@ -67,7 +76,7 @@ impl Manager {
             (self, lock),
             (Self::Npm, Self::Npm)
                 | (Self::Pnpm, Self::Pnpm)
-                | (Self::Yarn | Self::YarnOne, Self::Yarn)
+                | (Self::Yarn | Self::YarnOne | Self::YarnPnp, Self::Yarn)
                 | (Self::Composer, Self::Composer)
         )
     }
@@ -76,7 +85,10 @@ impl Manager {
         match self {
             Self::Npm => npm_has_installed(lock, state),
             Self::YarnOne => yarn_one_has_installed(lock, state),
-            Self::Yarn => yarn_has_installed(lock, state),
+            Self::Yarn => yarn_has_installed(lock, &names_in_modules(state)),
+            Self::YarnPnp => {
+                names_in_pnp(state).is_some_and(|installed| yarn_has_installed(lock, &installed))
+            }
             Self::Composer => composer_has_installed(lock, state),
             Self::Pnpm | Self::Bun => lock == state,
         }
@@ -216,13 +228,49 @@ fn without_its_users(name: &str) -> String {
     }
 }
 
-fn yarn_has_installed(lock: &str, state: &str) -> bool {
-    let installed: BTreeSet<String> = state
+fn names_in_modules(state: &str) -> BTreeSet<String> {
+    state
         .lines()
         .filter(|line| line.starts_with('"'))
         .filter_map(|line| line.strip_suffix(':'))
         .map(|name| without_its_users(unquoted(name)))
-        .collect();
+        .collect()
+}
+
+fn registry_in_code(code: &str) -> Option<String> {
+    let (_, text) = code.split_once("RAW_RUNTIME_STATE =")?;
+    let mut signs = text.trim_start().strip_prefix('\'')?.chars();
+    let mut found = String::with_capacity(text.len());
+    loop {
+        match signs.next()? {
+            '\'' => return Some(found),
+            '\\' => found.extend(signs.next().filter(|sign| *sign != '\n')),
+            sign => found.push(sign),
+        }
+    }
+}
+
+fn names_in_pnp(state: &str) -> Option<BTreeSet<String>> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Registry {
+        package_registry_data: Vec<(Option<String>, Vec<(Option<String>, IgnoredAny)>)>,
+    }
+    let registry: Registry = if state.starts_with('{') {
+        serde_json::from_str(state).ok()?
+    } else {
+        serde_json::from_str(&registry_in_code(state)?).ok()?
+    };
+    let packages = registry.package_registry_data.into_iter();
+    let packages = packages.flat_map(|(name, sources)| {
+        sources
+            .into_iter()
+            .filter_map(move |(source, _)| Some(format!("{}@{}", name.as_ref()?, source?)))
+    });
+    Some(packages.map(|name| without_its_users(&name)).collect())
+}
+
+fn yarn_has_installed(lock: &str, installed: &BTreeSet<String>) -> bool {
     let mut locked = BTreeSet::new();
     let mut needed = BTreeSet::new();
     for entry in lock.split("\n\n") {
@@ -235,7 +283,7 @@ fn yarn_has_installed(lock: &str, state: &str) -> bool {
             }
         }
     }
-    installed.is_subset(&locked) && needed.is_subset(&installed)
+    installed.is_subset(&locked) && needed.is_subset(installed)
 }
 
 fn composer_has_installed(lock: &str, state: &str) -> bool {
@@ -302,20 +350,21 @@ pub(super) fn add(around: &Around, all: &mut Vec<u8>, node: &Node, top: &Path, k
         if makes_packages(node, &programs::name_of(&place)) {
             continue;
         }
-        if kind.folder == MODULES {
-            let files = PLUG_AND_PLAY.iter().map(|name| folder.join(name));
-            for file in files.filter(|file| file.is_file()) {
-                add_map(around, all, &file);
+        let inside = first_file(&place, kind.states, |_| true);
+        let beside = first_file(folder, kind.states_beside, |_| true);
+        let beside = beside.filter(|(path, _)| !makes_packages(node, &programs::name_of(path)));
+        for (state, manager) in inside.into_iter().chain(beside) {
+            let lock = first_file(folder, kind.locks, |lock| manager.reads(lock));
+            let is_in_step =
+                lock.is_some_and(|(lock, _)| is_in_step(around, &lock, &state, manager));
+            if is_in_step {
+                continue;
             }
-        }
-        let state = first_file(&place, kind.states, |_| true);
-        let Some((state, manager)) = state else {
-            continue;
-        };
-        let lock = first_file(folder, kind.locks, |lock| manager.reads(lock));
-        let is_in_step = lock.is_some_and(|(lock, _)| is_in_step(around, &lock, &state, manager));
-        if !is_in_step {
-            programs::add_file(around, all, &state);
+            if manager == Manager::YarnPnp {
+                add_map(around, all, &state);
+            } else {
+                programs::add_file(around, all, &state);
+            }
         }
     }
 }

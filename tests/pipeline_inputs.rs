@@ -2351,3 +2351,36 @@ fn an_installation_of_yarn_one_without_the_packages_for_development_counts() {
     std::fs::remove_dir_all(root.join("node_modules")).unwrap();
     assert!(cached("types"), "a fresh checkout");
 }
+
+#[test]
+fn the_packages_of_yarn_without_a_folder_for_them_count() {
+    let registry = "{\"packageRegistryData\": [[null, [[null, {}]]], [\"tea\", [[\"virtual:0123#npm:VERSION\", {\"packageLocation\": \"it's\"}]]]]}";
+    let in_code = format!(
+        "const RAW_RUNTIME_STATE =\n'{}';\n\nfunction a() {{ return 'b'; }}\n",
+        registry
+            .replace('\'', "\\'")
+            .replace(", [\"tea\"", ",\\\n [\"tea\"")
+    );
+    for (state, installed) in [(".pnp.cjs", in_code.as_str()), (".pnp.data.json", registry)] {
+        let (dir, cached) = with_node(
+            "[tasks.types]\nrun = \"node types.js\"\ncwd = \"src\"\ninputs = [\"a.ts\"]\n",
+        );
+        let root = dir.path();
+        write(root, "node_modules/.cache/a", "");
+        let lock = |version: &str| {
+            let text = "\"tea@npm:*\":\n  version: VERSION\n  resolution: \"tea@npm:VERSION\"\n";
+            write(root, "yarn.lock", &text.replace("VERSION", version));
+        };
+        let install = |version: &str| write(root, state, &installed.replace("VERSION", version));
+        lock("1.0.0");
+        install("1.0.0");
+        assert!(!cached("types"), "{state}");
+        assert!(cached("types"), "{state}");
+        lock("2.0.0");
+        assert!(!cached("types"), "{state}: pulled and not installed");
+        install("2.0.0");
+        assert!(!cached("types"), "{state}: installed after a run");
+        std::fs::remove_file(root.join(state)).unwrap();
+        assert!(cached("types"), "{state}: a fresh checkout");
+    }
+}
