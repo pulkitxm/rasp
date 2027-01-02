@@ -62,7 +62,20 @@ pub(crate) fn run(
         Provider::Github => {
             let dir = root.join(".github").join("workflows");
             let path = dir.join("rasp.yml");
-            if path.exists() && !force {
+            let branch = default_branch(root);
+            let plain = workflow(pipeline, reusable, &branch);
+            let text = crate::agents::setup::keep_formatted(
+                root,
+                ".github/workflows/rasp.yml",
+                "",
+                plain.clone(),
+            );
+            let is_written = !force
+                && rasp_write::read_disk_to_string(&path).is_ok_and(|old| {
+                    let old = old.replace("\r\n", "\n");
+                    old == plain || old == text.replace("\r\n", "\n")
+                });
+            if path.exists() && !force && !is_written {
                 bail!(
                     "{} already exists; pass --force to replace it",
                     path.display()
@@ -81,21 +94,32 @@ pub(crate) fn run(
                 )
             });
             if !is_ignored {
+                let newline = if existing.contains("\r\n") {
+                    "\r\n"
+                } else {
+                    "\n"
+                };
                 let mut text = existing;
                 if !text.is_empty() && !text.ends_with('\n') {
-                    text.push('\n');
+                    text.push_str(newline);
                 }
-                text.push_str(".rasp/cache/\n");
+                text.push_str(".rasp/cache/");
+                text.push_str(newline);
                 crate::write::amend(&gitignore, read.as_deref(), &text)
                     .context("cannot write .gitignore")?;
                 writeln!(std::io::stdout(), ".gitignore: added .rasp/cache/")?;
+            }
+            if is_written {
+                writeln!(
+                    std::io::stdout(),
+                    ".github/workflows/rasp.yml already runs `rasp run {pipeline}` on pull requests and pushes to {branch}, nothing changed"
+                )?;
+                return Ok(ExitCode::SUCCESS);
             }
             rasp_write::stay_in_the_project(&path)
                 .with_context(|| format!("cannot write {}", path.display()))?;
             std::fs::create_dir_all(&dir)
                 .with_context(|| format!("cannot create {}", dir.display()))?;
-            let branch = default_branch(root);
-            let text = workflow(pipeline, reusable, &branch);
             if force {
                 crate::write::replace(&path, text)
             } else {

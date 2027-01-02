@@ -890,6 +890,32 @@ fn init_writes_a_github_workflow() {
 }
 
 #[test]
+fn init_says_that_the_github_workflow_is_there_already() {
+    let dir = repo();
+    let root = dir.path();
+    drop(ok(root, &["init", "--ci", "github"]));
+    let first = read(root, ".github/workflows/rasp.yml");
+    let again = ok(root, &["init", "--ci", "github"]);
+    assert!(again.contains("nothing changed"), "{again}");
+    assert_eq!(read(root, ".github/workflows/rasp.yml"), first);
+    write(root, ".github/workflows/rasp.yml", "name: mine\n");
+    let other = rasp(root, &["init", "--ci", "github"]);
+    assert_eq!(other.status.code(), Some(2), "{}", text(&other.stdout));
+    assert_eq!(read(root, ".github/workflows/rasp.yml"), "name: mine\n");
+}
+
+#[test]
+fn init_writes_the_github_workflow_in_the_format_of_the_project() {
+    let dir = repo();
+    let root = dir.path();
+    write(root, ".prettierrc", "{ \"singleQuote\": true }\n");
+    write(root, ".gitignore", "dist/\r\n");
+    drop(ok(root, &["init", "--ci", "github"]));
+    drop(ok(root, &["fmt", "--check", ".github/workflows/rasp.yml"]));
+    assert_eq!(read(root, ".gitignore"), "dist/\r\n.rasp/cache/\r\n");
+}
+
+#[test]
 fn init_runs_the_github_workflow_on_pushes_to_the_branch_that_origin_calls_its_default() {
     let dir = repo();
     let root = dir.path();
