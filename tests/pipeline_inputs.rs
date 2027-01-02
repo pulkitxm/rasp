@@ -1858,7 +1858,7 @@ fn a_task_runs_again_when_ignored_types_that_its_settings_name_are_generated() {
     for (settings, files) in [
         (
             "{\"include\": [\"**/*.ts\", \"next-env.d.ts\", \".next/types/**/*.ts\"]}",
-            &["next-env.d.ts", ".next/types/app/page.ts"][..],
+            &[".next/types/app/page.ts"][..],
         ),
         (
             "{\n  // made by the sync\n  \"extends\": \"./.svelte-kit/tsconfig.json\",\n}",
@@ -1925,6 +1925,20 @@ fn ignored_types_count_however_the_settings_lead_to_them() {
             ],
         ),
         (
+            "{\"extends\": \"tea/tsconfigs/strict\"}",
+            &[
+                (
+                    ".astro/types.d.ts",
+                    "/// <reference path=\"content.d.ts\" />\n",
+                ),
+                (".astro/content.d.ts", "export {};\n"),
+            ],
+        ),
+        (
+            "{\"include\": [\"next-env.d.ts\", \"src\"]}",
+            &[(".next/types/routes.d.ts", "export {};\n")],
+        ),
+        (
             "{\"compilerOptions\": {\"checkJs\": true}, \"include\": [\"src\"]}",
             &[("src/made/messages.js", "export {};\n")],
         ),
@@ -1935,9 +1949,23 @@ fn ignored_types_count_however_the_settings_lead_to_them() {
     ] {
         let (dir, cached) = with_node("[tasks.types]\nrun = \"node types.js\"\ncache = true\n");
         let root = dir.path();
-        write(root, ".gitignore", "tools\n.nuxt\n.astro\nmade\ncoverage\n");
+        write(
+            root,
+            ".gitignore",
+            "tools\n.nuxt\n.astro\n.next\nmade\ncoverage\nnext-env.d.ts\n",
+        );
         write(root, "tsconfig.json", settings);
         write(root, "src/b.ts", "export const b = 1;\n");
+        write(
+            root,
+            "src/env.d.ts",
+            "/// <reference path=\"../.astro/types.d.ts\" />\n",
+        );
+        write(
+            root,
+            "next-env.d.ts",
+            "/// <reference types=\"next\" />\nimport \"./.next/types/routes.d.ts\";\n",
+        );
         for (file, text) in files {
             write(root, file, text);
         }
@@ -1969,6 +1997,48 @@ fn a_pattern_for_every_file_brings_in_no_ignored_ones_from_wherever_the_task_run
         write(root, file, "export {};\n");
         assert!(cached("types"), "{file}");
     }
+}
+
+#[test]
+fn a_build_of_next_is_cached_after_its_first_run_and_in_a_fresh_checkout() {
+    let writes = "mkdir -p .next/types && echo made > .next/types/routes.d.ts && echo made > next-env.d.ts && node build.js";
+    let config =
+        format!("[tasks.build]\nrun = \"{writes}\"\noutputs = [\".next/**\"]\ncache = true\n");
+    let (dir, cached) = with_node(&config);
+    let root = dir.path();
+    write(root, ".gitignore", "tools\n.next\nnext-env.d.ts\n");
+    write(
+        root,
+        "tsconfig.json",
+        "{\"include\": [\"next-env.d.ts\", \"**/*.ts\", \".next/types/**/*.ts\"]}",
+    );
+    assert!(!cached("build"));
+    assert!(cached("build"));
+    std::fs::remove_dir_all(root.join(".next")).unwrap();
+    std::fs::remove_file(root.join("next-env.d.ts")).unwrap();
+    assert!(cached("build"), "a fresh checkout");
+}
+
+#[test]
+fn paths_of_a_tsconfig_bring_in_no_packages_and_only_the_folders_they_name() {
+    let (dir, cached) = with_node("[tasks.types]\nrun = \"node types.js\"\ncache = true\n");
+    let root = dir.path();
+    write(root, ".gitignore", "node_modules\ntools\ndist\nmade\n");
+    write(
+        root,
+        "apps/web/tsconfig.json",
+        "{\"compilerOptions\": {\"paths\": {\"*\": [\"../../node_modules/*\"], \"@shop/*\": [\"../../packages/*/src\"]}}}",
+    );
+    write(root, "packages/tea/src/made/a.ts", "export {};\n");
+    write(root, "node_modules/tea/a.ts", "export {};\n");
+    assert!(!cached("types"));
+    for file in ["node_modules/tea/a.ts", "packages/tea/dist/a.d.ts"] {
+        write(root, file, "export const a = 1;\n");
+        assert!(cached("types"), "{file}");
+    }
+    let named = "packages/tea/src/made/a.ts";
+    write(root, named, "export const a = 1;\n");
+    assert!(!cached("types"), "{named}");
 }
 
 #[test]
