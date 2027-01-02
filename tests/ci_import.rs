@@ -3463,3 +3463,31 @@ fn a_pipeline_that_tests_nothing_says_so() {
     let out = ok(root, &["ci", "import", "--dry-run"]);
     assert!(!out.contains(said), "{out}");
 }
+
+#[test]
+fn composer_update_is_an_install_when_git_ignores_the_lock_file() {
+    let dir = project(".");
+    let root = dir.path();
+    write(root, "composer.json", "{\"name\":\"a/b\"}\n");
+    write(root, ".gitignore", "/vendor/\ncomposer.lock\n");
+    write(
+        root,
+        CI,
+        "on: push\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n      - run: composer update\n      - run: vendor/bin/phpunit\n",
+    );
+    let out = ok(root, &["ci", "import"]);
+    let config = read(root, "rasp.toml");
+    assert!(
+        config.contains("run = \"composer update\""),
+        "{config}\n{out}"
+    );
+    assert!(!out.contains("changes files that are in git"), "{out}");
+    write(root, ".gitignore", "/vendor/\n");
+    write(root, "composer.lock", "{}\n");
+    drop(git(root, &["add", "-A"]));
+    let out = ok(root, &["ci", "import", "--dry-run"]);
+    assert!(
+        out.contains("`composer update` changes files that are in git"),
+        "{out}"
+    );
+}
