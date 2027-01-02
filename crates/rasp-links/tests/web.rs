@@ -833,6 +833,36 @@ fn an_accepted_timeout_is_asked_again_in_the_next_run() {
 }
 
 #[test]
+fn a_path_to_leave_out_may_start_with_the_folder_of_the_run() {
+    let folder = tempfile::tempdir().unwrap();
+    let docs = folder.path().join("docs");
+    std::fs::create_dir(&docs).unwrap();
+    let file = docs.join("x.md");
+    std::fs::write(&file, "[a](no.md)\n").unwrap();
+    for (pattern, count) in [
+        ("^docs", 0),
+        ("^\\\\./docs", 0),
+        ("./docs/x.md", 0),
+        ("/docs/", 0),
+        ("^\\\\./other", 1),
+        ("^x", 1),
+        ("^\\\\.", 1),
+        ("^\\\\..*", 1),
+        ("^\\\\..+", 1),
+        ("^[^d]", 1),
+        ("^[^d].*", 1),
+        ("^[^/]+/[^/]+/", 1),
+    ] {
+        let settings = format!("exclude_path = [\"{pattern}\"]\n");
+        std::fs::write(folder.path().join("lychee.toml"), settings).unwrap();
+        let settings = Settings::read(folder.path()).unwrap();
+        let pages = check(folder.path(), std::slice::from_ref(&file), &settings, None).unwrap();
+        let links: usize = pages.iter().map(|page| page.links.len()).sum();
+        assert_eq!(links, count, "{pattern}");
+    }
+}
+
+#[test]
 fn anchors_are_found_in_pages_of_every_charset() {
     let server = Server::with(|_, _| {
         page(

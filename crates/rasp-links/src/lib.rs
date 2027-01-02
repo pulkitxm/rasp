@@ -22,7 +22,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use rayon::prelude::*;
-use regex::RegexSet;
+use regex::Regex;
 use url::Url;
 
 use crate::cache::Cache;
@@ -141,7 +141,21 @@ struct Checker<'a> {
     bases: Bases,
     filter: Filter,
     files: Files,
-    left_paths: RegexSet,
+    left_paths: Vec<Regex>,
+}
+
+fn leaves(pattern: &Regex, path: &str) -> bool {
+    let is_named = pattern.is_match(path);
+    let path = path.replace(std::path::MAIN_SEPARATOR, "/");
+    let whole = format!("./{path}");
+    let given = pattern.as_str().trim_start_matches('^');
+    let names_it = ["./", r"\./"].iter().any(|here| given.starts_with(here));
+    is_named
+        || pattern.is_match(&path)
+        || pattern.find_iter(&whole).any(|found| match found.start() {
+            0 => names_it && found.end() > "./".len(),
+            at => at < "./".len(),
+        })
 }
 
 impl<'a> Checker<'a> {
@@ -170,7 +184,11 @@ impl<'a> Checker<'a> {
                 settings.fragments(),
                 wiki,
             ),
-            left_paths: filter::patterns("exclude_path", &settings.exclude_path)?,
+            left_paths: filter::patterns("exclude_path", &settings.exclude_path)?
+                .patterns()
+                .iter()
+                .filter_map(|pattern| Regex::new(pattern).ok())
+                .collect(),
         })
     }
 
@@ -202,7 +220,12 @@ impl<'a> Checker<'a> {
         };
         let _working = rasp_crash::working(ENGINE, path);
         let shown = path.strip_prefix(self.root).unwrap_or(path);
-        if self.left_paths.is_match(&shown.to_string_lossy()) {
+        let shown = shown.to_string_lossy();
+        if self
+            .left_paths
+            .iter()
+            .any(|pattern| leaves(pattern, &shown))
+        {
             return Ok(page);
         }
         let (Some(text), Ok(base)) = (self.text(path)?, Url::from_file_path(path)) else {
