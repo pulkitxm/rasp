@@ -13,7 +13,8 @@ use crate::browsers;
 pub(super) type Names = BTreeSet<String>;
 type Tools = BTreeMap<String, Arc<Tool>>;
 
-const PROGRAMS: [&str; 67] = [
+const PROGRAMS: [&str; 72] = [
+    "basedpyright",
     "bun",
     "bundle",
     "bunx",
@@ -48,12 +49,14 @@ const PROGRAMS: [&str; 67] = [
     "javac",
     "jq",
     "karma",
+    "kotlinc",
     "lhci",
     "magick",
     "make",
     "mix",
     "msedge",
     "mvn",
+    "mypy",
     "node",
     "npm",
     "npx",
@@ -67,6 +70,8 @@ const PROGRAMS: [&str; 67] = [
     "pnpx",
     "poetry",
     "psql",
+    "pyrefly",
+    "pyright",
     "pytest",
     "python",
     "python3",
@@ -124,7 +129,7 @@ const NAMED_IN_CODE: [(&str, &[&str]); 34] = [
 const FFMPEG: &[&str] = &["ffmpeg", "ffprobe"];
 const MAGICK: &[&str] = &["convert", "magick"];
 
-const STARTS: [(&str, &[&str]); 51] = [
+const STARTS: [(&str, &[&str]); 52] = [
     ("basedpyright", &["python", "python3"]),
     ("bun", &["node"]),
     ("bundle", &["ruby"]),
@@ -146,6 +151,7 @@ const STARTS: [(&str, &[&str]); 51] = [
     ("hatch", &["python", "python3"]),
     ("javac", &["java"]),
     ("karma", &[BROWSERS]),
+    ("kotlinc", &["java"]),
     ("lhci", &[BROWSERS]),
     ("make", &["c++", "cc"]),
     ("mix", &["elixir"]),
@@ -200,9 +206,10 @@ const LIBRARIES: [(&str, &[&str]); 13] = [
     ("sqlite3", &["libsqlite3"]),
 ];
 
-const AT_THE_TOP: [&str; 6] = [
+const AT_THE_TOP: [&str; 7] = [
     "Python",
     "VERSION",
+    "build.txt",
     "lib/elixir/ebin/elixir.app",
     "package.json",
     "release",
