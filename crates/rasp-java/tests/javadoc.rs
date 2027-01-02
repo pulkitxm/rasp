@@ -96,3 +96,25 @@ fn every_prefix_of_every_case_is_accepted() {
         }
     }
 }
+
+#[test]
+fn keeps_what_stands_in_a_paragraph_or_item_tag() {
+    for (input, expected) in [
+        (
+            "/**\n * One.</P\n * Two.\n *\n * @param a <code>b</code>\n */",
+            "/**\n * One.</P Two.\n *\n * @param a <code>b</code>\n */",
+        ),
+        (
+            "/** a</li id=\"b\"> c</dd e> */",
+            "/** a</li id=\"b\"> c</dd e> */",
+        ),
+        ("/** <p id=\"a\">b</p > c */", "/** <p id=\"a\">b c */"),
+        (
+            "/** <p One <b>two</b> three */",
+            "/** <p One <b>two</b> three */",
+        ),
+        ("/// a</p b <i>c", "/// a</p b <i>c"),
+    ] {
+        assert_eq!(format_javadoc(input, 0, 100), expected);
+    }
+}

@@ -477,7 +477,12 @@ impl<'a, 'm> Lexer<'a, 'm> {
         }
         let end = find_byte(self.bytes, name_end, b'>');
         self.no_more_tag_ends = end.is_none();
-        Some((element, closing, end? + 1))
+        let end = end?;
+        let is_dropped = closing && matches!(element, Element::Paragraph | Element::ListItem);
+        if is_dropped && run_end(self.bytes, name_end, is_space) != end {
+            return None;
+        }
+        Some((element, closing, end + 1))
     }
 
     fn html_comment(&mut self) -> Option<(Kind, usize)> {

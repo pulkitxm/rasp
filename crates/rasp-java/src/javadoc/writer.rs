@@ -81,7 +81,7 @@ impl Writer {
             Kind::ListOpen => self.write_list_open(text),
             Kind::ListClose => self.write_list_close(text),
             Kind::ListItemOpen => self.write_list_item_open(text),
-            Kind::ParagraphOpen if !self.wrote_anything => {}
+            Kind::ParagraphOpen if !self.wrote_anything && is_simple_tag(text) => {}
             Kind::ParagraphOpen => {
                 self.request(Requested::BlankLine);
                 self.write_start_of_line(if is_simple_tag(text) { "<p>" } else { text });
