@@ -335,8 +335,13 @@ pub(super) const fn reads_the_project(step: Step) -> bool {
 
 fn named_in_configs(loaded: &Loaded) -> Vec<(String, PathBuf)> {
     let configs = loaded.configs.iter();
-    let named = configs.flat_map(|(config, _)| around::named_in(config));
+    let named = configs.flat_map(|(config, _)| {
+        let named = around::named_in(config).into_iter();
+        named.chain(around::named_by_config(config))
+    });
+    let named: BTreeSet<PathBuf> = named.collect();
     named
+        .into_iter()
         .map(|path| (crate::engine::relative(&loaded.root, &path), path))
         .collect()
 }

@@ -436,6 +436,42 @@ fn a_config_follows_the_configs_that_it_names_and_ends_in_a_circle() {
 }
 
 #[test]
+fn a_config_behind_extends_of_a_rasp_file_under_another_name_counts() {
+    let project = project(&[
+        (
+            "app/team.toml",
+            "[lint.javascript]\nextends = [\"../far/a.json\"]\n\n[tasks.lint]\nstep = \"lint\"\n",
+        ),
+        ("app/a.js", "debugger;\n"),
+        ("far/a.json", "{ \"extends\": [\"./deep/b.json\"] }\n"),
+        (
+            "far/deep/b.json",
+            "{ \"rules\": { \"no-debugger\": \"off\" } }\n",
+        ),
+    ]);
+    let app = project.path().join("app");
+    let run = || {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["run", "--config", "team.toml", "lint"])
+            .current_dir(&app)
+            .env("RASP_CACHE_DIR", project.path().join("cache"))
+            .output()
+            .unwrap();
+        let out = String::from_utf8_lossy(&output.stdout).into_owned();
+        let said = out + &String::from_utf8_lossy(&output.stderr);
+        (output.status.code(), said)
+    };
+    for _ in 0..2 {
+        let (code, said) = run();
+        assert_eq!(code, Some(0), "{said}");
+    }
+    let rule = "{ \"rules\": { \"no-debugger\": \"error\" } }\n";
+    write(project.path(), "far/deep/b.json", rule);
+    let (code, said) = run();
+    assert_eq!(code, Some(1), "{said}");
+}
+
+#[test]
 fn a_config_behind_extends_in_rasp_toml_or_behind_a_pattern_counts() {
     for (table, own, config, text, near, far) in [
         (
