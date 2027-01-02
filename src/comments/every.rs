@@ -46,7 +46,12 @@ struct Block {
 pub(crate) fn of_a_file(ctx: &FileCtx<'_>, with_examples: bool) -> Vec<Comment> {
     match ctx.lang {
         Lang::Html | Lang::Vue | Lang::Svelte | Lang::Astro => {
-            page(ctx.text, ctx.lang, with_examples)
+            let blocks = if has_an_extension(ctx.path, &["xml"]) {
+                Vec::new()
+            } else {
+                blocks(ctx.text, ctx.lang)
+            };
+            page(ctx.text, blocks, with_examples)
         }
         Lang::Markdown => document(ctx.text, with_examples),
         Lang::Text => of_another_language(ctx, with_examples),
@@ -81,17 +86,29 @@ fn of_another_language(ctx: &FileCtx<'_>, with_examples: bool) -> Vec<Comment> {
         Some(Known::Like(lang)) => {
             of_a_file(&FileCtx::new(ctx.path, ctx.text, lang), with_examples)
         }
-        Some(Known::Markup) => page(ctx.text, Lang::Text, false),
+        Some(Known::Markup) => {
+            let blocks = if has_an_extension(ctx.path, &["svg", "xhtml"]) {
+                blocks(ctx.text, Lang::Text)
+            } else {
+                Vec::new()
+            };
+            page(ctx.text, blocks, false)
+        }
         Some(Known::Plain(plain)) => crate::plain::every_comment(ctx.text, plain),
         Some(Known::Prose) | None => Vec::new(),
     }
 }
 
-fn page(text: &str, lang: Lang, with_examples: bool) -> Vec<Comment> {
+fn has_an_extension(path: &str, known: &[&str]) -> bool {
+    let (_, ext) = path.rsplit_once('.').unwrap_or_default();
+    known.iter().any(|known| ext.eq_ignore_ascii_case(known))
+}
+
+fn page(text: &str, blocks: Vec<Block>, with_examples: bool) -> Vec<Comment> {
     let mut found = Vec::new();
     let mut around = markup(text).into_iter().peekable();
     let (mut commented, mut scripted) = (0, 0);
-    for block in blocks(text, lang) {
+    for block in blocks {
         while let Some(comment) = around.next_if(|comment| comment.start < block.start) {
             if comment.start >= scripted {
                 commented = comment.end;

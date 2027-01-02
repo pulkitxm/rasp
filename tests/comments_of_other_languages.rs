@@ -90,6 +90,14 @@ fn a_component_shows_the_comments_of_its_styles() {
 }
 
 #[test]
+fn a_style_in_xml_is_no_style_sheet() {
+    let text = "<?xml version=\"1.0\"?>\n<resources>\n<style name=\"App\">\n<item name=\"a\">b</item>\n<!-- c -->\n<item name=\"d\">https://example.com/e</item>\n</style>\n<script>http://example.com/f</script>\n</resources>\n";
+    for name in ["styles.xml", "a.xsl"] {
+        assert_eq!(found_in("", name, text), ["5"], "{name}");
+    }
+}
+
+#[test]
 fn a_drawing_shows_its_comments() {
     let one = "<svg><!-- note --></svg>\n";
     assert_eq!(found_in("", "a.svg", one), ["1"]);
