@@ -317,7 +317,13 @@ mod unix {
         let alone = file.directory.path().join("alone.txt");
         fs::write(&alone, OLD).unwrap();
         for path in [&file.here, &alone] {
-            if xattr::set(path, NAME, &BIND_LOW_PORTS).is_err() {
+            if let Err(error) = xattr::set(path, NAME, &BIND_LOW_PORTS) {
+                assert_ne!(fs::metadata(path).unwrap().uid(), 0, "{error}");
+                assert!(
+                    passes_as_root("unix::a_capability_is_kept")
+                        || std::env::var_os("CI").is_none(),
+                    "CI can give a file a capability"
+                );
                 return;
             }
             rasp_write::replace(path, "new").unwrap();
@@ -426,6 +432,20 @@ mod unix {
         fn drop(&mut self) {
             assert!(as_root("umount", &[], self.0));
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn passes_as_root(test: &str) -> bool {
+        std::process::Command::new("sudo")
+            .arg("-n")
+            .arg(std::env::current_exe().unwrap())
+            .args(["--exact", test])
+            .output()
+            .is_ok_and(|output| {
+                let said = String::from_utf8_lossy(&output.stdout);
+                assert!(!said.contains("1 failed"), "{said}");
+                said.contains("1 passed")
+            })
     }
 
     #[cfg(target_os = "linux")]
