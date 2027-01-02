@@ -782,8 +782,8 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       <code>file:</code>, <code>link:</code> and <code>portal:</code> packages
       and the patches of npm, pnpm, Yarn and Bun, and what a{" "}
       <code>tsconfig.json</code> extends, includes, references or maps, also
-      when it extends a package of the workspace by name. They may lie above
-      the directory or outside of the repository;
+      when it extends a package of the workspace by name. They may lie above the
+      directory or outside of the repository;
     </li>
     <li>
       for a task with <code>workspaces</code>, or with <code>cwd</code> in a
@@ -968,17 +968,16 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     <code>XDG_STATE_HOME</code>, on Windows below <code>%LOCALAPPDATA%</code>),
     so nobody can find a password by trying words on a cache that CI uploaded.
     When the home folder lies inside the project, rasp writes no key and names
-    only files that are new or gone.
-    Above 3,000 files in one list rasp keeps one digest per folder, and then
-    names the folder. Once a day rasp removes what belongs to tasks that are not
-    in <code>rasp.toml</code> any more.
+    only files that are new or gone. Above 3,000 files in one list rasp keeps
+    one digest per folder, and then names the folder. Once a day rasp removes
+    what belongs to tasks that are not in <code>rasp.toml</code> any more.
   </p>
   <p>
     On a machine with another key, such as a fresh CI runner that restored the
-    cache, or after the key was deleted, rasp still names files that are new or gone, and tasks and programs
-    that count now or no more. It cannot tell which content changed, and says so
-    once. These files only explain. Whether a task is cached depends on the key
-    of the task alone.
+    cache, or after the key was deleted, rasp still names files that are new or
+    gone, and tasks and programs that count now or no more. It cannot tell which
+    content changed, and says so once. These files only explain. Whether a task
+    is cached depends on the key of the task alone.
   </p>
 
   <h3 id="programs-in-the-key">Programs in the key</h3>
@@ -1095,6 +1094,30 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     installing task first, so that the program is there. A program that is
     already there always counts by what it contains.
   </p>
+  <p>Some results are left out there on purpose, and the tasks run again:</p>
+  <ul>
+    <li>
+      a result made with a program that was there before the installing task
+      ran, or that this task replaced instead of adding;
+    </li>
+    <li>
+      a result of a program when rasp cannot tell which task brought it, as with
+      two installing tasks side by side of which one runs{" "}
+      <code>apt-get install golang-go</code> and never names <code>go</code>.
+      Name the program in the script, for instance with <code>go version</code>,
+      or put the tasks one behind the other with <code>deps</code>;
+    </li>
+    <li>
+      a task during which a program arrived that the task did not bring itself.
+    </li>
+  </ul>
+  <p>
+    A task without <code>setup = true</code> that installs a program is reused
+    like any other, and then the program is missing for a task behind it that
+    has to run. An installing task that ends well although it installed nothing
+    leaves a result made without the program. End it with a check of the
+    program, such as <code>command -v deno</code>.
+  </p>
   <Alert>
     <p>
       rasp cannot see a program that no file names, such as a database or a
@@ -1135,9 +1158,9 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     the whole environment, as in <code>schema.parse(process.env)</code> or{" "}
     <code>const &#123; API_URL &#125; = process.env</code>, counts with every
     word in capital letters in it, and so does a shell script with{" "}
-    <code>$&#123;!name&#125;</code> or a plain <code>env</code>. A word that ends
-    with an underscore, such as <code>VITE_</code>, stands for every variable
-    that begins with it. <code>CI</code> counts for every task that
+    <code>$&#123;!name&#125;</code> or a plain <code>env</code>. A word that
+    ends with an underscore, such as <code>VITE_</code>, stands for every
+    variable that begins with it. <code>CI</code> counts for every task that
     uses Node.js, because many of its tools behave differently on a build
     server. <code>HOME</code>, <code>TERM</code>, <code>NO_COLOR</code> and the
     like, and variables that start with <code>RASP_</code>, count only when the
