@@ -520,3 +520,110 @@ fn links_to_the_root_of_a_site_are_checked_only_when_the_root_is_known() {
     assert_eq!(messages, missing(&["lost.md", "gone.md"]));
     assert_eq!(told(), Vec::<String>::new());
 }
+
+fn listed(root: &Path) -> Vec<(String, String)> {
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--output-format", "json", "."])
+        .current_dir(root)
+        .env_remove("RASP_LYCHEE")
+        .env_remove("RASP_NO_CACHE")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let diagnostics = value["diagnostics"].as_array().unwrap();
+    let text = |item: &serde_json::Value, key: &str| item[key].as_str().unwrap().to_owned();
+    diagnostics
+        .iter()
+        .map(|item| (text(item, "path"), text(item, "message")))
+        .collect()
+}
+
+fn pages(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    for (rel, text) in files {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    (dir, root)
+}
+
+fn lost(rel: &str) -> String {
+    format!("File not found. Check if file exists and path is correct: {rel}")
+}
+
+#[test]
+fn links_to_the_page_that_a_site_builds_from_markdown_are_not_missing() {
+    let (_dir, root) = pages(&[
+        (
+            "docs/start.md",
+            "# Start\n\n[a](./next.html) [b](./next.html#one) [c](./index.html) [d](./gone.html) [e](./next)\n",
+        ),
+        ("docs/next.md", "# Next\n"),
+        ("docs/README.md", "# Docs\n"),
+    ]);
+    let from_start = |rel: &str| ("docs/start.md".to_owned(), lost(rel));
+    for _ in 0..2 {
+        assert_eq!(
+            listed(&root),
+            [from_start("docs/gone.html"), from_start("docs/next")]
+        );
+    }
+    std::fs::create_dir_all(root.join("docs/.vitepress")).unwrap();
+    std::fs::write(
+        root.join("docs/start.md"),
+        "# Start\n\n[e](./next) [f](./gone)\n",
+    )
+    .unwrap();
+    for _ in 0..2 {
+        assert_eq!(listed(&root), [from_start("docs/gone")]);
+    }
+    std::fs::remove_file(root.join("docs/next.md")).unwrap();
+    assert_eq!(
+        listed(&root),
+        [from_start("docs/next"), from_start("docs/gone")]
+    );
+}
+
+#[test]
+fn a_link_that_a_template_fills_in_is_not_missing_and_an_empty_one_is_named() {
+    let (_dir, root) = pages(&[(
+        "notes.md",
+        "# Notes\n\n[a]({{.Url}}/commit/{{.Hash}}) [b](<%= page %>.md) [c](lost.md) [d]()\n",
+    )]);
+    let in_notes = |message: String| ("notes.md".to_owned(), message);
+    assert_eq!(
+        listed(&root),
+        [
+            in_notes(lost("lost.md")),
+            in_notes("The link is empty".to_owned())
+        ]
+    );
+}
+
+#[test]
+fn links_to_pages_of_the_host_other_sites_and_mail_addresses_are_not_files() {
+    let (_dir, root) = pages(&[
+        (
+            "README.md",
+            "# Shop\n\n[a](../../releases) [b](../../issues/new) [c](//docs.rs/shop) [d](../../lost)\n\n邮箱：shop@rust-lang.org\n",
+        ),
+        (
+            "docs/more.md",
+            "# More\n\n[a](../../../releases) [b](../../releases)\n",
+        ),
+    ]);
+    let found: Vec<(String, bool)> = listed(&root)
+        .into_iter()
+        .map(|(file, message)| (file, message.ends_with("/lost")))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("README.md".to_owned(), true),
+            ("docs/more.md".to_owned(), false)
+        ]
+    );
+}
