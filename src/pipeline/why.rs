@@ -8,7 +8,7 @@ use super::machine::{self, Wanted};
 use super::notes::{self, Change, Difference, Differences, End, INSIDE, LastRun, Notes, Part};
 use super::programs;
 use super::secrets::Secrets;
-use super::{BASE, Keyring, inputs_for, place_of, step, step_of};
+use super::{BASE, Keyring, beyond, inputs_for, place_of, relative_dir, step, step_of};
 use crate::style::visible_lines;
 
 #[derive(Debug, Clone, Serialize)]
@@ -262,6 +262,10 @@ impl Question<'_> {
                 "an input changed that rasp cannot name",
             )];
         }
+        let read = self.changed_beyond_the_inputs(key);
+        if last.end == End::Kept && !read.is_empty() {
+            return read;
+        }
         vec![match last.end {
             End::Failed => Reason::new("failed", "its last run failed"),
             End::FilesChanged => {
@@ -273,6 +277,32 @@ impl Question<'_> {
             }
             End::Kept => Reason::new("result", "its kept result is gone or cannot be used"),
         }]
+    }
+
+    fn changed_beyond_the_inputs(&self, key: &str) -> Vec<Reason> {
+        let Some(record) = self.ring.cache.load(key) else {
+            return Vec::new();
+        };
+        let (root, dir) = (&self.ring.loaded.root, &self.node.dir);
+        let changed = beyond::changed(dir, &record.beyond).take(MOST_REASONS);
+        let reasons = changed.map(|name| {
+            let change = if dir.join(&name).exists() {
+                Change::Changed
+            } else {
+                Change::Gone
+            };
+            let path = notes::below(root, &relative_dir(root, dir), &name);
+            let shown = place_of(root, &path);
+            let text = format!("{shown} {}", said(change));
+            let step = step_of(self.node).map(super::config::Step::description);
+            Reason {
+                name: Some(shown),
+                change: Some(word(change)),
+                place: step.map(|step| format!("`{step}` read it in the last run")),
+                ..Reason::new("file", text)
+            }
+        });
+        reasons.collect()
     }
 
     fn shown(&self, found: &Difference) -> String {

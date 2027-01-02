@@ -146,8 +146,16 @@ pub(super) fn of(
     Ok(found)
 }
 
-pub(super) fn hold(dir: &Path, digests: &Digests) -> bool {
-    digests
+pub(super) fn changed(dir: &Path, digests: &Digests) -> impl Iterator<Item = String> {
+    let is_same = |name: &str, digest: &String| {
+        digest_in_pieces(&dir.join(name)).is_ok_and(|now| now == *digest)
+    };
+    let changed = digests
         .iter()
-        .all(|(name, digest)| digest_in_pieces(&dir.join(name)).is_ok_and(|now| now == *digest))
+        .filter(move |(name, digest)| !is_same(name, digest));
+    changed.map(|(name, _)| name.clone())
+}
+
+pub(super) fn hold(dir: &Path, digests: &Digests) -> bool {
+    changed(dir, digests).next().is_none()
 }

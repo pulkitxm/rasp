@@ -315,6 +315,26 @@ fn a_run_that_failed_or_lost_its_result_is_told_apart() {
 }
 
 #[test]
+fn a_file_that_git_ignores_and_a_step_read_is_named() {
+    let config = "[tasks.lint]\nstep = \"lint\"\ncwd = \"web\"\n";
+    let files = [
+        (".gitignore", "made/\n"),
+        ("web/a.py", "A = 1\n"),
+        ("web/ruff.toml", "extend = \"made/base.toml\"\n"),
+        ("web/made/base.toml", "line-length = 90\n"),
+    ];
+    let project = project(config, &files);
+    project.kept("lint");
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    project.write("web/made/base.toml", "line-length = 80\n");
+    let why = project.planned("lint", "lint")["why"].clone();
+    assert_eq!(why[0]["name"], "web/made/base.toml", "{why:#}");
+    assert_eq!(why[0]["change"], "changed", "{why:#}");
+    let line = "web/made/base.toml changed (`rasp lint` read it in the last run)";
+    project.says("lint", line);
+}
+
+#[test]
 fn a_built_in_step_names_the_settings_above_it() {
     let config = "[tasks.lint]\nstep = \"lint\"\ncwd = \"pk/a\"\n";
     let files = [("pk/a/x.py", "A = 1\n"), ("pk/b/y.py", "B = 1\n")];
