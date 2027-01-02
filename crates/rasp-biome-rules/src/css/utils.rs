@@ -107,25 +107,14 @@ pub fn vendor_prefixed(props: &str) -> bool {
 /// `-webkit-min-device-pixel-ratio` and, in Firefox, `min--moz-device-pixel-ratio`.
 pub fn is_media_feature_name(prop: &str) -> bool {
     let input = prop.to_ascii_lowercase_cow();
-    let count = MEDIA_FEATURE_NAMES.binary_search(&input.as_ref());
-    if count.is_ok() {
-        return true;
-    }
-    let mut has_vendor_prefix = false;
-    for prefix in VENDOR_PREFIXES.iter() {
-        if input.starts_with(prefix) {
-            has_vendor_prefix = true;
-            break;
-        }
-    }
-    if has_vendor_prefix {
-        for feature_name in MEDIA_FEATURE_NAMES.iter() {
-            if input.ends_with(feature_name) {
-                return true;
-            }
-        }
-    }
-    false
+    let bare = input
+        .strip_prefix("min-")
+        .or_else(|| input.strip_prefix("max-"))
+        .unwrap_or(&input);
+    vendor_prefixed(&input)
+        || bare.starts_with("-moz-")
+        || matches!(input.as_ref(), "display-state" | "resizable" | "shape")
+        || MEDIA_FEATURE_NAMES.binary_search(&input.as_ref()).is_ok()
 }
 
 pub fn get_longhand_sub_properties(shorthand_property: &str) -> &'static [&'static str] {
