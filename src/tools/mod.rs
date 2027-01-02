@@ -92,7 +92,9 @@ pub(crate) use self::dart::is_left_out;
 pub(crate) use self::golang::GoFormat;
 use self::infra::note;
 pub(crate) use self::java::{JavaFormat, JavaLint};
-pub(crate) use self::links::{LinksLint, may_hold_settings as may_hold_link_settings};
+pub(crate) use self::links::{
+    LinksLint, broken as broken_links, may_hold_settings as may_hold_link_settings,
+};
 pub(crate) use self::proto::ProtobufLint;
 pub(crate) use self::proto_base::names_a_folder;
 pub(crate) use self::ruby_follow::RubySettings;
@@ -1825,7 +1827,8 @@ fn cache_key(
     online: bool,
     groups: Option<&[java::Group]>,
 ) -> Option<tool_key::Key> {
-    let link_settings = (*linter == Linter::Lychee).then(|| links::settings_key(root));
+    let link_settings =
+        (*linter == Linter::Lychee).then(|| links::settings_key(root, &home.config.lint.links));
     let asks_the_web = link_settings.is_some() && (online || home.config.lint.links.online());
     if asks_the_web || crate::cache::disabled() {
         return None;
