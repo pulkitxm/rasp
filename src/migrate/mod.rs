@@ -214,6 +214,19 @@ impl Files {
         &self,
         run: impl Fn(&Path, &dyn Fn() -> std::io::Result<()>) -> std::io::Result<()>,
     ) -> Result<()> {
+        let originals = self.originals()?;
+        self.write_changed(run).or_else(|error| {
+            originals
+                .restore()
+                .with_context(|| format!("{error:#}, and what was written before stays"))?;
+            Err(error)
+        })
+    }
+
+    fn write_changed(
+        &self,
+        run: impl Fn(&Path, &dyn Fn() -> std::io::Result<()>) -> std::io::Result<()>,
+    ) -> Result<()> {
         let found = |path: &Path| self.found.borrow().get(path).cloned().flatten();
         for (path, text) in &self.changed {
             if let Some(text) = text {

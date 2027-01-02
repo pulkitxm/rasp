@@ -436,10 +436,7 @@ fn prove(next: &Files, proof: Proof) -> Result<Verdict> {
         }
     };
     let kept = next.originals()?;
-    if let Err(error) = next.save_on_trial() {
-        kept.restore()?;
-        return Err(error);
-    }
+    next.save_on_trial()?;
     let after = findings(&next.top, proof);
     match after {
         Ok(after) if after == before => {
