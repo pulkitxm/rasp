@@ -140,7 +140,8 @@ impl Rule for UseAltText {
                 return Some((ValidatedElement::Img, element.syntax().text_trimmed_range()));
             }
         } else if element.tag_name_kind() == Some(T![area]) {
-            if !has_alt && !has_aria_label && !has_aria_labelledby && !aria_hidden {
+            let is_link = element.find_attribute_or_vue_binding("href").is_some();
+            if is_link && !has_alt && !has_aria_label && !has_aria_labelledby && !aria_hidden {
                 return Some((
                     ValidatedElement::Area,
                     element.syntax().text_trimmed_range(),
