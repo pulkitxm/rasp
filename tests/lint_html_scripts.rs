@@ -576,13 +576,13 @@ fn a_name_that_is_set_beside_its_script_gets_no_const() {
     for (name, text, fixed) in [
         (
             "a.html",
-            "<script>let tea = 2;</script>\n<p onclick=\"go(tea >= 1)\">Tea</p>\n".to_string(),
+            "<script>let tea = 2;</script>\n<p onclick=\"go(tea >= 1)\">Tea</p>\n".to_owned(),
             "const",
         ),
         (
             "a.astro",
             "---\nlet tea = 2;\n---\n<Cup tea={tea} />\n<script>let tea = 1; tea = 2;</script>\n"
-                .to_string(),
+                .to_owned(),
             "const",
         ),
         ("a.vue", vue("<p @click=\"tea++\" />"), "let"),

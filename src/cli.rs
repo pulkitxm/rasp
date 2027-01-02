@@ -2205,12 +2205,13 @@ fn engine_args(rest: &[OsString]) -> (Vec<OsString>, Vec<OsString>) {
             continue;
         };
         let attached = text.strip_prefix("-c").filter(|value| !value.is_empty());
-        let (name, inline) = match attached {
-            Some(value) => ("-c", Some(value.strip_prefix('=').unwrap_or(value))),
-            None => text
-                .split_once('=')
-                .map_or((text, None), |(name, value)| (name, Some(value))),
-        };
+        let (name, inline) = attached.map_or_else(
+            || {
+                text.split_once('=')
+                    .map_or((text, None), |(name, value)| (name, Some(value)))
+            },
+            |value| ("-c", Some(value.strip_prefix('=').unwrap_or(value))),
+        );
         if FORMAT_FLAGS.contains(&name) {
             let value = inline.map_or_else(
                 || {
@@ -2245,7 +2246,7 @@ fn engine_args(rest: &[OsString]) -> (Vec<OsString>, Vec<OsString>) {
         let (owner, flag) = match name {
             "--config" => (of_config(), arg.clone()),
             "-c" if !matches!(of_config(), Owner::Oxlint) => {
-                let file = inline.map(|file| format!("={file}")).unwrap_or_default();
+                let file = inline.map_or_default(|file| format!("={file}"));
                 (of_config(), OsString::from(format!("--config{file}")))
             }
             _ => (owner, arg.clone()),
@@ -2616,7 +2617,13 @@ fn script_report(setup: &Setup, script: oxlint::Invocation, out: &mut Vec<u8>) -
 
 fn shows_nothing(report: &[u8]) -> bool {
     let report = serde_json::from_slice::<serde_json::Value>(report);
-    report.is_ok_and(|report| report["diagnostics"].as_array().is_some_and(Vec::is_empty))
+    let found = report
+        .as_ref()
+        .ok()
+        .and_then(|report| report.get("diagnostics"));
+    found
+        .and_then(serde_json::Value::as_array)
+        .is_some_and(Vec::is_empty)
 }
 
 const UNREADABLE_PYTHON: &str = "ruff/E902";
@@ -3300,10 +3307,8 @@ fn said_by_oxlint(setup: &Setup, script: oxlint::Invocation) -> Result<u8> {
     let may_deny = !setup.flag(DENY_WARNINGS) && !setup.exits_zero() && a_folder_denies(setup);
     let again = may_deny.then(|| as_json(setup, &script)).transpose()?;
     let code = setup.settle(oxlint::run(script)?);
-    match again.filter(|_| code == 0) {
-        Some(again) => script_code(setup, again, &mut Vec::new()),
-        None => Ok(code),
-    }
+    let again = again.filter(|_| code == 0);
+    again.map_or(Ok(code), |again| script_code(setup, again, &mut Vec::new()))
 }
 
 fn said_as_json(setup: &Setup, script: oxlint::Invocation) -> Result<u8> {
