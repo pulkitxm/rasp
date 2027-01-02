@@ -117,7 +117,7 @@ type Read = Vec<(String, String)>;
 #[derive(Debug, Clone)]
 struct Together {
     hash: String,
-    read: Arc<Read>,
+    read: Arc<[(String, String)]>,
 }
 
 #[derive(Debug, Default)]
@@ -309,7 +309,7 @@ impl Around {
         drop(self.results.save());
         let together = Together {
             hash: hash_of(&read),
-            read: Arc::new(read),
+            read: read.into(),
         };
         drop(self.seen(|seen| seen.together.insert(kinds, together.clone())));
         Ok(together)
@@ -340,20 +340,20 @@ impl Around {
         notes: &mut Notes,
     ) -> Result<Vec<String>> {
         let mut parts = Vec::new();
-        let mut noted = Vec::new();
+        let mut found = Vec::new();
         if kinds.contains(&NAMES_OF_PYTHON) {
             let files = self.files()?;
             let names = files.files.iter().map(|(name, _)| name);
             let names = names.filter(|name| is_of(name, NAMES_OF_PYTHON));
             if notes.are_wanted() {
-                noted.extend(names.clone().cloned());
+                found.extend(names.clone().cloned());
             }
             parts.push(names.fold(String::new(), |all, name| all + name + "\n"));
         }
-        if !noted.is_empty() {
+        if !found.is_empty() {
             let folder = super::place_of(&self.root, &self.top);
             let hash = format!("names {}", hash_of_names(&parts));
-            notes.list(Part::Names, folder, &hash, Source::Names(Arc::new(noted)));
+            notes.list(Part::Names, folder, &hash, Source::Names(found.into()));
         }
         let Some((wanted, kinds)) = self.wanted(kinds) else {
             return Ok(parts);
@@ -397,7 +397,7 @@ impl Around {
                 .map(|(name, digest)| (last(name), digest.clone()));
             let together = Together {
                 hash,
-                read: Arc::new(read.collect()),
+                read: read.collect(),
             };
             let kept = together.clone();
             drop(self.seen(|seen| seen.folders.insert(folder.to_path_buf(), kept)));

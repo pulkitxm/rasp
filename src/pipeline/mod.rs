@@ -937,7 +937,7 @@ fn compute_keys(ring: Keyring<'_>) -> Result<Computed> {
 
 fn whys(ring: Keyring<'_>, statuses: &[&str], keys: &mut Computed) -> Result<Vec<Vec<Reason>>> {
     let planned = ring.graph.nodes.iter().zip(statuses);
-    let mut is_said = false;
+    let mut told = why::Told::default();
     planned
         .enumerate()
         .map(|(index, (node, status))| {
@@ -961,7 +961,7 @@ fn whys(ring: Keyring<'_>, statuses: &[&str], keys: &mut Computed) -> Result<Vec
                 last,
             };
             let mut reasons = question.answer(key.as_deref(), &notes);
-            why::say_once(&mut reasons, &mut is_said);
+            why::say_once(&mut reasons, &mut told);
             Ok(reasons)
         })
         .collect()
@@ -1358,7 +1358,7 @@ struct Scheduler<'a> {
     made: BTreeMap<usize, Vec<PathBuf>>,
     notes: BTreeMap<usize, Notes>,
     whys: BTreeMap<usize, Vec<Reason>>,
-    says_elsewhere: bool,
+    told: why::Told,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1495,7 +1495,7 @@ impl Scheduler<'_> {
             return Ok(());
         }
         let base = self.base.clone().filter(|_| node.follows_affected());
-        let bases = [None].into_iter().chain(base.as_ref().map(Some));
+        let bases = std::iter::once(None).chain(base.as_ref().map(Some));
         for base in bases {
             let mut notes = store.notes_to_keep(Want::Both);
             if self.key_with(index, base, &mut notes)?.as_deref() == Some(key) {
@@ -1531,7 +1531,7 @@ impl Scheduler<'_> {
         let key = self.keys.get(index).and_then(Option::as_deref);
         let nothing = Notes::none();
         let mut reasons = question.answer(key, self.notes.get(&index).unwrap_or(&nothing));
-        why::say_once(&mut reasons, &mut self.says_elsewhere);
+        why::say_once(&mut reasons, &mut self.told);
         reasons
     }
 
@@ -2330,7 +2330,7 @@ pub(crate) fn execute(
         made: BTreeMap::new(),
         notes: BTreeMap::new(),
         whys: BTreeMap::new(),
-        says_elsewhere: false,
+        told: why::Told::default(),
     };
     let mut out = stdout();
     say_title(&mut out, title, graph, style)?;
