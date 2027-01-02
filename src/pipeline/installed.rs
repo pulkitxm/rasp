@@ -28,6 +28,8 @@ pub(super) const OF_PHP: Kind = Kind {
     states: &[("composer/installed.json", Manager::Composer)],
 };
 
+const PLUG_AND_PLAY: [&str; 2] = [".pnp.cjs", ".pnp.data.json"];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Manager {
     Npm,
@@ -276,6 +278,12 @@ pub(super) fn add(around: &Around, all: &mut Vec<u8>, node: &Node, top: &Path, k
         }
         if makes_packages {
             continue;
+        }
+        if kind.folder == MODULES {
+            let files = PLUG_AND_PLAY.iter().map(|name| folder.join(name));
+            for file in files.filter(|file| file.is_file()) {
+                programs::add_file(around, all, &file);
+            }
         }
         let state = first_file(&folder.join(kind.folder), kind.states, |_| true);
         let Some((state, manager)) = state else {
