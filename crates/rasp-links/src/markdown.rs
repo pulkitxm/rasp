@@ -157,20 +157,18 @@ fn slug(title: &str) -> String {
         .collect()
 }
 
-static MARK: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"[\p{M}\p{Pc}]").ok());
+static KEPT: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"[\p{M}\p{Nd}\p{Pc}]").ok());
 
 fn slug_of_github(title: &str) -> Option<String> {
-    if title.chars().all(|c| matches!(c, ' '..='~')) {
-        return None;
-    }
-    let mark = MARK.as_ref()?;
+    let kept_too = KEPT.as_ref()?;
     let mut place = [0; 4];
     let title = title.to_lowercase();
     let kept = title.chars().filter_map(|c| match c {
         ' ' => Some('-'),
         '-' => Some(c),
-        _ if c.is_alphanumeric() => Some(c),
-        _ => mark.is_match(c.encode_utf8(&mut place)).then_some(c),
+        _ if c.is_ascii_alphanumeric() || c == '_' || c.is_alphabetic() => Some(c),
+        _ if c.is_ascii() => None,
+        _ => kept_too.is_match(c.encode_utf8(&mut place)).then_some(c),
     });
     Some(kept.collect())
 }
@@ -181,32 +179,46 @@ struct Anchors {
     seen: HashMap<String, usize>,
     of_github: HashMap<String, usize>,
     title: Option<String>,
+    shown: String,
+    images: usize,
 }
 
 impl Anchors {
     fn open(&mut self) {
         self.title = Some(String::new());
+        self.shown.clear();
     }
 
     fn push(&mut self, text: &str) {
         if let Some(title) = &mut self.title {
             title.push_str(text);
+            self.show(text);
+        }
+    }
+
+    fn show(&mut self, text: &str) {
+        if self.title.is_some() && self.images == 0 {
+            self.shown.push_str(text);
         }
     }
 
     fn close(&mut self) {
-        let title = self.title.take().filter(|title| !title.trim().is_empty());
-        if let Some(title) = title {
-            self.name(&title);
-        }
+        let Some(title) = self.title.take() else {
+            return;
+        };
+        let shown = std::mem::take(&mut self.shown);
+        self.name(&title, &shown);
     }
 
-    fn name(&mut self, title: &str) {
-        let usual = slug(title);
-        if let Some(id) = slug_of_github(title) {
+    fn name(&mut self, title: &str, shown: &str) {
+        if !shown.trim().is_empty()
+            && let Some(id) = slug_of_github(shown)
+        {
             _ = self.ids.insert(next_id(&mut self.of_github, id));
         }
-        _ = self.ids.insert(next_id(&mut self.seen, usual));
+        if !title.trim().is_empty() {
+            _ = self.ids.insert(next_id(&mut self.seen, slug(title)));
+        }
     }
 
     fn html(&mut self, html: &str) {
@@ -218,6 +230,7 @@ impl Anchors {
                 Anchor::HeadingEnd => {
                     let title = self.title.take().unwrap_or_default();
                     self.title = Some(title.trim().to_owned());
+                    self.shown = self.shown.trim().to_owned();
                     self.close();
                 }
             }
@@ -237,17 +250,35 @@ fn next_id(seen: &mut HashMap<String, usize>, slug: String) -> String {
     id
 }
 
+fn braces_of(heading: &str) -> &str {
+    let heading = heading.trim_end_matches(['#', '=', '-', ' ', '\t', '\r', '\n']);
+    let braces = heading
+        .strip_suffix('}')
+        .and_then(|inside| inside.rfind('{'));
+    let before = braces.and_then(|at| heading.get(..at));
+    let start = before.map_or(heading.len(), |before| before.trim_end().len());
+    heading.get(start..).unwrap_or_default()
+}
+
 pub(crate) fn anchors(text: &str, is_mdx: bool) -> HashSet<String> {
     let mut found = Anchors::default();
     let mut block = String::new();
-    for event in Parser::new_ext(text, EXTENSIONS) {
+    for (event, range) in Parser::new_ext(text, EXTENSIONS).into_offset_iter() {
         match event {
             Event::Start(Tag::Heading { id, .. }) => {
                 found.ids.extend(id.map(|id| id.to_string()));
                 found.open();
             }
-            Event::End(TagEnd::Heading(_)) => found.close(),
+            Event::End(TagEnd::Heading(_)) => {
+                if !is_mdx && !found.shown.ends_with('}') {
+                    found.show(braces_of(text.get(range).unwrap_or_default()));
+                }
+                found.close();
+            }
+            Event::Start(Tag::Image { .. }) => found.images += 1,
+            Event::End(TagEnd::Image) => found.images = found.images.saturating_sub(1),
             Event::Text(text) | Event::Code(text) => found.push(&text),
+            Event::InlineMath(text) | Event::DisplayMath(text) => found.show(&text),
             Event::Html(html) => block.push_str(&html),
             Event::End(TagEnd::HtmlBlock) => found.html(&std::mem::take(&mut block)),
             Event::InlineHtml(html) => found.html(&html),
@@ -292,7 +323,8 @@ fn named_by_hand(text: &str, is_mdx: bool, ids: &mut HashSet<String>) {
             _ = titles.ids.insert(id.as_str().to_lowercase());
         } else if is_mdx && let Some(markup) = MARKUP.as_ref() {
             let title = markup.replace_all(title, "$1");
-            titles.name(title.trim().trim_end_matches('#').trim_end());
+            let title = title.trim().trim_end_matches('#').trim_end();
+            titles.name(title, title);
         }
     }
     ids.extend(titles.ids);
@@ -390,7 +422,7 @@ mod tests {
             ("# A\n# A\n# A-1\n# A\n", &["a", "a-1", "a-1-1", "a-2"]),
             ("# Größe 你好_x\n", &["größe-你好_x"]),
             ("# [Link](x.md) here\n", &["link-here"]),
-            ("# Named {#own-id}\n", &["named", "own-id"]),
+            ("# Named {#own-id}\n", &["named", "named-own-id", "own-id"]),
             ("<a name=\"x\"></a><i\n id=y>\n", &["x", "y"]),
             ("<h2 align=center>\n Big title\n</h2>\n", &["big-title"]),
             ("<h1>\n\nIn **parts**\n\n</h1>\n", &["in-parts"]),
@@ -415,6 +447,27 @@ mod tests {
             assert!(ids.contains(id), "{id}: {ids:?}");
         }
         assert!(!ids.contains("cafe\u{301}-2"), "{ids:?}");
+    }
+
+    #[test]
+    fn headings_are_named_by_all_that_github_shows_of_them() {
+        for (text, wanted) in [
+            ("## GET /users/{id}\n", "get-usersid"),
+            ("## Title {#x} ##\n", "title-x"),
+            ("Title {.a b=c}\n---\n", "title-a-bc"),
+            ("## \u{2460} Install\n", "-install"),
+            ("## Area in m\u{b2}\n", "area-in-m"),
+            ("## \u{bd} cup\n", "-cup"),
+            ("## Version \u{663}\n", "version-\u{663}"),
+            ("## $HOME/$USER paths\n", "homeuser-paths"),
+            ("## Cost $5/$6 each\n", "cost-56-each"),
+            ("## ![Logo](x.png) Title\n", "-title"),
+        ] {
+            let ids = ids(text, false);
+            assert!(ids.contains(&wanted.to_owned()), "{text}{ids:?}");
+        }
+        let twice = ids("## A {b}\n\n## A {b}\n", false);
+        assert!(twice.contains(&"a-b-1".to_owned()), "{twice:?}");
     }
 
     #[test]

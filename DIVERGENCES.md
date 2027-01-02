@@ -4088,7 +4088,8 @@ that lychee reports as missing: headings written in HTML inside of Markdown,
 `id` attributes in a tag that goes over more than one line, ids in a comment as
 in `## Usage {/*usage*/}`, headings directly below a tag in `.mdx` files, the
 numbers that GitHub gives to headings with the same text, and headings with a
-no-break space or with vowel signs and accents of their own, as in Hindi, which
+no-break space or with vowel signs and accents of their own, as in Hindi, with
+braces (`GET /users/{id}`), dollar signs, an image or characters such as `²`, which
 GitHub names in another way than lychee. A line of a file
 shown as text, as in `guide.md?plain=1#L3`, is not an anchor.
 With `method = "HEAD"` lychee does not look for the anchor of a web page. rasp asks
