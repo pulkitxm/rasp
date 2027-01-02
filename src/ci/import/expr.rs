@@ -341,7 +341,12 @@ fn lookup(name: &str, scope: &Scope) -> Value {
             .map_or(Value::Unknown, |text| Value::Text(text.clone())),
         Some(("github", key)) if key.starts_with("event.inputs.") => Value::Text(String::new()),
         Some(("inputs", key)) => known(&scope.inputs, key, Value::Unknown),
-        Some(("steps", key)) if key.ends_with(".outputs.cache-hit") => Value::Null,
+        Some(("steps", key))
+            if key.ends_with(".outputs.cache-hit")
+                || key.ends_with(".outputs.cache-matched-key") =>
+        {
+            Value::Null
+        }
         Some(("steps", key)) => known(&scope.steps, key, Value::Unknown),
         Some(("needs", key)) if key.ends_with(".result") => Value::Text("success".to_owned()),
         Some(("needs", key)) if key.contains(".outputs.") => Value::Gate,
@@ -415,6 +420,16 @@ pub(super) fn fill(text: &str, scope: &Scope) -> Result<String, String> {
             .split_once("}}")
             .ok_or_else(|| "${{ without }}".to_owned())?;
         filled.push_str(before);
+        let of_the_machine = match inner.trim() {
+            "runner.os" => Some("$RUNNER_OS"),
+            "runner.arch" => Some("$RUNNER_ARCH"),
+            _ => None,
+        };
+        if let Some(name) = of_the_machine {
+            filled.push_str(&live(name));
+            rest = tail;
+            continue;
+        }
         let value = evaluate(inner, scope)
             .text()
             .or_else(|| on_every_event(inner, scope))
