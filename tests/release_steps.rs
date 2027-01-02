@@ -325,6 +325,25 @@ fn a_channel_without_its_secret_fails_its_job() {
 }
 
 #[test]
+fn the_extension_is_published_when_another_channel_failed() {
+    let job = &workflow("vscode-publish.yml")["jobs"]["publish"];
+    assert!(job.get("if").is_none(), "{job:?}");
+    let check = step(
+        "vscode-publish.yml",
+        "publish",
+        "Check that the release is published",
+    );
+    for (draft, passes) in [(None, false), (Some("true"), false), (Some("false"), true)] {
+        let release = Release::new();
+        if let Some(draft) = draft {
+            write(&release.path("draft"), draft);
+        }
+        let output = release.run(&check);
+        assert_eq!(output.status.success(), passes, "{draft:?}: {output:?}");
+    }
+}
+
+#[test]
 fn an_image_on_docker_hub_passes_its_check() {
     let release = Release::new();
     let check = step(
