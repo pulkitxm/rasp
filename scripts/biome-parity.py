@@ -35,7 +35,9 @@ REFUSED = Path(__file__).resolve().with_name("biome-refused.json")
 
 
 def run(command, folder):
-    return subprocess.run(command, cwd=folder, env=ENV, capture_output=True, text=True)
+    return subprocess.run(
+        command, cwd=folder, env=ENV, capture_output=True, text=True, check=False
+    )
 
 
 def snake(key):
@@ -126,7 +128,7 @@ def by_rasp(ids, options):
 def statements(text):
     parts, start, depth, place = [], 0, 0, 0
     for token in re.finditer(
-        r"/\*.*?\*/|\"(?:\\\\.|[^\"\n])*\"|'(?:\\\\.|[^'\n])*'|[{};]", text, re.S
+        r"/\*.*?\*/|\"(?:\\\\.|[^\"\n])*\"|'(?:\\\\.|[^'\n])*'|[{};]", text, re.DOTALL
     ):
         mark, place = token[0], token.end()
         depth += {"{": 1, "}": -1}.get(mark, 0)
@@ -215,7 +217,7 @@ for rule, name in IDS.items():
         if path in plain:
             continue
         setting = json.loads(
-            re.sub(r"^\s*//.*$", "", own[path].read_text(), flags=re.M)
+            re.sub(r"^\s*//.*$", "", own[path].read_text(), flags=re.MULTILINE)
         )
         setting = (
             setting.get("linter", {})
