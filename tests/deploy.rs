@@ -814,6 +814,9 @@ run = "echo closed >> $LOG"
     let steps = &plan["structuredContent"]["plan"];
     assert_eq!(steps["before"][0]["tasks"], json!(["build"]), "{plan}");
     assert_eq!(steps["refused"], json!([]), "{plan}");
+    let both = json!({"name": "open", "dry_run": true, "rollback": true});
+    let both = call("deploy", both);
+    assert_eq!(both["isError"], true, "{both}");
     let closed = call("deploy", json!({"name": "closed"}));
     assert_eq!(closed["isError"], true, "{closed}");
     let why = closed["content"][0]["text"].as_str().unwrap();
