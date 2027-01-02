@@ -91,6 +91,7 @@ pub(crate) struct Source {
     imported: Vec<String>,
     skipped: Vec<Skip>,
     removal: Option<Removal>,
+    has_failed: bool,
 }
 
 impl Source {
@@ -101,6 +102,7 @@ impl Source {
             imported: Vec::new(),
             skipped: Vec::new(),
             removal: None,
+            has_failed: false,
         }
     }
 
@@ -598,6 +600,11 @@ fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
         );
         return Ok(ExitCode::SUCCESS);
     }
+    let code = if sources.iter().any(|source| source.has_failed) {
+        ExitCode::from(2)
+    } else {
+        ExitCode::SUCCESS
+    };
     let configs = crate::style::plural(sources.len(), "config");
     kept.extend(moved.notes);
     if dry_run {
@@ -606,7 +613,7 @@ fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
         report(&mut err, &sources)?;
         say(&mut err, notes.iter().chain(&kept))?;
         crate::footer::say_beside_data(format!("Read {configs}"));
-        return Ok(ExitCode::SUCCESS);
+        return Ok(code);
     }
     report(&mut out, &sources)?;
     say(&mut out, notes.iter().chain(&removed).chain(&kept))?;
@@ -618,5 +625,5 @@ fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
         )?;
     }
     crate::footer::say(summary(&sources));
-    Ok(ExitCode::SUCCESS)
+    Ok(code)
 }
