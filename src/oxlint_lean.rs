@@ -54,11 +54,6 @@ impl Invocation {
         false
     }
 
-    #[expect(
-        clippy::unused_self,
-        clippy::unnecessary_wraps,
-        reason = "matches the signature of the oxlint-enabled method"
-    )]
     pub(crate) const fn start_threads(&self) -> Result<()> {
         Ok(())
     }
@@ -67,11 +62,6 @@ impl Invocation {
         self.paths = paths;
     }
 
-    #[expect(
-        clippy::unused_self,
-        clippy::needless_pass_by_ref_mut,
-        reason = "matches the signature of the oxlint-enabled method"
-    )]
     pub(crate) const fn accept_no_files(&mut self) {}
 
     pub(crate) fn as_json(&self, _: &[OsString]) -> Result<Self> {
@@ -87,10 +77,6 @@ impl Invocation {
 
 pub(crate) const fn leave_out(_: bool) {}
 
-#[expect(
-    clippy::unnecessary_wraps,
-    reason = "matches the signature of the oxlint-enabled function"
-)]
 pub(crate) const fn flag_takes_value(_: &str) -> Option<bool> {
     None
 }
@@ -147,10 +133,6 @@ pub(crate) fn capture(_: &Path, _: &[OsString]) -> Result<Vec<u8>> {
     anyhow::bail!("this rasp build has no JS support, so oxlint cannot run")
 }
 
-#[expect(
-    clippy::unnecessary_wraps,
-    reason = "matches the signature of the oxlint-enabled check"
-)]
 pub(crate) fn check_own<'n>(
     _: &serde_json::Value,
     _: impl Iterator<Item = &'n String>,

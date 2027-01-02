@@ -1,0 +1,60 @@
+name: trial watched
+
+on:
+  push:
+    branches: [trial-watched]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trial-watched
+  cancel-in-progress: true
+
+jobs:
+  watched:
+    name: The time of a file (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu, windows]
+    runs-on: ${{ matrix.os }}-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - if: runner.os == 'Windows'
+        run: git config --global core.longpaths true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: false
+      - run: cargo fmt --all -- --check
+      - if: ${{ !cancelled() }}
+        run: cargo test --config .github/tests.toml --locked -p rasp-write -p rasp-cfamily -p rasp-kotlin --no-fail-fast
+      - if: ${{ !cancelled() }}
+        run: cargo clippy --locked --all-targets -p rasp-write -p rasp-cfamily -p rasp-kotlin -- -D warnings
+      - name: A clock that counts the pause must be found
+        if: ${{ !cancelled() }}
+        run: |
+          python trial/plant.py crates/rasp-write/src/watched.rs "const LONGEST_GAP: Duration = Duration::from_millis(500);" "const LONGEST_GAP: Duration = Duration::from_secs(500);"
+          for crate in rasp-cfamily rasp-kotlin; do
+            cargo test --config .github/tests.toml --locked -p $crate --lib a_pause_does_not > planted.txt 2>&1 && echo "RESULT $crate, old clock: NOT FOUND" || echo "RESULT $crate, old clock: found"
+            grep "^test result\|panicked\|^error" planted.txt | head -3 | sed 's/^/RESULT   /'
+          done
+          git checkout crates
+      - name: Pause rasp while it formats, released and now
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cargo build --config .github/tests.toml --locked -p rasp-cli --bin rasp
+          mkdir ../old && gh release download v0.1.9 --pattern 'rasp-x86_64-unknown-linux-musl.tar.xz' --dir ../old && (cd ../old && ls && tar xf *.tar.* && find . -name rasp -type f)
+          python trial/pause-proof.py v0.1.9 "$(find ../old -name rasp -type f | head -1)"
+          python trial/pause-proof.py now target/debug/rasp

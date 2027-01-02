@@ -1147,10 +1147,10 @@ pub fn format(source: &str, path: &str, config: &Config) -> Result<String, Failu
             .is_none_or(|pattern| pattern.is_match(text))
     };
     let mut config = config.clone();
-    config.budget = Budget::new(config.limits);
     config.careful = true;
     let (source, path) = (source.to_owned(), path.to_owned());
     stack::run(move || {
+        config.budget = Budget::new(config.limits);
         if !has_comment(&source) {
             return format_until_stable(&source, &path, &config);
         }
@@ -1190,11 +1190,13 @@ fn lint_safely(source: &str, path: &str, mut config: Config) -> (Vec<Finding>, O
 #[must_use]
 pub fn lint(source: &str, path: &str, config: &Config) -> (Vec<Finding>, Option<Failure>) {
     let mut config = config.clone();
-    config.budget = Budget::new(config.limits);
     config.careful = true;
     let (source, path) = (source.to_owned(), path.to_owned());
-    stack::run(move || lint_safely(&source, &path, config))
-        .unwrap_or_else(|error| (Vec::new(), Some(broken(&error.to_string()))))
+    stack::run(move || {
+        config.budget = Budget::new(config.limits);
+        lint_safely(&source, &path, config)
+    })
+    .unwrap_or_else(|error| (Vec::new(), Some(broken(&error.to_string()))))
 }
 
 #[cfg(test)]

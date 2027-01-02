@@ -1,4 +1,6 @@
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use rasp_write::watched_time;
 
 const CHECK_EVERY: u32 = 1024;
 const LEAST_MEMORY_PER_BYTE: usize = 16;
@@ -18,7 +20,7 @@ pub enum Limit {
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Budget {
-    deadline: Option<Instant>,
+    deadline: Option<Duration>,
     memory: Option<usize>,
     held: usize,
     steps: u32,
@@ -30,7 +32,7 @@ impl Budget {
         Self {
             deadline: limits
                 .time
-                .and_then(|time| Instant::now().checked_add(time)),
+                .and_then(|time| watched_time().checked_add(time)),
             memory: limits.memory,
             ..Self::default()
         }
@@ -53,7 +55,7 @@ impl Budget {
             return Some(Limit::Memory);
         }
         self.deadline
-            .filter(|deadline| Instant::now() >= *deadline)
+            .filter(|deadline| watched_time() >= *deadline)
             .map(|_| Limit::Time)
     }
 
@@ -84,5 +86,27 @@ impl Budget {
         } else {
             self.result()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::{Budget, Limit, Limits};
+
+    #[test]
+    fn a_pause_does_not_use_up_the_time_of_a_file() {
+        let limit = Duration::from_secs(1);
+        let mut budget = Budget::new(Limits {
+            time: Some(limit),
+            memory: None,
+        });
+        std::thread::sleep(limit * 2);
+        assert_eq!(budget.check(0), Ok(()));
+        while budget.check(0).is_ok() {
+            std::hint::spin_loop();
+        }
+        assert_eq!(budget.check(0), Err(Limit::Time));
     }
 }

@@ -511,13 +511,13 @@ fn a_file_past_the_time_limit_is_named_and_costs_only_itself() {
             drop(scope.spawn(move || {
                 let long = without_end();
                 let dir = project(&[("a.sql", &long), ("b.sql", UNFORMATTED)]);
-                limited(dir.path(), "timeout = 5");
+                limited(dir.path(), "timeout = 10");
                 let output = run(dir.path(), args);
                 let text = shown(&output);
                 assert_eq!(output.status.code(), Some(2), "{args:?}: {text}");
                 assert!(text.contains("a.sql"), "{args:?}: {text}");
                 assert!(
-                    text.contains("sqruff timed out after 5s"),
+                    text.contains("sqruff timed out after 10s"),
                     "{args:?}: {text}"
                 );
                 if args[0] == "fmt" {

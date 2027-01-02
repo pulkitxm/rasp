@@ -1699,8 +1699,12 @@ struct Look {
     listed_at: Instant,
 }
 
+const LONGEST_GAP: Duration = Duration::from_millis(500);
+
 struct Turn {
     since: Instant,
+    looked: Instant,
+    observed: Duration,
     before: Duration,
     listed_at: Option<Instant>,
     clock: Clock,
@@ -1710,6 +1714,8 @@ impl Turn {
     const fn new(limit: Duration, since: Instant) -> Self {
         Self {
             since,
+            looked: since,
+            observed: Duration::ZERO,
             before: Duration::ZERO,
             listed_at: None,
             clock: Clock::new(limit),
@@ -1717,19 +1723,49 @@ impl Turn {
     }
 
     fn ran_out(&mut self, since: Instant, look: Look, busy: Duration) -> Option<Reason> {
-        let wall = look.at.checked_duration_since(since)?;
+        if look.at < since {
+            return None;
+        }
         let new_list = self.listed_at.replace(look.listed_at) != Some(look.listed_at);
         if since != self.since {
             self.since = since;
+            self.observed = Duration::ZERO;
             self.before = busy;
             self.clock = Clock::new(self.clock.limit);
         }
+        let gap = look.at.saturating_duration_since(self.looked.max(since));
+        self.looked = look.at;
+        self.observed += gap.min(LONGEST_GAP);
         let busy = busy.saturating_sub(self.before);
         if new_list {
-            self.clock.ran_out(wall, busy)
+            self.clock.ran_out(self.observed, busy)
         } else {
             self.clock.overspent(busy)
         }
+    }
+}
+
+pub(crate) struct Patience {
+    started: Instant,
+    turn: Turn,
+    spent: Busy,
+}
+
+impl Patience {
+    pub(crate) fn new(limit: Duration) -> Self {
+        let started = Instant::now();
+        Self {
+            started,
+            turn: Turn::new(limit, started),
+            spent: Busy::default(),
+        }
+    }
+
+    pub(crate) fn is_over(&mut self, child: &ProcessTree) -> bool {
+        let Usage { look, times, .. } = group_usage(child, self.started);
+        let busy = self.spent.add(times);
+        let ran_out = self.turn.ran_out(self.started, look, busy).is_some();
+        ran_out && self.turn.observed >= self.turn.clock.limit
     }
 }
 
@@ -2900,7 +2936,18 @@ mod tests {
         let start = Instant::now();
         let after = |seconds| start + Duration::from_secs(seconds);
         let mut turn = Turn::new(Duration::from_secs(3), start);
+        let mut last = (0, 0, 0);
         let mut look = |since, at, listed_at, busy| {
+            let (seen, listed_before, busy_before) = last;
+            for tenth in seen * 10 + 1..at * 10 {
+                let look = Look {
+                    at: start + Duration::from_millis(tenth * 100),
+                    listed_at: after(listed_before),
+                };
+                let reason = turn.ran_out(after(since), look, Duration::from_secs(busy_before));
+                assert!(reason.is_none(), "{tenth}");
+            }
+            last = (at, listed_at, busy);
             let (at, listed_at) = (after(at), after(listed_at));
             turn.ran_out(
                 after(since),
@@ -2924,6 +2971,48 @@ mod tests {
             look(11, 14, 14, 7),
             Some(Reason::Time(limit)) if limit == Duration::from_secs(3)
         ));
+    }
+
+    fn first_stop(looks: impl Iterator<Item = u64>, busy: Duration) -> Option<(u64, Reason)> {
+        let start = Instant::now();
+        let mut turn = Turn::new(Duration::from_secs(3), start);
+        looks.into_iter().find_map(|millis| {
+            let at = start + Duration::from_millis(millis);
+            let look = Look { at, listed_at: at };
+            Some((millis, turn.ran_out(start, look, busy)?))
+        })
+    }
+
+    #[test]
+    fn a_process_that_hangs_is_stopped_after_the_time_it_was_watched() {
+        for every in [100, 250, 500] {
+            let looks = (1..).map(|look| look * every);
+            assert!(
+                matches!(
+                    first_stop(looks, Duration::ZERO),
+                    Some((3000, Reason::Time(limit))) if limit == Duration::from_secs(3)
+                ),
+                "{every}"
+            );
+        }
+    }
+
+    #[test]
+    fn time_in_which_rasp_itself_stood_still_stops_nobody() {
+        for gap in [3_000, 60_000, 3_600_000] {
+            let before = (1..=10).map(|look| look * 100);
+            let after = (0..).map(|look| 1_000 + gap + look * 100);
+            let stop = first_stop(before.chain(after), Duration::ZERO);
+            assert!(
+                matches!(stop, Some((at, Reason::Time(_))) if at == 1_000 + gap + 1_500),
+                "{gap}"
+            );
+            assert!(first_stop([gap].into_iter(), Duration::ZERO).is_none());
+            assert!(matches!(
+                first_stop([gap].into_iter(), Duration::from_secs(3)),
+                Some((_, Reason::Cpu(_)))
+            ));
+        }
     }
 
     #[test]

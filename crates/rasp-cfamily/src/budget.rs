@@ -1,6 +1,8 @@
 use std::cell::Cell;
 use std::fmt;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use rasp_write::watched_time;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Limits {
@@ -35,7 +37,7 @@ const SHALLOW: usize = 1 << 20;
 #[derive(Debug)]
 struct Budget {
     limits: Cell<Limits>,
-    started: Cell<Option<Instant>>,
+    started: Cell<Duration>,
     ticks: Cell<u32>,
     bytes: Cell<u64>,
     bottom: Cell<usize>,
@@ -48,7 +50,7 @@ thread_local! {
     static BUDGET: Budget = const {
         Budget {
             limits: Cell::new(Limits { time: None, memory: None, stack: None }),
-            started: Cell::new(None),
+            started: Cell::new(Duration::ZERO),
             ticks: Cell::new(0),
             bytes: Cell::new(0),
             bottom: Cell::new(0),
@@ -63,7 +65,7 @@ pub fn start(limits: Limits) {
     let bottom = stack_position();
     BUDGET.with(|budget| {
         budget.limits.set(limits);
-        budget.started.set(Some(Instant::now()));
+        budget.started.set(watched_time());
         budget.ticks.set(0);
         budget.bytes.set(0);
         budget.bottom.set(bottom);
@@ -101,10 +103,7 @@ fn passed(budget: &Budget) -> bool {
     let Some(limit) = budget.limits.get().time else {
         return false;
     };
-    let over = budget
-        .started
-        .get()
-        .is_some_and(|started| started.elapsed() > limit);
+    let over = watched_time().saturating_sub(budget.started.get()) > limit;
     if over {
         budget.spent.set(Some(Spent::Time(limit)));
     }
@@ -197,4 +196,26 @@ pub fn is_too_deep_to_parse() -> bool {
 #[must_use]
 pub fn is_too_deep_to_lay_out() -> bool {
     uses_more_quarters_than(3)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::{Limits, Spent, is_late, spent, start};
+
+    #[test]
+    fn a_pause_does_not_use_up_the_time_of_a_file() {
+        let limit = Duration::from_secs(1);
+        start(Limits {
+            time: Some(limit),
+            ..Limits::default()
+        });
+        std::thread::sleep(limit * 2);
+        assert!(!is_late());
+        while !is_late() {
+            std::hint::spin_loop();
+        }
+        assert_eq!(spent(), Some(Spent::Time(limit)));
+    }
 }
