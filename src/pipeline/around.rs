@@ -315,7 +315,7 @@ impl Around {
             dir: self.top.clone(),
             inputs,
             outputs: Vec::new(),
-            takes_ignored: false,
+            reading: super::Reading::KindsAround,
         }
     }
 

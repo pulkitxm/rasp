@@ -20,6 +20,7 @@ pub(crate) use exec::{Rebase, parse_lint, resolve_links};
 pub(crate) use steady::stdout;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -44,7 +45,7 @@ pub(crate) use self::serve::Servers;
 use crate::cli::git_toplevel;
 use crate::style::{Style, duration, plural, visible, visible_lines};
 use crate::workspaces::Upstream;
-use crate::workspaces::far::{self, Direct, Place};
+use crate::workspaces::far::{self, Direct, Listed, Place};
 
 #[derive(Debug, Args)]
 pub(crate) struct Selection {
@@ -305,17 +306,29 @@ fn affected_base(graph: &Graph, loaded: &Loaded) -> Result<Option<String>> {
         .transpose()
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Reading {
+    Folder,
+    FolderWithIgnored,
+    KindsAround,
+    SharedByPackages,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct Hashed {
     dir: PathBuf,
     inputs: Vec<String>,
     outputs: Vec<String>,
-    takes_ignored: bool,
+    reading: Reading,
 }
 
 type Hashes = HashMap<Hashed, Arc<Content>>;
 
 impl Hashed {
+    fn takes_ignored(&self) -> bool {
+        self.reading == Reading::FolderWithIgnored
+    }
+
     fn of(node: &Node) -> Option<Self> {
         let mut inputs = inputs_for(node)?;
         if !inputs.is_empty() && step_of(node).is_some() {
@@ -325,7 +338,7 @@ impl Hashed {
             dir: node.dir.clone(),
             inputs,
             outputs: node.spec.outputs.clone(),
-            takes_ignored: false,
+            reading: Reading::Folder,
         })
     }
 
@@ -344,7 +357,7 @@ impl Hashed {
             dir: package.dir.clone(),
             inputs: inputs.iter().chain(&package.others).cloned().collect(),
             outputs: node.spec.outputs.clone(),
-            takes_ignored: false,
+            reading: Reading::Folder,
         };
         node.upstream.iter().map(of).collect()
     }
@@ -365,7 +378,12 @@ impl Hashed {
         }
         loaded.far.of(
             &self.dir,
-            content.manifests.as_deref(),
+            content.manifests.get().map(Vec::as_slice),
+            if self.takes_ignored() {
+                Listed::WithIgnored
+            } else {
+                Listed::OfTheFolder
+            },
             far::Above {
                 root: &loaded.root,
                 workspace,
@@ -378,7 +396,11 @@ impl Hashed {
             dir: place.dir.clone(),
             inputs: chosen.iter().chain(&place.others).cloned().collect(),
             outputs: node.spec.outputs.clone(),
-            takes_ignored: !place.is_a_guess,
+            reading: if place.is_a_guess {
+                Reading::Folder
+            } else {
+                Reading::FolderWithIgnored
+            },
         }
     }
 
@@ -408,7 +430,7 @@ impl Hashed {
             dir: loaded.root.clone(),
             inputs,
             outputs: node.spec.outputs.clone(),
-            takes_ignored: false,
+            reading: Reading::Folder,
         })
     }
 }
@@ -433,10 +455,11 @@ impl Beyond {
             found.read.extend(content.map(|content| (wanted, content)));
         }
         let chosen = Hashed::chosen_elsewhere(node);
-        let mut seen: HashSet<PathBuf> = std::iter::once(own.0)
+        let mut seen: HashSet<OsString> = std::iter::once(own.0)
             .chain(found.read.iter().map(|(read, _)| read))
-            .map(|read| dunce::simplified(&read.dir).to_path_buf())
+            .map(|read| dunce::simplified(&read.dir).as_os_str().to_owned())
             .collect();
+        let mut seen_files: HashSet<OsString> = HashSet::new();
         let own_folder = dunce::simplified(&node.dir);
         let workspace = node.workspace.as_deref();
         let near = std::iter::once((own.0, own.1))
@@ -447,19 +470,22 @@ impl Beyond {
         let mut beyond = Vec::new();
         while let Some(far) = left.pop() {
             found.doubt = found.doubt.take().or_else(|| far.doubt.clone());
-            let files = far
-                .files
-                .iter()
-                .filter(|path| !path.starts_with(own_folder));
-            found.files.extend(files.cloned());
+            for path in &far.files {
+                if !seen_files.contains(path.as_os_str()) {
+                    _ = seen_files.insert(path.as_os_str().to_owned());
+                    if !path.starts_with(own_folder) {
+                        _ = found.files.insert(path.clone());
+                    }
+                }
+            }
             let Some(chosen) = &chosen else {
                 continue;
             };
             for place in &far.places {
-                if seen.contains(&place.dir) || place.dir.starts_with(own_folder) {
+                if seen.contains(place.dir.as_os_str()) || place.dir.starts_with(own_folder) {
                     continue;
                 }
-                _ = seen.insert(place.dir.clone());
+                _ = seen.insert(place.dir.as_os_str().to_owned());
                 let wanted = Hashed::of_a_place(node, chosen, place);
                 if let Some(content) = load(&wanted)? {
                     left.push(wanted.far(node, &content, loaded, None));
@@ -545,7 +571,7 @@ fn shared_by_packages(node: &Node, hashes: &mut Hashes) -> Result<Option<String>
         dir: root.to_path_buf(),
         inputs: Vec::new(),
         outputs: Vec::new(),
-        takes_ignored: false,
+        reading: Reading::SharedByPackages,
     };
     if let Some(known) = hashes.get(&shared) {
         return Ok(Some(known.hash.clone()));
@@ -561,6 +587,10 @@ fn shared_by_packages(node: &Node, hashes: &mut Hashes) -> Result<Option<String>
 
 fn hashed(wanted: Hashed, hashes: &mut Hashes, keeps: bool, lists: bool) -> Result<Arc<Content>> {
     if let Some(known) = hashes.get(&wanted) {
+        if lists && known.manifests.get().is_none() {
+            let manifests = cache::manifests_of(&wanted)?;
+            drop(known.manifests.set(manifests));
+        }
         return Ok(Arc::clone(known));
     }
     let hash = cache::hash_folder(&wanted, keeps, lists)?;
@@ -1531,7 +1561,7 @@ impl Scheduler<'_> {
                 self.demand(&undemanded);
                 return Ok(Next::Demanded);
             }
-            if self.use_cache {
+            if self.use_cache && (self.base.is_some() || self.hashes.is_empty()) {
                 let key = self.own_key(index)?;
                 self.remember(index, key);
             }

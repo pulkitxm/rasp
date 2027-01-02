@@ -1,11 +1,11 @@
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::ffi::{OsStr, OsString};
 use std::fs::Metadata;
 use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
 #[cfg(unix)]
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -111,6 +111,23 @@ fn whole_folder(pattern: &str) -> Option<&str> {
 }
 
 impl Patterns {
+    fn known(patterns: &[String]) -> Result<Arc<Self>> {
+        const MOST: usize = 1000;
+        static KNOWN: LazyLock<Mutex<HashMap<Vec<String>, Arc<Patterns>>>> =
+            LazyLock::new(Mutex::default);
+        let all = || KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(known) = all().get(patterns) {
+            return Ok(Arc::clone(known));
+        }
+        let new = Arc::new(Self::new(patterns)?);
+        let is_full = all().len() >= MOST;
+        if is_full {
+            all().clear();
+        }
+        drop(all().insert(patterns.to_vec(), Arc::clone(&new)));
+        Ok(new)
+    }
+
     fn new(patterns: &[String]) -> Result<Self> {
         let mut include = GlobSetBuilder::new();
         let mut exclude = GlobSetBuilder::new();
@@ -155,8 +172,8 @@ impl Patterns {
 
 #[derive(Debug)]
 pub(super) struct Reads {
-    include: Patterns,
-    produced: Patterns,
+    include: Arc<Patterns>,
+    produced: Arc<Patterns>,
     starts: Vec<String>,
     chooses_sql: bool,
 }
@@ -175,8 +192,8 @@ impl Reads {
             })
             .collect();
         Ok(Self {
-            include: Patterns::new(inputs)?,
-            produced: Patterns::new(outputs)?,
+            include: Patterns::known(inputs)?,
+            produced: Patterns::known(outputs)?,
             starts,
             chooses_sql,
         })
@@ -733,7 +750,7 @@ pub(crate) struct Content {
     pub(super) choosers: Vec<(PathBuf, Look)>,
     pub(super) apart: Vec<String>,
     pub(super) kept: Mutex<Vec<Option<Kept>>>,
-    pub(super) manifests: Option<Vec<PathBuf>>,
+    pub(super) manifests: OnceLock<Vec<PathBuf>>,
 }
 
 impl Content {
@@ -774,26 +791,38 @@ pub(crate) fn hash_inputs(
         dir: dir.to_path_buf(),
         inputs: inputs.to_vec(),
         outputs: outputs.to_vec(),
-        takes_ignored: false,
+        reading: super::Reading::Folder,
     };
     hash_folder(&wanted, keeps, true)
 }
 
+fn found_in(wanted: &Hashed) -> Result<Found> {
+    let found = all_inputs(&wanted.dir)?;
+    if wanted.takes_ignored() && found.files.is_empty() {
+        return Ok(walk(&wanted.dir, Wanted::Ignored)?.into());
+    }
+    Ok(found)
+}
+
+fn manifests_among(found: &Found) -> Vec<PathBuf> {
+    let files = found.files.iter();
+    files
+        .filter(|(name, _)| far::is_manifest(name))
+        .map(|(_, path)| path.clone())
+        .collect()
+}
+
+pub(super) fn manifests_of(wanted: &Hashed) -> Result<Vec<PathBuf>> {
+    Ok(manifests_among(&found_in(wanted)?))
+}
+
 pub(super) fn hash_folder(wanted: &Hashed, keeps: bool, lists: bool) -> Result<Content> {
     let (dir, inputs, outputs) = (wanted.dir.as_path(), &wanted.inputs, &wanted.outputs);
-    let include = Patterns::new(inputs)?;
-    let produced = Patterns::new(outputs)?;
-    let mut found = all_inputs(dir)?;
-    if wanted.takes_ignored && found.files.is_empty() {
-        found = walk(dir, Wanted::Ignored)?.into();
-    }
-    let manifests = lists.then(|| {
-        let files = found.files.iter();
-        files
-            .filter(|(name, _)| far::is_manifest(name))
-            .map(|(_, path)| path.clone())
-            .collect()
-    });
+    let include = Patterns::known(inputs)?;
+    let produced = Patterns::known(outputs)?;
+    let mut found = found_in(wanted)?;
+    let manifests = lists.then(|| manifests_among(&found));
+    let manifests = manifests.map_or_else(OnceLock::new, OnceLock::from);
     let in_full = named_inputs(dir, inputs, &found.files)?;
     if !in_full.files.is_empty() {
         found.files.extend(in_full.files);

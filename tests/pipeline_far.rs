@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -2099,6 +2099,118 @@ const ON_THE_WAY: &[Case] = &[
         ..APP
     },
     Case {
+        name: "tsconfig: a wide alias in a package that is reached by a narrow one",
+        at: "apps/a",
+        files: &[
+            (
+                "tsconfig.base.json",
+                "{\"compilerOptions\": {\"baseUrl\": \".\", \"paths\": {\"@x\": [\"libs/x/src/index.ts\"], \"@libs/*\": [\"libs/*\"]}}}\n",
+            ),
+            ("apps/a/package.json", "{\"name\": \"a\"}\n"),
+            (
+                "apps/a/tsconfig.json",
+                "{\"extends\": \"../../tsconfig.base.json\"}\n",
+            ),
+            ("apps/a/src/index.ts", "import '@x';\n"),
+            ("libs/x/package.json", "{\"name\": \"x\"}\n"),
+            (
+                "libs/x/tsconfig.json",
+                "{\"extends\": \"../../tsconfig.base.json\"}\n",
+            ),
+            (
+                "libs/x/src/index.ts",
+                "import '@libs/y/foo';\nimport '@libs/one';\n",
+            ),
+            ("libs/one.ts", "1\n"),
+            ("libs/y/package.json", "{\"name\": \"y\"}\n"),
+            ("libs/y/foo.ts", "1\n"),
+            ("libs/z/package.json", "{\"name\": \"z\"}\n"),
+            ("libs/z/foo.ts", "1\n"),
+        ],
+        changes: &["libs/x/src/index.ts", "libs/y/foo.ts", "libs/one.ts"],
+        keeps: &["libs/z/foo.ts"],
+        ..APP
+    },
+    Case {
+        name: "tsconfig: a wide alias that holds the package itself",
+        at: "libs/x",
+        files: &[
+            (
+                "tsconfig.base.json",
+                "{\"compilerOptions\": {\"baseUrl\": \".\", \"paths\": {\"@libs/*\": [\"libs/lib-*/src\"]}}}\n",
+            ),
+            (
+                "libs/x/tsconfig.json",
+                "{\"extends\": \"../../tsconfig.base.json\"}\n",
+            ),
+            ("libs/x/src/index.ts", "import '@libs/y';\n"),
+            ("libs/lib-y/package.json", "{\"name\": \"y\"}\n"),
+            ("libs/lib-y/src/index.ts", "1\n"),
+            ("libs/lib-z/package.json", "{\"name\": \"z\"}\n"),
+            ("libs/lib-z/src/index.ts", "1\n"),
+        ],
+        changes: &["libs/lib-y/src/index.ts"],
+        keeps: &["libs/lib-z/src/index.ts"],
+        ..APP
+    },
+    Case {
+        name: "gradle: settings above that cannot be worked out",
+        at: "android/app",
+        files: &[
+            (
+                "android/settings.gradle",
+                "def found = lookUp()\nincludeBuild(\"$found/tools\")\nincludeBuild(\"${settings.ext.flutterSdkPath}/packages\")\ninclude(':lib')\n",
+            ),
+            (
+                "android/app/build.gradle",
+                "dependencies {\n    implementation(project(\":lib\"))\n}\n",
+            ),
+            ("android/lib/build.gradle", "\n"),
+            (OTHER, "1\n"),
+        ],
+        changes: &["android/lib/a.kt", "android/settings.gradle"],
+        keeps: &[OTHER],
+        ..APP
+    },
+    Case {
+        name: "nx: a broken project beside the package",
+        files: &[
+            ("nx.json", "{}\n"),
+            ("packages/a/project.json", "{\"name\": \"a\"}\n"),
+            ("packages/b/project.json", "{\"name\": \n"),
+            (OTHER, "1\n"),
+        ],
+        keeps: &[OTHER],
+        ..IN_A
+    },
+    Case {
+        name: "cargo: a broken member beside the crate",
+        files: &[
+            (
+                "Cargo.toml",
+                "[workspace]\nmembers = [\"packages/*\"]\nresolver = \"3\"\n",
+            ),
+            ("packages/a/Cargo.toml", "[package]\nname = \"a\"\n"),
+            ("packages/b/Cargo.toml", "[package\n"),
+            (OTHER, "1\n"),
+        ],
+        changes: &["Cargo.toml"],
+        keeps: &[OTHER],
+        ..IN_A
+    },
+    Case {
+        name: "dotnet: a project of Windows with a property that is not known",
+        files: &[
+            (
+                "app/App.vcxproj",
+                "<Project>\n  <ItemGroup>\n    <ProjectReference Include=\"$(ReactNativeWindowsDir)\\Common\\Common.vcxproj\" />\n  </ItemGroup>\n</Project>\n",
+            ),
+            (OTHER, "1\n"),
+        ],
+        keeps: &[OTHER],
+        ..APP
+    },
+    Case {
         name: "gradle: a folder of an app that cannot be worked out",
         files: &[
             ("app/package.json", "{\"name\": \"app\"}\n"),
@@ -2865,4 +2977,156 @@ fn a_link_behind_a_link_is_followed_where_it_leads_to_something_new() {
     assert!(again("far/a.txt"));
     assert!(!again("store/node_modules/tool/a.txt"));
     assert!(!again("other/a.txt"));
+}
+
+#[test]
+fn a_path_from_the_root_counts_beside_the_repository_and_never_a_folder_of_the_system() {
+    let dir = project(&[
+        ("app/build.gradle", "\n"),
+        ("near/a.txt", "1\n"),
+        (
+            "rasp.toml",
+            "[tasks.test]\nrun = \"git --version\"\ncache = true\ncwd = \"app\"\n",
+        ),
+    ]);
+    let as_text = |path: &Path| path.to_string_lossy().replace('\\', "/");
+    let root = dunce::canonicalize(dir.path()).unwrap();
+    let beside = tempfile::tempdir().unwrap();
+    write(beside.path(), "a.txt", "1\n");
+    let folders = [
+        ("temp", std::env::temp_dir()),
+        ("home", std::env::home_dir().unwrap()),
+        ("system", PathBuf::from("/usr")),
+        ("top", PathBuf::from("/")),
+        ("near", root.join("near")),
+        ("beside", dunce::canonicalize(beside.path()).unwrap()),
+    ];
+    let settings: String = folders
+        .iter()
+        .flat_map(|(name, folder)| {
+            [
+                format!("include(\":{name}\")\n"),
+                format!(
+                    "project(\":{name}\").projectDir = file(\"{}\")\n",
+                    as_text(folder)
+                ),
+            ]
+        })
+        .collect();
+    write(dir.path(), "app/settings.gradle", &settings);
+    let is_kept = || is_cached(&run(dir.path(), &["run", "test"]), "test");
+    assert!(!is_kept());
+    assert!(is_kept());
+    let _new = tempfile::tempdir().unwrap();
+    assert!(is_kept());
+    write(dir.path(), "near/a.txt", "2\n");
+    assert!(!is_kept());
+    assert!(is_kept());
+    write(beside.path(), "a.txt", "2\n");
+    assert!(!is_kept());
+    assert!(is_kept());
+}
+
+#[test]
+fn two_hundred_packages_that_share_their_manifests_are_planned_in_good_time() {
+    const MANY: usize = 200;
+    let dir = project(&[
+        (
+            "package.json",
+            "{\"name\": \"top\", \"workspaces\": [\"libs/*\"]}\n",
+        ),
+        (
+            "rasp.toml",
+            "[tasks.test]\nrun = \"git --version\"\nworkspaces = true\ncache = true\n",
+        ),
+    ]);
+    let mut paths = Vec::new();
+    for at in 0..MANY {
+        paths.push(format!("\"@o/l{at}\": [\"libs/l{at}/src/index.ts\"]"));
+        let name = format!("{{\"name\": \"l{at}\"}}\n");
+        write(dir.path(), &format!("libs/l{at}/package.json"), &name);
+        write(
+            dir.path(),
+            &format!("libs/l{at}/tsconfig.json"),
+            "{\"extends\": \"../../tsconfig.base.json\"}\n",
+        );
+        let import = [1, 2, 3].map(|step| format!("import '@o/l{}';\n", (at * 7 + step) % MANY));
+        write(
+            dir.path(),
+            &format!("libs/l{at}/src/index.ts"),
+            &import.concat(),
+        );
+    }
+    let base = format!(
+        "{{\"compilerOptions\": {{\"paths\": {{{}}}}}}}\n",
+        paths.join(", ")
+    );
+    write(dir.path(), "tsconfig.base.json", &base);
+    let start = Instant::now();
+    let said = run(dir.path(), &["plan", "test"]);
+    let time = start.elapsed();
+    assert!(said.contains(&format!("Planned {MANY} tasks")), "{said}");
+    assert!(time < Duration::from_secs(40), "{time:?}");
+}
+
+#[test]
+fn a_path_from_the_root_that_is_far_from_the_repository_counts_by_its_content() {
+    let outer = tempfile::tempdir().unwrap();
+    let top = dunce::canonicalize(outer.path()).unwrap();
+    let app = top.join("work/app");
+    let shared = top.join("shared/lib").to_string_lossy().replace('\\', "/");
+    write(&top, "shared/lib/a.txt", "1\n");
+    write(&app, ".git/HEAD", "ref: refs/heads/main\n");
+    write(
+        &app,
+        "settings.gradle",
+        &format!("include(\":lib\")\nproject(\":lib\").projectDir = file(\"{shared}\")\n"),
+    );
+    write(
+        &app,
+        "rasp.toml",
+        "[tasks.test]\nrun = \"git --version\"\ncache = true\n",
+    );
+    let is_kept = || is_cached(&run(&app, &["run", "test"]), "test");
+    assert!(!is_kept());
+    assert!(is_kept());
+    write(&top, "shared/lib/a.txt", "2\n");
+    assert!(!is_kept());
+    assert!(is_kept());
+}
+
+#[test]
+fn a_key_does_not_depend_on_the_package_that_was_looked_at_before() {
+    let dir = project(&[
+        (
+            "package.json",
+            "{ \"private\": true, \"workspaces\": [\"libs/*\"] }\n",
+        ),
+        (
+            "rasp.toml",
+            "[tasks.test]\nrun = \"git --version\"\ncache = true\nworkspaces = true\n",
+        ),
+        ("libs/p/package.json", "{ \"name\": \"p\" }\n"),
+        ("libs/q/package.json", "{ \"name\": \"q\" }\n"),
+        ("libs/s/package.json", "{ \"name\": \"s\" }\n"),
+        ("libs/t/package.json", "{ \"name\": \"t\" }\n"),
+        (
+            "libs/p/tsconfig.json",
+            "{ \"compilerOptions\": { \"baseUrl\": \".\", \"paths\": { \"@z/*\": [\"../*/x.ts\"], \"@s\": [\"../s/foo/x.ts\"], \"@t\": [\"../t/src/index.ts\"] } } }\n",
+        ),
+        (
+            "libs/q/tsconfig.json",
+            "{ \"extends\": \"../p/tsconfig.json\" }\n",
+        ),
+        ("libs/p/src/index.ts", "import \"@z/s/foo\";\n"),
+        ("libs/q/src/index.ts", "import \"@s\";\n"),
+        ("libs/s/foo/x.ts", "import \"@t\";\n"),
+        ("libs/t/src/index.ts", "export const t = 1;\n"),
+    ]);
+    drop(run(dir.path(), &["run", "test"]));
+    let again = run(dir.path(), &["run", "test"]);
+    assert!(again.contains("4 passed (4 cached)"), "{again}");
+    write(dir.path(), "libs/t/src/index.ts", "export const t = 2;\n");
+    let changed = run(dir.path(), &["run", "test#q"]);
+    assert!(!is_cached(&changed, "test#q"), "{changed}");
 }
