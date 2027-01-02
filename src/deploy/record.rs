@@ -94,11 +94,21 @@ pub(crate) fn now() -> String {
 
 impl State {
     pub(crate) fn is_new(&self, repo: &Repo, commit: &str) -> bool {
+        self.why_known(repo, commit).is_none()
+    }
+
+    pub(crate) fn why_known(&self, repo: &Repo, commit: &str) -> Option<&'static str> {
+        let holds = |known: &String| repo.contains(known, commit);
         let good = self.out.as_ref().filter(|out| out.is_good);
-        let known = good.map(|out| &out.commit).into_iter();
-        !known
-            .chain(&self.back_from)
-            .any(|known| repo.contains(known, commit))
+        if good.is_some_and(|out| holds(&out.commit)) {
+            return Some("is out already");
+        }
+        let back_from = self.back_from.as_ref().filter(|known| holds(known))?;
+        Some(if back_from == commit {
+            "was rolled back"
+        } else {
+            "is older than a commit that was rolled back"
+        })
     }
 
     pub(crate) fn earlier(&self) -> Option<&Release> {

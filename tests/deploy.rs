@@ -199,9 +199,13 @@ check = {{ url = "{address}", text = "page of {{commit}}", timeout = 1 }}
     let (code, said) = deploy(&["--if-new"]);
     assert_eq!(code, 0, "{said}");
     assert!(
-        said.contains(&format!("nothing to deploy: {}", bad.get(..8).unwrap())),
+        said.contains(&format!(
+            "nothing to deploy: {} Bad was rolled back\n",
+            bad.get(..8).unwrap()
+        )),
         "the commit it went back from stays back: {said}"
     );
+    assert!(!said.contains("is out already"), "{said}");
     project.write("page.txt", "page");
     drop(project.commit("Fixed"));
     let (code, said) = deploy(&["--if-new"]);

@@ -600,10 +600,9 @@ fn deploy(
     if args.if_new {
         let reason = if !place.is_allowed {
             place.refusals.first().cloned()
-        } else if !state.is_new(target.repo, &commit.id) {
-            Some(format!("{} is out already", commit.shown()))
         } else {
-            None
+            let why = state.why_known(target.repo, &commit.id);
+            why.map(|why| format!("{} {why}", commit.shown()))
         };
         if let Some(reason) = reason {
             writeln!(
