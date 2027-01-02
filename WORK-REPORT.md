@@ -4,9 +4,9 @@ Everything was fuzzed except the formatters, which another session covers: rasp.
 file that `rasp config migrate` reads, lockfiles, the workflows of `rasp ci` and `rasp ci import`, the language server,
 the MCP server, the daemon, the task cache and the result cache, `rasp deploy` and the git hooks.
 
-Fuzzing ran from 07:19 to FUZZEND UTC on 2 January 2027 with new seeds for every slice: ROUNDS rounds of made-up
-projects, messages and interruptions in HOURS machine hours, in two to four lanes. It found 29 faults, among them lost
-files, commands without an end and wrong "cached" answers. All are repaired in 29 commits.
+Fuzzing ran from 07:19 to 13:14 UTC on 2 January 2027 with new seeds for every slice: about 256,000 rounds of made-up
+projects, messages and interruptions in 15 machine hours, in two to four lanes. It found 30 faults, among them lost
+files, commands without an end and wrong "cached" answers. All are repaired in 30 commits.
 
 ## What was wrong and is repaired
 
@@ -28,6 +28,7 @@ Each has its own commit, with a test that fails before it and passes with it.
 | After a SIGKILL of `rasp run`, as from an agent whose time is up, the command went on and a second run cached the mixed output | kill -9 in the middle of a task, then `rasp run` |
 | A `rasp.toml` that is a link to a missing file was passed over: "no problems", exit code 0 | `ln -s ../shared/rasp.toml rasp.toml` without the shared folder |
 | `rasp fmt` rewrote files with other settings when `.prettierrc`, `.editorconfig` or `biome.json` is a link to a missing file | `ln -s ../shared/x .prettierrc; rasp fmt` |
+| `rasp lint` and `rasp fmt` passed over `ruff.toml`, `.oxlintrc.json`, `.raspignore`, `.rubocop.yml`, `.sqruff` and ten more configs that are a link to a missing file, and `fmt` rewrote Python with other settings | `ln -s ../shared/x pkg/ruff.toml; rasp fmt` |
 | `rasp fmt`, `spell`, `doctor`, `config migrate` and `ci import` waited without end for a settings file that is a named pipe | `mkfifo .editorconfig`, `_typos.toml`, `pyproject.toml`, `.flake8`, `.github/workflows/ci.yml` |
 | `config migrate`, `hooks`, `watch` and `workspaces` said only "No such file or directory" in a folder that was removed | `mkdir x; cd x; rmdir ../x; rasp watch` |
 | `rasp lsp` waited without end, or ended without a word | `Content-Length: 2\n\n{}`, empty stdin |
@@ -46,7 +47,23 @@ Each has its own commit, with a test that fails before it and passes with it.
 
 ## Proof
 
-CHECKS
+- Every repair has a test that failed on the version before it and passes now.
+- `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings` and
+  `cargo check --all-targets --target x86_64-pc-windows-msvc`: clean.
+- `cargo test --workspace --no-fail-fast`: 956 test programs, 12,487 tests passed, 97 failed. 96 of those need knip,
+  vulture, oxlint or the versions of ripgrep and ruff that CI installs. With those from
+  `scripts/install-parity-tools.sh` all of them pass. The last one,
+  `only_a_blank_line_after_a_node_stays_a_blank_line` in tests/fmt_js_unformatted.rs, fails on the base in the same
+  way. It is about the JavaScript formatter and is left to the session for the formatters.
+- 41 test programs that take permissions away or touch this area ran again as a user that is not root, among them
+  honest_files (36), unreadable_configs (14), config_migrate (43), daemon (32), deploy and hooks_unstaged (21). What
+  failed there needs cargo, which that user does not have: 79 in rust_unchecked, 6 in watch, 2 in
+  pipelines and 1 in ci_import.
+- Instructions (`scripts/bench.py count --limit 3` against the base): no command over the limit. The largest are
+  `lint warm` +2.1%, `run warm` +1.9% and `lint cold` +0.9%. A first version of the check for named pipes cost
+  `loc` +3.0% and was made cheaper (+0.8%). The program is 0.0% larger.
+- Stopped migrations that lost a config: 9 of 824 before the last repair, 0 of 1,353 with the final build.
+- Folders with random links: in 1,645 projects the final build read exactly the files that the base read, each once.
 
 ## Decisions
 
@@ -66,13 +83,13 @@ CHECKS
 
 ## The review in READ-FIRST.md
 
-A file with the points of an independent reader was pushed onto the wip branch. Each point about these commits was
-proven first and then repaired: A (cache hit beside a run), B (linked config, line ends), C (Biome, second write), D
+A file with the points of an independent reader was pushed onto the wip branch (commit c6c6e163). The points about these
+commits are repaired: A (cache hit beside a run), B (linked config, line ends), C (Biome, second write), D
 (format configs behind a dead link), E (unstaged edits beside another run) and I (slow pipe, now five seconds).
 Points F, G and H are about the formatters and not about this branch.
 
-The same file asks to move this work onto `wip-settings-with-all-reviews`. That was not done, because the task names
-`one-settings-file-and-more-rules` as the base. A trial merge with that branch (a6d77c2c) has conflicts in
+The same file asks to move this work onto `settings-with-all-reviews`. That was not done, because the task names
+`one-settings-file-and-more-rules` as the base. A trial merge with that branch (8274f3c7) has conflicts in
 crates/rasp-write/src/lib.rs, src/config.rs, src/hooks/run.rs, src/migrate/{biome,eslint,ini,mod,own}.rs, src/write.rs
 and the tests config_migrate, honest_files and hooks_unstaged. In `ini.rs` its version repairs the same fault and can
 be taken. In `src/migrate/` the lock for removals, the link targets and the text of the second Biome write have to
@@ -106,7 +123,8 @@ stay.
 - `rasp config migrate` no longer loses settings or configs when it is stopped, when a file cannot be written, or when
   two run at once.
 - A cached task is run again when its stored output was cut off, changed or written by two runs at once.
-- `rasp fmt` and every command stop with exit code 2 when a config is a link to a file that is not there.
+- `rasp lint` and `rasp fmt` end with exit code 2 when a config they read is a link to a file that is not there, and
+  `rasp fmt` leaves the files alone that the config is for. Every command does so for rasp.toml.
 - `rasp lint` and `rasp doctor` end in projects whose folders link to each other, and count each file once.
 - Git hooks that run at the same time keep unstaged edits and never stage them.
 - A named pipe in place of a settings file ends the run after five seconds instead of never.

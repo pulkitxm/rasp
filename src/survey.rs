@@ -507,6 +507,8 @@ impl Survey {
             depth: 0,
         }));
         engine::sort_by_path(&mut seen.files);
+        let links = seen.files.iter().filter(|entry| !entry.regular);
+        crate::skipped::name_dead_configs(links.map(|entry| &*entry.path));
         Self {
             vendored: named_vendored,
             trail: Mutex::new(trail),

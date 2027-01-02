@@ -71,6 +71,12 @@ fn root_project(
     for folder in start.ancestors() {
         rasp_write::refuse_a_pipe(&folder.join("pyproject.toml"))?;
     }
+    let has_none = |folder: &&Path| !crate::discover::may_configure(folder);
+    for folder in start.ancestors().take_while(has_none) {
+        if let Some((config, error)) = crate::discover::dead_config(folder) {
+            bail!("cannot read {}: {error}", config.display());
+        }
+    }
     if let Some(pyproject) = pyproject::find_settings_toml(&start)? {
         debug!(
             "Using configuration file (via parent) at: {}",
