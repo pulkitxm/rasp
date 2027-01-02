@@ -1100,6 +1100,7 @@ pub(super) fn settle(next: &Files, config: &Path) -> Result<Settled> {
     let theirs = match theirs {
         Ok(Some(theirs)) => theirs,
         Ok(None) => {
+            notes.extend(found_anew(&before, &after, &set));
             return Ok(Settled {
                 notes,
                 unproven: Some(
@@ -1211,6 +1212,29 @@ fn equal_rules() -> BTreeMap<String, BTreeSet<&'static str>> {
         }
     }
     equal
+}
+
+fn found_anew(
+    before: &BTreeSet<(String, String)>,
+    after: &BTreeSet<(String, String)>,
+    set: &BTreeSet<String>,
+) -> Option<String> {
+    let mut files: BTreeMap<&str, usize> = BTreeMap::new();
+    for (_, rule) in after
+        .difference(before)
+        .filter(|(_, rule)| set.contains(rule))
+    {
+        *files.entry(rule).or_default() += 1;
+    }
+    let rules = files
+        .into_iter()
+        .map(|(rule, count)| format!("{rule} in {}", crate::style::plural(count, "file")));
+    let rules = rules.collect::<Vec<_>>().join(", ");
+    (!rules.is_empty()).then(|| {
+        format!(
+            "new findings of the imported rules: {rules}; some find more than the rule of Biome, so install Biome and run `rasp config migrate` again to see which"
+        )
+    })
 }
 
 fn named<'a>(pairs: &[&'a (String, String)]) -> Vec<(&'a str, &'a str)> {

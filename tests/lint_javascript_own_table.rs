@@ -926,6 +926,27 @@ fn a_rule_stricter_than_the_one_of_biome_is_named_and_a_lost_finding_keeps_the_f
     }
 }
 
+#[test]
+fn what_the_rules_of_biome_find_anew_is_named_without_biome() {
+    let repo = Repo::new(&[
+        (
+            "biome.json",
+            "{ \"linter\": { \"rules\": { \"preset\": \"none\", \"complexity\": { \"noUselessUndefinedInitialization\": \"error\" }, \"suspicious\": { \"noRedeclare\": \"error\" } } } }\n",
+        ),
+        ("package.json", "{ \"name\": \"shop\" }\n"),
+        (
+            "a.ts",
+            "export function tea(a: number) {\n  if (a) return undefined;\n  const escape = a;\n  return escape;\n}\n",
+        ),
+    ]);
+    let (code, out) = repo.run(&["config", "migrate"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("new findings of the imported rules: unicorn/no-useless-undefined in 1 file;"),
+        "{out}"
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn a_finding_that_a_comment_of_biome_turns_off_is_named() {
