@@ -1,8 +1,21 @@
-Can 0.1.11 go out? No, not as it is at 06164c937fd183d50200c27c594f76253f703c23 (`wip-all-repairs-of-0-1-11`, 16:19 IST): points 8 and 10 are worse than 0.1.10 and still in it. With these two repaired I see nothing that holds it back so far.
+Can 0.1.11 go out? No, not as it is at 93b3b12e89ac37be957aae6211ab251f23c91175 (`wip-all-repairs-of-0-1-11`, 16:32 IST): points 10/20 (time with shared aliases) and 19 (`/tmp` and other system folders) are worse than 0.1.10 and still in it. Point 8 is repaired. My patch in `patches/` repairs 10/20.
 
 # A stranger tries 0.1.11 (R11)
 
 In work. Everything below was found with earlier states, against the released 0.1.10. What the newest build says:
+
+## State 93b3b12e (built by me, 11:28 UTC), in the order that READ-FIRST.md asks for
+
+| Point | 0.1.10 | 93b3b12e |
+| --- | --- | --- |
+| 8 text that names `<style>` hides a script, 3 files | 3 reported | 3 reported, **repaired** |
+| 9 third script of Svelte, second script below `lang="TS"`, fence `debugger; ---` | silent | all 3 reported, **repaired** |
+| 10 and 20 `rasp plan`, tidy Nx repository with 200 libraries | 0.36 s | 2.0 s, **still there** |
+| 19 `projectDir = file("/tmp")` | cached | never cached, **still there** |
+| the real packages that were not cached any more | 8 of 8 cached | 6 of 8 cached; react-native (`/tmp`) and react-native-skia (a path in Package.swift that is computed, it says why) are not |
+| 28 four hook runs at once with unstaged edits, 20 tries | 19 tries lose edits | **0 of 20 lose edits, repaired** |
+
+clippy at c4f9b8d8 and 604da5e5 is red, all three in src/fmt/biome/kept.rs: line 189 `line_after` (similar_names), line 177 unsequenced read of `at` in the condition of the loop (mixed_read_write_in_expression), line 241 `wanted: Vec<Comment>` is not consumed (needless_pass_by_value).
 
 ## State 06164c93 (built by me, 11:00 UTC)
 
