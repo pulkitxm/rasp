@@ -667,21 +667,24 @@ fn lint_runs_again_when_the_baseline_of_a_shared_config_changes() {
 
 #[test]
 fn fmt_runs_again_when_a_config_above_the_repository_changes() {
-    for (name, before, after) in [
-        ("mago.toml", "", "[formatter]\nuse-tabs = true\n"),
+    for (name, before, after, source) in [
+        (
+            "mago.toml",
+            "",
+            "[formatter]\nuse-tabs = true\n",
+            "<?php\n\nfunction one()\n{\n    return 1;\n}\n",
+        ),
         (
             "composer.json",
-            "{\"require\": {\"php\": \"^8.0\"}}",
-            "{\"require\": {\"php\": \"^7.2\"}}",
+            "{\"require\": {\"php\": \"^8.1\"}}",
+            "{\"require\": {\"php\": \"^8.4\"}}",
+            "<?php\n\n$a = (new Foo())->bar();\n",
         ),
     ] {
         let project = project(&[
             (name, before),
             ("app/rasp.toml", "[tasks.fmt]\nstep = \"fmt\"\n"),
-            (
-                "app/a.php",
-                "<?php\n\nfunction add(\n    int $the_first_of_the_two_numbers_to_add_together,\n    int $the_second_of_the_two_numbers_to_add_together,\n): int {\n    return $the_first_of_the_two_numbers_to_add_together;\n}\n",
-            ),
+            ("app/a.php", source),
         ]);
         let root = project.path().join("app");
         std::fs::create_dir_all(root.join(".git")).unwrap_or_else(|error| panic!("{error}"));

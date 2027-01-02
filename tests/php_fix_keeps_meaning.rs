@@ -263,7 +263,10 @@ fn a_closing_tag_that_ends_a_removed_statement_stays() {
             "<?php $a = 1; ?>\n# Title\n",
         ),
     ] {
-        assert_eq!(fixed("a.php", source), wanted);
+        let (_dir, root) = project(&[("a.php", source)]);
+        let output = run_fix(&root);
+        let after = std::fs::read_to_string(root.join("a.php")).unwrap();
+        assert_eq!(after, wanted, "{output:?}");
     }
 }
 

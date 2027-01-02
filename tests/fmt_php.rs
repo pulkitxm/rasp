@@ -818,7 +818,7 @@ fn white_space_that_a_page_prints_at_its_end_stays() {
         "<?php\n\nnamespace App;\n\n$x = 1; ?><?= $x ?> ",
     ] {
         write(dir.path(), "a.php", source);
-        let output = rasp(dir.path(), &["a.php"]);
+        let output = rasp(dir.path(), &["fmt", "a.php"]);
         assert!(output.status.success(), "{}", text(&output));
         let after = read(dir.path(), "a.php");
         let end = |text: &str| text[text.trim_end().len()..].to_owned();
@@ -834,7 +834,7 @@ fn a_yield_keeps_the_parentheses_that_php_5_needs() {
         let manifest = format!("{{\"require\": {{\"php\": \"{php}\"}}}}");
         write(dir.path(), "composer.json", &manifest);
         write(dir.path(), "a.php", source);
-        let output = rasp(dir.path(), &["a.php"]);
+        let output = rasp(dir.path(), &["fmt", "a.php"]);
         let after = read(dir.path(), "a.php");
         assert_eq!(
             after.contains("= yield 1"),

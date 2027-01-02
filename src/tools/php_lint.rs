@@ -448,8 +448,9 @@ fn told(
     let position = |offset| {
         let line = file.line_number(offset);
         let start = *file.lines.get(usize::try_from(line).ok()?)?;
-        let before = usize::try_from(start).ok()?..usize::try_from(offset).ok()?;
-        let before = file.contents.get(before)?;
+        let end = usize::try_from(offset).ok()?.min(file.contents.len());
+        let before = file.contents.get(usize::try_from(start).ok()?..end);
+        let before = before.unwrap_or_default();
         Some(Position {
             line: usize::try_from(line).ok()? + 1,
             column: String::from_utf8_lossy(before).chars().count() + 1,
