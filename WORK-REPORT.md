@@ -34,31 +34,31 @@ Found here while the projects were compared, and repaired:
 
 Each app was built and started twice in this container. Every page was fetched in each language, and most were also opened in Chromium. Addresses with an unknown language or page were asked as well. The table is `site/src/data/translations/projects.json`, shown on the page "Move from next-intl".
 
-| App | Result | Pages equal | Addresses equal | JavaScript per page, kB |
-| --- | --- | --- | --- | --- |
-| our own test app | equal | 25 of 25 | 16 of 16 | 156 to 144 |
-| Gamingmonster2/BTC | equal | 62 of 62 | 18 of 18 | 228 to 217 |
-| ixartz/Next-js-Boilerplate | equal | 44 of 44 | 16 of 16 | 297 to 289 |
-| Ayoub-EDAHLOULI/Rezulens-Frontend | equal | 42 of 42 | 54 of 54 | 211 to 202 |
-| HarenaFiantso/Fikaliako | equal | 27 of 27 | none | 329 to 322 |
-| nakamura196/nextjs-i18n-themes-ssr-template | equal | 22 of 22 | 17 of 17 | 154 to 145 |
-| Gunkev/localazy-nextjs | equal | 20 of 20 | 36 of 36 | 164 to 155 |
-| FernaandoJr/nowl | equal | 12 of 12 | none | 186 to 179 |
-| MonkeyUI-dev/MonkeyUI-www | equal | 10 of 10 | 18 of 18 | 209 to 200 |
-| next-intl, without i18n routing | equal | 8 of 8 | none | 147 to 140 |
-| bohd4nx/app-landing | equal | 6 of 6 | none | 171 to 161 |
-| Abo3baziz/banquee | equal pages | 112 of 112 | 20 of 36 | 240 to 229 |
-| FelipeKreulich/cipher-mesh-frontend | refused | 28 of 28 | 18 of 18 | 249 to 240 |
-| JanSzewczyk/lithos | refused | 11 of 11 | 19 of 19 | 178 to 172 |
-| next-intl, example-app-router | refused | 14 of 14 | 18 of 18 | 159 to 148 |
-| irijabbutt/stickerly | refused | 63 of 75 | 65 of 65 | 201 to 194 |
-| AppsYogi-com/ComposeYogi | refused | 27 of 40 | 11 of 14 | 382 to 364 |
-| Anrsgrl/resume-builder | refused | 20 of 35 | 35 of 45 | 785 to 770 |
-| Mr-Meshky/mown | refused | 9 of 10 | none | 228 to 221 |
-| next-intl, extracted | refused | | | |
-| next-intl, migration | refused | | | |
-| next-intl, playground | refused | | | |
-| nodejs/nodejs.org | refused | | | |
+| App                                         | Result      | Pages equal | Addresses equal | JavaScript per page, kB |
+| ------------------------------------------- | ----------- | ----------- | --------------- | ----------------------- |
+| our own test app                            | equal       | 25 of 25    | 16 of 16        | 156 to 144              |
+| Gamingmonster2/BTC                          | equal       | 62 of 62    | 18 of 18        | 228 to 217              |
+| ixartz/Next-js-Boilerplate                  | equal       | 44 of 44    | 16 of 16        | 297 to 289              |
+| Ayoub-EDAHLOULI/Rezulens-Frontend           | equal       | 42 of 42    | 54 of 54        | 211 to 202              |
+| HarenaFiantso/Fikaliako                     | equal       | 27 of 27    | none            | 329 to 322              |
+| nakamura196/nextjs-i18n-themes-ssr-template | equal       | 22 of 22    | 17 of 17        | 154 to 145              |
+| Gunkev/localazy-nextjs                      | equal       | 20 of 20    | 36 of 36        | 164 to 155              |
+| FernaandoJr/nowl                            | equal       | 12 of 12    | none            | 186 to 179              |
+| MonkeyUI-dev/MonkeyUI-www                   | equal       | 10 of 10    | 18 of 18        | 209 to 200              |
+| next-intl, without i18n routing             | equal       | 8 of 8      | none            | 147 to 140              |
+| bohd4nx/app-landing                         | equal       | 6 of 6      | none            | 171 to 161              |
+| Abo3baziz/banquee                           | equal pages | 112 of 112  | 20 of 36        | 240 to 229              |
+| FelipeKreulich/cipher-mesh-frontend         | refused     | 28 of 28    | 18 of 18        | 249 to 240              |
+| JanSzewczyk/lithos                          | refused     | 11 of 11    | 19 of 19        | 178 to 172              |
+| next-intl, example-app-router               | refused     | 14 of 14    | 18 of 18        | 159 to 148              |
+| irijabbutt/stickerly                        | refused     | 63 of 75    | 65 of 65        | 201 to 194              |
+| AppsYogi-com/ComposeYogi                    | refused     | 27 of 40    | 11 of 14        | 382 to 364              |
+| Anrsgrl/resume-builder                      | refused     | 20 of 35    | 35 of 45        | 785 to 770              |
+| Mr-Meshky/mown                              | refused     | 9 of 10     | none            | 228 to 221              |
+| next-intl, extracted                        | refused     |             |                 |                         |
+| next-intl, migration                        | refused     |             |                 |                         |
+| next-intl, playground                       | refused     |             |                 |                         |
+| nodejs/nodejs.org                           | refused     |             |                 |                         |
 
 - Refused means that rasp writes nothing and names each place. The numbers of a refused app were measured with `--force`, to see that the refusal is about what the sentence says. The differences are: a countdown (stickerly), the cookie and the `link` header of next-intl 3 (ComposeYogi, resume-builder), and the missing texts (mown).
 - banquee: 16 addresses such as `/x.x/cart` crashed with the error 500 before the move and are not found (404) after it. This is the only difference in an app that is not refused, and the page says so.
@@ -89,7 +89,13 @@ Release builds of the base and of this branch, both with `lto = off` and one uni
 
 ## Tests
 
-TESTS
+- `cargo fmt --all --check` and `cargo clippy --all-targets -- -D warnings`: clean. `scripts/clippy-elsewhere.py`, the script of the repository for the Windows and macOS targets: clean. A plain `cargo check --target x86_64-pc-windows-msvc` cannot run here, because `psm` needs the C compiler of Windows; the script stands in for that compiler.
+- The whole suite, 944 test programs: 11,923 tests passed in the first run. All 704 failures were in files that compare rasp with official programs, which this container did not have or had in another version. With the programs of `scripts/install-parity-tools.sh` those files ran again: 2,873 passed, 1 failed (`the_installed_programs_name_the_same_options`, which reads the help of a `dnf` that this system cannot start). Go, Dart, clang-tidy, mago, SwiftLint, Terraform, tflint and RuboCop could not be installed here, so their comparisons skipped themselves. They test nothing that this branch changes.
+- The suite ran before the last repair (closed files, putting files back). After it, 22 test programs of the area ran again on the final code: all passed. One example of the docs, `cache stats --json`, showed another number of bytes for Ruff in one run under load, and passed in the four other runs.
+- As a user that is not root: `honest_files`, the new tests of `i18n_move`, and every other test file that takes a permission away: all passed, none skipped itself.
+- Hard inputs (`tests/hard_inputs.rs`, with the release build): 5 of 5.
+- `eval/test_next_intl.py`: 38 of 38. Site: 197 of 198, the last one needs WebKit. `astro build`: 350 pages.
+- rasp on its own repository: `rasp --deny-warnings` and `rasp fmt --check` clean.
 
 ## Still open
 
