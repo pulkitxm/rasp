@@ -501,6 +501,31 @@ fn a_file_above_the_folder_of_the_task_that_chooses_its_tools_counts() {
 }
 
 #[test]
+fn a_file_beside_the_task_that_chooses_its_tools_counts_when_it_is_not_an_input() {
+    let mut wrong = Vec::new();
+    for (program, file) in [
+        ("cargo", "rust-toolchain.toml"),
+        ("cargo", ".cargo/config.toml"),
+        ("node", ".nvmrc"),
+        ("node", ".tool-versions"),
+    ] {
+        let project = Project::new(&format!(
+            "[tasks.tea]\nrun = \"{program} tea\"\ninputs = [\"src/**\"]\ncache = true\n"
+        ));
+        project.program(program, "echo tea\n");
+        project.write("src/a", "a\n");
+        project.write(file, "1\n");
+        drop(set(&project, &[]));
+        assert!(is_cached(&set(&project, &[])), "{file}");
+        project.write(file, "2\n");
+        if is_cached(&set(&project, &[])) {
+            wrong.push(file);
+        }
+    }
+    assert_eq!(wrong, Vec::<&str>::new(), "these give a wrong cached");
+}
+
+#[test]
 fn a_file_above_the_repository_that_chooses_a_tool_counts() {
     let project = task("node tea");
     project.program("node", "echo tea\n");

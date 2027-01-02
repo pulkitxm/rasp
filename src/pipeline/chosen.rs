@@ -42,8 +42,8 @@ pub(super) fn settings_above(node: &Node, tools: &Tools) -> Vec<PathBuf> {
         .flat_map(|(_, files)| files.iter())
         .chain(ABOVE_FOR_ALL.iter().filter(|_| has_a_tool));
     let wanted: Vec<&str> = wanted.copied().collect();
-    let above = node.dir.ancestors().skip(1);
-    above
+    node.dir
+        .ancestors()
         .take_while(|_| !wanted.is_empty())
         .flat_map(|folder| wanted.iter().map(move |file| folder.join(file)))
         .filter(|file| file.is_file())
