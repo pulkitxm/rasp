@@ -3,17 +3,17 @@ import { version } from "../site";
 
 const guide: CommandGuide = {
   group: "Search and count",
-  lead: "`rasp grep` searches the contents of your files with a regular expression. It replaces ripgrep: the engine and flag parser of ripgrep 16 are compiled into rasp, so every `rg` flag works and the output is the same. The only differences are that `.raspignore` files are honored, that a terminal gets a last line with the totals, and that paths print with `/` on Windows too, as in every rasp command; `--path-separator` still overrides it.",
+  lead: "`rasp grep` searches for text in all files of your project, and skips what git ignores. It is ripgrep 16, built into rasp: every option of `rg` works, and the output is the same.",
   sections: [
     {
       title: "How it works",
       blocks: [
-        "`rasp grep` hands its arguments to the ripgrep 16.0.0 code built into the binary. Nothing is translated or reinterpreted: the pattern syntax, flag names, defaults, output and exit codes are ripgrep's. `rasp grep --help` prints ripgrep's own help, and `rasp grep -V` prints `rasp grep " +
+        "`rasp grep TODO` finds every line with TODO in the current folder and the folders below. Name files or folders after the pattern to search only there.",
+        "It skips hidden files, binary files, and everything named in `.gitignore`, `.ignore`, `.rgignore` or [`.raspignore`](/docs/raspignore/), also in the folders above. A file you name on the command line is always searched.",
+        "Patterns use Rust regex syntax by default. `-P` switches to PCRE2 for look-around and backreferences. A pattern with no uppercase letters is still case sensitive unless you pass `-i` or `-S`.",
+        "`rasp grep --help` prints the help of ripgrep, and `rasp grep -V` prints `rasp grep " +
           version +
           " (ripgrep 16.0.0)`.",
-        "The search walks the current directory, or the paths you give, in parallel. It skips hidden files and directories, binary files, and anything matched by `.gitignore`, `.ignore`, `.rgignore` or `.raspignore`, including those files in parent directories. A path you name on the command line is always searched, even if an ignore rule matches it.",
-        "Patterns use Rust regex syntax by default. `-P` switches to PCRE2 for look-around and backreferences. A pattern with no uppercase letters is still case sensitive unless you pass `-i` or `-S`.",
-        "`rasp grep` does not read `rasp.toml`. It reads a ripgrep config file from `RIPGREP_CONFIG_PATH` exactly like `rg` does, and `--no-config` turns that off.",
       ],
     },
     {
@@ -201,7 +201,7 @@ const guide: CommandGuide = {
     {
       title: "Configuration",
       blocks: [
-        "`rasp grep` has no table in `rasp.toml`. It is configured the way ripgrep is:",
+        "`rasp grep` does not read `rasp.toml`. It has no table there yet. You configure it as ripgrep:",
         {
           list: [
             "Put default flags in a file, one per line, and point `RIPGREP_CONFIG_PATH` at it. An existing ripgrep config works unchanged.",
@@ -302,8 +302,15 @@ const guide: CommandGuide = {
     {
       title: "What it replaces",
       blocks: [
-        "`rasp grep` replaces `rg`. It runs ripgrep 16.0.0's search engine and flag parser, and CI runs a parity suite that executes the real ripgrep 16.0.0 release on the same fixtures and compares the output byte for byte. The fixtures cover ignore files at every level, hidden and binary files, Unicode, CRLF and NUL data, multiline, context, replacement, sorting, JSON output and file size filters.",
-        "The intended difference in what is searched is `.raspignore`. Where ripgrep reads `.rgignore`, `rasp grep` reads both `.rgignore` and `.raspignore`. If you need ripgrep's exact file set, pass `--no-ignore-dot` and add your own ignore files back, as in `--no-ignore-dot --ignore-file .ignore`, or remove the `.raspignore` entries you do not want.",
+        "`rasp grep` replaces `rg`. The search engine and the options are those of ripgrep 16.0.0, and tests compare the output of both byte for byte.",
+        "Three things are different:",
+        {
+          list: [
+            "`.raspignore` is read too. To search what it hides, pass `--no-ignore-dot`. That also turns off `.ignore` and `.rgignore`; add one back with `--ignore-file .ignore`.",
+            "A terminal gets a last line with the totals.",
+            "On Windows, paths have `/`. `--path-separator` changes that.",
+          ],
+        },
       ],
     },
     {

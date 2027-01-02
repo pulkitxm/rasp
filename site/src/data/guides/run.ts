@@ -4,22 +4,51 @@ import runFailure from "../../../../tests/fixtures/docs/run-failure/output.txt?r
 
 const guide: CommandGuide = {
   group: "Pipelines",
-  lead: "`rasp run` runs a task or a pipeline from `rasp.toml`. It runs dependencies first, runs independent tasks in parallel, and restores tasks whose inputs have not changed from a local cache. With no target it runs the `ci` pipeline, which is `check`, `fmt` and `lint` until you define your own.",
+  lead: "`rasp run` runs the tasks of your project, such as build, test and lint, with one command. You write them in `rasp.toml`. rasp runs them in the right order, several at a time, and skips a task when nothing it reads has changed.",
   sections: [
     {
       title: "How it works",
       blocks: [
-        "rasp finds the project root first: the directory of the nearest `rasp.toml` or `.rasp.toml`, or the git root when there is none. It reads the `[tasks.*]` and `[pipelines.*]` tables there and resolves the target you named:",
+        "A task is one command, such as `npm test`. A pipeline is a list of tasks with a name. Name one of them:",
         {
-          list: [
-            "A pipeline name runs every task the pipeline lists.",
-            "A task name runs that task. The built-in steps `check`, `lint`, `fmt`, `spell`, `loc`, `env`, `schema` and `audit` are tasks too, so `rasp run lint` works with no configuration.",
-            "`task#package` runs one workspace package's instance of a task, such as `build#web`.",
+          table: {
+            head: ["You write", "rasp runs"],
+            rows: [
+              [
+                "`rasp run`",
+                "The pipeline `ci`. Until you write your own, it is `check`, `fmt` and `lint`.",
+              ],
+              ["`rasp run release`", "The pipeline or task named `release`."],
+              [
+                "`rasp run lint`",
+                "A built-in step. `check`, `lint`, `fmt`, `spell`, `loc`, `env`, `schema` and `audit` work with no configuration.",
+              ],
+              [
+                "`rasp run build#web`",
+                "The task `build` for the package `web` of a [monorepo](/docs/monorepos/).",
+              ],
+            ],
+          },
+        },
+        "What happens then:",
+        {
+          numbered: [
+            "rasp reads the nearest `rasp.toml`. Its folder is the project root. Without one, the root is the top of the git repository.",
+            "It adds the tasks that yours depend on, named in `deps`. In a monorepo a task with `workspaces` runs once for each package.",
+            "It starts each task as soon as its dependencies have passed. Tasks that do not depend on each other run at the same time.",
+            "It skips a task when it passed before with the same inputs. The task is then marked `cached`, its output is printed again and the files it made are put back.",
+            "It prints the output of a task when the task ends, so the output of two tasks is never mixed.",
           ],
         },
-        "rasp then builds a graph. Every task's `deps` are added, workspace tasks expand into one instance per package, and the graph is split into levels: a task sits one level below the deepest task it depends on. A cycle is an error that names the loop, such as `task dependency cycle: a -> b -> a`.",
-        "Tasks start as soon as their dependencies pass and a slot is free. Each `run` command goes to `sh -c`, or to the task's `shell` (on Windows, `sh.exe` from `PATH` or from Git) in the task's directory, with stdin closed. Its stdout and stderr are captured and printed together when the task ends, so parallel output never interleaves. Built-in steps call the same rasp binary and read its findings: as JSON for `check`, `lint`, `spell`, `env` and `schema`, and from the `rasp fmt --check` output for `fmt`. An error-level finding counts as a failure. `loc`, `audit` and a `lint` step with `args` keep their output as plain text. Warnings are printed but do not fail the task.",
-        "Before a task runs, rasp computes a cache key from its definition, the contents of its inputs, the keys of its dependencies, `rasp.toml`, for a built-in step every other `rasp.toml` and every `.raspignore` it reads, the rasp version, any `pass_env` values and, for a `run` task, the programs and browsers it can start and the environment variables that its files read. When a passing run with the same key is stored under `.rasp/cache`, the task is marked `cached`, its log and findings are replayed, and its outputs are copied back. The [pipelines guide](/docs/pipelines/#caching) explains the key in detail.",
+        { h3: "Good to know" },
+        {
+          list: [
+            "A `run` command goes to `sh -c`, or to the `shell` of the task, and cannot ask for input. On Windows, rasp uses the `sh.exe` from `PATH` or from Git.",
+            "A built-in step fails on errors. Warnings are printed and do not fail it.",
+            "Results are kept in `.rasp/cache`. They count for the same task, the same contents of its inputs, the same results of its dependencies, the same `rasp.toml` and the same rasp version. The [pipelines guide](/docs/pipelines/#caching) lists everything that counts.",
+            "Tasks that wait for each other are an error that names the loop, such as `task dependency cycle: a -> b -> a`.",
+          ],
+        },
       ],
     },
     {
@@ -74,7 +103,7 @@ const guide: CommandGuide = {
             },
           ],
         },
-        "Without either flag, a pipeline uses its `fail_fast` key, which defaults to `true`. The built-in `ci` pipeline sets it to `false` so you see every problem in one run. A single task target fails fast.",
+        "Without either flag, the `fail_fast` key of the pipeline decides. Its default is `true`. The built-in `ci` pipeline has `false`, so you see every problem in one run. A single task stops at the first failure.",
         { h3: "Cache" },
         {
           options: [
@@ -90,7 +119,7 @@ const guide: CommandGuide = {
           options: [
             {
               flag: "--report <FORMAT=PATH>",
-              text: "Write a report file after the run. `FORMAT` is `junit` (or `xml`), `sarif`, `gitlab` (or `codequality`, `code-quality`), `json` or `markdown` (or `md`, `summary`). Repeat the flag for more files. Relative paths are relative to the current directory, and missing directories are created.",
+              text: "Write a report file after the run. `FORMAT` is `junit` (or `xml`), `sarif`, `gitlab` (or `codequality`, `code-quality`), `json` or `markdown` (or `md`, `summary`). Repeat the flag for more files. Paths start in the current folder, and missing folders are created.",
             },
             {
               flag: "--quiet",
@@ -103,21 +132,22 @@ const guide: CommandGuide = {
     {
       title: "Configuration",
       blocks: [
-        "Tasks and pipelines live in `rasp.toml`. This example builds a bundle, tests it, and runs both with the native checks:",
+        "This `rasp.toml` has a pipeline that checks, builds and tests a project:",
         {
+          title: "rasp.toml",
           code: '[tasks.build]\ndescription = "Bundle the app"\nrun = "npm run build"\ninputs = ["src/**", "package.json"]\noutputs = ["dist/**"]\n\n[tasks.test]\nrun = "npm test"\ndeps = ["build"]\ninputs = ["src/**", "tests/**"]\n\n[tasks.typos]\nstep = "spell"\nargs = ["src"]\n\n[pipelines.ci]\ndescription = "Checks, build and tests"\ntasks = ["check", "fmt", "typos", "test"]\nparallel = 4',
         },
-        "`test` pulls in `build` through `deps`, so `build` runs even though the pipeline does not list it. Every task key and pipeline key is explained in the [pipelines guide](/docs/pipelines/#task-keys). Unknown keys are rejected with the list of valid ones.",
+        "`test` needs `build`, so `build` runs too, although the pipeline does not list it. `inputs` are the files a task reads, and `outputs` are the files it makes. The [pipelines guide](/docs/pipelines/#task-keys) explains every key. rasp rejects a key it does not know and lists the valid ones.",
       ],
     },
     {
       title: "Output and exit codes",
       blocks: [
-        "Each task prints one line when it ends, followed by its log indented underneath. A second run with nothing changed replays every task from the cache:",
+        "Each task prints one line when it ends, with its output below it. When nothing has changed, a second run takes every task from the cache:",
         {
           code: runCached,
         },
-        "When a task fails, the tasks that depend on it are skipped and say why. In this run a `release` pipeline lists `flaky`, which exits 3, and `deploy`, which depends on `test`:",
+        "When a task fails, the tasks that need it are skipped, and rasp says why. Here the pipeline `release` has a task `flaky` that fails:",
         {
           code: runFailure,
         },
@@ -134,11 +164,11 @@ const guide: CommandGuide = {
             ],
           },
         },
-        "Inside GitHub Actions (when `GITHUB_ACTIONS` is set) each task's log is wrapped in a collapsible `::group::`, every finding becomes an annotation on the diff, each failed task gets an error annotation with the last 20 lines of its log, and a markdown summary table is appended to the job summary. See [CI](/docs/ci/).",
+        "Inside GitHub Actions, rasp shows each finding at its line in the pull request and writes a table of the tasks into the job summary. The [CI guide](/docs/ci/) shows how to set it up.",
       ],
     },
     {
-      title: "Environment",
+      title: "Variables a task can read",
       blocks: [
         "Every `run` command sees these variables, on top of the task's `env` table:",
         {
@@ -156,8 +186,8 @@ const guide: CommandGuide = {
             ],
           ],
         },
-        "`RASP_CACHE_DIR` moves the cache. A relative value is resolved from the project root.",
-        "`rasp run` keeps `RASP_GITHUB_TOKEN` out of the environment of the tasks. A task that names it in `pass_env` still gets it.",
+        "`RASP_CACHE_DIR` moves the cache. A relative value starts at the project root.",
+        "`rasp run` does not pass `RASP_GITHUB_TOKEN` on to a task, unless the task names it in `pass_env`.",
       ],
     },
     {
@@ -202,7 +232,8 @@ const guide: CommandGuide = {
     {
       title: "What it replaces",
       blocks: [
-        "`rasp run` covers the core of task runners such as Turborepo, Nx and Lerna for this purpose: a task graph with `^` dependencies across workspace packages, content-hash caching with restored outputs, parallelism and affected-only runs. It also covers simple Makefiles and chains of npm scripts. It caches on the local disk only; there is no remote cache shared between machines, so CI relies on saving `.rasp/cache` between jobs, which the [rasp GitHub Action](/docs/ci/) does for you.",
+        "`rasp run` does the main work of Turborepo, Nx and Lerna as task runners: tasks that depend on each other across packages, a cache by file contents, tasks at the same time, and runs for changed packages only. It also replaces simple Makefiles and chains of npm scripts.",
+        "The cache is on the local disk. Machines do not share it, so a hosted CI has to keep `.rasp/cache` between jobs. The [rasp action](/docs/ci/#the-rasp-action) does that for you.",
       ],
     },
     {
@@ -210,9 +241,9 @@ const guide: CommandGuide = {
       blocks: [
         {
           list: [
-            "A `run` task with no `inputs` is never cached and runs every time. Add `inputs`, or `cache = true` to hash its whole directory.",
-            "A task that depends on an uncached task is not cached either, because its key needs the key of every dependency.",
-            "Inputs skip files ignored by git, `.git` and `.rasp`. If a task reads a generated file that git ignores, make the task that writes it a dependency so its key carries the change.",
+            "A `run` task without `inputs` runs every time. Add `inputs`, or `cache = true` to count every file in its folder.",
+            "A task that depends on a task without a cache is not cached either.",
+            "Files that git ignores do not count as inputs, unless `inputs` names one in full, such as `.env`. If a task reads a generated file that git ignores, let it depend on the task that writes the file.",
             "Run `rasp plan` to see the graph, what would run and what is cached, without running anything.",
           ],
         },
@@ -221,7 +252,7 @@ const guide: CommandGuide = {
   ],
   related: [
     { href: "/docs/pipelines/", label: "Pipelines guide" },
-    { href: "/docs/ci/", label: "CI" },
+    { href: "/docs/ci/", label: "CI guide" },
     { href: "/docs/commands/ci/", label: "rasp ci" },
     { href: "/docs/commands/plan/", label: "rasp plan" },
     { href: "/docs/commands/tasks/", label: "rasp tasks" },

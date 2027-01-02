@@ -2,14 +2,14 @@ import type { CommandGuide } from "../commands";
 
 const guide: CommandGuide = {
   group: "Search and count",
-  lead: "`rasp loc` counts files, lines, code, comments and blank lines per language. It replaces tokei: it takes the same flags as tokei 15, reads the same config files and prints the same numbers. On Windows, file names print with `/`, as in every rasp command.",
+  lead: "`rasp loc` counts the lines of your project: how many files there are in each language, and how many lines are code, comments or blank. It replaces tokei and takes the same options.",
   sections: [
     {
       title: "How it works",
       blocks: [
-        "rasp walks the paths you give it, or the current directory, in parallel. Each file is matched to a language by its extension, file name or shebang, then read line by line with that language's comment and string syntax. A line with any code on it counts as code, a line that only holds a comment counts as a comment, and an empty line counts as a blank.",
-        "Code embedded in another language, such as a TypeScript fence in Markdown or a script block in HTML, is counted under the host language and listed as a child of it. `--compact` hides those children.",
-        "Ignore files are honored the way tokei honors them: `.gitignore`, `.ignore`, `.tokeignore` and `.raspignore`, in the directory and in parent directories. Hidden files are skipped unless you pass `--hidden`.",
+        "rasp reads the folders you name, or the current one. It knows the language of a file by its name or its first line. A line with any code on it counts as code, a line with only a comment as a comment, and an empty line as blank.",
+        "Code inside another language, such as a script in HTML or TypeScript in Markdown, is listed below the language around it. `--compact` hides these lines.",
+        "Files named in `.gitignore`, `.ignore`, `.tokeignore` or [`.raspignore`](/docs/raspignore/) are not counted, also when that file is in a folder above. Hidden files are counted only with `--hidden`.",
       ],
     },
     {
@@ -126,7 +126,7 @@ const guide: CommandGuide = {
     {
       title: "Configuration",
       blocks: [
-        "Settings go in a `[loc]` table in `rasp.toml`. Flags on the command line win over it. rasp also reads `tokei.toml` or `.tokeirc` from the current directory, your home directory and your config directory, so an existing tokei setup keeps working. `[loc]` wins over those files.",
+        "Settings go in a `[loc]` table in `rasp.toml`. Options on the command line win over it:",
         {
           code: '[loc]\nexclude = ["vendor", "*.generated.ts"]\ntypes = ["TypeScript", "Python", "Rust"]\nsort = "code"\nhidden = false\ntreat_doc_strings_as_comments = true',
         },
@@ -162,7 +162,7 @@ const guide: CommandGuide = {
         {
           code: "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n Language              Files        Lines         Code     Comments       Blanks\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n Markdown                  1            7            0            5            2\n Python                    1            4            3            1            0\n TypeScript                1            6            4            1            1\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n Total                     3           17            7            7            3\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\nCounted 3 files in 4ms",
         },
-        "The last line, with the file count and how long it took, goes to stderr and only when stderr is a terminal, so a redirected table stays the same. `--output` formats and `--streaming` never print it.",
+        "The last line is for people: it goes to stderr, and only when that is a terminal. `--output` and `--streaming` never print it.",
         "`--output json` prints an object keyed by language. Each value has `code`, `comments`, `blanks`, a `reports` array with one entry per file, and `children` for embedded languages. A `Total` key sums them all.",
         "The exit code is `0` on success. A path that does not exist prints `Error: 'nope' not found.` and exits `1`. An unknown flag, a bad value or a mistake in `[loc]` exits `2`.",
       ],
@@ -205,8 +205,9 @@ const guide: CommandGuide = {
     {
       title: "What it replaces",
       blocks: [
-        "`rasp loc` replaces tokei. It is a port of tokei 15 with every flag, every language and the same output, except that a language in `--types` that does not exist is also named in a warning. This is checked in CI by a parity suite that runs the real `tokei` 15.0.0 on the same fixtures and compares the results. If you call tokei in scripts, `rasp loc` takes the same arguments.",
-        "What rasp adds is that `.raspignore` files and the `[loc]` table in `rasp.toml` apply, and that a terminal gets a last line with the count.",
+        "`rasp loc` replaces tokei 15. It has every option and every language of tokei and prints the same table, so scripts that call tokei work with `rasp loc`. Tests compare both on the same files.",
+        "Three things are different: `.raspignore` and `[loc]` in `rasp.toml` count too, a language in `--types` that does not exist gets a warning, and on Windows file names have `/`.",
+        "Settings in a `tokei.toml` or `.tokeirc` still work, and `[loc]` wins over them. Move them into `[loc]` to have all settings in one place: the keys have the same names.",
       ],
     },
   ],

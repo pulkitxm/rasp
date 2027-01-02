@@ -2,16 +2,24 @@ import type { CommandGuide } from "../commands";
 
 const guide: CommandGuide = {
   group: "Hooks and monorepos",
-  lead: "`rasp workspaces` finds your monorepo, lists its packages and shows which package depends on which. With `--affected` it lists only the packages a change touches plus everything that depends on them, which is the same set `rasp check --affected` and `rasp run --affected` work on.",
+  lead: "A monorepo is one repository with several packages. `rasp workspaces` lists the packages and shows which one depends on which. With `--affected` it lists only the packages that a change touches, and those that depend on them. `rasp check --affected` and `rasp run --affected` work on the same packages.",
   sections: [
     {
       title: "How it works",
       blocks: [
-        "rasp walks up from the current directory to the nearest directory that declares a workspace, and stops at the git repository root. A directory declares a workspace when it has a `pnpm-workspace.yaml`, a `go.work`, an `nx.json`, a package.json with `workspaces`, a Cargo.toml with `[workspace]`, or a pyproject.toml with `[tool.uv.workspace]`.",
-        "It then reads every workspace config in that directory, expands the member globs, reads each member's manifest and keeps only the dependencies that point at other members. The result is a package graph with `dependencies` and `dependents` for every package. A `turbo.json` or `turbo.jsonc` is noted as a tool, and the packages come from the package manager's workspaces.",
-        "One repository can mix managers. A directory that is both a pnpm package and a Cargo crate becomes one package with two kinds, and its second name is kept as an alias so dependencies on either name resolve.",
-        "Nothing is cached. The graph is read from the manifests each time, which takes milliseconds.",
-        "For the list of managers, which files are read and how `--affected` decides what changed, see [Monorepos](/docs/monorepos/).",
+        "rasp reads the workspace files you already have, so there is nothing to configure. It looks in the current folder and the folders above it, up to the top of the git repository, for one of these:",
+        {
+          list: [
+            "`pnpm-workspace.yaml`, or `workspaces` in `package.json` for npm, yarn and bun",
+            "`[workspace]` in `Cargo.toml`",
+            "`go.work`",
+            "`[tool.uv.workspace]` in `pyproject.toml`",
+            "`nx.json`",
+          ],
+        },
+        "Then it reads the manifest of each package, such as its `package.json`, and keeps the dependencies on other packages of the workspace.",
+        "One repository can mix them. A folder with a `package.json` and a `Cargo.toml` is one package with two kinds, and rasp knows it by both names.",
+        "The [monorepos guide](/docs/monorepos/) says which files are read for each manager and how `--affected` decides what changed.",
       ],
     },
     {

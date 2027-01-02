@@ -87,13 +87,14 @@ const comment =
 
 const guide: CommandGuide = {
   group: "Check and fix",
-  lead: "`rasp doctor` gives a project a health score from 0 to 100 and lists what to fix, grouped into security, correctness, state and effects, accessibility, performance, architecture, maintainability and dead code. It runs rasp's own rules and the linters built into rasp with strict settings from [rule packs](/docs/doctor/rules/). Packs are data files, so the rules can change without a new rasp release.",
+  lead: "`rasp doctor` gives a project a health score from 0 to 100 and lists what to fix. It runs many checks at once, for security, correctness, accessibility, speed and dead code, with the same strict settings for every project. The [project health guide](/docs/doctor/) is a good place to start.",
   sections: [
     {
       title: "How it works",
       blocks: [
+        "Run `rasp doctor` in your project. It needs no configuration, and it changes nothing. It prints the score, a bar for each category and the findings. [The example below](#the-score) shows the output.",
         { h3: "Packs" },
-        "A pack lists rules for each engine, their levels and options, and a category for each rule. rasp ships the four official packs built in, and each one applies only when the project matches its condition:",
+        "A pack is a file with a list of rules: how serious each one is and which category it belongs to. Four packs are part of rasp. Each one applies only to projects it fits:",
         {
           table: {
             head: ["Pack", "Applies when", "Adds"],
@@ -121,24 +122,31 @@ const guide: CommandGuide = {
             ],
           },
         },
-        "Every rule that a pack names, its level in each pack and its category is listed under [Doctor rules](/docs/doctor/rules/). `rasp/strict` also turns on the other rules in the `correctness` category of oxlint and, with `ruff/ALL`, most rules of ruff.",
+        "[Doctor rules](/docs/doctor/rules/) lists every rule that a pack names, with its level and category. `rasp/strict` also turns on the other rules in the `correctness` category of oxlint and, with `ruff/ALL`, most rules of ruff.",
         { h3: "Engines" },
-        "Each engine runs only when the project has files for it: oxlint for JavaScript and TypeScript, ruff for Python and SwiftLint for Swift, all compiled into rasp. The native rules always run. The footer of the report names the engines that ran and why the others were skipped.",
-        'When an engine cannot run or ruff crashes, doctor goes on without it and marks the score as partial: a line under the score in the pretty and markdown output, and `partial: true` with the engine\'s status `failed` in JSON. The exit code is `2`, as in `rasp lint`, and a check run posted to GitHub fails, because its files were not checked. A crash of any other engine ends doctor with exit code `2` and no score, and names the file. `swiftlint = "off"` under `[rules]` turns SwiftLint off here too.',
-        "Doctor uses the packs, not the project's own `.oxlintrc.json`, `ruff.toml` or `.swiftlint.yml`, so two projects with the same packs are scored the same way. Only the oldest versions that a package supports are read, for Python from ruff's `target-version` or from `requires-python` and for Node from `engines.node`, so the advice fits them. `.gitignore`, [`.raspignore`](/docs/raspignore/) and `files.exclude` still apply, and so do the packs' `ignorePatterns`: `rasp/strict` leaves out build output, `vendor`, `coverage` and `generated` folders, generated files and minified files.",
+        "The rules come from rasp itself, oxlint for JavaScript and TypeScript, ruff for Python and SwiftLint for Swift. All of them are part of rasp, and each runs only when the project has files for it. The end of the report names those that ran and why the others did not.",
+        {
+          list: [
+            "Doctor takes its settings from the packs and from `[doctor]` in `rasp.toml`, and not from `[lint.python]`, `[lint.javascript]` or the config files of other tools. So two projects with the same packs are scored the same way.",
+            "It reads the oldest version you support, so that the advice fits: `requires-python` in `pyproject.toml` for Python, and `engines.node` in `package.json` for Node. It does not read `target-version` under `[lint.python]` yet.",
+            "It leaves out what `.gitignore`, [`.raspignore`](/docs/raspignore/) and `exclude` under `[files]` name. `rasp/strict` also leaves out build output, `vendor`, `coverage` and `generated` folders, and generated and minified files.",
+            "When one of the linters cannot run, doctor goes on without it, says that the score is partial, and exits with `2`. A crash of a linter other than ruff ends doctor without a score, and the message names the file.",
+            '`swiftlint = "off"` under `[rules]` turns SwiftLint off here too.',
+          ],
+        },
       ],
     },
     {
       title: "The score",
       blocks: [
-        "The score is computed offline from the findings and the size of the project, so the same code and packs always give the same score:",
+        "A project without findings has 100. Each rule with findings takes points away. The same code and the same packs always give the same score:",
         {
           list: [
-            "Each rule with findings adds a penalty of severity weight times category weight times `1 + ln(n)`, where `n` is how many findings it has. Errors weigh 3 and warnings 1. The category weights are security 3, correctness 2, state and effects 2, accessibility 1.5, performance 1.5, architecture 1, maintainability 1 and dead code 0.5.",
-            "The logarithm means a rule with 10 findings costs 3.3 times one finding, not 10 times, so fixing a whole kind of problem moves the score more than chasing one noisy rule.",
-            "The size factor is the square root of the thousands of lines of code (blank lines and comments do not count), and at least 1. It counts JavaScript, TypeScript, Vue, Svelte, Astro, Python and Swift files.",
-            "The score is `round(100 * exp(-penalty / (40 * size)))`.",
-            "Any security error caps the score at 59, and any correctness error at 89.",
+            "An error costs three times as much as a warning.",
+            "Security counts most, then correctness and state and effects, then accessibility and performance, then architecture and maintainability, and dead code least.",
+            "Ten findings of one rule cost about three times as much as one finding. So it helps more to repair a whole kind of problem than to work through one noisy rule.",
+            "A large project may have more findings than a small one for the same score.",
+            "With a security error the score is at most 59, with a correctness error at most 89.",
           ],
         },
         {
@@ -152,7 +160,26 @@ const guide: CommandGuide = {
             ],
           },
         },
-        "Each category also gets a score from the same formula with only its own findings. Those are for reading, and the caps do not apply to them. The JSON report carries `scoreVersion`, which changes whenever the formula or the weights do.",
+        "Each category also has a score of its own, from its own findings and without the two limits.",
+        { h3: "The formula" },
+        "The score is `round(100 * exp(-penalty / (40 * size)))`. The penalty is the sum over all rules of level times category times `1 + ln(n)`, where `n` is the number of findings.",
+        {
+          table: {
+            head: ["Part", "Value"],
+            rows: [
+              ["level", "error 3, warning 1"],
+              [
+                "category",
+                "security 3, correctness 2, state and effects 2, accessibility 1.5, performance 1.5, architecture 1, maintainability 1, dead code 0.5",
+              ],
+              [
+                "size",
+                "The square root of the lines of code in thousands, at least 1. Blank lines and comments do not count. Only JavaScript, TypeScript, Vue, Svelte, Astro, Python and Swift files do.",
+              ],
+            ],
+          },
+        },
+        "`scoreVersion` in the JSON report changes when the formula does.",
         { h3: "Example" },
         "A small Next.js shop with a `debugger` statement, an array index as a React key and a plain `<img>`:",
         { code: doctorNext },
@@ -184,7 +211,7 @@ const guide: CommandGuide = {
         { h3: "Your own packs" },
         "A pack in the repository can extend an official one, change levels and add custom regex rules. It must match the [pack schema](/schemas/doctor-pack-v1.json):",
         { code: teamPack, lang: "json", title: "packs/team.json" },
-        "Packs are applied in order: what a pack extends first, then the pack, then the next one, and `[doctor.rules]` last. A later setting for the same rule wins. The [Project health](/docs/doctor/) guide walks through this, the score and the trust model with real output.",
+        "Packs are applied in order: what a pack extends first, then the pack, then the next one, and `[doctor.rules]` last. A later setting for the same rule wins. The [project health guide](/docs/doctor/) shows this on an example.",
         "`overrides` sets levels and options of native rules for the files that match its globs, like `[[overrides]]` in `rasp.toml`. `rasp/strict` uses it for its file budgets: `max-lines` warns at 800 lines, is an error at 500 in Rust files and is off for Markdown, JSON and text, and `debug-leftovers` is off in scripts and tests and in JavaScript, TypeScript and Python files, where oxlint and ruff already flag debug leftovers. `ignorePatterns` lists files no engine checks; the lists of every pack are combined.",
         {
           callout:
@@ -200,7 +227,7 @@ const guide: CommandGuide = {
         "Before it writes, `update` lists the packs that change, the rules they add, drop or move to another level, and the score before and after. `rasp doctor update --check` prints the same list without the score, exits `1` when the lock would change and writes nothing. `rasp doctor packs list` shows each pack, its version and where it comes from. Packs from the repository are locked by their hash too.",
         "`rasp doctor packs show <PACK>` prints one pack: where it comes from, its sha256, what it extends, when it applies and every rule it turns on with its level and category. `--format json` gives the same as JSON. `rasp doctor packs verify` hashes every pack the lock lists again, from the cache, the built-in packs or the repository, checks signatures where there are any, prints `ok` or `FAIL` for each and exits `1` on a mismatch, or `2` when there is no lock. A pack that is not cached is downloaded and checked, except under `RASP_OFFLINE=1`, where that is a failure. It never writes the lock or repairs the cache, so it fits a CI step.",
         { h3: "Team packs from a URL" },
-        "A pack can live on any https host, such as an internal server or a raw file in a private repository:",
+        "A pack can be on any `https` server, such as one of your company or a file in a private repository:",
         { code: urlConfig, lang: "toml", title: "rasp.toml" },
         {
           defs: [
@@ -218,7 +245,7 @@ const guide: CommandGuide = {
             ],
           ],
         },
-        "`rasp doctor update` downloads the pack, checks it against the schema, verifies its signature when there is a key, and locks its URL and sha256. A locked run then uses those exact bytes from the cache, downloads them again only when the cache lacks them, and refuses a body whose hash differs. A team pack can extend official packs only. Without a key the pack is unsigned, and `packs list` says `unsigned, pinned by hash`: the hash is trusted when `update` first sees it, and every later change shows up in the next `update`. The [Project health](/docs/doctor/#pin-and-share) guide shows how to sign a pack with openssl.",
+        "`rasp doctor update` downloads the pack, checks it against the schema, verifies its signature when there is a key, and locks its URL and sha256. A locked run then uses those exact bytes from the cache, downloads them again only when the cache lacks them, and refuses a body whose hash differs. A team pack can extend official packs only. Without a key the pack is unsigned, and `packs list` says `unsigned, pinned by hash`: the hash is trusted when `update` first sees it, and every later change shows up in the next `update`. The guide shows [how to sign a pack](/docs/doctor/#pin-and-share) with openssl.",
         { h3: "Where packs come from" },
         {
           defs: [

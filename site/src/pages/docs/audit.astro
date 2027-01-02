@@ -28,7 +28,7 @@ const S = {
     "::error title=rasp audit image.size::/ [mobile] image transfer size grew from 120.2 KB to 302.6 KB\n::warning file=dist/hero.png,line=1,title=rasp audit large-asset::image dist/hero.png is 302.4 KB, over the 250.0 KB limit",
   pipeline:
     '[tasks.build-site]\nrun = "npm run build"\noutputs = ["dist/**"]\n\n[tasks.audit]\nstep = "audit"\ndeps = ["build-site"]\n\n[pipelines.release]\ntasks = ["audit"]',
-  plan: "rasp plan release\npipeline release: 2 tasks, 2 would run, 0 cached, up to 14 at once\nlevel 1\n  build-site  uncached  npm run build\nlevel 2\n  audit       uncached  rasp audit web  <- build-site",
+  plan: "rasp plan release\npipeline release: 2 tasks, 2 would run, 0 cached, up to 14 at once\nlevel 1\n  build-site  uncached  npm run build\nlevel 2\n  audit       uncached  rasp audit web  <- build-site\nPlanned 2 tasks in 17ms",
   gha:
     "name: site\n\non:\n  pull_request:\n  push:\n    branches: [main]\n\npermissions:\n  contents: read\n  checks: write\n  pull-requests: write\n\njobs:\n  audit:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v5\n      - uses: actions/setup-node@v4\n        with:\n          node-version: 24\n      - run: npm ci && npm run build\n      - uses: pulkitxm/rasp@v" +
     version +
@@ -78,129 +78,210 @@ const S = {
 >
   <h1>Web audits</h1>
   <p class="lead">
-    <code>rasp audit web</code> checks every page of a site before it ships. It
-    finds the pages itself, runs the real Lighthouse on each of them, and joins
-    the results into one report: the scores of all pages, and the problems
-    grouped by cause. An offline static pass reads the HTML and assets with no
-    browser. This guide goes from a first static check to a gate in CI.
+    <code>rasp audit web</code> tests every page of a website before you publish
+    it. It finds slow pages, pages that some people cannot use and pages that
+    search engines cannot read. It says what causes each problem, and it can
+    stop a pull request that makes the site worse.
   </p>
-
-  <h2>Before you start</h2>
+  <p>You give it the folder with your built site, or a web address:</p>
+  <pre data-lang="bash"><code>{`rasp audit web dist --static-only
+rasp audit web dist
+rasp audit web https://shop.example --sitemap`}</code></pre>
+  <table>
+    <thead>
+      <tr>
+        <th>Command</th>
+        <th>What it does</th>
+        <th>What it needs</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>
+          with <code>--static-only</code>
+        </td>
+        <td>
+          Reads the HTML and the files of the site. Finds missing titles, images
+          without a description and files that are too large, in milliseconds.
+        </td>
+        <td>Only rasp.</td>
+      </tr>
+      <tr>
+        <td>with a folder</td>
+        <td>
+          Does the same, then opens every page in Chrome with{" "}
+          <a href="https://developer.chrome.com/docs/lighthouse/">Lighthouse</a>
+          , as a phone and as a desktop computer, and gives it four scores from
+          0 to 100.
+        </td>
+        <td>
+          <a href="https://nodejs.org/">Node.js</a> 22.19 or newer. rasp
+          downloads Lighthouse, and Chrome when you have none.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          with an address and <code>--sitemap</code>
+        </td>
+        <td>
+          Does the same for every page that the sitemap of a live site lists.
+          Without <code>--sitemap</code> it audits only the address you give.
+        </td>
+        <td>The same.</td>
+      </tr>
+    </tbody>
+  </table>
   <p>
-    You need rasp and a built site: a folder of HTML and assets such as{" "}
-    <code>dist</code>, or a URL. The static pass needs nothing else. Lighthouse
-    runs need Node.js 22.19 or newer on <code>PATH</code>, and a Chrome that
-    rasp can find or download. Every command below was run on the sample site
-    shown here.
+    You never write a list of pages: rasp finds them. It prints one report with
+    the scores of all pages and the problems, grouped by cause. The exit code is{" "}
+    <code>0</code> when all is well, <code>1</code> when something failed and{" "}
+    <code>2</code> when rasp could not audit. To keep settings, put them under{" "}
+    <code>[audit.web]</code> in <code>rasp.toml</code>.
   </p>
 
   <h2>Walkthrough</h2>
-
-  <h3>1. Run the static pass</h3>
   <p>
-    Start with a build whose home page has a few common problems.{" "}
-    <code>dist/index.html</code>:
+    The example is the website of a small shop. Its built pages are in the
+    folder <code>dist</code>.
   </p>
+
+  <h3>1. Read the files</h3>
+  <p>The home page has some common mistakes:</p>
   <pre data-title="dist/index.html"><code>{S.broken}</code></pre>
   <p>
-    Next to it sit <code>dist/app.js</code>, a 303 KB <code>dist/hero.png</code>{" "}
-    and a correct <code>dist/docs/index.html</code>. Run the static pass, which
-    needs no browser:
+    The folder also holds <code>app.js</code>, a picture of 303 KB and the page{" "}
+    <code>docs/index.html</code>, which is correct. The static audit reads these
+    files and opens no browser:
   </p>
   <pre><code>{S.static1}</code></pre>
   <p>
     Each line gives the file, the line, the level, the rule and what to change.
-    Errors fail the run with exit code <code>1</code>. Warnings are reported but
-    do not fail it.
+    An error makes the run fail with exit code <code>1</code>. A warning does
+    not.
   </p>
 
-  <h3>2. Fix the page</h3>
+  <h3>2. Repair the page</h3>
   <p>
-    Add <code>lang</code>, a viewport, a title, <code>defer</code> on the
-    script, and <code>alt</code>, <code>width</code> and <code>height</code> on
-    the image. Then shrink the image below 250 KB.{" "}
-    <a href="#fix">
-      <code>--fix</code>
-    </a>{" "}
-    makes the changes that need no decision:
+    Add the language, a viewport, a title, <code>defer</code> on the script, and
+    a description and the size on the image. Then make the image smaller than
+    250 KB. rasp can make some of these changes itself, see{" "}
+    <a href="#fix">Fix the findings</a>.
   </p>
   <pre data-title="dist/index.html"><code>{S.fixed}</code></pre>
   <pre><code>{S.static2}</code></pre>
 
-  <h3>3. Audit every page</h3>
+  <h3>3. Open every page in Chrome</h3>
   <p>
-    Drop <code>--static-only</code>. rasp serves <code>dist</code> on{" "}
-    <code>127.0.0.1</code>, with text compressed by gzip as web hosts do it,
-    installs a pinned Lighthouse on first use, and runs it for every page on
-    mobile and desktop. There is no list of pages to keep up to date: rasp reads
-    the sitemap in the folder, or takes every HTML file when there is none. The
-    default is three runs per page and form factor; one is used here to keep it
-    quick:
+    Without <code>--static-only</code>, rasp serves the folder on your own
+    machine and runs Lighthouse on every page. By default it measures each page
+    three times as a phone and three times as a desktop computer, and takes the
+    middle value. One time is enough for a first look:
   </p>
   <pre><code>{S.lh}</code></pre>
   <p>
-    The table shows the median scores of each page, worst first. Below it, the
-    problems are grouped by cause and the most expensive come first: the points
-    each one costs, how many pages it affects, the element, and where the
-    element is in the built page and in your source. One mistake in a template
-    is one line, also when it is on 200 pages. Progress goes to stderr.
+    The table has one line for each page, with the worst page first. Below it
+    are the problems, with the most expensive first. Each one shows the points
+    it costs, the pages it is on, the element, and the line in the built page
+    or, when rasp can find it, in your source. A mistake in a template is one
+    line, also when it is on 200 pages.
   </p>
+  <table>
+    <thead>
+      <tr>
+        <th>Column</th>
+        <th>Meaning</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Perf, A11y, BP, SEO</td>
+        <td>
+          The Lighthouse scores for performance, accessibility, best practices
+          and search engines, from 0 to 100.
+        </td>
+      </tr>
+      <tr>
+        <td>LCP</td>
+        <td>
+          Largest Contentful Paint: the time until the largest text or picture
+          is visible.
+        </td>
+      </tr>
+      <tr>
+        <td>CLS</td>
+        <td>
+          Cumulative Layout Shift: how much the page moves while it loads. 0 is
+          best.
+        </td>
+      </tr>
+      <tr>
+        <td>TBT</td>
+        <td>
+          Total Blocking Time: how long scripts keep the page from answering a
+          click.
+        </td>
+      </tr>
+      <tr>
+        <td>Size</td>
+        <td>Everything the page loads, as it goes over the network.</td>
+      </tr>
+    </tbody>
+  </table>
 
   <h3>4. Set budgets</h3>
   <p>
-    Budgets turn the numbers into a gate. Put them in <code>rasp.toml</code>,
-    along with the folder so you no longer have to pass it:
+    A budget is a limit that a page must keep. Budgets go into{" "}
+    <code>rasp.toml</code>, together with the folder, so that you no longer have
+    to name it:
   </p>
-  <pre><code>{S.budgetcfg}</code></pre>
+  <pre data-title="rasp.toml"><code>{S.budgetcfg}</code></pre>
   <pre><code>{S.budgetrun}</code></pre>
   <p>
-    A missed budget fails the run with exit code <code>1</code>. The INP budget
-    shows as a warning: a lab navigation has no user input, so Lighthouse cannot
-    measure INP. Budget TBT instead.
+    A missed budget makes the run fail with exit code <code>1</code>. INP is
+    only a warning here: it measures how fast a page answers a visitor, and in
+    an audit there is no visitor. Set a budget for TBT instead.
   </p>
   <p>
-    <code>[audit.web.budgets]</code> applies to every page. Three more tables
-    set budgets for some pages, for the median of a group of pages, and for the
+    <code>[audit.web.budgets]</code> is for every page. Three more tables set
+    budgets for some pages, for the median of a group of pages and for the
     median of the whole site:
   </p>
-  <pre><code>{S.levels}</code></pre>
+  <pre data-title="rasp.toml"><code>{S.levels}</code></pre>
 
-  <h3>5. Save a baseline and catch regressions</h3>
+  <h3>5. Notice when a page gets worse</h3>
   <p>
-    Budgets catch numbers past a fixed line. A baseline catches anything that
-    got worse, even inside the budget. With the budgets above relaxed to pass,
-    save the current medians:
+    A baseline is a file with the results of a good run. rasp compares later
+    runs with it, and so finds a page that got slower but is still within its
+    budget. Save one when the budgets pass:
   </p>
   <pre><code>{S.baseline}</code></pre>
   <p>
-    This writes <code>.rasp/audit/baseline.json</code> with the medians of every
-    page, of every group and of the whole site, and with the number of pages
-    each problem affects. Commit it. Later runs compare against it, list what
-    changed, and fail when a score drops by more than{" "}
-    <code>regression.score</code> (default <code>0.05</code>), or when a metric
-    or a resource type's transfer size grows by more than{" "}
-    <code>regression.metric</code> (default <code>0.1</code>, which is 10%):
+    This writes <code>.rasp/audit/baseline.json</code>. Commit it. From then on
+    a run fails when a score drops by more than 5 points, or when a time or a
+    size grows by more than 10%. <code>[audit.web.regression]</code> changes
+    both limits. Here somebody put the large picture back:
   </p>
   <pre><code>{S.regress}</code></pre>
-  <Alert warning>
-    <p>
-      Lab numbers vary, which is why rasp keeps the median of several runs. Keep{" "}
-      <code>runs</code> at 3 or more for a baseline you gate on. Changes under
-      50 ms, 0.01 CLS or 1 KB never count as regressions. A run in which a page
-      could not be audited never writes a baseline, and with{" "}
-      <code>--update-baseline</code> it exits with code <code>2</code>.
-    </p>
-  </Alert>
+  <ul>
+    <li>
+      Times differ a little from run to run. Keep <code>runs</code> at 3 or
+      more, and compare on the same kind of machine.
+    </li>
+    <li>Changes under 50 ms, 0.01 CLS or 1 KB never count.</li>
+    <li>
+      When a page could not be audited, <code>--update-baseline</code> writes
+      nothing and exits with <code>2</code>.
+    </li>
+  </ul>
 
   <h3>6. Write reports</h3>
   <pre><code>{S.reports}</code></pre>
   <p>
-    <code>report.json</code> holds every result, problem and finding.{" "}
-    <code>report.md</code> is markdown, and <code>report.html</code> is a single
-    file that works offline, on a phone too, so you can attach it as a CI
-    artifact. Set <code>output</code> under <code>[audit.web]</code> to write
-    them on every run. <code>--format</code> (or <code>--output-format</code>)
-    prints one of them to stdout instead of the pretty report.
+    <code>report.html</code> is a single file that works offline and on a phone.{" "}
+    <code>report.md</code> is the same report as Markdown, and{" "}
+    <code>report.json</code> holds every result for programs. Set{" "}
+    <code>output</code> under <code>[audit.web]</code> to write them on every
+    run. <code>--format</code> prints one of them instead of the normal report.
   </p>
 
   <h2 id="pages">Which pages are audited</h2>
@@ -213,25 +294,29 @@ const S = {
     </thead>
     <tbody>
       <tr>
-        <td>a built folder</td>
+        <td>a folder with a sitemap</td>
         <td>
-          The pages in the folder's sitemap. Without one, every HTML file except
-          the error pages <code>404.html</code>, <code>500.html</code>,{" "}
-          <code>200.html</code> and <code>_error.html</code>, pages that only
-          redirect and files that hold only a piece of a page.{" "}
-          <code>sitemap = false</code> always takes the files.
+          The pages in the sitemap, and the home page. With{" "}
+          <code>sitemap = false</code>, every HTML file.
+        </td>
+      </tr>
+      <tr>
+        <td>a folder without a sitemap</td>
+        <td>
+          Every HTML file except error pages such as <code>404.html</code>,
+          pages that only redirect and files that hold only a piece of a page.
         </td>
       </tr>
       <tr>
         <td>a URL</td>
         <td>
-          Only that URL. With <code>sitemap = true</code> or{" "}
-          <code>--sitemap</code>, every page of the site's sitemap.
+          Only that page. With <code>--sitemap</code> or{" "}
+          <code>sitemap = true</code>, every page of the site's sitemap.
         </td>
       </tr>
       <tr>
         <td>
-          <code>--page</code>
+          <code>--page /docs/</code>
         </td>
         <td>Only the pages you name.</td>
       </tr>
@@ -239,151 +324,199 @@ const S = {
         <td>
           <code>urls-from</code>
         </td>
-        <td>The pages in those files too.</td>
+        <td>
+          The pages in <a href="#more-pages">those files</a> too.
+        </td>
       </tr>
     </tbody>
   </table>
   <p>
-    <strong>Sitemaps.</strong> rasp looks at the <code>Sitemap</code> lines of{" "}
-    <code>robots.txt</code>, then tries names such as <code>sitemap.xml</code>,{" "}
-    <code>sitemap-index.xml</code> and <code>sitemap.txt</code>. It reads XML,
-    gzip and plain text sitemaps and sitemap indexes. <code>sitemap</code> can
-    also be the path of one, or for a live site its URL. The public address in
-    the sitemap is mapped to the local server, so a build for{" "}
-    <code>https://shop.example</code> is audited on your machine and never on
-    the live site. In a folder, a page the sitemap lists that does not exist is
-    a <code>sitemap-missing-page</code> error, and a page the sitemap leaves out
-    is a <code>sitemap-unlisted-page</code> warning. The home page is audited
-    even when the sitemap leaves it out, unless it says <code>noindex</code> or
-    only redirects. Other pages outside the sitemap that say{" "}
-    <code>noindex</code>, redirect, or name another page as their canonical are
-    not audited, and the report lists them. So are error pages such as{" "}
-    <code>404.html</code> and files that hold only a piece of a page.
+    <code>include</code> and <code>exclude</code> choose by path, such as{" "}
+    <code>/docs/**</code>. A page with two addresses, such as <code>/docs</code>{" "}
+    and <code>/docs/index.html</code>, is audited once. The report names what
+    was left out.
   </p>
+
+  <h3 id="more-pages">More pages from a file</h3>
   <p>
-    When a part of a live site's sitemap cannot be read, or it is past a limit,
-    rasp stops with exit code <code>2</code> and names that part, because it
-    cannot know which pages would be missing. The same goes for a{" "}
-    <code>robots.txt</code> that is larger than 1 MB, does not answer, answers a
-    server error or redirects to another site; pass <code>--sitemap=URL</code>{" "}
-    to go around it. Looking for the sitemaps and reading them may take 5
-    minutes in all, with a line of progress every 3 seconds. In a folder rasp
-    then audits every HTML file.
-  </p>
-  <p>
-    A sitemap can live on another host. rasp reads it there, without the{" "}
-    <code>--header-env</code> values, as for a CDN. When the audited site has a
-    sitemap at the same path, rasp reads that one too, with a note, so no page
-    of either is lost. Only when that file lists pages or sitemaps of the named
-    host, and none of the audited site itself, is it the site's own copy, as in
-    a preview, and then it is read instead, with a note. It is also read
-    instead, with the reason in the note, when the other host does not answer or
-    has no sitemap there. The sitemap of a sibling site, such as a blog on
-    another host, is left out with a note. The run stops when a sitemap arrives
-    damaged, when the audited site answers with a server error (other refusals,
-    such as 401, give a note), when a sitemap is named that only the public site
-    has, and when a file cannot be read and the one at the same path is another
-    sitemap. When the audited site has its own index, what only the index of the
-    public site names is left out with a note. The host in{" "}
-    <code>--sitemap=URL</code> is always read as you wrote it.
-  </p>
-  <p>
-    <strong>Pages that redirect.</strong> When <code>/account</code> ends on{" "}
-    <code>/login</code>, the scores would be those of the login page, so the
-    page has failed. The same goes for a page that a script leaves during the
-    audit, or a <code>refresh</code> tag within 10 seconds. Name it in{" "}
-    <code>allow-redirects</code> when that is what you want, or leave it out
-    with <code>exclude</code>. A redirect that only adds or removes a slash,{" "}
-    <code>www.</code> or <code>https</code> is fine, and so is a script that
-    only changes the query with <code>history.replaceState</code>. A redirect
-    from <code>?p=account</code> to <code>?p=login</code> is another page.
-  </p>
-  <p>
-    <strong>More pages.</strong> <code>urls-from</code> names files with more
-    URLs or paths, one per line, or as a JSON list with a name, form factors and
-    budgets per page. <code>rasp schema audit-urls</code> prints the JSON
-    schema, which is also at{" "}
-    <a href="/schemas/audit-urls-v1.json">/schemas/audit-urls-v1.json</a>:
+    <code>urls-from</code> names files with more URLs or paths. Write one per
+    line, or a JSON list that can give a page a name, form factors and budgets.
+    The format is described by{" "}
+    <a href="/schemas/audit-urls-v1.json">the JSON schema for page lists</a>,
+    which <code>rasp schema audit-urls</code> prints too:
   </p>
   <pre data-title="more-pages.json"><code>{S.urlsfrom}</code></pre>
+
+  <h3>Pages that redirect</h3>
   <p>
-    <strong>Fewer pages.</strong> <code>include</code> and <code>exclude</code>{" "}
-    are globs on the path, such as <code>/docs/**</code>. The same page under
-    two addresses, such as <code>/docs</code>, <code>/docs/</code> and{" "}
-    <code>/docs/index.html</code>, is audited once.
+    When <code>/account</code> leads to <code>/login</code>, the scores would be
+    those of the login page. So the page fails. Leave it out with{" "}
+    <code>exclude</code>, or name it in <code>allow-redirects</code> when that
+    is what you want.
   </p>
+  <ul>
+    <li>
+      It also counts as a redirect when a script leaves the page during the
+      audit, when a <code>refresh</code> tag does so within 10 seconds, and when{" "}
+      <code>?p=account</code> becomes <code>?p=login</code>.
+    </li>
+    <li>
+      It does not count when only a slash, <code>www.</code> or{" "}
+      <code>https</code> is added or removed, or when a script changes the query
+      with <code>history.replaceState</code>.
+    </li>
+  </ul>
+
+  <h3>How the sitemap is read</h3>
+  <p>
+    rasp looks at the <code>Sitemap</code> lines of <code>robots.txt</code>,
+    then tries names such as <code>sitemap.xml</code>,{" "}
+    <code>sitemap-index.xml</code> and <code>sitemap.txt</code>. It reads XML,
+    gzip, plain text and sitemap indexes. <code>sitemap</code> can also name the
+    path or URL of one. For a folder, rasp maps the public address in the
+    sitemap to your machine, so it never audits the live site by mistake.
+  </p>
+  <table>
+    <thead>
+      <tr>
+        <th>Case</th>
+        <th>What happens</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>The sitemap lists a page that is not in the folder</td>
+        <td>
+          Error <code>sitemap-missing-page</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>The sitemap leaves out a page of the folder</td>
+        <td>
+          Warning <code>sitemap-unlisted-page</code>. Not for a page that says{" "}
+          <code>noindex</code>, redirects or names another page as its
+          canonical: the report lists those as not audited.
+        </td>
+      </tr>
+      <tr>
+        <td>The sitemap leaves out the home page</td>
+        <td>
+          The home page is audited anyway, unless it says <code>noindex</code>{" "}
+          or only redirects.
+        </td>
+      </tr>
+      <tr>
+        <td>A part of the sitemap of a live site cannot be read</td>
+        <td>
+          rasp stops with exit code <code>2</code> and names the part, because
+          pages would be missing. The same goes for a sitemap past a limit, a
+          damaged one, and a <code>robots.txt</code> that does not answer, is
+          larger than 1 MB, answers a server error or redirects to another site.
+          Name the sitemap with <code>--sitemap=URL</code> to go around{" "}
+          <code>robots.txt</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>Reading the sitemaps takes more than 5 minutes in all</td>
+        <td>
+          For a live site rasp stops. In a folder it audits every HTML file.
+        </td>
+      </tr>
+      <tr>
+        <td>The sitemap is on another host, such as a CDN</td>
+        <td>
+          rasp reads it there, without the values of <code>--header-env</code>.
+          When the audited site has one at the same path, rasp reads that one
+          too.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          A preview whose <code>robots.txt</code> names the sitemap of the
+          public site
+        </td>
+        <td>
+          rasp reads the copy on the preview instead, and says so in a note.
+          When only the public site has that sitemap, rasp stops.
+        </td>
+      </tr>
+      <tr>
+        <td>The sitemap of a sibling site, such as a blog on another host</td>
+        <td>Left out, with a note.</td>
+      </tr>
+    </tbody>
+  </table>
 
   <h2 id="fix">Fix the findings</h2>
   <p>
-    <code>rasp audit web --fix</code> changes the files a page is built from,
-    never the built page. It builds the site, audits it, applies the fixes,
-    builds and audits again, and keeps a fix only when the finding is gone and
-    nothing got worse. Look at the diff first:
+    <code>rasp audit web --fix</code> repairs what it can. It changes the files
+    your pages are built from, never the built pages. Look at the changes first;
+    this command writes nothing and runs no build:
   </p>
-  <pre><code>rasp audit web dist --fix --dry-run</code></pre>
+  <pre data-lang="bash"><code>rasp audit web dist --fix --dry-run</code></pre>
   <p>
-    <code>--dry-run</code> prints the diff of every fix, changes no file of the
-    site and runs no build. To apply the fixes, tell rasp how the site is built,
-    with <code>--build</code> or once in <code>rasp.toml</code>:
+    To apply them, tell rasp once how the site is built, or pass{" "}
+    <code>--build "npm run build"</code>:
   </p>
   <pre data-title="rasp.toml"><code>{'[audit.web]\ndir = "dist"\nbuild = "npm run build"'}</code></pre>
-  <pre><code>rasp audit web --fix</code></pre>
+  <pre data-lang="bash"><code>rasp audit web --fix</code></pre>
   <p>
-    Without a build command rasp refuses to write to a site that is built from
-    other files, because it could not check the result. A folder of plain HTML
-    that git tracks needs no build and is edited itself, unless a build command
-    is set or a parent folder has the config of a site generator. The build
-    command runs with <code>sh</code> in the project root, only with{" "}
-    <code>--fix</code>, and has to end by itself.
+    rasp builds the site, audits it, applies the fixes, builds and audits again.
+    It keeps a fix only when:
   </p>
-  <h3>What counts as fixed</h3>
   <ul>
+    <li>the build works and every page is still there,</li>
+    <li>the finding is gone and no new static finding appeared,</li>
+    <li>accessibility, best practices and SEO did not drop,</li>
     <li>
-      The build must work, and every page must still be there. When it fails,
-      rasp shows its first error and its last lines.
-    </li>
-    <li>
-      The finding must be gone from the page, and no new static finding may
-      appear.
-    </li>
-    <li>
-      Accessibility, best practices and SEO may not drop at all. Performance
-      varies between runs, so a drop of more than 3 points is measured again,
-      and the fix is undone when it is still there.
+      performance did not drop by more than 3 points, also when it is measured
+      again.
     </li>
   </ul>
   <p>
-    When something fails, rasp splits the fixes in halves, builds and audits
-    again until it has the ones that do not help, and undoes only those. It
-    stops after 30 tries and undoes what it could not tell apart. It remembers
-    which fixes failed alone, so the next <code>--fix</code> tries the others
-    first. The report lists every fix as <code>fixed</code> or{" "}
-    <code>undone</code> with the reason, and every finding it did not fix with
-    the reason and the places it may come from. With <code>--static-only</code>{" "}
-    there are no scores, so only the findings and the build are checked. The
-    exit code is that of the last audit.
+    It undoes the others. The report lists each fix as <code>fixed</code> or{" "}
+    <code>undone</code>, and each finding that it did not fix, with the reason.
+    The exit code is that of the last audit. With <code>--static-only</code>{" "}
+    only the build and the findings are checked, because there are no scores.
   </p>
+  <ul>
+    <li>
+      A folder of plain HTML that git tracks needs no build command: rasp edits
+      it directly. For any other site rasp refuses to write without one, because
+      it could not check the result.
+    </li>
+    <li>
+      The build command runs with <code>sh</code> in the project root and has to
+      end by itself.
+    </li>
+    <li>
+      <code>--fix</code> needs a built folder inside the project. It does not
+      work with a URL, with <code>--shard</code> or with{" "}
+      <code>--no-static</code>.
+    </li>
+    <li>
+      rasp stops after 30 tries and undoes what it could not tell apart. It
+      remembers which fixes failed, so the next <code>--fix</code> tries the
+      others first.
+    </li>
+    <li>
+      Ctrl-C puts your files back. The built folder keeps the last build, so
+      build the site again. After a crash, and on Windows, the next{" "}
+      <code>--fix</code> puts them back. A file that changed in between is left
+      alone and named.
+    </li>
+    <li>
+      Compression is a setting of your web server. rasp reports it and cannot
+      fix it.
+    </li>
+  </ul>
   <h3>The fixes</h3>
   <p>
-    Safe fixes always run with <code>--fix</code>. Unsafe fixes can change how a
-    page behaves and need <code>--unsafe</code>. A safe fix becomes unsafe where
-    a style or a script of the page depends on what it changes. Set a rule to{" "}
-    <code>"off"</code> under <code>[audit.web.static.rules]</code> to never
-    apply it.
-  </p>
-  <p>
-    For example, the size of an image needs <code>--unsafe</code> when the page
-    loads a script from another server that is not a known analytics script,
-    because rasp cannot see what it styles, or when one of its own scripts can
-    make another style size the image: it adds or removes the class or sets the
-    id that the style depends on, moves the image or what stands next to it,
-    turns on a print stylesheet, puts text that it fetches into the page as
-    HTML, or may show another picture in its place. A style that would give the
-    image both a width and a height is no reason, since it wins over the
-    attributes. A fix that waits for <code>--unsafe</code> says why. The
-    framework code of Next.js does not count as a script of the page. The size
-    of an image is written in whole pixels, so where the page already gives one
-    side, the other can change by less than one pixel.
+    Safe fixes run with <code>--fix</code>. Unsafe ones can change how a page
+    looks or behaves and need <code>--unsafe</code> too. A safe fix becomes
+    unsafe where a style or a script of the page depends on what it changes, and
+    rasp then says why. To never apply a fix, set its rule to <code>"off"</code>{" "}
+    under <code>[audit.web.static.rules]</code>.
   </p>
   <table>
     <thead>
@@ -469,11 +602,11 @@ const S = {
         </td>
         <td>safe</td>
         <td>
-          Set width and height from the image file. In a flex or grid container
-          only when its styles align the image without stretching it, and a page
-          with scripts needs <code>--unsafe</code> for it. An image in vertical
-          text is left alone, and one that a script may put there needs{" "}
-          <code>--unsafe</code>.
+          Set width and height from the image file, in whole pixels. Unsafe when
+          a script could resize, move or replace the image, when the page loads
+          a script from another server that rasp does not know, and in a flex or
+          grid container on a page with scripts. An image in vertical text, or
+          one that its container stretches, is left alone.
         </td>
       </tr>
       <tr>
@@ -549,61 +682,281 @@ const S = {
       </tr>
     </tbody>
   </table>
-  <h3>How a page is mapped to its source</h3>
+  <h3>How rasp finds the source of a page</h3>
   <p>
-    rasp reads the Astro, Vue, Svelte, JSX and TSX, Markdown, HTML and template
-    files of the project, also those in <code>.vitepress</code> and{" "}
-    <code>.vuepress</code>, and looks for the tag that made the element. Values
-    that the source computes match any value, and fixed ones have to be equal. A
-    fix needs exactly one possible source tag, and it has to suit every page
-    that the tag is on. When every page of the built folder has an HTML file at
-    the same path in the source, each page is matched to its own file, unless
-    another file has a tag that could have made the element too. Tags in
-    comments do not count. When two tags could have made the element, or the
-    same tag makes elements that need different values, rasp changes nothing and
-    lists the places. It never edits generated files, ignored files, files
-    outside the project, files of another git repository inside it, such as a
-    submodule, copies of other people's code in folders such as{" "}
-    <code>node_modules</code>, <code>vendor</code> or <code>external</code>,
-    symbolic links or read-only files. When a <code>vendor</code> or{" "}
-    <code>external</code> folder is yours, set <code>vendored = true</code>{" "}
-    under <code>[files]</code>. A page that names its generator, such as Hugo or
-    TypeDoc, counts as generated. A folder counts as built when git ignores it,
-    when a build script, a Makefile, a workflow or another program of the
-    project writes it, when its pages load scripts or styles that a bundler
-    names, when its pages have every tag and text of a template outside it,
-    apart from its optional parts, or when the text of its pages is also in
-    other files. rasp then needs the build command. Set{" "}
-    <code>built = false</code> when it takes pages for built that you write by
-    hand, and <code>built = true</code> when it misses a build. In a folder that
-    you write by hand, a part that a program writes, such as{" "}
-    <code>docs/api</code>, stays as it is. In a layout that other packages of a
-    monorepo use too, rasp sets no language, title, description, alt or image
-    size.
+    rasp looks for the tag that made the element in the Astro, Vue, Svelte, JSX,
+    TSX, Markdown, HTML and template files of the project. A fix needs exactly
+    one tag that fits, and the change has to suit every page that the tag is on.
+    Otherwise rasp changes nothing and lists the possible places.
   </p>
+  <p>rasp never edits:</p>
+  <ul>
+    <li>
+      generated files, files that git ignores, read-only files and symbolic
+      links,
+    </li>
+    <li>
+      files outside the project or in another git repository inside it, such as
+      a submodule,
+    </li>
+    <li>
+      copies of other people's code in folders such as <code>node_modules</code>
+      , <code>vendor</code> or <code>external</code>. When such a folder is
+      yours, set <code>vendored = true</code> under <code>[files]</code>,
+    </li>
+    <li>
+      the language, title, description or images in a layout that other packages
+      of a monorepo use too.
+    </li>
+  </ul>
   <p>
-    Compression is a setting of your server or host, so rasp reports it and
-    cannot fix it. A live URL has no source, so <code>--fix</code> needs the
-    built folder, inside the project. <code>--fix</code> does not work with{" "}
-    <code>--shard</code> or <code>--no-static</code>, or when the static pass is
-    not enabled. When you stop rasp in the middle with Ctrl-C, it puts the files
-    back first, but the built folder keeps the last build, so build the site
-    again. After a crash, and on Windows, the edits stay in your files, and the
-    next <code>--fix</code> puts them back before it starts. If a build of the
-    stopped run still runs after 5 seconds, it says so and changes nothing. A
-    file that something else changed or that you committed in between, or that
-    is gone, is left alone and named. When rasp cannot put a file back, it keeps
-    the text from before the fix and says where.
+    rasp decides by itself whether a folder is built from other files: for
+    example because git ignores it, a build script writes it, or its pages load
+    files that a bundler named. When it decides wrongly, set{" "}
+    <code>built = true</code> or <code>built = false</code> under{" "}
+    <code>[audit.web]</code>.
   </p>
+
+  <h2 id="large-sites">Large sites</h2>
+  <p>
+    One Lighthouse run takes about 10 seconds, and two run at a time. So 100
+    pages as phone and desktop take about 15 minutes with one run each, and 45
+    minutes with three. Four things save time:
+  </p>
+  <table>
+    <thead>
+      <tr>
+        <th>What</th>
+        <th>How it works</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Unchanged pages, always on</td>
+        <td>
+          For a folder, rasp keeps the result of a page for up to 30 days and
+          uses it again while the files the page loads, the settings, Lighthouse
+          and Chrome are the same. <code>--no-cache</code> audits everything
+          again. Live URLs are always audited again.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          Samples, <code>--sample 2</code>
+        </td>
+        <td>
+          Audits two pages of each group of pages that look alike, such as{" "}
+          <code>/blog/*</code>. It chooses the same pages on every run.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          Shards, <code>--shard 1/4</code>
+        </td>
+        <td>
+          Audits a quarter of the pages. <code>rasp audit merge</code> joins the
+          reports of all parts, see <a href="#shards">A matrix with shards</a>.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          More at a time, <code>--jobs 4</code>
+        </td>
+        <td>
+          The default is 2, or 1 with fewer than 4 cores. More jobs than half
+          the cores lower the performance score: on 4 cores, 4 jobs cost 3
+          points on average.
+        </td>
+      </tr>
+    </tbody>
+  </table>
+  <p>
+    Results are saved as they come. When a run stops in the middle, the next one
+    goes on from there, for a live site within 6 hours. A page that crashes or
+    takes longer than <code>timeout</code> is tried once more. When that fails
+    too, the report names the page and the reason, the other pages keep their
+    results, and the exit code is <code>1</code>.
+  </p>
+
+  <h2 id="measured-again">A page that fails is measured again</h2>
+  <p>
+    A busy machine can cost a page a few points. So before a page fails a limit
+    on its performance score, LCP, TBT, FCP, CLS or Speed Index, rasp measures
+    it once more, with as many runs as before. The median of all runs counts,
+    and the report shows both measurements:
+  </p>
+  <pre><code>{S.again}</code></pre>
+  <ul>
+    <li>
+      The second measurement does not replace the first. A page far below its
+      budget needs more than one fast try to pass.
+    </li>
+    <li>
+      Accessibility, best practices, SEO and the size of files do not depend on
+      the machine, so they are not measured again. Neither are budgets and
+      baselines of a group or of the whole site.
+    </li>
+    <li>
+      The result is kept while the page is unchanged, also when it is a failure.
+      If you think the machine was busy both times, run with{" "}
+      <code>--no-cache</code>.
+    </li>
+    <li>
+      When the second measurement does not work, for example because the page
+      changed in between, the failure stays and the next run tries again.
+    </li>
+  </ul>
+
+  <h2>Run it in a pipeline</h2>
+  <p>
+    A <a href="/docs/pipelines/">pipeline</a> is a list of tasks in{" "}
+    <code>rasp.toml</code> that one command runs. The built-in{" "}
+    <code>audit</code> step runs <code>rasp audit web</code> with your{" "}
+    <code>[audit.web]</code> settings. Let it depend on the task that builds the
+    site:
+  </p>
+  <pre data-title="rasp.toml"><code>{S.pipeline}</code></pre>
+  <pre><code>{S.plan}</code></pre>
+  <p>
+    <code>rasp run release</code> builds, then audits, and fails when the audit
+    fails.
+  </p>
+
+  <h2 id="ci">Run it in GitHub Actions</h2>
+  <p>
+    The <a href="/docs/ci/#the-rasp-action">rasp action</a> has an{" "}
+    <code>audit</code> input. It runs <code>rasp audit web --post github</code>{" "}
+    and writes the report into the job summary, a check run and one comment on
+    the pull request, which it edits on every push. With a committed baseline
+    the comment starts with what changed. The action keeps Lighthouse, Chrome
+    and the results of unchanged pages between runs:
+  </p>
+  <pre data-title=".github/workflows/site.yml"><code>{S.gha}</code></pre>
+  <p>
+    Failures are also shown as annotations, because inside GitHub Actions the
+    format is <code>github</code>:
+  </p>
+  <pre><code>{S.annot}</code></pre>
+  <p>
+    A pull request from a fork gets a read-only token, so there rasp writes only
+    the job summary and the annotations.
+  </p>
+
+  <h3 id="shards">A matrix with shards</h3>
+  <p>
+    Each job audits one part of the pages and uploads its report. The last job
+    joins them, checks the budgets of groups and the whole site, and posts one
+    comment. It fails when a shard is missing:
+  </p>
+  <pre data-title=".github/workflows/site.yml"><code>{S.shards}</code></pre>
+
+  <h3 id="previews">Preview deployments</h3>
+  <p>
+    Vercel sends a <code>deployment_status</code> event with the address of
+    every preview. This workflow audits it and posts to the pull request of the
+    deployed commit. It checks out the default branch, so that{" "}
+    <code>rasp.toml</code> and the baseline cannot come from the pull request
+    while the job holds a secret:
+  </p>
+  <pre data-title=".github/workflows/audit-preview.yml"><code>{S.preview}</code></pre>
+  <p>
+    Netlify and Cloudflare Pages do not reliably send that event from their own
+    Git integration. Both report a check on the pull request, so wait for it and
+    use the address of the preview. Set <code>PREVIEW_CHECK</code> to the name
+    you see in the list of checks:
+  </p>
+  <pre data-title=".github/workflows/audit-preview.yml"><code>{S.wait}</code></pre>
+  <p>
+    For Cloudflare Pages the check is usually called{" "}
+    <code>Cloudflare Pages</code>, and the address is{" "}
+    <code>https://BRANCH.PROJECT.pages.dev</code>. If your own workflow creates
+    the preview, audit the address in the next step instead.
+  </p>
+  <h3>Protected previews</h3>
+  <p>
+    <code>--header-env NAME=VARIABLE</code> sends a header whose value comes
+    from an environment variable. Use it when a preview asks for a token:
+  </p>
+  <table>
+    <thead>
+      <tr>
+        <th>Host</th>
+        <th>Headers</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Vercel, protection bypass for automation</td>
+        <td>
+          <code>x-vercel-protection-bypass</code>
+        </td>
+      </tr>
+      <tr>
+        <td>Cloudflare Access, service token</td>
+        <td>
+          <code>CF-Access-Client-Id</code> and{" "}
+          <code>CF-Access-Client-Secret</code>
+        </td>
+      </tr>
+      <tr>
+        <td>
+          Netlify, <code>Basic-Auth</code> in <code>_headers</code>
+        </td>
+        <td>
+          <code>Authorization</code>, with <code>Basic</code> and the encoded
+          user and password as the value
+        </td>
+      </tr>
+    </tbody>
+  </table>
+  <Alert warning>
+    <p>
+      Use a value that only opens the preview, never a password or a token with
+      other rights. Scripts on the page can read what the preview answers, and a
+      pull request can change <code>rasp.toml</code>. So check out the default
+      branch in a job that holds the token, as above.
+    </p>
+  </Alert>
+  <ul>
+    <li>
+      <strong>Who gets the header:</strong> only the URLs on the command line or
+      in <code>urls</code> in <code>rasp.toml</code>, with their own scheme,
+      host and port, and <code>https</code> on the same host. No other server
+      does, also not one that a sitemap, a <code>urls-from</code> file, a page
+      or a redirect names. A WebSocket of the page connects without it.
+    </li>
+    <li>
+      <strong>What is hidden:</strong> the value is not printed or saved, and is
+      removed from the report, also when it is encoded as base64, hex, HTML or
+      percent signs. So are the token after <code>Bearer</code>, the user and
+      password of <code>Basic</code> and each long value of a{" "}
+      <code>Cookie</code>. rasp cannot recognize a value that the page changes
+      in another way, such as a hash. A value under six characters is removed
+      only where it stands alone.
+    </li>
+    <li>
+      <strong>What Chrome sees:</strong> Chrome and Lighthouse start without
+      your other environment variables, and never get <code>GITHUB_TOKEN</code>{" "}
+      or the variable that holds the value. npm, which fetches Lighthouse once,
+      also gets <code>npm_config_*</code>, <code>NPM_TOKEN</code> and{" "}
+      <code>NODE_AUTH_TOKEN</code>.
+    </li>
+  </ul>
+
+  <h3 id="weekly">A weekly run against production</h3>
+  <p>
+    A scheduled run sees what a build cannot: the real server, the content that
+    changed since the last deploy, and third-party scripts:
+  </p>
+  <pre data-title=".github/workflows/audit-production.yml"><code>{S.weekly}</code></pre>
 
   <h2 id="example">From 71 to 100: a worked example</h2>
   <p>
     <a href="https://github.com/StartBootstrap/startbootstrap-landing-page">
       Landing Page
     </a>{" "}
-    by Start Bootstrap is a free template with 1,600 stars. rasp 0.1.9 measured
-    it on a GitHub runner, three times before the repairs and five times after
-    them; the median counts.
+    by Start Bootstrap is a free template for a page. These are the medians of
+    several runs of rasp 0.1.9 on a GitHub runner:
   </p>
   <table>
     <thead>
@@ -745,257 +1098,23 @@ const S = {
     later change takes a point away.
   </p>
 
-  <h2 id="large-sites">Large sites</h2>
-  <p>
-    Everything is audited by default. One Lighthouse run takes about 10 seconds,
-    and two run at a time, so 100 pages on mobile and desktop take about 15
-    minutes with one run each and 45 minutes with three. A page that{" "}
-    <a href="#measured-again">fails on timing</a> takes twice as long. Four
-    things make a large site practical:
-  </p>
-  <ul>
-    <li>
-      <strong>Unchanged pages are skipped.</strong> rasp remembers the files
-      each page loaded, also those from other servers, which it asks for again
-      once per run. When none of them changed, and the settings, Lighthouse and
-      Chrome are the same, it uses the last result, for up to 30 days. A page
-      with a file that rasp cannot read again is audited every time.{" "}
-      <code>--no-cache</code> audits everything again and keeps the new results.
-      Live URLs are always audited again.
-    </li>
-    <li>
-      <strong>Samples.</strong> <code>sample = 2</code> audits two pages of each
-      group of pages that look alike, such as <code>/blog/*</code>. The choice
-      stays the same between runs, and the report says what was left out.
-    </li>
-    <li>
-      <strong>Shards.</strong> <code>--shard 1/4</code> audits a quarter of the
-      pages. <code>rasp audit merge</code> joins the reports of all shards and
-      checks the budgets of groups and the whole site. See{" "}
-      <a href="#shards">a matrix with shards</a>.
-    </li>
-    <li>
-      <strong>Parallel runs.</strong> <code>--jobs</code> audits several pages
-      at the same time. The default is 2, or 1 on a machine with fewer than 4
-      cores. On 4 cores, 2 jobs halved the time and changed the mobile
-      performance score by less than a point on average, no more than repeated
-      runs do. 4 jobs took a third of the time, but lowered it by 3 points on
-      average and by 8 on the slowest pages.
-    </li>
-  </ul>
-  <p>
-    Results are saved as they come. Stop a run, or lose the machine, and the
-    next run continues where it stopped. For a live site it does so for 6 hours,
-    and one audited with <code>--header-env</code> starts again. A page whose
-    Lighthouse run crashes or takes longer than <code>timeout</code> is tried
-    once more. If that fails too, the report names the page and the reason, the
-    other pages keep their results, and the exit code is <code>1</code>.
-  </p>
-
-  <h2 id="measured-again">A page that fails is measured again</h2>
-  <p>
-    A browser that has just started is slower than one that has shown a page. So
-    rasp measures a small page of its own first in every Chrome it starts, which
-    takes about three seconds. The report leaves that page out, and it does not
-    count towards <code>timeout</code>.
-  </p>
-  <p>
-    A busy machine can cost a page a few points. So before a page fails a limit
-    on its performance score, LCP, TBT, FCP, CLS or Speed Index, rasp measures
-    it once more, with another <code>runs</code> Lighthouse runs. The median of
-    all runs of both measurements counts, and the report shows both. Here
-    another program kept the machine busy during the only run of the first
-    measurement, so half of the difference stays:
-  </p>
-  <pre><code>{S.again}</code></pre>
-  <p>
-    The second measurement does not replace the first one: a page that was far
-    below its budget needs more than one fast try to pass.{" "}
-    <code>--update-baseline</code> stores the same median.
-  </p>
-  <p>
-    Accessibility, best practices, SEO and the size and number of files do not
-    depend on how busy the machine is. A page that fails only there is measured
-    once, and a second measurement does not change these values.
-  </p>
-  <p>
-    For a page of a folder the result of both measurements is{" "}
-    <a href="#large-sites">kept like any other</a>. While the page is unchanged,
-    the failure costs nothing in the next run and gives the same answer. When
-    you think the machine was busy both times, <code>--no-cache</code> measures
-    again and replaces the kept result. A kept result with only one measurement
-    that fails now, for example because you raised the budget, gets its second
-    one.
-  </p>
-  <p>
-    When the second measurement crashes, ends on another page or lacks a value
-    that failed in the first one, the failure stays, the progress output says
-    why, and the next run tries again. The same goes for a page whose files
-    change while it is measured, because one result cannot stand for two builds.
-    Budgets and baselines of a group or of the whole site are checked after all
-    pages and do not measure a page again.
-  </p>
-
-  <h2>Run it in a pipeline</h2>
-  <p>
-    The built-in <code>audit</code> step runs <code>rasp audit web</code> with
-    your <code>[audit.web]</code> settings. Make it depend on the task that
-    builds the site:
-  </p>
-  <pre><code>{S.pipeline}</code></pre>
-  <pre><code>{S.plan}</code></pre>
-  <p>
-    <code>rasp run release</code> builds, then audits, and fails the pipeline if
-    the audit fails. See <a href="/docs/pipelines/">Pipelines</a>.
-  </p>
-
-  <h2 id="ci">Run it in GitHub Actions</h2>
-  <p>
-    The <a href="/docs/ci/#the-rasp-action">rasp action</a> has an{" "}
-    <code>audit</code> input. It runs <code>rasp audit web --post github</code>,
-    which writes the job summary, a check run and one pull request comment that
-    it edits on every push. With a committed baseline the comment starts with
-    what changed. The action also keeps Lighthouse, Chrome and the results of
-    unchanged pages between runs:
-  </p>
-  <pre data-title=".github/workflows/site.yml"><code>{S.gha}</code></pre>
-  <p>
-    Inside GitHub Actions the format switches to <code>github</code>, so budget
-    failures, regressions and static findings are annotations too:
-  </p>
-  <pre><code>{S.annot}</code></pre>
-  <p>
-    A pull request from a fork gets a read-only token, so there rasp writes only
-    the job summary and the annotations.
-  </p>
-
-  <h3 id="shards">A matrix with shards</h3>
-  <p>
-    Each job audits one part of the pages and uploads its report. The last job
-    joins them, checks the budgets of groups and the whole site, and posts one
-    comment. It fails when a shard is missing:
-  </p>
-  <pre data-title=".github/workflows/site.yml"><code>{S.shards}</code></pre>
-
-  <h3 id="previews">Preview deployments</h3>
-  <p>
-    Vercel sends a <code>deployment_status</code> event with the address of
-    every preview. This workflow audits it and posts to the pull request of the
-    deployed commit. It checks out the default branch, so that{" "}
-    <code>rasp.toml</code> and the baseline cannot come from the pull request
-    while the job holds a secret:
-  </p>
-  <pre data-title=".github/workflows/audit-preview.yml"><code>{S.preview}</code></pre>
-  <p>
-    Netlify and Cloudflare Pages do not reliably send that event from their own
-    Git integration. Both report a check on the pull request, so wait for it and
-    use the address of the preview. Set <code>PREVIEW_CHECK</code> to the name
-    you see in the list of checks:
-  </p>
-  <pre data-title=".github/workflows/audit-preview.yml"><code>{S.wait}</code></pre>
-  <p>
-    For Cloudflare Pages the check is usually called{" "}
-    <code>Cloudflare Pages</code>, and the address is{" "}
-    <code>https://BRANCH.PROJECT.pages.dev</code>. If your own workflow creates
-    the preview, audit the address in the next step instead.
-  </p>
-  <p>
-    <strong>Protected previews.</strong> <code>--header-env NAME=VARIABLE</code>{" "}
-    sends a header whose value comes from an environment variable. The value is
-    not printed, not saved, and removed from the report, also where Lighthouse
-    cuts it short. rasp knows it in these forms: as it is, percent-encoded, with
-    HTML entities, with backslash escapes, in lower or upper case, in base64 and
-    in hex. It also hides the part after a scheme, such as the token of{" "}
-    <code>Bearer TOKEN</code>, the user and password of <code>Basic</code>, and
-    each long value of a <code>Cookie</code>. It cannot recognize a value that a
-    page changes in another way, such as a hash or a part of it. A value of
-    fewer than six characters is only removed where it stands alone, because it
-    could be a part of any number. Use a value that only opens the preview,
-    never a password or a token with other rights:
-  </p>
-  <table>
-    <thead>
-      <tr>
-        <th>Host</th>
-        <th>Headers</th>
-      </tr>
-    </thead>
-    <tbody>
-      <tr>
-        <td>Vercel, protection bypass for automation</td>
-        <td>
-          <code>x-vercel-protection-bypass</code>
-        </td>
-      </tr>
-      <tr>
-        <td>Cloudflare Access, service token</td>
-        <td>
-          <code>CF-Access-Client-Id</code> and{" "}
-          <code>CF-Access-Client-Secret</code>
-        </td>
-      </tr>
-      <tr>
-        <td>
-          Netlify, <code>Basic-Auth</code> in <code>_headers</code>
-        </td>
-        <td>
-          <code>Authorization</code>, with <code>Basic</code> and the encoded
-          user and password as the value
-        </td>
-      </tr>
-    </tbody>
-  </table>
-  <div class="callout warn">
-    <p>
-      Only the URLs on the command line, or in <code>urls</code> in{" "}
-      <code>rasp.toml</code>, get the header: their own scheme, host and port,
-      and <code>https</code> on the same host. A server that only a{" "}
-      <code>urls-from</code> file or a sitemap names is read without it. A font
-      host or an analytics script never sees it either, also when the site
-      redirects there. A WebSocket of the page connects without it. A pull
-      request can change <code>rasp.toml</code> too, so check out the default
-      branch in a job that holds the token, as above. Scripts on the page can
-      still read what the preview answers, so use a token that only opens the
-      preview.
-    </p>
-    <p>
-      Chrome and Lighthouse start without your other environment variables. They
-      get the ones a browser needs, such as <code>PATH</code>, <code>HOME</code>
-      , the language, the proxy and the certificates, and never{" "}
-      <code>GITHUB_TOKEN</code> or the variable that holds the value. npm, which
-      fetches Lighthouse once, also gets its own settings:{" "}
-      <code>npm_config_*</code>, <code>NPM_TOKEN</code> and{" "}
-      <code>NODE_AUTH_TOKEN</code>.
-    </p>
-  </div>
-
-  <h3 id="weekly">A weekly run against production</h3>
-  <p>
-    A scheduled run sees what a build cannot: the real server, the content that
-    changed since the last deploy, and third-party scripts:
-  </p>
-  <pre data-title=".github/workflows/audit-production.yml"><code>{S.weekly}</code></pre>
-
   <h2 id="agents">Coding agents</h2>
   <p>
-    The <a href="/docs/commands/mcp/">MCP server</a> has an <code>audit</code>{" "}
-    tool with the same data in a compact form: each problem with its pages, the
-    element, the source file when rasp can find it, and what to change. Without
-    MCP, <code>rasp audit web --output-format json</code> prints the full
-    report. The <code>audit_fix</code> tool <a href="#fix">fixes</a> what it can
-    in the source, with <code>dry_run</code> for the diff. It takes the build
-    command only from <code>build</code> in <code>rasp.toml</code>.
+    The <a href="/docs/commands/mcp/">MCP server of rasp</a> gives agents two
+    tools. <code>audit</code> returns each problem with its pages, the element,
+    the source file when rasp can find it, and what to change.{" "}
+    <code>audit_fix</code> <a href="#fix">fixes what it can</a>, or shows the
+    diff with <code>dry_run</code>. It takes the build command only from{" "}
+    <code>build</code> in <code>rasp.toml</code>. Without MCP, an agent can read{" "}
+    <code>rasp audit web --format json</code>.
   </p>
 
   <h2>Chrome and Lighthouse</h2>
   <p>
-    rasp does not bundle a browser. Lighthouse is always the pinned npm release
-    13.9.0. Both live in <code>rasp/audit</code> under the user cache folder:{" "}
-    <code>~/.cache</code> on Linux and macOS (or <code>XDG_CACHE_HOME</code>{" "}
-    when set), and the local app data folder on Windows. Set{" "}
-    <code>RASP_AUDIT_CACHE</code> to use another folder. The Chrome archive is
-    checked against a SHA-256 pinned in rasp for each platform, and the
-    Lighthouse tarball against its npm integrity hash.
+    rasp contains no browser. It uses the Chrome you have, or downloads one the
+    first time. Lighthouse is always release 13.9.0 from npm. rasp compares each
+    download with a checksum that is built into it. <code>chrome</code> under{" "}
+    <code>[audit.web]</code> chooses the browser:
   </p>
   <table>
     <thead>
@@ -1035,8 +1154,17 @@ const S = {
       </tr>
     </tbody>
   </table>
+  <p>
+    Downloads are in <code>~/.cache/rasp/audit</code> on Linux and macOS, or
+    under <code>XDG_CACHE_HOME</code> when that is set, and in the local app
+    data folder on Windows. <code>RASP_AUDIT_CACHE</code> names another folder.
+  </p>
 
   <h2>Static audit rules</h2>
+  <p>
+    These rules read the HTML and the files and need no browser. Set their level
+    under <code>[audit.web.static.rules]</code>.
+  </p>
   <table>
     <thead>
       <tr>
@@ -1157,12 +1285,11 @@ const S = {
 
   <h2 id="configuration-reference">Configuration reference</h2>
   <p>
-    Every key is optional. Unknown keys, unknown resource types, unknown names
-    under <code>[audit.web.static.rules]</code>, <code>runs = 0</code>, negative
-    budgets and scores outside 0 to 1 are rejected with exit code <code>2</code>
-    .
+    All settings are in <code>rasp.toml</code>, and every key is optional. A key
+    or a name that does not exist, or a value that makes no sense, ends with
+    exit code <code>2</code>. An example:
   </p>
-  <pre><code>{S.config}</code></pre>
+  <pre data-title="rasp.toml"><code>{S.config}</code></pre>
   <h3>[audit.web]</h3>
   <dl>
     <dt>

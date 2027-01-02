@@ -2,7 +2,7 @@ import type { CommandGuide } from "../commands";
 
 const guide: CommandGuide = {
   group: "Validate",
-  lead: "`rasp schema validate` checks JSON, JSONC, JSON5, YAML and TOML files against JSON Schema and points each error at the line of the offending key. The schema can come from the file itself, from globs in `rasp.toml`, from typed rules you write in `rasp.toml`, or from the SchemaStore catalog. `rasp schema` on its own prints the schema of `rasp.toml`.",
+  lead: "A schema says what a data file must look like. `rasp schema validate` compares JSON, YAML and TOML files with their schemas and shows the line of each mistake. A file can name its schema itself, or you name or write one in `rasp.toml`. `rasp schema` on its own prints the schema of `rasp.toml`. The [schema validation guide](/docs/schemas/) starts from zero.",
   sections: [
     {
       title: "How it works",
@@ -19,7 +19,7 @@ const guide: CommandGuide = {
         },
         "`rasp.toml` and `.rasp.toml` are also checked against rasp's own schema, whatever the steps above find, so a reference inside them is not followed.",
         "Files with no schema are skipped silently, unless you named them or their folder on the command line, in which case you get a `schema-missing` warning.",
-        "Validation uses the `jsonschema` crate with format checks on, so `email`, `uri`, `date-time` and the other formats are enforced. The draft comes from the schema's own `$schema` and defaults to 2020-12; draft 4, 6, 7 and 2019-09 schemas work too. YAML files with several documents are checked document by document, and JSONC and JSON5 comments and trailing commas are accepted.",
+        "Formats such as `email`, `uri` and `date-time` are checked too. The draft comes from the schema's own `$schema` and defaults to 2020-12; draft 4, 6, 7 and 2019-09 schemas work too. YAML files with several documents are checked document by document, and JSONC and JSON5 comments and trailing commas are accepted.",
         "Remote schemas, and every `$ref` they reach, are downloaded once and cached under `.rasp/cache/schemas` in the project. Later runs read the cache. `--refresh` downloads them again, and `--offline` never touches the network.",
       ],
     },
@@ -213,7 +213,7 @@ const guide: CommandGuide = {
     {
       title: "What it replaces",
       blocks: [
-        "`rasp schema validate` does the job of a JSON Schema CLI such as ajv-cli or check-jsonschema, for JSON, YAML and TOML in one run, with SchemaStore lookups and Zod-style rules on top. There is no parity suite against another validator. The engine is the Rust `jsonschema` crate.",
+        "`rasp schema validate` does the job of ajv-cli or check-jsonschema, for JSON, YAML and TOML in one run. It can also find schemas in SchemaStore and check rules you write in `rasp.toml`.",
       ],
     },
     {

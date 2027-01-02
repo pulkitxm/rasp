@@ -7,15 +7,15 @@ const guide: CommandGuide = {
     {
       title: "How it works",
       blocks: [
-        "rasp loads `rasp.toml` from the project root, the same way `rasp run` does, and prints two sorted lists. Pipelines show the tasks they list. Tasks show their `description`, or their command when they have none. The built-in steps are always listed, so the command works in a project with no configuration at all.",
-        "`ci` appears as a pipeline even when you have not defined it, because `rasp run` falls back to the built-in `ci` pipeline of `check`, `fmt` and `lint`. If you define a task named `ci`, the built-in pipeline disappears from the list.",
-        "`rasp tasks` takes no options and never runs a task.",
+        "rasp reads the same `rasp.toml` as [rasp run](/docs/commands/run/) and prints two lists. A pipeline shows its tasks. A task shows its `description`, or its command when it has none. The built-in steps are always listed, so the command also works without a `rasp.toml`.",
+        "The pipeline `ci` is always there too: until you write your own, it runs `check`, `fmt` and `lint`. If you write a task named `ci`, the built-in pipeline is gone from the list.",
+        "`rasp tasks` has no options and never runs a task.",
       ],
     },
     {
       title: "Output",
       blocks: [
-        "With the configuration from the [pipelines guide](/docs/pipelines/), the output looks like this:",
+        "For a project that builds, tests and spell checks:",
         {
           code: "pipelines\n  ci               check, fmt, typos, test\n  release          test\ntasks\n  audit            rasp audit web\n  build            Bundle the app\n  check            rasp check\n  env              rasp env check\n  fmt              rasp fmt --check\n  lint             rasp lint\n  loc              rasp loc\n  schema           rasp schema validate\n  spell            rasp spell\n  test             npm test\n  typos            rasp spell src\nListed 11 tasks and 2 pipelines in 2ms",
         },

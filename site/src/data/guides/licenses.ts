@@ -9,13 +9,13 @@ Permission is hereby granted, free of charge, to any person obtaining a copy`;
 
 const guide: CommandGuide = {
   group: "Setup",
-  lead: "`rasp licenses` prints the license of rasp and every license, copyright notice and acknowledgement of the third-party code and data inside the binary. The text travels with the binary, so it is there however rasp was installed.",
+  lead: "rasp is free software and contains code from other projects. `rasp licenses` prints the license of rasp and the licenses and copyright notices of all that code. You need it when your company asks what is inside, or when you pass the binary on.",
   sections: [
     {
       title: "How it works",
       blocks: [
-        "The command prints the file `LICENSE` and then the file `THIRD-PARTY-LICENSES.txt` of the release the binary was built from. Every release archive and package carries the same two files. It reads no project and no configuration, and needs no network.",
-        "A summary of the same information, with every project and crate and its license, is on the [Licenses](/docs/licenses/) page.",
+        "The text is inside the binary, so the command needs no network, no project and no configuration. It prints the file `LICENSE` and then the file `THIRD-PARTY-LICENSES.txt`. Every release archive and package has the same two files.",
+        "The page [Licenses](/docs/licenses/) lists every project and its license in short.",
       ],
     },
     {

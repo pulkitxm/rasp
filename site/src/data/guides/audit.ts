@@ -2,20 +2,20 @@ import type { CommandGuide } from "../commands";
 
 const guide: CommandGuide = {
   group: "Translations and audits",
-  lead: "`rasp audit web` gives a Lighthouse report for every page of a site, with no list of pages to maintain. It finds the pages through the sitemap or in the build folder, runs real Lighthouse on mobile and desktop, takes the median of several runs, groups the problems by cause, and fails when a budget is missed or a number regresses against a saved baseline. An offline static audit of the HTML and assets runs alongside it and needs no browser.",
+  lead: "`rasp audit web` tests every page of a website: is it fast, can everybody use it, can search engines read it? It finds the pages by itself, runs the real Lighthouse on each one, and groups the problems by cause. It fails when a page misses a limit that you set or gets worse than before. The [web audits guide](/docs/audit/) starts from zero.",
   sections: [
     {
       title: "How it works",
       blocks: [
+        "Give it the folder with your built site, or a web address:",
+        { lang: "bash", code: "rasp audit web dist" },
         {
           steps: [
-            "rasp picks the targets: the URLs or folder you pass, or `urls` and `dir` under `[audit.web]`. A folder is served on `127.0.0.1` on a free port. Paths resolve to the file, to `index.html` in a folder or to the same name with `.html`, and a missing page gets `404.html` when it exists.",
-            "It finds the pages: the sitemap of the folder, or its HTML files when it has none. A URL is one page, or every page of its sitemap with `--sitemap`. Then it applies `include`, `exclude`, `sample` and `--shard`, and the report says what was left out.",
-            "The static pass reads every HTML file and asset in the folder, or the HTML of each URL, and reports problems with file and line.",
-            "Unless you pass `--static-only`, rasp prepares Chrome and Lighthouse, then runs Lighthouse for every page and form factor, `runs` times each. Pages of a folder whose files did not change since the last run keep their result. A run that crashes or takes too long is tried once more; if it fails again, the page is reported as failed and the others go on.",
-            "For each page and form factor it keeps the median of every score, metric and resource total, then checks the medians against `[audit.web.budgets]` and, when a baseline exists, against the baseline.",
-            "A page whose performance score, LCP, TBT, FCP, CLS or Speed Index fails there is measured once more, with `runs` more Lighthouse runs. The median of all runs counts, and the report shows both measurements. Values that do not depend on how busy the machine is, such as SEO or the size of files, are not measured again. For a page of a folder, a failure that was measured twice is kept like any other result while the page is unchanged.",
-            "It joins the problems of all pages, so one template mistake is one line with the number of pages it affects and the points it costs. It prints the report, writes report files when asked, appends a markdown summary to the GitHub job summary when `GITHUB_STEP_SUMMARY` is set, and exits `1` if anything failed.",
+            "rasp looks for the pages: in the sitemap of the folder, or all HTML files when there is none. A URL is one page, or every page of its sitemap with `--sitemap`.",
+            "The static audit reads the HTML and the files, and reports problems with file and line. With `--static-only` rasp stops after this and needs no browser.",
+            "rasp serves the folder on `127.0.0.1` and runs Lighthouse for every page, as a phone and as a desktop computer, three times each. The middle value counts. A page that has not changed since the last run keeps its result.",
+            "It compares the results with your [budgets](/docs/audit/#configuration-reference) and with a saved baseline. A page that fails on a time is [measured again](/docs/audit/#measured-again) first, because a busy machine can be the reason.",
+            "It prints the report. A mistake in a template is one line, with the number of pages it is on and the points it costs. Inside GitHub Actions the report is also in the job summary.",
           ],
         },
         { h3: "Chrome and Lighthouse" },
@@ -27,13 +27,13 @@ const guide: CommandGuide = {
       blocks: [
         {
           list: [
-            "In CI after the site builds, so a pull request cannot slow the home page or drop the accessibility score without anyone noticing.",
-            "Locally with `--static-only` while you work, for instant feedback on alt text, titles, viewport and asset sizes without a browser.",
+            "In CI after the build, so that a pull request cannot make a page slower without anybody noticing.",
+            "On your machine with `--static-only` while you work, to see missing titles, image descriptions and large files at once.",
             "Once a week against production, to catch what changed without a deploy.",
             "Against a preview deployment URL, when the numbers depend on the real CDN and server.",
           ],
         },
-        "Lighthouse numbers are lab numbers on the machine that runs them. They are good for catching regressions on the same runner, not for predicting what real users see. For field data, use real user monitoring.",
+        "The numbers come from the machine that runs the audit. They show whether a page got better or worse on that machine. They do not say what your real visitors see.",
       ],
     },
     {
@@ -136,7 +136,7 @@ const guide: CommandGuide = {
           options: [
             {
               flag: "--fix",
-              text: "Fix what the audit finds in the files the pages are built from, build and audit again, and undo a fix that does not help. See [fix the findings](/docs/audit/#fix).",
+              text: "Fix what the audit finds in the files the pages are built from, build and audit again, and undo a fix that does not help. The guide says [what counts as fixed](/docs/audit/#fix).",
             },
             {
               flag: "--dry-run",
@@ -191,7 +191,7 @@ const guide: CommandGuide = {
     {
       title: "Joining shards",
       blocks: [
-        "`rasp audit merge <REPORT|DIR>...` reads the `report.json` files that `--shard` runs wrote with `--report-dir`, joins them, and checks the budgets of groups and the whole site. It takes the same `--baseline`, `--update-baseline`, `--format`, `--report-dir`, `--post` and `--config` options. It exits `2` when a shard is missing or the reports come from different runs. The [guide](/docs/audit/#shards) has a workflow with a matrix.",
+        "`rasp audit merge <REPORT|DIR>...` reads the `report.json` files that `--shard` runs wrote with `--report-dir`, joins them, and checks the budgets of groups and the whole site. It takes the same `--baseline`, `--update-baseline`, `--format`, `--report-dir`, `--post` and `--config` options. It exits `2` when a shard is missing or the reports come from different runs. The guide has [a workflow with shards](/docs/audit/#shards).",
       ],
     },
     {
@@ -313,7 +313,7 @@ const guide: CommandGuide = {
     {
       title: "What it replaces",
       blocks: [
-        "`rasp audit web` replaces a Lighthouse CI setup (the `lhci` CLI with a list of URLs, a budgets file and a static server) for the common case of gating a build. It runs the real Lighthouse 13.9.0, so the scores are Lighthouse's own. It does not upload results to a server; the baseline is a JSON file you commit.",
+        "`rasp audit web` replaces Lighthouse CI, its list of URLs, its budgets file and the server it needs. The scores are those of Lighthouse 13.9.0 itself. Results are not sent to a server: the baseline is a JSON file that you commit.",
       ],
     },
     {

@@ -2,12 +2,12 @@ import type { CommandGuide } from "../commands";
 
 const guide: CommandGuide = {
   group: "Validate",
-  lead: "`rasp env check` validates your `.env` files against a typed schema, reports required variables that are missing, and keeps `.env.example` in sync with what the project really uses. It never prints a value from an env file, so its output is safe to show in CI logs.",
+  lead: "`rasp env check` looks for mistakes in your `.env` files: a variable that is missing, a port that is not a number, a name nobody knows. You describe the variables in `rasp.toml`. It also checks that `.env.example` lists the same ones. It never prints a value, so its output is safe in the log of a CI.",
   sections: [
     {
       title: "How it works",
       blocks: [
-        "`rasp env check` runs in four steps:",
+        "The [env validation guide](/docs/env/) shows it on an example. `rasp env check` does four things:",
         {
           numbered: [
             "It finds the project root: the directory of the nearest `rasp.toml`, or the git root when there is none.",
@@ -25,9 +25,9 @@ const guide: CommandGuide = {
       blocks: [
         {
           list: [
-            "In CI, to fail a build when a deploy would start with a missing or malformed variable.",
+            "In CI, to stop before a release with a missing or wrong variable.",
             "In a pre-commit hook, to catch a typo in `.env.example` or a real secret pasted into it.",
-            "With `--process`, at the start of a CI job or a container, to check the variables the platform injected.",
+            "With `--process`, at the start of a CI job or a container, to check the variables it got.",
           ],
         },
         "It checks values that live in env files or the process environment. It does not load variables into your app, and it does not scan your code for `process.env` reads.",
@@ -217,7 +217,7 @@ const guide: CommandGuide = {
     {
       title: "What it replaces",
       blocks: [
-        "`rasp env check` covers what teams usually put together from an env linter, a schema library that validates `process.env` at startup, and a script that diffs `.env.example`. It does this before the app starts and without a language runtime. There is no parity suite against another tool, because there is no single tool it ports.",
+        "`rasp env check` replaces three things: a linter for env files, a library that checks `process.env` when the program starts, and a script that compares `.env.example`. It runs before the program starts and works for every language.",
       ],
     },
     {
