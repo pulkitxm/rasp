@@ -1,4 +1,4 @@
-Can 0.1.11 go out? Yes, by everything I could try, for the frozen code at 3f8dd1408 with my two patches for the time (`release-0.1.11`, 386890c339fd782d95271254183d332186ed7d52), if the full run of CI is green and with point 19 in the notes: react-native itself, whose settings name `/tmp`, is never cached. Tried was 604da5e5 with the same patches; the frozen state is being built.
+Can 0.1.11 go out? Yes, for 46b0a7727f (`release-0.1.11`, 17:33 IST), once its two places for clippy are repaired (`patches/clippy-on-the-frozen-release.patch`) and the full run of CI is green. Nothing that I tried loses code there, and cached tasks are far more often right than in 0.1.10. Known and worth a line in the notes: react-native itself is never cached (point 19), and first runs of very large workspaces are slower (point 41).
 
 # A stranger tries 0.1.11 (R11)
 
@@ -52,6 +52,17 @@ That is 20 to 25 ms more for each task of a first run, beside tasks that take se
 42. The long line of point 33: with 604da5e5 4.0 s and 100 MB (0.1.10: 0.1 s and 26 MB). No longer endless; a page of this kind is rare.
 
 clippy at 604da5e5 is red in four places (my patches add none). The second clippy job of CI stops at crates/rasp-oxc-linter/src/loader/partial_loader/mod.rs:219, `to_ascii_lowercase` is a disallowed method there (use cow_to_ascii_lowercase). Three are in src/fmt/biome/kept.rs: line 189 `line_after` (similar_names), line 177 unsequenced read of `at` in the condition of the loop (mixed_read_write_in_expression), line 241 `wanted: Vec<Comment>` is not consumed (needless_pass_by_value).
+
+## The frozen code, built and tried (12:05 UTC)
+
+Program of 64de31d2 (the same code as 3f8dd1408) with the two patches for the time, as in 46b0a772, and the patch for point 38 on top:
+
+- `rasp plan`: tidy Nx 200 / 500 libraries 0.41 / 1.66 s, tangled 200 libraries 2.5 s, Cargo 500 / 1,000 crates 0.38 / 0.62 s.
+- Points 8, 9 and 32: `debugger` is reported in all 3 files tried.
+- 10 tries of four hook runs at once with unstaged edits: no edit lost.
+- 132 real packages: 130 cached in the second run, the other two are react-native (`/tmp`, point 19) and react-native-skia.
+- Formatter: 6,194 files of the public corpus (every 15th, all languages) come out exactly as with 0.1.10, and a second run changes nothing.
+- Point 38: `patches/nothing-removed-with-half-read-knip-settings.patch`, **not in the release**. Its 2 new tests fail on the frozen code and pass with it, all other tests of tests/deadcode_*.rs pass too. With a spread, a call, an import or a `push` in knip.ts, `--fix` names the setting, removes nothing and ends with exit code 2. Take it into 0.1.11 or the next one; without it the notes should warn.
 
 ## 604da5e5 with the three patches (built by me, 11:51 UTC)
 
