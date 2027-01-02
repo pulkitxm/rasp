@@ -188,6 +188,12 @@ fn reports_python_dependency_issues() {
 #[test]
 fn reports_and_fixes_unused_rust_dependencies() {
     let dir = fixture("rust-basic");
+    for name in ["serde", "tempfile"] {
+        let folder = dir.path().join("vendor").join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        let text = format!("[package]\nname = \"{name}\"\n");
+        std::fs::write(folder.join("Cargo.toml"), text).unwrap();
+    }
     let out = run(
         &rasp(),
         &["deadcode", "--lang", "rust", "--reporter", "compact"],

@@ -796,6 +796,18 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
     if let Some(unused) = unused_crates {
         let removed = rust::fix(&unused, &crates, &cwd, &mut unsaved)?;
         writeln!(err, "rasp deadcode: removed {removed} Rust dependencies")?;
+        let guesses = unused.iter().filter(|finding| finding.is_guess).count();
+        if guesses > 0 {
+            let noun = if guesses == 1 {
+                "dependency"
+            } else {
+                "dependencies"
+            };
+            writeln!(
+                err,
+                "rasp deadcode: kept {guesses} Rust {noun} because rasp cannot look up the names of their libraries; run `cargo fetch` and run again, or check them by hand"
+            )?;
+        }
     }
     if !left.is_empty() {
         unsaved.push(format!("cannot remove {}", left.join(", ")));

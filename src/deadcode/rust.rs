@@ -15,6 +15,81 @@ struct Dependency {
     section: String,
     target: Option<String>,
     line: usize,
+    place: Place,
+}
+
+#[derive(Debug, Clone)]
+enum Place {
+    Renamed,
+    Folder(PathBuf),
+    Repository,
+    Registry,
+}
+
+fn place(key: &str, spec: &toml::Value, dir: &Path, root: (&Path, &toml::Table)) -> Place {
+    let has = |name: &str| spec.get(name).is_some();
+    if spec.get("workspace").and_then(toml::Value::as_bool) == Some(true) {
+        let shared = root.1.get("workspace").and_then(|w| w.get("dependencies"));
+        let spec = shared.and_then(|shared| shared.get(key));
+        return spec.map_or(Place::Registry, |spec| {
+            place(key, spec, root.0, (root.0, &toml::Table::new()))
+        });
+    }
+    if has("package") {
+        return Place::Renamed;
+    }
+    if let Some(path) = spec.get("path").and_then(toml::Value::as_str) {
+        return Place::Folder(dir.join(path));
+    }
+    if has("git") {
+        Place::Repository
+    } else {
+        Place::Registry
+    }
+}
+
+fn name_in(folder: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(folder.join("Cargo.toml")).ok()?;
+    let doc = text.parse::<toml::Table>().ok()?;
+    let name = |table: &str| doc.get(table)?.get("name")?.as_str().map(lib_name);
+    name("lib").or_else(|| name("package"))
+}
+
+fn downloaded(root: &Path) -> Vec<PathBuf> {
+    let listed = |folder: &Path| -> Vec<PathBuf> {
+        let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+        entries.map(|entry| entry.path()).collect()
+    };
+    let home = std::env::var_os("CARGO_HOME").map(PathBuf::from);
+    let home = home.or_else(|| std::env::home_dir().map(|home| home.join(".cargo")));
+    let indexes = home.map_or_default(|home| listed(&home.join("registry/src")));
+    indexes
+        .iter()
+        .flat_map(|index| listed(index))
+        .chain(listed(&root.join("vendor")))
+        .collect()
+}
+
+fn is_version_of(package: &str, folder: &Path) -> bool {
+    let name = folder.file_name().unwrap_or_default().to_string_lossy();
+    name.strip_prefix(package).is_some_and(|rest| {
+        let version = rest.strip_prefix('-');
+        rest.is_empty()
+            || version.is_some_and(|version| version.starts_with(|c: char| c.is_ascii_digit()))
+    })
+}
+
+fn library_names(dependency: &Dependency, crates: &[PathBuf]) -> BTreeSet<String> {
+    match &dependency.place {
+        Place::Renamed => BTreeSet::from([lib_name(&dependency.key)]),
+        Place::Folder(folder) => name_in(folder).into_iter().collect(),
+        Place::Repository => BTreeSet::new(),
+        Place::Registry => crates
+            .iter()
+            .filter(|folder| is_version_of(&dependency.key, folder))
+            .filter_map(|folder| name_in(folder))
+            .collect(),
+    }
 }
 
 pub(crate) fn manifest_root(start: &Path) -> Option<PathBuf> {
@@ -123,13 +198,14 @@ fn line_of(text: &str, section_header: &str, key: &str) -> usize {
     1
 }
 
-fn dependencies(manifest: &Path, text: &str) -> Vec<Dependency> {
+fn dependencies(manifest: &Path, text: &str, root: (&Path, &toml::Table)) -> Vec<Dependency> {
     let Some(doc) = crate::skipped::parsed(manifest, text, text.parse::<toml::Table>()) else {
         return Vec::new();
     };
+    let dir = manifest.parent().unwrap_or(manifest);
     let mut out = Vec::new();
     let mut push = |table: &toml::Table, section: &str, target: Option<&str>| {
-        for key in table.keys() {
+        for (key, spec) in table {
             let header = target.map_or_else(
                 || format!("[{section}]"),
                 |t| format!("[target.{t}.{section}]"),
@@ -139,6 +215,7 @@ fn dependencies(manifest: &Path, text: &str) -> Vec<Dependency> {
                 section: section.to_owned(),
                 target: target.map(str::to_owned),
                 line: line_of(text, &header, key),
+                place: place(key, spec, dir, root),
             });
         }
     };
@@ -283,20 +360,50 @@ fn path_use(names: &str) -> String {
     format!(r"(?:^|[^A-Za-z0-9_:$]|(?:^|[^A-Za-z0-9_>:]|->):: *)({names})\s*(?:::|(?-u:\b)as\s)")
 }
 
+fn used_in<'c>(code: &'c str, names: &str) -> Result<BTreeSet<&'c str>> {
+    let path_use = Regex::new(&path_use(names))?;
+    let string_use = Regex::new(&format!(r#"=\s*"({names})""#))?;
+    let item_use = Regex::new(&format!(
+        r"\b(?:use|crate){GAP}+(?:::{GAP}*)?(?:r#)?({names})\b"
+    ))?;
+    let mut used = BTreeSet::new();
+    for regex in [&path_use, &item_use, &string_use] {
+        for capture in regex.captures_iter(code) {
+            if let Some(m) = capture.get(1) {
+                _ = used.insert(m.as_str());
+            }
+        }
+    }
+    Ok(used)
+}
+
+fn any_of<'n>(names: impl Iterator<Item = &'n String>) -> String {
+    let names: Vec<String> = names.map(|name| regex::escape(name)).collect();
+    names.join("|")
+}
+
+fn written_out_by(name: &str) -> Option<&str> {
+    ["_derive", "_derives", "_macro", "_macros"]
+        .iter()
+        .find_map(|ending| name.strip_suffix(ending))
+}
+
 pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Vec<Finding>> {
     let Some(root) = manifest_root(start) else {
         return Ok(Vec::new());
     };
     let root_text = crate::skipped::text(&root.join("Cargo.toml")).unwrap_or_default();
     let workspace_ignored = ignored(&root_text);
+    let root_doc = root_text.parse::<toml::Table>().unwrap_or_default();
     let packages = members(&root);
+    let mut crates: Option<Vec<PathBuf>> = None;
     let mut findings = Vec::new();
     for dir in &packages {
         let manifest = dir.join("Cargo.toml");
         let Some(text) = crate::skipped::text(&manifest) else {
             continue;
         };
-        let deps = dependencies(&manifest, &text);
+        let deps = dependencies(&manifest, &text, (&root, &root_doc));
         if deps.is_empty() {
             continue;
         }
@@ -306,25 +413,15 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Vec<Finding>> {
             .iter()
             .map(|d| (d.key.clone(), lib_name(&d.key)))
             .collect();
-        let alternation = idents
+        let mut used = used_in(&code, &any_of(idents.values()))?;
+        let grouped = grouped_uses(&code);
+        used.extend(&grouped);
+        let written_out: Vec<&str> = idents
             .values()
-            .map(|i| regex::escape(i))
-            .collect::<Vec<_>>()
-            .join("|");
-        let path_use = Regex::new(&path_use(&alternation))?;
-        let string_use = Regex::new(&format!(r#"=\s*"({alternation})""#))?;
-        let item_use = Regex::new(&format!(
-            r"\b(?:use|crate){GAP}+(?:::{GAP}*)?(?:r#)?({alternation})\b"
-        ))?;
-        let mut used: BTreeSet<&str> = BTreeSet::new();
-        for regex in [&path_use, &item_use, &string_use] {
-            for capture in regex.captures_iter(&code) {
-                if let Some(m) = capture.get(1) {
-                    _ = used.insert(m.as_str());
-                }
-            }
-        }
-        used.extend(grouped_uses(&code));
+            .filter(|ident| used.contains(ident.as_str()))
+            .filter_map(|ident| written_out_by(ident))
+            .collect();
+        used.extend(written_out);
         let features = named_by_features(&text);
         let rel = manifest
             .strip_prefix(cwd)
@@ -344,6 +441,24 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Vec<Finding>> {
             if !reported.insert((dep.key.clone(), dep.section.clone(), dep.target.clone())) {
                 continue;
             }
+            let crates = match dep.place {
+                Place::Registry => crates.get_or_insert_with(|| downloaded(&root)).as_slice(),
+                _ => &[],
+            };
+            let names = library_names(dep, crates);
+            let others: Vec<&String> = names.iter().filter(|name| *name != ident).collect();
+            if !others.is_empty() {
+                let is_grouped = others.iter().any(|name| grouped.contains(name.as_str()));
+                if is_grouped || !used_in(&code, &any_of(others.into_iter()))?.is_empty() {
+                    continue;
+                }
+            }
+            let is_guess = names.is_empty();
+            let doubt = match dep.place {
+                _ if !is_guess => "",
+                Place::Registry => " (a guess, its crate is not downloaded)",
+                _ => " (a guess, the name of its library is not known)",
+            };
             let section = dep.target.as_ref().map_or_else(
                 || dep.section.clone(),
                 |t| format!("target.{t}.{}", dep.section),
@@ -357,8 +472,9 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Vec<Finding>> {
                 code: "unused-dependency".to_owned(),
                 kind: dep.section.clone(),
                 name: dep.key.clone(),
-                message: format!("unused dependency '{}' in [{section}]", dep.key),
+                message: format!("unused dependency '{}' in [{section}]{doubt}", dep.key),
                 confidence: None,
+                is_guess,
             });
         }
     }
@@ -372,7 +488,7 @@ pub(crate) fn fix(
     unsaved: &mut Vec<String>,
 ) -> Result<usize> {
     let mut by_file: BTreeMap<&str, Vec<&Finding>> = BTreeMap::new();
-    for finding in findings {
+    for finding in findings.iter().filter(|finding| !finding.is_guess) {
         by_file
             .entry(finding.file.as_str())
             .or_default()
@@ -389,12 +505,8 @@ pub(crate) fn fix(
         }
         let mut doc: toml_edit::DocumentMut = text.parse()?;
         for finding in list {
-            let section = finding
-                .message
-                .rsplit('[')
-                .next()
-                .unwrap_or("")
-                .trim_end_matches(']');
+            let section = finding.message.rsplit('[').next().unwrap_or("");
+            let section = section.split(']').next().unwrap_or("");
             let mut item: Option<&mut toml_edit::Item> = Some(doc.as_item_mut());
             for part in split_section(section) {
                 item = item.and_then(|i| i.get_mut(part.as_str()));
