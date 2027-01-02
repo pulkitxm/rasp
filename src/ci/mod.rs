@@ -158,7 +158,11 @@ fn chosen(loaded: &Loaded, jobs: &[String]) -> Result<Vec<String>> {
         let tasks = &loaded.config.tasks;
         let from_source =
             |source: &String| source.split_once('#').is_some_and(|(_, name)| name == job);
-        let is_own = tasks.get(job).is_some_and(|task| task.source.is_none());
+        let is_a_step = Step::from_name(job).is_some();
+        let in_pipeline = pipeline::pipeline_tasks(&loaded.config, DEFAULT_PIPELINE).contains(job);
+        let is_own = tasks
+            .get(job)
+            .map_or(is_a_step && in_pipeline, |task| task.source.is_none());
         let found: Vec<String> = if is_own {
             vec![job.clone()]
         } else {
@@ -170,10 +174,7 @@ fn chosen(loaded: &Loaded, jobs: &[String]) -> Result<Vec<String>> {
                 .map(|(name, _)| name.clone())
                 .collect()
         };
-        let is_a_step = Step::from_name(job).is_some();
-        let is_listed =
-            is_a_step || pipeline::pipeline_tasks(&loaded.config, DEFAULT_PIPELINE).contains(job);
-        if found.is_empty() && !is_listed {
+        if found.is_empty() && !is_a_step && !in_pipeline {
             let mut known = pipeline::pipeline_tasks(&loaded.config, DEFAULT_PIPELINE);
             for (name, task) in tasks {
                 if task.source.is_some() && !task.setup && !known.contains(name) {

@@ -813,6 +813,24 @@ fn a_built_in_step_can_be_picked_as_a_job() {
 }
 
 #[test]
+fn a_built_in_step_goes_before_a_hosted_job_of_the_same_name() {
+    let dir = shop();
+    let root = dir.path();
+    write(root, "bad.json", "{ \"a\": 1, \"a\": 2 }\n");
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.ci-check]\nrun = \"true\"\nsource = \".github/workflows/ci.yml#check\"\n\n[pipelines.ci]\ntasks = [\"check\", \"ci-check\"]\n",
+    );
+    let shown = exits(root, &["ci"], 1);
+    assert!(shown.contains("rasp ci --job check"), "{shown}");
+    let shown = exits(root, &["ci", "--job", "check"], 1);
+    assert!(!shown.contains("ci-check"), "{shown}");
+    let shown = exits(root, &["ci", "--job", "ci-check"], 0);
+    assert!(shown.contains("ci-check: 1 passed"), "{shown}");
+}
+
+#[test]
 fn a_run_inside_a_run_that_ends_is_fine() {
     let dir = repo();
     let root = dir.path();
