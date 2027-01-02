@@ -930,7 +930,8 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     <code>XDG_STATE_HOME</code>, on Windows below <code>%LOCALAPPDATA%</code>),
     so nobody can find a password by trying words on a cache that CI uploaded.
     Above 3,000 files in one list rasp keeps one digest per folder, and then
-    names the folder.
+    names the folder. Once a day rasp removes what belongs to tasks that are not
+    in <code>rasp.toml</code> any more.
   </p>
   <p>
     On a machine with another key, such as a fresh CI runner that restored the

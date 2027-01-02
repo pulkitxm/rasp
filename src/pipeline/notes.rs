@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use etcetera::BaseStrategy as _;
 use serde::{Deserialize, Serialize};
@@ -15,7 +15,11 @@ use super::graph::Node;
 const FOLDER: &str = "last-runs";
 const LISTS: &str = "last-lists";
 const KEY: &str = "last-runs.key";
+const TIDIED: &str = ".tidied";
+const TIDY_EVERY: Duration = Duration::from_hours(24);
+const KEEP_NEW: Duration = Duration::from_hours(1);
 const MOST: usize = 3000;
+const SPARE_LISTS: usize = 64;
 pub(super) const INSIDE: char = '\t';
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -778,6 +782,57 @@ impl Store {
             }
         }
     }
+
+    pub(super) fn tidy(&self, root: &Path, knows: impl Fn(&str) -> bool) {
+        if self.cannot_write.get().is_some() || self.seen(|seen| seen.written.is_empty()) {
+            return;
+        }
+        let dir = self.dir.join(LISTS);
+        let stamp = dir.join(TIDIED);
+        let count = std::fs::read_dir(&dir).map_or(0, Iterator::count);
+        let usual = std::fs::read_to_string(&stamp).ok();
+        let usual: Option<usize> = usual.and_then(|text| text.trim().parse().ok());
+        let is_due = crate::cache::older_than(&stamp, TIDY_EVERY);
+        let is_fine = usual.is_some_and(|usual| count / 2 <= usual.saturating_add(SPARE_LISTS));
+        if is_fine && !is_due {
+            return;
+        }
+        let mut used = BTreeSet::new();
+        for path in files_in(&self.dir.join(FOLDER)) {
+            let last = read_last(&path);
+            let is_there = last
+                .as_ref()
+                .is_some_and(|last| knows(&last.task) && root.join(&last.folder).is_dir());
+            if !is_there && crate::cache::older_than(&path, KEEP_NEW) {
+                drop(std::fs::remove_file(&path));
+                continue;
+            }
+            let lists = last.into_iter().flat_map(|last| last.lists);
+            used.extend(lists.flat_map(|(_, lists)| lists.into_values()));
+        }
+        let mut kept = 0;
+        for path in files_in(&dir) {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            if !used.contains(&*name) && crate::cache::older_than(&path, KEEP_NEW) {
+                drop(std::fs::remove_file(&path));
+            } else {
+                kept += 1;
+            }
+        }
+        drop(crate::cache::write_shared(
+            &dir,
+            &stamp,
+            kept.to_string().as_bytes(),
+        ));
+    }
+}
+
+fn files_in(dir: &Path) -> Vec<PathBuf> {
+    let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    entries
+        .map(|entry| entry.path())
+        .filter(|path| !path.ends_with(TIDIED))
+        .collect()
 }
 
 fn read_last(path: &Path) -> Option<LastRun> {
@@ -830,10 +885,11 @@ pub(super) fn inside_the_task(task: &str) -> String {
 mod tests {
     use std::path::Path;
     use std::sync::Arc;
+    use std::time::{Duration, SystemTime};
 
     use super::{
-        Cache, Change, Digests, End, FOLDER, INSIDE, LISTS, Listed, MOST, Node, Notes, Part, Seal,
-        Source, Store, Want, below, digest_of_a_file,
+        Cache, Change, Digests, End, FOLDER, INSIDE, LISTS, Listed, MOST, Node, Notes, Part,
+        SPARE_LISTS, Seal, Source, Store, TIDIED, Want, below, digest_of_a_file, files_in,
     };
 
     fn many(count: usize) -> Vec<(String, String)> {
@@ -966,6 +1022,43 @@ mod tests {
         ] {
             assert_eq!(below(root, folder, name), Path::new(path));
         }
+    }
+
+    #[test]
+    fn a_list_is_kept_once_and_goes_with_its_last_user() {
+        let root = tempfile::tempdir().unwrap();
+        let cache = Cache::new(root.path());
+        let keep = |id: &str, count: usize| {
+            let store = Store::sealed_with(&cache, "k");
+            let notes = notes(&store, &many(count));
+            store.keep(&node(id), ".".to_owned(), "a", End::Kept, &notes);
+            store
+        };
+        let lists = || files_in(&cache.dir.join(LISTS)).len();
+        let tasks = || files_in(&cache.dir.join(FOLDER)).len();
+        drop(keep("tea", 3));
+        drop(keep("milk", 3));
+        assert_eq!((tasks(), lists()), (2, 1));
+        for count in 4..=SPARE_LISTS {
+            drop(keep("milk", count));
+        }
+        let long_ago = SystemTime::now() - Duration::from_hours(48);
+        let age = |folder: &str| {
+            for path in files_in(&cache.dir.join(folder)) {
+                let file = std::fs::File::options().write(true).open(path).unwrap();
+                file.set_modified(long_ago).unwrap();
+            }
+        };
+        age(FOLDER);
+        age(LISTS);
+        let store = keep("cup", 2);
+        store.tidy(root.path(), |task| task != "tea");
+        assert_eq!((tasks(), lists()), (2, 2), "tea and its lists are gone");
+        let stamp = cache.dir.join(LISTS).join(TIDIED);
+        assert_eq!(std::fs::read_to_string(&stamp).unwrap(), "2");
+        age(FOLDER);
+        store.tidy(root.path(), |_| false);
+        assert_eq!(tasks(), 2, "once a day is enough");
     }
 
     #[test]
