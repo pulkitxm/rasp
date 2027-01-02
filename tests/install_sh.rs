@@ -263,14 +263,15 @@ fn install_from_a_server(broken: &str, how: Answer) -> (bool, String) {
 fn a_broken_download_ends_with_its_reason_and_keeps_the_old_rasp() {
     let archive = asset();
     let missing = "rasp: could not download https://github.com/";
+    let unlisted = "/SHA256SUMS has no checksum for ";
     let mismatch = "rasp: checksum mismatch for ";
     std::thread::scope(|scope| {
         for (how, for_sums, for_archive) in [
             (Answer::NotFound, missing, missing),
-            (Answer::Page, mismatch, mismatch),
-            (Answer::Empty, mismatch, mismatch),
+            (Answer::Page, unlisted, mismatch),
+            (Answer::Empty, unlisted, mismatch),
             (Answer::Cut, missing, missing),
-            (Answer::CutWithoutLength, mismatch, mismatch),
+            (Answer::CutWithoutLength, unlisted, mismatch),
             (Answer::Stalled, missing, missing),
             (Answer::Silent, missing, missing),
         ] {
