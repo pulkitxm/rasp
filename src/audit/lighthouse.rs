@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use super::config::{CATEGORIES, FormFactor};
 use super::live::{Headers, another_page, another_query, sent_to};
-use super::problem::{Audits, Problem, problems};
+use super::problem::{Audits, Problem, problems, unscored};
 use super::runtime::Runtime;
 use super::static_audit::printable;
 use super::worker::Worker;
@@ -68,6 +68,7 @@ pub(crate) struct Run {
     pub(crate) moved: Option<String>,
     pub(crate) warnings: Vec<String>,
     pub(crate) problems: Vec<Problem>,
+    pub(crate) unscored: BTreeMap<String, String>,
     pub(crate) audits: Audits,
     pub(crate) requested: BTreeSet<String>,
     pub(crate) served: BTreeSet<String>,
@@ -398,6 +399,7 @@ pub(crate) fn parse_report(report: &Value) -> Result<Run> {
     let origin = origin(["finalDisplayedUrl", "finalUrl"]);
     let (problems, audits) = problems(report, &origin);
     Ok(Run {
+        unscored: unscored(report),
         problems,
         audits,
         requested: requested(report, &asked, |_| true),
@@ -455,6 +457,7 @@ impl Run {
         let hide = |text: &mut String| *text = headers.redact(text);
         self.warnings.iter_mut().for_each(hide);
         self.moved.iter_mut().for_each(hide);
+        self.unscored.values_mut().for_each(hide);
         for place in self.problems.iter_mut().flat_map(|p| &mut p.places) {
             [
                 &mut place.element,

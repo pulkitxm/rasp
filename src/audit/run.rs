@@ -106,6 +106,9 @@ fn measure(
     let mut retried = Vec::new();
     while runs.len() < settings.runs {
         match lighthouse::run_once(worker, &settings.lighthouse, &job.url, job.form_factor) {
+            Ok(run) if retried.is_empty() && !run.unscored.is_empty() => {
+                retried.push(no_score(&run.unscored));
+            }
             Ok(run) => runs.push(run),
             Err(error)
                 if retried.is_empty()
@@ -122,7 +125,9 @@ fn measure(
     let mut served: BTreeSet<String> = BTreeSet::new();
     let mut elsewhere: BTreeSet<String> = BTreeSet::new();
     let moved = runs.iter().find_map(|run| run.moved.clone());
+    let mut unscored = BTreeMap::new();
     for run in &mut runs {
+        unscored.append(&mut run.unscored);
         add_new(&mut warnings, std::mem::take(&mut run.warnings));
         requested.append(&mut run.requested);
         served.append(&mut run.served);
@@ -130,6 +135,7 @@ fn measure(
     }
     let samples: Vec<Measurement> = runs.iter().map(|run| run.measurement.clone()).collect();
     let median = lighthouse::median(&samples);
+    unscored.retain(|category, _| !median.scores.contains_key(category));
     let middle = performance(&median);
     let typical = runs
         .into_iter()
@@ -178,12 +184,24 @@ fn measure(
             moved,
             warnings,
             problems: typical.problems,
+            unscored,
             hints: typical.hints,
             ..TargetResult::default()
         },
         samples,
     };
     Ok((record, retried))
+}
+
+fn no_score(unscored: &BTreeMap<String, String>) -> String {
+    unscored
+        .iter()
+        .map(|(category, why)| {
+            let name = super::budget::metric_label(category);
+            format!("Lighthouse gave no {name} score, because {why}")
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 fn add_new(known: &mut Vec<String>, more: impl IntoIterator<Item = String>) {
@@ -211,6 +229,8 @@ fn combined(first: Record, second: Record, because: Vec<String>) -> Record {
         measurements: [one.median.clone(), two.median.clone()],
     };
     add_new(&mut one.warnings, two.warnings);
+    one.unscored
+        .retain(|category, _| !median.scores.contains_key(category));
     Record {
         saved: 0,
         touched: false,
@@ -535,6 +555,10 @@ pub(crate) fn run(jobs: &[Job], settings: &Settings<'_>) -> Result<Outcome> {
         if let Some(message) = moved_away(job, settings, &result) {
             outcome.failed.push(failure(job, message));
             continue;
+        }
+        if !result.unscored.is_empty() {
+            let message = no_score(&result.unscored);
+            outcome.failed.push(failure(job, message));
         }
         outcome.audits.extend(audits);
         outcome.results.push(TargetResult {

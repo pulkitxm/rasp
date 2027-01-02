@@ -159,6 +159,7 @@ impl Report {
             hide(&mut result.url);
             result.name.iter_mut().for_each(hide);
             result.warnings.iter_mut().for_each(hide);
+            result.unscored.values_mut().for_each(hide);
         }
         for failure in &mut self.failed {
             hide(&mut failure.target);
