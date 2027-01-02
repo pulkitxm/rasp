@@ -702,7 +702,10 @@ fn a_variable_that_names_no_program_is_said() {
         .env("RASP_LIGHTHOUSE", dir.path())
         .output()
         .unwrap();
-    assert_ne!(output.status.code(), Some(0), "{}", text(&output));
+    let shown = text(&output);
+    assert_eq!(output.status.code(), Some(2), "{shown}");
+    let told = format!("CHROME_PATH is {}, which is not a file", missing.display());
+    assert!(shown.contains(&told), "{shown}");
 }
 
 #[cfg(unix)]
