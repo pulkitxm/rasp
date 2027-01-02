@@ -1301,19 +1301,25 @@ pub(crate) fn table_in<T: serde::de::DeserializeOwned>(
         .with_context(|| format!("invalid [{}]", path.join(".")))
 }
 
-pub(crate) fn preset_of(file: &Path, is_inherited: bool) -> Preset {
-    let preset = |table: toml::Table| table.get("preset")?.clone().try_into().ok();
-    let own = || {
-        let text = crate::engine::read_text(file).ok()?;
-        preset(table(&text, file).ok()?)
-    };
+fn written(file: &Path) -> Option<toml::Table> {
+    table(&crate::engine::read_text(file).ok()?, file).ok()
+}
+
+pub(crate) fn is_root(file: &Path) -> bool {
+    written(file).is_some_and(|table| table.get("root") == Some(&toml::Value::Boolean(true)))
+}
+
+pub(crate) fn names_a_preset(file: &Path) -> bool {
+    written(file).is_some_and(|table| table.contains_key("preset"))
+}
+
+pub(crate) fn preset_of(file: &Path) -> Preset {
     let above = || {
         let layers = layers(file.parent()?, named()).ok()?;
         let mut tables = layers.files.into_iter().filter_map(|(_, table)| table.ok());
-        tables.find_map(preset)
+        tables.find_map(|table| table.get("preset")?.clone().try_into().ok())
     };
-    let found = if is_inherited { above() } else { own() };
-    found.unwrap_or_default()
+    above().unwrap_or_default()
 }
 
 pub(crate) fn schema_settings(
