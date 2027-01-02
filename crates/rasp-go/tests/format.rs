@@ -87,8 +87,16 @@ fn a_note_behind_a_build_line_is_kept() {
         "//go:build linux || ignore\n// +build linux (old)\n\npackage p\n"
     );
     assert_eq!(
-        gofmt("//go:build linux\n// +build  linux,!cgo\n\npackage p\n"),
+        gofmt("//go:build linux\n// +build linux see issue 123\n\npackage  p\n"),
+        "//go:build linux\n// +build linux see issue 123\n\npackage p\n"
+    );
+    assert_eq!(
+        gofmt("//go:build linux\n// +build  !linux\n\npackage p\n"),
         "//go:build linux\n// +build linux\n\npackage p\n"
+    );
+    assert_eq!(
+        gofmt("//go:build linux && cgo\n// +build  linux\n\npackage p\n"),
+        "//go:build linux && cgo\n// +build linux,cgo\n\npackage p\n"
     );
 }
 
