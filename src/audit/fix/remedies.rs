@@ -55,9 +55,9 @@ pub(crate) const HEADING: &str = "h1";
 const VIEWPORT: &str = "width=device-width, initial-scale=1";
 
 const COUNTED: &str = "a script of the page finds a <link> or <meta> by its place";
-const WATCHED: &str = "a style or a script of the page depends on what it changes";
+pub(crate) const WATCHED: &str = "a style or a script of the page depends on what it changes";
 
-pub(crate) const FIXES: [(&str, Kind); 16] = [
+pub(crate) const FIXES: [(&str, Kind); 18] = [
     ("doctype", Kind::Unsafe),
     ("charset", Kind::Safe),
     ("meta-viewport", Kind::Unsafe),
@@ -68,6 +68,8 @@ pub(crate) const FIXES: [(&str, Kind); 16] = [
     ("image-dimensions", Kind::Safe),
     ("aria-attribute", Kind::Safe),
     ("aria-role", Kind::Unsafe),
+    ("link-name", Kind::Safe),
+    ("button-name", Kind::Safe),
     ("noopener", Kind::Safe),
     ("font-display", Kind::Safe),
     ("preconnect", Kind::Safe),
@@ -218,6 +220,7 @@ impl<'a> Doctor<'a> {
         }
         self.images();
         self.roles();
+        self.names();
         self.links();
         self.scripts();
         self.fonts();
@@ -1192,7 +1195,7 @@ fn covers_the_page(element: &ElementRef<'_>) -> bool {
         })
 }
 
-fn fills_text(script: &str) -> bool {
+pub(super) fn fills_text(script: &str) -> bool {
     [
         "textContent",
         "innerText",
@@ -1211,7 +1214,7 @@ fn fills_text(script: &str) -> bool {
     .any(|way| script.contains(way))
 }
 
-fn is_left_out(element: &ElementRef<'_>) -> bool {
+pub(super) fn is_left_out(element: &ElementRef<'_>) -> bool {
     attr(element, "hidden").is_some()
         || attr(element, "aria-hidden").is_some_and(|hidden| hidden.trim() == "true")
         || attr(element, "style").is_some_and(|style| {
@@ -1332,7 +1335,7 @@ fn seen_text(entry: &SitePage, element: &ElementRef<'_>) -> Result<String, Strin
         .ok_or_else(|| "nothing on the page says it".to_owned())
 }
 
-fn is_placeholder(text: &str) -> bool {
+pub(super) fn is_placeholder(text: &str) -> bool {
     let plain = text
         .trim_matches(|c: char| !c.is_alphanumeric())
         .to_ascii_lowercase();
@@ -1358,7 +1361,7 @@ fn is_placeholder(text: &str) -> bool {
         .any(|mark| text.contains(mark))
 }
 
-fn is_filled_later(element: &ElementRef<'_>) -> bool {
+pub(super) fn is_filled_later(element: &ElementRef<'_>) -> bool {
     const BINDINGS: [&str; 9] = [
         "data-bind",
         "data-i18n",

@@ -1666,6 +1666,173 @@ fn a_font_that_leaves_its_display_to_the_browser_gets_swap() {
 }
 
 #[test]
+fn a_link_that_holds_only_an_icon_gets_the_name_that_is_certain() {
+    let svg = "<svg viewBox=\"0 0 8 8\"><path d=\"M0 0h8v8H0z\"/></svg>";
+    for (before, after) in [
+        (
+            format!("<a href=\"https://github.com/rust-lang\">{svg}</a>"),
+            "aria-label=\"GitHub\"",
+        ),
+        (
+            "<a href=\"https://www.linkedin.com/in/x\" aria-label=\"\"><i class=\"fab fa-linkedin-in\"></i></a>"
+                .to_owned(),
+            "aria-label=\"LinkedIn\"",
+        ),
+        (
+            "<a class=\"icon-gitlab\" href=\"https://gitlab.com/x/y\"></a>".to_owned(),
+            "aria-label=\"GitLab\"",
+        ),
+        (
+            "<a href=\"/cart\"><svg aria-hidden=\"true\"><title>Shopping cart</title><path/></svg></a>"
+                .to_owned(),
+            "aria-label=\"Shopping cart\"",
+        ),
+        (
+            "<button><svg><use href=\"#menu\"/></svg></button><svg hidden><symbol id=\"menu\"><title>Open the menu</title></symbol></svg>"
+                .to_owned(),
+            "aria-label=\"Open the menu\"",
+        ),
+    ] {
+        let dir = project(&[("site/index.html", &whole("", &before))]);
+        track(dir.path());
+        let args = ["site", "--static-only", "--fix"];
+        let output = rasp(dir.path(), &args, &[]);
+        let page = read(dir.path(), "site/index.html");
+        assert_eq!(page.matches(after).count(), 1, "{page}{}", said(&output));
+        drop(rasp(dir.path(), &args, &[]));
+        assert_eq!(read(dir.path(), "site/index.html"), page, "a second run");
+    }
+}
+
+#[test]
+fn an_icon_whose_name_is_not_certain_is_named_in_the_report() {
+    let svg = "<svg><path/></svg>";
+    for (body, rule, reason) in [
+        (
+            format!("<a href=\"/a\">{svg}</a>"),
+            "link-name",
+            "nothing certain says where it leads",
+        ),
+        (
+            format!("<button>{svg}</button>"),
+            "button-name",
+            "nothing says what it does",
+        ),
+        (
+            format!("<a href=\"https://github.com/sponsors/x\">{svg}</a>"),
+            "link-name",
+            "nothing certain",
+        ),
+        (
+            "<a href=\"https://github.com/x/y\"><i class=\"bi bi-star\"></i></a>".to_owned(),
+            "link-name",
+            "stands for something else",
+        ),
+        (
+            "<a href=\"https://github.com/x/y\"><img src=\"npm.svg\" alt=\"\" width=\"8\" height=\"8\"></a>"
+                .to_owned(),
+            "link-name",
+            "stands for something else",
+        ),
+        (
+            format!(
+                "<a href=\"https://github.com/x\">{svg}</a><a href=\"https://github.com/y\">{svg}</a>"
+            ),
+            "link-name",
+            "another link",
+        ),
+        (
+            "<a href=\"/a\"><svg aria-hidden=\"true\"><title>icon-24</title></svg></a>".to_owned(),
+            "link-name",
+            "nothing certain",
+        ),
+        (
+            format!(
+                "<a class=\"who\" href=\"https://github.com/x\">{svg}</a><script>document.querySelector('.who').innerHTML += name</script>"
+            ),
+            "link-name",
+            "a script may write",
+        ),
+    ] {
+        let page = whole("", &body);
+        let dir = project(&[("site/index.html", &page)]);
+        track(dir.path());
+        let output = proposed(&dir, "site");
+        assert!(files(&output).is_empty(), "{body}: {}", said(&output));
+        let left = left(&output, rule);
+        assert!(left.contains(reason), "{body}: {left}");
+        let place = report(&output)["fixes"]["left"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|left| left["rule"] == rule)
+            .map(|left| left["places"][0].clone());
+        let wanted = serde_json::json!({"file": "site/index.html", "line": 9});
+        assert_eq!(place, Some(wanted), "{body}");
+    }
+}
+
+#[test]
+fn a_link_that_has_a_name_or_that_nobody_meets_stays() {
+    for body in [
+        "<a href=\"https://github.com/x\"><svg><title>Code</title></svg></a>",
+        "<a href=\"https://github.com/x\"><img src=\"a.svg\" alt=\"Code\" width=\"8\" height=\"8\"></a>",
+        "<a href=\"https://github.com/x\" title=\"Code\"><svg></svg></a>",
+        "<a href=\"https://github.com/x\" aria-labelledby=\"t\"><svg></svg></a><p id=\"t\">Code</p>",
+        "<a href=\"https://github.com/x\"><i class=\"fa\"></i><span class=\"sr-only\">Code</span></a>",
+        "<div aria-hidden=\"true\"><a href=\"https://github.com/x\" tabindex=\"-1\"><svg></svg></a></div>",
+        "<a id=\"top\"><svg></svg></a>",
+        "<a href=\"#top\"></a>",
+    ] {
+        let dir = project(&[("site/index.html", &whole("", body))]);
+        track(dir.path());
+        let output = proposed(&dir, "site");
+        assert!(files(&output).is_empty(), "{body}: {}", said(&output));
+        assert_eq!(left(&output, "link-name"), "", "{body}");
+    }
+}
+
+#[test]
+fn a_style_that_prints_the_name_needs_a_yes() {
+    let page = whole(
+        "<style>[aria-label]::after{content:attr(aria-label)}</style>\n",
+        "<a href=\"https://github.com/x\"><svg></svg></a>",
+    );
+    let dir = project(&[("site/index.html", &page)]);
+    track(dir.path());
+    let args = ["site", "--static-only", "--fix", "--output-format", "json"];
+    let output = rasp(dir.path(), &args, &[]);
+    assert_eq!(read(dir.path(), "site/index.html"), page);
+    assert!(left(&output, "link-name").contains("--unsafe"));
+}
+
+#[cfg(feature = "js")]
+#[test]
+fn an_icon_link_of_a_component_is_named_where_its_address_is_written() {
+    let icon = "<svg><path></path></svg>";
+    let link = format!("<a class=\"gh\" href=\"https://github.com/x\">{icon}</a>");
+    let page = whole("", &link);
+    for (address, fixed) in [("\"https://github.com/x\"", true), ("{site.code}", false)] {
+        let source =
+            format!("export const Foot = () => <a className=\"gh\" href={address}>{icon}</a>;\n");
+        let dir = built(&[("src/Foot.jsx", &source)], &page);
+        let output = proposed(&dir, "dist");
+        assert_eq!(
+            files(&output).len(),
+            usize::from(fixed),
+            "{}",
+            said(&output)
+        );
+        assert_eq!(
+            left(&output, "link-name").contains("the source computes"),
+            !fixed,
+            "{}",
+            said(&output)
+        );
+    }
+}
+
+#[test]
 fn a_quote_in_a_line_comment_does_not_hide_the_source() {
     let face = "@font-face{font-family:Pen;src:url(pen.woff2)}";
     let source = format!("// Don't move\r\n{face}\r\n$x: 1; // was {face}\r\n");
