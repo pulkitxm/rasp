@@ -19,7 +19,7 @@ fn after(name: &str, source: &str, args: &[&str]) -> String {
     let said = rasp(dir.path(), args);
     let left = std::fs::read_to_string(&path).unwrap();
     let rules = [
-        "F401", "I001", "SIM114", "RUF023", "F841", "B009", "B010", "PIE790", "PYI019",
+        "F401", "I001", "SIM114", "RUF023", "F841", "B009", "B010", "PIE790", "PYI019", "PLR0402",
     ];
     let names_it = rules.map(|rule| said.contains(rule));
     assert!(left != source || names_it.contains(&true), "{name}: {said}");
@@ -124,6 +124,16 @@ fn an_attribute_that_a_type_may_not_have_is_still_asked_for_by_name() {
     assert_eq!(after("a.py", &typed, &fix), typed);
     let asked = [&fix[..], &["--unsafe-fixes"]].concat();
     assert!(!after("a.py", &typed, &asked).contains("attr("));
+}
+
+#[test]
+fn an_import_that_may_fail_is_not_taken_from_its_package() {
+    let may_fail =
+        "try:\n    import tea.fast as fast\nexcept ImportError:\n    fast = None\n\nprint(fast)\n";
+    let fix = ["lint", "--fix", "--select", "PLR0402"];
+    assert_eq!(after("a.py", may_fail, &fix), may_fail);
+    let plain = "import tea.fast as fast\n\nprint(fast)\n";
+    assert!(after("a.py", plain, &fix).contains("from tea import fast"));
 }
 
 #[test]
