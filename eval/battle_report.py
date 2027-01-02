@@ -58,6 +58,7 @@ def add(total, result):
     total["files"] += len(result["files"])
     total["judged"] += sum(entry["valid"] for entry in result["files"])
     total["differ"] += sum(entry["differs"] for entry in result["files"])
+    total["unchanged"] += sum(entry["unchanged"] for entry in result["files"])
     found, alike = content(result)
     total["content"] += found
     total["alike"] += alike
@@ -70,7 +71,8 @@ def add(total, result):
 
 
 def empty():
-    return {"files": 0, "judged": 0, "differ": 0, "content": 0, "alike": 0, "tools": {}}
+    counts = ("files", "judged", "differ", "unchanged", "content", "alike")
+    return {**dict.fromkeys(counts, 0), "tools": {}}
 
 
 def causes(result):
