@@ -2853,6 +2853,45 @@ fn clippy_settings_that_come_after_the_first_run_are_read() {
 
 #[cfg(unix)]
 #[test]
+fn a_rust_file_that_was_replaced_by_one_with_an_older_time_is_read_again() {
+    let members = "[workspace]\nresolver = \"2\"\nmembers = [\"a\", \"b\"]\n";
+    let user = package("b", "[dependencies]\na = { path = \"../a\" }\n");
+    let project = Project::of(&[
+        ("Cargo.toml", members.to_owned()),
+        ("a/Cargo.toml", package("a", "")),
+        ("a/src/lib.rs", "pub mod own;\n".to_owned()),
+        ("a/src/own.rs", ONE.to_owned()),
+        ("b/Cargo.toml", user),
+        ("b/src/lib.rs", "pub use a::own::one;\n".to_owned()),
+    ]);
+    let hour = std::time::Duration::from_secs(3600);
+    let write = |name: &str, text: &str| {
+        let path = project.root().join(name);
+        std::fs::write(&path, text).unwrap();
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(std::time::SystemTime::now() - hour)
+            .unwrap();
+    };
+    assert_eq!(project.lint(&[]).code, Some(0));
+    for _ in 0..2 {
+        write("a/src/own.rs", BROKEN);
+        let report = project.lint(&[]);
+        assert_eq!(report.rules, ["a/src/own.rs:2 rustc/E0308"]);
+        assert_eq!(report.code, Some(1), "{:?}", report.failed);
+        write("a/src/own.rs", ONE);
+        let report = project.lint(&[]);
+        assert!(report.rules.is_empty(), "{:?}", report.rules);
+        assert_eq!(report.code, Some(0), "{:?}", report.failed);
+        write("b/src/lib.rs", EQUAL);
+        let report = project.lint(&[]);
+        assert_eq!(report.rules, ["b/src/lib.rs:2 clippy/eq_op"]);
+        write("b/src/lib.rs", ONE);
+        assert_eq!(project.lint(&[]).code, Some(0));
+    }
+}
+
+#[cfg(unix)]
+#[test]
 fn clippy_runs_once_when_its_settings_are_known() {
     use std::os::unix::fs::PermissionsExt as _;
 
