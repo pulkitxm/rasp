@@ -80,7 +80,8 @@ pub(super) fn diagnostic_schema() -> Value {
             "end_column": { "type": "integer" },
             "message": { "type": "string" },
             "source": { "type": "string" },
-            "fixable": { "type": "boolean" }
+            "fixable": { "type": "boolean", "description": "Whether a fix exists; `fix: true` applies it unless `unsafe_fix` is true" },
+            "unsafe_fix": { "type": "boolean", "description": "Only when true: the fix can change what the code does, so no tool applies it; change the code by hand" }
         },
         "required": ["rule", "severity", "path", "line", "column", "message", "fixable"]
     })
@@ -712,7 +713,8 @@ pub(super) fn string_list(args: &Value, key: &str) -> Result<Vec<String>, ToolEr
             })
             .collect(),
         Some(_) => Err(ToolError(format!(
-            "`{key}` must be an array of strings, for example {{\"{key}\": [\"fr\"]}}"
+            "`{key}` must be an array of strings, for example {{\"{key}\": [\"{}\"]}}",
+            if key == "jobs" { "test" } else { "fr" }
         ))),
     }
 }
