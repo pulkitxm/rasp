@@ -1399,11 +1399,15 @@ pub(crate) fn linter(path: &Path) -> Option<Linter> {
     if shell::embedded::holds_scripts(path, name) {
         return Some(Linter::Scripts);
     }
-    match crate::script::of_file(path)? {
+    let kind = crate::script::of_file(path)?;
+    #[cfg(feature = "php")]
+    if kind == ScriptKind::Php {
+        return Some(Linter::Mago);
+    }
+    match kind {
         ScriptKind::Shell => Some(Linter::Shellcheck),
         ScriptKind::Ruby => Some(Linter::Rubocop),
-        ScriptKind::Php => Some(Linter::Mago),
-        ScriptKind::Python | ScriptKind::JavaScript => None,
+        ScriptKind::Php | ScriptKind::Python | ScriptKind::JavaScript => None,
     }
 }
 
