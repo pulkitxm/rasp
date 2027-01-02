@@ -870,13 +870,14 @@ fn a_python_file_left_out_by_a_table_is_not_formatted() {
     let dir = project(&[
         (
             "rasp.toml",
-            "[[fmt.overrides]]\nfiles = [\"old/**\"]\noptions = { enabled = false }\n",
+            "[[fmt.overrides]]\nfiles = [\"old/**\"]\noptions = { enabled = false }\n\n[[fmt.overrides]]\nfiles = [\"long/**\"]\noptions = { max_size = 5 }\n",
         ),
         ("old/a.py", text),
+        ("long/a.py", text),
         ("a.py", text),
     ]);
     let mut client = Client::start(dir.path(), &json!({}));
-    for (name, is_formatted) in [("old/a.py", false), ("a.py", true)] {
+    for (name, is_formatted) in [("old/a.py", false), ("long/a.py", false), ("a.py", true)] {
         let path = dir.path().join(name);
         client.open(&path, text);
         let edits = client.format(&path).unwrap();

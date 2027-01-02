@@ -375,7 +375,9 @@ pub(crate) fn size_of(path: &Path) -> u64 {
 pub(crate) fn python_left_out(home: &Home, path: &Path) -> Option<String> {
     rasp_layers(&home.base, &home.config.fmt, &mut Vec::new())
         .ok()?
-        .turned_off_by(path, Group::Python)
+        .leaves_out(path, Group::Python, || {
+            rasp_write::held(path).map_or_else(|| size_of(path), |text| text.len() as u64)
+        })
 }
 
 #[derive(Debug)]
@@ -413,7 +415,8 @@ impl RaspLayers {
         }
         let mut options = Options::default();
         self.lay_over(&mut options, path, group);
-        (size() > options.max_size?).then(|| crate::skipped::TOO_LARGE_FOR_FMT.to_owned())
+        let most = options.max_size?;
+        (size() > most).then(|| crate::skipped::TOO_LARGE_FOR_FMT.to_owned())
     }
 
     fn may_leave_out(&self, group: Group) -> bool {
