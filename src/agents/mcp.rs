@@ -149,8 +149,11 @@ fn tools() -> Value {
                     "warnings": { "type": "integer" },
                     "files_checked": { "type": "integer" },
                     "failed": failed_schema("What could not be read; these files were not checked"),
+                    "failed_omitted": omitted_schema("failed"),
                     "skipped": skipped_schema(),
-                    "left_out": failed_schema(LEFT_OUT)
+                    "skipped_omitted": omitted_schema("skipped"),
+                    "left_out": failed_schema(LEFT_OUT),
+                    "left_out_omitted": omitted_schema("left_out")
                 },
                 "required": ["diagnostics", "omitted", "errors", "warnings", "files_checked", "failed", "skipped", "left_out"]
             },
@@ -182,9 +185,13 @@ fn tools() -> Value {
                     },
                     "omitted": { "type": "integer", "description": "Files left out of `files`" },
                     "left_alone": { "type": "array", "items": { "type": "string" }, "description": "Files a fix may not touch, such as signed or generated files, with the reason" },
+                    "left_alone_omitted": omitted_schema("left_alone"),
                     "failed": failed_schema("What could not be read, written or fixed; these files were left as they were"),
+                    "failed_omitted": omitted_schema("failed"),
                     "skipped": skipped_schema(),
-                    "left_out": failed_schema(LEFT_OUT)
+                    "skipped_omitted": omitted_schema("skipped"),
+                    "left_out": failed_schema(LEFT_OUT),
+                    "left_out_omitted": omitted_schema("left_out")
                 },
                 "required": ["dry_run", "files", "omitted", "left_alone", "failed", "skipped", "left_out"]
             },
@@ -460,6 +467,26 @@ pub(super) fn limited(mut found: Vec<Value>) -> (Vec<Value>, usize) {
     (found, omitted)
 }
 
+pub(super) fn put_lists(
+    answer: &mut Value,
+    lists: impl IntoIterator<Item = (&'static str, Vec<Value>)>,
+) {
+    let Some(answer) = answer.as_object_mut() else {
+        return;
+    };
+    for (key, entries) in lists {
+        let (kept, omitted) = limited(entries);
+        drop(answer.insert(key.to_owned(), json!(kept)));
+        if omitted > 0 {
+            drop(answer.insert(format!("{key}_omitted"), json!(omitted)));
+        }
+    }
+}
+
+pub(super) fn omitted_schema(key: &str) -> Value {
+    json!({ "type": "integer", "description": format!("Entries left out of `{key}`; missing when it has them all") })
+}
+
 pub(super) fn bool_arg(args: &Value, key: &str) -> Result<bool, ToolError> {
     match args.get(key) {
         None | Some(Value::Null) => Ok(false),
@@ -528,7 +555,7 @@ pub(super) const LEFT_OUT: &str = "Folders that were left out by default, some o
 
 fn left_out(root: &Path) -> Vec<Value> {
     let (folders, _) = crate::left_out::wholly_and_partly(root);
-    limited(folders.into_iter().map(Value::String).collect()).0
+    folders.into_iter().map(Value::String).collect()
 }
 
 fn as_found(diagnostics: &[Diagnostic]) -> Result<Vec<Value>, ToolError> {
@@ -611,16 +638,18 @@ fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
         .collect();
     let (changed, omitted) = limited(changed);
     failed.extend(crate::skipped::unread_so_far());
-    let skipped = as_json(&crate::skipped::reported(&root));
-    Ok(json!({
-        "dry_run": dry_run,
-        "files": changed,
-        "omitted": omitted,
-        "left_alone": crate::keep::take_notes(),
-        "failed": failed,
-        "skipped": limited(skipped).0,
-        "left_out": left_out(&root)
-    }))
+    let mut answer = json!({ "dry_run": dry_run, "files": changed, "omitted": omitted });
+    let named = |lines: Vec<String>| lines.into_iter().map(Value::String).collect();
+    put_lists(
+        &mut answer,
+        [
+            ("left_alone", named(crate::keep::take_notes())),
+            ("failed", named(failed)),
+            ("skipped", as_json(&crate::skipped::reported(&root))),
+            ("left_out", left_out(&root)),
+        ],
+    );
+    Ok(answer)
 }
 
 fn tool_explain(args: &Value, cancelled: &AtomicBool) -> ToolResult {
