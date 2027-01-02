@@ -915,3 +915,26 @@ fn a_patch_in_the_cargo_config_and_one_behind_another_crate_count() {
         assert_eq!(again, ["a", "e"], "{manifest}{config}");
     }
 }
+
+#[test]
+fn what_a_folder_inside_a_package_names_counts_too() {
+    let dir = project(&[
+        ROOT,
+        UI,
+        UTILS,
+        (
+            "apps/web/package.json",
+            r#"{"name": "web", "dependencies": {"own": "file:./own"}}"#,
+        ),
+        (
+            "apps/web/own/package.json",
+            r#"{"name": "own", "dependencies": {"left": "file:../../../vendor/left"}}"#,
+        ),
+        ("vendor/left/package.json", r#"{"name": "left"}"#),
+        ("rasp.toml", PER_PACKAGE),
+    ]);
+    let again = rerun_after(dir.path(), "test", || {
+        write(dir.path(), "vendor/left/index.js", "2\n");
+    });
+    assert_eq!(again, ["web"]);
+}
