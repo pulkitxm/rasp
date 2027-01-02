@@ -203,19 +203,16 @@ impl Files {
     }
 
     fn save(&self) -> Result<()> {
-        self.save_with(|_, save| save())
+        self.save_on_trial()?;
+        for path in self.changed.keys() {
+            crate::write::keep(path);
+        }
+        Ok(())
     }
 
     fn save_on_trial(&self) -> Result<()> {
-        self.save_with(|path, save| crate::write::on_trial(path, save))
-    }
-
-    fn save_with(
-        &self,
-        run: impl Fn(&Path, &dyn Fn() -> std::io::Result<()>) -> std::io::Result<()>,
-    ) -> Result<()> {
         let originals = self.originals()?;
-        self.write_changed(run).or_else(|error| {
+        self.write_changed().or_else(|error| {
             originals
                 .restore()
                 .with_context(|| format!("{error:#}, and what was written before stays"))?;
@@ -223,10 +220,7 @@ impl Files {
         })
     }
 
-    fn write_changed(
-        &self,
-        run: impl Fn(&Path, &dyn Fn() -> std::io::Result<()>) -> std::io::Result<()>,
-    ) -> Result<()> {
+    fn write_changed(&self) -> Result<()> {
         let found = |path: &Path| self.found.borrow().get(path).cloned().flatten();
         for (path, text) in &self.changed {
             if let Some(text) = text {
@@ -236,7 +230,8 @@ impl Files {
                     .filter(|before| before.contains("\r\n"))
                     .map(|before| crate::engine::like(before, text));
                 let text = ended.as_deref().unwrap_or(text);
-                run(path, &|| crate::write::amend(path, before.as_deref(), text))
+                let amend = || crate::write::amend(path, before.as_deref(), text);
+                crate::write::on_trial(path, amend)
                     .with_context(|| format!("cannot write {}", self.shown(path)))?;
             }
         }
@@ -248,7 +243,8 @@ impl Files {
                     |before| crate::write::remove(path, before),
                 )
             };
-            run(path, &remove).with_context(|| format!("cannot remove {}", self.shown(path)))?;
+            crate::write::on_trial(path, remove)
+                .with_context(|| format!("cannot remove {}", self.shown(path)))?;
         }
         Ok(())
     }
