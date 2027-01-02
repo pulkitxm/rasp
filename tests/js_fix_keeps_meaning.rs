@@ -620,6 +620,13 @@ fn a_comment_without_words_stops_no_fix() {
     assert_eq!(fixed.matches("//").count(), 4, "{fixed}");
 }
 
+#[test]
+fn no_other_suggestion_takes_the_place_of_one_that_loses_a_comment() {
+    let source = "import { forwardRef } from 'react';\nexport const Row = forwardRef(/* row */ (props) => null);\n";
+    let fixed = written_by_any_fix("react/forward-ref-uses-ref", "a.jsx", source);
+    assert_eq!(fixed, source);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_fix_that_needs_types_keeps_the_comments() {
