@@ -355,12 +355,10 @@ pub(crate) fn load(
                     .as_deref()
                     .filter(|l| *l != SOURCE_MARKER && *l != TEMPLATE_MARKER);
                 formats::read_text(&file.path).map(|text| {
-                    formats::parse(
-                        bundle.kind,
-                        &text,
-                        hint.or_else(|| file.locale.as_deref().filter(|_| bundle.kind == Kind::Po)),
-                        separator,
-                    )
+                    let hint =
+                        hint.or_else(|| file.locale.as_deref().filter(|_| bundle.kind == Kind::Po));
+                    formats::parse(bundle.kind, &text, hint, separator)
+                        .of_messages(&file.path, separator)
                 })
             })
             .collect();
