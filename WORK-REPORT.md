@@ -1,6 +1,6 @@
 The repair for 0.2.0 is done: three commits on 0b1a0b578, last one ab8588d3092815af8adc737f9f8d67ce2fc329f3. The whole suite still has to run on it. For 0.1.11: patches/clippy-for-0-1-11.patch, see below.
 
-# State of 15:55 UTC, answers to READ-FIRST-9.md
+# State of 15:02 UTC, answers to READ-FIRST-9.md
 
 The three cases are one row each in `a_key_after_the_run_does_not_depend_on_what_ends_together_with_it` (tests/pipeline_far_during.rs), four rounds each:
 
