@@ -262,16 +262,7 @@ pub(crate) fn audit_html(
         out: Vec::new(),
     };
     let document = Html::parse_document(source);
-    let lower = source.to_ascii_lowercase();
-    let opens = |tag: &str| {
-        lower.match_indices(tag).any(|(at, _)| {
-            lower
-                .get(at + tag.len()..)
-                .is_some_and(|rest| rest.starts_with(|c: char| c.is_whitespace() || c == '>'))
-        })
-    };
-    let is_document = opens("<html") || opens("<head") || lower.contains("<!doctype");
-    if is_document && markup::kind(source, path) != markup::Kind::Redirect {
+    if markup::is_document(source) && markup::kind(source, path) != markup::Kind::Redirect {
         document_rules(&mut emitter, &document, source);
     }
     image_rules(&mut emitter, &document, source);
@@ -647,7 +638,22 @@ mod tests {
         let found = rules("<html lang=\"en\"><head><title>x</title></head><body></body></html>");
         assert_eq!(found, vec![("meta-viewport".to_owned(), 1)], "viewport");
         assert!(rules("<p>fragment</p>").is_empty(), "fragment");
-        assert!(rules("<header>fragment</header>").is_empty(), "header");
+        for part in [
+            "<header>fragment</header>",
+            "<!-- goes below <head> --><p>x</p>",
+            "<p>x</p><script>open('<!doctype html><html><head></head></html>')</script>",
+            "<textarea><html></textarea>",
+            "<p title='<html>'>x</p>",
+        ] {
+            assert!(rules(part).is_empty(), "{part}");
+        }
+        for page in [
+            "<!-- x --><!doctype html><p>x</p>",
+            "<?xml version=\"1.0\"?><HTML><p>x</p>",
+            "<head></head>",
+        ] {
+            assert!(!rules(page).is_empty(), "{page}");
+        }
     }
 
     #[test]

@@ -247,6 +247,10 @@ fn starts_whole(source: &str) -> bool {
     is_html(rest.as_bytes())
 }
 
+pub(crate) fn is_document(source: &str) -> bool {
+    starts_whole(source) || !parsed_tags(source, &|name| matches!(name, "html" | "head")).is_empty()
+}
+
 pub(crate) fn kind(source: &str, path: &str) -> Kind {
     let whole = starts_whole(source);
     let wanted = |name: &str| {
