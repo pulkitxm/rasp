@@ -413,6 +413,11 @@ impl Hashed {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    static PASSED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 #[derive(Debug, Default)]
 struct Beyond {
     read: Vec<(Hashed, Arc<Content>)>,
@@ -460,6 +465,8 @@ impl Beyond {
                 continue;
             }
             for place in &far.places {
+                #[cfg(test)]
+                PASSED.set(PASSED.get() + 1);
                 if seen.contains(&place.dir) || place.dir.starts_with(own_folder) {
                     continue;
                 }
@@ -2043,4 +2050,78 @@ pub(crate) fn list() -> Result<ExitCode> {
         plural(pipelines.len(), "pipeline")
     ));
     Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const COUNT: usize = 150;
+
+    fn packages_in_a_circle(top: &Path) {
+        let write = |path: &str, text: &str| {
+            let path = top.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        let named = (0..COUNT).map(|at| format!("\"@x/l{at}\": [\"libs/l{at}/src/index.ts\"]"));
+        let paths = named.collect::<Vec<_>>().join(", ");
+        write(
+            "tsconfig.base.json",
+            &format!("{{ \"compilerOptions\": {{ \"paths\": {{ {paths} }} }} }}\n"),
+        );
+        write(
+            "package.json",
+            "{ \"private\": true, \"workspaces\": [\"libs/*\"] }\n",
+        );
+        for at in 0..COUNT {
+            let lib = format!("libs/l{at}");
+            write(
+                &format!("{lib}/package.json"),
+                &format!("{{ \"name\": \"l{at}\" }}\n"),
+            );
+            write(
+                &format!("{lib}/tsconfig.json"),
+                "{ \"extends\": \"../../tsconfig.base.json\" }\n",
+            );
+            let uses: Vec<String> = (1..4)
+                .map(|step| format!("import \"@x/l{}\";\n", (at * 7 + step) % COUNT))
+                .collect();
+            write(&format!("{lib}/src/index.ts"), &uses.concat());
+        }
+    }
+
+    #[test]
+    fn folders_that_many_packages_reach_are_passed_once_for_each() {
+        let folder = tempfile::tempdir().unwrap();
+        let top = dunce::canonicalize(folder.path()).unwrap();
+        packages_in_a_circle(&top);
+        let config = "[tasks.test]\nrun = \"git --version\"\ncache = true\nworkspaces = true\n";
+        let loaded = Loaded {
+            around: around::Around::new(&top),
+            far: far::Known::default(),
+            root: top,
+            config: toml::from_str(config).unwrap(),
+            config_text: config.to_owned(),
+            configs: Vec::new(),
+            is_strict: false,
+            secrets: OnceLock::new(),
+            env_root: None,
+            deploying: None,
+        };
+        let options = SelectionOptions {
+            affected: None,
+            parallel: None,
+            config: None,
+        };
+        let graph = build(&loaded, "test", &[], &options, None).unwrap();
+        assert_eq!(graph.nodes.len(), COUNT);
+        let cache = Cache::new(&loaded.root);
+        let before = PASSED.get();
+        let keys = compute_keys(&graph, &loaded, &Secrets::default(), &cache).unwrap();
+        assert!(keys.keys.iter().all(Option::is_some));
+        let passed = PASSED.get() - before;
+        assert!(passed >= COUNT * (COUNT - 1), "{passed} folders");
+        assert!(passed < 3 * COUNT * COUNT, "{passed} folders");
+    }
 }
