@@ -119,7 +119,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--rule <ID>",
-              text: "Only run this rule. Repeat the flag for more rules: `--rule secrets --rule conflict-markers`. A custom rule is named by its `id`, with or without `custom/` before it. A rule the preset turns off runs at its `strict` level, and an id rasp does not know is an error that names the closest one.",
+              text: "Only run this rule. Repeat the flag for more rules: `--rule secrets --rule conflict-markers`. A custom rule is named by its `id`, with or without `custom/` before it. A rule the preset turns off runs at its `strict` level, or as an error when `strict` has it off too, and an id rasp does not know is an error that names the closest one.",
             },
           ],
         },

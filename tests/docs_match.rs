@@ -16,6 +16,18 @@ fn no_page_says_that_strict_turns_every_rule_on() {
     let rules: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     let rules = rules.as_array().unwrap();
     assert!(rules.iter().any(|rule| rule["strict"] == "off"));
+    let of_a_language = |id: &&str| {
+        ["css-", "html-", "json-"]
+            .iter()
+            .any(|it| id.starts_with(it))
+    };
+    let on: Vec<&str> = rules
+        .iter()
+        .filter(|rule| rule["strict"] != "off")
+        .filter_map(|rule| rule["id"].as_str())
+        .filter(of_a_language)
+        .collect();
+    assert!(on.contains(&"json-syntax"));
     for file in [
         "plugin/skills/rasp-config/SKILL.md",
         "site/src/pages/docs/configuration.astro",
@@ -32,6 +44,9 @@ fn no_page_says_that_strict_turns_every_rule_on() {
             "almost every rule",
         ] {
             assert!(!words.contains(claim), "{file}: {claim}");
+        }
+        for rule in &on {
+            assert!(words.contains(rule), "{file} says nothing about {rule}");
         }
     }
 }

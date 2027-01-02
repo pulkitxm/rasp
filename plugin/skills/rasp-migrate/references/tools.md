@@ -15,7 +15,7 @@
 
 ## Biome lint rules
 
-`rasp config migrate` writes every rule that `biome.json` turns on, also the recommended ones, to `[lint.javascript]` in `rasp.toml` when rasp has the same rule: `noDebugger` becomes `no-debugger`. It names each rule that has no counterpart. When Biome is installed, it also compares what both find and names each difference. Show the user that list, and keep Biome for those rules until the user decides.
+`rasp config migrate` writes every rule that `biome.json` turns on, also the recommended ones, to `[lint.javascript]` in `rasp.toml` when rasp has the same rule: `noDebugger` becomes `no-debugger`. Rules for CSS, HTML and JSON go to `[rules]`. It names each rule that has no counterpart. When Biome is installed, it also compares what both find and names each difference. Show the user that list, and keep Biome for those rules until the user decides.
 
 ## A rule or plugin that rasp does not have
 
