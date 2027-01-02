@@ -87,6 +87,28 @@ fn a_job_answers_for_all_that_a_tool_started() {
 
 #[cfg(windows)]
 #[test]
+fn what_a_dying_tool_still_holds_is_removed_once_it_is_let_go() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    let folder = tempfile::tempdir().unwrap();
+    let left = folder.path().join("left");
+    for path in [left.clone(), left.join("report")] {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "").unwrap();
+        let mut options = std::fs::File::options();
+        let held = options.read(true).share_mode(0).open(&path).unwrap();
+        std::thread::scope(|scope| {
+            let removing = scope.spawn(|| super::remove(&left));
+            std::thread::sleep(Duration::from_millis(50));
+            assert!(path.exists(), "nothing held it");
+            drop(held);
+            removing.join().unwrap();
+        });
+        assert!(!left.exists(), "{}", path.display());
+    }
+}
+
+#[cfg(windows)]
+#[test]
 fn what_a_killed_tool_had_started_holds_no_file_any_more() {
     let folder = tempfile::tempdir().unwrap();
     let held = folder.path().join("held");

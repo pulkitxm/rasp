@@ -685,7 +685,6 @@ const GRACE: Duration = Duration::from_secs(2);
 #[cfg(unix)]
 const GRACE_FOR_TASKS: Duration = Duration::from_secs(5);
 
-#[cfg(unix)]
 const STOPPED_WITHIN: Duration = Duration::from_secs(1);
 
 const ADMIT_EVERY: Duration = Duration::from_millis(20);
@@ -1221,8 +1220,18 @@ fn remove_leftovers() {
 }
 
 fn remove(path: &Path) {
-    if std::fs::remove_file(path).is_err() && path.is_dir() {
-        drop(std::fs::remove_dir_all(path));
+    let tries = if cfg!(windows) { 100 } else { 1 };
+    for tried in 1..=tries {
+        let removed = match std::fs::remove_file(path) {
+            Err(_) if path.is_dir() => std::fs::remove_dir_all(path),
+            removed => removed,
+        };
+        if tried == tries
+            || removed.map_or_else(|error| error.kind() == ErrorKind::NotFound, |()| true)
+        {
+            return;
+        }
+        thread::sleep(ADMIT_EVERY / 2);
     }
 }
 
@@ -1283,12 +1292,6 @@ pub(crate) fn whole_project(command: &mut Command) -> std::io::Result<Output> {
     output
 }
 
-#[cfg(windows)]
-fn stop_whole_projects(running: &BTreeSet<u32>) {
-    running.iter().copied().for_each(kill_group);
-}
-
-#[cfg(unix)]
 fn stop_whole_projects(running: &BTreeSet<u32>) {
     running.iter().copied().for_each(kill_group);
     let asked = Instant::now();
