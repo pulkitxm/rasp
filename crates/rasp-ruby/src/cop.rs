@@ -480,7 +480,13 @@ impl<'a> Cx<'a> {
     }
 
     fn is_correction_offered(&self) -> bool {
-        autocorrect_setting(self.config) != Autocorrect::Disabled
+        let asked = Options {
+            autocorrect: true,
+            safe: true,
+            keep_code: true,
+            ..self.options
+        };
+        is_correcting(self.def, self.config, asked)
     }
 
     #[must_use]
