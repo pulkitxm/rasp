@@ -471,7 +471,8 @@ pub fn problems(
             .flatten()
             .and_then(|action| {
                 let after = action.mutation.commit();
-                change_between(text, root.syntax(), &after, is_safe)
+                let change = change_between(text, root.syntax(), &after, is_safe)?;
+                Some(with_line_ends_of(text, change))
             });
         found.extend(problem(signal, fix));
     });
@@ -488,6 +489,16 @@ fn problem(signal: &dyn AnalyzerSignal<JsLanguage>, fix: Option<Change>) -> Opti
         message: PrintDescription(&diagnostic).to_string(),
         fix,
     })
+}
+
+fn with_line_ends_of(text: &str, mut change: Change) -> Change {
+    let is_windows = text
+        .split_once('\n')
+        .is_some_and(|(line, _)| line.ends_with('\r'));
+    if is_windows && change.text.contains('\n') {
+        change.text = change.text.replace("\r\n", "\n").replace('\n', "\r\n");
+    }
+    change
 }
 
 const BLOCK: usize = 4096;
