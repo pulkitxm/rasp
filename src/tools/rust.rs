@@ -2569,9 +2569,27 @@ impl Ways {
             .map(|file| canonical(file))
             .collect();
         files.extend(broken);
-        reach::reached(&files, library.as_deref(), |word| {
-            self.names.contains(word) || uses_the_library.is_some_and(|name| name == word)
-        })
+        let wanted = self.names.iter().chain(uses_the_library);
+        let wanted = wanted.map(String::as_str).collect();
+        let reached = |files: &BTreeSet<PathBuf>, target: &Target, library: Option<&str>| {
+            reach::reached(files, &canonical(&target.src_path), library, &wanted)
+        };
+        let mut scripts = package
+            .targets
+            .iter()
+            .filter(|other| other.is(&["custom-build"]) && !target.is(&["custom-build"]));
+        let is_written_with_it = scripts.any(|script| {
+            let files = package
+                .may_hold(script)
+                .iter()
+                .map(|file| canonical(file))
+                .collect();
+            !reached(&files, script, None).is_empty()
+        });
+        if is_written_with_it {
+            return files;
+        }
+        reached(&files, target, library.as_deref())
     }
 
     fn are_told_by(&self, error: &CrateError) -> bool {

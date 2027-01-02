@@ -646,6 +646,49 @@ fn an_error_that_the_changed_crate_cannot_have_caused_keeps_the_note() {
 }
 
 #[test]
+fn a_crate_that_breaks_another_through_its_build_script_or_a_glob_is_blamed() {
+    let writes = "fn main() {\n    let dir = std::env::var(\"OUT_DIR\").unwrap();\n    let text = format!(\"pub type Cups = {};\", a::KIND);\n    std::fs::write(format!(\"{dir}/made.rs\"), text).unwrap();\n}\n";
+    let cup = "pub type Cups = u8;\npub const KIND: &str = \"u8\";\n";
+    for (kind, build, lib) in [
+        (
+            "build-dependencies",
+            writes,
+            "mod served;\ninclude!(concat!(env!(\"OUT_DIR\"), \"/made.rs\"));\n",
+        ),
+        (
+            "dependencies",
+            "fn main() {}\n",
+            "mod served;\npub use a::*;\n",
+        ),
+    ] {
+        let uses = format!("[{kind}]\na = {{ path = \"../a\" }}\n");
+        let project = Project::of(&[
+            (
+                "Cargo.toml",
+                "[workspace]\nresolver = \"2\"\nmembers = [\"a\", \"c\"]\n".to_owned(),
+            ),
+            ("a/Cargo.toml", package("a", "")),
+            ("a/src/lib.rs", cup.to_owned()),
+            ("c/Cargo.toml", package("c", &uses)),
+            ("c/build.rs", build.to_owned()),
+            ("c/src/lib.rs", lib.to_owned()),
+            (
+                "c/src/served.rs",
+                "pub fn cups(cups: crate::Cups) -> u8 {\n    cups\n}\n".to_owned(),
+            ),
+        ]);
+        git(&project, &["add", "."]);
+        git(&project, &["commit", "-qm", "all"]);
+        let changed = cup.replace("u8", "u16");
+        std::fs::write(project.root().join("a/src/lib.rs"), changed).unwrap();
+        git(&project, &["add", "a"]);
+        let report = project.lint_paths(&["--staged"], &[]);
+        assert_eq!(report.rules, ["c/src/served.rs:2 rustc/E0308"], "{kind}");
+        assert_eq!(report.code, Some(1), "{kind}: {:?}", report.failed);
+    }
+}
+
+#[test]
 fn a_rust_file_that_another_crate_reads_is_not_called_unchecked() {
     let returns = "pub fn f() -> u8 {\n    return 1;\n}\n".to_owned();
     let lib = "#[path = \"../../common/util.rs\"]\npub mod util;\n#[path = \"../../b/shared.rs\"]\npub mod shared;\n";
