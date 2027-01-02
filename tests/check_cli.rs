@@ -106,6 +106,23 @@ fn check_deny_warnings_turns_a_warning_into_exit_one() {
 }
 
 #[test]
+fn a_denied_warning_is_a_failure_in_junit() {
+    let dir = project(&[("a.txt", "a = 1   \n")]);
+    let plain = rasp(dir.path(), &["check", "--format", "junit"]);
+    assert_eq!(plain.code, Some(0), "{}", plain.both());
+    assert!(plain.stdout.contains("failures=\"0\""), "{}", plain.both());
+    let args = ["check", "--format", "junit", "--deny-warnings"];
+    let denied = rasp(dir.path(), &args);
+    assert_eq!(denied.code, Some(1), "{}", denied.both());
+    for part in [
+        "failures=\"1\" errors=\"0\"",
+        "<failure message=\"1 warning in a.txt\"",
+    ] {
+        assert!(denied.stdout.contains(part), "{part}: {}", denied.both());
+    }
+}
+
+#[test]
 fn spell_deny_warnings_turns_a_warning_into_exit_one() {
     let dir = project(&[("rasp.toml", "[rules]\ntypos = \"warn\"\n")]);
     std::fs::write(dir.path().join("s.md"), format!("{} word\n", typo())).unwrap();

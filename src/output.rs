@@ -660,7 +660,7 @@ pub(crate) fn github(out: &mut dyn Write, outcome: &Outcome, root: &str) -> Resu
         &outcome.diagnostics,
         Path::new(root),
         &summary,
-        !outcome.failed.is_empty(),
+        !outcome.failed.is_empty() || outcome.has_failing_warnings(),
     )?;
     for failure in &outcome.failed {
         annotation(
@@ -746,10 +746,8 @@ fn junit(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
         by_file.entry(d.path.as_str()).or_default().push(d);
     }
     let seconds = outcome.duration.as_secs_f64();
-    let failures = by_file
-        .values()
-        .filter(|ds| ds.iter().any(|d| d.severity == Severity::Error))
-        .count();
+    let fails = |d: &&Diagnostic| d.severity == Severity::Error || outcome.warnings_fail;
+    let failures = by_file.values().filter(|ds| ds.iter().any(fails)).count();
     let errors = outcome.failed.len();
     let skipped_files: Vec<&Skipped> = outcome
         .skipped
@@ -804,11 +802,15 @@ fn junit(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
             out,
             r#"    <testcase classname="rasp" name="{path}" file="{path}">"#
         )?;
-        let end = if errors > 0 {
+        let end = if diagnostics.iter().any(fails) {
+            let found = if errors > 0 {
+                plural(errors, "error")
+            } else {
+                plural(diagnostics.len(), "warning")
+            };
             write!(
                 out,
-                r#"      <failure message="{}" type="rasp">"#,
-                format_args!("{} in {path}", plural(errors, "error"))
+                r#"      <failure message="{found} in {path}" type="rasp">"#
             )?;
             "</failure>"
         } else {

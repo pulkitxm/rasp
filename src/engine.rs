@@ -153,6 +153,8 @@ pub(crate) struct Outcome {
     pub(crate) failed: Vec<ToolFailure>,
     #[serde(default)]
     pub(crate) skipped: Vec<Skipped>,
+    #[serde(default)]
+    pub(crate) warnings_fail: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -319,6 +321,14 @@ pub(crate) fn say_problems<'a>(problems: impl Iterator<Item = (Problem, &'a str)
 }
 
 impl Outcome {
+    pub(crate) fn settle(&mut self, code: u8) {
+        self.warnings_fail = code == 1 && self.count(Severity::Error) == 0;
+    }
+
+    pub(crate) fn has_failing_warnings(&self) -> bool {
+        self.warnings_fail && self.count(Severity::Warn) > 0
+    }
+
     pub(crate) fn count(&self, severity: Severity) -> usize {
         self.diagnostics
             .iter()
@@ -2161,6 +2171,7 @@ pub(crate) fn check_scopes(
         files_fixed: fixed_files.into_inner(),
         fixes_applied: fixes_applied.into_inner(),
         duration: Duration::ZERO,
+        warnings_fail: false,
     }
 }
 
