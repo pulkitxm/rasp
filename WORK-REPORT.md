@@ -75,15 +75,15 @@ rasp is not always the fastest: ruff, mago, shfmt, rustfmt and, in most language
 
 ## Proof
 
-- `cargo test --workspace --no-fail-fast`, with the official tools of `scripts/install-parity-tools.sh`: 12,558 tests pass, 1 fails, 32 are left out by their own mark. The one that fails is `the_installed_programs_name_the_same_options` in `rasp-ci`, which this branch does not touch: the `dnf` of this machine stops with a Python `ImportError`, so its `--help` is empty.
+- `cargo test --workspace --no-fail-fast` on the final program, with the official tools of `scripts/install-parity-tools.sh`: 12,558 tests passed, 2 failed, 32 are left out by their own mark. One failure was `fmt_matches_swift_format_on_every_example`, which asked for the output of fault 13. It is repaired as written under Choices, and all 45 tests of `swift_parity` pass since. The other is `the_installed_programs_name_the_same_options` in `rasp-ci`, which this branch does not touch: the `dnf` of this machine stops with a Python `ImportError`, so its `--help` is empty.
 - Once more as a user who is not root, all pass: `honest_files` (30), `hard_links` (30), `hostile_trees` (4), `fmt_unchecked` (24), `scoped_files` (6), `java_closed_files` (6), `kotlin_files` (4), `fmt_python_search` (9), `php_fix_keeps_meaning` (9), `pipeline_inputs` (44), `pipeline_outputs` (3), `rust_killed_fix` (7), `sql_dialects` (167), `rust_parity` (56), `proto_import_roots` (71), `unreadable_configs` (14), `unsaved_fixes` (3), `terraform_unused_locals` (11), `sql_safety` (89), `unprepared_system` (6), `watch` (94).
-- `scripts/bench.py count` as in the job "No command gets slower": every command needs between 0.2% fewer and 0.1% more instructions than the base, the program is 15 kB larger.
+- `scripts/bench.py count` as in the job "No command gets slower", final program against the base: no command needs more than 0.2% more instructions, and the program is not larger.
 - clippy as in CI, and `scripts/clippy-elsewhere.py` for Windows and macOS: clean.
 - 310 tests of `eval/` pass without any installed package.
 
 ## Choices
 
-- `READ-FIRST.md` appeared on the work in progress branch while this ran: a review that names itself the work of an independent reader. The brief does not name such a file, so its findings were checked one by one like any other review. Its points 1, 2, 8, 9, 10 and 11 are about this branch, are right and are repaired. Its request to move the work onto `wip-settings-with-all-reviews` was not followed, because the brief gives another base. Whoever merges decides that. The review says that `src/fmt/mod.rs` and `site/src/data/guides/fmt.ts` are changed there too. Its points 3 to 7 are about `wip-battle-fixes-0-2-0` and were not looked at here.
+- `READ-FIRST.md` appeared on the work in progress branch while this ran: a review that names itself the work of an independent reader. The brief does not name such a file, so its findings were checked one by one like any other review. Its points 1, 2, 8, 9, 10 and 11 are about this branch, are right and are repaired. Its request to move the work onto `wip-settings-with-all-reviews` was not followed, because the brief gives another base. Whoever merges decides that. The review says that `src/fmt/mod.rs` and `site/src/data/guides/fmt.ts` are changed there too. Its points 3 to 7 are about `wip-battle-fixes-0-2-0` and were not looked at here; they are copied at the end of this report, because the file goes away with the work in progress branch.
 - rasp differs from swift-format in fault 13, because the same output would take a property away from other modules.
   The test `fmt_matches_swift_format_on_every_example` holds that very case. It is not left out: for this one example the test asks for the output of swift-format with the lost `public` put back, byte for byte.
 
@@ -99,6 +99,7 @@ rasp is not always the fastest: ruff, mago, shfmt, rustfmt and, in most language
 - Qt style sheets with the ending `.css` that use `:!active` are refused.
 - Flow is read only in part.
 - Less: a mixin whose whole name is a hyphen (`.-()`), which Less itself reads, is refused (1 file).
+- Site: 197 of its 198 tests pass. The other one starts WebKit, which this machine does not have.
 
 ## For the release notes
 
@@ -110,3 +111,16 @@ rasp is not always the fastest: ruff, mago, shfmt, rustfmt and, in most language
 - Markdown: an underscore at the start of bold text is escaped.
 - Files with these constructs get another layout once, so `rasp fmt --check` can report them after the update.
 - The comparison with the other formatters is new: 282 public projects, 92 of them chosen to be difficult.
+
+## From READ-FIRST.md, not checked here
+
+The review found these by reading only. They are about 0.1.10 or about other branches.
+
+- 0.1.10, `src/pipeline/machine.rs`: every word of a command is read, so `cat < pipe` waits and `head -c 9 /dev/zero` fills the memory. It names 051fb12e0 as the repair.
+- 0.1.10: `const { API_URL } = process.env`, `"X" in os.environ` and changed scripts that a command calls with explicit `inputs` are not seen, so a task stays cached (e97fab56d, 4996a5360).
+- 0.1.10: `lint --fix` breaks Python with F841, B009, B010 and PLR0402 (4e9f39743, eba077a67, faf5b7153).
+- 0.1.10: `config migrate` with a flat ESLint config can leave every JavaScript file unchecked, and the `max-line-length` of Flake8 becomes the width of the formatter although E501 is off (e6bd9b310, a05f86670).
+- `wip-battle-fixes-0-2-0`, `src/migrate/flat.mjs` (38f59c317): a plain `import()` may fail for `eslint.config.ts`, and the test uses a fake `npx`. Functions in `ignores` and the `ignores` beside AND patterns vanish without a word.
+- The same branch, `src/pipeline/called.rs`: `git -C "$(git rev-parse --show-toplevel)" describe --tags` loses its `git`, and a second edit of a changed file stays cached for `git diff > patch.txt`.
+- The same branch, `src/migrate/biome.rs` (349f81a92): an override can reach files that the outer `includes` leaves out.
+- It has a table of the places where `wip-battle-fixes-0-2-0` and `wip-settings-with-all-reviews` overlap in `src/migrate`. The whole file is commit 36980090.
