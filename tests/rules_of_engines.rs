@@ -311,3 +311,51 @@ fn a_rule_that_reads_other_files_runs_wherever_a_config_turns_it_on() {
         }
     }
 }
+
+const FLOATING: (&str, &str) = (
+    "a.ts",
+    "export async function a(): Promise<void> {}\na();\n",
+);
+
+#[test]
+fn a_rule_that_needs_types_is_named_when_types_are_off() {
+    let rule = "\"oxlint/typescript/no-floating-promises\"";
+    for level in ["error", "warn"] {
+        let set = format!("[rules]\n{rule} = \"{level}\"\n");
+        let for_places =
+            format!("[[overrides]]\nfiles = [\"*.ts\"]\nrules = {{ {rule} = \"{level}\" }}\n");
+        let places = [
+            ("rasp.toml", "a.ts", &set),
+            ("rasp.toml", "a.ts", &for_places),
+            ("part/rasp.toml", "part/a.ts", &set),
+        ];
+        for (config, file, text) in places {
+            for format in ["concise", "json", "default"] {
+                let files = [(file, FLOATING.1), (config, text.as_str())];
+                let dir = project(&files);
+                let run = rasp(dir.path(), &["lint", "--format", format]);
+                let code = if format == "default" { 1 } else { 2 };
+                assert_eq!(run.code, Some(code), "{config} {format}: {}", run.said);
+                for word in [
+                    "typescript/no-floating-promises",
+                    "type_aware = true",
+                    "1 type-aware rule",
+                ] {
+                    assert!(run.said.contains(word), "{config} {format}: {}", run.said);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_rule_that_needs_types_costs_nothing_where_it_does_not_run() {
+    let rule = "\"oxlint/typescript/no-floating-promises\"";
+    let off = format!("[rules]\n{rule} = \"off\"\n");
+    let elsewhere = format!("[rules]\n{rule} = \"error\"\n");
+    for (config, text) in [("rasp.toml", &off), ("part/rasp.toml", &elsewhere)] {
+        let files = [FLOATING, ("part/b.py", "a = 1\n"), (config, text.as_str())];
+        let run = lint(&files, &[]);
+        assert_eq!(run.code, Some(0), "{config}: {}", run.said);
+    }
+}
