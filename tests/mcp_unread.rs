@@ -494,3 +494,33 @@ fn long_texts_to_translate_come_in_parts() {
     assert!((1..150).contains(&items.len()), "{}", items.len());
     assert!(content.to_string().len() < 45_000);
 }
+
+#[test]
+fn lint_counts_the_files_of_languages_without_a_linter() {
+    let project = project(&[
+        ("a.py", b"print(1)\n"),
+        ("a.cs", b"class A { void f( {\n"),
+        ("b.cs", b"class B {}\n"),
+        ("src/a.lua", b"function f( {\n"),
+        ("vendor/b.lua", b"x = 1\n"),
+        ("gen/c.lua", b"x = 1\n"),
+        (".raspignore", b"gen/\n"),
+    ]);
+    let told = "Did not lint 3 files in languages without a linter in rasp: 2 .cs, 1 .lua";
+    for _ in 0..2 {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .arg("lint")
+            .current_dir(project.path())
+            .output()
+            .unwrap();
+        let shown = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success(), "{shown}");
+        assert!(shown.contains(told), "{shown}");
+    }
+    let calls = [("lint", json!({})), ("check", json!({}))];
+    let answers = answers(project.path(), &calls);
+    let notes = |at: usize| &answers[at]["result"]["structuredContent"]["notes"];
+    let of_lint = notes(1).as_array().unwrap();
+    assert!(of_lint.contains(&json!(told)), "{answers:?}");
+    assert!(notes(2).as_array().is_none_or(Vec::is_empty), "{answers:?}");
+}

@@ -2064,6 +2064,7 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
     let mut installed = BTreeSet::new();
     let (mut last_parent, mut install) = (PathBuf::new(), None);
     let mut ignored = crate::skipped::Ignored::below(&starts);
+    let mut no_linter = BTreeMap::new();
     let mut last_folder = crate::left_out::LastFolder::default();
     let mut folders = homes::Folders::below(&setup.root);
     let mut nested = python::may_list_ignored(&setup.cwd, &setup.home.config, &setup.extras.rest)
@@ -2099,6 +2100,18 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
             })
         {
             crate::left_out::python_file(|path| starts.contains(path), &path);
+        }
+        if !lintable
+            && only.is_none()
+            && crate::left_out::no_linter::is_likely(&path)
+            && path.is_file()
+            && !starts.contains(path.as_path())
+            && !tools::is_left_out(&starts, &path)
+            && !ignored.leaves_out(&path)
+            && let Some(kind) = path.extension()
+        {
+            let kind = kind.to_string_lossy().into_owned();
+            *no_linter.entry(kind).or_default() += 1;
         }
         let has_unusable_name = !lintable && tools::has_unusable_name(&path);
         if !(lintable || has_unusable_name)
@@ -2144,6 +2157,7 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
     ignored.tell();
     installed.extend(survey.left_out().iter().cloned());
     crate::left_out::of_lint(installed, &targets);
+    crate::left_out::no_linter::set(no_linter);
     external.sort();
     external.dedup();
     Ok(Scan {
