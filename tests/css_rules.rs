@@ -646,3 +646,19 @@ fn a_function_that_some_browser_reads_is_known() {
         ],
     );
 }
+
+#[test]
+fn an_at_rule_of_a_browser_or_an_older_tailwind_is_known() {
+    nothing_found(
+        "css-unknown-at-rules",
+        &[
+            "@-ms-viewport { width: device-width; }\n",
+            "@tailwind base;\n",
+            "@screen md { a { top: 0; } }\n",
+        ],
+    );
+    each_found(
+        "css-unknown-at-rules",
+        &[("@medai (width > 1px) { a { top: 0; } }\n", "1:2")],
+    );
+}

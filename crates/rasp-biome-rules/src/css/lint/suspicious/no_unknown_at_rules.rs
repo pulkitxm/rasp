@@ -1,3 +1,4 @@
+use crate::css::utils::vendor_prefixed;
 use biome_analyze::{
     Ast, Rule, RuleDiagnostic, RuleSource, context::RuleContext, declare_lint_rule,
 };
@@ -91,6 +92,16 @@ fn static_unknown_at_rule_name(name: AnyCssUnknownAtRuleName) -> Option<(TextRan
     ))
 }
 
+/// At-rules of browsers, and of the Tailwind releases before the fourth.
+fn is_known(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    vendor_prefixed(&name)
+        || matches!(
+            name.as_str(),
+            "tailwind" | "screen" | "responsive" | "variants" | "viewport"
+        )
+}
+
 /// Determines if the given unknown at-rule name should be ignored.
 fn should_ignore(name: &str, options: &NoUnknownAtRulesOptions) -> bool {
     for ignore_pattern in &options.ignore {
@@ -121,7 +132,7 @@ impl Rule for NoUnknownAtRules {
         let (range, name) = static_unknown_at_rule_name(rule)?;
 
         // Check if this unknown at-rule should be ignored
-        if should_ignore(&name, ctx.options()) {
+        if is_known(&name) || should_ignore(&name, ctx.options()) {
             return None;
         }
 
