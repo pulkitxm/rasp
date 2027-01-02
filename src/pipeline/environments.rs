@@ -7,7 +7,7 @@ use base64::engine::general_purpose::URL_SAFE;
 use sha2::{Digest as _, Sha256};
 
 use super::cache::Content;
-use super::programs::{listed, name_of, packages_in, variable};
+use super::programs::{homes_of, listed, name_of, packages_in, variable};
 
 const SIGN: &str = "pyvenv.cfg";
 const VERSIONS: [&str; 2] = ["version", "version_info"];
@@ -22,8 +22,13 @@ const MANIFESTS: [&str; 8] = [
     "setup.cfg",
     "setup.py",
 ];
-const SETTINGS_OF_MYPY: [&str; 4] = [".mypy.ini", "mypy.ini", "pyproject.toml", "setup.cfg"];
-const SETTINGS_OF_PYRIGHT: &str = "pyrightconfig.json";
+const SETTINGS: [&str; 5] = [
+    ".mypy.ini",
+    "mypy.ini",
+    "pyproject.toml",
+    "pyrightconfig.json",
+    "setup.cfg",
+];
 const CHOSEN_FOR_UV: &str = "UV_PROJECT_ENVIRONMENT";
 const SOURCES: [&str; 2] = [".py", ".pyi"];
 
@@ -86,70 +91,122 @@ fn of_the_managers(homes: &[PathBuf], folders: &BTreeSet<PathBuf>) -> Vec<PathBu
         .collect()
 }
 
-fn value_in<'a>(text: &'a str, name: &str) -> Option<&'a str> {
-    text.lines().find_map(|line| {
-        let value = line.trim_start().strip_prefix(name)?.trim_start();
-        let value = value.strip_prefix(['=', ':'])?.split(" #").next()?;
-        Some(value.trim().trim_matches(['"', '\'']))
+const FOLDER_OF_THE_SETTINGS: &str = "MYPY_CONFIG_FILE_DIR";
+
+const OF_MYPY: [&str; 2] = ["[mypy]", "[tool.mypy]"];
+const OF_PYRIGHT: [&str; 2] = ["[tool.basedpyright]", "[tool.pyright]"];
+
+fn values_in<'a>(text: &'a str, sections: &[&str], name: &str) -> impl Iterator<Item = &'a str> {
+    let mut is_inside = false;
+    text.lines().filter_map(move |line| {
+        let line = line.split(" #").next()?.trim();
+        if line.starts_with('[') && line.ends_with(']') {
+            is_inside = sections.contains(&line);
+            return None;
+        }
+        let (before, value) = line.split_once(['=', ':'])?;
+        let is_it = is_inside && before.trim().eq_ignore_ascii_case(name);
+        is_it.then(|| value.trim().trim_matches(['"', '\'']))
     })
 }
 
-fn expanded(path: &str) -> PathBuf {
-    let of_the_home = path.strip_prefix("~/").zip(std::env::home_dir());
-    of_the_home.map_or_else(|| PathBuf::from(path), |(rest, home)| home.join(rest))
+fn expanded(text: &str, value: impl Fn(&str) -> Option<String>) -> String {
+    let home = || Some(std::env::home_dir()?.to_string_lossy().into_owned());
+    let after_home = text
+        .strip_prefix('~')
+        .filter(|rest| rest.is_empty() || rest.starts_with(['/', '\\']));
+    let (mut all, mut rest) = match after_home.zip(after_home.and_then(|_| home())) {
+        Some((rest, home)) => (home, rest),
+        None => (String::new(), text),
+    };
+    while let Some((before, after)) = rest.split_once('$') {
+        all.push_str(before);
+        let in_braces = after
+            .strip_prefix('{')
+            .and_then(|name| name.split_once('}'));
+        let (name, left) = in_braces.unwrap_or_else(|| {
+            let is_in_a_name = |sign: char| sign.is_ascii_alphanumeric() || sign == '_';
+            let end = after.find(|sign| !is_in_a_name(sign));
+            after
+                .split_at_checked(end.unwrap_or(after.len()))
+                .unwrap_or((after, ""))
+        });
+        match value(name) {
+            Some(value) => all.push_str(&value),
+            None => {
+                all.push('$');
+                rest = after;
+                continue;
+            }
+        }
+        rest = left;
+    }
+    all + rest
 }
 
-fn named_for_pyright(folder: &Path, settings: &str, text: &str) -> Option<PathBuf> {
-    let (place, name) = if settings == SETTINGS_OF_PYRIGHT {
-        let json = crate::lenient_json::parse(text)?;
-        let value = |name: &str| Some(json.get(name)?.as_str()?.to_owned());
-        (value("venvPath"), value("venv"))
-    } else {
-        let own = text.split_once("[tool.pyright]")?.1;
-        let own = own.split("\n[").next().unwrap_or(own);
-        let value = |name: &str| value_in(own, name).map(ToOwned::to_owned);
-        (value("venvPath"), value("venv"))
+fn named_for_pyright(folder: &Path, settings: &Path, text: &str) -> Option<PathBuf> {
+    let is_json = settings.extension().is_some_and(|end| end == "json");
+    let json = is_json.then(|| crate::lenient_json::parse(text)).flatten();
+    let value = |name: &str| match &json {
+        Some(json) => Some(json.get(name)?.as_str()?.to_owned()),
+        None => values_in(text, &OF_PYRIGHT, name)
+            .next()
+            .map(ToOwned::to_owned),
     };
+    let (place, name) = (value("venvPath"), value("venv"));
     if place.is_none() && name.is_none() {
         return None;
     }
-    let place = expanded(&place.unwrap_or_default());
+    let place = expanded(&place.unwrap_or_default(), |_| None);
     Some(folder.join(place).join(name.unwrap_or_default()))
 }
 
-fn named_in_settings(folder: &Path, dir: &Path) -> Vec<PathBuf> {
-    let mut found = Vec::new();
-    for name in SETTINGS_OF_MYPY.into_iter().chain([SETTINGS_OF_PYRIGHT]) {
-        let path = folder.join(name);
-        let Some(text) = path
-            .is_file()
-            .then(|| rasp_write::read_to_string(&path).ok())
-            .flatten()
-        else {
-            continue;
-        };
-        if let Some(python) = value_in(&text, "python_executable") {
-            found.extend(around(&dir.join(expanded(python))));
-        }
-        if name.starts_with("py")
-            && let Some(environment) = named_for_pyright(folder, name, &text)
-        {
-            found.push(environment);
-        }
+fn may_be_settings(path: &Path) -> bool {
+    let end = path.extension().and_then(|end| end.to_str());
+    matches!(end, Some("cfg" | "ini" | "json" | "toml"))
+}
+
+fn homes_of_python(python: &Path) -> Vec<PathBuf> {
+    match around(python) {
+        Some(environment) => vec![environment],
+        None if python.is_file() => homes_of(python),
+        None => Vec::new(),
     }
-    found.retain(|folder| is_one(folder));
-    found
 }
 
 pub(super) struct Places<'a> {
     pub(super) dir: &'a Path,
     pub(super) top: &'a Path,
+    pub(super) set: &'a BTreeMap<String, String>,
     pub(super) words: Vec<&'a str>,
     pub(super) read: &'a [(&'a Path, &'a Content)],
     pub(super) needs_python: bool,
 }
 
 impl Places<'_> {
+    fn named_in(&self, settings: &Path, starts: &[PathBuf]) -> Vec<PathBuf> {
+        let folder = settings.parent().unwrap_or(self.dir);
+        let Ok(text) = rasp_write::read_to_string(settings) else {
+            return Vec::new();
+        };
+        let value = |name: &str| {
+            if name == FOLDER_OF_THE_SETTINGS {
+                return Some(folder.to_string_lossy().into_owned());
+            }
+            let set = self.set.get(name).cloned();
+            set.or_else(|| std::env::var(name).ok())
+        };
+        let pythons = values_in(&text, &OF_MYPY, "python_executable");
+        let mut found = Vec::new();
+        for python in pythons.map(|python| expanded(python, value)) {
+            let places = starts.iter().map(|start| start.join(&python));
+            found.extend(places.flat_map(|python| homes_of_python(&python)));
+        }
+        let of_pyright = named_for_pyright(folder, settings, &text);
+        found.extend(of_pyright.filter(|environment| environment.is_dir()));
+        found
+    }
+
     fn found(&self) -> BTreeSet<PathBuf> {
         let named: Vec<PathBuf> = self.words.iter().map(|word| self.dir.join(word)).collect();
         let mut found: BTreeSet<PathBuf> = named.iter().filter_map(|path| around(path)).collect();
@@ -159,7 +216,9 @@ impl Places<'_> {
         let above = self.dir.ancestors();
         let above = above.take_while(|folder| folder.starts_with(self.top));
         let mut folders: BTreeSet<PathBuf> = above.map(Path::to_path_buf).collect();
-        folders.extend(named.into_iter().filter(|path| path.is_dir()));
+        let mut starts: Vec<PathBuf> = named.iter().filter(|at| at.is_dir()).cloned().collect();
+        folders.extend(starts.iter().cloned());
+        starts.push(self.dir.to_path_buf());
         for (dir, content) in self.read {
             let manifests = content.files.iter().filter(|file| {
                 let name = file.rsplit('/').next().unwrap_or(file);
@@ -168,10 +227,20 @@ impl Places<'_> {
             folders
                 .extend(manifests.filter_map(|file| Some(dir.join(file).parent()?.to_path_buf())));
         }
-        let named = folders
+        let usual = folders
             .iter()
-            .flat_map(|folder| named_in_settings(folder, self.dir));
-        found.extend(named);
+            .flat_map(|folder| SETTINGS.map(|name| folder.join(name)));
+        let settings: BTreeSet<PathBuf> = named
+            .into_iter()
+            .filter(|path| may_be_settings(path))
+            .chain(usual)
+            .filter(|path| path.is_file())
+            .collect();
+        found.extend(
+            settings
+                .iter()
+                .flat_map(|path| self.named_in(path, &starts)),
+        );
         found.extend(of_the_managers(&homes_of_the_managers(), &folders));
         let inside = folders.iter().flat_map(|folder| listed(folder));
         found.extend(inside.filter(|folder| is_one(folder)));
