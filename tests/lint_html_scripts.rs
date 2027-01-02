@@ -434,6 +434,23 @@ fn a_name_of_an_element_in_running_text_hides_no_script() {
 }
 
 #[test]
+fn the_block_at_the_top_of_an_astro_file_may_end_beside_other_text() {
+    let config = config("", "no-debugger = \"error\"\n");
+    for (text, place) in [
+        ("---\ndebugger;\n---<p>a</p>\n", "2:1"),
+        ("---\ndebugger;\n--- <p>a</p>\n", "2:1"),
+        ("---\ndebugger;\n---{a}\n", "2:1"),
+        ("---\ndebugger; ---\n<p>a</p>\n", "2:1"),
+        ("--- debugger; ---\n<p>a</p>\n", "1:5"),
+        ("---\n// a --- b\ndebugger;\n---\n<p>a</p>\n", "3:1"),
+        ("---\na = `\n--- b\n`;\ndebugger;\n---\n<p>a</p>\n", "5:1"),
+    ] {
+        let repo = Repo::new(&[("rasp.toml", &config), ("a.astro", text)]);
+        assert_eq!(repo.places(), [format!("no-debugger {place}")], "{text}");
+    }
+}
+
+#[test]
 fn the_language_of_a_vue_script_is_read_from_its_own_attribute() {
     let config = config("", "no-debugger = \"error\"\n");
     for before in [

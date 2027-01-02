@@ -41,12 +41,8 @@ impl<'a> AstroPartialLoader<'a> {
     #[expect(clippy::cast_possible_truncation)]
     fn parse_frontmatter(&self) -> Option<(JavaScriptSource, usize)> {
         let start = self.opening_fence()?;
-        let split_finder = Finder::new(ASTRO_SPLIT);
         let code = start + ASTRO_SPLIT.len();
-        let end = split_finder
-            .find_iter(&self.source_text.as_bytes()[code..])
-            .map(|offset| code + offset)
-            .find(|offset| self.is_fence(*offset))?;
+        let end = self.closing_fence(code)?;
 
         let Ok(start) = u32::try_from(start) else {
             return None;
@@ -71,18 +67,32 @@ impl<'a> AstroPartialLoader<'a> {
         rest.starts_with(ASTRO_SPLIT).then(|| self.source_text.len() - rest.len())
     }
 
-    fn is_fence(&self, offset: usize) -> bool {
-        let line_start = self.source_text[..offset].rfind('\n').map_or(0, |index| index + 1);
-        if !self.source_text[line_start..offset].chars().all(char::is_whitespace) {
-            return false;
-        }
-
-        let fence_end = offset + ASTRO_SPLIT.len();
-        let line_end = self.source_text[fence_end..]
-            .find('\n')
-            .map_or(self.source_text.len(), |index| fence_end + index);
-
-        self.source_text[fence_end..line_end].chars().all(char::is_whitespace)
+    fn closing_fence(&self, code: usize) -> Option<usize> {
+        let finder = Finder::new(ASTRO_SPLIT);
+        let fences = || {
+            finder.find_iter(&self.source_text.as_bytes()[code..]).map(|offset| {
+                let at = code + offset;
+                let before = self.source_text[code..at].rsplit('\n').next().unwrap_or_default();
+                let after = &self.source_text[at + ASTRO_SPLIT.len()..];
+                (at, before, after.split('\n').next().unwrap_or_default())
+            })
+        };
+        let is_alone =
+            |before: &str, after: &str| before.trim().is_empty() && after.trim().is_empty();
+        fences()
+            .find(|(_, before, after)| is_alone(before, after))
+            .or_else(|| {
+                fences()
+                    .find(|(_, before, after)| before.trim().is_empty() && !after.starts_with('-'))
+            })
+            .or_else(|| {
+                fences().find(|(_, before, after)| {
+                    before.ends_with([' ', '\t', ';', '}'])
+                        && !before.contains("//")
+                        && !after.starts_with('-')
+                })
+            })
+            .map(|(at, ..)| at)
     }
 
     /// In .astro files, you can add client-side JavaScript by adding one (or more) `<script>` tags.
