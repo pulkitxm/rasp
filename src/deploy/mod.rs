@@ -178,6 +178,7 @@ impl<'a> Target<'a> {
             },
             deps: Vec::new(),
             upstream: Arc::default(),
+            workspace: None,
         }
     }
 

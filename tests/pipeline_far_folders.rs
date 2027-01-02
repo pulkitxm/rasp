@@ -1,0 +1,1051 @@
+use std::path::Path;
+use std::process::Command;
+
+fn run(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(args)
+        .current_dir(dir)
+        .env("NO_COLOR", "1")
+        .env("RASP_NO_DAEMON", "1")
+        .env_remove("GITHUB_ACTIONS")
+        .env_remove("GITHUB_STEP_SUMMARY")
+        .env_remove("RASP_CACHE_DIR")
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr)
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    let out = Command::new("git")
+        .args(["-c", "user.email=dev@example.com", "-c", "user.name=Dev"])
+        .args(["-c", "commit.gpgsign=false"])
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}: {out:?}");
+}
+
+fn write(root: &Path, path: &str, text: &str) {
+    let (up, path) = path
+        .strip_prefix("../")
+        .map_or((root, path), |path| (root.parent().unwrap(), path));
+    let path = up.join(path);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("shop");
+    std::fs::create_dir_all(&root).unwrap();
+    git(&root, &["init", "-q", "-b", "main"]);
+    for (path, text) in files {
+        write(&root, path, text);
+    }
+    dir
+}
+
+fn is_cached(root: &Path) -> bool {
+    let said = run(root, &["run", "test"]);
+    assert!(
+        said.contains("1 passed") || said.contains("1 cached"),
+        "{said}"
+    );
+    said.contains("1 cached")
+}
+
+const IN_APP: &str = "[tasks.test]\nrun = \"git --version\"\ncache = true\ncwd = \"app\"\n";
+const FOR_APP: &str =
+    "[tasks.test]\nrun = \"git --version\"\ncache = true\nworkspaces = [\"app\"]\n";
+const IN_APPS: &str = "[tasks.test]\nrun = \"git --version\"\ncache = true\ncwd = \"apps/app\"\n";
+const AT_THE_TOP: &str = "[tasks.test]\nrun = \"git --version\"\ncache = true\n";
+
+struct Case {
+    name: &'static str,
+    config: &'static str,
+    files: &'static [(&'static str, &'static str)],
+    far: &'static str,
+}
+
+fn all_count(cases: &[Case]) {
+    let mut stale = Vec::new();
+    for case in cases {
+        let dir = project(case.files);
+        let root = dir.path().join("shop");
+        let known = case.files.iter().find(|(path, _)| *path == case.far);
+        let text = known.map_or("", |(_, text)| *text);
+        write(&root, "rasp.toml", case.config);
+        write(&root, case.far, text);
+        assert!(!is_cached(&root), "{}", case.name);
+        assert!(is_cached(&root), "{}", case.name);
+        write(&root, case.far, &format!("{text}\n"));
+        if is_cached(&root) {
+            stale.push(case.name);
+        }
+        assert!(is_cached(&root), "{}", case.name);
+    }
+    assert!(
+        stale.is_empty(),
+        "shown as cached after a change: {stale:?}"
+    );
+}
+
+const CARGO: &[Case] = &[
+    Case {
+        name: "cargo path alone",
+        config: IN_APP,
+        files: &[
+            (
+                "app/Cargo.toml",
+                "[package]\nname = \"app\"\nversion = \"1.0.0\"\n[dependencies]\nleft = { path = \"../left\" }\n",
+            ),
+            ("left/Cargo.toml", "[package]\nname=\"left\"\n"),
+        ],
+        far: "left/src/lib.rs",
+    },
+    Case {
+        name: "cargo path root task outside",
+        config: AT_THE_TOP,
+        files: &[
+            (
+                "Cargo.toml",
+                "[package]\nname = \"app\"\nversion = \"1.0.0\"\n[dependencies]\nleft = { path = \"../left\" }\n",
+            ),
+            ("../left/Cargo.toml", "[package]\nname=\"left\"\n"),
+        ],
+        far: "../left/src/lib.rs",
+    },
+    Case {
+        name: "cargo path of path",
+        config: IN_APP,
+        files: &[
+            (
+                "app/Cargo.toml",
+                "[package]\nname = \"app\"\nversion = \"1.0.0\"\n[dependencies]\nleft = { path = \"../left\" }\n",
+            ),
+            (
+                "left/Cargo.toml",
+                "[package]\nname=\"left\"\n[dependencies]\nfar={path=\"../far\"}\n",
+            ),
+            ("far/Cargo.toml", "[package]\nname=\"far\"\n"),
+        ],
+        far: "far/src/lib.rs",
+    },
+    Case {
+        name: "cargo patch alone",
+        config: IN_APP,
+        files: &[
+            (
+                "app/Cargo.toml",
+                "[package]\nname = \"app\"\nversion = \"1.0.0\"\n[dependencies]\nserde=\"1\"\n[patch.crates-io]\nserde = { path = \"../vendor/serde\" }\n",
+            ),
+            ("vendor/serde/Cargo.toml", "[package]\nname=\"serde\"\n"),
+        ],
+        far: "vendor/serde/src/lib.rs",
+    },
+    Case {
+        name: "cargo patch workspace",
+        config: FOR_APP,
+        files: &[
+            (
+                "Cargo.toml",
+                "[workspace]\nmembers=[\"app\"]\n[patch.crates-io]\nserde = { path = \"vendor/serde\" }\n",
+            ),
+            (
+                "app/Cargo.toml",
+                "[package]\nname = \"app\"\nversion = \"1.0.0\"\n[dependencies]\nserde=\"1\"\n",
+            ),
+            ("vendor/serde/Cargo.toml", "[package]\nname=\"serde\"\n"),
+        ],
+        far: "vendor/serde/src/lib.rs",
+    },
+    Case {
+        name: "cargo workspace dep outside",
+        config: FOR_APP,
+        files: &[
+            (
+                "Cargo.toml",
+                "[workspace]\nmembers=[\"app\"]\n[workspace.dependencies]\nleft = { path = \"../left\" }\n",
+            ),
+            (
+                "app/Cargo.toml",
+                "[package]\nname = \"app\"\nversion = \"1.0.0\"\n[dependencies]\nleft.workspace=true\n",
+            ),
+            ("../left/Cargo.toml", "[package]\nname=\"left\"\n"),
+        ],
+        far: "../left/src/lib.rs",
+    },
+    Case {
+        name: "cargo excluded crate",
+        config: FOR_APP,
+        files: &[
+            (
+                "Cargo.toml",
+                "[workspace]\nmembers=[\"app\"]\nexclude=[\"vendor\"]\n",
+            ),
+            (
+                "app/Cargo.toml",
+                "[package]\nname = \"app\"\nversion = \"1.0.0\"\n[dependencies]\nleft = { path = \"../vendor/left\" }\n",
+            ),
+            ("vendor/left/Cargo.toml", "[package]\nname=\"left\"\n"),
+        ],
+        far: "vendor/left/src/lib.rs",
+    },
+    Case {
+        name: "cargo other workspace",
+        config: FOR_APP,
+        files: &[
+            (
+                "Cargo.toml",
+                "[workspace]\nmembers=[\"app\"]\nexclude=[\"vendor\"]\n",
+            ),
+            (
+                "app/Cargo.toml",
+                "[package]\nname = \"app\"\nversion = \"1.0.0\"\n[dependencies]\nb = { path = \"../vendor/own/b\" }\n",
+            ),
+            (
+                "vendor/own/Cargo.toml",
+                "[workspace]\nmembers=[\"b\",\"c\"]\n[workspace.dependencies]\nc={path=\"c\"}\n",
+            ),
+            (
+                "vendor/own/b/Cargo.toml",
+                "[package]\nname=\"b\"\n[dependencies]\nc.workspace=true\n",
+            ),
+            ("vendor/own/c/Cargo.toml", "[package]\nname=\"c\"\n"),
+        ],
+        far: "vendor/own/c/src/lib.rs",
+    },
+    Case {
+        name: "cargo fuzz (..)",
+        config: IN_APP,
+        files: &[
+            ("Cargo.toml", "[package]\nname=\"lib\"\n"),
+            (
+                "app/Cargo.toml",
+                "[package]\nname = \"app\"\nversion = \"1.0.0\"\n[workspace]\n[dependencies]\nlib = { path = \"..\" }\n",
+            ),
+        ],
+        far: "src/lib.rs",
+    },
+    Case {
+        name: "cargo config paths",
+        config: IN_APP,
+        files: &[
+            (
+                "app/Cargo.toml",
+                "[package]\nname = \"app\"\nversion = \"1.0.0\"\n[dependencies]\nleft=\"1\"\n",
+            ),
+            ("app/.cargo/config.toml", "paths = [\"../left\"]\n"),
+            ("left/Cargo.toml", "[package]\nname=\"left\"\n"),
+        ],
+        far: "left/src/lib.rs",
+    },
+    Case {
+        name: "cargo config patch",
+        config: IN_APP,
+        files: &[
+            (
+                "app/Cargo.toml",
+                "[package]\nname = \"app\"\nversion = \"1.0.0\"\n[dependencies]\nleft=\"1\"\n",
+            ),
+            (
+                "app/.cargo/config.toml",
+                "[patch.crates-io]\nleft = { path = \"../left\" }\n",
+            ),
+            ("left/Cargo.toml", "[package]\nname=\"left\"\n"),
+        ],
+        far: "left/src/lib.rs",
+    },
+    Case {
+        name: "cargo sub crate below root task",
+        config: AT_THE_TOP,
+        files: &[
+            ("Cargo.toml", "[workspace]\nmembers=[\"crates/a\"]\n"),
+            (
+                "crates/a/Cargo.toml",
+                "[package]\nname=\"a\"\n[dependencies]\nleft = { path = \"../../../left\" }\n",
+            ),
+            ("../left/Cargo.toml", "[package]\nname=\"left\"\n"),
+        ],
+        far: "../left/src/lib.rs",
+    },
+    Case {
+        name: "cargo workspace with cwd",
+        config: IN_APP,
+        files: &[
+            (
+                "Cargo.toml",
+                "[workspace]\nmembers=[\"app\",\"ui\"]\n[workspace.dependencies]\nui={path=\"ui\"}\n",
+            ),
+            (
+                "app/Cargo.toml",
+                "[package]\nname = \"app\"\nversion = \"1.0.0\"\n[dependencies]\nui.workspace=true\n",
+            ),
+            ("ui/Cargo.toml", "[package]\nname=\"ui\"\n"),
+        ],
+        far: "ui/src/lib.rs",
+    },
+];
+
+#[test]
+fn a_change_in_a_crate_that_cargo_takes_from_a_folder_runs_the_task_again() {
+    all_count(CARGO);
+}
+
+const NODE: &[Case] = &[
+    Case {
+        name: "npm file",
+        config: IN_APP,
+        files: &[
+            (
+                "app/package.json",
+                r#"{"name":"app","dependencies":{"left":"file:../left"}}"#,
+            ),
+            ("left/package.json", r#"{"name":"left"}"#),
+        ],
+        far: "left/index.js",
+    },
+    Case {
+        name: "npm overrides alone",
+        config: IN_APP,
+        files: &[
+            (
+                "app/package.json",
+                r#"{"name":"app","dependencies":{"x":"1"},"overrides":{"left":"file:../left"}}"#,
+            ),
+            ("left/package.json", r#"{"name":"left"}"#),
+        ],
+        far: "left/index.js",
+    },
+    Case {
+        name: "npm overrides workspace",
+        config: FOR_APP,
+        files: &[
+            (
+                "package.json",
+                r#"{"name":"shop","workspaces":["app"],"overrides":{"left":"file:./vendor/left"}}"#,
+            ),
+            (
+                "app/package.json",
+                r#"{"name":"app","dependencies":{"x":"1"}}"#,
+            ),
+            ("vendor/left/package.json", r#"{"name":"left"}"#),
+        ],
+        far: "vendor/left/index.js",
+    },
+    Case {
+        name: "yarn resolutions",
+        config: FOR_APP,
+        files: &[
+            (
+                "package.json",
+                r#"{"name":"shop","workspaces":["app"],"resolutions":{"left":"link:./vendor/left"}}"#,
+            ),
+            ("yarn.lock", ""),
+            (
+                "app/package.json",
+                r#"{"name":"app","dependencies":{"left":"1"}}"#,
+            ),
+        ],
+        far: "vendor/left/index.js",
+    },
+    Case {
+        name: "yarn portal",
+        config: IN_APP,
+        files: &[(
+            "app/package.json",
+            r#"{"name":"app","dependencies":{"left":"portal:../left"}}"#,
+        )],
+        far: "left/index.js",
+    },
+    Case {
+        name: "pnpm link",
+        config: IN_APP,
+        files: &[(
+            "app/package.json",
+            r#"{"name":"app","dependencies":{"left":"link:../left"}}"#,
+        )],
+        far: "left/index.js",
+    },
+    Case {
+        name: "pnpm overrides package.json",
+        config: FOR_APP,
+        files: &[
+            ("pnpm-workspace.yaml", "packages:\n  - app\n"),
+            (
+                "package.json",
+                r#"{"name":"shop","pnpm":{"overrides":{"left":"link:./vendor/left"}}}"#,
+            ),
+            (
+                "app/package.json",
+                r#"{"name":"app","dependencies":{"left":"1"}}"#,
+            ),
+        ],
+        far: "vendor/left/index.js",
+    },
+    Case {
+        name: "pnpm overrides yaml",
+        config: FOR_APP,
+        files: &[
+            (
+                "pnpm-workspace.yaml",
+                "packages:\n  - app\noverrides:\n  left: link:./vendor/left\n",
+            ),
+            ("package.json", r#"{"name":"shop"}"#),
+            (
+                "app/package.json",
+                r#"{"name":"app","dependencies":{"left":"1"}}"#,
+            ),
+        ],
+        far: "vendor/left/index.js",
+    },
+    Case {
+        name: "pnpm catalog",
+        config: FOR_APP,
+        files: &[
+            (
+                "pnpm-workspace.yaml",
+                "packages:\n  - app\ncatalog:\n  left: link:./vendor/left\n",
+            ),
+            ("package.json", r#"{"name":"shop"}"#),
+            (
+                "app/package.json",
+                r#"{"name":"app","dependencies":{"left":"catalog:"}}"#,
+            ),
+        ],
+        far: "vendor/left/index.js",
+    },
+    Case {
+        name: "pnpm patched",
+        config: FOR_APP,
+        files: &[
+            (
+                "pnpm-workspace.yaml",
+                "packages:\n  - app\npatchedDependencies:\n  left@1: patches/left.patch\n",
+            ),
+            ("package.json", r#"{"name":"shop"}"#),
+            (
+                "app/package.json",
+                r#"{"name":"app","dependencies":{"left":"1"}}"#,
+            ),
+        ],
+        far: "patches/left.patch",
+    },
+    Case {
+        name: "npm folder with package inside",
+        config: FOR_APP,
+        files: &[
+            (
+                "package.json",
+                r#"{"name":"shop","workspaces":["app","vendor/x"]}"#,
+            ),
+            (
+                "app/package.json",
+                r#"{"name":"app","dependencies":{"b":"file:../vendor"}}"#,
+            ),
+            ("vendor/x/package.json", r#"{"name":"x"}"#),
+        ],
+        far: "vendor/x/index.js",
+    },
+    Case {
+        name: "workspace package with cwd",
+        config: IN_APP,
+        files: &[
+            (
+                "package.json",
+                r#"{"name":"shop","workspaces":["app","ui"]}"#,
+            ),
+            (
+                "app/package.json",
+                r#"{"name":"app","dependencies":{"ui":"*"}}"#,
+            ),
+            ("ui/package.json", r#"{"name":"ui"}"#),
+        ],
+        far: "ui/index.js",
+    },
+    Case {
+        name: "workspace lockfile with cwd",
+        config: IN_APP,
+        files: &[
+            (
+                "package.json",
+                r#"{"name":"shop","workspaces":["app","ui"]}"#,
+            ),
+            ("package-lock.json", "{}"),
+            (
+                "app/package.json",
+                r#"{"name":"app","dependencies":{"ui":"*"}}"#,
+            ),
+            ("ui/package.json", r#"{"name":"ui"}"#),
+        ],
+        far: "package-lock.json",
+    },
+    Case {
+        name: "pnpm member outside",
+        config: FOR_APP,
+        files: &[
+            ("pnpm-workspace.yaml", "packages:\n  - app\n  - ../left\n"),
+            ("package.json", r#"{"name":"shop"}"#),
+            (
+                "app/package.json",
+                r#"{"name":"app","dependencies":{"left":"workspace:*"}}"#,
+            ),
+            ("../left/package.json", r#"{"name":"left"}"#),
+        ],
+        far: "../left/index.js",
+    },
+    Case {
+        name: "pnpm members outside by glob",
+        config: FOR_APP,
+        files: &[
+            ("pnpm-workspace.yaml", "packages:\n  - app\n  - ../libs/*\n"),
+            ("package.json", r#"{"name":"shop"}"#),
+            (
+                "app/package.json",
+                r#"{"name":"app","dependencies":{"left":"workspace:*"}}"#,
+            ),
+            ("../libs/left/package.json", r#"{"name":"left"}"#),
+        ],
+        far: "../libs/left/index.js",
+    },
+    Case {
+        name: "nx package without package.json",
+        config: IN_APP,
+        files: &[
+            ("nx.json", "{}"),
+            (
+                "app/project.json",
+                r#"{"name":"app","implicitDependencies":["left"]}"#,
+            ),
+            ("left/project.json", r#"{"name":"left"}"#),
+        ],
+        far: "left/a.ts",
+    },
+];
+
+#[test]
+fn a_change_in_a_folder_that_a_package_json_names_runs_the_task_again() {
+    all_count(NODE);
+}
+
+const GO_AND_PYTHON: &[Case] = &[
+    Case {
+        name: "go replace alone",
+        config: IN_APP,
+        files: &[
+            (
+                "app/go.mod",
+                "module app\n\nrequire left v0.0.0\n\nreplace left => ../left\n",
+            ),
+            ("left/go.mod", "module left\n"),
+        ],
+        far: "left/a.go",
+    },
+    Case {
+        name: "go replace block",
+        config: IN_APP,
+        files: &[
+            (
+                "app/go.mod",
+                "module app\n\nrequire left v0.0.0\n\nreplace (\n\tleft v0.0.0 => ../left\n)\n",
+            ),
+            ("left/go.mod", "module left\n"),
+        ],
+        far: "left/a.go",
+    },
+    Case {
+        name: "go.work replace",
+        config: FOR_APP,
+        files: &[
+            ("go.work", "go 1.22\nuse ./app\nreplace left => ./left\n"),
+            ("app/go.mod", "module app\n\nrequire left v0.0.0\n"),
+            ("left/go.mod", "module left\n"),
+        ],
+        far: "left/a.go",
+    },
+    Case {
+        name: "go.work with cwd",
+        config: IN_APP,
+        files: &[
+            ("go.work", "go 1.22\nuse (\n./app\n./left\n)\n"),
+            ("app/go.mod", "module app\n\nrequire left v0.0.0\n"),
+            ("left/go.mod", "module left\n"),
+        ],
+        far: "left/a.go",
+    },
+    Case {
+        name: "uv source alone",
+        config: IN_APP,
+        files: &[
+            (
+                "app/pyproject.toml",
+                "[project]\nname=\"app\"\ndependencies=[\"left\"]\n[tool.uv.sources]\nleft={path=\"../left\", editable=true}\n",
+            ),
+            ("left/pyproject.toml", "[project]\nname=\"left\"\n"),
+        ],
+        far: "left/left.py",
+    },
+    Case {
+        name: "uv source workspace",
+        config: FOR_APP,
+        files: &[
+            (
+                "pyproject.toml",
+                "[tool.uv.workspace]\nmembers=[\"app\"]\n[tool.uv.sources]\nleft={path=\"vendor/left\"}\n",
+            ),
+            (
+                "app/pyproject.toml",
+                "[project]\nname=\"app\"\ndependencies=[\"left\"]\n",
+            ),
+            ("vendor/left/pyproject.toml", "[project]\nname=\"left\"\n"),
+        ],
+        far: "vendor/left/left.py",
+    },
+    Case {
+        name: "poetry path",
+        config: IN_APP,
+        files: &[(
+            "app/pyproject.toml",
+            "[tool.poetry]\nname=\"app\"\n[tool.poetry.dependencies]\nleft={path=\"../left\", develop=true}\n",
+        )],
+        far: "left/left.py",
+    },
+    Case {
+        name: "requirements -e",
+        config: IN_APP,
+        files: &[("app/requirements.txt", "-e ../left\n")],
+        far: "left/left.py",
+    },
+    Case {
+        name: "requirements -r",
+        config: IN_APP,
+        files: &[("app/requirements.txt", "-r ../base.txt\n")],
+        far: "base.txt",
+    },
+    Case {
+        name: "go.work use outside",
+        config: FOR_APP,
+        files: &[
+            ("go.work", "go 1.22\nuse (\n./app\n../left\n)\n"),
+            ("app/go.mod", "module app\n\nrequire left v0.0.0\n"),
+            ("../left/go.mod", "module left\n"),
+        ],
+        far: "../left/a.go",
+    },
+    Case {
+        name: "uv member outside",
+        config: FOR_APP,
+        files: &[
+            (
+                "pyproject.toml",
+                "[tool.uv.workspace]\nmembers=[\"app\",\"../left\"]\n",
+            ),
+            (
+                "app/pyproject.toml",
+                "[project]\nname=\"app\"\ndependencies=[\"left\"]\n[tool.uv.sources]\nleft={workspace=true}\n",
+            ),
+            ("../left/pyproject.toml", "[project]\nname=\"left\"\n"),
+        ],
+        far: "../left/left.py",
+    },
+];
+
+#[test]
+fn a_change_in_a_folder_that_go_or_python_reads_runs_the_task_again() {
+    all_count(GO_AND_PYTHON);
+}
+
+const TYPESCRIPT: &[Case] = &[
+    Case {
+        name: "tsconfig extends",
+        config: IN_APP,
+        files: &[(
+            "app/tsconfig.json",
+            r#"{"extends":"../base/tsconfig.json"}"#,
+        )],
+        far: "base/tsconfig.json",
+    },
+    Case {
+        name: "tsconfig extends no ending",
+        config: IN_APP,
+        files: &[("app/tsconfig.json", r#"{"extends":["../base/shared"]}"#)],
+        far: "base/shared.json",
+    },
+    Case {
+        name: "tsconfig extends twice",
+        config: IN_APP,
+        files: &[
+            ("app/tsconfig.json", r#"{"extends":"../base/a.json"}"#),
+            ("base/a.json", r#"{"extends":"./b.json"}"#),
+        ],
+        far: "base/b.json",
+    },
+    Case {
+        name: "tsconfig references",
+        config: IN_APP,
+        files: &[
+            (
+                "app/tsconfig.json",
+                r#"{ /* built first */ "references":[{"path":"../left"},]}"#,
+            ),
+            ("left/tsconfig.json", "{}"),
+        ],
+        far: "left/a.ts",
+    },
+    Case {
+        name: "tsconfig references in workspace",
+        config: FOR_APP,
+        files: &[
+            (
+                "package.json",
+                r#"{"name":"shop","workspaces":["app","left"]}"#,
+            ),
+            ("app/package.json", r#"{"name":"app"}"#),
+            ("left/package.json", r#"{"name":"left"}"#),
+            (
+                "app/tsconfig.json",
+                r#"{"references":[{"path":"../left"}]}"#,
+            ),
+            ("left/tsconfig.json", "{}"),
+        ],
+        far: "left/a.ts",
+    },
+    Case {
+        name: "tsconfig include",
+        config: IN_APP,
+        files: &[(
+            "app/tsconfig.json",
+            r#"{"include":["src","../shared/**/*.ts"]}"#,
+        )],
+        far: "shared/a.ts",
+    },
+    Case {
+        name: "tsconfig paths",
+        config: IN_APP,
+        files: &[(
+            "app/tsconfig.json",
+            r#"{"compilerOptions":{"paths":{"@left/*":["../left/src/*"]}}}"#,
+        )],
+        far: "left/src/a.ts",
+    },
+];
+
+#[test]
+fn a_change_in_what_a_tsconfig_names_runs_the_task_again() {
+    all_count(TYPESCRIPT);
+}
+
+const OTHERS: &[Case] = &[
+    Case {
+        name: "composer path",
+        config: IN_APP,
+        files: &[
+            (
+                "app/composer.json",
+                r#"{"name":"a/app","repositories":[{"type":"path","url":"../left"}],"require":{"a/left":"*"}}"#,
+            ),
+            ("left/composer.json", r#"{"name":"a/left"}"#),
+        ],
+        far: "left/src/A.php",
+    },
+    Case {
+        name: "composer path glob",
+        config: IN_APP,
+        files: &[
+            (
+                "app/composer.json",
+                r#"{"name":"a/app","repositories":[{"type":"path","url":"../packages/*"}],"require":{"a/left":"*"}}"#,
+            ),
+            ("packages/left/composer.json", r#"{"name":"a/left"}"#),
+        ],
+        far: "packages/left/src/A.php",
+    },
+    Case {
+        name: "gradle includeBuild",
+        config: IN_APP,
+        files: &[("app/settings.gradle", "includeBuild '../left'\n")],
+        far: "left/src/A.java",
+    },
+    Case {
+        name: "gradle kts includeBuild",
+        config: IN_APP,
+        files: &[("app/settings.gradle.kts", "includeBuild(\"../left\")\n")],
+        far: "left/src/A.java",
+    },
+    Case {
+        name: "gradle projectDir",
+        config: IN_APP,
+        files: &[(
+            "app/settings.gradle",
+            "include ':left'\nproject(':left').projectDir = new File(settingsDir, '../left')\n",
+        )],
+        far: "left/src/A.java",
+    },
+    Case {
+        name: "gradle includeFlat",
+        config: IN_APP,
+        files: &[("app/settings.gradle", "includeFlat 'left'\n")],
+        far: "left/src/A.java",
+    },
+    Case {
+        name: "gradle apply from",
+        config: IN_APP,
+        files: &[("app/build.gradle", "apply from: '../common.gradle'\n")],
+        far: "common.gradle",
+    },
+    Case {
+        name: "maven parent",
+        config: IN_APP,
+        files: &[
+            ("pom.xml", "<project/>"),
+            (
+                "app/pom.xml",
+                "<project><parent><groupId>g</groupId><artifactId>p</artifactId><version>1</version></parent></project>",
+            ),
+        ],
+        far: "pom.xml",
+    },
+    Case {
+        name: "maven module",
+        config: IN_APP,
+        files: &[(
+            "app/pom.xml",
+            "<project><modules><module>../left</module></modules></project>",
+        )],
+        far: "left/src/A.java",
+    },
+    Case {
+        name: "dotnet reference",
+        config: IN_APP,
+        files: &[
+            (
+                "app/app.csproj",
+                r#"<Project><ItemGroup><ProjectReference Include="..\left\left.csproj" /></ItemGroup></Project>"#,
+            ),
+            ("left/left.csproj", "<Project/>"),
+        ],
+        far: "left/A.cs",
+    },
+    Case {
+        name: "pubspec path",
+        config: IN_APP,
+        files: &[(
+            "app/pubspec.yaml",
+            "name: app\ndependencies:\n  left:\n    path: ../left\n",
+        )],
+        far: "left/lib/a.dart",
+    },
+    Case {
+        name: "swift package path",
+        config: IN_APP,
+        files: &[(
+            "app/Package.swift",
+            "let package = Package(name: \"app\", dependencies: [.package(path: \"../left\")])\n",
+        )],
+        far: "left/Sources/a.swift",
+    },
+    Case {
+        name: "gemfile path",
+        config: IN_APP,
+        files: &[("app/Gemfile", "gem 'left', path: '../left'\n")],
+        far: "left/lib/a.rb",
+    },
+    Case {
+        name: "mix path",
+        config: IN_APP,
+        files: &[(
+            "app/mix.exs",
+            "defp deps, do: [{:left, path: \"../left\"}]\n",
+        )],
+        far: "left/lib/a.ex",
+    },
+    Case {
+        name: "cmake subdirectory",
+        config: IN_APP,
+        files: &[("app/CMakeLists.txt", "add_subdirectory(../left left)\n")],
+        far: "left/a.c",
+    },
+    Case {
+        name: "deno links",
+        config: IN_APP,
+        files: &[("app/deno.json", r#"{"links":["../left"]}"#)],
+        far: "left/a.ts",
+    },
+    Case {
+        name: "deno imports",
+        config: IN_APP,
+        files: &[("app/deno.json", r#"{"imports":{"left/":"../left/"}}"#)],
+        far: "left/a.ts",
+    },
+    Case {
+        name: "make include",
+        config: IN_APP,
+        files: &[("app/Makefile", "include ../common.mk\n")],
+        far: "common.mk",
+    },
+    Case {
+        name: "mix umbrella",
+        config: IN_APPS,
+        files: &[
+            (
+                "apps/app/mix.exs",
+                "defp deps, do: [{:left, in_umbrella: true}]\n",
+            ),
+            ("apps/left/mix.exs", ""),
+        ],
+        far: "apps/left/lib/a.ex",
+    },
+];
+
+#[test]
+fn a_change_in_a_folder_that_another_build_tool_names_runs_the_task_again() {
+    all_count(OTHERS);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_change_behind_a_link_that_is_behind_a_link_runs_the_task_again() {
+    let dir = project(&[
+        ("rasp.toml", IN_APP),
+        ("app/a.js", "1\n"),
+        ("left/a.js", "1\n"),
+        ("far/a.js", "1\n"),
+    ]);
+    let root = dir.path().join("shop");
+    std::os::unix::fs::symlink("../left", root.join("app/left")).unwrap();
+    std::os::unix::fs::symlink("../far", root.join("left/far")).unwrap();
+    std::os::unix::fs::symlink("../app", root.join("far/app")).unwrap();
+    assert!(!is_cached(&root));
+    assert!(is_cached(&root));
+    for path in ["left/a.js", "far/a.js"] {
+        write(&root, path, "2\n");
+        assert!(!is_cached(&root), "{path}");
+        assert!(is_cached(&root), "{path}");
+    }
+}
+
+#[test]
+fn what_no_manifest_names_leaves_the_task_cached() {
+    let dir = project(&[
+        (
+            "rasp.toml",
+            "[tasks.test]\nrun = \"true\"\ncache = true\nworkspaces = true\n",
+        ),
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"a\", \"b\", \"c\"]\n[patch.crates-io]\nserde = { path = \"vendor/serde\" }\n",
+        ),
+        (
+            "a/Cargo.toml",
+            "[package]\nname = \"a\"\n[dependencies]\nserde = \"1\"\n",
+        ),
+        (
+            "b/Cargo.toml",
+            "[package]\nname = \"b\"\n[dependencies]\nc = { path = \"../c\" }\n",
+        ),
+        ("c/Cargo.toml", "[package]\nname = \"c\"\n"),
+        ("vendor/serde/Cargo.toml", "[package]\nname = \"serde\"\n"),
+        ("notes/a.md", "1\n"),
+    ]);
+    let root = dir.path().join("shop");
+    let cached = || {
+        let said = run(&root, &["run", "test"]);
+        let lines = said.lines().filter(|line| line.ends_with("cached"));
+        let names = lines.filter_map(|line| line.split('#').nth(1)?.chars().next());
+        names.collect::<String>()
+    };
+    assert_eq!(cached(), "");
+    assert_eq!(cached(), "abc");
+    write(&root, "notes/a.md", "2\n");
+    assert_eq!(cached(), "abc");
+    write(&root, "vendor/serde/src/lib.rs", "2\n");
+    assert_eq!(cached(), "bc");
+}
+
+#[test]
+fn the_outputs_of_a_task_inside_the_folder_that_it_reads_do_not_count() {
+    let dir = project(&[
+        (
+            "rasp.toml",
+            "[tasks.test]\nrun = \"git init -q made\"\ncache = true\ncwd = \"fuzz\"\noutputs = [\"made/**\"]\n",
+        ),
+        ("Cargo.toml", "[package]\nname = \"lib\"\n"),
+        (
+            "fuzz/Cargo.toml",
+            "[package]\nname = \"fuzz\"\n[workspace]\n[dependencies]\nlib = { path = \"..\" }\n",
+        ),
+    ]);
+    let root = dir.path().join("shop");
+    assert!(!is_cached(&root));
+    assert!(is_cached(&root));
+    write(&root, "src/lib.rs", "2\n");
+    assert!(!is_cached(&root));
+    assert!(is_cached(&root));
+}
+
+#[test]
+fn named_inputs_choose_the_files_of_a_far_folder_too() {
+    let dir = project(&[
+        (
+            "rasp.toml",
+            "[tasks.test]\nrun = \"true\"\ncwd = \"app\"\ninputs = [\"src/**\"]\n",
+        ),
+        (
+            "app/Cargo.toml",
+            "[package]\nname = \"app\"\n[dependencies]\nleft = { path = \"../left\" }\n",
+        ),
+        ("app/src/main.rs", "1\n"),
+        ("left/Cargo.toml", "[package]\nname = \"left\"\n"),
+    ]);
+    let root = dir.path().join("shop");
+    assert!(!is_cached(&root));
+    write(&root, "left/readme.txt", "2\n");
+    assert!(is_cached(&root));
+    write(&root, "left/src/lib.rs", "2\n");
+    assert!(!is_cached(&root));
+}
+
+#[test]
+fn affected_names_the_packages_that_use_a_changed_folder() {
+    let dir = project(&[
+        (
+            "shop/Cargo.toml",
+            "[workspace]\nmembers = [\"a\", \"b\", \"c\"]\n[patch.crates-io]\nserde = { path = \"vendor/serde\" }\n",
+        ),
+        (
+            "shop/a/Cargo.toml",
+            "[package]\nname = \"a\"\n[dependencies]\nserde = \"1\"\n",
+        ),
+        (
+            "shop/b/Cargo.toml",
+            "[package]\nname = \"b\"\n[dependencies]\na = { path = \"../a\" }\n",
+        ),
+        (
+            "shop/c/Cargo.toml",
+            "[package]\nname = \"c\"\n[dependencies]\nleft = { path = \"../../left\" }\n",
+        ),
+        (
+            "shop/vendor/serde/Cargo.toml",
+            "[package]\nname = \"serde\"\n",
+        ),
+        ("left/Cargo.toml", "[package]\nname = \"left\"\n"),
+        ("notes/a.md", "1\n"),
+    ]);
+    let root = dir.path().join("shop/shop");
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-qm", "start"]);
+    for (path, expected) in [
+        ("shop/vendor/serde/src/lib.rs", vec!["a", "b"]),
+        ("left/src/lib.rs", vec!["c"]),
+        ("notes/b.md", vec![]),
+    ] {
+        write(&dir.path().join("shop"), path, "2\n");
+        let said = run(&root, &["workspaces", "--affected", "--json"]);
+        let found: serde_json::Value = serde_json::from_str(&said).unwrap();
+        let packages = found["affected"]["packages"].as_array().unwrap();
+        let names: Vec<&str> = packages.iter().filter_map(|name| name.as_str()).collect();
+        assert_eq!(names, expected, "{path}");
+        std::fs::remove_file(dir.path().join("shop").join(path)).unwrap();
+    }
+}

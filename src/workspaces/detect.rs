@@ -536,7 +536,7 @@ fn cargo(root: &Path, found: &mut Found) -> Result<()> {
     Ok(())
 }
 
-fn go_directives(text: &str, keyword: &str) -> Vec<String> {
+pub(crate) fn go_directives(text: &str, keyword: &str) -> Vec<String> {
     let mut items = Vec::new();
     let mut block = false;
     for raw in text.lines() {
@@ -611,7 +611,7 @@ pub(crate) fn pep503(name: &str) -> String {
     out
 }
 
-fn requirement_name(spec: &str) -> Option<String> {
+pub(crate) fn requirement_name(spec: &str) -> Option<String> {
     let end = spec
         .find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')))
         .unwrap_or(spec.len());
