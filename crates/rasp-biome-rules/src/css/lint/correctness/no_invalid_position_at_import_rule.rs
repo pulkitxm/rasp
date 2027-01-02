@@ -99,6 +99,15 @@ impl Rule for NoInvalidPositionAtImportRule {
                         invalid_import_list.extend(plain);
                     }
                 }
+                Some(
+                    AnyCssAtRule::TwConfigAtRule(_)
+                    | AnyCssAtRule::TwCustomVariantAtRule(_)
+                    | AnyCssAtRule::TwPluginAtRule(_)
+                    | AnyCssAtRule::TwReferenceAtRule(_)
+                    | AnyCssAtRule::TwSourceAtRule(_)
+                    | AnyCssAtRule::TwThemeAtRule(_)
+                    | AnyCssAtRule::TwUtilityAtRule(_),
+                ) => {}
                 Some(rule) if is_scss_at_rule(&rule) => {}
                 _ => is_invalid_position = true,
             }

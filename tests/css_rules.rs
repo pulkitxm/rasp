@@ -862,3 +862,18 @@ fn an_import_into_another_layer_is_no_duplicate() {
         )],
     );
 }
+
+#[test]
+fn a_setting_of_tailwind_may_come_before_an_import() {
+    nothing_found(
+        "css-invalid-position-at-import-rule",
+        &["@import \"tailwindcss\";\n@plugin \"tea\";\n@source \"../a\";\n@import \"b.css\";\n"],
+    );
+    each_found(
+        "css-invalid-position-at-import-rule",
+        &[(
+            "@import \"a.css\";\na { top: 0; }\n@import \"b.css\";\n",
+            "3:2",
+        )],
+    );
+}
