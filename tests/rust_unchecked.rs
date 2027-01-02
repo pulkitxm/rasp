@@ -1932,6 +1932,45 @@ fn what_cargo_never_builds_does_not_fail_beside_a_broken_crate() {
 }
 
 #[test]
+fn a_denied_lint_in_generated_code_names_its_crate() {
+    let build = "fn main() {\n    let out = std::env::var(\"OUT_DIR\").unwrap();\n    std::fs::write(out + \"/made.rs\", \"pub fn f() -> u8 { return 1; }\").unwrap();\n}\n";
+    let code = |level: &str| {
+        format!(
+            "{level}pub mod own;\npub mod made {{\n    include!(concat!(env!(\"OUT_DIR\"), \"/made.rs\"));\n}}\n"
+        )
+    };
+    let project = Project::of(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nresolver = \"2\"\nmembers = [\"a\", \"b\"]\n".to_owned(),
+        ),
+        ("a/Cargo.toml", package("a", "")),
+        ("a/build.rs", build.to_owned()),
+        ("a/src/lib.rs", code("#![deny(clippy::needless_return)]\n")),
+        ("a/src/own.rs", ONE.to_owned()),
+        ("b/Cargo.toml", package("b", "")),
+        ("b/src/lib.rs", ONE.to_owned()),
+    ]);
+    for args in [["."], ["a"]] {
+        let report = project.lint_paths(&args, &[]);
+        assert_eq!(report.unchecked(), ["a"], "{args:?}: {:?}", report.failed);
+        assert!(
+            report.failed[0].contains("made.rs:1:"),
+            "{:?}",
+            report.failed
+        );
+        assert_eq!(report.code, Some(2), "{args:?}");
+    }
+    let other = project.lint_paths(&["b"], &[]);
+    assert!(other.failed.is_empty(), "{:?}", other.failed);
+    assert_eq!(other.code, Some(0));
+    std::fs::write(project.root().join("a/src/lib.rs"), code("")).unwrap();
+    let report = project.lint(&[]);
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
+    assert_eq!(report.code, Some(0));
+}
+
+#[test]
 fn an_error_in_code_that_git_ignores_is_told() {
     let build = "fn main() {\n    let to = std::env::var(\"OUT_DIR\").unwrap();\n    std::fs::write(to + \"/gen.rs\", \"#[cfg(test)]\\nmod t { fn x() -> u8 { \\\"\\\" } }\\n\").unwrap();\n}\n";
     let generated = "include!(concat!(env!(\"OUT_DIR\"), \"/gen.rs\"));\n";

@@ -2510,7 +2510,8 @@ fn lint_workspace(
             linted,
         ),
     }
-    for (path, reason) in users.failures {
+    let denied = denied_in_generated_code(root, workspace, &run, sources);
+    for (path, reason) in users.failures.into_iter().chain(denied) {
         _ = failures.entry(path).or_insert(reason);
     }
     tell_the_rest(root, &run, sources, (wanted, &users.shown), &failures);
@@ -2640,17 +2641,7 @@ impl BrokenUsers {
         if run.failure.is_none() || errors.peek().is_none() {
             return users;
         }
-        let manifests: BTreeSet<PathBuf> = sources
-            .iter()
-            .filter_map(|file| manifest_of(file))
-            .map(|manifest| canonical(&manifest))
-            .collect();
-        let asked: BTreeSet<&str> = workspace
-            .packages
-            .iter()
-            .filter(|package| manifests.contains(&canonical(&package.manifest_path)))
-            .map(|package| &*package.id)
-            .collect();
+        let asked = ids_of(workspace, sources);
         let real_root = canonical(root);
         let built = built_in(workspace);
         let mut ways: BTreeMap<&str, Ways> = BTreeMap::new();
@@ -2712,6 +2703,47 @@ impl BrokenUsers {
         let place = error.stopped_at();
         place.is_some_and(|place| self.shown.contains(&place))
     }
+}
+
+fn ids_of<'a>(workspace: &'a Workspace, sources: &[&PathBuf]) -> BTreeSet<&'a str> {
+    let manifests: BTreeSet<PathBuf> = sources
+        .iter()
+        .filter_map(|file| manifest_of(file))
+        .map(|manifest| canonical(&manifest))
+        .collect();
+    workspace
+        .packages
+        .iter()
+        .filter(|package| manifests.contains(&canonical(&package.manifest_path)))
+        .map(|package| &*package.id)
+        .collect()
+}
+
+fn denied_in_generated_code(
+    root: &Path,
+    workspace: &Workspace,
+    run: &Run,
+    sources: &[&PathBuf],
+) -> BTreeMap<String, String> {
+    let mut denied = run.errors.iter().filter(|error| !error.stops).peekable();
+    if run.failure.is_none() || denied.peek().is_none() {
+        return BTreeMap::new();
+    }
+    let asked = ids_of(workspace, sources);
+    let real_root = canonical(root);
+    let built = built_in(workspace);
+    let is_generated = |error: &&CrateError| {
+        let file = canonical(&root.join(&error.path));
+        !file.starts_with(&real_root) || built.iter().any(|dir| file.starts_with(dir))
+    };
+    denied
+        .filter(|error| asked.contains(&*error.unit.0))
+        .filter(is_generated)
+        .map(|error| {
+            let manifest = crate::engine::relative(root, &error.manifest);
+            (manifest, error.reason())
+        })
+        .collect()
 }
 
 fn built_in(workspace: &Workspace) -> Vec<PathBuf> {
