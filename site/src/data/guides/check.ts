@@ -521,7 +521,7 @@ const guide: CommandGuide = {
             ],
             [
               "`rasp: invalid config ... unknown field`",
-              "rasp rejects keys it does not know, so a typo fails loudly. The message lists the accepted keys. A misspelled rule id in `[rules]` or `[[overrides]]` fails the same way with `unknown rule` and the closest id.",
+              "rasp rejects keys it does not know, so a typo fails loudly. The message names the file and the line and lists the accepted keys. A misspelled rule id in `[rules]` or `[[overrides]]` fails the same way with `unknown rule` and the closest id.",
             ],
             [
               "`--staged` misses my latest edit",
