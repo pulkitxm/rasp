@@ -4,6 +4,7 @@ use anyhow::Result;
 use serde_json::{Map, Value as Json};
 use toml::{Table, Value};
 
+use super::globs::{TAKEN_BACK, takes_back};
 use super::own::{Move, Proof};
 use super::{BIOME, Files, Removal, Source};
 
@@ -101,6 +102,14 @@ fn moved(source: Source, table: Table, proof: Proof) -> Vec<Move> {
 
 fn of_biome(files: &Files, name: &str, config: &Json) -> Result<Vec<Move>> {
     let mut source = Source::new(format!("the formatter settings of {name}"), TARGET);
+    let own = config.get("overrides").and_then(Json::as_array);
+    let places = ["files", "formatter"]
+        .iter()
+        .filter_map(|key| config.get(key));
+    if takes_back(places.chain(own.into_iter().flatten())) {
+        source.lost(TAKEN_BACK.0, TAKEN_BACK.1);
+        return Ok(moved(source, Table::new(), Proof::Format));
+    }
     let mut done = Vec::new();
     let has_linter = config.pointer("/linter/enabled") != Some(&Json::Bool(false));
     if !has_linter || !cfg!(feature = "js") {

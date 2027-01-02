@@ -869,3 +869,21 @@ fn one_rule_stands_for_several_of_biome_and_stays_on_while_one_of_them_is() {
     assert_eq!(overrides[0]["rules"][numbers].as_str(), Some("warn"));
     assert_eq!(overrides[1]["rules"][numbers].as_str(), Some("off"));
 }
+
+#[test]
+fn a_lint_rule_reaches_every_file_that_the_includes_of_biome_name() {
+    for (includes, is_moved) in [
+        ("\"**\", \"src/special.js\"", true),
+        ("\"**\", \"!libs\", \"libs/keep.js\"", false),
+    ] {
+        let biome = format!(
+            "{{ \"linter\": {{ \"includes\": [{includes}], \"rules\": {{ \"preset\": \"none\", \"suspicious\": {{ \"noVar\": \"error\" }} }} }},\n  \"assist\": {{ \"enabled\": false }}, \"formatter\": {{ \"enabled\": false }} }}\n"
+        );
+        let repo = Repo::new(&[("biome.json", &biome), ("a.js", VAR)]);
+        let (code, out) = repo.run(&["config", "migrate"]);
+        assert_eq!(code, 0, "{out}");
+        assert_eq!(out.contains("takes files back in"), !is_moved, "{out}");
+        let (code, out) = repo.run(&["lint"]);
+        assert_eq!(code, i32::from(is_moved), "{includes}:\n{out}");
+    }
+}

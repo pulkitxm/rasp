@@ -539,3 +539,31 @@ fn a_biome_json_and_a_prettier_config_become_one_table() {
     );
     assert_eq!(repo.read("a.yml"), "a: 'b'\n");
 }
+
+#[test]
+fn the_includes_of_biome_reach_the_same_files_after_the_move() {
+    let tidy = "export const a = \"x\";\n";
+    let untidy = "export const a = \"x\"\n";
+    for (includes, file, is_moved, is_formatted) in [
+        ("\"**\", \"src/special.js\"", "a.js", true, true),
+        (
+            "\"**\", \"!libs/lib-3.6\"",
+            "libs/lib-3.6/a.js",
+            true,
+            false,
+        ),
+        ("\"**\", \"!libs\", \"libs/keep.js\"", "a.js", false, true),
+    ] {
+        let biome = format!(
+            "{{ \"files\": {{ \"includes\": [{includes}] }}, \"linter\": {{ \"enabled\": false }} }}\n"
+        );
+        let repo = Repo::new(&[("biome.json", &biome), (file, tidy)]);
+        let (code, out) = repo.run(&["config", "migrate", "--remove-sources"]);
+        assert_eq!(code, 0, "{out}");
+        assert_eq!(repo.exists("biome.json"), !is_moved, "{out}");
+        assert_eq!(out.contains("takes files back in"), !is_moved, "{out}");
+        repo.write(file, untidy);
+        let (code, out) = repo.run(&["fmt", "--check", file]);
+        assert_eq!(code, i32::from(is_formatted), "{includes}:\n{out}");
+    }
+}

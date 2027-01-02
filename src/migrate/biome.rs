@@ -8,7 +8,7 @@ use serde_json::{Value as Json, json};
 use toml::{Table, Value};
 
 use super::format::{has_files, with_extensions};
-use super::globs::of_biome;
+use super::globs::{TAKEN_BACK, of_biome, takes_back};
 use super::native::{self, Natives};
 use super::own::{Move, Proof};
 use super::oxlint::{PATH, TARGET, put, to_toml};
@@ -353,6 +353,22 @@ pub(super) fn moves(files: &Files) -> Result<Vec<Move>> {
     }
     let mut source = Source::new(format!("the lint rules of {name}"), TARGET);
     source.removal = Some(Removal::Files(vec![files.path(name)]));
+    let own = config.get("overrides").and_then(Json::as_array);
+    let places = ["files", "linter", "assist"]
+        .iter()
+        .filter_map(|key| config.get(key));
+    if takes_back(places.chain(own.into_iter().flatten())) {
+        source.lost(TAKEN_BACK.0, TAKEN_BACK.1);
+        return Ok(vec![Move {
+            source,
+            path: PATH,
+            beside: &[],
+            table: Table::new(),
+            native: None,
+            proof: Proof::Biome,
+            is_draft: false,
+        }]);
+    }
     let project = Project::read(files, &config)?;
     let (mut table, native) = if is_linting {
         table(&config, &project, &mut source)
