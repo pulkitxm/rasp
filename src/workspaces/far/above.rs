@@ -309,10 +309,9 @@ impl Reader<'_> {
             match &*loaded {
                 Ok(workspace) => self.members(workspace),
                 Err(_) if self.members_by_hand(folder) => {}
-                Err(why) => {
-                    _ = self.found.doubt.get_or_insert_with(|| {
-                        format!("the workspace above it cannot be understood: {why}")
-                    });
+                Err(_) => {
+                    let files = workspaces::global_files(folder).into_iter();
+                    self.found.files.extend(files.map(|(_, path)| path));
                 }
             }
             return;
