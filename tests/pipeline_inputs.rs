@@ -1785,6 +1785,39 @@ fn an_optional_package_that_this_machine_can_use_counts_as_soon_as_it_is_install
 }
 
 #[test]
+fn packages_for_another_libc_or_below_a_missing_one_do_not_keep_an_install_from_being_whole() {
+    let packages = [
+        "\"\": {\"devDependencies\": {\"tool\": \"1\"}}",
+        "\"node_modules/tool\": {\"version\": \"1.0.0\", \"optionalDependencies\": {\"@tool/linux-x64-gnu\": \"1\", \"@tool/linux-x64-musl\": \"1\", \"@tool/wasm\": \"1\"}, \"dependencies\": {\"helper\": \"1\"}}",
+        "\"node_modules/helper\": {\"version\": \"1.0.0\"}",
+        "\"node_modules/@tool/linux-x64-gnu\": {\"version\": \"1.0.0\", \"optional\": true}",
+        "\"node_modules/@tool/linux-x64-musl\": {\"version\": \"1.0.0\", \"optional\": true}",
+        "\"node_modules/@tool/wasm\": {\"version\": \"1.0.0\", \"optional\": true, \"cpu\": [\"far\"]}",
+        "\"node_modules/@tool/wasm/node_modules/helper\": {\"version\": \"1.0.0\", \"optional\": true, \"inBundle\": true}",
+    ];
+    for missing in ["gnu", "musl"] {
+        let (dir, cached) = with_node("[tasks.types]\nrun = \"node types.js\"\ncache = true\n");
+        let root = dir.path();
+        let set = |path: &str, packages: &[&str]| {
+            let text = format!("{{\"packages\": {{{}}}}}", packages.join(", "));
+            write(root, path, &text);
+        };
+        set("package-lock.json", &packages);
+        let installed: Vec<&str> = packages[1..5]
+            .iter()
+            .filter(|package| !package.contains(&format!("{missing}\": {{")))
+            .copied()
+            .collect();
+        assert_eq!(installed.len(), 3);
+        set("node_modules/.package-lock.json", &installed);
+        assert!(!cached("types"), "{missing}");
+        assert!(cached("types"), "{missing}");
+        std::fs::remove_dir_all(root.join("node_modules")).unwrap();
+        assert!(cached("types"), "{missing}: a fresh checkout");
+    }
+}
+
+#[test]
 fn a_task_runs_again_when_yarn_maps_other_packages() {
     let (dir, cached) = with_node("[tasks.types]\nrun = \"node types.js\"\ncache = true\n");
     let root = dir.path();
