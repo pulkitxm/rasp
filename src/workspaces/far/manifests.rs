@@ -131,8 +131,12 @@ const fn signs(mut known: &[(&str, Format)]) -> u128 {
     found
 }
 
-const SIGNS: u128 = signs(&BY_NAME)
-    | signs(&BY_END)
+const SIGNS_OF_NAMES: u128 = signs(&BY_NAME);
+
+const SIGNS_OF_ENDS: u128 = signs(&BY_END);
+
+const SIGNS: u128 = SIGNS_OF_NAMES
+    | SIGNS_OF_ENDS
     | sign("config")
     | sign("config.toml")
     | sign(".json")
@@ -148,30 +152,37 @@ impl Format {
 }
 
 pub(super) fn format_of(path: &str) -> Option<Format> {
-    if SIGNS & sign(path) == 0 {
+    let sign = sign(path);
+    if SIGNS & sign == 0 {
         return None;
     }
-    let mut parts = path.rsplit(['/', '\\']);
-    let name = parts.next()?;
+    let is_between = |byte: &u8| matches!(byte, b'/' | b'\\');
+    let start = path.as_bytes().iter().rposition(is_between);
+    let name = path.get(start.map_or(0, |at| at + 1)..)?;
     if matches!(name, "config.toml" | "config") {
-        return (parts.next() == Some(".cargo")).then_some(Format::CargoConfig);
+        let folder = path.get(..start?)?;
+        let is_of_cargo = folder.rsplit(['/', '\\']).next() == Some(".cargo");
+        return is_of_cargo.then_some(Format::CargoConfig);
     }
-    if let Some((_, format)) = BY_NAME.iter().find(|(known, _)| *known == name) {
+    if SIGNS_OF_NAMES & sign != 0
+        && let Some((_, format)) = BY_NAME.iter().find(|(known, _)| *known == name)
+    {
         return Some(*format);
     }
-    let end = name.get(name.rfind('.')?..)?;
-    match end {
-        ".json" if name.starts_with("tsconfig") || name.starts_with("jsconfig") => {
-            Some(Format::TypeScript)
-        }
-        ".txt" if name.contains("requirements") || name.contains("constraints") => {
-            Some(Format::Requirements)
-        }
-        _ => BY_END
-            .iter()
-            .find(|(known, _)| name.ends_with(known))
-            .map(|(_, format)| *format),
+    if name.ends_with(".json") {
+        let is_settings = name.starts_with("tsconfig") || name.starts_with("jsconfig");
+        return is_settings.then_some(Format::TypeScript);
     }
+    if name.ends_with(".txt") {
+        let is_list = name.contains("requirements") || name.contains("constraints");
+        return is_list.then_some(Format::Requirements);
+    }
+    if SIGNS_OF_ENDS & sign == 0 {
+        return None;
+    }
+    let ends = BY_END.iter();
+    let mut ends = ends.filter(|(known, _)| name.ends_with(known));
+    ends.next().map(|(_, format)| *format)
 }
 
 pub(super) fn leads_out(text: &str, depth: usize) -> bool {

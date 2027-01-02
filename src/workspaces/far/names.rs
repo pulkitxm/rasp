@@ -1,10 +1,10 @@
-use std::collections::{BTreeSet, btree_set};
+use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use super::{Alias, Sources, every_file};
+use super::{Sources, every_file};
 use crate::cache::{Mark, mark};
 use crate::workspaces::detect;
 
@@ -41,11 +41,6 @@ fn after_quotes(text: &[u8], found: &mut BTreeSet<String>) {
             _ = found.insert(name.into_owned());
         }
     }
-}
-
-fn starts_one(names: &BTreeSet<String>, start: &str) -> bool {
-    let mut names: btree_set::Range<'_, String> = names.range(start.to_owned()..);
-    names.next().is_some_and(|name| name.starts_with(start))
 }
 
 impl Names {
@@ -90,15 +85,11 @@ impl Names {
         (Arc::new(found), may_be_kept)
     }
 
-    pub(super) fn has(&self, alias: &Alias) -> bool {
-        let needle = alias.needle.as_str();
-        match alias.sources {
-            Sources::Scripts => starts_one(&self.scripts, needle),
-            Sources::Go => {
-                self.modules.contains(needle)
-                    || self.go.contains(needle)
-                    || starts_one(&self.go, &format!("{needle}/"))
-            }
-        }
+    pub(super) fn of_kind(&self, sources: Sources) -> impl Iterator<Item = &String> {
+        let (names, more) = match sources {
+            Sources::Scripts => (&self.scripts, None),
+            Sources::Go => (&self.go, Some(&self.modules)),
+        };
+        names.iter().chain(more.into_iter().flatten())
     }
 }

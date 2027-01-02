@@ -7,7 +7,7 @@ use serde_json::Value as Json;
 
 use super::manifests::PARTS_OF_NODE;
 use super::manifests::{self, Format, Project};
-use super::{Alias, Known, Members, Place, Reader, Sources, holds_a_package, read, real};
+use super::{Aliases, Known, Members, Place, Reader, Sources, holds_a_package, read, real};
 use crate::workspaces::{self, detect};
 
 const OF_DOT_NET: [&str; 7] = [
@@ -222,7 +222,7 @@ impl Known {
 
 #[derive(Debug, Default)]
 pub(super) struct GoWorkspace {
-    modules: Vec<(String, PathBuf)>,
+    modules: Arc<Aliases>,
     replaced: BTreeMap<String, PathBuf>,
 }
 
@@ -235,6 +235,10 @@ impl GoWorkspace {
     fn read(path: &Path) -> Self {
         let text = read(path).unwrap_or_default();
         let folder = path.parent().unwrap_or(path);
+        let mut modules = Aliases {
+            sources: Sources::Go,
+            ..Aliases::default()
+        };
         let mut found = Self::default();
         for used in manifests::used_by_go(&text) {
             let Some(target) = real(&folder.join(&used)) else {
@@ -243,9 +247,12 @@ impl GoWorkspace {
             let module = read(&target.join("go.mod")).unwrap_or_default();
             found.replaced.extend(replaced_below(&target, &module));
             let name = detect::go_directives(&module, "module").into_iter().next();
-            found.modules.extend(name.map(|name| (name, target)));
+            if let Some(name) = name {
+                modules.add(&name, target);
+            }
         }
         found.replaced.extend(replaced_below(folder, &text));
+        found.modules = Arc::new(modules);
         found
     }
 }
@@ -628,12 +635,8 @@ impl Reader<'_> {
             .as_ref()
             .map_or_default(|path| self.known.workspace_of_go(path));
         self.follow_replaced(&own, &workspace.replaced);
-        for (needle, target) in &workspace.modules {
-            self.aliases.push(Alias {
-                needle: needle.clone(),
-                target: target.clone(),
-                sources: Sources::Go,
-            });
+        if !workspace.modules.targets.is_empty() {
+            self.aliases.push(Arc::clone(&workspace.modules));
         }
     }
 

@@ -3,7 +3,8 @@ mod code;
 mod manifests;
 mod names;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -29,24 +30,55 @@ struct Mention {
     may_doubt: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum Sources {
+    #[default]
     Scripts,
     Go,
 }
 
-#[derive(Debug)]
-struct Alias {
-    needle: String,
-    target: PathBuf,
+impl Sources {
+    const fn settings(self) -> &'static [&'static str] {
+        match self {
+            Self::Scripts => &["tsconfig.json", "jsconfig.json"],
+            Self::Go => &["go.mod"],
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+struct Aliases {
+    targets: BTreeMap<String, BTreeSet<PathBuf>>,
+    lengths: BTreeSet<usize>,
     sources: Sources,
+}
+
+impl Aliases {
+    fn add(&mut self, needle: &str, target: PathBuf) {
+        _ = self.lengths.insert(needle.len());
+        let targets = self.targets.entry(needle.to_owned()).or_default();
+        _ = targets.insert(target);
+    }
+
+    fn used_by(&self, names: &Names) -> BTreeSet<&PathBuf> {
+        let starts = names.of_kind(self.sources).flat_map(|name| {
+            let lengths = self.lengths.iter();
+            lengths.filter_map(|length| {
+                let (start, rest) = name.split_at_checked(*length)?;
+                let is_whole = rest.is_empty() || rest.starts_with('/');
+                (self.sources == Sources::Scripts || is_whole).then_some(start)
+            })
+        });
+        let found = starts.filter_map(|start| self.targets.get(start));
+        found.flatten().collect()
+    }
 }
 
 #[derive(Debug, Default)]
 struct Mentions {
     folder: PathBuf,
     all: Vec<Mention>,
-    aliases: Vec<Alias>,
+    aliases: Arc<Aliases>,
     composer: Vec<String>,
     wanted_of_maven: BTreeSet<String>,
     properties: BTreeMap<String, String>,
@@ -110,11 +142,8 @@ impl Mentions {
     }
 
     fn alias(&mut self, alias: &str, path: &str) {
-        self.aliases.push(Alias {
-            needle: alias.to_owned(),
-            target: self.folder.join(path),
-            sources: Sources::Scripts,
-        });
+        let target = self.folder.join(path);
+        Arc::make_mut(&mut self.aliases).add(alias, target);
     }
 
     fn packages_of_composer(&mut self, url: &str) {
@@ -381,6 +410,7 @@ struct Memory {
     takes_crates_from_elsewhere: BTreeMap<PathBuf, bool>,
     modules_of_go: BTreeMap<PathBuf, Arc<above::GoWorkspace>>,
     names: BTreeMap<PathBuf, Arc<Names>>,
+    settings_of_scripts: BTreeMap<PathBuf, Arc<Mentions>>,
 }
 
 #[derive(Debug, Default)]
@@ -427,6 +457,24 @@ impl Known {
             known.insert(folder.to_path_buf(), Arc::clone(&names))
         }));
         names
+    }
+
+    fn settings_of_scripts(&self, path: &Path) -> Arc<Mentions> {
+        let known = self.memory(|memory| memory.settings_of_scripts.get(path).cloned());
+        if let Some(known) = known {
+            return known;
+        }
+        let mut found = Mentions::at(&folder_of(path));
+        found.is_outside = true;
+        if let Some(text) = read(path) {
+            manifests::read(Format::TypeScript, &text, &mut found);
+        }
+        let found = Arc::new(found);
+        drop(self.memory(|memory| {
+            let known = &mut memory.settings_of_scripts;
+            known.insert(path.to_path_buf(), Arc::clone(&found))
+        }));
+        found
     }
 
     fn json(&self, path: &Path) -> Option<Arc<Json>> {
@@ -510,7 +558,7 @@ impl Known {
             dir,
             workspace: workspace.and_then(real),
             found: Direct::default(),
-            read: BTreeSet::new(),
+            read: HashSet::new(),
             texts: Vec::new(),
             aliases: Vec::new(),
             properties: BTreeMap::new(),
@@ -520,75 +568,104 @@ impl Known {
         reader.found
     }
 
-    fn reach(
+    fn of_folder(
         &self,
-        workspace: &Path,
-        packages: &BTreeMap<PathBuf, usize>,
-        package: &Path,
-    ) -> BTreeSet<PathBuf> {
-        let mut found = BTreeSet::new();
-        let others: BTreeSet<PathBuf> = inside(packages, package)
-            .map(|(path, _)| path.clone())
-            .filter(|path| path != package)
-            .collect();
-        let mut left = vec![(package.to_path_buf(), Some(workspace), others)];
-        while let Some((folder, root, others)) = left.pop() {
-            let manifests = || {
-                let mut files = every_file(&folder, &others);
-                files.retain(|path| is_manifest(&path.to_string_lossy()));
-                files
-            };
-            let direct = self.remembered(&folder, root, manifests);
-            found.extend(direct.files.iter().cloned());
-            for place in &direct.places {
-                if found.insert(place.dir.clone()) {
-                    left.push((place.dir.clone(), None, BTreeSet::new()));
-                }
-            }
-        }
-        found
+        folder: &Path,
+        workspace: Option<&Path>,
+        others: &BTreeSet<PathBuf>,
+    ) -> Arc<Direct> {
+        self.remembered(folder, workspace, || {
+            let mut files = every_file(folder, others);
+            files.retain(|path| is_manifest(&path.to_string_lossy()));
+            files
+        })
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum User {
+    Package(usize),
+    Folder(PathBuf),
+}
+
+#[derive(Debug, Default)]
 pub(crate) struct Users {
-    of_paths: BTreeMap<PathBuf, BTreeSet<usize>>,
-    of_packages: BTreeMap<usize, BTreeSet<usize>>,
+    packages: BTreeMap<PathBuf, usize>,
+    of_paths: BTreeMap<PathBuf, BTreeSet<User>>,
+    found: RefCell<BTreeMap<PathBuf, BTreeSet<usize>>>,
 }
 
 impl Users {
     pub(crate) fn of(workspace: &Workspace) -> Self {
         let root = real(&workspace.root).unwrap_or_else(|| workspace.root.clone());
         let known = Known::new(&root);
-        let packages: BTreeMap<PathBuf, usize> = workspace
-            .packages
-            .iter()
-            .enumerate()
-            .filter_map(|(index, package)| Some((real(&workspace.abs(package))?, index)))
-            .collect();
+        let packages = workspace.packages.iter().enumerate();
         let mut found = Self {
-            of_paths: BTreeMap::new(),
-            of_packages: BTreeMap::new(),
+            packages: packages
+                .filter_map(|(index, package)| Some((real(&workspace.abs(package))?, index)))
+                .collect(),
+            ..Self::default()
         };
-        for (folder, index) in &packages {
-            for path in known.reach(&root, &packages, folder) {
-                let users = match packages.get(&path) {
-                    Some(package) => found.of_packages.entry(*package).or_default(),
-                    None => found.of_paths.entry(path).or_default(),
-                };
-                _ = users.insert(*index);
+        let mut left = Vec::new();
+        for (folder, index) in &found.packages {
+            let others = inside(&found.packages, folder)
+                .map(|(path, _)| path.clone())
+                .filter(|path| path != folder)
+                .collect();
+            let direct = known.of_folder(folder, Some(&root), &others);
+            left.push((User::Package(*index), direct));
+        }
+        let mut seen = BTreeSet::new();
+        while let Some((user, direct)) = left.pop() {
+            for place in &direct.places {
+                if seen.insert(place.dir.clone()) {
+                    let direct = known.of_folder(&place.dir, None, &BTreeSet::new());
+                    left.push((User::Folder(place.dir.clone()), direct));
+                }
+            }
+            let places = direct.places.iter().map(|place| &place.dir);
+            for path in places.chain(&direct.files) {
+                let users = found.of_paths.entry(path.clone()).or_default();
+                _ = users.insert(user.clone());
             }
         }
         found
     }
 
+    fn of_path(&self, path: &Path) -> BTreeSet<usize> {
+        if let Some(known) = self.found.borrow().get(path) {
+            return known.clone();
+        }
+        let mut found = BTreeSet::new();
+        let mut seen = BTreeSet::from([path]);
+        let mut left = vec![path];
+        while let Some(path) = left.pop() {
+            for user in self.of_paths.get(path).into_iter().flatten() {
+                match user {
+                    User::Package(index) => _ = found.insert(*index),
+                    User::Folder(folder) => {
+                        if seen.insert(folder) {
+                            left.push(folder);
+                        }
+                    }
+                }
+            }
+        }
+        let mut known = self.found.borrow_mut();
+        drop(known.insert(path.to_path_buf(), found.clone()));
+        found
+    }
+
     pub(crate) fn of_file(&self, file: &Path, owner: Option<usize>) -> BTreeSet<usize> {
-        let around = dunce::simplified(file).ancestors();
-        around
-            .filter_map(|path| self.of_paths.get(path))
-            .chain(owner.and_then(|owner| self.of_packages.get(&owner)))
-            .flatten()
-            .copied()
+        let is_read_with = |path: &&Path| {
+            let package = self.packages.get(*path);
+            package.is_none() || package.copied() == owner
+        };
+        dunce::simplified(file)
+            .ancestors()
+            .filter(|path| self.of_paths.contains_key(*path))
+            .filter(is_read_with)
+            .flat_map(|path| self.of_path(path))
             .collect()
     }
 }
@@ -600,9 +677,9 @@ struct Reader<'a> {
     top: Option<PathBuf>,
     workspace: Option<PathBuf>,
     found: Direct,
-    read: BTreeSet<PathBuf>,
+    read: HashSet<PathBuf>,
     texts: Vec<(PathBuf, String)>,
-    aliases: Vec<Alias>,
+    aliases: Vec<Arc<Aliases>>,
     properties: BTreeMap<String, String>,
     wanted_of_maven: BTreeSet<String>,
 }
@@ -678,6 +755,11 @@ impl Reader<'_> {
         if !self.read.insert(path.to_path_buf()) {
             return;
         }
+        if matches!(format, Format::TypeScript) && !path.starts_with(&self.dir) {
+            let found = self.known.settings_of_scripts(path);
+            self.take(path, &found);
+            return;
+        }
         let depth = self.depth_of(path);
         self.mentioned(path, |found| {
             found.depth = depth;
@@ -697,16 +779,16 @@ impl Reader<'_> {
         mentions.properties = std::mem::take(&mut self.properties);
         look(&mut mentions);
         self.properties = std::mem::take(&mut mentions.properties);
-        self.take(path, mentions);
+        self.take(path, &mentions);
     }
 
-    fn take(&mut self, manifest: &Path, mentions: Mentions) {
+    fn take(&mut self, manifest: &Path, mentions: &Mentions) {
         let mut sure = BTreeSet::new();
         let mut doubts = false;
         let mut has_other = false;
         let (seen, named): (Vec<_>, Vec<_>) = mentions
             .all
-            .into_iter()
+            .iter()
             .partition(|mention| mention.way == Way::Seen);
         for mention in named.into_iter().chain(seen) {
             let mut is_found = false;
@@ -735,8 +817,11 @@ impl Reader<'_> {
         if mentions.is_broken && manifest.starts_with(&self.dir) {
             self.doubt(manifest, "cannot be understood");
         }
-        self.aliases.extend(mentions.aliases);
-        self.wanted_of_maven.extend(mentions.wanted_of_maven);
+        if !mentions.aliases.targets.is_empty() {
+            self.aliases.push(Arc::clone(&mentions.aliases));
+        }
+        let wanted = mentions.wanted_of_maven.iter().cloned();
+        self.wanted_of_maven.extend(wanted);
         self.follow_composer(manifest, &mentions.folder, &mentions.composer);
     }
 
@@ -798,9 +883,11 @@ impl Reader<'_> {
                 .filter(|format| format.names_its_own_kind())
         };
         let format = manifests::format_of(&path.to_string_lossy()).or_else(of_the_manifest);
-        if let Some(format) = format
-            && let Some(text) = read(path)
-        {
+        let text = match format {
+            Some(Format::TypeScript) => Some(String::new()),
+            _ => read(path),
+        };
+        if let Some((format, text)) = format.zip(text) {
             self.read_as(format, path, &text);
         }
     }
@@ -851,40 +938,42 @@ impl Reader<'_> {
     }
 
     fn follow_aliases(&mut self) {
-        let mut aliases = std::mem::take(&mut self.aliases);
-        aliases.retain_mut(|alias| {
-            let text = alias.target.to_string_lossy().into_owned();
-            let Some(target) = found_at(Path::new(""), &text) else {
-                return false;
+        for aliases in std::mem::take(&mut self.aliases) {
+            let has_its_own = |folder: &Path| {
+                let mut names = aliases.sources.settings().iter();
+                names.any(|name| folder.join(name).is_file())
             };
-            alias.target = target;
-            !alias.target.starts_with(&self.dir) && !self.dir.starts_with(&alias.target)
-        });
-        if aliases.is_empty() {
-            return;
-        }
-        let mut left = vec![self.dir.clone()];
-        while let Some(folder) = left.pop() {
-            let names = self.known.names_in(&folder);
-            let (used, others): (Vec<Alias>, Vec<Alias>) =
-                aliases.into_iter().partition(|alias| names.has(alias));
-            aliases = others;
-            left.extend(used.iter().filter_map(|alias| self.use_alias(alias)));
+            let mut seen = BTreeSet::from([self.dir.clone()]);
+            let mut left = vec![self.dir.clone()];
+            while let Some(folder) = left.pop() {
+                let names = self.known.names_in(&folder);
+                for target in aliases.used_by(&names) {
+                    let found = found_at(Path::new(""), &target.to_string_lossy());
+                    let Some(dir) = found.and_then(|target| self.use_alias(&target)) else {
+                        continue;
+                    };
+                    if !has_its_own(&dir) && seen.insert(dir.clone()) {
+                        left.push(dir);
+                    }
+                }
+            }
         }
     }
 
-    fn use_alias(&mut self, alias: &Alias) -> Option<PathBuf> {
-        if is_installed(&alias.target, &self.dir) {
+    fn use_alias(&mut self, target: &Path) -> Option<PathBuf> {
+        let is_own = target.starts_with(&self.dir) || self.dir.starts_with(target);
+        if is_own || is_installed(target, &self.dir) {
             return None;
         }
         let base = self.top.as_deref().unwrap_or(&self.dir);
-        let dir = package_of(&alias.target, base);
+        let dir = package_of(target, base);
         if !self.dir.starts_with(&dir) {
             let place = Place::new(dir.clone(), Vec::new(), false);
-            return self.found.places.insert(place).then_some(dir);
+            _ = self.found.places.insert(place);
+            return Some(dir);
         }
-        if alias.target.is_file() {
-            _ = self.found.files.insert(alias.target.clone());
+        if target.is_file() {
+            _ = self.found.files.insert(target.to_path_buf());
         }
         None
     }

@@ -2866,3 +2866,88 @@ fn a_link_behind_a_link_is_followed_where_it_leads_to_something_new() {
     assert!(!again("store/node_modules/tool/a.txt"));
     assert!(!again("other/a.txt"));
 }
+
+fn libraries(count: usize) -> tempfile::TempDir {
+    let dir = project(&[
+        (
+            "package.json",
+            r#"{"name": "o", "private": true, "workspaces": ["libs/*"]}"#,
+        ),
+        (
+            "rasp.toml",
+            "[tasks.test]\nrun = \"git --version\"\nworkspaces = true\ncache = true\n",
+        ),
+    ]);
+    let all: Vec<String> = (0..count)
+        .map(|at| format!("\"@o/s{at:03}\": [\"libs/s{at:03}/src/index.ts\"]"))
+        .collect();
+    let base = format!(
+        "{{\"compilerOptions\": {{\"baseUrl\": \".\", \"paths\": {{{}}}}}}}",
+        all.join(", ")
+    );
+    write(dir.path(), "tsconfig.base.json", &base);
+    for at in 0..count {
+        let folder = format!("libs/s{at:03}");
+        let imports: String = (at + 1..count.min(at + 4))
+            .map(|other| format!("import {{ a{other} }} from \"@o/s{other:03}\";\n"))
+            .collect();
+        let files = [
+            ("package.json", format!("{{\"name\": \"@o/s{at:03}\"}}")),
+            (
+                "tsconfig.json",
+                "{\"extends\": \"../../tsconfig.base.json\"}".to_owned(),
+            ),
+            (
+                "src/index.ts",
+                format!("{imports}export const a{at} = {at};\n"),
+            ),
+        ];
+        for (name, content) in files {
+            write(dir.path(), &format!("{folder}/{name}"), &content);
+        }
+    }
+    dir
+}
+
+#[test]
+fn many_libraries_that_import_each_other_by_alias_are_planned_soon() {
+    let few = libraries(50);
+    let many = libraries(400);
+    let time = |dir: &Path| {
+        let times = (0..3).map(|_| {
+            let start = Instant::now();
+            _ = run(dir, &["plan", "test"]);
+            start.elapsed()
+        });
+        times.min().unwrap()
+    };
+    let (small, large) = (time(few.path()), time(many.path()));
+    let most = small * 40 + Duration::from_secs(1);
+    assert!(large < most, "50 took {small:?}, 400 took {large:?}");
+}
+
+#[test]
+fn a_library_runs_again_when_one_that_it_imports_by_alias_changes() {
+    let dir = libraries(6);
+    _ = run(dir.path(), &["run", "test"]);
+    let said = run(dir.path(), &["run", "test"]);
+    assert!(said.contains("6 cached"), "{said}");
+    write(
+        dir.path(),
+        "libs/s003/src/index.ts",
+        "export const a3 = 2;\n",
+    );
+    let before = keys(dir.path());
+    write(
+        dir.path(),
+        "libs/s003/src/index.ts",
+        "export const a3 = 3;\n",
+    );
+    let after = keys(dir.path());
+    let changed: Vec<&String> = before
+        .iter()
+        .filter(|(id, key)| after.get(*id) != Some(*key))
+        .map(|(id, _)| id)
+        .collect();
+    assert_eq!(changed.len(), 4, "{changed:?}");
+}

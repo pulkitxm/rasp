@@ -780,6 +780,10 @@ pub(crate) fn hash_inputs(
     hash_folder(&wanted, keeps)
 }
 
+pub(super) fn hash_of_text(text: &str) -> String {
+    hex(&Sha256::digest(text.as_bytes()))
+}
+
 pub(super) fn hash_folder(wanted: &Hashed, keeps: bool) -> Result<Content> {
     let (dir, inputs, outputs) = (wanted.dir.as_path(), &wanted.inputs, &wanted.outputs);
     let include = Patterns::new(inputs)?;

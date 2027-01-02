@@ -20,7 +20,7 @@ pub(crate) use self::scene::Vigil;
 pub(crate) use exec::{Rebase, parse_lint, resolve_links};
 pub(crate) use steady::stdout;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -38,7 +38,7 @@ use self::config::Step;
 use self::exec::Finished;
 use self::graph::Node;
 pub(crate) use self::graph::{Graph, validate};
-use self::kept::Hashes;
+use self::kept::{Hashes, Steps};
 use self::scene::{Look, Scene, Witness};
 use self::secrets::Secrets;
 pub(crate) use self::serve::Servers;
@@ -348,16 +348,7 @@ impl Hashed {
         node.upstream.iter().map(of).collect()
     }
 
-    fn far(
-        &self,
-        node: &Node,
-        content: &Content,
-        loaded: &Loaded,
-        workspace: Option<&Path>,
-    ) -> Arc<Direct> {
-        if step_of(node).is_some_and(|step| !step::reads_the_project(step)) {
-            return Arc::default();
-        }
+    fn far(&self, content: &Content, loaded: &Loaded, workspace: Option<&Path>) -> Arc<Direct> {
         loaded.far.of(&self.dir, &content.manifests, workspace)
     }
 
@@ -401,8 +392,42 @@ impl Hashed {
 #[derive(Debug, Default)]
 struct Beyond {
     read: Vec<Read>,
+    of_the_workspace: usize,
+    far: Option<String>,
     files: BTreeSet<PathBuf>,
     doubt: Option<String>,
+}
+
+fn steps_from(
+    node: &Node,
+    loaded: &Loaded,
+    (wanted, content): (&Hashed, &Arc<Content>),
+    hashes: &mut Hashes,
+    workspace: Option<&Path>,
+) -> Arc<Steps> {
+    let direct = hashes.direct(&wanted.dir, workspace, content, || {
+        wanted.far(content, loaded, workspace)
+    });
+    let chosen = Hashed::chosen_elsewhere(node).unwrap_or_default();
+    let named = place_of(&loaded.root, &wanted.dir);
+    hashes.steps(named, &direct, |place| {
+        Hashed::of_a_place(node, &chosen, place)
+    })
+}
+
+fn steps_of(
+    (node, task): (&Node, usize),
+    loaded: &Loaded,
+    (wanted, content): &Read,
+    hashes: &mut Hashes,
+    workspace: Option<&Path>,
+) -> Arc<Steps> {
+    let asked = (Arc::as_ptr(wanted).addr(), workspace.is_some(), task);
+    hashes.known_steps(asked).unwrap_or_else(|| {
+        let steps = steps_from(node, loaded, (wanted, content), hashes, workspace);
+        hashes.keep_steps(asked, &steps);
+        steps
+    })
 }
 
 impl Beyond {
@@ -413,48 +438,60 @@ impl Beyond {
         hashes: &mut Hashes,
         keeps: bool,
     ) -> Result<Self> {
+        let read = hashes.upstream(index, keeps, || Hashed::upstream(node))?;
         let mut found = Self {
-            read: hashes.upstream(index, keeps, || Hashed::upstream(node))?,
+            of_the_workspace: read.len(),
             ..Self::default()
         };
-        let chosen = Hashed::chosen_elsewhere(node);
-        let mut seen: BTreeSet<PathBuf> = std::iter::once(own.0)
-            .chain(found.read.iter().map(|(read, _)| &**read))
-            .map(|read| dunce::simplified(&read.dir).to_path_buf())
+        if step_of(node).is_some_and(|step| !step::reads_the_project(step)) {
+            found.read = read;
+            return Ok(found);
+        }
+        let follows = Hashed::chosen_elsewhere(node).is_some();
+        let task = (node, hashes.number(Path::new(&node.task)));
+        let mut seen: HashSet<usize> = std::iter::once(own.0)
+            .chain(read.iter().map(|(read, _)| &**read))
+            .map(|read| hashes.number(dunce::simplified(&read.dir)))
             .collect();
         let own_folder = dunce::simplified(&node.dir);
         let workspace = node.workspace.as_deref();
-        let near = found.read.iter().map(|(read, content)| (&**read, content));
-        let mut left: Vec<Arc<Direct>> = std::iter::once(own)
-            .chain(near)
-            .map(|(read, content)| read.far(node, content, loaded, workspace))
-            .collect();
+        let mut left = vec![steps_from(node, loaded, own, hashes, workspace)];
+        for read in &read {
+            left.push(steps_of(task, loaded, read, hashes, workspace));
+        }
+        let mut files = HashSet::new();
         let mut beyond = Vec::new();
         while !left.is_empty() {
             let mut wanted = Vec::new();
-            for far in left {
-                found.doubt = found.doubt.take().or_else(|| far.doubt.clone());
-                let files = far.files.iter();
-                let files = files.filter(|path| !path.starts_with(own_folder));
-                found.files.extend(files.cloned());
-                let Some(chosen) = &chosen else {
-                    continue;
-                };
-                for place in &far.places {
-                    if !place.dir.starts_with(own_folder) && seen.insert(place.dir.clone()) {
-                        wanted.push(Hashed::of_a_place(node, chosen, place));
+            for steps in &left {
+                found.doubt = found.doubt.take().or_else(|| steps.doubt.clone());
+                files.extend(steps.files.iter().copied());
+                for (folder, place) in steps.next.iter().filter(|_| follows) {
+                    if seen.insert(*folder) && !hashes.is_below(*folder, own_folder) {
+                        wanted.push(*place);
                     }
                 }
             }
-            let read = hashes.every(wanted, keeps)?;
-            left = read
-                .iter()
-                .map(|(wanted, content)| wanted.far(node, content, loaded, None))
-                .collect();
-            beyond.extend(read);
+            left.clear();
+            for read in hashes.read_at(&wanted, keeps)? {
+                let steps = steps_of(task, loaded, &read, hashes, None);
+                left.push(Arc::clone(&steps));
+                beyond.push((steps, read));
+            }
         }
-        beyond.sort_by_cached_key(|(read, _)| place_of(&loaded.root, &read.dir));
-        found.read.extend(beyond);
+        beyond.sort_by(|(one, _), (other, _)| one.named.cmp(&other.named));
+        let mut far = String::new();
+        for (steps, (_, content)) in &beyond {
+            for part in [steps.named.as_str(), "\0", content.hash.as_str(), "\0"] {
+                far.push_str(part);
+            }
+        }
+        found.far = (!far.is_empty()).then(|| cache::hash_of_text(&far));
+        found.read = read;
+        found.read.extend(beyond.into_iter().map(|(_, read)| read));
+        let files = files.into_iter().filter_map(|file| hashes.path(file));
+        let files = files.filter(|path| !path.starts_with(own_folder));
+        found.files = files.cloned().collect();
         if node.spec.inputs.is_some() || node.spec.run.is_none() {
             found.doubt = None;
         }
@@ -637,6 +674,7 @@ fn node_key(
         return Err(std::io::Error::other(why).into());
     }
     let named_files = beyond.hash_of_files(&ring.loaded.root)?;
+    let near = beyond.of_the_workspace;
     let upstream = beyond.read;
     let signs = reads_sql(node)
         .then(|| crate::tools::signs_of_sql_dialects(&node.dir, &content.files))
@@ -652,10 +690,11 @@ fn node_key(
         config: ring.loaded.config_text.clone(),
         extra: std::iter::once(relative_dir(&ring.loaded.root, &node.dir))
             .chain(shared_by_packages(node, hashes)?)
-            .chain(upstream.iter().flat_map(|(wanted, content)| {
+            .chain(upstream.iter().take(near).flat_map(|(wanted, content)| {
                 let dir = place_of(&ring.loaded.root, &wanted.dir);
                 [dir, content.hash.clone()]
             }))
+            .chain(beyond.far)
             .chain(named_files)
             .chain(ring.base.filter(|_| node.follows_affected()).cloned())
             .chain(ring.loaded.is_strict.then(|| "strict".to_owned()))

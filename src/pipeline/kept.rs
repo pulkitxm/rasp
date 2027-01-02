@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -10,6 +10,7 @@ use super::cache::{self, Content, LOCKS};
 use super::scene::{Look, changed, looks};
 use super::{Hashed, Read};
 use crate::cache::{Mark, mark};
+use crate::workspaces::far::{Direct, Place};
 
 const IGNORES: &str = ".gitignore";
 
@@ -134,7 +135,46 @@ struct Checked {
 }
 
 #[derive(Debug)]
+struct Looked {
+    round: usize,
+    content: Arc<Content>,
+    files: Vec<(PathBuf, Look)>,
+    direct: Arc<Direct>,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct Steps {
+    pub(super) named: String,
+    pub(super) files: Vec<usize>,
+    pub(super) next: Vec<(usize, usize)>,
+    pub(super) doubt: Option<String>,
+}
+
+#[derive(Debug, Default)]
+struct Paths {
+    numbers: HashMap<PathBuf, usize>,
+    all: Vec<PathBuf>,
+}
+
+impl Paths {
+    fn number(&mut self, path: &Path) -> usize {
+        if let Some(known) = self.numbers.get(path) {
+            return *known;
+        }
+        let number = self.all.len();
+        self.all.push(path.to_path_buf());
+        _ = self.numbers.insert(path.to_path_buf(), number);
+        number
+    }
+}
+
+pub(super) type Asked = (usize, bool, usize);
+
+#[derive(Debug)]
 pub(super) struct Hashes {
+    paths: Paths,
+    looked: HashMap<(PathBuf, Option<PathBuf>), Looked>,
+    steps: HashMap<Asked, (usize, Arc<Steps>)>,
     fresh: HashMap<Arc<Hashed>, Arc<Content>>,
     packages: Vec<Package>,
     places: HashMap<Arc<Hashed>, usize>,
@@ -146,6 +186,9 @@ pub(super) struct Hashes {
 impl Default for Hashes {
     fn default() -> Self {
         Self {
+            paths: Paths::default(),
+            looked: HashMap::new(),
+            steps: HashMap::new(),
             fresh: HashMap::new(),
             packages: Vec::new(),
             places: HashMap::new(),
@@ -270,12 +313,85 @@ impl Hashes {
         self.read_at(&places, keeps)
     }
 
-    pub(super) fn every(&mut self, wanted: Vec<Hashed>, keeps: bool) -> Result<Vec<Read>> {
-        let places: Vec<usize> = wanted.into_iter().map(|one| self.place(one)).collect();
-        self.read_at(&places, keeps)
+    pub(super) fn number(&mut self, path: &Path) -> usize {
+        self.paths.number(path)
     }
 
-    fn read_at(&mut self, places: &[usize], keeps: bool) -> Result<Vec<Read>> {
+    pub(super) fn path(&self, number: usize) -> Option<&PathBuf> {
+        self.paths.all.get(number)
+    }
+
+    pub(super) fn is_below(&self, number: usize, folder: &Path) -> bool {
+        self.path(number).is_some_and(|path| {
+            let start = folder.as_os_str().as_encoded_bytes();
+            path.as_os_str().as_encoded_bytes().starts_with(start) && path.starts_with(folder)
+        })
+    }
+
+    pub(super) fn direct(
+        &mut self,
+        folder: &Path,
+        workspace: Option<&Path>,
+        content: &Arc<Content>,
+        look: impl FnOnce() -> Arc<Direct>,
+    ) -> Arc<Direct> {
+        let key = (folder.to_path_buf(), workspace.map(Path::to_path_buf));
+        let round = self.round;
+        if let Some(known) = self.looked.get_mut(&key)
+            && Arc::ptr_eq(&known.content, content)
+            && (known.round == round || changed(&known.files).is_none())
+        {
+            known.round = round;
+            return Arc::clone(&known.direct);
+        }
+        let direct = look();
+        let looked = Looked {
+            round,
+            content: Arc::clone(content),
+            files: looks(direct.files.iter().cloned()),
+            direct: Arc::clone(&direct),
+        };
+        drop(self.looked.insert(key, looked));
+        direct
+    }
+
+    pub(super) fn known_steps(&self, asked: Asked) -> Option<Arc<Steps>> {
+        let (round, steps) = self.steps.get(&asked)?;
+        (*round == self.round).then(|| Arc::clone(steps))
+    }
+
+    pub(super) fn steps(
+        &mut self,
+        named: String,
+        direct: &Direct,
+        chosen: impl Fn(&Place) -> Hashed,
+    ) -> Arc<Steps> {
+        let files = direct.files.iter().map(|path| self.paths.number(path));
+        let files = files.collect();
+        let next = direct.places.iter().map(|place| {
+            let folder = self.paths.number(&place.dir);
+            (folder, self.place(chosen(place)))
+        });
+        Arc::new(Steps {
+            named,
+            files,
+            next: next.collect(),
+            doubt: direct.doubt.clone(),
+        })
+    }
+
+    pub(super) fn keep_steps(&mut self, asked: Asked, steps: &Arc<Steps>) {
+        drop(self.steps.insert(asked, (self.round, Arc::clone(steps))));
+    }
+
+    pub(super) fn read_at(&mut self, places: &[usize], keeps: bool) -> Result<Vec<Read>> {
+        let is_new = |place: &usize| {
+            let package = self.packages.get(*place);
+            package.is_some_and(|package| package.checked != self.round)
+        };
+        if !places.iter().any(is_new) {
+            return Ok(self.packages_at(places));
+        }
         let first = self.check(places, keeps)?;
         let checked = if self.is_clock_set_back() {
             for package in &mut self.packages {
@@ -297,10 +413,14 @@ impl Hashes {
                 package.kept = kept;
             }
         }
+        Ok(self.packages_at(places))
+    }
+
+    fn packages_at(&self, places: &[usize]) -> Vec<Read> {
         let packages = places.iter().filter_map(|place| self.packages.get(*place));
-        Ok(packages
+        packages
             .map(|package| (Arc::clone(&package.wanted), Arc::clone(&package.content)))
-            .collect())
+            .collect()
     }
 }
 
