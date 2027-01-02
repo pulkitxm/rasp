@@ -24,7 +24,7 @@ Base: settings-with-review. Every test, log and measurement named below ran on o
 - The numbers that rasp prints are the medians of the raw reports in 100 of 100 pairs, so nothing is lost or changed on the way.
 - The spread of three runs is the same: 2.05 points for Lighthouse, 1.96 for rasp. Median ratio of rasp to Lighthouse: FCP 1.003, LCP 0.998, TBT 1.0, CLS 1.0, Speed Index 1.003.
 - The one difference in best practices is Spectre on the phone: an embedded video sets cookies in some runs, in plain Lighthouse too, and the score is then 77 and not 100.
-- Eight pairs differ by more than 3 points in performance: shop-homepage, spectre, swagger, todomvc-home, vite-lit and vitepress on the phone, swagger and xpcss on the desktop. Four of them (shop-homepage, todomvc-home, vite-lit, and swagger on the phone) spread by 5 points or more in one side alone. The likely cause of the rest is load: compilers ran on the same machine during most pairs, and the first 42 pairs, measured before that, had 35 the same, a mean difference of 0.24 and at most 3. This is not proven, because the quiet repeat was not run.
+- Eight pairs differ by more than 3 points in performance: shop-homepage, spectre, swagger, todomvc-home, vite-lit and vitepress on the phone, swagger and xpcss on the desktop. All of them but spectre spread by 5 points or more within the three runs of one side. A likely cause is load: compilers ran on the same machine during most pairs, and the first 42 pairs, measured before that, had 35 the same, a mean difference of 0.24 and at most 3. This is not proven, because the quiet repeat was not run.
 
 Audits that Lighthouse has and rasp does not show: only the six of the category agentic-browsing (agent-accessibility-tree, webmcp-form-coverage, webmcp-registered-tools, webmcp-schema-validity, llms-txt, ard-schema). It is not one of the four categories rasp scores, and five of the six do not apply to any of the compared pages. Not built.
 
@@ -84,12 +84,12 @@ Passed:
 - As a user who is not root: honest_files (30), audit, audit_notes, audit_hostile, audit_remeasure, audit_github.
 - `cargo fmt --all --check` on the final tree. Clippy for Linux, and for Windows and macOS through `scripts/clippy-elsewhere.py`, before the last commit in `fix/trial.rs`. Plain `cargo check --target x86_64-pc-windows-msvc` cannot run here, because the crate psm needs an assembler for Windows.
 
-Stopped before its end: `cargo test --workspace --no-fail-fast`, after 508 test programs. 495 passed, 13 had failures, 29 tests in all. 27 need knip and one needs vulture, which are not installed here. The last is `only_a_blank_line_after_a_node_stays_a_blank_line` in `tests/fmt_js_unformatted.rs`, a comparison of the formatter with prettier. This branch changes nothing in the formatter, but whether the test also fails on the base was not checked.
+Stopped before its end: `cargo test --workspace --no-fail-fast`, after 516 test programs. 503 passed, 13 had failures, 29 tests in all. 27 need knip and one needs vulture, which are not installed here. The last is `only_a_blank_line_after_a_node_stays_a_blank_line` in `tests/fmt_js_unformatted.rs`, a comparison of the formatter with prettier. This branch changes nothing in the formatter, but whether the test also fails on the base was not checked.
 
 ## Half done
 
 1. **Instruction count (`scripts/bench.py count`, limit 3%): no result.** Both release builds were made as in the job "No command gets slower", the count was stopped before it printed anything. It must run before this is merged.
-2. The workspace tests from the 509th program on, with knip and vulture installed, and the prettier test above on the base.
+2. The workspace tests from there on, with knip and vulture installed, and the prettier test above on the base.
 3. Clippy for all three systems once more on the last commit.
 4. The eight pairs above on a quiet machine with the final build, and a comparison of several pages of one site.
 5. The ignored tests that need a real browser (`audit`, `audit_sites`, `audit_worker`, `audit_cleanup`) with the new pins.
