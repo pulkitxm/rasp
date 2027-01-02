@@ -246,13 +246,16 @@ const number = (text) =>
       `${sign === "-" ? "-" : ""}${Number(digits)}${(power ?? "").replace("+", "").toLowerCase()}`,
   );
 const styleText = (text) =>
-  number(text.toLowerCase().replaceAll('"', "'"))
+  number(text.trim().toLowerCase().replace(/\\?"|\\'/g, "'"))
     .replace(/\\\r?\n/g, "")
     .replace(/\s+/g, " ")
-    .replace(/ ?([{}();,:>~+*/=|!'[\]]) ?/g, "$1")
+    .replace(/ ?([{}();,:>~+^*/=|!'[\]]) ?/g, "$1")
     .replace(/[;,]+(?=[;})]|$)/g, "")
     .replace(/};/g, "}")
-    .replace(/([~|^$*]?=)'([\w-]+)'(?=\]| [is]\])/g, "$1$2");
+    .replace(
+      /([~|^$*]?=)'([^'\]\s]+)' ?([is]?)\]/g,
+      (_, sign, value, flag) => `${sign}${value}${flag && ` ${flag}`}]`,
+    );
 
 function css(text) {
   const problems = [];
