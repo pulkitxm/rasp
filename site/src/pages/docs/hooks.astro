@@ -297,7 +297,7 @@ const sections: Section[] = [
       {
         steps: [
           "Run `rasp hooks migrate --dry-run` and read the tables and any `note:` lines.",
-          "Run `rasp hooks migrate --remove-sources` to write `rasp.toml`, delete the old configs, remove the old package.json keys and the husky `prepare` script, and unset a husky `core.hooksPath`. A `lefthook.yml` is kept while a setting of it was not imported, and a `.pre-commit-config.yaml` while a hook was not imported or still runs through pre-commit.",
+          "Run `rasp hooks migrate --remove-sources` to write `rasp.toml`, delete the old configs, remove the old package.json keys and the husky `prepare` script, and unset a husky `core.hooksPath`. A `lefthook.yml` is kept while a setting of it was not imported, and a `.pre-commit-config.yaml` while a hook or a setting that matters was not imported or a hook still runs through pre-commit.",
           "Run `rasp hooks install --force` to replace the scripts the old tool left in `.git/hooks`.",
           "`rasp lint` takes its JavaScript rules from `[lint.javascript]` in `rasp.toml`. If ESLint ran in a hook, `rasp config migrate` moves its rules there, and a `note:` line reminds you.",
           "Remove the old tool from your dependencies.",
@@ -352,7 +352,7 @@ const sections: Section[] = [
             ],
             [
               "`.pre-commit-config.yaml`",
-              "Every hook for each of its `stages`, with `files`, `exclude`, `types`, `types_or`, `args`, `pass_filenames` and `always_run`. Meta hooks are reported and dropped.",
+              "Every hook for each of its `stages`, with `files`, `exclude`, `types`, `types_or`, `args`, `pass_filenames` and `always_run`, and the `fail_fast` of the file. `verbose` and `require_serial` need no setting: rasp always shows the output and runs the commands one after another. `log_file`, `ci` and a `fail_fast` of one hook are named, and the file is kept for them. Meta hooks, `default_language_version` and `default_install_hook_types` are reported and dropped.",
             ],
             [
               "simple-git-hooks",
