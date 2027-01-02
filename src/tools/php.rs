@@ -207,20 +207,10 @@ struct Issue {
     message: String,
     annotations: Vec<Annotation>,
     #[serde(default)]
-    edits: Vec<(serde_json::Value, Vec<Change>)>,
-}
-
-#[derive(Deserialize)]
-struct Change {
-    safety: String,
+    edits: Vec<(EditedFile, Vec<Edit>)>,
 }
 
 impl Issue {
-    fn has_fix(&self) -> bool {
-        let mut edits = self.edits.iter().flat_map(|(_, edits)| edits);
-        SAFE_FIXES.contains(&self.code.as_str()) && edits.any(|edit| edit.safety == "safe")
-    }
-
     fn needs_newer_php(&self) -> bool {
         self.code == "semantics" && self.message.contains("available in PHP")
     }
@@ -551,16 +541,77 @@ fn keeps_the_rest(rule: &str, path: &Path, text: &[u8], edit: &Edit) -> bool {
     is_sound && (!holds_comment(removed) || holds_comment(&edit.new_text))
 }
 
-fn corrected(dir: &Path, offered: Offered, texts: Texts) -> Vec<Corrected> {
-    let unparsed: BTreeSet<PathBuf> = offered
-        .issues
-        .iter()
-        .filter(|issue| UNREADABLE.contains(&issue.code.as_str()))
-        .flat_map(|issue| &issue.annotations)
+#[derive(Default)]
+struct Oldest(HashMap<PathBuf, Option<(u32, u32)>>);
+
+impl Oldest {
+    fn reads(&mut self, rule: &str, folder: &Path) -> bool {
+        let version = self.0.entry(folder.to_path_buf()).or_insert_with(|| {
+            project_php(folder).map_or(Some((0, 0)), |version| oldest_allowed(&version?))
+        });
+        version.is_none_or(|version| version >= first_php_that_reads(rule))
+    }
+
+    fn allows(
+        &mut self,
+        rule: &str,
+        path: &Path,
+        text: &[u8],
+        (source, edits): (&EditedFile, &[Edit]),
+    ) -> bool {
+        let mut edits = edits.iter();
+        text.len() == source.size
+            && path.parent().is_some_and(|folder| self.reads(rule, folder))
+            && edits.all(|edit| keeps_the_rest(rule, path, text, edit))
+    }
+}
+
+fn unread<'a>(
+    dir: &Path,
+    issues: impl Iterator<Item = (&'a String, &'a Vec<Annotation>)>,
+) -> BTreeSet<PathBuf> {
+    issues
+        .filter(|(code, _)| UNREADABLE.contains(&code.as_str()))
+        .flat_map(|(_, annotations)| annotations)
         .filter_map(|found| std::fs::canonicalize(dir.join(&found.span.file_id.path)).ok())
-        .collect();
+        .collect()
+}
+
+struct Repairs<'a> {
+    dir: &'a Path,
+    unread: BTreeSet<PathBuf>,
+    oldest: Oldest,
+    texts: HashMap<PathBuf, Option<(PathBuf, Vec<u8>)>>,
+}
+
+impl Repairs<'_> {
+    fn take(&mut self, issue: &Issue) -> bool {
+        let Self {
+            dir,
+            unread,
+            oldest,
+            texts,
+        } = self;
+        issue.edits.iter().any(|(source, edits)| {
+            let known = texts.entry(source.path.clone()).or_insert_with(|| {
+                let path = std::fs::canonicalize(dir.join(&source.path)).ok()?;
+                let text = rasp_write::own_file(&path)?;
+                Some((path, text)).filter(|(path, _)| !unread.contains(path))
+            });
+            !edits.is_empty()
+                && edits.iter().all(|edit| edit.safety == "safe")
+                && known.as_ref().is_some_and(|(path, text)| {
+                    oldest.allows(&issue.code, path, text, (source, edits))
+                })
+        })
+    }
+}
+
+fn corrected(dir: &Path, offered: Offered, texts: Texts) -> Vec<Corrected> {
+    let issues = offered.issues.iter();
+    let unparsed = unread(dir, issues.map(|issue| (&issue.code, &issue.annotations)));
     let mut chosen: HashMap<PathBuf, (usize, Vec<Edit>)> = HashMap::new();
-    let mut oldest: HashMap<PathBuf, Option<(u32, u32)>> = HashMap::new();
+    let mut oldest = Oldest::default();
     let edits = offered.issues.into_iter().flat_map(|issue| {
         let code = issue.code;
         let named = move |(source, edits)| (code.clone(), source, edits);
@@ -571,17 +622,7 @@ fn corrected(dir: &Path, offered: Offered, texts: Texts) -> Vec<Corrected> {
             continue;
         };
         if let Some((_, text)) = texts.get(&path).filter(|_| !unparsed.contains(&path))
-            && text.len() == source.size
-            && let Some(folder) = path.parent()
-            && oldest
-                .entry(folder.to_path_buf())
-                .or_insert_with(|| {
-                    project_php(folder).map_or(Some((0, 0)), |version| oldest_allowed(&version?))
-                })
-                .is_none_or(|version| version >= first_php_that_reads(&code))
-            && edits
-                .iter()
-                .all(|edit| keeps_the_rest(&code, &path, text, edit))
+            && oldest.allows(&code, &path, text, (&source, &edits))
         {
             accept(chosen.entry(path).or_default(), text, edits);
         }
@@ -664,11 +705,19 @@ fn lint_folder(root: &Path, dir: &Path, files: &[PathBuf]) -> Result<Linted> {
         .iter()
         .map(|file| crate::engine::relative(dir, file))
         .collect();
-    let version = version_args(&std::path::absolute(dir)?, None);
+    let folder = std::path::absolute(dir)?;
+    let version = version_args(&folder, None);
+    let to_fix = version_args(&folder, Some(OLDEST_PHP));
+    let rules = std::sync::OnceLock::new();
+    let is_repaired = |rule: &str| {
+        let listed = || fixed_rules(dir, &to_fix).unwrap_or_default();
+        SAFE_FIXES.contains(&rule)
+            && (version == to_fix || rules.get_or_init(listed).iter().any(|known| known == rule))
+    };
     let chunks = batches::within_args(names, MOST_LINTED);
     let left_out = std::sync::Mutex::new(Vec::new());
     let mut linted = super::lint_chunks(MAGO.name, 1, chunks, |names| {
-        let found = check(root, dir, &version, names)?;
+        let found = check((root, dir), &version, names, &is_repaired)?;
         if found.is_none()
             && let Ok(mut left_out) = left_out.lock()
         {
@@ -690,10 +739,10 @@ fn lint_folder(root: &Path, dir: &Path, files: &[PathBuf]) -> Result<Linted> {
 const NOTHING_TO_LINT: &str = "No files found to lint";
 
 fn check(
-    root: &Path,
-    dir: &Path,
+    (root, dir): (&Path, &Path),
     version: &[String],
     names: &[String],
+    is_repaired: &dyn Fn(&str) -> bool,
 ) -> Result<Option<Vec<Found>>> {
     let mut args = version.to_vec();
     args.extend(["lint", "--reporting-format", "json"].map(str::to_owned));
@@ -709,6 +758,13 @@ fn check(
     }
     let report: Report = super::report("mago lint", &output)?;
     let mut found = Vec::new();
+    let issues = report.issues.iter();
+    let mut repairs = Repairs {
+        dir,
+        unread: unread(dir, issues.map(|issue| (&issue.code, &issue.annotations))),
+        oldest: Oldest::default(),
+        texts: HashMap::new(),
+    };
     for issue in report.issues {
         if !version.is_empty() && issue.needs_newer_php() {
             continue;
@@ -722,6 +778,7 @@ fn check(
             continue;
         };
         let span = &annotation.span;
+        let has_fix = !issue.edits.is_empty() && is_repaired(&issue.code) && repairs.take(&issue);
         found.push(Found {
             rule: format!("mago/{}", issue.code).into(),
             severity: if matches!(issue.level.as_str(), "Error" | "Warning") {
@@ -740,7 +797,7 @@ fn check(
             column: span.start.column,
             end_line: span.end.line,
             end_column: span.end.column,
-            has_fix: issue.has_fix(),
+            has_fix,
             message: issue.message.into(),
             fixes: Vec::new(),
         });
