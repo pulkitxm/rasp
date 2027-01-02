@@ -254,3 +254,24 @@ fn a_notebook_with_magics_keeps_its_imports() {
         ]
     );
 }
+
+#[test]
+fn a_python_file_that_does_not_parse_is_named_with_its_line() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        &[
+            ("pyproject.toml", "[project]\nname = \"shop\"\n"),
+            ("old.py", "import os\n\nprint \"total\", 1\n"),
+        ],
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .arg("deadcode")
+        .current_dir(dir.path())
+        .env("NO_COLOR", "1")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(said.contains(" at 3:7"), "{said}");
+    assert!(!said.contains("byte range"), "{said}");
+}
