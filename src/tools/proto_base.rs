@@ -172,6 +172,7 @@ pub(super) fn wanted_files(folder: &Path) -> Result<Vec<(String, PathBuf)>> {
     _ = walk
         .standard_filters(false)
         .follow_links(true)
+        .enter_links_in_links_once(true)
         .filter_entry(|entry| entry.file_name() != ".git");
     let mut failed = None;
     let entries = crate::skipped::walked_with(&walk, |error| {
