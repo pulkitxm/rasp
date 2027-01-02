@@ -797,3 +797,21 @@ fn headers_outside_ascii_and_endless_timeouts_are_taken() {
     let wrong = check(folder.path(), &[file], &settings, Some(net())).unwrap_err();
     assert!(wrong.contains("user_agent"), "{wrong}");
 }
+
+#[test]
+fn an_anchor_is_looked_for_in_the_page_whatever_the_method() {
+    let server =
+        Server::with(|_, _| page("200 OK", "content-type: text/html\r\n", "<p id=\"a\">x</p>"));
+    let links = [server.at("/#a"), server.at("/#b")];
+    for (method, last) in [
+        ("GET", "Cannot find fragment"),
+        ("head", "Cannot find fragment"),
+        ("OPTIONS", "fine"),
+    ] {
+        let settings = format!("method = \"{method}\"\ncache = false\n");
+        assert_eq!(outcomes(&settings, &links), ["fine", last], "{method}");
+    }
+    server.asked.lock().unwrap().clear();
+    assert_eq!(outcome("method = \"HEAD\"\n", server.at("/c")), "fine");
+    assert_eq!(server.asked(), [("HEAD".to_owned(), "/c".to_owned())]);
+}
