@@ -1,5 +1,4 @@
-Real projects, 0b1a0b578: lint cold of Django 5.1 +5.5 %, run cold of rxjs 7.8.1 +3.3 %, all else below 3 %. Patch for lint is being built
-Speed of 0.1.11 at 0b1a0b578: every command is below 3 %, exit code 0. Largest: lint warm +2.4 %, python lint cold +2.4 %, lint cold +2.1 %, run warm +1.7 %, plan +1.6 %. watch +1.1 %
+Speed of 0.1.11: 0b1a0b578 is below 3 % in the whole list (most: +2.4 %), but lint cold of Django 5.1 is +5.5 % and run cold of rxjs 7.8.1 +3.3 %. patches/speed-of-0-1-11.patch brings them to +2.7 % and +2.1 %, tested
 
 # State of 13:18 UTC, not finished
 
@@ -41,7 +40,7 @@ watch                  266107396       268990488    +1.1%
 binary bytes           184186904       184850248    +0.4%
 ```
 
-None is above 2.5 %, so there is no patch. `watch` gives another number in every run (+2.6 % before, +1.1 % now): its own noise is about 1.5 %.
+None is above 2.5 %. `watch` gives another number in every run (+2.6 % before, +1.1 % now): its own noise is about 1.5 %.
 
 Same bytes: 2,310 real Python files of Django 5.1 and sympy 1.13.3, 1,102 of them with a pair of marks put around imports (`# region`, `[START `, `--8<--`, `tag::`, `###{`), in the others some imports put out of order. `rasp lint --fix` of df2431b0a and of 0b1a0b578 writes the same bytes into all of them (1,532 files changed) and prints the same findings.
 
@@ -64,12 +63,24 @@ js and ts (rxjs 7.8.1) 261 files
   run warm         62875240       63445587   +0.9%
   plan             91862301       92407294   +0.6%
   watch           194617979      192643299   -1.0%
+mixed (bokeh 3.6.0) 1284 files
+  lint cold      2697430469     2739938694   +1.6%
+  lint warm      2134232854     2144434814   +0.5%
+  fmt cold       3785846507     3789058903   +0.1%
+  run cold       3312983358     3316351001   +0.1%
+  run warm       1967153775     1968553661   +0.1%
+  plan           3282655880     3283079767   +0.0%
+  watch          5191908681     5221245186   +0.6%
 ```
 
-lint cold of Django: 73 of the 110 million more come from `has_marked_parts`, which looks at every line of every file before it is known whether any fix reaches out of a part; 23 million from `has_types`. The patch asks for the marks only when a fix needs the answer.
+`patches/speed-of-0-1-11.patch` is for 0b1a0b578 (git am), two commits:
 
-run cold of rxjs: 8 files `tsconfig*.json` are parsed again for each of the 8 tasks. On this branch this is repaired (the text is read each time, the parsed form is kept while the text is the same); being measured.
+1. crates/rasp-ruff/src/careful.rs: `has_marked_parts` looked at every line of every Python file before it was known whether any fix reaches out of a part (73 of the 110 million more on Django). Now it is asked only when a fix needs the answer. lint cold of Django 2,145,012,718 -> 2,203,146,925, +2.7 %.
+2. src/workspaces/far/mod.rs: after each finished task the manifests are read again, because the task may have changed them, and they were parsed again as well. Now the parsed form is kept as long as the text is the same. run cold of rxjs 107,022,782 -> 109,293,514, +2.1 %.
 
-Tests of the Python fixes at 0b1a0b578, with its release binary: python_fix_keeps_imports 12, check_fix_lost 23, check_fix_reviewed 14, check_fix_values 5, check_fix_spaces 4, check_fix_hostile 1, lint_fix_option 4, lint_fix_counts 11, lint_fix_report 3, lint_fix_scope 5, lint_python_findings 12, lint_python_recall 13, ruff_parity 7, lint_mixed 10, python_excludes 10, kept_by_every_writer 5, unsaved_fixes 3, honest_reports 29, check_cli 14: all pass.
+With the patch: the same bytes and the same findings of `rasp lint --fix` in the 2,310 files as with df2431b0a. Passed with its release binary: python_fix_keeps_imports 12, check_fix_* 47, lint_fix_* 23, lint_python_* 25, ruff_parity 7, journeys 25, pipeline_far 12, pipeline_far_edges 5, pipeline_far_folders 10, pipeline_inputs 43, pipeline_outputs 3, pipeline_upstream 8, workspace_graph 7, workspaces 16.
+The list of the job with the patch is being counted now.
+
+Without the patch, at 0b1a0b578, the same tests of the Python fixes pass as well.
 
 Found beside it: with 100 packages that share aliases and that all reach each other, the first run is slow: 7.8 s here, 0.4 s with 0.1.10. The code of 0.1.11 has the same cause: after every finished task the far folders are read again.

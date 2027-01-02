@@ -1,39 +1,224 @@
-From 692c89764296b77b918034fae42244e199a576c8 Mon Sep 17 00:00:00 2001
+From ac194bb82a150fab19678673f8bad1669c770289 Mon Sep 17 00:00:00 2001
 From: Pulkit <kpulkit15234@gmail.com>
-Date: Sat, 2 Jan 2027 12:50:39 +0000
-Subject: [PATCH] Parse a Python file again only when its imports have to be
- sorted
+Date: Sat, 2 Jan 2027 13:25:37 +0000
+Subject: [PATCH 1/2] Look for marked parts only when a Python fix reaches out
+ of one
 
-To see whether a fix moves an import out of a marked part, every Python file
-was parsed a second time. Now it is parsed only when there is such a fix and
-a comment that can mark a part.
+Every line of every Python file was compared with the marks before it was
+known whether a fix needs the answer. On Django 5.1 that alone was 3.5 % of
+`rasp lint`.
 ---
- crates/rasp-ruff/src/careful.rs | 11 +++++++++++
- 1 file changed, 11 insertions(+)
+ crates/rasp-ruff/src/careful.rs | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
 
 diff --git a/crates/rasp-ruff/src/careful.rs b/crates/rasp-ruff/src/careful.rs
-index 9e801e6c..f1ac786f 100644
+index f0f82fff..b5161697 100644
 --- a/crates/rasp-ruff/src/careful.rs
 +++ b/crates/rasp-ruff/src/careful.rs
-@@ -197,7 +197,18 @@ fn parts(source: &str, is_mark: fn(&str) -> bool) -> Option<Vec<Vec<String>>> {
-     Some(parts)
+@@ -1,3 +1,4 @@
++use std::cell::LazyCell;
+ use std::collections::BTreeSet;
+ use std::path::Path;
+ use std::sync::atomic::{AtomicBool, Ordering};
+@@ -474,10 +475,10 @@ fn risky_rules(
+         .into_iter()
+         .filter(|(_, is_risky)| is_risky(path, source, found))
+         .map(|(rule, _)| rule);
+-    let is_marked = has_marked_parts(source);
++    let is_marked = LazyCell::new(|| has_marked_parts(source));
+     let reaching = found
+         .iter()
+-        .filter(|found| is_marked && reaches_out_of_a_part(found))
++        .filter(|found| reaches_out_of_a_part(found) && *is_marked)
+         .filter_map(|found| found.secondary_code().map(SecondaryCode::as_str));
+     let rules: BTreeSet<&str> = risky.chain(reaching).collect();
+     rules
+-- 
+2.43.0
+
+
+From 2261821de1b28ec9f5568e68ba9c2a148ff2e53a Mon Sep 17 00:00:00 2001
+From: Pulkit <kpulkit15234@gmail.com>
+Date: Sat, 2 Jan 2027 13:43:31 +0000
+Subject: [PATCH 2/2] Keep what a manifest says while its text stays the same
+
+After each finished task the manifests of a package are read again, because
+the task may have changed them. They were also parsed again. Now the parsed
+form is kept as long as the text is the same.
+---
+ src/workspaces/far/mod.rs | 98 +++++++++++++++++++++++++++++----------
+ 1 file changed, 73 insertions(+), 25 deletions(-)
+
+diff --git a/src/workspaces/far/mod.rs b/src/workspaces/far/mod.rs
+index a0a24a03..8a85cac5 100644
+--- a/src/workspaces/far/mod.rs
++++ b/src/workspaces/far/mod.rs
+@@ -33,7 +33,7 @@ enum Sources {
+     Go,
  }
  
-+fn may_hold(source: &str, is_mark: fn(&str) -> bool) -> bool {
-+    source
-+        .match_indices('#')
-+        .filter_map(|(at, _)| source.get(at..)?.split(['\n', '\r']).next())
-+        .any(is_mark)
+-#[derive(Debug)]
++#[derive(Debug, Clone)]
+ struct Alias {
+     needle: String,
+     target: PathBuf,
+@@ -328,6 +328,32 @@ struct Target {
+ pub(crate) struct Known {
+     memory: Mutex<Memory>,
+     names: Mutex<BTreeMap<PathBuf, Arc<Names>>>,
++    understood: Mutex<HashMap<PathBuf, Arc<Understood>>>,
 +}
 +
- fn moves_a_part(source: &str, found: &[Diagnostic]) -> bool {
-+    if fixes_of(found, UNSORTED_IMPORTS).next().is_none() || !may_hold(source, opens_or_ends_a_part)
-+    {
-+        return false;
++#[derive(Debug)]
++struct Understood {
++    text: String,
++    depth: Option<usize>,
++    mentions: Mentions,
++    patches: Option<String>,
++}
++
++impl Understood {
++    fn of(format: Format, (path, depth): (&Path, Option<usize>), text: &str) -> Self {
++        let mut mentions = Mentions::at(&folder_of(path));
++        mentions.is_outside = depth.is_none();
++        mentions.depth = depth.unwrap_or_default();
++        manifests::read(format, text, &mut mentions);
++        let may_patch =
++            matches!(format, Format::Node) && manifests::leads_out(text, mentions.depth);
++        Self {
++            text: text.to_owned(),
++            depth,
++            patches: may_patch.then(|| manifests::patch_folder(text)).flatten(),
++            mentions,
++        }
 +    }
-     let parts = |source: &str| parts(source, opens_or_ends_a_part);
-     parts(source).is_some_and(|before| {
-         before.len() > 1
+ }
+ 
+ fn manifests_in(folder: &Path, others: &BTreeSet<PathBuf>) -> Arc<[PathBuf]> {
+@@ -404,6 +430,26 @@ impl Known {
+         self.memory(|memory| *memory = Memory::default());
+     }
+ 
++    fn understood(
++        &self,
++        format: Format,
++        (path, depth): (&Path, Option<usize>),
++        text: &str,
++    ) -> Arc<Understood> {
++        let kept = || {
++            self.understood
++                .lock()
++                .unwrap_or_else(PoisonError::into_inner)
++        };
++        let before = kept().get(path).cloned();
++        if let Some(before) = before.filter(|known| known.depth == depth && known.text == text) {
++            return before;
++        }
++        let found = Arc::new(Understood::of(format, (path, depth), text));
++        drop(kept().insert(path.to_path_buf(), Arc::clone(&found)));
++        found
++    }
++
+     pub(crate) fn of(
+         &self,
+         dir: &Path,
+@@ -537,36 +583,37 @@ impl Reader<'_> {
+         }
+     }
+ 
+-    fn depth_of(&self, manifest: &Path) -> usize {
+-        folder_of(manifest)
+-            .strip_prefix(&self.dir)
+-            .map_or(0, |inside| inside.components().count())
++    fn depth_of(&self, manifest: &Path) -> Option<usize> {
++        let inside = manifest.strip_prefix(&self.dir).ok()?;
++        Some(folder_of(inside).components().count())
+     }
+ 
+     fn manifest(&mut self, path: &Path, text: &str) {
+         let Some(format) = manifests::format_of(&path.to_string_lossy()) else {
+             return;
+         };
+-        let may_be_left_out = format.needs_a_sign() && path.starts_with(&self.dir);
+-        if !may_be_left_out || manifests::leads_out(text, self.depth_of(path)) {
+-            self.read_as(format, path, text);
++        let depth = self.depth_of(path);
++        let may_be_left_out = format.needs_a_sign() && depth.is_some();
++        if !may_be_left_out || manifests::leads_out(text, depth.unwrap_or_default()) {
++            self.read_as(format, (path, depth), text);
+         }
+     }
+ 
+-    fn read_as(&mut self, format: Format, path: &Path, text: &str) {
++    fn read_as(&mut self, format: Format, (path, depth): (&Path, Option<usize>), text: &str) {
+         if !self.read.insert(path.to_path_buf()) {
+             return;
+         }
+-        let depth = self.depth_of(path);
+-        self.mentioned(path, |found| {
+-            found.depth = depth;
+-            manifests::read(format, text, found);
+-        });
+-        if matches!(format, Format::Node)
+-            && manifests::leads_out(text, depth)
+-            && let Some(patches) = manifests::patch_folder(text)
+-        {
+-            self.mentioned(path, |found| found.sure(&patches));
++        if !format.needs_a_sign() {
++            self.mentioned(path, |found| {
++                found.depth = depth.unwrap_or_default();
++                manifests::read(format, text, found);
++            });
++            return;
++        }
++        let understood = self.known.understood(format, (path, depth), text);
++        self.take(path, &understood.mentions);
++        if let Some(patches) = &understood.patches {
++            self.mentioned(path, |found| found.sure(patches));
+         }
+     }
+ 
+@@ -576,16 +623,16 @@ impl Reader<'_> {
+         mentions.properties = std::mem::take(&mut self.properties);
+         look(&mut mentions);
+         self.properties = std::mem::take(&mut mentions.properties);
+-        self.take(path, mentions);
++        self.take(path, &mentions);
+     }
+ 
+-    fn take(&mut self, manifest: &Path, mentions: Mentions) {
++    fn take(&mut self, manifest: &Path, mentions: &Mentions) {
+         let mut sure = BTreeSet::new();
+         let mut doubts = false;
+         let mut has_other = false;
+         let (seen, named): (Vec<_>, Vec<_>) = mentions
+             .all
+-            .into_iter()
++            .iter()
+             .partition(|mention| mention.way == Way::Seen);
+         for mention in named.into_iter().chain(seen) {
+             let mut is_found = false;
+@@ -614,8 +661,9 @@ impl Reader<'_> {
+         if mentions.is_broken && manifest.starts_with(&self.dir) {
+             self.doubt(manifest, "cannot be understood");
+         }
+-        self.aliases.extend(mentions.aliases);
+-        self.wanted_of_maven.extend(mentions.wanted_of_maven);
++        self.aliases.extend(mentions.aliases.iter().cloned());
++        self.wanted_of_maven
++            .extend(mentions.wanted_of_maven.iter().cloned());
+         self.follow_composer(manifest, &mentions.folder, &mentions.composer);
+     }
+ 
+@@ -680,7 +728,7 @@ impl Reader<'_> {
+         if let Some(format) = format
+             && let Some(text) = read(path)
+         {
+-            self.read_as(format, path, &text);
++            self.read_as(format, (path, self.depth_of(path)), &text);
+         }
+     }
+ 
 -- 
 2.43.0
 
