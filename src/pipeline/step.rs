@@ -29,8 +29,20 @@ const FAMILIES: [&str; 11] = [
     "SWIFTLINT_",
     "TFLINT_",
 ];
-const VARIABLES: [&str; 24] = [
+const VARIABLES: [&str; 40] = [
+    "CLASSPATH",
+    "CPATH",
+    "CPLUS_INCLUDE_PATH",
+    "C_INCLUDE_PATH",
+    "GEM_HOME",
+    "GEM_PATH",
+    "INCLUDE",
+    "JAVA_TOOL_OPTIONS",
+    "JDK_JAVA_OPTIONS",
     "LANG",
+    "OBJC_INCLUDE_PATH",
+    "OPENJ9_JAVA_OPTIONS",
+    "OXLINT_TSGOLINT_PATH",
     "RASP_ACTIONLINT",
     "RASP_BUF",
     "RASP_CARGO",
@@ -52,8 +64,12 @@ const VARIABLES: [&str; 24] = [
     "RASP_SHFMT",
     "RASP_TERRAFORM",
     "RASP_TFLINT",
+    "RUBYLIB",
+    "RUBYOPT",
     "RUSTUP_HOME",
+    "SDKROOT",
     "VIRTUAL_ENV",
+    "_JAVA_OPTIONS",
 ];
 pub(super) const SIGN: &str = "drizzle.config.";
 const HOME_CONFIGS: [&str; 22] = [

@@ -747,3 +747,41 @@ fn a_format_step_runs_again_when_a_shared_config_of_the_workspace_changes() {
         assert!(shown.contains("x.json"), "{entry}: {shown}");
     }
 }
+
+#[test]
+fn a_lint_step_runs_again_when_a_variable_that_a_linter_reads_changes() {
+    for name in [
+        "CLASSPATH",
+        "CPATH",
+        "CPLUS_INCLUDE_PATH",
+        "C_INCLUDE_PATH",
+        "GEM_HOME",
+        "INCLUDE",
+        "JAVA_TOOL_OPTIONS",
+        "OBJC_INCLUDE_PATH",
+        "OXLINT_TSGOLINT_PATH",
+        "RUBYOPT",
+        "SDKROOT",
+        "_JAVA_OPTIONS",
+    ] {
+        let project = project(&[("rasp.toml", ""), ("a.py", "A = 1\n")]);
+        let is_cached = |value: &str| {
+            let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+                .args(["run", "lint"])
+                .current_dir(project.path())
+                .env(name, value)
+                .env("RASP_OFFLINE", "1")
+                .env("RASP_NO_DAEMON", "1")
+                .env_remove("RASP_CACHE_DIR")
+                .env_remove("GITHUB_ACTIONS")
+                .output()
+                .unwrap();
+            let shown = String::from_utf8_lossy(&output.stdout);
+            assert_eq!(output.status.code(), Some(0), "{name}: {shown}");
+            shown.contains("(1 cached)")
+        };
+        assert!(!is_cached("one"), "{name}");
+        assert!(is_cached("one"), "{name}");
+        assert!(!is_cached("two"), "{name} changed");
+    }
+}
