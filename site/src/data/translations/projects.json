@@ -28,7 +28,7 @@
     "pages": 75,
     "languages": 5,
     "browser": 65,
-    "equal": 66,
+    "equal": 63,
     "addresses": 65,
     "equalAddresses": 65,
     "why": "One of its scripts is not valid JavaScript, so rasp cannot move next-intl out of it. With --force every page is the same, apart from a countdown.",
@@ -106,8 +106,8 @@
     "browser": 24,
     "equal": 28,
     "addresses": 18,
-    "equalAddresses": 10,
-    "why": "A helper of its tests gives the provider texts of its own, and that file would no longer build.",
+    "equalAddresses": 18,
+    "why": "A helper of its tests gives the provider texts of its own, and that file would no longer build. With --force every page is the same.",
     "scripts": {
       "before": 249,
       "after": 240
@@ -119,14 +119,14 @@
     "commit": "1f8ed8677a500883102d4776d1e571ca4ca0957e",
     "kind": "music app, next-intl 3 without detection",
     "run": 0,
-    "result": "explained",
+    "result": "refused",
     "pages": 40,
     "languages": 2,
     "browser": 36,
     "equal": 27,
     "addresses": 14,
     "equalAddresses": 11,
-    "why": "next-intl 4 does the same: no alternate links on a redirect, and the cookie is set with detection off; the project uses next-intl 3; rasp i18n migrate names 1 thing that is different after the move",
+    "why": "It uses next-intl 3, which sends other headers than version 4 and rasp. With --force every page is the same, and only the language cookie and the links in the header of a redirect differ.",
     "scripts": {
       "before": 382,
       "after": 364
@@ -176,14 +176,14 @@
     "commit": "f5e7bdd353273207dea4a5b39eb0dde54a79b3d7",
     "kind": "plain JavaScript, next-intl 3 and Next 15",
     "run": 0,
-    "result": "explained",
+    "result": "refused",
     "pages": 35,
     "languages": 5,
     "browser": 25,
     "equal": 20,
     "addresses": 45,
     "equalAddresses": 35,
-    "why": "next-intl 4 does the same: no alternate links on a redirect, and no cookie when the browser already asks for this language; the project uses next-intl 3; rasp i18n migrate names 1 thing that is different after the move",
+    "why": "It uses next-intl 3, which sends other headers than version 4 and rasp. With --force every page is the same, and only the language cookie and the links in the header of a redirect differ.",
     "scripts": {
       "before": 785,
       "after": 770
@@ -258,8 +258,8 @@
     "browser": 7,
     "equal": 11,
     "addresses": 19,
-    "equalAddresses": 15,
-    "why": "Three stories of Storybook give the provider texts of their own, and those files would no longer build.",
+    "equalAddresses": 19,
+    "why": "Three stories of Storybook give the provider texts of their own, and those files would no longer build. With --force every page is the same.",
     "scripts": {
       "before": 178,
       "after": 172
