@@ -62,6 +62,7 @@ const TOOLS: &[(&str, &str, &[&str])] = &[
     ),
     ("moonrepo/setup-rust", "rust", &["channel"]),
     ("pnpm/action-setup", "pnpm", &["version"]),
+    ("pnpm/setup", "pnpm", &["version"]),
     ("oven-sh/setup-bun", "bun", &["bun-version"]),
     ("denoland/setup-deno", "deno", &["deno-version"]),
     ("astral-sh/setup-uv", "uv", &["version"]),
@@ -238,6 +239,14 @@ fn installs_of(name: &str, with: &dyn Fn(&str) -> Option<String>) -> Vec<Step> {
                 with("working-directory"),
             )]
         }
+        "pnpm/setup" if with("install").as_deref() != Some("false") => {
+            let is_locked = with("require-lockfile").as_deref() == Some("true");
+            let lock = if is_locked { " --frozen-lockfile" } else { "" };
+            vec![in_dir(
+                format!("pnpm install{lock}"),
+                with("working-directory"),
+            )]
+        }
         "pnpm/action-setup" => {
             let asked = with("run_install").unwrap_or_default();
             let asked: Yaml = serde_yaml_ng::from_str(&asked).unwrap_or_default();
@@ -278,6 +287,7 @@ fn equivalent(name: &str, with: &dyn Fn(&str) -> Option<String>) -> Option<Actio
     };
     Some(match name {
         "pulkitxm/rasp" => Action::Refuse("already runs a rasp pipeline"),
+        "re-actors/alls-green" => Action::Refuse("only says whether the other jobs passed"),
         "actions-rs/cargo" | "clementtsang/cargo-action" => {
             in_dir(format!("cargo {} {}", given("command"), given("args")), "")
         }

@@ -3829,3 +3829,39 @@ fn a_sed_script_is_no_file() {
         "{config}"
     );
 }
+
+#[test]
+fn the_setup_action_of_pnpm_installs_unless_it_is_told_not_to() {
+    let files = [
+        ("package.json", r#"{"scripts":{"test":"vitest run"}}"#),
+        ("web/package.json", "{}"),
+    ];
+    for (with, wanted) in [
+        ("", Some("run = \"pnpm install\"")),
+        (
+            "        with:\n          require-lockfile: true\n          working-directory: web\n",
+            Some("run = \"cd web && pnpm install --frozen-lockfile\""),
+        ),
+        ("        with:\n          install: false\n", None),
+    ] {
+        let steps = format!("      - uses: pnpm/setup@v3\n{with}      - run: pnpm test\n");
+        let (said, config) = said_about(&files, &steps);
+        assert!(!said.contains("left out"), "{said}");
+        assert!(config.contains("run = \"pnpm test\""), "{config}");
+        let found = wanted.is_some_and(|wanted| config.contains(wanted));
+        assert_eq!(found, wanted.is_some(), "{with}: {config}");
+        assert_eq!(
+            config.contains("pnpm install"),
+            wanted.is_some(),
+            "{config}"
+        );
+    }
+}
+
+#[test]
+fn a_job_that_only_judges_the_others_is_named_as_that() {
+    let steps = "      - run: cargo test\n  all:\n    needs: [docs]\n    runs-on: ubuntu-latest\n    steps:\n      - name: All green\n        uses: re-actors/alls-green@release/v1\n        with:\n          jobs: ${{ toJSON(needs) }}\n";
+    let (said, _) = said_about(&[], steps);
+    let wanted = "all / All green: only says whether the other jobs passed";
+    assert!(said.contains(wanted), "{said}");
+}
