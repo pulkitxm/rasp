@@ -63,7 +63,11 @@ fn is_a_part(map: &serde_json::Value) -> bool {
 
 fn links_a_map(text: &str) -> bool {
     let text = text.trim_end();
-    let last = text.rsplit('\n').next().unwrap_or(text).trim_start();
+    let last = text
+        .rsplit(['\n', '\r'])
+        .next()
+        .unwrap_or(text)
+        .trim_start();
     ["//# ", "//@ ", "/*# ", "/*@ "]
         .iter()
         .filter_map(|start| last.strip_prefix(start))
@@ -74,13 +78,15 @@ fn links_a_map(text: &str) -> bool {
 
 fn is_minified(text: &str, is_script: bool) -> bool {
     let body = without_comments_before(text);
-    let lines = memchr::memchr_iter(b'\n', body.as_bytes()).count() + 1;
+    let has_line_feeds = memchr::memchr(b'\n', body.as_bytes()).is_some();
+    let end = if has_line_feeds { b'\n' } else { b'\r' };
+    let lines = memchr::memchr_iter(end, body.as_bytes()).count() + 1;
     if body.len() < SMALLEST || body.len() < lines * SHORTEST_AVERAGE {
         return false;
     }
     let (mut all, mut long) = (0, 0);
     let mut code = Code::default();
-    for line in body.lines().map(str::trim_end) {
+    for line in body.split(char::from(end)).map(str::trim_end) {
         if line.trim_start().is_empty() || is_a_comment(line) {
             continue;
         }
@@ -107,7 +113,7 @@ fn without_comments_before(text: &str) -> &str {
         let after = if let Some(comment) = rest.strip_prefix("/*") {
             comment.split_once("*/").map(|(_, after)| after)
         } else if rest.starts_with("//") || rest.starts_with("#!") {
-            rest.split_once('\n').map(|(_, after)| after)
+            rest.split_once(['\n', '\r']).map(|(_, after)| after)
         } else {
             return rest;
         };

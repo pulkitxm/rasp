@@ -21,6 +21,7 @@ fn minified_code_is_known_by_its_content() {
         format!("// a\n// b\n{SCRIPT}\n//# sourceMappingURL=a.js.map\n"),
         format!("#!/usr/bin/env node\n{SCRIPT}\n"),
         format!("{SCRIPT}\n{LICENCE}{SCRIPT}\n"),
+        format!("{LICENCE}// a\n{SCRIPT}\n{SCRIPT}\n").replace('\n', "\r"),
         format!("{SCRIPT}{SCRIPT}\n").repeat(200),
         SCRIPT.replace("t.b?", "/[/\"]'/.test(t)?"),
         SCRIPT.replace("t.b?", "t.b==\"\u{65e5}\u{672c}\"?"),
@@ -73,6 +74,20 @@ fn source_maps_and_the_files_tied_to_them_are_known() {
     ] {
         assert_eq!(by_content(rel, &text), Some(Keep::Mapped), "{rel} {text}");
     }
+}
+
+#[test]
+fn lines_that_end_with_a_carriage_return_are_lines() {
+    let line = "const a=b.c.d;\n";
+    let style = ".a{color:red;}\n";
+    for (rel, text) in [("a.js", line), ("a.css", style)] {
+        let text = text.repeat(60);
+        assert_eq!(by_content(rel, &text), None);
+        assert_eq!(by_content(rel, &text.replace('\n', "\r\n")), None);
+        assert_eq!(by_content(rel, &text.replace('\n', "\r")), None);
+    }
+    let linked = "a();\r//# sourceMappingURL=a.js.map\r";
+    assert_eq!(by_content("a.js", linked), Some(Keep::Mapped));
 }
 
 #[test]
