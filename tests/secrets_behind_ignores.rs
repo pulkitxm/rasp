@@ -83,6 +83,28 @@ fn what_the_project_leaves_out_itself_stays_out() {
 }
 
 #[test]
+fn strict_reads_what_git_tracks_behind_an_ignore_file_unless_the_project_excludes_it() {
+    let project = with_ignored_keys("preset = \"strict\"\n");
+    assert_eq!(found(&project, &[]), TRACKED);
+    let said = project.fails(&["check", "--format", "compact"], 1);
+    assert!(
+        !said.contains("local.pem") && !said.contains("local.txt"),
+        "{said}"
+    );
+
+    project.write(
+        "rasp.toml",
+        "preset = \"strict\"\n\n[files]\nexclude = [\"private/**\", \"kept.pem\"]\n",
+    );
+    assert_eq!(found(&project, &[]), TRACKED[2..]);
+    project.write(
+        "rasp.toml",
+        "preset = \"strict\"\n\n[files]\nexclude = [\"private/**\", \"*.pem\", \"src/*.pem\"]\n",
+    );
+    assert_eq!(found(&project, &[]), NOTHING);
+}
+
+#[test]
 fn a_tracked_key_in_an_output_folder_is_found_and_one_of_a_foreign_package_is_not() {
     let project = Project::new(CONFIG);
     let kept = [
