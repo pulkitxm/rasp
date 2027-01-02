@@ -29,7 +29,9 @@ const level = (value: string) => (value === "warn" ? "warning" : value);
     <li>
       Create <code>rasp.toml</code> next to your <code>.git</code> folder and
       choose a preset: <code>preset = "recommended"</code> to start gently, or{" "}
-      <code>preset = "strict"</code> to make almost everything an error.
+      <code>preset = "strict"</code> to make almost every rule of{" "}
+      <code>rasp check</code> an error. <code>rasp lint</code> reports the same
+      in both.
     </li>
     <li>
       Change single rules under <code>[rules]</code>, for example{" "}

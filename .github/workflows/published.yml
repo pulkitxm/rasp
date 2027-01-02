@@ -290,27 +290,35 @@ jobs:
 
   nix:
     name: Nix
-    needs: version
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877
+      - name: Version on main
+        id: main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          manifest="$(gh api -H "Accept: application/vnd.github.raw" "repos/$GITHUB_REPOSITORY/contents/Cargo.toml?ref=main")"
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' <<< "$manifest" | head -n 1)"
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: nix profile install
         env:
-          VERSION: ${{ needs.version.outputs.version }}
+          VERSION: ${{ steps.main.outputs.version }}
         run: |
           nix profile install github:pulkitxm/rasp
           rasp --version
           test "$(rasp --version)" = "rasp $VERSION"
       - name: nix run
         env:
-          VERSION: ${{ needs.version.outputs.version }}
+          VERSION: ${{ steps.main.outputs.version }}
         run: |
           nix run github:pulkitxm/rasp -- --version
           test "$(nix run github:pulkitxm/rasp -- --version)" = "rasp $VERSION"
       - name: nix shell
         env:
-          VERSION: ${{ needs.version.outputs.version }}
+          VERSION: ${{ steps.main.outputs.version }}
         run: |
           nix shell github:pulkitxm/rasp -c rasp --version
           test "$(nix shell github:pulkitxm/rasp -c rasp --version)" = "rasp $VERSION"

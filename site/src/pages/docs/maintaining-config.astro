@@ -320,8 +320,9 @@ max-lines = { level = "warn", max = 600 }`}</code></pre>
 
   <h3 id="strict">When to switch to strict</h3>
   <p>
-    <code>strict</code> turns every rule on, most of them as errors. Choose it
-    for a new project, or once the recommended config has grown to turn most
+    <code>strict</code> turns every rule of <code>rasp check</code> on, most of
+    them as errors; the rules of <code>rasp lint</code> stay as they are. Choose
+    it for a new project, or once the recommended config has grown to turn most
     rules on anyway. Then the config lists the few rules you turn off instead of
     the many you turn on:
   </p>
