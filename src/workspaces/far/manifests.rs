@@ -17,7 +17,7 @@ const SWIFT: Language = Language {
 const GRADLE: Language = Language {
     comment: "//",
     marks: Marks::Dollar,
-    sites: &["includeBuild", "projectDir"],
+    sites: &["includeBuild", "projectDir", "from"],
     doubts: &["includeBuild", "projectDir"],
 };
 
@@ -94,7 +94,8 @@ const BY_NAME: [(&str, Format); 32] = [
     ("project.yaml", Format::Yaml),
 ];
 
-const BY_END: [(&str, Format); 12] = [
+const BY_END: [(&str, Format); 13] = [
+    (".gemspec", Format::Code(RUBY)),
     (".gradle", Format::Code(GRADLE)),
     (".gradle.kts", Format::Code(GRADLE)),
     (".csproj", Format::DotNet),

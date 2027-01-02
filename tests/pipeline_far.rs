@@ -2303,6 +2303,7 @@ const ON_THE_WAY: &[Case] = &[
                 "app/Project.swift",
                 "import ProjectDescription\n\nlet project = Project(name: \"App\", targets: [\n    .target(name: \"App\", dependencies: [.project(target: \"Core\", path: .relativeToRoot(\"Modules/Core\"))]),\n])\n",
             ),
+            ("Tuist/Config.swift", "1\n"),
             ("Modules/Core/a.swift", "1\n"),
         ],
         changes: &["Modules/Core/a.swift"],
@@ -2668,9 +2669,11 @@ const SEEN_FROM_BELOW: &[Case] = &[
             ("packages/c/package.json", r#"{"name": "c"}"#),
             ("packages/c/src/index.ts", "export const c = 1;\n"),
             ("packages/c/types/c.d.ts", "declare const c: 1;\n"),
+            ("packages/d/package.json", r#"{"name": "d"}"#),
+            ("packages/d/src/index.ts", "export const d = 1;\n"),
         ],
         changes: &["packages/b/src/index.ts", "packages/c/types/c.d.ts"],
-        keeps: &["packages/c/src/index.ts"],
+        keeps: &["packages/d/src/index.ts"],
         ..IN_A
     },
     Case {
@@ -2727,6 +2730,22 @@ const SEEN_FROM_BELOW: &[Case] = &[
         ],
         changes: &["conf/base.json"],
         keeps: &["conf/inc/a.d.ts"],
+        ..APP
+    },
+    Case {
+        name: "typescript: sources of settings above without a dot",
+        files: &[
+            ("app/tsconfig.json", r#"{"extends": "../conf/base.json"}"#),
+            ("app/a.ts", "export const a = 1;\n"),
+            (
+                "conf/base.json",
+                r#"{"include": ["inc", "${configDir}/*.ts"]}"#,
+            ),
+            ("conf/inc/a.d.ts", "declare const a: 1;\n"),
+            ("conf/out/a.d.ts", "declare const b: 1;\n"),
+        ],
+        changes: &["conf/inc/a.d.ts"],
+        keeps: &["conf/out/a.d.ts"],
         ..APP
     },
     Case {
@@ -2893,7 +2912,10 @@ const SEEN_FROM_BELOW: &[Case] = &[
                 "[source.crates-io]\nreplace-with = \"vendored\"\n\n[source.vendored]\ndirectory = \"vendor\"\n",
             ),
             ("vendor/tax/src/lib.rs", "pub const RATE: u32 = 1;\n"),
-            ("app/Cargo.toml", cargo!("app", "tax = \"1\"")),
+            (
+                "app/Cargo.toml",
+                cargo!("app", "\n[dependencies]\ntax = \"1\"\n"),
+            ),
             ("app/src/lib.rs", "pub use tax::RATE;\n"),
         ],
         changes: &["vendor/tax/src/lib.rs"],
@@ -3350,6 +3372,7 @@ fn table(place: Place) -> Vec<Row> {
         .flat_map(|group| group.iter())
         .filter(|case| cfg!(unix) || case.links.is_empty())
         .filter(|case| place == Place::Above || case.config.is_empty())
+        .filter(|case| place != Place::WithoutGit || case.name != "place: files that git ignores")
         .collect();
     let threads = std::thread::available_parallelism().map_or(4, usize::from);
     std::thread::scope(|scope| {

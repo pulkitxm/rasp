@@ -712,6 +712,7 @@ impl Known {
             read: HashSet::new(),
             texts: Vec::new(),
             searched: Vec::new(),
+            chooses_its_sources: false,
             aliases: Vec::new(),
             properties: BTreeMap::new(),
             wanted_of_maven: BTreeSet::new(),
@@ -831,6 +832,7 @@ struct Reader<'a> {
     read: HashSet<PathBuf>,
     texts: Vec<(PathBuf, String)>,
     searched: Vec<PathBuf>,
+    chooses_its_sources: bool,
     aliases: Vec<Arc<Aliases>>,
     properties: BTreeMap<String, String>,
     wanted_of_maven: BTreeSet<String>,
@@ -872,6 +874,7 @@ impl Reader<'_> {
             drop(self.properties.insert("solutiondir".to_owned(), solution));
         }
         self.look_above();
+        self.chooses_its_sources = self.chooses_sources();
         let texts = std::mem::take(&mut self.texts);
         for (path, text) in &texts {
             self.manifest(path, text);
@@ -995,17 +998,23 @@ impl Reader<'_> {
         self.wanted_of_maven.extend(wanted);
         self.follow_composer(manifest, &mentions.folder, &mentions.composer);
         self.packages_extended(mentions.extended.iter().map(String::as_str));
-        if !mentions.inherited.is_empty() && !self.chooses_its_sources() {
+        if !mentions.inherited.is_empty() && !self.chooses_its_sources {
             let mut inherited = Mentions::at(&mentions.folder);
             inherited.is_outside = true;
             for path in &mentions.inherited {
-                manifests::script(path, &mut inherited);
+                let is_open = path.starts_with(['.', '/', '$']);
+                let path = if is_open {
+                    path.clone()
+                } else {
+                    format!("./{path}")
+                };
+                manifests::script(&path, &mut inherited);
             }
             self.take(manifest, &inherited);
         }
     }
 
-    fn chooses_its_sources(&self) -> bool {
+    fn chooses_sources(&self) -> bool {
         let own = self
             .own("tsconfig.json")
             .or_else(|| self.own("jsconfig.json"));
@@ -1056,7 +1065,11 @@ impl Reader<'_> {
 
     fn first(&self, folder: &Path, texts: &[String], way: Way) -> Option<PathBuf> {
         if way == Way::Top {
-            let top = self.top.as_deref().unwrap_or(folder);
+            let of_tuist =
+                |at: &&Path| at.join("Tuist").is_dir() || at.join("Tuist.swift").is_file();
+            let top = self.top.as_deref();
+            let top = top.or_else(|| folder.ancestors().find(of_tuist));
+            let top = top.unwrap_or(folder);
             let folders = folder.ancestors().take_while(|at| at.starts_with(top));
             return texts
                 .iter()

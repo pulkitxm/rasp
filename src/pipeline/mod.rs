@@ -480,6 +480,7 @@ fn steps_from(
             let links = files.filter(|(_, (_, behind))| behind.is_some());
             let linked = links.filter_map(|(file, _)| {
                 let path = dunce::canonicalize(wanted.dir.join(file)).ok()?;
+                let path = Some(path).filter(|path| path.is_file())?;
                 path.into_os_string().into_string().ok()
             });
             named.ways.union(ways).cloned().chain(linked).collect()
