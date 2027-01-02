@@ -32,6 +32,7 @@ pub struct Net {
     pub token: Option<String>,
     pub api: String,
     pub patience: Duration,
+    pub told: fn(String),
 }
 
 impl std::fmt::Debug for Net {

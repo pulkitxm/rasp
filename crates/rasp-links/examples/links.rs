@@ -19,6 +19,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         token: None,
         api: "https://api.github.com".to_owned(),
         patience: Duration::from_mins(5),
+        told: drop,
     });
     let mut out = stdout().lock();
     for page in check(&root, &files, &settings, net)? {

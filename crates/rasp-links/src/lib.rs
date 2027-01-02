@@ -290,6 +290,7 @@ fn ask(root: &Path, settings: &Settings, net: Net, pages: &mut [Page]) -> Result
             }
         }
     }
+    let told = net.told;
     let web = Web::new(net, settings)?;
     let mut answers = web::check(&web, &urls);
     answers.extend(
@@ -315,9 +316,12 @@ fn ask(root: &Path, settings: &Settings, net: Net, pages: &mut [Page]) -> Result
             settle(pages, *page, *link, &outcome);
         }
     }
-    cache
-        .save()
-        .map_err(|error| format!("cannot write .lycheecache: {error}"))
+    if let Err(error) = cache.save() {
+        told(format!(
+            "cannot write .lycheecache, so the next run asks for every web link again: {error}"
+        ));
+    }
+    Ok(())
 }
 
 fn settle(pages: &mut [Page], page: usize, link: usize, outcome: &Outcome) {
