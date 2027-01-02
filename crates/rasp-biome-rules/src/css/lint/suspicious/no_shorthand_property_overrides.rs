@@ -165,10 +165,10 @@ fn get_override_props(property: &str) -> Vec<&str> {
 #[derive(Default)]
 struct PriorProperties {
     props: Vec<TokenText>,
-    /// Indices into `props`, keyed by the vendor prefix and then by the lowercase property name
-    /// without that prefix, so a shorthand looks up only the properties it overrides instead of
-    /// scanning the list.
-    indices_by_name: FxHashMap<&'static str, FxHashMap<Box<str>, Vec<usize>>>,
+    /// The index in `props` of the last declaration of each property, keyed by the vendor prefix
+    /// and then by the lowercase property name without that prefix, so a shorthand looks up only
+    /// the properties it overrides instead of scanning the list, and reports each of them once.
+    indices_by_name: FxHashMap<&'static str, FxHashMap<Box<str>, usize>>,
 }
 
 #[derive(Default)]
@@ -226,7 +226,6 @@ impl Visitor for NoDeclarationBlockShorthandPropertyOverridesVisitor {
                                 .iter()
                                 .filter_map(|name| indices_by_unprefixed_name.get(*name))
                         })
-                        .flatten()
                         .copied()
                         .collect();
                     // Report the overridden declarations in source order.
@@ -241,13 +240,11 @@ impl Visitor for NoDeclarationBlockShorthandPropertyOverridesVisitor {
                         });
                     }
 
-                    prior_props
+                    _ = prior_props
                         .indices_by_name
                         .entry(prop_prefix)
                         .or_default()
-                        .entry(unprefixed_prop.into())
-                        .or_default()
-                        .push(prior_props.props.len());
+                        .insert(unprefixed_prop.into(), prior_props.props.len());
                     prior_props.props.push(prop);
                 }
 
