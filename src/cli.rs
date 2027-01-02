@@ -3886,7 +3886,7 @@ fn python_files<'run>(
     let resolver = Choice::of(prepared, flags).resolver()?;
     let mut left_out = HashSet::new();
     for path in sources.into_iter().filter(|path| !is_markdown(path)) {
-        if let Some(reason) = resolver.python_left_out(&path) {
+        if let Some(reason) = resolver.python_left_out(&path, || fmt::size_of(&path)) {
             _ = crate::skipped::leave_out(&path, &reason);
             _ = left_out.insert(path);
         }
@@ -3904,11 +3904,25 @@ fn piped_python(python: python::Invocation, prepared: &Prepared, flags: &WebFlag
         .unwrap_or_else(|| PathBuf::from("-"));
     let path = crate::canonical::named(&name)?;
     let resolver = Choice::of(prepared, flags).resolver()?;
-    let Some(reason) = resolver.python_left_out(&path) else {
+    let mut piped = None;
+    let size = || {
+        if python.relays() {
+            return 0;
+        }
+        piped
+            .insert(read_piped())
+            .as_ref()
+            .map_or(0, |bytes| fmt::length_of(bytes))
+    };
+    let left_out = resolver.python_left_out(&path, size);
+    let piped = piped.transpose()?;
+    let Some(reason) = left_out else {
+        if let Some(bytes) = piped {
+            python::give_standard_input(bytes);
+        }
         return python::run(python);
     };
-    let mut bytes = Vec::new();
-    _ = std::io::stdin().read_to_end(&mut bytes)?;
+    let bytes = piped.map_or_else(read_piped, Ok)?;
     if flags.dry() {
         say_piped_left_out(flags, &name, &reason)?;
     } else {
@@ -3917,19 +3931,22 @@ fn piped_python(python: python::Invocation, prepared: &Prepared, flags: &WebFlag
     Ok(0)
 }
 
+fn read_piped() -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    std::io::stdin().read_to_end(&mut bytes).map(|_| bytes)
+}
+
 fn say_piped_left_out_by_a_table(
     flags: &WebFlags,
     resolver: &fmt::Resolver,
-    root: &Path,
-    path: &Path,
+    (path, absolute, rel): (&Path, &Path, &str),
+    bytes: &[u8],
 ) -> Result<()> {
     if !flags.dry() {
         return Ok(());
     }
-    let absolute = crate::canonical::named(path)?;
-    let rel = engine::relative(root, &absolute);
-    match fmt::left_out_by_a_table(resolver, &absolute, &rel) {
-        Some(reason) if !resolver.ignored(&absolute) => say_piped_left_out(flags, path, &reason),
+    match fmt::left_out_by_a_table(resolver, absolute, rel, bytes) {
+        Some(reason) if !resolver.ignored(absolute) => say_piped_left_out(flags, path, &reason),
         _ => Ok(()),
     }
 }
@@ -4413,7 +4430,6 @@ fn native_report(
         };
         let resolver = resolver.with_blocks(blocks);
         let configured = prepared.home.config.fmt.strict;
-        say_piped_left_out_by_a_table(flags, &resolver, &prepared.root, path)?;
         return format_stdin(flags, &resolver, &prepared.root, path, range, configured)
             .map(Native::Stdin);
     }
@@ -4501,13 +4517,13 @@ fn format_stdin(
     let level = flags.level();
     let gate = Gate::of(strict::requested(flags.strict, strict), flags.dry());
     let quiet = level < LogLevel::Error;
-    let mut bytes = Vec::new();
-    _ = std::io::stdin().read_to_end(&mut bytes)?;
+    let bytes = read_piped()?;
     let absolute = crate::canonical::named(path)?;
     if tools::reads_neighbours(&absolute) {
         rasp_write::hold(rasp_write::names_of(&absolute), bytes.clone());
     }
     let rel = engine::relative(root, &absolute);
+    say_piped_left_out_by_a_table(flags, resolver, (path, &absolute, &rel), &bytes)?;
     let written = engine::without_parents(&crate::canonical::as_written(root, path)?);
     let ignored = is_left_out(resolver, root, &absolute, &bytes)?
         || (written != absolute

@@ -368,6 +368,10 @@ const TABLES: [(Group, &str); 11] = [
     (Group::Graphql, "[fmt.graphql]"),
 ];
 
+pub(crate) fn size_of(path: &Path) -> u64 {
+    std::fs::metadata(path).map_or(0, |file| file.len())
+}
+
 pub(crate) fn python_left_out(home: &Home, path: &Path) -> Option<String> {
     rasp_layers(&home.base, &home.config.fmt, &mut Vec::new())
         .ok()?
@@ -403,16 +407,20 @@ impl RaspLayers {
         (!is_on).then(|| crate::skipped::turned_off_by(table))
     }
 
-    fn may_turn_off(&self, group: Group) -> bool {
-        self.global.enabled == Some(false)
-            || self
-                .sections
-                .get(&group)
-                .is_some_and(|own| own.enabled == Some(false))
-            || self
-                .overrides
-                .iter()
-                .any(|(_, options)| options.enabled == Some(false))
+    fn leaves_out(&self, path: &Path, group: Group, size: impl FnOnce() -> u64) -> Option<String> {
+        if let Some(reason) = self.turned_off_by(path, group) {
+            return Some(reason);
+        }
+        let mut options = Options::default();
+        self.lay_over(&mut options, path, group);
+        (size() > options.max_size?).then(|| crate::skipped::TOO_LARGE_FOR_FMT.to_owned())
+    }
+
+    fn may_leave_out(&self, group: Group) -> bool {
+        let may = |own: &Options| own.enabled == Some(false) || own.max_size.is_some();
+        may(&self.global)
+            || self.sections.get(&group).is_some_and(may)
+            || self.overrides.iter().any(|(_, options)| may(options))
     }
 
     fn lay_over(&self, options: &mut Options, path: &Path, group: Group) {
@@ -653,24 +661,26 @@ impl Resolver {
         self.is_listed(path, false) || in_helm_templates(path)
     }
 
-    pub(crate) fn python_left_out(&self, path: &Path) -> Option<String> {
-        let may_turn_off = |own: &Arc<RaspLayers>| own.may_turn_off(Group::Python);
+    pub(crate) fn python_left_out(
+        &self,
+        path: &Path,
+        size: impl FnOnce() -> u64,
+    ) -> Option<String> {
+        let may_leave_out = |own: &Arc<RaspLayers>| own.may_leave_out(Group::Python);
         let path = std::path::absolute(path).ok()?;
-        let own = self.rasp_for(&path).ok()?.filter(may_turn_off)?;
+        let own = self.rasp_for(&path).ok()?.filter(may_leave_out)?;
         let real = path.canonicalize().unwrap_or(path);
-        own.turned_off_by(&real, Group::Python)
+        own.leaves_out(&real, Group::Python, size)
     }
 
-    pub(crate) fn external_left_out(&self, path: &Path) -> Option<String> {
-        let own = self.rasp_for(path).ok()??;
-        if let Some(reason) = own.turned_off_by(path, Group::External) {
-            return Some(reason);
-        }
-        let mut options = Options::default();
-        own.lay_over(&mut options, path, Group::External);
-        let limit = options.max_size?;
-        let is_over = std::fs::metadata(path).is_ok_and(|file| file.len() > limit);
-        is_over.then(|| crate::skipped::TOO_LARGE_FOR_FMT.to_owned())
+    pub(crate) fn external_left_out(
+        &self,
+        path: &Path,
+        size: impl FnOnce() -> u64,
+    ) -> Option<String> {
+        self.rasp_for(path)
+            .ok()??
+            .leaves_out(path, Group::External, size)
     }
 
     pub(crate) fn excluded(&self, path: &Path) -> bool {
@@ -886,9 +896,7 @@ impl Resolver {
     }
 
     pub(crate) fn resolve_file(&self, path: &Path, group: Group) -> Result<Resolved> {
-        self.resolve_sized(path, group, || {
-            std::fs::metadata(path).map_or(0, |file| file.len())
-        })
+        self.resolve_sized(path, group, || size_of(path))
     }
 
     pub(crate) fn resolve_sized(
