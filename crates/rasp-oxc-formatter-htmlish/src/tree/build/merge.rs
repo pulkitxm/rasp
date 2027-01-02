@@ -84,6 +84,7 @@ impl Builder<'_> {
             && item.glued_after()
             && item.prev.is_some_and(is_text)
             && item.next.is_some_and(is_text)
+            && item.condition.is_none()
             && el.attributes.is_empty()
             && el.end_tag.is_some_and(|tag| tag.ignored.is_none())
             && item.only_child().is_some_and(|child| {
