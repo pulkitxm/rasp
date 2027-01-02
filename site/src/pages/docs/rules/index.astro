@@ -81,8 +81,12 @@ const fixable = reference.rules.filter((rule) => rule.fixable).length;
     <dd>
       Turns on the rules marked in the table, almost all of them as errors.{" "}
       <code>max-lines</code>, <code>todo-comments</code> and{" "}
-      <code>no-smart-quotes</code> become warnings. <code>rasp lint</code>{" "}
-      reports what Biome reports by default.
+      <code>no-smart-quotes</code> become warnings. In <code>rasp lint</code>,
+      the{" "}
+      <a href="/docs/commands/lint/#the-strict-preset">
+        rules that Biome has on by default
+      </a>{" "}
+      are on too, as far as rasp has them.
     </dd>
     <dt>
       <code>none</code>
