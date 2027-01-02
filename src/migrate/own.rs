@@ -45,6 +45,7 @@ pub(crate) enum Proof {
     },
     Format,
     FormatBesidePrettier,
+    Links,
     Swift,
     #[cfg(feature = "js")]
     Scripts,
@@ -368,6 +369,7 @@ fn command_line(proof: Proof) -> String {
             format!("`rasp {}`", words.join(" "))
         }
         Proof::Format | Proof::FormatBesidePrettier => "`rasp fmt`".to_owned(),
+        Proof::Links => "`rasp lint` on links".to_owned(),
         Proof::Swift => "`rasp fmt` together with `rasp lint`".to_owned(),
         #[cfg(feature = "js")]
         Proof::Scripts | Proof::Biome => "`rasp lint`".to_owned(),
@@ -457,6 +459,7 @@ fn findings(top: &Path, proof: Proof) -> Result<BTreeSet<String>> {
     let (args, row) = match proof {
         Proof::Run { args, row } => (args, row),
         Proof::Format | Proof::FormatBesidePrettier => return formatting(top, &[]),
+        Proof::Links => return crate::tools::broken_links(top),
         Proof::Swift => {
             let mut found = formatting(top, &[])?;
             found.extend(findings(top, SWIFT_REPORTS)?);

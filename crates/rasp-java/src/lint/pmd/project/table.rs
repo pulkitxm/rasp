@@ -38,8 +38,7 @@ mod tests {
             .iter()
             .filter(|entry| {
                 original(entry).is_none_or(|rule| {
-                    builder(rule.name).is_none()
-                        && !crate::lint::pmd::RULES.contains(&rule.name)
+                    builder(rule.name).is_none() && !crate::lint::pmd::RULES.contains(&rule.name)
                 })
             })
             .map(|entry| entry.name)

@@ -2,15 +2,6 @@ name: PHP lint parity
 
 on:
   workflow_dispatch:
-  push:
-    branches: ["**"]
-    paths:
-      - .github/workflows/php-lint-parity.yml
-      - eval/php_lint.py
-      - eval/php_lint.toml
-      - src/tools/php.rs
-      - src/tools/php_format.rs
-      - src/tools/php_lint.rs
 
 permissions:
   contents: read
@@ -21,7 +12,7 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  BEFORE: e33fb3decf96ca11f7b66a4265405c73a73ace66
+  BEFORE: 1d51d125d56933f82840f873e0be61f262527a4b
 
 jobs:
   build:

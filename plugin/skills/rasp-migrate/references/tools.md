@@ -10,6 +10,8 @@
 | Black                                          | `rasp fmt`                   | `rasp config migrate` writes ruff's config           | Exclude patterns that are real regular expressions                          |
 | isort                                          | `rasp lint --fix --select I` | `rasp config migrate` writes ruff's config           | Profiles other than `black`                                                 |
 | Flake8                                         | `rasp lint`                  | `rasp config migrate` writes ruff's config           | Plugin codes ruff does not have                                             |
+| lychee                                         | `rasp lint`, `rasp lint --online` | Reads it, `rasp config migrate` writes `[lint.links]` | Links in files that are not Markdown. `exclude` and others stay in its file |
+| mago                                           | `rasp fmt`, `rasp lint`      | Reads it as it is                                    | `mago analyze` and `mago guard`                                             |
 | husky, lint-staged, lefthook, simple-git-hooks | `rasp hooks`                 | `rasp hooks migrate` writes `[hooks]` in `rasp.toml` | Nothing: unknown commands are kept as they are                              |
 | pre-commit                                     | `rasp hooks`                 | `rasp hooks migrate` writes `[hooks]` in `rasp.toml` | Hooks from other repositories, which still run through `pre-commit run`     |
 
