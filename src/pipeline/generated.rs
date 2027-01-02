@@ -17,6 +17,7 @@ const NEVER: [&str; 3] = [".git", ".rasp", "node_modules"];
 const OF_A_FOLDER: &str = "tsconfig.json";
 const OF_NEXT: &str = "next-env.d.ts";
 const OF_AN_ENVIRONMENT: &str = "env.d.ts";
+const FOLDER_OF_THE_PROJECT: &str = "${configDir}";
 const OF_PRISMA: &str = ".prisma/client/index.d.ts";
 
 fn is_settings(path: &Path) -> bool {
@@ -62,6 +63,7 @@ fn named_in(path: &Path) -> Vec<PathBuf> {
 
 struct Search<'a> {
     dir: &'a Path,
+    root: PathBuf,
     folders: &'a mut BTreeMap<PathBuf, Vec<(PathBuf, bool)>>,
     known: HashSet<&'a str>,
     made: Option<&'a Reads>,
@@ -165,7 +167,18 @@ impl Search<'_> {
             return false;
         };
         let beside = path.parent().unwrap_or(self.dir);
-        let at = |name: &str| without_parents(&beside.join(name));
+        let root = self.root.clone();
+        let from = |name: &str| {
+            let below_the_root = name.strip_prefix(FOLDER_OF_THE_PROJECT);
+            below_the_root.map_or_else(
+                || (beside.to_path_buf(), name.to_owned()),
+                |name| (root.clone(), name.trim_start_matches('/').to_owned()),
+            )
+        };
+        let at = |name: &str| {
+            let (folder, name) = from(name);
+            without_parents(&folder.join(name))
+        };
         let references = json.get("references").and_then(Value::as_array);
         let references = references.into_iter().flatten();
         let references = references.filter_map(|one| one.get("path")?.as_str());
@@ -185,7 +198,11 @@ impl Search<'_> {
             if self.is_new(&other) {
                 _ = self.found.insert(other.clone());
             }
+            if !is_base {
+                self.root = other.parent().unwrap_or(self.dir).to_path_buf();
+            }
             takes_scripts |= self.settings(&other) && is_base;
+            self.root.clone_from(&root);
         }
         let options = json.get("compilerOptions");
         let option = |name: &str| options.and_then(|options| options.get(name));
@@ -208,10 +225,16 @@ impl Search<'_> {
         let named = ["files", "include"]
             .into_iter()
             .flat_map(|part| strings(&json, part))
-            .map(|name| (beside.to_path_buf(), name))
-            .chain(mapped.map(|name| (at(base), name)));
+            .map(&from)
+            .chain(mapped.map(|name| {
+                if name.starts_with(FOLDER_OF_THE_PROJECT) {
+                    from(name)
+                } else {
+                    (at(base), name.to_owned())
+                }
+            }));
         let named: Vec<PathBuf> = named
-            .flat_map(|(folder, name)| self.starts(&folder, name))
+            .flat_map(|(folder, name)| self.starts(&folder, &name))
             .collect();
         for name in named {
             let inside = name.strip_prefix(self.dir).ok();
@@ -228,7 +251,11 @@ impl Search<'_> {
                 self.sources_in(name, &without, takes_scripts);
             }
         }
-        _ = self.read.insert(path.to_path_buf(), takes_scripts);
+        if text.contains(FOLDER_OF_THE_PROJECT) {
+            _ = self.read.remove(path);
+        } else {
+            _ = self.read.insert(path.to_path_buf(), takes_scripts);
+        }
         takes_scripts
     }
 }
@@ -270,6 +297,7 @@ pub(super) fn digest(around: &Around, node: &Node, read: &[(&Path, &Content)]) -
         }
         let mut search = Search {
             dir,
+            root: dir.to_path_buf(),
             folders: &mut folders,
             known: content.files.iter().map(String::as_str).collect(),
             made: made.filter(|_| *dir == node.dir),
@@ -277,6 +305,7 @@ pub(super) fn digest(around: &Around, node: &Node, read: &[(&Path, &Content)]) -
             read: BTreeMap::new(),
         };
         for path in settings {
+            search.root = path.parent().unwrap_or(dir).to_path_buf();
             _ = search.settings(path);
         }
         let environments = content.files.iter();

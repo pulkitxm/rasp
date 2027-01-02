@@ -2585,3 +2585,36 @@ fn generated_types_that_move_to_another_folder_count() {
     std::fs::rename(root.join(".next/types/tea"), root.join(".next/types/pot")).unwrap();
     assert!(!cached("types"));
 }
+
+#[test]
+fn types_count_when_a_shared_config_names_the_folder_of_the_project() {
+    for (base, folder) in [
+        ("./settings/next.json", ""),
+        ("../../settings/next.json", "apps/left/"),
+        ("../../settings/next.json", "apps/right/"),
+    ] {
+        for inputs in ["cache = true", "inputs = [\"src/**\"]"] {
+            let (dir, cached) = with_node(&format!(
+                "[tasks.types]\nrun = \"node types.js\"\n{inputs}\n"
+            ));
+            let root = dir.path();
+            write(root, ".gitignore", OF_GENERATORS);
+            for folder in ["apps/left/", "apps/right/", folder] {
+                let extends = format!("{{\"extends\": \"{base}\"}}");
+                write(root, &format!("{folder}tsconfig.json"), &extends);
+            }
+            write(
+                root,
+                "settings/next.json",
+                "{\"include\": [\"${configDir}/.next/types/**/*.ts\"]}",
+            );
+            let types = format!("{folder}.next/types/app/page.ts");
+            write(root, &types, "export type Tea = 1;\n");
+            assert!(!cached("types"), "{types}, {inputs}");
+            assert!(cached("types"), "{types}, {inputs}");
+            write(root, &types, "export type Tea = 2;\n");
+            assert!(!cached("types"), "{types}, {inputs}");
+            assert!(cached("types"), "{types}, {inputs}");
+        }
+    }
+}
