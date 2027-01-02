@@ -48,8 +48,11 @@ jobs:
           tool: cargo-nextest@0.9.154
       - name: Test a build without the optional languages
         run: cargo nextest run --locked --no-default-features --bin rasp --profile parts
-      - name: Test the vendored CSS parser
-        run: cargo nextest run --locked -p rasp-oxc-css-parser --lib --profile parts
+      - name: Test the vendored formatters, CSS parser and lint rules
+        run: >-
+          cargo nextest run --locked --lib --profile parts -p rasp-biome-rules
+          -p rasp-oxc-css-parser -p rasp-oxc-formatter -p rasp-oxc-formatter-core
+          -p rasp-oxc-formatter-css -p rasp-oxc-formatter-json -p rasp-oxc-formatter-yaml
       - run: python3 -m unittest discover -s eval -p 'test_*.py'
       - run: python3 scripts/test_test_parts.py
       - run: python3 scripts/test_clippy_elsewhere.py
