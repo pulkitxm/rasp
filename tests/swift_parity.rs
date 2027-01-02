@@ -889,6 +889,7 @@ fn format_until_stable(swift_format: &Path, root: &Path, names: &[String]) {
 }
 
 const EXAMPLES_THAT_LOSE_A_LABEL: [&str; 1] = ["multiline_call_arguments/31.swift"];
+const EXAMPLE_THAT_LOSES_ITS_ACCESS_LEVEL: &str = "extension_access_modifier/14.swift";
 
 #[test]
 fn fmt_matches_swift_format_on_every_example() {
@@ -908,7 +909,12 @@ fn fmt_matches_swift_format_on_every_example() {
             .filter(|name| !EXAMPLES_THAT_LOSE_A_LABEL.contains(&name.as_str()))
             .filter_map(|name| {
                 let read = |root: &Path| std::fs::read_to_string(root.join(&name)).unwrap();
-                let (got, want) = (read(&root), read(&expected));
+                let (got, mut want) = (read(&root), read(&expected));
+                if name == EXAMPLE_THAT_LOSES_ITS_ACCESS_LEVEL {
+                    assert_eq!(want.matches("private(set)").count(), 1, "{want}");
+                    assert!(!want.contains("public"), "{want}");
+                    want = want.replace("private(set)", "public private(set)");
+                }
                 (got != want).then(|| format!("{name}\n got {got:?}\nwant {want:?}"))
             })
             .collect();
