@@ -67,3 +67,8 @@ Required by 17:30, point 32 of the tester (common in real Svelte projects; witho
 clippy at c4f9b8d8 and 604da5e5 is red, all three in src/fmt/biome/kept.rs: line 189 `line_after` (similar_names), line 177 unsequenced read of `at` in the condition of the loop (mixed_read_write_in_expression), line 241 `wanted: Vec<Comment>` is not consumed (needless_pass_by_value).
 
 Added at 17:12, far folders: fd851899f has one wrong cached (packages that share a wide alias such as "@libs/*": ["libs/*"]), found by reading; its session repairs it until 17:30 (READ-FIRST-3.md there, points 1 and 2). Take the far folders only with that repair. If it is not there at 17:35: your d971efdf8 with the patch of the tester (patches/soon-with-shared-aliases.patch, it fits there and does not have this fault), and from fd851899f only the leaving out of system folders and the doubts from above.
+
+Added at 17:15, this replaces what was said before about the far folders:
+- Do NOT take fd851899f. Keep your 604da5e5c and apply both patches of the tester, they fit on it (tried): `git show origin/wip-stranger-tries-0-1-11:patches/soon-with-shared-aliases.patch | git am` and the same with patches/scripts-below-structured-data.patch (that is point 32).
+- The far folders session puts three small commits on top of the same base, branch wip-far-folders-small (Cargo.toml parsed once, system folders, doubts from above). Take each one as it comes.
+- Then clippy (three places in src/fmt/biome/kept.rs). Push now what you have, also when it is not finished.
