@@ -314,3 +314,33 @@ fn graphql(options: &Options, text: &str) -> Result<String> {
         lost_comment(Signs::Hash, text, &root, after, |text| parse(text).syntax())
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_comment_that_is_gone_is_found_and_a_moved_one_is_not() {
+        let before = "let a = 1; // one\n/*\n  two\n */\nlet b = \"/*\"; /* three */\n";
+        let moved = "let a = 1;\n/*\n * three */\n/* three */\n/*\ntwo\n*/\nlet b = '/*'; // one\n";
+        let tree = |text: &str| {
+            let options = JsParserOptions::default();
+            biome_js_parser::parse(text, JsFileSource::js_module(), options).syntax()
+        };
+        let lost = |after: &str, before: &str| {
+            let root = tree(before);
+            lost_comment(Signs::Script, before, &root, after, tree).map(|lost| lost.to_string())
+        };
+        assert_eq!(lost(before, before), None);
+        assert_eq!(lost(moved, before), None);
+        for (comment, line) in [("// one", 1), ("/* three */", 5)] {
+            let said = lost(&moved.replace(comment, ""), before).unwrap();
+            assert!(
+                said.contains(&format!("the comment `{comment}` on line {line}")),
+                "{said}"
+            );
+        }
+        let twice = before.replace("/* three */", "// one");
+        assert!(lost(before, &twice).unwrap().contains("`// one`"));
+    }
+}
