@@ -2188,6 +2188,9 @@
         },
         "yaml": {
           "$ref": "#/$defs/YamlLint"
+        },
+        "markdown": {
+          "$ref": "#/$defs/MarkdownLint"
         }
       }
     },
@@ -3250,6 +3253,1148 @@
           },
           "additionalProperties": false
         }
+      ]
+    },
+    "MarkdownLint": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "exclude": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "default": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Severity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "rules": {
+          "$ref": "#/$defs/Rules2"
+        }
+      }
+    },
+    "Rules2": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "MD001": {
+          "$ref": "#/$defs/RuleTitle"
+        },
+        "MD003": {
+          "$ref": "#/$defs/RuleHeadingStyle"
+        },
+        "MD004": {
+          "$ref": "#/$defs/RuleBulletStyle"
+        },
+        "MD005": {
+          "$ref": "#/$defs/RuleNoOptions"
+        },
+        "MD007": {
+          "$ref": "#/$defs/RuleBulletIndent"
+        },
+        "MD009": {
+          "$ref": "#/$defs/RuleTrailingSpaces"
+        },
+        "MD010": {
+          "$ref": "#/$defs/RuleHardTabs"
+        },
+        "MD011": {
+          "$ref": "#/$defs/RuleNoOptions"
+        },
+        "MD012": {
+          "$ref": "#/$defs/RuleMultipleBlanks"
+        },
+        "MD013": {
+          "$ref": "#/$defs/RuleLongLines"
+        },
+        "MD014": {
+          "$ref": "#/$defs/RuleNoOptions"
+        },
+        "MD018": {
+          "$ref": "#/$defs/RuleNoOptions"
+        },
+        "MD019": {
+          "$ref": "#/$defs/RuleNoOptions"
+        },
+        "MD020": {
+          "$ref": "#/$defs/RuleNoOptions"
+        },
+        "MD021": {
+          "$ref": "#/$defs/RuleNoOptions"
+        },
+        "MD022": {
+          "$ref": "#/$defs/RuleHeadingBlanks"
+        },
+        "MD023": {
+          "$ref": "#/$defs/RuleNoOptions"
+        },
+        "MD024": {
+          "$ref": "#/$defs/RuleDuplicateHeading"
+        },
+        "MD025": {
+          "$ref": "#/$defs/RuleSingleTitle"
+        },
+        "MD026": {
+          "$ref": "#/$defs/RuleHeadingPunctuation"
+        },
+        "MD027": {
+          "$ref": "#/$defs/RuleListItems"
+        },
+        "MD028": {
+          "$ref": "#/$defs/RuleNoOptions"
+        },
+        "MD029": {
+          "$ref": "#/$defs/RuleNumberStyle"
+        },
+        "MD030": {
+          "$ref": "#/$defs/RuleMarkerSpace"
+        },
+        "MD031": {
+          "$ref": "#/$defs/RuleListItems"
+        },
+        "MD032": {
+          "$ref": "#/$defs/RuleNoOptions"
+        },
+        "MD033": {
+          "$ref": "#/$defs/RuleInlineHtml"
+        },
+        "MD034": {
+          "$ref": "#/$defs/RuleNoOptions"
+        },
+        "MD035": {
+          "$ref": "#/$defs/RuleRuleStyle"
+        },
+        "MD036": {
+          "$ref": "#/$defs/RuleEmphasisHeading"
+        },
+        "MD037": {
+          "$ref": "#/$defs/RuleNoOptions"
+        },
+        "MD038": {
+          "$ref": "#/$defs/RuleNoOptions"
+        },
+        "MD039": {
+          "$ref": "#/$defs/RuleNoOptions"
+        },
+        "MD040": {
+          "$ref": "#/$defs/RuleCodeLanguage"
+        },
+        "MD041": {
+          "$ref": "#/$defs/RuleFirstHeading"
+        },
+        "MD042": {
+          "$ref": "#/$defs/RuleNoOptions"
+        },
+        "MD043": {
+          "$ref": "#/$defs/RuleRequiredHeadings"
+        },
+        "MD044": {
+          "$ref": "#/$defs/RuleProperNames"
+        },
+        "MD045": {
+          "$ref": "#/$defs/RuleNoOptions"
+        },
+        "MD046": {
+          "$ref": "#/$defs/RuleCodeStyle"
+        },
+        "MD047": {
+          "$ref": "#/$defs/RuleNoOptions"
+        },
+        "MD048": {
+          "$ref": "#/$defs/RuleFenceStyle"
+        },
+        "MD049": {
+          "$ref": "#/$defs/RuleEmphasisStyle"
+        },
+        "MD050": {
+          "$ref": "#/$defs/RuleEmphasisStyle"
+        },
+        "MD051": {
+          "$ref": "#/$defs/RuleLinkFragments"
+        },
+        "MD052": {
+          "$ref": "#/$defs/RuleDefinedReferences"
+        },
+        "MD053": {
+          "$ref": "#/$defs/RuleNeededDefinitions"
+        },
+        "MD054": {
+          "$ref": "#/$defs/RuleLinkStyle"
+        },
+        "MD055": {
+          "$ref": "#/$defs/RulePipeStyle"
+        },
+        "MD056": {
+          "$ref": "#/$defs/RuleNoOptions"
+        },
+        "MD058": {
+          "$ref": "#/$defs/RuleNoOptions"
+        },
+        "MD059": {
+          "$ref": "#/$defs/RuleDescriptiveText"
+        },
+        "MD060": {
+          "$ref": "#/$defs/RuleColumnStyle"
+        }
+      }
+    },
+    "RuleTitle": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "front_matter_title": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "RuleHeadingStyle": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "style": {
+              "$ref": "#/$defs/HeadingKind"
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "HeadingKind": {
+      "type": "string",
+      "enum": [
+        "consistent",
+        "atx",
+        "atx_closed",
+        "setext",
+        "setext_with_atx",
+        "setext_with_atx_closed"
+      ]
+    },
+    "RuleBulletStyle": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "style": {
+              "$ref": "#/$defs/BulletKind"
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "BulletKind": {
+      "type": "string",
+      "enum": [
+        "consistent",
+        "asterisk",
+        "plus",
+        "dash",
+        "sublist"
+      ]
+    },
+    "RuleBulletIndent": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "indent": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0,
+              "default": 2
+            },
+            "start_indented": {
+              "type": "boolean",
+              "default": false
+            },
+            "start_indent": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint",
+              "minimum": 0,
+              "default": null
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "RuleTrailingSpaces": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "br_spaces": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0,
+              "default": 2
+            },
+            "code_blocks": {
+              "type": "boolean",
+              "default": false
+            },
+            "list_item_empty_lines": {
+              "type": "boolean",
+              "default": false
+            },
+            "strict": {
+              "type": "boolean",
+              "default": false
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "RuleHardTabs": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "code_blocks": {
+              "type": "boolean",
+              "default": true
+            },
+            "ignore_code_languages": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "default": []
+            },
+            "spaces_per_tab": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint",
+              "minimum": 0,
+              "default": null
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "RuleMultipleBlanks": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "maximum": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0,
+              "default": 1
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "RuleLongLines": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "line_length": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0,
+              "default": 80
+            },
+            "heading_line_length": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint",
+              "minimum": 0,
+              "default": null
+            },
+            "code_block_line_length": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint",
+              "minimum": 0,
+              "default": null
+            },
+            "code_blocks": {
+              "type": "boolean",
+              "default": true
+            },
+            "tables": {
+              "type": "boolean",
+              "default": true
+            },
+            "headings": {
+              "type": "boolean",
+              "default": true
+            },
+            "strict": {
+              "type": "boolean",
+              "default": false
+            },
+            "stern": {
+              "type": "boolean",
+              "default": false
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "RuleHeadingBlanks": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "include_front_matter": {
+              "type": "boolean",
+              "default": false
+            },
+            "lines_above": {
+              "$ref": "#/$defs/BlankLines"
+            },
+            "lines_below": {
+              "$ref": "#/$defs/BlankLines"
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "BlankLines": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "format": "int64"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      ]
+    },
+    "RuleDuplicateHeading": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "siblings_only": {
+              "type": "boolean",
+              "default": false
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "RuleSingleTitle": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "front_matter_title": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            },
+            "heading_level": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0,
+              "default": 1
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "RuleHeadingPunctuation": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "punctuation": {
+              "type": "string",
+              "default": ".,;:!。，；：！"
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "RuleListItems": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "list_items": {
+              "type": "boolean",
+              "default": true
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "RuleNumberStyle": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "style": {
+              "$ref": "#/$defs/NumberKind"
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "NumberKind": {
+      "type": "string",
+      "enum": [
+        "one_or_ordered",
+        "one",
+        "ordered",
+        "zero"
+      ]
+    },
+    "RuleMarkerSpace": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "ul_single": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0,
+              "default": 1
+            },
+            "ol_single": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0,
+              "default": 1
+            },
+            "ul_multi": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0,
+              "default": 1
+            },
+            "ol_multi": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0,
+              "default": 1
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "RuleInlineHtml": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "allowed_elements": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "default": []
+            },
+            "table_allowed_elements": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "type": "string"
+              },
+              "default": null
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "RuleRuleStyle": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "style": {
+              "type": "string",
+              "default": "consistent"
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "RuleEmphasisHeading": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "punctuation": {
+              "type": "string",
+              "default": ".,;:!?。，；：！？"
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "RuleCodeLanguage": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "allowed_languages": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "default": []
+            },
+            "language_only": {
+              "type": "boolean",
+              "default": false
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "RuleFirstHeading": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "allow_preamble": {
+              "type": "boolean",
+              "default": false
+            },
+            "front_matter_title": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            },
+            "heading_level": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0,
+              "default": 1
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "RuleRequiredHeadings": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "headings": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "type": "string"
+              },
+              "default": null
+            },
+            "match_case": {
+              "type": "boolean",
+              "default": false
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "RuleProperNames": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "names": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "default": []
+            },
+            "code_blocks": {
+              "type": "boolean",
+              "default": true
+            },
+            "html_elements": {
+              "type": "boolean",
+              "default": true
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "RuleCodeStyle": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "style": {
+              "$ref": "#/$defs/CodeKind"
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "CodeKind": {
+      "type": "string",
+      "enum": [
+        "consistent",
+        "fenced",
+        "indented"
+      ]
+    },
+    "RuleFenceStyle": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "style": {
+              "$ref": "#/$defs/FenceKind"
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "FenceKind": {
+      "type": "string",
+      "enum": [
+        "consistent",
+        "backtick",
+        "tilde"
+      ]
+    },
+    "RuleEmphasisStyle": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "style": {
+              "$ref": "#/$defs/MarkerKind"
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "MarkerKind": {
+      "type": "string",
+      "enum": [
+        "consistent",
+        "asterisk",
+        "underscore"
+      ]
+    },
+    "RuleLinkFragments": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "ignore_case": {
+              "type": "boolean",
+              "default": false
+            },
+            "ignored_pattern": {
+              "type": "string",
+              "default": ""
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "RuleDefinedReferences": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "ignored_labels": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "default": [
+                "x"
+              ]
+            },
+            "shortcut_syntax": {
+              "type": "boolean",
+              "default": false
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "RuleNeededDefinitions": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "ignored_definitions": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "default": [
+                "//"
+              ]
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "RuleLinkStyle": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "autolink": {
+              "type": "boolean",
+              "default": true
+            },
+            "inline": {
+              "type": "boolean",
+              "default": true
+            },
+            "full": {
+              "type": "boolean",
+              "default": true
+            },
+            "collapsed": {
+              "type": "boolean",
+              "default": true
+            },
+            "shortcut": {
+              "type": "boolean",
+              "default": true
+            },
+            "url_inline": {
+              "type": "boolean",
+              "default": true
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "RulePipeStyle": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "style": {
+              "$ref": "#/$defs/PipeKind"
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "PipeKind": {
+      "type": "string",
+      "enum": [
+        "consistent",
+        "leading_only",
+        "trailing_only",
+        "leading_and_trailing",
+        "no_leading_or_trailing",
+        "per_table"
+      ]
+    },
+    "RuleDescriptiveText": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "prohibited_texts": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "default": [
+                "click here",
+                "here",
+                "link",
+                "more"
+              ]
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "RuleColumnStyle": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Severity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "style": {
+              "$ref": "#/$defs/ColumnKind"
+            },
+            "aligned_delimiter": {
+              "type": "boolean",
+              "default": false
+            },
+            "level": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "ColumnKind": {
+      "type": "string",
+      "enum": [
+        "any",
+        "aligned",
+        "compact",
+        "tight"
       ]
     },
     "SqlConfig": {

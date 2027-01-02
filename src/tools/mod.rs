@@ -27,6 +27,7 @@ mod ktlint_options;
 mod links;
 mod lint_cache;
 pub(crate) mod managed;
+pub(crate) mod markdown;
 mod message;
 pub(crate) mod missing;
 mod needed;
@@ -219,6 +220,7 @@ pub(crate) enum Linter {
     Java,
     Tflint,
     Yaml,
+    Markdown,
     #[cfg(feature = "sql")]
     Sqruff,
 }
@@ -269,13 +271,14 @@ impl Linter {
         Self::Java,
         Self::Tflint,
         Self::Yaml,
+        Self::Markdown,
         #[cfg(feature = "sql")]
         Self::Sqruff,
     ];
 
     const fn runs_in_process(self) -> bool {
         match self {
-            Self::Ktlint | Self::Yaml => true,
+            Self::Ktlint | Self::Yaml | Self::Markdown => true,
             #[cfg(feature = "sql")]
             Self::Sqruff => true,
             _ => false,
@@ -301,6 +304,7 @@ impl Linter {
             Self::Java => "checkstyle or pmd",
             Self::Tflint => "tflint",
             Self::Yaml => "yaml",
+            Self::Markdown => "markdown",
             #[cfg(feature = "sql")]
             Self::Sqruff => "sqruff",
         }
@@ -325,6 +329,7 @@ impl Linter {
             Self::Java => config.lint.java.families(),
             Self::Tflint => &["tflint", "terraform"],
             Self::Yaml => &["yaml"],
+            Self::Markdown => &["markdown"],
             #[cfg(feature = "sql")]
             Self::Sqruff => &["sqruff"],
         }
@@ -1690,10 +1695,37 @@ impl<'a> Lintable<'a> {
         };
         for ((place, linter), files) in parts {
             if let Some(home) = homes.get(place) {
+                if linter == Linter::Lychee {
+                    lintable.add_markdown(home, &files)?;
+                }
                 lintable.add(linter, home, files)?;
             }
         }
+        lintable.keep_checked_markdown();
         Ok(lintable)
+    }
+
+    fn add_markdown(&mut self, home: &Arc<Home>, files: &[PathBuf]) -> Result<()> {
+        if markdown::Chosen::new(&home.config).is_empty() {
+            return Ok(());
+        }
+        let globs = crate::config::globset(&home.config.lint.markdown.exclude)?;
+        let files = files
+            .iter()
+            .filter(|file| markdown::is_read(file) && !globs.is_match(home.rel(file)));
+        self.add(Linter::Markdown, home, files.cloned().collect())
+    }
+
+    fn keep_checked_markdown(&mut self) {
+        let shares = self.shares.iter();
+        let checked: HashSet<String> = shares
+            .filter(|((linter, _), _)| *linter == Linter::Markdown)
+            .flat_map(|(_, (_, files))| files)
+            .map(|file| engine::relative(self.plans.root, file))
+            .collect();
+        if !checked.is_empty() {
+            self.turned_off.retain(|file| !checked.contains(&file.path));
+        }
     }
 
     fn add(&mut self, linter: Linter, home: &Arc<Home>, mut files: Vec<PathBuf>) -> Result<()> {
@@ -1987,6 +2019,7 @@ const TEXT_ONLY: &[Linter] = &[
     Linter::Lychee,
     Linter::Dart,
     Linter::Yaml,
+    Linter::Markdown,
     #[cfg(feature = "sql")]
     Linter::Sqruff,
 ];
@@ -2479,6 +2512,7 @@ fn lint_settings(linter: Linter, config: &Config) -> String {
         Linter::Buf => format!("{:?}", config.lint.protobuf),
         Linter::Rubocop => format!("{:?}", config.ruby),
         Linter::Yaml => yaml::Chosen::new(config).identity(),
+        Linter::Markdown => markdown::Chosen::new(config).identity(),
         _ => String::new(),
     }
 }
@@ -2544,6 +2578,7 @@ fn run_linter(
         }
         Linter::ClangTidy => cfamily::lint(root, files, &config.lint.cpp, !options.fix),
         Linter::Yaml => Ok(yaml::lint(root, files, config)),
+        Linter::Markdown => Ok(markdown::lint(root, files, config)),
         #[cfg(feature = "sql")]
         Linter::Sqruff => Ok(sql::lint(root, files)),
     }
@@ -3332,7 +3367,7 @@ fn ecosystem(path: &Path) -> Option<&'static str> {
         Linter::Buf => "protobuf",
         Linter::Mago => "php",
         Linter::Rubocop => "ruby",
-        Linter::Lychee => "markdown",
+        Linter::Lychee | Linter::Markdown => "markdown",
         Linter::ClangTidy => "c-family",
         Linter::Java => "java",
         Linter::Tflint => "terraform",
