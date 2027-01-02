@@ -2,17 +2,29 @@ import type { CommandGuide } from "../commands";
 
 const guide: CommandGuide = {
   group: "Hooks and monorepos",
-  lead: "`rasp hooks` runs your git hooks from `[hooks.<name>]` tables in `rasp.toml`. It installs small hook scripts, runs commands on the staged files only, stages what formatters fix, checks commit messages, and imports an existing husky, lefthook, pre-commit, simple-git-hooks or lint-staged setup.",
+  lead: "`rasp hooks` runs your own commands when git does something, such as before each commit. You write them as `[hooks.<name>]` tables in `rasp.toml`. rasp gives them the staged files, stages what they repair and checks commit messages. It can import a setup of husky, lefthook, pre-commit, simple-git-hooks or lint-staged. The [Git hooks guide](/docs/hooks/) starts from zero. What follows is the reference of each subcommand.",
   sections: [
     {
       title: "How it works",
       blocks: [
-        "`rasp hooks install` writes one short shell script per configured hook into the directory git reads hooks from. It asks git for that directory, so it follows `core.hooksPath` and linked worktrees. Each script finds rasp and calls `rasp hooks run <hook>` with the arguments git passed. The script tries `$RASP_BIN` first, then the absolute path of the rasp binary that installed it, then `rasp` on `PATH`. If none is found it prints `rasp: not found on PATH, skipping the <hook> hook` and lets git continue.",
-        "Every script rasp writes contains the line `: rasp-managed-hook`. That marker is how rasp tells its own scripts apart from hooks written by you or another tool. It only overwrites or removes scripts that carry the marker.",
-        "When git runs a hook, rasp reads `rasp.toml` from the repository root, finds the matching table and runs its commands with `sh -c` from the repository root, or from a command's `root` when it sets one, with the directory of the running rasp added to the end of `PATH` when it is not already there, so a command such as `rasp fmt {staged_files}` works even when rasp was found through `$RASP_BIN` or its install path, and the `node_modules/.bin` folders of the project in front of it. On Windows it uses the `sh.exe` that ships with Git. File placeholders such as `{staged_files}` are replaced with shell-quoted paths, and a command whose file list ends up empty is skipped.",
-        "On pre-commit, rasp hides unstaged edits in partially staged files before the commands run, so they only see what you are about to commit. After the commands pass it stages the files they changed and puts your unstaged edits back.",
-        "On commit-msg, rasp checks the message itself before running any commands: the conventional commit format if you turned it on, em-dashes at the level of the `no-em-dash` rule, and AI attribution lines, which are errors by default.",
-        "A hook that has no table in `rasp.toml` does nothing and exits `0`.",
+        {
+          numbered: [
+            "`rasp hooks install` writes one short shell script for each hook table into the directory that git reads hooks from. It asks git for that directory, so it follows `core.hooksPath` and linked worktrees.",
+            "When git runs the script, it calls `rasp hooks run <hook>` with the arguments of git.",
+            "rasp reads `rasp.toml` from the repository root and runs the commands of that table from there. It replaces placeholders such as `{staged_files}` with the paths of files. A command whose list is empty is skipped.",
+          ],
+        },
+        "On pre-commit, rasp first hides the unstaged edits of partly staged files, so that the commands see only what you are about to commit. After they pass, it stages the files they changed and puts your edits back.",
+        "On commit-msg, rasp checks the message before it runs any command: the conventional format if you turned it on, em-dashes, and lines that name an AI as author.",
+        { h3: "Details" },
+        {
+          list: [
+            "The script looks for rasp in `$RASP_BIN`, then at the path of the binary that installed it, then on `PATH`. If it finds none, it prints `rasp: not found on PATH, skipping the <hook> hook` and lets git continue.",
+            "Every script that rasp writes contains the line `: rasp-managed-hook`. rasp only overwrites or removes scripts with that line.",
+            "Commands run with `sh -c`, on Windows with the `sh.exe` that comes with Git. The `node_modules/.bin` folders of the project are in front of their `PATH`, and the directory of rasp is at its end.",
+            "A hook without a table in `rasp.toml` does nothing and exits `0`.",
+          ],
+        },
       ],
     },
     {
@@ -214,8 +226,8 @@ const guide: CommandGuide = {
     {
       title: "What it replaces",
       blocks: [
-        "`rasp hooks` replaces husky, lefthook, pre-commit, simple-git-hooks and lint-staged. It covers the parts of each that projects use day to day: per-hook command lists, globs, parallel runs, staged-file placeholders, partial staging like lint-staged, restaging fixed files, and skip conditions. It does not download hook repositories the way pre-commit does. Pre-commit hooks that rasp cannot run in the same way stay as `pre-commit run <id>` commands, so they still need pre-commit installed: hooks rasp does not know, known hooks with arguments, file types or patterns it has no match for (such as `black --line-length 100`), known hooks with an `entry` or a `language` of their own, and local hooks that need an environment, are a pattern, or have an `entry` that a shell would read in another way (such as one with `&&` or `$HOME`).",
-        "Behavior is covered by the integration tests in `tests/hooks.rs`, including worktrees, `core.hooksPath` and every migration source.",
+        "`rasp hooks` replaces husky, lefthook, pre-commit, simple-git-hooks and lint-staged: a list of commands for each hook, globs, parallel runs, staged files, partly staged files and conditions to skip a command.",
+        "It does not download hook repositories as pre-commit does. A pre-commit hook that rasp cannot run in the same way stays as a `pre-commit run <id>` command and still needs pre-commit. [What is imported](/docs/hooks/#what-is-imported) says which.",
       ],
     },
     {

@@ -4,12 +4,14 @@ import rulesJson from "../../../../tests/fixtures/docs/rules-json/output.txt?raw
 
 const guide: CommandGuide = {
   group: "Setup",
-  lead: "`rasp rules` lists every native rule with its level in the recommended and strict presets, whether it can fix itself, and a one-line summary. Use it to see what `rasp check` will run before you write a `rasp.toml`, or `--json` to feed the list to a script.",
+  lead: "`rasp rules` lists the rules of `rasp check`: the name of each one, how strict it is by default, whether rasp can repair the problem, and what it finds. Use it to choose the rules for your `rasp.toml`, or with `--json` to read the list in a script.",
   sections: [
     {
       title: "How it works",
       blocks: [
-        "The list is built into the binary, so it always matches the version you run. It does not read `rasp.toml`: the levels shown are the preset defaults, not your configured levels. The rules of bundled engines, such as `ruff/E501`, are not included; see [rasp lint](/docs/commands/lint/) for those.",
+        "The list is part of the program, so it always fits the version you run. It does not read `rasp.toml`: it shows the levels of the two [presets](/docs/configuration/#preset), `recommended` and `strict`, and not yours. A project without a `rasp.toml` uses `recommended`. Most rules whose name starts with `css-`, `html-` or `json-` are `off` in both, so they run only when you turn them on under `[rules]`.",
+        "The rules of the linters behind [`rasp lint`](/docs/commands/lint/), such as `ruff/E501`, are not in the list.",
+        "Run [`rasp explain <rule>`](/docs/commands/explain/) to read more about one rule, or open its page under [All rules](/docs/rules/).",
       ],
     },
     {

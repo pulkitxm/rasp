@@ -5,68 +5,164 @@ import checkHook from "../../../../tests/fixtures/docs/check-hook/output.txt?raw
 
 const guide: CommandGuide = {
   group: "Check and fix",
-  lead: "`rasp check` runs rasp's [native rules](/docs/rules/) over every text file in the project: secrets, conflict markers, invisible Unicode, debug leftovers, whitespace, line endings, file budgets and broken JSON or TOML. It is the default command, so `rasp` and `rasp check` do the same thing. Use it as the fast first gate in your editor, your git hooks and CI.",
+  lead: "`rasp check` finds small mistakes that slip into any project: committed secrets, merge conflict markers, invisible characters, debug calls, stray blanks, files that are too big, and broken JSON or TOML. It reads every text file, in every language, needs no setup and repairs much of what it finds. It is the default command, so `rasp` alone does the same.",
   sections: [
+    {
+      title: "Try it",
+      blocks: [
+        "Run it at the top of your project. In a small project with a broken JSON file and some debug calls it prints:",
+        {
+          code: checkPretty,
+        },
+        "Each line names the place, the level, the problem and, at the end, the rule that found it. An `error` makes the command exit with code `1`, which stops a git hook or a CI job. A `warn` is only printed, unless you pass `--deny-warnings`.",
+        {
+          steps: [
+            "Run `rasp check --fix`. It repairs what is marked `(fixable)` and prints what is left for you.",
+            "Run `rasp explain debug-leftovers` to read what a rule looks for. [All rules](/docs/rules/) has a page for each one.",
+            "Change the level of a rule, or leave files out, in [`rasp.toml`](#configuration).",
+            "Run the check before each commit, [in a git hook](#in-git-hooks), and on each pull request, [in CI](#in-ci).",
+          ],
+        },
+      ],
+    },
     {
       title: "How it works",
       blocks: [
-        { h3: "Finding the project and its config" },
-        "For each file it checks, rasp looks for `rasp.toml` or `.rasp.toml` in the directory of that file and then in each parent, stopping at the directory that holds `.git`. Every config it finds on the way is merged, the nearest one winning, unless one of them sets `root = true`, and globs match from the directory of the config that declares them. The directory of the config nearest the current directory becomes the project root, and all paths in the output are relative to it. With no config at all, the root is the git repository root and the recommended preset applies.",
-        "`--config path/to/rasp.toml` skips the search, reads only that file and makes its directory the root. The file may have another name, such as `team.toml`.",
-        { h3: "Choosing files" },
-        "rasp walks the root, or the paths you pass, in parallel. It honors `.gitignore`, `.ignore`, `.git/info/exclude` and [`.raspignore`](/docs/raspignore/) files, even outside a git repository, plus `files.exclude` from `rasp.toml`. It always skips dependency folders such as `node_modules` and `.venv`, and build output folders such as `target`, `dist`, `build`, `out` and `.next`. A `build`, `dist`, `out`, `target` or `coverage` folder inside a `src` tree is source, like the Java package `src/main/java/org/acme/build`, so rasp checks it. So is an `out`, `target` or `coverage` folder with files git tracks, such as `video/out` in a C project, unless it sits next to a `package.json`, and a `build` folder with files git tracks, unless the `package.json` beside it publishes it. A `build`, `dist`, `out`, `target` or `coverage` folder that holds an `__init__.py` is a Python package, so rasp checks it too, even when git does not track it or a `package.json` sits beside it. `rasp lint` and `rasp fmt` still skip the Python files of a `dist` folder unless you name them, because ruff excludes `dist` by default. rasp also checks any of these folders that is a Rust crate or directly holds one, and any that directly holds a Rust, Swift or Dart file that git tracks, like the modules of a `build.rs`. These crate, package and Rust, Swift or Dart rules leave out a folder with a `CACHEDIR.TAG`, which cargo writes into its output. Vendored folders (`vendor`, `external`, `third_party`, `3rdparty` and other spellings of the last two) are skipped too unless `[files] vendored = true`. A folder whose Java or Kotlin files declare it as their package, like `org/acme/external`, is source and is checked. Hidden files like `.github/workflows/ci.yml` are checked; `.git` is not.",
-        "Some files are never read: lockfiles (`package-lock.json`, `Cargo.lock`, `go.sum` and the like), files with a minified name (`*.min.*`), `.map` files, snapshots, encrypted files (`.enc`, `.encrypted`, `.gpg`, `.pgp`, `.age`), binary formats by extension, and files of an unknown format with a NUL byte in the first 8 KiB. The summary counts them, as in `Skipped 5 files: 3 binary, 2 lock file`, and `--format json` names each with its reason. The folders that rasp leaves out by default, such as `node_modules`, `dist` and `vendor`, get a line of their own, `Left out 2 folders by default: dist, vendor; name a folder to include it`, and are listed under `leftOut` in the JSON and SARIF reports. The other machine formats print that line on stderr.",
-        "A text file in another encoding, such as Latin-1 or UTF-16 with a byte order mark, is checked too, but `--fix` never writes it: a problem that it would fix is reported with `(not fixed: a file in another encoding than UTF-8)`, and `check --fix` exits `1`. A source file with a NUL byte cannot be checked: it is counted as skipped, and `--strict` fails for it.",
-        { h3: "Running the rules" },
-        "Each file is read once, matched to a language by its name, or by its first line when it is a script without an extension, and every enabled rule runs on it. Some rules only apply to some files: `json-syntax` to JSON, `toml-syntax` to TOML, `debug-leftovers` to JavaScript, TypeScript, Vue, Svelte, Astro, Python, Rust and Ruby, and `no-smart-quotes` to code. A file larger than the `max-file-size` budget is reported, and the other rules read it up to 10 MiB. With that rule off, such a file is counted as skipped. `lockfile-conflict` looks at the whole file list once.",
-        "With `--fix`, rasp applies every safe fix to the file, runs the rules again until none is left to apply, writes the file once and reports what remains. A line with a `rasp-ignore` comment keeps the problems it names. Fixes never overlap: when two fixes touch the same text, one wins and the other rule looks at the new text. The `replace` of a custom rule is applied once per run, in the order of the rules.",
-        { h3: "What a fix never touches" },
-        "A fix never changes a value that a program reads. A problem inside such a value is reported and left for you. Only the `replace` of a custom rule is applied wherever its pattern matches.",
+        "rasp reads each file once, finds out its language, and runs every rule that is switched on. Results are kept in the [result cache](/docs/performance/#the-result-cache), so the next run reads only files that changed.",
+        { h3: "Which rules run" },
+        "`rasp check` runs [rasp's own rules](/docs/rules/). A preset gives each rule a level. Without a `rasp.toml` that is the `recommended` preset.",
+        "Some rules read only some files: `json-syntax` reads JSON, `toml-syntax` reads TOML, `no-smart-quotes` reads code, and `debug-leftovers` reads JavaScript, TypeScript, Vue, Svelte, Astro, Python, Rust and Ruby. Most rules for CSS, HTML and JSON, whose names start with `css-`, `html-` and `json-`, run only when you turn them on.",
+        "Formatting, the linters of each language and spelling are commands of their own: [`rasp fmt`](/docs/commands/fmt/), [`rasp lint`](/docs/commands/lint/) and [`rasp spell`](/docs/commands/spell/). [`rasp ci`](/docs/commands/ci/) runs them all.",
+        { h3: "Which files it reads" },
+        "rasp reads every text file below the project root, or below the paths that you name, also hidden ones such as `.github/workflows/ci.yml`. It leaves out:",
         {
           list: [
-            "A comment that a program reads, such as `//go:embed`, `webpackChunkName`, the output of a Go example, or the `## help` text that a Makefile prints.",
-            "Text in a string, a heredoc, a YAML block, an XML element or a code example in Markdown.",
-            "The trailing spaces of an assignment line and of a `define` block in a Makefile.",
-            "Trailing spaces in an HTML, Vue, Svelte or Astro page that sets `white-space: pre`, `pre-wrap` or `break-spaces`, and in a PHP template that does so or that prints a `<pre>` or `<textarea>` from PHP code.",
-            "Every space, line break and value in a file whose strings or comments cannot be followed, such as a file that ends inside an unclosed string or comment.",
-            "A file of a kind rasp does not know, such as `.properties` or `.env`, a Helm template, and any file that rasp cannot read with certainty.",
-            "In Lua, Dart, Scala, Groovy, Erlang, Elixir, Lisp, Nim, Julia, R, CMake, GraphQL, Zig, Haskell, fish, just and INI files, everything from the first line that may start a string over several lines. In these languages an em-dash or an invisible character is changed only in a comment on its own line.",
-            "Every value in a file that [a fix leaves alone](#what-a-fix-leaves-alone). The `replace` of a custom rule leaves such a file alone too.",
+            "what `.gitignore`, `.ignore`, `.git/info/exclude`, [`.raspignore`](/docs/raspignore/) and `exclude` under `[files]` in `rasp.toml` name;",
+            "installed packages, build output and vendored code, in folders such as `node_modules`, `dist` and `vendor`;",
+            "lock files such as `Cargo.lock`, files with a minified name such as `app.min.js`, source maps, snapshots, encrypted files and binary files.",
           ],
         },
-        "A fix that uncovers another problem is applied too, and the count names every fix. A file that still changes after 16 passes is left as it was and named, and the run exits non-zero. [Some files and values](#what-a-fix-leaves-alone) are never changed.",
-        "Results are kept per file in the [result cache](/docs/performance/#the-result-cache), so files that did not change since the last run with the same config are not checked again. On a large project, also scope runs with `--changed` or `--staged`.",
-        { h3: "What it does not do" },
-        "`rasp check` runs only rasp's own rules. Formatting, language linters and spelling are separate commands: [`rasp fmt`](/docs/commands/fmt/), [`rasp lint`](/docs/commands/lint/) and [`rasp spell`](/docs/commands/spell/). The [`ci` pipeline](/docs/pipelines/) runs check, fmt and lint together.",
+        "The last lines of the output count what was left out, as in `Skipped 2 files: 1 binary, 1 lock file` and `Left out 2 folders by default: dist, vendor; name a folder to include it`. [How rasp chooses files](/docs/raspignore/#how-rasp-chooses-files) has the full list, and says when a folder such as `build` is read because it holds source code.",
+        {
+          table: {
+            head: ["Special file", "What happens"],
+            rows: [
+              [
+                "Larger than the budget of `max-file-size`",
+                "The size is reported, and the other rules still read the file up to 10 MiB. With that rule off, a file over 10 MiB is counted as skipped.",
+              ],
+              [
+                "In another encoding, such as Latin-1, or UTF-16 with a byte order mark",
+                "It is checked, and `--fix` never writes it.",
+              ],
+              [
+                "Source code with a NUL byte",
+                "It cannot be checked and is counted as skipped. [`--strict`](#options) fails for it.",
+              ],
+            ],
+          },
+        },
+        { h3: "Which rasp.toml counts" },
+        "For each file, rasp looks for a `rasp.toml` or `.rasp.toml` in the folder of the file and in each folder above it, up to the one that holds `.git`. It merges them, and the nearest one wins. A config with `root = true` ends the search.",
+        "The folder of the config nearest to you is the project root, and all paths in the output start there. Without a config it is the root of the git repository. `--config team.toml` skips the search and reads only that file.",
+        { h3: "How a fix works" },
+        "`--fix` applies every safe fix to a file, runs the rules again until nothing is left to apply, writes the file once and reports what remains. A line with a [`rasp-ignore` comment](/docs/configuration/#suppressing) keeps the problem that the comment names. A file that still changes after 16 rounds stays as it was, is named, and makes the run fail.",
       ],
     },
     {
       title: "What a fix leaves alone",
       blocks: [
-        "In some files a changed blank is a broken file. No `--fix` changes the files in this list. A problem in them is still reported, and the message says why it was not fixed, such as `trailing whitespace (not fixed: a file listed in a checksum file)`. `rasp fmt`, `rasp lint --fix` and `rasp deadcode --fix` name the files they left alone, also with `-q`, up to twenty of each kind.",
+        "In some files a changed blank breaks something: a test, a signature or a checksum. So a fix never changes a value that a program reads, and never touches some kinds of files. The problem is still reported, and the message says why it was not fixed, as in `trailing whitespace (not fixed: a file listed in a checksum file)`. A run with `--fix` that leaves such a problem exits `1`, also when it is only a warning.",
+        { h3: "Files that no fix changes" },
+        "This holds for every `--fix` of rasp and for `rasp fmt`. They name the files that they left alone, also with `-q`, up to twenty of each kind.",
         {
-          list: [
-            "Encrypted files: SOPS, Ansible Vault, age, PGP and git-crypt.",
-            "Signed files, also when the signature is in a file beside them, such as `install.sh.asc`, and signed PowerShell scripts.",
-            "Checksum files such as `SHA256SUMS` and `.sfv`, and every file that a list names. A name is read from the folder of the list, so `release/SHA256SUMS` can name `../src/app.ts`; a list can also name files from up to three folders above it, and then counts when one of its hashes is the hash of the file. `PKGBUILD`, `.cargo-checksum.json`, `atlas.sum`, Python `RECORD` files, the `MD5` file of an R package, the `SIGNATURE` file of a Perl package, Debian `.dsc` and `.changes` files, SPDX documents, the `FILES.json` and `MANIFEST.json` of an Ansible collection, and the `entry.json` of an F-Droid repository count as lists.",
-            "Files that hold a hash of their own content in a comment. rasp computes the hash, so any other hash in a comment does not count. The same goes for the hash of a block that Argument Clinic or cog wrote into a file.",
-            "Keys and certificates, `known_hosts`, `.netrc`, `.env` and other credentials files.",
-            "Lock files, Git LFS pointers, patches, emails and files in another encoding than UTF-8.",
-            "Database migrations, which tools such as Flyway compare by checksum: `.sql` files whose name starts with a number in a folder such as `migrations`, `migrate` or `drizzle`, the `migration.sql` files of Prisma, Flyway names such as `V1__init.sql` and `R__view.sql` in any folder, and Liquibase changelogs in SQL, YAML, JSON and XML.",
-            "Golden files, snapshots and recorded responses, such as `.snap` files and the JSON, YAML, text and HTML files in a `__snapshots__` or `cassettes` folder. In a path with `test`, `spec` or `snapshot` in it, `*.approved.*`, `*.received.*`, `*.verified.*` and `*.expected.*` count too. Source code in such a folder is fixed like any other code.",
-            "Generated files, licence texts and test data such as `fixtures` and `testdata` folders, or `invalid`, `data`, `resources`, `files` and `issue_files` folders inside of `tests`, and text, Markdown and HTML files anywhere below `tests`, except a readme. `rasp fmt` still formats these.",
-            "Minified JavaScript and CSS, source maps, and files that end in a `sourceMappingURL` comment, known by their content. `rasp fmt` skips these and names them, and still exits `0`.",
-          ],
+          table: {
+            head: ["Kind", "Which files"],
+            rows: [
+              ["Encrypted", "SOPS, Ansible Vault, age, PGP and git-crypt."],
+              [
+                "Signed",
+                "Files with a signature inside or beside them, such as `install.sh` next to `install.sh.asc`, and signed PowerShell scripts.",
+              ],
+              [
+                "Listed in a checksum file",
+                "Lists such as `SHA256SUMS` and `.sfv`, and every file that a list names. See [checksum lists](#checksum-lists).",
+              ],
+              [
+                "With a hash of their own content",
+                "Files with that hash in a comment, and blocks that Argument Clinic or cog wrote. rasp computes the hash, so any other hash in a comment does not count.",
+              ],
+              [
+                "Secret",
+                "Keys and certificates, `known_hosts`, `.netrc`, `.env` and other credentials files.",
+              ],
+              [
+                "Written by other programs",
+                "Lock files, Git LFS pointers, patches, emails, and files in another encoding than UTF-8.",
+              ],
+              [
+                "Database migrations",
+                "`.sql` files whose name starts with a number in a folder such as `migrations`, `migrate` or `drizzle`, the `migration.sql` files of Prisma, Flyway names such as `V1__init.sql`, and Liquibase changelogs. Tools compare these by checksum.",
+              ],
+              [
+                "Snapshots and recorded responses",
+                "`.snap` files, and JSON, YAML, text and HTML files in a `__snapshots__` or `cassettes` folder. In a path with `test`, `spec` or `snapshot` in it also `*.approved.*`, `*.received.*`, `*.verified.*` and `*.expected.*`. Source code in such a folder is fixed like other code.",
+              ],
+              [
+                "Test data",
+                "`fixtures` and `testdata` folders, `invalid`, `data`, `resources`, `files` and `issue_files` folders inside `tests`, and text, Markdown and HTML files anywhere below `tests`, except a readme. `rasp fmt` formats these.",
+              ],
+              [
+                "Generated",
+                "Files with the [header of a generator](#generated-files). `rasp fmt` formats these.",
+              ],
+              ["Licence texts", "`rasp fmt` formats these."],
+              [
+                "Minified",
+                "Minified JavaScript and CSS, source maps, and files that end in a `sourceMappingURL` comment. `rasp fmt` names them and still exits `0`.",
+              ],
+            ],
+          },
         },
-        "A file counts as generated when a comment at its top has the header of a generator. In Go that is the line `// Code generated ... DO NOT EDIT.` before the package clause, at any depth. In every language it is a sentence such as `This file was automatically generated by x`, `<auto-generated>`, `@generated` or `DO NOT EDIT THIS FILE`, or the first line that protoc, gRPC, Thrift, FlatBuffers, OpenAPI Generator, sqlc, bindgen, cbindgen, Cython, Qt, ANTLR, SWIG, GraphQL Code Generator and others write. A comment that only talks about generated code, such as `// Code generated by the server is checked here.`, does not count. Neither does a template such as a `.mustache` or `.tmpl` file, or a header that invites you to edit the file.",
-        "A `--fix` run that leaves such a file with a problem in it exits `1`, also when the problem is only a warning, and `rasp fmt` exits `1` when it leaves a file that it would change.",
-        "`rasp fmt --check`, `--diff` and `-l` count a file that `rasp fmt` would change and must leave alone as not formatted. They name it with the reason and exit `1`, and `json`, `sarif` and the other report formats list it. To make such a file pass, exclude it with `files.exclude` or `.raspignore`, or let rasp fix its kind:",
+        "`rasp fmt --check`, `--diff` and `-l` count such a file as not formatted when `rasp fmt` would change it, name it with the reason and exit `1`. To make it pass, leave it out with `exclude` under `[files]` or with `.raspignore`, or let rasp fix its kind:",
         {
           code: '[fix]\ninclude = ["snapshots", "migrations"]',
         },
         "`include` takes `migrations`, `snapshots`, `fixtures`, `generated`, `licences` and `minified`. The other kinds are never fixed. See [`[fix]`](/docs/configuration/#fix).",
-        "rasp reads the checksum lists that git tracks and those in folders it checks. A list in a folder that git ignores counts when the folder is named `dist`, `build`, `out`, `target`, `release`, `releases`, `checksums` or `artifacts` and is next to the file or to a folder above it. rasp does not look in other ignored folders. When you name files or folders on the command line, a list that git does not track yet counts only in a folder above them. The hashes in an HTML `integrity` attribute and in the metadata of The Update Framework are not read as a list.",
-        "In every other file, a fix leaves values alone. rasp does not remove blanks inside a string of more than one line, an HTML attribute such as `title`, a here-document, a YAML block, a `.properties` or Makefile value, or a `<pre>` element. It keeps a blank line at the end of a CSV file, and an invisible character that holds two others apart, such as `*` and `/` in a comment. In a text format rasp does not know, it reports trailing blanks and does not remove them. `rasp spell` never changes a word inside armour, a token, a hash or base64 text.",
+        { h3: "What a fix never touches" },
+        "In all other files, a fix leaves these alone. Only the `replace` of a [custom rule](/docs/configuration/#custom) is applied wherever its pattern matches.",
+        {
+          list: [
+            "Text in a string, a here-document, a YAML block, an attribute or a `<pre>` element of HTML, an XML element, or a code example in Markdown.",
+            "A comment that a program reads, such as `//go:embed`, `webpackChunkName`, the output of a Go example, or the `## help` text of a Makefile.",
+            "Blanks at the end of an assignment or of a `define` block in a Makefile, and an empty line at the end of a CSV file.",
+            "Trailing blanks in a page whose style keeps them: HTML, Vue, Svelte, Astro or PHP with `white-space: pre`, `pre-wrap` or `break-spaces`.",
+            "An invisible character that keeps two others apart, such as `*` and `/` in a comment.",
+            "Blanks and values in a kind of file that rasp does not know, in `.properties` and `.env` files, in Helm templates, and in a file that rasp cannot read with certainty, such as one that ends inside an open string.",
+            "In languages that rasp reads only in part, such as Lua, Dart, Scala, Groovy, Elixir, R, GraphQL, Zig, Haskell, CMake and INI files, everything after the first line that may start a string over several lines. An em-dash or invisible character there is changed only in a comment on a line of its own.",
+          ],
+        },
+        "`rasp spell` never changes a word inside a key, a token, a hash or base64 text.",
+        { h3: "Generated files" },
+        "A file counts as generated when a comment at its top has the header of a generator:",
+        {
+          list: [
+            "in Go the line `// Code generated ... DO NOT EDIT.` before the package clause;",
+            "in every language a sentence such as `This file was automatically generated by x`, `<auto-generated>`, `@generated` or `DO NOT EDIT THIS FILE`;",
+            "the first line that protoc, gRPC, Thrift, FlatBuffers, OpenAPI Generator, sqlc, bindgen, Cython, Qt, ANTLR, SWIG, GraphQL Code Generator and others write.",
+          ],
+        },
+        "A comment that only talks about generated code does not count. Neither does a template such as a `.mustache` or `.tmpl` file, or a header that invites you to edit the file.",
+        { h3: "Checksum lists" },
+        "Besides `SHA256SUMS` and its like, these count as lists: `PKGBUILD`, `.cargo-checksum.json`, `atlas.sum`, Python `RECORD` files, the `MD5` file of an R package, the `SIGNATURE` file of a Perl package, Debian `.dsc` and `.changes` files, SPDX documents, `FILES.json` and `MANIFEST.json` of an Ansible collection, and `entry.json` of an F-Droid repository.",
+        {
+          list: [
+            "A name is read from the folder of the list, so `release/SHA256SUMS` can name `../src/app.ts`. A list can also name files from up to three folders above it, and then counts when one of its hashes is the hash of the file.",
+            "rasp reads the lists that git tracks and those in folders it checks. A list in a folder that git ignores counts when the folder is named `dist`, `build`, `out`, `target`, `release`, `releases`, `checksums` or `artifacts` and is next to the file or to a folder above it.",
+            "When you name files or folders on the command line, a list that git does not track yet counts only in a folder above them.",
+            "Hashes in an HTML `integrity` attribute and in the metadata of The Update Framework are not read as a list.",
+          ],
+        },
       ],
     },
     {
@@ -77,30 +173,21 @@ const guide: CommandGuide = {
             "Before every commit, with `--staged`, to stop secrets, conflict markers and debug calls from landing.",
             "In CI on every pull request, where it prints GitHub annotations by itself.",
             "After an agent or a large paste, with `--fix`, to clean whitespace, line endings and invisible characters.",
-            "As a policy gate for things no linter checks across languages, such as a ban on em-dashes or on comments.",
+            "To enforce a rule of your own in every language, such as no em-dashes or no comments.",
           ],
         },
-        "It is not a type checker or a linter for one language. Pair it with `rasp lint` for that.",
+        "It does not know the types or the best practices of a language. For that, run [`rasp lint`](/docs/commands/lint/) too.",
       ],
     },
     {
       title: "Options",
       blocks: [
-        { h3: "Strict runs" },
-        {
-          options: [
-            {
-              flag: "--strict",
-              text: "Exit `2` when a file that should have been checked was not, such as a source file with a NUL byte. Also `strict = true` under `[check]` in `rasp.toml`, or `RASP_STRICT=1`. Files left out on purpose, such as lockfiles and binary files, do not fail the run. Under GitHub Actions, rasp adds one warning annotation for each reason.",
-            },
-          ],
-        },
         { h3: "Choosing what to check" },
         {
           options: [
             {
               flag: "[PATHS]...",
-              text: "Files or directories to check, relative to the current directory. Ignore files and `files.exclude` still apply inside them.",
+              text: "Files or directories to check, relative to the current directory. Inside a directory, ignore files and `exclude` under `[files]` still apply.",
               default: "the project root",
             },
             {
@@ -110,7 +197,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--staged",
-              text: "Only check files staged in git. This is the flag for pre-commit hooks. It checks the files as they are on disk, so stage your changes before you run it. A staged file that is missing from the disk is named in a warning, and rasp exits with code 2 when it would have checked that file. Git LFS pointers are left out and named in a warning.",
+              text: "Only check files staged in git. This is the flag for pre-commit hooks. It checks the files as they are on disk, so stage your changes first. When a staged file is missing from the disk, rasp names it and exits with code 2. Git LFS pointers are left out and named in a warning.",
             },
             {
               flag: "--affected [<REF>]",
@@ -148,6 +235,10 @@ const guide: CommandGuide = {
             {
               flag: "--deny-warnings",
               text: "Exit with code 1 when there are warnings, not only errors.",
+            },
+            {
+              flag: "--strict",
+              text: "Exit with code 2 when a file that should have been checked was not, such as a source file with a NUL byte. Files left out on purpose, such as lock files and binary files, do not fail the run. `strict = true` under `[check]` in `rasp.toml` and `RASP_STRICT=1` do the same. Under GitHub Actions, rasp adds one warning annotation for each reason.",
             },
           ],
         },
@@ -203,10 +294,7 @@ const guide: CommandGuide = {
     {
       title: "Output and exit codes",
       blocks: [
-        "The default `pretty` output groups findings by file and underlines the offending text, then prints a summary. In a small project with a broken JSON file, a Python `breakpoint()` and a TypeScript debug call it looks like this:",
-        {
-          code: checkPretty,
-        },
+        "Without `--format` you get the output shown [at the top](#try-it): findings grouped by file, each with its line of code, and then a summary.",
         {
           table: {
             head: ["Format", "What it prints", "Use it for"],
@@ -223,7 +311,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`json`",
-                "An object with `version`, `root`, `filesChecked`, `durationMs`, a `summary` of errors, warnings, fixable, `filesFixed`, the files that `--fix` changed, `fixesApplied`, the problems that are gone, which is `null` when `rasp lint` changed files and a linter did not say how many problems it fixed there, and whether the run was `complete`, a `failed` array of what could not be checked, a `skipped` array with the path and reason of each file left out, a `leftOut` array with the folders left out by default, a `partlyLeftOut` array, only when there is something in it, with the folders that were read in part and what was not read (`Python`, `all but Python` or `some`), a `noFileChecked` object, only when no file was checked, with a `message` and the files that left them out in `leftOutBy`, and a `diagnostics` array with rule, severity, path, line, column, end position, message, source line and `fixable`, and with `unsafe_fix` when the repair needs `--unsafe-fixes`.",
+                "One JSON object. Its [fields](#fields-of-the-json-output) are below.",
                 "Your own tooling.",
               ],
               [
@@ -249,6 +337,7 @@ const guide: CommandGuide = {
             ],
           },
         },
+        "The exit code says how the run ended:",
         {
           table: {
             head: ["Exit code", "Meaning"],
@@ -270,6 +359,198 @@ const guide: CommandGuide = {
         },
         "The exit code is the same when a program stops reading the output early, as in `| head` or `2>&1 | head`.",
         "Colors follow the terminal. Set `NO_COLOR=1` to turn them off, or `FORCE_COLOR=1` to keep them when piping.",
+        { h3: "Fields of the JSON output" },
+        {
+          table: {
+            head: ["Field", "Holds"],
+            rows: [
+              [
+                "`version`, `root`, `filesChecked`, `durationMs`",
+                "The version of rasp, the project root, the number of checked files and the time in milliseconds.",
+              ],
+              [
+                "`summary`",
+                "The counts `errors`, `warnings` and `fixable`, then `filesFixed`, the files that `--fix` changed, and `fixesApplied`, the problems that are gone. `complete` is `false` when something could not be checked. `fixesApplied` is `null` when a linter of `rasp lint` changed files and did not say how many problems it fixed.",
+              ],
+              [
+                "`diagnostics`",
+                "The findings, each with `rule`, `severity`, `path`, `line`, `column`, `end_line`, `end_column`, `message`, `source` and `fixable`. `unsafe_fix` is there when the repair needs `--unsafe-fixes` of `rasp lint`.",
+              ],
+              ["`failed`", "What could not be checked."],
+              [
+                "`skipped`",
+                "Each file that was not checked, with `path` and `reason`. `byDesign` is `true` for files that rasp never checks, such as lock files.",
+              ],
+              ["`leftOut`", "The folders left out by default."],
+              [
+                "`partlyLeftOut`",
+                "Only when there are any: folders that were read in part, with what was not read (`Python`, `all but Python` or `some`).",
+              ],
+              [
+                "`noFileChecked`",
+                "Only when no file was checked: a `message`, and in `leftOutBy` the files that left them out.",
+              ],
+            ],
+          },
+        },
+      ],
+    },
+    {
+      title: "In git hooks",
+      blocks: [
+        "Run it on staged files before each commit with [rasp hooks](/docs/hooks/):",
+        {
+          code: '[[hooks.pre-commit.commands]]\nname = "rasp"\nrun = "rasp check --staged --deny-warnings"',
+        },
+        "Then `rasp hooks install` writes the git hook. A failing check blocks the commit and prints the findings:",
+        {
+          code: checkHook,
+        },
+      ],
+    },
+    {
+      title: "In CI",
+      blocks: [
+        "On GitHub Actions, the `pulkitxm/rasp` action installs rasp and puts it on `PATH`. Inside Actions the format switches to `github` by itself, so findings show up as annotations on the pull request:",
+        {
+          title: ".github/workflows/rasp.yml",
+          code:
+            "- uses: actions/checkout@v5\n  with:\n    fetch-depth: 0\n- uses: pulkitxm/rasp@v" +
+            version +
+            "\n  with:\n    run: \"false\"\n- run: rasp check --changed origin/${{ github.base_ref || 'main' }}",
+        },
+        "To run check together with fmt and lint, use the action's default `ci` pipeline instead. See [CI](/docs/ci/).",
+        "On GitLab, write a Code Quality report:",
+        {
+          title: ".gitlab-ci.yml",
+          code: "rasp:\n  script:\n    - rasp check --format gitlab > gl-code-quality.json\n  artifacts:\n    when: always\n    reports:\n      codequality: gl-code-quality.json",
+        },
+      ],
+    },
+    {
+      title: "Recipes",
+      blocks: [
+        {
+          recipes: [
+            {
+              command: "rasp",
+              text: "Check the whole project with the default preset.",
+            },
+            {
+              command: "rasp --fix",
+              text: "Fix trailing whitespace, final newlines, and invisible characters and em-dashes outside of values in place. Line endings and curly quotes are fixed too once you turn on `no-crlf` and `no-smart-quotes`.",
+            },
+            {
+              command: "rasp --changed main",
+              text: "Check only the files that differ from `main`, plus untracked files.",
+            },
+            {
+              command: "rasp --staged --deny-warnings",
+              text: "Gate a commit on the staged files, failing on warnings too.",
+            },
+            { command: "rasp src docs", text: "Check two directories only." },
+            {
+              command: "rasp --rule secrets --rule conflict-markers",
+              text: "Run two rules and nothing else.",
+            },
+            {
+              command: "rasp --fix --rule trailing-whitespace",
+              text: "Apply one kind of fix across the repository.",
+            },
+            {
+              command: "rasp --format sarif > rasp.sarif",
+              text: "Write a SARIF file for code scanning.",
+            },
+            {
+              command: "rasp --format json | jq '.summary'",
+              text: "Read the error and warning counts from a script.",
+            },
+            { command: "rasp -q", text: "Print just the summary line." },
+            {
+              command: "rasp --affected=origin/main",
+              text: "In a monorepo, check only changed packages and their dependents.",
+            },
+          ],
+        },
+      ],
+    },
+    {
+      title: "What it replaces",
+      blocks: [
+        "`rasp check` does the work of these hooks and rules in one run:",
+        {
+          table: {
+            head: ["Tool or hook", "rasp rule"],
+            rows: [
+              [
+                "pre-commit-hooks `trailing-whitespace`",
+                "[trailing-whitespace](/docs/rules/trailing-whitespace/)",
+              ],
+              [
+                "pre-commit-hooks `end-of-file-fixer`",
+                "[final-newline](/docs/rules/final-newline/)",
+              ],
+              [
+                "pre-commit-hooks `mixed-line-ending` with `--fix=lf`",
+                "[no-crlf](/docs/rules/no-crlf/)",
+              ],
+              [
+                "pre-commit-hooks `check-merge-conflict`",
+                "[conflict-markers](/docs/rules/conflict-markers/)",
+              ],
+              [
+                "pre-commit-hooks `check-json` and `check-toml`",
+                "[json-syntax](/docs/rules/json-syntax/) and [toml-syntax](/docs/rules/toml-syntax/)",
+              ],
+              [
+                "pre-commit-hooks `detect-private-key` and `detect-aws-credentials`",
+                "[secrets](/docs/rules/secrets/)",
+              ],
+              [
+                "pre-commit-hooks `check-added-large-files`",
+                "[max-file-size](/docs/rules/max-file-size/)",
+              ],
+              [
+                "ESLint `no-console` and `no-debugger`",
+                "[debug-leftovers](/docs/rules/debug-leftovers/), also for Python, Rust and Ruby",
+              ],
+            ],
+          },
+        },
+        "These rules are written for rasp, so they can differ from the originals in details. Each rule page says what it matches. [`rasp hooks migrate`](/docs/hooks/#migrating) turns the pre-commit hooks into `rasp check --rule` commands.",
+      ],
+    },
+    {
+      title: "Limits and troubleshooting",
+      blocks: [
+        {
+          defs: [
+            [
+              "A file I expected is not checked",
+              "It is probably ignored by `.gitignore`, `.raspignore` or `files.exclude`, lies in a folder that rasp leaves out by default, or is a lock file, a minified file or binary. Name the file, as in `rasp check path/to/file`: a named file is checked even when `.gitignore` or `.raspignore` leaves it out. What `files.exclude` names, lock files, minified files and binary files are still left out.",
+            ],
+            [
+              "A nested `rasp.toml` is not applied",
+              "Config is found per file, but a `rasp.toml` inside a directory that `files.exclude` of the config above it covers is read only when you run rasp inside that directory, and `--config` uses the file you name for every file. Settings for the run itself, such as `[hooks]` and `[tasks]`, [come from the config nearest the directory you run rasp in](/docs/maintaining-config/#per-run).",
+            ],
+            [
+              "A `rasp-ignore my-rule` comment does not silence my custom rule",
+              "A comment needs the name in the output, with the prefix: `rasp-ignore custom/my-rule`. `--rule`, `[rules]` and `[[overrides]]` take both spellings.",
+            ],
+            [
+              "`rasp: invalid config ... unknown field`",
+              "rasp rejects keys it does not know, so a typo stops the run. The message lists the accepted keys. A misspelled rule id in `[rules]` or `[[overrides]]` fails the same way with `unknown rule` and the closest id.",
+            ],
+            [
+              "`--staged` misses my latest edit",
+              "It selects staged files but reads them from disk. Stage the edit, or use `rasp hooks run pre-commit`, which stashes unstaged changes first.",
+            ],
+            [
+              "`rasp: not inside a git repository`",
+              "`--changed` and `--staged` need git. Drop them, or run inside a repository.",
+            ],
+          ],
+        },
       ],
     },
     {
@@ -375,164 +656,6 @@ const guide: CommandGuide = {
           },
         },
         "The changes to `rasp spell --fix` are in [its own changelog](/docs/commands/spell/#changelog), those to `rasp fmt` in [the one of fmt](/docs/commands/fmt/#changelog).",
-      ],
-    },
-    {
-      title: "In git hooks",
-      blocks: [
-        "Run it on staged files before each commit with [rasp hooks](/docs/hooks/):",
-        {
-          code: '[[hooks.pre-commit.commands]]\nname = "rasp"\nrun = "rasp check --staged --deny-warnings"',
-        },
-        "Then `rasp hooks install` writes the git hook. A failing check blocks the commit and prints the findings:",
-        {
-          code: checkHook,
-        },
-      ],
-    },
-    {
-      title: "In CI",
-      blocks: [
-        "On GitHub Actions, the `pulkitxm/rasp` action installs rasp and puts it on `PATH`. Inside Actions the format switches to `github` by itself, so findings show up as annotations on the pull request:",
-        {
-          title: ".github/workflows/rasp.yml",
-          code:
-            "- uses: actions/checkout@v5\n  with:\n    fetch-depth: 0\n- uses: pulkitxm/rasp@v" +
-            version +
-            "\n  with:\n    run: \"false\"\n- run: rasp check --changed origin/${{ github.base_ref || 'main' }}",
-        },
-        "To run check together with fmt and lint, use the action's default `ci` pipeline instead. See [CI](/docs/ci/).",
-        "On GitLab, write a Code Quality report:",
-        {
-          title: ".gitlab-ci.yml",
-          code: "rasp:\n  script:\n    - rasp check --format gitlab > gl-code-quality.json\n  artifacts:\n    when: always\n    reports:\n      codequality: gl-code-quality.json",
-        },
-      ],
-    },
-    {
-      title: "Recipes",
-      blocks: [
-        {
-          recipes: [
-            {
-              command: "rasp",
-              text: "Check the whole project with the default preset.",
-            },
-            {
-              command: "rasp --fix",
-              text: "Fix trailing whitespace, final newlines, and invisible characters and em-dashes outside of values in place. Line endings and curly quotes are fixed too once you turn on `no-crlf` and `no-smart-quotes`.",
-            },
-            {
-              command: "rasp --changed main",
-              text: "Check only the files that differ from `main`, plus untracked files.",
-            },
-            {
-              command: "rasp --staged --deny-warnings",
-              text: "Gate a commit on the staged files, failing on warnings too.",
-            },
-            { command: "rasp src docs", text: "Check two directories only." },
-            {
-              command: "rasp --rule secrets --rule conflict-markers",
-              text: "Run two rules and nothing else.",
-            },
-            {
-              command: "rasp --fix --rule trailing-whitespace",
-              text: "Apply one kind of fix across the repository.",
-            },
-            {
-              command: "rasp --format sarif > rasp.sarif",
-              text: "Write a SARIF file for code scanning.",
-            },
-            {
-              command: "rasp --format json | jq '.summary'",
-              text: "Read the error and warning counts from a script.",
-            },
-            { command: "rasp -q", text: "Print just the summary line." },
-            {
-              command: "rasp --affected=origin/main",
-              text: "In a monorepo, check only changed packages and their dependents.",
-            },
-          ],
-        },
-      ],
-    },
-    {
-      title: "What it replaces",
-      blocks: [
-        "`rasp check` covers the file hygiene hooks that projects usually collect from several tools, in one parallel pass over every language:",
-        {
-          table: {
-            head: ["Tool or hook", "rasp rule"],
-            rows: [
-              [
-                "pre-commit-hooks `trailing-whitespace`",
-                "[trailing-whitespace](/docs/rules/trailing-whitespace/)",
-              ],
-              [
-                "pre-commit-hooks `end-of-file-fixer`",
-                "[final-newline](/docs/rules/final-newline/)",
-              ],
-              [
-                "pre-commit-hooks `mixed-line-ending` with `--fix=lf`",
-                "[no-crlf](/docs/rules/no-crlf/)",
-              ],
-              [
-                "pre-commit-hooks `check-merge-conflict`",
-                "[conflict-markers](/docs/rules/conflict-markers/)",
-              ],
-              [
-                "pre-commit-hooks `check-json` and `check-toml`",
-                "[json-syntax](/docs/rules/json-syntax/) and [toml-syntax](/docs/rules/toml-syntax/)",
-              ],
-              [
-                "pre-commit-hooks `detect-private-key` and `detect-aws-credentials`",
-                "[secrets](/docs/rules/secrets/)",
-              ],
-              [
-                "pre-commit-hooks `check-added-large-files`",
-                "[max-file-size](/docs/rules/max-file-size/)",
-              ],
-              [
-                "ESLint `no-console` and `no-debugger`",
-                "[debug-leftovers](/docs/rules/debug-leftovers/), also for Python, Rust and Ruby",
-              ],
-            ],
-          },
-        },
-        "These are rasp's own implementations, not ports, so there is no parity number. Each rule page states exactly what it matches. `rasp hooks migrate` maps these pre-commit hooks to `rasp check --rule` for you.",
-      ],
-    },
-    {
-      title: "Limits and troubleshooting",
-      blocks: [
-        {
-          defs: [
-            [
-              "A file I expected is not checked",
-              "It is probably ignored by `.gitignore`, `.raspignore`, `files.exclude` or the built-in excludes, or it is a lockfile, a minified file or binary. Pass the file directly, as in `rasp check path/to/file`: an explicit file is checked even when `.gitignore` or `.raspignore` would skip it. `files.exclude` and the lockfile, minified and binary skips still apply.",
-            ],
-            [
-              "A nested `rasp.toml` is not applied",
-              "Config is found per file, but a `rasp.toml` inside a directory that `files.exclude` of the config above it covers is read only when you run rasp inside that directory, and `--config` uses the file you name for every file. Settings for the run itself, such as `[hooks]` and `[tasks]`, [come from the config nearest the directory you run rasp in](/docs/maintaining-config/#per-run).",
-            ],
-            [
-              "A `rasp-ignore my-rule` comment does not silence my custom rule",
-              "A comment needs the name in the output, with the prefix: `rasp-ignore custom/my-rule`. `--rule`, `[rules]` and `[[overrides]]` take both spellings.",
-            ],
-            [
-              "`rasp: invalid config ... unknown field`",
-              "rasp rejects keys it does not know, so a typo fails loudly. The message lists the accepted keys. A misspelled rule id in `[rules]` or `[[overrides]]` fails the same way with `unknown rule` and the closest id.",
-            ],
-            [
-              "`--staged` misses my latest edit",
-              "It selects staged files but reads them from disk. Stage the edit, or use `rasp hooks run pre-commit`, which stashes unstaged changes first.",
-            ],
-            [
-              "`rasp: not inside a git repository`",
-              "`--changed` and `--staged` need git. Drop them, or run inside a repository.",
-            ],
-          ],
-        },
       ],
     },
   ],

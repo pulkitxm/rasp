@@ -2,22 +2,30 @@ import type { CommandGuide } from "../commands";
 
 const guide: CommandGuide = {
   group: "Performance",
-  lead: "On a large project, rasp keeps a small background process, the daemon, that remembers the last answer of `rasp check` and which files it came from. The next run only asks whether anything changed. It starts by itself, answers exactly what a normal run would print and stops when it is no longer used, so there is nothing to set up. `rasp daemon` shows and stops it.",
+  lead: "`rasp daemon` shows and stops the daemon of rasp, a small background process. On a large project it remembers the last answer of `rasp check`, so the next check only looks at what changed. It starts by itself, prints exactly what a run without it prints, and ends when nobody uses it. There is nothing to set up.",
   sections: [
     {
       title: "How it works",
       blocks: [
-        "The first `rasp check` in a project runs in full. When that run took 60 ms or longer, rasp starts a daemon for the project as it exits. The daemon works out the same answer once more in the background, comparing the content of every file with the result cache, and keeps it in memory.",
-        "Every later `rasp check` asks the daemon first. The daemon then compares the size, times and inode of every file and folder with what it remembers, on several cores, and replies in one of three ways:",
+        "The first `rasp check` in a project runs in full. When it took 60 ms or longer, rasp starts a daemon for the project as it exits. The daemon works out the same answer again in the background and keeps it in memory.",
+        "Every later `rasp check` asks the daemon first. The daemon compares the size, the times and the inode of every file and folder with what it remembers, and replies in one of three ways:",
         {
-          list: [
-            "Nothing changed: it sends the answer it kept.",
-            "Some files were saved: it sends the answer it kept and the names of those files. Your command checks only these files and puts the two together.",
-            "Files were added, removed or renamed, an ignore file changed, or `rasp.toml` changed: it says so, your command runs in full, and the daemon prepares a new answer.",
-          ],
+          table: {
+            head: ["What changed", "What happens"],
+            rows: [
+              ["Nothing", "You get the answer that the daemon kept."],
+              [
+                "Some files were saved",
+                "Your command checks only these files and puts the result together with the answer that was kept.",
+              ],
+              [
+                "Files were added, removed or renamed, or an ignore file or `rasp.toml` changed",
+                "Your command runs in full, and the daemon prepares a new answer.",
+              ],
+            ],
+          },
         },
-        "The daemon also watches the project, but only to prepare new answers early. A missed event can make a run slower, never wrong, because each run compares every file again. Right after a file was written its times cannot be trusted yet, so it is checked again until they can: 0.2 seconds, or 2 seconds on a file system that only stores whole seconds. For a minute after its last change the daemon also reads the file and compares its content. That catches programs that keep a file mapped in memory, whose later writes do not always change the times. A write of this kind is only missed when the system recorded no change of the file for more than a minute before it. When files come and go while the daemon works out an answer, it throws that answer away and starts over.",
-        "Some folders are checked or skipped for what is in them: a `build` folder that git tracks, a `vendor` folder that is a Java package, a virtual environment. The daemon decides about each of them again in every run, with the same code as a full run.",
+        "The daemon also watches the project, but only to prepare new answers early. A missed event can make a run slower, never wrong, because each run compares every file again.",
         { h3: "What uses it" },
         {
           list: [
@@ -27,37 +35,16 @@ const guide: CommandGuide = {
           ],
         },
         "`rasp check` with paths, `--staged`, `--changed` or `--affected` reads only the folders it needs, which is faster than comparing the whole project. These runs, `rasp check --fix` and all other commands, such as `rasp fmt` and `rasp lint`, always do the work themselves.",
-        { h3: "When rasp runs in full" },
-        {
-          list: [
-            "The project is not in a git repository, or the repository holds more than 500,000 files and folders that git does not ignore.",
-            "The repository is not on ext4, XFS, Btrfs, ZFS, F2FS, bcachefs, overlayfs, APFS or HFS+. On others, such as network file systems, file times can lag behind. Or another file system is mounted inside it.",
-            "More than 1,000 of the checked files changed at once, for example after a switch to another branch. The daemon then prepares a new answer.",
-            "A folder below the project has a `rasp.toml` of its own.",
-            "The check finds so many problems that the answer takes more than 4 MB. A run in full is as fast then, so the daemon does not keep it and tries again after 5 minutes.",
-            "More than 8 different commands take turns, such as checks with 9 different sets of `--rule`. The daemon keeps the answers used last.",
-            "The repository is a git worktree that is linked with a relative path, or the check covers a file whose name is not valid UTF-8.",
-            "rasp runs in a sandbox that sets `no_new_privs`, as many tools for coding agents do on Linux. The daemon could see files that the sandbox hides.",
-            "The project is in a folder that the repository ignores, such as one in `node_modules`.",
-            "The repository is your home folder, or it has a folder that rasp cannot read.",
-            "The full run prints a warning, for example about a file it cannot read.",
-            "`--config` names a file with other settings than the project has on its own.",
-            "The daemon does not answer within a quarter of a second.",
-            "`CI` or `GITHUB_ACTIONS` is set. rasp then starts no daemon, unless `RASP_DAEMON_AFTER_MS` is set.",
-          ],
-        },
         "The daemon runs on macOS and Linux. On Windows every command runs in full.",
         { h3: "When it stops" },
         {
           list: [
-            "After 30 minutes without a request. It forgets an answer that nobody asked for in 15 minutes when the next change comes.",
-            "When the rasp binary is replaced by an update. The new binary never talks to the old daemon and starts its own. On Linux a running program cannot be overwritten in place, so put the new file next to it and rename it, as `cargo install` and package managers do, or run `rasp daemon stop` first.",
+            "After 30 minutes without a request.",
+            "When an update replaces the rasp binary. The new binary starts its own daemon.",
             "When the project folder or its `.git` is moved or deleted.",
             "With `rasp daemon stop` or `rasp cache clean`.",
           ],
         },
-        "Each project, user and rasp binary has its own daemon, and on Linux also each set of groups, privileges and mounts, as in a container. At most four run for one project. It gets only a few variables of your environment: `HOME`, `PATH`, `TMPDIR`, `XDG_CACHE_HOME`, `RAYON_NUM_THREADS` and those of the rasp cache and the daemon. On macOS, rasp cannot tell that it runs in a sandbox. When a sandbox hides files of the project but lets rasp open unix sockets, set `RASP_NO_DAEMON=1` in it.",
-        "The daemon listens on a socket in `~/.cache/rasp/daemon`, in `$XDG_CACHE_HOME/rasp/daemon` when that is set, or in a folder of its own in the temporary directory when that path is too long or not private. rasp uses that folder only while it belongs to you and nobody else can open it. A disk with a running daemon cannot be unmounted until `rasp daemon stop`.",
       ],
     },
     {
@@ -112,6 +99,91 @@ const guide: CommandGuide = {
               "`RASP_DAEMON_IDLE_SECS`",
               "How long a daemon stays without a request. The default is `1800`. A daemon keeps the value it was started with.",
             ],
+          ],
+        },
+      ],
+    },
+    {
+      title: "When rasp runs in full",
+      blocks: [
+        "`rasp daemon status` names the reason when a daemon runs and a command did not use it. In these cases rasp works without the daemon, and the output is the same:",
+        {
+          table: {
+            head: ["Where", "Reason"],
+            rows: [
+              [
+                "The command",
+                "`--config` names a file with other settings than the project has on its own.",
+              ],
+              [
+                "The command",
+                "The full run prints a warning, for example about a file it cannot read.",
+              ],
+              [
+                "The command",
+                "More than 8 different commands take turns, such as checks with 9 different sets of `--rule`. The daemon keeps the answers used last.",
+              ],
+              [
+                "The command",
+                "`CI` or `GITHUB_ACTIONS` is set, and `RASP_DAEMON_AFTER_MS` is not.",
+              ],
+              [
+                "The project",
+                "It is not in a git repository, or the repository ignores its folder, as with one in `node_modules`.",
+              ],
+              [
+                "The project",
+                "The repository holds more than 500,000 files and folders that git does not ignore.",
+              ],
+              [
+                "The project",
+                "A folder below the project has a `rasp.toml` of its own.",
+              ],
+              [
+                "The project",
+                "The repository is your home folder, has a folder that rasp cannot read, or is a git worktree that is linked with a relative path.",
+              ],
+              [
+                "The project",
+                "The check covers a file whose name is not valid UTF-8.",
+              ],
+              [
+                "The changes",
+                "More than 1,000 of the checked files changed at once, for example after a switch to another branch. The daemon then prepares a new answer.",
+              ],
+              [
+                "The answer",
+                "It takes more than 4 MB, because the check finds so many problems. A run in full is as fast then. The daemon tries again after 5 minutes.",
+              ],
+              [
+                "The answer",
+                "The daemon does not send it within a quarter of a second.",
+              ],
+              [
+                "The system",
+                "The repository is not on ext4, XFS, Btrfs, ZFS, F2FS, bcachefs, overlayfs, APFS or HFS+, or another file system is mounted inside it. On network file systems, for example, file times can lag behind.",
+              ],
+              [
+                "The system",
+                "rasp runs in a sandbox that sets `no_new_privs`, as many tools for coding agents do on Linux. The daemon could see files that the sandbox hides.",
+              ],
+            ],
+          },
+        },
+      ],
+    },
+    {
+      title: "Good to know",
+      blocks: [
+        {
+          list: [
+            "Each project, user and rasp binary has its own daemon, and on Linux also each set of groups, privileges and mounts, as in a container. At most four run for one project.",
+            "The daemon listens on a socket in `~/.cache/rasp/daemon`, in `$XDG_CACHE_HOME/rasp/daemon` when that is set, or in a folder of its own in the temporary directory when that path is too long or not private. rasp uses the folder only while it belongs to you and nobody else can open it.",
+            "A disk with a running daemon cannot be unmounted until `rasp daemon stop`.",
+            "On Linux a running program cannot be overwritten in place. To update rasp by hand, put the new file next to the old one and rename it, as `cargo install` and package managers do, or run `rasp daemon stop` first.",
+            "On macOS, rasp cannot tell that it runs in a sandbox. When a sandbox hides files of the project but lets rasp open unix sockets, set `RASP_NO_DAEMON=1` in it.",
+            "The daemon reads only these variables of your environment: `HOME`, `PATH`, `TMPDIR`, `XDG_CACHE_HOME`, `RAYON_NUM_THREADS` and those of the rasp cache and the daemon.",
+            "The times of a file that was written a moment ago cannot be trusted yet, so the daemon checks it again until they can: for 0.2 seconds, or 2 seconds on a file system that stores only whole seconds. For a minute after a change it also compares the content, because a program that keeps a file mapped in memory does not always change its times.",
           ],
         },
       ],

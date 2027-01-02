@@ -8,29 +8,28 @@ import Docs from "../../layouts/Docs.astro";
 >
   <h1>.raspignore</h1>
   <p class="lead">
-    A <code>.raspignore</code> file hides paths from rasp without hiding them
-    from git. It uses the same syntax as <code>.gitignore</code>, so you can
-    keep fixtures, vendored code and generated files in the repository while
-    rasp skips them.
+    Some files in a repository are not yours to repair: test data, a copied
+    library, generated code. A <code>.raspignore</code> file tells rasp to leave
+    them out, while git still tracks them. It is written like a{" "}
+    <code>.gitignore</code>.
   </p>
 
-  <h2>Walkthrough</h2>
+  <h2>Leave files out</h2>
   <ol class="steps">
     <li>
-      Run <code>rasp</code> and note the findings in files you do not own, such
-      as test fixtures or a vendored library.
+      Run <code>rasp</code> and note the findings in files you do not own.
     </li>
     <li>
-      Create <code>.raspignore</code> at the project root and list those paths,
-      one pattern per line.
+      Create <code>.raspignore</code> at the top of the project and list those
+      paths, one pattern per line.
     </li>
     <li>
       Run <code>rasp</code> again. The files are gone from the report and from
       the <code>Checked N files</code> count.
     </li>
     <li>
-      Commit <code>.raspignore</code>, so CI and your teammates skip the same
-      files.
+      Commit <code>.raspignore</code>, so CI and your teammates leave out the
+      same files.
     </li>
   </ol>
   <pre data-title=".raspignore"><code>{`fixtures/
@@ -38,8 +37,9 @@ import Docs from "../../layouts/Docs.astro";
 docs/legacy/**
 !docs/legacy/README.md`}</code></pre>
   <p>
-    This skips the <code>fixtures</code> folder, minified scripts anywhere, and
-    everything under <code>docs/legacy</code> except its README.
+    This leaves out the <code>fixtures</code> folder, minified scripts anywhere,
+    and everything under <code>docs/legacy</code> except its README. What git
+    ignores needs no line, because rasp leaves it out already.
   </p>
 
   <h2>Syntax</h2>
@@ -120,106 +120,204 @@ openapi.json`}</code></pre>
 
   <h2>How rasp chooses files</h2>
   <p>
-    When <code>rasp check</code>, <code>rasp fmt</code> or{" "}
-    <code>rasp spell</code> walks the project, a file is skipped if any of these
-    apply:
+    <code>rasp check</code>, <code>rasp fmt</code> and <code>rasp spell</code>{" "}
+    start at the project root and go through every folder below it.{" "}
+    <code>rasp check</code> and <code>rasp fmt</code> also read hidden files,
+    such as <code>.github/workflows/ci.yml</code>. All three leave out:
+  </p>
+  <table>
+    <thead>
+      <tr>
+        <th>What</th>
+        <th>Details</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Ignored files</td>
+        <td>
+          What <code>.gitignore</code>, <code>.git/info/exclude</code>,{" "}
+          <code>.ignore</code> and <code>.raspignore</code> name.{" "}
+          <code>rasp check</code> and <code>rasp spell</code> do not read the
+          global excludes file of git.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          Files that <code>rasp.toml</code> leaves out
+        </td>
+        <td>
+          Globs in{" "}
+          <a href="/docs/configuration/#files">
+            <code>exclude</code> under <code>[files]</code>
+          </a>
+          .
+        </td>
+      </tr>
+      <tr>
+        <td>Installed packages</td>
+        <td>
+          <code>node_modules</code>, <code>bower_components</code>,{" "}
+          <code>Pods</code>, <code>site-packages</code>, <code>.venv</code>,{" "}
+          <code>venv</code> and Python virtual environments of any name.
+        </td>
+      </tr>
+      <tr>
+        <td>Build output</td>
+        <td>
+          <code>target</code>, <code>dist</code>, <code>build</code>,{" "}
+          <code>out</code> and <code>coverage</code>, unless they{" "}
+          <a href="#build-folders">hold source code</a>, and <code>.next</code>,{" "}
+          <code>.nuxt</code>, <code>.svelte-kit</code>, <code>.output</code>,{" "}
+          <code>.vercel</code>, <code>.expo</code>, <code>.astro</code> and{" "}
+          <code>storybook-static</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>Caches and tool folders</td>
+        <td>
+          <code>.git</code>, <code>.cache</code>, <code>.parcel-cache</code>,{" "}
+          <code>.turbo</code>, <code>__pycache__</code>,{" "}
+          <code>.mypy_cache</code>, <code>.ruff_cache</code>,{" "}
+          <code>.pytest_cache</code>, <code>.tox</code>, <code>.terraform</code>{" "}
+          and <code>.gradle</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>Vendored code</td>
+        <td>
+          <code>vendor</code>, <code>external</code>, <code>third_party</code>{" "}
+          and <code>3rdparty</code>, also in spellings such as{" "}
+          <code>thirdparty</code> and <code>3rd-party</code>, unless{" "}
+          <code>vendored = true</code> under <code>[files]</code>. A folder
+          whose Java or Kotlin files declare it as their package, like{" "}
+          <code>org/acme/external</code>, is read.
+        </td>
+      </tr>
+    </tbody>
+  </table>
+  <p>
+    <code>rasp check</code> and <code>rasp spell</code> also leave out lock
+    files and binary files, and <code>rasp check</code> files named{" "}
+    <code>*.min.*</code>, source maps and snapshots.
+  </p>
+
+  <h3 id="build-folders">When a build folder is read</h3>
+  <p>
+    Some projects keep source code in a folder that is called <code>build</code>
+    , <code>dist</code>, <code>out</code>, <code>target</code> or{" "}
+    <code>coverage</code>. rasp reads such a folder when one of these is true:
   </p>
   <ul>
     <li>
-      It is ignored by <code>.gitignore</code>, <code>.git/info/exclude</code>,{" "}
-      <code>.ignore</code> or <code>.raspignore</code>. These are read even
-      outside a git repository. Your global git excludes file is not read.
+      It lies inside a <code>src</code> folder, like the Java package{" "}
+      <code>src/main/java/org/acme/build</code>.
     </li>
     <li>
-      It matches{" "}
-      <a href="/docs/configuration/#files">
-        <code>files.exclude</code>
-      </a>{" "}
-      in <code>rasp.toml</code>.
+      It is a Python package, with an <code>__init__.py</code>.
+    </li>
+    <li>It is a Rust crate, or directly holds one.</li>
+    <li>It directly holds a Rust, Swift or Dart file that git tracks.</li>
+    <li>
+      It is named <code>out</code>, <code>target</code> or <code>coverage</code>
+      , git tracks files in it, and no <code>package.json</code> is next to it.
     </li>
     <li>
-      It sits inside a build or dependency folder: <code>node_modules</code>,{" "}
-      <code>target</code>, <code>dist</code>, <code>build</code>,{" "}
-      <code>out</code>, <code>.next</code>, <code>.nuxt</code>,{" "}
-      <code>.svelte-kit</code>, <code>.turbo</code>, <code>.vercel</code>,{" "}
-      <code>.output</code>, <code>coverage</code>, <code>__pycache__</code>,{" "}
-      <code>.venv</code>, <code>venv</code>, <code>.mypy_cache</code>,{" "}
-      <code>.ruff_cache</code>, <code>.pytest_cache</code>, <code>.tox</code>,{" "}
-      <code>.git</code>, <code>.terraform</code>, <code>.gradle</code>,{" "}
-      <code>Pods</code>, <code>.expo</code>, <code>.astro</code>,{" "}
-      <code>.cache</code>, <code>.parcel-cache</code>,{" "}
-      <code>storybook-static</code> or <code>bower_components</code>, or in{" "}
-      <code>site-packages</code> or a Python virtualenv of any name (a folder
-      with <code>pyvenv.cfg</code> and, in it, <code>bin/python</code>,{" "}
-      <code>Scripts/python.exe</code>, an activate script or a{" "}
-      <code>site-packages</code> folder under <code>lib</code>). A{" "}
-      <code>target</code>, <code>dist</code>, <code>build</code>,{" "}
-      <code>out</code> or <code>coverage</code> folder that holds source is
-      checked, see{" "}
-      <a href="/docs/commands/check/">
-        <code>rasp check</code>
-      </a>
-      .
-    </li>
-    <li>
-      It sits inside a folder for vendored code: <code>vendor</code>,{" "}
-      <code>external</code>, <code>third_party</code> or <code>3rdparty</code>,
-      also in spellings such as <code>thirdparty</code> and{" "}
-      <code>3rd-party</code>, unless <code>[files] vendored = true</code>.
+      It is named <code>build</code>, git tracks files in it, and no{" "}
+      <code>package.json</code> next to it publishes it.
     </li>
   </ul>
   <p>
-    <code>rasp check</code> and <code>rasp spell</code> also never read
-    lockfiles, files named <code>*.min.*</code>, source maps, snapshots and
-    binary files. Hidden files such as <code>.github/workflows/ci.yml</code> are
-    checked.
+    A folder with a <code>CACHEDIR.TAG</code>, which cargo writes into its
+    output, does not count as a package or crate. <code>rasp lint</code> and{" "}
+    <code>rasp fmt</code> leave out the Python files of a <code>dist</code>{" "}
+    folder unless you name them, because ruff does.
   </p>
+
+  <h3>Files and folders that you name</h3>
+  <p>
+    What you name on the command line, as in <code>rasp check fixtures</code>,
+    is read even when an ignore file or the list above leaves it out. Only{" "}
+    <code>exclude</code> under <code>[files]</code> still counts:
+  </p>
+  <table>
+    <thead>
+      <tr>
+        <th>You name</th>
+        <th>
+          <code>.gitignore</code>, <code>.raspignore</code>, default folders
+        </th>
+        <th>
+          <code>exclude</code> in <code>rasp.toml</code>
+        </th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>A folder</td>
+        <td>Read</td>
+        <td>Left out</td>
+      </tr>
+      <tr>
+        <td>A file</td>
+        <td>Read</td>
+        <td>
+          Left out. But <code>rasp lint</code> reads the file, and{" "}
+          <code>rasp fmt</code> does when it is a Python file.{" "}
+          <code>--force-exclude</code> changes that for Python files.
+        </td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3>Large and unreadable files</h3>
   <p>
     <code>rasp fmt</code>, <code>rasp lint</code> and <code>rasp doctor</code>{" "}
     leave out files over 10 MiB, such as a generated bundle, and print one line
-    per path. A file or folder rasp cannot read, for example one without read
-    permission, was not checked, so <code>rasp check</code>,{" "}
-    <code>rasp fmt</code>, <code>rasp lint</code>, <code>rasp spell</code>,{" "}
-    <code>rasp deadcode</code> and <code>rasp i18n check</code> finish the rest
-    of the project, name the path and exit <code>2</code>. The other commands
-    print a warning. A folder that git ignores is left alone.
-  </p>
-  <pre data-lang="text"><code>warning: skipped assets/bundle.js: 212 MiB is over the 10 MiB limit
-rasp: cannot read secrets: permission denied; make the folder readable, or add it to .gitignore</code></pre>
-  <p>
-    <code>rasp fmt --check</code> also fails for a file over the limit that it
-    would have formatted, until you leave it out here.
+    for each. <code>rasp fmt --check</code> also fails for such a file, until
+    you leave it out.
   </p>
   <p>
-    A file you name on the command line, as in{" "}
-    <code>rasp check fixtures/a.ts</code>, is checked even when{" "}
-    <code>.gitignore</code> or <code>.raspignore</code> would skip it.{" "}
-    <code>files.exclude</code> still applies to it.
+    A file or folder that rasp cannot read was not checked. So the command
+    finishes the rest of the project, names the path and exits <code>2</code>. A
+    folder that git ignores is left alone.
   </p>
+  <pre data-lang="text"><code>{`warning: skipped assets/bundle.js: 212 MiB is over the 10 MiB limit
+rasp: cannot read secrets: permission denied; make the folder readable, or add it to .gitignore`}</code></pre>
 
   <h2>Which commands read it</h2>
   <table>
     <thead>
       <tr>
         <th>Command</th>
-        <th>Honors .raspignore</th>
+        <th>Reads .raspignore</th>
       </tr>
     </thead>
     <tbody>
       <tr>
         <td>
           <a href="/docs/commands/check/">rasp check</a>,{" "}
-          <a href="/docs/commands/spell/">rasp spell</a>
+          <a href="/docs/commands/spell/">rasp spell</a>,{" "}
+          <a href="/docs/commands/fmt/">rasp fmt</a>
         </td>
-        <td>Yes.</td>
+        <td>Yes, for every language.</td>
       </tr>
       <tr>
         <td>
-          <a href="/docs/commands/fmt/">rasp fmt</a>
+          <a href="/docs/commands/lint/">rasp lint</a>
         </td>
         <td>
-          Yes, for every language. ruff finds the Python files itself, and rasp
-          passes it the paths <code>.raspignore</code> skips.
+          Yes, for every language. What git ignores, <code>exclude</code> under{" "}
+          <code>[files]</code> and vendored code are left out too. Other
+          folders, such as <code>node_modules</code> and <code>build</code>, are
+          linted unless <code>.gitignore</code> names them. With{" "}
+          <code>--staged</code>, <code>--changed</code> and{" "}
+          <code>--affected</code>, none of this holds for JavaScript,
+          TypeScript, Vue, Svelte and Astro files. See{" "}
+          <a href="/docs/commands/lint/#which-files-it-lints">
+            which files rasp lint reads
+          </a>
+          .
         </td>
       </tr>
       <tr>
@@ -229,33 +327,30 @@ rasp: cannot read secrets: permission denied; make the folder readable, or add i
           <a href="/docs/commands/loc/">rasp loc</a>
         </td>
         <td>
-          Yes, next to the tool's own ignore files (<code>.rgignore</code>,{" "}
-          <code>.fdignore</code>, <code>.tokeignore</code>).{" "}
-          <code>--no-ignore</code> turns it off, and so does{" "}
-          <code>--no-ignore-dot</code> in <code>rasp grep</code> and{" "}
-          <code>rasp loc</code>, as with the original tools.
-        </td>
-      </tr>
-      <tr>
-        <td>
-          <a href="/docs/commands/lint/">rasp lint</a>
-        </td>
-        <td>
-          Yes, for every language. The linters also skip what git ignores and
-          vendored code, and what their own settings leave out, such as{" "}
-          <code>ignorePatterns</code> of oxlint.
+          Yes, next to <code>.rgignore</code>, <code>.fdignore</code> and{" "}
+          <code>.tokeignore</code>. <code>--no-ignore</code> turns it off, and
+          so does <code>--no-ignore-dot</code> in <code>rasp grep</code> and{" "}
+          <code>rasp loc</code>. They do not read <code>exclude</code> under{" "}
+          <code>[files]</code>.
         </td>
       </tr>
     </tbody>
   </table>
-
-  <h2>.raspignore or files.exclude</h2>
   <p>
-    Both skip files. Use <code>.raspignore</code> when you think of the rule as
-    "these files are not ours", especially when it is nested in a package. Use{" "}
-    <code>files.exclude</code> in <code>rasp.toml</code> when the excludes
-    belong with the rest of your settings, or when a parent config should share
-    them. To skip a single line, use a{" "}
+    A Go, C or C++ file that keeps other files from being compiled is reported
+    by <code>rasp lint</code> even when it is left out.
+  </p>
+
+  <h2>.raspignore or rasp.toml</h2>
+  <p>
+    Both leave files out. Use <code>.raspignore</code> for files that are not
+    yours, above all in one package of a monorepo. Use <code>exclude</code> in{" "}
+    <code>rasp.toml</code> to keep all settings in one file:
+  </p>
+  <pre data-title="rasp.toml"><code>{`[files]
+exclude = ["fixtures/**", "*.generated.ts"]`}</code></pre>
+  <p>
+    To leave out a single line, use a{" "}
     <a href="/docs/configuration/#suppressing">
       <code>rasp-ignore</code> comment
     </a>{" "}

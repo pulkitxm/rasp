@@ -2,16 +2,37 @@ import type { CommandGuide } from "../commands";
 
 const guide: CommandGuide = {
   group: "Agents",
-  lead: "`rasp mcp` runs a Model Context Protocol server over stdio. Any MCP client, such as a coding agent or an editor, can then call rasp as tools: check, lint and format files, apply safe fixes, explain rules, summarize the project and work on translations. Use it when an agent has no hooks, or when you want the agent to decide when to check.",
+  lead: "`rasp mcp` lets a coding agent call rasp as tools: check, lint and format files, apply safe fixes, run your CI, explain rules and work on translations. It speaks the Model Context Protocol (MCP), which most agents understand. You do not start it yourself: the agent does, once it is registered. Use it when an agent has no hooks, or when the agent should decide when to check.",
   sections: [
+    {
+      title: "Set it up",
+      blocks: [
+        "Run `rasp init --agents` in your repository. It registers the server, and the [hooks](/docs/agents/), for Claude Code and every agent that the project already uses. Windsurf and Cline keep MCP servers in user settings, so add the command there yourself.",
+        "The entry it writes to `.mcp.json` for Claude Code and GitHub Copilot, and to `.cursor/mcp.json`, `.gemini/settings.json` and `.qwen/settings.json`, is:",
+        {
+          title: ".mcp.json",
+          code: '{\n  "mcpServers": {\n    "rasp": {\n      "command": "rasp",\n      "args": ["mcp"]\n    }\n  }\n}',
+        },
+        "Codex gets a table in `.codex/config.toml`:",
+        {
+          title: ".codex/config.toml",
+          code: '[mcp_servers.rasp]\ncommand = "rasp"\nargs = ["mcp"]',
+        },
+        "Zed gets `context_servers.rasp` in `.zed/settings.json`, and opencode gets `mcp.rasp` in `opencode.json`. For any other client, register the command `rasp` with the argument `mcp`.",
+      ],
+    },
     {
       title: "How it works",
       blocks: [
-        "The client starts `rasp mcp` as a child process and sends JSON-RPC messages, one per line, on stdin. rasp answers on stdout. The server speaks the MCP protocol versions `2025-11-25`, `2025-06-18`, `2025-03-26` and `2024-11-05`, and `2026-07-28`, which has no handshake. It supports `initialize`, `server/discover`, `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/templates/list`, `resources/read`, `prompts/list` and `prompts/get`. Notifications get no reply.",
-        "Every call works on the project in the server's current directory. rasp finds the project root and `rasp.toml` the same way `rasp check` does, so the client should start the server in the repository. Paths in tool arguments are relative to the project root.",
-        "Tool results come back twice: as a JSON string in `content` for clients that only read text, and as `structuredContent` for clients that read structured output. A tool refuses an argument that it does not know by its name, and does nothing then. Errors are returned as tool results with `isError: true` and a message that says how to fix the call, so the agent can retry.",
-        "When it starts, the server tells the client: call `context` first for a repo summary, `format`, `check` and `lint` after editing files, `fix` to apply safe autofixes, `ci` before every commit, push and release, `spell`, `deadcode` and `audit` when they are needed, and `explain` for any rule id.",
-        "Linting can run code of the project, as ESLint, RuboCop and Cargo do on their own: a file that `.rubocop.yml` names under `require`, or a `build.rs` when clippy builds the crate. So give an agent the server only in projects you trust.",
+        "The agent starts `rasp mcp` in your repository and sends messages on stdin. rasp answers on stdout, and ends when stdin closes.",
+        {
+          list: [
+            "Every call works on the project in the directory where the server was started. rasp finds the project root and `rasp.toml` as `rasp check` does, on every call, so changes apply without a restart. Paths are relative to the project root.",
+            "When it starts, the server tells the agent how to work: call `context` first, `format`, `check` and `lint` after editing files, `fix` for safe fixes, `ci` before every commit, push and release, and the other tools when they are needed.",
+            "A tool refuses an argument that it does not know and does nothing then. An error says how to repair the call, so the agent can try again.",
+          ],
+        },
+        "Linting can run code of the project, such as a `build.rs` when clippy builds a crate, or a file that `.rubocop.yml` names under `require`. So give an agent the server only in projects you trust.",
       ],
     },
     {
@@ -195,41 +216,26 @@ const guide: CommandGuide = {
       ],
     },
     {
-      title: "Options",
-      blocks: [
-        "`rasp mcp` takes no options. Everything is chosen per call by the client.",
-      ],
-    },
-    {
-      title: "Configuration",
-      blocks: [
-        "`rasp init --agents` registers the server for every agent it sets up except Windsurf and Cline. The entry it writes to `.mcp.json` for Claude Code and GitHub Copilot, and to `.cursor/mcp.json`, `.gemini/settings.json` and `.qwen/settings.json`, is:",
-        {
-          title: ".mcp.json",
-          code: '{\n  "mcpServers": {\n    "rasp": {\n      "command": "rasp",\n      "args": ["mcp"]\n    }\n  }\n}',
-        },
-        "Codex gets a table in `.codex/config.toml`:",
-        {
-          title: ".codex/config.toml",
-          code: '[mcp_servers.rasp]\ncommand = "rasp"\nargs = ["mcp"]',
-        },
-        "Zed gets `context_servers.rasp` in `.zed/settings.json`, and opencode gets `mcp.rasp` in `opencode.json`. For any other client, register the command `rasp` with the argument `mcp`.",
-        "The tools read the project's `rasp.toml` on every call, so changes apply without restarting the server.",
-      ],
-    },
-    {
       title: "Output",
       blocks: [
         "A `check` call with `changed: true` in a project with one broken JSON file and one line of trailing whitespace returns this `structuredContent`:",
         {
-          code: '{\n  "diagnostics": [\n    {\n      "rule": "json-syntax",\n      "severity": "error",\n      "path": "config.json",\n      "line": 1,\n      "column": 18,\n      "end_line": 1,\n      "end_column": 18,\n      "message": "invalid JSON: key must be a string at line 1 column 18",\n      "source": "{ \\"name\\": \\"shop\\",, }",\n      "fixable": false\n    },\n    {\n      "rule": "trailing-whitespace",\n      "severity": "warn",\n      "path": "src/b.ts",\n      "line": 1,\n      "column": 20,\n      "end_line": 1,\n      "end_column": 22,\n      "message": "trailing whitespace",\n      "source": "export const b = 2;  ",\n      "fixable": true\n    }\n  ],\n  "omitted": 0,\n  "errors": 1,\n  "warnings": 1,\n  "files_checked": 2,\n  "failed": [],\n  "skipped": [],\n  "left_out": []\n}',
+          code: '{\n  "diagnostics": [\n    {\n      "rule": "json-syntax",\n      "severity": "error",\n      "path": "config.json",\n      "line": 1,\n      "column": 18,\n      "end_line": 1,\n      "end_column": 18,\n      "message": "invalid JSON: key must be a string at line 1 column 18",\n      "source": "{ \\"name\\": \\"shop\\",, }",\n      "fixable": false\n    },\n    {\n      "rule": "trailing-whitespace",\n      "severity": "warn",\n      "path": "src/b.ts",\n      "line": 1,\n      "column": 20,\n      "end_line": 1,\n      "end_column": 22,\n      "message": "trailing whitespace",\n      "source": "export const b = 2;  ",\n      "fixable": true\n    }\n  ],\n  "omitted": 0,\n  "errors": 1,\n  "warnings": 1,\n  "files_checked": 2,\n  "left_out": [],\n  "failed": [],\n  "skipped": []\n}',
         },
         "A `fix` call with `dry_run: true` on the same project returns the diff it would apply:",
         {
           code: '{\n  "dry_run": true,\n  "files": [\n    {\n      "path": "src/b.ts",\n      "diff": "--- a/src/b.ts\\n+++ b/src/b.ts\\n@@ -1 +1 @@\\n-export const b = 2;  \\n+export const b = 2;\\n"\n    }\n  ],\n  "omitted": 0,\n  "left_alone": [],\n  "failed": [],\n  "skipped": [],\n  "left_out": []\n}',
         },
         "`failed` names every file that could not be read, parsed or written, so an empty list of findings means that the files are clean only when `failed` is empty too. `left_alone` names the files that [rasp must not change](/docs/commands/check/#what-a-fix-leaves-alone), `skipped` names files that were not checked on purpose, with the reason, and `left_out` names folders that rasp leaves out by itself: name one in `paths` to include it.",
-        "The server runs until stdin closes, then exits `0`.",
+        { h3: "For authors of MCP clients" },
+        {
+          list: [
+            "Messages are JSON-RPC, one per line. The server speaks the protocol versions `2025-11-25`, `2025-06-18`, `2025-03-26` and `2024-11-05`, and `2026-07-28`, which has no handshake.",
+            "It supports `initialize`, `server/discover`, `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/templates/list`, `resources/read`, `prompts/list` and `prompts/get`. Notifications get no reply.",
+            "A result comes back twice: as a JSON string in `content` and as `structuredContent`. Errors of a tool are results with `isError: true`.",
+            "`rasp mcp` takes no options. When stdin closes it exits `0`.",
+          ],
+        },
       ],
     },
     {
@@ -268,7 +274,6 @@ const guide: CommandGuide = {
             "`changed: true` needs a git repository. Call `check` without it to check everything.",
             "A broken `rasp.toml` makes every tool except `explain` and `rules` return an error that names the problem. Fix it, see `rasp schema`, and call again.",
             "Every tool that checks or changes your files runs in a process of its own, and so does the `fix-findings` prompt. A crash there comes back as the error of that one call, and the server goes on.",
-            "Windsurf and Cline keep MCP servers in user level settings. Add `rasp` with the argument `mcp` there yourself.",
           ],
         },
       ],
