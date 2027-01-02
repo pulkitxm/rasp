@@ -143,10 +143,7 @@ pub fn container_new_after(tokenizer: &mut Tokenizer) -> State {
         .document_container_stack
         .swap_remove(tokenizer.tokenize_state.document_continued);
 
-    if tokenizer.tokenize_state.document_continued
-        != tokenizer.tokenize_state.document_container_stack.len()
-        && let Err(message) = exit_containers(tokenizer, &Phase::Prefix)
-    {
+    if let Err(message) = exit_containers(tokenizer, &Phase::Prefix) {
         return State::Error(message);
     }
 
