@@ -315,6 +315,7 @@ struct Memory {
     manifests: BTreeMap<PathBuf, Arc<[PathBuf]>>,
     names: BTreeMap<PathBuf, Arc<Names>>,
     targets: HashMap<(PathBuf, PathBuf), Option<Arc<Target>>>,
+    tables: HashMap<PathBuf, Option<Arc<toml::Table>>>,
 }
 
 #[derive(Debug)]
@@ -357,6 +358,15 @@ impl Known {
                 .insert(folder.to_path_buf(), Arc::clone(&names))
         }));
         names
+    }
+
+    fn table(&self, path: &Path) -> Option<Arc<toml::Table>> {
+        if let Some(known) = self.memory(|memory| memory.tables.get(path).cloned()) {
+            return known;
+        }
+        let found = read(path).and_then(|text| text.parse().ok()).map(Arc::new);
+        drop(self.memory(|memory| memory.tables.insert(path.to_path_buf(), found.clone())));
+        found
     }
 
     fn target(&self, named: &Path, base: &Path) -> Option<Arc<Target>> {

@@ -456,7 +456,7 @@ impl Reader<'_> {
         }
         let root = above.iter().find_map(|folder| {
             let path = folder.join("Cargo.toml");
-            let table: toml::Table = read(&path)?.parse().ok()?;
+            let table = self.known.table(&path)?;
             table.contains_key("workspace").then_some((path, table))
         });
         let has_its_own = self
