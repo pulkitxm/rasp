@@ -3398,3 +3398,18 @@ fn an_empty_gitlab_file_has_nothing_to_run() {
         assert!(said.contains("has nothing rasp can run"), "{said}");
     }
 }
+
+#[test]
+fn a_variable_with_two_values_does_not_leave_the_folder() {
+    takes_over(
+        &[("CMakeLists.txt", "project(shop C)\n")],
+        &[
+            "if [ -n \"$X\" ]; then F=-DA=ON; else F=-DA=OFF; fi\nmkdir -p build\ncd build\necho with $F\ncmake .. $F || (rm -f CMakeCache.txt && cmake .. $F)\nmake",
+            "for name in a b; do\n  mkdir -p out\n  cp CMakeLists.txt out/$name.txt\n  echo $name\n  rm -f out/old\ndone",
+        ],
+        &[
+            "for name in /opt ~/shop; do\n  cd $name\n  rm -rf out\ndone",
+            "GO=cd\nif true; then GO=pushd; fi\n$GO /opt\nrm -rf out",
+        ],
+    );
+}
