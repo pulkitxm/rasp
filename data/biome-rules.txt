@@ -72,7 +72,7 @@ complexity/noUselessStringConcat warn =no-useless-concat
 complexity/noUselessStringRaw warn recommended =biome/no-useless-string-raw
 complexity/noUselessSwitchCase warn recommended =unicorn/no-useless-switch-case
 complexity/noUselessTernary warn recommended =no-unneeded-ternary
-complexity/noUselessThisAlias warn recommended =typescript/no-this-alias
+complexity/noUselessThisAlias warn recommended =typescript/no-this-alias -js
 complexity/noUselessTypeConstraint warn recommended =typescript/no-unnecessary-type-constraint
 complexity/noUselessUndefined warn =unicorn/no-useless-undefined
 complexity/noUselessUndefinedInitialization warn recommended =unicorn/no-useless-undefined
@@ -351,7 +351,7 @@ nursery/noTanstackQueryVoidQueryFn error @tanstackQuery @types
 nursery/noTestGlobals warn @test
 nursery/noTestHooks warn @test =jest/no-hooks =vitest/no-hooks
 nursery/noThisOutsideOfClass warn
-nursery/noTripleSlashReference warn =typescript/triple-slash-reference
+nursery/noTripleSlashReference warn =typescript/triple-slash-reference -js
 nursery/noUndeclaredClasses warn @project
 nursery/noUndeclaredCustomProperties warn @project
 nursery/noUninvokedArrayCallback error
@@ -859,14 +859,14 @@ suspicious/noRedundantUseStrict warn recommended =biome/no-redundant-use-strict
 suspicious/noReturnAssign error =no-return-assign
 suspicious/noSelfCompare error recommended =no-self-compare
 suspicious/noShadow warn =no-shadow
-suspicious/noShadowRestrictedNames error recommended =no-shadow-restricted-names
+suspicious/noShadowRestrictedNames error recommended =no-shadow-restricted-names -builtins
 suspicious/noShorthandPropertyOverrides error recommended #css $css-shorthand-property-overrides
 suspicious/noSkippedTests warn @test =biome/no-skipped-tests
 suspicious/noSparseArray error recommended =no-sparse-arrays
 suspicious/noSuspiciousSemicolonInJsx warn recommended =biome/no-suspicious-semicolon-in-jsx
 suspicious/noTemplateCurlyInString warn recommended =no-template-curly-in-string
 suspicious/noThenProperty error recommended =unicorn/no-thenable
-suspicious/noTsIgnore warn recommended =typescript/prefer-ts-expect-error
+suspicious/noTsIgnore warn recommended =typescript/prefer-ts-expect-error -js
 suspicious/noUnassignedVariables warn =no-unassigned-vars
 suspicious/noUndeclaredEnvVars warn recommended @turborepo =biome/no-undeclared-env-vars
 suspicious/noUnknownAtRules error recommended #css $css-unknown-at-rules
@@ -890,7 +890,7 @@ suspicious/useDefaultSwitchClauseLast warn recommended =default-case-last
 suspicious/useDeprecatedDate warn #graphql
 suspicious/useErrorMessage warn =unicorn/error-message
 suspicious/useExpect warn @test =jest/expect-expect =vitest/expect-expect
-suspicious/useGetterReturn error recommended =getter-return
+suspicious/useGetterReturn error recommended =getter-return -ts
 suspicious/useGoogleFontDisplay warn recommended =nextjs/google-font-display
 suspicious/useGuardForIn warn =guard-for-in
 suspicious/useIsArray warn recommended =unicorn/no-instanceof-array
