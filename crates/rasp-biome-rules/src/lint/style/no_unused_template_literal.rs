@@ -134,7 +134,7 @@ fn can_convert_to_string_literal(node: &JsTemplateExpression) -> bool {
                         token
                             .text_trimmed()
                             .bytes()
-                            .any(|byte| matches!(byte, b'\n' | b'\'' | b'"'))
+                            .any(|byte| matches!(byte, b'\n' | b'\r' | b'\'' | b'"'))
                     }
                     Err(_) => {
                         // if we found an error, then just return `true`, which means that this template literal can't be converted to

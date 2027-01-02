@@ -323,6 +323,12 @@ fn stays_as_it_is(rule: &str, file: &str, texts: &[&str]) {
     }
 }
 
+fn is_no_finding(rule: &str, file: &str, texts: &[&str]) {
+    for text in texts {
+        assert!(!is_found(rule, file, text), "{rule} reports {text}");
+    }
+}
+
 #[test]
 fn a_suggested_fix_never_drops_a_comment() {
     stays_as_it_is(
@@ -374,6 +380,15 @@ fn a_fix_writes_the_line_ends_of_its_file() {
     assert_eq!(
         fixed("useStrictMode", "a.cjs", "total = 1;\r\nsum = 2;\r\n"),
         "\"use strict\";\r\ntotal = 1;\r\nsum = 2;\r\n"
+    );
+}
+
+#[test]
+fn a_template_with_a_lone_carriage_return_stays() {
+    is_no_finding(
+        "noUnusedTemplateLiteral",
+        "a.js",
+        &["export const lines = `a\rb`;\n"],
     );
 }
 
