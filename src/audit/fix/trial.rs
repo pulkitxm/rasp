@@ -174,9 +174,14 @@ fn drops(before: &[TargetResult], after: &[TargetResult]) -> Vec<Drop> {
             ) else {
                 continue;
             };
-            let noisy = category == "performance";
+            let noisy = matches!(category, "performance" | "best-practices");
+            let allowed = if category == "performance" {
+                NOISE
+            } else {
+                ROUNDING
+            };
             let points = ((before - after) * 1000.0).round() / 10.0;
-            if points > if noisy { NOISE } else { ROUNDING } {
+            if points > allowed {
                 found.push(Drop {
                     target: now.target.clone(),
                     said: format!(
@@ -746,7 +751,7 @@ impl<'a> Trial<'a> {
         }
         let targets: BTreeSet<String> = found.into_iter().map(|drop| drop.target).collect();
         progress(&format!(
-            "rasp audit: performance looks lower on {}, measuring again",
+            "rasp audit: a score looks lower on {}, measuring again",
             plural(targets.len(), "page")
         ));
         *report = (self.case.again)(Some((&targets, report)))?;
