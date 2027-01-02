@@ -18,6 +18,7 @@ use anyhow::Result;
 use globset::GlobSet;
 use rayon::prelude::*;
 use regex::Regex;
+use rustc_hash::FxHashMap;
 
 use crate::cache::{self, FileState, ResultCache};
 use crate::config::{self, Config, Group, Home, RuleSetting, Tree};
@@ -376,7 +377,7 @@ struct OverrideCompiled {
 
 #[derive(Debug)]
 pub(crate) struct Plan {
-    levels: BTreeMap<&'static str, Severity>,
+    levels: FxHashMap<&'static str, Severity>,
     engine_levels: BTreeMap<String, Severity>,
     uses_rules_by_language: bool,
     rule_filter: Vec<String>,
@@ -391,7 +392,7 @@ pub(crate) struct Plan {
 impl Plan {
     pub(crate) fn new(home: &Home, rule_filter: &[String]) -> Result<Self> {
         let config = &home.config;
-        let mut levels = BTreeMap::new();
+        let mut levels = FxHashMap::default();
         for meta in CATALOG {
             let level = if rule_filter.is_empty() {
                 rules::base_level(config, meta)
