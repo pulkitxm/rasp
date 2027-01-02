@@ -174,11 +174,7 @@ impl Workspace {
 
     pub(crate) fn upstream(&self) -> BTreeMap<String, Arc<[Arc<Upstream>]>> {
         let names = self.index_by_name();
-        let folders: Vec<Arc<Upstream>> = self
-            .packages
-            .iter()
-            .map(|package| Arc::new(self.folder_of(package)))
-            .collect();
+        let folders = self.folders();
         let below = |(index, package): (usize, &Package)| {
             let start = BTreeSet::from([index]);
             let reached = self.reached(&names, &start, |package| &package.dependencies);
@@ -189,11 +185,11 @@ impl Workspace {
         self.packages.iter().enumerate().map(below).collect()
     }
 
-    pub(crate) fn folders_below(&self, start: &BTreeSet<usize>) -> Vec<Upstream> {
-        let names = self.index_by_name();
-        let reached = self.reached(&names, start, |package| &package.dependencies);
-        let packages = reached.iter().filter_map(|index| self.packages.get(*index));
-        packages.map(|package| self.folder_of(package)).collect()
+    pub(crate) fn folders(&self) -> Vec<Arc<Upstream>> {
+        let packages = self.packages.iter();
+        packages
+            .map(|package| Arc::new(self.folder_of(package)))
+            .collect()
     }
 
     fn folder_of(&self, package: &Package) -> Upstream {
