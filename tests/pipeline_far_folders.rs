@@ -794,6 +794,21 @@ const OTHERS: &[Case] = &[
         far: "settings/all.json",
     },
     Case {
+        name: "phpstan includes",
+        config: IN_APP,
+        files: &[
+            (
+                "app/phpstan.neon",
+                "includes:\n  - ../settings/all.neon # shared\nparameters:\n  level: 5\n",
+            ),
+            (
+                "settings/all.neon",
+                "parameters:\n\tlevel: 5\nincludes: [far.neon, 'php.neon']\n",
+            ),
+        ],
+        far: "settings/far.neon",
+    },
+    Case {
         name: "composer path",
         config: IN_APP,
         files: &[

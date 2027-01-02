@@ -42,6 +42,7 @@ pub(super) enum Format {
     Pnpm,
     TypeScript,
     Pyright,
+    Neon,
     Deno,
     Cargo,
     CargoConfig,
@@ -60,7 +61,7 @@ pub(super) enum Format {
     Yaml,
 }
 
-const BY_NAME: [(&str, Format); 33] = [
+const BY_NAME: [(&str, Format); 36] = [
     ("Package.swift", Format::Code(SWIFT)),
     ("Project.swift", Format::Code(SWIFT)),
     ("Workspace.swift", Format::Code(SWIFT)),
@@ -94,6 +95,9 @@ const BY_NAME: [(&str, Format); 33] = [
     ("project.yml", Format::Yaml),
     ("project.yaml", Format::Yaml),
     ("pyrightconfig.json", Format::Pyright),
+    ("phpstan.neon", Format::Neon),
+    ("phpstan.neon.dist", Format::Neon),
+    ("phpstan.dist.neon", Format::Neon),
 ];
 
 const BY_END: [(&str, Format); 12] = [
@@ -150,6 +154,7 @@ impl Format {
             self,
             Self::TypeScript
                 | Self::Pyright
+                | Self::Neon
                 | Self::Requirements
                 | Self::Make
                 | Self::DotNet
@@ -254,6 +259,10 @@ pub(super) fn read(format: Format, text: &str, found: &mut Mentions) {
         Format::Pnpm => yaml(text).map(|yaml| pnpm_of_its_own(&yaml, found)),
         Format::TypeScript => parsed(text).map(|json| type_script(&json, found)),
         Format::Pyright => parsed(text).map(|json| pyright(&json, found)),
+        Format::Neon => {
+            neon(text, found);
+            Some(())
+        }
         Format::Deno => parsed(text).map(|json| every_json(&json, &mut |path| script(path, found))),
         Format::CargoConfig => tables(text).map(|table| patched(&table, found)),
         Format::Cargo | Format::Python => tables(text).map(|table| toml_paths(&table, found)),
@@ -514,6 +523,34 @@ fn in_packages(path: &str) -> Vec<String> {
 fn pyright(json: &Json, found: &mut Mentions) {
     if let Some(path) = json.get("extends").and_then(Json::as_str) {
         found.sure(path);
+    }
+}
+
+fn neon(text: &str, found: &mut Mentions) {
+    let mut is_a_list = false;
+    for line in text.lines() {
+        let line = line.split(" #").next().unwrap_or(line);
+        let inner = line.trim();
+        if inner.is_empty() || inner.starts_with('#') {
+            continue;
+        }
+        let is_at_the_start = !line.starts_with([' ', '\t']);
+        let named = if let Some(list) = inner.strip_prefix("includes:").filter(|_| is_at_the_start)
+        {
+            is_a_list = true;
+            list.trim_matches([' ', '\t', '[', ']'])
+        } else if let Some(one) = inner.strip_prefix('-').filter(|_| is_a_list) {
+            one
+        } else {
+            is_a_list = false;
+            continue;
+        };
+        for path in named.split(',') {
+            let path = path.trim().trim_matches(['"', '\'']);
+            if !path.is_empty() {
+                found.sure(path);
+            }
+        }
     }
 }
 
