@@ -531,3 +531,36 @@ fn schema_validate_masks_values_and_never_prints_secrets() {
     assert_eq!(found.len(), 5, "{found:#?}");
     assert!(found.iter().all(|m| m.contains("***")), "{found:#?}");
 }
+
+#[test]
+fn a_project_without_an_env_file_is_told_that_no_value_was_checked() {
+    let dir = project();
+    let root = dir.path();
+    let table = |name: &str| format!("[env.vars.{name}]\ntype = \"url\"\nrequired = true\n");
+    let config = format!("root = true\n{}{}", table("RASP_ONE"), table("RASP_TWO"));
+    write(root, "rasp.toml", &config);
+    write(root, ".env.example", "RASP_ONE=\nRASP_TWO=\n");
+    let run = |args: &[&str]| {
+        let out = rasp(root, args);
+        (out.status.code(), text(&out.stderr))
+    };
+    let (code, said) = run(&["env", "check"]);
+    assert_eq!(code, Some(0), "a fresh clone has no .env: {said}");
+    assert_eq!(
+        said,
+        "warning: found no .env file, so no value was checked, also not whether the required variables are set: RASP_ONE, RASP_TWO\n"
+    );
+    let (code, said) = run(&["env", "check", "--process"]);
+    assert_eq!(
+        (code, said.as_str()),
+        (Some(1), ""),
+        "the process was asked"
+    );
+    write(
+        root,
+        ".env",
+        "RASP_ONE=https://a.test\nRASP_TWO=https://b.test\n",
+    );
+    let (code, said) = run(&["env", "check"]);
+    assert_eq!((code, said.as_str()), (Some(0), ""), "there is one");
+}

@@ -162,7 +162,7 @@ const guide: CommandGuide = {
             ],
           },
         },
-        "The exit code is `0` when there are no errors, `1` when there are errors (or warnings with `--deny-warnings`), and `2` when the command cannot run, for example because the schema is invalid, `example` in `[env]` names a file that does not exist and whose name does not end like one, or a file or a folder that `files` reaches cannot be read. A name in `files` that is not there, such as `.env` on a fresh clone, and a glob that matches no file get a warning and do not change the exit code.",
+        "The exit code is `0` when there are no errors, `1` when there are errors (or warnings with `--deny-warnings`), and `2` when the command cannot run, for example because the schema is invalid, `example` in `[env]` names a file that does not exist and whose name does not end like one, or a file or a folder that `files` reaches cannot be read. A name in `files` that is not there, such as `.env` on a fresh clone, and a glob that matches no file get a warning and do not change the exit code. The same holds when the project root has no env file at all: the warning says that no value was checked and names the required variables.",
       ],
     },
     {
