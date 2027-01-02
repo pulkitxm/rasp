@@ -1,7 +1,5 @@
 # Own commands start nothing (OWN5)
 
-State: work in progress, numbers of the tests and of bench.py still missing.
-
 ## What was wrong
 
 The key of a `run` task counts every program that any input file names. A task whose command is only `rasp deadcode`, or `git ls-files -z -- '*.ts' | xargs -0 rasp fmt --check`, therefore counted the installed browsers as soon as one file named Playwright, and CMake as soon as one file started it. On a newer runner image both have another version, so the task ran again although it starts neither.
@@ -42,3 +40,30 @@ No, not safely. The script is only the start of what runs. With made-up examples
 - `"check:types": "$TOOL --noEmit"` takes the program from a variable.
 
 A safe version would be the reader of this change for the called script: follow it only when the script, its `pre` and `post` scripts and the settings above are plain, and when all that is left are rasp's own commands. Any other program reads files of its own, and then only the names in all files are on the safe side. Until then `inputs` is the way to leave files out.
+
+## Proof
+
+**The cause**, with the release build of the base (de3b7e76) and a made-up project of one TypeScript file, three `run` tasks (`rasp deadcode`, `git ls-files | xargs rasp fmt --check`, `rasp spell`) and one `fmt` step. The PATH holds made-up programs `google-chrome` and `cmake` that say another version on the second machine.
+
+| Project | Second run, same machine | Run with another Chrome and CMake |
+| --- | --- | --- |
+| no file names a program | 5 of 5 cached | 5 of 5 cached |
+| `film.mjs` imports Playwright, `build.py` starts cmake | 5 of 5 cached | 1 of 5 cached: the three `run` tasks and the group that waits for them ran again, the `fmt` step did not |
+| the same with this change | 5 of 5 cached | 5 of 5 cached |
+
+**Child processes** (`strace -f -e trace=execve,execveat`, no daemon, an empty cache), in one project with TypeScript, shell, Markdown and schemas, and in one with every language that rasp reads:
+
+| Command | Starts |
+| --- | --- |
+| `rasp check`, `spell`, `loc`, `env check`, `schema validate` | nothing |
+| `rasp deadcode` | `git rev-parse --show-toplevel`, nothing else |
+| `rasp fmt --check` | nothing in the first; `node` for a Prettier config that needs it, and rasp itself for SQL, in the second |
+| `rasp lint` | the pinned tools that rasp brings (ShellCheck, lychee, mago, clang-tidy), `java`; with Rust and Go files also `cargo`, `clippy-driver`, `go`, `vet`, `git`, which is why everything counts there |
+
+The test `a_command_of_rasp_starts_no_program_but_the_ones_that_count` keeps this true: it puts a trap in place of each other program.
+
+**Tests.** `tests/own_commands.rs` (14 tests, 52 forms of commands through `rasp plan`) and `src/pipeline/own/tests.rs` (9 tests, 130 refused forms, `.exe` names of Windows). Every task exists as a command and as a step.
+
+- Red before: with the reader of commands switched off, 9 of the 14 fail. The others describe what was right before and must stay so.
+- Red without the guards: with a reader that takes every command that holds a name of rasp, 8 of the 14 fail, among them each test of a guard (forms, xargs names, PATH, functions of bash, another rasp, code of the project, git and xargs, the workspace around dead code).
+- Another version of rasp: rasp built once as 0.1.10 and once as 0.1.11, `rasp plan` over 16 tasks (8 commands, 8 steps): every key differs.
