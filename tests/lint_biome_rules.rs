@@ -384,6 +384,23 @@ fn a_doc_comment_loses_only_the_asterisk_that_is_too_much() {
 }
 
 #[test]
+fn a_function_that_is_made_with_new_is_no_component() {
+    is_no_finding(
+        "noComponentHookFactories",
+        "a.js",
+        &[
+            "function open() {\n  function Shop() { this.isOpen = true; }\n  return new Shop();\n}\n",
+            "function open() {\n  function Shop() {}\n  Shop.prototype.close = close;\n  return Shop;\n}\n",
+        ],
+    );
+    assert!(is_found(
+        "noComponentHookFactories",
+        "a.jsx",
+        "function open() {\n  function Shop() { return <b>shop</b>; }\n  return <Shop />;\n}\n"
+    ));
+}
+
+#[test]
 fn a_function_that_is_used_as_a_class_stays_a_function() {
     is_no_finding(
         "useArrowFunction",
