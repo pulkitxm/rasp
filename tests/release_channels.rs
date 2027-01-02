@@ -110,8 +110,11 @@ fn a_push_that_chocolatey_refuses_fails_its_job() {
     for (push, passes) in [
         ("201", true),
         ("409 (A package already exists.)", true),
+        ("409 (Conflict)", true),
+        ("The remote server returned an error: (409) Conflict.", true),
         ("403 (The specified API key is invalid.)", false),
         ("503 (Service Unavailable)", false),
+        ("503 (Service Unavailable), request 7f409c", false),
     ] {
         let pushed = chocolatey(&shell, "0", push, "key");
         assert_eq!(
