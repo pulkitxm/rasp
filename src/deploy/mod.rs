@@ -528,7 +528,6 @@ impl Way<'_> {
             &node,
             &exec::Context {
                 root: &self.loaded.root,
-                config: self.loaded.named.as_deref(),
                 affected: None,
                 running: format!("{outer}{}\n", self.target.book.id),
                 is_strict: false,

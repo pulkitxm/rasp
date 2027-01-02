@@ -41,7 +41,8 @@ impl From<Option<python::Invocation>> for Python {
 const UNREADABLE: &str = "ruff/E902";
 
 fn memory_of(opened: &Opened, command: memory::Command, args: &[OsString]) -> Option<Memory> {
-    if opened.root != opened.cwd || crate::config::named().is_some() {
+    let is_named = crate::config::named().or_else(crate::config::stand_in);
+    if opened.root != opened.cwd || is_named.is_some() {
         return None;
     }
     Memory::of(command, args, &opened.root, &opened.home.config)

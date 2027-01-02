@@ -2317,7 +2317,6 @@ fn engine_args(rest: &[OsString]) -> (Vec<OsString>, Vec<OsString>) {
         arg == "--config" || arg == "-c" || arg.as_encoded_bytes().starts_with(b"--config=")
     };
     if let Some(own) = crate::lint_javascript::named()
-        && !config::reads_beside_named()
         && !oxlint.iter().any(names_a_config)
     {
         drop(oxlint.splice(0..0, ["--config".into(), own.into()]));

@@ -53,7 +53,6 @@ pub(crate) type Says<'a> = &'a (dyn Fn(&str) + Sync);
 
 pub(crate) struct Context<'a> {
     pub(crate) root: &'a Path,
-    pub(crate) config: Option<&'a Path>,
     pub(crate) affected: Option<String>,
     pub(crate) running: String,
     pub(crate) is_strict: bool,
@@ -300,8 +299,8 @@ fn rasp(node: &Node, ctx: &Context<'_>) -> Result<Command> {
         .env_remove("FORCE_COLOR")
         .env_remove("GITHUB_ACTIONS")
         .env_remove("GITHUB_STEP_SUMMARY");
-    if config_arg(node, ctx).is_some() {
-        _ = command.env(crate::config::BESIDE_NAMED, "1");
+    if let Some(file) = crate::config::stand_in() {
+        _ = command.env(crate::config::STAND_IN, file);
     }
     Ok(command)
 }
@@ -445,19 +444,8 @@ impl StepResult {
     }
 }
 
-fn config_arg(node: &Node, ctx: &Context<'_>) -> Option<OsString> {
-    let names_one = |arg: &String| arg.starts_with("--config") || arg.starts_with("-c");
-    let config = ctx.config?;
-    (!node.spec.args.iter().any(names_one)).then(|| {
-        let mut arg = OsString::from("--config=");
-        arg.push(config);
-        arg
-    })
-}
-
 fn builtin(step: Step, node: &Node, ctx: &Context<'_>, notes: Notes<'_>) -> Result<StepResult> {
     let affected = affected_arg(node, ctx);
-    let config = config_arg(node, ctx);
     match step {
         Step::Check | Step::Spell | Step::Env | Step::Schema => {
             let mut command = rasp(node, ctx)?;
@@ -468,7 +456,6 @@ fn builtin(step: Step, node: &Node, ctx: &Context<'_>, notes: Notes<'_>) -> Resu
             }
             _ = command
                 .args(["--format", "json"])
-                .args(config.iter())
                 .args(affected.iter())
                 .args(&node.spec.args);
             let out = split(command, notes)?;
@@ -492,7 +479,6 @@ fn builtin(step: Step, node: &Node, ctx: &Context<'_>, notes: Notes<'_>) -> Resu
             let mut command = rasp(node, ctx)?;
             _ = command
                 .args(["fmt", "--check"])
-                .args(config.iter())
                 .args(affected.iter())
                 .args(&node.spec.args);
             let captured = capture(command, notes, Ends::Nothing, None)?;
@@ -508,7 +494,6 @@ fn builtin(step: Step, node: &Node, ctx: &Context<'_>, notes: Notes<'_>) -> Resu
             _ = command
                 .env(crate::cli::LINT_JSON, "1")
                 .arg("lint")
-                .args(config.iter())
                 .args(affected.iter());
             let out = split(command, notes)?;
             let mut log = String::new();
@@ -531,7 +516,6 @@ fn builtin(step: Step, node: &Node, ctx: &Context<'_>, notes: Notes<'_>) -> Resu
             let mut command = rasp(node, ctx)?;
             _ = command
                 .args(["audit", "web", "--format", "pretty"])
-                .args(config.iter())
                 .args(&node.spec.args);
             let captured = capture(command, notes, Ends::Nothing, None)?;
             Ok(StepResult::plain(captured.code, captured.output))
@@ -540,7 +524,7 @@ fn builtin(step: Step, node: &Node, ctx: &Context<'_>, notes: Notes<'_>) -> Resu
             let mut command = rasp(node, ctx)?;
             _ = command.arg(step.name());
             if step == Step::Lint {
-                _ = command.args(config.iter()).args(affected.iter());
+                _ = command.args(affected.iter());
             }
             _ = command.args(&node.spec.args);
             let captured = capture(command, notes, Ends::Nothing, None)?;

@@ -173,7 +173,6 @@ pub(crate) struct Loaded {
     pub(crate) config: crate::config::Config,
     config_text: String,
     configs: Vec<(PathBuf, Look)>,
-    pub(crate) named: Option<PathBuf>,
     texts: Arc<Texts>,
     id_of_texts: String,
     store: Store,
@@ -233,6 +232,9 @@ fn up_to_repository(folder: &Path) -> impl Iterator<Item = &Path> {
 
 pub(crate) fn load(config: Option<&Path>) -> Result<Loaded> {
     let cwd = crate::canonical::working_folder()?;
+    if let Some(config) = config {
+        crate::config::let_stand_in(&cwd.join(config));
+    }
     let loaded = crate::config::load(&cwd, config)?;
     let root = loaded.root.canonicalize().unwrap_or(loaded.root);
     let names = up_to_repository(&root)
@@ -241,13 +243,7 @@ pub(crate) fn load(config: Option<&Path>) -> Result<Loaded> {
     let configs = scene::looks(names);
     let texts = Arc::new(texts_of(&root, &configs));
     let config_text = joined(&texts);
-    let is_found_anyway = |path: &Path| {
-        let mut usual = crate::config::FILE_NAMES.iter();
-        usual.any(|name| path.ends_with(name))
-    };
-    let given = config.filter(|path| !is_found_anyway(path));
     Ok(Loaded {
-        named: given.map(|path| cwd.join(path)),
         around: around::Around::new(&root),
         far: far::Known::new(&root),
         config: loaded.config,
@@ -439,7 +435,7 @@ impl Hashed {
     }
 
     fn project(node: &Node, loaded: &Loaded, files: &[String]) -> Option<Self> {
-        let step = step_of(node).filter(|step| step::reads_the_project(*step))?;
+        let step = step_of(node).filter(|step| step::looks_at_the_project(*step))?;
         let around = (step == Step::Deadcode).then(|| crate::deadcode::root_around(&node.dir));
         let root = around
             .filter(|around| loaded.root.starts_with(around))
@@ -2700,7 +2696,6 @@ pub(crate) fn execute(
     let style = Style::stdout();
     let ctx = exec::Context {
         root: &loaded.root,
-        config: loaded.named.as_deref(),
         affected: graph
             .affected
             .as_ref()
