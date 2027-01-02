@@ -472,3 +472,24 @@ fn a_js_file_of_node_without_an_import_is_a_script() {
         );
     }
 }
+
+#[test]
+fn a_finding_says_in_words_what_its_repair_does() {
+    for (rule, text, said) in [
+        (
+            "useArrowFunction",
+            "export const open = function () {\n  return 1;\n};\n",
+            "This function expression can be turned into an arrow function: Use an arrow function instead",
+        ),
+        (
+            "noGlobalDirnameFilename",
+            "export const here = __dirname;\n",
+            "Don't use __dirname: Replace __dirname with import.meta.dirname",
+        ),
+    ] {
+        let repo = Repo::new(rule, "");
+        repo.write("a.js", text);
+        let out = String::from_utf8(repo.lint(&[]).stdout).unwrap();
+        assert!(out.contains(said), "{out}");
+    }
+}

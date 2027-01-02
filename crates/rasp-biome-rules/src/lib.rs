@@ -25,6 +25,7 @@ use biome_analyze::{
     options::RuleOptions,
 };
 use biome_aria::AriaRoles;
+use biome_console::MarkupBuf;
 use biome_diagnostics::{Diagnostic, PrintDescription};
 use biome_js_parser::{JsParserOptions, Parse};
 use biome_js_syntax::{AnyJsRoot, JsLanguage, JsSyntaxKind, JsSyntaxToken};
@@ -67,6 +68,7 @@ pub struct Problem {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Change {
+    pub message: String,
     pub start: usize,
     pub end: usize,
     pub text: String,
@@ -243,7 +245,12 @@ pub fn organized(
         };
         root = changed;
     }
-    Ok(changed(text, &root.syntax().to_string(), true))
+    Ok(changed(
+        text,
+        &root.syntax().to_string(),
+        "Sort the imports and exports".to_owned(),
+        true,
+    ))
 }
 
 const KEEPS_BEHAVIOUR: [&str; 3] = ["noOctalEscape", "noUnusedTemplateLiteral", "useWhile"];
@@ -304,8 +311,9 @@ pub fn problems(
             .and_then(|action| {
                 let is_safe = KEEPS_BEHAVIOUR.contains(&rule.rule_name())
                     && !is_a_statement_of_its_own(&root, signal);
+                let message = said(&action.message);
                 let after = action.mutation.commit().to_string();
-                changed(text, &after, is_safe)
+                changed(text, &after, message, is_safe)
             });
         found.extend(problem(signal, fix));
     });
@@ -420,7 +428,12 @@ fn problem(signal: &dyn AnalyzerSignal<JsLanguage>, fix: Option<Change>) -> Opti
     })
 }
 
-fn changed(before: &str, after: &str, is_safe: bool) -> Option<Change> {
+fn said(message: &MarkupBuf) -> String {
+    let parts = message.0.iter().map(|part| part.content.as_str());
+    parts.collect::<String>().trim_end_matches('.').to_owned()
+}
+
+fn changed(before: &str, after: &str, message: String, is_safe: bool) -> Option<Change> {
     let same = |(a, b): &(char, char)| a == b;
     let start: usize = before
         .chars()
@@ -439,6 +452,7 @@ fn changed(before: &str, after: &str, is_safe: bool) -> Option<Change> {
     let old = old.get(..old.len() - end)?;
     let new = new.get(..new.len() - end)?;
     (!old.is_empty() || !new.is_empty()).then(|| Change {
+        message,
         start,
         end: start + old.len(),
         text: new.to_owned(),

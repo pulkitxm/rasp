@@ -65,15 +65,19 @@ pub fn tell_biome_problem(problem: Problem, ctx: &LintContext) {
     let Some(place) = span(problem.start, problem.end) else {
         return;
     };
-    let diagnostic = OxcDiagnostic::warn(problem.message).with_label(place);
-    let Some((change, place)) = problem.fix.and_then(placed) else {
-        ctx.diagnostic(diagnostic);
+    let Some((change, at)) = problem.fix.and_then(placed) else {
+        ctx.diagnostic(OxcDiagnostic::warn(problem.message).with_label(place));
         return;
     };
+    let message = problem.message.trim_end_matches('.').to_owned();
+    let diagnostic = OxcDiagnostic::warn(message).with_label(place);
+    let (text, help) = (change.text, change.message);
     if change.is_safe {
-        ctx.diagnostic_with_fix(diagnostic, |fixer| fixer.replace(place, change.text));
+        ctx.diagnostic_with_fix(diagnostic, |fixer| fixer.replace(at, text).with_message(help));
     } else {
-        ctx.diagnostic_with_suggestion(diagnostic, |fixer| fixer.replace(place, change.text));
+        ctx.diagnostic_with_suggestion(diagnostic, |fixer| {
+            fixer.replace(at, text).with_message(help)
+        });
     }
 }
 
