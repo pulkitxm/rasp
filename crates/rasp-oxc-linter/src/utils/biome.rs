@@ -86,8 +86,8 @@ pub fn biome_source<'c>(ctx: &'c LintContext) -> Option<(&'c Utf8Path, JsFileSou
     });
     let source =
         if is_page { source_in_page(ctx.source_type().is_module()) } else { source_of_any(path)? };
-    if let Some(refused) = read_again_too_often(ctx) {
-        tell_refused_by_biome(&refused, ctx);
+    if let Some(refused) = ctx.not_for_biome(|| read_again_too_often(ctx)) {
+        tell_refused_by_biome(refused, ctx);
         return None;
     }
     Some((path, source))

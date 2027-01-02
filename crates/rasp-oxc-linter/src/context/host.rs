@@ -13,6 +13,7 @@ use oxc_diagnostics::OxcDiagnostic;
 use oxc_parser::Token;
 use oxc_semantic::{NodeId, ReferenceId, Semantic, SymbolId};
 use oxc_span::SourceType;
+use rasp_biome_rules::NotParsed;
 
 use crate::{
     AllowWarnDeny, FrameworkFlags,
@@ -56,6 +57,7 @@ pub struct ContextSubHost<'a> {
     pub(super) parser_tokens: ArenaBox<'a, [Token]>,
     /// The source text offset of the sub host
     pub(super) source_text_offset: u32,
+    pub(super) not_for_biome: OnceCell<Option<NotParsed>>,
     file_text: &'a str,
 }
 
@@ -85,6 +87,7 @@ impl<'a> ContextSubHost<'a> {
             .build(semantic.source_text(), semantic.comments());
 
         Self {
+            not_for_biome: OnceCell::new(),
             semantic,
             module_record,
             source_text_offset,
