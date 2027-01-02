@@ -1017,6 +1017,7 @@ const DIRECTIVES: &[&str] = &[
 ];
 
 const NOT_IN_SCRIPTS: &[&str] = &[
+    "^(region|endregion):",
     "^(frozen_string_literal|encoding|coding)[:=]",
     "^(syntax|escape|check)=",
     r"^ignore(_for_file)?:\s",

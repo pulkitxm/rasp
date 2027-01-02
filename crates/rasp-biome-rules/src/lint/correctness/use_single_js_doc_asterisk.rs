@@ -234,7 +234,7 @@ fn get_invalid_jsdoc_line_start(text: &str) -> Option<InvalidJsDocLineIndexes> {
             for (char_index, &b) in byte_it {
                 if b == b'*' {
                     if asterisk_is_part_of_comment_content(bytes, char_index + 1) {
-                        return invalid_asterisk_index.map(|_| (line_index, char_index));
+                        return invalid_asterisk_index.map(|last| (line_index, last + 1));
                     }
 
                     invalid_asterisk_index = Some(char_index);

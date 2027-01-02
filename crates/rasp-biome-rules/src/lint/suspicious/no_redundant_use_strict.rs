@@ -1,5 +1,5 @@
 use crate::JsRuleAction;
-use crate::utils::module_kind::{ModuleKind, module_kind};
+use crate::utils::module_kind::{KindOfFile, ModuleKind};
 use biome_analyze::{Ast, FixKind, Rule, RuleDiagnostic, context::RuleContext, declare_lint_rule};
 use biome_console::markup;
 use biome_diagnostics::Severity;
@@ -121,7 +121,7 @@ impl Rule for NoRedundantUseStrict {
         let root = ctx.root();
         match root {
             biome_js_syntax::AnyJsRoot::JsModule(js_module)
-                if module_kind(&ctx.root(), ctx.file_path()) != ModuleKind::CommonJs =>
+                if KindOfFile::kind(ctx.get_service(), &ctx.root(), ctx.file_path()) != ModuleKind::CommonJs =>
             {
                 outer_most = Some(js_module.into());
             }

@@ -36,7 +36,7 @@ use serde_json::Value;
 use crate::services::constructed::Constructed;
 use crate::services::embedded::EmbeddedService;
 use crate::services::project::Project;
-use crate::utils::module_kind::is_a_script_by_its_package;
+use crate::utils::module_kind::{KindOfFile, is_a_script_by_its_package};
 
 pub use biome_languages::JsFileSource;
 pub use biome_rule_options::organize_imports::OrganizeImportsOptions;
@@ -175,6 +175,9 @@ fn analyzed(
         "noComponentHookFactories" | "useArrowFunction" => {
             services.insert_service(Constructed::in_file(root))
         }
+        "noGlobalDirnameFilename" | "noProcessGlobal" | "noRedundantUseStrict" => {
+            services.insert_service(KindOfFile::default())
+        }
         _ => services.insert_service(project),
     }
     let mut emit = |signal: &dyn AnalyzerSignal<JsLanguage>| {
@@ -300,7 +303,8 @@ pub fn problems(
         if !is_of_rule {
             return;
         }
-        let is_safe = KEEPS_BEHAVIOUR.contains(&rule.rule_name())
+        let is_safe = (wanted.safe || wanted.suggested)
+            && KEEPS_BEHAVIOUR.contains(&rule.rule_name())
             && !is_a_statement_of_its_own(&root, signal);
         let is_wanted = if is_safe {
             wanted.safe

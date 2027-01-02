@@ -181,7 +181,7 @@ impl Rule for NoUnnecessaryTemplateExpression {
             match element {
                 AnyJsTemplateElement::JsTemplateChunkElement(chunk) => {
                     let token = chunk.template_chunk_token().ok()?;
-                    push_part(&mut content, token.text_trimmed());
+                    push_part(&mut content, token.text_trimmed())?;
                 }
                 AnyJsTemplateElement::JsTemplateElement(elem) => {
                     let expr = elem.expression().ok()?;
@@ -193,7 +193,7 @@ impl Rule for NoUnnecessaryTemplateExpression {
                     };
                     let value_token = string_lit.value_token().ok()?;
                     let inner = inner_string_text(&value_token);
-                    push_part(&mut content, inner.text());
+                    push_part(&mut content, inner.text())?;
                 }
             }
         }
@@ -230,19 +230,22 @@ impl Rule for NoUnnecessaryTemplateExpression {
     }
 }
 
-fn push_part(content: &mut String, part: &str) {
-    let before = content.strip_suffix("\\0").map(str::len);
-    if let Some(before) = before
-        && part.starts_with(|c: char| c.is_ascii_digit())
-        && content[..before]
-            .bytes()
-            .rev()
-            .take_while(|byte| *byte == b'\\')
-            .count()
-            .is_multiple_of(2)
-    {
-        content.truncate(before);
-        content.push_str("\\x00");
+fn push_part(content: &mut String, part: &str) -> Option<()> {
+    let digits = content
+        .bytes()
+        .rev()
+        .take_while(|byte| matches!(byte, b'0'..=b'7'))
+        .count();
+    let before = content.get(..content.len() - digits)?;
+    let slashes = before.bytes().rev().take_while(|byte| *byte == b'\\').count();
+    let ends_in_an_old_escape = matches!(digits, 1..=3) && !slashes.is_multiple_of(2);
+    if ends_in_an_old_escape && part.starts_with(|c: char| c.is_ascii_digit()) {
+        if before.len() + 1 != content.len() || !content.ends_with('0') {
+            return None;
+        }
+        content.truncate(before.len());
+        content.push_str("x00");
     }
     content.push_str(part);
+    Some(())
 }

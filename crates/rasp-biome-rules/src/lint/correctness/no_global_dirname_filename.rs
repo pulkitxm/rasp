@@ -1,4 +1,4 @@
-use crate::utils::module_kind::{ModuleKind, module_kind};
+use crate::utils::module_kind::{KindOfFile, ModuleKind};
 use crate::{JsRuleAction, services::semantic::Semantic};
 use biome_analyze::{
     FixKind, Rule, RuleDiagnostic, RuleSource, context::RuleContext, declare_lint_rule,
@@ -75,7 +75,7 @@ impl Rule for NoGlobalDirnameFilename {
         };
 
         let found = validate_dirname_filename(node, model)?;
-        (module_kind(&ctx.root(), ctx.file_path()) != ModuleKind::CommonJs).then_some(found)
+        (KindOfFile::kind(ctx.get_service(), &ctx.root(), ctx.file_path()) != ModuleKind::CommonJs).then_some(found)
     }
 
     fn diagnostic(_ctx: &RuleContext<Self>, state: &Self::State) -> Option<RuleDiagnostic> {
@@ -95,7 +95,7 @@ impl Rule for NoGlobalDirnameFilename {
     }
 
     fn action(ctx: &RuleContext<Self>, state: &Self::State) -> Option<JsRuleAction> {
-        if module_kind(&ctx.root(), ctx.file_path()) != ModuleKind::EsModule {
+        if KindOfFile::kind(ctx.get_service(), &ctx.root(), ctx.file_path()) != ModuleKind::EsModule {
             return None;
         }
         let mut mutation = ctx.root().begin();

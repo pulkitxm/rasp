@@ -97,7 +97,7 @@ impl Rule for NoStringCaseMismatch {
         let mut mutation = ctx.root().begin();
         let static_value = state.literal.as_static_value()?;
 
-        if static_value.text().contains('\\') {
+        if static_value.text().contains(['\\', '"', '\'', '\n', '\r']) {
             return None;
         }
         let expected_value = state.expected_case.convert(static_value.text());
