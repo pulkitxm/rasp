@@ -38,6 +38,7 @@ pub(crate) struct FileCtx<'a> {
     pub(crate) glance: Glance,
     lexed: OnceCell<Arc<Lexed>>,
     parsed: OnceCell<Option<Script>>,
+    beside_markup: OnceCell<Option<Vec<Comment>>>,
     reads_comments: OnceCell<bool>,
     last_comment: Cell<(Option<usize>, bool)>,
     places: OnceCell<Places<'a>>,
@@ -54,6 +55,7 @@ impl<'a> FileCtx<'a> {
             glance: Glance::of(text),
             lexed: OnceCell::new(),
             parsed: OnceCell::new(),
+            beside_markup: OnceCell::new(),
             reads_comments: OnceCell::new(),
             last_comment: Cell::new((None, false)),
             places: OnceCell::new(),
@@ -74,6 +76,12 @@ impl<'a> FileCtx<'a> {
         self.parsed
             .get_or_init(|| kept_spaces::parsed(self))
             .as_ref()
+    }
+
+    pub(crate) fn comments_beside_markup(&self) -> Option<&[Comment]> {
+        self.beside_markup
+            .get_or_init(|| comments::every::beside_markup(self))
+            .as_deref()
     }
 
     pub(crate) fn places(&self) -> &Places<'a> {
