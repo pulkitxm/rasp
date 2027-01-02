@@ -729,7 +729,8 @@ impl<'a> EachTemplateTable<'a> {
     /// Prettier's header check (multiple columns, or one non-empty column name)
     /// reduces to a non-empty trimmed first quasi.
     fn is_table_like(quasi: &TemplateLiteral) -> bool {
-        let holds_only_separators = |text: &str| text.chars().all(|c| c == '|' || c.is_whitespace());
+        let holds_only_separators =
+            |text: &str| text.chars().all(|c| c == '|' || c.is_whitespace());
         !quasi.quasis[0].value.raw.trim().is_empty()
             && quasi.quasis[1..].iter().all(|part| holds_only_separators(part.value.raw.as_str()))
     }
