@@ -76,12 +76,18 @@ pub(super) fn keep_what_is_certain(root: &HtmlSyntaxNode, text: &str, found: &mu
                 return true;
             }
         }
-        let after = tags.partition_point(|start| *start <= problem.start);
-        let Some(start) = after.checked_sub(1).and_then(|at| tags.get(at)) else {
+        let is_tag = place.starts_with('<') && !place.starts_with("</");
+        let start = if is_tag {
+            Some(problem.start)
+        } else {
+            let after = tags.partition_point(|start| *start <= problem.start);
+            after.checked_sub(1).and_then(|at| tags.get(at).copied())
+        };
+        let Some(start) = start else {
             return true;
         };
-        if last.as_ref().is_none_or(|(at, _)| at != start) {
-            last = text.get(*start..).map(|tag| (*start, Tag::read(tag)));
+        if last.as_ref().is_none_or(|(at, _)| *at != start) {
+            last = text.get(start..).map(|tag| (start, Tag::read(tag)));
         }
         last.as_ref()
             .is_none_or(|(_, tag)| is_certain(found.rule, tag))

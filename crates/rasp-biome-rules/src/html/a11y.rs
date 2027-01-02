@@ -10,7 +10,7 @@
 use biome_aria::event_handlers::matches_event_handler;
 use biome_html_syntax::element_ext::AnyHtmlTagElement;
 use biome_html_syntax::{AnyHtmlAttribute, AnyVueDirective};
-use biome_rowan::AstNodeList;
+use biome_rowan::{AstNode as _, AstNodeList};
 
 // ============================================================================
 // Core attribute value helpers (private)
@@ -180,12 +180,12 @@ pub fn has_accessible_name(element: &AnyHtmlTagElement) -> bool {
     has_any_non_empty_attribute(element, &["aria-label", "aria-labelledby", "title"])
 }
 
-/// Checks if an [`HtmlElement`] has a truthy `aria-hidden` attribute.
-///
-/// [`HtmlElement`]: biome_html_syntax::HtmlElement
-const FILLED_BY: [&str; 9] = [
+const NAMED_BY: [&str; 3] = ["aria-label", "aria-labelledby", "title"];
+
+const FILLED_BY: [&str; 10] = [
     "ng-bind",
     "ng-bind-html",
+    "v-t",
     "v-text",
     "v-html",
     "x-text",
@@ -200,12 +200,27 @@ pub fn may_hold_content(element: &AnyHtmlTagElement) -> bool {
     let is_filled_elsewhere = name
         .is_some_and(|name| name.text().contains('-') || name.text().eq_ignore_ascii_case("slot"));
     is_filled_elsewhere
-        || has_accessible_name(element)
-        || FILLED_BY
-            .iter()
-            .any(|name| element.find_attribute_by_name(name).is_some())
+        || element.attributes().iter().any(|attribute| {
+            fills_content(&attribute)
+                || is_one_of(&attribute, &NAMED_BY) && has_non_empty_value(&attribute)
+        })
 }
 
+pub fn fills_content(attribute: &AnyHtmlAttribute) -> bool {
+    is_one_of(attribute, &FILLED_BY)
+}
+
+fn is_one_of(attribute: &AnyHtmlAttribute, names: &[&str]) -> bool {
+    let name = attribute.syntax().first_token();
+    name.is_some_and(|name| {
+        let name = name.text_trimmed();
+        names.iter().any(|known| known.eq_ignore_ascii_case(name))
+    })
+}
+
+/// Checks if an [`HtmlElement`] has a truthy `aria-hidden` attribute.
+///
+/// [`HtmlElement`]: biome_html_syntax::HtmlElement
 pub fn html_element_has_truthy_aria_hidden(element: &biome_html_syntax::HtmlElement) -> bool {
     if let Some(attr) = element.find_attribute_or_vue_binding("aria-hidden")
         && is_aria_hidden_value_truthy(&attr)

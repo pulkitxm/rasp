@@ -4,13 +4,14 @@ use biome_analyze::{
 use biome_console::markup;
 use biome_diagnostics::Severity;
 use biome_html_syntax::{
-    AnyHtmlAttributeInitializer, AnyHtmlElement, AnyHtmlTagName, HtmlAttribute, HtmlSyntaxKind,
+    AnyHtmlAttribute, AnyHtmlAttributeInitializer, AnyHtmlElement, AnyHtmlTagName, HtmlAttribute,
+    HtmlSyntaxKind,
 };
 use biome_languages::HtmlFileSource;
 use biome_rowan::{AstNode, WalkEvent};
 use biome_rule_options::no_label_without_control::NoLabelWithoutControlOptions;
 
-use crate::html::a11y::get_truthy_aria_hidden_attribute;
+use crate::html::a11y::{fills_content, get_truthy_aria_hidden_attribute};
 
 declare_lint_rule! {
     /// Enforce that a label element or component has a text label and an associated input.
@@ -214,13 +215,17 @@ fn has_accessible_label(
                 | HtmlSyntaxKind::HTML_ATTRIBUTE_LIST => {}
                 HtmlSyntaxKind::HTML_ATTRIBUTE => {
                     let attribute = HtmlAttribute::unwrap_cast(child);
-                    if has_label_attribute(options, &attribute) {
+                    if has_label_attribute(options, &attribute) || fills_content(&attribute.into())
+                    {
                         return true;
                     }
                     child_iter.skip_subtree();
                 }
                 _ => {
                     child_iter.skip_subtree();
+                    if AnyHtmlAttribute::cast(child).is_some_and(|child| fills_content(&child)) {
+                        return true;
+                    }
                 }
             },
             WalkEvent::Leave(_) => {}

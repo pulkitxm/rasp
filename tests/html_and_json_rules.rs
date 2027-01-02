@@ -1371,3 +1371,24 @@ fn an_editable_element_needs_no_tabindex() {
         )],
     );
 }
+
+#[test]
+fn an_element_that_vue_fills_is_not_empty() {
+    nothing_found(
+        "html-anchor-content",
+        &[
+            "<a href=\"a\" v-text=\"b\"></a>\n",
+            "<a href=\"a\"><b v-html=\"b\"></b></a>\n",
+        ],
+    );
+    nothing_found("html-heading-content", &["<h1 v-text=\"b\"></h1>\n"]);
+    nothing_found(
+        "html-label-without-control",
+        &["<label for=\"a\" v-html=\"b\"></label>\n"],
+    );
+    nothing_found("html-svg-without-title", &["<svg v-html=\"b\"></svg>\n"]);
+    each_found(
+        "html-anchor-content",
+        &[("<a href=\"a\" v-if=\"b\"></a>\n", "1:1")],
+    );
+}
