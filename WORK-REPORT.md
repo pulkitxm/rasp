@@ -75,7 +75,7 @@ Point 38 is now a patch too: `patches/nothing-removed-with-half-read-knip-settin
 - `cargo fmt --all --check`: clean.
 - `rasp fmt --check` on the repository, as the job "rasp checks itself" runs it: **red**, site/src/pages/docs/pipelines.astro has 8 lines in another form. `patches/format-pipelines-page.patch` repairs it, it touches nothing else. I may only push to my own two branches, so it is a patch and not the branch wip-after-the-freeze.
 - `rasp lint` on the repository: 95 errors and 181 warnings in test files, the same numbers as 0.1.10 gives.
-- Clippy for the crates `rasp-oxc-*` and rasp-oxlint, exactly as in CI: clean. Clippy for all other crates with all targets: running.
+- Clippy for the crates `rasp-oxc-*` and rasp-oxlint, exactly as in CI: clean. Clippy for all other crates with all targets, exactly as in CI: **red in two places**, tests/pipeline_far_edges.rs:211 (`format_collect`, in the test of my own patch, my mistake) and src/fmt/biome/kept.rs:181 (`mixed_read_write_in_expression`). `patches/clippy-after-the-freeze.diff` (`git apply`) repairs both, the run with it is going on.
 
 ## The three questions, final numbers at 93b3b12e
 
