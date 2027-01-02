@@ -60,7 +60,7 @@ A job whose secret is not set fails and names it, and the other channels go on: 
 
 When a job fails, use "Re-run failed jobs". Each job skips what is published already, and the archives of a published release are never replaced, because npm, PyPI, WinGet, Chocolatey and Homebrew name their checksums. The first five crates that crates.io has never seen go up at once and each further one waits about 10 minutes, so the crates.io job of a release with 15 new crates takes about two hours. Do not re-run the image job of an older tag: it moves `:latest` back.
 
-Launchpad builds the packages after the upload. The Launchpad check workflow (`.github/workflows/ppa-check.yml`) waits for the builds in a run of its own, so a slow Launchpad holds back neither the site nor the VS Code extension. The Release workflow can be green while that run still waits or fails, so look at both. To check an upload again, give it the number of the run that uploaded:
+Launchpad builds the packages after the upload. The Launchpad check workflow (`.github/workflows/ppa-check.yml`) waits in a run of its own until every package is built and published for amd64 and arm64, so a slow Launchpad holds back neither the site nor the VS Code extension. The Release workflow can be green while that run still waits or fails, so look at both. To check an upload again, give it the number of the run that uploaded:
 
 ```sh
 gh workflow run ppa-check.yml -R pulkitxm/rasp -f run=<run>
