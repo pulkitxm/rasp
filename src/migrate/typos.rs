@@ -5,6 +5,7 @@ use toml::{Table, Value};
 
 use super::own::{Move, Proof, SKIPPED};
 use super::{Files, Removal, Source};
+use crate::skipped::{EXCLUDED_BY_SPELL, LEFT_OUT_BY_TYPOS};
 use crate::spell::settings::needs_a_folder;
 
 const PROOF: Proof = Proof::Run {
@@ -12,7 +13,7 @@ const PROOF: Proof = Proof::Run {
     row: |row| {
         let is_config = |name: &&str| row.contains(&format!("\"path\":\"{name}\""));
         let counts = !(row.starts_with(SKIPPED) && CONFIGS.iter().any(is_config));
-        counts.then(|| row.to_owned())
+        counts.then(|| row.replace(EXCLUDED_BY_SPELL, LEFT_OUT_BY_TYPOS))
     },
 };
 const CONFIGS: [&str; 5] = [
