@@ -702,7 +702,7 @@ function load() {
 
 ## TypeScript: in a Biome project, a union that breaks has one type on each line
 
-Biome 2.6.11 writes a union that fits below its name on one line:
+Biome 2.6.12 writes a union that fits below its name on one line:
 
 ```text
 type Kind =
@@ -736,6 +736,10 @@ rasp leaves the comment in front of `readonly`.
 ## JavaScript and TypeScript: a file stays as it is when a comment would change the code
 
 rasp counts the statements and members again when a comment of several lines could move to where a line break ends one of them. If the count differs, it reports the comment and does not write the file. The same goes for a Markdown code block and for a script of a Vue, Svelte, Astro or HTML file.
+
+## JavaScript and TypeScript: a comment in front of a lone semicolon keeps its line
+
+Prettier 3.10.3 drops the lone semicolon in `/* next step */;` together with the line break, and prints `/* next step */ const a = 1;`. rasp drops only the semicolon, so the comment stays on its own line, as it does without one.
 
 ## JavaScript: a `#__PURE__` comment stays with its value
 
