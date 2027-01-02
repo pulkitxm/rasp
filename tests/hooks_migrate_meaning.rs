@@ -593,3 +593,31 @@ fn hooks_with_an_entry_that_was_not_imported_stay() {
         assert_eq!(now.unwrap_or_default(), text, "{said}");
     }
 }
+
+#[test]
+fn keys_that_are_merged_into_a_hook_of_pre_commit_or_lefthook_count() {
+    let pre_commit = "x-common: &common\n  files: ^src/\n  exclude: ^src/gen/\nrepos:\n  - repo: local\n    hooks:\n      - id: one\n        name: one\n        entry: echo one\n        language: system\n        <<: *common\n";
+    let lefthook = "pre-commit:\n  commands:\n    one: &one\n      glob: '*.js'\n      run: echo one\n    two:\n      <<: *one\n      run: echo two\n";
+    for (file, text, filters) in [
+        (
+            ".pre-commit-config.yaml",
+            pre_commit,
+            ["regex = \"^src/\"", "exclude_regex = \"^src/gen/\""],
+        ),
+        (
+            "lefthook.yml",
+            lefthook,
+            [
+                "glob = [\"*.js\"]\n\n",
+                "run = \"echo two\"\nglob = [\"*.js\"]",
+            ],
+        ),
+    ] {
+        let (project, said) = migrated(&[(file, text)], &["--remove-sources"]);
+        let now = std::fs::read_to_string(project.root.join("rasp.toml")).unwrap();
+        for filter in filters {
+            assert!(now.contains(filter), "{filter}: {now}\n{said}");
+        }
+        assert!(!project.root.join(file).exists(), "{said}");
+    }
+}
