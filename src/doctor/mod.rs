@@ -144,15 +144,21 @@ const CODE_EXTENSIONS: &[&str] = &[
     "swift",
 ];
 
-fn kloc(files: &[PathBuf]) -> f64 {
+fn kloc(files: &engines::Files) -> f64 {
     let options = crate::loc::Options {
         doc_strings_as_comments: false,
     };
-    let counted = crate::engine::spread(files, |path| {
-        let extension = path.extension()?.to_str()?;
-        if !CODE_EXTENSIONS.contains(&extension) {
-            return None;
-        }
+    let has_a_known_ending = |path: &&PathBuf| {
+        let extension = path.extension().and_then(std::ffi::OsStr::to_str);
+        extension.is_some_and(|extension| CODE_EXTENSIONS.contains(&extension))
+    };
+    let code: Vec<&PathBuf> = files
+        .all
+        .iter()
+        .filter(has_a_known_ending)
+        .chain(&files.python_scripts)
+        .collect();
+    let counted = crate::engine::spread(&code, |path| {
         let lang = crate::loc::Lang::from_path(path)?;
         let bytes = rasp_write::read_disk(path).ok()?;
         Some(crate::loc::parse(lang, &bytes, options).code)
@@ -460,7 +466,7 @@ fn evaluate(
             .unwrap_or(false)
     });
     let all = findings(root, collected.diagnostics, effective);
-    let size = kloc(&files.all);
+    let size = kloc(&files);
     let counted: Vec<score::Counted<'_>> = all
         .iter()
         .map(|f| score::Counted {
