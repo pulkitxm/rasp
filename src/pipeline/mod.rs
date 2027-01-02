@@ -656,8 +656,8 @@ fn never_look_far(steps: &[(Step, &Node)]) -> bool {
             .all(|(step, _)| !step::reads_the_project(*step))
 }
 
-fn reads_sql(node: &Node) -> bool {
-    node.spec.step.is_some_and(step::has_signs)
+fn read_sql(steps: &[(Step, &Node)]) -> bool {
+    steps.iter().any(|(step, _)| step::has_signs(*step))
 }
 
 fn global_files(node: &Node) -> Vec<(String, PathBuf)> {
@@ -847,11 +847,12 @@ fn node_key(
     let shared = shared_by_packages(node, hashes)?;
     let near = beyond.of_the_workspace;
     let upstream = &beyond.read;
-    let signs = reads_sql(node)
+    let steps = steps_behind(node, own.as_ref());
+    let signs = read_sql(&steps)
         .then(|| crate::tools::signs_of_sql_dialects(&node.dir, &content.files))
         .flatten();
     let mut around = Vec::new();
-    for (step, node) in steps_behind(node, own.as_ref()) {
+    for (step, node) in steps {
         let Some(found) = around_step(ring, node, step, &content.files, hashes, notes)? else {
             return Ok(None);
         };
@@ -1896,13 +1897,15 @@ impl Scheduler<'_> {
         else {
             return Ok(());
         };
-        let chooses_sql = reads_sql(node);
+        let own = Own::of(node, self.loaded, &content.files);
+        let steps = steps_behind(node, own.as_ref());
+        let chooses_sql = read_sql(&steps);
         let reads = Reads::new(&wanted.inputs, &wanted.outputs, chooses_sql)?;
         let mut others = self.loaded.configs.clone();
         if chooses_sql {
             others.extend(content.choosers.iter().cloned());
         }
-        let own = Reads::new(&wanted.outputs, &[], false)?;
+        let outputs = Reads::new(&wanted.outputs, &[], false)?;
         let made = self
             .with_deps(&[index], |_| true)
             .into_iter()
@@ -1910,11 +1913,9 @@ impl Scheduler<'_> {
             .flatten()
             .filter(|path| {
                 let name = path.strip_prefix(&node.dir);
-                !name.is_ok_and(|name| own.file(&name.to_string_lossy().replace('\\', "/")))
+                !name.is_ok_and(|name| outputs.file(&name.to_string_lossy().replace('\\', "/")))
             });
         others.extend(scene::looks(made.cloned()));
-        let own = Own::of(node, self.loaded, &content.files);
-        let steps = steps_behind(node, own.as_ref());
         let mut beside = global_files(node);
         let mut beyond = Vec::new();
         for (step, node) in &steps {

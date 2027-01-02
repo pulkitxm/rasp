@@ -605,3 +605,36 @@ fn a_command_of_rasp_starts_no_program_but_the_ones_that_count() {
         assert!(others.is_empty(), "{args:?} started {others:?}");
     }
 }
+
+#[test]
+fn a_command_over_sql_files_counts_what_chooses_their_dialect() {
+    let tasks: Vec<(String, String)> = ["fmt", "lint"]
+        .into_iter()
+        .flat_map(|step| {
+            let inputs = "inputs = [\"db/**\"]";
+            [
+                (
+                    format!("run-{step}"),
+                    format!("run = \"rasp {step}\"\n{inputs}"),
+                ),
+                (
+                    format!("step-{step}"),
+                    format!("step = \"{step}\"\n{inputs}"),
+                ),
+            ]
+        })
+        .collect();
+    let dir = project(&all(&tasks));
+    let root = dir.path();
+    write(root, "db/a.sql", "SELECT 1;\n");
+    let machine = Machine::usual("1", "1", "1");
+    let before = machine.keys(root);
+    assert_eq!(machine.keys(root), before);
+    write(
+        root,
+        "drizzle.config.ts",
+        "export default { dialect: \"mysql\", schema: \"./src/a.ts\" };\n",
+    );
+    let after = machine.keys(root);
+    assert_eq!(changed(&before, &after), of_each(&["fmt", "lint"]));
+}
