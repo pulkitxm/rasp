@@ -325,15 +325,12 @@ impl Cache {
         Cache::new(path, package, surroundings)
     }
 
-    #[expect(clippy::cast_possible_truncation)]
     fn new(path: PathBuf, package: PackageCache, surroundings: AllSurroundings) -> Self {
         Cache {
             path,
             package,
             changes: Mutex::new(Vec::new()),
-            // SAFETY: this will be truncated to the year ~2554 (so don't use
-            // this code after that!).
-            last_seen_cache: SystemTime::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64,
+            last_seen_cache: milliseconds_since_1970(SystemTime::now()),
             surroundings,
         }
     }
@@ -418,7 +415,7 @@ impl Cache {
         let now = self.last_seen_cache;
         self.package.files.retain(|_, file| {
             // SAFETY: this will be truncated to the year ~2554.
-            (now - *file.last_seen.get_mut()) <= MAX_LAST_SEEN.as_millis() as u64
+            now.saturating_sub(*file.last_seen.get_mut()) <= MAX_LAST_SEEN.as_millis() as u64
         });
 
         // Apply any changes made and keep track of when we last saw files.
@@ -797,6 +794,13 @@ impl ChangeData {
     }
 }
 
+fn milliseconds_since_1970(time: SystemTime) -> u64 {
+    time.duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |since| {
+            u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
+        })
+}
+
 #[cfg(test)]
 mod keys {
     use std::sync::Arc;
@@ -821,5 +825,46 @@ mod keys {
         let key = |text: &[u8]| FileCacheKey::of_text(&path, text, mode, &settings, &cache);
         assert!(key(b"x = 1\n").is_some());
         assert!(key(b"x = 2\n").is_none());
+    }
+}
+
+#[cfg(test)]
+mod clock {
+    use std::path::{Path, PathBuf};
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicU64;
+    use std::time::{Duration, SystemTime};
+
+    use super::{
+        Cache, Change, ChangeData, FileCache, FileCacheData, KnownFormatted,
+        milliseconds_since_1970,
+    };
+
+    #[test]
+    fn a_clock_before_1970_is_read_as_1970() {
+        let second = Duration::from_secs(1);
+        let start = SystemTime::UNIX_EPOCH;
+        assert_eq!(milliseconds_since_1970(start + second), 1000);
+        assert_eq!(milliseconds_since_1970(start - second), 0);
+    }
+
+    #[test]
+    fn a_clock_that_went_back_keeps_what_was_cached() {
+        let root = PathBuf::from("/a");
+        let mut cache = Cache::empty(root.join("cache"), root, Arc::default());
+        let seen_tomorrow = cache.last_seen_cache + 86_400_000;
+        let known = FileCache {
+            key: 1,
+            last_seen: AtomicU64::new(seen_tomorrow),
+            data: FileCacheData::default(),
+        };
+        cache.package.files.insert("old.py".into(), known);
+        cache.changes.get_mut().unwrap().push(Change {
+            path: "new.py".into(),
+            new_key: 2,
+            new_data: ChangeData::Formatted(KnownFormatted::No),
+        });
+        assert!(cache.save());
+        assert!(cache.package.files.contains_key(Path::new("old.py")));
     }
 }
