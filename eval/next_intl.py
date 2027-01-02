@@ -811,6 +811,11 @@ def refusal(result, refusals):
     return None
 
 
+def with_force(result, reason):
+    is_same = result.get("refused") and result["stage"] == "compared" and not result["groups"]
+    return f"{reason} With --force every page is the same." if is_same else reason
+
+
 def site(folder, reasons, refusals, run):
     entries = []
     for result in results_of(folder):
@@ -829,7 +834,7 @@ def site(folder, reasons, refusals, run):
             "equal": result.get("equal", 0),
             "addresses": result.get("addresses", 0),
             "equalAddresses": result.get("equal addresses", 0),
-            "why": refusal(result, refusals) or why(result, reasons),
+            "why": with_force(result, refusal(result, refusals) or why(result, reasons)),
         }
         if result["stage"] == "compared":
             before, after = (round(size / 1000) for size in result["javascript"])

@@ -22,6 +22,21 @@ change = '[^:]+: 500 -> 404'
 why = "an address whose unknown language looks like the name of a file made the page fail with next-intl, and is not found now"
 
 [[refusal]]
+project = "cipher-mesh"
+line = "the `messages` of a provider in a client component"
+why = "A helper of its tests gives the provider texts of its own, and that file would no longer build."
+
+[[refusal]]
+project = "lithos"
+line = "the `messages` of a provider in a client component"
+why = "Three stories of Storybook give the provider texts of their own, and those files would no longer build."
+
+[[refusal]]
+project = "stickerly"
+line = "update-footer.js:5 this file cannot be parsed"
+why = "One of its scripts is not valid JavaScript, so rasp cannot move next-intl out of it. With --force every page is the same, apart from a countdown."
+
+[[refusal]]
 project = "compose-yogi"
 line = "next-intl 3 sends each visitor a language cookie"
 why = "It uses next-intl 3, which sends other headers than version 4 and rasp. With --force every page is the same, and only the language cookie and the links in the header of a redirect differ."

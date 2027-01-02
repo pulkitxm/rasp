@@ -422,6 +422,13 @@ class Results(unittest.TestCase):
         self.assertEqual(next_intl.refusal({**stuck, "stage": "compared"}, refusals), "It uses the Pages Router.")
         self.assertIsNone(next_intl.refusal({**stuck, "refused": False}, refusals))
 
+    def test_a_refused_project_says_when_every_page_is_the_same_with_force(self):
+        same = finished(refused=True)
+        self.assertEqual(next_intl.with_force(same, "No."), "No. With --force every page is the same.")
+        self.assertEqual(next_intl.with_force({**same, "refused": False}, ""), "")
+        self.assertEqual(next_intl.with_force({**same, "stage": "build after"}, "No."), "No.")
+        self.assertEqual(next_intl.with_force({**same, "groups": [{}]}, "No."), "No.")
+
     def test_every_refusal_names_a_project_of_the_list(self):
         listed = next_intl.tomllib.loads(next_intl.PROJECTS.read_text("utf-8"))
         self.assertLessEqual({each["project"] for each in listed["refusal"]}, listed["project"].keys())
