@@ -247,6 +247,13 @@ sitemap = true`}</code></pre>
     safe in a hook or a script. The <code>post-merge</code> hook above runs it
     after <code>git merge</code> and <code>git pull</code> on your machine.
   </p>
+  <p>
+    Git does not start it when the merge was a squash or stopped at a conflict:
+    commit, then run <code>rasp deploy</code>. When a pull rebases commits of
+    your own, git starts <code>post-rewrite</code> instead. Put the same command
+    under <code>[[hooks.post-rewrite.commands]]</code> if you pull that way; it
+    then runs after <code>git commit --amend</code>, too.
+  </p>
   <Alert warning>
     <p>
       A merge on GitHub starts no hook on your laptop. Nothing on your machine
