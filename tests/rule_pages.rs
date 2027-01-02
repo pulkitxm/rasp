@@ -291,3 +291,21 @@ fn examples_on_the_pages_of_the_rules_from_biome_are_what_rasp_lint_finds() {
         .collect();
     check_all("lint", &listed);
 }
+
+#[test]
+fn a_report_for_code_scanning_links_to_the_page_of_each_rule() {
+    let examples = examples("rule-examples.json");
+    for id in ["debug-leftovers", "css-unknown-unit"] {
+        let example = &examples[id];
+        let config = example.config.clone().unwrap_or_default();
+        let (_dir, folder) = project(&config, example, &example.path, &example.wrong);
+        let run = rasp(&folder, &["check", "--format", "sarif"]);
+        let report: Value = serde_json::from_slice(&run.stdout).unwrap();
+        let rules = report["runs"][0]["tool"]["driver"]["rules"]
+            .as_array()
+            .unwrap();
+        let rule = rules.iter().find(|rule| rule["id"] == id).unwrap();
+        let page = format!("https://rasp.pulkit.page/docs/rules/{id}/");
+        assert_eq!(rule["helpUri"], page.as_str());
+    }
+}

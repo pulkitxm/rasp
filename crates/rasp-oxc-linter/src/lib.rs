@@ -287,10 +287,7 @@ const WEBSITE_BASE_RULES_URL: &str = "https://oxc.rs/docs/guide/usage/linter/rul
 /// The page that documents a rule.
 pub fn page_of_rule(plugin: &str, rule: &str) -> String {
     match (plugin, rule) {
-        ("biome", "organize-imports") => {
-            format!("https://biomejs.dev/assist/actions/{rule}/")
-        }
-        ("biome", _) => format!("https://biomejs.dev/linter/rules/{rule}/"),
+        ("biome", _) => format!("https://rasp.pulkit.page/docs/rules/biome/{rule}/"),
         _ => format!("{WEBSITE_BASE_RULES_URL}/{plugin}/{rule}.html"),
     }
 }

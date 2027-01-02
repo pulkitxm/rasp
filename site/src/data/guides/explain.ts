@@ -26,7 +26,7 @@ const guide: CommandGuide = {
               ],
               [
                 "A rule whose name starts with `biome/`",
-                "Its page under [Rules from Biome](/docs/rules/#biome). The answer names the page of Biome",
+                "Its page under [Rules from Biome](/docs/rules/#biome), which the answer names",
               ],
               [
                 "A rule of another linter, such as `hadolint/DL3008`, or `typos`",

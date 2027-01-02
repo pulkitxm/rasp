@@ -552,15 +552,15 @@ fn a_glob_of_the_dependencies_ignores_the_folders_above_the_repository() {
 }
 
 #[test]
-fn a_copied_rule_is_explained_by_the_pages_of_biome() {
+fn a_copied_rule_is_explained_by_a_page_of_this_site() {
     for (rule, place) in [
         (
             "biome/use-while",
-            "https://biomejs.dev/linter/rules/use-while/",
+            "https://rasp.pulkit.page/docs/rules/biome/use-while/",
         ),
         (
             "biome/organize-imports",
-            "https://biomejs.dev/assist/actions/organize-imports/",
+            "https://rasp.pulkit.page/docs/rules/biome/organize-imports/",
         ),
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
