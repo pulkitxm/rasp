@@ -23,7 +23,7 @@ const sections: Section[] = [
   {
     title: "Rules for the content",
     blocks: [
-      "A strict project turns these on:",
+      "A project that wants plain data without surprises turns these on by name. No preset does it, not even `strict`:",
       {
         code: '[lint.yaml]\nexclude = ["fixtures/**"]\n\n[lint.yaml.rules]\nno-anchors = "error"\nno-aliases = "error"\none-document = "error"\nunknown-tags = { allow = ["!Ref"] }\nunknown-directives = "error"',
         lang: "toml",
