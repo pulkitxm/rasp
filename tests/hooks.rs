@@ -356,6 +356,123 @@ fn a_background_process_outlives_the_command_that_started_it() {
     }
 }
 
+const WAITS_TO_BE_ENDED: &str =
+    "(for turn in $(seq 1800); do [ -e over ] && break; sleep 0.1; done; touch gone)";
+const STILL_RUNNING: &str =
+    "rasp: a process this command started in the background is still running\n";
+
+struct LeftBehind {
+    dir: tempfile::TempDir,
+    success: bool,
+    said: String,
+}
+
+impl LeftBehind {
+    fn by_a_hook(parallel: bool, commands: &[(&str, &str)]) -> Self {
+        let mut config = format!("[hooks.post-checkout]\nparallel = {parallel}\n");
+        for (name, run) in commands {
+            config +=
+                &format!("[[hooks.post-checkout.commands]]\nname = '{name}'\nrun = '''{run}'''\n");
+        }
+        let dir = repo(&config);
+        let path = dir.path().join("said.log");
+        let said = std::fs::File::create(&path).unwrap();
+        let status = Command::new(bin())
+            .args(["hooks", "run", "post-checkout", "a", "b", "1"])
+            .current_dir(dir.path())
+            .env_remove("RASP_SKIP_HOOKS")
+            .env("NO_COLOR", "1")
+            .stdin(std::process::Stdio::null())
+            .stdout(said.try_clone().unwrap())
+            .stderr(said)
+            .status()
+            .unwrap();
+        let said = text(&std::fs::read(path).unwrap());
+        assert!(
+            !dir.path().join("gone").exists(),
+            "the hook waited for the process in the background, parallel = {parallel}: {said}"
+        );
+        write(dir.path(), "over", "");
+        Self {
+            dir,
+            success: status.success(),
+            said,
+        }
+    }
+
+    fn lives_on(&self) {
+        let ended = std::time::Instant::now();
+        while !self.dir.path().join("gone").exists() {
+            assert!(
+                ended.elapsed().as_secs() < 120,
+                "the process in the background was stopped: {}",
+                self.said
+            );
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
+}
+
+#[test]
+fn a_hook_does_not_wait_for_a_process_in_the_background_that_holds_its_output() {
+    for (parallel, held) in [
+        (true, ""),
+        (true, "2> /dev/null"),
+        (true, "> /dev/null"),
+        (false, ""),
+    ] {
+        let start =
+            format!("seq 1 20000; echo complained >&2; {WAITS_TO_BE_ENDED} {held} & printf last");
+        let left =
+            LeftBehind::by_a_hook(parallel, &[("start", &start), ("other", "echo from-other")]);
+        left.lives_on();
+        let said = &left.said;
+        let what = format!("parallel = {parallel}, {held:?}: {said}");
+        assert!(left.success, "{what}");
+        for line in ["1", "19999", "20000", "from-other"] {
+            assert!(said.lines().any(|said| said == line), "{line}, {what}");
+        }
+        for part in ["complained\n", "last", "  pass start ", "  pass other "] {
+            assert!(said.contains(part), "{part}, {what}");
+        }
+        let times = usize::from(parallel);
+        assert_eq!(said.matches(STILL_RUNNING).count(), times, "{what}");
+        assert_eq!(said.matches("still running").count(), times, "{what}");
+    }
+}
+
+#[test]
+fn a_command_that_fails_beside_its_process_in_the_background_fails() {
+    for parallel in [true, false] {
+        let start = format!("echo before; {WAITS_TO_BE_ENDED} & exit 7");
+        let left = LeftBehind::by_a_hook(parallel, &[("start", &start)]);
+        left.lives_on();
+        let said = &left.said;
+        assert!(!left.success, "parallel = {parallel}: {said}");
+        assert!(said.contains("before\n"), "parallel = {parallel}: {said}");
+        assert!(
+            said.contains("  fail start exit 7"),
+            "parallel = {parallel}: {said}"
+        );
+        assert_eq!(said.contains(STILL_RUNNING), parallel, "{said}");
+    }
+}
+
+#[test]
+fn a_killed_command_takes_its_process_in_the_background_down() {
+    let slow = format!("{WAITS_TO_BE_ENDED} & touch began; wait");
+    let bad = "while [ ! -e began ]; do sleep 0.1; done; exit 1";
+    let left = LeftBehind::by_a_hook(true, &[("slow", &slow), ("bad", bad)]);
+    assert!(!left.success, "{}", left.said);
+    assert!(left.said.contains("  stop slow "), "{}", left.said);
+    std::thread::sleep(std::time::Duration::from_secs(3));
+    assert!(
+        !left.dir.path().join("gone").exists(),
+        "the process in the background lives on: {}",
+        left.said
+    );
+}
+
 #[test]
 fn skip_env_and_skip_option() {
     let dir = repo(

@@ -836,6 +836,14 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     not cached either.
   </p>
   <p>
+    A task is not stored when one of its output files also matches the{" "}
+    <code>outputs</code> of another task of the project, because its stored
+    result would bring back old files of that task. It is stored again when one
+    of the two needs the other through <code>deps</code>, directly or through
+    other tasks, or when a pattern such as <code>!dist/types/**</code> in{" "}
+    <code>outputs</code> leaves the file out.
+  </p>
+  <p>
     Results live under <code>.rasp/cache</code> in the project root, which
     carries its own <code>.gitignore</code>. Set <code>RASP_CACHE_DIR</code> to
     move it. <code>--force</code> runs every task but still stores results,{" "}

@@ -7,6 +7,7 @@ pub(crate) mod init;
 mod kept;
 mod machine;
 mod made;
+mod overlap;
 mod programs;
 mod report;
 mod scene;
@@ -42,6 +43,7 @@ use self::graph::Node;
 pub(crate) use self::graph::{Graph, validate};
 use self::kept::Hashes;
 use self::made::{Before, Named};
+use self::overlap::Overlaps;
 use self::scene::{Look, Scene, Witness};
 use self::secrets::Secrets;
 pub(crate) use self::serve::Servers;
@@ -308,10 +310,17 @@ struct Stored {
 }
 
 impl Stored {
-    fn of(cache: &Cache, node: &Node, key: Option<&String>, covered: Vec<String>) -> Self {
+    fn of(
+        cache: &Cache,
+        overlaps: &Overlaps<'_>,
+        node: &Node,
+        key: Option<&String>,
+        covered: Vec<String>,
+    ) -> Self {
         let named = named_files(node, covered);
         let record = key.filter(|_| !node.spec.setup);
         let record = record.and_then(|key| cache.load(key));
+        let record = record.filter(|record| !overlaps.is_outdated(node, record));
         let why_not = record
             .as_ref()
             .and_then(|record| cache.why_not(node, record, &named));
@@ -669,6 +678,7 @@ fn compute_keys(graph: &Graph, loaded: &Loaded, secrets: &Secrets, cache: &Cache
         cache,
         base: base.as_ref(),
     };
+    let overlaps = Overlaps::new(&loaded.root, &loaded.config);
     let mut hashes = Hashes::default();
     let mut keys: Vec<Option<String>> = vec![None; graph.nodes.len()];
     let mut passed_on: Vec<Option<String>> = vec![None; graph.nodes.len()];
@@ -682,7 +692,13 @@ fn compute_keys(graph: &Graph, loaded: &Loaded, secrets: &Secrets, cache: &Cache
             let Some(node) = graph.nodes.get(*index) else {
                 continue;
             };
-            let found = Stored::of(cache, node, key.as_ref(), covered_files(node, &hashes));
+            let found = Stored::of(
+                cache,
+                &overlaps,
+                node,
+                key.as_ref(),
+                covered_files(node, &hashes),
+            );
             if let Some(slot) = passed_on.get_mut(*index) {
                 slot.clone_from(&found.passed_on);
             }
@@ -984,10 +1000,11 @@ fn parse_reports(raw: &[String]) -> Result<Vec<(report::Kind, PathBuf)>> {
         .collect()
 }
 
-#[derive(Debug, Default)]
-struct Results {
+#[derive(Debug)]
+struct Results<'a> {
     made: BTreeMap<usize, Vec<PathBuf>>,
     before: BTreeMap<usize, Before>,
+    overlaps: Overlaps<'a>,
 }
 
 #[derive(Debug)]
@@ -1013,7 +1030,7 @@ struct Scheduler<'a> {
     files: Files,
     witness: Witness,
     scenes: BTreeMap<usize, Vec<(Arc<Hashed>, Scene)>>,
-    results: Results,
+    results: Results<'a>,
     turns: BTreeMap<usize, Option<Arc<std::fs::File>>>,
     due: BTreeSet<usize>,
 }
@@ -1279,6 +1296,12 @@ impl Scheduler<'_> {
         [started_with, own, whole].into_iter().flatten().collect()
     }
 
+    fn forget(&mut self, index: usize) {
+        for key in self.keys_to_drop(index) {
+            self.cache.forget(&key);
+        }
+    }
+
     fn warn(&self, out: &mut dyn std::io::Write, text: &str) -> Result<()> {
         let style = self.printer.style;
         Ok(writeln!(
@@ -1363,6 +1386,10 @@ impl Scheduler<'_> {
         mut record: Record,
         out: &mut dyn std::io::Write,
     ) -> Result<Option<Outcome>> {
+        if self.results.overlaps.is_outdated(node, &record) {
+            self.cache.forget(&record.key);
+            return Ok(None);
+        }
         let named = named_files(node, covered_files(node, &self.hashes));
         loop {
             match self.cache.restore(node, &record, &named) {
@@ -1647,6 +1674,7 @@ impl Scheduler<'_> {
             empty_folders: Vec::new(),
             skipped: finished.skipped,
             folder: None,
+            neighbours: self.results.overlaps.neighbours().to_owned(),
         };
         let stored = if node.spec.setup {
             setup::remember(&self.cache, node, &record.key)
@@ -1669,6 +1697,10 @@ impl Scheduler<'_> {
         self.note_outputs(index, node, &record);
         if let Err(error) = stored {
             self.warn(out, &format!("cannot cache {}: {error:#}", node.id))?;
+        } else if let Some(why) = self.results.overlaps.why_not_stored(node, &record) {
+            self.forget(index);
+            self.remember(index, None);
+            self.warn(out, &why)?;
         }
         Ok(())
     }
@@ -1743,9 +1775,7 @@ impl Scheduler<'_> {
             self.keep(out, message.index, node, key, &finished)?;
         }
         if !finished.success {
-            for key in self.keys_to_drop(message.index) {
-                self.cache.forget(&key);
-            }
+            self.forget(message.index);
             self.stopped |= self.graph.fail_fast;
         }
         let outcome = Outcome {
@@ -2024,7 +2054,11 @@ pub(crate) fn execute(
         files: Files::Changed,
         witness: Witness::default(),
         scenes: BTreeMap::new(),
-        results: Results::default(),
+        results: Results {
+            made: BTreeMap::new(),
+            before: BTreeMap::new(),
+            overlaps: Overlaps::new(&loaded.root, &loaded.config),
+        },
         turns: BTreeMap::new(),
         due: BTreeSet::new(),
     };

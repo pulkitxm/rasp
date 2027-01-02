@@ -135,12 +135,12 @@ const sections: Section[] = [
             [
               "`parallel`",
               "`false`",
-              "Run the commands at the same time. Their output is collected and printed when they finish.",
+              "Run the commands at the same time. Their output is collected and printed when they finish. A process that a command leaves in the background with `&` gets two more seconds to print, then the hook goes on without it and says that it is still running.",
             ],
             [
               "`fail_fast`",
               "`true`",
-              "Stop at the first failing command. In parallel mode, the commands still running are killed with every process they started, and so is a command that ended but left a process that keeps its output open.",
+              "Stop at the first failing command. In parallel mode, the commands still running are killed with every process they started, and so is a command that ended less than two seconds before but left a process that keeps its output open.",
             ],
             [
               "`stash_unstaged`",

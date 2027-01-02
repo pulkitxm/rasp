@@ -68,6 +68,8 @@ pub(crate) struct Record {
     #[serde(default)]
     pub(crate) skipped: bool,
     pub(crate) folder: Option<String>,
+    #[serde(default)]
+    pub(crate) neighbours: String,
 }
 
 fn sealed(kept: &impl Serialize) -> Result<Vec<u8>> {

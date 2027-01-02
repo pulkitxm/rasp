@@ -198,6 +198,22 @@ impl std::fmt::Debug for Builder<'_> {
     }
 }
 
+impl<'a> Builder<'a> {
+    const fn new(root: &'a Path, config: &'a Config) -> Self {
+        Self {
+            root,
+            config,
+            workspace: None,
+            selected: None,
+            nodes: Vec::new(),
+            index: BTreeMap::new(),
+            visiting: Vec::new(),
+            picked: Vec::new(),
+            upstream: None,
+        }
+    }
+}
+
 impl Builder<'_> {
     fn workspace(&mut self) -> Result<&Workspace> {
         if self.workspace.is_none() {
@@ -484,6 +500,26 @@ fn default_parallel() -> usize {
     std::thread::available_parallelism().map_or(2, std::num::NonZero::get)
 }
 
+pub(super) fn with_outputs(root: &Path, config: &Config) -> Vec<Node> {
+    let mut builder = Builder::new(root, config);
+    for (name, task) in &config.tasks {
+        if task.outputs.is_empty() {
+            continue;
+        }
+        let packages = if task.per_package() {
+            let packages = builder.packages_for(task);
+            packages.map_or_default(|packages| packages.iter().cloned().map(Some).collect())
+        } else {
+            vec![None]
+        };
+        for package in packages {
+            builder.visiting.clear();
+            drop(builder.instance(name, package));
+        }
+    }
+    builder.nodes
+}
+
 pub(crate) fn build(options: &Options<'_>) -> Result<Graph> {
     validate(options.config)?;
     let (kind, requested, description, parallel, fail_fast) = if let Some(pipeline) =
@@ -523,17 +559,7 @@ pub(crate) fn build(options: &Options<'_>) -> Result<Graph> {
     } else {
         options.only.to_vec()
     };
-    let mut builder = Builder {
-        root: options.root,
-        config: options.config,
-        workspace: None,
-        selected: None,
-        nodes: Vec::new(),
-        index: BTreeMap::new(),
-        visiting: Vec::new(),
-        picked: Vec::new(),
-        upstream: None,
-    };
+    let mut builder = Builder::new(options.root, options.config);
     let mut affected = None;
     if let Some(base) = options.affected {
         let needs_workspace = requested.iter().any(|name| {

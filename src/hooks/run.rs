@@ -18,6 +18,7 @@ use regex::Regex;
 use super::config::{GIT_HOOKS, HookCommand, HookConfig, Skip, SkipWhen};
 use super::unstaged::{self, Turn, Unstaged};
 use super::{commit_msg, git};
+use crate::child::Heard;
 use crate::config;
 use crate::process_tree::ProcessTree;
 use crate::style::{self, Style};
@@ -972,7 +973,7 @@ struct Running {
     index: usize,
     child: ProcessTree,
     started: Instant,
-    readers: [std::thread::JoinHandle<Vec<u8>>; 2],
+    heard: [Heard; 2],
     prepared: Prepared,
     left: std::vec::IntoIter<String>,
     output: Vec<u8>,
@@ -982,11 +983,8 @@ struct Running {
 
 impl Running {
     fn holds_its_output(&mut self) -> bool {
-        _ = self.ended.get_or_insert_with(Instant::now);
-        !self
-            .readers
-            .iter()
-            .all(std::thread::JoinHandle::is_finished)
+        let ended = *self.ended.get_or_insert_with(Instant::now);
+        self.heard.iter().any(|heard| heard.may_say_more(ended))
     }
 
     fn ended_long_ago(&self) -> bool {
@@ -996,19 +994,8 @@ impl Running {
 }
 
 const LAST_WORDS: Duration = Duration::from_millis(500);
-
-fn drain<R: Read + Send + 'static>(
-    child: &mut ProcessTree,
-    pipe: Option<R>,
-) -> std::io::Result<std::thread::JoinHandle<Vec<u8>>> {
-    crate::child::beside(child, move || {
-        let mut buffer = Vec::new();
-        if let Some(mut pipe) = pipe {
-            drop(pipe.read_to_end(&mut buffer));
-        }
-        buffer
-    })
-}
+const STILL_RUNNING: &str =
+    "rasp: a process this command started in the background is still running\n";
 
 fn run_parallel(
     ctx: &Context<'_>,
@@ -1024,7 +1011,7 @@ fn run_parallel(
             Plan::Run(mut prepared) => {
                 let mut left = std::mem::take(&mut prepared.scripts).into_iter();
                 let script = left.next().unwrap_or_default();
-                let (child, readers) = match captured(ctx, &prepared, &script) {
+                let (child, heard) = match captured(ctx, &prepared, &script) {
                     Ok(started) => started,
                     Err(error) => {
                         end_all(&mut running);
@@ -1035,7 +1022,7 @@ fn run_parallel(
                     index,
                     child,
                     started: Instant::now(),
-                    readers,
+                    heard,
                     prepared,
                     left,
                     output: Vec::new(),
@@ -1071,13 +1058,13 @@ fn run_parallel(
                     if let Some(outcome) = outcomes.get_mut(job.index) {
                         outcome.status = Status::NotRun;
                     }
-                    drop(job.readers);
+                    drop(job.heard);
                 }
                 None => still.push(job),
                 Some(_) => {
                     let next = job.left.next().filter(|_| !(failed && fail_fast));
                     if let Some(script) = next {
-                        let (child, readers) = match captured(ctx, &job.prepared, &script) {
+                        let (child, heard) = match captured(ctx, &job.prepared, &script) {
                             Ok(started) => started,
                             Err(error) => {
                                 end_all(&mut still);
@@ -1087,8 +1074,8 @@ fn run_parallel(
                         };
                         job.child = child;
                         job.ended = None;
-                        let before = std::mem::replace(&mut job.readers, readers);
-                        job.output.extend(before.into_iter().flat_map(read_whole));
+                        let before = std::mem::replace(&mut job.heard, heard);
+                        add_what_was_said(&mut job.output, before);
                         still.push(job);
                         continue;
                     }
@@ -1118,11 +1105,14 @@ fn captured(
     ctx: &Context<'_>,
     prepared: &Prepared,
     script: &str,
-) -> Result<(ProcessTree, [std::thread::JoinHandle<Vec<u8>>; 2])> {
+) -> Result<(ProcessTree, [Heard; 2])> {
     let mut child = spawn(ctx, prepared, script, true)?;
     let (stdout, stderr) = (child.take_stdout(), child.take_stderr());
-    let readers = [drain(&mut child, stdout)?, drain(&mut child, stderr)?];
-    Ok((child, readers))
+    let heard = [
+        Heard::listen(&mut child, stdout)?,
+        Heard::listen(&mut child, stderr)?,
+    ];
+    Ok((child, heard))
 }
 
 fn end_all(jobs: &mut [Running]) {
@@ -1131,17 +1121,22 @@ fn end_all(jobs: &mut [Running]) {
     }
 }
 
-fn read_whole(reader: std::thread::JoinHandle<Vec<u8>>) -> Vec<u8> {
-    reader.join().unwrap_or_default()
+fn add_what_was_said(output: &mut Vec<u8>, heard: [Heard; 2]) {
+    let is_still_open = heard.iter().any(Heard::is_open);
+    output.extend(heard.into_iter().flat_map(Heard::so_far));
+    if is_still_open {
+        if !output.is_empty() && !output.ends_with(b"\n") {
+            output.push(b'\n');
+        }
+        output.extend(STILL_RUNNING.as_bytes());
+    }
 }
 
-fn finish_job(outcomes: &mut [Outcome], job: Running, status: Status) {
+fn finish_job(outcomes: &mut [Outcome], mut job: Running, status: Status) {
     if let Some(outcome) = outcomes.get_mut(job.index) {
+        add_what_was_said(&mut job.output, job.heard);
         outcome.status = status;
         outcome.output = job.output;
-        outcome
-            .output
-            .extend(job.readers.into_iter().flat_map(read_whole));
     }
 }
 

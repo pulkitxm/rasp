@@ -275,12 +275,16 @@ impl Cache {
         last: Option<&Record>,
         before: &Before,
     ) -> Vec<u128> {
+        let were_others = last.map_or_default(|last| last.others.clone());
         let last = last.filter(|_| !before.unknown.is_empty());
         let last = last.map_or_default(states);
         let mut entries = Vec::new();
         let mut others = Vec::new();
         for (name, state) in states(record) {
             let entry = |state: &str| self.entry(node, name, state);
+            if were_others.iter().any(|other| other == name) {
+                others.push(name.to_owned());
+            }
             let Some((was, time)) = before.unknown.get(name) else {
                 entries.push(entry(&state));
                 continue;
@@ -290,7 +294,7 @@ impl Cache {
             let is_made_again = *was != state && last.get(name) == Some(&state);
             if is_written_again || is_made_again {
                 entries.extend([entry(&state), entry(was)]);
-            } else {
+            } else if others.last().is_none_or(|other| other != name) {
                 others.push(name.to_owned());
             }
         }

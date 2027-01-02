@@ -791,27 +791,32 @@ pub(crate) fn run_build(command: &mut Command, stdin: Stdio) -> std::io::Result<
     })
 }
 
-struct Heard {
+#[derive(Debug)]
+pub(crate) struct Heard {
     bytes: Arc<Mutex<Vec<u8>>>,
     listener: JoinHandle<()>,
 }
 
 impl Heard {
-    fn listen<R: Read + Send + 'static>(
+    pub(crate) fn listen<R: Read + Send + 'static>(
         child: &mut ProcessTree,
         mut pipe: Option<R>,
     ) -> std::io::Result<Self> {
         let bytes = Arc::new(Mutex::new(Vec::new()));
-        let heard = Arc::clone(&bytes);
+        let heard = Arc::downgrade(&bytes);
         let listener = beside(child, move || {
             let mut part = [0; 8192];
             while let Some(pipe) = &mut pipe {
                 match pipe.read(&mut part) {
                     Ok(0) => break,
-                    Ok(count) => heard
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .extend(part.iter().take(count)),
+                    Ok(count) => {
+                        if let Some(heard) = heard.upgrade() {
+                            heard
+                                .lock()
+                                .unwrap_or_else(PoisonError::into_inner)
+                                .extend(part.iter().take(count));
+                        }
+                    }
                     Err(error) if error.kind() == ErrorKind::Interrupted => {}
                     Err(_) => break,
                 }
@@ -820,10 +825,22 @@ impl Heard {
         Ok(Self { bytes, listener })
     }
 
+    pub(crate) fn is_open(&self) -> bool {
+        !self.listener.is_finished()
+    }
+
+    pub(crate) fn may_say_more(&self, ended: Instant) -> bool {
+        self.is_open() && ended.elapsed() < GRACE
+    }
+
     fn until(self, ended: Instant) -> Vec<u8> {
-        while !self.listener.is_finished() && ended.elapsed() < GRACE {
+        while self.may_say_more(ended) {
             thread::sleep(pause(ended.elapsed()));
         }
+        self.so_far()
+    }
+
+    pub(crate) fn so_far(self) -> Vec<u8> {
         if self.listener.is_finished() {
             drop(self.listener.join());
         }
