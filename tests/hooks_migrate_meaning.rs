@@ -454,6 +454,10 @@ fn a_lefthook_config_with_a_part_that_was_not_imported_stays() {
     let kept = "kept lefthook.yml: 2 settings not imported";
     assert!(said.contains(kept), "{said}");
     assert!(project.root.join("lefthook.yml").exists(), "{said}");
+    let env = format!("{job}      env:\n        SHOP: null\n");
+    let (project, said) = migrated(&[("lefthook.yml", &env)], &["--remove-sources"]);
+    assert!(said.contains("kept lefthook.yml: 1 setting not"), "{said}");
+    assert!(project.root.join("lefthook.yml").exists(), "{said}");
     let (project, said) = migrated(&[("lefthook.yml", job)], &["--remove-sources"]);
     assert!(said.contains("removed lefthook.yml"), "{said}");
     assert!(!project.root.join("lefthook.yml").exists(), "{said}");
@@ -511,5 +515,28 @@ fn hooks_with_an_option_that_was_not_imported_stay() {
         assert!(!said.contains("kept "), "{file}: {said}");
         let now = std::fs::read_to_string(project.root.join(file));
         assert_ne!(now.unwrap_or_default(), less, "{file}: {said}");
+    }
+}
+
+#[test]
+fn a_pre_commit_hook_of_a_stage_without_a_hook_keeps_the_config() {
+    let config = |stages: &str| {
+        format!(
+            "repos:\n  - repo: local\n    hooks:\n      - {{ id: shop, name: shop, entry: ./check.sh, language: system, pass_filenames: false, stages: [{stages}] }}\n"
+        )
+    };
+    for (stages, is_kept) in [
+        ("manual", true),
+        ("pre-commit, manual", true),
+        ("pre-commit", false),
+    ] {
+        let (project, said) = migrated(
+            &[(".pre-commit-config.yaml", &config(stages))],
+            &["--remove-sources"],
+        );
+        let is_there = project.root.join(".pre-commit-config.yaml").exists();
+        assert_eq!(is_there, is_kept, "{stages}: {said}");
+        let kept = "kept .pre-commit-config.yaml: 1 setting not imported";
+        assert_eq!(said.contains(kept), is_kept, "{stages}: {said}");
     }
 }

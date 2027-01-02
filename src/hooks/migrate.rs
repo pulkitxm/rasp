@@ -888,7 +888,13 @@ fn lefthook_command(
                 Yaml::String(value) => value.clone(),
                 Yaml::Number(value) => value.to_string(),
                 Yaml::Bool(value) => value.to_string(),
-                _ => continue,
+                _ => {
+                    let key = key.as_str().unwrap_or("env");
+                    migration.lose(format!(
+                        "`{key}` in the env of lefthook {place} was dropped; port it by hand"
+                    ));
+                    continue;
+                }
             };
             if let Some(key) = key.as_str() {
                 drop(command.env.insert(key.to_owned(), value));
@@ -1775,10 +1781,11 @@ pub(crate) fn collect(top: &Path) -> Result<Migration> {
         .any(|command| command.run.starts_with("rasp lint"));
     if lints
         && !top.join(".oxlintrc.json").is_file()
+        && crate::lint_javascript::file_in(top).is_none()
         && let Some(eslint) = ESLINT_CONFIGS.iter().find(|name| top.join(name).is_file())
     {
         migration.notes.push(format!(
-            "rasp lint reads .oxlintrc.json, not {eslint}; run `rasp config migrate` to import its rules"
+            "rasp lint reads [lint.javascript] in rasp.toml, not {eslint}; run `rasp config migrate` to import its rules"
         ));
     }
     let formats = migration

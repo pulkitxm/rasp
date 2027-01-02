@@ -9,7 +9,7 @@ pub(crate) fn section(text: &str, names: &[&str]) -> Result<Option<(String, Sect
     let map = ini.read(text.to_owned()).map_err(|error| anyhow!(error))?;
     Ok(names.iter().find_map(|name| {
         map.get(*name).map(|values| {
-            let values = values
+            let values: Section = values
                 .iter()
                 .map(|(key, value)| {
                     (
@@ -17,6 +17,7 @@ pub(crate) fn section(text: &str, names: &[&str]) -> Result<Option<(String, Sect
                         value.clone().unwrap_or_default().trim().to_owned(),
                     )
                 })
+                .chain(indented_brackets(text, name))
                 .collect();
             ((*name).to_owned(), values)
         })
@@ -26,6 +27,18 @@ pub(crate) fn section(text: &str, names: &[&str]) -> Result<Option<(String, Sect
 fn header(line: &str) -> Option<&str> {
     let (name, _) = line.trim_start().strip_prefix('[')?.split_once(']')?;
     Some(name.trim())
+}
+
+fn indented_brackets(text: &str, name: &str) -> impl Iterator<Item = (String, String)> {
+    let mut inside = false;
+    text.lines().filter_map(move |line| {
+        let value = line.trim_start();
+        let is_indented = value.len() < line.len();
+        if !is_indented && let Some(found) = header(line) {
+            inside = found.eq_ignore_ascii_case(name);
+        }
+        (inside && is_indented && value.starts_with('[')).then(|| (value.to_owned(), String::new()))
+    })
 }
 
 pub(crate) fn without_section(text: &str, name: &str) -> String {
