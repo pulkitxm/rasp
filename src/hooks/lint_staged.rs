@@ -189,6 +189,7 @@ fn import(top: &Path, migration: &mut Migration, hook: &str, args: &[String]) ->
             "lint-staged runs with `{name}`, which rasp does not carry over"
         ));
     }
+    let before = migration.lost;
     for (glob, task) in commands {
         let run = if let Mapped::Command(run) = map_tool(task, "{staged_files}") {
             note_dropped(migration, task);
@@ -209,7 +210,9 @@ fn import(top: &Path, migration: &mut Migration, hook: &str, args: &[String]) ->
     if !migration.imported.iter().any(|name| name == KEY) {
         migration.imported.push(KEY.to_owned());
     }
+    let is_whole = !migration.keeps(&format!("the lint-staged tasks in {}", found.name), before);
     match found.source {
+        Some(_) if !is_whole => {}
         Some(source) => migration.lint_staged.push(source),
         None => migration.note(format!(
             "the lint-staged tasks in {} are kept; remove them by hand after the migration",
