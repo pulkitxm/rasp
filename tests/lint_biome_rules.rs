@@ -431,6 +431,27 @@ fn a_title_that_stands_right_after_svg_is_seen() {
 }
 
 #[test]
+fn the_this_of_a_static_method_is_replaced_only_by_its_own_class() {
+    is_no_finding(
+        "noThisInStatic",
+        "a.ts",
+        &[
+            "class Shop { static open() { return class { shop = this; }; } }\n",
+            "class Shop { static open(this: Door) { return this.key; } }\n",
+        ],
+    );
+    stays_as_it_is(
+        "noThisInStatic",
+        "a.js",
+        &[
+            "class Shop extends Place { static open() { return super.open(); } }\n",
+            "class Shop { static open(Shop) { return this.key; } }\n",
+            "class Shop { static open() { const Shop = 1; return this.key + Shop; } }\n",
+        ],
+    );
+}
+
+#[test]
 fn a_function_that_is_used_as_a_class_stays_a_function() {
     is_no_finding(
         "useArrowFunction",
