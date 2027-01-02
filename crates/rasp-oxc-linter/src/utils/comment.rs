@@ -1,5 +1,9 @@
 use oxc_ast::Comment;
 
+pub fn line_break_len(text: &str) -> u32 {
+    if text.starts_with("\r\n") { 2 } else { u32::from(text.starts_with(['\n', '\r'])) }
+}
+
 fn has_only_whitespace_before(source_text: &str, byte_pos: usize) -> bool {
     let line_start = source_text[..byte_pos].rfind('\n').map_or(0, |index| index + 1);
     source_text[line_start..byte_pos].trim().is_empty()

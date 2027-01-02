@@ -818,3 +818,29 @@ fn an_added_import_stands_below_what_speaks_for_the_whole_file() {
         );
     }
 }
+
+#[test]
+fn a_line_that_a_fix_removes_leaves_no_empty_line_behind() {
+    for (plugin, rule, source) in [
+        (
+            "import",
+            "import/no-duplicates",
+            "import b from \"./b\";\nimport { c } from \"./b\";\nb(c);\n",
+        ),
+        (
+            "typescript",
+            "typescript/ban-tslint-comment",
+            "b();\n// tslint:disable\nc();\n",
+        ),
+    ] {
+        let config = format!(
+            r#"{{ "plugins": ["{plugin}"], "categories": {{ "correctness": "off" }}, "rules": {{ "{rule}": "warn" }} }}"#
+        );
+        let fixed = fixed_file("a.ts", &config, source);
+        assert_eq!(fixed.lines().count(), 2, "{fixed}");
+        assert_eq!(
+            fixed_file("a.ts", &config, &source.replace('\n', "\r\n")),
+            fixed.replace('\n', "\r\n")
+        );
+    }
+}

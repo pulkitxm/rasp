@@ -19,6 +19,7 @@ use crate::{
     fixer::{RuleFix, RuleFixer},
     module_record::{ImportImportName, RequestedModule},
     rule::{DefaultRuleConfig, Rule},
+    utils::line_break_len,
 };
 
 fn no_duplicates_diagnostic<I>(
@@ -698,10 +699,7 @@ fn push_removal<'a>(
     ctx: &LintContext<'a>,
     span: Span,
 ) {
-    let mut end = span.end;
-    if ctx.semantic().source_text().as_bytes().get(end as usize) == Some(&b'\n') {
-        end += 1;
-    }
+    let end = span.end + line_break_len(&ctx.semantic().source_text()[span.end as usize..]);
     fixes.push(fixer.delete_range(Span::new(span.start, end)));
 }
 
