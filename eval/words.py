@@ -17,7 +17,7 @@ BIGGEST = 400_000
 RUN_LIMIT_S = 3600
 SHOWN = 12
 
-DIGITS = r"\.?\d(?:[eE][+-](?=\d)|\w|\.(?=\d|[eE][+-]?\d))*(?:\.(?![.\w]))?"
+DIGITS = r"(?:(?<!\.)\.)?\d(?:[eE][+-](?=\d)|\w|\.(?=\d|[eE][+-]?\d))*(?:\.(?![.\w]))?"
 NUMBER = re.compile(DIGITS)
 TOKEN = re.compile(rf"(?P<number>{DIGITS})|(?P<word>(?:\w|\$(?=\w))+)|(?P<sign>\S)")
 CLOSED = re.compile(r"</\s*([\w$.:-]*)\s*>")
@@ -297,8 +297,9 @@ def words_of(kind):
 
 
 def places(text):
-    found = {len(text) - len(text.removeprefix("\ufeff")), len(text)}
-    for match in TOKEN.finditer(text):
+    start = len(text) - len(text.removeprefix("\ufeff"))
+    found = {start, len(text)}
+    for match in TOKEN.finditer(text, start):
         found.update(match.span())
     return sorted(found)
 

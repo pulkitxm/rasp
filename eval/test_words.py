@@ -45,6 +45,9 @@ class Compared(unittest.TestCase):
         self.assertEqual(self.lost("a = 1.05", "a = 1.5;", "js"), {"1.05": 1})
         self.assertEqual(self.lost("a = 10", "a = 1;", "js"), {"10": 1})
 
+    def test_three_dots_in_front_of_a_number_are_no_part_of_it(self):
+        self.assert_same("f( ... 2)", "f(...2);\n", "js")
+
 
 class Marked(unittest.TestCase):
     def test_every_place_gets_every_mark(self):
@@ -56,6 +59,20 @@ class Marked(unittest.TestCase):
     def test_the_number_of_places_can_be_limited(self):
         found = list(words.marked("a+b+c+d+e", "js", 2))
         self.assertEqual(len(found), 2 * len(words.marks_of("js")))
+
+
+    def test_every_place_gets_every_word_of_the_language(self):
+        found = list(words.with_words("a+b", "js", 0))
+        self.assertIn("a const +b", found)
+        self.assertEqual(len(found), 4 * len(words.words_of("js")))
+
+    def test_every_token_is_cut_once(self):
+        self.assertEqual(list(words.without_words("a+b", "js", 0)), ["+b", "ab", "a+"])
+
+    def test_a_byte_order_mark_stays_in_front(self):
+        self.assertTrue(
+            all(text.startswith("\ufeff") for text in words.with_words("\ufeffa", "js", 0))
+        )
 
 
 class Swept(unittest.TestCase):
