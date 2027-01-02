@@ -1139,8 +1139,12 @@ impl Iterator for TsGoLintMessageStream {
 
             // Read more data from stdout
             match self.stdout.read(&mut read_buf) {
+                Ok(0) if self.buffer.is_empty() => return None,
                 Ok(0) => {
-                    return None;
+                    self.buffer.clear();
+                    return Some(Err(
+                        "the type-aware linter stopped in the middle of its report".to_string()
+                    ));
                 }
                 Ok(n) => {
                     self.buffer.extend_from_slice(&read_buf[..n]);
