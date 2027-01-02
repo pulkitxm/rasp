@@ -611,3 +611,62 @@ fn a_default_import_is_not_named_twice() {
         assert_eq!(fixed, source);
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn a_fix_that_needs_types_keeps_the_comments() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let removes = " as /* cents */ number";
+    for (source, expected) in [
+        ("export const a = b as /* cents */ number;\n", None),
+        (
+            "export const a = b as number; // cents\n",
+            Some("export const a = b; // cents\n"),
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let config = r#"{ "plugins": ["typescript"], "options": { "typeAware": true }, "categories": { "correctness": "off" }, "rules": { "typescript/no-unnecessary-type-assertion": "warn" } }"#;
+        std::fs::write(root.join(".oxlintrc.json"), config).unwrap();
+        std::fs::write(root.join("a.ts"), source).unwrap();
+        let start = source.find(" as").unwrap();
+        let end = source.find(';').unwrap();
+        assert!(expected.is_some() || source[start..end] == *removes);
+        let found = serde_json::json!({
+            "kind": 0,
+            "file_path": root.join("a.ts"),
+            "rule": "no-unnecessary-type-assertion",
+            "range": { "pos": start, "end": end },
+            "message": { "id": "unnecessary", "description": "Not needed" },
+            "fixes": [{ "text": "", "range": { "pos": start, "end": end } }],
+            "suggestions": [],
+        })
+        .to_string();
+        let mut reply = u32::try_from(found.len()).unwrap().to_le_bytes().to_vec();
+        reply.push(1);
+        reply.extend(found.as_bytes());
+        let tools = tempfile::tempdir().unwrap();
+        std::fs::write(tools.path().join("reply"), reply).unwrap();
+        let tool = tools.path().join("tsgolint");
+        let script = format!(
+            "#!/bin/sh\ncat > /dev/null\ncat '{}/reply'\n",
+            tools.path().display()
+        );
+        std::fs::write(&tool, script).unwrap();
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "--fix", "a.ts"])
+            .current_dir(&root)
+            .env("RASP_NO_CACHE", "1")
+            .env("OXLINT_TSGOLINT_PATH", &tool)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(
+            std::fs::read_to_string(root.join("a.ts")).unwrap(),
+            expected.unwrap_or(source),
+            "{text}"
+        );
+        assert_eq!(text.contains("Not needed"), expected.is_none(), "{text}");
+    }
+}

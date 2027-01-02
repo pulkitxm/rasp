@@ -6,11 +6,13 @@ use std::borrow::Cow;
 
 use crate::LintContext;
 
+mod comments;
 mod disable_fix;
 mod fix;
 mod readable;
+pub use comments::{comments_in, harms_a_comment};
 pub use fix::{CompositeFix, Fix, FixKind, MergeFixesError, PossibleFixes, RuleFix};
-pub use readable::fix_readably;
+pub use readable::{fix_readably, keep_comments};
 
 pub fn oxc_code_short_canonical_name(code: &OxcCode) -> Option<String> {
     let Some(scope) = &code.scope else {

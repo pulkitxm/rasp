@@ -6,7 +6,7 @@ use oxc_semantic::SemanticBuilder;
 
 use crate::loader::{JavaScriptSource, PartialLoader, source_type};
 
-use super::{FixResult, Fixer, Message};
+use super::{FixResult, Fixer, Message, PossibleFixes, comments_in};
 
 const MOST_TRIALS: usize = 128;
 
@@ -28,17 +28,38 @@ fn can_be_read(text: &str, section: &JavaScriptSource) -> bool {
             .is_empty()
 }
 
-fn readable_parts(path: &Path, text: &str) -> Vec<bool> {
+fn scripts(path: &Path, text: &str) -> Vec<JavaScriptSource> {
     let extension = path.extension().and_then(|extension| extension.to_str());
-    let sections = if let Some(loader) = extension.and_then(PartialLoader::from_ext) {
+    if let Some(loader) = extension.and_then(PartialLoader::from_ext) {
         loader.every_section(text)
     } else if let (Ok(kind), Ok(len)) = (source_type(path), u32::try_from(text.len())) {
         let kind = if kind.is_javascript() { kind.with_jsx(true) } else { kind };
         vec![JavaScriptSource::new(kind, len)]
     } else {
         Vec::new()
-    };
-    sections.iter().map(|section| can_be_read(text, section)).collect()
+    }
+}
+
+fn readable_parts(path: &Path, text: &str) -> Vec<bool> {
+    scripts(path, text).iter().map(|section| can_be_read(text, section)).collect()
+}
+
+pub fn keep_comments(path: &Path, source_text: &str, messages: &mut [Message]) {
+    if messages.iter().all(|message| message.fixes.is_empty()) {
+        return;
+    }
+    let mut comments = Vec::new();
+    for script in scripts(path, source_text) {
+        let text = &source_text[script.start as usize..script.end as usize];
+        comments.extend(comments_in(text, script.source_type).into_iter().map(|mut comment| {
+            comment.span = comment.span.move_right(script.start);
+            comment
+        }));
+    }
+    for message in messages {
+        let fixes = std::mem::replace(&mut message.fixes, PossibleFixes::None);
+        message.fixes = fixes.keeping_comments(source_text, &comments);
+    }
 }
 
 pub fn fix_readably<'a>(

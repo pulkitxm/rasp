@@ -125,7 +125,7 @@ pub use crate::{
 use crate::{
     config::{LintConfig, OxlintEnv, OxlintGlobals, OxlintSettings},
     context::ContextHost,
-    fixer::CompositeFix,
+    fixer::{CompositeFix, comments_in},
     loader::is_partial,
     rules::RuleEnum,
     timing::{RuleTimingRecorder, RuleTimingStat},
@@ -899,6 +899,8 @@ impl Linter {
             Ok(LintFileOutput { diagnostics, timings }) => {
                 self.record_external_timings(rule_timing_store, external_rules, timings);
 
+                let source_type = *ctx_host.semantic().source_type();
+                let mut comments = None;
                 for diagnostic in diagnostics {
                     // Convert UTF-16 offsets back to UTF-8.
                     // External plugins may report locations outside the source text, or which end
@@ -969,6 +971,13 @@ impl Linter {
                         PossibleFixes::from_iter(iter::chain(fix, suggestions))
                     } else {
                         PossibleFixes::from(fix)
+                    };
+                    let possible_fixes = if possible_fixes.is_empty() {
+                        possible_fixes
+                    } else {
+                        let comments = comments
+                            .get_or_insert_with(|| comments_in(original_source_text, source_type));
+                        possible_fixes.keeping_comments(original_source_text, comments)
                     };
 
                     ctx_host.push_diagnostic(Message::new(
