@@ -356,8 +356,7 @@ fn run_check(args: &CheckArgs) -> Result<ExitCode> {
             &ctx.root.to_string_lossy(),
         )?;
     }
-    let failed = report.outcome.count(Severity::Error) > 0
-        || report.outcome.has_failing_warnings();
+    let failed = report.outcome.count(Severity::Error) > 0 || report.outcome.has_failing_warnings();
     Ok(if !report.outcome.failed.is_empty() {
         ExitCode::from(2)
     } else if failed {
