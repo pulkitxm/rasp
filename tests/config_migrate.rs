@@ -801,3 +801,167 @@ fn a_comment_of_an_eslintrc_does_not_end_with_its_own_star() {
     let written: serde_json::Value = serde_json::from_str(&repo.read(".oxlintrc.json")).unwrap();
     assert_eq!(written["rules"]["no-var"], "error", "{written}");
 }
+
+#[test]
+fn a_black_exclude_of_a_part_of_a_name_still_leaves_the_files_out() {
+    for (regex, file, other) in [
+        (r"_pb2\.py$", "shop_pb2.py", "shop.py"),
+        ("gen_", "app/gen_shop/cart.py", "app/shop/cart.py"),
+        (r"\.pyi$", "shop.pyi", "shop.py"),
+        (r"/build/|_pb2\.py$", "app/shop_pb2.py", "app/shop.py"),
+    ] {
+        for key in ["extend-exclude", "exclude"] {
+            let config = format!("[tool.black]\n{key} = '{regex}'\n");
+            let text = "x  = 'generated'\n";
+            let repo = Repo::new(&[("pyproject.toml", &config), (file, text), (other, text)]);
+            let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+            assert!(out.contains("removed [tool.black]"), "{regex}: {out}");
+            drop(repo.rasp(&["fmt"]));
+            assert_eq!(repo.read(file), text, "{key} = {regex}: {out}");
+            assert_eq!(repo.read(other), "x = \"generated\"\n", "{regex}: {out}");
+        }
+    }
+    let config = "[tool.black]\nextend-exclude = '^/gen_'\n";
+    let repo = Repo::new(&[("pyproject.toml", config)]);
+    let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+    let kept = "kept [tool.black] in pyproject.toml: 1 setting not imported";
+    assert!(out.contains(kept), "{out}");
+    assert!(repo.read("pyproject.toml").starts_with(config), "{out}");
+}
+
+#[test]
+fn an_eslintrc_stays_while_an_extended_glob_of_its_overrides_is_not_imported() {
+    for (key, glob) in [
+        ("files", "**/!(shop).js"),
+        ("files", "**/?(*.)+(spec|test).js"),
+        ("files", "src/*(a|b).js"),
+        ("files", "@(src|lib/web)/*.js"),
+        ("excludedFiles", "+(a|b).js"),
+    ] {
+        let files = if key == "files" {
+            ""
+        } else {
+            r#""files": "*.js", "#
+        };
+        let config = format!(
+            r#"{{ "rules": {{ "no-eval": "error" }}, "overrides": [{{ {files}"{key}": "{glob}", "rules": {{ "no-var": "error" }} }}] }}"#
+        );
+        let repo = Repo::new(&[(".eslintrc.json", &config)]);
+        let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+        for part in [
+            format!("not imported overrides[0] {key} {glob}: "),
+            "kept .eslintrc.json: 1 setting not imported".to_owned(),
+        ] {
+            assert!(out.contains(&part), "{part}: {out}");
+        }
+        assert_eq!(repo.read(".eslintrc.json"), config, "{out}");
+        let written: serde_json::Value =
+            serde_json::from_str(&repo.read(".oxlintrc.json")).unwrap();
+        assert_eq!(written["overrides"], serde_json::json!([]), "{out}");
+    }
+}
+
+#[test]
+fn an_extended_glob_with_a_plain_twin_is_imported() {
+    let repo = Repo::new(&[
+        (
+            ".eslintrc.json",
+            r#"{ "overrides": [{ "files": ["**/?(*.)test.ts?(x)", "@(cart|shop).js"], "excludedFiles": "app/(web)/*.js", "rules": { "no-var": "error" } }] }"#,
+        ),
+        ("src/cart.js", "var a = 1;\nexport { a };\n"),
+        ("src/a.test.tsx", "var a = 1;\nexport { a };\n"),
+        ("src/test.ts", "var a = 1;\nexport { a };\n"),
+        ("src/other.js", "var a = 1;\nexport { a };\n"),
+        ("app/(web)/shop.js", "var a = 1;\nexport { a };\n"),
+    ]);
+    let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+    assert!(out.contains("removed .eslintrc.json"), "{out}");
+    let written: serde_json::Value = serde_json::from_str(&repo.read(".oxlintrc.json")).unwrap();
+    assert_eq!(
+        written["overrides"][0]["files"],
+        serde_json::json!([
+            "**/test.ts",
+            "**/test.tsx",
+            "**/*.test.ts",
+            "**/*.test.tsx",
+            "cart.js",
+            "shop.js"
+        ])
+    );
+    for (file, code) in [
+        ("src/cart.js", 1),
+        ("src/a.test.tsx", 1),
+        ("src/test.ts", 1),
+        ("src/other.js", 0),
+        ("app/(web)/shop.js", 0),
+    ] {
+        let (found, out) = repo.rasp_with(&["lint", file], None);
+        assert_eq!(found, code, "{file}: {out}");
+        assert_eq!(out.contains("no-var"), code == 1, "{file}: {out}");
+    }
+}
+
+#[test]
+fn an_eslintrc_stays_while_something_in_it_is_still_needed() {
+    let plain = r#"{ "rules": { "no-var": "error" } }"#;
+    let options = r#"{ "rules": { "no-console": ["error", { "allow": ["warn"] }] }, "overrides": [{ "files": "scripts/**", "rules": { "no-console": "warn" } }] }"#;
+    let off = r#"{ "rules": { "no-console": ["error", { "allow": ["warn"] }] }, "overrides": [{ "files": "scripts/**", "rules": { "no-console": "off" } }] }"#;
+    let ignores = (
+        "package.json",
+        r#"{ "name": "shop", "eslintIgnore": ["made.js"] }"#,
+    );
+    let below = (
+        "packages/a/.eslintrc.json",
+        r#"{ "extends": "../../.eslintrc.json" }"#,
+    );
+    let apart = ("packages/a/.eslintrc.json", r#"{ "extends": "../b.json" }"#);
+    for (config, more, said) in [
+        (plain, None, "removed .eslintrc.json"),
+        (off, None, "removed .eslintrc.json"),
+        (plain, Some(apart), "removed .eslintrc.json"),
+        (
+            options,
+            None,
+            "not imported options of overrides[0] rule no-console: ",
+        ),
+        (
+            plain,
+            Some(ignores),
+            "not imported eslintIgnore in package.json: ",
+        ),
+        (
+            plain,
+            Some(below),
+            "kept .eslintrc.json: packages/a/.eslintrc.json extends it",
+        ),
+    ] {
+        let files: Vec<_> = [(".eslintrc.json", config)]
+            .into_iter()
+            .chain(more)
+            .collect();
+        let repo = Repo::new(&files);
+        let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+        assert!(out.contains(said), "{said}: {out}");
+        let is_there = repo.root.join(".eslintrc.json").exists();
+        assert_eq!(is_there, !said.starts_with("removed"), "{out}");
+    }
+}
+
+#[test]
+fn the_comment_above_the_next_ini_section_stays() {
+    for file in ["setup.cfg", "tox.ini"] {
+        let repo = Repo::new(&[(
+            file,
+            "[metadata]\nname = shop\n\n[flake8]\nmax-line-length = 100\n\n# Ask Mia before a change.\n\n; And Tom.\n[options]\npackages = find:\n",
+        )]);
+        let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+        assert!(
+            out.contains(&format!("removed [flake8] from {file}")),
+            "{out}"
+        );
+        assert_eq!(
+            repo.read(file),
+            "[metadata]\nname = shop\n\n# Ask Mia before a change.\n\n; And Tom.\n[options]\npackages = find:\n"
+        );
+    }
+}
