@@ -175,3 +175,18 @@ fn a_changed_label_counts_where_shellcheck_is_off() {
     let (found, out, _) = shop.found();
     assert_eq!(found, [8], "{out}");
 }
+
+#[test]
+fn a_setting_of_actionlint_that_is_no_list_keeps_the_file() {
+    let shop = Project::new(&[(
+        ".github/actionlint.yaml",
+        "self-hosted-runner:\n  labels: big-linux\n",
+    )]);
+    let (code, out, err) = shop.run(&["config", "migrate", "--remove-sources"]);
+    assert_eq!(code, Some(0), "{out}{err}");
+    assert!(
+        out.contains("not imported self-hosted-runner.labels"),
+        "{out}"
+    );
+    assert!(shop.root.join(".github/actionlint.yaml").exists(), "{out}");
+}
