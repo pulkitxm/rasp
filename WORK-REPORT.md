@@ -1,0 +1,37 @@
+No, 4f4cc0edf (with edf53e45a and cbca8ce25) may not go in as it is. Two faults, both are right with 0b1a0b578 plus my commits, tried with debug builds of both, 14:05 UTC.
+
+# 1. A wrong "cached" after a change below /opt
+
+```
+Cargo.toml: far = { path = "/opt/far" }      task: cache = true
+rasp run test; rasp run test; change /opt/far/src/lib.rs; rasp run test
+4f4cc0edf: cached        before: runs again
+```
+
+Cause: `OF_THE_SYSTEM` and `PERSONAL` in once.rs leave out everything below /opt, /run, /var, /snap, /Library, /Applications and the temporary folder, without a doubt being told. The code of 0b1a0b578 has no such list. In `all-repairs-of-0-1-11` ("Never count a folder that the whole system or a person shares") only the folder /opt itself is left out, not what lies in it. Script: `patches/change-below-opt.sh <rasp>`.
+
+# 2. The key of a package depends on which package was looked at before
+
+`used` in once.rs has the key (folder, manifest) and keeps positions in `Aliases::all`. But one manifest has two lists: read from its own package (depth is there) `type_script` takes only aliases with a star inside, read from another package it takes all. Positions of one list are used with the other.
+
+```
+libs/p/tsconfig.json  paths: "@z/*": ["../*/x.ts"], "@s": ["../s/foo/x.ts"], "@t": ["../t/src/index.ts"]
+libs/q/tsconfig.json  extends ../p/tsconfig.json
+p imports "@z/s/foo", q imports "@s", s/foo/x.ts imports "@t"
+```
+
+`rasp plan test` gives q the key f1e25490, before and after a change in t: t is missing. Looked at alone the key is e2be7343. So q is never cached, with the false reason "files it reads changed during the run", in four of four runs. I did not get a wrong "cached" out of it, because the check after a run looks at q alone. Before: cached, and it runs again after a change in t. Script: `patches/key-depends-on-others.sh <rasp>`. The smallest repair is a key that tells the two lists apart, for example the address of the list or `depth.is_none()`.
+
+# What I read and found right
+
+`understood` compares the whole text and the depth, so same length and same time do no harm. Everything in `Memory` is cleared with `forget`, which each run starts with and each finished task causes; `texts` is new there and lives as long as the rest. `script` is used only for manifests outside of the package, so its key by path is enough.
+
+Not done: the comparison over real repositories, Windows, a file system that ignores case, two processes at once.
+
+# The counting tests, for 0.2.0
+
+On `all-repairs-of-0-1-11`, on top of 7dc459c1b (a82429042 with one complaint of clippy repaired): "Count how often the target of an alias is looked up" (yours) and "Count the folders that many packages reach" (new). The new one passes below its limit of 67,500 folders and counts 3,352,500 without the repair, red. Clippy with all targets is clean.
+
+The two tests with 20 s and 30 s: 0.31 s and 0.16 s alone, 0.73 s and 0.59 s beside eight busy processes and a build. They have room. Measured in a normal debug build, not in one for coverage.
+
+`clippy --no-default-features --all-targets` is red in files that I did not touch (`settled` in tests/cache_honest/stage.rs is never used, `flag_owner` in src/cli.rs could be const); CI does not run it.

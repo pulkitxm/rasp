@@ -1,0 +1,82 @@
+From a3c95d01b4e7fe0781dbc816bebd91e6af98950b Mon Sep 17 00:00:00 2001
+From: Pulkit <kpulkit15234@gmail.com>
+Date: Sat, 2 Jan 2027 13:46:40 +0000
+Subject: [PATCH] Count how often the target of an alias is looked up
+
+---
+ src/workspaces/far/mod.rs | 46 ++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 45 insertions(+), 1 deletion(-)
+
+diff --git a/src/workspaces/far/mod.rs b/src/workspaces/far/mod.rs
+index deaef55e..77d8f0c8 100644
+--- a/src/workspaces/far/mod.rs
++++ b/src/workspaces/far/mod.rs
+@@ -256,7 +256,14 @@ fn without_glob(path: &str) -> &str {
+         .unwrap_or(".")
+ }
+ 
++#[cfg(test)]
++thread_local! {
++    static LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
++}
++
+ fn found_at(folder: &Path, text: &str) -> Option<PathBuf> {
++    #[cfg(test)]
++    LOOKUPS.set(LOOKUPS.get() + 1);
+     real(&folder.join(text)).or_else(|| {
+         let fixed = without_glob(text);
+         (fixed != text).then(|| real(&folder.join(fixed))).flatten()
+@@ -917,7 +924,7 @@ impl Reader<'_> {
+ 
+ #[cfg(test)]
+ mod tests {
+-    use super::Numbers;
++    use super::{Above, Known, LOOKUPS, Numbers};
+ 
+     #[test]
+     fn numbers_are_new_once() {
+@@ -931,4 +938,41 @@ mod tests {
+         assert!(known.has_new(&of(&[1])));
+         assert!(!known.has_new(&of(&[0, 1, 63, 64, 300])));
+     }
++
++    #[test]
++    fn aliases_that_many_packages_share_are_looked_up_once() {
++        const COUNT: usize = 150;
++        let folder = tempfile::tempdir().unwrap();
++        let top = dunce::canonicalize(folder.path()).unwrap();
++        let named = (0..COUNT).map(|at| format!("\"@x/l{at}\": [\"libs/l{at}/src/index.ts\"]"));
++        let paths = named.collect::<Vec<_>>().join(", ");
++        let base = format!(
++            "{{ \"compilerOptions\": {{ \"baseUrl\": \".\", \"paths\": {{ {paths} }} }} }}\n"
++        );
++        std::fs::write(top.join("tsconfig.base.json"), base).unwrap();
++        let libs: Vec<_> = (0..COUNT)
++            .map(|at| top.join(format!("libs/l{at}")))
++            .collect();
++        for (at, lib) in libs.iter().enumerate() {
++            std::fs::create_dir_all(lib.join("src")).unwrap();
++            let extends = "{ \"extends\": \"../../tsconfig.base.json\" }\n";
++            std::fs::write(lib.join("tsconfig.json"), extends).unwrap();
++            let uses: Vec<String> = (1..4)
++                .map(|step| format!("import \"@x/l{}\";\n", (at * 7 + step) % COUNT))
++                .collect();
++            std::fs::write(lib.join("src/index.ts"), uses.concat()).unwrap();
++        }
++        let known = Known::default();
++        let above = Above {
++            root: &top,
++            workspace: Some(&top),
++        };
++        let before = LOOKUPS.get();
++        for lib in &libs {
++            let reached = known.of(lib, None, above).places.len();
++            assert!(reached >= COUNT - 1, "{}: {reached}", lib.display());
++        }
++        let lookups = LOOKUPS.get() - before;
++        assert!(lookups < 10 * COUNT, "{lookups} lookups");
++    }
+ }
+-- 
+2.43.0
+
