@@ -157,10 +157,29 @@ fn slug(title: &str) -> String {
         .collect()
 }
 
+static MARK: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"[\p{M}\p{Pc}]").ok());
+
+fn slug_of_github(title: &str) -> Option<String> {
+    if title.chars().all(|c| matches!(c, ' '..='~')) {
+        return None;
+    }
+    let mark = MARK.as_ref()?;
+    let mut place = [0; 4];
+    let title = title.to_lowercase();
+    let kept = title.chars().filter_map(|c| match c {
+        ' ' => Some('-'),
+        '-' => Some(c),
+        _ if c.is_alphanumeric() => Some(c),
+        _ => mark.is_match(c.encode_utf8(&mut place)).then_some(c),
+    });
+    Some(kept.collect())
+}
+
 #[derive(Default)]
 struct Anchors {
     ids: HashSet<String>,
     seen: HashMap<String, usize>,
+    of_github: HashMap<String, usize>,
     title: Option<String>,
 }
 
@@ -178,20 +197,16 @@ impl Anchors {
     fn close(&mut self) {
         let title = self.title.take().filter(|title| !title.trim().is_empty());
         if let Some(title) = title {
-            self.name(slug(&title));
+            self.name(&title);
         }
     }
 
-    fn name(&mut self, slug: String) {
-        let mut count = self.seen.get(&slug).copied().unwrap_or_default();
-        let mut id = slug.clone();
-        while self.seen.contains_key(&id) {
-            count += 1;
-            id = format!("{slug}-{count}");
+    fn name(&mut self, title: &str) {
+        let usual = slug(title);
+        if let Some(id) = slug_of_github(title) {
+            _ = self.ids.insert(next_id(&mut self.of_github, id));
         }
-        _ = self.seen.insert(slug, count);
-        _ = self.seen.entry(id.clone()).or_default();
-        _ = self.ids.insert(id);
+        _ = self.ids.insert(next_id(&mut self.seen, usual));
     }
 
     fn html(&mut self, html: &str) {
@@ -208,6 +223,18 @@ impl Anchors {
             }
         }
     }
+}
+
+fn next_id(seen: &mut HashMap<String, usize>, slug: String) -> String {
+    let mut count = seen.get(&slug).copied().unwrap_or_default();
+    let mut id = slug.clone();
+    while seen.contains_key(&id) {
+        count += 1;
+        id = format!("{slug}-{count}");
+    }
+    _ = seen.insert(slug, count);
+    _ = seen.entry(id.clone()).or_default();
+    id
 }
 
 pub(crate) fn anchors(text: &str, is_mdx: bool) -> HashSet<String> {
@@ -265,7 +292,7 @@ fn named_by_hand(text: &str, is_mdx: bool, ids: &mut HashSet<String>) {
             _ = titles.ids.insert(id.as_str().to_lowercase());
         } else if is_mdx && let Some(markup) = MARKUP.as_ref() {
             let title = markup.replace_all(title, "$1");
-            titles.name(slug(title.trim().trim_end_matches('#').trim_end()));
+            titles.name(title.trim().trim_end_matches('#').trim_end());
         }
     }
     ids.extend(titles.ids);
@@ -371,6 +398,23 @@ mod tests {
         ] {
             assert_eq!(ids(text, false), wanted, "{text}");
         }
+    }
+
+    #[test]
+    fn headings_outside_ascii_are_named_as_on_github_too() {
+        let text = "## R\u{e9}f\u{e9}rence\u{a0}: conversion\n\n## \u{926}\u{93f}\u{936}\u{93e}\n\n## cafe\u{301}\n\n## cafe\u{301}\n\n## a\u{203f}b\n";
+        let ids = anchors(text, false);
+        for id in [
+            "r\u{e9}f\u{e9}rence-conversion",
+            "r\u{e9}f\u{e9}rence--conversion",
+            "\u{926}\u{93f}\u{936}\u{93e}",
+            "cafe\u{301}",
+            "cafe\u{301}-1",
+            "a\u{203f}b",
+        ] {
+            assert!(ids.contains(id), "{id}: {ids:?}");
+        }
+        assert!(!ids.contains("cafe\u{301}-2"), "{ids:?}");
     }
 
     #[test]
