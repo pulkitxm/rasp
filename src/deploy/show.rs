@@ -258,7 +258,7 @@ pub(super) fn plan(loaded: &Loaded, repo: &Repo, name: &str, as_json: bool) -> R
     let target = Target::new(loaded, repo, name)?;
     let deployment = target.deployment;
     let state = target.book.read()?;
-    let place = target.place()?;
+    let place = target.place(&[])?;
     let plan = prepare(loaded, &target, &place);
     let is_refused = !plan.refused.is_empty();
     let code = ExitCode::from(u8::from(is_refused));

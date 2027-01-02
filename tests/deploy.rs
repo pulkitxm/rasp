@@ -1363,3 +1363,25 @@ fn an_older_commit_is_told_what_is_out_instead() {
     drop(project.passes(&["deploy"]));
     assert_eq!(live(&project), "A");
 }
+
+#[test]
+fn a_release_that_left_the_branch_is_still_the_way_back() {
+    let project = Project::new(BREAKS);
+    for text in ["A", "B"] {
+        drop(version(&project, text));
+        drop(project.passes(&["deploy"]));
+    }
+    project.write("v", "Bad\n");
+    drop(project.git(&["commit", "-qa", "--amend", "-m", "Bad"]));
+    drop(project.passes(&["deploy"]));
+    assert_eq!(live(&project), "Bad");
+    drop(project.passes(&["deploy", "--rollback"]));
+    assert_eq!(live(&project), "B");
+    let said = project.passes(&["deploy", "--if-new"]);
+    assert!(said.contains(" Bad was rolled back"), "{said}");
+    drop(project.git(&["switch", "-qc", "feature"]));
+    let other = project.commit("Never out");
+    drop(project.git(&["switch", "-q", "--detach", &other]));
+    let said = project.fails(&["deploy", "--instead-of", &other], 2);
+    assert!(said.contains("is not on it"), "{said}");
+}

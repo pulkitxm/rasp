@@ -142,7 +142,8 @@ check = { url = "https://shop.example/", text = "Welcome to the shop" }`}</code>
   <p>
     The check runs after that, too. <code>rasp deploy --if-new</code> does not
     put the commit you went back from out again; the next commit is new. When
-    going back breaks off, start it again: it goes to the same release.
+    going back breaks off, start it again: it goes to the same release. It also
+    goes to a release that is no longer on the branch.
   </p>
   <p>
     <code>rasp deploy --status</code> says what is out:

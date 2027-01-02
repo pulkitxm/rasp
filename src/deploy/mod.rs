@@ -248,7 +248,7 @@ impl<'a> Target<'a> {
         Ok(Some(shown))
     }
 
-    fn place(&self) -> Result<Place> {
+    fn place(&self, known: &[Release]) -> Result<Place> {
         let commit = self
             .repo
             .commit("HEAD")
@@ -256,10 +256,12 @@ impl<'a> Target<'a> {
         let branch = self.repo.branch();
         let wanted = &self.deployment.branch;
         let mut refusals = Vec::new();
-        let is_allowed = branch.as_ref().map_or_else(
-            || wanted == ANY_BRANCH || self.repo.is_in(wanted, &commit.id),
-            |branch| self.deployment.allows(branch),
-        );
+        let is_known = known.iter().any(|release| release.commit == commit.id);
+        let is_allowed = is_known
+            || branch.as_ref().map_or_else(
+                || wanted == ANY_BRANCH || self.repo.is_in(wanted, &commit.id),
+                |branch| self.deployment.allows(branch),
+            );
         if !is_allowed {
             refusals.push(branch.as_ref().map_or_else(
                 || {
@@ -629,7 +631,8 @@ fn deploy(
 ) -> Result<Option<Report>> {
     let started = Instant::now();
     let instead_of = args.instead_of.as_deref().filter(|bad| !bad.is_empty());
-    let place = target.place()?;
+    let known = instead_of.map_or(&[][..], |_| state.releases.as_slice());
+    let place = target.place(known)?;
     let (commit, name) = (&place.commit, target.name);
     if args.if_new
         && let Some(reason) = why_not(target, &state, &place)
