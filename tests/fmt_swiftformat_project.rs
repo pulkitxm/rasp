@@ -35,7 +35,7 @@ fn swift_files_of_a_swiftformat_project_are_skipped_on_every_run() {
         assert_eq!(code, Some(0), "{said}");
         assert_eq!(
             said.matches(
-                "warning: Sources/a.swift belongs to SwiftFormat, which .swiftformat sets up (add a .swift-format file to use swift-format), so it was left unformatted"
+                "warning: Sources/a.swift belongs to SwiftFormat, which .swiftformat sets up (add a [fmt.swift] table to rasp.toml or a .swift-format file to use swift-format), so it was left unformatted"
             )
             .count(),
             1,

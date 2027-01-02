@@ -57,3 +57,17 @@ fn help_and_usage_errors_name_the_rasp_commands_not_ruffs() {
         assert_eq!(error.status.code(), Some(2), "{text}");
     }
 }
+
+#[test]
+fn help_says_that_config_takes_a_file_with_settings_of_rasp() {
+    for command in ["lint", "fmt"] {
+        let output = run_in_python_repo(&[command, "--help"]);
+        let help = String::from_utf8_lossy(&output.stdout);
+        let words: Vec<&str> = help.split_whitespace().collect();
+        let help = words.join(" ");
+        assert!(
+            help.contains("A TOML file with settings of rasp to use instead of rasp.toml"),
+            "{command}: {help}"
+        );
+    }
+}

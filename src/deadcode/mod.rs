@@ -108,7 +108,7 @@ pub(crate) struct DeadcodeArgs {
         long,
         short = 'c',
         value_name = "FILE",
-        help = "JS: path to a knip config (knip.json, knip.jsonc, knip.ts)"
+        help = "A TOML file with settings of rasp to use instead of rasp.toml, or a knip config (knip.json, knip.jsonc, knip.ts)"
     )]
     config: Option<PathBuf>,
     #[arg(long, help = "Exit 0 even when issues are found")]
