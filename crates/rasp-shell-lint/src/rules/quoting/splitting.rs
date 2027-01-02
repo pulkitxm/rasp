@@ -1,5 +1,5 @@
 use rasp_shell::Token;
-use rasp_shell::ast::{ParamExp, ParamPrefix, SubstForm, WordPart};
+use rasp_shell::ast::{ParamExp, ParamPrefix, WordPart};
 
 use super::names::names_variable;
 use crate::found::{Edit, Found};
@@ -126,8 +126,7 @@ pub(super) fn substitutions(script: &Script<'_>, found: &mut Found) {
         let WordPart::Cmd(subst) = part else {
             continue;
         };
-        if matches!(subst.form, SubstForm::Parens | SubstForm::Backquotes)
-            && !subst.stmts.is_empty()
+        if !subst.stmts.is_empty()
             && script.is_split(id)
             && !is_left_open(script, id)
             && !lists_numbers(script, id)
@@ -209,7 +208,7 @@ mod tests {
     #[test]
     fn the_output_of_a_command_needs_quotes() {
         assert_eq!(
-            places(2046, "bash", "echo $(a) `b` \"$(c)\""),
+            places(2046, "bash", "echo $(a) `b` \"$(c)\" \"${ d; }\""),
             ["1:6-1:10", "1:11-1:14"]
         );
         assert_eq!(

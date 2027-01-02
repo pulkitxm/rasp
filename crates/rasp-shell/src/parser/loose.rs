@@ -368,7 +368,7 @@ impl Parser<'_> {
         if self.is_loose()
             && matches!(self.tok, Token::LitWord | Token::Lit)
             && self.val.starts_with('}')
-            && self.val.len() > 1
+            && (self.val.len() > 1 || self.tok == Token::Lit)
         {
             self.jump(self.pos.add_col(1));
             self.tok = Token::LitWord;
@@ -425,6 +425,9 @@ impl Parser<'_> {
     pub(crate) fn unknown_expansion(&mut self, mark: &Mark) -> Res<Option<ParamExp>> {
         let src = self.src;
         let text = src.get(at(mark.at) + 2..).unwrap_or_default();
+        if text.starts_with([' ', '\t', '\n', '|']) {
+            return Ok(None);
+        }
         let in_quotes = mark.quote == quote::DBL_QUOTES;
         let Some(len) = closing_brace(text, in_quotes) else {
             return Ok(None);

@@ -279,7 +279,7 @@ mod tests {
         assert_eq!(named("", text), [2153]);
         assert_eq!(
             named("check-unassigned-uppercase", text),
-            [2153, 2154, 2154]
+            [2154, 2153, 2154]
         );
         let asked = "#\n# shellcheck enable=check-unassigned-uppercase\necho $B $B";
         assert_eq!(named("", asked), [2154]);

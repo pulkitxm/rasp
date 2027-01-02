@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+pub(crate) mod blanks;
 pub mod commands;
 pub(crate) mod defined;
 pub mod dialect;
@@ -69,6 +70,7 @@ pub struct Source<'a> {
     pub directives: &'a [Directive],
     pub slips: &'a [(Slip, (usize, usize))],
     pub stop: Option<&'a Stop>,
+    pub blanks: &'a [(usize, usize)],
 }
 
 impl Source<'_> {
@@ -83,12 +85,32 @@ impl Source<'_> {
     }
 }
 
+#[derive(Clone, Copy)]
+struct Given<'a> {
+    name: &'a str,
+    text: &'a str,
+    blanks: &'a [(usize, usize)],
+    settings: &'a Settings,
+    files: &'a dyn Files,
+}
+
 pub fn check(
     name: &str,
     text: &str,
     settings: &Settings,
     files: &dyn Files,
 ) -> Result<Report, Unchecked> {
+    let plain = blanks::plain(text);
+    let (text, blanks) = plain
+        .as_ref()
+        .map_or((text, &[][..]), |plain| (&plain.text, &plain.blanks));
+    let given = Given {
+        name,
+        text,
+        blanks,
+        settings,
+        files,
+    };
     rasp_shell::read(text, rasp_shell::Lang::Bats, |parsed| {
         let parsed = match parsed {
             Err(error) if !error.is_too_deep() => {
@@ -98,20 +120,20 @@ pub fn check(
         };
         match parsed {
             Err(error) if error.is_too_deep() => Err(Unchecked::TooDeep(error.to_string())),
-            Err(_) => Ok(check_loosely(name, text, settings, files)),
-            Ok(file) => Ok(check_file(name, text, settings, files, file, None)),
+            Err(_) => Ok(check_loosely(given)),
+            Ok(file) => Ok(check_file(given, file, None)),
         }
     })
     .unwrap_or_else(|error| Err(Unchecked::NoThread(error.to_string())))
 }
 
-fn check_loosely(name: &str, text: &str, settings: &Settings, files: &dyn Files) -> Report {
-    let reading = rasp_shell::read_loosely(text, rasp_shell::Lang::Bats);
+fn check_loosely(given: Given<'_>) -> Report {
+    let reading = rasp_shell::read_loosely(given.text, rasp_shell::Lang::Bats);
     if let Some(stop) = &reading.stop {
-        return check_broken(name, text, settings, &reading, stop);
+        return check_broken(given, &reading, stop);
     }
     let slips = Some(reading.slips.as_slice());
-    check_file(name, text, settings, files, reading.file, slips)
+    check_file(given, reading.file, slips)
 }
 
 struct Chosen {
@@ -146,13 +168,14 @@ fn choose(name: &str, text: &str, settings: &Settings, directives: &[Directive])
     }
 }
 
-fn check_broken(
-    name: &str,
-    text: &str,
-    settings: &Settings,
-    reading: &Reading,
-    stop: &Stop,
-) -> Report {
+fn check_broken(given: Given<'_>, reading: &Reading, stop: &Stop) -> Report {
+    let Given {
+        name,
+        text,
+        blanks,
+        settings,
+        ..
+    } = given;
     let mut directives = Vec::new();
     let mut start = 0;
     let mut in_front = true;
@@ -178,6 +201,7 @@ fn check_broken(
         directives: &directives,
         slips: &reading.slips,
         stop: Some(stop),
+        blanks,
     };
     let mut drafts = run_source(&source);
     if !source.is_unsupported() {
@@ -208,19 +232,19 @@ fn check_broken(
     }
 }
 
-fn check_file(
-    name: &str,
-    text: &str,
-    settings: &Settings,
-    files: &dyn Files,
-    file: File,
-    slips: Option<&[(Slip, (usize, usize))]>,
-) -> Report {
+fn check_file(given: Given<'_>, file: File, slips: Option<&[(Slip, (usize, usize))]>) -> Report {
+    let Given {
+        name,
+        text,
+        blanks,
+        settings,
+        files,
+    } = given;
     let mut directives = sources::comments(&file, text);
     {
         let tree = Tree::new([&file]);
         if slips.is_none() && rules::reads_differently(&tree, text) {
-            return check_loosely(name, text, settings, files);
+            return check_loosely(given);
         }
         directive::place(&mut directives, &tree, text);
     }
@@ -235,6 +259,7 @@ fn check_file(
         directives: &directives,
         slips: slips.unwrap_or_default(),
         stop: None,
+        blanks,
     };
     let mut drafts = run_source(&source);
     if source.is_broken() {
@@ -365,7 +390,7 @@ fn kept(mut found: Vec<Finding>, settings: &Settings, directives: &[Directive]) 
                 directive.disables(finding.code) && directive.covers(finding.start)
             })
     });
-    found.sort_by_key(|finding| (finding.start, finding.code, finding.end));
+    found.sort_by_key(|finding| (finding.start, finding.level, finding.code, finding.end));
     found.dedup();
     found
 }

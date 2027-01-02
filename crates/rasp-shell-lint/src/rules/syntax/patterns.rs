@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use rasp_shell::ast::{CaseClause, Command, Word, WordPart};
+use rasp_shell::ast::{CaseClause, Command, SubstForm, Word, WordPart};
 
 use super::behind_blanks;
 use crate::Lines;
@@ -46,6 +46,22 @@ pub(super) fn check(script: &Script<'_>, found: &mut Found) {
             );
         }
         overlaps(script, id, clause, &lines, found);
+    }
+}
+
+pub(super) fn without_subshell(script: &Script<'_>, found: &mut Found) {
+    if matches!(script.dialect, Dialect::Bash | Dialect::Ksh) {
+        return;
+    }
+    for (id, part) in script.parts() {
+        if matches!(part, WordPart::Cmd(subst) if matches!(subst.form, SubstForm::TempFile | SubstForm::ReplyVar))
+        {
+            found.add(
+                2127,
+                script.span(id),
+                "only bash and ksh know ${ command; }, write $(command)",
+            );
+        }
     }
 }
 
