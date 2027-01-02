@@ -404,6 +404,11 @@ pub(crate) const CATALOG: &[Meta] = &[
         false,
     ),
     copied(
+        "css-syntax",
+        "Reports CSS that does not parse, so that no other css- rule could check it",
+        false,
+    ),
+    copied(
         "css-unknown-at-rules",
         "Finds at-rules that do not exist",
         false,
@@ -611,6 +616,11 @@ pub(crate) const CATALOG: &[Meta] = &[
     copied(
         "html-sync-scripts",
         "Finds scripts that block the page",
+        false,
+    ),
+    copied(
+        "html-syntax",
+        "Reports pages that do not parse, so that no other html- rule could check them",
         false,
     ),
     copied("html-valid-anchor", "Finds links that lead nowhere", false),

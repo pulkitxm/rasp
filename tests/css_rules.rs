@@ -582,3 +582,96 @@ fn code_that_only_looks_like_a_mistake_is_left_alone() {
         assert_eq!(run.code, Some(0), "{}", run.both());
     }
 }
+
+#[test]
+fn a_comment_for_another_rule_does_not_hide_css_that_cannot_be_read() {
+    let config = rules(&["css-baseline", "css-unknown-unit"]);
+    for comment in [
+        "/* rasp-ignore css-baseline */",
+        "/* rasp-ignore: css-baseline, css-unknown-unit */",
+        "/* rasp-ignore */",
+        "/* rasp-ignore -- a reason */",
+    ] {
+        let here = format!("b {{ color: red; }}\n}} {comment}\n");
+        let before = format!(
+            "b {{ color: red; }}\n{}\n}}\n",
+            comment.replace("rasp-ignore", "rasp-ignore-next-line")
+        );
+        let page = format!("<style>\n{here}</style>\n");
+        let files = [
+            ("rasp.toml", &*config),
+            ("here.css", &here),
+            ("before.css", &before),
+            ("page.html", &page),
+        ];
+        let run = compact(project(&files).path(), &[]);
+        assert_eq!(run.code, Some(1), "{comment}: {}", run.both());
+        for name in ["here.css:2:1", "before.css:3:1", "page.html:3:1"] {
+            let told = format!("{name}: error [css-syntax] invalid CSS: ");
+            assert!(run.stdout.contains(&told), "{comment}: {}", run.both());
+        }
+    }
+}
+
+#[test]
+fn css_that_is_left_unread_on_purpose_is_named() {
+    let unread = "a { width: 1pixels; }\n}\n";
+    let silenced = unread.replace("\n}", "\n} /* rasp-ignore css-syntax */");
+    let off = format!("{}css-syntax = \"off\"\n", rules(&["css-unknown-unit"]));
+    let on = rules(&["css-unknown-unit"]);
+    for (config, text) in [(&*off, unread), (&*on, &*silenced)] {
+        let dir = project(&[("rasp.toml", config), ("a.css", text)]);
+        let cache = tempfile::tempdir().unwrap();
+        for more in [&[][..], &[], &["--strict"]] {
+            let out = Command::new(env!("CARGO_BIN_EXE_rasp"))
+                .arg("check")
+                .args(more)
+                .current_dir(dir.path())
+                .env("NO_COLOR", "1")
+                .env("RASP_CACHE_DIR", cache.path())
+                .env_remove("GITHUB_ACTIONS")
+                .env_remove("GITHUB_STEP_SUMMARY")
+                .env_remove("RASP_NO_CACHE")
+                .output()
+                .unwrap();
+            let told = format!(
+                "{}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+            let code = if more.is_empty() { 0 } else { 2 };
+            assert_eq!(out.status.code(), Some(code), "{told}");
+            assert!(told.contains("not checked in full"), "{told}");
+            assert!(!told.contains("[css-syntax]"), "{told}");
+        }
+    }
+}
+
+#[test]
+fn the_rule_for_the_syntax_has_a_level_of_its_own() {
+    let unread = "a { color: red; }\n}\n";
+    let alone = rules(&["css-syntax"]);
+    let warns = format!("{}css-syntax = \"warn\"\n", rules(&["css-unknown-unit"]));
+    let above = format!(
+        "{}\n[[overrides]]\nfiles = [\"a.css\"]\nrules.css-syntax = \"error\"\n",
+        rules(&[])
+    );
+    let page = "<style>a { color: red; } }</style>\n";
+    for (config, code, level) in [
+        (alone, 1, "error"),
+        (warns, 0, "warning"),
+        (above, 1, "error"),
+    ] {
+        let files = [("rasp.toml", &*config), ("a.css", unread), ("b.html", page)];
+        let run = compact(project(&files).path(), &[]);
+        assert_eq!(run.code, Some(code), "{config}: {}", run.both());
+        let told = format!("a.css:2:1: {level} [css-syntax] invalid CSS: ");
+        assert!(run.stdout.contains(&told), "{config}: {}", run.both());
+        let is_told = run.stdout.contains("b.html:1:");
+        assert_eq!(is_told, !config.contains("overrides"), "{}", run.both());
+    }
+    let dir = project(&[("a.css", unread)]);
+    assert_eq!(compact(dir.path(), &[]).code, Some(0));
+    let run = compact(dir.path(), &["--rule", "css-syntax"]);
+    assert_eq!(run.code, Some(1), "{}", run.both());
+}

@@ -27,6 +27,7 @@ pub(crate) use crate::jvm_package::is_jvm_package;
 use crate::keep::Change;
 use crate::lang::Lang;
 use crate::lsp::details::Detail;
+use crate::rules::by_language::{CSS_SYNTAX, HTML_SYNTAX, JSON_SYNTAX, Outcome as Seen};
 use crate::rules::{self, CATALOG, CUSTOM, FileCtx, Options};
 use crate::skipped::Skipped;
 use crate::tools::FixFailure;
@@ -380,6 +381,7 @@ pub(crate) struct Plan {
     levels: BTreeMap<&'static str, Severity>,
     engine_levels: BTreeMap<String, Severity>,
     uses_rules_by_language: bool,
+    syntax_off: Vec<&'static str>,
     rule_filter: Vec<String>,
     overrides: Vec<OverrideCompiled>,
     custom: Vec<CustomCompiled>,
@@ -458,13 +460,21 @@ impl Plan {
             .filter(|(id, _)| rules::meta(id).is_none())
             .filter_map(|(id, setting)| setting.level().map(|level| (id.clone(), level)))
             .collect();
-        let uses_rules_by_language = rules::by_language::rules().any(|(id, _)| {
-            levels.contains_key(id) || overrides.iter().any(|o| o.rules.contains_key(*id))
+        let ids = rules::by_language::rules().map(|(id, _)| *id);
+        let uses_rules_by_language = ids.chain([CSS_SYNTAX, HTML_SYNTAX]).any(|id| {
+            levels.contains_key(id) || overrides.iter().any(|o| o.rules.contains_key(id))
         });
+        let is_off = |id: &&str| {
+            let level = config.setting(id).and_then(RuleSetting::level);
+            level == Some(Severity::Off)
+        };
+        let syntax_off = [CSS_SYNTAX, HTML_SYNTAX, JSON_SYNTAX];
+        let syntax_off = syntax_off.into_iter().filter(is_off).collect();
         Ok(Self {
             levels,
             engine_levels,
             uses_rules_by_language,
+            syntax_off,
             rule_filter: rule_filter.to_vec(),
             overrides,
             custom,
@@ -747,6 +757,13 @@ impl FilePlan<'_> {
     fn level(&self, rule: &str) -> Severity {
         let base = self.plan.levels.get(rule).copied();
         self.overridden(rule, base.unwrap_or(Severity::Off))
+    }
+
+    fn level_of_syntax(&self, rule: &str, unset: Severity) -> Severity {
+        let base = self.plan.levels.get(rule).copied();
+        let off = self.plan.syntax_off.contains(&rule);
+        let off = off.then_some(Severity::Off);
+        self.overridden(rule, base.or(off).unwrap_or(unset))
     }
 }
 
@@ -2060,6 +2077,7 @@ pub(crate) fn check_scopes(
     let fixes_applied = AtomicUsize::new(0);
     let unread = AtomicUsize::new(0);
     let failures = Mutex::new(Vec::new());
+    let silenced = Mutex::new(Vec::new());
     let settle = |scope: &Planned<'_>, file: FileResult| {
         if file.fixes > 0 {
             _ = fixed_files.fetch_add(1, Ordering::Relaxed);
@@ -2073,6 +2091,12 @@ pub(crate) fn check_scopes(
         }
         let mut found = file.diagnostics;
         show_from(request.root, scope, &mut found);
+        let passed_over = found.extract_if(.., |found| found.severity == Severity::Off);
+        let passed_over = passed_over.map(|found| not_checked_in_full(&found)).next();
+        silenced
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .extend(passed_over);
         found
     };
     let linked = Mutex::new(Vec::new());
@@ -2145,6 +2169,11 @@ pub(crate) fn check_scopes(
     let mut skipped = skipped.into_inner().unwrap_or_else(PoisonError::into_inner);
     let files_checked = looked_at(ENGINE, scopes.iter().map(|scope| scope.group))
         .saturating_sub(skipped.len() + unread.into_inner());
+    skipped.extend(
+        silenced
+            .into_inner()
+            .unwrap_or_else(PoisonError::into_inner),
+    );
     skipped.extend(crate::skipped::reported(request.root));
     skipped.sort();
     let mut failed = failures
@@ -2162,6 +2191,14 @@ pub(crate) fn check_scopes(
         fixes_applied: fixes_applied.into_inner(),
         duration: Duration::ZERO,
     }
+}
+
+fn not_checked_in_full(found: &Diagnostic) -> Skipped {
+    let reason = format!(
+        "is not checked in full, because `{}` is off or silenced (line {}: {})",
+        found.rule, found.line, found.message
+    );
+    Skipped::new(&found.path, reason)
 }
 
 fn examined<'a>(scopes: &'a [Planned<'_>]) -> impl Iterator<Item = &'a Path> {
@@ -2550,7 +2587,7 @@ pub(crate) fn to_diagnostics(rel: &str, text: &str, found: Vec<Hit>) -> Vec<Diag
     for (rule, severity, finding) in found {
         let (line, column) = index.position(text, finding.start);
         let (end_line, end_column) = index.position(text, finding.end);
-        if is_suppressed(&suppressed, line, &rule) {
+        if severity != Severity::Off && is_suppressed(&suppressed, line, &rule) {
             continue;
         }
         if shown.0 != line {
@@ -2680,6 +2717,7 @@ impl FilePlan<'_> {
         ctx: &FileCtx<'_>,
         out: &mut Vec<Hit>,
     ) {
+        let syntax = language.syntax;
         let mut wanted: Vec<_> = language
             .rules
             .iter()
@@ -2687,14 +2725,39 @@ impl FilePlan<'_> {
             .copied()
             .collect();
         wanted.sort_by_key(|(id, _)| std::cmp::Reverse(self.level(id)));
-        let found = (language.check)(ctx, &wanted, &self.options);
-        out.extend(found.into_iter().map(|(id, outcome, finding)| {
-            let level = match outcome {
-                rules::by_language::Outcome::Problem => self.level(id),
-                rules::by_language::Outcome::Unchecked => Severity::Warn,
+        if wanted.is_empty() && (syntax == JSON_SYNTAX || self.level(syntax) == Severity::Off) {
+            return;
+        }
+        let strictest = wanted.first().map(|(id, _)| self.level(id));
+        for (outcome, finding) in (language.check)(ctx, &wanted, &self.options) {
+            let (rule, level) = match outcome {
+                Seen::Problem(id) => {
+                    out.push((id.to_owned(), self.level(id), finding));
+                    continue;
+                }
+                Seen::Unread(HTML_SYNTAX) => (
+                    HTML_SYNTAX,
+                    self.level_of_syntax(HTML_SYNTAX, Severity::Warn),
+                ),
+                Seen::Unread(rule) => {
+                    let unset = strictest.unwrap_or(Severity::Error);
+                    (rule, self.level_of_syntax(rule, unset))
+                }
+                Seen::Unchecked(rule) => {
+                    let level = self.level_of_syntax(rule, Severity::Warn);
+                    (rule, level.min(Severity::Warn))
+                }
             };
-            (id.to_owned(), level, finding)
-        }));
+            let named = out
+                .iter()
+                .find(|(id, ..)| id == rule && rule == JSON_SYNTAX);
+            let start = named.map_or(finding.start, |(_, _, named)| named.start);
+            if level == Severity::Off || is_silenced_by_name(ctx.text, start, rule) {
+                out.push((rule.to_owned(), Severity::Off, finding));
+            } else if named.is_none() {
+                out.push((rule.to_owned(), level, finding));
+            }
+        }
     }
 
     fn custom_rules(&self, rel: &str) -> impl Iterator<Item = &CustomCompiled> {
@@ -3017,10 +3080,14 @@ pub(crate) fn suppressed(text: &str) -> impl Fn(usize, &str) -> bool + use<'_> {
 }
 
 fn is_suppressed(suppressions: &Suppressions<'_>, line: usize, rule: &str) -> bool {
-    suppressions
-        .lines
-        .get(&line)
-        .is_some_and(|found| found.every_rule || found.rules.contains(rule))
+    suppressions.lines.get(&line).is_some_and(|found| {
+        found.rules.contains(rule) || found.every_rule && !rules::by_language::is_about_syntax(rule)
+    })
+}
+
+fn is_silenced_by_name(text: &str, start: usize, rule: &str) -> bool {
+    let index = LineIndex::new(text);
+    is_suppressed(&suppressions(text, &index), index.line_of(start) + 1, rule)
 }
 
 pub(crate) const LOCKFILE_CONFLICT: &str = "lockfile-conflict";

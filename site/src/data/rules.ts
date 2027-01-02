@@ -728,6 +728,23 @@ export const ruleDocs: Record<string, RuleDoc> = {
       "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
+  "css-syntax": {
+    flags: [
+      "CSS that does not parse, in a `.css` file, a `<style>` element or a `style` attribute. No other `css-` rule can check such a file, so this rule comes with them: as soon as one `css-` rule is on for a file, it is reported with the level of the strictest one.",
+      "A comment for another rule, and a `rasp-ignore` comment without a name, do not hide it.",
+    ],
+    example: {
+      path: "app.css",
+      code: "a { color: red; }\n}",
+      output:
+        "app.css:2:1: error [css-syntax] invalid CSS: Expected a qualified rule, or an at rule but instead found '}'.",
+    },
+    fix: ["Fix the syntax at the reported position."],
+    notes: [
+      'Set `css-syntax = "error"` or `"warn"` under `[rules]` in `rasp.toml` to choose its level, also without another `css-` rule.',
+      'With `css-syntax = "off"`, or a `rasp-ignore css-syntax` comment, the file counts as skipped: the summary names it as not checked in full, and a run with `--strict` fails.',
+    ],
+  },
   "css-unknown-at-rules": {
     flags: [
       "At-rules that are not part of CSS, mostly typing mistakes. The at-rules of Tailwind CSS 4, such as `@apply`, `@theme` and `@utility`, are known. Older ones, such as `@tailwind` and `@screen`, are not.",
@@ -1462,6 +1479,23 @@ export const ruleDocs: Record<string, RuleDoc> = {
     fix: ['Add `defer` or `async`, or `type="module"`.'],
     notes: [
       "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+    ],
+  },
+  "html-syntax": {
+    flags: [
+      "Pages that rasp cannot read, for example because of template tags inside of a tag or a missing end tag. The other `html-` rules cannot check such a page, so this rule comes with them: as soon as one `html-` rule is on for a page, it is a warning. The `css-` rules report a page here as well when they cannot find its styles.",
+      "A comment for another rule, and a `rasp-ignore` comment without a name, do not hide it.",
+    ],
+    example: {
+      path: "page.html",
+      code: '<div {% if sale %}class="sale"{% endif %}>Tea</div>',
+      output:
+        "page.html:1:6: warning [html-syntax] this page is not checked, because it could not be read: Expected an attribute but instead found '{% if sale %}class=\"sale\"{% endif %}>Tea'.",
+    },
+    fix: ["Fix the page at the reported position, or leave it out of the rules."],
+    notes: [
+      'Set `html-syntax = "error"` under `[rules]` in `rasp.toml` to fail on such a page.',
+      'With `html-syntax = "off"`, or a `rasp-ignore html-syntax` comment, the page counts as skipped: the summary names it as not checked in full, and a run with `--strict` fails.',
     ],
   },
   "html-valid-anchor": {

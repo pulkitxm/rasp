@@ -831,3 +831,44 @@ fn another_license_of_an_installed_package_is_seen_by_the_next_task() {
     let (code, shown) = check();
     assert_eq!(code, Some(1), "{shown}");
 }
+
+#[test]
+fn a_comment_for_another_rule_does_not_hide_a_page_that_cannot_be_read() {
+    let page = "<div {% if sale %}class=\"sale\"{% endif %}>Tea</div>";
+    let config = rules(&["html-access-key", "html-alt-text"]);
+    let told = "a.html:1:6: warning [html-syntax] this page is not checked";
+    for comment in ["html-access-key", ""] {
+        let text = format!("{page} <!-- rasp-ignore {comment} -->\n");
+        let run = compact(
+            project(&[("rasp.toml", &config), ("a.html", &text)]).path(),
+            &[],
+        );
+        assert!(run.stdout.contains(told), "{}", run.both());
+    }
+    let strict = format!("{config}html-syntax = \"error\"\n");
+    let run = compact(
+        project(&[("rasp.toml", &strict), ("a.html", page)]).path(),
+        &[],
+    );
+    assert_eq!(run.code, Some(1), "{}", run.both());
+    let silenced = format!("{page} <!-- rasp-ignore html-syntax -->\n");
+    let run = rasp(
+        project(&[("rasp.toml", &config), ("a.html", &silenced)]).path(),
+        &["check"],
+    );
+    assert_eq!(run.code, Some(0), "{}", run.both());
+    assert!(run.both().contains("not checked in full"), "{}", run.both());
+}
+
+#[test]
+fn a_comment_for_another_rule_does_not_hide_json_that_cannot_be_read() {
+    let config = rules(&["json-empty-object-keys"]);
+    let text = "{\n  \"cups\": , // rasp-ignore json-empty-object-keys\n}\n";
+    let files = [("rasp.toml", &*config), ("a.jsonc", text), ("b.json", text)];
+    let run = compact(project(&files).path(), &[]);
+    assert_eq!(run.code, Some(1), "{}", run.both());
+    for name in ["a.jsonc", "b.json"] {
+        let told = format!("{name}:2:11: error [json-syntax] invalid JSON: ");
+        assert!(run.stdout.contains(&told), "{}", run.both());
+    }
+}

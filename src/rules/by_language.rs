@@ -9,17 +9,23 @@ use crate::diagnostic::Finding;
 use crate::lang::Lang;
 
 pub(crate) type Wanted = (&'static str, &'static str);
-type Found = Vec<(&'static str, Outcome, Finding)>;
+type Found = Vec<(Outcome, Finding)>;
+
+pub(crate) const CSS_SYNTAX: &str = "css-syntax";
+pub(crate) const HTML_SYNTAX: &str = "html-syntax";
+pub(crate) const JSON_SYNTAX: &str = "json-syntax";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Outcome {
-    Problem,
-    Unchecked,
+    Problem(&'static str),
+    Unread(&'static str),
+    Unchecked(&'static str),
 }
 
 pub(crate) struct Language {
     pub(crate) name: &'static str,
     pub(crate) rules: &'static [Wanted],
+    pub(crate) syntax: &'static str,
     pub(crate) check: fn(&FileCtx<'_>, &[Wanted], &Options) -> Found,
 }
 
@@ -27,16 +33,19 @@ pub(crate) const LANGUAGES: [Language; 3] = [
     Language {
         name: "css",
         rules: CSS,
+        syntax: CSS_SYNTAX,
         check: css,
     },
     Language {
         name: "html",
         rules: HTML,
+        syntax: HTML_SYNTAX,
         check: html,
     },
     Language {
         name: "json",
         rules: JSON,
+        syntax: JSON_SYNTAX,
         check: json,
     },
 ];
@@ -44,6 +53,7 @@ pub(crate) const LANGUAGES: [Language; 3] = [
 static STYLES_OF_HTML: Language = Language {
     name: "html",
     rules: CSS,
+    syntax: CSS_SYNTAX,
     check: styles,
 };
 
@@ -63,6 +73,10 @@ pub(crate) fn of(lang: Lang, path: &str) -> impl Iterator<Item = &'static Langua
         .iter()
         .chain([&STYLES_OF_HTML])
         .filter(move |language| name == Some(language.name))
+}
+
+pub(crate) fn is_about_syntax(rule: &str) -> bool {
+    [CSS_SYNTAX, HTML_SYNTAX, JSON_SYNTAX, "toml-syntax"].contains(&rule)
 }
 
 pub(crate) fn rules() -> impl Iterator<Item = &'static Wanted> {
@@ -198,31 +212,27 @@ const JSON: &[Wanted] = &[
 ];
 
 #[cfg(not(feature = "js"))]
-fn without(wanted: &[Wanted], language: &str) -> Found {
+fn without(syntax: &'static str, language: &str) -> Found {
     let why = format!("this rasp was built without the rules for {language}");
-    let first = wanted.first();
-    first
-        .map(|(id, _)| (*id, Outcome::Problem, Finding::new(0, 0, why)))
-        .into_iter()
-        .collect()
+    vec![(Outcome::Unread(syntax), Finding::new(0, 0, why))]
 }
 
 #[cfg(not(feature = "js"))]
-fn css(_: &FileCtx<'_>, wanted: &[Wanted], _: &Options) -> Found {
-    without(wanted, "CSS")
+fn css(_: &FileCtx<'_>, _: &[Wanted], _: &Options) -> Found {
+    without(CSS_SYNTAX, "CSS")
 }
 
 #[cfg(not(feature = "js"))]
-fn html(_: &FileCtx<'_>, wanted: &[Wanted], _: &Options) -> Found {
-    without(wanted, "HTML")
+fn html(_: &FileCtx<'_>, _: &[Wanted], _: &Options) -> Found {
+    without(HTML_SYNTAX, "HTML")
 }
 
 #[cfg(not(feature = "js"))]
-fn json(_: &FileCtx<'_>, wanted: &[Wanted], _: &Options) -> Found {
-    without(wanted, "JSON")
+fn json(_: &FileCtx<'_>, _: &[Wanted], _: &Options) -> Found {
+    without(JSON_SYNTAX, "JSON")
 }
 
 #[cfg(not(feature = "js"))]
-fn styles(_: &FileCtx<'_>, wanted: &[Wanted], _: &Options) -> Found {
-    without(wanted, "CSS")
+fn styles(_: &FileCtx<'_>, _: &[Wanted], _: &Options) -> Found {
+    without(CSS_SYNTAX, "CSS")
 }
