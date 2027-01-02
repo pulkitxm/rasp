@@ -54,6 +54,24 @@ const LANGUAGES: &[&str] = &[
     "ceb",
 ];
 
+const VARIANTS: &[&str] = &[
+    "1606nict", "1694acad", "1901", "1959acad", "1994", "1996", "abl1943", "akuapem", "alalc97",
+    "aluku", "anpezo", "ao1990", "aranes", "arevela", "arevmda", "arkaika", "asante", "auvern",
+    "baku1926", "balanka", "barla", "basiceng", "bauddha", "bciav", "bcizbl", "biscayan", "biske",
+    "blasl", "bohoric", "boont", "bornholm", "cisaup", "colb1945", "cornu", "creiss", "dajnko",
+    "ekavsk", "emodeng", "fascia", "fodom", "fonipa", "fonkirsh", "fonnapa", "fonupa", "fonxsamp",
+    "gallo", "gascon", "gherd", "grclass", "grital", "grmistr", "hepburn", "heploc", "hognorsk",
+    "hsistemo", "huett", "ijekavsk", "itihasa", "ivanchov", "jauer", "jyutping", "kkcor",
+    "kleinsch", "kociewie", "kscor", "laukika", "lemosin", "lengadoc", "lipaw", "ltg1929",
+    "ltg2007", "luna1918", "mdcegyp", "mdctrans", "metelko", "monoton", "ndyuka", "nedis",
+    "newfound", "nicard", "njiva", "nulik", "osojs", "oxendict", "pahawh2", "pahawh3", "pahawh4",
+    "pamaka", "peano", "pehoeji", "petr1708", "pinyin", "polyton", "provenc", "puter", "rigik",
+    "rozaj", "rumgr", "scotland", "scouse", "simple", "solba", "sotav", "spanglis", "surmiran",
+    "sursilv", "sutsilv", "synnejyl", "tailo", "tarask", "tongyong", "tunumiit", "uccor", "ucrcor",
+    "ulster", "unifon", "vaidika", "valbadia", "valencia", "vallader", "vecdruka", "vivaraup",
+    "wadegile", "xsistemo",
+];
+
 pub(crate) fn is_locale(code: &str) -> bool {
     let mut parts = code.split(['-', '_']);
     let Some(lang) = parts.next() else {
@@ -67,6 +85,9 @@ pub(crate) fn is_locale(code: &str) -> bool {
         (len == 2 && part.bytes().all(|b| b.is_ascii_alphabetic()))
             || (len == 3 && part.bytes().all(|b| b.is_ascii_digit()))
             || (len == 4 && part.bytes().all(|b| b.is_ascii_alphabetic()))
+            || VARIANTS
+                .iter()
+                .any(|known| known.eq_ignore_ascii_case(part))
     })
 }
 
@@ -153,6 +174,9 @@ mod tests {
             super::is_locale("pt-BR") && super::is_locale("zh_Hans") && super::is_locale("es-419"),
             "valid"
         );
+        for variant in ["ca-valencia", "ca_ES_VALENCIA", "de-1996", "sl-rozaj-biske"] {
+            assert!(super::is_locale(variant), "{variant}");
+        }
         assert!(
             !super::is_locale("ui") && !super::is_locale("en-toolong"),
             "invalid"
