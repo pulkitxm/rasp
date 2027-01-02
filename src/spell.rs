@@ -43,8 +43,11 @@ mod checker {
     use crate::config::{Group, Home, Tree};
     use crate::diagnostic::{Diagnostic, Finding, Severity};
     use crate::engine::{self, IgnoreRules, Outcome, Request};
+    use crate::i18n::discover::Catalogs;
     use crate::keep::Scope;
-    use crate::skipped::{EXCLUDED_BY_SPELL, HOLDS_SPELLING_SETTINGS, LEFT_OUT_BY_TYPOS, Skipped};
+    use crate::skipped::{
+        EXCLUDED_BY_SPELL, HOLDS_SPELLING_SETTINGS, LEFT_OUT_BY_TYPOS, NOT_ENGLISH, Skipped,
+    };
     use crate::write::{Fix, Linked, update_linked};
 
     use super::RULE;
@@ -401,6 +404,7 @@ mod checker {
     struct Speller<'s> {
         engines: Vec<Option<typos_cli::policy::ConfigEngine<'s>>>,
         own: HashMap<PathBuf, (own::Own<'s>, Locales)>,
+        catalogs: HashMap<PathBuf, Catalogs>,
         starts: &'s Starts,
     }
 
@@ -419,6 +423,7 @@ mod checker {
             Ok(Self {
                 engines,
                 own: HashMap::new(),
+                catalogs: HashMap::new(),
                 starts,
             })
         }
@@ -429,6 +434,10 @@ mod checker {
             homes: impl Iterator<Item = &'h Home>,
         ) -> Result<()> {
             for home in homes {
+                if !self.catalogs.contains_key(home.key()) {
+                    let catalogs = Catalogs::of(&home.config.i18n)?;
+                    drop(self.catalogs.insert(home.key().to_path_buf(), catalogs));
+                }
                 if let Some(settings) = own::settings(home)
                     && !self.own.contains_key(home.key())
                 {
@@ -441,6 +450,11 @@ mod checker {
         }
 
         fn policy_in(&self, home: &Home, path: &Path) -> Result<Resolved<'_>, &'static str> {
+            let catalogs = self.catalogs.get(home.key());
+            let language = catalogs.and_then(|catalogs| catalogs.language(&home.rel(path)));
+            if language.is_some_and(|language| language != "en") {
+                return Err(NOT_ENGLISH);
+            }
             let Some((own, locales)) = self.own.get(home.key()) else {
                 return self.policy(path);
             };
