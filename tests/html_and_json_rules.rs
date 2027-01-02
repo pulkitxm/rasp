@@ -706,10 +706,13 @@ fn a_byte_mark_moves_no_finding_in_a_page() {
     let page = "<p>Tea</p>\n<p style=\"width: 1pixels\">Tea</p>\n<style>\na { width: 1pixels; }\n</style>\n";
     let found = |page: &str| {
         let dir = project(&[("rasp.toml", &config), ("a.html", page)]);
-        compact(dir.path(), &[]).stdout
+        let lines = compact(dir.path(), &[]).stdout;
+        let of_page = lines.lines().filter(|line| line.starts_with("a.html:"));
+        of_page.map(str::to_owned).collect::<Vec<_>>()
     };
     let plain = found(page);
-    assert!(plain.contains("a.html:2:19: error"), "{plain}");
-    assert!(plain.contains("a.html:4:13: error"), "{plain}");
+    assert_eq!(plain.len(), 2, "{plain:?}");
+    assert!(plain[0].starts_with("a.html:2:19: error"), "{plain:?}");
+    assert!(plain[1].starts_with("a.html:4:13: error"), "{plain:?}");
     assert_eq!(found(&format!("\u{feff}{page}")), plain);
 }
