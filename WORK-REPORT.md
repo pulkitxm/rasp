@@ -42,40 +42,42 @@ Everything else of the 44 commits of `origin/release-0.1.11` is in the base: 19 
 
 ### Instructions of every command
 
-| Command          | main        | Now         | 8274f3c7 against main | Now against main |
-| ---------------- | ----------- | ----------- | --------------------- | ---------------- |
-| start            | 2,187,100   | 2,189,039   | +0.1 %                | +0.1 %           |
-| check cold       | 36,779,265  | 37,372,602  | +1.7 %                | +1.6 %           |
-| check warm       | 17,710,051  | 17,974,061  | +1.6 %                | +1.5 %           |
-| fmt cold         | 361,339,627 | 363,885,151 | +0.7 %                | +0.7 %           |
-| fmt warm         | 29,066,010  | 29,584,616  | +1.7 %                | +1.8 %           |
-| fmt rust         | 34,687,336  | 34,970,559  | +0.8 %                | +0.8 %           |
-| lint cold        | 179,781,938 | 182,069,699 | +13.7 %               | +1.3 %           |
-| lint warm        | 58,755,431  | 59,137,646  | +3.2 %                | +0.7 %           |
-| spell cold       | 175,439,696 | 175,562,634 | +0.0 %                | +0.1 %           |
-| spell warm       | 76,810,796  | 76,901,394  | +0.1 %                | +0.1 %           |
-| grep             | 12,156,148  | 12,155,928  | -0.0 %                | -0.0 %           |
-| files            | 14,437,674  | 14,476,315  | +0.1 %                | +0.3 %           |
-| loc              | 22,884,661  | 22,900,800  | +0.0 %                | +0.1 %           |
-| lint             | 147,368,430 | 149,767,158 | +15.8 %               | +1.6 %           |
-| lint one         | 4,475,780   | 4,578,790   | +2.2 %                | +2.3 %           |
-| long line        | 158,691,184 | 162,406,290 | +2.3 %                | +2.3 %           |
-| python lint cold | 547,351,570 | 550,257,070 | +31.1 %               | +0.5 %           |
-| python lint warm | 17,964,950  | 18,028,153  | +0.3 %                | +0.4 %           |
-| python fmt cold  | 691,256,767 | 694,852,527 | +0.5 %                | +0.5 %           |
-| python fmt warm  | 15,943,653  | 15,865,816  | -0.5 %                | -0.5 %           |
-| schema tables    | 18,086,320  | 14,738,041  | -18.5 %               | -18.5 %          |
-| deadcode js      | 100,403,241 | 100,808,125 | +0.4 %                | +0.4 %           |
-| deadcode python  | 25,239,841  | 25,247,217  | -0.0 %                | +0.0 %           |
-| audit web        | 16,076,053  | 15,859,802  | +0.7 %                | -1.3 %           |
-| i18n check       | 90,705,528  | 90,494,974  | +0.1 %                | -0.2 %           |
-| schema check     | 26,325,998  | 21,336,340  | -18.9 %               | -19.0 %          |
-| run warm         | 34,664,198  | 17,333,457  | +3.5 %                | -50.0 %          |
-| plan             | 37,264,041  | 19,897,686  | +3.1 %                | -46.6 %          |
-| ci import        | 59,021,684  | 57,731,447  | +1.1 %                | -2.2 %           |
-| doctor           | 50,611,368  | 50,191,549  | +0.4 %                | -0.8 %           |
-| watch            | 270,694,775 | 273,398,637 | +4.2 %                | +1.0 %           |
-| binary bytes     | 184,186,904 | 206,035,992 | +8.5 %                | +11.9 %          |
+| Command          | main        | Now            | 8274f3c7 against main | Now against main |
+| ---------------- | ----------- | -------------- | --------------------- | ---------------- |
+| start            | 2,187,100   | 2,189,039      | +0.1 %                | +0.1 %           |
+| check cold       | 36,779,265  | 37,372,602     | +1.7 %                | +1.6 %           |
+| check warm       | 17,710,051  | 17,974,061     | +1.6 %                | +1.5 %           |
+| fmt cold         | 361,339,627 | 363,885,151    | +0.7 %                | +0.7 %           |
+| fmt warm         | 29,066,010  | 29,584,616     | +1.7 %                | +1.8 %           |
+| fmt rust         | 34,687,336  | 34,970,559     | +0.8 %                | +0.8 %           |
+| lint cold        | 179,781,938 | 182,069,699    | +13.7 %               | +1.3 %           |
+| lint warm        | 58,755,431  | 59,137,646     | +3.2 %                | +0.7 %           |
+| spell cold       | 175,439,696 | 175,562,634    | +0.0 %                | +0.1 %           |
+| spell warm       | 76,810,796  | 76,901,394     | +0.1 %                | +0.1 %           |
+| grep             | 12,156,148  | 12,155,928     | -0.0 %                | -0.0 %           |
+| files            | 14,437,674  | 14,476,315     | +0.1 %                | +0.3 %           |
+| loc              | 22,884,661  | 22,900,800     | +0.0 %                | +0.1 %           |
+| lint             | 147,368,430 | 149,767,158    | +15.8 %               | +1.6 %           |
+| lint one         | 4,475,780   | 4,578,790      | +2.2 %                | +2.3 %           |
+| long line        | 158,691,184 | 162,406,290    | +2.3 %                | +2.3 %           |
+| python lint cold | 547,351,570 | 550,257,070    | +31.1 %               | +0.5 %           |
+| python lint warm | 17,964,950  | 18,028,153     | +0.3 %                | +0.4 %           |
+| python fmt cold  | 691,256,767 | 694,852,527    | +0.5 %                | +0.5 %           |
+| python fmt warm  | 15,943,653  | 15,865,816     | -0.5 %                | -0.5 %           |
+| schema tables    | 18,086,320  | 14,738,041     | -18.5 %               | -18.5 %          |
+| deadcode js      | 100,403,241 | 100,808,125    | +0.4 %                | +0.4 %           |
+| deadcode python  | 25,239,841  | 25,247,217     | -0.0 %                | +0.0 %           |
+| audit web        | 16,076,053  | 15,859,802     | +0.7 %                | -1.3 %           |
+| i18n check       | 90,705,528  | 90,494,974     | +0.1 %                | -0.2 %           |
+| schema check     | 26,325,998  | 21,336,340     | -18.9 %               | -19.0 %          |
+| run warm         | 34,664,198  | 17,333,457     | +3.5 %                | -50.0 %          |
+| plan             | 37,264,041  | 19,897,686     | +3.1 %                | -46.6 %          |
+| ci import        | 59,021,684  | 57,731,447     | +1.1 %                | -2.2 %           |
+| doctor           | 50,611,368  | 50,191,549     | +0.4 %                | -0.8 %           |
+| watch            | 270,694,775 | 273,398,637    | +4.2 %                | +1.0 %           |
+| binary bytes     | 184,186,904 | not comparable | +8.5 %                | see below        |
+
+The binary that was counted is this branch with its names of functions left in, built otherwise like the job; that changes no instruction, but 6 MB of its size. Main with its names is 190,282,328 bytes and this branch 206,035,992, which is +8.3 %. The job has no limit for the size. The growth comes from the base (8274f3c7: +8.5 % without names).
 
 ## The numbers of the checks
 
@@ -98,6 +100,8 @@ The whole suite of 8274f3c7 is done: 12,725 tests, two real failures, both repai
 | `node --test .github/actions/app-token/*.test.cjs`                                         | 8274f3c7                                                                         | 31 passed                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `rasp --deny-warnings`, `rasp fmt --check` on the repository                               | 21bce279, with the binary of 8274f3c7                                            | no problems in 5,638 files, 0 of 4,872 files need formatting                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Every tool of `.github/actions/parity-tools`                                               |                                                                                  | installed, Swift and Go included                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `fuzz_fmt` with `PROPTEST_CASES=400`                                                       | 8274f3c7                                                                         | 41 passed                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `hard_inputs` ignored tests with an optimised binary of 21bce279                           | 8274f3c7                                                                         | 9 passed                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | The whole suite, 12,725 tests, `CI=true`                                                   | 8274f3c7                                                                         | Part 1: 7,020 run, 7,005 passed. Part 2 (5,741: the rest, and again what was cut off or had no tool): 5,740 passed. Real failures: the two in the table above. One of this machine: the dnf options test, which passes alone once dnf has its own Python                                                                                                                                                                                                                                                                                                                   |
 | As a user that is not root                                                                 | 8274f3c7                                                                         | honest_files 34, unreadable_configs 14, unsaved_fixes 3, pipeline_inputs 44, pipeline_outputs 3, scoped_files 6, hard_links 30, fmt_unchecked 24, fmt_python_search 9, hooks_git_states 20, unprepared_system 6, java_closed_files 6, rust_killed_fix 7, proto_import_roots 71, deadcode_held_back 17, hooks_migrate_meaning 18, hostile_trees 4, clang_tidy_sources 18, php_fix_keeps_meaning 9, sql_safety 89, ci 52, audit 14, deploy 31, kotlin_files 4: all passed. rust_unchecked 84, never_falsely_clean 17, daemon 33, audit_fix 199, sql_dialects 167: all passed |
 | The test programs around the repairs                                                       | 21bce279                                                                         | 182 of 182                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
