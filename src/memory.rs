@@ -70,6 +70,7 @@ impl Command {
         match self {
             Self::Lint => &[
                 "--no-fix",
+                "--no-fix-only",
                 "-q",
                 "--quiet",
                 "--exit-zero",

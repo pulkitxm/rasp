@@ -226,6 +226,45 @@ fn a_notebook_fixed_because_of_the_config_keeps_its_wide_numbers_and_sorted_keys
 }
 
 #[test]
+fn a_run_that_only_looks_writes_nothing_though_the_config_of_ruff_says_to_fix() {
+    let source = b"import os\n\nprint(\"a\")\n";
+    for config in ["fix = true\n", "fix-only = true\n"] {
+        let dir = project(&[
+            ("a.py", source.as_slice()),
+            ("ruff.toml", config.as_bytes()),
+            ("rasp.toml", b"[pipelines.ci]\ntasks = [\"lint\"]\n"),
+        ]);
+        let root = dir.path();
+        std::fs::remove_dir(root.join(".git")).unwrap();
+        let git = |args: &[&str]| {
+            let output = Command::new("git")
+                .args(args)
+                .current_dir(root)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+        };
+        git(&["init", "-q"]);
+        git(&["add", "-A"]);
+        let ci = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .arg("ci")
+            .current_dir(root)
+            .env("RASP_CACHE_DIR", root.join(".cache"))
+            .output()
+            .unwrap();
+        for output in [ci, rasp(root, &["--staged"])] {
+            assert_eq!(output.status.code(), Some(1), "{config}: {output:?}");
+            assert_eq!(std::fs::read(root.join("a.py")).unwrap(), source);
+        }
+        assert!(rasp(root, &[]).status.success());
+        assert_eq!(
+            std::fs::read(root.join("a.py")).unwrap(),
+            b"\nprint(\"a\")\n"
+        );
+    }
+}
+
+#[test]
 fn a_report_file_names_every_finding_of_stdin() {
     let source = "import os\n\nprint(missing)\n";
     let notebook = r#"{"cells":[{"cell_type":"code","execution_count":null,"id":"a","metadata":{"z":1,"wide":123456789012345678901234567890,"a":2},"outputs":[],"source":["import os\n","\n","print(missing)\n"]}],"metadata":{},"nbformat":4,"nbformat_minor":5}"#;

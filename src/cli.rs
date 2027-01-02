@@ -1521,7 +1521,11 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     }
     refuse_unknown_format(&raw)?;
     let raw = config::take_named(raw, &crate::canonical::working_folder()?);
-    let (to_file, raw) = target_of(raw)?;
+    let (to_file, mut raw) = target_of(raw)?;
+    let has = |flag: &str| raw.iter().any(|arg| arg.to_str() == Some(flag));
+    if has("--staged") && !has("--fix") && !has("--fix-only") {
+        drop(raw.splice(..0, ONLY_LOOKS.map(OsString::from)));
+    }
     oxlint::register_barrier_before_threads();
     if shows_a_diff(&raw) {
         details::want();
@@ -2150,6 +2154,7 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
     })
 }
 
+pub(crate) const ONLY_LOOKS: [&str; 2] = ["--no-fix", "--no-fix-only"];
 pub(crate) const LINT_JSON: &str = "RASP_LINT_JSON";
 const FORMAT_FLAGS: [&str; 3] = ["--output-format", "--format", "-f"];
 

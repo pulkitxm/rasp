@@ -487,6 +487,7 @@ fn builtin(step: Step, node: &Node, ctx: &Context<'_>, notes: Notes<'_>) -> Resu
             _ = command
                 .env(crate::cli::LINT_JSON, "1")
                 .arg("lint")
+                .args(crate::cli::ONLY_LOOKS)
                 .args(affected.iter());
             let out = split(command, notes)?;
             let mut log = String::new();

@@ -405,6 +405,25 @@ fn a_file_that_should_have_been_checked_is_named_before_those_left_out_on_purpos
 }
 
 #[test]
+fn lint_writes_nothing_unless_asked_though_the_config_of_ruff_says_to_fix() {
+    let source = b"import os\n\nprint(\"a\")\n";
+    let project = project(&[("a.py", source), ("ruff.toml", b"fix = true\n")]);
+    for arguments in [json!({ "dry_run": true }), json!({})] {
+        let answer = answers(project.path(), &[("lint", arguments.clone())]).remove(1);
+        let content = &answer["result"]["structuredContent"];
+        assert_eq!(content["diagnostics"][0]["rule"], "ruff/F401", "{content}");
+        assert_eq!(
+            std::fs::read(project.path().join("a.py")).unwrap(),
+            source,
+            "{arguments}"
+        );
+        let is_preview = arguments["dry_run"] == true;
+        let diff = content["diff"].as_str().unwrap_or_default();
+        assert_eq!(diff.contains("-import os"), is_preview, "{content}");
+    }
+}
+
+#[test]
 fn a_call_for_changed_files_says_when_nothing_changed() {
     let project = project(&[("a.py", b"import os\n")]);
     let git = |args: &[&str]| {
