@@ -573,3 +573,18 @@ fn the_licenses_of_a_project_are_read_from_any_folder() {
     let run = compact(elsewhere.path(), &[&*shop]);
     assert_eq!(ids(&run), ["json-untrusted-licenses"], "{}", run.both());
 }
+
+#[test]
+fn comments_in_json_are_left_to_the_rule_for_the_syntax() {
+    let config = "preset = \"none\"\n\n[rules]\njson-empty-object-keys = \"error\"\njson-syntax = \"error\"\n";
+    let text = "{\n  // Tea\n  \"cups\": 1,\n}\n";
+    let files = [
+        ("rasp.toml", config),
+        ("appsettings.json", text),
+        ("cspell.json", text),
+        (".swcrc", text),
+        (".mocharc.json", text),
+    ];
+    let run = compact(project(&files).path(), &[]);
+    assert_eq!(run.code, Some(0), "{}", run.both());
+}
