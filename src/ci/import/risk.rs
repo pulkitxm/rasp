@@ -46,6 +46,7 @@ pub(super) fn is_an_install(why: &str) -> bool {
     LEAVES_THE_WORK.iter().any(|known| why.contains(known))
 }
 const DATABASE: &str = "changes a database";
+const CLONES: &str = "clones another repository";
 const WORK_TREE: &str = "changes the git repository or its settings";
 
 const RISKS: &[Risk] = &[
@@ -2306,12 +2307,14 @@ fn risk_of_a_tool(
         return known_risk(name, rest).or(Some(OUTSIDE));
     }
     match name {
-        "git" => changes_git(words).then_some(WORK_TREE).or_else(|| {
-            let named = rest.iter().find_map(|word| word.strip_prefix("--output="));
-            named
-                .or_else(|| after_flag(rest, &["--output"]).map(String::as_str))
-                .and_then(|file| risk_of_writing(file, project))
-        }),
+        "git" => changes_git(words)
+            .map(|verb| if verb == "clone" { CLONES } else { WORK_TREE })
+            .or_else(|| {
+                let named = rest.iter().find_map(|word| word.strip_prefix("--output="));
+                named
+                    .or_else(|| after_flag(rest, &["--output"]).map(String::as_str))
+                    .and_then(|file| risk_of_writing(file, project))
+            }),
         "gzip" | "gunzip" | "bzip2" | "bunzip2" | "xz" | "unxz" | "zstd" => {
             let keeps = short_flags(rest, &['c', 'k', 't', 'l']).is_some()
                 || rest
@@ -2734,12 +2737,12 @@ fn only_lists(verb: &str, rest: &[&str]) -> bool {
     }
 }
 
-fn changes_git(words: &[String]) -> bool {
+fn changes_git(words: &[String]) -> Option<&str> {
     let mut rest = words.iter().skip(1).map(String::as_str);
     if words.iter().any(|word| word == "submodule") {
-        return words.iter().any(|word| {
+        return words.iter().map(String::as_str).find(|word| {
             matches!(
-                word.as_str(),
+                *word,
                 "--force"
                     | "-f"
                     | "foreach"
@@ -2759,11 +2762,11 @@ fn changes_git(words: &[String]) -> bool {
             "--no-pager" => {}
             verb => {
                 let rest: Vec<&str> = rest.collect();
-                return !READS_GIT.contains(&verb) && !only_lists(verb, &rest);
+                return (!READS_GIT.contains(&verb) && !only_lists(verb, &rest)).then_some(verb);
             }
         }
     }
-    false
+    None
 }
 
 const BLOCKS: &[&str] = &[

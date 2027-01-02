@@ -181,8 +181,16 @@ fn uses_folder(step: &Step, folder: &str) -> bool {
     step.dir.as_deref().is_some_and(is_inside)
         || commands(&step.run)
             .iter()
-            .flat_map(|command| &command.words)
-            .any(|word| is_inside(word.split_once('=').map_or(word, |(_, value)| value)))
+            .flat_map(|command| {
+                let given = command.sets.iter().map(|(_, value)| value);
+                command.words.iter().chain(given)
+            })
+            .any(|word| {
+                let value = word
+                    .split_once('=')
+                    .map_or(word.as_str(), |(_, value)| value);
+                value.split(':').any(is_inside)
+            })
 }
 
 fn is_work(why: &str) -> bool {
@@ -338,6 +346,32 @@ fn runs_what_is_built(step: &Step, root: &Path) -> bool {
     })
 }
 
+fn cloned_into(command: &Command) -> Option<&str> {
+    const TAKE_A_VALUE: &[&str] = &[
+        "-b", "-c", "-j", "-o", "--branch", "--config", "--depth", "--filter", "--jobs", "--origin",
+    ];
+    let mut words = command.words.iter().map(String::as_str);
+    if words.next().map(program) != Some("git") || words.next() != Some("clone") {
+        return None;
+    }
+    let mut given = Vec::new();
+    while let Some(word) = words.next() {
+        if TAKE_A_VALUE.contains(&word) {
+            _ = words.next();
+        } else if !word.starts_with('-') {
+            given.push(word);
+        }
+    }
+    let address = given
+        .first()?
+        .trim_end_matches('/')
+        .trim_end_matches(".git");
+    given
+        .get(1)
+        .copied()
+        .or_else(|| address.rsplit(['/', ':']).next())
+}
+
 impl Lost {
     fn push(&mut self, label: &str, kind: Kind, is_work: bool) {
         self.scripts.push(Script {
@@ -355,6 +389,9 @@ impl Lost {
         };
         if kind == Kind::Builds || is_work(why) || may_make_a_program(run) {
             self.push(label, kind, is_work(why));
+        }
+        for place in commands(run).iter().filter_map(cloned_into) {
+            self.checkout(label, place, folder);
         }
     }
 
