@@ -1356,3 +1356,18 @@ fn an_element_of_your_own_may_have_a_scope() {
         &[("<td scope=\"row\">Tea</td>\n", "1:5")],
     );
 }
+
+#[test]
+fn an_editable_element_needs_no_tabindex() {
+    nothing_found(
+        "html-aria-activedescendant-with-tabindex",
+        &["<div contenteditable=\"true\" role=\"textbox\" aria-activedescendant=\"a\">Tea</div>\n"],
+    );
+    each_found(
+        "html-aria-activedescendant-with-tabindex",
+        &[(
+            "<div role=\"listbox\" aria-activedescendant=\"a\">Tea</div>\n",
+            "1:1",
+        )],
+    );
+}

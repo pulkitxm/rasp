@@ -8,6 +8,8 @@ use biome_parser::{TokenSet, token_set};
 use biome_rowan::AstNode;
 use biome_rule_options::use_aria_activedescendant_with_tabindex::UseAriaActivedescendantWithTabindexOptions;
 
+use crate::html::a11y::is_content_editable;
+
 declare_lint_rule! {
     /// Enforce that `tabindex` is assigned to non-interactive HTML elements with `aria-activedescendant`.
     ///
@@ -88,6 +90,10 @@ impl Rule for UseAriaActivedescendantWithTabindex {
 
         // Skip anchor elements with href (natively focusable)
         if tag_kind == Some(T![a]) && element.find_attribute_by_name("href").is_some() {
+            return None;
+        }
+
+        if is_content_editable(element) {
             return None;
         }
 
