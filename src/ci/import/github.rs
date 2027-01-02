@@ -1343,7 +1343,10 @@ fn command(run: &str, step: &Yaml, place: &Place<'_>) -> Result<Step, String> {
         Some("pwsh" | "powershell") => found.lang = Lang::Pwsh,
         None if place.system == System::Windows => found.lang = Lang::Pwsh,
         Some("sh") | None => {}
-        Some(other) => return Err(format!("runs in the shell {other}")),
+        Some(other) => {
+            let whole = shell.as_deref().unwrap_or(other);
+            return Err(format!("runs in another shell, `{whole}`"));
+        }
     }
     if let Some(shell) = shell.filter(|shell| shell.contains("{0}")) {
         let has = |flag: char, name: &str| {

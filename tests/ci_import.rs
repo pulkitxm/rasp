@@ -3682,3 +3682,9 @@ fn a_look_at_the_toolchain_changes_nothing() {
         &["rustup default $(cat version) && cargo test"],
     );
 }
+
+#[test]
+fn another_shell_is_named_whole() {
+    let (_, said) = imported("      - shell: script -q -c \"bash {0}\"\n        run: cargo test\n");
+    assert!(said.contains("runs in another shell, `script -q"), "{said}");
+}
