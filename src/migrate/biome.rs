@@ -8,7 +8,9 @@ use serde_json::{Value as Json, json};
 use toml::{Table, Value};
 
 use super::format::{extended_below, has_files, with_extensions};
-use super::globs::{Globs, TAKEN_BACK, UNCLEAR, Unclear, inside, of_biome, takes_back};
+use super::globs::{
+    Block, Globs, Places, TAKEN_BACK, UNCLEAR, Unclear, inside, of_biome, takes_back,
+};
 use super::native::{self, Natives};
 use super::own::{Move, Proof};
 use super::oxlint::{PATH, TARGET, put, to_toml};
@@ -18,6 +20,8 @@ use crate::lint_javascript::{DEFAULT_PLUGINS, OF_BIOME};
 const COPIED: &str = "biome/";
 const ORGANIZER: &str = "biome/organize-imports";
 const ORGANIZER_OF_BIOME: &str = "organizeImports";
+const VARIABLES: &str = "noUnusedVariables";
+const PARAMETERS: &str = "noUnusedFunctionParameters";
 const LANGUAGES: [(&str, &[&str]); 4] = [
     ("css", &["css", "scss"]),
     ("graphql", &["graphql", "gql"]),
@@ -364,35 +368,16 @@ pub(super) fn moves(files: &Files) -> Result<Vec<Move>> {
         source.lost("extends", note);
     }
     extended_below(files, name, &mut source);
-    let own = config.get("overrides").and_then(Json::as_array);
-    let places = ["files", "linter", "assist"]
-        .iter()
-        .filter_map(|key| config.get(key));
-    let reaches = ["/linter", "/assist"].map(|section| reach(&config, section));
-    let problem = if takes_back(places.chain(own.into_iter().flatten())) {
-        Some(TAKEN_BACK)
-    } else {
-        reaches.iter().any(Result::is_err).then_some(UNCLEAR)
-    };
-    if let Some((what, why)) = problem {
-        source.lost(what, why);
-        return Ok(vec![Move {
-            source,
-            path: PATH,
-            beside: &[],
-            table: Table::new(),
-            native: None,
-            proof: Proof::Biome,
-            is_draft: false,
-        }]);
-    }
     let project = Project::read(files, &config)?;
+    let places = Where::read(&config, is_linting, is_sorting);
     let (mut table, native) = if is_linting {
-        table(&config, &project, &mut source)
+        table(&config, &project, &places, &mut source)
     } else {
         (Table::new(), Table::new())
     };
     organize(&config, &mut table, &mut source);
+    let exclude = places.exclude.iter().cloned().map(Value::String);
+    put(&mut table, "exclude", Value::Array(exclude.collect()));
     if is_linting && project.has_pages_with_scripts {
         put(&mut table, "html", Value::Boolean(true));
         source.imported("the scripts inside of HTML files");
@@ -431,7 +416,40 @@ pub(super) fn moves(files: &Files) -> Result<Vec<Move>> {
     }])
 }
 
-fn table(config: &Json, project: &Project, source: &mut Source) -> (Table, Table) {
+struct Where {
+    exclude: Vec<String>,
+    scopes: Option<Vec<Block>>,
+}
+
+impl Where {
+    fn read(config: &Json, is_linting: bool, is_sorting: bool) -> Self {
+        let of_files = Places::read(config.get("files"));
+        let of_linter = Places::read(config.get("linter").filter(|_| is_linting));
+        let mut exclude = of_files.ignored();
+        let fits = !is_sorting && (of_linter.only_leaves_out() || of_files.is_everywhere());
+        let scopes = if fits || of_linter.is_everywhere() {
+            exclude.extend(of_linter.ignored());
+            None
+        } else {
+            Some(of_linter.blocks())
+        };
+        Self { exclude, scopes }
+    }
+}
+
+fn names_it(rules: &Json, rule: &Rule) -> bool {
+    let group = rules.get(rule.group).unwrap_or(&Json::Null);
+    let has_own = level(group).is_some() || preset(group).is_some();
+    preset(rules).is_some() || has_own || group.get(rule.name).is_some()
+}
+
+fn finds_something_else(before: Option<&Setting>, now: &Setting) -> bool {
+    let level = before.map_or("off", |before| before.level);
+    level != now.level
+        || now.level != "off" && before.is_some_and(|before| before.options != now.options)
+}
+
+fn table(config: &Json, project: &Project, places: &Where, source: &mut Source) -> (Table, Table) {
     let none = json!({});
     let base = config.pointer("/linter/rules").unwrap_or(&none);
     let settings = project.settings(base);
@@ -444,25 +462,45 @@ fn table(config: &Json, project: &Project, source: &mut Source) -> (Table, Table
     }
     unknown(base, "", source);
     let mut overrides = Vec::new();
-    let mut changed: BTreeSet<&str> = BTreeSet::new();
-    let reach = reach(config, "/linter").unwrap_or_default();
-    let (files, exclude) = reach.clone();
     let everywhere = rules.clone();
-    natives.everywhere(&files, rules.native);
-    if files.is_empty() && exclude.is_empty() {
-        put(&mut table, "rules", Value::Table(rules.rules));
-    } else {
-        overrides.push(scope(&files, &exclude, rules.rules));
+    let reach = reach(config);
+    if let Ok((files, _)) = &reach {
+        natives.everywhere(files, rules.native);
     }
+    let is_on = |(_, level): (&String, &Value)| level.as_str() != Some("off");
+    let mut has_native = everywhere.native.iter().any(is_on);
+    match &places.scopes {
+        None => put(&mut table, "rules", Value::Table(rules.rules)),
+        Some(scopes) => {
+            let scopes = scopes.iter();
+            overrides.extend(scopes.map(|block| scope(block, rules.rules.clone())));
+        }
+    }
+    let mut was_off = false;
     let own = config.get("overrides").and_then(Json::as_array);
     for (at, item) in own.into_iter().flatten().enumerate() {
+        let blocks = Places::read(Some(item)).blocks();
+        if blocks.is_empty() {
+            continue;
+        }
         let mut merged = base.clone();
         let place = format!("overrides[{at}].");
         if let Some(over) = item.pointer("/linter/rules") {
             crate::fmt::deep_merge(&mut merged, over.clone());
             unknown(over, &place, source);
         }
-        let is_off = item.pointer("/linter/enabled") == Some(&Json::Bool(false));
+        let enabled = item.pointer("/linter/enabled").and_then(Json::as_bool);
+        let is_off = enabled == Some(false);
+        let is_on_again = was_off && enabled == Some(true);
+        was_off |= is_off;
+        let again = |name: &str| {
+            let over = item.pointer("/linter/rules").filter(|_| at > 0);
+            let rule = Rule::named(name);
+            is_on_again
+                || over
+                    .zip(rule)
+                    .is_some_and(|(over, rule)| names_it(over, rule))
+        };
         let mut rules = Chosen::default();
         let after = project.settings(&merged);
         let nothing = BTreeMap::new();
@@ -475,30 +513,42 @@ fn table(config: &Json, project: &Project, source: &mut Source) -> (Table, Table
                 is_explicit: false,
             };
             let now = in_force.get(name).unwrap_or(&off);
-            let known = settings.get(name).unwrap_or(&off);
-            let differs =
-                known.level != now.level || (now.level != "off" && known.options != now.options);
-            if differs || (changed.contains(name) && names_rule(item, name)) {
-                _ = changed.insert(*name);
+            let differs = finds_something_else(settings.get(name), now)
+                || *name == VARIABLES && takes_parameters(&settings) != takes_parameters(in_force);
+            if differs || again(name) {
                 missing.add(name, now, in_force, &mut rules, source);
             }
         }
-        let own = of_biome(std::iter::once(item));
-        let left_out = own.1.clone();
-        let Some((files, exclude)) = below(&reach, own, &place, source) else {
-            continue;
-        };
         let globals = own_globals(item);
-        natives.beside(&files, &left_out, rules.native, &everywhere.native);
-        if !rules.rules.is_empty() || !globals.is_empty() {
-            let mut place = scope(&files, &exclude, rules.rules);
+        if !rules.native.is_empty() {
+            has_native = true;
+            if let Ok(reach) = &reach {
+                let own = of_biome(std::iter::once(item));
+                let left_out = own.1.clone();
+                if let Some((files, _)) = below(reach, own, &place, source) {
+                    natives.beside(&files, &left_out, rules.native, &everywhere.native);
+                }
+            }
+        }
+        if rules.rules.is_empty() && globals.is_empty() {
+            continue;
+        }
+        for block in &blocks {
+            let mut place = scope(block, rules.rules.clone());
             if let Value::Table(fields) = &mut place {
-                put(fields, "globals", Value::Table(globals));
+                put(fields, "globals", Value::Table(globals.clone()));
             }
             overrides.push(place);
         }
     }
-    natives.nowhere(&reach.1);
+    match &reach {
+        Ok((_, exclude)) => natives.nowhere(exclude),
+        Err(why) if has_native => {
+            missing.styles.clear();
+            source.lost("the rules for CSS, HTML and JSON", *why);
+        }
+        Err(_) => {}
+    }
     if missing.imported.contains("noUndeclaredVariables") {
         let known = ["browser", "node"].map(|name| (name.to_owned(), true.into()));
         put(&mut table, "env", Value::Table(known.into_iter().collect()));
@@ -523,9 +573,19 @@ fn table(config: &Json, project: &Project, source: &mut Source) -> (Table, Table
     (table, natives.table())
 }
 
-fn reach(config: &Json, section: &str) -> Result<Globs, Unclear> {
-    let of = |place: &str| of_biome(config.pointer(place).into_iter());
-    inside(&of("/files"), of(section))?.ok_or(Unclear)
+fn reach(config: &Json) -> Result<Globs, &'static str> {
+    let own = config.get("overrides").and_then(Json::as_array);
+    let places = ["files", "linter"].iter().filter_map(|key| config.get(key));
+    if takes_back(places.chain(own.into_iter().flatten())) {
+        return Err(TAKEN_BACK.1);
+    }
+    let has_none = |place: &str| Places::read(config.get(place)).blocks().is_empty();
+    if has_none("files") || has_none("linter") {
+        return Err("Biome reads no file with these `includes`");
+    }
+    let of = |place: &str| of_biome(config.get(place).into_iter());
+    let both = inside(&of("files"), of("linter"));
+    both.ok().flatten().ok_or(UNCLEAR)
 }
 
 fn below(reach: &Globs, own: Globs, place: &str, source: &mut Source) -> Option<Globs> {
@@ -535,18 +595,39 @@ fn below(reach: &Globs, own: Globs, place: &str, source: &mut Source) -> Option<
             format!("{place}includes"),
             "Biome does not look at these files, because other `includes` leave them out",
         ),
-        Err(Unclear) => source.lost(format!("{place}includes"), UNCLEAR.1),
+        Err(Unclear) => source.lost(format!("{place}includes"), UNCLEAR),
         Ok(Some(_)) => {}
     }
     found.ok().flatten()
 }
 
-fn names_rule(item: &Json, name: &str) -> bool {
-    let groups = item.pointer("/linter/rules").and_then(Json::as_object);
-    groups
-        .into_iter()
-        .flatten()
-        .any(|(_, rules)| rules.get(name).is_some())
+fn takes_parameters(settings: &BTreeMap<&str, Setting>) -> bool {
+    settings
+        .get(PARAMETERS)
+        .is_some_and(|setting| setting.level != "off")
+}
+
+fn unused(level: &str, settings: &BTreeMap<&str, Setting>) -> Value {
+    if level == "off" {
+        return level.into();
+    }
+    let args = if takes_parameters(settings) {
+        "all"
+    } else {
+        "none"
+    };
+    let mut table = Table::new();
+    for (key, value) in [
+        ("level", level),
+        ("args", args),
+        ("argsIgnorePattern", "^_"),
+        ("caughtErrorsIgnorePattern", "^_"),
+        ("varsIgnorePattern", "^_"),
+    ] {
+        put(&mut table, key, value.into());
+    }
+    put(&mut table, "ignoreRestSiblings", true.into());
+    Value::Table(table)
 }
 
 fn like_biome(rule: &str, level: &str) -> Value {
@@ -622,12 +703,11 @@ fn organizer_setting(options: Option<&Json>, source: &mut Source) -> Value {
 fn organize(config: &Json, table: &mut Table, source: &mut Source) {
     let only = |value: Value| Table::from_iter([(ORGANIZER.to_owned(), value)]);
     let everywhere = organizer(config);
-    let reach = reach(config, "/assist").unwrap_or_default();
-    let (files, exclude) = reach.clone();
-    let mut first = None;
+    let places = Places::read(config.get("assist"));
+    let mut first = Vec::new();
     if everywhere.is_some() {
         let value = organizer_setting(everywhere, source);
-        if files.is_empty() && exclude.is_empty() {
+        if places.is_everywhere() {
             let rules = table
                 .entry("rules")
                 .or_insert_with(|| Value::Table(Table::new()));
@@ -635,13 +715,14 @@ fn organize(config: &Json, table: &mut Table, source: &mut Source) {
                 put(rules, ORGANIZER, value);
             }
         } else {
-            first = Some(scope(&files, &exclude, only(value)));
+            let blocks = places.blocks();
+            first.extend(blocks.iter().map(|block| scope(block, only(value.clone()))));
         }
         source.imported("source/organizeImports");
     }
     let mut last = Vec::new();
     let own = config.get("overrides").and_then(Json::as_array);
-    for (at, item) in own.into_iter().flatten().enumerate() {
+    for item in own.into_iter().flatten() {
         let Some(over) = item.get("assist") else {
             continue;
         };
@@ -650,15 +731,11 @@ fn organize(config: &Json, table: &mut Table, source: &mut Source) {
         let now = organizer(&merged);
         if now != everywhere {
             let value = organizer_setting(now, source);
-            let own = of_biome(std::iter::once(item));
-            let place = format!("overrides[{at}].");
-            let Some((files, exclude)) = below(&reach, own, &place, source) else {
-                continue;
-            };
-            last.push(scope(&files, &exclude, only(value)));
+            let blocks = Places::read(Some(item)).blocks();
+            last.extend(blocks.iter().map(|block| scope(block, only(value.clone()))));
         }
     }
-    if first.is_none() && last.is_empty() {
+    if first.is_empty() && last.is_empty() {
         return;
     }
     let overrides = table
@@ -801,6 +878,7 @@ impl<'p> Missing<'p> {
                         Value::Table(own)
                     }
                     _ if is_about_null && reports_null => level.into(),
+                    _ if rule.name == VARIABLES => unused(level, all),
                     _ => like_biome(name, level),
                 };
                 put(&mut rules.rules, &canonical, value);
@@ -906,19 +984,14 @@ fn unknown(rules: &Json, place: &str, source: &mut Source) {
     }
 }
 
-fn scope(files: &[String], exclude: &[String], rules: Table) -> Value {
+fn scope(block: &Block, rules: Table) -> Value {
     let list = |globs: &[String]| {
         let globs = globs.iter().map(|glob| Value::String(glob.clone()));
         Value::Array(globs.collect())
     };
-    let every = ["**/*".to_owned()];
     let mut table = Table::new();
-    put(
-        &mut table,
-        "files",
-        list(if files.is_empty() { &every } else { files }),
-    );
-    put(&mut table, "exclude_files", list(exclude));
+    put(&mut table, "files", list(&block.files));
+    put(&mut table, "exclude_files", list(&block.exclude));
     put(&mut table, "rules", Value::Table(rules));
     Value::Table(table)
 }
@@ -1053,23 +1126,41 @@ pub(super) fn settle(next: &Files, config: &Path) -> Result<Settled> {
         .filter(|(_, rule)| moved.contains(rule.as_str()))
         .map(|(file, rule)| (file.as_str(), rule.as_str()))
         .partition(|pair| all.contains(pair));
-    let stricter: Vec<(&str, &str)> = after
+    let (known, stricter): (Vec<_>, Vec<_>) = after
         .iter()
-        .filter(|pair| set.contains(&pair.1) && !before.contains(*pair))
         .filter(|(file, rule)| {
-            equal.contains_key(rule)
+            set.contains(rule)
+                && equal.contains_key(rule)
                 && !names(rule).any(|name| theirs.contains(&(file.clone(), name.to_owned())))
         })
-        .map(|(file, rule)| (file.as_str(), rule.as_str()))
-        .collect();
+        .partition(|pair| before.contains(*pair));
     for (rule, files) in by_rule(&lost) {
         notes.push(format!("  only Biome: {rule} in {files}"));
     }
-    for (rule, files) in by_rule(&stricter) {
-        let names = names(rule).collect::<Vec<_>>().join(" and ");
-        notes.push(format!(
-            "stricter than before: {rule} finds more than Biome's {names}, in {files}"
-        ));
+    for (found, start) in [
+        (&stricter, "stricter than before"),
+        (&known, "as strict as before"),
+    ] {
+        for (rule, files) in by_rule(&named(found)) {
+            let names = names(rule).collect::<Vec<_>>().join(" and ");
+            notes.push(format!(
+                "{start}: {rule} finds more than Biome's {names}, in {files}"
+            ));
+        }
+    }
+    let has_comments = |file: &str| {
+        rasp_write::read(&next.top.join(file))
+            .is_ok_and(|text| memchr::memmem::find(&text, b"biome-ignore").is_some())
+    };
+    if stricter
+        .iter()
+        .chain(&known)
+        .any(|(file, _)| has_comments(file))
+    {
+        notes.push(
+            "a `biome-ignore` comment turns off only the rules whose name starts with `biome/`: write `oxlint-disable-next-line` and the name of the rule instead"
+                .to_owned(),
+        );
     }
     if !stricter.is_empty() {
         notes.push(
@@ -1105,6 +1196,7 @@ fn equal_rules() -> BTreeMap<String, BTreeSet<&'static str>> {
         .iter()
         .flat_map(|rule| {
             let equal = rule.equal.iter().copied().chain(rule.typed);
+            let equal = equal.chain(rule.within);
             equal.map(|name| (name, rule.name))
         })
         .chain([(ORGANIZER, ORGANIZER_OF_BIOME)])
@@ -1119,6 +1211,12 @@ fn equal_rules() -> BTreeMap<String, BTreeSet<&'static str>> {
         }
     }
     equal
+}
+
+fn named<'a>(pairs: &[&'a (String, String)]) -> Vec<(&'a str, &'a str)> {
+    let both = pairs.iter();
+    both.map(|(file, rule)| (file.as_str(), rule.as_str()))
+        .collect()
 }
 
 fn by_rule<'a>(pairs: &[(&'a str, &'a str)]) -> Vec<(&'a str, String)> {
