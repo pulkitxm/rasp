@@ -45,6 +45,7 @@ mod diagnostics;
 mod diffs;
 mod discover;
 mod findings;
+mod importers;
 pub mod kept;
 mod linked;
 mod logging;
@@ -145,6 +146,7 @@ pub struct Hooks<'a> {
 
 pub fn run_with(args: Args, hooks: Hooks<'_>) -> Result<ExitStatus> {
     set_up(&args)?;
+    importers::forget();
     match args.command {
         Command::Check(command) => check_with(command, args.global_options, hooks),
         command => run_command(Args { command, ..args }),
