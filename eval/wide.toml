@@ -13716,8 +13716,8 @@ repo = "kodecocodes/swift-algorithm-club"
 class = "lost finding"
 command = "lint"
 rule = "swiftlint/opening_brace"
-count = 1
-reason = "SlowSort.swift holds `guard if`, which is no Swift. The compiler rejects such a file, and rasp reports one swiftlint/syntax_error in it instead of what SwiftLint finds in its guess of the tree, see DIVERGENCES.md"
+count = 45
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
 
 [[known]]
 repo = "CocoaPods/CocoaPods"
@@ -27420,3 +27420,475 @@ command = "lint"
 rule = "shellcheck/SC1091"
 count = 1
 reason = "0.1.10 said that the sourced bin/common-platform was not given, although the run reads it; shellcheck 0.12.0 given both files does not report the line either"
+
+[[known]]
+repo = "Caldis/Mos"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/closure_parameter_position"
+count = 6
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "Caldis/Mos"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/trailing_comma"
+count = 302
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "ChartsOrg/Charts"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/opening_brace"
+count = 2500
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "ChartsOrg/Charts"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/trailing_comma"
+count = 1
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "Dimillian/IceCubesApp"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/closure_parameter_position"
+count = 4
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "Dimillian/IceCubesApp"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/opening_brace"
+count = 174
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "Dimillian/IceCubesApp"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/trailing_comma"
+count = 84
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "Finb/Bark"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/closure_parameter_position"
+count = 5
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "Finb/Bark"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/opening_brace"
+count = 8
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "Finb/Bark"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/trailing_comma"
+count = 1
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "JohnCoates/Aerial"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/opening_brace"
+count = 1
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "LiveContainer/LiveContainer"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/opening_brace"
+count = 7
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "LiveContainer/LiveContainer"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/trailing_comma"
+count = 3
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "OpenEmu/OpenEmu"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/closure_parameter_position"
+count = 2
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "OpenEmu/OpenEmu"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/opening_brace"
+count = 65
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "OpenEmu/OpenEmu"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/trailing_comma"
+count = 50
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "ReactiveCocoa/ReactiveCocoa"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/trailing_comma"
+count = 2
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "SnapKit/SnapKit"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/trailing_comma"
+count = 2
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "SwiftKickMobile/SwiftMessages"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/opening_brace"
+count = 1
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "SwiftKickMobile/SwiftMessages"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/trailing_comma"
+count = 11
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "XcodesOrg/XcodesApp"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/opening_brace"
+count = 2
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "XcodesOrg/XcodesApp"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/trailing_comma"
+count = 18
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "airbnb/lottie-ios"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/closure_parameter_position"
+count = 10
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "airbnb/lottie-ios"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/opening_brace"
+count = 153
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "airbnb/lottie-ios"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/trailing_comma"
+count = 56
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "apple/container"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/closure_parameter_position"
+count = 27
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "apple/container"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/colon"
+count = 2
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "apple/container"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/opening_brace"
+count = 9
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "apple/container"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/trailing_comma"
+count = 482
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "consolelabs/hidden"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/trailing_comma"
+count = 84
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "gao-sun/eul"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/opening_brace"
+count = 9
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "gao-sun/eul"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/trailing_comma"
+count = 8
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "iina/iina"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/closure_parameter_position"
+count = 4
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "iina/iina"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/opening_brace"
+count = 11
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "iina/iina"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/trailing_comma"
+count = 38
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "kodecocodes/swift-algorithm-club"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/closure_parameter_position"
+count = 3
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "kodecocodes/swift-algorithm-club"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/trailing_comma"
+count = 9
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "lwouis/alt-tab-macos"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/closure_parameter_position"
+count = 5
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "lwouis/alt-tab-macos"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/trailing_comma"
+count = 255
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "lwouis/alt-tab-macos"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/vertical_parameter_alignment"
+count = 2
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "milanvarady/Applite"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/trailing_comma"
+count = 2
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "nalexn/clean-architecture-swiftui"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/trailing_comma"
+count = 17
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "onevcat/Kingfisher"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/closure_parameter_position"
+count = 104
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "onevcat/Kingfisher"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/opening_brace"
+count = 213
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "onevcat/Kingfisher"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/trailing_comma"
+count = 8
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "p0deje/Maccy"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/opening_brace"
+count = 2
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "p0deje/Maccy"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/trailing_comma"
+count = 1
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "pointfreeco/swift-composable-architecture"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/closure_parameter_position"
+count = 20
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "pointfreeco/swift-composable-architecture"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/opening_brace"
+count = 67
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "pointfreeco/swift-composable-architecture"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/trailing_comma"
+count = 167
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "rxhanson/Rectangle"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/opening_brace"
+count = 1
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "rxhanson/Rectangle"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/trailing_comma"
+count = 3
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "siteline/swiftui-introspect"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/opening_brace"
+count = 5
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "siteline/swiftui-introspect"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/trailing_comma"
+count = 5
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "utmapp/UTM"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/opening_brace"
+count = 2
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "utmapp/UTM"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/trailing_comma"
+count = 47
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "vapor/vapor"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/closure_parameter_position"
+count = 3
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "vapor/vapor"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/opening_brace"
+count = 22
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "vapor/vapor"
+class = "lost finding"
+command = "lint"
+rule = "swiftlint/trailing_comma"
+count = 158
+reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
