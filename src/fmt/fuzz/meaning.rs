@@ -495,7 +495,8 @@ fn handlebars_words(text: &str) -> Vec<String> {
                 || format!("{tag} {rest}"),
                 |call| format!("else {call} {rest}"),
             );
-        let is_word = |c: char| c.is_ascii_alphanumeric() || c == '_' || !c.is_ascii();
+        let is_word =
+            |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '@') || !c.is_ascii();
         words.extend(
             part.split(|c| !is_word(c))
                 .filter(|word| !word.bytes().all(|byte| byte.is_ascii_digit()))
