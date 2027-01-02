@@ -187,7 +187,6 @@ impl Part {
     fn before(self, byte: u8) -> Self {
         match (self, byte) {
             (Self::Quoted(quote), _) if byte != quote => self,
-            (Self::Quoted(_), _) => Self::Between,
             (Self::Equals, b'"' | b'\'') => Self::Quoted(byte),
             (Self::Equals, _) if byte.is_ascii_whitespace() => self,
             (Self::Between, b'=') => Self::Equals,
