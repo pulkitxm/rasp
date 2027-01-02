@@ -212,3 +212,35 @@ fn projects_in_hidden_folders_count_without_a_manifest_at_the_root() {
         ]
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn a_pipe_named_like_a_style_sheet_or_a_page_holds_nothing_up() {
+    for name in ["a.css", "pages/a.html", "a.vue", "a.py"] {
+        let dir = project(&[("package.json", &package("left")), ("index.js", "")]);
+        let pipe = dir.path().join(name);
+        std::fs::create_dir_all(pipe.parent().unwrap()).unwrap();
+        nix::unistd::mkfifo(&pipe, nix::sys::stat::Mode::S_IRWXU).unwrap();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["deadcode", "--reporter", "json"])
+            .current_dir(dir.path())
+            .env("RASP_NO_CACHE", "1")
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        let status = loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break status;
+            }
+            if std::time::Instant::now() > end {
+                child.kill().unwrap();
+                _ = child.wait().unwrap();
+                panic!("rasp waits for {name}");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        };
+        assert_eq!(status.code(), Some(1), "{name}");
+        assert_eq!(unused(dir.path(), &[]), ["package.json left"], "{name}");
+    }
+}
