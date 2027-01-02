@@ -856,6 +856,10 @@ A value whose type is not written in the file is reported as before.
 
 The npm package of oxlint 1.98.0 runs the ESLint plugins that `jsPlugins` names. rasp runs every built-in rule, names the rules of `jsPlugins` that it left out in a warning, and exits as if they had found nothing. It reports no unused disable comment then and does not change `oxlint-suppressions.json`, because either may belong to a rule that did not run. A rule of a plugin that is neither built in nor in `jsPlugins` is an error, as in the npm package.
 
+## JavaScript: options of a whole run in the config of a folder
+
+oxlint 1.98.0 accepts `typeAware`, `typeCheck`, `denyWarnings`, `maxWarnings`, `reportUnusedDisableDirectives` and `respectEslintDisableDirectives` only in the config of the folder it starts in. Started above `web/.oxlintrc.json`, a config with one of them, it checks no file at all and ends with an error. rasp also runs from the top of a repository that has no oxlint config there. It then leaves these options out, names them in a warning and checks the files with the rest of the config. When a config lies above, they stay an error. Test: `tests/oxlint_incomplete.rs`.
+
 ## JavaScript: a template of `htm` keeps the case of its attributes
 
 Prettier 3.10.3 reads every `` html`...` `` as HTML, where the case of a name does not count, and writes `tabIndex` as `tabindex`. rasp does the same. The library `htm` makes elements of React or Preact from such a template, and there the names are properties: React focuses `<input autoFocus />` and not `<input autofocus />`. In a file that loads `htm`, such as `import { html } from "htm/preact"` or `require("htm")`, rasp keeps the names of tags and attributes as written.

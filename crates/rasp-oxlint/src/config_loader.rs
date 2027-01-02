@@ -1,7 +1,7 @@
 use std::{
     ffi::OsStr,
     path::{Path, PathBuf},
-    sync::{Arc, mpsc},
+    sync::{Arc, OnceLock, mpsc},
 };
 
 use cow_utils::CowUtils;
@@ -358,6 +358,7 @@ impl<'a> ConfigLoader<'a> {
         &mut self,
         paths: impl IntoIterator<Item = DiscoveredConfigFile>,
         root_config_dir: Option<&Path>,
+        has_root_config: bool,
     ) -> (Vec<LoadedConfig>, Vec<ConfigLoadError>) {
         let mut configs = Vec::new();
         let mut errors = Vec::new();
@@ -425,9 +426,13 @@ impl<'a> ConfigLoader<'a> {
         configs.sort_unstable_by(|a, b| a.path.cmp(&b.path));
 
         let mut built_configs = Vec::new();
+        let tops = if has_root_config { FxHashSet::default() } else { tops(&configs) };
 
-        for config in configs {
+        for mut config in configs {
             let path = config.path.clone();
+            if tops.contains(&path) {
+                leave_out_run_options(&mut config);
+            }
             let dir = path.parent().unwrap().to_path_buf();
             let ignore_patterns = config.ignore_patterns.clone();
             let is_root_config = root_config_dir
@@ -504,7 +509,7 @@ impl<'a> ConfigLoader<'a> {
         root_dir: &Path,
         configs: impl IntoIterator<Item = DiscoveredConfigFile>,
     ) -> (Vec<LoadedConfig>, Vec<ConfigLoadError>) {
-        self.load_many(configs, Some(root_dir))
+        self.load_many(configs, Some(root_dir), true)
     }
 
     /// Try to load config from a specific directory.
@@ -655,7 +660,9 @@ impl<'a> ConfigLoader<'a> {
                 &oxlintrc.path,
             );
 
-            let (configs, mut errors) = self.load_many(discovered_configs, Some(cwd));
+            let has_root_config = !oxlintrc.path.as_os_str().is_empty();
+            let (configs, mut errors) =
+                self.load_many(discovered_configs, Some(cwd), has_root_config);
 
             // Propagate upstream conflicts as load errors alongside parse/build failures.
             for conflict in conflicts {
@@ -691,6 +698,46 @@ impl<'a> ConfigLoader<'a> {
             nested: nested_configs,
             nested_ignore_patterns,
         })
+    }
+}
+
+static ON_RUN_OPTIONS: OnceLock<fn(&Path, &[&str])> = OnceLock::new();
+
+pub fn on_run_options_of_a_folder(hook: fn(&Path, &[&str])) {
+    _ = ON_RUN_OPTIONS.set(hook);
+}
+
+fn tops(configs: &[Oxlintrc]) -> FxHashSet<PathBuf> {
+    let dirs: FxHashSet<&Path> = configs.iter().filter_map(|config| config.path.parent()).collect();
+    configs
+        .iter()
+        .filter(|config| !config.path.ancestors().skip(2).any(|dir| dirs.contains(dir)))
+        .map(|config| config.path.clone())
+        .collect()
+}
+
+fn leave_out_run_options(config: &mut Oxlintrc) {
+    let options = &mut config.options;
+    let named = [
+        ("typeAware", options.type_aware.take().is_some()),
+        ("typeCheck", options.type_check.take().is_some()),
+        ("denyWarnings", options.deny_warnings.take().is_some()),
+        ("maxWarnings", options.max_warnings.take().is_some()),
+        (
+            "reportUnusedDisableDirectives",
+            options.report_unused_disable_directives.take().is_some(),
+        ),
+        (
+            "respectEslintDisableDirectives",
+            options.respect_eslint_disable_directives.take().is_some(),
+        ),
+    ];
+    let named: Vec<&str> =
+        named.into_iter().filter_map(|(name, is_set)| is_set.then_some(name)).collect();
+    if !named.is_empty()
+        && let Some(hook) = ON_RUN_OPTIONS.get()
+    {
+        hook(&config.path, &named);
     }
 }
 

@@ -25,6 +25,7 @@ mod tester;
 pub mod cli {
     pub use super::{
         command::*,
+        config_loader::on_run_options_of_a_folder,
         init::*,
         lint::{CliRunner, LeftOut},
         own_configs::{OwnConfigs, read_own_configs_with},

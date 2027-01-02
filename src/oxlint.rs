@@ -9,7 +9,8 @@ use std::sync::{Arc, OnceLock};
 use anyhow::{Context as _, Result};
 use oxlint::cli::{
     CliRunResult, CliRunner, LeftOut, LintCommand, OwnConfigs, init_tracing, lint_command,
-    read_own_configs_with, skip_files_with, skip_folders_with, skip_walked_files_with,
+    on_run_options_of_a_folder, read_own_configs_with, skip_files_with, skip_folders_with,
+    skip_walked_files_with,
 };
 
 use crate::diagnostic::Fix;
@@ -400,6 +401,15 @@ fn guard() {
         })
     });
     oxc_linter::refuse_scripts_with(too_deep);
+    on_run_options_of_a_folder(|path, options| {
+        let root = std::env::current_dir().unwrap_or_default();
+        let text = format!(
+            "{}: `{}` only count in a run that starts in its folder",
+            crate::slash::path(path.strip_prefix(root).unwrap_or(path)),
+            options.join("`, `"),
+        );
+        crate::skipped::warn(path, &text);
+    });
     oxc_linter::on_template_tags(|path, scripts| {
         let text = format!(
             "{}: {} with template tags such as `{{{{ }}}}` not checked",
