@@ -211,6 +211,18 @@ fn with_types(path: &Path) -> SourceType {
     }
 }
 
+fn program<'a>(allocator: &'a Allocator, path: &Path, source: &'a str) -> Program<'a> {
+    let (kind, other) = (source_type(path), with_types(path));
+    let ret = Parser::new(allocator, source, kind).parse();
+    if kind != other && blocks::stops_early(&ret, source) {
+        let again = Parser::new(allocator, source, other).parse();
+        if !blocks::stops_early(&again, source) {
+            return again.program;
+        }
+    }
+    ret.program
+}
+
 fn template_start(source: &str) -> Option<usize> {
     let bytes = source.as_bytes();
     let last_close = memchr::memmem::rfind(bytes, b"*/").unwrap_or(0);
@@ -323,9 +335,8 @@ pub(crate) fn config_aliases(path: &Path, source: &str) -> Vec<(String, String)>
 fn aliases(path: &Path, source: &str) -> Vec<(String, String)> {
     let allocator = Allocator::default();
     let source = shallow(path, source);
-    let ret = Parser::new(&allocator, source, source_type(path)).parse();
     let mut finder = AliasFinder::default();
-    finder.visit_program(&ret.program);
+    finder.visit_program(&program(&allocator, path, source));
     finder.found
 }
 
@@ -628,8 +639,8 @@ pub(crate) fn is_module(path: &Path, raw: &str) -> bool {
 fn holds_module_code(path: &Path, raw: &str) -> bool {
     let allocator = Allocator::default();
     let raw = shallow(path, raw);
-    let ret = Parser::new(&allocator, raw, source_type(path)).parse();
-    ret.program.body.iter().any(|statement| match statement {
+    let program = program(&allocator, path, raw);
+    program.body.iter().any(|statement| match statement {
         Statement::VariableDeclaration(declaration) => declaration
             .declarations
             .iter()
@@ -645,8 +656,8 @@ pub(crate) fn has_module_syntax(path: &Path, source: &str) -> bool {
         return true;
     }
     let allocator = Allocator::default();
-    let ret = Parser::new(&allocator, source, source_type(path)).parse();
-    let mut statements = ret.program.body.iter();
+    let program = program(&allocator, path, source);
+    let mut statements = program.body.iter();
     statements.any(Statement::is_module_declaration)
 }
 
@@ -2444,8 +2455,7 @@ pub(crate) fn config_object(path: &Path, source: &str) -> Option<Json> {
 fn exported_object(path: &Path, source: &str) -> Option<Json> {
     let allocator = Allocator::default();
     let source = shallow(path, source);
-    let ret = Parser::new(&allocator, source, source_type(path)).parse();
-    let program = &ret.program;
+    let program = program(&allocator, path, source);
     let mut constants: HashMap<&str, &Expression<'_>> = HashMap::new();
     let mut root: Option<&Expression<'_>> = None;
     for statement in &program.body {

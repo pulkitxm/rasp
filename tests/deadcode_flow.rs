@@ -1,8 +1,8 @@
 #![cfg(feature = "js")]
 
-use std::process::Command;
+use std::process::{Command, Output};
 
-fn deadcode(files: &[(&str, &str)]) -> (String, String, Option<i32>) {
+fn run(files: &[(&str, &str)], args: &[&str]) -> (tempfile::TempDir, Output) {
     let dir = tempfile::tempdir().unwrap();
     for (rel, text) in files {
         let path = dir.path().join(rel);
@@ -10,11 +10,17 @@ fn deadcode(files: &[(&str, &str)]) -> (String, String, Option<i32>) {
         std::fs::write(path, text).unwrap();
     }
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["deadcode", "--reporter", "compact"])
+        .arg("deadcode")
+        .args(args)
         .current_dir(dir.path())
         .env("NO_COLOR", "1")
         .output()
         .unwrap();
+    (dir, output)
+}
+
+fn deadcode(files: &[(&str, &str)]) -> (String, String, Option<i32>) {
+    let (_dir, output) = run(files, &["--reporter", "compact"]);
     (
         String::from_utf8_lossy(&output.stdout).into_owned(),
         String::from_utf8_lossy(&output.stderr).into_owned(),
@@ -57,4 +63,48 @@ fn a_script_that_is_no_javascript_and_no_flow_is_named() {
         "{out}{err}"
     );
     assert_eq!(code, Some(2), "{out}{err}");
+}
+
+#[test]
+fn a_file_with_the_types_of_flow_stays_a_module_without_its_last_export() {
+    for types in ["", ": number"] {
+        let items = format!("export const total = (cost{types}) => cost;\ntotal(1);\n");
+        let (dir, output) = run(
+            &[
+                ("package.json", MANIFEST),
+                ("index.js", "import './items';\nexport default 1;\n"),
+                ("items.js", &items),
+            ],
+            &["--fix"],
+        );
+        let fixed = std::fs::read_to_string(dir.path().join("items.js")).unwrap();
+        assert_eq!(
+            fixed,
+            format!("const total = (cost{types}) => cost;\ntotal(1);\n\nexport {{}};\n"),
+            "{output:?}"
+        );
+    }
+}
+
+#[test]
+fn an_alias_in_a_config_with_the_types_of_flow_counts() {
+    for types in ["", ": string"] {
+        let config = format!(
+            "const path = require('path');\nconst name = (mode{types}) => mode;\nmodule.exports = {{ mode: name('none'), entry: './index.js', resolve: {{ alias: {{ parts: path.resolve(__dirname, 'lib') }} }} }};\n"
+        );
+        let (out, err, _) = deadcode(&[
+            (
+                "package.json",
+                "{\"name\":\"shop\",\"private\":true,\"scripts\":{\"build\":\"webpack\"},\"devDependencies\":{\"webpack\":\"5\"}}\n",
+            ),
+            ("webpack.config.js", &config),
+            (
+                "index.js",
+                "import { price } from 'parts/items';\nexport default price;\n",
+            ),
+            ("lib/items.js", "export const price = 1;\n"),
+        ]);
+        assert!(!out.contains("items.js"), "{types}: {out}{err}");
+        assert!(!out.contains("parts"), "{types}: {out}{err}");
+    }
 }
