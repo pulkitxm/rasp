@@ -147,7 +147,7 @@ impl Dependency {
 
     pub(crate) fn observe(path: PathBuf, content: bool) -> Self {
         rasp_write::note_read(&path);
-        let state = match std::fs::metadata(&path) {
+        let state = match rasp_write::metadata(&path) {
             Err(error) if content && !rasp_write::is_absent(&error) => State::Unsure,
             Err(_) => State::Missing,
             Ok(meta) if meta.is_dir() => State::Dir,
@@ -181,7 +181,7 @@ impl Dependency {
 
     pub(crate) fn real(path: PathBuf) -> Self {
         rasp_write::note_read(&path);
-        let state = std::fs::canonicalize(&path).map_or(State::Missing, State::Real);
+        let state = rasp_write::canonicalize(&path).map_or(State::Missing, State::Real);
         Self {
             path,
             content: false,
@@ -208,7 +208,7 @@ impl Observed {
         match &dependency.state {
             State::Unsure => return false,
             State::Real(real) => {
-                return std::fs::canonicalize(&dependency.path).is_ok_and(|now| now == *real);
+                return rasp_write::canonicalize(&dependency.path).is_ok_and(|now| now == *real);
             }
             _ => {}
         }
@@ -600,7 +600,7 @@ fn reads_outside_inputs(path: &Path, bytes: &[u8]) -> bool {
 mod tests {
     use std::path::Path;
 
-    use super::{Prepared, ResultCache, look_up};
+    use super::{Dependency, Prepared, ResultCache, State, look_up};
     use crate::tools::Linter;
 
     fn prepared(root: &Path) -> Prepared {
@@ -635,5 +635,41 @@ mod tests {
             run.finish(&fresh);
             assert_eq!(prepared(root).misses.len(), unknown);
         }
+    }
+
+    #[test]
+    fn settings_that_rasp_replaces_are_never_missing_for_a_key() {
+        const TEXT: &str = "[sqruff]\nmax_line_length = 80\n";
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let path = root.join(".sqruff");
+        std::fs::write(&path, TEXT).unwrap();
+        let key = || {
+            let mut key = super::Key::new(String::new());
+            key.file(path.clone());
+            key.finish("sqruff", |_, _| false)
+        };
+        let (kept, real) = (key(), Dependency::real(path.clone()).state);
+        let without = super::Key::new(String::new()).finish("sqruff", |_, _| false);
+        assert!(kept.is_some() && kept != without);
+        std::thread::scope(|scope| {
+            let writer = scope.spawn(|| {
+                for round in 0..100 {
+                    rasp_write::replace(&path, format!("{TEXT}# {round}\n")).unwrap();
+                    rasp_write::replace(&path, TEXT).unwrap();
+                }
+            });
+            while !writer.is_finished() {
+                let content = Dependency::observe(path.clone(), true).state;
+                assert!(matches!(content, State::Content(_)), "{content:?}");
+                let file = Dependency::observe(path.clone(), false).state;
+                assert!(matches!(file, State::File), "{file:?}");
+                assert_eq!(Dependency::real(path.clone()).state, real);
+                let now = key();
+                assert!(now.is_some() && now != without, "the settings are there");
+            }
+            writer.join().unwrap();
+        });
+        assert_eq!(key(), kept);
     }
 }

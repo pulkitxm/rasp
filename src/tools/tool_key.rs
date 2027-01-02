@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 use std::ffi::OsString;
+use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::time::UNIX_EPOCH;
@@ -254,7 +255,9 @@ impl Key {
     }
 
     fn ruby_code(&mut self, dir: &Path, reference: &str) -> Option<()> {
-        let Some(code) = ruby_file(dir, reference).and_then(|code| code.canonicalize().ok()) else {
+        let Some(code) =
+            ruby_file(dir, reference).and_then(|code| rasp_write::canonicalize(&code).ok())
+        else {
             return Some(());
         };
         let own = dir.canonicalize().ok();
@@ -287,18 +290,21 @@ impl Key {
                     if !finds_others {
                         finds_others = true;
                         let code = beside.iter().filter(|path| is(path, "rb"));
-                        queue.extend(code.filter_map(|path| path.canonicalize().ok()));
+                        queue.extend(code.filter_map(|path| rasp_write::canonicalize(path).ok()));
                     }
                 }
                 Loads::Beside | Loads::Elsewhere => return None,
             }
             let own = path.parent().unwrap_or_else(|| Path::new(""));
             let named = ruby_loads::required_beside(&text);
-            let named = named.filter_map(|name| ruby_file(own, name)?.canonicalize().ok());
+            let named =
+                named.filter_map(|name| rasp_write::canonicalize(&ruby_file(own, name)?).ok());
             queue.extend(named);
             for name in ruby_loads::required(&text) {
                 let above = path.ancestors().skip(1).take(MOST_FOLDERS);
-                queue.extend(above.filter_map(|dir| ruby_file(dir, name)?.canonicalize().ok()));
+                queue.extend(
+                    above.filter_map(|dir| rasp_write::canonicalize(&ruby_file(dir, name)?).ok()),
+                );
             }
         }
         self.files(read);
@@ -306,7 +312,7 @@ impl Key {
         self.files(
             beside
                 .into_iter()
-                .filter(|path| is_read(path) || (finds_others && path.is_file())),
+                .filter(|path| is_read(path) || (finds_others && rasp_write::is_file(path))),
         );
         Some(())
     }
@@ -330,7 +336,7 @@ impl Key {
         for candidate in &self.candidates {
             let bytes = match contents(candidate) {
                 Some(bytes) => bytes,
-                None if matches!(candidate.try_exists(), Ok(false)) => continue,
+                None if is_missing(candidate) => continue,
                 None => return None,
             };
             if reject(candidate, &bytes) {
@@ -344,8 +350,12 @@ impl Key {
     }
 }
 
+fn is_missing(path: &Path) -> bool {
+    rasp_write::metadata(path).is_err_and(|error| error.kind() == ErrorKind::NotFound)
+}
+
 pub(crate) fn contents(path: &Path) -> Option<Vec<u8>> {
-    let meta = std::fs::metadata(path).ok()?;
+    let meta = rasp_write::metadata(path).ok()?;
     match meta.len() {
         _ if !meta.is_file() => None,
         0 => Some(Vec::new()),
@@ -367,7 +377,7 @@ const RUBY_CODE: [&str; 2] = ["require", "plugins"];
 
 fn ruby_file(dir: &Path, name: &str) -> Option<PathBuf> {
     let named = [dir.join(format!("{name}.rb")), dir.join(name)];
-    named.into_iter().find(|path| path.is_file())
+    named.into_iter().find(|path| rasp_write::is_file(path))
 }
 
 fn reference(item: &serde_yaml_ng::Value) -> Option<String> {
@@ -457,8 +467,7 @@ fn matching(dir: &Path, reference: &str) -> Vec<PathBuf> {
             let pattern = pattern.compile_matcher();
             found
                 .iter()
-                .filter_map(|dir| std::fs::read_dir(dir).ok())
-                .flatten()
+                .filter_map(|dir| rasp_write::list(dir).ok())
                 .flatten()
                 .filter(|entry| pattern.is_match(entry.file_name()))
                 .map(|entry| entry.path())
