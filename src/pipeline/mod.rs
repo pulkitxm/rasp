@@ -1060,8 +1060,10 @@ impl Printer {
             out,
             "{mark} {} {detail}{}",
             style.bold(&visible(&outcome.id)),
-            nothing.map_or_else(String::new, |why| style
-                .yellow(&format!(" {}", visible(why))))
+            nothing
+                .filter(|_| !body)
+                .map_or_else(String::new, |why| style
+                    .yellow(&format!(" {}", visible(why))))
         )?;
         if body {
             for line in outcome.log.trim_end().lines() {
