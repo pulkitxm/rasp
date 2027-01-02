@@ -8,8 +8,9 @@ use std::sync::{Arc, OnceLock};
 
 use anyhow::{Context as _, Result};
 use oxlint::cli::{
-    CliRunResult, CliRunner, LeftOut, LintCommand, OwnConfigs, init_tracing, lint_command,
-    read_own_configs_with, skip_files_with, skip_folders_with, skip_walked_files_with,
+    CliRunResult, CliRunner, LeftOut, LintCommand, OutputFormat, OwnConfigs, init_tracing,
+    lint_command, read_own_configs_with, skip_files_with, skip_folders_with,
+    skip_walked_files_with,
 };
 
 use crate::diagnostic::Fix;
@@ -191,17 +192,14 @@ impl Invocation {
         self
     }
 
-    pub(crate) fn as_json(&self, args: &[OsString]) -> Result<Self> {
-        let mut json = invocation(args).map_err(|rejected| {
-            anyhow::anyhow!("oxlint rejected its arguments: {:?}", rejected.0)
-        })?;
-        json.command.paths.clone_from(&self.command.paths);
-        json.command
-            .ignore_options
-            .ignore_pattern
-            .clone_from(&self.command.ignore_options.ignore_pattern);
+    pub(crate) fn as_json(&self, args: Vec<OsString>) -> Self {
+        let mut json = Self {
+            command: self.command.clone(),
+            args,
+        };
+        json.command.output_options.format = OutputFormat::Json;
         json.accept_no_files();
-        Ok(json)
+        json
     }
 
     pub(crate) fn accept_no_files(&mut self) {

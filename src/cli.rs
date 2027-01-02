@@ -2428,7 +2428,7 @@ fn engine_reports(
             .into_iter()
             .chain(without_format(script.args()))
             .collect();
-        let mut script = script.as_json(&args)?;
+        let mut script = script.as_json(args);
         if pick_scripts(setup, only.as_ref(), &mut script) {
             codes.push(setup.forgiven(script_report(setup, script, &mut json)?));
         }

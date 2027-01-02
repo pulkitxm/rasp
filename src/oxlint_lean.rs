@@ -74,10 +74,10 @@ impl Invocation {
     )]
     pub(crate) const fn accept_no_files(&mut self) {}
 
-    pub(crate) fn as_json(&self, _: &[OsString]) -> Result<Self> {
-        Ok(Self {
+    pub(crate) fn as_json(&self, _: Vec<OsString>) -> Self {
+        Self {
             paths: self.paths.clone(),
-        })
+        }
     }
 
     pub(crate) const fn args(&self) -> &[OsString] {
