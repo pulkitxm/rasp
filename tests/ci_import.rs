@@ -4158,6 +4158,51 @@ fn a_built_folder_that_is_copied_is_no_template() {
 }
 
 #[test]
+fn a_variable_with_two_values_does_not_lose_the_folder() {
+    let check = |line: &str| {
+        format!(
+            "#!/bin/sh\nPREFIX=\"\"\nif [ -d venv ]; then\n  PREFIX=\"venv/bin/\"\nfi\n{line}\n"
+        )
+    };
+    let look = check("${PREFIX}python scripts/look.py --all");
+    let module = check("${PREFIX}python -m pytest");
+    let ship = check("${PREFIX}python scripts/ship.py");
+    let moved = check("cd ${PREFIX}x\npython scripts/look.py");
+    let files = [
+        ("scripts/look.py", "print(1)\n"),
+        (
+            "scripts/ship.py",
+            "import subprocess\nsubprocess.run(['twine', 'upload', 'dist/*'])\n",
+        ),
+        ("scripts/check", look.as_str()),
+        ("scripts/test", module.as_str()),
+        ("scripts/send", ship.as_str()),
+        ("scripts/moved", moved.as_str()),
+    ];
+    takes_over(
+        &files,
+        &["scripts/check", "scripts/test"],
+        &["scripts/send", "scripts/moved"],
+    );
+}
+
+#[test]
+fn a_script_without_a_first_line_runs_in_a_shell() {
+    let files = [
+        ("tools/fine", "cargo test\n"),
+        ("tools/wipe", "rm -rf ~/shop\n"),
+        ("tools/odd", "frob --all\n"),
+        ("tools/web", "#!/usr/bin/env node\nconst rm = 1;\n"),
+        ("tools/plain", "const rm = 1;\n"),
+    ];
+    takes_over(
+        &files,
+        &["tools/fine", "tools/web", "node tools/plain"],
+        &["tools/wipe", "./tools/odd"],
+    );
+}
+
+#[test]
 fn a_script_that_makes_the_test_data_again_is_no_check() {
     let dir = project(".");
     let root = dir.path();
