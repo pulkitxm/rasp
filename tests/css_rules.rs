@@ -997,3 +997,14 @@ fn a_fallback_has_the_newer_value_last() {
         ],
     );
 }
+
+#[test]
+fn an_import_is_found_again_behind_one_with_a_media_query() {
+    each_found(
+        "css-duplicate-at-import-rules",
+        &[(
+            "@import \"a.css\";\n@import \"a.css\" screen;\n@import \"a.css\";\n",
+            "3:2",
+        )],
+    );
+}
