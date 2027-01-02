@@ -286,6 +286,17 @@ fn a_rel_is_written_behind_the_comment_of_the_last_attribute() {
 }
 
 #[test]
+fn an_else_after_a_switch_that_is_left_early_is_not_useless() {
+    let repo = Repo::new("noUselessElse", "");
+    let text = "export function f(a, k, z) {\n  if (a) {\n    switch (k) {\n      case 1:\n        if (z) break;\n        return 1;\n      default:\n        return 2;\n    }\n  } else {\n    log(k);\n  }\n  return 3;\n}\n";
+    repo.write("left.js", text);
+    let in_loop = text.replace("if (z) break;", "for (;;) { if (z) break; }");
+    repo.write("loop.js", &in_loop);
+    let found: Vec<String> = repo.found().into_keys().collect();
+    assert_eq!(found, ["loop.js"]);
+}
+
+#[test]
 fn a_secret_is_found_by_its_form_and_by_its_entropy() {
     let key = ["AKIA", "1234567890", "EXAMPLE"].concat();
     let random = ["q8Zr2LxN", "v7TfWc4K", "mJ1sYbHd", "G5pRe9Ua"].concat();

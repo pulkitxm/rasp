@@ -7,7 +7,8 @@ use biome_console::markup;
 use biome_diagnostics::Severity;
 use biome_js_factory::make;
 use biome_js_syntax::{
-    AnyJsStatement, AnyJsSwitchClause, JsIfStatement, JsStatementList, JsSyntaxKind,
+    AnyJsStatement, AnyJsSwitchClause, JsBreakStatement, JsIfStatement, JsStatementList,
+    JsSwitchStatement, JsSyntaxKind,
 };
 use biome_rowan::{
     AstNode, AstNodeList, BatchMutationExt, SyntaxNodeOptionExt, chain_trivia_pieces,
@@ -199,6 +200,30 @@ struct ScopeMetadata {
     is_breakable: bool,
 }
 
+fn is_left_by_break(switch_stmt: &JsSwitchStatement) -> bool {
+    switch_stmt
+        .syntax()
+        .descendants()
+        .filter_map(JsBreakStatement::cast)
+        .filter(|stmt| stmt.label().is_none())
+        .any(|stmt| {
+            stmt.syntax()
+                .ancestors()
+                .find(|node| {
+                    matches!(
+                        node.kind(),
+                        JsSyntaxKind::JS_SWITCH_STATEMENT
+                            | JsSyntaxKind::JS_FOR_STATEMENT
+                            | JsSyntaxKind::JS_FOR_IN_STATEMENT
+                            | JsSyntaxKind::JS_FOR_OF_STATEMENT
+                            | JsSyntaxKind::JS_WHILE_STATEMENT
+                            | JsSyntaxKind::JS_DO_WHILE_STATEMENT
+                    )
+                })
+                .is_some_and(|node| node == *switch_stmt.syntax())
+        })
+}
+
 fn breaks_early(statement: AnyJsStatement) -> Option<()> {
     let mut stmt_stack = vec![(statement, ScopeMetadata::default())];
     while let Some((stmt, metadata)) = stmt_stack.pop() {
@@ -236,7 +261,7 @@ fn breaks_early(statement: AnyJsStatement) -> Option<()> {
                     // Empty switch
                     return None;
                 };
-                if last_case.consequent().is_empty() {
+                if last_case.consequent().is_empty() || is_left_by_break(&switch_stmt) {
                     return None;
                 }
                 // Without a `default` clause, no case may match and control
