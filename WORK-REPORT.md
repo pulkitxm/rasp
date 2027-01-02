@@ -92,12 +92,11 @@ The one test run is tornado, which compares a stored copy of the text of its own
 - 290 tasks print the same. In the other 17 the lines differ by times, by order or by a time limit on the busy machine.
 - `rasp ci import` reads the CI of 72 of 75 projects, and all 147 imported tasks that ran end as they do without rasp.
 
-**4. Speed.** `scripts/bench.py count` against the base found two things that no test shows: `rasp lint` parsed every Python file with a finding once more (30.7% more instructions in a Python project, repaired), and `LD_PRELOAD` and `LD_LIBRARY_PATH` in the cache key (see above, taken out again). The run with the repaired program follows.
+**4. Speed.** `scripts/bench.py count` against the base found two things that no test shows: `rasp lint` parsed every Python file with a finding once more (30.7% more instructions in a Python project, repaired), and `LD_PRELOAD` and `LD_LIBRARY_PATH` in the cache key (see above, taken out again). With both repaired, the unchanged benchmark passes: every command is between 0.3% less and 0.6% more than the base (`python lint cold` +0.6%, `run warm` +0.4%), the limit is 3%.
 
-## Checks so far
+## Checks
 
-- `cargo fmt --all --check` and `cargo clippy --all-targets -- -D warnings` are clean.
-- `cargo check --all-targets --target x86_64-pc-windows-msvc` passes, with a stand-in for the C compiler of Windows. It found an import that only a Unix test used.
+- `cargo test --workspace --no-fail-fast`: every test program of the workspace ran. The only failures are tests that compare with another version of a tool than this container has (vulture missing, Prettier 3.10.2, ripgrep 14). Each passes with the right version (vulture 2.16, Prettier 3.10.3, ripgrep 16.0.0), except for two of `oxlint_parity` that compare the help text: the npm package of oxlint starts through Node and leaves out the name of the program. The branch does not touch that text.
 - The 45 test files that take a permission away, `tests/honest_files.rs` (30 tests) among them, pass as a user that is not root.
 - `rasp audit web` and Lighthouse 13.9.1 on two small pages with planted mistakes: the same scores for accessibility and SEO, and one audit differs (`charset`), because the server of rasp names the charset.
 - The hooks and MCP probes give the same as before the changes.
