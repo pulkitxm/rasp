@@ -7,7 +7,7 @@ use anyhow::Result;
 use rayon::prelude::*;
 
 use super::cache::{self, Content, LOCKS, Listed};
-use super::scene::{Look, changed, look, looks};
+use super::scene::{Look, look, looks};
 use super::{Hashed, Listing, Read};
 use crate::cache::{Mark, mark};
 use crate::workspaces::far::{Direct, Place};
@@ -226,12 +226,34 @@ impl Paths {
     }
 }
 
+#[derive(Debug, Default)]
+struct Looks {
+    seen: HashMap<PathBuf, Look>,
+}
+
+impl Looks {
+    fn at(&mut self, path: &Path) -> Look {
+        if let Some(known) = self.seen.get(path) {
+            return *known;
+        }
+        let found = look(path);
+        _ = self.seen.insert(path.to_path_buf(), found);
+        found
+    }
+
+    fn are_as_before(&mut self, files: &[(PathBuf, Look)]) -> bool {
+        let mut files = files.iter();
+        files.all(|(path, before)| self.at(path) == *before)
+    }
+}
+
 pub(super) type Asked = (usize, bool, usize);
 
 #[derive(Debug)]
 pub(super) struct Hashes {
     paths: Paths,
     looked: HashMap<(PathBuf, Option<PathBuf>), Looked>,
+    looks: Looks,
     steps: HashMap<Asked, (usize, Arc<Steps>)>,
     fresh: HashMap<Arc<Hashed>, Arc<Content>>,
     listed: Option<Listed>,
@@ -247,6 +269,7 @@ impl Default for Hashes {
         Self {
             paths: Paths::default(),
             looked: HashMap::new(),
+            looks: Looks::default(),
             steps: HashMap::new(),
             fresh: HashMap::new(),
             listed: None,
@@ -271,6 +294,7 @@ impl Hashes {
     pub(super) fn clear(&mut self) {
         self.fresh.clear();
         self.listed = None;
+        self.looks = Looks::default();
         self.round += 1;
     }
 
@@ -440,7 +464,7 @@ impl Hashes {
         let round = self.round;
         if let Some(known) = self.looked.get_mut(&key)
             && Arc::ptr_eq(&known.content, content)
-            && (known.round == round || known.is_settled && changed(&known.files).is_none())
+            && (known.round == round || known.is_settled && self.looks.are_as_before(&known.files))
         {
             known.round = round;
             return Arc::clone(&known.direct);
@@ -543,7 +567,7 @@ mod tests {
     use std::time::Duration;
 
     use super::super::{Hashed, Listing};
-    use super::{Clock, Content, Hashes, Made, cache};
+    use super::{Clock, Content, Direct, Hashes, Made, cache};
 
     fn write(top: &Path, name: &str, text: &str) {
         fs::create_dir_all(top.join(name).parent().unwrap()).unwrap();
@@ -700,6 +724,39 @@ mod tests {
             assert_eq!(after_a_task(&mut reads), real(&project));
         }
         assert_eq!(reads.len(), 2);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn packages_that_share_settings_look_at_them_once_in_a_round() {
+        const PACKAGES: usize = 300;
+        let dir = repository();
+        let shared = ["package.json", "tsconfig.base.json", "pnpm-lock.yaml"];
+        for name in shared {
+            write(dir.path(), name, "{}");
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        let mut hashes = Hashes::default();
+        let content = Arc::default();
+        let mut after_a_task = || {
+            hashes.clear();
+            let mut read = 0;
+            for package in 0..PACKAGES {
+                let folder = dir.path().join(format!("packages/{package}"));
+                drop(hashes.direct(&folder, None, &content, || {
+                    read += 1;
+                    let mut direct = Direct::default();
+                    let files = shared.iter().map(|name| dir.path().join(name));
+                    direct.files.extend(files);
+                    Arc::new(direct)
+                }));
+            }
+            (read, hashes.looks.seen.len())
+        };
+        assert_eq!(after_a_task(), (PACKAGES, 0));
+        assert_eq!(after_a_task(), (0, shared.len()));
+        write(dir.path(), "tsconfig.base.json", "{ }");
+        assert_eq!(after_a_task().0, PACKAGES);
     }
 
     #[test]
