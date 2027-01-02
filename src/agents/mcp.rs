@@ -19,6 +19,7 @@ pub(super) const INSTRUCTIONS: &str = "Call `context` first for a repo summary. 
 pub(super) const METHODS: &str = "tools/list, tools/call, resources/list, resources/templates/list, resources/read, prompts/list, prompts/get";
 
 const MOST_ITEMS: usize = 50;
+const MOST_BY_DESIGN: usize = 10;
 const MOST_TRANSLATIONS: usize = 200;
 const MESSAGE_BUDGET: usize = 300;
 const FIX_DIFF_BUDGET: usize = 20_000;
@@ -492,6 +493,13 @@ pub(super) fn limited(mut found: Vec<Value>) -> (Vec<Value>, usize) {
     (found, omitted)
 }
 
+fn unexpected_first(entries: Vec<Value>) -> Vec<Value> {
+    let is_by_design = |entry: &Value| entry.get("byDesign") == Some(&json!(true));
+    let (by_design, mut entries): (Vec<_>, Vec<_>) = entries.into_iter().partition(is_by_design);
+    entries.extend(by_design.into_iter().take(MOST_BY_DESIGN));
+    entries
+}
+
 pub(super) fn put_lists(
     answer: &mut Value,
     lists: impl IntoIterator<Item = (&'static str, Vec<Value>)>,
@@ -500,7 +508,9 @@ pub(super) fn put_lists(
         return;
     };
     for (key, entries) in lists {
-        let (kept, omitted) = limited(entries);
+        let all = entries.len();
+        let (kept, _) = limited(unexpected_first(entries));
+        let omitted = all - kept.len();
         drop(answer.insert(key.to_owned(), json!(kept)));
         if omitted > 0 {
             drop(answer.insert(format!("{key}_omitted"), json!(omitted)));
