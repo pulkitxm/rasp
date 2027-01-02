@@ -279,10 +279,11 @@ fn tools() -> Value {
                 "type": "object",
                 "properties": {
                     "diagnostics": { "type": "array", "items": diagnostic_schema() },
-                    "omitted": { "type": "integer", "description": "Findings left out of `diagnostics`; `locales` counts them per locale" },
+                    "omitted": { "type": "integer", "description": "Findings left out of `diagnostics`; `locales` counts what is missing per locale" },
                     "errors": { "type": "integer" },
                     "warnings": { "type": "integer" },
-                    "locales": { "type": "array", "items": { "type": "object" } },
+                    "locales": { "type": "array", "items": { "type": "object" }, "description": "How much of each catalog is translated, the ones that lack most first" },
+                    "locales_omitted": omitted_schema("locales"),
                     "note": { "type": "string", "description": NOTHING_LOOKED_AT },
                     "failed": failed_schema("What could not be read, so it was not checked")
                 },
@@ -815,14 +816,17 @@ fn tool_i18n_check(args: &Value) -> ToolResult {
     };
     let report = checked(&root, &config, usage)?;
     let (diagnostics, omitted) = limited(as_found(&report.outcome.diagnostics)?);
-    let answer = json!({
+    let mut answer = json!({
         "diagnostics": diagnostics,
         "omitted": omitted,
         "errors": report.outcome.count(Severity::Error),
         "warnings": report.outcome.count(Severity::Warn),
-        "locales": report.stats,
         "failed": crate::skipped::unread_so_far()
     });
+    let mut stats: Vec<_> = report.stats.iter().collect();
+    stats.sort_by_key(|stat| std::cmp::Reverse(stat.total - stat.translated));
+    let locales = stats.into_iter().map(|stat| json!(stat)).collect();
+    put_lists(&mut answer, [("locales", locales)]);
     Ok(with_note(answer, without_locales(&report)))
 }
 

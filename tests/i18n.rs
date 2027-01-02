@@ -1974,3 +1974,26 @@ fn explain_knows_the_rules_of_the_check() {
     }
     drop(code(dir.path(), &["explain", "i18n/no-such-rule"], 2));
 }
+
+#[test]
+fn mcp_shows_the_catalogs_that_lack_most_and_counts_the_others() {
+    let dir = project();
+    let d = dir.path();
+    for app in 0..60 {
+        write(
+            d,
+            &format!("a{app}/locales/en.json"),
+            r#"{"a":"One","b":"Two"}"#,
+        );
+        let done = r#"{"a":"Un","b":"Deux"}"#;
+        let fr = if app == 59 { "{}" } else { done };
+        write(d, &format!("a{app}/locales/fr.json"), fr);
+    }
+    let answer = call_tool(d, "i18n_check", &serde_json::json!({}));
+    let content = &answer["structuredContent"];
+    let locales = content["locales"].as_array().unwrap();
+    assert_eq!(locales.len(), 50, "{content}");
+    assert_eq!(content["locales_omitted"], 10, "{content}");
+    assert_eq!(locales[0]["bundle"], "a59/locales/{locale}.json");
+    assert_eq!(locales[0]["missing"], 2, "{content}");
+}
