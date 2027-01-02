@@ -98,7 +98,7 @@ fn policy(linter: Linter) -> Option<Policy> {
             env_prefixes: &["LYCHEE_"],
             whole_run: false,
         }),
-        Linter::Yaml => Some(Policy::of_the_file_alone()),
+        Linter::Yaml | Linter::Markdown => Some(Policy::of_the_file_alone()),
         #[cfg(feature = "sql")]
         Linter::Sqruff => Some(Policy::of_the_file_alone()),
         _ => None,

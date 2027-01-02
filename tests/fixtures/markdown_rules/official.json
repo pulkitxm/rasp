@@ -1,0 +1,1112 @@
+[
+  {
+    "config": {
+      "default": false,
+      "MD001": true
+    },
+    "text": "# Shop\n\n### Prices\n\n## Hours\n\n#### Sunday\n",
+    "found": [
+      "3: MD001",
+      "7: MD001"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD001": {
+        "front_matter_title": "^name:"
+      }
+    },
+    "text": "---\nname: Shop\n---\n\n### Prices\n",
+    "found": [
+      "5: MD001"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD003": true
+    },
+    "text": "# Shop\n\nPrices\n------\n\n## Hours ##\n",
+    "found": [
+      "3: MD003",
+      "6: MD003"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD003": {
+        "style": "setext_with_atx"
+      }
+    },
+    "text": "Shop\n====\n\n## Prices\n\n### Hours\n",
+    "found": [
+      "4: MD003"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD004": true
+    },
+    "text": "# Shop\n\n* tea\n* milk\n\ntext\n\n- bread\n  + salt\n",
+    "found": [
+      "8:1 MD004",
+      "9:3 MD004"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD004": {
+        "style": "sublist"
+      }
+    },
+    "text": "# Shop\n\n* tea\n  + green\n    - small\n  * black\n",
+    "found": [
+      "6:3 MD004"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD005": true
+    },
+    "text": "# Shop\n\n- tea\n- milk\n - bread\n\n10. ten\n9. nine\n",
+    "found": [
+      "5:1 MD005"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD007": true
+    },
+    "text": "# Shop\n\n- tea\n   - green\n  - black\n",
+    "found": [
+      "4:1 MD007"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD007": {
+        "indent": 4,
+        "start_indented": true,
+        "start_indent": 2
+      }
+    },
+    "text": "# Shop\n\n- tea\n\n  - milk\n      - small\n",
+    "found": [
+      "3:1 MD007",
+      "5:1 MD007",
+      "6:1 MD007"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD009": true
+    },
+    "text": "# Shop\n\none \ntwo  \nthree   \n\n- tea\n  \n  milk\n\n```text\ncode \n```\n",
+    "found": [
+      "3:4 MD009",
+      "5:6 MD009"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD009": {
+        "strict": true,
+        "code_blocks": true
+      }
+    },
+    "text": "# Shop\n\none  \ntwo  \n\n```text\ncode \n```\n",
+    "found": [
+      "4:4 MD009",
+      "7:5 MD009"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD010": true
+    },
+    "text": "# Shop\n\none\ttwo\n\n```text\n\tcode\n```\n",
+    "found": [
+      "3:4 MD010",
+      "6:1 MD010"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD010": {
+        "ignore_code_languages": [
+          "make"
+        ]
+      }
+    },
+    "text": "# Shop\n\n```make\n\tcode\n```\n\n```text\n\tcode\n```\n",
+    "found": [
+      "8:1 MD010"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD011": true
+    },
+    "text": "# Shop\n\n(the shop)[https://example.com]\n\n`(a)[b]` and (note)[^1]\n",
+    "found": [
+      "3:1 MD011"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD012": true
+    },
+    "text": "# Shop\n\n\none\n\n\n\ntwo\n\n```text\n\n\n```\n",
+    "found": [
+      "3: MD012",
+      "6: MD012",
+      "7: MD012"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD013": true
+    },
+    "text": "# Shop\n\nword word word word word word word word word word word word word word word word word word word word \n\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\n| cell cell cell cell cell cell cell cell cell cell cell cell cell cell cell cell cell cell cell cell |\n| --- |\n",
+    "found": [
+      "3:81 MD013",
+      "7:81 MD013"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD013": {
+        "line_length": 20,
+        "heading_line_length": 10,
+        "code_block_line_length": 30,
+        "tables": false
+      }
+    },
+    "text": "# A long heading\n\na line with many words here\n\n```text\na line of code with words\na much longer line of code with words\n```\n\n| a | a long cell of a table |\n| - | - |\n",
+    "found": [
+      "3:21 MD013",
+      "7:31 MD013"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD013": {
+        "line_length": 10,
+        "strict": true
+      }
+    },
+    "text": "# Shop\n\nhttps://example.com/shop\n",
+    "found": [
+      "3:11 MD013"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD013": {
+        "line_length": 10,
+        "stern": true
+      }
+    },
+    "text": "# Shop\n\nhttps://example.com/shop\nshop with words\n",
+    "found": [
+      "4:11 MD013"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD014": true
+    },
+    "text": "# Shop\n\n```sh\n$ open shop\n$ close shop\n```\n\n```sh\n$ open shop\nopened\n```\n",
+    "found": [
+      "4:1 MD014",
+      "5:1 MD014"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD018": true
+    },
+    "text": "#Shop\n\n##Prices\n\n#1 is free\n\n```text\n#Shop\n```\n",
+    "found": [
+      "1:1 MD018",
+      "3:1 MD018",
+      "5:1 MD018"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD019": true
+    },
+    "text": "#  Shop\n\n##\tPrices\n\n## Hours\n",
+    "found": [
+      "1:3 MD019"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD020": true
+    },
+    "text": "#Shop#\n\n## Prices##\n\n##Hours ##\n",
+    "found": [
+      "1:1 MD020",
+      "3:9 MD020",
+      "5:1 MD020"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD021": true
+    },
+    "text": "#  Shop #\n\n## Prices  ##\n",
+    "found": [
+      "1:3 MD021",
+      "3:11 MD021"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD022": true
+    },
+    "text": "# Shop\ntext\n## Prices\n\ntext\n\n## Hours\ntext\n",
+    "found": [
+      "1: MD022",
+      "3: MD022",
+      "7: MD022"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD022": {
+        "lines_above": 2,
+        "lines_below": 0
+      }
+    },
+    "text": "# Shop\ntext\n\n## Prices\ntext\n",
+    "found": [
+      "4: MD022"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD023": true
+    },
+    "text": " # Shop\n\n- ## Prices\n\n  ## Hours\n\n> ## Sunday\n",
+    "found": [
+      "1:1 MD023"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD024": true
+    },
+    "text": "# Shop\n\n## Hours\n\n## Hours\n\n### Hours\n",
+    "found": [
+      "5: MD024",
+      "7: MD024"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD024": {
+        "siblings_only": true
+      }
+    },
+    "text": "# Shop\n\n## Tea\n\n### Price\n\n## Milk\n\n### Price\n\n### Price\n",
+    "found": [
+      "11: MD024"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD025": true
+    },
+    "text": "# Shop\n\n# Prices\n",
+    "found": [
+      "3: MD025"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD025": true
+    },
+    "text": "---\ntitle: Shop\n---\n\n# Prices\n",
+    "found": [
+      "5: MD025"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD026": true
+    },
+    "text": "# Shop.\n\n## Open?\n\n## Prices: ##\n\n## Tea &copy;\n",
+    "found": [
+      "1:7 MD026",
+      "5:10 MD026"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD027": true
+    },
+    "text": "# Shop\n\n>  tea\n> milk\n>   - bread\n",
+    "found": [
+      "3:3 MD027",
+      "5:3 MD027"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD028": true
+    },
+    "text": "# Shop\n\n> tea\n\n> milk\n\ntext\n\n> bread\n",
+    "found": [
+      "4: MD028"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD029": true
+    },
+    "text": "# Shop\n\n1. tea\n3. milk\n\ntext\n\n1. one\n1. two\n\ntext\n\n0. zero\n1. one\n",
+    "found": [
+      "4:1 MD029"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD029": {
+        "style": "ordered"
+      }
+    },
+    "text": "# Shop\n\n1. tea\n1. milk\n",
+    "found": [
+      "4:1 MD029"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD030": true
+    },
+    "text": "# Shop\n\n-  tea\n-  milk\n\n1.   one\n",
+    "found": [
+      "3:1 MD030",
+      "4:1 MD030",
+      "6:1 MD030"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD030": {
+        "ul_multi": 3
+      }
+    },
+    "text": "# Shop\n\n- tea\n- milk\n\n  cold\n",
+    "found": [
+      "3:1 MD030",
+      "4:1 MD030"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD031": true
+    },
+    "text": "# Shop\n\ntext\n```text\ncode\n```\ntext\n\n- tea\n  ```text\n  code\n  ```\n",
+    "found": [
+      "4: MD031",
+      "6: MD031",
+      "10: MD031"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD031": {
+        "list_items": false
+      }
+    },
+    "text": "# Shop\n\n- tea\n  ```text\n  code\n  ```\n",
+    "found": []
+  },
+  {
+    "config": {
+      "default": false,
+      "MD032": true
+    },
+    "text": "# Shop\n\ntext\n- tea\n- milk\n\n1. one\n# End\n",
+    "found": [
+      "4: MD032",
+      "7: MD032"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD033": true
+    },
+    "text": "# Shop\n\n<div>\n\n<b>tea</b><br>\n\n</div>\n\n`<i>`\n",
+    "found": [
+      "3:1 MD033",
+      "5:1 MD033",
+      "5:11 MD033"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD033": {
+        "allowed_elements": [
+          "b"
+        ],
+        "table_allowed_elements": [
+          "br"
+        ]
+      }
+    },
+    "text": "# Shop\n\n<b>tea</b><br>\n\n| a<br>b |\n| --- |\n",
+    "found": [
+      "3:11 MD033"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD034": true
+    },
+    "text": "# Shop\n\nSee https://example.com and <https://example.com> or `https://example.com`.\n\nMail shop@example.com\n",
+    "found": [
+      "3:5 MD034",
+      "5:6 MD034"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD035": true
+    },
+    "text": "# Shop\n\n---\n\n***\n\n- - -\n",
+    "found": [
+      "5: MD035",
+      "7: MD035"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD035": {
+        "style": "***"
+      }
+    },
+    "text": "# Shop\n\n---\n",
+    "found": [
+      "3: MD035"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD036": true
+    },
+    "text": "# Shop\n\n**Prices**\n\n_Open now!_\n\n**Hours** today\n",
+    "found": [
+      "3: MD036"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD037": true
+    },
+    "text": "# Shop\n\n** tea ** and _ milk _ and *bread*\n",
+    "found": [
+      "3:16 MD037",
+      "3:21 MD037",
+      "3:3 MD037",
+      "3:7 MD037"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD038": true
+    },
+    "text": "# Shop\n\n` tea` and `milk ` and ` both ` and `` ` ``\n",
+    "found": [
+      "3:2 MD038",
+      "3:17 MD038"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD039": true
+    },
+    "text": "# Shop\n\n[ tea ](#a) and [milk](#b)\n",
+    "found": [
+      "3:2 MD039",
+      "3:6 MD039"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD040": true
+    },
+    "text": "# Shop\n\n```\ncode\n```\n\n```js\ncode\n```\n",
+    "found": [
+      "3: MD040"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD040": {
+        "allowed_languages": [
+          "js"
+        ],
+        "language_only": true
+      }
+    },
+    "text": "# Shop\n\n```sh\ncode\n```\n\n```js title\ncode\n```\n",
+    "found": [
+      "3: MD040",
+      "7: MD040"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD041": true
+    },
+    "text": "text\n\n# Shop\n",
+    "found": [
+      "1: MD041"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD041": {
+        "level": 2
+      }
+    },
+    "text": "<!-- shop -->\n\n# Shop\n",
+    "found": [
+      "3: MD041"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD041": {
+        "allow_preamble": true
+      }
+    },
+    "text": "text\n\n## Shop\n",
+    "found": [
+      "3: MD041"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD042": true
+    },
+    "text": "# Shop\n\n[tea]() and [milk](#) and [bread](<>) and [salt](#a)\n",
+    "found": [
+      "3:1 MD042",
+      "3:13 MD042",
+      "3:27 MD042"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD043": {
+        "headings": [
+          "# Shop",
+          "## Prices",
+          "*"
+        ]
+      }
+    },
+    "text": "# Shop\n\n## Hours\n",
+    "found": [
+      "3: MD043"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD043": {
+        "headings": [
+          "?",
+          "+"
+        ],
+        "match_case": true
+      }
+    },
+    "text": "# Shop\n\n## Hours\n",
+    "found": []
+  },
+  {
+    "config": {
+      "default": false,
+      "MD044": {
+        "names": [
+          "JavaScript"
+        ]
+      }
+    },
+    "text": "# Shop\n\njavascript and JavaScript and `javascript`\n",
+    "found": [
+      "3:1 MD044",
+      "3:32 MD044"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD044": {
+        "names": [
+          "JavaScript"
+        ],
+        "code_blocks": false
+      }
+    },
+    "text": "# Shop\n\n`javascript`\n\n<p title=\"javascript\">\n",
+    "found": [
+      "5:11 MD044"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD045": true
+    },
+    "text": "# Shop\n\n![](tea.png) ![tea](tea.png)\n\n<img src=\"tea.png\">\n\n<img src=\"tea.png\" alt=\"tea\">\n",
+    "found": [
+      "3:1 MD045",
+      "5:1 MD045"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD046": true
+    },
+    "text": "# Shop\n\n```text\ncode\n```\n\ntext\n\n    code\n",
+    "found": [
+      "9: MD046"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD046": {
+        "style": "indented"
+      }
+    },
+    "text": "# Shop\n\n```text\ncode\n```\n",
+    "found": [
+      "3: MD046"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD047": true
+    },
+    "text": "# Shop\n\ntext",
+    "found": [
+      "3:4 MD047"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD012": true
+    },
+    "text": "# Shop\n\ntext\n\n",
+    "found": [
+      "5: MD012"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD048": true
+    },
+    "text": "# Shop\n\n```text\ncode\n```\n\n~~~text\ncode\n~~~\n",
+    "found": [
+      "7: MD048"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD049": true
+    },
+    "text": "# Shop\n\n*tea* and _milk_ and in*side*out\n",
+    "found": [
+      "3:11 MD049",
+      "3:16 MD049"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD050": true
+    },
+    "text": "# Shop\n\n**tea** and __milk__\n",
+    "found": [
+      "3:13 MD050",
+      "3:19 MD050"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD051": true
+    },
+    "text": "# Shop\n\n[a](#shop) [b](#Shop) [c](#prices) [d](#top) [e](#L10)\n\n<a name=\"door\"></a>\n\n[f](#door)\n",
+    "found": [
+      "3:12 MD051",
+      "3:23 MD051"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD051": {
+        "ignore_case": true,
+        "ignored_pattern": "^price"
+      }
+    },
+    "text": "# Shop\n\n[b](#Shop) [c](#prices) [d](#hours)\n",
+    "found": [
+      "3:25 MD051"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD052": true,
+      "MD018": true
+    },
+    "text": "# Shop\n\n[tea][shop] and [milk][] and [bread]\n\n[milk]: #m\n",
+    "found": [
+      "3:1 MD052"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD052": {
+        "shortcut_syntax": true,
+        "ignored_labels": [
+          "salt"
+        ]
+      },
+      "MD018": true
+    },
+    "text": "# Shop\n\n[bread] and [salt] and - [x] done\n",
+    "found": [
+      "3:1 MD052",
+      "3:26 MD052"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD053": true,
+      "MD018": true
+    },
+    "text": "# Shop\n\n[milk]\n\n[milk]: #m\n[tea]: #t\n[milk]: #n\n[//]: # (note)\n",
+    "found": [
+      "6:1 MD053",
+      "7:1 MD053"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD054": {
+        "inline": false,
+        "autolink": false
+      }
+    },
+    "text": "# Shop\n\n[tea](#t) and <https://example.com> and [milk][m]\n\n[m]: #m\n",
+    "found": [
+      "3:1 MD054",
+      "3:15 MD054"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD054": {
+        "url_inline": false
+      }
+    },
+    "text": "# Shop\n\n[https://example.com](https://example.com)\n",
+    "found": [
+      "3:1 MD054"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD055": true
+    },
+    "text": "# Shop\n\n| a | b |\n| - | - |\n| c | d\n\na | b\n- | -\nc | d\n",
+    "found": [
+      "5:7 MD055"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD055": {
+        "style": "no_leading_or_trailing"
+      }
+    },
+    "text": "# Shop\n\n| a | b |\n| - | - |\n",
+    "found": [
+      "3:1 MD055",
+      "3:9 MD055",
+      "4:1 MD055",
+      "4:9 MD055"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD056": true
+    },
+    "text": "# Shop\n\n| a | b |\n| - | - |\n| c |\n| c | d | e |\n",
+    "found": [
+      "5:5 MD056",
+      "6:9 MD056"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD058": true
+    },
+    "text": "# Shop\n\ntext\n| a |\n| - |\n\n| b |\n| - |\n# End\n",
+    "found": [
+      "4: MD058",
+      "8: MD058"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD059": true
+    },
+    "text": "# Shop\n\n[here](#a) and [the prices](#b) and [Click  here](#c)\n",
+    "found": [
+      "3:2 MD059",
+      "3:38 MD059"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD060": {
+        "style": "aligned"
+      }
+    },
+    "text": "# Shop\n\n| a | b |\n| --- | --- |\n| tea | milk |\n",
+    "found": [
+      "4:7 MD060",
+      "4:13 MD060",
+      "5:7 MD060",
+      "5:14 MD060"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD060": {
+        "style": "compact"
+      }
+    },
+    "text": "# Shop\n\n|a|b|\n| - | - |\n",
+    "found": [
+      "3:1 MD060",
+      "3:3 MD060",
+      "3:3 MD060",
+      "3:5 MD060"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD060": {
+        "style": "tight"
+      }
+    },
+    "text": "# Shop\n\n| a | b |\n|-|-|\n",
+    "found": [
+      "3:1 MD060",
+      "3:5 MD060",
+      "3:5 MD060",
+      "3:9 MD060"
+    ]
+  },
+  {
+    "config": {
+      "default": true
+    },
+    "text": "#Shop \n* tea\n+ milk\n\n\n<b>x</b>\n",
+    "found": [
+      "3:1 MD004",
+      "1:6 MD009",
+      "5: MD012",
+      "1:1 MD018",
+      "2: MD032",
+      "2: MD032",
+      "3: MD032",
+      "6:1 MD033",
+      "1: MD041"
+    ]
+  },
+  {
+    "config": {
+      "default": true,
+      "whitespace": false
+    },
+    "text": "#Shop \n\n\ntext\t\n",
+    "found": [
+      "1:1 MD018",
+      "1: MD041"
+    ]
+  },
+  {
+    "config": {
+      "default": true
+    },
+    "text": "<!-- markdownlint-disable -->\n#Shop\n<!-- markdownlint-enable MD018 -->\n\n#Prices\n",
+    "found": [
+      "5:1 MD018"
+    ]
+  },
+  {
+    "config": {
+      "default": true
+    },
+    "text": "<!-- markdownlint-configure-file { \"MD041\": false } -->\n\ntext\n",
+    "found": []
+  },
+  {
+    "config": {
+      "default": true
+    },
+    "text": "# Café 😀 \n\n中文 https://example.com\n",
+    "found": [
+      "1:10 MD009",
+      "3:4 MD034"
+    ]
+  },
+  {
+    "config": {
+      "default": true
+    },
+    "text": "﻿# Shop\r\n\r\ntext \r\n",
+    "found": [
+      "3:5 MD009"
+    ]
+  },
+  {
+    "config": {
+      "default": true
+    },
+    "text": "# Shop\n\n- tea\n<img src='tea.png' alt='tea'>\n",
+    "found": [
+      "4:1 MD033"
+    ]
+  },
+  {
+    "config": {
+      "default": true
+    },
+    "text": "# Shop\n\n>\n\n>\n",
+    "found": [
+      "4: MD028"
+    ]
+  },
+  {
+    "config": {
+      "default": true
+    },
+    "text": "# Shop\n\n[tea]: #t\nPrices\n------\n\n[tea]\n",
+    "found": [
+      "3: MD003",
+      "3:1 MD051"
+    ]
+  },
+  {
+    "config": {
+      "default": true
+    },
+    "text": "# Shop\n\ntext\n\n    code\n10) ten\n",
+    "found": []
+  },
+  {
+    "config": {
+      "default": false,
+      "MD052": {
+        "shortcut_syntax": true
+      },
+      "MD018": true
+    },
+    "text": "# Shop\n\n:::note[title]\n\ntext\n\n:::\n",
+    "found": []
+  },
+  {
+    "config": {
+      "default": true
+    },
+    "text": "# Shop\n\n:::tip[**Open** on a day with `tea`, a [list of prices](/docs/shop/prices) and a lot more]\n\ntext\n\n:::\n",
+    "found": []
+  }
+]

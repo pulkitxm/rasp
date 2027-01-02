@@ -284,6 +284,263 @@ const guide: CommandGuide = {
         "`rasp config migrate` moves a `.yamllint` file into `[lint.yaml]` and names each setting that rasp does not have: the rule `quoted-strings`, the options `check-multi-line-strings` and `ignored-keys`, and an `ignore` of one rule. Comments such as `# yamllint disable-line rule:colons` keep working. `rasp fmt` repairs most layout findings; it writes `{ a: 1 }` with spaces, so set `max_spaces_inside = 1` for `braces` when you use both. To let warnings fail the run, set `deny_warnings = true` under `[lint]`.",
         'The places are those that yamllint names, with a few differences on purpose. For rasp `1` and `"1"` are two keys and `true` and `True` are one. A flow list or a quoted text whose later lines have less indentation than YAML asks for, and a comment without a space before it, are not valid YAML. `check_keys = false` also leaves keys with an anchor alone.',
         "A template is not plain YAML until a program fills it in, so rasp does not guess: a Helm template with `{{ }}`, and a file whose Jinja, Go or ERB marks stand outside of its texts, is counted as skipped with the reason `template, not plain YAML`. Lock files such as `pnpm-lock.yaml` are left alone. In a GitHub workflow rasp names a duplicate key once, as `actionlint/syntax-check`.",
+        { h3: "Markdown" },
+        "rasp has the 53 rules of markdownlint 0.42.2 for `.md` and `.markdown` files, with the same names and options, and without Node. Only the option `level` of `MD025` and `MD041` is called `heading_level` here, because `level` is `error`, `warn` or `off`. All of them are off until `[lint.markdown]` or `[rules]` turns them on. `default` is the level of the rules that are not named, except `MD004`, `MD009`, `MD013`, `MD030` and `MD049`: these five can report what `rasp fmt` writes, so each of them only runs when your settings or a comment in the file name it. This turns on every other rule but `MD041`, and `MD013` with lines of up to 120 characters:",
+        {
+          code: '[lint.markdown]\ndefault = "error"\nexclude = ["changelogs/**"]\n\n[lint.markdown.rules]\nMD013 = { line_length = 120 }\nMD041 = "off"\nMD024 = { siblings_only = true }\nMD033 = { level = "warn", allowed_elements = ["br", "kbd"] }',
+          lang: "toml",
+        },
+        {
+          table: {
+            head: ["Rule", "What it reports", "Options and their defaults"],
+            rows: [
+              [
+                "`markdown/MD001`",
+                "A heading that skips a level, such as `###` below `#`",
+                "`front_matter_title`",
+              ],
+              [
+                "`markdown/MD003`",
+                "Headings written in another style",
+                '`style = "consistent"` (`"atx"`, `"atx_closed"`, `"setext"`, `"setext_with_atx"` or `"setext_with_atx_closed"`)',
+              ],
+              [
+                "`markdown/MD004`",
+                "Another marker for bullet lists",
+                '`style = "consistent"` (`"asterisk"`, `"dash"`, `"plus"` or `"sublist"`)',
+              ],
+              [
+                "`markdown/MD005`",
+                "List items of one level with different indentation",
+                "none",
+              ],
+              [
+                "`markdown/MD007`",
+                "Bullet lists with another indentation",
+                "`indent = 2`, `start_indented = false`, `start_indent`",
+              ],
+              [
+                "`markdown/MD009`",
+                "Spaces at the end of a line",
+                "`br_spaces = 2`, `code_blocks = false`, `list_item_empty_lines = false`, `strict = false`",
+              ],
+              [
+                "`markdown/MD010`",
+                "Tabs",
+                "`code_blocks = true`, `ignore_code_languages = []`, `spaces_per_tab`",
+              ],
+              [
+                "`markdown/MD011`",
+                "A link written the wrong way round, as `(text)[url]`",
+                "none",
+              ],
+              [
+                "`markdown/MD012`",
+                "Several blank lines in a row",
+                "`maximum = 1`",
+              ],
+              [
+                "`markdown/MD013`",
+                "A line that is too long",
+                "`line_length = 80`, `heading_line_length`, `code_block_line_length`, `code_blocks = true`, `tables = true`, `headings = true`, `strict = false`, `stern = false`",
+              ],
+              [
+                "`markdown/MD014`",
+                "Shell commands that all start with `$` although no output follows",
+                "none",
+              ],
+              [
+                "`markdown/MD018`",
+                "No space after the `#` of a heading",
+                "none",
+              ],
+              [
+                "`markdown/MD019`",
+                "Several spaces after the `#` of a heading",
+                "none",
+              ],
+              [
+                "`markdown/MD020`",
+                "No space inside the `#` of a closed heading",
+                "none",
+              ],
+              [
+                "`markdown/MD021`",
+                "Several spaces inside the `#` of a closed heading",
+                "none",
+              ],
+              [
+                "`markdown/MD022`",
+                "A heading without blank lines around it",
+                "`lines_above = 1`, `lines_below = 1` (or a list with a number for each level), `include_front_matter = false`",
+              ],
+              ["`markdown/MD023`", "An indented heading", "none"],
+              [
+                "`markdown/MD024`",
+                "Two headings with the same text",
+                "`siblings_only = false`",
+              ],
+              [
+                "`markdown/MD025`",
+                "A second title",
+                "`heading_level = 1`, `front_matter_title`",
+              ],
+              [
+                "`markdown/MD026`",
+                "A heading that ends with punctuation",
+                '`punctuation = ".,;:!"` and their full width forms',
+              ],
+              [
+                "`markdown/MD027`",
+                "Several spaces after the `>` of a quote",
+                "`list_items = true`",
+              ],
+              ["`markdown/MD028`", "A blank line between two quotes", "none"],
+              [
+                "`markdown/MD029`",
+                "The numbers of a numbered list",
+                '`style = "one_or_ordered"` (`"one"`, `"ordered"` or `"zero"`)',
+              ],
+              [
+                "`markdown/MD030`",
+                "The spaces after a list marker",
+                "`ul_single = 1`, `ol_single = 1`, `ul_multi = 1`, `ol_multi = 1`",
+              ],
+              [
+                "`markdown/MD031`",
+                "A code block without blank lines around it",
+                "`list_items = true`",
+              ],
+              [
+                "`markdown/MD032`",
+                "A list without blank lines around it",
+                "none",
+              ],
+              [
+                "`markdown/MD033`",
+                "HTML",
+                "`allowed_elements = []`, `table_allowed_elements`",
+              ],
+              ["`markdown/MD034`", "A bare URL", "none"],
+              [
+                "`markdown/MD035`",
+                "Horizontal rules in another style",
+                '`style = "consistent"` (or the text itself, such as `"---"`)',
+              ],
+              [
+                "`markdown/MD036`",
+                "A line of emphasis in place of a heading",
+                '`punctuation = ".,;:!?"` and their full width forms',
+              ],
+              [
+                "`markdown/MD037`",
+                "Spaces inside the markers of emphasis",
+                "none",
+              ],
+              ["`markdown/MD038`", "Spaces inside a code span", "none"],
+              ["`markdown/MD039`", "Spaces inside the text of a link", "none"],
+              [
+                "`markdown/MD040`",
+                "A code block without a language",
+                "`allowed_languages = []`, `language_only = false`",
+              ],
+              [
+                "`markdown/MD041`",
+                "A file that does not start with a title",
+                "`heading_level = 1`, `allow_preamble = false`, `front_matter_title`",
+              ],
+              ["`markdown/MD042`", "A link without a target", "none"],
+              [
+                "`markdown/MD043`",
+                "Headings other than the ones listed",
+                "`headings`, `match_case = false`",
+              ],
+              [
+                "`markdown/MD044`",
+                "A name that is not written as listed",
+                "`names = []`, `code_blocks = true`, `html_elements = true`",
+              ],
+              [
+                "`markdown/MD045`",
+                "An image without a text that describes it",
+                "none",
+              ],
+              [
+                "`markdown/MD046`",
+                "Code blocks in another style",
+                '`style = "consistent"` (`"fenced"` or `"indented"`)',
+              ],
+              [
+                "`markdown/MD047`",
+                "A file that does not end with exactly one line break",
+                "none",
+              ],
+              [
+                "`markdown/MD048`",
+                "Another marker for code blocks",
+                '`style = "consistent"` (`"backtick"` or `"tilde"`)',
+              ],
+              [
+                "`markdown/MD049`",
+                "Another marker for emphasis",
+                '`style = "consistent"` (`"asterisk"` or `"underscore"`)',
+              ],
+              [
+                "`markdown/MD050`",
+                "Another marker for strong text",
+                "the options of `MD049`",
+              ],
+              [
+                "`markdown/MD051`",
+                "A link to a heading that the file does not have",
+                '`ignore_case = false`, `ignored_pattern = ""`',
+              ],
+              [
+                "`markdown/MD052`",
+                "A reference without a definition",
+                '`ignored_labels = ["x"]`, `shortcut_syntax = false`',
+              ],
+              [
+                "`markdown/MD053`",
+                "A definition that nothing uses",
+                '`ignored_definitions = ["//"]`',
+              ],
+              [
+                "`markdown/MD054`",
+                "Kinds of links that are not wanted",
+                "`autolink`, `inline`, `full`, `collapsed`, `shortcut` and `url_inline`, all `true`",
+              ],
+              [
+                "`markdown/MD055`",
+                "Another style of the outer pipes of a table",
+                '`style = "consistent"` (`"leading_and_trailing"`, `"leading_only"`, `"trailing_only"`, `"no_leading_or_trailing"` or `"per_table"`)',
+              ],
+              [
+                "`markdown/MD056`",
+                "A table row with too many or too few cells",
+                "none",
+              ],
+              [
+                "`markdown/MD058`",
+                "A table without blank lines around it",
+                "none",
+              ],
+              [
+                "`markdown/MD059`",
+                "A link whose text says nothing",
+                '`prohibited_texts = ["click here", "here", "link", "more"]`',
+              ],
+              [
+                "`markdown/MD060`",
+                "Table columns in another style",
+                '`style = "any"` (`"aligned"`, `"compact"` or `"tight"`), `aligned_delimiter = false`',
+              ],
+            ],
+          },
+        },
+        "rasp reads Markdown as GitHub shows it, and markdownlint does so with a parser of its own, so a few places differ. For rasp a line that is a single HTML tag ends the list directly above it, a heading directly below a link definition starts in its own line, an empty quote has no line end of its own, and a list directly below indented code can start with any number. Directives such as `:::note[title]`, which some site generators add, are text on GitHub and for rasp, so `MD052` can name `[title]`.",
+        "What `rasp fmt` writes passes the rules that `default` turns on, so the two can run together. The five others report these places. `MD004`: the second of two lists that follow each other gets another marker, and a list with a template tag such as `{% if %}` in it keeps its own. `MD009`: an empty line of an HTML block in a list item gets the spaces of the item. `MD013`: long lines stay long, and a line that starts with a mark such as `255.` is joined with the line above. `MD030`: the text of an aligned list stays aligned, as in `1.  First`. `MD049`: emphasis is `_text_`, but `*text*` inside other emphasis, and around a URL the mark of the author stays. `rasp config migrate` names the five when your markdownlint settings had them on.",
+        "Comments such as `<!-- markdownlint-disable-next-line MD033 -->` and `<!-- markdownlint-configure-file {} -->` keep working. Configs written in JavaScript, custom rules and `extends` are not read, `.mdx` files are not checked, and `--fix` changes nothing for these rules: most layout findings are repaired by `rasp fmt`.",
         "Managed tools are the official release binaries. rasp downloads each one the first time it is needed, checks it against a SHA-256 built into rasp, and caches it under your user cache directory, in `~/.cache/rasp/tools` on macOS and Linux. Toolchain linters run from your own install. See [Languages](/docs/languages/) for what each tool reads and how to point rasp at your own binaries.",
       ],
     },

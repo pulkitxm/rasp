@@ -798,8 +798,10 @@ fn a_built_in_linter_that_reads_the_disk_waits_for_the_save() {
             "syntax = \"proto3\";\n\nmessage bad_name {}\n",
             "buf/MESSAGE_PASCAL_CASE",
         ),
+        ("a.md", "#Shop\n", "markdown/MD018"),
     ] {
-        let dir = project(&[(name, text)]);
+        let config = "[lint.markdown.rules]\nMD018 = \"error\"\n";
+        let dir = project(&[(name, text), ("rasp.toml", config)]);
         let path = dir.path().join(name);
         let mut client = Client::start(dir.path(), &json!({}));
         client.open(&path, text);

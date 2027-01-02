@@ -913,6 +913,12 @@ sqruff = "warn"
       </tr>
       <tr>
         <td>
+          <code>markdown = "off"</code>
+        </td>
+        <td>The rules for Markdown files</td>
+      </tr>
+      <tr>
+        <td>
           <code>terraform = "off"</code>
         </td>
         <td>Only the rules that rasp adds to those of tflint</td>
@@ -1093,11 +1099,11 @@ level = "warn"`}</code></pre>
         <td>
           <code>[lint.python]</code>, written like a <code>ruff.toml</code>,
           plus <code>[lint.javascript]</code>, <code>[lint.actions]</code>,{" "}
-          <code>[lint.yaml]</code>, <code>[lint.cpp]</code>,{" "}
-          <code>[lint.java]</code>, <code>[lint.terraform]</code>,{" "}
-          <code>[lint.protobuf]</code> and <code>[lint.links]</code> for those
-          engines. <code>strict = true</code> fails a run that left a file
-          unchecked.
+          <code>[lint.yaml]</code>, <code>[lint.markdown]</code>,{" "}
+          <code>[lint.cpp]</code>, <code>[lint.java]</code>,{" "}
+          <code>[lint.terraform]</code>, <code>[lint.protobuf]</code> and{" "}
+          <code>[lint.links]</code> for those engines.{" "}
+          <code>strict = true</code> fails a run that left a file unchecked.
         </td>
       </tr>
       <tr>

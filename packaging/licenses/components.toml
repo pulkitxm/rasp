@@ -775,6 +775,14 @@ stands_for = ["difflib"]
 files = ["packaging/licenses/difflib.txt"]
 
 [[component]]
+name = "markdownlint"
+url = "https://github.com/DavidAnson/markdownlint"
+version = "0.42.2"
+license = "MIT"
+paths = ["src/tools/markdown", "src/tools/markdown.rs"]
+files = ["packaging/licenses/markdownlint.txt"]
+
+[[component]]
 name = "fast-glob"
 url = "https://github.com/oxc-project/fast-glob"
 license = "MIT"
