@@ -4142,3 +4142,18 @@ fn a_job_waits_for_what_a_left_out_build_would_hand_it() {
         "{said}"
     );
 }
+
+#[test]
+fn a_script_that_makes_the_test_data_again_is_no_check() {
+    let dir = project(".");
+    let root = dir.path();
+    let package = r#"{"scripts":{"test":"vitest run","test-regen":"vitest run --project data","test:record":"vitest run tape"}}"#;
+    write(root, "package.json", package);
+    let said = ok(root, &["ci", "import"]);
+    let config = read(root, "rasp.toml");
+    assert!(config.contains("[tasks.test]"), "{config}");
+    assert!(
+        !config.contains("regen") && !config.contains("record"),
+        "{config}\n{said}"
+    );
+}
