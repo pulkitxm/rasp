@@ -412,8 +412,23 @@ fn js(root: &Path, found: &mut Found) -> Result<()> {
             found.members.push(member);
         }
     }
+    if needs_the_root(package.as_ref(), kind, &found.members) {
+        found.members.extend(js_member(root, "", kind)?);
+    }
     drop(found.patterns.insert(kind, patterns));
     Ok(())
+}
+
+fn needs_the_root(package: Option<&Json>, kind: Kind, members: &[Member]) -> bool {
+    let Some(name) = package.and_then(|package| package.get("name")?.as_str()) else {
+        return false;
+    };
+    let is_taken = |member: &Member| member.path.is_empty() || member.name == name;
+    let is_the_root = |dep: &String| dep == FOLDER || kind != Kind::Npm && dep == name;
+    !members.iter().any(is_taken)
+        && members
+            .iter()
+            .any(|member| member.deps.iter().any(is_the_root))
 }
 
 struct CargoDependency<'a> {

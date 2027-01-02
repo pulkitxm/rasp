@@ -298,3 +298,58 @@ fn a_module_outside_the_root_that_is_named_is_affected_by_its_files() {
     affected.sort_unstable();
     assert_eq!(affected, ["x/app", "x/lib"]);
 }
+
+#[test]
+fn a_package_at_the_root_counts_for_the_packages_that_need_it() {
+    let listed = r#"{"name": "lib", "workspaces": ["play", "docs"]}"#;
+    let pnpm = "packages: [play, docs]\n";
+    for (root, more, wanted) in [
+        (
+            r#"{"name": "lib"}"#,
+            ("pnpm-workspace.yaml", pnpm),
+            "workspace:*",
+        ),
+        (listed, ("yarn.lock", ""), "workspace:^"),
+        (listed, ("package-lock.json", "{}"), "file:.."),
+    ] {
+        let play = format!(r#"{{"name": "play", "dependencies": {{"lib": "{wanted}"}}}}"#);
+        let dir = repo(&[
+            ("package.json", root),
+            more,
+            ("play/package.json", &play),
+            ("docs/package.json", r#"{"name": "docs"}"#),
+            ("src/index.js", "1\n"),
+            (
+                "rasp.toml",
+                "[tasks.test]\nrun = \"git --version\"\ncache = true\nworkspaces = true\n",
+            ),
+        ]);
+        let found = graph(dir.path(), &[]);
+        assert_eq!(dependencies(&found, "play"), ["lib"], "{wanted}");
+        let first = run(dir.path(), &["run", "test"]);
+        assert!(first.contains("2 passed"), "{wanted}: {first}");
+        let again = run(dir.path(), &["run", "test"]);
+        assert!(again.contains("2 cached"), "{wanted}: {again}");
+        write(dir.path(), "src/index.js", "2\n");
+        let found = graph(dir.path(), &["--affected"]);
+        let mut affected = strings(&found["affected"]["packages"]);
+        affected.sort_unstable();
+        assert_eq!(affected, ["lib", "play"], "{wanted}");
+        let again = run(dir.path(), &["run", "test"]);
+        let line = again.lines().find(|line| line.contains("test#play"));
+        assert!(!line.unwrap().ends_with("cached"), "{wanted}: {again}");
+    }
+}
+
+#[test]
+fn a_root_that_no_package_needs_is_not_a_package() {
+    let dir = repo(&[
+        ("pnpm-workspace.yaml", "packages: [play]\n"),
+        (
+            "package.json",
+            r#"{"name": "lib", "devDependencies": {"play": "workspace:*"}}"#,
+        ),
+        ("play/package.json", r#"{"name": "play"}"#),
+    ]);
+    assert_eq!(paths(&graph(dir.path(), &[])), ["play"]);
+}
