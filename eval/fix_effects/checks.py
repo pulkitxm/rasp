@@ -39,7 +39,7 @@ COUNT = re.compile(
     r"|^[#ℹ]\s+(tests|pass|fail|skipped|todo|ok)\s+(\d+)",
     re.MULTILINE,
 )
-PLACE = re.compile(r":\d+(?::\d+)?|\(\d+,\d+\)")
+PLACE = re.compile(r":\d+(?::\d+)?|\(\d+,\d+\)|(?<= on line )\d+")
 
 
 def quiet(command, folder, seconds=600, **extra):
