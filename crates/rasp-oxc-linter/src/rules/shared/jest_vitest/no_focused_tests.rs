@@ -83,6 +83,11 @@ pub fn run<'a>(node: &AstNode<'a>, ctx: &LintContext<'a>) {
             if !matches!(only_node.element, MemberExpressionElement::IdentName(_)) {
                 span = span.expand_right(1);
             }
+            let text = ctx.source_range(span);
+            let is_whole = text.starts_with('.') || (text.starts_with('[') && text.ends_with(']'));
+            if !is_whole {
+                return fixer.noop();
+            }
             fixer.delete_range(span)
         });
     }

@@ -220,6 +220,20 @@ impl PreferImportingVitestGlobals {
                 #[expect(clippy::cast_possible_truncation)]
                 let replace_end = entry.statement_span.start + close_brace_pos as u32;
 
+                if ctx.semantic().get_comment_at(replace_start - 1).is_some() {
+                    return match ctx.find_next_token_within(
+                        entry.statement_span.start,
+                        replace_end,
+                        "{",
+                    ) {
+                        Some(open) => fixer.insert_text_after_range(
+                            Span::sized(entry.statement_span.start + open, 1),
+                            format!(" {globals_imports},"),
+                        ),
+                        None => fixer.noop(),
+                    };
+                }
+
                 let text = if needs_comma {
                     format!(", {globals_imports} }}")
                 } else {
@@ -257,6 +271,10 @@ impl PreferImportingVitestGlobals {
         }
         if let Some(hashbang) = &program.hashbang {
             return fixer.insert_text_after_range(hashbang.span, format!("\n{text}"));
+        }
+        if ctx.file_extension().is_some_and(|extension| extension == "astro") {
+            let line_end = if ctx.source_text().starts_with(['\n', '\r']) { "" } else { "\n" };
+            return fixer.insert_text_before_range(Span::empty(0), format!("\n{text}{line_end}"));
         }
         fixer.insert_text_before_range(Span::empty(0), format!("{text}\n"))
     }
