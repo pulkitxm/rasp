@@ -774,7 +774,10 @@ fn an_agent_starts_only_what_it_may() {
             assert!(said.contains("`agents = true` in [deploy.site]"), "{said}");
         }
         assert_eq!(run(&["deploy", "--if-new"]).0, 0, "a hook goes on");
-        assert_eq!(run(&["deploy", "--dry-run"]).0, 0, "a plan is free");
+        let (code, said) = run(&["deploy", "--dry-run"]);
+        assert_eq!(code, 0, "a plan is free");
+        assert!(said.contains("site is not started by agents"), "{said}");
+        assert!(!said.contains("start it with"), "{said}");
         assert_eq!(project.said(), "", "nothing ran");
     }
     project.write("rasp.toml", &(TWO_STEPS.to_owned() + "agents = true\n"));

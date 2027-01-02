@@ -111,6 +111,9 @@ const AGENTS: [&str; 6] = [
     "OPENCODE",
 ];
 
+const NOT_FOR_AGENTS: &str =
+    "is not started by agents; its owner can start it, or allow it with `agents = true` in";
+
 fn started_by() -> String {
     let set = |name: &str| std::env::var(name).ok().filter(|value| !value.is_empty());
     if AGENTS.iter().any(|name| set(name).is_some()) {
@@ -356,9 +359,7 @@ pub(crate) fn run(args: &DeployArgs) -> Result<ExitCode> {
     let by = started_by();
     let is_allowed = loaded.config.deploy.get(&name).is_some_and(|d| d.agents);
     if by == "agent" && !is_allowed {
-        let why = format!(
-            "{name} is not started by agents; its owner can start it, or allow it with `agents = true` in [deploy.{name}]"
-        );
+        let why = format!("{name} {NOT_FOR_AGENTS} [deploy.{name}]");
         if args.if_new {
             writeln!(pipeline::stdout(), "{why}")?;
             return Ok(ExitCode::SUCCESS);
