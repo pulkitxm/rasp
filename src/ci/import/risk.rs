@@ -1362,11 +1362,12 @@ fn risk_to_the_machine(command: &Command) -> Option<&'static str> {
     match program(first) {
         "kill" if command.through_xargs || has(&["$"]) => Some(STOPS),
         "fuser" if has(&["-k"]) => Some(STOPS),
-        "npm" | "pnpm" | "yarn" | "bun" | "pip" | "pip3" | "go"
-            if has(&["cache", "clean"]) && has(&["clean", "clear", "purge"]) =>
+        "npm" | "pnpm" | "yarn" | "bun" | "pip" | "pip3"
+            if has(&["cache"]) && has(&["clean", "clear", "purge", "rm"]) =>
         {
             Some(CLEANS)
         }
+        "go" if has(&["clean"]) => Some(CLEANS),
         "uv" if has(&["python"]) && has(&["install", "uninstall"]) => Some(TOOLCHAIN),
         "uv" if has(&["tool"]) && has(&["install"]) => Some(TOOL),
         "pnpm" if has(&["store"]) && has(&["prune"]) => Some(CLEANS),

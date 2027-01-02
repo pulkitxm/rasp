@@ -3794,3 +3794,25 @@ fn a_reason_found_several_scripts_deep_reads_as_one_sentence() {
         assert!(said.contains(wanted), "{wanted}\n{said}");
     }
 }
+
+#[test]
+fn a_clean_script_of_the_project_is_followed() {
+    let package = |clean: &str| {
+        format!(
+            r#"{{"scripts":{{"build":"pnpm clean && tsc","clean":"{clean}","test":"vitest run"}}}}"#
+        )
+    };
+    let fine = package("rm -rf dist");
+    let files = [("package.json", fine.as_str()), (".gitignore", "dist\n")];
+    takes_over(
+        &files,
+        &[
+            "pnpm build",
+            "pnpm clean\npnpm test",
+            "yarn clean\nyarn test",
+        ],
+        &["npm cache clean --force", "go clean -cache"],
+    );
+    let wide = package("git clean -fdx");
+    takes_over(&[("package.json", &wide)], &["pnpm test"], &["pnpm build"]);
+}
