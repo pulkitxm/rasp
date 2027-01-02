@@ -1,3 +1,4 @@
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -189,6 +190,24 @@ class BattleTest(unittest.TestCase):
             battle_judge.written("kotlin", '"${ms(a, 1,)}"'), '"${ms(a, 1)}"'
         )
         self.assertEqual(battle_judge.written("kotlin", '"a, b"'), '"a, b"')
+
+    def test_a_program_that_no_release_holds_is_named_as_such(self):
+        with tempfile.TemporaryDirectory() as root:
+            for args in (
+                ["init", "-q"],
+                ["commit", "-q", "--allow-empty", "-m", "a"],
+                ["tag", "v1.0.0"],
+            ):
+                subprocess.run(
+                    ["git", "-c", "user.name=a", "-c", "user.email=a@b", *args],
+                    cwd=root,
+                    check=True,
+                )
+            self.assertEqual(battle_report.measured("1.0.0", root), "1.0.0")
+            self.assertEqual(
+                battle_report.measured("1.1.0", root),
+                "1.1.0 with the changes since then",
+            )
 
     def test_settings_of_biome_may_have_comments(self):
         text = '{"a": "// x", /* b */ "c": [1, 2,], // d\n}'
