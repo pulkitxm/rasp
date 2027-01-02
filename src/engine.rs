@@ -8,7 +8,6 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::OsStr;
 #[cfg(unix)]
 use std::ffi::OsString;
-use std::io::Read;
 use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -1771,35 +1770,49 @@ pub(crate) fn read_known(path: &Path, len: u64) -> Option<Vec<u8>> {
     if let Some(held) = rasp_write::held(path) {
         return Some(held);
     }
-    rasp_write::once_let_go(path, || read_whole(&mut std::fs::File::open(path)?, len))
+    rasp_write::once_let_go(path, || read_whole(&std::fs::File::open(path)?, len))
         .map_err(|error| crate::skipped::read_error(path, &error))
         .ok()
 }
 
-pub(crate) fn read_whole(file: &mut impl Read, len: u64) -> std::io::Result<Vec<u8>> {
+pub(crate) fn read_whole(file: &std::fs::File, len: u64) -> std::io::Result<Vec<u8>> {
     rasp_write::has_space_for_a_file(len)?;
     let len = usize::try_from(len).unwrap_or(usize::MAX);
     let mut bytes = Vec::new();
     bytes.try_reserve_exact(len.saturating_add(1))?;
-    bytes.resize(len + 1, 0);
-    let mut held = 0;
     loop {
-        match file.read(bytes.get_mut(held..).unwrap_or(&mut [])) {
+        match read_more(file, &mut bytes) {
             Ok(0) => break,
-            Ok(count) => held += count,
+            Ok(_) => {}
             Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(error) => return Err(error),
         }
-        if held == len {
+        if bytes.len() == len {
             break;
         }
-        if held == bytes.len() {
-            bytes.try_reserve(held)?;
-            bytes.resize(2 * held, 0);
+        if bytes.len() == bytes.capacity() {
+            bytes.try_reserve(bytes.len())?;
         }
     }
-    bytes.truncate(held);
     Ok(bytes)
+}
+
+#[cfg(unix)]
+fn read_more(file: &std::fs::File, bytes: &mut Vec<u8>) -> std::io::Result<usize> {
+    Ok(rustix::io::read(
+        file,
+        rustix::buffer::spare_capacity(bytes),
+    )?)
+}
+
+#[cfg(not(unix))]
+fn read_more(mut file: &std::fs::File, bytes: &mut Vec<u8>) -> std::io::Result<usize> {
+    use std::io::Read as _;
+    let held = bytes.len();
+    bytes.resize(bytes.capacity(), 0);
+    let read = file.read(bytes.get_mut(held..).unwrap_or(&mut []));
+    bytes.truncate(held + read.as_ref().map_or(0, |count| *count));
+    read
 }
 
 pub(crate) fn is_binary(bytes: &[u8]) -> bool {
