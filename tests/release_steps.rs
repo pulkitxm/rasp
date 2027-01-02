@@ -712,6 +712,43 @@ fn a_called_workflow_asks_for_no_more_than_its_caller_grants() {
 }
 
 #[test]
+fn the_site_is_built_without_a_published_doctor_index_only_when_asked() {
+    let site = workflow("site.yml");
+    let input = &site["on"]["workflow_dispatch"]["inputs"]["allow_missing_doctor_index"];
+    assert_eq!(input["type"], "boolean");
+    assert_eq!(input["default"], false);
+    let name = "Check that every published doctor pack is unchanged";
+    let check = site["jobs"]["build"]["steps"]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .find(|step| step["name"] == name)
+        .unwrap();
+    assert_eq!(
+        check["env"]["ALLOW_MISSING"],
+        "${{ inputs.allow_missing_doctor_index }}"
+    );
+    for (allow, flag) in [("", ""), ("false", ""), ("true", "--allow-missing ")] {
+        let release = Release::new();
+        program(
+            &release.path("bin/node"),
+            "#!/bin/sh\necho \"$*\" >> \"$STATE/calls\"\n",
+        );
+        let output = release.run(&format!(
+            "export ALLOW_MISSING={allow}\n{}",
+            check["run"].as_str().unwrap()
+        ));
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(
+            read(&release.path("calls")),
+            format!(
+                "scripts/doctor.mjs check-published {flag}dist/doctor/v1 https://rasp.pulkit.page/doctor/v1/index.json\n"
+            )
+        );
+    }
+}
+
+#[test]
 fn an_image_on_docker_hub_passes_its_check() {
     let release = Release::new();
     let check = step(

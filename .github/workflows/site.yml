@@ -26,6 +26,11 @@ on:
     workflows: [Release]
     types: [completed]
   workflow_dispatch:
+    inputs:
+      allow_missing_doctor_index:
+        description: Build although rasp.pulkit.page has no /doctor/v1/index.json, to restore it after a bad deployment
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -199,7 +204,12 @@ jobs:
           RASP_BIN="$GITHUB_WORKSPACE/target/debug/rasp" npm run build
       - name: Check that every published doctor pack is unchanged
         working-directory: site
-        run: node scripts/doctor.mjs check-published dist/doctor/v1 https://rasp.pulkit.page/doctor/v1/index.json
+        env:
+          ALLOW_MISSING: ${{ inputs.allow_missing_doctor_index }}
+        run: |
+          allow=()
+          if [ "$ALLOW_MISSING" = true ]; then allow=(--allow-missing); fi
+          node scripts/doctor.mjs check-published "${allow[@]}" dist/doctor/v1 https://rasp.pulkit.page/doctor/v1/index.json
       - name: Sign the doctor pack index, with the real key only on main
         working-directory: site
         env:

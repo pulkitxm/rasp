@@ -97,6 +97,15 @@ It waits for the Site workflow of that commit, takes the site that CI tested, de
 
 The site carries the signed apt, rpm, apk and pacman repositories, built from the latest release. Only a `site.yml` run that started after the Release workflow finished picks up the new version, and `rasp deploy` takes the newest run of the commit. `site.yml`'s own GitHub Pages deploy does not change what the domain serves.
 
+Each Site run compares its doctor packs with the published `/doctor/v1/index.json` and fails when that file is gone. When a bad deployment lost it and `rasp deploy --rollback` does not bring it back, allow the missing file for one run on `main`, then deploy:
+
+```sh
+gh workflow run site.yml -R pulkitxm/rasp --ref main -f allow_missing_doctor_index=true
+rasp deploy
+```
+
+That run still fails on any answer other than 404 and on an index whose packs the new site does not keep.
+
 Check that the repositories serve the new version:
 
 ```sh
