@@ -60,7 +60,7 @@ Each app was built and started twice in this container. Every page was fetched i
 
 - Refused means that rasp writes nothing and names each place. The numbers of a refused app were measured with `--force`, to see that the refusal is about what the sentence says. The differences are: a countdown (stickerly), the cookie and the `link` header of next-intl 3 (ComposeYogi, resume-builder), and the missing texts (mown).
 - banquee: 16 addresses such as `/x.x/cart` crashed with the error 500 before the move and are not found (404) after it. This is the only difference in an app that is not refused, and the page says so.
-- Rezulens showed one animated number as 0 in one of four runs, because the picture was taken before the animation ran. The three other runs were equal, two of them after that one.
+- Rezulens showed one animated number as 0 in one of four runs, because the picture was taken before the animation ran. The other three runs were equal, two of them made after that one.
 - Each page loads 2 to 7 percent less JavaScript.
 
 ### Unknown languages
@@ -71,7 +71,7 @@ Twelve small apps (`eval/next_intl_unknown.py`, ten from the earlier branch, one
 
 - links and router calls: 100,000 cases, 0 unexplained differences, run twice with other seeds
 - requests through the proxy: 20,000 cases, 0 unexplained, run twice
-- choice of the language from the header: 49,945 cases, all equal
+- choice of the language from the header: 49,953 cases, all equal
 - texts, numbers and dates: 1,840 fixed cases right
 - provider, time zone and switch of the language; types with TypeScript 5.9 and 7
 
