@@ -1553,6 +1553,16 @@ const CONCATENATED: &[&str] = &[
     "i18n.exclude",
 ];
 
+fn adds_up(path: &str) -> bool {
+    let of_a_type = path
+        .strip_prefix("spell.types.")
+        .and_then(|rest| rest.rsplit_once('.'));
+    of_a_type.map_or_else(
+        || CONCATENATED.contains(&path),
+        |(_, key)| key == "files" || CONCATENATED.contains(&format!("spell.{key}").as_str()),
+    )
+}
+
 fn merge(base: &mut toml::Table, layer: toml::Table, prefix: &str) {
     for (key, value) in layer {
         let path = if prefix.is_empty() {
@@ -1568,7 +1578,7 @@ fn merge(base: &mut toml::Table, layer: toml::Table, prefix: &str) {
                 merge(existing, incoming, &path);
             }
             (Some(toml::Value::Array(existing)), toml::Value::Array(incoming))
-                if CONCATENATED.contains(&path.as_str()) =>
+                if adds_up(&path) =>
             {
                 existing.extend(incoming);
             }

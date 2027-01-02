@@ -187,6 +187,23 @@ fn a_nested_config_adds_its_words_for_its_folder() {
 }
 
 #[test]
+fn a_nested_config_adds_to_the_lists_of_a_file_type() {
+    let [the, _, weirdly] = wrong();
+    let shop = Project::new(&[
+        (
+            "rasp.toml",
+            &format!("[spell.types.md]\nwords = [\"{the}\"]\n"),
+        ),
+        (
+            "web/rasp.toml",
+            &format!("[spell.types.md]\nwords = [\"{weirdly}\"]\n"),
+        ),
+        ("web/more.md", &format!("It is {the} box, {weirdly}.\n")),
+    ]);
+    assert!(!shop.found(&[]).0.contains(&"web/more.md".to_owned()));
+}
+
+#[test]
 fn a_mistake_in_the_table_is_named() {
     for (table, error) in [
         ("[spell]\nword = [\"a\"]\n", "unknown field `word`"),
