@@ -88,9 +88,9 @@ rasp is not always the fastest: ruff, mago, shfmt, rustfmt and, in most language
 
 ## Still open
 
+- HTML: a page that is cut off inside the text of an element such as `<em>` gets a space at the end of that text. rasp adds no end tag that the page leaves out, which is on purpose, but it ends the file with a new line. This is 5 of 158 cut pages.
 - The whole page of the test needs a new run when the base changes the formatter. `RASP_BIN=<program> python eval/battle.py run` and then `report` do that; the other formatters are not run again when their versions are the same.
 - The times of the other formatters are from the same day and machine, but from an earlier hour than those of rasp.
-
 - mago 1.66.3, which is part of rasp, indents PHP code between HTML with tabs and spaces mixed. mago 1.74.1 does it right. The step to that version is too large for the day before a release.
 - A `grid-*` value in a `<style>` element that is one column too long because of its semicolon stays on one line, and Prettier breaks it (3 lines in one page).
 - SCSS: a list in `#{}` with values beside it inside the arguments of a function can break at another place than in Prettier.
