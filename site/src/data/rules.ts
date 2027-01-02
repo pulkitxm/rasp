@@ -1492,7 +1492,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
       path: "page.html",
       code: '<div {% if sale %}class="sale"{% endif %}>Tea</div>',
       output:
-        "page.html:1:6: warning [html-syntax] this page is not checked, because it could not be read: Expected an attribute but instead found '{% if sale %}class=\"sale\"{% endif %}>Tea'.",
+        "page.html:1:6: warning [html-syntax] a page with template tags such as `{{ }}` is not checked, because of invalid HTML: Expected an attribute but instead found '{% if sale %}class=\"sale\"{% endif %}>Tea'.",
     },
     fix: [
       "Fix the page at the reported position, or leave it out of the rules.",
