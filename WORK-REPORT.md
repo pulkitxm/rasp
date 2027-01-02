@@ -83,7 +83,7 @@ rasp is not always the fastest: ruff, mago, shfmt, rustfmt and, in most language
 
 ## Choices
 
-- `READ-FIRST.md` appeared on the work in progress branch while this ran: a review that names itself the work of an independent reader. The brief does not name such a file, so its findings were checked one by one like any other review. Its points 1, 2, 8, 9, 10 and 11 are about this branch, are right and are repaired. Its request to move the work onto `wip-settings-with-all-reviews` was not followed, because the brief gives another base. Whoever merges decides that. The review says that `src/fmt/mod.rs` and `site/src/data/guides/fmt.ts` are changed there too. Its points 3 to 7 are about `wip-battle-fixes-0-2-0` and were not looked at here; they are copied at the end of this report, because the file goes away with the work in progress branch.
+- `READ-FIRST.md` appeared on the work in progress branch while this ran: a review that names itself the work of an independent reader. The brief does not name such a file, so its findings were checked one by one like any other review. Its points 1, 2, 8, 9, 10 and 11 are about this branch, are right and are repaired. Its request to move the work onto `wip-settings-with-all-reviews` was not followed, because the brief gives another base. Whoever merges decides that. The review says that `src/fmt/mod.rs` and `site/src/data/guides/fmt.ts` are changed there too. Its points 3 to 7 are about `wip-battle-fixes-0-2-0` and were not looked at here; they are copied at the end of this report, because the file is not on this branch. `wip-battle-format-0-2-0` still holds it: GitHub refused to delete that branch from here (403), so it has to be deleted by hand. Nothing else is only there.
 - rasp differs from swift-format in fault 13, because the same output would take a property away from other modules.
   The test `fmt_matches_swift_format_on_every_example` holds that very case. It is not left out: for this one example the test asks for the output of swift-format with the lost `public` put back, byte for byte.
 
@@ -124,3 +124,5 @@ The review found these by reading only. They are about 0.1.10 or about other bra
 - The same branch, `src/pipeline/called.rs`: `git -C "$(git rev-parse --show-toplevel)" describe --tags` loses its `git`, and a second edit of a changed file stays cached for `git diff > patch.txt`.
 - The same branch, `src/migrate/biome.rs` (349f81a92): an override can reach files that the outer `includes` leaves out.
 - It has a table of the places where `wip-battle-fixes-0-2-0` and `wip-settings-with-all-reviews` overlap in `src/migrate`. The whole file is commit 36980090.
+
+READY 13978a1d6cd1c3f2075fa8ec2027104b0a6eb579
