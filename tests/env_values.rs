@@ -169,3 +169,25 @@ fn a_file_that_cannot_hold_secrets_is_told_before_anything_runs() {
     assert!(said.contains("save it as UTF-8"), "{said}");
     assert_eq!(project.said(), "");
 }
+
+#[test]
+fn a_tracked_file_is_refused_however_its_name_is_written() {
+    let project = Project::new("[tasks.give]\nrun = 'echo ran >> $LOG'\nenv_file = '.env.other'\n");
+    project.write(".ENV.Other", "TOKEN=abcd1234\n");
+    drop(project.git(&["add", "-f", ".ENV.Other"]));
+    let said = project.fails(&["run", "give"], 2);
+    let is_one_file = project.root().join(".env.other").is_file();
+    let why = if is_one_file {
+        "git tracks that file"
+    } else {
+        "which is not there"
+    };
+    assert!(said.contains(why), "{said}");
+    if !is_one_file {
+        project.write(".env.other", "TOKEN=abcd1234\n");
+        drop(project.passes(&["run", "give"]));
+        drop(project.git(&["add", "-N", "-f", ".env.other"]));
+        let said = project.fails(&["run", "give"], 2);
+        assert!(said.contains("git tracks that file"), "{said}");
+    }
+}

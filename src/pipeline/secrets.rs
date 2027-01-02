@@ -501,18 +501,31 @@ pub(crate) fn is_tracked(file: &Path) -> bool {
     let (Some(folder), Some(name)) = (real.parent(), real.file_name()) else {
         return false;
     };
+    let mut wanted = std::ffi::OsString::from(":(icase,literal)");
+    wanted.push(name);
     let mut command = Command::new("git");
     for variable in crate::hooks::git::LOCAL_VARIABLES {
         _ = command.env_remove(variable);
     }
     command
-        .args(["--literal-pathspecs", "ls-files", "-z", "--"])
-        .arg(name)
+        .args(["ls-files", "-z", "--"])
+        .arg(wanted)
         .current_dir(folder)
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output()
-        .is_ok_and(|found| !found.stdout.is_empty())
+        .is_ok_and(|found| {
+            let is_this_file = |found: &[u8]| {
+                found == name.as_encoded_bytes()
+                    || std::str::from_utf8(found)
+                        .is_ok_and(|found| leads_to(&folder.join(found), &real))
+            };
+            found.stdout.split(|byte| *byte == 0).any(is_this_file)
+        })
+}
+
+fn leads_to(path: &Path, real: &Path) -> bool {
+    dunce::canonicalize(path).is_ok_and(|path| path == real)
 }
 
 #[cfg(test)]
