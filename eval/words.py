@@ -183,7 +183,12 @@ def normal(text, parts):
         text = ESCAPED.sub(decoded, text)
         text = FLAGS.sub(lambda match: "/" + "".join(sorted(match[1])), text)
     if SCRIPT in parts or MARKUP in parts or PROSE in parts:
-        for name, sign in (("&quot;", '"'), ("&apos;", "'"), ("&#39;", "'"), ("&amp;", "&")):
+        for name, sign in (
+            ("&quot;", '"'),
+            ("&apos;", "'"),
+            ("&#39;", "'"),
+            ("&amp;", "&"),
+        ):
             text = text.replace(name, sign)
     if MARKUP in parts:
         text = SAME_NAME.sub(r"{\1}", text)
@@ -204,12 +209,7 @@ def explained(lost, gained, parts):
 
 
 def allowed_signs(parts):
-    return {
-        sign
-        for part in parts
-        for group in ALLOWED_SIGNS[part]
-        for sign in group
-    }
+    return {sign for part in parts for group in ALLOWED_SIGNS[part] for sign in group}
 
 
 def added_signs(parts):
@@ -269,36 +269,40 @@ WORDS = {
         import in infer instanceof interface is keyof let module namespace new null of out override
         private protected public readonly return satisfies set static super switch this throw try type
         typeof unique using var void while with yield ? ! * @a ... = : - + ~ # ?. . => & | == ++ --
-        <b> [] {} () 1""".split(),
+        <b> [] {} () 1""",
     STYLE: """! !important !default > + ~ & % * - : = @a @media # . $a @{a} #{$a} -- || | and not or
-        only when from in through layer() url(a) "b" 1 1px [a] () {} / < \\ U+1 progid:a""".split(),
+        only when from in through layer() url(a) "b" 1 1px [a] () {} / < \\ U+1 progid:a""",
     MARKUP: """< > / = <b> </b> <br/> <b <!--a--> a="b" a=b a {{a}} {a} {#if} {:else} {/if} {@html}
-        <!a> <?a?> &amp; ]]> ' " - @if } {""".split(),
+        <!a> <?a?> &amp; ]]> ' " - @if } {""",
     PROSE: """* ** _ # ## > - + 1. ` ``` ~~~ [ ] [a]: [a](b) ! | --- === \\ < > <b> </b> <!--a--> &amp;
-        $ $$ : ~~ [^a] [^a]: {a} import export""".split(),
-    DATA: "- + . 1 null true \"b\" 'c' [] {} : , Infinity".split(),
-    TREE: """- ? : | > |- >+ &a *a !a !!str --- ... %YAML [ ] { } ' " # , @ ` << ~ null""".split(),
+        $ $$ : ~~ [^a] [^a]: {a} import export""",
+    DATA: "- + . 1 null true \"b\" 'c' [] {} : , Infinity",
+    TREE: """- ? : | > |- >+ &a *a !a !!str --- ... %YAML [ ] { } ' " # , @ ` << ~ null""",
     QUERY: """& | ! = : @a $a ... 1 "b" {a} (a:1) [a] on extend repeatable implements query fragment
-        type input enum union scalar schema directive interface null true -1""".split(),
+        type input enum union scalar schema directive interface null true -1""",
 }
 UNMARKED = "none"
 TEMPLATE_MARKS = ("{{{{!-- {} --}}}}", "<!-- {} -->", " {} ")
 TEMPLATE_WORDS = """{{a}} {{{a}}} {{&a}} {{#if}} {{else}} {{^}} {{/if}} {{~ ~}} } {{ ~ ^ # & . .. ./ ../ /b
     .b @a @a/b @a.b [a] .[b] [a]=b a=b as |a| | (a) ( ) this true null undefined 1 -1 1.0 "b" 'c' = !
-    \\ <b> </b> < > / :a ...a <!--a--> &amp;""".split()
+    \\ <b> </b> < > / :a ...a <!--a--> &amp;"""
 LONGEST_SAMPLE = 3000
 
 
 def marks_of(kind):
     if kind in ("hbs", "handlebars"):
         return TEMPLATE_MARKS
-    return tuple(dict.fromkeys(mark for part in LANGUAGES[kind] for mark in MARKS[part]))
+    return tuple(
+        dict.fromkeys(mark for part in LANGUAGES[kind] for mark in MARKS[part])
+    )
 
 
 def words_of(kind):
     if kind in ("hbs", "handlebars"):
-        return tuple(TEMPLATE_WORDS)
-    return tuple(dict.fromkeys(word for part in LANGUAGES[kind] for word in WORDS[part]))
+        return tuple(TEMPLATE_WORDS.split())
+    return tuple(
+        dict.fromkeys(word for part in LANGUAGES[kind] for word in WORDS[part].split())
+    )
 
 
 def places(text):
@@ -440,10 +444,14 @@ def check_batch(job):
                 continue
             counts[f"{kind} changed"] += 1
             found = compare(
-                before.decode("utf-8", "replace"), after.decode("utf-8", "replace"), kind
+                before.decode("utf-8", "replace"),
+                after.decode("utf-8", "replace"),
+                kind,
             )
             if found:
-                sample = None if Path(name).is_file() else before.decode("utf-8", "replace")
+                sample = (
+                    None if Path(name).is_file() else before.decode("utf-8", "replace")
+                )
                 findings.append({"file": name, "text": sample, **found})
     return findings, counts
 
