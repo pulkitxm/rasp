@@ -85,6 +85,7 @@ rasp is not always the fastest: ruff, mago, shfmt, rustfmt and, in most language
 
 - `READ-FIRST.md` appeared on the work in progress branch while this ran: a review that names itself the work of an independent reader. The brief does not name such a file, so its findings were checked one by one like any other review. Its points 1, 2, 8, 9, 10 and 11 are about this branch, are right and are repaired. Its request to move the work onto `wip-settings-with-all-reviews` was not followed, because the brief gives another base. Whoever merges decides that. The review says that `src/fmt/mod.rs` and `site/src/data/guides/fmt.ts` are changed there too. Its points 3 to 7 are about `wip-battle-fixes-0-2-0` and were not looked at here.
 - rasp differs from swift-format in fault 13, because the same output would take a property away from other modules.
+  The test `fmt_matches_swift_format_on_every_example` holds that very case. It is not left out: for this one example the test asks for the output of swift-format with the lost `public` put back, byte for byte.
 
 ## Still open
 
