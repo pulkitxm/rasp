@@ -1593,6 +1593,49 @@ fn the_other_configs_move_when_the_eslint_config_cannot() {
     assert!(!repo.exists(".prettierrc"), "{out}");
 }
 
+#[cfg(unix)]
+#[test]
+fn the_oxlint_config_waits_for_the_eslint_config_that_is_merged_into_it() {
+    let files = [
+        ("eslint.config.js", "import a from \"gone\";\n"),
+        (
+            ".oxlintrc.json",
+            "{ \"rules\": { \"eqeqeq\": \"error\" } }\n",
+        ),
+        (".prettierrc", "semi: false\n"),
+        ("a.js", "let a = 1;\n"),
+    ];
+    let merges = "#!/bin/sh\nwhile [ \"$1\" != --output-file ]; do shift; done\ngrep -q eqeqeq \"$2\" || exit 1\necho '{\"rules\":{\"eqeqeq\":\"error\",\"no-debugger\":\"error\"}}' > \"$2\"\n";
+    let args = ["config", "migrate", "--remove-sources"];
+    let in_one_run = Repo::new(&files);
+    let path = with_npx(&in_one_run, merges);
+    let (code, out) = in_one_run.rasp_with(&args, Some(Path::new(&path)));
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(
+        in_one_run.javascript()["rules"]["no-debugger"],
+        "error",
+        "{out}"
+    );
+    let repo = Repo::new(&files);
+    let path = with_npx(&repo, "#!/bin/sh\nexit 1\n");
+    for run in [&args[..2], &args] {
+        let (code, out) = repo.rasp_with(run, Some(Path::new(&path)));
+        assert_eq!(code, 2, "{out}");
+        assert!(
+            out.contains("not imported any of its settings: the settings of eslint.config.js"),
+            "{out}"
+        );
+        assert!(repo.exists(".oxlintrc.json"), "{out}");
+        let config = repo.read("rasp.toml");
+        assert!(config.contains("semi") && !config.contains("lint"), "{out}");
+    }
+    let path = with_npx(&repo, merges);
+    let (code, out) = repo.rasp_with(&args, Some(Path::new(&path)));
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(repo.javascript(), in_one_run.javascript(), "{out}");
+    assert_eq!(repo.read("rasp.toml"), in_one_run.read("rasp.toml"));
+}
+
 #[test]
 fn a_prettier_plugin_that_is_built_in_is_not_named_as_left_out() {
     for (plugins, left_out) in [

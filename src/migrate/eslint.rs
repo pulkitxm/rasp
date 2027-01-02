@@ -847,6 +847,7 @@ fn flat_config(files: &mut Files, sources: &mut Vec<Source>, name: &str) -> Resu
                 "a JavaScript config, which needs Node to read; install Node and run `{shown}`"
             ),
         );
+        source.is_unread = true;
         sources.push(source);
         return Ok(());
     };
@@ -885,6 +886,7 @@ fn flat_config(files: &mut Files, sources: &mut Vec<Source>, name: &str) -> Resu
                 "`{shown}` failed with {status}. It loads {name} with Node, so every package {name} imports must be installed: run your package manager's install, then rasp config migrate again"
             ),
         );
+        source.is_unread = true;
         source.has_failed = true;
         sources.push(source);
         return Ok(());
@@ -965,6 +967,7 @@ pub(crate) fn import(files: &mut Files, sources: &mut Vec<Source>) -> Result<()>
                     "a JavaScript config; convert it with `npx @eslint/migrate-config {name}`, install the packages it names and rerun"
                 ),
             );
+            source.is_unread = true;
             sources.push(source);
             return Ok(());
         }
