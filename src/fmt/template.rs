@@ -472,6 +472,7 @@ impl<'a> Html<'a> {
             if let Some(end) = end
                 && end <= self.raw_end
                 && !self.leaves_comment(at, end)
+                && !self.is_object_in_script(at..end)
             {
                 self.tag(at..end)?;
                 at = end;
@@ -515,6 +516,16 @@ impl<'a> Html<'a> {
             self.comment_end = close;
         }
         end > self.comment_end
+    }
+
+    fn is_object_in_script(&self, range: Range<usize>) -> bool {
+        self.state == State::Raw
+            && self.name_is(&self.element, "script")
+            && self
+                .source
+                .get(range)
+                .and_then(|tag| tag.strip_prefix("{{")?.strip_suffix("}}"))
+                .is_some_and(closes_one_brace)
     }
 
     fn follow_comment(&mut self, at: usize, rest: &str) {
@@ -712,6 +723,26 @@ impl<'a> Html<'a> {
                 .get(self.opening.clone())
                 .is_some_and(|tag| JSX_TYPES.iter().any(|kind| tag.contains(kind)))
     }
+}
+
+fn closes_one_brace(tag: &str) -> bool {
+    if tag.starts_with(['{', '!', '-', '~', '/', '#', '^', '>']) {
+        return false;
+    }
+    let mut depth = 0_usize;
+    let mut quote = None;
+    let mut escaped = false;
+    for next in tag.chars() {
+        match next {
+            '{' if quote.is_none() => depth += 1,
+            '}' if quote.is_none() && depth == 0 => return true,
+            '}' if quote.is_none() => depth -= 1,
+            _ => {}
+        }
+        quote = quote_after(quote, next, escaped);
+        escaped = next == '\\' && !escaped;
+    }
+    false
 }
 
 fn line_break(text: &str) -> Option<&str> {
