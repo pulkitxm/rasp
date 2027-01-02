@@ -34,17 +34,27 @@ const ABOUT_THE_OUTPUT: [&str; 11] = [
     "verbose",
 ];
 
-pub(super) fn moves(files: &Files) -> Result<Vec<Move>> {
+struct Found {
+    shown: String,
+    name: &'static str,
+    settings: Table,
+    removal: Removal,
+}
+
+fn found(files: &Files) -> Result<Vec<Found>> {
+    let mut all = Vec::new();
     for (name, keys) in PLACES {
         let path = files.path(name);
-        let Some(text) = files.read(&path)? else {
-            continue;
+        let is_hidden = !all.is_empty();
+        let text = match files.read(&path) {
+            Ok(Some(text)) if keys.is_empty() || text.contains("lychee") => text,
+            Err(error) if !is_hidden => return Err(error),
+            _ => continue,
         };
-        if !keys.is_empty() && !text.contains("lychee") {
-            continue;
-        }
-        let Some(settings) = settings(name, &text, keys)? else {
-            continue;
+        let settings = match settings(name, &text, keys) {
+            Ok(Some(settings)) => settings,
+            Err(error) if !is_hidden => return Err(error),
+            _ => continue,
         };
         let (shown, removal) = match keys {
             [] => (name.to_owned(), Removal::Files(vec![path])),
@@ -54,19 +64,42 @@ pub(super) fn moves(files: &Files) -> Result<Vec<Move>> {
                 Removal::Table(path, keys.to_vec()),
             ),
         };
-        let mut source = Source::new(shown, "[lint.links] in rasp.toml");
-        source.removal = Some(removal);
-        return Ok(vec![Move {
-            table: table(settings, name, &mut source),
-            source,
-            path: &["lint", "links"],
-            beside: &["online", "private_hosts"],
-            native: None,
-            proof: Proof::Links,
-            is_draft: false,
-        }]);
+        all.push(Found {
+            shown,
+            name,
+            settings,
+            removal,
+        });
     }
-    Ok(Vec::new())
+    Ok(all)
+}
+
+pub(super) fn moves(files: &Files) -> Result<Vec<Move>> {
+    let mut found = found(files)?.into_iter();
+    let Some(first) = found.next() else {
+        return Ok(Vec::new());
+    };
+    let mut source = Source::new(first.shown.clone(), "[lint.links] in rasp.toml");
+    source.removal = Some(first.removal);
+    let table = table(first.settings, first.name, &mut source);
+    if let Some(next) = found.find(|next| !next.settings.is_empty()) {
+        source.lost(
+            next.shown,
+            format!(
+                "rasp passes it over now and would read it without {}",
+                first.shown
+            ),
+        );
+    }
+    Ok(vec![Move {
+        table,
+        source,
+        path: &["lint", "links"],
+        beside: &["online", "private_hosts"],
+        native: None,
+        proof: Proof::Links,
+        is_draft: false,
+    }])
 }
 
 fn settings(name: &str, text: &str, keys: &[&str]) -> Result<Option<Table>> {
