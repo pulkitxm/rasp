@@ -12,7 +12,7 @@ use super::rewrites;
 use super::risk::{self, Project, Root};
 use super::script::{self, Lang, Step, System};
 use super::verdict::{self, Verdict, always_fails, can_fail, set_by_a_step};
-use super::{Found, Job, MOST_LEGS, commands, shell, slug, yaml};
+use super::{Found, Job, LeftOut, MOST_LEGS, commands, shell, slug, yaml};
 
 const DIR: &str = ".github/workflows";
 const MOST_COMBINATIONS: usize = 256;
@@ -49,6 +49,7 @@ pub(super) fn find(root: &Root) -> Result<Found> {
         found.files.push(file.clone());
         let mut reader = Reader {
             root,
+            origin: file.clone(),
             file,
             workflow: &workflow,
             repository: repository.clone(),
@@ -66,6 +67,7 @@ pub(super) fn find(root: &Root) -> Result<Found> {
             found.leave_out(&file, "", why);
         }
     }
+    once_each(&mut found);
     for ((tool, expression), jobs) in std::mem::take(&mut found.versions) {
         let (gets, its, it, runs) = if jobs.len() == 1 {
             ("gets", "its", "it", "runs")
@@ -136,6 +138,91 @@ pub(super) fn find(root: &Root) -> Result<Found> {
     Ok(found)
 }
 
+fn merge_twins(found: &mut Found) -> bool {
+    let mut groups: BTreeMap<&str, Vec<&Job>> = BTreeMap::new();
+    for job in &found.jobs {
+        groups.entry(&job.source).or_default().push(job);
+    }
+    let is_same = |one: &[&Job], other: &[&Job]| {
+        one.len() == other.len() && one.iter().zip(other).all(|(one, other)| one.does_as(other))
+    };
+    let rank = |jobs: &[&Job]| {
+        let name = jobs.first().map_or("", |job| job.source.as_str());
+        (name.len(), name.to_owned())
+    };
+    let mut gone: BTreeMap<String, String> = BTreeMap::new();
+    let mut renamed: Vec<(String, String)> = Vec::new();
+    for (source, jobs) in &groups {
+        let twins = groups.values().filter(|other| is_same(jobs, other));
+        let Some(first) = twins.min_by_key(|other| rank(other)) else {
+            continue;
+        };
+        let Some(kept) = first.first().filter(|kept| kept.source != *source) else {
+            continue;
+        };
+        drop(gone.insert((*source).to_owned(), kept.source.clone()));
+        let pairs = jobs.iter().zip(first);
+        renamed.extend(pairs.map(|(job, kept)| (job.name.clone(), kept.name.clone())));
+    }
+    found.jobs.retain(|job| !gone.contains_key(&job.source));
+    let renew = |needs: &mut Vec<String>| {
+        for need in needs {
+            if let Some(kept) = gone.get(need) {
+                need.clone_from(kept);
+            }
+        }
+    };
+    found.jobs.iter_mut().for_each(|job| renew(&mut job.needs));
+    found.waits.values_mut().for_each(renew);
+    found.calls.iter_mut().for_each(|(_, made)| renew(made));
+    found.gives.retain(|source| !gone.contains_key(source));
+    for (name, kept) in &renamed {
+        if name == kept {
+            continue;
+        }
+        for jobs in found
+            .versions
+            .values_mut()
+            .chain(found.computed.values_mut())
+        {
+            _ = jobs.remove(name);
+        }
+        found.downloads.retain(|(job, _)| job != name);
+        let all = found.notes.clone();
+        found.notes.retain(|note| {
+            let rest = note.strip_prefix(name.as_str());
+            rest.is_none_or(|rest| !all.contains(&format!("{kept}{rest}")))
+        });
+    }
+    !gone.is_empty()
+}
+
+fn once_each(found: &mut Found) {
+    while merge_twins(found) {}
+    let defined = &found.defined;
+    let rank = |index: usize, job: &str| (job.len(), index);
+    let is_told_by = |one: (usize, &LeftOut), other: (usize, &LeftOut)| {
+        let places = |item: &LeftOut| defined.get(&item.job);
+        other.1.what == one.1.what
+            && other.1.why == one.1.why
+            && rank(other.0, &other.1.job) < rank(one.0, &one.1.job)
+            && places(one.1)
+                .zip(places(other.1))
+                .is_some_and(|(one, other)| !one.is_disjoint(other))
+    };
+    let told: Vec<bool> = found
+        .left_out
+        .iter()
+        .enumerate()
+        .map(|one| {
+            let mut others = found.left_out.iter().enumerate();
+            others.any(|other| is_told_by(one, other))
+        })
+        .collect();
+    let mut told = told.into_iter();
+    found.left_out.retain(|_| told.next() != Some(true));
+}
+
 fn repository(root: &Path) -> Option<String> {
     let url = crate::hooks::git::config(root, "remote.origin.url")?;
     crate::ci::repository_of(&url).map(|(_, name)| name)
@@ -204,6 +291,7 @@ fn not_ci(workflow: &Yaml) -> Option<String> {
 
 struct Reader<'a> {
     root: &'a Root,
+    origin: String,
     file: String,
     workflow: &'a Yaml,
     repository: Option<String>,
@@ -412,6 +500,8 @@ impl Reader<'_> {
 
     fn job(&mut self, id: &str, job: &Yaml) -> Result<()> {
         let shown = format!("{}{id}", self.prefix);
+        let defined = self.found.defined.entry(shown.clone()).or_default();
+        _ = defined.insert(format!("{}#{id}", self.origin));
         if let Some(why) = Self::refuse_job(id, job) {
             self.found.leave_out(&shown, "", why);
             return Ok(());
@@ -593,6 +683,7 @@ impl Reader<'_> {
         for ((_, mut candidate), suffix) in kept.into_iter().zip(suffixes) {
             candidate.name = slug(&format!("{shown}-{suffix}"));
             candidate.source = format!("{}#{}{id}", self.file, self.prefix);
+            candidate.defined = format!("{}#{id}", self.origin);
             candidate.needs.clone_from(&needs);
             if home != System::Linux && candidate.outside.is_none() {
                 candidate.outside = Some(format!("needs {}", home.name()));
@@ -1126,6 +1217,7 @@ impl Reader<'_> {
         let inputs = given(call, job.get("with"), &self.scope());
         let mut reader = Reader {
             root: self.root,
+            origin: file.to_owned(),
             file: self.file.clone(),
             workflow: &workflow,
             repository: self.repository.clone(),

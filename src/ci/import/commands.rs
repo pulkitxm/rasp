@@ -283,8 +283,33 @@ fn files_of(command: &Command) -> usize {
     words.filter(|word| !word.starts_with('-')).count()
 }
 
+fn only_tells_the_runner(line: &str) -> bool {
+    const FILES: &[&str] = &[
+        "GITHUB_ENV",
+        "GITHUB_OUTPUT",
+        "GITHUB_PATH",
+        "GITHUB_STEP_SUMMARY",
+    ];
+    let Some((before, target)) = line.rsplit_once(">>") else {
+        return false;
+    };
+    let target = target.trim().trim_matches('"').trim_start_matches('$');
+    let target = target.trim_start_matches('{').trim_end_matches('}');
+    FILES.contains(&target) && before.trim_start().starts_with("echo ")
+}
+
+fn without_words_to_the_runner(script: &str) -> String {
+    let rest: Vec<&str> = script
+        .lines()
+        .filter(|line| !only_tells_the_runner(line))
+        .collect();
+    rest.join("\n")
+}
+
 pub(super) fn only_prepares(script: &str) -> bool {
-    commands(script).iter().all(prepares)
+    commands(&without_words_to_the_runner(script))
+        .iter()
+        .all(prepares)
 }
 
 pub(super) fn only_prepares_or_downloads(script: &str) -> bool {
@@ -301,7 +326,7 @@ pub(super) fn only_prepares_or_downloads(script: &str) -> bool {
                 .chain(command.writes.iter().map(String::as_str))
                 .any(|file| !file.starts_with("/dev/") && file != "-")
     };
-    commands(script)
+    commands(&without_words_to_the_runner(script))
         .iter()
         .all(|command| prepares(command) || downloads(command))
 }
