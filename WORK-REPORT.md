@@ -1,6 +1,4 @@
-State: in progress (13:46), numbers marked with @@ follow.
-
-# Check of the JavaScript and TypeScript rules copied from Biome, and of the comment rules
+State: in progress (13:48), numbers marked with @@ follow.
 
 Branch `js-rules-check`, on top of 5a9b02bf (`one-settings-file-and-more-rules`).
 Checked: the 35 rules `biome/<name>` that are new there, `no-comments`, `todo-comments`,
@@ -135,13 +133,34 @@ examples on purpose, `OTHER_THAN_BIOME` in the test lists the three places.
 
 ## Measurements
 
-@@BENCH@@
+`scripts/bench.py count`, built as in the job "No command gets slower": no command needs more
+than 0.6% more instructions than the base. `lint cold` -2.7%, `lint` -0.2%, `lint one` +0.6%,
+`long line` +0.2%, all others between -0.2% and +0.0%. The program is 44,872 bytes larger.
+
+(With counted characters in the columns, see "Still open", `long line` needed 10.1% more. That
+is one more reason why that change was taken out.)
 
 A file of 336 KB with 488 findings took 7.4 s with `--fix` before and takes 5.9 s now.
 
 ## Tests that ran
 
-@@TESTS@@
+- `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings` and
+  `cargo check --all-targets --target x86_64-pc-windows-msvc`: clean. For the last one the C
+  compiler was replaced by one that writes empty files, as `scripts/clippy-elsewhere.py` does.
+- `tests/lint_biome_rules.rs`: 44 tests, 34 of them new.
+- `cargo test --workspace --no-fail-fast`, in shares that ran side by side: 912 test programs,
+  10,351 tests passed. 20 programs failed in that run: 16 compare with Knip, Vulture, ripgrep,
+  ruff, oxlint or a certain Prettier that were not installed, the daemon tests missed a
+  folder that had been removed by hand, and `biome_examples`, `lint_positions` and
+  `lint_json_labels` showed two changes that went too far. Both were taken back.
+- After that, with these tools installed: the 20 programs and all others about linting,
+  JavaScript, comments, ignored files and reports again, 166 programs, 1,456 tests, 0 failed.
+  The unit tests of `rasp` and of the 21 crates that test themselves: 2,384 tests, 0 failed.
+- As a user that is not root, on a copy: `honest_files` (30 passed) and the 45 other test
+  programs that take a permission away. All passed but one test of `rust_unchecked`,
+  `rustup_installs_no_toolchain_unless_asked`: it was built with the path of a compiler in the
+  home of root, which that user cannot open.
+- Not run: macOS and Windows, and the tests that are marked as ignored.
 
 ## Decisions
 
