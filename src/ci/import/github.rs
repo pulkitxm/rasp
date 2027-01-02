@@ -266,6 +266,7 @@ struct Built {
     unchecked: Option<String>,
     lost: Lost,
     downloads: bool,
+    gives_without: Option<String>,
 }
 
 #[derive(Clone, Copy)]
@@ -689,6 +690,7 @@ impl Reader<'_> {
             outputs: built.outputs,
             uncached: built.loses_outputs,
             downloads: built.downloads,
+            gives_without: built.gives_without,
             toolchain: built.toolchain,
             outside: built.unchecked,
             ..Job::default()
@@ -889,6 +891,7 @@ impl Reader<'_> {
                 }
             }
             built.loses_outputs |= loses;
+            built.gives_without = built.gives_without.take().or_else(|| built.lost.build());
         }
         if uses.starts_with("actions/cache/restore@")
             && with("fail-on-cache-miss").is_some_and(|value| value == "true")

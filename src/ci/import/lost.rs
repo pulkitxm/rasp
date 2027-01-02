@@ -453,6 +453,12 @@ impl Lost {
         }
     }
 
+    pub(super) fn build(&self) -> Option<String> {
+        let mut scripts = self.scripts.iter().rev();
+        let script = scripts.find(|script| script.kind == Kind::Builds)?;
+        Some(script.label.clone())
+    }
+
     pub(super) fn needed_by(&self, step: &Step, root: &Path) -> Option<String> {
         let mut folders = self.folders.iter();
         if let Some((label, folder)) = folders.find(|(_, folder)| uses_folder(step, folder)) {
