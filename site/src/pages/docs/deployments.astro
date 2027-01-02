@@ -137,7 +137,13 @@ check = { url = "https://shop.example/", text = "Welcome to the shop" }`}</code>
       for the <code>cloudflare-workers</code> recipe,{" "}
       <code>wrangler rollback</code> to the version of the last good release;
     </li>
-    <li>the last good commit, deployed again from a clean checkout of it.</li>
+    <li>
+      the last good commit, deployed again from a clean checkout of it, with the{" "}
+      <code>rasp.toml</code> of that commit. The checkout has no{" "}
+      <code>node_modules</code>, so <code>before</code> needs a task that
+      installs, as in <a href="#complete">the example below</a>.{" "}
+      <code>rasp deploy --dry-run</code> says so when it is missing.
+    </li>
   </ul>
   <p>
     The check runs after that, too. <code>rasp deploy --if-new</code> does not
@@ -507,7 +513,7 @@ needs_env = ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"]`}</code></pre>
   <p>
     <code>run</code> takes any command. Copy one of these and change the names.
     Where there is no <code>rollback</code>, going back deploys the last good
-    commit again.
+    commit again, so <code>before</code> needs a task that installs what it uses.
   </p>
   <h3>Vercel</h3>
   <pre><code>{`[deploy.site]

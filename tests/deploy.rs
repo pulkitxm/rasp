@@ -303,6 +303,46 @@ needs_env = "TOKEN"
 }
 
 #[test]
+fn going_back_without_a_task_that_installs_is_told_before_and_after() {
+    let config = |before: &str| {
+        format!(
+            r#"
+[tasks.install]
+run = "npm ci"
+setup = true
+
+[deploy.site]
+{before}run = "npm exec --no -- uploader && test -d node_modules"
+"#
+        )
+    };
+    let hint = "without node_modules, so add a task to `before` that installs them";
+    let project = Project::new(&config(""));
+    project.program("npm", "echo \"npm $*\" >> \"$LOG\"");
+    let said = project.passes(&["deploy", "--dry-run"]);
+    assert!(!said.contains(hint), "nothing is installed here: {said}");
+    project.write("node_modules/uploader/package.json", "{}");
+    let said = project.passes(&["deploy", "--dry-run"]);
+    assert!(said.contains(hint), "{said}");
+    drop(project.passes(&["deploy"]));
+    drop(project.commit("Second"));
+    drop(project.passes(&["deploy"]));
+    let said = project.fails(&["deploy", "--rollback"], 1);
+    assert!(
+        said.contains("the clean checkout has no node_modules"),
+        "{said}"
+    );
+    assert!(
+        said.contains("undo the bad commits with `git revert`"),
+        "{said}"
+    );
+    project.write("rasp.toml", &config("before = \"install\"\n"));
+    drop(project.commit("Install"));
+    let said = project.passes(&["deploy", "--dry-run"]);
+    assert!(!said.contains(hint), "{said}");
+}
+
+#[test]
 fn a_plan_keeps_a_command_of_several_lines_together() {
     let project = Project::new("[deploy.site]\nrun = '''\nset -e\necho one\n'''\n");
     let said = project.passes(&["deploy", "--dry-run"]);

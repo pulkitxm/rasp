@@ -16,6 +16,8 @@ use crate::style::{visible, visible_lines};
 const LONGEST_FETCH: Duration = Duration::from_secs(120);
 const LOOK_EVERY: Duration = Duration::from_millis(50);
 
+pub(super) const INSTALLED: &str = "node_modules";
+
 struct Checkout<'a> {
     repo: &'a Repo,
     folder: PathBuf,
@@ -145,6 +147,20 @@ pub(super) fn deploy_a_checkout(
         .current_dir(&folder);
     let status = wait(command, None)?;
     let code = status.and_then(|status| status.code()).unwrap_or(1);
+    let has = |place: &Path| place.join(INSTALLED).is_dir();
+    if code != 0 && has(&loaded.root) && !has(&folder) {
+        let now = if more.iter().any(|argument| argument == "--instead-of") {
+            format!(
+                "; to go back now, undo the bad commits with `git revert` and run `rasp deploy {name}`"
+            )
+        } else {
+            String::new()
+        };
+        writeln!(
+            pipeline::stdout(),
+            "the clean checkout has no {INSTALLED}, and no task in `before` installs them; add one{now}"
+        )?;
+    }
     Ok(ExitCode::from(u8::try_from(code).unwrap_or(1)))
 }
 

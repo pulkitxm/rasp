@@ -673,9 +673,15 @@ fn deploy(
     state.end(ending, reason.clone());
     target.book.write(&state)?;
     let reached = state.last.as_ref().map_or(Stage::Before, |last| last.stage);
+    let is_on_the_way_back = args.instead_of.is_some() && reached == Stage::Before;
+    let advised = if is_on_the_way_back {
+        Stage::Rollback
+    } else {
+        reached
+    };
     let advice = reason
         .as_ref()
-        .map_or_else(String::new, |_| advice(target, &state, reached));
+        .map_or_else(String::new, |_| advice(target, &state, advised));
     Ok(Some(Report {
         name: name.to_owned(),
         run,
