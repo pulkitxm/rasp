@@ -1,5 +1,5 @@
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
@@ -190,5 +190,38 @@ fn a_string_about_something_else_does_not_count() {
     for text in ["X = \"shop.c.f\"\n", "X = \"f\"\n", "X = \"shop.b.g\"\n"] {
         let b = ("shop/b.py", "from shop.a import f\n\nx = 1\n");
         is_removed(&[b, ("c.py", text)], "\nx = 1\n");
+    }
+}
+
+#[test]
+fn a_file_from_standard_input_keeps_it_too() {
+    let source = "from a import f\nfrom a import g\n";
+    let dir = project(&[("b.py", source), ("c.py", "from b import f\n\nf()\n")]);
+    for (name, args, expected) in [
+        ("b.py", &["--fix"][..], "from a import f\n"),
+        ("new.py", &["--fix"], ""),
+        ("b.py", &["--fix", "--output-format", "concise"], ""),
+        (
+            "b.py",
+            &["--diff"],
+            "--- b.py\n+++ b.py\n@@ -1,2 +1 @@\n from a import f\n-from a import g\n",
+        ),
+    ] {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "--select", "F401", "--stdin-filename", name, "-"])
+            .args(args)
+            .current_dir(dir.path())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        std::io::Write::write_all(&mut stdin, source.as_bytes()).unwrap();
+        drop(stdin);
+        let output = child.wait_with_output().unwrap();
+        let fixed = String::from_utf8_lossy(&output.stdout);
+        let fixed = fixed.replace("\n\n", "\n");
+        assert_eq!(fixed, expected, "{name} {args:?}");
     }
 }
