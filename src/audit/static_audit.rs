@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
@@ -9,6 +10,7 @@ use scraper::{ElementRef, Html};
 use super::config::{Bytes, StaticConfig};
 use super::fix::page::{in_svg, is_always_on, runs_as_script};
 use super::markup;
+use super::pages::PathGlobs;
 use super::serve::below;
 use crate::diagnostic::{Diagnostic, Severity};
 
@@ -470,16 +472,43 @@ pub(crate) fn excludes(config: &StaticConfig) -> Result<GlobSet> {
     Ok(builder.build()?)
 }
 
+pub(crate) enum Chosen {
+    All,
+    Files(BTreeSet<PathBuf>),
+    Matching {
+        include: Option<PathGlobs>,
+        exclude: PathGlobs,
+    },
+}
+
+impl Chosen {
+    fn holds(&self, path: &Path, relative: &Path) -> bool {
+        match self {
+            Self::All => true,
+            Self::Files(files) => files.contains(path),
+            Self::Matching { include, exclude } => {
+                let is_page = is_html(path);
+                let address = super::pages::display_path(&shown(relative, Path::new("")));
+                !exclude.matches_file(&address)
+                    && include
+                        .as_ref()
+                        .is_none_or(|include| is_page && include.matches_file(&address))
+            }
+        }
+    }
+}
+
 pub(crate) fn audit_dir(
     site: &Path,
     mount: &str,
     display_root: &Path,
     config: &StaticConfig,
+    chosen: &Chosen,
 ) -> Result<(usize, Vec<Diagnostic>, Vec<String>)> {
     let skip = excludes(config)?;
     let is_wanted = |path: &Path| {
         path.strip_prefix(site)
-            .is_ok_and(|relative| !skip.is_match(relative))
+            .is_ok_and(|relative| !skip.is_match(relative) && chosen.holds(path, relative))
     };
     let mut walk = rasp_grep::ignore::WalkBuilder::new(site);
     _ = walk

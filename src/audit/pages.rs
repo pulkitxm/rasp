@@ -339,7 +339,10 @@ impl PathGlobs {
     }
 
     pub(crate) fn matches(&self, path: &str) -> bool {
-        let path = decoded(split_query(path).0);
+        self.matches_file(&decoded(split_query(path).0))
+    }
+
+    pub(crate) fn matches_file(&self, path: &str) -> bool {
         let path = path.trim_end_matches('/');
         self.set.is_match(if path.is_empty() { "/" } else { path })
     }

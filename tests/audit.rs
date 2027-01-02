@@ -567,3 +567,33 @@ fn a_page_or_a_folder_that_cannot_be_read_is_named() {
         );
     }
 }
+
+#[test]
+fn the_static_audit_reads_only_the_chosen_pages() {
+    let dir = project();
+    let broken = "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta name=\"viewport\" content=\"width=device-width\">\n<title>Home</title>\n</head>\n<body><img src=\"/logo.png\" width=\"10\" height=\"10\"></body>\n</html>\n";
+    site(dir.path());
+    write(dir.path(), "dist/docs/index.html", broken);
+    write(dir.path(), "dist/old page/index.html", broken);
+    for (args, pages) in [
+        (&[][..], &["docs", "old page"][..]),
+        (&["--page", "/"], &[]),
+        (&["--page", "/docs/"], &["docs"]),
+        (&["--exclude", "/docs/**"], &["old page"]),
+        (&["--exclude", "/old page"], &["docs"]),
+        (&["--include", "/docs/**"], &["docs"]),
+    ] {
+        let all = ["audit", "web", "dist", "--static-only", "--format", "json"];
+        let output = rasp(dir.path(), &[&all[..], args].concat(), &[]);
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let mut found: Vec<&str> = report["static"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|finding| finding["path"].as_str()?.split('/').nth(1))
+            .collect();
+        found.sort_unstable();
+        found.dedup();
+        assert_eq!(found, pages, "{args:?}: {report}");
+    }
+}
