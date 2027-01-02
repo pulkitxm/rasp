@@ -10,6 +10,8 @@ use serde_json::{Map, Value};
 
 use super::Excluded;
 use super::merge::Effective;
+use super::pack::Category;
+use super::score::Coverage;
 use crate::config::{Config, Tree};
 use crate::diagnostic::{Diagnostic, Severity};
 use crate::engine::Problem;
@@ -95,10 +97,19 @@ fn is_python_script(path: &Path) -> bool {
     crate::script::of_file(path) == Some(crate::script::ScriptKind::Python)
 }
 
+fn language_of(path: &Path) -> Option<&'static str> {
+    crate::lang::Lang::detect(&path.to_string_lossy())
+        .is_code()
+        .then(|| crate::loc::Lang::from_path(path))
+        .flatten()
+        .map(crate::loc::Lang::name)
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct Files {
     pub(crate) all: Vec<PathBuf>,
     pub(crate) python_scripts: Vec<PathBuf>,
+    pub(crate) only_text: BTreeMap<&'static str, usize>,
     python: Vec<PathBuf>,
     swift: Vec<PathBuf>,
     swift_is_off: bool,
@@ -145,7 +156,11 @@ impl Files {
                 }
                 Some("swift") => files.swift.push(path.clone()),
                 _ if crate::oxlint::is_lintable(path) => files.scripts += 1,
-                _ => {}
+                _ => {
+                    if let Some(language) = language_of(path) {
+                        *files.only_text.entry(language).or_default() += 1;
+                    }
+                }
             }
         }
         files.all = all;
@@ -208,6 +223,47 @@ impl Collected {
             Err(error) => self.engines.push(EngineRun::failed(name, &error)),
         }
     }
+}
+
+const ALL_OF_RUFF: &[&str] = &["S", "F", "PERF", "ERA", "D"];
+
+pub(crate) fn coverage(
+    effective: &Effective,
+    files: &Files,
+    engines: &[EngineRun],
+) -> BTreeMap<Category, Coverage> {
+    let mut found = BTreeMap::new();
+    if files.all.is_empty() {
+        return found;
+    }
+    let has_run = |name: &str| engines.iter().any(|one| one.name == name && one.ran);
+    let (oxlint, ruff, swiftlint) = (has_run("oxlint"), has_run("ruff"), has_run("swiftlint"));
+    let native = if oxlint || ruff || swiftlint {
+        Coverage::Code
+    } else {
+        Coverage::Text
+    };
+    for (rule, severity) in effective.levels() {
+        let covered = match rule.split_once('/') {
+            _ if severity == Severity::Off => Coverage::None,
+            _ if effective.native.contains_key(&rule) => native,
+            _ if effective.custom.iter().any(|custom| custom.id == rule) => Coverage::Code,
+            Some(("ruff", _)) => Coverage::code_if(ruff),
+            Some(("swiftlint", _)) => Coverage::code_if(swiftlint),
+            _ => Coverage::code_if(oxlint),
+        };
+        let categories = if rule == "ruff/ALL" {
+            let codes = ALL_OF_RUFF.iter().map(|code| format!("ruff/{code}"));
+            codes.map(|code| effective.category(&code)).collect()
+        } else {
+            vec![effective.category(&rule)]
+        };
+        for category in categories {
+            let known = found.entry(category).or_insert(Coverage::None);
+            *known = covered.max(*known);
+        }
+    }
+    found
 }
 
 pub(crate) fn run(

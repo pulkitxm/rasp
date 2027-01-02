@@ -4,8 +4,8 @@ rasp doctor  shop  98/100 Great
 
   Security           100  ■■■■■■■■■■  clean
   Correctness        100  ■■■■■■■■■■  clean
-  State and effects  100  ■■■■■■■■■■  clean
-  Accessibility      100  ■■■■■■■■■■  clean
+  State and effects    -              not checked
+  Accessibility        -              not checked
   Performance        100  ■■■■■■■■■■  clean
   Architecture        98  ■■■■■■■■■·  1 warning
   Maintainability    100  ■■■■■■■■■■  clean

@@ -13,10 +13,25 @@ pub(crate) struct Counted<'a> {
     pub(crate) severity: Severity,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Coverage {
+    None,
+    Text,
+    Code,
+}
+
+impl Coverage {
+    pub(crate) const fn code_if(has_run: bool) -> Self {
+        if has_run { Self::Code } else { Self::None }
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CategoryScore {
     pub(crate) score: u8,
+    pub(crate) coverage: Coverage,
     pub(crate) errors: usize,
     pub(crate) warnings: usize,
 }
@@ -107,6 +122,7 @@ pub(crate) fn score(findings: &[Counted<'_>], params: &ScoreParams, kloc: f64) -
                 category,
                 CategoryScore {
                     score,
+                    coverage: Coverage::Code,
                     errors: within().filter(|f| f.severity == Severity::Error).count(),
                     warnings: within().filter(|f| f.severity == Severity::Warn).count(),
                 },
@@ -119,6 +135,16 @@ pub(crate) fn score(findings: &[Counted<'_>], params: &ScoreParams, kloc: f64) -
         penalty: (total * 100.0).round() / 100.0,
         capped_by,
         categories,
+    }
+}
+
+impl Scored {
+    pub(crate) fn cover(&mut self, known: &BTreeMap<Category, Coverage>) {
+        for (category, score) in &mut self.categories {
+            if score.errors + score.warnings == 0 {
+                score.coverage = known.get(category).copied().unwrap_or(Coverage::None);
+            }
+        }
     }
 }
 
