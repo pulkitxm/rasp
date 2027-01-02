@@ -1150,7 +1150,12 @@ impl Cache {
         if is_busy {
             kept.push(LOCK);
         }
-        if has_marks || is_busy {
+        let turns = super::turn::folder(&self.dir);
+        let has_turns = super::turn::are_taken(&self.dir);
+        if has_turns {
+            kept.extend(turns.file_name().and_then(OsStr::to_str));
+        }
+        if has_marks || is_busy || has_turns {
             kept.push(".gitignore");
         }
         let removed = removal::contents(&self.dir, |path| {

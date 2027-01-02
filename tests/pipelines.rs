@@ -898,6 +898,58 @@ fn a_failed_store_never_brings_older_outputs_back() {
 }
 
 #[cfg(unix)]
+#[test]
+fn runs_of_one_task_at_the_same_time_take_turns_and_keep_whole_outputs() {
+    let whole = "input\n".repeat(30_000);
+    let dir = repo();
+    write(
+        dir.path(),
+        "rasp.toml",
+        "[tasks.build]\nrun = \"echo run >> log.txt; head -c 90000 in.txt > out.txt; sleep 0.2; tail -c +90001 in.txt >> out.txt\"\ninputs = [\"in.txt\"]\noutputs = [\"out.txt\"]\n\n[tasks.outer]\nrun = \"$RASP run build\"\ndeps = [\"build\"]\n\n[tasks.again]\nrun = \"test -n \\\"$SECOND\\\" && cp in.txt copy.txt || SECOND=1 $RASP run again\"\ninputs = [\"in.txt\"]\noutputs = [\"copy.txt\"]\n",
+    );
+    write(dir.path(), "in.txt", &whole);
+    let start = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(args)
+            .current_dir(dir.path())
+            .env("RASP", env!("CARGO_BIN_EXE_rasp"))
+            .env_remove("RASP_RUNNING")
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap()
+    };
+    let runs: Vec<_> = [
+        &["run", "build"][..],
+        &["run", "build"],
+        &["run", "outer"],
+        &["run", "again"],
+    ]
+    .into_iter()
+    .map(|args| {
+        let run = start(args);
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        run
+    })
+    .collect();
+    for run in runs {
+        let ended = run.wait_with_output().unwrap();
+        assert!(ended.status.success(), "{ended:?}");
+    }
+    assert_eq!(read(dir.path(), "log.txt"), "run\n");
+    for file in ["out.txt", "copy.txt"] {
+        assert!(read(dir.path(), file) == whole, "{file}");
+        std::fs::remove_file(dir.path().join(file)).unwrap();
+    }
+    for (task, file) in [("build", "out.txt"), ("again", "copy.txt")] {
+        let ended = start(&["run", task]).wait_with_output().unwrap();
+        let said = String::from_utf8_lossy(&ended.stdout);
+        assert!(said.contains("1 cached"), "{task}: {said}");
+        assert!(read(dir.path(), file) == whole, "{file}");
+    }
+}
+
+#[cfg(unix)]
 fn only_file(folder: &Path) -> std::path::PathBuf {
     let mut at = folder.to_path_buf();
     while at.is_dir() {
