@@ -55,6 +55,14 @@ const HERE: [&str; 15] = [
     "__dirname",
 ];
 
+const INSTALLED: [&str; 5] = [
+    "expoAutolinking",
+    "expoPluginsPath",
+    "flutterRoot",
+    "flutterSdkPath",
+    "reactNativeGradlePlugin",
+];
+
 const HELPERS: [&str; 18] = [
     "File",
     "File.dirname",
@@ -196,9 +204,14 @@ struct Known {
 impl Known {
     fn of(&self, name: &str) -> Option<String> {
         let name = name.trim_start_matches("this.");
-        HERE.contains(&name)
-            .then(|| ".".to_owned())
-            .or_else(|| self.values.get(name).cloned())
+        let first = name.split('.').next().unwrap_or(name);
+        if HERE.contains(&name) {
+            return Some(".".to_owned());
+        }
+        if INSTALLED.contains(&first) {
+            return Some("node_modules".to_owned());
+        }
+        self.values.get(name).cloned()
     }
 
     fn value(&self, pieces: &[Piece]) -> Value {
@@ -280,7 +293,11 @@ fn parts(tokens: &[Token], known: &Known) -> (Vec<Value>, bool) {
     let mut is_known = true;
     for (at, token) in tokens.iter().enumerate() {
         match token {
-            Token::Text(pieces) => found.push(known.value(pieces)),
+            Token::Text(pieces) => {
+                let value = known.value(pieces);
+                is_known &= whole_folders(&value).is_some();
+                found.push(value);
+            }
             Token::Name(name) => {
                 if let Some(text) = known.of(name) {
                     found.push(Value {
@@ -323,6 +340,16 @@ fn candidates(tokens: &[Token], known: &Known) -> (Vec<Vec<String>>, bool) {
         }
     }
     (all, is_known)
+}
+
+fn is_installed(token: &Token) -> bool {
+    let Token::Text(pieces) = token else {
+        return false;
+    };
+    pieces.iter().any(|piece| match piece {
+        Piece::Text(text) => text.contains("require.resolve") || text.contains("node_modules"),
+        Piece::Value(_) => false,
+    })
 }
 
 fn last_name(name: &str) -> &str {
@@ -395,14 +422,19 @@ pub(super) fn read(text: &str, language: Language, found: &mut Mentions) {
             continue;
         };
         let (groups, is_known) = candidates(value, &known);
-        let may_doubt = !is_known && is_in_a_call(&tokens, at, language.doubts);
-        found.one_of(groups, may_doubt);
+        let is_installed = value.iter().any(is_installed);
+        let may_doubt = !is_known && !is_installed && is_in_a_call(&tokens, at, language.doubts);
+        let is_of_the_top = matches!(
+            tokens.get(at),
+            Some(Token::Name(name)) if last_name(name) == "relativeToRoot"
+        );
+        found.one_of(groups, is_of_the_top, may_doubt);
     }
     for token in &tokens {
         if let Token::Text(pieces) = token
             && let Some(text) = whole_folders(&known.value(pieces))
         {
-            found.seen(&text);
+            found.seen_beside(&text);
         }
     }
 }

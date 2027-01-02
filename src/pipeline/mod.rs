@@ -366,7 +366,7 @@ impl Hashed {
             dir: place.dir.clone(),
             inputs: chosen.iter().chain(&place.others).cloned().collect(),
             outputs: node.spec.outputs.clone(),
-            takes_ignored: place.is_named,
+            takes_ignored: !place.is_a_guess,
         }
     }
 
@@ -429,6 +429,7 @@ impl Beyond {
             .chain(near)
             .map(|(read, content)| read.far(node, content, loaded, workspace))
             .collect();
+        let mut beyond = Vec::new();
         while !left.is_empty() {
             let mut wanted = Vec::new();
             for far in left {
@@ -450,8 +451,10 @@ impl Beyond {
                 .iter()
                 .map(|(wanted, content)| wanted.far(node, content, loaded, None))
                 .collect();
-            found.read.extend(read);
+            beyond.extend(read);
         }
+        beyond.sort_by_cached_key(|(read, _)| place_of(&loaded.root, &read.dir));
+        found.read.extend(beyond);
         if node.spec.inputs.is_some() || node.spec.run.is_none() {
             found.doubt = None;
         }
@@ -461,7 +464,8 @@ impl Beyond {
     fn hash_of_files(&self, root: &Path) -> Result<Option<String>> {
         let root = dunce::simplified(root);
         let named = |path: &PathBuf| (crate::workspaces::seen_from(root, path), path.clone());
-        let files: Vec<(String, PathBuf)> = self.files.iter().map(named).collect();
+        let mut files: Vec<(String, PathBuf)> = self.files.iter().map(named).collect();
+        files.sort();
         (!files.is_empty())
             .then(|| cache::hash_files(&files))
             .transpose()

@@ -2085,9 +2085,172 @@ const PLACES: &[Case] = &[
     },
 ];
 
+const ON_THE_WAY: &[Case] = &[
+    Case {
+        name: "gradle: installed tools of Flutter, React Native and Expo",
+        files: &[
+            (
+                "app/settings.gradle",
+                "pluginManagement {\n    def flutterSdkPath = {\n        def properties = new Properties()\n        return properties.getProperty(\"flutter.sdk\")\n    }()\n    includeBuild(\"$flutterSdkPath/packages/flutter_tools/gradle\")\n    def reactNativeGradlePlugin = new File(\n        providers.exec {\n            workingDir(rootDir)\n            commandLine(\"node\", \"--print\", \"require.resolve('@react-native/gradle-plugin/package.json')\")\n        }.standardOutput.asText.get().trim()\n    ).getParentFile().absolutePath\n    includeBuild(reactNativeGradlePlugin)\n}\nincludeBuild(expoAutolinking.reactNativeGradlePlugin)\n",
+            ),
+            (OTHER, "1\n"),
+        ],
+        keeps: &[OTHER],
+        ..APP
+    },
+    Case {
+        name: "gradle: a folder of an app that cannot be worked out",
+        files: &[
+            ("app/package.json", "{\"name\": \"app\"}\n"),
+            ("app/android/settings.gradle", "includeBuild(found())\n"),
+            (
+                "app/fixtures/a/Package.swift",
+                swift!("", ".package(path: found()),"),
+            ),
+            (OTHER, "1\n"),
+        ],
+        keeps: &[OTHER],
+        ..APP
+    },
+    Case {
+        name: "pip: -r in a far file",
+        files: &[
+            ("app/requirements.txt", "-r ../requirements/base.txt\n"),
+            ("requirements/base.txt", "-r common.txt\n"),
+            ("requirements/common.txt", "left==1\n"),
+            ("requirements/docs.txt", "right==1\n"),
+        ],
+        changes: &["requirements/common.txt"],
+        keeps: &["requirements/docs.txt"],
+        ..APP
+    },
+    Case {
+        name: "cmake: include in a far file",
+        files: &[
+            ("app/CMakeLists.txt", "include(../cmake/all.cmake)\n"),
+            (
+                "cmake/all.cmake",
+                "include(${CMAKE_CURRENT_LIST_DIR}/flags.cmake)\n",
+            ),
+            ("cmake/flags.cmake", "set(A 1)\n"),
+        ],
+        changes: &["cmake/flags.cmake"],
+        ..APP
+    },
+    Case {
+        name: "make: include in a far file",
+        files: &[
+            ("app/Makefile", "include ../make/all.mk\n"),
+            ("make/all.mk", "include rules.mk\n"),
+            ("make/rules.mk", "A = 1\n"),
+        ],
+        changes: &["make/rules.mk"],
+        ..APP
+    },
+    Case {
+        name: "gradle: apply from in a far file",
+        files: &[
+            ("app/build.gradle", "apply from: '../gradle/all.gradle'\n"),
+            ("gradle/all.gradle", "apply from: \"versions.gradle\"\n"),
+            ("gradle/versions.gradle", "ext.a = 1\n"),
+        ],
+        changes: &["gradle/versions.gradle"],
+        ..APP
+    },
+    Case {
+        name: "dotnet: Import in a far file",
+        files: &[
+            ("app/App.csproj", "<Project />\n"),
+            (
+                "Directory.Build.props",
+                "<Project>\n  <Import Project=\"Common.props\" />\n</Project>\n",
+            ),
+            ("Common.props", "<Project />\n"),
+        ],
+        changes: &["Common.props"],
+        ..APP
+    },
+    Case {
+        name: "xcode: a folder on one line",
+        files: &[
+            (
+                "app/App.xcodeproj/project.pbxproj",
+                "// !$*UTF8*$!\n{\n\tobjects = {\n\t\tA1 /* Shared */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Shared; path = ../Shared; sourceTree = SOURCE_ROOT; };\n\t};\n}\n",
+            ),
+            ("Shared/a.swift", "1\n"),
+        ],
+        changes: &["Shared/a.swift"],
+        ..APP
+    },
+    Case {
+        name: "xcode: a project of the workspace",
+        files: &[
+            (
+                "app/App.xcworkspace/contents.xcworkspacedata",
+                "<Workspace version = \"1.0\">\n   <FileRef\n      location = \"group:../Shared/Shared.xcodeproj\">\n   </FileRef>\n</Workspace>\n",
+            ),
+            ("Shared/Shared.xcodeproj/project.pbxproj", "{}\n"),
+            ("Shared/a.swift", "1\n"),
+        ],
+        changes: &["Shared/a.swift"],
+        ..APP
+    },
+    Case {
+        name: "tuist: relativeToRoot",
+        files: &[
+            (
+                "app/Project.swift",
+                "import ProjectDescription\n\nlet project = Project(name: \"App\", targets: [\n    .target(name: \"App\", dependencies: [.project(target: \"Core\", path: .relativeToRoot(\"Modules/Core\"))]),\n])\n",
+            ),
+            ("Modules/Core/a.swift", "1\n"),
+        ],
+        changes: &["Modules/Core/a.swift"],
+        ..APP
+    },
+    Case {
+        name: "maven: a list of versions that is imported",
+        files: &[
+            (
+                "app/pom.xml",
+                "<project>\n  <artifactId>app</artifactId>\n  <dependencyManagement>\n    <dependencies>\n      <dependency>\n        <artifactId>versions</artifactId>\n        <type>pom</type>\n        <scope>import</scope>\n      </dependency>\n      <dependency>\n        <artifactId>other</artifactId>\n      </dependency>\n    </dependencies>\n  </dependencyManagement>\n</project>\n",
+            ),
+            (
+                "pom.xml",
+                "<project>\n  <artifactId>top</artifactId>\n  <modules>\n    <module>app</module>\n    <module>versions</module>\n    <module>other</module>\n  </modules>\n</project>\n",
+            ),
+            (
+                "versions/pom.xml",
+                "<project>\n  <artifactId>versions</artifactId>\n</project>\n",
+            ),
+            (
+                "other/pom.xml",
+                "<project>\n  <artifactId>other</artifactId>\n</project>\n",
+            ),
+        ],
+        changes: &["versions/pom.xml"],
+        keeps: &["other/pom.xml"],
+        ..APP
+    },
+    Case {
+        name: "typescript: references of a file that is extended",
+        files: &[
+            ("app/tsconfig.json", "{\"extends\": \"../tsconfig.json\"}\n"),
+            (
+                "tsconfig.json",
+                "{\"files\": [], \"references\": [{\"path\": \"./app\"}, {\"path\": \"./other\"}]}\n",
+            ),
+            ("other/tsconfig.json", "{}\n"),
+            (OTHER, "1\n"),
+        ],
+        changes: &["tsconfig.json"],
+        keeps: &[OTHER],
+        ..APP
+    },
+];
+
 const ALL: &[&[Case]] = &[
     SWIFT, PATCHES, NPM, CARGO, GO, DART, GRADLE, MAVEN, RUBY, PHP, PYTHON, NET, CMAKE, TYPESCRIPT,
-    LINKS, MORE, PLACES,
+    LINKS, MORE, PLACES, ON_THE_WAY,
 ];
 
 fn text(bytes: &[u8]) -> String {
@@ -2503,4 +2666,120 @@ fn a_path_that_cannot_be_worked_out_runs_the_task_every_time_and_says_why() {
         assert!(!is_cached(&said, "test"), "{said}");
         assert!(said.contains("Package.swift"), "{said}");
     }
+}
+
+#[test]
+fn a_path_after_a_name_that_is_not_known_runs_the_task_every_time() {
+    for (path, text) in [
+        (
+            "app/Package.swift",
+            swift!(
+                "let packageDir = lookUp()",
+                r#".package(path: "\(packageDir)/../shared"),"#
+            ),
+        ),
+        (
+            "app/settings.gradle",
+            "def libs = findProperty('libs')\nincludeBuild(\"$libs/shared\")\n",
+        ),
+    ] {
+        let dir = project(&[
+            (path, text),
+            ("shared/a.txt", "1\n"),
+            (
+                "rasp.toml",
+                "[tasks.test]\nrun = \"git --version\"\ncache = true\ncwd = \"app\"\n",
+            ),
+        ]);
+        for _ in 0..2 {
+            let said = run(dir.path(), &["run", "test"]);
+            assert!(!is_cached(&said, "test"), "{said}");
+            assert!(said.contains("cannot be worked out"), "{said}");
+        }
+    }
+}
+
+#[test]
+fn a_workspace_without_git_counts_the_patches_at_its_top() {
+    let dir = tempfile::tempdir().unwrap();
+    for (path, text) in [
+        (
+            "rasp.toml",
+            "[tasks.test]\nrun = \"git --version\"\ncache = true\ncwd = \"packages/a\"\n",
+        ),
+        (
+            "package.json",
+            r#"{"name": "top", "workspaces": ["packages/*"], "pnpm": {"patchedDependencies": {"left@1.0.0": "patches/left.patch"}}}"#,
+        ),
+        (
+            "packages/a/package.json",
+            r#"{"name": "a", "dependencies": {"left": "1.0.0"}}"#,
+        ),
+        ("patches/left.patch", "1\n"),
+    ] {
+        let path = dir.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    assert!(!is_cached(&run(dir.path(), &["run", "test"]), "test"));
+    assert!(is_cached(&run(dir.path(), &["run", "test"]), "test"));
+    std::fs::write(dir.path().join("patches/left.patch"), "2\n").unwrap();
+    assert!(!is_cached(&run(dir.path(), &["run", "test"]), "test"));
+}
+
+#[test]
+fn the_key_is_the_same_in_another_checkout() {
+    let found: Vec<BTreeMap<String, String>> = ["a", "z/node_modules/m"]
+        .into_iter()
+        .map(|place| {
+            let dir = tempfile::tempdir().unwrap();
+            let top = dir.path().join(place);
+            for (path, text) in [
+                (
+                    "m/rasp.toml",
+                    "[tasks.test]\nrun = \"git --version\"\ncache = true\ncwd = \"app\"\n",
+                ),
+                (
+                    "m/app/package.json",
+                    r#"{"name": "app", "dependencies": {"b": "file:../b", "c": "file:../../c"}}"#,
+                ),
+                ("m/b/package.json", r#"{"name": "b"}"#),
+                ("c/package.json", r#"{"name": "c"}"#),
+            ] {
+                let path = top.join(path);
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(path, text).unwrap();
+            }
+            let root = top.join("m");
+            let first = keys(&root);
+            std::fs::write(top.join("c/index.js"), "1\n").unwrap();
+            let second = keys(&root);
+            assert_ne!(first, second, "{place}");
+            second
+        })
+        .collect();
+    assert_eq!(found.first(), found.last());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_pipe_among_the_sources_does_not_stop_rasp() {
+    let dir = project(&[
+        ("app/tsconfig.json", r#"{"extends": "../tsconfig.json"}"#),
+        (
+            "tsconfig.json",
+            r#"{"compilerOptions": {"baseUrl": ".", "paths": {"@shared/*": ["shared/*"]}}}"#,
+        ),
+        ("shared/a.ts", "1\n"),
+        (
+            "rasp.toml",
+            "[tasks.test]\nrun = \"git --version\"\ncache = true\ncwd = \"app\"\n",
+        ),
+    ]);
+    let made = Command::new("mkfifo")
+        .arg(dir.path().join("app/x.ts"))
+        .status();
+    assert!(made.unwrap().success());
+    let said = run(dir.path(), &["run", "test"]);
+    assert!(said.contains("1 passed"), "{said}");
 }
