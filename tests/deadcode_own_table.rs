@@ -242,11 +242,39 @@ fn a_glob_with_a_wildcard_reaches_a_project_further_down() {
             "ignore_issues = { \"packages/*/made/**\" = [\"files\"] }",
             &[],
         ),
+        ("ignore = [\"**/web/made/**\"]", &[]),
+        ("ignore = [\"packages/**/web/made/**\"]", &[]),
+        ("ignore = [\"packages/**/made/**\"]", &[]),
+        ("ignore = [\"**/api/made/**\"]", &["made/spare.ts"]),
         ("ignore = [\"packages/a*/made/**\"]", &["made/spare.ts"]),
     ] {
         shop.write("rasp.toml", &format!("[deadcode]\n{table}\n"));
         assert_eq!(shop.found("packages/web").0, left, "{table}");
     }
+}
+
+
+#[test]
+fn a_workspace_with_two_wildcards_is_found_from_its_parent() {
+    let shop = Project::new(&[
+        (
+            "packages/web/package.json",
+            "{\"name\":\"web\",\"main\":\"index.ts\",\"workspaces\":[\"plugins/*\"]}\n",
+        ),
+        ("packages/web/index.ts", "console.log(1);\n"),
+        (
+            "packages/web/plugins/a/package.json",
+            "{\"name\":\"a\",\"main\":\"index.ts\"}\n",
+        ),
+        ("packages/web/plugins/a/index.ts", "console.log(1);\n"),
+        ("packages/web/plugins/a/spare.ts", "console.log(2);\n"),
+        (
+            "rasp.toml",
+            "[deadcode.workspaces.\"packages/*/plugins/*\"]\nignore = [\"spare.ts\"]\n",
+        ),
+    ]);
+    std::fs::remove_file(shop.root.join("package.json")).unwrap();
+    assert_eq!(shop.found("packages/web").0, Vec::<String>::new());
 }
 
 #[test]

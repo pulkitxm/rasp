@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
@@ -132,7 +132,7 @@ fn seen_from(whole: &KnipConfig, below: &str) -> KnipConfig {
     let moved = |patterns: &[String]| {
         patterns
             .iter()
-            .filter_map(|pattern| inside(pattern, below))
+            .flat_map(|pattern| inside(pattern, below))
             .collect::<Vec<_>>()
     };
     let chosen = |patterns: Option<&Vec<String>>| {
@@ -149,44 +149,48 @@ fn seen_from(whole: &KnipConfig, below: &str) -> KnipConfig {
         workspaces: whole
             .workspaces
             .iter()
-            .filter_map(|(pattern, scope)| {
-                let rest = pattern.strip_prefix(below)?.strip_prefix('/')?;
-                Some((rest.to_owned(), scope.clone()))
+            .flat_map(|(pattern, scope)| {
+                let rests = inside(pattern, below).into_iter();
+                rests.map(|rest| (rest, scope.clone()))
             })
             .collect(),
         ignore_workspaces: moved(&whole.ignore_workspaces),
         ignore_issues: whole
             .ignore_issues
             .iter()
-            .filter_map(|(file, kinds)| Some((inside(file, below)?, kinds.clone())))
+            .flat_map(|(file, kinds)| {
+                let rests = inside(file, below).into_iter();
+                rests.map(|rest| (rest, kinds.clone()))
+            })
             .collect(),
         ..whole.clone()
     }
 }
 
-fn inside(pattern: &str, below: &str) -> Option<String> {
+fn inside(pattern: &str, below: &str) -> Vec<String> {
     let (not, glob) = pattern
         .strip_prefix('!')
         .map_or(("", pattern), |glob| ("!", glob));
-    let glob = glob.trim_start_matches("./");
-    if glob.starts_with("**") {
-        return Some(pattern.to_owned());
+    let folders: Vec<&str> = below.split('/').collect();
+    let mut found = BTreeSet::new();
+    rests(glob.trim_start_matches("./"), &folders, &mut found);
+    found.iter().map(|rest| format!("{not}{rest}")).collect()
+}
+
+fn rests(glob: &str, folders: &[&str], found: &mut BTreeSet<String>) {
+    let Some((folder, deeper)) = folders.split_first().filter(|_| glob != "**") else {
+        found.extend([glob.to_owned()]);
+        return;
+    };
+    let Some((first, further)) = glob.split_once('/') else {
+        return;
+    };
+    if first == "**" {
+        rests(further, folders, found);
+        rests(glob, deeper, found);
+    } else if crate::deadcode::glob::compile(first).is_some_and(|first| first.is_match(folder)) {
+        rests(further, deeper, found);
     }
-    let mut rest = glob;
-    for folder in below.split('/') {
-        if rest == "**" {
-            break;
-        }
-        let (first, further) = rest.split_once('/')?;
-        if first == "**" {
-            break;
-        }
-        if !crate::deadcode::glob::compile(first)?.is_match(folder) {
-            return None;
-        }
-        rest = further;
-    }
-    Some(format!("{not}{rest}"))
 }
 
 const fn level_name(level: Severity) -> &'static str {
