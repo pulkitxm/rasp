@@ -292,3 +292,21 @@ fn a_script_of_data_hides_no_script_after_it() {
     let repo = Repo::new(&[("rasp.toml", &config), ("page.html", page)]);
     assert_eq!(repo.places(), ["no-debugger 3:3"]);
 }
+
+#[test]
+fn a_page_uses_its_names_in_handlers_and_in_scripts_that_are_not_checked() {
+    let rules = "no-undef = \"error\"\nno-unused-vars = \"error\"\n";
+    let page = "<script>\n  function pay() {}\n  function leave() {}\n  function shut() {}\n  function left() {}\n  const price = 1;\n</script>\n<button onclick=\"pay(price)\" title=\"left\" “=left>Pay</button>\n<a HREF='javascript:leave()'>Leave</a>\n<body onload = shut()>\n";
+    let template = "<script>\n  var shop = {{ shop }};\n  size = 1;\n  shop.cup = till;\n</script>\n<script>\n  shop.name = size;\n  cup;\n  function till() {}\n  function tea() {}\n</script>\n";
+    let repo = Repo::new(&[
+        ("rasp.toml", &config(ON, rules)),
+        ("page.html", page),
+        ("template.html", template),
+    ]);
+    let expected = [
+        "no-undef 8:3",
+        "no-unused-vars 10:12",
+        "no-unused-vars 5:12",
+    ];
+    assert_eq!(repo.places(), expected);
+}
