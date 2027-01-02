@@ -19,7 +19,8 @@ pub fn fingerprint_without_layout_of_texts(root: Option<Node<'_>>) -> u64 {
 #[must_use]
 pub fn fingerprint_of_comments(comments: &[Comment<'_>]) -> u64 {
     let texts = comments.iter().filter_map(|comment| {
-        let text = comment.text().trim_start_matches('#');
+        let is_before_the_text = |letter: char| letter == '#' || letter.is_whitespace();
+        let text = comment.text().trim_start_matches(is_before_the_text);
         let mut words = text.split_whitespace().peekable();
         let _ = words.peek()?;
         let mut hasher = DefaultHasher::new();
@@ -225,6 +226,8 @@ mod tests {
         assert_ne!(before, comments("# a b\nc\n"));
         assert_ne!(before, comments("# a b\nc # e\n"));
         assert_ne!(before, comments("# a b\nc # d\n# d\n"));
+        assert_eq!(comments("##a\n"), comments("# #a\n"));
+        assert_eq!(comments("### #a\n###\n"), comments("# # a\n"));
     }
 
     #[test]
