@@ -1743,6 +1743,35 @@ fn a_tool_refuses_an_argument_it_does_not_know() {
 }
 
 #[test]
+fn a_list_of_no_paths_never_stands_for_the_whole_project() {
+    let dir = git_repo();
+    let untidy = "{\"a\":1}  \n\n\n";
+    std::fs::write(dir.path().join("a.json"), untidy).unwrap();
+    for (paths, says) in [
+        (json!([]), "`paths` is empty"),
+        (json!([""]), "an entry in `paths` is empty"),
+        (json!(["*.json"]), "globs are not read here"),
+        (json!(["b.json"]), "relative to the project root"),
+    ] {
+        for name in ["check", "fix", "lint", "format", "spell", "deadcode"] {
+            let reply = call_tool(dir.path(), name, &json!({ "paths": paths }));
+            assert_eq!(reply["isError"], true, "{name} {paths}: {reply}");
+            let told = reply["content"][0]["text"].as_str().unwrap();
+            assert!(told.contains(says), "{name} {paths}: {told}");
+        }
+    }
+    let text = std::fs::read_to_string(dir.path().join("a.json")).unwrap();
+    assert_eq!(text, untidy);
+}
+
+#[test]
+fn a_tool_takes_null_for_no_arguments() {
+    let dir = git_repo();
+    let reply = call_tool(dir.path(), "tasks", &Value::Null);
+    assert_eq!(reply["isError"], false, "{reply}");
+}
+
+#[test]
 fn a_prompt_refuses_an_argument_it_does_not_know() {
     let dir = git_repo();
     let mut replies = talk(
