@@ -463,8 +463,10 @@ fn builtin(step: Step, node: &Node, ctx: &Context<'_>, notes: Notes<'_>) -> Resu
                 let name = arg.split('=').next().unwrap_or(arg);
                 ["--diff", "--output-format"].contains(&name)
             });
+            let checks_already = node.spec.args.iter().any(|arg| arg == "--check");
             _ = command
-                .args(["fmt", "--check"])
+                .arg("fmt")
+                .args((!checks_already).then_some("--check"))
                 .args((!shows_its_own).then_some("--output-format=concise"))
                 .args(affected.iter())
                 .args(&node.spec.args);
