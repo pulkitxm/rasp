@@ -100,10 +100,10 @@ fi
 
 tar -xJf "$tmp/$asset" -C "$tmp" rasp ||
   fail "could not unpack $asset; if tar found no xz above, install xz (xz-utils on Debian and Ubuntu) and try again"
-mkdir -p "$dir"
+mkdir -p "$dir" || fail "could not create $dir, so nothing was installed"
 dir="$(cd "$dir" && pwd)"
 new="$dir/.rasp.$$"
-install -m 755 "$tmp/rasp" "$new"
+install -m 755 "$tmp/rasp" "$new" || fail "could not write to $dir, so nothing was installed"
 version="$("$new" --version 2>/dev/null)" || fail "the downloaded rasp does not run in $dir, so nothing was installed"
 mv -f "$new" "$dir/rasp"
 say "Installed ${version} to $(tilde "$dir")/rasp"
