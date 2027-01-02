@@ -131,7 +131,9 @@ impl Loader<'_> {
                 };
             }
         };
-        if let Some(at) = self.loaded.iter().position(|loaded| loaded.name == found) {
+        let mut known = self.loaded.iter().skip(1);
+        if let Some(at) = known.position(|loaded| loaded.name == found) {
+            let at = at + 1;
             return if self.open.contains(&at) {
                 Target::Loops(found)
             } else {
@@ -308,7 +310,7 @@ impl<'a> Script<'a> {
 #[cfg(test)]
 mod tests {
     use super::Target;
-    use crate::testing::{Folder, with_files};
+    use crate::testing::{Folder, places_with, with_files};
 
     fn is_followed(text: &'static str) -> bool {
         let files = Folder(Box::leak(Box::new([("a", text)])));
@@ -364,5 +366,18 @@ mod tests {
         ] {
             assert!(!is_followed(text), "{text}");
         }
+    }
+
+    #[test]
+    fn a_script_that_is_read_by_what_it_reads_is_followed_once() {
+        let files = Folder(&[
+            ("main.sh", "x=1\n. b.sh"),
+            ("b.sh", "y=2\n. main.sh"),
+            ("c.sh", ". c.sh"),
+        ]);
+        let text = "x=1\n. b.sh";
+        assert_eq!(places_with(2034, "bash", text, &files), [""; 0]);
+        let text = "x=1\n. c.sh";
+        assert_eq!(places_with(2034, "bash", text, &files), ["1:1-1:2"]);
     }
 }
