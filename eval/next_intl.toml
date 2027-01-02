@@ -1,0 +1,322 @@
+[[reason]]
+projects = ["compose-yogi"]
+fields = ["headers"]
+change = '[^:]+: (\[\]|\["link on a redirect: ([^"\\]|\\.)*"(, "link on a redirect: ([^"\\]|\\.)*")*\]) -> (\[\]|\["set-cookie: NEXT_LOCALE=\w+; Path=/; SameSite=lax"\])'
+why = "next-intl 4 does the same: no alternate links on a redirect, and the cookie is set with detection off; the project uses next-intl 3"
+
+[[reason]]
+projects = ["resume-builder"]
+fields = ["headers"]
+change = '[^:]+: \["(link on a redirect|set-cookie): ([^"\\]|\\.)*"(, "(link on a redirect|set-cookie): ([^"\\]|\\.)*")*\] -> \[\]'
+why = "next-intl 4 does the same: no alternate links on a redirect, and no cookie when the browser already asks for this language; the project uses next-intl 3"
+
+[[reason]]
+projects = ["stickerly"]
+fields = ["shown text"]
+change = '[^:]+: \["\d\d"\] -> \["\d\d"\]'
+why = "a countdown shows the seconds that are left"
+
+[[reason]]
+fields = ["status"]
+change = '[^:]+: 500 -> 404'
+why = "An address whose unknown language looks like the name of a file was answered with the error 500 and is not found (404) now"
+
+[[refusal]]
+project = "example-app-router"
+line = "the `messages` of a provider in a client component"
+why = "A test picks a part of the texts and gives it to the provider, and that file would no longer build."
+
+[[refusal]]
+project = "cipher-mesh"
+line = "the `messages` of a provider in a client component"
+why = "A helper of its tests gives the provider texts of its own, and that file would no longer build."
+
+[[refusal]]
+project = "lithos"
+line = "the `messages` of a provider in a client component"
+why = "Three stories of Storybook give the provider texts of their own, and those files would no longer build."
+
+[[refusal]]
+project = "stickerly"
+line = "update-footer.js:5 this file cannot be parsed"
+why = "One of its scripts is not valid JavaScript, so rasp cannot move next-intl out of it. With --force every page is the same, apart from a countdown."
+
+[[refusal]]
+project = "compose-yogi"
+line = "next-intl 3 sends each visitor a language cookie"
+why = "It uses next-intl 3, which sends other headers than version 4 and rasp. With --force every page is the same, and only the language cookie and the links in the header of a redirect differ."
+
+[[refusal]]
+project = "resume-builder"
+line = "next-intl 3 sends each visitor a language cookie"
+why = "It uses next-intl 3, which sends other headers than version 4 and rasp. With --force every page is the same, and only the language cookie and the links in the header of a redirect differ."
+
+[[refusal]]
+project = "mown"
+line = "en has no translation of \\d+ texts"
+why = "One language lacks texts. next-intl shows their keys and rasp would show the source language, so the missing texts have to be added first."
+
+[[refusal]]
+project = "example-extracted"
+line = "`useExtracted` of next-intl has no counterpart"
+why = "The texts are written in the code with useExtracted, which rasp does not support."
+
+[[refusal]]
+project = "example-migration"
+line = "the Pages Router is not supported"
+why = "Some pages use the Pages Router, which rasp does not support."
+
+[[refusal]]
+project = "example-playground"
+line = "`domains` is not a plain value"
+why = "Its routing settings are worked out while the app is built, and rasp needs plain values."
+
+[[refusal]]
+project = "nodejs-org"
+line = "the texts lie outside of this folder"
+why = "Its texts are in another package of the monorepo, and rasp reads only the files of the app."
+
+[project.fixture]
+path = "tests/fixtures/next-intl-app"
+types = "src/next_intl_types.tsx"
+kind = "small shop of this repository"
+locales = ["en", "de"]
+pages = [
+  "/about",
+  "/cart",
+  "/de/about",
+  "/de/cart",
+  "/en/about",
+  "/DE",
+  "/fr/about",
+]
+
+[project.example-app-router]
+repo = "amannn/next-intl"
+commit = "c77af0fe980178c3a6644662b078b30b8532886a"
+license = "MIT"
+kind = "official example, translated pathnames"
+folder = "examples/example-app-router"
+alone = true
+locales = ["en", "de"]
+pages = ["/pathnames", "/de/pfadnamen"]
+
+[project.example-playground]
+repo = "amannn/next-intl"
+commit = "c77af0fe980178c3a6644662b078b30b8532886a"
+license = "MIT"
+kind = "official example, own prefixes and translated pathnames"
+folder = "examples/example-app-router-playground"
+alone = true
+install = "npm install --no-audit --no-fund --legacy-peer-deps"
+locales = ["en", "de", "es", "ja", "nl"]
+pages = ["/spain"]
+
+[project.example-cookie]
+repo = "amannn/next-intl"
+commit = "c77af0fe980178c3a6644662b078b30b8532886a"
+license = "MIT"
+kind = "official example, no language in the URL"
+folder = "examples/example-app-router-without-i18n-routing"
+alone = true
+prepare = ["npm install --no-save --no-audit --no-fund @types/node"]
+locales = ["en", "de"]
+cookie = "locale"
+
+[project.example-migration]
+repo = "amannn/next-intl"
+commit = "c77af0fe980178c3a6644662b078b30b8532886a"
+license = "MIT"
+kind = "official example, App Router and Pages Router together"
+folder = "examples/example-app-router-migration"
+alone = true
+prepare = ["npm install --no-save --no-audit --no-fund @types/node"]
+locales = ["en", "de"]
+
+[project.example-extracted]
+repo = "amannn/next-intl"
+commit = "c77af0fe980178c3a6644662b078b30b8532886a"
+license = "MIT"
+kind = "official example, extracted messages in PO files"
+folder = "examples/example-app-router-extracted"
+alone = true
+prepare = ["npm install --no-save --no-audit --no-fund @types/node"]
+locales = ["en", "de"]
+cookie = "locale"
+
+[project.nodejs-org]
+repo = "nodejs/nodejs.org"
+commit = "5a995877ff897ef4c69e76f483dd6836f86b7f37"
+license = "MIT"
+kind = "monorepo, many languages"
+locales = [
+  "en",
+  "es",
+  "fr",
+  "id",
+  "ja",
+  "ko",
+  "pt-br",
+  "pt",
+  "ro",
+  "ta",
+  "tr",
+  "uk",
+  "zh-cn",
+  "zh-tw",
+]
+folder = "apps/site"
+install = "pnpm install --frozen-lockfile --config.strict-dep-builds=false --config.runtime-on-fail=ignore"
+prepare = [
+  "cd ../../packages/rehype-shiki && node --run build",
+  "cd ../../packages/ui-components && node --run build",
+  "node --run build:blog-data",
+  "node --run build:search-data",
+]
+most-pages = 12
+online = true
+
+[project.next-js-boilerplate]
+repo = "ixartz/Next-js-Boilerplate"
+commit = "012eeac47c6847ba1fa3be57eb158395e5e1fcb3"
+license = "MIT"
+kind = "starter with sign-in and database, static pages with setRequestLocale"
+locales = ["en", "fr"]
+install = "npm install --no-audit --no-fund"
+start = "(npx pglite-server -m 100 --run 'npm run db:migrate' &) && sleep 15 && npx next start -p {port}"
+
+[project.localazy-nextjs]
+repo = "Gunkev/localazy-nextjs"
+commit = "adc53bc3f99cee5a0bfa31b6c59b93f9cc2bbb6f"
+license = "MIT"
+kind = "localization example"
+locales = ["en", "fr", "de", "ja"]
+install = "yarn install --frozen-lockfile"
+
+[project.banquee]
+repo = "Abo3baziz/banquee"
+commit = "635de1456df89cf243d3c5aa00dd8434082e3deb"
+license = "MIT"
+kind = "right to left, root params and cache components"
+locales = ["en", "de", "es", "ar"]
+install = "pnpm install --frozen-lockfile --config.strict-dep-builds=false --config.runtime-on-fail=ignore"
+env = { NEXT_PUBLIC_SITE_URL = "https://example.com" }
+
+[project.mown]
+repo = "Mr-Meshky/mown"
+commit = "2e1f5c1de3fef2112e7bd4e93eaa4bf73e25cb6e"
+license = "MIT"
+kind = "right to left, language in a cookie"
+locales = ["fa", "en"]
+install = "pnpm install --frozen-lockfile --config.strict-dep-builds=false --config.runtime-on-fail=ignore"
+cookie = "locale"
+
+[project.nowl]
+repo = "FernaandoJr/nowl"
+commit = "b1bf361e71d1a5256ca5e99e2da3f07ddc239e8a"
+license = "MIT"
+kind = "language in a cookie"
+locales = ["pt", "en"]
+install = "pnpm install --frozen-lockfile --config.strict-dep-builds=false --config.runtime-on-fail=ignore"
+cookie = "NEXT_LOCALE"
+
+[project.rezulens]
+repo = "Ayoub-EDAHLOULI/Rezulens-Frontend"
+commit = "12864ce22bb919d6b913a2de7bc03310b0eef76b"
+license = "MIT"
+kind = "six languages, right to left"
+locales = ["en", "fr", "es", "de", "zh", "ar"]
+install = "npm ci --no-audit --no-fund"
+
+[project.cipher-mesh]
+repo = "FelipeKreulich/cipher-mesh-frontend"
+commit = "47fe4c606e340414f74a571576eef9235862d1f7"
+license = "MIT"
+kind = "landing page"
+locales = ["en", "pt"]
+install = "npm ci --no-audit --no-fund"
+
+[project.lithos]
+repo = "JanSzewczyk/lithos"
+commit = "e8e60427be830580c488719a4d703db2ad11cbb9"
+license = "MIT"
+kind = "landing page, prefix only when needed"
+locales = ["pl", "en"]
+install = "npm ci --no-audit --no-fund"
+
+[project.fikaliako]
+repo = "HarenaFiantso/Fikaliako"
+commit = "5697514bb95a566d707f1a96e112f303e866b331"
+license = "MIT"
+kind = "monorepo, language in a cookie"
+locales = ["en", "fr", "mg"]
+folder = "apps/web"
+install = "pnpm install --frozen-lockfile --config.strict-dep-builds=false --config.runtime-on-fail=ignore --config.node-linker=hoisted"
+cookie = "NEXT_LOCALE"
+
+[project.monkeyui]
+repo = "MonkeyUI-dev/MonkeyUI-www"
+commit = "31dbb18048b3d454f75304dbee8217a7a4b219e6"
+license = "MIT"
+kind = "plain JavaScript"
+locales = ["en", "zh-CN"]
+install = "npm ci --no-audit --no-fund"
+
+[project.resume-builder]
+repo = "Anrsgrl/resume-builder"
+commit = "f5e7bdd353273207dea4a5b39eb0dde54a79b3d7"
+license = "MIT"
+kind = "plain JavaScript, next-intl 3 and Next 15"
+locales = ["en", "az", "tr", "ru", "cn"]
+install = "pnpm install --frozen-lockfile --config.strict-dep-builds=false --config.runtime-on-fail=ignore"
+
+[project.compose-yogi]
+repo = "AppsYogi-com/ComposeYogi"
+commit = "1f8ed8677a500883102d4776d1e571ca4ca0957e"
+license = "MIT"
+kind = "music app, next-intl 3 without detection"
+locales = ["en", "es"]
+install = "npm ci --no-audit --no-fund"
+build = "npm run build"
+
+[project.themes-template]
+repo = "nakamura196/nextjs-i18n-themes-ssr-template"
+commit = "b2d0fec1f689ad30cc055a24947732ce61d5ed91"
+license = "MIT"
+kind = "template below a basePath"
+locales = ["ja", "en"]
+base = "/shop"
+env = { NEXT_PUBLIC_BASE_PATH = "/shop" }
+install = "npm ci --no-audit --no-fund"
+
+[project.stickerly]
+repo = "irijabbutt/stickerly"
+commit = "5f6c7a2b7bc829e9d2cb63af28c57525c79409c3"
+license = "MIT"
+kind = "shop with trailingSlash, right to left, with products of our own in place of its database"
+locales = ["en", "ja", "ko", "ur", "zh"]
+install = "npm install --no-audit --no-fund"
+env = { NEXT_PUBLIC_SUPABASE_URL = "{service}" }
+answer = '''
+[{"id": "1", "slug": "happy-cat", "name": "Happy cat", "description": "Happy cat for your project", "price_usd": 4.5, "original_price_usd": 9, "category": "stickers", "image": "/products/cute-sticker-pack.svg", "images": [], "tags": ["fun"], "is_pack": false, "coming_soon": false, "gumroad_product_id": null, "gumroad_seller": null, "rating_value": 4.5, "review_count": 12, "translations": {"ja": {"name": "幸せな猫", "description": "猫のステッカー"}}, "sort_order": 0, "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-02T00:00:00Z"}, {"id": "2", "slug": "space-icons", "name": "Space icons", "description": "Space icons for your project", "price_usd": 5.5, "original_price_usd": 9, "category": "3d", "image": "/products/3d-icon-scene.svg", "images": [], "tags": ["fun"], "is_pack": true, "coming_soon": false, "gumroad_product_id": null, "gumroad_seller": null, "rating_value": 4.5, "review_count": 12, "translations": {}, "sort_order": 1, "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-02T00:00:00Z"}, {"id": "3", "slug": "shapes", "name": "Shapes", "description": "Shapes for your project", "price_usd": 6.5, "original_price_usd": 9, "category": "animated", "image": "/products/floating-shapes.svg", "images": [], "tags": ["fun"], "is_pack": false, "coming_soon": false, "gumroad_product_id": null, "gumroad_seller": null, "rating_value": 4.5, "review_count": 12, "translations": {}, "sort_order": 2, "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-02T00:00:00Z"}]
+'''
+
+[project.app-landing]
+repo = "bohd4nx/app-landing"
+commit = "485c67c5cfe24c93e76823fe9e15a3ecb2be79fe"
+license = "MIT"
+kind = "static export with trailingSlash, one language, messages in several files"
+locales = ["en"]
+pages = ["/privacy-policy/", "/terms-of-service/"]
+cookie = "none"
+install = "pnpm install --frozen-lockfile --config.strict-dep-builds=false --config.runtime-on-fail=ignore"
+start = "python3 -m http.server {port} -d out"
+
+[project.btc]
+repo = "Gamingmonster2/BTC"
+commit = "31c52b22ef24cb439e59b5a482e453552cd5e1f1"
+license = "MIT"
+kind = "prefix always, right to left first"
+locales = ["ar", "en"]
+env = { NEXT_PUBLIC_SITE_URL = "https://example.com" }
+install = "npm ci --no-audit --no-fund"
