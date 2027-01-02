@@ -1136,6 +1136,7 @@ pub(crate) fn report(
             notes: Vec::new(),
             failed: Vec::new(),
             skipped: Vec::new(),
+            warnings_fail: false,
         },
         stats,
         bundles,
