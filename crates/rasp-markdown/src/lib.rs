@@ -13,6 +13,7 @@ mod configuration;
 mod construct;
 mod event;
 mod parser;
+mod record;
 mod resolve;
 mod state;
 mod subtokenize;
@@ -44,6 +45,10 @@ pub use util::mdx::{
     ExpressionParse as MdxExpressionParse, Signal as MdxSignal,
 };
 
+pub use event::{Event, Kind, Name, Point};
+
+pub use record::{Indent, Record, Reference, Undefined};
+
 pub use configuration::{CompileOptions, Constructs, Options, ParseOptions};
 
 use alloc::string::String;
@@ -59,6 +64,10 @@ pub fn to_html_with_options(value: &str, options: &Options) -> Result<String, me
         parse_state.bytes,
         &options.compile,
     ))
+}
+
+pub fn record(value: &str, options: &ParseOptions) -> Result<Record, message::Message> {
+    parser::record(value, options)
 }
 
 pub fn to_mdast(value: &str, options: &ParseOptions) -> Result<mdast::Node, message::Message> {
