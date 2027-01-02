@@ -17,6 +17,7 @@
 
 mod agents;
 mod audit;
+mod biome_rules;
 mod browsers;
 mod cache;
 mod canonical;

@@ -222,18 +222,40 @@ fn every_rule_finds_its_example_and_nothing_in_the_repaired_one() {
     }
 }
 
+const OFF_IN_STRICT: [&str; 4] = [
+    "css-baseline",
+    "css-duplicate-selectors",
+    "css-empty-source",
+    "css-excessive-selector-classes",
+];
+
+fn all_examples(config: &str) -> Run {
+    let mut files = vec![("rasp.toml".to_owned(), config.to_owned())];
+    for (id, bad, _) in EXAMPLES {
+        files.push((format!("{id}.css"), bad.to_owned()));
+    }
+    let files: Vec<(&str, &str)> = files.iter().map(|(a, b)| (&**a, &**b)).collect();
+    compact(project(&files).path(), &[])
+}
+
 #[test]
-fn the_rules_are_off_until_they_are_named() {
-    for preset in ["recommended", "strict"] {
-        let config = format!("preset = \"{preset}\"\n");
-        let mut files = vec![("rasp.toml".to_owned(), config)];
-        for (id, bad, _) in EXAMPLES {
-            files.push((format!("{id}.css"), bad.to_owned()));
-        }
-        let files: Vec<(&str, &str)> = files.iter().map(|(a, b)| (&**a, &**b)).collect();
-        let dir = project(&files);
-        let run = compact(dir.path(), &[]);
-        assert!(!run.stdout.contains("[css-"), "{}", run.both());
+fn the_rules_are_off_until_they_are_named_or_the_preset_is_strict() {
+    let run = all_examples("preset = \"recommended\"\n");
+    assert!(!run.stdout.contains("[css-"), "{}", run.both());
+
+    let run = all_examples("preset = \"strict\"\n");
+    for (id, _, _) in EXAMPLES {
+        let is_found = run.stdout.lines().any(|line| {
+            line.starts_with(&format!("{id}.css:")) && line.contains(&format!("[{id}]"))
+        });
+        assert_eq!(
+            is_found,
+            !OFF_IN_STRICT.contains(&id),
+            "{id}: {}",
+            run.both()
+        );
+        let is_named = run.stdout.contains(&format!("[{id}]"));
+        assert_eq!(is_named, is_found, "{id}: {}", run.both());
     }
 }
 

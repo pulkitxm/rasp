@@ -9,10 +9,12 @@ use std::collections::hash_map::Entry;
 use std::sync::{Arc, LazyLock};
 
 use aho_corasick::{AhoCorasick, MatchKind};
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use jsonc_parser::ast::Value as JsonValue;
 use jsonc_parser::common::Ranged as _;
 use jsonc_parser::{CollectOptions, ParseOptions};
-use regex::Regex;
+use regex::{Match, Regex};
 use rustc_hash::FxHashMap;
 
 use crate::comments::{self, Comment, Lexed};
@@ -189,6 +191,13 @@ const fn copied(id: &'static str, summary: &'static str, fixable: bool) -> Meta 
     }
 }
 
+const fn strict(id: &'static str, summary: &'static str, fixable: bool) -> Meta {
+    Meta {
+        strict: Severity::Error,
+        ..copied(id, summary, fixable)
+    }
+}
+
 pub(crate) const CATALOG: &[Meta] = &[
     Meta {
         id: "no-em-dash",
@@ -314,32 +323,32 @@ pub(crate) const CATALOG: &[Meta] = &[
         "Finds CSS that not every current browser supports",
         false,
     ),
-    copied(
+    strict(
         "css-deprecated-media-type",
         "Finds media types that are no longer in use",
         false,
     ),
-    copied(
+    strict(
         "css-descending-specificity",
         "Finds a weaker selector after a stronger one for the same element",
         false,
     ),
-    copied(
+    strict(
         "css-duplicate-at-import-rules",
         "Finds the same `@import` twice",
         false,
     ),
-    copied(
+    strict(
         "css-duplicate-custom-properties",
         "Finds a custom property that is set twice in one block",
         false,
     ),
-    copied(
+    strict(
         "css-duplicate-font-names",
         "Finds a font that stands twice in one list",
         false,
     ),
-    copied(
+    strict(
         "css-duplicate-properties",
         "Finds a property that is set twice in one block",
         false,
@@ -349,105 +358,105 @@ pub(crate) const CATALOG: &[Meta] = &[
         "Finds the same selector twice in one file",
         false,
     ),
-    copied(
+    strict(
         "css-duplicate-selectors-keyframe-block",
         "Finds the same step twice in one `@keyframes`",
         false,
     ),
-    copied("css-empty-block", "Finds empty CSS blocks", false),
+    strict("css-empty-block", "Finds empty CSS blocks", false),
     copied("css-empty-source", "Finds CSS files without a rule", false),
     copied(
         "css-excessive-selector-classes",
         "Finds selectors with more classes than `max_classes`",
         false,
     ),
-    copied(
+    strict(
         "css-generic-font-names",
         "Finds font lists without a generic family such as `sans-serif` at the end",
         false,
     ),
-    copied(
+    strict(
         "css-important-in-keyframe",
         "Finds `!important` in `@keyframes`, which browsers ignore",
         false,
     ),
-    copied("css-important-styles", "Forbids `!important` in CSS", false),
-    copied(
+    strict("css-important-styles", "Forbids `!important` in CSS", false),
+    strict(
         "css-invalid-direction-in-linear-gradient",
         "Finds directions that `linear-gradient()` does not know",
         false,
     ),
-    copied(
+    strict(
         "css-invalid-grid-areas",
         "Finds `grid-template-areas` whose named areas are not rectangles",
         false,
     ),
-    copied(
+    strict(
         "css-invalid-position-at-import-rule",
         "Finds an `@import` after other rules, which browsers ignore",
         false,
     ),
-    copied(
+    strict(
         "css-irregular-whitespace",
         "Finds unusual white space in CSS, such as a vertical tab",
         false,
     ),
-    copied(
+    strict(
         "css-missing-var-function",
         "Finds custom properties that are used without `var()`",
         false,
     ),
-    copied(
+    strict(
         "css-shorthand-property-overrides",
         "Finds a shorthand that overwrites a longer property before it",
         false,
     ),
-    copied(
+    strict(
         "css-unknown-at-rules",
         "Finds at-rules that do not exist",
         false,
     ),
-    copied(
+    strict(
         "css-unknown-function",
         "Finds CSS functions that do not exist",
         false,
     ),
-    copied(
+    strict(
         "css-unknown-media-feature-name",
         "Finds media features that do not exist",
         false,
     ),
-    copied(
+    strict(
         "css-unknown-property",
         "Finds CSS properties that do not exist",
         false,
     ),
-    copied(
+    strict(
         "css-unknown-pseudo-class",
         "Finds pseudo-classes that do not exist",
         false,
     ),
-    copied(
+    strict(
         "css-unknown-pseudo-element",
         "Finds pseudo-elements that do not exist",
         false,
     ),
-    copied(
+    strict(
         "css-unknown-type-selector",
         "Finds selectors for elements that do not exist",
         false,
     ),
-    copied(
+    strict(
         "css-unknown-unit",
         "Finds CSS units that do not exist",
         false,
     ),
-    copied(
+    strict(
         "css-unmatchable-anb-selector",
         "Finds `:nth-child()` formulas that match no element",
         false,
     ),
-    copied(
+    strict(
         "css-useless-escape-in-string",
         "Finds backslashes in CSS strings that do nothing",
         true,
@@ -1312,6 +1321,18 @@ static SECRET_PATTERNS: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| 
         ),
         ("Google API key", r"\bAIza[0-9A-Za-z_-]{35}\b"),
         ("npm token", r"\bnpm_[A-Za-z0-9]{36}\b"),
+        (
+            "Cloudflare key",
+            r"\bcf(?:k|ut|at)_[A-Za-z0-9_-]{40,}|\bv1\.0-[0-9a-f]{24}-[0-9a-f]{146}\b",
+        ),
+        (
+            "Cloudflare key",
+            r#"(?i)(?:cloudflare[a-z0-9_.-]{0,20}?|\bcf[_-])(?:api|auth|global)[_-]?(?:api[_-]?)?(?:key|token)["']?\s{0,3}(?::|=>|=)\s{0,3}["'`]?([0-9a-f]{37}|[a-z0-9_-]{40})(?:[^a-z0-9_-]|$)"#,
+        ),
+        (
+            "JSON Web Token",
+            r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{40,}",
+        ),
     ]
     .into_iter()
     .filter_map(|(name, pattern)| Regex::new(pattern).ok().map(|re| (name, re)))
@@ -1342,6 +1363,18 @@ const SECRET_LITERALS: &[&str] = &[
     "T3BlbkFJ",
     "AIza",
     "npm_",
+    "cfk_",
+    "cfut_",
+    "cfat_",
+    "v1.0-",
+    "cloudflare",
+    "Cloudflare",
+    "CLOUDFLARE",
+    "CF_",
+    "cf_",
+    "CF-",
+    "cf-",
+    "eyJ",
     "PRIVATE KEY",
     private_key::ENCODED_START,
 ];
@@ -1358,6 +1391,47 @@ fn is_an_example(token: &str) -> bool {
         || token.starts_with('A') && token.ends_with("EXAMPLE")
         || EXAMPLES.iter().any(|example| body.starts_with(example))
         || private_key::is_filled_up(&body.replace('-', ""))
+        || is_an_open_web_token(token)
+}
+
+fn is_an_open_web_token(token: &str) -> bool {
+    let mut parts = token.split('.');
+    let (Some(head), Some(claims), Some(_)) = (parts.next(), parts.next(), parts.next()) else {
+        return false;
+    };
+    if !head.starts_with("eyJ") {
+        return false;
+    }
+    let object = |part: &str| -> Option<serde_json::Map<String, serde_json::Value>> {
+        serde_json::from_slice(&URL_SAFE_NO_PAD.decode(part).ok()?).ok()
+    };
+    let (Some(head), Some(claims)) = (object(head), object(claims)) else {
+        return true;
+    };
+    let says = |name: &str| claims.get(name).and_then(serde_json::Value::as_str);
+    !head.contains_key("alg")
+        || says("sub") == Some("1234567890")
+        || says("iss") == Some("supabase-demo")
+        || says("role") == Some("anon")
+}
+
+fn is_a_word_for_a_key(key: &str) -> bool {
+    key.bytes().filter(u8::is_ascii_digit).count() < DIGITS_IN_A_KEY
+}
+
+const DIGITS_IN_A_KEY: usize = 2;
+
+fn secrets_by<'t>(pattern: &'t Regex, text: &'t str) -> impl Iterator<Item = Match<'t>> {
+    let is_named = pattern.captures_len() > 1;
+    pattern.find_iter(text).filter_map(move |found| {
+        if !is_named {
+            return Some(found);
+        }
+        pattern
+            .captures_at(text, found.start())?
+            .get(1)
+            .filter(|key| !is_a_word_for_a_key(key.as_str()))
+    })
 }
 
 static SECRET_HINT: LazyLock<Option<AhoCorasick>> = LazyLock::new(|| {
@@ -1376,7 +1450,7 @@ pub(crate) fn secrets(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
         return;
     }
     for (name, re) in SECRET_PATTERNS.iter() {
-        for found in re.find_iter(ctx.text) {
+        for found in secrets_by(re, ctx.text) {
             if is_an_example(found.as_str()) {
                 continue;
             }
@@ -1413,7 +1487,7 @@ pub(crate) fn mask_secrets(line: &str) -> Cow<'_, str> {
     };
     let mut hidden: Vec<(usize, usize)> = patterns
         .iter()
-        .flat_map(|(_, re)| re.find_iter(line).map(|found| found.range()))
+        .flat_map(|(_, re)| secrets_by(re, line).map(|found| found.range()))
         .chain(private_key::to_hide(line))
         .filter_map(|secret| {
             let (shown, _) = line
@@ -2039,13 +2113,16 @@ mod before;
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::{
-        ENGINE_FAMILIES, FileCtx, Options, conflict_markers, debug_leftovers, final_newline,
-        invisible_unicode, no_comments, no_em_dash, secrets, trailing_whitespace,
+        CATALOG, ENGINE_FAMILIES, FileCtx, Options, conflict_markers, debug_leftovers,
+        final_newline, invisible_unicode, no_comments, no_em_dash, secrets, trailing_whitespace,
     };
     use crate::config::Config;
-    use crate::diagnostic::Finding;
+    use crate::diagnostic::{Finding, Severity};
     use crate::lang::Lang;
+    use base64::Engine as _;
 
     fn run(
         path: &str,
@@ -2129,6 +2206,70 @@ mod tests {
             no_comments(ctx, &options, out);
         });
         assert_eq!(py.len(), 1, "python");
+    }
+
+    #[test]
+    fn strict_reports_the_css_rules_that_biome_reports_by_default() {
+        let by_biome = crate::biome_rules::RULES
+            .iter()
+            .filter(|rule| rule.recommended && rule.group != "nursery")
+            .flat_map(|rule| rule.native.iter().copied())
+            .filter(|id| id.starts_with("css-"));
+        let in_strict = CATALOG
+            .iter()
+            .filter(|meta| meta.id.starts_with("css-") && meta.strict == Severity::Error)
+            .map(|meta| meta.id);
+        assert_eq!(
+            in_strict.collect::<BTreeSet<_>>(),
+            by_biome.collect::<BTreeSet<_>>()
+        );
+    }
+
+    fn hex_key() -> String {
+        "a1b2c3d4e".chars().cycle().take(37).collect()
+    }
+
+    fn web_token(claims: &str) -> String {
+        let encode = |part: &str| super::URL_SAFE_NO_PAD.encode(part);
+        let sign = encode(&"signed by nobody".repeat(3));
+        [
+            encode(r#"{"alg":"HS256","typ":"JWT"}"#),
+            encode(claims),
+            sign,
+        ]
+        .join(".")
+    }
+
+    #[test]
+    fn open_web_tokens_and_words_behind_a_name_are_no_secrets() {
+        for claims in [
+            r#"{"sub":"1234567890","name":"John Doe","iat":1516239022}"#,
+            r#"{"iss":"supabase-demo","role":"service_role","exp":1983812996}"#,
+            r#"{"iss":"supabase","ref":"project","role":"anon"}"#,
+        ] {
+            let line = format!("token = \"{}\"", web_token(claims));
+            assert!(run("a.ts", &line, secrets).is_empty(), "{claims}");
+            assert_ne!(super::mask_secrets(&line), line, "{claims}");
+        }
+        let words = "your-cloudflare-api-token-belongs-in-here";
+        for line in [
+            format!("CLOUDFLARE_API_TOKEN={}", words.get(..40).unwrap()),
+            "CLOUDFLARE_API_TOKEN=${{ secrets.CLOUDFLARE_API_TOKEN }}".to_owned(),
+            "cloudflare_api_token = var.cloudflare_api_token".to_owned(),
+            format!("CLOUDFLARE_ACCOUNT_ID={}", hex_key()),
+            format!("uses: cloudflare/wrangler-action@{}", "a1b2".repeat(10)),
+            [
+                "eyJ",
+                &"a1".repeat(20),
+                ".eyJ",
+                &"b2".repeat(20),
+                ".",
+                &"c3".repeat(20),
+            ]
+            .concat(),
+        ] {
+            assert!(run("a.yml", &line, secrets).is_empty(), "{line}");
+        }
     }
 
     #[test]
@@ -2233,6 +2374,14 @@ mod tests {
             ["sk-admin-", &exact(44)].concat(),
             ["AIza", &exact(35)].concat(),
             ["npm_", &exact(36)].concat(),
+            ["cfk_", &exact(48)].concat(),
+            ["cfut_", &exact(48)].concat(),
+            ["cfat_", &exact(48)].concat(),
+            ["v1.0-", &"a1".repeat(12), "-", &"b2".repeat(73)].concat(),
+            ["CLOUDFLARE_API_TOKEN=", &exact(40)].concat(),
+            ["cloudflareGlobalApiKey: '", &hex_key(), "'"].concat(),
+            ["CF_API_KEY=", &hex_key()].concat(),
+            web_token(r#"{"sub":"user-7","role":"admin"}"#),
             ["-----BEGIN ", "PRIVATE KEY-----", &long].concat(),
             ["-----BEGIN RSA ", "PRIVATE KEY-----", &long].concat(),
             ["-----BEGIN PGP ", "PRIVATE KEY BLOCK-----", &long].concat(),

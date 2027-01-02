@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use globset::GlobSet;
+use rasp_grep::ignore::gitignore::Gitignore;
 use rayon::prelude::*;
 use regex::Regex;
 
@@ -31,8 +32,10 @@ use crate::rules::{self, CATALOG, CUSTOM, FileCtx, Options};
 use crate::skipped::Skipped;
 use crate::tools::FixFailure;
 use crate::write::Linked;
+pub(crate) use tracked::behind_ignores as tracked_behind_ignores;
 #[cfg(unix)]
-pub(crate) use tracked::{forget as forget_index, index_file};
+pub(crate) use tracked::{forget as forget_index, index_file, indexes_of};
+pub(crate) use walk::Unseen;
 use walk::{Ignored, PassesBy, Walk};
 
 pub(crate) const DEFAULT_EXCLUDES: &[&str] = &[
@@ -511,6 +514,30 @@ impl Plan {
         self.for_file(path).level(rule)
     }
 
+    fn keep_only(&mut self, rule: &str) {
+        self.levels.retain(|id, _| *id == rule);
+        for item in &mut self.overrides {
+            item.rules.retain(|id, _| id == rule);
+        }
+        self.custom.clear();
+        self.uses_rules_by_language = false;
+        self.rule_filter = vec![rule.to_owned()];
+    }
+
+    fn is_silent(&self) -> bool {
+        self.levels.is_empty()
+            && self
+                .overrides
+                .iter()
+                .flat_map(|item| item.rules.values())
+                .all(|level| *level == Severity::Off)
+    }
+
+    fn read_for_secrets_alone(&self, rel: &str) -> Option<&'static str> {
+        let is_whole = self.measures_every_file() || self.rule_filter == [SECRETS];
+        name_skip(rel).filter(|_| !is_whole)
+    }
+
     fn measures_every_file(&self) -> bool {
         self.rule_filter.iter().any(|rule| rule == "max-file-size")
     }
@@ -799,6 +826,7 @@ pub(crate) struct Layout<'a> {
     root: &'a Path,
     passes_by: PassesBy<'a>,
     nested: AtomicBool,
+    unseen: Mutex<Vec<Unseen>>,
 }
 
 impl<'a> Layout<'a> {
@@ -807,6 +835,7 @@ impl<'a> Layout<'a> {
             root,
             passes_by: &|_| false,
             nested: AtomicBool::new(false),
+            unseen: Mutex::new(Vec::new()),
         }
     }
 
@@ -820,6 +849,27 @@ impl<'a> Layout<'a> {
         if dir != self.root {
             self.nested.store(true, Ordering::Relaxed);
         }
+    }
+
+    fn enters(&self, start: &Path, dir: &Path, vendored: bool) -> bool {
+        let enters = !is_pruned_name(start, dir, vendored);
+        if !enters && is_output(dir) {
+            self.unseen
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(Unseen {
+                    path: dir.to_path_buf(),
+                    is_dir: true,
+                });
+        }
+        enters
+    }
+
+    pub(crate) fn unseen(&self) -> Vec<Unseen> {
+        self.unseen
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     pub(crate) fn is_nested(&self) -> bool {
@@ -858,6 +908,34 @@ pub(crate) struct WalkEntry {
 pub(crate) struct Walked {
     pub(crate) entries: Vec<WalkEntry>,
     pub(crate) nested: bool,
+    pub(crate) unseen: Vec<Unseen>,
+}
+
+const FOREIGN_DIRS: &[&str] = &[
+    "node_modules",
+    "bower_components",
+    "site-packages",
+    ".venv",
+    "venv",
+    ".tox",
+    "Pods",
+    ".terraform",
+    ".gradle",
+    ".git",
+];
+
+fn is_output(dir: &Path) -> bool {
+    dir.file_name().is_some_and(|name| {
+        let name = name.to_string_lossy();
+        DEFAULT_EXCLUDES.contains(&name.as_ref()) && !FOREIGN_DIRS.contains(&name.as_ref())
+    })
+}
+
+fn is_foreign(dir: &Path, vendored: bool) -> bool {
+    dir.file_name()
+        .is_some_and(|name| FOREIGN_DIRS.contains(&name.to_string_lossy().as_ref()))
+        || !vendored && is_vendored(dir)
+        || is_virtualenv(dir)
 }
 
 const OUTPUT_DIRS: &[&str] = &["build", "dist", "out", "target", "coverage"];
@@ -943,26 +1021,37 @@ pub(crate) fn is_in_pruned_dir(top: &Path, file: &Path, vendored: bool) -> bool 
 }
 
 fn is_ignored_below(top: &Path, file: &Path) -> bool {
+    is_ignored_by_own_rules(file)
+        || file
+            .ancestors()
+            .skip(1)
+            .filter(|dir| *dir != top && top.starts_with(dir))
+            .any(|dir| ignores(&dir.join(".gitignore"), file))
+}
+
+fn is_ignored_by_own_rules(file: &Path) -> bool {
     file.ancestors()
         .skip(1)
-        .flat_map(|dir| {
-            let above = dir != top && top.starts_with(dir);
-            [
-                Some(".ignore"),
-                Some(".raspignore"),
-                above.then_some(".gitignore"),
-            ]
-            .into_iter()
-            .flatten()
-            .map(|name| dir.join(name))
-        })
-        .filter(|rules| rules.is_file())
-        .any(|rules| {
-            rasp_grep::ignore::gitignore::Gitignore::new(rules)
-                .0
-                .matched_path_or_any_parents(file, false)
-                .is_ignore()
-        })
+        .any(|dir| own_rules(dir).iter().any(|rules| matches(rules, file)))
+}
+
+fn own_rules(dir: &Path) -> Vec<Gitignore> {
+    [".ignore", ".raspignore"]
+        .iter()
+        .filter_map(|name| ignore_rules(&dir.join(name)))
+        .collect()
+}
+
+fn ignores(rules: &Path, file: &Path) -> bool {
+    ignore_rules(rules).is_some_and(|rules| matches(&rules, file))
+}
+
+fn ignore_rules(path: &Path) -> Option<Gitignore> {
+    path.is_file().then(|| Gitignore::new(path).0)
+}
+
+fn matches(rules: &Gitignore, file: &Path) -> bool {
+    rules.matched_path_or_any_parents(file, false).is_ignore()
 }
 
 pub(crate) fn is_left_out(
@@ -1179,7 +1268,12 @@ pub(crate) fn walk_noting(
             },
             raspignore,
             wants: &|path| scope.holds(path),
-            enters: &|dir| !is_pruned_name(start, dir, vendored),
+            enters: &|dir| {
+                layout.map_or_else(
+                    || !is_pruned_name(start, dir, vendored),
+                    |layout| layout.enters(start, dir, vendored),
+                )
+            },
             passes_by: &|dir| layout.is_some_and(|layout| (layout.passes_by)(dir)),
             configured: &|dir| {
                 if let Some(layout) = layout {
@@ -1187,6 +1281,7 @@ pub(crate) fn walk_noting(
                 }
             },
             ignored: None,
+            unseen: layout.map(|layout| &layout.unseen),
         };
         let mut inside = walk.run();
         entered::enter(start, &inside);
@@ -1223,6 +1318,7 @@ pub(crate) fn walk_again(
             passes_by,
             configured: &|_| {},
             ignored: Some(ignored),
+            unseen: None,
         };
         let files = walk.run().into_iter().filter(|entry| !entry.is_dir);
         kept.extend(files.map(|entry| entry.path));
@@ -1247,6 +1343,7 @@ pub(crate) fn walk_quietly(start: &Path) {
         passes_by: &|_| false,
         configured: &|_| {},
         ignored: None,
+        unseen: None,
     };
     drop(walk.run());
 }
@@ -1448,6 +1545,16 @@ fn is_read_by_its_name(name: &[u8]) -> bool {
     is_plain && more.is_none()
 }
 
+pub(crate) fn is_shipped(rel: &str) -> bool {
+    let name = crate::lang::name_of(rel);
+    name_skip(name).is_some_and(|reason| {
+        reason == "minified"
+            || name
+                .rsplit_once('.')
+                .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("map"))
+    })
+}
+
 fn name_skip_with_care(name: &str) -> Option<&'static str> {
     if SKIPPED_NAMES.contains(&name) {
         return Some("lock file");
@@ -1497,15 +1604,20 @@ pub(crate) fn select_groups_past(
     request: &Request<'_>,
     passes_by: PassesBy<'_>,
 ) -> Result<Vec<Group>> {
+    Ok(select(request, passes_by)?.0)
+}
+
+fn select(request: &Request<'_>, passes_by: PassesBy<'_>) -> Result<(Vec<Group>, Vec<Unseen>)> {
     let Some(within) = request.within() else {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), Vec::new()));
     };
     let whole_tree = request.paths.iter().all(|path| path == request.root);
     if request.only.is_none()
         && whole_tree
         && let Some(walked) = request.walked
     {
-        return grouped(request, files_past(walked, passes_by), walked.nested);
+        let groups = grouped(request, files_past(walked, passes_by), walked.nested)?;
+        return Ok((groups, walked.unseen.clone()));
     }
     let vendored = request.tree.home(request.root)?.config.files.vendored;
     let root = [request.root.to_path_buf()];
@@ -1519,7 +1631,47 @@ pub(crate) fn select_groups_past(
         ..Layout::of(request.root)
     };
     let entries = walk_all(starts, &within, vendored, &layout);
-    grouped(request, entries, layout.is_nested())
+    let groups = grouped(request, entries, layout.is_nested())?;
+    Ok((groups, layout.unseen()))
+}
+
+fn is_left_out_by_a_folder(
+    known: &mut HashMap<PathBuf, (bool, Vec<Gitignore>)>,
+    top: &Path,
+    file: &Path,
+    vendored: bool,
+) -> bool {
+    let mut is_inside = true;
+    file.ancestors().skip(1).any(|dir| {
+        is_inside &= dir != top;
+        if !known.contains_key(dir) {
+            let found = (is_foreign(dir, vendored), own_rules(dir));
+            drop(known.insert(dir.to_path_buf(), found));
+        }
+        known.get(dir).is_some_and(|(is_out, rules)| {
+            is_inside && *is_out || rules.iter().any(|rules| matches(rules, file))
+        })
+    })
+}
+
+pub(crate) fn behind_ignores(request: &Request<'_>, mut files: Vec<PathBuf>) -> Result<Vec<Group>> {
+    if files.is_empty() {
+        return Ok(Vec::new());
+    }
+    let vendored = request.tree.home(request.root)?.config.files.vendored;
+    let mut folders: HashMap<PathBuf, (bool, Vec<Gitignore>)> = HashMap::new();
+    files.sort_unstable();
+    files.dedup();
+    files.retain(|file| {
+        request.only.as_ref().is_none_or(|only| only.contains(file))
+            && !file.file_name().is_some_and(|name| {
+                let name = name.to_string_lossy();
+                skip_by_name(&name) && !is_shipped(&name)
+            })
+            && file.symlink_metadata().is_ok_and(|found| found.is_file())
+            && !is_left_out_by_a_folder(&mut folders, request.root, file, vendored)
+    });
+    request.tree.groups(files)
 }
 
 #[cfg(unix)]
@@ -1991,6 +2143,22 @@ pub(crate) fn scopes<'a>(
         .collect()
 }
 
+pub(crate) fn scopes_for_secrets<'a>(
+    request: &Request<'_>,
+    groups: &'a [Group],
+    shared: &ResultCache,
+) -> Result<Vec<Planned<'a>>> {
+    if groups.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut planned = scopes(request, groups, SECRETS, shared)?;
+    for scope in &mut planned {
+        scope.plan.keep_only(SECRETS);
+    }
+    planned.retain(|scope| !scope.plan.is_silent());
+    Ok(planned)
+}
+
 pub(crate) fn show_from(root: &Path, scope: &Planned<'_>, found: &mut [Diagnostic]) {
     if !scope.at_root {
         for diagnostic in found {
@@ -2022,6 +2190,7 @@ pub(crate) fn scoped_files<'a>(scopes: &'a [Planned<'a>]) -> Vec<(&'a Planned<'a
 }
 
 const STATES_AT_ONCE: usize = 256;
+const SECRETS: &str = "secrets";
 
 pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> Result<Outcome> {
     let started = Instant::now();
@@ -2034,10 +2203,18 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
                 shared.preload();
             }
         },
-        || select_groups(request),
+        || select(request, &|_| false),
     );
-    let groups = groups?;
-    let scopes = scopes(request, &groups, "check", &shared)?;
+    let (groups, unseen) = groups?;
+    let looks_for_secrets =
+        request.rule_filter.is_empty() || request.rule_filter.iter().any(|rule| rule == SECRETS);
+    let behind = if looks_for_secrets {
+        behind_ignores(request, tracked_behind_ignores(&unseen))?
+    } else {
+        Vec::new()
+    };
+    let mut scopes = scopes(request, &groups, "check", &shared)?;
+    scopes.extend(scopes_for_secrets(request, &behind, &shared)?);
     let mut outcome = check_scopes(request, &scopes, progress);
     outcome.duration = started.elapsed();
     Ok(outcome)
@@ -2071,6 +2248,12 @@ pub(crate) fn check_scopes(
     };
     let linked = Mutex::new(Vec::new());
     let skipped = Mutex::new(Vec::new());
+    let skip = |slot: &str, reason| {
+        skipped
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(Skipped::new(slot, reason));
+    };
     let mut diagnostics: Vec<Diagnostic> = scopes
         .par_iter()
         .flat_map(|scope| {
@@ -2098,7 +2281,13 @@ pub(crate) fn check_scopes(
                 progress(done);
             }
             match result {
-                Checked::File(file) => settle(scope, file),
+                Checked::File(file) => {
+                    let rel = own.as_deref().unwrap_or(&slot);
+                    if let Some(reason) = scope.plan.read_for_secrets_alone(rel) {
+                        skip(&slot, reason);
+                    }
+                    settle(scope, file)
+                }
                 Checked::Linked(Linked { fix, held }) => {
                     let held = (scope, held);
                     linked
@@ -2108,10 +2297,7 @@ pub(crate) fn check_scopes(
                     Vec::new()
                 }
                 Checked::Skipped(reason) => {
-                    skipped
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .push(Skipped::new(&slot, reason));
+                    skip(&slot, reason);
                     Vec::new()
                 }
                 Checked::Unread => {
@@ -2213,7 +2399,9 @@ fn cached_check(
     fix: bool,
 ) -> Checked {
     let skipped = name_skip(rel);
-    if let Some(reason) = skipped.filter(|_| !plan.measures_every_file()) {
+    let is_shipped =
+        skipped.is_some() && is_shipped(rel) && plan.for_file(rel).level(SECRETS) != Severity::Off;
+    if let Some(reason) = skipped.filter(|_| !plan.measures_every_file() && !is_shipped) {
         return Checked::Skipped(reason);
     }
     let Some(_working) = rasp_crash::working(ENGINE, path) else {
@@ -2230,17 +2418,22 @@ fn cached_check(
     let file = plan.for_file(rel);
     let mut analyzed = None;
     let len = rasp_write::held(path).map_or(state.len, |held| held.len() as u64);
-    let oversized = file
-        .oversized(rel, len)
-        .filter(|_| !plan.measures_every_file() || !crate::hooks::git::is_in_lfs(path));
-    if plan.only_measures() || (skipped.is_some() && oversized.is_some()) {
+    let oversized = file.oversized(rel, len).filter(|_| {
+        if plan.measures_every_file() {
+            !crate::hooks::git::is_in_lfs(path)
+        } else {
+            !is_shipped
+        }
+    });
+    let is_unread = skipped.is_some() && (!is_shipped || len > crate::skipped::MAX_BYTES);
+    if plan.only_measures() || (is_unread && oversized.is_some()) {
         return Checked::File(FileResult {
             diagnostics: oversized.into_iter().collect(),
             fixes: 0,
             failure: None,
         });
     }
-    if let Some(reason) = skipped {
+    if let Some(reason) = skipped.filter(|_| is_unread) {
         return Checked::Skipped(reason);
     }
     if len > crate::skipped::MAX_BYTES.max(file.options.max_bytes) {
@@ -2254,6 +2447,10 @@ fn cached_check(
     }
     let read = results.get_or_compute_known(path, slot, &state, |bytes| {
         let text = match contents(rel, bytes?) {
+            Contents::Text(text) | Contents::Damaged(text, _) if is_shipped => {
+                let found = file.secrets(rel, &text);
+                return Some(Ok(to_diagnostics(rel, &text, found)));
+            }
             Contents::Text(text) => text,
             Contents::Damaged(text, at) => return Some(Ok(file.report(rel, &text, at))),
             Contents::Binary => return Some(Err(())),
@@ -2590,6 +2787,16 @@ impl FilePlan<'_> {
             out.extend(self.custom_findings(custom, rel, text));
         }
         out
+    }
+
+    fn secrets(&self, rel: &str, text: &str) -> Vec<Hit> {
+        let level = self.level(SECRETS);
+        let mut found = Vec::new();
+        rules::secrets(&FileCtx::new(rel, text, Lang::of(rel, text)), &mut found);
+        let found = found.into_iter();
+        found
+            .map(|finding| (SECRETS.to_owned(), level, finding))
+            .collect()
     }
 
     fn guarded(&self, rel: &str, text: &str, mut found: Vec<Hit>) -> Vec<Hit> {

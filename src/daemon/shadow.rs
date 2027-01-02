@@ -35,6 +35,7 @@ pub(super) fn run() -> Result<ExitCode> {
             files: Vec::new(),
             dirs: Vec::new(),
             left_out: Vec::new(),
+            unseen: Vec::new(),
             large: false,
             nested: false,
         })
@@ -81,6 +82,7 @@ pub(super) fn run() -> Result<ExitCode> {
         files,
         dirs,
         left_out: crate::left_out::folders(),
+        unseen: layout.unseen(),
         large: false,
         nested: false,
     })

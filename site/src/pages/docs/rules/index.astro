@@ -76,9 +76,10 @@ const fixable = reference.rules.filter((rule) => rule.fixable).length;
       <code>strict</code>
     </dt>
     <dd>
-      Turns almost every rule into an error. <code>max-lines</code>,{" "}
-      <code>todo-comments</code> and <code>no-smart-quotes</code> become
-      warnings.
+      Turns on the rules marked in the table, almost all of them as errors.{" "}
+      <code>max-lines</code>, <code>todo-comments</code> and{" "}
+      <code>no-smart-quotes</code> become warnings. <code>rasp lint</code>{" "}
+      reports what Biome reports by default.
     </dd>
     <dt>
       <code>none</code>
