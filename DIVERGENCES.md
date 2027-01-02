@@ -4865,6 +4865,35 @@ component is formatted. rasp also keeps the code, but `rasp fmt --check` fails
 and names the file, as it does for every file it could not check. List the file
 in `.prettierignore` to skip it.
 
+## GraphQL: a comment behind an opening bracket or a name stays in front of what follows
+
+```graphql
+{
+  f( # three
+    a: 1
+  )
+}
+
+type A implements B & C { # one
+  d: E
+}
+```
+
+Prettier 3.10.3 ties such a comment to the name in front of it and prints it at the end of the line. It then passes the argument it speaks of, or breaks the list of interfaces:
+
+```graphql
+{
+  f(a: 1) # three
+}
+
+type A implements B &
+  C { # one
+  d: E
+}
+```
+
+rasp prints the source as it is: a comment behind `(` stays there, and the interfaces stay on their line. Prettier prints the same when the arguments are too long for one line. A comment between a field and its directive or behind the `=` of a union also stays in front of what follows it.
+
 ## GraphQL: a file that holds only comments stays as written
 
 Prettier 3.10.3 stops with `Unexpected <EOF>` on a `.graphql` or `.gql` file in which every line is empty or a comment. Such a file has nothing to format and is often a query that somebody switched off for a while. rasp leaves it as it is, and counts it as skipped with a warning that names it. `rasp fmt --check` and a strict run then exit `2`.

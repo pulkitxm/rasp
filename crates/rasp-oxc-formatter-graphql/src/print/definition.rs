@@ -13,7 +13,9 @@ use oxc_graphql_parser::ast::{
     RootOperationTypeDefinition, SchemaDefinition, SchemaExtension, StringValue,
 };
 
-use crate::comments::{flush_trailing_comment_before, flush_trailing_inside_comments};
+use crate::comments::{
+    flush_trailing_comment_before, flush_trailing_inside_comments, write_adjacent_trailing_comment,
+};
 
 use super::{
     GraphqlFormatter, SeparatorKind, common,
@@ -298,6 +300,7 @@ fn write_braced_section<'a, T, F>(
     write!(f, space());
     flush_trailing_comment_before(to_span(list_span).start, f);
     write!(f, "{");
+    write_adjacent_trailing_comment(to_span(list_span).start + 1, f);
     write_braced_body(f, items, close_delim_start(list_span), write_item);
 }
 
@@ -312,8 +315,8 @@ fn write_braced_body<'a, T, F>(
     T: Spanned,
     F: Fn(usize, &mut GraphqlFormatter<'_, 'a>),
 {
-    // `{ # c`: the comment leads the first item (own line), as after every opener
-    // (DIVERGENCES.md#fields-block-opener-comment: Prettier keeps it on the `{` line here).
+    // `{ # c`: the comment leads the first item (own line), as after every opener,
+    // unless [`write_braced_section`] kept it on the `{` line, as Prettier does.
     let body = format_with(|f: &mut GraphqlFormatter<'_, 'a>| {
         let last_end = write_sequence(f, items, SeparatorKind::Hard, true, &write_item);
         if let Some(last_end) = last_end {

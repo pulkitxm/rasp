@@ -167,8 +167,8 @@ pub(super) fn write_paren_list<'a, T, F>(
     // `name # c (…)`: pin the comment to the name's line, in front of the `(`
     flush_trailing_comment_before(to_span(list_span).start, f);
     write!(f, "(");
-    // `( # c`: the comment leads the first item (own line), as after every opener
-    // (DIVERGENCES.md#argument-list-opener-comment: Prettier moves it past the `)`).
+    // `( # c`: the comment stays behind the opener and breaks the list. Prettier prints the same
+    // when the list is too long for a line, and moves the comment past the `)` when it fits.
     let body = format_with(|f: &mut GraphqlFormatter<'_, 'a>| {
         let last_end =
             write_sequence(f, items, SeparatorKind::CommaSoftline, preserve_blank, &write_item);
@@ -176,7 +176,11 @@ pub(super) fn write_paren_list<'a, T, F>(
             flush_trailing_inside_comments(last_end, r_paren_start, f);
         }
     });
-    write!(f, [group(&soft_block_indent(&body)), ")"]);
+    let list = format_with(|f: &mut GraphqlFormatter<'_, 'a>| {
+        write_adjacent_trailing_comment(to_span(list_span).start + 1, f);
+        write!(f, soft_block_indent(&body));
+    });
+    write!(f, [group(&list), ")"]);
 }
 
 /// `(arg: value, ...)` on fields, directives, and fragment spreads.
