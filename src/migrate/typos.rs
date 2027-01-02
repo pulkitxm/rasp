@@ -5,6 +5,7 @@ use toml::{Table, Value};
 
 use super::own::{Move, Proof, SKIPPED};
 use super::{Files, Removal, Source};
+use crate::spell::settings::needs_a_folder;
 
 const PROOF: Proof = Proof::Run {
     args: &["spell", "--format", "json"],
@@ -178,7 +179,7 @@ fn engine(own: Table, place: &str, table: &mut Table, source: &mut Source) {
             ("extend-glob", value) => {
                 let (paths, globs): (Vec<Value>, Vec<Value>) = list(value)
                     .into_iter()
-                    .partition(|item| item.as_str().is_some_and(|glob| glob.contains('/')));
+                    .partition(|item| item.as_str().is_some_and(needs_a_folder));
                 for path in paths {
                     source.dropped(
                         format!("{named} {path}"),
