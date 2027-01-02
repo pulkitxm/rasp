@@ -1251,6 +1251,38 @@ fn a_plan_starts_and_writes_nothing() {
 }
 
 #[test]
+fn a_plan_names_the_release_that_a_rollback_goes_to() {
+    let own = "\nrollback = \"echo back >> $LOG\"\n";
+    for rollback in ["", own] {
+        let project = Project::new(&format!("{TWO_STEPS}{rollback}"));
+        let planned = || {
+            let said = project.passes(&["deploy", "--dry-run"]);
+            let line = said.lines().find(|line| line.contains("way back"));
+            line.unwrap().trim().to_owned()
+        };
+        let out = || state(&project)["out"]["commit"].clone();
+        if rollback.is_empty() {
+            assert!(planned().ends_with("the first release rasp knows"));
+        }
+        let first = project.git(&["rev-parse", "HEAD"]);
+        drop(project.passes(&["deploy"]));
+        for subject in ["Second", "Third"] {
+            let before = out();
+            drop(project.commit(subject));
+            let plan = planned();
+            drop(project.passes(&["deploy"]));
+            drop(project.passes(&["deploy", "--rollback"]));
+            assert_eq!(out(), before, "{subject}: {plan}");
+            assert_eq!(out(), json!(first), "{subject}: {plan}");
+            if rollback.is_empty() {
+                let short = first.get(..8).unwrap();
+                assert_eq!(plan, format!("way back   deploy {short} First again"));
+            }
+        }
+    }
+}
+
+#[test]
 fn one_name_can_be_left_out_and_several_cannot() {
     let config =
         "[deploy.api]\nrun = \"echo api >> $LOG\"\n[deploy.site]\nrun = \"echo site >> $LOG\"\n";

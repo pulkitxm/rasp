@@ -126,11 +126,12 @@ impl State {
     }
 
     pub(crate) fn earlier(&self) -> Option<&Release> {
-        let out = self.out.as_ref().map(|out| &out.commit);
-        self.releases
-            .iter()
-            .rev()
-            .find(|release| Some(&release.commit) != out)
+        self.way_back_from(self.out.as_ref().map_or("", |out| &out.commit))
+    }
+
+    pub(crate) fn way_back_from(&self, commit: &str) -> Option<&Release> {
+        let mut releases = self.releases.iter().rev();
+        releases.find(|release| release.commit != commit)
     }
 
     pub(crate) fn broke_off(&self) -> Option<&str> {

@@ -225,12 +225,12 @@ fn beside(script: &str) -> String {
     visible_lines(script.trim_end()).replace('\n', "\n             ")
 }
 
-fn back(target: &Target<'_>, state: &State) -> String {
+fn back(target: &Target<'_>, state: &State, commit: &str) -> String {
     let deployment = target.deployment;
     if let Some(rollback) = &deployment.rollback {
         return format!("$ {rollback}");
     }
-    match state.way_back() {
+    match state.way_back_from(commit) {
         Some(release)
             if release.version.is_some()
                 && deployment.recipe == Some(Recipe::CloudflareWorkers) =>
@@ -328,7 +328,7 @@ pub(super) fn plan(loaded: &Loaded, repo: &Repo, name: &str, as_json: bool) -> R
                 "text": check.text,
                 "timeout": check.timeout,
             })),
-            "rollback": back(&target, &state),
+            "rollback": back(&target, &state, &place.commit.id),
             "agents": deployment.agents,
             "refused": plan.refused,
         });
@@ -396,7 +396,7 @@ pub(super) fn plan(loaded: &Loaded, repo: &Repo, name: &str, as_json: bool) -> R
             check.timeout
         )?;
     }
-    writeln!(out, "  way back   {}", beside(&back(&target, &state)))?;
+    writeln!(out, "  way back   {}", beside(&back(&target, &state, &place.commit.id)))?;
     if forgets_to_install(loaded, deployment, &plan) {
         writeln!(
             out,
