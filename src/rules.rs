@@ -1040,12 +1040,38 @@ const DIRECTIVES: &[&str] = &[
     r"^(region|endregion)\b",
     r"^(luacheck:|stylua:|selene:|scalafmt:|scalastyle:|credo:|styler:|cmake-(format|lint):|buf:lint:ignore|clang-format\s|coverage:ignore|dart format\s|ignore(_for_file)?:\s)",
     r"^@dart\s*=",
+    "^rtl:[a-z]",
+    r"^\[?MISE\]?\s+[a-z_]+=",
+    r"^\[?USAGE\]?\s+(about|arg|bin|cmd|complete|example|flag|include|long_about|min_usage_version|mount|name|version)\b",
     r"^>\s*using\s",
     r"^(This file is automatically @generated|It is not intended for manual editing|Code generated .* DO NOT EDIT\.?$)",
 ];
 
 static DIRECTIVE_SET: LazyLock<regex::RegexSet> =
     LazyLock::new(|| regex::RegexSet::new(DIRECTIVES).unwrap_or_else(|_| regex::RegexSet::empty()));
+
+fn is_read_by_its_language(body: &str, ctx: &FileCtx<'_>) -> bool {
+    const WORDS: [&str; 9] = [
+        "if", "elif", "elseif", "else", "endif", "include", "echo", "exec", "set",
+    ];
+    if has_extension(ctx.path, &["dart"]) {
+        let rule = body
+            .strip_prefix("// ignore")
+            .map(|rest| rest.strip_prefix("_for_file").unwrap_or(rest))
+            .and_then(|rest| rest.strip_prefix(':'));
+        return rule.is_some_and(|rule| rule.starts_with(|c: char| c.is_ascii_lowercase()));
+    }
+    let is_script = matches!(ctx.lang, Lang::JavaScript | Lang::TypeScript);
+    let rest = body
+        .strip_prefix("<!--#")
+        .or_else(|| body.strip_prefix("//#").filter(|_| is_script));
+    rest.is_some_and(|rest| {
+        let end = rest
+            .find(|c: char| !c.is_ascii_alphabetic())
+            .unwrap_or(rest.len());
+        rest.get(..end).is_some_and(|word| WORDS.contains(&word))
+    })
+}
 
 fn directive(body: &str) -> bool {
     if ["/*!", "#!", "--!"]
@@ -1066,6 +1092,7 @@ fn directive(body: &str) -> bool {
 pub(crate) fn no_comments(ctx: &FileCtx<'_>, options: &Options, out: &mut Vec<Finding>) {
     for comment in comments::every::of_a_file(ctx, options.comments_in_examples) {
         if directive(&comment.body)
+            || is_read_by_its_language(&comment.body, ctx)
             || options
                 .comment_allow
                 .iter()
