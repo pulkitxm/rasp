@@ -10,7 +10,7 @@ const RUNTIME: &str = include_str!("../src/audit/runtime.rs");
 
 const CHROME: &str = r#"#!/bin/sh
 for arg in "$@"; do
-  case "$arg" in --user-data-dir=*) printf '1\n/x\n' > "${arg#*=}/DevToolsActivePort" ;; esac
+  case "$arg" in --version) exit ;; --user-data-dir=*) printf '1\n/x\n' > "${arg#*=}/DevToolsActivePort" ;; esac
 done
 exec sleep 600
 "#;
