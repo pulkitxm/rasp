@@ -107,6 +107,13 @@ impl Repo {
             .unwrap_or_else(|| "origin".to_owned())
     }
 
+    pub(crate) fn has_branch(&self, branch: &str) -> bool {
+        let remote = format!("refs/remotes/{}/{branch}", self.remote_of(branch));
+        [remote, format!("refs/heads/{branch}")]
+            .iter()
+            .any(|name| self.commit(name).is_some())
+    }
+
     pub(crate) fn is_in(&self, branch: &str, commit: &str) -> bool {
         let remote = format!("refs/remotes/{}/{branch}", self.remote_of(branch));
         [remote, format!("refs/heads/{branch}")]
