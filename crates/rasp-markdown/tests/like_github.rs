@@ -184,6 +184,55 @@ fn another_block_below_a_table_ends_it_as_on_github() {
 }
 
 #[test]
+fn a_paragraph_below_a_closed_container_goes_on_as_on_github() {
+    for (text, html) in [
+        ("- a\n\nb\n10) c", "<ul><li>a</li></ul><p>b 10) c</p>"),
+        ("- a\n\nb\n    c", "<ul><li>a</li></ul><p>b c</p>"),
+        ("- a\n\n*b*\n\tc", "<ul><li>a</li></ul><p><em>b</em>c</p>"),
+        ("- a\n\n#b\n\tc", "<ul><li>a</li></ul><p>#b c</p>"),
+        (
+            "- a\n\n_b\n[c]: d\n\n[c]",
+            "<ul><li>a</li></ul><p>_b [c]: d</p><p>[c]</p>",
+        ),
+        ("1. a\n\nb\n2. c", "<ol><li>a</li></ol><p>b 2. c</p>"),
+        (
+            "- a\n\nb\n1. c",
+            "<ul><li>a</li></ul><p>b</p><ol><li>c</li></ol>",
+        ),
+        (
+            "- a\n\nb\n- c",
+            "<ul><li>a</li></ul><p>b</p><ul><li>c</li></ul>",
+        ),
+        (
+            "- a\n\n# b\n    c",
+            "<ul><li>a</li></ul><h1>b</h1><pre><code>c</code></pre>",
+        ),
+        (
+            "- a\n\n***\n    c",
+            "<ul><li>a</li></ul><hr><pre><code>c</code></pre>",
+        ),
+        (
+            "- a\n\n~~~\n~~~\n    c",
+            "<ul><li>a</li></ul><pre><code></code></pre><pre><code>c</code></pre>",
+        ),
+        (
+            "- a\n\nb\n===\n    c",
+            "<ul><li>a</li></ul><h1>b</h1><pre><code>c</code></pre>",
+        ),
+        (
+            "- a\n\n- - -\n10) c",
+            "<ul><li>a</li></ul><hr><ol start=\"10\"><li>c</li></ol>",
+        ),
+        ("- a\n\n[b]: c\n10) d", "<ul><li>a</li></ul><p>10) d</p>"),
+        ("- a\n\nb\n*\n\nc", "<ul><li>a</li></ul><p>b *</p><p>c</p>"),
+        ("-\nb\n    c", "<ul><li></li></ul><p>b c</p>"),
+        ("-\nb\n10) c", "<ul><li></li></ul><p>b 10) c</p>"),
+    ] {
+        assert_eq!(rendered(text), shape::of(html), "{text:?}");
+    }
+}
+
+#[test]
 fn the_cells_of_a_table_below_a_closed_container_are_counted_as_on_github() {
     for (text, html) in [
         (
