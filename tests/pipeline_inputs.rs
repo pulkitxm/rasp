@@ -1898,6 +1898,80 @@ fn a_task_runs_again_when_ignored_types_that_its_settings_name_are_generated() {
 }
 
 #[test]
+fn ignored_types_count_however_the_settings_lead_to_them() {
+    for (settings, files) in [
+        (
+            "{\"files\": [], \"references\": [{\"path\": \"./.nuxt/tsconfig.app.json\"}]}",
+            &[
+                (
+                    ".nuxt/tsconfig.app.json",
+                    "{\"include\": [\"./nuxt.d.ts\", \"../app/**/*\"]}",
+                ),
+                (
+                    ".nuxt/nuxt.d.ts",
+                    "/// <reference types=\"vue\" />\n/// <reference path=\"types/imports.d.ts\" />\n",
+                ),
+                (".nuxt/types/imports.d.ts", "export {};\n"),
+            ][..],
+        ),
+        (
+            "{\"include\": [\".astro/types.d.ts\", \"**/*\"]}",
+            &[
+                (
+                    ".astro/types.d.ts",
+                    "/// <reference path=\"content.d.ts\" />\n",
+                ),
+                (".astro/content.d.ts", "export {};\n"),
+            ],
+        ),
+        (
+            "{\"compilerOptions\": {\"checkJs\": true}, \"include\": [\"src\"]}",
+            &[("src/made/messages.js", "export {};\n")],
+        ),
+        (
+            "{\"compilerOptions\": {\"baseUrl\": \".\", \"paths\": {\"@made/*\": [\"made/*\"], \"@/*\": [\"./*\"]}}, \"include\": [\"src\"]}",
+            &[("made/client.ts", "export {};\n")],
+        ),
+    ] {
+        let (dir, cached) = with_node("[tasks.types]\nrun = \"node types.js\"\ncache = true\n");
+        let root = dir.path();
+        write(root, ".gitignore", "tools\n.nuxt\n.astro\nmade\ncoverage\n");
+        write(root, "tsconfig.json", settings);
+        write(root, "src/b.ts", "export const b = 1;\n");
+        for (file, text) in files {
+            write(root, file, text);
+        }
+        assert!(!cached("types"), "{settings}");
+        assert!(cached("types"), "{settings}");
+        for (file, text) in files {
+            write(root, file, &format!("{text}\n"));
+            assert!(!cached("types"), "{file}");
+            assert!(cached("types"), "{file}");
+        }
+        write(root, "coverage/block.js", "1;\n");
+        write(root, "coverage/block.ts", "1;\n");
+        assert!(cached("types"), "{settings}");
+    }
+}
+
+#[test]
+fn a_pattern_for_every_file_brings_in_no_ignored_ones_from_wherever_the_task_runs() {
+    let (dir, cached) = with_node("[tasks.types]\nrun = \"node types.js\"\ncache = true\n");
+    let root = dir.path();
+    write(root, ".gitignore", "tools\ndist\n");
+    for folder in ["", "web/"] {
+        let settings = "{\"include\": [\"**/*.ts\"]}";
+        write(root, &format!("{folder}tsconfig.json"), settings);
+        write(root, &format!("{folder}src/b.ts"), "export const b = 1;\n");
+    }
+    assert!(!cached("types"));
+    for file in ["dist/a.d.ts", "web/dist/a.d.ts"] {
+        write(root, file, "export {};\n");
+        assert!(cached("types"), "{file}");
+    }
+}
+
+#[test]
 fn what_a_task_or_its_settings_write_themselves_is_no_generated_type() {
     let (dir, cached) = with_node(
         "[tasks.build]\nrun = \"node build.js\"\noutputs = [\"src/out/**\"]\ncache = true\n",
@@ -1926,6 +2000,26 @@ fn a_task_runs_again_when_prisma_has_made_another_client() {
         write(root, made, text);
         assert!(!cached("types"), "{text}");
         assert!(cached("types"), "{text}");
+    }
+}
+
+#[test]
+fn a_task_that_makes_the_client_of_prisma_is_cached_after_its_first_run() {
+    for (command, task) in [
+        (
+            "node generate.js",
+            "cache = true\noutputs = [\"node_modules/.prisma/**\"]",
+        ),
+        ("node prisma generate", "cache = true"),
+    ] {
+        let made = "node_modules/.prisma/client/index.d.ts";
+        let config = format!("[tasks.client]\nrun = \"echo new > {made} && {command}\"\n{task}\n");
+        let (dir, cached) = with_node(&config);
+        let root = dir.path();
+        write(root, "node_modules/@prisma/client/package.json", "{}");
+        write(root, made, "export type Tea = 1;\n");
+        assert!(!cached("client"), "{task}");
+        assert!(cached("client"), "{task}");
     }
 }
 
