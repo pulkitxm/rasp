@@ -20,7 +20,7 @@ pub(crate) use self::scene::Vigil;
 pub(crate) use exec::{Rebase, parse_lint, resolve_links};
 pub(crate) use steady::stdout;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -390,6 +390,19 @@ impl Hashed {
 }
 
 #[derive(Debug, Default)]
+struct Marks(Vec<bool>);
+
+impl Marks {
+    fn insert(&mut self, number: usize) -> bool {
+        if number >= self.0.len() {
+            self.0.resize(number + 1, false);
+        }
+        let mark = self.0.get_mut(number);
+        mark.is_some_and(|mark| !std::mem::replace(mark, true))
+    }
+}
+
+#[derive(Debug, Default)]
 struct Beyond {
     read: Vec<Read>,
     of_the_workspace: usize,
@@ -449,23 +462,25 @@ impl Beyond {
         }
         let follows = Hashed::chosen_elsewhere(node).is_some();
         let task = (node, hashes.number(Path::new(&node.task)));
-        let mut seen: HashSet<usize> = std::iter::once(own.0)
-            .chain(read.iter().map(|(read, _)| &**read))
-            .map(|read| hashes.number(dunce::simplified(&read.dir)))
-            .collect();
+        let mut seen = Marks::default();
+        for read in std::iter::once(own.0).chain(read.iter().map(|(read, _)| &**read)) {
+            _ = seen.insert(hashes.number(dunce::simplified(&read.dir)));
+        }
         let own_folder = dunce::simplified(&node.dir);
         let workspace = node.workspace.as_deref();
         let mut left = vec![steps_from(node, loaded, own, hashes, workspace)];
         for read in &read {
             left.push(steps_of(task, loaded, read, hashes, workspace));
         }
-        let mut files = HashSet::new();
+        let mut seen_files = Marks::default();
+        let mut files = Vec::new();
         let mut beyond = Vec::new();
         while !left.is_empty() {
             let mut wanted = Vec::new();
             for steps in &left {
                 found.doubt = found.doubt.take().or_else(|| steps.doubt.clone());
-                files.extend(steps.files.iter().copied());
+                let new = steps.files.iter().filter(|file| seen_files.insert(**file));
+                files.extend(new.copied());
                 for (folder, place) in steps.next.iter().filter(|_| follows) {
                     if seen.insert(*folder) && !hashes.is_below(*folder, own_folder) {
                         wanted.push(*place);
