@@ -951,6 +951,60 @@ fn runs_of_one_task_at_the_same_time_take_turns_and_keep_whole_outputs() {
 
 #[cfg(unix)]
 #[test]
+fn outputs_from_the_cache_wait_for_a_run_that_writes_them() {
+    for is_killed in [false, true] {
+        let dir = repo();
+        write(
+            dir.path(),
+            "rasp.toml",
+            "[tasks.build]\nrun = \"echo $MODE > out.txt; touch begun.$MODE; while [ $MODE = a ] && [ ! -e go ]; do sleep 0.02; done; touch ended.$MODE\"\npass_env = [\"MODE\"]\ninputs = [\"rasp.toml\"]\noutputs = [\"out.txt\"]\n",
+        );
+        let run = |mode: &str, says: &str| {
+            let says = std::fs::File::create(dir.path().join(says)).unwrap();
+            Command::new(env!("CARGO_BIN_EXE_rasp"))
+                .args(["run", "build"])
+                .current_dir(dir.path())
+                .env_remove("RASP_RUNNING")
+                .env("MODE", mode)
+                .stdout(says)
+                .spawn()
+                .unwrap()
+        };
+        let wait_until = |is_so: &mut dyn FnMut() -> bool| {
+            let started = std::time::Instant::now();
+            while !is_so() {
+                assert!(started.elapsed().as_secs() < 60, "too late");
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        };
+        assert!(run("b", "said").wait().unwrap().success());
+        let mut slow = run("a", "said");
+        wait_until(&mut || dir.path().join("begun.a").exists());
+        if is_killed {
+            slow.kill().unwrap();
+        }
+        let mut other = run("b", "other");
+        wait_until(&mut || {
+            other.try_wait().unwrap().is_some() || read(dir.path(), "other").contains("waits")
+        });
+        write(dir.path(), "go", "");
+        assert!(other.wait().unwrap().success());
+        assert_eq!(read(dir.path(), "out.txt"), "b\n");
+        wait_until(&mut || dir.path().join("ended.a").exists());
+        let ended = slow.wait().unwrap();
+        if is_killed {
+            let said = read(dir.path(), "other");
+            assert!(said.contains("a rasp that was killed"), "{said}");
+        } else {
+            assert!(ended.success());
+        }
+        assert!(run("a", "said").wait().unwrap().success());
+        assert_eq!(read(dir.path(), "out.txt"), "a\n", "killed: {is_killed}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
 fn what_a_killed_rasp_left_running_spoils_no_cached_output() {
     let dir = repo();
     write(
@@ -992,7 +1046,7 @@ fn what_a_killed_rasp_left_running_spoils_no_cached_output() {
     let ended = second.wait_with_output().unwrap();
     let said = String::from_utf8_lossy(&ended.stdout);
     assert!(ended.status.success(), "{said}");
-    assert!(said.contains("left its command running"), "{said}");
+    assert!(said.contains("a rasp that was killed"), "{said}");
     wait_for(&format!("done.{}", killed.id()));
     let third = ok(dir.path(), &["run", "build"]);
     assert!(!third.contains("1 cached"), "{third}");
