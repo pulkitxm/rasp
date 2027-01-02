@@ -1199,6 +1199,32 @@ cache = false
 }
 
 #[test]
+fn a_fmt_task_may_say_itself_that_it_only_checks() {
+    for given in ["\"--check\"", "\"--check\", \"--diff\"", "\"--diff\"", ""] {
+        let dir = repo();
+        let task = format!("[tasks.style]\nstep = \"fmt\"\nargs = [{given}]\n");
+        write(dir.path(), "rasp.toml", &task);
+        write(dir.path(), "a.py", "a = 1\n");
+        let clean = rasp(dir.path(), &["run", "style"]);
+        assert!(clean.status.success(), "{given}: {}", text(&clean.stdout));
+        write(dir.path(), "a.py", "a  =  1\n");
+        let found = rasp(dir.path(), &["run", "style"]);
+        assert_eq!(
+            found.status.code(),
+            Some(1),
+            "{given}: {}",
+            text(&found.stdout)
+        );
+        assert!(
+            text(&found.stdout).contains("a.py"),
+            "{given}: {}",
+            text(&found.stdout)
+        );
+        assert_eq!(read(dir.path(), "a.py"), "a  =  1\n", "{given}");
+    }
+}
+
+#[test]
 fn the_audit_step_keeps_the_token_it_posts_with() {
     let dir = repo();
     let root = dir.path();

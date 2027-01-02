@@ -475,8 +475,10 @@ fn builtin(step: Step, node: &Node, ctx: &Context<'_>, notes: Notes<'_>) -> Resu
         }
         Step::Fmt => {
             let mut command = rasp(node, ctx)?;
+            let checks_already = node.spec.args.iter().any(|arg| arg == "--check");
             _ = command
-                .args(["fmt", "--check"])
+                .arg("fmt")
+                .args((!checks_already).then_some("--check"))
                 .args(config.iter())
                 .args(affected.iter())
                 .args(&node.spec.args);
