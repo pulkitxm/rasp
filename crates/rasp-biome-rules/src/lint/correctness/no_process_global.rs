@@ -164,7 +164,7 @@ impl Rule for NoProcessGlobal {
 fn first_process(root: &AnyJsRoot, model: &SemanticModel) -> Option<SyntaxNode<JsLanguage>> {
     root.syntax()
         .descendants()
-        .filter(|node| node.kind() == JsSyntaxKind::JS_REFERENCE_IDENTIFIER)
+        .filter(|node| node.kind() == JsSyntaxKind::JS_IDENTIFIER_EXPRESSION)
         .filter_map(AnyPossibleGlobalIdentifier::cast)
         .find(|node| {
             global_identifier(node).is_some_and(|(reference, name)| {

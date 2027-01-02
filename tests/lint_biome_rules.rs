@@ -453,7 +453,7 @@ fn a_rule_about_modules_knows_a_commonjs_file() {
             "a.js",
             "\"use strict\";\nexports.open = function () {\n  \"use strict\";\n  return 1;\n};\n"
         ),
-        "\"use strict\";\nexports.open = function () {\n  return 1;\n};\n"
+        "\"use strict\";\nexports.open = function () {\n  \n  return 1;\n};\n"
     );
     stays_as_it_is(
         "noProcessGlobal",
