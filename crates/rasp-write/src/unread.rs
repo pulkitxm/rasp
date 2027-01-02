@@ -5,7 +5,7 @@ use std::sync::OnceLock;
 
 use crate::free::{innermost, once_let_go};
 use crate::platform::once_in_place;
-use crate::still::while_nothing_moves;
+use crate::still::{while_names_stay, while_nothing_moves};
 
 pub type Unread = fn(path: &Path, error: &io::Error);
 
@@ -89,7 +89,8 @@ pub fn own_utf8(path: &Path) -> Option<String> {
 }
 
 pub fn list(folder: &Path) -> io::Result<Vec<DirEntry>> {
-    although_replaced(|| once_let_go(folder, || std::fs::read_dir(folder)?.collect()))
+    let names = || while_names_stay(|| std::fs::read_dir(folder)?.collect());
+    although_replaced(|| once_let_go(folder, names))
 }
 
 pub fn own_folder(folder: &Path) -> Vec<DirEntry> {
@@ -100,8 +101,19 @@ pub fn metadata(path: &Path) -> io::Result<Metadata> {
     once_in_place(path, || std::fs::metadata(path))
 }
 
+pub fn symlink_metadata(path: &Path) -> io::Result<Metadata> {
+    once_in_place(path, || std::fs::symlink_metadata(path))
+}
+
 pub fn canonicalize(path: &Path) -> io::Result<PathBuf> {
+    if cfg!(target_os = "linux") {
+        return std::fs::canonicalize(path);
+    }
     while_nothing_moves(|| std::fs::canonicalize(path))
+}
+
+pub fn exists(path: &Path) -> bool {
+    metadata(path).is_ok()
 }
 
 pub fn is_file(path: &Path) -> bool {

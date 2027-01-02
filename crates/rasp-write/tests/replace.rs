@@ -49,10 +49,14 @@ fn a_file_is_found_at_every_moment_of_its_replacement() {
             assert!(rasp_write::metadata(&path).unwrap().is_file());
             assert!(rasp_write::is_file(&path));
             assert!(rasp_write::is_there(&path));
+            assert!(rasp_write::exists(&path));
+            assert!(rasp_write::symlink_metadata(&path).unwrap().is_file());
             assert_eq!(
                 rasp_write::canonicalize(&path).unwrap(),
                 real.join("a.json")
             );
+            let listed = rasp_write::list(&real).unwrap();
+            assert!(listed.iter().any(|entry| entry.file_name() == "a.json"));
         }
     });
 }

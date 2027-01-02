@@ -11,7 +11,7 @@ use std::{
 
 use {
     crossbeam_deque::{Steal, Stealer, Worker as Deque},
-    rasp_write::once_let_go,
+    rasp_write::{once_let_go, while_names_stay},
     same_file::Handle,
     walkdir::WalkDir,
 };
@@ -1117,8 +1117,23 @@ impl Work {
     }
 
     fn read_dir(&mut self) -> Result<ReadDirResult, Error> {
-        let readdir = match once_let_go(self.dent.path(), || fs::read_dir(self.dent.path())) {
-            Ok(readdir) => readdir,
+        let depth = self.dent.depth() + 1;
+        let list = || {
+            let mut result = ReadDirResult::default();
+            for entry in fs::read_dir(self.dent.path())? {
+                match entry {
+                    Ok(entry) => result.entries.push(DirEntryRaw::from_entry(depth, &entry)),
+                    Err(err) => result.errors.push(
+                        Error::from(err)
+                            .with_path(self.dent.path())
+                            .with_depth(depth),
+                    ),
+                }
+            }
+            Ok(result)
+        };
+        let result = match once_let_go(self.dent.path(), || while_names_stay(list)) {
+            Ok(result) => result,
             Err(err) => {
                 let err = Error::from(err)
                     .with_path(self.dent.path())
@@ -1126,18 +1141,6 @@ impl Work {
                 return Err(err);
             }
         };
-        let mut result = ReadDirResult::default();
-        let depth = self.dent.depth() + 1;
-        for entry in readdir {
-            match entry {
-                Ok(entry) => result.entries.push(DirEntryRaw::from_entry(depth, &entry)),
-                Err(err) => result.errors.push(
-                    Error::from(err)
-                        .with_path(self.dent.path())
-                        .with_depth(depth),
-                ),
-            }
-        }
         let entries = result.entries.iter().flatten();
         let names = entries.filter_map(|entry| entry.path.file_name());
         let (ig, err) = self.ignore.add_child_with_names(self.dent.path(), names);

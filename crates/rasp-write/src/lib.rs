@@ -80,13 +80,15 @@ pub use crate::processor::processor_time;
 use crate::room::Rooms;
 pub use crate::script::{ScriptKind, is_stream};
 pub use crate::spare::{both, can_start, is_refused};
+pub use crate::still::while_names_stay;
 use crate::swap::{CHANGED, Swap, Swapped};
 pub use crate::tally::{Tally, fixed_so_far, note_fixed, take_fixed, tally};
 use crate::turns::Turn;
 pub use crate::turns::updated_files;
 pub use crate::unread::{
-    canonicalize, folder_if_allowed, is_absent, is_closed, is_file, is_there, list, may_exist,
-    metadata, name, named, on_unread, own_file, own_folder, own_text, own_utf8,
+    canonicalize, exists, folder_if_allowed, is_absent, is_closed, is_file, is_there, list,
+    may_exist, metadata, name, named, on_unread, own_file, own_folder, own_text, own_utf8,
+    symlink_metadata,
 };
 pub use crate::workers::{has_workers, other_threads_have_workers, start_workers};
 pub use crate::writers::{Unsaved, Writers, has_too_many_open_files};
