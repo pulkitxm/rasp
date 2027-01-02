@@ -1,18 +1,17 @@
-use std::cell::Cell;
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 const LONGEST_GAP: Duration = Duration::from_millis(500);
 
-thread_local! {
-    static WATCHED: Cell<Option<(Instant, Duration)>> = const { Cell::new(None) };
-}
+static WATCHED: Mutex<Option<(Instant, Duration)>> = Mutex::new(None);
 
 #[must_use]
 pub fn watched_time() -> Duration {
+    let mut watched = WATCHED.lock().unwrap_or_else(PoisonError::into_inner);
     let now = Instant::now();
-    let (last, before) = WATCHED.get().unwrap_or((now, Duration::ZERO));
+    let (last, before) = watched.unwrap_or((now, Duration::ZERO));
     let time = before + now.saturating_duration_since(last).min(LONGEST_GAP);
-    WATCHED.set(Some((now, time)));
+    *watched = Some((now, time));
     time
 }
 

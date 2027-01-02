@@ -197,25 +197,3 @@ pub fn is_too_deep_to_parse() -> bool {
 pub fn is_too_deep_to_lay_out() -> bool {
     uses_more_quarters_than(3)
 }
-
-#[cfg(test)]
-mod tests {
-    use std::time::Duration;
-
-    use super::{Limits, Spent, is_late, spent, start};
-
-    #[test]
-    fn a_pause_does_not_use_up_the_time_of_a_file() {
-        let limit = Duration::from_secs(1);
-        start(Limits {
-            time: Some(limit),
-            ..Limits::default()
-        });
-        std::thread::sleep(limit * 2);
-        assert!(!is_late());
-        while !is_late() {
-            std::hint::spin_loop();
-        }
-        assert_eq!(spent(), Some(Spent::Time(limit)));
-    }
-}

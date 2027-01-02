@@ -35,26 +35,58 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
-      - run: cargo fmt --all -- --check
+      - if: runner.os == 'Linux'
+        run: cargo fmt --all -- --check
       - if: ${{ !cancelled() }}
-        run: cargo test --config .github/tests.toml --locked -p rasp-write -p rasp-cfamily -p rasp-kotlin --no-fail-fast
+        run: cargo test --config .github/tests.toml --locked -p rasp-write -p rasp-cfamily -p rasp-kotlin -p rasp-dart -p rasp-infra --no-fail-fast
       - if: ${{ !cancelled() }}
-        run: cargo clippy --locked --all-targets -p rasp-write -p rasp-cfamily -p rasp-kotlin -- -D warnings
+        run: cargo clippy --locked --all-targets -p rasp-write -p rasp-cfamily -p rasp-kotlin -p rasp-dart -p rasp-infra -p rasp-cli -- -D warnings
       - name: A clock that counts the pause must be found
         if: ${{ !cancelled() }}
         run: |
           python trial/plant.py crates/rasp-write/src/watched.rs "const LONGEST_GAP: Duration = Duration::from_millis(500);" "const LONGEST_GAP: Duration = Duration::from_secs(500);"
-          for crate in rasp-cfamily rasp-kotlin; do
-            cargo test --config .github/tests.toml --locked -p $crate --lib a_pause_does_not > planted.txt 2>&1 && echo "RESULT $crate, old clock: NOT FOUND" || echo "RESULT $crate, old clock: found"
-            grep "^test result\|panicked\|^error" planted.txt | head -3 | sed 's/^/RESULT   /'
+          for crate in rasp-cfamily rasp-dart rasp-infra rasp-kotlin; do
+            which="--test pause"; [ $crate = rasp-kotlin ] && which=--lib
+            cargo test --config .github/tests.toml --locked -p $crate $which a_pause_is_not > planted.txt 2>&1 && echo "RESULT $crate, old clock: NOT FOUND" || echo "RESULT $crate, old clock: found"
+            grep "^test result\|panicked\|^error" planted.txt | head -4 | sed 's/^/RESULT   /'
           done
           git checkout crates
-      - name: Pause rasp while it formats, released and now
-        if: ${{ !cancelled() && runner.os == 'Linux' }}
+
+  proof:
+    name: Pause rasp while it works, released and now
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps: &start
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: false
+      - name: Build rasp before and after the change
+        env:
+          CARGO_PROFILE_RELEASE_LTO: "off"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
+        run: |
+          echo "SECTIONS { .literals : SUBALIGN(64) { *(.rodata..L* .rodata.str*) } } INSERT BEFORE .eh_frame_hdr;" > "$RUNNER_TEMP/aligned.ld"
+          build() { cargo rustc --release --locked --bin rasp --config profile.release.package.rasp-cli.codegen-units=1 -- -C link-arg="-Wl,-T,$RUNNER_TEMP/aligned.ld"; }
+          build && cp target/release/rasp rasp-head
+          git apply -R trial/watched.patch && git diff --stat && build && cp target/release/rasp rasp-base
+      - if: github.job == 'proof'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cargo build --config .github/tests.toml --locked -p rasp-cli --bin rasp
-          mkdir ../old && gh release download v0.1.9 --pattern 'rasp-x86_64-unknown-linux-musl.tar.xz' --dir ../old && (cd ../old && ls && tar xf *.tar.* && find . -name rasp -type f)
-          python trial/pause-proof.py v0.1.9 "$(find ../old -name rasp -type f | head -1)"
-          python trial/pause-proof.py now target/debug/rasp
+          mkdir ../old && gh release download v0.1.9 --pattern rasp-x86_64-unknown-linux-musl.tar.xz --dir ../old && (cd ../old && tar xf *.tar.xz)
+          python3 trial/pause-proof.py v0.1.9 "$(find ../old -name rasp -type f | head -1)"
+          python3 trial/pause-proof.py now rasp-head
+      - if: github.job == 'speed'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq valgrind > /dev/null
+          python3 trial/watched-speed.py rasp-base rasp-head
+
+  speed:
+    name: What the clock costs
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps: *start

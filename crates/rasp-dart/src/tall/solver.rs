@@ -1,11 +1,14 @@
 use std::cmp::Ordering;
-use std::time::Instant;
+use std::time::Duration;
+
+use rasp_write::watched_time;
 
 use super::layout::Layout;
 use super::output::{Measure, Output};
 use super::piece::{PieceId, Pieces};
 use super::state::{State, UNSPLIT};
 use super::style::Style;
+
 use crate::Error;
 
 const MAX_ATTEMPTS: usize = 10000;
@@ -166,7 +169,7 @@ pub(super) struct Solver<'a> {
     stamp: u32,
     cache: Vec<Option<usize>>,
     entries: Vec<CacheEntry>,
-    deadline: Option<Instant>,
+    deadline: Option<Duration>,
     most_held: usize,
     held: usize,
     kept: usize,
@@ -177,7 +180,7 @@ impl<'a> Solver<'a> {
     pub fn new(
         pieces: &'a Pieces,
         style: Style,
-        deadline: Option<Instant>,
+        deadline: Option<Duration>,
         most_held: usize,
     ) -> Self {
         Self {
@@ -333,7 +336,7 @@ impl<'a> Solver<'a> {
     }
 
     fn must_stop(&mut self) -> bool {
-        if self.stopped.is_none() && self.deadline.is_some_and(|end| Instant::now() >= end) {
+        if self.stopped.is_none() && self.deadline.is_some_and(|end| watched_time() >= end) {
             self.stopped = Some(Error::TimedOut);
         }
         self.stopped.is_some()

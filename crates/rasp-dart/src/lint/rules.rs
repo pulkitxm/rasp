@@ -1,5 +1,6 @@
 use std::path::PathBuf;
-use std::time::Instant;
+
+use rasp_write::watched_time;
 
 use super::libraries::Owner;
 use super::names::{
@@ -7,6 +8,7 @@ use super::names::{
 };
 use super::references::WILDCARDS;
 use super::{Linter, comments};
+
 use crate::ast::{Ast, Node, NodeId, NodeList, VariableDeclarationList};
 use crate::token::{TokenId, TokenKind};
 use crate::{Error, Result};
@@ -192,7 +194,7 @@ impl Linter<'_> {
 
     pub(super) fn check_time(&self) -> Result<()> {
         match self.options.deadline {
-            Some(deadline) if Instant::now() >= deadline => Err(Error::TimedOut),
+            Some(deadline) if watched_time() >= deadline => Err(Error::TimedOut),
             _ => Ok(()),
         }
     }

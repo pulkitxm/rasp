@@ -91,12 +91,25 @@ impl Budget {
 
 #[cfg(test)]
 mod tests {
+    use std::process::Command;
     use std::time::Duration;
 
     use super::{Budget, Limit, Limits};
 
+    const ALONE: &str = "RASP_TEST_KOTLIN_PAUSE";
+    const NAME: &str =
+        "budget::tests::a_pause_is_not_spent_on_a_file_and_endless_work_stops_at_the_limit";
+
     #[test]
-    fn a_pause_does_not_use_up_the_time_of_a_file() {
+    fn a_pause_is_not_spent_on_a_file_and_endless_work_stops_at_the_limit() {
+        if std::env::var_os(ALONE).is_none() {
+            let mut alone = Command::new(std::env::current_exe().unwrap());
+            let run = alone.args(["--exact", NAME]).env(ALONE, "1").output();
+            let run = run.unwrap();
+            let shown = String::from_utf8_lossy(&run.stdout);
+            assert!(shown.contains("1 passed"), "{shown}");
+            return;
+        }
         let limit = Duration::from_secs(1);
         let mut budget = Budget::new(Limits {
             time: Some(limit),

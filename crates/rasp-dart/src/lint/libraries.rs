@@ -1,7 +1,9 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
-use std::time::Instant;
+use std::time::Duration;
+
+use rasp_write::watched_time;
 
 use crate::ast::Scanned;
 use crate::config::{Cached, FLUTTER, Place, Scope, Settings, cached};
@@ -189,7 +191,7 @@ impl Library {
 pub(super) struct Source<'a> {
     pub(super) path: &'a Path,
     pub(super) settings: &'a Settings,
-    pub(super) deadline: Option<Instant>,
+    pub(super) deadline: Option<Duration>,
 }
 
 pub(super) type Prefixes = HashMap<String, HashSet<String>>;
@@ -896,7 +898,7 @@ impl Libraries {
         while let Some(path) = open.pop() {
             if source
                 .deadline
-                .is_some_and(|deadline| Instant::now() >= deadline)
+                .is_some_and(|deadline| watched_time() >= deadline)
             {
                 return Err(Error::TimedOut);
             }
