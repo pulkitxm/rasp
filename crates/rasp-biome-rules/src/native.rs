@@ -153,7 +153,7 @@ macro_rules! rules_for {
                 .actions(biome_analyze::ActionFilter::rule_fix())
                 .next()
                 .and_then(|action| {
-                    crate::changed(text, &action.mutation.commit().to_string(), false)
+                    crate::changed(text, crate::edited(text, action.mutation), false)
                 });
             Some(crate::native::Found {
                 rule: NAMES.iter().copied().find(|name| *name == rule)?,

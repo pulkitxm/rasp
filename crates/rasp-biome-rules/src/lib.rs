@@ -2,6 +2,7 @@ pub mod a11y;
 pub mod assist;
 pub mod ast_utils;
 pub mod css;
+mod edited;
 pub mod frameworks;
 pub mod html;
 pub mod json;
@@ -29,10 +30,11 @@ use biome_diagnostics::{Diagnostic, PrintDescription};
 use biome_js_parser::JsParserOptions;
 use biome_js_syntax::{AnyJsRoot, JsLanguage, JsSyntaxKind, JsSyntaxToken};
 use biome_languages::javascript::LanguageVariant;
-use biome_rowan::{AstNode, BatchMutation, TextRange};
+use biome_rowan::{AstNode, BatchMutation, Language, TextRange};
 use camino::Utf8Path;
 use serde_json::Value;
 
+use crate::edited::Edited;
 use crate::services::embedded::EmbeddedService;
 use crate::services::project::Project;
 
@@ -236,7 +238,8 @@ pub fn organized(
         };
         root = changed;
     }
-    Ok(changed(text, &root.syntax().to_string(), true))
+    let after = root.syntax().to_string();
+    Ok(changed(text, Edited::whole(text, after), true))
 }
 
 const KEEPS_BEHAVIOUR: [&str; 3] = ["noOctalEscape", "noUnusedTemplateLiteral", "useWhile"];
@@ -291,8 +294,7 @@ pub fn problems(
             .and_then(|action| {
                 let is_safe = KEEPS_BEHAVIOUR.contains(&rule.rule_name())
                     && !is_a_statement_of_its_own(&root, signal);
-                let after = action.mutation.commit();
-                changed(text, &after.to_string(), is_safe)
+                changed(text, edited(text, action.mutation), is_safe)
             });
         found.extend(problem(signal, fix));
     });
@@ -310,37 +312,26 @@ fn problem(signal: &dyn AnalyzerSignal<JsLanguage>, fix: Option<Change>) -> Opti
     })
 }
 
-fn changed(before: &str, after: &str, is_safe: bool) -> Option<Change> {
-    let same = |(a, b): &(char, char)| a == b;
-    let start: usize = before
-        .chars()
-        .zip(after.chars())
-        .take_while(same)
-        .map(|(a, _)| a.len_utf8())
-        .sum();
-    let (old, new) = (before.get(start..)?, after.get(start..)?);
-    let end: usize = old
-        .chars()
-        .rev()
-        .zip(new.chars().rev())
-        .take_while(same)
-        .map(|(a, _)| a.len_utf8())
-        .sum();
-    let old = old.get(..old.len() - end)?;
-    let new = new.get(..new.len() - end)?;
-    let end = start + old.len();
+pub(crate) fn edited<L: Language>(text: &str, mutation: BatchMutation<L>) -> Edited {
+    let before = mutation.root().clone();
+    Edited::between(text, &before, &mutation.commit())
+}
+
+fn changed(before: &str, edited: Edited, is_safe: bool) -> Option<Change> {
+    let Edited { start, end, text } = edited.smallest(before)?;
+    let old = before.get(start..end)?;
     let is_word = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
     let has_space = old.starts_with(char::is_whitespace) || old.ends_with(char::is_whitespace);
     let (left, right) = (before.get(..start)?, before.get(end..)?);
-    let joins_words = new.is_empty()
+    let joins_words = text.is_empty()
         && has_space
         && left.chars().next_back() != old.chars().next_back()
         && left.ends_with(|c| is_word(c) || matches!(c, '"' | '\'' | '}'))
         && right.starts_with(is_word);
-    (!old.is_empty() || !new.is_empty()).then(|| Change {
+    Some(Change {
         start,
         end,
-        text: if joins_words { " " } else { new }.to_owned(),
+        text: if joins_words { " ".to_owned() } else { text },
         is_safe,
     })
 }
