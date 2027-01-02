@@ -1,12 +1,11 @@
-use memchr::memmem::{Finder, FinderRev};
+use memchr::memmem::Finder;
 
 use oxc_span::SourceType;
 
 use crate::loader::JavaScriptSource;
 
 use super::{
-    AttributeValue, COMMENT_END, COMMENT_START, SCRIPT_END, SCRIPT_START, find_attribute,
-    find_script_closing_angle, find_script_start,
+    AttributeValue, SCRIPT_END, find_attribute, find_script_closing_angle, find_script_start,
 };
 
 pub struct SveltePartialLoader<'a> {
@@ -45,19 +44,10 @@ impl<'a> SveltePartialLoader<'a> {
 
     /// Find the next `<script>` block, starting at offset `pointer`, and advance `pointer` past it.
     fn parse_script(&self, pointer: &mut usize) -> Option<JavaScriptSource> {
-        let script_start_finder = Finder::new(SCRIPT_START);
         let script_end_finder = Finder::new(SCRIPT_END);
-        let comment_start_finder = FinderRev::new(COMMENT_START);
-        let comment_end_finder: Finder<'_> = Finder::new(COMMENT_END);
         loop {
             // find opening "<script"
-            *pointer += find_script_start(
-                self.source_text,
-                *pointer,
-                &script_start_finder,
-                &comment_start_finder,
-                &comment_end_finder,
-            )?;
+            *pointer += find_script_start(self.source_text, *pointer)?;
 
             // skip `<script-...>` tags and keep searching for a real `<script>` block
             let is_script_tag_boundary = self.source_text[*pointer..]

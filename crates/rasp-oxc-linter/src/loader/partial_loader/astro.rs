@@ -1,12 +1,11 @@
-use memchr::memmem::{Finder, FinderRev};
+use memchr::memmem::Finder;
 
 use oxc_span::SourceType;
 
 use crate::loader::JavaScriptSource;
 
 use super::{
-    AttributeValue, COMMENT_END, COMMENT_START, SCRIPT_END, SCRIPT_START, find_attribute,
-    find_script_closing_angle, find_script_start,
+    AttributeValue, SCRIPT_END, find_attribute, find_script_closing_angle, find_script_start,
 };
 
 const ASTRO_SPLIT: &str = "---";
@@ -82,10 +81,7 @@ impl<'a> AstroPartialLoader<'a> {
     /// In .astro files, you can add client-side JavaScript by adding one (or more) `<script>` tags.
     /// <https://docs.astro.build/en/guides/client-side-scripts/#using-script-in-astro>
     fn parse_scripts(&self, start: usize) -> Vec<JavaScriptSource> {
-        let script_start_finder = Finder::new(SCRIPT_START);
         let script_end_finder = Finder::new(SCRIPT_END);
-        let comment_start_finder = FinderRev::new(COMMENT_START);
-        let comment_end_finder = Finder::new(COMMENT_END);
 
         let mut results = vec![];
         let mut pointer = start;
@@ -93,13 +89,7 @@ impl<'a> AstroPartialLoader<'a> {
         loop {
             let js_end;
             // find opening "<script"
-            if let Some(offset) = find_script_start(
-                self.source_text,
-                pointer,
-                &script_start_finder,
-                &comment_start_finder,
-                &comment_end_finder,
-            ) {
+            if let Some(offset) = find_script_start(self.source_text, pointer) {
                 pointer += offset;
             } else {
                 break;

@@ -6,6 +6,7 @@ use oxc_span::SourceType;
 
 use super::{
     AttributeValue, COMMENT_END, COMMENT_START, JavaScriptSource, SCRIPT_START, find_attribute,
+    find_script_closing_angle,
 };
 
 const SCRIPT_CLOSE: &str = "</script";
@@ -60,9 +61,9 @@ impl<'a> HtmlPartialLoader<'a> {
         while let Some(offset) = memchr(b'<', &lower.as_bytes()[pointer..]) {
             pointer += offset;
             let rest = &lower[pointer..];
-            if let Some(comment) = rest.strip_prefix(COMMENT_START) {
-                let Some(length) = length_of_comment(comment) else { break };
-                pointer += COMMENT_START.len() + length;
+            if rest.starts_with(COMMENT_START) {
+                let Some(length) = length_of_comment(rest) else { break };
+                pointer += length;
                 continue;
             }
             if !rest[1..].starts_with(|c: char| c.is_ascii_alphabetic()) {
@@ -134,17 +135,34 @@ fn handlers_of(tag: &str) -> Vec<&str> {
     found
 }
 
+pub(super) fn length_before_a_script(rest: &str) -> Option<usize> {
+    let after = &rest[1..];
+    let length = after
+        .find(|c: char| !(c.is_ascii_alphanumeric() || "-.:_".contains(c)))
+        .unwrap_or(after.len());
+    let (name, after) = after.split_at(length);
+    if name.is_empty() || !ends_a_name(after) {
+        return Some(1);
+    }
+    let length = find_script_closing_angle(rest, 1)? + 2;
+    let (tag, after) = rest.split_at(length);
+    let holds_text = ["style", "textarea", "title"].contains(&name) && !tag.ends_with("/>");
+    let text = if holds_text { length_of_text(after, name)? } else { 0 };
+    (!tag.contains(SCRIPT_START)).then_some(length + text)
+}
+
 fn ends_a_name(rest: &str) -> bool {
     rest.starts_with(|c: char| c.is_ascii_whitespace() || matches!(c, '>' | '/'))
 }
 
-fn length_of_comment(text: &str) -> Option<usize> {
+pub(super) fn length_of_comment(rest: &str) -> Option<usize> {
+    let text = &rest[COMMENT_START.len()..];
     if let Some(end) = [">", "->"].iter().find(|end| text.starts_with(**end)) {
-        return Some(end.len());
+        return Some(COMMENT_START.len() + end.len());
     }
     memchr_iter(b'>', text.as_bytes())
         .find(|at| ["--", "--!"].iter().any(|end| text[..*at].ends_with(end)))
-        .map(|at| at + 1)
+        .map(|at| COMMENT_START.len() + at + 1)
 }
 
 fn length_of_tag(text: &str) -> Option<usize> {
