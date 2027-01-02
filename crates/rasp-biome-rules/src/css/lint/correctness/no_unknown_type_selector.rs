@@ -9,7 +9,11 @@ use biome_rule_options::no_unknown_type_selector::NoUnknownTypeSelectorOptions;
 
 use crate::css::utils::is_known_type_selector;
 
-const VIEW_TRANSITION_PSEUDO_ELEMENTS: [&str; 5] = [
+const PSEUDO_ELEMENTS_WITH_A_NAME: [&str; 9] = [
+    "cue",
+    "cue-region",
+    "picker",
+    "scroll-button",
     "view-transition",
     "view-transition-group",
     "view-transition-image-pair",
@@ -22,7 +26,7 @@ const VIEW_TRANSITION_PSEUDO_ELEMENTS: [&str; 5] = [
 ///
 /// That argument names a `view-transition-name` rather than an element, so it
 /// can be any author-defined identifier.
-fn is_in_view_transition_pseudo_element(type_selector: &CssTypeSelector) -> bool {
+fn is_name_of_pseudo_element(type_selector: &CssTypeSelector) -> bool {
     // According to the AST structure: CssTypeSelector -> CssCompoundSelector -> CssPseudoElementFunctionSelector
     type_selector
         .syntax()
@@ -32,7 +36,7 @@ fn is_in_view_transition_pseudo_element(type_selector: &CssTypeSelector) -> bool
         .and_then(|name| name.value_token().ok())
         .is_some_and(|token| {
             let name = token.text_trimmed();
-            VIEW_TRANSITION_PSEUDO_ELEMENTS
+            PSEUDO_ELEMENTS_WITH_A_NAME
                 .iter()
                 .any(|pseudo_element| pseudo_element.eq_ignore_ascii_case(name))
         })
@@ -104,7 +108,7 @@ impl Rule for NoUnknownTypeSelector {
     fn run(ctx: &RuleContext<Self>) -> Option<Self::State> {
         let css_type_selector = ctx.query();
 
-        if is_in_view_transition_pseudo_element(css_type_selector) {
+        if is_name_of_pseudo_element(css_type_selector) {
             return None;
         }
 

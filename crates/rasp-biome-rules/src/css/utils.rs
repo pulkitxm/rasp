@@ -44,6 +44,7 @@ pub fn is_pseudo_elements(prop: &str) -> bool {
         || VENDOR_SPECIFIC_PSEUDO_ELEMENTS.binary_search(&prop).is_ok()
         || SHADOW_TREE_PSEUDO_ELEMENTS.binary_search(&prop).is_ok()
         || OTHER_PSEUDO_ELEMENTS.binary_search(&prop).is_ok()
+        || matches!(prop, "ng-deep" | "v-deep" | "interest-hint")
 }
 
 /// Check if the input string is custom selector
