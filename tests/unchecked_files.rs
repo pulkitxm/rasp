@@ -424,6 +424,10 @@ fn line_endings_of_a_mixed_manifest_stay() {
     let dir = project(&[
         ("Cargo.toml", manifest.as_bytes()),
         ("src/main.rs", b"use serde as _;\nfn main() {}\n"),
+        (
+            "vendor/unused/Cargo.toml",
+            b"[package]\nname = \"unused\"\nversion = \"1.0.0\"\n",
+        ),
     ]);
     drop(
         command(dir.path(), &["deadcode", "--fix"])

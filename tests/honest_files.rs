@@ -933,6 +933,14 @@ mod closed {
                 ("b/Cargo.toml", two.as_bytes()),
                 ("b/src/main.rs", b"mod x;\nfn main() {}\n"),
                 ("b/src/x.rs", b"use serde::de::IgnoredAny;\n"),
+                (
+                    "a/vendor/serde/Cargo.toml",
+                    b"[package]\nname = \"serde\"\n",
+                ),
+                (
+                    "b/vendor/serde/Cargo.toml",
+                    b"[package]\nname = \"serde\"\n",
+                ),
             ]);
             let [a, b] = ["a/Cargo.toml", "b/Cargo.toml"].map(|name| project.root().join(name));
             if is_shared {

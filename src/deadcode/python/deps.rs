@@ -490,6 +490,7 @@ pub(crate) fn analyze(root: &Path, cwd: &Path) -> Vec<Finding> {
             name: module.to_owned(),
             message: format!("'{module}' imported {reason}"),
             confidence: None,
+            is_guess: false,
         });
     }
     let mut seen = BTreeSet::new();
@@ -525,6 +526,7 @@ pub(crate) fn analyze(root: &Path, cwd: &Path) -> Vec<Finding> {
                 name: name.to_owned(),
                 message: format!("'{name}' {reason}"),
                 confidence: None,
+                is_guess: false,
             });
         }
     }

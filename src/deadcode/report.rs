@@ -131,6 +131,7 @@ pub(crate) struct Finding {
     pub(crate) name: String,
     pub(crate) message: String,
     pub(crate) confidence: Option<u8>,
+    pub(crate) is_guess: bool,
 }
 
 impl Finding {
@@ -398,7 +399,7 @@ pub(crate) fn js_json(issues: &[Issue]) -> Json {
 }
 
 fn finding_json(finding: &Finding) -> Json {
-    json!({
+    let mut found = json!({
         "file": finding.file,
         "line": finding.line,
         "col": finding.col,
@@ -408,7 +409,11 @@ fn finding_json(finding: &Finding) -> Json {
         "name": finding.name,
         "message": finding.message,
         "confidence": finding.confidence,
-    })
+    });
+    if let Some(found) = found.as_object_mut().filter(|_| finding.is_guess) {
+        drop(found.insert("guess".to_owned(), json!(true)));
+    }
+    found
 }
 
 fn markdown(out: &mut dyn Write, report: &Report) -> Result<()> {
