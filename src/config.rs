@@ -106,19 +106,6 @@ fn is_there(file: &Path) -> bool {
     rasp_write::has_entry(file) && !file.parent().is_some_and(rasp_write::is_closed)
 }
 
-fn text_of(file: &Path) -> Result<String> {
-    crate::engine::read_text(file).map_err(|error| {
-        let shown = dunce::simplified(file).display();
-        match std::fs::read_link(file) {
-            Ok(target) if error.kind() == std::io::ErrorKind::NotFound => anyhow::anyhow!(
-                "cannot read {shown}: it is a link to {}, which is not there",
-                target.display()
-            ),
-            _ => anyhow::Error::new(error).context(format!("cannot read {shown}")),
-        }
-    })
-}
-
 pub(crate) fn has_file(dir: &Path) -> bool {
     FILE_NAMES.iter().any(|name| is_there(&dir.join(name)))
 }
@@ -585,7 +572,8 @@ fn layers(start: &Path, explicit: Option<&Path>) -> Result<Layers> {
             .map(|name| current.join(name))
             .find(|candidate| is_there(candidate))
         {
-            let text = text_of(&candidate)?;
+            let text = crate::engine::read_text(&candidate)
+                .with_context(|| format!("cannot read {}", candidate.display()))?;
             let parsed = table(&text, &candidate);
             let stop = parsed
                 .as_ref()
@@ -923,7 +911,8 @@ impl Tree {
     }
 
     fn layered(dir: &Path, file: PathBuf, above: Option<&Home>) -> Result<Home> {
-        let text = text_of(&file)?;
+        let text = crate::engine::read_text(&file)
+            .with_context(|| format!("cannot read {}", dunce::simplified(&file).display()))?;
         let table = table(&text, &file)?;
         let fresh = table.get("root").and_then(toml::Value::as_bool) == Some(true);
         let mut layers = match above {
