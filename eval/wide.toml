@@ -706,25 +706,28 @@ repo = "scala/scala"
 class = "tool failure"
 command = "lint"
 tools = ["checkstyle or pmd"]
-message = "checkstyle could not lint"
-reason = "Tests of the Scala compiler with Java that javac refuses too."
 files = [
   "test/files/neg/i20026/JTest.java",
+  "test/files/neg/text-blocks/Invalid1.java",
   "test/files/neg/text-blocks/Invalid2.java",
   "test/files/presentation/parse-invariants/src/a/A.java",
 ]
+message = "checkstyle could not lint"
+reason = "Tests of the Scala compiler with Java that javac refuses too."
 
 [[known]]
 repo = "scala/scala3"
 class = "tool failure"
 command = "lint"
 tools = ["checkstyle or pmd"]
-message = "checkstyle could not lint"
-reason = "Tests of the Scala compiler with Java that javac refuses too."
 files = [
   "tests/neg/i18533/Non_SCALA_ONLY.java",
+  "tests/neg/i18533/Pet_SCALA_ONLY.java",
+  "tests/neg/t12290/SCALA_ONLY_Invalid1.java",
   "tests/neg/t12290/SCALA_ONLY_Invalid2.java",
 ]
+message = "checkstyle could not lint"
+reason = "Tests of the Scala compiler with Java that javac refuses too."
 
 [[known]]
 repo = "sharkdp/bat"
@@ -18372,11 +18375,13 @@ class = "tool failure"
 command = "lint"
 tools = ["checkstyle or pmd"]
 files = [
+  "java/lang/security/audit/crypto/use-of-default-aes.java",
   "java/lang/security/audit/java-reverse-shell.java",
   "java/lang/security/audit/tainted-ldapi-from-http-request.java",
   "java/lang/security/audit/xss/no-direct-response-writer.java",
   "java/lang/security/httpservlet-path-traversal.java",
   "java/spring/security/injection/tainted-system-command.java",
+  "problem-based-packs/insecure-transport/java-spring/spring-http-request.java",
   "problem-based-packs/insecure-transport/java-stdlib/bypass-tls-verification.java",
   "problem-based-packs/insecure-transport/java-stdlib/unirest-http-request.java",
 ]
@@ -20363,10 +20368,10 @@ reason = "rasp leaves recorded output that a test compares alone, and says so wi
 
 [[known]]
 repo = "lightdash/lightdash"
-class = "exit 1"
+class = "error exit"
 command = "fmt"
 message = "not changed, because they are listed in a checksum file: packages/backend/assets/learn/jaffle-dbt.json"
-reason = "rasp leaves files alone whose checksum the project keeps in a file, and says so with exit 1, where 0.1.6 wrote them"
+reason = "rasp leaves files alone whose checksum the project keeps in a file; sqruff cannot parse other files of the project, and a run that could not format every file ends with exit 2"
 
 [[known]]
 repo = "lollipopkit/ServerBox"
@@ -20520,17 +20525,17 @@ reason = "rasp leaves encrypted files alone, and says so with exit 1, where 0.1.
 
 [[known]]
 repo = "olahallengren/sql-server-maintenance-solution"
-class = "exit 1"
+class = "error exit"
 command = "fmt"
 message = "not changed, because they are listed in a checksum file: CommandExecute.sql"
-reason = "rasp leaves files alone whose checksum the project keeps in a file, and says so with exit 1, where 0.1.6 wrote them"
+reason = "rasp leaves files alone whose checksum the project keeps in a file; sqruff cannot parse other files of the project, and a run that could not format every file ends with exit 2"
 
 [[known]]
 repo = "pgmq/pgmq"
-class = "exit 1"
+class = "error exit"
 command = "fmt"
 message = "not changed, because they are database migrations, which are compared by checksum: pgmq-rs/migrations/20230809222001_dev.sql"
-reason = "rasp leaves database migrations alone, because a tool compares them by checksum, and says so with exit 1, where 0.1.6 wrote them"
+reason = "rasp leaves database migrations alone, because a tool compares them by checksum; sqruff cannot parse other files of the project, and a run that could not format every file ends with exit 2"
 
 [[known]]
 repo = "pi-hole/pi-hole"
@@ -20573,10 +20578,10 @@ reason = "The files are no Python 3 that parses, and a deadcode run that did not
 
 [[known]]
 repo = "pubkey/rxdb"
-class = "exit 1"
+class = "error exit"
 command = "fmt"
 message = "not changed, because they are database migrations, which are compared by checksum: config/supabase/migrations/20240105170524_humans-db.sql"
-reason = "rasp leaves database migrations alone, because a tool compares them by checksum, and says so with exit 1, where 0.1.6 wrote them"
+reason = "rasp leaves database migrations alone, because a tool compares them by checksum; sqruff cannot parse other files of the project, and a run that could not format every file ends with exit 2"
 
 [[known]]
 repo = "react/create-react-app"
@@ -21097,10 +21102,10 @@ reason = "The file is larger than the limit of 10 MiB, so rasp leaves it as writ
 
 [[known]]
 repo = "xkcoding/spring-boot-demo"
-class = "exit 1"
+class = "error exit"
 command = "fmt"
 message = "not changed, because they are database migrations, which are compared by checksum: demo-flyway/src/main/resources/db/migration/V1_0__INIT.sql"
-reason = "rasp leaves database migrations alone, because a tool compares them by checksum, and says so with exit 1, where 0.1.6 wrote them"
+reason = "rasp leaves database migrations alone, because a tool compares them by checksum; sqruff cannot parse other files of the project, and a run that could not format every file ends with exit 2"
 
 [[known]]
 repo = "xxf098/shadowsocksr-v2ray-trojan-android"
@@ -24001,7 +24006,7 @@ class = "tool failure"
 command = "lint"
 tools = ["checkstyle or pmd"]
 files = ["hutool-core/src/test/resources/test-compile/error/ErrorClazz.java"]
-message = "no viable alternative at input 'void123'"
+message = "expected a name, found '123'"
 reason = "A file with an error on purpose, for a test of the compiler"
 
 [[known]]
@@ -27339,3 +27344,79 @@ tools = ["clippy"]
 files = ["tests/run-make-cargo/uefi-qemu/uefi_qemu_test/Cargo.toml"]
 message = "unwinding panics are not supported without std"
 reason = "A test without std that builds only for the UEFI targets"
+
+[[known]]
+repo = "XAMPPRocky/tokei"
+class = "tool failure"
+command = "lint"
+tools = ["checkstyle or pmd"]
+files = ["tests/data/java.java"]
+message = "checkstyle could not lint"
+reason = "Test data to count lines, with a string that stands alone as a statement, which javac refuses too"
+
+[[known]]
+repo = "moment/moment"
+class = "error exit"
+command = "deadcode"
+files = ["templates/default.js", "templates/locale-header.js"]
+message = "it does not parse: "
+reason = "The first lines of the files that the build writes, without the end, so they are no whole JavaScript; a deadcode run that did not read every file ends with exit 2"
+
+[[known]]
+repo = "FreeCodeCampChina/freecodecamp.cn"
+class = "error exit"
+command = "deadcode"
+files = ["common/app/index.js"]
+message = "it does not parse: "
+reason = "The file holds `export default from`, a proposal that only a plugin of Babel reads and node refuses too; a deadcode run that did not read every file ends with exit 2"
+
+[[known]]
+repo = "zyronon/douyin"
+class = "tool failure"
+command = "lint"
+tools = ["lint"]
+files = [
+  "public/data/comments/video_id_6686589698707590411.md",
+  "public/data/comments/video_id_6826943630775831812.md",
+  "public/data/comments/video_id_6882368275695586568.md",
+  "public/data/comments/video_id_6923214072347512068.md",
+  "public/data/comments/video_id_7000587983069957383.md",
+  "public/data/comments/video_id_7005490661592026405.md",
+  "public/data/comments/video_id_7110263965858549003.md",
+  "public/data/comments/video_id_7128686458763889956.md",
+  "public/data/comments/video_id_7161000281575148800.md",
+  "public/data/comments/video_id_7194815099381484860.md",
+  "public/data/comments/video_id_7260749400622894336.md",
+  "public/data/comments/video_id_7267478481213181238.md",
+  "public/data/comments/video_id_7270431418822446370.md",
+  "public/data/comments/video_id_7293100687989148943.md",
+  "public/data/comments/video_id_7295697246132227343.md",
+  "public/data/comments/video_id_7321200290739326262.md",
+  "public/data/goods.md",
+  "public/data/posts.md",
+  "public/data/user_video_list/user-04074747.md",
+  "public/data/user_video_list/user-12345xiaolaohu.md",
+  "public/data/user_video_list/user-13632088.md",
+  "public/data/user_video_list/user-71158770.md",
+  "public/data/user_video_list/user-81069823274.md",
+  "public/data/user_video_list/user-8357999.md",
+  "public/data/user_video_list/user-Dashalove.md",
+  "public/data/user_video_list/user-LL991221.md",
+  "public/data/user_video_list/user-Lsy0508.md",
+  "public/data/user_video_list/user-SUNMENG333.md",
+  "public/data/user_video_list/user-elfin16.md",
+  "public/data/user_video_list/user-jingyiziran.md",
+  "public/data/user_video_list/user-shmumu.md",
+  "public/data/users.md",
+  "public/data/videos.md",
+]
+message = "it is not UTF-8 text"
+reason = "7-Zip archives with names that end in .md, as their first bytes say, so they are no Markdown to check; rasp names each of them"
+
+[[known]]
+repo = "scala/scala3"
+class = "lost finding"
+command = "lint"
+rule = "shellcheck/SC1091"
+count = 1
+reason = "0.1.10 said that the sourced bin/common-platform was not given, although the run reads it; shellcheck 0.12.0 given both files does not report the line either"
