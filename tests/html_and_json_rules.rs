@@ -1019,3 +1019,27 @@ fn an_element_that_vue_fills_is_not_empty() {
         &[("<a href=\"a\" v-if=\"b\"></a>\n", "1:1")],
     );
 }
+
+#[test]
+fn every_language_country_and_script_is_known() {
+    nothing_found(
+        "html-valid-lang",
+        &[
+            "<html lang=\"bs\"></html>\n",
+            "<html lang=\"lb\"></html>\n",
+            "<html lang=\"ar-PS\"></html>\n",
+            "<html lang=\"ka-Geor\"></html>\n",
+            "<html lang=\"haw\"></html>\n",
+            "<html lang=\"sq-XK\"></html>\n",
+        ],
+    );
+    each_found(
+        "html-valid-lang",
+        &[
+            ("<html lang=\"eng\"></html>\n", "1:12"),
+            ("<html lang=\"deu\"></html>\n", "1:12"),
+            ("<html lang=\"en-UK\"></html>\n", "1:12"),
+            ("<html lang=\"xx\"></html>\n", "1:12"),
+        ],
+    );
+}
