@@ -91,9 +91,14 @@ impl EngineRun {
     }
 }
 
+fn is_python_script(path: &Path) -> bool {
+    crate::script::of_file(path) == Some(crate::script::ScriptKind::Python)
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct Files {
     pub(crate) all: Vec<PathBuf>,
+    pub(crate) python_scripts: Vec<PathBuf>,
     python: Vec<PathBuf>,
     swift: Vec<PathBuf>,
     swift_is_off: bool,
@@ -134,6 +139,10 @@ impl Files {
         for path in &all {
             match path.extension().and_then(|ext| ext.to_str()) {
                 Some("py" | "pyi") => files.python.push(path.clone()),
+                None if is_python_script(path) => {
+                    files.python.push(path.clone());
+                    files.python_scripts.push(path.clone());
+                }
                 Some("swift") => files.swift.push(path.clone()),
                 _ if crate::oxlint::is_lintable(path) => files.scripts += 1,
                 _ => {}

@@ -812,3 +812,15 @@ fn a_level_of_ruff_or_oxlint_in_rasp_toml_does_not_change_the_report() {
     std::fs::write(root.join("rasp.toml"), levels).unwrap();
     assert_eq!(rules(), before);
 }
+
+#[cfg(feature = "python")]
+#[test]
+fn a_python_script_without_an_ending_is_judged() {
+    let (_dir, root) = project(&[(
+        "tool",
+        "#!/usr/bin/env python3\nimport os\n\nx = eval(input())",
+    )]);
+    let report = report(&root, &[]);
+    assert_eq!(engine(&report, "ruff")["status"], "ran", "{report}");
+    assert_eq!(finding(&report, "ruff/F401")["path"], "tool", "{report}");
+}
