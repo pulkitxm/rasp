@@ -962,8 +962,22 @@ mod checker {
             return Some(crate::skipped::REMOVED);
         }
         let size = size.ok().filter(|size| *size > super::MAX_BYTES)?;
+        if is_an_archive(path) {
+            return Some("binary");
+        }
         push(too_big, too_large(&shown(), size));
         Some("over the size limit")
+    }
+
+    fn is_an_archive(path: &Path) -> bool {
+        const OFFICE: [&str; 6] = ["docx", "xlsx", "pptx", "odt", "ods", "odp"];
+        let Some(name) = path.file_name().and_then(std::ffi::OsStr::to_str) else {
+            return false;
+        };
+        let is_office = name
+            .rsplit_once('.')
+            .is_some_and(|(_, ext)| OFFICE.iter().any(|known| ext.eq_ignore_ascii_case(known)));
+        is_office || engine::name_skip(name) == Some("binary")
     }
 
     fn too_large(rel: &str, size: u64) -> String {

@@ -588,6 +588,22 @@ fn spell_reads_files_up_to_its_own_limit_and_warns_past_it() {
 }
 
 #[test]
+fn spell_does_not_warn_about_a_large_spreadsheet() {
+    let project = Project::new();
+    project.write("small.txt", "fine\n");
+    let sheet = std::fs::File::create(project.path().join("sales.xlsx")).unwrap();
+    sheet.set_len(65 << 20).unwrap();
+    drop(sheet);
+    let output = project.rasp(&["spell"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert!(!stderr.contains("sales.xlsx"), "{stderr}");
+    let output = project.rasp(&["check"]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("max-file-size"), "{stdout}");
+}
+
+#[test]
 fn fmt_reports_a_broken_config_once_with_and_without_the_cache() {
     let project = Project::new();
     project.write("a.ts", "const a = 1\n");
