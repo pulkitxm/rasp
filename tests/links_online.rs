@@ -115,3 +115,14 @@ fn a_page_that_turns_programs_away_gives_a_warning() {
         "{text}"
     );
 }
+
+#[test]
+fn a_run_that_asks_for_web_links_gets_them_beside_offline_of_lychee() {
+    let (base, _asked) = serve();
+    let dir = project(&format!("# A\n\n[a]({base}/gone)\n"));
+    std::fs::write(dir.path().join("rasp.toml"), NAMED).unwrap();
+    std::fs::write(dir.path().join("lychee.toml"), "offline = true\n").unwrap();
+    let (code, text) = lint(dir.path());
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("links/broken"), "{text}");
+}

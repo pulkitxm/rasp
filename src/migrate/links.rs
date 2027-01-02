@@ -149,10 +149,10 @@ fn table(settings: Table, name: &str, source: &mut Source) -> Table {
                 key,
                 "it is about what lychee prints, and rasp has its own output",
             );
-        } else if key == "offline" && value.as_bool() == Some(false) {
+        } else if key == "offline" && value.is_bool() {
             source.dropped(
                 key,
-                "`rasp lint --online` or `online = true` in [lint.links] checks web links",
+                "rasp checks web links only with `rasp lint --online` or `online = true` in [lint.links]",
             );
         } else {
             source.lost(
