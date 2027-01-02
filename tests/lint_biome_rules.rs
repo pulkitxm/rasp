@@ -528,6 +528,16 @@ fn a_continue_in_a_finally_block_is_not_useless() {
 }
 
 #[test]
+fn a_response_is_rewritten_only_when_the_static_method_does_the_same() {
+    for text in [
+        "export const a = new Response(null, { status: 302, headers: { Location: \"/till\" } });\n",
+        "export const b = new Response(JSON.stringify(...shops), { headers: { \"content-type\": \"application/json\" } });\n",
+    ] {
+        assert_eq!(repaired("useStaticResponseMethods", "a.js", text), text);
+    }
+}
+
+#[test]
 fn a_function_that_makes_objects_stays_a_function() {
     let text = "const Shop = function () {};\nexport const shop = new Shop();\nconst Till = function () {};\nTill.prototype.open = 1;\nlib.Desk = function () {};\nlib.Desk.prototype.open = 1;\nclass Small extends lib.Lamp {}\nlib.Lamp = function () {};\nexport { Small };\n";
     assert_eq!(places("useArrowFunction", &[("a.js", text)]), Places::new());
@@ -671,6 +681,18 @@ fn an_asterisk_that_belongs_to_the_text_of_a_comment_stays() {
             "class Shop {\n    /**\n     ** Opens *the* till.\n     **/\n    open() {}\n}\n"
         ),
         "class Shop {\n    /**\n     * Opens *the* till.\n     */\n    open() {}\n}\n"
+    );
+}
+
+#[test]
+fn a_redirect_is_rewritten_to_a_redirect() {
+    assert_eq!(
+        repaired(
+            "useStaticResponseMethods",
+            "a.js",
+            "export const moved = new Response(null, { status: 302, headers: { Location: \"https://example.com/till\" } });\n"
+        ),
+        "export const moved = Response.redirect(\"https://example.com/till\", 302);\n"
     );
 }
 
