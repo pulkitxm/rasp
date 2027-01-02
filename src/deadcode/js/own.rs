@@ -19,13 +19,18 @@ pub(super) fn load(root: &Path, explicit: Option<&Path>) -> Result<Option<KnipCo
         return Ok(None);
     };
     own.settings.validate()?;
-    let below = if explicit.is_some() {
-        String::new()
+    let real = |dir: &Path| dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+    let is_named = explicit.or_else(crate::config::named).is_some();
+    let below = if is_named {
+        let (above, root) = (real(&own.dir), real(root));
+        crate::engine::below(&above, &root)
+            .map_or_else(String::new, |_| crate::engine::relative(&above, &root))
     } else {
         crate::engine::relative(&own.dir, root)
     };
     let others = other_files(root);
-    if !below.is_empty() && !others.is_empty() && !names_project(&own.settings, &below) {
+    if !is_named && !below.is_empty() && !others.is_empty() && !names_project(&own.settings, &below)
+    {
         return Ok(None);
     }
     Ok(Some(converted(&own, &below, &others)))
