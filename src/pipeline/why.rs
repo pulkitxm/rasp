@@ -331,11 +331,12 @@ impl Question<'_> {
             Part::Upstream | Part::Far | Part::Named | Part::Workspace => 2,
             Part::Settings => 3,
             Part::Around | Part::Project | Part::Names => 4,
-            Part::PassedVariables | Part::Secrets => 5,
-            Part::CompilerVariables | Part::Variables => 6,
-            Part::Programs => 7,
-            Part::Compared => 8,
-            Part::Dependencies => 9,
+            Part::Targets => 5,
+            Part::PassedVariables | Part::Secrets => 6,
+            Part::CompilerVariables | Part::Variables => 7,
+            Part::Programs => 8,
+            Part::Compared => 9,
+            Part::Dependencies => 10,
         };
         found.sort_by_key(rank);
         let mut seen = BTreeSet::new();
@@ -353,6 +354,7 @@ impl Question<'_> {
             Part::PassedVariables | Part::CompilerVariables | Part::Variables | Part::Secrets => {
                 seen.insert(format!("${}", found.name))
             }
+            Part::Targets => found.change == Change::Changed && seen.insert(found.name.clone()),
             Part::Compared => found.name != BASE || found.change != Change::New,
             _ => true,
         });
@@ -442,6 +444,7 @@ impl<'q, 'a> Finder<'q, 'a> {
                 "variable",
                 format!("the variable {name} {}", counts(found.change)),
             ),
+            Part::Targets => ("file", format!("{name} was added or removed")),
             Part::Programs if name == programs::BROWSERS => {
                 ("program", "the installed browsers changed".to_owned())
             }
@@ -509,10 +512,11 @@ impl<'q, 'a> Finder<'q, 'a> {
             Part::Workspace => "counts for every package of the workspace".to_owned(),
             Part::Around => self.step().map_or_else(
                 || "chooses which programs run".to_owned(),
-                |step| format!("`{step}` reads it as a setting"),
+                |step| format!("`{step}` may read it"),
             ),
             Part::Project => format!("`{}` reads it too", self.step()?),
             Part::Names => format!("`{}` looks at the name of every such file", self.step()?),
+            Part::Targets => format!("`{}` checks links to it", self.step()?),
             Part::PassedVariables => self.of_the_task("`pass_env`"),
             Part::CompilerVariables if name == crate::strict::VARIABLE => {
                 "it makes rasp strict".to_owned()
