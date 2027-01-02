@@ -41,6 +41,11 @@ declare_lint_rule! {
     }
 }
 
+fn is_classic(kind: &str) -> bool {
+    let kind = kind.trim().to_ascii_lowercase();
+    kind.is_empty() || kind.ends_with("javascript") || kind.ends_with("ecmascript")
+}
+
 impl Rule for NoSyncScripts {
     type Query = Ast<HtmlOpeningElement>;
     type State = ();
@@ -58,6 +63,7 @@ impl Rule for NoSyncScripts {
         if attributes.find_attribute_by_name("src").is_none()
             || attributes.find_attribute_by_name("async").is_some()
             || attributes.find_attribute_by_name("defer").is_some()
+            || attributes.find_attribute_by_name("nomodule").is_some()
             || attributes
                 .find_attribute_by_name("type")
                 .is_some_and(|attribute| {
@@ -67,7 +73,7 @@ impl Rule for NoSyncScripts {
 
                     attribute
                         .as_static_value()
-                        .is_some_and(|value| value.text() == "module")
+                        .is_some_and(|value| !is_classic(value.text()))
                 })
         {
             return None;

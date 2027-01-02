@@ -1163,3 +1163,37 @@ fn an_area_without_a_link_needs_no_text() {
         &[("<map><area shape=\"default\" href=\"/\"></map>\n", "1:6")],
     );
 }
+
+#[test]
+fn the_type_of_a_button_has_no_case() {
+    nothing_found(
+        "html-button-type",
+        &["<button type=\"Submit\">Tea</button>\n"],
+    );
+    each_found(
+        "html-button-type",
+        &[("<button type=\"tea\">Tea</button>\n", "1:1")],
+    );
+}
+
+#[test]
+fn only_a_script_that_runs_at_once_holds_up_the_page() {
+    nothing_found(
+        "html-sync-scripts",
+        &[
+            "<script type=\"text/template\" src=\"a.js\"></script>\n",
+            "<script type=\"Module\" src=\"a.js\"></script>\n",
+            "<script nomodule src=\"a.js\"></script>\n",
+        ],
+    );
+    each_found(
+        "html-sync-scripts",
+        &[
+            (
+                "<script type=\"text/javascript\" src=\"a.js\"></script>\n",
+                "1:1",
+            ),
+            ("<script src=\"a.js\"></script>\n", "1:1"),
+        ],
+    );
+}
