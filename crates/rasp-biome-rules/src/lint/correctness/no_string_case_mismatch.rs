@@ -96,13 +96,20 @@ impl Rule for NoStringCaseMismatch {
     fn action(ctx: &RuleContext<Self>, state: &Self::State) -> Option<JsRuleAction> {
         let mut mutation = ctx.root().begin();
         let static_value = state.literal.as_static_value()?;
+        let text = static_value.as_string_constant()?;
+        let has_double_quote = text.contains('"');
+        if text.contains(['\\', '\n', '\r']) || (has_double_quote && text.contains('\'')) {
+            return None;
+        }
 
-        let expected_value = state.expected_case.convert(static_value.text());
+        let expected_value = state.expected_case.convert(text);
+        let is_double = !has_double_quote
+            && (ctx.preferred_quote().is_double() || text.contains('\''));
         mutation.replace_node(
             state.literal.clone(),
             AnyJsExpression::AnyJsLiteralExpression(
                 AnyJsLiteralExpression::JsStringLiteralExpression(
-                    make::js_string_literal_expression(if ctx.preferred_quote().is_double() {
+                    make::js_string_literal_expression(if is_double {
                         make::js_string_literal(&expected_value)
                     } else {
                         make::js_string_literal_single_quotes(&expected_value)
@@ -165,9 +172,12 @@ impl CaseMismatchInfo {
     fn compare_call_with_literal(call: JsCallExpression, literal: AnyJsExpression) -> Option<Self> {
         let expected_case = StringCase::from_call(&call)?;
         let value = literal.as_static_value()?;
-        let literal_value = value.text();
-        let mut case_iter = CharCaseIterator::from(literal_value);
-        let is_mismatch = case_iter.any(|case| case != expected_case);
+        let literal_value = value.as_string_constant()?;
+        let is_mismatch = if literal_value.contains('\\') {
+            CharCaseIterator::from(literal_value).any(|case| case != expected_case)
+        } else {
+            expected_case.convert(literal_value) != literal_value
+        };
         is_mismatch.then_some(Self {
             expected_case,
             call,
@@ -244,13 +254,9 @@ impl Iterator for CharCaseIterator<'_> {
                                 self.iter.next();
                                 self.iter.next();
                                 self.iter.next();
-                                self.iter.next();
                             }
                         }
-                        _ => {
-                            // \n, ...
-                            self.iter.next();
-                        }
+                        _ => {}
                     }
                 }
                 c => {

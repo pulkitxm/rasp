@@ -114,8 +114,11 @@ fn repaired(rule: &str, name: &str, text: &str) -> String {
     repo.read(name)
 }
 
-const OTHER_THAN_BIOME: [(&str, &str, &str, bool); 1] =
-    [("noRedundantUseStrict", "commonJsValid.js", "2:1", false)];
+const OTHER_THAN_BIOME: [(&str, &str, &str, bool); 3] = [
+    ("noRedundantUseStrict", "commonJsValid.js", "2:1", false),
+    ("noStringCaseMismatch", "invalid.js", "4:1", true),
+    ("noStringCaseMismatch", "invalid.js", "7:1", true),
+];
 
 #[test]
 fn every_copied_rule_finds_what_biome_finds_in_its_own_examples() {
@@ -494,6 +497,24 @@ fn a_flat_map_that_is_no_identity_is_not_one() {
             "shops.flatMap<Shop>((shop) => shop);\n"
         ),
         "shops.flat();\n"
+    );
+}
+
+#[test]
+fn a_case_mismatch_is_only_in_text_and_its_repair_keeps_the_quotes() {
+    let text =
+        "if (name.toLowerCase() === null) open();\nif (name.toUpperCase() === \"A\\nB\") open();\n";
+    assert_eq!(
+        places("noStringCaseMismatch", &[("a.js", text)]),
+        Places::new()
+    );
+    assert_eq!(
+        repaired(
+            "noStringCaseMismatch",
+            "a.js",
+            "if (name.toLowerCase() === 'The \"Till\"') open();\n"
+        ),
+        "if (name.toLowerCase() === 'the \"till\"') open();\n"
     );
 }
 
