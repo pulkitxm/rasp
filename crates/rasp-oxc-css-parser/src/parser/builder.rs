@@ -1,4 +1,6 @@
-use super::{Parser, ParserCursor, attempt::FailedAttempts, state::ParserState};
+use super::{
+    Parser, ParserCursor, attempt::FailedAttempts, state::ParserState, token_seq::ReadParens,
+};
 use crate::{ParserOptions, Syntax, tokenizer::Tokenizer};
 use oxc_allocator::Allocator;
 
@@ -93,6 +95,7 @@ impl<'a> ParserBuilder<'a> {
             complex_child_scratch: Vec::new(),
             simple_selector_scratch: Vec::new(),
             failed_attempts: FailedAttempts::default(),
+            read_parens: ReadParens::default(),
         }
     }
 }
