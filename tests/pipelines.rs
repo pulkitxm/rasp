@@ -1315,3 +1315,123 @@ fn a_task_of_every_package_leaves_a_package_json_at_the_root_out() {
     assert_eq!(ids("true"), ["t#part"]);
     assert_eq!(ids("[\".\"]"), ["t#top"]);
 }
+
+fn waits_for(root: &Path, task: &str) -> Vec<(String, Vec<String>)> {
+    let plan: Value = serde_json::from_str(&ok(root, &["plan", task, "--json"])).unwrap();
+    let text = |value: &Value| value.as_str().unwrap().to_owned();
+    let nodes = plan["nodes"].as_array().unwrap().iter();
+    let mut found: Vec<_> = nodes
+        .map(|node| {
+            let deps = node["deps"].as_array().unwrap();
+            (text(&node["id"]), deps.iter().map(text).collect())
+        })
+        .collect();
+    found.sort_unstable();
+    found
+}
+
+const EACH: &str = "[tasks.build]\nrun = \"echo built\"\ndeps = [\"^build\"]\nworkspaces = true\n[tasks.test]\nrun = \"echo tested\"\ndeps = [\"^build\"]\nworkspaces = true\n";
+
+#[test]
+fn a_package_that_is_only_needed_for_tests_makes_no_circle() {
+    let crate_of = |name: &str, more: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n{more}")
+    };
+    let python = |name: &str, needs: &str, more: &str| {
+        format!("[project]\nname = \"{name}\"\nversion = \"1\"\ndependencies = [{needs}]\n{more}")
+    };
+    let cargo = [
+        (
+            "Cargo.toml",
+            crate_of("top", "[dependencies]\nm = { path = \"m\" }\n[workspace]\n"),
+        ),
+        (
+            "m/Cargo.toml",
+            crate_of("m", "[dev-dependencies]\ntop = { path = \"..\" }\n"),
+        ),
+    ];
+    let members = [
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"m\", \"top\"]\n".to_owned(),
+        ),
+        (
+            "top/Cargo.toml",
+            crate_of(
+                "top",
+                "[dependencies]\nm = { path = \"../m\" }\n[dev-dependencies]\nm = { path = \"../m\" }\n",
+            ),
+        ),
+        (
+            "m/Cargo.toml",
+            crate_of(
+                "m",
+                "[target.'cfg(unix)'.dev-dependencies]\ntop = { path = \"../top\" }\n",
+            ),
+        ),
+    ];
+    let uv = [
+        (
+            "pyproject.toml",
+            python(
+                "top",
+                "\"m\"",
+                "[tool.uv.workspace]\nmembers = [\"m\"]\n[tool.uv.sources]\nm = { workspace = true }\n",
+            ),
+        ),
+        (
+            "m/pyproject.toml",
+            python(
+                "m",
+                "",
+                "[dependency-groups]\ndev = [\"top\"]\n[tool.uv.sources]\ntop = { workspace = true }\n",
+            ),
+        ),
+    ];
+    for files in [&cargo[..], &members, &uv] {
+        let dir = repo();
+        let root = dir.path();
+        write(root, "rasp.toml", EACH);
+        for (path, text) in files {
+            write(root, path, text);
+        }
+        let list = |id: &str, deps: &[&str]| {
+            let deps = deps.iter().map(|dep| (*dep).to_owned()).collect();
+            (id.to_owned(), deps)
+        };
+        let built = [list("build#m", &[]), list("build#top", &["build#m"])];
+        assert_eq!(waits_for(root, "build"), built, "{files:?}");
+        let [m, top] = built;
+        let tested = [
+            m,
+            top,
+            list("test#m", &["build#top"]),
+            list("test#top", &["build#m"]),
+        ];
+        assert_eq!(waits_for(root, "test"), tested, "{files:?}");
+    }
+}
+
+#[test]
+fn packages_that_need_each_other_to_build_are_still_a_circle() {
+    let dir = repo();
+    let root = dir.path();
+    write(root, "rasp.toml", EACH);
+    write(
+        root,
+        "Cargo.toml",
+        "[workspace]\nmembers = [\"a\", \"b\"]\n",
+    );
+    for (name, other) in [("a", "b"), ("b", "a")] {
+        write(
+            root,
+            &format!("{name}/Cargo.toml"),
+            &format!(
+                "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\n[build-dependencies]\n{other} = {{ path = \"../{other}\" }}\n[dev-dependencies]\n{other} = {{ path = \"../{other}\" }}\n"
+            ),
+        );
+    }
+    let out = rasp(root, &["plan", "build"]);
+    let said = text(&out.stderr);
+    assert!(said.contains("task dependency cycle"), "{said}");
+}

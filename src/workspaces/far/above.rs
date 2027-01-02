@@ -305,7 +305,7 @@ impl GoWorkspace {
 
 fn has_dependencies_of_python(table: &toml::Table) -> bool {
     let project = table.get("project").and_then(toml::Value::as_table);
-    project.is_some_and(|project| !detect::python_deps(project, table, None).is_empty())
+    project.is_some_and(|project| detect::needs_python(project, table))
 }
 
 fn sources_of_uv(table: &toml::Table) -> Option<&toml::Table> {

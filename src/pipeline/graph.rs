@@ -211,6 +211,7 @@ struct Builder<'a> {
     visiting: Vec<String>,
     picked: Vec<Picked>,
     upstream: Option<BTreeMap<String, Arc<[Arc<Upstream>]>>>,
+    without_circles: Option<BTreeMap<String, Vec<String>>>,
     placed: BTreeMap<PathBuf, Places>,
     settled: BTreeMap<PathBuf, Place>,
 }
@@ -310,13 +311,39 @@ impl Builder<'_> {
             .with_context(|| format!("no workspace package named `{package}`"))
     }
 
-    fn package_dependencies(&mut self, package: &str) -> Result<Vec<String>> {
+    fn package_dependencies(&mut self, package: &str, comes_back: bool) -> Result<Vec<String>> {
+        if comes_back {
+            if self.without_circles.is_none() {
+                self.without_circles = Some(self.workspace()?.without_circles());
+            }
+            let known = self.without_circles.as_ref();
+            let needed = known.and_then(|all| all.get(package));
+            return Ok(needed.map_or_default(Vec::clone));
+        }
         let workspace = self.workspace()?;
         Ok(workspace
             .packages
             .iter()
             .find(|p| p.name == package)
             .map_or_default(|p| p.dependencies.clone()))
+    }
+
+    fn leads_to(&self, from: &str, to: &str) -> bool {
+        let mut seen = BTreeSet::new();
+        let mut left = vec![from.to_owned()];
+        while let Some(name) = left.pop() {
+            if name == to {
+                return true;
+            }
+            let task = task_spec(self.config, &name);
+            if seen.insert(name) {
+                left.extend(task.into_iter().flat_map(|task| task.deps).map(|dep| {
+                    let name = dep.split('#').next().unwrap_or_default();
+                    name.trim_start_matches('^').to_owned()
+                }));
+            }
+        }
+        false
     }
 
     fn upstream(&mut self, package: &str) -> Result<Arc<[Arc<Upstream>]>> {
@@ -463,7 +490,8 @@ impl Builder<'_> {
             let mut found = Vec::new();
             let allowed = self.packages_for(&spec)?;
             let mut seen = BTreeSet::from([package.to_owned()]);
-            let mut queue = self.package_dependencies(package)?;
+            let comes_back = self.leads_to(upstream, task);
+            let mut queue = self.package_dependencies(package, comes_back)?;
             while let Some(dependency) = queue.pop() {
                 if !seen.insert(dependency.clone()) {
                     continue;
@@ -471,7 +499,7 @@ impl Builder<'_> {
                 if let Some(allowed) = allowed.iter().find(|(name, _)| *name == dependency) {
                     found.push(self.instance(upstream, Some(allowed.clone()))?);
                 } else {
-                    queue.extend(self.package_dependencies(&dependency)?);
+                    queue.extend(self.package_dependencies(&dependency, comes_back)?);
                 }
             }
             return Ok(found);
@@ -596,6 +624,7 @@ pub(crate) fn build(options: &Options<'_>) -> Result<Graph> {
         visiting: Vec::new(),
         picked: Vec::new(),
         upstream: None,
+        without_circles: None,
         placed: BTreeMap::new(),
         settled: BTreeMap::new(),
     };

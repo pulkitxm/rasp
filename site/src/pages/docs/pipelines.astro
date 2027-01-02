@@ -280,6 +280,14 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     run a single package and what it needs: <code>rasp run build#web</code>.
   </p>
   <p>
+    Cargo and uv allow two packages to need each other when one of them does so
+    only for its tests: in <code>dev-dependencies</code>, or in{" "}
+    <code>dependency-groups</code> of a <code>pyproject.toml</code>. When{" "}
+    <code>^build</code> would go round in a circle there,{" "}
+    <code>build</code> does not wait for the package that is only needed for
+    tests.
+  </p>
+  <p>
     A cached task also runs again when a file changes in a workspace package it
     depends on, directly or through others, as the manifests declare it. Here a
     change in <code>packages/ui</code> runs the tests of <code>web</code> again,
