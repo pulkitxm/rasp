@@ -183,11 +183,8 @@ fn run() -> ExitCode {
         return cli::grep(args.collect());
     }
     #[cfg(feature = "php")]
-    if command
-        .as_ref()
-        .is_some_and(|command| command == tools::php_format::CHILD)
-    {
-        return match tools::php_format::serve() {
+    if let Some(served) = command.as_deref().and_then(tools::serve_php) {
+        return match served {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
                 drop(writeln!(std::io::stderr().lock(), "rasp: {error:#}"));

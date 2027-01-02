@@ -11,7 +11,7 @@ use mago_allocator::LocalArena;
 use mago_database::exclusion::Exclusion;
 use mago_database::file::File;
 use mago_database::loader::DatabaseLoader;
-use mago_database::{DatabaseConfiguration, DatabaseReader as _, GlobSettings};
+use mago_database::{DatabaseConfiguration, DatabaseReader as _, GlobSettings, ReadDatabase};
 use mago_formatter::Formatter;
 use mago_formatter::presets::FormatterPreset;
 use mago_formatter::settings::RawFormatSettings;
@@ -28,14 +28,15 @@ use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use super::php::{CONFIG_NAMES, MAGO, OLDEST_PHP, project_version};
+use super::other_setups::MAGO_CONFIGS;
+use super::php::{MAGO_VERSION, OLDEST_PHP, project_version};
 use super::php_meaning::{Meaning, Reordered, with_unix_lines};
 use super::tool_key::{Above, Key};
 use crate::child::Stopped;
 use crate::fmt::discover::ConfigError;
 
 pub(crate) const CHILD: &str = "--serve-php-format";
-const STACK: usize = 256 * 1024 * 1024;
+pub(super) const STACK: usize = 256 * 1024 * 1024;
 
 #[derive(Serialize, Deserialize)]
 enum Progress {
@@ -44,13 +45,13 @@ enum Progress {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
-struct Refusal {
+pub(super) struct Refusal {
     config: Option<PathBuf>,
     reason: String,
 }
 
 impl Refusal {
-    fn new(error: &Error) -> Self {
+    pub(super) fn new(error: &Error) -> Self {
         error.downcast_ref::<ConfigError>().map_or_else(
             || Self {
                 config: None,
@@ -63,7 +64,7 @@ impl Refusal {
         )
     }
 
-    fn error(self) -> Error {
+    pub(super) fn error(self) -> Error {
         match self.config {
             Some(config) => ConfigError::new(config, self.reason).into(),
             None => Error::msg(self.reason),
@@ -72,7 +73,7 @@ impl Refusal {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
-struct Given {
+pub(super) struct Given {
     root: OsString,
     config: Option<OsString>,
     layers: Value,
@@ -85,6 +86,10 @@ impl Given {
             .ancestors()
             .find(|dir| local_config(dir).is_some())
             .unwrap_or(dir);
+        Self::read(root, project_version(dir, Some(OLDEST_PHP))?)
+    }
+
+    pub(super) fn read(root: &Path, version: Option<String>) -> Result<Self> {
         let config = local_config(root).or_else(shared_config);
         let layers = match &config {
             Some(path) => load_layer(path, &mut HashSet::new())
@@ -95,8 +100,36 @@ impl Given {
             root: root.into(),
             config: config.map(PathBuf::into_os_string),
             layers,
-            version: project_version(dir, Some(OLDEST_PHP))?,
+            version,
         })
+    }
+
+    pub(super) fn to_parse_in(&self, dir: &Path) -> Self {
+        let mut layers = Map::new();
+        if let Some(parser) = self.layers.get("parser") {
+            drop(layers.insert("parser".to_owned(), parser.clone()));
+        }
+        Self {
+            root: dir.into(),
+            config: None,
+            layers: Value::Object(layers),
+            version: self.version.clone(),
+        }
+    }
+
+    pub(super) const fn sets_php(&self) -> bool {
+        self.version.is_some()
+    }
+
+    pub(super) fn config(&self) -> Option<&Path> {
+        self.config.as_deref().map(Path::new)
+    }
+
+    pub(super) fn refuse(&self, reason: &str) -> Error {
+        self.config().map_or_else(
+            || anyhow!("invalid mago configuration: {reason}"),
+            |path| ConfigError::new(path.into(), reason.to_owned()).into(),
+        )
     }
 }
 
@@ -264,9 +297,13 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
 }
 
 fn shared_names() -> impl Iterator<Item = &'static str> {
-    CONFIG_NAMES
+    MAGO_CONFIGS
         .into_iter()
         .filter(|name| !name.contains(".dist."))
+}
+
+const fn usual_stack() -> usize {
+    12 * 1024 * 1024
 }
 
 const fn latest() -> PHPVersion {
@@ -275,16 +312,16 @@ const fn latest() -> PHPVersion {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
-struct Settings {
+pub(super) struct Settings {
     #[serde(rename = "$schema")]
     _schema: Option<IgnoredAny>,
     version: Option<String>,
-    #[serde(default, rename = "threads")]
-    _threads: usize,
-    #[serde(default, rename = "stack-size")]
-    _stack_size: usize,
+    #[serde(default)]
+    pub(super) threads: usize,
+    #[serde(default = "usual_stack")]
+    pub(super) stack_size: usize,
     #[serde(default = "latest")]
-    php_version: PHPVersion,
+    pub(super) php_version: PHPVersion,
     #[serde(default)]
     allow_unsupported_php_version: bool,
     #[serde(default)]
@@ -292,15 +329,13 @@ struct Settings {
     #[serde(default)]
     version_drift_fail_level: DriftLevel,
     #[serde(default)]
-    source: Source,
+    pub(super) source: Source,
     #[serde(default)]
     parser: Parser,
     #[serde(default)]
     formatter: Format,
-    #[serde(rename = "extension-hosts")]
-    _extension_hosts: Option<IgnoredAny>,
-    #[serde(rename = "linter")]
-    _linter: Option<IgnoredAny>,
+    pub(super) extension_hosts: Option<Value>,
+    pub(super) linter: Option<Value>,
     #[serde(rename = "twig")]
     _twig: Option<IgnoredAny>,
     #[serde(rename = "analyzer")]
@@ -322,8 +357,8 @@ enum DriftLevel {
 
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
-struct Source {
-    workspace: PathBuf,
+pub(super) struct Source {
+    pub(super) workspace: PathBuf,
     #[serde(rename = "paths")]
     _paths: Vec<String>,
     includes: Vec<String>,
@@ -332,7 +367,7 @@ struct Source {
     excludes: Vec<String>,
     #[serde(rename = "extensions")]
     _extensions: Vec<String>,
-    glob: Glob,
+    pub(super) glob: Glob,
 }
 
 #[derive(Deserialize)]
@@ -341,11 +376,22 @@ struct Source {
     clippy::struct_excessive_bools,
     reason = "one field per option of mago's [source.glob] table"
 )]
-struct Glob {
+pub(super) struct Glob {
     case_insensitive: bool,
     literal_separator: bool,
     backslash_escape: bool,
     empty_alternates: bool,
+}
+
+impl Glob {
+    pub(super) const fn settings(&self) -> GlobSettings {
+        GlobSettings {
+            case_insensitive: self.case_insensitive,
+            literal_separator: self.literal_separator,
+            backslash_escape: self.backslash_escape,
+            empty_alternates: self.empty_alternates,
+        }
+    }
 }
 
 impl Default for Glob {
@@ -384,13 +430,9 @@ struct Format {
 }
 
 impl Settings {
-    fn of(given: &Given) -> Result<Self> {
-        let mut settings = Self::deserialize(&given.layers).map_err(|error| {
-            given.config.as_ref().map_or_else(
-                || anyhow!("invalid mago configuration: {error}"),
-                |path| ConfigError::new(path.into(), error.to_string()).into(),
-            )
-        })?;
+    pub(super) fn of(given: &Given) -> Result<Self> {
+        let mut settings =
+            Self::deserialize(&given.layers).map_err(|error| given.refuse(&error.to_string()))?;
         if let Ok(version) = std::env::var("MAGO_PHP_VERSION") {
             settings.php_version = version
                 .parse()
@@ -408,13 +450,21 @@ impl Settings {
                 .map_err(|error| anyhow!("invalid PHP version {version}: {error}"))?;
             settings.allow_unsupported_php_version = true;
         }
-        for name in ["MAGO_THREADS", "MAGO_STACK_SIZE"] {
+        for (name, setting) in [
+            ("MAGO_THREADS", &mut settings.threads),
+            ("MAGO_STACK_SIZE", &mut settings.stack_size),
+        ] {
             if let Ok(value) = std::env::var(name) {
-                _ = value
-                    .parse::<usize>()
-                    .with_context(|| format!("invalid {name}"))?;
+                *setting = value.parse().with_context(|| format!("invalid {name}"))?;
             }
         }
+        if settings.threads == 0 {
+            settings.threads = std::thread::available_parallelism().map_or(1, usize::from);
+        }
+        settings.stack_size = match settings.stack_size {
+            0 => STACK,
+            size => size.clamp(8 * 1024 * 1024, STACK),
+        };
         settings.check_pin()?;
         settings.check_php_version()?;
         let root = Path::new(&given.root);
@@ -452,7 +502,7 @@ impl Settings {
             .ok()
             .filter(|parts| parts.len() <= 3)
             .with_context(|| format!("invalid mago `version` pin `{pin}`"))?;
-        let installed = MAGO.version.split('.').map(str::parse::<u64>);
+        let installed = MAGO_VERSION.split('.').map(str::parse::<u64>);
         let drift = parts
             .iter()
             .zip(installed)
@@ -464,24 +514,17 @@ impl Settings {
                 || (!self.no_version_check && drift >= self.version_drift_fail_level)
         });
         if fatal {
-            bail!(
-                "the project is pinned to mago {pin}, but rasp formats with mago {}",
-                MAGO.version
-            );
+            bail!("the project is pinned to mago {pin}, but rasp has mago {MAGO_VERSION} built in");
         }
         Ok(())
     }
 
-    fn excludes(&self) -> Vec<Exclusion<'_>> {
-        [
-            &self.source.excludes,
-            &self.formatter.excludes,
-            &self.source.includes,
-        ]
-        .into_iter()
-        .flatten()
-        .map(|pattern| self.exclusion(pattern))
-        .collect()
+    fn excludes<'a>(&'a self, of_the_tool: &'a [String]) -> Vec<Exclusion<'a>> {
+        [&self.source.excludes, of_the_tool, &self.source.includes]
+            .into_iter()
+            .flatten()
+            .map(|pattern| self.exclusion(pattern))
+            .collect()
     }
 
     fn exclusion<'a>(&'a self, pattern: &'a str) -> Exclusion<'a> {
@@ -499,26 +542,43 @@ impl Settings {
         )
     }
 
+    pub(super) fn parser(&self) -> ParserSettings {
+        parser_settings(self.parser.enable_short_tags)
+    }
+
+    fn database<'a>(
+        &'a self,
+        paths: impl Iterator<Item = &'a [u8]>,
+        excludes: &'a [String],
+    ) -> DatabaseConfiguration<'a> {
+        DatabaseConfiguration {
+            workspace: Cow::Borrowed(&self.source.workspace),
+            paths: paths.map(Cow::Borrowed).collect(),
+            includes: Vec::new(),
+            patches: Vec::new(),
+            excludes: self.excludes(excludes),
+            extensions: Vec::new(),
+            glob: self.source.glob.settings(),
+        }
+    }
+
+    pub(super) fn load<'a>(
+        &'a self,
+        paths: impl Iterator<Item = &'a Path>,
+        excludes: &'a [String],
+    ) -> Result<ReadDatabase> {
+        let paths = paths.map(|path| path.as_os_str().as_encoded_bytes());
+        let database = DatabaseLoader::new(self.database(paths, excludes)).load()?;
+        Ok(database.read_only())
+    }
+
     fn select(&self, path: &Path, text: &str) -> Result<Option<File>> {
         let workspace = &self.source.workspace;
         let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
         let name = crate::engine::relative(workspace, &canonical);
-        let glob = &self.source.glob;
-        let configuration = DatabaseConfiguration {
-            workspace: Cow::Borrowed(workspace),
-            paths: vec![Cow::Owned(path.to_string_lossy().into_owned().into_bytes())],
-            includes: Vec::new(),
-            patches: Vec::new(),
-            excludes: self.excludes(),
-            extensions: Vec::new(),
-            glob: GlobSettings {
-                case_insensitive: glob.case_insensitive,
-                literal_separator: glob.literal_separator,
-                backslash_escape: glob.backslash_escape,
-                empty_alternates: glob.empty_alternates,
-            },
-        };
-        let database = DatabaseLoader::new(configuration)
+        let given = path.to_string_lossy();
+        let paths = std::iter::once(given.as_bytes());
+        let database = DatabaseLoader::new(self.database(paths, &self.formatter.excludes))
             .with_stdin_override(&name, text.as_bytes().to_vec())
             .load()?;
         let selected = database.get_by_name(name.as_bytes()).is_ok();
@@ -540,7 +600,7 @@ fn parse_bool(value: &str) -> Result<bool> {
 }
 
 fn local_config(dir: &Path) -> Option<PathBuf> {
-    CONFIG_NAMES
+    MAGO_CONFIGS
         .into_iter()
         .map(|name| dir.join(name))
         .find(|path| rasp_write::is_there(path))
@@ -566,7 +626,7 @@ pub(crate) fn places(files: &[PathBuf]) -> Vec<PathBuf> {
     Above::the(files)
         .dirs
         .iter()
-        .flat_map(|dir| CONFIG_NAMES.map(|name| dir.join(name)))
+        .flat_map(|dir| MAGO_CONFIGS.map(|name| dir.join(name)))
         .chain(shared_places())
         .collect()
 }
@@ -632,19 +692,19 @@ fn merge(target: &mut Value, source: Value) {
     }
 }
 
+fn parser_settings(enable_short_tags: bool) -> ParserSettings {
+    ParserSettings {
+        lexer: LexerSettings { enable_short_tags },
+        ..ParserSettings::default()
+    }
+}
+
 fn parse<'arena>(
     arena: &'arena LocalArena,
     file: &File,
     enable_short_tags: bool,
 ) -> &'arena Program<'arena> {
-    parse_file_with_settings(
-        arena,
-        file,
-        ParserSettings {
-            lexer: LexerSettings { enable_short_tags },
-            ..ParserSettings::default()
-        },
-    )
+    parse_file_with_settings(arena, file, parser_settings(enable_short_tags))
 }
 
 pub(crate) fn format_identity(key: &mut Key, files: &[PathBuf]) -> Option<()> {
@@ -664,7 +724,7 @@ pub(crate) fn format_identity(key: &mut Key, files: &[PathBuf]) -> Option<()> {
         key.files(layers);
     }
     key.env(&["MAGO_"]);
-    key.part(Some(MAGO.version.to_owned()))
+    key.part(Some(MAGO_VERSION.to_owned()))
 }
 
 fn misread(program: &Program<'_>) -> Option<&'static str> {

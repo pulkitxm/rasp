@@ -3,15 +3,6 @@ use std::process::Command;
 
 const SOURCE: &str = "<?php\n\n$a = (new Foo())->bar();\n\nfunction load_everything_from_the_store($first_long_argument, $second_long_argument, $third_long_argument, $fourth_long_argument)\n{\n    return $first_long_argument;\n}\n";
 
-fn mago() -> bool {
-    let found = std::env::var_os("RASP_PARITY_MAGO").is_some();
-    assert!(
-        found || std::env::var_os("CI").is_none(),
-        "RASP_PARITY_MAGO must point at the official mago in CI"
-    );
-    found
-}
-
 fn project(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
@@ -32,7 +23,6 @@ fn rasp(root: &Path, args: &[&str]) -> String {
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(args)
         .current_dir(root)
-        .env_remove("RASP_MAGO")
         .env_remove("MAGO_PHP_VERSION")
         .env_remove("GITHUB_ACTIONS")
         .output()
@@ -56,9 +46,6 @@ fn formatted(files: &[(&str, &str)]) -> String {
 
 #[test]
 fn fmt_writes_only_syntax_the_php_of_the_project_reads() {
-    if !mago() {
-        return;
-    }
     for (constraint, parentheses, comma) in [
         ("^8.4", false, true),
         ("^8.1", true, true),
@@ -81,9 +68,6 @@ fn fmt_writes_only_syntax_the_php_of_the_project_reads() {
 
 #[test]
 fn fmt_keeps_to_old_syntax_when_the_project_names_no_php() {
-    if !mago() {
-        return;
-    }
     for manifest in ["{}", "{\"require\": {\"php\": \"*\"}}"] {
         let text = formatted(&[("composer.json", manifest)]);
         assert!(text.contains("(new Foo())->bar()"), "{text}");
@@ -93,9 +77,6 @@ fn fmt_keeps_to_old_syntax_when_the_project_names_no_php() {
 
 #[test]
 fn fmt_follows_the_mago_config_of_the_project() {
-    if !mago() {
-        return;
-    }
     let manifest = ("composer.json", "{\"require\": {\"php\": \"^8.1\"}}");
     let text = formatted(&[manifest, ("mago.toml", "php-version = \"8.4\"\n")]);
     assert!(text.contains("= new Foo()->bar()"), "{text}");
@@ -103,9 +84,6 @@ fn fmt_follows_the_mago_config_of_the_project() {
 
 #[test]
 fn lint_reports_only_what_the_php_of_the_project_has() {
-    if !mago() {
-        return;
-    }
     let source = "<?php\n\ndeclare(strict_types=1);\n\n$found = strpos($text, 'a') !== false;\n";
     for (constraint, reported) in [("^8.1", true), ("^7.4", false)] {
         let manifest = format!("{{\"require\": {{\"php\": \"{constraint}\"}}}}");
@@ -117,9 +95,6 @@ fn lint_reports_only_what_the_php_of_the_project_has() {
 
 #[test]
 fn fmt_notices_a_new_mago_config() {
-    if !mago() {
-        return;
-    }
     let manifest = ("composer.json", "{\"require\": {\"php\": \"^8.1\"}}");
     let (_dir, root) = project(&[manifest, ("src/a.php", SOURCE)]);
     let path = root.join("src/a.php");
@@ -136,9 +111,6 @@ fn fmt_notices_a_new_mago_config() {
 
 #[test]
 fn lint_accepts_attributes_that_older_php_reads_as_comments() {
-    if !mago() {
-        return;
-    }
     let source = "<?php\n\nfinal class Items implements \\Countable\n{\n    #[\\ReturnTypeWillChange]\n    public function count()\n    {\n        return 0;\n    }\n}\n";
     let (_dir, root) = project(&[
         (
@@ -153,9 +125,6 @@ fn lint_accepts_attributes_that_older_php_reads_as_comments() {
 
 #[test]
 fn lint_reads_the_mago_config_above_a_package() {
-    if !mago() {
-        return;
-    }
     let manifest = "{\"require\": {\"php\": \"^8.2\"}}";
     let source = "<?php\n\n$list = array(1);\n";
     let off =

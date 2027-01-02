@@ -87,7 +87,6 @@ fn rasp_findings(root: &Path) -> (BTreeSet<Key>, Vec<String>) {
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["lint", "--output-format", "json", "."])
         .current_dir(root)
-        .env_remove("RASP_LYCHEE")
         .env_remove("GITHUB_ACTIONS")
         .output()
         .unwrap();
@@ -136,9 +135,6 @@ fn links_match_lychee() {
 
 #[test]
 fn links_from_the_site_root_are_only_checked_with_a_root_dir() {
-    if official().is_none() {
-        return;
-    }
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     std::fs::create_dir_all(root.join(".git")).unwrap();
@@ -190,53 +186,6 @@ fn serve() -> String {
     format!("http://{address}")
 }
 
-#[cfg(target_os = "linux")]
-#[test]
-fn the_installed_lychee_starts_on_any_linux() {
-    let (_dir, root) = project();
-    let tools = tempfile::tempdir().unwrap();
-    let earlier = tools.path().join("lychee-0.24.2");
-    std::fs::create_dir_all(&earlier).unwrap();
-    std::fs::write(earlier.join("lychee"), "a build that needs /lib64/ld-linux").unwrap();
-    let shared = std::env::var_os("RASP_TOOLS_DIR").map(PathBuf::from);
-    for folder in shared.iter().flat_map(|shared| shared.read_dir()).flatten() {
-        let folder = folder.unwrap();
-        let link = tools.path().join(folder.file_name());
-        if link != earlier && folder.file_name().to_string_lossy().starts_with("lychee-") {
-            std::os::unix::fs::symlink(folder.path(), link).unwrap();
-        }
-    }
-    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["lint", "--output-format", "json", "."])
-        .current_dir(&root)
-        .env_remove("RASP_LYCHEE")
-        .env("RASP_NO_CACHE", "1")
-        .env("RASP_TOOLS_DIR", tools.path())
-        .output()
-        .unwrap();
-    let installed = std::fs::read_dir(tools.path())
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .filter(|dir| *dir != earlier)
-        .map(|dir| dir.join("lychee"))
-        .find(|path| path.is_file())
-        .unwrap_or_else(|| panic!("{}", String::from_utf8_lossy(&output.stderr)));
-    let loader = b"/ld-linux";
-    assert!(
-        !std::fs::read(installed)
-            .unwrap()
-            .windows(loader.len())
-            .any(|window| window == loader),
-        "lychee needs the system's glibc"
-    );
-    let report = String::from_utf8_lossy(&output.stdout);
-    assert!(
-        report.contains("docs/nope.md"),
-        "{report}{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-}
-
 #[test]
 fn online_links_match_lychee() {
     let Some(lychee) = official() else {
@@ -262,7 +211,7 @@ fn online_links_match_lychee() {
             "--cache",
             "--max-cache-age=1d",
             "--max-concurrency=16",
-            "--host-concurrency=4",
+            "--host-concurrency=1",
             "--host-request-interval=100ms",
             "--max-retries=2",
             "--timeout=20",
@@ -287,7 +236,6 @@ fn online_links_match_lychee() {
     let run = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["lint", "--online", "--output-format", "json", "."])
         .current_dir(&root)
-        .env_remove("RASP_LYCHEE")
         .env_remove("GITHUB_ACTIONS")
         .output()
         .unwrap();
@@ -312,7 +260,6 @@ fn online_links_match_lychee() {
     let offline = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["lint", "--output-format", "json", "."])
         .current_dir(&root)
-        .env_remove("RASP_LYCHEE")
         .env_remove("GITHUB_ACTIONS")
         .output()
         .unwrap();
@@ -374,9 +321,6 @@ fn file_names_with_glob_characters_are_checked_like_lychee_walks_them() {
 
 #[test]
 fn links_to_headings_of_mdx_are_not_reported() {
-    if official().is_none() {
-        return;
-    }
     let (_dir, root) = project();
     let write = |rel: &str, text: &str| std::fs::write(root.join(rel), text).unwrap();
     write(
@@ -402,9 +346,6 @@ fn links_to_headings_of_mdx_are_not_reported() {
 
 #[test]
 fn links_to_headings_behind_a_byte_order_mark_and_in_a_folder_are_checked() {
-    if official().is_none() {
-        return;
-    }
     let (_dir, root) = project();
     std::fs::create_dir_all(root.join("docs/more")).unwrap();
     let write = |rel: &str, text: &str| std::fs::write(root.join(rel), text).unwrap();
@@ -434,16 +375,12 @@ fn links_to_headings_behind_a_byte_order_mark_and_in_a_folder_are_checked() {
 
 #[test]
 fn a_report_file_in_the_config_is_not_written() {
-    if official().is_none() {
-        return;
-    }
     let (_dir, root) = project();
     std::fs::write(root.join("lychee.toml"), "output = \"report.txt\"\n").unwrap();
     std::fs::write(root.join("report.txt"), "mine\n").unwrap();
     let run = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["lint", "--output-format", "json", "."])
         .current_dir(&root)
-        .env_remove("RASP_LYCHEE")
         .env_remove("GITHUB_ACTIONS")
         .output()
         .unwrap();

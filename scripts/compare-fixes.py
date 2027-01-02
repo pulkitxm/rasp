@@ -231,7 +231,7 @@ def php(name, folder):
 LANGUAGES = {
     "dart": (DART, dart, official_dart, ".dart", "RASP_DART", "RASP_PARITY_DART"),
     "ruby": (RUBY, ruby, official_ruby, ".rb", "RASP_RUBOCOP", "RASP_PARITY_RUBOCOP"),
-    "php": (PHP, php, official_php, ".php", "RASP_MAGO", "RASP_PARITY_MAGO"),
+    "php": (PHP, php, official_php, ".php", None, "RASP_PARITY_MAGO"),
 }
 
 
@@ -252,7 +252,8 @@ def compare(rasp, language, name):
         prepare(name, ours)
         shutil.copytree(ours, theirs, symlinks=True)
         before = texts(ours, suffix)
-        said = run([rasp, "lint", "--fix", "."], ours, **{variable: os.environ[tool]})
+        program = {variable: os.environ[tool]} if variable else {}
+        said = run([rasp, "lint", "--fix", "."], ours, **program)
         tool_said = official(theirs)
         if tool_said.returncode not in (0, 1):
             raise SystemExit(
@@ -261,7 +262,7 @@ def compare(rasp, language, name):
         got, wanted = texts(ours, suffix), texts(theirs, suffix)
         fixed = sum(wanted[path] != text for path, text in before.items())
         other = [path for path in before if got[path] != wanted[path]]
-        run([rasp, "lint", "--fix", "."], ours, **{variable: os.environ[tool]})
+        run([rasp, "lint", "--fix", "."], ours, **program)
         last = texts(ours, suffix)
         again = sum(last[path] != text for path, text in got.items())
         keep = os.environ.get("KEEP")

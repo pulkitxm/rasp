@@ -4,17 +4,6 @@ use std::process::Command;
 
 type Key = (String, u64, u64, String);
 
-fn official(env: &str, name: &str) -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os(env) {
-        return Some(PathBuf::from(path));
-    }
-    assert!(
-        std::env::var_os("CI").is_none(),
-        "{env} must point at the official {name} in CI"
-    );
-    None
-}
-
 fn project(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
@@ -36,7 +25,6 @@ fn rasp(root: &Path, args: &[&str], env: &[(&str, &Path)]) -> std::process::Outp
     _ = command
         .args(args)
         .current_dir(root)
-        .env_remove("RASP_MAGO")
         .env_remove("GITHUB_ACTIONS");
     for (key, value) in env {
         _ = command.env(key, value);
@@ -70,9 +58,6 @@ fn rasp_findings(root: &Path, env: &[(&str, &Path)]) -> BTreeSet<Key> {
 
 #[test]
 fn a_batch_of_files_mago_excludes_does_not_hide_other_findings() {
-    let Some(_) = official("RASP_PARITY_MAGO", "mago") else {
-        return;
-    };
     let source = "<?php\n\n$a = array(1);\necho $a;\n";
     let names: Vec<_> = (0..300).map(|n| format!("generated/f{n:03}.php")).collect();
     let mut files = vec![

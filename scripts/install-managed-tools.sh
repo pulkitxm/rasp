@@ -13,7 +13,6 @@ echo 'let one = 1' >one.swift
 echo 'val one = 1' >one.kt
 echo 'int one;' >one.c
 echo 'class One {}' >One.java
-echo '<?php' >one.php
 echo '# One' >one.md
 echo 'on: push' >.github/workflows/one.yml
 

@@ -16,12 +16,11 @@ use super::programs::{self, Names};
 use super::{Loaded, commit_of, commits_of_range, up_to_repository};
 use crate::script::ScriptKind;
 
-const FAMILIES: [&str; 11] = [
+const FAMILIES: [&str; 10] = [
     "BUNDLE_",
     "HADOLINT_",
     "KTLINT_",
     "LC_",
-    "LYCHEE_",
     "MAGO_",
     "RUBOCOP_",
     "RUFF_",

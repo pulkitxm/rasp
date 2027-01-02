@@ -697,15 +697,24 @@ commit = "022001f1602c17c78972b5346422b4772cda8638"
 license = "MIT"
 stands_for = [
   "mago-allocator",
+  "mago-bytes",
+  "mago-casing",
+  "mago-collector",
   "mago-database",
+  "mago-extension",
   "mago-formatter",
   "mago-formatter-core",
+  "mago-linter",
+  "mago-names",
   "mago-php-version",
+  "mago-phpdoc-syntax",
   "mago-reporting",
+  "mago-semantics",
   "mago-span",
   "mago-syntax",
   "mago-syntax-core",
   "mago-text-edit",
+  "mago-word",
 ]
 files = ["packaging/licenses/mago.txt"]
 

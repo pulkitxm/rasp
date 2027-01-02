@@ -56,6 +56,11 @@ fn a_fix_counts_the_problems_of_every_language() {
         ("web.js", LABELS, 3),
         ("Main.swift", "let abc = 1;\nlet def = 2;\n", 2),
         ("query.sql", "SELECT a  FROM b;\n", 1),
+        (
+            "a.php",
+            "<?php\n\ndeclare(strict_types=1);\n\n$list = array(1, 2);\n$text = \"${name} $list[key]\";;\n",
+            3,
+        ),
     ];
     for (path, text, problems) in cases {
         let dir = project(&[(path, text)]);
@@ -233,7 +238,6 @@ const DART_RULES: &str = "linter:\n  rules:\n    - prefer_single_quotes\n";
 
 #[test]
 fn a_fix_of_an_official_tool_counts_problems() {
-    let php = "<?php\n\ndeclare(strict_types=1);\n\n$list = array(1, 2);\n$text = \"${name} $list[key]\";;\n";
     let kotlin = "package a\n\nfun  main( ) {\n    println( 1 )\n}\n";
     let cases = [
         (
@@ -242,7 +246,6 @@ fn a_fix_of_an_official_tool_counts_problems() {
             &[("a.sh", "#!/bin/sh\necho \"`date` `id`\"\n")][..],
             2,
         ),
-        ("RASP_PARITY_MAGO", "RASP_MAGO", &[("a.php", php)], 3),
         (
             "RASP_PARITY_KTLINT",
             "RASP_KTLINT",

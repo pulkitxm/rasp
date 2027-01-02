@@ -14,7 +14,7 @@ pub(crate) fn agent(config: Config) -> Agent {
 }
 
 #[derive(Debug)]
-struct InTime;
+pub(crate) struct InTime;
 
 impl Resolver for InTime {
     fn resolve(
