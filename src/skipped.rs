@@ -107,6 +107,9 @@ pub(crate) const REMOVED: &str = "removed while rasp was running";
 
 pub(crate) const LEFT_OUT_BY_TYPOS: &str = "left out by typos' file policy";
 
+pub(crate) const HOLDS_SPELLING_SETTINGS: &str = "is where spelling settings can stand";
+pub(crate) const EXCLUDED_BY_SPELL: &str = "is left out by `exclude` under [spell] in rasp.toml";
+
 pub(crate) const TURNED_OFF: &str = "turned off in the config";
 pub(crate) const IGNORE_UNKNOWN: &str = "RASP_IGNORE_UNKNOWN";
 
@@ -152,7 +155,11 @@ pub(crate) fn is_left_out_by_project(file: &Skipped) -> bool {
     [RUSTFMT_IGNORE, IGNORED_BY_SWIFT_FORMAT].contains(&file.reason.as_str())
 }
 
-const BY_DESIGN: [&str; 24] = [
+pub(crate) fn is_left_out_by_spell(file: &Skipped) -> bool {
+    file.reason == HOLDS_SPELLING_SETTINGS
+}
+
+const BY_DESIGN: [&str; 26] = [
     "lock file",
     "minified",
     "generated",
@@ -160,6 +167,8 @@ const BY_DESIGN: [&str; 24] = [
     "binary",
     REMOVED,
     LEFT_OUT_BY_TYPOS,
+    HOLDS_SPELLING_SETTINGS,
+    EXCLUDED_BY_SPELL,
     TURNED_OFF,
     NO_PRAGMA,
     XML,

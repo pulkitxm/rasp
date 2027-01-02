@@ -227,17 +227,27 @@ pub(crate) fn skipped(
             style.dim(&crate::skipped::line(&outcome.skipped))
         )?;
     }
+    let of_spell = |file: &&Skipped| crate::skipped::is_left_out_by_spell(file);
+    first_of_each_reason(out, outcome.skipped.iter().filter(of_spell), style)?;
     left_out(out, root, style)
 }
 
 fn left_out_by_the_project(out: &mut dyn Write, skipped: &[Skipped], style: Style) -> Result<()> {
+    let is_left_out = |file: &&Skipped| {
+        file.said && crate::skipped::is_left_out_by_project(file)
+            || crate::skipped::is_left_out_by_a_table(file)
+    };
+    first_of_each_reason(out, skipped.iter().filter(is_left_out), style)
+}
+
+fn first_of_each_reason<'f>(
+    out: &mut dyn Write,
+    skipped: impl Iterator<Item = &'f Skipped>,
+    style: Style,
+) -> Result<()> {
     let mut by_reason: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     for file in skipped {
-        if file.said && crate::skipped::is_left_out_by_project(file)
-            || crate::skipped::is_left_out_by_a_table(file)
-        {
-            by_reason.entry(&file.reason).or_default().push(&file.path);
-        }
+        by_reason.entry(&file.reason).or_default().push(&file.path);
     }
     for (reason, paths) in by_reason {
         let first = paths.first().copied().unwrap_or("");
