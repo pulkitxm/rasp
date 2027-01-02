@@ -369,10 +369,9 @@ function html(text) {
 
 const reader = new MarkdownIt({ html: true }).use(footnotes);
 reader.validateLink = () => true;
-const letters = (text) =>
-  withoutComments(text)
-    .replace(/[^\p{L}\p{N}]/gu, "")
-    .toLowerCase();
+const onlyLetters = (text) =>
+  text.replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
+const letters = (text) => onlyLetters(withoutComments(text));
 const usualFence = reader.renderer.rules.fence;
 reader.renderer.rules.fence = (tokens, at, ...rest) => {
   const token = tokens[at];
@@ -387,9 +386,13 @@ reader.renderer.rules.fence = (tokens, at, ...rest) => {
       ? (token.content.match(/(?<=^|\s)#.*$/gm) ?? [])
       : [];
     const code = isPython
-      ? token.content.replace(/(?<=^|\s)#.*$/gm, "")
-      : token.content;
-    return `<fence ${oneSpace(token.info)}>${letters(code)}${comments.map(letters).sort().join()}</fence>`;
+      ? onlyLetters(
+          token.content
+            .replace(/(?<=^|\s)#.*$/gm, "")
+            .replace(/\bf(?=["'])/gi, ""),
+        )
+      : letters(token.content);
+    return `<fence ${oneSpace(token.info)}>${code}${comments.map(letters).sort().join()}</fence>`;
   }
   return usualFence(tokens, at, ...rest);
 };
@@ -399,7 +402,7 @@ function markdown(text) {
     /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(text);
   const body = front ? text.slice(front[0].length) : text;
   const page = reader
-    .render(body)
+    .render(body.replace(/^ {1,3}(?=:{3,}[ \t]*$)/gm, ""))
     .replace(
       /(<pre[\s\S]*?<\/pre>)|[ \t\r\n]+/g,
       (_, kept) => kept?.replace(/[ \t]+$/gm, "") ?? " ",
