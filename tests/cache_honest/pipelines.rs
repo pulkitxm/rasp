@@ -2,6 +2,8 @@ use crate::stage::Stage;
 
 const CI: [&str; 1] = ["ci"];
 
+const SCRIPTS: [&str; 2] = ["linting scripts", "linted scripts"];
+
 fn stage(files: &[(&str, &str)], config: &str, body: &str) -> Stage {
     let stage = Stage::new(files).tool("UNUSED_TOOL", "never)", body);
     let tool = stage.outside("tool").display().to_string();
@@ -148,13 +150,8 @@ fn a_config_above_a_package_that_was_another_during_a_step_is_forgotten() {
             ("b/file.sh", "bad\n"),
             (".shellcheckrc", "bad\n"),
             ("rasp.toml", config),
-        ])
-        .tool(
-            "RASP_SHELLCHECK",
-            "*--version*) echo 'version: 0.11.0';",
-            "echo '{\"comments\":[]}'",
-        );
-        let during = stage.while_it_runs(&["run", "lint#a"], change, back);
+        ]);
+        let during = stage.between(SCRIPTS, &["run", "lint#a"], change, back);
         assert!(during.contains("1 passed"), "{change}: {during}");
         assert!(
             during.contains("lint#a is not cached: files it reads changed during the run"),
@@ -173,14 +170,14 @@ fn settings_below_a_task_with_inputs_that_were_others_during_a_step_are_forgotte
             (".raspignore", "bad\n"),
             ("a/.raspignore", "bad\n"),
             ("rasp.toml", config),
-        ])
-        .tool(
-            "RASP_SHELLCHECK",
-            "*--version*) echo 'version: 0.11.0';",
-            "echo '{\"comments\":[]}'",
-        );
+        ]);
         let change = format!("cp {name} ../kept; echo '# other' >> {name}");
-        let during = stage.while_it_runs(&["run", "lint"], &change, &format!("cp ../kept {name}"));
+        let during = stage.between(
+            SCRIPTS,
+            &["run", "lint"],
+            &change,
+            &format!("cp ../kept {name}"),
+        );
         assert!(during.contains("1 passed"), "{name}: {during}");
         assert!(
             during.contains("lint is not cached: files it reads changed during the run"),
@@ -311,15 +308,11 @@ fn a_config_above_a_step_that_was_another_meanwhile_is_forgotten() {
     let config =
         "[tasks.unit]\nstep = \"lint\"\ncwd = \"pk/a\"\n\n[pipelines.ci]\ntasks = [\"unit\"]\n";
     for path in [".shellcheckrc", "pk/.shellcheckrc", "lib/names.sh"] {
-        let stage = Stage::new(&[("pk/a/main.sh", "echo 1\n"), (path, "# quiet\n")]).tool(
-            "RASP_SHELLCHECK",
-            "*--version*) echo 'version: 0.11.0';",
-            "echo '{\"comments\":[]}'",
-        );
+        let stage = Stage::new(&[("pk/a/main.sh", "echo 1\n"), (path, "# quiet\n")]);
         stage.write("rasp.toml", config);
         stage.sh("mkdir .git");
         let change = format!("cp {path} ../kept; echo '# other' > {path}");
-        let during = stage.while_it_runs(&CI, &change, &format!("cp ../kept {path}"));
+        let during = stage.between(SCRIPTS, &CI, &change, &format!("cp ../kept {path}"));
         assert!(during.contains("1 passed"), "{path}: {during}");
         assert!(
             during.contains("unit is not cached: files it reads changed during the run ("),

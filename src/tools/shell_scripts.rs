@@ -53,6 +53,7 @@ impl Shellcheck<'_> {
     }
 
     pub(super) fn check_pieces(&self, files: &[Embedded<'_>]) -> Result<Answer<Placed>> {
+        rasp_write::pause_at("checking scripts");
         let mut options = Settings::default();
         if self.follow_sources {
             options = from_options()?.0;

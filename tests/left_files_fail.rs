@@ -624,7 +624,7 @@ fn a_file_its_linter_could_not_check_fails() {
     use std::os::unix::fs::PermissionsExt as _;
 
     let dir = project(&[
-        ("a.sh", b"#!/bin/sh\necho 1\n"),
+        ("a.php", b"<?php\necho 1;\n"),
         ("rasp.toml", b"[limits]\ntimeout = 1\n"),
         ("tool", b"#!/bin/sh\nsleep 20\n"),
     ]);
@@ -633,14 +633,14 @@ fn a_file_its_linter_could_not_check_fails() {
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .arg("lint")
         .current_dir(dir.path())
-        .env("RASP_SHELLCHECK", &tool)
+        .env("RASP_MAGO", &tool)
         .env("RASP_NO_CACHE", "1")
         .env_remove("GITHUB_ACTIONS")
         .output()
         .unwrap();
     let said = said(&output);
     assert_eq!(output.status.code(), Some(2), "{said}");
-    assert!(said.contains("a.sh"), "{said}");
+    assert!(said.contains("a.php"), "{said}");
 }
 
 #[test]

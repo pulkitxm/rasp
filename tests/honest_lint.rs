@@ -369,7 +369,7 @@ fn every_format_that_hadolint_knows_leaves_its_findings() {
 
 type Files = &'static [(&'static str, &'static str)];
 
-const LINTERS: [(&str, &str, Files); 13] = [
+const LINTERS: [(&str, &str, Files); 12] = [
     (
         "JAVA",
         "checkstyle",
@@ -392,11 +392,6 @@ const LINTERS: [(&str, &str, Files); 13] = [
                 "<ruleset name=\"own\" xmlns=\"http://pmd.sourceforge.net/ruleset/2.0.0\"><description>Own</description><rule name=\"Own\" language=\"java\" message=\"Own\" class=\"net.sourceforge.pmd.lang.rule.xpath.XPathRule\"><properties><property name=\"xpath\"><value>//ForStatement</value></property></properties></rule></ruleset>\n",
             ),
         ],
-    ),
-    (
-        "SHELLCHECK",
-        "shellcheck",
-        &[("a.sh", "#!/bin/sh\necho hi\n")],
     ),
     (
         "BUF",

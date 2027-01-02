@@ -166,47 +166,26 @@ fn a_diff_of_ruff_counts_no_fix() {
     assert_eq!(left, "import os\n");
 }
 
-#[cfg(unix)]
-fn stub(root: &Path, name: &str, script: &str) -> std::path::PathBuf {
-    use std::os::unix::fs::PermissionsExt as _;
-
-    let path = root.join(".git").join(name);
-    std::fs::write(&path, script).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    path
-}
-
-#[cfg(unix)]
-const SHELLCHECK: &str = r#"#!/bin/sh
-case "$*" in *--version*) echo "version: 0.11.0"; exit 0 ;; esac
-for file; do :; done
-if grep -q '`' "$file"; then
-cat << END
-{"comments":[{"file":"$file","line":2,"endLine":2,"column":7,"endColumn":13,"level":"style","code":2006,"message":"Use \$(...) notation instead of legacy backticks.","fix":{"replacements":[{"line":2,"endLine":2,"precedence":7,"insertionPoint":"afterEnd","column":7,"replacement":"\$(","endColumn":8},{"line":2,"endLine":2,"precedence":7,"insertionPoint":"beforeStart","column":12,"replacement":")","endColumn":13}]}}]}
-END
-exit 1
-fi
-echo '{"comments":[]}'
-"#;
-
-#[cfg(unix)]
 #[test]
-fn a_fix_of_shellcheck_with_two_edits_is_one_problem() {
+fn a_fix_of_a_script_with_two_edits_is_one_problem() {
     let dir = project(&[("a.sh", "#!/bin/sh\necho \"`date`\"\n")]);
     let text = "#!/bin/sh\necho  `date`\n";
     std::fs::write(dir.path().join("a.sh"), text).unwrap();
-    let shellcheck = stub(dir.path(), "shellcheck", SHELLCHECK);
-    let count = fixed(dir.path(), &[("RASP_SHELLCHECK", &shellcheck)]);
+    let count = fixed(dir.path(), &[]);
     let after = std::fs::read_to_string(dir.path().join("a.sh")).unwrap();
     assert_eq!(after, "#!/bin/sh\necho  $(date)\n");
     assert_eq!(count, 1);
     std::fs::write(dir.path().join("a.sh"), text).unwrap();
     std::fs::hard_link(dir.path().join("a.sh"), dir.path().join("b.sh")).unwrap();
-    assert_eq!(
-        fixed(dir.path(), &[("RASP_SHELLCHECK", &shellcheck)]),
-        1,
-        "two names"
-    );
+    assert_eq!(fixed(dir.path(), &[]), 1, "two names");
+}
+
+#[test]
+fn every_fix_in_a_script_is_counted() {
+    let dir = project(&[("a.sh", "#!/bin/sh\necho \"`date` `id`\"\n")]);
+    assert_eq!(fixed(dir.path(), &[]), 2);
+    let after = std::fs::read_to_string(dir.path().join("a.sh")).unwrap();
+    assert_eq!(after, "#!/bin/sh\necho \"$(date) $(id)\"\n");
 }
 
 #[test]
@@ -236,13 +215,7 @@ fn a_fix_of_an_official_tool_counts_problems() {
     let php = "<?php\n\ndeclare(strict_types=1);\n\n$list = array(1, 2);\n$text = \"${name} $list[key]\";;\n";
     let kotlin = "package a\n\nfun  main( ) {\n    println( 1 )\n}\n";
     let cases = [
-        (
-            "RASP_PARITY_SHELLCHECK",
-            "RASP_SHELLCHECK",
-            &[("a.sh", "#!/bin/sh\necho \"`date` `id`\"\n")][..],
-            2,
-        ),
-        ("RASP_PARITY_MAGO", "RASP_MAGO", &[("a.php", php)], 3),
+        ("RASP_PARITY_MAGO", "RASP_MAGO", &[("a.php", php)][..], 3),
         (
             "RASP_PARITY_KTLINT",
             "RASP_KTLINT",

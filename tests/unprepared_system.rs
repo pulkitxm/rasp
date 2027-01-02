@@ -149,14 +149,14 @@ fn every_tool_gets_a_cache_folder_it_can_write() {
     let root = dir.path();
     let project = root.join("project");
     fs::create_dir_all(project.join(".git")).unwrap();
-    fs::write(project.join("a.sh"), "#!/bin/sh\necho 1\n").unwrap();
+    fs::write(project.join("a.php"), "<?php\necho 1;\n").unwrap();
     fs::write(root.join("home"), "not a folder").unwrap();
     script(
-        &root.join("shellcheck"),
-        "#!/bin/sh\nmkdir -p \"${XDG_CACHE_HOME:-$HOME/.cache}/tool\" || exit 9\necho '{\"comments\":[]}'\n",
+        &root.join("mago"),
+        "#!/bin/sh\nmkdir -p \"${XDG_CACHE_HOME:-$HOME/.cache}/tool\" || exit 9\necho '{\"issues\":[]}'\n",
     );
     let env = [
-        ("RASP_SHELLCHECK", root.join("shellcheck")),
+        ("RASP_MAGO", root.join("mago")),
         ("HOME", root.join("home")),
     ];
     let (output, said) = rasp(root, &["lint"], &env);

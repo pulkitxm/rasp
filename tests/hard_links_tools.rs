@@ -52,9 +52,6 @@ fn assert_fixed([here, there, said]: [String; 3], expected: &str) {
 
 #[test]
 fn many_shell_scripts_with_two_names_are_all_fixed() {
-    let Some(shellcheck) = official("RASP_PARITY_SHELLCHECK") else {
-        return;
-    };
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     for folder in ["a", "m", "z", ".git"] {
@@ -74,7 +71,6 @@ fn many_shell_scripts_with_two_names_are_all_fixed() {
         .args(["lint", "--fix", "."])
         .current_dir(&root)
         .env("RASP_CACHE_DIR", dir.path().join(".git/cache"))
-        .env("RASP_SHELLCHECK", shellcheck)
         .env_remove("GITHUB_ACTIONS")
         .output()
         .unwrap();

@@ -35,7 +35,7 @@ impl Ran {
     }
 }
 
-const OVERRIDES: [&str; 27] = [
+const OVERRIDES: [&str; 26] = [
     "CI",
     "RASP_ACTIONLINT",
     "RASP_BUF",
@@ -55,7 +55,6 @@ const OVERRIDES: [&str; 27] = [
     "RASP_PMD",
     "RASP_RUBOCOP",
     "RASP_RUSTUP",
-    "RASP_SHELLCHECK",
     "RASP_STRICT",
     "RUBOCOP_OPTS",
     "XDG_CONFIG_HOME",
@@ -384,12 +383,6 @@ fn only_the_files_of_the_missing_linter_count() {
 #[test]
 fn a_linter_that_is_turned_off_is_not_run() {
     for (file, text, family, variable) in [
-        (
-            "a.sh",
-            "#!/bin/sh\necho $1\n",
-            "shellcheck",
-            "RASP_SHELLCHECK",
-        ),
         ("a.rb", "x=1\n", "rubocop", "RASP_RUBOCOP"),
         ("a.php", "<?php\n$a=1;\n", "mago", "RASP_MAGO"),
         ("src/lib.rs", "pub fn a(){}\n", "clippy", "RASP_CARGO"),

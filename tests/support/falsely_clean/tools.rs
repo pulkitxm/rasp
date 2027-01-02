@@ -96,27 +96,6 @@ pub(crate) const TOOLS: &[Tool] = &[
 done"#,
     },
     Tool {
-        name: "shellcheck",
-        variable: "RASP_SHELLCHECK",
-        questions: "",
-        body: r#"list=
-for arg in "$@"; do
-  case "$arg" in
-  -*) ;;
-  *)
-    change "$arg"
-    if marked "$arg"; then
-      list="$list${list:+,}{\"file\":\"$arg\",\"line\":1,\"endLine\":1,\"column\":1,\"endColumn\":2,\"level\":\"warning\",\"code\":2086,\"message\":\"marked\",\"fix\":null}"
-    fi;;
-  esac
-done
-case " $* " in
-*json1*) say "{\"comments\":[$list]}";;
-*) say "[$list]";;
-esac
-[ -z "$list" ]"#,
-    },
-    Tool {
         name: "go",
         variable: "RASP_GO",
         questions: "version|env|mod",

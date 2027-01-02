@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const C_SOURCE: &str = "int size(int *p) {\n  return sizeof(p) / sizeof(int *);\n}\n";
-const SHELL: &str = "#!/bin/sh\necho $1\n";
+const PHP: &str = "<?php\n";
 const SCRIPT: &str = "debugger;\n";
 
 fn project(config: Option<&str>) -> tempfile::TempDir {
@@ -15,7 +15,7 @@ fn project(config: Option<&str>) -> tempfile::TempDir {
     let mut files = Vec::new();
     for folder in ["src", "vendor/lib", "third_party/zlib"] {
         files.push((format!("{folder}/a.c"), C_SOURCE));
-        files.push((format!("{folder}/x.sh"), SHELL));
+        files.push((format!("{folder}/x.php"), PHP));
         files.push((format!("{folder}/x.js"), SCRIPT));
     }
     if let Some(config) = config {
@@ -51,13 +51,13 @@ struct Run {
 
 fn lint(root: &Path, paths: &[&str], fakes: &Path) -> Run {
     let tidy = fake(fakes, "clang-tidy", "");
-    let shellcheck = fake(fakes, "shellcheck", "{\"comments\":[]}");
+    let mago = fake(fakes, "mago", "{\"issues\":[]}");
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["lint", "--output-format", "json"])
         .args(paths)
         .current_dir(root)
         .env("RASP_CLANG_TIDY", &tidy)
-        .env("RASP_SHELLCHECK", &shellcheck)
+        .env("RASP_MAGO", &mago)
         .env("RASP_NO_CACHE", "1")
         .env_remove("GITHUB_ACTIONS")
         .output()
@@ -69,7 +69,7 @@ fn lint(root: &Path, paths: &[&str], fakes: &Path) -> Run {
             String::from_utf8_lossy(&output.stderr)
         )
     });
-    let mut handed: Vec<String> = ["clang-tidy", "shellcheck"]
+    let mut handed: Vec<String> = ["clang-tidy", "mago"]
         .iter()
         .flat_map(|name| {
             std::fs::read_to_string(fakes.join(format!("{name}.log")))
@@ -78,7 +78,7 @@ fn lint(root: &Path, paths: &[&str], fakes: &Path) -> Run {
                 .filter(|arg| {
                     Path::new(arg)
                         .extension()
-                        .is_some_and(|ext| ext == "c" || ext == "sh")
+                        .is_some_and(|ext| ext == "c" || ext == "php")
                 })
                 .map(str::to_owned)
                 .collect::<Vec<_>>()
@@ -103,19 +103,19 @@ fn fakes() -> tempfile::TempDir {
 }
 
 #[test]
-fn clang_tidy_and_shellcheck_are_not_handed_vendored_files() {
+fn clang_tidy_and_mago_are_not_handed_vendored_files() {
     let dir = project(None);
     let tools = fakes();
     let run = lint(dir.path(), &[], tools.path());
-    assert_eq!(run.handed, ["src/a.c", "src/x.sh"]);
+    assert_eq!(run.handed, ["src/a.c", "src/x.php"]);
 }
 
 #[test]
-fn shellcheck_is_handed_scripts_in_a_java_package_named_external() {
+fn mago_is_handed_files_in_a_java_package_named_external() {
     let dir = project(None);
     let package = dir.path().join("src/org/acme/external");
     std::fs::create_dir_all(&package).unwrap_or_else(|error| panic!("{error}"));
-    std::fs::write(package.join("run.sh"), SHELL).unwrap_or_else(|error| panic!("{error}"));
+    std::fs::write(package.join("run.php"), PHP).unwrap_or_else(|error| panic!("{error}"));
     std::fs::write(
         package.join("package-info.java"),
         "package org.acme.external;\n",
@@ -125,7 +125,7 @@ fn shellcheck_is_handed_scripts_in_a_java_package_named_external() {
     let run = lint(dir.path(), &["src"], tools.path());
     assert_eq!(
         run.handed,
-        ["src/a.c", "src/org/acme/external/run.sh", "src/x.sh"]
+        ["src/a.c", "src/org/acme/external/run.php", "src/x.php"]
     );
 }
 
@@ -204,11 +204,11 @@ fn the_vendored_switch_lints_every_engine_in_vendored_folders() {
         run.handed,
         [
             "src/a.c",
-            "src/x.sh",
+            "src/x.php",
             "third_party/zlib/a.c",
-            "third_party/zlib/x.sh",
+            "third_party/zlib/x.php",
             "vendor/lib/a.c",
-            "vendor/lib/x.sh"
+            "vendor/lib/x.php"
         ]
     );
     assert_eq!(
@@ -222,7 +222,7 @@ fn a_vendored_folder_or_file_named_on_the_command_line_is_linted() {
     let dir = project(None);
     let tools = fakes();
     let run = lint(dir.path(), &["vendor/lib"], tools.path());
-    assert_eq!(run.handed, ["vendor/lib/a.c", "vendor/lib/x.sh"]);
+    assert_eq!(run.handed, ["vendor/lib/a.c", "vendor/lib/x.php"]);
     assert_eq!(run.found, ["vendor/lib/x.js"]);
     let tools = fakes();
     let run = lint(dir.path(), &["third_party/zlib/x.js"], tools.path());

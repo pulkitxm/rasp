@@ -58,8 +58,7 @@ fn lint(root: &Path, cache: Option<&Path>) -> String {
         .args(["lint", "."])
         .current_dir(root)
         .env("NO_COLOR", "1")
-        .env_remove("GITHUB_ACTIONS")
-        .env_remove("RASP_SHELLCHECK");
+        .env_remove("GITHUB_ACTIONS");
     _ = match cache {
         Some(dir) => command
             .env("RASP_CACHE_DIR", dir)

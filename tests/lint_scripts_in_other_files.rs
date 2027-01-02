@@ -533,193 +533,128 @@ fn scripts_for_windows_and_notes_are_left_alone() {
     assert_eq!(code, Some(0), "{output}");
 }
 
+fn run(dir: &Path, cache: &Path, args: &[&str]) -> (String, Option<i32>) {
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(args)
+        .current_dir(dir)
+        .env("PATH", "")
+        .env("RASP_OFFLINE", "1")
+        .env("RASP_TOOLS_DIR", cache.join("tools"))
+        .env("RASP_CACHE_DIR", cache.join("cache"))
+        .env_remove("RASP_NO_CACHE")
+        .env_remove("RASP_STRICT")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let text = [output.stdout, output.stderr].concat();
+    (
+        String::from_utf8_lossy(&text).into_owned(),
+        output.status.code(),
+    )
+}
+
+#[test]
+fn a_changed_piece_is_looked_at_again_and_the_others_keep_their_findings() {
+    let rule = |at| format!("a{at}:\n\techo $$x{at}\n");
+    let make: String = (0..15).map(rule).collect();
+    let package = "{\"scripts\": {\"a\": \"ls $x\"}}\n";
+    let dir = repo(&[
+        ("Makefile", &make),
+        ("a/package.json", package),
+        ("b/package.json", package),
+        (".gitlab-ci.yml", "a:\n  script: ls $x\n"),
+    ]);
+    let cache = tempfile::tempdir().unwrap();
+    let count = || {
+        let (text, code) = run(dir.path(), cache.path(), &["lint", "."]);
+        assert_eq!(code, Some(0), "{text}");
+        text.matches("shellcheck/SC2086").count()
+    };
+    assert_eq!([count(), count()], [18, 18]);
+    let changed = package.replace("$x", "x");
+    std::fs::write(dir.path().join("a/package.json"), changed).unwrap();
+    assert_eq!([count(), count()], [17, 17]);
+}
+
+#[test]
+fn simple_commands_have_no_findings() {
+    let package = "{\"scripts\": {\"a\": \"tsc && jest --ci\"}}\n";
+    let dir = repo(&[
+        ("package.json", package),
+        ("README.md", "```sh\nls $x\n```\n"),
+        ("Makefile", "a:\n\tgo build ./...\n"),
+        ("rasp.toml", "[rules]\nlinks = \"off\"\n"),
+    ]);
+    let cache = tempfile::tempdir().unwrap();
+    let (text, code) = run(dir.path(), cache.path(), &["lint", "."]);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(!text.contains("SC"), "{text}");
+}
+
+#[test]
+fn a_machine_without_a_network_or_a_path_checks_every_script() {
+    let dir = repo(&[
+        ("Makefile", "a:\n\tls $$x\n"),
+        ("package.json", "{\"scripts\": {\"a\": \"ls $x\"}}\n"),
+    ]);
+    let cache = tempfile::tempdir().unwrap();
+    for (args, count) in [
+        (&["lint"][..], 2),
+        (&["lint", "Makefile"], 1),
+        (&["lint", "--fix"], 2),
+    ] {
+        let (text, code) = run(dir.path(), cache.path(), args);
+        assert_eq!(code, Some(0), "{args:?} {text}");
+        assert_eq!(text.matches("SC2086").count(), count, "{args:?} {text}");
+        assert!(!text.contains("incomplete"), "{args:?} {text}");
+    }
+    assert!(!cache.path().join("tools").exists());
+}
+
+#[test]
+fn a_pipeline_without_a_network_keeps_its_checked_scripts() {
+    let dir = repo(&[
+        ("Makefile", "a:\n\tls $$x\n"),
+        ("rasp.toml", "[tasks.scripts]\nstep = \"lint\"\n"),
+    ]);
+    let cache = tempfile::tempdir().unwrap();
+    for at in 1..=2 {
+        let (text, code) = run(dir.path(), cache.path(), &["run", "scripts"]);
+        assert_eq!(code, Some(0), "{text}");
+        assert!(!text.contains("could not check"), "{text}");
+        assert_eq!(text.contains("(1 cached)"), at == 2, "{text}");
+    }
+}
+
 #[cfg(unix)]
-mod starts {
-    use std::os::unix::fs::PermissionsExt as _;
-    use std::path::Path;
-    use std::process::{Command, Output};
-
-    use super::repo;
-
-    fn fake(tools: &Path) {
-        let log = tools.join("runs");
-        let text = format!(
-            "#!/bin/sh\necho run >> '{}'\necho '{{\"comments\":[]}}'\n",
-            log.display()
-        );
-        let path = tools.join("shellcheck");
-        std::fs::write(&path, text).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
-
-    fn lint(dir: &Path, tools: &Path) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_rasp"))
-            .args(["lint", "."])
-            .current_dir(dir)
-            .env("RASP_SHELLCHECK", tools.join("shellcheck"))
-            .env("RASP_CACHE_DIR", tools.join("cache"))
-            .env_remove("RASP_NO_CACHE")
-            .env_remove("GITHUB_ACTIONS")
-            .output()
-            .unwrap()
-    }
-
-    fn runs(tools: &Path) -> usize {
-        std::fs::read_to_string(tools.join("runs")).map_or(0, |text| text.lines().count())
-    }
-
-    #[test]
-    fn all_pieces_of_a_project_share_one_start() {
-        let rule = |at| format!("a{at}:\n\techo $$x{at}\n");
-        let make: String = (0..15).map(rule).collect();
-        let package = "{\"scripts\": {\"a\": \"ls $x\"}}\n";
-        let dir = repo(&[
-            ("Makefile", &make),
-            ("a/package.json", package),
-            ("b/package.json", package),
-            (".gitlab-ci.yml", "a:\n  script: ls $x\n"),
-        ]);
-        let tools = tempfile::tempdir().unwrap();
-        fake(tools.path());
-        for _ in 0..2 {
-            assert!(lint(dir.path(), tools.path()).status.success());
-            assert_eq!(runs(tools.path()), 1);
+#[test]
+fn a_pipe_in_the_place_of_the_npm_settings_holds_nothing_up() {
+    let dir = repo(&[("package.json", "{\"scripts\": {\"a\": \"ls $x\"}}\n")]);
+    let made = Command::new("mkfifo")
+        .arg(dir.path().join(".npmrc"))
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let cache = tempfile::tempdir().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "."])
+        .current_dir(dir.path())
+        .env("RASP_CACHE_DIR", cache.path())
+        .env_remove("GITHUB_ACTIONS")
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while child.try_wait().unwrap().is_none() {
+        if std::time::Instant::now() > end {
+            child.kill().unwrap();
+            _ = child.wait().unwrap();
+            panic!("rasp waits for the pipe");
         }
-        let changed = package.replace("ls", "cat");
-        std::fs::write(dir.path().join("a/package.json"), changed).unwrap();
-        assert!(lint(dir.path(), tools.path()).status.success());
-        assert_eq!(runs(tools.path()), 2);
+        std::thread::sleep(std::time::Duration::from_millis(20));
     }
-
-    #[test]
-    fn simple_commands_need_no_shellcheck() {
-        let package = "{\"scripts\": {\"a\": \"tsc && jest --ci\"}}\n";
-        let dir = repo(&[
-            ("package.json", package),
-            ("README.md", "```sh\nls $x\n```\n"),
-            ("Makefile", "a:\n\tgo build ./...\n"),
-            ("rasp.toml", "[rules]\nlinks = \"off\"\n"),
-        ]);
-        let tools = tempfile::tempdir().unwrap();
-        fake(tools.path());
-        assert!(lint(dir.path(), tools.path()).status.success());
-        assert_eq!(runs(tools.path()), 0);
-    }
-
-    #[test]
-    fn a_missing_shellcheck_is_named_and_stops_nothing() {
-        let dir = repo(&[("Makefile", "a:\n\tls $$x\n")]);
-        let tools = tempfile::tempdir().unwrap();
-        let output = lint(dir.path(), tools.path());
-        let error = String::from_utf8_lossy(&output.stderr);
-        assert!(error.contains("shellcheck"), "{output:?}");
-        assert_eq!(output.status.code(), Some(0), "{output:?}");
-    }
-
-    #[test]
-    fn a_machine_without_a_network_gets_a_warning_and_no_failure() {
-        let dir = repo(&[
-            ("Makefile", "a:\n\tls $$x\n"),
-            ("package.json", "{\"scripts\": {\"a\": \"ls $x\"}}\n"),
-        ]);
-        let tools = tempfile::tempdir().unwrap();
-        for args in [&["lint"][..], &["lint", "Makefile"], &["lint", "--fix"]] {
-            let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-                .args(args)
-                .current_dir(dir.path())
-                .env("PATH", "")
-                .env("RASP_OFFLINE", "1")
-                .env("RASP_TOOLS_DIR", tools.path().join("tools"))
-                .env("RASP_CACHE_DIR", tools.path().join("cache"))
-                .env_remove("RASP_SHELLCHECK")
-                .env_remove("RASP_STRICT")
-                .env_remove("GITHUB_ACTIONS")
-                .output()
-                .unwrap();
-            let error = String::from_utf8_lossy(&output.stderr);
-            assert!(error.contains("shellcheck"), "{args:?} {output:?}");
-            assert_eq!(output.status.code(), Some(0), "{args:?} {output:?}");
-        }
-    }
-
-    #[test]
-    fn a_pipeline_passes_without_shellcheck_and_asks_again_once_it_is_there() {
-        let dir = repo(&[
-            ("Makefile", "a:\n\tls $$x\n"),
-            ("rasp.toml", "[tasks.scripts]\nstep = \"lint\"\n"),
-        ]);
-        let tools = tempfile::tempdir().unwrap();
-        fake(tools.path());
-        let run = |args: &[&str], shellcheck: Option<&Path>| {
-            let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
-            _ = command
-                .args(args)
-                .current_dir(dir.path())
-                .env("RASP_OFFLINE", "1")
-                .env("RASP_TOOLS_DIR", tools.path().join("tools"))
-                .env("RASP_CACHE_DIR", tools.path().join("cache"))
-                .env_remove("RASP_SHELLCHECK")
-                .env_remove("RASP_STRICT")
-                .env_remove("GITHUB_ACTIONS");
-            if let Some(shellcheck) = shellcheck {
-                _ = command.env("RASP_SHELLCHECK", shellcheck);
-            }
-            let output = command.output().unwrap();
-            let text = [output.stdout, output.stderr].concat();
-            let text = String::from_utf8_lossy(&text).into_owned();
-            (text, output.status.code())
-        };
-        for args in [
-            &["run", "scripts"][..],
-            &["run", "lint"],
-            &["run", "scripts"],
-        ] {
-            let (text, code) = run(args, None);
-            assert_eq!(code, Some(0), "{args:?} {text}");
-            assert!(text.contains("could not check every script"), "{text}");
-            assert!(!text.contains("(1 cached)"), "{args:?} {text}");
-        }
-        let shellcheck = tools.path().join("shellcheck");
-        for at in 1..3 {
-            let (text, code) = run(&["run", "scripts"], Some(&shellcheck));
-            assert_eq!(code, Some(0), "{text}");
-            assert!(!text.contains("could not check"), "{text}");
-            assert_eq!(text.contains("(1 cached)"), at == 2, "{text}");
-            assert_eq!(runs(tools.path()), 1);
-        }
-    }
-
-    #[test]
-    fn a_pipe_in_the_place_of_the_npm_settings_holds_nothing_up() {
-        let dir = repo(&[("package.json", "{\"scripts\": {\"a\": \"ls $x\"}}\n")]);
-        let made = Command::new("mkfifo")
-            .arg(dir.path().join(".npmrc"))
-            .status()
-            .unwrap();
-        assert!(made.success());
-        let tools = tempfile::tempdir().unwrap();
-        fake(tools.path());
-        let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
-            .args(["lint", "."])
-            .current_dir(dir.path())
-            .env("RASP_SHELLCHECK", tools.path().join("shellcheck"))
-            .env("RASP_CACHE_DIR", tools.path().join("cache"))
-            .env_remove("GITHUB_ACTIONS")
-            .spawn()
-            .unwrap();
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
-        let status = loop {
-            if let Some(status) = child.try_wait().unwrap() {
-                break status;
-            }
-            if std::time::Instant::now() > end {
-                child.kill().unwrap();
-                _ = child.wait().unwrap();
-                panic!("rasp waits for the pipe");
-            }
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        };
-        assert!(status.success());
-        assert_eq!(runs(tools.path()), 1);
-    }
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success());
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("SC2086"), "{text}");
 }

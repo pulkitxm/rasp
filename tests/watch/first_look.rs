@@ -97,8 +97,8 @@ fn a_file_that_is_saved_during_the_first_look_is_checked_before_it_ends() {
 }
 
 #[test]
-fn a_script_that_is_saved_while_the_first_look_waits_is_checked_before_it_ends() {
-    let project = Project::new(&[("main.sh", "echo\n"), ("lib.sh", "echo\n")]);
+fn a_header_that_is_saved_while_the_first_look_waits_is_checked_before_it_ends() {
+    let project = Project::new(&[("main.c", "#include \"lib.h\"\n"), ("lib.h", "// quiet\n")]);
     let step = steps::Step::new(&project, steps::PROBE);
     step.begin();
     step.keep_the_answer();
@@ -107,7 +107,7 @@ fn a_script_that_is_saved_while_the_first_look_waits_is_checked_before_it_ends()
     drop(watch.next());
     step.go_on();
     step.ended();
-    project.write("lib.sh", "found\n");
+    project.write("lib.h", "// found\n");
     drop(watch.next());
     step.tell_the_answer();
     let first = watch.whole_project();

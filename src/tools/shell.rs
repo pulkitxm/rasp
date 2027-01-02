@@ -215,6 +215,7 @@ const fn severity(level: Level) -> Severity {
 pub(crate) const NAME: &str = "shellcheck";
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
+    rasp_write::pause_at("linting scripts");
     let settings = Lookup::new(from_options()?);
     let given = Given::new(root, files);
     let mut linted: Linted = files
@@ -223,6 +224,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         .collect::<Vec<Linted>>()
         .into_iter()
         .collect();
+    rasp_write::pause_at("linted scripts");
     let mut misread = BTreeSet::new();
     let scripts: BTreeSet<String> = files
         .iter()

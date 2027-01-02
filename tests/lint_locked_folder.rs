@@ -5,20 +5,16 @@ use std::path::Path;
 use std::process::Command;
 
 const LINTER: &str = r#"#!/bin/sh
-if [ "$1" = "--version" ]; then
-  echo "version: 0.11.0"
-  exit 0
-fi
 found=""
 for file in "$@"; do
   case "$file" in
-    *.sh)
+    *.php)
       cat "$file" > /dev/null || exit 2
-      found="$found,{\"file\":\"$file\",\"line\":1,\"endLine\":1,\"column\":1,\"endColumn\":2,\"level\":\"error\",\"code\":2148,\"message\":\"no shell\",\"fix\":null}"
+      found="$found,{\"level\":\"Error\",\"code\":\"x\",\"message\":\"bad\",\"annotations\":[{\"kind\":\"Primary\",\"span\":{\"file_id\":{\"path\":\"$file\"},\"start\":{\"line\":1,\"column\":1},\"end\":{\"line\":1,\"column\":2}}}]}"
       ;;
   esac
 done
-echo "{\"comments\":[${found#,}]}"
+echo "{\"issues\":[${found#,}]}"
 exit 1
 "#;
 
@@ -33,22 +29,22 @@ fn a_folder_that_lists_but_does_not_open_hides_no_other_finding() {
     let shut = root.join("shut");
     std::fs::create_dir_all(root.join(".git")).unwrap();
     std::fs::create_dir_all(&shut).unwrap();
-    let linter = dir.path().join("shellcheck");
+    let linter = dir.path().join("mago");
     std::fs::write(&linter, LINTER).unwrap();
     set_mode(&linter, 0o755);
-    std::fs::write(root.join("open.sh"), "echo $x\n").unwrap();
-    std::fs::write(shut.join("inner.sh"), "echo $x\n").unwrap();
-    std::fs::write(shut.join("other.sh"), "echo $x\n").unwrap();
+    std::fs::write(root.join("open.php"), "<?php\n").unwrap();
+    std::fs::write(shut.join("inner.php"), "<?php\n").unwrap();
+    std::fs::write(shut.join("other.php"), "<?php\n").unwrap();
     let links = root.join("links");
     std::fs::create_dir_all(&links).unwrap();
-    std::os::unix::fs::symlink("../open.sh", links.join("open.sh")).unwrap();
+    std::os::unix::fs::symlink("../open.php", links.join("open.php")).unwrap();
     set_mode(&links, 0o444);
     set_mode(&shut, 0o444);
-    let is_locked = shut.join("inner.sh").metadata().is_err();
+    let is_locked = shut.join("inner.php").metadata().is_err();
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["lint", "--output-format", "concise"])
         .current_dir(&root)
-        .env("RASP_SHELLCHECK", &linter)
+        .env("RASP_MAGO", &linter)
         .env("RASP_NO_CACHE", "1")
         .output()
         .unwrap();
@@ -59,7 +55,7 @@ fn a_folder_that_lists_but_does_not_open_hides_no_other_finding() {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(said.contains("open.sh:1:1"), "{said}");
+    assert!(said.contains("open.php:1:1"), "{said}");
     assert_eq!(
         output.status.code(),
         Some(if is_locked { 2 } else { 1 }),
@@ -70,9 +66,9 @@ fn a_folder_that_lists_but_does_not_open_hides_no_other_finding() {
             let skipped = format!("cannot read {folder}: ");
             assert_eq!(said.matches(&skipped).count(), 1, "{said}");
         }
-        assert!(!said.contains("inner.sh"), "{said}");
+        assert!(!said.contains("inner.php"), "{said}");
     } else {
-        assert!(said.contains("inner.sh:1:1"), "{said}");
+        assert!(said.contains("inner.php:1:1"), "{said}");
     }
 }
 
@@ -83,17 +79,17 @@ fn a_folder_that_lists_but_does_not_open_is_never_reported_as_clean() {
     let shut = root.join("shut");
     std::fs::create_dir_all(root.join(".git")).unwrap();
     std::fs::create_dir_all(&shut).unwrap();
-    let linter = dir.path().join("shellcheck");
-    std::fs::write(&linter, "#!/bin/sh\necho '{\"comments\":[]}'\n").unwrap();
+    let linter = dir.path().join("mago");
+    std::fs::write(&linter, "#!/bin/sh\necho '{\"issues\":[]}'\n").unwrap();
     set_mode(&linter, 0o755);
-    std::fs::write(root.join("open.sh"), "echo\n").unwrap();
-    std::fs::write(shut.join("inner.sh"), "echo\n").unwrap();
+    std::fs::write(root.join("open.php"), "<?php\n").unwrap();
+    std::fs::write(shut.join("inner.php"), "<?php\n").unwrap();
     set_mode(&shut, 0o444);
-    let is_locked = shut.join("inner.sh").metadata().is_err();
+    let is_locked = shut.join("inner.php").metadata().is_err();
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["lint", "--format", "json"])
         .current_dir(&root)
-        .env("RASP_SHELLCHECK", &linter)
+        .env("RASP_MAGO", &linter)
         .env("RASP_NO_CACHE", "1")
         .output()
         .unwrap();

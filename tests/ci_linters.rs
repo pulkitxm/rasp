@@ -1,7 +1,7 @@
 #![cfg(unix)]
 
-#[path = "support/time_limit.rs"]
-mod time_limit;
+#[path = "support/held.rs"]
+mod held;
 
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
@@ -21,29 +21,30 @@ fn project(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
     (dir, root)
 }
 
-fn shellcheck(root: &Path, body: &str) -> PathBuf {
-    let dir = root.join(".git/tools");
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("shellcheck");
-    std::fs::write(&path, format!("#!/bin/sh\n{body}")).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    path
+fn lint(root: &Path, env: &[(&str, &str)]) -> (String, String) {
+    shown(&mut command(root, env))
 }
 
-fn lint(root: &Path, env: &[(&str, &str)]) -> (String, String) {
-    let quiet = shellcheck(root, "echo '[]'\n");
+fn command(root: &Path, env: &[(&str, &str)]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
     _ = command
         .args(["lint", "."])
         .current_dir(root)
         .env("NO_COLOR", "1")
-        .env("RASP_SHELLCHECK", quiet)
         .env_remove("GITHUB_ACTIONS")
         .envs(env.iter().copied());
-    let Output { stdout, stderr, .. } = command.output().unwrap();
+    command
+}
+
+fn shown(command: &mut Command) -> (String, String) {
+    texts(&command.output().unwrap())
+}
+
+fn texts(output: &Output) -> (String, String) {
+    let Output { stdout, stderr, .. } = output;
     (
-        String::from_utf8_lossy(&stdout).into_owned(),
-        String::from_utf8_lossy(&stderr).into_owned(),
+        String::from_utf8_lossy(stdout).into_owned(),
+        String::from_utf8_lossy(stderr).into_owned(),
     )
 }
 
@@ -127,49 +128,6 @@ fn variables_of_replaced_tools_are_named_once() {
     assert!(!stderr.contains("has no effect"), "{stderr}");
 }
 
-#[test]
-fn a_script_that_hangs_shellcheck_is_named_and_costs_a_few_limits() {
-    use std::fmt::Write as _;
-    let mut workflow =
-        String::from("on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n");
-    for step in 0..60 {
-        let command = if step == 40 { "HANG" } else { "make" };
-        writeln!(workflow, "      - run: {command} {step}").unwrap();
-    }
-    let run = |limit: u64| {
-        let (_dir, root) = project(&[
-            ("rasp.toml", &format!("[limits]\ntimeout = {limit}\n")),
-            (".github/workflows/a.yml", &workflow),
-        ]);
-        let calls = tempfile::NamedTempFile::new().unwrap();
-        let hangs = shellcheck(
-            &root,
-            &format!(
-                "for file in \"$@\"; do\n  case \"$file\" in /*) grep -q HANG \"$file\" && echo >> '{}' && sleep 600 ;; esac\ndone\necho '[]'\n",
-                calls.path().display()
-            ),
-        );
-        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-            .args(["lint", "."])
-            .current_dir(&root)
-            .env("RASP_SHELLCHECK", hangs)
-            .env_remove("GITHUB_ACTIONS")
-            .output()
-            .unwrap();
-        let calls = std::fs::read_to_string(calls.path()).unwrap();
-        let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-        (calls.lines().count(), stderr)
-    };
-    let (limit, (hung, stderr)) = time_limit::enough(4, run, |(_, stderr), _| {
-        stderr.contains("its scripts together take more than")
-    });
-    assert!((1..=12).contains(&hung), "{hung} limits: {stderr}");
-    let named = format!(
-        "shellcheck could not lint .github/workflows/a.yml: shellcheck timed out after {limit}s on the script at line 46"
-    );
-    assert!(stderr.contains(&named), "{stderr}");
-}
-
 #[cfg(feature = "python")]
 #[test]
 fn python_steps_are_checked_by_the_builtin_rules() {
@@ -250,14 +208,24 @@ fn run_steps(shell: &str, scripts: &[&str]) -> String {
         .collect()
 }
 
-fn own_shellcheck(root: &Path, body: &str) -> PathBuf {
-    let own = root.join(".git/tools/own");
-    std::fs::rename(shellcheck(root, body), &own).unwrap();
-    own
-}
+const SOURCED: [&str; 12] = [
+    "lib/a.sh",
+    "my lib/a.sh",
+    "my a.sh",
+    "ab.sh",
+    "a&b.sh",
+    "lib/a=b.sh",
+    "lib.sh",
+    "&x",
+    "#x",
+    "-x",
+    ";x",
+    "a.sh",
+];
 
 #[test]
 fn a_script_with_a_changed_sourced_file_is_checked_again() {
+    let mut read = 0;
     for script in [
         ". lib/a.sh",
         "source 'lib/a.sh'",
@@ -294,31 +262,25 @@ fn a_script_with_a_changed_sourced_file_is_checked_again() {
         ". \"$X\"",
         "( . lib/a.sh )",
     ] {
-        let (_dir, root) = project(&[
-            (".github/workflows/a.yml", &run_steps("bash", &[script])),
-            ("state", "good\n"),
-        ]);
-        let checker = own_shellcheck(
-            &root,
-            r#"for file; do :; done
-if grep -q bad state; then
-  echo "[{\"file\":\"$file\",\"line\":1,\"column\":1,\"level\":\"error\",\"code\":1000,\"message\":\"bad\"}]"
-else
-  echo "[]"
-fi
-"#,
-        );
+        let script = format!("{script}\necho \"$marked\"");
+        let workflow = run_steps("bash", &[&script]);
+        let mut files = vec![(".github/workflows/a.yml", workflow.as_str())];
+        files.extend(SOURCED.map(|name| (name, "marked=1\n")));
+        let (_dir, root) = project(&files);
         let cache = root.join(".git/cache");
-        let env = [
-            ("RASP_CACHE_DIR", cache.to_str().unwrap()),
-            ("RASP_SHELLCHECK", checker.to_str().unwrap()),
-        ];
-        let (stdout, stderr) = lint(&root, &env);
-        assert!(!stdout.contains("SC1000"), "{script}: {stdout}{stderr}");
-        std::fs::write(root.join("state"), "bad\n").unwrap();
-        let (stdout, stderr) = lint(&root, &env);
-        assert!(stdout.contains("SC1000"), "{script}: {stdout}{stderr}");
+        let env = [("RASP_CACHE_DIR", cache.to_str().unwrap())];
+        let (before, _) = lint(&root, &env);
+        for name in SOURCED {
+            std::fs::write(root.join(name), "other=1\n").unwrap();
+        }
+        let (cached, _) = lint(&root, &env);
+        let (after, _) = lint(&root, &[("RASP_NO_CACHE", "1")]);
+        let is_told = |text: &str| text.contains("SC2154");
+        assert!(is_told(&after), "{script}: {after}");
+        assert!(is_told(&cached), "{script}: {cached}");
+        read += usize::from(!is_told(&before));
     }
+    assert!(read > 20, "only {read} scripts read the file");
 }
 
 #[test]
@@ -328,16 +290,16 @@ fn a_script_that_sources_nothing_is_checked_once() {
         "cp a . && ls",
     ];
     let (_dir, root) = project(&[(".github/workflows/a.yml", &run_steps("bash", &scripts))]);
-    let checker = own_shellcheck(&root, "echo run >> runs\necho '[]'\n");
     let cache = root.join(".git/cache");
-    let env = [
-        ("RASP_CACHE_DIR", cache.to_str().unwrap()),
-        ("RASP_SHELLCHECK", checker.to_str().unwrap()),
-    ];
+    let env = [("RASP_CACHE_DIR", cache.to_str().unwrap())];
     drop(lint(&root, &env));
-    drop(lint(&root, &env));
-    let runs = std::fs::read_to_string(root.join("runs")).unwrap();
-    assert_eq!(runs.lines().count(), 1);
+    let points = tempfile::tempdir().unwrap();
+    let point = points.path().join("checking scripts");
+    std::fs::write(&point, "").unwrap();
+    drop(shown(
+        command(&root, &env).env("RASP_PAUSE_SAVES", points.path()),
+    ));
+    assert!(point.exists(), "the scripts were checked again");
 }
 
 #[test]
@@ -350,46 +312,29 @@ fn a_file_changed_while_the_scripts_are_checked_is_looked_at_again() {
             "name: a\ndescription: b\nruns: {using: composite, steps: []}\n",
         ),
     ]);
-    let checker = own_shellcheck(&root, "echo '[' > act/action.yml\necho '[]'\n");
     let cache = root.join(".git/cache");
-    let env = [
-        ("RASP_CACHE_DIR", cache.to_str().unwrap()),
-        ("RASP_SHELLCHECK", checker.to_str().unwrap()),
-    ];
-    let (stdout, stderr) = lint(&root, &env);
+    let env = [("RASP_CACHE_DIR", cache.to_str().unwrap())];
+    let output = held::held(&mut command(&root, &env), "checking scripts", || {
+        std::fs::write(root.join("act/action.yml"), "[\n").unwrap();
+    });
+    let (stdout, stderr) = texts(&output);
     assert!(!stdout.contains("could not parse"), "{stdout}{stderr}");
     let (stdout, stderr) = lint(&root, &env);
     assert!(stdout.contains("could not parse"), "{stdout}{stderr}");
 }
 
 #[test]
-fn a_script_that_crashes_shellcheck_does_not_hide_the_others() {
-    let workflow = run_steps("bash", &["make", "CRASH", "ls"]);
-    for end in ["kill -9 $$", "exit 3"] {
-        let (_dir, root) = project(&[(".github/workflows/a.yml", &workflow)]);
-        let checker = own_shellcheck(
-            &root,
-            &format!(
-                r#"found=
-for file; do
-  case "$file" in /*)
-    if grep -q CRASH "$file"; then {end}; fi
-    found="$found,{{\"file\":\"$file\",\"line\":1,\"column\":1,\"level\":\"error\",\"code\":1000,\"message\":\"bad\"}}" ;;
-  esac
-done
-echo "[${{found#,}}]"
-"#
-            ),
-        );
-        let env = [("RASP_SHELLCHECK", checker.to_str().unwrap())];
-        let (stdout, stderr) = lint(&root, &env);
-        assert_eq!(stdout.matches("SC1000").count(), 2, "{stdout}{stderr}");
-        assert!(
-            stderr.contains("shellcheck could not lint .github/workflows/a.yml")
-                && stderr.contains("on the script at line 10"),
-            "{stdout}{stderr}"
-        );
-    }
+fn a_script_that_cannot_be_followed_does_not_hide_the_others() {
+    let deep = format!("{}:{}", "( ".repeat(3_000), " )".repeat(3_000));
+    let workflow = run_steps("bash", &["echo $a", &deep, "echo $b"]);
+    let (_dir, root) = project(&[(".github/workflows/a.yml", &workflow)]);
+    let (stdout, stderr) = lint(&root, &[]);
+    assert_eq!(stdout.matches("SC2086").count(), 2, "{stdout}{stderr}");
+    assert!(
+        stderr.contains("shellcheck could not lint .github/workflows/a.yml")
+            && stderr.contains("the script at line 10"),
+        "{stdout}{stderr}"
+    );
 }
 
 #[cfg(feature = "python")]
@@ -440,11 +385,9 @@ fn names_next_to_expressions_in_texts_are_judged() {
 fn an_environment_that_is_not_utf8_is_accepted() {
     use std::os::unix::ffi::OsStringExt as _;
     let (_dir, root) = project(&[(".github/workflows/a.yml", UNKNOWN_LABEL)]);
-    let quiet = shellcheck(&root, "echo '[]'\n");
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["lint", "."])
         .current_dir(&root)
-        .env("RASP_SHELLCHECK", quiet)
         .env("RASP_CACHE_DIR", root.join(".git/cache"))
         .env("BROKEN", std::ffi::OsString::from_vec(vec![0xff]))
         .env("SHELLCHECK_OPTS", std::ffi::OsString::from_vec(vec![0xff]))
@@ -536,12 +479,8 @@ fn a_config_that_becomes_a_folder_is_reported() {
         (".github/workflows/a.yml", UNKNOWN_LABEL),
         (".github/actionlint.yaml", "{}\n"),
     ]);
-    let quiet = shellcheck(&root, "echo '[]'\n");
     let cache = root.join(".git/cache");
-    let env = [
-        ("RASP_CACHE_DIR", cache.to_str().unwrap()),
-        ("RASP_SHELLCHECK", quiet.to_str().unwrap()),
-    ];
+    let env = [("RASP_CACHE_DIR", cache.to_str().unwrap())];
     let (stdout, stderr) = lint(&root, &env);
     assert!(stdout.contains("no-such-label"), "{stdout}{stderr}");
     let config = root.join(".github/actionlint.yaml");

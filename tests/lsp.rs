@@ -612,15 +612,12 @@ fn an_answer_for_an_older_text_is_refused() {
 }
 
 #[cfg(unix)]
-const UNQUOTED: &str = r#"{"comments":[{"file":"a.sh","line":2,"endLine":2,"column":6,"endColumn":8,"level":"info","code":2086,"message":"Double quote to prevent globbing and word splitting.","fix":null}]}"#;
+const UNQUOTED: &str = r#"{"issues":[{"level":"Error","code":"unquoted","message":"Double quote it.","annotations":[{"kind":"Primary","span":{"file_id":{"path":"a.php"},"start":{"line":2,"column":6},"end":{"line":2,"column":8}}}]}]}"#;
 
 #[cfg(unix)]
-const BACKTICKS: &str = r#"{"comments":[{"file":"a.sh","line":2,"endLine":2,"column":6,"endColumn":12,"level":"style","code":2006,"message":"Use $(...) notation instead of legacy backticks.","fix":{"replacements":[{"line":2,"endLine":2,"column":6,"endColumn":7,"precedence":1,"insertionPoint":"beforeStart","replacement":"$("},{"line":2,"endLine":2,"column":11,"endColumn":12,"precedence":1,"insertionPoint":"beforeStart","replacement":")"}]}}]}"#;
-
-#[cfg(unix)]
-fn fake_shellcheck(dir: &Path, found: &str) -> std::path::PathBuf {
+fn fake_mago(dir: &Path, found: &str) -> std::path::PathBuf {
     use std::os::unix::fs::PermissionsExt as _;
-    let path = dir.join("shellcheck");
+    let path = dir.join("mago");
     std::fs::write(
         &path,
         format!(
@@ -635,7 +632,7 @@ fn fake_shellcheck(dir: &Path, found: &str) -> std::path::PathBuf {
 
 #[cfg(unix)]
 #[test]
-fn a_mark_in_only_the_editor_or_only_the_file_moves_no_fix_of_an_outside_tool() {
+fn a_mark_in_only_the_editor_or_only_the_file_moves_no_fix_of_a_script() {
     let plain = "#!/bin/sh\necho `date`\n";
     let marked = format!("{MARK}{plain}");
     let texts = [plain, marked.as_str()];
@@ -645,14 +642,7 @@ fn a_mark_in_only_the_editor_or_only_the_file_moves_no_fix_of_an_outside_tool() 
     {
         let dir = project(&[("a.sh", saved)]);
         let path = dir.path().join("a.sh");
-        let tools = tempfile::tempdir().unwrap();
-        let tool = fake_shellcheck(tools.path(), BACKTICKS);
-        let cache = tools.path().join("cache");
-        let mut client = Client::start_with(
-            dir.path(),
-            &json!({}),
-            &[("RASP_SHELLCHECK", &tool), ("RASP_CACHE_DIR", &cache)],
-        );
+        let mut client = Client::start(dir.path(), &json!({}));
         client.open(&path, open);
         let is_found = |item: &Value| item["code"].as_str().unwrap().contains("SC2006");
         while !client.published(&path, 1).iter().any(is_found) {}
@@ -666,7 +656,7 @@ fn a_mark_in_only_the_editor_or_only_the_file_moves_no_fix_of_an_outside_tool() 
 }
 
 #[cfg(unix)]
-const EDITED: &str = "#!/bin/sh\n# note\necho $1\n";
+const EDITED: &str = "<?php\n# note\necho $1;\n";
 #[cfg(unix)]
 const WHERE_THE_TOOL_ALWAYS_MARKS: &str = "e";
 
@@ -681,17 +671,17 @@ struct Shell {
 #[cfg(unix)]
 impl Shell {
     fn open() -> Self {
-        let text = "#!/bin/sh\necho $1\n";
-        let dir = project(&[("a.sh", text)]);
-        let path = dir.path().join("a.sh");
+        let text = "<?php\necho $1;\n";
+        let dir = project(&[("a.php", text)]);
+        let path = dir.path().join("a.php");
         let tools = tempfile::tempdir().unwrap();
-        let tool = fake_shellcheck(tools.path(), UNQUOTED);
+        let tool = fake_mago(tools.path(), UNQUOTED);
         let cache = tools.path().join("cache");
         let mut client = Client::start_with(
             dir.path(),
             &json!({}),
             &[
-                ("RASP_SHELLCHECK", &tool),
+                ("RASP_MAGO", &tool),
                 ("RASP_CACHE_DIR", &cache),
                 ("RASP_PAUSE_SAVES", tools.path()),
             ],
@@ -709,10 +699,10 @@ impl Shell {
     }
 
     fn unquoted(found: &[Value]) -> Option<Value> {
-        let is_shellcheck = |item: &&Value| item["code"].as_str().unwrap().contains("SC2086");
+        let is_unquoted = |item: &&Value| item["code"].as_str().unwrap().contains("unquoted");
         found
             .iter()
-            .find(is_shellcheck)
+            .find(is_unquoted)
             .map(|item| item["range"].clone())
     }
 
@@ -1369,15 +1359,15 @@ fn a_tool_that_reads_the_whole_project_ends_with_its_run_and_leaves_nothing() {
 fn an_outside_tool_runs_when_only_line_endings_or_encoding_differ() {
     let dir = project(&[]);
     let tools = tempfile::tempdir().unwrap();
-    let tool = fake_shellcheck(tools.path(), UNQUOTED);
+    let tool = fake_mago(tools.path(), UNQUOTED);
     let cache = tools.path().join("cache");
-    let path = dir.path().join("a.sh");
+    let path = dir.path().join("a.php");
     let cases: [(&[u8], &str); 3] = [
-        (b"#!/bin/sh\r\necho $1\r\n", "#!/bin/sh\necho $1\n"),
-        (b"#!/bin/sh\necho $1", "#!/bin/sh\necho $1\n"),
+        (b"<?php\r\necho $1;\r\n", "<?php\necho $1;\n"),
+        (b"<?php\necho $1;", "<?php\necho $1;\n"),
         (
-            b"#!/bin/sh\necho $1 # ol\xe9\n",
-            "#!/bin/sh\necho $1 # ol\u{e9}\n",
+            b"<?php\necho $1; # ol\xe9\n",
+            "<?php\necho $1; # ol\u{e9}\n",
         ),
     ];
     for (disk, text) in cases {
@@ -1385,12 +1375,12 @@ fn an_outside_tool_runs_when_only_line_endings_or_encoding_differ() {
         let mut client = Client::start_with(
             dir.path(),
             &json!({}),
-            &[("RASP_SHELLCHECK", &tool), ("RASP_CACHE_DIR", &cache)],
+            &[("RASP_MAGO", &tool), ("RASP_CACHE_DIR", &cache)],
         );
         client.open(&path, text);
         drop(client.published(&path, 1));
         let found = client.published(&path, 1);
-        let mut expected = vec!["shellcheck/SC2086"];
+        let mut expected = vec!["mago/unquoted"];
         if std::str::from_utf8(disk).is_err() {
             expected.insert(0, "rasp/unchecked");
         }
@@ -1402,12 +1392,12 @@ fn an_outside_tool_runs_when_only_line_endings_or_encoding_differ() {
 #[cfg(unix)]
 #[test]
 fn a_saved_file_that_is_not_the_open_text_is_never_clean() {
-    let dir = project(&[("a.sh", "#!/bin/sh\n")]);
+    let dir = project(&[("a.php", "<?php\n")]);
     let tools = tempfile::tempdir().unwrap();
-    let tool = fake_shellcheck(tools.path(), UNQUOTED);
-    let path = dir.path().join("a.sh");
-    let mut client = Client::start_with(dir.path(), &json!({}), &[("RASP_SHELLCHECK", &tool)]);
-    client.open(&path, "#!/bin/sh\necho $1\n");
+    let tool = fake_mago(tools.path(), UNQUOTED);
+    let path = dir.path().join("a.php");
+    let mut client = Client::start_with(dir.path(), &json!({}), &[("RASP_MAGO", &tool)]);
+    client.open(&path, "<?php\necho $1;\n");
     assert_eq!(client.published(&path, 1), Vec::<Value>::new());
     let said = client.wait(|message| message["method"] == "window/logMessage");
     assert!(
@@ -1851,21 +1841,21 @@ fn rules_of(found: &[(String, u64, u64, String, u64)]) -> Vec<&str> {
 #[cfg(unix)]
 #[test]
 fn findings_of_an_outside_tool_end_when_the_file_is_no_longer_checked() {
-    let text = "#!/bin/sh\necho $1\n";
-    let dir = project(&[("a.sh", text)]);
-    let path = dir.path().join("a.sh");
+    let text = "<?php\necho $1;\n";
+    let dir = project(&[("a.php", text)]);
+    let path = dir.path().join("a.php");
     let tools = tempfile::tempdir().unwrap();
-    let tool = fake_shellcheck(tools.path(), UNQUOTED);
-    let mut client = Client::start_with(dir.path(), &json!({}), &[("RASP_SHELLCHECK", &tool)]);
+    let tool = fake_mago(tools.path(), UNQUOTED);
+    let mut client = Client::start_with(dir.path(), &json!({}), &[("RASP_MAGO", &tool)]);
     client.open(&path, text);
     drop(client.published(&path, 1));
-    assert_eq!(rules(&client.published(&path, 1)), ["shellcheck/SC2086"]);
+    assert_eq!(rules(&client.published(&path, 1)), ["mago/unquoted"]);
     let place =
         json!({ "start": { "line": 1, "character": 6 }, "end": { "line": 1, "character": 7 } });
     client.change(&path, 2, &json!([{ "range": place, "text": "9" }]));
-    assert_eq!(rules(&client.published(&path, 2)), ["shellcheck/SC2086"]);
+    assert_eq!(rules(&client.published(&path, 2)), ["mago/unquoted"]);
     let ignore = dir.path().join(".ignore");
-    std::fs::write(&ignore, "a.sh\n").unwrap();
+    std::fs::write(&ignore, "a.php\n").unwrap();
     client.save(&ignore);
     let uri = uri(&path);
     let ended = client.wait(|message| {
@@ -2409,12 +2399,12 @@ fn a_config_that_fixes_by_itself_moves_no_finding_and_no_fix() {
 #[cfg(unix)]
 #[test]
 fn a_repaired_config_clears_its_error_for_unsaved_text_too() {
-    let text = "#!/bin/sh\necho 1\n";
-    let dir = project(&[("rasp.toml", "[x\n"), ("c.sh", text)]);
+    let text = "<?php\necho 1;\n";
+    let dir = project(&[("rasp.toml", "[x\n"), ("c.php", text)]);
     let tools = tempfile::tempdir().unwrap();
-    let tool = fake_shellcheck(tools.path(), UNQUOTED);
-    let mut client = Client::start_with(dir.path(), &json!({}), &[("RASP_SHELLCHECK", &tool)]);
-    let path = dir.path().join("c.sh");
+    let tool = fake_mago(tools.path(), UNQUOTED);
+    let mut client = Client::start_with(dir.path(), &json!({}), &[("RASP_MAGO", &tool)]);
+    let path = dir.path().join("c.php");
     let uri = uri(&path);
     client.open(&path, text);
     let is_broken = |message: &Value, count: usize| {
@@ -2425,7 +2415,7 @@ fn a_repaired_config_clears_its_error_for_unsaved_text_too() {
             })
     };
     drop(client.wait(|message| is_broken(message, 3)));
-    client.replace(&path, 2, "#!/bin/sh\necho 2\n");
+    client.replace(&path, 2, "<?php\necho 2;\n");
     drop(client.wait(|message| is_broken(message, 3) && message["params"]["version"] == 2));
     let config = dir.path().join("rasp.toml");
     std::fs::write(&config, "").unwrap();
@@ -2461,17 +2451,17 @@ fn a_saved_config_that_another_config_extends_takes_effect() {
 #[cfg(unix)]
 #[test]
 fn a_saved_data_file_keeps_what_a_linter_said_and_lets_it_finish() {
-    let dir = project(&[("a.sh", "echo 1\n"), ("data.json", "{}\n")]);
+    let dir = project(&[("a.php", "<?php echo 1;\n"), ("data.json", "{}\n")]);
     let missing = dir.path().join("nowhere");
-    let mut client = Client::start_with(dir.path(), &json!({}), &[("RASP_SHELLCHECK", &missing)]);
-    let path = dir.path().join("a.sh");
+    let mut client = Client::start_with(dir.path(), &json!({}), &[("RASP_MAGO", &missing)]);
+    let path = dir.path().join("a.php");
     let uri = uri(&path);
-    client.open(&path, "echo 1\n");
+    client.open(&path, "<?php echo 1;\n");
     drop(client.wait(|message| {
         let found = message["params"]["diagnostics"].as_array();
         message["params"]["uri"] == uri.as_str() && found.is_some_and(|found| !found.is_empty())
     }));
-    client.replace(&path, 2, "echo 2\n");
+    client.replace(&path, 2, "<?php echo 2;\n");
     assert_eq!(rules(&client.published(&path, 2)), ["rasp/unchecked"]);
     client.save(&dir.path().join("data.json"));
     assert_eq!(rules(&client.published(&path, 2)), ["rasp/unchecked"]);
@@ -2481,18 +2471,18 @@ fn a_saved_data_file_keeps_what_a_linter_said_and_lets_it_finish() {
 #[test]
 fn a_linter_that_a_config_change_stopped_is_still_owed() {
     use std::os::unix::fs::PermissionsExt as _;
-    let dir = project(&[("a.sh", "echo 1\n"), ("rasp.toml", "")]);
+    let dir = project(&[("a.php", "<?php echo 1;\n"), ("rasp.toml", "")]);
     let tools = tempfile::tempdir().unwrap();
-    let tool = tools.path().join("shellcheck");
+    let tool = tools.path().join("mago");
     let log = tools.path().join("log");
-    let script = format!("#!/bin/sh\necho >> '{}'\nexec sleep 600\n", log.display());
+    let script = format!("<?php\necho >> '{}'\nexec sleep 600\n", log.display());
     std::fs::write(&tool, script).unwrap();
     std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let path = dir.path().join("a.sh");
-    let mut client = Client::start_with(dir.path(), &json!({}), &[("RASP_SHELLCHECK", &tool)]);
-    client.open(&path, "echo 1\n");
+    let path = dir.path().join("a.php");
+    let mut client = Client::start_with(dir.path(), &json!({}), &[("RASP_MAGO", &tool)]);
+    client.open(&path, "<?php echo 1;\n");
     until("the linter never started", || log.exists());
-    client.replace(&path, 2, "echo 2\n");
+    client.replace(&path, 2, "<?php echo 2;\n");
     client.save(&dir.path().join("rasp.toml"));
     let said = client.wait(|message| message["params"]["diagnostics"][0]["severity"] == 3);
     let said = said["params"]["diagnostics"][0]["message"].as_str();
