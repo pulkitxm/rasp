@@ -205,6 +205,11 @@ impl<'a> Runner<'a> {
     }
 }
 
+pub(super) fn explain_ruff(code: &str, cancelled: &AtomicBool) -> ToolResult {
+    let runner = Runner::new(&json!({}), cancelled)?;
+    runner.json(&["lint", "--explain", code, "--output-format=json"], false)
+}
+
 fn all_failures(report: &Value, previewed: Option<&Value>) -> Vec<Value> {
     let mut failed = items(report.get("failed"));
     let Some(previewed) = previewed else {
