@@ -318,7 +318,14 @@ struct Hashed {
     dir: PathBuf,
     inputs: Vec<String>,
     outputs: Vec<String>,
-    takes_ignored: bool,
+    listing: Listing,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Listing {
+    Own,
+    OwnOrIgnored,
+    WithoutManifests,
 }
 
 impl Hashed {
@@ -331,7 +338,7 @@ impl Hashed {
             dir: node.dir.clone(),
             inputs,
             outputs: node.spec.outputs.clone(),
-            takes_ignored: false,
+            listing: Listing::Own,
         })
     }
 
@@ -350,7 +357,7 @@ impl Hashed {
             dir: package.dir.clone(),
             inputs: inputs.iter().chain(&package.others).cloned().collect(),
             outputs: node.spec.outputs.clone(),
-            takes_ignored: false,
+            listing: Listing::Own,
         };
         node.upstream.iter().map(of).collect()
     }
@@ -364,7 +371,11 @@ impl Hashed {
             dir: place.dir.clone(),
             inputs: chosen.iter().chain(&place.others).cloned().collect(),
             outputs: node.spec.outputs.clone(),
-            takes_ignored: !place.is_a_guess,
+            listing: if place.is_a_guess {
+                Listing::Own
+            } else {
+                Listing::OwnOrIgnored
+            },
         }
     }
 
@@ -391,7 +402,7 @@ impl Hashed {
             dir: loaded.root.clone(),
             inputs,
             outputs: node.spec.outputs.clone(),
-            takes_ignored: false,
+            listing: Listing::Own,
         })
     }
 }
@@ -582,7 +593,7 @@ fn shared_by_packages(node: &Node, hashes: &mut Hashes) -> Result<Option<String>
         dir: root.to_path_buf(),
         inputs: Vec::new(),
         outputs: Vec::new(),
-        takes_ignored: false,
+        listing: Listing::WithoutManifests,
     };
     if let Some(known) = hashes.fresh(&shared) {
         return Ok(Some(known.hash.clone()));

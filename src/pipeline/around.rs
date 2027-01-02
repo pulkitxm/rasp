@@ -282,7 +282,7 @@ impl Around {
             dir: self.top.clone(),
             inputs: ends.map(|end| format!("**/*{end}")).collect(),
             outputs: Vec::new(),
-            takes_ignored: false,
+            listing: super::Listing::WithoutManifests,
         }
     }
 
