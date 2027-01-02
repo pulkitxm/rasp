@@ -338,6 +338,14 @@ fn has_visibility(before: &[u8], after: &[u8]) -> bool {
     is_visibility(before.rsplit(ends_word).next()) || is_visibility(after.split(ends_word).next())
 }
 
+fn goes_on_with_a_property(after: &[u8]) -> bool {
+    let after = after.strip_prefix(b"?").unwrap_or(after);
+    after
+        .strip_prefix(b"->")
+        .and_then(<[u8]>::first)
+        .is_some_and(|byte| !byte.is_ascii())
+}
+
 fn first_php_that_reads(rule: &str) -> (u32, u32) {
     match rule {
         "array-style" => (5, 4),
@@ -363,6 +371,7 @@ fn keeps_the_rest(rule: &str, path: &Path, text: &[u8], edit: &Edit) -> bool {
             has_visibility(before.trim_ascii_end(), after.trim_ascii_start())
         }
         "no-redundant-use" => !path.to_string_lossy().ends_with(".blade.php"),
+        "braced-string-interpolation" => !goes_on_with_a_property(after),
         _ => true,
     };
     is_sound && (!holds_comment(removed) || holds_comment(&edit.new_text))

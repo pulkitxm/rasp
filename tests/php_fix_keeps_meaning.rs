@@ -205,3 +205,12 @@ fn an_import_that_only_the_page_of_a_blade_template_uses_stays() {
     assert_eq!(fixed("page.blade.php", source), source);
     assert!(!fixed("page.php", source).contains("use App"));
 }
+
+#[test]
+fn a_property_whose_name_starts_outside_ascii_stays_in_the_braces() {
+    for name in ["->änderung", "?->änderung", "->日付"] {
+        let source = format!("<?php\necho \"Last: $person{name} $other\";\n");
+        let text = fixed("a.php", &source);
+        assert_eq!(text, source);
+    }
+}
