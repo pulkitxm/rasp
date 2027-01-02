@@ -1045,6 +1045,10 @@ fn names_of_tables(documents: &[Value]) -> Vec<String> {
         .filter_map(Value::as_object)
         .flat_map(|document| document.keys().cloned())
         .collect();
+    names.extend(crate::config::tables_apart(|above, name| {
+        let mut tables = documents.iter().filter_map(|document| document.get(above));
+        tables.any(|table| table.get(name).is_some())
+    }));
     names.sort_unstable();
     names.dedup();
     names
