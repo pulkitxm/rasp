@@ -484,6 +484,9 @@ fn script(path: &str, found: &mut Mentions) {
         found.project(path);
     } else {
         found.seen(path);
+        if path.starts_with("..") && !found.is_outside {
+            found.patterns.push(path.to_owned());
+        }
     }
 }
 

@@ -141,6 +141,7 @@ struct Mentions {
     all: Vec<Mention>,
     aliases: Arc<Aliases>,
     composer: Vec<String>,
+    patterns: Vec<String>,
     packages: BTreeSet<String>,
     root: Option<String>,
     wanted_of_maven: BTreeSet<String>,
@@ -661,6 +662,12 @@ impl Known {
         }
     }
 
+    fn around(&self, dir: PathBuf, own: &Path, others: Vec<String>, is_a_guess: bool) -> Place {
+        let mut place = self.place(dir, others, is_a_guess);
+        place.others.push(without(own));
+        place
+    }
+
     fn package_of(&self, file: &Path, base: &Path) -> PathBuf {
         let key = (file.to_path_buf(), base.to_path_buf());
         if let Some(known) = self.memory(|memory| memory.packages.get(&key).cloned()) {
@@ -1111,6 +1118,9 @@ impl Reader<'_> {
         if !mentions.aliases.is_empty() {
             self.aliases.push(Arc::clone(&mentions.aliases));
         }
+        for pattern in &mentions.patterns {
+            self.follow_pattern(&mentions.folder, pattern);
+        }
         for name in &mentions.packages {
             self.package_above(name);
         }
@@ -1229,8 +1239,8 @@ impl Reader<'_> {
         if path.starts_with(&self.dir) || way == Way::Seen && is_made(path) {
             return;
         }
-        let mut others = Vec::new();
-        if let Ok(own) = self.dir.strip_prefix(path) {
+        let dir = path.to_path_buf();
+        let place = if let Ok(own) = self.dir.strip_prefix(path) {
             if way == Way::Seen {
                 return;
             }
@@ -1251,13 +1261,65 @@ impl Reader<'_> {
                 self.doubt(manifest, "names a folder above the repository");
                 return;
             }
-            others.push(without(own));
-        }
+            self.known.around(dir, own, Vec::new(), false)
+        } else {
+            self.known.place(dir, Vec::new(), way == Way::Seen)
+        };
         self.is_named_by(path, manifest);
-        let place = self
-            .known
-            .place(path.to_path_buf(), others, way == Way::Seen);
         _ = self.found.places.insert(place);
+    }
+
+    fn follow_pattern(&mut self, folder: &Path, pattern: &str) {
+        let is_above = |path: &PathBuf| {
+            let top = self.top.as_deref();
+            *path != self.dir
+                && self.dir.starts_with(path)
+                && top.is_some_and(|top| path.starts_with(top))
+        };
+        let start = self.known.real(&folder.join(without_glob(pattern)));
+        if !start.is_some_and(|path| is_above(&path)) {
+            return;
+        }
+        let parts: Vec<&str> = pattern.split('/').collect();
+        let (start, last) = parts
+            .iter()
+            .position(|part| *part == "**")
+            .and_then(|at| parts.get(..at))
+            .map_or_else(
+                || match parts.split_last() {
+                    Some((last, start)) if last.contains(['*', '?']) => (start, Some(*last)),
+                    _ => (parts.as_slice(), None),
+                },
+                |start| (start, None),
+            );
+        let names = last.and_then(|last| globset::Glob::new(last).ok());
+        let names = names.map(|names| names.compile_matcher());
+        for path in &*self.known.expanded(folder, &start.join("/")) {
+            let Some(path) = self
+                .known
+                .real(path)
+                .filter(|path| path.is_dir() && !is_made(path))
+            else {
+                continue;
+            };
+            if path.starts_with(&self.dir) || is_installed(&path, &self.dir) {
+                continue;
+            }
+            if let Some(names) = &names {
+                let inner = rasp_write::folder_if_allowed(&path).into_iter();
+                let files = inner.map(|entry| entry.path()).filter(|path| {
+                    let name = path.file_name().unwrap_or_default().to_string_lossy();
+                    !name.starts_with('.') && names.is_match(name.as_ref())
+                });
+                self.found.files.extend(files.filter(|path| path.is_file()));
+                continue;
+            }
+            let place = match self.dir.strip_prefix(&path) {
+                Ok(own) => self.known.around(path.clone(), own, Vec::new(), true),
+                Err(_) => self.known.place(path, Vec::new(), true),
+            };
+            _ = self.found.places.insert(place);
+        }
     }
 
     fn is_named_by(&mut self, path: &Path, manifest: &Path) {
@@ -1273,11 +1335,11 @@ impl Reader<'_> {
         else {
             return;
         };
-        let mut others = upstream.others.clone();
-        if let Ok(own) = self.dir.strip_prefix(&dir) {
-            others.push(without(own));
-        }
-        let place = self.known.place(dir, others, true);
+        let others = upstream.others.clone();
+        let place = match self.dir.strip_prefix(&dir) {
+            Ok(own) => self.known.around(dir.clone(), own, others, true),
+            Err(_) => self.known.place(dir, others, true),
+        };
         _ = self.found.places.insert(place);
     }
 

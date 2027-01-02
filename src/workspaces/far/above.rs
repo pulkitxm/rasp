@@ -185,7 +185,7 @@ fn is_from_elsewhere(manifest: &toml::Table, found: &mut Wanted) -> bool {
 }
 
 impl Known {
-    fn expanded(&self, folder: &Path, pattern: &str) -> Arc<[PathBuf]> {
+    pub(super) fn expanded(&self, folder: &Path, pattern: &str) -> Arc<[PathBuf]> {
         let key = (folder.to_path_buf(), pattern.to_owned());
         if let Some(known) = self.memory(|memory| memory.expanded.get(&key).cloned()) {
             return known;
