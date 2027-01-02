@@ -772,3 +772,24 @@ fn an_unknown_media_feature_is_reported_at_its_name() {
     let found = places("css-unknown-media-feature-name", two);
     assert_eq!(found, ["1:20", "1:47"]);
 }
+
+#[test]
+fn a_function_that_some_browser_reads_is_known() {
+    nothing_found(
+        "css-unknown-function",
+        &[
+            "a { background: -webkit-canvas(tea); }\n",
+            "a { padding: constant(safe-area-inset-top); }\n",
+            "a { filter: mask(color=#fff); }\n",
+            "a { width: calc(1px * progress(1px, 0px, 2px)); }\n",
+            "@supports (width: not-yet-known(1px)) { a { top: 0; } }\n",
+        ],
+    );
+    each_found(
+        "css-unknown-function",
+        &[
+            ("a { color: -var(--tea); }\n", "1:12"),
+            ("a { width: mask(1px); }\n", "1:12"),
+        ],
+    );
+}
