@@ -3865,3 +3865,60 @@ fn a_job_that_only_judges_the_others_is_named_as_that() {
     let wanted = "all / All green: only says whether the other jobs passed";
     assert!(said.contains(wanted), "{said}");
 }
+
+#[test]
+fn bun_deno_and_python_are_followed_however_they_are_called() {
+    let files = [
+        (
+            "package.json",
+            r#"{"scripts":{"pre":"vitest run a.ts","ship":"npm publish"}}"#,
+        ),
+        (
+            "deno.jsonc",
+            "{\n  // ours\n  \"tasks\": {\n    \"unit\": \"deno test\",\n    \"send\": \"git push\",\n    \"all\": { \"dependencies\": [\"unit\", \"send\"] },\n    \"both\": { \"command\": \"deno lint\", \"dependencies\": [\"unit\"] },\n  },\n}\n",
+        ),
+        ("make.ts", "await Bun.build({});\n"),
+        ("send.ts", "await Bun.$`npm publish`;\n"),
+        ("edit.ts", "writeFileSync('make.ts', '');\n"),
+        ("shop/__main__.py", ""),
+    ];
+    takes_over(
+        &files,
+        &[
+            "bun make.ts",
+            "bun run make.ts",
+            "bun run ./make.ts --watch=false",
+            "deno run -A make.ts",
+            "deno run pre",
+            "deno run unit",
+            "deno task unit",
+            "deno task both",
+            "python -Ic 'import shop; print(shop)'",
+            "python -I -m pytest",
+            "python3.13 -W error -Xdev -Im pytest -x",
+            "python -Im shop",
+        ],
+        &[
+            "bun send.ts",
+            "bun run send.ts",
+            "bun run edit.ts",
+            "deno run -A send.ts",
+            "deno run ship",
+            "deno task send",
+            "deno task all",
+            "deno task gone",
+            "python -Im twine upload dist/*",
+            "python -Ic 'import subprocess; subprocess.run([\"git\", \"push\"])'",
+        ],
+    );
+}
+
+#[test]
+fn a_tox_that_skips_the_install_of_the_package_is_a_check() {
+    let files = [("tox.ini", "[testenv]\ncommands = pytest\n")];
+    takes_over(
+        &files,
+        &["tox run --skip-pkg-install -e py"],
+        &["tox -e install"],
+    );
+}
