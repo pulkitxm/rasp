@@ -213,7 +213,7 @@ pub fn resolve(tokenizer: &mut Tokenizer) -> Option<Subresult> {
 
         if event.name == Name::ListItem {
             if event.kind == Kind::Enter {
-                let end = skip::opt(&tokenizer.events, index, &[Name::ListItem]) - 1;
+                let end = skip::exit(&tokenizer.events, index);
                 let marker = skip::to(&tokenizer.events, index, &[Name::ListItemMarker]);
                 let marker = tokenizer.parse_state.bytes[tokenizer.events[marker].point.index];
                 let current = (marker, balance, index, end);
