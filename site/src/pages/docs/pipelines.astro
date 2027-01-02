@@ -424,8 +424,12 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
         <td>string or list</td>
         <td>
           Globs of files the task writes. They are stored with a passing result,
-          restored on a cache hit, and never counted as inputs. A task with an
-          output above its directory is not cached.
+          restored on a cache hit, and never counted as inputs, so name only
+          files that the task writes: <code>src/gen/**</code> rather than{" "}
+          <code>src/**</code>. <code>rasp run</code> and <code>rasp plan</code>{" "}
+          point out files that <code>inputs</code> names as well. A task is not
+          cached when an output is above its directory, lies behind a link, or
+          has a name that holds a backslash or is not UTF-8.
         </td>
       </tr>
       <tr>
@@ -821,8 +825,12 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
   <p>
     When the key matches a stored passing run, the task is marked{" "}
     <code>cached</code>: its log and findings are replayed and its outputs are
-    copied back, rewriting only files that differ. Failed runs are never stored,
-    and a failure removes a pass stored for the same files. Because every key
+    copied back, writing only what is missing or differs. rasp overwrites a file
+    only when one of your tasks wrote it as it is now, or when git ignores it.
+    When you have changed a file that matches <code>outputs</code>, when its
+    place is taken by a link, or when a folder on the way to it is a link,
+    nothing is copied back: the task runs, and a line names the file. New files
+    below <code>outputs</code> stay. Failed runs are never stored, and a failure removes a pass stored for the same files. Because every key
     includes the keys of its dependencies, a change anywhere upstream runs
     everything downstream again, and a task that depends on an uncached task is
     not cached either.
@@ -842,7 +850,8 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
   <p>
     A program counts by what it contains, never by where it lies or when it was
     installed, so a cache filled on one machine is used on every other machine
-    with the same tools. Another <code>php</code> on the machine changes nothing
+    with the same tools and the same kind of processor: an Intel Mac takes
+    nothing from one with Apple silicon. Another <code>php</code> on the machine changes nothing
     for a task that only runs <code>bun</code>. <code>check</code> and{" "}
     <code>schema</code> start no program, so only the version of rasp counts for
     them. For a <code>run</code> task these programs count:

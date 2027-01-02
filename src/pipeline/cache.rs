@@ -20,6 +20,7 @@ use tempfile::TempDir;
 use super::config::Task;
 use super::graph::Node;
 use super::machine::Named;
+use super::made::{self, Before, Made, Todo};
 use super::scene::{Look, Placed, look};
 use crate::cache::{Mark, mark, removal};
 use crate::diagnostic::Diagnostic;
@@ -42,6 +43,8 @@ fn new_salt() -> String {
 #[derive(Debug, Clone)]
 pub(crate) struct Cache {
     pub(crate) dir: PathBuf,
+    pub(super) root: PathBuf,
+    pub(super) made: Made,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -54,6 +57,8 @@ pub(crate) struct Record {
     pub(crate) outputs: Vec<String>,
     #[serde(default)]
     pub(crate) digests: Vec<String>,
+    #[serde(default)]
+    pub(crate) modes: Vec<u32>,
     #[serde(default)]
     pub(crate) links: BTreeMap<String, String>,
     #[serde(default)]
@@ -127,6 +132,25 @@ fn whole_folder(pattern: &str) -> Option<&str> {
         .then_some(folder)
 }
 
+fn start_of(pattern: &str) -> String {
+    let raw = plain(pattern);
+    raw.find(['*', '?', '[', '{', '\\']).map_or_else(
+        || format!("{raw}/"),
+        |special| raw.get(..special).unwrap_or_default().to_owned(),
+    )
+}
+
+fn starts_of(patterns: &[String]) -> Vec<String> {
+    let wanted = patterns.iter().filter(|pattern| !pattern.starts_with('!'));
+    wanted.map(|pattern| start_of(pattern)).collect()
+}
+
+fn may_lead_below(starts: &[String], folder: &str) -> bool {
+    starts
+        .iter()
+        .any(|start| start.starts_with(folder) || folder.starts_with(start.as_str()))
+}
+
 impl Patterns {
     fn new(patterns: &[String]) -> Result<Self> {
         let mut include = GlobSetBuilder::new();
@@ -180,21 +204,10 @@ pub(super) struct Reads {
 
 impl Reads {
     pub(super) fn new(inputs: &[String], outputs: &[String], chooses_sql: bool) -> Result<Self> {
-        let starts = inputs
-            .iter()
-            .filter(|pattern| !pattern.starts_with('!'))
-            .map(|pattern| {
-                let raw = plain(pattern);
-                raw.find(['*', '?', '[', '{', '\\']).map_or_else(
-                    || format!("{raw}/"),
-                    |special| raw.get(..special).unwrap_or_default().to_owned(),
-                )
-            })
-            .collect();
         Ok(Self {
             include: Patterns::new(inputs)?,
             produced: Patterns::new(outputs)?,
-            starts,
+            starts: starts_of(inputs),
             chooses_sql,
         })
     }
@@ -212,10 +225,7 @@ impl Reads {
         let probe = format!("{folder}_");
         !self.include.exclude.is_match(&probe)
             && !self.produced.matches(&probe)
-            && self
-                .starts
-                .iter()
-                .any(|start| start.starts_with(&folder) || folder.starts_with(start.as_str()))
+            && may_lead_below(&self.starts, &folder)
     }
 }
 
@@ -302,6 +312,16 @@ fn name_below(path: &Path, dir: &Path) -> Option<String> {
 }
 
 fn walk(dir: &Path, wanted: Wanted) -> Result<Walked> {
+    walk_only(dir, wanted, None)
+}
+
+fn walk_only(dir: &Path, wanted: Wanted, starts: Option<Vec<String>>) -> Result<Walked> {
+    let top = dir.to_path_buf();
+    let may_hold = move |folder: &Path| {
+        starts.as_ref().is_none_or(|starts| {
+            name_below(folder, &top).is_none_or(|name| may_lead_below(starts, &format!("{name}/")))
+        })
+    };
     let mut walked = Walked::default();
     let honor_ignore = wanted == Wanted::Tracked;
     let mut every = rasp_grep::ignore::WalkBuilder::new(dir);
@@ -310,11 +330,11 @@ fn walk(dir: &Path, wanted: Wanted) -> Result<Walked> {
         .standard_filters(honor_ignore)
         .ignore(false)
         .hidden(false)
-        .filter_entry(|entry| {
+        .filter_entry(move |entry| {
             let name = entry.file_name();
             !(entry.depth() > 0
                 && entry.file_type().is_some_and(|t| t.is_dir())
-                && (name == ".git" || name == ".rasp"))
+                && (name == ".git" || name == ".rasp" || !may_hold(entry.path())))
         });
     for entry in crate::skipped::every(&every)? {
         let Some((name, kind)) = name_below(entry.path(), dir).zip(entry.file_type()) else {
@@ -352,13 +372,13 @@ pub(super) fn folders(dir: &Path) -> Result<Vec<PathBuf>> {
 }
 
 #[cfg(unix)]
-fn leads_to(path: &Path) -> Option<String> {
+pub(super) fn leads_to(path: &Path) -> Option<String> {
     let target = std::fs::read_link(path).ok()?;
     target.to_str().map(str::to_owned)
 }
 
 #[cfg(not(unix))]
-const fn leads_to(_path: &Path) -> Option<String> {
+pub(super) const fn leads_to(_path: &Path) -> Option<String> {
     None
 }
 
@@ -712,6 +732,7 @@ fn digest_keeping(path: &Path, keeps: bool) -> std::io::Result<(String, Option<K
 pub(crate) struct Content {
     pub(super) hash: String,
     pub(super) files: Vec<String>,
+    pub(super) covered: Vec<String>,
     pub(super) looks: Vec<Look>,
     pub(super) folders: Vec<(String, Mark)>,
     pub(super) choosers: Vec<(PathBuf, Look)>,
@@ -747,6 +768,25 @@ impl Content {
     }
 }
 
+fn covered_by(produced: &Patterns, outputs: &[String], found: &Found) -> Vec<String> {
+    if outputs.is_empty() {
+        return Vec::new();
+    }
+    let names = found.files.iter().map(|(name, _)| name);
+    names
+        .filter(|name| produced.matches(name))
+        .cloned()
+        .collect()
+}
+
+pub(super) fn covered(dir: &Path, outputs: &[String]) -> Result<Vec<String>> {
+    Ok(covered_by(
+        &Patterns::new(outputs)?,
+        outputs,
+        &all_inputs(dir)?,
+    ))
+}
+
 pub(crate) fn hash_inputs(
     dir: &Path,
     inputs: &[String],
@@ -756,6 +796,7 @@ pub(crate) fn hash_inputs(
     let include = Patterns::new(inputs)?;
     let produced = Patterns::new(outputs)?;
     let mut found = all_inputs(dir)?;
+    let covered = covered_by(&produced, outputs, &found);
     let in_full = named_inputs(dir, inputs, &found.files)?;
     if !in_full.files.is_empty() {
         found.files.extend(in_full.files);
@@ -800,6 +841,7 @@ pub(crate) fn hash_inputs(
     Ok(Content {
         hash,
         files: files.into_iter().map(|(relative, _)| relative).collect(),
+        covered,
         looks,
         folders: found.folders,
         choosers,
@@ -923,14 +965,84 @@ pub(crate) fn key(parts: &KeyParts<'_>) -> Result<String> {
     Ok(hex(&hasher.finalize()))
 }
 
+fn is_gone(cached: &Path) -> String {
+    format!(
+        "the task runs again, because its cached output {} cannot be read",
+        cached.display()
+    )
+}
+
+fn put_back(cached: &Path, destination: &Path, digest: &str) -> Result<()> {
+    let bytes = rasp_write::read(cached).with_context(|| is_gone(cached))?;
+    anyhow::ensure!(
+        hex(&Sha256::digest(&bytes)) == digest,
+        "the task runs again, because its cached output {} is not as rasp wrote it",
+        cached.display()
+    );
+    let permissions = std::fs::metadata(cached)?.permissions();
+    if let Some(parent) = destination.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    crate::write::replace_this_name(destination, &bytes)?;
+    Ok(std::fs::set_permissions(destination, permissions)?)
+}
+
 fn kept_as(folder: &Path, relative: &str) -> PathBuf {
     folder.join(format!("{relative}~"))
+}
+
+fn lies_behind(pattern: &str, link: &str) -> bool {
+    let pattern = plain(pattern);
+    let mut parts = pattern.split('/');
+    for name in link.split('/') {
+        let Some(part) = parts.next() else {
+            return false;
+        };
+        if part == "**" {
+            let below = format!("{link}/_");
+            return Glob::new(&pattern).is_ok_and(|all| all.compile_matcher().is_match(below));
+        }
+        if part != name && !Glob::new(part).is_ok_and(|part| part.compile_matcher().is_match(name))
+        {
+            return false;
+        }
+    }
+    parts.next().is_some()
+}
+
+fn holds_outputs_elsewhere(
+    link: &Entry,
+    top: &Path,
+    outputs: &[String],
+    produced: &Patterns,
+) -> bool {
+    if !link.path.is_dir() {
+        return false;
+    }
+    let holds = |folder: &str| produced.matches(&format!("{folder}/_"));
+    if !produced.matches(&link.name) {
+        let mut wanted = outputs.iter().filter(|output| !output.starts_with('!'));
+        return wanted.any(|output| lies_behind(output, &link.name));
+    }
+    let target = dunce::canonicalize(&link.path).ok();
+    let target = target.and_then(|target| name_below(&target, top));
+    let parent = link.name.rsplit_once('/').map_or("", |(parent, _)| parent);
+    let is_inside = if parent.is_empty() {
+        produced.matches("_")
+    } else {
+        holds(parent)
+    };
+    !is_inside && !target.is_some_and(|target| holds(&target))
 }
 
 impl Cache {
     pub(crate) fn new(root: &Path) -> Self {
         let dir = crate::cache::configured_dir(root).unwrap_or_else(|| root.join(DIR));
-        Self { dir }
+        Self {
+            dir,
+            root: root.to_path_buf(),
+            made: Made::default(),
+        }
     }
 
     fn record_path(&self, key: &str) -> PathBuf {
@@ -1023,11 +1135,26 @@ impl Cache {
         std::fs::create_dir_all(&all)?;
         let target = crate::cache::readable_by_all(0o777).tempdir_in(&all)?;
         let cache = dunce::canonicalize(&self.dir)?;
-        for entry in walk(&dunce::canonicalize(&node.dir)?, Wanted::Outputs)?.entries {
+        let top = dunce::canonicalize(&node.dir)?;
+        let starts = starts_of(&node.spec.outputs);
+        for entry in walk_only(&top, Wanted::Outputs, Some(starts))?.entries {
+            if entry.kind == Kind::Link
+                && holds_outputs_elsewhere(&entry, &top, &node.spec.outputs, &produced)
+            {
+                anyhow::bail!(
+                    "{} is a link, and rasp does not store what lies behind it; set `cwd` to the folder that it leads to",
+                    entry.name
+                );
+            }
             let (relative, path) = (entry.name, entry.path);
             if !produced.matches(&relative) || path.starts_with(&cache) {
                 continue;
             }
+            anyhow::ensure!(
+                top.join(&relative) == path,
+                "the name of {} holds a backslash or is not UTF-8, so it could not be brought back; name it otherwise or leave it out of `outputs`",
+                path.display()
+            );
             if entry.kind == Kind::Folder {
                 let below = rasp_write::list(&path)
                     .with_context(|| format!("cannot read output {}", path.display()))?;
@@ -1042,6 +1169,10 @@ impl Cache {
                 drop(record.links.insert(relative, leads_to));
                 continue;
             }
+            anyhow::ensure!(
+                cfg!(not(unix)) || entry.kind != Kind::Link,
+                "{relative} is a link to a name that is not UTF-8, so it could not be brought back"
+            );
             let destination = kept_as(target.path(), &relative);
             if let Some(parent) = destination.parent() {
                 std::fs::create_dir_all(parent)?;
@@ -1050,6 +1181,7 @@ impl Cache {
                 .with_context(|| format!("cannot cache output {}", path.display()))?;
             let bytes = rasp_write::read(&destination)
                 .with_context(|| format!("cannot read {}", destination.display()))?;
+            record.modes.push(made::mode(&destination.metadata()?));
             record.digests.push(hex(&Sha256::digest(&bytes)));
             record.outputs.push(relative);
         }
@@ -1058,17 +1190,19 @@ impl Cache {
         Ok(Some(target))
     }
 
-    pub(crate) fn store(&self, node: &Node, record: &mut Record) -> Result<()> {
-        let replaced = self.load(&record.key).and_then(|replaced| replaced.folder);
-        let stored = self.store_new(node, record, replaced.as_deref());
+    pub(super) fn store(&self, node: &Node, record: &mut Record, before: &Before) -> Result<()> {
+        let last = self.load(&record.key);
+        let replaced = last.as_ref().and_then(|last| last.folder.as_deref());
+        let stored = self.store_new(node, record, replaced);
         let changed = stored.as_ref().map_or_else(
             |_| std::fs::remove_file(self.record_path(&record.key)).is_ok(),
             |changed| *changed,
         );
         if changed {
-            self.remove_replaced(record, replaced.as_deref());
+            self.remove_replaced(record, replaced);
         }
-        stored.map(drop)
+        _ = stored?;
+        self.note_made(node, record, last.as_ref(), before)
     }
 
     fn store_new(&self, node: &Node, record: &mut Record, replaced: Option<&str>) -> Result<bool> {
@@ -1090,47 +1224,38 @@ impl Cache {
         Ok(changed)
     }
 
-    pub(crate) fn restore(&self, node: &Node, record: &Record) -> Result<usize> {
+    pub(super) fn why_not(&self, node: &Node, record: &Record) -> Option<String> {
+        self.todo(node, record).err().map(|why| format!("{why:#}"))
+    }
+
+    pub(super) fn restore(&self, node: &Node, record: &Record) -> Result<usize> {
         let source = self.outputs_dir(&record.key);
         let source = source.join(record.folder.as_deref().unwrap_or_default());
-        let mut restored = 0;
-        for (relative, digest) in record.outputs.iter().zip(&record.digests) {
-            let cached = kept_as(&source, relative);
-            let destination = node.dir.join(relative);
-            let bytes = rasp_write::read(&cached).with_context(|| {
-                format!(
-                    "the task runs again, because its cached output {} cannot be read",
-                    cached.display()
-                )
-            })?;
-            anyhow::ensure!(
-                hex(&Sha256::digest(&bytes)) == *digest,
-                "the task runs again, because its cached output {} is not as rasp wrote it",
-                cached.display()
-            );
-            let permissions = std::fs::metadata(&cached)?.permissions();
-            if rasp_write::read(&destination).ok().as_deref() != Some(bytes.as_slice()) {
-                if let Some(parent) = destination.parent() {
-                    std::fs::create_dir_all(parent)?;
+        let todo = self.todo(node, record)?;
+        for next in &todo {
+            match next {
+                Todo::File(at) => {
+                    let relative = record.outputs.get(*at).context("missing output")?;
+                    let digest = record.digests.get(*at).context("missing digest")?;
+                    put_back(
+                        &kept_as(&source, relative),
+                        &node.dir.join(relative),
+                        digest,
+                    )?;
                 }
-                crate::write::replace_this_name(&destination, &bytes)?;
-            } else if std::fs::metadata(&destination)?.permissions() == permissions {
-                continue;
-            }
-            std::fs::set_permissions(&destination, permissions)?;
-            restored += 1;
-        }
-        for (relative, target) in &record.links {
-            let destination = node.dir.join(relative);
-            if leads_to(&destination).as_ref() != Some(target) {
-                link(target, &destination)?;
-                restored += 1;
+                Todo::Mode(at) => {
+                    let relative = record.outputs.get(*at).context("missing output")?;
+                    let cached = kept_as(&source, relative);
+                    let permissions = std::fs::metadata(&cached)
+                        .with_context(|| is_gone(&cached))?
+                        .permissions();
+                    std::fs::set_permissions(node.dir.join(relative), permissions)?;
+                }
+                Todo::Link(relative, target) => link(target, &node.dir.join(relative))?,
+                Todo::Folder(relative) => std::fs::create_dir_all(node.dir.join(relative))?,
             }
         }
-        for relative in &record.empty_folders {
-            std::fs::create_dir_all(node.dir.join(relative))?;
-        }
-        Ok(restored)
+        Ok(todo.len())
     }
 
     pub(crate) fn clean(&self) -> Result<bool> {

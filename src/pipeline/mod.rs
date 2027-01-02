@@ -6,6 +6,7 @@ pub(crate) mod graph;
 pub(crate) mod init;
 mod kept;
 mod machine;
+mod made;
 mod programs;
 mod report;
 mod scene;
@@ -40,6 +41,7 @@ use self::exec::Finished;
 use self::graph::Node;
 pub(crate) use self::graph::{Graph, validate};
 use self::kept::Hashes;
+use self::made::Before;
 use self::scene::{Look, Scene, Witness};
 use self::secrets::Secrets;
 pub(crate) use self::serve::Servers;
@@ -295,6 +297,37 @@ fn inputs_for(node: &Node) -> Option<Vec<String>> {
 #[derive(Debug)]
 struct Keys {
     keys: Vec<Option<String>>,
+    covered: Vec<Vec<String>>,
+}
+
+fn covered_files(node: &Node, hashes: &Hashes) -> Vec<String> {
+    if node.spec.outputs.is_empty() {
+        return Vec::new();
+    }
+    let Some(wanted) = Hashed::of(node) else {
+        return Vec::new();
+    };
+    if wanted.inputs.is_empty() {
+        return cache::covered(&node.dir, &node.spec.outputs).unwrap_or_default();
+    }
+    hashes
+        .get(&wanted)
+        .map_or_default(|content| content.covered.clone())
+}
+
+fn named_twice(cache: &Cache, node: &Node, mut covered: Vec<String>) -> Option<String> {
+    let inputs = node.spec.inputs.as_ref().filter(|_| !covered.is_empty())?;
+    let named = Reads::new(inputs, &[], false).ok()?;
+    covered.retain(|name| named.file(name));
+    let both = cache.not_made(node, covered);
+    let both: Vec<&str> = both.iter().map(String::as_str).collect();
+    (!both.is_empty()).then(|| {
+        format!(
+            "{}: both `inputs` and `outputs` name {}, so a change there counts as made by the task; leave files that the task does not write out of `outputs`",
+            node.id,
+            made::names(&both)
+        )
+    })
 }
 
 fn affected_base(graph: &Graph, loaded: &Loaded) -> Result<Option<String>> {
@@ -598,6 +631,7 @@ fn compute_keys(graph: &Graph, loaded: &Loaded, secrets: &Secrets, cache: &Cache
     };
     let mut hashes = Hashes::default();
     let mut keys: Vec<Option<String>> = vec![None; graph.nodes.len()];
+    let mut covered: Vec<Vec<String>> = vec![Vec::new(); graph.nodes.len()];
     crate::tools::forget_sql_folders();
     for level in &graph.levels {
         for index in level {
@@ -606,9 +640,12 @@ fn compute_keys(graph: &Graph, loaded: &Loaded, secrets: &Secrets, cache: &Cache
             if let Some(slot) = keys.get_mut(*index) {
                 *slot = key;
             }
+            if let Some((slot, node)) = covered.get_mut(*index).zip(graph.nodes.get(*index)) {
+                *slot = covered_files(node, &hashes);
+            }
         }
     }
-    Ok(Keys { keys })
+    Ok(Keys { keys, covered })
 }
 
 fn relative_dir(root: &Path, dir: &Path) -> String {
@@ -620,14 +657,40 @@ fn relative_dir(root: &Path, dir: &Path) -> String {
     }
 }
 
-fn planned(graph: &Graph, keys: &Keys, cache: &Cache, index: usize) -> &'static str {
+#[derive(Debug, Clone)]
+enum Stored {
+    Nothing,
+    Usable,
+    Unusable(String),
+}
+
+fn stored(graph: &Graph, keys: &Keys, cache: &Cache) -> Vec<Stored> {
+    let look = |(node, key): (&Node, &Option<String>)| {
+        let record = key.as_ref().filter(|_| !node.spec.setup);
+        let Some(record) = record.and_then(|key| cache.load(key)) else {
+            return Stored::Nothing;
+        };
+        cache
+            .why_not(node, &record)
+            .map_or(Stored::Usable, Stored::Unusable)
+    };
+    graph.nodes.iter().zip(&keys.keys).map(look).collect()
+}
+
+fn planned(
+    graph: &Graph,
+    keys: &Keys,
+    cache: &Cache,
+    stored: &[Stored],
+    index: usize,
+) -> &'static str {
     if graph.nodes.get(index).is_some_and(|node| node.spec.setup) {
         let mut users = graph
             .nodes
             .iter()
             .enumerate()
             .filter(|(_, node)| node.deps.contains(&index))
-            .map(|(user, _)| planned(graph, keys, cache, user) == "cached")
+            .map(|(user, _)| planned(graph, keys, cache, stored, user) == "cached")
             .peekable();
         if users.peek().is_some() && users.all(|is_cached| is_cached) {
             return "cached";
@@ -640,7 +703,7 @@ fn planned(graph: &Graph, keys: &Keys, cache: &Cache, index: usize) -> &'static 
                 if node.spec.setup {
                     setup::is_current(cache, node, &key)
                 } else {
-                    cache.load(&key).is_some()
+                    matches!(stored.get(index), Some(Stored::Usable))
                 }
             }) =>
         {
@@ -669,7 +732,11 @@ pub(crate) fn plan(args: &PlanArgs) -> Result<ExitCode> {
     let cache = Cache::new(&loaded.root);
     let secrets = secrets_or_none(&graph, &loaded);
     let keys = compute_keys(&graph, &loaded, &secrets, &cache)?;
-    let status = |index: usize| planned(&graph, &keys, &cache, index);
+    let stored = stored(&graph, &keys, &cache);
+    let states: Vec<&str> = (0..graph.nodes.len())
+        .map(|index| planned(&graph, &keys, &cache, &stored, index))
+        .collect();
+    let status = |index: usize| states.get(index).copied().unwrap_or("uncached");
     let mut out = std::io::stdout().lock();
     if args.json {
         let nodes: Vec<_> = graph
@@ -776,6 +843,17 @@ pub(crate) fn plan(args: &PlanArgs) -> Result<ExitCode> {
                 _ = write!(line, "  <- {}", visible(&deps.join(", ")));
             }
             writeln!(out, "{}", line.trim_end())?;
+        }
+    }
+    for (index, node) in graph.nodes.iter().enumerate() {
+        let why = match stored.get(index) {
+            Some(Stored::Unusable(why)) => Some(format!("{}: {why}", node.id)),
+            _ => None,
+        };
+        let covered = keys.covered.get(index).cloned().unwrap_or_default();
+        for line in why.into_iter().chain(named_twice(&cache, node, covered)) {
+            let line = style.dim(&visible_lines(&line));
+            writeln!(out, "{} {line}", style.yellow("!"))?;
         }
     }
     Ok(ExitCode::SUCCESS)
@@ -908,6 +986,7 @@ struct Scheduler<'a> {
     witness: Witness,
     scenes: BTreeMap<usize, Vec<(Arc<Hashed>, Scene)>>,
     made: BTreeMap<usize, Vec<PathBuf>>,
+    before: BTreeMap<usize, Before>,
     turns: BTreeMap<usize, Option<Arc<std::fs::File>>>,
     due: BTreeSet<usize>,
 }
@@ -1122,6 +1201,15 @@ impl Scheduler<'_> {
         Ok(())
     }
 
+    fn look_at_the_outputs(&mut self, index: usize, node: &Node) {
+        if node.spec.outputs.is_empty() || self.keys.get(index).is_none_or(Option::is_none) {
+            return;
+        }
+        let covered = covered_files(node, &self.hashes);
+        let before = self.cache.before(node, &covered);
+        drop(self.before.insert(index, before));
+    }
+
     fn doubt(&mut self, index: usize, passing: &[PathBuf]) -> Option<String> {
         let scenes = self.scenes.remove(&index)?;
         let found = scenes.iter().filter_map(|(wanted, scene)| {
@@ -1248,6 +1336,7 @@ impl Scheduler<'_> {
         mut record: Record,
         out: &mut dyn std::io::Write,
     ) -> Result<Option<Outcome>> {
+        let covered = covered_files(node, &self.hashes);
         loop {
             match self.cache.restore(node, &record) {
                 Ok(0) => break,
@@ -1274,6 +1363,9 @@ impl Scheduler<'_> {
                     return Ok(None);
                 }
             }
+        }
+        if let Some(why) = named_twice(&self.cache, node, covered) {
+            self.warn(out, &why)?;
         }
         self.note_outputs(index, node, &record);
         self.secrets.hide(&mut record.log);
@@ -1490,6 +1582,7 @@ impl Scheduler<'_> {
         }
         self.doubt_what_was_left(index, node, out)?;
         self.watch(index, node)?;
+        self.look_at_the_outputs(index, node);
         self.running += 1;
         self.files = Files::Changed;
         Ok(Next::Start)
@@ -1578,6 +1671,7 @@ impl Scheduler<'_> {
                 diagnostics: finished.diagnostics.clone(),
                 outputs: Vec::new(),
                 digests: Vec::new(),
+                modes: Vec::new(),
                 links: BTreeMap::new(),
                 empty_folders: Vec::new(),
                 skipped: finished.skipped,
@@ -1586,8 +1680,13 @@ impl Scheduler<'_> {
             let stored = if node.spec.setup {
                 setup::remember(&self.cache, node, &record.key)
             } else {
-                self.cache.store(node, &mut record)
+                let before = self.before.remove(&message.index).unwrap_or_default();
+                self.cache.store(node, &mut record, &before)
             };
+            let covered = covered_files(node, &self.hashes);
+            if let Some(why) = named_twice(&self.cache, node, covered).filter(|_| stored.is_ok()) {
+                self.warn(out, &why)?;
+            }
             self.note_outputs(message.index, node, &record);
             if let Err(error) = stored {
                 self.warn(out, &format!("cannot cache {}: {error:#}", node.id))?;
@@ -1876,6 +1975,7 @@ pub(crate) fn execute(
         witness: Witness::default(),
         scenes: BTreeMap::new(),
         made: BTreeMap::new(),
+        before: BTreeMap::new(),
         turns: BTreeMap::new(),
         due: BTreeSet::new(),
     };

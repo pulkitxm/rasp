@@ -480,6 +480,21 @@ pub(super) fn fingerprint(
     node: &Node,
     read: &[(&Path, &Content)],
 ) -> String {
+    let all = programs_and_variables(cache, loaded, node, read);
+    on_processor(std::env::consts::ARCH, &all)
+}
+
+fn on_processor(name: &str, seen: &[u8]) -> String {
+    let all = [name.as_bytes(), &[0], seen].concat();
+    format!("{:032x}", XxHash3_128::oneshot(&all))
+}
+
+fn programs_and_variables(
+    cache: &Cache,
+    loaded: &Loaded,
+    node: &Node,
+    read: &[(&Path, &Content)],
+) -> Vec<u8> {
     let named: Vec<Arc<Named>> = read
         .iter()
         .map(|(dir, content)| known_names(cache, dir, content))
@@ -513,7 +528,7 @@ pub(super) fn fingerprint(
             programs::add_file(&loaded.around, &mut all, &file);
         }
     }
-    format!("{:032x}", XxHash3_128::oneshot(&all))
+    all
 }
 
 #[cfg(test)]

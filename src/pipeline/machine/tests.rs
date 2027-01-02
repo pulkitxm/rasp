@@ -1,4 +1,4 @@
-use super::{OF_ONE_RUN, in_code, in_scripts, is_of_the_ci};
+use super::{OF_ONE_RUN, in_code, in_scripts, is_of_the_ci, on_processor};
 
 #[test]
 fn every_way_to_read_a_variable_is_seen() {
@@ -63,4 +63,12 @@ fn the_files_of_a_ci_system_are_known() {
         assert!(!is_of_the_ci(name), "{name}");
     }
     assert!(OF_ONE_RUN.is_sorted());
+}
+
+#[test]
+fn the_same_tools_on_another_processor_are_another_machine() {
+    let seen = b"one clang for both";
+    let keys = ["aarch64", "x86_64"].map(|name| on_processor(name, seen));
+    assert_ne!(keys[0], keys[1]);
+    assert_eq!(keys[0], on_processor("aarch64", seen));
 }
