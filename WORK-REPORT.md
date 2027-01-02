@@ -1,7 +1,5 @@
 # No lost words: everything that is not a web language (WRC)
 
-**0.1.11 needs one more commit.** `wip-all-repairs-of-0-1-11` holds "Leave a Ruby file alone when its layout corrections would change a comment". That commit alone is wrong: it refuses every Ruby file with a comment like `##foo`, which 0.1.10 formats. Pick "Format a Ruby file with a comment like ##foo again" (9bca818be9b03ead9310a4fa55b83fd2db746480) as well, or leave both out. The fault itself is repaired by "Keep a comment in the head of an endless Ruby method", which needs neither.
-
 Work in progress: the last runs with the repaired build are still missing.
 
 Four faults were found in which `rasp fmt` loses text. All four are in the released 0.1.10. Each has a test that fails without the repair, one commit, and applies to `1d51d125d` without a conflict (tried with `git cherry-pick`, in this order). A fifth commit closes the gap in the check that let the Ruby fault through.
@@ -14,13 +12,15 @@ Four faults were found in which `rasp fmt` loses text. All four are in the relea
 | Keep a comment in the head of an endless Ruby method | `def name(user) = # why` over two lines, when its first line is longer than `Layout/LineLength` allows: the comment was gone. Also in `rasp check --fix` through `Style/EndlessMethod`. | yes | stays | Likely in code for Ruby 3 with long comments, because the default settings are enough. Not seen in 37,705 files, most of which are older than this syntax |
 | Keep a note behind a +build line of a Go file | `// +build linux // the old form` beside a `//go:build` line: the note was gone. gofmt does the same. | yes | stays, `//go:build` decides | Very rare: in 75,261 files only in a test of Go itself |
 | Leave a PHP file alone when it holds an empty group of imports | `use A\{};` was removed without a word. PHP does not accept this code, but the parser of rasp does. | yes | the broken file became a valid one | Very rare: one file of the tests of PHP in 42,288 |
+| Keep a +build line of a Go file that names more than its go:build line | `// +build linux see issue 123` beside `//go:build linux`: every word of the note could be a build tag, so the line was written anew without it. | yes | stays | Very rare |
 | Leave a Ruby file alone when its layout corrections would change a comment | No fault of its own. Ruby was the only language here whose check after formatting did not look at comments. | yes | | |
+| Format a Ruby file with a comment like ##foo again | A mistake of the commit above, never released. Always take both or none. | no | | |
 
 The repairs in short:
 
 - Java: an unfinished closing tag is now ordinary text, and only a plain `<p>` at the start of a comment is left out. The check in `crates/rasp-java/src/check.rs` skipped the same text, so it could not see the loss. It now skips only tags that hold nothing else.
 - Ruby: a method with a comment between its name, arguments and body stays as it is written. The check after formatting compares the text of all comments as well, and leaves the file as it is when one differs.
-- Go: `// +build` lines with words that can be no build tag stay as they are written. All other lines are written as before, the same as gofmt.
+- Go: `// +build` lines stay as they are written when they hold words that can be no build tag, or tags that the `//go:build` line does not have. All other lines are written anew from the `//go:build` line as before, the same as gofmt.
 - PHP: an empty group of imports counts in the check, so the file stays as it is and rasp says so.
 
 ## The tool
