@@ -40,6 +40,7 @@ pub struct CliRunner {
     /// This is only available when running via Node.js with NAPI.
     js_config_loader: Option<JsConfigLoaderCb>,
     left_out: Option<Arc<OnceLock<LeftOut>>>,
+    may_miss_types: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -48,6 +49,7 @@ pub struct LeftOut {
     pub names: Vec<String>,
     pub type_check: bool,
     pub unused_directives: bool,
+    pub types_are_off: bool,
 }
 
 impl Debug for CliRunner {
@@ -61,7 +63,8 @@ impl Debug for CliRunner {
             "js_config_loader",
             if self.js_config_loader.is_some() { &"Some(JsConfigLoaderCb)" } else { &"None" },
         )
-        .field("left_out", &self.left_out);
+        .field("left_out", &self.left_out)
+        .field("may_miss_types", &self.may_miss_types);
         s.finish()
     }
 }
@@ -75,6 +78,7 @@ impl CliRunner {
             external_linter,
             js_config_loader: None,
             left_out: None,
+            may_miss_types: false,
         }
     }
 
@@ -380,11 +384,11 @@ impl CliRunner {
 
         // TODO(refactor): pull this into a shared function, so that the language server can use
         // the same functionality.
+        let chosen =
+            oxc_linter::chosen_rules_in(files_to_lint.iter().map(|path| Path::new(path.as_ref())));
         let use_cross_module = lint_config.plugins().has_import()
             || chosen.needs_modules()
             || nested_configs.values().any(|config| config.plugins().has_import());
-        let chosen =
-            oxc_linter::chosen_rules_in(files_to_lint.iter().map(|path| Path::new(path.as_ref())));
 
         let config_store = ConfigStore::new(lint_config, nested_configs, external_plugin_store)
             .with_chosen_typed_rules(chosen.typed());
@@ -420,10 +424,29 @@ impl CliRunner {
         }
 
         let mut left_out = false;
-        if type_aware
-            && !type_check_only
+        let lints_by_rules = !type_check_only
             && !suppression_options.suppress_all
-            && !suppression_options.prune_suppressions
+            && !suppression_options.prune_suppressions;
+        let typed = chosen.typed();
+        if !type_aware
+            && lints_by_rules
+            && !typed.is_empty()
+            && let Some(slot) = &self.left_out
+        {
+            left_out = true;
+            _ = slot.set(LeftOut {
+                rules: Some(typed.len()),
+                names: typed,
+                type_check: false,
+                unused_directives: config_store
+                    .report_unused_disable_directives()
+                    .is_some_and(AllowWarnDeny::is_warn_deny),
+                types_are_off: true,
+            });
+        }
+        if type_aware
+            && lints_by_rules
+            && self.may_miss_types
             && let Some(slot) = &self.left_out
             && try_find_tsgolint_executable(&self.cwd).is_err()
         {
@@ -443,6 +466,7 @@ impl CliRunner {
                     names: config_store.tsgolint_rules(),
                     type_check,
                     unused_directives,
+                    types_are_off: false,
                 });
             }
             type_aware = false;
@@ -725,8 +749,13 @@ impl CliRunner {
     }
 
     #[must_use]
-    pub fn without_missing_type_aware(mut self, left_out: Arc<OnceLock<LeftOut>>) -> Self {
+    pub fn telling_what_is_left_out(
+        mut self,
+        left_out: Arc<OnceLock<LeftOut>>,
+        may_miss_types: bool,
+    ) -> Self {
         self.left_out = Some(left_out);
+        self.may_miss_types = may_miss_types;
         self
     }
 

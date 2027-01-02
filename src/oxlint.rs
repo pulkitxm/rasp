@@ -275,6 +275,13 @@ fn incomplete(left_out: &LeftOut) -> String {
     if left_out.unused_directives {
         parts.push("the report of unused disable comments".to_owned());
     }
+    if left_out.types_are_off {
+        return format!(
+            "oxlint left out {} that `rasp.toml` turns on: `type_aware` is off. Every other rule ran. For {}, set `type_aware = true` in [lint.javascript], or `typeAware` under `options` in the config of oxlint, and add `oxlint-tsgolint` to the devDependencies.",
+            parts.join(" and "),
+            needing_types(&left_out.names)
+        );
+    }
     format!(
         "oxlint left out {}: the project's `oxlint-tsgolint` or `tsrs` package is not installed. Every other rule ran. For {}, add `oxlint-tsgolint` to the devDependencies, install it and run `rasp lint` again.",
         parts.join(" and "),
@@ -467,12 +474,10 @@ fn see(messages: &[oxc_linter::Message]) {
 }
 
 fn lenient(command: LintCommand, left_out: &Arc<OnceLock<LeftOut>>) -> CliRunner {
-    let runner = runner(command).with_config_loader(Some(config::loader()));
-    if std::env::var_os("OXLINT_TSGOLINT_PATH").is_some() {
-        runner
-    } else {
-        runner.without_missing_type_aware(Arc::clone(left_out))
-    }
+    let may_miss_types = std::env::var_os("OXLINT_TSGOLINT_PATH").is_none();
+    runner(command)
+        .with_config_loader(Some(config::loader()))
+        .telling_what_is_left_out(Arc::clone(left_out), may_miss_types)
 }
 
 pub(crate) fn leave_out(vendored: bool) {
