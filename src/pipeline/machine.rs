@@ -12,6 +12,7 @@ use super::Loaded;
 use super::around::Around;
 use super::brought::{Brought, Seen, files_before};
 use super::cache::{Cache, Content, Kept, Reads};
+use super::called;
 use super::graph::Node;
 use super::notes::{Notes, Part};
 use super::own::Own;
@@ -586,7 +587,7 @@ fn add_scripts_of_packages(programs: &mut Names, node: &Node, root: &Path) {
 
 #[derive(Debug, Default)]
 pub(super) struct Machine {
-    variables: Vec<u8>,
+    seen: Vec<u8>,
     pub(super) tools: Tools,
     pub(super) files: Seen,
     pub(super) at_home: Seen,
@@ -610,9 +611,18 @@ impl Machine {
     ) -> Option<Self> {
         let around = &loaded.around;
         let read: &[(&Path, &Content)] = if own.is_some() { &[] } else { read };
+        let called = read
+            .first()
+            .map_or_default(|(_, content)| called::of(node, &loaded.root, content));
+        let of_called = called.iter().map(|called| {
+            let mut named = Named::default();
+            named.add(&called.name, &called.text);
+            Arc::new(named)
+        });
         let named: Vec<Arc<Named>> = read
             .iter()
             .map(|(dir, content)| known_names(cache, around, dir, content))
+            .chain(of_called)
             .filter(|named| !named.is_empty())
             .collect();
         let mut programs =
@@ -622,8 +632,11 @@ impl Machine {
             add_scripts_of_packages(&mut programs, node, &loaded.root);
             tools = programs::tools(around, programs, brought)?;
         }
-        let mut variables = Vec::new();
-        add_variables(&mut variables, node, &named, &tools, notes);
+        let mut seen = Vec::new();
+        add_variables(&mut seen, node, &named, &tools, notes);
+        for called in &called {
+            called.add_to(&mut seen);
+        }
         programs::note(&tools, notes);
         let whole = |file: PathBuf| {
             let mut seen = Vec::new();
@@ -653,7 +666,7 @@ impl Machine {
             }
         }
         Some(Self {
-            variables,
+            seen,
             tools,
             files: files_before(brought, files)?,
             at_home: files_before(brought, at_home)?,
@@ -661,7 +674,7 @@ impl Machine {
     }
 
     pub(super) fn fingerprint(&self) -> String {
-        let mut all = self.variables.clone();
+        let mut all = self.seen.clone();
         for tool in self.tools.values() {
             tool.add_to(&mut all);
         }

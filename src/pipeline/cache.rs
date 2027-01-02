@@ -737,6 +737,7 @@ pub(crate) struct Content {
     pub(super) hash: String,
     pub(super) files: Vec<String>,
     pub(super) digests: Vec<Option<u128>>,
+    pub(super) beside: Vec<String>,
     pub(super) looks: Vec<Look>,
     pub(super) folders: Vec<(String, Mark)>,
     pub(super) choosers: Vec<(PathBuf, Look)>,
@@ -829,14 +830,15 @@ pub(super) fn hash_folder(wanted: &Hashed, keeps: bool) -> Result<Content> {
         files.sort();
         files.dedup();
     }
-    let choosers = others
-        .into_iter()
-        .filter(|(_, path)| crate::tools::may_choose_sql_dialect(path))
-        .map(|(_, path)| {
+    let mut choosers = Vec::new();
+    let mut beside = Vec::with_capacity(others.len());
+    for (relative, path) in others {
+        if crate::tools::may_choose_sql_dialect(&path) {
             let seen = look(&path);
-            (path, seen)
-        })
-        .collect();
+            choosers.push((path, seen));
+        }
+        beside.push(relative);
+    }
     let files: Vec<(String, PathBuf)> = files
         .into_iter()
         .filter(|(relative, _)| outputs.is_empty() || !produced.matches(relative))
@@ -852,6 +854,7 @@ pub(super) fn hash_folder(wanted: &Hashed, keeps: bool) -> Result<Content> {
         hash,
         digests,
         files: files.into_iter().map(|(relative, _)| relative).collect(),
+        beside,
         looks,
         folders: found.folders,
         choosers,

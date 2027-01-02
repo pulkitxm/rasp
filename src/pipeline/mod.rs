@@ -2,6 +2,7 @@ mod around;
 mod beyond;
 mod brought;
 pub(crate) mod cache;
+mod called;
 pub(crate) mod config;
 pub(crate) mod exec;
 pub(crate) mod graph;
