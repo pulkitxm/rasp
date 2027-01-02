@@ -1193,3 +1193,31 @@ fn a_tool_that_reads_the_whole_project_finds_no_file_of_the_cache() {
     assert_eq!(read(root, "dist/x/a.js"), "a( )\n");
     assert_eq!(read(root, "dist/package.json"), "{ }\n");
 }
+
+#[test]
+fn the_format_task_names_python_files_without_printing_their_diffs() {
+    let dir = repo();
+    write(dir.path(), "wide.py", &"x = {  'a':1 }\n".repeat(200));
+    write(dir.path(), "broken.py", "def (:\n");
+    write(dir.path(), "wide.js", "const  a = 1;\n");
+    let told = |args: &[&str]| {
+        let run = rasp(dir.path(), args);
+        let said = format!("{}{}", text(&run.stdout), text(&run.stderr));
+        assert_eq!(run.status.code(), Some(1), "{said}");
+        said
+    };
+    let said = told(&["run", "fmt", "--report", "json=out.json"]);
+    for file in ["wide.py", "broken.py", "wide.js"] {
+        assert!(said.contains(file), "{file}: {said}");
+    }
+    assert!(said.lines().count() < 40, "{said}");
+    let report = read(dir.path(), "out.json");
+    assert!(report.contains("broken.py  "), "{report}");
+    write(
+        dir.path(),
+        "rasp.toml",
+        "[tasks.fmt]\nstep = \"fmt\"\nargs = [\"--diff\"]\n",
+    );
+    let shown = told(&["run", "fmt"]);
+    assert!(shown.contains("+x = {\"a\": 1}"), "{shown}");
+}
