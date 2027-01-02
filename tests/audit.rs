@@ -612,3 +612,19 @@ fn the_static_audit_says_what_it_does_not_report() {
     let told = text(&rasp(dir.path(), &args, &[]).stdout);
     assert!(!told.contains("not reported here"), "{told}");
 }
+
+#[test]
+fn a_page_that_is_left_out_is_named_in_a_sentence() {
+    let dir = project();
+    site(dir.path());
+    write(dir.path(), "dist/part.html", "<p>a part</p>\n");
+    write(dir.path(), "dist/404.html", CLEAN);
+    let args = ["audit", "web", "dist", "--static-only"];
+    let told = text(&rasp(dir.path(), &args, &[]).stdout);
+    for part in [
+        "with neither a doctype nor a title, as in a part of a page: such as /part.html",
+        "kept as the error page of the site: such as /404.html",
+    ] {
+        assert!(told.contains(part), "{told}");
+    }
+}
