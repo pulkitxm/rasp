@@ -78,7 +78,7 @@ fn annotation_regexp(cx: &Cx<'_>) -> Regexp {
         .map(|keyword| fancy_regex::escape(keyword).into_owned())
         .collect();
     let keywords = keywords.join("|");
-    Regexp::new(
+    Regexp::shared(
         &format!(r"^(# ?)(\b(?:{keywords})\b)(\s*:)?(\s+)?(\S+)?"),
         "i",
     )

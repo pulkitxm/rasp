@@ -90,7 +90,7 @@ impl ContextWording {
             prefixes: prefixes.map(|prefixes| {
                 prefixes
                     .iter()
-                    .map(|prefix| Regexp::new(&format!("^{prefix}\\b"), ""))
+                    .map(|prefix| Regexp::shared(&format!("^{prefix}\\b"), ""))
                     .collect()
             }),
         }

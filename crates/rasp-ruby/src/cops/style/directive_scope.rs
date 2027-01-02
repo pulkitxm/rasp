@@ -125,7 +125,7 @@ fn push_replacement(directive: &Directive<'_>) -> (&'static str, String) {
 
 fn with_next(comment: Comment<'_>, mode: &str) -> String {
     let text = comment.text();
-    let found = Regexp::new(&format!(r"\b{mode}\b"), "")
+    let found = Regexp::shared(&format!(r"\b{mode}\b"), "")
         .find(text)
         .map_or(text.len(), |found| found.end());
     let (before, after) = text.split_at(found);

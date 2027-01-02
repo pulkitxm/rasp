@@ -184,7 +184,7 @@ fn first_line_comment<'a>(cx: &Cx<'a>, node: Node<'a>) -> Option<&'a str> {
         r"#\s*rubocop\s*:\s*(disable|todo)\s*([^,],)*\s*(all|{})",
         cx.def.name
     );
-    (!Regexp::new(&pattern, "").is_match(comment)).then_some(comment)
+    (!Regexp::shared(&pattern, "").is_match(comment)).then_some(comment)
 }
 
 fn code_after(node: Node<'_>) -> &str {
