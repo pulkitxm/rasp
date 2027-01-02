@@ -9,7 +9,7 @@ No `rasp` on the `PATH`? Use `npx @pulkitxm/rasp`. When it does not know a comma
 
 ## When you edit files
 
-Run these, or give them paths in place of `--changed`:
+Run these, or name paths instead of `--changed`:
 
 ```sh
 rasp lint --fix --changed
@@ -42,10 +42,10 @@ rasp lint --changed
 rasp check --changed
 ```
 
-- Exit `0`: no errors. Warnings, such as a `debugger` you forgot, do not fail: read them, and fix those in lines you wrote.
+- Exit `0`: no errors. Warnings, such as a `debugger` you forgot, do not fail: read them, fix those in your lines.
 - Exit `1`: errors, or files to format. Fix them and run again.
 - Exit `2`: something was not checked, such as a file that does not parse. This is not a pass: repair the reason, or tell the user.
-- A `Skipped` or `warning` line names files that were not checked and why. When it names a command, such as `go mod download`, run it and lint again.
+- A `Skipped` or `warning` line names unchecked files and why. When it names a command, such as `go mod download`, run it and lint again.
 
 A rasp hook that ends with `+N more` has cut the list. Findings in code you did not touch: name them, do not fix them.
 
@@ -57,4 +57,4 @@ rasp ci
 
 It runs the project's CI here. When a task fails, fix the cause and repeat. `rasp tasks` lists other tasks, `rasp run` starts one.
 
-The `rasp` MCP server has the tools `check`, `lint` and `format`, which take `changed: true`, and `explain` and `ci`.
+The `rasp` MCP server has the tools `check`, `lint`, `format` (all take `changed: true`), `explain` and `ci`.
