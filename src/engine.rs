@@ -1327,6 +1327,18 @@ pub(crate) fn plain_below<'a>(root: &Path, path: &'a Path) -> Option<&'a str> {
     str::from_utf8(rest).ok().filter(|_| is_plain)
 }
 
+pub(crate) fn folder_and_name(path: &Path) -> Option<(&OsStr, &OsStr)> {
+    path.to_str()
+        .filter(|_| cfg!(unix))
+        .and_then(|text| text.rsplit_once('/'))
+        .filter(|(folder, name)| {
+            !matches!(*name, "" | "." | "..")
+                && !matches!(folder.as_bytes(), [] | [.., b'/'] | [.., b'/', b'.'])
+        })
+        .map(|(folder, name)| (OsStr::new(folder), OsStr::new(name)))
+        .or_else(|| Some((path.parent()?.as_os_str(), path.file_name()?)))
+}
+
 pub(crate) fn absolute(path: &Path) -> std::io::Result<Cow<'_, Path>> {
     let bytes = path.as_os_str().as_encoded_bytes();
     let is_plain = cfg!(unix)
@@ -1439,13 +1451,14 @@ fn is_read_by_its_name(name: &[u8]) -> bool {
                 | b"md"
                 | b"mdx"
                 | b"toml"
+                | b"yaml"
                 | b"yml"
                 | b"sh"
                 | b"sql"
                 | b"txt"
         )
     );
-    is_plain && more.is_none()
+    is_plain && more.is_none() && name != b"pnpm-lock.yaml"
 }
 
 fn name_skip_with_care(name: &str) -> Option<&'static str> {
@@ -3134,6 +3147,20 @@ mod tests {
             assert_eq!(found.as_os_str(), wanted.as_os_str(), "{path:?}");
         }
         assert!(super::absolute(Path::new("")).ok().is_none());
+    }
+
+    #[test]
+    fn a_path_is_split_like_the_standard_library_splits_it() {
+        for path in [
+            "", "/", "a", "/a", "a/b", "/a/b.rs", "a/b/", "a//b", "a/./b", "a/.", "a/..", "./a",
+            "../a", "/./a", "ü/ß",
+        ] {
+            let path = Path::new(path);
+            let wanted = path
+                .parent()
+                .and_then(|folder| Some((folder.as_os_str(), path.file_name()?)));
+            assert_eq!(super::folder_and_name(path), wanted, "{}", path.display());
+        }
     }
 
     #[test]

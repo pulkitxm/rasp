@@ -3,6 +3,7 @@ pub(crate) mod batches;
 mod build_blocks;
 mod build_options;
 mod build_scripts;
+mod by_name;
 pub(crate) mod cache_home;
 pub(crate) mod cfamily;
 mod checkstyle_compat;
@@ -1332,10 +1333,17 @@ pub(crate) fn programs_for(name: &str) -> &'static [&'static str] {
 }
 
 pub(crate) fn linter(path: &Path) -> Option<Linter> {
+    let name = by_name::name_of(path)?;
+    by_name::deciding_end(&name).map_or_else(
+        || linter_with_care(path, &name),
+        |end| by_name::linter(path, &name, end),
+    )
+}
+
+fn linter_with_care(path: &Path, name: &str) -> Option<Linter> {
     if actions::is_workflow(path) {
         return Some(Linter::Actionlint);
     }
-    let name = &*path.file_name()?.to_string_lossy();
     if docker::may_be_image(name) && docker::holds_image(path) {
         return Some(Linter::Hadolint);
     }
