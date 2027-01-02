@@ -815,3 +815,43 @@ fn an_anchor_is_looked_for_in_the_page_whatever_the_method() {
     assert_eq!(outcome("method = \"HEAD\"\n", server.at("/c")), "fine");
     assert_eq!(server.asked(), [("HEAD".to_owned(), "/c".to_owned())]);
 }
+
+#[test]
+fn an_accepted_timeout_is_asked_again_in_the_next_run() {
+    let server = Server::with(|_, _| {
+        std::thread::sleep(Duration::from_secs(3));
+        String::new()
+    });
+    let folder = tempfile::tempdir().unwrap();
+    let links = [server.at("/slow")];
+    let run = |more: &str| {
+        let settings = format!("{more}max_retries = 0\ntimeout = 1\n");
+        outcomes_in(folder.path(), &settings, &links)
+    };
+    assert_eq!(run("accept_timeouts = true\n"), ["fine"]);
+    assert_eq!(run(""), [TIMED_OUT]);
+}
+
+#[test]
+fn anchors_are_found_in_pages_of_every_charset() {
+    let server = Server::with(|_, _| {
+        page(
+            "200 OK",
+            "content-type: text/html; charset=iso-2022-jp\r\n",
+            "<p id=\"\u{1b}$B$\"\u{1b}(B\">x</p>",
+        )
+    });
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(folder.path().join("h.html"), b"<p id=\"gr\xfc\xdfe\">x</p>").unwrap();
+    let links = [
+        server.at("/#\u{3042}"),
+        server.at("/#\u{3044}"),
+        "h.html#gr\u{fc}\u{df}e".to_owned(),
+        "h.html#gr\u{fc}n".to_owned(),
+    ];
+    let gone = "Cannot find fragment";
+    assert_eq!(
+        outcomes_in(folder.path(), "", &links),
+        ["fine", gone, "fine", gone]
+    );
+}

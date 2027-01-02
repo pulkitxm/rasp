@@ -1,12 +1,14 @@
 use std::io::{self, ErrorKind};
 use std::time::Duration;
 
+use encoding_rs::Encoding;
 use jiff::Timestamp;
 use jiff::fmt::rfc2822;
 use ureq::http::{HeaderMap, HeaderName, HeaderValue, Method, Request, header};
 use ureq::{Agent, Body, Timeout};
 use url::Url;
 
+use crate::charset;
 use crate::extract::Kind;
 use crate::fragments::Targets;
 use crate::guard::PRIVATE;
@@ -128,6 +130,8 @@ pub(crate) fn send(agent: &Agent, ask: &Ask, request: Request<()>) -> Result<Rep
         .get(header::LOCATION)
         .and_then(|next| ask.url.join(&String::from_utf8_lossy(next.as_bytes())).ok());
     let kind = kind(&ask.url, headers).filter(|_| ask.reads);
+    let given = headers.get(header::CONTENT_TYPE);
+    let charset = given.and_then(|given| charset::of_type(given.to_str().ok()?));
     let code = answer.status().as_u16();
     let mut reply = Reply {
         code,
@@ -136,9 +140,10 @@ pub(crate) fn send(agent: &Agent, ask: &Ask, request: Request<()>) -> Result<Rep
         ..Reply::default()
     };
     if ask.token.is_some() {
-        reply.is_private = text(answer.body_mut())?.is_some_and(|text| is_private(&text));
+        reply.is_private = text(answer.body_mut(), None)?.is_some_and(|text| is_private(&text));
     } else if let Some(kind) = kind.filter(|_| answer.status().is_success()) {
-        reply.targets = text(answer.body_mut())?.and_then(|text| Targets::read(kind, &text, false));
+        reply.targets =
+            text(answer.body_mut(), charset)?.and_then(|text| Targets::read(kind, &text, false));
     }
     Ok(reply)
 }
@@ -148,9 +153,9 @@ fn is_private(answer: &str) -> bool {
     answer.is_ok_and(|answer| answer.get("private") == Some(&true.into()))
 }
 
-fn text(body: &mut Body) -> Result<Option<String>, Failure> {
+fn text(body: &mut Body, given: Option<&'static Encoding>) -> Result<Option<String>, Failure> {
     match body.with_config().limit(MOST_BYTES).read_to_vec() {
-        Ok(bytes) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
+        Ok(bytes) => Ok(Some(charset::text(&bytes, given))),
         Err(ureq::Error::BodyExceedsLimit(_)) => Ok(None),
         Err(error) => Err(failure(&error)),
     }
