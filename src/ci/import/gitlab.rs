@@ -700,7 +700,8 @@ impl Reader<'_> {
         }
         let (installs, step) = commands::split_installs(Step::plain(kept.join("\n")));
         let Some(step) = step.filter(|step| {
-            let is_empty = found.has_left_out(name) && commands::only_prepares(&step.run);
+            let is_empty =
+                found.has_left_out(name) && commands::step_only_prepares(self.root, step);
             !step.run.trim().is_empty() && !is_empty
         }) else {
             found.leave_out(

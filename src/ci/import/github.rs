@@ -743,7 +743,7 @@ impl Reader<'_> {
             }
         }
         self.without_powershell(shown, &mut built.steps);
-        let is_empty = |step: &Step| commands::only_prepares(&step.run);
+        let is_empty = |step: &Step| commands::step_only_prepares(self.root, step);
         if self.found.has_left_out(shown) && built.steps.iter().all(is_empty) {
             let installs = built.installs.iter().map(|install| install.command.clone());
             let steps = std::mem::take(&mut built.steps);
