@@ -313,11 +313,11 @@ parallel = 1
     let out = rasp(root, &["run", "stop"]);
     assert_eq!(out.status.code(), Some(1), "fails");
     let stdout = text(&out.stdout);
-    let skipped = stdout.lines().filter(|l| l.contains("skipped")).count();
     assert!(
-        skipped >= 2,
+        line_for(&stdout, "slow").ends_with("skipped after an earlier failure"),
         "fail fast skips the remaining tasks: {stdout}"
     );
+    assert!(stdout.contains("1 failed, 3 skipped"), "{stdout}");
     let out = rasp(root, &["run", "stop", "--no-fail-fast"]);
     assert!(
         line_for(&text(&out.stdout), "other").starts_with('✓'),
