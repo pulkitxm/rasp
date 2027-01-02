@@ -219,11 +219,11 @@ fn combined(first: Record, second: Record, because: Vec<String>) -> Record {
     let all = lighthouse::median(&samples);
     let mut median = first.result.median.clone();
     median.metrics = all.metrics;
-    median.scores.extend(
-        all.scores
-            .into_iter()
-            .filter(|(key, _)| key == "performance"),
-    );
+    for (key, score) in all.scores {
+        if key == "performance" || !median.scores.contains_key(&key) {
+            _ = median.scores.insert(key, score);
+        }
+    }
     let (mut one, two) = (first.result, second.result);
     let measured_again = MeasuredAgain {
         because,
@@ -667,6 +667,40 @@ mod tests {
                 .map(|finding| finding.key)
                 .collect()
         })
+    }
+
+    #[test]
+    fn a_score_that_was_missing_comes_from_the_second_measurement() {
+        let record = |scores: &[(&str, f64)], broken: &[&str]| {
+            let scores = scores
+                .iter()
+                .map(|(key, score)| ((*key).to_owned(), *score));
+            let measured = Measurement {
+                scores: scores.collect(),
+                ..Measurement::default()
+            };
+            let broken = broken
+                .iter()
+                .map(|key| ((*key).to_owned(), "it broke".to_owned()));
+            Record {
+                samples: vec![measured.clone()],
+                result: TargetResult {
+                    median: measured,
+                    unscored: broken.collect(),
+                    ..TargetResult::default()
+                },
+                ..Record::default()
+            }
+        };
+        let first = record(&[("performance", 0.5), ("seo", 0.9)], &["best-practices"]);
+        let second = record(
+            &[("performance", 0.7), ("seo", 0.8), ("best-practices", 1.0)],
+            &[],
+        );
+        let both = combined(first, second, Vec::new()).result;
+        assert_eq!(both.median.scores.get("best-practices"), Some(&1.0));
+        assert_eq!(both.median.scores.get("seo"), Some(&0.9));
+        assert!(both.unscored.is_empty(), "{:?}", both.unscored);
     }
 
     #[test]
