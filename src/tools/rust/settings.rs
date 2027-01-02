@@ -56,6 +56,15 @@ pub(super) fn target(configs: &[Config]) -> Option<String> {
         .filter(|target| !target.is_empty() && target != "host-tuple")
 }
 
+pub(super) fn denies_warnings(configs: &[Config]) -> bool {
+    let set = std::env::var("CARGO_BUILD_WARNINGS").ok().or_else(|| {
+        let mut own = configs.iter().map(|config| &config.table);
+        let set = own.find_map(|table| table.get("build")?.get("warnings")?.as_str());
+        set.map(str::to_owned)
+    });
+    set.is_some_and(|level| level == "deny")
+}
+
 fn of_clippy(root: &Path, package: &Path) -> Option<PathBuf> {
     let chosen = std::env::var_os("CLIPPY_CONF_DIR").map(PathBuf::from);
     let start = chosen.map_or_else(|| package.to_path_buf(), |dir| root.join(dir));

@@ -301,6 +301,11 @@ fn a_task_in_a_folder_runs_again_when_a_config_above_it_changes() {
             "pyrightconfig.json",
             "tsconfig.base.json",
             "gradle.properties",
+            "conftest.py",
+            "api/pytest.ini",
+            "jest.config.js",
+            ".nvmrc",
+            "go.mod",
         ] {
             for text in ["{}", "{ }"] {
                 write(root, name, text);
@@ -1094,6 +1099,12 @@ fn a_type_checker_counts_with_its_version_and_its_settings_at_home() {
         ("true mypy .", "mypy", ".config/mypy/config"),
         ("true ./gradlew check", "java", ".gradle/gradle.properties"),
         ("true mvn compile", "mvn", ".m2/settings.xml"),
+        ("true make check", "cargo", ".cargo/config.toml"),
+        ("true cargo check", "cargo", "cargo/config.toml"),
+        ("true go test", "go", ".config/go/env"),
+        ("true go test", "go", "go-settings"),
+        ("true ruff check", "ruff", ".config/ruff/ruff.toml"),
+        ("true ruff check", "ruff", "settings/ruff/pyproject.toml"),
     ] {
         let dir = repo();
         let root = dir.path();
@@ -1110,9 +1121,15 @@ fn a_type_checker_counts_with_its_version_and_its_settings_at_home() {
             &format!("[tasks.types]\nrun = \"{run}\"\ninputs = [\"Makefile\"]\n"),
         );
         let path = with_first_on_path(&home.path().join("bin"));
+        let (variable, folder) = match changed.split('/').next() {
+            Some("cargo") => ("CARGO_HOME", home.path().join("cargo")),
+            Some("go-settings") => ("GOENV", home.path().join("go-settings")),
+            _ => ("XDG_CONFIG_HOME", home.path().join("settings")),
+        };
         let env = [
             ("PATH", path.as_str()),
             ("HOME", home.path().to_str().unwrap()),
+            (variable, folder.to_str().unwrap()),
         ];
         let with = || run_env(root, &["run", "types"], &env);
         assert!(!is_cached(&with(), "types"), "{run} {changed}");
@@ -1640,6 +1657,31 @@ fn a_task_that_starts_node_runs_again_when_other_packages_are_installed() {
 }
 
 #[test]
+fn a_command_that_goes_into_a_folder_runs_again_when_packages_are_installed_there() {
+    for run in [
+        "cd web && node types.js",
+        "node --prefix web types.js",
+        "node --cwd=./web types.js",
+        "(cd 'web'; node types.js)",
+    ] {
+        let config = format!("[tasks.types]\nrun = \"{run}\"\ncache = true\n");
+        let (dir, cached) = with_node(&config);
+        let (lock, locked, state, installed) = INSTALLED[0];
+        let set = |path: &str, text: &str, version: &str| {
+            let text = text.replace("VERSION", version);
+            write(dir.path(), &format!("web/{path}"), &text);
+        };
+        set(lock, locked, "2.0.0");
+        set(state, installed, "1.0.0");
+        assert!(!cached("types"), "{run}");
+        assert!(cached("types"), "{run}");
+        set(state, installed, "2.0.0");
+        assert!(!cached("types"), "{run}: installed after a run");
+        assert!(cached("types"), "{run}");
+    }
+}
+
+#[test]
 fn a_task_without_a_lockfile_runs_again_when_other_packages_are_installed() {
     let (dir, cached) = with_node("[tasks.types]\nrun = \"node types.js\"\ncache = true\n");
     let (_, _, state, installed) = INSTALLED[0];
@@ -2140,4 +2182,198 @@ fn an_environment_that_only_the_settings_of_a_type_checker_name_counts() {
             }
         }
     }
+}
+
+#[test]
+fn inputs_that_git_ignores_count_when_the_pattern_finds_no_other_file() {
+    for input in ["dist/**", "dist/*.js", "./dist/**/*.js", ".env.*"] {
+        let dir = repo();
+        let root = dir.path();
+        write(root, ".gitignore", "dist\n.env.*\n");
+        write(
+            root,
+            "rasp.toml",
+            &format!("[tasks.show]\nrun = \"git --version\"\ninputs = [\"{input}\"]\n"),
+        );
+        write(root, "dist/a.js", "one");
+        write(root, ".env.local", "one");
+        runs_again(root, "show", || {
+            write(root, "dist/a.js", "two");
+            write(root, ".env.local", "two");
+        });
+    }
+}
+
+#[test]
+fn a_task_whose_inputs_match_no_file_says_so_every_time() {
+    for (input, matches) in [
+        ("\"scr/**\"", false),
+        ("\"!docs/**\"", false),
+        ("\"scr/**\", \"src/**\"", true),
+    ] {
+        let dir = repo();
+        let root = dir.path();
+        write(
+            root,
+            "rasp.toml",
+            &format!("[tasks.show]\nrun = \"git --version\"\ninputs = [{input}]\n"),
+        );
+        write(root, "src/a", "one");
+        for _ in 0..2 {
+            let said = run(root, &["run", "show"]);
+            let why = "no file matches the `inputs` of show,";
+            assert_eq!(said.contains(why), !matches, "{input}: {said}");
+        }
+    }
+}
+
+#[test]
+fn a_package_without_the_files_of_a_task_is_not_named_when_another_has_them() {
+    let config =
+        "[tasks.show]\nrun = \"git --version\"\nworkspaces = true\ninputs = [\"only/**\"]\n";
+    let dir = workspace(config);
+    let root = dir.path();
+    let nowhere = run(root, &["run", "show"]);
+    let why = "no file matches the `inputs` of show#ui";
+    assert!(nowhere.contains(why), "{nowhere}");
+    write(root, "packages/ui/only/a", "one");
+    let said = run(root, &["run", "show"]);
+    assert!(!said.contains("no file matches"), "{said}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_program_or_a_setting_that_the_command_names_by_its_path_counts() {
+    for (run_line, file) in [
+        ("./bin/tool", "app/bin/tool"),
+        ("../tools/tool a", "tools/tool"),
+        ("true --env-file=.env", "app/.env"),
+        ("true -c ../shared/rules.toml", "shared/rules.toml"),
+    ] {
+        let dir = repo();
+        let root = dir.path();
+        write(root, ".gitignore", "bin\n.env\n");
+        write(root, "app/a", "one");
+        for folder in ["app/bin", "tools"] {
+            program(&root.join(folder), "tool", "#!/bin/sh\necho one\n");
+        }
+        write(root, "app/.env", "A=1\n");
+        write(root, "shared/rules.toml", "a = 1\n");
+        write(
+            root,
+            "rasp.toml",
+            &format!("[tasks.show]\nrun = \"{run_line}\"\ncwd = \"app\"\ncache = true\n"),
+        );
+        runs_again(root, "show", || {
+            let text = std::fs::read_to_string(root.join(file)).unwrap();
+            std::fs::write(root.join(file), text + "# two\n").unwrap();
+        });
+    }
+}
+
+#[test]
+fn a_variable_of_a_ci_that_begins_like_one_of_git_counts() {
+    let dir = repo();
+    let root = dir.path();
+    write(root, "a.js", "const { GIT_COMMIT } = process.env;\n");
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.show]\nrun = \"git --version\"\ncache = true\n",
+    );
+    let with = |commit: &str| {
+        let env = [("GIT_COMMIT", commit), ("GIT_EDITOR", commit)];
+        is_cached(&run_env(root, &["run", "show"], &env), "show")
+    };
+    assert!(!with("one"));
+    assert!(with("one"));
+    assert!(!with("two"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_task_runs_again_when_settings_that_its_settings_name_elsewhere_change() {
+    for (settings, text, shared) in [
+        (
+            "app/ruff.toml",
+            "extend = \"../common/ruff.toml\"\n",
+            "common/ruff.toml",
+        ),
+        (
+            "app/package.json",
+            "{ \"prettier\": \"../common/style.json\" }\n",
+            "common/style.json",
+        ),
+        (
+            "app/eslint.config.js",
+            "import rules from \"@tea/rules\";\nexport default rules;\n",
+            "packages/rules/index.js",
+        ),
+        (
+            "jest.config.js",
+            "module.exports = require(\"./common/jest.js\");\n",
+            "common/jest.js",
+        ),
+    ] {
+        let dir = repo();
+        let root = dir.path();
+        write(root, ".gitignore", "node_modules\n.cache-of-a-tool\n");
+        write(root, settings, text);
+        write(root, "app/a.py", "a = 1\n");
+        write(
+            root,
+            "packages/rules/package.json",
+            "{ \"name\": \"@tea/rules\", \"main\": \"index.js\" }\n",
+        );
+        write(root, "packages/rules/index.js", "export default [];\n");
+        write(root, shared, "{}\n");
+        write(root, "common/other.json", "{}\n");
+        std::fs::create_dir_all(root.join("node_modules/@tea")).unwrap();
+        std::os::unix::fs::symlink("../../packages/rules", root.join("node_modules/@tea/rules"))
+            .unwrap();
+        write(
+            root,
+            "rasp.toml",
+            "[tasks.show]\nrun = \"git --version\"\ncwd = \"app\"\ncache = true\n",
+        );
+        runs_again(root, "show", || write(root, shared, "{ }\n"));
+        write(root, "common/other.json", "{ }\n");
+        let said = run(root, &["run", "show"]);
+        assert!(is_cached(&said, "show"), "{settings}: {said}");
+    }
+}
+
+#[test]
+fn a_command_that_asks_git_runs_again_when_the_answer_changes() {
+    let dir = repo();
+    let root = dir.path();
+    write(root, "src/a.txt", "a\n");
+    write(root, "docs/b.txt", "b\n");
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.version]\nrun = \"git describe --always --tags\"\ninputs = [\"src/**\"]\n\n[tasks.clean]\nrun = \"git -C . diff --stat\"\ninputs = [\"src/**\"]\n\n[tasks.top]\nrun = \"git rev-parse --show-toplevel\"\ninputs = [\"src/**\"]\n",
+    );
+    let commit = |args: &[&str]| {
+        let name = ["-c", "user.name=a", "-c", "user.email=a@example.com"];
+        let done = Command::new("git")
+            .args(name)
+            .args(args)
+            .current_dir(root)
+            .status();
+        assert!(done.unwrap().success(), "{args:?}");
+    };
+    commit(&["add", "-A"]);
+    commit(&["commit", "-qm", "one"]);
+    runs_again(root, "version", || commit(&["tag", "v1"]));
+    write(root, "docs/b.txt", "bb\n");
+    assert!(is_cached(&run(root, &["run", "version"]), "version"));
+    commit(&["add", "-A"]);
+    runs_again(root, "clean", || commit(&["commit", "-qm", "two"]));
+    assert!(!is_cached(&run(root, &["run", "version"]), "version"));
+    commit(&["tag", "v2"]);
+    runs_again(root, "clean", || write(root, "docs/b.txt", "b\n"));
+    assert!(!is_cached(&run(root, &["run", "top"]), "top"));
+    commit(&["commit", "-qam", "three"]);
+    assert!(is_cached(&run(root, &["run", "top"]), "top"));
 }

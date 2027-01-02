@@ -455,6 +455,32 @@ impl Watched {
         Some(watched)
     }
 
+    fn with_embedded(mut self, root: &Path) -> Option<Self> {
+        let mut embedded = Vec::new();
+        for dep in self.deps.iter().filter(|dep| dep.starts_with(root)) {
+            let bytes = rasp_write::read(dep).ok()?;
+            if memchr::memmem::find(&bytes, b"embed").is_none() {
+                continue;
+            }
+            let text = String::from_utf8_lossy(&bytes);
+            for line in text.lines() {
+                let Some(rest) = line.trim_start().strip_prefix('#') else {
+                    continue;
+                };
+                if rest.contains("__has_embed") {
+                    return None;
+                }
+                if let Some(rest) = rest.trim_start().strip_prefix("embed") {
+                    let name = rest.trim_start().strip_prefix('"')?.split('"').next()?;
+                    let file = dep.parent()?.join(name);
+                    embedded.push(file.is_file().then_some(file)?);
+                }
+            }
+        }
+        self.deps.extend(embedded);
+        Some(self)
+    }
+
     fn held(&self, later: &mut Later) -> bool {
         self.deps.iter().all(|dep| later.held(dep))
             && self.run_in.iter().all(|folder| later.held(folder))
@@ -1871,7 +1897,8 @@ impl Tidy<'_> {
                         folders,
                         &found,
                         self.given.includes_headers(),
-                    )
+                    )?
+                    .with_embedded(self.root)
                 })
                 .flatten(),
             files,

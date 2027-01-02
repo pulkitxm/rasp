@@ -244,6 +244,14 @@ impl Findings {
         }
     }
 
+    pub(super) fn has_any_of_lint(&self, file: &str) -> bool {
+        let mut of_lint = self
+            .by_file
+            .iter()
+            .filter(|(source, _)| source.engine == Engine::Lint);
+        of_lint.any(|(_, files)| files.contains_key(file))
+    }
+
     pub(super) fn has_any_in(&self, file: &str) -> bool {
         self.by_file.values().any(|files| files.contains_key(file))
     }

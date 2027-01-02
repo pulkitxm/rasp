@@ -509,6 +509,47 @@ fn findings_in_a_crate_that_stops_compiling_are_not_called_fixed() {
 }
 
 #[test]
+fn a_finding_in_the_settings_of_a_linter_goes_when_they_are_repaired() {
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        ),
+        ("src/lib.rs", "pub fn one() {}\n"),
+        ("clippy.toml", "too-many-lines-threshold = 50\n"),
+    ]);
+    let mut watch = project.watch(&["--only", "lint"]);
+    assert!(watch.whole_project().has(" 0 remaining"));
+    project.write("clippy.toml", "tea = 1\n");
+    let broken = watch.until(|summary| summary.has(" 1 remaining"));
+    assert!(broken.names("clippy.toml"), "{broken:?}");
+    project.write("clippy.toml", "too-many-lines-threshold = 60\n");
+    drop(watch.until(|summary| summary.has(" 0 remaining")));
+}
+
+#[test]
+fn a_file_that_the_source_of_a_crate_includes_lints_the_crate_again() {
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        ),
+        (
+            "src/lib.rs",
+            "pub const SIZE: u8 = include!(\"size.in\");\n",
+        ),
+        ("src/size.in", "1\n"),
+    ]);
+    let mut watch = project.watch(&["--only", "lint"]);
+    assert!(watch.whole_project().has(" 0 remaining"));
+    project.write("src/size.in", "\"1\"\n");
+    let broken = watch.until(|summary| summary.has(" 1 remaining"));
+    assert!(broken.names("E0308"), "{broken:?}");
+    project.write("src/size.in", "2\n");
+    drop(watch.until(|summary| summary.has(" 0 remaining")));
+}
+
+#[test]
 fn an_ignored_lockfile_is_not_checked_with_its_manifest() {
     let project = Project::new(&[
         (".gitignore", "yarn.lock\n"),

@@ -249,6 +249,49 @@ fn moving_from_biome_reads_types_when_the_package_for_it_is_there() {
     assert_eq!(code, 0, "{out}");
 }
 
+#[cfg(unix)]
+#[test]
+fn moving_from_eslint_keeps_no_rule_that_reads_types_and_never_runs() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let typed = "\"@typescript-eslint/no-floating-promises\": \"error\"";
+    let eslint = format!(
+        "{{ \"root\": true, \"rules\": {{ {typed} }}, \"overrides\": [{{ \"files\": [\"b.ts\"], \"rules\": {{ {typed} }} }}] }}\n"
+    );
+    let tool = "node_modules/.bin/tsgolint";
+    for has_the_tool in [false, true] {
+        let repo = Repo::new(&[
+            (".eslintrc.json", &eslint),
+            (".gitignore", "node_modules\n"),
+            ("a.ts", "export const a = 1;\n"),
+        ]);
+        if has_the_tool {
+            let tool = repo.root.join(tool);
+            std::fs::create_dir_all(tool.parent().unwrap()).unwrap();
+            std::fs::write(&tool, "#!/bin/sh\ncat > /dev/null\n").unwrap();
+            let rights = std::fs::Permissions::from_mode(0o755);
+            std::fs::set_permissions(&tool, rights).unwrap();
+        }
+        let (code, out) = repo.run(&["config", "migrate", "--remove-sources"]);
+        assert_eq!(code, 0, "{out}");
+        let needed = "it reads types: add `oxlint-tsgolint` to the devDependencies";
+        assert_eq!(
+            out.matches(needed).count(),
+            if has_the_tool { 0 } else { 2 },
+            "{out}"
+        );
+        assert_eq!(
+            repo.root.join(".eslintrc.json").exists(),
+            !has_the_tool,
+            "{out}"
+        );
+        let moved: toml::Table = toml::from_str(&repo.read("rasp.toml")).unwrap();
+        let moved = moved.get("lint").and_then(|lint| lint.get("javascript"));
+        let type_aware = moved.and_then(|javascript| javascript.get("type_aware"));
+        let type_aware = type_aware.and_then(toml::Value::as_bool);
+        assert_eq!(type_aware, has_the_tool.then_some(true), "{out}");
+    }
+}
+
 #[test]
 fn every_type_that_a_browser_runs_is_read() {
     let config = config(ON, "no-debugger = \"error\"\n");

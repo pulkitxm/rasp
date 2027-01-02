@@ -638,6 +638,10 @@ impl Search<'_> {
                 }
             }
         }
+        for (at, language) in whole.iter().enumerate() {
+            let found = self.units_that_read(*language, delta).into_iter();
+            units.extend(found.map(|unit| (unit, at)));
+        }
         self.follow_manifests(&mut units, &whole);
         for (folder, at) in units {
             if let Some(wanted) = whole.get(at) {
@@ -653,6 +657,38 @@ impl Search<'_> {
         if !scripts.is_empty() && self.looks_across_files() {
             self.follow_scripts(&scripts);
         }
+    }
+
+    fn units_that_read(&self, reader: Language, delta: &Delta) -> Vec<PathBuf> {
+        let is_assembly = |path: &Path| extension_in(path, &["s", "S"]);
+        let mut found = Vec::new();
+        if !matches!(reader, Language::Other(Linter::Govet | Linter::Clippy)) {
+            return found;
+        }
+        for path in delta.every() {
+            if language(path) == Some(reader) {
+                continue;
+            }
+            let folder = unit(self.root, reader, path);
+            let own = self
+                .languages
+                .iter()
+                .filter(|(_, language)| *language == reader);
+            let own = own.filter(|(file, _)| file.starts_with(&folder));
+            let own: Vec<&PathBuf> = own.map(|(file, _)| *file).collect();
+            let reads = match reader {
+                Language::Other(Linter::Govet) => !own.is_empty() && is_assembly(path),
+                Language::Other(Linter::Clippy) => {
+                    let name = path.file_name().unwrap_or_default().to_string_lossy();
+                    !mentioning(&own, &[format!("{name}\"")]).is_empty()
+                }
+                _ => false,
+            };
+            if reads {
+                found.push(folder);
+            }
+        }
+        found
     }
 
     #[cfg(feature = "sql")]
@@ -992,6 +1028,26 @@ mod tests {
         for name in [".npmrc", "pnpm-workspace.yaml"] {
             assert_eq!(project.lint(&[name], &[]), ["web/package.json"], "{name}");
         }
+    }
+
+    #[test]
+    fn a_file_that_the_compiler_reads_lints_its_crate_or_module() {
+        let project = project(&[
+            ("go/go.mod", "module a\n"),
+            ("go/a.go", "package a\n"),
+            ("go/a_amd64.s", ""),
+            ("rust/Cargo.toml", "[package]\n"),
+            (
+                "rust/src/lib.rs",
+                "const A: &str = include_str!(\"a.txt\");\n",
+            ),
+            ("rust/src/a.txt", ""),
+            ("rust/src/b.txt", ""),
+        ]);
+        assert_eq!(project.lint(&["go/a_amd64.s"], &[]), ["go/a.go"]);
+        let linted = project.lint(&["rust/src/a.txt"], &[]);
+        assert!(linted.contains(&"rust/src/lib.rs".to_owned()), "{linted:?}");
+        assert_eq!(project.lint(&["rust/src/b.txt"], &[]), [""; 0]);
     }
 
     #[test]

@@ -2931,7 +2931,11 @@ fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
         tools::ruby::note_skipped_links(&setup.root, &targets, &checked, &setup.tree)?;
     }
     let compared = compared(setup, &files)?;
+    let beside = beside_what_is_gone(setup, &files)?;
     if files.is_empty() && compared.is_none() {
+        if beside.is_some() {
+            return Ok(beside);
+        }
         for warning in tools::ruby::take_notes() {
             crash::say_once(&format!("warning: {}", crate::style::visible(&warning)));
         }
@@ -2944,6 +2948,50 @@ fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
         compared: compared.as_ref(),
     };
     let (outcome, failures, warnings) = tools::lint(&setup.root, &setup.tree, &files, options)?;
+    let mut external = External {
+        outcome,
+        failures,
+        warnings,
+    };
+    if let Some(beside) = beside {
+        external.join(beside);
+    }
+    Ok(Some(external))
+}
+
+fn beside_what_is_gone(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
+    let extras = &setup.extras;
+    let base = extras.changed.as_deref();
+    if setup.stdin || !extras.staged && base.is_none() {
+        return Ok(None);
+    }
+    let top = real_toplevel(&setup.root)?;
+    let targets: Vec<PathBuf> = lint_targets(setup)
+        .into_iter()
+        .map(|target| hooks::git::real(&target))
+        .collect();
+    let mut files: Vec<PathBuf> = crate::gone::files_beside(&top, (extras.staged, base), files)?
+        .into_iter()
+        .filter(|file| targets.iter().any(|target| file.starts_with(target)))
+        .collect();
+    files.retain(|file| {
+        let home = file.parent().map(|folder| setup.tree.home(folder));
+        home.is_some_and(|home| home.is_ok_and(|home| !home.excludes(file)))
+    });
+    if files.is_empty() {
+        return Ok(None);
+    }
+    let options = tools::LintOptions {
+        fix: false,
+        diff: false,
+        online: extras.online,
+        compared: None,
+    };
+    let (mut outcome, failures, warnings) = tools::lint(&setup.root, &setup.tree, &files, options)?;
+    outcome
+        .diagnostics
+        .retain(|found| tools::stops_the_build(&found.rule) || &*found.rule == "cargo/lockfile");
+    outcome.skipped.clear();
     Ok(Some(External {
         outcome,
         failures,
@@ -2952,6 +3000,20 @@ fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
 }
 
 impl External {
+    fn join(&mut self, other: Self) {
+        let (own, others) = (&mut self.outcome, other.outcome);
+        let is_new = |found: &Diagnostic| !own.diagnostics.contains(found);
+        let found: Vec<_> = others.diagnostics.into_iter().filter(is_new).collect();
+        own.diagnostics.extend(found);
+        own.files_checked += others.files_checked;
+        own.files_failed += others.files_failed;
+        own.duration += others.duration;
+        own.notes.extend(others.notes);
+        own.failed.extend(others.failed);
+        self.failures.extend(other.failures);
+        self.warnings.extend(other.warnings);
+    }
+
     fn ending(&self, setup: &Setup, format: Format) -> Result<(u8, Option<String>)> {
         let outcome = &self.outcome;
         let incomplete = (!outcome.failed.is_empty()

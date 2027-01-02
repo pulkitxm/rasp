@@ -502,6 +502,14 @@ pub(crate) fn page_of_rule(plugin: &str, rule: &str) -> String {
     oxc_linter::page_of_rule(plugin, rule)
 }
 
+pub(crate) fn reads_types(name: &str) -> bool {
+    let canonical = oxc_linter::normalize_rule_name(name);
+    oxc_linter::rules::RULES.iter().any(|rule| {
+        let full = format!("{}/{}", rule.plugin_name(), rule.name());
+        rule.is_tsgolint_rule() && oxc_linter::normalize_rule_name(&full) == canonical
+    })
+}
+
 pub(crate) fn rule(name: &str) -> Option<(String, Option<&'static str>)> {
     let canonical = oxc_linter::normalize_rule_name(name);
     let found = oxc_linter::rules::RULES.iter().find(|rule| {

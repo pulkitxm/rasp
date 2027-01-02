@@ -164,6 +164,10 @@ pub(crate) fn untracked(top: &Path) -> Result<Untracked> {
     })
 }
 
+pub(crate) fn kept(top: &Path) -> Result<Vec<PathBuf>> {
+    files(top, &["ls-files", "-z"])
+}
+
 fn files(top: &Path, args: &[&str]) -> Result<Vec<PathBuf>> {
     let found = git::look(top, args)?.stdout;
     Ok(items(&found).iter().map(|name| top.join(name)).collect())

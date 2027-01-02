@@ -58,7 +58,7 @@ const guide: CommandGuide = {
             "`settings` for `react`, `jsx-a11y`, `next`, `jsdoc` and `vitest`, the plugins oxlint reads settings for.",
           ],
         },
-        "`eslint:recommended` is written out as the rules it turns on that oxlint has, without `no-undef`, whose version in oxlint is not finished, and `prettier` is left out because `rasp fmt` takes its place. Rules oxlint does not implement, options it cannot read, plugins it has no version of, and other shared configs in `extends` are named as not imported.",
+        "`eslint:recommended` is written out as the rules it turns on that oxlint has, without `no-undef`, whose version in oxlint is not finished, and `prettier` is left out because `rasp fmt` takes its place. Rules oxlint does not implement, options it cannot read, plugins it has no version of, and other shared configs in `extends` are named as not imported. A rule that reads types, such as `@typescript-eslint/no-floating-promises`, comes with `type_aware = true` when `oxlint-tsgolint` is installed, and is named as not imported when it is not.",
         "An `eslint.config.*` file is JavaScript, which only Node can evaluate. When `npx` is on your `PATH`, rasp runs `npx @oxlint/migrate`, pinned to the oxlint version rasp bundles, with `--js-plugins=false --details`, and writes what it produces. Without Node it prints that exact command. A `.eslintrc.js` or `.eslintrc.cjs` file is named with the command that turns it into a flat config first.",
         "rasp formats what it writes with the options of your Prettier config. When that config is JavaScript or TypeScript that computes its options, Node evaluates it too, so it runs code of the project just as an `eslint.config.*` file does.",
         { h3: "Biome" },

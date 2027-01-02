@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
@@ -96,13 +97,33 @@ pub(super) fn is_config(name: &str) -> bool {
 }
 
 #[derive(Default)]
+struct Types {
+    can_be_read: bool,
+    readers: BTreeSet<String>,
+}
+
+#[derive(Default)]
 struct Converted {
+    types: Types,
     plugins: Vec<&'static str>,
     recommended: Map<String, Json>,
     config: Map<String, Json>,
 }
 
 impl Converted {
+    fn turn_types_on(&mut self) -> Option<String> {
+        if self.types.readers.is_empty() {
+            return None;
+        }
+        let options = serde_json::json!({ "typeAware": true });
+        drop(self.config.insert("options".to_owned(), options));
+        let readers: Vec<&str> = self.types.readers.iter().map(String::as_str).collect();
+        Some(format!(
+            "`typeAware` for {}, which read the types of the whole project, so every `rasp lint` takes longer",
+            readers.join(", ")
+        ))
+    }
+
     fn plugin(&mut self, plugin: &'static str) {
         if !DEFAULT_PLUGINS.contains(&plugin) && !self.plugins.contains(&plugin) {
             self.plugins.push(plugin);
@@ -208,6 +229,7 @@ fn rules(
     scope: &str,
     source: &mut Source,
     plugins: &mut Vec<&'static str>,
+    types: &mut Types,
 ) -> (Map<String, Json>, Vec<String>) {
     let mut converted = Map::new();
     let mut imported = Vec::new();
@@ -228,7 +250,20 @@ fn rules(
                     "one rule stands for it and its typescript twin, which decides",
                 );
             }
+            Some((canonical, _))
+                if level != "off"
+                    && crate::oxlint::reads_types(&canonical)
+                    && !types.can_be_read =>
+            {
+                source.lost(
+                    what,
+                    "it reads types: add `oxlint-tsgolint` to the devDependencies, install it and run `rasp config migrate` again",
+                );
+            }
             Some((canonical, plugin)) => {
+                if level != "off" && crate::oxlint::reads_types(&canonical) {
+                    _ = types.readers.insert(canonical.clone());
+                }
                 if let Some(plugin) = plugin
                     && !DEFAULT_PLUGINS.contains(&plugin)
                     && !plugins.contains(&plugin)
@@ -520,6 +555,7 @@ fn override_entry(
                     &scope,
                     source,
                     &mut plugins,
+                    &mut out.types,
                 );
                 for plugin in plugins {
                     out.plugin(plugin);
@@ -559,8 +595,9 @@ fn has_own_scope(config: &Map<String, Json>) -> bool {
     is_on("node") || is_on("commonjs") || source_type.is_some_and(|kind| kind == "module")
 }
 
-fn convert(config: &Map<String, Json>, source: &mut Source) -> Converted {
+fn convert(config: &Map<String, Json>, can_read_types: bool, source: &mut Source) -> Converted {
     let mut out = Converted::default();
+    out.types.can_be_read = can_read_types;
     let mut imported = Vec::new();
     for (key, value) in config {
         match key.as_str() {
@@ -571,6 +608,7 @@ fn convert(config: &Map<String, Json>, source: &mut Source) -> Converted {
                     "",
                     source,
                     &mut plugins,
+                    &mut out.types,
                 );
                 for plugin in plugins {
                     out.plugin(plugin);
@@ -666,6 +704,7 @@ fn convert(config: &Map<String, Json>, source: &mut Source) -> Converted {
     {
         *rule = serde_json::json!([rule, { "builtinGlobals": false }]);
     }
+    imported.extend(out.turn_types_on());
     if !out.plugins.is_empty() {
         imported.push(format!("plugins {}", out.plugins.join(", ")));
     }
@@ -976,7 +1015,8 @@ pub(crate) fn import(files: &mut Files, sources: &mut Vec<Source>) -> Result<()>
             "write its patterns into ignorePatterns first",
         );
     }
-    let converted = convert(&config, &mut source);
+    let can_read_types = crate::oxlint::can_read_types(&files.top);
+    let converted = convert(&config, can_read_types, &mut source);
     let mut target = existing_target(files)?;
     merge(&mut target, converted, &mut source);
     let value = Json::Object(target);
@@ -1023,7 +1063,7 @@ mod tests {
             "ignorePatterns": "dist/"
         });
         let mut source = Source::new(".eslintrc.json", ".oxlintrc.json");
-        let converted = convert(config.as_object().unwrap(), &mut source);
+        let converted = convert(config.as_object().unwrap(), false, &mut source);
         assert_eq!(converted.plugins, ["react"]);
         let rules = converted.config["rules"].as_object().unwrap();
         assert_eq!(rules.len(), 57, "{rules:?}");

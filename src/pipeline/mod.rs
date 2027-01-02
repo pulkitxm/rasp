@@ -755,7 +755,9 @@ fn usable_key(
             .is_some_and(Node::follows_affected);
     if is_limited {
         let whole = node_key(Keyring { base: None, ..ring }, index, keys, hashes)?;
-        if whole.as_ref().is_some_and(|key| cache.load(key).is_some()) {
+        let node = ring.graph.nodes.get(index);
+        let has_passed = |key: &String| node.and_then(|node| cache.load_for(node, key)).is_some();
+        if whole.as_ref().is_some_and(has_passed) {
             return Ok(whole);
         }
     }
@@ -834,7 +836,7 @@ fn planned(graph: &Graph, keys: &Keys, cache: &Cache, index: usize) -> &'static 
                 if node.spec.setup {
                     setup::is_current(cache, node, &key)
                 } else {
-                    cache.load(&key).is_some()
+                    cache.load_for(node, &key).is_some()
                 }
             }) =>
         {
@@ -1096,6 +1098,7 @@ struct Scheduler<'a> {
     witness: Witness,
     scenes: BTreeMap<usize, Vec<(Arc<Hashed>, Scene)>>,
     made: BTreeMap<usize, Vec<PathBuf>>,
+    before: BTreeMap<usize, cache::Before>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1329,6 +1332,18 @@ impl Scheduler<'_> {
         Ok(reads)
     }
 
+    fn finds_no_input(&mut self, node: &Node) -> Result<bool> {
+        let nodes = self.graph.nodes.iter();
+        for same in nodes.filter(|other| other.task == node.task) {
+            if let Some(wanted) = Hashed::of(same)
+                && !self.hashes.of(wanted, false)?.finds_nothing
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     fn note_outputs(&mut self, index: usize, node: &Node, record: &Record) {
         let outputs = record.outputs.iter().chain(record.links.keys());
         let outputs = outputs.map(|path| node.dir.join(path));
@@ -1436,7 +1451,7 @@ impl Scheduler<'_> {
         if self.force {
             return Ok(None);
         }
-        let Some(mut record) = self.cache.load(key) else {
+        let Some(mut record) = self.cache.load_for(node, key) else {
             return Ok(None);
         };
         loop {
@@ -1448,7 +1463,7 @@ impl Scheduler<'_> {
                 }
                 Err(error) => {
                     self.hashes.clear();
-                    if let Some(newer) = self.cache.load(key)
+                    if let Some(newer) = self.cache.load_for(node, key)
                         && newer.folder != record.folder
                     {
                         record = newer;
@@ -1560,6 +1575,15 @@ impl Scheduler<'_> {
                 None
             };
             self.remember(index, key.clone());
+            if key.is_some() && node.spec.inputs.is_some() && self.finds_no_input(node)? {
+                self.warn(
+                    out,
+                    &format!(
+                        "no file matches the `inputs` of {}, so no change of a file runs it again",
+                        node.id
+                    ),
+                )?;
+            }
             if !node.spec.outputs.is_empty() {
                 self.files = Files::Changed;
             }
@@ -1585,6 +1609,9 @@ impl Scheduler<'_> {
             self.warn(out, &format!("{} is not cached: {why}", node.id))?;
         }
         self.watch(index, node)?;
+        if self.keys.get(index).is_some_and(Option::is_some) {
+            drop(self.before.insert(index, cache::files_among_outputs(node)?));
+        }
         self.running += 1;
         self.files = Files::Changed;
         Ok(Next::Start)
@@ -1663,13 +1690,15 @@ impl Scheduler<'_> {
                 outputs: Vec::new(),
                 links: BTreeMap::new(),
                 empty_folders: Vec::new(),
+                not_written: BTreeMap::new(),
                 skipped: finished.skipped,
                 folder: None,
             };
             let stored = if node.spec.setup {
                 setup::remember(&self.cache, node, &record.key)
             } else {
-                self.cache.store(node, &mut record)
+                let before = self.before.remove(&message.index).unwrap_or_default();
+                self.cache.store(node, &mut record, &before)
             };
             self.note_outputs(message.index, node, &record);
             if let Err(error) = stored {
@@ -1940,6 +1969,7 @@ pub(crate) fn execute(
         witness: Witness::default(),
         scenes: BTreeMap::new(),
         made: BTreeMap::new(),
+        before: BTreeMap::new(),
     };
     let mut out = stdout();
     writeln!(

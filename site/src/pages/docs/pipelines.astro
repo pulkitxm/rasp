@@ -414,7 +414,9 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
         <td>
           Globs, relative to the task directory, whose files make up the cache
           key. A leading <code>!</code> excludes. A plain name such as{" "}
-          <code>src</code> also matches everything under it. In a task with{" "}
+          <code>src</code> also matches everything under it, and <code>*</code>{" "}
+          also matches <code>/</code>: <code>!*.json</code> leaves out every
+          JSON file. In a task with{" "}
           <code>workspaces</code> the same globs also choose the files of every
           package this one depends on.
         </td>
@@ -426,8 +428,10 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
         <td>string or list</td>
         <td>
           Globs of files the task writes. They are stored with a passing result,
-          restored on a cache hit, and never counted as inputs. A task with an
-          output above its directory is not cached.
+          restored on a cache hit, and never counted as inputs. A file that
+          matches and that the task left as it was is never overwritten: when it
+          changes, the task runs again. A task with an output above its
+          directory is not cached.
         </td>
       </tr>
       <tr>
@@ -819,7 +823,9 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       for a <code>run</code> task, the values of the variables that its input
       files or its command read by name, such as{" "}
       <code>process.env.API_URL</code> or <code>os.environ["API_URL"]</code>,
-      and of variables that toolchains read, such as <code>NODE_OPTIONS</code>,{" "}
+      of every variable whose name stands in capital letters in a file that reads
+      the environment in another way, such as{" "}
+      <code>const {"{ API_URL }"} = process.env</code>, and of variables that toolchains read, such as <code>NODE_OPTIONS</code>,{" "}
       <code>PYTHONPATH</code>, <code>CLASSPATH</code> and <code>TZ</code>; see{" "}
       <a href="#variables-of-a-ci-system">variables of a CI system</a>;
     </li>
@@ -876,8 +882,11 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     <code>.gitignore</code> are skipped unless git tracks them, as are{" "}
     <code>.git</code> and <code>.rasp</code>, and anything matching{" "}
     <code>outputs</code>. Hidden files are included. An ignored file joins when{" "}
-    <code>inputs</code> names it in full, such as <code>.env</code>, or when it
-    is the lockfile beside a manifest. A path may lead above the directory, such
+    <code>inputs</code> names it in full, such as <code>.env</code>, when a
+    pattern begins like no other file, such as <code>dist/**</code> for a folder
+    that git ignores, or when it is the lockfile beside a manifest. When the{" "}
+    <code>inputs</code> of a task match no file at all, every run says so. A
+    path may lead above the directory, such
     as <code>../shared/**</code>, and a linked folder counts with the files
     behind it. A pass is stored only when the files are the same after the run
     as before it. A file that cannot be read is named, and the task runs without
@@ -890,7 +899,10 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
   <p>
     When the key matches a stored passing run, the task is marked{" "}
     <code>cached</code>: its log and findings are replayed and its outputs are
-    copied back, rewriting only files that differ. Failed runs are never stored,
+    copied back, rewriting only files that differ. A file of an earlier run that
+    this result does not have stays where it is, so let a task that packs or
+    deploys a folder empty it first, or read only the files it needs. Failed
+    runs are never stored,
     and a failure removes a pass stored for the same files. Because every key
     includes the keys of its dependencies, a change anywhere upstream runs
     everything downstream again, and a task that depends on an uncached task is
@@ -932,6 +944,14 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       <code>inputs</code> to keep such a file out;
     </li>
     <li>
+      a program that the command names by its path, such as{" "}
+      <code>./bin/tool</code>, and a file that it names after an option such as{" "}
+      <code>--config</code>, <code>--env-file</code> or <code>-p</code>, also
+      when git ignores them or they lie elsewhere. Only the command before the
+      first <code>&amp;&amp;</code>, <code>;</code> or <code>|</code> is read for
+      these, because a later one may use what an earlier one built;
+    </li>
+    <li>
       in the same way, the programs that often decide what a script produces:{" "}
       <code>convert</code>, <code>docker</code>, <code>ffmpeg</code>,{" "}
       <code>ffprobe</code>, <code>jq</code>, <code>magick</code>,{" "}
@@ -939,7 +959,12 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       <code>sqlite3</code>, also through a library that starts them, such as{" "}
       <code>fluent-ffmpeg</code>. <code>git</code> counts only when the command
       itself names it: most projects mention it somewhere, and its version
-      changes often and hardly ever a result;
+      changes often and hardly ever a result. When the command itself asks it
+      about commits or tags, such as <code>git describe</code> or{" "}
+      <code>git rev-parse HEAD</code>, the commit, the branch and the tags count
+      too, and for <code>git status</code>, <code>git diff</code> and{" "}
+      <code>--dirty</code> the list of changed files. A script or a Makefile
+      that asks git is not seen: set <code>cache = false</code> there;
     </li>
     <li>
       every installed browser, as soon as the command, an input or a script of
@@ -983,9 +1008,11 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       the project;
     </li>
     <li>
-      for Gradle, Maven and mypy, their settings in your home directory, such as{" "}
-      <code>~/.gradle/gradle.properties</code>, <code>~/.m2/settings.xml</code>{" "}
-      and <code>~/.config/mypy/config</code>.
+      for Cargo, Go, Gradle, Maven, mypy and ruff, their settings in your home
+      directory, such as <code>~/.cargo/config.toml</code>, the file that{" "}
+      <code>go env -w</code> writes, <code>~/.gradle/gradle.properties</code>,{" "}
+      <code>~/.m2/settings.xml</code>, <code>~/.config/mypy/config</code> and{" "}
+      <code>~/.config/ruff/ruff.toml</code>.
     </li>
   </ul>
   <p>

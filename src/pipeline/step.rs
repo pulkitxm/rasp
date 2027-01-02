@@ -306,6 +306,24 @@ fn named_by_settings(
         .collect())
 }
 
+pub(super) fn named_by_settings_of_programs(
+    node: &Node,
+    loaded: &Loaded,
+    files: &[String],
+) -> Vec<PathBuf> {
+    let mut settings: Vec<PathBuf> = files.iter().map(|file| node.dir.join(file)).collect();
+    for folder in folders_above(node, loaded) {
+        settings.extend(cache::files_in(folder).unwrap_or_default());
+    }
+    let own = dunce::canonicalize(&node.dir).unwrap_or_else(|_| node.dir.clone());
+    let mut named = around::named_by_settings_of_programs(settings);
+    named.retain(|file| {
+        let mut parts = file.components();
+        !file.starts_with(&own) || parts.any(|part| part.as_os_str() == "node_modules")
+    });
+    named
+}
+
 fn files_beside(
     node: &Node,
     step: Step,

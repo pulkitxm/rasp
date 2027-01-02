@@ -275,10 +275,34 @@ fn first_file<'a>(
         .find(|(path, _)| path.is_file())
 }
 
+const BEFORE_A_FOLDER: [&str; 7] = [
+    "--cwd",
+    "--dir",
+    "--prefix",
+    "--working-dir",
+    "-C",
+    "cd",
+    "pushd",
+];
+
+fn folders_of_the_command(node: &Node) -> BTreeSet<PathBuf> {
+    let run = node.spec.run.as_deref().unwrap_or_default();
+    let parts = run.split(|sign: char| sign.is_whitespace() || "=;&|()".contains(sign));
+    let words: Vec<&str> = parts.map(|word| word.trim_matches(['"', '\''])).collect();
+    let pairs = words.iter().zip(words.iter().skip(1));
+    let named = pairs.filter(|(before, _)| BEFORE_A_FOLDER.contains(before));
+    let folders = named.filter_map(|(_, name)| dunce::canonicalize(node.dir.join(name)).ok());
+    folders.filter(|folder| folder.is_dir()).collect()
+}
+
 pub(super) fn add(around: &Around, all: &mut Vec<u8>, node: &Node, top: &Path, kind: &Kind) {
     let makes_packages = makes_packages(node, kind.folder);
-    let folders = node.dir.ancestors();
-    for folder in folders.take_while(|folder| folder.starts_with(top)) {
+    let own = node.dir.ancestors().collect::<BTreeSet<_>>();
+    let named = folders_of_the_command(node);
+    let others = named.iter().flat_map(|folder| folder.ancestors());
+    let others: BTreeSet<&Path> = others.filter(|folder| !own.contains(folder)).collect();
+    let folders = node.dir.ancestors().chain(others);
+    for folder in folders.filter(|folder| folder.starts_with(top)) {
         if let Some((lock, _)) = first_file(folder, kind.locks, |_| true) {
             programs::add_file(around, all, &lock);
         }

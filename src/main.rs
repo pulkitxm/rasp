@@ -46,6 +46,7 @@ mod footer;
 mod generate;
 mod github;
 mod glance;
+mod gone;
 mod grammars;
 #[cfg(test)]
 #[path = "../tests/support/growth.rs"]

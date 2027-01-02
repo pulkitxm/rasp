@@ -2455,6 +2455,11 @@ fn lint_workspace(
     };
     let wanted = &asked.paths;
     settle_paths(root, asked, &mut run);
+    if settings::denies_warnings(&settings::configs(&workspace.root)) {
+        for item in &mut run.found {
+            item.severity = Severity::Error;
+        }
+    }
     linted
         .stopped
         .extend(run.errors.iter().filter_map(CrateError::stopped_at));
@@ -2490,7 +2495,11 @@ fn lint_workspace(
         Some(trouble @ Trouble::NoTarget(_)) => {
             let is_waiting = |unread: &Unread<'_>| ![NO_TARGET, AS_TEXT].contains(&unread.why);
             let (waiting, others): (Vec<_>, Vec<_>) = left.into_iter().partition(is_waiting);
-            let files: Vec<PathBuf> = waiting.iter().map(|unread| unread.source.into()).collect();
+            let files: Vec<PathBuf> = if waiting.is_empty() {
+                sources.iter().map(|file| (*file).clone()).collect()
+            } else {
+                waiting.iter().map(|unread| unread.source.into()).collect()
+            };
             left = others;
             if !files.is_empty() {
                 settle(
@@ -2734,9 +2743,14 @@ fn denied_in_generated_code(
     let asked = ids_of(workspace, sources);
     let real_root = canonical(root);
     let built = built_in(workspace);
+    let is_ignored = |path: &str| {
+        crate::hooks::git::ignored(root, &[path]).is_ok_and(|ignored| !ignored.is_empty())
+    };
     let is_generated = |error: &&CrateError| {
         let file = canonical(&root.join(&error.path));
-        !file.starts_with(&real_root) || built.iter().any(|dir| file.starts_with(dir))
+        !file.starts_with(&real_root)
+            || built.iter().any(|dir| file.starts_with(dir))
+            || is_ignored(&error.path)
     };
     denied
         .filter(|error| asked.contains(&*error.unit.0))

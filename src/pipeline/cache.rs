@@ -5,7 +5,7 @@ use std::fs::Metadata;
 use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
 #[cfg(unix)]
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -21,7 +21,7 @@ use super::config::Task;
 use super::graph::Node;
 use super::machine::Named;
 use super::scene::{Look, Placed, look};
-use crate::cache::{Mark, mark, removal};
+use crate::cache::{Mark, link_mark, mark, removal};
 use crate::diagnostic::Diagnostic;
 use crate::output::hex;
 use crate::workspaces::far;
@@ -57,8 +57,17 @@ pub(crate) struct Record {
     #[serde(default)]
     pub(crate) empty_folders: Vec<String>,
     #[serde(default)]
+    pub(super) not_written: BTreeMap<String, String>,
+    #[serde(default)]
     pub(crate) skipped: bool,
     pub(crate) folder: Option<String>,
+}
+
+pub(super) type Before = BTreeMap<String, Mark>;
+
+fn state_of(path: &Path) -> Option<String> {
+    let link = leads_to(path).map(|target| format!("-> {target}"));
+    link.or_else(|| digest(path).ok())
 }
 
 pub(super) fn plain(pattern: &str) -> String {
@@ -459,7 +468,15 @@ fn named_inputs(dir: &Path, inputs: &[String], known: &[(String, PathBuf)]) -> R
         };
         let is_whole = start == pattern;
         if !is_whole && !is_outside(start) {
-            continue;
+            let begins = pattern.find(['*', '?', '[', '{', '\\']);
+            let begins = begins.and_then(|end| pattern.get(..end)).unwrap_or("");
+            if begins.is_empty() || known.iter().any(|(name, _)| name.starts_with(begins)) {
+                continue;
+            }
+            if start.is_empty() {
+                wanted.files.extend(files_that_begin(dir, begins)?);
+                continue;
+            }
         }
         let path = dir.join(start);
         let meta = match path.metadata() {
@@ -481,12 +498,25 @@ fn named_inputs(dir: &Path, inputs: &[String], known: &[(String, PathBuf)]) -> R
         }
         let folder = dunce::canonicalize(&path).unwrap_or(path);
         let mut found = all_inputs(&folder)?;
-        if found.files.is_empty() && is_whole {
+        if found.files.is_empty() && (is_whole || !is_outside(start)) {
             found = walk(&folder, Wanted::Ignored)?.into();
         }
         wanted.take(start, found);
     }
     Ok(wanted)
+}
+
+fn files_that_begin(dir: &Path, name: &str) -> Result<Vec<(String, PathBuf)>> {
+    let entries = rasp_write::list(dir)?.into_iter();
+    Ok(entries
+        .map(|entry| {
+            (
+                entry.file_name().to_string_lossy().into_owned(),
+                entry.path(),
+            )
+        })
+        .filter(|(file, path)| file.starts_with(name) && path.is_file())
+        .collect())
 }
 
 pub(super) fn files_in(folder: &Path) -> Result<Vec<PathBuf>> {
@@ -613,6 +643,10 @@ pub(super) fn all_inputs(dir: &Path) -> Result<Found> {
     Ok(own_inputs(dir, walked, below))
 }
 
+pub(super) fn is_a_program(path: &Path) -> bool {
+    cfg!(windows) || path.metadata().is_ok_and(|meta| can_run(&meta))
+}
+
 #[cfg(unix)]
 fn can_run(meta: &Metadata) -> bool {
     use std::os::unix::fs::PermissionsExt as _;
@@ -735,6 +769,7 @@ pub(crate) struct Content {
     pub(super) kept: Mutex<Vec<Option<Kept>>>,
     pub(super) placed: OnceLock<Arc<Placed>>,
     pub(super) manifests: Vec<PathBuf>,
+    pub(super) finds_nothing: bool,
 }
 
 impl Content {
@@ -828,6 +863,7 @@ pub(super) fn hash_folder(wanted: &Hashed, keeps: bool) -> Result<Content> {
             (path, seen)
         })
         .collect();
+    let finds_nothing = files.is_empty();
     let files: Vec<(String, PathBuf)> = files
         .into_iter()
         .filter(|(relative, _)| outputs.is_empty() || !produced.matches(relative))
@@ -849,6 +885,7 @@ pub(super) fn hash_folder(wanted: &Hashed, keeps: bool) -> Result<Content> {
         kept: Mutex::new(kept),
         placed: OnceLock::new(),
         manifests,
+        finds_nothing,
     })
 }
 
@@ -966,6 +1003,24 @@ pub(crate) fn key(parts: &KeyParts<'_>) -> Result<String> {
     Ok(hex(&hasher.finalize()))
 }
 
+pub(super) fn files_among_outputs(node: &Node) -> Result<Before> {
+    if node.spec.outputs.is_empty() {
+        return Ok(Before::new());
+    }
+    let produced = Patterns::new(&node.spec.outputs)?;
+    let files = all_inputs(&node.dir)?.files.into_iter();
+    Ok(files
+        .filter(|(name, _)| produced.matches(name))
+        .map(|(name, path)| (name, link_mark(&path)))
+        .collect())
+}
+
+fn files_of_git(dir: &Path) -> BTreeSet<String> {
+    let listed = crate::hooks::git::look(dir, &["ls-files", "-z"]);
+    let listed = listed.map_or_default(|listed| listed.stdout);
+    crate::hooks::git::listed(&listed).into_iter().collect()
+}
+
 fn kept_as(folder: &Path, relative: &str) -> PathBuf {
     folder.join(format!("{relative}~"))
 }
@@ -1056,7 +1111,23 @@ impl Cache {
         }
     }
 
-    fn copy_outputs(&self, node: &Node, record: &mut Record) -> Result<Option<TempDir>> {
+    pub(super) fn load_for(&self, node: &Node, key: &str) -> Option<Record> {
+        self.load(key).filter(|record| {
+            let mut kept = record.not_written.iter();
+            kept.all(|(name, state)| {
+                let now = state_of(&node.dir.join(name));
+                let comes_back = now.is_none() && record.outputs.contains(name);
+                comes_back || now.as_ref() == Some(state)
+            })
+        })
+    }
+
+    fn copy_outputs(
+        &self,
+        node: &Node,
+        record: &mut Record,
+        before: &Before,
+    ) -> Result<Option<TempDir>> {
         if node.spec.outputs.is_empty() {
             return Ok(None);
         }
@@ -1065,10 +1136,20 @@ impl Cache {
         std::fs::create_dir_all(&all)?;
         let target = crate::cache::readable_by_all(0o777).tempdir_in(&all)?;
         let cache = dunce::canonicalize(&self.dir)?;
+        let tracked = LazyLock::new(|| files_of_git(&node.dir));
         for entry in walk(&dunce::canonicalize(&node.dir)?, Wanted::Outputs)?.entries {
             let (relative, path) = (entry.name, entry.path);
             if !produced.matches(&relative) || path.starts_with(&cache) {
                 continue;
+            }
+            if before.get(&relative) == Some(&link_mark(&path))
+                && let Some(state) = state_of(&path)
+            {
+                let is_tracked = tracked.contains(&relative);
+                drop(record.not_written.insert(relative.clone(), state));
+                if is_tracked {
+                    continue;
+                }
             }
             if entry.kind == Kind::Folder {
                 let below = rasp_write::list(&path)
@@ -1097,9 +1178,9 @@ impl Cache {
         Ok(Some(target))
     }
 
-    pub(crate) fn store(&self, node: &Node, record: &mut Record) -> Result<()> {
+    pub(super) fn store(&self, node: &Node, record: &mut Record, before: &Before) -> Result<()> {
         let replaced = self.load(&record.key).and_then(|replaced| replaced.folder);
-        let stored = self.store_new(node, record, replaced.as_deref());
+        let stored = self.store_new(node, record, before, replaced.as_deref());
         let changed = stored.as_ref().map_or_else(
             |_| std::fs::remove_file(self.record_path(&record.key)).is_ok(),
             |changed| *changed,
@@ -1110,9 +1191,15 @@ impl Cache {
         stored.map(drop)
     }
 
-    fn store_new(&self, node: &Node, record: &mut Record, replaced: Option<&str>) -> Result<bool> {
+    fn store_new(
+        &self,
+        node: &Node,
+        record: &mut Record,
+        before: &Before,
+        replaced: Option<&str>,
+    ) -> Result<bool> {
         self.prepare()?;
-        let folder = self.copy_outputs(node, record)?;
+        let folder = self.copy_outputs(node, record, before)?;
         let path = self.record_path(&record.key);
         let dir = self.dir.join("runs");
         let changed = crate::cache::write_shared(&dir, &path, &serde_json::to_vec(record)?)?;

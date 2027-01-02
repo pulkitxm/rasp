@@ -87,3 +87,63 @@ fn an_output_named_with_a_slash_or_a_star_comes_back() {
         assert!(dir.path().join("dist/deep/a").is_file(), "{outputs}");
     }
 }
+
+fn git(dir: &Path, args: &[&str]) {
+    let status = Command::new("git").args(args).current_dir(dir).status();
+    assert!(status.unwrap().success(), "git {args:?}");
+}
+
+#[test]
+fn a_file_by_hand_among_the_outputs_is_never_put_back() {
+    for (is_ignored, is_tracked) in [(false, true), (true, true), (true, false)] {
+        let dir = project(
+            "mkdir -p docs && cat a docs/guide.md > docs/all.md",
+            "docs/**",
+        );
+        let root = dir.path();
+        let (guide, all) = (root.join("docs/guide.md"), root.join("docs/all.md"));
+        let read = |path: &Path| std::fs::read_to_string(path).unwrap();
+        git(root, &["init", "-q"]);
+        let ignored = if is_ignored { "docs/all.md\n" } else { "" };
+        std::fs::write(root.join(".gitignore"), format!(".rasp\n{ignored}")).unwrap();
+        std::fs::create_dir_all(root.join("docs")).unwrap();
+        std::fs::write(&guide, "old\n").unwrap();
+        if is_tracked {
+            git(root, &["add", "docs/guide.md"]);
+        }
+        cached_after(root, || std::fs::remove_file(&all).unwrap());
+        assert_eq!(read(&all), "oneold\n");
+        for text in ["new\n", "newer\n"] {
+            std::fs::write(&guide, text).unwrap();
+            let planned = run(root, &["plan", "make"]);
+            assert!(planned.contains("make  run "), "{planned}");
+            let said = run(root, &["run", "make"]);
+            assert!(!said.contains("make cached"), "{said}");
+            assert_eq!(read(&guide), text, "{said}");
+            assert_eq!(read(&all), format!("one{text}"), "{said}");
+            let again = run(root, &["run", "make"]);
+            assert!(again.contains("make cached"), "{again}");
+        }
+        std::fs::remove_file(&guide).unwrap();
+        let said = run(root, &["run", "make"]);
+        assert_eq!(said.contains("make cached"), !is_tracked, "{said}");
+        assert_eq!(guide.exists(), !is_tracked, "{said}");
+    }
+}
+
+#[test]
+fn an_output_that_git_ignores_comes_back_though_the_last_run_left_it() {
+    let dir = project(
+        "mkdir -p dist && cat a > dist/a && test -f dist/b || echo b > dist/b",
+        "dist/**",
+    );
+    let root = dir.path();
+    git(root, &["init", "-q"]);
+    std::fs::write(root.join(".gitignore"), "dist\n.rasp\n").unwrap();
+    drop(run(root, &["run", "make"]));
+    std::fs::write(root.join("a"), "two").unwrap();
+    cached_after(root, || {
+        std::fs::remove_dir_all(root.join("dist")).unwrap();
+    });
+    assert!(root.join("dist/b").is_file());
+}

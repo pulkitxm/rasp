@@ -292,3 +292,37 @@ fn cached_clang_tidy_results_match_an_uncached_run_after_every_change() {
     assert!(!narrowed.is_empty() && !changed.is_empty());
     assert_ne!(narrowed, changed, "{narrowed:?}");
 }
+
+#[test]
+fn a_source_is_linted_again_when_a_file_that_it_embeds_changes() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let project = project(&tidy);
+    project.write(".clang-tidy", "Checks: '-*,clang-diagnostic-*'\n");
+    project.write("src/data.bin", "abc");
+    let embeds = |from: &str| {
+        format!(
+            "#pragma clang diagnostic ignored \"-Wc23-extensions\"\nstatic const unsigned char data[] = {{\n#{from}\n}};\n_Static_assert(sizeof data == 3, \"size\");\nint keep(void) {{ return data[0]; }}\n"
+        )
+    };
+    for (from, is_cached) in [
+        ("embed \"data.bin\"", true),
+        ("  embed \"data.bin\" limit(9)", true),
+        ("embed <src/data.bin>", false),
+    ] {
+        project.write("src/data.bin", "abc");
+        project.write("src/keep.c", &embeds(from));
+        project.database("--embed-dir=.");
+        let sizes = || {
+            let found = project.lint(true).into_iter();
+            found.filter(|(path, ..)| path == "src/keep.c").count()
+        };
+        assert_eq!(sizes(), 0, "{from}");
+        let before = project.runs();
+        assert_eq!(sizes(), 0, "{from}");
+        assert_eq!(project.runs() == before, is_cached, "{from}");
+        project.write("src/data.bin", "abcd");
+        assert_eq!(sizes(), 1, "{from}");
+    }
+}

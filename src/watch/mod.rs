@@ -818,6 +818,14 @@ impl<'a> Session<'a> {
         self.tell_of(old_names);
         self.name_left_out()?;
         let gone = self.gone_with_findings(&batch.paths);
+        let has_shown_any = |path: &&PathBuf| {
+            let name = self.tree.relative(path);
+            (depends::is_config(path) || !depends::is_linted(path))
+                && self.findings.has_any_of_lint(&name)
+        };
+        if self.args.runs(Engine::Lint) && delta.every().any(|path| has_shown_any(&path)) {
+            self.pending.whole = Some(Whole::Again);
+        }
         if self.args.runs(Engine::Lint)
             && arrived
                 .iter()

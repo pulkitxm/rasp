@@ -1,9 +1,10 @@
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
-use std::path::{MAIN_SEPARATOR_STR, Path};
+use std::path::{MAIN_SEPARATOR_STR, Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
+use regex::bytes::Regex;
 use serde::{Deserialize, Serialize};
 use twox_hash::XxHash3_128;
 
@@ -29,13 +30,36 @@ const CHOSEN_AT_HOME: [&str; 7] = [
     ".volta/tools/user/platform.json",
 ];
 
-const SETTINGS_AT_HOME: [(&str, &[&str]); 5] = [
+const SETTINGS_AT_HOME: [(&str, &[&str]); 8] = [
+    ("cargo", &[".cargo/config", ".cargo/config.toml"]),
+    (
+        "go",
+        &[".config/go/env", "Library/Application Support/go/env"],
+    ),
     ("gradle", OF_GRADLE_AT_HOME),
     ("gradlew", OF_GRADLE_AT_HOME),
     ("mvn", OF_MAVEN_AT_HOME),
     ("mvnw", OF_MAVEN_AT_HOME),
     ("mypy", &[".config/mypy/config", ".mypy.ini"]),
+    (
+        "ruff",
+        &[
+            ".config/ruff/.ruff.toml",
+            ".config/ruff/pyproject.toml",
+            ".config/ruff/ruff.toml",
+        ],
+    ),
 ];
+const SETTINGS_BELOW_A_VARIABLE: [(&str, &str, &[&str]); 7] = [
+    ("cargo", "CARGO_HOME", &["config", "config.toml"]),
+    ("go", "APPDATA", &["go/env"]),
+    ("go", "GOENV", &[""]),
+    ("go", "XDG_CONFIG_HOME", &["go/env"]),
+    ("mypy", "XDG_CONFIG_HOME", &["mypy/config"]),
+    ("ruff", "APPDATA", OF_RUFF),
+    ("ruff", "XDG_CONFIG_HOME", OF_RUFF),
+];
+const OF_RUFF: &[&str] = &["ruff/.ruff.toml", "ruff/pyproject.toml", "ruff/ruff.toml"];
 const OF_GRADLE_AT_HOME: &[&str] = &[
     ".gradle/gradle.properties",
     ".gradle/init.gradle",
@@ -43,10 +67,15 @@ const OF_GRADLE_AT_HOME: &[&str] = &[
 ];
 const OF_MAVEN_AT_HOME: &[&str] = &[".m2/settings.xml", ".m2/toolchains.xml"];
 
-const READ_BY_TOOLS: [&str; 63] = [
+const READ_BY_TOOLS: [&str; 73] = [
     "BUNDLE_GEMFILE",
     "CC",
     "CFLAGS",
+    "CGO_CFLAGS",
+    "CGO_CPPFLAGS",
+    "CGO_CXXFLAGS",
+    "CGO_LDFLAGS",
+    "CI",
     "CLASSPATH",
     "CPATH",
     "CPLUS_INCLUDE_PATH",
@@ -54,8 +83,10 @@ const READ_BY_TOOLS: [&str; 63] = [
     "CXX",
     "CXXFLAGS",
     "C_INCLUDE_PATH",
+    "ESLINT_USE_FLAT_CONFIG",
     "GEM_HOME",
     "GEM_PATH",
+    "GODEBUG",
     "GOENV_VERSION",
     "GRADLE_OPTS",
     "GRADLE_USER_HOME",
@@ -86,6 +117,7 @@ const READ_BY_TOOLS: [&str; 63] = [
     "PYRIGHT_PYTHON_FORCE_VERSION",
     "PYRIGHT_PYTHON_PYLANCE_VERSION",
     "PYTEST_ADDOPTS",
+    "PYTEST_PLUGINS",
     "PYTHONDEVMODE",
     "PYTHONHASHSEED",
     "PYTHONHOME",
@@ -100,6 +132,8 @@ const READ_BY_TOOLS: [&str; 63] = [
     "RBENV_VERSION",
     "RUBYLIB",
     "RUBYOPT",
+    "RUFF_CONFIG",
+    "RUSTDOCFLAGS",
     "SDKROOT",
     "TOOLCHAINS",
     "TZ",
@@ -196,6 +230,56 @@ const CALLED_BY_NAME: [(&str, &[&str]); 2] = [
     ("make", &["GNUmakefile", "makefile", "Makefile"]),
 ];
 
+const OF_GIT: [&str; 47] = [
+    "GIT_ADVICE",
+    "GIT_ALLOW_PROTOCOL",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_ASKPASS",
+    "GIT_ATTR_",
+    "GIT_AUTHOR_",
+    "GIT_CEILING_DIRECTORIES",
+    "GIT_COMMITTER_",
+    "GIT_COMMON_DIR",
+    "GIT_CONFIG",
+    "GIT_CURL_VERBOSE",
+    "GIT_DEFAULT_",
+    "GIT_DIFF_",
+    "GIT_DIR",
+    "GIT_DISCOVERY_ACROSS_FILESYSTEM",
+    "GIT_EDITOR",
+    "GIT_EXEC_PATH",
+    "GIT_EXTERNAL_DIFF",
+    "GIT_FLUSH",
+    "GIT_GLOB_PATHSPECS",
+    "GIT_HTTP_",
+    "GIT_ICASE_PATHSPECS",
+    "GIT_IMPLICIT_WORK_TREE",
+    "GIT_INDEX_",
+    "GIT_INTERNAL_",
+    "GIT_LITERAL_PATHSPECS",
+    "GIT_MERGE_",
+    "GIT_NAMESPACE",
+    "GIT_NOGLOB_PATHSPECS",
+    "GIT_NO_",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_OPTIONAL_LOCKS",
+    "GIT_PAGER",
+    "GIT_PREFIX",
+    "GIT_PROTOCOL",
+    "GIT_PROXY_",
+    "GIT_PUSH_",
+    "GIT_QUARANTINE_PATH",
+    "GIT_REFLOG_ACTION",
+    "GIT_REPLACE_REF_BASE",
+    "GIT_SEQUENCE_EDITOR",
+    "GIT_SHALLOW_FILE",
+    "GIT_SSH",
+    "GIT_SSL_",
+    "GIT_TERMINAL_PROMPT",
+    "GIT_TRACE",
+    "GIT_WORK_TREE",
+];
+
 const OF_THE_TERMINAL: [&str; 12] = [
     "COLORTERM",
     "COLUMNS",
@@ -284,6 +368,30 @@ fn in_scripts(text: &[u8]) -> impl Iterator<Item = &str> {
     })
 }
 
+static READS_THE_ENVIRONMENT: LazyLock<Regex> = LazyLock::new(|| {
+    let ways = r"process\.env|node:process|Bun\.env|\benviron|getenv|[gG]et[eE]nv|LookupEnv|expandvars|printenv|\bENV\b|env::|\$_ENV";
+    #[expect(
+        clippy::unwrap_used,
+        reason = "the pattern is fixed and a test reads it"
+    )]
+    Regex::new(ways).unwrap()
+});
+
+fn like_variables(text: &[u8]) -> impl Iterator<Item = &str> {
+    let reads = READS_THE_ENVIRONMENT.is_match(text);
+    let text = text.get(..if reads { text.len() } else { 0 });
+    text.unwrap_or_default()
+        .split(|byte| !byte.is_ascii_alphanumeric() && *byte != b'_')
+        .filter(|word| {
+            let of_a_name =
+                |byte: &u8| byte.is_ascii_uppercase() || byte.is_ascii_digit() || *byte == b'_';
+            word.len() > 1
+                && word.first().is_some_and(u8::is_ascii_uppercase)
+                && word.iter().all(of_a_name)
+        })
+        .filter_map(|word| std::str::from_utf8(word).ok())
+}
+
 fn is_a_script(name: &str) -> bool {
     let last = name.rsplit('/').next().unwrap_or(name);
     let (stem, end) = last.rsplit_once('.').unwrap_or((last, ""));
@@ -353,6 +461,7 @@ fn names_in(dir: &Path, files: &[String], kept: &[Option<Kept>]) -> Named {
             continue;
         }
         add(&mut named.variables, in_code(&text));
+        add(&mut named.variables, like_variables(&text));
         if is_a_script(file) || text.starts_with(b"#!") {
             add(&mut named.variables, in_scripts(&text));
         }
@@ -410,7 +519,7 @@ static SET: LazyLock<Vec<Variable>> = LazyLock::new(|| {
         .filter_map(|(name, value)| Some((name.into_string().ok()?, value)))
         .filter(|(name, _)| {
             !OF_THE_TERMINAL.iter().any(|own| is_the_same(own, name))
-                && !name.starts_with("GIT_")
+                && !OF_GIT.iter().any(|own| name.starts_with(own))
                 && !name.starts_with("RASP_")
         })
         .map(|(name, value)| Variable {
@@ -428,7 +537,7 @@ fn add_variables(all: &mut Vec<u8>, node: &Node, named: &[Arc<Named>], has_java:
     let run = node.spec.run.as_deref().into_iter();
     let in_the_task: Vec<&str> = run
         .chain(node.spec.env.values().map(String::as_str))
-        .flat_map(|text| in_scripts(text.as_bytes()))
+        .flat_map(|text| in_scripts(text.as_bytes()).chain(like_variables(text.as_bytes())))
         .collect();
     for variable in SET.iter() {
         let name = variable.name.as_str();
@@ -465,6 +574,86 @@ fn add_called_file(programs: &mut Names, dir: &Path, name: &str) {
 fn words_of(text: &str) -> impl Iterator<Item = &str> {
     let is_around_a_word = |sign: char| sign.is_whitespace() || "\"'`();&|<>=$".contains(sign);
     text.split(is_around_a_word).filter(|word| !word.is_empty())
+}
+
+const NAME_A_FILE_TO_READ: [&str; 14] = [
+    "--config",
+    "--config-file",
+    "--env-file",
+    "--env-file-if-exists",
+    "--experimental-loader",
+    "--import",
+    "--loader",
+    "--project",
+    "--rcfile",
+    "--require",
+    "--settings",
+    "-c",
+    "-p",
+    "-r",
+];
+
+fn files_to_start_with<'a>(run: &'a str, dir: &Path) -> Vec<&'a str> {
+    let first = run.trim_start().split([';', '|', '&', '\n']).next();
+    let trimmed = |word: &'a str| word.trim_matches(|sign: char| "\"'`()".contains(sign));
+    let mut found = Vec::new();
+    let mut before = "";
+    for word in first.unwrap_or_default().split_whitespace().map(trimmed) {
+        let option = std::mem::replace(&mut before, word);
+        let (option, file) = word
+            .split_once('=')
+            .filter(|(name, _)| name.starts_with("--"))
+            .unwrap_or((option, word));
+        let is_written = matches!(option, "-o" | ">" | ">>" | "--output");
+        let is_read = NAME_A_FILE_TO_READ.contains(&option);
+        let path = dir.join(file);
+        if !file.is_empty()
+            && !is_written
+            && path.is_file()
+            && (is_read || file.contains('/') && super::cache::is_a_program(&path))
+        {
+            found.push(file);
+        }
+    }
+    found
+}
+
+static ASKS_GIT: LazyLock<regex::Regex> = LazyLock::new(|| {
+    let asks = concat!(
+        r"\bgit(?:\.exe)?(?:\s+-[cC]\s+\S+|\s+--\S+)*\s+",
+        "(describe|diff|for-each-ref|log|name-rev|rev-list|rev-parse|shortlog|show|status|",
+        r"symbolic-ref|tag)\b(\s+--show-)?",
+    );
+    #[expect(
+        clippy::unwrap_used,
+        reason = "the pattern is fixed and a test reads it"
+    )]
+    regex::Regex::new(asks).unwrap()
+});
+
+fn add_answers_of_git(all: &mut Vec<u8>, run: &str, dir: &Path) {
+    let asked: BTreeSet<&str> = ASKS_GIT
+        .captures_iter(run)
+        .filter(|found| found.get(2).is_none())
+        .filter_map(|found| Some(found.get(1)?.as_str()))
+        .collect();
+    if asked.is_empty() {
+        return;
+    }
+    let reads_the_tree =
+        asked.contains("diff") || asked.contains("status") || run.contains("--dirty");
+    let questions: [(bool, &[&str]); 4] = [
+        (true, &["rev-parse", "--quiet", "--verify", "HEAD"]),
+        (true, &["symbolic-ref", "--quiet", "HEAD"]),
+        (true, &["for-each-ref", "refs/tags"]),
+        (reads_the_tree, &["status", "--porcelain=v2", "-z"]),
+    ];
+    for (_, question) in questions.iter().filter(|(is_asked, _)| *is_asked) {
+        if let Ok(answer) = crate::hooks::git::look(dir, question) {
+            all.extend(answer.stdout);
+        }
+        all.push(0);
+    }
 }
 
 fn add_environments(
@@ -561,6 +750,18 @@ pub(super) fn fingerprint(
         tools = programs::tools(&loaded.around, programs);
     }
     let mut all = Vec::new();
+    let run = node.spec.run.as_deref().unwrap_or_default();
+    let own = read.first().map_or(&[][..], |(_, content)| &content.files);
+    let is_known = |name: &str| own.iter().any(|file| file == name);
+    for file in files_to_start_with(run, &node.dir) {
+        if !is_known(file.strip_prefix("./").unwrap_or(file)) {
+            programs::add_file(&loaded.around, &mut all, &node.dir.join(file));
+        }
+    }
+    for file in super::step::named_by_settings_of_programs(node, loaded, own) {
+        programs::add_file(&loaded.around, &mut all, &file);
+    }
+    add_answers_of_git(&mut all, run, &node.dir);
     add_variables(&mut all, node, &named, tools.contains_key("java"));
     for tool in tools.values() {
         all.extend(&tool.seen);
@@ -607,10 +808,17 @@ pub(super) fn fingerprint(
             programs::add_file(&loaded.around, &mut all, &file);
         }
     }
-    let of_mypy =
-        programs::variable("XDG_CONFIG_HOME").map(|home| home.join("mypy").join("config"));
-    if let Some(file) = of_mypy.filter(|file| tools.contains_key("mypy") && file.is_file()) {
-        programs::add_file(&loaded.around, &mut all, &file);
+    for (_, variable, names) in SETTINGS_BELOW_A_VARIABLE
+        .iter()
+        .filter(|(tool, ..)| tools.contains_key(*tool))
+    {
+        let folder = programs::variable(variable);
+        let files = names
+            .iter()
+            .filter_map(|name| Some(folder.as_ref()?.join(name).components().collect()));
+        for file in files.filter(|file: &PathBuf| file.is_file()) {
+            programs::add_file(&loaded.around, &mut all, &file);
+        }
     }
     format!("{:032x}", XxHash3_128::oneshot(&all))
 }

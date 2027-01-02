@@ -1971,6 +1971,80 @@ fn a_denied_lint_in_generated_code_names_its_crate() {
 }
 
 #[test]
+fn a_denied_lint_in_a_source_that_git_ignores_names_its_crate() {
+    let made = "#[deny(unused_variables)]\npub fn f() -> u8 {\n    let a = 1;\n    2\n}\n";
+    let project = Project::of(&[
+        ("Cargo.toml", package("app", "")),
+        ("src/lib.rs", "pub mod made;\n".to_owned()),
+        ("src/made.rs", made.to_owned()),
+        (".gitignore", "target\nmade.rs\n".to_owned()),
+    ]);
+    let report = project.lint(&[]);
+    assert_eq!(report.unchecked(), [""], "{:?}", report.failed);
+    assert!(
+        report.failed[0].contains("src/made.rs:3:"),
+        "{:?}",
+        report.failed
+    );
+    assert_eq!(report.code, Some(2));
+    std::fs::write(project.root().join(".gitignore"), "target\n").unwrap();
+    let report = project.lint(&[]);
+    assert_eq!(report.rules, ["src/made.rs:3 rustc/unused_variables"]);
+    assert_eq!(report.code, Some(1));
+}
+
+#[test]
+fn a_warning_that_the_settings_of_cargo_deny_is_an_error() {
+    let project = |settings: &str| {
+        Project::of(&[
+            ("Cargo.toml", package("app", "")),
+            (".cargo/config.toml", settings.to_owned()),
+            ("src/lib.rs", "fn unused() {}\n".to_owned()),
+        ])
+    };
+    let deny: (&str, &Path) = ("CARGO_BUILD_WARNINGS", Path::new("deny"));
+    let warn: (&str, &Path) = ("CARGO_BUILD_WARNINGS", Path::new("warn"));
+    for (settings, env, code) in [
+        ("[build]\nwarnings = \"deny\"\n", None, 1),
+        ("[build]\nwarnings = \"deny\"\n", Some(warn), 0),
+        ("[build]\nwarnings = \"warn\"\n", None, 0),
+        ("", Some(deny), 1),
+        ("", None, 0),
+    ] {
+        let project = project(settings);
+        let report = project.lint(env.as_slice());
+        assert_eq!(report.rules, ["src/lib.rs:1 rustc/dead_code"], "{settings}");
+        assert_eq!(report.code, Some(code), "{settings}: {}", report.stderr);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_second_target_that_is_not_installed_is_named_too() {
+    let host = Command::new("rustc").arg("-vV").output().unwrap().stdout;
+    let host = String::from_utf8(host).unwrap();
+    let host = host.lines().find_map(|line| line.strip_prefix("host: "));
+    let settings = format!(
+        "[build]\ntarget = [\"{}\", \"x86_64-unknown-redox\"]\n",
+        host.unwrap()
+    );
+    let project = Project::of(&[
+        ("Cargo.toml", package("app", "")),
+        (".cargo/config.toml", settings),
+        ("src/lib.rs", EQUAL.to_owned()),
+    ]);
+    let report = project.lint(&[]);
+    assert_eq!(report.code, Some(2), "{}", report.stderr);
+    assert!(
+        report
+            .stderr
+            .contains("run `rustup target add x86_64-unknown-redox`"),
+        "{}",
+        report.stderr
+    );
+}
+
+#[test]
 fn an_error_in_code_that_git_ignores_is_told() {
     let build = "fn main() {\n    let to = std::env::var(\"OUT_DIR\").unwrap();\n    std::fs::write(to + \"/gen.rs\", \"#[cfg(test)]\\nmod t { fn x() -> u8 { \\\"\\\" } }\\n\").unwrap();\n}\n";
     let generated = "include!(concat!(env!(\"OUT_DIR\"), \"/gen.rs\"));\n";

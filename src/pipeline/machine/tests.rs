@@ -1,4 +1,4 @@
-use super::{OF_ONE_RUN, in_code, in_scripts, is_of_the_ci};
+use super::{OF_ONE_RUN, in_code, in_scripts, is_of_the_ci, like_variables};
 
 #[test]
 fn every_way_to_read_a_variable_is_seen() {
@@ -32,6 +32,28 @@ fn every_way_to_read_a_variable_is_seen() {
     }
     let others = "env.NAME env vars(NAME) process.envy ENV[key] v";
     assert_eq!(in_code(others.as_bytes()).count(), 0);
+}
+
+#[test]
+fn a_file_that_reads_the_environment_in_another_way_names_every_variable_it_may_read() {
+    for text in [
+        "const { NAME, MORE: more = 1 } = process.env;",
+        "import { env } from 'node:process';\nenv.NAME + env.MORE",
+        "const all = process.env;\nall.NAME + all.MORE",
+        "Bun.env.NAME + Bun.env.MORE",
+        "from os import getenv as g\ng('NAME') + g('MORE')",
+        "os.path.expandvars('$NAME/$MORE')",
+        "printenv NAME MORE",
+        "const name = \"NAME\"; os.Getenv(name); os.Getenv(\"MORE\")",
+        "System.getenv().get(\"NAME\") + System.getenv().get(\"MORE\")",
+        "ENV.values_at('NAME', 'MORE')",
+        "ENV.fetch 'NAME', ENV.fetch('MORE')",
+    ] {
+        let found = like_variables(text.as_bytes());
+        let found: Vec<&str> = found.filter(|name| *name != "ENV").collect();
+        assert_eq!(found, ["NAME", "MORE"], "{text}");
+    }
+    assert_eq!(like_variables(b"const NAME = MORE;").count(), 0);
 }
 
 #[test]

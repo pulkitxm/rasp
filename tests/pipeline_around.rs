@@ -397,6 +397,68 @@ fn a_config_counts_every_file_that_it_names_wherever_that_lies() {
 }
 
 #[test]
+fn settings_of_an_installed_package_count() {
+    let css = "a { b: c }\n";
+    for (step, config, text, file, source, far) in [
+        (
+            "fmt",
+            "package.json",
+            "{ \"prettier\": \"@tea/style\" }",
+            "a.css",
+            css,
+            "@tea/style/index.json",
+        ),
+        (
+            "fmt",
+            ".prettierrc",
+            "\"tea-style\"\n",
+            "a.css",
+            css,
+            "tea-style/package.json",
+        ),
+        (
+            "fmt",
+            "prettier.config.mjs",
+            "import tea from \"@tea/style\";\nexport default tea;\n",
+            "a.css",
+            css,
+            "@tea/style/index.json",
+        ),
+        (
+            "lint",
+            "tsconfig.json",
+            "{ \"extends\": \"@tea/types/strict.json\" }",
+            "a.ts",
+            "",
+            "@tea/types/strict.json",
+        ),
+    ] {
+        let manifest = "{ \"main\": \"index.json\", \"version\": \"1.0.0\" }\n";
+        let project = project(&[
+            (".gitignore", "node_modules\n"),
+            (
+                "app/rasp.toml",
+                &format!("[tasks.lint]\nstep = \"{step}\"\n"),
+            ),
+            (&format!("app/{config}"), text),
+            (&format!("app/{file}"), source),
+            ("node_modules/@tea/style/package.json", manifest),
+            ("node_modules/@tea/style/index.json", "{}\n"),
+            ("node_modules/tea-style/package.json", manifest),
+            ("node_modules/tea-style/index.json", "{}\n"),
+            ("node_modules/@tea/types/strict.json", "{}\n"),
+            ("node_modules/other/index.json", "{}\n"),
+        ]);
+        let app = project.path().join("app");
+        let before = key(&app);
+        write(project.path(), "node_modules/other/index.json", "{ }\n");
+        assert_eq!(key(&app), before, "{step} {config}");
+        write(project.path(), &format!("node_modules/{far}"), "{ }\n");
+        assert_ne!(key(&app), before, "{step} {config}");
+    }
+}
+
+#[test]
 fn a_script_without_an_ending_counts_the_scripts_beside_the_project() {
     let project = project(&[
         ("app/rasp.toml", "[tasks.lint]\nstep = \"lint\"\n"),

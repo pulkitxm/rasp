@@ -81,6 +81,19 @@ const SETTINGS_THAT_NAME_FILES: [&str; 20] = [
     "stylelint.config.",
     "tsconfig",
 ];
+const SETTINGS_OF_PROGRAMS: [&str; 10] = [
+    ".babelrc",
+    ".stylelintrc",
+    "babel.config.",
+    "eslint.config.",
+    "jest.config.",
+    "postcss.config.",
+    "stylelint.config.",
+    "tailwind.config.",
+    "vite.config.",
+    "vitest.config.",
+];
+
 const ENDINGS_OF_SETTINGS: [&str; 13] = [
     "", "json", "jsonc", "json5", "toml", "yaml", "yml", "js", "cjs", "mjs", "ts", "cts", "mts",
 ];
@@ -446,6 +459,7 @@ fn config_at(folder: &Path, name: &str) -> Option<PathBuf> {
         ".js",
         ".cjs",
         ".mjs",
+        ".ts",
         "/index.js",
         "/index.json",
     ]
@@ -459,21 +473,69 @@ fn config_at(folder: &Path, name: &str) -> Option<PathBuf> {
     dunce::canonicalize(file).ok()
 }
 
+fn is_a_package(name: &str) -> bool {
+    let is_plain = |sign: u8| sign.is_ascii_alphanumeric() || b"-_./@".contains(&sign);
+    !name.is_empty()
+        && !name.starts_with(['.', '/'])
+        && !name.ends_with('/')
+        && name.bytes().all(is_plain)
+}
+
+fn files_of_a_package(folder: &Path, name: &str) -> Vec<PathBuf> {
+    let mut installed = folder.ancestors().map(|above| above.join("node_modules"));
+    let Some(installed) = installed.find(|installed| installed.join(name).exists()) else {
+        return Vec::new();
+    };
+    let manifest = installed.join(name).join("package.json");
+    let main = rasp_write::own_text(&manifest).and_then(|text| {
+        let package: serde_json::Value = serde_json::from_str(&text).ok()?;
+        let main = package.get("main")?.as_str()?;
+        config_at(&installed.join(name), main)
+    });
+    let itself = config_at(&installed, name);
+    let manifest = dunce::canonicalize(manifest).ok();
+    itself.into_iter().chain(main).chain(manifest).collect()
+}
+
+pub(super) fn named_by_settings_of_programs(files: Vec<PathBuf>) -> Vec<PathBuf> {
+    let is_wanted = |path: &PathBuf| {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let mut others = SETTINGS_OF_PROGRAMS.iter();
+        names_files(path) || others.any(|start| name.starts_with(start))
+    };
+    files_named_in(files.into_iter().filter(is_wanted).collect())
+}
+
 pub(super) fn named_by_settings(mut left: Vec<PathBuf>) -> Vec<PathBuf> {
     left.retain(|path| names_files(path));
+    files_named_in(left)
+}
+
+fn files_named_in(mut left: Vec<PathBuf>) -> Vec<PathBuf> {
     let mut found = BTreeSet::new();
     while let Some(file) = left.pop() {
         let Some((text, folder)) = text_that_names_files(&file).zip(file.parent()) else {
             continue;
         };
         let is_end = |c: char| c.is_whitespace() || "\"'`,()[]{}<>=".contains(c);
-        let names: BTreeSet<&str> = text
-            .split(['"', '\'', '`', '\n'])
+        let quoted = text.split(['"', '\'', '`', '\n']);
+        let packages: BTreeSet<&str> = quoted.clone().filter(|name| is_a_package(name)).collect();
+        let installed = packages
+            .into_iter()
+            .flat_map(|name| files_of_a_package(folder, name));
+        let names: BTreeSet<&str> = quoted
             .chain(text.split(is_end))
             .filter(|name| name.contains(['/', '.']) && !name.contains('*'))
             .collect();
-        for path in names.into_iter().filter_map(|name| config_at(folder, name)) {
-            if found.insert(path.clone()) {
+        let beside = names.into_iter().filter_map(|name| config_at(folder, name));
+        left.extend(beside.filter(|path| found.insert(path.clone())));
+        for path in installed {
+            let names_more = path.extension().is_some_and(|end| {
+                ["json", "jsonc", "yaml", "yml"]
+                    .iter()
+                    .any(|data| end == *data)
+            });
+            if found.insert(path.clone()) && names_more {
                 left.push(path);
             }
         }
