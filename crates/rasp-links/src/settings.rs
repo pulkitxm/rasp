@@ -112,6 +112,18 @@ pub struct Fragments {
     pub text: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub enum Tls {
+    #[serde(rename = "TLSv1_0")]
+    V10,
+    #[serde(rename = "TLSv1_1")]
+    V11,
+    #[serde(rename = "TLSv1_2")]
+    V12,
+    #[serde(rename = "TLSv1_3")]
+    V13,
+}
+
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum FragmentMode {
@@ -242,7 +254,7 @@ pub struct Settings {
     pub max_redirects: Option<usize>,
     pub max_retries: Option<u32>,
     pub method: Option<String>,
-    pub min_tls: Option<String>,
+    pub min_tls: Option<Tls>,
     pub offline: Option<bool>,
     pub preprocess: Option<Command>,
     pub remap: Vec<String>,
@@ -429,10 +441,7 @@ impl Settings {
     #[must_use]
     pub fn without_effect(&self) -> Vec<&'static str> {
         let on = |switch: Option<bool>| switch == Some(true);
-        let old_tls = self
-            .min_tls
-            .as_ref()
-            .is_some_and(|version| matches!(version.as_str(), "TLSv1_0" | "TLSv1_1"));
+        let old_tls = matches!(self.min_tls, Some(Tls::V10 | Tls::V11));
         [
             ("archive", self.archive.is_some()),
             ("cookie_jar", self.cookie_jar.is_some()),
@@ -600,6 +609,10 @@ mod tests {
             settings.without_effect(),
             ["cookie_jar", "format", "min_tls", "suggest"]
         );
+        let error = read(&[("lychee.toml", "min_tls = \"TLSv1.3\"\n")])
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("TLSv1_3"), "{error}");
         let error = read(&[("lychee.toml", "time_out = 3\n")])
             .unwrap_err()
             .to_string();

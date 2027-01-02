@@ -30,7 +30,7 @@ use crate::extract::{Kind, Reads};
 use crate::files::Files;
 use crate::filter::Filter;
 use crate::resolve::Bases;
-pub use crate::settings::{Codes, Fragments, Host, Settings, Unusable, duration, host_name};
+pub use crate::settings::{Codes, Fragments, Host, Settings, Tls, Unusable, duration, host_name};
 pub use crate::web::Net;
 use crate::web::Web;
 
