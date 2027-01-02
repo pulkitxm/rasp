@@ -183,6 +183,29 @@ pub fn has_accessible_name(element: &AnyHtmlTagElement) -> bool {
 /// Checks if an [`HtmlElement`] has a truthy `aria-hidden` attribute.
 ///
 /// [`HtmlElement`]: biome_html_syntax::HtmlElement
+const FILLED_BY: [&str; 9] = [
+    "ng-bind",
+    "ng-bind-html",
+    "v-text",
+    "v-html",
+    "x-text",
+    "x-html",
+    "data-bind",
+    "data-i18n",
+    "[innerhtml]",
+];
+
+pub fn may_hold_content(element: &AnyHtmlTagElement) -> bool {
+    let name = element.tag_name();
+    let is_filled_elsewhere = name
+        .is_some_and(|name| name.text().contains('-') || name.text().eq_ignore_ascii_case("slot"));
+    is_filled_elsewhere
+        || has_accessible_name(element)
+        || FILLED_BY
+            .iter()
+            .any(|name| element.find_attribute_by_name(name).is_some())
+}
+
 pub fn html_element_has_truthy_aria_hidden(element: &biome_html_syntax::HtmlElement) -> bool {
     if let Some(attr) = element.find_attribute_or_vue_binding("aria-hidden")
         && is_aria_hidden_value_truthy(&attr)

@@ -13,7 +13,7 @@ use crate::html::a11y::{
     get_truthy_aria_hidden_attribute, html_element_has_truthy_aria_hidden,
     html_self_closing_element_has_accessible_name,
     html_self_closing_element_has_non_empty_attribute,
-    html_self_closing_element_has_truthy_aria_hidden,
+    html_self_closing_element_has_truthy_aria_hidden, may_hold_content,
 };
 
 declare_lint_rule! {
@@ -105,11 +105,17 @@ impl Rule for UseAnchorContent {
             return None;
         }
 
+        tag_element.find_attribute_or_vue_binding("href")?;
+
         // Check if the anchor itself has aria-hidden attribute
         if let Some(aria_hidden_attr) = get_truthy_aria_hidden_attribute(&tag_element) {
             return Some(UseAnchorContentState {
                 aria_hidden_attribute: Some(aria_hidden_attr),
             });
+        }
+
+        if may_hold_content(&tag_element) {
+            return None;
         }
 
         // Handle self-closing anchors - they have no content
@@ -143,7 +149,7 @@ impl Rule for UseAnchorContent {
             rule_category!(),
             node.syntax().text_trimmed_range(),
             markup! {
-                "Provide screen reader accessible content when using "<Emphasis>"a"</Emphasis>" elements."
+                "Provide a link text that a screen reader can read."
             },
         )
         .note(markup! {
@@ -185,7 +191,9 @@ fn has_accessible_content(html_child_list: &HtmlElementList, is_astro: bool) -> 
             if html_element_has_truthy_aria_hidden(element) {
                 false
             } else {
-                has_accessible_content(&element.children(), is_astro)
+                let tag = AnyHtmlElement::from(element.clone()).as_any_html_tag_element();
+                tag.is_some_and(|tag| may_hold_content(&tag))
+                    || has_accessible_content(&element.children(), is_astro)
             }
         }
         AnyHtmlElement::HtmlSelfClosingElement(element) => {
