@@ -31,12 +31,17 @@ fn keep_type_column(specs: &[Spec<'_>]) -> Vec<bool> {
     keep
 }
 
+fn is_legal_in_an_import(c: char) -> bool {
+    if c.is_ascii() {
+        return c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.' | '/' | '@' | '_' | '~');
+    }
+    c != char::REPLACEMENT_CHARACTER && is_visible(c)
+}
+
 fn canonical_import_path(quoted: &str) -> Option<String> {
-    const ILLEGAL: &str = "!\"#$%&'()*,:;<=>?[\\]^{|}`\u{FFFD}";
     let path = unquote(quoted)?.into_owned();
     let path = String::from_utf8(path).ok()?;
-    let legal = |c| is_visible(c) && !ILLEGAL.contains(c);
-    if path.is_empty() || !path.chars().all(legal) {
+    if path.is_empty() || !path.chars().all(is_legal_in_an_import) {
         return None;
     }
     Some(format!("\"{path}\""))
@@ -214,5 +219,19 @@ impl<'a, 's> Printer<'a, 's> {
     pub(crate) fn end_file(&mut self) {
         self.space(Space::Newline);
         self.finish();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{is_legal_in_an_import, is_visible};
+
+    #[test]
+    fn an_import_holds_the_characters_that_go_allows() {
+        const ILLEGAL: &str = "!\"#$%&'()*,:;<=>?[\\]^{|}`\u{FFFD}";
+        for c in '\0'..=char::MAX {
+            let is_legal = is_visible(c) && !ILLEGAL.contains(c);
+            assert_eq!(is_legal_in_an_import(c), is_legal, "{c:?}");
+        }
     }
 }

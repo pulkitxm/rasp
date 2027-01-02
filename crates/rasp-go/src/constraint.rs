@@ -205,12 +205,14 @@ fn single_line(line: &str) -> Option<&str> {
 }
 
 fn split_go_build(line: &str) -> Option<&str> {
-    let line = single_line(line)?;
     line.strip_prefix("//go:build")?;
-    separated_expression(line.trim().strip_prefix("//go:build")?)
+    separated_expression(single_line(line)?.trim().strip_prefix("//go:build")?)
 }
 
 fn split_plus_build(line: &str) -> Option<&str> {
+    line.strip_prefix("//")?
+        .trim_start()
+        .strip_prefix("+build")?;
     let line = single_line(line)?.strip_prefix("//")?.trim();
     separated_expression(line.strip_prefix("+build")?)
 }
