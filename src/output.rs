@@ -1018,7 +1018,12 @@ pub(crate) fn fmt_report(
         _ = write!(line, "{before}{missing}");
     }
     if !report.skipped.is_empty() {
-        _ = write!(line, ", {} skipped", crate::skipped::count(&report.skipped));
+        _ = write!(
+            line,
+            ", {} skipped ({})",
+            crate::skipped::count(&report.skipped),
+            crate::skipped::by_reason(&report.skipped)
+        );
     }
     writeln!(out, "{line}")?;
     nothing(out, style)?;
