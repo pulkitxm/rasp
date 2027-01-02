@@ -111,8 +111,8 @@ impl Aliases {
                     let rest = rest.strip_suffix(end.as_str()).unwrap_or(rest);
                     let start = without_glob(text);
                     let any = rest.split_once("${").map(|(before, _)| {
-                        let named = text.replacen('*', &format!("{before}*"), 1);
-                        named.get(start.len()..).unwrap_or_default().to_owned()
+                        let narrowed = text.replacen('*', &format!("{before}*"), 1);
+                        narrowed.get(start.len()..).unwrap_or_default().to_owned()
                     });
                     Filled {
                         path: PathBuf::from(text.replacen('*', rest, 1)),
