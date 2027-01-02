@@ -493,7 +493,7 @@ impl Config {
     }
 
     fn from_table(table: toml::Table, origin: &Path) -> Result<Self> {
-        refuse_lists(&table, &mut Vec::new())
+        refuse_lists(&table)
             .with_context(|| format!("invalid config {}", dunce::simplified(origin).display()))?;
         #[cfg(debug_assertions)]
         let checked = toml::Value::Table(table.clone());
@@ -1472,12 +1472,16 @@ const TABLES: &[&str] = &[
     "tasks.*",
 ];
 
-fn is_a_table(path: &[&str]) -> bool {
-    let may_hold = |known: &str| {
-        let rest = path.first().and_then(|first| known.strip_prefix(first));
-        rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+fn tables_of(name: &str) -> Vec<&'static str> {
+    let is_of_it = |known: &&str| {
+        let below = known.strip_prefix(name);
+        below.is_some_and(|below| below.is_empty() || below.starts_with('.'))
     };
-    TABLES.iter().filter(|known| may_hold(known)).any(|known| {
+    TABLES.iter().copied().filter(is_of_it).collect()
+}
+
+fn is_a_table(path: &[&str], tables: &[&str]) -> bool {
+    tables.iter().any(|known| {
         let mut parts = known.split('.');
         let mut path = path.iter();
         path.by_ref().all(|key| {
@@ -1487,26 +1491,30 @@ fn is_a_table(path: &[&str]) -> bool {
     })
 }
 
-fn refuse_lists<'t>(table: &'t toml::Table, path: &mut Vec<&'t str>) -> Result<()> {
-    for (key, value) in table {
-        path.push(key);
-        refuse_list(value, path)?;
-        _ = path.pop();
-    }
-    Ok(())
+fn refuse_lists(table: &toml::Table) -> Result<()> {
+    table
+        .iter()
+        .try_for_each(|(name, value)| refuse_list(value, &mut vec![name], &tables_of(name)))
 }
 
-fn refuse_list<'t>(value: &'t toml::Value, path: &mut Vec<&'t str>) -> Result<()> {
+fn refuse_list<'t>(value: &'t toml::Value, path: &mut Vec<&'t str>, tables: &[&str]) -> Result<()> {
     match value {
-        toml::Value::Table(table) => refuse_lists(table, path),
-        toml::Value::Array(_) if is_a_table(path) => {
+        toml::Value::Table(table) => {
+            for (key, value) in table {
+                path.push(key);
+                refuse_list(value, path, tables)?;
+                _ = path.pop();
+            }
+            Ok(())
+        }
+        toml::Value::Array(_) if is_a_table(path, tables) => {
             let place = path.join(".").replace(".[]", "");
             bail!("invalid type: a list, expected a table in [{place}]")
         }
         toml::Value::Array(items) => {
             path.push("[]");
             for item in items {
-                refuse_list(item, path)?;
+                refuse_list(item, path, tables)?;
             }
             _ = path.pop();
             Ok(())
@@ -1527,7 +1535,7 @@ fn section<T: serde::de::DeserializeOwned>(
     let Some(section) = merged(tables.into_iter()).remove(name) else {
         return Ok(None);
     };
-    refuse_list(&section, &mut vec![name])?;
+    refuse_list(&section, &mut vec![name], &tables_of(name))?;
     section
         .try_into()
         .map(Some)
