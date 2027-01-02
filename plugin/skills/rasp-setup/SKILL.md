@@ -13,7 +13,7 @@ rasp works without a config. Write none first.
 rasp --version
 ```
 
-Not found? Ask before you install for the whole machine:
+Not found? Ask before you install:
 
 - Node project: add the package `@pulkitxm/rasp` as a dev dependency, then `npx rasp`
 - Python project: `uv add --dev rasp-cli` or `pip install rasp-cli` in its environment
@@ -27,7 +27,7 @@ rasp lint -q
 rasp fmt -l
 ```
 
-They print counts, unchecked files and files to format. Drop `-q` to see the findings, for one folder when there are many.
+They print counts and files to format. Without `-q` they also list findings and files that were not checked. Name one folder for fewer.
 
 - Exit `0`: nothing to repair. Exit `1`: findings. Exit `2`: something could not be checked. Read why.
 - A line that names a command, such as `go mod download`, means files were not linted. Run it and lint again.
@@ -43,7 +43,7 @@ rasp check --fix
 rasp fmt
 ```
 
-Keep this order: a fix can leave a line unformatted. Commit the first format of everything alone, and only when the user wants it. Fix the rest by hand. When there are too many, tell the user how many. Do not turn rules off or exclude folders.
+Keep this order: a fix can leave a line unformatted. Commit the first format of everything alone, and only when the user wants it. Then run the tests: `rasp fmt` also formats fixtures. Restore those that break one and list them in `.raspignore`. Fix the rest by hand, or tell the user how many. Do not turn rules off.
 
 ## 4. Keep it clean
 
@@ -57,7 +57,7 @@ rasp init --ci github
 
 - `--local-ci` is for a project that has CI. It imports that as tasks in `rasp.toml` and installs git hooks. The new `[pipelines.ci]` replaces the built-in one: add `"check"`, `"fmt"` and `"lint"` to its `tasks`.
 - `--agents` gives coding agents hooks and an MCP server.
-- `--ci github` is for a project without CI. It writes a workflow that runs the `ci` pipeline.
+- `--ci github` is for a project without CI. It writes a workflow for `rasp ci`.
 
 ## 5. Check the result
 
@@ -66,4 +66,4 @@ rasp ci
 git status --short
 ```
 
-On an exit other than `0`, repair what failed, or say which tool is missing. Show the user the changed files. Git must ignore `.rasp/cache/`.
+On an exit other than `0`, repair what failed, or say which tool is missing. Show the user the changed files.
