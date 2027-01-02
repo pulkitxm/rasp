@@ -574,6 +574,20 @@ impl Store {
         self.file(&node.id).is_file()
     }
 
+    pub(super) fn has_to_learn(&self, node: &Node, key: &str) -> bool {
+        self.cannot_write.get().is_none() && !self.is_last(node, key)
+    }
+
+    fn is_last(&self, node: &Node, key: &str) -> bool {
+        use std::io::Read as _;
+        let mut start = Vec::with_capacity(key.len() + 1);
+        std::fs::File::open(self.file(&node.id)).is_ok_and(|file| {
+            let length = u64::try_from(key.len() + 1).unwrap_or(u64::MAX);
+            file.take(length).read_to_end(&mut start).is_ok()
+                && start.strip_suffix(b"\n") == Some(key.as_bytes())
+        })
+    }
+
     pub(super) fn load(&self, node: &Node) -> Option<LastRun> {
         read_last(&self.file(&node.id)).filter(|last| last.id == node.id)
     }

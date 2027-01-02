@@ -461,6 +461,19 @@ fn a_run_on_another_machine_is_said_once() {
 }
 
 #[test]
+fn going_back_to_an_earlier_state_is_the_last_run() {
+    let project = project(TEA, &[("src/a.txt", "one\n"), ("src/b.txt", "one\n")]);
+    project.kept("tea");
+    project.write("src/a.txt", "two\n");
+    project.kept("tea");
+    project.write("src/a.txt", "one\n");
+    project.kept("tea");
+    project.write("src/b.txt", "two\n");
+    let line = "src/b.txt changed (`src/**` in `inputs` of tea in rasp.toml)";
+    project.says("tea", line);
+}
+
+#[test]
 fn a_file_that_is_left_out_is_not_said_to_be_gone() {
     let config = "[tasks.tea]\nrun = \"cat src/a.txt\"\ninputs = [\"src/**\", \"more/*\"]\n";
     let files = [

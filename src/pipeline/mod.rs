@@ -1465,6 +1465,24 @@ impl Scheduler<'_> {
         Ok(key)
     }
 
+    fn note_a_hit(&mut self, index: usize, node: &Node, key: &str) -> Result<()> {
+        let store = &self.loaded.store;
+        if !store.has_to_learn(node, key) {
+            return Ok(());
+        }
+        let base = self.base.clone().filter(|_| node.follows_affected());
+        let bases = [None].into_iter().chain(base.as_ref().map(Some));
+        for base in bases {
+            let mut notes = store.notes_to_keep(Want::Both);
+            if self.key_with(index, base, &mut notes)?.as_deref() == Some(key) {
+                let folder = relative_dir(&self.loaded.root, &node.dir);
+                store.keep(node, folder, key, End::Kept, &notes);
+                break;
+            }
+        }
+        Ok(())
+    }
+
     fn explain(&mut self, index: usize, node: &Node) -> Vec<Reason> {
         if !self.use_cache {
             return Reason::option("--no-cache");
@@ -1858,6 +1876,7 @@ impl Scheduler<'_> {
             if let Some(key) = &key
                 && let Some(outcome) = self.cached(index, node, key, out)?
             {
+                self.note_a_hit(index, node, key)?;
                 self.finish(out, index, outcome)?;
                 return Ok(Next::Done);
             }
