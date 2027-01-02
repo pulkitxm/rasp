@@ -1559,7 +1559,9 @@ fn with_settings(
 ) -> Result<Output> {
     let cargo = Path::new(command.get_program());
     let output = keep_going(cargo, command, checkout)?;
-    if !settings::missed_by_clippy(workspace, &String::from_utf8_lossy(&output.stdout)) {
+    let said = String::from_utf8_lossy(&output.stdout);
+    if !settings::missed_by_clippy(workspace, &said) && !settings::missed_by_cargo(workspace, &said)
+    {
         return Ok(output);
     }
     let mark = checkout.map_or_else(
