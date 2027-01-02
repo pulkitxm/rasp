@@ -542,6 +542,28 @@ fn the_import_of_process_is_written_once_and_only_into_a_module() {
 }
 
 #[test]
+fn a_static_member_keeps_its_receiver_and_its_class() {
+    for text in [
+        "export class Till extends Shop {\n  static open() {\n    return super.open();\n  }\n}\n",
+        "export class Till {\n  static open(Till) {\n    return this.desk;\n  }\n}\n",
+    ] {
+        assert_eq!(places("noThisInStatic", &[("a.js", text)]).len(), 1);
+        assert_eq!(repaired("noThisInStatic", "a.js", text), text);
+    }
+    let text =
+        "export function make() {\n  return class Till {\n    static [this.name]() {}\n  };\n}\n";
+    assert_eq!(places("noThisInStatic", &[("a.js", text)]), Places::new());
+    assert_eq!(
+        repaired(
+            "noThisInStatic",
+            "a.js",
+            "export class Till {\n  static make() {\n    return class Desk extends this.Base {};\n  }\n}\n"
+        ),
+        "export class Till {\n  static make() {\n    return class Desk extends Till.Base {};\n  }\n}\n"
+    );
+}
+
+#[test]
 fn a_finding_says_in_words_what_its_repair_does() {
     for (rule, text, said) in [
         (

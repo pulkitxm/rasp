@@ -5,8 +5,8 @@ use biome_console::markup;
 use biome_diagnostics::Severity;
 use biome_js_factory::make;
 use biome_js_syntax::{
-    AnyJsClass, AnyJsClassMember, AnyJsExpression, JsArrowFunctionExpression, JsNewExpression,
-    JsSuperExpression, JsSyntaxToken, JsThisExpression,
+    AnyJsClass, AnyJsClassMember, AnyJsExpression, JsArrowFunctionExpression, JsIdentifierBinding,
+    JsNewExpression, JsSuperExpression, JsSyntaxKind, JsSyntaxToken, JsThisExpression,
 };
 use biome_rowan::{AstNode, AstNodeList, BatchMutationExt, SyntaxResult, declare_node_union};
 use biome_rule_options::no_this_in_static::NoThisInStaticOptions;
@@ -101,36 +101,8 @@ impl Rule for NoThisInStatic {
             return None;
         }
 
-        let static_method = this_super_expression
-            .syntax()
-            .ancestors()
-            .skip(1)
-            .find(|x| {
-                AnyJsControlFlowRoot::can_cast(x.kind())
-                    && !JsArrowFunctionExpression::can_cast(x.kind())
-            })
-            .and_then(AnyJsClassMember::cast)
-            .filter(|member| match member {
-                AnyJsClassMember::JsGetterClassMember(member) => member
-                    .modifiers()
-                    .iter()
-                    .any(|modifier| modifier.as_js_static_modifier().is_some()),
-                AnyJsClassMember::JsMethodClassMember(member) => member
-                    .modifiers()
-                    .iter()
-                    .any(|modifier| modifier.as_js_static_modifier().is_some()),
-                AnyJsClassMember::JsSetterClassMember(member) => member
-                    .modifiers()
-                    .iter()
-                    .any(|modifier| modifier.as_js_static_modifier().is_some()),
-                AnyJsClassMember::JsPropertyClassMember(member) => member
-                    .modifiers()
-                    .iter()
-                    .any(|modifier| modifier.as_js_static_modifier().is_some()),
-                AnyJsClassMember::JsStaticInitializationBlockClassMember(_) => true,
-                _ => false,
-            });
-        static_method.is_some().then_some(())
+        static_member(this_super_expression)?;
+        Some(())
     }
 
     fn diagnostic(ctx: &RuleContext<Self>, _: &Self::State) -> Option<RuleDiagnostic> {
@@ -157,10 +129,11 @@ impl Rule for NoThisInStatic {
 
     fn action(ctx: &RuleContext<Self>, _: &Self::State) -> Option<JsRuleAction> {
         let this_super_expression = ctx.query();
-        let class = this_super_expression
-            .syntax()
-            .ancestors()
-            .find_map(AnyJsClass::cast)?;
+        if is_called_on_this(this_super_expression) {
+            return None;
+        }
+        let member = static_member(this_super_expression)?;
+        let class = member.syntax().ancestors().find_map(AnyJsClass::cast)?;
         let suggested_class_name = if let JsThisSuperExpression::JsSuperExpression(_) =
             this_super_expression
         {
@@ -174,6 +147,15 @@ impl Rule for NoThisInStatic {
             let class_name = class.id()?.as_js_identifier_binding()?.name_token().ok()?;
             make::js_identifier_expression(make::js_reference_identifier(class_name))
         };
+        let name = suggested_class_name.syntax().text_trimmed().to_string();
+        let is_shadowed = member
+            .syntax()
+            .descendants()
+            .filter_map(JsIdentifierBinding::cast)
+            .any(|binding| binding.syntax().text_trimmed() == name.as_str());
+        if is_shadowed {
+            return None;
+        }
         let expr = AnyJsExpression::cast_ref(this_super_expression.syntax())?;
         let mut mutation = ctx.root().begin();
         mutation.replace_node(expr, suggested_class_name.into());
@@ -184,6 +166,68 @@ impl Rule for NoThisInStatic {
             mutation,
         ))
     }
+}
+
+fn static_member(expression: &JsThisSuperExpression) -> Option<AnyJsClassMember> {
+    let mut is_name_of_parent = false;
+    expression
+        .syntax()
+        .ancestors()
+        .skip(1)
+        .find(|node| {
+            let is_inside = !is_name_of_parent;
+            is_name_of_parent = node.kind() == JsSyntaxKind::JS_COMPUTED_MEMBER_NAME;
+            is_inside
+                && AnyJsControlFlowRoot::can_cast(node.kind())
+                && !JsArrowFunctionExpression::can_cast(node.kind())
+        })
+        .and_then(AnyJsClassMember::cast)
+        .filter(|member| match member {
+            AnyJsClassMember::JsGetterClassMember(member) => member
+                .modifiers()
+                .iter()
+                .any(|modifier| modifier.as_js_static_modifier().is_some()),
+            AnyJsClassMember::JsMethodClassMember(member) => member
+                .modifiers()
+                .iter()
+                .any(|modifier| modifier.as_js_static_modifier().is_some()),
+            AnyJsClassMember::JsSetterClassMember(member) => member
+                .modifiers()
+                .iter()
+                .any(|modifier| modifier.as_js_static_modifier().is_some()),
+            AnyJsClassMember::JsPropertyClassMember(member) => member
+                .modifiers()
+                .iter()
+                .any(|modifier| modifier.as_js_static_modifier().is_some()),
+            AnyJsClassMember::JsStaticInitializationBlockClassMember(_) => true,
+            _ => false,
+        })
+}
+
+fn is_called_on_this(expression: &JsThisSuperExpression) -> bool {
+    if !matches!(expression, JsThisSuperExpression::JsSuperExpression(_)) {
+        return false;
+    }
+    let Some(member) = expression.syntax().parent() else {
+        return true;
+    };
+    if matches!(
+        member.kind(),
+        JsSyntaxKind::JS_STATIC_MEMBER_ASSIGNMENT | JsSyntaxKind::JS_COMPUTED_MEMBER_ASSIGNMENT
+    ) {
+        return true;
+    }
+    let mut node = member;
+    while let Some(parent) = node.parent() {
+        match parent.kind() {
+            JsSyntaxKind::JS_PARENTHESIZED_EXPRESSION => node = parent,
+            JsSyntaxKind::JS_CALL_EXPRESSION | JsSyntaxKind::JS_TEMPLATE_EXPRESSION => {
+                return parent.first_child().as_ref() == Some(&node);
+            }
+            _ => return false,
+        }
+    }
+    false
 }
 
 declare_node_union! {
