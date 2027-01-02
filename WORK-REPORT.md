@@ -182,7 +182,17 @@ merged tree was not built.
 
 ## Checks
 
-CHECKS
+- All 942 test programs of the workspace: SUITE
+- Doc tests: DOC
+- As a user that is not root: the 43 test files that take a permission away,
+  `pipeline_key`, `stopped_runs` and the 1,711 unit tests of rasp. All pass but
+  one test of `rust_unchecked`, which starts the cargo of root by its full path;
+  it passes as root.
+- `cargo fmt --all --check`, clippy with `-D warnings` for Linux, for
+  `x86_64-pc-windows-msvc` and for the oxc crates: clean.
+- Each commit from the signals on was checked with `cargo check` by itself.
+- Instructions: see part 3, no command above +2.0 %.
+- Not run: anything on macOS and Windows.
 
 ## What the release notes must say
 
