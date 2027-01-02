@@ -70,12 +70,16 @@ All 27 tests of the three files tests/pipeline_far*.rs pass against this program
 
 Point 38 is now a patch too: `patches/nothing-removed-with-half-read-knip-settings.patch`, on top of the other ones. It is being built and is not proven yet.
 
-## Checks on the frozen code (3f8dd1408 with the two patches for the time)
+## Checks on the frozen release (85f50f2d)
+
+Its code is byte for byte 3f8dd1408 with my two patches for the time, only pages of the docs came after that.
 
 - `cargo fmt --all --check`: clean.
-- `rasp fmt --check` on the repository, as the job "rasp checks itself" runs it: **red**, site/src/pages/docs/pipelines.astro has 8 lines in another form. `patches/format-pipelines-page.patch` repairs it, it touches nothing else. I may only push to my own two branches, so it is a patch and not the branch wip-after-the-freeze.
-- `rasp lint` on the repository: 95 errors and 181 warnings in test files, the same numbers as 0.1.10 gives.
-- Clippy for the crates `rasp-oxc-*` and rasp-oxlint, exactly as in CI: clean. Clippy for all other crates with all targets, exactly as in CI: **red in two places**, tests/pipeline_far_edges.rs:211 (`format_collect`, in the test of my own patch, my mistake) and src/fmt/biome/kept.rs:181 (`mixed_read_write_in_expression`). `patches/clippy-after-the-freeze.diff` (`git apply`) repairs both, the run with it is going on.
+- The job "rasp checks itself" (`rasp fmt --check`): **red**, site/src/pages/docs/pipelines.astro.
+- Clippy for `rasp-oxc-*` and rasp-oxlint, as in CI: clean.
+- Clippy for the other crates with all targets, as in CI: **red in two places**, tests/pipeline_far_edges.rs:211 (`format_collect`, in the test of my own patch, my mistake) and src/fmt/biome/kept.rs:181 (`mixed_read_write_in_expression`).
+- `patches/fmt-and-clippy-on-the-frozen-release.patch` repairs all three, `git am` on 85f50f2d. `rasp fmt --check` is clean with it, clippy is running again. I may only push to my own two branches, so it is a patch and not the branch wip-after-the-freeze.
+- `rasp lint` on the repository: 95 errors and 181 warnings in test files, the same numbers as 0.1.10.
 
 ## The three questions, final numbers at 93b3b12e
 
