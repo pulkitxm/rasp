@@ -51,7 +51,7 @@ impl Migration {
         }
     }
 
-    pub(super) fn lose(&mut self, note: String) {
+    fn lose(&mut self, note: String) {
         self.lost += 1;
         self.note(note);
     }

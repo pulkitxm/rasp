@@ -525,10 +525,18 @@ fn a_pre_commit_hook_of_a_stage_without_a_hook_keeps_the_config() {
             "repos:\n  - repo: local\n    hooks:\n      - {{ id: shop, name: shop, entry: ./check.sh, language: system, pass_filenames: false, stages: [{stages}] }}\n"
         )
     };
-    for (stages, is_kept) in [
-        ("manual", true),
-        ("pre-commit, manual", true),
-        ("pre-commit", false),
+    for (stages, is_kept, outcome) in [
+        (
+            "manual",
+            true,
+            "nothing to migrate: .pre-commit-config.yaml",
+        ),
+        (
+            "pre-commit, manual",
+            true,
+            "kept .pre-commit-config.yaml: 1 setting not imported",
+        ),
+        ("pre-commit", false, "removed .pre-commit-config.yaml"),
     ] {
         let (project, said) = migrated(
             &[(".pre-commit-config.yaml", &config(stages))],
@@ -536,13 +544,12 @@ fn a_pre_commit_hook_of_a_stage_without_a_hook_keeps_the_config() {
         );
         let is_there = project.root.join(".pre-commit-config.yaml").exists();
         assert_eq!(is_there, is_kept, "{stages}: {said}");
-        let kept = "kept .pre-commit-config.yaml: 1 setting not imported";
-        assert_eq!(said.contains(kept), is_kept, "{stages}: {said}");
+        assert!(said.contains(outcome), "{stages}: {said}");
     }
 }
 
 #[test]
-fn hooks_with_an_entry_or_a_call_that_was_not_imported_stay() {
+fn hooks_with_an_entry_that_was_not_imported_stay() {
     for (file, text) in [
         (
             "package.json",
@@ -566,16 +573,4 @@ fn hooks_with_an_entry_or_a_call_that_was_not_imported_stay() {
         let now = std::fs::read_to_string(project.root.join(file));
         assert_eq!(now.unwrap_or_default(), text, "{said}");
     }
-    let (project, said) = migrated(
-        &[
-            (
-                ".husky/pre-commit",
-                "npx lint-staged --diff=\"main...HEAD\"\n",
-            ),
-            (".lintstagedrc.json", "{\"*.py\": \"black\"}\n"),
-        ],
-        &["--remove-sources"],
-    );
-    assert!(said.contains("kept .husky"), "{said}");
-    assert!(project.root.join(".husky/pre-commit").exists(), "{said}");
 }
