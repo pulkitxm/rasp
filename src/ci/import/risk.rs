@@ -2850,6 +2850,11 @@ pub(super) fn risk_in(script: &str, project: &Project) -> Option<String> {
     found
 }
 
+fn moves(words: &[String]) -> bool {
+    let verb = words.first().map(String::as_str);
+    matches!(verb, Some("cd" | "pushd" | "popd"))
+}
+
 fn walk(script: &str, project: &Project, mut each: impl FnMut(&Command, &Project)) {
     let found = commands(&with_known_folders(script));
     let mut project = project.clone();
@@ -2872,10 +2877,13 @@ fn walk(script: &str, project: &Project, mut each: impl FnMut(&Command, &Project
         for id in command.scope.iter().skip(shared) {
             outer.push((*id, project.clone()));
         }
-        if let [words] = filled(&command.words, &project.values).as_slice() {
-            project.change_folder(words);
-        } else {
-            project.change_folder(&["cd".to_owned(), "$".to_owned()]);
+        let ways = filled(&command.words, &project.values);
+        match ways.as_slice() {
+            [words] if moves(words) || !moves(&command.words) => project.change_folder(words),
+            _ if moves(&command.words) || ways.iter().any(|words| moves(words)) => {
+                project.change_folder(&["cd".to_owned(), "$".to_owned()]);
+            }
+            _ => {}
         }
         each(command, &project);
     }
