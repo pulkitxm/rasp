@@ -1376,7 +1376,7 @@ fn short_flags(words: &[String], wanted: &[char]) -> Option<(char, String)> {
     None
 }
 
-fn saved_to<'a>(name: &str, words: &'a [String]) -> Option<Cow<'a, str>> {
+pub(super) fn saved_to<'a>(name: &str, words: &'a [String]) -> Option<Cow<'a, str>> {
     let long = match name {
         "curl" => given_to(words, &["--output"]),
         "wget" => given_to(words, &["-O", "--output-document", "-qO"]).or_else(|| {

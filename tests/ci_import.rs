@@ -2349,6 +2349,12 @@ fn a_gate_job_is_known_in_every_form() {
 }
 
 fn in_the_pipeline(steps: &str) -> (bool, String) {
+    let (out, said) = imported(steps);
+    assert_eq!(out, Some(0), "{said}");
+    (!said.contains("not in the ci pipeline"), said)
+}
+
+fn imported(steps: &str) -> (Option<i32>, String) {
     let dir = project(".");
     let root = dir.path();
     write(
@@ -2356,10 +2362,10 @@ fn in_the_pipeline(steps: &str) -> (bool, String) {
         ".gitignore",
         "/target/\n/dist/\n.venv\nnode_modules\n",
     );
-    let text = format!("on: push\njobs:\n  unit:\n    runs-on: ubuntu-latest\n    steps:\n{steps}");
-    write(root, ".github/workflows/ci.yml", &text);
-    let said = ok(root, &["ci", "import"]);
-    (!said.contains("not in the ci pipeline"), said)
+    let file = format!("on: push\njobs:\n  unit:\n    runs-on: ubuntu-latest\n    steps:\n{steps}");
+    write(root, ".github/workflows/ci.yml", &file);
+    let out = rasp(root, &["ci", "import"]);
+    (out.status.code(), text(&out.stdout) + &text(&out.stderr))
 }
 
 #[test]
@@ -3477,4 +3483,24 @@ fn a_download_outside_the_project_is_left_out() {
             "cd /tmp/a\nrm ../../etc/x",
         ],
     );
+}
+
+#[test]
+fn a_job_left_with_a_download_is_no_check() {
+    let gone = "      - run: ./tools/missing.sh\n";
+    for get in [
+        "curl -fsSL https://example.com/shop -o shop && chmod +x shop",
+        "wget -q https://example.com/shop.tgz",
+        "curl -fsSL https://example.com/shop > shop",
+    ] {
+        let (_, said) = imported(&format!("      - run: {get}\n{gone}"));
+        assert!(said.contains("only prepares for the steps"), "{said}");
+    }
+    for check in [
+        "curl -fsS http://localhost:8080/health",
+        "curl -fsS -o /dev/null http://localhost:8080/health",
+    ] {
+        let (_, said) = imported(&format!("      - run: {check}\n{gone}"));
+        assert!(!said.contains("only prepares for the steps"), "{said}");
+    }
 }
