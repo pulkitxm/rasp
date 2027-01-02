@@ -85,9 +85,15 @@ fn insert(source: &str, tag: &Tag, text: &str) -> Edit {
         })
         .is_some_and(|attr| source.get(attr.span.end..attr.span.end + 1) == Some("/"));
     let tail = if unquoted { " " } else { "" };
+    let before = source.get(..at).unwrap_or_default().trim_end();
+    let value = if !tag.conditional && at > tag.name_end && before.ends_with('=') {
+        "\"\""
+    } else {
+        ""
+    };
     Edit {
         span: at..at,
-        text: format!("{}{text}{tail}", gap(source, tag)),
+        text: format!("{value}{}{text}{tail}", gap(source, tag)),
     }
 }
 
@@ -392,6 +398,8 @@ mod tests {
             ),
             ("<img width src=a>", "<img width=\"10\" src=a>"),
             ("<img width='' src=a>", "<img width='10' src=a>"),
+            ("<img src=a alt=>", "<img src=a alt=\"\" width=\"10\">"),
+            ("<img src='a?b='>", "<img src='a?b=' width=\"10\">"),
         ] {
             assert_eq!(change(before, "img", &set), after, "{before}");
         }
