@@ -239,6 +239,7 @@ pub(crate) fn run(invocation: Invocation) -> Result<Finished> {
     let mut stderr = Painted(BufWriter::new(rasp_write::stderr()));
     let left_out = Arc::default();
     let result = lenient(command, &left_out).run(&mut stdout, &mut stderr);
+    tell_that_it_read_types();
     stdout.flush()?;
     if let Some(left_out) = left_out.get() {
         let left_out = incomplete(left_out);
@@ -255,6 +256,12 @@ pub(crate) fn run(invocation: Invocation) -> Result<Finished> {
     } else {
         finished(result)
     })
+}
+
+fn tell_that_it_read_types() {
+    if oxc_linter::has_read_types() {
+        crate::skipped::tell_that_it_waits();
+    }
 }
 
 pub(crate) struct Ran {
@@ -332,6 +339,7 @@ pub(crate) fn run_into(invocation: Invocation, out: &mut Vec<u8>) -> Result<Ran>
     let mut stderr = BufWriter::new(rasp_write::stderr());
     let left_out: Arc<OnceLock<LeftOut>> = Arc::default();
     let result = until_settled(&command, &left_out, &mut stdout, &mut stderr)?;
+    tell_that_it_read_types();
     stderr.flush()?;
     if could_not_run(&result) {
         anyhow::bail!("oxlint failed: {}", String::from_utf8_lossy(&stdout).trim());
