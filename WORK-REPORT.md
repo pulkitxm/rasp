@@ -29,11 +29,11 @@ The brief names it `eval/words.py`. It is called `code_words.py` because the ses
 
 ## Files
 
-All runs in this table use a build without the repairs.
+All runs in this table use a build without the repairs. Together 589,470 files: the source packages of compilers, formatters, standard libraries and large projects, with their test suites.
 
 | Language | Files | Changed | Refused | To look at |
 | --- | ---: | ---: | ---: | ---: |
-| C, C++, Objective-C | CFILES | | | |
+| C, C++, Objective-C | 142,846 | 123,409 | 939 | 383 |
 | Java | 89,977 | 83,105 | 315 | 157 |
 | Go | 75,261 | 1,576 | 237 | 18 |
 | Python | 69,803 | 38,926 | 155 | 143 |
