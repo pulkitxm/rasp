@@ -234,3 +234,6 @@ impl Setups {
         self.brought.push((setup, brought));
     }
 }
+
+#[cfg(test)]
+mod tests;

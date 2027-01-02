@@ -53,10 +53,7 @@ impl Machine {
     fn install(&self, name: &str, version: &str) {
         let path = self.home().join("bin").join(name);
         if cfg!(windows) {
-            write(
-                &path.with_extension("cmd"),
-                &format!("@echo {version}\r\n"),
-            );
+            write(&path.with_extension("cmd"), &format!("@echo {version}\r\n"));
             return;
         }
         write(&path, &format!("#!/bin/sh\necho {version}\n"));

@@ -443,19 +443,22 @@ fn hashed(wanted: Hashed, hashes: &mut Hashes, keeps: bool) -> Result<Arc<Conten
 }
 
 fn around_step(
+    ring: Keyring<'_>,
     node: &Node,
     step: Step,
-    loaded: &Loaded,
     files: &[String],
     hashes: &mut Hashes,
-) -> Result<Vec<String>> {
-    let mut parts = step::surroundings(node, step, loaded, files)?;
+) -> Result<Option<Vec<String>>> {
+    let loaded = ring.loaded;
+    let Some(mut parts) = step::surroundings(node, step, loaded, files, ring.brought)? else {
+        return Ok(None);
+    };
     let kinds = kinds_outside(node, loaded, files);
     parts.extend(loaded.around.beside(&kinds, hashes)?);
     if let Some(project) = Hashed::project(node, loaded, files) {
         parts.push(hashed(project, hashes, false)?.hash.clone());
     }
-    Ok(parts)
+    Ok(Some(parts))
 }
 
 fn compared(node: &Node, loaded: &Loaded, content: &Content) -> Result<Vec<String>> {
@@ -474,11 +477,7 @@ fn compared_files(node: &Node, loaded: &Loaded, content: &Content) -> Result<Vec
 
 type Read = (PathBuf, Arc<Content>);
 
-fn read_by(
-    wanted: Hashed,
-    node: &Node,
-    hashes: &mut Hashes,
-) -> Result<(Arc<Content>, Vec<Read>)> {
+fn read_by(wanted: Hashed, node: &Node, hashes: &mut Hashes) -> Result<(Arc<Content>, Vec<Read>)> {
     let needs_names = node.spec.run.is_some();
     let content = if wanted.inputs.is_empty() {
         Arc::default()
@@ -544,9 +543,14 @@ fn node_key(
     let signs = reads_sql(node)
         .then(|| crate::tools::signs_of_sql_dialects(&node.dir, &content.files))
         .flatten();
-    let around = step
-        .map(|step| around_step(node, step, ring.loaded, &content.files, hashes))
-        .transpose()?;
+    let around = if let Some(step) = step {
+        let Some(around) = around_step(ring, node, step, &content.files, hashes)? else {
+            return Ok(None);
+        };
+        around
+    } else {
+        Vec::new()
+    };
     let compared = compared(node, ring.loaded, &content)?;
     let machine = if node.spec.run.is_some() {
         let Some(machine) = look_at_the_machine(ring, node, &content, &upstream) else {
@@ -570,7 +574,7 @@ fn node_key(
             .chain(ring.loaded.is_strict.then(|| "strict".to_owned()))
             .chain(fingerprint)
             .chain(signs)
-            .chain(around.into_iter().flatten())
+            .chain(around)
             .chain(compared)
             .chain(machine)
             .chain(ring.system.map(ToOwned::to_owned))
@@ -600,13 +604,8 @@ fn usable_key(
     node_key(ring, index, keys, hashes)
 }
 
-type HowToFind = fn(
-    Keyring<'_>,
-    usize,
-    &[Option<String>],
-    &mut Hashes,
-    &Cache,
-) -> Result<Option<String>>;
+type HowToFind =
+    fn(Keyring<'_>, usize, &[Option<String>], &mut Hashes, &Cache) -> Result<Option<String>>;
 
 fn own_key(
     ring: Keyring<'_>,
@@ -1138,8 +1137,12 @@ impl Scheduler<'_> {
         early.filter(|_| self.setups.are_in_front_of(index))
     }
 
-    fn is_changed_by_itself_alone(&mut self, index: usize, before: &str) -> bool {
-        let brought = self.setups.brought_by(index);
+    fn known_by_itself(&mut self, setup: usize, after: Option<&String>) -> Result<Option<String>> {
+        let before = self.keys.get(setup).cloned().flatten();
+        if !self.is_setup(setup) || after.is_none() || after == before.as_ref() {
+            return Ok(None);
+        }
+        let brought = self.setups.brought_by(setup);
         let ring = Keyring {
             graph: self.graph,
             loaded: self.loaded,
@@ -1149,13 +1152,27 @@ impl Scheduler<'_> {
             brought: &brought,
             system: None,
         };
-        let key = node_key(ring, index, &self.keys, &mut self.hashes);
-        key.ok().flatten().as_deref() == Some(before)
+        let key = node_key(ring, setup, &self.keys, &mut self.hashes);
+        if key.ok().flatten() != before {
+            return Ok(None);
+        }
+        self.learn(setup, after.cloned(), own_key)?;
+        Ok(after.cloned())
+    }
+
+    fn store(&self, index: usize, node: &Node, record: &mut Record) -> Result<()> {
+        if node.spec.setup {
+            return setup::remember(&self.cache, node, &record.key);
+        }
+        self.cache.store(node, record)?;
+        match self.early_of(index).filter(|_| self.setups.have_run()) {
+            Some(early) => self.cache.point(&early, &record.key),
+            None => Ok(()),
+        }
     }
 
     fn machine(&mut self, index: usize) -> Option<Machine> {
         let node = self.graph.nodes.get(index)?;
-        _ = node.spec.run.as_ref()?;
         let ring = Keyring {
             graph: self.graph,
             loaded: self.loaded,
@@ -1172,6 +1189,10 @@ impl Scheduler<'_> {
             Some(wanted) => read_by(wanted, node, &mut self.hashes).ok()?,
             None => (Arc::default(), Vec::new()),
         };
+        if let Some(step) = step_of(node) {
+            let tools = step::tools(step, self.loaded, &content.files, &[])?;
+            return Some(Machine::holding(tools));
+        }
         look_at_the_machine(ring, node, &content, &upstream)
     }
 
@@ -1597,20 +1618,9 @@ impl Scheduler<'_> {
         };
         let doubt = self.doubt(message.index, &finished.passing);
         let after = after.filter(|_| doubt.is_none());
-        let is_from_the_setup = node.spec.setup
-            && after != before
-            && after.is_some()
-            && before
-                .as_ref()
-                .is_some_and(|before| self.is_changed_by_itself_alone(message.index, before));
-        let before = if is_from_the_setup {
-            after.clone()
-        } else {
-            before
-        };
-        if is_from_the_setup {
-            self.learn(message.index, after.clone(), own_key)?;
-        }
+        let before = self
+            .known_by_itself(message.index, after.as_ref())?
+            .or(before);
         if finished.success && after != before {
             self.remember(message.index, None);
             if is_done {
@@ -1642,18 +1652,7 @@ impl Scheduler<'_> {
                 skipped: finished.skipped,
                 folder: None,
             };
-            let stored = if node.spec.setup {
-                setup::remember(&self.cache, node, &record.key)
-            } else {
-                let early = self.early_of(message.index);
-                let early = early.filter(|_| self.setups.have_run());
-                self.cache
-                    .store(node, &mut record)
-                    .and_then(|()| match early {
-                        Some(early) => self.cache.point(&early, &record.key),
-                        None => Ok(()),
-                    })
-            };
+            let stored = self.store(message.index, node, &mut record);
             self.note_outputs(message.index, node, &record);
             if let Err(error) = stored {
                 self.warn(out, &format!("cannot cache {}: {error:#}", node.id))?;

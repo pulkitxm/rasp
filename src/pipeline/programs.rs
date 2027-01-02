@@ -731,6 +731,14 @@ pub(super) fn add_length(seen: &mut Vec<u8>, path: &Path) {
 }
 
 impl Tool {
+    #[cfg(test)]
+    pub(super) fn holding(seen: &str) -> Self {
+        Self {
+            seen: seen.as_bytes().to_vec(),
+            ..Self::default()
+        }
+    }
+
     pub(super) fn add_to(&self, all: &mut Vec<u8>) {
         for part in &self.parts {
             all.extend(part);

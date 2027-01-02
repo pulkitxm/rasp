@@ -953,8 +953,7 @@ impl Cache {
         let same_as = same_as.to_owned();
         let text = serde_json::to_vec(&SameAs { same_as })?;
         let dir = self.dir.join("runs");
-        crate::cache::write_shared(&dir, &self.record_path(key), &text)?;
-        Ok(())
+        crate::cache::write_shared(&dir, &self.record_path(key), &text).map(drop)
     }
 
     pub(super) fn named(&self, hash: &str) -> Option<Named> {

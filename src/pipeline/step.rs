@@ -8,11 +8,12 @@ use globset::{Glob, GlobSetBuilder};
 use twox_hash::XxHash3_128;
 
 use super::around;
+use super::brought::Brought;
 use super::cache;
 use super::config::Step;
 use super::graph::Node;
 use super::machine::JAVA_HOME;
-use super::programs::{self, Names};
+use super::programs::{self, Names, Tools};
 use super::{Loaded, commit_of, commits_of_range, up_to_repository};
 
 const FAMILIES: [&str; 11] = [
@@ -101,25 +102,36 @@ fn programs_of(step: Step, files: &[String]) -> Names {
     programs.into_iter().map(ToOwned::to_owned).collect()
 }
 
-fn tools(step: Step, loaded: &Loaded, files: &[String]) -> String {
-    let around = &loaded.around;
+fn named_by_variables(step: Step) -> impl Iterator<Item = PathBuf> {
+    let names = VARIABLES.iter().filter(move |_| has_signs(step));
+    names
+        .filter(|name| name.starts_with("RASP_"))
+        .filter_map(|name| Some(PathBuf::from(std::env::var_os(name)?)))
+}
+
+pub(super) fn tools(
+    step: Step,
+    loaded: &Loaded,
+    files: &[String],
+    brought: &[&Brought],
+) -> Option<Tools> {
     let mut programs = programs_of(step, files);
+    let named = named_by_variables(step).filter(|file| file.parent() == Some(Path::new("")));
+    programs.extend(named.map(|file| file.to_string_lossy().into_owned()));
+    programs::tools(&loaded.around, programs, brought)
+}
+
+fn seen_of_the_tools(
+    step: Step,
+    loaded: &Loaded,
+    files: &[String],
+    brought: &[&Brought],
+) -> Option<String> {
     let mut seen = Vec::new();
-    if has_signs(step) {
-        let named = VARIABLES
-            .iter()
-            .filter(|name| name.starts_with("RASP_"))
-            .filter_map(|name| Some(PathBuf::from(std::env::var_os(name)?)));
-        for file in named {
-            if file.parent() == Some(Path::new("")) {
-                _ = programs.insert(file.to_string_lossy().into_owned());
-            }
-            if file.is_file() {
-                programs::add_file(around, &mut seen, &file);
-            }
-        }
+    for file in named_by_variables(step).filter(|file| file.is_file()) {
+        programs::add_file(&loaded.around, &mut seen, &file);
     }
-    let tools = programs::tools(around, programs);
+    let tools = tools(step, loaded, files, brought)?;
     if tools.contains_key("java")
         && let Some(home) = std::env::var_os(JAVA_HOME)
     {
@@ -127,9 +139,9 @@ fn tools(step: Step, loaded: &Loaded, files: &[String]) -> String {
         seen.push(0);
     }
     for tool in tools.values() {
-        seen.extend(&tool.seen);
+        tool.add_to(&mut seen);
     }
-    format!("{:032x}", XxHash3_128::oneshot(&seen))
+    Some(format!("{:032x}", XxHash3_128::oneshot(&seen)))
 }
 
 fn at_home() -> Vec<(String, PathBuf)> {
@@ -312,8 +324,12 @@ pub(super) fn surroundings(
     step: Step,
     loaded: &Loaded,
     files: &[String],
-) -> Result<Vec<String>> {
-    let mut parts = vec![variables().to_owned(), tools(step, loaded, files)];
+    brought: &[&Brought],
+) -> Result<Option<Vec<String>>> {
+    let Some(tools) = seen_of_the_tools(step, loaded, files, brought) else {
+        return Ok(None);
+    };
+    let mut parts = vec![variables().to_owned(), tools];
     parts.push(cache::hash_files(&files_beside(node, step, loaded)?)?);
     if node.spec.inputs.is_none() {
         if around::reads_settings_alone(step, files) {
@@ -335,5 +351,5 @@ pub(super) fn surroundings(
                 }),
         );
     }
-    Ok(parts)
+    Ok(Some(parts))
 }

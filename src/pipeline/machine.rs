@@ -476,7 +476,7 @@ fn add_scripts_of_packages(programs: &mut Names, node: &Node, root: &Path) {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(super) struct Machine {
     variables: Vec<u8>,
     pub(super) tools: Tools,
@@ -485,6 +485,13 @@ pub(super) struct Machine {
 }
 
 impl Machine {
+    pub(super) fn holding(tools: Tools) -> Self {
+        Self {
+            tools,
+            ..Self::default()
+        }
+    }
+
     pub(super) fn look(
         cache: &Cache,
         loaded: &Loaded,
