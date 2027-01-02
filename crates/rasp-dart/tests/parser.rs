@@ -1,6 +1,7 @@
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use rasp_dart::{Error, Options, Version, parse};
+use rasp_write::watched_time;
 
 mod tree;
 
@@ -232,7 +233,7 @@ fn the_deepest_code_is_formatted_or_left_alone() {
                     let run = |times, limit: Option<Duration>| {
                         let options = Options {
                             language_version: version,
-                            deadline: limit.map(|limit| Instant::now() + limit),
+                            deadline: limit.map(|limit| watched_time() + limit),
                             ..Options::default()
                         };
                         rasp_dart::format(&nested(open, middle, close, times), &options)

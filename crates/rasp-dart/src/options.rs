@@ -1,4 +1,4 @@
-use std::time::Instant;
+use std::time::Duration;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Version {
@@ -29,7 +29,7 @@ pub struct Options {
     pub indent: usize,
     pub trailing_commas: TrailingCommas,
     pub experiments: Vec<String>,
-    pub deadline: Option<Instant>,
+    pub deadline: Option<Duration>,
     pub memory_limit: Option<u64>,
     pub estimated_memory: Option<u64>,
 }

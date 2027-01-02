@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
 use rasp_dart::config::{ConfigCache, Exclusion, Note, Settings};
@@ -260,7 +260,7 @@ fn admitted(text: &str, options: &Options, work: Work) -> Result<Admitted, Error
     };
     let memory = crate::child::hold_memory(needed.div_ceil(share).saturating_add(work.search()));
     let time = limits.duration();
-    options.deadline = time.and_then(|time| Instant::now().checked_add(time));
+    options.deadline = time.and_then(|time| rasp_write::watched_time().checked_add(time));
     options.estimated_memory = Some(needed);
     Ok(Admitted {
         options,

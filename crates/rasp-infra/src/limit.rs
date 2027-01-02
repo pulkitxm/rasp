@@ -3,7 +3,9 @@ use std::collections::HashMap;
 use std::fmt;
 use std::num::NonZero;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use rasp_write::watched_time;
 
 const STEPS_PER_LOOK: u32 = 256;
 const BYTES_PER_HELPER: usize = 1_000_000;
@@ -21,7 +23,7 @@ thread_local! {
 #[derive(Debug, Clone, Copy)]
 struct Clock {
     time: Option<Duration>,
-    end: Option<Instant>,
+    end: Option<Duration>,
     steps: u32,
     over: bool,
 }
@@ -37,7 +39,7 @@ impl Clock {
     fn start(time: Option<Duration>) -> Self {
         Self {
             time,
-            end: time.and_then(|time| Instant::now().checked_add(time)),
+            end: time.and_then(|time| watched_time().checked_add(time)),
             ..Self::OFF
         }
     }
@@ -105,7 +107,7 @@ pub(crate) fn at(path: &str) {
             return;
         }
         let time = CLOCK.get().time;
-        let rest = end.saturating_duration_since(Instant::now());
+        let rest = end.saturating_sub(watched_time());
         let rest = LEFT.with_borrow_mut(|left| {
             _ = left.insert(std::mem::take(place), rest);
             left.get(path).copied().or(time)
@@ -201,7 +203,7 @@ impl<'a, T, R, P: Fn(&'a T) -> &'a str, W: Fn(usize, &'a T) -> R> Spread<'a, T, 
             self.over.store(true, Ordering::Relaxed);
             share.over = share.over.take().or(Some((index, place)));
         } else if let Some(end) = CLOCK.get().end {
-            let rest = end.saturating_duration_since(Instant::now());
+            let rest = end.saturating_sub(watched_time());
             _ = share.left.insert(place, rest);
         }
         output
@@ -248,7 +250,7 @@ fn spread_over<'a, T: Sync, R: Send>(
     let own = CLOCK
         .get()
         .end
-        .map(|end| end.saturating_duration_since(Instant::now()));
+        .map(|end| end.saturating_sub(watched_time()));
     let mut shares = std::thread::scope(|scope| {
         let hire = |_| {
             let builder = std::thread::Builder::new();
@@ -298,10 +300,10 @@ pub(crate) fn discard<T: Send>(bytes: usize, mut items: Vec<T>) {
 }
 
 pub(crate) fn wait<T>(work: impl FnOnce() -> T) -> T {
-    let start = Instant::now();
+    let start = watched_time();
     let output = work();
     let mut clock = CLOCK.get();
-    let later = |end: Instant| end.checked_add(start.elapsed());
+    let later = |end: Duration| end.checked_add(watched_time().saturating_sub(start));
     clock.end = clock.end.and_then(later);
     CLOCK.set(clock);
     output
@@ -333,7 +335,7 @@ pub(crate) fn step() -> bool {
     clock.steps += 1;
     if clock.steps >= STEPS_PER_LOOK {
         clock.steps = 0;
-        clock.over = Instant::now() >= end;
+        clock.over = watched_time() >= end;
     }
     CLOCK.set(clock);
     clock.over
@@ -343,7 +345,7 @@ pub(crate) fn look() -> bool {
     let mut clock = CLOCK.get();
     if let Some(end) = clock.end.filter(|_| !clock.over) {
         clock.steps = 0;
-        clock.over = Instant::now() >= end;
+        clock.over = watched_time() >= end;
         CLOCK.set(clock);
     }
     clock.over
@@ -352,6 +354,13 @@ pub(crate) fn look() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn spend(time: Duration) {
+        let end = watched_time() + time;
+        while watched_time() < end {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
 
     fn at_some_pace<T: PartialEq + fmt::Debug>(expected: &T, run: impl Fn(u64) -> T) {
         let mut results = Vec::new();
@@ -395,10 +404,10 @@ mod tests {
             let result = within(Some(Duration::from_millis(400 * pace)), || {
                 for (early, path) in early.iter_mut().zip(["a.tf", "b.tf", "c.tf"]) {
                     at(path);
-                    std::thread::sleep(Duration::from_millis(200 * pace));
+                    spend(Duration::from_millis(200 * pace));
                     *early = look();
                 }
-                std::thread::sleep(Duration::from_millis(400 * pace));
+                spend(Duration::from_millis(400 * pace));
                 at("d.tf");
             });
             (early, result)
@@ -411,7 +420,7 @@ mod tests {
         let result = within(Some(Duration::from_millis(300)), || {
             while turns < 100 && !look() {
                 at(["a.tf", "b.tf"][turns % 2]);
-                std::thread::sleep(Duration::from_millis(50));
+                spend(Duration::from_millis(50));
                 turns += 1;
             }
         });
@@ -474,7 +483,7 @@ mod tests {
             at_some_pace(&over(""), |pace| {
                 within(Some(Duration::from_millis(200 * pace)), || {
                     spread_over(helpers, files.split_at(before).0, |path| path, |_, _| ());
-                    std::thread::sleep(Duration::from_millis(300 * pace));
+                    spend(Duration::from_millis(300 * pace));
                     at("innocent.proto");
                     spread_over(helpers, &files, |path| path, |_, _| ());
                 })
@@ -504,12 +513,12 @@ mod tests {
             let part = Duration::from_millis(250 * pace);
             let slow = |index, _: &String| {
                 if index == 3 {
-                    std::thread::sleep(part);
+                    spend(part);
                 }
             };
             within(Some(Duration::from_millis(400 * pace)), || {
                 at("3.proto");
-                std::thread::sleep(part);
+                spend(part);
                 spread_over(3, &files, |path| path, slow);
             })
         });
@@ -520,7 +529,7 @@ mod tests {
         let files = numbers();
         let all_over = Cell::new(false);
         let result = within(Some(Duration::from_millis(100)), || {
-            std::thread::sleep(Duration::from_millis(150));
+            spend(Duration::from_millis(150));
             let over = spread_over(3, &files, |path| path, |_, _| look());
             all_over.set(!over.contains(&false));
         });
@@ -537,18 +546,18 @@ mod tests {
     fn spread_work_does_not_use_the_time_around_it() {
         let files = numbers();
         at_some_pace(&Ok(false), |pace| {
-            let slow = |_, _: &String| std::thread::sleep(Duration::from_millis(pace));
+            let slow = |_, _: &String| spend(Duration::from_millis(pace));
             within(Some(Duration::from_millis(400 * pace)), || {
-                std::thread::sleep(Duration::from_millis(250 * pace));
+                spend(Duration::from_millis(250 * pace));
                 spread_over(3, &files, |path| path, slow);
                 look()
             })
         });
         at_some_pace(&over::<bool>(""), |pace| {
             within(Some(Duration::from_millis(400 * pace)), || {
-                std::thread::sleep(Duration::from_millis(250 * pace));
+                spend(Duration::from_millis(250 * pace));
                 spread_over(3, &files, |path| path, |_, _| ());
-                std::thread::sleep(Duration::from_millis(250 * pace));
+                spend(Duration::from_millis(250 * pace));
                 look()
             })
         });
@@ -593,7 +602,7 @@ mod tests {
         at_some_pace(&(over("3.proto"), true), |pace| {
             let slow = |index, _: &String| {
                 if index == 3 {
-                    std::thread::sleep(Duration::from_millis(300 * pace));
+                    spend(Duration::from_millis(300 * pace));
                 }
             };
             let mut rounds = 0;
