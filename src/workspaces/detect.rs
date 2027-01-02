@@ -822,6 +822,49 @@ fn locked_deps(lock: &toml::Table, member: &str) -> Option<Vec<String>> {
     )
 }
 
+pub(crate) fn name_in(manifest: &Path, text: &str) -> Option<String> {
+    let of_toml = |part: &str| {
+        let table: toml::Table = text.parse().ok()?;
+        Some(table.get(part)?.get("name")?.as_str()?.to_owned())
+    };
+    match manifest.file_name()?.to_str()? {
+        "package.json" | "project.json" => {
+            let json: Json = serde_json::from_str(text).ok()?;
+            Some(json.get("name")?.as_str()?.to_owned())
+        }
+        "Cargo.toml" => of_toml("package"),
+        "pyproject.toml" => of_toml("project").map(|name| pep503(&name)),
+        "go.mod" => go_directives(text, "module").into_iter().next(),
+        _ => None,
+    }
+}
+
+pub(crate) fn names(manifest: &str, text: &str, package: &str) -> bool {
+    if manifest == "package.json" {
+        let is_a_need = |(at, _): (usize, &str)| {
+            let before = text.get(..at).unwrap_or_default();
+            let after = text.get(at + package.len()..).unwrap_or_default();
+            let is_a_key = || {
+                let end = after.strip_prefix('"').map(str::trim_start);
+                before.ends_with('"') && end.is_some_and(|end| end.starts_with(':'))
+            };
+            let is_an_alias = || before.ends_with(':') && after.starts_with(['@', '"']);
+            is_a_key() || is_an_alias()
+        };
+        return text.match_indices(package).any(is_a_need);
+    }
+    let is_part = |sign: char| sign.is_alphanumeric() || matches!(sign, '-' | '_' | '/' | '@');
+    let has = |text: &str, package: &str| {
+        text.match_indices(package).any(|(at, _)| {
+            let before = text.get(..at).and_then(|start| start.chars().next_back());
+            let after = text.get(at + package.len()..);
+            let after = after.and_then(|end| end.chars().next());
+            !before.is_some_and(is_part) && !after.is_some_and(|sign| sign != '@' && is_part(sign))
+        })
+    };
+    has(text, package) || has(&text.to_lowercase().replace(['_', '.'], "-"), package)
+}
+
 type Sources = BTreeMap<String, Vec<String>>;
 
 fn uv_sources(manifest: &toml::Table, path: &str) -> Sources {

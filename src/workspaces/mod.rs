@@ -15,6 +15,7 @@ use serde::Serialize;
 
 use self::detect::{Found, Kind};
 use crate::cli::real_toplevel;
+use crate::hooks::git;
 use crate::selection::{Untracked, touched, untracked, within_reach};
 use crate::style::Style;
 
@@ -366,6 +367,50 @@ pub(crate) fn seen_from(root: &Path, file: &Path) -> String {
     file.to_string_lossy().into_owned()
 }
 
+const MANIFESTS: [&str; 5] = [
+    "package.json",
+    "Cargo.toml",
+    "go.mod",
+    "pyproject.toml",
+    "project.json",
+];
+
+fn users_of_a_gone_package(
+    workspace: &Workspace,
+    top: &Path,
+    base: &str,
+    manifest: &Path,
+) -> BTreeSet<usize> {
+    let before = manifest
+        .strip_prefix(top)
+        .ok()
+        .and_then(|name| {
+            let name = name.to_string_lossy().replace('\\', "/");
+            git::look(top, &["show", &format!("{base}:{name}")]).ok()
+        })
+        .and_then(|found| detect::name_in(manifest, &String::from_utf8_lossy(&found.stdout)))
+        .filter(|name| !name.is_empty());
+    let Some(gone) = before else {
+        return BTreeSet::new();
+    };
+    let is_there = |package: &Package| package.name == gone || package.aliases.contains(&gone);
+    if workspace.packages.iter().any(is_there) {
+        return BTreeSet::new();
+    }
+    let names_it = |package: &&(usize, &Package)| {
+        MANIFESTS.iter().any(|name| {
+            let text = rasp_write::own_text(&workspace.abs(package.1).join(name));
+            text.is_some_and(|text| detect::names(name, &text, &gone))
+        })
+    };
+    let packages: Vec<(usize, &Package)> = workspace.packages.iter().enumerate().collect();
+    packages
+        .iter()
+        .filter(names_it)
+        .map(|(index, _)| *index)
+        .collect()
+}
+
 pub(crate) fn affected(workspace: &Workspace, base: &str) -> Result<Affected> {
     let top = real_toplevel(&workspace.root)?;
     let root = workspace
@@ -385,7 +430,13 @@ pub(crate) fn affected(workspace: &Workspace, base: &str) -> Result<Affected> {
     for file in &changed {
         let relative = seen_from(&root, file);
         let owner = workspace.owner_of(&relative);
-        let used_by = far.as_ref().map_or_default(|far| far.of_file(file, owner));
+        let mut used_by = far.as_ref().map_or_default(|far| far.of_file(file, owner));
+        let is_manifest = file
+            .file_name()
+            .is_some_and(|name| MANIFESTS.iter().any(|manifest| name == *manifest));
+        if is_manifest && !rasp_write::is_there(file) {
+            used_by.extend(users_of_a_gone_package(workspace, &top, base, file));
+        }
         if relative.starts_with("../") && used_by.is_empty() && owner.is_none() {
             continue;
         }
