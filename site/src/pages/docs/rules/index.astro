@@ -14,10 +14,12 @@ const fixable = reference.rules.filter((rule) => rule.fixable).length;
   <p class="lead">
     rasp ships {reference.rules.length} native rules that{" "}
     <a href="/docs/commands/check/">rasp check</a> runs over the text files of
-    the project. {reference.rules.filter((rule) => !/^(css|html)-/.test(rule.id)).length}{" "}
-    of them look at every language or at JSON, the others at CSS or HTML. {fixable} of them fix themselves with{" "}
-    <code>rasp --fix</code>. This page lists them all and explains how levels,
-    presets, overrides and suppressions fit together.
+    the project.{" "}
+    {reference.rules.filter((rule) => !/^(css|html)-/.test(rule.id)).length} of
+    them look at every language or at JSON, the others at CSS or HTML. {fixable}{" "}
+    of them fix themselves with <code>rasp --fix</code>. This page lists them
+    all and explains how levels, presets, overrides and suppressions fit
+    together.
   </p>
 
   <h2>All rules</h2>
@@ -108,8 +110,8 @@ rules = { debug-leftovers = "off" }`}</code></pre>
   <h2>Options</h2>
   <p>
     21 rules take options. The page of each rule lists its own, and this table
-    shows those of the rules for all files. Write the rule as a table with <code>level</code>{" "}
-    and the option:
+    shows those of the rules for all files. Write the rule as a table with{" "}
+    <code>level</code> and the option:
   </p>
   <table>
     <thead>

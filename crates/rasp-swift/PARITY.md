@@ -94,14 +94,14 @@ The tables compare every rule that needs no compiler, with its default options (
 
 Six default rules of SwiftLint reject code that swift-format writes. This crate does not report the code of the second column, and `fix` leaves it as it is, unless the configuration names the rule: with options of its own, or in `only_rules` or `opt_in_rules`. Then the rule works as in SwiftLint. Everything else these rules find is always reported.
 
-| Rule                         | What swift-format writes                                                              |
-| ---------------------------- | ------------------------------------------------------------------------------------- |
-| trailing_comma               | A comma after the last element when the closing bracket is on another line            |
-| opening_brace                | `{` below a signature or a condition over several lines or as long as the line        |
-| closure_parameter_position   | The captures and parameters of a closure on the line below its `{`                    |
-| function_name_whitespace     | The name of a function on the line below `func`, when both do not fit on one line     |
-| colon                        | No space after the colon in `let (a:b) = c` and `case let a:B = c`                    |
-| vertical_parameter_alignment | A parameter on the last line of the wrapped parameter before it                       |
+| Rule                         | What swift-format writes                                                          |
+| ---------------------------- | --------------------------------------------------------------------------------- |
+| trailing_comma               | A comma after the last element when the closing bracket is on another line        |
+| opening_brace                | `{` below a signature or a condition over several lines or as long as the line    |
+| closure_parameter_position   | The captures and parameters of a closure on the line below its `{`                |
+| function_name_whitespace     | The name of a function on the line below `func`, when both do not fit on one line |
+| colon                        | No space after the colon in `let (a:b) = c` and `case let a:B = c`                |
+| vertical_parameter_alignment | A parameter on the last line of the wrapped parameter before it                   |
 
 `superfluous_disable_command` says nothing about a command for a rule whose findings the formatter repairs, such as `line_length` or `comma`, because a command that was needed before is often not needed after. It reports these too when the configuration names `superfluous_disable_command` itself.
 

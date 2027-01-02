@@ -67,7 +67,7 @@ const guide: CommandGuide = {
         "Files that `.gitignore`, `.ignore`, `.git/info/exclude`, `.raspignore` or `files.exclude` leave out are never checked, fixed or formatted, also when you save them, and neither are `node_modules` and the other [default excludes](/docs/raspignore/). A save that leaves the text as it was checks that file again and prints only when its findings changed. On Linux and macOS so do new permissions. rasp does this three times for a file, and then not before something else changes. When a file and a link to it have the same finding, it is shown at the file. A link to a file or config outside the project is read when rasp starts, when the link is new and when a config changes, not when that file changes.",
         "You can send the output to a file in the project, as in `rasp watch > watch.log`. rasp sees that the file holds its own summaries, says so once and does not watch that file. Send filtered output, as in `rasp watch | grep new`, to a file outside the project: rasp cannot recognize it, and each run would start another one, at most about one a second.",
         "Changes that arrive together, such as a branch switch or a code generator that writes hundreds of files, are checked in one run. A change made during a run is checked right after it.",
-        "A change outside the project starts no run, also when a config in the project names that file, as in `extend = \"../shared/ruff.toml\"`. Start `rasp watch` again after such a change.",
+        'A change outside the project starts no run, also when a config in the project names that file, as in `extend = "../shared/ruff.toml"`. Start `rasp watch` again after such a change.',
       ],
     },
     {

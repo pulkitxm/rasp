@@ -312,9 +312,8 @@ run = "rasp check --staged --deny-warnings"`}</code></pre>
     <code>recommended</code>, <code>no-comments</code>, <code>no-crlf</code>,{" "}
     <code>max-lines</code>, <code>todo-comments</code> and{" "}
     <code>no-smart-quotes</code> are off, and so are most rules for CSS, HTML
-    and JSON. Turn them on one at a time, and let{" "}
-    <code>rasp --fix</code> clean up the rules marked <code>fix</code> before
-    you commit the change:
+    and JSON. Turn them on one at a time, and let <code>rasp --fix</code> clean
+    up the rules marked <code>fix</code> before you commit the change:
   </p>
   <pre data-title="rasp.toml"><code>{`preset = "recommended"
 
@@ -328,10 +327,10 @@ max-lines = { level = "warn", max = 600 }`}</code></pre>
     <code>strict</code> turns on the rules of <code>rasp check</code> that read
     all files, most of them as errors. Of the rules for CSS, HTML and JSON only{" "}
     <code>json-syntax</code> and <code>json-duplicate-keys</code> are on, so
-    turn on the others one by one; the rules of <code>rasp lint</code> stay as they are. Choose
-    it for a new project, or once the recommended config has grown to turn most
-    rules on anyway. Then the config lists the few rules you turn off instead of
-    the many you turn on:
+    turn on the others one by one; the rules of <code>rasp lint</code> stay as
+    they are. Choose it for a new project, or once the recommended config has
+    grown to turn most rules on anyway. Then the config lists the few rules you
+    turn off instead of the many you turn on:
   </p>
   <pre data-title="rasp.toml"><code>{`preset = "strict"
 

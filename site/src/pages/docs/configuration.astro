@@ -341,11 +341,11 @@ todo-comments = "error"`}</code></pre>
       <code>"strict"</code>
     </dt>
     <dd>
-      Every rule that reads all files is an error, except{" "}
-      <code>max-lines</code>, <code>todo-comments</code> and{" "}
-      <code>no-smart-quotes</code>, which are warnings. Most rules for one
-      language, such as <code>css-unknown-property</code>, stay off: turn them
-      on under <code>[rules]</code>.
+      Every rule that reads all files is an error, except <code>max-lines</code>
+      , <code>todo-comments</code> and <code>no-smart-quotes</code>, which are
+      warnings. Most rules for one language, such as{" "}
+      <code>css-unknown-property</code>, stay off: turn them on under{" "}
+      <code>[rules]</code>.
     </dd>
     <dt>
       <code>"none"</code>
@@ -711,8 +711,9 @@ max-file-size = { level = "error", max_bytes = 262144 }
 no-comments = { level = "error", allow = ["^// keep:"] }
 debug-leftovers = { level = "error", allow_paths = ["scripts/"] }`}</code></pre>
   <p>
-    21 native rules take options. The <a href="/docs/rules/">page of each rule</a>{" "}
-    lists its own. Those of the rules for all files are{" "}
+    21 native rules take options. The{" "}
+    <a href="/docs/rules/">page of each rule</a> lists its own. Those of the
+    rules for all files are{" "}
     <a href="/docs/rules/max-lines/">
       <code>max-lines</code>
     </a>{" "}
