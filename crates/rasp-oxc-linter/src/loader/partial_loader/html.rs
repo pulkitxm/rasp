@@ -153,7 +153,11 @@ pub(super) fn length_before_a_script(rest: &str) -> Option<usize> {
     let (tag, after) = rest.split_at(length);
     let holds_text = ["style", "textarea", "title"].contains(&name) && !tag.ends_with("/>");
     let text = if holds_text { length_of_text(after, name)? } else { 0 };
-    (!tag.contains(SCRIPT_START)).then_some(length + text)
+    if tag.contains(SCRIPT_START) {
+        return None;
+    }
+    let hides_a_script = after[..text].contains(SCRIPT_START);
+    Some(if hides_a_script { length } else { length + text })
 }
 
 fn ends_a_name(rest: &str) -> bool {

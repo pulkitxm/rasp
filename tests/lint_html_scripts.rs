@@ -379,6 +379,44 @@ fn a_mark_of_a_comment_in_a_component_hides_no_script() {
 }
 
 #[test]
+fn a_name_of_an_element_in_running_text_hides_no_script() {
+    for element in ["style", "title", "textarea"] {
+        for before in [
+            format!("{{/* the <{element}> below is global */}}"),
+            format!("<code>{{\"<{element}>\"}}</code>"),
+        ] {
+            let text = format!(
+                "---\n---\n{before}\n<script>\ndebugger;\n</script>\n<{element}>h1 {{}}</{element}>\n"
+            );
+            for name in ["a.vue", "a.svelte", "a.astro"] {
+                let text = if name == "a.astro" {
+                    text.clone()
+                } else {
+                    text.replace("---", "")
+                };
+                let config = config("", "no-debugger = \"error\"\n");
+                let repo = Repo::new(&[("rasp.toml", &config), (name, &text)]);
+                assert_eq!(repo.places(), ["no-debugger 5:1"], "{name}: {before}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_language_of_a_vue_script_is_read_from_its_own_attribute() {
+    let config = config("", "no-debugger = \"error\"\n");
+    for before in [
+        "<script name=\"language-menu\" lang=\"ts\">\nlet tea: string;\n</script>",
+        "<script data-lang=\"x\" lang=\"ts\">\nlet tea: string;\n</script>",
+        "<script lang=\"coffee\">\ntea = -> 1\n</script>",
+    ] {
+        let text = format!("{before}\n<script setup lang=\"ts\">\ndebugger;\n</script>\n");
+        let repo = Repo::new(&[("rasp.toml", &config), ("a.vue", &text)]);
+        assert_eq!(repo.places(), ["no-debugger 5:1"], "{before}");
+    }
+}
+
+#[test]
 fn the_tag_of_a_script_in_a_component_may_span_several_lines() {
     let config = config("", "no-debugger = \"error\"\n");
     for name in ["a.vue", "a.svelte", "a.astro"] {

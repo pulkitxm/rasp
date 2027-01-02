@@ -2,7 +2,10 @@ use oxc_span::SourceType;
 
 use crate::frameworks::FrameworkOptions;
 
-use super::{JavaScriptSource, find_script_closing_angle, find_script_end, find_script_start};
+use super::{
+    AttributeValue, JavaScriptSource, find_attribute, find_script_closing_angle, find_script_end,
+    find_script_start,
+};
 
 pub struct VuePartialLoader<'a> {
     source_text: &'a str,
@@ -40,86 +43,55 @@ impl<'a> VuePartialLoader<'a> {
 
     /// Find the next `<script>` block, starting at offset `pointer`, and advance `pointer` past it.
     fn parse_script(&self, pointer: &mut usize) -> Option<JavaScriptSource> {
-        // find opening "<script"
-        *pointer += find_script_start(self.source_text, *pointer)?;
+        loop {
+            // find opening "<script"
+            *pointer += find_script_start(self.source_text, *pointer)?;
 
-        // skip `<script-`
-        if !self.source_text[*pointer..].starts_with(|c: char| c.is_ascii_whitespace() || c == '>')
-        {
-            return self.parse_script(pointer);
+            // skip `<script-`
+            if !self.source_text[*pointer..]
+                .starts_with(|c: char| c.is_ascii_whitespace() || c == '>')
+            {
+                continue;
+            }
+
+            // find closing ">"
+            let offset = find_script_closing_angle(self.source_text, *pointer)?;
+            let content = &self.source_text[*pointer..*pointer + offset];
+            let lang = Self::extract_lang_attribute(content);
+            let is_setup = find_attribute(content, "setup").is_some();
+
+            *pointer += offset + 1;
+            let js_start = *pointer;
+
+            // find "</script>"
+            let (offset, end) = find_script_end(&self.source_text[*pointer..])?;
+            let js_end = *pointer + offset;
+            *pointer += end;
+
+            let Ok(mut source_type) = SourceType::from_extension(lang) else { continue };
+            // Vue script blocks are ESM modules - upgrade unambiguous to module
+            if source_type.is_unambiguous() {
+                source_type = source_type.with_module(true);
+            }
+            if !lang.contains('x') {
+                source_type = source_type.with_standard(true);
+            }
+
+            // NOTE: loader checked that source_text.len() is less than u32::MAX
+            #[expect(clippy::cast_possible_truncation)]
+            return Some(JavaScriptSource::partial_with_framework_options(
+                source_type,
+                if is_setup { FrameworkOptions::VueSetup } else { FrameworkOptions::Default },
+                js_start as u32,
+                js_end as u32,
+            ));
         }
-
-        // find closing ">"
-        let offset = find_script_closing_angle(self.source_text, *pointer)?;
-
-        // get ts and jsx attribute
-        let content = &self.source_text[*pointer..*pointer + offset];
-
-        // parse `lang`
-        let lang = Self::extract_lang_attribute(content);
-        let is_setup = content.contains("setup"); // check if "setup" is present, does not check if its inside an attribute
-
-        let Ok(mut source_type) = SourceType::from_extension(lang) else { return None };
-        // Vue script blocks are ESM modules - upgrade unambiguous to module
-        if source_type.is_unambiguous() {
-            source_type = source_type.with_module(true);
-        }
-        if !lang.contains('x') {
-            source_type = source_type.with_standard(true);
-        }
-
-        *pointer += offset + 1;
-        let js_start = *pointer;
-
-        // find "</script>"
-        let (offset, end) = find_script_end(&self.source_text[*pointer..])?;
-        let js_end = *pointer + offset;
-        *pointer += end;
-
-        // NOTE: loader checked that source_text.len() is less than u32::MAX
-        #[expect(clippy::cast_possible_truncation)]
-        Some(JavaScriptSource::partial_with_framework_options(
-            source_type,
-            if is_setup { FrameworkOptions::VueSetup } else { FrameworkOptions::Default },
-            js_start as u32,
-            js_end as u32,
-        ))
     }
 
     fn extract_lang_attribute(content: &str) -> &str {
-        let content = content.trim();
-
-        let Some(lang_index) = content.find("lang") else { return "mjs" };
-
-        // Move past "lang"
-        let mut rest = content[lang_index + 4..].trim_start();
-
-        if !rest.starts_with('=') {
-            return "mjs";
-        }
-
-        // Move past "="
-        rest = rest[1..].trim_start();
-
-        let first_char = rest.chars().next();
-
-        match first_char {
-            Some('"' | '\'') => {
-                let quote = first_char.unwrap();
-                rest = &rest[1..];
-                match rest.find(quote) {
-                    Some(end) => &rest[..end],
-                    None => "mjs", // Unterminated quote
-                }
-            }
-            Some(_) => {
-                // Unquoted value: take until first whitespace or attribute separator
-                match rest.find(|c: char| c.is_whitespace() || c == '>') {
-                    Some(end) => &rest[..end],
-                    None => rest, // whole rest is the lang value
-                }
-            }
-            None => "mjs", // nothing after =
+        match find_attribute(content, "lang") {
+            Some(AttributeValue::Value(lang)) if !lang.is_empty() => lang,
+            _ => "mjs",
         }
     }
 }
