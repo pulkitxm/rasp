@@ -367,7 +367,7 @@ const guide: CommandGuide = {
               ],
               [
                 "A `for` loop that is a `while` loop",
-                "`biome/use-while`. It is one of the rules that rasp took over from Biome. Each of them is off until you name it, and naming it is enough: `plugins` needs no entry. `rasp explain biome/use-while` says where to read about one.",
+                "`biome/use-while`. It is one of the rules that rasp took over from Biome. Each of them is off until you name it, and naming it is enough: `plugins` needs no entry. `rasp explain biome/use-while` says where to read about one. These rules read a file with the parser of Biome, which refuses some code that oxlint reads, such as `with` in a `.js` file. rasp then names the file, the line and the reason in a warning, runs every other rule on the file, and exits `2` with `--strict`.",
               ],
               [
                 "`filter(…)[0]` instead of `find(…)`",

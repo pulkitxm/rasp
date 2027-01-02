@@ -6,7 +6,7 @@ use serde::de::Error;
 use crate::{
     context::{ContextHost, LintContext},
     rule::Rule,
-    utils::{BiomeRule, biome_source, tell_biome_problem},
+    utils::{BiomeRule, biome_source, tell_biome_problem, tell_refused_by_biome},
 };
 
 #[derive(Debug, Default, Clone)]
@@ -78,8 +78,9 @@ impl Rule for OrganizeImports {
         let Some((path, source)) = biome_source(ctx) else {
             return;
         };
-        let Ok(mut found) = unorganized(text, source, path, &self.0) else {
-            return;
+        let mut found = match unorganized(text, source, path, &self.0) {
+            Ok(found) => found,
+            Err(refused) => return tell_refused_by_biome(&refused, ctx),
         };
         if let Some(first) = found.first_mut() {
             first.fix = organized(text, source, path, &self.0).ok().flatten();

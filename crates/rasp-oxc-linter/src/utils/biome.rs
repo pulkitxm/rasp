@@ -1,8 +1,10 @@
+use std::{path::Path, sync::OnceLock};
+
 use camino::Utf8Path;
 use oxc_diagnostics::OxcDiagnostic;
 use oxc_span::Span;
 use rasp_biome_rules::{
-    Change, JsFileSource, Problem, check_options, problems, source_in_page, source_of,
+    Change, JsFileSource, NotParsed, Problem, check_options, problems, source_in_page, source_of,
 };
 use serde::de::Error;
 use serde_json::{Map, Value};
@@ -11,6 +13,18 @@ use crate::{
     context::{ContextHost, LintContext},
     loader::HTML_EXTENSIONS,
 };
+
+static ON_REFUSED_BY_BIOME: OnceLock<fn(&Path, usize, &str)> = OnceLock::new();
+
+pub fn on_refused_by_biome(hook: fn(&Path, usize, &str)) {
+    _ = ON_REFUSED_BY_BIOME.set(hook);
+}
+
+pub fn tell_refused_by_biome(refused: &NotParsed, ctx: &LintContext) {
+    if let Some(hook) = ON_REFUSED_BY_BIOME.get() {
+        hook(ctx.file_path(), ctx.start_of_script() + refused.start, &refused.reason);
+    }
+}
 
 const SCRIPTS: [&str; 8] = ["js", "cjs", "mjs", "jsx", "ts", "cts", "mts", "tsx"];
 
@@ -46,11 +60,9 @@ impl BiomeRule {
         let Some((path, source)) = biome_source(ctx) else {
             return;
         };
-        let Ok(found) = problems(ctx.source_text(), source, path, rule, &self.0) else {
-            return;
-        };
-        for problem in found {
-            tell_biome_problem(problem, ctx);
+        match problems(ctx.source_text(), source, path, rule, &self.0) {
+            Ok(found) => found.into_iter().for_each(|problem| tell_biome_problem(problem, ctx)),
+            Err(refused) => tell_refused_by_biome(&refused, ctx),
         }
     }
 }

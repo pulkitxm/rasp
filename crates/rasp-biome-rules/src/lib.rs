@@ -76,8 +76,21 @@ pub struct Change {
     pub is_safe: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct NotParsed;
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NotParsed {
+    pub start: usize,
+    pub reason: String,
+}
+
+impl NotParsed {
+    fn from(parsed: &Parse<AnyJsRoot>) -> Option<Self> {
+        let first = parsed.diagnostics().first()?;
+        Some(Self {
+            start: first.span().unwrap_or_default().start().into(),
+            reason: PrintDescription(first).to_string(),
+        })
+    }
+}
 
 struct NoSuppression;
 
@@ -144,11 +157,7 @@ fn parsed(text: &str, source: JsFileSource) -> Result<AnyJsRoot, NotParsed> {
             return root.clone();
         }
         let parsed = read_as(text, source);
-        let root = if parsed.has_errors() {
-            Err(NotParsed)
-        } else {
-            Ok(parsed.tree())
-        };
+        let root = NotParsed::from(&parsed).map_or_else(|| Ok(parsed.tree()), Err);
         *last = Some((text.into(), source, root.clone()));
         root
     })

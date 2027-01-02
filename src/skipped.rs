@@ -268,8 +268,11 @@ pub(crate) const EXCLUDED_FOLDER: &str = "is a folder left out by `files.exclude
 pub(crate) const EXCLUDED_PYTHON: &str =
     "is a folder whose Python files are left out by `files.exclude`";
 
+pub(crate) const NOT_BY_BIOME: &str = "is not checked by the biome/ rules";
+
 pub(crate) fn of_linted(skipped: &[Skipped]) -> usize {
-    skipped.iter().filter(|file| !file.was_named).count()
+    let is_left = |file: &&Skipped| !file.was_named && !file.reason.starts_with(NOT_BY_BIOME);
+    skipped.iter().filter(is_left).count()
 }
 
 pub(crate) fn asked(path: &Path, reason: &str) {

@@ -667,3 +667,64 @@ fn no_suggestion_puts_code_into_a_comment_or_takes_a_comment_away() {
         );
     }
 }
+
+const TWO_RULES: &str = "[lint.javascript]\nplugins = []\nhtml = true\n\n[lint.javascript.categories]\ncorrectness = \"off\"\n\n[lint.javascript.rules]\nno-debugger = \"warn\"\n";
+const OF_BIOME: &str = "\"biome/use-while\" = \"warn\"\n\"biome/no-double-comparison\" = \"warn\"\n\"biome/organize-imports\" = \"warn\"\n";
+const REFUSED: &str = "debugger;\nwith (till) open();\nfor (; till; ) {}\n";
+
+fn said(output: &Output) -> String {
+    String::from_utf8([&*output.stdout, &*output.stderr].concat())
+        .unwrap()
+        .replace('\\', "/")
+}
+
+#[test]
+fn a_file_that_biome_cannot_read_is_named_once_and_keeps_the_other_findings() {
+    let told = "warning: skipped a.js: is not checked by the biome/ rules: Biome cannot read line 2, column 1: `with` statements are not allowed in strict mode\n";
+    let repo = Repo::new("useWhile", "");
+    repo.write("rasp.toml", &format!("{TWO_RULES}{OF_BIOME}"));
+    repo.write("a.js", REFUSED);
+    repo.write("b.js", "export const till = 1;\n");
+    for args in [&[][..], &["--format", "stylish"], &["--format", "json"]] {
+        let output = repo.lint(args);
+        let text = said(&output);
+        assert_eq!(text.matches(told).count(), 1, "{args:?}: {text}");
+        assert!(text.contains("no-debugger"), "{args:?}: {text}");
+        assert_eq!(output.status.code(), Some(0), "{args:?}: {text}");
+        let strict = repo.lint(&[args, &["--strict"]].concat());
+        let text = said(&strict);
+        assert_eq!(strict.status.code(), Some(2), "{args:?}: {text}");
+        assert!(
+            text.contains("strict mode: 1 file was not checked"),
+            "{text}"
+        );
+    }
+    let report: Value = serde_json::from_slice(&repo.lint(&["--format", "json"]).stdout).unwrap();
+    assert_eq!(report["skipped"].as_array().unwrap().len(), 1, "{report}");
+    assert_eq!(report["skipped"][0]["path"], "a.js", "{report}");
+    assert_eq!(report["filesChecked"], 2, "{report}");
+}
+
+#[test]
+fn a_file_that_biome_cannot_read_is_not_named_when_no_rule_of_biome_is_on() {
+    let repo = Repo::new("useWhile", "");
+    repo.write("rasp.toml", TWO_RULES);
+    repo.write("a.js", REFUSED);
+    let output = repo.lint(&["--strict"]);
+    let text = said(&output);
+    assert_eq!(output.status.code(), Some(0), "{text}");
+    assert!(!text.contains("biome/"), "{text}");
+}
+
+#[test]
+fn a_script_of_a_page_that_biome_cannot_read_is_named_with_its_line() {
+    let repo = Repo::new("useWhile", "");
+    repo.write("rasp.toml", &format!("{TWO_RULES}{OF_BIOME}"));
+    let page = "<p>\u{e9}</p>\n<script>for (; a; ) {}</script>\n<script>\n  <!-- open();\n  close();\n</script>\n";
+    repo.write("a.html", page);
+    let text = said(&repo.lint(&[]));
+    let told =
+        "skipped a.html: is not checked by the biome/ rules: Biome cannot read line 4, column 3: ";
+    assert_eq!(text.matches(told).count(), 1, "{text}");
+    assert!(text.contains("use-while"), "{text}");
+}
