@@ -491,6 +491,18 @@ fn a_debug_call_in_a_comment_is_no_leftover() {
 }
 
 #[test]
+fn a_file_with_the_line_ends_of_an_old_mac_needs_no_other_newline() {
+    for (text, is_named) in [
+        ("java_test(\r    name = \"a\",\r)\r", false),
+        ("java_test(\r    name = \"a\",\r)", true),
+    ] {
+        let dir = project(&[("BUILD", text)]);
+        let run = compact(dir.path(), &["--rule", "final-newline"]);
+        assert_eq!(run.both().contains("BUILD:"), is_named, "{}", run.both());
+    }
+}
+
+#[test]
 fn json_with_front_matter_is_a_page_that_a_site_builds() {
     let page =
         "---\nlayout: none\n---\n[{% for page in site.pages %}\"{{ page.url }}\"{% endfor %}]\n";
@@ -515,6 +527,8 @@ fn json_that_its_tool_reads_with_comments_is_checked_as_such() {
         "appsettings.Development.json",
         "asv.conf.json",
         "bundleconfig.json",
+        "nx.json",
+        "src/Properties/launchSettings.json",
         "tsconfig-base.json",
         "typedoc.json",
     ];

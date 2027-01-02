@@ -1892,7 +1892,8 @@ pub(crate) fn trailing_whitespace(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
 
 pub(crate) fn final_newline(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     let text = ctx.text;
-    if text.is_empty() {
+    let has_old_mac_lines = text.ends_with('\r') && !text.contains('\n');
+    if text.is_empty() || has_old_mac_lines {
         return;
     }
     let is_batch = has_extension(ctx.path, BATCH_FILES);
