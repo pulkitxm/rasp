@@ -136,7 +136,7 @@ mod tests {
     #[test]
     fn flags_of_another_shell() {
         assert_eq!(places(2296, "bash", "a=(${(f)b})"), ["1:6-1:10"]);
-        assert_eq!(places(2296, "bash", "a ${b} ${b:-c} ${#b}"), [""; 0]);
+        assert_eq!(places(2296, "bash", "a ${b} ${b:-$c} ${#b}"), [""; 0]);
         assert_eq!(places(2154, "bash", "a \"${(f)b}\""), [""; 0]);
         for text in ["${^a}", "${.sh.version}", "${{a}}", "${[a]}"] {
             assert_eq!(

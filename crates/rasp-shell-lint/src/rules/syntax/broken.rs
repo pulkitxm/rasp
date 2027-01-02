@@ -278,6 +278,7 @@ mod tests {
             "a ${.sh.version}",
             "a ${@b@}",
             "a | ! b",
+            "[[ $a =~ (^${b} ) ]] && [[ $a =~ ('b' c|$d e)$ && -n $f ]]",
             "x[1]=(a b)",
         ] {
             assert_eq!(places(1072, "bash", text), [""; 0], "{text}");
