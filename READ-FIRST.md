@@ -33,3 +33,7 @@ Added at 16:44, this replaces what I wrote about wip-group-three-*: nobody fills
 - F and E only if there is time. E otherwise: do not offer these two suggestions in 0.1.11.
 If the scripts are not proven at 17:30, take e1d84d7e2 out as a whole; if D is not, hooks migrate --remove-sources keeps the file in every case where a line was changed or dropped.
 - Far folders: the session repairs 10, 19 and 20 of the tester now (READ-FIRST-3.md on its branch): square time with many packages and a system folder that is read whole. Take its newest state at the end. Without these repairs the commit stays on the older, smaller form: direct folders only.
+
+Added at 16:45, an independent reader read your state 93b3b12e8: the scripts of components (point 8, 5, 9) and the excludes of Black are right now. Three points are needed tonight:
+- A, yours: src/pipeline/around.rs:493 keeps the whole rest of the line for each link, 2.5 GB for a page of 1 MB in one line with 5,000 `../` links. `stops.chain([rest.len()]).take(MOST + 1)`, and a test with one long line. "Run a step again when a file beside the project changes" does not go out without it.
+- B and C, src/workspaces/far/above.rs:312 and 673: a workspace or Gradle settings above a task that cannot be understood raise no doubt, as in 0.1.10 (a project.json of Nx with a comment; includeBuild with a variable of Flutter). The far folders session has them; take its commits, or do them when there is nothing at 17:15.
