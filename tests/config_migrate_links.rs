@@ -164,3 +164,32 @@ fn settings_of_lychee_below_the_top_folder_are_named() {
         assert!(said.contains(&format!("not read {path}: only")), "{said}");
     }
 }
+
+#[test]
+fn a_config_of_lychee_stays_while_it_hides_another_one() {
+    let python = "[project]\nname = \"a\"\nversion = \"1\"\n\n[tool.lychee]\nexclude = [\".\"]\n";
+    let cargo = "[workspace]\nmembers = []\n\n[workspace.metadata.lychee]\nexclude = [\".\"]\n";
+    for (file, text, hidden) in [
+        ("pyproject.toml", python, "[tool.lychee] in pyproject.toml"),
+        (
+            "Cargo.toml",
+            cargo,
+            "[workspace.metadata.lychee] in Cargo.toml",
+        ),
+    ] {
+        let repo = Repo::new(&[("lychee.toml", "timeout = 20\n"), (file, text)]);
+        let said = repo.migrate(&["--remove-sources"]);
+        assert_eq!(repo.read("lychee.toml"), "timeout = 20\n", "{said}");
+        let line = format!(
+            "  not imported {hidden}: rasp passes it over now and would read it without lychee.toml"
+        );
+        assert!(said.lines().any(|said| said == line), "{line}\n{said}");
+    }
+    let python = python.replace("exclude = [\".\"]\n", "");
+    let repo = Repo::new(&[
+        ("lychee.toml", "timeout = 20\n"),
+        ("pyproject.toml", &python),
+    ]);
+    let said = repo.migrate(&["--remove-sources"]);
+    assert!(!repo.root.join("lychee.toml").exists(), "{said}");
+}
