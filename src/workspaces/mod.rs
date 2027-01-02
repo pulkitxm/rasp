@@ -38,7 +38,12 @@ pub(crate) struct Upstream {
     pub(crate) others: Vec<String>,
 }
 
-type Merged = (String, BTreeSet<Kind>, BTreeSet<String>, Vec<String>);
+type Merged = (
+    String,
+    BTreeSet<Kind>,
+    BTreeSet<String>,
+    Vec<(Kind, String)>,
+);
 
 #[derive(Debug, Serialize)]
 pub(crate) struct Workspace {
@@ -76,7 +81,10 @@ impl Workspace {
             if member.name != entry.0 {
                 _ = entry.2.insert(member.name.clone());
             }
-            entry.3.extend(member.deps);
+            let kind = member.kind;
+            entry
+                .3
+                .extend(member.deps.into_iter().map(|dep| (kind, dep)));
         }
         let mut taken: BTreeSet<String> = BTreeSet::new();
         for (path, (name, _, aliases, _)) in &mut by_path {
@@ -93,12 +101,12 @@ impl Workspace {
                 owners.entry(alias).or_default().push(package);
             }
         }
-        let mut outside: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        let mut outside: BTreeMap<&str, Vec<(Kind, &str)>> = BTreeMap::new();
         for member in &found.outside {
-            let deps = member.deps.iter().map(String::as_str);
+            let deps = member.deps.iter().map(|dep| (member.kind, dep.as_str()));
             outside.entry(&member.path).or_default().extend(deps);
         }
-        let owned_by = |dep: &str, kinds: &BTreeSet<Kind>| {
+        let owned_by = |kind: Kind, dep: &str, kinds: &BTreeSet<Kind>| {
             if let Some(folder) = dep.strip_prefix(detect::FOLDER) {
                 let mut around = Path::new(folder).ancestors().filter_map(Path::to_str);
                 return around
@@ -109,7 +117,8 @@ impl Workspace {
             }
             let all = owners.get(dep)?;
             all.iter()
-                .find(|owner| !owner.1.is_disjoint(kinds))
+                .find(|owner| owner.1.contains(&kind))
+                .or_else(|| all.iter().find(|owner| !owner.1.is_disjoint(kinds)))
                 .or_else(|| all.first())
                 .map(|owner| owner.0.clone())
         };
@@ -118,8 +127,11 @@ impl Workspace {
             .map(|(path, (name, kinds, aliases, raw))| {
                 let mut dependencies = BTreeSet::new();
                 let mut followed = BTreeSet::new();
-                let mut left: Vec<&str> = raw.iter().map(String::as_str).collect();
-                while let Some(dep) = left.pop() {
+                let mut left: Vec<(Kind, &str)> = raw
+                    .iter()
+                    .map(|(kind, dep)| (*kind, dep.as_str()))
+                    .collect();
+                while let Some((kind, dep)) = left.pop() {
                     let folder = dep.strip_prefix(detect::FOLDER);
                     let deps = folder.and_then(|folder| outside.get_key_value(folder));
                     if let Some((folder, deps)) = deps
@@ -127,7 +139,7 @@ impl Workspace {
                     {
                         left.extend(deps);
                     }
-                    dependencies.extend(owned_by(dep, kinds));
+                    dependencies.extend(owned_by(kind, dep, kinds));
                 }
                 _ = dependencies.remove(name);
                 Package {
