@@ -1,8 +1,11 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
 use serde_json::Value;
+
+#[path = "support/effort.rs"]
+mod effort;
 
 type Places = BTreeMap<String, Vec<String>>;
 
@@ -564,6 +567,29 @@ fn a_rule_about_modules_knows_a_commonjs_file() {
         repo.write("package.json", &format!("{{ \"type\": \"{kind}\" }}\n"));
         repo.write("a.js", "open(__dirname);\n");
         assert_eq!(!repo.found().is_empty(), found, "{kind}");
+    }
+}
+
+#[test]
+fn the_kind_of_a_file_is_found_once_for_all_its_findings() {
+    let text = (0..20_000)
+        .map(|at| format!("function f{at}() {{\n  \"use strict\";\n  return __dirname;\n}}\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    for rule in ["noRedundantUseStrict", "noGlobalDirnameFilename"] {
+        let repo = Repo::new(rule, "");
+        repo.write("a.js", &text);
+        let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .arg("lint")
+            .current_dir(&repo.root)
+            .env("RASP_NO_CACHE", "1")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let ended = effort::end_of(&mut child, std::time::Duration::from_secs(90));
+        assert!(ended.is_ok(), "{rule}: {ended:?}");
     }
 }
 
