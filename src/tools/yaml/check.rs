@@ -7,20 +7,18 @@ use oxc_formatter_yaml::yaml_parser::ast::{
 };
 use oxc_formatter_yaml::yaml_parser::{ErrorKind, Parser, Span};
 use rustc_hash::FxHashMap;
+use serde::Deserialize as _;
 
 use super::config::{Chosen, Truthy};
 use super::indent::Indent;
 use super::key::{Key, MERGE, NULL, slice};
 use super::remarks;
 use super::spacing::Spacing;
+use super::template;
 use super::tokens::tokens;
 use crate::diagnostic::{LineIndex, Severity};
 
 const DEEPEST: usize = 500;
-const TEMPLATE_STARTS: [&str; 3] = ["{{", "{%", "<%"];
-const CONTROL_WORDS: [&str; 9] = [
-    "if", "else", "end", "range", "with", "define", "block", "#", "/",
-];
 const SPACING: [&str; 5] = [
     "yaml/braces",
     "yaml/brackets",
@@ -73,23 +71,33 @@ pub(super) fn check(source: &str, chosen: &Chosen<'_>, is_in_a_chart: bool) -> C
         Err(error) if error.kind == ErrorKind::TooDeep => {
             return Checked::Unread(format!("nested more than {DEEPEST} levels deep"));
         }
-        Err(_) if TEMPLATE_STARTS.iter().any(|mark| source.contains(mark)) => {
+        Err(_) if template::has_mark_outside_texts(source) => {
             return Checked::Template;
         }
         Err(error)
             if chosen.level("yaml/syntax").is_some() && is_refused_by_another_parser(source) =>
         {
             let mut found = Found::new(chosen);
+            let is_read = is_read_by_libyaml(source);
             found.report("yaml/syntax", error.span, || {
-                format!("this is not valid YAML: {}", error.kind)
+                if is_read {
+                    format!("not every program reads this YAML: {}", error.kind)
+                } else {
+                    format!("this is not valid YAML: {}", error.kind)
+                }
             });
+            if is_read {
+                for problem in &mut found.problems {
+                    problem.level = Severity::Warn;
+                }
+            }
             return Checked::Problems(found.problems);
         }
         Err(error) => {
             return Checked::Unread(format!("no YAML that rasp can read: {}", error.kind));
         }
     };
-    let is_control = |comment: &Comment| is_control_comment(slice(source, comment.span));
+    let is_control = |comment: &Comment| template::is_control_comment(slice(source, comment.span));
     if root.comments.iter().any(is_control) {
         return Checked::Template;
     }
@@ -154,24 +162,13 @@ fn layout(source: &str, root: &Root<'_>, chosen: &Chosen<'_>, found: &mut Found<
     }
 }
 
-fn is_refused_by_another_parser(source: &str) -> bool {
-    source.contains('\0') || saphyr_parser::Parser::new_from_str(source).any(|event| event.is_err())
+fn is_read_by_libyaml(source: &str) -> bool {
+    serde_yaml_ng::Deserializer::from_str(source)
+        .all(|document| serde::de::IgnoredAny::deserialize(document).is_ok())
 }
 
-fn is_control_comment(comment: &str) -> bool {
-    let text = comment.trim_start_matches('#').trim_start();
-    if text.starts_with("{%") || text.starts_with("<%") {
-        return true;
-    }
-    text.strip_prefix("{{").is_some_and(|inside| {
-        let inside = inside.trim_start_matches(['-', '~', ' ']);
-        CONTROL_WORDS.iter().any(|word| {
-            inside.strip_prefix(word).is_some_and(|rest| {
-                !word.ends_with(char::is_alphabetic)
-                    || !rest.starts_with(|next: char| next.is_alphanumeric() || "_.".contains(next))
-            })
-        })
-    })
+fn is_refused_by_another_parser(source: &str) -> bool {
+    source.contains('\0') || saphyr_parser::Parser::new_from_str(source).any(|event| event.is_err())
 }
 
 pub(super) struct Found<'a> {

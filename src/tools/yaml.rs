@@ -22,6 +22,7 @@ mod parity;
 mod remarks;
 mod silenced;
 mod spacing;
+mod template;
 mod tokens;
 
 const ENGINE: &str = Linter::Yaml.tool();
