@@ -625,11 +625,13 @@ fn a_setting_of_pre_commit_that_is_dropped_is_named() {
             false,
         ),
         ("fail_fast: true\n", "", "", false),
-        ("", ", verbose: true, require_serial: true", "", false),
+        ("", ", verbose: true", "`verbose`", true),
+        ("", ", verbose: false, require_serial: true", "", false),
     ] {
         let text = hooks(top, own);
         let (project, said) = migrated(&[(file, &text)], &["--remove-sources"]);
         assert!(said.contains(said_then), "{text}{said}");
+        assert!(said.matches(said_then).count() == 1 || said_then.is_empty());
         assert_eq!(
             said.contains("dropped"),
             !said_then.is_empty() && said_then != "`ci`"

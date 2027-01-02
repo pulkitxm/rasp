@@ -1540,6 +1540,11 @@ fn dropped_options(migration: &mut Migration, doc: &Yaml, spec: &Yaml, id: &str)
             "`log_file: {file}` of pre-commit hook `{id}` was dropped; port it by hand"
         ));
     }
+    if spec.get("verbose").and_then(Yaml::as_bool) == Some(true) {
+        migration.lose(format!(
+            "`verbose` of pre-commit hook `{id}` was dropped; rasp always shows the output"
+        ));
+    }
     let stops = |node: &Yaml| node.get("fail_fast").and_then(Yaml::as_bool);
     if stops(spec) == Some(true) && stops(doc) == Some(false) {
         migration.lose(format!(
@@ -1633,9 +1638,6 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
                     with_names: pass_filenames,
                 };
                 let command = kept.command(&mut delegated, mapped.as_ref(), filters.as_ref());
-                if !delegated.contains(&id) {
-                    note_output_keys(migration, spec, &id);
-                }
                 if delegated.contains(&id)
                     && let Some(known) = migration
                         .hook(hook)
@@ -1665,19 +1667,6 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
         );
     }
     Ok(())
-}
-
-fn note_output_keys(migration: &mut Migration, spec: &Yaml, id: &str) {
-    for key in ["log_file", "verbose"] {
-        if spec
-            .get(key)
-            .is_some_and(|value| !matches!(value, Yaml::Bool(false) | Yaml::Null))
-        {
-            migration.lose(format!(
-                "`{key}` of pre-commit hook `{id}` was dropped; port it by hand"
-            ));
-        }
-    }
 }
 
 fn means_the_same_in_a_shell(entry: &str) -> bool {
