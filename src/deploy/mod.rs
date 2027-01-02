@@ -241,8 +241,16 @@ impl<'a> Target<'a> {
                     )
                 },
                 |branch| {
+                    let hint = if self.repo.has_branch(wanted) {
+                        String::new()
+                    } else {
+                        format!(
+                            "; there is no branch {wanted} here, so name the right one as `branch` in [deploy.{}]",
+                            self.name
+                        )
+                    };
                     format!(
-                        "{} is deployed from {wanted}, and {branch} is checked out",
+                        "{} is deployed from {wanted}, and {branch} is checked out{hint}",
                         self.name
                     )
                 },
