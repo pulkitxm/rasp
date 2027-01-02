@@ -1,5 +1,7 @@
 # No lost words: everything that is not a web language (WRC)
 
+**Group three of 0.1.11, migrations: NOT taken over by this session (11:03 UTC).** READ-FIRST.md asks for it, with a push to `wip-group-three-migrations`. The brief of this session allows pushes to `no-lost-words-code` and its wip branch only, and changes only to the formatters of its languages. Please give it to another session. Nothing of it was started. READ-FIRST.md and FOR-THE-INTEGRATOR.md stay here untouched.
+
 Work in progress: the last runs with the repaired build are still missing.
 
 Four faults were found in which `rasp fmt` loses text. All four are in the released 0.1.10. Each has a test that fails without the repair, one commit, and applies to `1d51d125d` without a conflict (tried with `git cherry-pick`, in this order). A fifth commit closes the gap in the check that let the Ruby fault through.
