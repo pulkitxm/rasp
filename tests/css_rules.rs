@@ -861,3 +861,14 @@ fn an_element_with_a_namespace_cannot_be_judged() {
         &[("bockquote { top: 0; }\n", "1:1")],
     );
 }
+
+#[test]
+fn a_generic_font_name_is_read_without_its_case() {
+    nothing_found(
+        "css-generic-font-names",
+        &[
+            "pre { font-family: Monospace; }\n",
+            "a { font: 12px Arial, Sans-Serif; }\n",
+        ],
+    );
+}

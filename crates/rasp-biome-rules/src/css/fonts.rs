@@ -415,6 +415,8 @@ pub fn find_font_family(value: &[CssFontComponent]) -> Vec<CssFontValue> {
 }
 
 pub fn is_font_family_keyword(value: &str) -> bool {
+    let value = value.to_ascii_lowercase_cow();
+    let value = value.as_ref();
     BASIC_KEYWORDS.binary_search(&value).is_ok()
         || FONT_FAMILY_KEYWORDS.binary_search(&value).is_ok()
 }
