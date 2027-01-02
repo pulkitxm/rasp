@@ -2789,6 +2789,7 @@ fn risk_of_words(words: &[String], project: &Project) -> Option<String> {
                 |script| project.risk_of_npm_script(script),
             )
         }),
+        "make" | "gmake" | "just" | "task" if rest == ["--version"] => None,
         "make" | "gmake" | "just" | "task" => {
             return targets::risk_of_call(name, rest, project);
         }
@@ -3416,6 +3417,7 @@ mod tests {
             "curl -fsS -H 'X-Method: POST' https://example.com",
             "npm ci --cache .npm",
             "make -j4 test",
+            "make --version",
             "(cd web && npm test)",
             "git submodule status",
             "docker build -t shop .",
