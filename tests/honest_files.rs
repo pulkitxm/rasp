@@ -437,6 +437,47 @@ mod closed {
     }
 
     #[test]
+    fn a_document_that_cannot_be_read_may_name_a_schema_so_it_is_told() {
+        let project = Project::new(&[
+            ("s.json", b"{\"type\": \"object\"}\n"),
+            ("a.json", b"{\"$schema\": \"./s.json\"}\n"),
+            ("in/b.json", b"{\"$schema\": \"../s.json\", \"c\": \n"),
+        ]);
+        let root = project.root();
+        let (file, folder) = (root.join("a.json"), root.join("in"));
+        if !close(&file) {
+            return;
+        }
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o400)).unwrap();
+        let ran = project.rasp(&["schema", "validate"]);
+        open(&file);
+        open(&folder);
+        assert_eq!(ran.code, Some(2), "{}", ran.both());
+        for name in ["a.json", "in/b.json"] {
+            let told = format!("cannot read {name}: permission denied; make it readable");
+            assert!(ran.stderr.contains(&told), "{}", ran.both());
+        }
+        assert!(!ran.both().contains("no problems"), "{}", ran.both());
+    }
+
+    #[test]
+    fn a_nested_config_that_cannot_be_read_is_told_without_discovery_too() {
+        let project = Project::new(&[
+            ("rasp.toml", b"[schema]\ndiscover = false\n"),
+            ("in/rasp.toml", b"no = such\n"),
+        ]);
+        let file = project.root().join("in/rasp.toml");
+        if !close(&file) {
+            return;
+        }
+        let ran = project.rasp(&["schema", "validate"]);
+        open(&file);
+        assert_eq!(ran.code, Some(2), "{}", ran.both());
+        let told = "cannot read in/rasp.toml: permission denied; make it readable";
+        assert!(ran.stderr.contains(told), "{}", ran.both());
+    }
+
+    #[test]
     fn a_file_or_folder_that_cannot_be_read_fails_every_command() {
         let project = Project::new(&[
             ("ok.js", b"const a = 1;\n"),
