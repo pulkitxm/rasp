@@ -5,10 +5,13 @@ use biome_console::markup;
 use biome_diagnostics::Severity;
 use biome_js_factory::make;
 use biome_js_syntax::{
-    AnyJsClass, AnyJsClassMember, AnyJsExpression, JsArrowFunctionExpression, JsNewExpression,
-    JsSuperExpression, JsSyntaxToken, JsThisExpression,
+    AnyJsClass, AnyJsClassMember, AnyJsExpression, JsArrowFunctionExpression, JsIdentifierBinding,
+    JsMethodClassMember, JsNewExpression, JsPropertyClassMember, JsSuperExpression, JsSyntaxToken,
+    JsThisExpression,
 };
-use biome_rowan::{AstNode, AstNodeList, BatchMutationExt, SyntaxResult, declare_node_union};
+use biome_rowan::{
+    AstNode, AstNodeList, AstSeparatedList, BatchMutationExt, SyntaxResult, declare_node_union,
+};
 use biome_rule_options::no_this_in_static::NoThisInStaticOptions;
 
 use crate::{JsRuleAction, services::control_flow::AnyJsControlFlowRoot};
@@ -106,8 +109,9 @@ impl Rule for NoThisInStatic {
             .ancestors()
             .skip(1)
             .find(|x| {
-                AnyJsControlFlowRoot::can_cast(x.kind())
-                    && !JsArrowFunctionExpression::can_cast(x.kind())
+                JsPropertyClassMember::can_cast(x.kind())
+                    || AnyJsControlFlowRoot::can_cast(x.kind())
+                        && !JsArrowFunctionExpression::can_cast(x.kind())
             })
             .and_then(AnyJsClassMember::cast)
             .filter(|member| match member {
@@ -115,15 +119,14 @@ impl Rule for NoThisInStatic {
                     .modifiers()
                     .iter()
                     .any(|modifier| modifier.as_js_static_modifier().is_some()),
-                AnyJsClassMember::JsMethodClassMember(member) => member
-                    .modifiers()
-                    .iter()
-                    .any(|modifier| modifier.as_js_static_modifier().is_some()),
+                AnyJsClassMember::JsMethodClassMember(member) => {
+                    member
+                        .modifiers()
+                        .iter()
+                        .any(|modifier| modifier.as_js_static_modifier().is_some())
+                        && !declares_its_this(member)
+                }
                 AnyJsClassMember::JsSetterClassMember(member) => member
-                    .modifiers()
-                    .iter()
-                    .any(|modifier| modifier.as_js_static_modifier().is_some()),
-                AnyJsClassMember::JsPropertyClassMember(member) => member
                     .modifiers()
                     .iter()
                     .any(|modifier| modifier.as_js_static_modifier().is_some()),
@@ -161,19 +164,15 @@ impl Rule for NoThisInStatic {
             .syntax()
             .ancestors()
             .find_map(AnyJsClass::cast)?;
-        let suggested_class_name = if let JsThisSuperExpression::JsSuperExpression(_) =
-            this_super_expression
-        {
-            let extends_clause = class.extends_clause()?;
-            let super_class_name = extends_clause.super_class().ok()?;
-            let AnyJsExpression::JsIdentifierExpression(super_class_name) = super_class_name else {
-                return None;
-            };
-            super_class_name
-        } else {
-            let class_name = class.id()?.as_js_identifier_binding()?.name_token().ok()?;
-            make::js_identifier_expression(make::js_reference_identifier(class_name))
-        };
+        if let JsThisSuperExpression::JsSuperExpression(_) = this_super_expression {
+            return None;
+        }
+        let class_name = class.id()?.as_js_identifier_binding()?.name_token().ok()?;
+        if is_declared_again(&class, class_name.text_trimmed()) {
+            return None;
+        }
+        let suggested_class_name =
+            make::js_identifier_expression(make::js_reference_identifier(class_name));
         let expr = AnyJsExpression::cast_ref(this_super_expression.syntax())?;
         let mut mutation = ctx.root().begin();
         mutation.replace_node(expr, suggested_class_name.into());
@@ -184,6 +183,28 @@ impl Rule for NoThisInStatic {
             mutation,
         ))
     }
+}
+
+fn declares_its_this(member: &JsMethodClassMember) -> bool {
+    member
+        .parameters()
+        .ok()
+        .and_then(|parameters| parameters.items().first())
+        .and_then(Result::ok)
+        .is_some_and(|first| first.as_ts_this_parameter().is_some())
+}
+
+fn is_declared_again(class: &AnyJsClass, name: &str) -> bool {
+    class
+        .members()
+        .syntax()
+        .descendants()
+        .filter_map(JsIdentifierBinding::cast)
+        .any(|binding| {
+            binding
+                .name_token()
+                .is_ok_and(|token| token.text_trimmed() == name)
+        })
 }
 
 declare_node_union! {

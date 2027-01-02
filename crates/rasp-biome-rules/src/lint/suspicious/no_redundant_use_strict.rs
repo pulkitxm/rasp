@@ -1,11 +1,11 @@
 use crate::JsRuleAction;
+use crate::utils::module_kind::{ModuleKind, module_kind};
 use biome_analyze::{Ast, FixKind, Rule, RuleDiagnostic, context::RuleContext, declare_lint_rule};
 use biome_console::markup;
 use biome_diagnostics::Severity;
 use biome_js_syntax::{
     AnyJsClass, JsDirective, JsDirectiveList, JsFunctionBody, JsModule, JsScript,
 };
-use biome_languages::JsFileSource;
 use biome_rule_options::no_redundant_use_strict::NoRedundantUseStrictOptions;
 
 use biome_rowan::{AstNode, AstNodeList, BatchMutationExt, declare_node_union};
@@ -90,17 +90,18 @@ declare_lint_rule! {
     }
 }
 
-declare_node_union! { AnyNodeWithDirectives = JsFunctionBody | JsScript }
+declare_node_union! { AnyNodeWithDirectives = JsFunctionBody | JsModule | JsScript }
 impl AnyNodeWithDirectives {
     fn directives(&self) -> JsDirectiveList {
         match self {
             Self::JsFunctionBody(node) => node.directives(),
+            Self::JsModule(module) => module.directives(),
             Self::JsScript(script) => script.directives(),
         }
     }
 
     const fn is_script(&self) -> bool {
-        matches!(self, Self::JsScript(_))
+        matches!(self, Self::JsModule(_) | Self::JsScript(_))
     }
 }
 declare_node_union! { pub AnyJsStrictModeNode = AnyJsClass | JsModule | JsDirective  }
@@ -116,11 +117,14 @@ impl Rule for NoRedundantUseStrict {
         if node.inner_string_text().ok()? != "use strict" {
             return None;
         }
-        let file_source = ctx.source_type::<JsFileSource>();
         let mut outer_most: Option<AnyJsStrictModeNode> = None;
         let root = ctx.root();
         match root {
-            biome_js_syntax::AnyJsRoot::JsModule(js_module) => outer_most = Some(js_module.into()),
+            biome_js_syntax::AnyJsRoot::JsModule(js_module)
+                if module_kind(&ctx.root(), ctx.file_path()) != ModuleKind::CommonJs =>
+            {
+                outer_most = Some(js_module.into());
+            }
             _ => {
                 for n in node.syntax().ancestors() {
                     match AnyNodeWithDirectives::try_cast(n) {
@@ -133,7 +137,6 @@ impl Rule for NoRedundantUseStrict {
                                     // if we are analysing a commonjs file, we ignore the first directive that we have at the top, because it's not redundant
                                     if index + 1 == directives_len
                                         && parent.is_script()
-                                        && file_source.is_script()
                                         && outer_most.is_none()
                                     {
                                         break;

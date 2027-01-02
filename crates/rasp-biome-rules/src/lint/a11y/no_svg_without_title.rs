@@ -205,7 +205,10 @@ fn is_valid_attribute_value(
 
 /// Checks if the first element of the given `JsxChildList` is a valid `title` element.
 fn has_valid_title_element(jsx_child_list: &JsxChildList) -> Option<bool> {
-    let first_child = jsx_child_list.iter().nth(1)?;
+    let first_child = jsx_child_list.iter().find(|child| {
+        let text = child.as_jsx_text().and_then(|text| text.value_token().ok());
+        text.is_none_or(|text| !text.text().trim().is_empty())
+    })?;
     let jsx_element = first_child.as_jsx_element()?;
     let opening_element = jsx_element.opening_element().ok()?;
     let name = opening_element.name().ok()?;

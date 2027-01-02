@@ -143,11 +143,15 @@ impl Rule for UseStaticResponseMethods {
         let node = ctx.query();
         let mut mutation = ctx.root().begin();
 
-        let response_json_expr = make::js_static_member_expression(
+        let method = make::js_static_member_expression(
             make::js_identifier_expression(make::js_reference_identifier(make::ident("Response")))
                 .into(),
             make::token(T![.]),
-            make::js_name(make::ident("json")).into(),
+            make::js_name(make::ident(match state {
+                ResponseSimplification::Json(_) => "json",
+                ResponseSimplification::Redirect(_) => "redirect",
+            }))
+            .into(),
         );
 
         let args_values = match state {
@@ -162,11 +166,8 @@ impl Rule for UseStaticResponseMethods {
                     AnyJsExpression::AnyJsLiteralExpression(status_literal),
                 );
 
-                let location_literal = AnyJsLiteralExpression::JsStringLiteralExpression(
-                    make::js_string_literal_expression(make::js_string_literal(location)),
-                );
                 let location_arg = AnyJsCallArgument::AnyJsExpression(
-                    AnyJsExpression::AnyJsLiteralExpression(location_literal),
+                    location.clone().trim_trivia()?,
                 );
 
                 make::js_call_argument_list(
@@ -178,7 +179,7 @@ impl Rule for UseStaticResponseMethods {
 
         let args = make::js_call_arguments(make::token(T!['(']), args_values, make::token(T![')']));
 
-        let new_call_expr = make::js_call_expression(response_json_expr.into(), args).build();
+        let new_call_expr = make::js_call_expression(method.into(), args).build();
         mutation.replace_element(node.clone().into(), new_call_expr.into());
 
         let suggestion = match state {
@@ -203,7 +204,7 @@ const REDIRECT_STATUS_CODES: [u16; 5] = [301, 302, 303, 307, 308];
 
 pub enum ResponseSimplification {
     Json(AnyJsCallArgument),
-    Redirect((u16, Box<str>)),
+    Redirect((u16, AnyJsExpression)),
 }
 
 fn check_for_json_simplification(
@@ -267,7 +268,7 @@ fn check_for_redirect_simplification(args: &JsCallArguments) -> Option<ResponseS
     }
 
     let mut status: Option<u16> = None;
-    let mut location: Option<Box<str>> = None;
+    let mut location: Option<AnyJsExpression> = None;
 
     for_each_object_member(
         second_arg.as_any_js_expression()?,
@@ -293,13 +294,13 @@ fn check_for_redirect_simplification(args: &JsCallArguments) -> Option<ResponseS
                         return None;
                     }
 
-                    let value = get_property_string_literal_value(property).take_if(|v| {
+                    get_property_string_literal_value(property).take_if(|v| {
                         // In server runtimes (Node, Deno, etc.) relative URLs will throw an error.
                         // https://github.com/denoland/deno/issues/20674
                         v.starts_with("http")
                     })?;
 
-                    location = Some(value.text().into());
+                    location = property.value().ok();
 
                     Some(())
                 })

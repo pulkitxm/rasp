@@ -33,6 +33,7 @@ use biome_rowan::{AstNode, BatchMutation, TextRange};
 use camino::Utf8Path;
 use serde_json::Value;
 
+use crate::services::constructed::Constructed;
 use crate::services::embedded::EmbeddedService;
 use crate::services::project::Project;
 
@@ -74,6 +75,12 @@ pub struct Change {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NotParsed;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Wanted {
+    pub safe: bool,
+    pub suggested: bool,
+}
 
 struct NoSuppression;
 
@@ -164,6 +171,7 @@ fn analyzed(
     match rule_name {
         "noUndeclaredDependencies" => services.insert_service(project.manifest()),
         "noUndeclaredEnvVars" => services.insert_service(project.turborepo()),
+        "useArrowFunction" => services.insert_service(Constructed::in_file(root)),
         _ => services.insert_service(project),
     }
     let mut emit = |signal: &dyn AnalyzerSignal<JsLanguage>| {
@@ -269,6 +277,7 @@ pub fn problems(
     path: &Utf8Path,
     rule: &str,
     options: &Value,
+    wanted: Wanted,
 ) -> Result<Vec<Problem>, NotParsed> {
     let (Some(rule), Ok(options)) = (rules::key(rule), rules::options(rule, options)) else {
         return Ok(Vec::new());
@@ -285,14 +294,27 @@ pub fn problems(
         if !is_of_rule {
             return;
         }
-        let fix = signal
-            .actions(ActionFilter::rule_fix())
-            .next()
+        let is_safe = KEEPS_BEHAVIOUR.contains(&rule.rule_name())
+            && !is_a_statement_of_its_own(&root, signal);
+        let is_wanted = if is_safe {
+            wanted.safe
+        } else {
+            wanted.suggested
+        };
+        let fix = is_wanted
+            .then(|| signal.actions(ActionFilter::rule_fix()).next())
+            .flatten()
             .and_then(|action| {
-                let is_safe = KEEPS_BEHAVIOUR.contains(&rule.rule_name())
-                    && !is_a_statement_of_its_own(&root, signal);
                 let after = action.mutation.commit();
-                changed(text, &after.to_string(), is_safe)
+                if rule.rule_name() == "useStrictMode" {
+                    let strict = after.to_string();
+                    let options = JsParserOptions::default();
+                    if biome_js_parser::parse(&strict, source, options).has_errors() {
+                        return None;
+                    }
+                }
+                let change = changed(text, &after.to_string(), is_safe)?;
+                Some(with_line_ends_of(text, change))
             });
         found.extend(problem(signal, fix));
     });
@@ -308,6 +330,16 @@ fn problem(signal: &dyn AnalyzerSignal<JsLanguage>, fix: Option<Change>) -> Opti
         message: PrintDescription(&diagnostic).to_string(),
         fix,
     })
+}
+
+fn with_line_ends_of(text: &str, mut change: Change) -> Change {
+    let is_windows = text
+        .split_once('\n')
+        .is_some_and(|(line, _)| line.ends_with('\r'));
+    if is_windows && change.text.contains('\n') {
+        change.text = change.text.replace("\r\n", "\n").replace('\n', "\r\n");
+    }
+    change
 }
 
 fn changed(before: &str, after: &str, is_safe: bool) -> Option<Change> {

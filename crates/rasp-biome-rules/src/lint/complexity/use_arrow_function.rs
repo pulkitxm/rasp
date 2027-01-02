@@ -1,4 +1,7 @@
-use crate::{JsRuleAction, services::semantic::Semantic};
+use crate::{
+    JsRuleAction,
+    services::{constructed::Constructed, semantic::Semantic},
+};
 use biome_analyze::{
     FixKind, Rule, RuleDiagnostic, RuleSource, context::RuleContext, declare_lint_rule,
 };
@@ -7,7 +10,8 @@ use biome_diagnostics::Severity;
 use biome_js_factory::make;
 use biome_js_semantic::BindingExtensions;
 use biome_js_syntax::{
-    AnyJsExpression, AnyJsFunctionBody, AnyJsStatement, JsConstructorClassMember, JsFunctionBody,
+    AnyJsExpression, AnyJsFunctionBody, AnyJsStatement, JsCallExpression,
+    JsConstructorClassMember, JsFunctionBody, JsIdentifierBinding,
     JsFunctionDeclaration, JsFunctionExportDefaultDeclaration, JsFunctionExpression,
     JsGetterClassMember, JsGetterObjectMember, JsMethodClassMember, JsMethodObjectMember, JsModule,
     JsNewTargetExpression, JsReferenceIdentifier, JsScript, JsSetterClassMember,
@@ -149,6 +153,12 @@ impl Rule for UseArrowFunction {
             // Ignore cases where a prototype is required
             return None;
         }
+        if ctx
+            .get_service::<Constructed>()
+            .is_some_and(|constructed| constructed.holds(function_expression))
+        {
+            return None;
+        }
 
         while let Some(event) = preorder.next() {
             match event {
@@ -213,6 +223,12 @@ impl Rule for UseArrowFunction {
         let AnyThisScope::JsFunctionExpression(function_expression) = scope else {
             return None;
         };
+        if ends_in_a_line_comment(function_expression)
+            || stands_in_for_a_class(function_expression)
+            || has_a_parameter_twice(function_expression)
+        {
+            return None;
+        }
         let mut arrow_function_builder = make::js_arrow_function_expression(
             function_expression.parameters().ok()?.into(),
             make::token(T![=>]).with_trailing_space(),
@@ -263,6 +279,48 @@ impl Rule for UseArrowFunction {
             mutation,
         ))
     }
+}
+
+fn ends_in_a_line_comment(function: &JsFunctionExpression) -> bool {
+    let last = function
+        .return_type_annotation()
+        .and_then(|annotation| annotation.syntax().last_token())
+        .or_else(|| function.parameters().ok()?.r_paren_token().ok());
+    last.is_some_and(|token| {
+        token
+            .trailing_trivia()
+            .pieces()
+            .any(|piece| piece.text().starts_with("//"))
+    })
+}
+
+fn stands_in_for_a_class(function: &JsFunctionExpression) -> bool {
+    const MOCKS: [&str; 3] = ["fn", "mockImplementation", "mockImplementationOnce"];
+    function
+        .syntax()
+        .parent()
+        .and_then(|list| list.grand_parent())
+        .and_then(JsCallExpression::cast)
+        .and_then(|call| call.callee().ok())
+        .and_then(|callee| callee.as_js_static_member_expression()?.member().ok())
+        .and_then(|member| member.value_token().ok())
+        .is_some_and(|name| MOCKS.contains(&name.text_trimmed()))
+}
+
+fn has_a_parameter_twice(function: &JsFunctionExpression) -> bool {
+    let Ok(parameters) = function.parameters() else {
+        return false;
+    };
+    let mut names: Vec<_> = parameters
+        .syntax()
+        .descendants()
+        .filter_map(JsIdentifierBinding::cast)
+        .filter_map(|binding| Some(binding.name_token().ok()?.token_text_trimmed()))
+        .collect();
+    let count = names.len();
+    names.sort_unstable();
+    names.dedup();
+    names.len() < count
 }
 
 /// Returns `true` if `function_expression` needs parenthesis when turned into an arrow function.
@@ -329,6 +387,9 @@ fn to_arrow_body(body: JsFunctionBody) -> AnyJsFunctionBody {
     if !directives.is_empty() {
         // The function body has at least one directive.
         // e.g. `function() { "directive"; return 0; }`
+        return early_result;
+    }
+    if body_statements.len() > 1 {
         return early_result;
     }
     let Some(AnyJsStatement::JsReturnStatement(return_statement)) = body_statements.iter().next()
