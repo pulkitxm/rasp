@@ -10,6 +10,8 @@ use crate::config::{Home, RuleSetting, Tree};
 use crate::diagnostic::Severity;
 use crate::{oxlint, python};
 
+pub(crate) const OF_A_PACK: &str = "RASP_RULES_OF_A_PACK";
+
 const SCRIPTS: &str = "oxlint/";
 const PYTHON: &str = "ruff/";
 
@@ -301,6 +303,9 @@ fn now() -> Option<Arc<Now>> {
 }
 
 pub(crate) fn follow(tree: &Arc<Tree>, root: &Path, cwd: &Path, args: &[OsString]) {
+    if std::env::var_os(OF_A_PACK).is_some() {
+        return;
+    }
     let now = Now {
         root: root.to_path_buf(),
         cwd: cwd.to_path_buf(),

@@ -785,3 +785,30 @@ fn a_python_file_named_like_an_option_is_only_a_file() {
         assert_eq!(std::fs::read_to_string(root.join(name)).unwrap(), source);
     }
 }
+
+#[test]
+fn a_level_of_ruff_or_oxlint_in_rasp_toml_does_not_change_the_report() {
+    let files = [
+        ("a.py", "import os\n\n\ndef a():\n    return 1\n"),
+        ("b.js", "debugger;\n"),
+    ];
+    let (_dir, root) = project(&files);
+    let rules = || {
+        let report = report(&root, &[]);
+        let found = report["findings"].as_array().unwrap().iter();
+        let found = found.map(|one| one["rule"].as_str().unwrap().to_owned());
+        found.collect::<Vec<String>>()
+    };
+    let before = rules();
+    assert!(
+        before.iter().any(|rule| rule.contains("F401")),
+        "{before:?}"
+    );
+    assert!(
+        before.iter().any(|rule| rule.contains("no-debugger")),
+        "{before:?}"
+    );
+    let levels = "[rules]\n\"ruff/F401\" = \"off\"\n\"ruff/D103\" = \"error\"\n\"oxlint/eslint/no-debugger\" = \"off\"\n";
+    std::fs::write(root.join("rasp.toml"), levels).unwrap();
+    assert_eq!(rules(), before);
+}

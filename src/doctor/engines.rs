@@ -582,6 +582,7 @@ fn ruff(root: &Path, files: &[PathBuf], effective: &Effective) -> Result<Linted>
     let mut found = Vec::new();
     for (config, chunk) in &runs {
         let output = crate::child::rasp()?
+            .env(crate::rules::chosen::OF_A_PACK, "1")
             .arg("lint")
             .arg("--config")
             .arg(config)
