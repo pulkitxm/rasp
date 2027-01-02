@@ -668,7 +668,11 @@ fn merge(existing: &mut Map<String, Json>, converted: Converted, source: &mut So
                     .entry("overrides")
                     .or_insert_with(|| Json::Array(Vec::new()));
                 if let Json::Array(list) = list {
-                    list.extend(items);
+                    for item in items {
+                        if !list.contains(&item) {
+                            list.push(item);
+                        }
+                    }
                 }
             }
             (section, Json::Object(map)) => {
@@ -832,10 +836,6 @@ fn flat_config(files: &mut Files, sources: &mut Vec<Source>, name: &str) -> Resu
     Ok(())
 }
 
-pub(crate) fn import(files: &mut Files, sources: &mut Vec<Source>) -> Result<()> {
-    if let Some(name) = FLAT.iter().find(|name| files.has(name)) {
-        return flat_config(files, sources, name);
-    }
 fn needed_below(files: &Files, source: &mut Source) {
     let top = files.path("");
     for path in super::format::with_names(files, LEGACY) {
@@ -862,6 +862,10 @@ fn needed_below(files: &Files, source: &mut Source) {
     }
 }
 
+pub(crate) fn import(files: &mut Files, sources: &mut Vec<Source>) -> Result<()> {
+    if let Some(name) = FLAT.iter().find(|name| files.has(name)) {
+        return flat_config(files, sources, name);
+    }
     let found = LEGACY.iter().find(|name| files.has(name));
     let (label, config, removal) = match found {
         Some(name @ (&".eslintrc.js" | &".eslintrc.cjs")) => {
@@ -904,10 +908,6 @@ fn needed_below(files: &Files, source: &mut Source) {
     };
     let mut source = Source::new(label, TARGET);
     source.removal = Some(removal);
-    let converted = convert(&config, &mut source);
-    let mut target = existing_target(files)?;
-    merge(&mut target, converted, &mut source);
-    let value = Json::Object(target);
     needed_below(files, &mut source);
     let package = files.read(&files.path("package.json"))?;
     let package = package.and_then(|text| serde_json::from_str::<Json>(&text).ok());
@@ -917,6 +917,10 @@ fn needed_below(files: &Files, source: &mut Source) {
             "write its patterns into ignorePatterns first",
         );
     }
+    let converted = convert(&config, &mut source);
+    let mut target = existing_target(files)?;
+    merge(&mut target, converted, &mut source);
+    let value = Json::Object(target);
     crate::oxlint::validate(&value)?;
     let mut text = serde_json::to_string_pretty(&value)?;
     text.push('\n');
