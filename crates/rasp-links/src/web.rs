@@ -410,7 +410,7 @@ impl Web {
         }
         let is_late = matches!(failure.fault, Fault::Slow | Fault::Silent);
         if is_late && self.takes_timeouts {
-            return done(Ok(StatusCode::OK.as_u16()));
+            return done(Ok(0));
         }
         if self.is_guess(job)
             && matches!(
@@ -467,6 +467,7 @@ fn done(code: Result<u16, Why>) -> Step {
 
 fn settled(job: Job, answer: Answer) -> Answer {
     match (job.stage, &answer.code) {
+        (Stage::Secure | Stage::Repository { .. }, Ok(0) | Err(_)) => job.before.unwrap_or(answer),
         (Stage::Secure, Ok(_)) => {
             let secure = &job.ask.url;
             let text = format!("Insecure HTTP URL used, where '{secure}' can be used instead");
@@ -475,7 +476,6 @@ fn settled(job: Job, answer: Answer) -> Answer {
                 targets: None,
             }
         }
-        (Stage::Secure | Stage::Repository { .. }, Err(_)) => job.before.unwrap_or(answer),
         _ => answer,
     }
 }
