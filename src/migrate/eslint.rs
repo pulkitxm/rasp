@@ -220,7 +220,13 @@ fn rules(
             Some((canonical, _)) if level == "off" && converted.contains_key(&canonical) => {}
             Some((canonical, _))
                 if canonical == *name
-                    && converted.get(&canonical).is_some_and(|twin| *twin != "off") => {}
+                    && converted.get(&canonical).is_some_and(|twin| *twin != "off") =>
+            {
+                source.dropped(
+                    what,
+                    "one rule stands for it and its typescript twin, which decides",
+                );
+            }
             Some((canonical, plugin)) => {
                 if let Some(plugin) = plugin
                     && !DEFAULT_PLUGINS.contains(&plugin)
