@@ -105,6 +105,7 @@ fn read_variables() -> Vec<(OsString, OsString)> {
 fn programs_of(step: Step, dir: &Path, files: &[String]) -> Names {
     let names: &[&str] = match step {
         Step::Audit => &["node", "npm", programs::BROWSERS],
+        Step::Deadcode => return std::iter::once("git".to_owned()).collect(),
         Step::Fmt => &["node"],
         Step::Lint => &[],
         _ => return Names::new(),
@@ -316,7 +317,10 @@ fn configs(node: &Node, loaded: &Loaded) -> Result<Vec<(String, PathBuf)>> {
 }
 
 pub(super) const fn reads_the_project(step: Step) -> bool {
-    matches!(step, Step::Check | Step::Lint | Step::Schema)
+    matches!(
+        step,
+        Step::Check | Step::Deadcode | Step::Lint | Step::Schema
+    )
 }
 
 fn named_in_configs(loaded: &Loaded) -> Vec<(String, PathBuf)> {

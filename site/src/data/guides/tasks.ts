@@ -17,7 +17,7 @@ const guide: CommandGuide = {
       blocks: [
         "With the configuration from the [pipelines guide](/docs/pipelines/), the output looks like this:",
         {
-          code: "pipelines\n  ci               check, fmt, typos, test\n  release          test\ntasks\n  audit            rasp audit web\n  build            Bundle the app\n  check            rasp check\n  env              rasp env check\n  fmt              rasp fmt --check\n  lint             rasp lint\n  loc              rasp loc\n  schema           rasp schema validate\n  spell            rasp spell\n  test             npm test\n  typos            rasp spell src\nListed 11 tasks and 2 pipelines in 2ms",
+          code: "pipelines\n  ci               check, fmt, typos, test\n  release          test\ntasks\n  audit            rasp audit web\n  build            Bundle the app\n  check            rasp check\n  deadcode         rasp deadcode\n  env              rasp env check\n  fmt              rasp fmt --check\n  lint             rasp lint\n  loc              rasp loc\n  schema           rasp schema validate\n  spell            rasp spell\n  test             npm test\n  typos            rasp spell src\nListed 12 tasks and 2 pipelines in 2ms",
         },
         "The built-in steps are listed with the command each one runs:",
         {
@@ -32,6 +32,7 @@ const guide: CommandGuide = {
               ["`env`", "`rasp env check`"],
               ["`schema`", "`rasp schema validate`"],
               ["`audit`", "`rasp audit web`"],
+              ["`deadcode`", "`rasp deadcode`"],
             ],
           },
         },

@@ -6,7 +6,7 @@
 | ------------- | -------------------------------------------------------------------------------------------------------------------- |
 | `run`         | A shell command, run with `sh -c` in the project root                                                                |
 | `shell`       | `sh`, `bash` or `pwsh`                                                                                               |
-| `step`        | A built-in step instead of `run`: `check`, `lint`, `fmt`, `spell`, `loc`, `env`, `schema` or `audit`                 |
+| `step`        | A built-in step instead of `run`: `check`, `lint`, `fmt`, `spell`, `loc`, `env`, `schema`, `audit` or `deadcode`     |
 | `args`        | More arguments for the `step`                                                                                        |
 | `deps`        | Tasks that must pass first. `"^build"` is `build` in every package this one depends on, `"build#web"` is one package |
 | `inputs`      | Globs of the files it reads. `!` in front leaves files out. With `workspaces` also in packages its manifest names    |
