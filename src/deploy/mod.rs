@@ -698,7 +698,7 @@ fn deploy(
         way.check(&commit.id)?;
         release.is_good = true;
         state.put_out(release);
-        state.back_from.clone_from(&args.instead_of);
+        state.take_back(target.repo, args.instead_of.as_deref());
         Ok(())
     };
     let reason = go()
@@ -885,7 +885,8 @@ fn go_back(loaded: &Loaded, target: &Target<'_>, mut state: State, by: &str) -> 
             is_good: false,
             ..release
         });
-        state.back_from = state.broken.take();
+        let broken = state.broken.take();
+        state.take_back(target.repo, broken.as_deref());
         state.forget_after(&commit.id);
         target.book.write(&state)?;
         way.check(&commit.id)?;
