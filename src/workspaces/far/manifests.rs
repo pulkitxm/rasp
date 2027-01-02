@@ -41,6 +41,7 @@ pub(super) enum Format {
     Node,
     Pnpm,
     TypeScript,
+    Pyright,
     Deno,
     Cargo,
     CargoConfig,
@@ -59,7 +60,7 @@ pub(super) enum Format {
     Yaml,
 }
 
-const BY_NAME: [(&str, Format); 32] = [
+const BY_NAME: [(&str, Format); 33] = [
     ("Package.swift", Format::Code(SWIFT)),
     ("Project.swift", Format::Code(SWIFT)),
     ("Workspace.swift", Format::Code(SWIFT)),
@@ -92,6 +93,7 @@ const BY_NAME: [(&str, Format); 32] = [
     ("contents.xcworkspacedata", Format::Xcode),
     ("project.yml", Format::Yaml),
     ("project.yaml", Format::Yaml),
+    ("pyrightconfig.json", Format::Pyright),
 ];
 
 const BY_END: [(&str, Format); 12] = [
@@ -147,7 +149,12 @@ impl Format {
     pub(super) const fn names_its_own_kind(self) -> bool {
         matches!(
             self,
-            Self::TypeScript | Self::Requirements | Self::Make | Self::DotNet | Self::CMake
+            Self::TypeScript
+                | Self::Pyright
+                | Self::Requirements
+                | Self::Make
+                | Self::DotNet
+                | Self::CMake
         )
     }
 }
@@ -255,6 +262,7 @@ pub(super) fn read(format: Format, text: &str, found: &mut Mentions) {
         Format::Node => parsed(text).map(|json| node(&json, found)),
         Format::Pnpm => yaml(text).map(|yaml| pnpm_of_its_own(&yaml, found)),
         Format::TypeScript => parsed(text).map(|json| type_script(&json, found)),
+        Format::Pyright => parsed(text).map(|json| pyright(&json, found)),
         Format::Deno => parsed(text).map(|json| every_json(&json, &mut |path| script(path, found))),
         Format::CargoConfig => tables(text).map(|table| patched(&table, found)),
         Format::Cargo | Format::Python => tables(text).map(|table| toml_paths(&table, found)),
@@ -511,6 +519,12 @@ fn in_packages(path: &str) -> Vec<String> {
     let file = format!("node_modules/{path}");
     let package = format!("node_modules/{}", package_in(path));
     vec![format!("{file}.json"), file, package]
+}
+
+fn pyright(json: &Json, found: &mut Mentions) {
+    if let Some(path) = json.get("extends").and_then(Json::as_str) {
+        found.sure(path);
+    }
 }
 
 fn type_script(json: &Json, found: &mut Mentions) {

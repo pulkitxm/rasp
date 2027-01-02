@@ -782,6 +782,18 @@ fn a_change_in_a_tsconfig_that_is_extended_by_the_name_of_its_package_runs_the_t
 
 const OTHERS: &[Case] = &[
     Case {
+        name: "pyright extends",
+        config: IN_APP,
+        files: &[
+            (
+                "app/pyrightconfig.json",
+                "{\n  // shared\n  \"extends\": \"../settings/strict.json\",\n}\n",
+            ),
+            ("settings/strict.json", r#"{"extends":"all.json"}"#),
+        ],
+        far: "settings/all.json",
+    },
+    Case {
         name: "composer path",
         config: IN_APP,
         files: &[
