@@ -6,17 +6,27 @@ STATE: wrapped up early on request (WRAP-UP.md). Everything is on wip-agents-use
 
 Read each commit from `git log origin/settings-with-review..` : one per fault, with what was wrong and what its test proves. By area: MCP server and its guide, rasp init, skills, explain, lint and fmt (count of files without a linter, fixable, `--staged`), ci and ci import, hooks, i18n, spell, env check, deploy, deadcode, doctor, plan, loc, grep, config migrate, static audit.
 
-STATUS_TABLE
+## Proven on the last commit before this report (Linux, as root)
+
+- `cargo fmt --all --check` and `cargo clippy --all-targets -- -D warnings`: clean. After that clippy run only text in three examples under tests/fixtures/docs changed.
+- Unit tests of the program (`--bin rasp`): 1,698 passed, 0 failed, 11 ignored.
+- 26 test files, 730 tests, 0 failed: config_migrate other_setups audit native_rules check_fix_values hooks hooks_migrate_pre_commit ci_import pipelines pipeline_inputs ci agents mcp_unread i18n deploy spell_left_out output_formats skills skills_match docs_match docs_examples deadcode_rust deadcode_folders doctor_cli loc_cli grep_stdin.
+- About 20 commits earlier, before the last steps in migrate, audit and fmt: also green in rule_ids ci_hooks env_schema spell_own_table spell_fix i18n_projects i18n_same_key scoped_files workspaces, and in every test of `deadcode_*`, `doctor_*`, `loc_*` and `pipeline*` that does not need knip or vulture.
+- The single commits were not built one by one: some were split from one tested tree, and the steps called "Unfinished" are finished by later commits and pass now.
+
+Nothing is half done.
 
 ## Left to do before this can be taken
 
 1. Measure the instructions with `scripts/bench.py count` against the base, limit 3 %. Nothing of this branch was measured that way. Look at `rasp loc` first: a debug build needed 16 % more in mini-redis before the search for a NUL byte went to memchr, and it was not measured again. Then doctor (+1.0 to +2.0 % in the same rough comparison), deadcode (+0.9 to +1.2 %) and lint (it counts files without a linter).
 2. `cargo test --workspace --no-fail-fast`: never run.
-3. `cargo check --all-targets --target x86_64-pc-windows-msvc`: never run. The target is new in `crates/rasp-grep` too: rustix is used on unix only.
+3. `cargo check --all-targets --target x86_64-pc-windows-msvc`: tried, it stops in the build script of psm, which wants a C compiler for Windows. CI uses `python3 scripts/clippy-elsewhere.py`, which was not run. New code that differs by system: `crates/rasp-grep/src/flags/hiargs.rs` uses rustix on unix only.
 4. tests/honest_files.rs and the other tests that take a permission away, as a user that is not root: never run.
 5. The tests against knip and vulture (12 files `deadcode_*`) need `scripts/install-parity-tools.sh`. They stop here with "knip must be installed". src/deadcode/js/mod.rs changed, so they matter. tests/links_parity.rs needs RASP_PARITY_LYCHEE and checked nothing here.
 6. tests/grep_parity.rs has 4 failures here (colors, errors_and_special_modes, filtering_and_walking, output_shapes) with ripgrep 14.1.0, which does not know an option used there. Not compared with the base.
 7. Squash "Keep unfinished work", "Report on the work so far" and the two "Split long functions" commits as you like, and take WRAP-UP.md out.
+
+8. Also never run: a build with `--no-default-features`.
 
 ## To review
 
