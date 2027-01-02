@@ -4002,3 +4002,34 @@ fn a_tox_that_skips_the_install_of_the_package_is_a_check() {
         &["tox -e install"],
     );
 }
+
+#[test]
+fn newer_builders_and_checkers_are_known() {
+    takes_over(
+        &[("a.ts", "")],
+        &[
+            "tsdown",
+            "tsdown --format esm",
+            "obuild",
+            "ty check",
+            "vp check",
+            "vp fmt --check",
+            "vp test",
+            "flow check",
+            "kcd-scripts test --coverage",
+            "rstcheck README.rst",
+            "diff-cover coverage.xml",
+            "pip cache dir",
+            "docusaurus build",
+        ],
+        &[
+            "vp fmt",
+            "vp check --fix",
+            "pip cache purge",
+            "flow login",
+            "kcd-scripts pre-commit",
+            "docusaurus deploy",
+            "docusaurus swizzle",
+        ],
+    );
+}
