@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use super::{Alias, Sources, every_file, real};
+use super::{Alias, Sources, real};
 use crate::cache::{Mark, mark};
 use crate::workspaces::detect;
 
@@ -74,18 +74,18 @@ fn meant_by(path: &str, alias: &Alias) -> Option<PathBuf> {
 }
 
 impl Names {
-    pub(super) fn of(folder: &Path, before: Option<Arc<Self>>) -> (Arc<Self>, bool) {
+    pub(super) fn of(files: &[PathBuf], before: Option<Arc<Self>>) -> (Arc<Self>, bool) {
         let since = SystemTime::now().checked_sub(SETTLED);
-        let files: Vec<(PathBuf, Mark)> = every_file(folder, &BTreeSet::new())
-            .into_iter()
+        let files: Vec<(PathBuf, Mark)> = files
+            .iter()
             .filter(|path| {
                 let end = end_of(path);
                 SCRIPTS.contains(&end) || end == "go" || end == "mod"
             })
             .filter(|path| path.is_file())
             .map(|path| {
-                let mark = mark(&path);
-                (path, mark)
+                let mark = mark(path);
+                (path.clone(), mark)
             })
             .collect();
         if let Some(before) = before.filter(|before| before.files == files) {

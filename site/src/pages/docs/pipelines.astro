@@ -822,9 +822,13 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     as before it. A file that cannot be read is named, and the task runs without
     the cache. So does a task without <code>inputs</code> when a manifest in its
     directory names a folder in a way that cannot be worked out, such as a path
-    from an environment variable in <code>Package.swift</code>. A path that no
-    manifest names, such as an import of <code>../../shared/a.js</code>, is not
-    seen: name it in <code>inputs</code>.
+    from an environment variable in <code>Package.swift</code>. Not seen are a
+    path that no manifest names, such as an import of{" "}
+    <code>../../shared/a.js</code>, a folder that a <code>.vcxproj</code> names
+    with a property that is not known, a manifest further up that cannot be
+    understood, and folders of the system such as <code>/usr</code>, the one for
+    temporary files and the home folder: name what matters in{" "}
+    <code>inputs</code>.
   </p>
   <p>
     When the key matches a stored passing run, the task is marked{" "}

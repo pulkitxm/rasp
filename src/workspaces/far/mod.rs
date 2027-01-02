@@ -341,7 +341,7 @@ impl Known {
         }
         let kept = || self.names.lock().unwrap_or_else(PoisonError::into_inner);
         let before = kept().get(folder).cloned();
-        let (names, may_be_kept) = Names::of(folder, before);
+        let (names, may_be_kept) = Names::of(&self.files_of(folder), before);
         if may_be_kept {
             drop(kept().insert(folder.to_path_buf(), Arc::clone(&names)));
         }
@@ -357,7 +357,11 @@ impl Known {
         if let Some(known) = self.memory(|memory| memory.manifests.get(folder).cloned()) {
             return known;
         }
-        let found = manifests_in(folder, &BTreeSet::new());
+        let files = self.files_of(folder);
+        let found = files
+            .iter()
+            .filter(|path| is_manifest(&path.to_string_lossy()));
+        let found: Arc<[PathBuf]> = found.cloned().collect();
         drop(self.memory(|memory| {
             memory
                 .manifests

@@ -9,7 +9,9 @@ use serde_json::Value as Json;
 use super::above::{expanded, keys_of};
 use super::manifests::{self, Project};
 use super::names::Names;
-use super::{Alias, Direct, Known, Mentions, found_at, holds_a_package, package_of, read, real};
+use super::{
+    Alias, Direct, Known, Mentions, every_file, found_at, holds_a_package, package_of, read, real,
+};
 use crate::workspaces::{self, Upstream, Workspace, detect};
 
 #[derive(Debug)]
@@ -62,6 +64,7 @@ pub(super) struct Memory {
     pub(super) folders: Shelf<(OsString, Option<OsString>), Arc<Direct>>,
     pub(super) manifests: Shelf<PathBuf, Arc<[PathBuf]>>,
     pub(super) names: Shelf<PathBuf, Arc<Names>>,
+    files: Shelf<PathBuf, Arc<[PathBuf]>>,
     texts: Shelf<PathBuf, Option<Arc<str>>>,
     tables: Shelf<PathBuf, Option<Arc<toml::Table>>>,
     scripts: Shelf<PathBuf, (Arc<Mentions>, Arc<Aliases>)>,
@@ -169,6 +172,14 @@ impl Known {
         let value = make();
         drop(self.memory(|memory| place(memory).insert(key.clone(), value.clone())));
         value
+    }
+
+    pub(super) fn files_of(&self, folder: &Path) -> Arc<[PathBuf]> {
+        self.once(
+            |memory| &mut memory.files,
+            &folder.to_path_buf(),
+            || every_file(folder, &BTreeSet::new()).into(),
+        )
     }
 
     pub(super) fn text(&self, path: &Path) -> Option<Arc<str>> {
