@@ -919,6 +919,25 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     </li>
   </ul>
   <p>
+    A command made only of rasp's own commands, such as{" "}
+    <code>rasp deadcode</code> or{" "}
+    <code>git ls-files -z -- '*.ts' | xargs -0 rasp fmt --check</code>, counts
+    like the built-in step instead, plus the other programs on the line,
+    whatever the files of the project name. rasp reads such a command strictly:{" "}
+    <code>rasp</code> or <code>rasp check</code>, <code>lint</code>,{" "}
+    <code>fmt</code>, <code>spell</code>, <code>loc</code>,{" "}
+    <code>env check</code>, <code>schema validate</code> and{" "}
+    <code>deadcode</code> with options that choose no other files or config,
+    joined by <code>&amp;&amp;</code>, <code>||</code>, <code>;</code> or a new
+    line. A variable, a substitution, a redirect, an unquoted <code>*</code>,
+    another program, another rasp on the <code>PATH</code>, or a task with{" "}
+    <code>env_file</code> or PowerShell makes everything above count. So does{" "}
+    <code>rasp lint</code> or <code>rasp fmt</code> in a project where it loads
+    the project's own code: a plugin of oxlint, a Prettier config that needs
+    Node.js, RuboCop, and for <code>lint</code> also Cargo, Go, Dart, Terraform
+    and Buf. The built-in step is the way to leave those programs out.
+  </p>
+  <p>
     The first run on a new machine reads each of these programs once, which can
     take a second or two when a task names many big ones. A later run of the
     same tasks reads only the ones that changed. A command that names fewer
