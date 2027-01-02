@@ -1,0 +1,30 @@
+package a
+
+func f() {
+	var a, b int = 1, 2; c := a
+	if x := g(); x > 1 { a++ } else if (b) { b-- } else { c = 1 }
+	for { break }
+	for i := 0; i < 3; i++ { continue }
+	for k, v := range m { _ = k }
+	for range ch {}
+	for a < b {}
+	switch x := y; x { case 1, 2: fallthrough; case 3: f(); default: }
+	switch { case a > b: return }
+	switch v := x.(type) { case int, *T: ; case nil: }
+	select { case v := <-ch: ; case ch <- 1: g(); default: }
+	go func() { f() }()
+	defer f(a, b...)
+L:	goto L
+	p := []T{{1, 2}, T{a: 1, b: 2,}}; q := map[string]*T{"a": &T{}, "b": {1, 2}}
+	s := a[1:2:3]; t := a[:]; u := x.(int); w := *p; z := &q
+	e := a+b*c - (d | 1&^2) << 3
+	r := 'a' + '\n'; h := `raw
+text` + "str\t"
+	fn := func(a int, b ...int) (int, error) { return 1, nil }
+	arr := [...]int{1, 2, 5: 3}; g[int, string](1); l := G[int]{}
+	a, b = b, a; a += 1; a <<= 2; ch <- 1
+	if (a == b) { return }
+	type Local struct{}; const q = 1
+	{ inner() }
+	x = <-ch; y = -a; n := !b && c || d; i := 1i + 0o7
+}

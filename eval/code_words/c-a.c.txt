@@ -1,0 +1,27 @@
+#include <b.h>
+#include "a.h" 
+#define A(x, ...) do { f(x, ##__VA_ARGS__); } while (0)
+#define B \
+  1
+#if defined(X) && Y > 1
+#pragma once
+#elif Z
+#error "bad thing"
+#else
+#undef A
+#endif
+typedef struct foo { int a : 3, *b; union { float c; }; struct bar d[2]; } foo_t, *foo_p;
+enum e { E1 = 1, E2, E3, };
+static const unsigned long long int *const x = 0XFFul, y[3] = { [0] = 1, 2, }, (*z)(int, char **argv);
+extern int f(int a, ...) __attribute__((format(printf, 1, 2)));
+struct foo v = { .a = 1, .b = &(int){ 2 }, };
+int old(a, b) int a; char b; { return a; }
+int main(int argc, char *argv[]) {
+  int i, *p = &i; register char c = '\n'; const char *s = "a" "b" L"c";
+  if (a) b(); else if (c) { d(); } else e();
+  for (i = 0, p = 0; i < 10; i++, --p) continue;
+  for (;;) ; while (1) { break; } do { x--; } while (x);
+  switch (x) { case 1: case 'a' ... 'z': f(); break; default: ; }
+  lab: goto lab; i = a ? b : c, d; i = (int) sizeof(int) + sizeof i * ~b & 1 | 2 ^ 3 << 4; x->y.z[1]++;
+  asm volatile ("mov %0, %1" : "=r" (a) : "r" (b) : "cc"); p = (void (*)(int)) q; return !a && b || c;
+}

@@ -1,0 +1,28 @@
+@file:JvmName("Foo")
+@file:[A B]
+package a.b
+import c.d
+import c.e as f
+import c.g.*
+
+typealias Call<T> = suspend (T, x: Int) -> Unit
+private const val X: Int = 0xFF
+val a by lazy { 1 }
+var b: Int? = null
+  get() = field
+  private set(value) { field = value }
+val List<Int>.ext: Int get() { return 1 }
+inline fun <reified T : Any, U> T.foo(vararg x: T, noinline y: () -> Unit = {}): U where T : A, U : B { return bar() }
+fun unit(): Unit { }
+fun one(a: Int): Int { return a + 1 }
+infix fun Int.add(x: Int) = this + x
+data class P(val x: Int = 1, private var y: String,) : Base(x), I by z { init { a() }; constructor() : this(1, "") { b() } }
+sealed interface S
+enum class E(val a: Int) : S { A(1) { override fun f() = 1 }, B(2), ; abstract fun f(): Int; companion object { val z = 1 } }
+annotation class Ann(val x: Array<String>)
+value class V<in T, out U>(val a: Int)
+object O : Base() { operator fun get(i: Int) = i }
+abstract class Q protected constructor(@Ann(["a"]) a: Int) { inner class R; lateinit var s: String }
+fun interface F { fun x() }
+expect class G
+context(A, B) fun ctx() {}

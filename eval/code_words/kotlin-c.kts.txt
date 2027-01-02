@@ -1,0 +1,5 @@
+#!/usr/bin/env kotlin
+plugins { id("a") version "1" apply false }
+dependencies { implementation("a:b:1"); testImplementation(project(":x")) }
+tasks.register<Copy>("a") { from("b"); into("c") }
+val q = 1; println(q)

@@ -81,12 +81,11 @@ NUMBER = re.compile(
 CONTROL = re.compile(rb"\\[abfnrtv]")
 BLANKS = rb"(?:\xc2\xa0|\xe2\x80\xa8|\xef\xbb\xbf)"
 OUTER_BLANKS = re.compile(
-    rb"%s+(?=[ \t\f\v]*(?:[\r\n]|\Z))|(?:(?<=[\r\n])|(?<=\A))[ \t\f\v]*%s+" % (BLANKS, BLANKS)
+    rb"%s+(?=[ \t\f\v]*(?:[\r\n]|\Z))|(?:(?<=[\r\n])|(?<=\A))[ \t\f\v]*%s+"
+    % (BLANKS, BLANKS)
 )
 ESCAPE = re.compile(rb"\\(?:x|u|U|N\{)[0-9A-Fa-f]+")
-STRINGS = (
-    rb"\"\"\".*?\"\"\"|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'|`[^`]*`"
-)
+STRINGS = rb"\"\"\".*?\"\"\"|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'|`[^`]*`"
 SLASH_COMMENTS = rb"//[^\n]*|/\*.*?\*/"
 LEADERS = re.compile(
     rb"\A(?://[/!]*|/\*[*!]*)<?|\*+/\Z|^[ \t]*\*+(?=[ \t\r]|$)|\\[ \t]*$", re.MULTILINE
@@ -258,7 +257,10 @@ ALLOWED = {
                 without_namespace_ends,
             ),
             COMMENT_SIGNS,
-            ("a long string is split", swap(rb"\"(?:[ \t\r\n]|\\\r?\n)*(?:@|L|u8?|U)?\"", b"")),
+            (
+                "a long string is split",
+                swap(rb"\"(?:[ \t\r\n]|\\\r?\n)*(?:@|L|u8?|U)?\"", b""),
+            ),
             (
                 "an include that is there twice goes",
                 once(rb"^[ \t]*#[ \t]*(?:include|import)[ \t]*[^\n]*$"),
@@ -414,7 +416,10 @@ ALLOWED = {
     "sql": {
         "marks": {},
         "rewrites": (
-            ("keywords get the case of the file", outside_quotes("sql", rb"\w+", bytes.upper)),
+            (
+                "keywords get the case of the file",
+                outside_quotes("sql", rb"\w+", bytes.upper),
+            ),
             ("a hard space is a space", outside_quotes("sql", BLANKS, lambda _: b" ")),
         ),
     },
@@ -457,6 +462,7 @@ ALLOWED = {
     },
 }
 BATCH = 2000
+PLACE = re.compile(r"@\d+:\d+$")
 SHOWN = 12
 
 
@@ -529,7 +535,11 @@ MARKS = {
 SWITCHES = {
     "python": (b" # fmt: off\n", b" # fmt: skip\n", b"\n# fmt: on\n"),
     "rust": (b" #[rustfmt::skip] ", b"#[rustfmt::skip]\n"),
-    "c": (b" // clang-format off\n", b" /* clang-format off */ ", b"// clang-format on\n"),
+    "c": (
+        b" // clang-format off\n",
+        b" /* clang-format off */ ",
+        b"// clang-format on\n",
+    ),
     "java": (b" // @formatter:off\n", b"// @formatter:on\n"),
     "kotlin": (
         b" // @formatter:off\n",
@@ -562,9 +572,23 @@ COMMENTS = {
     "terraform": (*BLOCKS, *LINES, *HASH_LINES),
     "sql": (*BLOCKS, b"--%s\n", b"\n-- %s\n-- a\n\n-- b\n", b"\n# %s\n"),
 }
-RULERS = (b" // =~=~=\n", b" /*=~=~=*/ ", b"\n//\n// =~=~=\n//\n", b"\n\n/* =~=~= */\n\n")
+RULERS = (
+    b" // =~=~=\n",
+    b" /*=~=~=*/ ",
+    b"\n//\n// =~=~=\n//\n",
+    b"\n\n/* =~=~= */\n\n",
+)
 HASH_RULERS = (b" # =~=~=\n", b"\n#\n# =~=~=\n#\n", b"\n#=~=~=\n")
-ODD = (b"\r", b" \r\n", b"\x0c", b"\x0b", b"\xc2\xa0", b"\xef\xbb\xbf", b"\xe2\x80\xa8", b"\\\n")
+ODD = (
+    b"\r",
+    b" \r\n",
+    b"\x0c",
+    b"\x0b",
+    b"\xc2\xa0",
+    b"\xef\xbb\xbf",
+    b"\xe2\x80\xa8",
+    b"\\\n",
+)
 
 
 def forms_of(language, kind):
@@ -592,8 +616,8 @@ def marked(path, language, forms):
 
 
 def suffix_of(path):
-    name = os.path.basename(path)
-    return NAMES.get(name) or name.rpartition(".")[2].lower()
+    name = os.path.basename(path).removesuffix(".txt")
+    return NAMES.get(name) or os.path.splitext(name)[1].removeprefix(".").lower()
 
 
 def sources(folders):
@@ -602,7 +626,7 @@ def sources(folders):
             folders_inside.sort()
             for name in sorted(names):
                 language = LANGUAGES.get(suffix_of(name))
-                if language and ("." in name or name in NAMES):
+                if language:
                     yield os.path.join(place, name), language
 
 
@@ -614,7 +638,7 @@ def run_batch(job):
             shutil.copytree(setup, root, dirs_exist_ok=True)
         jobs = []
         for number, (path, language, text) in enumerate(batch):
-            suffix = suffix_of(re.sub(r"@\d+:\d+$", "", path))
+            suffix = suffix_of(PLACE.sub("", path))
             target = root / f"d{number // 200}" / f"f{number}.{suffix}"
             target.parent.mkdir(exist_ok=True)
             if text is None:
@@ -663,7 +687,7 @@ def marked_cases(files, args):
                 yield name, language, text
 
 
-def main():
+def main(arguments=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("rasp")
     parser.add_argument("folders", nargs="+")
@@ -671,13 +695,17 @@ def main():
     parser.add_argument("--out")
     parser.add_argument("--jobs", type=int, default=2)
     parser.add_argument("--marks", type=int, default=0)
-    parser.add_argument("--kind", choices=("words", "comments", "rulers", "switches", "odd"), default="words")
+    parser.add_argument(
+        "--kind",
+        choices=("words", "comments", "rulers", "switches", "odd"),
+        default="words",
+    )
     parser.add_argument("--largest", type=int, default=1500)
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--part", default="1/1")
     parser.add_argument("--scratch")
     parser.add_argument("--setup")
-    args = parser.parse_args()
+    args = parser.parse_args(arguments)
     wanted = set(args.only.split(",")) if args.only else set(LANGUAGES.values())
     files = [found for found in sources(args.folders) if found[1] in wanted]
     part, parts = map(int, args.part.split("/"))
@@ -688,7 +716,10 @@ def main():
     batches = itertools.batched(cases, BATCH)
     totals, changed, refused, faults = Counter(), Counter(), Counter(), []
     with ProcessPoolExecutor(args.jobs) as pool:
-        jobs = ((os.path.abspath(args.rasp), batch, args.scratch, args.setup) for batch in batches)
+        jobs = (
+            (os.path.abspath(args.rasp), batch, args.scratch, args.setup)
+            for batch in batches
+        )
         for code, output, results in spread(pool, jobs, args.jobs):
             if code not in (0, 1, 2):
                 print(f"exit {code}: {output}", file=sys.stderr)
@@ -707,8 +738,8 @@ def main():
         )
     if args.out:
         Path(args.out).write_text("".join(json.dumps(fault) + "\n" for fault in faults))
-    sys.exit(bool(faults))
+    return int(bool(faults))
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

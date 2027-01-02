@@ -1,0 +1,21 @@
+def self.x = 1
+def y() = puts "a"
+class A < Struct.new(:a); def b = @a end
+foo a, b do |x| x end
+foo(a,
+    b: 1) { |x, y| x }
+h = { "a" => 1, b: }; x = if a then 1 else 2 end
+unless a then b end
+x.each do |y; z|
+  y
+end if x
+raise A, "b" unless c
+private def z(...) = w(...)
+case a when 1 then b; when *C; d end
+a.b = c, d
+puts(<<~X, 1)
+  a
+X
+%w(a b).each(&method(:x)) rescue nil
+a, (b, *c), d = e
+obj&.call&.[](1) ; -> { } ; a ? (b) : ((c))

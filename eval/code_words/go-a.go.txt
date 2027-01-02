@@ -1,0 +1,29 @@
+// Package a does.
+//
+// # Head
+//
+//   - list one
+//  1. list two
+//
+//go:build linux && (amd64 || arm64)
+
+package a
+
+import "fmt"
+import ("os"; m "math"; . "strings"; _ "net")
+
+const ( A = iota; B; C, D = 1, "x" )
+const E int = 0XFF
+var ( x int; y, z = 1, 2.0E3 )
+type ( T struct { a, b int `json:"a"`; *Embed; pkg.Other "tag"; f func(int) error }
+	I interface { M(a int, b ...string) (c, d error); ~int | string; fmt.Stringer }
+	G[K comparable, V any] map[K]V
+	Al = []int )
+type Ch chan<- int
+type Rc <-chan (chan int)
+type Ar [3][4]int
+func (t *T) Method(a, b int, _ string) (r int, err error) { return 1, nil }
+func (G[K, V]) Gen(x int) {}
+func ext()
+func one() int { return 1 }
+func init() {}

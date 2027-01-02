@@ -1,0 +1,8 @@
+#import <Foundation/Foundation.h>
+@import UIKit;
+@class A, B;
+@protocol P <NSObject> @optional - (void)a; @required + (int)b:(int)x; @property (nonatomic, copy, getter=isX) NSString *s; @end
+@interface Foo<__covariant T> : Bar <P, Q> { @private int _a; } - (instancetype)initWith:(int)a and:(NSArray<T *> *)b, ...; @end
+@interface Foo (Cat) @end
+@implementation Foo @synthesize a = _a, b; @dynamic c; - (void)run:(int)x with:(id)y { [self a:1 b:^(int z) { return z; }]; [[A alloc] init]; id d = @{ @"a" : @1, @"b" : @[ @2, @(x) ] }; @try { @throw e; } @catch (NSException *e) { } @finally { } @synchronized(self) { } @autoreleasepool { } for (id i in y) { } SEL s = @selector(a:b:); if (@available(iOS 11, *)) { } return; } @end
+typedef NS_ENUM(NSInteger, E) { EA, EB = 1 }; void (^blk)(int) = ^{ };

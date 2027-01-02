@@ -1,0 +1,18 @@
+#!/usr/bin/env dart
+// plain
+library a.b;
+import 'dart:io' as io show File, Dir hide X;
+import 'a.dart' if (dart.library.io) 'b.dart' deferred as q;
+export 'c.dart';
+part 'd.dart';
+typedef F<T> = T Function(int a, {required String b, int? c});
+typedef int Old(int a);
+const a = 1, b = 2; late final int c; int? d;
+abstract base mixin class A<T extends B> extends C<T> with D, E implements F { const A(this.x, {super.key, this.y = 1}) : z = 1, assert(x > 1), super(); factory A.named() = B; A._(); static final int s = 1; external int get g; set h(int v) { x = v; } int operator +(A o) => 1; covariant late int j; @override void m<T>([int a = 1, int? b]) async* { yield 1; yield* x; } }
+enum E<T> with M implements I { a(1), b(2), ; const E(this.v); final int v; }
+mixin M on A, B { }
+extension X on int { int get z => 1; }
+extension type Id(int v) implements int { }
+sealed class S { }
+final class G = A with M;
+int top() => 1;

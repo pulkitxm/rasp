@@ -1,0 +1,29 @@
+import Foundation
+@testable import struct Lib.Kind
+@_exported import class Other.Thing
+#if os(Linux) && swift(>=5.9) || !DEBUG
+import Glibc
+#elseif canImport(Darwin, _version: 1.2)
+import Darwin
+#else
+#error("none")
+#endif
+
+var one = 1, two: Int = 2, (three, four) = (3, 4)
+let pair: (a: Int, b: String) = (a: 1, b: "x")
+var empty = [Int](), map: [String: Int] = [String: Int]()
+let long: Array<Int> = Array<Int>(), d: Dictionary<String, Optional<Int>> = [:]
+var shape: Swift.Array<Int>? { get { return nil } }
+var stored: Int = 0 { willSet(new) { print(new) } didSet { print(oldValue) } }
+func noArrow(a b: Int, _ c: inout Int, d: Int...) -> Void { return () }
+func tuple() -> () { }
+func thrower<T: Equatable, U>(x: T, y: U = 1) async throws(Failure) -> T where T: Hashable, U == Int { return x }
+func one() -> Int { return 1 }
+enum Mixed: Int, CaseIterable { case a = 1, b, c; case d }
+enum Tree { indirect case node(left: Tree, Tree), leaf; indirect case other(Int) }
+indirect enum Whole { case x(Whole) }
+fileprivate let secret = 1234567, hex = 0xFFFFFFFF, bin = 0b1010101010
+public extension Foo { func a() {} ; private func b() {} ; var c: Int { 1 } }
+infix operator +++: AdditionPrecedence
+precedencegroup Mine { higherThan: AdditionPrecedence lowerThan: Other associativity: left assignment: true }
+typealias Call = (Int, @escaping (String) -> Void) async throws -> ()

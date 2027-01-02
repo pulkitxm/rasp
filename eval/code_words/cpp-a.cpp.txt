@@ -1,0 +1,10 @@
+#include <vector>
+namespace a::b { inline namespace c { namespace { int x; } } }
+using namespace std; using T = int; using A::b; namespace q = a::b;
+template <typename T, int N = 3, template <class> class C, class... Ts> requires Foo<T> && (N > 1)
+class X final : public Y<T>, private virtual Z { public: X() : a(1), b{2} {} explicit X(int) = delete; virtual ~X() = default; virtual int f() const noexcept override = 0; friend class Q; static constexpr int z = 1; operator bool() const { return true; } T operator+(const X &o) &&; private: int a = 1, b; protected: };
+template <> struct S<int> {}; template class X<int>; concept_t auto v = 1; enum class E : char { A, B = 1 };
+template <class T> concept Co = requires(T t) { t.a; { t.b() } -> Same<int>; typename T::x; requires true; };
+auto f(int a = 1, auto &&...xs) -> decltype(a) { auto [x, y] = p; auto l = [&, a = 1, this](int x) mutable -> int { return x; }; for (const auto &v : xs) { } if constexpr (a) { } if (int q = 1; q) { } try { throw 1; } catch (const E &e) { } catch (...) { }
+  new int[3]{1}; delete[] p; static_cast<int>(a); a <=> b; (xs + ...); return {1, 2}; co_await x; co_yield 1; R"(raw x)"; 1'000; u8"a"_x; a->*b; typeid(a); alignas(8) int z; static_assert(true, "m"); [[nodiscard]] int w; }
+extern "C" { int g(); } int A::*ptr = &A::b; export module m; import <x>; thread_local int t;

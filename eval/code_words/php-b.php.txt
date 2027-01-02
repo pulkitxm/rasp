@@ -1,0 +1,14 @@
+<?php
+if ($a) b(); elseif ($c) { d(); } else if ($e) f(); else { g(); }
+for ($i = 0, $j = 1; $i < 1; $i++, --$j) continue 2; foreach ($a as $k => &$v) { break; } foreach ($a as [$x, 'y' => $y]) ; while (1): endwhile; do { } while (0);
+switch ($a) { case 1: case 2; b(); break; default: c(); }
+$r = match(true) { 1, 2 => 3, default => throw new E('x'), };
+try { a(); } catch (A|B $e) { } catch (C) { } finally { }
+$f = function ($x) use ($a, &$b): int { return 1; }; $g = static fn(int $x): int => $x + 1; $h = new class(1) extends A { }; $i = strlen(...);
+echo "a $b {$c->d['e']} ${f} \n", 'it\'s' . "x"; print <<<EOT
+  text $a {$b}
+  EOT . <<<'N'
+raw
+N;
+$a = $b ?? $c ?: $d ? 1 : 2; $a?->b->c()::D::$e; $a[] = 1; [$a, , $b] = list('x' => $c) = $d; $a <=> $b; !$a and $b xor $c; (int) $a; @$b; $a instanceof B; clone $c; $a ??= 1; $a .= 'x'; `ls`; isset($a, $b); empty($c); include 'x'; exit(1); goto L; L: $x = array(1, 'a' => 2); yield $a => $b; yield from $c; f(a: 1, ...$b); $$a; $a->{'b'}; 0xFF + 1_000 + 1.5e3 . PHP_EOL;
+__halt_compiler(); data here
