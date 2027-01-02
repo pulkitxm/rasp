@@ -964,7 +964,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
       output:
         "page.html:1:1: error [html-anchor-content] Provide screen reader accessible content when using a elements.",
     },
-    fix: ["Add text, or an `aria-label`."],
+    fix: ["Add text, or an image with an `alt`."],
     notes: [
       "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
     ],
@@ -1596,7 +1596,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
   },
   "json-required-scripts": {
     flags: [
-      "A `package.json` with scripts that lacks one of those in `required_scripts`. Without that list the rule finds nothing.",
+      "A `package.json` that lacks one of the scripts in `required_scripts`, also one without any scripts. Without that list the rule finds nothing.",
     ],
     example: {
       path: "package.json",
@@ -1609,7 +1609,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     options: [
       {
         flag: "required_scripts",
-        text: "The scripts that every `package.json` with scripts needs.",
+        text: "The scripts that every `package.json` needs.",
       },
     ],
     notes: [
@@ -1633,7 +1633,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     options: [
       {
         flag: "allow",
-        text: "Licenses that are allowed even if another setting refuses them.",
+        text: "Licenses that are allowed even if SPDX does not list them or a `require_` setting refuses them. `deny` counts more.",
       },
       { flag: "deny", text: "Licenses that are refused." },
       {
