@@ -339,7 +339,7 @@ const EXAMPLES_PER_PAGE: &[(&str, usize)] = &[
     ("site/src/pages/docs/ci.astro", 1),
     ("site/src/pages/docs/configuration.astro", 13),
     ("site/src/pages/docs/deadcode.astro", 1),
-    ("site/src/pages/docs/deployments.astro", 11),
+    ("site/src/pages/docs/deployments.astro", 14),
     ("site/src/pages/docs/env.astro", 3),
     ("site/src/pages/docs/hooks.astro", 6),
     ("site/src/pages/docs/index.astro", 1),
