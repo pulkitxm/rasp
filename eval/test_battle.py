@@ -184,6 +184,12 @@ class BattleTest(unittest.TestCase):
         self.assertFalse(is_single("if_statement", "call", "call"))
         self.assertFalse(is_single("function_definition", "call"))
 
+    def test_a_comma_in_a_kotlin_text_counts_only_as_a_part_of_it(self):
+        self.assertEqual(
+            battle_judge.written("kotlin", '"${ms(a, 1,)}"'), '"${ms(a, 1)}"'
+        )
+        self.assertEqual(battle_judge.written("kotlin", '"a, b"'), '"a, b"')
+
     def test_settings_of_biome_may_have_comments(self):
         text = '{"a": "// x", /* b */ "c": [1, 2,], // d\n}'
         self.assertEqual(battle.with_comments(text), {"a": "// x", "c": [1, 2]})
