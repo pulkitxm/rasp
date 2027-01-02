@@ -61,13 +61,14 @@ jobs:
           /snap/bin/rasp lint
       - name: Upload the snap
         env:
+          TAG: ${{ inputs.tag }}
           PLATFORM: ${{ matrix.platform }}
           SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
         run: |
           if [ -z "$SNAPCRAFT_STORE_CREDENTIALS" ]; then
-            echo "::notice::Snap skipped: SNAPCRAFT_STORE_CREDENTIALS is not set"
-            echo "Snap ($PLATFORM): skipped, SNAPCRAFT_STORE_CREDENTIALS is not set" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+            echo "::error::The Snap Store was not given $TAG for $PLATFORM: set SNAPCRAFT_STORE_CREDENTIALS, then run this job again"
+            echo "Snap ($PLATFORM): not uploaded, SNAPCRAFT_STORE_CREDENTIALS is not set" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
           fi
           snapcraft upload --release=stable snaps/*.snap
           echo "Snap ($PLATFORM): uploaded to stable" >> "$GITHUB_STEP_SUMMARY"

@@ -73,8 +73,8 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${LAUNCHPAD_SIGNING_KEY}" ]; then
-            echo "::notice::LAUNCHPAD_SIGNING_KEY is not set, so the PPA sources were built but not uploaded"
-            exit 0
+            echo "::error::The PPA sources were built but not uploaded: set LAUNCHPAD_SIGNING_KEY, then run this job again"
+            exit 1
           fi
           sudo apt-get update -qq
           sudo apt-get install --yes -qq --no-install-recommends devscripts dput >/dev/null

@@ -49,7 +49,7 @@ struct Pushed {
     summary: String,
 }
 
-fn chocolatey(shell: &Path, program_exit: &str, push: &str) -> Pushed {
+fn chocolatey(shell: &Path, program_exit: &str, push: &str, key: &str) -> Pushed {
     let dir = tempfile::tempdir().unwrap();
     let at = |name: &str| dir.path().join(name);
     program(&at("bin/choco"), CHOCO);
@@ -80,7 +80,7 @@ fn chocolatey(shell: &Path, program_exit: &str, push: &str) -> Pushed {
         .env("TAG", "v9.9.9")
         .env("GITHUB_REPOSITORY", "owner/rasp")
         .env("GITHUB_STEP_SUMMARY", at("summary"))
-        .env("CHOCOLATEY_API_KEY", "key")
+        .env("CHOCOLATEY_API_KEY", key)
         .env("ChocolateyInstall", at("installed"))
         .stdin(std::process::Stdio::null())
         .output()
@@ -97,7 +97,7 @@ fn a_program_that_fails_is_not_pushed_to_chocolatey() {
     let Some(shell) = on_path("pwsh") else {
         return;
     };
-    let pushed = chocolatey(&shell, "1", "201");
+    let pushed = chocolatey(&shell, "1", "201", "key");
     assert!(!pushed.output.status.success(), "{:?}", pushed.output);
     assert_eq!(pushed.calls, "pack\ninstall\n");
 }
@@ -113,7 +113,7 @@ fn a_push_that_chocolatey_refuses_fails_its_job() {
         ("403 (The specified API key is invalid.)", false),
         ("503 (Service Unavailable)", false),
     ] {
-        let pushed = chocolatey(&shell, "0", push);
+        let pushed = chocolatey(&shell, "0", push, "key");
         assert_eq!(
             pushed.output.status.success(),
             passes,
@@ -123,6 +123,17 @@ fn a_push_that_chocolatey_refuses_fails_its_job() {
         assert_eq!(pushed.calls, "pack\ninstall\npush\n");
         assert_eq!(pushed.summary.contains("pushed"), passes, "{push}");
     }
+}
+
+#[test]
+fn a_release_that_chocolatey_was_not_given_fails_its_job() {
+    let Some(shell) = on_path("pwsh") else {
+        return;
+    };
+    let pushed = chocolatey(&shell, "0", "201", "");
+    assert_eq!(pushed.output.status.code(), Some(1), "{:?}", pushed.output);
+    assert_eq!(pushed.calls, "pack\ninstall\n");
+    assert!(pushed.summary.contains("not pushed"), "{}", pushed.summary);
 }
 
 #[test]

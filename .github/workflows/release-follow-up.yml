@@ -72,8 +72,9 @@ jobs:
           NAME: ${{ matrix.name }}
           REPO: ${{ matrix.repo }}
         run: |
-          echo "::warning::$NAME not updated: the rasp-cli app cannot write to $GITHUB_REPOSITORY_OWNER/$REPO"
+          echo "::error::$NAME not updated: the rasp-cli app cannot write to $GITHUB_REPOSITORY_OWNER/$REPO"
           echo "$NAME: not updated, the rasp-cli app cannot write to $GITHUB_REPOSITORY_OWNER/$REPO" >> "$GITHUB_STEP_SUMMARY"
+          exit 1
       - name: Take the manifest from the release
         if: steps.app.outcome == 'success'
         env:
@@ -121,8 +122,9 @@ jobs:
       - name: Say that the app cannot write
         if: steps.app.outcome != 'success'
         run: |
-          echo "::warning::No pin pull request: the rasp-cli app cannot write to $GITHUB_REPOSITORY"
+          echo "::error::No pin pull request: the rasp-cli app cannot write to $GITHUB_REPOSITORY"
           echo "Pin pull request: not opened, the rasp-cli app cannot write to $GITHUB_REPOSITORY" >> "$GITHUB_STEP_SUMMARY"
+          exit 1
       - name: Open the pull request
         if: steps.app.outcome == 'success'
         env:

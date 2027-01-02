@@ -164,14 +164,15 @@ jobs:
       - name: Publish
         if: steps.check.outputs.exists == 'false'
         env:
+          TAG: ${{ github.ref_name }}
           TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
           OIDC_TOKEN: ${{ steps.oidc.outputs.token }}
         run: |
           token="${TOKEN:-$OIDC_TOKEN}"
           if [ -z "$token" ]; then
-            echo "::notice::crates.io skipped: set CARGO_REGISTRY_TOKEN or configure trusted publishing"
-            echo "crates.io: skipped, no CARGO_REGISTRY_TOKEN and no trusted publisher" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+            echo "::error::crates.io does not have $TAG: set CARGO_REGISTRY_TOKEN or configure trusted publishing, then run this job again"
+            echo "crates.io: not published, no CARGO_REGISTRY_TOKEN and no trusted publisher" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
           fi
           CARGO_REGISTRY_TOKEN="$token" scripts/publish-crates.sh
 
@@ -199,9 +200,9 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           if [ -z "$NODE_AUTH_TOKEN" ]; then
-            echo "::notice::npm skipped: NPM_TOKEN is not set"
-            echo "npm: skipped, NPM_TOKEN is not set" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+            echo "::error::npm does not have $TAG: set NPM_TOKEN, then run this job again"
+            echo "npm: not published, NPM_TOKEN is not set" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
           fi
           scripts/publish-npm.sh "${TAG#v}"
           echo "npm: published @pulkitxm/rasp" >> "$GITHUB_STEP_SUMMARY"
@@ -276,8 +277,6 @@ jobs:
           if [ -n "$DOCKERHUB_TOKEN" ]; then
             printf '%s' "$DOCKERHUB_TOKEN" | docker login docker.io --username pulkitxm --password-stdin
             tags="$tags,docker.io/pulkitxm/rasp:$VERSION,docker.io/pulkitxm/rasp:latest"
-          else
-            echo "::notice::Docker Hub skipped: DOCKERHUB_TOKEN is not set, pushing to GHCR only"
           fi
           echo "tags=$tags" >> "$GITHUB_OUTPUT"
       - name: Check the licenses in the image before it is published
@@ -309,6 +308,16 @@ jobs:
             docker run --rm "$image" --version
             echo "Docker: pushed $image" >> "$GITHUB_STEP_SUMMARY"
           done
+      - name: Check that Docker Hub has the image
+        env:
+          TAG: ${{ github.ref_name }}
+          TAGS: ${{ steps.hub.outputs.tags }}
+        run: |
+          if [[ "$TAGS" != *docker.io/* ]]; then
+            echo "::error::Docker Hub does not have $TAG: set DOCKERHUB_TOKEN, then run this job again"
+            echo "Docker Hub: not pushed, DOCKERHUB_TOKEN is not set" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
 
   winget:
     name: WinGet
@@ -324,9 +333,9 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           if [ -z "$GH_TOKEN" ]; then
-            echo "::notice::WinGet skipped: WINGET_TOKEN is not set"
-            echo "WinGet: skipped, WINGET_TOKEN is not set" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+            echo "::error::WinGet was not given $TAG: set WINGET_TOKEN, then run this job again"
+            echo "WinGet: no pull request, WINGET_TOKEN is not set" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
           fi
           curl -fsSL --retry 4 --retry-all-errors --retry-delay 5 --connect-timeout 20 --max-time 180 -o "$RUNNER_TEMP/pukbot" https://github.com/pulkitxm/pukbot/releases/download/v0.3.37/pukbot-linux-x86_64
           echo "a16ec77ffd424cd2a3f81c72c5546dca410d84d52e4f7fad67edcf7ffa2983af  $RUNNER_TEMP/pukbot" | sha256sum -c -
@@ -360,9 +369,9 @@ jobs:
           & "$env:ChocolateyInstall\bin\rasp.exe" --version
           if ($LASTEXITCODE -ne 0) { exit 1 }
           if (-not $env:CHOCOLATEY_API_KEY) {
-            Write-Output "::notice::Chocolatey skipped: CHOCOLATEY_API_KEY is not set"
-            "Chocolatey: skipped, CHOCOLATEY_API_KEY is not set" >> $env:GITHUB_STEP_SUMMARY
-            exit 0
+            Write-Output "::error::Chocolatey was not given ${env:TAG}: set CHOCOLATEY_API_KEY, then run this job again"
+            "Chocolatey: not pushed, CHOCOLATEY_API_KEY is not set" >> $env:GITHUB_STEP_SUMMARY
+            exit 1
           }
           $package = Get-ChildItem *.nupkg | Select-Object -First 1
           $output = choco push $package.FullName --source https://push.chocolatey.org/ --api-key $env:CHOCOLATEY_API_KEY 2>&1 | Out-String
@@ -397,9 +406,9 @@ jobs:
           AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
         run: |
           if [ -z "$AUR_SSH_PRIVATE_KEY" ]; then
-            echo "::notice::AUR skipped: AUR_SSH_PRIVATE_KEY is not set"
-            echo "AUR: skipped, AUR_SSH_PRIVATE_KEY is not set" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+            echo "::error::The AUR was not given $TAG: set AUR_SSH_PRIVATE_KEY, then run this job again"
+            echo "AUR: not pushed, AUR_SSH_PRIVATE_KEY is not set" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
           fi
           install -d -m 700 ~/.ssh
           printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > ~/.ssh/aur
