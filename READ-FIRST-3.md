@@ -2,6 +2,100 @@
 
 The tester measured your state 9ce5f3a1; check your newest state first, some of it may be repaired. Required, each with a test, otherwise the far folders cannot go out tonight: 10 and 20 (time in a repository with 100, 200 and 500 libraries must stay close to 0.1.10: read each manifest and each folder once per run) and 19 (an absolute path counts only inside of the repository or beside it, never a system folder, the folder for temporary files or the home folder). If 10 and 20 cannot be solved in time, give up following what a manifest outside names in its turn and keep the direct folders only: simple and fast beats complete tonight. Also look at the manifests that are never cached any more (the 7 of 130 real packages): where a property cannot be read, 0.1.10 cached the task, so a doubt may not switch the cache off for a file that belongs to another system (.vcxproj). 11 to 16 and 21 are for 0.2.0. Push each repair at once. Then delete this file.
 
+Added at 16:45, an independent reader of the state on wip-all-repairs-of-0-1-11 (93b3b12e8) found B and C below: both are needed tonight, in src/workspaces/far/above.rs. The rule behind them: what is above a task and cannot be understood raises no doubt, as in 0.1.10; it counts its global files. His table says that the square time is repaired (mod.rs:355): measure it with 500 libraries and write the number down. D to G are for 0.2.0.
+
+Read by code only at 93b3b12e8, nothing was run. Line numbers refer to that state; the branch moved afterwards, but only in READ-FIRST.md.
+
+**1. Listed points**
+
+Reader (READ-FIRST.md; files in `src/workspaces/far/`):
+
+| Point | Repaired | Where |
+|---|---|---|
+| 1 | yes | code.rs:299, 428 |
+| 2 | yes | mod.rs:111 |
+| 3 | yes | manifests.rs:925 |
+| 4 | yes | mod.rs:608 |
+| 5 | yes | manifests.rs:655, mod.rs:404, 250, names.rs:60, pipeline/mod.rs (`sort_by_cached_key`) |
+| 6 | half | code.rs:60, mod.rs:593; see C |
+| 7 | yes | manifests.rs:460 |
+| 8 | yes | names.rs:66 |
+| 9 | yes for `--affected` | mod.rs:355 |
+
+Tester (READ-FIRST-2.md):
+
+| Point | Repaired | Where |
+|---|---|---|
+| 1 | half | mod.rs:481, only for `Directory.*` files; see D |
+| 2 | half | above.rs:311, only npm/pnpm; see B |
+| 3 | half | cache.rs `below_links`: at most 200 folders, but a single huge one is still walked whole |
+| 4 | yes | migrate/python.rs:243 |
+| 5 | yes | astro.rs `parse_frontmatter` |
+| 6, 7 | no | accepted |
+| 8 | yes | partial_loader/mod.rs `length_before_a_script` |
+| 9 | yes | vue.rs, svelte.rs, astro.rs; a `lang="TS"` script itself stays unlinted |
+
+**2. New faults** (0.1.10 caches A–E without trouble)
+
+**A. Quadratic memory, around.rs:493. Repair tonight.**
+- Input: project in a subfolder of the repository, lint, a minified one-line HTML page of 1 MB with 5,000 `../` links.
+- Now: each link also stores the whole rest of the line, about 2.5 GB.
+- Sure of the code; the size is calculated.
+- Repair: `stops.chain([rest.len()]).take(MOST + 1)`. Add a test with one long line.
+
+**B. Broken workspace that is not npm/pnpm, above.rs:312. Repair tonight.**
+- Input: `nx.json`, no `workspaces`, one `project.json` with a comment (valid for Nx, strict JSON here), run task with `cwd`.
+- Now: no such task without `inputs` is ever cached. A broken Cargo or uv member does the same.
+- Sure.
+- Repair: raise no doubt here, which is what 0.1.10 did. Count the global files of that folder instead.
+
+**C. Gradle settings above, above.rs:673. Repair tonight.**
+- Input: `cwd = "android/app"`, older Flutter template with `includeBuild("${settings.ext.flutterSdkPath}/…")`.
+- Now: only lines with `includeBuild` are read, so the variable is unknown and the task is never cached. The same for any variable set on another line.
+- Sure of the code; the template is from memory.
+- Repair: let settings above the task raise no doubt. Compare `INSTALLED` with the last part of the name too.
+
+**D. Own manifest, never cached. Not tonight; it says why.**
+- `project.yaml` with two documents and a path such as `mountPath: /data` (manifests.rs:94, 229).
+- `App.csproj` that takes `$(LibDir)` from `build/Common.props` (mod.rs:481).
+- Sure.
+- Repair: no doubt for unreadable generic YAML. Sort all `.props`/`.targets` first.
+
+**E. Runs for unrelated changes, manifests.rs:881. Not tonight.**
+- Input: `packages/native/CMakeLists.txt` with `target_include_directories(n PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)`.
+- Now: all of `packages/` counts, so one translation file runs it again, also with `--affected`.
+- Sure.
+- Repair: treat include folders above the task as `seen`. Name it in the docs until then.
+
+**F. Time. Not tonight.**
+- `fmt` over packages of a project in a subfolder: the repository is walked again for the next start after each finished task (pipeline/mod.rs:654, around.rs:206). 0.1.10 did not do this for fmt.
+- Far places load the workspace again in the same way (above.rs:278).
+- Code sure, cost unmeasured.
+- Repair: keep the file list and the workspace across `forget`. Check them by stamps.
+
+**G. Outside the repository. Not tonight.**
+- A link behind a link to a network drive is read whole (cache.rs `below_links`). 0.1.10 followed only the first link.
+- Sure.
+- Repair: follow second links only inside the repository. Name the others.
+
+I found no new wrong "cached", endless loop or panic, and no fault with CRLF or Windows paths.
+
+**3. Conditions of a6d996612**
+- fmt compares with the folder of rasp.toml: met (pipeline/mod.rs `kinds_outside`, around.rs:273). JSON/YAML outside the project still runs fmt again, although the docs say "configs of formatters".
+- Names of all files do not count for lint: met (around.rs:358). Only Python names count, as in 0.1.10.
+
+**4. Tests that pass without the repair**
+- `the_key_is_the_same_in_another_checkout`: does not prove the sorting, both checkouts have the same order. It does prove the `node_modules` part.
+- `a_manifest_whose_values_grow…`: its Cargo case.
+- The limit of 200 links has no test.
+- `a_pipe_among_the_sources…` would hang, not fail.
+
+**Verdict**
+- 93394351c: take after repairing B and C.
+- a6d996612: take after repairing A, which is one line.
+
+If B and C are not clean in time, the commit is still safe: those tasks run uncached and say why. Do not ship a6d996612 without A.
+
 ## Findings
 
 Proven with the program of 10:05 (9ce5f3a1), the same projects are cached with 0.1.10 (beside the nine points of READ-FIRST.md on `wip-far-folders-in-0-1-11`, which I do not repeat):
