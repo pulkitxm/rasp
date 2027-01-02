@@ -1,0 +1,183 @@
+# CSS5: independent check of the CSS and HTML rules
+
+Base: `one-settings-file-and-more-rules` at 5a9b02bf.
+
+## What was done
+
+All `css-` and `html-` rules ran on 280 public packages from npm and PyPI, beside Biome 2.6.4, stylelint 18.3.0 and html-validate 11.30.0. At least 15 findings of each rule were read, or all where there were fewer. Rules without a finding there were tried on made-up files only; the table says so. The packages came from npm and PyPI because this session could reach no other repository on GitHub.
+
+`.scss`, `.less`, `.vue`, `.svelte` and `.astro` files are not read by these rules, so their styles were not checked. The docs say so for SCSS and Less.
+
+## Table per rule
+
+The columns count findings in the 280 packages before and after the repairs. Files that could not be read before are read now, so a number can rise although false alarms went away.
+
+| Rule | Before | After | Verdict |
+|---|---:|---:|---|
+| `css-baseline` | 18964 | 17331 | Repaired: a fallback for older browsers, `rect()` in `clip`, `clip` and `page-break-inside` were reported. Open: the data calls `mask-image` and others too new, see below. |
+| `css-deprecated-media-type` | 5 | 5 | Right, same as stylelint. |
+| `css-descending-specificity` | 88323 | 101388 | Right in all that were read. Repaired: exponential time with nested lists. |
+| `css-duplicate-at-import-rules` | 0 | 0 | Repaired: layer and `supports()` were ignored, only the first duplicate was reported. Made-up cases only. |
+| `css-duplicate-custom-properties` | 131 | 205 | Repaired: values of a Tailwind utility; every duplicate is reported. |
+| `css-duplicate-font-names` | 18 | 18 | Right. Differs from stylelint only in `serif, "serif"`. |
+| `css-duplicate-properties` | 25997 | 1666 | Repaired: 25056 of 25990 were fallbacks for older browsers or vendor values; every duplicate is reported. |
+| `css-duplicate-selectors` | 29544 | 29788 | Repaired: selectors in different at-rules, layers and parents were mixed, and the message was not the text of the file. |
+| `css-duplicate-selectors-keyframe-block` | 31 | 0 | Repaired: all 31 findings were keyframes that share only one place. |
+| `css-empty-block` | 378 | 378 | Right, same as stylelint. |
+| `css-empty-source` | 100 | 101 | Right. Also reports a file that holds only comments, which stylelint does not. |
+| `css-excessive-selector-classes` | 0 | 0 | Right. Made-up cases only, needs a setting. |
+| `css-generic-font-names` | 3860 | 3848 | Repaired: generic names in capitals. |
+| `css-important-in-keyframe` | 0 | 0 | Right, same as stylelint. Made-up cases only. |
+| `css-important-styles` | 327897 | 337320 | Right. Repaired: 7 s for one large file, and the fix was written by `--fix`. |
+| `css-invalid-direction-in-linear-gradient` | 108 | 77 | Repaired: a direction from a variable. |
+| `css-invalid-grid-areas` | 0 | 0 | Right, same as stylelint. Repaired: the messages. Made-up cases only. |
+| `css-invalid-position-at-import-rule` | 0 | 0 | Repaired: settings of Tailwind 4 before an import. Made-up cases only. |
+| `css-irregular-whitespace` | 0 | 0 | Most such characters make the file unreadable, which is an error by itself. Made-up cases only. |
+| `css-missing-var-function` | 5 | 1 | Repaired: places where a name is wanted. |
+| `css-shorthand-property-overrides` | 176 | 198 | Repaired: an important longhand before a shorthand. |
+| `css-unknown-at-rules` | 173 | 160 | Repaired: at-rules of browsers and Tailwind 3. |
+| `css-unknown-function` | 236 | 32 | Repaired: functions of browsers, old and new. What is left is mostly `svg-load()` of a build tool. |
+| `css-unknown-media-feature-name` | 332 | 12 | Repaired: wrong place, old and new names. |
+| `css-unknown-property` | 497 | 276 | Repaired: properties of older browsers, of Outlook and of this year. |
+| `css-unknown-pseudo-class` | 582 | 84 | Repaired: `:global` and `:local` in every file. |
+| `css-unknown-pseudo-element` | 3 | 3 | Repaired: `::ng-deep`, `::v-deep`, `::interest-hint`. |
+| `css-unknown-type-selector` | 149 | 155 | Repaired: elements with a namespace, `::cue(v)`, `::scroll-button(left)`. |
+| `css-unknown-unit` | 22 | 4 | Repaired: `x` in a range and hacks for Internet Explorer. |
+| `css-unmatchable-anb-selector` | 6 | 6 | Repaired: `-2`, `-n`, `-2n-1` were missing. |
+| `css-useless-escape-in-string` | 204 | 197 | Repaired: the fix took out an escape that the text needs. The only fix that is left. |
+| `html-access-key` | 213 | 229 | Right. |
+| `html-alt-text` | 340 | 353 | Repaired: bound attributes, `<area>` without `href`. Same 323 places as html-validate, and 28 more for `<object>`. |
+| `html-ambiguous-anchor-text` | 75 | 77 | Right. |
+| `html-anchor-content` | 1564 | 1335 | Repaired: `title`, `aria-label`, `<slot>`, own elements, content by script; `<a>` without `href`. |
+| `html-aria-activedescendant-with-tabindex` | 0 | 0 | No finding in the projects; the examples are right. |
+| `html-aria-hidden-on-focusable` | 129 | 124 | Repaired: hidden and disabled controls. html-validate also reports controls inside a hidden element. |
+| `html-aria-props-for-role` | 5 | 5 | Right. |
+| `html-aria-props-supported-by-role` | 134 | 138 | Right. |
+| `html-aria-unsupported-elements` | 0 | 0 | No finding in the projects; the examples are right. |
+| `html-autofocus` | 21 | 21 | Right. |
+| `html-button-type` | 1170 | 1302 | Repaired: capitals in the type. 1298 places are the same in html-validate, which has one more. |
+| `html-distracting-elements` | 0 | 0 | Repaired: the fix deleted the element with its text. |
+| `html-duplicate-attributes` | 28 | 42 | Repaired: branches of a template, capitals, quadratic time. |
+| `html-focusable-interactive` | 63 | 81 | Right. |
+| `html-header-scope` | 0 | 0 | No finding in the projects; the examples are right. |
+| `html-heading-content` | 16 | 19 | Repaired: content by script. Same as html-validate. |
+| `html-html-lang` | 392 | 413 | Right. Also reports an empty `lang`. |
+| `html-iframe-sandbox` | 34 | 39 | Right. |
+| `html-iframe-title` | 34 | 39 | Right. |
+| `html-interactive-element-to-noninteractive-role` | 10 | 0 | Repaired: all findings were elements that are no control. |
+| `html-key-with-click-events` | 7 | 7 | Repaired: `<label>`. |
+| `html-key-with-mouse-events` | 1 | 1 | Right (one finding). |
+| `html-label-without-control` | 361 | 322 | Repaired: message, labels filled by a template, `title`, `<button>`, own elements, hidden labels. |
+| `html-media-caption` | 10 | 22 | Right. |
+| `html-noninteractive-element-interactions` | 23 | 5 | Repaired: `onload` and `onerror`, `<label>`. |
+| `html-noninteractive-element-to-interactive-role` | 25 | 11 | Repaired: roles of lists, tables and headings. |
+| `html-noninteractive-tabindex` | 124 | 110 | Repaired: tab panels, dialogs, regions, `<pre>`, editable elements. |
+| `html-positive-tabindex` | 13 | 16 | Right. |
+| `html-redundant-alt` | 14 | 14 | Right. |
+| `html-redundant-roles` | 61 | 63 | Repaired: `role="list"`. Otherwise the same as html-validate. |
+| `html-restricted-elements` | 0 | 0 | Right. Made-up cases only, needs a setting. |
+| `html-script-url` | 336 | 340 | Right. |
+| `html-semantic-elements` | 402 | 399 | Repaired: message, list items and table parts. |
+| `html-static-element-interactions` | 5 | 5 | Repaired: `<summary>`. |
+| `html-svg-without-title` | 2239 | 2128 | Repaired: message, title behind another child, drawings that are not shown or have a named parent. |
+| `html-sync-scripts` | 1916 | 2093 | Repaired: templates in `<script>`, `nomodule`, capitals in the type. |
+| `html-valid-anchor` | 5681 | 5780 | Repaired: an `<a>` that is the target of a link. |
+| `html-valid-aria-props` | 0 | 0 | No finding in the projects; the examples are right. |
+| `html-valid-aria-role` | 2 | 0 | Repaired: both findings were template tags. |
+| `html-valid-aria-values` | 24 | 1 | Repaired: 23 of 24 findings were template tags. |
+| `html-valid-autocomplete` | 1 | 0 | Repaired: the only finding was a template tag. |
+| `html-valid-lang` | 90 | 2 | Repaired: 88 of 90 findings were right tags such as `en-gb`. |
+
+Files or styles that cannot be read: 1258 before, 1060 after. 1026 of those before were HTML files with template tags; such a file is now named as not checked and is no error. What else is left are real errors, SCSS variables in `.css` files and template text.
+
+## What was wrong beyond single rules
+
+- `rasp lint --fix` applied the fixes that Biome itself calls unsafe. One deleted `<marquee>` with its text, others removed attributes. Only safe fixes are left: for these two languages that is `css-useless-escape-in-string`. 14 HTML rules no longer offer a fix.
+- A page with a missing or left over end tag was not checked at all, though every browser reads it.
+- CSS that browsers read, such as the star hack, was an error for the whole file.
+- An attribute that a template fills in was judged by the text of the template tag.
+- Three things grew faster than linear: nested lists of selectors (20 levels of `.a, .b` took 13.4 s, exponential), `css-important-styles`, and elements with many attributes. 27 made-up cases, each doubled in size, grow linearly now. Above 100000 selectors a file is named as not checked.
+
+## Comparison with html-validate
+
+Places found by html-validate / rasp / both: button type 1299/1298/1298, duplicate attribute 48/42/42, image text 323/351/323, link text 1344/1335/1227, redundant role 64/63/63, empty heading 20/19/19, native element 411/397/380. The rest was looked at: branches of templates, `<object>`, links with a `title`, and links that `aria-hidden` hides.
+
+## Commits
+
+- Work out the repair of a CSS or HTML finding from its own element
+- Compare duplicate CSS selectors only in the same place
+- Do not call a fallback for older browsers a duplicate property
+- Let several values of a Tailwind utility stand together
+- Keep an escape that the text of a CSS string needs
+- Let an important longhand stand before a shorthand
+- Know the CSS properties of older browsers, of Outlook and of this year
+- Report an unknown media feature at its name
+- Know the CSS functions of browsers, old and new
+- Know the at-rules of browsers and of Tailwind 3
+- Know the unit x in a range and the hacks for Internet Explorer
+- Know ':global' and ':local' in every CSS file
+- Do not judge the name of an element with a namespace
+- Read a generic font name without its case
+- Do not judge a gradient direction with a variable in it
+- Do not ask for var() where a name is wanted
+- Read rect() in clip as the function of CSS 2
+- Check CSS that browsers read and the parser refuses
+- Check a page with a missing or left over end tag
+- Name a file with template tags that cannot be read, and go on
+- Do not judge what a template fills in
+- Apply only the fixes that keep the page as it is
+- Do not count loading as an interaction of an element
+- Call only a control interactive
+- Allow the interactive roles that a list, a table and a heading may have
+- Let a panel, a dialog and a box that scrolls take the focus
+- Say what a label lacks, and count what names its control
+- Do not call a hidden or disabled control focusable
+- Compare the names of attributes without their case
+- Ask for an alternative text only where an area is a link
+- Read the types of a button and a script as a browser does
+- Keep role="list" on a list
+- Name the element that takes the place of a role
+- Let an <a> without href be the target of a link
+- Count every name that a link or a heading has
+- Ask for a title only where an <svg> needs one
+- Read a language tag as its standard says
+- Stop rules nested in long lists from taking forever
+- Leave every value of clip to css-baseline alone, and correct three tests
+- Compare the whole of two @import rules
+- Let the settings of Tailwind stand before an @import
+- Report a keyframe only when another has all its selectors
+- Report every An+B formula that matches nothing
+- Know the arguments of ::cue() and ::scroll-button() and two deep selectors
+- Say in plain words what is wrong with grid areas
+- Describe the repaired CSS and HTML rules in the docs
+- Check a page that uses Vue without a build step
+- Let an element of your own have a scope
+- Do not ask for a tabindex on an editable element
+
+## Proof
+
+- `cargo fmt --all --check` and `cargo clippy --all-targets -- -D warnings`: clean.
+- `scripts/clippy-elsewhere.py`: clean for `x86_64-pc-windows-msvc`. It lints with stand-ins for the C compiler, because `psm` needs an assembler for Windows that this container does not have.
+- `tests/css_rules.rs` 38, `tests/html_and_json_rules.rs` 43, `tests/biome_examples.rs` 2, `tests/lint_biome_rules.rs` 10: all pass.
+- The other checks are still to run.
+
+## Choices
+
+- A false alarm is worse than a gap, so a rule says nothing where a template, a script or an unknown build tool decides.
+- The rules differ from Biome on purpose in the places above. `scripts/biome-parity.py` compares places with Biome and will list them. The workflow is started by hand and was not started here, and its list was not changed: it holds only texts that Biome cannot read.
+
+## Still open
+
+- `scripts/biome-parity.py` needs a list of intended differences, or it fails at the next start.
+- `css-unknown-function` reports `svg-load()` of a PostCSS plugin. `ignore` takes it.
+- `@media screen\0` and `:-moz-locale-dir(rtl)` are still errors of the parser.
+- `html-aria-hidden-on-focusable` does not see a control inside a hidden element (119 more places in html-validate).
+- `css-baseline` uses the data that came with Biome, which is older than today for `mask-image` and others.
+- An `@layer` statement between two imports is not judged.
+
+## For the release notes
+
+- The CSS and HTML rules give far fewer false alarms: `css-duplicate-properties` went from 25990 to 1660 findings in 280 public packages, `css-unknown-function` from 236 to 32, `html-valid-lang` from 90 to 2.
+- `rasp lint --fix` applies only fixes for CSS and HTML that leave the page as it is.
+- HTML pages with missing end tags and CSS with old browser hacks are checked.
+- HTML files that template tags make unreadable are named as not checked and are no error.
