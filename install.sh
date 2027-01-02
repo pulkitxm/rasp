@@ -77,6 +77,9 @@ tmp="$(mktemp -d 2>/dev/null || TMPDIR=/tmp mktemp -d 2>/dev/null)" ||
   fail "could not create a temporary folder; set TMPDIR to a folder that you can write to"
 new=""
 trap 'rm -rf "$tmp" ${new:+"$new"}' EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 say "Downloading rasp ${tag#v} for $target"
 fetch "$base/SHA256SUMS" -o "$tmp/SHA256SUMS" || fail "could not download $base/SHA256SUMS"
