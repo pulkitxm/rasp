@@ -1004,7 +1004,7 @@ const DIRECTIVES: &[&str] = &[
     r"^(region|endregion)\b",
     r"^(luacheck:|stylua:|selene:|scalafmt:|scalastyle:|credo:|styler:|cmake-(format|lint):|buf:lint:ignore|clang-format\s|coverage:ignore|dart format\s|ignore(_for_file)?:(\s|[a-z]))",
     r"^@dart\s*=",
-    r"^rtl:[a-z]",
+    "^rtl:[a-z]",
     r"^\[?MISE\]?\s+[a-z_]+=",
     r"^\[?USAGE\]?\s+(about|arg|bin|cmd|complete|example|flag|include|long_about|min_usage_version|mount|name|version)\b",
     r"^>\s*using\s",
