@@ -138,6 +138,14 @@ impl Rule for UseArrayLiterals {
             let l_paren_trailing_trivia = args.l_paren_token().ok()?.trailing_trivia().pieces();
             let r_paren_leading_trivia = args.r_paren_token().ok()?.leading_trivia().pieces();
             let args = args.args();
+            let may_be_a_length = args.iter().next().is_some()
+                && args
+                    .iter()
+                    .flatten()
+                    .all(|argument| matches!(argument, AnyJsCallArgument::JsSpread(_)));
+            if may_be_a_length {
+                return None;
+            }
             let items = args
                 .elements()
                 .flat_map(|item| item.into_node())

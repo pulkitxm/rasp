@@ -2,8 +2,8 @@ use crate::JsRuleAction;
 use biome_analyze::{Ast, FixKind, Rule, RuleDiagnostic, context::RuleContext, declare_lint_rule};
 use biome_console::markup;
 use biome_diagnostics::Severity;
-use biome_js_syntax::{AnyJsImportLike, JsSyntaxKind, JsSyntaxToken, inner_string_text};
-use biome_rowan::BatchMutationExt;
+use biome_js_syntax::{AnyJsImportLike, JsSyntaxKind, JsSyntaxNode, JsSyntaxToken, inner_string_text};
+use biome_rowan::{AstNode, BatchMutationExt, Direction};
 use biome_rule_options::use_node_assert_strict::UseNodeAssertStrictOptions;
 
 declare_lint_rule! {
@@ -36,6 +36,8 @@ declare_lint_rule! {
         fix_kind: FixKind::Safe,
     }
 }
+
+const LOOSE_NAMES: [&str; 4] = ["deepEqual", "equal", "notDeepEqual", "notEqual"];
 
 impl Rule for UseNodeAssertStrict {
     type Query = Ast<AnyJsImportLike>;
@@ -71,6 +73,15 @@ impl Rule for UseNodeAssertStrict {
     }
 
     fn action(ctx: &RuleContext<Self>, module_name: &Self::State) -> Option<JsRuleAction> {
+        let compares_loosely = |node: JsSyntaxNode| {
+            node.descendants_tokens(Direction::Next).any(|token| {
+                token.kind() == JsSyntaxKind::IDENT
+                    && LOOSE_NAMES.contains(&token.text_trimmed())
+            })
+        };
+        if compares_loosely(ctx.root().into_syntax()) {
+            return None;
+        }
         let new_module_name = JsSyntaxToken::new_detached(
             JsSyntaxKind::JS_STRING_LITERAL,
             "\"node:assert/strict\"",

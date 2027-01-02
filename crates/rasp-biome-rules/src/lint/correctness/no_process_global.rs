@@ -166,8 +166,8 @@ fn is_guard(node: SyntaxNode<JsLanguage>) -> bool {
 }
 
 fn is_top_level_statement(node: &SyntaxNode<JsLanguage>) -> bool {
-    node.parent()
-        .is_some_and(|node| JsModuleItemList::can_cast(node.kind()))
+    node.grand_parent()
+        .is_some_and(|parent| parent.kind() == JsSyntaxKind::JS_MODULE)
 }
 
 fn create_process_import(with_trailing_new_line: bool) -> JsImport {

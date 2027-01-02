@@ -602,6 +602,14 @@ fn the_import_of_process_is_written_once_and_only_into_a_module() {
     ] {
         assert_eq!(repaired("noProcessGlobal", "a.js", text), text);
     }
+    assert_eq!(
+        repaired(
+            "noProcessGlobal",
+            "a.ts",
+            "import a from \"./a.js\";\nexport namespace Till {\n  export const args = [process.argv, a];\n}\n"
+        ),
+        "import a from \"./a.js\";\nimport process from \"node:process\";\nexport namespace Till {\n  export const args = [process.argv, a];\n}\n"
+    );
 }
 
 #[test]
@@ -831,4 +839,65 @@ fn import_meta_is_written_only_where_it_exists() {
             is_repaired
         );
     }
+}
+
+#[test]
+fn an_optional_chain_is_written_only_where_null_and_undefined_mean_the_same() {
+    for text in [
+        "export const name = shop && shop.name;\n",
+        "export const name = (shop) => shop && shop.name;\n",
+        "export const names = shops.map((shop) => shop && shop.name);\n",
+        "export const name = (shop && shop.name) ?? 1;\n",
+        "open(shop && shop.name);\n",
+    ] {
+        assert_eq!(places("useOptionalChain", &[("a.js", text)]).len(), 1);
+        assert_eq!(repaired("useOptionalChain", "a.js", text), text);
+    }
+    for (before, after) in [
+        (
+            "if (shop && shop.name) open();\n",
+            "if (shop?.name) open();\n",
+        ),
+        ("shop && shop.open();\n", "shop?.open();\n"),
+        (
+            "export const name = (shop && shop.name) || 1;\n",
+            "export const name = (shop?.name) || 1;\n",
+        ),
+        (
+            "export const open = shops.filter((shop) => shop && shop.isOpen);\n",
+            "export const open = shops.filter((shop) => shop?.isOpen);\n",
+        ),
+        (
+            "export const closed = !shop || !shop.till || shop.till.count !== 1;\n",
+            "export const closed = shop?.till?.count !== 1;\n",
+        ),
+        (
+            "export const closed = !shop || !shop.isOpen;\n",
+            "export const closed = !shop?.isOpen;\n",
+        ),
+    ] {
+        assert_eq!(repaired("useOptionalChain", "a.js", before), after);
+    }
+}
+
+#[test]
+fn a_loose_comparison_is_not_made_strict() {
+    let text = "import assert from \"node:assert\";\nassert.deepEqual([1], [\"1\"]);\n";
+    assert_eq!(places("useNodeAssertStrict", &[("a.js", text)]).len(), 1);
+    assert_eq!(repaired("useNodeAssertStrict", "a.js", text), text);
+    assert_eq!(
+        repaired(
+            "useNodeAssertStrict",
+            "a.js",
+            "import assert from \"node:assert\";\nassert.ok(1);\n"
+        ),
+        "import assert from \"node:assert/strict\";\nassert.ok(1);\n"
+    );
+}
+
+#[test]
+fn an_array_that_may_get_only_a_length_keeps_its_constructor() {
+    let text = "export const rows = new Array(...sizes);\n";
+    assert_eq!(places("useArrayLiterals", &[("a.js", text)]).len(), 1);
+    assert_eq!(repaired("useArrayLiterals", "a.js", text), text);
 }

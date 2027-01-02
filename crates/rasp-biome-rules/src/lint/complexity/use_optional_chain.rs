@@ -17,6 +17,7 @@ use std::iter;
 
 use crate::JsRuleAction;
 use crate::services::semantic::Semantic;
+use crate::utils::value::is_only_asked_for_truth;
 
 declare_lint_rule! {
     /// Enforce using concise optional chain instead of chained logical expressions.
@@ -185,6 +186,11 @@ impl Rule for UseOptionalChain {
     fn action(ctx: &RuleContext<Self>, state: &Self::State) -> Option<JsRuleAction> {
         match state {
             UseOptionalChainState::LogicalAnd(chain_nodes) => {
+                if ctx.query().operator() == Ok(JsLogicalOperator::LogicalAnd)
+                    && !is_only_asked_for_truth(ctx.query().syntax())
+                {
+                    return None;
+                }
                 let mut chain_with_replacement = None;
                 // We process the expression nodes in order to find the
                 // outermost expression node that needs replacement
@@ -584,12 +590,29 @@ fn optional_chain_nodes_from_negated_or_inequality(
     }
 
     let mut tail = chain.buf.split_off(guard_chain.buf.len());
-    let optional_node = tail.pop_front()?;
+    let mut nodes: VecDeque<AnyJsExpression> = iter::zip(&guard_chain.buf, &chain.buf)
+        .filter(|(guarded, _)| has_optional_chain_token(guarded))
+        .map(|(_, part)| part.clone())
+        .collect();
+    nodes.push_back(tail.pop_front()?);
     Some(LogicalAndChainNodes {
-        nodes: VecDeque::from([optional_node]),
+        nodes,
         prefix: None,
         negated: false,
     })
+}
+
+fn has_optional_chain_token(expression: &AnyJsExpression) -> bool {
+    match expression {
+        AnyJsExpression::JsStaticMemberExpression(member) => member
+            .operator_token()
+            .is_ok_and(|token| token.kind() == T![?.]),
+        AnyJsExpression::JsComputedMemberExpression(member) => {
+            member.optional_chain_token().is_some()
+        }
+        AnyJsExpression::JsCallExpression(call) => call.optional_chain_token().is_some(),
+        _ => false,
+    }
 }
 
 fn is_static_non_nullish_value(expression: &AnyJsExpression) -> bool {
