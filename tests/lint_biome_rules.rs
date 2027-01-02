@@ -422,6 +422,15 @@ fn an_escape_is_not_written_in_capitals() {
 }
 
 #[test]
+fn a_title_that_stands_right_after_svg_is_seen() {
+    is_no_finding(
+        "noSvgWithoutTitle",
+        "a.jsx",
+        &["export const icon = <svg><title>Shop</title></svg>;\n"],
+    );
+}
+
+#[test]
 fn a_function_that_is_used_as_a_class_stays_a_function() {
     is_no_finding(
         "useArrowFunction",
