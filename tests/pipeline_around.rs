@@ -866,8 +866,10 @@ fn a_lint_step_runs_again_when_a_variable_that_a_linter_reads_changes() {
         "JAVA_TOOL_OPTIONS",
         "OBJC_INCLUDE_PATH",
         "OXLINT_TSGOLINT_PATH",
+        "RBENV_VERSION",
         "RUBYOPT",
         "SDKROOT",
+        "SOURCE_DATE_EPOCH",
         "_JAVA_OPTIONS",
     ] {
         let project = project(&[("rasp.toml", ""), ("a.py", "A = 1\n")]);

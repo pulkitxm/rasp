@@ -16,30 +16,36 @@ use super::programs::{self, Names};
 use super::{Loaded, commit_of, commits_of_range, up_to_repository};
 use crate::script::ScriptKind;
 
-const FAMILIES: [&str; 11] = [
+const FAMILIES: [&str; 15] = [
+    "ASDF_",
     "BUNDLE_",
+    "GEM_",
     "HADOLINT_",
     "KTLINT_",
     "LC_",
     "LYCHEE_",
     "MAGO_",
+    "RBENV_",
     "RUBOCOP_",
+    "RUBY",
     "RUFF_",
     "SHELLCHECK_",
     "SWIFTLINT_",
     "TFLINT_",
 ];
-const VARIABLES: [&str; 40] = [
+const VARIABLES: [&str; 43] = [
+    "CARGO_HOME",
     "CLASSPATH",
     "CPATH",
     "CPLUS_INCLUDE_PATH",
     "C_INCLUDE_PATH",
-    "GEM_HOME",
-    "GEM_PATH",
     "INCLUDE",
     "JAVA_TOOL_OPTIONS",
     "JDK_JAVA_OPTIONS",
     "LANG",
+    "LANGUAGE",
+    "NODE_OPTIONS",
+    "NODE_PATH",
     "OBJC_INCLUDE_PATH",
     "OPENJ9_JAVA_OPTIONS",
     "OXLINT_TSGOLINT_PATH",
@@ -64,10 +70,11 @@ const VARIABLES: [&str; 40] = [
     "RASP_SHFMT",
     "RASP_TERRAFORM",
     "RASP_TFLINT",
-    "RUBYLIB",
-    "RUBYOPT",
+    "RASP_TOOLS_DIR",
+    "RASP_TOOLS_MIRROR",
     "RUSTUP_HOME",
     "SDKROOT",
+    "SOURCE_DATE_EPOCH",
     "VIRTUAL_ENV",
     "_JAVA_OPTIONS",
 ];
