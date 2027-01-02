@@ -54,10 +54,17 @@ fn style(page: &Page<'_>, id: usize, heading: &Token) -> HeadingKind {
     if heading.kind == Kind::SetextHeading {
         return HeadingKind::Setext;
     }
-    if page.tree.path(id, &[&[Kind::AtxHeadingSequence]]).len() == 1 {
-        HeadingKind::Atx
-    } else {
+    let last = page
+        .tree
+        .children(id)
+        .filter(|(_, child)| child.kind != Kind::Whitespace)
+        .map(|(_, child)| child.kind == Kind::AtxHeadingSequence)
+        .skip(1)
+        .last();
+    if last == Some(true) {
         HeadingKind::AtxClosed
+    } else {
+        HeadingKind::Atx
     }
 }
 
@@ -229,11 +236,12 @@ pub(super) fn md020(page: &Page<'_>, _: &NoOptions, out: &mut Out<'_>) {
         let is_left = size(2) == 0;
         let is_right = size(4) == 0 || size(5) > 0;
         if is_left {
-            out.span(number, 0..size(1).saturating_add(1), "");
+            let end = line.ceil_char_boundary(size(1).saturating_add(1));
+            out.span(number, 0..end, "");
         } else if is_right {
             let end = line.len().saturating_sub(size(7));
             let start = end.saturating_sub(size(6)).saturating_sub(1);
-            out.span(number, start..end, "");
+            out.span(number, line.floor_char_boundary(start)..end, "");
         }
     }
 }
