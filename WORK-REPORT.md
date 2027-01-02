@@ -68,3 +68,12 @@ All were proven with a program built from the branch. "0.1.10" says whether the 
 - All 21 test files that cover rasp fmt, its settings, piped text, the editor and the Swift linter pass, with the official ruff 0.17.7.
 - As an ordinary user without the rights of root, 26 test files pass: those on unreadable and locked files and folders, links, files that stay unchanged, and the writing crate.
 - Not run: clippy for macOS. It was stopped to leave the time to the rest. The changes hold no code for one system alone.
+- All 908 test programs of the workspace ran, three at a time and with a limit of 15 minutes each, instead of in one `cargo test --workspace`; the tests inside doc comments were not run. 10,150 tests pass and 96 fail, in 17 programs, none of them through this branch:
+  - `skills`, **red on settings-with-review too**: plugin/skills/rasp-config/SKILL.md has 455 words and `every_skill_is_short_and_named_after_its_folder` allows fewer than 450. It lies outside this area and was left alone. It has to be shortened before the merge.
+  - `html_and_json_rules`: `a_byte_mark_moves_no_finding_in_a_page` compares two outputs with the time in them, `48ms` against `45ms`, so it passes only by luck. Outside this area, left alone. It should compare the findings without the last line.
+  - `fmt_js_unformatted`: one test, because of Prettier 3.10.2 on this machine. It passes with 3.10.3.
+  - Twelve `deadcode_*` programs, `oxlint_parity` and `grep_parity`: knip, vulture and oxlint are not installed here and ripgrep is too old. These comparisons were not made.
+- `scripts/bench.py count` against settings-with-review, set up as in CI: no command needs more than 0.1% more instructions (fmt rust +0.1%, all others +0.0% or less).
+- Every new test was seen failing without its repair, but for the row on pypy2 in `other_files_are_no_scripts`: there only the program without the repair was seen failing on such a script.
+
+READY 0d5135fe1ddeadfcd1a6c25677b63ae2176a4565
