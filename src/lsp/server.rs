@@ -638,6 +638,9 @@ impl Server {
     }
 
     fn is_skipped(&self, path: &Path) -> bool {
+        if path.ends_with("compile_commands.json") {
+            return false;
+        }
         let inside = path.strip_prefix(self.folder_of(path)).unwrap_or(path);
         inside.components().any(|part| {
             let name = part.as_os_str().to_str();
