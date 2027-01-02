@@ -1,0 +1,299 @@
+use std::collections::BTreeSet;
+use std::path::Path;
+
+const CODE: [&str; 42] = [
+    "astro", "bash", "bats", "c", "cc", "cjs", "cpp", "css", "cts", "cxx", "erl", "ex", "exs",
+    "gemspec", "h", "hh", "hpp", "html", "hxx", "inl", "js", "jsx", "ksh", "less", "lua", "m",
+    "mdx", "mjs", "mm", "mts", "php", "py", "rake", "rb", "rs", "sass", "scss", "sh", "svelte",
+    "ts", "tsx", "vue",
+];
+
+const SETTINGS: [&str; 6] = ["json", "json5", "jsonc", "toml", "yaml", "yml"];
+
+const LOCKS: [&str; 4] = [
+    "package-lock.json",
+    "pnpm-lock.yaml",
+    "npm-shrinkwrap.json",
+    "deno.lock",
+];
+
+const WRITES: [&str; 14] = [
+    "-d",
+    "-o",
+    "--declarationdir",
+    "--dest",
+    "--destination",
+    "--dist",
+    "--out",
+    "--out-dir",
+    "--outdir",
+    "--outfile",
+    "--output",
+    "--output-dir",
+    "--target-dir",
+    "--tsbuildinfofile",
+];
+
+fn end_of(name: &str) -> &str {
+    name.rsplit_once('.').map_or("", |(_, end)| end)
+}
+
+fn may_name_others(file: &str) -> bool {
+    let (folder, name) = file.rsplit_once('/').unwrap_or(("", file));
+    let end = end_of(name);
+    if CODE.contains(&end) {
+        return true;
+    }
+    let is_settings = SETTINGS.contains(&end) || name.starts_with('.') && name.ends_with("rc");
+    folder.is_empty()
+        && is_settings
+        && !LOCKS.contains(&name)
+        && (name == "package.json" || !super::is_manifest(name))
+}
+
+const fn is_an_edge(byte: u8) -> bool {
+    matches!(
+        byte,
+        b'"' | b'\'' | b'`' | b'(' | b')' | b'<' | b'>' | b',' | b';' | b'=' | b'[' | b']' | b'|'
+    ) || byte.is_ascii_whitespace()
+}
+
+fn word_before(text: &[u8]) -> String {
+    let text = text.trim_ascii_end();
+    let text = text.strip_suffix(b"=").unwrap_or(text);
+    let start = text.iter().rposition(|byte| is_an_edge(*byte));
+    let word = text.get(start.map_or(0, |at| at + 1)..).unwrap_or_default();
+    String::from_utf8_lossy(word).to_ascii_lowercase()
+}
+
+fn is_written(before: &[u8]) -> bool {
+    let ends_with_an_arrow = before.trim_ascii_end().ends_with(b">");
+    let is_apart = before
+        .last()
+        .is_some_and(|last| *last == b' ' || *last == b'=');
+    is_apart && (ends_with_an_arrow || WRITES.contains(&word_before(before).as_str()))
+}
+
+fn is_after_a_variable(before: &[u8]) -> bool {
+    let is_in_a_name = |byte: &u8| byte.is_ascii_alphanumeric() || *byte == b'_';
+    let start = before.iter().rposition(|byte| !is_in_a_name(byte));
+    start.is_some_and(|at| at + 1 < before.len() && before.get(at) == Some(&b'$'))
+}
+
+fn whole_folders(path: &str) -> &str {
+    let Some(cut) = ["${", "$(", "#{", "{{", "\\", "%"]
+        .iter()
+        .filter_map(|sign| path.find(sign))
+        .min()
+    else {
+        return path;
+    };
+    let start = path.get(..cut).unwrap_or_default();
+    start
+        .rfind('/')
+        .and_then(|end| start.get(..end))
+        .unwrap_or_default()
+}
+
+fn paths(text: &[u8]) -> impl Iterator<Item = (&str, bool)> {
+    let mut passed = 0;
+    memchr::memmem::find_iter(text, "./").filter_map(move |at| {
+        if at < passed {
+            return None;
+        }
+        let before = text.get(..at)?;
+        let start = before
+            .iter()
+            .rposition(|byte| !matches!(byte, b'.' | b'/'))
+            .map_or(0, |at| at + 1);
+        let length = text.get(at..)?.iter().position(|byte| is_an_edge(*byte));
+        let end = length.map_or(text.len(), |length| at + length);
+        passed = end;
+        let before = text.get(..start)?;
+        let is_open = before
+            .last()
+            .is_none_or(|last| is_an_edge(*last) || matches!(last, b'}' | b'!'));
+        let path = std::str::from_utf8(text.get(start..end)?).ok()?;
+        let is_below_a_name = path.starts_with('/');
+        let is_open = is_open || is_below_a_name && is_after_a_variable(before);
+        let is_named = before.last().is_some_and(|last| *last != b'=');
+        let is_wanted = is_open && !is_written(before) && (!is_below_a_name || is_named);
+        let path = path.split(['?', '#']).next().unwrap_or(path);
+        is_wanted.then(|| (whole_folders(path), is_below_a_name))
+    })
+}
+
+fn joined(folder: &str, path: &str) -> Option<String> {
+    let mut parts: Vec<&str> = folder.split('/').filter(|part| !part.is_empty()).collect();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." if parts.last().is_some_and(|last| *last != "..") => _ = parts.pop(),
+            _ => parts.push(part),
+        }
+    }
+    let leads_somewhere = parts.last().is_some_and(|last| *last != "..");
+    let is_installed = parts
+        .iter()
+        .any(|part| matches!(*part, "node_modules" | ".git" | ".rasp"));
+    (leads_somewhere && !is_installed).then(|| parts.join("/"))
+}
+
+pub(crate) fn out_of(file: &str, text: &[u8], found: &mut BTreeSet<String>) {
+    if !may_name_others(file) || memchr::memmem::find(text, b"../").is_none() {
+        return;
+    }
+    let folder = file.rsplit_once('/').map_or("", |(folder, _)| folder);
+    for (path, is_below_a_name) in paths(text) {
+        let is_from_the_package = is_below_a_name && end_of(file) == "rs";
+        let folder = if is_from_the_package { "" } else { folder };
+        if let Some(path) = joined(folder, path).filter(|path| path.starts_with("../")) {
+            _ = found.insert(path);
+        }
+    }
+}
+
+pub(crate) fn of_a_command(command: &str) -> BTreeSet<String> {
+    let paths = paths(command.as_bytes());
+    let found = paths.filter_map(|(path, _)| joined("", path));
+    found.filter(|path| path.starts_with("../")).collect()
+}
+
+pub(super) fn named_by(name: &str, text: &[u8]) -> Vec<String> {
+    if !may_name_others(name) {
+        return Vec::new();
+    }
+    paths(text)
+        .filter_map(|(path, _)| joined("", path))
+        .collect()
+}
+
+pub(super) fn packages_named_by<'t>(name: &str, text: &'t [u8]) -> BTreeSet<&'t str> {
+    const LONGEST: usize = 200;
+    if !may_name_others(name) {
+        return BTreeSet::new();
+    }
+    let after = |at: usize| {
+        let rest = text.get(at + 1..)?;
+        let end = rest.iter().take(LONGEST).position(|byte| is_an_edge(*byte));
+        let name = std::str::from_utf8(rest.get(..end?)?).ok()?;
+        let first = name.chars().next()?;
+        (first == '@' || first.is_ascii_alphanumeric()).then_some(name)
+    };
+    memchr::memchr3_iter(b'"', b'\'', b'`', text)
+        .filter_map(after)
+        .collect()
+}
+
+pub(super) fn folder_of_headers(path: &Path) -> Option<&Path> {
+    let end = path.extension()?.to_str()?;
+    matches!(end, "h" | "hh" | "hpp" | "hxx" | "inl")
+        .then(|| path.parent())
+        .flatten()
+}
+
+const ENDINGS: [&str; 22] = [
+    ".ts", ".tsx", ".d.ts", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".json", ".vue",
+    ".svelte", ".scss", ".css", ".sass", ".less", ".rb", ".php", ".py", ".ex", ".lua", ".sh",
+];
+
+const WRITTEN_AS: [(&str, &[&str]); 4] = [
+    (".js", &[".ts", ".tsx"]),
+    (".jsx", &[".tsx"]),
+    (".mjs", &[".mts"]),
+    (".cjs", &[".cts"]),
+];
+
+pub(super) fn other_names(path: &str) -> impl Iterator<Item = String> {
+    let ended = ENDINGS.iter().map(move |end| format!("{path}{end}"));
+    let source = WRITTEN_AS.iter().filter_map(move |(made, sources)| {
+        let start = path.strip_suffix(made)?;
+        Some(sources.iter().map(move |source| format!("{start}{source}")))
+    });
+    let part = path
+        .rsplit_once('/')
+        .into_iter()
+        .flat_map(|(folder, name)| [".scss", ".sass"].map(|end| format!("{folder}/_{name}{end}")));
+    ended.chain(source.flatten()).chain(part)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use super::{of_a_command, out_of};
+
+    fn found(file: &str, text: &str) -> Vec<String> {
+        let mut found = BTreeSet::new();
+        out_of(file, text.as_bytes(), &mut found);
+        found.into_iter().collect()
+    }
+
+    #[test]
+    fn only_paths_that_leave_the_package_are_found() {
+        for (file, text, wanted) in [
+            ("a.ts", "import a from \"../b/c\";", &["../b/c"][..]),
+            (
+                "src/a.ts",
+                "import a from '../b'; import('../../c/d.js')",
+                &["../c/d.js"],
+            ),
+            (
+                "src/a.ts",
+                "x = `../../../locales/${lang}.json`",
+                &["../../locales"],
+            ),
+            (
+                "src/a.ts",
+                "// see ../../docs, \"..\" and \"../..\"",
+                &["../docs"],
+            ),
+            ("src/a.ts", "'../../node_modules/left/a.js'", &[]),
+            (
+                "src/lib.rs",
+                "#[path = \"../../b/c.rs\"] mod c;",
+                &["../b/c.rs"],
+            ),
+            (
+                "src/lib.rs",
+                "include_str!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/../b.txt\"))",
+                &["../b.txt"],
+            ),
+            (
+                "lib/a.php",
+                "require __DIR__ . '/../../b/c.php';",
+                &["../b/c.php"],
+            ),
+            (
+                "a.sh",
+                ". \"$HERE/../b.sh\"\ncp a ../c/d",
+                &["../b.sh", "../c/d"],
+            ),
+            ("src/a.h", "#include \"../../b/b.h\"", &["../b/b.h"]),
+            (
+                ".eslintrc.json",
+                "{\"extends\": [\"../../.eslintrc.json\"]}",
+                &["../../.eslintrc.json"],
+            ),
+            ("data/a.json", "{\"a\": \"../../b\"}", &[]),
+            (
+                "package.json",
+                "{\"build\": \"node ../s/b.js --outDir ../../out/a > ../log\"}",
+                &["../s/b.js"],
+            ),
+            ("tsconfig.json", "{\"extends\": \"../a.json\"}", &[]),
+            ("a.go", "\"../b\"", &[]),
+            ("a.css", "@import url(../b/c.css?x);", &["../b/c.css"]),
+        ] {
+            assert_eq!(found(file, text), wanted, "{file}: {text}");
+        }
+    }
+
+    #[test]
+    fn a_command_names_what_it_reads_and_not_what_it_writes() {
+        let command =
+            "tsc -p ../../check.json --outDir ../../dist/a && cat ../b ../.. | tee > ../c";
+        let found: Vec<String> = of_a_command(command).into_iter().collect();
+        assert_eq!(found, ["../../check.json", "../b"]);
+    }
+}

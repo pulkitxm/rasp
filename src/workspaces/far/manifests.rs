@@ -455,6 +455,21 @@ pub(super) fn members_of_node(folder: &Path) -> Vec<String> {
     {
         every_yaml(packages, &mut |member| members.push(member.to_owned()));
     }
+    if !members.is_empty() {
+        return members;
+    }
+    if let Some(json) = text("lerna.json").and_then(|text| parsed(&text)) {
+        match json.get("packages") {
+            Some(packages) => every_json(packages, &mut |member| members.push(member.to_owned())),
+            None => members.push("packages/*".to_owned()),
+        }
+    }
+    if let Some(json) = text("rush.json").and_then(|text| parsed(&text)) {
+        let projects = json.get("projects").and_then(Json::as_array);
+        let projects = projects.into_iter().flatten();
+        let folders = projects.filter_map(|project| project.get("projectFolder")?.as_str());
+        members.extend(folders.map(str::to_owned));
+    }
     members
 }
 

@@ -2440,6 +2440,112 @@ const NAMED_FROM_THE_TOP: &[Case] = &[
         ..APP
     },
     Case {
+        name: "typescript: a package with another one inside, named in full",
+        files: &[
+            (
+                "package.json",
+                r#"{"name": "top", "private": true, "workspaces": ["packages/*", "packages/b/inner/*"]}"#,
+            ),
+            (
+                "packages/a/package.json",
+                r#"{"name": "a", "dependencies": {"b": "*"}}"#,
+            ),
+            (
+                "packages/a/tsconfig.json",
+                r#"{"include": ["src", "../b/**/*.ts"]}"#,
+            ),
+            ("packages/b/package.json", r#"{"name": "b"}"#),
+            ("packages/b/b.ts", "export const b = 1;\n"),
+            ("packages/b/inner/c/package.json", r#"{"name": "c"}"#),
+            ("packages/b/inner/c/c.ts", "export const c = 1;\n"),
+        ],
+        changes: &["packages/b/b.ts", "packages/b/inner/c/c.ts"],
+        ..AS_A
+    },
+    Case {
+        name: "ways: files that sources and settings import",
+        files: &[
+            ("package.json", r#"{"name": "top", "private": true}"#),
+            ("app/package.json", r#"{"name": "app"}"#),
+            (
+                "app/vitest.config.ts",
+                "import base from \"../vitest.shared\";\nexport default base;\n",
+            ),
+            (
+                "app/src/a.ts",
+                "import { b } from '../../lib/src/b.js';\nexport const a = b;\n",
+            ),
+            (
+                "app/.eslintrc.json",
+                r#"{"extends": ["../.eslintrc.base.json"]}"#,
+            ),
+            (
+                "vitest.shared.ts",
+                "import { tool } from \"./tools/tool\";\nexport default { tool };\n",
+            ),
+            ("tools/tool.ts", "export const tool = 1;\n"),
+            ("tools/alone.ts", "export const alone = 1;\n"),
+            (".eslintrc.base.json", "{}\n"),
+            (".eslintrc.other.json", "{}\n"),
+            ("lib/package.json", r#"{"name": "lib"}"#),
+            ("lib/src/b.ts", "export const b = 1;\n"),
+            ("lib/src/c.ts", "export const c = 1;\n"),
+        ],
+        changes: &[
+            "vitest.shared.ts",
+            "tools/tool.ts",
+            ".eslintrc.base.json",
+            "lib/src/b.ts",
+            "lib/src/c.ts",
+        ],
+        keeps: &["tools/alone.ts", ".eslintrc.other.json"],
+        ..APP
+    },
+    Case {
+        name: "ways: files that other languages read",
+        files: &[
+            ("app/Cargo.toml", cargo!("app", "")),
+            (
+                "app/src/lib.rs",
+                "pub const A: &str = include_str!(\"../../texts/a.txt\");\n",
+            ),
+            ("app/a.h", "#include \"../headers/a.h\"\n"),
+            ("app/a.rb", "require_relative \"../ruby/a\"\n"),
+            ("app/a.php", "<?php require __DIR__ . '/../php/a.php';\n"),
+            ("app/a.sh", ". \"$(dirname \"$0\")/../shell/a.sh\"\n"),
+            ("texts/a.txt", "a\n"),
+            ("texts/b.txt", "b\n"),
+            ("headers/a.h", "#include \"b.h\"\n"),
+            ("headers/b.h", "#define B 1\n"),
+            ("ruby/a.rb", "A = 1\n"),
+            ("php/a.php", "<?php\n"),
+            ("shell/a.sh", "true\n"),
+        ],
+        changes: &[
+            "texts/a.txt",
+            "headers/a.h",
+            "headers/b.h",
+            "ruby/a.rb",
+            "php/a.php",
+            "shell/a.sh",
+        ],
+        keeps: &["texts/b.txt"],
+        ..APP
+    },
+    Case {
+        name: "ways: a file that the command names",
+        config: "[tasks.test]\nrun = \"git --version && test -f ../checks/a.json && test ! -f ../out/a > ../log\"\ncache = true\ncwd = \"app\"\n",
+        files: &[
+            ("app/a.txt", "a\n"),
+            ("checks/a.json", "{}\n"),
+            ("checks/b.json", "{}\n"),
+            (".gitignore", "log\n"),
+        ],
+        changes: &["checks/a.json"],
+        keeps: &["checks/b.json"],
+        ..APP
+    },
+    Case {
         name: "typescript: extends a package that only the top needs",
         files: &[
             (
@@ -2634,10 +2740,10 @@ struct Row {
 }
 
 fn said(case: &Case, dir: &Path) -> &'static str {
-    let id = if case.config.is_empty() {
-        "test"
-    } else {
+    let id = if case.config.contains("workspaces") {
         "test#a"
+    } else {
+        "test"
     };
     if is_cached(&run(dir, &["run", "test"]), id) {
         "cached"

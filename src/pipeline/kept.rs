@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
@@ -142,11 +142,18 @@ struct Looked {
     direct: Arc<Direct>,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Next {
+    pub(super) folder: usize,
+    pub(super) place: usize,
+    pub(super) is_in_part: bool,
+}
+
 #[derive(Debug, Default)]
 pub(super) struct Steps {
     pub(super) named: String,
     pub(super) files: Vec<usize>,
-    pub(super) next: Vec<(usize, usize)>,
+    pub(super) next: Vec<Next>,
     pub(super) doubt: Option<String>,
 }
 
@@ -168,12 +175,14 @@ impl Paths {
     }
 }
 
+pub(super) type Folder = (PathBuf, Option<PathBuf>, Option<BTreeSet<String>>);
+
 pub(super) type Asked = (usize, bool, usize);
 
 #[derive(Debug)]
 pub(super) struct Hashes {
     paths: Paths,
-    looked: HashMap<(PathBuf, Option<PathBuf>), Looked>,
+    looked: HashMap<Folder, Looked>,
     steps: HashMap<Asked, (usize, Arc<Steps>)>,
     fresh: HashMap<Arc<Hashed>, Arc<Content>>,
     packages: Vec<Package>,
@@ -328,14 +337,17 @@ impl Hashes {
         })
     }
 
+    pub(super) fn left_out(&self, place: usize, chosen: usize) -> BTreeSet<String> {
+        let package = self.packages.get(place);
+        package.map_or_default(|package| package.wanted.left_out(chosen))
+    }
+
     pub(super) fn direct(
         &mut self,
-        folder: &Path,
-        workspace: Option<&Path>,
+        key: Folder,
         content: &Arc<Content>,
-        look: impl FnOnce() -> Arc<Direct>,
+        look: impl FnOnce(&Option<BTreeSet<String>>) -> Arc<Direct>,
     ) -> Arc<Direct> {
-        let key = (folder.to_path_buf(), workspace.map(Path::to_path_buf));
         let round = self.round;
         if let Some(known) = self.looked.get_mut(&key)
             && Arc::ptr_eq(&known.content, content)
@@ -344,7 +356,7 @@ impl Hashes {
             known.round = round;
             return Arc::clone(&known.direct);
         }
-        let direct = look();
+        let direct = look(&key.2);
         let looked = Looked {
             round,
             content: Arc::clone(content),
@@ -370,7 +382,12 @@ impl Hashes {
         let files = files.collect();
         let next = direct.places.iter().map(|place| {
             let folder = self.paths.number(&place.dir);
-            (folder, self.place(chosen(place)))
+            let mut others = place.others.iter();
+            Next {
+                folder,
+                place: self.place(chosen(place)),
+                is_in_part: others.any(|other| super::leaves_out_a_part(other)),
+            }
         });
         Arc::new(Steps {
             named,

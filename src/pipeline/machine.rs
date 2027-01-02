@@ -13,6 +13,7 @@ use super::graph::Node;
 use super::programs::{self, Names};
 use super::started::Started;
 use crate::browsers;
+use crate::workspaces::far::ways;
 
 pub(super) const JAVA_HOME: &str = "JAVA_HOME";
 
@@ -279,6 +280,7 @@ pub(super) fn set(path: &mut OsString, folder: &Path, name: &str) {
 pub(super) struct Named {
     variables: Names,
     programs: Names,
+    pub(super) ways: Names,
 }
 
 fn add<'a>(names: &mut Names, found: impl Iterator<Item = &'a str>) {
@@ -312,6 +314,7 @@ fn names_in(dir: &Path, files: &[String], kept: &[Option<Kept>]) -> Named {
             continue;
         }
         add(&mut named.variables, in_code(&text));
+        ways::out_of(file, &text, &mut named.ways);
         if is_a_script(file) || text.starts_with(b"#!") {
             add(&mut named.variables, in_scripts(&text));
         }
@@ -329,7 +332,7 @@ fn names_in(dir: &Path, files: &[String], kept: &[Option<Kept>]) -> Named {
     named
 }
 
-fn known_names(cache: &Cache, dir: &Path, content: &Content) -> Arc<Named> {
+pub(super) fn known_names(cache: &Cache, dir: &Path, content: &Content) -> Arc<Named> {
     static KNOWN: Mutex<BTreeMap<String, Arc<Named>>> = Mutex::new(BTreeMap::new());
     if content.files.is_empty() {
         return Arc::default();

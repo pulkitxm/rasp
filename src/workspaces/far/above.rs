@@ -33,11 +33,86 @@ fn is_a_solution(path: &Path) -> bool {
         .is_some_and(|end| end == "sln" || end == "slnx")
 }
 
+type Searched = (fn(Format) -> bool, &'static [&'static str]);
+
+const FOUND_BY_SEARCH: [Searched; 6] = [
+    (
+        |_| true,
+        &[".editorconfig", ".mise.toml", ".tool-versions", "mise.toml"],
+    ),
+    (
+        |format| matches!(format, Format::Node | Format::TypeScript),
+        &[
+            ".babelrc*",
+            ".browserslistrc",
+            ".eslintrc*",
+            ".node-version",
+            ".npmrc",
+            ".nvmrc",
+            ".oxfmtrc*",
+            ".oxlintrc*",
+            ".pnpmfile.cjs",
+            ".postcssrc*",
+            ".prettierrc*",
+            ".stylelintrc*",
+            ".yarnrc.yml",
+            "babel.config.*",
+            "biome.json*",
+            "eslint.config.*",
+            "postcss.config.*",
+            "prettier.config.*",
+            "stylelint.config.*",
+        ],
+    ),
+    (
+        |format| matches!(format, Format::Python | Format::Requirements),
+        &[
+            ".flake8",
+            ".mypy.ini",
+            ".python-version",
+            ".ruff.toml",
+            "conftest.py",
+            "mypy.ini",
+            "pyproject.toml",
+            "pyrightconfig.json",
+            "pytest.ini",
+            "ruff.toml",
+            "setup.cfg",
+            "tox.ini",
+        ],
+    ),
+    (|format| matches!(format, Format::Go), &[".golangci.*"]),
+    (
+        |format| matches!(format, Format::CMake | Format::Make),
+        &[".clang-format", ".clang-tidy"],
+    ),
+    (
+        |format| matches!(format, Format::Code(language) if language.comment == "#"),
+        &[".rspec", ".rubocop.yml", ".ruby-version"],
+    ),
+];
+
+const SETTINGS_OF_RUSH: [&str; 7] = [
+    "rush.json",
+    "common/config/rush/.npmrc",
+    "common/config/rush/.pnpmfile.cjs",
+    "common/config/rush/common-versions.json",
+    "common/config/rush/pnpm-config.json",
+    "common/config/rush/pnpm-lock.yaml",
+    "common/config/rush/version-policies.json",
+];
+
 const SETTINGS_OF_RUST: [[&str; 2]; 3] = [
     ["rust-toolchain", "rust-toolchain.toml"],
     [".clippy.toml", "clippy.toml"],
     [".rustfmt.toml", "rustfmt.toml"],
 ];
+
+fn is_named(wanted: &str, name: &str) -> bool {
+    wanted
+        .strip_suffix('*')
+        .map_or(wanted == name, |start| name.starts_with(start))
+}
 
 const OF_GRADLE: [&str; 6] = [
     "settings.gradle",
@@ -304,6 +379,27 @@ impl Known {
         Some(paths)
     }
 
+    fn settings_in(&self, folder: &Path) -> Arc<[String]> {
+        if let Some(known) = self.memory(|memory| memory.settings_in.get(folder).cloned()) {
+            return known;
+        }
+        let mut found: Vec<String> = rasp_write::folder_if_allowed(folder)
+            .into_iter()
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .filter(|name| {
+                let mut all = FOUND_BY_SEARCH.iter().flat_map(|(_, names)| *names);
+                all.any(|wanted| is_named(wanted, name)) && folder.join(name).is_file()
+            })
+            .collect();
+        found.sort();
+        let found: Arc<[String]> = found.into();
+        drop(self.memory(|memory| {
+            let known = &mut memory.settings_in;
+            known.insert(folder.to_path_buf(), Arc::clone(&found))
+        }));
+        found
+    }
+
     fn text(&self, path: &Path) -> Option<Arc<str>> {
         if let Some(known) = self.memory(|memory| memory.texts.get(path).cloned()) {
             return known;
@@ -442,6 +538,7 @@ impl Reader<'_> {
     pub(super) fn look_above(&mut self) {
         let above = self.folders_above();
         if !above.is_empty() {
+            self.settings_above(&above);
             self.workspace_above(&above);
             if !self
                 .texts_of(|format| matches!(format, Format::Node))
@@ -498,6 +595,22 @@ impl Reader<'_> {
         }
     }
 
+    fn settings_above(&mut self, above: &[PathBuf]) {
+        let wanted: Vec<&str> = FOUND_BY_SEARCH
+            .iter()
+            .filter(|(is_one, _)| !self.texts_of(*is_one).is_empty())
+            .flat_map(|(_, names)| names.iter().copied())
+            .collect();
+        for folder in above {
+            let names = self.known.settings_in(folder);
+            let found = names.iter().filter(|name| {
+                let mut wanted = wanted.iter();
+                wanted.any(|wanted| is_named(wanted, name))
+            });
+            self.searched.extend(found.map(|name| folder.join(name)));
+        }
+    }
+
     fn workspace_above(&mut self, above: &[PathBuf]) {
         if detect::declares(&self.dir) {
             return;
@@ -507,6 +620,14 @@ impl Reader<'_> {
                 return;
             }
             let Some(loaded) = self.known.workspace_at(folder) else {
+                let is_one = ["lerna.json", "rush.json"]
+                    .iter()
+                    .any(|name| folder.join(name).is_file());
+                if is_one && self.members_by_hand(folder) {
+                    let files = SETTINGS_OF_RUSH.iter().map(|name| folder.join(name));
+                    self.found.files.extend(files.filter(|path| path.is_file()));
+                    return;
+                }
                 continue;
             };
             match &*loaded {
@@ -533,7 +654,7 @@ impl Reader<'_> {
         self.found.files.extend(files);
     }
 
-    pub(super) fn packages_extended(&mut self, paths: &[String]) {
+    pub(super) fn packages_extended<'p>(&mut self, paths: impl Iterator<Item = &'p str>) {
         for path in paths {
             let parts = if path.starts_with('@') { 2 } else { 1 };
             let name = path.split('/').take(parts).collect::<Vec<_>>().join("/");

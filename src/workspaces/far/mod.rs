@@ -2,6 +2,7 @@ mod above;
 mod code;
 mod manifests;
 mod names;
+pub(crate) mod ways;
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -468,9 +469,16 @@ fn without(folder: &Path) -> String {
 
 type Loaded = Arc<Result<Members, String>>;
 
+#[derive(Debug, Clone)]
+struct Remembered {
+    manifests: Vec<PathBuf>,
+    ways: BTreeSet<String>,
+    direct: Arc<Direct>,
+}
+
 #[derive(Debug, Default)]
 struct Memory {
-    folders: BTreeMap<(PathBuf, Option<PathBuf>), Arc<Direct>>,
+    folders: BTreeMap<(PathBuf, Option<PathBuf>), Remembered>,
     json: BTreeMap<PathBuf, Option<Arc<Json>>>,
     toml: BTreeMap<PathBuf, Option<Arc<toml::Table>>>,
     takes_crates_from_elsewhere: BTreeMap<PathBuf, bool>,
@@ -479,6 +487,7 @@ struct Memory {
     settings_of_scripts: BTreeMap<PathBuf, Arc<Mentions>>,
     tops: BTreeMap<PathBuf, Option<PathBuf>>,
     texts: BTreeMap<PathBuf, Option<Arc<str>>>,
+    settings_in: BTreeMap<PathBuf, Arc<[String]>>,
     plugins_of_gradle: BTreeMap<PathBuf, Arc<[(String, String)]>>,
 }
 
@@ -599,36 +608,37 @@ impl Known {
     pub(crate) fn of(
         &self,
         dir: &Path,
-        manifests: &[PathBuf],
+        (manifests, ways): (&[PathBuf], BTreeSet<String>),
         workspace: Option<&Path>,
     ) -> Arc<Direct> {
-        if manifests.is_empty() {
+        if manifests.is_empty() && ways.is_empty() {
             return Arc::default();
         }
-        self.remembered(dir, workspace, || manifests.to_vec())
-    }
-
-    fn remembered(
-        &self,
-        dir: &Path,
-        workspace: Option<&Path>,
-        manifests: impl FnOnce() -> Vec<PathBuf>,
-    ) -> Arc<Direct> {
         let key = (dir.to_path_buf(), workspace.map(Path::to_path_buf));
-        if let Some(known) = self.memory(|memory| memory.folders.get(&key).cloned()) {
+        let known = self.memory(|memory| {
+            let known = memory.folders.get(&key);
+            let known = known.filter(|known| known.manifests == manifests && known.ways == ways);
+            known.map(|known| Arc::clone(&known.direct))
+        });
+        if let Some(known) = known {
             return known;
         }
-        let manifests = manifests();
-        let found = if manifests.is_empty() {
-            Arc::default()
-        } else {
-            Arc::new(self.look(dir, &manifests, workspace))
+        let direct = Arc::new(self.look(dir, (manifests, &ways), workspace));
+        let found = Remembered {
+            manifests: manifests.to_vec(),
+            ways,
+            direct: Arc::clone(&direct),
         };
-        drop(self.memory(|memory| memory.folders.insert(key, Arc::clone(&found))));
-        found
+        drop(self.memory(|memory| memory.folders.insert(key, found)));
+        direct
     }
 
-    fn look(&self, dir: &Path, manifests: &[PathBuf], workspace: Option<&Path>) -> Direct {
+    fn look(
+        &self,
+        dir: &Path,
+        (manifests, ways): (&[PathBuf], &BTreeSet<String>),
+        workspace: Option<&Path>,
+    ) -> Direct {
         let Some(dir) = real(dir) else {
             return Direct::default();
         };
@@ -649,11 +659,13 @@ impl Known {
             found: Direct::default(),
             read: HashSet::new(),
             texts: Vec::new(),
+            searched: Vec::new(),
             aliases: Vec::new(),
             properties: BTreeMap::new(),
             wanted_of_maven: BTreeSet::new(),
         };
         reader.look(manifests);
+        reader.follow_ways(ways);
         reader.found
     }
 
@@ -663,11 +675,9 @@ impl Known {
         workspace: Option<&Path>,
         others: &BTreeSet<PathBuf>,
     ) -> Arc<Direct> {
-        self.remembered(folder, workspace, || {
-            let mut files = every_file(folder, others);
-            files.retain(|path| is_manifest(&path.to_string_lossy()));
-            files
-        })
+        let mut files = every_file(folder, others);
+        files.retain(|path| is_manifest(&path.to_string_lossy()));
+        self.of(folder, (&files, BTreeSet::new()), workspace)
     }
 }
 
@@ -768,6 +778,7 @@ struct Reader<'a> {
     found: Direct,
     read: HashSet<PathBuf>,
     texts: Vec<(PathBuf, String)>,
+    searched: Vec<PathBuf>,
     aliases: Vec<Arc<Aliases>>,
     properties: BTreeMap<String, String>,
     wanted_of_maven: BTreeSet<String>,
@@ -921,7 +932,7 @@ impl Reader<'_> {
         let wanted = mentions.wanted_of_maven.iter().cloned();
         self.wanted_of_maven.extend(wanted);
         self.follow_composer(manifest, &mentions.folder, &mentions.composer);
-        self.packages_extended(&mentions.extended);
+        self.packages_extended(mentions.extended.iter().map(String::as_str));
     }
 
     fn doubt(&mut self, manifest: &Path, why: &str) {
@@ -1062,6 +1073,81 @@ impl Reader<'_> {
                         left.push(dir);
                     }
                 }
+            }
+        }
+    }
+
+    fn package_around(&self, target: &Path) -> Option<PathBuf> {
+        let base = self.top.as_deref().unwrap_or(&self.dir);
+        let start = if target.is_dir() {
+            target
+        } else {
+            target.parent()?
+        };
+        start
+            .ancestors()
+            .take_while(|folder| *folder != base && folder.starts_with(base))
+            .take_while(|folder| !self.dir.starts_with(folder))
+            .find(|folder| holds_a_package(folder))
+            .map(Path::to_path_buf)
+    }
+
+    fn follow_ways(&mut self, ways: &BTreeSet<String>) {
+        let mut seen = BTreeSet::new();
+        let start = ways.iter().map(|way| (self.dir.clone(), way.clone()));
+        let mut left: Vec<(PathBuf, String)> = start.collect();
+        for path in std::mem::take(&mut self.searched) {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            left.push((folder_of(&path), name.into_owned()));
+        }
+        while let Some((folder, way)) = left.pop() {
+            let named = without_glob(&way);
+            let path = folder.join(named);
+            let other_names = || {
+                let mut names = ways::other_names(named).map(|name| folder.join(name));
+                names.find(|path| path.is_file())
+            };
+            let path = if path.exists() {
+                Some(path)
+            } else {
+                other_names()
+            };
+            let Some(target) = path.and_then(|path| real(&path)) else {
+                continue;
+            };
+            if !seen.insert(target.clone())
+                || target.starts_with(&self.dir)
+                || self.dir.starts_with(&target)
+                || is_installed(&target, &self.dir)
+                || is_of_the_system(&target)
+                || !self.is_near(&target)
+            {
+                continue;
+            }
+            let is_a_folder = target.is_dir();
+            if let Some(package) = self.package_around(&target) {
+                let place = Place::new(package, Vec::new(), true);
+                _ = self.found.places.insert(place);
+            } else if is_a_folder && !is_made(&target) {
+                let place = Place::new(target, Vec::new(), true);
+                _ = self.found.places.insert(place);
+            } else if let Some(folder) = ways::folder_of_headers(&target)
+                && !self.dir.starts_with(folder)
+            {
+                let place = Place::new(folder.to_path_buf(), Vec::new(), true);
+                _ = self.found.places.insert(place);
+            } else if !is_a_folder {
+                let text = rasp_write::read(&target).unwrap_or_default();
+                let name = target.file_name().unwrap_or_default().to_string_lossy();
+                if let Some(format) = manifests::format_of(&target.to_string_lossy()) {
+                    self.read_as(format, &target, &String::from_utf8_lossy(&text));
+                }
+                let packages = ways::packages_named_by(&name, &text);
+                self.packages_extended(packages.into_iter());
+                let folder = folder_of(&target);
+                let more = ways::named_by(&name, &text).into_iter();
+                left.extend(more.map(|way| (folder.clone(), way)));
+                _ = self.found.files.insert(target);
             }
         }
     }

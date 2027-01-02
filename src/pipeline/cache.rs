@@ -32,7 +32,7 @@ pub(crate) const DIR: &str = ".rasp/cache";
 pub(crate) const LOCK: &str = "ci.lock";
 
 const SALT: &str = "salt";
-const NAMED: &str = concat!("names-", env!("CARGO_PKG_VERSION"));
+const NAMED: &str = concat!("names-and-ways-", env!("CARGO_PKG_VERSION"));
 
 fn new_salt() -> String {
     let words = [(); 4].map(|()| crate::child::random().to_le_bytes());
