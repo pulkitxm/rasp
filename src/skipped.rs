@@ -741,6 +741,7 @@ impl Skipped {
     }
 }
 
+#[cfg(unix)]
 pub(crate) fn has_told_that_it_waits() -> bool {
     WAITS.load(Ordering::Relaxed)
 }
