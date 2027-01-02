@@ -72,7 +72,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--force",
-              text: "Replace `.github/workflows/rasp.yml` if it already exists. Without it, rasp refuses to overwrite the file.",
+              text: "Replace `.github/workflows/rasp.yml` if it already exists. Without it, rasp refuses to overwrite a file that says something else than it would write.",
             },
           ],
         },
@@ -151,7 +151,7 @@ const guide: CommandGuide = {
             "\n    with:\n      pipeline: release\n      version: v" +
             version,
         },
-        "The exit code is `0` on success and `2` on an error: a config file that is not valid JSON or TOML, a workflow that already exists without `--force`, a tool that could not be installed (the others still are), or `--pipeline`, `--reusable` or `--force` without `--ci`. It is `1` when `--agents` could not change an instruction file, or when `--local-ci` finds no CI it can import or finds git hooks it would have to overwrite.",
+        "The exit code is `0` on success and `2` on an error: a config file that is not valid JSON or TOML, another workflow of that name without `--force`, a tool that could not be installed (the others still are), or `--pipeline`, `--reusable` or `--force` without `--ci`. It is `1` when `--agents` could not change an instruction file, or when `--local-ci` finds no CI it can import or finds git hooks it would have to overwrite.",
       ],
     },
     {
