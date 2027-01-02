@@ -911,7 +911,11 @@ fn scan(
         crate::deadcode::too_deep(path, &reason);
         return Ok(FileResult::default());
     }
-    let parsed = ruff_python_parser::parse_module(source)?;
+    let parsed = ruff_python_parser::parse_module(source).map_err(|error| {
+        let start = usize::from(error.location.start());
+        let (line, column) = crate::diagnostic::LineIndex::new(source).position(source, start);
+        anyhow::anyhow!("{} at {line}:{column}", error.error)
+    })?;
     let module = parsed.syntax();
     let mut scanner = Scanner {
         file,
