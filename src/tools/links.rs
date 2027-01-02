@@ -186,8 +186,8 @@ pub(crate) fn settings_key(root: &Path, options: &LinksLint) -> Option<String> {
     is_plain.then(|| settings.sources().to_owned())
 }
 
-fn net(settings: &Settings, wants: bool) -> Option<Net> {
-    if !wants || settings.offline == Some(true) {
+fn net(wants: bool) -> Option<Net> {
+    if !wants {
         return None;
     }
     if crate::variables::is_offline() {
@@ -283,7 +283,7 @@ pub(crate) fn lint(
         }
     }
     let started = SystemTime::now();
-    let net = net(&settings, online || options.online);
+    let net = net(online || options.online);
     let pages = rasp_links::check(root, &checked, &settings, net)
         .map_err(|reason| anyhow!("cannot use {}: {reason}", settings.file()))?;
     for page in pages {

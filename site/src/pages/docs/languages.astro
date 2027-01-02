@@ -583,7 +583,7 @@ UseEarlyExits = true`,
       {
         code: "README.md:3:5: error [links/missing-file] File not found. Check if file exists and path is correct: setup.md\nREADME.md:3:27: error [links/missing-fragment] Cannot find fragment: README.md#intro",
       },
-      "rasp reads the settings lychee has: `lychee.toml`, the lychee part of `Cargo.toml`, `pyproject.toml` or `package.json`, and `.lycheeignore`. A setting that rasp does not know is an error, and one that has no effect in rasp, such as `output` or `cookie_jar`, is named in a note. `[lint.links]` in rasp.toml comes first.",
+      "rasp reads the settings lychee has: `lychee.toml`, the lychee part of `Cargo.toml`, `pyproject.toml` or `package.json`, and `.lycheeignore`. A setting that rasp does not know is an error, and one that has no effect in rasp, such as `output` or `cookie_jar`, is named in a note. `[lint.links]` in rasp.toml comes first, and `--online` counts also when `lychee.toml` says `offline = true`.",
       "When `[Guide](/guide.md)` in your pages means `site/guide.md`, name that folder. rasp looks up every link that starts with `/` there. The path starts at the folder of the `rasp.toml` that names it, so each package of a monorepo can have its own. Without `root_dir`, rasp leaves such links out and says how many in a warning:",
       {
         code: '[lint.links]\nroot_dir = "site"',
