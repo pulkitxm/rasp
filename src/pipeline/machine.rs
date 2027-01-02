@@ -479,6 +479,7 @@ fn add_environments(
     let places = Places {
         dir: &node.dir,
         top: loaded.around.top(),
+        set: &node.spec.env,
         words: std::iter::once(run)
             .chain(set)
             .flat_map(words_of)

@@ -2423,3 +2423,95 @@ fn the_installed_versions_that_a_manifest_names_count_with_bun() {
         }
     }
 }
+
+#[test]
+fn an_environment_that_only_a_config_names_counts() {
+    let with_mypy = [
+        (
+            "mypy.ini",
+            "[mypy]\npython_executable = ../PLACE/bin/python\n",
+        ),
+        (
+            "setup.cfg",
+            "[metadata]\npython_executable = no\n[mypy]\nPython_Executable: ${MYPY_CONFIG_FILE_DIR}/../PLACE/bin/python\n",
+        ),
+        (
+            ".mypy.ini",
+            "[mypy]\npython_executable = $TEA_HOME/PLACE/bin/python\n",
+        ),
+        (
+            "mypy.ini",
+            "[mypy]\npython_executable = ~/PLACE/bin/python\n",
+        ),
+        (
+            "pyproject.toml",
+            "[tool.mypy]\npython_executable = \"../PLACE/bin/python\"\n",
+        ),
+        (
+            "ci/types.cfg",
+            "[mypy]\npython_executable = ../PLACE/bin/python\n",
+        ),
+        (
+            "ci/mypy.ini",
+            "[mypy]\npython_executable = ../../PLACE/bin/python\n",
+        ),
+    ];
+    let with_pyright = [
+        (
+            "pyrightconfig.json",
+            "{\"venvPath\": \"../homes\", \"venv\": \"tea\", // here\n}",
+        ),
+        (
+            "pyproject.toml",
+            "[tool.pyright]\nvenvPath = \"../homes\"\nvenv = \"tea\"\n",
+        ),
+        (
+            "pyproject.toml",
+            "[tool.basedpyright]\nvenvPath = \"../homes\"\nvenv = \"tea\"\n",
+        ),
+    ];
+    let mypy = with_mypy.iter().map(|(config, text)| {
+        (
+            "true mypy --config-file=ci/types.cfg && cd ci",
+            config,
+            text,
+        )
+    });
+    let pyright = with_pyright
+        .iter()
+        .map(|(config, text)| ("true pyright", config, text));
+    for (command, config, text) in mypy.chain(pyright) {
+        for has_a_sign in [true, false] {
+            let home = tempfile::tempdir().unwrap();
+            let home = dunce::canonicalize(home.path()).unwrap();
+            let root = home.join("tea");
+            let environment = home.join("homes/tea");
+            write(&root, "go.mod", "module tea\n");
+            write(&root, config, &text.replace("PLACE", "homes/tea"));
+            write(&root, "ci/a.txt", "");
+            write(
+                &root,
+                "rasp.toml",
+                &format!("[tasks.types]\nrun = \"{command}\"\ninputs = [\"go.mod\"]\n"),
+            );
+            git(&root, &["init", "-q", "-b", "main"]);
+            let place = home.to_str().unwrap();
+            let env = [("TEA_HOME", place), ("HOME", place), ("USERPROFILE", place)];
+            for version in ["1.0", "2.0"] {
+                installed(&environment, version);
+                write(&environment, "bin/python", "python");
+                if !has_a_sign {
+                    std::fs::remove_file(environment.join("pyvenv.cfg")).unwrap();
+                }
+                for expected in [false, true] {
+                    let said = run_env(&root, &["run", "types"], &env);
+                    assert_eq!(
+                        is_cached(&said, "types"),
+                        expected,
+                        "{config} {has_a_sign} {version}: {text}{said}"
+                    );
+                }
+            }
+        }
+    }
+}

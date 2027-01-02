@@ -801,7 +801,7 @@ impl Tool {
     }
 }
 
-fn homes_of(path: &Path) -> Vec<PathBuf> {
+pub(super) fn homes_of(path: &Path) -> Vec<PathBuf> {
     let real = dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let above = |path: &Path| {
         path.ancestors()
