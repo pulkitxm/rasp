@@ -19,6 +19,16 @@ fn is_cached(said: &str) -> bool {
     said.contains("(1 cached)")
 }
 
+fn counts(project: &Project, what: &str, env: &[(&str, &str)], change: impl FnOnce()) {
+    let before = set(project, env);
+    assert!(!is_cached(&before), "{what}: {before}");
+    let same = set(project, env);
+    assert!(is_cached(&same), "{what}: {same}");
+    change();
+    let after = set(project, env);
+    assert!(!is_cached(&after), "{what} gives a wrong cached: {after}");
+}
+
 fn counts_a_variable(project: &Project, what: &str, name: &str) {
     let green = set(project, &[(name, "40")]);
     assert!(!is_cached(&green), "{what}: {green}");
@@ -151,6 +161,105 @@ fn a_variable_that_tools_read_on_their_own_counts() {
         }
     }
     assert_eq!(wrong, Vec::<&str>::new(), "these give a wrong cached");
+}
+
+#[test]
+fn the_script_that_a_command_runs_counts_when_it_is_not_an_input() {
+    let mut wrong = Vec::new();
+    for (run, file, before, after) in [
+        ("sh ./tea.sh", "tea.sh", "echo green\n", "echo black\n"),
+        (
+            "./tea",
+            "tea",
+            "#!/bin/sh\necho green\n",
+            "#!/bin/sh\necho black\n",
+        ),
+        (
+            "true && . ./tea.sh",
+            "tea.sh",
+            "echo green\n",
+            "echo black\n",
+        ),
+        (
+            "sh -e scripts/tea.sh one",
+            "scripts/tea.sh",
+            "echo green\n",
+            "echo black\n",
+        ),
+        (
+            "make tea",
+            "Makefile",
+            "tea:\n\t@echo green\n",
+            "tea:\n\t@echo black\n",
+        ),
+    ] {
+        let project = Project::new(&format!(
+            "[tasks.tea]\nrun = \"{run}\"\ninputs = [\"src/**\"]\n"
+        ));
+        project.write("src/a", "a\n");
+        project.write(file, before);
+        executable(&project, file);
+        drop(set(&project, &[]));
+        assert!(is_cached(&set(&project, &[])), "{run}");
+        project.write(file, after);
+        if is_cached(&set(&project, &[])) {
+            wrong.push(run);
+        }
+    }
+    assert_eq!(wrong, Vec::<&str>::new(), "these give a wrong cached");
+}
+
+fn executable(project: &Project, file: &str) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let path = project.root().join(file);
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[test]
+fn the_script_of_the_package_that_a_command_runs_counts_when_it_is_not_an_input() {
+    let project = Project::new("[tasks.tea]\nrun = \"npm run tea\"\ninputs = [\"src/**\"]\n");
+    project.program(
+        "npm",
+        "exec sh -c \"$(sed -n 's/.*\"tea\": \"\\(.*\\)\".*/\\1/p' package.json)\"\n",
+    );
+    project.write("src/a", "a\n");
+    let package = |version: &str, tea: &str| {
+        project.write(
+            "package.json",
+            &format!("{{\n  \"version\": \"{version}\",\n  \"scripts\": {{\n    \"tea\": \"{tea}\"\n  }}\n}}\n"),
+        );
+    };
+    package("1.0.0", "echo green");
+    drop(set(&project, &[]));
+    package("1.0.1", "echo green");
+    assert!(is_cached(&set(&project, &[])));
+    package("1.0.1", "echo black");
+    let after = set(&project, &[]);
+    assert!(!is_cached(&after), "a wrong cached: {after}");
+}
+
+#[test]
+fn a_script_that_another_script_starts_counts() {
+    for (run, first) in [
+        ("sh one.sh", "src/a"),
+        ("npm run tea", "package.json"),
+        ("sh one.sh", "one.sh"),
+    ] {
+        let project = Project::new(&format!(
+            "[tasks.tea]\nrun = \"{run}\"\ninputs = [\"{first}\"]\n"
+        ));
+        project.program("npm", "sh two.sh\n");
+        project.write("src/a", "a\n");
+        project.write("one.sh", "sh ./two.sh\n");
+        project.write("two.sh", "echo green\n");
+        project.write(
+            "package.json",
+            "{ \"scripts\": { \"tea\": \"sh two.sh\" } }\n",
+        );
+        counts(&project, run, &[], || {
+            project.write("two.sh", "echo black\n");
+        });
+    }
 }
 
 #[test]
