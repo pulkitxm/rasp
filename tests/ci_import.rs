@@ -1582,9 +1582,11 @@ fn jobs_run_one_at_a_time_unless_the_project_says_more() {
         "rasp.toml",
         &config.replace("parallel = 1", "parallel = 3"),
     );
-    drop(ok(root, &["ci", "import"]));
+    let shown = ok(root, &["ci", "import"]);
     let config = read(root, "rasp.toml");
     assert!(config.contains("parallel = 3"), "{config}");
+    assert!(shown.contains("`parallel = 3`"), "{shown}");
+    assert!(!shown.contains("runs them one at a time"), "{shown}");
 
     write(root, CI, &workflow("      - run: node e2e.js\n"));
     std::fs::remove_file(root.join("rasp.toml")).unwrap();

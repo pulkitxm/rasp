@@ -66,6 +66,10 @@ impl Target {
         !self.owned.is_empty()
     }
 
+    pub(super) fn parallel(&self) -> Option<usize> {
+        self.config.pipelines.get(DEFAULT_PIPELINE)?.parallel
+    }
+
     pub(super) const fn taken(&self) -> &BTreeSet<String> {
         &self.taken
     }

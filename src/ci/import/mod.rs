@@ -794,6 +794,19 @@ fn note_missing_needs(found: &mut Found, own: &BTreeMap<String, String>) {
     }
 }
 
+fn note_about_one_folder(at_once: Option<usize>) -> String {
+    const SHARED: &str =
+        "on hosted CI each job has a machine of its own; here they share one folder";
+    match at_once {
+        Some(at_once) if at_once != 1 => format!(
+            "{SHARED}, and `parallel = {at_once}` in rasp.toml runs up to {at_once} of them at once. Set it to 1 when they write the same files or use the same port"
+        ),
+        _ => format!(
+            "{SHARED}, so `parallel = 1` runs them one at a time. Raise it when they do not write the same files or use the same port"
+        ),
+    }
+}
+
 fn assemble(root: &Root, found: &mut Found, target: &merge::Target) -> Imported {
     let own = keep_own(found, &target.own());
     folders::keep_builds_apart(found, root);
@@ -816,7 +829,7 @@ fn assemble(root: &Root, found: &mut Found, target: &merge::Target) -> Imported 
     let in_the_pipeline = found.jobs.iter().filter(|job| job.outside.is_none());
     let is_more_than_one = in_the_pipeline.count() > 1;
     if is_more_than_one {
-        found.note("on hosted CI each job has a machine of its own; here they share one folder, so `parallel = 1` runs them one at a time. Raise it when they do not write the same files or use the same port");
+        found.note(note_about_one_folder(target.parallel()));
     }
     note_missing_needs(found, &own);
     note_needs_outside(found);
