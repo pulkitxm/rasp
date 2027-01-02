@@ -186,6 +186,12 @@ fn a_fix_that_can_change_what_code_does_is_only_a_suggestion() {
             "Response.redirect(\"https://shop.example/\", 302)",
         ),
         (
+            "noUselessElse",
+            "a.js",
+            "export function f(a) {\n  if (a) {\n    return 1;\n  } else {\n    const b = 2;\n    return b;\n  }\n}\n",
+            "  }\n    const b = 2;\n    return b;\n}\n",
+        ),
+        (
             "useLowercaseTestTitle",
             "a.test.js",
             "test(\"É and é\", () => {});\n",
@@ -555,5 +561,22 @@ fn a_js_file_of_a_commonjs_package_is_not_in_strict_mode() {
         repo.write("module.js", "\"use strict\";\nexport const a = 1;\n");
         let found: Vec<String> = repo.found().into_keys().collect();
         assert_eq!(found, expected, "{rule}");
+    }
+}
+
+#[test]
+fn an_else_stays_when_its_code_cannot_stand_alone() {
+    for text in [
+        "export function f(a) {\n  if (a) {\n    return 1;\n  } else {\n    const x = 2;\n    g(x);\n  }\n  const x = 3;\n  return x;\n}\n",
+        "export function f(a, x) {\n  if (a) {\n    return 1;\n  } else {\n    let x = 2;\n    g(x);\n  }\n  return x;\n}\n",
+        "export function f(a, b) {\n  if (a) return 1\n  else [b].forEach(g)\n}\n",
+        "export function f(a, b) {\n  if (a) { return 1 } else { g() }\n  [b].forEach(g)\n}\n",
+        "export function f(a) {\n  if (a) {\n    return 1;\n  } else {\n    g();\n    // last\n  }\n}\n",
+    ] {
+        let repo = Repo::new("noUselessElse", "");
+        repo.write("a.js", text);
+        assert_eq!(repo.found().len(), 1, "{text}");
+        drop(repo.lint(&["--fix", "--fix-suggestions"]));
+        assert_eq!(repo.read("a.js"), text);
     }
 }
