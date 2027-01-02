@@ -124,8 +124,8 @@ impl Matcher {
     fn new(dir: &Path, patterns: &[(bool, String)], folders: bool) -> Result<Self> {
         let mut rules = Vec::new();
         for (negated, pattern) in patterns {
-            let pattern = pattern.trim_start_matches("./");
             let base_name = !folders && !pattern.contains('/');
+            let pattern = pattern.trim_start_matches("./");
             let glob = GlobBuilder::new(pattern.trim_end_matches('/'))
                 .literal_separator(true)
                 .backslash_escape(true)

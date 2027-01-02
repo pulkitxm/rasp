@@ -53,15 +53,22 @@ pub(super) struct Natives {
 }
 
 impl Natives {
-    pub(super) fn everywhere(&mut self, files: &[String], exclude: &[String], mut rules: Table) {
+    pub(super) fn everywhere(&mut self, files: &[String], mut rules: Table) {
         rules.retain(|_, level| level.as_str() != Some("off"));
-        let off = rules.iter().map(|(id, _)| (id.clone(), "off".into()));
-        let off: Table = off.collect();
         if files.is_empty() {
             self.rules = rules;
         } else {
             self.only(files, rules);
         }
+    }
+
+    pub(super) fn nowhere(&mut self, exclude: &[String]) {
+        let below = self
+            .overrides
+            .iter()
+            .filter_map(|one| one.get("rules")?.as_table());
+        let ids = below.chain([&self.rules]).flat_map(Table::keys);
+        let off: Table = ids.map(|id| (id.clone(), "off".into())).collect();
         if !exclude.is_empty() {
             self.only(exclude, off);
         }
