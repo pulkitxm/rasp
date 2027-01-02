@@ -229,7 +229,8 @@ mod tests {
             let found = css::problems(text, path, &rules).unwrap();
             assert_eq!(found.len(), count * 2);
             let last = found.last().unwrap().problem.fix.as_ref().unwrap();
-            let fixed = format!("{}{}{}", &text[..last.start], last.text, &text[last.end..]);
+            let mut fixed = text.to_owned();
+            fixed.replace_range(last.start..last.end, &last.text);
             assert!(fixed.ends_with("content: \"\\g\" \"é\";\n}\n"), "{last:?}");
         });
     }

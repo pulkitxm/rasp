@@ -2293,6 +2293,28 @@ impl Scheduler<'_> {
             .try_for_each(|message| self.complete(out, message))
     }
 
+    fn has_failed(&self) -> bool {
+        let mut outcomes = self.outcomes.iter().flatten();
+        outcomes.any(|outcome| outcome.status == Status::Failed)
+    }
+
+    fn could_not_run(&self, error: &anyhow::Error) -> Finished {
+        Finished {
+            success: false,
+            code: None,
+            log: self.secrets.mask(&format!("{error:#}")).into_owned(),
+            diagnostics: Vec::new(),
+            failed: Vec::new(),
+            waits: false,
+            skipped: false,
+            duration: Duration::ZERO,
+            background: exec::Background::Quiet,
+            passing: Vec::new(),
+            reads: Vec::new(),
+            since: SystemTime::now(),
+        }
+    }
+
     fn complete(&mut self, out: &mut dyn std::io::Write, message: Message) -> Result<()> {
         self.running -= 1;
         let Some(node) = self.graph.nodes.get(message.index) else {
@@ -2309,20 +2331,9 @@ impl Scheduler<'_> {
                 .refused
                 .get_or_insert_with(|| format!("cannot run {}: {why}", node.id));
         }
-        let finished = message.result.unwrap_or_else(|error| Finished {
-            success: false,
-            code: None,
-            log: self.secrets.mask(&format!("{error:#}")).into_owned(),
-            diagnostics: Vec::new(),
-            failed: Vec::new(),
-            waits: false,
-            skipped: false,
-            duration: Duration::ZERO,
-            background: exec::Background::Quiet,
-            passing: Vec::new(),
-            reads: Vec::new(),
-            since: SystemTime::now(),
-        });
+        let finished = message
+            .result
+            .unwrap_or_else(|error| self.could_not_run(&error));
         let before = self.keys.get(message.index).cloned().flatten();
         let is_done = finished.success && finished.background == exec::Background::Quiet;
         let after = if is_done && before.is_some() {
@@ -2594,7 +2605,13 @@ fn running(graph: &Graph, loaded: &Loaded) -> Result<String> {
     Ok(format!("{outer}{}{own}\n", deploying.collect::<String>()))
 }
 
-fn say_title(out: &mut dyn std::io::Write, title: &str, graph: &Graph, style: Style) -> Result<()> {
+fn say_title(
+    out: &mut dyn std::io::Write,
+    title: &str,
+    graph: &Graph,
+    style: Style,
+    says_all_new: bool,
+) -> Result<()> {
     writeln!(
         out,
         "{} {}: {}, up to {} at once",
@@ -2603,6 +2620,9 @@ fn say_title(out: &mut dyn std::io::Write, title: &str, graph: &Graph, style: St
         plural(graph.nodes.len(), "task"),
         graph.parallel
     )?;
+    if says_all_new {
+        writeln!(out, "{}", style.dim(ALL_NEW))?;
+    }
     Ok(())
 }
 
@@ -2689,10 +2709,8 @@ pub(crate) fn execute(
         told: why::Told::default(),
     };
     let mut out = stdout();
-    say_title(&mut out, title, graph, style)?;
-    if are_all_new && detail != Detail::Nothing {
-        writeln!(out, "{}", style.dim(ALL_NEW))?;
-    }
+    let says_all_new = are_all_new && detail != Detail::Nothing;
+    say_title(&mut out, title, graph, style, says_all_new)?;
     scheduler.prepare();
     let mut work = crate::ci::work::Guard::new(&loaded.root);
     std::thread::scope(|scope| -> Result<()> {
@@ -2731,12 +2749,7 @@ pub(crate) fn execute(
         let knows = |task: &str| graph::task_spec(&loaded.config, task).is_some();
         loaded.store.tidy(&loaded.root, knows);
     }
-    let has_failed = scheduler
-        .outcomes
-        .iter()
-        .flatten()
-        .any(|outcome| outcome.status == Status::Failed);
-    for said in servers.end(has_failed) {
+    for said in servers.end(scheduler.has_failed()) {
         writeln!(out, "{}", secrets.mask(&said))?;
     }
     work.compare(&mut out)?;

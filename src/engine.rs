@@ -11,7 +11,7 @@ use std::ffi::OsString;
 use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
@@ -2287,29 +2287,18 @@ pub(crate) fn check_scopes(
             _ = fixes_applied.fetch_add(file.fixes, Ordering::Relaxed);
         }
         if let Some(failure) = file.failure {
-            failures
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .push(failure);
+            locked(&failures).push(failure);
         }
         let mut found = file.diagnostics;
         show_from(request.root, scope, &mut found);
         let passed_over = found.extract_if(.., |found| found.severity == Severity::Off);
         let passed_over = passed_over.map(|found| not_checked_in_full(&found)).next();
-        silenced
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .extend(passed_over);
+        locked(&silenced).extend(passed_over);
         found
     };
     let linked = Mutex::new(Vec::new());
     let skipped = Mutex::new(Vec::new());
-    let skip = |slot: &str, reason| {
-        skipped
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(Skipped::new(slot, reason));
-    };
+    let skip = |slot: &str, reason| locked(&skipped).push(Skipped::new(slot, reason));
     let mut diagnostics: Vec<Diagnostic> = scopes
         .par_iter()
         .flat_map(|scope| {
@@ -2349,10 +2338,7 @@ pub(crate) fn check_scopes(
                 }
                 Checked::Linked(Linked { fix, held }) => {
                     let held = (scope, held);
-                    linked
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .push(Linked { fix, held });
+                    locked(&linked).push(Linked { fix, held });
                     Vec::new()
                 }
                 Checked::Skipped(reason) => {
@@ -2406,6 +2392,10 @@ pub(crate) fn check_scopes(
         fixes_applied: fixes_applied.into_inner(),
         duration: Duration::ZERO,
     }
+}
+
+fn locked<T>(list: &Mutex<T>) -> MutexGuard<'_, T> {
+    list.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn not_checked_in_full(found: &Diagnostic) -> Skipped {
