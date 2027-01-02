@@ -876,7 +876,14 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
   <ul>
     <li>
       a file that changed, is new or is gone, with the pattern in{" "}
-      <code>inputs</code> that matches it;
+      <code>inputs</code> that matches it. <q>Does not count any more</q> means
+      that the file is still there, but an ignore file or a change of{" "}
+      <code>inputs</code> leaves it out;
+    </li>
+    <li>
+      a file outside of the folder of the task, such as a library that{" "}
+      <code>package.json</code> or <code>Cargo.toml</code> leads to, with the
+      manifest that names it;
     </li>
     <li>
       a setting in <code>rasp.toml</code>, such as <code>tasks.build.run</code>.
@@ -909,12 +916,28 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     <code>cache = false</code>, gets no line, only an entry in the JSON.
   </p>
   <p>
+    The JSON lists the first 50 reasons of a task. When there are more, a last
+    entry of the kind <code>more</code> has the number of the others under{" "}
+    <code>count</code>.
+  </p>
+  <p>
     To compare, rasp keeps one small file per task in{" "}
-    <code>.rasp/cache/last-runs</code> with a short digest of each input of its
-    last run. Digests of the settings in the last 20 versions of{" "}
-    <code>rasp.toml</code> are in <code>.rasp/cache/last-settings</code>. Above
-    3,000 files rasp keeps one digest per folder, and then names the folder.
-    These files only explain. Whether a task is cached depends on the key alone.
+    <code>.rasp/cache/last-runs</code>, and every list of files once in{" "}
+    <code>.rasp/cache/last-lists</code>, however many tasks read it. They hold
+    the names of files, variables, settings and programs, and for each a short
+    digest made with a random key. The key is not in the cache: rasp writes it
+    to <code>~/.local/state/rasp/last-runs.key</code> (or below{" "}
+    <code>XDG_STATE_HOME</code>, on Windows below <code>%LOCALAPPDATA%</code>),
+    so nobody can find a password by trying words on a cache that CI uploaded.
+    Above 3,000 files in one list rasp keeps one digest per folder, and then
+    names the folder.
+  </p>
+  <p>
+    On a machine with another key, such as a fresh CI runner that restored the
+    cache, rasp still names files that are new or gone, and tasks and programs
+    that count now or no more. It cannot tell which content changed, and says so
+    once. These files only explain. Whether a task is cached depends on the key
+    of the task alone.
   </p>
 
   <h3 id="programs-in-the-key">Programs in the key</h3>

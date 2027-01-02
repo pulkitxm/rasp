@@ -35,7 +35,7 @@ pub(crate) const LOCK: &str = "ci.lock";
 const SALT: &str = "salt";
 const NAMED: &str = concat!("names-", env!("CARGO_PKG_VERSION"));
 
-fn new_salt() -> String {
+pub(super) fn new_salt() -> String {
     let words = [(); 4].map(|()| crate::child::random().to_le_bytes());
     hex(words.as_flattened())
 }
@@ -729,7 +729,7 @@ fn digest_keeping(path: &Path, keeps: bool) -> std::io::Result<(String, Option<K
 pub(crate) struct Content {
     pub(super) hash: String,
     pub(super) files: Vec<String>,
-    pub(super) digests: Vec<Option<u32>>,
+    pub(super) digests: Vec<Option<u128>>,
     pub(super) looks: Vec<Look>,
     pub(super) folders: Vec<(String, Mark)>,
     pub(super) choosers: Vec<(PathBuf, Look)>,
@@ -859,7 +859,17 @@ pub(crate) fn hash_files(files: &[(String, PathBuf)]) -> Result<String> {
     hash_keeping(files, false).map(|(hash, ..)| hash)
 }
 
-type Digested = (String, Vec<Option<u32>>, Vec<Option<Kept>>);
+pub(super) fn content_of(files: &[(String, PathBuf)]) -> Result<Content> {
+    let (hash, digests, _) = hash_keeping(files, false)?;
+    Ok(Content {
+        hash,
+        files: files.iter().map(|(name, _)| name.clone()).collect(),
+        digests,
+        ..Content::default()
+    })
+}
+
+type Digested = (String, Vec<Option<u128>>, Vec<Option<Kept>>);
 
 fn hash_keeping(files: &[(String, PathBuf)], keeps: bool) -> Result<Digested> {
     let digested = |(_, path): &(String, PathBuf)| match digest_keeping(path, keeps) {
@@ -952,11 +962,11 @@ pub(super) fn note_variables(node: &Node, notes: &mut Notes) {
     }
     for name in &node.spec.pass_env {
         if let Some(value) = std::env::var_os(name) {
-            notes.variable(Part::PassedVariables, name, value.as_encoded_bytes());
+            notes.add(Part::PassedVariables, name, value.as_encoded_bytes());
         }
     }
     for (name, value) in for_compilers() {
-        notes.variable(Part::CompilerVariables, name, value.as_bytes());
+        notes.add(Part::CompilerVariables, name, value.as_bytes());
     }
 }
 

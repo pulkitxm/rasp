@@ -485,7 +485,7 @@ fn add_variables(
                 all.push(b'=');
                 all.extend(value);
             }
-            notes.variable(Part::Variables, name, if counts { value } else { b"" });
+            notes.add(Part::Variables, name, if counts { value } else { b"" });
             all.push(0);
         }
     }
@@ -600,16 +600,14 @@ pub(super) fn fingerprint(
     }
     if tools.contains_key(programs::BROWSERS) {
         for file in browsers::packages_above(&node.dir, &loaded.root) {
-            notes.file_at(Part::Around, &file, || {
-                crate::engine::relative(&loaded.root, &file)
-            });
+            notes.file_at(Part::Around, &file, || super::place_of(&loaded.root, &file));
             programs::add_file(&loaded.around, &mut all, &file);
         }
         let set = node.spec.env.iter();
         for browser in set.filter_map(|(name, value)| browsers::chosen_by(name, value)) {
             let mut started = Started::default();
             started.add(&loaded.around, &browser);
-            notes.program(&browser.to_string_lossy(), &started.seen);
+            notes.program(&super::shown(&loaded.root, &browser), &started.seen);
             all.extend(started.seen);
         }
     }

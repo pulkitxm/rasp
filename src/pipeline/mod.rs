@@ -41,7 +41,7 @@ use self::exec::Finished;
 use self::graph::Node;
 pub(crate) use self::graph::{Graph, validate};
 use self::kept::{Hashes, Steps};
-use self::notes::{End, LastRun, Notes, Part, Want};
+use self::notes::{End, Notes, Part, Source, Store, Texts, Want};
 use self::scene::{Look, Scene, Witness};
 use self::secrets::Secrets;
 pub(crate) use self::serve::Servers;
@@ -163,7 +163,8 @@ pub(crate) struct Loaded {
     pub(crate) config: crate::config::Config,
     config_text: String,
     configs: Vec<(PathBuf, Look)>,
-    settings: OnceLock<notes::Digests>,
+    texts: Arc<Texts>,
+    store: Store,
     around: around::Around,
     far: far::Known,
     is_strict: bool,
@@ -177,45 +178,35 @@ impl Loaded {
         self.is_strict = std::env::var_os(crate::strict::VARIABLE).is_none();
     }
 
-    fn settings(&self) -> &notes::Digests {
-        self.settings.get_or_init(|| {
-            let mut found = notes::Digests::new();
-            let texts = texts_of(&self.configs);
-            if joined(&texts) == self.config_text {
-                for (path, text) in &texts {
-                    let name = crate::engine::relative(&self.root, path);
-                    notes::add_settings(&mut found, name, text);
-                }
-            }
-            found
-        })
-    }
-
-    fn file_of_the_task(&self, task: &str) -> Option<String> {
+    fn file_of_the_task(&self, task: &str) -> Option<&str> {
         let title = format!("\n[tasks.{task}]");
-        let mut files = self.configs.iter().filter(|(path, _)| path.is_file());
-        if let (Some((file, _)), None) = (files.next(), files.next())
-            && (self.config_text.starts_with(title.trim_start())
-                || self.config_text.contains(&title))
+        let has_title =
+            |text: &str| text.starts_with(title.trim_start()) || text.contains(title.as_str());
+        let mut files = self.texts.iter();
+        if let Some((file, text)) = files.next()
+            && (has_title(text) || files.next().is_none())
         {
-            return Some(crate::engine::relative(&self.root, file));
+            return Some(file);
         }
-        notes::file_of_the_task(self.settings(), task).map(str::to_owned)
-    }
-
-    fn id_of_settings(&self) -> String {
-        notes::id_of_settings(&self.config_text)
+        let inside = notes::inside_the_task(task);
+        let holds = |(name, text): &&(String, String)| {
+            let mut found = BTreeMap::new();
+            notes::add_settings(&mut found, name.clone(), text);
+            found.keys().any(|setting| setting.contains(&inside))
+        };
+        let file = self.texts.iter().find(holds);
+        file.map(|(name, _)| name.as_str())
     }
 }
 
-fn texts_of(configs: &[(PathBuf, Look)]) -> Vec<(&Path, String)> {
+fn texts_of(root: &Path, configs: &[(PathBuf, Look)]) -> Texts {
     let texts = configs
         .iter()
-        .filter_map(|(path, _)| Some((path.as_path(), rasp_write::own_text(path)?)));
+        .filter_map(|(path, _)| Some((place_of(root, path), rasp_write::own_text(path)?)));
     texts.collect()
 }
 
-fn joined(texts: &[(&Path, String)]) -> String {
+fn joined(texts: &Texts) -> String {
     let texts: Vec<&str> = texts.iter().map(|(_, text)| text.as_str()).collect();
     texts.join("\n")
 }
@@ -237,15 +228,17 @@ pub(crate) fn load(config: Option<&Path>) -> Result<Loaded> {
         .flat_map(|dir| crate::config::FILE_NAMES.map(|name| dir.join(name)))
         .chain(config.map(|path| cwd.join(path)));
     let configs = scene::looks(names);
-    let config_text = joined(&texts_of(&configs));
+    let texts = Arc::new(texts_of(&root, &configs));
+    let config_text = joined(&texts);
     Ok(Loaded {
         around: around::Around::new(&root),
         far: far::Known::new(&root),
-        root,
         config: loaded.config,
         config_text,
         configs,
-        settings: OnceLock::new(),
+        store: Store::new(&Cache::new(&root)),
+        texts,
+        root,
         is_strict: false,
         secrets: OnceLock::new(),
         env_root: None,
@@ -455,6 +448,7 @@ struct Beyond {
     of_the_workspace: usize,
     far: Option<String>,
     files: BTreeSet<PathBuf>,
+    direct: Vec<Arc<Direct>>,
     doubt: Option<String>,
 }
 
@@ -470,7 +464,7 @@ fn steps_from(
     });
     let chosen = Hashed::chosen_elsewhere(node).unwrap_or_default();
     let named = place_of(&loaded.root, &wanted.dir);
-    hashes.steps(named, &direct, |place| {
+    hashes.steps(named, direct, |place| {
         Hashed::of_a_place(node, &chosen, place)
     })
 }
@@ -533,6 +527,7 @@ impl Beyond {
                         wanted.push(*place);
                     }
                 }
+                found.direct.push(Arc::clone(&steps.direct));
             }
             left.clear();
             for read in hashes.read_at(&wanted, keeps)? {
@@ -560,14 +555,31 @@ impl Beyond {
         Ok(found)
     }
 
-    fn hash_of_files(&self, root: &Path) -> Result<Option<String>> {
+    fn content_of_files(&self, root: &Path) -> Result<Option<Arc<Content>>> {
         let root = dunce::simplified(root);
         let named = |path: &PathBuf| (crate::workspaces::seen_from(root, path), path.clone());
         let mut files: Vec<(String, PathBuf)> = self.files.iter().map(named).collect();
         files.sort();
         (!files.is_empty())
-            .then(|| cache::hash_files(&files))
+            .then(|| cache::content_of(&files).map(Arc::new))
             .transpose()
+    }
+
+    fn note(&self, root: &Path, files: Option<&Arc<Content>>, notes: &mut Notes) {
+        for (at, (wanted, content)) in self.read.iter().enumerate() {
+            let part = if at < self.of_the_workspace {
+                Part::Upstream
+            } else {
+                Part::Far
+            };
+            notes.content(part, place_of(root, &wanted.dir), content);
+        }
+        if let Some(files) = files {
+            notes.content(Part::Named, ".".to_owned(), files);
+        }
+        for (path, manifest) in self.direct.iter().flat_map(|direct| &direct.named_by) {
+            notes.named_by(place_of(root, path), place_of(root, manifest));
+        }
     }
 }
 
@@ -614,7 +626,7 @@ struct Keyring<'a> {
     base: Option<&'a String>,
 }
 
-fn shared_by_packages(node: &Node, hashes: &mut Hashes) -> Result<Option<String>> {
+fn shared_by_packages(node: &Node, hashes: &mut Hashes) -> Result<Option<Arc<Content>>> {
     let Some(root) = node.workspace.as_deref() else {
         return Ok(None);
     };
@@ -625,15 +637,11 @@ fn shared_by_packages(node: &Node, hashes: &mut Hashes) -> Result<Option<String>
         takes_ignored: false,
     };
     if let Some(known) = hashes.fresh(&shared) {
-        return Ok(Some(known.hash.clone()));
+        return Ok(Some(Arc::clone(known)));
     }
-    let content = Content {
-        hash: cache::hash_files(&global_files(node))?,
-        ..Content::default()
-    };
-    let hash = content.hash.clone();
-    hashes.insert(shared, Arc::new(content));
-    Ok(Some(hash))
+    let content = Arc::new(cache::content_of(&global_files(node))?);
+    hashes.insert(shared, Arc::clone(&content));
+    Ok(Some(content))
 }
 
 fn around_step(
@@ -652,13 +660,17 @@ fn around_step(
     }
     if let Some(project) = Hashed::project(node, loaded, files) {
         let content = hashes.of(project, false)?;
-        notes.content(Part::Project, "", &content);
+        notes.content(Part::Project, ".".to_owned(), &content);
         parts.push(content.hash.clone());
     }
     Ok(parts)
 }
 
-fn compared(node: &Node, loaded: &Loaded, content: &Content) -> Result<Vec<String>> {
+fn compared(
+    node: &Node,
+    loaded: &Loaded,
+    content: &Content,
+) -> Result<Vec<crate::tools::proto_breaking::Compared>> {
     if step_of(node) != Some(Step::Lint) {
         return Ok(Vec::new());
     }
@@ -740,9 +752,10 @@ fn node_key(
     if let Some(why) = beyond.doubt {
         return Err(std::io::Error::other(why).into());
     }
-    let named_files = beyond.hash_of_files(&ring.loaded.root)?;
+    let named_files = beyond.content_of_files(&ring.loaded.root)?;
+    let shared = shared_by_packages(node, hashes)?;
     let near = beyond.of_the_workspace;
-    let upstream = beyond.read;
+    let upstream = &beyond.read;
     let signs = reads_sql(node)
         .then(|| crate::tools::signs_of_sql_dialects(&node.dir, &content.files))
         .flatten();
@@ -750,18 +763,31 @@ fn node_key(
         .map(|step| around_step(node, step, ring.loaded, &content.files, hashes, notes))
         .transpose()?;
     let compared = compared(node, ring.loaded, &content)?;
-    let machine = of_the_machine(ring.cache, ring.loaded, node, &content, &upstream, notes);
+    let machine = of_the_machine(ring.cache, ring.loaded, node, &content, upstream, notes);
     if notes.are_wanted() {
-        note(ring, node, &dep_keys, &content, &upstream, notes);
-        if let Some(text) = &signs {
-            notes.text(Part::Compared, "the choice of the SQL dialect", text);
+        let root = &ring.loaded.root;
+        note(ring, node, &dep_keys, notes);
+        notes.content(Part::Inputs, place_of(root, &node.dir), &content);
+        beyond.note(root, named_files.as_ref(), notes);
+        if let Some(shared) = &shared
+            && let Some(top) = &node.workspace
+        {
+            notes.content(Part::Workspace, place_of(root, top), shared);
         }
-        for text in &compared {
-            notes.text(
-                Part::Compared,
-                "the state that `buf breaking` compares with",
-                text,
-            );
+        if let Some(text) = &signs {
+            let name = "the choice of the SQL dialect";
+            notes.add(Part::Compared, name, text.as_bytes());
+        }
+        for one in &compared {
+            let base = place_of(root, &one.base);
+            let against = place_of_a_text(root, &one.against);
+            let compared = if base == "." || one.against != against {
+                String::new()
+            } else {
+                format!(" {base}")
+            };
+            let name = format!("`{against}`, which `buf breaking` compares{compared} with,");
+            notes.add(Part::Compared, &name, one.state.as_bytes());
         }
         if notes.are_all() {
             return Ok(None);
@@ -773,59 +799,52 @@ fn node_key(
         inputs: content.hash.clone(),
         config: ring.loaded.config_text.clone(),
         extra: std::iter::once(relative_dir(&ring.loaded.root, &node.dir))
-            .chain(shared_by_packages(node, hashes)?)
+            .chain(shared.map(|shared| shared.hash.clone()))
             .chain(upstream.iter().take(near).flat_map(|(wanted, content)| {
                 let dir = place_of(&ring.loaded.root, &wanted.dir);
                 [dir, content.hash.clone()]
             }))
             .chain(beyond.far)
-            .chain(named_files)
+            .chain(named_files.map(|files| files.hash.clone()))
             .chain(ring.base.filter(|_| node.follows_affected()).cloned())
             .chain(ring.loaded.is_strict.then(|| "strict".to_owned()))
             .chain(fingerprint)
             .chain(signs)
             .chain(around.into_iter().flatten())
-            .chain(compared)
+            .chain(compared.into_iter().map(|one| one.state))
             .chain(machine)
             .collect(),
     })?))
 }
 
-fn note(
-    ring: Keyring<'_>,
-    node: &Node,
-    dep_keys: &[String],
-    content: &Content,
-    upstream: &[Read],
-    notes: &mut Notes,
-) {
-    let root = &ring.loaded.root;
+const BASE: &str = "the commit of `--affected`";
+const STRICT: &str = "`--strict`";
+
+fn note(ring: Keyring<'_>, node: &Node, dep_keys: &[String], notes: &mut Notes) {
+    let loaded = ring.loaded;
     notes.task(&node.spec);
-    notes.text(Part::Task, "folder", &relative_dir(root, &node.dir));
-    notes.content(Part::Inputs, "", content);
-    for (wanted, content) in upstream {
-        notes.content(Part::Upstream, &place_of(root, &wanted.dir), content);
-    }
-    notes.files(Part::Workspace, &global_files(node));
+    let folder = relative_dir(&loaded.root, &node.dir);
+    notes.add(Part::Task, "folder", folder.as_bytes());
+    let source = Source::Settings(Arc::clone(&loaded.texts));
+    let hash = format!("settings {}", loaded.config_text);
+    notes.list(Part::Settings, ".".to_owned(), &hash, source);
     cache::note_variables(node, notes);
-    if !ring.secrets.is_empty() {
-        let salt = ring.cache.salt();
-        for (name, value) in ring.secrets.of(node) {
-            notes.secret(name, value, &salt);
-        }
+    for (name, value) in ring.secrets.of(node) {
+        notes.without(Part::Variables, name);
+        notes.add(Part::Secrets, name, value.as_bytes());
     }
     if let Some(base) = ring.base.filter(|_| node.follows_affected()) {
-        notes.text(Part::Compared, "the commit of `--affected`", base);
+        notes.add(Part::Compared, BASE, base.as_bytes());
     }
-    if ring.loaded.is_strict {
-        notes.add(Part::Compared, "`--strict`", 0);
+    if loaded.is_strict {
+        notes.add(Part::Compared, STRICT, b"");
     }
     let deps = node
         .deps
         .iter()
         .filter_map(|dep| ring.graph.nodes.get(*dep));
     for (dep, key) in deps.zip(dep_keys) {
-        notes.text(Part::Dependencies, &dep.id, key);
+        notes.add(Part::Dependencies, &dep.id, key.as_bytes());
     }
 }
 
@@ -894,6 +913,7 @@ fn compute_keys(ring: Keyring<'_>) -> Result<Computed> {
 
 fn whys(ring: Keyring<'_>, statuses: &[&str], keys: &mut Computed) -> Result<Vec<Vec<Reason>>> {
     let planned = ring.graph.nodes.iter().zip(statuses);
+    let mut is_said = false;
     planned
         .enumerate()
         .map(|(index, (node, status))| {
@@ -902,23 +922,23 @@ fn whys(ring: Keyring<'_>, statuses: &[&str], keys: &mut Computed) -> Result<Vec
             }
             let mut notes = Notes::none();
             let key = keys.keys.get(index).cloned().flatten();
-            let last = key.as_ref().and_then(|_| LastRun::load(ring.cache, node));
+            let last = key.as_ref().and_then(|_| ring.loaded.store.load(node));
             if last.is_some() {
-                notes = Notes::new(Want::Notes);
+                notes = ring.loaded.store.notes_to_compare(Want::Notes);
                 let again = node_key(ring, index, &keys.keys, &mut keys.hashes, &mut notes);
                 drop(without_unreadable(again)?);
             }
-            let mut question = Question {
+            let question = Question {
                 ring,
-                index,
                 node,
                 keys: &keys.keys,
-                hashes: &mut keys.hashes,
                 unread: keys.unread.get(&index).map(String::as_str),
                 is_told: false,
                 last,
             };
-            Ok(question.answer(key.as_deref(), &notes))
+            let mut reasons = question.answer(key.as_deref(), &notes);
+            why::say_once(&mut reasons, &mut is_said);
+            Ok(reasons)
         })
         .collect()
 }
@@ -930,6 +950,26 @@ fn place_of(root: &Path, dir: &Path) -> String {
     } else {
         crate::workspaces::seen_from(root, dir)
     }
+}
+
+fn place_of_a_text(root: &Path, text: &str) -> String {
+    if Path::new(text).is_absolute() {
+        place_of(root, Path::new(text))
+    } else {
+        text.to_owned()
+    }
+}
+
+fn shown(root: &Path, path: &Path) -> String {
+    let is_below = |top: &Path| dunce::simplified(path).starts_with(dunce::simplified(top));
+    if path.is_relative() || is_below(root) {
+        return place_of_a_text(root, &path.to_string_lossy());
+    }
+    let home = std::env::home_dir().filter(|home| is_below(home));
+    home.map_or_else(
+        || programs::name_of(path),
+        |home| format!("~/{}", place_of(&home, path)),
+    )
 }
 
 fn relative_dir(root: &Path, dir: &Path) -> String {
@@ -1294,6 +1334,7 @@ struct Scheduler<'a> {
     made: BTreeMap<usize, Vec<PathBuf>>,
     notes: BTreeMap<usize, Notes>,
     whys: BTreeMap<usize, Vec<Reason>>,
+    says_elsewhere: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1418,7 +1459,7 @@ impl Scheduler<'_> {
     }
 
     fn noted_key(&mut self, index: usize) -> Result<Option<String>> {
-        let mut notes = Notes::new(Want::Both);
+        let mut notes = self.loaded.store.notes_to_keep(Want::Both);
         let key = self.key_with(index, self.base.clone().as_ref(), &mut notes)?;
         drop(self.notes.insert(index, notes));
         Ok(key)
@@ -1431,7 +1472,7 @@ impl Scheduler<'_> {
         if self.force {
             return Reason::option("--force");
         }
-        let mut question = Question {
+        let question = Question {
             ring: Keyring {
                 graph: self.graph,
                 loaded: self.loaded,
@@ -1439,28 +1480,23 @@ impl Scheduler<'_> {
                 cache: &self.cache,
                 base: self.base.as_ref(),
             },
-            index,
             node,
             keys: &self.keys,
-            hashes: &mut self.hashes,
             unread: self.unread.get(&index).map(String::as_str),
             is_told: true,
-            last: LastRun::load(&self.cache, node),
+            last: self.loaded.store.load(node),
         };
         let key = self.keys.get(index).and_then(Option::as_deref);
         let nothing = Notes::none();
-        question.answer(key, self.notes.get(&index).unwrap_or(&nothing))
+        let mut reasons = question.answer(key, self.notes.get(&index).unwrap_or(&nothing));
+        why::say_once(&mut reasons, &mut self.says_elsewhere);
+        reasons
     }
 
-    fn keep_last_run(&mut self, index: usize, node: &Node, key: Option<String>, end: End) {
+    fn keep_last_run(&mut self, index: usize, node: &Node, key: Option<&str>, end: End) {
         if let Some((key, notes)) = key.zip(self.notes.remove(&index)) {
-            let id = self.loaded.id_of_settings();
-            drop(notes::keep_settings(
-                &self.cache,
-                &id,
-                self.loaded.settings(),
-            ));
-            drop(LastRun::new(key, id, &notes, end).keep(&self.cache, node));
+            let folder = relative_dir(&self.loaded.root, &node.dir);
+            self.loaded.store.keep(node, folder, key, end, &notes);
         }
     }
 
@@ -1948,7 +1984,7 @@ impl Scheduler<'_> {
             }
             self.stopped |= self.graph.fail_fast;
         }
-        self.keep_last_run(message.index, node, before, end);
+        self.keep_last_run(message.index, node, before.as_deref(), end);
         let outcome = Outcome {
             id: node.id.clone(),
             command: node.spec.command_label(),
@@ -2158,10 +2194,10 @@ fn say_title(out: &mut dyn std::io::Write, title: &str, graph: &Graph, style: St
     Ok(())
 }
 
-fn are_all_new(graph: &Graph, cache: &Cache) -> bool {
+fn are_all_new(graph: &Graph, store: &Store) -> bool {
     let nodes = || graph.nodes.iter();
     nodes().filter(|node| inputs_for(node).is_some()).count() > 1
-        && !nodes().any(|node| LastRun::is_there(cache, node))
+        && !nodes().any(|node| store.has(node))
 }
 
 pub(crate) fn execute(
@@ -2199,7 +2235,7 @@ pub(crate) fn execute(
         servers: &servers,
         says: None,
     };
-    let are_all_new = !options.no_cache && !options.force && are_all_new(graph, &cache);
+    let are_all_new = !options.no_cache && !options.force && are_all_new(graph, &loaded.store);
     let mut scheduler = Scheduler {
         graph,
         loaded,
@@ -2230,6 +2266,7 @@ pub(crate) fn execute(
         made: BTreeMap::new(),
         notes: BTreeMap::new(),
         whys: BTreeMap::new(),
+        says_elsewhere: false,
     };
     let mut out = stdout();
     say_title(&mut out, title, graph, style)?;

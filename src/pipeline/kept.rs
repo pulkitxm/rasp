@@ -148,6 +148,7 @@ pub(super) struct Steps {
     pub(super) files: Vec<usize>,
     pub(super) next: Vec<(usize, usize)>,
     pub(super) doubt: Option<String>,
+    pub(super) direct: Arc<Direct>,
 }
 
 #[derive(Debug, Default)]
@@ -363,7 +364,7 @@ impl Hashes {
     pub(super) fn steps(
         &mut self,
         named: String,
-        direct: &Direct,
+        direct: Arc<Direct>,
         chosen: impl Fn(&Place) -> Hashed,
     ) -> Arc<Steps> {
         let files = direct.files.iter().map(|path| self.paths.number(path));
@@ -377,6 +378,7 @@ impl Hashes {
             files,
             next: next.collect(),
             doubt: direct.doubt.clone(),
+            direct,
         })
     }
 

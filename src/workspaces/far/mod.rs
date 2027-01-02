@@ -219,6 +219,7 @@ impl Place {
 pub(crate) struct Direct {
     pub(crate) places: BTreeSet<Place>,
     pub(crate) files: BTreeSet<PathBuf>,
+    pub(crate) named_by: BTreeMap<PathBuf, PathBuf>,
     pub(crate) doubt: Option<String>,
 }
 
@@ -908,6 +909,7 @@ impl Reader<'_> {
             return;
         }
         _ = self.found.files.insert(path.to_path_buf());
+        self.is_named_by(path, manifest);
         let of_the_manifest = || {
             manifests::format_of(&manifest.to_string_lossy())
                 .filter(|format| format.names_its_own_kind())
@@ -950,10 +952,16 @@ impl Reader<'_> {
             }
             others.push(without(own));
         }
+        self.is_named_by(path, manifest);
         _ = self
             .found
             .places
             .insert(Place::new(path.to_path_buf(), others, way == Way::Seen));
+    }
+
+    fn is_named_by(&mut self, path: &Path, manifest: &Path) {
+        let names = self.found.named_by.entry(path.to_path_buf());
+        _ = names.or_insert_with(|| manifest.to_path_buf());
     }
 
     fn upstream(&mut self, upstream: &Upstream) {

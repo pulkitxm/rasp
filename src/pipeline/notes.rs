@@ -1,7 +1,11 @@
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::{Component, Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::{SystemTime, UNIX_EPOCH};
 
+use etcetera::BaseStrategy as _;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest as _, Sha256};
 use twox_hash::XxHash3_64;
 
 use super::cache::{Cache, Content};
@@ -9,8 +13,8 @@ use super::config::Task;
 use super::graph::Node;
 
 const FOLDER: &str = "last-runs";
-const SETTINGS: &str = "last-settings";
-const MOST_SETTINGS: usize = 20;
+const LISTS: &str = "last-lists";
+const KEY: &str = "last-runs.key";
 const MOST: usize = 3000;
 pub(super) const INSIDE: char = '\t';
 
@@ -21,6 +25,8 @@ pub(super) enum Part {
     Task,
     Inputs,
     Upstream,
+    Far,
+    Named,
     Workspace,
     Around,
     Project,
@@ -41,20 +47,33 @@ impl Part {
             _ => '/',
         }
     }
+
+    pub(super) const fn is_of_files(self) -> bool {
+        matches!(
+            self,
+            Self::Inputs
+                | Self::Upstream
+                | Self::Far
+                | Self::Named
+                | Self::Workspace
+                | Self::Around
+                | Self::Project
+                | Self::Names
+        )
+    }
 }
 
-pub(super) type Digests = BTreeMap<String, u32>;
+pub(super) type Digests = BTreeMap<String, u64>;
 
-pub(super) fn digest_of(bytes: &[u8]) -> u32 {
-    let [first, second, third, fourth, ..] = XxHash3_64::oneshot(bytes).to_le_bytes();
-    u32::from_le_bytes([first, second, third, fourth])
+fn mixed(bytes: &[u8]) -> u64 {
+    XxHash3_64::oneshot(bytes)
 }
 
-pub(super) fn digest_of_a_file(digest: &str) -> u32 {
+pub(super) fn digest_of_a_file(digest: &str) -> u128 {
     let start = digest
-        .get(..8)
-        .and_then(|start| u32::from_str_radix(start, 16).ok());
-    let start = start.unwrap_or_else(|| digest_of(digest.as_bytes()));
+        .get(..32)
+        .and_then(|start| u128::from_str_radix(start, 16).ok());
+    let start = start.unwrap_or_else(|| u128::from(mixed(digest.as_bytes())));
     if digest.ends_with("+x") {
         !start
     } else {
@@ -62,35 +81,136 @@ pub(super) fn digest_of_a_file(digest: &str) -> u32 {
     }
 }
 
-const fn too_short_to_guess(digest: u32) -> u32 {
-    digest & 0xffff
+#[derive(Debug)]
+pub(super) struct Seal {
+    hasher: Sha256,
+    mark: String,
 }
 
-pub(super) fn add_settings(found: &mut Digests, name: String, text: &str) {
+fn place_of_the_key() -> Option<PathBuf> {
+    let base = etcetera::choose_base_strategy().ok()?;
+    let dir = base.state_dir().unwrap_or_else(|| base.cache_dir());
+    Some(dir.join("rasp").join(KEY))
+}
+
+impl Seal {
+    fn of(key: &str) -> Option<Self> {
+        let key = key.trim();
+        (key.len() >= 32).then(|| {
+            let hasher = Sha256::new_with_prefix(key);
+            let mut of_the_mark = hasher.clone();
+            of_the_mark.update("\0mark");
+            Self {
+                hasher,
+                mark: short(&of_the_mark.finalize()),
+            }
+        })
+    }
+
+    fn read(path: &Path) -> Option<Self> {
+        Self::of(&std::fs::read_to_string(path).ok()?)
+    }
+
+    fn make(path: &Path) -> Option<Self> {
+        use std::io::Write as _;
+        let dir = path.parent()?;
+        std::fs::create_dir_all(dir).ok()?;
+        let mut file = tempfile::NamedTempFile::new_in(dir).ok()?;
+        file.write_all(super::cache::new_salt().as_bytes()).ok()?;
+        if Self::read(path).is_none() && path.exists() {
+            drop(file.persist(path));
+        } else {
+            drop(file.persist_noclobber(path));
+        }
+        Self::read(path)
+    }
+
+    fn digest(&self, name: &str, bytes: &[u8]) -> u64 {
+        let mut hasher = self.hasher.clone();
+        for part in [name.as_bytes(), bytes] {
+            hasher.update(part.len().to_le_bytes());
+            hasher.update(part);
+        }
+        let [a, b, c, d, e, f, g, h, ..] = <[u8; 32]>::from(hasher.finalize());
+        u64::from_le_bytes([a, b, c, d, e, f, g, h])
+    }
+}
+
+#[derive(Debug, Clone)]
+pub(super) enum Source {
+    Content(Arc<Content>),
+    Read(Arc<Vec<(String, String)>>),
+    Names(Arc<Vec<String>>),
+    Settings(Arc<Texts>),
+}
+
+pub(super) type Texts = Vec<(String, String)>;
+
+impl Source {
+    fn digests(&self, seal: Option<&Seal>) -> Digests {
+        let sealed = |name: &str, bytes: &[u8]| seal.map_or(0, |seal| seal.digest(name, bytes));
+        match self {
+            Self::Content(content) => {
+                let digests = content.files.iter().zip(&content.digests);
+                digests
+                    .filter_map(|(name, digest)| {
+                        let digest = (*digest)?;
+                        Some((name.clone(), sealed(name, &digest.to_le_bytes())))
+                    })
+                    .collect()
+            }
+            Self::Read(read) => read
+                .iter()
+                .map(|(name, digest)| {
+                    let digest = digest_of_a_file(digest);
+                    (name.clone(), sealed(name, &digest.to_le_bytes()))
+                })
+                .collect(),
+            Self::Names(names) => names.iter().map(|name| (name.clone(), 0)).collect(),
+            Self::Settings(texts) => {
+                let mut found = BTreeMap::new();
+                for (name, text) in &**texts {
+                    add_settings(&mut found, name.clone(), text);
+                }
+                found
+                    .into_iter()
+                    .map(|(name, text)| {
+                        let digest = sealed(&name, text.as_bytes());
+                        (name, digest)
+                    })
+                    .collect()
+            }
+        }
+    }
+
+    const fn separator(&self) -> char {
+        match self {
+            Self::Settings(_) => INSIDE,
+            _ => '/',
+        }
+    }
+}
+
+pub(super) type Settings = BTreeMap<String, String>;
+
+pub(super) fn add_settings(found: &mut Settings, name: String, text: &str) {
     if let Ok(table) = text.parse::<toml::Table>() {
         for (setting, value) in &table {
             add_setting(found, format!("{name}{INSIDE}{setting}"), value);
         }
     }
-    _ = found.insert(name, digest_of(text.as_bytes()));
+    drop(found.insert(name, text.to_owned()));
 }
 
-fn add_setting(found: &mut Digests, name: String, value: &toml::Value) {
+fn add_setting(found: &mut Settings, name: String, value: &toml::Value) {
     match value {
         toml::Value::Table(table) if !table.is_empty() => {
             for (setting, value) in table {
                 add_setting(found, format!("{name}{INSIDE}{setting}"), value);
             }
         }
-        value => {
-            _ = found.insert(name, digest_of(value.to_string().as_bytes()));
-        }
+        value => drop(found.insert(name, value.to_string())),
     }
-}
-
-fn may_hold_secrets(name: &str) -> bool {
-    let last = name.rsplit('/').next().unwrap_or(name);
-    last.starts_with(".env")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,22 +220,36 @@ pub(super) enum Want {
     Both,
 }
 
+#[derive(Debug, Clone)]
+struct List {
+    hash: String,
+    source: Source,
+}
+
 #[derive(Debug)]
 pub(super) struct Notes {
     want: Want,
+    at: u64,
+    seal: Option<Arc<Seal>>,
     parts: BTreeMap<Part, Digests>,
+    lists: BTreeMap<(Part, String), List>,
+    namers: BTreeMap<String, String>,
 }
 
 impl Notes {
-    pub(super) const fn new(want: Want) -> Self {
+    const fn new(want: Want, at: u64, seal: Option<Arc<Seal>>) -> Self {
         Self {
             want,
+            at,
+            seal,
             parts: BTreeMap::new(),
+            lists: BTreeMap::new(),
+            namers: BTreeMap::new(),
         }
     }
 
     pub(super) const fn none() -> Self {
-        Self::new(Want::Key)
+        Self::new(Want::Key, 0, None)
     }
 
     pub(super) fn are_wanted(&self) -> bool {
@@ -126,85 +260,100 @@ impl Notes {
         self.want == Want::Notes
     }
 
-    pub(super) fn add(&mut self, part: Part, name: impl Into<String>, digest: u32) {
-        if self.are_wanted() {
-            let digests = self.parts.entry(part).or_default();
-            _ = digests.insert(name.into(), digest);
+    pub(super) fn add(&mut self, part: Part, name: &str, bytes: &[u8]) {
+        if !self.are_wanted() {
+            return;
         }
+        let digest = self
+            .seal
+            .as_ref()
+            .map_or(0, |seal| seal.digest(name, bytes));
+        let digests = self.parts.entry(part).or_default();
+        _ = digests
+            .entry(name.to_owned())
+            .and_modify(|known| {
+                if *known != digest {
+                    *known = known.rotate_left(1) ^ digest;
+                }
+            })
+            .or_insert(digest);
     }
 
-    pub(super) fn text(&mut self, part: Part, name: &str, text: &str) {
-        if self.are_wanted() {
-            self.add(part, name, digest_of(text.as_bytes()));
-        }
-    }
-
-    pub(super) fn variable(&mut self, part: Part, name: &str, value: &[u8]) {
-        if self.are_wanted() {
-            self.add(part, name, too_short_to_guess(digest_of(value)));
+    pub(super) fn without(&mut self, part: Part, name: &str) {
+        if let Some(digests) = self.parts.get_mut(&part) {
+            _ = digests.remove(name);
         }
     }
 
     pub(super) fn task(&mut self, task: &Task) {
         let spec = serde_json::to_value(task).unwrap_or_default();
         for (name, value) in spec.as_object().into_iter().flatten() {
-            self.text(Part::Task, name, &value.to_string());
+            self.add(Part::Task, name, value.to_string().as_bytes());
         }
     }
 
     pub(super) fn program(&mut self, name: &str, seen: &[u8]) {
-        if self.are_wanted() && !seen.is_empty() {
-            self.add(Part::Programs, name, digest_of(seen));
+        if !seen.is_empty() {
+            self.add(Part::Programs, name, seen);
         }
-    }
-
-    pub(super) fn secret(&mut self, name: &str, value: &str, salt: &str) {
-        if self.are_wanted() {
-            let salted = format!("{salt}\0{value}");
-            self.variable(Part::Secrets, name, salted.as_bytes());
-        }
-    }
-
-    pub(super) fn file(&mut self, part: Part, name: String, digest: u32) {
-        let digest = if may_hold_secrets(&name) {
-            too_short_to_guess(digest)
-        } else {
-            digest
-        };
-        self.add(part, name, digest);
     }
 
     pub(super) fn file_at(&mut self, part: Part, path: &Path, name: impl FnOnce() -> String) {
         if self.are_wanted()
             && let Ok(digest) = super::cache::digest(path)
         {
-            self.file(part, name(), digest_of_a_file(&digest));
+            self.add(part, &name(), digest.as_bytes());
         }
     }
 
-    pub(super) fn files(&mut self, part: Part, files: &[(String, PathBuf)]) {
+    pub(super) fn files(&mut self, part: Part, root: &Path, files: &[(String, PathBuf)]) {
         for (name, path) in files {
-            self.file_at(part, path, || name.clone());
+            self.file_at(part, path, || {
+                if name.starts_with("~/") {
+                    name.clone()
+                } else {
+                    super::place_of(root, path)
+                }
+            });
         }
     }
 
-    pub(super) fn content(&mut self, part: Part, folder: &str, content: &Content) {
-        if !self.are_wanted() {
-            return;
+    pub(super) fn list(&mut self, part: Part, folder: String, hash: &str, source: Source) {
+        if self.are_wanted() {
+            let hash = hash.to_owned();
+            drop(self.lists.insert((part, folder), List { hash, source }));
         }
-        for (name, digest) in content.files.iter().zip(&content.digests) {
-            if let Some(digest) = digest {
-                let name = match folder {
-                    "" | "." => name.clone(),
-                    _ => format!("{folder}/{name}"),
-                };
-                self.file(part, name, *digest);
-            }
+    }
+
+    pub(super) fn content(&mut self, part: Part, folder: String, content: &Arc<Content>) {
+        if !content.files.is_empty() {
+            let source = Source::Content(Arc::clone(content));
+            self.list(part, folder, &content.hash, source);
         }
+    }
+
+    pub(super) fn named_by(&mut self, name: String, manifest: String) {
+        if self.are_wanted() {
+            drop(self.namers.insert(name, manifest));
+        }
+    }
+
+    pub(super) fn namer_of(&self, name: &str) -> Option<&str> {
+        self.namers.get(name).map(String::as_str)
     }
 
     pub(super) fn of(&self, part: Part) -> Option<&Digests> {
         self.parts.get(&part)
+    }
+
+    pub(super) fn contents(&self) -> impl Iterator<Item = (&str, &Arc<Content>)> {
+        let lists = self.lists.iter();
+        lists.filter_map(|((part, folder), list)| match (part, &list.source) {
+            (Part::Inputs | Part::Upstream | Part::Far, Source::Content(content)) => {
+                Some((folder.as_str(), content))
+            }
+            _ => None,
+        })
     }
 }
 
@@ -228,7 +377,7 @@ fn in_folders(digests: &Digests, separator: char, depth: usize) -> Digests {
         let mut bytes = before.to_le_bytes().to_vec();
         bytes.extend(name.as_bytes());
         bytes.extend(digest.to_le_bytes());
-        _ = all.insert(start.to_owned(), digest_of(&bytes));
+        _ = all.insert(start.to_owned(), mixed(&bytes));
     }
     all
 }
@@ -258,25 +407,28 @@ struct Listed {
 }
 
 impl Listed {
-    fn new(part: Part, digests: &Digests) -> Self {
+    fn new(digests: &Digests, separator: char) -> Self {
         if digests.len() <= MOST {
             return Self {
                 depth: None,
                 digests: digests.clone(),
             };
         }
-        let depth = deepest_that_fits(digests, part.separator());
+        let depth = deepest_that_fits(digests, separator);
         Self {
             depth: Some(depth),
-            digests: in_folders(digests, part.separator(), depth),
+            digests: in_folders(digests, separator, depth),
         }
     }
 
-    fn differences(&self, part: Part, now: &Digests) -> Vec<Difference> {
-        let grouped = self
-            .depth
-            .map(|depth| in_folders(now, part.separator(), depth));
-        between(part, &self.digests, grouped.as_ref().unwrap_or(now))
+    fn changes(&self, now: &Digests, separator: char, sees: Sees) -> Vec<(String, Change)> {
+        let Some(depth) = self.depth else {
+            return between(&self.digests, now, sees);
+        };
+        if sees == Sees::Names {
+            return Vec::new();
+        }
+        between(&self.digests, &in_folders(now, separator, depth), sees)
     }
 }
 
@@ -292,10 +444,16 @@ pub(super) enum End {
 #[derive(Debug, Serialize, Deserialize)]
 pub(super) struct LastRun {
     pub(super) rasp: String,
+    id: String,
+    task: String,
+    folder: String,
+    #[serde(skip)]
     pub(super) key: String,
     pub(super) end: End,
-    settings: String,
-    parts: BTreeMap<Part, Listed>,
+    at: u64,
+    mark: String,
+    parts: BTreeMap<Part, Digests>,
+    lists: BTreeMap<Part, BTreeMap<String, String>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -303,288 +461,520 @@ pub(super) enum Change {
     Changed,
     New,
     Gone,
+    Counted,
+    LeftOut,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Sees {
+    Names,
+    Contents,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Difference {
     pub(super) part: Part,
+    pub(super) folder: String,
     pub(super) name: String,
     pub(super) change: Change,
 }
 
 fn short(bytes: &[u8]) -> String {
-    format!("{:016x}", XxHash3_64::oneshot(bytes))
+    format!("{:016x}", mixed(bytes))
 }
 
-fn file(cache: &Cache, node: &Node) -> PathBuf {
-    cache.dir.join(FOLDER).join(short(node.id.as_bytes()))
+fn now() -> u64 {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    since.map_or(0, |since| u64::try_from(since.as_millis()).unwrap_or(0))
+}
+
+fn between(before: &Digests, now: &Digests, sees: Sees) -> Vec<(String, Change)> {
+    let here = now
+        .iter()
+        .filter_map(|(name, digest)| match before.get(name) {
+            Some(known) if known == digest || sees == Sees::Names => None,
+            Some(_) => Some((name.clone(), Change::Changed)),
+            None => Some((name.clone(), Change::New)),
+        });
+    let gone = before.keys().filter(|name| !now.contains_key(*name));
+    let mut all: Vec<_> = here
+        .chain(gone.map(|name| (name.clone(), Change::Gone)))
+        .collect();
+    all.sort_by(|left, right| left.0.cmp(&right.0));
+    all
+}
+
+#[derive(Debug, Default)]
+struct Seen {
+    now: HashMap<String, Arc<Digests>>,
+    before: HashMap<String, Arc<Listed>>,
+    written: BTreeSet<String>,
+}
+
+#[derive(Debug)]
+pub(super) struct Store {
+    dir: PathBuf,
+    seal: OnceLock<Option<Arc<Seal>>>,
+    seen: Mutex<Seen>,
+    cannot_write: OnceLock<()>,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct Differences {
+    pub(super) found: Vec<Difference>,
+    pub(super) sees_only_names: bool,
+}
+
+impl Store {
+    pub(super) fn new(cache: &Cache) -> Self {
+        Self {
+            dir: cache.dir.clone(),
+            seal: OnceLock::new(),
+            seen: Mutex::default(),
+            cannot_write: OnceLock::new(),
+        }
+    }
+
+    #[cfg(test)]
+    fn sealed_with(cache: &Cache, key: &str) -> Self {
+        let store = Self::new(cache);
+        _ = store
+            .seal
+            .set(Seal::of(&key.repeat(32)).map(Arc::new))
+            .unwrap();
+        store
+    }
+
+    fn seal(&self, may_make: bool) -> Option<Arc<Seal>> {
+        let found = self.seal.get_or_init(|| {
+            let path = place_of_the_key()?;
+            let seal = Seal::read(&path).or_else(|| may_make.then(|| Seal::make(&path)).flatten());
+            seal.map(Arc::new)
+        });
+        found.clone()
+    }
+
+    pub(super) fn notes_to_compare(&self, want: Want) -> Notes {
+        Notes::new(want, now(), self.seal(false))
+    }
+
+    pub(super) fn notes_to_keep(&self, want: Want) -> Notes {
+        Notes::new(want, now(), self.seal(true))
+    }
+
+    fn seen<T>(&self, look: impl FnOnce(&mut Seen) -> T) -> T {
+        look(&mut self.seen.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    fn file(&self, id: &str) -> PathBuf {
+        self.dir.join(FOLDER).join(short(id.as_bytes()))
+    }
+
+    pub(super) fn has(&self, node: &Node) -> bool {
+        self.file(&node.id).is_file()
+    }
+
+    pub(super) fn load(&self, node: &Node) -> Option<LastRun> {
+        read_last(&self.file(&node.id)).filter(|last| last.id == node.id)
+    }
+
+    fn id_of(&self, list: &List, seal: Option<&Seal>) -> String {
+        seal.map_or_else(
+            || {
+                let digests = self.digests(list, None);
+                let names: Vec<&str> = digests.keys().map(String::as_str).collect();
+                short(names.join("\n").as_bytes())
+            },
+            |seal| format!("{:016x}", seal.digest("list", list.hash.as_bytes())),
+        )
+    }
+
+    fn digests(&self, list: &List, seal: Option<&Seal>) -> Arc<Digests> {
+        const MOST_LISTS: usize = 1000;
+        if let Some(known) = self.seen(|seen| seen.now.get(&list.hash).map(Arc::clone)) {
+            return known;
+        }
+        let found = Arc::new(list.source.digests(seal));
+        self.seen(|seen| {
+            if seen.now.len() > MOST_LISTS {
+                seen.now.clear();
+            }
+            drop(seen.now.insert(list.hash.clone(), Arc::clone(&found)));
+        });
+        found
+    }
+
+    fn before(&self, id: &str) -> Option<Arc<Listed>> {
+        if let Some(known) = self.seen(|seen| seen.before.get(id).cloned()) {
+            return Some(known);
+        }
+        let is_an_id = id.len() == 16 && id.bytes().all(|byte| byte.is_ascii_hexdigit());
+        let found = is_an_id
+            .then(|| crate::cache::read_shared(&self.dir.join(LISTS).join(id)).ok())
+            .flatten()
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .map(Arc::new);
+        if let Some(found) = &found {
+            let found = Arc::clone(found);
+            drop(self.seen(|seen| seen.before.insert(id.to_owned(), found)));
+        }
+        found
+    }
+
+    fn keep_list(&self, id: &str, list: &List, seal: Option<&Seal>) -> anyhow::Result<()> {
+        if self.seen(|seen| seen.written.contains(id)) {
+            return Ok(());
+        }
+        let dir = self.dir.join(LISTS);
+        let path = dir.join(id);
+        let is_kept = crate::cache::read_shared(&path)
+            .is_ok_and(|text| serde_json::from_str::<Listed>(&text).is_ok());
+        if !is_kept {
+            let listed = Listed::new(&self.digests(list, seal), list.source.separator());
+            std::fs::create_dir_all(&dir)?;
+            _ = crate::cache::write_shared(&dir, &path, &serde_json::to_vec(&listed)?)?;
+        }
+        _ = self.seen(|seen| seen.written.insert(id.to_owned()));
+        Ok(())
+    }
+
+    pub(super) fn keep(&self, node: &Node, folder: String, key: &str, end: End, notes: &Notes) {
+        if self.cannot_write.get().is_none()
+            && self.try_to_keep(node, folder, key, end, notes).is_err()
+        {
+            _ = self.cannot_write.set(());
+        }
+    }
+
+    fn try_to_keep(
+        &self,
+        node: &Node,
+        folder: String,
+        key: &str,
+        end: End,
+        notes: &Notes,
+    ) -> anyhow::Result<()> {
+        let seal = notes.seal.as_deref();
+        let mut last = LastRun {
+            rasp: env!("CARGO_PKG_VERSION").to_owned(),
+            id: node.id.clone(),
+            task: node.task.clone(),
+            folder,
+            key: key.to_owned(),
+            end,
+            at: notes.at,
+            mark: seal.map_or_default(|seal| seal.mark.clone()),
+            parts: notes.parts.clone(),
+            lists: BTreeMap::new(),
+        };
+        Cache {
+            dir: self.dir.clone(),
+        }
+        .prepare()?;
+        for ((part, folder), list) in &notes.lists {
+            let id = self.id_of(list, seal);
+            self.keep_list(&id, list, seal)?;
+            let lists = last.lists.entry(*part).or_default();
+            drop(lists.insert(folder.clone(), id));
+        }
+        let path = self.file(&node.id);
+        let dir = self.dir.join(FOLDER);
+        std::fs::create_dir_all(&dir)?;
+        let text = format!("{key}\n{}", serde_json::to_string(&last)?);
+        crate::cache::write_shared(&dir, &path, text.as_bytes()).map(drop)
+    }
+
+    pub(super) fn differences(&self, last: &LastRun, notes: &Notes) -> Differences {
+        let seal = notes.seal.as_deref();
+        let is_sealed_alike = seal.is_some_and(|seal| seal.mark == last.mark);
+        let sees = if is_sealed_alike {
+            Sees::Contents
+        } else {
+            Sees::Names
+        };
+        let mut all = Vec::new();
+        let none = Digests::new();
+        let parts: BTreeSet<&Part> = last.parts.keys().chain(notes.parts.keys()).collect();
+        for part in parts {
+            let before = last.parts.get(part).unwrap_or(&none);
+            let changes = between(before, notes.of(*part).unwrap_or(&none), sees);
+            all.extend(changes.into_iter().map(|(name, change)| Difference {
+                part: *part,
+                folder: String::new(),
+                name,
+                change,
+            }));
+        }
+        let before = last.lists.iter().flat_map(|(part, lists)| {
+            let lists = lists.iter();
+            lists.map(move |(folder, id)| ((*part, folder.as_str()), id.as_str()))
+        });
+        let before: BTreeMap<(Part, &str), &str> = before.collect();
+        let now = notes
+            .lists
+            .iter()
+            .map(|((part, folder), list)| ((*part, folder.as_str()), list));
+        let now: BTreeMap<(Part, &str), &List> = now.collect();
+        let places: BTreeSet<(Part, &str)> = before.keys().chain(now.keys()).copied().collect();
+        for place in places {
+            let (part, folder) = place;
+            let list = now.get(&place).copied();
+            let changes = self.changes(part, before.get(&place).copied(), list, seal, sees);
+            all.extend(changes.into_iter().map(|(name, change)| Difference {
+                part,
+                folder: folder.to_owned(),
+                name,
+                change,
+            }));
+        }
+        Differences {
+            found: all,
+            sees_only_names: !is_sealed_alike,
+        }
+    }
+
+    fn changes(
+        &self,
+        part: Part,
+        before: Option<&str>,
+        now: Option<&List>,
+        seal: Option<&Seal>,
+        sees: Sees,
+    ) -> Vec<(String, Change)> {
+        let is_whole = matches!(part, Part::Upstream | Part::Far);
+        let separator = part.separator();
+        match (before, now) {
+            (None, None) => Vec::new(),
+            (None, Some(_)) if is_whole => vec![(String::new(), Change::Counted)],
+            (Some(_), None) if is_whole => vec![(String::new(), Change::LeftOut)],
+            (None, Some(list)) => {
+                between(&Digests::new(), &self.digests(list, seal), Sees::Contents)
+            }
+            (Some(id), now) => {
+                let now = now.map(|list| (self.id_of(list, seal), list));
+                if now.as_ref().is_some_and(|(now, _)| now == id) {
+                    return Vec::new();
+                }
+                let digests = now.map_or_default(|(_, list)| self.digests(list, seal));
+                match self.before(id) {
+                    Some(listed) => listed.changes(&digests, separator, sees),
+                    None if sees == Sees::Contents => vec![(String::new(), Change::Changed)],
+                    None => Vec::new(),
+                }
+            }
+        }
+    }
+}
+
+fn read_last(path: &Path) -> Option<LastRun> {
+    let text = crate::cache::read_shared(path).ok()?;
+    let (key, text) = text.split_once('\n')?;
+    let mut last: LastRun = serde_json::from_str(text).ok()?;
+    key.clone_into(&mut last.key);
+    Some(last)
 }
 
 impl LastRun {
-    pub(super) fn is_there(cache: &Cache, node: &Node) -> bool {
-        file(cache, node).is_file()
-    }
-
-    pub(super) fn load(cache: &Cache, node: &Node) -> Option<Self> {
-        let text = crate::cache::read_shared(&file(cache, node)).ok()?;
-        serde_json::from_str(&text).ok()
-    }
-
-    pub(super) fn new(key: String, settings: String, notes: &Notes, end: End) -> Self {
-        Self {
-            rasp: env!("CARGO_PKG_VERSION").to_owned(),
-            key,
-            end,
-            settings,
-            parts: notes
-                .parts
-                .iter()
-                .map(|(part, digests)| (*part, Listed::new(*part, digests)))
-                .collect(),
-        }
-    }
-
-    pub(super) fn keep(&self, cache: &Cache, node: &Node) -> anyhow::Result<()> {
-        cache.prepare()?;
-        let path = file(cache, node);
-        let dir = path.parent().unwrap_or_else(|| Path::new("."));
-        std::fs::create_dir_all(dir)?;
-        crate::cache::write_shared(dir, &path, &serde_json::to_vec(self)?).map(drop)
-    }
-
-    pub(super) fn differences(&self, notes: &Notes) -> Vec<Difference> {
-        let none = Digests::new();
-        let mut parts: Vec<Part> = self.parts.keys().copied().collect();
-        parts.extend(notes.parts.keys());
-        parts.sort_unstable();
-        parts.dedup();
-        let of_one = |part: Part| {
-            let now = notes.of(part).unwrap_or(&none);
-            self.parts.get(&part).map_or_else(
-                || between(part, &none, now),
-                |listed| listed.differences(part, now),
-            )
+    pub(super) fn began_after(&self, path: &Path) -> bool {
+        let Ok(found) = std::fs::symlink_metadata(path) else {
+            return false;
         };
-        parts.into_iter().flat_map(of_one).collect()
+        changed_at(&found).is_some_and(|changed| changed < u128::from(self.at))
     }
+}
 
-    pub(super) fn differences_of_settings(
-        &self,
-        cache: &Cache,
-        id: &str,
-        now: impl FnOnce() -> Digests,
-    ) -> Vec<Difference> {
-        if self.settings == id {
-            return Vec::new();
+#[cfg(unix)]
+fn changed_at(found: &std::fs::Metadata) -> Option<u128> {
+    use std::os::unix::fs::MetadataExt as _;
+    let seconds = u128::try_from(found.ctime()).ok()?;
+    Some(seconds * 1000 + u128::try_from(found.ctime_nsec()).ok()? / 1_000_000)
+}
+
+#[cfg(not(unix))]
+fn changed_at(found: &std::fs::Metadata) -> Option<u128> {
+    let since = |time: SystemTime| Some(time.duration_since(UNIX_EPOCH).ok()?.as_millis());
+    since(found.created().ok()?).max(since(found.modified().ok()?))
+}
+
+pub(super) fn below(root: &Path, folder: &str, name: &str) -> PathBuf {
+    let mut path = root.to_path_buf();
+    for part in Path::new(folder).join(name).components() {
+        match part {
+            Component::ParentDir => _ = path.pop(),
+            Component::CurDir => {}
+            part => path.push(part),
         }
-        let path = cache.dir.join(SETTINGS).join(&self.settings);
-        let before = crate::cache::read_shared(&path).ok();
-        let before = before.and_then(|text| serde_json::from_str::<Listed>(&text).ok());
-        before.map_or_else(
-            || {
-                vec![Difference {
-                    part: Part::Settings,
-                    name: String::new(),
-                    change: Change::Changed,
-                }]
-            },
-            |before| before.differences(Part::Settings, &now()),
-        )
     }
+    path
 }
 
 pub(super) fn inside_the_task(task: &str) -> String {
     format!("{INSIDE}tasks{INSIDE}{task}{INSIDE}")
 }
 
-pub(super) fn file_of_the_task<'a>(settings: &'a Digests, task: &str) -> Option<&'a str> {
-    let inside = inside_the_task(task);
-    let file = |name: &'a String| name.split_once(&inside).map(|(file, _)| file);
-    settings.keys().find_map(file)
-}
-
-pub(super) fn id_of_settings(text: &str) -> String {
-    short(text.as_bytes())
-}
-
-pub(super) fn keep_settings(cache: &Cache, id: &str, settings: &Digests) -> anyhow::Result<()> {
-    let dir = cache.dir.join(SETTINGS);
-    let path = dir.join(id);
-    if settings.is_empty() || path.is_file() {
-        return Ok(());
-    }
-    cache.prepare()?;
-    std::fs::create_dir_all(&dir)?;
-    let listed = Listed::new(Part::Settings, settings);
-    _ = crate::cache::write_shared(&dir, &path, &serde_json::to_vec(&listed)?)?;
-    let mut kept: Vec<_> = std::fs::read_dir(&dir)?
-        .flatten()
-        .filter_map(|entry| Some((entry.metadata().ok()?.modified().ok()?, entry.path())))
-        .collect();
-    kept.sort_unstable();
-    let surplus = kept.len().saturating_sub(MOST_SETTINGS);
-    let old = kept.iter().take(surplus).map(|(_, old)| old);
-    for old in old.filter(|old| **old != path) {
-        drop(std::fs::remove_file(old));
-    }
-    Ok(())
-}
-
-fn between(part: Part, before: &Digests, now: &Digests) -> Vec<Difference> {
-    let found = |name: &String, change| Difference {
-        part,
-        name: name.clone(),
-        change,
-    };
-    let here = now
-        .iter()
-        .filter_map(|(name, digest)| match before.get(name) {
-            Some(known) if known == digest => None,
-            Some(_) => Some(found(name, Change::Changed)),
-            None => Some(found(name, Change::New)),
-        });
-    let gone = before.keys().filter(|name| !now.contains_key(*name));
-    let mut all: Vec<Difference> = here
-        .chain(gone.map(|name| found(name, Change::Gone)))
-        .collect();
-    all.sort_by(|left, right| left.name.cmp(&right.name));
-    all
-}
-
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+    use std::sync::Arc;
+
     use super::{
-        Cache, Change, Digests, End, LastRun, Listed, MOST, MOST_SETTINGS, Notes, Part, SETTINGS,
-        Want, add_settings, digest_of, digest_of_a_file, id_of_settings, keep_settings,
+        Cache, Change, Digests, End, FOLDER, INSIDE, LISTS, Listed, MOST, Node, Notes, Part, Seal,
+        Source, Store, Want, below, digest_of_a_file,
     };
 
-    fn many(count: usize) -> Digests {
-        let name = |at: usize| format!("src/part{}/file{at}.ts", at % 50);
-        (0..count)
-            .map(|at| (name(at), digest_of(&at.to_le_bytes())))
-            .collect()
+    fn many(count: usize) -> Vec<(String, String)> {
+        let name = |at: usize| format!("src/part{:02}/file{at:05}.ts", at % 50);
+        let mut all: Vec<_> = (0..count)
+            .map(|at| (name(at), format!("{at:064x}")))
+            .collect();
+        all.sort();
+        all
     }
 
-    fn notes(digests: &Digests) -> Notes {
-        let mut notes = Notes::new(Want::Both);
-        for (name, digest) in digests {
-            notes.file(Part::Inputs, name.clone(), *digest);
+    fn node(id: &str) -> Node {
+        Node {
+            id: id.to_owned(),
+            task: id.to_owned(),
+            package: None,
+            dir: "/nowhere".into(),
+            spec: toml::from_str("run = \"true\"").unwrap(),
+            deps: Vec::new(),
+            upstream: Arc::default(),
+            workspace: None,
         }
+    }
+
+    fn notes(store: &Store, files: &[(String, String)]) -> Notes {
+        let mut notes = store.notes_to_keep(Want::Both);
+        let hash = format!("{files:?}");
+        let source = Source::Read(Arc::new(files.to_vec()));
+        notes.list(Part::Inputs, ".".to_owned(), &hash, source);
         notes
     }
 
-    fn changes(before: &Digests, now: &Digests) -> Vec<(String, Change)> {
-        let last = LastRun::new(String::new(), String::new(), &notes(before), End::Kept);
-        let text = serde_json::to_string(&last).unwrap();
-        let last: LastRun = serde_json::from_str(&text).unwrap();
-        let found = last.differences(&notes(now)).into_iter();
-        found.map(|found| (found.name, found.change)).collect()
+    fn changes(
+        root: &Path,
+        before: &[(String, String)],
+        now: &[(String, String)],
+        key_of_now: &str,
+    ) -> Vec<(String, Change)> {
+        let cache = Cache::new(root);
+        let store = Store::sealed_with(&cache, "k");
+        let tea = node("tea");
+        store.keep(&tea, ".".to_owned(), "a", End::Kept, &notes(&store, before));
+        let store = Store::sealed_with(&cache, key_of_now);
+        let last = store.load(&tea).unwrap();
+        assert_eq!(last.key, "a");
+        let found = store.differences(&last, &notes(&store, now)).found;
+        found
+            .into_iter()
+            .map(|found| (found.name, found.change))
+            .collect()
     }
 
     #[test]
     fn every_file_of_a_small_list_is_named() {
+        let root = tempfile::tempdir().unwrap();
         let before = many(20);
-        assert_eq!(changes(&before, &before), []);
+        assert_eq!(changes(root.path(), &before, &before, "k"), []);
         let mut now = before.clone();
-        _ = now.remove("src/part3/file3.ts");
-        _ = now.insert("src/part4/file4.ts".to_owned(), 1);
-        _ = now.insert("src/part5/new.ts".to_owned(), 1);
+        now.retain(|(name, _)| !name.contains("file00003"));
+        for (name, digest) in &mut now {
+            if name.contains("file00004") {
+                *digest = "f".repeat(64);
+            }
+        }
+        now.push(("src/part05/new.ts".to_owned(), "1".repeat(64)));
+        let gone = ("src/part03/file00003.ts".to_owned(), Change::Gone);
+        let new = ("src/part05/new.ts".to_owned(), Change::New);
         assert_eq!(
-            changes(&before, &now),
+            changes(root.path(), &before, &now, "k"),
             [
-                ("src/part3/file3.ts".to_owned(), Change::Gone),
-                ("src/part4/file4.ts".to_owned(), Change::Changed),
-                ("src/part5/new.ts".to_owned(), Change::New),
+                gone.clone(),
+                ("src/part04/file00004.ts".to_owned(), Change::Changed),
+                new.clone(),
             ]
         );
+        let elsewhere = changes(root.path(), &before, &now, "other");
+        assert_eq!(elsewhere, [gone, new], "contents cannot be compared");
     }
 
     #[test]
     fn a_long_list_is_kept_by_folder_and_stays_small() {
+        let root = tempfile::tempdir().unwrap();
         let before = many(MOST * 3);
-        let listed = Listed::new(Part::Inputs, &before);
-        assert_eq!((listed.depth, listed.digests.len()), (Some(2), 50));
-        assert_eq!(changes(&before, &before), []);
+        assert_eq!(changes(root.path(), &before, &before, "k"), []);
         let mut now = before.clone();
-        _ = now.insert("src/part7/file7.ts".to_owned(), 1);
-        let folder = vec![("src/part7/".to_owned(), Change::Changed)];
-        assert_eq!(changes(&before, &now), folder);
+        now[0].1 = "f".repeat(64);
+        let folder = vec![("src/part00/".to_owned(), Change::Changed)];
+        assert_eq!(changes(root.path(), &before, &now, "k"), folder);
+        assert_eq!(changes(root.path(), &before, &now, "other"), []);
         let flat: Digests = (0..=MOST).map(|at| (format!("{at}.txt"), 1)).collect();
-        let listed = Listed::new(Part::Inputs, &flat);
+        let listed = Listed::new(&flat, '/');
         assert_eq!((listed.depth, listed.digests.len()), (Some(0), 1));
-        let mut now = flat.clone();
-        _ = now.remove("7.txt");
-        assert_eq!(changes(&flat, &now), [(String::new(), Change::Changed)]);
     }
 
     #[test]
     fn a_file_that_may_be_run_now_has_another_digest() {
-        let digest = "0123456789abcdef";
-        assert_eq!(digest_of_a_file(digest), 0x0123_4567);
+        let digest = "0123456789abcdef".repeat(4);
         assert_ne!(
-            digest_of_a_file(digest),
+            digest_of_a_file(&digest),
             digest_of_a_file(&format!("{digest}+x"))
         );
     }
 
     #[test]
-    fn what_may_be_a_secret_is_kept_too_short_to_be_guessed() {
-        let mut notes = Notes::new(Want::Both);
-        notes.variable(Part::Variables, "TOKEN", b"hunter2");
-        notes.secret("KEY", "hunter2", "salt");
-        notes.file(Part::Inputs, "app/.env.local".to_owned(), u32::MAX);
-        notes.file(Part::Inputs, "app/env.ts".to_owned(), u32::MAX);
-        let of = |part, name: &str| notes.of(part).unwrap()[name];
-        assert!(of(Part::Variables, "TOKEN") <= 0xffff);
-        assert!(of(Part::Secrets, "KEY") <= 0xffff);
-        assert_ne!(of(Part::Secrets, "KEY"), of(Part::Variables, "TOKEN"));
-        assert_eq!(of(Part::Inputs, "app/.env.local"), 0xffff);
-        assert_eq!(of(Part::Inputs, "app/env.ts"), u32::MAX);
-    }
-
-    #[test]
-    fn settings_are_kept_once_and_only_the_latest() {
-        let project = tempfile::tempdir().unwrap();
-        let cache = Cache::new(project.path());
-        let settings = |run: &str| {
-            let text = format!("[tasks.tea]\nrun = \"{run}\"\n");
-            let mut found = Digests::new();
-            add_settings(&mut found, "rasp.toml".to_owned(), &text);
-            (id_of_settings(&text), found)
-        };
-        let last =
-            |run: &str| LastRun::new(String::new(), settings(run).0, &notes(&many(1)), End::Kept);
-        let names = |run: &str| -> Vec<String> {
-            let (id, now) = settings("now");
-            let found = last(run).differences_of_settings(&cache, &id, || now);
-            found.into_iter().map(|found| found.name).collect()
-        };
-        let keep = |run: &str| {
-            let (id, found) = settings(run);
-            keep_settings(&cache, &id, &found).unwrap();
-        };
-        let folder = cache.dir.join(SETTINGS);
-        let count = || std::fs::read_dir(&folder).unwrap().count();
-        keep("first");
-        keep("first");
-        assert_eq!(count(), 1);
-        assert_eq!(names("now"), [""; 0]);
-        assert_eq!(names("first"), ["rasp.toml", "rasp.toml\ttasks\ttea\trun"]);
-        for at in 0..MOST_SETTINGS * 2 {
-            keep(&at.to_string());
-            assert!(folder.join(settings(&at.to_string()).0).is_file());
-        }
-        assert_eq!(count(), MOST_SETTINGS);
-        for entry in std::fs::read_dir(&folder).unwrap() {
-            std::fs::remove_file(entry.unwrap().path()).unwrap();
-        }
-        assert_eq!(names("first"), [""]);
+    fn a_digest_needs_the_key_to_be_guessed() {
+        let seal = |key: &str| Seal::of(&key.repeat(32)).unwrap();
+        let (one, other) = (seal("a"), seal("b"));
+        assert_ne!(one.mark, other.mark);
+        assert_ne!(one.digest("CUP", b"tea"), other.digest("CUP", b"tea"));
+        assert_ne!(one.digest("CUP", b"tea"), one.digest("POT", b"tea"));
+        assert_ne!(one.digest("CUP", b"tea"), one.digest("CU", b"Ptea"));
+        assert!(Seal::of("short").is_none());
     }
 
     #[test]
     fn nothing_is_noted_unless_it_is_wanted() {
         let mut notes = Notes::none();
-        notes.text(Part::Task, "run", "true");
+        notes.add(Part::Task, "run", b"true");
         assert!(!notes.are_wanted() && notes.of(Part::Task).is_none());
+    }
+
+    #[test]
+    fn a_path_leads_up_out_of_the_project_and_back() {
+        let root = Path::new("/home/tea/shop/app");
+        for (folder, name, path) in [
+            (".", "a", "/home/tea/shop/app/a"),
+            ("../lib", "a", "/home/tea/shop/lib/a"),
+            ("..", "app/a", "/home/tea/shop/app/a"),
+            ("pk/ui", "", "/home/tea/shop/app/pk/ui"),
+        ] {
+            assert_eq!(below(root, folder, name), Path::new(path));
+        }
+    }
+
+    #[test]
+    fn settings_are_named_by_their_place_in_the_file() {
+        let root = tempfile::tempdir().unwrap();
+        let store = Store::sealed_with(&Cache::new(root.path()), "k");
+        let noted = |run: &str| {
+            let text = format!("[tasks.tea]\nrun = \"{run}\"\n");
+            let texts = vec![("rasp.toml".to_owned(), text.clone())];
+            let mut notes = store.notes_to_keep(Want::Both);
+            let source = Source::Settings(Arc::new(texts));
+            notes.list(Part::Settings, ".".to_owned(), &text, source);
+            notes
+        };
+        let tea = node("tea");
+        store.keep(&tea, ".".to_owned(), "a", End::Kept, &noted("one"));
+        let last = store.load(&tea).unwrap();
+        let names = |notes: &Notes| -> Vec<String> {
+            let found = store.differences(&last, notes).found;
+            found.into_iter().map(|found| found.name).collect()
+        };
+        assert_eq!(names(&noted("one")), [""; 0]);
+        let run = format!("rasp.toml{INSIDE}tasks{INSIDE}tea{INSIDE}run");
+        assert_eq!(names(&noted("two")), ["rasp.toml".to_owned(), run]);
     }
 }
