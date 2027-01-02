@@ -72,13 +72,45 @@ pub(super) enum Signs {
 
 impl Signs {
     fn mark(self, from: &str) -> Option<&str> {
-        if self != Self::Hash && !from.starts_with("//") && !from.starts_with("/*") {
+        let is_block = self != Self::Hash && from.starts_with("/*");
+        if self != Self::Hash && !is_block && !from.starts_with("//") {
             return None;
         }
-        let ends = ['\n', '\r', '\'', '"', '`', '$', '<', ')', '\\'];
-        let mark = from.split(ends).next()?;
-        let inside = mark.strip_prefix("/*").and_then(|text| text.find("*/"));
-        inside.map_or(Some(mark), |end| mark.get(..end + 4))
+        let bytes = from.as_bytes();
+        let start = if self == Self::Hash { 1 } else { 2 };
+        let end = (start..bytes.len()).find_map(|at| match bytes.get(at)? {
+            b'*' if is_block && bytes.get(at + 1) == Some(&b'/') => Some(at + 2),
+            b'\n' | b'\r' | b'\'' | b'"' | b'`' | b'$' | b'<' | b')' | b'\\' => Some(at),
+            _ => None,
+        });
+        from.get(..end.unwrap_or(from.len()))
+    }
+
+    fn starts_a_comment(self, text: &str) -> bool {
+        match self {
+            Self::Script | Self::Slashes => text.starts_with("//") || text.starts_with("/*"),
+            Self::Hash => text.starts_with('#'),
+        }
+    }
+}
+
+struct Lines<'a> {
+    text: &'a str,
+    end: usize,
+}
+
+impl<'a> Lines<'a> {
+    const fn new(text: &'a str) -> Self {
+        Self { text, end: 0 }
+    }
+
+    fn rest_of_line(&mut self, at: usize) -> &'a str {
+        if self.end < at {
+            let rest = self.text.as_bytes().get(at..).unwrap_or_default();
+            let length = memchr::memchr2(b'\n', b'\r', rest).unwrap_or(rest.len());
+            self.end = at + length;
+        }
+        self.text.get(at..self.end).unwrap_or_default().trim_end()
     }
 }
 
@@ -138,18 +170,29 @@ fn has_every_mark(signs: Signs, before: &str, after: &str) -> bool {
         Signs::Script | Signs::Slashes => b'/',
         Signs::Hash => b'#',
     };
-    let (mut before, mut after) = (before, after);
-    while let Some(from) = memchr::memchr(sign, before.as_bytes()).and_then(|at| before.get(at..)) {
-        let Some(mark) = signs.mark(from) else {
-            before = from.get(1..).unwrap_or_default();
+    let (mut lines, mut lines_after) = (Lines::new(before), Lines::new(after));
+    let (mut at, mut at_after) = (0, 0);
+    while let Some(next) = memchr::memchr(sign, before.as_bytes().get(at..).unwrap_or_default()) {
+        at += next;
+        let Some(mark) = signs.mark(before.get(at..).unwrap_or_default()) else {
+            at += 1;
             continue;
         };
         let wanted = mark.trim_end();
-        let Some(found) = memchr::memmem::find(after.as_bytes(), wanted.as_bytes()) else {
+        let rest = after.as_bytes().get(at_after..).unwrap_or_default();
+        let Some(found) = memchr::memmem::find(rest, wanted.as_bytes()) else {
             return false;
         };
-        after = after.get(found + wanted.len()..).unwrap_or_default();
-        before = from.get(mark.len()..).unwrap_or_default();
+        at_after += found;
+        if !mark.starts_with("/*") {
+            let line = lines.rest_of_line(at);
+            let line_after = lines_after.rest_of_line(at_after);
+            if line_after.len() > line.len() && line_after.starts_with(line) {
+                return false;
+            }
+        }
+        at += mark.len();
+        at_after += wanted.len();
     }
     true
 }
@@ -191,43 +234,67 @@ pub(super) fn lost_comment<L: Language>(
         return None;
     }
     let found = comments(&parse(&with_newlines(after)));
-    let lost = first_missing(wanted, found)?;
+    let lost = first_missing(signs, wanted, found)?;
     Some(Lost::new("comment", &lost.text, text, lost.start))
 }
 
-fn first_missing(wanted: Vec<Comment>, found: Vec<Comment>) -> Option<Comment> {
-    let mut counts: HashMap<String, usize> = HashMap::new();
-    for comment in &found {
-        *counts.entry(comment.text.clone()).or_default() += 1;
-    }
-    let mut is_new = |comment: &Comment| {
-        let count = counts.get_mut(&comment.text).filter(|count| **count > 0);
-        count.map(|count| *count -= 1).is_none()
-    };
-    let missing: Vec<Comment> = wanted.into_iter().filter(&mut is_new).collect();
+fn first_missing(signs: Signs, wanted: Vec<Comment>, found: Vec<Comment>) -> Option<Comment> {
+    let mut counts = counted(&found);
+    let missing: Vec<Comment> = wanted
+        .into_iter()
+        .filter(|comment| !take(&mut counts, &comment.text))
+        .collect();
     if missing.is_empty() {
         return None;
     }
-    let mut joined: Vec<String> = found
-        .into_iter()
-        .filter(|comment| !is_new(comment))
-        .map(|comment| comment.text)
-        .collect();
-    let mut near = 0;
-    missing.into_iter().find(|comment| {
-        let holds = |at: &usize| {
-            let text = joined.get(*at);
-            text.is_some_and(|text| text.contains(comment.text.as_str()))
-        };
-        let Some(at) = (near..joined.len()).chain(0..near).find(holds) else {
-            return true;
-        };
-        near = at;
-        if let Some(text) = joined.get_mut(at) {
-            *text = text.replacen(comment.text.as_str(), "", 1);
+    let mut joined = counted(&missing);
+    for comment in &found {
+        if take(&mut counts, &comment.text)
+            && let Some(parts) = comments_alone(signs, &comment.text, &joined)
+        {
+            for part in parts {
+                _ = take(&mut joined, part);
+            }
         }
-        false
-    })
+    }
+    missing
+        .into_iter()
+        .find(|comment| take(&mut joined, &comment.text))
+}
+
+fn counted(comments: &[Comment]) -> HashMap<String, usize> {
+    let mut counts = HashMap::new();
+    for comment in comments {
+        *counts.entry(comment.text.clone()).or_default() += 1;
+    }
+    counts
+}
+
+fn take(counts: &mut HashMap<String, usize>, text: &str) -> bool {
+    let count = counts.get_mut(text).filter(|count| **count > 0);
+    count.map(|count| *count -= 1).is_some()
+}
+
+fn comments_alone<'a>(
+    signs: Signs,
+    text: &'a str,
+    missing: &HashMap<String, usize>,
+) -> Option<Vec<&'a str>> {
+    let mut parts = Vec::new();
+    let mut start = 0;
+    let ends = text
+        .match_indices(char::is_whitespace)
+        .map(|(at, blank)| at + blank.len())
+        .filter(|at| signs.starts_a_comment(text.get(*at..).unwrap_or_default()))
+        .chain([text.len()]);
+    for end in ends {
+        let part = text.get(start..end)?.trim_end();
+        if missing.get(part).is_some_and(|count| *count > 0) {
+            parts.push(part);
+            start = end;
+        }
+    }
+    (start == text.len()).then_some(parts)
 }
 
 fn may_hold_a_table(text: &str) -> bool {
@@ -338,7 +405,11 @@ impl Guarded {
     }
 
     pub(super) fn without_marks(&self, formatted: &str) -> Option<String> {
-        let plain = formatted.replace(&self.table, "").replace(&self.import, "");
+        let spaced = format!("${{ {} }}", self.name);
+        let plain = formatted
+            .replace(&self.table, "")
+            .replace(&spaced, "")
+            .replace(&self.import, "");
         (!plain.contains(&self.name)).then_some(plain)
     }
 }
