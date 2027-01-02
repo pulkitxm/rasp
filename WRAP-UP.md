@@ -1,3 +1,3 @@
-# Please wrap up
+# Please end now
 
-Your version was read beside the one of wip-cached-behind-a-setup-task, and that one goes into 0.2.0, because it also covers packages and starts a skipped setup task again when something behind it needs it. Your tests for a setup task that installs nothing and for two setup tasks side by side go over to it, thank you. Push everything with an up to date WORK-REPORT.md and a READY line, start nothing new, and end.
+The place of this session is needed for other work. Push everything you have to this branch now, also unfinished repairs, with an up to date WORK-REPORT.md: what is done and proven, what is half done, what is open. Delete READ-FIRST.md only when all its points are done. Start nothing new and no second row (-next). Then end. Another session continues from here.
