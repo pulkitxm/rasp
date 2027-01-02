@@ -234,13 +234,33 @@ fn files_of(command: &Command) -> usize {
     words.filter(|word| !word.starts_with('-')).count()
 }
 
+fn only_tells_the_runner(line: &str) -> bool {
+    const FILES: &[&str] = &[
+        "GITHUB_ENV",
+        "GITHUB_OUTPUT",
+        "GITHUB_PATH",
+        "GITHUB_STEP_SUMMARY",
+    ];
+    let Some((before, target)) = line.rsplit_once(">>") else {
+        return false;
+    };
+    let target = target.trim().trim_matches('"').trim_start_matches('$');
+    let target = target.trim_start_matches('{').trim_end_matches('}');
+    FILES.contains(&target) && before.trim_start().starts_with("echo ")
+}
+
 pub(super) fn only_prepares(script: &str) -> bool {
     const LOOK: &[&str] = &[
         "", ":", "cat", "cd", "chmod", "command", "cp", "date", "echo", "env", "export", "hash",
         "ls", "mkdir", "mv", "printenv", "pwd", "rm", "set", "tar", "touch", "true", "type",
         "uname", "unzip", "which",
     ];
-    commands(script).iter().all(|command| {
+    let rest: Vec<&str> = script
+        .lines()
+        .filter(|line| !only_tells_the_runner(line))
+        .collect();
+    let script = rest.join("\n");
+    commands(&script).iter().all(|command| {
         let name = command.words.first().map_or("", |word| program(word));
         let verb = command.words.get(1).map_or("", String::as_str);
         let installs = MANAGERS.iter().any(|(manager, verbs, _)| {
