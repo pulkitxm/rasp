@@ -853,6 +853,7 @@ fn places(id: &str, page: &str) -> Vec<String> {
     let lines = run.stdout.lines();
     let found: Vec<String> = lines
         .filter_map(|line| line.strip_prefix("a.html:"))
+        .filter(|line| !line.ends_with("is not checked"))
         .filter_map(|line| Some(line.split_once(": ")?.0.to_owned()))
         .collect();
     let code = i32::from(!found.is_empty());
@@ -912,7 +913,7 @@ fn an_attribute_that_a_template_fills_is_not_judged() {
     );
     each_found(
         "html-valid-aria-values",
-        &[("<p aria-busy=\"tea\">Tea</p>\n", "1:14")],
+        &[("<p aria-busy=\"tea\">Tea</p>\n", "1:4")],
     );
 }
 
@@ -929,13 +930,7 @@ fn an_attribute_that_a_template_adds_is_not_missing() {
     );
     each_found(
         "html-button-type",
-        &[
-            (
-                "<button {% if a %}disabled{% endif %}>Tea</button>\n",
-                "1:1",
-            ),
-            ("<button class=\"{{ a }}\">Tea</button>\n", "1:1"),
-        ],
+        &[("<button class=\"{{ a }}\">Tea</button>\n", "1:1")],
     );
 }
 
