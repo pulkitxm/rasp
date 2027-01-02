@@ -735,7 +735,9 @@ fn format_here(path: &Path, text: &str, given: &Given) -> Result<String> {
     let arena = LocalArena::new();
     let program = parse(&arena, &file, short_tags);
     if let Some(error) = program.errors.first() {
-        bail!("{error}");
+        let start = usize::try_from(error.start_offset())?;
+        let (line, column) = crate::diagnostic::LineIndex::new(text).position(text, start);
+        bail!("{error} at {line}:{column}");
     }
     let base = settings
         .formatter

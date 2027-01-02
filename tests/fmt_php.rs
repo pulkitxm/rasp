@@ -792,3 +792,16 @@ fn a_variable_behind_a_backslash_stays_in_its_string_too() {
         "{shown}"
     );
 }
+
+#[test]
+fn a_file_that_does_not_parse_is_named_with_the_place() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "page.php", "<?php\n\nfoo(1, 2;\n");
+    let output = rasp(dir.path(), &["fmt", "--check"]);
+    let shown = text(&output);
+    assert_eq!(output.status.code(), Some(2), "{shown}");
+    assert!(
+        shown.contains("page.php") && shown.contains(" at 3:9"),
+        "{shown}"
+    );
+}
