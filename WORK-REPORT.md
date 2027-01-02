@@ -1,15 +1,30 @@
 # Work report: rasp audit web against Lighthouse (AUD5)
 
+**State: unfinished, ended early by WRAP-UP.md.** All repairs below are committed on this branch and have tests. Not done: the instruction count, the whole test run to its end, the quiet repeat of the comparison, and the push of the final branch `audit-web-battle-5`. The list is under "Half done".
+
 Base: settings-with-review. Every test, log and measurement named below ran on one Linux machine with 4 cores.
 
 ## How it was compared
 
 - 47 static sites and example apps, all public, taken from npm and PyPI packages and from project starters, built where they need a build, and served locally: 98.css, XP.css, the HTML5 boilerplate, 17 templates of Start Bootstrap, 5 templates of Creative Tim, Spectre, reveal.js, impress.js, Swagger UI, TodoMVC with four of its examples, Vite with 7 frameworks, Next.js, Astro, Docusaurus, VitePress, MkDocs with two themes, Sphinx with two themes, Pelican and pdoc.
-- 51 pages, each on the phone and the desktop setting: 102 pairs. Each side measured three times with the same Chrome: plain Lighthouse 13.9.1 from its own API, and rasp. Under rasp the raw report of every run was kept too, so the numbers of rasp could be checked against the report they come from.
+- 51 pages, each on the phone and the desktop setting: 102 pairs. Each side measured three times with the same Chrome 159.0.8154.107: plain Lighthouse 13.9.1 from its own API, and rasp with the 13.9.0 it pinned then. That rasp was an early build of this branch, before the new pins and with the first version of repair 2. The comparison was not repeated with the final build. Under rasp the raw report of every run was kept too, so the numbers of rasp could be checked against the report they come from.
 
 ## What the comparison says
 
-COMPARISON
+100 of the 102 pairs count. The other two are pdoc, whose page leads to a JSON file, which rasp refuses with that reason. Medians of three runs on each side:
+
+| Category | Same score | Mean difference | Largest |
+|---|---|---|---|
+| Accessibility | 100 of 100 | 0 | 0 |
+| SEO | 100 of 100 | 0 | 0 |
+| Best practices | 99 of 100 | 0.23 points | 23 |
+| Performance | 73 of 100, 83 within 1 point, 92 within 3 | 0.84 points | 18 |
+
+- Single audits: 15,398 of 15,400 passed or failed the same way in at least one run of each side. The two others are `bootup-time` and `forced-reflow-insight`, once each, both of which depend on time.
+- The numbers that rasp prints are the medians of the raw reports in 100 of 100 pairs, so nothing is lost or changed on the way.
+- The spread of three runs is the same: 2.05 points for Lighthouse, 1.96 for rasp. Median ratio of rasp to Lighthouse: FCP 1.003, LCP 0.998, TBT 1.0, CLS 1.0, Speed Index 1.003.
+- The one difference in best practices is Spectre on the phone: an embedded video sets cookies in some runs, in plain Lighthouse too, and the score is then 77 and not 100.
+- Eight pairs differ by more than 3 points in performance: shop-homepage, spectre, swagger, todomvc-home, vite-lit and vitepress on the phone, swagger and xpcss on the desktop. Four of them (shop-homepage, todomvc-home, vite-lit, and swagger on the phone) spread by 5 points or more in one side alone. The likely cause of the rest is load: compilers ran on the same machine during most pairs, and the first 42 pairs, measured before that, had 35 the same, a mean difference of 0.24 and at most 3. This is not proven, because the quiet repeat was not run.
 
 Audits that Lighthouse has and rasp does not show: only the six of the category agentic-browsing (agent-accessibility-tree, webmcp-form-coverage, webmcp-registered-tools, webmcp-schema-validity, llms-txt, ard-schema). It is not one of the four categories rasp scores, and five of the six do not apply to any of the compared pages. Not built.
 
@@ -34,16 +49,16 @@ One run, desktop, real Chrome. "Before" is what the base says, where it was meas
 | endless redirects | told to keep the window in the foreground | 37 s, it redirects again and again and never ends on a page |
 | a script that loads the page again and again | 240 s, bare timeout | 6 s, the page does not stay, it loaded 20 times in 3 seconds |
 | a reload after each load | no performance score, passed | 12 s, the same message |
-| no answer at all | HOSTSILENT | 190 s with `--timeout 60`, the server did not answer within 60 seconds |
+| no answer at all | 189 s with `--timeout 60`, bare timeout | 190 s with `--timeout 60`, the server did not answer within 60 seconds |
 | a script that never stops | 240 s, bare timeout | 78 s with `--timeout 70`, a script of the page never stops, tried once |
 | a worker that never stops | 240 s, bare timeout | 150 s with `--timeout 70`, the page was loaded but did not come to rest. Plain Lighthouse does not end either |
 | a script that fills the memory | not measured | ends at the time limit with the same reason |
 | download, attachment, PDF | 72 to 74 s, unable to reliably load (ERR_ABORTED) | 37 s, the server sends it as a download and not as a page, with its type |
 | plain text | 16 s, not HTML, tried twice | 8 s, tried once |
 | status 204, broken gzip, no bytes at all | 72 to 78 s, unable to reliably load (ERR_ABORTED, ERR_CONTENT_DECODING_FAILED, ERR_EMPTY_RESPONSE) | 47 s, 38 s and 83 s, each with its reason |
-| refused certificate, unknown host, no HTTP | HOSTTLS | 44 s, 88 s and 91 s, each with its reason |
+| refused certificate, unknown host, no HTTP | 77 s, 79 s and 84 s, unable to reliably load (ERR_CERT_AUTHORITY_INVALID, ERR_INVALID_HTTP_RESPONSE), DNS servers could not resolve the domain | 44 s, 88 s and 91 s, each with its reason |
 | 180 MB of HTML | "pageStacks is not iterable" | 79 s, the audit charset broke, with the message of Chrome |
-| a page that leaves for a dead address | HOSTAWAY | it leaves for an address that Chrome could not open |
+| a page that leaves for a dead address | 85 s, told to keep the window in the foreground | it leaves for an address that Chrome could not open (proven by the unit test, not run again with real Chrome) |
 | consent banner, service worker, alerts, popups, polling, endless video, 200,000 elements | scores | scores, and the pages that never come to rest now carry the warning of Lighthouse |
 
 No browser and no scratch folder was left behind after any of these runs.
@@ -54,7 +69,7 @@ No browser and no scratch folder was left behind after any of these runs.
 
 - 174 fixes made and kept, 2 undone. Every build passed.
 - Scores: accessibility, best practices and SEO are not lower on any site. Performance is lower on three, by 1, 1 and 2 points, which is within the spread of two runs; it is higher on 14, for example 74 to 99 on the phone.
-- Pictures: no page looks different. Most are the same pixel for pixel, the others differ in under 0.01% of the pixels or as much as two pictures taken before the fix. Two need a word: a chart of SB Admin 2 is drawn one or two pixels lower, because its font now arrives after the text is shown, and one picture of impress.js, 12,303 pixels wide, lacks a tile that the browser did not draw, as it also happened before the fix.
+- Pictures: no page looks different. Most are the same pixel for pixel, the others differ in under 0.01% of the pixels or as much as two pictures taken before the fix. Two need a word: a chart of SB Admin 2 is drawn one or two pixels lower, because its font now arrives after the text is shown, and one picture of impress.js, 12,303 pixels wide, lacks a tile that the browser did not draw.
 - **Found here and repaired: two harmless fixes were undone on Spectre**, because best practices of that page go from 96 to 77 and back by themselves (an embedded video sets cookies in some runs, in plain Lighthouse too). A drop of best practices is now measured again before it undoes a fix, as it was for performance. Proof: `best_practices_that_change_by_themselves_do_not_undo_a_fix` in `tests/audit_fix.rs`, which also checks that a drop that stays still undoes the fix.
 
 ## Budgets, several pages, rasp ci and the cache
@@ -63,7 +78,23 @@ Checked with real browsers on a folder with three pages: budgets for scores and 
 
 ## Checks
 
-CHECKS
+Passed:
+
+- The unit tests of `audit::` and every audit test file, among them audit_fix (200), audit_remeasure (20), audit (14), audit_hostile (3), audit_notes (3), audit_warm_up (3). Some of them ran before the last three commits; audit_fix ran on the last one.
+- As a user who is not root: honest_files (30), audit, audit_notes, audit_hostile, audit_remeasure, audit_github.
+- `cargo fmt --all --check` on the final tree. Clippy for Linux, and for Windows and macOS through `scripts/clippy-elsewhere.py`, before the last commit in `fix/trial.rs`. Plain `cargo check --target x86_64-pc-windows-msvc` cannot run here, because the crate psm needs an assembler for Windows.
+
+Stopped before its end: `cargo test --workspace --no-fail-fast`, after 508 test programs. 495 passed, 13 had failures, 29 tests in all. 27 need knip and one needs vulture, which are not installed here. The last is `only_a_blank_line_after_a_node_stays_a_blank_line` in `tests/fmt_js_unformatted.rs`, a comparison of the formatter with prettier. This branch changes nothing in the formatter, but whether the test also fails on the base was not checked.
+
+## Half done
+
+1. **Instruction count (`scripts/bench.py count`, limit 3%): no result.** Both release builds were made as in the job "No command gets slower", the count was stopped before it printed anything. It must run before this is merged.
+2. The workspace tests from the 509th program on, with knip and vulture installed, and the prettier test above on the base.
+3. Clippy for all three systems once more on the last commit.
+4. The eight pairs above on a quiet machine with the final build, and a comparison of several pages of one site.
+5. The ignored tests that need a real browser (`audit`, `audit_sites`, `audit_worker`, `audit_cleanup`) with the new pins.
+6. `--fix` on Spectre once more with the last repair. So far only the made-up test proves it.
+7. The final branch `audit-web-battle-5` is not pushed, and this report has no READY line for that reason.
 
 ## Still open
 
