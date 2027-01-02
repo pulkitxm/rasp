@@ -614,6 +614,7 @@ fn an_answer_for_an_older_text_is_refused() {
 #[cfg(unix)]
 const UNQUOTED: &str = r#"{"issues":[{"level":"Error","code":"unquoted","message":"Double quote it.","annotations":[{"kind":"Primary","span":{"file_id":{"path":"a.php"},"start":{"line":2,"column":6},"end":{"line":2,"column":8}}}]}]}"#;
 
+#[cfg(unix)]
 const DEAD_LINK: &str = r#"{"error_map":{"a.md":[{"url":"no.md","status":{"text":"File not found"},"span":{"line":2,"column":5}}]}}"#;
 
 #[cfg(unix)]

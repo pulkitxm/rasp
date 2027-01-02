@@ -10,6 +10,10 @@ pub(super) fn after_the_end(script: &Script<'_>, found: &mut Found) {
     let Some(flow) = script.flow() else {
         return;
     };
+    let jump_calls: Vec<Id> = script
+        .named(&["break", "continue"])
+        .map(|call| call.id)
+        .collect();
     for (id, stmt) in script.stmts() {
         let is_whole = !matches!(&stmt.cmd, Some(Command::Binary(binary))
                 if matches!(binary.op, Token::AndAnd | Token::OrOr));
@@ -18,7 +22,7 @@ pub(super) fn after_the_end(script: &Script<'_>, found: &mut Found) {
             || !is_whole
             || !is_unreached(flow, id)
             || has_unreached_parent(script, flow, id)
-            || follows_jump(script, id)
+            || follows_jump(script, &jump_calls, id)
         {
             continue;
         }
@@ -48,15 +52,15 @@ fn has_unreached_parent(script: &Script<'_>, flow: &Flow, stmt: Id) -> bool {
         .any(|id| matches!(script.tree.node(id), Some(Node::Stmt(_))) && is_unreached(flow, id))
 }
 
-fn follows_jump(script: &Script<'_>, stmt: Id) -> bool {
+fn follows_jump(script: &Script<'_>, jump_calls: &[Id], stmt: Id) -> bool {
     let around: Vec<(Id, Id)> = script
         .tree
         .with_ancestors(stmt)
         .take_while(|id| script.tree.role(*id) != Role::FunctionBody)
         .filter_map(|id| Some((script.tree.parent(id)?, id)))
         .collect();
-    script.named(&["break", "continue"]).any(|call| {
-        let mut holders = script.tree.with_ancestors(call.id);
+    jump_calls.iter().any(|call| {
+        let mut holders = script.tree.with_ancestors(*call);
         holders.any(|before| {
             let parent = script.tree.parent(before);
             let is_before = around
