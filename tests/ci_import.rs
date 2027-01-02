@@ -3816,3 +3816,16 @@ fn a_clean_script_of_the_project_is_followed() {
     let wide = package("git clean -fdx");
     takes_over(&[("package.json", &wide)], &["pnpm test"], &["pnpm build"]);
 }
+
+#[test]
+fn a_sed_script_is_no_file() {
+    let files = [("a.json", "{}\n"), (".gitignore", "dist\n")];
+    let steps = "      - run: cargo test\n      - run: sed -i -e /@gone/d a.json\n      - run: sed -i -e /@gone/d dist/a.json\n";
+    let (said, config) = said_about(&files, steps);
+    let wanted = "`sed -i -e /@gone/d` changes files that are in git";
+    assert!(said.contains(wanted), "{said}");
+    assert!(
+        config.contains("sed -i -e /@gone/d dist/a.json"),
+        "{config}"
+    );
+}
