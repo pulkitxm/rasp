@@ -645,6 +645,29 @@ fn valid_json_that_cannot_be_searched_for_repeated_keys_makes_no_error() {
 }
 
 #[test]
+fn a_settings_file_with_comments_that_cannot_be_read_is_named() {
+    let broken = "{ // tea\n  \"strict\": true,, \"strict\": false\n}\n";
+    let files = [
+        ("tsconfig.json", broken),
+        ("a.jsonc", broken),
+        ("b.json5", "{ a: +.5 }\n"),
+        ("good.jsonc", "{ // tea\n  \"strict\": true,\n}\n"),
+    ];
+    let run = compact(project(&files).path(), &[]);
+    assert_eq!(run.code, Some(0), "{}", run.both());
+    for name in ["tsconfig.json:2:18", "a.jsonc:2:18"] {
+        let told = format!("{name}: warning [json-duplicate-keys] not checked");
+        assert!(run.stdout.contains(&told), "{}", run.both());
+    }
+    assert_eq!(
+        run.stdout.matches("not checked").count(),
+        2,
+        "{}",
+        run.both()
+    );
+}
+
+#[test]
 fn a_page_that_cannot_be_read_is_named_and_makes_no_error() {
     let config = rules(&["html-alt-text"]);
     for page in [
