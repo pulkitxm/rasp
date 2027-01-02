@@ -386,6 +386,33 @@ fn files_of(entries: Vec<Entry>) -> Vec<(String, PathBuf)> {
         .collect()
 }
 
+fn submodules(top: &Path) -> Vec<String> {
+    let text = rasp_write::own_text(&top.join(".gitmodules")).unwrap_or_default();
+    let is_there = |folder: &String| {
+        let name = plain(folder);
+        let path = top.join(&name);
+        !is_outside(&name)
+            && path.symlink_metadata().is_ok_and(|found| found.is_dir())
+            && path.join(".git").exists()
+    };
+    text.lines()
+        .filter_map(|line| line.split_once('='))
+        .filter(|(key, _)| key.trim().eq_ignore_ascii_case("path"))
+        .map(|(_, folder)| folder.trim().trim_matches('"').to_owned())
+        .filter(is_there)
+        .collect()
+}
+
+fn with_submodules(top: &Path, args: &[&str]) -> Vec<String> {
+    let found = crate::hooks::git::look(top, args).map(|found| found.stdout);
+    let mut paths = crate::hooks::git::listed(&found.unwrap_or_default());
+    for folder in submodules(top) {
+        let inside = with_submodules(&top.join(&folder), args);
+        paths.extend(inside.iter().map(|path| format!("{folder}/{path}")));
+    }
+    paths
+}
+
 fn tracked_but_ignored(dir: &Path) -> Vec<String> {
     static KNOWN: Mutex<BTreeMap<PathBuf, Arc<[String]>>> = Mutex::new(BTreeMap::new());
     let Some(top) = dir.ancestors().find(|at| at.join(".git").exists()) else {
@@ -404,8 +431,7 @@ fn tracked_but_ignored(dir: &Path) -> Vec<String> {
             .unwrap_or_else(PoisonError::into_inner)
             .entry(top.to_path_buf())
             .or_insert_with(|| {
-                let found = crate::hooks::git::look(top, &args).map(|found| found.stdout);
-                let mut paths = crate::hooks::git::listed(&found.unwrap_or_default());
+                let mut paths = with_submodules(top, &args);
                 paths.sort_unstable();
                 paths.into()
             }),

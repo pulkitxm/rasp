@@ -1349,3 +1349,46 @@ fn a_package_without_a_file_that_inputs_match_counts_whole() {
     let said = run(root, &["run", "show"]);
     assert!(!is_cached(&said, "show#b"), "{said}");
 }
+
+#[test]
+fn a_tracked_file_that_a_submodule_ignores_counts() {
+    let lib = repo();
+    let inner = repo();
+    for (source, files) in [(&inner, ["deep.gen", ".keep"]), (&lib, ["a.gen", "b.txt"])] {
+        write(source.path(), ".gitignore", "*.gen\n");
+        for file in files {
+            write(source.path(), file, "one");
+        }
+        git(source.path(), &["add", "-f", "-A"]);
+        git(source.path(), &["commit", "-q", "-m", "start"]);
+    }
+    let add = |to: &Path, from: &Path, name: &str| {
+        let from = from.to_string_lossy().into_owned();
+        let allow = "protocol.file.allow=always";
+        git(
+            to,
+            &["-c", allow, "submodule", "add", "-q", "--", &from, name],
+        );
+    };
+    let dir = repo();
+    let root = dir.path();
+    write(root, ".gitignore", "*.gen\n.rasp\n");
+    add(root, lib.path(), "parts/lib");
+    add(&root.join("parts/lib"), inner.path(), "inner");
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.show]\nrun = \"cat parts/lib/a.gen parts/lib/inner/deep.gen\"\ninputs = [\"**\"]\n",
+    );
+    write(root, "parts/lib/new.gen", "one");
+    for file in ["parts/lib/a.gen", "parts/lib/inner/deep.gen"] {
+        write(root, file, "two");
+        drop(run(root, &["run", "show"]));
+        write(root, "parts/lib/new.gen", file);
+        let said = run(root, &["run", "show"]);
+        assert!(is_cached(&said, "show"), "{said}");
+        write(root, file, "three");
+        let said = run(root, &["run", "show"]);
+        assert!(!is_cached(&said, "show"), "{file}: {said}");
+    }
+}
