@@ -3170,6 +3170,7 @@ pub(crate) fn lint(
     warnings.extend(java_rules::take_notes());
     warnings.extend(jobs_warning);
     warnings.extend(replaced_tools(files));
+    warnings.extend(shell_settings::codes_without_a_rule(&tree.homes()));
     warnings.extend(take_notes());
     Ok((outcome, failures, warnings))
 }
