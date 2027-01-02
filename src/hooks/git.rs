@@ -81,9 +81,17 @@ pub(crate) fn batches<S: AsRef<OsStr>>(items: &[S], room: usize) -> impl Iterato
     })
 }
 
-pub(crate) fn add(top: &Path, index: Option<&Path>, files: &[PathBuf]) -> Result<()> {
+pub(crate) fn add(
+    top: &Path,
+    index: Option<&Path>,
+    files: &[PathBuf],
+    with_hooks: bool,
+) -> Result<()> {
     let add = |options: &[&str], part: &[PathBuf]| {
         let mut command = git(top);
+        if !with_hooks {
+            _ = command.args(["-c", "core.hooksPath=/dev/null"]);
+        }
         _ = command
             .args(["--literal-pathspecs", "add", "--update"])
             .args(options)
