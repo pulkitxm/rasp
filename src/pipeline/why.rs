@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::path::Path;
 
 use serde::Serialize;
 
@@ -335,6 +336,32 @@ impl Question<'_> {
             })
     }
 
+    fn made_by_a_changed_task(&self, found: &[Difference]) -> BTreeSet<String> {
+        let root = &self.ring.loaded.root;
+        let nodes = &self.ring.graph.nodes;
+        let deps = self.node.deps.iter().filter_map(|dep| nodes.get(*dep));
+        let is_changed = |dep: &&Node| {
+            let mut tasks = found.iter().filter(|it| it.part == Part::Dependencies);
+            tasks.any(|it| it.name == dep.id)
+        };
+        let made: Vec<(&Node, Reads)> = deps
+            .filter(is_changed)
+            .filter_map(|dep| Some((dep, Reads::new(&dep.spec.outputs, &[], false).ok()?)))
+            .collect();
+        let is_made = |found: &&Difference| {
+            let path = notes::below(root, &found.folder, &found.name);
+            made.iter().any(|(dep, outputs)| {
+                let name = path.strip_prefix(&dep.dir).ok().and_then(Path::to_str);
+                name.is_some_and(|name| outputs.file(name))
+            })
+        };
+        let called = found.iter().filter(|found| found.part == Part::Called);
+        called
+            .filter(is_made)
+            .map(|found| found.name.clone())
+            .collect()
+    }
+
     fn differences(&self, last: &LastRun, notes: &Notes) -> Differences {
         let mut compared = self.ring.loaded.store.differences(last, notes);
         let mut found = std::mem::take(&mut compared.found);
@@ -396,8 +423,10 @@ impl Question<'_> {
             Part::Dependencies => 10,
         };
         found.sort_by_key(rank);
+        let made = self.made_by_a_changed_task(&found);
         let mut seen = BTreeSet::new();
         found.retain(|found| match found.part {
+            Part::Called if made.contains(&found.name) => false,
             Part::Settings if found.name.is_empty() => !is_told_by_the_task,
             Part::Settings if found.change != Change::Changed && holds_settings(&found.name) => {
                 false
@@ -576,7 +605,7 @@ impl<'q, 'a> Finder<'q, 'a> {
             Part::Called if name.ends_with("package.json") => {
                 "the command runs its `scripts`".to_owned()
             }
-            Part::Called => "the command starts it".to_owned(),
+            Part::Called => "the command or a script of it names it".to_owned(),
             Part::Project => format!("`{}` reads it too", self.step()?),
             Part::Names => format!("`{}` looks at the name of every such file", self.step()?),
             Part::Targets => format!("`{}` checks links to it", self.step()?),

@@ -355,7 +355,10 @@ fn a_script_that_the_command_starts_is_named_when_it_is_no_input() {
         let why = &project.planned("tea", "tea")["why"];
         assert_eq!(why.as_array().unwrap().len(), 1, "{why:#}");
         assert_eq!(why[0]["kind"], "file", "{why:#}");
-        project.says("tea", &format!("{name} changed (the command starts it)"));
+        project.says(
+            "tea",
+            &format!("{name} changed (the command or a script of it names it)"),
+        );
     }
     project.kept("milk");
     project.write("app/package.json", &package("1.0.1", "echo one"));
