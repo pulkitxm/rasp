@@ -4311,7 +4311,8 @@ fn web_code(
         }
         if level >= LogLevel::Error {
             for failed in &report.failed {
-                let line = format!("{}: {}", failed.path, failed.message);
+                let (gap, reason) = failed.after_the_path(": ");
+                let line = format!("{}{gap}{reason}", failed.path);
                 writeln!(err, "error: {}", visible_but_colored(&line))?;
             }
         }

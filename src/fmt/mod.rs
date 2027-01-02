@@ -751,6 +751,18 @@ pub(crate) struct Failed {
 }
 
 impl Failed {
+    pub(crate) fn after_the_path(&self, gap: &'static str) -> (&'static str, &str) {
+        self.message
+            .strip_prefix(&self.path)
+            .filter(|rest| rest.starts_with(':'))
+            .map_or((gap, &self.message), |rest| ("", rest))
+    }
+
+    pub(crate) fn reason(&self) -> &str {
+        let (_, reason) = self.after_the_path("");
+        reason.strip_prefix(':').unwrap_or(reason)
+    }
+
     fn unsaved(path: &str, error: &std::io::Error) -> Self {
         Self {
             path: path.to_owned(),
@@ -1295,6 +1307,12 @@ impl Report {
         self.changed
             .retain(|changed| !paths.contains(&*changed.path));
         self.failed.extend(failed);
+        let folder = format!("{}{}", root.display(), std::path::MAIN_SEPARATOR);
+        for failed in &mut self.failed {
+            if failed.message.contains(&folder) {
+                failed.message = failed.message.replace(&folder, "");
+            }
+        }
         self.changed.sort_by(|a, b| a.path.cmp(&b.path));
         self.failed.sort_by(|a, b| a.path.cmp(&b.path));
         self.sources.sort();
