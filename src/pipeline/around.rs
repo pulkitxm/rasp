@@ -460,16 +460,39 @@ pub(super) fn named_by_settings(mut left: Vec<PathBuf>) -> Vec<PathBuf> {
     found.into_iter().collect()
 }
 
-pub(super) fn targets_outside(root: &Path, dir: &Path, files: &[String]) -> Vec<String> {
+fn links_up(text: &str) -> BTreeSet<&str> {
+    const MOST: usize = 12;
     let is_end = |c: char| c.is_whitespace() || "\"'()<>[]#?".contains(c);
+    let mut found = BTreeSet::new();
+    for line in text.lines() {
+        let mut past = 0;
+        for (at, _) in line.match_indices("../") {
+            if at < past {
+                continue;
+            }
+            let before = line.get(past..at).unwrap_or_default();
+            let end = before.rmatch_indices(is_end).next();
+            let start = end.map_or(past, |(end, sign)| past + end + sign.len());
+            let rest = line.get(start..).unwrap_or_default();
+            let stops = rest.match_indices(is_end).map(|(stop, _)| stop);
+            let mut names = stops.chain([rest.len()]).take(MOST);
+            past = start + names.next().unwrap_or(rest.len());
+            found.extend(line.get(start..past));
+            found.extend(names.filter_map(|stop| rest.get(..stop)));
+        }
+    }
+    found
+}
+
+pub(super) fn targets_outside(root: &Path, dir: &Path, files: &[String]) -> Vec<String> {
     let targets = |file: &String| -> Vec<String> {
         let page = dir.join(file);
         let text = rasp_write::own_text(&page).unwrap_or_default();
-        text.split(is_end)
-            .filter(|link| link.contains("../"))
+        links_up(&text)
+            .into_iter()
             .filter_map(|link| {
                 let named = percent_encoding::percent_decode_str(link).decode_utf8_lossy();
-                let target = crate::engine::without_parents(&page.with_file_name(&*named));
+                let target = crate::engine::without_parents(&page.with_file_name(named.trim_end()));
                 let is_outside = !target.starts_with(root);
                 is_outside.then(|| format!("{} {file} {link}", target.exists()))
             })
@@ -555,6 +578,18 @@ mod tests {
 
     fn hash(around: &Around) -> String {
         around.together(vec![TERRAFORM, PROTO, SHELL, C]).unwrap()
+    }
+
+    #[test]
+    fn a_link_may_hold_spaces_and_a_long_line_keeps_little() {
+        let found =
+            links_up("# A\n\n[a](<../far/a b (1).txt>) and\u{a0}[b](../c.txt#d)\u{3000}../d.txt\n");
+        for name in ["../far/a b (1).txt", "../c.txt", "../d.txt"] {
+            assert!(found.contains(name), "{name}: {found:?}");
+        }
+        let line = "<a href=\"../shop/prices.html\">a</a>".repeat(5_000);
+        let kept: usize = links_up(&line).into_iter().map(str::len).sum();
+        assert!(kept < 20_000, "{kept}");
     }
 
     #[test]
