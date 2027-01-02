@@ -654,11 +654,16 @@ fn no_suggestion_puts_code_into_a_comment_or_takes_a_comment_away() {
     ] {
         let repo = Repo::new(rule, "");
         repo.write("a.js", text);
-        drop(repo.lint(&["--fix", "--fix-suggestions"]));
+        let output = repo.lint(&["--fix", "--fix-suggestions"]);
         let after = repo.read("a.js");
         assert!(
             after == text || (rule == "useArrayLiterals" && after.contains("/* first */ one")),
             "{rule}: {after}"
+        );
+        assert_eq!(
+            output.status.code(),
+            Some(i32::from(after == text)),
+            "{rule}"
         );
     }
 }
