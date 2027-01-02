@@ -370,6 +370,14 @@ fn an_else_after_a_switch_that_is_left_early_is_not_useless() {
 }
 
 #[test]
+fn a_fix_writes_the_line_ends_of_its_file() {
+    assert_eq!(
+        fixed("useStrictMode", "a.cjs", "total = 1;\r\nsum = 2;\r\n"),
+        "\"use strict\";\r\ntotal = 1;\r\nsum = 2;\r\n"
+    );
+}
+
+#[test]
 fn a_secret_is_found_by_its_form_and_by_its_entropy() {
     let key = ["AKIA", "1234567890", "EXAMPLE"].concat();
     let random = ["q8Zr2LxN", "v7TfWc4K", "mJ1sYbHd", "G5pRe9Ua"].concat();
