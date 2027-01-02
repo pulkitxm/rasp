@@ -22,13 +22,18 @@ fn table<'a>(doc: &'a mut DocumentMut, path: &[&str]) -> Option<&'a mut Table> {
     Some(current)
 }
 
-fn normalized(value: &Value) -> String {
-    let mut value = value.clone();
+fn plain(value: &mut Value) {
+    if let Value::String(text) = value {
+        *value = text.value().as_str().into();
+    }
     value.decor_mut().clear();
+}
+
+pub(crate) fn normalized(value: &Value) -> String {
+    let mut value = value.clone();
+    plain(&mut value);
     if let Value::Array(array) = &mut value {
-        for item in array.iter_mut() {
-            item.decor_mut().clear();
-        }
+        array.iter_mut().for_each(plain);
         array.set_trailing("");
         array.set_trailing_comma(false);
     }

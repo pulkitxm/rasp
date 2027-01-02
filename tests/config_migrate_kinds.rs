@@ -245,3 +245,17 @@ fn a_second_run_gives_the_width_of_flake8_to_ruff_format_no_more() {
     drop(repo.migrate());
     assert_eq!(repo.read("pyproject.toml"), first);
 }
+
+#[test]
+fn a_default_of_black_that_ruff_has_set_otherwise_is_named() {
+    let project = "[tool.black]\ntarget-version = [\"py311\"]\n\n[tool.ruff]\nline-length = 120\n\n[tool.ruff.format]\nquote-style = 'single'\nindent-style = 'space'\n";
+    let repo = Repo::new(&[("pyproject.toml", project)]);
+    let out = repo.migrate();
+    for said in [
+        "not imported line-length = 88 (Black's default): pyproject.toml already sets it to 120",
+        "not imported format.quote-style = \"double\" (Black's default): pyproject.toml already sets it to \"single\"",
+        "kept [tool.black] in pyproject.toml: 2 settings not imported",
+    ] {
+        assert!(out.contains(said), "{said} is missing:\n{out}");
+    }
+}

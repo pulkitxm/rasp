@@ -138,6 +138,21 @@ impl Writer {
         toml_doc::get(&self.doc, &self.full(section), key).and_then(toml_edit::Item::as_integer)
     }
 
+    fn expects(&self, source: &mut Source, section: &[&'static str], key: &str, default: &Value) {
+        let Some(known) = toml_doc::get(&self.doc, &self.full(section), key) else {
+            return;
+        };
+        let known = known
+            .as_value()
+            .map_or_else(|| known.to_string().trim().to_owned(), toml_doc::normalized);
+        if known != toml_doc::normalized(default) {
+            source.lost(
+                format!("{} (Black's default)", Self::label(section, key, default)),
+                format!("{} already sets it to {known}", self.name),
+            );
+        }
+    }
+
     fn leaves_out(&self, code: &str) -> bool {
         let places = [self.full(&["lint"]), self.full(&[])];
         let has_select = places
@@ -248,6 +263,26 @@ pub(crate) fn exclude_globs(pattern: &str) -> Option<Vec<String>> {
     Some(globs)
 }
 
+fn black_defaults(source: &mut Source, writer: &Writer, table: &Settings) {
+    let format: &[&'static str] = &["format"];
+    let is_set = |key: &str| table.contains_key(key);
+    if !is_set("line-length") {
+        writer.expects(source, &[], "line-length", &BLACK_WIDTH.into());
+    }
+    let keeps_quotes = table
+        .get("skip-string-normalization")
+        .and_then(Raw::flag)
+        .unwrap_or_default();
+    if !keeps_quotes {
+        writer.expects(source, format, "quote-style", &"double".into());
+    }
+    if !is_set("skip-magic-trailing-comma") {
+        writer.expects(source, format, "skip-magic-trailing-comma", &false.into());
+    }
+    writer.expects(source, format, "indent-style", &"space".into());
+    writer.expects(source, &[], "indent-width", &4.into());
+}
+
 fn black(
     files: &Files,
     writer: &mut Writer,
@@ -262,6 +297,7 @@ fn black(
         files.path("pyproject.toml"),
         vec!["tool", "black"],
     ));
+    black_defaults(&mut source, writer, &table);
     let has_width = table.contains_key("line-length");
     if has_flake8 && !has_width && writer.integer(&[], "line-length").is_none() {
         writer.set(&mut source, &[], "line-length", BLACK_WIDTH.into());
