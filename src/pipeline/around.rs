@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{ErrorKind, Read as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -30,51 +30,58 @@ const SCRIPTS: Kind = &[
     ".js", ".cjs", ".mjs", ".jsx", ".ts", ".cts", ".mts", ".tsx", ".vue", ".svelte", ".astro",
 ];
 const JVM: Kind = &[".java", ".kt", ".kts"];
-const PYTHON: Kind = &[".py", ".pyi", ".ipynb"];
 const PAGES: Kind = &[".md", ".mdx", ".markdown", ".html", ".htm"];
-const SETTINGS_OF_PYTHON: Kind = &[".toml"];
 
-const READ_TOGETHER: [(Kind, &[Kind]); 14] = [
+const READ_TOGETHER: [(Kind, &[Kind]); 11] = [
     (TERRAFORM, &[TERRAFORM]),
     (PROTO, &[PROTO]),
     (SHELL, &[SHELL]),
     (C, &[C]),
     (
         &[".rs"],
-        &[&[".rs", "Cargo.toml", "Cargo.lock", "clippy.toml"]],
+        &[&[
+            ".rs",
+            "Cargo.toml",
+            "Cargo.lock",
+            "clippy.toml",
+            ".cargo/config",
+            ".cargo/config.toml",
+        ]],
     ),
     (&[".go"], &[&[".go", "go.mod", "go.sum", "go.work"]]),
-    (SCRIPTS, &[SCRIPTS, &[".json", ".jsonc"]]),
+    (SCRIPTS, &[SCRIPTS, &["package.json", "tsconfig.json"]]),
     (JVM, &[JVM, &[".gradle", ".xml", ".properties", ".toml"]]),
-    (&[".rb", ".rake", ".gemspec"], &[&[".yml", ".yaml"]]),
-    (&[".php"], &[&[".php", ".toml", "composer.json"]]),
-    (&[".dart"], &[&[".dart", ".yaml"]]),
-    (&[".swift"], &[&[".yml", ".yaml"]]),
-    (PYTHON, &[SETTINGS_OF_PYTHON]),
-    (PAGES, &[PAGES, NAMES_OF_ALL]),
+    (&[".php"], &[&[".php", "composer.json"]]),
+    (&[".dart"], &[&[".dart", "pubspec.yaml"]]),
+    (PAGES, &[PAGES]),
 ];
 
 const CHECKED_ONE_BY_ONE: [&str; 4] = [".py", ".pyi", ".ipynb", ".json"];
 const NAMES_OF_PYTHON: Kind = &[".py", ".pyi"];
-const NAMES_OF_ALL: Kind = &[""];
-const ONLY_NAMES: [Kind; 2] = [NAMES_OF_PYTHON, NAMES_OF_ALL];
-const SETTINGS_OF_PRETTIER: Kind = &[
-    ".json",
-    ".json5",
-    ".yaml",
-    ".yml",
-    ".toml",
-    "prettierrc",
-    "index.js",
-    "index.cjs",
-    "index.mjs",
-    "prettier.js",
-    "prettier.cjs",
-    "prettier.mjs",
-    "config.js",
-    "config.cjs",
-    "config.mjs",
-    "config.ts",
+const SETTINGS_THAT_NAME_FILES: [&str; 20] = [
+    ".clang-tidy",
+    ".eslintrc",
+    ".oxfmtrc",
+    ".oxlintrc",
+    ".prettierrc",
+    ".rubocop",
+    ".ruff.toml",
+    ".swiftlint.yml",
+    "analysis_options.yaml",
+    "biome.json",
+    "jsconfig",
+    "mago.toml",
+    "oxfmt.config.",
+    "oxlint.config.",
+    "package.json",
+    "prettier.config.",
+    "pyproject.toml",
+    "ruff.toml",
+    "stylelint.config.",
+    "tsconfig",
+];
+const ENDINGS_OF_SETTINGS: [&str; 13] = [
+    "", "json", "jsonc", "json5", "toml", "yaml", "yml", "js", "cjs", "mjs", "ts", "cts", "mts",
 ];
 pub(super) const SCHEMAS: Kind = &[".json", ".yaml", ".yml"];
 
@@ -275,10 +282,10 @@ impl Around {
 
     pub(super) fn beside(&self, kinds: &[Kind], hashes: &mut super::Hashes) -> Result<Vec<String>> {
         let mut parts = Vec::new();
-        for kind in kinds.iter().filter(|kind| ONLY_NAMES.contains(kind)) {
+        if kinds.contains(&NAMES_OF_PYTHON) {
             let files = self.files()?;
             let names = files.files.iter().map(|(name, _)| name);
-            let names = names.filter(|name| is_of(name, kind));
+            let names = names.filter(|name| is_of(name, NAMES_OF_PYTHON));
             parts.push(names.fold(String::new(), |all, name| all + name + "\n"));
         }
         let Some((wanted, kinds)) = self.wanted(kinds) else {
@@ -301,7 +308,7 @@ impl Around {
         let kinds: Vec<Kind> = kinds
             .iter()
             .copied()
-            .filter(|kind| !ONLY_NAMES.contains(kind))
+            .filter(|kind| *kind != NAMES_OF_PYTHON)
             .collect();
         (!kinds.is_empty()).then(|| (self.hashed(&kinds), kinds))
     }
@@ -376,32 +383,107 @@ pub(super) fn kinds_beside(files: &[String]) -> Option<Vec<Kind>> {
     {
         return None;
     }
-    let kinds = [
-        (TERRAFORM, TERRAFORM),
-        (PROTO, PROTO),
-        (NAMES_OF_PYTHON, NAMES_OF_PYTHON),
-        (PYTHON, SETTINGS_OF_PYTHON),
-    ];
-    let has_any = |(kind, _): &(Kind, Kind)| files.iter().any(|file| is_of(file, kind));
+    let kinds = [TERRAFORM, PROTO, NAMES_OF_PYTHON].into_iter();
     Some(
         kinds
-            .into_iter()
-            .filter(has_any)
-            .map(|(_, read)| read)
+            .filter(|kind| files.iter().any(|file| is_of(file, kind)))
             .collect(),
     )
 }
 
-pub(super) fn settings_of_formatters(files: &[String]) -> Vec<Kind> {
-    let has_any = |kind: Kind| files.iter().any(|file| is_of(file, kind));
-    let mut kinds = Vec::new();
-    if has_any(PYTHON) {
-        kinds.push(SETTINGS_OF_PYTHON);
+fn names_files(path: &Path) -> bool {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    SETTINGS_THAT_NAME_FILES
+        .iter()
+        .any(|start| name.starts_with(start))
+}
+
+fn text_that_names_files(path: &Path) -> Option<String> {
+    let text = rasp_write::own_text(path)?;
+    let name = path.file_name()?.to_string_lossy();
+    if name == "package.json" {
+        let package: serde_json::Value = serde_json::from_str(&text).ok()?;
+        return Some(package.get("prettier")?.to_string());
     }
-    if has_any(SCRIPTS) || has_any(&["package.json"]) {
-        kinds.push(SETTINGS_OF_PRETTIER);
+    if name == "pyproject.toml" {
+        let project: toml::Table = text.parse().ok()?;
+        return Some(project.get("tool")?.get("ruff")?.get("extend")?.to_string());
     }
-    kinds
+    if name.starts_with("tsconfig") || name.starts_with("jsconfig") {
+        let config = crate::lenient_json::parse(&text)?;
+        return Some(config.get("extends")?.to_string());
+    }
+    Some(text)
+}
+
+fn may_name_a_file(name: &str) -> bool {
+    let ending = Path::new(name).extension().unwrap_or_default();
+    let has_ending = ENDINGS_OF_SETTINGS.iter().any(|known| ending == *known);
+    let is_elsewhere = ["*", "#", "://", "node_modules"];
+    !is_elsewhere.iter().any(|part| name.contains(part))
+        && (name.contains('/') || !ending.is_empty() && has_ending)
+}
+
+fn config_at(folder: &Path, name: &str) -> Option<PathBuf> {
+    let file = [
+        "",
+        ".json",
+        ".js",
+        ".cjs",
+        ".mjs",
+        "/index.js",
+        "/index.json",
+    ]
+    .iter()
+    .map(|end| folder.join(format!("{name}{end}")))
+    .filter(|path| {
+        let ending = path.extension().unwrap_or_default();
+        ENDINGS_OF_SETTINGS.iter().any(|known| ending == *known)
+    })
+    .find(|path| path.is_file())?;
+    dunce::canonicalize(file).ok()
+}
+
+pub(super) fn named_by_settings(mut left: Vec<PathBuf>) -> Vec<PathBuf> {
+    left.retain(|path| names_files(path));
+    let mut found = BTreeSet::new();
+    while let Some(file) = left.pop() {
+        let Some((text, folder)) = text_that_names_files(&file).zip(file.parent()) else {
+            continue;
+        };
+        let is_end = |c: char| c.is_whitespace() || "\"'`,()[]{}<>=".contains(c);
+        let names: BTreeSet<&str> = text
+            .split(['"', '\'', '`', '\n'])
+            .chain(text.split(is_end))
+            .filter(|name| may_name_a_file(name))
+            .collect();
+        for path in names.into_iter().filter_map(|name| config_at(folder, name)) {
+            if found.insert(path.clone()) {
+                left.push(path);
+            }
+        }
+    }
+    found.into_iter().collect()
+}
+
+pub(super) fn targets_outside(root: &Path, dir: &Path, files: &[String]) -> Vec<String> {
+    let is_end = |c: char| c.is_whitespace() || "\"'()<>[]#?".contains(c);
+    let targets = |file: &String| -> Vec<String> {
+        let page = dir.join(file);
+        let text = rasp_write::own_text(&page).unwrap_or_default();
+        text.split(is_end)
+            .filter(|link| link.contains("../"))
+            .filter_map(|link| {
+                let named = percent_encoding::percent_decode_str(link).decode_utf8_lossy();
+                let target = crate::engine::without_parents(&page.with_file_name(&*named));
+                let is_outside = !target.starts_with(root);
+                is_outside.then(|| format!("{} {file} {link}", target.exists()))
+            })
+            .collect()
+    };
+    let pages = files.iter().filter(|file| is_of(file, PAGES));
+    let found: BTreeSet<String> = pages.flat_map(targets).collect();
+    found.into_iter().collect()
 }
 
 pub(super) fn kinds_read_together(files: &[String]) -> Vec<Kind> {

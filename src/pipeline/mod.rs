@@ -376,7 +376,6 @@ fn kinds_outside(node: &Node, loaded: &Loaded, files: &[String]) -> Vec<around::
             || (around::kinds_read_together(files), &loaded.root),
             |kinds| (kinds, &node.dir),
         ),
-        Some(Step::Fmt) => (around::settings_of_formatters(files), &node.dir),
         Some(Step::Schema) => (vec![around::SCHEMAS], &loaded.root),
         _ => return Vec::new(),
     };
@@ -439,6 +438,9 @@ fn around_step(
     let mut parts = step::surroundings(node, step, loaded, files)?;
     let kinds = kinds_outside(node, loaded, files);
     parts.extend(loaded.around.beside(&kinds, hashes)?);
+    if step == Step::Lint && !kinds.is_empty() {
+        parts.extend(around::targets_outside(&loaded.root, &node.dir, files));
+    }
     if let Some(project) = Hashed::project(node, loaded, files) {
         parts.push(hashes.of(project, false)?.hash.clone());
     }
