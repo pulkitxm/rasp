@@ -3459,3 +3459,22 @@ fn a_composer_update_is_fine_when_the_lock_is_not_in_git() {
         &["composer update"],
     );
 }
+
+#[test]
+fn a_download_outside_the_project_is_left_out() {
+    takes_over(
+        &[],
+        &[
+            "cd /tmp\nwget https://example.com/a.tgz",
+            "mkdir -p out\ncd out\ncurl -fsSLO https://example.com/a.tgz",
+        ],
+        &[
+            "mkdir -p ~/cache\ncd ~/cache\nwget https://example.com/a.deb",
+            "cd\ncurl -fsSL -o a.deb https://example.com/a.deb",
+            "cd ~/cache\ncd debs\ncurl -fsSLO https://example.com/a.deb",
+            "cd /opt\necho a > shop.list",
+            "cd /tmp/a && cd ../../etc && rm x",
+            "cd /tmp/a\nrm ../../etc/x",
+        ],
+    );
+}
