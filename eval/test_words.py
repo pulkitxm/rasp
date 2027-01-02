@@ -67,7 +67,7 @@ class Swept(unittest.TestCase):
             good, bad = Path(folder, "good.js"), Path(folder, "bad.js")
             good.write_text("a;\n")
             bad.write_text("a; /* note */\n")
-            jobs = [(list(words.whole_files([good, bad])), str(fake), 1)]
+            jobs = [(list(words.whole_files([good, bad])), str(fake), None)]
             ((findings, counts),) = words.checked(jobs, 1)
         self.assertEqual([finding["file"] for finding in findings], [str(bad)])
         self.assertEqual(findings[0]["lost"], {"note": 1})
