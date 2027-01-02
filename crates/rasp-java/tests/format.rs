@@ -60,6 +60,39 @@ fn settles_where_google_java_format_does_not() {
 }
 
 #[test]
+fn a_line_comment_is_wrapped_inside_a_tag() {
+    let tags = [
+        "<br />",
+        "<p class=\"a\">",
+        "</li >",
+        "<dd id=\"a\" title=\"b c\">",
+    ];
+    for (tag, width) in tags
+        .iter()
+        .flat_map(|tag| (70..110).map(move |at| (tag, at)))
+    {
+        let text = format!("{} {tag} end", "x".repeat(width));
+        for source in [
+            format!("package a;/// {text}\n"),
+            format!("package a;// {text}\n"),
+            format!("class C {{\n  // {text}\n  int a;\n}}\n"),
+            format!("class C {{\n  int a;\n  /// {text}\n}}\n"),
+        ] {
+            for style in [Style::Google, Style::Aosp] {
+                let options = Options {
+                    style,
+                    ..Options::default()
+                };
+                let once = format(&source, &options).expect(&source);
+                let words = |text: &str| text.replace(['/', ' ', '\n'], "");
+                assert_eq!(words(&once), words(&source));
+                assert_eq!(format(&once, &options).unwrap(), once);
+            }
+        }
+    }
+}
+
+#[test]
 fn a_doc_comment_that_would_lose_the_use_of_an_import_stays_as_it_is() {
     let source = "import util.Executor;import orgorgapache.IndexWriterConfig;// javadocs\r \nimport lucene.Similarity;/**\r \n *   <li>Setting a custom scoring model: {@link IndexSearcher#setSimilarity(Similarity)}\r \n *   <li>Parallel per-segment search: {@link IndexSearcher#IndexSearcher(IndexReader, Executor)}\r \n *       search you may want to also {@link\r \n *       IndexWriterConfig#setMergedSegmentWarmer(IndexWriter.IndexReaderWarmer)} to warm newly\r \n */class SearcherFactory{newSearcher(IndexReader reader,IndexReader previousReader){}}";
     for style in [Style::Google, Style::Aosp] {

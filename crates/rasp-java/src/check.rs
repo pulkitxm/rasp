@@ -86,7 +86,22 @@ impl<'s, 'l> Reader<'s, 'l> {
             };
             let is_markdown = text.starts_with("///") || (goes_on && text.starts_with("//"));
             self.markdown_place = is_markdown.then_some(place);
-            let text = words(text, is_markdown);
+            let mut joined = Cow::Borrowed(text);
+            while is_markdown
+                && let Some(next) = lexed.comments.get(self.next_comment)
+                && next.start < end
+                && (next.start < self.header_end) == is_header
+            {
+                let line = &self.source[next.start as usize..next.end as usize];
+                if !line.starts_with("//") {
+                    break;
+                }
+                self.next_comment += 1;
+                let joined = joined.to_mut();
+                joined.push('\n');
+                joined.push_str(line);
+            }
+            let text = words(&joined, is_markdown);
             if is_header {
                 self.outline.header.push_str(&text);
                 continue;
@@ -300,8 +315,9 @@ fn words(comment: &str, is_markdown: bool) -> String {
     let mut out = String::with_capacity(comment.len());
     let mut rest = comment;
     let is_doc = is_markdown || comment.starts_with("/**");
+    let has_tags = is_markdown || !comment.starts_with("//");
     while let Some(c) = rest.chars().next() {
-        if let Some(end) = tag_end(rest, &LAYOUT_TAGS) {
+        if let Some(end) = tag_end(rest, &LAYOUT_TAGS).filter(|_| has_tags) {
             out.push(' ');
             rest = &rest[end..];
             continue;
@@ -402,6 +418,23 @@ mod tests {
         assert_eq!(error.offset as usize, before.find("// b").unwrap());
         let error = same_meaning(before, &before.replace("// b\n", "")).unwrap_err();
         assert_eq!(error.offset as usize, before.find("// b").unwrap());
+    }
+
+    #[test]
+    fn a_word_lost_between_two_line_comments_is_found() {
+        for (before, after) in [
+            ("// a <p b\n// c> d\n", "// a <p b\n// > d\n"),
+            ("// a <p class=b> c\n", "// a c\n"),
+            ("/// a <p b\n/// c <i> d\n", "/// a <p b\n/// <i> d\n"),
+            ("// a\n// b\n", "// a\n"),
+            ("/// a\n/// b\n", "/// a\n"),
+        ] {
+            let code = |text: &str| format!("class C {{\n{text}int a;\n}}\n");
+            assert!(
+                same_meaning(&code(before), &code(after)).is_err(),
+                "{before}"
+            );
+        }
     }
 
     #[test]
