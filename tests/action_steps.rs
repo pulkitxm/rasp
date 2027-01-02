@@ -30,6 +30,13 @@ impl Runner {
         Self { folder }
     }
 
+    fn with_program(&self, name: &str, script: &str) {
+        let path = self.folder.path().join("bin").join(name);
+        std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+        let made = Command::new("chmod").arg("+x").arg(&path).status().unwrap();
+        assert!(made.success());
+    }
+
     fn run(&self, name: &str, env: &[(&str, &str)]) -> (bool, String) {
         let root = self.folder.path();
         let path = std::env::var_os("PATH").unwrap_or_default();
@@ -113,6 +120,36 @@ fn an_empty_input_means_the_default_in_every_condition() {
             let asks = count(format!("inputs.{off} "));
             let asked_for = count(format!("inputs.{off} == 'true'"));
             assert_eq!(asks, asked_for, "{name}: {condition}");
+        }
+    }
+}
+
+#[test]
+fn arguments_on_several_lines_all_reach_rasp() {
+    let runner = Runner::new();
+    runner.with_program("rasp", "printf '<%s>' \"$@\"");
+    for (step, input, before) in [
+        ("rasp run", "RASP_ARGS", "<run><ci>"),
+        (
+            "rasp doctor",
+            "RASP_DOCTOR_ARGS",
+            "<doctor><--post><github>",
+        ),
+    ] {
+        for (given, after) in [
+            ("", ""),
+            ("-j 2", "<-j><2>"),
+            ("--a=*\n--b c\n", "<--a=*><--b><c>"),
+            ("\n  --a\n\n  --b\n", "<--a><--b>"),
+        ] {
+            let env = [
+                ("RASP_PIPELINE", "ci"),
+                ("RASP_STRICT_INPUT", ""),
+                (input, given),
+            ];
+            let (passes, text) = runner.run(step, &env);
+            assert!(passes, "{text}");
+            assert_eq!(text, format!("{before}{after}"), "{step} {given:?}");
         }
     }
 }
