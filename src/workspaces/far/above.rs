@@ -322,7 +322,7 @@ fn names_in(value: &toml::Value, found: &mut BTreeSet<String>) {
 }
 
 impl Reader<'_> {
-    fn folders_above(&self) -> Vec<PathBuf> {
+    pub(super) fn folders_above(&self) -> Vec<PathBuf> {
         let Some(top) = self.top.as_deref() else {
             return Vec::new();
         };
@@ -478,6 +478,7 @@ impl Reader<'_> {
         if members.is_empty() {
             return false;
         }
+        self.keep_around(folder, &members, None);
         let paths = members
             .iter()
             .flat_map(|pattern| expanded(folder, pattern))
@@ -493,6 +494,7 @@ impl Reader<'_> {
         let mut paths = Vec::new();
         for folder in above {
             let members = manifests::members_of_node(folder);
+            self.keep_around(folder, &members, None);
             let is_out = |pattern: &&String| pattern.split('/').any(|part| part == "..");
             paths.extend(
                 members
