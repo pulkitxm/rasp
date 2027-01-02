@@ -1673,11 +1673,16 @@ fn risk_of_files(name: &str, words: &[String], project: &Project) -> Option<&'st
             .then_some(OUTSIDE),
         "tee" => given.into_iter().find_map(writes),
         "sed" | "gsed" | "perl" if edits => {
-            let has_script = words
+            const SCRIPT: &[&str] = &["-e", "-f", "--expression", "--file"];
+            let has_script = words.iter().any(|word| SCRIPT.contains(&word.as_str()));
+            let mut is_next_a_script = false;
+            words
                 .iter()
-                .any(|word| matches!(word.as_str(), "-e" | "-f" | "--expression" | "--file"));
-            given
-                .into_iter()
+                .filter(|word| {
+                    let is_next = SCRIPT.contains(&word.as_str());
+                    let is_a_script = std::mem::replace(&mut is_next_a_script, is_next);
+                    !is_a_script && !is_flag(word)
+                })
                 .skip(usize::from(!has_script))
                 .find_map(writes)
         }
