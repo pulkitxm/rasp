@@ -188,8 +188,10 @@ way; that was not examined here.
 
 ## Checks
 
-- All 942 test programs of the workspace, run one by one with the comparison
-  tools of CI: 12,619 tests pass, none fails, 32 are ignored by their own mark.
+- All 942 test programs of the workspace, five at a time: 12,619 tests pass, none
+  fails, 32 are ignored by their own mark. The comparisons with swift-format,
+  SwiftLint, Go, rustfmt of the parity version, pip and dnf skipped themselves,
+  because these tools were not installed; nothing here touches them.
 - `cargo test --doc`: the workspace has no doc tests.
 - As a user that is not root: the 43 test files that take a permission away,
   `pipeline_key`, `stopped_runs` and the 1,711 unit tests of rasp. All pass but
