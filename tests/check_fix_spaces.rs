@@ -248,3 +248,25 @@ fn check_fix_sees_where_a_string_ends() {
         assert_eq!(read(dir.path(), path), text, "{path}: {}", fixed.both());
     }
 }
+
+#[test]
+fn check_and_fmt_agree_about_the_end_of_a_handlebars_file() {
+    for name in ["page.hbs", "page.handlebars"] {
+        let dir = project(&[(name, "<p>{{title}}</p>\n")]);
+        for (args, clean) in [
+            (&["fmt"][..], "formatted"),
+            (&["check", "--fix"], "no problems"),
+            (&["fmt", "--check"], "0 files need formatting"),
+            (&["check"], "no problems"),
+        ] {
+            let run = rasp(dir.path(), args);
+            assert_eq!(run.code, Some(0), "{name}: {args:?}: {}", run.both());
+            assert!(
+                run.both().contains(clean),
+                "{name}: {args:?}: {}",
+                run.both()
+            );
+        }
+        assert_eq!(read(dir.path(), name), "<p>{{title}}</p>", "{name}");
+    }
+}

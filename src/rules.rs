@@ -1726,6 +1726,7 @@ const BATCH_FILES: &[&str] = &["bat", "cmd"];
 const ESCAPED_BLANK: &str = "not fixed: the next line would join this one";
 const ELIXIR: &[&str] = &["ex", "exs"];
 const TABLES: &[&str] = &["csv", "tsv", "tab", "psv"];
+const FORMATTED_WITHOUT_LAST_NEWLINE: &[&str] = &["hbs", "handlebars"];
 
 pub(crate) fn trailing_whitespace(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     if !ctx.glance.may_end_in_blanks
@@ -1779,6 +1780,9 @@ pub(crate) fn final_newline(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     let ends_blank = last_line > 0
         && text.get(last_line..).unwrap_or("").trim().is_empty()
         && (ends || !keeps_its_end);
+    if !ends_blank && !ends && has_extension(ctx.path, FORMATTED_WITHOUT_LAST_NEWLINE) {
+        return;
+    }
     let (finding, replacement) = if ends_blank {
         let tail = text.get(trimmed.len()..).unwrap_or("");
         let newline = if tail.contains("\r\n") { "\r\n" } else { "\n" };
