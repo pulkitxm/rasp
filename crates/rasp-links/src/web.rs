@@ -270,10 +270,9 @@ fn is_upgrade(from: &Url, to: &Url) -> bool {
 
 impl Web {
     fn first(&self, page: usize, of: &Page) -> Job {
-        let method =
-            self.method
-                .clone()
-                .unwrap_or(if of.reads { Method::GET } else { Method::HEAD });
+        let given = self.method.clone();
+        let given = given.filter(|method| !of.reads || *method != Method::HEAD);
+        let method = given.unwrap_or(if of.reads { Method::GET } else { Method::HEAD });
         Job {
             page,
             stage: Stage::Page,
@@ -625,6 +624,7 @@ impl State {
 }
 
 fn pages(urls: &[Url], checks: Fragments, method: Option<&Method>) -> Vec<Page> {
+    let sends_a_page = method.is_none_or(|method| [Method::GET, Method::HEAD].contains(method));
     let mut pages: Vec<Page> = Vec::new();
     let mut known: HashMap<Url, usize> = HashMap::new();
     for (index, url) in urls.iter().enumerate() {
@@ -640,7 +640,7 @@ fn pages(urls: &[Url], checks: Fragments, method: Option<&Method>) -> Vec<Page> 
             pages.len() - 1
         });
         if let Some(page) = pages.get_mut(place) {
-            page.reads |= fragments::is_asked(&link, checks) && method.is_none_or(Method::is_safe);
+            page.reads |= sends_a_page && fragments::is_asked(&link, checks);
             page.links.push((index, link));
         }
     }
