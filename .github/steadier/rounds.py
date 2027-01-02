@@ -17,6 +17,7 @@ TIMING = [
     ("bin:rasp", "watch::tests::the_wait_for_more_grows_with_the_gathering_and_ends_after_a_second"),
     ("child_limits", "a_pause_of_rasp_and_its_formatter_does_not_count_as_waiting"),
     ("rasp-write", "watched::tests::a_pause_counts_as_a_short_gap_and_work_in_full"),
+    ("rasp-write:watched", "a_pause_at_any_moment_sets_no_thread_back"),
     ("rasp-cfamily:pause", "a_pause_is_not_spent_on_a_file_and_endless_work_stops_at_the_limit"),
     ("rasp-dart:pause", "a_pause_is_not_spent_on_a_file_and_endless_work_stops_at_the_limit"),
     ("rasp-infra:pause", "a_pause_is_not_spent_on_a_file"),
