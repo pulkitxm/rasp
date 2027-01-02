@@ -1343,6 +1343,28 @@ fn a_setting_for_ruff_that_rasp_toml_has_too_is_imported() {
 }
 
 #[test]
+fn a_file_at_the_top_that_flake8_leaves_out_hides_no_other_of_that_name() {
+    for exclude in ["./setup.py", "./set*.py", "**/setup.py"] {
+        let flake8 = format!("[flake8]\nselect = F\nexclude = {exclude}\n");
+        let repo = Repo::new(&[
+            ("setup.py", "import os\n"),
+            ("sub/setup.py", "import os\n"),
+            (".flake8", &flake8),
+        ]);
+        let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+        let (_, said) = repo.rasp_with(&["lint"], None);
+        let of_sub = said.lines().any(|line| line.trim() == "sub/setup.py");
+        let of_the_top = said.lines().any(|line| line.trim() == "setup.py");
+        let is_at_the_top = exclude.starts_with("./");
+        assert_eq!(
+            (of_sub, of_the_top),
+            (is_at_the_top, !is_at_the_top),
+            "{out}\n{said}"
+        );
+    }
+}
+
+#[test]
 fn a_second_run_does_not_double_the_overrides_of_eslint() {
     let repo = Repo::new(&[
         (
