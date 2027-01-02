@@ -703,11 +703,13 @@ fn run_split(args: &SplitArgs) -> Result<ExitCode> {
         );
         let mut routes: std::collections::HashMap<String, std::collections::BTreeSet<String>> =
             std::collections::HashMap::new();
-        let mut flat = Vec::new();
-        split::flatten(&value, "", &separator, &mut flat);
+        let flat: Vec<String> = split::flatten(&value)
+            .iter()
+            .map(|(path, _)| path.join(&separator))
+            .collect();
         for u in &usages {
             let route = split::route_of(&u.rel).unwrap_or_else(|| "common".to_owned());
-            for (key, _) in &flat {
+            for key in &flat {
                 let hit = if u.dynamic {
                     !u.key.is_empty() && key.starts_with(&u.key)
                 } else {
@@ -719,7 +721,7 @@ fn run_split(args: &SplitArgs) -> Result<ExitCode> {
             }
         }
         flat.iter()
-            .map(|(key, _)| {
+            .map(|key| {
                 let group = match routes.get(key) {
                     Some(set) if set.len() == 1 => set
                         .iter()
@@ -739,6 +741,7 @@ fn run_split(args: &SplitArgs) -> Result<ExitCode> {
     }
     let mut out = rasp_write::stdout().lock();
     let style = Style::stdout();
+    let mut plans = Vec::new();
     for target in &targets {
         let (value, _) = if *target == file {
             (value.clone(), indent.clone())
@@ -753,18 +756,21 @@ fn run_split(args: &SplitArgs) -> Result<ExitCode> {
                 .join(target.file_stem().unwrap_or_default()),
             (None, _) => target.with_extension(""),
         };
-        let groups = |key: &str| -> Option<String> {
-            match args.by {
-                split::By::Prefix => split::prefix_group(key, &separator, args.depth.get()),
-                split::By::Route => Some(
-                    mapping
-                        .get(key)
-                        .cloned()
-                        .unwrap_or_else(|| "common".to_owned()),
-                ),
-            }
+        let groups = |path: &[String]| match args.by {
+            split::By::Prefix => split::below_prefix(path, &separator, args.depth.get()),
+            split::By::Route => Some((
+                mapping
+                    .get(&path.join(&separator))
+                    .cloned()
+                    .unwrap_or_else(|| "common".to_owned()),
+                path.to_vec(),
+            )),
         };
         let plan = split::plan(&value, &separator, &groups, keep_prefix, &dir)?;
+        split::refuse_to_overwrite(&plan)?;
+        plans.push((target, value, plan));
+    }
+    for (target, value, plan) in plans {
         writeln!(out, "{}", style.bold(&shown(&ctx.root, target)))?;
         for path in plan.outputs.keys() {
             let file = discover::normalize(path.strip_prefix(&plan.dir).unwrap_or(path));

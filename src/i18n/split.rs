@@ -1,13 +1,14 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use serde_json::{Map, Value};
 
-use super::write::{indent_of, insert_path, json_string};
+use super::write::{indent_of, json_string};
 
 pub(crate) const ROOT_FILE: &str = "_root";
 pub(crate) const ORDER_FILE: &str = ".rasp-split.json";
+const ORDER_NAME: &str = ".rasp-split";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub(crate) enum By {
@@ -15,25 +16,42 @@ pub(crate) enum By {
     Route,
 }
 
-pub(crate) fn flatten(
-    value: &Value,
-    prefix: &str,
-    separator: &str,
-    out: &mut Vec<(String, Value)>,
-) {
-    match value {
-        Value::Object(map) if !map.is_empty() => {
-            for (key, item) in map {
-                let path = if prefix.is_empty() {
-                    key.clone()
-                } else {
-                    format!("{prefix}{separator}{key}")
-                };
-                flatten(item, &path, separator, out);
+pub(crate) type KeyPath = Vec<String>;
+
+pub(crate) fn flatten(value: &Value) -> Vec<(KeyPath, Value)> {
+    fn below(value: &Value, path: &mut KeyPath, out: &mut Vec<(KeyPath, Value)>) {
+        match value {
+            Value::Object(map) if !map.is_empty() => {
+                for (key, item) in map {
+                    path.push(key.clone());
+                    below(item, path, out);
+                    drop(path.pop());
+                }
             }
+            other if !path.is_empty() => out.push((path.clone(), other.clone())),
+            _ => {}
         }
-        other => out.push((prefix.to_owned(), other.clone())),
     }
+    let mut out = Vec::new();
+    below(value, &mut Vec::new(), &mut out);
+    out
+}
+
+fn place(root: &mut Map<String, Value>, path: &[String], value: Value) -> bool {
+    let Some((last, parents)) = path.split_last() else {
+        return true;
+    };
+    let mut current = root;
+    for part in parents {
+        let slot = current
+            .entry(part.clone())
+            .or_insert_with(|| Value::Object(Map::new()));
+        let Value::Object(next) = slot else {
+            return false;
+        };
+        current = next;
+    }
+    current.insert(last.clone(), value).is_none()
 }
 
 pub(crate) fn read_json(path: &Path) -> Result<(Value, String)> {
@@ -47,12 +65,48 @@ pub(crate) fn read_json(path: &Path) -> Result<(Value, String)> {
     Ok((value, indent_of(&text)))
 }
 
-pub(crate) fn prefix_group(key: &str, separator: &str, depth: usize) -> Option<String> {
-    let parts: Vec<&str> = key.split(separator).collect();
-    if parts.len() <= depth {
-        return None;
+fn pieces<'a>(name: &'a str, separator: &str) -> Vec<&'a str> {
+    if separator.is_empty() {
+        vec![name]
+    } else {
+        name.split(separator).collect()
     }
-    Some(parts.get(..depth)?.join("/"))
+}
+
+pub(crate) fn below_prefix(
+    path: &[String],
+    separator: &str,
+    depth: usize,
+) -> Option<(String, KeyPath)> {
+    let mut names = Vec::new();
+    let mut rest = Vec::new();
+    for (at, part) in path.iter().enumerate() {
+        let free = depth - names.len();
+        if free == 0 {
+            rest.extend_from_slice(path.get(at..)?);
+            break;
+        }
+        let pieces = pieces(part, separator);
+        let is_prose = |piece: &&str| piece.is_empty() || piece.contains(char::is_whitespace);
+        if part.is_empty() || pieces.len() > 1 && pieces.iter().any(is_prose) {
+            return None;
+        }
+        if let Some((first, more)) = pieces
+            .split_at_checked(free)
+            .filter(|(_, more)| !more.is_empty())
+        {
+            names.extend_from_slice(first);
+            rest.push(more.join(separator));
+            rest.extend_from_slice(path.get(at + 1..)?);
+            break;
+        }
+        names.extend(pieces);
+    }
+    let last = names.last()?;
+    let is_taken = [ROOT_FILE, ORDER_NAME]
+        .iter()
+        .any(|name| last.eq_ignore_ascii_case(name));
+    (!rest.is_empty() && !is_taken).then(|| (names.join("/"), rest))
 }
 
 pub(crate) fn route_of(rel: &str) -> Option<String> {
@@ -84,25 +138,32 @@ pub(crate) fn route_of(rel: &str) -> Option<String> {
 pub(crate) struct SplitPlan {
     pub(crate) outputs: BTreeMap<PathBuf, Value>,
     pub(crate) counts: BTreeMap<String, usize>,
-    pub(crate) order: Vec<String>,
+    order: Vec<Value>,
     pub(crate) dir: PathBuf,
 }
 
 pub(crate) fn plan(
     value: &Value,
     separator: &str,
-    groups: &dyn Fn(&str) -> Option<String>,
+    groups: &dyn Fn(&[String]) -> Option<(String, KeyPath)>,
     keep_prefix: bool,
     out_dir: &Path,
 ) -> Result<SplitPlan> {
-    let mut flat = Vec::new();
-    flatten(value, "", separator, &mut flat);
+    let flat = flatten(value);
     let mut buckets: BTreeMap<String, Map<String, Value>> = BTreeMap::new();
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
-    let order: Vec<String> = flat.iter().map(|(key, _)| key.clone()).collect();
-    for (key, item) in flat {
-        let group = groups(&key);
-        let name = group.clone().unwrap_or_else(|| ROOT_FILE.to_owned());
+    let mut names: BTreeMap<String, String> = BTreeMap::new();
+    let mut stored_as: BTreeSet<(String, String)> = BTreeSet::new();
+    let order = flat
+        .iter()
+        .map(|(path, _)| recorded(path, separator))
+        .collect();
+    if flat.is_empty() {
+        drop(buckets.insert(ROOT_FILE.to_owned(), Map::new()));
+    }
+    for (path, item) in flat {
+        let key = path.join(separator);
+        let (name, below) = groups(&path).unwrap_or_else(|| (ROOT_FILE.to_owned(), path.clone()));
         if !names_a_file_below(&name) {
             bail!(
                 "the key `{}` would be written to `{}.json`, which cannot be a file in {}; rename the key or split it by hand",
@@ -111,20 +172,24 @@ pub(crate) fn plan(
                 out_dir.display()
             );
         }
-        let stored = match (&group, keep_prefix) {
-            (Some(g), false) => {
-                let prefix = format!("{}{separator}", g.replace('/', separator));
-                key.strip_prefix(&prefix).unwrap_or(&key).to_owned()
-            }
-            _ => key,
-        };
-        insert_path(
-            buckets.entry(name.clone()).or_default(),
-            &stored,
-            separator,
-            item,
-            false,
-        );
+        let same = names
+            .entry(as_on_disk(&name))
+            .or_insert_with(|| name.clone());
+        if *same != name {
+            bail!(
+                "`{}.json` and `{}.json` are one file on this system; rename one of the keys or split them by hand",
+                same.escape_debug(),
+                name.escape_debug()
+            );
+        }
+        let stored = if keep_prefix { path } else { below };
+        let is_new = stored_as.insert((name.clone(), stored.join(separator)));
+        if !place(buckets.entry(name.clone()).or_default(), &stored, item) || !is_new {
+            bail!(
+                "the key `{}` is there twice, once with its parts joined and once nested; rename one of them",
+                key.escape_debug()
+            );
+        }
         *counts.entry(name).or_default() += 1;
     }
     let outputs = buckets
@@ -139,6 +204,90 @@ pub(crate) fn plan(
     })
 }
 
+fn as_on_disk(name: &str) -> String {
+    if cfg!(any(windows, target_os = "macos")) {
+        name.to_lowercase()
+    } else {
+        name.to_owned()
+    }
+}
+
+fn recorded(path: &[String], separator: &str) -> Value {
+    let key = path.join(separator);
+    if pieces(&key, separator).iter().eq(path) {
+        Value::String(key)
+    } else {
+        Value::from(path)
+    }
+}
+
+#[derive(Default)]
+struct Order {
+    paths: Vec<KeyPath>,
+    found: HashMap<(String, String), usize>,
+    is_flat: bool,
+}
+
+impl Order {
+    fn read(dir: &Path, separator: &str, prefixed: bool) -> Self {
+        let paths: Vec<KeyPath> = rasp_write::read_disk_to_string(dir.join(ORDER_FILE))
+            .ok()
+            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+            .and_then(|found| found.get("order")?.as_array().cloned())
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|entry| match entry {
+                Value::String(key) => Some(
+                    pieces(&key, separator)
+                        .into_iter()
+                        .map(str::to_owned)
+                        .collect(),
+                ),
+                other => serde_json::from_value(other).ok(),
+            })
+            .collect();
+        let mut found = HashMap::new();
+        for (at, path) in paths.iter().enumerate() {
+            let depths = path.iter().map(|part| pieces(part, separator).len());
+            let depths = if prefixed { depths.sum() } else { 0 };
+            let below = (1..depths)
+                .filter_map(|depth| below_prefix(path, separator, depth))
+                .map(|(name, rest)| (name, rest.join(separator)));
+            for place in below.chain([(String::new(), path.join(separator))]) {
+                let _: &mut usize = found.entry(place).or_insert(at);
+            }
+        }
+        let is_flat = paths
+            .iter()
+            .any(|path| pieces(&path.concat(), separator).len() > 1)
+            && paths.iter().all(|path| path.len() == 1);
+        Self {
+            paths,
+            found,
+            is_flat,
+        }
+    }
+
+    fn place_of(&self, name: &str, path: KeyPath, separator: &str) -> (usize, KeyPath) {
+        let stored = (name.to_owned(), path.join(separator));
+        if let Some(at) = self.found.get(&stored)
+            && let Some(path) = self.paths.get(*at)
+        {
+            return (*at, path.clone());
+        }
+        let mut full: KeyPath = name
+            .split('/')
+            .filter(|_| !name.is_empty())
+            .map(str::to_owned)
+            .collect();
+        full.extend(path);
+        if self.is_flat {
+            full = vec![full.join(separator)];
+        }
+        (usize::MAX, full)
+    }
+}
+
 fn names_a_file_below(name: &str) -> bool {
     let is_kept_apart = !cfg!(windows) || !name.contains(['\\', ':']);
     is_kept_apart
@@ -149,7 +298,7 @@ fn names_a_file_below(name: &str) -> bool {
 
 pub(crate) fn merge(dir: &Path, separator: &str, prefixed: bool) -> Result<(Value, String)> {
     let mut walk = rasp_grep::ignore::WalkBuilder::new(dir);
-    let (found, errors) = walk.hidden(false).found();
+    let (found, errors) = walk.standard_filters(false).found();
     let mut unread = errors
         .into_iter()
         .filter(|error| error.io_error().is_some());
@@ -167,57 +316,59 @@ pub(crate) fn merge(dir: &Path, separator: &str, prefixed: bool) -> Result<(Valu
         })
         .collect();
     files.sort();
-    let order: Vec<String> = rasp_write::read_disk_to_string(dir.join(ORDER_FILE))
-        .ok()
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-        .and_then(|v| v.get("order").cloned())
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_default();
-    let rank: std::collections::HashMap<&str, usize> = order
-        .iter()
-        .enumerate()
-        .map(|(at, key)| (key.as_str(), at))
-        .collect();
-    let mut merged: Vec<(String, Value)> = Vec::new();
+    let order = Order::read(dir, separator, prefixed);
+    let mut merged = Vec::new();
     if files.is_empty() {
         bail!("no JSON files under {}", dir.display());
     }
-    let mut root = Map::new();
-    let mut seen: BTreeSet<String> = BTreeSet::new();
     let mut indent = None;
     for path in files {
         let rel = super::discover::normalize(path.strip_prefix(dir).unwrap_or(&path));
-        let namespace = rel.trim_end_matches(".json").to_owned();
+        let namespace = rel.strip_suffix(".json").unwrap_or(&rel);
+        let is_whole =
+            !prefixed || namespace == ROOT_FILE || namespace.ends_with(&format!("/{ROOT_FILE}"));
+        let namespace = if is_whole { "" } else { namespace };
         let (value, file_indent) = read_json(&path)?;
         let _: &String = indent.get_or_insert(file_indent);
-        let mut flat = Vec::new();
-        flatten(&value, "", separator, &mut flat);
-        for (key, item) in flat {
-            let full = if prefixed
-                && namespace != ROOT_FILE
-                && !namespace.ends_with(&format!("/{ROOT_FILE}"))
-            {
-                format!("{}{separator}{key}", namespace.replace('/', separator))
-            } else {
-                key
-            };
-            if !seen.insert(full.clone()) {
-                bail!(
-                    "`{full}` is defined in more than one file under {}",
-                    dir.display()
-                );
-            }
-            merged.push((full, item));
+        for (key, item) in flatten(&value) {
+            merged.push((order.place_of(namespace, key, separator), item));
         }
     }
-    merged.sort_by_key(|(key, _)| rank.get(key.as_str()).copied().unwrap_or(usize::MAX));
-    for (key, item) in merged {
-        insert_path(&mut root, &key, separator, item, false);
+    merged.sort_by_key(|((at, _), _)| *at);
+    let mut root = Map::new();
+    for ((_, path), item) in merged {
+        if !place(&mut root, &path, item) {
+            bail!(
+                "`{}` is defined in more than one file under {}",
+                path.join(separator),
+                dir.display()
+            );
+        }
     }
     Ok((
         Value::Object(root),
         indent.unwrap_or_else(|| "  ".to_owned()),
     ))
+}
+
+pub(crate) fn refuse_to_overwrite(plan: &SplitPlan) -> Result<()> {
+    if plan.dir.join(ORDER_FILE).exists() {
+        return Ok(());
+    }
+    for (path, value) in &plan.outputs {
+        let before = crate::write::text_before(path)
+            .with_context(|| format!("cannot read {}", path.display()))?;
+        let Some(before) = before else {
+            continue;
+        };
+        if serde_json::from_str::<Value>(&before).ok().as_ref() != Some(value) {
+            bail!(
+                "{} is there already and holds something else; name another folder with --out, or move the file away",
+                path.display()
+            );
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn write_plan(plan: &SplitPlan, indent: &str) -> Result<()> {
@@ -251,7 +402,7 @@ mod tests {
 
     use serde_json::json;
 
-    use super::{plan, prefix_group, route_of};
+    use super::{below_prefix, plan, route_of};
 
     #[test]
     fn prefix_split_and_routes() {
@@ -259,7 +410,7 @@ mod tests {
         let p = plan(
             &value,
             ".",
-            &|k| prefix_group(k, ".", 1),
+            &|path| below_prefix(path, ".", 1),
             false,
             Path::new("out"),
         )

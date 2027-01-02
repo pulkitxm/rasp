@@ -28,44 +28,29 @@ pub(crate) fn json_string(value: &Value, indent: &str) -> Result<String> {
     Ok(text)
 }
 
-fn is_flat(object: &Map<String, Value>) -> bool {
-    !object.is_empty()
-        && object.values().all(|v| !v.is_object())
-        && object.keys().any(|k| k.contains('.'))
-}
-
-pub(crate) fn insert_path(
-    root: &mut Map<String, Value>,
-    key: &str,
-    separator: &str,
-    value: Value,
-    flat: bool,
-) {
-    if flat || separator.is_empty() || root.contains_key(key) {
-        drop(root.insert(key.to_owned(), value));
-        return;
-    }
-    let parts: Vec<&str> = key.split(separator).collect();
-    let mut current = root;
-    let Some((last, parents)) = parts.split_last() else {
-        return;
+fn insert(node: &mut Value, steps: &[(String, bool)], text: &str) -> bool {
+    let Some(((name, is_list), rest)) = steps.split_first() else {
+        *node = Value::String(text.to_owned());
+        return true;
     };
-    for (index, part) in parents.iter().enumerate() {
-        let blocked = current.get(*part).is_some_and(|v| !v.is_object());
-        if blocked {
-            let rest = parts.get(index..).map_or_default(|p| p.join(separator));
-            drop(current.insert(rest, value));
-            return;
-        }
-        let slot = current
-            .entry((*part).to_owned())
-            .or_insert_with(|| Value::Object(Map::new()));
-        let Value::Object(next) = slot else {
-            return;
+    if node.is_null() {
+        *node = if *is_list {
+            Value::Array(Vec::new())
+        } else {
+            Value::Object(Map::new())
         };
-        current = next;
     }
-    drop(current.insert((*last).to_owned(), value));
+    let slot = match node {
+        Value::Object(items) => Some(items.entry(name.clone()).or_insert(Value::Null)),
+        Value::Array(items) => name.parse::<usize>().ok().and_then(|at| {
+            if at == items.len() {
+                items.push(Value::Null);
+            }
+            items.get_mut(at)
+        }),
+        _ => None,
+    };
+    slot.is_some_and(|slot| insert(slot, rest, text))
 }
 
 fn message_text(message: &Message) -> Result<String> {
@@ -107,8 +92,9 @@ pub(crate) fn apply(
         .transpose()?;
     let source = source.as_deref();
     let updated = match kind {
-        Kind::Json | Kind::Arb => json(&existing, kind, locale, separator, additions, source)?,
-        Kind::Yaml => yaml(&existing, locale, separator, additions, source)?,
+        Kind::Json | Kind::Arb | Kind::Yaml => {
+            inserted(&existing, kind, locale, separator, additions, source)?
+        }
         Kind::Po => po(&existing, locale, additions, source),
         Kind::Android => android(&existing, additions, source),
         Kind::Strings => strings(&existing, additions)?,
@@ -154,7 +140,7 @@ fn inserted(
     separator: &str,
     additions: &[(String, Message)],
     source: Option<&str>,
-) -> Result<Option<String>> {
+) -> Result<String> {
     let is_json = kind != Kind::Yaml;
     let read: fn(&str) -> Option<Node> = if is_json { read_json } else { read_yaml };
     let blank = if is_json { "{}\n" } else { "" };
@@ -176,7 +162,8 @@ fn inserted(
         _ => None,
     };
     let Some(tree) = read(&text) else {
-        return Ok(None);
+        drop(parsed(&text, is_json)?);
+        bail!("the existing file cannot be read");
     };
     let original = source.and_then(read);
     let original_root = original.as_ref().and_then(only_locale);
@@ -191,6 +178,9 @@ fn inserted(
     let root = only_locale(&tree)
         .filter(same)
         .or_else(|| (is_blank && is_wrapped).then(|| locale.to_owned()));
+    if !is_json && is_blank && text.trim() == "{}" {
+        text.clear();
+    }
     if !is_json
         && is_blank
         && let Some(root) = &root
@@ -221,96 +211,33 @@ fn inserted(
         .map(|(key, message)| Ok((key.as_str(), message_text(message)?)))
         .collect::<Result<Vec<_>>>()?;
     let texts: Vec<(&str, &str)> = texts.iter().map(|(k, v)| (*k, v.as_str())).collect();
-    let written = catalog.put(&mut text, &texts, read, is_json);
-    Ok(written.is_ok().then_some(text))
-}
-
-fn json(
-    existing: &str,
-    kind: Kind,
-    locale: &str,
-    separator: &str,
-    additions: &[(String, Message)],
-    source: Option<&str>,
-) -> Result<String> {
-    if let Some(text) = inserted(existing, kind, locale, separator, additions, source)? {
-        return Ok(text);
-    }
-    let mut root: Map<String, Value> = if existing.trim().is_empty() {
-        Map::new()
-    } else {
-        serde_json::from_str(existing).context("cannot parse the existing JSON")?
+    let before = text.clone();
+    let places = match catalog.put(&mut text, &texts, tree, read, is_json) {
+        Ok(splice::Put::InPlace) => return Ok(text),
+        Ok(splice::Put::Apart(places)) => places,
+        Err(why) => bail!(why),
     };
-    if kind == Kind::Arb && !root.contains_key("@@locale") && existing.trim().is_empty() {
-        drop(root.insert("@@locale".to_owned(), Value::String(locale.to_owned())));
-    }
-    let wrapped = root.len() == 1 && root.get(locale).is_some_and(Value::is_object);
-    let flat = kind == Kind::Arb || is_flat(&root);
-    {
-        let target = if wrapped {
-            match root.get_mut(locale) {
-                Some(Value::Object(inner)) => inner,
-                _ => &mut root,
-            }
-        } else {
-            &mut root
-        };
-        for (key, message) in additions {
-            insert_path(
-                target,
-                key,
-                separator,
-                Value::String(message_text(message)?),
-                flat,
-            );
+    let mut whole = parsed(&before, is_json)?;
+    for (steps, (key, text)) in places.iter().zip(&texts) {
+        if !insert(&mut whole, steps, text) {
+            bail!("`{key}` has no place in the file");
         }
     }
-    json_string(&Value::Object(root), &indent_of(existing))
+    if is_json {
+        json_string(&whole, &unit)
+    } else {
+        Ok(serde_yaml_ng::to_string(&whole)?)
+    }
 }
 
-fn yaml(
-    existing: &str,
-    locale: &str,
-    separator: &str,
-    additions: &[(String, Message)],
-    source: Option<&str>,
-) -> Result<String> {
-    if let Some(text) = inserted(existing, Kind::Yaml, locale, separator, additions, source)? {
-        return Ok(text);
-    }
-    let parsed: Value = if existing.trim().is_empty() {
-        Value::Object(Map::new())
+fn parsed(text: &str, is_json: bool) -> Result<Value> {
+    if is_json {
+        serde_json::from_str(text).context("cannot parse the existing JSON")
+    } else if text.trim().is_empty() {
+        Ok(Value::Null)
     } else {
-        serde_yaml_ng::from_str(existing).context("cannot parse the existing YAML")?
-    };
-    let Value::Object(mut root) = parsed else {
-        bail!("the YAML file is not a mapping");
-    };
-    let wrapped = (root.len() == 1 && root.get(locale).is_some_and(Value::is_object))
-        || (root.is_empty() && plural::is_locale(locale));
-    if wrapped && root.is_empty() {
-        drop(root.insert(locale.to_owned(), Value::Object(Map::new())));
+        serde_yaml_ng::from_str(text).context("cannot parse the existing YAML")
     }
-    {
-        let target = if wrapped {
-            match root.get_mut(locale) {
-                Some(Value::Object(inner)) => inner,
-                _ => &mut root,
-            }
-        } else {
-            &mut root
-        };
-        for (key, message) in additions {
-            insert_path(
-                target,
-                key,
-                separator,
-                Value::String(message_text(message)?),
-                false,
-            );
-        }
-    }
-    Ok(serde_yaml_ng::to_string(&Value::Object(root))?)
 }
 
 fn po_string(keyword: &str, value: &str) -> String {

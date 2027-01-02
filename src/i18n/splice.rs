@@ -3,7 +3,7 @@ use std::ops::Range;
 use super::formats::{Node, open_quote, yaml_key};
 use super::plural;
 
-type Steps = Vec<(String, bool)>;
+pub(crate) type Steps = Vec<(String, bool)>;
 
 fn child<'n>(node: &'n Node, name: &str) -> Option<&'n Node> {
     match node {
@@ -467,15 +467,22 @@ pub(crate) struct Catalog<'a> {
     pub(crate) source: Option<&'a Node>,
 }
 
+pub(crate) enum Put {
+    InPlace,
+    Apart(Vec<Steps>),
+}
+
 impl Catalog<'_> {
     pub(crate) fn put(
         &self,
         text: &mut String,
         additions: &[(&str, &str)],
+        mut tree: Node,
         read: fn(&str) -> Option<Node>,
         is_json: bool,
-    ) -> Result<(), String> {
-        let mut tree = read(text).ok_or_else(|| "the file cannot be read".to_owned())?;
+    ) -> Result<Put, String> {
+        let mut is_in_place = true;
+        let mut places = Vec::new();
         for (key, value) in additions {
             let steps: Steps = {
                 let inside = self.root.map_or(Some(&tree), |root| child(&tree, root));
@@ -485,20 +492,20 @@ impl Catalog<'_> {
                 let root = self.root.map(|root| (root.to_owned(), false));
                 root.into_iter().chain(own).collect()
             };
-            let written = if is_json {
-                json_put(text, &steps, value, self.unit)
+            if is_json {
+                is_in_place &= json_put(text, &steps, value, self.unit).is_some();
             } else {
                 yaml_put(text, &steps, value, self.unit);
-                Some(())
-            };
-            if !put(&mut tree, &steps, value) || written.is_none() {
+            }
+            if !put(&mut tree, &steps, value) {
                 return Err(format!("`{key}` has no place in the file"));
             }
+            places.push(steps);
         }
-        if read(text).as_ref() == Some(&tree) {
-            Ok(())
+        if is_in_place && read(text).as_ref() == Some(&tree) {
+            Ok(Put::InPlace)
         } else {
-            Err("the file has a form that cannot be edited in place".to_owned())
+            Ok(Put::Apart(places))
         }
     }
 }
