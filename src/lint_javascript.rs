@@ -158,7 +158,7 @@ impl JavascriptLint {
         Some(plugins)
     }
 
-    pub(crate) fn json(&self, preset: Preset) -> Result<Value> {
+    fn json(&self, preset: Preset, extended: &[Value]) -> Result<Value> {
         let mut config = Map::new();
         let mut put = |key: &str, value: Value| {
             if !value.is_null() {
@@ -191,13 +191,13 @@ impl JavascriptLint {
             Value::Array(overrides.collect::<Result<Vec<_>>>()?),
         );
         if preset == Preset::Strict {
-            strict::add_to(&mut config, self)?;
+            strict::add_to(&mut config, self, extended)?;
         }
         Ok(Value::Object(config))
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
-        let json = self.json(Preset::default())?;
+        let json = self.json(Preset::default(), &[])?;
         let may_come_from_elsewhere = !self.extends.is_empty()
             || self.js_plugins.is_some()
             || self.overrides.iter().any(|item| item.js_plugins.is_some());
@@ -262,6 +262,39 @@ fn has_one_for_oxlint(file: &Path) -> bool {
         .any(|name| file.with_file_name(name).is_file())
 }
 
+const MOST_EXTENDED: usize = 64;
+
+fn extended(dir: &Path, extends: &[String], found: &mut Vec<Value>) {
+    for path in extends {
+        if found.len() >= MOST_EXTENDED {
+            return;
+        }
+        let path = dir.join(path);
+        let Some(config) = crate::engine::read_text(&path)
+            .ok()
+            .and_then(|text| parsed(&text))
+        else {
+            continue;
+        };
+        let further: Vec<String> = config
+            .get("extends")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|path| path.as_str().map(str::to_owned))
+            .collect();
+        found.push(config);
+        extended(path.parent().unwrap_or(dir), &further, found);
+    }
+}
+
+fn parsed(text: &str) -> Option<Value> {
+    let options = jsonc_parser::ParseOptions::default();
+    jsonc_parser::cst::CstRootNode::parse(text, &options)
+        .ok()?
+        .to_serde_value()
+}
+
 pub(crate) fn read(file: &Path) -> Option<Result<String, String>> {
     if !crate::config::is_file_name(file) && !is_named(file) {
         return None;
@@ -275,7 +308,14 @@ pub(crate) fn read(file: &Path) -> Option<Result<String, String>> {
         }
         None => return None,
     };
-    let json = own.and_then(|own| own.json(preset));
+    let json = own.and_then(|own| {
+        let mut found = Vec::new();
+        if preset == Preset::Strict {
+            let dir = file.parent().unwrap_or_else(|| Path::new(""));
+            extended(dir, &own.extends, &mut found);
+        }
+        own.json(preset, &found)
+    });
     Some(
         json.map(|json| json.to_string())
             .map_err(|error| format!("{error:#}")),

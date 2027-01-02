@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::Result;
 use serde_json::{Map, Value, json};
 
-use super::{Category, DEFAULT_PLUGINS, JavascriptLint, rule};
+use super::{DEFAULT_PLUGINS, JavascriptLint, rule};
 use crate::biome_rules::{PACKAGES, RULES, Rule, like_biome};
 use crate::config::RuleSetting;
 use crate::diagnostic::Severity;
@@ -90,11 +90,21 @@ fn plugin_of(name: &str) -> Option<&str> {
     name.split_once('/').map(|(plugin, _)| plugin)
 }
 
+fn names_in(config: &Value) -> Option<impl Iterator<Item = &String>> {
+    config.get("rules")?.as_object().map(Map::keys)
+}
+
 struct Named(BTreeSet<String>);
 
 impl Named {
     fn holds(&self, name: &str) -> bool {
         self.0.contains(&canonical(name))
+    }
+
+    fn of(own: &JavascriptLint, extended: &[Value]) -> Self {
+        let elsewhere = extended.iter().filter_map(|config| names_in(config));
+        let names = own.rules.keys().chain(elsewhere.flatten());
+        Self(names.map(|name| canonical(name)).collect())
     }
 
     fn leaves_to_another(&self, name: &str) -> bool {
@@ -123,14 +133,82 @@ fn on_by_default(own: &Named) -> BTreeMap<Scope, BTreeSet<&'static str>> {
     found
 }
 
-fn errors(names: &BTreeSet<&'static str>) -> Result<Map<String, Value>> {
-    names
-        .iter()
-        .map(|name| {
-            let setting: RuleSetting = like_biome(name, "error").try_into()?;
-            Ok(((*name).to_owned(), rule(name, &setting)?))
-        })
-        .collect()
+fn group_in_biome(name: &str) -> Option<&'static str> {
+    if plugin_of(name) != Some("biome") {
+        return None;
+    }
+    let rule = RULES.iter().find(|rule| rule.equal.contains(&name))?;
+    Some(match rule.group {
+        "performance" => "perf",
+        group => group,
+    })
+}
+
+struct Levels(BTreeMap<String, Severity>);
+
+impl Levels {
+    fn of(own: &JavascriptLint, extended: &[Value]) -> Self {
+        let mut levels = BTreeMap::new();
+        for config in extended.iter().rev() {
+            let categories = config.get("categories").and_then(Value::as_object);
+            for (category, level) in categories.into_iter().flatten() {
+                let level = match level {
+                    Value::String(level) if matches!(level.as_str(), "off" | "allow") => {
+                        Severity::Off
+                    }
+                    Value::String(level) if level == "warn" => Severity::Warn,
+                    _ => Severity::Error,
+                };
+                _ = levels.insert(category.clone(), level);
+            }
+        }
+        for (category, level) in &own.categories {
+            if let Value::String(name) = json!(category) {
+                _ = levels.insert(name, *level);
+            }
+        }
+        Self(levels)
+    }
+
+    fn of_category(&self, category: &str) -> Option<Severity> {
+        self.0.get(category).copied()
+    }
+
+    fn of_rule(&self, name: &str) -> Severity {
+        group_in_biome(name)
+            .and_then(|group| self.of_category(group))
+            .or_else(|| self.of_category(oxlint::category(name)?))
+            .unwrap_or(Severity::Error)
+    }
+
+    fn settings(&self, names: &BTreeSet<&'static str>) -> Result<Map<String, Value>> {
+        names
+            .iter()
+            .map(|name| {
+                let level = match self.of_rule(name) {
+                    Severity::Error => "error",
+                    Severity::Warn => "warn",
+                    Severity::Off => "off",
+                };
+                let setting: RuleSetting = like_biome(name, level).try_into()?;
+                Ok(((*name).to_owned(), rule(name, &setting)?))
+            })
+            .collect()
+    }
+}
+
+fn leave_to_the_named(overrides: &mut [Value], chosen: &BTreeSet<&str>) {
+    for item in overrides {
+        let Some(rules) = item.get_mut("rules").and_then(Value::as_object_mut) else {
+            continue;
+        };
+        let named = Named(rules.keys().map(|name| canonical(name)).collect());
+        for (other, kept) in SAME_MISTAKE {
+            if chosen.contains(kept) && named.holds(other) && !named.holds(kept) {
+                drop(rules.insert(kept.to_owned(), json!("off")));
+            }
+        }
+    }
 }
 
 fn entry<'m>(config: &'m mut Map<String, Value>, key: &str) -> Option<&'m mut Map<String, Value>> {
@@ -140,8 +218,13 @@ fn entry<'m>(config: &'m mut Map<String, Value>, key: &str) -> Option<&'m mut Ma
         .as_object_mut()
 }
 
-pub(super) fn add_to(config: &mut Map<String, Value>, own: &JavascriptLint) -> Result<()> {
-    let named = Named(own.rules.keys().map(|name| canonical(name)).collect());
+pub(super) fn add_to(
+    config: &mut Map<String, Value>,
+    own: &JavascriptLint,
+    extended: &[Value],
+) -> Result<()> {
+    let named = Named::of(own, extended);
+    let levels = Levels::of(own, extended);
     let mut scopes = on_by_default(&named);
     let chosen: BTreeSet<&str> = scopes.values().flatten().copied().collect();
     let everywhere = scopes.remove(&Scope::default()).unwrap_or_default();
@@ -161,22 +244,20 @@ pub(super) fn add_to(config: &mut Map<String, Value>, own: &JavascriptLint) -> R
     plugins.extend(of_project.iter().cloned());
     plugins.extend(added.iter().map(|plugin| (*plugin).to_owned()));
     drop(config.insert("plugins".to_owned(), json!(plugins)));
-    if !own.categories.contains_key(&Category::Correctness)
+    if levels.of_category("correctness").is_none()
         && let Some(categories) = entry(config, "categories")
     {
         drop(categories.insert("correctness".to_owned(), json!("error")));
     }
-    let mut rules = errors(&everywhere)?;
+    let mut rules = levels.settings(&everywhere)?;
     let twins = SAME_MISTAKE
         .iter()
         .filter(|(other, kept)| !named.holds(other) && chosen.contains(kept))
         .map(|(other, _)| (*other).to_owned());
     let is_on = |category: &str| {
-        let mut set = own.categories.iter();
-        let set = set.find(|(name, _)| json!(name) == category);
-        set.map_or(category == "correctness", |(_, level)| {
-            *level != Severity::Off
-        })
+        levels
+            .of_category(category)
+            .map_or(category == "correctness", |level| level != Severity::Off)
     };
     let of_added = oxlint::rules_of(&added, is_on);
     for name in twins.chain(of_added) {
@@ -194,12 +275,24 @@ pub(super) fn add_to(config: &mut Map<String, Value>, own: &JavascriptLint) -> R
         overrides.push(json!({
             "files": files,
             "packages": scope.packages,
-            "rules": errors(names)?,
+            "rules": levels.settings(names)?,
         }));
     }
-    if let Some(Value::Array(own)) = config.get_mut("overrides") {
-        overrides.append(own);
+    let mut of_project: Vec<Value> = extended
+        .iter()
+        .rev()
+        .filter_map(|config| config.get("overrides")?.as_array())
+        .flatten()
+        .cloned()
+        .collect();
+    for item in of_project.iter_mut().filter_map(Value::as_object_mut) {
+        drop(item.remove("jsPlugins"));
     }
+    if let Some(Value::Array(own)) = config.get_mut("overrides") {
+        of_project.append(own);
+    }
+    leave_to_the_named(&mut of_project, &chosen);
+    overrides.append(&mut of_project);
     drop(config.insert("overrides".to_owned(), Value::Array(overrides)));
     Ok(())
 }

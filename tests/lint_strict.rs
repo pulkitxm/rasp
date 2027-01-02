@@ -284,3 +284,41 @@ fn a_comment_for_eslint_silences_the_rule_that_strict_has_instead() {
         ]
     );
 }
+
+#[test]
+fn an_override_may_name_the_rule_that_strict_has_another_for() {
+    let off = "\n[[lint.javascript.overrides]]\nfiles = [\"old/**\"]\nrules = { \"react/exhaustive-deps\" = \"off\" }\n";
+    let text = effect("// opens it once");
+    let dir = project(&[
+        ("rasp.toml", &[STRICT, off].concat()),
+        WITH_REACT,
+        ("new/a.ts", &text),
+        ("old/a.ts", &text),
+    ]);
+    assert_eq!(found(&dir), ["new/a.ts:4 use-exhaustive-dependencies"]);
+}
+
+#[test]
+fn categories_and_extended_files_keep_their_say() {
+    let text = "export const pour = (tea: any) => \"a \" + tea + \" pot\";\ndebugger;\n";
+    let base = "{\n  // Shared\n  \"rules\": { \"typescript/no-explicit-any\": \"off\", \"no-debugger\": \"off\" },\n  \"categories\": { \"style\": \"off\" }\n}\n";
+    let dir = project(&[("rasp.toml", STRICT), ("a.ts", text), ("base.json", base)]);
+    let all = [
+        "a.ts:1 no-explicit-any",
+        "a.ts:1 use-template",
+        "a.ts:2 no-debugger",
+    ];
+    assert_eq!(found(&dir), all);
+    let with = |table: &str| {
+        let config = [STRICT, "\n[lint.javascript", table].concat();
+        std::fs::write(dir.path().join("rasp.toml"), config).unwrap();
+        found(&dir)
+    };
+    let off = ".categories]\nrestriction = \"off\"\nstyle = \"off\"\n";
+    assert_eq!(with(off), ["a.ts:2 no-debugger"]);
+    assert_eq!(with("]\nextends = [\"./base.json\"]\n"), NOTHING);
+    let warn = ".categories]\nrestriction = \"warn\"\nstyle = \"warn\"\ncorrectness = \"warn\"\n";
+    let warned = with(warn);
+    assert!(all.iter().all(|one| warned.contains(&(*one).to_owned())));
+    assert_eq!(run(&dir, &["lint"]).0, Some(0));
+}
