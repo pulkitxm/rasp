@@ -4069,3 +4069,21 @@ fn the_scripts_that_match_an_expression_are_followed() {
         ],
     );
 }
+
+#[test]
+fn what_another_system_would_run_is_not_named_step_by_step() {
+    let dir = project(".");
+    let root = dir.path();
+    let file = "on: push\njobs:\n  a:\n    strategy:\n      matrix:\n        os: [windows-latest, ubuntu-latest, macos-latest]\n    runs-on: ${{ matrix.os }}\n    steps:\n      - run: echo one >> $GITHUB_OUTPUT\n        shell: bash\n      - run: cargo test\n      - run: frob\n";
+    write(root, CI, file);
+    let said = ok(root, &["ci", "import"]);
+    assert!(!said.contains("PowerShell"), "{said}");
+    assert_eq!(said.matches("frob").count(), 3, "{said}");
+    assert!(
+        said.contains("a: its Windows and macOS runs need that system"),
+        "{said}"
+    );
+    write(root, CI, &file.replace("ubuntu-latest, ", ""));
+    let said = ok(root, &["ci", "import"]);
+    assert!(said.contains("frob"), "{said}");
+}
