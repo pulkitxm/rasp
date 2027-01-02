@@ -9,7 +9,7 @@ const guide: CommandGuide = {
     {
       title: "How it works",
       blocks: [
-        "The text is built into the binary and does not read `rasp.toml`, so it shows the preset defaults. It covers rasp's own rules, the ones `rasp rules` lists. For a ruff rule use `rasp lint --explain`, as described on the [rasp lint](/docs/commands/lint/) page. For the id of a rule of ruff or oxlint, the error names the command or the page that explains it. Each rule also has a longer page on this site, linked from [All rules](/docs/rules/).",
+        "The text of rasp's own rules, the ones `rasp rules` lists, is built into the binary and does not read `rasp.toml`, so it shows the preset defaults. For a rule of this project, such as `custom/no-legacy-fetch`, it prints what `[[custom]]` in `rasp.toml` says. For a ruff rule use `rasp lint --explain`, as described on the [rasp lint](/docs/commands/lint/) page. For the id of a rule of ruff, oxlint or another linter, the error names the command, the page or the message that explains it. Each rule also has a longer page on this site, linked from [All rules](/docs/rules/).",
       ],
     },
     {
@@ -19,7 +19,7 @@ const guide: CommandGuide = {
           options: [
             {
               flag: "<RULE>",
-              text: "A rule id from `rasp rules`, such as `secrets` or `max-lines`.",
+              text: "A rule id from `rasp rules`, such as `secrets` or `max-lines`, or the id of a rule under `[[custom]]`.",
             },
           ],
         },
