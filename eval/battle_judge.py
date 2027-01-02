@@ -412,6 +412,10 @@ def lost(kind, before, after):
     return " ".join(sorted(missing))[:200]
 
 
+def still_there(words, path):
+    return not Counter(words.split()) - Counter(re.findall(r"\w+", read(path)))
+
+
 def near(left, right):
     size = min(len(left), len(right))
     at = next((i for i in range(size) if left[i] != right[i]), size)
@@ -530,7 +534,10 @@ def judge(kind, jobs, modules):
         {
             "error": found["error"],
             "results": found["results"][: len(job["after"])],
-            "lost": known["lost"],
+            "lost": [
+                "" if found["error"] and after and still_there(words, after) else words
+                for words, after in zip(known["lost"], job["after"], strict=True)
+            ],
         }
         for job, found, known in zip(jobs, there, here, strict=True)
     ]

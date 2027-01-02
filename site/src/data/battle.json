@@ -471,7 +471,7 @@
           "lost": 0,
           "again": 0,
           "cpu_s": 1.7,
-          "memory_mb": 103
+          "memory_mb": 98
         },
         "other": {
           "crash": 0,
@@ -1236,8 +1236,8 @@
           "space": 154,
           "lost": 0,
           "again": 0,
-          "cpu_s": 3.3,
-          "memory_mb": 166
+          "cpu_s": 3.1,
+          "memory_mb": 159
         },
         "other": {
           "crash": 0,
@@ -1588,8 +1588,8 @@
           "space": 0,
           "lost": 0,
           "again": 0,
-          "cpu_s": 5.9,
-          "memory_mb": 163
+          "cpu_s": 6.3,
+          "memory_mb": 150
         },
         "other": {
           "crash": 0,
@@ -2454,8 +2454,8 @@
           "space": 0,
           "lost": 0,
           "again": 0,
-          "cpu_s": 10.8,
-          "memory_mb": 116
+          "cpu_s": 10.9,
+          "memory_mb": 111
         },
         "other": {
           "crash": 0,
@@ -3408,8 +3408,8 @@
           "space": 0,
           "lost": 0,
           "again": 0,
-          "cpu_s": 0.5,
-          "memory_mb": 69
+          "cpu_s": 0.6,
+          "memory_mb": 66
         },
         "other": {
           "crash": 0,
@@ -4225,7 +4225,7 @@
         "judged": 1171,
         "differ": 18,
         "unchanged": 235,
-        "content": 17,
+        "content": 16,
         "alike": 16,
         "rasp": {
           "crash": 0,
@@ -4234,7 +4234,7 @@
           "refused": 3,
           "meaning": 16,
           "space": 0,
-          "lost": 1,
+          "lost": 0,
           "again": 0
         },
         "other": {
@@ -4591,8 +4591,8 @@
           "space": 0,
           "lost": 0,
           "again": 0,
-          "cpu_s": 3.0,
-          "memory_mb": 70
+          "cpu_s": 3.3,
+          "memory_mb": 69
         },
         "other": {
           "crash": 0,
