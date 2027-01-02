@@ -70,7 +70,9 @@ fn writes_behind_a_line_comment(source_text: &str, comments: &[Comment], fix: &F
             .filter(|(at, _)| !texts.contains(&line(&text[*at..])))
             .count()
     };
-    followed_by_code(&written) > 0
+    let start = touched.iter().map(|comment| comment.start).fold(fix.span.start, u32::min);
+    let old = &source_text[start as usize..fix.span.end as usize + behind.len()];
+    followed_by_code(&written) > followed_by_code(old)
 }
 
 fn loses_a_comment(source_text: &str, comments: &[Comment], fix: &Fix) -> bool {
