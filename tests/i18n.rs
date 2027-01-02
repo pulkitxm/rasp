@@ -1805,3 +1805,74 @@ fn a_folder_that_extract_cannot_read_is_not_called_clean() {
     }
     set(0o755);
 }
+
+#[test]
+fn android_strings_that_are_not_translated_are_still_defined() {
+    let dir = project();
+    let d = dir.path();
+    let main = "app/src/main";
+    write(
+        d,
+        &format!("{main}/res/values/strings.xml"),
+        "<resources>\n    <string name=\"title\">Notes</string>\n    <string name=\"author\" translatable=\"false\">Jo</string>\n</resources>\n",
+    );
+    write(
+        d,
+        &format!("{main}/res/values/arrays.xml"),
+        "<resources>\n    <string-array name=\"steps\" translatable=\"false\">\n        <item>1</item>\n    </string-array>\n</resources>\n",
+    );
+    write(
+        d,
+        "app/build.gradle",
+        "android {\n    defaultConfig {\n        resValue \"string\", \"build_time\", \"now\"\n    }\n}\n",
+    );
+    write(
+        d,
+        &format!("{main}/res/layout/main.xml"),
+        "<LinearLayout>\n    <!-- <TextView android:text=\"@string/old\" /> -->\n    <ListView app:layout_behavior=\"@string/appbar_scrolling_view_behavior\" android:entries=\"@array/steps\" />\n</LinearLayout>\n",
+    );
+    write(
+        d,
+        &format!("{main}/java/Main.kt"),
+        "fun names() = listOf(R.string.title, R.string.author, R.string.build_time, android.R.string.ok, R.string.gone)\n",
+    );
+    let undefined: Vec<String> = diagnostics(d, &[], 1)
+        .into_iter()
+        .filter(|(rule, ..)| rule.ends_with("undefined-key"))
+        .map(|(_, _, _, message)| message)
+        .collect();
+    assert_eq!(
+        undefined,
+        ["`gone` is used here but not defined in any source locale"]
+    );
+}
+
+#[test]
+fn swift_plurals_are_defined_and_shown_numbers_are_no_keys() {
+    let dir = project();
+    let d = dir.path();
+    write(
+        d,
+        "App/en.lproj/Localizable.strings",
+        "\"menu.title\" = \"Menu\";\n",
+    );
+    write(
+        d,
+        "App/en.lproj/Localizable.stringsdict",
+        "<plist version=\"1.0\"><dict><key>updates.count</key><dict><key>NSStringLocalizedFormatKey</key><string>%#@n@</string></dict></dict></plist>\n",
+    );
+    write(
+        d,
+        "App/View.swift",
+        "Text(\"menu.title\")\nText(\"120s\")\nText(\"\\(item.done)/\\(item.all)\")\nlet a = NSLocalizedString(\"updates.count\", comment: \"\")\nlet b = NSLocalizedString(\"gone\", comment: \"\")\n",
+    );
+    let undefined: Vec<String> = diagnostics(d, &[], 1)
+        .into_iter()
+        .filter(|(rule, ..)| rule.ends_with("undefined-key"))
+        .map(|(_, _, _, message)| message)
+        .collect();
+    assert_eq!(
+        undefined,
+        ["`gone` is used here but not defined in any source locale"]
+    );
+}
