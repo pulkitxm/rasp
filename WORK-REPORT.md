@@ -180,7 +180,7 @@ Places found by html-validate / rasp / both: button type 1299/1298/1298, duplica
 - `cargo fmt --all --check` and `cargo clippy --all-targets -- -D warnings`: clean.
 - `scripts/clippy-elsewhere.py`: clean for `x86_64-pc-windows-msvc` and `aarch64-apple-darwin`. It lints with stand-ins for the C compiler. Plain `cargo check` for Windows stops in this container at `psm`, which needs an assembler for Windows.
 - `tests/css_rules.rs` 42, `tests/html_and_json_rules.rs` 45, `tests/biome_examples.rs` 2, `tests/lint_biome_rules.rs` 10, `tests/config_schema.rs` 13: all pass.
-- `cargo test --workspace --no-fail-fast` with the final code is running.
+- `cargo test --workspace --no-fail-fast` with the final code is running: the first 550 test programs pass.
 - As a user that is not root: `honest_files` 30, `css_rules` 42, `hostile_trees` 4, `daemon` 32, `audit_fix` 199, `ci_import` 131, `left_files_fail` 53, `hard_links` 30, `deploy` 31 and 26 more files that take a permission away: all pass. Two exceptions come from the setup, as the test programs were built by root and name its `cargo`: one test of `rust_unchecked` and all of `never_falsely_clean`.
 - `scripts/bench.py count --limit 3`, both binaries built as in the job "No command gets slower": passes. The largest change is `lint one` with +0.6%, the binary is 0.1% larger.
 - These counts have none of the new rules on. With all of them on, 60 CSS files take 11.58 G instructions before and 0.99 G after. 150 HTML files took 7.4% more at first and 2.7% more now.
