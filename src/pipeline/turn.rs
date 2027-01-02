@@ -52,6 +52,7 @@ fn opened(cache: &Cache, name: &str, may_create: bool) -> Option<File> {
     }
     std::fs::create_dir_all(&folder).ok()?;
     File::options()
+        .read(true)
         .write(true)
         .create(true)
         .truncate(false)

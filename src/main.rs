@@ -69,6 +69,7 @@ mod markup;
 mod memory;
 mod migrate;
 mod nesting;
+mod orphan;
 mod output;
 #[cfg(feature = "js")]
 mod oxlint;

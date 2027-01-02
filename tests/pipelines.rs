@@ -950,6 +950,58 @@ fn runs_of_one_task_at_the_same_time_take_turns_and_keep_whole_outputs() {
 }
 
 #[cfg(unix)]
+#[test]
+fn what_a_killed_rasp_left_running_spoils_no_cached_output() {
+    let dir = repo();
+    write(
+        dir.path(),
+        "rasp.toml",
+        "[tasks.build]\nrun = \"echo start > out.txt; touch begun; while [ ! -e go ]; do sleep 0.02; done; cat in.txt >> out.txt; touch done.$PPID\"\ninputs = [\"in.txt\"]\noutputs = [\"out.txt\"]\n",
+    );
+    write(dir.path(), "in.txt", "text\n");
+    let wait_for = |file: &str| {
+        for _ in 0..1_500 {
+            if dir.path().join(file).exists() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        panic!("{file}");
+    };
+    let mut killed = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["run", "build"])
+        .current_dir(dir.path())
+        .env_remove("RASP_RUNNING")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    wait_for("begun");
+    killed.kill().unwrap();
+    _ = killed.wait().unwrap();
+    std::fs::remove_file(dir.path().join("begun")).unwrap();
+    let second = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["run", "build"])
+        .current_dir(dir.path())
+        .env_remove("RASP_RUNNING")
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    wait_for("begun");
+    write(dir.path(), "go", "");
+    let ended = second.wait_with_output().unwrap();
+    let said = String::from_utf8_lossy(&ended.stdout);
+    assert!(ended.status.success(), "{said}");
+    assert!(said.contains("left its command running"), "{said}");
+    wait_for(&format!("done.{}", killed.id()));
+    let third = ok(dir.path(), &["run", "build"]);
+    assert!(!third.contains("1 cached"), "{third}");
+    assert_eq!(read(dir.path(), "out.txt"), "start\ntext\n");
+    let fourth = ok(dir.path(), &["run", "build"]);
+    assert!(fourth.contains("1 cached"), "{fourth}");
+}
+
+#[cfg(unix)]
 fn only_file(folder: &Path) -> std::path::PathBuf {
     let mut at = folder.to_path_buf();
     while at.is_dir() {
