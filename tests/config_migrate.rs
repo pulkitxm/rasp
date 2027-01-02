@@ -1022,6 +1022,7 @@ fn a_black_exclude_of_a_part_of_a_name_still_leaves_the_files_out() {
         (r"/build/|_pb2\.py$", "app/shop_pb2.py", "app/shop.py"),
         ("/made/by/", "app/made/by/shop.py", "app/made/shop.py"),
         ("pb2.py", "shop_pb2.py", "shop.py"),
+        ("generated", "app/shop_generated.py", "app/shop.py"),
         ("data/cases", "app/data/cases/shop.py", "app/data/shop.py"),
         ("^/docs", "docs_old/shop.py", "app/docs/shop.py"),
     ] {
@@ -1036,7 +1037,7 @@ fn a_black_exclude_of_a_part_of_a_name_still_leaves_the_files_out() {
             assert_eq!(repo.read(other), "x = \"generated\"\n", "{regex}: {out}");
         }
     }
-    let config = "[tool.black]\nextend-exclude = '^/gen_'\n";
+    let config = "[tool.black]\nextend-exclude = 'gen_[0-9]'\n";
     let repo = Repo::new(&[("pyproject.toml", config)]);
     let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
     let kept = "kept [tool.black] in pyproject.toml: 1 setting not imported";
