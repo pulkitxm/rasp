@@ -30,6 +30,8 @@ pub(crate) struct Migration {
     pub(crate) notes: Vec<String>,
     pub(crate) imported: Vec<String>,
     sources: Vec<Source>,
+    lost: usize,
+    kept: Option<String>,
     pub(super) calls_lint_staged: bool,
     pub(super) lint_staged: Vec<Source>,
 }
@@ -47,6 +49,11 @@ impl Migration {
         if !self.notes.contains(&note) {
             self.notes.push(note);
         }
+    }
+
+    fn lose(&mut self, note: String) {
+        self.lost += 1;
+        self.notes.push(note);
     }
 
     fn conventional(&mut self, top: &Path, hook: &str) {
@@ -754,7 +761,7 @@ fn note_unknown_keys(migration: &mut Migration, place: &str, spec: &Yaml, known:
         .flat_map(|map| map.keys())
         .filter_map(Yaml::as_str);
     for key in keys.filter(|key| !known.contains(key)) {
-        migration.notes.push(format!(
+        migration.lose(format!(
             "`{key}` of lefthook {place} was dropped; port it by hand"
         ));
     }
@@ -821,7 +828,7 @@ fn lefthook_command(
         let file = format!("{script_dir}/{hook}/{script}");
         lefthook_script(top, migration, spec, &file)
     } else {
-        migration.notes.push(format!(
+        migration.lose(format!(
             "lefthook {hook} job {} has no run or script; groups need porting by hand",
             name.as_deref().unwrap_or("(unnamed)")
         ));
@@ -875,7 +882,7 @@ fn lefthook_skip(migration: &mut Migration, spec: &Yaml) -> Option<Skip> {
                 .iter()
                 .filter_map(|item| {
                     if item.as_str().is_none() {
-                        migration.notes.push(
+                        migration.lose(
                             "lefthook skip conditions on refs or commands were dropped".to_owned(),
                         );
                     }
@@ -895,9 +902,7 @@ fn lefthook_skip_list(migration: &mut Migration, names: &[String]) -> Option<Ski
             "merge" => Some(SkipWhen::Merge),
             "rebase" => Some(SkipWhen::Rebase),
             other => {
-                migration
-                    .notes
-                    .push(format!("lefthook skip condition `{other}` was dropped"));
+                migration.lose(format!("lefthook skip condition `{other}` was dropped"));
                 None
             }
         })
@@ -986,7 +991,7 @@ fn lefthook(top: &Path, migration: &mut Migration) -> Result<()> {
         let Some(hook) = key.as_str() else { continue };
         if !GIT_HOOKS.contains(&hook) {
             if !LEFTHOOK_TOP.contains(&hook) {
-                migration.notes.push(format!(
+                migration.lose(format!(
                     "`{hook}` of the lefthook config was dropped; port it by hand"
                 ));
             }
@@ -1037,7 +1042,15 @@ fn lefthook(top: &Path, migration: &mut Migration) -> Result<()> {
             .to_string_lossy()
             .into_owned(),
     );
-    migration.sources.push(Source::Path(path));
+    if migration.lost == 0 {
+        migration.sources.push(Source::Path(path));
+    } else {
+        migration.kept = Some(format!(
+            "kept {}: {} not imported",
+            shown(top, &path),
+            crate::style::plural(migration.lost, "setting")
+        ));
+    }
     for local in ["lefthook-local.yml", ".lefthook-local.yml"] {
         if top.join(local).exists() {
             migration.notes.push(format!(
@@ -2097,6 +2110,9 @@ pub(crate) fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     }
     out.write_all(notes.as_bytes())?;
     if remove_sources {
+        if let Some(kept) = &migration.kept {
+            writeln!(out, "{kept}")?;
+        }
         cleanup(&top, &migration.sources, &snapshot, &mut out)?;
     } else {
         writeln!(
