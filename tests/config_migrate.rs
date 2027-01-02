@@ -1838,6 +1838,29 @@ fn the_oxlint_config_waits_for_the_eslint_config_that_is_merged_into_it() {
     assert_eq!(repo.read("rasp.toml"), in_one_run.read("rasp.toml"));
 }
 
+#[cfg(unix)]
+#[test]
+fn an_oxlint_config_with_comments_beside_a_flat_config_stops_no_other_move() {
+    let oxlint = "{\n  // ours\n  \"rules\": { \"eqeqeq\": \"error\" }\n}\n";
+    let repo = Repo::new(&[
+        ("eslint.config.js", "export default [];\n"),
+        (".oxlintrc.json", oxlint),
+        (".prettierrc", "semi: false\n"),
+        ("a.js", "let a = 1;\n"),
+    ]);
+    let path = with_npx(&repo, "#!/bin/sh\nexit 1\n");
+    let args = ["config", "migrate", "--remove-sources"];
+    let (code, out) = repo.rasp_with(&args, Some(Path::new(&path)));
+    assert_eq!(code, 2, "{out}");
+    assert!(
+        out.contains("not imported eslint.config.js: .oxlintrc.json has comments"),
+        "{out}"
+    );
+    assert!(repo.read("rasp.toml").contains("semi = false"), "{out}");
+    assert!(!repo.exists(".prettierrc"), "{out}");
+    assert_eq!(repo.read(".oxlintrc.json"), oxlint, "{out}");
+}
+
 #[test]
 fn a_prettier_plugin_that_is_built_in_is_not_named_as_left_out() {
     for (plugins, left_out) in [

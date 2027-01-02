@@ -964,7 +964,15 @@ fn flat_config(files: &mut Files, sources: &mut Vec<Source>, name: &str) -> Resu
     };
     let scratch = crate::crash::folder()?;
     let output = scratch.path().join(TARGET);
-    let known = existing_target(files)?;
+    let known = match existing_target(files) {
+        Ok(known) => known,
+        Err(error) => {
+            source.fail(name, format!("{error:#}"));
+            source.is_unread = true;
+            sources.push(source);
+            return Ok(());
+        }
+    };
     if let Some(text) = files.read(&files.path(TARGET))? {
         std::fs::write(&output, text)?;
     }
