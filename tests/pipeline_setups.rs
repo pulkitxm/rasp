@@ -623,3 +623,53 @@ fn a_program_in_any_form_of_windows_is_known_by_the_setup_that_brings_it() {
         }
     }
 }
+
+#[cfg(unix)]
+const IN_A_PACKAGE: [(&str, &str); 6] = [
+    (
+        "rasp.toml",
+        "[tasks.tools]\nsetup = true\ninputs = [\"install.sh\"]\nrun = \"sh install.sh\"\n\n[tasks.check]\ndeps = [\"tools\"]\ncwd = \"app\"\ninputs = [\"check.sh\"]\nrun = \"sh check.sh\"\n",
+    ),
+    ("install.sh", INSTALL),
+    ("app/check.sh", "deno --version\n"),
+    (
+        "app/package.json",
+        "{ \"name\": \"app\", \"dependencies\": { \"lib\": \"file:../lib\" } }\n",
+    ),
+    ("lib/package.json", "{ \"name\": \"lib\" }\n"),
+    ("lib/a.js", "export const a = 1;\n"),
+];
+
+#[cfg(unix)]
+#[test]
+fn a_package_that_a_manifest_names_counts_behind_a_setup_on_a_fresh_machine_too() {
+    let first = Machine::new(&IN_A_PACKAGE);
+    first.run("check").all_ran(&BOTH);
+    let second = Machine::with_the_cache_of(&first, &IN_A_PACKAGE);
+    second.run("check").all_cached(&BOTH);
+    assert_eq!(second.installs(), 0);
+    second.write("lib/a.js", "export const a = 2;\n");
+    second.run("check").all_ran(&BOTH);
+    assert_eq!(second.installs(), 1);
+    let third = Machine::with_the_cache_of(&second, &IN_A_PACKAGE);
+    third.run("check").all_cached(&BOTH);
+    third.write("lib/a.js", "export const a = 2;\n");
+    third.run("check").all_cached(&BOTH);
+    assert_eq!(third.installs(), 0);
+    third.write("lib/a.js", "export const a = 3;\n");
+    third.run("check").all_ran(&BOTH);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_manifest_that_changes_behind_a_setup_stores_nothing() {
+    let named = "{ \\\"dependencies\\\": { \\\"lib\\\": \\\"file:../other\\\" } }";
+    let script = format!("deno --version\necho \"{named}\" > package.json\n");
+    let mut files = IN_A_PACKAGE;
+    files[2].1 = &script;
+    let first = Machine::new(&files);
+    first.run("check").is_not_stored("check");
+    let second = Machine::with_the_cache_of(&first, &files);
+    second.run("check").is_not_stored("check");
+    assert_eq!(second.installs(), 1);
+}
