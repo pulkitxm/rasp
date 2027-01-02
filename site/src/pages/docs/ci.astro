@@ -1138,8 +1138,8 @@ tasks = ["check", "fmt", "lint", "spell"]`}</code></pre>
     </li>
     <li>
       A rule of ruff or oxlint under <code>[rules]</code> in{" "}
-      <code>rasp.toml</code> did nothing. It ends a run with 2 now, and the
-      message names the file it belongs in.
+      <code>rasp.toml</code> did nothing. It sets the level of that rule now,
+      and an id that is no rule ends the run with 2.
     </li>
     <li>
       A named file that no formatter handles makes <code>rasp fmt</code> exit 2

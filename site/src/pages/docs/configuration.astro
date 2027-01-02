@@ -269,8 +269,8 @@ todo-comments = "error"`}</code></pre>
         </td>
         <td>table</td>
         <td>
-          Levels and options of rasp's own rules and of the official lint tools.
-          Not ruff or oxlint.
+          Levels and options of rasp's own rules, and levels of the rules of
+          ruff, oxlint and the official lint tools.
         </td>
       </tr>
       <tr>
@@ -734,7 +734,7 @@ debug-leftovers = { level = "error", allow_paths = ["scripts/"] }`}</code></pre>
     </a>{" "}
     (<code>allow_paths</code>, path prefixes).
   </p>
-  <h3>Engine rules</h3>
+  <h3 id="engine-rules">Engine rules</h3>
   <p>
     The same table sets levels for findings that{" "}
     <a href="/docs/commands/lint/">rasp lint</a> reports in rasp's own format,
