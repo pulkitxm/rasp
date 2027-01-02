@@ -3,10 +3,26 @@ use std::io::{Seek as _, Write as _};
 
 use sysinfo::{Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System};
 
-pub(crate) fn note(mut lock: &File, process: Option<u32>) {
+const STARTING: &str = "starting";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Left {
+    Running(u32),
+    Starting,
+}
+
+pub(crate) fn note_start(lock: &File) {
+    write(lock, STARTING);
+}
+
+pub(crate) fn note(lock: &File, process: Option<u32>) {
     let text = process
         .and_then(|id| Some(format!("{id} {}", started(id)?)))
         .unwrap_or_default();
+    write(lock, &text);
+}
+
+fn write(mut lock: &File, text: &str) {
     let noted = lock
         .set_len(0)
         .and_then(|()| lock.rewind())
@@ -14,12 +30,15 @@ pub(crate) fn note(mut lock: &File, process: Option<u32>) {
     drop(noted);
 }
 
-pub(crate) fn of(mut lock: &File) -> Option<u32> {
+pub(crate) fn of(mut lock: &File) -> Option<Left> {
     lock.rewind().ok()?;
     let text = std::io::read_to_string(lock).ok()?;
+    if text == STARTING {
+        return Some(Left::Starting);
+    }
     let (id, start) = text.split_once(' ')?;
     let id = id.parse().ok()?;
-    (started(id)?.to_string() == start).then_some(id)
+    (started(id)?.to_string() == start).then_some(Left::Running(id))
 }
 
 fn started(id: u32) -> Option<u64> {
@@ -45,7 +64,7 @@ fn started(id: u32) -> Option<u64> {
 mod tests {
     use std::io::Write as _;
 
-    use super::{note, of};
+    use super::{Left, note, note_start, of};
 
     #[test]
     fn only_the_process_that_was_noted_counts() {
@@ -53,9 +72,11 @@ mod tests {
         assert_eq!(of(&lock), None);
         let own = std::process::id();
         note(&lock, Some(own));
-        assert_eq!(of(&lock), Some(own));
+        assert_eq!(of(&lock), Some(Left::Running(own)));
         lock.write_all(b"1").unwrap();
         assert_eq!(of(&lock), None, "another start means another process");
+        note_start(&lock);
+        assert_eq!(of(&lock), Some(Left::Starting));
         note(&lock, None);
         assert_eq!(of(&lock), None);
     }

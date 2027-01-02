@@ -174,11 +174,15 @@ fn capture(
     };
     let started = std::thread::Builder::new().spawn(listen);
     drop(started.context("cannot start a thread that reads what the task prints")?);
-    let mut child = Session::start(&mut command, is_own)
-        .with_context(|| format!("cannot start the task with {}", program.display()))?;
     if let Some(turn) = notes.turn {
-        crate::orphan::note(turn, Some(child.id()));
+        crate::orphan::note_start(turn);
     }
+    let child = Session::start(&mut command, is_own);
+    if let Some(turn) = notes.turn {
+        crate::orphan::note(turn, child.as_ref().ok().map(Session::id));
+    }
+    let mut child =
+        child.with_context(|| format!("cannot start the task with {}", program.display()))?;
     drop(command);
     let mut bytes = Vec::new();
     let mut teller = Teller { says, told: 0 };
