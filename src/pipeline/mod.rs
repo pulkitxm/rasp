@@ -244,7 +244,7 @@ pub(crate) fn load(config: Option<&Path>) -> Result<Loaded> {
         config: loaded.config,
         config_text,
         configs,
-        store: Store::new(&Cache::new(&root)),
+        store: Store::new(&Cache::new(&root), &root),
         texts,
         root,
         is_strict: false,
