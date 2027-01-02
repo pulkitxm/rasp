@@ -72,7 +72,7 @@ pub(super) fn take(
             ("start", "were")
         };
         warnings.push(format!(
-            "{} {starts} at the root of a website, like the one at {path}:{line}, and {were} not checked; set `root_dir` in lychee.toml to the folder that the website starts from",
+            "{} {starts} at the root of a website, like the one at {path}:{line}, and {were} not checked; set `root_dir` under [lint.links] in rasp.toml to the folder that the website starts from",
             plural(links.len(), "link")
         ));
     }

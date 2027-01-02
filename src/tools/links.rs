@@ -29,6 +29,7 @@ pub(crate) struct LinksLint {
     host_request_interval: Option<Setting>,
     max_retries: Option<Setting>,
     timeout: Option<Setting>,
+    root_dir: Option<String>,
 }
 
 impl LinksLint {
@@ -37,6 +38,9 @@ impl LinksLint {
     }
 
     fn fill(&self, settings: &mut Settings) -> Result<()> {
+        if let Some(folder) = &self.root_dir {
+            settings.root_dir = Some(PathBuf::from(folder));
+        }
         put(
             &mut settings.max_cache_age,
             "max_cache_age",
@@ -147,9 +151,27 @@ fn note_unused(settings: &Settings) {
     }
 }
 
-pub(crate) fn settings_key(root: &Path) -> Option<String> {
+fn note_no_folder(root: &Path, options: &LinksLint, settings: &Settings) {
+    let (folder, place) = match (&options.root_dir, &settings.root_dir) {
+        (Some(folder), _) => (
+            Path::new(folder),
+            "under [lint.links] in rasp.toml".to_owned(),
+        ),
+        (None, Some(folder)) => (folder.as_path(), format!("in {}", settings.file())),
+        (None, None) => return,
+    };
+    if !root.join(folder).is_dir() {
+        let shown = folder.strip_prefix(root).unwrap_or(folder).display();
+        note(format!(
+            "`root_dir` {place} is `{shown}`, which is no folder, so every link that starts with / counts as broken"
+        ));
+    }
+}
+
+pub(crate) fn settings_key(root: &Path, options: &LinksLint) -> Option<String> {
     let settings = Settings::read(root).ok()?;
     note_unused(&settings);
+    note_no_folder(root, options, &settings);
     let is_plain = settings.preprocess.is_none() && settings.include_wikilinks != Some(true);
     is_plain.then(|| settings.sources().to_owned())
 }
@@ -236,6 +258,7 @@ pub(crate) fn lint(
 ) -> Result<Linted> {
     let mut settings = Settings::read(root)?;
     note_unused(&settings);
+    note_no_folder(root, options, &settings);
     options.fill(&mut settings)?;
     let mut linted = Linted::default();
     let mut checked = Vec::new();
@@ -264,6 +287,36 @@ pub(crate) fn lint(
         }
     }
     Ok(linted)
+}
+
+pub(crate) fn broken(root: &Path) -> Result<BTreeSet<String>> {
+    let pages = crate::engine::walk(&[root.to_owned()], true)
+        .into_iter()
+        .filter(|entry| !entry.is_dir)
+        .map(|entry| entry.path)
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(is_markdown)
+        })
+        .collect();
+    let tree = crate::config::Tree::new(root, None)?;
+    let mut rows = BTreeSet::new();
+    for group in tree.groups(pages)? {
+        let options = LinksLint {
+            online: false,
+            ..group.home.config.lint.links.clone()
+        };
+        let linted = lint(root, &group.files, &options, false, false)?;
+        rows.extend(linted.found.iter().map(|found| {
+            format!(
+                "{}:{}:{} {} {}",
+                found.path, found.line, found.column, found.rule, found.message
+            )
+        }));
+    }
+    drop(take_notes());
+    Ok(rows)
 }
 
 #[cfg(test)]

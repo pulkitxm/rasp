@@ -295,6 +295,46 @@ const sections: Section[] = [
     ],
   },
   {
+    title: "Move from lychee and mago",
+    blocks: [
+      "rasp has the work of `lychee` and `mago lint` built in. It starts neither program and downloads neither, so `rasp lint` checks links to files and PHP without a network, and on systems that have no build of the two. Only links to the web need one, with `rasp lint --online`.",
+      {
+        table: {
+          head: ["Old command", "rasp command", "What stays the same"],
+          rows: [
+            [
+              "`lychee --offline --include-fragments .`",
+              "`rasp lint`",
+              "The links to files and headings in Markdown pages, with `lychee.toml`, `.lycheeignore` and the lychee part of `Cargo.toml`, `pyproject.toml` or `package.json`.",
+            ],
+            [
+              "`lychee --include-fragments .`",
+              "`rasp lint --online`",
+              "The web links too, with the codes in `accept`, the headers, the logins and `.lycheecache`.",
+            ],
+            [
+              "`mago lint`",
+              "`rasp lint`",
+              "The findings, the levels of `[linter.rules]`, the baseline and the `@mago-ignore` and `@mago-expect` comments.",
+            ],
+            [
+              "`mago lint --fix`",
+              "`rasp lint --fix`",
+              "The fixes that cannot change what a program does. Some that mago calls safe can, so rasp reports those findings and leaves the code alone.",
+            ],
+            [
+              "`mago fmt`",
+              "`rasp fmt`",
+              "The format, with `[formatter]` of `mago.toml`.",
+            ],
+          ],
+        },
+      },
+      "Your configs work as they are. To keep the settings of links in `rasp.toml`, run `rasp config migrate`: it writes `root_dir`, `timeout`, `max_retries`, `max_cache_age`, `max_concurrency`, `host_concurrency` and `host_request_interval` of lychee to `[lint.links]` and proves that `rasp lint` finds the same. A setting such as `exclude` has no place in `rasp.toml`, so `lychee.toml` stays for it and rasp keeps reading it. `mago.toml` stays too.",
+      "Then drop the step or the action that installed the two tools. Keep lychee for links in HTML pages and other files that are not Markdown, and mago for `mago analyze` and `mago guard`. `RASP_LYCHEE` and `RASP_MAGO` no longer have an effect, and a run with one of them says so. Where rasp decides differently, [DIVERGENCES.md](https://github.com/pulkitxm/rasp/blob/main/DIVERGENCES.md) says why.",
+    ],
+  },
+  {
     title: "Web languages",
     blocks: [
       "JavaScript, TypeScript, JSX, TSX, CSS, SCSS, Less, JSON, Markdown, MDX, YAML, TOML, GraphQL, HTML, Vue and Astro are formatted by the oxc formatters compiled into rasp, and Svelte by a port of prettier-plugin-svelte. They follow Prettier's output and read Prettier configs, `.editorconfig` and `[fmt]` in `rasp.toml`. In a project with a `biome.json`, JavaScript, TypeScript, JSON, CSS and GraphQL go through Biome's own formatter crates instead, unless a Prettier config is in the same folder or nearer to the file. A file Biome does not format takes the nearest Prettier config, as a project that runs both tools does; without one, SCSS and Less are formatted with Biome's settings, HTML too when `html.formatter.enabled` is true, and of a Vue, Svelte or Astro file the first script; the rest are left alone. The files in the `templates` folder of a Helm chart are Go templates, so all of them except Python files stay as written. A GraphQL file of only comments stays as written too and counts as skipped with a warning, because a GraphQL document needs a definition; Biome formats it. Measured parity with Prettier is on the [rasp fmt](/docs/commands/fmt/) page.",
@@ -539,11 +579,15 @@ UseEarlyExits = true`,
   {
     title: "Markdown links",
     blocks: [
-      "`rasp lint` checks the links in `.md`, `.markdown` and `.mdx` files itself, as lychee 0.24.2 does, offline by default. Every relative link must point at a file that exists, and every `#fragment` must match a heading in its target. A link that starts with `/` is only checked when `lychee.toml` sets `root_dir`, since it may be a page of a site:",
+      "`rasp lint` checks the links in `.md`, `.markdown` and `.mdx` files itself, as lychee 0.24.2 does, offline by default. Every relative link must point at a file that exists, and every `#fragment` must match a heading in its target. A link that starts with `/` may be a page of a site, so rasp checks it only when it knows the folder that the site starts from, as shown below:",
       {
         code: "README.md:3:5: error [links/missing-file] File not found. Check if file exists and path is correct: setup.md\nREADME.md:3:27: error [links/missing-fragment] Cannot find fragment: README.md#intro",
       },
       "rasp reads the settings lychee has: `lychee.toml`, the lychee part of `Cargo.toml`, `pyproject.toml` or `package.json`, and `.lycheeignore`. A setting that rasp does not know is an error, and one that has no effect in rasp, such as `output` or `cookie_jar`, is named in a note. `[lint.links]` in rasp.toml comes first.",
+      "When `[Guide](/guide.md)` in your pages means `site/guide.md`, name that folder. rasp looks up every link that starts with `/` there. The path starts at the folder of the `rasp.toml` that names it, so each package of a monorepo can have its own. Without `root_dir`, rasp leaves such links out and says how many in a warning:",
+      {
+        code: '[lint.links]\nroot_dir = "site"',
+      },
       "Two kinds of headings that lychee does not know count as well: an id in a comment, as in `## Usage {/*usage*/}`, and in `.mdx` files a heading directly below a tag such as `<Steps>`.",
       "`rasp lint --online`, or `online = true` in `[lint.links]`, checks web links too. A dead one is `links/broken`. Answers are kept in `.lycheecache` for a day. rasp sends at most four requests at a time to each host, asks with `HEAD` first and waits as long as `Retry-After` says, up to a minute. When a host asks for a longer pause, its other links are not checked and a warning says how many. Passwords, tokens and headers of your settings go only to the host they are for, also after a redirect, and rasp asks an address in a private network only when a file of the project names it. Mail addresses are checked for their form and, except on Windows, for a domain that takes mail; no mail server is contacted. Turn it on with `online = true`; the other settings and their defaults are below:",
       {

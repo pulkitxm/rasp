@@ -1112,9 +1112,10 @@ fn allow_below(table: &mut toml::Table, prefix: &str) {
     }
 }
 
-const LINT_PATHS: [(&str, &str); 3] = [
+const LINT_PATHS: [(&str, &str); 4] = [
     ("cpp", "compile_commands"),
     ("java", "config"),
+    ("links", "root_dir"),
     ("terraform", "config"),
 ];
 
