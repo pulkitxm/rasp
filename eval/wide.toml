@@ -15688,9 +15688,10 @@ reason = "0.1.6 did not find the headers of the project or read a C++ header as 
 repo = "astral-sh/ruff"
 class = "tool failure"
 command = "lint"
-tools = ["oxlint"]
-message = "option is only supported in the root config"
-reason = "A configuration in a subfolder with an option that oxlint itself refuses there"
+tools = ["lint"]
+files = ["playground/.oxlintrc.json"]
+message = "in a run that starts in its folder"
+reason = "The folder has its own configuration of oxlint with options that only count in a run that starts there. rasp checks the files with the rest of it and calls the run incomplete, because these options would have made it stricter"
 
 [[known]]
 repo = "astronomer/astronomer-cosmos"
@@ -17136,9 +17137,19 @@ reason = "Templates of dbt with Jinja, which are SQL only after they are rendere
 repo = "lightdash/lightdash"
 class = "tool failure"
 command = "lint"
-tools = ["oxlint"]
-message = "option is only supported in the root config"
-reason = "A configuration in a subfolder with an option that oxlint itself refuses there"
+tools = ["lint"]
+files = [
+  "packages/api-tests/.oxlintrc.json",
+  "packages/backend/.oxlintrc.json",
+  "packages/cli/.oxlintrc.json",
+  "packages/common/.oxlintrc.json",
+  "packages/e2e/.oxlintrc.json",
+  "packages/frontend/.oxlintrc.json",
+  "packages/visualization/.oxlintrc.json",
+  "packages/warehouses/.oxlintrc.json",
+]
+message = "in a run that starts in its folder"
+reason = "The folder has its own configuration of oxlint with options that only count in a run that starts there. rasp checks the files with the rest of it and calls the run incomplete, because these options would have made it stricter"
 
 [[known]]
 repo = "mage-ai/mage-ai"
@@ -27076,3 +27087,12 @@ repo = "AppFlowy-IO/AppFlowy"
 class = "timeout"
 command = "lint"
 reason = "cargo clippy builds the project with its crates, RocksDB among them, which took more than the 600 seconds of the gate on 4 processors; rasp names clippy after 5 minutes"
+
+[[known]]
+repo = "polarsource/polar"
+class = "tool failure"
+command = "lint"
+tools = ["lint"]
+files = ["clients/.oxlintrc.json"]
+message = "in a run that starts in its folder"
+reason = "The folder has its own configuration of oxlint with options that only count in a run that starts there. rasp checks the files with the rest of it and calls the run incomplete, because these options would have made it stricter"
