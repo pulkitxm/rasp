@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use super::config::{CATEGORIES, FormFactor};
 use super::live::{Headers, another_page, another_query, sent_to};
-use super::problem::{Audits, Problem, problems, unscored};
+use super::problem::{Audits, Problem, minor, problems, unscored};
 use super::runtime::Runtime;
 use super::static_audit::printable;
 use super::worker::Worker;
@@ -68,6 +68,7 @@ pub(crate) struct Run {
     pub(crate) moved: Option<String>,
     pub(crate) warnings: Vec<String>,
     pub(crate) problems: Vec<Problem>,
+    pub(crate) minor: Vec<Problem>,
     pub(crate) unscored: BTreeMap<String, String>,
     pub(crate) audits: Audits,
     pub(crate) requested: BTreeSet<String>,
@@ -397,8 +398,9 @@ pub(crate) fn parse_report(report: &Value) -> Result<Run> {
     };
     let asked = origin(["requestedUrl", "finalDisplayedUrl"]);
     let origin = origin(["finalDisplayedUrl", "finalUrl"]);
-    let (problems, audits) = problems(report, &origin);
+    let (problems, mut audits) = problems(report, &origin);
     Ok(Run {
+        minor: minor(report, &origin, &problems, &mut audits),
         unscored: unscored(report),
         problems,
         audits,
@@ -458,7 +460,8 @@ impl Run {
         self.warnings.iter_mut().for_each(hide);
         self.moved.iter_mut().for_each(hide);
         self.unscored.values_mut().for_each(hide);
-        for place in self.problems.iter_mut().flat_map(|p| &mut p.places) {
+        let problems = self.problems.iter_mut().chain(&mut self.minor);
+        for place in problems.flat_map(|p| &mut p.places) {
             [
                 &mut place.element,
                 &mut place.selector,

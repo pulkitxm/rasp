@@ -144,7 +144,7 @@ fn search(files: &[PathBuf], needles: &[String]) -> Hits {
     hits
 }
 
-pub(crate) fn locate(problems: &mut [Shared], homes: &BTreeMap<String, Home>, root: &Path) {
+pub(crate) fn locate(problems: &mut [&mut Shared], homes: &BTreeMap<String, Home>, root: &Path) {
     let mut wanted: Vec<String> = Vec::new();
     let mut asked: Vec<(usize, usize, std::ops::Range<usize>)> = Vec::new();
     for (index, problem) in problems.iter_mut().enumerate() {
@@ -259,7 +259,7 @@ mod tests {
             page: Some(root.join("dist/index.html")),
         };
         locate(
-            &mut problems,
+            &mut problems.iter_mut().collect::<Vec<_>>(),
             &BTreeMap::from([("/".to_owned(), home)]),
             &root,
         );

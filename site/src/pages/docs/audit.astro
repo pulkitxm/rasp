@@ -143,7 +143,9 @@ const S = {
     problems are grouped by cause and the most expensive come first: the points
     each one costs, how many pages it affects, the element, and where the
     element is in the built page and in your source. One mistake in a template
-    is one line, also when it is on 200 pages. Progress goes to stderr.
+    is one line, also when it is on 200 pages. Then come the checks that fail in
+    Lighthouse without costing points, such as images without a width. Progress
+    goes to stderr.
   </p>
 
   <h3>4. Set budgets</h3>

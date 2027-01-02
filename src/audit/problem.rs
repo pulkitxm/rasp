@@ -7,6 +7,7 @@ use super::config::CATEGORIES;
 
 const MOST_PLACES: usize = 30;
 const LEAST_POINTS: f64 = 0.05;
+const PASSES: f64 = 0.9;
 const SCORED_METRICS: [(&str, &str); 5] = [
     ("FCP", "first-contentful-paint"),
     ("LCP", "largest-contentful-paint"),
@@ -281,12 +282,69 @@ fn speed_points(
     points
 }
 
+fn about(id: &str, details: &Value) -> Audit {
+    let (fix, help) = unlinked(text(details, "description").unwrap_or_default());
+    Audit {
+        title: text(details, "title").unwrap_or(id).to_owned(),
+        fix,
+        help,
+    }
+}
+
+fn places_of(details: &Value, origin: &str) -> Vec<Place> {
+    let mut all = Vec::new();
+    if let Some(details) = details.get("details") {
+        places(details, origin, &mut all);
+    }
+    all.dedup();
+    all.truncate(MOST_PLACES);
+    all
+}
+
 fn references(category: &Value) -> impl Iterator<Item = &Value> {
     category
         .get("auditRefs")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
+}
+
+pub(crate) fn minor(
+    report: &Value,
+    origin: &str,
+    problems: &[Problem],
+    audits: &mut Audits,
+) -> Vec<Problem> {
+    let mut found: BTreeMap<&str, Vec<Place>> = BTreeMap::new();
+    let categories = CATEGORIES
+        .iter()
+        .filter_map(|name| report.get("categories")?.get(name));
+    for reference in categories.flat_map(references) {
+        let Some(id) = text(reference, "id") else {
+            continue;
+        };
+        let is_shown = !matches!(text(reference, "group"), Some("hidden" | "metrics"));
+        let Some(details) = report.get("audits").and_then(|all| all.get(id)) else {
+            continue;
+        };
+        let is_scored = matches!(
+            text(details, "scoreDisplayMode"),
+            Some("binary" | "numeric" | "metricSavings")
+        );
+        let fails = number(details, "score").is_some_and(|score| score < PASSES);
+        if is_shown && is_scored && fails && problems.iter().all(|problem| problem.audit != id) {
+            drop(audits.insert(id.to_owned(), about(id, details)));
+            drop(found.insert(id, places_of(details, origin)));
+        }
+    }
+    found
+        .into_iter()
+        .map(|(id, places)| Problem {
+            audit: id.to_owned(),
+            places,
+            ..Problem::default()
+        })
+        .collect()
 }
 
 pub(crate) fn unscored(report: &Value) -> BTreeMap<String, String> {
@@ -344,23 +402,11 @@ pub(crate) fn problems(report: &Value, origin: &str) -> (Vec<Problem>, Audits) {
         .into_iter()
         .filter_map(|(id, points)| {
             let details = audit(&id)?;
-            let (fix, help) = unlinked(text(details, "description").unwrap_or_default());
-            let about = Audit {
-                title: text(details, "title").unwrap_or(&id).to_owned(),
-                fix,
-                help,
-            };
-            drop(audits.insert(id.clone(), about));
-            let mut all = Vec::new();
-            if let Some(details) = details.get("details") {
-                places(details, origin, &mut all);
-            }
-            all.dedup();
-            all.truncate(MOST_PLACES);
+            drop(audits.insert(id.clone(), about(&id, details)));
             Some(Problem {
                 audit: id,
                 points,
-                places: all,
+                places: places_of(details, origin),
             })
         })
         .collect();
@@ -428,7 +474,7 @@ impl Place {
 mod tests {
     use serde_json::json;
 
-    use super::{Place, curve, problems, shape, unlinked};
+    use super::{Audits, Place, Problem, curve, minor, problems, shape, unlinked, unscored};
 
     #[test]
     fn the_scoring_curve_matches_lighthouse() {
@@ -477,6 +523,44 @@ mod tests {
             ..Place::default()
         };
         assert_eq!(resource.signature(), "/app.js");
+    }
+
+    #[test]
+    fn what_fails_for_free_and_what_has_no_score_is_found() {
+        let report = json!({
+            "categories": {
+                "performance": { "score": null, "auditRefs": [
+                    { "id": "speed-index", "weight": 10, "group": "metrics" },
+                    { "id": "unsized-images", "weight": 0 },
+                    { "id": "image-alt", "weight": 0 }
+                ] },
+                "seo": { "score": 1, "auditRefs": [{ "id": "speed-index", "weight": 1 }] },
+                "agentic-browsing": { "score": null, "auditRefs": [{ "id": "llms-txt", "weight": 1 }] }
+            },
+            "audits": {
+                "speed-index": { "score": null, "scoreDisplayMode": "error", "errorMessage": "NO_FRAMES" },
+                "unsized-images": { "title": "No size", "score": 0.89, "scoreDisplayMode": "metricSavings" },
+                "image-alt": { "score": 0, "scoreDisplayMode": "binary" },
+                "llms-txt": { "score": 0, "scoreDisplayMode": "binary" }
+            }
+        });
+        let known = Problem {
+            audit: "image-alt".to_owned(),
+            ..Problem::default()
+        };
+        let mut audits = Audits::new();
+        let found = minor(&report, "", &[known], &mut audits);
+        let ids: Vec<&str> = found.iter().map(|p| p.audit.as_str()).collect();
+        assert_eq!(ids, ["unsized-images"]);
+        assert_eq!(audits["unsized-images"].title, "No size");
+        assert_eq!(
+            unscored(&report),
+            [(
+                "performance".to_owned(),
+                "the audit speed-index broke: NO_FRAMES".to_owned()
+            )]
+            .into()
+        );
     }
 
     #[test]
