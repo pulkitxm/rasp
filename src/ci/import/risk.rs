@@ -2086,6 +2086,8 @@ fn risk_of_npm(name: &str, rest: &[String], project: &Project) -> Option<String>
 const COMPOSER_HOOKS: &[&str] = &[
     "pre-install-cmd",
     "post-install-cmd",
+    "pre-update-cmd",
+    "post-update-cmd",
     "pre-autoload-dump",
     "post-autoload-dump",
 ];
@@ -2369,6 +2371,38 @@ fn risk_of_own_program(name: &str, project: &Project) -> Option<String> {
     })
 }
 
+fn only_locks(name: &str, rest: &[String], project: &Project) -> bool {
+    let lock = match (name, first_word(rest).unwrap_or_default()) {
+        ("cargo", "update" | "generate-lockfile") => "Cargo.lock".to_owned(),
+        ("composer", "u" | "update" | "upgrade") => {
+            const BUMP: &str = "bump-after-update";
+            let folder = given_to(rest, &["-d", "--working-dir"]).unwrap_or(".");
+            let bumps = rest.iter().any(|word| word.contains(BUMP))
+                || project
+                    .script(&format!("{folder}/composer.json"))
+                    .is_none_or(|text| text.contains(BUMP));
+            if bumps {
+                return false;
+            }
+            format!("{folder}/composer.lock")
+        }
+        _ => return false,
+    };
+    project.is_real() && !project.is_tracked(&lock)
+}
+
+fn in_a_bin_folder(rest: &[String], project: &Project) -> Option<(Vec<String>, Project)> {
+    let [bin, folder, inner @ ..] = rest else {
+        return None;
+    };
+    if bin != "bin" || folder == "all" || inner.is_empty() {
+        return None;
+    }
+    let mut project = project.clone();
+    project.enter(&format!("vendor-bin/{folder}"));
+    Some(([&["composer".to_owned()], inner].concat(), project))
+}
+
 fn risk_of_composer_hooks(project: &Project) -> Option<String> {
     COMPOSER_HOOKS.iter().find_map(|hook| {
         let why = project.publishes(format!("composer {hook}"), |project| {
@@ -2429,11 +2463,13 @@ fn risk_of_words(words: &[String], project: &Project) -> Option<String> {
     if let Some(inner) = run_by_go(name, rest) {
         return risk_of_words(&inner, project);
     }
-    let only_locks = name == "cargo"
-        && first_word(rest).is_some_and(|verb| matches!(verb, "update" | "generate-lockfile"))
-        && project.is_real()
-        && !project.is_tracked("Cargo.lock");
-    if !first.contains('/') && !only_locks && known::edits_sources(name, rest) {
+    if name == "composer"
+        && let Some((inner, project)) = in_a_bin_folder(rest, project)
+    {
+        return risk_of_words(&inner, &project);
+    }
+    if !first.contains('/') && !only_locks(name, rest, project) && known::edits_sources(name, rest)
+    {
         return Some(TRACKED.to_owned());
     }
     let why = risk_of_a_tool(words, name, rest, project);
@@ -2477,8 +2513,11 @@ fn risk_of_words(words: &[String], project: &Project) -> Option<String> {
             if let Some(judged) = project.composer_script(script) {
                 return judged.err();
             }
-            let runs_hooks = script == "install" && !rest.iter().any(|word| word == "--no-scripts");
-            runs_hooks.then(|| risk_of_composer_hooks(project))?
+            let installs = matches!(script, "i" | "install" | "u" | "update" | "upgrade");
+            let runs_hooks = installs && !rest.iter().any(|word| word == "--no-scripts");
+            runs_hooks
+                .then(|| risk_of_composer_hooks(project))
+                .flatten()
         }
         _ => {
             if let Some(judged) = risk_of_script(words, project) {

@@ -3413,3 +3413,49 @@ fn a_variable_with_two_values_does_not_leave_the_folder() {
         ],
     );
 }
+
+#[test]
+fn a_composer_update_is_fine_when_the_lock_is_not_in_git() {
+    let fine = [
+        "composer update --prefer-lowest --prefer-stable",
+        "composer update --no-progress --ignore-platform-req=php+",
+        "composer bin phpstan update --no-progress",
+        "composer --working-dir=tools/lint update",
+    ];
+    takes_over(
+        &[
+            ("composer.json", "{\"name\": \"acme/shop\"}\n"),
+            ("tools/lint/composer.json", "{}\n"),
+            ("vendor-bin/phpstan/composer.json", "{}\n"),
+            (
+                "tools/bumps/composer.json",
+                "{\"config\": {\"bump-after-update\": true}}\n",
+            ),
+            ("tools/locked/composer.json", "{}\n"),
+            ("tools/locked/composer.lock", "{}\n"),
+        ],
+        &fine,
+        &[
+            "composer update --bump-after-update",
+            "composer -d tools/bumps update",
+            "composer --working-dir=tools/locked update",
+            "composer require acme/other",
+        ],
+    );
+    takes_over(
+        &[
+            ("composer.json", "{\"name\": \"acme/shop\"}\n"),
+            ("composer.lock", "{}\n"),
+        ],
+        &[],
+        &fine[..2],
+    );
+    takes_over(
+        &[(
+            "composer.json",
+            "{\"scripts\": {\"post-update-cmd\": \"git push origin main\"}}\n",
+        )],
+        &["composer update --no-scripts"],
+        &["composer update"],
+    );
+}
