@@ -1,5 +1,6 @@
 use std::fmt::Write as _;
 pub(crate) mod detect;
+pub(crate) mod far;
 mod new;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
@@ -53,7 +54,10 @@ pub(crate) struct Workspace {
 
 impl Workspace {
     pub(crate) fn load(start: &Path) -> Result<Self> {
-        let root = detect::find_root(start)?;
+        Self::rooted_at(detect::find_root(start)?)
+    }
+
+    pub(crate) fn rooted_at(root: PathBuf) -> Result<Self> {
         let found = detect::scan(&root)?;
         let mut workspace = Self::build(root, found);
         workspace.add_folders_behind_links();
@@ -266,6 +270,15 @@ impl Workspace {
         self.packages.iter().enumerate().map(below).collect()
     }
 
+    pub(crate) fn folders_below(&self, start: &BTreeSet<usize>) -> Vec<Upstream> {
+        let names = self.index_by_name();
+        let reached = self.reached(&names, start, |package| &package.dependencies);
+        let packages = reached.iter().filter_map(|index| self.packages.get(*index));
+        packages
+            .map(|package| self.folder_at(&package.path))
+            .collect()
+    }
+
     fn folder_at(&self, path: &str) -> Upstream {
         let start = if path == "." {
             String::new()
@@ -417,7 +430,7 @@ pub(crate) struct Affected {
     pub(crate) changed: usize,
 }
 
-fn seen_from(root: &Path, file: &Path) -> String {
+pub(crate) fn seen_from(root: &Path, file: &Path) -> String {
     let mut up = String::new();
     for folder in root.ancestors() {
         if let Ok(relative) = file.strip_prefix(folder) {
@@ -426,6 +439,17 @@ fn seen_from(root: &Path, file: &Path) -> String {
         up.push_str("../");
     }
     file.to_string_lossy().into_owned()
+}
+
+fn far_from_packages(workspace: &Workspace, is_wanted: bool) -> BTreeMap<PathBuf, BTreeSet<usize>> {
+    let known = far::Known::default();
+    let mut found: BTreeMap<PathBuf, BTreeSet<usize>> = BTreeMap::new();
+    for (index, package) in workspace.packages.iter().enumerate().filter(|_| is_wanted) {
+        for path in known.reach(workspace, &workspace.abs(package)) {
+            _ = found.entry(path).or_default().insert(index);
+        }
+    }
+    found
 }
 
 pub(crate) fn affected(workspace: &Workspace, base: &str) -> Result<Affected> {
@@ -443,10 +467,16 @@ pub(crate) fn affected(workspace: &Workspace, base: &str) -> Result<Affected> {
     let mut users = BTreeSet::new();
     let mut files = Vec::new();
     let mut all = false;
+    let far = far_from_packages(workspace, !changed.is_empty());
     for file in &changed {
         let relative = seen_from(&root, file);
         let owner = workspace.owner_of(&relative);
-        let used_by: Vec<usize> = workspace.users_of(&relative).collect();
+        let used_by: BTreeSet<usize> = far
+            .iter()
+            .filter(|(path, _)| dunce::simplified(file).starts_with(path))
+            .flat_map(|(_, used_by)| used_by.iter().copied())
+            .chain(workspace.users_of(&relative))
+            .collect();
         if relative.starts_with("../") && used_by.is_empty() && owner.is_none() {
             continue;
         }

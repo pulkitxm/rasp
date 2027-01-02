@@ -69,7 +69,7 @@ fn beside(wanted: &Hashed, content: &Content) -> Vec<PathBuf> {
 }
 
 fn read(wanted: &Hashed, keeps: bool) -> Result<Content> {
-    cache::hash_inputs(&wanted.dir, &wanted.inputs, &wanted.outputs, keeps)
+    cache::hash_folder(wanted, keeps)
 }
 
 #[derive(Debug)]
@@ -267,12 +267,21 @@ impl Hashes {
             drop(self.upstream.insert(index, Arc::clone(&places)));
             places
         };
-        let first = self.check(&places, keeps)?;
+        self.read_at(&places, keeps)
+    }
+
+    pub(super) fn every(&mut self, wanted: Vec<Hashed>, keeps: bool) -> Result<Vec<Read>> {
+        let places: Vec<usize> = wanted.into_iter().map(|one| self.place(one)).collect();
+        self.read_at(&places, keeps)
+    }
+
+    fn read_at(&mut self, places: &[usize], keeps: bool) -> Result<Vec<Read>> {
+        let first = self.check(places, keeps)?;
         let checked = if self.is_clock_set_back() {
             for package in &mut self.packages {
                 package.kept = None;
             }
-            self.check(&places, keeps)?
+            self.check(places, keeps)?
         } else {
             first
         };
@@ -335,6 +344,7 @@ mod tests {
             dir: top.join("ui"),
             inputs: inputs.iter().map(|input| (*input).to_owned()).collect(),
             outputs: Vec::new(),
+            takes_ignored: false,
         }
     }
 

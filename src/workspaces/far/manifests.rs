@@ -1,0 +1,909 @@
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use serde_json::Value as Json;
+use serde_yaml_ng::Value as Yaml;
+
+use super::Mentions;
+use super::code::{self, Language, Marks};
+
+const SWIFT: Language = Language {
+    comment: "//",
+    marks: Marks::Swift,
+    sites: &["path", "relativeToRoot", "relativeToManifest"],
+    doubts: &["package"],
+};
+
+const GRADLE: Language = Language {
+    comment: "//",
+    marks: Marks::Dollar,
+    sites: &["includeBuild", "projectDir"],
+    doubts: &["includeBuild", "projectDir"],
+};
+
+const RUBY: Language = Language {
+    comment: "#",
+    marks: Marks::Ruby,
+    sites: &["path"],
+    doubts: &[],
+};
+
+const ZIG: Language = Language {
+    comment: "//",
+    marks: Marks::None,
+    sites: &["path"],
+    doubts: &[],
+};
+
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Format {
+    Code(Language),
+    Node,
+    Pnpm,
+    TypeScript,
+    Deno,
+    Cargo,
+    CargoConfig,
+    Go,
+    Dart,
+    Maven,
+    Composer,
+    Python,
+    Requirements,
+    DotNet,
+    Solution,
+    CMake,
+    Make,
+    Words,
+    Xcode,
+    Yaml,
+}
+
+const BY_NAME: [(&str, Format); 32] = [
+    ("Package.swift", Format::Code(SWIFT)),
+    ("Project.swift", Format::Code(SWIFT)),
+    ("Workspace.swift", Format::Code(SWIFT)),
+    ("Gemfile", Format::Code(RUBY)),
+    ("gems.rb", Format::Code(RUBY)),
+    ("Podfile", Format::Code(RUBY)),
+    ("mix.exs", Format::Code(RUBY)),
+    ("build.zig.zon", Format::Code(ZIG)),
+    ("package.json", Format::Node),
+    ("pnpm-workspace.yaml", Format::Pnpm),
+    ("deno.json", Format::Deno),
+    ("deno.jsonc", Format::Deno),
+    ("Cargo.toml", Format::Cargo),
+    ("go.mod", Format::Go),
+    ("go.work", Format::Go),
+    ("pubspec.yaml", Format::Dart),
+    ("pubspec_overrides.yaml", Format::Dart),
+    ("pom.xml", Format::Maven),
+    ("composer.json", Format::Composer),
+    ("pyproject.toml", Format::Python),
+    ("Pipfile", Format::Python),
+    ("pixi.toml", Format::Python),
+    ("CMakeLists.txt", Format::CMake),
+    ("Makefile", Format::Make),
+    ("makefile", Format::Make),
+    ("GNUmakefile", Format::Make),
+    ("cabal.project", Format::Words),
+    ("stack.yaml", Format::Yaml),
+    ("project.pbxproj", Format::Xcode),
+    ("contents.xcworkspacedata", Format::Xcode),
+    ("project.yml", Format::Yaml),
+    ("project.yaml", Format::Yaml),
+];
+
+const BY_END: [(&str, Format); 12] = [
+    (".gradle", Format::Code(GRADLE)),
+    (".gradle.kts", Format::Code(GRADLE)),
+    (".csproj", Format::DotNet),
+    (".fsproj", Format::DotNet),
+    (".vbproj", Format::DotNet),
+    (".vcxproj", Format::DotNet),
+    (".props", Format::DotNet),
+    (".targets", Format::DotNet),
+    (".slnx", Format::DotNet),
+    (".sln", Format::Solution),
+    (".cmake", Format::CMake),
+    (".mk", Format::Make),
+];
+
+const fn sign(name: &str) -> u128 {
+    match name.as_bytes() {
+        [.., third, second, last] => {
+            let mixed = third
+                .wrapping_mul(17)
+                .wrapping_add(second.wrapping_mul(21))
+                .wrapping_add(*last);
+            1 << (mixed & 127)
+        }
+        _ => 0,
+    }
+}
+
+const fn signs(mut known: &[(&str, Format)]) -> u128 {
+    let mut found = 0;
+    while let [(name, _), others @ ..] = known {
+        found |= sign(name);
+        known = others;
+    }
+    found
+}
+
+const SIGNS: u128 = signs(&BY_NAME)
+    | signs(&BY_END)
+    | sign("config")
+    | sign("config.toml")
+    | sign(".json")
+    | sign(".txt");
+
+impl Format {
+    pub(super) const fn names_its_own_kind(self) -> bool {
+        matches!(
+            self,
+            Self::TypeScript | Self::Requirements | Self::Make | Self::DotNet | Self::CMake
+        )
+    }
+}
+
+pub(super) fn format_of(path: &str) -> Option<Format> {
+    if SIGNS & sign(path) == 0 {
+        return None;
+    }
+    let mut parts = path.rsplit(['/', '\\']);
+    let name = parts.next()?;
+    if matches!(name, "config.toml" | "config") {
+        return (parts.next() == Some(".cargo")).then_some(Format::CargoConfig);
+    }
+    if let Some((_, format)) = BY_NAME.iter().find(|(known, _)| *known == name) {
+        return Some(*format);
+    }
+    let end = name.get(name.rfind('.')?..)?;
+    match end {
+        ".json" if name.starts_with("tsconfig") || name.starts_with("jsconfig") => {
+            Some(Format::TypeScript)
+        }
+        ".txt" if name.contains("requirements") || name.contains("constraints") => {
+            Some(Format::Requirements)
+        }
+        _ => BY_END
+            .iter()
+            .find(|(known, _)| name.ends_with(known))
+            .map(|(_, format)| *format),
+    }
+}
+
+pub(super) fn leads_out(text: &str) -> bool {
+    ["..", "file:/", "link:/", "portal:/", "\"/", "\"~/", "#~/"]
+        .iter()
+        .any(|sign| memchr::memmem::find(text.as_bytes(), sign.as_bytes()).is_some())
+}
+
+pub(super) fn read(format: Format, text: &str, found: &mut Mentions) {
+    let understood = match format {
+        Format::Code(language) => {
+            beside(text, found);
+            code::read(text, language, found);
+            Some(())
+        }
+        Format::Maven => {
+            maven(text, found);
+            Some(())
+        }
+        Format::CMake => {
+            cmake(text, found);
+            Some(())
+        }
+        Format::DotNet => {
+            dot_net(text, found);
+            Some(())
+        }
+        _ if !found.is_outside && !leads_out(text) => Some(()),
+        Format::Node => parsed(text).map(|json| node(&json, found)),
+        Format::Pnpm => yaml(text).map(|yaml| pnpm_of_its_own(&yaml, found)),
+        Format::TypeScript => parsed(text).map(|json| type_script(&json, found)),
+        Format::Deno => parsed(text).map(|json| every_json(&json, &mut |path| script(path, found))),
+        Format::CargoConfig => tables(text).map(|table| patched(&table, found)),
+        Format::Cargo | Format::Python => tables(text).map(|table| toml_paths(&table, found)),
+        Format::Dart | Format::Yaml => yaml(text).map(|yaml| yaml_paths(&yaml, found)),
+        Format::Composer => parsed(text).map(|json| composer(&json, found)),
+        Format::Go => {
+            go(text, found);
+            Some(())
+        }
+        Format::Requirements => {
+            requirements(text, found);
+            Some(())
+        }
+        Format::Solution => {
+            for part in text.split('"').filter(|part| part.contains("..")) {
+                found.project(&part.replace('\\', "/"));
+            }
+            Some(())
+        }
+        Format::Make => {
+            make(text, found);
+            Some(())
+        }
+        Format::Words => {
+            words(text, found);
+            Some(())
+        }
+        Format::Xcode => {
+            xcode(text, found);
+            Some(())
+        }
+    };
+    if understood.is_none() {
+        found.is_broken = true;
+    }
+}
+
+fn beside(text: &str, found: &mut Mentions) {
+    let lines = text.lines().map(str::trim_start);
+    for line in lines.filter(|line| line.starts_with("includeFlat")) {
+        let names = line.split(['"', '\'']).skip(1).step_by(2);
+        names.for_each(|name| found.sure(&format!("../{name}")));
+    }
+    let mut parts: Vec<&str> = text.split("in_umbrella: true").collect();
+    _ = parts.pop();
+    for (_, name) in parts.iter().filter_map(|part| part.rsplit_once("{:")) {
+        let name = name.split([',', ' ']).next().unwrap_or(name);
+        found.sure(&format!("../{name}"));
+    }
+}
+
+fn parsed(text: &str) -> Option<Json> {
+    crate::lenient_json::parse(text)
+}
+
+fn tables(text: &str) -> Option<toml::Table> {
+    text.parse().ok()
+}
+
+fn yaml(text: &str) -> Option<Yaml> {
+    serde_yaml_ng::from_str(text).ok()
+}
+
+fn every_json(value: &Json, look: &mut impl FnMut(&str)) {
+    match value {
+        Json::String(text) => look(text),
+        Json::Array(values) => values.iter().for_each(|value| every_json(value, look)),
+        Json::Object(values) => values.values().for_each(|value| every_json(value, look)),
+        Json::Null | Json::Bool(_) | Json::Number(_) => {}
+    }
+}
+
+fn every_yaml(value: &Yaml, look: &mut impl FnMut(&str)) {
+    match value {
+        Yaml::String(text) => look(text),
+        Yaml::Sequence(values) => values.iter().for_each(|value| every_yaml(value, look)),
+        Yaml::Mapping(values) => values.values().for_each(|value| every_yaml(value, look)),
+        Yaml::Tagged(tagged) => every_yaml(&tagged.value, look),
+        Yaml::Null | Yaml::Bool(_) | Yaml::Number(_) => {}
+    }
+}
+
+fn unescaped(text: &str) -> String {
+    text.replace("%20", " ")
+        .replace("%40", "@")
+        .replace("%3A", ":")
+}
+
+fn of_node(wanted: &str, found: &mut Mentions) {
+    for protocol in ["file:", "link:", "portal:"] {
+        if let Some(path) = wanted.strip_prefix(protocol) {
+            found.sure(path.trim_start_matches("//"));
+            return;
+        }
+    }
+    if let Some(patch) = wanted.strip_prefix("patch:") {
+        for part in patch.split(['#', '&']).skip(1) {
+            let part = part.split("::").next().unwrap_or(part);
+            let path = part.strip_prefix("optional!").unwrap_or(part);
+            let path = unescaped(path.trim_start_matches('~').trim_start_matches('/'));
+            found.sure_of_the_top(&path, part.starts_with('~') || part.contains("!~"));
+        }
+        return;
+    }
+    let path = wanted.strip_prefix("workspace:").unwrap_or(wanted);
+    if path.starts_with('.') || path.starts_with('/') {
+        found.sure(path);
+    }
+}
+
+const PARTS_OF_ALL: [&str; 7] = [
+    "patchedDependencies",
+    "overrides",
+    "resolutions",
+    "pnpm",
+    "catalog",
+    "catalogs",
+    "workspaces",
+];
+
+pub(super) fn node_for_all(json: &Json, found: &mut Mentions) {
+    for part in PARTS_OF_ALL {
+        let Some(value) = json.get(part) else {
+            continue;
+        };
+        if part == "patchedDependencies" {
+            every_json(value, &mut |path| found.sure(path));
+            continue;
+        }
+        every_json(value, &mut |wanted| {
+            if part == "workspaces" && !wanted.contains(':') {
+                found.seen(wanted);
+            } else {
+                of_node(wanted, found);
+            }
+        });
+        if let Some(patches) = value.get("patchedDependencies") {
+            every_json(patches, &mut |path| found.sure(path));
+        }
+    }
+}
+
+pub(super) fn patch_folder(text: &str) -> Option<String> {
+    if !text.contains("patch-package") {
+        return None;
+    }
+    let named = text.split_once("--patch-dir").map(|(_, rest)| {
+        rest.trim_start_matches(['=', ' '])
+            .split(['"', ' ', '\\', '&', ';'])
+            .next()
+            .unwrap_or_default()
+            .to_owned()
+    });
+    Some(named.unwrap_or_else(|| "patches".to_owned()))
+}
+
+fn node(json: &Json, found: &mut Mentions) {
+    node_for_all(json, found);
+    for field in [
+        "dependencies",
+        "devDependencies",
+        "peerDependencies",
+        "optionalDependencies",
+    ] {
+        if let Some(wanted) = json.get(field) {
+            every_json(wanted, &mut |wanted| of_node(wanted, found));
+        }
+    }
+}
+
+fn pnpm(yaml: &Yaml, found: &mut Mentions) {
+    for part in PARTS_OF_ALL {
+        let Some(value) = yaml.get(part) else {
+            continue;
+        };
+        if part == "patchedDependencies" {
+            every_yaml(value, &mut |path| found.sure(path));
+        } else {
+            every_yaml(value, &mut |wanted| of_node(wanted, found));
+        }
+    }
+}
+
+pub(super) fn members_of_node(folder: &Path) -> Vec<String> {
+    let text = |name: &str| super::read(&folder.join(name));
+    let mut members = Vec::new();
+    if let Some(json) = text("package.json").and_then(|text| parsed(&text))
+        && let Some(workspaces) = json.get("workspaces")
+    {
+        every_json(workspaces, &mut |member| members.push(member.to_owned()));
+    }
+    if let Some(yaml) = text("pnpm-workspace.yaml").and_then(|text| yaml(&text))
+        && let Some(packages) = yaml.get("packages")
+    {
+        every_yaml(packages, &mut |member| members.push(member.to_owned()));
+    }
+    members
+}
+
+fn pnpm_of_its_own(yaml: &Yaml, found: &mut Mentions) {
+    pnpm(yaml, found);
+    if let Some(packages) = yaml.get("packages") {
+        every_yaml(packages, &mut |path| found.seen(path));
+    }
+}
+
+pub(super) fn pnpm_for_all(text: &str, found: &mut Mentions) {
+    match yaml(text) {
+        Some(yaml) => pnpm(&yaml, found),
+        None => found.is_broken = true,
+    }
+}
+
+fn script(path: &str, found: &mut Mentions) {
+    let is_script = [".ts", ".tsx", ".mts", ".js", ".jsx", ".mjs"]
+        .iter()
+        .any(|end| path.ends_with(end));
+    let is_plain = !path.ends_with(".d.ts") && !path.contains('*');
+    if path.starts_with("..") && is_script && is_plain {
+        found.project(path);
+    } else {
+        found.seen(path);
+    }
+}
+
+fn type_script(json: &Json, found: &mut Mentions) {
+    if let Some(extends) = json.get("extends") {
+        every_json(extends, &mut |path| {
+            if path.starts_with('.') || path.starts_with('/') {
+                found.first_of(&[path.to_owned(), format!("{path}.json")]);
+            }
+        });
+    }
+    let references = json.get("references").and_then(Json::as_array);
+    for reference in references.into_iter().flatten() {
+        if let Some(path) = reference.get("path").and_then(Json::as_str) {
+            found.project(path);
+        }
+    }
+    for part in ["include", "files"] {
+        if let Some(paths) = json.get(part) {
+            every_json(paths, &mut |path| script(path, found));
+        }
+    }
+    let Some(options) = json.get("compilerOptions") else {
+        return;
+    };
+    for part in ["rootDirs", "typeRoots"] {
+        if let Some(paths) = options.get(part) {
+            every_json(paths, &mut |path| found.seen(path));
+        }
+    }
+    let base = options.get("baseUrl").and_then(Json::as_str).unwrap_or(".");
+    let aliases = options.get("paths").and_then(Json::as_object);
+    for (alias, targets) in aliases.into_iter().flatten() {
+        let alias = alias.split('*').next().unwrap_or(alias);
+        every_json(targets, &mut |path| {
+            let path = format!("{base}/{path}");
+            if found.is_outside {
+                found.alias(alias, &path);
+            } else {
+                found.seen(&path);
+            }
+        });
+    }
+}
+
+fn toml_paths(table: &toml::Table, found: &mut Mentions) {
+    for (name, value) in table {
+        toml_path(name, value, found);
+    }
+}
+
+pub(super) fn toml_path(name: &str, value: &toml::Value, found: &mut Mentions) {
+    match value {
+        toml::Value::String(text) if matches!(name, "path" | "file") => found.sure(text),
+        toml::Value::String(text) => match text.split_once("file:") {
+            Some((_, path)) => found.sure(&of_python(path)),
+            None if name == "build" => found.seen(text),
+            None => {}
+        },
+        toml::Value::Array(values) => {
+            for value in values {
+                toml_path(if name == "members" { "path" } else { "" }, value, found);
+            }
+        }
+        toml::Value::Table(values) => toml_paths(values, found),
+        _ => {}
+    }
+}
+
+fn of_python(path: &str) -> String {
+    let path = path
+        .split([';', '#', ' '])
+        .next()
+        .unwrap_or(path)
+        .trim_start_matches("//");
+    unescaped(
+        &path
+            .replace("/${PROJECT_ROOT}", ".")
+            .replace("${PROJECT_ROOT}", ".")
+            .replace("{root:uri}", ".")
+            .replace("{root}", "."),
+    )
+}
+
+fn requirements(text: &str, found: &mut Mentions) {
+    for line in text.lines() {
+        let line = line.split(" #").next().unwrap_or(line).trim();
+        if line.starts_with('#') {
+            continue;
+        }
+        if let Some((_, path)) = line.split_once("file:") {
+            found.sure(&of_python(path));
+            continue;
+        }
+        let path = line
+            .strip_prefix('-')
+            .map_or(line, |option| {
+                option
+                    .split_once([' ', '='])
+                    .map_or_else(|| option.get(1..).unwrap_or_default(), |(_, path)| path)
+            })
+            .trim();
+        if path.starts_with('.') {
+            found.sure(path.split(['[', ';', ' ']).next().unwrap_or(path));
+        }
+    }
+}
+
+fn yaml_paths(value: &Yaml, found: &mut Mentions) {
+    match value {
+        Yaml::Sequence(values) => {
+            for value in values {
+                match value {
+                    Yaml::String(text) => found.seen(text),
+                    _ => yaml_paths(value, found),
+                }
+            }
+        }
+        Yaml::Mapping(values) => {
+            for (name, value) in values {
+                match (name.as_str(), value) {
+                    (Some("path"), Yaml::String(text)) => found.sure(text),
+                    _ => yaml_paths(value, found),
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn composer(json: &Json, found: &mut Mentions) {
+    let mut look = |repository: &Json| {
+        if repository.get("type").and_then(Json::as_str) == Some("path")
+            && let Some(url) = repository.get("url").and_then(Json::as_str)
+        {
+            found.packages_of_composer(url);
+        }
+    };
+    match json.get("repositories") {
+        Some(Json::Array(all)) => all.iter().for_each(&mut look),
+        Some(Json::Object(all)) => all.values().for_each(&mut look),
+        _ => {}
+    }
+}
+
+fn go(text: &str, found: &mut Mentions) {
+    for line in text.lines() {
+        let line = line.split("//").next().unwrap_or_default();
+        if let Some((_, target)) = line.split_once("=>") {
+            let target = target.trim();
+            let path = if target.starts_with(['"', '`']) {
+                target.trim_matches(['"', '`'])
+            } else {
+                target.split_whitespace().next().unwrap_or_default()
+            };
+            if path.starts_with('.') || Path::new(path).is_absolute() {
+                found.sure(path);
+            }
+        }
+    }
+}
+
+pub(super) fn used_by_go(text: &str) -> Vec<String> {
+    crate::workspaces::detect::go_directives(text, "use")
+}
+
+fn without_comments(text: &str) -> String {
+    let mut left = String::new();
+    let mut rest = text;
+    while let Some((before, after)) = rest.split_once("<!--") {
+        left.push_str(before);
+        rest = after.split_once("-->").map_or("", |(_, after)| after);
+    }
+    left.push_str(rest);
+    left
+}
+
+fn elements<'a>(text: &'a str, name: &str) -> impl Iterator<Item = &'a str> {
+    let (open, close) = (format!("<{name}>"), format!("</{name}>"));
+    let mut rest = text;
+    std::iter::from_fn(move || {
+        let (_, after) = rest.split_once(open.as_str())?;
+        let (inner, left) = after.split_once(close.as_str())?;
+        rest = left;
+        Some(inner.trim())
+    })
+}
+
+#[derive(Debug, Default)]
+pub(super) struct Project {
+    pub(super) artifact: String,
+    pub(super) parent: Option<String>,
+    pub(super) modules: Vec<String>,
+    pub(super) wanted: Vec<String>,
+}
+
+fn without(text: &str, name: &str) -> String {
+    elements(text, name).fold(text.to_owned(), |left, inner| left.replacen(inner, "", 1))
+}
+
+pub(super) fn project_of_maven(text: &str) -> Project {
+    let text = without(&without_comments(text), "dependencyManagement");
+    let text = without(&text, "pluginManagement");
+    let parent = elements(&text, "parent").next();
+    let own = parent.map_or_else(|| text.clone(), |parent| text.replacen(parent, "", 1));
+    let first = own.split("<dependencies>").next().unwrap_or_default();
+    let blocks = ["dependency", "plugin", "extension"];
+    Project {
+        artifact: elements(first, "artifactId")
+            .next()
+            .unwrap_or_default()
+            .to_owned(),
+        parent: parent.and_then(|parent| {
+            let is_empty =
+                parent.contains("<relativePath/>") || parent.contains("<relativePath />");
+            let path = elements(parent, "relativePath")
+                .next()
+                .unwrap_or("../pom.xml");
+            (!is_empty && !path.is_empty()).then(|| path.to_owned())
+        }),
+        modules: ["module", "subproject"]
+            .iter()
+            .flat_map(|name| elements(&own, name))
+            .map(str::to_owned)
+            .collect(),
+        wanted: blocks
+            .iter()
+            .flat_map(|name| elements(&own, name))
+            .filter_map(|block| elements(block, "artifactId").next())
+            .map(str::to_owned)
+            .collect(),
+    }
+}
+
+fn maven(text: &str, found: &mut Mentions) {
+    let project = project_of_maven(text);
+    if let Some(parent) = &project.parent {
+        found.first_of(&[format!("{parent}/pom.xml"), parent.clone()]);
+    }
+    for module in &project.modules {
+        found.seen(module);
+    }
+    found.wanted_of_maven.extend(project.wanted);
+}
+
+fn attributes(text: &str) -> impl Iterator<Item = (&str, &str, &str)> {
+    text.split('<').skip(1).flat_map(|element| {
+        let inside = element.split('>').next().unwrap_or_default();
+        let name = inside.split_whitespace().next().unwrap_or_default();
+        let mut parts = inside.split('"');
+        std::iter::from_fn(move || {
+            let key = parts.next()?;
+            let value = parts.next()?;
+            let key = key.trim().trim_end_matches('=').trim();
+            Some((name, key.rsplit(char::is_whitespace).next()?, value))
+        })
+    })
+}
+
+fn properties(text: &str, known: &mut BTreeMap<String, String>) {
+    for element in text.split('<').skip(1) {
+        let Some((name, value)) = element.split_once('>') else {
+            continue;
+        };
+        let name = name.split_whitespace().next().unwrap_or_default();
+        let is_path = value.contains(['/', '\\']) || value.contains("$(");
+        if is_path && !name.starts_with(['/', '?', '!']) && !name.is_empty() {
+            drop(known.insert(name.to_owned(), value.trim().to_owned()));
+        }
+    }
+}
+
+const OF_THIS_FILE: [&str; 3] = [
+    "MSBuildThisFileDirectory",
+    "MSBuildProjectDirectory",
+    "ProjectDir",
+];
+
+fn with_properties(text: &str, known: &BTreeMap<String, String>, depth: usize) -> Option<String> {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some((before, after)) = rest.split_once("$(") {
+        out.push_str(before);
+        let (name, left) = after.split_once(')')?;
+        rest = left;
+        if OF_THIS_FILE.contains(&name) {
+            out.push_str("./");
+        } else {
+            let value = known.get(name).filter(|_| depth < 8)?;
+            out.push_str(&with_properties(value, known, depth + 1)?);
+        }
+    }
+    out.push_str(rest);
+    Some(out.replace('\\', "/"))
+}
+
+fn dot_net(text: &str, found: &mut Mentions) {
+    if !leads_out(text) && !text.contains("$(") {
+        return;
+    }
+    let text = without_comments(text);
+    let mut own = BTreeMap::new();
+    properties(&text, &mut own);
+    for (name, value) in own {
+        let value = with_properties(&value, &found.properties, 0).unwrap_or(value);
+        let value = if value.contains("./") && !value.contains("$(") {
+            found.seen_from_here(&value)
+        } else {
+            value
+        };
+        drop(found.properties.insert(name, value));
+    }
+    for (element, key, value) in attributes(&text) {
+        if !matches!(key, "Include" | "Project" | "Path") || element == "PackageReference" {
+            continue;
+        }
+        for path in value.split(';').filter(|path| !path.is_empty()) {
+            let is_project = matches!(element, "ProjectReference" | "Project");
+            match with_properties(path, &found.properties, 0) {
+                Some(path) if is_project => found.project(&path),
+                Some(path) => found.sure(&path),
+                None if element == "ProjectReference" => found.one_of(Vec::new(), true),
+                None => {}
+            }
+        }
+    }
+    for path in elements(&text, "HintPath") {
+        if let Some(path) = with_properties(path, &found.properties, 0) {
+            found.seen(&path);
+        }
+    }
+}
+
+const COMMANDS: [&str; 14] = [
+    "add_executable",
+    "add_library",
+    "add_subdirectory",
+    "configure_file",
+    "externalproject_add",
+    "fetchcontent_declare",
+    "file",
+    "include",
+    "include_directories",
+    "link_directories",
+    "target_include_directories",
+    "target_precompile_headers",
+    "target_sources",
+    "target_link_directories",
+];
+
+const SOURCE_FOLDERS: [&str; 4] = [
+    "CMAKE_CURRENT_SOURCE_DIR",
+    "CMAKE_CURRENT_LIST_DIR",
+    "CMAKE_SOURCE_DIR",
+    "PROJECT_SOURCE_DIR",
+];
+
+fn with_variables(word: &str, known: &BTreeMap<String, String>) -> Option<String> {
+    let mut out = String::new();
+    let mut rest = word;
+    while let Some((before, after)) = rest.split_once("${") {
+        out.push_str(before);
+        let (name, left) = after.split_once('}')?;
+        rest = left;
+        if SOURCE_FOLDERS.contains(&name) {
+            out.push('.');
+        } else {
+            out.push_str(known.get(name)?);
+        }
+    }
+    out.push_str(rest);
+    Some(out)
+}
+
+fn cmake(text: &str, found: &mut Mentions) {
+    if !text.contains("..") {
+        return;
+    }
+    let plain: String = text
+        .lines()
+        .map(|line| line.split('#').next().unwrap_or_default())
+        .flat_map(|line| [line, "\n"])
+        .collect();
+    let mut known = BTreeMap::new();
+    for call in plain.split(')') {
+        let Some((name, inner)) = call.split_once('(') else {
+            continue;
+        };
+        let name = name.trim().to_ascii_lowercase();
+        let words: Vec<String> = inner
+            .split(|sign: char| sign.is_whitespace() || sign == '"' || sign == ';')
+            .filter(|word| !word.is_empty())
+            .map(|word| {
+                let word = word.strip_prefix("$<BUILD_INTERFACE:").unwrap_or(word);
+                word.trim_end_matches('>').to_owned()
+            })
+            .collect();
+        if name == "set"
+            && let [variable, value, ..] = words.as_slice()
+            && let Some(value) = with_variables(value, &known)
+        {
+            drop(known.insert(variable.clone(), value));
+            continue;
+        }
+        if !COMMANDS.contains(&name.as_str()) {
+            continue;
+        }
+        let most = if matches!(name.as_str(), "add_subdirectory" | "configure_file") {
+            1
+        } else {
+            usize::MAX
+        };
+        for word in words.iter().take(most) {
+            match with_variables(word, &known) {
+                Some(path) if path.contains("..") => found.sure(&path),
+                None if word.contains("..") && name == "add_subdirectory" => {
+                    found.one_of(Vec::new(), true);
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+fn make(text: &str, found: &mut Mentions) {
+    for line in text.lines() {
+        let words = line.split_whitespace();
+        let is_include = ["include ", "-include ", "sinclude "]
+            .iter()
+            .any(|start| line.starts_with(start));
+        if is_include {
+            words.skip(1).for_each(|word| found.seen(word));
+            continue;
+        }
+        let mut is_folder = false;
+        for word in words {
+            let joined = word.strip_prefix("-C").filter(|rest| !rest.is_empty());
+            if is_folder || joined.is_some() {
+                found.seen(joined.unwrap_or(word));
+            }
+            is_folder = word == "-C";
+        }
+    }
+}
+
+fn words(text: &str, found: &mut Mentions) {
+    for line in text
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("--"))
+    {
+        for word in line.split([' ', '\t', ',', '"']) {
+            found.seen(word);
+        }
+    }
+}
+
+fn xcode(text: &str, found: &mut Mentions) {
+    for line in text.lines() {
+        let Some((name, value)) = line.trim().split_once('=') else {
+            continue;
+        };
+        let value = value.trim().trim_end_matches([';', '>']).trim_matches('"');
+        let path = value.split_once(':').map_or(value, |(_, path)| path);
+        match name.trim() {
+            "relativePath" | "location" => found.sure(path),
+            "path" => found.seen(path),
+            _ => {}
+        }
+    }
+}
+
+pub(super) fn patched(table: &toml::Table, found: &mut Mentions) {
+    for part in ["patch", "replace"] {
+        if let Some(part) = table.get(part).and_then(toml::Value::as_table) {
+            toml_paths(part, found);
+        }
+    }
+    let paths = table.get("paths").and_then(toml::Value::as_array);
+    for path in paths.into_iter().flatten().filter_map(toml::Value::as_str) {
+        found.sure(path);
+    }
+}

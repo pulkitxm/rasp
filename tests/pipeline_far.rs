@@ -1,0 +1,2506 @@
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+type File = (&'static str, &'static str);
+
+#[derive(Clone, Copy)]
+struct Case {
+    name: &'static str,
+    root: &'static str,
+    at: &'static str,
+    config: &'static str,
+    files: &'static [File],
+    links: &'static [File],
+    changes: &'static [&'static str],
+    keeps: &'static [&'static str],
+}
+
+const APP: Case = Case {
+    name: "",
+    root: "",
+    at: "app",
+    config: "",
+    files: &[],
+    links: &[],
+    changes: &[],
+    keeps: &[],
+};
+
+const IN_A: Case = Case {
+    at: "packages/a",
+    ..APP
+};
+
+const AS_A: Case = Case {
+    at: "packages/a",
+    config: "[tasks.test]\nrun = \"git --version\"\ncache = true\nworkspaces = [\"a\"]\n",
+    ..APP
+};
+
+const OTHER: &str = "other/a.txt";
+
+macro_rules! swift {
+    ($before:literal, $needs:literal) => {
+        concat!(
+            "// swift-tools-version: 5.9\nimport PackageDescription\n\n",
+            $before,
+            "\nlet package = Package(\n    name: \"Package\",\n    dependencies: [\n        ",
+            $needs,
+            "\n    ],\n    targets: [.target(name: \"Package\")]\n)\n"
+        )
+    };
+}
+
+const SWIFT_SHARED: File = ("shared/Package.swift", swift!("", ""));
+const SWIFT_SOURCE: File = ("shared/Sources/Shared/a.swift", "public let a = 1\n");
+const SWIFT_FAR: &[&str] = &[
+    "shared/Package.swift",
+    "shared/Sources/Shared/a.swift",
+    "shared/Sources/Shared/new.swift",
+];
+
+const SWIFT: &[Case] = &[
+    Case {
+        name: "swift: path",
+        files: &[
+            (
+                "app/Package.swift",
+                swift!("", r#".package(path: "../shared"),"#),
+            ),
+            SWIFT_SHARED,
+            SWIFT_SOURCE,
+        ],
+        changes: SWIFT_FAR,
+        ..APP
+    },
+    Case {
+        name: "swift: name and path",
+        files: &[
+            (
+                "app/Package.swift",
+                swift!("", r#".package(name: "Shared", path: "../shared"),"#),
+            ),
+            SWIFT_SHARED,
+            SWIFT_SOURCE,
+        ],
+        changes: SWIFT_FAR,
+        ..APP
+    },
+    Case {
+        name: "swift: a constant and a text",
+        files: &[
+            (
+                "app/Package.swift",
+                swift!(
+                    "let root = \"..\"\n",
+                    r#".package(path: root + "/shared"),"#
+                ),
+            ),
+            SWIFT_SHARED,
+            SWIFT_SOURCE,
+        ],
+        changes: SWIFT_FAR,
+        ..APP
+    },
+    Case {
+        name: "swift: a constant inside a text",
+        files: &[
+            (
+                "app/Package.swift",
+                swift!(
+                    "let root = \"..\"\n",
+                    r#".package(path: "\(root)/shared"),"#
+                ),
+            ),
+            SWIFT_SHARED,
+            SWIFT_SOURCE,
+        ],
+        changes: SWIFT_FAR,
+        ..APP
+    },
+    Case {
+        name: "swift: a call over several lines",
+        files: &[
+            (
+                "app/Package.swift",
+                swift!(
+                    "",
+                    ".package(\n            name: \"Shared\",\n            path: \"../shared\"\n        ),"
+                ),
+            ),
+            SWIFT_SHARED,
+            SWIFT_SOURCE,
+        ],
+        changes: SWIFT_FAR,
+        ..APP
+    },
+    Case {
+        name: "swift: the folder of the package",
+        files: &[
+            (
+                "app/Package.swift",
+                swift!(
+                    "",
+                    r#".package(path: Context.packageDirectory + "/../shared"),"#
+                ),
+            ),
+            SWIFT_SHARED,
+            SWIFT_SOURCE,
+        ],
+        changes: SWIFT_FAR,
+        ..APP
+    },
+    Case {
+        name: "swift: a variable of the environment or a text",
+        files: &[
+            (
+                "app/Package.swift",
+                swift!(
+                    "import Foundation\n\nlet shared = ProcessInfo.processInfo.environment[\"FAR_SHARED\"] ?? \"../shared\"\n",
+                    ".package(path: shared),"
+                ),
+            ),
+            SWIFT_SHARED,
+            SWIFT_SOURCE,
+        ],
+        changes: SWIFT_FAR,
+        ..APP
+    },
+    Case {
+        name: "swift: a variable of the context or a text",
+        files: &[
+            (
+                "app/Package.swift",
+                swift!(
+                    "",
+                    r#".package(path: Context.environment["FAR_SHARED"] ?? "../shared"),"#
+                ),
+            ),
+            SWIFT_SHARED,
+            SWIFT_SOURCE,
+        ],
+        changes: SWIFT_FAR,
+        ..APP
+    },
+    Case {
+        name: "swift: two steps",
+        files: &[
+            (
+                "app/Package.swift",
+                swift!("", r#".package(path: "../shared"),"#),
+            ),
+            (
+                "shared/Package.swift",
+                swift!("", r#".package(path: "../base"),"#),
+            ),
+            SWIFT_SOURCE,
+            ("base/Package.swift", swift!("", "")),
+            ("base/Sources/Base/a.swift", "public let b = 1\n"),
+        ],
+        changes: &[
+            "shared/Package.swift",
+            "shared/Sources/Shared/a.swift",
+            "base/Package.swift",
+            "base/Sources/Base/a.swift",
+        ],
+        ..APP
+    },
+    Case {
+        name: "swift: a circle",
+        files: &[
+            (
+                "app/Package.swift",
+                swift!("", r#".package(path: "../shared"),"#),
+            ),
+            (
+                "shared/Package.swift",
+                swift!("", r#".package(path: "../app"),"#),
+            ),
+            SWIFT_SOURCE,
+        ],
+        changes: SWIFT_FAR,
+        ..APP
+    },
+    Case {
+        name: "swift: an example of the package above",
+        at: "examples",
+        files: &[
+            (
+                "examples/Package.swift",
+                swift!("", r#".package(path: ".."),"#),
+            ),
+            ("Package.swift", swift!("", "")),
+            ("Sources/Top/a.swift", "public let a = 1\n"),
+            (".gitignore", ".build/\n"),
+            (".build/debug/a.o", "made\n"),
+        ],
+        changes: &["Package.swift", "Sources/Top/a.swift", OTHER],
+        keeps: &[".build/debug/a.o"],
+        ..APP
+    },
+    Case {
+        name: "swift: a package in a comment",
+        files: &[
+            (
+                "app/Package.swift",
+                swift!(
+                    "",
+                    "// .package(path: \"../shared\"),\n        /* .package(path: \"../base\"), */"
+                ),
+            ),
+            SWIFT_SHARED,
+            SWIFT_SOURCE,
+            ("base/Package.swift", swift!("", "")),
+        ],
+        keeps: &[
+            "shared/Package.swift",
+            "shared/Sources/Shared/a.swift",
+            "base/Package.swift",
+        ],
+        ..APP
+    },
+];
+
+const PATCH: &str = "diff --git a/index.js b/index.js\n--- a/index.js\n+++ b/index.js\n@@ -1 +1 @@\n-module.exports = 1;\n+module.exports = 2;\n";
+const NEEDS_LEFT: File = (
+    "packages/a/package.json",
+    r#"{"name": "a", "version": "1.0.0", "dependencies": {"left": "1.0.0"}}"#,
+);
+const BUN: &[File] = &[
+    (
+        "package.json",
+        r#"{"name": "shop", "private": true, "workspaces": ["packages/*"], "patchedDependencies": {"left@1.0.0": "patches/left@1.0.0.patch"}}"#,
+    ),
+    ("bun.lock", "{\n  \"lockfileVersion\": 1,\n}\n"),
+    NEEDS_LEFT,
+    ("patches/left@1.0.0.patch", PATCH),
+];
+const PNPM: &[File] = &[
+    (
+        "package.json",
+        r#"{"name": "shop", "private": true, "pnpm": {"patchedDependencies": {"left@1.0.0": "patches/left@1.0.0.patch"}}}"#,
+    ),
+    ("pnpm-workspace.yaml", "packages:\n  - packages/*\n"),
+    ("pnpm-lock.yaml", "lockfileVersion: '9.0'\n"),
+    NEEDS_LEFT,
+    ("patches/left@1.0.0.patch", PATCH),
+];
+const PNPM_WORKSPACE: &[File] = &[
+    ("package.json", r#"{"name": "shop", "private": true}"#),
+    (
+        "pnpm-workspace.yaml",
+        "packages:\n  - packages/*\npatchedDependencies:\n  left@1.0.0: patches/left@1.0.0.patch\n",
+    ),
+    ("pnpm-lock.yaml", "lockfileVersion: '9.0'\n"),
+    NEEDS_LEFT,
+    ("patches/left@1.0.0.patch", PATCH),
+];
+const YARN_LOCK: File = ("yarn.lock", "__metadata:\n  version: 8\n");
+const YARN_HOME: &[File] = &[
+    (
+        "package.json",
+        r#"{"name": "shop", "private": true, "workspaces": ["packages/*"], "resolutions": {"left@npm:1.0.0": "patch:left@npm%3A1.0.0#~/.yarn/patches/left.patch"}}"#,
+    ),
+    YARN_LOCK,
+    NEEDS_LEFT,
+    (".yarn/patches/left.patch", PATCH),
+];
+const YARN_HERE: &[File] = &[
+    (
+        "package.json",
+        r#"{"name": "shop", "private": true, "workspaces": ["packages/*"], "resolutions": {"left@npm:1.0.0": "patch:left@npm%3A1.0.0#./.yarn/patches/left.patch"}}"#,
+    ),
+    YARN_LOCK,
+    NEEDS_LEFT,
+    (".yarn/patches/left.patch", PATCH),
+];
+const YARN_NEED: &[File] = &[
+    (
+        "package.json",
+        r#"{"name": "shop", "private": true, "workspaces": ["packages/*"]}"#,
+    ),
+    YARN_LOCK,
+    (
+        "packages/a/package.json",
+        r#"{"name": "a", "dependencies": {"left": "patch:left@npm%3A1.0.0#~/.yarn/patches/left.patch"}}"#,
+    ),
+    (".yarn/patches/left.patch", PATCH),
+];
+const PATCH_PACKAGE: &[File] = &[
+    (
+        "package.json",
+        r#"{"name": "shop", "private": true, "workspaces": ["packages/*"], "scripts": {"postinstall": "patch-package"}, "devDependencies": {"patch-package": "8.0.0"}}"#,
+    ),
+    ("package-lock.json", "{\"lockfileVersion\": 3}\n"),
+    NEEDS_LEFT,
+    ("patches/left+1.0.0.patch", PATCH),
+];
+const PATCH_FOLDER: &[File] = &[
+    (
+        "package.json",
+        r#"{"name": "shop", "private": true, "workspaces": ["packages/*"], "scripts": {"postinstall": "patch-package --patch-dir fixes"}, "devDependencies": {"patch-package": "8.0.0"}}"#,
+    ),
+    ("package-lock.json", "{\"lockfileVersion\": 3}\n"),
+    NEEDS_LEFT,
+    ("fixes/left+1.0.0.patch", PATCH),
+];
+
+const PATCHES: &[Case] = &[
+    Case {
+        name: "bun patch: workspaces",
+        files: BUN,
+        changes: &["patches/left@1.0.0.patch"],
+        ..AS_A
+    },
+    Case {
+        name: "bun patch: cwd",
+        files: BUN,
+        changes: &["patches/left@1.0.0.patch"],
+        ..IN_A
+    },
+    Case {
+        name: "pnpm patch: workspaces",
+        files: PNPM,
+        changes: &["patches/left@1.0.0.patch"],
+        ..AS_A
+    },
+    Case {
+        name: "pnpm patch: cwd",
+        files: PNPM,
+        changes: &["patches/left@1.0.0.patch"],
+        ..IN_A
+    },
+    Case {
+        name: "pnpm-workspace.yaml patch: workspaces",
+        files: PNPM_WORKSPACE,
+        changes: &["patches/left@1.0.0.patch"],
+        ..AS_A
+    },
+    Case {
+        name: "pnpm-workspace.yaml patch: cwd",
+        files: PNPM_WORKSPACE,
+        changes: &["patches/left@1.0.0.patch"],
+        ..IN_A
+    },
+    Case {
+        name: "yarn patch ~/: workspaces",
+        files: YARN_HOME,
+        changes: &[".yarn/patches/left.patch"],
+        ..AS_A
+    },
+    Case {
+        name: "yarn patch ~/: cwd",
+        files: YARN_HOME,
+        changes: &[".yarn/patches/left.patch"],
+        ..IN_A
+    },
+    Case {
+        name: "yarn patch ./: workspaces",
+        files: YARN_HERE,
+        changes: &[".yarn/patches/left.patch"],
+        ..AS_A
+    },
+    Case {
+        name: "yarn patch ./: cwd",
+        files: YARN_HERE,
+        changes: &[".yarn/patches/left.patch"],
+        ..IN_A
+    },
+    Case {
+        name: "yarn patch as a dependency: cwd",
+        files: YARN_NEED,
+        changes: &[".yarn/patches/left.patch"],
+        ..IN_A
+    },
+    Case {
+        name: "patch-package: workspaces",
+        files: PATCH_PACKAGE,
+        changes: &["patches/left+1.0.0.patch"],
+        ..AS_A
+    },
+    Case {
+        name: "patch-package: cwd",
+        files: PATCH_PACKAGE,
+        changes: &["patches/left+1.0.0.patch", "patches/new+1.0.0.patch"],
+        ..IN_A
+    },
+    Case {
+        name: "patch-package --patch-dir: workspaces",
+        files: PATCH_FOLDER,
+        changes: &["fixes/left+1.0.0.patch"],
+        ..AS_A
+    },
+    Case {
+        name: "patch-package --patch-dir: cwd",
+        files: PATCH_FOLDER,
+        changes: &["fixes/left+1.0.0.patch"],
+        ..IN_A
+    },
+];
+
+const TWO: File = ("two/package.json", r#"{"name": "two", "version": "1.0.0"}"#);
+const TWO_SOURCE: File = ("two/index.js", "module.exports = 2;\n");
+const TWO_FAR: &[&str] = &["two/package.json", "two/index.js", "two/new.js"];
+const LEFT: File = (
+    "left/package.json",
+    r#"{"name": "left", "version": "1.0.0"}"#,
+);
+const LEFT_SOURCE: File = ("left/index.js", "module.exports = 1;\n");
+const LEFT_FAR: &[&str] = &["left/package.json", "left/index.js"];
+
+const NPM: &[Case] = &[
+    Case {
+        name: "npm workspace: cwd",
+        files: &[
+            (
+                "package.json",
+                r#"{"name": "shop", "private": true, "workspaces": ["packages/*"]}"#,
+            ),
+            ("package-lock.json", "{\"lockfileVersion\": 3}\n"),
+            (
+                "packages/a/package.json",
+                r#"{"name": "a", "dependencies": {"b": "*"}}"#,
+            ),
+            (
+                "packages/b/package.json",
+                r#"{"name": "b", "version": "1.0.0", "dependencies": {"c": "*"}}"#,
+            ),
+            ("packages/b/index.js", "module.exports = 1;\n"),
+            (
+                "packages/c/package.json",
+                r#"{"name": "c", "version": "1.0.0"}"#,
+            ),
+            ("packages/c/index.js", "module.exports = 1;\n"),
+            (
+                "packages/d/package.json",
+                r#"{"name": "d", "version": "1.0.0"}"#,
+            ),
+            ("packages/d/index.js", "module.exports = 1;\n"),
+        ],
+        changes: &[
+            "packages/b/package.json",
+            "packages/b/index.js",
+            "packages/b/new.js",
+            "packages/c/index.js",
+        ],
+        keeps: &["packages/d/index.js", "packages/d/package.json"],
+        ..IN_A
+    },
+    Case {
+        name: "npm: file:",
+        files: &[
+            (
+                "app/package.json",
+                r#"{"name": "app", "dependencies": {"two": "file:../two"}}"#,
+            ),
+            TWO,
+            TWO_SOURCE,
+        ],
+        changes: TWO_FAR,
+        ..APP
+    },
+    Case {
+        name: "npm: link:",
+        files: &[
+            (
+                "app/package.json",
+                r#"{"name": "app", "devDependencies": {"two": "link:../two"}}"#,
+            ),
+            TWO,
+            TWO_SOURCE,
+        ],
+        changes: TWO_FAR,
+        ..APP
+    },
+    Case {
+        name: "npm: portal:",
+        files: &[
+            (
+                "app/package.json",
+                r#"{"name": "app", "dependencies": {"two": "portal:../two"}}"#,
+            ),
+            TWO,
+            TWO_SOURCE,
+        ],
+        changes: TWO_FAR,
+        ..APP
+    },
+    Case {
+        name: "npm: a plain path",
+        files: &[
+            (
+                "app/package.json",
+                r#"{"name": "app", "dependencies": {"two": "../two"}}"#,
+            ),
+            TWO,
+            TWO_SOURCE,
+        ],
+        changes: TWO_FAR,
+        ..APP
+    },
+    Case {
+        name: "npm: two steps",
+        files: &[
+            (
+                "app/package.json",
+                r#"{"name": "app", "dependencies": {"two": "file:../two"}}"#,
+            ),
+            (
+                "two/package.json",
+                r#"{"name": "two", "version": "1.0.0", "dependencies": {"left": "file:../left"}}"#,
+            ),
+            TWO_SOURCE,
+            LEFT,
+            LEFT_SOURCE,
+        ],
+        changes: &["two/index.js", "left/package.json", "left/index.js"],
+        ..APP
+    },
+    Case {
+        name: "npm: a circle",
+        files: &[
+            (
+                "app/package.json",
+                r#"{"name": "app", "dependencies": {"two": "file:../two"}}"#,
+            ),
+            (
+                "two/package.json",
+                r#"{"name": "two", "version": "1.0.0", "dependencies": {"app": "file:../app"}}"#,
+            ),
+            TWO_SOURCE,
+        ],
+        changes: TWO_FAR,
+        ..APP
+    },
+    Case {
+        name: "npm: overrides",
+        files: &[
+            (
+                "app/package.json",
+                r#"{"name": "app", "dependencies": {"middle": "1.0.0"}, "overrides": {"left": "file:../left"}}"#,
+            ),
+            LEFT,
+            LEFT_SOURCE,
+        ],
+        changes: LEFT_FAR,
+        ..APP
+    },
+    Case {
+        name: "npm: nested overrides",
+        files: &[
+            (
+                "app/package.json",
+                r#"{"name": "app", "dependencies": {"middle": "1.0.0"}, "overrides": {"middle": {"left": "file:../left"}}}"#,
+            ),
+            LEFT,
+            LEFT_SOURCE,
+        ],
+        changes: LEFT_FAR,
+        ..APP
+    },
+    Case {
+        name: "pnpm: overrides",
+        files: &[
+            (
+                "app/package.json",
+                r#"{"name": "app", "dependencies": {"middle": "1.0.0"}, "pnpm": {"overrides": {"left": "link:../left"}}}"#,
+            ),
+            LEFT,
+            LEFT_SOURCE,
+        ],
+        changes: LEFT_FAR,
+        ..APP
+    },
+    Case {
+        name: "yarn: resolutions",
+        files: &[
+            (
+                "app/package.json",
+                r#"{"name": "app", "dependencies": {"middle": "1.0.0"}, "resolutions": {"left": "file:../left"}}"#,
+            ),
+            LEFT,
+            LEFT_SOURCE,
+        ],
+        changes: LEFT_FAR,
+        ..APP
+    },
+    Case {
+        name: "npm: a packed file",
+        files: &[
+            (
+                "app/package.json",
+                r#"{"name": "app", "dependencies": {"two": "file:../two.tgz"}}"#,
+            ),
+            ("two.tgz", "packed\n"),
+        ],
+        changes: &["two.tgz"],
+        ..APP
+    },
+];
+
+macro_rules! cargo {
+    ($name:literal, $more:literal) => {
+        concat!(
+            "[package]\nname = \"",
+            $name,
+            "\"\nversion = \"1.0.0\"\nedition = \"2024\"\n",
+            $more
+        )
+    };
+}
+
+const CARGO_SHARED: File = ("shared/Cargo.toml", cargo!("shared", ""));
+const CARGO_SOURCE: File = ("shared/src/lib.rs", "pub fn a() {}\n");
+const CARGO_FAR: &[&str] = &[
+    "shared/Cargo.toml",
+    "shared/src/lib.rs",
+    "shared/src/new.rs",
+];
+
+const CARGO: &[Case] = &[
+    Case {
+        name: "cargo: path",
+        files: &[
+            (
+                "app/Cargo.toml",
+                cargo!(
+                    "app",
+                    "\n[dependencies]\nshared = { path = \"../shared\" }\n"
+                ),
+            ),
+            CARGO_SHARED,
+            CARGO_SOURCE,
+        ],
+        changes: CARGO_FAR,
+        ..APP
+    },
+    Case {
+        name: "cargo: path in a table of its own",
+        files: &[
+            (
+                "app/Cargo.toml",
+                cargo!("app", "\n[dev-dependencies.shared]\npath = \"../shared\"\n"),
+            ),
+            CARGO_SHARED,
+            CARGO_SOURCE,
+        ],
+        changes: CARGO_FAR,
+        ..APP
+    },
+    Case {
+        name: "cargo: patch",
+        files: &[
+            (
+                "app/Cargo.toml",
+                cargo!(
+                    "app",
+                    "\n[dependencies]\nshared = \"1\"\n\n[patch.crates-io]\nshared = { path = \"../shared\" }\n"
+                ),
+            ),
+            CARGO_SHARED,
+            CARGO_SOURCE,
+        ],
+        changes: CARGO_FAR,
+        ..APP
+    },
+    Case {
+        name: "cargo: target",
+        files: &[
+            (
+                "app/Cargo.toml",
+                cargo!(
+                    "app",
+                    "\n[target.'cfg(unix)'.dependencies]\nshared = { path = \"../shared\" }\n"
+                ),
+            ),
+            CARGO_SHARED,
+            CARGO_SOURCE,
+        ],
+        changes: CARGO_FAR,
+        ..APP
+    },
+    Case {
+        name: "cargo: workspace = true",
+        files: &[
+            (
+                "Cargo.toml",
+                "[workspace]\nresolver = \"3\"\nmembers = [\"app\", \"shared\", \"lone\"]\n\n[workspace.dependencies]\nshared = { path = \"shared\" }\n",
+            ),
+            (
+                "app/Cargo.toml",
+                cargo!("app", "\n[dependencies]\nshared = { workspace = true }\n"),
+            ),
+            CARGO_SHARED,
+            CARGO_SOURCE,
+            ("lone/Cargo.toml", cargo!("lone", "")),
+            ("lone/src/lib.rs", "pub fn b() {}\n"),
+        ],
+        changes: &[
+            "shared/Cargo.toml",
+            "shared/src/lib.rs",
+            "shared/src/new.rs",
+            "Cargo.toml",
+        ],
+        keeps: &["lone/src/lib.rs"],
+        ..APP
+    },
+    Case {
+        name: "cargo: patch of the workspace",
+        files: &[
+            (
+                "Cargo.toml",
+                "[workspace]\nresolver = \"3\"\nmembers = [\"app\"]\nexclude = [\"shared\"]\n\n[patch.crates-io]\nshared = { path = \"shared\" }\n",
+            ),
+            (
+                "app/Cargo.toml",
+                cargo!("app", "\n[dependencies]\nshared = \"1\"\n"),
+            ),
+            CARGO_SHARED,
+            CARGO_SOURCE,
+        ],
+        changes: CARGO_FAR,
+        ..APP
+    },
+    Case {
+        name: "cargo: two steps",
+        files: &[
+            (
+                "app/Cargo.toml",
+                cargo!(
+                    "app",
+                    "\n[dependencies]\nshared = { path = \"../shared\" }\n"
+                ),
+            ),
+            (
+                "shared/Cargo.toml",
+                cargo!(
+                    "shared",
+                    "\n[dependencies]\nbase = { path = \"../base\" }\n"
+                ),
+            ),
+            CARGO_SOURCE,
+            ("base/Cargo.toml", cargo!("base", "")),
+            ("base/src/lib.rs", "pub fn b() {}\n"),
+        ],
+        changes: &["shared/src/lib.rs", "base/Cargo.toml", "base/src/lib.rs"],
+        ..APP
+    },
+    Case {
+        name: "cargo: path of the library",
+        files: &[
+            (
+                "app/Cargo.toml",
+                cargo!("app", "\n[lib]\npath = \"../shared/lib.rs\"\n"),
+            ),
+            ("shared/lib.rs", "pub fn a() {}\n"),
+        ],
+        changes: &["shared/lib.rs"],
+        ..APP
+    },
+];
+
+const GO_LIB: File = ("lib/go.mod", "module example.com/lib\n\ngo 1.22\n");
+const GO_SOURCE: File = ("lib/a.go", "package lib\n");
+const GO_FAR: &[&str] = &["lib/go.mod", "lib/a.go", "lib/new.go"];
+const GO_APP: File = (
+    "app/go.mod",
+    "module example.com/app\n\ngo 1.22\n\nrequire example.com/lib v0.0.0\n",
+);
+
+const GO: &[Case] = &[
+    Case {
+        name: "go: replace",
+        files: &[
+            (
+                "app/go.mod",
+                "module example.com/app\n\ngo 1.22\n\nrequire example.com/lib v0.0.0\n\nreplace example.com/lib => ../lib\n",
+            ),
+            GO_LIB,
+            GO_SOURCE,
+        ],
+        changes: GO_FAR,
+        ..APP
+    },
+    Case {
+        name: "go: replace in a block",
+        files: &[
+            (
+                "app/go.mod",
+                "module example.com/app\n\ngo 1.22\n\nrequire (\n\texample.com/lib v0.0.0\n)\n\nreplace (\n\texample.com/lib v0.0.0 => ../lib\n)\n",
+            ),
+            GO_LIB,
+            GO_SOURCE,
+        ],
+        changes: GO_FAR,
+        ..APP
+    },
+    Case {
+        name: "go: replace over two steps",
+        files: &[
+            (
+                "app/go.mod",
+                "module example.com/app\n\ngo 1.22\n\nrequire example.com/lib v0.0.0\n\nrequire example.com/base v0.0.0 // indirect\n\nreplace (\n\texample.com/lib => ../lib\n\texample.com/base => ../base\n)\n",
+            ),
+            (
+                "lib/go.mod",
+                "module example.com/lib\n\ngo 1.22\n\nrequire example.com/base v0.0.0\n\nreplace example.com/base => ../base\n",
+            ),
+            GO_SOURCE,
+            ("base/go.mod", "module example.com/base\n\ngo 1.22\n"),
+            ("base/a.go", "package base\n"),
+        ],
+        changes: &["lib/a.go", "base/go.mod", "base/a.go"],
+        ..APP
+    },
+    Case {
+        name: "go: replace in a comment",
+        files: &[
+            (
+                "app/go.mod",
+                "module example.com/app\n\ngo 1.22\n\n// replace example.com/lib => ../lib\n",
+            ),
+            GO_LIB,
+            GO_SOURCE,
+        ],
+        keeps: GO_FAR,
+        ..APP
+    },
+    Case {
+        name: "go.work: use",
+        files: &[
+            (
+                "go.work",
+                "go 1.22\n\nuse (\n\t./app\n\t./lib\n\t./lone\n)\n",
+            ),
+            GO_APP,
+            GO_LIB,
+            GO_SOURCE,
+            ("lone/go.mod", "module example.com/lone\n\ngo 1.22\n"),
+            ("lone/a.go", "package lone\n"),
+        ],
+        changes: &["lib/go.mod", "lib/a.go", "lib/new.go", "go.work"],
+        keeps: &["lone/a.go"],
+        ..APP
+    },
+    Case {
+        name: "go.work: replace",
+        files: &[
+            (
+                "go.work",
+                "go 1.22\n\nuse ./app\n\nreplace example.com/lib => ./lib\n",
+            ),
+            GO_APP,
+            GO_LIB,
+            GO_SOURCE,
+        ],
+        changes: GO_FAR,
+        ..APP
+    },
+];
+
+const DART_SHARED: File = (
+    "shared/pubspec.yaml",
+    "name: shared\nversion: 1.0.0\nenvironment:\n  sdk: ^3.6.0\n",
+);
+const DART_SOURCE: File = ("shared/lib/shared.dart", "const a = 1;\n");
+const DART_FAR: &[&str] = &[
+    "shared/pubspec.yaml",
+    "shared/lib/shared.dart",
+    "shared/lib/new.dart",
+];
+const DART_APP: File = (
+    "app/pubspec.yaml",
+    "name: app\nenvironment:\n  sdk: ^3.6.0\ndependencies:\n  shared: ^1.0.0\n",
+);
+const DART_OVERRIDES: File = (
+    "app/pubspec_overrides.yaml",
+    "dependency_overrides:\n  shared:\n    path: ../shared\n",
+);
+
+const DART: &[Case] = &[
+    Case {
+        name: "dart: dependencies",
+        files: &[
+            (
+                "app/pubspec.yaml",
+                "name: app\nenvironment:\n  sdk: ^3.6.0\ndependencies:\n  shared:\n    path: ../shared\n",
+            ),
+            DART_SHARED,
+            DART_SOURCE,
+        ],
+        changes: DART_FAR,
+        ..APP
+    },
+    Case {
+        name: "dart: dependencies on one line",
+        files: &[
+            (
+                "app/pubspec.yaml",
+                "name: app\nenvironment:\n  sdk: ^3.6.0\ndependencies:\n  shared: {path: ../shared}\n",
+            ),
+            DART_SHARED,
+            DART_SOURCE,
+        ],
+        changes: DART_FAR,
+        ..APP
+    },
+    Case {
+        name: "dart: dev_dependencies",
+        files: &[
+            (
+                "app/pubspec.yaml",
+                "name: app\nenvironment:\n  sdk: ^3.6.0\ndev_dependencies:\n  shared:\n    path: ../shared\n",
+            ),
+            DART_SHARED,
+            DART_SOURCE,
+        ],
+        changes: DART_FAR,
+        ..APP
+    },
+    Case {
+        name: "dart: dependency_overrides",
+        files: &[
+            (
+                "app/pubspec.yaml",
+                "name: app\nenvironment:\n  sdk: ^3.6.0\ndependencies:\n  shared: ^1.0.0\ndependency_overrides:\n  shared:\n    path: ../shared\n",
+            ),
+            DART_SHARED,
+            DART_SOURCE,
+        ],
+        changes: DART_FAR,
+        ..APP
+    },
+    Case {
+        name: "dart: pubspec_overrides.yaml",
+        files: &[DART_APP, DART_OVERRIDES, DART_SHARED, DART_SOURCE],
+        changes: DART_FAR,
+        ..APP
+    },
+    Case {
+        name: "dart: pubspec_overrides.yaml that git ignores",
+        files: &[
+            (".gitignore", "pubspec_overrides.yaml\n"),
+            DART_APP,
+            DART_OVERRIDES,
+            DART_SHARED,
+            DART_SOURCE,
+        ],
+        changes: DART_FAR,
+        ..APP
+    },
+    Case {
+        name: "dart: workspace",
+        files: &[
+            (
+                "pubspec.yaml",
+                "name: _\npublish_to: none\nenvironment:\n  sdk: ^3.6.0\nworkspace:\n  - app\n  - shared\n  - lone\n",
+            ),
+            (
+                "app/pubspec.yaml",
+                "name: app\nenvironment:\n  sdk: ^3.6.0\nresolution: workspace\ndependencies:\n  shared: ^1.0.0\n",
+            ),
+            (
+                "shared/pubspec.yaml",
+                "name: shared\nversion: 1.0.0\nenvironment:\n  sdk: ^3.6.0\nresolution: workspace\n",
+            ),
+            DART_SOURCE,
+            (
+                "lone/pubspec.yaml",
+                "name: lone\nversion: 1.0.0\nenvironment:\n  sdk: ^3.6.0\nresolution: workspace\n",
+            ),
+            ("lone/lib/lone.dart", "const b = 1;\n"),
+        ],
+        changes: DART_FAR,
+        keeps: &["lone/lib/lone.dart"],
+        ..APP
+    },
+];
+
+const GRADLE_SHARED: File = (
+    "shared/build.gradle.kts",
+    "plugins {\n    `java-library`\n}\n",
+);
+const GRADLE_SOURCE: File = ("shared/src/main/java/A.java", "class A {}\n");
+const GRADLE_FAR: &[&str] = &[
+    "shared/build.gradle.kts",
+    "shared/src/main/java/A.java",
+    "shared/src/main/java/New.java",
+];
+const GRADLE_APP: File = (
+    "app/build.gradle.kts",
+    "plugins {\n    `java-library`\n}\n\ndependencies {\n    implementation(project(\":shared\"))\n}\n",
+);
+const GRADLE_BUILT: File = (
+    "app/build.gradle",
+    "plugins {\n    id 'java-library'\n}\n\ndependencies {\n    implementation 'com.example:shared:1.0'\n}\n",
+);
+
+const GRADLE: &[Case] = &[
+    Case {
+        name: "gradle: includeBuild",
+        files: &[
+            (
+                "app/settings.gradle",
+                "rootProject.name = \"app\"\nincludeBuild(\"../shared\")\n",
+            ),
+            GRADLE_BUILT,
+            ("shared/settings.gradle", "rootProject.name = \"shared\"\n"),
+            GRADLE_SHARED,
+            GRADLE_SOURCE,
+        ],
+        changes: GRADLE_FAR,
+        ..APP
+    },
+    Case {
+        name: "gradle: includeBuild without brackets",
+        files: &[
+            (
+                "app/settings.gradle",
+                "rootProject.name = 'app'\nincludeBuild '../shared'\n",
+            ),
+            GRADLE_BUILT,
+            ("shared/settings.gradle", "rootProject.name = 'shared'\n"),
+            GRADLE_SHARED,
+            GRADLE_SOURCE,
+        ],
+        changes: GRADLE_FAR,
+        ..APP
+    },
+    Case {
+        name: "gradle: projectDir with file",
+        files: &[
+            (
+                "app/settings.gradle.kts",
+                "rootProject.name = \"app\"\ninclude(\":shared\")\nproject(\":shared\").projectDir = file(\"../shared\")\n",
+            ),
+            GRADLE_APP,
+            GRADLE_SHARED,
+            GRADLE_SOURCE,
+        ],
+        changes: GRADLE_FAR,
+        ..APP
+    },
+    Case {
+        name: "gradle: projectDir with File",
+        files: &[
+            (
+                "app/settings.gradle.kts",
+                "rootProject.name = \"app\"\ninclude(\":shared\")\nproject(\":shared\").projectDir = File(settingsDir, \"../shared\")\n",
+            ),
+            GRADLE_APP,
+            GRADLE_SHARED,
+            GRADLE_SOURCE,
+        ],
+        changes: GRADLE_FAR,
+        ..APP
+    },
+    Case {
+        name: "gradle: projectDir with new File",
+        files: &[
+            (
+                "app/settings.gradle",
+                "rootProject.name = 'app'\ninclude ':shared'\nproject(':shared').projectDir = new File(settingsDir, '../shared')\n",
+            ),
+            (
+                "app/build.gradle",
+                "plugins {\n    id 'java-library'\n}\n\ndependencies {\n    implementation project(':shared')\n}\n",
+            ),
+            GRADLE_SHARED,
+            GRADLE_SOURCE,
+        ],
+        changes: GRADLE_FAR,
+        ..APP
+    },
+    Case {
+        name: "gradle: a project of the build above",
+        files: &[
+            (
+                "settings.gradle.kts",
+                "rootProject.name = \"shop\"\ninclude(\":app\", \":shared\", \":lone\")\n",
+            ),
+            (
+                "build.gradle.kts",
+                "allprojects {\n    group = \"com.example\"\n}\n",
+            ),
+            (
+                "gradle/libs.versions.toml",
+                "[versions]\nleft = \"1.0.0\"\n",
+            ),
+            ("gradle.properties", "org.gradle.caching=true\n"),
+            (
+                "buildSrc/build.gradle.kts",
+                "plugins {\n    `kotlin-dsl`\n}\n\nrepositories {\n    mavenCentral()\n}\n",
+            ),
+            (
+                "buildSrc/src/main/kotlin/Rules.kt",
+                "const val LEVEL = 17\n",
+            ),
+            GRADLE_APP,
+            GRADLE_SHARED,
+            GRADLE_SOURCE,
+            (
+                "lone/build.gradle.kts",
+                "plugins {\n    `java-library`\n}\n",
+            ),
+            ("lone/src/main/java/B.java", "class B {}\n"),
+        ],
+        changes: &[
+            "shared/build.gradle.kts",
+            "shared/src/main/java/A.java",
+            "settings.gradle.kts",
+            "build.gradle.kts",
+            "gradle/libs.versions.toml",
+            "gradle.properties",
+            "buildSrc/build.gradle.kts",
+            "buildSrc/src/main/kotlin/Rules.kt",
+        ],
+        keeps: &["lone/src/main/java/B.java"],
+        ..APP
+    },
+];
+
+macro_rules! pom {
+    ($name:literal, $more:literal) => {
+        concat!(
+            "<project xmlns=\"http://maven.apache.org/POM/4.0.0\">\n  <modelVersion>4.0.0</modelVersion>\n  <groupId>com.example</groupId>\n  <artifactId>",
+            $name,
+            "</artifactId>\n  <version>1.0</version>\n",
+            $more,
+            "</project>\n"
+        )
+    };
+}
+
+macro_rules! module {
+    ($name:literal, $parent:literal, $more:literal) => {
+        concat!(
+            "<project xmlns=\"http://maven.apache.org/POM/4.0.0\">\n  <modelVersion>4.0.0</modelVersion>\n  <parent>\n    <groupId>com.example</groupId>\n    <artifactId>shop</artifactId>\n    <version>1.0</version>\n",
+            $parent,
+            "  </parent>\n  <artifactId>",
+            $name,
+            "</artifactId>\n",
+            $more,
+            "</project>\n"
+        )
+    };
+}
+
+const MAVEN: &[Case] = &[
+    Case {
+        name: "maven: parent with relativePath",
+        files: &[
+            (
+                "app/pom.xml",
+                module!("app", "    <relativePath>../pom.xml</relativePath>\n", ""),
+            ),
+            ("pom.xml", pom!("shop", "  <packaging>pom</packaging>\n")),
+        ],
+        changes: &["pom.xml"],
+        ..APP
+    },
+    Case {
+        name: "maven: parent in a folder beside",
+        files: &[
+            (
+                "app/pom.xml",
+                module!(
+                    "app",
+                    "    <relativePath>../parent/pom.xml</relativePath>\n",
+                    ""
+                ),
+            ),
+            (
+                "parent/pom.xml",
+                pom!("shop", "  <packaging>pom</packaging>\n"),
+            ),
+        ],
+        changes: &["parent/pom.xml"],
+        ..APP
+    },
+    Case {
+        name: "maven: parent without relativePath",
+        files: &[
+            ("app/pom.xml", module!("app", "", "")),
+            ("pom.xml", pom!("shop", "  <packaging>pom</packaging>\n")),
+        ],
+        changes: &["pom.xml"],
+        ..APP
+    },
+    Case {
+        name: "maven: a module of the parent",
+        files: &[
+            (
+                "pom.xml",
+                pom!(
+                    "shop",
+                    "  <packaging>pom</packaging>\n  <modules>\n    <module>app</module>\n    <module>lib</module>\n    <module>lone</module>\n  </modules>\n"
+                ),
+            ),
+            (
+                "app/pom.xml",
+                module!(
+                    "app",
+                    "",
+                    "  <dependencies>\n    <dependency>\n      <groupId>com.example</groupId>\n      <artifactId>lib</artifactId>\n      <version>1.0</version>\n    </dependency>\n  </dependencies>\n"
+                ),
+            ),
+            ("lib/pom.xml", module!("lib", "", "")),
+            ("lib/src/main/java/A.java", "class A {}\n"),
+            ("lone/pom.xml", module!("lone", "", "")),
+            ("lone/src/main/java/B.java", "class B {}\n"),
+        ],
+        changes: &[
+            "pom.xml",
+            "lib/pom.xml",
+            "lib/src/main/java/A.java",
+            "lib/src/main/java/New.java",
+        ],
+        keeps: &["lone/src/main/java/B.java"],
+        ..APP
+    },
+];
+
+const GEM: File = (
+    "shared/shared.gemspec",
+    "Gem::Specification.new do |spec|\n  spec.name = \"shared\"\n  spec.version = \"1.0.0\"\n  spec.summary = \"Shared\"\n  spec.authors = [\"Dev\"]\n  spec.files = Dir[\"lib/**/*.rb\"]\nend\n",
+);
+const GEM_SOURCE: File = ("shared/lib/shared.rb", "module Shared; end\n");
+const GEM_FAR: &[&str] = &[
+    "shared/shared.gemspec",
+    "shared/lib/shared.rb",
+    "shared/lib/new.rb",
+];
+
+const RUBY: &[Case] = &[
+    Case {
+        name: "bundler: path:",
+        files: &[
+            (
+                "app/Gemfile",
+                "source \"https://rubygems.org\"\n\ngem \"shared\", path: \"../shared\"\n",
+            ),
+            GEM,
+            GEM_SOURCE,
+        ],
+        changes: GEM_FAR,
+        ..APP
+    },
+    Case {
+        name: "bundler: :path =>",
+        files: &[
+            (
+                "app/Gemfile",
+                "source 'https://rubygems.org'\n\ngem 'shared', '~> 1.0', :path => '../shared'\n",
+            ),
+            GEM,
+            GEM_SOURCE,
+        ],
+        changes: GEM_FAR,
+        ..APP
+    },
+    Case {
+        name: "bundler: path with a block",
+        files: &[
+            (
+                "app/Gemfile",
+                "source \"https://rubygems.org\"\n\npath \"../shared\" do\n  gem \"shared\"\nend\n",
+            ),
+            GEM,
+            GEM_SOURCE,
+        ],
+        changes: GEM_FAR,
+        ..APP
+    },
+    Case {
+        name: "bundler: gemspec",
+        files: &[
+            (
+                "app/Gemfile",
+                "source \"https://rubygems.org\"\n\ngemspec path: \"../shared\"\n",
+            ),
+            GEM,
+            GEM_SOURCE,
+        ],
+        changes: GEM_FAR,
+        ..APP
+    },
+];
+
+const PHP_SHARED: File = (
+    "shared/composer.json",
+    r#"{"name": "example/shared", "version": "1.0.0"}"#,
+);
+
+const PHP: &[Case] = &[
+    Case {
+        name: "composer: path",
+        files: &[
+            (
+                "app/composer.json",
+                r#"{"repositories": [{"type": "path", "url": "../shared"}], "require": {"example/shared": "*"}}"#,
+            ),
+            PHP_SHARED,
+            ("shared/src/A.php", "<?php\n"),
+        ],
+        changes: &[
+            "shared/composer.json",
+            "shared/src/A.php",
+            "shared/src/New.php",
+        ],
+        ..APP
+    },
+    Case {
+        name: "composer: path by name",
+        files: &[
+            (
+                "app/composer.json",
+                r#"{"repositories": {"shared": {"type": "path", "url": "../shared"}}, "require-dev": {"example/shared": "*"}}"#,
+            ),
+            PHP_SHARED,
+            ("shared/src/A.php", "<?php\n"),
+        ],
+        changes: &["shared/composer.json", "shared/src/A.php"],
+        ..APP
+    },
+    Case {
+        name: "composer: path with a star",
+        files: &[
+            (
+                "app/composer.json",
+                r#"{"repositories": [{"type": "path", "url": "../packages/*"}], "require": {"example/one": "*"}}"#,
+            ),
+            (
+                "packages/one/composer.json",
+                r#"{"name": "example/one", "version": "1.0.0"}"#,
+            ),
+            ("packages/one/src/A.php", "<?php\n"),
+            (
+                "packages/two/composer.json",
+                r#"{"name": "example/two", "version": "1.0.0"}"#,
+            ),
+            ("packages/two/src/B.php", "<?php\n"),
+        ],
+        changes: &["packages/one/composer.json", "packages/one/src/A.php"],
+        keeps: &["packages/two/src/B.php"],
+        ..APP
+    },
+];
+
+const PY_SHARED: File = (
+    "shared/pyproject.toml",
+    "[project]\nname = \"shared\"\nversion = \"1.0.0\"\n",
+);
+const PY_SOURCE: File = ("shared/src/shared/__init__.py", "A = 1\n");
+const PY_FAR: &[&str] = &[
+    "shared/pyproject.toml",
+    "shared/src/shared/__init__.py",
+    "shared/src/shared/new.py",
+];
+
+const PYTHON: &[Case] = &[
+    Case {
+        name: "uv: sources",
+        files: &[
+            (
+                "app/pyproject.toml",
+                "[project]\nname = \"app\"\nversion = \"1.0.0\"\ndependencies = [\"shared\"]\n\n[tool.uv.sources]\nshared = { path = \"../shared\", editable = true }\n",
+            ),
+            PY_SHARED,
+            PY_SOURCE,
+        ],
+        changes: PY_FAR,
+        ..APP
+    },
+    Case {
+        name: "poetry: path",
+        files: &[
+            (
+                "app/pyproject.toml",
+                "[tool.poetry]\nname = \"app\"\nversion = \"1.0.0\"\n\n[tool.poetry.dependencies]\npython = \"^3.12\"\nshared = { path = \"../shared\", develop = true }\n",
+            ),
+            PY_SHARED,
+            PY_SOURCE,
+        ],
+        changes: PY_FAR,
+        ..APP
+    },
+    Case {
+        name: "poetry: path in a group",
+        files: &[
+            (
+                "app/pyproject.toml",
+                "[tool.poetry]\nname = \"app\"\nversion = \"1.0.0\"\n\n[tool.poetry.dependencies]\npython = \"^3.12\"\n\n[tool.poetry.group.dev.dependencies]\nshared = { path = \"../shared\" }\n",
+            ),
+            PY_SHARED,
+            PY_SOURCE,
+        ],
+        changes: PY_FAR,
+        ..APP
+    },
+    Case {
+        name: "python: an address of a file",
+        files: &[
+            (
+                "app/pyproject.toml",
+                "[project]\nname = \"app\"\nversion = \"1.0.0\"\ndependencies = [\"shared @ file:///${PROJECT_ROOT}/../shared\"]\n",
+            ),
+            PY_SHARED,
+            PY_SOURCE,
+        ],
+        changes: PY_FAR,
+        ..APP
+    },
+    Case {
+        name: "pip: -e",
+        files: &[
+            ("app/requirements.txt", "-e ../shared\n"),
+            PY_SHARED,
+            PY_SOURCE,
+        ],
+        changes: PY_FAR,
+        ..APP
+    },
+    Case {
+        name: "pip: -r",
+        files: &[
+            ("app/requirements.txt", "-r ../base.txt\n"),
+            ("base.txt", "left==1.0.0\n"),
+        ],
+        changes: &["base.txt"],
+        ..APP
+    },
+    Case {
+        name: "pipenv: path",
+        files: &[
+            (
+                "app/Pipfile",
+                "[[source]]\nurl = \"https://pypi.org/simple\"\nverify_ssl = true\nname = \"pypi\"\n\n[packages]\nshared = {path = \"../shared\", editable = true}\n",
+            ),
+            PY_SHARED,
+            PY_SOURCE,
+        ],
+        changes: PY_FAR,
+        ..APP
+    },
+];
+
+macro_rules! csproj {
+    ($items:literal) => {
+        concat!(
+            "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <TargetFramework>net9.0</TargetFramework>\n  </PropertyGroup>\n",
+            $items,
+            "</Project>\n"
+        )
+    };
+}
+
+const NET: &[Case] = &[
+    Case {
+        name: "dotnet: ProjectReference",
+        files: &[
+            (
+                "app/App.csproj",
+                csproj!(
+                    "  <ItemGroup>\n    <ProjectReference Include=\"..\\Shared\\Shared.csproj\" />\n  </ItemGroup>\n"
+                ),
+            ),
+            ("Shared/Shared.csproj", csproj!("")),
+            ("Shared/A.cs", "class A;\n"),
+        ],
+        changes: &["Shared/Shared.csproj", "Shared/A.cs", "Shared/New.cs"],
+        ..APP
+    },
+    Case {
+        name: "dotnet: two steps",
+        files: &[
+            (
+                "app/App.csproj",
+                csproj!(
+                    "  <ItemGroup>\n    <ProjectReference Include=\"..\\Shared\\Shared.csproj\" />\n  </ItemGroup>\n"
+                ),
+            ),
+            (
+                "Shared/Shared.csproj",
+                csproj!(
+                    "  <ItemGroup>\n    <ProjectReference Include=\"..\\Base\\Base.csproj\" />\n  </ItemGroup>\n"
+                ),
+            ),
+            ("Base/Base.csproj", csproj!("")),
+            ("Base/B.cs", "class B;\n"),
+        ],
+        changes: &["Shared/Shared.csproj", "Base/Base.csproj", "Base/B.cs"],
+        ..APP
+    },
+    Case {
+        name: "dotnet: files of the folder above",
+        files: &[
+            ("app/App.csproj", csproj!("")),
+            (
+                "Directory.Build.props",
+                "<Project>\n  <PropertyGroup>\n    <Nullable>enable</Nullable>\n  </PropertyGroup>\n</Project>\n",
+            ),
+            ("Directory.Build.targets", "<Project>\n</Project>\n"),
+            (
+                "Directory.Packages.props",
+                "<Project>\n  <PropertyGroup>\n    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>\n  </PropertyGroup>\n</Project>\n",
+            ),
+        ],
+        changes: &[
+            "Directory.Build.props",
+            "Directory.Build.targets",
+            "Directory.Packages.props",
+        ],
+        ..APP
+    },
+    Case {
+        name: "dotnet: a property of the folder above",
+        files: &[
+            (
+                "app/App.csproj",
+                csproj!(
+                    "  <ItemGroup>\n    <ProjectReference Include=\"$(RepoRoot)shared\\Shared.csproj\" />\n  </ItemGroup>\n"
+                ),
+            ),
+            (
+                "Directory.Build.props",
+                "<Project>\n  <PropertyGroup>\n    <RepoRoot>$(MSBuildThisFileDirectory)</RepoRoot>\n  </PropertyGroup>\n</Project>\n",
+            ),
+            ("shared/Shared.csproj", csproj!("")),
+            ("shared/A.cs", "class A;\n"),
+        ],
+        changes: &["shared/Shared.csproj", "shared/A.cs"],
+        ..APP
+    },
+    Case {
+        name: "dotnet: Import",
+        files: &[
+            (
+                "app/App.csproj",
+                csproj!("  <Import Project=\"..\\common.props\" />\n"),
+            ),
+            ("common.props", "<Project>\n</Project>\n"),
+        ],
+        changes: &["common.props"],
+        ..APP
+    },
+    Case {
+        name: "dotnet: Compile",
+        files: &[
+            (
+                "app/App.csproj",
+                csproj!(
+                    "  <ItemGroup>\n    <Compile Include=\"..\\common\\**\\*.cs\" LinkBase=\"Common\" />\n  </ItemGroup>\n"
+                ),
+            ),
+            ("common/A.cs", "class A;\n"),
+            ("common/deep/B.cs", "class B;\n"),
+        ],
+        changes: &["common/A.cs", "common/deep/B.cs", "common/deep/New.cs"],
+        ..APP
+    },
+];
+
+macro_rules! cmake {
+    ($lines:literal) => {
+        concat!(
+            "cmake_minimum_required(VERSION 3.20)\nproject(app C)\nadd_executable(app main.c)\n",
+            $lines
+        )
+    };
+}
+
+const C_LISTS: File = ("shared/CMakeLists.txt", "add_library(shared STATIC a.c)\n");
+const C_SOURCE: File = ("shared/a.c", "int a(void) { return 1; }\n");
+const C_FAR: &[&str] = &["shared/CMakeLists.txt", "shared/a.c", "shared/new.h"];
+
+const CMAKE: &[Case] = &[
+    Case {
+        name: "cmake: add_subdirectory",
+        files: &[
+            (
+                "app/CMakeLists.txt",
+                cmake!(
+                    "add_subdirectory(../shared shared-build)\ntarget_link_libraries(app PRIVATE shared)\n"
+                ),
+            ),
+            C_LISTS,
+            C_SOURCE,
+        ],
+        changes: C_FAR,
+        ..APP
+    },
+    Case {
+        name: "cmake: include",
+        files: &[
+            (
+                "app/CMakeLists.txt",
+                cmake!("include(../cmake/flags.cmake)\n"),
+            ),
+            ("cmake/flags.cmake", "add_compile_options(-Wall)\n"),
+        ],
+        changes: &["cmake/flags.cmake"],
+        ..APP
+    },
+    Case {
+        name: "cmake: the folder of the file",
+        files: &[
+            (
+                "app/CMakeLists.txt",
+                cmake!("add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../shared shared-build)\n"),
+            ),
+            C_LISTS,
+            C_SOURCE,
+        ],
+        changes: C_FAR,
+        ..APP
+    },
+    Case {
+        name: "cmake: a variable",
+        files: &[
+            (
+                "app/CMakeLists.txt",
+                cmake!(
+                    "set(ROOT ${CMAKE_CURRENT_SOURCE_DIR}/..)\nadd_subdirectory(${ROOT}/shared shared-build)\n"
+                ),
+            ),
+            C_LISTS,
+            C_SOURCE,
+        ],
+        changes: C_FAR,
+        ..APP
+    },
+    Case {
+        name: "cmake: target_include_directories",
+        files: &[
+            (
+                "app/CMakeLists.txt",
+                cmake!("target_include_directories(app PRIVATE ../shared/include)\n"),
+            ),
+            ("shared/include/a.h", "int a(void);\n"),
+        ],
+        changes: &["shared/include/a.h", "shared/include/new.h"],
+        ..APP
+    },
+];
+
+const TS_BASE: File = (
+    "tsconfig.base.json",
+    r#"{"compilerOptions": {"strict": true}}"#,
+);
+const TS_PATHS: File = (
+    "tsconfig.base.json",
+    r#"{"compilerOptions": {"baseUrl": ".", "paths": {"@shop/shared": ["libs/shared/src/index.ts"], "@shop/core": ["libs/core/src/index.ts"], "@shop/unused": ["libs/unused/src/index.ts"]}}}"#,
+);
+
+const TYPESCRIPT: &[Case] = &[
+    Case {
+        name: "typescript: extends",
+        files: &[
+            (
+                "app/tsconfig.json",
+                r#"{"extends": "../tsconfig.base.json"}"#,
+            ),
+            TS_BASE,
+        ],
+        changes: &["tsconfig.base.json"],
+        ..APP
+    },
+    Case {
+        name: "typescript: extends without an ending",
+        files: &[
+            ("app/tsconfig.json", r#"{"extends": "../tsconfig.base"}"#),
+            TS_BASE,
+        ],
+        changes: &["tsconfig.base.json"],
+        ..APP
+    },
+    Case {
+        name: "typescript: extends a list, two steps",
+        files: &[
+            (
+                "app/tsconfig.json",
+                r#"{"extends": ["../tsconfig.base.json", "../tsconfig.node.json"]}"#,
+            ),
+            TS_BASE,
+            (
+                "tsconfig.node.json",
+                r#"{"extends": "./tsconfig.deep.json"}"#,
+            ),
+            (
+                "tsconfig.deep.json",
+                r#"{"compilerOptions": {"module": "nodenext"}}"#,
+            ),
+        ],
+        changes: &[
+            "tsconfig.base.json",
+            "tsconfig.node.json",
+            "tsconfig.deep.json",
+        ],
+        ..APP
+    },
+    Case {
+        name: "typescript: references, two steps",
+        files: &[
+            (
+                "app/tsconfig.json",
+                r#"{"include": ["src"], "references": [{"path": "../shared"}]}"#,
+            ),
+            ("app/src/a.ts", "export const c = 1;\n"),
+            (
+                "shared/tsconfig.json",
+                r#"{"compilerOptions": {"composite": true}, "references": [{"path": "../base"}]}"#,
+            ),
+            ("shared/src/index.ts", "export const a = 1;\n"),
+            (
+                "base/tsconfig.json",
+                r#"{"compilerOptions": {"composite": true}}"#,
+            ),
+            ("base/src/index.ts", "export const b = 1;\n"),
+        ],
+        changes: &[
+            "shared/tsconfig.json",
+            "shared/src/index.ts",
+            "shared/src/new.ts",
+            "base/tsconfig.json",
+            "base/src/index.ts",
+        ],
+        ..APP
+    },
+    Case {
+        name: "typescript: include",
+        files: &[
+            (
+                "app/tsconfig.json",
+                r#"{"include": ["src/**/*", "../shared/src/**/*"]}"#,
+            ),
+            ("app/src/a.ts", "export const c = 1;\n"),
+            ("shared/src/a.ts", "export const a = 1;\n"),
+        ],
+        changes: &["shared/src/a.ts", "shared/src/deep/new.ts"],
+        ..APP
+    },
+    Case {
+        name: "typescript: paths",
+        files: &[
+            (
+                "app/tsconfig.json",
+                r#"{"extends": "../tsconfig.base.json", "include": ["src"]}"#,
+            ),
+            TS_PATHS,
+            (
+                "app/src/a.ts",
+                "import { a } from \"@shop/shared\";\n\nexport const c = a;\n",
+            ),
+            ("libs/shared/src/index.ts", "export * from \"./a\";\n"),
+            (
+                "libs/shared/src/a.ts",
+                "import { b } from \"@shop/core\";\n\nexport const a = b;\n",
+            ),
+            ("libs/core/src/index.ts", "export const b = 1;\n"),
+            ("libs/unused/src/index.ts", "export const d = 1;\n"),
+        ],
+        changes: &[
+            "tsconfig.base.json",
+            "libs/shared/src/index.ts",
+            "libs/shared/src/a.ts",
+            "libs/core/src/index.ts",
+        ],
+        keeps: &["libs/unused/src/index.ts"],
+        ..APP
+    },
+    Case {
+        name: "typescript: jsconfig",
+        files: &[
+            (
+                "app/jsconfig.json",
+                r#"{"extends": "../jsconfig.base.json", "include": ["src", "../shared/src"]}"#,
+            ),
+            ("app/src/a.js", "export const c = 1;\n"),
+            (
+                "jsconfig.base.json",
+                r#"{"compilerOptions": {"checkJs": true}}"#,
+            ),
+            ("shared/src/a.js", "export const a = 1;\n"),
+        ],
+        changes: &["jsconfig.base.json", "shared/src/a.js"],
+        ..APP
+    },
+];
+
+const LINKS: &[Case] = &[
+    Case {
+        name: "link: a folder",
+        files: &[("app/a.txt", "a\n"), ("shared/a.txt", "a\n")],
+        links: &[("app/link", "../shared")],
+        changes: &["shared/a.txt", "shared/deep/new.txt"],
+        ..APP
+    },
+    Case {
+        name: "link: two steps",
+        files: &[
+            ("app/a.txt", "a\n"),
+            ("shared/a.txt", "a\n"),
+            ("base/a.txt", "a\n"),
+        ],
+        links: &[("app/link", "../shared"), ("shared/more", "../base")],
+        changes: &["shared/a.txt", "base/a.txt", "base/new.txt"],
+        ..APP
+    },
+    Case {
+        name: "link: a file",
+        files: &[("app/a.txt", "a\n"), ("config.json", "{}\n")],
+        links: &[("app/config.json", "../config.json")],
+        changes: &["config.json"],
+        ..APP
+    },
+];
+
+const MORE: &[Case] = &[
+    Case {
+        name: "elixir: path",
+        files: &[
+            (
+                "app/mix.exs",
+                "defmodule App.MixProject do\n  use Mix.Project\n\n  def project do\n    [app: :app, version: \"1.0.0\", deps: deps()]\n  end\n\n  defp deps do\n    [\n      {:shared, path: \"../shared\"}\n    ]\n  end\nend\n",
+            ),
+            (
+                "shared/mix.exs",
+                "defmodule Shared.MixProject do\n  use Mix.Project\n\n  def project do\n    [app: :shared, version: \"1.0.0\"]\n  end\nend\n",
+            ),
+            ("shared/lib/shared.ex", "defmodule Shared do\nend\n"),
+        ],
+        changes: &[
+            "shared/mix.exs",
+            "shared/lib/shared.ex",
+            "shared/lib/new.ex",
+        ],
+        ..APP
+    },
+    Case {
+        name: "elixir: two apps of an umbrella",
+        at: "apps/app",
+        files: &[
+            (
+                "apps/app/mix.exs",
+                "defmodule App.MixProject do\n  defp deps do\n    [{:core, in_umbrella: true}, {:shared,\n      in_umbrella: true}]\n  end\nend\n",
+            ),
+            ("apps/core/mix.exs", "\n"),
+            ("apps/core/lib/core.ex", "1\n"),
+            ("apps/shared/mix.exs", "\n"),
+            ("apps/shared/lib/shared.ex", "1\n"),
+        ],
+        changes: &["apps/core/lib/core.ex", "apps/shared/lib/shared.ex"],
+        ..APP
+    },
+    Case {
+        name: "cocoapods: path",
+        files: &[
+            (
+                "app/Podfile",
+                "platform :ios, '16.0'\n\ntarget 'App' do\n  pod 'Shared', :path => '../shared'\nend\n",
+            ),
+            (
+                "shared/Shared.podspec",
+                "Pod::Spec.new do |s|\n  s.name = 'Shared'\n  s.version = '1.0.0'\n  s.source_files = 'Sources/**/*.swift'\nend\n",
+            ),
+            SWIFT_SOURCE,
+        ],
+        changes: &["shared/Shared.podspec", "shared/Sources/Shared/a.swift"],
+        ..APP
+    },
+    Case {
+        name: "haskell: cabal.project",
+        files: &[
+            ("app/cabal.project", "packages: . ../shared\n"),
+            (
+                "app/app.cabal",
+                "cabal-version: 3.0\nname: app\nversion: 1.0\n",
+            ),
+            (
+                "shared/shared.cabal",
+                "cabal-version: 3.0\nname: shared\nversion: 1.0\n",
+            ),
+            ("shared/src/Shared.hs", "module Shared where\n"),
+        ],
+        changes: &["shared/shared.cabal", "shared/src/Shared.hs"],
+        ..APP
+    },
+    Case {
+        name: "haskell: cabal.project over several lines",
+        files: &[
+            ("app/cabal.project", "packages:\n  .\n  ../shared\n"),
+            (
+                "app/app.cabal",
+                "cabal-version: 3.0\nname: app\nversion: 1.0\n",
+            ),
+            (
+                "shared/shared.cabal",
+                "cabal-version: 3.0\nname: shared\nversion: 1.0\n",
+            ),
+            ("shared/src/Shared.hs", "module Shared where\n"),
+        ],
+        changes: &["shared/shared.cabal", "shared/src/Shared.hs"],
+        ..APP
+    },
+    Case {
+        name: "haskell: stack.yaml",
+        files: &[
+            (
+                "app/stack.yaml",
+                "resolver: lts-22.0\npackages:\n  - .\n  - ../shared\n",
+            ),
+            ("app/package.yaml", "name: app\nversion: 1.0\n"),
+            ("shared/package.yaml", "name: shared\nversion: 1.0\n"),
+            ("shared/src/Shared.hs", "module Shared where\n"),
+        ],
+        changes: &["shared/package.yaml", "shared/src/Shared.hs"],
+        ..APP
+    },
+    Case {
+        name: "zig: path",
+        files: &[
+            (
+                "app/build.zig.zon",
+                ".{\n    .name = .app,\n    .version = \"1.0.0\",\n    .dependencies = .{\n        .shared = .{ .path = \"../shared\" },\n    },\n    .paths = .{\"\"},\n}\n",
+            ),
+            (
+                "shared/build.zig.zon",
+                ".{\n    .name = .shared,\n    .version = \"1.0.0\",\n    .paths = .{\"\"},\n}\n",
+            ),
+            ("shared/src/root.zig", "pub const a = 1;\n"),
+        ],
+        changes: &["shared/build.zig.zon", "shared/src/root.zig"],
+        ..APP
+    },
+    Case {
+        name: "deno: imports",
+        files: &[
+            (
+                "app/deno.json",
+                r#"{"imports": {"shared": "../shared/mod.ts"}}"#,
+            ),
+            (
+                "app/a.ts",
+                "import { a } from \"shared\";\n\nconsole.log(a);\n",
+            ),
+            ("shared/mod.ts", "export * from \"./a.ts\";\n"),
+            ("shared/a.ts", "export const a = 1;\n"),
+        ],
+        changes: &["shared/mod.ts", "shared/a.ts"],
+        ..APP
+    },
+    Case {
+        name: "make: include",
+        files: &[
+            (
+                "app/Makefile",
+                "include ../common.mk\n\nall:\n\t$(CC) main.c\n",
+            ),
+            ("common.mk", "CC = cc\n"),
+        ],
+        changes: &["common.mk"],
+        ..APP
+    },
+    Case {
+        name: "make: -C",
+        files: &[
+            ("app/Makefile", "all:\n\t$(MAKE) -C ../shared\n"),
+            ("shared/Makefile", "all:\n\tcc -c a.c\n"),
+            C_SOURCE,
+        ],
+        changes: &["shared/Makefile", "shared/a.c"],
+        ..APP
+    },
+];
+
+const REPO: Case = Case {
+    root: "repo",
+    at: "repo/app",
+    ..APP
+};
+
+const PLACES: &[Case] = &[
+    Case {
+        name: "place: outside of the repository",
+        files: &[
+            (
+                "repo/app/Package.swift",
+                swift!("", r#".package(path: "../../outside"),"#),
+            ),
+            ("outside/Package.swift", swift!("", "")),
+            ("outside/Sources/Outside/a.swift", "public let a = 1\n"),
+            ("outside/.build/debug/a.o", "made\n"),
+        ],
+        changes: &[
+            "outside/Package.swift",
+            "outside/Sources/Outside/a.swift",
+            "outside/Sources/Outside/new.swift",
+        ],
+        keeps: &["outside/.build/debug/a.o", "outside/.build/debug/new.o"],
+        ..REPO
+    },
+    Case {
+        name: "place: packages outside of the repository",
+        files: &[
+            (
+                "repo/app/package.json",
+                r#"{"name": "app", "dependencies": {"two": "file:../../outside"}}"#,
+            ),
+            (
+                "outside/package.json",
+                r#"{"name": "two", "version": "1.0.0"}"#,
+            ),
+            ("outside/index.js", "module.exports = 2;\n"),
+            (
+                "outside/node_modules/left/index.js",
+                "module.exports = 1;\n",
+            ),
+        ],
+        changes: &["outside/package.json", "outside/index.js"],
+        keeps: &[
+            "outside/node_modules/left/index.js",
+            "outside/node_modules/new/index.js",
+        ],
+        ..REPO
+    },
+    Case {
+        name: "place: files that git ignores",
+        files: &[
+            (".gitignore", "*.log\n"),
+            ("shared/.gitignore", "/made/\n"),
+            (
+                "app/Package.swift",
+                swift!("", r#".package(path: "../shared"),"#),
+            ),
+            SWIFT_SHARED,
+            SWIFT_SOURCE,
+            ("shared/made/a.txt", "made\n"),
+            ("shared/a.log", "made\n"),
+        ],
+        changes: SWIFT_FAR,
+        keeps: &["shared/made/a.txt", "shared/a.log", "shared/made/new.txt"],
+        ..APP
+    },
+];
+
+const ALL: &[&[Case]] = &[
+    SWIFT, PATCHES, NPM, CARGO, GO, DART, GRADLE, MAVEN, RUBY, PHP, PYTHON, NET, CMAKE, TYPESCRIPT,
+    LINKS, MORE, PLACES,
+];
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+fn rasp(dir: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+    let _ = command
+        .args(args)
+        .current_dir(dir)
+        .env("NO_COLOR", "1")
+        .env("RASP_NO_DAEMON", "1")
+        .env_remove("GITHUB_ACTIONS")
+        .env_remove("GITHUB_STEP_SUMMARY")
+        .env_remove("RASP_CACHE_DIR")
+        .env_remove("FAR_SHARED");
+    command
+}
+
+fn run(dir: &Path, args: &[&str]) -> String {
+    let out = rasp(dir, args).output().unwrap();
+    text(&out.stdout) + &text(&out.stderr)
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    let out = Command::new("git")
+        .args(["-c", "user.email=dev@example.com", "-c", "user.name=Dev"])
+        .args(["-c", "commit.gpgsign=false"])
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}: {}", text(&out.stderr));
+}
+
+fn write(dir: &Path, path: &str, content: &str) {
+    let path = dir.join(path);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, content).unwrap();
+}
+
+fn change(dir: &Path, path: &str) {
+    let before = std::fs::read_to_string(dir.join(path)).unwrap_or_default();
+    write(dir, path, &(before + "\n"));
+}
+
+#[cfg(unix)]
+fn link(dir: &Path, path: &str, target: &str) {
+    std::os::unix::fs::symlink(target, dir.join(path)).unwrap();
+}
+
+#[cfg(not(unix))]
+fn link(_: &Path, _: &str, _: &str) {}
+
+fn is_cached(said: &str, id: &str) -> bool {
+    let mut lines = said.lines();
+    let line = lines.find(|line| line.split_whitespace().nth(1) == Some(id));
+    line.unwrap_or_else(|| panic!("no line for {id} in:\n{said}"))
+        .ends_with("cached")
+}
+
+fn project(files: &[File]) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    git(dir.path(), &["init", "-q", "-b", "main"]);
+    for (path, content) in files {
+        write(dir.path(), path, content);
+    }
+    dir
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Place {
+    Above,
+    Inside,
+}
+
+fn other(case: &Case) -> String {
+    Path::new(case.root)
+        .join(OTHER)
+        .to_string_lossy()
+        .replace('\\', "/")
+}
+
+fn set_up(case: &Case, place: Place) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let top = dir.path();
+    let root = top.join(case.root);
+    std::fs::create_dir_all(&root).unwrap();
+    git(&root, &["init", "-q", "-b", "main"]);
+    write(top, &other(case), "other\n");
+    for (path, content) in case.files {
+        write(top, path, content);
+    }
+    for (path, target) in case.links {
+        link(top, path, target);
+    }
+    let task = "[tasks.test]\nrun = \"git --version\"\ncache = true\n";
+    match place {
+        Place::Inside => write(&top.join(case.at), "rasp.toml", task),
+        Place::Above if case.config.is_empty() => {
+            let inner = Path::new(case.at).strip_prefix(case.root).unwrap();
+            let inner = inner.to_string_lossy().replace('\\', "/");
+            write(&root, "rasp.toml", &format!("{task}cwd = \"{inner}\"\n"));
+        }
+        Place::Above => write(&root, "rasp.toml", case.config),
+    }
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-qm", "start"]);
+    dir
+}
+
+struct Row {
+    case: &'static str,
+    file: String,
+    want: &'static str,
+    found: &'static str,
+}
+
+fn said(case: &Case, dir: &Path) -> &'static str {
+    let id = if case.config.is_empty() {
+        "test"
+    } else {
+        "test#a"
+    };
+    if is_cached(&run(dir, &["run", "test"]), id) {
+        "cached"
+    } else {
+        "ran"
+    }
+}
+
+fn measure(case: &Case, place: Place) -> Vec<Row> {
+    let dir = set_up(case, place);
+    let top = dir.path();
+    let start = match place {
+        Place::Above => top.join(case.root),
+        Place::Inside => top.join(case.at),
+    };
+    let row = |file: String, want, found| Row {
+        case: case.name,
+        file,
+        want,
+        found,
+    };
+    let other = other(case);
+    let mut keeps = case.keeps.to_vec();
+    if !case.changes.contains(&other.as_str()) {
+        keeps.push(&other);
+    }
+    let changes = case.changes.iter().map(|file| (*file, "ran"));
+    let keeps = keeps.into_iter().map(|file| (file, "cached"));
+    let mut rows = vec![row(
+        "(nothing, first run)".to_owned(),
+        "ran",
+        said(case, &start),
+    )];
+    for (file, want) in changes.chain(keeps) {
+        if said(case, &start) == "ran" && said(case, &start) == "ran" {
+            rows.push(row("(nothing, second run)".to_owned(), "cached", "ran"));
+            break;
+        }
+        change(top, file);
+        rows.push(row(file.to_owned(), want, said(case, &start)));
+    }
+    rows
+}
+
+fn table(place: Place) -> Vec<Row> {
+    let cases: Vec<&Case> = ALL
+        .iter()
+        .flat_map(|group| group.iter())
+        .filter(|case| cfg!(unix) || case.links.is_empty())
+        .filter(|case| place == Place::Above || case.config.is_empty())
+        .collect();
+    let threads = std::thread::available_parallelism().map_or(4, usize::from);
+    std::thread::scope(|scope| {
+        let mut workers = Vec::new();
+        for cases in cases.chunks(cases.len().div_ceil(threads)) {
+            workers.push(scope.spawn(move || {
+                let rows = cases.iter().flat_map(|case| measure(case, place));
+                rows.collect::<Vec<Row>>()
+            }));
+        }
+        let mut rows = Vec::new();
+        for worker in workers {
+            rows.extend(worker.join().unwrap());
+        }
+        rows
+    })
+}
+
+fn aligned(rows: &[Row]) -> String {
+    let case = rows.iter().map(|row| row.case.len()).max().unwrap_or(0);
+    let file = rows.iter().map(|row| row.file.len()).max().unwrap_or(0);
+    let lines = rows.iter().map(|row| {
+        format!(
+            "{:case$}  {:file$}  {:6}  (must be {})\n",
+            row.case, row.file, row.found, row.want
+        )
+    });
+    lines.collect()
+}
+
+fn check(place: Place) {
+    let mut rows = table(place);
+    let all = rows.len();
+    rows.retain(|row| row.want != row.found);
+    assert!(
+        rows.is_empty(),
+        "{} of {all} are wrong:\n{}",
+        rows.len(),
+        aligned(&rows)
+    );
+}
+
+#[test]
+fn a_task_runs_again_when_a_far_file_of_its_package_changes() {
+    check(Place::Above);
+}
+
+#[test]
+fn a_project_follows_far_files_when_its_settings_lie_in_the_folder_of_the_package() {
+    check(Place::Inside);
+}
+
+fn keys(dir: &Path) -> BTreeMap<String, String> {
+    let said = run(dir, &["plan", "test", "--json"]);
+    let plan: serde_json::Value =
+        serde_json::from_str(&said).unwrap_or_else(|error| panic!("{error}: {said}"));
+    let nodes = plan["nodes"].as_array().unwrap();
+    nodes
+        .iter()
+        .map(|node| {
+            let id = node["id"].as_str().unwrap().to_owned();
+            (id, node["key"].as_str().unwrap_or_default().to_owned())
+        })
+        .collect()
+}
+
+#[test]
+fn the_plan_gives_another_key_after_a_far_change() {
+    let mut wrong = Vec::new();
+    for case in [&SWIFT[0], &PATCHES[0], &NPM[1], &CARGO[0], &GO[0]] {
+        let dir = set_up(case, Place::Above);
+        let top = dir.path();
+        let mut before = keys(top);
+        assert!(before.values().all(|key| !key.is_empty()), "{before:?}");
+        for (file, same) in case
+            .changes
+            .iter()
+            .map(|file| (*file, false))
+            .chain([(OTHER, true)])
+        {
+            change(top, file);
+            let after = keys(top);
+            if (before == after) != same {
+                wrong.push(format!("{}: {file}", case.name));
+            }
+            before = after;
+        }
+    }
+    assert_eq!(wrong, Vec::<String>::new());
+}
+
+const MIXED: &[File] = &[
+    (
+        "package.json",
+        r#"{"name": "shop", "private": true, "workspaces": ["packages/*"], "patchedDependencies": {"left@1.0.0": "patches/left@1.0.0.patch"}}"#,
+    ),
+    ("bun.lock", "{\n  \"lockfileVersion\": 1,\n}\n"),
+    (
+        "packages/a/package.json",
+        r#"{"name": "a", "version": "1.0.0", "dependencies": {"left": "1.0.0"}}"#,
+    ),
+    (
+        "packages/b/package.json",
+        r#"{"name": "b", "version": "1.0.0", "dependencies": {"a": "workspace:*"}}"#,
+    ),
+    (
+        "packages/c/package.json",
+        r#"{"name": "c", "version": "1.0.0"}"#,
+    ),
+    (
+        "packages/c/Package.swift",
+        swift!("", r#".package(path: "../../native"),"#),
+    ),
+    (
+        "packages/d/package.json",
+        r#"{"name": "d", "version": "1.0.0", "dependencies": {"two": "file:../../two"}}"#,
+    ),
+    (
+        "packages/e/package.json",
+        r#"{"name": "e", "version": "1.0.0"}"#,
+    ),
+    ("patches/left@1.0.0.patch", PATCH),
+    ("native/Package.swift", swift!("", "")),
+    ("native/Sources/Native/a.swift", "public let a = 1\n"),
+    ("two/package.json", r#"{"name": "two", "version": "1.0.0"}"#),
+    ("two/index.js", "module.exports = 2;\n"),
+    (
+        "rasp.toml",
+        "[tasks.test]\nrun = \"git --version\"\ncache = true\nworkspaces = true\n",
+    ),
+];
+
+#[test]
+fn affected_selects_the_packages_that_are_built_from_a_far_file() {
+    let mut wrong = Vec::new();
+    for (file, packages) in [
+        (
+            "patches/left@1.0.0.patch",
+            &["test#a", "test#b", "test#c", "test#d", "test#e"][..],
+        ),
+        ("native/Sources/Native/a.swift", &["test#c"]),
+        ("native/Sources/Native/new.swift", &["test#c"]),
+        ("two/index.js", &["test#d"]),
+        ("packages/a/new.js", &["test#a", "test#b"]),
+    ] {
+        let dir = project(MIXED);
+        let root = dir.path();
+        git(root, &["add", "-A"]);
+        git(root, &["commit", "-qm", "start"]);
+        change(root, file);
+        let said = run(root, &["run", "test", "--affected=HEAD"]);
+        let mut found: Vec<&str> = said
+            .lines()
+            .filter_map(|line| line.split_whitespace().nth(1))
+            .filter(|id| id.starts_with("test#"))
+            .collect();
+        found.sort_unstable();
+        if found != packages {
+            wrong.push(format!("{file}: {found:?}, must be {packages:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[cfg(unix)]
+#[test]
+fn the_outputs_of_a_task_do_not_disturb_when_the_folder_above_counts() {
+    let dir = project(&[
+        ("app/Package.swift", swift!("", r#".package(path: ".."),"#)),
+        ("Package.swift", swift!("", "")),
+        ("Sources/Top/a.swift", "public let a = 1\n"),
+        (
+            "rasp.toml",
+            "[tasks.test]\nrun = \"mkdir -p dist && echo made > dist/a\"\ncache = true\ncwd = \"app\"\noutputs = [\"dist/**\"]\n",
+        ),
+    ]);
+    let root = dir.path();
+    let again = || is_cached(&run(root, &["run", "test"]), "test");
+    assert!(!again());
+    assert!(again());
+    std::fs::remove_dir_all(root.join("app/dist")).unwrap();
+    assert!(again());
+    let made = std::fs::read_to_string(root.join("app/dist/a")).unwrap();
+    assert_eq!(made, "made\n");
+    assert!(again());
+    change(root, "Sources/Top/a.swift");
+    assert!(!again());
+    assert!(again());
+}
+
+#[test]
+fn packages_that_need_each_other_come_to_an_end() {
+    let circle: Vec<&Case> = ALL
+        .iter()
+        .flat_map(|group| group.iter())
+        .filter(|case| case.name.ends_with("a circle"))
+        .collect();
+    assert_eq!(circle.len(), 2);
+    for case in circle {
+        let dir = set_up(case, Place::Above);
+        let mut child = rasp(dir.path(), &["run", "test"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let start = Instant::now();
+        let status = loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break status;
+            }
+            if start.elapsed() > Duration::from_mins(1) {
+                child.kill().unwrap();
+                panic!("{} does not end", case.name);
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        assert!(status.success(), "{}: {status}", case.name);
+    }
+}
+
+#[test]
+fn a_path_that_cannot_be_worked_out_runs_the_task_every_time_and_says_why() {
+    let dir = project(&[
+        (
+            "app/Package.swift",
+            swift!(
+                "func folder(for name: String) -> String {\n    \"../\" + name.lowercased()\n}\n",
+                r#".package(path: folder(for: "x")),"#
+            ),
+        ),
+        ("x/Package.swift", swift!("", "")),
+        (
+            "rasp.toml",
+            "[tasks.test]\nrun = \"git --version\"\ncache = true\ncwd = \"app\"\n",
+        ),
+    ]);
+    for _ in 0..3 {
+        let said = run(dir.path(), &["run", "test"]);
+        assert!(!is_cached(&said, "test"), "{said}");
+        assert!(said.contains("Package.swift"), "{said}");
+    }
+}
