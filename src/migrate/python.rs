@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
 use indexmap::IndexMap;
@@ -804,8 +804,19 @@ fn flake8_setting(
         "ignore" | "extend-ignore" => ignored.extend(codes(source, key, raw, true)),
         "per-file-ignores" => file_ignores(writer, source, raw, shown),
         "exclude" | "extend-exclude" => {
-            let globs = raw.list().unwrap_or_default();
-            writer.extend(source, &[], "extend-exclude", &globs);
+            let mut globs = Vec::new();
+            for glob in raw.list().unwrap_or_default() {
+                let bare = glob.trim_start_matches("./").trim_end_matches('/');
+                let is_at_the_top = glob.contains('/');
+                if is_python(bare) || bare.contains('*') {
+                    globs.push(bare.to_owned());
+                }
+                if !(is_python(bare) || is_at_the_top && bare.ends_with('*')) {
+                    let deep = if is_at_the_top { "" } else { "**/" };
+                    globs.push(format!("{deep}{bare}/**"));
+                }
+            }
+            writer.extend(source, lint, "exclude", &globs);
         }
         "max-complexity" if raw.int().is_some_and(|value| value < 0) => {
             source.dropped(shown, "turned off");
@@ -893,6 +904,12 @@ fn flake8(
         let mut defaults = vec!["E", "F", "W"];
         if has_complexity {
             defaults.push("C90");
+fn is_python(glob: &str) -> bool {
+    Path::new(glob)
+        .extension()
+        .is_some_and(|ending| ending == "py" || ending == "pyi")
+}
+
         }
         if settings.contains_key("docstring-convention") {
             defaults.push("D");

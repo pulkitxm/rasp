@@ -1185,3 +1185,26 @@ fn eslint_settings_with_unclear_options_or_readers_below_are_kept() {
         "{out}"
     );
 }
+
+#[test]
+fn folders_that_flake8_leaves_out_are_still_formatted() {
+    let repo = Repo::new(&[
+        (".flake8", "[flake8]\nexclude = tests, ./top, made/*\n"),
+        ("tests/a.py", "import os\nx = {  }\n"),
+        ("b/tests/a.py", "import os\n"),
+        ("top/a.py", "import os\n"),
+        ("b/top/a.py", "import os\n"),
+        ("made/a.py", "import os\n"),
+    ]);
+    let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+    assert!(!repo.exists(".flake8"), "{out}");
+    let (_, found) = repo.rasp_with(&["lint", "--output-format", "concise"], None);
+    let found: Vec<&str> = found.lines().filter(|line| line.contains("F401")).collect();
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].replace('\\', "/").starts_with("b/top/a.py"),
+        "{found:?}"
+    );
+    drop(repo.rasp(&["fmt"]));
+    assert_eq!(repo.read("tests/a.py"), "import os\n\nx = {}\n");
+}
