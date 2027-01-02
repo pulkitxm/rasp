@@ -2501,7 +2501,7 @@ fn engine_reports(
     if let Some(script) = script {
         let args = json_args(setup, &script);
         let lint = |args: &[OsString], out: &mut Vec<u8>| -> Result<Option<u8>> {
-            let mut script = script.as_json(args)?;
+            let mut script = as_json(&script, args)?;
             let picks = pick_scripts(setup, only.as_ref(), &mut script);
             picks.then(|| script_report(setup, script, out)).transpose()
         };
@@ -3345,13 +3345,18 @@ fn json_args(setup: &Setup, script: &oxlint::Invocation) -> Vec<OsString> {
         .collect()
 }
 
-fn as_json(setup: &Setup, script: &oxlint::Invocation) -> Result<oxlint::Invocation> {
-    script.as_json(&json_args(setup, script))
+fn as_json(script: &oxlint::Invocation, args: &[OsString]) -> Result<oxlint::Invocation> {
+    let is_quiet = |args: &[OsString]| args.iter().any(|arg| is_quiet(arg));
+    if is_quiet(script.args()) && !is_quiet(args) {
+        return script.read_again_as_json(args);
+    }
+    Ok(script.as_json(args.to_vec()))
 }
 
 fn said_by_oxlint(setup: &Setup, script: oxlint::Invocation) -> Result<u8> {
     let may_deny = !setup.flag(DENY_WARNINGS) && !setup.exits_zero() && a_folder_denies(setup);
-    let again = may_deny.then(|| as_json(setup, &script)).transpose()?;
+    let again = may_deny.then(|| as_json(&script, &json_args(setup, &script)));
+    let again = again.transpose()?;
     let code = setup.settle(oxlint::run(script)?);
     let again = again.filter(|_| code == 0);
     again.map_or(Ok(code), |again| script_code(setup, again, &mut Vec::new()))

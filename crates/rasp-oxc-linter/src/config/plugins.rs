@@ -161,35 +161,41 @@ impl TryFrom<&str> for LintPlugins {
     type Error = ();
 
     fn try_from(value: &str) -> Result<Self, Self::Error> {
-        // Normalize plugin name first to handle eslint-plugin-* and oxlint-plugin-* naming
-        let normalized = normalize_plugin_name(value);
-        let value = normalized.as_ref();
+        // Most names are known as they are, so only the others are normalized to
+        // handle eslint-plugin-* and oxlint-plugin-* naming
+        Self::of_known_name(value)
+            .or_else(|| Self::of_known_name(&normalize_plugin_name(value)))
+            .ok_or(())
+    }
+}
 
+impl LintPlugins {
+    fn of_known_name(value: &str) -> Option<Self> {
         match value {
-            "react" | "react-hooks" | "react_hooks" => Ok(LintPlugins::REACT),
-            "unicorn" => Ok(LintPlugins::UNICORN),
+            "react" | "react-hooks" | "react_hooks" => Some(LintPlugins::REACT),
+            "unicorn" => Some(LintPlugins::UNICORN),
             "typescript" | "typescript-eslint" | "typescript_eslint" | "@typescript-eslint" => {
-                Ok(LintPlugins::TYPESCRIPT)
+                Some(LintPlugins::TYPESCRIPT)
             }
             // deepscan for backwards compatibility. Those rules have been moved into oxc
-            "oxc" | "deepscan" => Ok(LintPlugins::OXC),
+            "oxc" | "deepscan" => Some(LintPlugins::OXC),
             // import-x has the same rules but better performance
-            "import" | "import-x" => Ok(LintPlugins::IMPORT),
-            "jsdoc" => Ok(LintPlugins::JSDOC),
-            "jest" => Ok(LintPlugins::JEST),
-            "vitest" => Ok(LintPlugins::VITEST),
+            "import" | "import-x" => Some(LintPlugins::IMPORT),
+            "jsdoc" => Some(LintPlugins::JSDOC),
+            "jest" => Some(LintPlugins::JEST),
+            "vitest" => Some(LintPlugins::VITEST),
             // jsx-a11y-x has the same rules but better maintained
-            "jsx-a11y" | "jsx_a11y" | "jsx-a11y-x" | "jsx_a11y-x" => Ok(LintPlugins::JSX_A11Y),
-            "nextjs" => Ok(LintPlugins::NEXTJS),
-            "react-perf" | "react_perf" => Ok(LintPlugins::REACT_PERF),
-            "promise" => Ok(LintPlugins::PROMISE),
-            "node" => Ok(LintPlugins::NODE),
-            "vue" => Ok(LintPlugins::VUE),
-            "biome" => Ok(LintPlugins::BIOME),
+            "jsx-a11y" | "jsx_a11y" | "jsx-a11y-x" | "jsx_a11y-x" => Some(LintPlugins::JSX_A11Y),
+            "nextjs" => Some(LintPlugins::NEXTJS),
+            "react-perf" | "react_perf" => Some(LintPlugins::REACT_PERF),
+            "promise" => Some(LintPlugins::PROMISE),
+            "node" => Some(LintPlugins::NODE),
+            "vue" => Some(LintPlugins::VUE),
+            "biome" => Some(LintPlugins::BIOME),
             // "eslint" is not really a plugin, so it's 'empty'. This has the added benefit of
             // making it the default value.
-            "eslint" => Ok(LintPlugins::ESLINT),
-            _ => Err(()),
+            "eslint" => Some(LintPlugins::ESLINT),
+            _ => None,
         }
     }
 }
