@@ -328,7 +328,8 @@ fn unescaped(text: &str) -> String {
 fn of_node(wanted: &str, found: &mut Mentions) {
     for protocol in ["file:", "link:", "portal:"] {
         if let Some(path) = wanted.strip_prefix(protocol) {
-            found.sure(path.trim_start_matches("//"));
+            let path = path.trim_start_matches("//");
+            found.first_of(&[path.to_owned(), unescaped(path)]);
             return;
         }
     }
@@ -645,6 +646,11 @@ fn yaml_paths(value: &Yaml, found: &mut Mentions) {
 }
 
 fn composer(json: &Json, found: &mut Mentions) {
+    for part in ["autoload", "autoload-dev"] {
+        if let Some(part) = json.get(part) {
+            every_json(part, &mut |path| found.seen(path));
+        }
+    }
     let mut look = |repository: &Json| {
         if repository.get("type").and_then(Json::as_str) == Some("path")
             && let Some(url) = repository.get("url").and_then(Json::as_str)
@@ -1068,7 +1074,7 @@ fn make(text: &str, found: &mut Mentions) {
             if is_folder || joined.is_some() {
                 found.seen(joined.unwrap_or(word));
             }
-            is_folder = word == "-C";
+            is_folder = matches!(word, "-C" | "cd");
         }
     }
 }
