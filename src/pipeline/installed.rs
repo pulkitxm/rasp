@@ -23,8 +23,11 @@ pub(super) const OF_NODE: Kind = Kind {
     states: &STATES,
 };
 
+const VENDOR: &str = "vendor";
+const CHOSEN_VENDOR: &str = "COMPOSER_VENDOR_DIR";
+
 pub(super) const OF_PHP: Kind = Kind {
-    folder: "vendor",
+    folder: VENDOR,
     locks: &[("composer.lock", Manager::Composer)],
     states: &[("composer/installed.json", Manager::Composer)],
 };
@@ -257,6 +260,23 @@ fn composer_has_installed(lock: &str, state: &str) -> bool {
     read(lock).is_some_and(|locked| read(state) == Some(locked))
 }
 
+fn vendor_in(folder: &Path, node: &Node) -> PathBuf {
+    let of_the_task = node.spec.env.get(CHOSEN_VENDOR).map(PathBuf::from);
+    let chosen = of_the_task.or_else(|| programs::variable(CHOSEN_VENDOR));
+    let configured = || {
+        let text = rasp_write::read_to_string(&folder.join("composer.json")).ok()?;
+        let manifest: Value = serde_json::from_str(&text).ok()?;
+        let name = manifest.pointer("/config/vendor-dir")?.as_str()?;
+        let below_home = ["$HOME/", "~/"]
+            .iter()
+            .find_map(|home| name.strip_prefix(home));
+        let in_the_home = below_home.zip(std::env::home_dir());
+        Some(in_the_home.map_or_else(|| PathBuf::from(name), |(rest, home)| home.join(rest)))
+    };
+    let name = chosen.or_else(configured);
+    folder.join(name.unwrap_or_else(|| PathBuf::from(VENDOR)))
+}
+
 fn makes_packages(node: &Node, in_folder: &str) -> bool {
     let spec = &node.spec;
     let mut made = spec.outputs.iter().chain(&spec.creates);
@@ -276,13 +296,17 @@ fn first_file<'a>(
 }
 
 pub(super) fn add(around: &Around, all: &mut Vec<u8>, node: &Node, top: &Path, kind: &Kind) {
-    let makes_packages = makes_packages(node, kind.folder);
     let folders = node.dir.ancestors();
     for folder in folders.take_while(|folder| folder.starts_with(top)) {
         if let Some((lock, _)) = first_file(folder, kind.locks, |_| true) {
             programs::add_file(around, all, &lock);
         }
-        if makes_packages {
+        let place = if kind.folder == VENDOR {
+            vendor_in(folder, node)
+        } else {
+            folder.join(kind.folder)
+        };
+        if makes_packages(node, &programs::name_of(&place)) {
             continue;
         }
         if kind.folder == MODULES {
@@ -291,7 +315,7 @@ pub(super) fn add(around: &Around, all: &mut Vec<u8>, node: &Node, top: &Path, k
                 add_map(around, all, &file);
             }
         }
-        let state = first_file(&folder.join(kind.folder), kind.states, |_| true);
+        let state = first_file(&place, kind.states, |_| true);
         let Some((state, manager)) = state else {
             continue;
         };

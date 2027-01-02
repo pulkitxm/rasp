@@ -2141,3 +2141,82 @@ fn an_environment_that_only_the_settings_of_a_type_checker_name_counts() {
         }
     }
 }
+
+fn composer(list: &str, version: &str) -> String {
+    format!(
+        "{{\"{list}\": [{{\"name\": \"tea/pot\", \"version\": \"{version}\", \"dist\": {{\"type\": \"zip\", \"url\": \"https://example.com/{version}.zip\", \"reference\": \"{version}\", \"shasum\": \"\"}}}}], \"packages-dev\": []}}"
+    )
+}
+
+#[test]
+fn every_way_to_start_php_counts_the_packages_of_composer() {
+    for (run_line, more, settings, installed) in [
+        (
+            "true composer stan",
+            "inputs = [\"src/**\"]",
+            "{}",
+            "vendor/composer/installed.json",
+        ),
+        (
+            "true php stan.php",
+            "cwd = \"src\"\ncache = true",
+            "{\"config\": {\"vendor-dir\": \"lib/php\"}}",
+            "lib/php/composer/installed.json",
+        ),
+    ] {
+        let dir = repo();
+        let root = dir.path();
+        write(root, ".gitignore", "/vendor/\n/lib/\n");
+        write(root, "composer.json", settings);
+        write(root, "src/a.php", "<?php\n");
+        write(
+            root,
+            "rasp.toml",
+            &format!("[tasks.stan]\nrun = \"{run_line}\"\n{more}\n"),
+        );
+        let lock = |version: &str| write(root, "composer.lock", &composer("packages", version));
+        let install = |version: &str| write(root, installed, &composer("packages", version));
+        let cached = || is_cached(&run(root, &["run", "stan"]), "stan");
+        lock("1.0.0");
+        install("1.0.0");
+        assert!(!cached(), "{run_line}");
+        assert!(cached(), "{run_line}");
+
+        lock("2.0.0");
+        assert!(!cached(), "{run_line}: pulled and not installed");
+        install("2.0.0");
+        assert!(!cached(), "{run_line}: installed after a run");
+        assert!(cached(), "{run_line}");
+
+        std::fs::remove_file(root.join(installed)).unwrap();
+        assert!(cached(), "{run_line}: a fresh checkout");
+        install("3.0.0");
+        assert!(!cached(), "{run_line}: not what the lockfile says");
+    }
+}
+
+#[test]
+fn packages_of_composer_count_only_for_php_and_not_for_the_task_that_installs_them() {
+    for (run_line, more) in [
+        ("true a.js", "inputs = [\"composer.lock\"]"),
+        (
+            "true composer install",
+            "inputs = [\"composer.lock\"]\noutputs = [\"vendor/**\"]",
+        ),
+    ] {
+        let dir = repo();
+        let root = dir.path();
+        write(
+            root,
+            "rasp.toml",
+            &format!("[tasks.install]\nrun = \"{run_line}\"\n{more}\n"),
+        );
+        let installed = "vendor/composer/installed.json";
+        write(root, "composer.lock", &composer("packages", "2.0.0"));
+        write(root, installed, &composer("packages", "1.0.0"));
+        let cached = || is_cached(&run(root, &["run", "install"]), "install");
+        assert!(!cached(), "{run_line}");
+        write(root, installed, &composer("packages", "3.0.0"));
+        assert!(cached(), "{run_line}");
+    }
+}
