@@ -224,7 +224,14 @@ fn without_glob(path: &str) -> &str {
         .unwrap_or(".")
 }
 
+#[cfg(test)]
+thread_local! {
+    static LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn found_at(folder: &Path, text: &str) -> Option<PathBuf> {
+    #[cfg(test)]
+    LOOKUPS.set(LOOKUPS.get() + 1);
     real(&folder.join(text)).or_else(|| {
         let fixed = without_glob(text);
         (fixed != text).then(|| real(&folder.join(fixed))).flatten()
@@ -793,5 +800,47 @@ impl Reader<'_> {
             _ = self.found.files.insert(target.path.clone());
         }
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Above, Known, LOOKUPS};
+
+    #[test]
+    fn aliases_that_many_packages_share_are_looked_up_once() {
+        const COUNT: usize = 150;
+        let folder = tempfile::tempdir().unwrap();
+        let top = dunce::canonicalize(folder.path()).unwrap();
+        let named = (0..COUNT).map(|at| format!("\"@x/l{at}\": [\"libs/l{at}/src/index.ts\"]"));
+        let paths = named.collect::<Vec<_>>().join(", ");
+        let base = format!(
+            "{{ \"compilerOptions\": {{ \"baseUrl\": \".\", \"paths\": {{ {paths} }} }} }}\n"
+        );
+        std::fs::write(top.join("tsconfig.base.json"), base).unwrap();
+        let libs: Vec<_> = (0..COUNT)
+            .map(|at| top.join(format!("libs/l{at}")))
+            .collect();
+        for (at, lib) in libs.iter().enumerate() {
+            std::fs::create_dir_all(lib.join("src")).unwrap();
+            let extends = "{ \"extends\": \"../../tsconfig.base.json\" }\n";
+            std::fs::write(lib.join("tsconfig.json"), extends).unwrap();
+            let uses: Vec<String> = (1..4)
+                .map(|step| format!("import \"@x/l{}\";\n", (at * 7 + step) % COUNT))
+                .collect();
+            std::fs::write(lib.join("src/index.ts"), uses.concat()).unwrap();
+        }
+        let known = Known::default();
+        let above = Above {
+            root: &top,
+            workspace: Some(&top),
+        };
+        let before = LOOKUPS.get();
+        for lib in &libs {
+            let reached = known.of(lib, None, above).places.len();
+            assert!(reached >= COUNT - 1, "{}: {reached}", lib.display());
+        }
+        let lookups = LOOKUPS.get() - before;
+        assert!(lookups < 10 * COUNT, "{lookups} lookups");
     }
 }
