@@ -465,7 +465,7 @@ mod tests {
     fn many_commas_that_the_formatter_writes_take_little_time() {
         let text = |count| format!("let walls = [\n{}]\n", "  [\n    1,\n  ],\n".repeat(count));
         let config = Configuration::default();
-        crate::growth::in_a_straight_line("commas", 30_000, text, |text| {
+        crate::growth::in_a_straight_line("commas", 80_000, text, |text| {
             let found = lint::lint(Path::new("a.swift"), text, &config).unwrap();
             assert!(found.iter().all(|found| found.rule != "trailing_comma"));
         });
