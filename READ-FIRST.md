@@ -65,3 +65,5 @@ Required by 17:30, point 32 of the tester (common in real Svelte projects; witho
 33. The page of 1 MB in one line with 5,000 `../` links: `rasp run` of a lint step had not ended after 40 s with 93b3b12e (0.1.10: 0.1 s, 26 MB). 604da5e5 holds a repair, it is being built.
 
 clippy at c4f9b8d8 and 604da5e5 is red, all three in src/fmt/biome/kept.rs: line 189 `line_after` (similar_names), line 177 unsequenced read of `at` in the condition of the loop (mixed_read_write_in_expression), line 241 `wanted: Vec<Comment>` is not consumed (needless_pass_by_value).
+
+Added at 17:12, far folders: fd851899f has one wrong cached (packages that share a wide alias such as "@libs/*": ["libs/*"]), found by reading; its session repairs it until 17:30 (READ-FIRST-3.md there, points 1 and 2). Take the far folders only with that repair. If it is not there at 17:35: your d971efdf8 with the patch of the tester (patches/soon-with-shared-aliases.patch, it fits there and does not have this fault), and from fd851899f only the leaving out of system folders and the doubts from above.
