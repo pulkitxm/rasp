@@ -1,4 +1,4 @@
-State: in progress (12:26), numbers marked with @@ follow.
+State: in progress (12:30), numbers marked with @@ follow.
 
 # Check of the JavaScript and TypeScript rules copied from Biome, and of the comment rules
 
@@ -77,7 +77,7 @@ examples on purpose, `OTHER_THAN_BIOME` in the test lists the three places.
 | noUselessStringRaw | 136 | 136 | 0 | 0 | 0 / 0 | 15 | none | none |
 | noVoidTypeReturn | 308 | 308 | 0 | 0 | 0 / 0 | 15 | none | none |
 | useArrowFunction | 100660 | 97731 | 120 | 0 | 217 / 145 | 15 | suggestion | constructors, lost statements, double parameters |
-| useExportType | 64 | 64 | 0 | 0 | 0 / 0 | 15 | suggestion | unknown names, namespaces |
+| useExportType | 64 | 64 | 0 | 0 | 0 / 0 | 15 | suggestion | exports in namespaces |
 | useNodeAssertStrict | 562 | 562 | 0 | 0 | 0 / 0 | 15 | suggestion | loose comparisons made strict |
 | useOptionalChain | 7709 | 7137 | 0 | 0 | 13 / 13 | 15 | suggestion | lost checks, null against undefined, assignments |
 | useReactAsyncServerFunction | 13 | 13 | 0 | 0 | 0 / 0 | 13 | suggestion | async with a return type that is no promise |

@@ -538,9 +538,8 @@ fn a_response_is_rewritten_only_when_the_static_method_does_the_same() {
 }
 
 #[test]
-fn an_export_in_a_namespace_or_of_an_unknown_name_is_no_type_export() {
-    let text =
-        "declare module \"till\" {\n  interface Till {}\n  export { Till };\n}\nexport { Shop };\n";
+fn an_export_in_a_namespace_is_no_type_export() {
+    let text = "declare module \"till\" {\n  interface Till {}\n  export { Till };\n}\n";
     assert_eq!(places("useExportType", &[("a.d.ts", text)]), Places::new());
 }
 

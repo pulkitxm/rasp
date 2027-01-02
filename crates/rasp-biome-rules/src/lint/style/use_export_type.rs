@@ -555,13 +555,11 @@ fn export_named_fix(
                     && let Some(token) = local_name.value_token().ok()
                 {
                     let local_name = token.text_trimmed();
-                    let scope = model.global_scope();
-                    let mut bindings = scope
+                    if model
+                        .global_scope()
                         .bindings()
                         .filter(|binding| binding.syntax().text_trimmed() == local_name)
-                        .peekable();
-                    if bindings.peek().is_some()
-                        && bindings.all(|binding| binding.tree().is_type_only())
+                        .all(|binding| binding.tree().is_type_only())
                         && !references.is_used_as_value(token.token_text_trimmed())
                     {
                         specifiers_requiring_type_marker.push(specifier.into());
