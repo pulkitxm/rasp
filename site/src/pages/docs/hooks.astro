@@ -48,7 +48,7 @@ const sections: Section[] = [
           rows: [
             [
               "`{staged_files}`",
-              "Files added, copied, modified, renamed or turned from a link into a file in the index. Deleted files are left out.",
+              "Files added, copied, modified, renamed or turned from a link into a file in the index. Deleted files are left out. A command that is only `rasp check`, `fmt`, `lint` or `spell` also gets no file that `.raspignore`, `files.exclude` or the rule for vendored folders leaves out; this holds for every placeholder.",
             ],
             [
               "`{push_files}`",

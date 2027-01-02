@@ -655,6 +655,35 @@ pub(super) fn has_placeholder(run: &str) -> bool {
         || (0..=9).any(|index| run.contains(&format!("{{{index}}}")))
 }
 
+fn chooses_like_rasp(run: &str) -> bool {
+    let mut words = run.split_whitespace();
+    words.next() == Some("rasp")
+        && words
+            .next()
+            .is_some_and(|verb| ["check", "fmt", "lint", "spell"].contains(&verb))
+        && !run.contains(['&', '|', ';', '\n'])
+}
+
+fn without_left_out(top: &Path, files: &mut Vec<(PathBuf, PathBuf)>) -> Result<()> {
+    let tree = config::Tree::new(top, None)?;
+    let mut kept = Vec::with_capacity(files.len());
+    for (file, name) in files.drain(..) {
+        let path = top.join(&file);
+        let home = tree.home(path.parent().unwrap_or(top))?;
+        let is_left_out = if home.config.files.vendored {
+            crate::engine::is_installed
+        } else {
+            crate::engine::is_not_linted
+        };
+        let mut folders = path.ancestors().skip(1).take_while(|folder| *folder != top);
+        if !folders.any(is_left_out) && !crate::skipped::is_excluded(&path) {
+            kept.push((file, name));
+        }
+    }
+    *files = kept;
+    Ok(())
+}
+
 fn in_progress(top: &Path, when: SkipWhen) -> bool {
     let names: &[&str] = match when {
         SkipWhen::Merge => &["MERGE_HEAD"],
@@ -727,9 +756,15 @@ fn plan(
             _ => ctx.natural(lists)?,
         };
         let files = filter.apply(ctx.top, &lists.set_aside, &source)?;
-        let files = ctx.only_files(lists, files)?;
+        let mut files = ctx.only_files(lists, files)?;
         if files.is_empty() && !command.always_run {
             return Ok(Plan::Skip("no matching files".to_owned()));
+        }
+        if chooses_like_rasp(&command.run) {
+            without_left_out(ctx.top, &mut files)?;
+            if files.is_empty() && !command.always_run {
+                return Ok(Plan::Skip("rasp leaves these files out".to_owned()));
+            }
         }
         let names = files
             .iter()
