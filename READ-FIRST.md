@@ -18,3 +18,11 @@ Take in after a repair, each with a test, otherwise leave out:
 Leave out: 472e98e7e and 4632c0816 (you have your own versions), 14a99fe9e, 84c0484ea, every other commit of these branches.
 
 The list closes at 17:00. What is not clean with its test at 17:30 stays out. Before each push: clippy with -D warnings over all targets, and push the state as soon as it builds. A full CI run of 09070229a is going since 16:20.
+
+Added at 16:36, thank you for taking the list in. What is still coming, and from where:
+- Point 8 is repaired on the new base: c298f88c9 (wip-settings-with-all-reviews), with the lang of Vue. Bring it over. It must be proven by a test that the script of point 8 is found; otherwise the whole commit about the scripts of components stays out.
+- The right answers session ended without repairing its points. wip-group-three-scripts (scripts) and wip-group-three-migrations (migrations) get them one by one from now on, one commit each: fetch them before every push. Nothing more from wip-right-answers-in-0-1-11.
+- 25d610f7d (wip-no-lost-words-web) corrects tests/fmt_biome_style_comments.rs, a test only.
+- Clippy of the last full run: tests/pipeline_far_edges.rs:130, `["a"; 50_000]` lies on the stack; use "a.".repeat(49_999) and one more "a", or a vec.
+- Order for 17:30: a fix of the linter that changes behaviour or loses a comment and is not clean by then is switched off in 0.1.11 (the finding stays, the fix is not offered), with one sentence in the docs. That is better than a repair in a hurry.
+- Freeze at 17:30: push the state then as all-repairs-of-0-1-11, without the notes, every fixup joined with its commit, with a green clippy and the tests of the changed areas. The coordinator starts the full run on it.
