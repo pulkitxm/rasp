@@ -188,7 +188,7 @@ impl Files {
         for (path, _) in self.changed.iter().filter(|(_, text)| text.is_none()) {
             found(path)
                 .map_or_else(
-                    || std::fs::remove_file(path),
+                    || crate::write::Seen::at(path).remove(path),
                     |found| crate::write::remove(path, &found),
                 )
                 .with_context(|| format!("cannot remove {}", self.shown(path)))?;
@@ -662,5 +662,23 @@ mod tests {
         assert_eq!(text("b.toml").unwrap(), "old\n");
         assert_eq!(text("c.toml").unwrap(), "old\n");
         assert_eq!(text("new.toml"), None);
+    }
+
+    #[test]
+    fn removes_nothing_while_a_stop_puts_files_back() {
+        let folder = tempfile::tempdir().unwrap();
+        let old = folder.path().join("old.toml");
+        std::fs::write(&old, "old\n").unwrap();
+        let blocked = rasp_write::wait_and_block();
+        let mut files = Files::new(folder.path());
+        drop(files.changed.insert(old.clone(), None));
+        std::thread::scope(|scope| {
+            let saving = scope.spawn(move || files.save().is_ok());
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            assert!(old.exists());
+            drop(blocked);
+            assert!(saving.join().unwrap());
+            assert!(!old.exists());
+        });
     }
 }
