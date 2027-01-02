@@ -116,3 +116,34 @@ fn a_file_name_between_quotes_starts_no_program() {
         assert!(!has_run, "{run}: {said}");
     }
 }
+
+#[test]
+fn a_hook_names_no_file_to_rasp_that_rasp_leaves_out() {
+    let hook = |name: &str, run: &str| {
+        format!("[[hooks.pre-commit.commands]]\nname = \"{name}\"\nrun = \"{run}\"\n")
+    };
+    let config = [
+        "[files]\nexclude = [\"out/**\"]\n".to_owned(),
+        hook("own", "echo {staged_files}"),
+        hook("fmt", "rasp fmt {staged_files}"),
+        hook("lint", "rasp lint {staged_files}"),
+    ]
+    .concat();
+    let broken = "const a = ( ;\n";
+    let project = with(&[
+        ("rasp.toml", &config),
+        (".raspignore", "/gen/\n"),
+        ("gen/a.js", broken),
+        ("out/a.js", broken),
+        ("ui/vendor/a.js", broken),
+    ]);
+    git(&project.root, &["add", "gen", "out", "ui"]);
+    let (code, said) = project.rasp(&["hooks", "run", "pre-commit"]);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(said.contains("gen/a.js out/a.js ui/vendor/a.js"), "{said}");
+    assert!(said.contains("rasp leaves these files out"), "{said}");
+    write(&project.root.join("a.js"), broken);
+    git(&project.root, &["add", "a.js"]);
+    let (code, said) = project.rasp(&["hooks", "run", "pre-commit"]);
+    assert_eq!(code, Some(1), "{said}");
+}
