@@ -17,7 +17,7 @@ rasp deadcode
 
 - Exit `0`: nothing unused, or only warnings.
 - Exit `1`: something is unused.
-- Exit `2`: a file, manifest or config could not be read, so the report is not complete and `--fix` removes nothing. Repair that first.
+- Exit `2`: a file, manifest or config could not be read, so `--fix` removes nothing. Repair that first.
 
 JavaScript settings are in `[deadcode]` in `rasp.toml`. `rasp config migrate` moves knip's there. Python and Rust settings are in their manifests. `--lang js`, `--lang python` or `--lang rust` picks one language, `-W web` one package of a monorepo.
 
@@ -29,7 +29,7 @@ A static report cannot see everything. Search for the name first:
 rasp grep -n -F parsePrice
 ```
 
-It is in use when a framework loads it by its path or name, a config, a script, a template or a workflow names it, it is imported with a computed path, or it is the public API of a published package.
+It is in use when a framework loads it by its path or name, a config, script, template or workflow names it, its import path is computed, or it is the public API of a published package.
 
 Many findings at once, such as every type test or all exports of `src/index.ts`, have one cause: a missing entry file. `package.json` often names built files that are not there yet. Add the sources to `entry` under `[deadcode]` in `rasp.toml`, not to an ignore list. For Python, start with `rasp deadcode --lang python --min-confidence 80`.
 
@@ -39,7 +39,7 @@ Many findings at once, such as every type test or all exports of `src/index.ts`,
 rasp deadcode --fix
 ```
 
-This takes unused dependencies out of the manifest and `export` off what nothing imports. It deletes no file: `--allow-remove-files` does, so ask first. `--fix-type exports,types` limits it. Then delete by hand what is now dead, update the lockfile with the package manager, and run the build and the tests. Run `rasp deadcode` again, because one removal can uncover the next.
+This takes unused dependencies out of the manifest and `export` off what nothing imports. It keeps Rust dependencies marked as a guess until `cargo fetch`. It deletes no file: `--allow-remove-files` does, so ask first. `--fix-type exports,types` limits it. Then delete by hand what is now dead, update the lockfile, run the build and the tests, and run `rasp deadcode` again: one removal can uncover the next.
 
 ## 4. Keep it clean
 
@@ -52,7 +52,7 @@ cache = false
 tasks = ["check", "fmt", "lint", "deadcode"]
 ```
 
-When there is too much for now, `rasp deadcode --max-issues 40` with today's number fails only when it grows. Never raise it.
+`rasp deadcode --max-issues 40` with today's number fails only when it grows. Never raise it.
 
 ## Do not hide findings
 

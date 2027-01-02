@@ -1317,6 +1317,7 @@ pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Vec<F
             name: item.name,
             message: item.message,
             confidence: Some(item.confidence),
+            is_guess: false,
         })
         .collect();
     if options.deps {

@@ -125,6 +125,8 @@ fn fixing_several_named_folders_changes_each_of_them() {
         ("api/src/main.rs", RUST),
         ("web/Cargo.toml", &cargo("two")),
         ("web/src/main.rs", RUST),
+        ("api/vendor/one/Cargo.toml", "[package]\nname = \"one\"\n"),
+        ("web/vendor/two/Cargo.toml", "[package]\nname = \"two\"\n"),
     ]);
     let output = deadcode(dir.path(), &["--fix", "api", "web"]);
     assert_eq!(output.status.code(), Some(0));
