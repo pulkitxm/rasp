@@ -668,3 +668,22 @@ fn a_style_with_character_references_makes_no_error() {
     assert_eq!(run.code, Some(0), "{}", run.both());
     assert!(run.stdout.contains("is not checked"), "{}", run.both());
 }
+
+#[test]
+fn an_ending_in_capitals_is_the_same_ending() {
+    let config = rules(&[
+        "html-button-type",
+        "css-unknown-unit",
+        "json-empty-object-keys",
+    ]);
+    let page = "<style>a { width: 1pixels; }</style>\n<button>Tea</button>\n";
+    let dir = project(&[
+        ("rasp.toml", &config),
+        ("INDEX.HTML", page),
+        ("old.Htm", page),
+        ("LOG.JSONL", "{}\n{}\n"),
+    ]);
+    let run = compact(dir.path(), &[]);
+    assert_eq!(run.stdout.matches("error [").count(), 4, "{}", run.both());
+    assert!(!run.stdout.contains("LOG.JSONL"), "{}", run.both());
+}
