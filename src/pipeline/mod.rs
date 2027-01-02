@@ -488,13 +488,15 @@ fn kinds_beside(step: Step, files: &[String]) -> Option<Vec<around::Kind>> {
 }
 
 fn kinds_outside(node: &Node, loaded: &Loaded, files: &[String]) -> Vec<around::Kind> {
-    if step_of(node) != Some(Step::Lint) || node.spec.inputs.is_some() {
-        return Vec::new();
-    }
-    let (kinds, inner) = around::kinds_beside(files).map_or_else(
-        || (around::kinds_read_together(files), &loaded.root),
-        |kinds| (kinds, &node.dir),
-    );
+    let (kinds, inner) = match step_of(node).filter(|_| node.spec.inputs.is_none()) {
+        Some(Step::Lint) => around::kinds_beside(files).map_or_else(
+            || (around::kinds_read_together(files), &loaded.root),
+            |kinds| (kinds, &node.dir),
+        ),
+        Some(Step::Fmt) => (around::settings_of_formatters(files), &node.dir),
+        Some(Step::Schema) => (vec![around::SCHEMAS], &loaded.root),
+        _ => return Vec::new(),
+    };
     if loaded.around.starts_at(inner) {
         return Vec::new();
     }
