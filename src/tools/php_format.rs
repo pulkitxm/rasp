@@ -29,7 +29,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::php::{CONFIG_NAMES, MAGO, OLDEST_PHP, project_version};
-use super::php_meaning::{Meaning, Reordered, with_unix_lines};
+use super::php_meaning::{Likeness, Meaning, Reordered, likeness, with_unix_lines};
 use super::tool_key::{Above, Key};
 use crate::child::Stopped;
 use crate::fmt::discover::ConfigError;
@@ -766,15 +766,23 @@ fn format_here(path: &Path, text: &str, given: &Given) -> Result<String> {
     if formatted == text.as_bytes() {
         return Ok(text.to_owned());
     }
-    let reordered = Reordered::by(&style);
-    let before = Meaning::of(&file, program, lexer, reordered);
-    drop(arena);
     let output = File::ephemeral(file.name.clone(), Cow::Owned(formatted));
+    let likeness = likeness(&file, &output, lexer);
+    if likeness == Likeness::Same {
+        return Ok(String::from_utf8(output.contents.into_owned())?);
+    }
+    let reordered = Reordered::by(&style);
+    let before =
+        (likeness == Likeness::Unclear).then(|| Meaning::of(&file, program, lexer, reordered));
+    drop(arena);
     let arena = LocalArena::new();
     let written = parse(&arena, &output, short_tags);
     if let Some(error) = written.errors.first() {
         bail!("mago would break this file, so it is left as it is: {error}");
     }
+    let Some(before) = before else {
+        return Ok(String::from_utf8(output.contents.into_owned())?);
+    };
     let after = Meaning::of(&output, written, lexer, reordered);
     if before.code != after.code {
         let unix = File::ephemeral(
