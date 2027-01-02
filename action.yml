@@ -358,7 +358,7 @@ runs:
         elif [ -z "${RASP_STRICT+set}" ]; then
           export RASP_STRICT=true
         fi
-        read -r -a extra <<< "$RASP_ARGS"
+        read -r -a extra <<< "${RASP_ARGS//$'\n'/ }"
         rasp run "$RASP_PIPELINE" ${extra[@]+"${extra[@]}"}
 
     - name: Prepare the rasp cache for saving
@@ -434,7 +434,7 @@ runs:
         RASP_DOCTOR_ARGS: ${{ inputs.doctor-args }}
       run: |
         set -euo pipefail
-        read -r -a extra <<< "$RASP_DOCTOR_ARGS"
+        read -r -a extra <<< "${RASP_DOCTOR_ARGS//$'\n'/ }"
         rasp doctor --post github ${extra[@]+"${extra[@]}"}
 
     - name: Locate the rasp audit cache
