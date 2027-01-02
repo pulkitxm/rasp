@@ -19,8 +19,7 @@ pub(crate) const PACKAGES: [(&str, &[&str]); 14] = [
     ("vue", &["vue"]),
 ];
 
-pub(crate) const OPTIONS_LIKE_BIOME: [(&str, &str); 12] = [
-    ("no-inner-declarations", "options = [\"both\"]"),
+pub(crate) const OPTIONS_LIKE_BIOME: [(&str, &str); 10] = [
     ("no-return-assign", "options = [\"always\"]"),
     ("no-sequences", "allowInParentheses = false"),
     ("eqeqeq", "options = [\"always\", { null = \"ignore\" }]"),
@@ -31,10 +30,6 @@ pub(crate) const OPTIONS_LIKE_BIOME: [(&str, &str); 12] = [
         "disallowTypeAnnotations = false",
     ),
     ("one-var", "options = [\"never\"]"),
-    (
-        "no-use-before-define",
-        "allowNamedExports = true\nclasses = false\nenums = false\nfunctions = false\ntypedefs = false\nvariables = false",
-    ),
     (
         "unicorn/no-useless-undefined",
         "checkArguments = false\ncheckArrowFunctionBody = false",

@@ -329,7 +329,7 @@ const EXAMPLES_PER_PAGE: &[(&str, usize)] = &[
     ("site/src/data/guides/hook.ts", 1),
     ("site/src/data/guides/hooks.ts", 1),
     ("site/src/data/guides/i18n.ts", 1),
-    ("site/src/data/guides/lint.ts", 3),
+    ("site/src/data/guides/lint.ts", 4),
     ("site/src/data/guides/loc.ts", 1),
     ("site/src/data/guides/run.ts", 1),
     ("site/src/data/guides/schema.ts", 2),

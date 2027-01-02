@@ -76,3 +76,17 @@ correctness/useImportExtensions
 correctness/useJsonImportAttributes
 suspicious/noDeprecatedImports
 suspicious/noUndeclaredEnvVars
+suspicious/noRedeclare
+complexity/noBannedTypes
+complexity/noUselessUndefinedInitialization
+correctness/noInvalidBuiltinInstantiation
+suspicious/noGlobalIsNan
+suspicious/noGlobalIsFinite
+complexity/noUselessFragments
+suspicious/noConfusingVoidType
+suspicious/noEmptyInterface
+a11y/noAutofocus
+correctness/noInnerDeclarations
+correctness/noInvalidUseBeforeDeclaration
+style/useTemplate
+security/noScriptUrl

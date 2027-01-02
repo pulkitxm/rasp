@@ -533,9 +533,8 @@ impl Plan {
                 .all(|level| *level == Severity::Off)
     }
 
-    fn read_for_secrets_alone(&self, rel: &str) -> Option<&'static str> {
-        let is_whole = self.measures_every_file() || self.rule_filter == [SECRETS];
-        name_skip(rel).filter(|_| !is_whole)
+    fn reads_all_of_a_shipped_file(&self) -> bool {
+        self.measures_every_file() || self.rule_filter == [SECRETS]
     }
 
     fn measures_every_file(&self) -> bool {
@@ -2269,10 +2268,12 @@ pub(crate) fn check_scopes(
             let home = &scope.group.home;
             let slot = relative(request.root, path);
             let own = (!scope.at_root).then(|| home.rel(path));
+            let rel = own.as_deref().unwrap_or(&slot);
+            let by_name = name_skip(rel);
             let result = cached_check(
                 &scope.results,
                 (path, state),
-                (&slot, own.as_deref().unwrap_or(&slot)),
+                (&slot, rel, by_name),
                 &scope.plan,
                 request.fix,
             );
@@ -2282,8 +2283,9 @@ pub(crate) fn check_scopes(
             }
             match result {
                 Checked::File(file) => {
-                    let rel = own.as_deref().unwrap_or(&slot);
-                    if let Some(reason) = scope.plan.read_for_secrets_alone(rel) {
+                    if let Some(reason) = by_name
+                        && !scope.plan.reads_all_of_a_shipped_file()
+                    {
                         skip(&slot, reason);
                     }
                     settle(scope, file)
@@ -2394,11 +2396,10 @@ enum Checked {
 fn cached_check(
     results: &ResultCache,
     (path, state): (&Path, std::io::Result<FileState>),
-    (slot, rel): (&str, &str),
+    (slot, rel, skipped): (&str, &str, Option<&'static str>),
     plan: &Plan,
     fix: bool,
 ) -> Checked {
-    let skipped = name_skip(rel);
     let is_shipped =
         skipped.is_some() && is_shipped(rel) && plan.for_file(rel).level(SECRETS) != Severity::Off;
     if let Some(reason) = skipped.filter(|_| !plan.measures_every_file() && !is_shipped) {
