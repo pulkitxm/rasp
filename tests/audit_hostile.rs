@@ -151,6 +151,16 @@ fn a_page_that_cannot_be_opened_says_why() {
 }
 
 #[test]
+fn a_time_limit_of_months_does_not_end_at_once() {
+    let (message, _) = audited(
+        "new Promise((done) => setTimeout(() => done(failed('NO_FCP')), 50))",
+        "",
+        &["--timeout", "9999999"],
+    );
+    assert!(message.contains("it did not paint anything"), "{message}");
+}
+
+#[test]
 fn a_page_that_loads_itself_again_and_again_is_stopped_at_once() {
     let (message, measured) = audited(
         "Array.from({ length: 21 }, () => moves('http://a.test/again')), never",

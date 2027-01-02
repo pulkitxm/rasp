@@ -136,6 +136,7 @@ const ANSWER_MS = 3000;
 const SILENT_MS = 60000;
 const CLOSE_MS = 3000;
 const MOST_LOADS = 20;
+const LONGEST_TIMER_MS = 2 ** 31 - 1;
 const UNREACHED = [
   "NO_FCP",
   "FAILED_DOCUMENT_REQUEST",
@@ -408,7 +409,7 @@ const audit = async (browser, { url, desktop, headers, origins, within }) => {
     const late = new Promise((resolve, reject) => {
       limit = setTimeout(
         () => stuck(documents, within, loaded).then(resolve, reject),
-        within * 1000,
+        Math.min(within * 1000, LONGEST_TIMER_MS),
       );
     });
     const silent = new Promise((resolve) => {
