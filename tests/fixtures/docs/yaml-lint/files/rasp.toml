@@ -1,0 +1,4 @@
+[lint.yaml.rules]
+brackets = "error"
+commas = "error"
+truthy = { level = "warn", check_keys = false }

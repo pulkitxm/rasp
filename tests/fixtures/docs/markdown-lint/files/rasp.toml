@@ -1,0 +1,6 @@
+[lint.markdown]
+default = "error"
+
+[lint.markdown.rules]
+MD041 = "off"
+MD033 = { level = "warn", allowed_elements = ["kbd"] }

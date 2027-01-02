@@ -1,0 +1,255 @@
+---
+import Docs from "../../layouts/Docs.astro";
+import { blocks, slug, type Section } from "../../data/markup";
+import config from "../../../../tests/fixtures/docs/yaml-lint/files/rasp.toml?raw";
+import shop from "../../../../tests/fixtures/docs/yaml-lint/files/shop.yml?raw";
+import found from "../../../../tests/fixtures/docs/yaml-lint/output.txt?raw";
+import oldConfig from "../../../../tests/fixtures/docs/yaml-migrate/files/.yamllint?raw";
+import migrated from "../../../../tests/fixtures/docs/yaml-migrate/output.txt?raw";
+
+const sections: Section[] = [
+  {
+    title: "Turn the rules on",
+    blocks: [
+      'A file that is not valid YAML and a key that a mapping sets twice are errors without any config. Every other rule takes a level, `"error"` or `"warn"`, or a table with its level and options:',
+      { code: config.trimEnd(), lang: "toml", title: "rasp.toml" },
+      "With this file:",
+      { code: shop.trimEnd(), lang: "yaml", title: "shop.yml" },
+      "`rasp lint` names each place:",
+      { code: found.trimEnd() },
+      "To let warnings fail the run, set `deny_warnings = true` under `[lint]`. `rasp fmt` repairs most layout findings; it writes `{ a: 1 }` with spaces, so set `max_spaces_inside = 1` for `braces` when you use both.",
+    ],
+  },
+  {
+    title: "Rules for the content",
+    blocks: [
+      "A strict project turns these on:",
+      {
+        code: '[lint.yaml]\nexclude = ["fixtures/**"]\n\n[lint.yaml.rules]\nno-anchors = "error"\nno-aliases = "error"\none-document = "error"\nunknown-tags = { allow = ["!Ref"] }\nunknown-directives = "error"',
+        lang: "toml",
+      },
+      {
+        table: {
+          head: ["Rule", "Default", "What it reports"],
+          rows: [
+            [
+              "`yaml/syntax`",
+              "error",
+              "A file that is not valid YAML, an alias without an anchor before it and a tag handle that no `%TAG` directive declares",
+            ],
+            [
+              "`yaml/duplicate-keys`",
+              "error",
+              'A key that its mapping already has. `a`, `"a"` and `!!str a` are the same key; `1` and `"1"` are not, but `1` and `0x1` are. Several merge keys (`<<`) are fine unless `merge_keys = true`',
+            ],
+            ["`yaml/no-anchors`", "off", "Every anchor, such as `&base`"],
+            ["`yaml/no-aliases`", "off", "Every alias, such as `*base`"],
+            [
+              "`yaml/one-document`",
+              "off",
+              "A file with more than one document, or with none",
+            ],
+            [
+              "`yaml/unknown-tags`",
+              "off",
+              "A tag that is not one of the types of YAML, or one whose value does not fit it, such as `!!int shop`. `allow` lists tags of your own",
+            ],
+            [
+              "`yaml/unknown-directives`",
+              "off",
+              "A directive other than `%TAG`, `%YAML 1.1` and `%YAML 1.2`, or extra words after one",
+            ],
+          ],
+        },
+      },
+    ],
+  },
+  {
+    title: "Rules for layout and values",
+    blocks: [
+      "All of them are off at the start:",
+      {
+        code: '[lint.yaml.rules]\nindentation = { spaces = 2, indent_sequences = "consistent" }\nbraces = { max_spaces_inside = 1 }\ntrailing-spaces = "error"\ntruthy = { level = "warn", check_keys = false }',
+        lang: "toml",
+      },
+      {
+        table: {
+          head: ["Rule", "What it reports", "Options and their defaults"],
+          rows: [
+            [
+              "`yaml/braces`",
+              "Spaces inside `{ }`, or the braces themselves",
+              '`forbid = false` (`true` or `"non-empty"`), `min_spaces_inside = 0`, `max_spaces_inside = 0`, and `min_spaces_inside_empty` and `max_spaces_inside_empty` for `{}`',
+            ],
+            [
+              "`yaml/brackets`",
+              "The same for `[ ]`",
+              "the options of `braces`",
+            ],
+            [
+              "`yaml/colons`",
+              "Too many spaces around `:` and after `?`",
+              "`max_spaces_before = 0`, `max_spaces_after = 1`",
+            ],
+            [
+              "`yaml/commas`",
+              "Too many or too few spaces around `,`",
+              "`max_spaces_before = 0`, `min_spaces_after = 1`, `max_spaces_after = 1`",
+            ],
+            [
+              "`yaml/comments`",
+              "A comment without a space after `#`, or too close to the value before it",
+              "`require_starting_space = true`, `ignore_shebangs = true`, `min_spaces_from_content = 2`",
+            ],
+            [
+              "`yaml/comments-indentation`",
+              "A comment that is not indented like the line it belongs to",
+              "none",
+            ],
+            [
+              "`yaml/document-end`",
+              "A document without `...`, or with `present = false` one that has it",
+              "`present = true`",
+            ],
+            [
+              "`yaml/document-start`",
+              "A document without `---`, or with `present = false` one that has it",
+              "`present = true`",
+            ],
+            [
+              "`yaml/duplicate-anchors`",
+              "An anchor that its document already has",
+              "none",
+            ],
+            [
+              "`yaml/empty-lines`",
+              "Too many empty lines in a row",
+              "`max = 2`, `max_start = 0`, `max_end = 0`",
+            ],
+            [
+              "`yaml/empty-values`",
+              "A key or a list item without a value",
+              "`forbid_in_block_mappings = true`, `forbid_in_flow_mappings = true`, `forbid_in_block_sequences = true`",
+            ],
+            [
+              "`yaml/float-values`",
+              "Ways to write a number with a fraction, each only when its option is on",
+              "`require_numeral_before_decimal`, `forbid_scientific_notation`, `forbid_nan`, `forbid_inf`, all `false`",
+            ],
+            [
+              "`yaml/hyphens`",
+              "Too many spaces after the `-` of a list item",
+              "`max_spaces_after = 1`",
+            ],
+            [
+              "`yaml/indentation`",
+              "A line that is indented by another number of spaces than its place asks for",
+              '`spaces = "consistent"` (or a number), `indent_sequences = true` (`false`, `"whatever"` or `"consistent"`)',
+            ],
+            [
+              "`yaml/key-ordering`",
+              "A key that belongs before the key above it, in the order of the characters",
+              "none",
+            ],
+            [
+              "`yaml/line-length`",
+              "A line that is too long",
+              "`max = 80`, `allow_non_breakable_words = true`, `allow_non_breakable_inline_mappings = false`",
+            ],
+            [
+              "`yaml/new-line-at-end-of-file`",
+              "A file that does not end with a line break",
+              "none",
+            ],
+            [
+              "`yaml/new-lines`",
+              "Line ends of another kind",
+              '`type = "unix"` (`"dos"` or `"platform"`)',
+            ],
+            [
+              "`yaml/octal-values`",
+              "A number that a program may read as octal, such as `010` or `0o10`",
+              "`forbid_implicit_octal = true`, `forbid_explicit_octal = true`",
+            ],
+            [
+              "`yaml/trailing-spaces`",
+              "Spaces or tabs at the end of a line",
+              "none",
+            ],
+            [
+              "`yaml/truthy`",
+              "A word that YAML 1.1 reads as true or false, such as `yes`, `off` or `True`",
+              '`allowed_values = ["true", "false"]`, `check_keys = true`',
+            ],
+            ["`yaml/unused-anchors`", "An anchor that no alias uses", "none"],
+          ],
+        },
+      },
+    ],
+  },
+  {
+    title: "Move from yamllint",
+    blocks: [
+      "`rasp config migrate` moves the settings into `rasp.toml`. Take this config:",
+      { code: oldConfig.trimEnd(), lang: "yaml", title: ".yamllint" },
+      "The first command only shows what would change, the second one writes it:",
+      { code: migrated.trimEnd() },
+      "rasp does not have the rule `quoted-strings`, the options `check-multi-line-strings` and `ignored-keys`, and an `ignore` of one rule. The output names each of them, and the old file stays until nothing in it is lost. Comments such as `# yamllint disable-line rule:colons` keep working.",
+    ],
+  },
+  {
+    title: "What is different",
+    blocks: [
+      "The places are those that yamllint names, with a few differences on purpose:",
+      {
+        list: [
+          'rasp compares keys by their value: `1` and `"1"` are two keys, `true` and `True` are one.',
+          "A flow list or a quoted text whose later lines have less indentation than YAML asks for is not valid YAML.",
+          "A comment without a space before it is not valid YAML either.",
+          "`check_keys = false` of `truthy` also leaves keys with an anchor alone.",
+        ],
+      },
+    ],
+  },
+  {
+    title: "Files that are not checked",
+    blocks: [
+      "A template is not plain YAML until a program fills it in, so rasp does not guess: a Helm template with `{{ }}`, and a file whose Jinja, Go or ERB marks stand outside of its texts, is counted as skipped with the reason `template, not plain YAML`. Lock files such as `pnpm-lock.yaml` are left alone.",
+      "`exclude` under `[lint.yaml]` leaves files out of these rules alone. In a GitHub workflow rasp names a duplicate key once, as `actionlint/syntax-check`.",
+    ],
+  },
+];
+---
+
+<Docs
+  title="YAML rules"
+  description="Check YAML with the rules built into rasp lint: duplicate keys from the start, strict and layout rules when you want them, and the move from .yamllint."
+>
+  <h1>YAML rules</h1>
+  <p class="lead">
+    <code>rasp lint</code> reads each <code>.yml</code> and <code>.yaml</code>{" "}
+    file as YAML 1.2, without another program. Two rules run from the start, 27
+    more when you turn them on.
+  </p>
+  {sections.map((section) => (
+    <>
+      <h2 id={slug(section.title)}>{section.title}</h2>
+      <Fragment set:html={blocks(section.blocks)} />
+    </>
+  ))}
+  <h2 id="related">Related</h2>
+  <ul>
+    <li>
+      <a href="/docs/commands/lint/">rasp lint</a>: choosing files, output and
+      exit codes.
+    </li>
+    <li>
+      <a href="/docs/commands/fmt/">rasp fmt</a>: the formatter for YAML and
+      every other language.
+    </li>
+    <li>
+      <a href="/docs/commands/config/">rasp config</a>: everything that{" "}
+      <code>rasp config migrate</code> reads.
+    </li>
+  </ul>
+</Docs>
