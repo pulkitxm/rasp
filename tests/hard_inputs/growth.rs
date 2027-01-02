@@ -372,3 +372,27 @@ fn the_packages_of_uv_are_read_in_proportion_to_their_number() {
         "{STEP} times the packages may take {STEP} times the instructions, not more: {small}, {first} more, then {second} more"
     );
 }
+
+#[test]
+#[ignore = "needs valgrind and an optimised rasp in RASP_LINEAR_TIME"]
+fn the_fix_of_a_copied_rule_does_not_print_the_whole_file() {
+    const FINDINGS: usize = 1800;
+    const MOST_FOR_A_FINDING: u64 = 3_000_000;
+    let rasp = optimised_binary();
+    let config = "[rules]\ncss-useless-escape-in-string = \"error\"\n\n[lint.javascript]\nplugins = []\n\n[lint.javascript.rules]\n\"biome/use-literal-keys\" = \"error\"\n";
+    let script: fn(usize) -> String = |index| format!("a[\"b{index}\"] = {index};\n");
+    let style: fn(usize) -> String = |index| format!(".a{index} {{ content: \"\\p{index}\"; }}\n");
+    for (command, file, line) in [("lint", "a.js", script), ("check", "a.css", style)] {
+        let text = (0..FINDINGS).map(line).collect::<String>();
+        let files = [
+            ("rasp.toml".to_owned(), config.to_owned()),
+            (file.to_owned(), text),
+        ];
+        let count = instructions(&rasp, &files, &[command]);
+        println!("{file}: {count} instructions for {FINDINGS} findings");
+        assert!(
+            count <= MOST_FOR_A_FINDING * FINDINGS as u64,
+            "{FINDINGS} findings in {file} took {count} instructions"
+        );
+    }
+}
