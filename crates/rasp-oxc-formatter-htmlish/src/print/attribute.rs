@@ -484,24 +484,42 @@ fn parse_srcset<'a>(input: &'a str, allocator: &'a Allocator) -> Option<Vec<Cand
             let (value, unit_str) = d.split_at(d.len() - unit.len_utf8());
             let parsed = match unit {
                 'w' | 'h' if value.bytes().all(|b| b.is_ascii_digit()) => {
-                    value.parse::<f64>().ok().filter(|&v| v > 0.0)
+                    value.parse::<f64>().ok().filter(|&v| v > 0.0 && v < 1e21)
                 }
                 // A zero density is kept (DIVERGENCES.md#srcset-zero-density)
                 'x' if is_floating_point(value) => value.parse::<f64>().ok().filter(|&v| v >= 0.0),
                 _ => None,
             }?;
+            let number = allocator.alloc_str(zmij_ecma::Buffer::new().format(parsed));
+            if significant_digits(value)? != significant_digits(number)? {
+                return None;
+            }
             // One descriptor per candidate and one kind per list:
             // a second is an error to Prettier or a mix it rejects.
             if descriptor.is_some() || kind.is_some_and(|kind| kind != unit) {
                 return None;
             }
             kind = Some(unit);
-            descriptor =
-                Some((allocator.alloc_str(zmij_ecma::Buffer::new().format(parsed)), unit_str));
+            descriptor = Some((number, unit_str));
         }
         candidates.push(Candidate { url, descriptor });
     }
     (!candidates.is_empty()).then_some(candidates)
+}
+
+fn significant_digits(number: &str) -> Option<(String, i64)> {
+    let number = number.trim_start_matches('-');
+    let (mantissa, exponent) = number.split_once(['e', 'E']).unwrap_or((number, "0"));
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let digits = format!("{whole}{fraction}");
+    let significant = digits.trim_matches('0');
+    if significant.is_empty() {
+        return Some((String::new(), 0));
+    }
+    let zeros = digits.len() - digits.trim_end_matches('0').len();
+    let exponent = i64::from(exponent.parse::<i32>().ok()?);
+    let moved = i64::try_from(zeros).ok()? - i64::try_from(fraction.len()).ok()?;
+    Some((significant.to_owned(), exponent + moved))
 }
 
 /// `/^-?(?:[0-9]+|[0-9]*\.[0-9]+)(?:[eE][+-]?[0-9]+)?$/`
