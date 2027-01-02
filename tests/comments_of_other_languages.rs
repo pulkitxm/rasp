@@ -114,6 +114,13 @@ fn lua_shows_its_comments() {
 }
 
 #[test]
+fn a_mark_in_a_literal_starts_no_comment() {
+    let lua = "local a = [====[ -- b ]====]\n--[====[ c\n'd\n]====]\nlocal e = '--f' -- g\n";
+    assert_eq!(found_in("", "a.lua", lua), ["2", "5"]);
+    assert_eq!(found_in("", "a.nim", "# a\nlet b = '#'\n"), ["1"]);
+}
+
+#[test]
 fn other_languages_show_their_comments() {
     for (name, text, expected) in [
         (
