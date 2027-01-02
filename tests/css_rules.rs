@@ -492,3 +492,14 @@ fn nested_lists_of_selectors_do_not_end_the_run() {
         assert!(run.stdout.contains("other.css:1:"), "{}", run.both());
     }
 }
+
+#[test]
+fn css_that_cannot_be_read_has_the_level_of_the_strictest_rule() {
+    let config =
+        "preset = \"none\"\n\n[rules]\ncss-baseline = \"warn\"\ncss-unknown-unit = \"error\"\n";
+    let text = "a { width: 1pixels; }\n}\n";
+    let dir = project(&[("rasp.toml", config), ("a.css", text)]);
+    let run = compact(dir.path(), &[]);
+    assert_eq!(run.code, Some(1), "{}", run.both());
+    assert!(run.stdout.contains("a.css:2:1: error"), "{}", run.both());
+}

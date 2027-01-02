@@ -2673,12 +2673,13 @@ impl FilePlan<'_> {
         ctx: &FileCtx<'_>,
         out: &mut Vec<Hit>,
     ) {
-        let wanted: Vec<_> = language
+        let mut wanted: Vec<_> = language
             .rules
             .iter()
             .filter(|(id, _)| self.level(id) != Severity::Off)
             .copied()
             .collect();
+        wanted.sort_by_key(|(id, _)| std::cmp::Reverse(self.level(id)));
         let found = (language.check)(ctx, &wanted, &self.options);
         out.extend(found.into_iter().map(|(id, outcome, finding)| {
             let level = match outcome {
