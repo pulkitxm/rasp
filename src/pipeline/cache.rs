@@ -418,7 +418,7 @@ fn tracked_but_ignored(dir: &Path) -> Vec<String> {
         .collect()
 }
 
-fn fixed_start(pattern: &str) -> &str {
+pub(super) fn fixed_start(pattern: &str) -> &str {
     let glob = pattern
         .find(['*', '?', '[', '{', '\\'])
         .unwrap_or(pattern.len());

@@ -388,7 +388,7 @@ pub(crate) struct Affected {
     pub(crate) packages: BTreeSet<usize>,
     pub(crate) files: Vec<PathBuf>,
     pub(crate) unreadable: Vec<PathBuf>,
-    pub(crate) changed: usize,
+    pub(crate) changed: Vec<PathBuf>,
 }
 
 pub(crate) fn seen_from(root: &Path, file: &Path) -> String {
@@ -444,7 +444,7 @@ pub(crate) fn affected(workspace: &Workspace, base: &str) -> Result<Affected> {
         packages,
         files,
         unreadable,
-        changed: changed.len(),
+        changed: changed.into_iter().collect(),
     })
 }
 
@@ -571,7 +571,7 @@ pub(crate) fn run(args: &WorkspacesArgs) -> Result<ExitCode> {
                     serde_json::json!({
                         "base": args.affected,
                         "all": affected.all,
-                        "changed_files": affected.changed,
+                        "changed_files": affected.changed.len(),
                         "changed": names(&affected.direct),
                         "packages": names(&affected.packages),
                     }),
@@ -639,7 +639,7 @@ pub(crate) fn run(args: &WorkspacesArgs) -> Result<ExitCode> {
         Some(a) => writeln!(
             out,
             "{count} affected by {} since {}",
-            crate::style::plural(a.changed, "changed file"),
+            crate::style::plural(a.changed.len(), "changed file"),
             args.affected.as_deref().unwrap_or("HEAD")
         )?,
         None => {}

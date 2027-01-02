@@ -115,7 +115,8 @@ jobs:
   </ul>
   <p>
     In a monorepo, a change inside a package runs the tasks of that package and
-    of those that declare a dependency on it. The whole pipeline runs when that
+    of those that declare a dependency on it, and the tasks whose{" "}
+    <code>inputs</code> name the changed file. The whole pipeline runs when that
     is not enough to go by:
   </p>
   <ul>

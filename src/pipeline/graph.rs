@@ -8,6 +8,7 @@ use anyhow::{Context as _, Result, bail};
 use globset::{Glob, GlobMatcher};
 
 use super::config::{self, Pipeline, Step, Task, Workspaces};
+use super::touched;
 use crate::config::Config;
 use crate::workspaces::{self, Upstream, Workspace};
 
@@ -291,6 +292,44 @@ impl Builder<'_> {
         Ok(picked)
     }
 
+    fn select(
+        &mut self,
+        requested: &[String],
+        packages: &mut BTreeSet<String>,
+        changed: &[PathBuf],
+    ) -> Result<()> {
+        let mut asked = BTreeSet::new();
+        for name in requested {
+            asked.extend(self.expand(name, true)?);
+        }
+        let nodes = std::mem::take(&mut self.nodes);
+        self.index.clear();
+        let mut touched: Vec<bool> = Vec::with_capacity(nodes.len());
+        for node in &nodes {
+            let is_in_a_touched_package = node
+                .package
+                .as_ref()
+                .is_some_and(|package| packages.contains(package));
+            let needs_a_touched_task = || {
+                let mut deps = node.deps.iter();
+                deps.any(|dep| touched.get(*dep).copied().unwrap_or(false))
+            };
+            let is_touched = is_in_a_touched_package
+                || needs_a_touched_task()
+                || touched::names_one_of(node, changed)?;
+            touched.push(is_touched);
+        }
+        let mut selected = BTreeSet::new();
+        for (index, (node, is_touched)) in nodes.into_iter().zip(touched).enumerate() {
+            if is_touched && asked.contains(&index) {
+                packages.extend(node.package);
+                _ = selected.insert(node.id);
+            }
+        }
+        self.selected = Some(selected);
+        Ok(())
+    }
+
     fn package_dir(&mut self, package: &str) -> Result<PathBuf> {
         let workspace = self.workspace()?;
         workspace
@@ -413,7 +452,10 @@ impl Builder<'_> {
             let selected = self.selected.clone().filter(|_| top_level);
             packages
                 .iter()
-                .filter(|(name, _)| selected.as_ref().is_none_or(|all| all.contains(name)))
+                .filter(|(package, _)| {
+                    let id = format!("{name}#{package}");
+                    selected.as_ref().is_none_or(|all| all.contains(&id))
+                })
                 .map(|package| self.instance(name, Some(package.clone())))
                 .collect()
         } else {
@@ -637,19 +679,21 @@ pub(crate) fn build(options: &Options<'_>) -> Result<Graph> {
         if needs_workspace {
             let workspace = builder.workspace()?;
             let found = workspaces::affected(workspace, base)?;
-            let packages: BTreeSet<String> = found
+            let mut packages: BTreeSet<String> = found
                 .packages
                 .iter()
                 .filter_map(|i| workspace.packages.get(*i))
                 .map(|p| p.name.clone())
                 .collect();
+            if !found.all {
+                builder.select(&requested, &mut packages, &found.changed)?;
+            }
             affected = Some(AffectedScope {
                 base: base.to_owned(),
                 flag: "--affected",
                 all: found.all,
-                packages: packages.clone(),
+                packages,
             });
-            builder.selected = Some(packages);
         } else {
             affected = Some(AffectedScope {
                 base: base.to_owned(),

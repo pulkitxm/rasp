@@ -321,6 +321,12 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     <code>fmt</code> and <code>spell</code> steps receive{" "}
     <code>--affected</code> too.
   </p>
+  <p>
+    A task also runs when a file changed, or is gone, that its{" "}
+    <code>inputs</code> name outside the package, as{" "}
+    <code>["**", "../other/**"]</code> does, and when a task it depends on reads
+    such a file. <code>rasp ci --push</code> goes by the same rule.
+  </p>
   <pre><code>{affected}</code></pre>
   <p>
     A change to a workspace-wide file at the root, such as{" "}
