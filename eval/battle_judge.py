@@ -53,7 +53,7 @@ SORTED = {
     "go": {"import_spec"},
     "rust": {"use_declaration", "mod_item", "extern_crate_declaration"},
     "java": {"import_declaration", "modifiers"},
-    "kotlin": {"import_header", "import"},
+    "kotlin": {"import_header", "import", "modifiers"},
     "swift": {"import_declaration", "modifiers"},
     "cpp": {"using_declaration"},
 }
@@ -196,7 +196,7 @@ def sql_words(text):
 
 def written(kind, word):
     if kind == "kotlin":
-        return re.sub(r"\$\{(\w+)\}", r"$\1", word)
+        return re.sub(r",(?=\s*\))", "", re.sub(r"\$\{(\w+)\}", r"$\1", word))
     if kind == "swift" and re.match(r"\d", word):
         return word.replace("_", "")
     if kind == "swift" and word in ("public", "private", "fileprivate", "internal"):
@@ -296,6 +296,8 @@ def with_grammar(kind, text):
             not in known
         }
     joined = re.sub(r"\s+", "", "\x01".join(words))
+    if kind == "kotlin":
+        joined = re.sub(r"(?:\x01|^):\x01Unit(?=\x01|$)", "", joined)
     if kind in ("c", "cpp", "java"):
         joined = joined.replace("\x01", "").replace("\\", "")
         joined = re.sub(r'"@?"', "", joined)
