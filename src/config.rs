@@ -795,6 +795,13 @@ impl Home {
                 .is_match(path.strip_prefix(&self.base).unwrap_or(path))
     }
 
+    pub(crate) fn is_left_out_of_spelling(&self, path: &Path) -> bool {
+        let list = &self.config.spell.exclude;
+        !list.is_empty()
+            && globset(list)
+                .is_ok_and(|globs| globs.is_match(path.strip_prefix(&self.base).unwrap_or(path)))
+    }
+
     pub(crate) fn excluding_file(&self, path: &Path) -> Option<&Path> {
         let excludes = |layer: &&Layer| {
             let list = layer

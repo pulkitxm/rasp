@@ -452,6 +452,7 @@ impl Place {
         if kind != Kind::Lint {
             return by_git
                 || project.excludes(file)
+                || kind == Kind::Spell && project.home(file).is_left_out_of_spelling(file)
                 || crate::engine::is_left_out(base, file, |builder| {
                     _ = builder
                         .standard_filters(false)

@@ -880,6 +880,31 @@ fn from_project_runs(dir: &Path, name: &str) -> Vec<(String, u64, u64, String, u
 }
 
 #[test]
+fn a_file_left_out_of_spelling_shows_what_a_run_on_the_project_finds() {
+    let text = "import os\nx = 'a teh word'\n";
+    let dir = project(&[
+        ("rasp.toml", "[spell]\nexclude = [\"old/\", \"b.py\"]\n"),
+        ("old/a.py", text),
+        ("b.py", text),
+        ("c.py", text),
+        (
+            "nested/rasp.toml",
+            "root = true\n[spell]\nexclude = [\"d.py\"]\n",
+        ),
+        ("nested/d.py", text),
+    ]);
+    let mut client = Client::start(dir.path(), &modern());
+    for name in ["old/a.py", "b.py", "c.py", "nested/d.py"] {
+        let path = dir.path().join(name);
+        client.open(&path, text);
+        let found = from_server(&client.published(&path, 1));
+        assert_eq!(found, from_project_runs(dir.path(), name), "{name}");
+        let is_spelled = rules_of(&found).contains(&"typos");
+        assert_eq!(is_spelled, name == "c.py", "{name}: {found:?}");
+    }
+}
+
+#[test]
 fn a_python_file_left_out_by_a_table_is_not_formatted() {
     let text = "x = {  'a':1 }\n";
     let dir = project(&[
