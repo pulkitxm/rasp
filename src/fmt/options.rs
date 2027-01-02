@@ -310,13 +310,32 @@ pub(crate) const PRETTIER_KEYS: &[&str] = &[
     "parser",
 ];
 
+const BUILT_IN_PLUGINS: [&str; 2] = ["prettier-plugin-astro", "prettier-plugin-svelte"];
+
+pub(crate) fn unread_plugins(plugins: &Value) -> Vec<&str> {
+    let is_built_in = |name: &str| {
+        name.split(['/', '\\'])
+            .any(|part| BUILT_IN_PLUGINS.contains(&part))
+    };
+    let Some(plugins) = plugins.as_array() else {
+        return vec!["plugins"];
+    };
+    plugins
+        .iter()
+        .map(|plugin| plugin.as_str().unwrap_or("a plugin that is no name"))
+        .filter(|name| !is_built_in(name))
+        .collect()
+}
+
 impl Options {
     pub(crate) fn from_json(map: &serde_json::Map<String, Value>, notes: &mut Vec<String>) -> Self {
         let mut known = serde_json::Map::new();
         for (key, value) in map {
             if PRETTIER_KEYS.contains(&key.as_str()) {
                 drop(known.insert(key.clone(), value.clone()));
-            } else if !IGNORED_KEYS.contains(&key.as_str()) {
+            } else if !IGNORED_KEYS.contains(&key.as_str())
+                && !(key == "plugins" && unread_plugins(value).is_empty())
+            {
                 notes.push(format!("option `{key}` is not supported and was ignored"));
             }
         }
