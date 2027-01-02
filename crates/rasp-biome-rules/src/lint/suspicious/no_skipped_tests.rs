@@ -1,5 +1,5 @@
 use biome_analyze::{
-    Ast, FixKind, Rule, RuleDiagnostic, RuleDomain, RuleSource, context::RuleContext,
+    FixKind, Rule, RuleDiagnostic, RuleDomain, RuleSource, context::RuleContext,
     declare_lint_rule,
 };
 use biome_console::markup;
@@ -9,7 +9,11 @@ use biome_js_syntax::{AnyJsExpression, JsCallExpression};
 use biome_rowan::{AstSeparatedList, BatchMutationExt, TextRange};
 use biome_rule_options::no_skipped_tests::NoSkippedTestsOptions;
 
-use crate::JsRuleAction;
+use crate::{
+    JsRuleAction,
+    frameworks::unit_tests::{calls_an_own_function, can_be_called},
+    services::semantic::Semantic,
+};
 
 declare_lint_rule! {
     /// Disallow disabled tests.
@@ -69,7 +73,7 @@ declare_lint_rule! {
 const FUNCTION_NAMES: [&str; 6] = ["skip", "fixme", "xdescribe", "xit", "xtest", "xsuite"];
 
 impl Rule for NoSkippedTests {
-    type Query = Ast<JsCallExpression>;
+    type Query = Semantic<JsCallExpression>;
     type State = SkipState;
     type Signals = Option<Self::State>;
     type Options = NoSkippedTestsOptions;
@@ -81,6 +85,7 @@ impl Rule for NoSkippedTests {
         // Path 1: Standard test call with skip/fixme/x-prefix (static member expressions)
         if node.is_test_call_expression().ok()?
             && callee.contains_a_test_pattern()
+            && !calls_an_own_function(&callee, ctx.model())
             && let Some(function_name) = callee.get_callee_member_name()
         {
             let name_text = function_name.text_trimmed();
@@ -127,32 +132,21 @@ impl Rule for NoSkippedTests {
         let mut mutation = ctx.root().begin();
 
         if let Some(function_name) = callee.get_callee_member_name() {
-            let replaced_function;
-            match function_name.text_trimmed() {
-                "skip" | "fixme" => {
-                    find_and_remove_skip_member(
-                        &callee,
-                        function_name.text_trimmed(),
-                        &mut mutation,
-                    )?;
+            let replacement = match function_name.text_trimmed() {
+                "skip" | "fixme" => None,
+                "xdescribe" => Some("describe"),
+                "xit" => Some("it"),
+                "xtest" => Some("test"),
+                "xsuite" => Some("suite"),
+                _ => return None,
+            };
+            if let Some(replacement) = replacement {
+                if !can_be_called(replacement, &function_name, ctx.model()) {
+                    return None;
                 }
-                "xdescribe" => {
-                    replaced_function = make::ident("describe");
-                    mutation.replace_token(function_name, replaced_function);
-                }
-                "xit" => {
-                    replaced_function = make::ident("it");
-                    mutation.replace_token(function_name, replaced_function);
-                }
-                "xtest" => {
-                    replaced_function = make::ident("test");
-                    mutation.replace_token(function_name, replaced_function);
-                }
-                "xsuite" => {
-                    replaced_function = make::ident("suite");
-                    mutation.replace_token(function_name, replaced_function);
-                }
-                _ => {}
+                mutation.replace_token(function_name, make::ident(replacement));
+            } else {
+                find_and_remove_skip_member(&callee, function_name.text_trimmed(), &mut mutation)?;
             }
         } else {
             // Computed member expression (bracket notation) or other Path 2 patterns

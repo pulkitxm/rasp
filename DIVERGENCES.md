@@ -918,6 +918,10 @@ The rules `biome/...` are those of Biome 2.6.4. In the cases below Biome reports
 
 A fix that would delete a comment is left out as well, for every one of these rules.
 
+## JavaScript: a function of your own called `fit` is no test
+
+`noFocusedTests` and `noSkippedTests` of Biome 2.6.4 go by the name alone. They report `fit()` after `const fit = () => resize()`, and the suggested fix calls `it()`, which does not exist there. `biome/no-focused-tests` and `biome/no-skipped-tests` leave a function alone that the file defines itself. An imported `fit` or `xtest` is reported, but gets a fix only where the file has `it` or `test` too.
+
 ## TypeScript: an import gets the extension of the file that it leads to
 
 `./helpers.core.js` leads to `helpers.core.ts`. For this import `useImportExtensions` of Biome 2.6.4 suggests `./helpers.core.js.ts`, a file that does not exist. `biome/use-import-extensions` suggests `./helpers.core.ts`. It offers no fix when the new path would lead to another file than the old one.

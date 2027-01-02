@@ -1,11 +1,16 @@
-use crate::JsRuleAction;
+use crate::{
+    JsRuleAction,
+    frameworks::unit_tests::{calls_an_own_function, can_be_called},
+    services::semantic::Semantic,
+};
 use biome_analyze::{
-    Ast, FixKind, Rule, RuleDiagnostic, RuleDomain, RuleSource, context::RuleContext,
+    FixKind, Rule, RuleDiagnostic, RuleDomain, RuleSource, context::RuleContext,
     declare_lint_rule,
 };
 use biome_console::markup;
 use biome_diagnostics::Severity;
 use biome_js_factory::make;
+use biome_js_semantic::SemanticModel;
 use biome_js_syntax::{AnyJsExpression, JsCallExpression, JsLanguage, TextRange};
 use biome_rowan::{AstNode, BatchMutation, BatchMutationExt, NodeOrToken, TokenText};
 use biome_rule_options::no_focused_tests::NoFocusedTestsOptions;
@@ -66,7 +71,7 @@ const FIT_KEYWORD: &str = "fit";
 const CALLEE_NAMES: [&str; 4] = ["describe", "it", "test", "suite"];
 
 impl Rule for NoFocusedTests {
-    type Query = Ast<JsCallExpression>;
+    type Query = Semantic<JsCallExpression>;
     type State = FunctionNameAndRange;
     type Signals = Option<Self::State>;
     type Options = NoFocusedTestsOptions;
@@ -84,6 +89,10 @@ impl Rule for NoFocusedTests {
 
         // Quick check for other patterns - early exit if not a focused test
         if !callee.contains_focused_test().ok()? && !callee.contains_only_each_pattern().ok()? {
+            return None;
+        }
+
+        if calls_an_own_function(&callee, ctx.model()) {
             return None;
         }
 
@@ -137,7 +146,7 @@ impl Rule for NoFocusedTests {
         // 3. Check for only.each patterns
         // 4. Check for static .only patterns
         fix_computed_only_member(&callee, &mut mutation)
-            .or_else(|| fix_function_name_pattern(&callee, &mut mutation))
+            .or_else(|| fix_function_name_pattern(&callee, ctx.model(), &mut mutation))
             .or_else(|| fix_only_each_pattern(&callee, &mut mutation))
             .or_else(|| fix_static_only_member(&callee, &mut mutation))
             .map(|_| {
@@ -282,6 +291,7 @@ fn fix_only_each_pattern(
 /// Apply fix for function name patterns (fdescribe, fit, ftest)
 fn fix_function_name_pattern(
     callee: &AnyJsExpression,
+    model: &SemanticModel,
     mutation: &mut BatchMutation<JsLanguage>,
 ) -> Option<()> {
     // Skip if not a focused test
@@ -297,29 +307,18 @@ fn fix_function_name_pattern(
         return None;
     }
 
-    match name {
-        FDESCRIBE_KEYWORD => {
-            // Replace fdescribe with describe
-            mutation.replace_token(function_name, make::ident("describe"));
-            Some(())
-        }
-        FIT_KEYWORD => {
-            // Replace fit with it
-            mutation.replace_token(function_name, make::ident("it"));
-            Some(())
-        }
-        "ftest" => {
-            // Replace ftest with test
-            mutation.replace_token(function_name, make::ident("test"));
-            Some(())
-        }
-        "fsuite" => {
-            // Replace fsuite with suite
-            mutation.replace_token(function_name, make::ident("suite"));
-            Some(())
-        }
-        _ => None,
+    let replacement = match name {
+        FDESCRIBE_KEYWORD => "describe",
+        FIT_KEYWORD => "it",
+        "ftest" => "test",
+        "fsuite" => "suite",
+        _ => return None,
+    };
+    if !can_be_called(replacement, &function_name, model) {
+        return None;
     }
+    mutation.replace_token(function_name, make::ident(replacement));
+    Some(())
 }
 
 /// Apply fix for direct .only static member

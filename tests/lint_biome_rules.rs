@@ -878,6 +878,45 @@ fn no_suggestion_swaps_code_for_code_that_does_something_else() {
 }
 
 #[test]
+fn a_function_with_the_name_of_a_test_is_no_test() {
+    let repo = Repo::new("noFocusedTests", "");
+    let config = repo.read("rasp.toml");
+    repo.write(
+        "rasp.toml",
+        &format!("{config}\"biome/no-skipped-tests\" = \"error\"\n"),
+    );
+    let own = "const fit = () => size();\nfit(\"box\", () => {});\nfunction xit() {}\nxit(\"box\", () => {});\n";
+    repo.write("own.js", own);
+    let imported = "import { fit, xtest } from \"@jest/globals\";\nfit(\"a\", () => {});\nxtest(\"b\", () => {});\n";
+    repo.write("imported.js", imported);
+    repo.write(
+        "both.js",
+        "import { fit, it } from \"@jest/globals\";\nfit(\"a\", () => {});\nit(\"b\", () => {});\n",
+    );
+    repo.write(
+        "global.js",
+        "fit(\"a\", () => {});\nxdescribe(\"b\", () => {});\nit.skip(\"c\", () => {});\n",
+    );
+    let found = repo.found();
+    let places = ["own.js", "imported.js", "both.js", "global.js"].map(|file| {
+        let places = found.get(file).map(Vec::as_slice).unwrap_or_default();
+        places.join(" ")
+    });
+    assert_eq!(places, ["", "2:1 3:1", "2:1", "1:1 2:1 3:4"]);
+    drop(repo.lint(&["--fix", "--fix-suggestions"]));
+    assert_eq!(repo.read("own.js"), own);
+    assert_eq!(repo.read("imported.js"), imported);
+    assert_eq!(
+        repo.read("both.js"),
+        "import { fit, it } from \"@jest/globals\";\nit(\"a\", () => {});\nit(\"b\", () => {});\n"
+    );
+    assert_eq!(
+        repo.read("global.js"),
+        "it(\"a\", () => {});\ndescribe(\"b\", () => {});\nit(\"c\", () => {});\n"
+    );
+}
+
+#[test]
 fn an_added_extension_leads_to_the_file_that_the_import_meant() {
     let repo = Repo::new("useImportExtensions", "");
     for name in [
