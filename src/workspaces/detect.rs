@@ -997,6 +997,7 @@ fn nx(root: &Path, found: &mut Found) -> Result<()> {
         .hidden(true)
         .filter_entry(|entry| entry.file_name() != "node_modules" && entry.file_name() != "dist");
     let mut any = false;
+    let mut implicit = Vec::new();
     for entry in crate::skipped::every(&walker)? {
         if entry.file_name() != "project.json" {
             continue;
@@ -1012,64 +1013,137 @@ fn nx(root: &Path, found: &mut Found) -> Result<()> {
             .get("name")
             .and_then(Json::as_str)
             .map_or_else(|| last_segment(&path), str::to_owned);
-        let deps = strings(project.get("implicitDependencies"));
         any = true;
+        implicit.extend(Implicit::of(&project, found.members.len()));
         found.members.push(Member {
             path,
             name,
             kind: Kind::Nx,
-            deps,
+            deps: Vec::new(),
         });
     }
     if any {
         _ = found.kinds.insert(Kind::Nx);
     }
-    let projects: Vec<(String, String)> = found
-        .members
-        .iter()
-        .filter(|member| member.kind.is_js())
-        .map(|member| (member.name.clone(), member.path.clone()))
-        .collect();
-    for member in &mut found.members {
-        if !member.kind.is_js() {
-            continue;
-        }
-        let wanted = if member.kind == Kind::Nx {
-            std::mem::take(&mut member.deps)
-        } else {
+    for (at, member) in found.members.iter().enumerate() {
+        if member.kind.is_js() && member.kind != Kind::Nx {
             let manifest = json(&root.join(&member.path).join("package.json"))?;
             let own = manifest.as_ref().and_then(|manifest| manifest.get("nx"));
-            strings(own.and_then(|own| own.get("implicitDependencies")))
-        };
-        member.deps.extend(implicit_needs(wanted, &projects)?);
+            implicit.extend(own.and_then(|own| Implicit::of(own, at)));
+        }
+    }
+    let needs = implicit
+        .iter()
+        .map(|given| given.needs(&implicit, &found.members))
+        .collect::<Result<Vec<_>>>()?;
+    for (given, needs) in implicit.iter().zip(needs) {
+        if let Some(member) = found.members.get_mut(given.member) {
+            member.deps.extend(needs);
+        }
     }
     Ok(())
 }
 
-fn implicit_needs(mut wanted: Vec<String>, projects: &[(String, String)]) -> Result<Vec<String>> {
-    if !wanted.iter().any(|name| name.contains('*')) {
-        wanted.retain(|name| !name.starts_with('!'));
-        return Ok(wanted);
+#[derive(Debug)]
+struct Implicit {
+    member: usize,
+    wanted: Vec<String>,
+    tags: Vec<String>,
+}
+
+impl Implicit {
+    fn of(project: &Json, member: usize) -> Option<Self> {
+        let wanted = strings(project.get("implicitDependencies"));
+        let tags = strings(project.get("tags"));
+        (!wanted.is_empty() || !tags.is_empty()).then_some(Self {
+            member,
+            wanted,
+            tags,
+        })
     }
-    let is_exact = |name: &&String| !name.contains('*') && !name.starts_with('!');
-    let mut needs: Vec<String> = wanted.iter().filter(is_exact).cloned().collect();
-    for name in &mut wanted {
-        if name == "*" {
-            "**".clone_into(name);
+
+    fn needs(&self, all: &[Self], members: &[Member]) -> Result<Vec<String>> {
+        let mut needed = BTreeSet::new();
+        let mut unknown = Vec::new();
+        for wanted in self.wanted.iter().filter(|name| !name.starts_with('!')) {
+            let found = nx_projects(wanted, all, members)?;
+            if found.is_empty() {
+                unknown.push(wanted.clone());
+            }
+            needed.extend(found);
         }
+        for wanted in self.wanted.iter().filter_map(|name| name.strip_prefix('!')) {
+            for folder in nx_projects(wanted, all, members)? {
+                _ = needed.remove(folder);
+            }
+        }
+        let needed = members
+            .iter()
+            .filter(|member| member.kind.is_js() && needed.contains(member.path.as_str()))
+            .map(|member| member.name.clone());
+        Ok(unknown.into_iter().chain(needed).collect())
     }
-    let (include, exclude) = matcher(&wanted)?;
-    let is_in = |set: &GlobSet, name: &str, path: &str| set.is_match(name) || set.is_match(path);
-    let left_out: BTreeSet<&String> = projects
-        .iter()
-        .filter(|(name, path)| is_in(&exclude, name, path))
-        .map(|(_, path)| path)
-        .collect();
-    let found = projects
-        .iter()
-        .filter(|(name, path)| is_in(&include, name, path) && !left_out.contains(path));
-    needs.extend(found.map(|(name, _)| name.clone()));
-    Ok(needs)
+}
+
+fn nx_projects<'a>(
+    wanted: &str,
+    implicit: &[Implicit],
+    members: &'a [Member],
+) -> Result<BTreeSet<&'a str>> {
+    let projects = || members.iter().filter(|member| member.kind.is_js());
+    let fitting = |fits: &dyn Fn(&Member) -> bool| -> BTreeSet<&'a str> {
+        projects()
+            .filter(|member| fits(member))
+            .map(|member| member.path.as_str())
+            .collect()
+    };
+    let exact = fitting(&|member| member.name == wanted);
+    if !exact.is_empty() {
+        return Ok(exact);
+    }
+    let (kind, value) = wanted.split_once(':').unwrap_or(("", wanted));
+    if value == "*" {
+        return Ok(fitting(&|_| true));
+    }
+    let glob = GlobBuilder::new(value)
+        .literal_separator(true)
+        .build()
+        .with_context(|| format!("bad project pattern `{wanted}` in `implicitDependencies`"))?
+        .compile_matcher();
+    let is_glob = value.contains(['*', '|', '{', '}', '(', ')', '[']);
+    let is_part = |letter: Option<char>| {
+        letter.is_some_and(|letter| letter.is_ascii_alphanumeric() || matches!(letter, '@' | '-'))
+    };
+    let value = value.to_lowercase();
+    let is_named = |member: &Member| {
+        let name = member.name.to_lowercase();
+        glob.is_match(&member.name)
+            || !is_glob
+                && name.match_indices(&value).any(|(at, _)| {
+                    let (before, rest) = name.split_at(at);
+                    !is_part(before.chars().next_back())
+                        && !is_part(rest.chars().nth(value.chars().count()))
+                })
+    };
+    let is_in_folder = |member: &Member| glob.is_match(&member.path);
+    Ok(match kind {
+        "tag" => implicit
+            .iter()
+            .filter(|project| project.tags.iter().any(|tag| glob.is_match(tag)))
+            .filter_map(|project| members.get(project.member))
+            .map(|member| member.path.as_str())
+            .collect(),
+        "directory" => fitting(&is_in_folder),
+        "name" => fitting(&is_named),
+        _ => {
+            let named = fitting(&is_named);
+            if named.is_empty() {
+                fitting(&is_in_folder)
+            } else {
+                named
+            }
+        }
+    })
 }
 
 pub(crate) fn declares(dir: &Path) -> bool {

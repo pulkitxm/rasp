@@ -120,7 +120,7 @@ const guide: CommandGuide = {
             ],
           ],
         },
-        "Nx projects get their dependencies from `implicitDependencies` in project.json. Dependencies Nx infers from imports are not read.",
+        "Nx projects get their dependencies from `implicitDependencies` in project.json or under `nx` in package.json. Dependencies Nx infers from imports are not read.",
       ],
     },
   ],

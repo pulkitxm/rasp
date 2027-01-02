@@ -462,3 +462,49 @@ fn what_an_nx_project_names_without_importing_it_is_a_dependency() {
     );
     assert_eq!(dependencies(&found, "apps/shop"), ["@shop/ui", "engine"]);
 }
+
+#[test]
+fn a_project_is_named_in_every_way_that_nx_knows() {
+    let needs = |wanted: &str| format!(r#"{{"implicitDependencies": [{wanted}]}}"#);
+    let by_part = needs(r#""ui""#);
+    let by_folder = needs(r#""libs/ui""#);
+    let by_list = needs(r#""{web,data}", "!web""#);
+    let by_tag = needs(r#""tag:scope:x""#);
+    let by_kind = needs(r#""name:data", "directory:libs/u*""#);
+    let two = r#"{"name": "two", "implicitDependencies": ["libs/*", "core", "!data"]}"#;
+    let rest = needs(r#""apps/t*", "!two""#);
+    let dir = repo(&[
+        ("nx.json", "{}"),
+        ("package.json", r#"{"workspaces": ["libs/*", "apps/*"]}"#),
+        ("libs/ui/package.json", r#"{"name": "@shop/ui"}"#),
+        ("libs/ui-kit/package.json", r#"{"name": "@shop/ui-kit"}"#),
+        (
+            "libs/data/package.json",
+            r#"{"name": "data", "nx": {"tags": ["scope:x"]}}"#,
+        ),
+        ("apps/web/project.json", r#"{"name": "web", "tags": ["y"]}"#),
+        ("apps/part/project.json", &by_part),
+        ("apps/folder/project.json", &by_folder),
+        ("apps/list/project.json", &by_list),
+        ("apps/tag/project.json", &by_tag),
+        ("apps/kind/project.json", &by_kind),
+        ("apps/two/package.json", r#"{"name": "@shop/two"}"#),
+        ("apps/two/project.json", two),
+        ("apps/rest/project.json", &rest),
+        ("Cargo.toml", "[workspace]\nmembers = [\"crates/*\"]\n"),
+        ("crates/core/Cargo.toml", &crate_at("core", "")),
+        ("crates/core/src/lib.rs", ""),
+    ]);
+    let found = graph(dir.path(), &[]);
+    for (path, wanted) in [
+        ("apps/part", &["@shop/ui"][..]),
+        ("apps/folder", &["@shop/ui"]),
+        ("apps/list", &["data"]),
+        ("apps/tag", &["data"]),
+        ("apps/kind", &["@shop/ui", "@shop/ui-kit", "data"]),
+        ("apps/two", &["@shop/ui", "@shop/ui-kit", "core"]),
+        ("apps/rest", &["tag"]),
+    ] {
+        assert_eq!(dependencies(&found, path), wanted, "{path}");
+    }
+}
