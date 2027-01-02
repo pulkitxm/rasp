@@ -650,6 +650,39 @@ fn a_task_runs_again_when_a_variable_that_its_files_read_changes() {
 }
 
 #[test]
+fn a_task_runs_again_when_a_variable_that_a_compiler_reads_changes() {
+    let dir = repo();
+    let root = dir.path();
+    write(root, "src/Tea.java", "class Tea {}\n");
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.types]\nrun = \"true javac src/Tea.java\"\ncache = true\n",
+    );
+    let args = ["run", "types"];
+    for name in [
+        "CLASSPATH",
+        "GRADLE_USER_HOME",
+        "JAVA_OPTS",
+        "JDK_JAVAC_OPTIONS",
+        "MAVEN_ARGS",
+        "MYPYPATH",
+        "ORG_GRADLE_PROJECT_tea",
+        "PYRIGHT_PYTHON_FORCE_VERSION",
+        "SDKROOT",
+        "_JAVA_OPTIONS",
+    ] {
+        for value in ["green", "black"] {
+            let env = [(name, value)];
+            let said = run_env(root, &args, &env);
+            assert!(!is_cached(&said, "types"), "{name}: {said}");
+            let said = run_env(root, &args, &env);
+            assert!(is_cached(&said, "types"), "{name}: {said}");
+        }
+    }
+}
+
+#[test]
 fn a_dependent_task_runs_again_when_a_variable_changes_what_it_needs() {
     let dir = repo();
     write(dir.path(), "build.sh", "echo \"$TEA_HOUSE\" > out.txt\n");
