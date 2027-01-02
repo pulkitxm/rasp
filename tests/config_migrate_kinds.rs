@@ -136,3 +136,24 @@ fn an_override_of_prettier_that_does_nothing_is_named() {
         "{out}"
     );
 }
+
+#[test]
+fn an_oxfmt_config_is_named_and_a_prettier_config_beside_it_changes_nothing() {
+    let repo = Repo::new(&[
+        (".oxfmtrc.json", "{ \"semi\": false }\n"),
+        (".prettierrc", "{ \"singleQuote\": true }\n"),
+        ("biome.json", "{ \"linter\": { \"enabled\": false } }\n"),
+        ("a.ts", "export const a = 1\n"),
+    ]);
+    let out = repo.migrate();
+    for said in [
+        "not imported the whole file: [fmt] has no style with the defaults of oxfmt",
+        "not imported .prettierrc: `rasp fmt` follows .oxfmtrc.json and never read it here",
+    ] {
+        assert!(out.contains(said), "{said} is missing:\n{out}");
+    }
+    for kept in [".oxfmtrc.json", ".prettierrc", "biome.json"] {
+        assert!(repo.exists(kept), "{kept} is gone:\n{out}");
+    }
+    assert!(!repo.exists("rasp.toml"), "{out}");
+}

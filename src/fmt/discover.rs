@@ -67,7 +67,7 @@ pub(crate) const PRETTIER_FILES: &[&str] = &[
     ".prettierrc.toml",
 ];
 
-const OXFMT_FILES: &[&str] = &[
+pub(crate) const OXFMT_FILES: &[&str] = &[
     ".oxfmtrc.json",
     ".oxfmtrc.jsonc",
     "oxfmt.config.ts",
