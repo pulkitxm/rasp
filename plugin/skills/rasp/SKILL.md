@@ -25,7 +25,7 @@ Findings end with a rule id. It says which command found it:
 
 - `ruff/F401` or a bare `F401`: `rasp lint`. Explain it with `rasp lint --explain F401`.
 - `oxlint/eslint/no-debugger` and other ids with a slash: `rasp lint`. The message says what to change.
-- An id with no slash, such as `debug-leftovers`: `rasp check`. Explain it with `rasp explain debug-leftovers`.
+- `custom/...` and ids with no slash, such as `debug-leftovers`: `rasp check`. Explain them with `rasp explain debug-leftovers`.
 - `rasp spell --changed` lists misspelled words.
 
 Fix the code by hand. Never turn a rule off, exclude a file or loosen a limit to get a green result. Only for a deliberate exception, silence that one line and rule, and tell the user:
@@ -43,7 +43,7 @@ rasp check --changed
 ```
 
 - Exit `0`: no errors. Warnings, such as a `debugger` you forgot, do not fail: read them, and fix those in lines you wrote.
-- Exit `1`: errors, or files to format. Fix them and run it again.
+- Exit `1`: errors, or files to format. Fix them and run again.
 - Exit `2`: something was not checked, such as a file that does not parse. This is not a pass: repair the reason, or tell the user.
 - A `Skipped` or `warning` line names files that were not checked and why. When it names a command, such as `go mod download`, run it and lint again.
 

@@ -324,12 +324,12 @@ fn add_the_checks(root: &Path) {
 fn commands_in_the_setup_skill_add_rasp_to_a_project() {
     let look = [
         step("rasp --version", 0, "rasp "),
-        step("rasp check", 0, "no problems"),
-        step("rasp lint", 0, "no problems"),
-        step("rasp fmt --check", 1, "1 file needs formatting"),
-        step("rasp fmt", 0, "formatted src/app.js"),
+        step("rasp check -q", 0, "no problems"),
+        step("rasp lint -q", 0, "no problems"),
+        step("rasp fmt -l", 1, "src/app.js"),
         step("rasp lint --fix", 0, "no problems"),
         step("rasp check --fix", 0, "no problems"),
+        step("rasp fmt", 0, "formatted src/app.js"),
         step("rasp init --local-ci", 0, "pre-push runs: rasp ci --push"),
     ];
     let keep = [
