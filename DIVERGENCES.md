@@ -858,7 +858,7 @@ The npm package of oxlint 1.98.0 runs the ESLint plugins that `jsPlugins` names.
 
 ## JavaScript: options of a whole run in the config of a folder
 
-oxlint 1.98.0 accepts `typeAware`, `typeCheck`, `denyWarnings`, `maxWarnings`, `reportUnusedDisableDirectives` and `respectEslintDisableDirectives` only in the config of the folder it starts in. Started above `web/.oxlintrc.json`, a config with one of them, it checks no file at all and ends with an error. rasp also runs from the top of a repository that has no oxlint config there. It then leaves these options out, names them in a warning and checks the files with the rest of the config. When a config lies above, they stay an error. Test: `tests/oxlint_incomplete.rs`.
+oxlint 1.98.0 accepts `typeAware`, `typeCheck`, `denyWarnings`, `maxWarnings`, `reportUnusedDisableDirectives` and `respectEslintDisableDirectives` only in the config of the folder it starts in. Started above `web/.oxlintrc.json`, a config with one of them, it checks no file at all and ends with an error. rasp also runs from the top of a repository that has no oxlint config there. It then leaves these options out, names them and checks the files with the rest of the config. An option that would have made the run stricter, such as `typeAware: true` or `denyWarnings: true`, leaves the run incomplete, and it ends with exit code 2. When a config lies above, they stay an error. Test: `tests/oxlint_incomplete.rs`.
 
 ## JavaScript: a template of `htm` keeps the case of its attributes
 

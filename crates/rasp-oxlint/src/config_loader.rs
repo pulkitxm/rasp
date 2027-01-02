@@ -13,8 +13,8 @@ use oxc_config::{
 };
 use oxc_diagnostics::OxcDiagnostic;
 use oxc_linter::{
-    Config, ConfigBuilderError, ConfigStoreBuilder, ExternalLinter, ExternalPluginStore,
-    LintFilter, Oxlintrc,
+    AllowWarnDeny, Config, ConfigBuilderError, ConfigStoreBuilder, ExternalLinter,
+    ExternalPluginStore, LintFilter, Oxlintrc,
 };
 use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 
@@ -701,9 +701,9 @@ impl<'a> ConfigLoader<'a> {
     }
 }
 
-static ON_RUN_OPTIONS: OnceLock<fn(&Path, &[&str])> = OnceLock::new();
+static ON_RUN_OPTIONS: OnceLock<fn(&Path, &[&str], bool)> = OnceLock::new();
 
-pub fn on_run_options_of_a_folder(hook: fn(&Path, &[&str])) {
+pub fn on_run_options_of_a_folder(hook: fn(&Path, &[&str], bool)) {
     _ = ON_RUN_OPTIONS.set(hook);
 }
 
@@ -717,27 +717,26 @@ fn tops(configs: &[Oxlintrc]) -> FxHashSet<PathBuf> {
 }
 
 fn leave_out_run_options(config: &mut Oxlintrc) {
-    let options = &mut config.options;
+    let options = std::mem::take(&mut config.options);
+    let unused = options.report_unused_disable_directives;
     let named = [
-        ("typeAware", options.type_aware.take().is_some()),
-        ("typeCheck", options.type_check.take().is_some()),
-        ("denyWarnings", options.deny_warnings.take().is_some()),
-        ("maxWarnings", options.max_warnings.take().is_some()),
-        (
-            "reportUnusedDisableDirectives",
-            options.report_unused_disable_directives.take().is_some(),
-        ),
+        ("typeAware", options.type_aware),
+        ("typeCheck", options.type_check),
+        ("denyWarnings", options.deny_warnings),
+        ("maxWarnings", options.max_warnings.map(|_| true)),
+        ("reportUnusedDisableDirectives", unused.map(|level| level != AllowWarnDeny::Allow)),
         (
             "respectEslintDisableDirectives",
-            options.respect_eslint_disable_directives.take().is_some(),
+            options.respect_eslint_disable_directives.map(|is_on| !is_on),
         ),
     ];
+    let is_stricter = named.iter().any(|(_, is_stricter)| *is_stricter == Some(true));
     let named: Vec<&str> =
-        named.into_iter().filter_map(|(name, is_set)| is_set.then_some(name)).collect();
+        named.into_iter().filter_map(|(name, is_set)| is_set.map(|_| name)).collect();
     if !named.is_empty()
         && let Some(hook) = ON_RUN_OPTIONS.get()
     {
-        hook(&config.path, &named);
+        hook(&config.path, &named, is_stricter);
     }
 }
 

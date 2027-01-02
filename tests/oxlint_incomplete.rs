@@ -267,12 +267,45 @@ fn a_config_with_none_above_it_may_hold_options_of_a_whole_run() {
         ["oxlint/eslint/eqeqeq", "oxlint/eslint/no-var"],
         "{failed:?}"
     );
-    assert!(failed.is_empty(), "{failed:?}");
-    assert_eq!(code, Some(1));
-    let output = lint(&root, &["."]);
-    let said = String::from_utf8_lossy(&output.stderr).into_owned();
-    let told = "clients/.oxlintrc.json: `typeAware`, `denyWarnings` only count in a run that starts in its folder";
-    assert_eq!(said.matches(told).count(), 1, "{said}");
+    assert_eq!(code, Some(2), "{failed:?}");
+    let told = "`typeAware`, `denyWarnings` only count in a run that starts in its folder";
+    assert_eq!(failed.len(), 1, "{failed:?}");
+    assert!(
+        failed[0].contains("clients/.oxlintrc.json") && failed[0].contains(told),
+        "{failed:?}"
+    );
+}
+
+#[test]
+fn a_folder_is_only_complete_when_no_option_it_leaves_out_is_stricter() {
+    for (options, is_complete) in [
+        ("\"typeAware\": true", false),
+        ("\"typeCheck\": true", false),
+        ("\"denyWarnings\": true", false),
+        ("\"maxWarnings\": 3", false),
+        ("\"reportUnusedDisableDirectives\": \"warn\"", false),
+        ("\"respectEslintDisableDirectives\": false", false),
+        ("\"typeAware\": false, \"denyWarnings\": false", true),
+        ("\"reportUnusedDisableDirectives\": \"off\"", true),
+        ("\"respectEslintDisableDirectives\": true", true),
+    ] {
+        let config = format!("{{ \"options\": {{ {options} }} }}\n");
+        let (_dir, root) = project(&[
+            ("clients/.oxlintrc.json", &config),
+            ("clients/index.js", "export const total = 1;\n"),
+        ]);
+        let output = lint(&root, &["."]);
+        let said = String::from_utf8_lossy(&[output.stdout, output.stderr].concat()).into_owned();
+        assert!(
+            said.contains(" in a run that starts in its folder"),
+            "{options}: {said}"
+        );
+        let code = if is_complete { 0 } else { 2 };
+        assert_eq!(output.status.code(), Some(code), "{options}: {said}");
+        assert!(said.contains("Linted 1 file in"), "{options}: {said}");
+        let named = lint(&root, &["clients/index.js"]);
+        assert_eq!(named.status.code(), Some(code), "{options}: {named:?}");
+    }
 }
 
 #[test]

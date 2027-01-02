@@ -413,14 +413,22 @@ fn guard() {
         })
     });
     oxc_linter::refuse_scripts_with(too_deep);
-    on_run_options_of_a_folder(|path, options| {
-        let root = std::env::current_dir().unwrap_or_default();
+    on_run_options_of_a_folder(|path, options, is_stricter| {
         let text = format!(
-            "{}: `{}` only count in a run that starts in its folder",
-            crate::slash::path(path.strip_prefix(root).unwrap_or(path)),
+            "`{}` only {}{}",
             options.join("`, `"),
+            if options.len() == 1 {
+                "counts"
+            } else {
+                "count"
+            },
+            crate::skipped::IN_ITS_FOLDER,
         );
-        crate::skipped::warn(path, &text);
+        if is_stricter {
+            crate::skipped::unchecked(path, &text);
+        } else {
+            crate::skipped::warn(path, &format!("{}: {text}", crate::skipped::shown(path)));
+        }
     });
     oxc_linter::on_template_tags(|path, scripts| {
         let text = format!(

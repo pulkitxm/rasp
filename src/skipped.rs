@@ -788,11 +788,14 @@ pub(crate) fn by_reason(skipped: &[Skipped]) -> String {
         .join(", ")
 }
 
+pub(crate) const IN_ITS_FOLDER: &str = " in a run that starts in its folder";
+
 pub(crate) fn unread_files(root: &Path, besides: &[Skipped]) -> usize {
     let besides: HashSet<&str> = besides.iter().map(|file| file.path.as_str()).collect();
     let mut paths: Vec<PathBuf> = [&UNREAD, &UNCHECKED]
         .into_iter()
         .flat_map(entries)
+        .filter(|(_, reason)| !reason.ends_with(IN_ITS_FOLDER))
         .map(|(path, _)| path)
         .filter(|path| path.is_file())
         .filter(|path| !besides.contains(crate::engine::relative(root, path).as_str()))
