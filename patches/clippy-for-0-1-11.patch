@@ -1,5 +1,5 @@
 diff --git a/src/pipeline/mod.rs b/src/pipeline/mod.rs
-index 9ff9feabc..adcbdafaf 100644
+index e6438c231..d20f5c8f0 100644
 --- a/src/pipeline/mod.rs
 +++ b/src/pipeline/mod.rs
 @@ -1563,6 +1563,19 @@ impl Scheduler<'_> {
@@ -40,7 +40,7 @@ index 9ff9feabc..adcbdafaf 100644
          }
      })?;
 diff --git a/tests/pipeline_far_during.rs b/tests/pipeline_far_during.rs
-index f4dce2e81..d78b39873 100644
+index 315450827..c140e2c8f 100644
 --- a/tests/pipeline_far_during.rs
 +++ b/tests/pipeline_far_during.rs
 @@ -168,11 +168,11 @@ fn with_many_folders(root: &Path, count: usize) {
@@ -57,8 +57,17 @@ index f4dce2e81..d78b39873 100644
      );
  }
  
+@@ -390,7 +390,7 @@ deps = ["gate"]
+         let dir = tempfile::tempdir().unwrap();
+         let root = dir.path();
+         for folder in [".git", "flags"] {
+-            std::fs::create_dir(root.join(folder)).unwrap();
++            std::fs::create_dir_all(root.join(folder)).unwrap();
+         }
+         write(root, "rasp.toml", CONFIG);
+         write(root, "wait.sh", WAIT);
 diff --git a/tests/pipeline_outputs.rs b/tests/pipeline_outputs.rs
-index 1a8c6ab7c..ed11f6487 100644
+index 8e25e6041..18f3b9eb8 100644
 --- a/tests/pipeline_outputs.rs
 +++ b/tests/pipeline_outputs.rs
 @@ -118,7 +118,7 @@ fn a_result_from_the_cache_is_never_written_through_a_link() {
