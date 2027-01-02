@@ -192,6 +192,12 @@ fn a_fix_that_can_change_what_code_does_is_only_a_suggestion() {
             "  }\n    const b = 2;\n    return b;\n}\n",
         ),
         (
+            "useNumberNamespace",
+            "a.js",
+            "export const low = () => -Infinity;\n",
+            "export const low = () => Number.NEGATIVE_INFINITY;\n",
+        ),
+        (
             "useLowercaseTestTitle",
             "a.test.js",
             "test(\"É and é\", () => {});\n",
@@ -579,4 +585,14 @@ fn an_else_stays_when_its_code_cannot_stand_alone() {
         drop(repo.lint(&["--fix", "--fix-suggestions"]));
         assert_eq!(repo.read("a.js"), text);
     }
+}
+
+#[test]
+fn a_number_is_not_renamed_where_the_new_name_would_not_be_read() {
+    let text = "export const low = (a) => { if (a) return-Infinity; };\nexport const read = (Number) => parseInt(Number);\n";
+    let repo = Repo::new("useNumberNamespace", "");
+    repo.write("a.js", text);
+    assert_eq!(repo.found()["a.js"].len(), 2);
+    drop(repo.lint(&["--fix", "--fix-suggestions"]));
+    assert_eq!(repo.read("a.js"), text);
 }
