@@ -966,3 +966,29 @@ fn a_bound_alternative_text_counts() {
         &[("<img src=\"a.png\" data-alt=\"tea\">\n", "1:1")],
     );
 }
+
+#[test]
+fn a_fix_never_changes_what_a_page_does() {
+    let ids = [
+        "html-access-key",
+        "html-aria-hidden-on-focusable",
+        "html-autofocus",
+        "html-distracting-elements",
+        "html-noninteractive-tabindex",
+        "html-positive-tabindex",
+        "html-redundant-roles",
+        "css-important-styles",
+    ];
+    let config = rules(&ids);
+    let page = "<marquee>Tea</marquee>\n<p tabindex=\"0\">Tea</p>\n\
+        <button accesskey=\"s\" autofocus tabindex=\"2\" role=\"button\" aria-hidden=\"true\">Tea</button>\n\
+        <style>\nb { top: 0 !important; }\n</style>\n";
+    let dir = project(&[("rasp.toml", &config), ("a.html", page)]);
+    let run = compact(dir.path(), &["--fix"]);
+    assert_eq!(run.code, Some(1), "{}", run.both());
+    let left = std::fs::read_to_string(dir.path().join("a.html")).unwrap();
+    assert_eq!(left, page);
+    for id in ids {
+        assert!(run.stdout.contains(id), "{id}: {}", run.both());
+    }
+}
