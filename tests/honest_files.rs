@@ -1059,6 +1059,49 @@ fn a_script_whose_name_is_not_utf8_is_linted() {
 
 #[cfg(unix)]
 #[test]
+fn a_config_that_is_a_pipe_ends_the_run_with_its_name() {
+    for (name, args) in [
+        (".editorconfig", ["fmt", "--check"]),
+        (".flake8", ["config", "migrate"]),
+        ("rasp.toml", ["check", "."]),
+        ("_typos.toml", ["spell", "."]),
+        ("pyproject.toml", ["fmt", "--check"]),
+    ] {
+        let project = Project::new(&[("a.py", b"x = 1\n"), ("b.json", b"{}\n")]);
+        let init = Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(project.root())
+            .status();
+        assert!(init.unwrap().success());
+        let pipe = project.root().join(name);
+        nix::unistd::mkfifo(&pipe, nix::sys::stat::Mode::S_IRWXU).unwrap();
+        let child = project
+            .command(&args)
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let (ended, wait) = std::sync::mpsc::channel::<()>();
+        let writer = std::thread::spawn(move || {
+            let is_late = wait
+                .recv_timeout(std::time::Duration::from_secs(40))
+                .is_err();
+            if is_late {
+                std::fs::write(&pipe, "").unwrap();
+            }
+            is_late
+        });
+        let run = ran(&child.wait_with_output().unwrap());
+        _ = ended.send(());
+        assert!(!writer.join().unwrap(), "{args:?} waited for {name}");
+        assert_eq!(run.code, Some(2), "{}", run.both());
+        assert!(run.both().contains(name), "{}", run.both());
+        assert!(run.both().contains("named pipe"), "{}", run.both());
+    }
+}
+
+#[cfg(unix)]
+#[test]
 fn a_rasp_toml_behind_a_link_that_leads_nowhere_is_not_passed_over() {
     for name in ["rasp.toml", "pkg/.rasp.toml"] {
         let project = Project::new(&[("pkg/a.json", b"{}\n"), ("pkg/b.py", b"")]);
