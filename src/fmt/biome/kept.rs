@@ -13,7 +13,7 @@ const LONG_COMMENT: usize = 4096;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::fmt) struct Lost {
-    what: &'static str,
+    what: Option<&'static str>,
     text: String,
     line: usize,
 }
@@ -28,8 +28,17 @@ impl Lost {
         }
         let before = text.get(..start).unwrap_or_default();
         Self {
-            what,
+            what: Some(what),
             text: short,
+            line: line_ends(before) + 1,
+        }
+    }
+
+    pub(super) fn time(text: &str, start: usize) -> Self {
+        let before = text.get(..start).unwrap_or_default();
+        Self {
+            what: None,
+            text: "a ? (b) : c => d".to_owned(),
             line: line_ends(before) + 1,
         }
     }
@@ -43,6 +52,12 @@ impl Lost {
 impl fmt::Display for Lost {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let Self { what, text, line } = self;
+        let Some(what) = what else {
+            return write!(
+                f,
+                "`{text}` is nested too deeply on line {line} for the parser of Biome to read it in time, so the file stays as it is"
+            );
+        };
         write!(
             f,
             "the style of Biome would lose the {what} `{text}` on line {line}, so the file stays as it is"

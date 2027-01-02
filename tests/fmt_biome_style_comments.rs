@@ -125,3 +125,37 @@ fn a_member_that_keeps_its_type_is_formatted_beside_an_ignored_one() {
         assert_eq!(written, expected);
     }
 }
+
+#[test]
+fn a_choice_that_the_biome_style_would_read_for_minutes_is_named() {
+    let folder = project();
+    let refuses = |file: &str, text: &str, line: usize| {
+        let (output, written) = fmt(folder.path(), file, text);
+        assert!(!output.status.success(), "{written}");
+        let said = [output.stdout, output.stderr].concat();
+        let said = String::from_utf8_lossy(&said);
+        assert!(
+            said.contains(&format!("is nested too deeply on line {line} for")),
+            "{said}"
+        );
+        assert_eq!(written, text);
+    };
+    for level in [
+        "a ? (b) : c => ",
+        "a ? (b) : (c, d) => ",
+        "a ? async : async c => ",
+    ] {
+        refuses("a.js", &format!("b();\nx = {}1;\n", level.repeat(23)), 2);
+    }
+    let nested = |levels: usize| format!("x = {}1;\n", "a ? (b) : c => ".repeat(levels));
+    refuses(
+        "a.vue",
+        &format!("<script>\n\n{}</script>\n", nested(23)),
+        3,
+    );
+    for text in [nested(12), "x = a ? (b) : c => 1;\n".repeat(4_000)] {
+        let (output, written) = fmt(folder.path(), "a.js", &text);
+        assert!(output.status.success(), "{output:?}");
+        assert_ne!(written, text);
+    }
+}
