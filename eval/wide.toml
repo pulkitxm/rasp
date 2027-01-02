@@ -27311,3 +27311,17 @@ command = "lint"
 rule = "swiftlint/trailing_comma"
 count = 4
 reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "TelegramMessenger/Telegram-Android"
+class = "tool failure"
+command = "lint"
+tools = ["clippy"]
+files = [
+  "TMessagesProj/jni/gram-wallet/Cargo.toml",
+  "TMessagesProj/jni/rust-bundle/Cargo.toml",
+  "TMessagesProj/jni/twidget/client/Cargo.toml",
+  "TMessagesProj/jni/twidget/rust/Cargo.toml",
+]
+message = "failed to load manifest for dependency"
+reason = "The crates need folders of wallet-engine, mtproto-engine and twidget, which are git submodules that are not checked out"
