@@ -1643,8 +1643,8 @@ fn with_mixed_ends(read: &str, updated: &str) -> String {
         if line.ends_with("\r\n") { "\r\n" } else { "\n" }
     };
     let mut result = String::with_capacity(read.len());
-    for op in similar::capture_diff_slices(similar::Algorithm::Myers, &before, &after) {
-        let is_same = matches!(op.tag(), similar::DiffTag::Equal);
+    for op in rasp_diff::myers(&before, &after, None) {
+        let is_same = matches!(op.tag(), rasp_diff::DiffTag::Equal);
         for (nth, line) in op.new_range().enumerate() {
             let at = if is_same || nth < op.old_range().len() {
                 op.old_range().start + nth

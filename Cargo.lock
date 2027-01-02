@@ -5852,9 +5852,9 @@ version = "0.1.10"
 dependencies = [
  "ignore",
  "nix 0.32.0",
+ "rasp-diff",
  "rayon",
  "rustix",
- "similar 3.3.0",
  "tempfile",
  "winapi-util",
  "winsafe",

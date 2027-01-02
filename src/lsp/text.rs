@@ -3,7 +3,7 @@ use std::ops::Range;
 use std::time::{Duration, Instant};
 
 use lsp_types::{Position, PositionEncodingKind, TextDocumentContentChangeEvent, TextEdit};
-use similar::{Algorithm, DiffOp};
+use rasp_diff::DiffOp;
 
 use crate::diagnostic::Fix;
 
@@ -318,7 +318,7 @@ impl Text {
         };
         let old_at = offsets(&old, self.base());
         let deadline = Instant::now() + LONGEST_DIFF;
-        similar::capture_diff_slices_deadline(Algorithm::Myers, &old, &new, Some(deadline))
+        rasp_diff::myers(&old, &new, Some(deadline))
             .iter()
             .filter(|op| !matches!(op, DiffOp::Equal { .. }))
             .filter_map(|op| {
