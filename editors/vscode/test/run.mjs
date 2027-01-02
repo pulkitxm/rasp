@@ -27,7 +27,7 @@ try {
   await runTests({
     extensionDevelopmentPath: extension,
     extensionTestsPath: path.join(here, "suite.cjs"),
-    extensionTestsEnv: { RASP: rasp },
+    extensionTestsEnv: { RASP: rasp, HOME_OF_TEST: home },
     launchArgs: [
       project,
       "--disable-extensions",

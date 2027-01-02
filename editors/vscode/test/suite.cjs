@@ -1,4 +1,5 @@
 const assert = require("node:assert/strict");
+const { readdir, readFile } = require("node:fs/promises");
 const path = require("node:path");
 const vscode = require("vscode");
 
@@ -25,6 +26,22 @@ async function until(what, ready) {
   }
   throw new Error(`waited too long for ${what}`);
 }
+
+const settings = () => vscode.workspace.getConfiguration("rasp");
+
+const set = (name, value) =>
+  settings().update(name, value, vscode.ConfigurationTarget.Workspace);
+
+async function written() {
+  const logs = path.join(process.env.HOME_OF_TEST, "user", "logs");
+  const files = await readdir(logs, { recursive: true });
+  const own = files.filter((name) => path.basename(name) === "rasp.log");
+  const texts = own.map((name) => readFile(path.join(logs, name), "utf8"));
+  return (await Promise.all(texts)).join("");
+}
+
+const unused = (document) =>
+  rules(document.uri).filter((rule) => rule === "ruff/F401").length;
 
 async function open(name) {
   const document = await vscode.workspace.openTextDocument(file(name));
@@ -117,12 +134,31 @@ const steps = {
     const document = await open("main.py");
     await vscode.commands.executeCommand("rasp.restart");
     await until("F401", () => rules(document.uri).includes("ruff/F401"));
-    const settings = vscode.workspace.getConfiguration("rasp");
-    const target = vscode.ConfigurationTarget.Workspace;
-    await settings.update("path", path.join(__dirname, "missing"), target);
+    await set("path", path.join(__dirname, "missing"));
     await until("no findings", () => rules(document.uri).length === 0);
-    await settings.update("path", process.env.RASP, target);
+    await set("path", process.env.RASP);
     await until("F401 again", () => rules(document.uri).includes("ruff/F401"));
+  },
+  async "the messages are in the log only while they are asked for"() {
+    const document = await open("main.py");
+    const count = async () =>
+      (await written()).split("textDocument/didChange").length - 1;
+    await replace(document, "import os  \n");
+    await until("F401", () => unused(document) === 1);
+    assert.equal(await count(), 0);
+    await set("trace.server", "messages");
+    await until("a message in the log", async () => {
+      await replace(document, `import os  # ${Date.now()}\n`);
+      return (await count()) > 0;
+    });
+    assert.ok(!(await written()).includes('"contentChanges"'));
+    await set("trace.server", "verbose");
+    await until("a whole message in the log", async () => {
+      await replace(document, `import os  # ${Date.now()}\n`);
+      return (await written()).includes('"contentChanges"');
+    });
+    await set("trace.server", undefined);
+    await vscode.commands.executeCommand("rasp.showLog");
   },
 };
 
