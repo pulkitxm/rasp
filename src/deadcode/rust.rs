@@ -14,7 +14,6 @@ struct Dependency {
     key: String,
     section: String,
     target: Option<String>,
-    line: usize,
     place: Place,
 }
 
@@ -168,34 +167,23 @@ fn members(root: &Path) -> Vec<PathBuf> {
     out
 }
 
-fn line_of(text: &str, section_header: &str, key: &str) -> usize {
-    let mut in_section = false;
-    for (index, line) in text.lines().enumerate() {
-        let trimmed = line.trim();
-        if trimmed.starts_with('[') {
-            in_section = trimmed == section_header;
-            if let Some(rest) =
-                trimmed.strip_prefix(section_header.strip_suffix(']').unwrap_or(section_header))
-                && rest
-                    .strip_prefix('.')
-                    .is_some_and(|r| r.trim_end_matches(']') == key)
-            {
-                return index + 1;
-            }
-            continue;
+fn line_of(
+    text: &str,
+    document: Option<&toml_edit::Document<&str>>,
+    dependency: &Dependency,
+) -> usize {
+    let start = || {
+        let mut table: &dyn toml_edit::TableLike = document?.as_table();
+        if let Some(target) = &dependency.target {
+            table = table.get("target")?.as_table_like()?;
+            table = table.get(target)?.as_table_like()?;
         }
-        if in_section {
-            let name = trimmed
-                .split(['=', ' ', '.'])
-                .next()
-                .unwrap_or("")
-                .trim_matches('"');
-            if name == key {
-                return index + 1;
-            }
-        }
-    }
-    1
+        table = table.get(&dependency.section)?.as_table_like()?;
+        let (key, _) = table.get_key_value(&dependency.key)?;
+        Some(key.span()?.start)
+    };
+    let before = text.get(..start().unwrap_or(0)).unwrap_or_default();
+    before.matches('\n').count() + 1
 }
 
 fn dependencies(manifest: &Path, text: &str, root: (&Path, &toml::Table)) -> Vec<Dependency> {
@@ -206,15 +194,10 @@ fn dependencies(manifest: &Path, text: &str, root: (&Path, &toml::Table)) -> Vec
     let mut out = Vec::new();
     let mut push = |table: &toml::Table, section: &str, target: Option<&str>| {
         for (key, spec) in table {
-            let header = target.map_or_else(
-                || format!("[{section}]"),
-                |t| format!("[target.{t}.{section}]"),
-            );
             out.push(Dependency {
                 key: key.clone(),
                 section: section.to_owned(),
                 target: target.map(str::to_owned),
-                line: line_of(text, &header, key),
                 place: place(key, spec, dir, root),
             });
         }
@@ -429,6 +412,7 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Vec<Finding>> {
             .to_string_lossy()
             .replace('\\', "/");
         let mut reported = BTreeSet::new();
+        let mut document = None;
         for dep in &deps {
             let ident = idents.get(&dep.key).map_or("", String::as_str);
             if used.contains(ident)
@@ -459,6 +443,9 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Vec<Finding>> {
                 Place::Registry => " (a guess, its crate is not downloaded)",
                 _ => " (a guess, the name of its library is not known)",
             };
+            let document =
+                document.get_or_insert_with(|| toml_edit::Document::parse(text.as_str()).ok());
+            let line = line_of(&text, document.as_ref(), dep);
             let section = dep.target.as_ref().map_or_else(
                 || dep.section.clone(),
                 |t| format!("target.{t}.{}", dep.section),
@@ -466,9 +453,9 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Vec<Finding>> {
             findings.push(Finding {
                 lang: "rust",
                 file: rel.clone(),
-                line: dep.line,
+                line,
                 col: None,
-                last_line: dep.line,
+                last_line: line,
                 code: "unused-dependency".to_owned(),
                 kind: dep.section.clone(),
                 name: dep.key.clone(),
