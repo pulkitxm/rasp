@@ -243,6 +243,71 @@ fn a_template_is_not_plain_yaml_and_has_no_findings() {
 }
 
 #[test]
+fn what_rasp_fmt_writes_passes_the_layout_rules() {
+    let config = r#"[lint.yaml.rules]
+braces = { max_spaces_inside = 1 }
+brackets = "error"
+colons = "error"
+commas = "error"
+comments = { min_spaces_from_content = 1 }
+comments-indentation = "error"
+empty-lines = "error"
+hyphens = "error"
+indentation = { spaces = 2, indent_sequences = "consistent" }
+new-line-at-end-of-file = "error"
+new-lines = "error"
+trailing-spaces = "error"
+"#;
+    let text = "\n\na:   1    # tea\nb: {c: 1,d:   2}  # milk\ne: [ 1,2 ,3 ]\nf:\n    -   g: 1   \n        h: {}  # no\n    # bread\n    -   i\n\n\n\n\nj: >\n    text\nk: {\n  l: 1,\n  m: [ ]\n  }\n\n\n\n";
+    let shop = Project::new(&[("rasp.toml", config), ("a.yaml", text)]);
+    assert!(shop.lint(&[]).found.len() > 15);
+    let (code, _, err) = shop.run(&["fmt"]);
+    assert_eq!(code, Some(0), "{err}");
+    let report = shop.lint(&[]);
+    assert_eq!(report.found, [""; 0], "{}", report.err);
+
+    for (name, value) in [("max_spaces_inside", "0"), ("min_spaces_from_content", "2")] {
+        let other = config.replace(&format!("{name} = 1"), &format!("{name} = {value}"));
+        shop.write("rasp.toml", &other);
+        assert!(!shop.lint(&[]).found.is_empty(), "{name}");
+    }
+}
+
+#[test]
+fn a_broken_file_with_marks_in_its_texts_is_no_template() {
+    let action = "name: shop\nruns:\n  using: composite\n  steps:\n    - run: echo ${{ inputs.name }}\n      shell: \"bash\n";
+    let shop = Project::new(&[
+        ("action.yml", action),
+        ("play.yml", "- hosts: \"{{ shop }}\"\n  tasks: [1, 2\n"),
+        ("jinja.yml", "- hosts: {{ shop }}/a\n  tasks: [1, 2\n"),
+    ]);
+    let report = shop.lint(&[]);
+    assert_eq!(
+        report.found,
+        ["action.yml:6:14 syntax", "play.yml:3:1 syntax"],
+        "{}",
+        report.err
+    );
+    assert_eq!(report.all["skipped"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn a_text_that_other_programs_read_is_a_warning() {
+    for (text, level) in [
+        ("- args: [\n  \"a\"\n]\n", "warn"),
+        ("a:\n  b: \"one\ntwo\"\n", "warn"),
+        ("a: [1, 2\n", "error"),
+        ("a: b: c\n", "error"),
+    ] {
+        let report = Project::new(&[("a.yaml", text)]).lint(&[]);
+        let found = report.all["diagnostics"].as_array().unwrap();
+        assert_eq!(found.len(), 1, "{text}");
+        assert_eq!(found[0]["rule"], "yaml/syntax", "{text}");
+        assert_eq!(found[0]["severity"], level, "{text}");
+    }
+}
+
+#[test]
 fn a_file_that_is_not_yaml_is_an_error_with_its_place() {
     for (text, expected) in [
         ("a: b: c\n", "1:5 syntax"),
