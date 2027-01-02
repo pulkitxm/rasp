@@ -369,3 +369,15 @@ fn a_strict_package_keeps_the_settings_of_the_folders_above() {
     assert_eq!(consoles.len(), 5, "{consoles:?}");
     assert!(consoles.iter().all(|found| found.ends_with("no-console")));
 }
+
+#[test]
+fn strict_does_not_hide_that_eslint_is_not_read() {
+    let eslint = ("eslint.config.js", "export default [];\n");
+    let dir = project(&[("rasp.toml", STRICT), eslint]);
+    let (_, said) = run(&dir, &["lint"]);
+    assert!(said.contains("sets up ESLint and is not read"), "{said}");
+    let config = [STRICT, "\n[lint.javascript]\n"].concat();
+    std::fs::write(dir.path().join("rasp.toml"), config).unwrap();
+    let (_, said) = run(&dir, &["lint"]);
+    assert!(!said.contains("ESLint"), "{said}");
+}
