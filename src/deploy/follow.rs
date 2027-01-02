@@ -19,8 +19,18 @@ const LOOK_EVERY: Duration = Duration::from_millis(50);
 struct Checkout<'a> {
     repo: &'a Repo,
     folder: PathBuf,
+    notes: Option<Leftover>,
     _leftover: Leftover,
     _place: tempfile::TempDir,
+}
+
+fn notes_of(checkout: &Path) -> Option<Leftover> {
+    let text = std::fs::read_to_string(checkout.join(".git")).ok()?;
+    let folder = checkout.join(text.strip_prefix("gitdir:")?.trim());
+    let is_of_a_worktree = folder
+        .parent()
+        .is_some_and(|parent| parent.ends_with("worktrees"));
+    is_of_a_worktree.then(|| Leftover::of_a_child(&folder))
 }
 
 impl Checkout<'_> {
@@ -31,9 +41,10 @@ impl Checkout<'_> {
         let real = dunce::canonicalize(place.path()).unwrap_or_else(|_| place.path().into());
         let folder = real.join("checkout");
         let shown = folder.to_string_lossy().into_owned();
-        let checkout = Checkout {
+        let mut checkout = Checkout {
             repo,
             folder,
+            notes: None,
             _leftover: leftover,
             _place: place,
         };
@@ -41,6 +52,7 @@ impl Checkout<'_> {
             &repo.top,
             &["worktree", "add", "--quiet", "--detach", &shown, commit],
         )?);
+        checkout.notes = notes_of(&checkout.folder);
         if checkout.folder.join(".gitmodules").is_file() {
             let args = ["submodule", "update", "--quiet", "--init", "--recursive"];
             drop(told(&checkout.folder, &args)?);

@@ -677,7 +677,87 @@ clean = false
 }
 
 #[cfg(unix)]
+#[test]
+fn a_stopped_deployment_says_what_is_out_and_how_to_go_back() {
+    use nix::sys::signal::{Signal, kill};
+    use nix::unistd::Pid;
+    signals::are_heard();
+    let project = Project::new(
+        r#"
+[tasks.build]
+run = "test ! -f ../slow-build || { echo begun >> $LOG; sleep 60; }"
+cache = false
+
+[deploy.site]
+before = "build"
+run = "echo begun >> $LOG; test ! -f ../slow || sleep 60"
+"#,
+    );
+    drop(project.passes(&["deploy"]));
+    let second = project.commit("Second");
+    let short = second.get(..8).unwrap();
+    let stop = |begun: usize| {
+        let child = project
+            .command(&["deploy"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        wait_until("it starts", || project.said().lines().count() == begun);
+        kill(Pid::from_raw(child.id().cast_signed()), Signal::SIGINT).unwrap();
+        project::text(&child.wait_with_output().unwrap().stderr)
+    };
+    std::fs::write(project.beside("slow-build"), "").unwrap();
+    let said = stop(2);
+    assert_eq!(
+        said,
+        "rasp: stopped before site went out\nstart it again with `rasp deploy site`\n"
+    );
+    std::fs::remove_file(project.beside("slow-build")).unwrap();
+    std::fs::write(project.beside("slow"), "").unwrap();
+    let said = stop(3);
+    assert!(
+        said.starts_with(&format!(
+            "rasp: stopped while {short} Second of site went out, so a part of it may be there\ngo back to "
+        )),
+        "{said}"
+    );
+    assert!(
+        said.ends_with(" First with `rasp deploy site --rollback`\n"),
+        "{said}"
+    );
+}
+
 #[cfg(unix)]
+#[test]
+fn a_way_back_that_is_stopped_leaves_no_checkout() {
+    use nix::sys::signal::{Signal, kill};
+    use nix::unistd::Pid;
+    signals::are_heard();
+    let project = Project::new("");
+    let slow = project.beside("slow").to_string_lossy().replace('\\', "/");
+    project.write(
+        "rasp.toml",
+        &format!("[deploy.site]\nrun = \"echo begun >> $LOG; test ! -f '{slow}' || sleep 60\"\n"),
+    );
+    for name in ["One", "Two"] {
+        drop(project.commit(name));
+        drop(project.passes(&["deploy"]));
+    }
+    std::fs::write(&slow, "").unwrap();
+    let mut child = project
+        .command(&["deploy", "--rollback"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    wait_until("it goes back", || project.said().lines().count() == 3);
+    assert_eq!(project.git(&["worktree", "list"]).lines().count(), 2);
+    kill(Pid::from_raw(child.id().cast_signed()), Signal::SIGINT).unwrap();
+    assert!(!child.wait().unwrap().success(), "stopped");
+    assert_eq!(project.git(&["worktree", "list"]).lines().count(), 1);
+}
+
 #[test]
 fn a_dirty_tree_is_refused() {
     let project = Project::new(TWO_STEPS);

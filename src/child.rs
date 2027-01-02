@@ -1239,6 +1239,7 @@ pub(crate) fn clean_up_after_ctrl_c() {
             ENDING.store(true, Ordering::SeqCst);
             crate::write::end_trials(remove_leftovers, None);
             crate::crash::remove_temporary();
+            crate::last_words::say();
             std::process::exit(STATUS_CONTROL_C_EXIT.cast_signed());
         }));
     });
@@ -2745,6 +2746,7 @@ pub(crate) fn watch_signals() {
                     let undone = undo_before_the_stop(&written);
                     end_the_rest();
                     crate::crash::remove_temporary();
+                    crate::last_words::say();
                     end_by(signal);
                     drop((undone, written, idle));
                 }
