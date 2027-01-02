@@ -116,6 +116,14 @@ fn a_drawing_shows_its_comments() {
 }
 
 #[test]
+fn character_data_holds_no_comment() {
+    let text = "<svg>\n<!-- a -->\n<text><![CDATA[\n<!-- b -->\n]]></text>\n<!-- c -->\n</svg>\n";
+    for name in ["a.svg", "a.xml"] {
+        assert_eq!(found_in("", name, text), ["2", "6"], "{name}");
+    }
+}
+
+#[test]
 fn lua_shows_its_comments() {
     let text = "--!strict\nlocal x = 1 -- a\nlocal y = \"-- b\" .. '-- c'\n--[[ d\n-- e\n]]\nlocal z = [[\n-- f\n]]\n--[==[ g ]] h ]==]\nlocal w = [=[ -- i ]] -- j ]=]\n-- luacheck: ignore\nreturn x -- k\n";
     for name in ["a.lua", "a.luau"] {

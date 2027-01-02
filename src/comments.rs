@@ -222,8 +222,19 @@ pub(crate) fn lex(text: &str, lang: Lang) -> Lexed {
 fn markup(text: &str) -> Vec<Comment> {
     let mut found = Vec::new();
     let mut from = 0;
-    while let Some(open) = text.get(from..).and_then(|rest| rest.find("<!--")) {
+    while let Some(open) = text.get(from..).and_then(|rest| rest.find("<!")) {
         let start = from + open;
+        let rest = text.get(start..).unwrap_or("");
+        if rest.starts_with("<![CDATA[") {
+            from = rest
+                .find("]]>")
+                .map_or(text.len(), |close| start + close + 3);
+            continue;
+        }
+        if !rest.starts_with("<!--") {
+            from = start + 2;
+            continue;
+        }
         let end = text
             .get(start + 4..)
             .and_then(|rest| rest.find("-->"))
