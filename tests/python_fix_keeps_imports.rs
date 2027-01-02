@@ -26,7 +26,7 @@ fn after(name: &str, source: &str, args: &[&str]) -> String {
     left
 }
 
-const NEEDED: [(&str, &str); 7] = [
+const NEEDED: [(&str, &str); 9] = [
     ("tea/__init__.pyi", "from . import cups\n"),
     (
         "tea/__init__.py",
@@ -46,6 +46,14 @@ const NEEDED: [(&str, &str); 7] = [
         "b.py",
         "from c import Tea\n\ncups = []  # type: list[Tea]\n",
     ),
+    (
+        "c.py",
+        "try:\n    from tomllib import loads\nexcept ImportError:\n    from tomli import loads\n",
+    ),
+    (
+        "d.py",
+        "try:\n    import tea.cup as cup\nexcept (ImportError, OSError):\n    import cup\n",
+    ),
 ];
 
 #[test]
@@ -63,6 +71,10 @@ fn an_import_that_nothing_needs_is_removed() {
         ("a.py", "import os\n\nprint(\"tea\")\n"),
         ("tests/a.py", "import os\n\nprint(\"tea\")\n"),
         ("b.py", "import os\n\n\ndef a(os):\n    return os\n"),
+        (
+            "c.py",
+            "try:\n    import tea\nexcept ImportError:\n    import os\n    tea = None\n",
+        ),
     ] {
         let left = after(name, source, &["lint", "--fix"]);
         assert!(!left.contains("import os"), "{name}: {left}");

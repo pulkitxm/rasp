@@ -161,7 +161,10 @@ fn holds_a_needed_import(path: &Path, source: &str, found: &[Diagnostic]) -> boo
         .filter(|found| is_safe_fix_of(found, UNUSED_IMPORT));
     let names: Vec<String> = unused.filter_map(bound_name).collect();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
-    !names.is_empty() && (may_be_needed(path, source, &names) || empties_a_part(source, found))
+    !names.is_empty()
+        && (may_be_needed(path, source, &names)
+            || empties_a_part(source, found)
+            || replaces_a_missing_module(source, &names))
 }
 
 fn is_read_by_a_program(comment: &str) -> bool {
@@ -216,6 +219,30 @@ fn empties_a_part(source: &str, found: &[Diagnostic]) -> bool {
         !before.is_empty()
             && fixes_of(found, UNUSED_IMPORT)
                 .any(|fix| inside(&after(source, fix)).is_none_or(|after| after != before))
+    })
+}
+
+fn imported_names(body: &[Stmt]) -> Vec<&str> {
+    let imports = body.iter().flat_map(|statement| match statement {
+        Stmt::Import(import) => import.names.as_slice(),
+        Stmt::ImportFrom(import) => import.names.as_slice(),
+        _ => &[],
+    });
+    let imports = imports.filter_map(|import| match &import.asname {
+        Some(name) => Some(name.as_str()),
+        None => import.name.split('.').next(),
+    });
+    imports.collect()
+}
+
+fn replaces_a_missing_module(source: &str, names: &[&str]) -> bool {
+    has_a_try(source, |tried| {
+        let wanted = imported_names(&tried.body);
+        tried.handlers.iter().any(|handler| {
+            let ExceptHandler::ExceptHandler(handler) = handler;
+            let mut instead = imported_names(&handler.body).into_iter();
+            instead.any(|name| wanted.contains(&name) && names.contains(&name))
+        })
     })
 }
 
