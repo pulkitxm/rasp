@@ -1,4 +1,5 @@
 pub(crate) mod by_language;
+pub(crate) mod chosen;
 mod private_key;
 mod repeated;
 
@@ -704,6 +705,7 @@ fn is_known(id: &str, custom: &[&str]) -> bool {
     let is_of_an_engine = id.split_once('/').is_some_and(|(family, rule)| {
         let is_rule = match family {
             "swift-format" => rasp_swift::format::lint::is_reporting(rule),
+            "oxlint" | "ruff" => chosen::is_rule(id),
             _ => !rule.is_empty() && ENGINE_FAMILIES.contains(&family),
         };
         is_rule || id == OF_A_KOTLIN_FILE
@@ -745,17 +747,25 @@ pub(crate) fn unknown_message(id: &str, place: &str, custom: &[&str]) -> Option<
     if let Some(rule) = id.strip_prefix("swift-format/") {
         return Some(unknown_swift_format(id, rule, place));
     }
-    let own_settings = match id.split('/').next() {
-        Some("ruff") => Some("[lint.python] or ruff.toml"),
-        Some("oxlint") => Some("[lint.javascript] or .oxlintrc.json"),
+    if place.is_empty() && is_of_another_tool(id) {
+        return None;
+    }
+    if let Some(message) = chosen::unknown(id, place) {
+        return Some(message);
+    }
+    let own_settings = match id {
+        "ruff" => Some("[lint.python] or ruff.toml"),
+        "oxlint" => Some("[lint.javascript] or .oxlintrc.json"),
         _ => None,
     };
     if let Some(own_settings) = own_settings {
-        if place.is_empty() {
-            return None;
-        }
         return Some(format!(
-            "rule `{id}`{place} is not set by rasp.toml; use {own_settings} for it"
+            "`{id}`{place} is not set as a whole by rasp.toml; name one rule, like `{id}/{}`, or use {own_settings}",
+            if id == "ruff" {
+                "F401"
+            } else {
+                "eslint/no-debugger"
+            }
         ));
     }
     let candidates: Vec<&str> = CATALOG

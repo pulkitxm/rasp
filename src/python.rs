@@ -30,6 +30,7 @@ use crate::fmt::depth;
 use crate::lsp::details;
 use crate::pipeline::Rebase;
 use crate::ruff_capture::CHILD;
+use crate::rules::chosen;
 use crate::text::Text;
 
 static SOURCE_PREFIX: std::sync::LazyLock<Option<regex::Regex>> = std::sync::LazyLock::new(|| {
@@ -1610,6 +1611,12 @@ fn check(
         shown: shown_by_ruff,
         escaped: crate::style::painted_or_patch,
     };
+    ruff::chosen::choose_rules_with(ruff::chosen::Levels {
+        rules: |path| chosen::of(path)?.python(),
+        is_warning: |path, code| {
+            level_of(path, &format!("ruff/{code}")) == Severity::Warn && !chosen::denies_warnings()
+        },
+    });
     let status = crate::fmt::on_large_stacks(|| ruff::run_with(invocation.args, hooks));
     note_undone();
     status?
@@ -1706,9 +1713,11 @@ fn diagnostic(finding: ruff::Finding<'_>, path: Text, applied: Applicability) ->
     let place = |at: Option<ruff::Position>| at.map_or((1, 1), |at| (at.line, at.column));
     let (line, column) = place(finding.start);
     let (end_line, end_column) = place(finding.end);
+    let rule = format!("ruff/{}", finding.code.unwrap_or("syntax"));
+    let severity = level_of(Path::new(finding.path.unwrap_or_default()), &rule);
     let diagnostic = Diagnostic {
-        rule: format!("ruff/{}", finding.code.unwrap_or("syntax")).into(),
-        severity: Severity::Error,
+        rule: rule.into(),
+        severity,
         path,
         line,
         column,
@@ -1826,6 +1835,31 @@ pub(crate) struct RuffCode {
     pub(crate) code: String,
     pub(crate) stable: usize,
     pub(crate) all: usize,
+}
+
+pub(crate) type Chosen = Arc<ruff::chosen::Chosen>;
+
+pub(crate) fn is_rule(code: &str) -> bool {
+    ruff::chosen::rule(code).is_some()
+}
+
+pub(crate) fn rules() -> Vec<String> {
+    ruff::chosen::ids()
+}
+
+pub(crate) fn chosen(levels: &[(&str, Severity)]) -> Option<Chosen> {
+    let (off, on): (Vec<_>, Vec<_>) = levels
+        .iter()
+        .filter_map(|(code, level)| Some((ruff::chosen::rule(code)?, *level)))
+        .partition(|(_, level)| *level == Severity::Off);
+    let rules = |some: Vec<(_, Severity)>| some.into_iter().map(|(rule, _)| rule).collect();
+    (!levels.is_empty()).then(|| Arc::new(ruff::chosen::Chosen::new(rules(on), rules(off))))
+}
+
+fn level_of(path: &Path, rule: &str) -> Severity {
+    chosen::level(path, rule)
+        .filter(|level| *level != Severity::Off)
+        .unwrap_or(Severity::Error)
 }
 
 pub(crate) fn ruff_code(code: &str) -> Option<RuffCode> {

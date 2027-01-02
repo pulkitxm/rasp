@@ -698,9 +698,9 @@ allow_unfollowed_settings = true`}</code></pre>
     rule level: <code>[[overrides]]</code>, <code>[[custom]]</code>,{" "}
     <code>[i18n.rules]</code>, the audit's static rules and the commit message
     checks of <code>[hooks]</code>. A level here beats the preset. Keys are
-    rasp's own rule ids, custom rule ids, official tool rules such as{" "}
-    <code>shellcheck/SC2086</code> and whole tools such as{" "}
-    <code>shellcheck</code>. Any other id is an error that names the closest
+    rasp's own rule ids, custom rule ids, rules of the linters such as{" "}
+    <code>ruff/F401</code> and <code>shellcheck/SC2086</code>, and whole tools
+    such as <code>shellcheck</code>. Any other id is an error that names the closest
     known id, here and in <code>[[overrides]]</code>.
   </p>
   <pre><code>{`[rules]
@@ -742,18 +742,28 @@ debug-leftovers = { level = "error", allow_paths = ["scripts/"] }`}</code></pre>
     beats its family. Without a level here, each finding keeps its tool's
     severity, as{" "}
     <a href="/docs/commands/lint/#output-and-exit-codes">rasp lint</a>{" "}
-    describes. These levels do not apply to ruff or oxlint: configure ruff in{" "}
-    <code>[lint.python]</code> and oxlint in <code>[lint.javascript]</code>.
+    describes.
   </p>
   <pre><code>{`[rules]
 sqruff = "warn"
 "sqruff/LT01" = "off"
-"shellcheck/SC2086" = "off"`}</code></pre>
+"shellcheck/SC2086" = "off"
+"oxlint/unicorn/no-useless-spread" = "off"
+"ruff/F401" = "warn"`}</code></pre>
   <p>
-    Python and JavaScript linting run ruff and oxlint with their own output and
-    their own settings, so configure those rules in <code>[lint.python]</code>{" "}
-    and <code>[lint.javascript]</code> instead. The{" "}
-    <a href="/docs/commands/lint/">rasp lint</a> page has the details.
+    Every rule of ruff and oxlint is set here too, by the name that{" "}
+    <code>rasp lint</code> prints: <code>ruff/</code> and the code, or{" "}
+    <code>oxlint/</code>, the plugin and the rule. <code>"error"</code> and{" "}
+    <code>"warn"</code> turn on a rule that was off, and <code>"off"</code>{" "}
+    also stops its fixes. Name one rule at a time: <code>ruff</code>,{" "}
+    <code>oxlint</code> or a group such as <code>ruff/F</code> is an error.
+    Groups, the options of a rule and every other setting of these two stay in{" "}
+    <code>[lint.python]</code> and <code>[lint.javascript]</code>, or in the
+    config file of the linter. A level under <code>[rules]</code> beats all of
+    these, and a rule named on the command line, as in{" "}
+    <code>--select F401</code> or <code>-D no-debugger</code>, beats{" "}
+    <code>[rules]</code>. A Python finding with the level <code>"warn"</code>{" "}
+    does not fail the run unless <code>--deny-warnings</code> is given.
   </p>
   <h3 id="tools-off">Turn a tool off</h3>
   <p>
@@ -942,9 +952,10 @@ sqruff = "warn"
   <Alert warning>
     <p>
       An unknown rule, an unknown engine before the <code>/</code> and an
-      unknown option of a rule are errors. Only the part after the engine, as in{" "}
+      unknown option of a rule are errors. So is an unknown rule of ruff or
+      oxlint. For the other engines the part after the engine, as in{" "}
       <code>"shellcheck/SC2086"</code>, is not checked against a list, because
-      engines can have any name there. A misspelled one has no effect, so
+      they can have any name there. A misspelled one has no effect, so
       compare it with the ids <code>rasp lint</code> prints.
     </p>
   </Alert>

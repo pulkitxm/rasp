@@ -381,6 +381,7 @@ impl CliRunner {
         // TODO(refactor): pull this into a shared function, so that the language server can use
         // the same functionality.
         let use_cross_module = lint_config.plugins().has_import()
+            || oxc_linter::chosen_rules_need_modules()
             || nested_configs.values().any(|config| config.plugins().has_import());
 
         let config_store = ConfigStore::new(lint_config, nested_configs, external_plugin_store);

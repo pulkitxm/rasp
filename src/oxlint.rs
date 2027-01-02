@@ -12,9 +12,10 @@ use oxlint::cli::{
     read_own_configs_with, skip_files_with, skip_folders_with, skip_walked_files_with,
 };
 
-use crate::diagnostic::Fix;
+use crate::diagnostic::{Fix, Severity};
 use crate::fmt::depth;
 use crate::lsp::details::{self, Repair};
+use crate::rules::chosen;
 use crate::style::{Painted, plural};
 use oxc_linter::{FixKind, PossibleFixes};
 
@@ -388,6 +389,11 @@ fn guard() {
         find: crate::lint_javascript::file_in,
         read: crate::lint_javascript::read,
     });
+    oxc_linter::choose_rules_with(oxc_linter::ChosenRules {
+        of_file: |path| chosen::of(path)?.scripts(),
+        everywhere: || chosen::everywhere()?.scripts(),
+        in_places: || chosen::in_places()?.scripts(),
+    });
     skip_files_with(crate::skipped::too_large);
     if details::wanted() {
         oxc_linter::see_messages_with(see);
@@ -492,6 +498,46 @@ pub(crate) fn plugin(name: &str) -> Option<&'static str> {
 
 pub(crate) fn page_of_rule(plugin: &str, rule: &str) -> String {
     oxc_linter::page_of_rule(plugin, rule)
+}
+
+pub(crate) type Chosen = Arc<[(oxc_linter::rules::RuleEnum, oxc_linter::AllowWarnDeny)]>;
+
+fn name_of(rule: &oxc_linter::rules::RuleEnum) -> String {
+    format!("{}/{}", rule.plugin_name(), rule.name())
+}
+
+pub(crate) fn printed(name: &str) -> Option<String> {
+    let name = match name.split_once('/') {
+        Some(("next", name)) => Cow::Owned(format!("nextjs/{name}")),
+        Some(("react-hooks", name)) => Cow::Owned(format!("react/{name}")),
+        _ => Cow::Borrowed(name),
+    };
+    let canonical = oxc_linter::normalize_rule_name(&name);
+    oxc_linter::rules::RULES
+        .iter()
+        .map(name_of)
+        .find(|full| oxc_linter::normalize_rule_name(full) == canonical)
+}
+
+pub(crate) fn rules() -> Vec<String> {
+    oxc_linter::rules::RULES.iter().map(name_of).collect()
+}
+
+pub(crate) fn chosen(levels: &[(&str, Severity)]) -> Option<Chosen> {
+    let chosen: Chosen = oxc_linter::rules::RULES
+        .iter()
+        .filter_map(|rule| {
+            let name = name_of(rule);
+            let (_, level) = levels.iter().find(|(named, _)| *named == name)?;
+            let level = match level {
+                Severity::Off => oxc_linter::AllowWarnDeny::Allow,
+                Severity::Warn => oxc_linter::AllowWarnDeny::Warn,
+                Severity::Error => oxc_linter::AllowWarnDeny::Deny,
+            };
+            Some((rule.clone(), level))
+        })
+        .collect();
+    (!chosen.is_empty()).then_some(chosen)
 }
 
 pub(crate) fn rule(name: &str) -> Option<(String, Option<&'static str>)> {

@@ -106,6 +106,11 @@ fn is_settled(modified: SystemTime, changed: i64) -> bool {
 }
 
 impl FileCacheKey {
+    pub(crate) fn with_rules(mut self, key: u64) -> Self {
+        self.settings ^= key;
+        self
+    }
+
     pub(crate) fn of_text(
         path: &Path,
         text: &[u8],
