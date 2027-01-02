@@ -186,6 +186,7 @@ fn lint_text(
             if let Some(severity) = superfluous {
                 found.extend(commands.superfluous(identifiers, &violations, severity));
             }
+            let accepted: FxHashSet<Location> = accepted.iter().copied().collect();
             found.extend(
                 violations
                     .into_iter()
@@ -333,6 +334,7 @@ fn fix_once(
         rules.find_map(|rule| {
             let report = run(rule, file, &config.options(rule));
             let accepted = config.accepted_from_formatter(rule, &report.written_by_formatter);
+            let accepted: FxHashSet<Location> = accepted.iter().copied().collect();
             let mut edits = report.edits;
             edits.retain(|edit| {
                 commands.is_enabled(&rule.identifiers(), edit.location)

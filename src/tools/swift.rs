@@ -462,6 +462,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn many_commas_that_the_formatter_writes_take_little_time() {
+        let text = |count| format!("let walls = [\n{}]\n", "  [\n    1,\n  ],\n".repeat(count));
+        let config = Configuration::default();
+        crate::growth::in_a_straight_line("commas", 30_000, text, |text| {
+            let found = lint::lint(Path::new("a.swift"), text, &config).unwrap();
+            assert!(found.iter().all(|found| found.rule != "trailing_comma"));
+        });
+    }
+
+    #[test]
     fn a_fix_does_not_write_over_an_edit_made_while_rasp_ran() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("a.swift");
