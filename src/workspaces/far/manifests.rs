@@ -175,13 +175,26 @@ pub(super) fn format_of(path: &str) -> Option<Format> {
 }
 
 pub(super) fn leads_out(text: &str, depth: usize) -> bool {
-    let mut steps = memchr::memmem::find_iter(text.as_bytes(), "..");
-    if steps.nth(depth).is_some() {
-        return true;
+    let text = text.as_bytes();
+    let before = |at: usize| text.get(..at).unwrap_or_default();
+    let is_a_start = |at: usize| match before(at) {
+        [.., b'"' | b'\'' | b'~' | b' '] => true,
+        [start @ .., b':'] => ["file", "link", "portal"]
+            .iter()
+            .any(|protocol| start.ends_with(protocol.as_bytes())),
+        _ => false,
+    };
+    memchr::memmem::find_iter(text, "..").nth(depth).is_some()
+        || memchr::memchr_iter(b'/', text).any(is_a_start)
+}
+
+impl Format {
+    pub(super) const fn needs_a_sign(self) -> bool {
+        !matches!(
+            self,
+            Self::Code(_) | Self::Maven | Self::CMake | Self::DotNet
+        )
     }
-    ["file:/", "link:/", "portal:/", "\"/", "\"~/", "#~/"]
-        .iter()
-        .any(|sign| memchr::memmem::find(text.as_bytes(), sign.as_bytes()).is_some())
 }
 
 pub(super) fn read(format: Format, text: &str, found: &mut Mentions) {

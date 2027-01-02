@@ -212,6 +212,7 @@ struct Builder<'a> {
     picked: Vec<Picked>,
     upstream: Option<BTreeMap<String, Arc<[Arc<Upstream>]>>>,
     placed: BTreeMap<PathBuf, Places>,
+    settled: BTreeMap<PathBuf, Place>,
 }
 
 type Picked = (Option<Workspaces>, Rc<[(String, PathBuf)]>);
@@ -327,6 +328,15 @@ impl Builder<'_> {
     }
 
     fn place(&mut self, dir: &Path) -> Place {
+        if let Some(known) = self.settled.get(dir) {
+            return known.clone();
+        }
+        let found = self.place_of(dir);
+        drop(self.settled.insert(dir.to_path_buf(), found.clone()));
+        found
+    }
+
+    fn place_of(&mut self, dir: &Path) -> Place {
         let mut is_past = false;
         let above = dir.ancestors().take_while(|folder| {
             let is_wanted = !is_past;
@@ -587,6 +597,7 @@ pub(crate) fn build(options: &Options<'_>) -> Result<Graph> {
         picked: Vec::new(),
         upstream: None,
         placed: BTreeMap::new(),
+        settled: BTreeMap::new(),
     };
     let mut affected = None;
     if let Some(base) = options.affected {

@@ -490,8 +490,18 @@ impl Reader<'_> {
         }
     }
 
+    fn depth_of(&self, manifest: &Path) -> usize {
+        folder_of(manifest)
+            .strip_prefix(&self.dir)
+            .map_or(0, |inside| inside.components().count())
+    }
+
     fn manifest(&mut self, path: &Path, text: &str) {
-        if let Some(format) = manifests::format_of(&path.to_string_lossy()) {
+        let Some(format) = manifests::format_of(&path.to_string_lossy()) else {
+            return;
+        };
+        let may_be_left_out = format.needs_a_sign() && path.starts_with(&self.dir);
+        if !may_be_left_out || manifests::leads_out(text, self.depth_of(path)) {
             self.read_as(format, path, text);
         }
     }
@@ -500,10 +510,7 @@ impl Reader<'_> {
         if !self.read.insert(path.to_path_buf()) {
             return;
         }
-        let folder = folder_of(path);
-        let depth = folder
-            .strip_prefix(&self.dir)
-            .map_or(0, |inside| inside.components().count());
+        let depth = self.depth_of(path);
         self.mentioned(path, |found| {
             found.depth = depth;
             manifests::read(format, text, found);
