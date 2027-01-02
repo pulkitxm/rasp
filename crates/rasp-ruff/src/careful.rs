@@ -29,6 +29,9 @@ const SETATTR_WITH_A_CONSTANT: &str = "B010";
 const UNNECESSARY_PASS: &str = "PIE790";
 const IMPORT_FROM_PARENT: &str = "PLR0402";
 
+const SIGNS_BEHIND_A_HASH: [&str; 5] = ["[START ", "[END ", "--8<--", "tag::", "end::"];
+const SIGNS_WITH_HASHES: [&str; 2] = ["###{", "###}"];
+
 type IsRisky = fn(&Path, &str, &[Diagnostic]) -> bool;
 
 const RISKY: [(&str, IsRisky); 8] = [
@@ -166,11 +169,13 @@ fn holds_a_needed_import(path: &Path, source: &str, found: &[Diagnostic]) -> boo
 
 fn is_read_by_a_program(comment: &str) -> bool {
     let text = comment.trim_start_matches(['#', ' ']);
-    let signs = ["[START ", "[END ", "--8<--", "tag::", "end::"];
-    ["###{", "###}"]
-        .iter()
-        .any(|sign| comment.starts_with(sign))
-        || signs.iter().any(|sign| text.starts_with(sign))
+    let starts_with = |text: &str, signs: &[&str]| signs.iter().any(|sign| text.starts_with(sign));
+    starts_with(comment, &SIGNS_WITH_HASHES) || starts_with(text, &SIGNS_BEHIND_A_HASH)
+}
+
+fn may_hold_a_part(source: &str) -> bool {
+    let mut signs = SIGNS_BEHIND_A_HASH.iter().chain(&SIGNS_WITH_HASHES);
+    signs.any(|sign| source.contains(sign))
 }
 
 fn opens_or_ends_a_part(comment: &str) -> bool {
@@ -198,6 +203,10 @@ fn parts(source: &str, is_mark: fn(&str) -> bool) -> Option<Vec<Vec<String>>> {
 }
 
 fn moves_a_part(source: &str, found: &[Diagnostic]) -> bool {
+    let sorts_imports = fixes_of(found, UNSORTED_IMPORTS).next().is_some();
+    if !sorts_imports || !(source.contains("region") || may_hold_a_part(source)) {
+        return false;
+    }
     let parts = |source: &str| parts(source, opens_or_ends_a_part);
     parts(source).is_some_and(|before| {
         before.len() > 1
@@ -207,6 +216,9 @@ fn moves_a_part(source: &str, found: &[Diagnostic]) -> bool {
 }
 
 fn empties_a_part(source: &str, found: &[Diagnostic]) -> bool {
+    if !may_hold_a_part(source) {
+        return false;
+    }
     let inside = |source: &str| {
         let parts = parts(source, is_read_by_a_program)?;
         let last = parts.len().checked_sub(1)?;
@@ -423,9 +435,8 @@ fn sets_an_unknown_attribute(_: &Path, source: &str, found: &[Diagnostic]) -> bo
 }
 
 fn has_marked_parts(source: &str) -> bool {
-    source
-        .lines()
-        .any(|line| line.trim_start().starts_with('#') && is_read_by_a_program(line.trim_start()))
+    let is_mark = |line: &str| line.starts_with('#') && is_read_by_a_program(line);
+    may_hold_a_part(source) && source.lines().any(|line| is_mark(line.trim_start()))
 }
 
 fn reaches_out_of_a_part(diagnostic: &Diagnostic) -> bool {
@@ -461,7 +472,7 @@ fn risky_rules(
         .into_iter()
         .filter(|(_, is_risky)| is_risky(path, source, found))
         .map(|(rule, _)| rule);
-    let is_marked = has_marked_parts(source);
+    let is_marked = found.iter().any(reaches_out_of_a_part) && has_marked_parts(source);
     let reaching = found
         .iter()
         .filter(|found| is_marked && reaches_out_of_a_part(found))
