@@ -1292,7 +1292,7 @@ impl Scheduler<'_> {
         }))
     }
 
-    fn from_cache(
+    fn take_from_cache(
         &mut self,
         index: usize,
         node: &Node,
@@ -1464,7 +1464,7 @@ impl Scheduler<'_> {
                 self.files = Files::Changed;
             }
             if let Some(key) = &key
-                && let Some(next) = self.from_cache(index, node, key, out)?
+                && let Some(next) = self.take_from_cache(index, node, key, out)?
             {
                 return Ok(next);
             }

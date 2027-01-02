@@ -745,7 +745,7 @@ fn a_look_at_the_files_while_another_run_has_them_stages_no_unstaged_edit() {
         real = String::from_utf8(real).unwrap().trim(),
     );
     let bin = top.path().join("bin");
-    std::fs::create_dir(&bin).unwrap();
+    std::fs::create_dir_all(&bin).unwrap();
     std::fs::write(bin.join("git"), slow).unwrap();
     std::fs::set_permissions(bin.join("git"), std::fs::Permissions::from_mode(0o755)).unwrap();
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());

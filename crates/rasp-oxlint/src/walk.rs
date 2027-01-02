@@ -1,5 +1,4 @@
 use std::{
-    collections::HashSet,
     ffi::OsStr,
     path::{Path, PathBuf},
     sync::Arc,
@@ -12,7 +11,7 @@ use oxc_linter::loader::lintable_extensions;
 use rasp_grep::ignore::{DirEntry, ParallelVisitorBuilder as _, overrides::Override};
 use rasp_write::ScriptKind;
 use rayon::prelude::*;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::cli::IgnoreOptions;
 
@@ -114,7 +113,7 @@ fn drop_files_seen_before(paths: &mut Vec<Arc<OsStr>>, linked: &[PathBuf]) {
         above.any(|folder| linked.iter().any(|link| link == folder))
     };
     let (mut behind, direct): (Vec<_>, Vec<_>) = paths.drain(..).partition(|path| is_linked(path));
-    let mut seen: HashSet<PathBuf> = direct.iter().filter_map(|path| real(path)).collect();
+    let mut seen: FxHashSet<PathBuf> = direct.iter().filter_map(|path| real(path)).collect();
     behind.sort_unstable();
     behind.retain(|path| real(path).is_none_or(|file| seen.insert(file)));
     paths.extend(direct.into_iter().chain(behind));

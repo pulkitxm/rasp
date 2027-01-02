@@ -52,7 +52,7 @@ mod platform {
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
     use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
 
-    const LONGEST_SILENCE: Duration = Duration::from_secs(2);
+    const LONGEST_SILENCE: Duration = Duration::from_secs(5);
     const PAUSE: Duration = Duration::from_millis(10);
     const KNOWS_A_WRITER_THAT_LEFT: bool = cfg!(target_os = "linux");
 
