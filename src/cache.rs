@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::fs::File;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -8,6 +7,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
 use etcetera::BaseStrategy as _;
+use rustc_hash::FxHashMap;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use twox_hash::{XxHash3_64, XxHash3_128};
@@ -454,7 +454,7 @@ impl Stored {
     }
 }
 
-type FreshShard = Mutex<HashMap<String, Fresh>>;
+type FreshShard = Mutex<FxHashMap<String, Fresh>>;
 
 #[derive(Debug)]
 struct Shared {
@@ -581,7 +581,7 @@ impl ResultCache {
         _ = self.stored().whole();
     }
 
-    fn fresh_shard(&self, hash: u64) -> Option<MutexGuard<'_, HashMap<String, Fresh>>> {
+    fn fresh_shard(&self, hash: u64) -> Option<MutexGuard<'_, FxHashMap<String, Fresh>>> {
         self.shared
             .fresh
             .get(shard_of(hash))
@@ -879,7 +879,7 @@ impl ResultCache {
 
     fn write(&self, dir: &Path) -> Result<()> {
         self.prepare(dir)?;
-        let shards: Vec<MutexGuard<'_, HashMap<String, Fresh>>> = self
+        let shards: Vec<MutexGuard<'_, FxHashMap<String, Fresh>>> = self
             .shared
             .fresh
             .iter()
@@ -1140,7 +1140,7 @@ pub(crate) fn stats(root: &Path, all: bool) -> Stats {
     } else {
         vec![base.join(repo_key(root))]
     };
-    let mut tools: HashMap<String, (usize, u64)> = HashMap::new();
+    let mut tools: FxHashMap<String, (usize, u64)> = FxHashMap::default();
     for repo in repos.into_iter().filter(|r| r.is_dir()) {
         stats.repos += 1;
         let Ok(dir) = std::fs::read_dir(&repo) else {

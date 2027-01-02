@@ -1,8 +1,8 @@
-use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::LazyLock;
 
 use regex::Regex;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::lang::Lang;
 
@@ -189,16 +189,16 @@ const DEEPEST_TEXT: usize = 20;
 
 struct Marks<'a> {
     text: &'a str,
-    known: HashMap<&'static str, Vec<usize>>,
-    ends: HashMap<(usize, &'static str), Option<usize>>,
+    known: FxHashMap<&'static str, Vec<usize>>,
+    ends: FxHashMap<(usize, &'static str), Option<usize>>,
 }
 
 impl<'a> Marks<'a> {
     fn new(text: &'a str) -> Self {
         Self {
             text,
-            known: HashMap::new(),
-            ends: HashMap::new(),
+            known: FxHashMap::default(),
+            ends: FxHashMap::default(),
         }
     }
 
@@ -313,8 +313,8 @@ pub(super) fn open_values(text: &str) -> Vec<Range<usize>> {
     let bytes = text.as_bytes();
     let mut lines = Next::new(bytes, b"\n");
     let mut comments = Next::new(bytes, b"*/");
-    let mut known = HashMap::new();
-    let mut seen = HashSet::new();
+    let mut known = FxHashMap::default();
+    let mut seen = FxHashSet::default();
     let mut found = Vec::new();
     for equals in memchr::memchr_iter(b'=', bytes) {
         let mut at = equals + 1;

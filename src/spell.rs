@@ -30,7 +30,7 @@ mod tokens;
 
 #[cfg(feature = "spell")]
 mod checker {
-    use std::collections::{BTreeSet, HashMap};
+    use std::collections::BTreeSet;
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -39,6 +39,7 @@ mod checker {
     use anyhow::{Result, bail};
     use ignore::gitignore::{Gitignore, GitignoreBuilder};
     use rayon::prelude::*;
+    use rustc_hash::FxHashMap;
 
     use crate::config::{Group, Home, Tree};
     use crate::diagnostic::{Diagnostic, Finding, Severity};
@@ -116,8 +117,8 @@ mod checker {
 
     #[derive(Default)]
     struct Places {
-        nearest: HashMap<PathBuf, usize>,
-        own: HashMap<PathBuf, usize>,
+        nearest: FxHashMap<PathBuf, usize>,
+        own: FxHashMap<PathBuf, usize>,
         all: Vec<Place>,
     }
 
@@ -162,7 +163,7 @@ mod checker {
     #[derive(Default)]
     struct Locales {
         default: Locale,
-        by_type: HashMap<String, Locale>,
+        by_type: FxHashMap<String, Locale>,
     }
 
     impl Locales {
@@ -275,8 +276,8 @@ mod checker {
 
     struct Starts {
         places: Vec<Place>,
-        dirs: HashMap<PathBuf, usize>,
-        named: HashMap<PathBuf, usize>,
+        dirs: FxHashMap<PathBuf, usize>,
+        named: FxHashMap<PathBuf, usize>,
         list: Vec<Start>,
         folders: Vec<usize>,
         later: crate::cache::Later,
@@ -291,9 +292,9 @@ mod checker {
                 paths.to_vec()
             };
             let mut places = Places::default();
-            let mut below_root: HashMap<usize, Arc<Gitignore>> = HashMap::new();
-            let mut dirs = HashMap::new();
-            let mut named = HashMap::new();
+            let mut below_root: FxHashMap<usize, Arc<Gitignore>> = FxHashMap::default();
+            let mut dirs = FxHashMap::default();
+            let mut named = FxHashMap::default();
             let mut starts = Vec::with_capacity(explicit.len());
             let mut folders = Vec::new();
             for path in explicit {
@@ -400,7 +401,7 @@ mod checker {
 
     struct Speller<'s> {
         engines: Vec<Option<typos_cli::policy::ConfigEngine<'s>>>,
-        own: HashMap<PathBuf, (own::Own<'s>, Locales)>,
+        own: FxHashMap<PathBuf, (own::Own<'s>, Locales)>,
         starts: &'s Starts,
     }
 
@@ -418,7 +419,7 @@ mod checker {
             let engines = starts.places.iter().map(engine).collect::<Result<_>>()?;
             Ok(Self {
                 engines,
-                own: HashMap::new(),
+                own: FxHashMap::default(),
                 starts,
             })
         }

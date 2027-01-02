@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
@@ -9,6 +9,7 @@ use rasp_dart::config::{ConfigCache, Exclusion, Note, Settings};
 use rasp_dart::lint::Libraries;
 use rasp_dart::{Error, Options, Version};
 use regex::Regex;
+use rustc_hash::FxHashSet;
 
 use super::dart_runs::{self, Target};
 use super::lint_cache::Linted;
@@ -748,7 +749,7 @@ fn is_hidden_in(package: &Path, file: &Path) -> bool {
     })
 }
 
-pub(crate) fn is_left_out(named: &HashSet<&Path>, file: &Path) -> bool {
+pub(crate) fn is_left_out(named: &FxHashSet<&Path>, file: &Path) -> bool {
     let is_linted = file
         .file_name()
         .and_then(|name| name.to_str())

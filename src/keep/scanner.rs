@@ -1,6 +1,7 @@
 use std::cell::OnceCell;
-use std::collections::HashSet;
 use std::ops::Range;
+
+use rustc_hash::FxHashSet;
 
 use super::literals::{Dialect, Grammar, Inside, Quote};
 use super::search;
@@ -20,7 +21,7 @@ struct Scanner<'a> {
     grammar: Grammar,
     found: Vec<Range<usize>>,
     waiting: Vec<Heredoc>,
-    lines: OnceCell<HashSet<&'a str>>,
+    lines: OnceCell<FxHashSet<&'a str>>,
     depth: usize,
     lost: bool,
 }

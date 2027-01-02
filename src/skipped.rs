@@ -1,9 +1,11 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::engine::Problem;
 use crate::style::{visible, visible_lines};
@@ -541,17 +543,17 @@ struct Folder {
 }
 
 pub(crate) struct Ignored<'a> {
-    starts: &'a HashSet<&'a Path>,
-    folders: HashMap<PathBuf, Rc<Folder>>,
+    starts: &'a FxHashSet<&'a Path>,
+    folders: FxHashMap<PathBuf, Rc<Folder>>,
     last: Option<(PathBuf, Rc<Folder>)>,
     excluded: BTreeSet<&'a Path>,
 }
 
 impl<'a> Ignored<'a> {
-    pub(crate) fn below(starts: &'a HashSet<&'a Path>) -> Self {
+    pub(crate) fn below(starts: &'a FxHashSet<&'a Path>) -> Self {
         Self {
             starts,
-            folders: HashMap::new(),
+            folders: FxHashMap::default(),
             last: None,
             excluded: BTreeSet::new(),
         }
