@@ -11,6 +11,16 @@
         unused,
         unreachable_code,
         irrefutable_let_patterns,
+        clippy::default_constructed_unit_structs,
+        clippy::match_like_matches_macro,
+        clippy::match_wildcard_for_single_variants,
+        clippy::missing_const_for_fn,
+        clippy::needless_bool,
+        clippy::needless_pass_by_ref_mut,
+        clippy::needless_pass_by_value,
+        clippy::struct_excessive_bools,
+        clippy::unnecessary_wraps,
+        clippy::unused_self,
         reason = "a lean build compiles engines out"
     )
 )]
