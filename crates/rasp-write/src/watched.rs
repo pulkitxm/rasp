@@ -1,18 +1,38 @@
-use std::sync::{Mutex, PoisonError};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 const LONGEST_GAP: Duration = Duration::from_millis(500);
 
-static WATCHED: Mutex<Option<(Instant, Duration)>> = Mutex::new(None);
+static START: LazyLock<Instant> = LazyLock::new(Instant::now);
+static LAST: AtomicU64 = AtomicU64::new(0);
+static SKIPPED: AtomicU64 = AtomicU64::new(0);
+static GAP: Mutex<()> = Mutex::new(());
 
 #[must_use]
 pub fn watched_time() -> Duration {
-    let mut watched = WATCHED.lock().unwrap_or_else(PoisonError::into_inner);
-    let now = Instant::now();
-    let (last, before) = watched.unwrap_or((now, Duration::ZERO));
-    let time = before + now.saturating_duration_since(last).min(LONGEST_GAP);
-    *watched = Some((now, time));
-    time
+    let now = nanoseconds(START.elapsed());
+    if too_long_before(now) > 0 {
+        skip(now);
+    }
+    LAST.fetch_max(now, Ordering::AcqRel);
+    Duration::from_nanos(now.saturating_sub(SKIPPED.load(Ordering::Acquire)))
+}
+
+fn nanoseconds(time: Duration) -> u64 {
+    u64::try_from(time.as_nanos()).unwrap_or(u64::MAX)
+}
+
+fn too_long_before(now: u64) -> u64 {
+    now.saturating_sub(LAST.load(Ordering::Acquire))
+        .saturating_sub(nanoseconds(LONGEST_GAP))
+}
+
+#[cold]
+fn skip(now: u64) {
+    let _one_at_a_time = GAP.lock().unwrap_or_else(PoisonError::into_inner);
+    SKIPPED.fetch_add(too_long_before(now), Ordering::AcqRel);
+    LAST.fetch_max(now, Ordering::AcqRel);
 }
 
 #[cfg(test)]
@@ -31,5 +51,19 @@ mod tests {
             std::hint::spin_loop();
         }
         assert!(began.elapsed() >= LONGEST_GAP * 2);
+        threads_that_look_together_after_a_pause_count_it_once();
+    }
+
+    fn threads_that_look_together_after_a_pause_count_it_once() {
+        for _ in 0..3 {
+            let before = watched_time();
+            std::thread::sleep(LONGEST_GAP * 2);
+            let began = Instant::now();
+            let latest = std::thread::scope(|scope| {
+                let looks: Vec<_> = (0..16).map(|_| scope.spawn(watched_time)).collect();
+                looks.into_iter().map(|look| look.join().unwrap()).max()
+            });
+            assert!(latest.unwrap() - before <= LONGEST_GAP + began.elapsed());
+        }
     }
 }

@@ -121,5 +121,11 @@ mod tests {
             std::hint::spin_loop();
         }
         assert_eq!(budget.check(0), Err(Limit::Time));
+        std::thread::sleep(limit);
+        let mut after_idle_time = Budget::new(Limits {
+            time: Some(limit / 4),
+            memory: None,
+        });
+        assert_eq!(after_idle_time.check(0), Ok(()));
     }
 }

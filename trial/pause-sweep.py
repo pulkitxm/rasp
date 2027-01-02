@@ -1,11 +1,7 @@
 import os, pathlib, signal, subprocess, sys, tempfile, time
 name, rasp = sys.argv[1], os.path.abspath(sys.argv[2])
 KINDS = {
-    "Kotlin": ("fmt --check", "A.kt", "", "val a{n}=1\n", {}),
-    "C": ("fmt --check", "a.c", "", "int  a{n};\n", {}),
-    "Dart": ("fmt --check", "a.dart", "", "var  a{n} = 1;\n", {}),
-    "Dart rules": ("lint", "lib/a.dart", "", "var a{n} = 1;\n", {"pubspec.yaml": "name: a\nenvironment:\n  sdk: ^3.5.0\n"}),
-    "Buf": ("lint", "a.proto", 'syntax = "proto3";\npackage a;\n', "message A{n} {{\n  string b = 1;\n}}\n", {"buf.yaml": "version: v2\n"}),
+    "Dart": ("fmt --check", "a.dart", "", "var  a{n} = ff(aaaaaaaaaaaaaaa(bbbbbbbbbbbbbbbb, cccccccccccccc(ddddddddddddd, eeeeeeeeeeeee)), (x) => gggggggggggggg(x, hhhhhhhhhhhhhh, [1, 2, 3]));\n", {}),
     "TFLint": ("lint", "main.tf", "", 'variable "a{n}" {{\n  type = string\n}}\n', {}),
 }
 
@@ -35,11 +31,12 @@ def run(kind, count, limit, pause):
 for kind in KINDS:
     run(kind, 10, 600, 0)
     count, took = 5_000, 0
-    while took < 3 and count < 3_000_000:
+    size = len(KINDS[kind][3]) + 4
+    while took < 3 and count * 2 * size < 10_000_000:
         count *= 2
         took, code, shown = run(kind, count, 600, 0)
     limit = int(took * 1.5) + 2
     print(f"RESULT {name} {kind}: {count} items, {took:.1f} s without a pause, exit {code}: {' / '.join(shown)[:160]!a}", flush=True)
-    for _ in range(2):
-        _, code, shown = run(kind, count, limit, took / 2)
-        print(f"RESULT {name} {kind}: limit {limit} s, paused {limit * 1.5:.0f} s, exit {code}: {' / '.join(shown)[:160]!a}", flush=True)
+    for part in range(1, 10):
+        _, code, shown = run(kind, count, limit, took * part / 10)
+        print(f"RESULT {name} {kind}: limit {limit} s, paused {limit * 1.5:.0f} s after {part * 10} %, exit {code}: {' / '.join(shown)[:160]!a}", flush=True)
