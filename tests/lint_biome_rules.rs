@@ -667,3 +667,25 @@ fn no_suggestion_puts_code_into_a_comment_or_takes_a_comment_away() {
         );
     }
 }
+
+#[test]
+fn use_strict_is_needed_in_a_commonjs_package() {
+    let repo = Repo::new("noRedundantUseStrict", "");
+    let strict = "'use strict';\nmodule.exports = 1;\n";
+    for name in ["a.js", "a.cjs", "b/a.js", "b/a.cjs"] {
+        repo.write(name, strict);
+    }
+    repo.write("c.js", "'use strict';\nexport const c = 1;\n");
+    repo.write(
+        "d.js",
+        "'use strict';\nmodule.exports = function () {\n  'use strict';\n};\n",
+    );
+    repo.write("package.json", "{ \"type\": \"commonjs\" }\n");
+    repo.write("b/package.json", "{ \"type\": \"module\" }\n");
+    let found = repo.found();
+    let found: Vec<String> = found
+        .iter()
+        .map(|(file, places)| format!("{file} {}", places.join(" ")))
+        .collect();
+    assert_eq!(found, ["b/a.js 1:1", "c.js 1:1", "d.js 3:3"]);
+}
