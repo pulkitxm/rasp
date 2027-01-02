@@ -409,7 +409,7 @@ fn command_line(proof: Proof) -> String {
             format!("`rasp {}`", words.join(" "))
         }
         Proof::Format | Proof::FormatBesidePrettier => "`rasp fmt`".to_owned(),
-        Proof::Links => "`rasp lint` on links".to_owned(),
+        Proof::Links => "`rasp lint` on links to files".to_owned(),
         Proof::Swift => "`rasp fmt` together with `rasp lint`".to_owned(),
         #[cfg(feature = "js")]
         Proof::Scripts | Proof::Biome => "`rasp lint`".to_owned(),
@@ -440,8 +440,10 @@ fn prove(next: &Files, proof: Proof) -> Result<Verdict> {
     match after {
         Ok(after) if after == before => {
             kept.keep();
-            let skipped = before.iter().filter(|row| row.starts_with(SKIPPED));
-            Ok(Verdict::Same(before.len() - skipped.count()))
+            let is_finding = |row: &&String| {
+                !row.starts_with(SKIPPED) && !row.starts_with(crate::tools::SETTING_FOR_LINKS)
+            };
+            Ok(Verdict::Same(before.iter().filter(is_finding).count()))
         }
         Ok(after) => {
             kept.restore()?;

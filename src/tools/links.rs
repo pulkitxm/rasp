@@ -300,6 +300,41 @@ pub(crate) fn lint(
     Ok(linted)
 }
 
+pub(crate) const SETTING: &str = "setting for links ";
+
+fn of_the_web(root: &Path, files: &[PathBuf], options: &LinksLint) -> Result<Vec<String>> {
+    let Some(first) = files.first() else {
+        return Ok(Vec::new());
+    };
+    let mut settings = Settings::read(root)?;
+    options.fill(&mut settings)?;
+    let first = crate::engine::relative(root, first);
+    let time = |time: Option<Duration>| time.map(|time| format!("{time:?}"));
+    let given = [
+        ("max_cache_age", time(settings.max_cache_age)),
+        (
+            "host_request_interval",
+            time(settings.host_request_interval),
+        ),
+        ("timeout", settings.timeout.map(|it| it.to_string())),
+        ("max_retries", settings.max_retries.map(|it| it.to_string())),
+        (
+            "max_concurrency",
+            settings.max_concurrency.map(|it| it.to_string()),
+        ),
+        (
+            "host_concurrency",
+            settings.host_concurrency.map(|it| it.to_string()),
+        ),
+    ];
+    let given = given
+        .into_iter()
+        .filter_map(|(name, value)| Some((name, value?)));
+    Ok(given
+        .map(|(name, value)| format!("{SETTING}in {first}: {name} = {value}"))
+        .collect())
+}
+
 pub(crate) fn broken(root: &Path) -> Result<BTreeSet<String>> {
     let pages = crate::engine::walk(&[root.to_owned()], true)
         .into_iter()
@@ -319,6 +354,7 @@ pub(crate) fn broken(root: &Path) -> Result<BTreeSet<String>> {
             ..group.home.config.lint.links.clone()
         };
         let linted = lint(root, &group.files, &options, false, false)?;
+        rows.extend(of_the_web(root, &group.files, &options)?);
         rows.extend(linted.found.iter().map(|found| {
             format!(
                 "{}:{}:{} {} {}",

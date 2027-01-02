@@ -93,7 +93,8 @@ pub(crate) use self::golang::GoFormat;
 use self::infra::note;
 pub(crate) use self::java::{JavaFormat, JavaLint};
 pub(crate) use self::links::{
-    LinksLint, broken as broken_links, may_hold_settings as may_hold_link_settings,
+    LinksLint, SETTING as SETTING_FOR_LINKS, broken as broken_links,
+    may_hold_settings as may_hold_link_settings,
 };
 pub(crate) use self::proto::ProtobufLint;
 pub(crate) use self::proto_base::names_a_folder;

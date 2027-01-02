@@ -70,7 +70,7 @@ fn a_lychee_config_moves_into_rasp_toml_and_goes() {
     for line in [
         "lychee.toml -> [lint.links] in rasp.toml",
         "  left out verbose: it is about what lychee prints, and rasp has its own output",
-        "`rasp lint` on links finds the same before and after [lint.links]: 1 finding",
+        "`rasp lint` on links to files finds the same before and after [lint.links]: 1 finding",
         "removed lychee.toml",
     ] {
         assert!(said.lines().any(|said| said == line), "{line}\n{said}");
@@ -92,7 +92,7 @@ fn a_lychee_config_with_more_than_rasp_toml_can_say_stays() {
     assert!(repo.read("lychee.toml").contains("exclude"));
     for line in [
         "  not imported exclude: [lint.links] has no setting for it; rasp keeps reading it in lychee.toml",
-        "`rasp lint` on links finds the same before and after [lint.links]: 0 findings",
+        "`rasp lint` on links to files finds the same before and after [lint.links]: 0 findings",
         "kept lychee.toml: 1 setting not imported",
     ] {
         assert!(said.lines().any(|said| said == line), "{line}\n{said}");
@@ -216,4 +216,21 @@ fn a_setting_without_a_value_in_package_json_stops_nothing() {
         let said = repo.migrate(&[]);
         assert!(repo.root.join("rasp.toml").exists(), "{package}{said}");
     }
+}
+
+#[test]
+fn a_package_that_would_lose_a_setting_for_the_web_stops_the_move() {
+    let lychee = "timeout = 1\nmax_retries = 0\n";
+    let repo = Repo::new(&[
+        ("lychee.toml", lychee),
+        ("pkg/rasp.toml", "root = true\n"),
+        ("pkg/README.md", "[a](https://example.com/)\n"),
+    ]);
+    let said = repo.migrate(&["--remove-sources"]);
+    assert_eq!(repo.read("lychee.toml"), lychee, "{said}");
+    assert!(!repo.root.join("rasp.toml").exists(), "{said}");
+    assert!(
+        said.contains("  only before: setting for links in pkg/README.md: timeout = 1"),
+        "{said}"
+    );
 }
