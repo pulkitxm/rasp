@@ -383,22 +383,43 @@ fn problem(signal: &dyn AnalyzerSignal<JsLanguage>, fix: Option<Change>) -> Opti
     })
 }
 
+const BLOCK: usize = 4096;
+
+fn shared_start(before: &[u8], after: &[u8]) -> usize {
+    let blocks = before
+        .as_chunks::<BLOCK>()
+        .0
+        .iter()
+        .zip(after.as_chunks::<BLOCK>().0)
+        .take_while(|(a, b)| a == b)
+        .count()
+        * BLOCK;
+    let rest = before.iter().skip(blocks).zip(after.iter().skip(blocks));
+    blocks + rest.take_while(|(a, b)| a == b).count()
+}
+
+fn shared_end(before: &[u8], after: &[u8]) -> usize {
+    let blocks = before
+        .rchunks_exact(BLOCK)
+        .zip(after.rchunks_exact(BLOCK))
+        .take_while(|(a, b)| a == b)
+        .count()
+        * BLOCK;
+    let (before, after) = (before.iter().rev(), after.iter().rev());
+    let rest = before.skip(blocks).zip(after.skip(blocks));
+    blocks + rest.take_while(|(a, b)| a == b).count()
+}
+
 fn changed(before: &str, after: &str, is_safe: bool) -> Option<Change> {
-    let same = |(a, b): &(char, char)| a == b;
-    let start: usize = before
-        .chars()
-        .zip(after.chars())
-        .take_while(same)
-        .map(|(a, _)| a.len_utf8())
-        .sum();
+    let mut start = shared_start(before.as_bytes(), after.as_bytes());
+    while !before.is_char_boundary(start) || !after.is_char_boundary(start) {
+        start -= 1;
+    }
     let (old, new) = (before.get(start..)?, after.get(start..)?);
-    let end: usize = old
-        .chars()
-        .rev()
-        .zip(new.chars().rev())
-        .take_while(same)
-        .map(|(a, _)| a.len_utf8())
-        .sum();
+    let mut end = shared_end(old.as_bytes(), new.as_bytes());
+    while !old.is_char_boundary(old.len() - end) || !new.is_char_boundary(new.len() - end) {
+        end -= 1;
+    }
     let old = old.get(..old.len() - end)?;
     let new = new.get(..new.len() - end)?;
     (!old.is_empty() || !new.is_empty()).then(|| Change {

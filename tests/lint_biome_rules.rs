@@ -186,6 +186,12 @@ fn a_fix_that_can_change_what_code_does_is_only_a_suggestion() {
             "Response.redirect(\"https://shop.example/\", 302)",
         ),
         (
+            "useLowercaseTestTitle",
+            "a.test.js",
+            "test(\"É and é\", () => {});\n",
+            "test(\"é and é\", () => {});\n",
+        ),
+        (
             "useNodeAssertStrict",
             "a.ts",
             "import assert from \"node:assert\";\nassert.equal(1, \"1\");\n",
