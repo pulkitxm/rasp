@@ -380,9 +380,8 @@ fn the_fix_of_a_copied_rule_does_not_read_the_whole_statement_again() {
     const MOST_FOR_A_FINDING: u64 = 6_000_000;
     let rasp = optimised_binary();
     let config = "[lint.javascript]\nplugins = []\n\n[lint.javascript.rules]\n\"biome/use-array-literals\" = \"error\"\n";
-    let rows = (0..FINDINGS)
-        .map(|index| format!("  new Array({index}, 1),\n"))
-        .collect::<String>();
+    let row: fn(usize) -> String = |index| format!("  new Array({index}, 1),\n");
+    let rows = (0..FINDINGS).map(row).collect::<String>();
     let files = [
         ("rasp.toml".to_owned(), config.to_owned()),
         (
