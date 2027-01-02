@@ -1,0 +1,80 @@
+name: markdown in rasp
+
+on:
+  push:
+    branches: [markdown-lint-next]
+    paths: [.github/workflows/markdown-rasp.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: markdown-rasp
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  build:
+    name: Build ${{ matrix.name }} like a release
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - { name: v0.1.9, ref: v0.1.9 }
+          - { name: base, ref: daea4dac7f740b6e488cb0602b61ee9e3d591a1b }
+          - { name: yaml, ref: yaml-lint }
+          - { name: markdown, ref: markdown-lint }
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - run: |
+          git log -1 --oneline
+          cargo build --release --locked --bin rasp
+          mkdir ../bin && cp target/release/rasp "../bin/${{ matrix.name }}"
+          stat -c '%s bytes %n' ../bin/* && mv ../bin bin
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rasp-${{ matrix.name }}
+          path: bin
+          overwrite: true
+
+  count:
+    name: Size and instructions against 0.1.9
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: rasp-*
+          path: bin
+          merge-multiple: true
+      - run: |
+          chmod +x bin/*
+          stat -c '%s bytes %n' bin/*
+          sudo apt-get update -qq > /dev/null
+          sudo apt-get install -y -qq valgrind > /dev/null 2>&1
+      - name: The whole list against 0.1.9 with the rules off
+        run: python3 scripts/bench.py count --base bin/v0.1.9 --head bin/markdown --limit 3
+      - name: The whole list against the base with the rules off
+        if: ${{ !cancelled() }}
+        run: python3 scripts/bench.py count --base bin/base --head bin/markdown --limit 3
+      - name: YAML alone against the base with the rules off
+        if: ${{ !cancelled() }}
+        run: python3 scripts/bench.py count --base bin/base --head bin/yaml --limit 3
+      - name: Real Markdown and YAML files with the rules on
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir ../clones
+          for name in rust-lang/book vitejs/vite prometheus-operator/kube-prometheus; do
+            git clone --quiet --depth 1 "https://github.com/$name.git" "../clones/${name#*/}"
+          done
+          python3 .github/markdown-check/rules_on.py "$PWD" bin ../clones
