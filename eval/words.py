@@ -51,6 +51,7 @@ LANGUAGES = {
     "html": (MARKUP, SCRIPT, STYLE),
     "htm": (MARKUP, SCRIPT, STYLE),
     "xhtml": (MARKUP, SCRIPT, STYLE),
+    "component.html": (MARKUP, SCRIPT, STYLE),
     "hbs": (MARKUP,),
     "handlebars": (MARKUP,),
     "css": (STYLE,),
@@ -262,6 +263,24 @@ MARKS = {
     TREE: (" # {}\n", " {} ", " !{} "),
     QUERY: ("# {}\n", " {} ", ' "{}" '),
 }
+WORDS = {
+    SCRIPT: """abstract accessor as asserts async await case catch class const constructor declare
+        default delete do else enum export extends finally for from function get global if implements
+        import in infer instanceof interface is keyof let module namespace new null of out override
+        private protected public readonly return satisfies set static super switch this throw try type
+        typeof unique using var void while with yield ? ! * @a ... = : - + ~ # ?. . => & | == ++ --
+        <b> [] {} () 1""".split(),
+    STYLE: """! !important !default > + ~ & % * - : = @a @media # . $a @{a} #{$a} -- || | and not or
+        only when from in through layer() url(a) "b" 1 1px [a] () {} / < \\ U+1 progid:a""".split(),
+    MARKUP: """< > / = <b> </b> <br/> <b <!--a--> a="b" a=b a {{a}} {a} {#if} {:else} {/if} {@html}
+        <!a> <?a?> &amp; ]]> ' " - @if } {""".split(),
+    PROSE: """* ** _ # ## > - + 1. ` ``` ~~~ [ ] [a]: [a](b) ! | --- === \\ < > <b> </b> <!--a--> &amp;
+        $ $$ : ~~ [^a] [^a]: {a} import export""".split(),
+    DATA: "- + . 1 null true \"b\" 'c' [] {} : , Infinity".split(),
+    TREE: """- ? : | > |- >+ &a *a !a !!str --- ... %YAML [ ] { } ' " # , @ ` << ~ null""".split(),
+    QUERY: """& | ! = : @a $a ... 1 "b" {a} (a:1) [a] on extend repeatable implements query fragment
+        type input enum union scalar schema directive interface null true -1""".split(),
+}
 UNMARKED = "none"
 TEMPLATE_MARKS = ("{{{{!-- {} --}}}}", "<!-- {} -->", " {} ")
 LONGEST_SAMPLE = 3000
@@ -273,23 +292,46 @@ def marks_of(kind):
     return tuple(dict.fromkeys(mark for part in LANGUAGES[kind] for mark in MARKS[part]))
 
 
+def words_of(kind):
+    return tuple(dict.fromkeys(word for part in LANGUAGES[kind] for word in WORDS[part]))
+
+
 def places(text):
-    found = {0, len(text)}
+    found = {len(text) - len(text.removeprefix("\ufeff")), len(text)}
     for match in TOKEN.finditer(text):
         found.update(match.span())
     return sorted(found)
 
 
+def chosen(found, most):
+    if most and len(found) > most:
+        return [found[at * len(found) // most] for at in range(most)]
+    return found
+
+
 def marked(text, kind, most):
-    where = places(text)
-    if most and len(where) > most:
-        where = [where[at * len(where) // most] for at in range(most)]
-    for at in where:
+    for at in chosen(places(text), most):
         for mark in marks_of(kind):
             yield text[:at] + mark.format(MARK) + text[at:]
 
 
+def with_words(text, kind, most):
+    for at in chosen(places(text), most):
+        for word in words_of(kind):
+            yield f"{text[:at]} {word} {text[at:]}"
+
+
+def without_words(text, _kind, most):
+    for start, end in chosen([match.span() for match in TOKEN.finditer(text)], most):
+        yield text[:start] + text[end:]
+
+
+CHANGES = {"marks": marked, "words": with_words, "cuts": without_words}
+
+
 def extension(path):
+    if path.name.lower().endswith(".component.html"):
+        return "component.html"
     return path.suffix.lower().removeprefix(".")
 
 
@@ -327,13 +369,13 @@ def whole_files(paths):
         yield str(path), extension(path), path
 
 
-def marked_files(paths, most):
+def marked_files(paths, most, change):
     for path in paths:
         text = path.read_bytes().decode("utf-8", "ignore")
         if len(text) > LONGEST_SAMPLE:
             continue
         yield f"{path} mark {UNMARKED}", extension(path), text.encode()
-        for number, variant in enumerate(marked(text, extension(path), most)):
+        for number, variant in enumerate(change(text, extension(path), most)):
             yield f"{path} mark {number}", extension(path), variant.encode()
 
 
@@ -456,7 +498,13 @@ def main():
         "--marks",
         type=int,
         metavar="PLACES",
-        help="put a comment and a word at this many places of each small file, 0 for every place",
+        help="change each small file at this many places, 0 for every place",
+    )
+    parser.add_argument(
+        "--change",
+        choices=CHANGES,
+        default="marks",
+        help="what to do at a place: put comments and a word that stands nowhere else, put each word and sign of the language, or cut a token",
     )
     parser.add_argument("--json", help="write every finding to this file")
     args = parser.parse_args()
@@ -464,7 +512,11 @@ def main():
     rasp = shutil.which(args.rasp) or sys.exit(f"{args.rasp} was not found")
     rasp = str(Path(rasp).resolve())
     paths = unique(found_files(args.roots, languages))
-    files = whole_files(paths) if args.marks is None else marked_files(paths, args.marks)
+    files = (
+        whole_files(paths)
+        if args.marks is None
+        else marked_files(paths, args.marks, CHANGES[args.change])
+    )
     jobs = ((batch, rasp, args.config) for batch in batches(files))
     findings, counts = [], Counter()
     for found, counted in checked(jobs, args.jobs):
