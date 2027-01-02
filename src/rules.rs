@@ -41,6 +41,7 @@ pub(crate) struct FileCtx<'a> {
     places: OnceCell<Places<'a>>,
     literals: OnceCell<Literals>,
     yaml_values: OnceCell<Vec<std::ops::Range<usize>>>,
+    is_clean_json: OnceCell<bool>,
 }
 
 impl<'a> FileCtx<'a> {
@@ -57,7 +58,14 @@ impl<'a> FileCtx<'a> {
             places: OnceCell::new(),
             literals: OnceCell::new(),
             yaml_values: OnceCell::new(),
+            is_clean_json: OnceCell::new(),
         }
+    }
+
+    fn is_clean_json(&self) -> bool {
+        *self
+            .is_clean_json
+            .get_or_init(|| repeated::has_none(without_mark(self.text)))
     }
 
     pub(crate) fn lexed(&self) -> &Arc<Lexed> {
@@ -1904,11 +1912,15 @@ fn holds_json_lines(path: &str) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("jsonl"))
 }
 
-pub(crate) fn json_syntax(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
+fn without_mark(text: &str) -> &str {
+    text.strip_prefix('\u{feff}').unwrap_or(text)
+}
+
+pub(crate) fn json_syntax(ctx: &FileCtx<'_>, is_read_for_keys: bool, out: &mut Vec<Finding>) {
     if holds_json_lines(ctx.path) {
         return;
     }
-    let text = ctx.text.strip_prefix('\u{feff}').unwrap_or(ctx.text);
+    let text = without_mark(ctx.text);
     if is_read_with_comments(ctx.path) {
         let options = ParseOptions {
             allow_loose_object_property_names: false,
@@ -1927,6 +1939,9 @@ pub(crate) fn json_syntax(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
         out.push(Finding::new(offset, offset, format!("invalid JSON: {why}")));
         return;
     }
+    if is_read_for_keys && ctx.is_clean_json() {
+        return;
+    }
     if let Err(error) = serde_json::from_str::<serde::de::IgnoredAny>(text) {
         let mark = ctx.text.len() - text.len();
         let offset = mark + offset_of(text, error.line(), error.column());
@@ -1942,10 +1957,10 @@ pub(crate) fn json_duplicate_keys(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     if holds_json_lines(ctx.path) {
         return;
     }
-    let text = ctx.text.strip_prefix('\u{feff}').unwrap_or(ctx.text);
-    if repeated::has_none(text) {
+    if ctx.is_clean_json() {
         return;
     }
+    let text = without_mark(ctx.text);
     let mark = ctx.text.len() - text.len();
     let parsed =
         jsonc_parser::parse_to_ast(text, &CollectOptions::default(), &ParseOptions::default());

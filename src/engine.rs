@@ -2641,7 +2641,10 @@ impl FilePlan<'_> {
         run("no-crlf", &|o| rules::no_crlf(&ctx, o));
         run("todo-comments", &|o| rules::todo_comments(&ctx, o));
         if lang == Lang::Json {
-            run("json-syntax", &|o| rules::json_syntax(&ctx, o));
+            let is_read_for_keys = self.level("json-duplicate-keys") != Severity::Off;
+            run("json-syntax", &|o| {
+                rules::json_syntax(&ctx, is_read_for_keys, o);
+            });
         }
         if matches!(lang, Lang::Json | Lang::Jsonc) {
             run("json-duplicate-keys", &|o| {
