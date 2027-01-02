@@ -13,6 +13,7 @@ use super::cache::{Cache, Content, Found};
 use super::config::Step;
 use crate::cache::{FileState, ResultCache};
 use crate::output::hex;
+use crate::script::ScriptKind;
 
 pub(super) type Kind = &'static [&'static str];
 
@@ -486,10 +487,16 @@ pub(super) fn targets_outside(root: &Path, dir: &Path, files: &[String]) -> Vec<
     found.into_iter().collect()
 }
 
-pub(super) fn kinds_read_together(files: &[String]) -> Vec<Kind> {
+pub(super) fn kinds_read_together(dir: &Path, files: &[String]) -> Vec<Kind> {
+    let scripts = files.iter().filter_map(|file| {
+        let is_script = Path::new(file).extension().is_none()
+            && crate::script::of_file(&dir.join(file)) == Some(ScriptKind::JavaScript);
+        is_script.then_some(".js")
+    });
+    let names: Vec<&str> = files.iter().map(String::as_str).chain(scripts).collect();
     let mut kinds: Vec<Kind> = READ_TOGETHER
         .iter()
-        .filter(|(kind, _)| files.iter().any(|file| is_of(file, kind)))
+        .filter(|(kind, _)| names.iter().any(|name| is_of(name, kind)))
         .flat_map(|(_, read)| *read)
         .copied()
         .collect();

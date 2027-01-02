@@ -373,7 +373,7 @@ fn kinds_beside(step: Step, files: &[String]) -> Option<Vec<around::Kind>> {
 fn kinds_outside(node: &Node, loaded: &Loaded, files: &[String]) -> Vec<around::Kind> {
     let (kinds, inner) = match step_of(node).filter(|_| node.spec.inputs.is_none()) {
         Some(Step::Lint) => around::kinds_beside(files).map_or_else(
-            || (around::kinds_read_together(files), &loaded.root),
+            || (around::kinds_read_together(&node.dir, files), &loaded.root),
             |kinds| (kinds, &node.dir),
         ),
         Some(Step::Schema) => (vec![around::SCHEMAS], &loaded.root),
