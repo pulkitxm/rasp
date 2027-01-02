@@ -182,7 +182,7 @@ pub(super) fn length_before_a_script(rest: &str) -> Option<usize> {
     let (tag, after) = rest.split_at(length);
     let holds_text = ["style", "textarea", "title"].contains(&name) && !tag.ends_with("/>");
     let text = if holds_text { length_of_text(after, name)? } else { 0 };
-    if tag.contains(SCRIPT_START) {
+    if names_a_script_outside_of_a_value(tag) {
         return None;
     }
     let hides_a_script = after[..text].contains(SCRIPT_START);
@@ -203,22 +203,39 @@ pub(super) fn length_of_comment(rest: &str) -> Option<usize> {
         .map(|at| COMMENT_START.len() + at + 1)
 }
 
+impl Part {
+    fn before(self, byte: u8) -> Self {
+        match (self, byte) {
+            (Self::Quoted(quote), _) if byte != quote => self,
+            (Self::Quoted(_), _) => Self::Between,
+            (Self::Equals, b'"' | b'\'') => Self::Quoted(byte),
+            (Self::Equals, _) if byte.is_ascii_whitespace() => self,
+            (Self::Between, b'=') => Self::Equals,
+            (Self::Value, _) if !byte.is_ascii_whitespace() => self,
+            (Self::Equals, _) => Self::Value,
+            _ => Self::Between,
+        }
+    }
+}
+
 fn length_of_tag(text: &str) -> Option<usize> {
-    let mut before = Part::Between;
+    let mut part = Part::Between;
     for (at, byte) in text.bytes().enumerate() {
-        before = match (before, byte) {
-            (Part::Quoted(quote), _) if byte != quote => before,
-            (Part::Quoted(_), _) => Part::Between,
-            (_, b'>') => return Some(at + 1),
-            (Part::Equals, b'"' | b'\'') => Part::Quoted(byte),
-            (Part::Equals, _) if byte.is_ascii_whitespace() => before,
-            (Part::Between, b'=') => Part::Equals,
-            (Part::Value, _) if !byte.is_ascii_whitespace() => before,
-            (Part::Equals, _) => Part::Value,
-            _ => Part::Between,
-        };
+        if byte == b'>' && !matches!(part, Part::Quoted(_)) {
+            return Some(at + 1);
+        }
+        part = part.before(byte);
     }
     None
+}
+
+fn names_a_script_outside_of_a_value(tag: &str) -> bool {
+    let mut part = Part::Between;
+    tag.bytes().enumerate().any(|(at, byte)| {
+        let is_quoted = matches!(part, Part::Quoted(_));
+        part = part.before(byte);
+        !is_quoted && tag.as_bytes()[at..].starts_with(SCRIPT_START.as_bytes())
+    })
 }
 
 fn name_of_text(tag: &str) -> Option<&'static str> {

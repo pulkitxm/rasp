@@ -399,6 +399,7 @@ fn a_mark_of_a_comment_in_a_component_hides_no_script() {
         "<!-- tea --!>",
         "<style>\n  a { content: \"<!--\"; }\n</style>",
         "<!-- <script>debugger;</script> -->",
+        "<p title=\"<script>debugger;</script>\">Tea</p>",
         "1 <!-- 2",
         "<a {",
     ] {
