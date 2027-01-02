@@ -4,7 +4,7 @@ use biome_diagnostics::Severity;
 use biome_js_factory::make;
 use biome_js_syntax::{
     AnyJsAssignment, AnyJsAssignmentPattern, AnyJsExpression, JsComputedMemberExpressionFields,
-    JsStaticMemberExpressionFields, JsUnaryExpression, JsUnaryOperator, T,
+    JsStaticMemberExpressionFields, JsSyntaxKind, JsUnaryExpression, JsUnaryOperator, T,
 };
 use biome_rowan::{AstNode, BatchMutationExt};
 use biome_rule_options::no_delete::NoDeleteOptions;
@@ -144,6 +144,9 @@ impl Rule for NoDelete {
 
     fn action(ctx: &RuleContext<Self>, argument: &Self::State) -> Option<JsRuleAction> {
         let node = ctx.query();
+        if !is_a_statement(node) {
+            return None;
+        }
 
         let assignment = to_assignment(argument).ok()?;
         let mut mutation = ctx.root().begin();
@@ -164,6 +167,12 @@ impl Rule for NoDelete {
             mutation,
         ))
     }
+}
+
+fn is_a_statement(node: &JsUnaryExpression) -> bool {
+    node.syntax()
+        .parent()
+        .is_some_and(|parent| parent.kind() == JsSyntaxKind::JS_EXPRESSION_STATEMENT)
 }
 
 /// Returns whether `expression` is a static `process.env` member access.

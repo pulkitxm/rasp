@@ -738,6 +738,17 @@ fn a_computed_name_that_says_constructor_is_no_constructor() {
 }
 
 #[test]
+fn a_delete_whose_value_is_used_is_left_to_you() {
+    let text = "if (delete shop.till) open();\n";
+    assert_eq!(places("noDelete", &[("a.js", text)]).len(), 1);
+    assert_eq!(repaired("noDelete", "a.js", text), text);
+    assert_eq!(
+        repaired("noDelete", "a.js", "delete shop.till;\n"),
+        "shop.till = undefined;\n"
+    );
+}
+
+#[test]
 fn a_finding_says_in_words_what_its_repair_does() {
     for (rule, text, said) in [
         (
