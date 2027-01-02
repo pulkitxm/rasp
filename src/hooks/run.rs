@@ -162,9 +162,30 @@ impl Context<'_> {
         Ok(lists.push.clone().unwrap_or_default())
     }
 
-    fn commit(&self, name: &str) -> Option<String> {
-        let wanted = format!("{name}^{{commit}}");
-        git::text(self.top, &["rev-parse", "--verify", "-q", &wanted]).ok()
+    fn warn_of_other_commits(&self, pushed: &[(&str, &str)]) -> Result<()> {
+        let head = git::text(self.top, &["rev-parse", "--verify", "-q", "HEAD"]).ok();
+        let is_a_tag_here = |name: &str, local: &str| {
+            let wanted = format!("{local}^{{commit}}");
+            name.starts_with("refs/tags/")
+                && git::text(self.top, &["rev-parse", "--verify", "-q", &wanted]).ok() == head
+        };
+        let names: Vec<String> = pushed
+            .iter()
+            .filter(|(name, local)| head.as_deref() != Some(local) && !is_a_tag_here(name, local))
+            .map(|(name, _)| style::visible(name).into_owned())
+            .collect();
+        let shown = names.iter().take(3).cloned().collect::<Vec<_>>().join(", ");
+        let (shown, verb, whose) = match names.len() {
+            0 => return Ok(()),
+            1 => (shown, "is", "its"),
+            2 | 3 => (shown, "are", "their"),
+            all => (format!("{shown} and {} more", all - 3), "are", "their"),
+        };
+        writeln!(
+            std::io::stderr(),
+            "warning: {shown} {verb} not checked out here, so {whose} files are checked as they are in this folder, and those that are not here are not checked"
+        )?;
+        Ok(())
     }
 
     fn push_files(&self) -> Result<Vec<PathBuf>> {
@@ -174,6 +195,7 @@ impl Context<'_> {
             .map_or_default(String::from_utf8_lossy);
         let mut files = Vec::new();
         let mut any = false;
+        let mut pushed = Vec::new();
         for line in refs.lines() {
             let parts: Vec<&str> = line.split_whitespace().collect();
             let [name, local, _, remote] = parts.as_slice() else {
@@ -183,13 +205,7 @@ impl Context<'_> {
             if is_zero(local) {
                 continue;
             }
-            if self.commit(local) != self.commit("HEAD") {
-                writeln!(
-                    std::io::stderr(),
-                    "warning: {} is not checked out here, so its files are checked as they are in this folder, and those that are not here are not checked",
-                    style::visible(name)
-                )?;
-            }
+            pushed.push((*name, *local));
             if !is_zero(remote) && git::succeeds(self.top, &["cat-file", "-e", remote]) {
                 files.extend(git::names(
                     self.top,
@@ -199,6 +215,7 @@ impl Context<'_> {
                 files.extend(new_commit_files(self.top, local)?);
             }
         }
+        self.warn_of_other_commits(&pushed)?;
         if !any {
             if git::succeeds(self.top, &["rev-parse", "--verify", "-q", "@{upstream}"]) {
                 files.extend(git::names(

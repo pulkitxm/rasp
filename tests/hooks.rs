@@ -764,6 +764,17 @@ fn a_push_of_a_branch_that_is_not_checked_out_says_what_it_checks() {
         "{}",
         text(&away.stderr)
     );
+    for name in ["a", "b", "c", "d", "e"] {
+        drop(git(root, &["branch", name, "other"]));
+    }
+    let many = git_in(root, &["push", "-q", "origin", "a", "b", "c", "d", "e"]);
+    assert!(many.status.success(), "{}", text(&many.stderr));
+    let told = text(&many.stderr);
+    assert_eq!(told.matches("warning: ").count(), 1, "{told}");
+    assert!(
+        told.contains("refs/heads/a, refs/heads/b, refs/heads/c and 2 more are not checked out"),
+        "{told}"
+    );
 }
 
 fn with_open_stdin(dir: &Path, args: &[&str]) -> (Output, std::time::Duration) {
