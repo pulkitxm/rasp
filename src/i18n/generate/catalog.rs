@@ -303,12 +303,15 @@ impl Catalog {
     }
 
     pub(crate) fn missing(&self, locale: &str, used: &BTreeSet<String>) -> Vec<String> {
-        let has = |locale: &str, key: &str| match key.strip_prefix("raw:") {
-            Some(key) => self.tree(locale).and_then(|tree| at(tree, key)).is_some(),
-            None => self
-                .read
-                .get(locale)
-                .is_some_and(|read| read.texts.contains_key(key)),
+        let holds = |locale: &str, key: &str| {
+            let read = self.read.get(locale);
+            read.is_some_and(|read| read.texts.contains_key(key))
+        };
+        let has = |locale: &str, key: &str| {
+            key.strip_prefix("raw:").map_or_else(
+                || holds(locale, key),
+                |key| self.tree(locale).and_then(|tree| at(tree, key)).is_some(),
+            )
         };
         let gone = used
             .iter()

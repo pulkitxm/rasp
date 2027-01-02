@@ -17,18 +17,30 @@ const results: Block[] = [
         `The tool [eval/next_intl.py](https://github.com/pulkitxm/rasp/blob/main/eval/next_intl.py) builds a project, fetches its pages in every language, moves the project with rasp, builds it again and compares text, status, language, links and headers, and what a browser shows. It did so for ${projects.length} public projects. Of these, ${moved.length} were moved. The others were refused with the reason, and no file of them was changed:`,
         {
           table: {
-            head: ["Project", "Equal pages", "Equal unknown addresses", "JavaScript of a page", "Note"],
+            head: [
+              "Project",
+              "Languages",
+              "Equal pages",
+              "Unknown addresses",
+              "JavaScript of a page",
+            ],
             rows: moved.map((each) => [
               link(each),
-              `${count(each.equal)} of ${count(each.pages)}, in ${each.languages} ${each.languages === 1 ? "language" : "languages"}`,
-              `${count(each.equalAddresses)} of ${count(each.addresses)}`,
+              count(each.languages),
+              `${count(each.equal)} of ${count(each.pages)}`,
+              each.addresses
+                ? `${count(each.equalAddresses)} of ${count(each.addresses)}`
+                : "",
               each.scripts
                 ? `${count(each.scripts.before)} kB, then ${count(each.scripts.after)} kB`
                 : "",
-              each.why || "none",
             ]),
           },
         },
+        "An unknown address names a language or a page that the site does not have. An app without the language in the address has none to ask for.",
+        ...moved
+          .filter((each) => each.why)
+          .map((each) => `${link(each)}: ${each.why}.`),
         {
           table: {
             head: ["Project", "Why rasp refused the move"],

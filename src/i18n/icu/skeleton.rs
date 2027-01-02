@@ -63,7 +63,11 @@ pub(super) fn date(skeleton: &str) -> Read<Value> {
     let mut options = Options::new();
     let hours = skeleton.matches('j').count();
     if hours > 0 {
-        let length = if hours % 2 == 0 { "2-digit" } else { "numeric" };
+        let length = if hours.is_multiple_of(2) {
+            "2-digit"
+        } else {
+            "numeric"
+        };
         put(&mut options, "hour", length);
     }
     let mut rest = skeleton.as_str();
@@ -75,7 +79,7 @@ pub(super) fn date(skeleton: &str) -> Read<Value> {
         let same = rest.chars().take_while(|c| letters.contains(*c));
         let length = same.take(most).count();
         rest = rest.get(length..).unwrap_or("");
-        if rest.matches('\'').count() % 2 == 0 {
+        if rest.matches('\'').count().is_multiple_of(2) {
             date_field(&mut options, first, length)?;
         }
     }
