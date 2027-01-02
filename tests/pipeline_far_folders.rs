@@ -975,6 +975,65 @@ fn a_change_in_what_dot_net_reads_above_a_project_runs_the_task_again() {
     all_count(DOT_NET);
 }
 
+const CMAKE: &[Case] = &[
+    Case {
+        name: "cmake absolute",
+        config: IN_APP,
+        files: &[(
+            "app/CMakeLists.txt",
+            "get_filename_component(ROOT ${CMAKE_CURRENT_SOURCE_DIR}/.. ABSOLUTE)\nadd_subdirectory(${ROOT}/lib lib)\n",
+        )],
+        far: "lib/a.c",
+    },
+    Case {
+        name: "cmake folder of a file",
+        config: IN_APP,
+        files: &[(
+            "app/CMakeLists.txt",
+            "get_filename_component(ROOT ${CMAKE_CURRENT_SOURCE_DIR} DIRECTORY)\nadd_subdirectory(${ROOT}/lib lib)\n",
+        )],
+        far: "lib/a.c",
+    },
+    Case {
+        name: "cmake modules",
+        config: IN_APP,
+        files: &[(
+            "app/CMakeLists.txt",
+            "list(APPEND CMAKE_MODULE_PATH \"${CMAKE_SOURCE_DIR}/../cmake\")\ninclude(Foo)\n",
+        )],
+        far: "cmake/Foo.cmake",
+    },
+    Case {
+        name: "cmake top from below",
+        config: IN_APP,
+        files: &[
+            ("app/CMakeLists.txt", "add_subdirectory(src)\n"),
+            (
+                "app/src/CMakeLists.txt",
+                "add_executable(a ${CMAKE_SOURCE_DIR}/../shared/a.c)\n",
+            ),
+        ],
+        far: "shared/a.c",
+    },
+    Case {
+        name: "cmake variable of the top",
+        config: IN_APP,
+        files: &[
+            (
+                "app/CMakeLists.txt",
+                "get_filename_component(MORE ${CMAKE_SOURCE_DIR}/../more REALPATH)\nadd_subdirectory(src)\n",
+            ),
+            ("app/src/CMakeLists.txt", "add_executable(a ${MORE}/a.c)\n"),
+        ],
+        far: "more/a.c",
+    },
+];
+
+#[test]
+fn a_change_behind_a_variable_of_cmake_runs_the_task_again() {
+    all_count(CMAKE);
+}
+
 const COPIES: &[Case] = &[
     Case {
         name: "copy in a built folder",

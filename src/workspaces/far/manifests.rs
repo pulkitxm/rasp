@@ -882,12 +882,9 @@ const COMMANDS: [&str; 14] = [
     "target_link_directories",
 ];
 
-const SOURCE_FOLDERS: [&str; 4] = [
-    "CMAKE_CURRENT_SOURCE_DIR",
-    "CMAKE_CURRENT_LIST_DIR",
-    "CMAKE_SOURCE_DIR",
-    "PROJECT_SOURCE_DIR",
-];
+const FOLDERS_OF_THIS_FILE: [&str; 2] = ["CMAKE_CURRENT_SOURCE_DIR", "CMAKE_CURRENT_LIST_DIR"];
+
+const WRITTEN_BY_CMAKE: [&str; 5] = ["BINARY", "BUILD", "INSTALL", "OUTPUT", "PREFIX"];
 
 fn with_variables(word: &str, known: &BTreeMap<String, String>) -> Option<String> {
     let mut out = String::new();
@@ -896,7 +893,7 @@ fn with_variables(word: &str, known: &BTreeMap<String, String>) -> Option<String
         out.push_str(before);
         let (name, left) = after.split_once('}')?;
         rest = left;
-        if SOURCE_FOLDERS.contains(&name) {
+        if FOLDERS_OF_THIS_FILE.contains(&name) {
             out.push('.');
         } else {
             out.push_str(known.get(name)?);
@@ -906,8 +903,39 @@ fn with_variables(word: &str, known: &BTreeMap<String, String>) -> Option<String
     Some(out)
 }
 
+fn variable_of_cmake(
+    name: &str,
+    words: &[String],
+    value_of: impl Fn(&str) -> Option<String>,
+) -> Option<(String, String)> {
+    match (name, words) {
+        ("set", [variable, value, ..]) => Some((variable.clone(), value_of(value)?)),
+        ("cmake_path", [what, variable, .., value]) if what == "SET" => {
+            Some((variable.clone(), value_of(value)?))
+        }
+        ("get_filename_component", [variable, path, how, ..]) => {
+            let path = value_of(path)?;
+            match how.as_str() {
+                "ABSOLUTE" | "REALPATH" => Some((variable.clone(), path)),
+                "DIRECTORY" | "PATH" => {
+                    let inner = path.rsplit_once('/');
+                    let folder = inner.filter(|(_, name)| !matches!(*name, "." | ".."));
+                    let above = || format!("{path}/..");
+                    let folder = folder.map_or_else(above, |(folder, _)| folder.to_owned());
+                    Some((variable.clone(), folder))
+                }
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
 fn cmake(text: &str, found: &mut Mentions) {
-    if !found.is_outside && !text.contains("..") {
+    let knows_a_folder = || found.properties.keys().any(|name| text.contains(name));
+    let leads_up = ["..", "get_filename_component"];
+    let leads_up = leads_up.iter().any(|part| text.contains(part));
+    if !found.is_outside && !leads_up && !knows_a_folder() {
         return;
     }
     let plain: String = text
@@ -915,7 +943,13 @@ fn cmake(text: &str, found: &mut Mentions) {
         .map(|line| line.split('#').next().unwrap_or_default())
         .flat_map(|line| [line, "\n"])
         .collect();
-    let mut known = BTreeMap::new();
+    let mut known = found.properties.clone();
+    let top = vec![".."; found.depth].join("/");
+    let top = if top.is_empty() { "." } else { &top };
+    let is_a_project = plain.to_ascii_lowercase().contains("project(");
+    let own = if is_a_project { "." } else { top };
+    drop(known.insert("CMAKE_SOURCE_DIR".to_owned(), top.to_owned()));
+    drop(known.insert("PROJECT_SOURCE_DIR".to_owned(), own.to_owned()));
     for call in plain.split(')') {
         let Some((name, inner)) = call.split_once('(') else {
             continue;
@@ -929,11 +963,27 @@ fn cmake(text: &str, found: &mut Mentions) {
                 word.trim_end_matches('>').to_owned()
             })
             .collect();
-        if name == "set"
-            && let [variable, value, ..] = words.as_slice()
-            && let Some(value) = with_variables(value, &known)
-        {
-            drop(known.insert(variable.clone(), value));
+        let value_of = |word: &str| with_variables(word, &known);
+        if let Some((variable, value)) = variable_of_cmake(&name, &words, value_of) {
+            if value.split('/').any(|part| part == "..") {
+                let is_written = WRITTEN_BY_CMAKE.iter().any(|part| variable.contains(part));
+                if !is_written && name == "set" {
+                    found.seen(&value);
+                }
+                let value = found.seen_from_here(&value);
+                drop(found.properties.insert(variable.clone(), value.clone()));
+                drop(known.insert(variable, value));
+            } else {
+                drop(known.insert(variable, value));
+            }
+            continue;
+        }
+        if name == "list" {
+            for word in words.iter().skip(2) {
+                if let Some(path) = with_variables(word, &known) {
+                    found.seen(&path);
+                }
+            }
             continue;
         }
         if !COMMANDS.contains(&name.as_str()) {
