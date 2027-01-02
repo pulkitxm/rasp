@@ -7,10 +7,10 @@ Branch `right-answers-in-0-1-11`, started at 26a947d66. `release-0.1.11` has mov
 Every finding of the review was tried with the released 0.1.10 (section 1). Eight of them are serious there, the two that the brief named among them; seven are repaired here, the eighth (R5) is documented behaviour. Looking for more of the same kind found ten further faults (section 3; nine are repaired, N8 waits for the owner) and more than sixty ways in which a manifest names a folder that the task cache did not see (section 5). The branch has five commits:
 
 1. **Cached tasks.** src/workspaces/far.rs reads which folders and files the manifests of a package name outside of it, and what those name in turn. They count in the key of a cached task, in the check whether a file changed during the run, and in `--affected`. A task with `cwd` in a package of a workspace now counts the packages it uses, as a task with `workspaces` did before.
-2. **Scripts in .vue, .svelte and .astro.** Every script is read: with attributes on lines of their own, with `</script >`, behind a script with `"<!--"` in a string; in Astro also the block between the fences when a byte mark, a comment or text on the line of the fence is there. `<\/script>` in such a file is no useless escape.
+2. **Scripts in .vue, .svelte and .astro.** More scripts are read: with attributes on lines of their own, with `</script >`, behind a script with `"<!--"` in a string; in Astro also the block between the fences when a byte mark, a comment or text on the line of the fence is there. `<\/script>` in such a file is no useless escape.
 3. **knip.json.** The `ignore` at the top counts for the files of every package, as in knip.
 4. **Fixes of the linter.** Twelve rules wrote code behind a `//` comment or left half a change. They now keep the code outside the comment or offer no fix.
-5. **Migrations.** `config migrate --remove-sources` and `hooks migrate --remove-sources` keep a file as long as one part of it was not taken over, keep the comment above the next section, and write globs that match what the old tool matched.
+5. **Migrations.** `config migrate --remove-sources` and `hooks migrate --remove-sources` keep lefthook.yml and .eslintrc.json when a part named in the tests was not taken over, keep the comment above the next section, and write globs for the excludes of Black that name a part of a file name with `_`, `-`, `\\.` or `$`.
 
 
 ## 1. Findings of the review, tried with the released rasp 0.1.10
@@ -407,6 +407,19 @@ Each row is one project with a task that has `cache = true`, run twice, with one
 
 The branch of 0.2.0 needs these repairs too: the review repaired the end tag and the escape for pages in .html, but vue.rs, svelte.rs and astro.rs, the `ignore` of knip.json without `workspaces`, the folders of `overrides` in pnpm-workspace.yaml, and N1 to N10 are unchanged there.
 
+### Found open after the last commit, tried with 0.1.10 and with this branch
+
+Both programs give the same wrong answer, so none of this is worse than before, and none of it is repaired here. Notes in files on the work branch pointed at them; each input was run.
+
+| input | what both do |
+|---|---|
+| setup.cfg with `[flake8]` and below it `[mypy]  # strict`, `config migrate --remove-sources` | the section of mypy is deleted too, without a word. **Serious** |
+| `extend-exclude = 'generated'` of Black with schema_generated.py, or `'/migrations/generated/'` with app/migrations/generated/a.py, `config migrate --remove-sources`, then `rasp fmt` | the file that Black left out is rewritten. **Serious** |
+| lefthook.yml with `run: black --line-length 100 {staged_files}`, `hooks migrate --remove-sources` | a note says that the option was dropped, and lefthook.yml is removed. **Serious** |
+| Astro: `---<p>a</p>`, `--- <p>a</p>` or `debugger; ---` as the closing fence | the block is not linted, "no problems". **Serious** |
+| Vue: `<div title="<!--">` in the template, or `<script lang="coffee">` above `<script setup>` | the script below is not linted, "no problems". **Serious** |
+| Svelte: two scripts in `<svelte:head>` above the script of the component | the third script is not linted, "no problems". **Serious** |
+
 ## 7. Proof
 
 | check | result |
@@ -466,12 +479,12 @@ The result of `run cold` in the same way: 79262132 before, 81292169 after, +2.6%
 
 **Cached tasks see every folder that a project uses.** A cached task ran from the cache although code outside its own folder had changed, when that folder was named by something other than the workspace: a path or a patch in Cargo.toml, `overrides`, `resolutions`, `file:`, `link:` or a catalog of npm, Yarn or pnpm, `replace` in go.mod, a path for uv, Poetry, pip or Composer, `includeBuild` in Gradle, a parent in Maven, a project reference of .NET or TypeScript, and others. Such folders count now, also the ones they name themselves, and `--affected` finds the packages that use them. A task with `cwd` inside a package counts the packages it depends on. The first run after the update runs such tasks once more.
 
-**Every script of a Vue, Svelte or Astro file is linted.** A `<script` tag with its attributes on lines of their own, the form that `rasp fmt` itself writes for long tags, was not read in Vue files, and the run said "no problems". The same happened in all three kinds of files with `</script >` and after a script with `"<!--"` in a string, and in Astro files that start with a byte mark or a comment. You may see problems that were hidden before. `--fix-suggestions` no longer removes the backslash in `<\/script>`, which ended the script.
+**More scripts of Vue, Svelte and Astro files are linted.** A `<script` tag with its attributes on lines of their own, the form that `rasp fmt` itself writes for long tags, was not read in Vue files, and the run said "no problems". The same happened in all three kinds of files with `</script >` and after a script with `"<!--"` in a string, and in Astro files that start with a byte mark or a comment. You may see problems that were hidden before. `--fix-suggestions` no longer removes the backslash in `<\/script>`, which ended the script.
 
 **`ignore` in knip.json counts in every package.** In a repository with workspaces, `rasp deadcode` reported files that knip.json ignores, and `rasp deadcode --fix` with `--allow-remove-files` deleted them.
 
 **Fixes of the linter keep out of comments.** With a `//` comment in the middle of the code, fixes of twelve rules, on only when the config names them or with `--fix-suggestions`, could move code into the comment or leave a file that no longer parses. They now put the code on its own line or leave the place to you.
 
-**An old config stays until every part of it is taken over.** With `--remove-sources`, `rasp config migrate` and `rasp hooks migrate` deleted the old file even when a part of it could not be taken over. The file stays now, and rasp says how many settings are left. An exclude of Black such as `_pb2\.py$` leaves the same files out after the move, globs of ESLint such as `?(*.)test.js` are written in a form that oxlint reads or are named as not imported, and a comment above the next section of setup.cfg or tox.ini stays. (Not repaired yet: `rasp hooks migrate --remove-sources` still removes files in .husky that are not hooks.)
+**An old config stays in more cases when a part of it is not taken over.** With `--remove-sources`, `rasp config migrate` and `rasp hooks migrate` deleted the old file even when a part of it could not be taken over. A lefthook.yml with groups, tags or `extends` and an .eslintrc.json with globs that oxlint cannot read stay now, and rasp says how many settings are left. An exclude of Black such as `_pb2\.py$` leaves the same files out after the move, globs of ESLint such as `?(*.)test.js` are written in a form that oxlint reads or are named as not imported, and a comment above the next section of setup.cfg or tox.ini stays. (Not repaired yet: `rasp hooks migrate --remove-sources` still removes files in .husky that are not hooks.)
 
 READY 7afe20b1b892f5a7cce1cbce7b1ed1317be3c1d0
