@@ -180,7 +180,7 @@ impl State {
     }
 
     pub(crate) fn begin(&mut self, commit: &Commit, by: &str, stage: Stage) -> u64 {
-        self.runs += 1;
+        self.runs = self.runs.saturating_add(1);
         self.last = Some(Run {
             number: self.runs,
             commit: commit.id.clone(),
