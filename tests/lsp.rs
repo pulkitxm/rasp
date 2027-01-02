@@ -2889,6 +2889,17 @@ fn a_file_without_a_linter_is_logged_and_not_shown_to_the_user() {
 }
 
 #[test]
+fn spelling_is_checked_in_a_page_whose_last_list_item_below_a_table_stays_open() {
+    let text = "teh text\n\n| a |\n|-|\n- <b";
+    let dir = project(&[("a.md", text)]);
+    let path = dir.path().join("a.md");
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.open(&path, text);
+    let found = client.published(&path, 1);
+    assert_eq!(rules(&found), ["typos", "final-newline"]);
+}
+
+#[test]
 fn a_duplicate_yaml_key_is_shown_in_the_editor() {
     let text = "a: 1\na: 2\n";
     let dir = project(&[("a.yaml", text)]);
