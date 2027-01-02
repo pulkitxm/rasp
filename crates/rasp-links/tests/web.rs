@@ -346,27 +346,24 @@ fn secrets_do_not_follow_a_redirect_to_another_host() {
 }
 
 #[test]
-fn one_host_gets_one_request_at_a_time() {
+fn one_host_gets_no_more_requests_at_a_time_than_the_settings_say() {
     let slow = |_: &Asked, _| {
         std::thread::sleep(Duration::from_millis(30));
         page("200 OK", "", "")
     };
-    let links =
-        |server: &Server| -> Vec<String> { (0..8).map(|n| server.at(&format!("/{n}"))).collect() };
-    let server = Server::with(slow);
-    assert!(
-        outcomes("", &links(&server))
-            .iter()
-            .all(|one| one == "fine")
-    );
-    assert_eq!(server.most.load(Ordering::SeqCst), 1);
-    let server = Server::with(slow);
-    assert!(
-        outcomes("host_concurrency = 4\n", &links(&server))
-            .iter()
-            .all(|one| one == "fine")
-    );
-    assert!((2..=4).contains(&server.most.load(Ordering::SeqCst)));
+    for (settings, most) in [
+        ("", 2..=4),
+        ("host_concurrency = 1\n", 1..=1),
+        ("host_concurrency = 2\n", 2..=2),
+        ("max_concurrency = 1\n", 1..=1),
+    ] {
+        let server = Server::with(slow);
+        let links: Vec<String> = (0..8).map(|n| server.at(&format!("/{n}"))).collect();
+        let found = outcomes(settings, &links);
+        assert!(found.iter().all(|one| one == "fine"), "{found:?}");
+        let together = server.most.load(Ordering::SeqCst);
+        assert!(most.contains(&together), "{together} with `{settings}`");
+    }
 }
 
 #[test]
@@ -377,7 +374,10 @@ fn a_host_that_asks_for_a_pause_gets_it() {
         _ => page("200 OK", "", ""),
     });
     assert_eq!(
-        outcomes("", &[server.at("/x"), server.at("/y")]),
+        outcomes(
+            "host_concurrency = 1\n",
+            &[server.at("/x"), server.at("/y")]
+        ),
         ["fine", "fine"]
     );
     let times = server.times();
@@ -386,7 +386,10 @@ fn a_host_that_asks_for_a_pause_gets_it() {
     let before = server.asked().len();
     let began = Instant::now();
     assert_eq!(
-        outcomes("", &[server.at("/never"), server.at("/z")]),
+        outcomes(
+            "host_concurrency = 1\n",
+            &[server.at("/never"), server.at("/z")]
+        ),
         [unasked, unasked]
     );
     assert_eq!(server.asked().len() - before, 1);

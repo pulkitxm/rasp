@@ -104,7 +104,7 @@ impl Web {
             named: named.clone(),
         };
         let pace = Pace {
-            together: settings.host_concurrency.unwrap_or(1).max(1),
+            together: settings.host_concurrency.unwrap_or(4).max(1),
             interval: settings
                 .host_request_interval
                 .unwrap_or(Duration::from_millis(100)),

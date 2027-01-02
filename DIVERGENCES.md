@@ -4095,8 +4095,8 @@ and `crates/rasp-links/src/files.rs`.
 
 ## Web links: fewer requests, and a host that asks for a pause gets it
 
-rasp sends one request at a time to each host, where lychee 0.24.2 sends up to
-four, and starts with `HEAD`. It waits as long as `Retry-After` says, up to a
+rasp sends at most four requests at a time to each host, where lychee 0.24.2
+sends up to ten, and starts with `HEAD`. It waits as long as `Retry-After` says, up to a
 minute. When a host asks for a longer pause or refuses with 429 again and
 again, rasp stops asking it and warns that its other links were not checked;
 lychee counts each of them as broken. Answers with 500, 502, 503 and 504 are
