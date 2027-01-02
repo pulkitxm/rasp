@@ -27,6 +27,7 @@ members = [
   "crates/rasp-infra",
   "crates/rasp-java",
   "crates/rasp-kotlin",
+  "crates/rasp-links",
   "crates/rasp-svelte-fmt",
   "crates/rasp-markdown",
   "crates/rasp-oxc-config",
