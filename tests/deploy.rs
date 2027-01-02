@@ -199,7 +199,10 @@ check = {{ url = "{address}", text = "page of {{commit}}", timeout = 1 }}
     let (code, said) = deploy(&["--if-new"]);
     assert_eq!(code, 0, "{said}");
     assert!(
-        said.contains(&format!("nothing to deploy: {}", bad.get(..8).unwrap())),
+        said.contains(&format!(
+            "nothing to deploy: {} Bad was taken back; the next commit is new",
+            bad.get(..8).unwrap()
+        )),
         "the commit it went back from stays back: {said}"
     );
     project.write("page.txt", "page");
@@ -297,6 +300,16 @@ needs_env = "TOKEN"
     assert_eq!(state["out"]["commit"], json!(first), "{state}");
     let said = project.git(&["worktree", "list"]);
     assert_eq!(said.lines().count(), 1, "{said}");
+}
+
+#[test]
+fn a_plan_keeps_a_command_of_several_lines_together() {
+    let project = Project::new("[deploy.site]\nrun = '''\nset -e\necho one\n'''\n");
+    let said = project.passes(&["deploy", "--dry-run"]);
+    assert!(
+        said.contains("  command    set -e\n             echo one\n  way back   none yet"),
+        "{said}"
+    );
 }
 
 #[test]
@@ -1147,6 +1160,11 @@ fn one_name_can_be_left_out_and_several_cannot() {
 fn settings_that_cannot_work_are_told() {
     for (table, why) in [
         ("[deploy.a]\n", "either `recipe` or `run`"),
+        ("[deploy.a]\nrun = \" \"\n", "an empty `run`"),
+        (
+            "[deploy.a]\nrun = \"x\"\nrollback = \"\"\n",
+            "an empty `rollback`",
+        ),
         (
             "[deploy.a]\nrun = \"x\"\nargs = [\"y\"]\n",
             "`args` without a `recipe`",

@@ -95,6 +95,15 @@ impl Deployment {
         if self.recipe.is_some() == self.run.is_some() {
             bail!("needs either `recipe` or `run`, and not both");
         }
+        let empty = [("run", &self.run), ("rollback", &self.rollback)]
+            .into_iter()
+            .find(|(_, script)| {
+                let script = script.as_ref();
+                script.is_some_and(|script| script.trim().is_empty())
+            });
+        if let Some((key, _)) = empty {
+            bail!("has an empty `{key}`, so nothing would happen");
+        }
         if self.recipe.is_none() && !self.args.is_empty() {
             bail!("sets `args` without a `recipe`; write them into `run`");
         }

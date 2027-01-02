@@ -514,7 +514,7 @@ impl Way<'_> {
             pipeline::stdout(),
             "{} {}",
             style.dim("$"),
-            style.bold(&visible_lines(&self.secrets.mask(script)))
+            style.bold(&visible_lines(&self.secrets.mask(script.trim_end())))
         )?;
         let says = |text: &str| {
             let mut out = pipeline::stdout();
@@ -580,7 +580,7 @@ fn deploy(
         let reason = if !place.is_allowed {
             place.refusals.first().cloned()
         } else if !state.is_new(target.repo, &commit.id) {
-            Some(format!("{} is out already", commit.shown()))
+            Some(state.why_not_new(target.repo, commit))
         } else {
             None
         };

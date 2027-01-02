@@ -106,6 +106,25 @@ impl State {
             .any(|known| repo.contains(known, commit))
     }
 
+    pub(crate) fn why_not_new(&self, repo: &Repo, commit: &Commit) -> String {
+        let shown = commit.shown();
+        let back_from = self.back_from.as_deref();
+        let good = self.out.as_ref().filter(|out| out.is_good);
+        match back_from.filter(|back_from| repo.contains(back_from, &commit.id)) {
+            _ if good.is_some_and(|out| repo.contains(&out.commit, &commit.id)) => {
+                format!("{shown} is out already")
+            }
+            Some(back_from) if back_from == commit.id => {
+                format!("{shown} was taken back; the next commit is new")
+            }
+            Some(back_from) => format!(
+                "{shown} is older than {}, which was taken back; the next commit is new",
+                super::repo::short(back_from)
+            ),
+            None => format!("{shown} is out already"),
+        }
+    }
+
     pub(crate) fn earlier(&self) -> Option<&Release> {
         let out = self.out.as_ref().map(|out| &out.commit);
         self.releases

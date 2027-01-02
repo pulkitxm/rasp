@@ -220,6 +220,10 @@ pub(super) fn status(loaded: &Loaded, name: Option<&str>, as_json: bool) -> Resu
     Ok(ExitCode::SUCCESS)
 }
 
+fn beside(script: &str) -> String {
+    visible_lines(script.trim_end()).replace('\n', "\n             ")
+}
+
 fn back(target: &Target<'_>, state: &State) -> String {
     let deployment = target.deployment;
     if let Some(rollback) = &deployment.rollback {
@@ -336,7 +340,7 @@ pub(super) fn plan(loaded: &Loaded, repo: &Repo, name: &str, as_json: bool) -> R
         )?;
     }
     if let Some(script) = &plan.script {
-        writeln!(out, "  command    {}", visible_lines(script))?;
+        writeln!(out, "  command    {}", beside(script))?;
     }
     if let Some(cwd) = &deployment.cwd {
         writeln!(out, "  in         {}", visible(cwd))?;
