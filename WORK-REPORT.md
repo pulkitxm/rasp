@@ -4,7 +4,7 @@ Read: the eight repairs in this area on `settings-with-review` (de3b7e760), and 
 
 ## Verdict
 
-Draft, last checks are running. So far: **it can go out with the commits of this branch. Without 00f1e0b7a a `lint` step stays green although something is broken, which 0.1.10 does too.**
+Draft, the last checks are running, nothing of this area is open in them. **It can go out with the commits of this branch. Without 00f1e0b7a a `lint` step stays green although something is broken, which 0.1.10 does too.**
 
 **For 0.1.11:** the first finding below (`lint`, `fmt` and `schema` steps stay green although something is broken) is in 0.1.10 too. Its commit, 00f1e0b7a, applies without a conflict to `release-0.1.11` (0e8ef11b4) together with its tests. It was not built there.
 
@@ -67,4 +67,4 @@ Findings 3 to 9 in 0.1.10: no folder outside of the workspace counts there, and 
 
 ## Checks
 
-Done and clean: `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings`, `scripts/clippy-elsewhere.py` for Windows and macOS. Still running: the whole test suite, the count of instructions, the growth tests, the tests without root.
+Done and clean: `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings`, `scripts/clippy-elsewhere.py` for Windows and macOS, every test program of this area (caches, pipelines, workspaces, watch, daemon, the unit tests of rasp), the tests about unreadable files without root, and the new growth test. 263 of 813 test programs are through without a failure. Still running: the other test programs and the count of instructions.
