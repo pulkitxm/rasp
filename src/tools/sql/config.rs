@@ -49,7 +49,18 @@ const MISFIRES: &[Misfire] = &[
     },
 ];
 
+fn needs_a_home() -> Result<()> {
+    let set = ["HOME", "USERPROFILE"].map(|name| Some((name, std::env::var_os(name)?)));
+    match set.into_iter().flatten().next() {
+        Some((name, folder)) if folder.is_empty() => Err(anyhow!(
+            "the environment variable {name} is empty, so the settings of sqruff cannot be looked up; set it to your home folder, or unset it"
+        )),
+        _ => Ok(()),
+    }
+}
+
 pub(super) fn settings(path: &Path) -> Result<Settings> {
+    needs_a_home()?;
     let loaded = rasp_write::once_let_go(path, || {
         let loaded = ConfigLoader.try_load_config_up_to_path(dunce::simplified(path), None, false);
         let refused = loaded.as_ref().err();
