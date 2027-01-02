@@ -1,6 +1,6 @@
 # Windows, Ctrl-Z, cache keys and the page audit
 
-Not finished: the last full run of the tests (289 of 942 programs so far, none failed).
+Not finished: the last full run of the tests (788 of 942 programs so far, none failed).
 Base: one-settings-file-and-more-rules at 5a9b02bf.
 
 The tests of this branch must run on macOS and Windows before it goes in. Here
