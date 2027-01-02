@@ -5,11 +5,13 @@ use rustc_hash::FxHashMap;
 
 use super::file::{File, Location};
 use super::options::Severity;
+use super::written::Brace;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Layout {
     Always,
     Kept(Range<usize>),
+    KeptBrace(Brace),
     Wrapped(Range<usize>),
 }
 

@@ -1,4 +1,4 @@
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
 use std::ops::Range;
 use std::sync::{Arc, LazyLock};
 
@@ -31,11 +31,21 @@ impl<'f> Formatter<'f> {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Brace {
+    pub gap: Range<usize>,
+    pub item: Range<usize>,
+    pub body: Option<Range<usize>>,
+    pub is_member: bool,
+}
+
 pub struct Written<'w> {
     source: &'w str,
     formatter: &'w Formatter<'w>,
     moved: OnceCell<Vec<usize>>,
     wrapped: OnceCell<FxHashSet<usize>>,
+    level: OnceCell<Option<&'w str>>,
+    asked: Cell<usize>,
 }
 
 impl<'w> Written<'w> {
@@ -45,6 +55,8 @@ impl<'w> Written<'w> {
             formatter,
             moved: OnceCell::new(),
             wrapped: OnceCell::new(),
+            level: OnceCell::new(),
+            asked: Cell::new(0),
         }
     }
 
@@ -56,6 +68,67 @@ impl<'w> Written<'w> {
         self.formatter.settings()
     }
 
+    fn level(&self) -> Option<&'w str> {
+        *self.level.get_or_init(|| {
+            let source = self.source;
+            let lines = source.lines().filter(|line| !line.trim().is_empty());
+            let (line, next) = lines
+                .clone()
+                .zip(lines.skip(1))
+                .find(|(line, _)| line.ends_with('{'))?;
+            blanks(next).strip_prefix(blanks(line))
+        })
+    }
+
+    pub fn keeps_brace(&self, brace: &Brace) -> bool {
+        self.keeps_brace_alone(brace)
+            .unwrap_or_else(|| self.keeps_lines(&brace.gap))
+    }
+
+    fn keeps_brace_alone(&self, brace: &Brace) -> Option<bool> {
+        let Brace {
+            gap,
+            item,
+            body,
+            is_member,
+        } = brace;
+        let length = item.len() - body.as_ref().map_or(0, Range::len);
+        if self.asked.get() + length > self.source.len()
+            || self.source.contains("swift-format-ignore")
+        {
+            return None;
+        }
+        let above = self.source.get(..item.start)?;
+        let indentation = above.rsplit('\n').next()?;
+        let depth = if indentation.is_empty() {
+            0
+        } else {
+            let level = self.level().filter(|level| !level.is_empty())?;
+            let depth = indentation.len().checked_div(level.len())?;
+            (level.repeat(depth) == indentation).then_some(depth)?
+        };
+        let mut text = "do {\n".repeat(depth - usize::from(*is_member && depth > 0));
+        if *is_member && depth > 0 {
+            text.push_str("class A {\n");
+        }
+        text.push_str(indentation);
+        let start = text.len();
+        if let Some(body) = body {
+            text.push_str(self.source.get(item.start..body.start)?);
+            text.push_str("\nlet a = 1\n");
+            text.push_str(self.source.get(body.end..item.end)?);
+        } else {
+            text.push_str(self.source.get(item.clone())?);
+        }
+        text.push('\n');
+        text.push_str(&"}\n".repeat(depth));
+        self.asked.set(self.asked.get() + text.len());
+        let output = format(&text, self.settings()).ok()?;
+        let place = |position: usize| Some(position.checked_sub(item.start)? + start);
+        let gap = place(gap.start)?..place(gap.end)?;
+        Some(has_none(&moved(&text, &output), &gap))
+    }
+
     pub fn keeps_lines(&self, range: &Range<usize>) -> bool {
         let moved = self.moved.get_or_init(|| {
             format(self.source, self.settings())
@@ -63,8 +136,7 @@ impl<'w> Written<'w> {
                 .filter(|text| text != self.source)
                 .map_or_else(Vec::new, |text| moved(self.source, &text))
         });
-        let next = moved.partition_point(|position| *position <= range.start);
-        moved.get(next).is_none_or(|position| *position > range.end)
+        has_none(moved, range)
     }
 
     pub fn wraps(&self, gap: &Range<usize>, gaps: impl FnOnce() -> Vec<Range<usize>>) -> bool {
@@ -98,6 +170,16 @@ impl<'w> Written<'w> {
             .map(|(_, end)| end)
             .collect()
     }
+}
+
+fn has_none(moved: &[usize], range: &Range<usize>) -> bool {
+    let next = moved.partition_point(|position| *position <= range.start);
+    moved.get(next).is_none_or(|position| *position > range.end)
+}
+
+fn blanks(line: &str) -> &str {
+    let text = line.trim_start_matches([' ', '\t']);
+    line.strip_suffix(text).unwrap_or_default()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

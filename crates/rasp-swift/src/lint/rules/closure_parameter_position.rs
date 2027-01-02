@@ -12,6 +12,7 @@ pub const RULE: Rule = Rule::warning("closure_parameter_position", check);
 const REASON: &str = "Closure parameters should be on the same line as opening brace";
 
 fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
+    let keeps_breaks = file.written.settings().respects_existing_line_breaks;
     for closure in file.nodes::<ClosureExprSyntax<'_>>() {
         let Some(signature) = closure.signature() else {
             continue;
@@ -23,7 +24,12 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
             if file.line_number(position) != line {
                 report.at(position, REASON);
                 if starts_below {
-                    report.accept_from_formatter(position, Layout::Kept(brace..position));
+                    let layout = if keeps_breaks {
+                        Layout::Always
+                    } else {
+                        Layout::Kept(brace..position)
+                    };
+                    report.accept_from_formatter(position, layout);
                 }
             }
         }

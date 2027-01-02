@@ -4,6 +4,7 @@ use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::{Layout, Report};
 use crate::lint::trivia::{has_block_comment, has_comment, length_through};
+use crate::lint::written::Brace;
 use crate::syntax::{
     ActorDeclSyntax, ClassDeclSyntax, EnumDeclSyntax, ExtensionDeclSyntax, ForStmtSyntax,
     FunctionCallExprSyntax, FunctionDeclSyntax, IfExprSyntax, InitializerDeclSyntax, Keyword,
@@ -119,7 +120,7 @@ fn check_brace(
     if file.line_number(start) != file.line_number(position) {
         report.at(position, REASON);
         if has_no_room(file, previous, brace) {
-            report.accept_from_formatter(position, Layout::Kept(start..position));
+            report.accept_from_formatter(position, asked(previous, brace));
         }
         if let Some((end, replacement)) = joined(previous, brace) {
             report.edit(position, start..end, replacement);
@@ -133,6 +134,39 @@ fn check_brace(
         report.at(position, REASON);
         report.edit(position, start + kept..position, " ");
     }
+}
+
+fn asked(previous: TokenSyntax<'_>, brace: TokenSyntax<'_>) -> Layout {
+    let gap = previous.end_position_before_trailing_trivia()..brace.start_position();
+    let is_item = |node: &Syntax<'_>| {
+        matches!(
+            node.kind(),
+            SyntaxKind::CodeBlockItem | SyntaxKind::MemberBlockItem
+        )
+    };
+    let Some((block, item)) = brace
+        .parent()
+        .and_then(|block| Some((block, block.ancestors().find(is_item)?)))
+    else {
+        return Layout::Kept(gap);
+    };
+    let inside = brace.end_position_before_trailing_trivia();
+    let close = block
+        .last_token()
+        .filter(|close| close.token_kind() == TokenKind::RightBrace)
+        .filter(|_| {
+            matches!(
+                block.kind(),
+                SyntaxKind::CodeBlock | SyntaxKind::MemberBlock
+            ) && ends_line(brace)
+                && !has_comment(brace.trailing_trivia())
+        });
+    Layout::KeptBrace(Brace {
+        gap,
+        item: item.start_position()..item.end_position_before_trailing_trivia(),
+        body: close.map(|close| inside..close.start_position()),
+        is_member: item.kind() == SyntaxKind::MemberBlockItem,
+    })
 }
 
 fn has_no_room(file: &File<'_>, previous: TokenSyntax<'_>, brace: TokenSyntax<'_>) -> bool {
@@ -269,5 +303,16 @@ mod tests {
             lines("ignore_multiline_function_signatures"),
             [3, 7, 9, 11, 17]
         );
+    }
+
+    #[test]
+    fn many_braces_of_one_statement_take_little_time() {
+        let call = format!("  {}()\n  {{\n    b\n  }},\n", "call".repeat(25));
+        let text = |count| format!("let all = [\n{}]\n", call.repeat(count));
+        crate::growth::in_a_straight_line("braces", 1_500, text, |text| {
+            let config = crate::lint::Configuration::default();
+            let found = crate::lint::lint(std::path::Path::new("a.swift"), text, &config);
+            assert!(found.is_ok());
+        });
     }
 }
