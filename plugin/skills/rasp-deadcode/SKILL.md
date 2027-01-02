@@ -19,6 +19,8 @@ rasp deadcode
 - Exit `1`: something is unused.
 - Exit `2`: a file, manifest or config could not be read, so `--fix` removes nothing. Repair that first.
 
+`did not look at` names packages outside the workspace: run it there.
+
 JavaScript settings are in `[deadcode]` in `rasp.toml`. `rasp config migrate` moves knip's there. Python and Rust settings are in their manifests. `--lang js`, `--lang python` or `--lang rust` picks one language, `-W web` one package of a monorepo.
 
 ## 2. Check each finding before you delete

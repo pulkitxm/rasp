@@ -314,7 +314,7 @@ fn lib_name(key: &str) -> String {
     key.replace('-', "_")
 }
 
-fn sources(dir: &Path, nested: &[PathBuf]) -> String {
+fn sources(dir: &Path, nested: &[PathBuf], manifests: &mut Vec<PathBuf>) -> String {
     let mut text = String::new();
     let mut walk = rasp_grep::ignore::WalkBuilder::new(dir);
     _ = walk
@@ -322,6 +322,9 @@ fn sources(dir: &Path, nested: &[PathBuf]) -> String {
         .filter_entry(|e| e.file_name() != "target" && e.file_name() != ".git");
     for entry in crate::skipped::walked(&walk) {
         let path = entry.path();
+        if super::elsewhere::lang_of(path).is_some() {
+            manifests.push(path.to_path_buf());
+        }
         if nested
             .iter()
             .any(|n| n != dir && n.starts_with(dir) && path.starts_with(n))
@@ -375,6 +378,9 @@ fn written_out_by(name: &str) -> Option<&str> {
 pub(crate) struct Analysis {
     pub(crate) findings: Vec<Finding>,
     pub(crate) without_code: Vec<PathBuf>,
+    pub(crate) manifests: Vec<PathBuf>,
+    pub(crate) walked: Vec<PathBuf>,
+    pub(crate) looked_at: Vec<PathBuf>,
 }
 
 pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Analysis> {
@@ -388,6 +394,8 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Analysis> {
     let mut crates: Option<Vec<PathBuf>> = None;
     let mut findings = Vec::new();
     let mut without_code = Vec::new();
+    let mut manifests = Vec::new();
+    let mut walked = Vec::new();
     for dir in &packages {
         let manifest = dir.join("Cargo.toml");
         let Some(text) = crate::skipped::text(&manifest) else {
@@ -398,7 +406,8 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Analysis> {
             continue;
         }
         let skip = ignored(&text);
-        let code = sources(dir, &packages);
+        let code = sources(dir, &packages, &mut manifests);
+        walked.push(dir.clone());
         if code.is_empty() && crate::skipped::unread_so_far().is_empty() {
             without_code.push(dir.clone());
             continue;
@@ -479,6 +488,9 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Analysis> {
     Ok(Analysis {
         findings,
         without_code,
+        manifests,
+        walked,
+        looked_at: packages,
     })
 }
 
