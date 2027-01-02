@@ -624,6 +624,25 @@ fn a_script_with_a_long_first_line_is_formatted() {
 }
 
 #[test]
+fn an_include_of_biome_without_a_folder_stays_in_the_top_folder() {
+    let biome = "{ \"linter\": { \"enabled\": false }, \"overrides\": [{ \"includes\": [\"*.js\", \"main.ts\"], \"javascript\": { \"formatter\": { \"quoteStyle\": \"single\" } } }] }\n";
+    let double = "export const b = \"x\";\n";
+    let single = "export const b = 'x';\n";
+    let repo = Repo::new(&[
+        ("biome.json", biome),
+        ("a.js", single),
+        ("main.ts", single),
+        ("src/b.js", double),
+        ("src/main.ts", double),
+    ]);
+    let (code, out) = repo.run(&["config", "migrate", "--remove-sources"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(!repo.exists("biome.json"), "{out}");
+    let (code, out) = repo.run(&["fmt", "--check", "a.js", "main.ts", "src"]);
+    assert_eq!(code, 0, "{out}");
+}
+
+#[test]
 fn a_biome_json_that_another_one_extends_is_kept() {
     for (extends, is_kept) in [
         ("[\"//\"]", true),

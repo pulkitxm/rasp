@@ -8,7 +8,7 @@ use serde_json::{Value as Json, json};
 use toml::{Table, Value};
 
 use super::format::{extended_below, has_files, with_extensions};
-use super::globs::{TAKEN_BACK, of_biome, takes_back};
+use super::globs::{Globs, TAKEN_BACK, UNCLEAR, Unclear, inside, of_biome, takes_back};
 use super::native::{self, Natives};
 use super::own::{Move, Proof};
 use super::oxlint::{PATH, TARGET, put, to_toml};
@@ -365,8 +365,14 @@ pub(super) fn moves(files: &Files) -> Result<Vec<Move>> {
     let places = ["files", "linter", "assist"]
         .iter()
         .filter_map(|key| config.get(key));
-    if takes_back(places.chain(own.into_iter().flatten())) {
-        source.lost(TAKEN_BACK.0, TAKEN_BACK.1);
+    let reaches = ["/linter", "/assist"].map(|section| reach(&config, section));
+    let problem = if takes_back(places.chain(own.into_iter().flatten())) {
+        Some(TAKEN_BACK)
+    } else {
+        reaches.iter().any(Result::is_err).then_some(UNCLEAR)
+    };
+    if let Some((what, why)) = problem {
+        source.lost(what, why);
         return Ok(vec![Move {
             source,
             path: PATH,
@@ -428,10 +434,10 @@ fn table(config: &Json, project: &Project, source: &mut Source) -> (Table, Table
     unknown(base, "", source);
     let mut overrides = Vec::new();
     let mut changed: BTreeSet<&str> = BTreeSet::new();
-    let places = [config.pointer("/files"), config.pointer("/linter")];
-    let (files, exclude) = of_biome(places.into_iter().flatten());
+    let reach = reach(config, "/linter").unwrap_or_default();
+    let (files, exclude) = reach.clone();
     let everywhere = rules.clone();
-    natives.everywhere(&files, &exclude, rules.native);
+    natives.everywhere(&files, rules.native);
     if files.is_empty() && exclude.is_empty() {
         put(&mut table, "rules", Value::Table(rules.rules));
     } else {
@@ -466,9 +472,13 @@ fn table(config: &Json, project: &Project, source: &mut Source) -> (Table, Table
                 missing.add(name, now, in_force, &mut rules, source);
             }
         }
-        let (files, exclude) = of_biome(std::iter::once(item));
+        let own = of_biome(std::iter::once(item));
+        let left_out = own.1.clone();
+        let Some((files, exclude)) = below(&reach, own, &place, source) else {
+            continue;
+        };
         let globals = own_globals(item);
-        natives.beside(&files, &exclude, rules.native, &everywhere.native);
+        natives.beside(&files, &left_out, rules.native, &everywhere.native);
         if !rules.rules.is_empty() || !globals.is_empty() {
             let mut place = scope(&files, &exclude, rules.rules);
             if let Value::Table(fields) = &mut place {
@@ -477,6 +487,7 @@ fn table(config: &Json, project: &Project, source: &mut Source) -> (Table, Table
             overrides.push(place);
         }
     }
+    natives.nowhere(&reach.1);
     if missing.imported.contains("noUndeclaredVariables") {
         let known = ["browser", "node"].map(|name| (name.to_owned(), true.into()));
         put(&mut table, "env", Value::Table(known.into_iter().collect()));
@@ -499,6 +510,24 @@ fn table(config: &Json, project: &Project, source: &mut Source) -> (Table, Table
         put(&mut table, "plugins", Value::Array(all));
     }
     (table, natives.table())
+}
+
+fn reach(config: &Json, section: &str) -> Result<Globs, Unclear> {
+    let of = |place: &str| of_biome(config.pointer(place).into_iter());
+    inside(&of("/files"), of(section))?.ok_or(Unclear)
+}
+
+fn below(reach: &Globs, own: Globs, place: &str, source: &mut Source) -> Option<Globs> {
+    let found = inside(reach, own);
+    match found {
+        Ok(None) => source.dropped(
+            format!("{place}includes"),
+            "Biome does not look at these files, because other `includes` leave them out",
+        ),
+        Err(Unclear) => source.lost(format!("{place}includes"), UNCLEAR.1),
+        Ok(Some(_)) => {}
+    }
+    found.ok().flatten()
 }
 
 fn names_rule(item: &Json, name: &str) -> bool {
@@ -578,12 +607,9 @@ fn organizer_setting(options: Option<&Json>, source: &mut Source) -> Value {
 
 fn organize(config: &Json, table: &mut Table, source: &mut Source) {
     let only = |value: Value| Table::from_iter([(ORGANIZER.to_owned(), value)]);
-    let places = |section: &str| {
-        let places = [config.pointer("/files"), config.pointer(section)];
-        of_biome(places.into_iter().flatten())
-    };
     let everywhere = organizer(config);
-    let (files, exclude) = places("/assist");
+    let reach = reach(config, "/assist").unwrap_or_default();
+    let (files, exclude) = reach.clone();
     let mut first = None;
     if everywhere.is_some() {
         let value = organizer_setting(everywhere, source);
@@ -601,7 +627,7 @@ fn organize(config: &Json, table: &mut Table, source: &mut Source) {
     }
     let mut last = Vec::new();
     let own = config.get("overrides").and_then(Json::as_array);
-    for item in own.into_iter().flatten() {
+    for (at, item) in own.into_iter().flatten().enumerate() {
         let Some(over) = item.get("assist") else {
             continue;
         };
@@ -610,7 +636,11 @@ fn organize(config: &Json, table: &mut Table, source: &mut Source) {
         let now = organizer(&merged);
         if now != everywhere {
             let value = organizer_setting(now, source);
-            let (files, exclude) = of_biome(std::iter::once(item));
+            let own = of_biome(std::iter::once(item));
+            let place = format!("overrides[{at}].");
+            let Some((files, exclude)) = below(&reach, own, &place, source) else {
+                continue;
+            };
             last.push(scope(&files, &exclude, only(value)));
         }
     }

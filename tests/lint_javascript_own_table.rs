@@ -995,3 +995,63 @@ fn what_an_override_of_biome_leaves_out_keeps_its_css_rules() {
     assert_eq!(found.len(), 1, "{out}");
     assert!(found[0].starts_with("legacy/kept/a.css"), "{out}");
 }
+
+#[test]
+fn a_rule_of_biome_reaches_only_files_that_every_list_of_includes_names() {
+    let set = "\"rules\": { \"preset\": \"none\", \"suspicious\": { \"noVar\": \"error\" } }";
+    let again = "\"rules\": { \"suspicious\": { \"noVar\": \"error\" } }";
+    for (biome, found, not_found) in [
+        (
+            format!("\"linter\": {{ \"includes\": [\"**\", \"!*.js\"], {set} }}"),
+            "src/b.js",
+            "a.js",
+        ),
+        (
+            format!(
+                "\"files\": {{ \"includes\": [\"src/**\"] }}, \"linter\": {{ \"includes\": [\"**/*.js\"], {set} }}"
+            ),
+            "src/b.js",
+            "a.js",
+        ),
+        (
+            format!(
+                "\"files\": {{ \"includes\": [\"**\", \"!src/gen/**\"] }}, \"linter\": {{ \"rules\": {{ \"preset\": \"none\" }} }}, \"overrides\": [{{ \"includes\": [\"src/**\"], \"linter\": {{ {again} }} }}]"
+            ),
+            "src/b.js",
+            "src/gen/c.js",
+        ),
+        (
+            format!(
+                "\"files\": {{ \"includes\": [\"src/**\"] }}, \"linter\": {{ \"rules\": {{ \"preset\": \"none\" }} }}, \"overrides\": [{{ \"includes\": [\"**/*.js\"], \"linter\": {{ {again} }} }}]"
+            ),
+            "src/gen/c.js",
+            "a.js",
+        ),
+    ] {
+        let biome = format!(
+            "{{ {biome}, \"assist\": {{ \"enabled\": false }}, \"formatter\": {{ \"enabled\": false }} }}\n"
+        );
+        let repo = Repo::new(&[
+            ("biome.json", &biome),
+            ("a.js", VAR),
+            ("src/b.js", VAR),
+            ("src/gen/c.js", VAR),
+        ]);
+        let (code, out) = repo.run(&["config", "migrate"]);
+        assert_eq!(code, 0, "{out}");
+        let (code, out) = repo.run(&["lint", "--format", "json"]);
+        assert_eq!(code, 1, "{biome}:\n{out}");
+        let names = |file: &str| out.contains(&format!("\"{file}\""));
+        assert!(names(found) && !names(not_found), "{biome}:\n{out}");
+    }
+}
+
+#[test]
+fn includes_of_biome_that_cannot_be_joined_are_named() {
+    let biome = "{ \"files\": { \"includes\": [\"{src,lib}/**\"] }, \"linter\": { \"includes\": [\"**/a*/**\"] } }\n";
+    let repo = Repo::new(&[("biome.json", biome), ("a.js", VAR)]);
+    let (code, out) = repo.run(&["config", "migrate", "--remove-sources"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("have to match at once"), "{out}");
+    assert!(repo.exists("biome.json"), "{out}");
+}
