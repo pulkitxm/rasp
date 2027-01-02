@@ -62,8 +62,33 @@ A safe version would be the reader of this change for the called script: follow 
 
 The test `a_command_of_rasp_starts_no_program_but_the_ones_that_count` keeps this true: it puts a trap in place of each other program.
 
-**Tests.** `tests/own_commands.rs` (14 tests, 52 forms of commands through `rasp plan`) and `src/pipeline/own/tests.rs` (9 tests, 130 refused forms, `.exe` names of Windows). Every task exists as a command and as a step.
+**Tests.** `tests/own_commands.rs` (15 tests, 52 forms of commands through `rasp plan`) and `src/pipeline/own/tests.rs` (9 tests, 130 refused forms, `.exe` names of Windows). Every task exists as a command and as a step.
 
-- Red before: with the reader of commands switched off, 9 of the 14 fail. The others describe what was right before and must stay so.
-- Red without the guards: with a reader that takes every command that holds a name of rasp, 8 of the 14 fail, among them each test of a guard (forms, xargs names, PATH, functions of bash, another rasp, code of the project, git and xargs, the workspace around dead code).
+- Red before: with the reader of commands switched off, 9 of the 14 tests written by then fail. The others describe what was right before and must stay so.
+- Red without the guards: with a reader that takes every command that holds a name of rasp, 8 of those 14 fail, among them each test of a guard (forms, xargs names, PATH, functions of bash, another rasp, code of the project, git and xargs, the workspace around dead code).
 - Another version of rasp: rasp built once as 0.1.10 and once as 0.1.11, `rasp plan` over 16 tasks (8 commands, 8 steps): every key differs.
+
+**Instructions** (`scripts/bench.py count`, both builds as in the job "No command gets slower"). `bench.py` has no "run cold", so a small script outside the repository gave it two more lines for this measurement: `run` with an empty cache, and `plan` of a project whose tasks are four commands of rasp alone. The benchmark itself is unchanged.
+
+| Command | Before | After | Change |
+| --- | --- | --- | --- |
+| plan | 37,326,014 | 37,327,277 | +0.0 % |
+| run warm | 34,719,158 | 34,734,826 | +0.0 % |
+| run cold | 72,136,075 | 72,185,608 | +0.1 % |
+| plan of four commands of rasp alone | 66,306,833 | 66,980,264 | +1.0 % |
+
+@@BENCH
+
+@@CHECKS
+
+## Still open
+
+- `rasp` installed through npm is a small script on the PATH that starts the program. It is not the rasp that computes the key, so everything counts as before there. The step is the way out: `step = "deadcode"`, `step = "fmt"`.
+- `2>&1`, `cd`, `rasp ci` and `--config` count everything. Each could be read later; each needs its own proof.
+- `rasp deadcode` looks into `node_modules` for the programs that packages bring. Installed files that git ignores are in no key, neither for a command nor for a step; only the lock files and the marks of the package manager are. This is as before.
+- Dead code of a project that imports files outside its npm or Cargo workspace (`../../other/a.ts`) does not notice a change there. This is as before, too.
+- Nothing was run on macOS or Windows. The code for Windows passes `cargo check` (C parts replaced by empty objects, as no Microsoft compiler is here).
+
+## For the release notes
+
+A `run` task made only of rasp's own commands, such as `rasp deadcode` or `git ls-files -z -- '*.ts' | xargs -0 rasp fmt --check`, now counts only the programs that these commands start. Before, it ran again after every update of Chrome, CMake or another program that any file of the project names. rasp reads such a command strictly, and anything it does not understand still counts every program. Dead code has a built-in step: `step = "deadcode"`. The keys of these tasks change once, so each of them runs one more time after the update.
