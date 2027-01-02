@@ -1,13 +1,18 @@
 use crate::JsRuleAction;
+use crate::services::semantic::Semantic;
 use biome_analyze::{
-    Ast, FixKind, Rule, RuleDiagnostic, RuleSource, context::RuleContext, declare_lint_rule,
+    FixKind, Rule, RuleDiagnostic, RuleSource, context::RuleContext, declare_lint_rule,
     options::PreferredQuote,
 };
 use biome_console::markup;
 use biome_diagnostics::Severity;
 use biome_js_factory::make::{js_directive, js_directive_list, token};
 use biome_languages::JsFileSource;
-use biome_js_syntax::{JsScript, JsSyntaxKind, JsSyntaxToken, T};
+use biome_js_semantic::{BindingExtensions, SemanticModel};
+use biome_js_syntax::{
+    JsFunctionExpression, JsIdentifierAssignment, JsScript, JsStaticMemberExpression, JsSyntaxKind,
+    JsSyntaxNode, JsSyntaxToken, T,
+};
 use biome_rowan::{AstNode, AstNodeList, BatchMutationExt, TriviaPieceKind};
 use biome_rule_options::use_strict_mode::UseStrictModeOptions;
 
@@ -49,7 +54,7 @@ declare_lint_rule! {
 }
 
 impl Rule for UseStrictMode {
-    type Query = Ast<JsScript>;
+    type Query = Semantic<JsScript>;
     type State = ();
     type Signals = Option<Self::State>;
     type Options = UseStrictModeOptions;
@@ -101,6 +106,9 @@ impl Rule for UseStrictMode {
 
     fn action(ctx: &RuleContext<Self>, _state: &Self::State) -> Option<JsRuleAction> {
         let node = ctx.query().clone();
+        if needs_sloppy_mode(&node, ctx.model()) {
+            return None;
+        }
         let mut mutation = ctx.root().begin();
         let value = match ctx.preferred_quote() {
             PreferredQuote::Double => "\"use strict\"",
@@ -165,4 +173,59 @@ impl Rule for UseStrictMode {
             mutation,
         ))
     }
+}
+
+const NAMES_OF_A_MODULE: [&str; 3] = ["exports", "module", "require"];
+
+fn needs_sloppy_mode(script: &JsScript, model: &SemanticModel) -> bool {
+    script.syntax().descendants().any(|node| match node.kind() {
+        JsSyntaxKind::JS_IDENTIFIER_ASSIGNMENT => {
+            JsIdentifierAssignment::cast(node).is_some_and(|target| {
+                target.binding(model).is_none()
+                    && target.name_token().is_ok_and(|name| {
+                        !NAMES_OF_A_MODULE.contains(&name.text_trimmed())
+                    })
+            })
+        }
+        JsSyntaxKind::JS_STATIC_MEMBER_EXPRESSION => JsStaticMemberExpression::cast(node)
+            .is_some_and(|member| {
+                let text = member.to_trimmed_text();
+                matches!(text.text(), "arguments.callee" | "arguments.caller")
+            }),
+        JsSyntaxKind::JS_THIS_EXPRESSION => is_this_of_a_called_function(&node),
+        _ => false,
+    })
+}
+
+fn is_this_of_a_called_function(this: &JsSyntaxNode) -> bool {
+    let function = this.ancestors().find(|node| {
+        matches!(
+            node.kind(),
+            JsSyntaxKind::JS_FUNCTION_EXPRESSION
+                | JsSyntaxKind::JS_FUNCTION_DECLARATION
+                | JsSyntaxKind::JS_METHOD_CLASS_MEMBER
+                | JsSyntaxKind::JS_METHOD_OBJECT_MEMBER
+                | JsSyntaxKind::JS_GETTER_CLASS_MEMBER
+                | JsSyntaxKind::JS_GETTER_OBJECT_MEMBER
+                | JsSyntaxKind::JS_SETTER_CLASS_MEMBER
+                | JsSyntaxKind::JS_SETTER_OBJECT_MEMBER
+                | JsSyntaxKind::JS_CONSTRUCTOR_CLASS_MEMBER
+                | JsSyntaxKind::JS_PROPERTY_CLASS_MEMBER
+                | JsSyntaxKind::JS_STATIC_INITIALIZATION_BLOCK_CLASS_MEMBER
+        )
+    });
+    let Some(function) = function.and_then(JsFunctionExpression::cast) else {
+        return false;
+    };
+    let user = function
+        .syntax()
+        .ancestors()
+        .skip(1)
+        .find(|node| node.kind() != JsSyntaxKind::JS_PARENTHESIZED_EXPRESSION);
+    user.is_some_and(|user| {
+        user.kind() == JsSyntaxKind::JS_CALL_EXPRESSION
+            && user
+                .first_child()
+                .is_some_and(|callee| callee.text_trimmed_range().contains_range(function.range()))
+    })
 }

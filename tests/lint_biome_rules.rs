@@ -180,8 +180,8 @@ fn a_fix_that_can_change_what_code_does_is_only_a_suggestion() {
         (
             "useStrictMode",
             "a.cjs",
-            "total = 1;\n",
-            "\"use strict\";\ntotal = 1;\n",
+            "let total = 1;\n",
+            "\"use strict\";\nlet total = 1;\n",
         ),
         (
             "noUnusedTemplateLiteral",
@@ -519,6 +519,23 @@ fn a_finding_says_in_words_what_its_repair_does() {
         let out = String::from_utf8(repo.lint(&[]).stdout).unwrap();
         assert!(out.contains(said), "{out}");
     }
+}
+
+#[test]
+fn a_script_that_strict_mode_breaks_is_not_made_strict() {
+    for text in [
+        "if (typeof Till === \"undefined\") Till = require(\"./till\");\n",
+        "const open = function () { return arguments.callee; };\nopen();\n",
+        "const all = (function () { return this; })();\nall.till = 1;\n",
+    ] {
+        assert_eq!(places("useStrictMode", &[("a.cjs", text)]).len(), 1);
+        assert_eq!(repaired("useStrictMode", "a.cjs", text), text);
+    }
+    let text = "let till;\ntill = 1;\nexports = module.exports = till;\n";
+    assert_eq!(
+        repaired("useStrictMode", "a.cjs", text),
+        format!("\"use strict\";\n{text}")
+    );
 }
 
 #[test]
