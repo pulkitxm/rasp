@@ -1128,6 +1128,25 @@ fn a_header_without_the_ends_of_line_it_needs_is_an_error_and_no_endless_wait() 
 }
 
 #[test]
+fn a_message_whose_method_is_no_text_is_answered_and_the_server_goes_on() {
+    let dir = project(&[("a.py", "import os\n")]);
+    let path = dir.path().join("a.py");
+    let mut client = Client::start(dir.path(), &json!({}));
+    for message in [
+        r#"{"id":"odd","method":5,"params":{}}"#,
+        r#"{"method":["a"]}"#,
+        r#"{"id":[1],"method":null}"#,
+    ] {
+        client.raw(format!("Content-Length: {}\r\n\r\n{message}", message.len()).as_bytes());
+    }
+    let refused = client.wait(|message| message["id"] == "odd");
+    assert_eq!(refused["error"]["code"], -32601, "{refused}");
+    client.open(&path, "import os\n");
+    assert_eq!(rules(&client.published(&path, 1)), ["ruff/F401"]);
+    assert_eq!(client.stop(), Some(0));
+}
+
+#[test]
 fn an_editor_that_says_something_unknown_is_still_served() {
     let dir = project(&[("a.py", "import os\n")]);
     let path = dir.path().join("a.py");

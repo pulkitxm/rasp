@@ -3,7 +3,7 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, bounded, unbounded};
-use lsp_server::{Connection, Message, Notification};
+use lsp_server::{Connection, Message, Notification, Request};
 use serde_json::Value;
 
 const LISTENING: Duration = Duration::from_secs(10);
@@ -66,6 +66,7 @@ impl Wires {
 fn next(input: &mut impl BufRead) -> io::Result<Option<Message>> {
     loop {
         let (frame, head, was_mended) = framed(input)?;
+        let body = frame.get(head..).unwrap_or_default();
         return match Message::read(&mut frame.as_slice()) {
             Ok(message) => Ok(message.map(|message| match message {
                 Message::Notification(note) if was_mended => {
@@ -73,15 +74,29 @@ fn next(input: &mut impl BufRead) -> io::Result<Option<Message>> {
                 }
                 other => other,
             })),
-            Err(_) if frame.get(head..).is_some_and(asks_nothing) => continue,
-            Err(error) => Err(error),
+            Err(error) => match object(body) {
+                Some(message) => match with_a_name(&message) {
+                    Some(message) => Ok(Some(message)),
+                    None => continue,
+                },
+                None => Err(error),
+            },
         };
     }
 }
 
-fn asks_nothing(body: &[u8]) -> bool {
-    serde_json::from_slice::<Value>(body)
-        .is_ok_and(|message| message.is_object() && message.get("method").is_none())
+fn object(body: &[u8]) -> Option<Value> {
+    serde_json::from_slice(body).ok().filter(Value::is_object)
+}
+
+fn with_a_name(message: &Value) -> Option<Message> {
+    let method = message.get("method")?.to_string();
+    let params = message.get("params").cloned().unwrap_or_default();
+    let id = message.get("id").cloned().map(serde_json::from_value);
+    Some(match id {
+        Some(Ok(id)) => Message::Request(Request { id, method, params }),
+        _ => Message::Notification(Notification { method, params }),
+    })
 }
 
 fn framed(input: &mut impl BufRead) -> io::Result<(Vec<u8>, usize, bool)> {
@@ -95,6 +110,10 @@ fn framed(input: &mut impl BufRead) -> io::Result<(Vec<u8>, usize, bool)> {
         let line = frame.get(start..).unwrap_or_default();
         if line == b"\r\n" {
             break;
+        }
+        if !line.ends_with(b"\r\n") {
+            let head = frame.len();
+            return Ok((frame, head, false));
         }
         size = length(line).unwrap_or(size);
     }
@@ -111,10 +130,6 @@ fn framed(input: &mut impl BufRead) -> io::Result<(Vec<u8>, usize, bool)> {
 fn without_halves(mut note: Notification) -> Notification {
     if note.method == "textDocument/didChange"
         && let Some(changes) = note.params.get_mut("contentChanges")
-        if !line.ends_with(b"\r\n") {
-            let head = frame.len();
-            return Ok((frame, head, false));
-        }
         && let Some(list) = changes.as_array()
         && list
             .iter()
