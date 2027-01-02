@@ -92,22 +92,35 @@ fn library_names(dependency: &Dependency, crates: &[PathBuf]) -> BTreeSet<String
 }
 
 pub(crate) fn manifest_root(start: &Path) -> Option<PathBuf> {
-    let mut dir = Some(start);
-    let mut found = None;
-    while let Some(current) = dir {
-        let manifest = current.join("Cargo.toml");
-        if rasp_write::is_there(&manifest) {
-            let text = crate::skipped::text(&manifest).unwrap_or_default();
-            if text.contains("[workspace]") {
-                return Some(current.to_path_buf());
-            }
-            if found.is_none() {
-                found = Some(current.to_path_buf());
-            }
-        }
-        dir = current.parent();
-    }
-    found
+    let own = start
+        .ancestors()
+        .find(|folder| rasp_write::is_there(&folder.join("Cargo.toml")))?;
+    let above = workspace_around(own)
+        .filter(|root| root == own || members(root).iter().any(|member| member == own));
+    Some(above.unwrap_or_else(|| own.to_path_buf()))
+}
+
+fn workspace_around(package: &Path) -> Option<PathBuf> {
+    let root = package.ancestors().find(|folder| {
+        let manifest = folder.join("Cargo.toml");
+        rasp_write::is_there(&manifest)
+            && crate::skipped::text(&manifest).is_some_and(|text| text.contains("[workspace]"))
+    })?;
+    let text = crate::skipped::text(&root.join("Cargo.toml"))?;
+    let doc = text.parse::<toml::Table>().unwrap_or_default();
+    let is_left_out = excluded(root, &doc)
+        .iter()
+        .any(|left_out| package.starts_with(left_out));
+    (!is_left_out).then(|| root.to_path_buf())
+}
+
+fn excluded(root: &Path, doc: &toml::Table) -> Vec<PathBuf> {
+    let listed = doc
+        .get("workspace")
+        .and_then(|workspace| workspace.get("exclude"))
+        .and_then(toml::Value::as_array);
+    let names = listed.into_iter().flatten().filter_map(toml::Value::as_str);
+    names.map(|name| root.join(name)).collect()
 }
 
 fn members(root: &Path) -> Vec<PathBuf> {
@@ -123,15 +136,7 @@ fn members(root: &Path) -> Vec<PathBuf> {
         out.push(root.to_path_buf());
     }
     let workspace = doc.get("workspace").and_then(toml::Value::as_table);
-    let excluded: Vec<PathBuf> = workspace
-        .and_then(|w| w.get("exclude"))
-        .and_then(toml::Value::as_array)
-        .map_or_default(|a| {
-            a.iter()
-                .filter_map(toml::Value::as_str)
-                .map(|s| root.join(s))
-                .collect()
-        });
+    let excluded = excluded(root, &doc);
     for pattern in workspace
         .and_then(|w| w.get("members"))
         .and_then(toml::Value::as_array)
@@ -387,7 +392,8 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Analysis> {
     let Some(root) = manifest_root(start) else {
         return Ok(Analysis::default());
     };
-    let root_text = crate::skipped::text(&root.join("Cargo.toml")).unwrap_or_default();
+    let shared = workspace_around(&root).unwrap_or_else(|| root.clone());
+    let root_text = crate::skipped::text(&shared.join("Cargo.toml")).unwrap_or_default();
     let workspace_ignored = ignored(&root_text);
     let root_doc = root_text.parse::<toml::Table>().unwrap_or_default();
     let packages = members(&root);
@@ -401,7 +407,7 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Analysis> {
         let Some(text) = crate::skipped::text(&manifest) else {
             continue;
         };
-        let deps = dependencies(&manifest, &text, (&root, &root_doc));
+        let deps = dependencies(&manifest, &text, (&shared, &root_doc));
         if deps.is_empty() {
             continue;
         }
@@ -446,7 +452,7 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Analysis> {
                 continue;
             }
             let crates = match dep.place {
-                Place::Registry => crates.get_or_insert_with(|| downloaded(&root)).as_slice(),
+                Place::Registry => crates.get_or_insert_with(|| downloaded(&shared)).as_slice(),
                 _ => &[],
             };
             let names = library_names(dep, crates);
