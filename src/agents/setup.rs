@@ -121,11 +121,13 @@ impl Plan {
                     let text = read_text(root, &file).unwrap_or_default();
                     if parts::is_of_an_older_release(&text) {
                         self.changes.push(format!("{file}: updated"));
+                        let content = keep_formatted(root, &file, "", content);
                         self.push(root, file, Some(text), Some(content), executable)?;
                     }
                     return Ok(());
                 }
                 self.changes.push(format!("{file}: created"));
+                let content = keep_formatted(root, &file, "", content);
                 self.push(root, file, None, Some(content), executable)
             }
             Part::Section(file) => {
@@ -134,6 +136,7 @@ impl Plan {
                         if let Some(added) = section::add(&text) {
                             self.changes
                                 .push(format!("{file}: added a section about `rasp ci`"));
+                            let added = keep_formatted(root, &file, &text, added);
                             let before = root.join(&file).exists().then_some(text);
                             self.push(root, file, before, Some(added), false)?;
                         }
@@ -175,7 +178,10 @@ impl Plan {
                     return Ok(());
                 }
                 let text = read_text(root, &file)?;
-                if text.replace("\r\n", "\n") != content && !parts::is_of_an_older_release(&text) {
+                let is_ours = parts::without_layout(&text) == parts::without_layout(&content)
+                    || parts::is_of_an_older_release(&text)
+                    || keep_formatted(root, &file, "", content) == text;
+                if !is_ours {
                     self.kept.push(format!(
                         "{file}: kept, because it is not the file this version of rasp writes; delete it if you no longer want it"
                     ));

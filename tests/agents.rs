@@ -2444,3 +2444,45 @@ fn a_skill_folder_that_two_agents_share_gets_each_skill_once() {
     let again = rasp(root, &["init", "--agents=all"], "");
     assert!(text(&again.stdout).contains("nothing changed"));
 }
+
+#[test]
+fn skills_and_the_section_follow_the_format_of_the_project() {
+    let dir = git_repo();
+    let skill = ".claude/skills/rasp-config/SKILL.md";
+    write_all(
+        dir.path(),
+        &[
+            (
+                ".prettierrc",
+                "{ \"proseWrap\": \"always\", \"printWidth\": 60, \"tabWidth\": 4 }\n",
+            ),
+            ("CLAUDE.md", "# Notes\n"),
+        ],
+    );
+    drop(init(dir.path(), &["claude"]));
+    let output = rasp(dir.path(), &["fmt", "--check"], "");
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stdout));
+    let printed = init(dir.path(), &["claude"]);
+    assert!(printed.contains("nothing changed"), "{printed}");
+    let wrapped = std::fs::read_to_string(dir.path().join(skill)).unwrap();
+    let old = include_str!("fixtures/agents/skill-config-0.1.7.md");
+    std::fs::write(dir.path().join(skill), old).unwrap();
+    drop(rasp(dir.path(), &["fmt", skill], ""));
+    assert_ne!(
+        std::fs::read_to_string(dir.path().join(skill)).unwrap(),
+        old
+    );
+    let printed = init(dir.path(), &["claude"]);
+    assert!(printed.contains(&format!("{skill}: updated")), "{printed}");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join(skill)).unwrap(),
+        wrapped
+    );
+    let printed = init(dir.path(), &["claude", "--undo"]);
+    assert!(printed.contains(&format!("{skill}: removed")), "{printed}");
+    assert!(!dir.path().join(skill).exists(), "{printed}");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("CLAUDE.md")).unwrap(),
+        "# Notes\n"
+    );
+}
