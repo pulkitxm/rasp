@@ -117,7 +117,7 @@ pub(super) fn is_foreign(package_id: &str) -> bool {
         .any(|source| package_id.contains(source))
 }
 
-fn sources(dep_info: &str) -> impl Iterator<Item = PathBuf> {
+pub(super) fn sources(dep_info: &str) -> impl Iterator<Item = PathBuf> {
     dep_info
         .lines()
         .filter(|line| !line.starts_with("# "))
@@ -125,7 +125,7 @@ fn sources(dep_info: &str) -> impl Iterator<Item = PathBuf> {
         .map(|path| PathBuf::from(path.replace("\\ ", " ")))
 }
 
-fn dep_infos(artifact: &Path) -> Vec<PathBuf> {
+pub(super) fn dep_infos(artifact: &Path) -> Vec<PathBuf> {
     let (Some(folder), Some(stem)) = (artifact.parent(), artifact.file_stem()) else {
         return Vec::new();
     };
