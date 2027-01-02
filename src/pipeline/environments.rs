@@ -131,15 +131,13 @@ fn expanded(text: &str, value: impl Fn(&str) -> Option<String>) -> String {
                 .split_at_checked(end.unwrap_or(after.len()))
                 .unwrap_or((after, ""))
         });
-        match value(name) {
-            Some(value) => all.push_str(&value),
-            None => {
-                all.push('$');
-                rest = after;
-                continue;
-            }
+        if let Some(value) = value(name) {
+            all.push_str(&value);
+            rest = left;
+        } else {
+            all.push('$');
+            rest = after;
         }
-        rest = left;
     }
     all + rest
 }

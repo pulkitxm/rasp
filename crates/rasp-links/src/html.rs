@@ -346,6 +346,8 @@ pub(crate) fn shown_text(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::fmt::Write as _;
+
     use super::*;
 
     fn texts(page: &str) -> Vec<String> {
@@ -475,9 +477,12 @@ mod tests {
 
     #[test]
     fn a_tag_with_many_attributes_is_read_quickly() {
-        let many: String = (0..200_000).map(|n| format!(" a{n}=\"b.md\"")).collect();
+        let many = (0..200_000).fold(String::new(), |mut many, n| {
+            _ = write!(many, " a{n}=\"b.md\"");
+            many
+        });
         let began = std::time::Instant::now();
-        assert!(links(&format!("<p{many}>"), false).is_empty());
+        assert_eq!(texts(&format!("<p{many}>")), [""; 0]);
         assert!(began.elapsed() < std::time::Duration::from_secs(10));
     }
 

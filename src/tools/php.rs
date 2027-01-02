@@ -59,9 +59,10 @@ fn project_php(dir: &Path) -> Result<Option<String>, LeftAlone> {
         let oldest = oldest_allowed(manifest.pointer("/require/php")?.as_str()?);
         Some(oldest.map(|(major, minor)| format!("{major}.{minor}")))
     });
-    unread.map_or(Ok(version.flatten()), |path| {
-        Err(super::project_formatter::unread_config(&path))
-    })
+    unread.map_or_else(
+        || Ok(version.flatten()),
+        |path| Err(super::project_formatter::unread_config(&path)),
+    )
 }
 
 fn names_a_php(dir: &Path) -> bool {

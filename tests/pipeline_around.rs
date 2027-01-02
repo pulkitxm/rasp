@@ -801,10 +801,9 @@ fn lint_runs_again_when_a_config_that_mago_reads_from_elsewhere_changes() {
         ]);
         let root = project.path();
         let home = tempfile::tempdir_in(at_home.path()).unwrap_or_else(|error| panic!("{error}"));
-        let (place, name) = match shared.strip_prefix("~/") {
-            Some(name) => (home.path(), name),
-            None => (root, shared),
-        };
+        let (place, name) = shared
+            .strip_prefix("~/")
+            .map_or((root, shared), |name| (home.path(), name));
         let off = if shared.ends_with("json") {
             "{\"linter\": {\"rules\": {\"no-eval\": {\"enabled\": false}}}}"
         } else {
