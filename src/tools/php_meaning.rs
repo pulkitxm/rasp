@@ -381,6 +381,7 @@ const fn chain(node: Node<'_, '_>) -> Option<Chain> {
 }
 
 fn imported(items: &UseItems<'_>, into: &mut Vec<u64>) {
+    let before = into.len();
     let mut add = |space: Option<&[u8]>, kind: Option<&UseType<'_>>, item: &UseItem<'_>| {
         let mut name = space.unwrap_or_default().to_vec();
         if space.is_some() {
@@ -416,6 +417,9 @@ fn imported(items: &UseItems<'_>, into: &mut Vec<u64>) {
                 );
             }
         }
+    }
+    if into.len() == before {
+        into.push(hash_of("an empty group of imports"));
     }
 }
 
@@ -505,6 +509,8 @@ mod tests {
             ("use A;", "use A as B;"),
             ("use A;", "use function A;"),
             ("use A; b(); use C;", "use A; use C; b();"),
+            ("use A\\{};", ""),
+            ("use function A\\{}; b();", "b();"),
             ("function a(int $b) {}", "function a(?int $b) {}"),
             ("function a(&$b) {}", "function a($b) {}"),
             ("function a(Foo $b) {}", "function a(Bar $b) {}"),
