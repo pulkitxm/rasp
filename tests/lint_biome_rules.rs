@@ -364,6 +364,26 @@ fn a_list_in_a_doc_comment_is_no_second_asterisk() {
 }
 
 #[test]
+fn a_doc_comment_loses_only_the_asterisk_that_is_too_much() {
+    assert_eq!(
+        fixed(
+            "useSingleJsDocAsterisk",
+            "a.js",
+            "{\n    /**\n     ** Opens the shop\n     */\n    open();\n}\n"
+        ),
+        "{\n    /**\n     * Opens the shop\n     */\n    open();\n}\n"
+    );
+    is_no_finding(
+        "useSingleJsDocAsterisk",
+        "a.js",
+        &[
+            "/**\n  '*' stands for every shop\n  a * b\n */\nexport const total = 1;\n",
+            "/**\n\n  Opens the shop\n */\nexport const total = 1;\n",
+        ],
+    );
+}
+
+#[test]
 fn a_function_that_is_made_with_new_is_no_component() {
     is_no_finding(
         "noComponentHookFactories",
