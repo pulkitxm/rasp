@@ -30,6 +30,8 @@ pub(crate) struct Migration {
     pub(crate) notes: Vec<String>,
     pub(crate) imported: Vec<String>,
     sources: Vec<Source>,
+    lost: usize,
+    kept: Vec<String>,
     pub(super) calls_lint_staged: bool,
     pub(super) lint_staged: Vec<Source>,
 }
@@ -47,6 +49,18 @@ impl Migration {
         if !self.notes.contains(&note) {
             self.notes.push(note);
         }
+    }
+
+    fn lose(&mut self, note: String) {
+        self.lost += 1;
+        self.notes.push(note);
+    }
+
+    fn keep(&mut self, name: &str, lost: usize) {
+        self.kept.push(format!(
+            "kept {name}: {} not imported",
+            crate::style::plural(lost, "setting")
+        ));
     }
 
     fn conventional(&mut self, top: &Path, hook: &str) {
@@ -754,7 +768,7 @@ fn note_unknown_keys(migration: &mut Migration, place: &str, spec: &Yaml, known:
         .flat_map(|map| map.keys())
         .filter_map(Yaml::as_str);
     for key in keys.filter(|key| !known.contains(key)) {
-        migration.notes.push(format!(
+        migration.lose(format!(
             "`{key}` of lefthook {place} was dropped; port it by hand"
         ));
     }
@@ -821,7 +835,7 @@ fn lefthook_command(
         let file = format!("{script_dir}/{hook}/{script}");
         lefthook_script(top, migration, spec, &file)
     } else {
-        migration.notes.push(format!(
+        migration.lose(format!(
             "lefthook {hook} job {} has no run or script; groups need porting by hand",
             name.as_deref().unwrap_or("(unnamed)")
         ));
@@ -875,7 +889,7 @@ fn lefthook_skip(migration: &mut Migration, spec: &Yaml) -> Option<Skip> {
                 .iter()
                 .filter_map(|item| {
                     if item.as_str().is_none() {
-                        migration.notes.push(
+                        migration.lose(
                             "lefthook skip conditions on refs or commands were dropped".to_owned(),
                         );
                     }
@@ -895,9 +909,7 @@ fn lefthook_skip_list(migration: &mut Migration, names: &[String]) -> Option<Ski
             "merge" => Some(SkipWhen::Merge),
             "rebase" => Some(SkipWhen::Rebase),
             other => {
-                migration
-                    .notes
-                    .push(format!("lefthook skip condition `{other}` was dropped"));
+                migration.lose(format!("lefthook skip condition `{other}` was dropped"));
                 None
             }
         })
@@ -986,7 +998,7 @@ fn lefthook(top: &Path, migration: &mut Migration) -> Result<()> {
         let Some(hook) = key.as_str() else { continue };
         if !GIT_HOOKS.contains(&hook) {
             if !LEFTHOOK_TOP.contains(&hook) {
-                migration.notes.push(format!(
+                migration.lose(format!(
                     "`{hook}` of the lefthook config was dropped; port it by hand"
                 ));
             }
@@ -1037,7 +1049,11 @@ fn lefthook(top: &Path, migration: &mut Migration) -> Result<()> {
             .to_string_lossy()
             .into_owned(),
     );
-    migration.sources.push(Source::Path(path));
+    if migration.lost == 0 {
+        migration.sources.push(Source::Path(path));
+    } else {
+        migration.keep(&shown(top, &path), migration.lost);
+    }
     for local in ["lefthook-local.yml", ".lefthook-local.yml"] {
         if top.join(local).exists() {
             migration.notes.push(format!(
@@ -1445,6 +1461,7 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
         .cloned()
         .unwrap_or_default();
     let mut delegated: Vec<String> = Vec::new();
+    let lost = migration.lost;
     let imported: BTreeMap<String, usize> = migration
         .hooks
         .iter()
@@ -1492,7 +1509,7 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
             };
             for stage in &stages {
                 let Some(hook) = stage_hook(stage) else {
-                    migration.notes.push(format!(
+                    migration.lose(format!(
                         "pre-commit hook `{id}` in stage `{stage}` was not imported"
                     ));
                     continue;
@@ -1527,7 +1544,7 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
         .imported
         .push(".pre-commit-config.yaml".to_owned());
     run_once_through_pre_commit(migration, &imported, &delegated);
-    retire(migration, path, &delegated);
+    retire(migration, path, &delegated, migration.lost - lost);
     if pre_commit_scripts_installed(top) {
         migration.notes.push(
             "pre-commit wrote scripts into the git hooks directory; run `rasp hooks install --force` to replace them".to_owned(),
@@ -1681,7 +1698,11 @@ fn delegate(delegated: &mut Vec<String>, id: &str, hook: &str, with_files: bool)
     format!("pre-commit run {id} --hook-stage {hook}{handed}")
 }
 
-fn retire(migration: &mut Migration, path: PathBuf, delegated: &[String]) {
+fn retire(migration: &mut Migration, path: PathBuf, delegated: &[String], lost: usize) {
+    if delegated.is_empty() && lost > 0 {
+        migration.keep(".pre-commit-config.yaml", lost);
+        return;
+    }
     if delegated.is_empty() {
         migration.sources.push(Source::Path(path));
         return;
@@ -2096,6 +2117,9 @@ pub(crate) fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     }
     out.write_all(notes.as_bytes())?;
     if remove_sources {
+        for kept in &migration.kept {
+            writeln!(out, "{kept}")?;
+        }
         cleanup(&top, &migration.sources, &snapshot, &mut out)?;
     } else {
         writeln!(

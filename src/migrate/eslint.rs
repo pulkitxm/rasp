@@ -26,6 +26,7 @@ const LEGACY: &[&str] = &[
 ];
 const SETTINGS: &[&str] = &["react", "jsx-a11y", "next", "jsdoc", "vitest"];
 const SHOWN: usize = 8;
+const MOST_GLOBS: usize = 64;
 const RECOMMENDED: &[&str] = &[
     "constructor-super",
     "for-direction",
@@ -363,6 +364,61 @@ fn extends(value: &Json, source: &mut Source, out: &mut Converted) {
     }
 }
 
+fn plain_globs(glob: &str) -> Option<Vec<String>> {
+    static GROUP: std::sync::LazyLock<Option<regex::Regex>> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"([?@])\(([\w.*?|-]*)\)").ok());
+    let is_extended = glob.match_indices('(').any(|(at, _)| {
+        glob.get(..at)
+            .is_some_and(|before| before.ends_with(['?', '@', '!', '+', '*']))
+    });
+    if !is_extended {
+        return Some(vec![glob.to_owned()]);
+    }
+    if glob.contains('\\') {
+        return None;
+    }
+    let found = GROUP.as_ref()?.captures(glob)?;
+    let (all, kind, inner) = (found.get(0)?, found.get(1)?, found.get(2)?);
+    let (before, after) = (glob.get(..all.start())?, glob.get(all.end()..)?);
+    let none = (kind.as_str() == "?").then_some("");
+    let mut globs = Vec::new();
+    for name in none.into_iter().chain(inner.as_str().split('|')) {
+        let one = format!("{before}{name}{after}");
+        let has_more = |part: &str| one.matches(part).count() > glob.matches(part).count();
+        if one.is_empty() || one.starts_with(['/', '!']) || has_more("**") || has_more("//") {
+            return None;
+        }
+        globs.extend(plain_globs(&one)?);
+        if globs.len() > MOST_GLOBS {
+            return None;
+        }
+    }
+    Some(globs)
+}
+
+fn override_globs(
+    entry: &Map<String, Json>,
+    key: &str,
+    scope: &str,
+    source: &mut Source,
+) -> Option<Vec<String>> {
+    let patterns = entry.get(key).map_or_default(strings);
+    let mut globs = Vec::new();
+    let mut is_whole = true;
+    for pattern in &patterns {
+        if let Some(plain) = plain_globs(pattern) {
+            globs.extend(plain);
+        } else {
+            is_whole = false;
+            source.lost(
+                format!("{scope}{key} {pattern}"),
+                "oxlint has no glob with the same meaning",
+            );
+        }
+    }
+    (is_whole || (key == "files" && !globs.is_empty())).then_some(globs)
+}
+
 fn override_entry(
     index: usize,
     entry: &Map<String, Json>,
@@ -370,14 +426,17 @@ fn override_entry(
     out: &mut Converted,
 ) -> Option<Json> {
     let scope = format!("overrides[{index}] ");
+    let files = override_globs(entry, "files", &scope, source);
+    let excluded = override_globs(entry, "excludedFiles", &scope, source);
+    let (files, excluded) = files.zip(excluded)?;
     let mut converted = Map::new();
     for (key, value) in entry {
         match key.as_str() {
             "files" => {
-                drop(converted.insert("files".to_owned(), Json::from(strings(value))));
+                drop(converted.insert("files".to_owned(), Json::from(files.as_slice())));
             }
             "excludedFiles" => {
-                drop(converted.insert("excludeFiles".to_owned(), Json::from(strings(value))));
+                drop(converted.insert("excludeFiles".to_owned(), Json::from(excluded.as_slice())));
             }
             "rules" => {
                 let mut plugins = Vec::new();

@@ -33,15 +33,22 @@ fn header(line: &str) -> Option<&str> {
 
 pub(crate) fn without_section(text: &str, name: &str) -> String {
     let mut kept = Vec::new();
+    let mut comments = Vec::new();
     let mut inside = false;
     for line in text.split_inclusive('\n') {
         if let Some(found) = header(line) {
+            kept.append(&mut comments);
             inside = found.eq_ignore_ascii_case(name);
         }
         if !inside {
             kept.push(line);
+        } else if line.starts_with(['#', ';']) || (line.trim().is_empty() && !comments.is_empty()) {
+            comments.push(line);
+        } else {
+            comments.clear();
         }
     }
+    kept.append(&mut comments);
     let mut result = kept.concat();
     while result.ends_with("\n\n") {
         result.truncate(result.len() - 1);
@@ -103,5 +110,14 @@ mod tests {
             "# config\n[flake8]\nselect = E\n",
             "flake8"
         )));
+    }
+
+    #[test]
+    fn keeps_the_comments_after_the_last_value_of_a_removed_section() {
+        let text = "[flake8]\n# the width\nmax-line-length = 100\nextend-ignore =\n    E203\n    # old\n\n# Ask Mia.\n\n; Twice.\n[options]\npackages = find:\n";
+        assert_eq!(
+            without_section(text, "flake8"),
+            "# Ask Mia.\n\n; Twice.\n[options]\npackages = find:\n"
+        );
     }
 }
