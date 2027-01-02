@@ -359,7 +359,10 @@ def comment_words(comments):
 def lost(kind, before, after):
     if kind == "java":
         before, after = (
-            [re.sub(r"</?(?:p|li)>", " ", text) for text in comments]
+            [
+                re.sub(r"</?(?:p|li)\s*/?>", " ", text, flags=re.IGNORECASE)
+                for text in comments
+            ]
             for comments in (before, after)
         )
     missing = comment_words(before) - comment_words(after)
