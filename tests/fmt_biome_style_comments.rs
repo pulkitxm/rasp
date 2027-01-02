@@ -73,3 +73,55 @@ fn comments_that_only_move_or_change_their_indent_are_formatted() {
         assert_eq!(written, expected);
     }
 }
+
+#[test]
+fn a_member_whose_type_the_biome_style_would_drop_stays_as_written() {
+    let folder = project();
+    for (text, lost) in [
+        (
+            "class A {\n  declare x /* biome-ignore format: k */: number;\n}\n",
+            ": number",
+        ),
+        (
+            "abstract class A {\n  abstract x /* biome-ignore format: k */: number;\n}\n",
+            ": number",
+        ),
+        (
+            "class A {\n  // a\n  declare x /* biome-ignore format: k */?: string;\n}\n",
+            "?: string",
+        ),
+    ] {
+        let (output, written) = fmt(folder.path(), "a.ts", text);
+        assert!(!output.status.success(), "{text:?}\n{written}");
+        let said = [output.stdout, output.stderr].concat();
+        let said = String::from_utf8_lossy(&said);
+        assert!(
+            said.contains(&format!("would lose the type `{lost}`")),
+            "{text:?}\n{said}"
+        );
+        assert_eq!(written, text);
+    }
+}
+
+#[test]
+fn a_member_that_keeps_its_type_is_formatted_beside_an_ignored_one() {
+    let folder = project();
+    for (text, expected) in [
+        (
+            "class A {\n  // biome-ignore format: k\n  declare   x: number;\n  declare   y: number;\n}\n",
+            "class A {\n\t// biome-ignore format: k\n\tdeclare   x: number;\n\tdeclare y: number;\n}\n",
+        ),
+        (
+            "class A {\n  // a\n  declare /* biome-ignore format: k */ x?: string;\n}\n",
+            "class A {\n\t// a\n\tdeclare /* biome-ignore format: k */ x?: string;\n}\n",
+        ),
+        (
+            "class A {\n  x /* biome-ignore format: k */: number = 1;\n}\n",
+            "class A {\n\tx /* biome-ignore format: k */: number = 1;\n}\n",
+        ),
+    ] {
+        let (output, written) = fmt(folder.path(), "a.ts", text);
+        assert!(output.status.success(), "{text:?}\n{output:?}");
+        assert_eq!(written, expected);
+    }
+}

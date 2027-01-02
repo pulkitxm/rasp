@@ -172,6 +172,7 @@ pub(super) fn script_as(
         lost_comment(Signs::Script, &read, &root, after, |text| {
             parse(text).syntax()
         })
+        .or_else(|| kept::lost_type(&read, &root, || parse(&with_newlines(after)).syntax()))
     };
     let Some(lost) = lost_from(&after).or_else(|| kept::text_beside_values(&read, &root)) else {
         return Ok(after);
