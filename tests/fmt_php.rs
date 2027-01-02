@@ -791,3 +791,18 @@ fn a_variable_behind_a_backslash_stays_in_its_string_too() {
         "{shown}"
     );
 }
+
+#[test]
+fn a_modifier_for_writing_may_have_any_case() {
+    for modifier in ["Public(Set)", "Protected(Set)", "PRIVATE(SET)"] {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "mago.toml", "php-version = \"8.5\"\n");
+        let code = format!("<?php\nclass A {{ public {modifier} ?string $z; }}\n");
+        write(dir.path(), "a.php", &code);
+        let output = rasp(dir.path(), &["fmt", "a.php"]);
+        assert!(output.status.success(), "{}", text(&output));
+        let wanted = format!("public {} ?string $z;", modifier.to_lowercase());
+        let now = read(dir.path(), "a.php");
+        assert!(now.contains(&wanted), "{now}");
+    }
+}
