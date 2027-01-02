@@ -802,10 +802,10 @@ pub(crate) enum Detail {
 impl Printer {
     fn print(self, out: &mut dyn std::io::Write, outcome: &Outcome) -> Result<()> {
         let style = self.style;
+        let nothing = outcome.looked_at_nothing();
         let mark = match outcome.status {
-            Status::Passed | Status::Cached => {
-                style.passed(outcome.skipped_files || !outcome.failed.is_empty())
-            }
+            Status::Passed | Status::Cached => style
+                .passed(outcome.skipped_files || nothing.is_some() || !outcome.failed.is_empty()),
             Status::Failed => style.red("✗"),
             Status::Skipped => style.dim("-"),
         };
@@ -845,9 +845,10 @@ impl Printer {
         }
         writeln!(
             out,
-            "{mark} {} {}",
+            "{mark} {} {detail}{}",
             style.bold(&visible(&outcome.id)),
-            detail
+            nothing.map_or_else(String::new, |why| style
+                .yellow(&format!(" {}", visible(why))))
         )?;
         if body {
             for line in outcome.log.trim_end().lines() {
@@ -1606,6 +1607,16 @@ pub(crate) fn run(args: &RunArgs) -> Result<ExitCode> {
     writeln!(stdout(), "{mark} {}", finished.summary(&graph))?;
     finished.report(&title, &graph, &args.options)?;
     Ok(finished.exit_code())
+}
+
+impl Outcome {
+    fn looked_at_nothing(&self) -> Option<&str> {
+        if self.status == Status::Failed || !self.command.starts_with("rasp ") {
+            return None;
+        }
+        let at = self.log.find(crate::left_out::by::NO_FILE)?;
+        self.log.get(at..)?.lines().next()
+    }
 }
 
 #[derive(Debug)]

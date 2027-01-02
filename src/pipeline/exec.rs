@@ -449,7 +449,7 @@ fn builtin(step: Step, node: &Node, ctx: &Context<'_>, notes: Notes<'_>) -> Resu
             if diagnostics.is_none() {
                 log.insert_str(0, &out.stdout);
             }
-            log_skipped(&parse_skipped(&out.stdout), &mut log);
+            log_skipped(&out.stdout, &mut log);
             Ok(StepResult {
                 code: out.code,
                 log,
@@ -497,8 +497,7 @@ fn builtin(step: Step, node: &Node, ctx: &Context<'_>, notes: Notes<'_>) -> Resu
                     (Vec::new(), Vec::new())
                 });
             log.push_str(&quiet_stderr(&out.stderr));
-            let skipped = parse_skipped(&out.stdout);
-            log_skipped(&skipped, &mut log);
+            log_skipped(&out.stdout, &mut log);
             Ok(StepResult {
                 code: out.code,
                 log,
@@ -531,23 +530,34 @@ fn builtin(step: Step, node: &Node, ctx: &Context<'_>, notes: Notes<'_>) -> Resu
 struct SkippedFiles {
     #[serde(default)]
     skipped: Vec<Skipped>,
+    #[serde(default, rename = "noFileChecked")]
+    nothing: Option<NothingChecked>,
 }
 
-fn log_skipped(skipped: &[Skipped], log: &mut String) {
-    if !skipped.is_empty() {
-        log.push_str(&crate::skipped::line(skipped));
-        log.push('\n');
-    }
+#[derive(Deserialize)]
+struct NothingChecked {
+    message: String,
 }
 
-fn parse_skipped(stdout: &str) -> Vec<Skipped> {
-    serde_json::Deserializer::from_str(stdout)
+fn log_skipped(stdout: &str, log: &mut String) {
+    let documents: Vec<SkippedFiles> = serde_json::Deserializer::from_str(stdout)
         .into_iter::<&RawValue>()
         .map_while(Result::ok)
         .filter(|document| document.get().starts_with('{'))
-        .filter_map(|document| serde_json::from_str::<SkippedFiles>(document.get()).ok())
-        .flat_map(|document| document.skipped)
-        .collect()
+        .filter_map(|document| serde_json::from_str(document.get()).ok())
+        .collect();
+    for nothing in documents.iter().filter_map(|told| told.nothing.as_ref()) {
+        log.push_str(&nothing.message);
+        log.push('\n');
+    }
+    let skipped: Vec<Skipped> = documents
+        .into_iter()
+        .flat_map(|told| told.skipped)
+        .collect();
+    if !skipped.is_empty() {
+        log.push_str(&crate::skipped::line(&skipped));
+        log.push('\n');
+    }
 }
 
 fn quiet_stderr(stderr: &str) -> String {
