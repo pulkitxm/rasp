@@ -287,6 +287,7 @@ pub(crate) struct External {
 
 #[derive(Debug, Default)]
 struct OfBiome {
+    places: Vec<Matcher>,
     editorconfig: Option<EditorConfig>,
     formats_whole_components: bool,
 }
@@ -303,6 +304,17 @@ impl External {
                 .iter()
                 .filter(|layer| layer.applies(path, group))
                 .fold(true, |enabled, layer| layer.enabled.unwrap_or(enabled))
+    }
+
+    fn leaves_out(&self, path: &Path) -> bool {
+        let of_paths = self.layers.iter().filter(|layer| layer.matcher.is_some());
+        let last = of_paths
+            .filter(|layer| layer.groups.is_none())
+            .filter(|layer| layer.matcher.as_ref().is_some_and(|m| m.matches(path)))
+            .filter_map(|layer| layer.enabled)
+            .next_back();
+        self.origin == Origin::Biome
+            && (last == Some(false) || !self.of_biome.places.iter().all(|m| m.matches(path)))
     }
 
     fn is_component(path: &Path) -> bool {
@@ -438,11 +450,14 @@ impl RaspLayers {
         }
     }
 
-    fn asks_for(&self, path: &Path, group: Group, strict: bool) -> bool {
+    fn turns_on(&self, path: &Path, group: Group) -> Option<bool> {
         let mut options = Options::default();
         self.lay_over(&mut options, path, group);
-        options
-            .enabled
+        options.enabled
+    }
+
+    fn asks_for(&self, path: &Path, group: Group, strict: bool) -> bool {
+        self.turns_on(path, group)
             .unwrap_or_else(|| strict || self.strict || self.sections.contains_key(&group))
     }
 }
@@ -955,11 +970,23 @@ impl Resolver {
             !biome_formats(group)
                 && own.map_or(self.strict, |own| own.asks_for(path, group, self.strict))
         };
+        let is_left_out = |biome: &Arc<External>| {
+            biome.leaves_out(path) && own.and_then(|own| own.turns_on(path, group)) != Some(true)
+        };
         Ok(match &self.discovery {
             Discovery::Off => None,
-            Discovery::Fixed(biome) if biome.origin == Origin::Biome && is_asked_for() => None,
+            Discovery::Fixed(biome)
+                if biome.origin == Origin::Biome && is_asked_for() && !is_left_out(biome) =>
+            {
+                None
+            }
             Discovery::Fixed(external) => Some(Arc::clone(external)),
-            Discovery::Auto if is_asked_for() => self.prettier_for(dir)?,
+            Discovery::Auto if is_asked_for() => match self.prettier_for(dir)? {
+                None if own.is_none_or(|own| own.style.is_none()) => {
+                    self.external_for(dir)?.filter(is_left_out)
+                }
+                found => found,
+            },
             Discovery::Auto => {
                 let found = match own.and_then(|own| own.style) {
                     Some(Style::Biome) => own.map(|own| Arc::clone(&own.biome)),
@@ -1029,8 +1056,9 @@ impl Resolver {
             options.layer(&editorconfig_options(path, &configs, unlimited));
         }
         if let Some(external) = external.as_ref().filter(|_| group != Group::Python) {
-            foreign_to_biome = external.origin == Origin::Biome && !biome_formats(group);
-            skip |= foreign_to_biome;
+            let is_foreign = external.origin == Origin::Biome && !biome_formats(group);
+            foreign_to_biome = is_foreign && !external.leaves_out(path);
+            skip |= is_foreign;
             let own = external.of_biome.editorconfig.as_ref();
             if let Some(own) = own {
                 options.layer(&biome_editorconfig(&own.for_every_file()));
@@ -2009,6 +2037,23 @@ fn biome_patterns(map: Option<&Value>) -> Option<Vec<(bool, String)>> {
     (!patterns.is_empty()).then_some(patterns)
 }
 
+fn of_any_kind(patterns: &[(bool, String)]) -> Vec<(bool, String)> {
+    let widened = |pattern: &str| {
+        let (folder, name) = pattern.rsplit_once('/').unwrap_or(("", pattern));
+        let (stars, kind) = name.split_once('.')?;
+        let is_any = !stars.is_empty() && stars.bytes().all(|sign| sign == b'*');
+        (is_any && !kind.is_empty()).then(|| match folder {
+            "" => stars.to_owned(),
+            folder => format!("{folder}/{stars}"),
+        })
+    };
+    let of_any_kind = |(negated, pattern): &(bool, String)| {
+        let widened = (!negated).then(|| widened(pattern)).flatten();
+        (*negated, widened.unwrap_or_else(|| pattern.clone()))
+    };
+    patterns.iter().map(of_any_kind).collect()
+}
+
 const BIOME_SECTIONS: &[(&str, &[Group])] = &[
     ("javascript", &[Group::Script]),
     ("json", &[Group::Json]),
@@ -2120,8 +2165,8 @@ fn own_biome(root: &Path, formats_whole_components: bool) -> External {
         ignores: None,
         editorconfig: false,
         of_biome: OfBiome {
-            editorconfig: None,
             formats_whole_components,
+            ..OfBiome::default()
         },
     }
 }
@@ -2147,13 +2192,16 @@ fn biome(path: &Path, dir: &Path, value: &Value, notes: &mut Vec<String>) -> Res
         }
     }
     let mut includes = Vec::new();
+    let mut places = Vec::new();
     for section in [root.get("files"), root.get("formatter")] {
         if let Some(patterns) = biome_patterns(section) {
+            places.push(Matcher::new(dir, &of_any_kind(&patterns), true)?);
             includes.push(Matcher::new(dir, &patterns, true)?);
         }
     }
     let whole = value.pointer("/html/experimentalFullSupportEnabled");
     let of_biome = OfBiome {
+        places,
         editorconfig: editorconfig_of_biome(path, dir, value, notes),
         formats_whole_components: whole.and_then(Value::as_bool) == Some(true),
     };
