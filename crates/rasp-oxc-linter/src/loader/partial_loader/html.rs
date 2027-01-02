@@ -49,6 +49,14 @@ impl<'a> HtmlPartialLoader<'a> {
     }
 
     pub fn parse(self) -> Vec<JavaScriptSource> {
+        let text = self.source_text;
+        let mut scripts = self.every_script();
+        scripts
+            .retain(|script| !text[script.start as usize..script.end as usize].trim().is_empty());
+        scripts
+    }
+
+    pub fn every_script(self) -> Vec<JavaScriptSource> {
         self.parse_with(|_| {})
     }
 
@@ -86,7 +94,6 @@ impl<'a> HtmlPartialLoader<'a> {
             let end = start + length;
             pointer = end + SCRIPT_CLOSE.len();
             if let Some(source_type) = source_type
-                && !self.source_text[start..end].trim().is_empty()
                 && let (Ok(start), Ok(end)) = (u32::try_from(start), u32::try_from(end))
             {
                 sources.push(JavaScriptSource::partial(source_type, start, end));

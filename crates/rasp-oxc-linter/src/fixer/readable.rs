@@ -31,7 +31,7 @@ fn can_be_read(text: &str, section: &JavaScriptSource) -> bool {
 fn readable_parts(path: &Path, text: &str) -> Vec<bool> {
     let extension = path.extension().and_then(|extension| extension.to_str());
     let sections = if let Some(loader) = extension.and_then(PartialLoader::from_ext) {
-        loader.parse(text)
+        loader.every_section(text)
     } else if let (Ok(kind), Ok(len)) = (source_type(path), u32::try_from(text.len())) {
         let kind = if kind.is_javascript() { kind.with_jsx(true) } else { kind };
         vec![JavaScriptSource::new(kind, len)]

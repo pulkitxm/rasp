@@ -93,6 +93,16 @@ impl PartialLoader {
     }
 }
 
+impl PartialLoader {
+    pub fn every_section(self, source_text: &str) -> Vec<JavaScriptSource> {
+        if matches!(self, Self::Html) {
+            HtmlPartialLoader::new(source_text).every_script()
+        } else {
+            self.parse(source_text)
+        }
+    }
+}
+
 /// Check that `sections` are in the order they appear in a file which is `file_len` bytes long,
 /// do not overlap, and are within the file.
 fn sections_are_in_order(sections: &[JavaScriptSource], file_len: usize) -> bool {

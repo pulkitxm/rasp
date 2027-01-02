@@ -397,3 +397,35 @@ fn the_tag_of_a_script_in_a_component_may_span_several_lines() {
         }
     }
 }
+
+#[test]
+fn a_fix_may_leave_a_script_without_code() {
+    for name in ["a.html", "a.vue"] {
+        let repo = Repo::new(&[
+            (
+                "rasp.toml",
+                &config("html = true\n", "no-debugger = \"error\"\n"),
+            ),
+            (name, "<script>debugger;</script>\n"),
+        ]);
+        let (code, out) = repo.run(&["lint", "--fix-suggestions"]);
+        assert_eq!(code, 0, "{out}");
+        let fixed = std::fs::read_to_string(repo.root.join(name)).unwrap();
+        assert_eq!(fixed, "<script></script>\n", "{out}");
+    }
+}
+
+#[test]
+fn an_element_whose_name_only_starts_like_a_script_is_no_script() {
+    let text = "<script-loader src=\"x\"></script-loader>\n<p>a</p>\n<script>debugger;</script>\n";
+    for name in ["a.astro", "a.vue", "a.svelte", "a.html"] {
+        let repo = Repo::new(&[
+            (
+                "rasp.toml",
+                &config("html = true\n", "no-debugger = \"error\"\n"),
+            ),
+            (name, text),
+        ]);
+        assert_eq!(repo.places(), ["no-debugger 3:9"], "{name}");
+    }
+}
