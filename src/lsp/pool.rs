@@ -9,12 +9,13 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, Sender, TryRecvError, after, bounded, never, select, unbounded};
 
 use super::worker::{Job, Kind, Source};
+use crate::child::Patience;
 use crate::process_tree::ProcessTree;
 
 const LIMIT: Duration = Duration::from_secs(30);
 const EXTERNAL_LIMIT: Duration = Duration::from_mins(5);
 const CLOSING: Duration = Duration::from_secs(3);
-const GLANCE: Duration = Duration::from_millis(500);
+const GLANCE: Duration = Duration::from_millis(100);
 const LAST_WORDS: Duration = Duration::from_secs(1);
 const MOST_EXTERNAL: usize = 2;
 const REFILL_AFTER: Duration = Duration::from_millis(40);
@@ -50,7 +51,7 @@ struct Order<R> {
     work: Work,
     input: Result<Vec<u8>, String>,
     external: bool,
-    limit: Duration,
+    waits_for_others: bool,
     urgent: bool,
     digest: Digest<R>,
     cancelled: Receiver<()>,
@@ -93,7 +94,7 @@ impl<R: Send + 'static> Pool<R> {
             work: Work::Worker(kind),
             input: serde_json::to_vec(job).map_err(|error| error.to_string()),
             external: job.source == Source::Disk,
-            limit: limit(job.source == Source::Disk),
+            waits_for_others: job.source == Source::Disk,
             urgent,
             digest: Box::new(digest),
             cancelled,
@@ -114,7 +115,7 @@ impl<R: Send + 'static> Pool<R> {
             work: Work::Format(Box::new(job), range),
             input: Ok(text.into_bytes()),
             external: false,
-            limit: limit(is_slow),
+            waits_for_others: is_slow,
             urgent: true,
             digest: Box::new(digest),
             cancelled,
@@ -252,7 +253,8 @@ impl<R: Send + 'static> Desk<R> {
             let Ok((child, order)) = given.recv() else {
                 return;
             };
-            let ended = follow(child, input, order.limit, &order.cancelled);
+            let patience = Patience::new(limit(order.waits_for_others), order.waits_for_others);
+            let ended = follow(child, input, patience, &order.cancelled);
             drop(done.send((order.digest)(ended)));
             _ = freed.send(order.external);
         };
@@ -298,8 +300,12 @@ fn start(work: &Work) -> io::Result<ProcessTree> {
     )
 }
 
-const fn limit(is_external: bool) -> Duration {
-    if is_external { EXTERNAL_LIMIT } else { LIMIT }
+const fn limit(waits_for_others: bool) -> Duration {
+    if waits_for_others {
+        EXTERNAL_LIMIT
+    } else {
+        LIMIT
+    }
 }
 
 fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> io::Result<Receiver<Vec<u8>>> {
@@ -333,7 +339,7 @@ fn talk(child: &mut ProcessTree, input: Vec<u8>) -> io::Result<Heard> {
 fn follow(
     mut child: ProcessTree,
     input: Vec<u8>,
-    limit: Duration,
+    mut patience: Patience,
     cancelled: &Receiver<()>,
 ) -> Ended {
     let (stdout, stderr) = match talk(&mut child, input) {
@@ -343,7 +349,6 @@ fn follow(
             return Ended::Failed(refused(&error).to_string());
         }
     };
-    let limit = after(limit);
     let stopped = |mut child: ProcessTree| {
         drop(crate::child::end(&mut child));
         child.kill();
@@ -356,13 +361,13 @@ fn follow(
                 stopped(child);
                 return Ended::Cancelled;
             }
-            recv(limit) -> _ => {
-                stopped(child);
-                return Ended::TimedOut;
-            }
             recv(after(GLANCE)) -> _ => match leaving {
                 Some(since) if since.elapsed() > LAST_WORDS => child.kill(),
                 None if matches!(child.try_wait(), Ok(Some(_))) => leaving = Some(Instant::now()),
+                None if patience.is_over(&child) => {
+                    stopped(child);
+                    return Ended::TimedOut;
+                }
                 _ => {}
             },
         }
@@ -375,5 +380,86 @@ fn follow(
             code: status.code(),
         }),
         Err(error) => Ended::Failed(error.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    use crossbeam_channel::bounded;
+
+    use super::{Ended, Patience, follow};
+    use crate::process_tree::ProcessTree;
+
+    const PART: &str = "RASP_TEST_EDITOR_PART";
+    const LIMIT: Duration = Duration::from_secs(2);
+
+    fn work(time: Duration) {
+        let started = Instant::now();
+        while started.elapsed() < time {
+            std::hint::spin_loop();
+        }
+    }
+
+    #[test]
+    fn a_part_of_the_tests_below() {
+        let Some(part) = std::env::var_os(PART) else {
+            return;
+        };
+        if part == "works on four threads" {
+            std::thread::scope(|scope| {
+                for _ in 0..4 {
+                    drop(scope.spawn(|| work(LIMIT / 2)));
+                }
+            });
+            return;
+        }
+        let started = Instant::now();
+        while started.elapsed() < LIMIT * 3 {
+            if part == "works" {
+                work(Duration::from_millis(15));
+            }
+            std::thread::sleep(Duration::from_millis(60));
+        }
+    }
+
+    fn followed(part: &str, waits_for_others: bool) -> Ended {
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        let child = ProcessTree::spawn(
+            command
+                .args(["--exact", "lsp::pool::tests::a_part_of_the_tests_below"])
+                .env(PART, part)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped()),
+        );
+        let (_cancel, cancelled) = bounded(0);
+        let patience = Patience::new(LIMIT, waits_for_others);
+        follow(child.unwrap(), Vec::new(), patience, &cancelled)
+    }
+
+    #[test]
+    fn a_process_that_works_is_not_too_long_for_the_editor() {
+        for part in ["works", "works on four threads"] {
+            let ended = followed(part, false);
+            assert!(
+                matches!(&ended, Ended::Finished(output) if output.code == Some(0)),
+                "{part}: {ended:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_process_that_hangs_is_too_long_for_the_editor() {
+        let ended = followed("hangs", false);
+        assert!(matches!(ended, Ended::TimedOut), "{ended:?}");
+    }
+
+    #[test]
+    fn looking_after_a_tool_that_hangs_is_no_work_for_the_editor() {
+        let ended = followed("works", true);
+        assert!(matches!(ended, Ended::TimedOut), "{ended:?}");
     }
 }
