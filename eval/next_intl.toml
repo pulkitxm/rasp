@@ -19,7 +19,12 @@ why = "a countdown shows the seconds that are left"
 [[reason]]
 fields = ["status"]
 change = '[^:]+: 500 -> 404'
-why = "an address whose unknown language looks like the name of a file made the page fail with next-intl, and is not found now"
+why = "An address whose unknown language looks like the name of a file was answered with the error 500 and is not found (404) now"
+
+[[refusal]]
+project = "example-app-router"
+line = "the `messages` of a provider in a client component"
+why = "A test picks a part of the texts and gives it to the provider, and that file would no longer build."
 
 [[refusal]]
 project = "cipher-mesh"

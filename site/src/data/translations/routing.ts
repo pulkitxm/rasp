@@ -118,6 +118,7 @@ export const sections: Section[] = [
         title: "src/components/languages.tsx",
       },
       "A click also stores the choice in the cookie, so the next visit to `/` starts in that language. In a list or a menu, use the router: `router.replace(path, { locale })`.",
+      "A link that names a language always has it in its address, here `/en/prices` also with `as-needed`. The proxy then leads on to `/prices`. Without this step, the cookie of the last choice could win over the link.",
     ],
   },
   {
