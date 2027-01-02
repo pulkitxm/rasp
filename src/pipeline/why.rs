@@ -5,7 +5,7 @@ use serde::Serialize;
 use super::cache::Reads;
 use super::graph::Node;
 use super::machine::{self, Wanted};
-use super::notes::{self, Change, Difference, End, INSIDE, LastRun, Notes, Part};
+use super::notes::{self, Change, Difference, Differences, End, INSIDE, LastRun, Notes, Part};
 use super::programs;
 use super::secrets::Secrets;
 use super::{BASE, Keyring, inputs_for, place_of, step, step_of};
@@ -32,10 +32,10 @@ const NEVER: &str = "never";
 const MORE: &str = "more";
 const ELSEWHERE: &str = "elsewhere";
 const MOST_REASONS: usize = 50;
-const NOT_COMPARED: &str =
-    "an input changed, but rasp cannot say which, because the last run was on another machine";
-const REST_NOT_COMPARED: &str =
-    "rasp cannot say what else changed, because the last run was on another machine";
+const NOT_COMPARED: &str = "an input changed, but rasp cannot say which";
+const REST_NOT_COMPARED: &str = "rasp cannot say what else changed";
+const ANOTHER_KEY: &str = "the last run was on another machine, or its key is gone";
+const NO_KEY: &str = "it could keep no key at the last run";
 
 impl Reason {
     fn new(kind: &'static str, text: impl Into<String>) -> Self {
@@ -210,14 +210,18 @@ impl Question<'_> {
             return vec![Reason::expected(NEVER, text)];
         }
         let Some(last) = &self.last else {
-            return vec![Reason::new(FIRST, "no earlier run is in the cache")];
+            return vec![Reason::new(FIRST, "rasp knows no earlier run of it")];
         };
         let rasp = env!("CARGO_PKG_VERSION");
         if last.rasp != rasp {
             let text = format!("rasp is {rasp} now, the last run used {}", last.rasp);
             return vec![Reason::new("rasp", text)];
         }
-        let (found, sees_only_names) = self.differences(last, notes);
+        let Differences {
+            found,
+            sees_only_names,
+            had_no_key,
+        } = self.differences(last, notes);
         let was_limited = found
             .iter()
             .any(|found| found.part == Part::Compared && found.name == BASE);
@@ -237,7 +241,8 @@ impl Question<'_> {
             } else {
                 REST_NOT_COMPARED
             };
-            reasons.push(Reason::new(ELSEWHERE, text));
+            let why = if had_no_key { NO_KEY } else { ANOTHER_KEY };
+            reasons.push(Reason::new(ELSEWHERE, format!("{text}, because {why}")));
         }
         if !reasons.is_empty() {
             return reasons;
@@ -275,9 +280,9 @@ impl Question<'_> {
         }
     }
 
-    fn differences(&self, last: &LastRun, notes: &Notes) -> (Vec<Difference>, bool) {
-        let compared = self.ring.loaded.store.differences(last, notes);
-        let mut found = compared.found;
+    fn differences(&self, last: &LastRun, notes: &Notes) -> Differences {
+        let mut compared = self.ring.loaded.store.differences(last, notes);
+        let mut found = std::mem::take(&mut compared.found);
         let root = &self.ring.loaded.root;
         for found in &mut found {
             if !found.part.is_of_files() || found.name.is_empty() {
@@ -335,8 +340,12 @@ impl Question<'_> {
             Part::Compared => found.name != BASE || found.change != Change::New,
             _ => true,
         });
-        (found, compared.sees_only_names)
+        Differences { found, ..compared }
     }
+}
+
+fn may_reach(pattern: &str, name: &str) -> bool {
+    !name.starts_with("../") || pattern.contains("../")
 }
 
 struct Finder<'q, 'a> {

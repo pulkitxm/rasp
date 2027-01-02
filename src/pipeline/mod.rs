@@ -2216,6 +2216,7 @@ fn say_title(out: &mut dyn std::io::Write, title: &str, graph: &Graph, style: St
 fn are_all_new(graph: &Graph, store: &Store) -> bool {
     let nodes = || graph.nodes.iter();
     nodes().filter(|node| inputs_for(node).is_some()).count() > 1
+        && !store.has_results()
         && !nodes().any(|node| store.has(node))
 }
 
