@@ -847,10 +847,13 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     <li>
       for a <code>run</code> task that can start <code>node</code>, the types
       that a tool generated and git ignores: what <code>files</code>,{" "}
-      <code>include</code> and <code>extends</code> of a{" "}
-      <code>tsconfig.json</code> name in a folder of its own, such as{" "}
-      <code>.next/types</code>, <code>.svelte-kit/tsconfig.json</code> or{" "}
-      <code>src</code>, and the client of Prisma. What the task writes to its{" "}
+      <code>include</code>, <code>extends</code>, <code>references</code> and{" "}
+      <code>paths</code> of a <code>tsconfig.json</code> name in a folder of its
+      own, such as <code>.next/types</code>,{" "}
+      <code>.svelte-kit/tsconfig.json</code> or <code>src</code>, what a{" "}
+      <code>/// &lt;reference path&gt;</code> in them names, and the client of
+      Prisma. Generated JavaScript counts where <code>allowJs</code> or{" "}
+      <code>checkJs</code> is on. What the task writes to its{" "}
       <code>outputs</code> does not count. A pattern for the whole directory,
       such as <code>**/*.ts</code>, brings in no ignored files: name these in{" "}
       <code>inputs</code>, or make the task that generates them a dependency;
@@ -981,8 +984,8 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     </li>
     <li>
       for Gradle, Maven and mypy, their settings in your home directory, such as{" "}
-      <code>~/.gradle/gradle.properties</code>,{" "}
-      <code>~/.m2/settings.xml</code> and <code>~/.config/mypy/config</code>.
+      <code>~/.gradle/gradle.properties</code>, <code>~/.m2/settings.xml</code>{" "}
+      and <code>~/.config/mypy/config</code>.
     </li>
   </ul>
   <p>
