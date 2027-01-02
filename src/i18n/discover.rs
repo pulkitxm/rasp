@@ -591,6 +591,11 @@ impl Frameworks {
     }
 }
 
+pub(crate) fn framework_near(root: &Path, file: &Path, kind: Kind) -> Option<&'static str> {
+    let rel = normalize(file.strip_prefix(root).ok()?);
+    Frameworks::default().of_bundle(kind, root, &rel)
+}
+
 pub(crate) fn frameworks(root: &Path) -> Vec<&'static str> {
     let mut found = Vec::new();
     let read = |name: &str| rasp_write::read_disk_to_string(root.join(name)).unwrap_or_default();

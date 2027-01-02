@@ -1805,3 +1805,45 @@ fn a_folder_that_extract_cannot_read_is_not_called_clean() {
     }
     set(0o755);
 }
+
+fn extracted(package: &str, catalog: &str, component: (&str, &str)) -> (Value, String, String) {
+    let dir = project();
+    let d = dir.path();
+    write(d, "package.json", package);
+    write(d, "locales/en.json", catalog);
+    write(d, component.0, component.1);
+    drop(code(d, &["i18n", "extract", "--write"], 0));
+    let found = code(d, &["i18n", "check", "--no-usage"], 0);
+    let catalog = serde_json::from_str(&read(d, "locales/en.json")).unwrap();
+    (catalog, read(d, component.0), found)
+}
+
+#[test]
+fn extract_writes_placeholders_as_the_library_reads_them() {
+    let card = (
+        "src/A.jsx",
+        "export function A({ name }) {\n  return <p>Hello {name}, welcome</p>;\n}\n",
+    );
+    let single = "Hello {name}, welcome";
+    let double = "Hello {{name}}, welcome";
+    for (package, catalog, expected) in [
+        (r#"{"dependencies":{"react-i18next":"15"}}"#, "{}", double),
+        (r#"{"dependencies":{"i18next":"23"}}"#, r#"{"b":"{x}"}"#, double),
+        ("{}", r#"{"b":"Hi {{who}}"}"#, double),
+        ("{}", "{}", single),
+        (r#"{"dependencies":{"i18next":"23","i18next-icu":"2"}}"#, "{}", single),
+        (r#"{"dependencies":{"next-intl":"3"}}"#, "{}", single),
+    ] {
+        let (catalog, component, _) = extracted(package, catalog, card);
+        assert_eq!(catalog["a"]["helloWelcome"], expected, "{package}");
+        assert!(
+            component.contains("<p>{t(\"a.helloWelcome\", { name })}</p>"),
+            "{component}"
+        );
+    }
+    let used = r#"{"old":"Hello {{name}}, welcome"}"#;
+    let package = r#"{"dependencies":{"i18next":"23"}}"#;
+    let (catalog, component, _) = extracted(package, used, card);
+    assert_eq!(catalog.as_object().unwrap().len(), 1, "{catalog}");
+    assert!(component.contains("t(\"old\", { name })"), "{component}");
+}
