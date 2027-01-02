@@ -7,6 +7,8 @@ use rasp_grep::ignore::WalkBuilder;
 
 const ENDINGS: [&str; 2] = ["py", "pyi"];
 const CONFIGS: [&str; 2] = ["rasp.toml", ".rasp.toml"];
+const ENTRY_POINTS: [&str; 2] = ["pyproject.toml", "setup.cfg"];
+const MOST_PARTS: usize = 16;
 const MOST_READERS: usize = 8;
 const INSTALLED: [&str; 2] = ["site-packages", "node_modules"];
 
@@ -15,6 +17,7 @@ struct Import {
     above: usize,
     module: Vec<String>,
     names: Option<Vec<String>>,
+    is_named: bool,
 }
 
 #[derive(Debug)]
@@ -134,6 +137,7 @@ fn imports_in(text: &str) -> Vec<Import> {
                     above,
                     module,
                     names: (!is_star).then_some(names),
+                    is_named: false,
                 });
             }
             continue;
@@ -147,11 +151,47 @@ fn imports_in(text: &str) -> Vec<Import> {
                     above: 0,
                     module,
                     names: Some(vec![last]),
+                    is_named: false,
                 });
             }
         }
     }
     all
+}
+
+fn named_in(text: &str) -> Vec<Import> {
+    let mut all = Vec::new();
+    for (end, _) in text.match_indices(['"', '\'', '\n']) {
+        let before = text.get(..end).unwrap_or_default().trim_end_matches('\r');
+        let start = before
+            .char_indices()
+            .rev()
+            .take_while(|(_, c)| is_word(*c) || matches!(c, '.' | ':'))
+            .last();
+        let dotted = start.and_then(|(start, _)| before.get(start..));
+        let parts: Vec<&str> = dotted.unwrap_or_default().split(['.', ':']).collect();
+        let is_name = |part: &&str| part.starts_with(|c: char| c.is_alphabetic() || c == '_');
+        if !(2..=MOST_PARTS).contains(&parts.len()) || !parts.iter().all(is_name) {
+            continue;
+        }
+        for (at, last) in parts.iter().enumerate().skip(1) {
+            let module = parts.iter().take(at);
+            all.push(Import {
+                above: 0,
+                module: module.map(|part| (*part).to_owned()).collect(),
+                names: Some(vec![(*last).to_owned()]),
+                is_named: true,
+            });
+        }
+    }
+    all
+}
+
+fn is_read(path: &Path) -> bool {
+    let ending = path.extension().and_then(|ending| ending.to_str());
+    let name = path.file_name().and_then(|name| name.to_str());
+    ending.is_some_and(|ending| ENDINGS.contains(&ending))
+        || name.is_some_and(|name| ENTRY_POINTS.contains(&name))
 }
 
 fn project_of(path: &Path) -> PathBuf {
@@ -177,15 +217,13 @@ fn read(root: &Path) -> Vec<Importer> {
         .build()
         .flatten()
         .map(rasp_grep::ignore::DirEntry::into_path)
-        .filter(|path| {
-            let ending = path.extension().and_then(|ending| ending.to_str());
-            ending.is_some_and(|ending| ENDINGS.contains(&ending))
-        })
+        .filter(|path| is_read(path))
         .collect();
     let read = |paths: &[PathBuf]| -> Vec<Importer> {
         let imports = |path: &PathBuf| {
             let text = rasp_write::read_to_string(path).ok()?;
-            let imports = imports_in(&text);
+            let mut imports = imports_in(&text);
+            imports.extend(named_in(&text));
             (!imports.is_empty()).then(|| Importer {
                 path: path.clone(),
                 imports,
@@ -250,31 +288,34 @@ impl Import {
 }
 
 impl Importer {
-    fn takes(&self, name: &str, module: &Path) -> bool {
-        let mut reads_through = false;
+    fn takes(&self, name: &str, module: &Path) -> Option<&'static str> {
+        let mut reads_through = None;
         for import in &self.imports {
+            let how = if import.is_named { "names" } else { "imports" };
             if import.leads_to(&self.path, None, module) {
                 match &import.names {
-                    None => return true,
-                    Some(names) if names.iter().any(|other| other == name) => return true,
+                    None => return Some(how),
+                    Some(names) if names.iter().any(|other| other == name) => return Some(how),
                     Some(_) => {}
                 }
             }
-            reads_through |= import.names.iter().flatten().any(|last| {
-                let last = Some(last.as_str());
-                import.leads_to(&self.path, last, module)
-            });
+            let leads = |last: &String| import.leads_to(&self.path, Some(last.as_str()), module);
+            if reads_through.is_none() && import.names.iter().flatten().any(leads) {
+                reads_through = Some(how);
+            }
         }
-        reads_through && self.reads(name)
+        reads_through.filter(|_| self.reads(name))
     }
 
     fn reads(&self, name: &str) -> bool {
+        let quoted = [format!("\"{name}\""), format!("'{name}'")];
         let dotted = format!(".{name}");
         rasp_write::read_to_string(&self.path).is_ok_and(|text| {
-            text.match_indices(&dotted).any(|(at, _)| {
-                let after = text.get(at + dotted.len()..).unwrap_or_default();
-                !after.starts_with(is_word)
-            })
+            quoted.iter().any(|quoted| text.contains(quoted))
+                || text.match_indices(&dotted).any(|(at, _)| {
+                    let after = text.get(at + dotted.len()..).unwrap_or_default();
+                    !after.starts_with(is_word)
+                })
         })
     }
 }
@@ -292,17 +333,18 @@ pub(crate) fn of<'n>(path: &Path, names: &[&'n str]) -> BTreeMap<&'n str, String
     names
         .iter()
         .filter_map(|name| {
-            let importer = others.iter().find(|other| other.takes(name, &module))?;
-            let shown = importer.path.strip_prefix(&project.root);
-            let shown = shown.unwrap_or(&importer.path).to_string_lossy();
-            Some((*name, shown.replace('\\', "/")))
+            let takes = |other: &&Importer| Some((other.path.clone(), other.takes(name, &module)?));
+            let (importer, how) = others.iter().find_map(takes)?;
+            let shown = importer.strip_prefix(&project.root);
+            let shown = shown.unwrap_or(&importer).to_string_lossy();
+            Some((*name, format!("{} {how}", shown.replace('\\', "/"))))
         })
         .collect()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::imports_in;
+    use super::{imports_in, named_in};
 
     fn read(text: &str) -> Vec<(usize, String, Option<Vec<String>>)> {
         let all = imports_in(text).into_iter();
@@ -355,6 +397,27 @@ mod tests {
             let second = (0, String::new(), named(&["c"]));
             assert_eq!(read(text), [first, second], "{text}");
         }
+    }
+
+    #[test]
+    fn a_dotted_name_in_a_string_leads_to_each_of_its_parts() {
+        let found = |text: &str| -> Vec<String> {
+            let all = named_in(text).into_iter();
+            all.map(|import| format!("{}:{}", import.module.join("."), import.names.unwrap()[0]))
+                .collect()
+        };
+        for text in [
+            "@patch(\"a.b.f\")",
+            "x = 'a.b.f'",
+            "\"x = a.b:f\"",
+            "  x = a.b:f\r\n",
+        ] {
+            assert_eq!(found(text), ["a:b", "a.b:f"], "{text}");
+        }
+        for text in ["'f'", "'1.2'", "'a..b'", "'.f'", "'a.b '", "''", "x: 'f'"] {
+            assert_eq!(found(text), [""; 0], "{text}");
+        }
+        assert_eq!(found(&format!("'{}'", "a.".repeat(100_000))), [""; 0]);
     }
 
     fn slowest(text: &str) -> std::time::Duration {

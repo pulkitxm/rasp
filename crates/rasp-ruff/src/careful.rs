@@ -592,7 +592,7 @@ impl Needed {
             let named = self.gone.iter().find(|(_, from)| from == import);
             let reason = match named.and_then(|(name, _)| self.by.get_key_value(name)) {
                 Some((name, importer)) => {
-                    format!("kept: {importer} imports `{name}` from this file")
+                    format!("kept: {importer} `{name}` from this file")
                 }
                 None if self.keeps_every_import() => {
                     "not fixed: other files need imports beside it".to_owned()
