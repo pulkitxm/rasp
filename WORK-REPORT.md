@@ -8,6 +8,8 @@ Work in progress. The numbers of the last run are filled in at the end.
 - The other formatters are at their newest releases of 2 January 2027.
 - New sets: files of 400 kB to 3 MB, Python against Black, Swift against SwiftFormat and web files against oxfmt.
 - The judge no longer calls harmless changes of other formatters a change of meaning. Files with a checksum and files that hold a hash of themselves count as left alone, not as a difference.
+- The judge sees more: a Swift access level that goes away and a quote that becomes another one count as a change of meaning. That is how fault 13 came to light. Two causes "on purpose" (Kotlin imports, braces at C macros) also excused other differences and are now narrow.
+- The page says which files and settings the test leaves out, and shows how many files neither formatter changes.
 
 ## Faults of rasp that are repaired, each with its own test
 
@@ -23,6 +25,7 @@ Work in progress. The numbers of the last run are filled in at the end.
 10. HTML: a script with an object behind two braces stayed unformatted without a message.
 11. CSS: `opacity=20.0` lost its zero.
 12. GraphQL: the comment of `type A { # note` and of `f( # note` moved to the next line.
+13. Swift: in `public extension A`, a property with only `private(set)` or `internal(set)` lost its `public`, as it does in swift-format 6.4.4. Other modules then no longer see it. A member that is `open` got a second access level, which does not compile.
 
 ## Differences on purpose that are new in DIVERGENCES.md
 
@@ -34,6 +37,7 @@ Work in progress. The numbers of the last run are filled in at the end.
 - HTML and Vue: a line break between two Chinese or Japanese characters stays.
 - GraphQL: a comment behind an opening bracket or a name stays in front of what follows.
 - Swift: a file with Windows line endings gets the same layout as one with Unix line endings.
+- Swift: a property that only limits its setter stays public.
 
 ## Proof
 
@@ -42,6 +46,11 @@ Work in progress. The numbers of the last run are filled in at the end.
 - `scripts/bench.py count` as in the job "No command gets slower": every command needs between 0.2% fewer and 0.1% more instructions than the base, the program is 15 kB larger.
 - clippy as in CI, and `scripts/clippy-elsewhere.py` for Windows and macOS: clean.
 - 308 tests of `eval/` pass without any installed package.
+
+## Choices
+
+- `READ-FIRST.md` appeared on the work in progress branch while this ran: a review that names itself the work of an independent reader. The brief does not name such a file, so its findings were checked one by one like any other review. Its points 1, 2, 8, 9, 10 and 11 are about this branch, are right and are repaired. Its request to move the work onto `wip-settings-with-all-reviews` was not followed, because the brief gives another base. Whoever merges decides that. The review says that `src/fmt/mod.rs` and `site/src/data/guides/fmt.ts` are changed there too. Its points 3 to 7 are about `wip-battle-fixes-0-2-0` and were not looked at here.
+- rasp differs from swift-format in fault 13, because the same output would take a property away from other modules.
 
 ## Still open
 
