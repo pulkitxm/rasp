@@ -227,6 +227,7 @@ fn repeat_format(
         begun: None,
         taken: HashSet::new(),
         blocks: python::Blocks::known(answer.blocks, &ruff_args, &answer.overrides),
+        patch: None,
     };
     let prepared = Prepared {
         root: setup.root,

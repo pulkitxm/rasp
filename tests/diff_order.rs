@@ -92,3 +92,51 @@ fn a_reader_that_stops_early_is_no_error() {
     let output = child.wait_with_output().unwrap();
     assert!(output.stderr.is_empty(), "{output:?}");
 }
+
+#[test]
+fn git_applies_a_diff_of_python_and_other_files() {
+    let project = tempfile::tempdir().unwrap();
+    let app = project.path().join("app");
+    std::fs::create_dir_all(&app).unwrap();
+    let files = [
+        ("rasp.toml", ""),
+        ("app/a.py", "x  =  \"\"\"\n-- old\n\"\"\"\ny  =  1\n"),
+        ("app/b.ts", "const a  =  1\n"),
+        ("c.json", "{\"a\":   1}\n"),
+    ];
+    for (name, text) in files {
+        std::fs::write(project.path().join(name), text).unwrap();
+    }
+    let git = |args: &[&str]| {
+        let out = Command::new("git")
+            .args(args)
+            .current_dir(project.path())
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}: {out:?}");
+    };
+    git(&["init", "-q"]);
+    let rasp = |args: &[&str], dir: &Path| {
+        Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(args)
+            .current_dir(dir)
+            .env("RASP_CACHE_DIR", project.path().join(".git/own-cache"))
+            .env("NO_COLOR", "1")
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap()
+    };
+    for (dir, left) in [(app.as_path(), 1), (project.path(), 0)] {
+        let diff = rasp(&["fmt", "--diff"], dir);
+        let patch = project.path().join(".git/all.patch");
+        let said = String::from_utf8_lossy(&diff.stdout).into_owned();
+        std::fs::write(&patch, &said).unwrap();
+        if left == 1 {
+            assert!(said.contains("--- a/app/a.py\n"), "{said}");
+            assert!(said.contains("+++ b/app/a.py\n"), "{said}");
+        }
+        git(&["apply", ".git/all.patch"]);
+        let check = rasp(&["fmt", "--check"], project.path());
+        assert_eq!(check.status.code(), Some(left), "{said}{check:?}");
+    }
+}

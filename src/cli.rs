@@ -51,6 +51,7 @@ mod choice;
 mod homes;
 mod later;
 mod nothing;
+mod patch;
 
 use again::Python;
 use choice::{Choice, Chosen, beside, remembering};
@@ -4081,12 +4082,14 @@ fn all_blocks(prepared: &Prepared) -> python::Blocks {
         .unwrap_or_else(|error| python::blocks_of_each(&error, paths, ruff_args, overrides))
 }
 
+type Reported = (Option<Ruff>, Option<ruff_capture::Captured>);
+
 fn report_python(
     formatted: Result<(Option<ruff_capture::Captured>, Vec<PathBuf>)>,
     (prepared, flags): (&Prepared, &WebFlags),
     summarized: bool,
     codes: &mut Vec<u8>,
-) -> Result<Option<Ruff>> {
+) -> Result<Reported> {
     let (captured, too_deep) = match formatted {
         Ok(formatted) => formatted,
         Err(error) => {
@@ -4095,7 +4098,7 @@ fn report_python(
                 let said = visible_but_colored(&format!("{error:#}"));
                 crash::say_once(&format!("error: {said}"));
             }
-            return Ok(summarized.then_some(Ruff::STOPPED));
+            return Ok((summarized.then_some(Ruff::STOPPED), None));
         }
     };
     note_python_left(prepared);
@@ -4105,12 +4108,28 @@ fn report_python(
     }
     codes.extend(captured.as_ref().map(|captured| captured.code));
     if summarized {
-        return Ok(Some(Ruff::of(captured, too_deep.len())));
+        return Ok((Some(Ruff::of(captured, too_deep.len())), None));
     }
-    if let Some(captured) = captured {
-        crash::once("ruff format report", || captured.print(false))?;
+    Ok((None, captured))
+}
+
+fn print_patch(
+    captured: Option<ruff_capture::Captured>,
+    prepared: &Prepared,
+    native: Option<&Native>,
+) -> Result<()> {
+    let Some(mut captured) = captured else {
+        return Ok(());
+    };
+    let has_others = native.is_some_and(|native| match native {
+        Native::Report(report) => report.changed.iter().any(|file| file.diff.is_some()),
+        Native::Stdin(_) => false,
+    });
+    if has_others {
+        let cwd = crate::canonical::working_folder()?;
+        captured.stdout = patch::from_the_root(&captured.stdout, &cwd, &prepared.root);
     }
-    Ok(None)
+    crash::once("ruff format report", || captured.print(false))
 }
 
 fn codes_of_unreadable(prepared: &Prepared, flags: &WebFlags, stdin: bool) -> Result<Vec<u8>> {
@@ -4222,7 +4241,7 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
         .map(|(_, found)| (found.reach(), blocks.keys()));
     let taken = sources.map_or_else(HashSet::new, |(_, found)| found.markdown_named_as_python());
     let mut begun = None;
-    let ruff = if let Some(found) = found {
+    let (ruff, patch) = if let Some(found) = found {
         let format = || {
             found.and_then(|(run, found)| {
                 apart?.map_or_else(
@@ -4237,7 +4256,7 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
         begun = chosen;
         report_python(formatted, (&prepared, &flags), summarized, &mut codes)?
     } else {
-        None
+        (None, None)
     };
     if native {
         let files = Files {
@@ -4245,11 +4264,14 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
             begun,
             blocks,
             taken,
+            patch,
         };
         let known = known.zip(ruff.as_ref());
         let remember = again::remember_format(&mut prepared, &codes, files.chosen(), known);
         let format = || format_web(&prepared, &flags, range, ruff.as_ref(), files);
         codes.push(remembering(remember, format, again::with_left_out)?);
+    } else {
+        print_patch(patch, &prepared, None)?;
     }
     Ok(combine(&codes))
 }
@@ -4264,6 +4286,7 @@ struct Files {
     begun: Option<Chosen>,
     taken: HashSet<PathBuf>,
     blocks: python::Blocks,
+    patch: Option<ruff_capture::Captured>,
 }
 
 impl Files {
@@ -4338,9 +4361,11 @@ fn format_web(
     flags: &WebFlags,
     range: Option<fmt::Span>,
     ruff: Option<&Ruff>,
-    files: Files,
+    mut files: Files,
 ) -> Result<u8> {
+    let patch = files.patch.take();
     let native = native_report(prepared, flags, range, files);
+    print_patch(patch, prepared, native.as_ref().ok())?;
     web_code(prepared, flags, ruff, native)
 }
 
