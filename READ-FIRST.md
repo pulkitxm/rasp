@@ -47,3 +47,21 @@ Added at 17:08:
 - The far folders session has pushed everything (fd851899f: shared aliases, system folders, no doubts from above). Take its newest state now instead of the tester's patch, then measure run warm and plan.
 - New from the tester, scripts of components, repair it when it is small and provable by 17:30:
 33. The page of 1 MB in one line with 5,000 `../` links: `rasp run` of a lint step had not ended after 40 s with 93b3b12e (0.1.10: 0.1 s, 26 MB). 604da5e5 holds a repair, it is being built.
+
+Required by 17:30, point 32 of the tester (common in real Svelte projects; without the repair the whole commit about the scripts of components stays out). A patch with a test is being proven on wip-stranger-tries-0-1-11, look into patches/ there first:
+**32. New in 93b3b12e, likely in real projects: loud became silent.** Structured data in the head of a Svelte component hides the script of the component:
+
+```
+<svelte:head>
+  {@html `<script type="application/ld+json">${JSON.stringify(a)}<\/script>`}
+</svelte:head>
+<script>
+  debugger
+</script>
+```
+
+0.1.10 and 06164c93 end with a (false) parse error, 93b3b12e says "no problems", exit code 0. A script that holds data is passed over up to the next real `</script>`, and that is the one of the component. Repair: in svelte.rs, vue.rs and astro.rs, where `holds_data(content)` is passed over, go on directly behind the opening tag when the text that would be passed over holds `<script`. A patch with a test is being proven.
+
+33. The page of 1 MB in one line with 5,000 `../` links: `rasp run` of a lint step had not ended after 40 s with 93b3b12e (0.1.10: 0.1 s, 26 MB). 604da5e5 holds a repair, it is being built.
+
+clippy at c4f9b8d8 and 604da5e5 is red, all three in src/fmt/biome/kept.rs: line 189 `line_after` (similar_names), line 177 unsequenced read of `at` in the condition of the loop (mixed_read_write_in_expression), line 241 `wanted: Vec<Comment>` is not consumed (needless_pass_by_value).
