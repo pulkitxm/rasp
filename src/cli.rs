@@ -1374,6 +1374,11 @@ fn without_paths(
         .collect()
 }
 
+fn is_about_writing(mode: python::Mode, args: &[OsString], first: &python::Invocation) -> bool {
+    let fixes = |arg: &OsString| arg == "--fix" || arg == "--fix-only";
+    mode == python::Mode::Format || args.iter().any(fixes) || first.may_write()
+}
+
 fn prepare_parsed(
     mode: python::Mode,
     setup: Setup,
@@ -1438,10 +1443,15 @@ fn prepare_parsed(
             Some(python::parse(mode, &args, &overrides).unwrap_or_else(|error| error.exit()))
         }
         Some(selected) => {
+            let stays_inside = paths.is_empty() && is_about_writing(mode, &ruff_args, &first);
+            let is_asked_for = |file: &Path| match paths.as_slice() {
+                [] => !stays_inside || file.starts_with(&root),
+                paths => paths.iter().any(|path| file.starts_with(path)),
+            };
             let picked: Vec<&PathBuf> = selected
                 .iter()
                 .filter(|file| python::is_python(file) && readable(file))
-                .filter(|file| paths.is_empty() || paths.iter().any(|p| file.starts_with(p)))
+                .filter(|file| is_asked_for(file))
                 .filter(|file| crate::selection::can_reach(&root, file))
                 .collect();
             if picked.is_empty() {

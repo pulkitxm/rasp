@@ -336,6 +336,9 @@ pub(super) fn findings(command: &str, args: &Value, cancelled: &AtomicBool) -> T
     let fix = command != "check" && bool_arg(args, "fix")?;
     let dry_run = command != "check" && bool_arg(args, "dry_run")?;
     let mut runner = Runner::new(args, cancelled)?;
+    if command == "lint" && runner.only_changed && runner.scope.len() == 1 {
+        runner.scope.push(".".to_owned());
+    }
     let format = if command == "lint" {
         "--output-format"
     } else {
