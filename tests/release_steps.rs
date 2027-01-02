@@ -371,6 +371,58 @@ copy/scripts/site-from-ci.sh",
 }
 
 #[test]
+fn an_archive_that_the_checksums_do_not_name_is_never_used() {
+    let release = Release::new();
+    let fetch = format!(
+        "{} v9.9.9 out",
+        root().join("scripts/fetch-binaries.sh").display()
+    );
+    let built = release.run(
+        r#"mkdir one assets
+echo rasp | tee one/rasp > one/rasp.exe
+for target in aarch64-apple-darwin x86_64-apple-darwin aarch64-unknown-linux-musl x86_64-unknown-linux-musl; do
+  tar -cJf "assets/rasp-$target.tar.xz" -C one rasp
+done
+(cd one && zip -q ../assets/rasp-x86_64-pc-windows-msvc.zip rasp.exe)
+cd assets
+cp rasp-x86_64-pc-windows-msvc.zip rasp-chocolatey.zip
+sha256sum rasp-*-* > SHA256SUMS"#,
+    );
+    assert!(built.status.success(), "{built:?}");
+    let output = release.run(&fetch);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        read(&release.path("out/x86_64-pc-windows-msvc/rasp.exe")),
+        "rasp\n"
+    );
+    let sums = read(&release.path("assets/SHA256SUMS"));
+    let (line, rest) = sums.split_once('\n').unwrap();
+    let (_, names) = line.split_once(' ').unwrap();
+    for (sums, trouble) in [
+        (
+            rest.to_owned(),
+            "does not name rasp-aarch64-apple-darwin.tar.xz",
+        ),
+        (
+            format!("{} {names}\n{rest}", "0".repeat(64)),
+            "did NOT match",
+        ),
+    ] {
+        write(&release.path("assets/SHA256SUMS"), &sums);
+        let output = release.run(&fetch);
+        assert!(!output.status.success(), "{output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(trouble),
+            "{output:?}"
+        );
+    }
+    write(&release.path("assets/SHA256SUMS"), &sums);
+    std::fs::remove_file(release.path("assets/rasp-aarch64-unknown-linux-musl.tar.xz")).unwrap();
+    std::fs::remove_dir_all(release.path("out")).unwrap();
+    assert!(!release.run(&fetch).status.success());
+}
+
+#[test]
 fn a_refused_upload_to_pypi_fails_its_job() {
     let workflow = workflow("release.yml");
     let upload = workflow["jobs"]["pypi"]["steps"]
