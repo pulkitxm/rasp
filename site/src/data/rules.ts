@@ -429,7 +429,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
       { flag: "allow", text: "A list of media types that stay allowed." },
     ],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and a warning in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "css-descending-specificity": {
@@ -444,7 +444,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ["Write the weaker selector first."],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and a warning in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "css-duplicate-at-import-rules": {
@@ -457,7 +457,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ["Remove one of them."],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "css-duplicate-custom-properties": {
@@ -472,7 +472,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ["Remove the value that is not meant."],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "css-duplicate-font-names": {
@@ -487,7 +487,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ["Remove the second one."],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "css-duplicate-properties": {
@@ -504,7 +504,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
       "Remove the value that is not meant. A fallback for older browsers belongs into `@supports`.",
     ],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and a warning in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "css-duplicate-selectors": {
@@ -534,7 +534,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ["Give the step its own name, or join the two."],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "css-empty-block": {
@@ -549,7 +549,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ["Remove it."],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and a warning in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "css-empty-source": {
@@ -607,7 +607,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
       "End the list with `sans-serif`, `serif`, `monospace` or another generic family.",
     ],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "css-important-in-keyframe": {
@@ -622,7 +622,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ["Remove `!important`."],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "css-important-styles": {
@@ -637,7 +637,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ["Use a stronger selector or a cascade layer."],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and a warning in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "css-invalid-direction-in-linear-gradient": {
@@ -654,7 +654,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
       "Write `to top`, `to bottom left` and so on, or an angle such as `45deg`.",
     ],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "css-invalid-grid-areas": {
@@ -669,7 +669,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ["Give each row the same number of cells. A `.` is an empty cell."],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "css-invalid-position-at-import-rule": {
@@ -682,7 +682,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ["Move it to the top of the file."],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "css-irregular-whitespace": {
@@ -697,7 +697,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ["Write a plain space."],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and a warning in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "css-missing-var-function": {
@@ -712,7 +712,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ["Write `var(--name)`."],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "css-shorthand-property-overrides": {
@@ -727,7 +727,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ["Write the shorthand first."],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "css-unknown-at-rules": {
@@ -748,7 +748,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
       },
     ],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "css-unknown-function": {
@@ -767,7 +767,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
       },
     ],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "css-unknown-media-feature-name": {
@@ -782,7 +782,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ["Correct the name."],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "css-unknown-property": {
@@ -800,7 +800,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
       { flag: "ignore", text: "A list of properties that count as known." },
     ],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "css-unknown-pseudo-class": {
@@ -823,7 +823,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
       },
     ],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "css-unknown-pseudo-element": {
@@ -846,7 +846,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
       },
     ],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "css-unknown-type-selector": {
@@ -861,7 +861,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ["Correct the name, or write a class."],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "css-unknown-unit": {
@@ -874,7 +874,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ["Correct the unit."],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "css-unmatchable-anb-selector": {
@@ -889,7 +889,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ["Count from 1."],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "css-useless-escape-in-string": {
@@ -902,7 +902,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ["`rasp --fix` removes the backslash."],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and a warning in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "html-access-key": {
@@ -917,7 +917,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ["Remove the attribute."],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "html-alt-text": {
@@ -932,7 +932,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ['Add `alt`. Write `alt=""` for a decoration.'],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "html-ambiguous-anchor-text": {
@@ -955,7 +955,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
       },
     ],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "html-anchor-content": {
@@ -968,7 +968,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ["Add text, or an image with an `alt`."],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "html-aria-activedescendant-with-tabindex": {
@@ -983,7 +983,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ['Add `tabindex="0"`.'],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "html-aria-hidden-on-focusable": {
@@ -998,7 +998,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ["Remove `aria-hidden`, or take the element out of the tab order."],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "html-aria-props-for-role": {
@@ -1013,7 +1013,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ["Add the attribute, or use the element that has the role by itself."],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "html-aria-props-supported-by-role": {
@@ -1026,7 +1026,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ["Remove the attribute, or correct the role."],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "html-aria-unsupported-elements": {
@@ -1041,7 +1041,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ["Remove them."],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "html-autofocus": {
@@ -1056,7 +1056,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ["Remove the attribute."],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "html-button-type": {
@@ -1069,7 +1069,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ['Write `type="button"`, `submit` or `reset`.'],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "html-distracting-elements": {
@@ -1084,7 +1084,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ["Use a plain element."],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "html-duplicate-attributes": {
@@ -1099,7 +1099,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ["Remove the one that is not meant."],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "html-focusable-interactive": {
@@ -1114,7 +1114,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ['Add `tabindex="0"`, or use a `<button>`.'],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "html-header-scope": {
@@ -1129,7 +1129,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ["Remove it, or make the cell a `<th>`."],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "html-heading-content": {
@@ -1142,7 +1142,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ["Add text, or remove the heading."],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "html-html-lang": {
@@ -1157,7 +1157,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ['Add the language, such as `lang="en"`.'],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "html-iframe-sandbox": {
@@ -1187,7 +1187,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ["Add a title."],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "html-interactive-element-to-noninteractive-role": {
@@ -1202,7 +1202,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ["Remove the role."],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "html-key-with-click-events": {
@@ -1215,7 +1215,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ["Use a `<button>`, or add `onkeydown`, `onkeyup` or `onkeypress`."],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "html-key-with-mouse-events": {
@@ -1230,7 +1230,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ["Add the other handler."],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "html-label-without-control": {
@@ -1256,7 +1256,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
       { flag: "label_components", text: "Elements that count as a label." },
     ],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "html-media-caption": {
@@ -1269,7 +1269,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ['Add `<track kind="captions">`, or `muted` when there is no sound.'],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "html-noninteractive-element-interactions": {
@@ -1299,7 +1299,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ["Use the element that does it, such as `<button>`."],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "html-noninteractive-tabindex": {
@@ -1314,7 +1314,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ["Remove the attribute."],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "html-positive-tabindex": {
@@ -1329,7 +1329,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ["Use `0` and put the elements into the right order."],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "html-redundant-alt": {
@@ -1344,7 +1344,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ["Describe what the image shows."],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "html-redundant-roles": {
@@ -1365,7 +1365,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
       },
     ],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "html-restricted-elements": {
@@ -1403,7 +1403,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ["Use a `<button>` with a handler."],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "html-semantic-elements": {
@@ -1418,7 +1418,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ["Use the element."],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "html-static-element-interactions": {
@@ -1433,7 +1433,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ["Use a `<button>` or a link."],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "html-svg-without-title": {
@@ -1448,7 +1448,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
       'Add a `<title>` or `aria-label`, or hide a decoration with `aria-hidden="true"`.',
     ],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "html-sync-scripts": {
@@ -1478,7 +1478,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ["Add the address, or use a `<button>`."],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "html-valid-aria-props": {
@@ -1491,7 +1491,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ["Correct the name."],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "html-valid-aria-role": {
@@ -1516,7 +1516,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
       },
     ],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "html-valid-aria-values": {
@@ -1529,7 +1529,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ["Use one of the values that the message names."],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "html-valid-autocomplete": {
@@ -1550,7 +1550,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
       },
     ],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "html-valid-lang": {
@@ -1563,7 +1563,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: ["Use a code such as `en` or `pt-BR`."],
     notes: [
-      "The rule is off in every preset. Turn it on under `[rules]` in `rasp.toml`.",
+      "The rule is off in the recommended preset and an error in strict. Turn it on under `[rules]` in `rasp.toml`.",
     ],
   },
   "json-duplicate-dependencies": {

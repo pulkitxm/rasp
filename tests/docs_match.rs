@@ -7,27 +7,33 @@ fn text(file: &str) -> String {
         .replace("\r\n", "\n")
 }
 
-#[test]
-fn no_page_says_that_strict_turns_every_rule_on() {
+fn rules() -> Vec<serde_json::Value> {
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["rules", "--json"])
         .output()
         .unwrap();
-    let rules: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    let rules = rules.as_array().unwrap();
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+fn id(rule: &serde_json::Value) -> &str {
+    rule["id"].as_str().unwrap()
+}
+
+#[test]
+fn no_page_says_that_strict_turns_every_rule_on() {
+    let rules = rules();
     assert!(rules.iter().any(|rule| rule["strict"] == "off"));
-    let of_a_language = |id: &&str| {
-        ["css-", "html-", "json-"]
-            .iter()
-            .any(|it| id.starts_with(it))
+    let of = |prefix: &str| {
+        let of_language = rules.iter().filter(|rule| id(rule).starts_with(prefix));
+        of_language.partition::<Vec<_>, _>(|rule| rule["strict"] != "off")
     };
-    let on: Vec<&str> = rules
-        .iter()
-        .filter(|rule| rule["strict"] != "off")
-        .filter_map(|rule| rule["id"].as_str())
-        .filter(of_a_language)
-        .collect();
-    assert!(on.contains(&"json-syntax"));
+    let (json_on, json_off) = of("json-");
+    assert!(json_on.iter().any(|rule| id(rule) == "json-syntax"));
+    assert!(json_on.len() < json_off.len());
+    for prefix in ["css-", "html-"] {
+        let (on, off) = of(prefix);
+        assert!(on.len() > off.len(), "{prefix}");
+    }
     for file in [
         "plugin/skills/rasp-config/SKILL.md",
         "site/src/pages/docs/configuration.astro",
@@ -45,10 +51,39 @@ fn no_page_says_that_strict_turns_every_rule_on() {
         ] {
             assert!(!words.contains(claim), "{file}: {claim}");
         }
-        for rule in &on {
+        for rule in &json_on {
+            let rule = id(rule);
             assert!(words.contains(rule), "{file} says nothing about {rule}");
         }
+        assert!(words.contains("css and html") || words.contains("css, html"));
     }
+}
+
+#[test]
+fn the_page_of_a_rule_for_a_language_names_its_level_in_strict() {
+    let pages = text("site/src/data/rules.ts");
+    let mut seen = 0;
+    for rule in rules() {
+        let name = id(&rule);
+        let Some((_, page)) = pages.split_once(&format!("\n  \"{name}\": {{\n")) else {
+            continue;
+        };
+        let page = page.split("\n  },\n").next().unwrap();
+        let wanted = match rule["strict"].as_str().unwrap() {
+            _ if rule["recommended"] != "off" => continue,
+            "error" => "is off in the recommended preset and an error in strict",
+            "warn" => "is off in the recommended preset and a warning in strict",
+            _ => "is off in every preset",
+        };
+        if ["css-", "html-", "json-"]
+            .iter()
+            .any(|it| name.starts_with(it))
+        {
+            assert!(page.contains(wanted), "{name}: {wanted}");
+            seen += 1;
+        }
+    }
+    assert!(seen > 70, "{seen}");
 }
 
 #[test]
