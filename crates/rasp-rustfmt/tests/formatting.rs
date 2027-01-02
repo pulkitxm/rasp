@@ -662,6 +662,33 @@ fn a_macro_that_shows_its_tokens_gets_them_unchanged() {
 }
 
 #[test]
+fn a_float_in_quoted_code_follows_its_setting() {
+    for (setting, call, expected) in [
+        ("Always", "quote!(a = 2.)", "quote!(a = 2.0)"),
+        (
+            "Always",
+            "quote::quote!(f(2., 1e3))",
+            "quote::quote!(f(2.0, 1.0e3))",
+        ),
+        ("Always", "parse_quote!(2.)", "parse_quote!(2.0)"),
+        ("Never", "quote!(a = 2.0)", "quote!(a = 2.)"),
+        ("Always", "quote!(((2.)), b,)", "quote!(((2.)), b,)"),
+        ("Always", "stringify!(2.)", "stringify!(2.)"),
+        ("Always", "concat!(2., 3.0)", "concat!(2., 3.0)"),
+        ("Always", "quote!(stringify!(2.))", "quote!(stringify!(2.))"),
+        ("Never", "stringify!(2.0)", "stringify!(2.0)"),
+        ("Preserve", "quote!(a = 2.)", "quote!(a = 2.)"),
+    ] {
+        let config = nightly(&format!("float_literal_trailing_zero = \"{setting}\"\n"));
+        assert_eq!(
+            format(&format!("fn f() {{\n    let a = {call};\n}}\n"), &config).unwrap(),
+            format!("fn f() {{\n    let a = {expected};\n}}\n"),
+            "{setting}"
+        );
+    }
+}
+
+#[test]
 fn a_doc_comment_the_options_would_break_is_kept_and_the_rest_is_formatted() {
     let config = nightly(
         "wrap_comments = true\nnormalize_comments = true\nformat_code_in_doc_comments = true\ncomment_width = 40\n",
