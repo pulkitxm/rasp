@@ -10,7 +10,7 @@ Each has its own commit, with a test that fails before it and passes with it.
 | --- | --- |
 | `rasp config migrate --remove-sources` deleted other sections of setup.cfg | `[flake8]` followed by `[metadata] # mine` |
 | A migration that could not write or remove a file left rasp.toml changed | config in a folder without write permission |
-| A migration stopped before its proof left the old config deleted | SIGTERM 36 to 90 ms after the start, 9 of 54 runs |
+| A migration stopped before its proof left the old config deleted | SIGTERM 36 to 90 ms after the start, 9 of 54 runs; 0 of 835 now |
 | Migrations of one project at the same time could lose a config | two or three `rasp config migrate --remove-sources` at once |
 | An undone migration left a copy in place of a linked config | `.prettierrc` as a link, with a proof that fails |
 | A move of Biome rules that was stopped after it turned rules off left unproven settings | SIGTERM while `rasp lint` runs for the second time |
