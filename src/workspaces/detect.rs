@@ -46,11 +46,17 @@ pub(crate) struct Member {
     pub(crate) name: String,
     pub(crate) kind: Kind,
     pub(crate) deps: Vec<String>,
+    pub(crate) dev_deps: Vec<String>,
 }
 
 impl Member {
+    pub(crate) fn needs(&self, with_dev: bool) -> impl Iterator<Item = &str> {
+        let dev = self.dev_deps.iter().filter(move |_| with_dev);
+        self.deps.iter().chain(dev).map(String::as_str)
+    }
+
     fn folders(&self) -> impl Iterator<Item = &str> {
-        self.deps.iter().filter_map(|dep| dep.strip_prefix(FOLDER))
+        self.needs(true).filter_map(|dep| dep.strip_prefix(FOLDER))
     }
 }
 
@@ -269,6 +275,7 @@ fn js_member(root: &Path, path: &str, kind: Kind) -> Result<Option<Member>> {
         name,
         kind,
         deps,
+        dev_deps: Vec::new(),
     }))
 }
 
@@ -420,6 +427,7 @@ struct CargoDependency<'a> {
     key: &'a str,
     source: Option<&'a toml::Value>,
     base: &'a str,
+    is_dev: bool,
 }
 
 impl CargoDependency<'_> {
@@ -477,6 +485,7 @@ fn cargo_deps<'a>(
                         key,
                         source,
                         base: if is_shared { shared.folder } else { member },
+                        is_dev: field == "dev-dependencies",
                     });
                 }
             }
@@ -540,18 +549,19 @@ fn cargo_member(root: &Path, path: &str, shared: Shared<'_>) -> Result<Option<Me
         .and_then(|package| package.get("name"))
         .and_then(toml::Value::as_str);
     Ok(name.map(|name| {
-        let deps = cargo_deps(&manifest, path, shared);
-        let folders = deps.iter().filter_map(CargoDependency::folder);
-        let folders = folders.map(|folder| format!("{FOLDER}{folder}"));
+        let all = cargo_deps(&manifest, path, shared);
+        let (dev, always): (Vec<_>, Vec<_>) = all.iter().partition(|dep| dep.is_dev);
+        let named = |deps: &[&CargoDependency<'_>]| {
+            let folders = deps.iter().filter_map(|dep| dep.folder());
+            let folders = folders.map(|folder| format!("{FOLDER}{folder}"));
+            deps.iter().map(|dep| dep.name()).chain(folders).collect()
+        };
         Member {
             path: path.to_owned(),
             name: name.to_owned(),
             kind: Kind::Cargo,
-            deps: deps
-                .iter()
-                .map(CargoDependency::name)
-                .chain(folders)
-                .collect(),
+            deps: named(&always),
+            dev_deps: named(&dev),
         }
     }))
 }
@@ -673,6 +683,7 @@ fn go_member(root: &Path, path: &str, replaced: &Replaced) -> Result<Option<Memb
         name,
         kind: Kind::Go,
         deps,
+        dev_deps: Vec::new(),
     }))
 }
 
@@ -756,7 +767,20 @@ fn grouped_specs(groups: Option<&toml::Value>) -> impl Iterator<Item = &str> {
         .flat_map(|group| str_array(Some(group)))
 }
 
-pub(crate) fn python_deps(
+fn python_dev_deps(manifest: &toml::Table) -> Vec<String> {
+    let uv = manifest.get("tool").and_then(|tool| tool.get("uv"));
+    let named = str_array(uv.and_then(|uv| uv.get("dev-dependencies")));
+    grouped_specs(manifest.get("dependency-groups"))
+        .chain(named)
+        .filter_map(requirement_name)
+        .collect()
+}
+
+pub(crate) fn needs_python(project: &toml::Table, manifest: &toml::Table) -> bool {
+    !python_deps(project, manifest, None).is_empty() || !python_dev_deps(manifest).is_empty()
+}
+
+fn python_deps(
     project: &toml::Table,
     manifest: &toml::Table,
     lock: Option<&toml::Table>,
@@ -764,8 +788,6 @@ pub(crate) fn python_deps(
     let uv = manifest.get("tool").and_then(|tool| tool.get("uv"));
     let mut specs = str_array(project.get("dependencies"));
     specs.extend(grouped_specs(project.get("optional-dependencies")));
-    specs.extend(grouped_specs(manifest.get("dependency-groups")));
-    specs.extend(str_array(uv.and_then(|uv| uv.get("dev-dependencies"))));
     specs.extend(str_array(
         manifest
             .get("build-system")
@@ -906,20 +928,23 @@ fn uv_member<'l>(
         return Ok(None);
     };
     let lock = has_built_dependencies(project).then(lock).flatten();
-    let mut deps = python_deps(project, &manifest, lock);
     let own = uv_sources(&manifest, path);
-    let folders: Vec<String> = deps
-        .iter()
-        .filter_map(|dep| own.get(dep).or_else(|| shared.get(dep)))
-        .flatten()
-        .cloned()
-        .collect();
-    deps.extend(folders);
+    let with_folders = |mut deps: Vec<String>| {
+        let folders: Vec<String> = deps
+            .iter()
+            .filter_map(|dep| own.get(dep).or_else(|| shared.get(dep)))
+            .flatten()
+            .cloned()
+            .collect();
+        deps.extend(folders);
+        deps
+    };
     Ok(Some(Member {
         path: path.to_owned(),
         name: pep503(name),
         kind: Kind::Uv,
-        deps,
+        deps: with_folders(python_deps(project, &manifest, lock)),
+        dev_deps: with_folders(python_dev_deps(&manifest)),
     }))
 }
 
@@ -1004,6 +1029,7 @@ fn nx(root: &Path, found: &mut Found) -> Result<()> {
             name,
             kind: Kind::Nx,
             deps,
+            dev_deps: Vec::new(),
         });
     }
     if any {
@@ -1109,6 +1135,7 @@ fn outside(root: &Path, members: &[Member]) -> Result<Vec<Member>> {
             path,
             kind,
             deps: Vec::new(),
+            dev_deps: Vec::new(),
         });
         left.extend(named(&member));
         found.push(member);

@@ -13,7 +13,7 @@ use anyhow::Result;
 use clap::{Args, Subcommand};
 use serde::Serialize;
 
-use self::detect::{Found, Kind};
+use self::detect::{Found, Kind, Member};
 use crate::cli::real_toplevel;
 use crate::hooks::git;
 use crate::selection::{Untracked, touched, untracked, within_reach};
@@ -30,6 +30,8 @@ pub(crate) struct Package {
     pub(crate) aliases: Vec<String>,
     pub(crate) dependencies: Vec<String>,
     pub(crate) dependents: Vec<String>,
+    #[serde(skip)]
+    only_dev: BTreeSet<String>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -38,7 +40,7 @@ pub(crate) struct Upstream {
     pub(crate) others: Vec<String>,
 }
 
-type Merged = (String, BTreeSet<Kind>, BTreeSet<String>, Vec<String>);
+type Merged = (String, BTreeSet<Kind>, BTreeSet<String>, Vec<Member>);
 
 #[derive(Debug, Serialize)]
 pub(crate) struct Workspace {
@@ -76,7 +78,7 @@ impl Workspace {
             if member.name != entry.0 {
                 _ = entry.2.insert(member.name.clone());
             }
-            entry.3.extend(member.deps);
+            entry.3.push(member);
         }
         let mut taken: BTreeSet<String> = BTreeSet::new();
         for (path, (name, _, aliases, _)) in &mut by_path {
@@ -93,10 +95,9 @@ impl Workspace {
                 owners.entry(alias).or_default().push(package);
             }
         }
-        let mut outside: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        let mut outside: BTreeMap<&str, Vec<&Member>> = BTreeMap::new();
         for member in &found.outside {
-            let deps = member.deps.iter().map(String::as_str);
-            outside.entry(&member.path).or_default().extend(deps);
+            outside.entry(&member.path).or_default().push(member);
         }
         let owned_by = |dep: &str, kinds: &BTreeSet<Kind>| {
             if let Some(folder) = dep.strip_prefix(detect::FOLDER) {
@@ -113,23 +114,30 @@ impl Workspace {
                 .or_else(|| all.first())
                 .map(|owner| owner.0.clone())
         };
+        let needs = |(_, kinds, _, members): &Merged, with_dev: bool| {
+            let mut found = BTreeSet::new();
+            let mut followed = BTreeSet::new();
+            let named = |member| Member::needs(member, with_dev);
+            let mut left: Vec<&str> = members.iter().flat_map(named).collect();
+            while let Some(dep) = left.pop() {
+                let folder = dep.strip_prefix(detect::FOLDER);
+                let members = folder.and_then(|folder| outside.get_key_value(folder));
+                if let Some((folder, members)) = members
+                    && followed.insert(*folder)
+                {
+                    left.extend(members.iter().copied().flat_map(named));
+                }
+                found.extend(owned_by(dep, kinds));
+            }
+            found
+        };
         let mut packages: Vec<Package> = by_path
             .iter()
-            .map(|(path, (name, kinds, aliases, raw))| {
-                let mut dependencies = BTreeSet::new();
-                let mut followed = BTreeSet::new();
-                let mut left: Vec<&str> = raw.iter().map(String::as_str).collect();
-                while let Some(dep) = left.pop() {
-                    let folder = dep.strip_prefix(detect::FOLDER);
-                    let deps = folder.and_then(|folder| outside.get_key_value(folder));
-                    if let Some((folder, deps)) = deps
-                        && followed.insert(*folder)
-                    {
-                        left.extend(deps);
-                    }
-                    dependencies.extend(owned_by(dep, kinds));
-                }
+            .map(|(path, merged)| {
+                let (name, kinds, aliases, _) = merged;
+                let mut dependencies = needs(merged, true);
                 _ = dependencies.remove(name);
+                let always = needs(merged, false);
                 Package {
                     name: name.clone(),
                     path: if path.is_empty() {
@@ -139,6 +147,7 @@ impl Workspace {
                     },
                     kinds: kinds.iter().copied().collect(),
                     aliases: aliases.iter().cloned().collect(),
+                    only_dev: dependencies.difference(&always).cloned().collect(),
                     dependencies: dependencies.into_iter().collect(),
                     dependents: Vec::new(),
                 }
@@ -190,6 +199,33 @@ impl Workspace {
 
     pub(crate) fn with_dependents(&self, start: &BTreeSet<usize>) -> BTreeSet<usize> {
         self.reached(&self.index_by_name(), start, |package| &package.dependents)
+    }
+
+    pub(crate) fn without_circles(&self) -> BTreeMap<String, Vec<String>> {
+        let names = self.index_by_name();
+        let index_of = |name: &String| names.get(name.as_str()).copied();
+        let users = |package: &Package| package.dependents.iter().filter_map(index_of).collect();
+        let users: Vec<Vec<usize>> = self.packages.iter().map(users).collect();
+        let needed = |(index, package): (usize, &Package)| {
+            let mut needed = package.dependencies.clone();
+            if !package.only_dev.is_empty() {
+                let mut needs_this = vec![false; users.len()];
+                let mut left = vec![index];
+                while let Some(at) = left.pop() {
+                    if let Some(known @ false) = needs_this.get_mut(at) {
+                        *known = true;
+                        left.extend(users.get(at).into_iter().flatten());
+                    }
+                }
+                let leads_back =
+                    |name: &String| index_of(name).and_then(|at| needs_this.get(at).copied());
+                needed.retain(|name| {
+                    !package.only_dev.contains(name) || leads_back(name) != Some(true)
+                });
+            }
+            (package.name.clone(), needed)
+        };
+        self.packages.iter().enumerate().map(needed).collect()
     }
 
     pub(crate) fn upstream(&self) -> BTreeMap<String, Arc<[Arc<Upstream>]>> {
@@ -683,6 +719,7 @@ mod tests {
             name: name.to_owned(),
             kind: Kind::Pnpm,
             deps: deps.iter().map(|d| (*d).to_owned()).collect(),
+            dev_deps: Vec::new(),
         }
     }
 
