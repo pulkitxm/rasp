@@ -65,6 +65,7 @@ Nothing was run on macOS.
 - `import a, {} from "b"` is printed as `import a from "b"`. Same meaning, and a comment in the braces is kept. Prettier keeps the braces.
 - Not in this area, so not changed: **`rasp fmt --help` formats the current folder** instead of printing help. `rasp help fmt` prints it. 0.1.10 and this branch do the same. It should be repaired soon, because nobody expects `--help` to write files.
 - **Not done: the first half of group three of 0.1.11, "scripts of components".** `READ-FIRST.md` on the wip branch (116c6262) asked for it: in `crates/rasp-oxc-linter/src/loader/partial_loader`, first point 8 of the tester (worse than 0.1.10: a text that names `<style>` above a script hides the script from lint), then H with its addition, G, points 5 and 9, the `lang` of a script tag, and point E, to be pushed to `wip-group-three-scripts`. The task of this session allows pushes to its own two branches only and stays within the formatter of the web languages, so nobody has worked on this half here. All points are written out in `READ-FIRST.md` of `wip-no-lost-words-code`.
+- The branch `wip-no-lost-words-web` is still there: GitHub access of this session refuses to delete a branch (HTTP 403). It holds nothing that is missing here, apart from `READ-FIRST.md`. Please delete it with `git push origin --delete wip-no-lost-words-web`.
 
 ## For the release notes
 
