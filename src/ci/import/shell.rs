@@ -658,6 +658,7 @@ fn values_of(wrapper: &str) -> &'static [&'static str] {
 
 fn is_python(word: &str) -> bool {
     let name = program(word);
+    let name = name.rsplit_once('}').map_or(name, |(_, name)| name);
     name == "py" || name.starts_with("python")
 }
 

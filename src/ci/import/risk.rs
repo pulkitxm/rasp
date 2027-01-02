@@ -2070,9 +2070,15 @@ fn risk_of_script(words: &[String], project: &Project) -> Option<Judged> {
     if is_program && project.allow.contains(file) {
         return Some(Ok(()));
     }
-    let why = risk_of_file(file, is_shell, project);
+    let has_no_ending = is_program && !called.contains('.');
+    let runs_in_a_shell = is_shell
+        || has_no_ending
+            && project
+                .script(file)
+                .is_some_and(|text| !text.starts_with("#!"));
+    let why = risk_of_file(file, runs_in_a_shell, project);
     Some(judged(why.or_else(|| {
-        (!is_shell)
+        (!runs_in_a_shell)
             .then(|| risk_of_editing(file, &after, project))
             .flatten()
     })))
