@@ -6,7 +6,7 @@ use std::sync::Arc;
 use serde_json::Value as Json;
 
 use super::manifests::{self, Format, Project};
-use super::{Alias, Place, Reader, Sources, holds_a_package, read, real};
+use super::{Alias, Known, Place, Reader, Sources, holds_a_package, read, real};
 use crate::workspaces::{self, Workspace, detect};
 
 const OF_DOT_NET: [&str; 7] = [
@@ -162,7 +162,7 @@ fn is_from_elsewhere(manifest: &toml::Table, folders: &mut Vec<String>) -> bool 
     is_one
 }
 
-fn needs_crates_from_elsewhere(texts: &[(PathBuf, toml::Table)]) -> bool {
+fn needs_crates_from_elsewhere(known: &Known, texts: &[(PathBuf, Arc<toml::Table>)]) -> bool {
     let mut left = texts.to_vec();
     let mut seen: BTreeSet<PathBuf> = left.iter().map(|(folder, _)| folder.clone()).collect();
     while let Some((folder, table)) = left.pop() {
@@ -171,8 +171,8 @@ fn needs_crates_from_elsewhere(texts: &[(PathBuf, toml::Table)]) -> bool {
             return true;
         }
         for next in paths.iter().filter_map(|path| real(&folder.join(path))) {
-            let text = read(&next.join("Cargo.toml")).and_then(|text| text.parse().ok());
-            if let Some(table) = text.filter(|_| seen.insert(next.clone())) {
+            let table = known.table(&next.join("Cargo.toml"));
+            if let Some(table) = table.filter(|_| seen.insert(next.clone())) {
                 left.push((next, table));
             }
         }
@@ -435,18 +435,19 @@ impl Reader<'_> {
 
     fn crates_above(&mut self, above: &[PathBuf]) {
         let own = self.texts_of(|format| matches!(format, Format::Cargo));
-        let tables: Vec<(PathBuf, toml::Table)> = own
+        let tables: Vec<(PathBuf, Arc<toml::Table>)> = own
             .into_iter()
-            .filter_map(|(path, text)| Some((path.parent()?.to_path_buf(), text.parse().ok()?)))
+            .filter_map(|(path, text)| {
+                Some((path.parent()?.to_path_buf(), Arc::new(text.parse().ok()?)))
+            })
             .collect();
         if tables.is_empty() {
             return;
         }
-        let is_patched = needs_crates_from_elsewhere(&tables);
+        let is_patched = needs_crates_from_elsewhere(self.known, &tables);
         for folder in above {
             self.files_in(folder, &[".cargo/config.toml", ".cargo/config"]);
-            let config = read(&folder.join(".cargo/config.toml"));
-            if let Some(config) = config.and_then(|text| text.parse::<toml::Table>().ok())
+            if let Some(config) = self.known.table(&folder.join(".cargo/config.toml"))
                 && is_patched
             {
                 let path = folder.join("Cargo.toml");
@@ -506,7 +507,7 @@ impl Reader<'_> {
         }
         for folder in above {
             let path = folder.join("pyproject.toml");
-            let table = read(&path).and_then(|text| text.parse::<toml::Table>().ok());
+            let table = self.known.table(&path);
             let uv = table.and_then(|table| table.get("tool")?.get("uv").cloned());
             let Some(uv) = uv.filter(|uv| uv.get("workspace").is_some()) else {
                 continue;
