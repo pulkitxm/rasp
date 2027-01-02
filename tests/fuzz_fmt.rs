@@ -347,6 +347,26 @@ fn is_in_a_closing_tag(before: &str) -> bool {
     })
 }
 
+fn attributes(name: &str, text: &str, marker: &str) -> usize {
+    if Path::new(name).extension() != Some("swift".as_ref()) {
+        return 0;
+    }
+    let is_word = |c: char| c.is_alphanumeric() || c == '_';
+    text.split_inclusive(marker)
+        .filter_map(|piece| piece.strip_suffix(marker))
+        .filter(|before| before.trim_end_matches(is_word).ends_with('@'))
+        .count()
+}
+
+#[test]
+fn an_attribute_named_like_a_marker_is_no_second_comment() {
+    let count = |name, text| in_comments(text, "k1000k") - attributes(name, text, "k1000k");
+    let once = "@k1000k var a: T\n@k1000k var b = nil\n";
+    assert_eq!(count("a.swift", once), 0);
+    assert_eq!(count("a.ts", once), 2);
+    assert_eq!(count("a.swift", "/* k1000k */ @a var b // k1000k\n"), 2);
+}
+
 #[test]
 fn the_end_of_a_tag_named_like_a_marker_is_no_second_comment() {
     let once = "<p><k1000k></k1000k></p>";
@@ -383,9 +403,10 @@ fn problem(names: &[String], sources: &[String]) -> Result<Option<(usize, String
             Some("a second run changed the file again")
         } else if markers(source).any(|marker| is_gone(&names[index], once, marker)) {
             Some("a comment is gone")
-        } else if markers(source)
-            .any(|marker| in_comments(once, marker) > in_comments(source, marker))
-        {
+        } else if markers(source).any(|marker| {
+            let copies = |text| in_comments(text, marker) - attributes(&names[index], text, marker);
+            copies(once) > copies(source)
+        }) {
             Some("a comment is printed twice")
         } else {
             None
