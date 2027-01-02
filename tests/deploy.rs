@@ -56,6 +56,19 @@ fn state(project: &Project) -> Value {
 }
 
 #[test]
+fn a_record_with_the_highest_number_of_runs_still_takes_the_next_one() {
+    let project = Project::new("[deploy.shop]\nrun = \"true\"\n");
+    drop(project.passes(&["deploy", "shop"]));
+    let record = project.root().join(".git/rasp/deploy/shop.json");
+    let text = std::fs::read_to_string(&record).unwrap();
+    let most = text.replacen("\"runs\": 1", &format!("\"runs\": {}", u64::MAX), 1);
+    assert_ne!(most, text);
+    std::fs::write(&record, most).unwrap();
+    drop(project.passes(&["deploy", "shop"]));
+    assert_eq!(state(&project)["last"]["run"], u64::MAX);
+}
+
+#[test]
 fn what_runs_before_the_command_and_the_check_come_in_order() {
     let project = Project::new(TWO_STEPS);
     let live = project.beside("live");
