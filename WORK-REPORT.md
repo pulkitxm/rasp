@@ -22,6 +22,7 @@ Base: `one-settings-file-and-more-rules` at 5a9b02bf.
 - `php-lint-parity.yml` starts by hand only. The merged file ran on every push and would have cost an hour each time. My first push of work in progress started it once (run 53269095086); I cancelled that run.
 - `RASP_LYCHEE` and `RASP_MAGO` have no effect any more, and rasp says so when one is set, as it does for the other replaced tools.
 - A `root_dir` that is no folder is a warning, not an error, because lychee does the same. Every link that begins with `/` then counts as broken.
+- `host_concurrency` is 4 when nobody sets it, as on the base. The old branch had lowered it to 1. The base has a new test, `link_checks_and_clang_tidy_follow_their_lint_settings` in `tests/journeys/coverage.rs`, that expects the links of one host to be checked together, and the docs of the base say 4. The test is unchanged; the crate, its own tests and the docs follow it.
 - A `lychee.toml` with a setting that rasp.toml does not have is kept, and rasp goes on reading it.
 
 ## Lines of the base that are gone
