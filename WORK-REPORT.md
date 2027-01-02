@@ -54,4 +54,22 @@ Without a network, 30 public repositories, 494,288 places with a link that lyche
 
 rasp takes about a third of the time of lychee.
 
-With a network, 104 links of 18 repositories on 12 hosts. Four differed at first and none when asked again 15 seconds later. This container may reach only a few hosts, so more of the web was not compared here; the workflow "Link checker parity" does that and passed on the old branch (run 52923199430).
+With a network, 104 links of 18 repositories on 12 hosts: 90 fine, 13 broken and 1 without its anchor for both, no difference. This container may reach only a few hosts, so the rest of the web was not compared here; the workflow "Link checker parity" asks web servers too when it is started with `online`.
+
+`rasp lint` of the base and of this branch over all pages of two large sites: mdn/content 3075 findings on both sides; kubernetes/website 3827 and 3826. The one that is gone is a false alarm of lychee, which takes the name `Slack：@sreeram.venkitesh` for a file. 16 findings have a clearer message, such as "Empty URL found but a URL must not be empty" in place of "Error building URL for "" (Attribute: Some("href")): ...". All others are equal in every field.
+
+## Comparison with mago 1.66.3
+
+`eval/php_lint.py` over 31 public projects, each with its own config and once more with every rule, 60,909 files: 1,478,723 findings of 188 rules, none missing, none added, 6,686 fixed files and none fixed differently, the same exit codes. The findings are compared with the base running the official mago. One project also loads rules of its own through a PHP worker.
+
+## Without a network
+
+With an empty cache and no network at all (`unshare -n`), `rasp lint` reports the broken links and the PHP findings, `rasp lint --fix` applies the PHP fixes, and nothing is downloaded.
+
+## Measurements
+
+Both builds as in the CI job "No command gets slower".
+
+- Instructions: no command needs more than 0.9% more (`lint cold` +0.9%, `lint one` +0.8%, `fmt rust` +0.6%, all others at most +0.4%). The limit is 3%.
+- Size: 206,079,504 bytes against 199,063,712 (+3.5%), stripped 155,392,688 against 149,566,224 (+3.9%). In return rasp no longer downloads the two programs.
+- Time of `rasp lint` without a cache, best of three, base against this branch: laravel/framework 0.92 s and 0.80 s, composer/composer 0.24 s and 0.23 s, kubernetes/website 3.49 s and 1.34 s, mdn/content 5.36 s and 2.28 s. With a cache the two are equal within 0.1 s. Memory for infection/infection: 123 MiB and 77 MiB.
