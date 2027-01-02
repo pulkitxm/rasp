@@ -741,7 +741,9 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     <code>--online</code>. A run in which <code>rasp lint</code> waited for
     something outside the files, such as a runtime, a download or a built file,
     is never cached, nor is one that asked the web because of{" "}
-    <code>online = true</code> under <code>[lint.links]</code>.
+    <code>online = true</code> under <code>[lint.links]</code>. Neither is one
+    with the type-aware rules or the type check of JavaScript and TypeScript:
+    types come from installed packages and built files, which git ignores.
   </p>
 
   <h2 id="caching">Caching</h2>
