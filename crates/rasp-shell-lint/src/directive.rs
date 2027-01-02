@@ -1,5 +1,7 @@
+use rasp_shell::ast::Command;
+
 use crate::rules::Rule;
-use crate::tree::{Id, Role, Tree};
+use crate::tree::{Id, Node, Role, Tree};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Setting {
@@ -199,12 +201,24 @@ pub(crate) fn place(directives: &mut [Directive], tree: &Tree<'_>, text: &str) {
         .filter(|id| matches!(tree.role(*id), Role::Stmt(_) | Role::FunctionBody))
         .map(|id| (tree.span(id).0, id))
         .collect();
+    let mut assignments: Vec<usize> = tree
+        .ids()
+        .filter(|id| {
+            matches!(tree.node(*id), Some(Node::Command(Command::Call(call))) if call.args.is_empty())
+        })
+        .map(|id| tree.span(id).1)
+        .collect();
+    assignments.sort_unstable();
     statements.sort_by_key(|(start, id)| (*start, *id));
     let first = statements.first().map_or(text.len(), |(start, _)| *start);
     for directive in directives {
         let next = next_code(text, directive.end);
+        let before = text.get(..directive.start).unwrap_or_default();
+        let code_end = before.trim_end_matches([' ', '\t']).len();
         directive.applies = if directive.start < first {
             Applies::Everywhere
+        } else if assignments.binary_search(&code_end).is_ok() {
+            Applies::Nowhere
         } else {
             let at = statements.partition_point(|(start, _)| *start < next);
             match statements.get(at) {
@@ -240,6 +254,18 @@ pub(crate) fn next_code(text: &str, from: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::{Setting, parse};
+    use crate::testing::places;
+
+    #[test]
+    fn a_comment_behind_an_assignment_hides_nothing() {
+        let text = "a=$1 # shellcheck disable=SC2086\nrm $b\nrm $c";
+        assert_eq!(places(2086, "bash", text), ["2:4-2:6", "3:4-3:6"]);
+        assert_eq!(places(1126, "bash", text), ["1:6-1:6"]);
+        let text = "a=$1; # shellcheck disable=SC2086\nrm $b\nrm $c";
+        assert_eq!(places(2086, "bash", text), ["3:4-3:6"]);
+        let text = "a=$1\n# shellcheck disable=SC2086\nrm $b\nrm $c";
+        assert_eq!(places(2086, "bash", text), ["4:4-4:6"]);
+    }
 
     #[test]
     fn a_directive_holds_several_settings_and_a_remark() {
