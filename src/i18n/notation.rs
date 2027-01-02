@@ -10,6 +10,8 @@ pub(crate) const OPEN: char = '\u{0}';
 pub(crate) const CLOSE: char = '\u{1}';
 
 static DOUBLE: LazyLock<Regex> = LazyLock::new(|| pattern(r"\{\{\s*[\w.$-]+\s*\}\}"));
+static SINGLE: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"(?:^|[^{])\{\s*[\w.$-]+\s*\}(?:[^}]|$)"));
 static ENTITY: LazyLock<Regex> =
     LazyLock::new(|| pattern("&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,30});"));
 
@@ -26,11 +28,17 @@ impl Notation {
         framework: Option<&str>,
         texts: impl IntoIterator<Item = &'t String>,
     ) -> Self {
+        let (mut has_double, mut has_single) = (false, false);
+        for text in texts {
+            has_double |= DOUBLE.is_match(text);
+            has_single |= SINGLE.is_match(text);
+        }
         match framework {
+            Some("i18next") if has_single && !has_double => Self::Single,
             Some("i18next") => Self::Double,
             Some("vue-i18n") => Self::Vue,
             Some("next-intl" | "formatjs" | "svelte-i18n" | "lingui" | "i18next-icu") => Self::Icu,
-            None if texts.into_iter().any(|text| DOUBLE.is_match(text)) => Self::Double,
+            None if has_double => Self::Double,
             _ => Self::Single,
         }
     }

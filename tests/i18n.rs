@@ -1830,8 +1830,13 @@ fn extract_writes_placeholders_as_the_library_reads_them() {
         (r#"{"dependencies":{"react-i18next":"15"}}"#, "{}", double),
         (
             r#"{"dependencies":{"i18next":"23"}}"#,
-            r#"{"b":"{x}"}"#,
+            r#"{"b":"{x} or {{who}}"}"#,
             double,
+        ),
+        (
+            r#"{"dependencies":{"i18next":"23"}}"#,
+            r#"{"b":"Hi {who}"}"#,
+            single,
         ),
         ("{}", r#"{"b":"Hi {{who}}"}"#, double),
         ("{}", "{}", single),
