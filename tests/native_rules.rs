@@ -746,3 +746,84 @@ fn slashes_and_stars_in_the_text_of_a_tag_are_no_comment() {
         }
     }
 }
+
+fn places(run: &Run, rule: &str) -> Vec<String> {
+    let mark = format!(" error [{rule}] ");
+    run.stdout
+        .lines()
+        .filter_map(|line| line.split_once(&mark))
+        .map(|(place, _)| place.trim_end_matches(':').to_owned())
+        .collect()
+}
+
+#[test]
+fn a_comment_that_only_starts_like_a_directive_is_found() {
+    let plain = "\
+// global state of the shop
+// globally unique
+/** global prices */
+// eslint complains about this
+// v8 keeps the getter alive
+// c8 and istanbul count lines
+// region: the part near the door
+// jshint was used before
+// encoding: 'ascii',
+// check=all or --check=old
+// ignore: the last one
+// webpack bundles this
+/* in a block */
+";
+    let text = format!("{plain}export const price = 1;\n");
+    let dir = project(&[
+        ("rasp.toml", "[rules]\nno-comments = \"error\"\n"),
+        ("a.ts", &text),
+    ]);
+    let run = compact(dir.path(), &["a.ts"]);
+    let wanted: Vec<String> = (1..=plain.lines().count())
+        .map(|line| format!("a.ts:{line}:1"))
+        .collect();
+    assert_eq!(places(&run, "no-comments"), wanted, "{}", run.both());
+}
+
+#[test]
+fn a_comment_that_a_tool_of_javascript_reads_is_kept() {
+    let text = "\
+/**
+ * Copyright (c) the shop
+ *
+ * @license MIT
+ */
+/**
+ * The till.
+ *
+ * @flow strict
+ * @jest-environment jsdom
+ */
+/* global till, desk:true */
+/* globals lamp */
+/* exported price */
+/* eslint eqeqeq: \"error\", curly: 2 */
+/* eslint-env browser */
+/* jshint esversion: 6 */
+// tslint:disable-next-line:no-any
+// oxfmt-ignore
+// $FlowFixMe[prop-missing] the types are wrong
+// @vue-expect-error
+// @vitest-environment-options { \"url\": \"https://shop.example\" }
+/* node:coverage ignore next */
+/// <amd-module name=\"till\" />
+/** @jsxFrag Fragment */
+//#region prices
+//#endregion
+export const price = /*#__PURE__*/ till(/* @__PURE__ */ desk());
+/*@__NO_SIDE_EFFECTS__*/
+export const page = () => import(/* webpackPrefetch: true */ /* turbopackIgnore: true */ \"./page\");
+//# sourceMappingURL=till.js.map
+";
+    let dir = project(&[
+        ("rasp.toml", "[rules]\nno-comments = \"error\"\n"),
+        ("a.js", text),
+    ]);
+    let run = compact(dir.path(), &["a.js"]);
+    assert!(places(&run, "no-comments").is_empty(), "{}", run.both());
+}
