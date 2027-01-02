@@ -1,7 +1,7 @@
 use biome_analyze::{Ast, Rule, RuleDiagnostic, context::RuleContext, declare_lint_rule};
 use biome_console::markup;
 use biome_diagnostics::Severity;
-use biome_js_syntax::{AnyJsxTag, JsxChildList};
+use biome_js_syntax::{AnyJsxChild, AnyJsxTag, JsxChildList};
 use biome_rowan::{AstNodeList, TextRange};
 use biome_rule_options::no_suspicious_semicolon_in_jsx::NoSuspiciousSemicolonInJsxOptions;
 
@@ -93,7 +93,7 @@ impl Rule for NoSuspiciousSemicolonInJsx {
 }
 
 fn has_suspicious_semicolon(node: &JsxChildList) -> Option<TextRange> {
-    node.iter().find_map(|c| {
+    node.iter().enumerate().find_map(|(at, c)| {
         let jsx_text = c.as_jsx_text()?;
         let jsx_text_value = jsx_text.value_token().ok()?;
         // We should also check for \r and \r\n
@@ -101,6 +101,10 @@ fn has_suspicious_semicolon(node: &JsxChildList) -> Option<TextRange> {
             || jsx_text_value.text_trimmed().starts_with(";\r")
             || jsx_text_value.text_trimmed().starts_with(";\r\n")
         {
+            let before = at.checked_sub(1).and_then(|at| node.iter().nth(at));
+            if before.is_some_and(|before| is_text_in_braces(&before)) {
+                return None;
+            }
             return Some(jsx_text_value.text_range());
         }
 
@@ -109,4 +113,11 @@ fn has_suspicious_semicolon(node: &JsxChildList) -> Option<TextRange> {
 
         None
     })
+}
+
+fn is_text_in_braces(child: &AnyJsxChild) -> bool {
+    child
+        .as_jsx_expression_child()
+        .and_then(|child| child.expression()?.as_static_value())
+        .is_some_and(|value| value.as_string_constant().is_some())
 }

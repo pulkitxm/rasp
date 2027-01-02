@@ -901,3 +901,12 @@ fn an_array_that_may_get_only_a_length_keeps_its_constructor() {
     assert_eq!(places("useArrayLiterals", &[("a.js", text)]).len(), 1);
     assert_eq!(repaired("useArrayLiterals", "a.js", text), text);
 }
+
+#[test]
+fn a_semicolon_after_text_in_braces_belongs_to_the_text() {
+    let text = "export const shown = (\n  <code>\n    {\"}\"};\n  </code>\n);\nexport const shop = (\n  <div>\n    {open()};\n    <b />\n  </div>\n);\n";
+    assert_eq!(
+        places("noSuspiciousSemicolonInJsx", &[("a.jsx", text)]),
+        Places::from([("a.jsx".to_owned(), vec!["8:13".to_owned()])])
+    );
+}
