@@ -262,3 +262,80 @@ fn an_unknown_key_names_the_one_that_was_meant() {
         );
     }
 }
+
+fn said_in(folder: &Path, command: &[&str]) -> String {
+    let (code, text) = rasp(folder, command);
+    assert_eq!(code, Some(2), "{text}");
+    text.replace('\\', "/")
+}
+
+#[test]
+fn a_wrong_setting_is_named_with_its_file_and_line() {
+    for (config, line) in [
+        ("preset = \"strict\"\n\nnope = 1\n", 3),
+        ("[fmt]\nsemi = true\nprint-width = 80\n", 3),
+        ("[fmt]\ntab_width = 2\nsemi = \"no\"\n", 3),
+        ("[rules]\nno-em-dash = \"off\"\nmax-line = \"warn\"\n", 3),
+        ("[rules]\nno-em-dash = \"off\"\nsecrets = \"loud\"\n", 3),
+        (
+            "[[overrides]]\nfiles = [\"a\"]\n\n[overrides.rules]\ntodo-comment = \"off\"\n",
+            5,
+        ),
+        (
+            "[[overrides]]\nfiles = [\"a\"]\nrules = {}\n\n[[overrides]]\nfile = [\"b\"]\n",
+            6,
+        ),
+        ("[tasks.a]\nrun = \"x\"\n\n[tasks.b]\nruns = \"x\"\n", 5),
+        ("[loc]\n\n[[fmt]]\nsemi = true\n", 3),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("rasp.toml"), config).unwrap();
+        let text = said_in(dir.path(), &["check"]);
+        assert!(
+            text.contains(&format!("/rasp.toml:{line}: ")),
+            "{config}\n{text}"
+        );
+    }
+}
+
+#[test]
+fn a_line_that_is_not_certain_is_left_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = "[[overrides]]\nfiles = [\"a\"]\nrules = { secrets = \"off\" }\n\n[[overrides]]\nfiles = [\"b\"]\nrules = { secrets = 3 }\n";
+    std::fs::write(dir.path().join("rasp.toml"), config).unwrap();
+    let text = said_in(dir.path(), &["check"]);
+    assert!(text.contains("/rasp.toml: "), "{text}");
+}
+
+#[test]
+fn a_wrong_setting_further_up_is_named_where_it_stands() {
+    let dir = tempfile::tempdir().unwrap();
+    let inner = dir.path().join("packages/api");
+    std::fs::create_dir_all(&inner).unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    std::fs::write(
+        dir.path().join("rasp.toml"),
+        "[fmt]\n\nprint-width = 80\n",
+    )
+    .unwrap();
+    std::fs::write(inner.join("rasp.toml"), "[fmt]\nsemi = false\n").unwrap();
+    let text = said_in(&inner, &["check"]);
+    assert!(text.contains("/rasp.toml:3: "), "{text}");
+    assert!(!text.contains("packages/api/rasp.toml"), "{text}");
+}
+
+#[test]
+fn a_table_that_one_command_reads_names_the_line_too() {
+    for (config, command, line) in [
+        ("[env]\n\nexampel = \"a\"\n", &["env", "check"][..], 3),
+        ("[hooks.pre-commit]\n\nparalel = true\n", &["hooks", "list"], 3),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("rasp.toml"), config).unwrap();
+        let text = said_in(dir.path(), command);
+        assert!(
+            text.contains(&format!("/rasp.toml:{line}: ")),
+            "{config}\n{text}"
+        );
+    }
+}
