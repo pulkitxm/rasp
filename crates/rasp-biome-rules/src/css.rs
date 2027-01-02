@@ -4,6 +4,8 @@ pub mod lint;
 mod services;
 mod utils;
 
+use std::borrow::Cow;
+
 use biome_analyze::RuleAction;
 use biome_css_parser::CssParserOptions;
 use biome_css_syntax::{CssLanguage, CssSyntaxKind, CssSyntaxNode, CssSyntaxToken};
@@ -82,6 +84,7 @@ fn checked(
     is_module: bool,
     rules: &Rules,
 ) -> Result<Vec<Found>, Problem> {
+    let text = &*without_html_marks(text);
     let plain = CssParserOptions::default().allow_tailwind_directives();
     let modules = plain.allow_css_modules();
     let parse = |options| biome_css_parser::parse_css(text, source, options);
@@ -162,4 +165,18 @@ fn selectors(rule: &CssSyntaxNode) -> usize {
             .max(1)
     });
     sizes.sum::<usize>().max(1)
+}
+
+fn without_html_marks(text: &str) -> Cow<'_, str> {
+    const OPEN: &str = "<!--";
+    const CLOSE: &str = "-->";
+    if !text.trim_start().starts_with(OPEN) {
+        return Cow::Borrowed(text);
+    }
+    let bare = text.replacen(OPEN, &" ".repeat(OPEN.len()), 1);
+    let end = bare.trim_end();
+    Cow::Owned(match end.strip_suffix(CLOSE) {
+        Some(before) => format!("{before}{}{}", " ".repeat(CLOSE.len()), &bare[end.len()..]),
+        None => bare,
+    })
 }

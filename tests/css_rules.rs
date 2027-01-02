@@ -552,3 +552,15 @@ fn a_wrong_value_of_an_option_is_told_once_and_not_for_every_file() {
         assert_eq!(run.code, Some(2), "{id}: {}", run.both());
     }
 }
+
+#[test]
+fn the_marks_of_an_html_comment_around_css_are_no_error() {
+    let config = rules(&["css-unknown-unit"]);
+    let text = "<!--\na { width: 1pixels; }\n-->\n";
+    let page = format!("<style>{text}</style>\n");
+    let dir = project(&[("rasp.toml", &config), ("a.css", text), ("a.html", &page)]);
+    let run = compact(dir.path(), &[]);
+    assert!(!run.stdout.contains("invalid CSS"), "{}", run.both());
+    assert!(run.stdout.contains("a.css:2:13: error"), "{}", run.both());
+    assert!(run.stdout.contains("a.html:2:13: error"), "{}", run.both());
+}
