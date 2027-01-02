@@ -1404,6 +1404,11 @@ impl Secret {
     }
 }
 
+const CLOUDFLARE_IN_ANY_CASE: [&str; 24] = [
+    "udfl", "udfL", "udFl", "udFL", "uDfl", "uDfL", "uDFl", "uDFL", "Udfl", "UdfL", "UdFl", "UdFL",
+    "UDfl", "UDfL", "UDFl", "UDFL", "cf_", "cF_", "Cf_", "CF_", "cf-", "cF-", "Cf-", "CF-",
+];
+
 static SECRETS: [Secret; 12] = [
     Secret::new(
         "AWS access key",
@@ -1449,19 +1454,7 @@ static SECRETS: [Secret; 12] = [
     ),
     Secret::new(
         "Cloudflare key",
-        &[
-            "cloudflare",
-            "Cloudflare",
-            "cloudFlare",
-            "CloudFlare",
-            "CLOUDFLARE",
-            "CF_",
-            "Cf_",
-            "cf_",
-            "CF-",
-            "Cf-",
-            "cf-",
-        ],
+        &CLOUDFLARE_IN_ANY_CASE,
         r#"(?i)(?:cloudflare[a-z0-9_.-]{0,20}?|\bcf[_-])(?:api|auth|global)[_-]?(?:api[_-]?)?(?:key|token)["']?\s{0,3}(?::|=>|=)\s{0,3}["'`]?([0-9a-f]{37}|[a-z0-9_-]{40})(?:[^a-z0-9_-]|$)"#,
     ),
     Secret::new(

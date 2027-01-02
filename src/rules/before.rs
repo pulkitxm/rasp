@@ -291,3 +291,30 @@ fn secrets_are_masked_like_the_old_check_did() {
     }
     assert!(masked > 2_000, "{masked}");
 }
+
+#[test]
+fn a_cloudflare_key_is_masked_however_its_name_is_written() {
+    let key = "q7Rk2LmX9vTz4WcB8nHs1JdF6pYg3KaE5uQw0ZiN";
+    for (name, end) in [
+        ("cloudflare", "_api_token"),
+        ("cf", "_api_key"),
+        ("cf", "-auth-key"),
+    ] {
+        for upper in 0..1_usize << name.len() {
+            let name: String = name
+                .char_indices()
+                .map(|(at, c)| {
+                    if upper >> at & 1 == 1 {
+                        c.to_ascii_uppercase()
+                    } else {
+                        c
+                    }
+                })
+                .collect();
+            let line = format!("{name}{end} = \"{key}\"");
+            let masked = super::mask_secrets(&line);
+            assert!(!masked.contains(key), "{masked}");
+            assert_eq!(masked, old_mask_secrets(&line));
+        }
+    }
+}
