@@ -155,6 +155,8 @@ fn unit(name: &str) -> Option<f64> {
     })
 }
 
+const LONGEST: f64 = 3_153_600_000.0;
+
 #[must_use]
 pub fn duration(text: &str) -> Option<Duration> {
     let mut rest = text.trim();
@@ -176,7 +178,7 @@ pub fn duration(text: &str) -> Option<Duration> {
         seconds += number.parse::<f64>().ok()? * unit(name)?;
         rest = tail.trim_start();
     }
-    Duration::try_from_secs_f64(seconds).ok()
+    Duration::try_from_secs_f64(seconds.min(LONGEST)).ok()
 }
 
 fn time<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Duration>, D::Error> {
