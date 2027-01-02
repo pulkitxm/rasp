@@ -182,6 +182,14 @@ fn is_inside(path: &str) -> bool {
         && path.split('/').all(|folder| folder != "..")
 }
 
+fn is_a_pattern_inside(pattern: &str) -> bool {
+    let left_out = ["!", "^", "(exclude)"]
+        .iter()
+        .find_map(|magic| pattern.strip_prefix(':')?.strip_prefix(magic));
+    let pattern = left_out.unwrap_or(pattern);
+    !pattern.starts_with(':') && is_inside(pattern)
+}
+
 fn is_the_program(word: &str, name: &str) -> bool {
     let word = if cfg!(windows) {
         word.strip_suffix(".exe").unwrap_or(word)
@@ -236,13 +244,16 @@ impl Read {
         _ = words.next().filter(|name| *name == "ls-files")?;
         let mut options = words.by_ref().take_while(|word| *word != "--");
         let is_known = |word: &String| {
-            !word.starts_with('-')
-                || matches!(
-                    word.as_str(),
-                    "-z" | "-c" | "-o" | "--cached" | "--exclude-standard" | "--others"
-                )
+            let is_an_option = matches!(
+                word.as_str(),
+                "-z" | "-c" | "-o" | "--cached" | "--exclude-standard" | "--others"
+            );
+            is_an_option || !word.starts_with('-') && is_a_pattern_inside(word)
         };
         options.all(is_known).then_some(())?;
+        words
+            .all(|pattern| is_a_pattern_inside(pattern))
+            .then_some(())?;
         self.programs.push("git");
         Some(Part::Lists)
     }
@@ -340,6 +351,10 @@ fn is_the_same_program(around: &Around, one: &Path, other: &Path) -> bool {
 }
 
 fn is_this_rasp(loaded: &Loaded) -> bool {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    if std::env::split_paths(&path).any(|folder| !folder.is_absolute()) {
+        return false;
+    }
     let named = programs::first_on_path("rasp");
     let this = std::env::current_exe().ok();
     named

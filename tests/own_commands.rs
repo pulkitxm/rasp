@@ -262,6 +262,55 @@ fn the_same_rasp_behind_a_link_gives_the_same_key() {
     assert_eq!(machine.keys(root), before);
 }
 
+#[test]
+fn a_folder_on_the_path_that_moves_with_the_task_makes_every_program_count() {
+    let dir = project("[tasks.all]\nrun = \"rasp spell\"\ncache = true\n");
+    let root = dir.path();
+    let [one, other] = ["1", "2"].map(|chrome| Machine::usual(chrome, "1", "1"));
+    let key = |machine: &Machine, more: &str| {
+        let between = if cfg!(windows) { ";" } else { ":" };
+        let path = machine.path() + between + more;
+        machine.rasp(root, &["plan", "all", "--json"], &[("PATH", &path)])
+    };
+    let folder = root.to_str().unwrap();
+    assert_eq!(key(&one, folder), key(&other, folder));
+    assert_ne!(key(&one, "bin"), key(&other, "bin"));
+}
+
+#[test]
+fn dead_code_runs_again_when_a_package_around_its_project_changes() {
+    for (name, text, other, files) in [
+        (
+            "package.json",
+            "{ \"name\": \"top\", \"private\": true, \"workspaces\": [\"tea\", \"pot\"] }\n",
+            "pot/a.ts",
+            ["export const a = 1;\n", "import \"../tea/b\";\n"],
+        ),
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"pot\"]\n",
+            "pot/src/lib.rs",
+            ["pub fn a() {}\n", "pub fn b() {}\n"],
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let top = dir.path();
+        git(top, &["init", "-q", "-b", "main"]);
+        write(top, name, text);
+        write(top, other, files[0]);
+        write(top, "tea/b.ts", "export const b = 1;\n");
+        let tasks = "[tasks.run-it]\nrun = \"rasp deadcode\"\ncache = true\n\n[tasks.step-it]\nstep = \"deadcode\"\n\n[tasks.all]\ndeps = [\"run-it\", \"step-it\"]\n";
+        write(top, "tea/rasp.toml", tasks);
+        let tea = top.join("tea");
+        let machine = Machine::usual("1", "1", "1");
+        let before = machine.keys(&tea);
+        assert_eq!(machine.keys(&tea), before);
+        write(top, other, files[1]);
+        let after = machine.keys(&tea);
+        assert_eq!(changed(&before, &after), ["run-it", "step-it"], "{name}");
+    }
+}
+
 const COUNT_EVERYTHING: [&str; 52] = [
     "true",
     "git ls-files",

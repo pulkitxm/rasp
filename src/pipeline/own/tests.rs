@@ -49,6 +49,7 @@ fn the_names_that_git_lists_reach_rasp_through_xargs() {
         "git ls-files -z -- '*.ts' |\n  xargs -0 rasp fmt --check",
         "git ls-files --cached --others --exclude-standard -z | xargs --null -r -n 50 rasp fmt",
         "git ls-files \"*.ts\" | xargs -n50 -P4 rasp fmt --check --",
+        "git ls-files -z -- '*.ts' ':!gen/**' ':(exclude)*.d.ts' | xargs -0 rasp fmt",
     ] {
         let read = Read::of(script).unwrap_or_default();
         assert_eq!(read.steps, [Step::Fmt], "{script}");
@@ -172,6 +173,10 @@ fn a_form_that_may_start_something_else_is_not_read() {
         "set -e -- a; rasp lint",
         "git -c core.fsmonitor=node ls-files -z | xargs -0 rasp lint",
         "git ls-files --modified | xargs rasp lint",
+        "git ls-files -z -- ../other | xargs -0 rasp lint",
+        "git ls-files -z -- ':/' | xargs -0 rasp lint",
+        "git ls-files -z -- ':(top)*.ts' | xargs -0 rasp lint",
+        "git ls-files -z /other | xargs -0 rasp lint",
         "git diff --name-only | xargs rasp lint",
         "git log && rasp lint",
         "git ls-files | xargs",
