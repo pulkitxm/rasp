@@ -27246,3 +27246,10 @@ command = "lint"
 rule = "swiftlint/trailing_comma"
 count = 60
 reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "ente/ente"
+class = "nondeterministic"
+command = "lint"
+message = "llama-cpp-sys-2"
+reason = "The build script of llama-cpp-sys-2 needs Vulkan, which the runner does not have. Its first run leaves a half-made folder behind, so cargo alone gives another error from the second run on"
