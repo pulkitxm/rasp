@@ -121,6 +121,16 @@ fn a_pause_of_rasp_and_its_formatter_does_not_count_as_waiting() {
 
     const LIMIT: Duration = Duration::from_secs(4);
 
+    struct GoOn([Pid; 2]);
+
+    impl Drop for GoOn {
+        fn drop(&mut self) {
+            for pid in self.0 {
+                _ = kill(pid, Signal::SIGCONT);
+            }
+        }
+    }
+
     let dir = project(&format!("[limits]\ntimeout = {}\n", LIMIT.as_secs()));
     let tools = tempfile::tempdir().unwrap();
     let [once, began, go] = ["once", "began", "go"].map(|name| tools.path().join(name));
@@ -146,17 +156,15 @@ fn a_pause_of_rasp_and_its_formatter_does_not_count_as_waiting() {
         std::thread::sleep(Duration::from_millis(5));
     }
     let id = |text: &str| Pid::from_raw(text.trim().parse().unwrap());
-    let both = [
+    let both = GoOn([
         id(&run.id().to_string()),
         id(&std::fs::read_to_string(&began).unwrap()),
-    ];
-    for pid in both {
+    ]);
+    for pid in both.0 {
         kill(pid, Signal::SIGSTOP).unwrap();
     }
     std::thread::sleep(LIMIT * 3 / 2);
-    for pid in both {
-        kill(pid, Signal::SIGCONT).unwrap();
-    }
+    drop(both);
     std::thread::sleep(LIMIT / 8);
     let answer = std::thread::spawn(move || std::fs::write(go, "go\n"));
     let output = run.wait_with_output().unwrap();

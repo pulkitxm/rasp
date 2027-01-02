@@ -1749,21 +1749,27 @@ pub(crate) struct Patience {
     started: Instant,
     turn: Turn,
     spent: Busy,
+    waits_for_others: bool,
 }
 
 impl Patience {
-    pub(crate) fn new(limit: Duration) -> Self {
+    pub(crate) fn new(limit: Duration, waits_for_others: bool) -> Self {
         let started = Instant::now();
         Self {
             started,
             turn: Turn::new(limit, started),
             spent: Busy::default(),
+            waits_for_others,
         }
     }
 
     pub(crate) fn is_over(&mut self, child: &ProcessTree) -> bool {
         let Usage { look, times, .. } = group_usage(child, self.started);
-        let busy = self.spent.add(times);
+        let busy = if self.waits_for_others {
+            Duration::ZERO
+        } else {
+            self.spent.add(times)
+        };
         let ran_out = self.turn.ran_out(self.started, look, busy).is_some();
         ran_out && self.turn.observed >= self.turn.clock.limit
     }
@@ -2798,6 +2804,9 @@ mod ending_tests;
 
 #[cfg(test)]
 mod numbers_tests;
+
+#[cfg(test)]
+mod pause_tests;
 
 #[cfg(test)]
 mod tests {

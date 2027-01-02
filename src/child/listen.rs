@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use super::{Finished, GRACE, Outcome, cannot_talk, pause};
 use crate::process_tree::ProcessTree;
+use rasp_write::watched_time;
 
 const PIECE: usize = 64 * 1024;
 const LARGEST_PIPE: usize = 1024 * 1024;
@@ -18,7 +19,7 @@ pub(super) fn to(
     mark: &[u8],
     limit: Duration,
 ) -> std::io::Result<Outcome> {
-    let started = Instant::now();
+    let started = watched_time();
     let said = pieces_as_they_are_read(child.take_stdout())?;
     let complained = first_pieces(child.take_stderr())?;
     let mut heard = Heard::new(mark);
@@ -33,7 +34,7 @@ pub(super) fn to(
                 }),
             });
         }
-        let wait = pause(started.elapsed());
+        let wait = pause(watched_time().saturating_sub(started));
         match said.recv_timeout(wait) {
             Ok(piece) => {
                 if let Some(answer) = heard.hear(piece) {
@@ -44,7 +45,7 @@ pub(super) fn to(
             Err(RecvTimeoutError::Disconnected) => thread::sleep(wait),
             Err(RecvTimeoutError::Timeout) => {}
         }
-        if started.elapsed() >= limit {
+        if watched_time().saturating_sub(started) >= limit {
             child.kill();
             return Ok(Outcome::TimedOut);
         }
