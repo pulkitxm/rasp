@@ -474,7 +474,7 @@ fn builtin(step: Step, node: &Node, ctx: &Context<'_>, notes: Notes<'_>) -> Resu
             let log = captured
                 .output
                 .split_inclusive('\n')
-                .filter(|line| of_ruff(line, UNFORMATTED).is_none())
+                .filter(|line| !is_a_finding_too(line))
                 .collect();
             Ok(StepResult {
                 diagnostics,
@@ -639,6 +639,12 @@ fn of_ruff<'a>(line: &'a str, kind: &str) -> Option<(&'a str, (usize, usize), &'
     let column = parts.next()?.parse().ok()?;
     let row = parts.next()?.parse().ok()?;
     Some((parts.next()?, (row, column), message))
+}
+
+fn is_a_finding_too(line: &str) -> bool {
+    let named = line.strip_prefix("would reformat ");
+    of_ruff(line, UNFORMATTED).is_some()
+        || named.is_some_and(|rest| rest.matches("  ").count() == 1)
 }
 
 fn unformatted(code: Option<i32>, output: &str) -> Vec<ToolFailure> {
