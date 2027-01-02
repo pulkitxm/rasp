@@ -3,7 +3,10 @@ import time
 from collections import Counter
 from pathlib import Path
 
+import battle_tools
+
 DATA = Path(__file__).resolve().parent.parent / "site" / "src" / "data" / "battle.json"
+OWN = ("biome", "large", *battle_tools.PEERS)
 CONTENT = ("meaning", "space", "lost")
 COUNTS = ("crash", "hang", "left", "refused", "meaning", "space", "lost", "again")
 
@@ -71,7 +74,7 @@ def empty():
 
 def causes(result):
     counted = Counter(
-        tuple(entry["cause"]) for entry in result["files"] if entry["differs"]
+        tuple(entry["cause"]) for entry in result["files"] if "cause" in entry
     )
     return [
         {"cause": cause, "files": files, "reason": reason}
@@ -86,16 +89,17 @@ def write(results, repos):
     for path in sorted(results.glob("*.json")):
         result = json.loads(path.read_text())
         kind = result["kind"]
+        name = result["set"]
         row = kinds.setdefault(
-            f"{kind}-biome" if result["set"] == "biome" else kind,
+            f"{kind}-{name}" if name in OWN else kind,
             {"plain": empty(), "changed": empty(), "sets": [], "causes": []},
         )
-        is_plain = result["set"] in ("plain", "biome")
+        is_plain = name == "plain" or name in OWN
         add(row["plain" if is_plain else "changed"], result)
         if is_plain:
             row["causes"] = causes(result)
         else:
-            row["sets"].append(result["set"])
+            row["sets"].append(name)
         for tool, about in result["tools"].items():
             versions[tool] = about["version"]
     rows = []

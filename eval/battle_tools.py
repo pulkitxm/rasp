@@ -16,6 +16,12 @@ import wide_tools
 from twice import BROKEN_CONFIG
 
 JUDGES = Path(__file__).resolve().parent / "battle"
+RELEASES = {"dart": "3.14.5", "mago": "1.74.1", "sqruff": "0.46.0"}
+PACKAGES = {"ruff": "0.17.8"}
+RUST = "1.101.0"
+BUILT_IN = {"mago": "1.66.3", "sqruff": "0.44.0"}
+SWIFTFORMAT = "0.64.8"
+OXFMT = "0.85.0"
 SWIFT = "6.4.4"
 SWIFT_IMAGE = f"{SWIFT}-noble"
 REGISTRY = "https://registry-1.docker.io/v2/library/swift"
@@ -55,12 +61,31 @@ OTHER = {
     "sql": "sqruff",
     "terraform": "terraform",
 }
+PEERS = {
+    "black": ("python",),
+    "oxfmt": (
+        "javascript",
+        "typescript",
+        "css",
+        "scss",
+        "less",
+        "json",
+        "markdown",
+        "yaml",
+        "graphql",
+        "html",
+        "vue",
+    ),
+    "swiftformat": ("swift",),
+}
 METER = str(Path(__file__).resolve().parent / "battle_meter.py")
 PLUGINS = ("prettier-plugin-svelte", "prettier-plugin-astro")
 ARGUMENTS = {
     "rasp": ["fmt"],
     "biome": ["format", "--write", "--colors=off", "--max-diagnostics=none"],
     "ruff": ["format", "--no-cache"],
+    "black": ["--quiet", "--no-cache", "--workers=1"],
+    "swiftformat": ["--cache", "ignore", "--quiet"],
     "gofmt": ["-w"],
     "rustfmt": ["--config=skip_children=true"],
     "google-java-format": ["--replace"],
@@ -76,11 +101,15 @@ ARGUMENTS = {
         "fix",
     ],
     "terraform": ["fmt"],
+    "oxfmt": ["--write"],
 }
 SQL_DIALECTS = "postgres", "mysql", "oracle", "sqlite", "tsql", "bigquery"
 REFUSALS = {
     "prettier": r"^\[error\] (?P<path>[^:\n]+): (?P<why>.*)",
     "ruff": r"^error: Failed to (?:parse|format) (?P<path>[^:\n]+):(?P<why>.*)",
+    "black": r"^error: (?:cannot (?:parse|format))(?: for target version \S+)?:? (?P<path>[^:\n]+):(?P<why>.*)",
+    "swiftformat": r"^error: (?P<why>.*) in (?P<path>[^:\n]+\.swift)",
+    "oxfmt": r"^(?P<why>.*)\n\s*,-\[(?P<path>[^:\]\n]+):",
     "gofmt": r"^(?P<path>[^:\n]+\.go):\d+:\d+: (?P<why>.*)",
     "rustfmt": r"^(?P<why>error.*)\n\s*--> (?:\./)?(?P<path>[^:\n]+):",
     "biome": r"^(?P<path>\S+?)(?::\d+:\d+)? (?P<why>parse|format) ━",
@@ -107,7 +136,7 @@ CRASHED = re.compile(
 
 
 def other(name, kind):
-    return "biome" if name == "biome" else OTHER[kind]
+    return name if name == "biome" or name in PEERS else OTHER[kind]
 
 
 def nearest(root, path, name):
@@ -227,13 +256,18 @@ def named_by_rasp(tool, base, files):
         )
         for line in run.ANSI.sub("", out.stderr).splitlines():
             path, why = named(line.strip(), known)
-            if path and why.startswith("belongs to "):
+            kept = re.match(r"needs formatting .*  not fixed: (.*)", line)
+            if path and kept:
+                left[path] = kept[1][:300]
+            elif path and why.startswith("belongs to "):
                 left[path] = why[:300]
             elif path and re.match(r"(error|warning|failed)\b", line):
                 refused[path] = why[:300]
-            if line.startswith("note: ") and "because they are recorded output" in line:
-                paths = line.partition("recorded output: ")[2].split(", ")
-                left |= dict.fromkeys(known & set(paths), "is recorded output")
+            kept = re.match(r"note: .*because they are ([\w ]+): (.*)", line)
+            if kept:
+                paths = known & set(kept[2].split(", "))
+                name = re.sub(r"^(.*) files$", r"a \1 file", kept[1])
+                left |= dict.fromkeys(paths, f"is {name}")
         for entry in json.loads(out.stdout)["skipped"]:
             is_left = entry.get("byDesign") or entry["reason"].startswith("belongs to ")
             into = left if is_left else refused
@@ -266,6 +300,32 @@ def same_in_a_dialect(command, texts):
             }
         texts = {path: pair for path, pair in texts.items() if path not in found}
     return found
+
+
+def same_in_the_version_of_rasp(tool, root, texts):
+    command = [str(wide_tools.find(tool.name, run.TOOLS / "bin" / built_in(tool.name)))]
+    found = set()
+    with tempfile.TemporaryDirectory() as folder:
+        for path, (source, _) in texts.items():
+            into = Path(folder, path)
+            into.parent.mkdir(parents=True, exist_ok=True)
+            into.write_bytes(source)
+            arguments = [*tool.command[1:], *tool.settings(root, path), path]
+            for _ in range(2):
+                subprocess.run(
+                    [*command, *arguments],
+                    cwd=folder,
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    check=False,
+                )
+            if into.read_bytes() == texts[path][1]:
+                found.add(path)
+    return found
+
+
+def built_in(name):
+    return f"{name}-{BUILT_IN[name]}"
 
 
 def environment(tool):
@@ -350,10 +410,38 @@ def install_judges(home):
         )
 
 
+def take_newest():
+    for name, version in RELEASES.items():
+        wide_tools.RELEASES[name] = version, *wide_tools.RELEASES[name][1:]
+    wide_tools.RELEASES["swiftformat"] = (
+        SWIFTFORMAT,
+        f"{wide_tools.GITHUB}/nicklockwood/SwiftFormat/releases/download/{{version}}/{{platform}}",
+        {
+            "linux": "swiftformat_linux.zip",
+            "macos": "swiftformat.zip",
+            "windows": "SwiftFormat.amd64.msi",
+        },
+    )
+    wide_tools.EXECUTABLES["swiftformat"] = {"linux": "swiftformat_linux"}
+    wide_tools.PY_PACKAGES = [
+        f"{name}=={PACKAGES.get(name, version)}"
+        for name, _, version in (
+            package.partition("==") for package in wide_tools.PY_PACKAGES
+        )
+    ]
+    wide_tools.RUST = RUST
+
+
 def install(work):
+    take_newest()
     failed = wide_tools.install(run.TOOLS)
     if failed:
         raise SystemExit(f"could not install {failed}")
+    for name, version in BUILT_IN.items():
+        newest = wide_tools.RELEASES[name]
+        wide_tools.RELEASES[name] = version, *newest[1:]
+        wide_tools.release(name, run.TOOLS)
+        wide_tools.RELEASES[name] = newest
     install_judges(work / "judges")
     install_swift(work / "swift")
     subprocess.run(
@@ -365,6 +453,7 @@ def install(work):
             "--no-fund",
             *(f"{name}@{version}" for name, version in PLUGIN_VERSIONS.items()),
             BIOME,
+            f"oxfmt@{OXFMT}",
         ],
         cwd=run.TOOLS / "js",
         check=True,
@@ -372,7 +461,7 @@ def install(work):
     )
 
 
-BIOME = "@biomejs/biome@2.6.11"
+BIOME = "@biomejs/biome@2.6.12"
 BIOME_KINDS = ("javascript", "typescript", "json", "css", "graphql")
 PLUGIN_VERSIONS = {
     name: version
@@ -384,6 +473,7 @@ PLUGIN_VERSIONS = {
 
 
 def located(work):
+    take_newest()
     install_judges(work / "judges")
     found = wide_tools.located(run.TOOLS)
     versions = wide_tools.versions(found)
@@ -402,6 +492,8 @@ def located(work):
     versions["rasp"] = run.sh([*found["rasp"], "--version"]).stdout.split()[-1]
     found["biome"] = [str(modules / ".bin" / "biome")]
     versions["biome"] = BIOME.rpartition("@")[2]
+    found["oxfmt"] = [str(modules / ".bin" / "oxfmt")]
+    versions["oxfmt"] = OXFMT
     found["swift-format"] = [str(work / "swift" / "usr" / "bin" / "swift-format")]
     versions["swift-format"] = SWIFT
     return {

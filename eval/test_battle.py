@@ -1,10 +1,16 @@
+import tempfile
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
 
+import battle
 import battle_causes
 import battle_change
+import battle_judge
 import battle_report
 import battle_select
 import battle_tools
+import wide_tools
 
 
 def result(kind="css", name="plain", files=()):
@@ -123,6 +129,79 @@ class BattleTest(unittest.TestCase):
         for repo, language, taken, expected in cases:
             found = battle_select.fits(repo, language, taken)
             self.assertEqual(found, expected, (repo, language))
+
+    def test_projects_chosen_by_hand_say_why(self):
+        repos = battle_select.load()
+        names = [repo["name"].lower() for repo in repos]
+        self.assertEqual(len(names), len(set(names)))
+        chosen = [repo for repo in repos if "why" in repo]
+        self.assertGreaterEqual(len(chosen), 50)
+        self.assertGreaterEqual(len(repos), 200)
+        for repo in repos:
+            self.assertRegex(repo["commit"], r"^[0-9a-f]{40}$")
+
+    def test_new_causes_fit_only_their_own_difference(self):
+        def cause(kind, ours, theirs):
+            texts = (b"", ours.encode(), theirs.encode())
+            return battle_causes.cause(kind, {"valid": True}, "other", texts)[1]
+
+        purpose, layout = battle_causes.PURPOSE, battle_causes.LAYOUT
+        cases = (
+            ("css", "a {\n  b: c !important;\n}", "a {\n  b: c !important ;\n}"),
+            ("c", "if (a)\n  F(b);\n", "if (a) {\n  F(b);\n}\n"),
+            ("kotlin", "import b\n// c\nimport a\n", "// c\nimport a\nimport b\n"),
+        )
+        for kind, ours, theirs in cases:
+            self.assertEqual(cause(kind, ours, theirs), purpose, kind)
+        self.assertEqual(cause("kotlin", "val a = 1", "val a = 2"), layout)
+        self.assertEqual(cause("css", "a { b: c }", "a { b: d }"), layout)
+
+    def test_comments_of_a_style_sheet_are_read_outside_of_texts(self):
+        text = 'a { b: "/* no */"; /* one */ c: url(//x) } // two\n'
+        self.assertEqual(battle_judge.comments_of("css", text), ["/* one */"])
+        self.assertEqual(
+            battle_judge.comments_of("scss", text), ["/* one */", "// two"]
+        )
+
+    def test_only_words_that_are_gone_count_as_lost(self):
+        self.assertEqual(battle_judge.lost("css", ["/* a b */"], ["/* a */"]), "b")
+        self.assertEqual(
+            battle_judge.lost("java", ["/** a<p>b */"], ["/** a b */"]), ""
+        )
+        self.assertEqual(battle_judge.lost("java", ["/** a b */"], ["/** a */"]), "b")
+
+    def test_braces_around_one_statement_are_no_change_of_meaning(self):
+        def is_single(parent, *inside):
+            return battle_judge.is_single_block(
+                SimpleNamespace(
+                    type="compound_statement",
+                    parent=SimpleNamespace(type=parent),
+                    named_children=[SimpleNamespace(type=name) for name in inside],
+                )
+            )
+
+        self.assertTrue(is_single("if_statement", "comment", "call"))
+        self.assertFalse(is_single("if_statement", "call", "call"))
+        self.assertFalse(is_single("function_definition", "call"))
+
+    def test_settings_of_biome_may_have_comments(self):
+        text = '{"a": "// x", /* b */ "c": [1, 2,], // d\n}'
+        self.assertEqual(battle.with_comments(text), {"a": "// x", "c": [1, 2]})
+
+    def test_a_version_of_ruff_that_a_project_asks_for_is_dropped(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder, "ruff.toml")
+            source.write_text('required-version = "==0.1"\nline-length = 90\n')
+            target = Path(folder, "out", "ruff.toml")
+            battle.copy_config(source, target)
+            self.assertEqual(target.read_text(), "line-length = 90\n")
+
+    def test_the_newest_releases_replace_the_ones_of_the_other_tests(self):
+        battle_tools.take_newest()
+        for name, version in battle_tools.RELEASES.items():
+            self.assertEqual(wide_tools.RELEASES[name][0], version)
+        ruff = f"ruff=={battle_tools.PACKAGES['ruff']}"
+        self.assertIn(ruff, wide_tools.PY_PACKAGES)
 
 
 if __name__ == "__main__":
