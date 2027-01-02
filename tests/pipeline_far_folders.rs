@@ -797,6 +797,36 @@ const TYPESCRIPT: &[Case] = &[
         ],
         far: "settings.json",
     },
+    Case {
+        name: "tsconfig extends beside a folder of the same name",
+        config: IN_APP,
+        files: &[
+            ("app/tsconfig.json", r#"{"extends":"../base/strict"}"#),
+            ("base/strict/readme.txt", ""),
+        ],
+        far: "base/strict.json",
+    },
+    Case {
+        name: "tsconfig extends one with files",
+        config: IN_APP,
+        files: &[
+            ("app/tsconfig.json", r#"{"extends":"../base/all.json"}"#),
+            ("base/all.json", r#"{"files":["./reset.d.ts"]}"#),
+        ],
+        far: "base/reset.d.ts",
+    },
+    Case {
+        name: "tsconfig extends one with a folder of types",
+        config: IN_APP,
+        files: &[
+            ("app/tsconfig.json", r#"{"extends":"../base/all.json"}"#),
+            (
+                "base/all.json",
+                r#"{"compilerOptions":{"typeRoots":["./types"]}}"#,
+            ),
+        ],
+        far: "base/types/left/index.d.ts",
+    },
 ];
 
 #[test]
@@ -958,6 +988,21 @@ fn a_config_in_an_installed_package_counts_whatever_the_inputs_say() {
 }
 
 const OTHERS: &[Case] = &[
+    Case {
+        name: "pyright in pyproject extends",
+        config: IN_APP,
+        files: &[
+            (
+                "app/pyproject.toml",
+                "[tool.pyright]\nextends = \"../settings/pyproject.toml\"\n",
+            ),
+            (
+                "settings/pyproject.toml",
+                "[tool.pyright]\nextends = \"all.json\"\n",
+            ),
+        ],
+        far: "settings/all.json",
+    },
     Case {
         name: "pyright extends below and then above",
         config: IN_APP,

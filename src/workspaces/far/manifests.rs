@@ -272,7 +272,15 @@ pub(super) fn read(format: Format, text: &str, found: &mut Mentions) {
         }
         Format::Deno => parsed(text).map(|json| every_json(&json, &mut |path| script(path, found))),
         Format::CargoConfig => tables(text).map(|table| patched(&table, found)),
-        Format::Cargo | Format::Python => tables(text).map(|table| toml_paths(&table, found)),
+        Format::Cargo => tables(text).map(|table| toml_paths(&table, found)),
+        Format::Python => tables(text).map(|table| {
+            let pyright = table.get("tool").and_then(|tool| tool.get("pyright"));
+            let base = pyright.and_then(|settings| settings.get("extends")?.as_str());
+            if let Some(path) = base {
+                found.sure(path);
+            }
+            toml_paths(&table, found);
+        }),
         Format::Dart | Format::Yaml => yaml(text).map(|yaml| yaml_paths(&yaml, found)),
         Format::Composer => parsed(text).map(|json| composer(&json, found)),
         Format::Requirements => {
@@ -598,7 +606,12 @@ fn type_script(json: &Json, found: &mut Mentions) {
     if let Some(extends) = json.get("extends") {
         every_json(extends, &mut |path| {
             if path.starts_with('.') || path.starts_with('/') {
-                found.first_of(&[path.to_owned(), format!("{path}.json")]);
+                let with_an_end = format!("{path}.json");
+                let mut names = [path.to_owned(), with_an_end];
+                if Path::new(path).extension().is_none_or(|end| end != "json") {
+                    names.reverse();
+                }
+                found.first_of(&names);
             } else if !path.is_empty() {
                 found.add(vec![in_packages(path)], Way::Top, false);
             }
@@ -613,7 +626,12 @@ fn type_script(json: &Json, found: &mut Mentions) {
     }
     for part in ["include", "files"] {
         if let Some(paths) = json.get(part) {
-            every_json(paths, &mut |path| script(path, found));
+            every_json(paths, &mut |path| {
+                if part == "files" && found.is_outside {
+                    found.seen_beside(path);
+                }
+                script(path, found);
+            });
         }
     }
     let Some(options) = json.get("compilerOptions") else {
@@ -621,7 +639,7 @@ fn type_script(json: &Json, found: &mut Mentions) {
     };
     for part in ["rootDirs", "typeRoots"] {
         if let Some(paths) = options.get(part) {
-            every_json(paths, &mut |path| found.seen(path));
+            every_json(paths, &mut |path| found.seen_beside(path));
         }
     }
     let base = options.get("baseUrl").and_then(Json::as_str).unwrap_or(".");
