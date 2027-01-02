@@ -905,6 +905,29 @@ fn a_file_left_out_of_spelling_shows_what_a_run_on_the_project_finds() {
 }
 
 #[test]
+fn spelling_reads_an_ignored_file_where_the_settings_say_so() {
+    let text = "a teh word\n";
+    for (setting, is_spelled) in [
+        ("", false),
+        ("no_ignore = true", true),
+        ("no_ignore_dot = true", true),
+        ("no_ignore = true\nno_ignore_dot = false", false),
+    ] {
+        let dir = project(&[
+            ("rasp.toml", &format!("[spell]\n{setting}\n")),
+            (".ignore", "a.txt\n"),
+            ("a.txt", text),
+        ]);
+        let path = dir.path().join("a.txt");
+        let mut client = Client::start(dir.path(), &modern());
+        client.open(&path, text);
+        let found = from_server(&client.published(&path, 1));
+        assert_eq!(found, from_project_runs(dir.path(), "a.txt"), "{setting}");
+        assert_eq!(!found.is_empty(), is_spelled, "{setting}: {found:?}");
+    }
+}
+
+#[test]
 fn a_python_file_left_out_by_a_table_is_not_formatted() {
     let text = "x = {  'a':1 }\n";
     let dir = project(&[
