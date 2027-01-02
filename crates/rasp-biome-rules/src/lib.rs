@@ -30,7 +30,7 @@ use biome_js_parser::{JsParserOptions, Parse};
 use biome_js_syntax::{AnyJsRoot, JsLanguage, JsSyntaxKind, JsSyntaxNode, JsSyntaxToken};
 use biome_languages::javascript::{JsEmbeddingKind, LanguageVariant, ModuleKind};
 use biome_package::PackageType;
-use biome_rowan::{AstNode, BatchMutation, Direction, TextRange, TextSize};
+use biome_rowan::{AstNode, BatchMutation, Direction, SyntaxTriviaPiece, TextRange, TextSize};
 use camino::Utf8Path;
 use serde_json::Value;
 
@@ -264,7 +264,24 @@ pub fn organized(
     let keeps_everything = !read_again.has_errors()
         && first_line_for_the_shell(&after) == first_line_for_the_shell(text)
         && comments(&read_again.tree()) == comments(&before);
-    Ok(changed(text, &after, true).filter(|_| keeps_everything))
+    Ok(changed(text, &after, true)
+        .filter(|_| keeps_everything)
+        .and_then(|change| with_whole_comments(text, &before, change)))
+}
+
+fn with_whole_comments(text: &str, root: &AnyJsRoot, mut change: Change) -> Option<Change> {
+    for range in comment_pieces(root).map(|piece| piece.text_range()) {
+        let (start, end) = (range.start().into(), range.end().into());
+        if (start + 1..end).contains(&change.start) {
+            change.text.insert_str(0, text.get(start..change.start)?);
+            change.start = start;
+        }
+        if (start + 1..end).contains(&change.end) {
+            change.text.push_str(text.get(change.end..end)?);
+            change.end = end;
+        }
+    }
+    Some(change)
 }
 
 fn first_line_for_the_shell(text: &str) -> Option<&str> {
@@ -273,9 +290,8 @@ fn first_line_for_the_shell(text: &str) -> Option<&str> {
         .then(|| text.lines().next())?
 }
 
-fn comments(root: &AnyJsRoot) -> Vec<String> {
-    let mut found: Vec<String> = root
-        .syntax()
+fn comment_pieces(root: &AnyJsRoot) -> impl Iterator<Item = SyntaxTriviaPiece<JsLanguage>> {
+    root.syntax()
         .descendants_tokens(Direction::Next)
         .flat_map(|token| {
             token
@@ -284,6 +300,10 @@ fn comments(root: &AnyJsRoot) -> Vec<String> {
                 .chain(token.trailing_trivia().pieces())
         })
         .filter(|piece| piece.is_comments())
+}
+
+fn comments(root: &AnyJsRoot) -> Vec<String> {
+    let mut found: Vec<String> = comment_pieces(root)
         .map(|piece| piece.text().to_owned())
         .collect();
     found.sort_unstable();
