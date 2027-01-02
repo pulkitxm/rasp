@@ -51,6 +51,8 @@ Each repair started with a test that failed: a file in `tests/fixtures/fuzz/` th
 - `import a, {} from "b"` is printed as `import a from "b"`. Same meaning, and a comment in the braces is kept. Prettier keeps the braces.
 - Not in this area, so not changed: **`rasp fmt --help` formats the current folder** instead of printing help. `rasp help fmt` prints it. 0.1.10 and this branch do the same. It should be repaired soon, because nobody expects `--help` to write files.
 
+- **Not done: the second request in `READ-FIRST.md` on the wip branch** (116c6262: repairs in the scripts of components, migrations and fixes, to be pushed to `wip-group-three-scripts`). The task of this session allows pushes to its own two branches only and stays within the formatter of the web languages. Somebody else has to take that list over.
+
 ## For the release notes
 
 - Handlebars: `{{@root/user}}` keeps its `@`. Before, `rasp fmt` changed it to `{{root/user}}`.
