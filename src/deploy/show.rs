@@ -1,10 +1,13 @@
 use std::io::Write as _;
 use std::process::ExitCode;
+use std::sync::LazyLock;
 
 use anyhow::Result;
+use regex::Regex;
 use serde_json::{Value, json};
 
 use super::config::{ANY_BRANCH, Deployment, Recipe};
+use super::follow::INSTALLED;
 use super::record::{Ending, Release, Stage, State};
 use super::repo::{Repo, short};
 use super::{Target, check, suggest};
@@ -241,6 +244,32 @@ fn back(target: &Target<'_>, state: &State) -> String {
     }
 }
 
+fn installs(script: &str) -> bool {
+    static INSTALLS: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(r"(?m)\b(npm|pnpm|yarn|bun)\s+(-\S+\s+)*(ci|install|i|clean-install)\b|\byarn\s*($|&|;|--)").ok()
+    });
+    INSTALLS
+        .as_ref()
+        .is_some_and(|known| known.is_match(script))
+}
+
+fn forgets_to_install(loaded: &Loaded, deployment: &Deployment, plan: &Plan) -> bool {
+    static USES: LazyLock<Option<Regex>> =
+        LazyLock::new(|| Regex::new(r"\b(npm|npx|pnpm|yarn|bun|bunx)\b").ok());
+    if deployment.rollback.is_some() || deployment.recipe == Some(Recipe::CloudflareWorkers) {
+        return false;
+    }
+    let tasks = plan.graphs.iter().flat_map(|graph| &graph.nodes);
+    let scripts: Vec<&str> = tasks
+        .filter_map(|node| node.spec.run.as_deref())
+        .chain(plan.script.as_deref())
+        .collect();
+    let uses = |script: &&str| USES.as_ref().is_some_and(|known| known.is_match(script));
+    loaded.root.join(INSTALLED).is_dir()
+        && scripts.iter().any(uses)
+        && !scripts.iter().any(|script| installs(script))
+}
+
 struct Plan {
     graphs: Vec<Graph>,
     script: Option<String>,
@@ -369,11 +398,13 @@ pub(super) fn plan(loaded: &Loaded, repo: &Repo, name: &str, as_json: bool) -> R
             check.timeout
         )?;
     }
-    writeln!(
-        out,
-        "  way back   {}",
-        visible_lines(&back(&target, &state))
-    )?;
+    writeln!(out, "  way back   {}", beside(&back(&target, &state)))?;
+    if forgets_to_install(loaded, deployment, &plan) {
+        writeln!(
+            out,
+            "             from a clean checkout without {INSTALLED}, so add a task to `before` that installs them"
+        )?;
+    }
     for refusal in &plan.refused {
         writeln!(out, "{} {}", style.red("✗"), visible_lines(refusal))?;
     }

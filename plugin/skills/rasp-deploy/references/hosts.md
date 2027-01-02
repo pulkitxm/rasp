@@ -8,7 +8,7 @@
 [deploy.docs]
 recipe = "cloudflare-pages"
 args = ["dist", "--project-name", "shop-docs"]
-before = "build"
+before = ["install", "build"]
 env_file = ".env.deploy"
 needs_env = ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"]
 
@@ -38,6 +38,8 @@ run = 'rsync --archive --compress --delete dist/ "$DEPLOY_HOST:/srv/www/shop/"'
 env_file = ".env.deploy"
 needs_env = "DEPLOY_HOST"
 ```
+
+Without a `rollback`, and with `cloudflare-pages`, going back deploys the last good commit again from a clean checkout, which has no installed packages. So `before` needs a task that installs: `run = "npm ci"` with `setup = true`. `rasp deploy --dry-run` says so when it is missing.
 
 ## A check that knows the new version
 
