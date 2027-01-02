@@ -3,7 +3,7 @@ use std::net::{TcpListener, TcpStream};
 use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 fn answer(mut stream: TcpStream) {
     let mut lines = BufReader::new(stream.try_clone().unwrap()).lines();
@@ -125,4 +125,56 @@ fn a_run_that_asks_for_web_links_gets_them_beside_offline_of_lychee() {
     let (code, text) = lint(dir.path());
     assert_eq!(code, Some(1), "{text}");
     assert!(text.contains("links/broken"), "{text}");
+}
+
+fn run_lint(root: &Path) -> (Option<i32>, String) {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+    for name in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"] {
+        _ = command.env_remove(name).env_remove(name.to_lowercase());
+    }
+    let output = command
+        .args(["run", "lint"])
+        .current_dir(root)
+        .env_remove("RASP_OFFLINE")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&output.stdout).into_owned();
+    (output.status.code(), text)
+}
+
+#[test]
+fn a_lint_step_asks_the_web_again_when_rasp_toml_says_online() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let is_gone = Arc::new(AtomicBool::new(false));
+    let told = Arc::clone(&is_gone);
+    drop(std::thread::spawn(move || {
+        for mut stream in listener.incoming().map_while(Result::ok) {
+            let lines = BufReader::new(stream.try_clone().unwrap()).lines();
+            _ = lines
+                .map_while(Result::ok)
+                .take_while(|line| !line.is_empty())
+                .count();
+            let status = if told.load(Ordering::SeqCst) {
+                "404 Not Found"
+            } else {
+                "200 OK"
+            };
+            let rest = "Content-Length: 0\r\nConnection: close";
+            drop(write!(stream, "HTTP/1.1 {status}\r\n{rest}\r\n\r\n"));
+        }
+    }));
+    let dir = project(&format!("# A\n\n[a]({base}/page)\n"));
+    let config =
+        format!("{NAMED}online = true\nmax_retries = 0\n\n[tasks.lint]\nstep = \"lint\"\n");
+    std::fs::write(dir.path().join("rasp.toml"), config).unwrap();
+    std::fs::write(dir.path().join(".gitignore"), ".lycheecache\n").unwrap();
+    let (code, text) = run_lint(dir.path());
+    assert_eq!(code, Some(0), "{text}");
+    std::fs::remove_file(dir.path().join(".lycheecache")).unwrap();
+    is_gone.store(true, Ordering::SeqCst);
+    let (code, text) = run_lint(dir.path());
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("404 Not Found"), "{text}");
 }
