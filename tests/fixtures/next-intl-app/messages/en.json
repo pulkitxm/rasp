@@ -1,0 +1,25 @@
+{
+  "Home": {
+    "title": "Hello {name}",
+    "intro": "Read <guide>our guide</guide> or <b>start {when, date, long}</b>.",
+    "points": ["Fast delivery", "Easy returns"],
+    "rank": "You are the {place, selectordinal, one {#st} two {#nd} few {#rd} other {#th}} visitor"
+  },
+  "Cart": {
+    "items": "{count, plural, =0 {Your cart is empty} one {# item} other {# items}} for {price, number, price}",
+    "add": "Add",
+    "owner": "{role, select, admin {Administrator} other {Customer}}"
+  },
+  "Nav": {
+    "home": "Home",
+    "cart": "Cart",
+    "about": "About",
+    "language": "Language"
+  },
+  "About": {
+    "title": "About us",
+    "body": "We don't track you. Use '{'braces'}' freely.",
+    "legal": "<p>Raw &amp; ready</p>",
+    "opened": "Opened {ago}"
+  }
+}

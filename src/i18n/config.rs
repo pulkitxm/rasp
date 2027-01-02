@@ -309,6 +309,13 @@ impl JsonSchema for FormatValue {
 #[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
 pub(crate) struct Formats(BTreeMap<String, BTreeMap<String, FormatValue>>);
 
+#[cfg(feature = "js")]
+impl Formats {
+    pub(crate) fn has(&self, name: &str) -> bool {
+        self.0.contains_key(name)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub(crate) enum FormatKind {

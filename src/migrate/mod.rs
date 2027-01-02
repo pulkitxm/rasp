@@ -162,6 +162,19 @@ impl Files {
         Ok(found)
     }
 
+    pub(crate) fn changed_paths(&self) -> impl Iterator<Item = &Path> {
+        self.changed.keys().map(PathBuf::as_path)
+    }
+
+    pub(crate) fn print_diff(
+        &self,
+        only: &BTreeSet<PathBuf>,
+        out: &mut impl std::io::Write,
+    ) -> Result<()> {
+        let changed = self.changed.iter().filter(|(path, _)| only.contains(*path));
+        diff(self, changed, out)
+    }
+
     pub(crate) fn changes(&self) -> Result<Vec<String>> {
         let mut names = Vec::new();
         for (path, text) in &self.changed {
