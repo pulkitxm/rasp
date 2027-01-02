@@ -600,3 +600,14 @@ fn a_suggestion_keeps_the_comments_in_the_code() {
         assert_eq!(written_by_any_fix(rule, "a.js", source), source, "{rule}");
     }
 }
+
+#[test]
+fn a_default_import_is_not_named_twice() {
+    for source in [
+        "import { a } from './shop';\n// the shop\nimport shop from './shop';\nshop(a);\n",
+        "import { a } from './shop';\nimport shop from './shop'; // the shop\nshop(a);\n",
+    ] {
+        let fixed = written_by_any_fix("import/no-duplicates", "a.ts", source);
+        assert_eq!(fixed, source);
+    }
+}
