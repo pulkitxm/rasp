@@ -1976,7 +1976,12 @@ pub(crate) fn json_duplicate_keys(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) -> 
     let parsed = match parsed {
         Ok(parsed) => parsed,
         Err(error) => {
-            if serde_json::from_str::<serde::de::IgnoredAny>(text).is_err() {
+            let is_json5 = std::path::Path::new(ctx.path)
+                .extension()
+                .is_some_and(|end| end == "json5");
+            let is_named_by_no_rule = ctx.lang == Lang::Jsonc && !is_json5;
+            if !is_named_by_no_rule && serde_json::from_str::<serde::de::IgnoredAny>(text).is_err()
+            {
                 return None;
             }
             let at = mark + error.range().start;
