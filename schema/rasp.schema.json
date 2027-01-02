@@ -2644,95 +2644,95 @@
       "additionalProperties": false,
       "properties": {
         "syntax": {
-          "$ref": "#/$defs/YamlRuleNoOptions"
+          "$ref": "#/$defs/RuleNoOptions"
         },
         "duplicate-keys": {
-          "$ref": "#/$defs/YamlRuleDuplicateKeys"
+          "$ref": "#/$defs/RuleDuplicateKeys"
         },
         "no-anchors": {
-          "$ref": "#/$defs/YamlRuleNoOptions"
+          "$ref": "#/$defs/RuleNoOptions"
         },
         "no-aliases": {
-          "$ref": "#/$defs/YamlRuleNoOptions"
+          "$ref": "#/$defs/RuleNoOptions"
         },
         "one-document": {
-          "$ref": "#/$defs/YamlRuleNoOptions"
+          "$ref": "#/$defs/RuleNoOptions"
         },
         "unknown-tags": {
-          "$ref": "#/$defs/YamlRuleUnknownTags"
+          "$ref": "#/$defs/RuleUnknownTags"
         },
         "unknown-directives": {
-          "$ref": "#/$defs/YamlRuleNoOptions"
+          "$ref": "#/$defs/RuleNoOptions"
         },
         "braces": {
-          "$ref": "#/$defs/YamlRuleBrackets"
+          "$ref": "#/$defs/RuleBrackets"
         },
         "brackets": {
-          "$ref": "#/$defs/YamlRuleBrackets"
+          "$ref": "#/$defs/RuleBrackets"
         },
         "colons": {
-          "$ref": "#/$defs/YamlRuleColons"
+          "$ref": "#/$defs/RuleColons"
         },
         "commas": {
-          "$ref": "#/$defs/YamlRuleCommas"
+          "$ref": "#/$defs/RuleCommas"
         },
         "comments": {
-          "$ref": "#/$defs/YamlRuleComments"
+          "$ref": "#/$defs/RuleComments"
         },
         "comments-indentation": {
-          "$ref": "#/$defs/YamlRuleNoOptions"
+          "$ref": "#/$defs/RuleNoOptions"
         },
         "document-end": {
-          "$ref": "#/$defs/YamlRuleMarker"
+          "$ref": "#/$defs/RuleMarker"
         },
         "document-start": {
-          "$ref": "#/$defs/YamlRuleMarker"
+          "$ref": "#/$defs/RuleMarker"
         },
         "empty-lines": {
-          "$ref": "#/$defs/YamlRuleEmptyLines"
+          "$ref": "#/$defs/RuleEmptyLines"
         },
         "hyphens": {
-          "$ref": "#/$defs/YamlRuleHyphens"
+          "$ref": "#/$defs/RuleHyphens"
         },
         "indentation": {
-          "$ref": "#/$defs/YamlRuleIndentation"
+          "$ref": "#/$defs/RuleIndentation"
         },
         "line-length": {
-          "$ref": "#/$defs/YamlRuleLineLength"
+          "$ref": "#/$defs/RuleLineLength"
         },
         "new-line-at-end-of-file": {
-          "$ref": "#/$defs/YamlRuleNoOptions"
+          "$ref": "#/$defs/RuleNoOptions"
         },
         "new-lines": {
-          "$ref": "#/$defs/YamlRuleNewLines"
+          "$ref": "#/$defs/RuleNewLines"
         },
         "trailing-spaces": {
-          "$ref": "#/$defs/YamlRuleNoOptions"
+          "$ref": "#/$defs/RuleNoOptions"
         },
         "truthy": {
-          "$ref": "#/$defs/YamlRuleTruthy"
+          "$ref": "#/$defs/RuleTruthy"
         },
         "key-ordering": {
-          "$ref": "#/$defs/YamlRuleNoOptions"
+          "$ref": "#/$defs/RuleNoOptions"
         },
         "empty-values": {
-          "$ref": "#/$defs/YamlRuleEmptyValues"
+          "$ref": "#/$defs/RuleEmptyValues"
         },
         "octal-values": {
-          "$ref": "#/$defs/YamlRuleOctalValues"
+          "$ref": "#/$defs/RuleOctalValues"
         },
         "float-values": {
-          "$ref": "#/$defs/YamlRuleFloatValues"
+          "$ref": "#/$defs/RuleFloatValues"
         },
         "duplicate-anchors": {
-          "$ref": "#/$defs/YamlRuleNoOptions"
+          "$ref": "#/$defs/RuleNoOptions"
         },
         "unused-anchors": {
-          "$ref": "#/$defs/YamlRuleNoOptions"
+          "$ref": "#/$defs/RuleNoOptions"
         }
       }
     },
-    "YamlRuleNoOptions": {
+    "RuleNoOptions": {
       "anyOf": [
         {
           "$ref": "#/$defs/Severity"
@@ -2748,7 +2748,7 @@
         }
       ]
     },
-    "YamlRuleDuplicateKeys": {
+    "RuleDuplicateKeys": {
       "anyOf": [
         {
           "$ref": "#/$defs/Severity"
@@ -2768,7 +2768,7 @@
         }
       ]
     },
-    "YamlRuleUnknownTags": {
+    "RuleUnknownTags": {
       "anyOf": [
         {
           "$ref": "#/$defs/Severity"
@@ -2791,7 +2791,7 @@
         }
       ]
     },
-    "YamlRuleBrackets": {
+    "RuleBrackets": {
       "anyOf": [
         {
           "$ref": "#/$defs/Severity"
@@ -2856,7 +2856,7 @@
         "non-empty"
       ]
     },
-    "YamlRuleColons": {
+    "RuleColons": {
       "anyOf": [
         {
           "$ref": "#/$defs/Severity"
@@ -2884,7 +2884,7 @@
         }
       ]
     },
-    "YamlRuleCommas": {
+    "RuleCommas": {
       "anyOf": [
         {
           "$ref": "#/$defs/Severity"
@@ -2918,7 +2918,7 @@
         }
       ]
     },
-    "YamlRuleComments": {
+    "RuleComments": {
       "anyOf": [
         {
           "$ref": "#/$defs/Severity"
@@ -2948,7 +2948,7 @@
         }
       ]
     },
-    "YamlRuleMarker": {
+    "RuleMarker": {
       "anyOf": [
         {
           "$ref": "#/$defs/Severity"
@@ -2968,7 +2968,7 @@
         }
       ]
     },
-    "YamlRuleEmptyLines": {
+    "RuleEmptyLines": {
       "anyOf": [
         {
           "$ref": "#/$defs/Severity"
@@ -3002,7 +3002,7 @@
         }
       ]
     },
-    "YamlRuleHyphens": {
+    "RuleHyphens": {
       "anyOf": [
         {
           "$ref": "#/$defs/Severity"
@@ -3024,7 +3024,7 @@
         }
       ]
     },
-    "YamlRuleIndentation": {
+    "RuleIndentation": {
       "anyOf": [
         {
           "$ref": "#/$defs/Severity"
@@ -3081,7 +3081,7 @@
         "consistent"
       ]
     },
-    "YamlRuleLineLength": {
+    "RuleLineLength": {
       "anyOf": [
         {
           "$ref": "#/$defs/Severity"
@@ -3111,7 +3111,7 @@
         }
       ]
     },
-    "YamlRuleNewLines": {
+    "RuleNewLines": {
       "anyOf": [
         {
           "$ref": "#/$defs/Severity"
@@ -3138,7 +3138,7 @@
         "platform"
       ]
     },
-    "YamlRuleTruthy": {
+    "RuleTruthy": {
       "anyOf": [
         {
           "$ref": "#/$defs/Severity"
@@ -3168,7 +3168,7 @@
         }
       ]
     },
-    "YamlRuleEmptyValues": {
+    "RuleEmptyValues": {
       "anyOf": [
         {
           "$ref": "#/$defs/Severity"
@@ -3196,7 +3196,7 @@
         }
       ]
     },
-    "YamlRuleOctalValues": {
+    "RuleOctalValues": {
       "anyOf": [
         {
           "$ref": "#/$defs/Severity"
@@ -3220,7 +3220,7 @@
         }
       ]
     },
-    "YamlRuleFloatValues": {
+    "RuleFloatValues": {
       "anyOf": [
         {
           "$ref": "#/$defs/Severity"
