@@ -317,7 +317,7 @@ const guide: CommandGuide = {
             ],
             [
               "`[lint.links]`",
-              '`online = true` checks web links on every run. `max_cache_age` (`"1d"`), `max_concurrency` (`16`), `host_concurrency` (`4`), `host_request_interval` (`"100ms"`), `max_retries` (`2`) and `timeout` (`20` seconds) tune the online check. A link such as `/guide/`, from the root of a site, is checked only when `root_dir` in `lychee.toml` names the folder it starts from.',
+              '`online = true` checks web links on every run. `max_cache_age` (`"1d"`), `max_concurrency` (`16`), `host_concurrency` (`4`), `host_request_interval` (`"100ms"`), `max_retries` (`2`) and `timeout` (`20` seconds) tune the online check. A link such as `/guide/`, from the root of a site, is checked only when `root_dir` in `lychee.toml` names the folder it starts from. A link to `page.html` passes when `page.md` or `page.mdx` is there, because a site is built from it, and so does a link to `page` in the folder of a VitePress, VuePress, Docusaurus, Docsify, Starlight or Mintlify site. A link that a template fills in later, such as `{{ url }}`, is not checked. A link that leaves the repository for a page of its host, such as `../../releases` in the top folder, is not checked either.',
             ],
             [
               "`[sql]`",

@@ -110,6 +110,33 @@ struct Report {
     timeout_map: BTreeMap<String, Vec<Entry>>,
 }
 
+impl Report {
+    fn note_targets(&self, root: &Path, targets: &mut BTreeMap<String, BTreeSet<Target>>) {
+        let good = self.success_map.iter().map(|page| (page, true));
+        let bad = self.error_map.iter().map(|page| (page, false));
+        for ((input, entries), is_good) in good.chain(bad) {
+            let checked = targets
+                .entry(crate::engine::relative(root, &root.join(input)))
+                .or_default();
+            checked.extend(entries.iter().filter_map(|entry| {
+                let url = url::Url::parse(&entry.url).ok()?;
+                let path = url.to_file_path().ok()?;
+                let is_there = match rule(&entry.status.text) {
+                    "links/missing-file" => Some(false),
+                    "links/missing-fragment" => Some(true),
+                    _ => is_good.then_some(true),
+                };
+                if url.fragment().is_some() && path.is_dir() {
+                    let page = path.join("README.md");
+                    let is_there = Some(page.is_file());
+                    return Some((page, true, is_there));
+                }
+                Some((path, url.fragment().is_some(), is_there))
+            }));
+        }
+    }
+}
+
 #[derive(Deserialize)]
 struct Entry {
     url: String,
@@ -274,6 +301,140 @@ fn is_heading(url: &str, known: &mut HashMap<(PathBuf, bool), HashSet<String>>) 
     ids.contains(&fragment) || on_github.is_some_and(|id| ids.contains(id))
 }
 
+const TEMPLATE_MARKS: &[&str] = &["{{", "{%", "<%", "${"];
+
+const SITE_MARKS: &[&str] = &[
+    ".vitepress",
+    ".vuepress",
+    "_sidebar.md",
+    "_toctree.yml",
+    "astro.config.js",
+    "astro.config.mjs",
+    "astro.config.ts",
+    "docusaurus.config.js",
+    "docusaurus.config.mjs",
+    "docusaurus.config.ts",
+    "mint.json",
+];
+
+fn is_filled_in_later(url: &str) -> bool {
+    let url = decode(url);
+    TEMPLATE_MARKS.iter().any(|mark| url.contains(mark))
+}
+
+const PAGES_OF_A_REPOSITORY: &[&str] = &[
+    "actions",
+    "archive",
+    "blob",
+    "branches",
+    "commit",
+    "commits",
+    "compare",
+    "contributors",
+    "discussions",
+    "fork",
+    "forks",
+    "graphs",
+    "issues",
+    "labels",
+    "milestones",
+    "network",
+    "packages",
+    "projects",
+    "pull",
+    "pulls",
+    "raw",
+    "releases",
+    "security",
+    "stargazers",
+    "tags",
+    "tree",
+    "wiki",
+];
+
+fn is_a_page_of_the_host(root: &Path, path: &Path) -> bool {
+    root.ancestors()
+        .nth(2)
+        .and_then(|above| path.strip_prefix(above).ok())
+        .and_then(|rest| rest.components().next()?.as_os_str().to_str())
+        .is_some_and(|name| PAGES_OF_A_REPOSITORY.contains(&name))
+        && !path.starts_with(root)
+}
+
+fn is_a_mail_address_after_other_letters(path: &Path) -> bool {
+    let name = path.file_name().and_then(std::ffi::OsStr::to_str);
+    let Some((before, host)) = name.and_then(|name| name.split_once('@')) else {
+        return false;
+    };
+    let name = before.trim_start_matches(|c: char| !c.is_ascii());
+    let is_inside = before.contains(|c: char| !c.is_ascii());
+    let host = host
+        .split(|c: char| !c.is_ascii())
+        .next()
+        .unwrap_or_default();
+    is_inside && !name.is_empty() && host.contains('.')
+}
+
+fn is_not_on_this_disk(root: &Path, url: &str) -> bool {
+    let Ok(url) = url::Url::parse(url) else {
+        return false;
+    };
+    if url.scheme() == "file" && url.host_str().is_some_and(|host| !host.is_empty()) {
+        return true;
+    }
+    url.to_file_path().is_ok_and(|path| {
+        is_a_page_of_the_host(root, &path) || is_a_mail_address_after_other_letters(&path)
+    })
+}
+
+fn is_built_from_a_page(
+    root: &Path,
+    input: &str,
+    url: &str,
+    looked_up: &mut BTreeSet<Target>,
+) -> bool {
+    let Some(path) = url::Url::parse(url)
+        .ok()
+        .and_then(|url| url.to_file_path().ok())
+    else {
+        return false;
+    };
+    let mut look = |path: PathBuf| {
+        let is_there = path.exists();
+        _ = looked_up.insert((path, false, Some(is_there)));
+        is_there
+    };
+    let Some(name) = path.file_name().and_then(std::ffi::OsStr::to_str) else {
+        return false;
+    };
+    if let Some(stem) = name.strip_suffix(".html") {
+        return look(path.with_file_name(format!("{stem}.md")))
+            || look(path.with_file_name(format!("{stem}.mdx")))
+            || stem == "index" && look(path.with_file_name("README.md"));
+    }
+    let has_a_page = look(path.with_file_name(format!("{name}.md")))
+        || look(path.with_file_name(format!("{name}.mdx")));
+    has_a_page
+        && root
+            .join(input)
+            .ancestors()
+            .skip(1)
+            .take_while(|folder| folder.starts_with(root))
+            .any(|folder| SITE_MARKS.iter().any(|mark| look(folder.join(mark))))
+}
+
+fn message(root: &Path, entry: &Entry) -> String {
+    let status = entry.status.text.as_str();
+    if status.contains("Empty URL found") {
+        return "The link is empty".to_owned();
+    }
+    format!(
+        "{}: {}",
+        status.trim_end_matches('.'),
+        target(root, &entry.url)
+    )
+}
+
 pub(crate) fn lychee_args(options: &LinksLint, online: bool) -> Vec<String> {
     let mut args = Vec::new();
     if online || options.online {
@@ -350,33 +511,24 @@ pub(crate) fn lint(
             bail!("lychee failed: {}", super::reason(&output));
         };
         std::fs::remove_file(&written)?;
-        let good = report.success_map.iter().map(|page| (page, true));
-        let bad = report.error_map.iter().map(|page| (page, false));
-        for ((input, entries), is_good) in good.chain(bad) {
-            let checked = targets
-                .entry(crate::engine::relative(root, &root.join(input)))
-                .or_default();
-            checked.extend(entries.iter().filter_map(|entry| {
-                let url = url::Url::parse(&entry.url).ok()?;
-                let path = url.to_file_path().ok()?;
-                let is_there = match rule(&entry.status.text) {
-                    "links/missing-file" => Some(false),
-                    "links/missing-fragment" => Some(true),
-                    _ => is_good.then_some(true),
-                };
-                if url.fragment().is_some() && path.is_dir() {
-                    let page = path.join("README.md");
-                    let is_there = Some(page.is_file());
-                    return Some((page, true, is_there));
-                }
-                Some((path, url.fragment().is_some(), is_there))
-            }));
-        }
+        report.note_targets(root, &mut targets);
         for (input, entries) in report.error_map.into_iter().chain(report.timeout_map) {
             let path = crate::engine::relative(root, &root.join(&input));
             for entry in entries {
                 let rule = rule(&entry.status.text);
                 if rule == "links/missing-fragment" && is_heading(&entry.url, &mut headings) {
+                    continue;
+                }
+                if rule == "links/missing-file"
+                    && (is_filled_in_later(&entry.url)
+                        || is_not_on_this_disk(root, &entry.url)
+                        || is_built_from_a_page(
+                            root,
+                            &path,
+                            &entry.url,
+                            targets.entry(path.clone()).or_default(),
+                        ))
+                {
                     continue;
                 }
                 let (line, column) = entry
@@ -395,12 +547,7 @@ pub(crate) fn lint(
                     column,
                     end_line: line,
                     end_column: column,
-                    message: format!(
-                        "{}: {}",
-                        entry.status.text.trim_end_matches('.'),
-                        target(root, &entry.url)
-                    )
-                    .into(),
+                    message: message(root, &entry).into(),
                     has_fix: false,
                     fixes: Vec::new(),
                 });
