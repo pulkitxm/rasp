@@ -372,35 +372,114 @@ fn config_given_as_a_bare_file_name_runs_from_the_current_directory() {
     assert_eq!(read(root, "out.txt"), "hi\n");
 }
 
-#[test]
-fn builtin_steps_read_the_config_that_the_run_names() {
+const NAMED_STEPS: [&str; 8] = [
+    "check", "spell", "env", "schema", "fmt", "lint", "scripts", "site",
+];
+
+const NAMED_TASKS: &str = r#"
+[audit.web]
+dir = "dist"
+
+[tasks.scripts]
+step = "lint"
+args = ["a.js"]
+
+[tasks.site]
+step = "audit"
+args = ["--static-only"]
+inputs = ["dist/**"]
+
+[pipelines.ci]
+tasks = ["check", "spell", "env", "schema", "fmt", "lint", "scripts", "site"]
+"#;
+
+const ALLOWS: &str = r#"[rules]
+debug-leftovers = "off"
+typos = "off"
+
+[audit.web.static.rules]
+image-alt = "off"
+"#;
+
+const REFUSES: &str = r#"[rules]
+debug-leftovers = "error"
+
+[fmt]
+semi = false
+
+[lint.javascript.rules]
+no-debugger = "error"
+
+[env.vars.PORT]
+required = true
+
+[[schema.mappings]]
+files = ["data.json"]
+schema = "shape.json"
+"#;
+
+fn project_with(found: &str, named: &str) -> tempfile::TempDir {
     let dir = repo();
     let root = dir.path();
-    write(
-        root,
-        "rasp.toml",
-        "[rules]\ndebug-leftovers = \"off\"\ntypos = \"off\"\n",
-    );
-    write(
-        root,
-        "team.toml",
-        "[rules]\ndebug-leftovers = \"error\"\n\n[fmt]\nsemi = false\n\n[lint.javascript.rules]\nno-debugger = \"error\"\n",
-    );
+    write(root, ".gitignore", "dist/\n");
+    write(root, "rasp.toml", &format!("{found}{NAMED_TASKS}"));
+    write(root, "team.toml", &format!("{named}{NAMED_TASKS}"));
     write(root, "a.js", "debugger;\n");
     write(root, "b.md", "# teh\n");
-    for step in ["check", "lint", "fmt", "spell"] {
+    write(root, "data.json", "{ \"a\": 1 }\n");
+    write(
+        root,
+        "shape.json",
+        "{ \"type\": \"object\", \"required\": [\"b\"] }\n",
+    );
+    write(root, ".env", "HOST=a\n");
+    write(root, "dist/index.html", "<img src=\"a.png\">\n");
+    dir
+}
+
+#[test]
+fn builtin_steps_refuse_what_the_named_config_refuses() {
+    let dir = project_with(ALLOWS, REFUSES);
+    let root = dir.path();
+    for step in NAMED_STEPS {
         let out = rasp(root, &["run", step]);
         assert_eq!(out.status.code(), Some(0), "{step}: {}", text(&out.stdout));
         for _ in 0..2 {
             let out = rasp(root, &["run", step, "--config", "team.toml"]);
             let said = text(&out.stdout);
             assert_eq!(out.status.code(), Some(1), "{step}: {said}");
-            assert!(
-                said.contains("a.js") || said.contains("b.md"),
-                "{step}: {said}"
-            );
+            assert!(said.contains(&format!("✗ {step} failed")), "{said}");
         }
     }
+    drop(ok(root, &["ci", "--no-fail-fast"]));
+    for _ in 0..2 {
+        let args = ["ci", "--no-fail-fast", "--config", "team.toml"];
+        let out = rasp(root, &args);
+        let said = text(&out.stdout);
+        assert_eq!(out.status.code(), Some(1), "{said}");
+        assert!(said.contains("0 passed (0 cached), 8 failed"), "{said}");
+    }
+}
+
+#[test]
+fn builtin_steps_pass_and_are_cached_by_the_named_config() {
+    let dir = project_with(REFUSES, ALLOWS);
+    let root = dir.path();
+    for step in NAMED_STEPS {
+        let args = ["run", step, "--config", "team.toml"];
+        let first = ok(root, &args);
+        assert!(first.contains("1 passed (0 cached)"), "{step}: {first}");
+        let second = ok(root, &args);
+        assert!(second.contains("1 passed (1 cached)"), "{step}: {second}");
+        let out = rasp(root, &["run", step]);
+        assert_eq!(out.status.code(), Some(1), "{step}: {}", text(&out.stdout));
+    }
+    let args = ["ci", "--config", "team.toml"];
+    assert!(ok(root, &args).contains("8 passed (8 cached)"));
+    write(root, "team.toml", &format!("{REFUSES}{NAMED_TASKS}"));
+    let out = rasp(root, &["ci", "--no-fail-fast", "--config", "team.toml"]);
+    let said = text(&out.stdout);
+    assert!(said.contains("0 passed (0 cached), 8 failed"), "{said}");
 }
 
 #[test]
