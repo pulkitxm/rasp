@@ -283,6 +283,9 @@ WORDS = {
 }
 UNMARKED = "none"
 TEMPLATE_MARKS = ("{{{{!-- {} --}}}}", "<!-- {} -->", " {} ")
+TEMPLATE_WORDS = """{{a}} {{{a}}} {{&a}} {{#if}} {{else}} {{^}} {{/if}} {{~ ~}} } {{ ~ ^ # & . .. ./ ../ /b
+    .b @a @a/b @a.b [a] .[b] [a]=b a=b as |a| | (a) ( ) this true null undefined 1 -1 1.0 "b" 'c' = !
+    \\ <b> </b> < > / :a ...a <!--a--> &amp;""".split()
 LONGEST_SAMPLE = 3000
 
 
@@ -293,6 +296,8 @@ def marks_of(kind):
 
 
 def words_of(kind):
+    if kind in ("hbs", "handlebars"):
+        return tuple(TEMPLATE_WORDS)
     return tuple(dict.fromkeys(word for part in LANGUAGES[kind] for word in WORDS[part]))
 
 
