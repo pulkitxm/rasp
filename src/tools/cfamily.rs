@@ -1036,11 +1036,19 @@ struct Consulted {
     reach: BTreeMap<String, Reach>,
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Limit {
+    #[default]
+    Kept,
+    Lifted,
+    LiftedOnceReached,
+}
+
 #[derive(Default)]
 struct Learned {
     crashed: BTreeSet<String>,
     unknown: BTreeSet<String>,
-    many_errors: bool,
+    limit: Limit,
     no_cuda: bool,
     ends_options: bool,
 }
@@ -1611,7 +1619,7 @@ impl Tidy<'_> {
                 .iter()
                 .map(|flag| format!("--removed-arg={flag}")),
         );
-        if learned.many_errors {
+        if learned.limit != Limit::Kept {
             args.push("--extra-arg=-ferror-limit=0".to_owned());
         }
         if request.headers {
@@ -1763,14 +1771,15 @@ impl Tidy<'_> {
                 continue;
             }
             let mut run = self.read(request, &output, &folders, &learned);
-            let is_cut_off = run.ending == Ending::CutOff && !is_header(request.rel)
-                || run
-                    .failure
-                    .as_deref()
-                    .is_some_and(|reason| reason.contains(TOO_MANY_ERRORS));
-            if !learned.many_errors && is_cut_off {
-                learned.many_errors = true;
-                continue;
+            if learned.limit == Limit::Kept {
+                learned.limit = match run.failure.as_deref() {
+                    None if run.ending == Ending::CutOff => Limit::LiftedOnceReached,
+                    Some(reason) if reason.contains(TOO_MANY_ERRORS) => Limit::Lifted,
+                    _ => Limit::Kept,
+                };
+                if learned.limit != Limit::Kept {
+                    continue;
+                }
             }
             run.refused = [&stdout, &stderr]
                 .into_iter()
@@ -1876,7 +1885,8 @@ impl Tidy<'_> {
             partial: failure.is_some() && !found.is_empty(),
             settled: false,
             refused: false,
-            ending: if stdout.contains(TOO_MANY_ERRORS) {
+            ending: if learned.limit == Limit::LiftedOnceReached || stdout.contains(TOO_MANY_ERRORS)
+            {
                 Ending::CutOff
             } else {
                 Ending::Reached
