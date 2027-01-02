@@ -175,6 +175,6 @@ impl Rule for UseFilenamingConvention {
     }
 
     fn should_run(&self, ctx: &ContextHost) -> bool {
-        BiomeRule::reads(ctx)
+        BiomeRule::reads(ctx) && ctx.is_first_sub_host()
     }
 }

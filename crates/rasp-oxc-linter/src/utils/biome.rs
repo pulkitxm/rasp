@@ -9,15 +9,16 @@ use oxc_ast::{
 use oxc_diagnostics::OxcDiagnostic;
 use oxc_span::{GetSpan, Span};
 use rasp_biome_rules::{
-    Answer, Change, JsFileSource, NotParsed, Problem, check_options, problems, source_in_page,
-    source_of,
+    Answer, Change, JsFileSource, NotParsed, Part, Problem, check_options, problems,
+    source_in_component, source_in_page, source_of,
 };
 use serde::de::Error;
 use serde_json::{Map, Value};
 
 use crate::{
     context::{ContextHost, LintContext},
-    loader::HTML_EXTENSIONS,
+    frameworks::FrameworkOptions,
+    loader::is_partial,
 };
 
 static ON_REFUSED_BY_BIOME: OnceLock<fn(&Path, usize, &str)> = OnceLock::new();
@@ -60,8 +61,11 @@ impl BiomeRule {
     }
 
     pub fn reads(ctx: &ContextHost) -> bool {
-        ctx.file_extension().and_then(std::ffi::OsStr::to_str).is_some_and(|extension| {
-            SCRIPTS.contains(&extension) || HTML_EXTENSIONS.contains(&extension)
+        ctx.file_extension().is_none_or(|extension| {
+            extension.to_str().is_some_and(|extension| {
+                is_partial(extension)
+                    || SCRIPTS.iter().any(|known| known.eq_ignore_ascii_case(extension))
+            })
         })
     }
 
@@ -161,13 +165,30 @@ fn source_of_any(path: &Utf8Path) -> Option<JsFileSource> {
     source_of(path).or_else(|| source_of(Utf8Path::new(&path.as_str().cow_to_ascii_lowercase())))
 }
 
+fn source_of_part(extension: &str, ctx: &LintContext) -> JsFileSource {
+    let is = |known: &str| extension.eq_ignore_ascii_case(known);
+    let kind = *ctx.source_type();
+    let part = if is("vue") {
+        Part::Vue { setup: ctx.frameworks_options() == FrameworkOptions::VueSetup }
+    } else if is("svelte") {
+        Part::Svelte
+    } else if is("astro") && ctx.is_behind("---") {
+        Part::Frontmatter
+    } else if is("astro") {
+        Part::Script
+    } else {
+        return source_in_page(kind.is_module());
+    };
+    source_in_component(part, kind.is_typescript(), kind.is_jsx())
+}
+
 pub fn biome_source<'c>(ctx: &'c LintContext) -> Option<(&'c Utf8Path, JsFileSource)> {
     let path = Utf8Path::from_path(ctx.file_path())?;
-    let is_page = path.extension().is_some_and(|extension| {
-        HTML_EXTENSIONS.iter().any(|known| known.eq_ignore_ascii_case(extension))
-    });
-    let source =
-        if is_page { source_in_page(ctx.source_type().is_module()) } else { source_of_any(path)? };
+    let source = match path.extension() {
+        None => source_of(Utf8Path::new("a.js"))?,
+        Some(extension) if is_partial(extension) => source_of_part(extension, ctx),
+        Some(_) => source_of_any(path)?,
+    };
     if let Some(refused) = ctx.not_for_biome(|| read_again_too_often(ctx)) {
         tell_refused_by_biome(refused, ctx);
         return None;

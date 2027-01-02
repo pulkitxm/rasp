@@ -1,7 +1,7 @@
 use biome_rowan::TokenText;
 
-/// Stands in for Biome's service of the same name. Only whole script files are analyzed here,
-/// so no other language of the same document can use a name.
+/// Stands in for Biome's service of the same name. Each script of a component is analyzed by
+/// itself here, so the names that its markup uses are not known.
 pub struct EmbeddedService;
 
 impl EmbeddedService {

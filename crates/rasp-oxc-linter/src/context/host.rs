@@ -58,7 +58,7 @@ pub struct ContextSubHost<'a> {
     /// The source text offset of the sub host
     pub(super) source_text_offset: u32,
     pub(super) not_for_biome: OnceCell<Option<NotParsed>>,
-    file_text: &'a str,
+    pub(super) file_text: &'a str,
 }
 
 impl<'a> ContextSubHost<'a> {

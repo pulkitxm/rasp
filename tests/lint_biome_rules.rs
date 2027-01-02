@@ -922,3 +922,96 @@ fn a_choice_that_the_parser_of_biome_reads_again_and_again_is_named() {
     assert_eq!(found.len(), 1, "{report}");
     assert_eq!(found[0]["path"], "a.js", "{report}");
 }
+
+#[test]
+fn components_and_scripts_without_an_extension_are_read_by_the_rules_of_biome() {
+    let repo = Repo::new("useWhile", "");
+    let loop_in = "for (; x; ) {}\n";
+    let wanted = "while (x) {}\n";
+    for (file, before, after, line) in [
+        (
+            "a.vue",
+            "<template>\n  <p>a</p>\n</template>\n<script>\n",
+            "</script>\n",
+            5,
+        ),
+        (
+            "b.vue",
+            "<script setup lang=\"ts\">\nlet x: number;\n",
+            "</script>\n",
+            3,
+        ),
+        (
+            "c.vue",
+            "<script lang=\"tsx\">\nlet x = <b />;\n",
+            "</script>\n",
+            3,
+        ),
+        (
+            "d.svelte",
+            "<p>a</p>\n<script lang=\"ts\">\nlet x: number;\n",
+            "</script>\n",
+            4,
+        ),
+        ("e.svelte", "<script>\n$: y = 1;\n", "</script>\n", 3),
+        (
+            "f.astro",
+            "---\nlet x: number;\nif (y) return y;\n",
+            "---\n<p>a</p>\n",
+            4,
+        ),
+        (
+            "g.astro",
+            "---\n---\n<script>\nlet x: number;\n",
+            "</script>\n",
+            5,
+        ),
+        ("H.VUE", "<script>\n", "</script>\n", 2),
+        ("I.JS", "let x;\n", "", 2),
+        ("bin/tool", "#!/usr/bin/env node\nif (y) return;\n", "", 3),
+    ] {
+        repo.write(file, &format!("{before}{loop_in}{after}"));
+        let report: Value =
+            serde_json::from_slice(&repo.lint(&["--format", "json", file]).stdout).unwrap();
+        let found: Vec<_> = report["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|one| one.to_string().contains("use-while"))
+            .map(|one| one["line"].as_u64().unwrap())
+            .collect();
+        assert_eq!(found, [line], "{file}: {report}");
+        drop(repo.lint(&["--fix", file]));
+        assert_eq!(repo.read(file), format!("{before}{wanted}{after}"));
+    }
+}
+
+#[test]
+fn the_name_of_a_component_is_told_once_and_not_for_each_of_its_scripts() {
+    let repo = Repo::new("useFilenamingConvention", "");
+    let scripts = "<script>\na;\n</script>\n<script setup>\nb;\n</script>\n";
+    repo.write("A_bC.vue", scripts);
+    repo.write("a-bc.vue", scripts);
+    let found = repo.found();
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found["A_bC.vue"].len(), 1, "{found:?}");
+}
+
+#[test]
+fn a_component_that_biome_cannot_read_is_named() {
+    let repo = Repo::new("useWhile", "");
+    let nested = "a ? (b) : c => ".repeat(23);
+    repo.write(
+        "a.vue",
+        &format!("<script>\nb();\nx = {nested}1;\n</script>\n"),
+    );
+    let output = repo.lint(&["--strict"]);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let said = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        said.contains(
+            "skipped a.vue: is not checked by the biome/ rules: Biome cannot read line 3"
+        ),
+        "{said}"
+    );
+}
