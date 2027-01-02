@@ -306,16 +306,69 @@ fn is_a_statement_of_its_own(root: &AnyJsRoot, signal: &dyn AnalyzerSignal<JsLan
     })
 }
 
-fn still_parses(after: &JsSyntaxNode, start: usize, source: JsFileSource) -> bool {
-    let Ok(start) = u32::try_from(start).map(TextSize::from) else {
+fn with_changes(text: &str, changes: &[&Change]) -> String {
+    let mut after = String::with_capacity(text.len());
+    let mut done = 0;
+    for change in changes {
+        after.extend(text.get(done..change.start));
+        after.push_str(&change.text);
+        done = change.end;
+    }
+    after.extend(text.get(done..));
+    after
+}
+
+fn still_parses(text: &str, root: &JsSyntaxNode, change: &Change, source: JsFileSource) -> bool {
+    let Ok(start) = u32::try_from(change.start).map(TextSize::from) else {
         return false;
     };
-    let around = after
+    let around = root
         .children()
         .flat_map(|list| list.children())
-        .find(|item| item.text_range_with_trivia().contains_inclusive(start));
-    let text = around.as_ref().unwrap_or(after).to_string();
-    !read_as(&text, source).has_errors()
+        .map(|item| item.text_range_with_trivia())
+        .find(|range| range.contains_inclusive(start))
+        .filter(|range| usize::from(range.end()) >= change.end);
+    let (from, to) = around.map_or((0, text.len()), |range| {
+        (range.start().into(), range.end().into())
+    });
+    let moved = Change {
+        start: change.start - from,
+        end: change.end - from,
+        ..change.clone()
+    };
+    text.get(from..to)
+        .is_some_and(|text| !read_as(&with_changes(text, &[&moved]), source).has_errors())
+}
+
+fn drop_unreadable_fixes(
+    text: &str,
+    root: &JsSyntaxNode,
+    source: JsFileSource,
+    found: &mut [Problem],
+) {
+    let mut left: Vec<&mut Problem> = found.iter_mut().filter(|one| one.fix.is_some()).collect();
+    left.sort_by_key(|one| one.fix.as_ref().map(|fix| (fix.start, fix.end)));
+    while !left.is_empty() {
+        let mut end = None;
+        let (apart, overlapping): (Vec<_>, Vec<_>) = left.into_iter().partition(|one| {
+            let fix = one.fix.as_ref();
+            let is_apart = fix.is_some_and(|fix| end.is_none_or(|end| fix.start > end));
+            if is_apart {
+                end = fix.map(|fix| fix.end);
+            }
+            is_apart
+        });
+        let changes: Vec<&Change> = apart.iter().filter_map(|one| one.fix.as_ref()).collect();
+        if read_as(&with_changes(text, &changes), source).has_errors() {
+            for one in apart {
+                one.fix = one
+                    .fix
+                    .take()
+                    .filter(|fix| still_parses(text, root, fix, source));
+            }
+        }
+        left = overlapping;
+    }
 }
 
 pub fn organizer_options(options: &Value) -> Result<OrganizeImportsOptions, String> {
@@ -383,11 +436,11 @@ pub fn problems(
                 let is_safe = KEEPS_BEHAVIOUR.contains(&rule.rule_name())
                     && !is_a_statement_of_its_own(&root, signal);
                 let after = action.mutation.commit();
-                let change = changed(text, &after.to_string(), is_safe)?;
-                still_parses(&after, change.start, source).then_some(change)
+                changed(text, &after.to_string(), is_safe)
             });
         found.extend(problem(signal, fix));
     });
+    drop_unreadable_fixes(text, root.syntax(), source, &mut found);
     Ok(found)
 }
 

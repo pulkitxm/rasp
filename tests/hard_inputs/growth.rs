@@ -372,3 +372,27 @@ fn the_packages_of_uv_are_read_in_proportion_to_their_number() {
         "{STEP} times the packages may take {STEP} times the instructions, not more: {small}, {first} more, then {second} more"
     );
 }
+
+#[test]
+#[ignore = "needs valgrind and an optimised rasp in RASP_LINEAR_TIME"]
+fn the_fix_of_a_copied_rule_does_not_read_the_whole_statement_again() {
+    const FINDINGS: usize = 600;
+    const MOST_FOR_A_FINDING: u64 = 6_000_000;
+    let rasp = optimised_binary();
+    let config = "[lint.javascript]\nplugins = []\n\n[lint.javascript.rules]\n\"biome/use-array-literals\" = \"error\"\n";
+    let row: fn(usize) -> String = |index| format!("  new Array({index}, 1),\n");
+    let rows = (0..FINDINGS).map(row).collect::<String>();
+    let files = [
+        ("rasp.toml".to_owned(), config.to_owned()),
+        (
+            "a.js".to_owned(),
+            format!("export const table = [\n{rows}];\n"),
+        ),
+    ];
+    let count = instructions(&rasp, &files, &["lint"]);
+    println!("{count} instructions for {FINDINGS} findings");
+    assert!(
+        count <= MOST_FOR_A_FINDING * FINDINGS as u64,
+        "{FINDINGS} findings in one statement took {count} instructions"
+    );
+}
