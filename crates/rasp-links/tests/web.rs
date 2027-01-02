@@ -855,3 +855,25 @@ fn anchors_are_found_in_pages_of_every_charset() {
         ["fine", gone, "fine", gone]
     );
 }
+
+#[test]
+fn an_accepted_timeout_does_not_prove_that_https_works() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let link = format!("http://{}/a", listener.local_addr().unwrap());
+    _ = std::thread::spawn(move || {
+        for mut stream in listener.incoming().map_while(Result::ok) {
+            _ = std::thread::spawn(move || {
+                let mut first = [0];
+                _ = stream.read(&mut first);
+                if first == [0x16] {
+                    std::thread::sleep(Duration::from_secs(4));
+                } else {
+                    _ = stream.write_all(page("200 OK", "", "").as_bytes());
+                    _ = stream.read(&mut [0; 999]);
+                }
+            });
+        }
+    });
+    let settings = "require_https = true\naccept_timeouts = true\nmax_retries = 0\ntimeout = 1\n";
+    assert_eq!(outcome(settings, link), "fine");
+}
