@@ -1544,12 +1544,11 @@ fn scores_and_problems_are_those_of_the_official_lighthouse() {
         &base,
     ];
     let (output, report) = audit(dir.path(), &args);
-    assert_eq!(
-        report["failed"],
-        serde_json::json!([]),
-        "{}",
-        text(&output.stderr)
-    );
+    let failed = report["failed"].as_array().unwrap();
+    let targets: Vec<_> = failed.iter().map(|page| &page["target"]).collect();
+    assert_eq!(targets, ["/blank/"], "{}", text(&output.stderr));
+    let reason = failed[0]["message"].as_str().unwrap();
+    assert!(reason.contains("no performance score"), "{reason}");
     let label = report["lighthouse"].as_str().unwrap();
     let version = label.split(' ').nth(1).unwrap();
     for page in ["/good/", "/poor/", "/blank/"] {

@@ -5,8 +5,8 @@ use super::config::{CATEGORIES, Scope};
 use super::lighthouse::Measurement;
 use super::problem::Source;
 use super::report::{
-    Caps, cells, finding_line, left_out, measured_again, more_failures, more_findings, origin_line,
-    score_class, static_line, summary_line,
+    Caps, MINOR, cells, finding_line, left_out, measured_again, more_failures, more_findings,
+    origin_line, score_class, static_line, summary_line,
 };
 use super::static_audit::rule_description;
 use super::summary::{Cause, Report, Shared, alike, alike_static};
@@ -191,6 +191,18 @@ fn problems(body: &mut String, report: &Report) {
     body.push_str("</section>");
 }
 
+fn minor(body: &mut String, report: &Report) {
+    if report.minor.is_empty() {
+        return;
+    }
+    _ = write!(body, "<section><h2>{MINOR}</h2>");
+    let pages = report.pages();
+    for item in report.minor.iter().take(CAPS.problems) {
+        problem(body, item, pages);
+    }
+    body.push_str("</section>");
+}
+
 fn lines(body: &mut String, title: &str, lines: &[(&str, String)]) {
     if lines.is_empty() {
         return;
@@ -254,7 +266,7 @@ fn findings(body: &mut String, report: &Report) {
         .chain(&left_out(report))
         .map(|note| ("note", escaped(note)))
         .collect();
-    lines(body, "Left out", &notes);
+    lines(body, "Notes", &notes);
 }
 
 pub(crate) fn html(report: &Report) -> String {
@@ -277,6 +289,7 @@ pub(crate) fn html(report: &Report) -> String {
     }
     scores(&mut body, report);
     problems(&mut body, report);
+    minor(&mut body, report);
     findings(&mut body, report);
     format!(
         "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>rasp audit web</title><style>{STYLE}</style></head><body><main>{body}</main></body></html>\n"

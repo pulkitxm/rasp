@@ -16,6 +16,7 @@ import { pathToFileURL } from "node:url";
 const [home, chromePath, scratch, holder] = process.argv.slice(1);
 let chrome;
 let stopping = false;
+let isGivenUp = false;
 const CLEANUP_MS = 10000;
 const LISTING_MS = 2000;
 const GONE_FOR = 5;
@@ -86,6 +87,9 @@ const stop = async () => {
 
 for (const signal of ["SIGINT", "SIGBREAK"]) process.on(signal, () => {});
 process.on("SIGTERM", stop);
+process.on("unhandledRejection", (error) => {
+  if (!isGivenUp) throw error;
+});
 process.on("exit", () => {
   endChrome();
   clear();
@@ -127,6 +131,20 @@ const UNUSED = [
 ];
 const STARTUP_MS = 30000;
 const WARM_UP_MS = 10000;
+const PROBE_MS = 10000;
+const ANSWER_MS = 3000;
+const SILENT_MS = 60000;
+const CLOSE_MS = 3000;
+const MOST_LOADS = 20;
+const LONGEST_TIMER_MS = 2 ** 31 - 1;
+const UNREACHED = [
+  "NO_FCP",
+  "FAILED_DOCUMENT_REQUEST",
+  "CHROME_INTERSTITIAL_ERROR",
+  "INSECURE_DOCUMENT_REQUEST",
+  "DNS_FAILURE",
+  "NO_DOCUMENT_REQUEST",
+];
 const AT_ONCE = {
   pauseAfterFcpMs: 0,
   pauseAfterLoadMs: 0,
@@ -304,10 +322,52 @@ const sendHeadersOnlyTo = async (browser, origins, headers) => {
   return session;
 };
 
-const audit = async (browser, { url, desktop, headers, origins }) => {
+const why = async (context, url) => {
+  const probe = await context.newPage();
+  const session = await probe.createCDPSession();
+  const found = {};
+  session.on("Network.responseReceived", ({ response }) => {
+    found.type ??= response.mimeType;
+    found.status ??= response.status;
+  });
+  await session.send("Network.enable");
+  const silent = pause(PROBE_MS).then(() => ({ silent: PROBE_MS / 1000 }));
+  const answer = session
+    .send("Page.navigate", { url })
+    .then(({ errorText, isDownload }) => ({
+      error: errorText,
+      download: isDownload,
+    }));
+  return Object.assign(found, await Promise.race([answer, silent]));
+};
+
+const stuck = async (session, limit, loaded) => {
+  const answers = session
+    .send("Runtime.evaluate", { expression: "document.readyState" })
+    .then(({ result }) => result?.value);
+  const state = await Promise.race([answers, pause(ANSWER_MS)]);
+  const after = `it timed out after ${limit}s`;
+  if (!loaded) {
+    return { unfinished: `${after}, because the server did not answer` };
+  }
+  if (!state) {
+    return {
+      unfinished: `${after}, because a script kept the page busy`,
+    };
+  }
+  const reason =
+    state === "complete"
+      ? "was loaded but did not come to rest"
+      : "was still loading";
+  return { unfinished: `${after}, and the page ${reason}` };
+};
+
+const audit = async (browser, { url, desktop, headers, origins, within }) => {
   const context = await browser.createBrowserContext();
   fetchWithHeaders(origins, headers);
   const guard = headers && (await sendHeadersOnlyTo(browser, origins, headers));
+  let limit;
+  let patience;
   try {
     const page = await context.newPage();
     let last = "";
@@ -318,25 +378,68 @@ const audit = async (browser, { url, desktop, headers, origins }) => {
     });
     let loaded;
     let measured = false;
+    let loads = 0;
+    const started = Date.now();
     const documents = await page.createCDPSession();
+    const restless = new Promise((resolve) => {
+      documents.on("Page.frameNavigated", ({ frame }) => {
+        if (frame.parentId || !/^https?:/.test(frame.url)) return;
+        if (++loads <= MOST_LOADS) return;
+        const seconds = Math.ceil((Date.now() - started) / 1000);
+        resolve({
+          unfinished: `the page does not stay, it loaded ${MOST_LOADS} times in ${seconds} seconds and then ${frame.url}`,
+          final: true,
+        });
+      });
+    });
     documents.on("Page.frameNavigated", ({ frame }) => {
       if (frame.parentId) return;
       measured ||= loaded !== undefined && frame.url.startsWith("chrome://");
       if (!measured && /^https?:/.test(frame.url)) loaded = frame.url;
     });
     await documents.send("Page.enable");
-    const { lhr } = await lighthouse.default(
+    const measuring = lighthouse.default(
       url,
       SETTINGS,
       desktop ? lighthouse.desktopConfig : undefined,
       page,
     );
+    measuring.catch(() => {});
+    const late = new Promise((resolve, reject) => {
+      limit = setTimeout(
+        () => stuck(documents, within, loaded).then(resolve, reject),
+        Math.min(within * 1000, LONGEST_TIMER_MS),
+      );
+    });
+    const silent = new Promise((resolve) => {
+      patience = setTimeout(() => {
+        if (loaded) return;
+        resolve({
+          unfinished: `the server did not answer within ${SILENT_MS / 1000} seconds`,
+        });
+      }, SILENT_MS);
+    });
+    const { lhr, ...left } = await Promise.race([
+      measuring,
+      restless,
+      late,
+      silent,
+    ]);
+    if (!lhr) {
+      isGivenUp = true;
+      return left;
+    }
+    if (UNREACHED.includes(lhr.runtimeError?.code)) {
+      lhr.unreached = await why(context, url).catch(() => undefined);
+    }
     if (last) lhr.finalDisplayedUrl = last;
     if (loaded) lhr.loadedUrl = loaded;
     for (const name of UNUSED) delete lhr[name];
     return { report: lhr };
   } finally {
-    await context.close().catch(() => {});
+    clearTimeout(limit);
+    clearTimeout(patience);
+    await Promise.race([context.close().catch(() => {}), pause(CLOSE_MS)]);
     await guard?.detach().catch(() => {});
   }
 };

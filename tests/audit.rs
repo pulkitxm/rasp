@@ -249,7 +249,7 @@ fn real_lighthouse_on_a_served_directory() {
         );
     }
     assert!(
-        report["lighthouse"].as_str().unwrap().contains("13.9.0"),
+        report["lighthouse"].as_str().unwrap().contains("13.9.1"),
         "{report}"
     );
 }

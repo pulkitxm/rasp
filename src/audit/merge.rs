@@ -87,7 +87,7 @@ pub(crate) fn merge(mut shards: Vec<Report>) -> Result<Report> {
     check(&shards)?;
     shards.sort_by_key(|report| report.shard);
     let mut merged = Report::default();
-    let mut problems = Vec::new();
+    let (mut problems, mut minor) = (Vec::new(), Vec::new());
     for shard in shards {
         merged.lighthouse = merged.lighthouse.take().or(shard.lighthouse);
         merged.chrome = merged.chrome.take().or(shard.chrome);
@@ -95,7 +95,11 @@ pub(crate) fn merge(mut shards: Vec<Report>) -> Result<Report> {
         merged.runs = shard.runs;
         merged.sites = shard.sites;
         merged.sitemaps = shard.sitemaps;
-        merged.notes = shard.notes;
+        for note in shard.notes {
+            if !merged.notes.contains(&note) {
+                merged.notes.push(note);
+            }
+        }
         merged.left_out = shard.left_out;
         merged.reused += shard.reused;
         merged.static_pages += shard.static_pages;
@@ -104,8 +108,10 @@ pub(crate) fn merge(mut shards: Vec<Report>) -> Result<Report> {
         merged.findings.extend(shard.findings);
         merged.static_findings.extend(shard.static_findings);
         problems.push(shard.problems);
+        minor.push(shard.minor);
     }
     merged.problems = join(problems);
+    merged.minor = join(minor);
     Ok(merged)
 }
 
@@ -146,6 +152,11 @@ mod tests {
                 }],
                 ..Shared::default()
             }],
+            minor: vec![Shared {
+                audit: "unsized-images".to_owned(),
+                pages: vec![page.to_owned()],
+                ..Shared::default()
+            }],
             ..Report::default()
         }
     }
@@ -156,12 +167,24 @@ mod tests {
         assert_eq!(merged.results.len(), 2);
         assert_eq!(merged.shard, None);
         assert_eq!(merged.problems.len(), 1, "one line per problem");
+        assert_eq!(merged.minor.len(), 1, "one line per failing audit");
+        assert_eq!(merged.minor[0].pages, ["/a", "/b"]);
         let problem = &merged.problems[0];
         assert_eq!(problem.pages, ["/a", "/b"]);
         assert_eq!(problem.points["accessibility"], 15.0, "mean");
         assert_eq!(problem.causes.len(), 1);
         assert_eq!(problem.causes[0].pages, 2);
         assert_eq!(problem.causes[0].examples, ["/a", "/b"]);
+    }
+
+    #[test]
+    fn notes_of_every_shard_stay() {
+        let with = |index: usize, notes: &[&str]| Report {
+            notes: notes.iter().map(|&note| note.to_owned()).collect(),
+            ..shard(index, 2, "/a")
+        };
+        let merged = merge(vec![with(1, &["all", "first"]), with(2, &["all"])]).unwrap();
+        assert_eq!(merged.notes, ["all", "first"]);
     }
 
     #[test]

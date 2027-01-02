@@ -23,6 +23,7 @@ pub(crate) type Files = BTreeMap<PathBuf, String>;
 type Order = (usize, PathBuf, usize, usize);
 type Element = (usize, usize);
 
+pub(crate) const NEEDS_UNSAFE: &str = "this fix needs --unsafe";
 const NOT_FOUND: &str = "rasp did not find its source";
 const EXPORTED: &str = "Next.js writes it from the `metadata` or `viewport` export of a layout or a page, so it belongs there";
 
@@ -1013,9 +1014,9 @@ impl<'a> Planner<'a> {
 
 pub(crate) fn needs_unsafe(why: &str) -> String {
     if why.is_empty() {
-        "this fix needs --unsafe".to_owned()
+        NEEDS_UNSAFE.to_owned()
     } else {
-        format!("this fix needs --unsafe, because {why}")
+        format!("{NEEDS_UNSAFE}, because {why}")
     }
 }
 

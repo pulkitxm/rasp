@@ -8,6 +8,7 @@ use anyhow::{Context as _, Result, anyhow, bail};
 use serde_json::Value;
 
 use super::environment;
+use super::lighthouse::Refused;
 use super::runtime::{Engine, Runtime};
 use crate::child::Companion;
 
@@ -15,6 +16,7 @@ pub(crate) const SCRIPT: &str = include_str!("worker.mjs");
 const RESULTS_PER_CHROME: usize = 200;
 const LAST_WORDS: usize = 16 * 1024;
 const WARM_UP: Duration = Duration::from_mins(1);
+const TO_SAY_WHY: Duration = Duration::from_secs(10);
 
 pub(crate) struct Worker {
     process: Companion,
@@ -22,6 +24,7 @@ pub(crate) struct Worker {
     last_words: Option<JoinHandle<Vec<u8>>>,
     results: usize,
     is_cold: bool,
+    says_why: bool,
 }
 
 fn listen(stdout: ChildStdout) -> std::io::Result<Receiver<Vec<u8>>> {
@@ -109,6 +112,7 @@ impl Worker {
             last_words: Some(last_words),
             results: 0,
             is_cold: matches!(runtime.engine, Engine::Managed { .. }),
+            says_why: matches!(runtime.engine, Engine::Managed { .. }),
         })
     }
 
@@ -128,18 +132,26 @@ impl Worker {
 
     pub(crate) fn ask(&mut self, request: &Value, limit: Duration) -> Result<Value> {
         if self.is_cold {
-            drop(self.exchange(&serde_json::json!({ "warmUp": true }), WARM_UP)?);
+            drop(self.exchange(
+                &serde_json::json!({ "warmUp": true }),
+                WARM_UP,
+                Duration::ZERO,
+            )?);
             self.is_cold = false;
         }
-        let report = self.exchange(request, limit);
+        let more = if self.says_why {
+            TO_SAY_WHY
+        } else {
+            Duration::ZERO
+        };
         self.results += 1;
-        report
+        self.exchange(request, limit, more)
     }
 
-    fn exchange(&mut self, request: &Value, limit: Duration) -> Result<Value> {
+    fn exchange(&mut self, request: &Value, limit: Duration, more: Duration) -> Result<Value> {
         let sent = self.process.ask(format!("{request}\n").as_bytes());
         let reply = match sent {
-            Ok(()) => self.replies.recv_timeout(limit),
+            Ok(()) => self.replies.recv_timeout(limit.saturating_add(more)),
             Err(_) => Err(RecvTimeoutError::Disconnected),
         };
         let line = match reply {
@@ -157,6 +169,14 @@ impl Worker {
             serde_json::from_slice(&line).context("Lighthouse printed no JSON report")?;
         if let Some(error) = reply.get("error").and_then(Value::as_str) {
             bail!("Lighthouse failed: {error}");
+        }
+        if let Some(reason) = reply.get("unfinished").and_then(Value::as_str) {
+            let text = format!("Lighthouse did not finish: {reason}");
+            if reply.get("final").and_then(Value::as_bool) != Some(true) {
+                bail!(text);
+            }
+            self.results = RESULTS_PER_CHROME;
+            return Err(Refused(text).into());
         }
         reply
             .get_mut("report")

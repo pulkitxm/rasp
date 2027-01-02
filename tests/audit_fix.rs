@@ -2535,15 +2535,28 @@ echo x >> "$here/log"
 speed=0.80
 grep -q defer "$page" && speed=$(cat "$here/speed")
 [ -f "$here/noise" ] && [ "$(wc -l < "$here/log")" -eq 3 ] && speed=0.50
+best=1
+[ -f "$here/flicker" ] && [ "$(wc -l < "$here/log")" -eq 2 ] && best=0.77
+[ -f "$here/worse" ] && grep -q defer "$page" && best=0.77
+counts=
+measures=
+[ -f "$here/mute" ] && speed=null measures='{"id":"broken","weight":1}'
+[ -f "$here/hangs" ] && grep -q defer "$page" && { echo '{"error":"the page hangs"}'; continue; }
+[ -f "$here/blind" ] && grep -q defer "$page" && best=null counts='{"id":"broken","weight":1}'
+[ -f "$here/lost" ] && grep -q defer "$page" && {
+  best=0.77
+  [ "$(wc -l < "$here/log")" -gt 2 ] && best=null counts='{"id":"broken","weight":1}'
+}
 access=0.90
 grep -q 'aria-labelledby' "$page" && access=$(cat "$here/access")
 large=
 grep -qs 'minify: false' "$here/vite.config.js" && large='{"url":"'$url'a.js","wastedBytes":4000}'
 tr -d '\n' <<JSON
 {"report":{"lighthouseVersion":"13.9.0","requestedUrl":"$url","finalDisplayedUrl":"$url","runWarnings":[],
-"categories":{"performance":{"score":$speed,"auditRefs":[]},"accessibility":{"score":$access,"auditRefs":[]},
-"best-practices":{"score":1,"auditRefs":[]},"seo":{"score":1,"auditRefs":[]}},
+"categories":{"performance":{"score":$speed,"auditRefs":[$measures]},"accessibility":{"score":$access,"auditRefs":[]},
+"best-practices":{"score":$best,"auditRefs":[$counts]},"seo":{"score":1,"auditRefs":[]}},
 "audits":{"largest-contentful-paint":{"numericValue":1000},
+"broken":{"score":null,"scoreDisplayMode":"error","errorMessage":"it broke"},
 "network-requests":{"details":{"items":[{"url":"$url","statusCode":200,"resourceType":"Document","transferSize":2048},{"url":"https://cdn.example/a.woff2","statusCode":200,"resourceType":"Font","transferSize":10}]}},
 "unminified-javascript":{"score":0.5,"details":{"items":[$large]}},
 "network-dependency-tree-insight":{"score":0,"details":{"type":"list","items":[{"type":"list-section","value":{"type":"table","items":[{"origin":"https://cdn.example","wastedMs":300}]}}]}}}}}
@@ -2689,6 +2702,35 @@ done
         write(dir.path(), "noise", "");
         let output = run(&dir);
         assert_eq!(count(&output, "undone"), 0, "{}", said(&output));
+    }
+
+    #[test]
+    fn best_practices_that_change_by_themselves_do_not_undo_a_fix() {
+        for (kind, undone) in [("flicker", false), ("worse", true), ("lost", true)] {
+            let dir = setup("0.95", "1");
+            write(dir.path(), kind, "");
+            let output = run(&dir);
+            let told = said(&output);
+            assert!(told.contains("measuring again"), "{kind}: {told}");
+            assert_eq!(count(&output, "undone") > 0, undone, "{kind}: {told}");
+        }
+    }
+
+    #[test]
+    fn a_page_that_had_no_score_before_still_undoes_a_fix_that_breaks_it() {
+        for (kind, reason) in [
+            ("hangs", "the page hangs"),
+            ("blind", "best practices on / [mobile] is gone"),
+        ] {
+            let dir = setup("0.95", "1");
+            write(dir.path(), "mute", "");
+            write(dir.path(), kind, "");
+            let output = run(&dir);
+            let told = said(&output);
+            assert!(told.contains(reason), "{kind}: {told}");
+            let page = read(dir.path(), "site/index.html");
+            assert!(!page.contains("defer"), "{kind}: {page}\n{told}");
+        }
     }
 }
 

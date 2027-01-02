@@ -106,6 +106,9 @@ fn measure(
     let mut retried = Vec::new();
     while runs.len() < settings.runs {
         match lighthouse::run_once(worker, &settings.lighthouse, &job.url, job.form_factor) {
+            Ok(run) if retried.is_empty() && !run.unscored.is_empty() => {
+                retried.push(no_score(&run.unscored));
+            }
             Ok(run) => runs.push(run),
             Err(error)
                 if retried.is_empty()
@@ -122,7 +125,9 @@ fn measure(
     let mut served: BTreeSet<String> = BTreeSet::new();
     let mut elsewhere: BTreeSet<String> = BTreeSet::new();
     let moved = runs.iter().find_map(|run| run.moved.clone());
+    let mut unscored = BTreeMap::new();
     for run in &mut runs {
+        unscored.append(&mut run.unscored);
         add_new(&mut warnings, std::mem::take(&mut run.warnings));
         requested.append(&mut run.requested);
         served.append(&mut run.served);
@@ -130,6 +135,7 @@ fn measure(
     }
     let samples: Vec<Measurement> = runs.iter().map(|run| run.measurement.clone()).collect();
     let median = lighthouse::median(&samples);
+    unscored.retain(|category, _| !median.scores.contains_key(category));
     let middle = performance(&median);
     let typical = runs
         .into_iter()
@@ -178,12 +184,25 @@ fn measure(
             moved,
             warnings,
             problems: typical.problems,
+            minor: typical.minor,
+            unscored,
             hints: typical.hints,
             ..TargetResult::default()
         },
         samples,
     };
     Ok((record, retried))
+}
+
+fn no_score(unscored: &BTreeMap<String, String>) -> String {
+    unscored
+        .iter()
+        .map(|(category, why)| {
+            let name = super::budget::metric_label(category);
+            format!("Lighthouse gave no {name} score, because {why}")
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 fn add_new(known: &mut Vec<String>, more: impl IntoIterator<Item = String>) {
@@ -200,17 +219,19 @@ fn combined(first: Record, second: Record, because: Vec<String>) -> Record {
     let all = lighthouse::median(&samples);
     let mut median = first.result.median.clone();
     median.metrics = all.metrics;
-    median.scores.extend(
-        all.scores
-            .into_iter()
-            .filter(|(key, _)| key == "performance"),
-    );
+    for (key, score) in all.scores {
+        if key == "performance" || !median.scores.contains_key(&key) {
+            _ = median.scores.insert(key, score);
+        }
+    }
     let (mut one, two) = (first.result, second.result);
     let measured_again = MeasuredAgain {
         because,
         measurements: [one.median.clone(), two.median.clone()],
     };
     add_new(&mut one.warnings, two.warnings);
+    one.unscored
+        .retain(|category, _| !median.scores.contains_key(category));
     Record {
         saved: 0,
         touched: false,
@@ -303,7 +324,7 @@ fn save(job: &Job, store: Option<&Store>, record: &Record) {
         return;
     };
     let is_in_doubt = record.touched || record.is_in_doubt || !store.has_the_same_tools();
-    if is_in_doubt || record.elsewhere.is_none() {
+    if is_in_doubt || record.elsewhere.is_none() || !record.result.unscored.is_empty() {
         return store.forget(&job.key(store));
     }
     if let Err(error) = store.save(&job.key(store), record.clone()) {
@@ -449,7 +470,7 @@ pub(crate) fn scored_another_page(
         return None;
     }
     if to.starts_with("chrome-error:") {
-        return Some("it leaves for an address that Chrome could not open".to_owned());
+        return Some(lighthouse::LEFT_FOR_NOWHERE.to_owned());
     }
     let to = url::Url::parse(url)
         .ok()
@@ -535,6 +556,10 @@ pub(crate) fn run(jobs: &[Job], settings: &Settings<'_>) -> Result<Outcome> {
         if let Some(message) = moved_away(job, settings, &result) {
             outcome.failed.push(failure(job, message));
             continue;
+        }
+        if !result.unscored.is_empty() {
+            let message = no_score(&result.unscored);
+            outcome.failed.push(failure(job, message));
         }
         outcome.audits.extend(audits);
         outcome.results.push(TargetResult {
@@ -642,6 +667,40 @@ mod tests {
                 .map(|finding| finding.key)
                 .collect()
         })
+    }
+
+    #[test]
+    fn a_score_that_was_missing_comes_from_the_second_measurement() {
+        let record = |scores: &[(&str, f64)], broken: &[&str]| {
+            let scores = scores
+                .iter()
+                .map(|(key, score)| ((*key).to_owned(), *score));
+            let measured = Measurement {
+                scores: scores.collect(),
+                ..Measurement::default()
+            };
+            let broken = broken
+                .iter()
+                .map(|key| ((*key).to_owned(), "it broke".to_owned()));
+            Record {
+                samples: vec![measured.clone()],
+                result: TargetResult {
+                    median: measured,
+                    unscored: broken.collect(),
+                    ..TargetResult::default()
+                },
+                ..Record::default()
+            }
+        };
+        let first = record(&[("performance", 0.5), ("seo", 0.9)], &["best-practices"]);
+        let second = record(
+            &[("performance", 0.7), ("seo", 0.8), ("best-practices", 1.0)],
+            &[],
+        );
+        let both = combined(first, second, Vec::new()).result;
+        assert_eq!(both.median.scores.get("best-practices"), Some(&1.0));
+        assert_eq!(both.median.scores.get("seo"), Some(&0.9));
+        assert!(both.unscored.is_empty(), "{:?}", both.unscored);
     }
 
     #[test]

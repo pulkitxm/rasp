@@ -168,15 +168,25 @@ fn drops(before: &[TargetResult], after: &[TargetResult]) -> Vec<Drop> {
             continue;
         };
         for category in CATEGORIES {
-            let (Some(before), Some(after)) = (
-                was.median.scores.get(category),
-                now.median.scores.get(category),
-            ) else {
+            let Some(before) = was.median.scores.get(category) else {
                 continue;
             };
-            let noisy = category == "performance";
+            let Some(after) = now.median.scores.get(category) else {
+                found.push(Drop {
+                    target: now.target.clone(),
+                    said: format!("{} on {} is gone", metric_label(category), now.key()),
+                    noisy: false,
+                });
+                continue;
+            };
+            let noisy = matches!(category, "performance" | "best-practices");
+            let allowed = if category == "performance" {
+                NOISE
+            } else {
+                ROUNDING
+            };
             let points = ((before - after) * 1000.0).round() / 10.0;
-            if points > if noisy { NOISE } else { ROUNDING } {
+            if points > allowed {
                 found.push(Drop {
                     target: now.target.clone(),
                     said: format!(
@@ -726,11 +736,16 @@ impl<'a> Trial<'a> {
         }
         let key = |failure: &Failure| (failure.target.clone(), failure.form_factor);
         let failed: Vec<_> = self.first.failed.iter().map(key).collect();
-        if let Some(failure) = report
-            .failed
-            .iter()
-            .find(|failure| !failed.contains(&key(failure)))
-        {
+        let has_a_result = |report: &Report, failure: &Failure| {
+            let mut results = report.results.iter();
+            results.any(|result| {
+                result.target == failure.target && Some(result.form_factor) == failure.form_factor
+            })
+        };
+        if let Some(failure) = report.failed.iter().find(|failure| {
+            !failed.contains(&key(failure))
+                || has_a_result(self.first, failure) && !has_a_result(report, failure)
+        }) {
             return Ok(Some(format!(
                 "{} could not be audited: {}",
                 failure.page(),
@@ -746,7 +761,7 @@ impl<'a> Trial<'a> {
         }
         let targets: BTreeSet<String> = found.into_iter().map(|drop| drop.target).collect();
         progress(&format!(
-            "rasp audit: performance looks lower on {}, measuring again",
+            "rasp audit: a score looks lower on {}, measuring again",
             plural(targets.len(), "page")
         ));
         *report = (self.case.again)(Some((&targets, report)))?;

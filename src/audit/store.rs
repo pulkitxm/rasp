@@ -1,5 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -15,10 +17,11 @@ use super::runtime::{Engine, Runtime};
 use crate::cache::Later;
 use crate::output::hex;
 
-const FORMAT: u32 = 4;
+const FORMAT: u32 = 5;
 const RESUME_FOR: Duration = Duration::from_hours(6);
 const FILE_CLOCK_LAG: Duration = Duration::from_millis(20);
 const KEEP_FOR: Duration = Duration::from_hours(24 * 30);
+const VERSION_WITHIN: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Record {
@@ -78,10 +81,33 @@ fn engine_print(engine: &Engine) -> String {
     }
 }
 
+fn is_a_script(program: &Path) -> bool {
+    let mut start = [0_u8; 2];
+    std::fs::File::open(program)
+        .and_then(|mut file| file.read_exact(&mut start))
+        .is_ok_and(|()| start == *b"#!")
+}
+
+fn said_version(chrome: &Path, within: Duration) -> Option<String> {
+    let mut command = Command::new(chrome);
+    _ = command.arg("--version");
+    super::environment::clean(&mut command);
+    let said = crate::child::answer_within(&mut command, within).ok()??;
+    let text = String::from_utf8_lossy(&said).trim().to_owned();
+    (!text.is_empty()).then_some(text)
+}
+
+fn starts_another(chrome: &Path, real: &Path) -> bool {
+    cfg!(unix) && (is_a_script(real) || chrome.file_name() != real.file_name())
+}
+
 fn chrome_print(chrome: &Path) -> String {
     let real = chrome
         .canonicalize()
         .unwrap_or_else(|_| chrome.to_path_buf());
+    let version = starts_another(chrome, &real)
+        .then(|| said_version(chrome, VERSION_WITHIN))
+        .flatten();
     let beside = real.parent().map(|dir| dir.join("chrome"));
     [Some(real), beside]
         .into_iter()
@@ -96,6 +122,7 @@ fn chrome_print(chrome: &Path) -> String {
                 changed.as_secs()
             ))
         })
+        .chain(version)
         .collect::<Vec<_>>()
         .join(";")
 }
@@ -372,6 +399,69 @@ mod tests {
         };
         assert_ne!(key("one"), key("two"));
         assert_eq!(key("one"), key("one"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn another_browser_behind_the_same_script_starts_again() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let program = |name: &str, text: &str| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, format!("#!/bin/sh\n{text}\n")).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            path
+        };
+        std::fs::create_dir_all(dir.path().join("lib")).unwrap();
+        let mut runtime = runtime();
+        runtime.chrome = program("chromium", "exec \"$(dirname \"$0\")/lib/chromium\" \"$@\"");
+        let key = |version: &str| {
+            drop(program("lib/chromium", &format!("echo Chromium {version}")));
+            Store::open(dir.path(), &runtime, 1).key("/", "mobile")
+        };
+        assert_ne!(key("158.0.1"), key("159.0.1"));
+        assert_eq!(key("159.0.1"), key("159.0.1"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_browser_that_never_tells_its_version_is_ended_with_all_it_started() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("chromium");
+        let pid = dir.path().join("chromium.pid");
+        for (text, version) in [
+            ("sleep 600 & echo $! > \"$0.pid\"; wait", None),
+            (
+                "sleep 600 & echo $! > \"$0.pid\"; echo Chromium 1",
+                Some("Chromium 1"),
+            ),
+        ] {
+            std::fs::write(&path, format!("#!/bin/sh\n{text}\n")).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let asked = std::time::Instant::now();
+            let said = super::said_version(&path, Duration::from_secs(2));
+            assert_eq!(said.as_deref(), version);
+            assert!(asked.elapsed() < Duration::from_secs(60), "{text}");
+            let sleeper = std::fs::read_to_string(&pid).unwrap();
+            let is_alive = || {
+                let mut ask = std::process::Command::new("kill");
+                let asked = ask.args(["-0", sleeper.trim()]).output();
+                asked.is_ok_and(|output| output.status.success())
+            };
+            for _ in 0..500 {
+                if version.is_some() || !is_alive() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            assert_eq!(is_alive(), version.is_some(), "{text}");
+            drop(
+                std::process::Command::new("kill")
+                    .arg(sleeper.trim())
+                    .status(),
+            );
+        }
     }
 
     #[test]

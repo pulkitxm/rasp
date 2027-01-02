@@ -51,7 +51,7 @@ use self::runtime::Runtime;
 use self::serve::StaticServer;
 use self::static_audit::Chosen;
 use self::store::Store;
-use self::summary::{Failure, Report};
+use self::summary::{Failure, Report, Shared};
 use crate::diagnostic::Diagnostic;
 use crate::style::{Style, plural};
 
@@ -855,6 +855,7 @@ impl Pass<'_> {
             ));
         }
         report.results = outcome.results;
+        report.notes.extend(summary::warned(&report.results));
         report.failed.extend(outcome.failed);
         report.reused = outcome.reused;
         report.lighthouse = Some(runtime.lighthouse_label);
@@ -865,7 +866,8 @@ impl Pass<'_> {
     }
 
     fn explain(&self, report: &mut Report, found: &Found) {
-        report.problems = summary::shared(&report.results, &report.audits);
+        report.problems = summary::shared(&report.results, &report.audits, |r| &r.problems);
+        report.minor = summary::shared(&report.results, &report.audits, |r| &r.minor);
         let homes: BTreeMap<String, Home> = found
             .pages
             .iter()
@@ -880,7 +882,9 @@ impl Pass<'_> {
                 Some((page.label.clone(), home))
             })
             .collect();
-        locate::locate(&mut report.problems, &homes, self.root);
+        let problems = report.problems.iter_mut().chain(&mut report.minor);
+        let mut problems: Vec<&mut Shared> = problems.collect();
+        locate::locate(&mut problems, &homes, self.root);
     }
 
     fn judge(&self, report: &mut Report, found: &Found, baseline: Option<&Baseline>) -> Result<()> {
@@ -896,11 +900,15 @@ impl Pass<'_> {
         let (second, found) = self.audit(Some(targets))?;
         let mut report = first.clone();
         for result in second.results {
-            if let Some(slow) = report
+            let slow = report
                 .results
                 .iter_mut()
-                .find(|old| old.target == result.target && old.form_factor == result.form_factor)
-            {
+                .find(|old| old.target == result.target && old.form_factor == result.form_factor);
+            let scores = &result.median.scores;
+            let has_every_score = |old: &&mut budget::TargetResult| {
+                old.median.scores.keys().all(|key| scores.contains_key(key))
+            };
+            if let Some(slow) = slow.filter(has_every_score) {
                 *slow = result;
             }
         }

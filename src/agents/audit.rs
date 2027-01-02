@@ -47,6 +47,7 @@ pub(super) fn tool() -> Value {
                 "passed": { "type": "boolean", "description": "No budget, baseline or static error failed, and every page could be audited" },
                 "pages": { "type": "integer" },
                 "problems": listed("Most expensive first: audit, title, fix, help, points lost per category, page_count, pages, causes with element, selector, resource, built and source file and line"),
+                "minor": { "type": "array", "items": { "type": "string" }, "description": "Audits that fail in Lighthouse without costing points" },
                 "worst": listed("The pages with the lowest scores: page, form_factor, scores from 0 to 100"),
                 "findings": listed("Budgets that were missed and numbers that got worse than the baseline"),
                 "static": listed("Static findings in the built HTML, with file and line"),
@@ -84,7 +85,7 @@ pub(super) fn fix_tool() -> Value {
                 "dry_run": { "type": "boolean" },
                 "passed": { "type": "boolean", "description": "Whether the audit after the fixes passed" },
                 "repairs": listed("Each fix: rule, state (planned, fixed or undone), safe, file, line, message, pages and the reason when undone"),
-                "left": listed("Findings that were not fixed: rule, reason, findings, pages and the places they may come from"),
+                "left": listed("Findings that were not fixed: rule, reason, todo with what to do by hand, findings, pages and the places they may come from"),
                 "scores": listed("Scores that changed, from 0 to 1: target, form_factor, key, before, now"),
                 "findings": listed("Budgets that were missed and numbers that got worse than the baseline"),
                 "failed": listed("Pages that could not be audited, with the reason"),
@@ -277,6 +278,10 @@ fn compact(report: &Value) -> Value {
         .map(problem)
         .collect();
     omitted += items(report.get("problems")).len() - problems.len();
+    let minor: Vec<Value> = items(report.get("minor"))
+        .iter()
+        .filter_map(|problem| problem.get("audit").cloned())
+        .collect();
     let all_failed = items(report.get("failed"));
     let checked = report
         .get("static_pages")
@@ -298,6 +303,7 @@ fn compact(report: &Value) -> Value {
         "passed": report.get("passed"),
         "pages": pages.len().max(checked + unread),
         "problems": problems,
+        "minor": minor,
         "worst": results.iter().take(MOST_WORST).map(worst).collect::<Vec<_>>(),
         "findings": findings,
         "static": statics,

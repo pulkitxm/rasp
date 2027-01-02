@@ -7,10 +7,12 @@ use serde_json::Value;
 
 use super::config::{CATEGORIES, FormFactor};
 use super::live::{Headers, another_page, another_query, sent_to};
-use super::problem::{Audits, Problem, problems};
+use super::problem::{Audits, Problem, minor, problems, unscored};
 use super::runtime::Runtime;
 use super::static_audit::printable;
 use super::worker::Worker;
+
+pub(crate) const LEFT_FOR_NOWHERE: &str = "it leaves for an address that Chrome could not open";
 
 pub(crate) const METRIC_AUDITS: [(&str, &str); 6] = [
     ("lcp", "largest-contentful-paint"),
@@ -68,6 +70,8 @@ pub(crate) struct Run {
     pub(crate) moved: Option<String>,
     pub(crate) warnings: Vec<String>,
     pub(crate) problems: Vec<Problem>,
+    pub(crate) minor: Vec<Problem>,
+    pub(crate) unscored: BTreeMap<String, String>,
     pub(crate) audits: Audits,
     pub(crate) requested: BTreeSet<String>,
     pub(crate) served: BTreeSet<String>,
@@ -76,7 +80,7 @@ pub(crate) struct Run {
 }
 
 #[derive(Debug)]
-pub(crate) struct Refused(String);
+pub(crate) struct Refused(pub(crate) String);
 
 impl std::fmt::Display for Refused {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -255,17 +259,106 @@ fn clean(value: &mut Value) {
     }
 }
 
-pub(crate) fn parse_report(report: &Value) -> Result<Run> {
-    if let Some(error) = report
-        .pointer("/runtimeError/message")
+fn network_error(report: &Value) -> Option<&str> {
+    let said = [
+        report.pointer("/unreached/error"),
+        report.pointer("/runtimeError/message"),
+    ];
+    said.into_iter().flatten().find_map(|text| {
+        let (_, name) = text.as_str()?.split_once("net::")?;
+        name.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .next()
+    })
+}
+
+fn unreached(report: &Value) -> Option<(String, bool)> {
+    let found = |key: &str| report.pointer(&format!("/unreached/{key}"));
+    let host = report
+        .get("requestedUrl")
         .and_then(Value::as_str)
-    {
-        let error = format!("Lighthouse could not load the page: {error}");
-        let code = report.pointer("/runtimeError/code").and_then(Value::as_str);
-        if code == Some("ERRORED_DOCUMENT_REQUEST") {
-            return Err(Refused(error).into());
-        }
-        bail!(error);
+        .and_then(|url| url::Url::parse(url).ok())
+        .map_or_else(String::new, |url| super::live::origin(&url));
+    if let Some(seconds) = found("silent").and_then(Value::as_u64) {
+        return Some((
+            format!("the server did not answer within {seconds} seconds"),
+            false,
+        ));
+    }
+    if found("download").and_then(Value::as_bool) == Some(true) {
+        let kind = found("type")
+            .and_then(Value::as_str)
+            .map_or_else(String::new, |kind| format!(" ({kind})"));
+        return Some((
+            format!("the server sends it as a download{kind} and not as a page"),
+            true,
+        ));
+    }
+    if let Some(status @ (204 | 205)) = found("status").and_then(Value::as_u64) {
+        return Some((
+            format!("the server answers with status {status}, which comes without a page"),
+            true,
+        ));
+    }
+    let name = network_error(report)?;
+    Some(match name {
+        "ERR_TOO_MANY_REDIRECTS" => (
+            "it redirects again and again and never ends on a page".to_owned(),
+            true,
+        ),
+        "ERR_CONTENT_DECODING_FAILED" => (
+            "the answer is not compressed in the way its Content-Encoding header says".to_owned(),
+            true,
+        ),
+        "ERR_CONTENT_LENGTH_MISMATCH" | "ERR_INCOMPLETE_CHUNKED_ENCODING" => (
+            "the connection ended before the whole page had arrived".to_owned(),
+            false,
+        ),
+        "ERR_CONNECTION_REFUSED" => (format!("nothing listens at {host}"), false),
+        "ERR_NAME_NOT_RESOLVED" => (format!("the name of {host} leads to no server"), false),
+        "ERR_EMPTY_RESPONSE" | "ERR_CONNECTION_RESET" | "ERR_CONNECTION_CLOSED" => (
+            "the server closed the connection without an answer".to_owned(),
+            false,
+        ),
+        _ if name.starts_with("ERR_CERT") => (
+            format!("Chrome does not trust the certificate of {host} ({name})"),
+            true,
+        ),
+        _ => (format!("Chrome cannot open it ({name})"), false),
+    })
+}
+
+fn fled(report: &Value) -> bool {
+    report
+        .get("finalDisplayedUrl")
+        .and_then(Value::as_str)
+        .is_some_and(|url| url.starts_with("chrome-error:"))
+}
+
+fn load_error(report: &Value) -> Option<anyhow::Error> {
+    let said = report.pointer("/runtimeError/message")?.as_str()?;
+    let code = report.pointer("/runtimeError/code").and_then(Value::as_str);
+    let (reason, stays) = unreached(report).unwrap_or_else(|| match code {
+        Some("NO_FCP") if fled(report) => (LEFT_FOR_NOWHERE.to_owned(), false),
+        Some("NO_FCP") => (
+            "it did not paint anything, so there is nothing to measure".to_owned(),
+            false,
+        ),
+        _ => (
+            said.to_owned(),
+            matches!(code, Some("ERRORED_DOCUMENT_REQUEST" | "NOT_HTML")),
+        ),
+    });
+    let text = format!("Lighthouse could not load the page: {reason}");
+    Some(if stays {
+        Refused(text).into()
+    } else {
+        anyhow!(text)
+    })
+}
+
+pub(crate) fn parse_report(report: &Value) -> Result<Run> {
+    if let Some(error) = load_error(report) {
+        return Err(error);
     }
     let mut measurement = Measurement::default();
     for category in CATEGORIES {
@@ -315,8 +408,10 @@ pub(crate) fn parse_report(report: &Value) -> Result<Run> {
     };
     let asked = origin(["requestedUrl", "finalDisplayedUrl"]);
     let origin = origin(["finalDisplayedUrl", "finalUrl"]);
-    let (problems, audits) = problems(report, &origin);
+    let (problems, mut audits) = problems(report, &origin);
     Ok(Run {
+        minor: minor(report, &origin, &problems, &mut audits),
+        unscored: unscored(report),
         problems,
         audits,
         requested: requested(report, &asked, |_| true),
@@ -349,10 +444,12 @@ pub(crate) struct Options<'a> {
     pub(crate) timeout: Duration,
 }
 
-fn request(url: &str, form_factor: FormFactor, headers: &Headers) -> Result<Value> {
+fn request(url: &str, form_factor: FormFactor, options: &Options<'_>) -> Result<Value> {
+    let headers = options.headers;
     let mut request = serde_json::json!({
         "url": url,
         "desktop": form_factor == FormFactor::Desktop,
+        "within": options.timeout.as_secs(),
     });
     let address = url::Url::parse(url)?;
     if headers.go_to(&address)
@@ -372,7 +469,9 @@ impl Run {
         let hide = |text: &mut String| *text = headers.redact(text);
         self.warnings.iter_mut().for_each(hide);
         self.moved.iter_mut().for_each(hide);
-        for place in self.problems.iter_mut().flat_map(|p| &mut p.places) {
+        self.unscored.values_mut().for_each(hide);
+        let problems = self.problems.iter_mut().chain(&mut self.minor);
+        for place in problems.flat_map(|p| &mut p.places) {
             [
                 &mut place.element,
                 &mut place.selector,
@@ -396,7 +495,7 @@ pub(crate) fn run_once(
         Some(worker) => worker,
         None => Worker::start(options.runtime)?,
     };
-    let request = request(url, form_factor, options.headers)?;
+    let request = request(url, form_factor, options)?;
     let run = current
         .ask(&request, options.timeout)
         .and_then(|mut report| {
@@ -473,7 +572,7 @@ pub(crate) fn median(runs: &[Measurement]) -> Measurement {
 mod tests {
     use serde_json::json;
 
-    use super::{Measurement, Resource, median, median_of, parse_report};
+    use super::{LEFT_FOR_NOWHERE, Measurement, Resource, median, median_of, parse_report};
 
     #[test]
     fn parses_scores_metrics_and_resource_summary() {
@@ -591,6 +690,75 @@ mod tests {
     }
 
     #[test]
+    fn a_page_that_chrome_cannot_open_gets_its_own_reason() {
+        for (found, reason, stays) in [
+            (
+                json!({ "error": "net::ERR_CERT_DATE_INVALID" }),
+                "Chrome does not trust the certificate of https://a.test (ERR_CERT_DATE_INVALID)",
+                true,
+            ),
+            (
+                json!({ "error": "net::ERR_ABORTED", "download": true, "type": "application/pdf" }),
+                "the server sends it as a download (application/pdf) and not as a page",
+                true,
+            ),
+            (
+                json!({ "error": "net::ERR_CONNECTION_REFUSED", "download": false }),
+                "nothing listens at https://a.test",
+                false,
+            ),
+            (
+                json!({ "silent": 10 }),
+                "the server did not answer within 10 seconds",
+                false,
+            ),
+            (
+                json!({ "error": "net::ERR_ABORTED", "status": 204 }),
+                "the server answers with status 204, which comes without a page",
+                true,
+            ),
+            (
+                json!({ "error": "net::ERR_FAILED" }),
+                "Chrome cannot open it (ERR_FAILED)",
+                false,
+            ),
+        ] {
+            let error = parse_report(&json!({
+                "requestedUrl": "https://a.test/x",
+                "runtimeError": { "code": "NO_FCP", "message": "no paint" },
+                "unreached": found,
+            }))
+            .unwrap_err();
+            assert_eq!(
+                error.to_string(),
+                format!("Lighthouse could not load the page: {reason}")
+            );
+            assert_eq!(
+                error.downcast_ref::<super::Refused>().is_some(),
+                stays,
+                "{reason}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_reason_that_lighthouse_names_is_told_in_plain_words() {
+        let error = parse_report(&json!({
+            "requestedUrl": "https://a.test/x",
+            "runtimeError": {
+                "code": "FAILED_DOCUMENT_REQUEST",
+                "message": "Cannot load it. (Details: net::ERR_CONTENT_DECODING_FAILED)",
+            },
+            "unreached": {},
+        }))
+        .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "Lighthouse could not load the page: the answer is not compressed in the way its Content-Encoding header says"
+        );
+    }
+
+    #[test]
     fn runtime_errors_fail() {
         let report =
             json!({ "runtimeError": { "code": "NO_FCP", "message": "The page did not paint" } });
@@ -601,6 +769,12 @@ mod tests {
                 .contains("did not paint"),
             "error"
         );
+        let report = json!({
+            "runtimeError": { "code": "NO_FCP", "message": "The page did not paint" },
+            "finalDisplayedUrl": "chrome-error://chromewebdata/"
+        });
+        let error = parse_report(&report).unwrap_err().to_string();
+        assert!(error.ends_with(LEFT_FOR_NOWHERE), "{error}");
     }
 
     #[test]
