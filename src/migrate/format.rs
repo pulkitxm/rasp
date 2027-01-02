@@ -254,6 +254,7 @@ fn ignored(
             .lines()
             .map(str::trim_end)
             .filter(|line| !line.is_empty() && !line.starts_with('#'))
+            .filter(|line| !line.trim_start_matches('!').starts_with("./"))
             .map(|line| Value::String(line.to_owned()))
             .collect();
         source.imported(crate::style::plural(patterns.len(), "excluded pattern"));

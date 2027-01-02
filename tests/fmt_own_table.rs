@@ -776,3 +776,52 @@ fn globs_of_a_package_keep_their_folder_and_take_files_back() {
         assert_eq!(repo.read(path), text, "{path}\n{out}");
     }
 }
+
+#[test]
+fn an_exclude_with_a_dot_holds_for_the_folder_of_its_table() {
+    let table = "[fmt]\nexclude = [\"./*.js\", \"gen/*\", \"!./gen/keep.ts\"]\n";
+    for root in ["", "web/"] {
+        for with_a_table_above in [false, true] {
+            let repo = Repo::new(&[(&format!("{root}rasp.toml"), table)]);
+            if with_a_table_above && !root.is_empty() {
+                repo.write("rasp.toml", "");
+            }
+            let files = [
+                ("a.js", false),
+                ("deep/a.js", true),
+                ("gen/a.ts", false),
+                ("gen/keep.ts", true),
+            ];
+            for (file, _) in files {
+                repo.write(&format!("{root}{file}"), "a( );\n");
+            }
+            let (code, out) = repo.run(&["fmt"]);
+            assert_eq!(code, 0, "{out}");
+            for (file, is_formatted) in files {
+                let text = if is_formatted { "a();\n" } else { "a( );\n" };
+                let after = repo.read(&format!("{root}{file}"));
+                assert_eq!(after, text, "{root}{file} {with_a_table_above}\n{out}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_line_that_prettierignore_never_matches_is_not_moved() {
+    let repo = Repo::new(&[
+        (".prettierignore", "./a.js\nb.js\n!./b.js\n"),
+        ("a.js", "a( );\n"),
+        ("b.js", "a( );\n"),
+    ]);
+    for step in ["before", "after"] {
+        let (code, out) = repo.run(&["fmt", "--check"]);
+        assert_eq!(code, 1, "{step}: {out}");
+        assert!(out.contains("would reformat a.js"), "{step}: {out}");
+        assert!(!out.contains("would reformat b.js"), "{step}: {out}");
+        let (code, out) = repo.run(&["config", "migrate", "--remove-sources"]);
+        assert_eq!(code, 0, "{step}: {out}");
+        assert!(!repo.exists(".prettierignore"), "{step}: {out}");
+    }
+    let table = repo.read("rasp.toml");
+    assert!(table.contains("exclude = [\"b.js\"]"), "{table}");
+}
