@@ -2335,3 +2335,19 @@ fn an_optional_package_that_fits_this_machine_is_missed_until_it_is_installed() 
         assert!(cached("types"), "a fresh checkout: {lock}");
     }
 }
+
+#[test]
+fn an_installation_of_yarn_one_without_the_packages_for_development_counts() {
+    let (dir, cached) = with_node("[tasks.types]\nrun = \"node types.js\"\ncache = true\n");
+    let root = dir.path();
+    let (lock, locked, state, installed) = INSTALLED[2];
+    write(root, lock, &locked.replace("VERSION", "1.0.0"));
+    let installed = installed.replace("VERSION", "1.0.0");
+    let flags = |flags: &str| installed.replacen('{', &format!("{{\"flags\": [{flags}], "), 1);
+    write(root, state, &flags("\"production\""));
+    assert!(!cached("types"));
+    write(root, state, &flags(""));
+    assert!(!cached("types"));
+    std::fs::remove_dir_all(root.join("node_modules")).unwrap();
+    assert!(cached("types"), "a fresh checkout");
+}
