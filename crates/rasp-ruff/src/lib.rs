@@ -24,7 +24,9 @@ use crate::args::{
     AnalyzeCommand, AnalyzeGraphCommand, Args, CheckCommand, Command, FormatCommand,
 };
 pub use crate::careful::fix_carefully;
-pub use crate::discover::{Listing, expect_files, may_configure, once_let_go, walkers};
+pub use crate::discover::{
+    Listing, dead_config, expect_files, may_configure, once_let_go, walkers,
+};
 pub use crate::findings::{Finding, Findings, Packed, Position, Repair, Replacement};
 pub use crate::linked::rehearse;
 pub use crate::logging::repeatable_warnings;

@@ -319,7 +319,13 @@ impl ConfigurationTransformer for Plain {
 }
 
 fn config_in(dir: &Path) -> Result<Option<PathBuf>> {
-    ruff::once_let_go(dir, || settings_toml(dir))
+    let found = ruff::once_let_go(dir, || settings_toml(dir))?;
+    if found.is_none()
+        && let Some((_, error)) = ruff::dead_config(dir)
+    {
+        return Err(error.into());
+    }
+    Ok(found)
 }
 
 fn configured_dirs<'a>(
@@ -345,7 +351,9 @@ fn configured_dirs<'a>(
         let below_root = start.ancestors().take_while(|dir| *dir != root);
         folders.extend(below_root.take_while(|dir| met.insert(*dir)));
     }
-    let configured = look::of_each(&folders, |dir| ruff::may_configure(dir));
+    let configured = look::of_each(&folders, |dir| {
+        ruff::may_configure(dir) || ruff::dead_config(dir).is_some()
+    });
     let plain = folders.into_iter().zip(configured);
     let mut known: FxHashMap<&Path, bool> =
         plain.filter(|(_, is_configured)| !is_configured).collect();
@@ -394,7 +402,7 @@ fn unreadable_configs<'p>(
             config: ["ruff.toml", ".ruff.toml"]
                 .iter()
                 .map(|name| dir.join(name))
-                .find(|path| path.is_file())
+                .find(|path| path.is_file() || path.is_symlink())
                 .unwrap_or_else(|| dir.join("pyproject.toml")),
             reason: error.chain().last().map_or_default(ToString::to_string),
         })
