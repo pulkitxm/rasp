@@ -311,6 +311,7 @@ fn a_package_at_the_root_counts_for_the_packages_that_need_it() {
         ),
         (listed, ("yarn.lock", ""), "workspace:^"),
         (listed, ("package-lock.json", "{}"), "file:.."),
+        (listed, ("package-lock.json", "{}"), "*"),
     ] {
         let play = format!(r#"{{"name": "play", "dependencies": {{"lib": "{wanted}"}}}}"#);
         let dir = repo(&[
