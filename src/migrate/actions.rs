@@ -49,17 +49,16 @@ fn table(config: &Json, source: &mut Source) -> Table {
                 for (key, value) in value.as_object().into_iter().flatten() {
                     let named = format!("self-hosted-runner.{key}");
                     if key == "labels" {
-                        source.imported(named);
-                        put(&mut table, "runner_labels", strings(value));
+                        put(&mut table, "runner_labels", strings(value, named, source));
                     } else {
                         source.lost(named, "rasp has no setting for it");
                     }
                 }
             }
             "config-variables" => {
-                source.imported(key);
-                if !value.is_null() {
-                    drop(table.insert("config_variables".to_owned(), strings(value)));
+                let names = strings(value, key.clone(), source);
+                if value.is_array() {
+                    drop(table.insert("config_variables".to_owned(), names));
                 }
             }
             "paths" => {
@@ -68,8 +67,7 @@ fn table(config: &Json, source: &mut Source) -> Table {
                     for (key, value) in options.as_object().into_iter().flatten() {
                         let named = format!("paths.\"{glob}\".{key}");
                         if key == "ignore" {
-                            source.imported(named);
-                            put(&mut ignore, glob, strings(value));
+                            put(&mut ignore, glob, strings(value, named, source));
                         } else {
                             source.lost(named, "rasp has no setting for it");
                         }
@@ -85,7 +83,12 @@ fn table(config: &Json, source: &mut Source) -> Table {
     table
 }
 
-fn strings(value: &Json) -> Value {
+fn strings(value: &Json, named: String, source: &mut Source) -> Value {
+    if value.is_array() || value.is_null() {
+        source.imported(named);
+    } else {
+        source.lost(named, "actionlint reads a list here");
+    }
     let one = |item: &Json| {
         Value::String(
             item.as_str()
