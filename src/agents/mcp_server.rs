@@ -8,7 +8,7 @@ use std::time::Duration;
 use anyhow::Result;
 use serde_json::{Value, json};
 
-use super::mcp;
+use super::{mcp, turns};
 
 const CURRENT: &str = "2026-07-28";
 const WITH_HANDSHAKE: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -90,11 +90,12 @@ fn read_all<'scope>(
             ("tools/call" | "prompts/get", Some(id)) => {
                 let cancelled = Arc::new(AtomicBool::new(false));
                 let listed = Listed::new(running, id, &cancelled);
+                let turn = mcp::line_up(&message);
                 let asked = message.get("id").cloned().unwrap_or_default();
                 let call = std::thread::Builder::new()
                     .stack_size(TOOL_STACK)
                     .spawn_scoped(scope, move || {
-                        let reply = respond(&message, &cancelled);
+                        let reply = turns::keeping(turn, || respond(&message, &cancelled));
                         drop(listed);
                         if let Some(reply) = reply
                             && !cancelled.load(Ordering::Acquire)

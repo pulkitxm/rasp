@@ -1506,6 +1506,35 @@ fn mcp_keeps_answering_during_a_call_and_drops_a_cancelled_one() {
 }
 
 #[test]
+fn calls_that_are_sent_together_see_the_files_in_the_order_of_the_calls() {
+    for _ in 0..5 {
+        let dir = git_repo();
+        for number in 0..200 {
+            let untidy = "{\"a\":1}  \n\n\n";
+            std::fs::write(dir.path().join(format!("file{number}.json")), untidy).unwrap();
+        }
+        let call = |id: u32, name: &str, arguments: Value| json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call", "params": { "name": name, "arguments": arguments } });
+        let replies = talk(
+            dir.path(),
+            &[
+                call(1, "check", json!({})),
+                call(2, "format", json!({})),
+                call(3, "check", json!({})),
+                call(4, "format", json!({ "dry_run": true })),
+            ],
+        );
+        let told = |id: u32| {
+            let reply = replies.iter().find(|reply| reply["id"] == id).unwrap();
+            &reply["result"]["structuredContent"]
+        };
+        assert_eq!(told(1)["warnings"], 400, "{}", told(1));
+        assert_eq!(told(2)["omitted"], 150, "{}", told(2));
+        assert_eq!(told(3)["warnings"], 0, "{}", told(3));
+        assert_eq!(told(4)["files"], json!([]), "{}", told(4));
+    }
+}
+
+#[test]
 fn a_call_that_is_cancelled_while_it_waits_writes_nothing() {
     for (name, arguments) in [
         ("lint", json!({ "fix": true })),

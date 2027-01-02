@@ -1,11 +1,12 @@
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::PoisonError;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{PoisonError, RwLock};
 
 use anyhow::anyhow;
 use serde_json::{Value, json};
 
+use super::turns::{self, Turn, Use};
 use super::{audit, changed_files, check, commands, context, local_ci, tasks};
 use crate::config;
 use crate::diagnostic::{Diagnostic, Severity};
@@ -24,8 +25,6 @@ const FIX_DIFF_BUDGET: usize = 20_000;
 pub(super) const NOTHING_LOOKED_AT: &str = "Only when there was nothing to look at, with the reason: then empty lists do not mean that the project is clean";
 
 pub(super) const CANCELLED: &str = "the call was cancelled";
-
-pub(super) static FILES: RwLock<()> = RwLock::new(());
 
 pub(super) type Answer = Option<Result<Value, String>>;
 
@@ -365,6 +364,24 @@ fn unknown_argument(args: &Value, tool: &Value) -> Option<String> {
     Some(not_an_argument(unknown, "tool", &known))
 }
 
+fn use_of(name: &str, args: &Value) -> Option<Use> {
+    let is_set = |key: &str| bool_arg(args, key).unwrap_or_default();
+    let writes = match name {
+        "format" | "fix" | "i18n_apply" => !is_set("dry_run"),
+        "lint" | "spell" => is_set("fix") && !is_set("dry_run"),
+        "check" | "deadcode" | "context" | "i18n_check" | "i18n_missing" | "ci" | "run"
+        | "deploy" => false,
+        _ => return None,
+    };
+    Some(if writes { Use::Writes } else { Use::Reads })
+}
+
+pub(super) fn line_up(message: &Value) -> Option<Turn> {
+    let name = message.pointer("/params/name")?.as_str()?;
+    let args = message.pointer("/params/arguments").unwrap_or(&Value::Null);
+    use_of(name, args).map(Turn::line_up)
+}
+
 fn call(params: &Value, cancelled: &AtomicBool) -> Result<Value, String> {
     let Some(name) = params.get("name").and_then(Value::as_str) else {
         return Err("tools/call needs `name`; call tools/list to see the tools".to_owned());
@@ -387,11 +404,8 @@ fn call(params: &Value, cancelled: &AtomicBool) -> Result<Value, String> {
     if matches!(name, "fix" | "i18n_check" | "i18n_missing" | "i18n_apply")
         && std::env::var_os(commands::ALONE).is_none()
     {
-        let writes = match name {
-            "fix" => !bool_arg(&args, "dry_run").unwrap_or_default(),
-            name => name == "i18n_apply",
-        };
-        return Ok(commands::apart("tools/call", params, writes, cancelled)
+        let files = use_of(name, &args).unwrap_or(Use::Reads);
+        return Ok(commands::apart("tools/call", params, files, cancelled)
             .unwrap_or_else(|ToolError(message)| failed(&message)));
     }
     let outcome = match name {
@@ -407,7 +421,7 @@ fn call(params: &Value, cancelled: &AtomicBool) -> Result<Value, String> {
         "deploy" => tasks::deploy(&args, cancelled),
         "explain" => tool_explain(&args, cancelled),
         "rules" => Ok(json!({ "rules": CATALOG.iter().map(rule_json).collect::<Vec<_>>() })),
-        "context" => tool_context(),
+        "context" => tool_context(cancelled),
         "i18n_check" => tool_i18n_check(&args),
         "i18n_missing" => tool_i18n_missing(&args),
         "i18n_apply" => tool_i18n_apply(&args, cancelled),
@@ -603,7 +617,6 @@ fn as_json(skipped: &[crate::skipped::Skipped]) -> Vec<Value> {
 
 fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
     let _checking = one_check();
-    let _writing = FILES.write().unwrap_or_else(PoisonError::into_inner);
     crate::keep::forget();
     let (root, _) = project()?;
     let paths = path_args(args, &root)?;
@@ -770,7 +783,6 @@ pub(super) fn with_note(mut answer: Value, note: Option<String>) -> Value {
 
 fn tool_i18n_check(args: &Value) -> ToolResult {
     let _checking = one_check();
-    let _reading = FILES.read().unwrap_or_else(PoisonError::into_inner);
     let (root, config) = i18n_project(args)?;
     let usage = match args.get("usage") {
         None | Some(Value::Null) => true,
@@ -791,7 +803,6 @@ fn tool_i18n_check(args: &Value) -> ToolResult {
 
 fn tool_i18n_missing(args: &Value) -> ToolResult {
     let _checking = one_check();
-    let _reading = FILES.read().unwrap_or_else(PoisonError::into_inner);
     let limit = count_arg(args, "limit")?.unwrap_or(MOST_TRANSLATIONS);
     let (root, config) = i18n_project(args)?;
     let report = checked(&root, &config, false)?;
@@ -834,7 +845,6 @@ fn tool_i18n_apply(args: &Value, cancelled: &AtomicBool) -> ToolResult {
         })?;
     let dry_run = bool_arg(args, "dry_run")?;
     let _checking = one_check();
-    let _writing = FILES.write().unwrap_or_else(PoisonError::into_inner);
     crate::keep::forget();
     let report = checked(&root, &config, false)?;
     let scope = i18n::translate::Scope {
@@ -1008,7 +1018,7 @@ fn get_prompt(params: &Value) -> Result<Value, String> {
     }
     match name {
         "fix-findings" if std::env::var_os(commands::ALONE).is_none() => {
-            commands::apart("prompts/get", params, false, &AtomicBool::new(false))
+            commands::apart("prompts/get", params, Use::Reads, &AtomicBool::new(false))
                 .map_err(|ToolError(message)| message)
         }
         "fix-findings" => {
@@ -1087,9 +1097,9 @@ fn get_prompt(params: &Value) -> Result<Value, String> {
     }
 }
 
-fn tool_context() -> ToolResult {
+fn tool_context(cancelled: &AtomicBool) -> ToolResult {
+    let _reading = turns::wait(Use::Reads, cancelled)?;
     let _checking = one_check();
-    let _reading = FILES.read().unwrap_or_else(PoisonError::into_inner);
     let (root, config) = project()?;
     let summary = context::gather(&root, &config).map_err(|e| fail(&e))?;
     serde_json::to_value(summary).map_err(|e| fail(&anyhow!(e)))
