@@ -2228,6 +2228,8 @@ fn cached_check(
         Err(error) => return unreadable(path, &error),
     };
     let file = plan.for_file(rel);
+    let uncached = file.reads_other_files(rel).then(ResultCache::off);
+    let results = uncached.as_ref().unwrap_or(results);
     let mut analyzed = None;
     let len = rasp_write::held(path).map_or(state.len, |held| held.len() as u64);
     let oversized = file
@@ -2584,6 +2586,11 @@ fn end_like_the_rest(found: &mut [(String, Severity, Finding)]) {
 }
 
 impl FilePlan<'_> {
+    fn reads_other_files(&self, rel: &str) -> bool {
+        crate::lang::name_of(rel) == "package.json"
+            && self.level("json-untrusted-licenses") != Severity::Off
+    }
+
     fn analyze(&self, rel: &str, text: &str) -> Vec<Hit> {
         let mut out = self.built_in(rel, text, Lang::of(rel, text));
         for custom in self.custom_rules(rel) {

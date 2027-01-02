@@ -519,3 +519,40 @@ fn fix_changes_nothing_that_a_rule_of_biome_only_suggests() {
         );
     }
 }
+
+#[test]
+fn another_license_of_an_installed_package_is_seen_in_the_next_run() {
+    let config = "preset = \"none\"\n\n[rules]\njson-untrusted-licenses = \"error\"\n";
+    let manifest = |license: &str| {
+        format!("{{ \"name\": \"cups\", \"version\": \"1.0.0\", \"license\": \"{license}\" }}\n")
+    };
+    let dir = project(&[
+        ("rasp.toml", config),
+        (
+            "package.json",
+            "{\n  \"dependencies\": { \"cups\": \"1.0.0\" }\n}\n",
+        ),
+        ("node_modules/cups/package.json", &manifest("MIT")),
+    ]);
+    let cache = tempfile::tempdir().unwrap();
+    let check = || {
+        let out = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["check", "--format", "compact"])
+            .current_dir(dir.path())
+            .env("NO_COLOR", "1")
+            .env("RASP_NO_DAEMON", "1")
+            .env("RASP_CACHE_DIR", cache.path())
+            .env_remove("RASP_NO_CACHE")
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    for _ in 0..2 {
+        assert!(!check().contains("json-untrusted-licenses"));
+    }
+    let installed = dir.path().join("node_modules/cups/package.json");
+    std::fs::write(installed, manifest("Nobody-1.0")).unwrap();
+    let after = check();
+    assert!(after.contains("json-untrusted-licenses"), "{after}");
+}
