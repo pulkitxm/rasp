@@ -1010,10 +1010,7 @@ fn nx(root: &Path, found: &mut Found) -> Result<()> {
             .get("name")
             .and_then(Json::as_str)
             .map_or_else(|| last_segment(&path), str::to_owned);
-        let deps = strings(project.get("implicitDependencies"))
-            .into_iter()
-            .filter(|d| !d.starts_with('!'))
-            .collect();
+        let deps = strings(project.get("implicitDependencies"));
         any = true;
         found.members.push(Member {
             path,
@@ -1025,7 +1022,45 @@ fn nx(root: &Path, found: &mut Found) -> Result<()> {
     if any {
         _ = found.kinds.insert(Kind::Nx);
     }
+    let projects: Vec<(String, String)> = found
+        .members
+        .iter()
+        .filter(|member| member.kind.is_js())
+        .map(|member| (member.name.clone(), member.path.clone()))
+        .collect();
+    for member in &mut found.members {
+        if !member.kind.is_js() {
+            continue;
+        }
+        let wanted = if member.kind == Kind::Nx {
+            std::mem::take(&mut member.deps)
+        } else {
+            let manifest = json(&root.join(&member.path).join("package.json"))?;
+            let own = manifest.as_ref().and_then(|manifest| manifest.get("nx"));
+            strings(own.and_then(|own| own.get("implicitDependencies")))
+        };
+        member.deps.extend(implicit_needs(wanted, &projects)?);
+    }
     Ok(())
+}
+
+fn implicit_needs(mut wanted: Vec<String>, projects: &[(String, String)]) -> Result<Vec<String>> {
+    if !wanted.iter().any(|name| name.contains('*')) {
+        wanted.retain(|name| !name.starts_with('!'));
+        return Ok(wanted);
+    }
+    for name in &mut wanted {
+        if name == "*" {
+            "**".clone_into(name);
+        }
+    }
+    let (include, exclude) = matcher(&wanted)?;
+    let is_in = |set: &GlobSet, name: &str, path: &str| set.is_match(name) || set.is_match(path);
+    Ok(projects
+        .iter()
+        .filter(|(name, path)| is_in(&include, name, path) && !is_in(&exclude, name, path))
+        .map(|(name, _)| name.clone())
+        .collect())
 }
 
 pub(crate) fn declares(dir: &Path) -> bool {

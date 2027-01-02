@@ -353,3 +353,32 @@ fn a_root_that_no_package_needs_is_not_a_package() {
     ]);
     assert_eq!(paths(&graph(dir.path(), &[])), ["play"]);
 }
+
+#[test]
+fn what_an_nx_project_names_without_importing_it_is_a_dependency() {
+    let dir = repo(&[
+        ("nx.json", "{}"),
+        ("package.json", r#"{"workspaces": ["libs/*", "apps/*"]}"#),
+        ("libs/ui/package.json", r#"{"name": "@shop/ui"}"#),
+        ("libs/core/package.json", r#"{"name": "@shop/core"}"#),
+        (
+            "apps/web/package.json",
+            r#"{"name": "web", "nx": {"implicitDependencies": ["@shop/ui"]}}"#,
+        ),
+        (
+            "apps/e2e/project.json",
+            r#"{"name": "e2e", "implicitDependencies": ["*", "!web"]}"#,
+        ),
+        (
+            "apps/docs/project.json",
+            r#"{"name": "docs", "implicitDependencies": ["libs/*", "!@shop/core"]}"#,
+        ),
+    ]);
+    let found = graph(dir.path(), &[]);
+    assert_eq!(dependencies(&found, "apps/web"), ["@shop/ui"]);
+    assert_eq!(dependencies(&found, "apps/docs"), ["@shop/ui"]);
+    assert_eq!(
+        dependencies(&found, "apps/e2e"),
+        ["@shop/core", "@shop/ui", "docs"]
+    );
+}
