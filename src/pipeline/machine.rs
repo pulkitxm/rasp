@@ -14,6 +14,7 @@ use super::brought::{Brought, Seen, files_before};
 use super::cache::{Cache, Content, Kept, Reads};
 use super::graph::Node;
 use super::notes::{Notes, Part};
+use super::own::Own;
 use super::programs::{self, Names, Tools};
 use super::started::Started;
 use crate::browsers;
@@ -594,20 +595,22 @@ impl Machine {
     pub(super) fn look(
         cache: &Cache,
         loaded: &Loaded,
-        node: &Node,
+        (node, own): (&Node, Option<&Own>),
         read: &[(&Path, &Content)],
         brought: &[&Brought],
         notes: &mut Notes,
     ) -> Option<Self> {
         let around = &loaded.around;
+        let read: &[(&Path, &Content)] = if own.is_some() { &[] } else { read };
         let named: Vec<Arc<Named>> = read
             .iter()
             .map(|(dir, content)| known_names(cache, around, dir, content))
             .filter(|named| !named.variables.is_empty() || !named.programs.is_empty())
             .collect();
-        let mut programs = programs_of(node, &named);
+        let mut programs =
+            own.map_or_else(|| programs_of(node, &named), |own| own.programs.clone());
         let mut tools = programs::tools(around, programs.clone(), brought)?;
-        if tools.contains_key("node") {
+        if own.is_none() && tools.contains_key("node") {
             add_scripts_of_packages(&mut programs, node, &loaded.root);
             tools = programs::tools(around, programs, brought)?;
         }

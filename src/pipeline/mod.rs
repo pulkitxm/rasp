@@ -9,6 +9,7 @@ pub(crate) mod init;
 mod kept;
 mod machine;
 mod notes;
+mod own;
 mod programs;
 mod report;
 mod scene;
@@ -46,6 +47,7 @@ pub(crate) use self::graph::{Graph, validate};
 use self::kept::{Hashes, Steps};
 use self::machine::Machine;
 use self::notes::{End, Notes, Part, Source, Store, Texts, Want};
+use self::own::Own;
 use self::scene::{Look, Scene, Witness};
 use self::secrets::Secrets;
 pub(crate) use self::serve::Servers;
@@ -500,6 +502,7 @@ fn steps_of(
 impl Beyond {
     fn of(
         (index, node): (usize, &Node),
+        steps: &[(Step, &Node)],
         loaded: &Loaded,
         own: (&Hashed, &Arc<Content>),
         hashes: &mut Hashes,
@@ -510,7 +513,7 @@ impl Beyond {
             of_the_workspace: read.len(),
             ..Self::default()
         };
-        if step_of(node).is_some_and(|step| !step::reads_the_project(step)) {
+        if never_look_far(steps) {
             found.read = read;
             return Ok(found);
         }
@@ -575,7 +578,7 @@ impl Beyond {
         let files = files.into_iter().filter_map(|file| hashes.path(file));
         let files = files.filter(|path| !path.starts_with(own_folder));
         found.files = files.cloned().collect();
-        if node.spec.inputs.is_some() || node.spec.run.is_none() {
+        if node.spec.inputs.is_some() || node.spec.run.is_none() || !steps.is_empty() {
             found.doubt = None;
         }
         Ok(found)
@@ -632,6 +635,21 @@ fn kinds_outside(node: &Node, loaded: &Loaded, files: &[String]) -> Vec<around::
 
 fn step_of(node: &Node) -> Option<Step> {
     node.spec.step.filter(|_| node.spec.run.is_none())
+}
+
+fn steps_behind<'a>(node: &'a Node, own: Option<&'a Own>) -> Vec<(Step, &'a Node)> {
+    let step = step_of(node).map(|step| (step, node));
+    let own = own.into_iter().flat_map(|own| &own.steps);
+    step.into_iter()
+        .chain(own.map(|(step, node)| (*step, node)))
+        .collect()
+}
+
+fn never_look_far(steps: &[(Step, &Node)]) -> bool {
+    !steps.is_empty()
+        && steps
+            .iter()
+            .all(|(step, _)| !step::reads_the_project(*step))
 }
 
 fn reads_sql(node: &Node) -> bool {
@@ -727,6 +745,7 @@ type Read = (Arc<Hashed>, Arc<Content>);
 #[derive(Debug, Default)]
 struct Reading {
     content: Arc<Content>,
+    own: Option<Own>,
     beyond: Beyond,
 }
 
@@ -749,14 +768,20 @@ fn read_by(
     } else {
         hashes.of(wanted.clone(), needs_names)?
     };
-    let own = (wanted, &content);
-    let beyond = Beyond::of((index, node), loaded, own, hashes, needs_names)?;
-    Ok(Reading { content, beyond })
+    let own = Own::of(node, loaded, &content.files);
+    let steps = steps_behind(node, own.as_ref());
+    let read = (wanted, &content);
+    let beyond = Beyond::of((index, node), &steps, loaded, read, hashes, needs_names)?;
+    Ok(Reading {
+        content,
+        own,
+        beyond,
+    })
 }
 
 fn look_at_the_machine(
     ring: Keyring<'_>,
-    node: &Node,
+    (node, own): (&Node, Option<&Own>),
     content: &Content,
     upstream: &[Read],
     notes: &mut Notes,
@@ -767,7 +792,8 @@ fn look_at_the_machine(
     let read: Vec<(&Path, &Content)> = std::iter::once((node.dir.as_path(), content))
         .chain(beyond)
         .collect();
-    Machine::look(ring.cache, ring.loaded, node, &read, ring.brought, notes)
+    let task = (node, own);
+    Machine::look(ring.cache, ring.loaded, task, &read, ring.brought, notes)
 }
 
 fn node_key(
@@ -805,7 +831,11 @@ fn node_key(
         return Err(std::io::Error::other(why).into());
     }
     let reading = read_by(&wanted, (index, node), ring.loaded, hashes)?;
-    let Reading { content, beyond } = reading;
+    let Reading {
+        content,
+        own,
+        beyond,
+    } = reading;
     if let Some(why) = beyond.doubt {
         return Err(std::io::Error::other(why).into());
     }
@@ -816,17 +846,19 @@ fn node_key(
     let signs = reads_sql(node)
         .then(|| crate::tools::signs_of_sql_dialects(&node.dir, &content.files))
         .flatten();
-    let around = if let Some(step) = step {
-        let Some(around) = around_step(ring, node, step, &content.files, hashes, notes)? else {
+    let mut around = Vec::new();
+    for (step, node) in steps_behind(node, own.as_ref()) {
+        let Some(found) = around_step(ring, node, step, &content.files, hashes, notes)? else {
             return Ok(None);
         };
-        around
-    } else {
-        Vec::new()
-    };
-    let compared = compared(node, ring.loaded, &content)?;
+        around.extend(found);
+        let compared = compared(node, ring.loaded, &content)?;
+        note_compared(&ring.loaded.root, &compared, notes);
+        around.extend(compared.into_iter().map(|one| one.state));
+    }
     let machine = if node.spec.run.is_some() {
-        let Some(machine) = look_at_the_machine(ring, node, &content, upstream, notes) else {
+        let task = (node, own.as_ref());
+        let Some(machine) = look_at_the_machine(ring, task, &content, upstream, notes) else {
             return Ok(None);
         };
         Some(machine.fingerprint())
@@ -846,17 +878,6 @@ fn node_key(
         if let Some(text) = &signs {
             let name = "the choice of the SQL dialect";
             notes.add(Part::Compared, name, text.as_bytes());
-        }
-        for one in &compared {
-            let base = place_of(root, &one.base);
-            let against = place_of_a_text(root, &one.against);
-            let compared = if base == "." || one.against != against {
-                String::new()
-            } else {
-                format!(" {base}")
-            };
-            let name = format!("`{against}`, which `buf breaking` compares{compared} with,");
-            notes.add(Part::Compared, &name, one.state.as_bytes());
         }
         if notes.are_all() {
             return Ok(None);
@@ -880,11 +901,28 @@ fn node_key(
             .chain(fingerprint)
             .chain(signs)
             .chain(around)
-            .chain(compared.into_iter().map(|one| one.state))
             .chain(machine)
             .chain(ring.system.map(ToOwned::to_owned))
             .collect(),
     })?))
+}
+
+fn note_compared(
+    root: &Path,
+    compared: &[crate::tools::proto_breaking::Compared],
+    notes: &mut Notes,
+) {
+    for one in compared {
+        let base = place_of(root, &one.base);
+        let against = place_of_a_text(root, &one.against);
+        let compared = if base == "." || one.against != against {
+            String::new()
+        } else {
+            format!(" {base}")
+        };
+        let name = format!("`{against}`, which `buf breaking` compares{compared} with,");
+        notes.add(Part::Compared, &name, one.state.as_bytes());
+    }
 }
 
 const BASE: &str = "the commit of `--affected`";
@@ -1766,7 +1804,12 @@ impl Scheduler<'_> {
         reading.ok().filter(|reading| reading.beyond.doubt.is_none())
     }
 
-    fn machine(&self, index: usize, Reading { content, beyond }: &Reading) -> Option<Machine> {
+    fn machine(&self, index: usize, reading: &Reading) -> Option<Machine> {
+        let Reading {
+            content,
+            own,
+            beyond,
+        } = reading;
         let node = self.graph.nodes.get(index)?;
         let ring = Keyring {
             graph: self.graph,
@@ -1781,7 +1824,8 @@ impl Scheduler<'_> {
             let tools = step::tools(step, self.loaded, &node.dir, &content.files, &[])?;
             return Some(Machine::holding(tools));
         }
-        look_at_the_machine(ring, node, content, &beyond.read, &mut Notes::none())
+        let (task, notes) = ((node, own.as_ref()), &mut Notes::none());
+        look_at_the_machine(ring, task, content, &beyond.read, notes)
     }
 
     fn machines(&self, readings: &BTreeMap<usize, Reading>) -> Machines {
@@ -1863,21 +1907,26 @@ impl Scheduler<'_> {
                 !name.is_ok_and(|name| own.file(&name.to_string_lossy().replace('\\', "/")))
             });
         others.extend(scene::looks(made.cloned()));
-        let around =
-            step_of(node).map(|step| step::files_around(node, step, self.loaded, &content.files));
-        let compared = compared_files(node, self.loaded, &content);
-        let (Ok(around), Ok(compared)) = (around.transpose(), compared) else {
-            self.remember(index, None);
-            return Ok(());
-        };
-        let beside = global_files(node)
-            .into_iter()
-            .chain(around.into_iter().flatten());
-        others.extend(scene::looks(beside.map(|(_, path)| path).chain(compared)));
-        let own = (&wanted, &content);
-        let named = Beyond::of((index, node), self.loaded, own, &mut self.hashes, false)?;
+        let own = Own::of(node, self.loaded, &content.files);
+        let steps = steps_behind(node, own.as_ref());
+        let mut beside = global_files(node);
+        let mut beyond = Vec::new();
+        for (step, node) in &steps {
+            let around = step::files_around(node, *step, self.loaded, &content.files);
+            let compared = compared_files(node, self.loaded, &content);
+            let (Ok(around), Ok(compared)) = (around, compared) else {
+                self.remember(index, None);
+                return Ok(());
+            };
+            beside.extend(around);
+            others.extend(scene::looks(compared));
+            beyond.extend(Hashed::around(node, self.loaded, &content.files));
+        }
+        others.extend(scene::looks(beside.into_iter().map(|(_, path)| path)));
+        let read = (&wanted, &content);
+        let task = (index, node);
+        let named = Beyond::of(task, &steps, self.loaded, read, &mut self.hashes, false)?;
         others.extend(scene::looks(named.files));
-        let beyond = Hashed::around(node, self.loaded, &content.files);
         let top = node.workspace.as_deref();
         let top = top.filter(|_| !node.upstream.is_empty());
         let scene = self.witness.begin(&node.dir, top, content, reads, others);
