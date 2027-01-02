@@ -1056,3 +1056,32 @@ fn a_script_whose_name_is_not_utf8_is_linted() {
         assert_eq!(output.status.code(), Some(1), "{ending}: {output:?}");
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn a_rasp_toml_behind_a_link_that_leads_nowhere_is_not_passed_over() {
+    for name in ["rasp.toml", "pkg/.rasp.toml"] {
+        let project = Project::new(&[("pkg/a.json", b"{}\n"), ("pkg/b.py", b"")]);
+        let ran = project.rasp(&["check"]);
+        assert_eq!(ran.code, Some(0), "{}", ran.both());
+        let link = project.root().join(name);
+        std::os::unix::fs::symlink("../shared/rasp.toml", &link).unwrap();
+        for args in [
+            &["check"][..],
+            &["check", "pkg/a.json"],
+            &["lint"],
+            &["fmt", "--check"],
+        ] {
+            let ran = project.rasp(args);
+            assert_eq!(ran.code, Some(2), "{args:?}: {}", ran.both());
+            assert!(
+                ran.both()
+                    .contains("it is a link to ../shared/rasp.toml, which is not there"),
+                "{args:?}: {}",
+                ran.both()
+            );
+        }
+        std::fs::remove_file(&link).unwrap();
+        assert_eq!(project.rasp(&["check"]).code, Some(0));
+    }
+}
