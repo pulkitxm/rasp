@@ -81,17 +81,23 @@ pub(super) fn md038(page: &Page<'_>, _: &NoOptions, out: &mut Out<'_>) {
         } else {
             text.len().saturating_sub(code.len()).saturating_sub(needed)
         };
+        let has_padding = !padding.is_empty() && !starts_with_tick && !ends_with_tick;
+        let pad = usize::from(has_padding && before > 0 && after > 0);
         if before > 0 {
             let start = page.column(first);
             out.span(
                 first.start_line,
-                start..start.saturating_add(before),
+                start.saturating_sub(pad)..start.saturating_add(before),
                 "at the start",
             );
         }
         if after > 0 {
             let end = page.end_column(last);
-            out.span(last.end_line, end.saturating_sub(after)..end, "at the end");
+            out.span(
+                last.end_line,
+                end.saturating_sub(after)..end.saturating_add(pad),
+                "at the end",
+            );
         }
     }
 }

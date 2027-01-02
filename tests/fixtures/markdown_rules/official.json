@@ -1108,5 +1108,52 @@
     },
     "text": "# Shop\n\n:::tip[**Open** on a day with `tea`, a [list of prices](/docs/shop/prices) and a lot more]\n\ntext\n\n:::\n",
     "found": []
+  },
+  {
+    "config": {
+      "default": false,
+      "MD003": true
+    },
+    "text": "# Shop\n\n## #tea and #milk\n\n### Prices #tea #\n\n## Hours # Sunday\n",
+    "found": [
+      "5: MD003"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD021": true,
+      "MD024": true,
+      "MD051": true
+    },
+    "text": "# Shop\n\n##  #tea  and  #milk\n\n[tea](#tea-and-milk) and [milk](#tea)\n",
+    "found": [
+      "5:1 MD051",
+      "5:26 MD051"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD020": true
+    },
+    "text": "# Shop\n\n## Tea ##\n",
+    "found": [
+      "3:7 MD020"
+    ]
+  },
+  {
+    "config": {
+      "default": false,
+      "MD038": true
+    },
+    "text": "# Shop\n\n`  tea  ` and ``  `milk  `` and `  salt`\n",
+    "found": [
+      "3:2 MD038",
+      "3:7 MD038",
+      "3:18 MD038",
+      "3:24 MD038",
+      "3:34 MD038"
+    ]
   }
 ]
