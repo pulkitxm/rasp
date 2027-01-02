@@ -119,6 +119,74 @@ fn turning_on_a_language_that_biome_leaves_alone_keeps_the_prettier_config() {
     assert_eq!(after(config), alone);
 }
 
+const BY_BIOME: [(&str, &str, &str); 3] = [
+    (".github/workflows/ci.yml", "on: push   \n", "yaml"),
+    ("notes.md", "*  one\n", "markdown"),
+    ("tool.toml", "a=1\n", "toml"),
+];
+
+#[test]
+fn a_table_or_strict_wins_over_a_biome_json_for_what_biome_does_not_format() {
+    for json in ["{}", "{ \"formatter\": { \"enabled\": false } }"] {
+        for (file, text, table) in BY_BIOME {
+            let run = |config: &str, args: &[&str]| {
+                let repo = Repo::new(&[("biome.json", json), ("rasp.toml", config), (file, text)]);
+                let (code, out) = repo.run(&[&["fmt"], args].concat());
+                (code, out, repo.read(file) != text)
+            };
+            for config in [
+                format!("[fmt.{table}]\n"),
+                format!("[fmt.{table}]\nprint_width = 90\n"),
+                "[fmt]\nstrict = true\n".to_owned(),
+                format!("[fmt]\nstyle = \"biome\"\n\n[fmt.{table}]\n"),
+                "[fmt]\nstyle = \"biome\"\nstrict = true\n".to_owned(),
+            ] {
+                let (code, out, _) = run(&config, &["--check", file]);
+                assert_eq!(code, 1, "{json} {config} {file}: {out}");
+                assert!(run(&config, &[file]).2, "{json} {config} {file}");
+            }
+            let (code, out, _) = run("", &["--check", "--strict", file]);
+            assert_eq!(code, 1, "{json} {file}: {out}");
+            let (code, out, _) = run("", &["--check", "--config", "biome.json", file]);
+            assert_eq!(code, 0, "{json} {file}: {out}");
+            let off = format!("[fmt]\nstrict = true\n\n[fmt.{table}]\nenabled = false\n");
+            let (code, out, _) = run(&off, &["--check", file]);
+            assert_eq!(code, 0, "{json} {file}: {out}");
+            let said = format!("`enabled = false` under [fmt.{table}]");
+            assert!(out.contains(&said), "{json} {file}: {out}");
+        }
+    }
+}
+
+#[test]
+fn the_summary_says_why_biome_left_files_out() {
+    let files = BY_BIOME.map(|(file, text, _)| (file, text));
+    let style = ("rasp.toml", "[fmt]\nstyle = \"biome\"\n");
+    let by_json = "left out because biome.json does not format";
+    let by_style = "left out because `style = \"biome\"` does not format";
+    for (files, config, said) in [
+        (
+            &files[..1],
+            ("biome.json", "{}\n"),
+            format!("1 file skipped (1 {by_json} it)"),
+        ),
+        (
+            &files,
+            ("biome.json", "{}\n"),
+            format!("3 files skipped (3 {by_json} them)"),
+        ),
+        (
+            &files,
+            style,
+            format!("4 files skipped (4 {by_style} them)"),
+        ),
+    ] {
+        let (code, out) = Repo::new(&[files, &[config]].concat()).run(&["fmt", "--check"]);
+        assert_eq!(code, 0, "{out}");
+        assert!(out.contains(&said), "{said}\n{out}");
+    }
+}
+
 #[test]
 fn the_summary_names_a_reason_only_when_no_warning_does() {
     let config =

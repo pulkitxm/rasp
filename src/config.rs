@@ -287,15 +287,19 @@ pub(crate) struct FmtConfig {
     #[serde(default)]
     pub(crate) json: FmtOptions,
     #[serde(default)]
-    pub(crate) markdown: FmtOptions,
+    #[schemars(with = "FmtOptions")]
+    pub(crate) markdown: Option<FmtOptions>,
     #[serde(default)]
     pub(crate) css: FmtOptions,
     #[serde(default)]
-    pub(crate) html: FmtOptions,
+    #[schemars(with = "FmtOptions")]
+    pub(crate) html: Option<FmtOptions>,
     #[serde(default)]
-    pub(crate) yaml: FmtOptions,
+    #[schemars(with = "FmtOptions")]
+    pub(crate) yaml: Option<FmtOptions>,
     #[serde(default)]
-    pub(crate) toml: FmtOptions,
+    #[schemars(with = "FmtOptions")]
+    pub(crate) toml: Option<FmtOptions>,
     #[serde(default)]
     pub(crate) graphql: FmtOptions,
     #[serde(default)]
