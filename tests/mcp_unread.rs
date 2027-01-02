@@ -382,3 +382,24 @@ fn a_wrong_list_is_answered_with_an_example_that_fits_the_tool() {
         assert!(told.contains(example), "{told}");
     }
 }
+
+#[test]
+fn a_file_that_should_have_been_checked_is_named_before_those_left_out_on_purpose() {
+    let mut files: Vec<(String, &[u8])> = (0..80)
+        .map(|number| (format!("a{number}.png"), &b"\x89PNG\0\0"[..]))
+        .collect();
+    files.push(("z.js".to_owned(), b"const a = \"\0\";\n"));
+    let files: Vec<(&str, &[u8])> = files
+        .iter()
+        .map(|(name, bytes)| (name.as_str(), *bytes))
+        .collect();
+    let project = project(&files);
+    for name in ["check", "spell"] {
+        let answer = answers(project.path(), &[(name, json!({}))]).remove(1);
+        let content = &answer["result"]["structuredContent"];
+        let skipped = content["skipped"].as_array().unwrap();
+        assert_eq!(skipped[0]["path"], "z.js", "{name}: {content}");
+        assert_eq!(skipped.len(), 11, "{name}: {content}");
+        assert_eq!(content["skipped_omitted"], 70, "{name}: {content}");
+    }
+}
