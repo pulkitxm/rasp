@@ -687,6 +687,7 @@ fn slashes_and_stars_in_the_text_of_a_tag_are_no_comment() {
         ("e.jsx", broken),
         ("f.jsx", "const m = <p>don't {/* TODO */}</p>;\n"),
         ("g.jsx", "const n = <p>don't {/* TODO */} won't</p>;\n"),
+        ("h.jsx", "const o = <p>a // b</i>; // not the same tag\n"),
     ]);
     let comments = |file: &str, more: &[(usize, &str)]| -> Vec<String> {
         [
@@ -706,9 +707,10 @@ fn slashes_and_stars_in_the_text_of_a_tag_are_no_comment() {
         comments("c.js", &[]),
         vec![
             "d.ts:1 // in a script".to_owned(),
-            "e.jsx:1 // b</p>; // not closed".to_owned(),
+            "e.jsx:1 // not closed".to_owned(),
             "f.jsx:1 /* TODO */".to_owned(),
             "g.jsx:1 /* TODO */".to_owned(),
+            "h.jsx:1 // b</i>; // not the same tag".to_owned(),
         ],
     ]
     .concat();

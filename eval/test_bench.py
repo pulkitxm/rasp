@@ -71,6 +71,21 @@ class LintTest(unittest.TestCase):
                 self.assertEqual(len(names), len(set(names)), path.name)
 
 
+class TsxTest(unittest.TestCase):
+    def test_every_page_holds_comments_and_text_that_looks_like_one(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "tsx"
+            bench.tsx_project(root)
+            files = sorted(root.glob("*.tsx"))
+            self.assertEqual(len(files), bench.TSX_FILES)
+            self.assertEqual(len({path.read_text() for path in files}), len(files))
+            for part in ("{/* TODO", "Don't miss https://", "src/*.ts", "// one row"):
+                self.assertIn(part, files[0].read_text())
+            rules = (root / "rasp.toml").read_text()
+        for rule in ("no-comments", "todo-comments"):
+            self.assertIn(f'{rule} = "warn"', rules)
+
+
 class LimitTest(unittest.TestCase):
     def code(self, name, head):
         def measure(binary, *_):
