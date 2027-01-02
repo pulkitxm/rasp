@@ -540,3 +540,42 @@ fn a_pre_commit_hook_of_a_stage_without_a_hook_keeps_the_config() {
         assert_eq!(said.contains(kept), is_kept, "{stages}: {said}");
     }
 }
+
+#[test]
+fn hooks_with_an_entry_or_a_call_that_was_not_imported_stay() {
+    for (file, text) in [
+        (
+            "package.json",
+            "{\"simple-git-hooks\": {\"pre-commit\": \"npm test\", \"pre-comit\": \"npm run secrets\"}}\n",
+        ),
+        (
+            ".simple-git-hooks.json",
+            "{\"pre-commit\": \"npm test\", \"pre-push\": [\"npm run secrets\"]}\n",
+        ),
+        (
+            "package.json",
+            "{\"husky\": {\"hooks\": {\"pre-commit\": \"npm test\", \"pre-comit\": \"npm run secrets\"}}}\n",
+        ),
+        (
+            "lefthook.yml",
+            "pre-commit:\n  follow: true\n  commands:\n    test:\n      run: npm test\n",
+        ),
+    ] {
+        let (project, said) = migrated(&[(file, text)], &["--remove-sources"]);
+        assert!(said.contains(": 1 setting not imported"), "{text}: {said}");
+        let now = std::fs::read_to_string(project.root.join(file));
+        assert_eq!(now.unwrap_or_default(), text, "{said}");
+    }
+    let (project, said) = migrated(
+        &[
+            (
+                ".husky/pre-commit",
+                "npx lint-staged --diff=\"main...HEAD\"\n",
+            ),
+            (".lintstagedrc.json", "{\"*.py\": \"black\"}\n"),
+        ],
+        &["--remove-sources"],
+    );
+    assert!(said.contains("kept .husky"), "{said}");
+    assert!(project.root.join(".husky/pre-commit").exists(), "{said}");
+}

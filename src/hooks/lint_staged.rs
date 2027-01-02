@@ -185,7 +185,7 @@ fn import(top: &Path, migration: &mut Migration, hook: &str, args: &[String]) ->
         commands.extend(tasks.into_iter().map(|task| (glob.clone(), task)));
     }
     for name in lost {
-        migration.note(format!(
+        migration.lose(format!(
             "lint-staged runs with `{name}`, which rasp does not carry over"
         ));
     }

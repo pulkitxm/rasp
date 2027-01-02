@@ -51,7 +51,7 @@ impl Migration {
         }
     }
 
-    fn lose(&mut self, note: String) {
+    pub(super) fn lose(&mut self, note: String) {
         self.lost += 1;
         self.note(note);
     }
@@ -630,7 +630,7 @@ fn old_husky(top: &Path, migration: &mut Migration) -> Result<()> {
             .as_str()
             .filter(|_| GIT_HOOKS.contains(&hook.as_str()))
         else {
-            migration.note(format!(
+            migration.lose(format!(
                 "husky entry `{hook}` is not a git hook with a command"
             ));
             continue;
@@ -681,15 +681,15 @@ fn simple_git_hooks(top: &Path, migration: &mut Migration) -> Result<()> {
         if hook == "preserveUnused" {
             continue;
         }
-        let Some(command) = command.as_str() else {
+        let Some(command) = command
+            .as_str()
+            .filter(|_| GIT_HOOKS.contains(&hook.as_str()))
+        else {
+            migration.lose(format!(
+                "simple-git-hooks entry `{hook}` is not a git hook with a command"
+            ));
             continue;
         };
-        if !GIT_HOOKS.contains(&hook.as_str()) {
-            migration
-                .notes
-                .push(format!("simple-git-hooks entry `{hook}` is not a git hook"));
-            continue;
-        }
         shell_script(top, migration, hook, ("simple-git-hooks", ""), command)?;
     }
     migration.imported.push("simple-git-hooks".to_owned());
@@ -724,7 +724,6 @@ const LEFTHOOK_COMMAND: &[&str] = &[
     "description",
     "env",
     "exclude",
-    "follow",
     "glob",
     "name",
     "priority",
@@ -735,7 +734,7 @@ const LEFTHOOK_COMMAND: &[&str] = &[
     "skip",
     "stage_fixed",
 ];
-const LEFTHOOK_HOOK: &[&str] = &["commands", "follow", "jobs", "parallel", "piped", "scripts"];
+const LEFTHOOK_HOOK: &[&str] = &["commands", "jobs", "parallel", "piped", "scripts"];
 const LEFTHOOK_TOP: &[&str] = &[
     "$schema",
     "assert_lefthook_installed",
@@ -784,8 +783,11 @@ fn note_unknown_keys(migration: &mut Migration, place: &str, spec: &Yaml, known:
     let keys = spec
         .as_mapping()
         .into_iter()
-        .flat_map(|map| map.keys())
-        .filter_map(Yaml::as_str);
+        .flatten()
+        .filter(|(key, value)| {
+            key.as_str() != Some("follow") || value.as_bool().is_none_or(|follows| follows)
+        })
+        .filter_map(|(key, _)| key.as_str());
     for key in keys.filter(|key| !known.contains(key)) {
         migration.lose(format!(
             "`{key}` of lefthook {place} was dropped; port it by hand"
