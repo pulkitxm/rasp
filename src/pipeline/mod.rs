@@ -408,9 +408,17 @@ fn reads_sql(node: &Node) -> bool {
     node.spec.step.is_some_and(step::has_signs)
 }
 
-fn global_files(graph: &Graph, node: &Node) -> Vec<(String, PathBuf)> {
+fn folders_with_settings(graph: &Graph, loaded: &Loaded, node: &Node) -> BTreeSet<PathBuf> {
     let root = node.package.as_ref().and(graph.workspace.as_deref());
-    root.map_or_default(crate::workspaces::global_files)
+    let above = node
+        .spec
+        .run
+        .is_some()
+        .then(|| step::folders_above(node, loaded));
+    root.into_iter()
+        .chain(above.into_iter().flatten())
+        .map(Path::to_path_buf)
+        .collect()
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -422,25 +430,22 @@ struct Keyring<'a> {
     base: Option<&'a String>,
 }
 
-fn shared_by_packages(graph: &Graph, node: &Node, hashes: &mut Hashes) -> Result<Option<String>> {
-    let Some(root) = node.package.as_ref().and(graph.workspace.as_deref()) else {
-        return Ok(None);
-    };
+fn settings_shared_in(folder: &Path, hashes: &mut Hashes) -> Result<String> {
     let shared = Hashed {
-        dir: root.to_path_buf(),
+        dir: folder.to_path_buf(),
         inputs: Vec::new(),
         outputs: Vec::new(),
     };
     if let Some(known) = hashes.fresh(&shared) {
-        return Ok(Some(known.hash.clone()));
+        return Ok(known.hash.clone());
     }
     let content = Content {
-        hash: cache::hash_files(&global_files(graph, node))?,
+        hash: cache::hash_files(&crate::workspaces::global_files(folder))?,
         ..Content::default()
     };
     let hash = content.hash.clone();
     hashes.insert(shared, Arc::new(content));
-    Ok(Some(hash))
+    Ok(hash)
 }
 
 fn around_step(
@@ -541,13 +546,17 @@ fn node_key(
         .map(|step| around_step(node, step, ring.loaded, &content.files, hashes))
         .transpose()?;
     let compared = compared(node, ring.loaded, &content)?;
+    let shared: Vec<String> = folders_with_settings(ring.graph, ring.loaded, node)
+        .iter()
+        .map(|folder| settings_shared_in(folder, hashes))
+        .collect::<Result<_>>()?;
     Ok(Some(cache::key(&KeyParts {
         node,
         dep_keys,
         inputs: content.hash.clone(),
         config: ring.loaded.config_text.clone(),
         extra: std::iter::once(relative_dir(&ring.loaded.root, &node.dir))
-            .chain(shared_by_packages(ring.graph, node, hashes)?)
+            .chain(shared)
             .chain(upstream.iter().flat_map(|(wanted, content)| {
                 let dir = relative_dir(&ring.loaded.root, &wanted.dir);
                 [dir, content.hash.clone()]
@@ -1094,8 +1103,9 @@ impl Scheduler<'_> {
             self.remember(index, None);
             return Ok(());
         };
-        let beside = global_files(self.graph, node)
+        let beside = folders_with_settings(self.graph, self.loaded, node)
             .into_iter()
+            .flat_map(|folder| crate::workspaces::global_files(&folder))
             .chain(around.into_iter().flatten());
         others.extend(scene::looks(beside.map(|(_, path)| path).chain(compared)));
         let beyond = Hashed::around(node, self.loaded, &content.files);
