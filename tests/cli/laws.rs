@@ -194,6 +194,26 @@ fn counted(found: &[Finding]) -> String {
     )
 }
 
+fn is_staged_with_another_text(scope: &[&str], paths: &[&str]) -> bool {
+    scope.contains(&"--staged") && under(paths, BOTH)
+}
+
+#[track_caller]
+fn ends(run: Run, unread: bool, failing: bool) -> Run {
+    if !unread {
+        return run.exits(i32::from(failing));
+    }
+    run.exits(2)
+        .err("both.md: its text on disk is not the staged one")
+}
+
+fn summed(found: &[Finding], unread: bool) -> String {
+    if unread && found.is_empty() {
+        return "incomplete: ".to_owned();
+    }
+    counted(found)
+}
+
 fn check_findings(row: &[Vec<&'static str>], stem: &str) -> Vec<Finding> {
     let [_, scope, _, rules, config, _, _, paths, _] = row else {
         panic!("{row:?}")
@@ -280,16 +300,17 @@ fn obeys(command: &str, expected: Expected, row: &[Vec<&'static str>], pristine:
     let failing = wanted
         .iter()
         .any(|finding| finding.error || !row[5].is_empty());
-    let run = run.exits(i32::from(failing));
+    let unread = is_staged_with_another_text(&row[1], &row[7]);
+    let run = ends(run, unread, failing);
     match row[0].last() {
         Some(format) if *format != "pretty" => {
             if *format == "compact" && !row[6].is_empty() {
-                assert!(run.stdout.contains(&counted(&wanted)), "{run}");
+                assert!(run.stdout.contains(&summed(&wanted, unread)), "{run}");
             } else {
                 assert_eq!(findings(&run, format), wanted, "{run}");
             }
         }
-        _ => assert!(run.stdout.contains(&counted(&wanted)), "{run}"),
+        _ => assert!(run.stdout.contains(&summed(&wanted, unread)), "{run}"),
     }
 
     let touched: Vec<&String> = before
@@ -302,7 +323,7 @@ fn obeys(command: &str, expected: Expected, row: &[Vec<&'static str>], pristine:
         let mut fixable: Vec<&String> = found.iter().map(|finding| &finding.path).collect();
         fixable.dedup();
         assert_eq!(touched, fixable, "the wrong files changed in {run}");
-        drop(repo.rasp_in(cwd, &args).exits(0));
+        drop(ends(repo.rasp_in(cwd, &args), unread, false));
         assert_eq!(after, repo.files(), "a second fix changed files in {run}");
     } else {
         assert!(touched.is_empty(), "{touched:?} changed in {run}");
@@ -432,7 +453,8 @@ fn lint_obeys_its_laws_for_every_pair_of_options() {
         wanted.sort();
         let denying = !row[2].is_empty();
         let failing = row[4].is_empty() && wanted.iter().any(|finding| finding.error || denying);
-        let run = run.exits(i32::from(failing));
+        let unread = is_staged_with_another_text(&row[1], &row[5]);
+        let run = ends(run, unread, failing);
         let format = row[0]
             .last()
             .map_or("", |format| format.rsplit('=').next().unwrap_or(format));
@@ -445,7 +467,7 @@ fn lint_obeys_its_laws_for_every_pair_of_options() {
             "unix" | "concise" | "pylint" if row[3].is_empty() => {
                 assert_eq!(reports::compact(&run), wanted, "{run}");
             }
-            _ => assert!(run.stdout.contains(&counted(&wanted)), "{run}"),
+            _ => assert!(run.stdout.contains(&summed(&wanted, unread)), "{run}"),
         }
     });
 }

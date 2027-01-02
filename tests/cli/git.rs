@@ -745,7 +745,11 @@ fn files_a_conflict_or_the_user_took_off_the_disk_do_not_block_a_staged_run() {
     repo.git(&["mv", "a.md", "ours.md"]);
     repo.commit("ours");
     assert!(!repo.try_git(&["merge", "-q", "theirs"]));
-    drop(repo.rasp(&["check", "--staged"]).exits(0));
+    let run = repo.rasp(&["check", "--staged"]).exits(2);
+    for path in ["a.md", "ours.md", "theirs.md"] {
+        let said = format!("cannot check {path}: its merge is not finished");
+        assert!(run.stderr.contains(&said), "{run}");
+    }
     repo.git(&["merge", "--abort"]);
     repo.write("b.md", "Hidden.\n");
     repo.git(&["add", "b.md"]);
