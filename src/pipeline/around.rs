@@ -71,7 +71,7 @@ const SETTINGS_THAT_NAME_FILES: [&str; 20] = [
     "analysis_options.yaml",
     "biome.json",
     "jsconfig",
-    "mago.toml",
+    "mago.",
     "oxfmt.config.",
     "oxlint.config.",
     "package.json",
@@ -438,10 +438,37 @@ fn config_at(folder: &Path, name: &str) -> Option<PathBuf> {
     dunce::canonicalize(file).ok()
 }
 
-pub(super) fn named_by_settings(mut left: Vec<PathBuf>) -> Vec<PathBuf> {
-    left.retain(|path| names_files(path));
+fn is_of_mago(config: &Path) -> bool {
+    let name = config.file_name().unwrap_or_default();
+    name.to_string_lossy().starts_with("mago.")
+}
+
+fn config_folders(folder: &Path, text: &str) -> Vec<PathBuf> {
+    let is_end = |c: char| c.is_whitespace() || "\"'`,()[]{}<>=".contains(c);
+    let names: BTreeSet<&str> = text
+        .split(['"', '\'', '\n'])
+        .chain(text.split(is_end))
+        .filter(|name| !name.is_empty())
+        .collect();
+    names
+        .into_iter()
+        .map(|name| folder.join(name))
+        .filter(|path| path != folder && path.is_dir())
+        .flat_map(|path| ENDINGS_OF_SETTINGS.map(|ending| path.join(format!("mago.{ending}"))))
+        .filter_map(|path| dunce::canonicalize(path).ok())
+        .collect()
+}
+
+pub(super) fn named_by_settings(settings: Vec<PathBuf>, projects: &[&Path]) -> Vec<PathBuf> {
+    let settings = settings.into_iter().filter(|path| names_files(path));
+    let mut left: Vec<(PathBuf, bool)> = settings
+        .map(|path| {
+            let is_of_mago = is_of_mago(&path);
+            (path, is_of_mago)
+        })
+        .collect();
     let mut found = BTreeSet::new();
-    while let Some(file) = left.pop() {
+    while let Some((file, is_of_mago)) = left.pop() {
         let Some((text, folder)) = text_that_names_files(&file).zip(file.parent()) else {
             continue;
         };
@@ -451,9 +478,21 @@ pub(super) fn named_by_settings(mut left: Vec<PathBuf>) -> Vec<PathBuf> {
             .chain(text.split(is_end))
             .filter(|name| name.contains(['/', '.']) && !name.contains('*'))
             .collect();
-        for path in names.into_iter().filter_map(|name| config_at(folder, name)) {
+        let mut paths: Vec<PathBuf> = names
+            .iter()
+            .filter_map(|name| config_at(folder, name))
+            .collect();
+        if is_of_mago {
+            paths.extend(config_folders(folder, &text));
+            let beside = projects.iter().flat_map(|project| {
+                let names = names.iter();
+                names.filter_map(|name| config_at(project, name))
+            });
+            paths.extend(beside);
+        }
+        for path in paths {
             if found.insert(path.clone()) {
-                left.push(path);
+                left.push((path, is_of_mago));
             }
         }
     }
