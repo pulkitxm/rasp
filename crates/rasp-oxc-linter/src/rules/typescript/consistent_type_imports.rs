@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use oxc_ast::{
     AstKind, Comment,
     ast::{
-        ImportDeclaration, ImportDeclarationSpecifier, ImportDefaultSpecifier,
-        ImportNamespaceSpecifier, ImportSpecifier, Statement,
+        Class, ClassElement, ImportDeclaration, ImportDeclarationSpecifier, ImportDefaultSpecifier,
+        ImportNamespaceSpecifier, ImportSpecifier, MethodDefinition, Statement,
     },
 };
 use oxc_diagnostics::OxcDiagnostic;
@@ -287,6 +287,10 @@ impl Rule for ConsistentTypeImports {
                     // ['foo', 'bar', 'baz' ] => "foo, bar, and baz".
                     let type_imports = format_word_list(&type_names);
 
+                    let is_kept_at_run_time = type_references_without_type_qualifier
+                        .iter()
+                        .any(|specifier| is_named_in_a_decorated_class(specifier.symbol_id(), ctx));
+
                     let fixer_fn = |fixer: RuleFixer<'_, 'a>| {
                         let fix_options = FixOptions {
                             fixer,
@@ -309,7 +313,8 @@ impl Rule for ConsistentTypeImports {
                         // `import type {} from 'foo' assert { type: 'json' }` is invalid
                         // Import assertions cannot be used with type-only imports or exports.
                         if import_decl.with_clause.is_none() {
-                            ctx.diagnostic_with_fix(
+                            ctx.diagnostic_with_fix_if(
+                                !is_kept_at_run_time,
                                 type_over_value_diagnostic(import_decl.span),
                                 fixer_fn,
                             );
@@ -317,7 +322,8 @@ impl Rule for ConsistentTypeImports {
                         return;
                     }
 
-                    ctx.diagnostic_with_fix(
+                    ctx.diagnostic_with_fix_if(
+                        !is_kept_at_run_time,
                         some_imports_are_only_types_diagnostic(import_decl.span, &type_imports),
                         fixer_fn,
                     );
@@ -367,6 +373,29 @@ fn is_only_has_type_references(symbol_id: SymbolId, ctx: &LintContext) -> bool {
         return false;
     }
     peekable_iter.all(Reference::is_type)
+}
+
+fn is_decorated(class: &Class<'_>) -> bool {
+    let has_decorated_parameter = |method: &MethodDefinition<'_>| {
+        method.value.params.items.iter().any(|parameter| !parameter.decorators.is_empty())
+    };
+    !class.decorators.is_empty()
+        || class.body.body.iter().any(|element| match element {
+            ClassElement::MethodDefinition(method) => {
+                !method.decorators.is_empty() || has_decorated_parameter(method)
+            }
+            ClassElement::PropertyDefinition(property) => !property.decorators.is_empty(),
+            ClassElement::AccessorProperty(accessor) => !accessor.decorators.is_empty(),
+            _ => false,
+        })
+}
+
+fn is_named_in_a_decorated_class(symbol_id: SymbolId, ctx: &LintContext) -> bool {
+    ctx.semantic().symbol_references(symbol_id).any(|reference| {
+        ctx.nodes()
+            .ancestor_kinds(reference.node_id())
+            .any(|kind| matches!(kind, AstKind::Class(class) if is_decorated(class)))
+    })
 }
 
 struct FixOptions<'a, 'b> {
