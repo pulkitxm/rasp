@@ -42,6 +42,8 @@ USAGE = """Measure how much work rasp does, and compare its speed with other too
       the linker puts that text changes the whole count by up to 4 percent.
       "lint one" lints a single small script, and "long line" one with thousands
       of findings on a single line, like a minified file.
+      "schema tables" checks a rasp.toml that names the tables most projects
+      have, as rasp builds only the parts of its schema for the tables it finds.
       "deadcode js" and every line after it run on one small application with
       twelve packages, tools in Python, translations, schemas, workflows, tasks
       and a built site. "run warm" finds every task in the cache. watch is
@@ -80,6 +82,7 @@ COMMANDS = {
     "python lint warm": ["lint", "--no-fix"],
     "python fmt cold": ["fmt", "--check"],
     "python fmt warm": ["fmt", "--check"],
+    "schema tables": ["schema", "validate"],
 }
 
 IN_APP = {
@@ -231,6 +234,25 @@ schema = "schemas/service.json"
 tasks = [{tasks}]
 """,
 }
+
+TABLES = """[files]
+exclude = ["dist/**"]
+
+[fmt]
+print_width = 100
+
+[fmt.javascript]
+single_quote = true
+
+[lint]
+strict = true
+
+[lint.links]
+online = true
+
+[rules]
+no-comments = "off"
+"""
 
 MODULE = """import {{ useTranslations }} from "next-intl";
 
@@ -540,7 +562,10 @@ def count(options: argparse.Namespace) -> int:
             config.write_text(text, encoding="utf-8")
         (base / "app").mkdir()
         app(base / "app")
+        (base / "config").mkdir()
+        (base / "config" / "rasp.toml").write_text(TABLES, encoding="utf-8")
         roots = {"fmt cold": "plain", "fmt warm": "plain", "fmt rust": "rust"}
+        roots["schema tables"] = "config"
         roots |= dict.fromkeys(IN_APP, "app")
         for path in [*base.rglob("*"), base]:
             os.utime(path, (1_700_000_000, 1_700_000_000))
