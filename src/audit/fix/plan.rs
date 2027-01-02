@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use super::edit::{Change, Edit, Taken, apply, edit, in_order, runs_as_code};
+use super::names::is_in_the_source;
 use super::origin::Nature;
 use super::page::Page;
 use super::remedies::{Advice, FIXES, Kind, Step, already};
@@ -851,6 +852,19 @@ impl<'a> Planner<'a> {
         }
     }
 
+    fn written_at(&self, page: usize, about: Option<usize>) -> Option<Place> {
+        let entry = self
+            .site
+            .pages
+            .get(page)
+            .filter(|_| !self.site.is_built(page))?;
+        let tag = entry.page.tags.get(about?)?;
+        Some(Place {
+            file: entry.page.display.clone(),
+            line: entry.page.line_of_offset(tag.span.start),
+        })
+    }
+
     pub(crate) fn plan(&mut self, mut advice: Advice) -> Plan {
         advice.steps = merged(advice.steps);
         let mut plan = Plan {
@@ -862,7 +876,7 @@ impl<'a> Planner<'a> {
                     page: Some(left.page),
                     about: left.about,
                     reason: left.reason,
-                    places: Vec::new(),
+                    places: self.written_at(left.page, left.about).into_iter().collect(),
                 })
                 .collect(),
             ..Plan::default()
@@ -1091,6 +1105,13 @@ fn source_edits(
             && runs_as_code(text, source.dialect)
         {
             return Err("its text has braces, which the source would run as code".to_owned());
+        }
+        if let Change::Set("aria-label", name) = change
+            && !is_in_the_source(source, written, name)
+        {
+            return Err(
+                "the source computes what it stands for, so its name belongs there too".to_owned(),
+            );
         }
         if let Some(text) = inserted(change) {
             if source.dialect == Dialect::Jsx && text.starts_with("<!") {
