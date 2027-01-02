@@ -107,6 +107,7 @@ pub(super) fn write_number(number: &Number, f: &mut CssFormatter<'_, '_>) {
     let after = &source.as_bytes()[number.span.end as usize..];
     let next = after.first();
     if continues_name(to_span(number.span), source)
+        || is_named(to_span(number.span), source)
         || matches!(after, [b'.', digit, ..] if digit.is_ascii_digit())
     {
         write!(f, text(raw));
@@ -119,6 +120,14 @@ pub(super) fn write_number(number: &Number, f: &mut CssFormatter<'_, '_>) {
     }
 }
 
+/// For Prettier the value in `opacity=20.0` is a part of the word, so it stays as written.
+fn is_named(span: Span, source: SourceText<'_>) -> bool {
+    let before = source.as_bytes()[..span.start as usize].strip_suffix(b"=");
+    before
+        .and_then(|before| before.last())
+        .is_some_and(|&byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+}
+
 /// A dot at the end stays before a unit: `1.x` is no `1x`, and `5e0e6` is no `5e6`.
 pub(super) fn print_unit_number<'a>(raw: &'a str, unit: &str) -> Cow<'a, str> {
     let has_two_exponents = matches!(unit.as_bytes(), [b'e' | b'E', b'0'..=b'9' | b'-', ..])
@@ -128,6 +137,10 @@ pub(super) fn print_unit_number<'a>(raw: &'a str, unit: &str) -> Cow<'a, str> {
 
 fn write_dimension<'a>(dimension: &Dimension<'a>, f: &mut CssFormatter<'_, 'a>) {
     let source = f.context().source_text();
+    if is_named(to_span(dimension.span), source) {
+        write!(f, text(source.text_for(&to_span(dimension.span))));
+        return;
+    }
     let number = source.text_for(&to_span(dimension.value.span));
     if number.ends_with('.') || number.contains(['e', 'E']) {
         write!(f, text(arena_cow_str(&print_unit_number(number, dimension.unit.name), f)));
@@ -2974,7 +2987,11 @@ pub(super) fn write_component_value<'a>(
             write_number(&ratio.denominator, f);
         }
         ComponentValue::HexColor(hex) => {
-            write_hash(&source.text_for(&to_span(hex.span))[1..], f);
+            if is_named(to_span(hex.span), source) {
+                write!(f, text(source.text_for(&to_span(hex.span))));
+            } else {
+                write_hash(&source.text_for(&to_span(hex.span))[1..], f);
+            }
         }
         ComponentValue::TokenWithSpan(tok) => write_token(tok, f),
         ComponentValue::InterpolableIdent(InterpolableIdent::Literal(ident)) => {
