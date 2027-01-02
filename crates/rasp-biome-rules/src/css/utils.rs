@@ -203,6 +203,7 @@ pub fn is_known_type_selector(prop: &str) -> bool {
     HTML_TAGS.binary_search(&input.as_ref()).is_ok()
         || SVG_TAGS.binary_search(&prop).is_ok()
         || MATH_ML_TAGS.binary_search(&input.as_ref()).is_ok()
+        || input == "geolocation"
         || is_custom_element(prop)
 }
 

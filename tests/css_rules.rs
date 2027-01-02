@@ -698,3 +698,19 @@ fn a_css_module_needs_no_module_in_its_name() {
         &[("a:hoover { top: 0; }\n", "1:3")],
     );
 }
+
+#[test]
+fn an_element_with_a_namespace_cannot_be_judged() {
+    nothing_found(
+        "css-unknown-type-selector",
+        &[
+            "v\\:oval { top: 0; }\n",
+            "@namespace v url(\"urn:tea\");\nv|oval { top: 0; }\n",
+            "selectedcontent { top: 0; }\n",
+        ],
+    );
+    each_found(
+        "css-unknown-type-selector",
+        &[("bockquote { top: 0; }\n", "1:1")],
+    );
+}
