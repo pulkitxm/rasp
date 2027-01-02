@@ -343,10 +343,17 @@ fn get_extensionless_import(
         new_path.to_string()
     };
 
+    let is_as_resolved = !force_js_extensions && ctx.options().extension_mappings.is_none();
+    let leads_there = |specifier: &str| {
+        !is_as_resolved || ctx.resolved(specifier).path().as_path() == Some(resolved_path)
+    };
+    let suggestion = [new_path, path.with_extension(extension).into_string()]
+        .into_iter()
+        .find(|specifier| query_or_hash.is_none() && leads_there(specifier))
+        .map(|specifier| (specifier, extension.to_string()));
+
     Some(UseImportExtensionsState {
         module_name_token,
-        suggestion: query_or_hash
-            .is_none()
-            .then(|| (new_path, extension.to_string())),
+        suggestion,
     })
 }

@@ -835,6 +835,10 @@ oxlint 1.98.0 answers `--format nope` with ``Error: couldn't parse `nope`: 'nope
 
 A repair that would delete a comment together with code is left out as well. Two repairs get the parentheses that oxlint forgets: `[...await x].length` becomes `(await x).length`, and `await Promise.all([a ? b : c])` becomes `await (a ? b : c)`. `unicorn/prefer-at` does not report `x[x.length - 1]! += 1`, which `at` cannot write to.
 
+## TypeScript: an import gets the extension of the file that it leads to
+
+`./helpers.core.js` leads to `helpers.core.ts`. For this import `useImportExtensions` of Biome 2.6.4 suggests `./helpers.core.js.ts`, a file that does not exist. `biome/use-import-extensions` suggests `./helpers.core.ts`. It offers no fix when the new path would lead to another file than the old one.
+
 ## JavaScript: a method that strings have as well is not read as one of an array
 
 `slice` and `concat` exist on strings and on arrays, and oxlint 1.98.0 reads every one of them as the method of an array. In the line below, `unicorn/no-useless-spread` calls the spread useless, although it takes the string apart into its characters:
