@@ -216,6 +216,49 @@ fn names_of_one_settings_file_are_followed_over_every_step() {
     }
 }
 
+fn stays_cached(name: &str, at: &str, files: &[(&str, &str)]) {
+    let folder = tempfile::tempdir().unwrap();
+    let top = folder.path();
+    git(top);
+    for (path, content) in files {
+        write(top, path, content);
+    }
+    write(top, &format!("{at}/rasp.toml"), TASK);
+    let at = top.join(at);
+    assert!(!is_cached(&at), "{name}: the first run");
+    assert!(is_cached(&at), "{name}: nothing changed");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_folder_of_the_system_does_not_count() {
+    let temp = std::env::temp_dir();
+    let temp = temp.display();
+    stays_cached(
+        "the folder for temporary files",
+        "app",
+        &[
+            (
+                "app/settings.gradle.kts",
+                &format!("include(\":a\")\nproject(\":a\").projectDir = file(\"{temp}\")\n"),
+            ),
+            ("app/a.txt", "1\n"),
+        ],
+    );
+    stays_cached(
+        "headers of the system",
+        "app",
+        &[
+            ("app/CMakeLists.txt", "add_subdirectory(../far far)\n"),
+            (
+                "far/CMakeLists.txt",
+                "include_directories(/usr /tmp /etc ../../../../../../..)\nadd_library(far a.c)\n",
+            ),
+            ("far/a.c", "int a;\n"),
+        ],
+    );
+}
+
 #[test]
 fn many_packages_that_share_their_aliases_are_planned_soon() {
     const COUNT: usize = 150;
