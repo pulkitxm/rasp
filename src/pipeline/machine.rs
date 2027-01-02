@@ -10,6 +10,7 @@ use twox_hash::XxHash3_128;
 use super::Loaded;
 use super::cache::{Cache, Content, Kept, Reads};
 use super::graph::Node;
+use super::own::Own;
 use super::programs::{self, Names};
 use super::started::Started;
 use crate::browsers;
@@ -478,16 +479,18 @@ pub(super) fn fingerprint(
     cache: &Cache,
     loaded: &Loaded,
     node: &Node,
+    own: Option<&Own>,
     read: &[(&Path, &Content)],
 ) -> String {
+    let read = if own.is_some() { &[] } else { read };
     let named: Vec<Arc<Named>> = read
         .iter()
         .map(|(dir, content)| known_names(cache, dir, content))
         .filter(|named| !named.variables.is_empty() || !named.programs.is_empty())
         .collect();
-    let mut programs = programs_of(node, &named);
+    let mut programs = own.map_or_else(|| programs_of(node, &named), |own| own.programs.clone());
     let mut tools = programs::tools(&loaded.around, programs.clone());
-    if tools.contains_key("node") {
+    if own.is_none() && tools.contains_key("node") {
         add_scripts_of_packages(&mut programs, node, &loaded.root);
         tools = programs::tools(&loaded.around, programs);
     }

@@ -84,9 +84,10 @@ fn read_variables() -> String {
     format!("{found:?}")
 }
 
-fn programs_of(step: Step, dir: &Path, files: &[String]) -> Names {
+pub(super) fn programs_of(step: Step, dir: &Path, files: &[String]) -> Names {
     let names: &[&str] = match step {
         Step::Audit => &["node", "npm", programs::BROWSERS],
+        Step::Deadcode => &["git"],
         Step::Fmt => &["node"],
         Step::Lint => &[],
         _ => return Names::new(),
@@ -186,7 +187,7 @@ pub(super) const fn has_signs(step: Step) -> bool {
     matches!(step, Step::Lint | Step::Fmt)
 }
 
-fn folders_above<'a>(node: &'a Node, loaded: &'a Loaded) -> impl Iterator<Item = &'a Path> {
+pub(super) fn folders_above<'a>(node: &'a Node, loaded: &'a Loaded) -> impl Iterator<Item = &'a Path> {
     let top = up_to_repository(&loaded.root)
         .last()
         .filter(|top| top.join(".git").exists())
@@ -277,7 +278,10 @@ fn configs(node: &Node, loaded: &Loaded) -> Result<Vec<(String, PathBuf)>> {
 }
 
 pub(super) const fn reads_the_project(step: Step) -> bool {
-    matches!(step, Step::Check | Step::Lint | Step::Schema)
+    matches!(
+        step,
+        Step::Check | Step::Deadcode | Step::Lint | Step::Schema
+    )
 }
 
 fn named_in_configs(loaded: &Loaded) -> Vec<(String, PathBuf)> {

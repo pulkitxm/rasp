@@ -692,6 +692,11 @@ fn on_path(folders: &[PathBuf], name: &str) -> Vec<PathBuf> {
     found
 }
 
+pub(super) fn first_on_path(name: &str) -> Option<PathBuf> {
+    let folders = with_known(|known| Arc::clone(&known.folders));
+    on_path(&folders, name).into_iter().next()
+}
+
 pub(super) fn listed(folder: &Path) -> Vec<PathBuf> {
     let entries = rasp_write::list(folder).unwrap_or_default();
     let mut paths: Vec<PathBuf> = entries.into_iter().map(|entry| entry.path()).collect();
