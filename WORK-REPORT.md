@@ -19,6 +19,7 @@ Each has its own commit, with a test that fails before it and passes with it.
 | A cache hit wrote over the outputs of a run that was going on, which then stored them as its own | `pass_env = ["MODE"]`, `MODE=a rasp run build` and beside it `MODE=b` from the cache |
 | After a SIGKILL of `rasp run`, as from an agent whose time is up, the command went on and a second run cached the mixed output | kill -9 in the middle of a task, then `rasp run` |
 | A `rasp.toml` that is a link to a missing file was passed over: "no problems", exit code 0 | `ln -s ../shared/rasp.toml rasp.toml` without the shared folder |
+| `rasp fmt` rewrote files with other settings when `.prettierrc`, `.editorconfig` or `biome.json` is a link to a missing file | `ln -s ../shared/x .prettierrc; rasp fmt` |
 | `rasp fmt`, `spell`, `doctor`, `config migrate` and `ci import` waited without end for a settings file that is a named pipe | `mkfifo .editorconfig`, `_typos.toml`, `pyproject.toml`, `.flake8`, `.github/workflows/ci.yml` |
 | `config migrate`, `hooks`, `watch` and `workspaces` said only "No such file or directory" in a folder that was removed | `mkdir x; cd x; rmdir ../x; rasp watch` |
 | `rasp lsp` waited without end, or ended without a word | `Content-Length: 2\n\n{}`, empty stdin |

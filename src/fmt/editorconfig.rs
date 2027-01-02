@@ -24,7 +24,7 @@ const LONGEST_RANGE: usize = 10_000;
 
 impl EditorConfig {
     pub(super) fn read(file: &Path) -> Option<Self> {
-        let text = rasp_write::own_utf8(file)?;
+        let text = rasp_write::own_settings(file)?;
         Self::parse(text.trim_start_matches('\u{feff}'), file.parent()?)
     }
 

@@ -982,7 +982,6 @@ fn outputs_from_the_cache_wait_for_a_run_that_writes_them() {
         wait_until(&mut || dir.path().join("begun.a").exists());
         if is_killed {
             slow.kill().unwrap();
-            _ = slow.wait().unwrap();
         }
         let mut other = run("b", "other");
         wait_until(&mut || {
@@ -992,11 +991,12 @@ fn outputs_from_the_cache_wait_for_a_run_that_writes_them() {
         assert!(other.wait().unwrap().success());
         assert_eq!(read(dir.path(), "out.txt"), "b\n");
         wait_until(&mut || dir.path().join("ended.a").exists());
+        let ended = slow.wait().unwrap();
         if is_killed {
             let said = read(dir.path(), "other");
             assert!(said.contains("a rasp that was killed"), "{said}");
         } else {
-            assert!(slow.wait().unwrap().success());
+            assert!(ended.success());
         }
         assert!(run("a", "said").wait().unwrap().success());
         assert_eq!(read(dir.path(), "out.txt"), "a\n", "killed: {is_killed}");
