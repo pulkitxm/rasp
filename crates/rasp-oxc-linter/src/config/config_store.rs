@@ -391,8 +391,14 @@ impl ConfigStore {
             base: base_config,
             nested_configs,
             external_plugin_store: Arc::new(external_plugin_store),
-            chosen_typed_rules: chosen::typed(),
+            chosen_typed_rules: Vec::new(),
         }
+    }
+
+    #[must_use]
+    pub fn with_chosen_typed_rules(mut self, names: Vec<String>) -> Self {
+        self.chosen_typed_rules = names;
+        self
     }
 
     /// Serializes the built root configuration.

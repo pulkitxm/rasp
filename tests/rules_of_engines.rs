@@ -256,3 +256,58 @@ fn a_plugin_that_the_project_does_not_name_is_turned_on_for_one_rule() {
     assert_eq!(run.code, Some(1), "{}", run.said);
     assert!(run.said.contains("no-cycle"), "{}", run.said);
 }
+
+const IN_A_CIRCLE: [(&str, &str); 2] = [
+    (
+        "a.js",
+        "import { b } from './b.js';\nexport const a = () => b;\n",
+    ),
+    (
+        "b.js",
+        "import { a } from './a.js';\nexport const b = () => a;\n",
+    ),
+];
+
+fn in_a_circle(folder: &str) -> Vec<(String, String)> {
+    IN_A_CIRCLE
+        .iter()
+        .map(|(name, text)| (format!("{folder}/{name}"), (*text).to_owned()))
+        .collect()
+}
+
+#[test]
+fn a_rule_that_reads_other_files_runs_wherever_a_config_turns_it_on() {
+    let rule = "\"oxlint/import/no-cycle\" = \"error\"";
+    let nested = format!("[rules]\n{rule}\n");
+    let for_places = format!("[[overrides]]\nfiles = [\"far/**\"]\nrules = {{ {rule} }}\n");
+    for (config, text) in [
+        ("part/rasp.toml", nested.as_str()),
+        ("part/rasp.toml", for_places.as_str()),
+        ("part/far/.rasp.toml", nested.as_str()),
+        ("rasp.toml", nested.as_str()),
+    ] {
+        let circles = [in_a_circle("part/far"), in_a_circle("other")].concat();
+        let mut files: Vec<(&str, &str)> = vec![(config, text)];
+        files.extend(
+            circles
+                .iter()
+                .map(|(path, text)| (path.as_str(), text.as_str())),
+        );
+        for args in [&[][..], &["part/far/a.js", "part/far/b.js"]] {
+            let run = lint(&files, args);
+            assert_eq!(run.code, Some(1), "{config} {text}: {}", run.said);
+            assert!(
+                run.said.contains("part/far/a.js:1"),
+                "{config}: {}",
+                run.said
+            );
+            let elsewhere = run.said.contains("other/a.js:1");
+            assert_eq!(
+                elsewhere,
+                config == "rasp.toml" && args.is_empty(),
+                "{}",
+                run.said
+            );
+        }
+    }
+}

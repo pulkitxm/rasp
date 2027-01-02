@@ -14,7 +14,21 @@ pub type Chosen = Arc<[(RuleEnum, AllowWarnDeny)]>;
 pub struct ChosenRules {
     pub of_file: fn(&Path) -> Option<Chosen>,
     pub everywhere: fn() -> Option<Chosen>,
-    pub in_places: fn() -> Option<Chosen>,
+    pub turned_on: fn(&mut dyn Iterator<Item = &Path>) -> Option<Chosen>,
+}
+
+#[derive(Debug, Default)]
+pub struct TurnedOn(Vec<RuleEnum>);
+
+impl TurnedOn {
+    pub fn typed(&self) -> Vec<String> {
+        let typed = self.0.iter().filter(|rule| rule.is_tsgolint_rule());
+        typed.map(|rule| format!("{}/{}", rule.plugin_name(), rule.name())).collect()
+    }
+
+    pub fn needs_modules(&self) -> bool {
+        self.0.iter().any(|rule| rule.plugin_name() == "import")
+    }
 }
 
 static CHOSEN: OnceLock<ChosenRules> = OnceLock::new();
@@ -27,29 +41,11 @@ pub(super) fn everywhere() -> Option<Chosen> {
     (CHOSEN.get()?.everywhere)()
 }
 
-fn turned_on() -> Vec<RuleEnum> {
-    let Some(chosen) = CHOSEN.get() else {
-        return Vec::new();
-    };
-    [(chosen.everywhere)(), (chosen.in_places)()]
-        .iter()
-        .flatten()
-        .flat_map(|rules| rules.iter())
-        .filter(|(_, level)| level.is_warn_deny())
-        .map(|(rule, _)| rule.clone())
-        .collect()
-}
-
-pub(super) fn typed() -> Vec<String> {
-    turned_on()
-        .iter()
-        .filter(|rule| rule.is_tsgolint_rule())
-        .map(|rule| format!("{}/{}", rule.plugin_name(), rule.name()))
-        .collect()
-}
-
-pub fn chosen_rules_need_modules() -> bool {
-    turned_on().iter().any(|rule| rule.plugin_name() == "import")
+pub fn chosen_rules_in<'f>(files: impl Iterator<Item = &'f Path>) -> TurnedOn {
+    let mut files = files;
+    let chosen = CHOSEN.get().and_then(|chosen| (chosen.turned_on)(&mut files));
+    let on = chosen.iter().flat_map(|rules| rules.iter());
+    TurnedOn(on.filter(|(_, level)| level.is_warn_deny()).map(|(rule, _)| rule.clone()).collect())
 }
 
 pub(super) fn with_levels(

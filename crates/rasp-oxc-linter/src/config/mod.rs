@@ -15,7 +15,7 @@ mod oxlintrc;
 pub mod plugins;
 mod rules;
 mod settings;
-pub use chosen::{ChosenRules, choose_rules_with, chosen_rules_need_modules};
+pub use chosen::{ChosenRules, TurnedOn, choose_rules_with, chosen_rules_in};
 pub use config_builder::{ConfigBuilderError, ConfigStoreBuilder};
 pub use config_store::{Config, ConfigStore, ResolvedLinterState};
 pub use env::OxlintEnv;

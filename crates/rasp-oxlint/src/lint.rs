@@ -381,10 +381,13 @@ impl CliRunner {
         // TODO(refactor): pull this into a shared function, so that the language server can use
         // the same functionality.
         let use_cross_module = lint_config.plugins().has_import()
-            || oxc_linter::chosen_rules_need_modules()
+            || chosen.needs_modules()
             || nested_configs.values().any(|config| config.plugins().has_import());
+        let chosen =
+            oxc_linter::chosen_rules_in(files_to_lint.iter().map(|path| Path::new(path.as_ref())));
 
-        let config_store = ConfigStore::new(lint_config, nested_configs, external_plugin_store);
+        let config_store = ConfigStore::new(lint_config, nested_configs, external_plugin_store)
+            .with_chosen_typed_rules(chosen.typed());
         let type_check_only = self.options.type_check_only;
         let mut type_aware = config_store.type_aware_enabled();
         let mut type_check = config_store.type_check_enabled();

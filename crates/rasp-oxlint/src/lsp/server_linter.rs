@@ -54,6 +54,15 @@ use crate::{
     utils::normalize_path,
 };
 
+fn chosen_rules_below(root: &Path) -> oxc_linter::TurnedOn {
+    let found = rasp_grep::ignore::WalkBuilder::new(root).hidden(false).build().flatten();
+    let files: Vec<PathBuf> = found
+        .filter(|entry| entry.file_type().is_some_and(|kind| !kind.is_dir()))
+        .map(rasp_grep::ignore::DirEntry::into_path)
+        .collect();
+    oxc_linter::chosen_rules_in(files.iter().map(PathBuf::as_path))
+}
+
 #[derive(Default)]
 pub struct ServerLinterBuilder {
     external_linter: Option<ExternalLinter>,
@@ -176,7 +185,7 @@ impl ServerLinterBuilder {
         let fix_kind = FixKind::from(options.fix_kind);
 
         let use_cross_module = config_builder.plugins().has_import()
-            || oxc_linter::chosen_rules_need_modules()
+            || chosen_rules_below(&root_path).needs_modules()
             || (use_nested_config
                 && nested_configs.values().any(|config| config.plugins().has_import()));
 

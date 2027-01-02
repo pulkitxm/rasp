@@ -38,15 +38,19 @@ impl Set {
     }
 
     pub(crate) fn scripts(&self) -> Option<oxlint::Chosen> {
-        self.scripts
-            .get_or_init(|| oxlint::chosen(&self.of_engine(SCRIPTS)))
-            .clone()
+        let chosen = || {
+            let levels = self.of_engine(SCRIPTS);
+            (!levels.is_empty()).then(|| oxlint::chosen(&levels))?
+        };
+        self.scripts.get_or_init(chosen).clone()
     }
 
     pub(crate) fn python(&self) -> Option<python::Chosen> {
-        self.python
-            .get_or_init(|| python::chosen(&self.of_engine(PYTHON)))
-            .clone()
+        let chosen = || {
+            let levels = self.of_engine(PYTHON);
+            (!levels.is_empty()).then(|| python::chosen(&levels))?
+        };
+        self.python.get_or_init(chosen).clone()
     }
 }
 
@@ -242,17 +246,47 @@ impl Now {
         found
     }
 
-    fn of(&self, file: &Path) -> Option<Arc<Set>> {
+    fn whole(&self, file: &Path) -> PathBuf {
         let whole = self.cwd.join(file);
-        let whole = if whole.starts_with(&self.root) {
-            whole
-        } else {
-            let real = whole.canonicalize().unwrap_or(whole);
-            let inside = real.strip_prefix(dunce::simplified(&self.root));
-            inside.map_or_else(|_| real.clone(), |inside| self.root.join(inside))
-        };
-        let home = self.tree.home(whole.parent()?).ok()?;
-        self.of_home(&home)?.of(&whole)
+        if whole.starts_with(&self.root) {
+            return whole;
+        }
+        let real = whole.canonicalize().unwrap_or(whole);
+        let inside = real.strip_prefix(dunce::simplified(&self.root));
+        inside.map_or_else(|_| real.clone(), |inside| self.root.join(inside))
+    }
+
+    fn of_folder_with(&self, whole: &Path) -> Option<Arc<OfHome>> {
+        self.of_home(&self.tree.home(whole.parent()?).ok()?)
+    }
+
+    fn of(&self, file: &Path) -> Option<Arc<Set>> {
+        let whole = self.whole(file);
+        self.of_folder_with(&whole)?.of(&whole)
+    }
+
+    fn sets(&self, files: &mut dyn Iterator<Item = &Path>) -> Vec<Arc<Set>> {
+        let mut sets: Vec<Arc<Set>> = Vec::new();
+        let mut last: Option<(&Path, Option<Arc<OfHome>>)> = None;
+        for file in files {
+            let Some(folder) = file.parent() else {
+                continue;
+            };
+            let home = match &last {
+                Some((known, home)) if *known == folder => home,
+                _ => {
+                    let home = self.of_folder_with(&self.whole(file));
+                    &last.insert((folder, home)).1
+                }
+            };
+            let set = home.as_ref().and_then(|home| home.of(&self.whole(file)));
+            if let Some(set) = set
+                && !sets.iter().any(|known| Arc::ptr_eq(known, &set))
+            {
+                sets.push(set);
+            }
+        }
+        sets
     }
 
     fn at_root(&self) -> Option<Arc<OfHome>> {
@@ -285,9 +319,9 @@ pub(crate) fn everywhere() -> Option<Arc<Set>> {
     Some(Arc::clone(&now()?.at_root()?.everywhere))
 }
 
-pub(crate) fn in_places() -> Option<Arc<Set>> {
-    let home = now()?.at_root()?;
-    let all = home.in_places.iter().flat_map(|(_, levels)| levels);
+pub(crate) fn turned_on(files: &mut dyn Iterator<Item = &Path>) -> Option<Arc<Set>> {
+    let sets = now()?.sets(files);
+    let all = sets.iter().flat_map(|set| &set.levels);
     let on = all.filter(|(_, level)| **level != Severity::Off);
     Some(Arc::new(Set::new(
         on.map(|(id, level)| (id.clone(), *level)).collect(),
