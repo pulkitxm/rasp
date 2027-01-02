@@ -67,4 +67,4 @@ Findings 3 to 9 in 0.1.10: no folder outside of the workspace counts there, and 
 
 ## Checks
 
-Done and clean: `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings`, `scripts/clippy-elsewhere.py` for Windows and macOS, every test program of this area (caches, pipelines, workspaces, watch, daemon, the unit tests of rasp), the tests about unreadable files without root, and the new growth test. 263 of 813 test programs are through without a failure. Still running: the other test programs and the count of instructions.
+Done and clean: `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings`, `scripts/clippy-elsewhere.py` for Windows and macOS, every test program of this area (caches, pipelines, workspaces, watch, daemon, the unit tests of rasp), the tests about unreadable files without root, and the new growth test. All growth tests pass with an optimised build. 545 of 813 test programs are through without a failure. Still running: the other test programs and the count of instructions.
