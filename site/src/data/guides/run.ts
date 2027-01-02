@@ -52,7 +52,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--config <CONFIG>",
-              text: "Read this `rasp.toml` instead of searching for one. Its directory becomes the project root.",
+              text: "Read this `rasp.toml`, under any name, instead of searching for one. Its directory becomes the project root. The built-in steps read it too, except `loc`, which has no such option. A `run` command does not: write `rasp deadcode --config team.toml` there.",
             },
           ],
         },
