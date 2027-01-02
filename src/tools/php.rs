@@ -56,11 +56,20 @@ fn project_php(dir: &Path) -> Result<Option<String>, LeftAlone> {
             return None;
         };
         let manifest: serde_json::Value = serde_json::from_slice(&text).ok()?;
-        let (major, minor) = oldest_allowed(manifest.pointer("/require/php")?.as_str()?)?;
-        Some(format!("{major}.{minor}"))
+        let oldest = oldest_allowed(manifest.pointer("/require/php")?.as_str()?);
+        Some(oldest.map(|(major, minor)| format!("{major}.{minor}")))
     });
+    let version = version.flatten();
     unread.map_or(Ok(version), |path| {
         Err(super::project_formatter::unread_config(&path))
+    })
+}
+
+fn names_a_php(dir: &Path) -> bool {
+    dir.ancestors().any(|dir| {
+        let text = rasp_write::own_file(&dir.join("composer.json")).unwrap_or_default();
+        let manifest: Result<serde_json::Value, _> = serde_json::from_slice(&text);
+        manifest.is_ok_and(|manifest| manifest.pointer("/require/php").is_some())
     })
 }
 
@@ -404,8 +413,10 @@ fn corrected(dir: &Path, offered: Vec<Issue>, texts: Texts) -> Vec<Corrected> {
             && let Some(folder) = path.parent()
             && oldest
                 .entry(folder.to_path_buf())
-                .or_insert_with(|| {
-                    project_php(folder).map_or(Some((0, 0)), |version| oldest_allowed(&version?))
+                .or_insert_with(|| match project_php(folder) {
+                    Ok(Some(version)) => oldest_allowed(&version),
+                    Ok(None) if !names_a_php(folder) => None,
+                    Ok(None) | Err(_) => Some((0, 0)),
                 })
                 .is_none_or(|version| version >= first_php_that_reads(&issue.code))
             && issue
