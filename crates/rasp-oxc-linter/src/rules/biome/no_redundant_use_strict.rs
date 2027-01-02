@@ -95,7 +95,9 @@ impl Rule for NoRedundantUseStrict {
     }
 
     fn run_once(&self, ctx: &LintContext) {
-        self.0.run("noRedundantUseStrict", ctx);
+        if ctx.source_text().contains("use strict") {
+            self.0.run_as_script("noRedundantUseStrict", ctx);
+        }
     }
 
     fn should_run(&self, ctx: &ContextHost) -> bool {

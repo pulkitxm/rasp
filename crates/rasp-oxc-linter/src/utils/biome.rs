@@ -2,7 +2,8 @@ use camino::Utf8Path;
 use oxc_diagnostics::OxcDiagnostic;
 use oxc_span::Span;
 use rasp_biome_rules::{
-    Change, JsFileSource, Problem, check_options, problems, source_in_page, source_of,
+    Change, JsFileSource, Problem, check_options, is_script_of_node, problems, source_in_page,
+    source_of,
 };
 use serde::de::Error;
 use serde_json::{Map, Value};
@@ -46,6 +47,19 @@ impl BiomeRule {
         let Some((path, source)) = biome_source(ctx) else {
             return;
         };
+        self.run_as(rule, path, source, ctx);
+    }
+
+    pub fn run_as_script(&self, rule: &str, ctx: &LintContext) {
+        let Some((path, source)) = biome_source(ctx) else {
+            return;
+        };
+        let is_script = !ctx.module_record().has_module_syntax && is_script_of_node(path);
+        let source = if is_script { source_in_page(false) } else { source };
+        self.run_as(rule, path, source, ctx);
+    }
+
+    fn run_as(&self, rule: &str, path: &Utf8Path, source: JsFileSource, ctx: &LintContext) {
         let Ok(found) = problems(ctx.source_text(), source, path, rule, &self.0) else {
             return;
         };

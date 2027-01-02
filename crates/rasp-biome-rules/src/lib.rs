@@ -110,6 +110,16 @@ pub fn source_of(path: &Utf8Path) -> Option<JsFileSource> {
     Some(source)
 }
 
+pub fn is_script_of_node(path: &Utf8Path) -> bool {
+    let kind = match path.extension() {
+        Some("cjs") => return true,
+        Some("js") => services::project::Project::of(path).manifest(),
+        _ => None,
+    };
+    kind.and_then(|(_, manifest)| manifest.r#type)
+        .is_some_and(|kind| kind.is_commonjs())
+}
+
 pub fn source_in_page(is_module: bool) -> JsFileSource {
     if is_module {
         JsFileSource::js_module()
