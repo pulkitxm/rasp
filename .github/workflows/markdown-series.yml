@@ -1,0 +1,64 @@
+name: markdown series
+
+on:
+  push:
+    branches: [markdown-lint-next]
+    paths: [.github/workflows/markdown-series.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: markdown-series
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  BASE: daea4dac7f740b6e488cb0602b61ee9e3d591a1b
+  MARKDOWN: 0b9a15c3b76662f0ee6c50e29c3c41a0fe4fa2db
+
+jobs:
+  tests:
+    name: Every test of ${{ matrix.branch }} on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        branch: [yaml-lint, markdown-lint]
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 240
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - if: runner.os == 'Windows'
+        run: git config --global core.longpaths true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.branch }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: rustfmt, clippy
+          targets: x86_64-pc-windows-msvc, aarch64-apple-darwin
+      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2
+        with:
+          tool: cargo-nextest@0.9.154
+      - uses: ./.github/actions/parity-tools
+      - run: cargo fetch --locked
+      - run: cargo build --config .github/tests.toml --locked --bin rasp
+      - uses: ./.github/actions/managed-tools
+        with:
+          binary: target/debug/rasp
+      - run: |
+          failed=0
+          for part in 1 2 3; do
+            cargo nextest run --config .github/tests.toml --workspace --locked --exclude 'rasp-oxc-*' --exclude rasp-oxlint --profile parts --no-fail-fast --partition "slice:$part/3" || failed=1
+          done
+          exit "$failed"
+      - if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: cargo nextest run --config .github/tests.toml --locked -p rasp-oxc-formatter-markdown --lib --profile alone --no-fail-fast
+      - if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: cargo nextest run --config .github/tests.toml --locked --no-default-features --bin rasp --profile parts --no-fail-fast
+      - if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: python3 scripts/clippy-elsewhere.py
