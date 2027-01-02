@@ -9,3 +9,5 @@ Base: origin/settings-with-all-reviews. A wrong "cached" is the worst fault that
 5. A table for the docs: what counts for a key, by kind of project, each row proven.
 
 Also part of this order, a fault of speed that 0.1.11 brings: with 100 packages that share aliases and all reach each other, the first run needs 7.8 s, with 0.1.10 0.4 s, because the far folders are read again after every finished task (found in git show origin/wip-far-folders-in-0-1-11:WORK-REPORT.md; look first whether that branch has repaired it). Repair it with a test that counts the folders read, not seconds.
+
+Also slower than 0.1.10, named in the notes of 0.1.11: planning 200 packages that all use each other in a circle needs 2.5 s, before 0.24 s, and a run of ONE task there 1.7 s of CPU, before 0.01 s. Repair both and guard them with a test that counts lookups or folders read, never seconds.
