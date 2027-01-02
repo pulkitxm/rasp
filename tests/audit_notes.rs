@@ -121,3 +121,21 @@ fn a_warning_of_lighthouse_is_told_once_for_all_pages() {
     assert_eq!(told.report["notes"], json!([note]), "{}", told.shown);
     assert!(told.shown.contains(&note), "{}", told.shown);
 }
+
+#[test]
+fn a_page_without_a_score_is_measured_again_and_then_fails_with_the_reason() {
+    let broken = page(|report| {
+        report["categories"]["performance"]["score"] = Value::Null;
+        report["audits"]["speed-index"] = json!({
+            "score": null, "scoreDisplayMode": "error", "errorMessage": "no frames were drawn"
+        });
+    });
+    let told = audited(&broken, None, &["--page", "/a/"]);
+    assert_eq!((told.code, told.runs), (Some(1), 2), "{}", told.shown);
+    assert_eq!(
+        told.report["failed"][0]["message"],
+        "Lighthouse gave no performance score, because the audit speed-index broke: no frames were drawn"
+    );
+    let told = audited(&page(|_| ()), Some(&broken), &["--page", "/a/"]);
+    assert_eq!((told.code, told.runs), (Some(0), 2), "{}", told.shown);
+}
