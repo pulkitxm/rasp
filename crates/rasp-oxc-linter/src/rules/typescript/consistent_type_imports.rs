@@ -292,6 +292,11 @@ impl Rule for ConsistentTypeImports {
                         .any(|specifier| is_named_in_a_decorated_class(specifier.symbol_id(), ctx));
 
                     let fixer_fn = |fixer: RuleFixer<'_, 'a>| {
+                        if import_decl.with_clause.is_some()
+                            && matches!(self.fix_style, FixStyle::SeparateTypeImports)
+                        {
+                            return fixer.noop();
+                        }
                         let fix_options = FixOptions {
                             fixer,
                             import_decl,

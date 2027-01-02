@@ -748,3 +748,10 @@ fn an_import_that_a_decorator_may_read_keeps_its_value() {
     let fixed = plain.replace("import {", "import type {");
     assert_eq!(fixed_by(rule, "a.ts", &plain), fixed);
 }
+
+#[test]
+fn an_import_with_attributes_is_not_split() {
+    let source = "import till, { type Coin, Shop } from './till.json' with { type: 'json' };\nexport const a: Shop = till as Coin;\n";
+    let fixed = fixed_by("typescript/consistent-type-imports", "a.ts", source);
+    assert_eq!(fixed, source);
+}
