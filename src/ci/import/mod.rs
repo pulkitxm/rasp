@@ -968,8 +968,13 @@ pub(crate) fn import(root: &Path, origins: &[Origin], dry_run: bool) -> Result<E
             );
         }
         bail!(
-            "{} has nothing rasp can run on this machine",
-            found.files.join(", ")
+            "{} {} nothing rasp can run on this machine",
+            found.files.join(", "),
+            if found.files.len() == 1 {
+                "has"
+            } else {
+                "have"
+            }
         );
     }
     let change = target.with(&imported)?;

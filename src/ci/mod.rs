@@ -125,11 +125,14 @@ pub(crate) fn set_up(root: &Path) -> Result<ExitCode> {
         )?;
     }
     let installed = crate::hooks::install_local_ci(root, false)?;
-    Ok(if code == ExitCode::SUCCESS {
-        installed
-    } else {
-        code
-    })
+    if code == ExitCode::SUCCESS {
+        return Ok(installed);
+    }
+    writeln!(
+        std::io::stderr(),
+        "no CI was imported, hence exit code 1; the hooks are set up, and `rasp ci` runs rasp's own checks until rasp.toml has a ci pipeline"
+    )?;
+    Ok(code)
 }
 
 fn before_push(loaded: &Loaded, args: &mut CiArgs) -> Result<ExitCode> {
