@@ -509,3 +509,33 @@ fn a_duplicate_selector_is_shown_as_it_is_written() {
     let message = "Duplicate selector list \".tea:is(.b, .a).cup > a\".";
     assert!(run.stdout.contains(message), "{}", run.both());
 }
+
+#[test]
+fn a_fallback_for_older_browsers_is_no_duplicate_property() {
+    nothing_found(
+        "css-duplicate-properties",
+        &[
+            "a { height: 100vh; height: 100dvh; }\n",
+            "a { font-size: 14px; font-size: 1.4rem; }\n",
+            "a { display: -webkit-box; display: -ms-flexbox; display: flex; }\n",
+            "a { text-align: inherit; text-align: -webkit-match-parent; }\n",
+            "a { border-radius: 2px; border-radius: var(--round); }\n",
+            "a { overflow: hidden; overflow: clip; }\n",
+            "a { color: #000; color: #0008; }\n",
+            "a { text-decoration: underline; text-decoration: underline dotted; }\n",
+            "a { -webkit-transition: top 1s; transition: top 1s; -webkit-transition: top var(--t); transition: top var(--t); }\n",
+            "p { margin-left: 4px; Margin-left: 4px; }\n",
+            "@utility tab-* { & { tab-size: --value(--tab-*); tab-size: --value(integer); } }\n",
+        ],
+    );
+    each_found(
+        "css-duplicate-properties",
+        &[
+            ("a { color: red; color: blue; }\n", "1:17"),
+            ("a { height: 1px; top: 0; height: 2em; }\n", "1:26"),
+            ("a { height: 1px; height: 2px; }\n", "1:18"),
+        ],
+    );
+    let both = "a { top: 0; left: 0; top: 1px; left: 1px; }\n";
+    assert_eq!(places("css-duplicate-properties", both), ["1:22", "1:32"]);
+}

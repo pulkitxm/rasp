@@ -1,12 +1,13 @@
 use biome_analyze::{Rule, RuleDiagnostic, RuleSource, context::RuleContext, declare_lint_rule};
 use biome_console::markup;
-use biome_css_syntax::{CssDeclarationOrRuleList, CssKeyframesAtRule};
+use biome_css_syntax::{CssDeclaration, CssDeclarationOrRuleList, CssKeyframesAtRule};
 use biome_diagnostics::Severity;
 use biome_rowan::{AstNode, TextRange, TokenText};
 use biome_rule_options::no_duplicate_properties::NoDuplicatePropertiesOptions;
 use rustc_hash::FxHashMap;
 use std::collections::hash_map::Entry;
 
+use crate::css::fallback::{is_fallback, takes_utility_value, without_prefix};
 use crate::css::services::semantic::Semantic;
 
 declare_lint_rule! {
@@ -14,10 +15,10 @@ declare_lint_rule! {
     ///
     /// This rule checks the declaration blocks for duplicate properties. It ignores custom properties and declarations inside `@keyframes` blocks.
     ///
-    /// ## SCSS limitations
-    ///
-    /// Declarations are compared within each authored declaration block. The rule does not expand
-    /// mixins or includes, so duplicates introduced only after SCSS expansion are not reported.
+    /// Two declarations of a property that stand next to each other are a fallback for older
+    /// browsers, and not reported, when their values have another number of parts or use other
+    /// units, functions or keywords of a browser. The same property with the prefix of a browser can
+    /// stand between them.
     ///
     /// ## Examples
     ///
@@ -39,6 +40,13 @@ declare_lint_rule! {
     /// }
     /// ```
     ///
+    /// ```css
+    /// a {
+    ///   height: 100vh;
+    ///   height: 100dvh;
+    /// }
+    /// ```
+    ///
     pub NoDuplicateProperties {
         version: "1.9.4",
         name: "noDuplicateProperties",
@@ -52,16 +60,18 @@ declare_lint_rule! {
 impl Rule for NoDuplicateProperties {
     type Query = Semantic<CssDeclarationOrRuleList>;
     type State = (TextRange, (TextRange, TokenText));
-    type Signals = Option<Self::State>;
+    type Signals = Box<[Self::State]>;
     type Options = NoDuplicatePropertiesOptions;
 
-    fn run(ctx: &RuleContext<Self>) -> Option<Self::State> {
+    fn run(ctx: &RuleContext<Self>) -> Self::Signals {
         let node = ctx.query();
         let model = ctx.model();
 
         let declarations = model.get_declarations_by_range(node.range());
 
         let mut seen: FxHashMap<TokenText, TextRange> = FxHashMap::default();
+        let mut streak: Vec<(TokenText, CssDeclaration)> = Vec::new();
+        let mut duplicates = Vec::new();
 
         for declaration in declarations.iter().filter(|declaration| {
             declaration
@@ -73,7 +83,9 @@ impl Rule for NoDuplicateProperties {
                 == Some(node.syntax())
         }) {
             let prop = declaration.property();
-            let prop_name = prop.value().ok()?;
+            let Ok(prop_name) = prop.value() else {
+                continue;
+            };
             let prop_range = prop.range();
 
             let is_custom_property = prop_name.text().starts_with("--");
@@ -92,17 +104,31 @@ impl Rule for NoDuplicateProperties {
                 continue;
             }
 
+            let declaration = declaration.declaration();
+            let is_same_property = |(name, _): &(TokenText, CssDeclaration)| {
+                without_prefix(name.text()) == without_prefix(prop_name.text())
+            };
+            if !streak.last().is_some_and(is_same_property) {
+                streak.clear();
+            }
             match seen.entry(prop_name.clone()) {
                 Entry::Occupied(entry) => {
-                    return Some((*entry.get(), (prop_range, prop_name)));
+                    let is_deliberate = streak
+                        .iter()
+                        .rfind(|(name, _)| *name == prop_name)
+                        .is_some_and(|(_, before)| is_fallback(before, &declaration));
+                    if !is_deliberate && !takes_utility_value(&declaration) {
+                        duplicates.push((*entry.get(), (prop_range, prop_name.clone())));
+                    }
                 }
                 Entry::Vacant(entry) => {
                     entry.insert(prop_range);
                 }
             }
+            streak.push((prop_name, declaration));
         }
 
-        None
+        duplicates.into_boxed_slice()
     }
 
     fn diagnostic(_: &RuleContext<Self>, state: &Self::State) -> Option<RuleDiagnostic> {

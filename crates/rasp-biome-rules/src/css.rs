@@ -1,4 +1,5 @@
 pub mod baseline;
+mod fallback;
 mod fonts;
 pub mod lint;
 mod services;
