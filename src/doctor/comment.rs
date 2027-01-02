@@ -8,6 +8,7 @@ use super::pack::Category;
 use super::report::{
     BaseReport, Finding, MARKER, Report, capitalized, counts, grouped, severity_word,
 };
+use super::score::Coverage;
 use crate::diagnostic::Severity;
 use crate::style::plural;
 
@@ -120,8 +121,10 @@ fn table(out: &mut String, report: &Report, base: &BaseReport, new: &[&Finding])
             out,
             "| {} | {} | {} | {change} | {} |",
             category.title(),
-            before.map_or_else(String::new, |score| score.to_string()),
-            score.score,
+            before
+                .filter(|_| score.coverage != Coverage::None)
+                .map_or_else(String::new, |score| score.to_string()),
+            score.shown(),
             added.get(category).copied().unwrap_or_default()
         );
     }
@@ -314,6 +317,7 @@ mod tests {
                     Category::Correctness,
                     CategoryScore {
                         score: 91,
+                        coverage: Coverage::Code,
                         errors: 1,
                         warnings: 0,
                     },
@@ -335,6 +339,7 @@ mod tests {
                 files: 1,
                 rules_off: Vec::new(),
                 unsupported: Vec::new(),
+                only_text: Vec::new(),
                 gate: Gate {
                     passed: new_errors == 0,
                     reasons: if new_errors == 0 {

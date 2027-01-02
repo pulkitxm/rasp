@@ -152,6 +152,7 @@ const guide: CommandGuide = {
             ],
           },
         },
+        "A category that no rule looked at says `not checked`. In a project without JavaScript, TypeScript, Python or Swift only the native rules run, and a category without findings says `clean, read only as text`. A note names the languages that no rule knows, such as Go or Ruby. In the JSON report each category has `coverage`, which is `code`, `text` or `none`, and `summary.onlyText` lists the languages. The score stays the same: it counts findings.",
         "Each category also gets a score from the same formula with only its own findings. Those are for reading, and the caps do not apply to them. The JSON report carries `scoreVersion`, which changes whenever the formula or the weights do.",
         { h3: "Example" },
         "A small Next.js shop with a `debugger` statement, an array index as a React key and a plain `<img>`:",

@@ -47,7 +47,7 @@ const firstRun =
 const jsonReport =
   '$ rasp doctor --format json | jq \'{score, label, scoreVersion, packs, engines: [.engines[] | {name, status}]}\'\n{\n  "score": 53,\n  "label": "Needs work",\n  "scoreVersion": 1,\n  "packs": [\n    {\n      "name": "rasp/strict",\n      "version": "1.1.0",\n      "source": "built-in"\n    },\n    {\n      "name": "rasp/react",\n      "version": "1.0.0",\n      "source": "built-in"\n    }\n  ],\n  "engines": [\n    {\n      "name": "rasp",\n      "status": "ran"\n    },\n    {\n      "name": "oxlint",\n      "status": "ran"\n    },\n    {\n      "name": "ruff",\n      "status": "skipped"\n    }\n  ]\n}';
 const plainRun =
-  "$ rasp doctor\nrasp doctor  tools  100/100 Great\n\n  Security           100  ■■■■■■■■■■  clean\n  Correctness        100  ■■■■■■■■■■  clean\n  State and effects  100  ■■■■■■■■■■  clean\n  Accessibility      100  ■■■■■■■■■■  clean\n  Performance        100  ■■■■■■■■■■  clean\n  Architecture       100  ■■■■■■■■■■  clean\n  Maintainability    100  ■■■■■■■■■■  clean\n  Dead code          100  ■■■■■■■■■■  clean\n\npacks rasp/strict 1.1.0 (built-in)\nengines rasp, oxlint, ruff skipped (no Python files)\nclean in 2 files\nScored 2 files in 144ms";
+  "$ rasp doctor\nrasp doctor  tools  100/100 Great\n\n  Security           100  ■■■■■■■■■■  clean\n  Correctness        100  ■■■■■■■■■■  clean\n  State and effects    -              not checked\n  Accessibility        -              not checked\n  Performance        100  ■■■■■■■■■■  clean\n  Architecture       100  ■■■■■■■■■■  clean\n  Maintainability    100  ■■■■■■■■■■  clean\n  Dead code          100  ■■■■■■■■■■  clean\n\npacks rasp/strict 1.1.0 (built-in)\nengines rasp, oxlint, ruff skipped (no Python files)\nclean in 2 files\nScored 2 files in 144ms";
 const overlay = `[doctor.rules]
 "react/no-array-index-key" = "off"
 "eslint/no-debugger" = "warn"`;
@@ -65,7 +65,7 @@ const teamPack =
 const teamConfig = `[doctor]
 packs = ["./packs/team.json"]`;
 const teamRun =
-  "$ rasp doctor\nrasp doctor  shop  98/100 Great\n\n  Security           100  ■■■■■■■■■■  clean\n  Correctness        100  ■■■■■■■■■■  clean\n  State and effects  100  ■■■■■■■■■■  clean\n  Accessibility      100  ■■■■■■■■■■  clean\n  Performance        100  ■■■■■■■■■■  clean\n  Architecture        98  ■■■■■■■■■·  1 warning\n  Maintainability    100  ■■■■■■■■■■  clean\n  Dead code          100  ■■■■■■■■■■  clean\n\nArchitecture\n  src/api.js\n       1:27  warn   Use the v2 API client  acme/no-legacy-api\n\npacks rasp/strict 1.1.0 (built-in), acme/team 1.0.0 (./packs/team.json)\nengines rasp, oxlint, ruff skipped (no Python files)\n1 warning in 4 files\nScored 4 files in 212ms";
+  "$ rasp doctor\nrasp doctor  shop  98/100 Great\n\n  Security           100  ■■■■■■■■■■  clean\n  Correctness        100  ■■■■■■■■■■  clean\n  State and effects    -              not checked\n  Accessibility        -              not checked\n  Performance        100  ■■■■■■■■■■  clean\n  Architecture        98  ■■■■■■■■■·  1 warning\n  Maintainability    100  ■■■■■■■■■■  clean\n  Dead code          100  ■■■■■■■■■■  clean\n\nArchitecture\n  src/api.js\n       1:27  warn   Use the v2 API client  acme/no-legacy-api\n\npacks rasp/strict 1.1.0 (built-in), acme/team 1.0.0 (./packs/team.json)\nengines rasp, oxlint, ruff skipped (no Python files)\n1 warning in 4 files\nScored 4 files in 212ms";
 const teamValidate =
   "$ rasp schema validate --schema https://rasp.pulkit.page/schemas/doctor-pack-v1.json packs/team.json\n✓ no problems\nChecked 1 file in 676ms";
 const selfExtends =
