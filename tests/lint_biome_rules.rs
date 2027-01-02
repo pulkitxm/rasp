@@ -170,8 +170,8 @@ fn a_fix_that_can_change_what_code_does_is_only_a_suggestion() {
         (
             "useArrowFunction",
             "a.js",
-            "const Shop = function () {};\nexport const shop = new Shop();\n",
-            "const Shop = () => {};\nexport const shop = new Shop();\n",
+            "export const open = function (shop) { return shop; };\n",
+            "export const open = (shop) => shop;\n",
         ),
         (
             "useExportType",
@@ -480,6 +480,53 @@ fn a_doc_comment_loses_only_the_asterisk_that_is_too_much() {
             "/**\n  '*' stands for every shop\n  a * b\n */\nexport const total = 1;\n",
             "/**\n\n  Opens the shop\n */\nexport const total = 1;\n",
         ],
+    );
+}
+
+#[test]
+fn a_function_that_is_used_as_a_class_stays_a_function() {
+    is_no_finding(
+        "useArrowFunction",
+        "a.js",
+        &[
+            "const Shop = function () {};\nexport const shop = new Shop();\n",
+            "exports.Shop = function () {};\nexports.Shop.prototype.open = 1;\n",
+            "const Shop = function () {};\nexport class Bakery extends Shop {}\n",
+            "const Shop = function () {};\nexport const isShop = (it) => it instanceof Shop;\n",
+            "const Shop = function () {};\nutil.inherits(Shop, Place);\n",
+        ],
+    );
+    stays_as_it_is(
+        "useArrowFunction",
+        "a.js",
+        &[
+            "Shop.mockImplementation(function () { return shop; });\n",
+            "const Shop = vi.fn(function () { return shop; });\n",
+            "export const Shop = function () { return shop; };\n",
+            "proxyquire(\"./street\", { \"./shop\": function () { return shop; } });\n",
+        ],
+    );
+}
+
+#[test]
+fn an_arrow_function_still_parses_and_keeps_its_statements() {
+    stays_as_it_is(
+        "useArrowFunction",
+        "a.js",
+        &["export const open = function () // late\n{ return 1; };\n"],
+    );
+    stays_as_it_is(
+        "useArrowFunction",
+        "a.cjs",
+        &["exports.open = function (shop, shop) { return shop; };\n"],
+    );
+    assert_eq!(
+        fixed(
+            "useArrowFunction",
+            "a.js",
+            "export const open = function () { return shop(); function shop() { return 1; } };\n"
+        ),
+        "export const open = () => { return shop(); function shop() { return 1; } };\n"
     );
 }
 
