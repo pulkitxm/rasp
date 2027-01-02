@@ -123,14 +123,38 @@ impl Tool {
         Ok(())
     }
 
-    pub(crate) fn back_to(&self, version: &str) -> String {
-        format!(
-            "{} rollback {} --yes --message {}",
-            self.manager.runs,
-            quote(version),
-            quote("rasp deploy --rollback")
-        )
+    pub(crate) fn back_to(&self, version: &str, args: &[String]) -> String {
+        let mut words = vec![self.manager.runs.to_owned(), "rollback".to_owned()];
+        words.push(quote(version));
+        words.extend(places(args).map(|arg| quote(arg)));
+        words.push("--yes --message".to_owned());
+        words.push(quote("rasp deploy --rollback"));
+        words.join(" ")
     }
+}
+
+const PLACES: [&str; 8] = [
+    "--config",
+    "-c",
+    "--env",
+    "-e",
+    "--name",
+    "--cwd",
+    "--env-file",
+    "--profile",
+];
+
+fn places(args: &[String]) -> impl Iterator<Item = &String> {
+    let mut is_a_value = false;
+    args.iter().filter(move |arg| {
+        let is_named = PLACES.contains(&arg.as_str());
+        let has_both = arg
+            .split_once('=')
+            .is_some_and(|(name, _)| PLACES.contains(&name));
+        let is_kept = is_a_value || is_named || has_both;
+        is_a_value = is_named && !is_a_value;
+        is_kept
+    })
 }
 
 fn sets(args: &[String], names: &[&str]) -> bool {
