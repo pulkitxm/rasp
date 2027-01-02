@@ -123,6 +123,42 @@ fn a_denied_warning_is_a_failure_in_junit() {
 }
 
 #[test]
+fn a_denied_warning_of_spell_env_schema_and_i18n_is_a_failure_in_junit() {
+    let text = format!("{} word\n", typo());
+    let dir = project(&[
+        (
+            "rasp.toml",
+            "[rules]\ntypos = \"warn\"\n\n[i18n]\n\n[env.vars.PORT]\n",
+        ),
+        ("s.md", &text),
+        (".env", "PORT=8080\nUNKNOWN=1\n"),
+        ("plain.yaml", "a: 1\n"),
+        ("locales/en.json", "{\"a\":\"Hello\"}\n"),
+        ("locales/de.json", "{\"a\":\"Hallo\",\"c\":\"Alt\"}\n"),
+        ("src/a.js", "t(\"a\");\n"),
+    ]);
+    for (command, file) in [
+        (&["spell"][..], "s.md"),
+        (&["env", "check"], ".env"),
+        (&["schema", "validate", "plain.yaml"], "plain.yaml"),
+        (&["i18n", "check"], "locales/de.json"),
+    ] {
+        let args = [command, &["--format", "junit"]].concat();
+        let plain = rasp(dir.path(), &args);
+        assert_eq!(plain.code, Some(0), "{command:?}: {}", plain.both());
+        let passes = plain.stdout.contains("failures=\"0\"");
+        assert!(passes, "{command:?}: {}", plain.both());
+        let denied = rasp(dir.path(), &[&args[..], &["--deny-warnings"]].concat());
+        assert_eq!(denied.code, Some(1), "{command:?}: {}", denied.both());
+        let failure = format!("<failure message=\"1 warning in {file}\"");
+        for part in ["failures=\"1\" errors=\"0\"", &failure] {
+            let is_told = denied.stdout.contains(part);
+            assert!(is_told, "{command:?} {part}: {}", denied.both());
+        }
+    }
+}
+
+#[test]
 fn spell_deny_warnings_turns_a_warning_into_exit_one() {
     let dir = project(&[("rasp.toml", "[rules]\ntypos = \"warn\"\n")]);
     std::fs::write(dir.path().join("s.md"), format!("{} word\n", typo())).unwrap();
