@@ -229,7 +229,9 @@ fn report_jsx_property(
     ctx.diagnostic_with_dangerous_fix(diagnostic(), |fixer| {
         let reference_count = ctx.semantic().symbol_references(property_symbol_id).count();
         let mut fix = fixer.new_fix_with_capacity(reference_count + 1);
-        fix.push(delete_with_surrounding_separators(ctx, property.span));
+        for part in delete_property(ctx, property.span) {
+            fix.push(part);
+        }
 
         // Search for references to the property and remove the JSX attribute.
         for reference in ctx.semantic().symbol_references(property_symbol_id) {
@@ -451,11 +453,25 @@ fn delete_with_preceding_separator(ctx: &LintContext, span: Span) -> Fix {
     Fix::delete(Span::new(preceding_separator_start(ctx, span), span.end))
 }
 
-fn delete_with_surrounding_separators(ctx: &LintContext, span: Span) -> Fix {
+fn delete_property(ctx: &LintContext, span: Span) -> Vec<Fix> {
+    let source = ctx.source_text();
+    let skip = |from| skip_to_next_char(source, from, Direction::Forward).unwrap_or(from);
     let start = preceding_separator_start(ctx, span);
-    let end =
-        skip_to_next_char(ctx.source_text(), span.end, Direction::Forward).unwrap_or(span.end);
-    Fix::delete(Span::new(start, end))
+    let separator = ctx
+        .find_next_token_within(span.end, ctx.nodes().program().span.end, "}")
+        .and_then(|close| ctx.find_next_token_within(span.end, span.end + close, ","))
+        .map(|offset| span.end + offset);
+    let Some(separator) = separator else {
+        return vec![Fix::delete(Span::new(start, skip(span.end)))];
+    };
+    let end = skip(separator);
+    let is_last = source[end as usize..].starts_with('}');
+    let has_one_before = source[start as usize..span.start as usize].contains(',');
+    let start = if has_one_before && !is_last { span.start } else { start };
+    if skip(span.end) == end {
+        return vec![Fix::delete(Span::new(start, end))];
+    }
+    vec![Fix::delete(Span::new(start, span.end)), Fix::delete(Span::new(separator, end))]
 }
 
 #[test]

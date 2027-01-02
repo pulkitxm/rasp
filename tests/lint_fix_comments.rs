@@ -367,6 +367,32 @@ fn a_spied_function_keeps_what_is_called_on_it() {
 }
 
 #[test]
+fn a_property_that_is_removed_leaves_the_others_apart() {
+    let component = |properties: &str| {
+        format!(
+            "function Test({{{properties}}}) {{ b(c); return <Test a={{a}} />; }}\nTest({{}});\n"
+        )
+    };
+    let after = |properties: &str| component(properties).replace("a={a}", "");
+    for (properties, left) in [
+        (" b, a, c ", " b, c "),
+        (" b /* d */, a, c ", " b /* d */, c "),
+        ("a /* d */, b, c", " /* d */b, c"),
+        (" b, a /* d */, c ", " b,  /* d */c "),
+        (" b, c, a /* d */, ", " b, c /* d */"),
+        ("a // d\n, b, c", " // d\nb, c"),
+        ("a, b, c", "b, c"),
+        (" b, c, a ", " b, c"),
+        (" b, c, a, ", " b, c"),
+    ] {
+        let config = r#"{"rules": {"oxc/only-used-in-recursion": "error"}}"#;
+        let text = component(properties);
+        let now = fixed("--fix-dangerously", config, "a.jsx", &text);
+        assert_eq!(now, after(left), "{text}");
+    }
+}
+
+#[test]
 fn a_type_that_becomes_an_interface_keeps_its_comments() {
     check(
         "--fix-suggestions",
