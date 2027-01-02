@@ -648,9 +648,7 @@ impl Project {
             (beside.clone(), rest)
         } else {
             let here = after(places::HERE);
-            let is_absolute = here.is_none()
-                && (name.starts_with(['/', '~', '%', '\\', '$']) || name.get(1..2) == Some(":"));
-            if is_absolute || self.is_elsewhere {
+            if here.is_none() && is_absolute(name) || self.is_elsewhere {
                 return Spot::Outside;
             }
             (self.dir.clone(), here.unwrap_or(name))
@@ -683,7 +681,16 @@ impl Project {
                 self.dir = dir;
                 self.is_elsewhere = false;
             }
-            _ => self.is_elsewhere = true,
+            _ => {
+                let is_within = self.is_elsewhere && !is_absolute(dir);
+                let before = if is_within {
+                    std::mem::take(&mut self.dir)
+                } else {
+                    PathBuf::new()
+                };
+                self.dir = before.join(dir);
+                self.is_elsewhere = true;
+            }
         }
     }
 
@@ -714,7 +721,7 @@ impl Project {
                 self.enter(dir);
                 None
             }
-            ("cd", None) => Some((PathBuf::new(), true)),
+            ("cd", None) => Some((PathBuf::from("~"), true)),
             _ => return,
         };
         if let Some((dir, is_elsewhere)) = back {
@@ -1136,6 +1143,10 @@ impl Project {
     }
 }
 
+fn is_absolute(path: &str) -> bool {
+    path.starts_with(['/', '~', '%', '\\', '$']) || path.get(1..2) == Some(":")
+}
+
 fn parts(path: &str) -> Vec<&str> {
     path.split('/')
         .filter(|part| !matches!(*part, "" | "."))
@@ -1267,6 +1278,18 @@ fn has_part(name: &str, parts: &[&str]) -> bool {
 }
 
 fn risk_of_writing(target: &str, project: &Project) -> Option<&'static str> {
+    if project.is_elsewhere && !is_absolute(target) {
+        let whole = project.dir.join(target);
+        let whole = whole.to_string_lossy().replace('\\', "/");
+        let is_known = ["/", "~", "$HOME", "${HOME"]
+            .iter()
+            .any(|home| whole.starts_with(home));
+        if is_known {
+            let goes_up = whole.split('/').any(|part| part == "..");
+            let is_scratch = !goes_up && SCRATCH.iter().any(|scratch| whole.starts_with(scratch));
+            return (!is_scratch).then_some(OUTSIDE);
+        }
+    }
     let is_in_the_project = matches!(project.spot(target), Spot::Inside(_));
     let folder = format!("{target}/");
     if !is_in_the_project && SCRATCH.iter().any(|scratch| folder.starts_with(scratch)) {
