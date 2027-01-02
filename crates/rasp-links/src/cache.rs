@@ -35,11 +35,12 @@ impl Cache {
     ) -> Self {
         let file = root.join(NAME);
         let text = rasp_write::own_text(&file).unwrap_or_default();
-        let oldest = now().saturating_sub(most.as_secs());
+        let now = now();
+        let oldest = now.saturating_sub(most.as_secs());
         let pages = text
             .lines()
             .filter_map(row)
-            .filter(|(_, (code, time))| *time >= oldest && is_good(*code))
+            .filter(|(_, (code, time))| (oldest..=now).contains(time) && is_good(*code))
             .collect();
         Self {
             file,
@@ -85,14 +86,16 @@ mod tests {
     fn pages_are_kept_for_a_while() {
         let folder = tempfile::tempdir().unwrap();
         let old = now() - 2 * DAY.as_secs();
+        let later = now() + DAY.as_secs();
         let text = format!(
-            "https://old.dev/,200,{old}\nhttps://gone.dev/,404,{new}\nhttps://new.dev/,200,{new}\n\"https://a.dev/?a,b\",200,{new}\nhttps://x.dev/,Excluded,{new}\nbroken\n",
+            "https://later.dev/,200,{later}\nhttps://old.dev/,200,{old}\nhttps://gone.dev/,404,{new}\nhttps://new.dev/,200,{new}\n\"https://a.dev/?a,b\",200,{new}\nhttps://x.dev/,Excluded,{new}\nbroken\n",
             new = now()
         );
         std::fs::write(folder.path().join(NAME), text).unwrap();
         let mut cache = Cache::read(folder.path(), DAY, |code| code == 200);
         for (url, wanted) in [
             ("https://old.dev/", false),
+            ("https://later.dev/", false),
             ("https://gone.dev/", false),
             ("https://new.dev/", true),
             ("https://a.dev/?a,b", true),
