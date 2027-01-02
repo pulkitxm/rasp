@@ -36,9 +36,9 @@ use block::write_block;
 use children::write_siblings;
 use element::{has_markup_after_misread_page_text, write_element};
 use tag::{
-    after_html_word, closing_end_borrowed, closing_end_marker, closing_tag_suffix,
-    opening_start_borrowed, opening_start_marker, opening_tag_prefix, write_closing_tag_end,
-    write_opening_tag_start,
+    after_html_word, closing_end_borrowed, closing_tag_suffix, opening_start_borrowed,
+    opening_start_marker, opening_tag_prefix, write_closing_tag_end, write_opening_tag_start,
+    written_closing_end_len, written_opening_start_len,
 };
 use text::write_text;
 
@@ -103,13 +103,13 @@ fn write_child<'a>(t: &'a Tree<'a>, id: NodeId, f: &mut HtmlishFormatter<'_, 'a>
     }
     let mut start = t[id].span.start as usize;
     if opening_start_borrowed(t, id) {
-        start += opening_start_marker(t, id).len();
+        start += written_opening_start_len(t, id);
     }
     let mut end = end_with_content(t, id) as usize;
     // Whoever borrows the closing `>` prints it,
     // the parent included (DIVERGENCES.md#ignored-closing-end-once)
     if closing_end_borrowed(t, id) {
-        end -= closing_end_marker(t, id).len();
+        end -= written_closing_end_len(t, id);
     }
     let raw = t.source()[start..end].trim_ascii_end();
     write!(f, [opening_tag_prefix(t, id), text(raw), closing_tag_suffix(t, id)]);

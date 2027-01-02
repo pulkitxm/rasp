@@ -18,9 +18,9 @@ use super::{
     embed::{content_language, embedded_content},
     format_ir, format_with,
     tag::{
-        closing_end_borrowed, closing_end_marker, closing_start_borrowed, closing_start_marker,
-        closing_tag_suffix, opening_end_borrowed, opening_end_marker, opening_tag_prefix,
-        write_closing_tag, write_opening_tag,
+        closing_end_borrowed, closing_start_borrowed, closing_start_marker, closing_tag_suffix,
+        opening_end_borrowed, opening_end_marker, opening_tag_prefix, write_closing_tag,
+        write_opening_tag, written_closing_end_len,
     },
     text::{dedent_string, trim_preserving_indentation},
 };
@@ -364,7 +364,7 @@ fn node_content<'a>(t: &'a Tree<'a>, id: NodeId) -> &'a str {
         end -= if t[last].self_closing && !t.source()[..end].ends_with("/>") {
             ">".len()
         } else {
-            closing_end_marker(t, last).len()
+            written_closing_end_len(t, last)
         };
         if !t.is_unclosed(last) {
             // The whitespace before the marker is inside the last child's tag (`</a⏎>`, `<x />`), not content:
