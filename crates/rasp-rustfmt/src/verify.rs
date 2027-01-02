@@ -519,6 +519,14 @@ fn canonical_literals(text: &str, allowed: Allowed) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
+pub(crate) fn same_floats<'t>(text: &'t str, config: &Config) -> Cow<'t, str> {
+    let allowed = Allowed {
+        floats: Allowed::new(config).floats,
+        ..Allowed::default()
+    };
+    canonical_literals(text, allowed)
+}
+
 pub(crate) fn is_trivia(kind: TokenKind) -> bool {
     matches!(
         kind,

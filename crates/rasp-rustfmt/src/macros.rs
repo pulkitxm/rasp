@@ -20,7 +20,7 @@ use crate::config::options::SeparatorTactic;
 use crate::config::{Config, StyleEdition};
 use crate::expr::{RhsAssignKind, rewrite_array, rewrite_assign_rhs};
 use crate::header::{HeaderPart, format_header};
-use crate::joins::{reads_tokens, same_exact_tokens};
+use crate::joins::{reads_tokens, same_exact_tokens, shows_their_text};
 use crate::lists::{ListFormatting, itemize_list, write_list};
 use crate::overflow;
 use crate::parse::macros::cfg_select::{CfgSelectFormatPredicate, parse_cfg_select_arms};
@@ -35,7 +35,7 @@ use crate::utils::{
     filtered_str_fits, indent_next_line, is_empty_line, mk_sp, remove_trailing_white_spaces,
     rewrite_ident, trim_left, trim_left_preserve_layout,
 };
-use crate::verify::{changed_token, same_macro_tokens};
+use crate::verify::{changed_token, same_floats, same_macro_tokens};
 use crate::visitor::FmtVisitor;
 
 const FORCED_BRACKET_MACROS: &[&str] = &["vec!"];
@@ -219,7 +219,15 @@ pub(crate) fn rewrite_macro(
 fn keeps_exact_tokens(mac: &ast::MacCall, context: &RewriteContext<'_>, rewritten: &str) -> bool {
     let path = context.snippet(mac.path.span);
     let name = path.rsplit("::").next().unwrap_or(path).trim();
-    !reads_tokens(name) || same_exact_tokens(name, context.snippet(mac.span()), rewritten)
+    if !reads_tokens(name) {
+        return true;
+    }
+    let written = context.snippet(mac.span());
+    if shows_their_text(name) {
+        return same_exact_tokens(name, written, rewritten);
+    }
+    let [written, rewritten] = [written, rewritten].map(|call| same_floats(call, context.config));
+    same_exact_tokens(name, &written, &rewritten)
 }
 
 #[expect(

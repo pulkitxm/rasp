@@ -324,16 +324,15 @@ impl<'a> Exact<'a> {
 }
 
 pub(crate) fn reads_tokens(name: &str) -> bool {
-    matches!(
-        name,
-        "stringify"
-            | "concat"
-            | "concat_bytes"
-            | "quote"
-            | "quote_spanned"
-            | "parse_quote"
-            | "parse_quote_spanned"
-    )
+    shows_their_text(name)
+        || matches!(
+            name,
+            "quote" | "quote_spanned" | "parse_quote" | "parse_quote_spanned"
+        )
+}
+
+pub(crate) fn shows_their_text(name: &str) -> bool {
+    matches!(name, "stringify" | "concat" | "concat_bytes")
 }
 
 pub(crate) fn same_exact_tokens(name: &str, before: &str, after: &str) -> bool {
