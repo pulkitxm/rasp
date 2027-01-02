@@ -3325,7 +3325,7 @@ Prettier prints the following, and rasp prints the source:
 {total}
 ```
 
-rasp also keeps other code that the plugin loses: the key of a renamed value with a default (`{#each list as { a: b = 1 }}`), all parts of `<svelte:element this="{a}{b}">`, the comments in `<svelte:options>`, and a text after `<!-- prettier-ignore -->` that stands before a script. An attribute with a double quote in its value, such as `generics='T extends "a" | "b"'`, keeps its single quotes, as the plugin would print double quotes inside double quotes. A destructured value of an empty block, such as `{#await task then { id }}{/await}`, stays, as reading it can fail. A block that holds only a space, such as `{#if a} {/if}`, keeps one space where the plugin prints two, and so does the text after a block element. A comment inside a pattern, such as `{#each a as { b /* c */ }}`, or in a `{@debug}` tag stays, where the plugin removes it. With `svelteSortOrder: "none"` a page that holds only a script is formatted, where the plugin prints an empty file. After a nested script or style with `<!-- prettier-ignore -->`, the next element is formatted, which the plugin leaves as written.
+rasp also keeps other code that the plugin loses: the key of a renamed value with a default (`{#each list as { a: b = 1 }}`), all parts of `<svelte:element this="{a}{b}">`, the comments in `<svelte:options>`, and a text after `<!-- prettier-ignore -->` that stands before a script. An attribute with a double quote in its value, such as `generics='T extends "a" | "b"'`, keeps its single quotes, as the plugin would print double quotes inside double quotes. The result of an await block that shows nothing stays, such as in `{#await task then value}{/await}`. A block that holds only a space, such as `{#if a} {/if}`, keeps one space where the plugin prints two, and so does the text after a block element. A comment inside a pattern, such as `{#each a as { b /* c */ }}`, or in a `{@debug}` tag stays, where the plugin removes it. With `svelteSortOrder: "none"` a page that holds only a script is formatted, where the plugin prints an empty file. After a nested script or style with `<!-- prettier-ignore -->`, the next element is formatted, which the plugin leaves as written.
 
 ## Svelte: an ignored text at the end of its parent gets no blank line
 
@@ -4944,6 +4944,18 @@ package p
 
 Go ignores a build constraint below the package clause, and a `// +build` line without an empty line below it. `gofmt` moves both to the top of the file, where they take effect, so the file is no longer part of the build on other systems. rasp reports such a file and leaves it as it is.
 
+## Go: a `// +build` line that says more than the `//go:build` line stays
+
+```go
+//go:build linux
+// +build linux // the old form
+// +build see issue 123
+
+package p
+```
+
+gofmt 1.27.5 writes the `// +build` lines anew from the `//go:build` line, so notes and other tags in them are lost. rasp keeps all `// +build` lines of such a file as they are. `gofmt -l` still names the file.
+
 ## Python: six inputs are refused because Ruff would break them
 
 Ruff 0.17.7 removes the empty line below a backslash in a `# fmt: off` block, which joins two statements into one. A comment between the star and the name of a type parameter (`def f[*  # comment`) disappears, and so does a comment behind `{x=!r`, also when another one stands in front of the `!`. Ruff's own checks fail on a comment beside a conversion that has a format, `{x!r  # comment` and `:>3}` below it. A comment between `await` and a value in brackets loses the outer brackets, and the result is not Python. The same happens behind `yield`: `x = (yield  # comment` with `(a, b))` below becomes two statements. `with ((a, b)): pass` enters one tuple, and Ruff prints `with (a, b):`, which enters `a` and `b`. `with ((a := b),): pass` enters `b`, and Ruff prints `with (a := b,):`, which enters a tuple. rasp reports these files and leaves them as they are.
@@ -5387,3 +5399,32 @@ margin: 10px /* gap */ - $a;
 ```
 
 This is what rasp prints for `margin: 10px/* gap */ -$a;`. Sass subtracts there, because no space follows `10px`. The same goes for a `//` comment. Prettier 3.10.3 prints `10px /* gap */ -$a`, which Sass refuses as ambiguous. Sass does not calculate the value of a custom property, so in `--gap: 0/* gap */ -$a` the sign stays where it is, except inside `#{}`.
+
+## JavaScript and TypeScript: in a Biome project, a comment that Biome would drop stays
+
+Biome 2.6.12 prints the following without the comments:
+
+```text
+x = class extends // why
+B {}
+import { a } /* why */ from "a";
+```
+
+It also drops a comment behind the head of a function whose body starts with a directive, and text beside the values of a `test.each` table. rasp keeps the comment beside the braces of an import, and leaves a table with such text as it is written. Where it cannot keep a comment, it names the comment and its line, leaves the file as it is and ends with exit code 2.
+
+## HTML: a size in `srcset` that is too large or too exact for a number stays as written
+
+Prettier 3.10.3 prints `a.png 1e400x` as `a.png Infinityx`, and `a.png 9007199254740993w` as `a.png 9007199254740992w`. rasp keeps the whole `srcset` as it is written.
+
+## Markdown: an escaped line break in the target of a link stays escaped
+
+Prettier 3.10.3 prints `[a](b&#10;c)` with a real line break in the target, and the link becomes text. rasp prints `[a](<b&#10;c>)`.
+
+## Java: an unfinished tag in a Javadoc comment keeps the text behind it
+
+```java
+/** <p>a</p b <i>c</i> */
+class A {}
+```
+
+google-java-format 2.0.0 reads everything from `</p` to the next `>` as one tag and drops it, so `ac</i>` is left. rasp keeps the text. It also keeps a `<p>` with attributes at the start of a comment, which google-java-format drops.
