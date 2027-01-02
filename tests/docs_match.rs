@@ -8,6 +8,35 @@ fn text(file: &str) -> String {
 }
 
 #[test]
+fn no_page_says_that_strict_turns_every_rule_on() {
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["rules", "--json"])
+        .output()
+        .unwrap();
+    let rules: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let rules = rules.as_array().unwrap();
+    assert!(rules.iter().any(|rule| rule["strict"] == "off"));
+    for file in [
+        "plugin/skills/rasp-config/SKILL.md",
+        "site/src/pages/docs/configuration.astro",
+        "site/src/pages/docs/maintaining-config.astro",
+        "site/src/pages/docs/overview.astro",
+        "site/src/pages/docs/rules/index.astro",
+    ] {
+        let page = text(file).to_lowercase();
+        let words: Vec<&str> = page.split_whitespace().collect();
+        let words = words.join(" ");
+        for claim in [
+            "turns every rule on",
+            "turns every rule of",
+            "almost every rule",
+        ] {
+            assert!(!words.contains(claim), "{file}: {claim}");
+        }
+    }
+}
+
+#[test]
 fn no_package_promises_a_type_checker() {
     for file in [
         "Cargo.toml",
