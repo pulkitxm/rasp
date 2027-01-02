@@ -502,3 +502,43 @@ fn a_variable_for_the_program_of_mago_has_no_effect_and_says_so() {
         "{said}"
     );
 }
+
+#[test]
+fn the_level_that_fails_a_run_of_mago_fails_one_of_rasp() {
+    for (level, source, fails) in [
+        (None, "<?php\n$a = 1;\n", true),
+        (Some("error"), "<?php\n$a = 1;\n", false),
+        (Some("warning"), "<?php\n$a = 1;\n", true),
+        (
+            None,
+            "<?php\ndeclare(strict_types=1);\n$a = array(1);\n",
+            false,
+        ),
+        (
+            Some("note"),
+            "<?php\ndeclare(strict_types=1);\n$a = array(1);\n",
+            true,
+        ),
+    ] {
+        let config = level.map_or_else(String::new, |level| {
+            format!("[linter]\nminimum-fail-level = \"{level}\"\n")
+        });
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+        std::fs::write(dir.path().join("mago.toml"), config).unwrap();
+        std::fs::write(dir.path().join("a.php"), source).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "."])
+            .current_dir(dir.path())
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap();
+        let shown = String::from_utf8_lossy(&output.stdout);
+        assert!(shown.contains("mago/"), "{level:?}: {shown}");
+        assert_eq!(
+            output.status.code(),
+            Some(i32::from(fails)),
+            "{level:?}: {shown}"
+        );
+    }
+}
