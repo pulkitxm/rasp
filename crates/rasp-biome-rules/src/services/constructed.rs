@@ -43,6 +43,10 @@ impl Constructed {
         Self { made, extended }
     }
 
+    pub(crate) fn makes(&self, name: &JsSyntaxToken) -> bool {
+        self.made.contains(&name.token_text_trimmed())
+    }
+
     pub(crate) fn holds(&self, function: &JsFunctionExpression) -> bool {
         let is_known = |name| self.made.contains(name) || self.extended.contains(name);
         !(self.made.is_empty() && self.extended.is_empty())

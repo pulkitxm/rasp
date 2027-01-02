@@ -1,3 +1,4 @@
+use crate::services::constructed::Constructed;
 use crate::react::components::{
     AnyPotentialReactComponentDeclaration, ReactComponentInfo, is_react_component_name,
 };
@@ -105,6 +106,10 @@ impl Rule for NoComponentHookFactories {
 
     fn run(ctx: &RuleContext<Self>) -> Self::Signals {
         let node = ctx.query();
+        let is_made_with_new = |name: &JsSyntaxToken| {
+            ctx.get_service::<Constructed>()
+                .is_some_and(|constructed| constructed.makes(name))
+        };
 
         match node {
             AnyComponentLikeDeclaration::AnyPotentialReactComponentDeclaration(decl) => {
@@ -129,6 +134,9 @@ impl Rule for NoComponentHookFactories {
 
                 let component_info = ReactComponentInfo::from_declaration(syntax)?;
                 let name_token = component_info.name.clone()?;
+                if is_made_with_new(&name_token) {
+                    return None;
+                }
 
                 let parent_fn = find_parent_function(syntax)?;
                 if is_hoc_like(&parent_fn) || is_inside_test_mock_callback(syntax) {
@@ -150,7 +158,7 @@ impl Rule for NoComponentHookFactories {
                 }
 
                 let is_hook = is_react_hook_name(name);
-                if !is_hook && !is_react_component_name(name) {
+                if !is_hook && (!is_react_component_name(name) || is_made_with_new(&token)) {
                     return None;
                 }
 
