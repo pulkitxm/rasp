@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
-use std::path::{MAIN_SEPARATOR_STR, Path};
+use std::path::{MAIN_SEPARATOR_STR, Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
@@ -11,6 +11,7 @@ use super::Loaded;
 use super::around::Around;
 use super::cache::{Cache, Content, Kept, Reads};
 use super::graph::Node;
+use super::notes::{Notes, Part};
 use super::programs::{self, Names};
 use super::started::Started;
 use crate::browsers;
@@ -309,29 +310,81 @@ fn names_in(dir: &Path, files: &[String], kept: &[Option<Kept>]) -> Named {
             };
             Cow::Owned(text)
         };
-        if is_binary(&text) {
-            continue;
-        }
-        add(&mut named.variables, in_code(&text));
-        if is_a_script(file) || text.starts_with(b"#!") {
-            add(&mut named.variables, in_scripts(&text));
-        }
-        if programs::may_start_programs(file) {
-            add(
-                &mut named.programs,
-                programs::programs_in(file, &text).into_iter(),
-            );
-        }
-        if file.rsplit('/').next() == Some("binding.gyp") {
-            let needed = programs::to_build_an_addon();
-            add(&mut named.programs, needed.into_iter());
-        }
+        add_names(&mut named, file, &text);
     }
     named
 }
 
+fn add_names(named: &mut Named, file: &str, text: &[u8]) {
+    if is_binary(text) {
+        return;
+    }
+    add(&mut named.variables, in_code(text));
+    if is_a_script(file) || text.starts_with(b"#!") {
+        add(&mut named.variables, in_scripts(text));
+    }
+    if programs::may_start_programs(file) {
+        add(
+            &mut named.programs,
+            programs::programs_in(file, text).into_iter(),
+        );
+    }
+    if file.rsplit('/').next() == Some("binding.gyp") {
+        let needed = programs::to_build_an_addon();
+        add(&mut named.programs, needed.into_iter());
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Wanted<'a> {
+    Variable(&'a str),
+    Program(&'a str),
+}
+
+impl Named {
+    fn holds(&self, wanted: Wanted<'_>) -> bool {
+        match wanted {
+            Wanted::Variable(name) => self
+                .variables
+                .iter()
+                .any(|variable| is_the_same(variable, name)),
+            Wanted::Program(name) => self.programs.contains(name),
+        }
+    }
+}
+
+pub(super) fn does_name(path: &Path, wanted: Wanted<'_>) -> bool {
+    let mut named = Named::default();
+    if let Ok(text) = rasp_write::read(path) {
+        add_names(&mut named, &programs::name_of(path), &text);
+    }
+    named.holds(wanted)
+}
+
+pub(super) fn file_that_names(dir: &Path, content: &Content, wanted: Wanted<'_>) -> Option<String> {
+    static FOUND: Mutex<BTreeMap<String, Option<String>>> = Mutex::new(BTreeMap::new());
+    let known = || KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+    let is_named = known()
+        .get(content.hash.as_str())
+        .is_none_or(|named| named.holds(wanted));
+    if !is_named {
+        return None;
+    }
+    let found = || FOUND.lock().unwrap_or_else(PoisonError::into_inner);
+    let question = format!("{} {wanted:?}", content.hash);
+    if let Some(known) = found().get(&question) {
+        return known.clone();
+    }
+    let mut files = content.files.iter().filter(|file| !is_of_the_ci(file));
+    let file = files.find(|file| does_name(&dir.join(file), wanted));
+    let file = file.cloned();
+    drop(found().insert(question, file.clone()));
+    file
+}
+
+static KNOWN: Mutex<BTreeMap<String, Arc<Named>>> = Mutex::new(BTreeMap::new());
+
 fn known_names(cache: &Cache, around: &Around, dir: &Path, content: &Content) -> Arc<Named> {
-    static KNOWN: Mutex<BTreeMap<String, Arc<Named>>> = Mutex::new(BTreeMap::new());
     if content.files.is_empty() {
         return Arc::default();
     }
@@ -377,7 +430,7 @@ static SET: LazyLock<Vec<Variable>> = LazyLock::new(|| {
                 && !name.starts_with("RASP_")
         })
         .map(|(name, value)| Variable {
-            is_read_by_tools: READ_BY_TOOLS.iter().any(|read| is_the_same(read, &name)),
+            is_read_by_tools: is_read_by_tools(&name),
             name,
             value,
         })
@@ -386,12 +439,31 @@ static SET: LazyLock<Vec<Variable>> = LazyLock::new(|| {
     set
 });
 
-fn add_variables(all: &mut Vec<u8>, node: &Node, named: &[Arc<Named>], has_java: bool) {
+fn variables_of_the_task(node: &Node) -> Vec<&str> {
     let run = node.spec.run.as_deref().into_iter();
-    let in_the_task: Vec<&str> = run
-        .chain(node.spec.env.values().map(String::as_str))
+    run.chain(node.spec.env.values().map(String::as_str))
         .flat_map(|text| in_scripts(text.as_bytes()))
-        .collect();
+        .collect()
+}
+
+pub(super) fn is_in_the_task(node: &Node, name: &str) -> bool {
+    variables_of_the_task(node)
+        .iter()
+        .any(|named| is_the_same(named, name))
+}
+
+pub(super) fn is_read_by_tools(name: &str) -> bool {
+    READ_BY_TOOLS.iter().any(|read| is_the_same(read, name))
+}
+
+fn add_variables(
+    all: &mut Vec<u8>,
+    node: &Node,
+    named: &[Arc<Named>],
+    has_java: bool,
+    notes: &mut Notes,
+) {
+    let in_the_task = variables_of_the_task(node);
     for variable in SET.iter() {
         let name = variable.name.as_str();
         if node.spec.env.contains_key(name) {
@@ -407,10 +479,13 @@ fn add_variables(all: &mut Vec<u8>, node: &Node, named: &[Arc<Named>], has_java:
         if is_in_the_task || is_in_a_file || is_read_by_a_tool {
             all.extend(name.as_bytes());
             let is_of_one_run = OF_ONE_RUN.iter().any(|own| is_the_same(own, name));
-            if is_in_the_task || !is_of_one_run {
+            let counts = is_in_the_task || !is_of_one_run;
+            let value = variable.value.as_encoded_bytes();
+            if counts {
                 all.push(b'=');
-                all.extend(variable.value.as_encoded_bytes());
+                all.extend(value);
             }
+            notes.variable(Part::Variables, name, if counts { value } else { b"" });
             all.push(0);
         }
     }
@@ -423,15 +498,36 @@ fn add_called_file(programs: &mut Names, dir: &Path, name: &str) {
     }
 }
 
-fn programs_of(node: &Node, named: &[Arc<Named>]) -> Names {
+pub(super) fn words(node: &Node) -> impl Iterator<Item = &str> {
     let run = node.spec.run.as_deref().unwrap_or_default();
-    let words = run.split(|sign: char| !sign.is_alphanumeric() && !"_-+.".contains(sign));
-    let mut programs: Names = words
+    run.split(|sign: char| !sign.is_alphanumeric() && !"_-+.".contains(sign))
         .filter(|word| {
             word.starts_with(char::is_alphabetic) && !BUILT_INTO_THE_SHELL.contains(word)
         })
-        .map(ToOwned::to_owned)
-        .collect();
+}
+
+fn is_around_a_word(sign: char) -> bool {
+    sign.is_whitespace() || "\"'`();&|<>=$".contains(sign)
+}
+
+pub(super) fn called_files(node: &Node, root: &Path) -> Vec<PathBuf> {
+    let run = node.spec.run.as_deref().unwrap_or_default();
+    let called = CALLED_BY_NAME.iter();
+    let called = called.filter(|(program, _)| words(node).any(|word| word == *program));
+    let called = called.flat_map(|(_, files)| files.iter().copied());
+    let in_the_command = run.split(is_around_a_word).filter(|word| !word.is_empty());
+    let beside = in_the_command.chain(called);
+    let above = node.dir.ancestors().take_while(|dir| dir.starts_with(root));
+    beside
+        .map(|name| node.dir.join(name))
+        .chain(above.map(|dir| dir.join("package.json")))
+        .filter(|path| path.is_file())
+        .collect()
+}
+
+fn programs_of(node: &Node, named: &[Arc<Named>]) -> Names {
+    let run = node.spec.run.as_deref().unwrap_or_default();
+    let mut programs: Names = words(node).map(ToOwned::to_owned).collect();
     if programs.contains("cargo") {
         let commands: Names = programs
             .iter()
@@ -446,7 +542,6 @@ fn programs_of(node: &Node, named: &[Arc<Named>]) -> Names {
             }
         }
     }
-    let is_around_a_word = |sign: char| sign.is_whitespace() || "\"'`();&|<>=$".contains(sign);
     let made = Reads::new(&node.spec.outputs, &[], false).ok();
     let is_made = |word: &str| {
         let name = word.strip_prefix("./").unwrap_or(word);
@@ -483,6 +578,7 @@ pub(super) fn fingerprint(
     loaded: &Loaded,
     node: &Node,
     read: &[(&Path, &Content)],
+    notes: &mut Notes,
 ) -> String {
     let named: Vec<Arc<Named>> = read
         .iter()
@@ -496,24 +592,31 @@ pub(super) fn fingerprint(
         tools = programs::tools(&loaded.around, programs);
     }
     let mut all = Vec::new();
-    add_variables(&mut all, node, &named, tools.contains_key("java"));
-    for tool in tools.values() {
+    let has_java = tools.contains_key("java");
+    add_variables(&mut all, node, &named, has_java, notes);
+    for (name, tool) in &tools {
+        notes.program(name, &tool.seen);
         all.extend(&tool.seen);
     }
     if tools.contains_key(programs::BROWSERS) {
         for file in browsers::packages_above(&node.dir, &loaded.root) {
+            notes.file_at(Part::Around, &file, || {
+                crate::engine::relative(&loaded.root, &file)
+            });
             programs::add_file(&loaded.around, &mut all, &file);
         }
         let set = node.spec.env.iter();
         for browser in set.filter_map(|(name, value)| browsers::chosen_by(name, value)) {
             let mut started = Started::default();
             started.add(&loaded.around, &browser);
+            notes.program(&browser.to_string_lossy(), &started.seen);
             all.extend(started.seen);
         }
     }
     if let Some(home) = std::env::home_dir() {
-        let chosen = CHOSEN_AT_HOME.iter().map(|name| home.join(name));
-        for file in chosen.filter(|file| file.is_file()) {
+        let chosen = CHOSEN_AT_HOME.iter().map(|name| (name, home.join(name)));
+        for (name, file) in chosen.filter(|(_, file)| file.is_file()) {
+            notes.file_at(Part::Around, &file, || format!("~/{name}"));
             programs::add_file(&loaded.around, &mut all, &file);
         }
     }

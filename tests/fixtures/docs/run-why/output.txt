@@ -1,0 +1,19 @@
+$ rasp plan
+pipeline ci: 3 tasks, 2 would run, 1 cached, up to 4 at once
+level 1
+  build  run       mkdir -p dist && cp src/cart.ts dist/cart.ts
+    because src/cart.ts changed (`src/**` in `inputs` of build in rasp.toml)
+  words  cached    test -s docs/start.md
+level 2
+  test   run       sh tests/run.sh  <- build
+    because the task build, which it depends on, changed (`deps` of test in rasp.toml)
+Planned 3 tasks in 19ms
+$ rasp run
+rasp run ci pipeline: 3 tasks, up to 4 at once
+✓ words cached
+✓ build 5ms
+  ran again: src/cart.ts changed (`src/**` in `inputs` of build in rasp.toml)
+✓ test 3ms
+  ran again: the task build, which it depends on, changed (`deps` of test in rasp.toml)
+  1 test passed
+✓ pipeline ci: 3 passed (1 cached), 0 failed, 0 skipped in 17ms
