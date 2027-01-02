@@ -130,6 +130,16 @@ fn found(
     let (text, mark) = without_mark(ctx.text);
     let settings = settings(wanted, options);
     let problems = problems(text, Utf8Path::new(ctx.path), &settings);
+    if let (Ok(Err(unread)), Some((first, _))) = (&problems, wanted.first())
+        && language != "JSON"
+        && holds_template_tags(text)
+    {
+        let message = format!(
+            "a file with template tags such as `{{{{ }}}}` that cannot be read as {language} is not checked"
+        );
+        let finding = Finding::new(unread.start + mark, unread.end + mark, message);
+        return vec![(*first, Outcome::Unchecked, finding)];
+    }
     told(problems, wanted, language, mark)
 }
 

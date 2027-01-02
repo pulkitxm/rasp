@@ -963,3 +963,13 @@ fn css_that_a_browser_reads_is_checked() {
         ],
     );
 }
+
+#[test]
+fn a_style_sheet_with_template_tags_is_named_and_makes_no_error() {
+    let config = rules(&["css-unknown-unit"]);
+    let css = "{% load colors %}\na { color: {{ tea }}; }\n";
+    let dir = project(&[("rasp.toml", &config), ("a.css", css)]);
+    let run = compact(dir.path(), &[]);
+    assert_eq!(run.code, Some(0), "{}", run.both());
+    assert!(run.stdout.contains("is not checked"), "{}", run.both());
+}
