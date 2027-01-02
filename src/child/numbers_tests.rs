@@ -82,10 +82,28 @@ fn a_job_answers_for_all_that_a_tool_started() {
     assert_eq!(leader, tree.id());
     assert!(time <= tree.processor_time().unwrap());
     tree.kill();
-    let asked = Instant::now();
-    while !tree.members().unwrap().is_empty() {
-        assert!(asked.elapsed() < Duration::from_secs(30), "it still runs");
-        std::thread::sleep(Duration::from_millis(10));
+    assert!(tree.members().unwrap().is_empty(), "it still runs");
+}
+
+#[cfg(windows)]
+#[test]
+fn what_a_killed_tool_had_started_holds_no_file_any_more() {
+    let folder = tempfile::tempdir().unwrap();
+    let held = folder.path().join("held");
+    for _ in 0..30 {
+        let mut shell = Command::new("cmd");
+        _ = shell
+            .args(["/d", "/c", "ping -n 60 127.0.0.1 > held"])
+            .current_dir(folder.path());
+        let mut tree = ProcessTree::spawn(&mut shell).unwrap();
+        let asked = Instant::now();
+        while tree.members().unwrap().len() < 2 || !held.exists() {
+            assert!(asked.elapsed() < Duration::from_secs(30), "no child");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        tree.kill();
+        assert!(tree.members().unwrap().is_empty(), "it still runs");
+        std::fs::remove_file(&held).unwrap();
     }
 }
 

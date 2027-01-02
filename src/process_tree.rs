@@ -298,11 +298,27 @@ impl ProcessTree {
     pub(crate) fn kill(&mut self) {
         drop(self.leader.start_kill());
         drop(self.leader.inner_mut().wait());
+        self.kill_until_nothing_runs();
+    }
+
+    fn kill_until_nothing_runs(&mut self) {
+        const GONE_WITHIN: std::time::Duration = std::time::Duration::from_secs(3);
+        let asked = std::time::Instant::now();
+        while self.runs_something() && asked.elapsed() < GONE_WITHIN {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            drop(self.leader.start_kill());
+        }
+    }
+
+    fn runs_something(&self) -> bool {
+        let job = self.ends_with_rasp.query_basic_and_io_accounting_info();
+        job.is_ok_and(|job| job.active_processes > 0)
     }
 
     pub(crate) fn hold(mut self) -> Result<ExitStatus> {
         let status = self.leader.inner_mut().wait();
         drop(self.leader.start_kill());
+        self.kill_until_nothing_runs();
         status
     }
 
