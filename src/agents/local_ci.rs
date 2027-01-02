@@ -8,6 +8,7 @@ use super::commands::items;
 use super::mcp::{
     CANCELLED, ToolError, ToolResult, diagnostic_schema, limited, project, shorten, string_list,
 };
+use super::turns::{self, Use};
 use crate::child;
 
 pub(super) const LOG_BUDGET: usize = 6000;
@@ -183,6 +184,7 @@ pub(super) fn with_file(
 }
 
 pub(super) fn tasks_of(root: &Path, args: &[&str], cancelled: &AtomicBool) -> ToolResult {
+    drop(turns::wait(Use::Reads, cancelled)?);
     let report = |file: &Path| vec![format!("--report=json={}", file.display())];
     let (report, finished) = with_file(root, args, report, cancelled)?;
     report.as_ref().map(compact).ok_or_else(|| {

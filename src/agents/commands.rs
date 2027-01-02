@@ -6,13 +6,13 @@ use std::sync::atomic::AtomicBool;
 
 use serde_json::{Value, json};
 
-use super::audit::patiently;
 use super::changed_files;
 use super::mcp::{
-    CANCELLED, FILES, LEFT_OUT, NOTHING_LOOKED_AT, ToolError, ToolResult, bool_arg,
-    diagnostic_schema, failed_schema, limited, omitted_schema, path_args, paths_schema, project,
-    put_lists, read_only, shorten, skipped_schema, with_note,
+    CANCELLED, LEFT_OUT, NOTHING_LOOKED_AT, ToolError, ToolResult, bool_arg, diagnostic_schema,
+    failed_schema, limited, omitted_schema, path_args, paths_schema, project, put_lists, read_only,
+    shorten, skipped_schema, with_note,
 };
+use super::turns::{self, Use};
 use crate::preview::DIFF_FILE;
 use crate::{child, engine};
 
@@ -246,19 +246,15 @@ fn all_failures(report: &Value, previewed: Option<&Value>) -> Vec<Value> {
 pub(super) fn apart(
     method: &str,
     params: &Value,
-    writes: bool,
+    files: Use,
     cancelled: &AtomicBool,
 ) -> Result<Value, ToolError> {
     let cannot_start = |error: std::io::Error| ToolError(format!("cannot start rasp: {error}"));
     let request = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
     let input = as_input(&request).map_err(cannot_start)?;
     let never = AtomicBool::new(false);
-    let _reading = (!writes)
-        .then(|| patiently(|| FILES.try_read(), cancelled))
-        .transpose()?;
-    let _writing = writes
-        .then(|| patiently(|| FILES.try_write(), cancelled))
-        .transpose()?;
+    let writes = files == Use::Writes;
+    let _turn = turns::wait(files, cancelled)?;
     let finished = child::run_with_input(
         child::rasp()
             .map_err(cannot_start)?
@@ -317,7 +313,7 @@ pub(super) fn findings(command: &str, args: &Value, cancelled: &AtomicBool) -> T
     let mut previewed = None;
     let report = if dry_run {
         let unusable = |error| ToolError(format!("cannot keep the diff: {error}"));
-        let _reading = patiently(|| FILES.try_read(), cancelled)?;
+        let _reading = turns::wait(Use::Reads, cancelled)?;
         let report = runner.json(&[command, format, "json"], false)?;
         let folder = child::private_temp_folder().map_err(unusable)?;
         let file = folder.path().join("fixes.diff");
@@ -327,10 +323,10 @@ pub(super) fn findings(command: &str, args: &Value, cancelled: &AtomicBool) -> T
         diff = Some(shorten(&String::from_utf8_lossy(&text), DIFF_BUDGET));
         report
     } else if fix {
-        let _writing = patiently(|| FILES.try_write(), cancelled)?;
+        let _writing = turns::wait(Use::Writes, cancelled)?;
         runner.json(&[command, "--fix", format, "json"], true)?
     } else {
-        let _reading = patiently(|| FILES.try_read(), cancelled)?;
+        let _reading = turns::wait(Use::Reads, cancelled)?;
         runner.json(&[command, format, "json"], false)?
     };
     let fixes = previewed.as_ref().unwrap_or(&report);
@@ -388,7 +384,8 @@ fn no_file(report: &Value) -> Option<String> {
 pub(super) fn format(args: &Value, cancelled: &AtomicBool) -> ToolResult {
     let dry_run = bool_arg(args, "dry_run")?;
     let runner = Runner::new(args, cancelled)?;
-    let _writing = patiently(|| FILES.try_write(), cancelled)?;
+    let files = if dry_run { Use::Reads } else { Use::Writes };
+    let _turn = turns::wait(files, cancelled)?;
     let report = runner.json(&["fmt", "--check", "--output-format", "json"], false)?;
     let mut files: Vec<String> = Vec::new();
     let mut failed = Vec::new();
@@ -455,7 +452,7 @@ pub(super) fn format(args: &Value, cancelled: &AtomicBool) -> ToolResult {
 
 pub(super) fn deadcode(args: &Value, cancelled: &AtomicBool) -> ToolResult {
     let runner = Runner::new(args, cancelled)?;
-    let _reading = patiently(|| FILES.try_read(), cancelled)?;
+    let _reading = turns::wait(Use::Reads, cancelled)?;
     let words = ["deadcode", "--reporter", "json"];
     let finished = runner.run(&words, false)?;
     let report = read(&words, &finished)?;

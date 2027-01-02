@@ -6,8 +6,9 @@ use serde_json::{Value, json};
 
 use super::commands::items;
 use super::mcp::{
-    CANCELLED, FILES, ToolError, ToolResult, bool_arg, count_arg, limited, project, shorten,
+    CANCELLED, ToolError, ToolResult, bool_arg, count_arg, limited, project, shorten,
 };
+use super::turns::{self, Use};
 use crate::child;
 
 const MOST_WORST: usize = 20;
@@ -99,7 +100,7 @@ pub(super) fn fix_tool() -> Value {
 
 static AUDITS: RwLock<()> = RwLock::new(());
 
-pub(super) fn patiently<T>(
+fn patiently<T>(
     lock: impl Fn() -> TryLockResult<T>,
     cancelled: &AtomicBool,
 ) -> Result<T, ToolError> {
@@ -387,7 +388,7 @@ pub(super) fn fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
         run(args, &more, cancelled)?
     } else {
         let _fixing = patiently(|| AUDITS.try_write(), cancelled)?;
-        let _writing = patiently(|| FILES.try_write(), cancelled)?;
+        let _writing = turns::wait(Use::Writes, cancelled)?;
         run(args, &more, cancelled)?
     };
     Ok(treatment(&report))
