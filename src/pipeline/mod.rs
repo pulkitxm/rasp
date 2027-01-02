@@ -6,6 +6,7 @@ pub(crate) mod graph;
 pub(crate) mod init;
 mod kept;
 mod machine;
+mod made;
 mod programs;
 mod report;
 mod scene;
@@ -1200,6 +1201,7 @@ struct Scheduler<'a> {
     witness: Witness,
     scenes: BTreeMap<usize, Vec<(Arc<Hashed>, Scene)>>,
     made: BTreeMap<usize, Vec<PathBuf>>,
+    present: BTreeMap<usize, made::Present>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1550,7 +1552,7 @@ impl Scheduler<'_> {
             return Ok(None);
         };
         loop {
-            match self.cache.restore(node, &record) {
+            match made::restore(&self.cache, (self.graph, index), &record) {
                 Ok(0) => break,
                 Ok(_) => {
                     self.hashes.clear();
@@ -1693,6 +1695,16 @@ impl Scheduler<'_> {
         }
         if let Some(why) = self.unread.remove(&index) {
             self.warn(out, &format!("{} is not cached: {why}", node.id))?;
+        } else if reads_nothing(node, &self.hashes) {
+            let what = "match no file, so no changed file runs it again";
+            self.warn(out, &format!("the `inputs` of {} {what}", node.id))?;
+        }
+        let is_stored = self.keys.get(index).is_some_and(Option::is_some);
+        if is_stored
+            && !node.spec.outputs.is_empty()
+            && let Some(present) = made::Present::of(node)
+        {
+            drop(self.present.insert(index, present));
         }
         self.watch(index, node)?;
         self.running += 1;
@@ -1782,6 +1794,12 @@ impl Scheduler<'_> {
                 self.cache.store(node, &mut record)
             };
             self.note_outputs(message.index, node, &record);
+            if let Some(before) = self.present.remove(&message.index)
+                && stored.is_ok()
+            {
+                let task = (self.graph, message.index);
+                drop(made::remember(&self.cache, task, &record, &before));
+            }
             if let Err(error) = stored {
                 self.warn(out, &format!("cannot cache {}: {error:#}", node.id))?;
             }
@@ -2060,6 +2078,7 @@ pub(crate) fn execute(
         witness: Witness::default(),
         scenes: BTreeMap::new(),
         made: BTreeMap::new(),
+        present: BTreeMap::new(),
     };
     let mut out = stdout();
     writeln!(

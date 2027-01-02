@@ -352,13 +352,13 @@ pub(super) fn exact_name(path: &Path, dir: &Path) -> Option<String> {
 }
 
 #[cfg(unix)]
-fn leads_to(path: &Path) -> Option<String> {
+pub(super) fn leads_to(path: &Path) -> Option<String> {
     let target = std::fs::read_link(path).ok()?;
     target.to_str().map(str::to_owned)
 }
 
 #[cfg(not(unix))]
-const fn leads_to(_path: &Path) -> Option<String> {
+pub(super) const fn leads_to(_path: &Path) -> Option<String> {
     None
 }
 
@@ -1145,6 +1145,14 @@ impl Cache {
             );
         }
         Ok(changed)
+    }
+
+    pub(super) fn stored(&self, record: &Record, relative: &str) -> PathBuf {
+        let folder = self.outputs_dir(&record.key);
+        kept_as(
+            &folder.join(record.folder.as_deref().unwrap_or_default()),
+            relative,
+        )
     }
 
     pub(crate) fn restore(&self, node: &Node, record: &Record) -> Result<usize> {
