@@ -764,3 +764,72 @@ fn a_number_as_a_key_keeps_its_name_and_zero_is_not_octal() {
     drop(repo.lint(&["--fix", "--fix-suggestions"]));
     assert_eq!(repo.read("a.cjs"), after);
 }
+
+#[test]
+fn a_class_is_named_instead_of_this_only_where_both_are_the_same() {
+    let class = |body: &str| format!("export class Till extends Shop {{\n  {body}\n}}\n");
+    let repo = Repo::new("noThisInStatic", "");
+    let lint = |name: &str, body: &str| {
+        repo.write(name, &class(body));
+        let report: Value =
+            serde_json::from_slice(&repo.lint(&["--format", "json"]).stdout).unwrap();
+        let found = report["diagnostics"].as_array().unwrap().len();
+        drop(repo.lint(&["--fix", "--fix-suggestions"]));
+        let after = repo.read(name);
+        std::fs::remove_file(repo.root.join(name)).unwrap();
+        (found, after)
+    };
+    for (name, body) in [
+        ("a.js", "static open(Till) { return this.desk; }"),
+        (
+            "a.js",
+            "static open() { const Till = 1; return this.desk + Till; }",
+        ),
+        (
+            "a.js",
+            "static open() { const { desk: Till } = b; return this.desk + Till; }",
+        ),
+        (
+            "a.js",
+            "static open() { { class Till {} } return this.desk; }",
+        ),
+        ("a.js", "static open(Shop) { return super.desk; }"),
+        ("a.js", "static open() { return super.open(); }"),
+        ("a.js", "static open() { super.desk = 1; }"),
+    ] {
+        assert_eq!(lint(name, body), (1, class(body)));
+    }
+    for (name, body) in [
+        ("a.js", "static [this.desk]() {}"),
+        ("a.js", "@on(this.desk) static open() {}"),
+        (
+            "a.js",
+            "static open() { return class Desk { size = this.width; }; }",
+        ),
+        ("a.ts", "static open(@on(this.desk) desk) {}"),
+        ("a.ts", "static open(this: Door) { return this.desk; }"),
+    ] {
+        assert_eq!(lint(name, body), (0, class(body)));
+    }
+    for (body, after) in [
+        (
+            "static open() { return () => this.desk; }",
+            "static open() { return () => Till.desk; }",
+        ),
+        ("static { this.desk = 1; }", "static { Till.desk = 1; }"),
+        (
+            "static open() { return class Desk extends this.Base {}; }",
+            "static open() { return class Desk extends Till.Base {}; }",
+        ),
+        (
+            "static open() { return class Desk { [this.key]() {} }; }",
+            "static open() { return class Desk { [Till.key]() {} }; }",
+        ),
+        (
+            "static open() { return super.desk; }",
+            "static open() { return Shop.desk; }",
+        ),
+    ] {
+        assert_eq!(lint("a.js", body), (1, class(after)));
+    }
+}
