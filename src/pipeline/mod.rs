@@ -2366,6 +2366,8 @@ pub(crate) fn execute(
     })?;
     if scheduler.use_cache {
         loaded.around.keep_what_was_learned(&scheduler.cache);
+        let knows = |task: &str| graph::task_spec(&loaded.config, task).is_some();
+        loaded.store.tidy(&loaded.root, knows);
     }
     let has_failed = scheduler
         .outcomes

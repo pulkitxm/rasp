@@ -617,6 +617,27 @@ fn many_reasons_are_counted_and_not_listed() {
 }
 
 #[test]
+fn a_task_that_was_renamed_leaves_nothing_behind() {
+    let project = project(TEA, &[("src/a.txt", "one\n")]);
+    project.kept("tea");
+    let cache = project.root().join(".rasp/cache");
+    for path in files_below(&cache.join("last-runs"))
+        .into_iter()
+        .chain(files_below(&cache.join("last-lists")))
+    {
+        let file = std::fs::File::options().write(true).open(path).unwrap();
+        let long_ago = std::time::SystemTime::now() - std::time::Duration::from_hours(48);
+        file.set_modified(long_ago).unwrap();
+    }
+    project.write("rasp.toml", &TEA.replace("tasks.tea", "tasks.cup"));
+    project.kept("cup");
+    let runs = files_below(&cache.join("last-runs"));
+    assert_eq!(runs.len(), 1, "{runs:?}");
+    let text = std::fs::read_to_string(&runs[0]).unwrap();
+    assert!(text.contains("\"cup\""), "{text}");
+}
+
+#[test]
 fn files_outside_of_the_package_are_named_with_the_manifest() {
     let config = "[tasks.tea]\nrun = \"true\"\ncache = true\ncwd = \"app\"\n";
     let files = [
