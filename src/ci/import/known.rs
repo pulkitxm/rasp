@@ -125,6 +125,7 @@ const LOCAL: &[&str] = &[
     "df",
     "dialyzer",
     "diff",
+    "diff-cover",
     "dir",
     "dirname",
     "disown",
@@ -271,6 +272,7 @@ const LOCAL: &[&str] = &[
     "nyc",
     "objcopy",
     "objdump",
+    "obuild",
     "ocamlfind",
     "od",
     "openssl",
@@ -333,6 +335,7 @@ const LOCAL: &[&str] = &[
     "rmdir",
     "rollup",
     "rspec",
+    "rstcheck",
     "rubocop",
     "ruff",
     "rustc",
@@ -401,6 +404,7 @@ const LOCAL: &[&str] = &[
     "ts-prune",
     "tsc",
     "tsd",
+    "tsdown",
     "tslint",
     "tsup",
     "tty",
@@ -505,6 +509,17 @@ const LOCAL: &[&str] = &[
 ];
 
 const VERBS: &[(&str, &[&str])] = &[
+    ("docusaurus", &["build"]),
+    ("flow", &["check", "status", "version"]),
+    ("jsr", &["publish"]),
+    ("kcd-scripts", &["build", "lint", "test", "typecheck"]),
+    ("pip cache", &["dir", "info", "list"]),
+    ("ty", &["check", "version"]),
+    (
+        "vp",
+        &["build", "check", "fmt", "install", "lint", "pack", "test"],
+    ),
+    ("wrangler", &["check", "deploy", "types"]),
     (
         "cargo",
         &[
@@ -759,8 +774,8 @@ const VERBS: &[(&str, &[&str])] = &[
     (
         "deno",
         &[
-            "bench", "cache", "check", "compile", "coverage", "doc", "fmt", "info", "lint", "run",
-            "test", "types", "install",
+            "bench", "cache", "check", "compile", "coverage", "doc", "fmt", "info", "install",
+            "lint", "publish", "run", "test", "types",
         ],
     ),
     (
@@ -919,8 +934,8 @@ const VERBS: &[(&str, &[&str])] = &[
     (
         "pip",
         &[
-            "check", "debug", "download", "freeze", "help", "install", "list", "show", "wheel",
-            "index", "inspect", "hash",
+            "cache", "check", "debug", "download", "freeze", "help", "install", "list", "show",
+            "wheel", "index", "inspect", "hash",
         ],
     ),
     ("conda", &["info", "list", "run", "env"]),
@@ -1570,6 +1585,7 @@ const WRITE_UNLESS_TOLD: &[(&str, &str)] = &[
     ("terraform", "fmt"),
     ("tofu", "fmt"),
     ("uv", "format"),
+    ("vp", "fmt"),
     ("zig", "fmt"),
 ];
 
