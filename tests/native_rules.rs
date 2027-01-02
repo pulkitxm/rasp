@@ -746,3 +746,25 @@ fn slashes_and_stars_in_the_text_of_a_tag_are_no_comment() {
         }
     }
 }
+
+#[test]
+fn no_line_of_a_file_with_credentials_is_shown() {
+    let secret = "correct-horse-battery";
+    let line = format!("DB_PASSWORD={secret}  ");
+    let dir = project(&[
+        ("rasp.toml", "[rules]\ntrailing-whitespace = \"error\"\n"),
+        (".env", &line),
+        (".env.local", &line),
+        (".netrc", &format!("machine a login b password {secret}  ")),
+        ("a.txt", "plain words  \n"),
+    ]);
+    for format in ["pretty", "json", "compact", "github", "sarif"] {
+        let run = rasp(dir.path(), &["check", "--format", format]);
+        let told = run.both();
+        assert!(told.contains(".env.local"), "{format}: {told}");
+        assert!(told.contains(".netrc"), "{format}: {told}");
+        assert!(!told.contains("battery"), "{format}: {told}");
+    }
+    let pretty = rasp(dir.path(), &["check"]).both();
+    assert!(pretty.contains("plain words"), "{pretty}");
+}
