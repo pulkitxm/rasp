@@ -95,6 +95,7 @@ impl Aliases {
 #[derive(Debug, Default)]
 struct Mentions {
     folder: PathBuf,
+    dir: PathBuf,
     all: Vec<Mention>,
     aliases: Arc<Aliases>,
     composer: Vec<String>,
@@ -295,6 +296,16 @@ fn real(path: &Path) -> Option<PathBuf> {
     dunce::canonicalize(path).ok()
 }
 
+fn in_its_folder(path: &Path) -> Option<PathBuf> {
+    if path.is_symlink()
+        && path.is_file()
+        && let Some(name) = path.file_name()
+    {
+        return Some(real(path.parent()?)?.join(name));
+    }
+    real(path)
+}
+
 fn without_glob(path: &str) -> &str {
     let Some(at) = path.find(['*', '?', '[', '{']) else {
         return path;
@@ -307,7 +318,7 @@ fn without_glob(path: &str) -> &str {
 }
 
 fn found_at(folder: &Path, text: &str) -> Option<PathBuf> {
-    real(&folder.join(text)).or_else(|| {
+    in_its_folder(&folder.join(text)).or_else(|| {
         let fixed = without_glob(text);
         (fixed != text).then(|| real(&folder.join(fixed))).flatten()
     })
@@ -331,7 +342,13 @@ fn is_of_the_system(path: &Path) -> bool {
         || OWN.iter().any(|own| path == own)
 }
 
-const AT_A_TOP: [&str; 33] = [
+const AT_A_TOP: [&str; 39] = [
+    ".editorconfig",
+    ".globalconfig",
+    "analysis_options.yaml",
+    "conftest.py",
+    "lombok.config",
+    "pytest.ini",
     ".cargo/config.toml",
     ".cargo/config",
     "Cargo.toml",
@@ -855,7 +872,7 @@ impl Reader<'_> {
     fn look(&mut self, manifests: &[PathBuf]) {
         for path in manifests {
             if let Some((path, text)) =
-                real(path).and_then(|path| Some((path.clone(), read(&path)?)))
+                in_its_folder(path).and_then(|path| Some((path.clone(), read(&path)?)))
             {
                 self.texts.push((path, text));
             }
@@ -941,6 +958,7 @@ impl Reader<'_> {
     fn mentioned(&mut self, path: &Path, look: impl FnOnce(&mut Mentions)) {
         let mut mentions = Mentions::at(&folder_of(path));
         mentions.is_outside = !path.starts_with(&self.dir);
+        mentions.dir.clone_from(&self.dir);
         mentions.properties = std::mem::take(&mut self.properties);
         look(&mut mentions);
         self.properties = std::mem::take(&mut mentions.properties);
@@ -1373,7 +1391,10 @@ impl Reader<'_> {
                 let packages = ways::packages_named_by(&name, &text);
                 self.packages_extended(packages.into_iter());
                 let folder = folder_of(&target);
+                let of_rubocop = (name == ".rubocop.yml")
+                    .then(|| ways::inherited_by_rubocop(&String::from_utf8_lossy(&text)));
                 let more = ways::named_by(&name, &text).into_iter();
+                let more = more.chain(of_rubocop.into_iter().flatten());
                 left.extend(more.map(|way| (folder.clone(), way, is_of_settings)));
                 _ = self.found.files.insert(target);
             }

@@ -225,7 +225,12 @@ impl Known {
         if INSTALLED.contains(&first) {
             return Some("node_modules".to_owned());
         }
-        self.values.get(name).cloned()
+        let of_the_top = [".dir", ".file", ".resolve"]
+            .iter()
+            .find_map(|end| name.strip_suffix(end))
+            .filter(|name| TOP_OF_GRADLE.contains(name))
+            .and(self.top.clone());
+        of_the_top.or_else(|| self.values.get(name).cloned())
     }
 
     fn value(&self, pieces: &[Piece]) -> Value {
@@ -451,6 +456,36 @@ pub(super) fn read(text: &str, language: Language, found: &mut Mentions) {
             Some(Token::Name(name)) if last_name(name) == "relativeToRoot"
         );
         found.one_of(groups, is_of_the_top, may_doubt);
+    }
+    for at in (0..tokens.len()).filter(|_| known.top.is_some()) {
+        let is_of_the_top = |at: usize| match tokens.get(at) {
+            Some(Token::Name(name)) => {
+                let name = last_name(name);
+                let is_one = ["rootDir", "settingsDir", "projectDir"].contains(&name);
+                is_one || ["file", "resolve", "dir"].contains(&name)
+            }
+            _ => false,
+        };
+        let names_the_top = match tokens.get(at) {
+            Some(Token::Name(name)) => name.contains("root") || name.contains("settings"),
+            _ => false,
+        };
+        let is_in_a_file = || match tokens.get(at..at + 3) {
+            Some([Token::Name(file), Token::Sign('('), Token::Name(name)]) => {
+                last_name(file) == "File" && known.of(name) == known.top
+            }
+            _ => false,
+        };
+        if names_the_top && is_of_the_top(at) || is_in_a_file() {
+            let value = expression(tokens.get(at..).unwrap_or_default());
+            let (groups, _) = candidates(value, &known);
+            for path in groups
+                .into_iter()
+                .filter_map(|group| group.into_iter().nth(1))
+            {
+                found.seen_beside(&path);
+            }
+        }
     }
     for token in &tokens {
         if let Token::Text(pieces) = token

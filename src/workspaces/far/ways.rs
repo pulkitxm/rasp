@@ -1,14 +1,31 @@
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::path::Path;
 
-const CODE: [&str; 42] = [
-    "astro", "bash", "bats", "c", "cc", "cjs", "cpp", "css", "cts", "cxx", "erl", "ex", "exs",
-    "gemspec", "h", "hh", "hpp", "html", "hxx", "inl", "js", "jsx", "ksh", "less", "lua", "m",
-    "mdx", "mjs", "mm", "mts", "php", "py", "rake", "rb", "rs", "sass", "scss", "sh", "svelte",
-    "ts", "tsx", "vue",
+const CODE: [&str; 49] = [
+    "astro", "bash", "bats", "c", "cc", "cjs", "cpp", "css", "cts", "cxx", "dart", "erl", "ex",
+    "exs", "gemspec", "go", "groovy", "h", "hh", "hpp", "html", "hxx", "inl", "java", "js", "jsx",
+    "ksh", "kt", "less", "lua", "m", "mdx", "mjs", "mm", "mts", "php", "py", "rake", "rb", "rs",
+    "sass", "scala", "scss", "sh", "svelte", "swift", "ts", "tsx", "vue",
 ];
 
-const SETTINGS: [&str; 6] = ["json", "json5", "jsonc", "toml", "yaml", "yml"];
+const SEEN_FROM_THE_PACKAGE: [&str; 6] = ["dart", "groovy", "java", "kt", "scala", "swift"];
+
+const SETTINGS: [&str; 11] = [
+    "cfg", "dist", "ini", "json", "json5", "jsonc", "neon", "toml", "xml", "yaml", "yml",
+];
+
+const BEFORE_A_RELEASE: [&str; 9] = [
+    "postpack",
+    "postpublish",
+    "postversion",
+    "prepack",
+    "prepublish",
+    "prepublishOnly",
+    "preversion",
+    "publish",
+    "version",
+];
 
 const LOCKS: [&str; 4] = [
     "package-lock.json",
@@ -48,7 +65,60 @@ fn may_name_others(file: &str) -> bool {
     folder.is_empty()
         && is_settings
         && !LOCKS.contains(&name)
-        && (name == "package.json" || !super::is_manifest(name))
+        && (matches!(name, "package.json" | "pyproject.toml") || !super::is_manifest(name))
+}
+
+fn without_releases(text: &[u8]) -> Vec<u8> {
+    let mut left = text.to_vec();
+    for name in BEFORE_A_RELEASE {
+        let key = format!("\"{name}\"");
+        for at in memchr::memmem::find_iter(text, key.as_bytes()) {
+            let start = at + key.len();
+            let rest = text.get(start..).unwrap_or_default();
+            let spaces = rest.iter().take_while(|byte| byte.is_ascii_whitespace());
+            let colon = spaces.count();
+            if rest.get(colon) != Some(&b':') {
+                continue;
+            }
+            let end = rest.iter().position(|byte| *byte == b'\n');
+            let end = start + end.unwrap_or(rest.len());
+            if let Some(line) = left.get_mut(start + colon + 1..end) {
+                let mut quotes = 0_usize;
+                let mut is_escaped = false;
+                for byte in line {
+                    let is_the_end = *byte == b'"' && !is_escaped;
+                    is_escaped = *byte == b'\\' && !is_escaped;
+                    quotes += usize::from(is_the_end);
+                    if quotes == 1 && !is_the_end {
+                        *byte = b' ';
+                    } else if quotes == 2 {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    left
+}
+
+pub(super) fn inherited_by_rubocop(text: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut is_inside = false;
+    for line in text.lines() {
+        let value = if let Some(value) = line.strip_prefix("inherit_from:") {
+            is_inside = true;
+            value.trim()
+        } else if let Some(value) = line.trim_start().strip_prefix("- ").filter(|_| is_inside) {
+            value.trim()
+        } else {
+            is_inside &= line.trim().is_empty();
+            continue;
+        };
+        let parts = value.trim_matches(['[', ']']).split(',');
+        let parts = parts.map(|part| part.trim().trim_matches(['"', '\'']));
+        found.extend(parts.filter(|part| !part.is_empty()).map(str::to_owned));
+    }
+    found
 }
 
 const fn is_an_edge(byte: u8) -> bool {
@@ -202,13 +272,22 @@ pub(crate) fn out_of(file: &str, text: &[u8], found: &mut BTreeSet<String>) {
     if !may_name_others(file) || memchr::memmem::find(text, b"../").is_none() {
         return;
     }
+    let text = if file == "package.json" {
+        Cow::Owned(without_releases(text))
+    } else {
+        Cow::Borrowed(text)
+    };
     let folder = file.rsplit_once('/').map_or("", |(folder, _)| folder);
-    for (path, is_below_a_name) in paths(text) {
+    let may_be_either = SEEN_FROM_THE_PACKAGE.contains(&end_of(file)) && !folder.is_empty();
+    for (path, is_below_a_name) in paths(&text) {
         let is_from_the_package = is_below_a_name && end_of(file) == "rs";
-        let folder = if is_from_the_package { "" } else { folder };
-        if let Some(path) = joined(folder, path).filter(|path| path.starts_with("../")) {
-            _ = found.insert(path);
-        }
+        let folders = match (is_from_the_package, may_be_either) {
+            (true, _) => &[""][..],
+            (_, true) => &[folder, ""],
+            _ => &[folder],
+        };
+        let all = folders.iter().filter_map(|folder| joined(folder, path));
+        found.extend(all.filter(|path| path.starts_with("../")));
     }
 }
 
@@ -293,7 +372,7 @@ pub(super) fn other_names(path: &str) -> impl Iterator<Item = String> {
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::{of_a_command, out_of, packages_named_by};
+    use super::{inherited_by_rubocop, of_a_command, out_of, packages_named_by};
 
     fn found(file: &str, text: &str) -> Vec<String> {
         let mut found = BTreeSet::new();
@@ -398,6 +477,37 @@ mod tests {
         ] {
             assert_eq!(found(file, text), wanted, "{file}: {text}");
         }
+    }
+
+    #[test]
+    fn scripts_of_a_release_name_nothing_that_a_task_reads() {
+        let text = r#"{"scripts": {"prepack": "node \"../../www/a.js\" ../b.js", "build": "node ../c.js"},
+            "version" : "1.0.0", "publish": "../d", "prettier": "../e.json"}"#;
+        assert_eq!(found("package.json", text), ["../c.js", "../e.json"]);
+        assert_eq!(
+            found("x/package.json", r#"{"prepack": "../../a"}"#),
+            [""; 0]
+        );
+    }
+
+    #[test]
+    fn code_that_runs_in_the_package_names_files_from_there_too() {
+        let text = "File('../testdata/a.json')";
+        let found_in = |file| found(file, text);
+        assert_eq!(found_in("test/a_test.dart"), ["../testdata/a.json"]);
+        assert_eq!(found_in("src/main/java/A.java"), ["../testdata/a.json"]);
+        assert_eq!(found_in("a_test.go"), ["../testdata/a.json"]);
+        assert_eq!(found_in("in/a_test.go"), [""; 0]);
+    }
+
+    #[test]
+    fn settings_of_rubocop_name_others_without_a_dot() {
+        let text = "inherit_from:\n  - config/a.yml\n  - '../b.yml'\n\nAllCops:\n  - c.yml\n";
+        assert_eq!(inherited_by_rubocop(text), ["config/a.yml", "../b.yml"]);
+        assert_eq!(
+            inherited_by_rubocop("inherit_from: [a.yml, \"b.yml\"]"),
+            ["a.yml", "b.yml"]
+        );
     }
 
     #[test]

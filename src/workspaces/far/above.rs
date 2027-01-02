@@ -13,7 +13,10 @@ use super::{
 };
 use crate::workspaces::{self, detect};
 
-const OF_DOT_NET: [&str; 7] = [
+const OF_DOT_NET: [&str; 10] = [
+    ".globalconfig",
+    "NuGet.Config",
+    "Nuget.Config",
     "Directory.Build.props",
     "Directory.Build.targets",
     "Directory.Packages.props",
@@ -35,7 +38,7 @@ fn is_a_solution(path: &Path) -> bool {
 
 type Searched = (fn(Format) -> bool, &'static [&'static str]);
 
-const FOUND_BY_SEARCH: [Searched; 6] = [
+const FOUND_BY_SEARCH: [Searched; 8] = [
     (
         |_| true,
         &[
@@ -105,6 +108,18 @@ const FOUND_BY_SEARCH: [Searched; 6] = [
         ],
     ),
     (|format| matches!(format, Format::Go), &[".golangci.*"]),
+    (
+        |format| matches!(format, Format::Dart),
+        &["analysis_options.yaml"],
+    ),
+    (
+        |format| match format {
+            Format::Maven => true,
+            Format::Code(language) => matches!(language.marks, super::code::Marks::Dollar),
+            _ => false,
+        },
+        &[".java-version", "lombok.config"],
+    ),
     (
         |format| matches!(format, Format::CMake | Format::Make),
         &[".clang-format", ".clang-tidy"],
@@ -199,9 +214,22 @@ fn plugin_of_gradle(path: &Path) -> Option<String> {
 
 fn projects_of_gradle(settings: &str, folder: &Path) -> BTreeMap<String, PathBuf> {
     let mut found = BTreeMap::new();
+    let mut held: BTreeMap<&str, String> = BTreeMap::new();
     for line in settings.lines() {
         let named = strings(line);
+        if let Some((start, rest)) = line.split_once('=')
+            && rest.trim_start().starts_with("project(")
+            && !line.contains("projectDir")
+            && let (Some(variable), [project]) = (start.split_whitespace().last(), named.as_slice())
+        {
+            drop(held.insert(variable, project.trim_start_matches(':').to_owned()));
+        }
         if line.contains("projectDir") {
+            let variable = line.trim_start().split('.').next().unwrap_or_default();
+            if let ([path], Some(name)) = (named.as_slice(), held.get(variable)) {
+                drop(found.insert(name.clone(), folder.join(path)));
+                continue;
+            }
             if let [project, .., path] = named.as_slice() {
                 let name = project.trim_start_matches(':').to_owned();
                 let path = [
@@ -765,6 +793,7 @@ impl Reader<'_> {
             self.sources_of_python_above(&above);
             self.dart_above(&above);
             self.gradle_above(&above);
+            self.maven_above(&above);
             self.scripts_above(&above);
             self.gems_above(&above);
             self.module_above(&above);
@@ -1113,6 +1142,7 @@ impl Reader<'_> {
                 if let Some(path) = real(&folder.join(name)).filter(|path| path.is_file()) {
                     _ = self.found.files.insert(path);
                 }
+                self.named_by_cargo(folder, name);
                 if is_patched && let Some(config) = self.known.toml(&folder.join(name)) {
                     let path = folder.join("Cargo.toml");
                     self.mentioned(&path, |found| {
@@ -1170,6 +1200,37 @@ impl Reader<'_> {
         }
         let manifests = self.known.manifests_of_crates(&folder, &root);
         self.list(folder, manifests.to_vec());
+    }
+
+    fn named_by_cargo(&mut self, folder: &Path, name: &str) {
+        fn words(value: &toml::Value, found: &mut BTreeSet<String>) {
+            match value {
+                toml::Value::String(text) => {
+                    let all = text.split([' ', '=']).filter(|word| !word.is_empty());
+                    found.extend(all.map(str::to_owned));
+                }
+                toml::Value::Array(all) => all.iter().for_each(|value| words(value, found)),
+                toml::Value::Table(all) => all.iter().for_each(|(_, value)| words(value, found)),
+                _ => {}
+            }
+        }
+        let mut left = vec![folder.join(name)];
+        let mut seen = BTreeSet::new();
+        while let Some(path) = left.pop().filter(|path| seen.insert(path.clone())) {
+            let Some(config) = self.known.toml(&path) else {
+                continue;
+            };
+            let mut all = BTreeSet::new();
+            config.iter().for_each(|(_, value)| words(value, &mut all));
+            let included = all.iter().map(|word| folder.join(".cargo").join(word));
+            let included: Vec<PathBuf> = included.filter(|path| path.is_file()).collect();
+            let named = all.iter().filter(|word| !Path::new(word).is_absolute());
+            let named = named.map(|word| folder.join(word));
+            let named = named.filter(|path| path.is_file() && !path.starts_with(&self.dir));
+            self.found.files.extend(named);
+            self.found.files.extend(included.iter().cloned());
+            left.extend(included);
+        }
     }
 
     fn list(&mut self, folder: PathBuf, files: Vec<String>) {
@@ -1433,9 +1494,20 @@ impl Reader<'_> {
             self.mentioned(&settings, |found| manifests::read(format, &included, found));
             self.found.doubt = doubt;
         }
-        for name in ["build.gradle.kts", "build.gradle"] {
-            if let Some(shared) = self.known.text(&folder.join(name)) {
-                build.push_str(&for_subprojects(&shared));
+        let between = above.iter().take_while(|at| at.starts_with(&folder));
+        for folder in between {
+            for name in ["build.gradle.kts", "build.gradle"] {
+                let path = folder.join(name);
+                if let Some(shared) = self.known.text(&path) {
+                    build.push_str(&for_subprojects(&shared));
+                    _ = self.found.files.insert(path);
+                }
+            }
+        }
+        for name in ["checkstyle", "codenarc", "detekt", "pmd", "spotbugs"] {
+            let path = folder.join("config").join(name);
+            if path.is_dir() {
+                self.place(&path);
             }
         }
         let mut plugins = self.known.plugins_of_gradle(&folder, &text).to_vec();
@@ -1444,6 +1516,14 @@ impl Reader<'_> {
             let more: String = used.map(|(_, text)| text + "\n").collect();
             if more.is_empty() {
                 break;
+            }
+            if let Some(format) = manifests::format_of("build.gradle") {
+                let doubt = self.found.doubt.take();
+                self.mentioned(&settings, |found| {
+                    found.is_outside = true;
+                    manifests::read(format, &more, found);
+                });
+                self.found.doubt = doubt;
             }
             build.push_str(&more);
         }
@@ -1459,6 +1539,17 @@ impl Reader<'_> {
             if is_used {
                 self.place(&path);
             }
+        }
+    }
+
+    fn maven_above(&mut self, above: &[PathBuf]) {
+        let is_one = self.speaks(|format| matches!(format, Format::Maven));
+        let has_its_own = self.dir.join(".mvn").is_dir();
+        if let Some(folder) = above.iter().find(|folder| folder.join(".mvn").is_dir())
+            && is_one
+            && !has_its_own
+        {
+            self.place(&folder.join(".mvn"));
         }
     }
 

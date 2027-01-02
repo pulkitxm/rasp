@@ -165,6 +165,9 @@ pub(super) fn format_of(path: &str) -> Option<Format> {
         let is_of_cargo = folder.rsplit(['/', '\\']).next() == Some(".cargo");
         return is_of_cargo.then_some(Format::CargoConfig);
     }
+    if name.starts_with("Package@swift-") && name.ends_with(".swift") {
+        return Some(Format::Code(SWIFT));
+    }
     if SIGNS_OF_NAMES & sign != 0
         && let Some((_, format)) = BY_NAME.iter().find(|(known, _)| *known == name)
     {
@@ -257,7 +260,13 @@ pub(super) fn read(format: Format, text: &str, found: &mut Mentions) {
             vendored(&table, found);
         }),
         Format::Cargo | Format::Python => tables(text).map(|table| toml_paths(&table, found)),
-        Format::Dart | Format::Yaml => yaml(text).map(|yaml| yaml_paths(&yaml, found)),
+        Format::Dart => yaml(text).map(|mut yaml| {
+            if let Some(all) = yaml.as_mapping_mut() {
+                drop(all.remove("workspace"));
+            }
+            yaml_paths(&yaml, found);
+        }),
+        Format::Yaml => yaml(text).map(|yaml| yaml_paths(&yaml, found)),
         Format::Composer => parsed(text).map(|json| composer(&json, found)),
         Format::Requirements => {
             requirements(text, found);
@@ -600,7 +609,12 @@ fn toml_paths(table: &toml::Table, found: &mut Mentions) {
 
 pub(super) fn toml_path(name: &str, value: &toml::Value, found: &mut Mentions) {
     match value {
-        toml::Value::String(text) if matches!(name, "path" | "file") => found.sure(text),
+        toml::Value::String(text) if matches!(name, "path" | "file") => {
+            found.sure(text);
+            if let Some((folder, _)) = text.rsplit_once('/').filter(|_| text.ends_with(".rs")) {
+                found.seen(folder);
+            }
+        }
         toml::Value::String(text) => match text.split_once("file:") {
             Some((_, path)) => found.sure(&of_python(path)),
             None if name == "build" => found.seen(text),
@@ -692,6 +706,11 @@ fn composer(json: &Json, found: &mut Mentions) {
         Some(Json::Array(all)) => all.iter().for_each(&mut look),
         Some(Json::Object(all)) => all.values().for_each(&mut look),
         _ => {}
+    }
+    for part in ["autoload", "autoload-dev"] {
+        if let Some(loaded) = json.get(part) {
+            every_json(loaded, &mut |path| found.seen(path));
+        }
     }
 }
 
@@ -813,7 +832,48 @@ pub(super) fn project_of_maven(text: &str) -> Project {
     }
 }
 
+fn top_of_maven(dir: &Path) -> PathBuf {
+    let holds_settings = |folder: &&Path| folder.join(".mvn").is_dir();
+    let is_a_project = |folder: &&Path| folder.join("pom.xml").is_file();
+    let named = dir.ancestors().find(holds_settings);
+    let highest = || dir.ancestors().take_while(is_a_project).last();
+    named.or_else(highest).unwrap_or(dir).to_path_buf()
+}
+
+fn paths_of_maven(text: &str, found: &mut Mentions) {
+    const OF_THE_TOP: [&str; 3] = [
+        "${maven.multiModuleProjectDirectory}",
+        "${session.executionRootDirectory}",
+        "${session.rootDirectory}",
+    ];
+    const OF_THE_PROJECT: [&str; 3] = ["${project.basedir}", "${basedir}", "${pom.basedir}"];
+    let text = without_comments(text);
+    for (name, value) in properties(&text) {
+        let is_of_the_top = OF_THE_TOP.iter().any(|name| value.contains(name));
+        let leads_out = value.contains("../") || value.ends_with("..");
+        if !is_of_the_top && !leads_out || name == "relativepath" || name == "module" {
+            continue;
+        }
+        let put = |value: String, names: &[&str], folder: &Path| {
+            let folder = folder.to_string_lossy();
+            let with = |value: String, name: &&str| value.replace(name, &folder);
+            names.iter().fold(value, with)
+        };
+        let value = put(value.to_owned(), &OF_THE_PROJECT, &found.dir);
+        let value = if is_of_the_top {
+            put(value, &OF_THE_TOP, &top_of_maven(&found.dir))
+        } else {
+            value
+        };
+        if !value.contains("${") {
+            let path = found.dir.join(value);
+            found.seen_beside(&path.to_string_lossy());
+        }
+    }
+}
+
 fn maven(text: &str, found: &mut Mentions) {
+    paths_of_maven(text, found);
     let project = project_of_maven(text);
     if let Some(parent) = &project.parent {
         found.first_of(&[format!("{parent}/pom.xml"), parent.clone()]);
@@ -828,12 +888,17 @@ fn attributes(text: &str) -> impl Iterator<Item = (&str, &str, &str)> {
     text.split('<').skip(1).flat_map(|element| {
         let inside = element.split('>').next().unwrap_or_default();
         let name = inside.split_whitespace().next().unwrap_or_default();
-        let mut parts = inside.split('"');
+        let mut left = inside;
         std::iter::from_fn(move || {
-            let key = parts.next()?;
-            let value = parts.next()?;
-            let key = key.trim().trim_end_matches('=').trim();
-            Some((name, key.rsplit(char::is_whitespace).next()?, value))
+            let (key, rest) = left.split_once('=')?;
+            let rest = rest.trim_start();
+            let quote = rest
+                .chars()
+                .next()
+                .filter(|sign| matches!(sign, '"' | '\''))?;
+            let (value, after) = rest.get(1..)?.split_once(quote)?;
+            left = after;
+            Some((name, key.trim().rsplit(char::is_whitespace).next()?, value))
         })
     })
 }
@@ -996,6 +1061,15 @@ fn dot_net(text: &str, found: &mut Mentions) {
             folder: &found.folder,
         };
         let value = known.filled(&value, 0).unwrap_or(value);
+        let is_a_file = |path: &&str| path.contains('/') && found.folder.join(path).is_file();
+        let value = value.replace('\\', "/");
+        let files: Vec<String> = value
+            .split(';')
+            .map(str::trim)
+            .filter(is_a_file)
+            .map(str::to_owned)
+            .collect();
+        files.iter().for_each(|path| found.seen_beside(path));
         let value = if value.contains("./") && !value.contains("$(") {
             found.seen_from_here(&value)
         } else {

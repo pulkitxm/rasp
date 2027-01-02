@@ -846,7 +846,7 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       <tr>
         <td>Every kind</td>
         <td>folders outside the package that its code, its command or the settings files at its top name by a relative path, such as an import of <code>../../shared</code></td>
-        <td>files named the same way, and <code>.editorconfig</code>, <code>mise.toml</code> and <code>.tool-versions</code> of each folder above</td>
+        <td>files named the same way, files behind a link, and <code>.editorconfig</code>, <code>.gitignore</code>, <code>.ignore</code>, <code>mise.toml</code> and <code>.tool-versions</code> of each folder above</td>
       </tr>
       <tr>
         <td>npm, Yarn, Bun, pnpm, Lerna and Rush</td>
@@ -855,18 +855,18 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       </tr>
       <tr>
         <td>TypeScript</td>
-        <td>folders behind <code>paths</code> that the sources import, projects behind <code>references</code>, and a package of the workspace behind <code>extends</code></td>
-        <td>every file behind <code>extends</code></td>
+        <td>folders behind <code>paths</code> that the sources import, also with a star in the middle, projects behind <code>references</code>, folders behind <code>types</code>, <code>typeRoots</code> and <code>include</code>, also of settings above, and a package of the workspace behind <code>extends</code></td>
+        <td>every file behind <code>extends</code>, and the next <code>tsconfig.json</code> above a package without its own</td>
       </tr>
       <tr>
         <td>Cargo</td>
-        <td>crates behind <code>path</code>, and behind <code>[patch]</code> and <code>[replace]</code> of the workspace for a crate that takes others from a registry</td>
-        <td><code>Cargo.toml</code> and <code>Cargo.lock</code> of the workspace, <code>.cargo/config.toml</code> of each folder above, and the next <code>rust-toolchain.toml</code>, <code>clippy.toml</code> and <code>rustfmt.toml</code> above</td>
+        <td>crates behind <code>path</code>, and behind <code>[patch]</code> and <code>[replace]</code> of the workspace for a crate that takes others from a registry, and a folder of vendored sources. <code>tests</code>, <code>benches</code>, <code>examples</code> and Markdown of a needed crate do not count, unless its sources name them</td>
+        <td><code>Cargo.toml</code> and <code>Cargo.lock</code> of the workspace, <code>Cargo.toml</code> of each member, <code>.cargo/config.toml</code> of each folder above, and the next <code>rust-toolchain.toml</code>, <code>clippy.toml</code> and <code>rustfmt.toml</code> above</td>
       </tr>
       <tr>
         <td>Go</td>
-        <td>modules behind <code>replace</code>, and modules of <code>go.work</code> that the sources import</td>
-        <td><code>go.work</code> and <code>go.work.sum</code>, and the settings of golangci-lint above</td>
+        <td>modules behind <code>replace</code>, modules of <code>go.work</code> that the sources import, packages of the own module that a folder inside it imports, and <code>vendor</code> beside <code>go.work</code>. Tests and <code>testdata</code> of a needed module do not count</td>
+        <td><code>go.work</code> and <code>go.work.sum</code>, <code>go.mod</code> and <code>go.sum</code> of each module of the workspace and of the module around a folder, and the settings of golangci-lint above</td>
       </tr>
       <tr>
         <td>uv, Poetry and pip</td>
@@ -886,7 +886,7 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       <tr>
         <td>.NET</td>
         <td>projects behind <code>ProjectReference</code></td>
-        <td>files behind <code>Import</code>, and <code>Directory.Build.props</code>, <code>Directory.Build.targets</code>, <code>Directory.Packages.props</code>, <code>global.json</code> and <code>nuget.config</code> of each folder above</td>
+        <td>files behind <code>Import</code>, <code>AdditionalFiles</code> and other items, also where a property or a function such as <code>Path.Combine</code> gives the path, and <code>Directory.Build.props</code>, <code>Directory.Build.targets</code>, <code>Directory.Packages.props</code>, <code>global.json</code> and <code>nuget.config</code> of each folder above</td>
       </tr>
       <tr>
         <td>SwiftPM and CocoaPods</td>
@@ -900,8 +900,8 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       </tr>
       <tr>
         <td>Bundler</td>
-        <td>gems behind <code>path</code></td>
-        <td><code>.rubocop.yml</code>, <code>.rspec</code> and <code>.ruby-version</code> of each folder above</td>
+        <td>gems behind <code>path</code>, and gems beside the next <code>Gemfile</code> above that the gem needs</td>
+        <td>the next <code>Gemfile</code> and <code>Gemfile.lock</code> above, and <code>.rubocop.yml</code>, <code>.rspec</code> and <code>.ruby-version</code> of each folder above</td>
       </tr>
       <tr>
         <td>Composer</td>
@@ -915,6 +915,16 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       </tr>
     </tbody>
   </table>
+  <p>
+    A command that reaches beyond its package brings what it reaches: the folder
+    of <code>cd ../..</code> or <code>-p ../..</code>, the package of{" "}
+    <code>--filter</code>, <code>--workspace</code> or <code>cargo -p</code>, and
+    every package of the workspace for <code>pnpm -r</code>,{" "}
+    <code>turbo run</code>, <code>nx run-many</code>, <code>lerna run</code> and{" "}
+    <code>git rev-parse --show-toplevel</code>. rasp follows the scripts of{" "}
+    <code>package.json</code>, the targets of a <code>Makefile</code> or{" "}
+    <code>justfile</code> and the shell scripts that the command starts.
+  </p>
   <p>
     rasp looks for these files up to the top of the git repository. Without{" "}
     <code>.git</code>, such as in a Docker build or an unpacked archive, it looks up

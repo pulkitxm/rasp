@@ -3171,7 +3171,355 @@ const REACHED_BY_COMMANDS: &[Case] = &[
     },
 ];
 
+const NAMED_BY_SETTINGS: &[Case] = &[
+    Case {
+        name: "cargo: files that the configuration above names",
+        files: &[
+            (
+                ".cargo/config.toml",
+                "include = [\"shared.toml\"]\n[target.x86_64-unknown-linux-gnu]\nlinker = \"tools/link.sh\"\nrunner = [\"tools/run.sh\", \"--quiet\"]\n",
+            ),
+            (
+                ".cargo/shared.toml",
+                "[build]\nrustflags = [\"-Clink-arg=-Ttools/memory.x\"]\n",
+            ),
+            ("tools/link.sh", "cc\n"),
+            ("tools/run.sh", "exec\n"),
+            ("tools/alone.sh", "exec\n"),
+            (
+                "app/Cargo.toml",
+                "[package]\nname = \"app\"\nversion = \"1.0.0\"\n",
+            ),
+            ("app/src/lib.rs", ""),
+        ],
+        changes: &[".cargo/shared.toml", "tools/link.sh", "tools/run.sh"],
+        keeps: &["tools/alone.sh"],
+        ..APP
+    },
+    Case {
+        name: "cargo: sources of the library in another folder",
+        files: &[
+            (
+                "app/Cargo.toml",
+                "[package]\nname = \"app\"\nversion = \"1.0.0\"\n\n[lib]\npath = \"../shared/lib.rs\"\n",
+            ),
+            ("shared/lib.rs", "mod rate;\n"),
+            ("shared/rate.rs", "pub const A: u32 = 1;\n"),
+        ],
+        changes: &["shared/lib.rs", "shared/rate.rs"],
+        ..APP
+    },
+    Case {
+        name: "composer: folders that are loaded by themselves",
+        files: &[
+            (
+                "app/composer.json",
+                "{\"autoload\": {\"psr-4\": {\"Shop\\\\\": \"../shared/src\", \"App\\\\\": \"src\"}}}\n",
+            ),
+            ("shared/src/A.php", "<?php\n"),
+            ("lone/A.php", "<?php\n"),
+        ],
+        changes: &["shared/src/A.php"],
+        keeps: &["lone/A.php"],
+        ..APP
+    },
+    Case {
+        name: "ways: settings of PHPStan and PHPUnit",
+        files: &[
+            ("app/composer.json", "{}\n"),
+            ("app/phpstan.neon", "includes:\n    - ../base.neon\n"),
+            (
+                "app/phpunit.xml.dist",
+                "<phpunit bootstrap=\"../start.php\" />\n",
+            ),
+            ("base.neon", "parameters:\n"),
+            ("start.php", "<?php\n"),
+            ("lone.php", "<?php\n"),
+        ],
+        changes: &["base.neon", "start.php"],
+        keeps: &["lone.php"],
+        ..APP
+    },
+    Case {
+        name: "ways: code in Dart, Go and Java",
+        files: &[
+            ("app/pubspec.yaml", "name: app\n"),
+            (
+                "app/test/a_test.dart",
+                "final a = File('../data/dart.json');\n",
+            ),
+            (
+                "app/a_test.go",
+                "package a\n\nvar a = \"../data/go.json\"\n",
+            ),
+            (
+                "app/src/test/java/A.java",
+                "class A { String a = \"../data/java.json\"; }\n",
+            ),
+            ("data/dart.json", "1\n"),
+            ("data/go.json", "1\n"),
+            ("data/java.json", "1\n"),
+            ("data/lone.json", "1\n"),
+        ],
+        changes: &["data/dart.json", "data/go.json", "data/java.json"],
+        keeps: &["data/lone.json"],
+        ..APP
+    },
+    Case {
+        name: "go: headers for cgo",
+        files: &[
+            ("app/go.mod", "module a\n"),
+            (
+                "app/a.go",
+                "package a\n\n// #cgo CFLAGS: -I${SRCDIR}/../include\n// #include \"a.h\"\nimport \"C\"\n",
+            ),
+            ("include/a.h", "#define A 1\n"),
+        ],
+        changes: &["include/a.h"],
+        ..APP
+    },
+    Case {
+        name: "dart: options of the analyzer above",
+        files: &[
+            ("app/pubspec.yaml", "name: app\n"),
+            ("analysis_options.yaml", "include: rules/strict.yaml\n"),
+            ("lone.yaml", "a: 1\n"),
+        ],
+        changes: &["analysis_options.yaml"],
+        keeps: &["lone.yaml"],
+        ..APP
+    },
+    Case {
+        name: "dart: a member of the workspace that is not needed",
+        files: &[
+            (
+                "pubspec.yaml",
+                "name: top\nworkspace:\n  - app\n  - lone\n  - tax\n",
+            ),
+            (
+                "app/pubspec.yaml",
+                "name: app\nresolution: workspace\ndependencies:\n  tax: any\n",
+            ),
+            ("lone/pubspec.yaml", "name: lone\nresolution: workspace\n"),
+            ("lone/lib/lone.dart", "const a = 1;\n"),
+            ("tax/pubspec.yaml", "name: tax\nresolution: workspace\n"),
+            ("tax/lib/tax.dart", "const a = 1;\n"),
+        ],
+        changes: &["tax/lib/tax.dart"],
+        keeps: &["lone/lib/lone.dart"],
+        ..APP
+    },
+    Case {
+        name: "dotnet: files that properties and single quotes name",
+        files: &[
+            (
+                "app/App.csproj",
+                "<Project Sdk='Microsoft.NET.Sdk'>\n  <PropertyGroup>\n    <AssemblyOriginatorKeyFile>..\\shop.snk</AssemblyOriginatorKeyFile>\n  </PropertyGroup>\n  <ItemGroup>\n    <ProjectReference Include='../Till/Till.csproj' />\n  </ItemGroup>\n</Project>\n",
+            ),
+            ("shop.snk", "1\n"),
+            ("lone.snk", "1\n"),
+            ("Till/Till.csproj", "<Project />\n"),
+            ("Till/A.cs", "class A;\n"),
+            ("NuGet.Config", "<configuration />\n"),
+            (".globalconfig", "is_global = true\n"),
+        ],
+        changes: &["shop.snk", "Till/A.cs", "NuGet.Config", ".globalconfig"],
+        keeps: &["lone.snk"],
+        ..APP
+    },
+    Case {
+        name: "gradle: build files between and folders of tools",
+        files: &[
+            (
+                "settings.gradle",
+                "include ':goods:app', ':till', ':lone'\ndef till = project(':till')\ntill.projectDir = new File(settingsDir, 'stores/till')\n",
+            ),
+            ("goods/build.gradle", "subprojects { ext.rate = 1 }\n"),
+            (
+                "goods/app/build.gradle",
+                "dependencies { implementation project(':till') }\n",
+            ),
+            ("stores/till/build.gradle", "\n"),
+            ("stores/till/A.java", "class A {}\n"),
+            ("lone/build.gradle", "\n"),
+            ("lone/A.java", "class A {}\n"),
+            ("config/checkstyle/checkstyle.xml", "<module />\n"),
+            ("config/other.xml", "<module />\n"),
+        ],
+        changes: &[
+            "goods/build.gradle",
+            "stores/till/A.java",
+            "config/checkstyle/checkstyle.xml",
+        ],
+        keeps: &["lone/A.java", "config/other.xml"],
+        at: "goods/app",
+        ..APP
+    },
+    Case {
+        name: "gradle: files that a build file or a plugin names from the top",
+        files: &[
+            (
+                "settings.gradle.kts",
+                "pluginManagement { includeBuild(\"logic\") }\ninclude(\":app\")\n",
+            ),
+            ("logic/settings.gradle.kts", ""),
+            (
+                "logic/src/main/kotlin/shop.base.gradle.kts",
+                "val header = rootDir.resolve(\"format/header.kt\")\n",
+            ),
+            (
+                "app/build.gradle.kts",
+                "plugins { id(\"shop.base\") }\nval a = rootProject.file(\"rules/a.xml\")\nval b = File(rootDir, \"rules/b.xml\")\n",
+            ),
+            ("format/header.kt", "// 1\n"),
+            ("rules/a.xml", "<a />\n"),
+            ("rules/b.xml", "<b />\n"),
+            ("rules/c.xml", "<c />\n"),
+        ],
+        changes: &["format/header.kt", "rules/a.xml", "rules/b.xml"],
+        keeps: &["rules/c.xml"],
+        ..APP
+    },
+    Case {
+        name: "maven: files of the top and folders of resources",
+        files: &[
+            (
+                "pom.xml",
+                "<project><groupId>s</groupId><artifactId>top</artifactId><version>1</version><modules><module>app</module></modules><build><configLocation>${maven.multiModuleProjectDirectory}/rules/checkstyle.xml</configLocation></build></project>\n",
+            ),
+            (".mvn/maven.config", "-T1\n"),
+            ("lombok.config", "a = 1\n"),
+            ("rules/checkstyle.xml", "<module />\n"),
+            ("rules/lone.xml", "<module />\n"),
+            (
+                "app/pom.xml",
+                "<project><parent><groupId>s</groupId><artifactId>top</artifactId><version>1</version></parent><artifactId>app</artifactId><build><resources><resource><directory>${project.basedir}/../conf</directory></resource></resources></build></project>\n",
+            ),
+            ("conf/a.properties", "a=1\n"),
+        ],
+        changes: &[
+            "rules/checkstyle.xml",
+            ".mvn/maven.config",
+            "lombok.config",
+            "conf/a.properties",
+        ],
+        keeps: &["rules/lone.xml"],
+        ..APP
+    },
+    Case {
+        name: "python: paths of settings",
+        files: &[
+            (
+                "app/pyproject.toml",
+                "[project]\nname = \"app\"\nreadme = \"../README.md\"\n\n[tool.pytest.ini_options]\npythonpath = [\"../lib\"]\n\n[tool.poetry]\npackages = [{include = \"shop\", from = \"../parts\"}]\n\n[tool.hatch.build.targets.wheel.force-include]\n\"../data/a.json\" = \"a.json\"\n",
+            ),
+            ("app/setup.cfg", "[metadata]\nversion = file: ../VERSION\n"),
+            ("README.md", "a\n"),
+            ("VERSION", "1\n"),
+            ("lib/a.py", "A = 1\n"),
+            ("parts/shop/a.py", "A = 1\n"),
+            ("data/a.json", "1\n"),
+            ("data/b.json", "1\n"),
+        ],
+        changes: &[
+            "README.md",
+            "VERSION",
+            "lib/a.py",
+            "parts/shop/a.py",
+            "data/a.json",
+        ],
+        keeps: &["data/b.json"],
+        ..APP
+    },
+    Case {
+        name: "bundler: rules that RuboCop inherits without a dot",
+        files: &[
+            ("app/app.gemspec", "Gem::Specification.new\n"),
+            (".rubocop.yml", "inherit_from: conf/rules.yml\n"),
+            ("conf/rules.yml", "AllCops:\n"),
+            ("conf/lone.yml", "AllCops:\n"),
+        ],
+        changes: &[".rubocop.yml", "conf/rules.yml"],
+        keeps: &["conf/lone.yml"],
+        ..APP
+    },
+    Case {
+        name: "swift: a manifest for one version",
+        files: &[
+            ("app/Package.swift", "// swift-tools-version:5.9\n"),
+            (
+                "app/Package@swift-6.swift",
+                "let package = Package(name: \"App\", dependencies: [.package(path: \"../shared\")])\n",
+            ),
+            ("shared/Package.swift", "// swift-tools-version:5.9\n"),
+            ("shared/Sources/a.swift", "let a = 1\n"),
+        ],
+        changes: &["shared/Sources/a.swift"],
+        ..APP
+    },
+    Case {
+        name: "links: a manifest behind a link",
+        files: &[
+            (
+                "app/Cargo.toml",
+                "[package]\nname = \"app\"\nversion = \"1.0.0\"\n\n[dependencies]\ntill = { path = \"../till\" }\n",
+            ),
+            (
+                "store/deep/till.toml",
+                "[package]\nname = \"till\"\nversion = \"1.0.0\"\n\n[dependencies]\nprice = { path = \"../price\" }\n",
+            ),
+            ("till/src/lib.rs", "\n"),
+            (
+                "price/Cargo.toml",
+                "[package]\nname = \"price\"\nversion = \"1.0.0\"\n",
+            ),
+            ("price/src/lib.rs", "\n"),
+        ],
+        links: &[("till/Cargo.toml", "../store/deep/till.toml")],
+        changes: &[
+            "till/src/lib.rs",
+            "price/src/lib.rs",
+            "store/deep/till.toml",
+        ],
+        ..APP
+    },
+    Case {
+        name: "links: a project file behind a link",
+        files: &[
+            (
+                "app/App.csproj",
+                "<Project><ItemGroup><ProjectReference Include=\"../till/till.csproj\" /></ItemGroup></Project>\n",
+            ),
+            ("old/a.csproj", "<Project />\n"),
+            ("till/Till.cs", "class A;\n"),
+        ],
+        links: &[("till/till.csproj", "../old/a.csproj")],
+        changes: &["till/Till.cs", "old/a.csproj"],
+        ..APP
+    },
+    Case {
+        name: "npm: a script for releases names another package",
+        files: &[
+            (
+                "package.json",
+                "{\"name\": \"top\", \"private\": true, \"workspaces\": [\"app\", \"www\"]}",
+            ),
+            (
+                "app/package.json",
+                "{\"name\": \"app\", \"scripts\": {\"prepack\": \"node ../www/skills.js\", \"test\": \"node a.js\"}}",
+            ),
+            ("app/a.js", "1;\n"),
+            ("www/package.json", "{\"name\": \"www\"}"),
+            ("www/skills.js", "1;\n"),
+        ],
+        changes: &["package.json"],
+        keeps: &["www/skills.js"],
+        ..APP
+    },
+];
+
 const ALL: &[&[Case]] = &[
+    NAMED_BY_SETTINGS,
     SWIFT,
     PATCHES,
     NPM,
