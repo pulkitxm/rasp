@@ -1786,6 +1786,7 @@ pub(crate) fn execute(
             scheduler.complete_all(&mut out, finished.collect())?;
         }
     })?;
+    loaded.around.keep_tools();
     let has_failed = scheduler
         .outcomes
         .iter()
