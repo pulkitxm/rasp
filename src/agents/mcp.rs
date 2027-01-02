@@ -21,6 +21,7 @@ pub(super) const METHODS: &str = "tools/list, tools/call, resources/list, resour
 const MOST_ITEMS: usize = 50;
 const MOST_BY_DESIGN: usize = 10;
 const MOST_TRANSLATIONS: usize = 200;
+const TRANSLATION_BUDGET: usize = 40_000;
 const MESSAGE_BUDGET: usize = 300;
 const FIX_DIFF_BUDGET: usize = 20_000;
 pub(super) const NOTHING_LOOKED_AT: &str = "Only when there was nothing to look at, with the reason: then empty lists do not mean that the project is clean";
@@ -296,7 +297,7 @@ fn tools() -> Value {
                 "properties": {
                     "locales": { "type": "array", "items": { "type": "string" } },
                     "include_untranslated": { "type": "boolean", "description": "Also list values identical to the source" },
-                    "limit": { "type": "integer", "minimum": 1, "description": "Most items to return, default 200" }
+                    "limit": { "type": "integer", "minimum": 1, "description": "Most items to return, default 200, and fewer when their texts are long" }
                 },
                 "additionalProperties": false
             },
@@ -304,7 +305,7 @@ fn tools() -> Value {
                 "type": "object",
                 "properties": {
                     "items": { "type": "array", "items": { "type": "object" } },
-                    "total": { "type": "integer" },
+                    "total": { "type": "integer", "description": "How many there are; when `items` has fewer, apply those and call again" },
                     "plural_categories": { "type": "object" },
                     "note": { "type": "string", "description": NOTHING_LOOKED_AT },
                     "failed": failed_schema("What could not be read, so `items` can lack messages")
@@ -830,8 +831,22 @@ fn tool_i18n_missing(args: &Value) -> ToolResult {
             )
         })
         .collect();
+    let mut left = TRANSLATION_BUDGET;
+    let shown: Vec<Value> = items
+        .iter()
+        .take(limit)
+        .filter_map(|item| serde_json::to_value(item).ok())
+        .enumerate()
+        .take_while(|(at, item)| {
+            let size = item.to_string().len();
+            let has_room = *at == 0 || size <= left;
+            left = left.saturating_sub(size);
+            has_room
+        })
+        .map(|(_, item)| item)
+        .collect();
     let answer = json!({
-        "items": items.iter().take(limit).collect::<Vec<_>>(),
+        "items": shown,
         "total": items.len(),
         "plural_categories": categories,
         "failed": crate::skipped::unread_so_far()

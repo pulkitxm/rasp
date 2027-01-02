@@ -104,7 +104,7 @@ const guide: CommandGuide = {
               [
                 "`i18n_missing`",
                 "Lists messages that still need a translation, per locale, with the source text and the plural categories each locale needs.",
-                "`locales` (array), `include_untranslated` (boolean: also list values identical to the source), `limit` (integer from 1, default 200)",
+                "`locales` (array), `include_untranslated` (boolean: also list values identical to the source), `limit` (integer from 1, default 200; fewer items come back when their texts are long)",
               ],
               [
                 "`i18n_apply`",

@@ -432,3 +432,19 @@ fn a_call_for_changed_files_says_when_nothing_changed() {
         assert!(content.get("note").is_none(), "{answer}");
     }
 }
+
+#[test]
+fn long_texts_to_translate_come_in_parts() {
+    let text = "A long sentence. ".repeat(60);
+    let messages: serde_json::Map<String, Value> = (0..150)
+        .map(|at| (format!("key{at:03}"), json!(text)))
+        .collect();
+    let english = serde_json::to_vec_pretty(&messages).unwrap();
+    let project = project(&[("locales/en.json", &english), ("locales/fr.json", b"{}\n")]);
+    let answers = answers(project.path(), &[("i18n_missing", json!({}))]);
+    let content = &answers[1]["result"]["structuredContent"];
+    let items = content["items"].as_array().unwrap();
+    assert_eq!(content["total"], 150);
+    assert!((1..150).contains(&items.len()), "{}", items.len());
+    assert!(content.to_string().len() < 45_000);
+}
