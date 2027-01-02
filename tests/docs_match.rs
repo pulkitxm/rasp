@@ -71,6 +71,7 @@ fn the_page_of_a_rule_for_a_language_names_its_level_in_strict() {
         let page = page.split("\n  },\n").next().unwrap();
         let wanted = match rule["strict"].as_str().unwrap() {
             _ if rule["recommended"] != "off" => continue,
+            _ if name.ends_with("-syntax") => "so this rule comes with them",
             "error" => "is off in the recommended preset and an error in strict",
             "warn" => "is off in the recommended preset and a warning in strict",
             _ => "is off in every preset",
