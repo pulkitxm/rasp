@@ -27,3 +27,203 @@ pub(super) fn of_biome<'c>(places: impl Iterator<Item = &'c Json>) -> (Vec<Strin
     }
     (files, exclude)
 }
+
+const EVERYTHING: [&str; 3] = ["**", "**/*", "./**"];
+pub(super) const ALL: &str = "**/*";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Step {
+    takes: bool,
+    glob: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct Places {
+    takes_all: bool,
+    steps: Vec<Step>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Block {
+    pub(super) files: Vec<String>,
+    pub(super) exclude: Vec<String>,
+}
+
+fn at_any_depth(glob: &str) -> String {
+    let bare = glob.trim_start_matches("./");
+    if bare.starts_with("**/") {
+        bare.to_owned()
+    } else {
+        format!("**/{bare}")
+    }
+}
+
+fn with_what_is_below(glob: String) -> Vec<String> {
+    let has_extension = Path::new(&glob).extension().is_some();
+    if glob.ends_with("**") || has_extension {
+        return vec![glob];
+    }
+    let below = format!("{}/**", glob.trim_end_matches('/'));
+    vec![glob, below]
+}
+
+impl Places {
+    pub(super) fn read(place: Option<&Json>) -> Self {
+        let listed = |key: &str| {
+            let globs = place.and_then(|place| place.get(key)?.as_array());
+            let globs = globs.into_iter().flatten().filter_map(Json::as_str);
+            globs.collect::<Vec<_>>()
+        };
+        let includes = listed("includes");
+        let older = listed("include");
+        let mut places = Self {
+            takes_all: includes.is_empty() && older.is_empty(),
+            steps: Vec::new(),
+        };
+        for glob in includes {
+            let bare = glob.trim_start_matches('!');
+            let takes = bare.len() == glob.len();
+            if EVERYTHING.contains(&bare) {
+                places = Self {
+                    takes_all: takes,
+                    steps: Vec::new(),
+                };
+            } else if takes || !bare.starts_with("./") {
+                let glob = bare.trim_start_matches("./").to_owned();
+                places.steps.push(Step { takes, glob });
+            }
+        }
+        for (globs, takes) in [(older, true), (listed("ignore"), false)] {
+            for glob in globs {
+                if EVERYTHING.contains(&glob) {
+                    places.takes_all = takes;
+                    continue;
+                }
+                let globs = with_what_is_below(at_any_depth(glob));
+                let globs = globs.into_iter().map(|glob| Step { takes, glob });
+                places.steps.extend(globs);
+            }
+        }
+        places
+    }
+
+    pub(super) const fn is_everywhere(&self) -> bool {
+        self.takes_all && self.steps.is_empty()
+    }
+
+    pub(super) const fn takes_all(&self) -> bool {
+        self.takes_all
+    }
+
+    pub(super) fn only_leaves_out(&self) -> bool {
+        self.takes_all && self.steps.iter().all(|step| !step.takes)
+    }
+
+    pub(super) fn ignored(&self) -> Vec<String> {
+        let first = (!self.takes_all).then(|| "*".to_owned());
+        let steps = self.steps.iter().map(|step| {
+            let sign = if step.takes { "!" } else { "" };
+            let root = if step.glob.starts_with("**/") {
+                ""
+            } else {
+                "/"
+            };
+            format!("{sign}{root}{}", step.glob)
+        });
+        first.into_iter().chain(steps).collect()
+    }
+
+    pub(super) fn runs(&self) -> Vec<(bool, Vec<String>)> {
+        let same = |left: &Step, right: &Step| left.takes == right.takes;
+        self.steps
+            .chunk_by(same)
+            .filter_map(|run| {
+                let takes = run.first()?.takes;
+                let globs = run.iter().flat_map(|step| {
+                    let glob = if step.glob.contains('/') {
+                        step.glob.clone()
+                    } else {
+                        format!("./{}", step.glob)
+                    };
+                    if takes {
+                        vec![glob]
+                    } else {
+                        with_what_is_below(glob)
+                    }
+                });
+                Some((takes, globs.collect()))
+            })
+            .collect()
+    }
+
+    pub(super) fn blocks(&self) -> Vec<Block> {
+        let mut blocks: Vec<Block> = Vec::new();
+        if self.takes_all {
+            blocks.push(Block {
+                files: vec![ALL.to_owned()],
+                exclude: Vec::new(),
+            });
+        }
+        for (takes, globs) in self.runs() {
+            if takes {
+                blocks.push(Block {
+                    files: globs,
+                    exclude: Vec::new(),
+                });
+            } else {
+                for block in &mut blocks {
+                    block.exclude.extend(globs.iter().cloned());
+                }
+            }
+        }
+        blocks
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::{ALL, Block, Places};
+
+    fn places(place: &serde_json::Value) -> Places {
+        Places::read(Some(place))
+    }
+
+    #[test]
+    fn a_list_keeps_its_order_so_that_the_last_match_wins() {
+        let list = places(&json!({ "includes": ["**", "!gen/**", "gen/keep.ts"] }));
+        assert_eq!(list.ignored(), ["/gen/**", "!/gen/keep.ts"]);
+        let all = [ALL.to_owned()];
+        let block = |files: &[String], exclude: &[&str]| Block {
+            files: files.to_vec(),
+            exclude: exclude.iter().map(|glob| (*glob).to_owned()).collect(),
+        };
+        let kept = ["gen/keep.ts".to_owned()];
+        assert_eq!(list.blocks(), [block(&all, &["gen/**"]), block(&kept, &[])]);
+    }
+
+    #[test]
+    fn a_glob_without_a_folder_stands_for_the_top_only() {
+        let list = places(&json!({ "includes": ["*.ts", "!a.ts", "**/b.js"] }));
+        assert_eq!(list.ignored(), ["*", "!/*.ts", "/a.ts", "!**/b.js"]);
+        let files: Vec<_> = list.blocks().into_iter().map(|block| block.files).collect();
+        assert_eq!(files, [["./*.ts"], ["**/b.js"]]);
+    }
+
+    #[test]
+    fn the_older_keys_reach_every_depth_and_leave_out_last() {
+        let list = places(&json!({ "ignore": ["gen", "*.min.js"] }));
+        assert!(list.only_leaves_out());
+        assert_eq!(list.ignored(), ["**/gen", "**/gen/**", "**/*.min.js"]);
+    }
+
+    #[test]
+    fn a_list_that_only_leaves_out_takes_nothing() {
+        let list = places(&json!({ "includes": ["!gen"] }));
+        assert_eq!(list.blocks(), []);
+        assert_eq!(list.ignored(), ["*", "/gen"]);
+        assert!(Places::read(None).is_everywhere());
+        assert!(places(&json!({ "includes": ["**"] })).is_everywhere());
+    }
+}

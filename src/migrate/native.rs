@@ -7,10 +7,9 @@ use toml::{Table, Value};
 use toml_edit::{ArrayOfTables, DocumentMut, Item, TableLike};
 
 use super::Source;
+use super::globs::{ALL, Places};
 use super::oxlint::put;
 use crate::rules::by_language::LANGUAGES;
-
-const EVERYWHERE: &str = "**/*";
 
 pub(super) fn language_of(id: &str) -> Option<&'static str> {
     LANGUAGES
@@ -53,47 +52,37 @@ pub(super) struct Natives {
 }
 
 impl Natives {
-    pub(super) fn everywhere(&mut self, files: &[String], exclude: &[String], mut rules: Table) {
+    pub(super) fn everywhere(&mut self, places: &[&Places], mut rules: Table) {
         rules.retain(|_, level| level.as_str() != Some("off"));
         let off = rules.iter().map(|(id, _)| (id.clone(), "off".into()));
         let off: Table = off.collect();
-        if files.is_empty() {
-            self.rules = rules;
-        } else {
-            self.only(files, rules);
+        if places.iter().all(|place| place.takes_all()) {
+            self.rules = rules.clone();
         }
-        if !exclude.is_empty() {
-            self.only(exclude, off);
+        for (takes, globs) in places.iter().flat_map(|place| place.runs()) {
+            self.only(&globs, if takes { &rules } else { &off });
         }
     }
 
-    pub(super) fn beside(
-        &mut self,
-        files: &[String],
-        exclude: &[String],
-        rules: Table,
-        everywhere: &Table,
-    ) {
+    pub(super) fn beside(&mut self, places: &Places, rules: &Table, everywhere: &Table) {
         let before = |id: &String| everywhere.get(id).cloned().unwrap_or_else(|| "off".into());
         let back: Table = rules.keys().map(|id| (id.clone(), before(id))).collect();
-        if files.is_empty() {
-            self.only(&[EVERYWHERE.to_owned()], rules);
-        } else {
-            self.only(files, rules);
+        if places.takes_all() {
+            self.only(&[ALL.to_owned()], rules);
         }
-        if !exclude.is_empty() {
-            self.only(exclude, back);
+        for (takes, globs) in places.runs() {
+            self.only(&globs, if takes { rules } else { &back });
         }
     }
 
-    fn only(&mut self, files: &[String], rules: Table) {
+    fn only(&mut self, files: &[String], rules: &Table) {
         if rules.is_empty() {
             return;
         }
         let files = files.iter().map(|glob| Value::String(glob.clone()));
         let mut table = Table::new();
         put(&mut table, "files", Value::Array(files.collect()));
-        put(&mut table, "rules", Value::Table(rules));
+        put(&mut table, "rules", Value::Table(rules.clone()));
         self.overrides.push(Value::Table(table));
     }
 

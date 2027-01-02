@@ -363,9 +363,116 @@ fn the_recommended_rules_of_biome_are_carried_over_without_being_written_down() 
     let config = repo.read("rasp.toml");
     assert!(config.contains("no-sparse-arrays"), "{config}");
     let config: toml::Table = toml::from_str(&config).unwrap();
-    let scope = &config["lint"]["javascript"]["overrides"][0]["exclude_files"];
-    let expected = ["dist", "dist/**"].map(|glob| toml::Value::String(glob.to_owned()));
+    let scope = &config["lint"]["javascript"]["exclude"];
+    let expected = [toml::Value::String("/dist".to_owned())];
     assert_eq!(scope.as_array().unwrap(), &expected);
+}
+
+fn files_with_a_finding_after_the_move(biome: &str, files: &[&str]) -> (Vec<String>, String) {
+    let mut all = vec![("biome.json", biome)];
+    all.extend(files.iter().map(|file| (*file, "debugger;\n")));
+    let repo = Repo::new(&all);
+    let (code, out) = repo.run(&["config", "migrate"]);
+    assert_eq!(code, 0, "{out}");
+    let (_, found) = repo.run(&["lint"]);
+    let named = found.lines().filter(|line| files.contains(line));
+    let mut named: Vec<String> = named.map(ToOwned::to_owned).collect();
+    named.sort();
+    (named, repo.read("rasp.toml"))
+}
+
+#[test]
+fn the_places_of_biome_stay_the_same_places() {
+    let only = "\"recommended\": false, \"suspicious\": { \"noDebugger\": \"error\" }";
+    for (places, expected) in [
+        (
+            r#""files": { "includes": ["**", "!gen/**", "gen/keep.ts"] }, "linter": { "rules": { RULES } }"#,
+            &["a.js", "a.ts", "gen/keep.ts", "src/a.test.ts", "src/a.ts"][..],
+        ),
+        (
+            r#""files": { "includes": ["**/*.ts", "!**/*.test.ts"] }, "linter": { "rules": { RULES } }"#,
+            &["a.ts", "gen/a.ts", "gen/keep.ts", "src/a.ts"],
+        ),
+        (
+            r#""files": { "includes": ["*.ts"] }, "linter": { "rules": { RULES } }"#,
+            &["a.ts"],
+        ),
+        (
+            r#""files": { "includes": ["src/**"] }, "linter": { "includes": ["**", "!**/*.test.ts"], "rules": { RULES } }"#,
+            &["src/a.ts"],
+        ),
+        (
+            r#""files": { "ignore": ["gen"] }, "linter": { "rules": { RULES } }"#,
+            &["a.js", "a.ts", "src/a.test.ts", "src/a.ts"],
+        ),
+    ] {
+        let biome = format!("{{ {} }}\n", places.replace("RULES", only));
+        let files = [
+            "a.js",
+            "a.ts",
+            "gen/a.ts",
+            "gen/keep.ts",
+            "src/a.test.ts",
+            "src/a.ts",
+        ];
+        let (found, config) = files_with_a_finding_after_the_move(&biome, &files);
+        assert_eq!(found, expected, "{places}\n{config}");
+    }
+}
+
+#[test]
+fn a_later_override_of_biome_wins_over_an_earlier_one() {
+    let rules =
+        "\"rules\": { \"recommended\": false, \"suspicious\": { \"noDebugger\": \"error\" } }";
+    let back = r#"{ "rules": { "suspicious": { "noDebugger": "error" } } }"#;
+    for (first, second) in [
+        (r#"{ "enabled": false }"#, r#"{ "enabled": true }"#),
+        (
+            r#"{ "rules": { "suspicious": { "noDebugger": "off" } } }"#,
+            back,
+        ),
+    ] {
+        let biome = format!(
+            "{{ \"linter\": {{ {rules} }}, \"overrides\": [{{ \"includes\": [\"old/**\", \"a.ts\"], \"linter\": {first} }}, {{ \"includes\": [\"old/new/**\"], \"linter\": {second} }}] }}\n"
+        );
+        let files = ["a.ts", "b/a.ts", "old/a.ts", "old/new/a.ts"];
+        let (found, config) = files_with_a_finding_after_the_move(&biome, &files);
+        assert_eq!(found, ["b/a.ts", "old/new/a.ts"], "{config}");
+    }
+}
+
+#[test]
+fn options_that_only_an_override_of_biome_sets_are_not_forgotten() {
+    let biome = "{ \"linter\": { \"rules\": { \"recommended\": false, \"suspicious\": { \"noDoubleEquals\": \"error\" } } }, \"overrides\": [{ \"includes\": [\"new/**\"], \"linter\": { \"rules\": { \"suspicious\": { \"noDoubleEquals\": { \"level\": \"error\", \"options\": { \"ignoreNull\": false } } } } } }] }\n";
+    let text = "export const same = (a) => a == null;\n";
+    let repo = Repo::new(&[("biome.json", biome), ("a.js", text), ("new/a.js", text)]);
+    let (code, out) = repo.run(&["config", "migrate"]);
+    assert_eq!(code, 0, "{out}");
+    let (code, out) = repo.run(&["lint"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("new/a.js") && out.contains("1 error"), "{out}");
+}
+
+#[test]
+fn unused_parameters_are_found_only_where_biome_looks_for_them() {
+    let text = "export function second(first, last) {\n  return last;\n}\nexport function third(_first, { left, ...rest }) {\n  return rest;\n}\n";
+    for (own, count) in [
+        (
+            "\"noUnusedVariables\": \"error\", \"noUnusedFunctionParameters\": \"error\"",
+            1,
+        ),
+        ("\"noUnusedVariables\": \"error\"", 0),
+    ] {
+        let biome = format!(
+            "{{ \"linter\": {{ \"rules\": {{ \"recommended\": false, \"correctness\": {{ {own} }} }} }} }}\n"
+        );
+        let repo = Repo::new(&[("biome.json", &biome), ("a.js", text)]);
+        let (code, out) = repo.run(&["config", "migrate"]);
+        assert_eq!(code, 0, "{out}");
+        let (_, out) = repo.run(&["lint"]);
+        let found = out.lines().filter(|line| line.contains("no-unused-vars"));
+        assert_eq!(found.count(), count, "{own}: {out}");
+    }
 }
 
 #[test]
@@ -816,6 +923,37 @@ fn a_rule_stricter_than_the_one_of_biome_is_named_and_a_lost_finding_keeps_the_f
             "{out}"
         );
         assert_eq!(repo.exists("biome.json"), is_kept, "{out}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_finding_that_a_comment_of_biome_turns_off_is_named() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let repo = Repo::new(&[
+        (
+            "biome.json",
+            "{ \"linter\": { \"rules\": { \"recommended\": false, \"suspicious\": { \"noDebugger\": \"error\" } } } }\n",
+        ),
+        (
+            "a.ts",
+            "// biome-ignore lint/suspicious/noDebugger: for the tea\ndebugger;\n",
+        ),
+        (".gitignore", "node_modules\n"),
+        (
+            "node_modules/.bin/biome",
+            "#!/bin/sh\necho '{ \"diagnostics\": [] }'\n",
+        ),
+    ]);
+    let program = repo.root.join("node_modules/.bin/biome");
+    std::fs::set_permissions(program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let (code, out) = repo.run(&["config", "migrate"]);
+    assert_eq!(code, 0, "{out}");
+    for said in [
+        "as strict as before: no-debugger finds more than Biome's noDebugger, in a.ts",
+        "a `biome-ignore` comment turns off only the rules whose name starts with `biome/`",
+    ] {
+        assert!(out.contains(said), "{said}:\n{out}");
     }
 }
 
