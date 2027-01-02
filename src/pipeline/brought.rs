@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use super::graph::Graph;
 use super::machine::Machine;
-use super::programs::{BROWSERS, Tool};
+use super::programs::{BROWSERS, Tool, name_of};
 
 pub(super) type Seen = Vec<(PathBuf, Vec<u8>)>;
 pub(super) type Machines = BTreeMap<usize, Machine>;
@@ -13,6 +13,7 @@ pub(super) type Machines = BTreeMap<usize, Machine>;
 pub(super) struct Brought {
     tools: BTreeMap<String, (Arc<Tool>, Arc<Tool>)>,
     files: BTreeMap<PathBuf, Vec<u8>>,
+    on_its_path: BTreeMap<PathBuf, Vec<u8>>,
     at_home: BTreeMap<PathBuf, Vec<u8>>,
 }
 
@@ -30,7 +31,7 @@ pub(super) fn tool_before(brought: &[&Brought], name: &str, now: &Arc<Tool>) -> 
 pub(super) fn files_before(brought: &[&Brought], mut now: Seen) -> Option<Seen> {
     for (path, after) in brought
         .iter()
-        .flat_map(|one| one.files.iter().chain(&one.at_home))
+        .flat_map(|one| one.files.iter().chain(&one.on_its_path).chain(&one.at_home))
     {
         match now.iter().position(|(listed, _)| listed == path) {
             Some(at) if now.get(at).is_some_and(|(_, seen)| seen == after) => drop(now.remove(at)),
@@ -59,6 +60,11 @@ fn lists(files: &Seen, path: &PathBuf) -> bool {
     files.iter().any(|(listed, _)| listed == path)
 }
 
+fn misses(files: &Seen, path: &PathBuf) -> bool {
+    let mut files = files.iter();
+    files.any(|(listed, seen)| listed == path && seen.is_empty())
+}
+
 impl Brought {
     fn between(before: &Machines, after: &Machines) -> Self {
         let mut brought = Self::default();
@@ -77,15 +83,22 @@ impl Brought {
                 let new = new.filter(|(path, _)| !lists(&before.files, path));
                 brought.files.extend(new.cloned());
             }
+            let new = after.on_its_path.iter().filter(|(path, _)| {
+                names(before, &name_of(path)) && !lists(&before.on_its_path, path)
+            });
+            brought.on_its_path.extend(new.cloned());
             let new = after.at_home.iter();
-            let new = new.filter(|(path, _)| !lists(&before.at_home, path));
+            let new = new.filter(|(path, seen)| !seen.is_empty() && misses(&before.at_home, path));
             brought.at_home.extend(new.cloned());
         }
         brought
     }
 
     fn is_empty(&self) -> bool {
-        self.tools.is_empty() && self.files.is_empty() && self.at_home.is_empty()
+        self.tools.is_empty()
+            && self.files.is_empty()
+            && self.on_its_path.is_empty()
+            && self.at_home.is_empty()
     }
 
     fn take_what_is_certain(&mut self, own: &[&Machine], beside: &[Beside]) {
@@ -100,6 +113,8 @@ impl Brought {
             .retain(|name, _| is_certain(&|machine| names(machine, name)));
         self.files
             .retain(|path, _| is_certain(&|machine| lists(&machine.files, path)));
+        self.on_its_path
+            .retain(|path, _| is_certain(&|machine| names(machine, &name_of(path))));
         let is_alone = beside.is_empty() || !own.is_empty() && !is_beside_a_setup;
         self.at_home.retain(|_, _| is_alone);
     }
@@ -258,6 +273,11 @@ impl Setups {
             }
             let as_listed = |(path, seen): (&PathBuf, &Vec<u8>)| (path.clone(), seen.clone());
             machine.files.extend(brought.files.iter().map(as_listed));
+            let on_its_path = brought.on_its_path.iter().map(as_listed);
+            machine.on_its_path.extend(on_its_path);
+            machine
+                .at_home
+                .retain(|(path, _)| !brought.at_home.contains_key(path));
             let at_home = brought.at_home.iter().map(as_listed);
             machine.at_home.extend(at_home);
         }

@@ -13,6 +13,8 @@ use super::around::Around;
 use super::brought::{Brought, Seen, files_before};
 use super::cache::{Cache, Content, Kept, Reads};
 use super::called;
+use super::chosen;
+use super::config::Shell;
 use super::graph::Node;
 use super::notes::{Notes, Part};
 use super::own::Own;
@@ -506,6 +508,14 @@ fn add_variables(
     }
 }
 
+const fn shell_of(node: &Node) -> &'static str {
+    match node.spec.shell {
+        None | Some(Shell::Sh) => "sh",
+        Some(Shell::Bash) => "bash",
+        Some(Shell::Pwsh) => "pwsh",
+    }
+}
+
 fn add_called_file(programs: &mut Names, dir: &Path, name: &str) {
     let text = std::fs::read(dir.join(name)).ok();
     if let Some(text) = text.filter(|text| !is_binary(text)) {
@@ -588,11 +598,26 @@ fn add_scripts_of_packages(programs: &mut Names, node: &Node, root: &Path) {
     }
 }
 
+fn chosen_at_home() -> impl Iterator<Item = PathBuf> {
+    std::env::home_dir()
+        .into_iter()
+        .flat_map(|home| CHOSEN_AT_HOME.map(|name| home.join(name)))
+}
+
+fn shown_at_home(root: &Path, file: &Path) -> String {
+    let home = std::env::home_dir().filter(|home| file.starts_with(home));
+    home.map_or_else(
+        || super::place_of(root, file),
+        |home| format!("~/{}", super::place_of(&home, file)),
+    )
+}
+
 #[derive(Debug, Default)]
 pub(super) struct Machine {
     seen: Vec<u8>,
     pub(super) tools: Tools,
     pub(super) files: Seen,
+    pub(super) on_its_path: Seen,
     pub(super) at_home: Seen,
 }
 
@@ -630,12 +655,17 @@ impl Machine {
             .collect();
         let mut programs =
             own.map_or_else(|| programs_of(node, &named), |own| own.programs.clone());
+        _ = programs.insert(shell_of(node).to_owned());
         let mut tools = programs::tools(around, programs.clone(), brought)?;
         if own.is_none() && tools.contains_key("node") {
             add_scripts_of_packages(&mut programs, node, &loaded.root);
-            tools = programs::tools(around, programs, brought)?;
+            tools = programs::tools(around, programs.clone(), brought)?;
         }
         let mut seen = Vec::new();
+        for part in [std::env::consts::OS, std::env::consts::ARCH] {
+            seen.extend(part.as_bytes());
+            seen.push(0);
+        }
         add_variables(&mut seen, node, &named, &tools, notes);
         for called in &called {
             called.add_to(&mut seen);
@@ -646,6 +676,10 @@ impl Machine {
             asked.add(named.asked);
         }
         seen.extend(repository::state(&node.dir, asked, run));
+        for file in chosen::settings_above(node, &tools) {
+            notes.file_at(Part::Around, &file, || super::place_of(&loaded.root, &file));
+            programs::add_file(around, &mut seen, &file);
+        }
         programs::note(&tools, notes);
         let whole = |file: PathBuf| {
             let mut seen = Vec::new();
@@ -666,18 +700,27 @@ impl Machine {
                 files.push((browser, started.seen));
             }
         }
+        let mut on_its_path = Vec::new();
+        for program in chosen::programs_of_the_task(node, &programs) {
+            let mut started = Started::default();
+            started.add(around, &program);
+            notes.program(&super::shown(&loaded.root, &program), &started.seen);
+            on_its_path.push((program, started.seen));
+        }
         let mut at_home = Vec::new();
-        if let Some(home) = std::env::home_dir() {
-            let chosen = CHOSEN_AT_HOME.iter().map(|name| (name, home.join(name)));
-            for (name, file) in chosen.filter(|(_, file)| file.is_file()) {
-                notes.file_at(Part::Around, &file, || format!("~/{name}"));
+        for file in chosen_at_home().chain(chosen::settings_at_home(&tools)) {
+            if file.is_file() {
+                notes.file_at(Part::Around, &file, || shown_at_home(&loaded.root, &file));
                 at_home.push(whole(file));
+            } else {
+                at_home.push((file, Vec::new()));
             }
         }
         Some(Self {
             seen,
             tools,
             files: files_before(brought, files)?,
+            on_its_path: files_before(brought, on_its_path)?,
             at_home: files_before(brought, at_home)?,
         })
     }
@@ -687,7 +730,8 @@ impl Machine {
         for tool in self.tools.values() {
             tool.add_to(&mut all);
         }
-        for (_, seen) in self.files.iter().chain(&self.at_home) {
+        let files = self.files.iter().chain(&self.on_its_path);
+        for (_, seen) in files.chain(&self.at_home) {
             all.extend(seen);
         }
         format!("{:032x}", XxHash3_128::oneshot(&all))

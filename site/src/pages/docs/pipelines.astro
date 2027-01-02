@@ -828,7 +828,26 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       <code>process.env.API_URL</code> or <code>os.environ["API_URL"]</code>,
       and of variables that toolchains read, such as <code>NODE_OPTIONS</code>,{" "}
       <code>PYTHONPATH</code> and <code>TZ</code>; see{" "}
-      <a href="#variables-of-a-ci-system">variables of a CI system</a>;
+      <a href="#variables-in-the-key">variables in the key</a>;
+    </li>
+    <li>
+      for a <code>run</code> task, the script that the command starts, such as{" "}
+      <code>build.sh</code> in <code>sh build.sh</code>, the{" "}
+      <code>Makefile</code> of <code>make</code> and the <code>scripts</code>{" "}
+      of the <code>package.json</code> for <code>npm run</code>, also when{" "}
+      <code>inputs</code> does not name them;
+    </li>
+    <li>
+      for a <code>run</code> task, files above its directory that choose a tool
+      or how it builds, such as <code>rust-toolchain.toml</code>,{" "}
+      <code>.cargo/config.toml</code>, <code>.nvmrc</code> or{" "}
+      <code>.tool-versions</code>, the settings of cargo and Gradle in your home
+      directory, and the operating system;
+    </li>
+    <li>
+      for a <code>run</code> task that asks git about the repository, the
+      commit, the branch and the tags. See{" "}
+      <a href="#git-in-the-key">git in the key</a>;
     </li>
     <li>
       for a <code>run</code> task, the contents of the programs it can start;
@@ -1087,6 +1106,37 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       change.
     </p>
   </Alert>
+
+  <h3 id="git-in-the-key">Git in the key</h3>
+  <p>
+    A build that writes the commit into its result must run again after every
+    commit, although no file changed. So when the command, the script it starts
+    or an input runs <code>git rev-parse</code>, <code>git describe</code>,{" "}
+    <code>git log</code> or another command that reads the history, the key
+    holds the commit, the branch and every branch or tag that the command names.{" "}
+    <code>git describe</code>, <code>git log</code> and <code>git tag</code>{" "}
+    add all tags, and <code>git diff</code>, <code>git status</code> and{" "}
+    <code>git ls-files</code> add what is staged. <code>git rev-parse</code>{" "}
+    with <code>--show-toplevel</code> and the like only asks for a folder and
+    does not count, nor does a test file, because tests mostly make a
+    repository of their own.
+  </p>
+
+  <h3 id="variables-in-the-key">Variables in the key</h3>
+  <p>
+    A variable counts with its value when an input, the command or the script it
+    starts names it, in the way its language reads variables. A file that takes
+    the whole environment, as in <code>schema.parse(process.env)</code> or{" "}
+    <code>const &#123; API_URL &#125; = process.env</code>, counts with every
+    word in capital letters in it. <code>CI</code> counts for every task that
+    uses Node.js, because many of its tools behave differently on a build
+    server. <code>HOME</code>, <code>TERM</code>, <code>NO_COLOR</code> and the
+    like, and variables that start with <code>RASP_</code>, count only when the
+    command itself names them, and <code>PATH</code> never does, because the
+    programs on it count by their contents. A variable whose name is put
+    together while the program runs, or that a library reads without your files
+    naming it, belongs in <code>pass_env</code>.
+  </p>
 
   <h3 id="variables-of-a-ci-system">Variables of a CI system</h3>
   <p>

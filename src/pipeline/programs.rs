@@ -611,6 +611,12 @@ pub(super) struct Tool {
     starts: Names,
 }
 
+impl Tool {
+    pub(super) fn was_found(&self) -> bool {
+        !self.seen.is_empty() || !self.parts.is_empty()
+    }
+}
+
 type Found = Arc<OnceLock<Arc<Tool>>>;
 
 #[derive(Debug)]
