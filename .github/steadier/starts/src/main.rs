@@ -6,27 +6,25 @@ use std::io::{self, PipeReader, PipeWriter, Read as _};
 use std::os::fd::{AsRawFd as _, OwnedFd};
 use std::os::unix::ffi::OsStrExt as _;
 use std::os::unix::process::CommandExt as _;
-use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{LazyLock, Mutex, RwLock};
+use std::sync::{Mutex, RwLock};
 use std::time::{Duration, Instant};
 
-use nix::fcntl::{FcntlArg, OFlag, fcntl, open};
 use nix::spawn::{PosixSpawnAttr, PosixSpawnFileActions, PosixSpawnFlags, posix_spawnp};
 use nix::sys::signal::{SigSet, Signal};
-use nix::sys::stat::Mode;
 use nix::sys::wait::waitpid;
-use nix::unistd::{Pid, mkfifo};
+use nix::unistd::Pid;
 
-const NAMES: [&str; 7] = [
+const NAMES: [&str; 8] = [
     "as std does",
     "as std does, again",
     "one lock around all starts",
-    "pool of 16 pipes",
-    "pool of 128 pipes",
     "posix_spawn that closes all by default",
-    "named pipes opened close-on-exec",
+    "pool of 8 pipes",
+    "pool of 16 pipes",
+    "pool of 32 pipes",
+    "pool of 128 pipes",
 ];
 const CLOSE_BY_DEFAULT: i32 = 0x4000;
 
@@ -38,8 +36,9 @@ struct Pool {
     made: Mutex<Vec<(PipeReader, PipeWriter)>>,
 }
 
-static SMALL: Pool = Pool::of(16);
-static LARGE: Pool = Pool::of(128);
+static POOLS: [Pool; 4] = [Pool::of(8), Pool::of(16), Pool::of(32), Pool::of(128)];
+static STEPS: AtomicUsize = AtomicUsize::new(0);
+static NOW: AtomicUsize = AtomicUsize::new(0);
 
 impl Pool {
     const fn of(most: usize) -> Self {
@@ -88,25 +87,6 @@ impl Pool {
     }
 }
 
-static FOLDER: LazyLock<PathBuf> = LazyLock::new(|| {
-    let folder = std::env::temp_dir().join(format!("starts-{}", std::process::id()));
-    std::fs::create_dir_all(&folder).unwrap();
-    folder
-});
-
-fn named_pipe() -> (File, File) {
-    static NUMBER: AtomicUsize = AtomicUsize::new(0);
-    let number = NUMBER.fetch_add(1, Ordering::Relaxed);
-    let path = FOLDER.join(number.to_string());
-    mkfifo(&path, Mode::S_IRUSR | Mode::S_IWUSR).unwrap();
-    let flags = OFlag::O_CLOEXEC | OFlag::O_NOCTTY;
-    let reader = open(&path, flags | OFlag::O_RDONLY | OFlag::O_NONBLOCK, Mode::empty()).unwrap();
-    let writer = open(&path, flags | OFlag::O_WRONLY, Mode::empty()).unwrap();
-    std::fs::remove_file(&path).unwrap();
-    fcntl(&reader, FcntlArg::F_SETFL(OFlag::empty())).unwrap();
-    (reader.into(), writer.into())
-}
-
 enum Started {
     Child(Child),
     Bare(Pid, File, File),
@@ -145,6 +125,8 @@ fn close_by_default(words: &[&str]) -> Started {
 }
 
 fn start(words: &[&str], kind: usize) -> Started {
+    NOW.store(kind, Ordering::Relaxed);
+    STEPS.fetch_add(1, Ordering::Relaxed);
     let mut command = Command::new(words[0]);
     command.args(&words[1..]).stdin(Stdio::null()).process_group(0);
     Started::Child(match kind {
@@ -153,18 +135,8 @@ fn start(words: &[&str], kind: usize) -> Started {
             let _one = ALL.lock().unwrap();
             command.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap()
         }
-        3 => SMALL.start(&mut command),
-        4 => LARGE.start(&mut command),
-        5 => return close_by_default(words),
-        _ => {
-            let (stdout, for_stdout) = named_pipe();
-            let (stderr, for_stderr) = named_pipe();
-            command.stdout(for_stdout).stderr(for_stderr);
-            let mut child = command.spawn().unwrap();
-            child.stdout = Some(OwnedFd::from(stdout).into());
-            child.stderr = Some(OwnedFd::from(stderr).into());
-            child
-        }
+        3 => return close_by_default(words),
+        pool => POOLS[pool - 4].start(&mut command),
     })
 }
 
@@ -204,23 +176,42 @@ fn middle(mut values: Vec<f64>) -> (f64, f64, f64) {
     (at(count / 2.0), at(count / 2.0 - half), at(count / 2.0 + half))
 }
 
-fn speed(threads: usize, rounds: usize) {
+fn speed(threads: usize, time: Duration) -> [f64; NAMES.len()] {
     let starts = 384;
+    let began = Instant::now();
     let mut took: [Vec<f64>; NAMES.len()] = std::array::from_fn(|_| Vec::new());
-    for round in 0..rounds {
+    let mut rounds = 0;
+    while began.elapsed() < time {
         for step in 0..NAMES.len() {
-            let step = if round % 2 == 0 { step } else { NAMES.len() - 1 - step };
-            let kind = (round / 2 + step) % NAMES.len();
+            let step = if rounds % 2 == 0 { step } else { NAMES.len() - 1 - step };
+            let kind = (rounds / 2 + step) % NAMES.len();
             took[kind].push(all(threads, starts, kind));
         }
+        rounds += 1;
     }
     let plain: Vec<f64> = took[0].iter().zip(&took[1]).map(|(a, b)| f64::midpoint(*a, *b)).collect();
-    for (name, own) in NAMES.iter().zip(&took) {
-        let apart = own.iter().zip(&plain).map(|(own, plain)| (own / plain - 1.0) * 100.0);
+    std::array::from_fn(|kind| {
+        let apart = took[kind].iter().zip(&plain).map(|(own, plain)| (own / plain - 1.0) * 100.0);
         let (half, low, high) = middle(apart.collect());
-        let (time, ..) = middle(own.clone());
-        println!("RESULT {threads} at once, {starts} starts, {rounds} rounds, {name}: {time:.0} ms, {half:+.1} percent ({low:+.1} to {high:+.1})");
-    }
+        let (time, ..) = middle(took[kind].clone());
+        println!("RESULT {threads} at once, {starts} starts, {rounds} rounds, {}: {time:.0} ms, {half:+.1} percent ({low:+.1} to {high:+.1})", NAMES[kind]);
+        high
+    })
+}
+
+fn guard() {
+    std::thread::spawn(|| {
+        let mut before = usize::MAX;
+        loop {
+            std::thread::sleep(Duration::from_secs(90));
+            let steps = STEPS.load(Ordering::Relaxed);
+            if steps == before {
+                println!("RESULT nothing ends any more: {}", NAMES[NOW.load(Ordering::Relaxed)]);
+                std::process::exit(1);
+            }
+            before = steps;
+        }
+    });
 }
 
 fn late(kind: usize, rounds: usize) {
@@ -260,16 +251,27 @@ fn much_text(kind: usize) {
 }
 
 fn main() {
-    let rounds: usize = std::env::args().nth(1).map_or(200, |text| text.parse().unwrap());
+    let seconds: u64 = std::env::args().nth(1).map_or(600, |text| text.parse().unwrap());
     println!("RESULT {} processors", std::thread::available_parallelism().unwrap());
-    for kind in [0, 2, 3, 4, 5, 6] {
-        late(kind, rounds.div_ceil(10).min(20));
+    guard();
+    let mut slowest = [0.0_f64; NAMES.len()];
+    for threads in [32, 64, 12, 6, 3, 1] {
+        let high = speed(threads, Duration::from_secs(seconds));
+        for (slowest, high) in slowest.iter_mut().zip(high) {
+            *slowest = slowest.max(high);
+        }
     }
-    for kind in [0, 5, 6] {
+    for (name, slowest) in NAMES.iter().zip(slowest) {
+        println!("RESULT at worst {slowest:+.1} percent: {name}");
+    }
+    let passes = POOLS.iter().zip(&slowest[4..]).take(3).find(|(_, high)| **high <= 3.0);
+    println!("RESULT the smallest pool that passes: {:?}", passes.map(|(pool, _)| pool.most));
+    std::fs::create_dir_all("target").unwrap();
+    std::fs::write("target/steadier-pool", passes.map_or(16, |(pool, _)| pool.most).to_string()).unwrap();
+    for kind in [0, 3] {
         much_text(kind);
     }
-    for threads in [32, 64, 1, 3, 6, 12] {
-        speed(threads, rounds);
+    for kind in [0, 2, 3, 4, 5, 6, 7] {
+        late(kind, 20);
     }
-    std::fs::remove_dir_all(&*FOLDER).unwrap();
 }
