@@ -231,6 +231,7 @@ fn extra_asterisks(line: &[u8]) -> Option<usize> {
         if byte == b'*' {
             if asterisk_is_part_of_comment_content(line, index + 1)
                 || is_list_marker(after_first, index)
+                || after_first.get(index + 1) == Some(&b'\\')
             {
                 break;
             }

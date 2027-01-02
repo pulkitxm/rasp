@@ -1,6 +1,6 @@
 use crate::JsRuleAction;
 use crate::services::semantic::Semantic;
-use crate::utils::commonjs::has_module_syntax;
+use crate::utils::commonjs::takes_an_import;
 use biome_analyze::{
     FixKind, Rule, RuleDiagnostic, RuleSource, context::RuleContext, declare_lint_rule,
 };
@@ -99,8 +99,7 @@ impl Rule for NoProcessGlobal {
         if !matches!(
             ctx.query(),
             AnyPossibleGlobalIdentifier::JsIdentifierExpression(_)
-        ) || !(has_module_syntax(&root)
-            || matches!(ctx.file_path().extension(), Some("mjs" | "mts")))
+        ) || !takes_an_import(&root, ctx.file_path())
             || root.syntax().descendants().any(is_guard)
         {
             return None;

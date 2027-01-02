@@ -183,8 +183,8 @@ fn a_fix_that_can_change_what_code_does_is_only_a_suggestion() {
         (
             "useStrictMode",
             "a.cjs",
-            "total = 1;\n",
-            "\"use strict\";\ntotal = 1;\n",
+            "let total = 1;\n",
+            "\"use strict\";\nlet total = 1;\n",
         ),
         (
             "noUnusedTemplateLiteral",
@@ -455,6 +455,7 @@ fn a_js_file_of_node_without_an_import_is_a_script() {
         ("noGlobalDirnameFilename", strict, None, Some("2:37")),
         ("useStrictMode", strict, None, None),
         ("useStrictMode", loose, Some("1:1"), None),
+        ("useStrictMode", "open(new URL(import.meta.url), exports);\n", None, None),
     ] {
         let files = [("a.js", text)];
         let found = |files: &[(&str, &str)]| {
@@ -643,9 +644,9 @@ fn a_number_key_keeps_its_name() {
     let repo = Repo::new("useSimpleNumberKeys", "");
     repo.write("a.js", "export const prices = { 0n: 2, 0b1: 3 };\n");
     let said = String::from_utf8(repo.lint(&[]).stdout).unwrap();
-    assert!(said.contains("Bigint is not allowed here."), "{said}");
+    assert!(said.contains("Bigint is not allowed here:"), "{said}");
     assert!(
-        said.contains("Binary number literal is not allowed here."),
+        said.contains("Binary number literal is not allowed here:"),
         "{said}"
     );
 }
@@ -662,7 +663,7 @@ fn a_server_function_that_returns_no_promise_is_not_made_async() {
 
 #[test]
 fn an_asterisk_that_belongs_to_the_text_of_a_comment_stays() {
-    let text = "/**\n '*' opens a till\n a * b\n * * first\n * * second **\n * **bold** */\nexport const shop = 1;\n/** *shop* */\nexport const till = 1;\n";
+    let text = "/**\n '*' opens a till\n a * b\n * * first\n * * second **\n * *\\/\n * **bold** */\nexport const shop = 1;\n/** *shop* */\nexport const till = 1;\n";
     assert_eq!(
         places("useSingleJsDocAsterisk", &[("a.js", text)]),
         Places::new()
@@ -781,5 +782,48 @@ fn a_function_called_fit_that_runs_no_test_is_no_focused_test() {
     }
     for text in ["fit(\"opens\", () => {});\n", "fit(\"opens\", opens);\n"] {
         assert_eq!(places("noFocusedTests", &[("a.js", text)]).len(), 1);
+    }
+}
+
+#[test]
+fn a_script_that_strict_mode_breaks_is_not_made_strict() {
+    for text in [
+        "if (typeof Till === \"undefined\") Till = require(\"./till\");\n",
+        "const open = function () { return arguments.callee; };\nopen();\n",
+        "const all = (function () { return this; })();\nall.till = 1;\n",
+    ] {
+        assert_eq!(places("useStrictMode", &[("a.cjs", text)]).len(), 1);
+        assert_eq!(repaired("useStrictMode", "a.cjs", text), text);
+    }
+    let text = "let till;\ntill = 1;\nexports = module.exports = till;\n";
+    assert_eq!(
+        repaired("useStrictMode", "a.cjs", text),
+        format!("\"use strict\";\n{text}")
+    );
+}
+
+#[test]
+fn a_script_in_typescript_stays_a_script() {
+    let text = "\"use strict\";\nimport type { Till } from \"./till.ts\";\nconst path: typeof import(\"path\") = require(\"path\");\nexport type Shop = Till;\npath.join(__dirname, process.argv[2]);\n";
+    for rule in ["noRedundantUseStrict", "noGlobalDirnameFilename"] {
+        assert_eq!(places(rule, &[("a.ts", text)]), Places::new());
+    }
+    assert_eq!(places("noProcessGlobal", &[("a.ts", text)]).len(), 1);
+    assert_eq!(repaired("noProcessGlobal", "a.ts", text), text);
+}
+
+#[test]
+fn import_meta_is_written_only_where_it_exists() {
+    let text = "import path from \"node:path\";\nexport const here = path.join(__dirname);\n";
+    for (manifest, is_repaired) in [("{}\n", false), ("{ \"type\": \"module\" }\n", true)] {
+        let repo = Repo::new("noGlobalDirnameFilename", "");
+        repo.write("package.json", manifest);
+        repo.write("a.ts", text);
+        assert_eq!(repo.found().len(), 1);
+        drop(repo.lint(&["--fix", "--fix-suggestions"]));
+        assert_eq!(
+            repo.read("a.ts").contains("import.meta.dirname"),
+            is_repaired
+        );
     }
 }
