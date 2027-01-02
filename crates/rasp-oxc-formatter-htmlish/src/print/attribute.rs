@@ -484,10 +484,12 @@ fn parse_srcset<'a>(input: &'a str, allocator: &'a Allocator) -> Option<Vec<Cand
             let (value, unit_str) = d.split_at(d.len() - unit.len_utf8());
             let parsed = match unit {
                 'w' | 'h' if value.bytes().all(|b| b.is_ascii_digit()) => {
-                    value.parse::<f64>().ok().filter(|&v| v > 0.0)
+                    value.parse::<f64>().ok().filter(|&v| v > 0.0 && v < 1e21)
                 }
                 // A zero density is kept (DIVERGENCES.md#srcset-zero-density)
-                'x' if is_floating_point(value) => value.parse::<f64>().ok().filter(|&v| v >= 0.0),
+                'x' if is_floating_point(value) => {
+                    value.parse::<f64>().ok().filter(|&v| v >= 0.0 && v.is_finite())
+                }
                 _ => None,
             }?;
             // One descriptor per candidate and one kind per list:
