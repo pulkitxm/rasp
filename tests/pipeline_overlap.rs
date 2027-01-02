@@ -169,7 +169,7 @@ fn a_result_from_before_the_other_task_was_added_is_not_put_back() {
 #[test]
 fn a_task_that_needs_the_other_is_cached() {
     let direct = format!("{TYPES}{BUILD}deps = [\"types\"]\n");
-    let middle = "[tasks.middle]\nrun = \"true\"\ncache = true\ndeps = [\"types\"]\n";
+    let middle = "[tasks.middle]\nrun = \"true\"\ninputs = [\"types.in\"]\ndeps = [\"types\"]\n";
     let through = format!("{TYPES}{BUILD}deps = [\"middle\"]\n{middle}");
     for config in [direct, through] {
         let dir = project(&config);
