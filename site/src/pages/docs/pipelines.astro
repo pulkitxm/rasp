@@ -449,7 +449,8 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
         <td>
           Globs of files the task writes. They are stored with a passing result,
           restored on a cache hit, and never counted as inputs. A task with an
-          output above its directory is not cached.
+          output above its directory is not cached, nor is one whose output has
+          a name that is not valid UTF-8.
         </td>
       </tr>
       <tr>

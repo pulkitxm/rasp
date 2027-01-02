@@ -342,6 +342,15 @@ pub(super) fn folders(dir: &Path) -> Result<Vec<PathBuf>> {
     Ok(found)
 }
 
+pub(super) fn exact_name(path: &Path, dir: &Path) -> Option<String> {
+    let name = path.strip_prefix(dir).ok()?.to_str()?;
+    Some(if cfg!(windows) {
+        name.replace('\\', "/")
+    } else {
+        name.to_owned()
+    })
+}
+
 #[cfg(unix)]
 fn leads_to(path: &Path) -> Option<String> {
     let target = std::fs::read_link(path).ok()?;
@@ -1069,11 +1078,16 @@ impl Cache {
         std::fs::create_dir_all(&all)?;
         let target = crate::cache::readable_by_all(0o777).tempdir_in(&all)?;
         let cache = dunce::canonicalize(&self.dir)?;
-        for entry in walk(&dunce::canonicalize(&node.dir)?, Wanted::Outputs)?.entries {
-            let (relative, path) = (entry.name, entry.path);
-            if !produced.matches(&relative) || path.starts_with(&cache) {
+        let dir = dunce::canonicalize(&node.dir)?;
+        for entry in walk(&dir, Wanted::Outputs)?.entries {
+            let (shown, path) = (entry.name, entry.path);
+            let exact = exact_name(&path, &dir);
+            let is_wanted = produced.matches(exact.as_ref().unwrap_or(&shown));
+            if !is_wanted || path.starts_with(&cache) {
                 continue;
             }
+            let relative = exact
+                .with_context(|| format!("the name of the output {shown} is not valid UTF-8"))?;
             if entry.kind == Kind::Folder {
                 let below = rasp_write::list(&path)
                     .with_context(|| format!("cannot read output {}", path.display()))?;

@@ -87,3 +87,30 @@ fn an_output_named_with_a_slash_or_a_star_comes_back() {
         assert!(dir.path().join("dist/deep/a").is_file(), "{outputs}");
     }
 }
+
+#[test]
+fn names_of_outputs_come_back_as_they_were() {
+    let dir = project(
+        r"mkdir -p dist && echo 1 > dist/x\\y.js && mkdir dist/x && echo 2 > dist/x/y.js",
+        "dist/**",
+    );
+    let dist = dir.path().join("dist");
+    cached_after(dir.path(), || std::fs::remove_dir_all(&dist).unwrap());
+    let read = |name: &str| std::fs::read_to_string(dist.join(name)).unwrap();
+    assert_eq!(read(r"x\y.js"), "1\n");
+    assert_eq!(read("x/y.js"), "2\n");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn an_output_whose_name_is_no_text_is_not_cached() {
+    let dir = project(
+        r#"mkdir -p dist && echo 1 > "dist/$(printf "a\377")""#,
+        "dist/**",
+    );
+    for _ in 0..2 {
+        let said = run(dir.path(), &["run", "make"]);
+        assert!(!said.contains("make cached"), "{said}");
+        assert!(said.contains("is not valid UTF-8"), "{said}");
+    }
+}
