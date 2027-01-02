@@ -58,6 +58,8 @@ pub(crate) fn excluded(
     Ok(excluded)
 }
 
+const YARN_RELEASES: &str = "**/.yarn/releases";
+
 fn is_raspignore(path: &Path) -> bool {
     path.file_name().is_some_and(|name| name == ".raspignore")
 }
@@ -113,6 +115,7 @@ fn surveyed(
             .iter()
             .map(Unreadable::glob)
             .chain(vendored.iter().map(|name| (*name).to_owned()))
+            .chain((!config.files.vendored).then(|| YARN_RELEASES.to_owned()))
             .collect(),
         unreadable,
         walked: None,
@@ -136,6 +139,7 @@ fn vendored(root: &Path, targets: &[PathBuf], kept: &[WalkEntry]) -> Vec<String>
         .iter()
         .filter(|name| !packages.contains(*name))
         .map(|name| (*name).to_owned())
+        .chain([YARN_RELEASES.to_owned()])
         .collect();
     if !packages.is_empty() {
         out.extend(
