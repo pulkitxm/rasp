@@ -371,6 +371,7 @@ impl Config {
 #[derive(Debug, Clone)]
 pub struct ConfigStore {
     base: Config,
+    with_chosen_rules: Option<Config>,
     nested_configs: FxHashMap<PathBuf, Config>,
     external_plugin_store: Arc<ExternalPluginStore>,
     chosen_typed_rules: Vec<String>,
@@ -378,17 +379,19 @@ pub struct ConfigStore {
 
 impl ConfigStore {
     pub fn new(
-        mut base_config: Config,
+        base_config: Config,
         nested_configs: FxHashMap<PathBuf, Config>,
         external_plugin_store: ExternalPluginStore,
     ) -> Self {
-        if let Some(everywhere) = chosen::everywhere() {
-            let rules =
-                chosen::with_levels(&base_config.base.rules, &base_config.base_rules, &everywhere);
-            base_config.base.rules = Arc::from(rules);
-        }
+        let with_chosen_rules = chosen::everywhere().map(|everywhere| {
+            let mut config = base_config.clone();
+            let rules = chosen::with_levels(&config.base.rules, &config.base_rules, &everywhere);
+            config.base.rules = Arc::from(rules);
+            config
+        });
         Self {
             base: base_config,
+            with_chosen_rules,
             nested_configs,
             external_plugin_store: Arc::new(external_plugin_store),
             chosen_typed_rules: Vec::new(),
@@ -401,12 +404,16 @@ impl ConfigStore {
         self
     }
 
+    fn root(&self) -> &Config {
+        self.with_chosen_rules.as_ref().unwrap_or(&self.base)
+    }
+
     /// Serializes the built root configuration.
     ///
     /// # Panics
     /// Panics if the configuration cannot be serialized as JSON.
     pub fn to_config_file(&self) -> String {
-        self.base.to_config_file(&self.external_plugin_store)
+        self.root().to_config_file(&self.external_plugin_store)
     }
 
     /// Returns the total number of rules, inclusive of JS Plugin rules and overrides, optionally filtering out tsgolint rules if type_aware_enabled is false.
@@ -416,11 +423,11 @@ impl ConfigStore {
             return None;
         }
 
+        let root = self.root();
         let mut builtin_rules = if type_aware_enabled {
-            self.base.base.rules.iter().map(|(rule, _)| rule.clone()).collect::<FxHashSet<_>>()
+            root.base.rules.iter().map(|(rule, _)| rule.clone()).collect::<FxHashSet<_>>()
         } else {
-            self.base
-                .base
+            root.base
                 .rules
                 .iter()
                 .filter(|(rule, _)| !rule.is_tsgolint_rule())
@@ -428,15 +435,14 @@ impl ConfigStore {
                 .collect::<FxHashSet<_>>()
         };
 
-        let mut external_rules = self
-            .base
+        let mut external_rules = root
             .base
             .external_rules
             .iter()
             .map(|(rule_id, _, _)| *rule_id)
             .collect::<FxHashSet<_>>();
 
-        for override_config in self.base.overrides.iter() {
+        for override_config in root.overrides.iter() {
             for (rule, config) in &override_config.rules.builtin_rules {
                 if !config.severity.is_warn_deny() {
                     continue;
@@ -458,7 +464,7 @@ impl ConfigStore {
     }
 
     pub fn tsgolint_rules(&self) -> Vec<String> {
-        let mut names: Vec<String> = std::iter::once(&self.base)
+        let mut names: Vec<String> = std::iter::once(self.root())
             .chain(self.nested_configs.values())
             .flat_map(|config| {
                 let overridden = config.overrides.iter().flat_map(|it| &it.rules.builtin_rules);
@@ -477,7 +483,7 @@ impl ConfigStore {
         if !self.chosen_typed_rules.is_empty() {
             return true;
         }
-        std::iter::once(&self.base).chain(self.nested_configs.values()).any(|config| {
+        std::iter::once(self.root()).chain(self.nested_configs.values()).any(|config| {
             config.base.rules.iter().any(|(rule, _)| rule.is_tsgolint_rule())
                 || config.overrides.iter().any(|overridden| {
                     overridden.rules.builtin_rules.iter().any(|(rule, config)| {
