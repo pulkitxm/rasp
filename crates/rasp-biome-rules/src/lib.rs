@@ -312,6 +312,12 @@ pub fn problems(
                 changed_root
                     .text_with_trivia()
                     .for_each_chunk(|chunk| after.push_str(chunk));
+                if rule.rule_name() == "useStrictMode" {
+                    let options = JsParserOptions::default();
+                    if biome_js_parser::parse(&after, source, options).has_errors() {
+                        return None;
+                    }
+                }
                 let change = changed(text, &after, is_safe)?;
                 Some(with_line_ends_of(text, change))
             });

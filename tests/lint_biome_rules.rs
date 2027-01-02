@@ -522,6 +522,20 @@ fn a_typescript_file_gets_a_default_import_of_node_only_where_it_has_one() {
 }
 
 #[test]
+fn use_strict_is_not_added_to_a_file_that_then_no_longer_parses() {
+    stays_as_it_is(
+        "useStrictMode",
+        "a.cjs",
+        &[
+            "with (shop) open();\n",
+            "exports.mode = 0644;\n",
+            "exports.bell = \"\\7\";\n",
+            "delete shop;\n",
+        ],
+    );
+}
+
+#[test]
 fn a_function_that_is_used_as_a_class_stays_a_function() {
     is_no_finding(
         "useArrowFunction",
