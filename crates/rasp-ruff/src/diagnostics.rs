@@ -6,7 +6,7 @@ use std::io::Write;
 use std::ops::{Add, AddAssign};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use anyhow::{Context, Result};
 use colored::Colorize;
@@ -37,6 +37,7 @@ use crate::findings::{self, Packed};
 use crate::linked::Unwritten;
 use crate::reach::Reach;
 use crate::recall;
+use crate::repairs::{Repairs, Watched};
 
 /// A collection of [`Diagnostic`]s and additional information needed to render them.
 ///
@@ -326,9 +327,10 @@ pub(crate) fn report_too_deep() -> bool {
 fn with_rules<'a>(
     chosen: Option<&Chosen>,
     settings: &'a LinterSettings,
+    repairs: impl Fn() -> Arc<Repairs>,
 ) -> Cow<'a, LinterSettings> {
     chosen.map_or(Cow::Borrowed(settings), |chosen| {
-        Cow::Owned(chosen.applied(settings))
+        Cow::Owned(chosen.applied(settings, repairs))
     })
 }
 
@@ -348,7 +350,8 @@ pub(crate) fn lint_path(
     recalls: bool,
 ) -> Result<Diagnostics> {
     let chosen = crate::chosen::of(path);
-    let settings = &with_rules(chosen.as_deref(), &project.settings.linter);
+    let of_project = || Repairs::of_project(project, overrides);
+    let settings = &with_rules(chosen.as_deref(), &project.settings.linter, of_project);
     let source_type = settings.extension.get_source_type(path);
     let script_mode = ScriptCacheMode::new(project.settings.preview, source_type, overrides);
     // Check the cache.
@@ -361,7 +364,9 @@ pub(crate) fn lint_path(
             let keyed = FileCacheKey::from_path(path, script_mode, &project.settings, cache);
             let cache_key = match keyed {
                 Ok(cache_key) => match &chosen {
-                    Some(chosen) => cache_key.with_rules(chosen.key),
+                    Some(chosen) => {
+                        cache_key.with_rules(chosen.key(&project.settings.linter, of_project))
+                    }
                     None => cache_key,
                 },
                 Err(err) => {
@@ -484,9 +489,10 @@ pub(crate) fn lint_path(
         return Ok(too_deep);
     }
 
+    let watched = Watched::new(overrides);
     let script = match script(
         project,
-        overrides,
+        &watched,
         overrides.script_configuration(),
         Some(path),
         SourceType::Python(source_type),
@@ -516,7 +522,7 @@ pub(crate) fn lint_path(
     });
     let of_script = script.as_ref().map(|script| {
         let settings = &script.settings(&project.settings).linter;
-        with_rules(chosen.as_deref(), settings)
+        with_rules(chosen.as_deref(), settings, || watched.repairs(project))
     });
     let settings = of_script.as_ref().unwrap_or(settings);
 
@@ -767,13 +773,14 @@ pub(crate) fn lint_stdin(
     source_type: SourceType,
     contents: String,
     settings: &LinterSettings,
+    repairs: impl Fn() -> Arc<Repairs>,
     noqa: flags::Noqa,
     fix_mode: flags::FixMode,
     unsafe_fixes: UnsafeFixes,
 ) -> Result<Diagnostics> {
     let _working = rasp_crash::reading(ENGINE, path.unwrap_or_else(|| Path::new("-")));
     let chosen = path.and_then(crate::chosen::of);
-    let settings = &*with_rules(chosen.as_deref(), settings);
+    let settings = &*with_rules(chosen.as_deref(), settings, repairs);
     let py_source_type = match source_type {
         SourceType::Toml(source_type) => match source_type {
             TomlSourceType::Pyproject | TomlSourceType::Ruff => {

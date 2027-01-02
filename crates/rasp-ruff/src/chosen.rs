@@ -10,12 +10,13 @@ use strum::IntoEnumIterator as _;
 
 use crate::diagnostics::Diagnostics;
 use crate::findings::Packed;
+use crate::repairs::Repairs;
 
 #[derive(Debug, Clone, Default)]
 pub struct Chosen {
     on: Vec<Rule>,
     off: Vec<Rule>,
-    pub(crate) key: u64,
+    key: u64,
 }
 
 impl Chosen {
@@ -32,12 +33,34 @@ impl Chosen {
         }
     }
 
-    pub(crate) fn applied(&self, settings: &LinterSettings) -> LinterSettings {
-        let mut settings = settings.clone();
-        for rule in &self.on {
-            if !settings.rules.enabled(*rule) {
-                settings.rules.enable(*rule, true);
-            }
+    fn added<'a>(&'a self, settings: &'a LinterSettings) -> impl Iterator<Item = Rule> + 'a {
+        let on = self.on.iter().copied();
+        on.filter(|rule| !settings.rules.enabled(*rule))
+    }
+
+    pub(crate) fn key(&self, settings: &LinterSettings, repairs: impl Fn() -> Arc<Repairs>) -> u64 {
+        let mut kept = self
+            .added(settings)
+            .filter(|rule| !repairs().may_fix(*rule))
+            .map(|rule| rule.name().as_str())
+            .peekable();
+        if kept.peek().is_none() {
+            return self.key;
+        }
+        let mut hasher = DefaultHasher::new();
+        self.key.hash(&mut hasher);
+        kept.for_each(|name| name.hash(&mut hasher));
+        hasher.finish()
+    }
+
+    pub(crate) fn applied(
+        &self,
+        given: &LinterSettings,
+        repairs: impl Fn() -> Arc<Repairs>,
+    ) -> LinterSettings {
+        let mut settings = given.clone();
+        for rule in self.added(given) {
+            settings.rules.enable(rule, repairs().may_fix(rule));
         }
         for rule in &self.off {
             settings.rules.disable(*rule);
