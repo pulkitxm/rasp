@@ -1972,12 +1972,23 @@ impl Scheduler<'_> {
         Ok(())
     }
 
+    fn content_if_its_reads_count(&self, node: &Node) -> Option<Arc<Content>> {
+        let content = self.content(&Hashed::of(node)?)?;
+        let own = Own::of(node, self.loaded, &content.files);
+        let steps = steps_behind(node, own.as_ref());
+        let counts = steps.iter().any(|(_, node)| beyond::counts(node));
+        counts.then_some(content)
+    }
+
+    fn task(&self, index: usize, node: &Node) -> (usize, bool) {
+        (index, self.content_if_its_reads_count(node).is_some())
+    }
+
     fn beyond(&self, node: &Node, finished: &Finished) -> Result<beyond::Digests, String> {
-        let wanted = Hashed::of(node).filter(|_| beyond::counts(node));
-        let Some(content) = wanted.and_then(|wanted| self.content(&wanted)) else {
+        let Some(content) = self.content_if_its_reads_count(node) else {
             return Ok(beyond::Digests::new());
         };
-        beyond::of(node, &content, finished.reads.clone(), finished.since)
+        beyond::of(&node.dir, &content, finished.reads.clone(), finished.since)
             .map_err(|path| crate::engine::relative(&self.loaded.root, &path))
     }
 
@@ -2505,7 +2516,7 @@ fn refusal(error: &anyhow::Error) -> Option<String> {
 }
 
 fn worker<'a>(
-    index: usize,
+    (index, notes_reads): (usize, bool),
     node: &'a Node,
     ctx: &'a exec::Context<'a>,
     sender: mpsc::Sender<Message>,
@@ -2513,7 +2524,7 @@ fn worker<'a>(
     move || {
         drop(sender.send(Message {
             index,
-            result: exec::run(node, ctx),
+            result: exec::run(node, ctx, notes_reads),
         }));
     }
 }
@@ -2741,7 +2752,7 @@ pub(crate) fn execute(
                     }
                     let node = graph.nodes.get(index).context("missing task")?;
                     work.before(node.spec.source.as_deref(), &mut out)?;
-                    let work = || worker(index, node, &ctx, sender.clone());
+                    let work = || worker(scheduler.task(index, node), node, &ctx, sender.clone());
                     let thread = std::thread::Builder::new();
                     if thread.spawn_scoped(scope, work()).is_err() {
                         work()();

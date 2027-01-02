@@ -235,6 +235,37 @@ fn a_command_runs_again_with_another_git_and_another_xargs() {
 }
 
 #[test]
+fn a_command_of_rasp_runs_again_when_a_file_that_git_ignores_and_it_read_changed() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    git(root, &["init", "-q", "-b", "main"]);
+    let rules = "{ \"plugins\": [\"import\"], \"rules\": { \"import/named\": \"warn\" } }\n";
+    for (name, text) in [
+        (
+            "rasp.toml",
+            "[tasks.it]\nrun = \"rasp lint\"\ncache = true\n",
+        ),
+        (".gitignore", "made/\n"),
+        (".oxlintrc.json", rules),
+        ("a.js", "import { one } from \"./made/b.js\";\none();\n"),
+        ("made/b.js", "export const one = () => 1;\n"),
+    ] {
+        write(root, name, text);
+    }
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    let machine = Machine::new(&[]);
+    let run = || machine.rasp(root, &["run", "it"], &[]);
+    let first = run();
+    assert!(first.contains("1 passed (0 cached)"), "{first}");
+    let same = run();
+    assert!(same.contains("1 passed (1 cached)"), "{same}");
+    write(root, "made/b.js", "export const two = () => 1;\n");
+    let changed = run();
+    assert!(changed.contains("1 passed (0 cached)"), "{changed}");
+    assert!(changed.contains("import/named"), "{changed}");
+}
+
+#[test]
 fn another_rasp_on_the_path_is_another_program_and_counts_like_one() {
     let dir = project(&as_commands_and_steps());
     let root = dir.path();

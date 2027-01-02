@@ -14,7 +14,6 @@ use serde::{Deserialize, Deserializer as _};
 use serde_json::Value;
 use serde_json::value::RawValue;
 
-use super::beyond;
 use super::config::{Shell, Step};
 use super::graph::Node;
 use super::secrets::Secrets;
@@ -335,7 +334,7 @@ fn shell(shell: Shell) -> Result<Command> {
     }
 }
 
-pub(crate) fn run(node: &Node, ctx: &Context<'_>) -> Result<Finished> {
+pub(crate) fn run(node: &Node, ctx: &Context<'_>, notes_reads: bool) -> Result<Finished> {
     let (started, since) = (Instant::now(), SystemTime::now());
     let waits_file = tempfile::NamedTempFile::new()?;
     let skipped_file = tempfile::NamedTempFile::new()?;
@@ -347,7 +346,7 @@ pub(crate) fn run(node: &Node, ctx: &Context<'_>) -> Result<Finished> {
         waits: waits_file.path(),
         skipped: skipped_file.path(),
         passing: passing_file.path(),
-        reads: beyond::counts(node).then(|| reads_file.path()),
+        reads: notes_reads.then(|| reads_file.path()),
     };
     let mut background = Background::Quiet;
     let mut step = match (&node.spec.run, node.spec.step) {

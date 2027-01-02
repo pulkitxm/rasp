@@ -107,16 +107,13 @@ impl Place {
 }
 
 pub(super) fn of(
-    node: &Node,
+    dir: &Path,
     content: &Content,
     mut reads: Vec<PathBuf>,
     since: SystemTime,
 ) -> Result<Digests, PathBuf> {
-    if !counts(node) {
-        return Ok(Digests::new());
-    }
-    with_extended(&mut reads, &node.dir, content);
-    let Some(place) = Place::of(&node.dir) else {
+    with_extended(&mut reads, dir, content);
+    let Some(place) = Place::of(dir) else {
         return Ok(Digests::new());
     };
     let inputs: HashSet<&str> = content.files.iter().map(String::as_str).collect();

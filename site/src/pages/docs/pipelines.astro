@@ -743,16 +743,16 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     wherever it lies, such as a shared one behind <code>extends</code>. In a
     project that is a folder of a git repository, <code>lint</code> and{" "}
     <code>schema</code> also count the files of the same languages in the rest
-    of the repository. A file that git ignores counts when the step read it in
-    the last run, such as a generated config, a module that a script imports or
-    a schema. One that appears later does not count, and neither does any other
-    file outside of the project, so name it in <code>inputs</code>.{" "}
-    <code>audit</code> looks at a built site, which git ignores, so it runs
-    every time unless you set <code>inputs</code> or <code>cache = true</code>.
-    So does a step with <code>--staged</code>, <code>--process</code> or{" "}
-    <code>--online</code>. A run in which <code>rasp lint</code> waited for
-    something outside the files, such as a runtime, a download or a built file,
-    is never cached.
+    of the repository. A file that git ignores counts when the step, or a
+    command made only of rasp's own commands, read it in the last run, such as a
+    generated config, a module that a script imports or a schema. One that
+    appears later does not count, and neither does any other file outside of the
+    project, so name it in <code>inputs</code>. <code>audit</code> looks at a
+    built site, which git ignores, so it runs every time unless you set{" "}
+    <code>inputs</code> or <code>cache = true</code>. So does a step with{" "}
+    <code>--staged</code>, <code>--process</code> or <code>--online</code>. A
+    run in which <code>rasp lint</code> waited for something outside the files,
+    such as a runtime, a download or a built file, is never cached.
   </p>
 
   <h2 id="caching">Caching</h2>
