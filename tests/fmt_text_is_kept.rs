@@ -147,6 +147,25 @@ fn text_in_a_test_table_stays_as_written() {
 }
 
 #[test]
+fn text_in_a_test_table_stays_with_spaces_inside_of_braces() {
+    let config = "{\"javascript\":{\"formatter\":{\"delimiterSpacing\":true}}}\n";
+    let before = "test.each`\na | b\n${1} | x${2}\n`('adds', () => {})\n";
+    let project = Project::new(&[("biome.json", config), ("a.js", before)]);
+    let (code, said) = project.run(&["fmt"]);
+    assert_eq!(code, Some(0), "{said}");
+    let after = project.read("a.js");
+    assert!(after.contains("\na | b\n"), "{after}");
+    assert!(after.contains(" | x${"), "{after}");
+    let (code, said) = project.run(&["fmt", "--check"]);
+    assert_eq!(code, Some(0), "{said}");
+}
+
+#[test]
+fn code_that_would_end_up_in_a_comment_is_named() {
+    refused("a.js", "debugger // c\n;\n", "the comment `// c` on line 1");
+}
+
+#[test]
 fn a_tag_in_brackets_makes_the_same_table() {
     in_style_of_biome(
         "a.js",

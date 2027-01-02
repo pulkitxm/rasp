@@ -75,11 +75,19 @@ impl Signs {
         if self != Self::Hash && !from.starts_with("//") && !from.starts_with("/*") {
             return None;
         }
-        let ends = ['\n', '\r', '\'', '"', '`', '$', '<', ')', '\\'];
-        let mark = from.split(ends).next()?;
-        let inside = mark.strip_prefix("/*").and_then(|text| text.find("*/"));
-        inside.map_or(Some(mark), |end| mark.get(..end + 4))
+        let is_block = from.starts_with("/*");
+        let end = from.char_indices().find_map(|(at, sign)| match sign {
+            '\n' | '\r' | '\'' | '"' | '`' | '$' | '<' | ')' | '\\' => Some(at),
+            '/' if is_block && at > 2 && from.as_bytes().get(at - 1) == Some(&b'*') => Some(at + 1),
+            _ => None,
+        });
+        from.get(..end.unwrap_or(from.len()))
     }
+}
+
+fn ends_a_line(rest: &str) -> bool {
+    let rest = rest.trim_start_matches([' ', '\t']);
+    rest.is_empty() || rest.starts_with(['\n', '\r'])
 }
 
 fn before_templates(text: &str) -> impl Iterator<Item = (&str, &str)> {
@@ -150,6 +158,9 @@ fn has_every_mark(signs: Signs, before: &str, after: &str) -> bool {
         };
         after = after.get(found + wanted.len()..).unwrap_or_default();
         before = from.get(mark.len()..).unwrap_or_default();
+        if !mark.ends_with("*/") && ends_a_line(before) && !ends_a_line(after) {
+            return false;
+        }
     }
     true
 }
@@ -214,20 +225,28 @@ fn first_missing(wanted: Vec<Comment>, found: Vec<Comment>) -> Option<Comment> {
         .map(|comment| comment.text)
         .collect();
     let mut near = 0;
-    missing.into_iter().find(|comment| {
+    let mut places = Vec::with_capacity(missing.len());
+    for comment in &missing {
         let holds = |at: &usize| {
             let text = joined.get(*at);
             text.is_some_and(|text| text.contains(comment.text.as_str()))
         };
         let Some(at) = (near..joined.len()).chain(0..near).find(holds) else {
-            return true;
+            break;
         };
         near = at;
+        places.push(at);
         if let Some(text) = joined.get_mut(at) {
             *text = text.replacen(comment.text.as_str(), "", 1);
         }
-        false
-    })
+    }
+    let holds_more = |at: &usize| joined.get(*at).is_some_and(|text| !text.trim().is_empty());
+    let lost = if places.len() < missing.len() {
+        places.len()
+    } else {
+        places.iter().position(holds_more)?
+    };
+    missing.into_iter().nth(lost)
 }
 
 fn may_hold_a_table(text: &str) -> bool {
@@ -291,7 +310,7 @@ pub(super) fn text_beside_values(text: &str, root: &JsSyntaxNode) -> Option<Lost
 pub(super) struct Guarded {
     pub(super) text: String,
     name: String,
-    table: String,
+    tables: [String; 2],
     import: String,
 }
 
@@ -300,7 +319,8 @@ impl Guarded {
         let name = (0..=text.len())
             .map(|number| format!("k{number}"))
             .find(|name| !text.contains(name.as_str()))?;
-        let table = format!("${{{name}}}");
+        let marks = [format!("${{{name}}}"), format!("${{ {name} }}")];
+        let [table, _] = &marks;
         let import = format!("/*{name}*/ ");
         let mut places: Vec<(usize, &str)> = tables(root)
             .filter(|table| beside_values(table).next().is_some())
@@ -332,13 +352,15 @@ impl Guarded {
         Some(Self {
             text: guarded,
             name,
-            table,
+            tables: marks,
             import,
         })
     }
 
     pub(super) fn without_marks(&self, formatted: &str) -> Option<String> {
-        let plain = formatted.replace(&self.table, "").replace(&self.import, "");
+        let [table, spaced] = &self.tables;
+        let plain = formatted.replace(table, "").replace(spaced, "");
+        let plain = plain.replace(&self.import, "");
         (!plain.contains(&self.name)).then_some(plain)
     }
 }
