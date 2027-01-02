@@ -470,7 +470,7 @@ pub(crate) fn scored_another_page(
         return None;
     }
     if to.starts_with("chrome-error:") {
-        return Some("it leaves for an address that Chrome could not open".to_owned());
+        return Some(lighthouse::LEFT_FOR_NOWHERE.to_owned());
     }
     let to = url::Url::parse(url)
         .ok()

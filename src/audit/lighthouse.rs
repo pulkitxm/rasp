@@ -12,6 +12,8 @@ use super::runtime::Runtime;
 use super::static_audit::printable;
 use super::worker::Worker;
 
+pub(crate) const LEFT_FOR_NOWHERE: &str = "it leaves for an address that Chrome could not open";
+
 pub(crate) const METRIC_AUDITS: [(&str, &str); 6] = [
     ("lcp", "largest-contentful-paint"),
     ("cls", "cumulative-layout-shift"),
@@ -325,10 +327,18 @@ fn unreached(report: &Value) -> Option<(String, bool)> {
     })
 }
 
+fn fled(report: &Value) -> bool {
+    report
+        .get("finalDisplayedUrl")
+        .and_then(Value::as_str)
+        .is_some_and(|url| url.starts_with("chrome-error:"))
+}
+
 fn load_error(report: &Value) -> Option<anyhow::Error> {
     let said = report.pointer("/runtimeError/message")?.as_str()?;
     let code = report.pointer("/runtimeError/code").and_then(Value::as_str);
     let (reason, stays) = unreached(report).unwrap_or_else(|| match code {
+        Some("NO_FCP") if fled(report) => (LEFT_FOR_NOWHERE.to_owned(), false),
         Some("NO_FCP") => (
             "it did not paint anything, so there is nothing to measure".to_owned(),
             false,
@@ -562,7 +572,7 @@ pub(crate) fn median(runs: &[Measurement]) -> Measurement {
 mod tests {
     use serde_json::json;
 
-    use super::{Measurement, Resource, median, median_of, parse_report};
+    use super::{LEFT_FOR_NOWHERE, Measurement, Resource, median, median_of, parse_report};
 
     #[test]
     fn parses_scores_metrics_and_resource_summary() {
@@ -759,6 +769,12 @@ mod tests {
                 .contains("did not paint"),
             "error"
         );
+        let report = json!({
+            "runtimeError": { "code": "NO_FCP", "message": "The page did not paint" },
+            "finalDisplayedUrl": "chrome-error://chromewebdata/"
+        });
+        let error = parse_report(&report).unwrap_err().to_string();
+        assert!(error.ends_with(LEFT_FOR_NOWHERE), "{error}");
     }
 
     #[test]
