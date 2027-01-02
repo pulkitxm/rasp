@@ -1,6 +1,7 @@
 use std::borrow::Cow;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::{Context as _, Result, anyhow};
 use rasp_swift::format::config::{Configuration as FormatConfiguration, config_path};
@@ -11,10 +12,12 @@ use rasp_swift::lint::config::Configuration;
 use rasp_swift::lint::config_file::CONFIG_FILE_NAME;
 use rasp_swift::lint::options::Severity as RuleSeverity;
 use rasp_swift::lint::project::{Folder, Project};
+use rasp_swift::lint::written::Formatter;
 use rayon::prelude::*;
 
 use super::lint_cache::Linted;
 use super::{Corrected, FileFailure, Fixed, Found, Linter, SwiftFormat, begin, note};
+use crate::config::Tree;
 use crate::diagnostic::Severity;
 use crate::skipped::Skipped;
 
@@ -114,6 +117,42 @@ pub(crate) fn format_configuration(path: &Path) -> Result<FormatConfiguration> {
         .with_context(|| format!("cannot read {}", config.display()))?;
     FormatConfiguration::from_json(&text)
         .map_err(|error| anyhow!("cannot read {}: {error}", config.display()))
+}
+
+#[derive(Default)]
+pub(crate) struct Layouts<'t> {
+    tree: Option<&'t Tree>,
+    known: Mutex<HashMap<PathBuf, Arc<FormatConfiguration>>>,
+}
+
+impl<'t> Layouts<'t> {
+    pub(crate) fn of(tree: &'t Tree) -> Self {
+        Self {
+            tree: Some(tree),
+            known: Mutex::default(),
+        }
+    }
+
+    fn at(&self, file: &Path) -> Arc<FormatConfiguration> {
+        let folder = file.parent().unwrap_or(file);
+        let mut known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(found) = known.get(folder) {
+            return Arc::clone(found);
+        }
+        let found = Arc::new(self.read(folder, file));
+        drop(known.insert(folder.to_owned(), Arc::clone(&found)));
+        drop(known);
+        found
+    }
+
+    fn read(&self, folder: &Path, file: &Path) -> FormatConfiguration {
+        let home = self.tree.and_then(|tree| tree.home(folder).ok());
+        home.as_ref()
+            .and_then(|home| home.config.fmt.swift.as_ref())
+            .map(SwiftFormat::configuration)
+            .or_else(|| format_configuration(file).ok())
+            .unwrap_or_default()
+    }
 }
 
 fn open(root: &Path) -> Result<Project> {
@@ -223,13 +262,16 @@ fn note_problems(configuration: &Configuration) {
 const CONTRADICTION: &str =
     "it contradicts itself, so `rasp lint --fix` changed no Swift file it applies to";
 
-pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
+pub(crate) fn fix(root: &Path, files: &[PathBuf], layouts: &Layouts<'_>) -> Fixed {
     let mut fixed = Fixed::default();
     let results = open(root).and_then(|project| {
         for_each(root, &project, files, |file, relative, text, folder| {
             let config = &folder.configuration;
             if !config.replaces_contradiction() {
-                let corrected = corrected(file, relative, text, config).transpose();
+                let layout = || layouts.at(file);
+                let formatter = Formatter::new(&layout);
+                let corrected = corrected((file, relative), text, config, &formatter);
+                let corrected = corrected.transpose();
                 return Ok(corrected.map_or(Read::Skipped, Read::Done));
             }
             let file = Path::new(relative);
@@ -277,8 +319,14 @@ fn not_fixed(relative: &str, reason: &dyn std::fmt::Display) -> anyhow::Error {
     })
 }
 
-fn solved_problems(file: &Path, before: &str, after: &str, config: &Configuration) -> usize {
-    let check = |text: &str| lint::check(file, text, config).map(|checked| checked.violations);
+fn solved_problems(
+    file: &Path,
+    [before, after]: [&str; 2],
+    config: &Configuration,
+    formatter: &Formatter<'_>,
+) -> usize {
+    let check =
+        |text: &str| lint::check(file, text, config, formatter).map(|checked| checked.violations);
     let (Ok(before), Ok(after)) = (check(before), check(after)) else {
         return 0;
     };
@@ -289,21 +337,21 @@ fn solved_problems(file: &Path, before: &str, after: &str, config: &Configuratio
 }
 
 fn corrected(
-    file: &Path,
-    relative: &str,
+    (file, relative): (&Path, &str),
     text: &str,
     config: &Configuration,
+    formatter: &Formatter<'_>,
 ) -> Result<Option<Corrected>> {
-    match lint::fix(file, text, config) {
+    match lint::correct(file, text, config, formatter).map(|corrected| corrected.text) {
         Ok(fixed) => Ok((fixed != text).then(|| Corrected {
-            problems: solved_problems(file, text, &fixed, config),
+            problems: solved_problems(file, [text, &fixed], config, formatter),
             path: file.to_owned(),
             before: text.as_bytes().to_vec(),
             after: fixed.into_bytes(),
         })),
         Err(_)
             if matches!(
-                lint::check(file, text, config),
+                lint::check(file, text, config, formatter),
                 Err(LintError::InvalidSyntax(_))
             ) =>
         {
@@ -313,9 +361,14 @@ fn corrected(
     }
 }
 
-pub(crate) fn would_correct(root: &Path, files: &[PathBuf]) -> Result<BTreeSet<(String, String)>> {
+pub(crate) fn would_correct(
+    root: &Path,
+    files: &[PathBuf],
+    layouts: &Layouts<'_>,
+) -> Result<BTreeSet<(String, String)>> {
     let corrected = for_each(root, &open(root)?, files, |file, relative, text, folder| {
-        let rules = lint::correct(file, text, &folder.configuration)
+        let layout = || layouts.at(file);
+        let rules = lint::correct(file, text, &folder.configuration, &Formatter::new(&layout))
             .map_or_else(|_| Vec::new(), |corrected| corrected.rules);
         let named = |rule: &str| (relative.to_owned(), format!("swiftlint/{rule}"));
         Ok(Read::Done(rules.into_iter().map(named).collect::<Vec<_>>()))
@@ -323,8 +376,8 @@ pub(crate) fn would_correct(root: &Path, files: &[PathBuf]) -> Result<BTreeSet<(
     Ok(corrected.done.into_iter().flatten().collect())
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
-    lint_project(root, &open(root)?, files)
+pub(crate) fn lint(root: &Path, files: &[PathBuf], layouts: &Layouts<'_>) -> Result<Linted> {
+    lint_project(root, &open(root)?, files, layouts)
 }
 
 pub(crate) fn lint_with(root: &Path, files: &[PathBuf], config: &str) -> Result<Linted> {
@@ -334,7 +387,7 @@ pub(crate) fn lint_with(root: &Path, files: &[PathBuf], config: &str) -> Result<
     if let Some(reason) = project.root_configuration().broken_rules().first() {
         return Err(anyhow!("{reason}"));
     }
-    lint_project(root, &project, files)
+    lint_project(root, &project, files, &Layouts::default())
 }
 
 fn broken_rules(root: &Path, project: &Project) -> Vec<FileFailure> {
@@ -349,9 +402,16 @@ fn broken_rules(root: &Path, project: &Project) -> Vec<FileFailure> {
         .collect()
 }
 
-fn lint_project(root: &Path, project: &Project, files: &[PathBuf]) -> Result<Linted> {
+fn lint_project(
+    root: &Path,
+    project: &Project,
+    files: &[PathBuf],
+    layouts: &Layouts<'_>,
+) -> Result<Linted> {
     let results = for_each(root, project, files, |file, relative, text, folder| {
-        let violations = match lint::check(file, text, &folder.configuration) {
+        let layout = || layouts.at(file);
+        let formatter = Formatter::new(&layout);
+        let violations = match lint::check(file, text, &folder.configuration, &formatter) {
             Ok(checked) => {
                 if !checked.rules_left_out.is_empty() {
                     note(format!(
@@ -478,13 +538,15 @@ mod tests {
         let edited = "let a = 1  \n// my edit\n";
         std::fs::write(&file, edited).unwrap();
         let config = Configuration::default();
-        let made = corrected(&file, "a.swift", "let a = 1  \n", &config).unwrap();
+        let layout = Arc::<FormatConfiguration>::default;
+        let formatter = Formatter::new(&layout);
+        let made = corrected((&file, "a.swift"), "let a = 1  \n", &config, &formatter).unwrap();
         let mut fixed = Fixed::default();
         fixed.save(made);
         assert_eq!((fixed.saves.len(), fixed.failures.len()), (0, 1));
         assert_eq!(std::fs::read_to_string(&file).unwrap(), edited);
         let mut fixed = Fixed::default();
-        fixed.save(corrected(&file, "a.swift", edited, &config).unwrap());
+        fixed.save(corrected((&file, "a.swift"), edited, &config, &formatter).unwrap());
         assert_eq!((fixed.saves.len(), fixed.failures.len()), (1, 0));
         let saved = "let a = 1\n// my edit\n";
         assert_eq!(std::fs::read_to_string(&file).unwrap(), saved);

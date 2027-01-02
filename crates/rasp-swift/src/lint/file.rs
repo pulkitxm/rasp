@@ -4,6 +4,7 @@ use std::slice::SliceIndex;
 
 use rustc_hash::FxHashMap;
 
+use super::written::{Formatter, Written};
 use crate::operators::fold_all;
 use crate::syntax::{
     SourceFileSyntax, Syntax, SyntaxKind, SyntaxNode, SyntaxNodeOfKind, TokenSyntax, Trivia,
@@ -49,12 +50,18 @@ pub struct File<'a> {
     pub lines: Vec<Line<'a>>,
     pub comments: Vec<Comment<'a>>,
     pub tokens: Vec<TokenSyntax<'a>>,
+    pub written: Written<'a>,
     nodes: FxHashMap<SyntaxKind, Vec<Syntax<'a>>>,
     folded: OnceCell<(Syntax<'a>, FxHashMap<SyntaxKind, Vec<Syntax<'a>>>)>,
 }
 
 impl<'a> File<'a> {
-    pub fn new(path: &'a Path, source: &'a str, root: SourceFileSyntax<'a>) -> Self {
+    pub fn new(
+        path: &'a Path,
+        source: &'a str,
+        root: SourceFileSyntax<'a>,
+        formatter: &'a Formatter<'a>,
+    ) -> Self {
         let mut nodes = FxHashMap::default();
         collect(*root, &mut nodes);
         let tokens: Vec<TokenSyntax<'a>> = nodes
@@ -70,6 +77,7 @@ impl<'a> File<'a> {
             lines: lines(source),
             comments: comments(&tokens),
             tokens,
+            written: Written::new(source, formatter),
             nodes,
             folded: OnceCell::new(),
         }
@@ -106,6 +114,12 @@ impl<'a> File<'a> {
         self.lines
             .get(self.line_number(position) - 1)
             .map_or(0, |line| line.start)
+    }
+
+    pub fn line_end(&self, position: usize) -> usize {
+        self.lines
+            .get(self.line_number(position) - 1)
+            .map_or(position, Line::end)
     }
 
     pub fn indentation(&self, position: usize) -> &'a str {

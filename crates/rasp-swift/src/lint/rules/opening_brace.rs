@@ -1,7 +1,8 @@
 use super::Rule;
+use crate::characters::character_count;
 use crate::lint::file::File;
 use crate::lint::options::Options;
-use crate::lint::report::Report;
+use crate::lint::report::{Layout, Report};
 use crate::lint::trivia::{has_block_comment, has_comment, length_through};
 use crate::syntax::{
     ActorDeclSyntax, ClassDeclSyntax, EnumDeclSyntax, ExtensionDeclSyntax, ForStmtSyntax,
@@ -118,10 +119,10 @@ fn check_brace(
     if file.line_number(start) != file.line_number(position) {
         report.at(position, REASON);
         if has_no_room(file, previous, brace) {
-            report.accept_from_formatter(position);
+            report.accept_from_formatter(position, Layout::Kept(start..position));
         }
-        if let Some(replacement) = joined(previous, brace) {
-            report.edit(position, start..position + 1, replacement);
+        if let Some((end, replacement)) = joined(previous, brace) {
+            report.edit(position, start..end, replacement);
         }
         return;
     }
@@ -133,9 +134,6 @@ fn check_brace(
         report.edit(position, start + kept..position, " ");
     }
 }
-
-const SHORTEST_FULL_LINE: usize = 78;
-const WIDEST_TAB: usize = 8;
 
 fn has_no_room(file: &File<'_>, previous: TokenSyntax<'_>, brace: TokenSyntax<'_>) -> bool {
     let end = previous.end_position_before_trailing_trivia();
@@ -151,19 +149,26 @@ fn has_no_room(file: &File<'_>, previous: TokenSyntax<'_>, brace: TokenSyntax<'_
                     .find_map(Syntax::first_token)
             })
             .is_some_and(|head| file.line_number(head.start_position()) != file.line_number(end));
-    let width = |letter| if letter == '\t' { WIDEST_TAB } else { 1 };
-    let before = file.part(file.line_start(end)..end);
-    starts_above || before.chars().map(width).sum::<usize>() >= SHORTEST_FULL_LINE
+    let settings = file.written.settings();
+    let width = |letter| match letter {
+        '\t' => settings.tab_width,
+        _ => 1,
+    };
+    let before = file.part(file.line_start(end)..end).chars().map(width);
+    let after = brace.start_position();
+    let after = file.part(after..file.line_end(after)).trim_end();
+    starts_above || before.chain([1]).sum::<usize>() + character_count(after) > settings.line_length
 }
 
-fn joined(previous: TokenSyntax<'_>, brace: TokenSyntax<'_>) -> Option<String> {
+fn joined(previous: TokenSyntax<'_>, brace: TokenSyntax<'_>) -> Option<(usize, String)> {
     if has_comment(brace.leading_trivia()) {
         return None;
     }
+    let end = brace.end_position_before_trailing_trivia();
     let trailing = trivia_text(previous.trailing_trivia());
     let comment = trailing.trim_matches([' ', '\t']);
     if comment.is_empty() {
-        return Some(" {".to_owned());
+        return Some((end, " {".to_owned()));
     }
     let is_line_comment = previous.trailing_trivia().iter().any(|piece| {
         matches!(
@@ -171,7 +176,10 @@ fn joined(previous: TokenSyntax<'_>, brace: TokenSyntax<'_>) -> Option<String> {
             TriviaPiece::LineComment(_) | TriviaPiece::DocLineComment(_)
         )
     });
-    (!is_line_comment || ends_line(brace)).then(|| format!(" {{ {comment}"))
+    if !is_line_comment || ends_line(brace) {
+        return Some((end, format!(" {{ {comment}")));
+    }
+    None
 }
 
 fn ends_line(brace: TokenSyntax<'_>) -> bool {

@@ -1894,6 +1894,9 @@ fn collect(
                 &lintable.without_shellcheck,
             )),
             Linter::SwiftFormat => swift_format::lint(root, &files, lintable.plans),
+            Linter::Swiftlint => {
+                swift::lint(root, &files, &swift::Layouts::of(lintable.plans.tree))
+            }
             Linter::Java => {
                 let groups = java_groups.get(share).map(Vec::as_slice);
                 java::lint(root, &files, &home.config.lint.java, groups)
@@ -2501,16 +2504,17 @@ fn run_linter(
             let wanted = terraform::wanted(config);
             terraform::lint(root, files, &config.lint.terraform, &wanted)
         }
-        Linter::Swiftlint => swift::lint(root, files),
         Linter::Ktlint => Ok(kotlin::lint(root, files)),
         Linter::Dart => dart::lint(root, files),
         Linter::Clippy => rust::lint(root, files, options.online),
         Linter::Buf => proto::lint(root, files, &config.lint.protobuf),
         Linter::Mago => php::lint(root, files),
         Linter::Rubocop => ruby::lint(root, files, config.ruby),
-        Linter::Lychee | Linter::Actionlint | Linter::Java | Linter::SwiftFormat => {
-            Ok(lint_cache::Linted::default())
-        }
+        Linter::Lychee
+        | Linter::Actionlint
+        | Linter::Java
+        | Linter::SwiftFormat
+        | Linter::Swiftlint => Ok(lint_cache::Linted::default()),
         Linter::ClangTidy => cfamily::lint(root, files, &config.lint.cpp, !options.fix),
         #[cfg(feature = "sql")]
         Linter::Sqruff => Ok(sql::lint(root, files)),
@@ -2544,6 +2548,12 @@ fn linter_tools(
             .collect(),
         _ => Vec::new(),
     }
+}
+
+#[derive(Default)]
+struct FixerSettings<'a> {
+    lenient_ruby: BTreeSet<PathBuf>,
+    swift: swift::Layouts<'a>,
 }
 
 type Fixer<'a> = &'a dyn Fn(&Path, &[PathBuf]) -> Fixed;
@@ -2647,24 +2657,26 @@ fn by_ruby_settings(
         })
 }
 
-fn ask_fixers(root: &Path, found: &mut [Found], of: Asked, lenient_ruby: &BTreeSet<PathBuf>) {
+fn ask_fixers(root: &Path, found: &mut [Found], of: Asked, of_fixers: &FixerSettings<'_>) {
     ask_fixer(root, found, "rubocop/", of, |root, files| {
         let mut made = BTreeSet::new();
-        for (files, settings) in by_ruby_settings(files, lenient_ruby) {
+        for (files, settings) in by_ruby_settings(files, &of_fixers.lenient_ruby) {
             made.extend(ruby::would_correct(root, &files, settings)?);
         }
         Ok(made)
     });
-    ask_fixer(root, found, "swiftlint/", of, swift::would_correct);
+    ask_fixer(root, found, "swiftlint/", of, |root, files| {
+        swift::would_correct(root, files, &of_fixers.swift)
+    });
     ask_fixer(root, found, "dart/", of, dart::would_correct);
 }
 
 fn without_diff(
     root: &Path,
     found: &mut [Found],
-    lenient_ruby: &BTreeSet<PathBuf>,
+    of_fixers: &FixerSettings<'_>,
 ) -> Vec<EngineFailure> {
-    ask_fixers(root, found, Asked::EveryFile, lenient_ruby);
+    ask_fixers(root, found, Asked::EveryFile, of_fixers);
     let mut left: BTreeMap<Linter, BTreeSet<String>> = BTreeMap::new();
     for item in found {
         let path = root.join(&item.path);
@@ -2700,11 +2712,11 @@ fn leave_out_excluded(root: &Path, files: &[PathBuf], found: &mut Vec<Found>) {
     });
 }
 
-fn keep_found(root: &Path, found: &mut [Found], fix: bool, lenient_ruby: &BTreeSet<PathBuf>) {
+fn keep_found(root: &Path, found: &mut [Found], fix: bool, of_fixers: &FixerSettings<'_>) {
     use crate::keep::{Change, of};
 
     if fix {
-        ask_fixers(root, found, Asked::KeptFiles, lenient_ruby);
+        ask_fixers(root, found, Asked::KeptFiles, of_fixers);
     }
     let could_change = |item: &Found| {
         !item.fixes.is_empty() || fix && item.has_fix && fixes_on_its_own(&root.join(&item.path))
@@ -2843,7 +2855,7 @@ fn run_fixers(
     root: &Path,
     shares: &Shares,
     online: bool,
-    lenient_ruby: &BTreeSet<PathBuf>,
+    of_fixers: &FixerSettings<'_>,
     unfixed: &mut Vec<EngineFailure>,
 ) -> (usize, usize, Vec<String>) {
     let fixers: &[(Linter, Fixer<'_>)] = &[
@@ -2852,7 +2864,9 @@ fn run_fixers(
         (Linter::Clippy, &|root, files| {
             rust::fix(root, files, online)
         }),
-        (Linter::Swiftlint, &swift::fix),
+        (Linter::Swiftlint, &|root, files| {
+            swift::fix(root, files, &of_fixers.swift)
+        }),
         (Linter::Ktlint, &kotlin::fix),
         (Linter::Dart, &|root, files| {
             let is_code = |file: &&PathBuf| file.extension().is_some_and(|ext| ext == "dart");
@@ -2862,7 +2876,7 @@ fn run_fixers(
         (Linter::Mago, &php::fix),
         (Linter::Rubocop, &|root, files| {
             let mut fixed = Fixed::default();
-            for (files, settings) in by_ruby_settings(files, lenient_ruby) {
+            for (files, settings) in by_ruby_settings(files, &of_fixers.lenient_ruby) {
                 fixed.absorb(ruby::fix(root, &files, settings));
             }
             fixed
@@ -3169,14 +3183,17 @@ pub(crate) fn lint(
         level.is_ok_and(|(_, level)| level != Severity::Off)
     };
     let (mut files_of_fixers, mut problems_of_fixers) = (0, 0);
-    let lenient_ruby = if fix || options.diff {
-        lenient_ruby(root, tree, files)?
-    } else {
-        BTreeSet::new()
+    let of_fixers = FixerSettings {
+        lenient_ruby: if fix || options.diff {
+            lenient_ruby(root, tree, files)?
+        } else {
+            BTreeSet::new()
+        },
+        swift: swift::Layouts::of(tree),
     };
     if fix {
         (files_of_fixers, problems_of_fixers, warnings) =
-            run_fixers(root, &wanted, options.online, &lenient_ruby, &mut unfixed);
+            run_fixers(root, &wanted, options.online, &of_fixers, &mut unfixed);
         add_written_fixes(files, &mut outcome);
         remove_unused_locals(root, &wanted, is_on, &mut outcome, &mut unfixed);
     }
@@ -3187,7 +3204,7 @@ pub(crate) fn lint(
     let before = digests(wanted.par_iter().flat_map(|(_, (_, files))| files));
     let mut collected = collect(root, &lintable, options, jobs);
     leave_out_excluded(root, files, &mut collected.found);
-    keep_found(root, &mut collected.found, fix, &lenient_ruby);
+    keep_found(root, &mut collected.found, fix, &of_fixers);
     if fix {
         keep_locals_of_a_rule_that_is_off(&mut collected.found, is_on);
         let written = write_fixes(root, &mut collected.found, &before, &mut unfixed);
@@ -3201,11 +3218,11 @@ pub(crate) fn lint(
             take_notes().for_each(drop);
             collected = collect(root, &lintable, options, jobs);
             leave_out_excluded(root, files, &mut collected.found);
-            keep_found(root, &mut collected.found, fix, &lenient_ruby);
+            keep_found(root, &mut collected.found, fix, &of_fixers);
         }
     }
     if options.diff {
-        let undiffed = without_diff(root, &mut collected.found, &lenient_ruby);
+        let undiffed = without_diff(root, &mut collected.found, &of_fixers);
         collected.failures.extend(undiffed);
     }
     collected.compare(&plans, files, options)?;
@@ -3816,7 +3833,7 @@ mod tests {
             dir.path(),
             &mut found,
             true,
-            &std::collections::BTreeSet::new(),
+            &super::FixerSettings::default(),
         );
         let said = found.each_ref().map(|item| item.message.as_str());
         let [generated, plain, foreign, unfixable] = said;

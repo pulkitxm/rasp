@@ -42,6 +42,7 @@ pub mod test_classes;
 mod testing;
 mod trivia;
 pub mod visible_names;
+pub mod written;
 
 use std::borrow::Cow;
 use std::path::Path;
@@ -61,8 +62,9 @@ use custom_rules::CUSTOM_RULES;
 use file::{File, Location};
 use fix_safety::Policy;
 use options::{Options, Reads, Severity};
-use report::{Edit, Report, Violation};
+use report::{Accepted, Edit, Layout, Report, Violation};
 use rules::{Rule, SUPERFLUOUS_DISABLE_COMMAND};
+use written::{Formatter, default_settings};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LintError {
@@ -129,12 +131,18 @@ pub fn lint(
     source: &str,
     config: &Configuration,
 ) -> Result<Vec<Violation>, LintError> {
-    check(path, source, config).map(|checked| checked.violations)
+    check(path, source, config, &Formatter::new(&default_settings))
+        .map(|checked| checked.violations)
 }
 
-pub fn check(path: &Path, source: &str, config: &Configuration) -> Result<Checked, LintError> {
+pub fn check(
+    path: &Path,
+    source: &str,
+    config: &Configuration,
+    formatter: &Formatter<'_>,
+) -> Result<Checked, LintError> {
     let source = with_line_feeds(source);
-    let error = match lint_text(path, &source, &source, config) {
+    let error = match lint_text(path, [&source, &source], config, formatter) {
         Err(LintError::InvalidSyntax(error)) => error,
         result => {
             return result.map(|violations| Checked {
@@ -146,7 +154,7 @@ pub fn check(path: &Path, source: &str, config: &Configuration) -> Result<Checke
     let Some(readable) = without_skipped_branches(&source) else {
         return Err(LintError::InvalidSyntax(error));
     };
-    match lint_text(path, &source, &readable.text, config) {
+    match lint_text(path, [&source, &readable.text], config, formatter) {
         Err(LintError::InvalidSyntax(_)) => Err(LintError::InvalidSyntax(error)),
         Err(unfinished) => Err(unfinished),
         Ok(mut violations) => {
@@ -168,12 +176,12 @@ pub fn check(path: &Path, source: &str, config: &Configuration) -> Result<Checke
 
 fn lint_text(
     path: &Path,
-    source: &str,
-    readable: &str,
+    [source, readable]: [&str; 2],
     config: &Configuration,
+    formatter: &Formatter<'_>,
 ) -> Result<Vec<Violation>, LintError> {
     let mut found = Vec::new();
-    with_readable_file(path, source, readable, |file| {
+    with_readable_file(path, [source, readable], formatter, |file| {
         let commands = Commands::new(file);
         let superfluous = config
             .enabled_rules()
@@ -181,17 +189,16 @@ fn lint_text(
             .map(|rule| config.options(rule).severity(Severity::Warning));
         let mut keep = |identifiers: &[&str],
                         violations: Vec<Violation>,
-                        accepted: &[Location],
+                        accepted: &Accepted,
                         superfluous: Option<Severity>| {
             if let Some(severity) = superfluous {
                 found.extend(commands.superfluous(identifiers, &violations, severity));
             }
-            let accepted: FxHashSet<Location> = accepted.iter().copied().collect();
             found.extend(
                 violations
                     .into_iter()
                     .filter(|violation| commands.is_enabled(identifiers, violation.location))
-                    .filter(|violation| !accepted.contains(&violation.location)),
+                    .filter(|violation| !is_written(file, accepted, violation.location)),
             );
         };
         for rule in config.enabled_rules() {
@@ -199,18 +206,23 @@ fn lint_text(
             report
                 .violations
                 .retain(|violation| can_be_reported(source, violation));
-            let accepted = config.accepted_from_formatter(rule, &report.written_by_formatter);
+            let accepted = config.accepted_from_formatter(rule, report.written_by_formatter);
             let superfluous = superfluous.filter(|_| !config.may_be_repaired_by_formatter(rule));
             keep(
                 &rule.identifiers(),
                 report.violations,
-                accepted,
+                &accepted,
                 superfluous,
             );
         }
         for (rule, mut violations) in custom_rules::check(file, config.enabled_custom_rules())? {
             violations.retain(|violation| can_be_reported(source, violation));
-            keep(&[&rule.id, CUSTOM_RULES], violations, &[], superfluous);
+            keep(
+                &[&rule.id, CUSTOM_RULES],
+                violations,
+                &Accepted::default(),
+                superfluous,
+            );
         }
         if let Some(severity) = superfluous {
             found.extend(commands.unknown_rules(&config.custom_rule_ids(), severity));
@@ -225,6 +237,14 @@ fn lint_text(
     Ok(found)
 }
 
+fn is_written(file: &File<'_>, accepted: &Accepted, location: Location) -> bool {
+    match accepted.get(&location) {
+        None => false,
+        Some(Layout::Always) => true,
+        Some(Layout::Kept(lines)) => file.written.keeps_lines(lines),
+    }
+}
+
 const MAXIMUM_PASSES: usize = 10;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -234,13 +254,15 @@ pub struct Corrected {
 }
 
 pub fn fix(path: &Path, source: &str, config: &Configuration) -> Result<String, SyntaxError> {
-    correct(path, source, config).map(|corrected| corrected.text)
+    correct(path, source, config, &Formatter::new(&default_settings))
+        .map(|corrected| corrected.text)
 }
 
 pub fn correct(
     path: &Path,
     source: &str,
     config: &Configuration,
+    formatter: &Formatter<'_>,
 ) -> Result<Corrected, SyntaxError> {
     let start = with_line_feeds(source);
     let mut rules: Vec<&Rule> = config.enabled_rules().collect();
@@ -248,7 +270,7 @@ pub fn correct(
     let mut made = Vec::new();
     let mut passes = 0;
     loop {
-        let changed = fix_once(path, &mut text, config, &rules)?;
+        let changed = fix_once((path, formatter), &mut text, config, &rules)?;
         passes += 1;
         if changed.is_empty() {
             break;
@@ -322,23 +344,22 @@ fn with_line_breaks_of(source: &str, fixed: &str) -> String {
 }
 
 fn fix_once(
-    path: &Path,
+    (path, formatter): (&Path, &Formatter<'_>),
     text: &mut String,
     config: &Configuration,
     rules: &[&Rule],
 ) -> Result<Vec<&'static str>, SyntaxError> {
     let mut changed = Vec::new();
     let mut rules = rules.iter();
-    while let Some((rule, fixed)) = with_file(path, text, |file| {
+    while let Some((rule, fixed)) = with_file(path, text, formatter, |file| {
         let commands = Commands::new(file);
         rules.find_map(|rule| {
             let report = run(rule, file, &config.options(rule));
-            let accepted = config.accepted_from_formatter(rule, &report.written_by_formatter);
-            let accepted: FxHashSet<Location> = accepted.iter().copied().collect();
+            let accepted = config.accepted_from_formatter(rule, report.written_by_formatter);
             let mut edits = report.edits;
             edits.retain(|edit| {
                 commands.is_enabled(&rule.identifiers(), edit.location)
-                    && !accepted.contains(&edit.location)
+                    && !is_written(file, &accepted, edit.location)
             });
             let fixed = with_valid_edits(file, text, fix_safety::policy(rule.id), edits);
             (fixed != *text).then_some((rule, fixed))
@@ -366,7 +387,8 @@ const SAMPLE: &str = "let sample = 1\n";
 
 fn reads_of(rule: &Rule, value: &Value) -> Reads {
     let (options, reads) = Options::recorded(value.clone());
-    _ = with_file(Path::new("sample.swift"), SAMPLE, |file| {
+    let formatter = Formatter::new(&default_settings);
+    _ = with_file(Path::new("sample.swift"), SAMPLE, &formatter, |file| {
         drop(run(rule, file, &options));
     });
     std::mem::take(&mut *reads.lock().unwrap_or_else(PoisonError::into_inner))
@@ -375,21 +397,22 @@ fn reads_of(rule: &Rule, value: &Value) -> Reads {
 fn with_file<T>(
     path: &Path,
     source: &str,
+    formatter: &Formatter<'_>,
     read: impl FnOnce(&File<'_>) -> T,
 ) -> Result<T, SyntaxError> {
-    with_readable_file(path, source, source, read)
+    with_readable_file(path, [source, source], formatter, read)
 }
 
 fn with_readable_file<T>(
     path: &Path,
-    source: &str,
-    readable: &str,
+    [source, readable]: [&str; 2],
+    formatter: &Formatter<'_>,
     read: impl FnOnce(&File<'_>) -> T,
 ) -> Result<T, SyntaxError> {
     let arena = Arena::new();
     let root = parse_source_file_despite_warnings(&arena, readable, LanguageMode::Swift5)
         .map_err(|error| error.at(source))?;
-    let result = read(&File::new(path, source, root));
+    let result = read(&File::new(path, source, root, formatter));
     if arena.has_broken_tree() {
         let error = ParseError {
             offset: 0,
@@ -443,7 +466,7 @@ fn with_valid_edits(file: &File<'_>, source: &str, policy: Policy, edits: Vec<Ed
     }
     let valid_text = |edits: &[Edit]| {
         let text = with_edits(source, edits)?;
-        let is_valid = with_file(file.path, &text, |after| {
+        let is_valid = with_file(file.path, &text, file.written.formatter(), |after| {
             policy.keeps_meaning(file.root.raw(), after.root.raw(), edits)
         });
         is_valid.unwrap_or(false).then_some(text)
@@ -593,7 +616,8 @@ pub mod tests {
         ];
         let source = "let a = 1\nlet c = 1\n";
         let policy = fix_safety::policy("legacy_constructor");
-        let fixed = with_file(Path::new("a.swift"), source, |file| {
+        let formatter = Formatter::new(&default_settings);
+        let fixed = with_file(Path::new("a.swift"), source, &formatter, |file| {
             with_valid_edits(file, source, policy, edits)
         });
         assert_eq!(fixed, Ok("let b = 1\nlet d = 1\n".to_owned()));
