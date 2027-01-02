@@ -155,6 +155,20 @@ impl<T: Read + Write> ReadWrite for T {}
 const PATIENCE: Duration = Duration::from_secs(8);
 const QUICK: &str = "host_request_interval = \"0\"\nretry_wait_time = 0\n";
 
+static TOLD: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn net() -> Net {
+    Net {
+        roots: ureq::tls::RootCerts::Specific(Arc::new(Vec::new())),
+        resolver: Arc::new(DefaultResolver::default()),
+        agent: "rasp/1".to_owned(),
+        token: None,
+        api: String::new(),
+        patience: PATIENCE,
+        told: |text| TOLD.lock().unwrap().push(text),
+    }
+}
+
 fn outcomes_in(folder: &Path, settings: &str, links: &[String]) -> Vec<String> {
     let named = if settings.contains("[hosts") {
         String::new()
@@ -184,12 +198,8 @@ fn outcomes_by(
     std::fs::write(&file, text.concat()).unwrap();
     let settings = Settings::read(folder).unwrap();
     let net = Net {
-        roots: ureq::tls::RootCerts::Specific(Arc::new(Vec::new())),
         resolver: Arc::clone(resolver),
-        agent: "rasp/1".to_owned(),
-        token: None,
-        api: String::new(),
-        patience: PATIENCE,
+        ..net()
     };
     let pages = check(folder, &[file], &settings, Some(net)).unwrap();
     let links = pages.into_iter().flat_map(|page| page.links);
@@ -746,4 +756,24 @@ fn a_kept_answer_says_nothing_about_an_anchor() {
         ["fine", "Cannot find fragment", "fine"]
     );
     assert_eq!(server.asked().len(), before + 1);
+}
+
+#[test]
+fn the_links_are_told_when_their_answers_cannot_be_kept() {
+    let server = Server::with(|asked, _| {
+        let status = if asked.path == "/a" {
+            "200 OK"
+        } else {
+            "404 Not Found"
+        };
+        page(status, "", "")
+    });
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(folder.path().join(".lycheecache/a")).unwrap();
+    assert_eq!(
+        outcomes_in(folder.path(), "", &[server.at("/a"), server.at("/b")]),
+        ["fine", "Rejected status code: 404 Not Found"]
+    );
+    let told = TOLD.lock().unwrap();
+    assert!(told.iter().any(|one| one.contains(".lycheecache")));
 }

@@ -202,6 +202,7 @@ fn net(wants: bool) -> Option<Net> {
         token,
         api,
         patience: PATIENCE,
+        told: note,
     })
 }
 
