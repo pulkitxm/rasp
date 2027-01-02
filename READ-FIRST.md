@@ -40,3 +40,5 @@ Added at 16:45, an independent reader read your state 93b3b12e8: the scripts of 
 
 Added at 16:55: the tester found the cause of the square time (points 10 and 20) and has a repair, proven just now: resolve only the aliases that are used, and each target once (follow_aliases and use_alias in src/workspaces/far/mod.rs, Beyond::of in src/pipeline/mod.rs). It comes as a patch in the folder patches/ of wip-stranger-tries-0-1-11. Do not write it a second time: fetch that branch, read the patch, take it with a test.
 - The list is closed from 17:00 on. Push what you have at 17:10 in any case, also when a helper is not finished.
+
+Added at 17:01: the full run on 09070229a failed the job "No command gets slower": run warm +3.2 % instructions (limit 3 %, 34,128,853 to 35,210,311), plan +2.9 %. The limit stays. The cause is the reading of the far folders in a project that has none: ask first whether a manifest can lead out at all (one search for `..`, `file:`, `path` in the bytes that are read anyway) and do nothing else when not. Measure with scripts/bench.py count, run warm and plan, and write both numbers into the report; aim below 2 %.
