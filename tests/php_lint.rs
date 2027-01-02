@@ -542,3 +542,11 @@ fn the_level_that_fails_a_run_of_mago_fails_one_of_rasp() {
         );
     }
 }
+
+#[test]
+fn a_very_small_number_does_not_stop_the_linter() {
+    let source = "<?php\n\ndeclare(strict_types=1);\n\n$small = 2 ** -24;\neval('a();');\n";
+    let (_dir, root) = project(&[("a.php", source)]);
+    let found = found(&root);
+    assert!(found.iter().any(|one| one.contains("no-eval")), "{found:?}");
+}
