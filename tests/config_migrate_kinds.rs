@@ -219,3 +219,29 @@ fn settings_of_knip_that_rasp_cannot_take_are_named() {
         assert!(out.contains(said), "{said} is missing:\n{out}");
     }
 }
+
+#[test]
+fn a_second_run_gives_the_width_of_flake8_to_ruff_format_no_more() {
+    let repo = Repo::new(&[
+        (
+            "pyproject.toml",
+            "[tool.black]\ntarget-version = [\"py311\"]\n",
+        ),
+        (
+            ".flake8",
+            "[flake8]\nmax-line-length = 160\nselect = E,ABC\n",
+        ),
+    ]);
+    let out = repo.migrate();
+    assert!(
+        out.contains("kept .flake8: 1 setting not imported"),
+        "{out}"
+    );
+    let first = repo.read("pyproject.toml");
+    let ruff = first.parse::<toml::Table>().unwrap()["tool"]["ruff"].clone();
+    assert_eq!(ruff["line-length"].as_integer(), Some(88), "{first}");
+    let width = &ruff["lint"]["pycodestyle"]["max-line-length"];
+    assert_eq!(width.as_integer(), Some(160), "{first}");
+    drop(repo.migrate());
+    assert_eq!(repo.read("pyproject.toml"), first);
+}
