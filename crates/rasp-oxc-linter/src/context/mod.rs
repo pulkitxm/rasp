@@ -10,6 +10,7 @@ use oxc_cfg::ControlFlowGraph;
 use oxc_diagnostics::{OxcDiagnostic, Severity};
 use oxc_semantic::{IsGlobalReference, Semantic};
 use oxc_span::Span;
+use rasp_biome_rules::NotParsed;
 
 #[cfg(debug_assertions)]
 use crate::rule::RuleFixMeta;
@@ -162,6 +163,10 @@ impl<'a> LintContext<'a> {
     #[inline]
     pub fn file_path(&self) -> &Path {
         &self.parent.file_path
+    }
+
+    pub fn not_for_biome(&self, find: impl FnOnce() -> Option<NotParsed>) -> Option<&NotParsed> {
+        self.parent.current_sub_host().not_for_biome.get_or_init(find).as_ref()
     }
 
     pub fn start_of_script(&self) -> usize {
