@@ -360,6 +360,7 @@ fn commands_in_the_ci_skill_import_and_run_the_ci() {
     let steps = [
         step("rasp ci import", 0, "nothing changed"),
         step("rasp ci", 0, "pipeline ci: 2 passed"),
+        step("rasp run ci --quiet", 0, "pipeline ci: 2 passed"),
         step("rasp ci --job test", 0, "task test: 1 passed"),
         step("rasp ci --force", 0, "2 passed (0 cached)"),
         step("rasp ci --job missing", 2, "missing"),
