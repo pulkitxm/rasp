@@ -132,7 +132,11 @@ impl Worker {
 
     pub(crate) fn ask(&mut self, request: &Value, limit: Duration) -> Result<Value> {
         if self.is_cold {
-            drop(self.exchange(&serde_json::json!({ "warmUp": true }), WARM_UP)?);
+            drop(self.exchange(
+                &serde_json::json!({ "warmUp": true }),
+                WARM_UP,
+                Duration::ZERO,
+            )?);
             self.is_cold = false;
         }
         let more = if self.says_why {
@@ -141,13 +145,13 @@ impl Worker {
             Duration::ZERO
         };
         self.results += 1;
-        self.exchange(request, limit.saturating_add(more))
+        self.exchange(request, limit, more)
     }
 
-    fn exchange(&mut self, request: &Value, limit: Duration) -> Result<Value> {
+    fn exchange(&mut self, request: &Value, limit: Duration, more: Duration) -> Result<Value> {
         let sent = self.process.ask(format!("{request}\n").as_bytes());
         let reply = match sent {
-            Ok(()) => self.replies.recv_timeout(limit),
+            Ok(()) => self.replies.recv_timeout(limit.saturating_add(more)),
             Err(_) => Err(RecvTimeoutError::Disconnected),
         };
         let line = match reply {
