@@ -1170,6 +1170,21 @@ fn a_package_that_is_gone_affects_the_packages_that_need_it() {
 }
 
 #[test]
+fn a_package_with_a_new_name_affects_the_packages_that_need_the_old_one() {
+    let dir = shop("");
+    git(dir.path(), &["add", "-A"]);
+    git(dir.path(), &["commit", "-qm", "start"]);
+    let (path, old) = UI;
+    write(dir.path(), path, &old.replace("\"ui\"", "\"kit\""));
+    assert_eq!(affected(dir.path()), ["kit", "web"]);
+    write(dir.path(), path, old);
+    assert_eq!(affected(dir.path()), NONE);
+    let (path, old) = DOCS;
+    write(dir.path(), path, &old.replace("docs", "pages"));
+    assert_eq!(affected(dir.path()), ["pages"]);
+}
+
+#[test]
 fn a_package_that_is_gone_is_not_mistaken_for_one_of_another_language() {
     let dir = project(&[
         (

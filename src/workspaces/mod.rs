@@ -398,12 +398,18 @@ fn reads(kind: Kind, manifest: &Path) -> bool {
     })
 }
 
+fn is_a_manifest(file: &Path) -> bool {
+    file.file_name()
+        .is_some_and(|name| MANIFESTS.iter().any(|manifest| name == *manifest))
+}
+
 fn users_of_a_gone_package(
     workspace: &Workspace,
     top: &Path,
     base: &str,
     manifest: &Path,
 ) -> BTreeSet<usize> {
+    let now = rasp_write::own_text(manifest).and_then(|text| detect::name_in(manifest, &text));
     let before = manifest
         .strip_prefix(top)
         .ok()
@@ -412,7 +418,7 @@ fn users_of_a_gone_package(
             git::look(top, &["show", &format!("{base}:{name}")]).ok()
         })
         .and_then(|found| detect::name_in(manifest, &String::from_utf8_lossy(&found.stdout)))
-        .filter(|name| !name.is_empty());
+        .filter(|name| !name.is_empty() && now.as_ref() != Some(name));
     let Some(gone) = before else {
         return BTreeSet::new();
     };
@@ -457,10 +463,7 @@ pub(crate) fn affected(workspace: &Workspace, base: &str) -> Result<Affected> {
         let relative = seen_from(&root, file);
         let owner = workspace.owner_of(&relative);
         let mut used_by = far.as_ref().map_or_default(|far| far.of_file(file, owner));
-        let is_manifest = file
-            .file_name()
-            .is_some_and(|name| MANIFESTS.iter().any(|manifest| name == *manifest));
-        if is_manifest && !rasp_write::is_there(file) {
+        if is_a_manifest(file) && !rasp_write::is_there(file) {
             used_by.extend(users_of_a_gone_package(workspace, &top, base, file));
         }
         if relative.starts_with("../") && used_by.is_empty() && owner.is_none() {
@@ -476,6 +479,10 @@ pub(crate) fn affected(workspace: &Workspace, base: &str) -> Result<Affected> {
     let packages = if all {
         (0..workspace.packages.len()).collect()
     } else {
+        let manifests = files.iter().filter(|file| is_a_manifest(file));
+        let still_there = manifests.filter(|file| rasp_write::is_there(file));
+        let users_of = |file: &PathBuf| users_of_a_gone_package(workspace, &top, base, file);
+        users.extend(still_there.flat_map(users_of));
         users.extend(&direct);
         workspace.with_dependents(&users)
     };
