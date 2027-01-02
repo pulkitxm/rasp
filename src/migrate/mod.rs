@@ -401,6 +401,12 @@ fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     if remove_sources {
         for source in &sources {
             match &source.removal {
+                Some(Removal::File(path))
+                    if source.complete()
+                        && let Some(below) = eslint::extended_below(&files, path) =>
+                {
+                    kept.push(format!("kept {}: {below} extends it", source.name));
+                }
                 Some(removal) if source.complete() => {
                     removed.extend(remove_source(&mut files, removal)?);
                 }
