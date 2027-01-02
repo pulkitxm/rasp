@@ -3666,3 +3666,19 @@ fn a_toolchain_set_with_rustup_is_used_by_the_job() {
         );
     }
 }
+
+#[test]
+fn a_look_at_the_toolchain_changes_nothing() {
+    let (_, said) = in_the_pipeline(
+        "      - run: |\n          rustup -V\n          rustup toolchain list\n          cargo test\n",
+    );
+    assert!(!said.contains("left out"), "{said}");
+    takes_over(
+        &[],
+        &[
+            "rustup -V\nrustup toolchain list\nrustup default\nrustup show\ncargo test",
+            "rustup component list --installed\ncargo test",
+        ],
+        &["rustup default $(cat version) && cargo test"],
+    );
+}
