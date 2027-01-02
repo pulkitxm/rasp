@@ -40,6 +40,8 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --locked --exclude 'rasp-oxc-*' --exclude rasp-oxlint -- -D warnings
+      - name: Lint the build without the optional languages
+        run: cargo clippy --all-targets --locked --no-default-features -- -D warnings
       - run: cargo clippy --locked -p 'rasp-oxc-*' -p rasp-oxlint -- -D warnings
       - name: Lint the code for Windows and macOS
         run: python3 scripts/clippy-elsewhere.py
