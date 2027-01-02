@@ -164,6 +164,16 @@ impl Files {
 
     fn save(&self) -> Result<()> {
         let found = |path: &Path| self.found.borrow().get(path).cloned().flatten();
+        let originals = self.originals()?;
+        self.write_changed().or_else(|error| {
+            originals
+                .restore()
+                .with_context(|| format!("{error:#}, and what was written before stays"))?;
+            Err(error)
+        })
+    }
+
+    fn write_changed(&self) -> Result<()> {
         for (path, text) in &self.changed {
             if let Some(text) = text {
                 crate::write::amend(path, found(path).as_deref(), text)

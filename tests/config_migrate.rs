@@ -587,6 +587,40 @@ fn a_section_behind_the_moved_one_stays_when_its_header_has_a_remark() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn a_migration_that_cannot_remove_a_config_changes_nothing() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let actions = "self-hosted-runner:\n  labels: [big]\n";
+    let repo = Repo::new(&[
+        ("rasp.toml", "preset = \"strict\"\n"),
+        (".github/actionlint.yaml", actions),
+        (
+            ".github/workflows/ci.yml",
+            "on: push\njobs:\n  a:\n    runs-on: big\n    steps:\n      - run: echo hi\n",
+        ),
+    ]);
+    let folder = repo.root.join(".github");
+    let allow = |mode| {
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    allow(0o555);
+    let is_root = std::fs::write(folder.join("new"), "").is_ok();
+    let (code, out) = repo.rasp_with(&["config", "migrate", "--remove-sources"], None);
+    allow(0o755);
+    if is_root {
+        return;
+    }
+    assert_eq!(code, 2, "{out}");
+    assert!(
+        out.contains("cannot remove .github/actionlint.yaml"),
+        "{out}"
+    );
+    assert_eq!(repo.read("rasp.toml"), "preset = \"strict\"\n");
+    assert_eq!(repo.read(".github/actionlint.yaml"), actions);
+}
+
 #[test]
 fn configs_below_the_top_folder_are_named() {
     let repo = Repo::new(&[
