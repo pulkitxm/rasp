@@ -135,6 +135,11 @@ fn uses_commonjs(root: &AnyJsRoot) -> bool {
         })
 }
 
+pub(crate) fn is_a_script_by_its_package(path: &Utf8Path) -> bool {
+    path.extension() == Some("js")
+        && manifest_of(path).is_some_and(|manifest| type_of(&manifest) == Some("commonjs"))
+}
+
 fn is_a_module_by_its_package(path: &Utf8Path) -> Option<bool> {
     Some(type_of(&manifest_of(path)?) == Some("module"))
 }

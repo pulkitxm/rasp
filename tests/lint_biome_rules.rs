@@ -536,6 +536,26 @@ fn use_strict_is_not_added_to_a_file_that_then_no_longer_parses() {
 }
 
 #[test]
+fn a_file_of_a_commonjs_package_must_use_strict_too() {
+    for (package, file, found) in [
+        ("{ \"type\": \"commonjs\" }", "total = 1;\n", true),
+        ("{ \"type\": \"commonjs\" }", "with (shop) open();\n", true),
+        (
+            "{ \"type\": \"commonjs\" }",
+            "\"use strict\";\ntotal = 1;\n",
+            false,
+        ),
+        ("{ \"type\": \"module\" }", "total = 1;\n", false),
+        ("{ \"name\": \"shop\" }", "total = 1;\n", false),
+    ] {
+        let repo = Repo::new("useStrictMode", "");
+        repo.write("package.json", &format!("{package}\n"));
+        repo.write("src/a.js", file);
+        assert_eq!(!repo.found().is_empty(), found, "{package} {file}");
+    }
+}
+
+#[test]
 fn a_function_that_is_used_as_a_class_stays_a_function() {
     is_no_finding(
         "useArrowFunction",
