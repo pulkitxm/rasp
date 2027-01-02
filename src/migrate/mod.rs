@@ -93,6 +93,7 @@ pub(crate) struct Skip {
 pub(crate) enum Removal {
     Files(Vec<PathBuf>),
     PackageKey(&'static str),
+    KeyAndFiles(&'static str, Vec<PathBuf>),
     Table(PathBuf, Vec<&'static str>),
     IniSection(PathBuf, String),
 }
@@ -327,6 +328,12 @@ fn remove_source(files: &mut Files, removal: &Removal) -> Result<Option<String>>
                 files.remove(path.clone());
             }
             Ok(Some(format!("removed {}", names.join(" and "))))
+        }
+        Removal::KeyAndFiles(key, paths) => {
+            let of_the_key = remove_source(files, &Removal::PackageKey(key))?;
+            let of_the_files = remove_source(files, &Removal::Files(paths.clone()))?;
+            let removed = of_the_key.into_iter().chain(of_the_files);
+            Ok(Some(removed.collect::<Vec<_>>().join("\n")))
         }
         Removal::PackageKey(key) => {
             let path = files.path("package.json");

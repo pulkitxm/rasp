@@ -969,3 +969,22 @@ fn sorted_imports_that_biome_had_off_stay_off() {
         assert_eq!(table.contains("organize-imports"), is_on, "{out}\n{table}");
     }
 }
+
+#[test]
+fn prettier_settings_in_package_json_move_with_the_ignore_file() {
+    let repo = Repo::new(&[
+        (
+            "package.json",
+            "{\n  \"name\": \"shop\",\n  \"prettier\": { \"semi\": false }\n}\n",
+        ),
+        (".prettierignore", "made\n"),
+        ("a.js", "const a = 1;\n"),
+        ("made/a.js", "const  a = 1;\n"),
+    ]);
+    let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+    assert!(!repo.exists(".prettierignore"), "{out}");
+    assert!(!repo.read("package.json").contains("prettier"), "{out}");
+    drop(repo.rasp(&["fmt"]));
+    assert_eq!(repo.read("a.js"), "const a = 1\n", "{out}");
+    assert_eq!(repo.read("made/a.js"), "const  a = 1;\n", "{out}");
+}
