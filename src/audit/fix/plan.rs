@@ -16,6 +16,7 @@ use super::sources::{
 use super::tags::{self, Dialect, Tag, Value};
 use super::words::{in_head, says_caption};
 use crate::audit::discover::relative;
+use crate::audit::markup;
 use crate::audit::store::digest;
 use crate::hooks::git;
 
@@ -199,7 +200,7 @@ fn has_equivalent(file: &SourceFile, text: &str) -> bool {
         })
 }
 
-fn made_by_generator(page: &Page) -> bool {
+pub(super) fn made_by_generator(source: &str) -> bool {
     const GENERATORS: [&str; 37] = [
         "antora",
         "asciidoctor",
@@ -239,12 +240,13 @@ fn made_by_generator(page: &Page) -> bool {
         "vuepress",
         "zola",
     ];
-    page.named("meta")
+    markup::tags(source, &|name| name == "meta")
+        .iter()
         .filter(|meta| {
-            meta.attr("name")
+            meta.get("name")
                 .is_some_and(|name| name.eq_ignore_ascii_case("generator"))
         })
-        .filter_map(|meta| meta.attr("content"))
+        .filter_map(|meta| meta.get("content"))
         .map(str::to_ascii_lowercase)
         .any(|maker| {
             GENERATORS.iter().any(|known| {
@@ -256,7 +258,7 @@ fn made_by_generator(page: &Page) -> bool {
                 })
             })
         })
-        || signed_by_generator(&page.source)
+        || signed_by_generator(source)
 }
 
 fn signed_by_generator(source: &str) -> bool {
@@ -663,7 +665,7 @@ impl<'a> Planner<'a> {
             return Err(Blocked::new("the file is not valid UTF-8", vec![place]));
         }
         if entry.recall("generated", || {
-            generated(source) || made_by_generator(&entry.page)
+            generated(source) || made_by_generator(source)
         }) {
             return Err(Blocked::new("the file says it is generated", vec![place]));
         }

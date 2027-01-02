@@ -334,6 +334,27 @@ fn an_image_in_a_part_of_a_page_gets_its_size_only_with_unsafe() {
 }
 
 #[test]
+fn a_font_in_a_page_that_a_generator_wrote_stays() {
+    let font =
+        "<style>@font-face{font-family:Text;src:url(text.woff2)}body{font-family:Text}</style>";
+    for (head, is_fixed) in [
+        ("<meta name=\"generator\" content=\"Hugo 0.140.0\">", false),
+        ("<meta name=\"author\" content=\"Hugo\">", true),
+    ] {
+        let page = whole(&format!("{head}{font}"), "<p>x</p>");
+        let dir = project(&[("site/index.html", &page)]);
+        track(dir.path());
+        let output = rasp(dir.path(), &["site", "--static-only", "--fix"], &[]);
+        assert_eq!(
+            read(dir.path(), "site/index.html") != page,
+            is_fixed,
+            "{head}: {}",
+            said(&output)
+        );
+    }
+}
+
+#[test]
 fn unsafe_fixes_wait_for_unsafe() {
     let page = "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, user-scalable=no\">\n<title>x</title>\n<link rel=\"stylesheet\" href=\"a.css\">\n<script src=\"a.js\"></script>\n</head>\n<body><p>x</p></body>\n</html>\n";
     let css = "@font-face {\n  font-family: Text;\n  src: url(text.woff2);\n}\n";

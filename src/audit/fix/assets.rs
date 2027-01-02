@@ -7,7 +7,7 @@ use scraper::Selector;
 use super::edit::{Edit, newline};
 use super::origin::Nature;
 use super::page::{asks_for_swap, google_styles};
-use super::plan::{Cure, Fix, Kept, Plan, Planned};
+use super::plan::{Cure, Fix, Kept, Plan, Planned, made_by_generator};
 use super::remedies::Kind;
 use super::remedies::PINNED;
 use super::site::Site;
@@ -604,7 +604,9 @@ impl Assets<'_> {
             .filter(|path| !matches!(self.nature(path), Some(Nature::Built | Nature::Untracked)))
             .filter_map(|path| {
                 let text = read(&path)?;
-                (loads_fonts(&text) && !generated(&text)).then(|| {
+                let is_made = generated(&text)
+                    || markup_of(&path) == Some(Dialect::Html) && made_by_generator(&text);
+                (loads_fonts(&text) && !is_made).then(|| {
                     let found = faces(&only_styles(&path, &text));
                     (path, text, found)
                 })
@@ -643,6 +645,10 @@ impl Assets<'_> {
                                 home.maker_of(&path)
                                     .map(|maker| format!("its stylesheet stays as it is: {maker}"))
                             })
+                        })
+                        .or_else(|| {
+                            (markup_of(&path).is_some() && made_by_generator(&text))
+                                .then(|| "the file says it is generated".to_owned())
                         });
                     if let Some(reason) = reason {
                         for face in slow {
