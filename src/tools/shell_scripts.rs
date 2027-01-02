@@ -1,6 +1,5 @@
 use std::path::Path;
 
-use anyhow::Result;
 use rasp_ci::Severity;
 use rasp_ci::shell::{Dialect, Issue, Script};
 use rasp_shell_lint::{Finding, Level, Lines, Settings, SettingsFile};
@@ -57,25 +56,25 @@ impl Answer<Placed> {
 }
 
 impl Shellcheck<'_> {
-    pub(super) fn check_files(&self, files: &[Embedded<'_>]) -> Result<Answer> {
-        let Answer { issues, failed } = self.check_pieces(files)?;
+    pub(super) fn check_files(&self, files: &[Embedded<'_>]) -> Answer {
+        let Answer { issues, failed } = self.check_pieces(files);
         let plain = |script: Vec<Placed>| script.into_iter().map(|placed| placed.issue).collect();
-        Ok(Answer {
+        Answer {
             issues: issues
                 .into_iter()
                 .map(|file| file.into_iter().map(plain).collect())
                 .collect(),
             failed,
-        })
+        }
     }
 
-    pub(super) fn check_pieces(&self, files: &[Embedded<'_>]) -> Result<Answer<Placed>> {
+    pub(super) fn check_pieces(&self, files: &[Embedded<'_>]) -> Answer<Placed> {
         rasp_write::pause_at("checking scripts");
         let mut options = Settings::default();
         if self.follow_sources {
             options = match from_options() {
                 Ok((options, _)) => options,
-                Err(error) => return Ok(Answer::without(files, &error.to_string())),
+                Err(error) => return Answer::without(files, &error.to_string()),
             };
             options.external_sources = true;
         }
@@ -109,10 +108,10 @@ impl Shellcheck<'_> {
             })
             .collect();
         let (issues, failed): (Vec<_>, Vec<_>) = checked.into_iter().unzip();
-        Ok(Answer {
+        Answer {
             issues,
             failed: failed.into_iter().flatten().collect(),
-        })
+        }
     }
 }
 

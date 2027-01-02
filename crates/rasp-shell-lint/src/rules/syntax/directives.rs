@@ -1,4 +1,4 @@
-use rasp_shell::ast::{Command, Stmt};
+use rasp_shell::ast::Command;
 use rasp_shell::{Slip, Stop};
 
 use super::unreadable::{Unreadable, around};
@@ -73,7 +73,6 @@ enum Place {
 }
 
 fn place(script: &Script<'_>, directive: &Directive) -> Place {
-    let tree = &script.tree;
     if directive.wrong.is_some() {
         return Place::Fine;
     }
@@ -82,11 +81,7 @@ fn place(script: &Script<'_>, directive: &Directive) -> Place {
         let (from, to) = script.span(*id);
         from < start && start < to
     };
-    if tree
-        .ids()
-        .filter(holds)
-        .any(|id| matches!(tree.node(id), Some(Node::Array(_))))
-    {
+    if script.outline().arrays.iter().any(holds) {
         return Place::Fine;
     }
     let before = script.text.get(..start).unwrap_or_default();
@@ -105,14 +100,10 @@ fn place(script: &Script<'_>, directive: &Directive) -> Place {
     if directive.applies != Applies::Nowhere {
         return Place::Fine;
     }
-    let case = tree
-        .ids()
-        .filter(holds)
-        .filter(|id| matches!(tree.node(*id), Some(Node::Command(Command::Case(_)))))
-        .last();
+    let case = script.outline().cases.iter().rfind(|id| holds(id));
     let between = code.ends_with(";;") || code.ends_with(";&") || code.ends_with(" in");
     match case.filter(|_| between) {
-        Some(case) => Place::BeforePattern(case),
+        Some(case) => Place::BeforePattern(*case),
         None if next == script.text.len() => Place::AtEnd,
         None => Place::BeforeKeyword(next),
     }
@@ -122,18 +113,16 @@ fn behind(script: &Script<'_>, start: usize, line: &str) -> Place {
     if line.ends_with("&&") || line.ends_with('|') {
         return Place::BehindOperator;
     }
-    let ends_here = |stmt: &Stmt, id: Id| {
-        let end = script.span(id).1;
-        !stmt.semicolon.is_valid()
-            && script
-                .text
-                .get(end..start)
-                .is_some_and(|gap| gap.trim_matches([' ', '\t', '\\', '\n']).is_empty())
-    };
+    let before = script.text.get(..start).unwrap_or_default();
+    let code_end = before.trim_end_matches([' ', '\t', '\\', '\n']).len();
     let ended = script
-        .stmts()
-        .filter(|(id, stmt)| ends_here(stmt, *id))
-        .last();
+        .outline()
+        .ending(code_end, start)
+        .filter_map(|id| match script.tree.node(id) {
+            Some(Node::Stmt(stmt)) if !stmt.semicolon.is_valid() => Some((id, stmt)),
+            _ => None,
+        })
+        .max_by_key(|(id, _)| *id);
     match ended {
         Some((id, stmt)) => match &stmt.cmd {
             Some(Command::Call(call)) if call.args.is_empty() => Place::BehindHead,

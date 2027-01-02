@@ -497,3 +497,327 @@ commit = "92e580a90a5e806649f95b772650f03a598c9f35"
 name = "att/tegu"
 license = "Apache-2.0"
 commit = "b7e53b04897cf652dbe52c4156b0fe2becefa4f6"
+
+[[repo]]
+name = "dylanaraps/pure-bash-bible"
+commit = "8c19d0b482b04d8d50fb72b4c5148b41ce605c6d"
+
+[[repo]]
+name = "ko1nksm/getoptions"
+commit = "139d121807db67f632b412b2a00ece851df73203"
+
+[[repo]]
+name = "nodenv/nodenv"
+commit = "5565bec5a2d10403ff3ab32e6d4657b28f3a9c8c"
+
+[[repo]]
+name = "tfutils/tfenv"
+commit = "de6ce2e809c155cbc5e2cfeb3b1bef151244e045"
+
+[[repo]]
+name = "git/git"
+commit = "b8df996a24bc06948c56486b388fbc1434fcb18b"
+
+[[repo]]
+name = "zfsonlinux/zfs"
+commit = "767f518aa50b0499b0f0560cbbe03194620f8556"
+
+[[repo]]
+name = "systemd/systemd"
+commit = "d8a261f82ee80243b02e002be9dde549003f4742"
+
+[[repo]]
+name = "util-linux/util-linux"
+commit = "1bd40cb3c9d873903adf1181b6e40036e0f9eed4"
+
+[[repo]]
+name = "cloudflare/cfssl"
+commit = "e67926cc38c87f38a7c11a2d77d6d46b72163b3b"
+
+[[repo]]
+name = "docker/cli"
+commit = "0fd480722286da80ac4d4210f56102c5b9100efe"
+
+[[repo]]
+name = "opencontainers/runc"
+commit = "9432a4471459caf622d0f62847b70b211b8412a7"
+
+[[repo]]
+name = "helm/helm"
+commit = "fe6b27c47ee79de1d88b8a66f29a9e6b529eb14d"
+
+[[repo]]
+name = "hashicorp/vault"
+commit = "8daa387cc473dbca4749ec00602b6d16f98a5235"
+
+[[repo]]
+name = "hashicorp/consul"
+commit = "f0d9b47d7afd4352f4a891ced1c6625fabac3f18"
+
+[[repo]]
+name = "grafana/loki"
+commit = "49cc52b0b7befa0cfe660dafc47edb05f843e831"
+
+[[repo]]
+name = "prometheus/prometheus"
+commit = "62fc2b1837608d83053f563e3159e87fc01ddba9"
+
+[[repo]]
+name = "redis/redis"
+commit = "2c5cf6da318c4f6ba4d9ad4528ce8f401c336ec0"
+
+[[repo]]
+name = "valkey-io/valkey"
+commit = "cd9f4b3eaea82038df1914373461ef10e7d15afd"
+
+[[repo]]
+name = "nginx/nginx"
+commit = "bf52e2adfa3120b2fcc7dea2fdddd851103249f1"
+
+[[repo]]
+name = "curl/curl"
+commit = "8c890d8ae69948a732067058cf601e731b6d999b"
+
+[[repo]]
+name = "openssl/openssl"
+commit = "f70aa665263435770b0ca55afc6bd80f6d547372"
+
+[[repo]]
+name = "ffmpeg/ffmpeg"
+commit = "d4f93a3bbfccf010dab25cab587bdc090a57853d"
+
+[[repo]]
+name = "python/cpython"
+commit = "5fe9ba5e542e7c17cfa881d9c846b28ff89d5a8d"
+
+[[repo]]
+name = "ruby/ruby"
+commit = "9cfe93c6dedf19df9f2b9a197eaab5085ff54258"
+
+[[repo]]
+name = "php/php-src"
+commit = "a0c74955938bfd51a28f90be90ff893d898bdb10"
+
+[[repo]]
+name = "julialang/julia"
+commit = "3862a4d05bebc968b6cd8435c9dcb7094455103f"
+
+[[repo]]
+name = "termux/termux-packages"
+commit = "9b73336159d75e6ed735145d3d732969f2efbf5f"
+
+[[repo]]
+name = "termux/termux-app"
+commit = "e61a5bec9cb0a4b69476c35d08381a3ab94c6c4d"
+
+[[repo]]
+name = "RPi-Distro/pi-gen"
+commit = "ef670ac8d460d683c25cebdfededcdf782d7ae92"
+
+[[repo]]
+name = "armbian/build"
+commit = "3cdef9f1612469e198ba56f3229891ea9e83d121"
+
+[[repo]]
+name = "pi-hole/docker-pi-hole"
+commit = "3033bc0655ac3ca0534b5abb766a2f69e9a033ce"
+
+[[repo]]
+name = "hwdsl2/setup-ipsec-vpn"
+commit = "ab2c4290e41f03921595657157e03d29ffb70a65"
+
+[[repo]]
+name = "hwdsl2/docker-ipsec-vpn-server"
+commit = "32cf8f36df1636d63bc7389b2b2b8ea9be04d726"
+
+[[repo]]
+name = "wg-easy/wg-easy"
+commit = "4141629ffc99b9c6182e95b99fec7f9a0eba0ab4"
+
+[[repo]]
+name = "trimstray/htrace.sh"
+commit = "a5d0a3c24d99af7857c8c3342ebec031224ea302"
+
+[[repo]]
+name = "trimstray/otseca"
+commit = "5ec3a4a6709970cc11793c9a7a2857cde22b1817"
+
+[[repo]]
+name = "drwetter/testssl.sh"
+commit = "f14f6610b86fa76735ec935a9b9d165e1eec51ee"
+
+[[repo]]
+name = "CISOfy/lynis"
+commit = "a9527dc768f447bce71205fa3f2b0f78492844c0"
+
+[[repo]]
+name = "lfs-book/jhalfs"
+commit = "1b9ba6bec58e8b89469c343950fa4c745b172aed"
+
+[[repo]]
+name = "gentoo/portage"
+commit = "115f81a1c0ca613668ee856388474ee68aad1ff0"
+
+[[repo]]
+name = "OpenRC/openrc"
+commit = "b364c1177c1be019b96d2c667523adf015f1e294"
+
+[[repo]]
+name = "archlinux/mkinitcpio"
+commit = "44228424d7a0f4d427c7cf487f2cd32a88890359"
+
+[[repo]]
+name = "Debian/debhelper"
+commit = "5d1bb29841043d8e47ebbdd043e6cd086cad508e"
+
+[[repo]]
+name = "dracutdevs/dracut"
+commit = "5d2bda46f4e75e85445ee4d3bd3f68bf966287b9"
+
+[[repo]]
+name = "dracut-ng/dracut-ng"
+commit = "b90d7a58816dc6859bb3231fdca659c7ca9d0942"
+
+[[repo]]
+name = "coreos/fedora-coreos-config"
+commit = "4a253af6094b9802aceff87a57d139748bacab91"
+
+[[repo]]
+name = "flatcar/init"
+commit = "2097ffe088eafed281484abdcc88b24f4c31acf5"
+
+[[repo]]
+name = "bottlerocket-os/bottlerocket"
+commit = "2b5a6e84dfb7945fefae8376492a23f67f0d44b3"
+
+[[repo]]
+name = "linuxkit/linuxkit"
+commit = "32eaefd98d076c7a4a51f782f9cc0b1b70aaec8c"
+
+[[repo]]
+name = "LibreELEC/LibreELEC.tv"
+commit = "266aa9039c84ca0b864f47ff18b3ec56b046d5de"
+
+[[repo]]
+name = "RetroPie/RetroPie-Setup"
+commit = "506a49909ffcf5b10219b6abfd7f279740035785"
+
+[[repo]]
+name = "batocera-linux/batocera.linux"
+commit = "7099f004a9f44dcbb9005645fb22288c2551901e"
+
+[[repo]]
+name = "ansible/ansible"
+commit = "89219f0982e82dfcdc2b47c58cd5d3f49ac37c44"
+
+[[repo]]
+name = "vagrant-libvirt/vagrant-libvirt"
+commit = "f6aa5e580fd213f425839e3addd03ec0623eccf7"
+
+[[repo]]
+name = "fish-shell/fish-shell"
+commit = "f3a384229114c3802675fef4cdfe99013ddece04"
+
+[[repo]]
+name = "scop/bash-completion"
+commit = "01fcbb1c980f5066379aeab5deea5254eb29ecb0"
+
+[[repo]]
+name = "bobthecow/git-flow-completion"
+commit = "cba3ad7b5b51af7de26bb82cb6a1011b86084cad"
+
+[[repo]]
+name = "nvie/gitflow"
+commit = "d2eee63886e23c27a0c0418603c8264276a86340"
+
+[[repo]]
+name = "petervanderdoes/gitflow-avh"
+commit = "40fc2df960d034cb57dd277af7501be6884f767e"
+
+[[repo]]
+name = "jenv/jenv"
+commit = "a771525269be4637e5b29d6adbba28be93953c02"
+
+[[repo]]
+name = "tmux-plugins/tpm"
+commit = "e261deb1b47614eed3400089ce7197dc68acc4eb"
+
+[[repo]]
+name = "tmux-plugins/tmux-resurrect"
+commit = "cff343cf9e81983d3da0c8562b01616f12e8d548"
+
+[[repo]]
+name = "tmux-plugins/tmux-continuum"
+commit = "0698e8f4b17d6454c71bf5212895ec055c578da0"
+
+[[repo]]
+name = "gpakosz/.tmux"
+commit = "58a3dcc0d718ec0fa1c0d5a2fddd640a1ad7a5b7"
+
+[[repo]]
+name = "erikw/tmux-powerline"
+commit = "84c3d7421586636f2312f56bbc01b5a7d706de1a"
+
+[[repo]]
+name = "ohmybash/oh-my-bash"
+commit = "94c2977eda06f230aafa9628fcd869123f01896b"
+
+[[repo]]
+name = "ThePrimeagen/.dotfiles"
+commit = "602019e902634188ab06ea31251c01c1a43d1621"
+
+[[repo]]
+name = "icy/bash-coding-style"
+commit = "f75faecd715e2c9e62cac6a7b636d599a3eb316c"
+
+[[repo]]
+name = "bashly-framework/bashly"
+commit = "d630126daad4b8f88e3dd9a338cd76aff08fb9c6"
+
+[[repo]]
+name = "matejak/argbash"
+commit = "eeb6aff74486b84bb05fe1c15f3d3d815122fa6e"
+
+[[repo]]
+name = "teddysun/across"
+commit = "fdb40962837b2e24bc94b87c2b1786ad2308489a"
+
+[[repo]]
+name = "233boy/v2ray"
+commit = "707ecf7601ff49f91c2d12dd22b98e8f89588d1c"
+
+[[repo]]
+name = "233boy/sing-box"
+commit = "6082f1bf70ed4550a5fbd5c9fe147ba5228189d5"
+
+[[repo]]
+name = "P3TERX/aria2.sh"
+commit = "a5a228ffec2a7c62eca3b0ba2250b9c2bbc5b4fd"
+
+[[repo]]
+name = "ViRb3/wgcf"
+commit = "de6bba7147dc965a1b8e4de113a709750697ccea"
+
+[[repo]]
+name = "k3d-io/k3d"
+commit = "b4a21b12561a79cf7bb2549611ee2b2fea235786"
+
+[[repo]]
+name = "longhorn/longhorn"
+commit = "37581952201157325a2f8d2b39bd05d5a2623491"
+
+[[repo]]
+name = "projectcalico/calico"
+commit = "ba4493466afd71bffb084c030493572276cc8b8b"
+
+[[repo]]
+name = "mozilla/sops"
+commit = "68687dd868878e5f327b97bc1778c009186e3950"
+
+[[repo]]
+name = "signalapp/libsignal"
+commit = "8e12b1526f34313ca1d5a59dcea355e47caecde8"
+
+[[repo]]
+name = "home-assistant/supervisor"
+commit = "c339a79127044625d361e9f170d39c1ce4fa4723"

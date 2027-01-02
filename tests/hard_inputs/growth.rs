@@ -124,6 +124,18 @@ const LINTED: &[(&str, &str)] = &[
     ("a.kt", "functions"),
     ("a.kt", "kept_directives"),
     ("a.kt", "lambdas_one_line"),
+    ("a.sh", "branches"),
+    ("a.sh", "commands_in_text"),
+    ("a.sh", "declared_names"),
+    ("a.sh", "disabled_codes"),
+    ("a.sh", "ends"),
+    ("a.sh", "functions"),
+    ("a.sh", "heredocs"),
+    ("a.sh", "locals"),
+    ("a.sh", "loops_over_a_file"),
+    ("a.sh", "pipes"),
+    ("a.sh", "statements"),
+    ("a.sh", "words"),
     ("a.ts", "generics"),
 ];
 

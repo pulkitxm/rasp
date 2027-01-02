@@ -67,15 +67,13 @@ impl Files for Read<'_, '_> {
         let (read, dependencies) = if place.is_file() {
             let given = self.given.find(&place);
             let mut dependencies = vec![Dependency::real(place.clone())];
-            let read = match given.or_else(|| external.then_some(place.as_path())) {
-                Some(file) => rasp_write::read(file)
-                    .map(|bytes| {
-                        dependencies.push(Dependency::read(file.to_path_buf(), &bytes));
-                        String::from_utf8_lossy(&bytes).into_owned()
-                    })
-                    .map_err(|error| Unread::Missing(error.to_string())),
-                None => Err(Unread::NotGiven),
-            };
+            let file = given.or_else(|| external.then_some(place.as_path()));
+            let read = file.ok_or(Unread::NotGiven).and_then(|file| {
+                let bytes =
+                    rasp_write::read(file).map_err(|error| Unread::Missing(error.to_string()))?;
+                dependencies.push(Dependency::read(file.to_path_buf(), &bytes));
+                Ok(String::from_utf8_lossy(&bytes).into_owned())
+            });
             (read, dependencies)
         } else {
             let reason = if place.is_dir() {

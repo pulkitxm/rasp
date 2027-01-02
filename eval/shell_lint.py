@@ -291,6 +291,14 @@ def compare(args):
         "examples": {str(code): kinds for code, kinds in sorted(examples.items())},
     }
     (args.work / "report.json").write_text(json.dumps(report, indent=1))
+    met, added = (
+        100 * whole[part] / max(whole["there"], 1) for part in ("both", "only here")
+    )
+    print(f"{met:.2f}% of the findings are met, {added:.2f}% are added")
+    if met < args.least_met or added >= args.most_added:
+        raise SystemExit(
+            f"at least {args.least_met}% must be met and less than {args.most_added}% added"
+        )
 
 
 def main():
@@ -309,6 +317,8 @@ def main():
     step.add_argument("program")
     step.add_argument("--codes")
     step.add_argument("--examples", type=int, default=0)
+    step.add_argument("--least-met", type=float, default=0)
+    step.add_argument("--most-added", type=float, default=float("inf"))
     step.set_defaults(run=compare)
     args = parser.parse_args()
     args.work.mkdir(parents=True, exist_ok=True)

@@ -1834,12 +1834,12 @@ fn collect(
         let timer = crate::timings::Timer::start();
         let _patience = crate::child::patience(linter.tool(), files.len());
         let linted = match linter {
-            Linter::Actionlint => actions::lint(
+            Linter::Actionlint => Ok(actions::lint(
                 root,
                 &files,
                 home.config.lint.actions.as_ref(),
                 &lintable.without_shellcheck,
-            ),
+            )),
             Linter::SwiftFormat => swift_format::lint(root, &files, lintable.plans),
             Linter::Java => {
                 let groups = java_groups.get(share).map(Vec::as_slice);
@@ -2428,7 +2428,7 @@ fn run_linter(
     }
     match linter {
         Linter::Shellcheck => shell::lint(root, files),
-        Linter::Scripts => shell::embedded::lint(root, files),
+        Linter::Scripts => Ok(shell::embedded::lint(root, files)),
         Linter::Hadolint => docker::lint(root, files),
         Linter::Govet => Ok(golang::lint(root, files, options.online)),
         Linter::Tflint => {

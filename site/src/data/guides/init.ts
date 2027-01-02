@@ -97,7 +97,7 @@ const guide: CommandGuide = {
               "Never download. A tool that is not installed yet fails with an error that names it.",
             ],
             [
-              "`RASP_SHELLCHECK`, `RASP_MAGO` and the other `RASP_<TOOL>` variables",
+              "`RASP_MAGO`, `RASP_LYCHEE` and the other `RASP_<TOOL>` variables",
               "Use this local binary instead of the managed one. rasp also tells you to set it when a tool has no official build for your platform.",
             ],
           ],
@@ -107,10 +107,10 @@ const guide: CommandGuide = {
     {
       title: "Output and exit codes",
       blocks: [
-        "Plain init in a repository with a shell script, a SQL file and a README prints one line per tool, then the summary:",
+        "Plain init in a repository with a shell script, a SQL file and a README prints one line per language, then the summary:",
         {
           lang: "output",
-          code: "sql: uses sqruff, compiled into rasp\nshell: shellcheck 0.12.0 at /home/you/.cache/rasp/tools/shellcheck-0.12.0/shellcheck\nmarkdown: lychee 0.24.2 at /home/you/.cache/rasp/tools/lychee-0.24.2-musl/lychee\n`rasp` finds no problems here\n`rasp lint` also runs the linters of the ecosystems above\nSet up 3 ecosystems in 21ms",
+          code: "sql: uses sqruff, compiled into rasp\nshell: uses a shell formatter and linter, compiled into rasp\nmarkdown: lychee 0.24.2 at /home/you/.cache/rasp/tools/lychee-0.24.2-musl/lychee\n`rasp` finds no problems here\n`rasp lint` also runs the linters of the ecosystems above\nSet up 3 ecosystems in 21ms",
         },
         "In a project with nothing that needs a tool it prints:",
         {

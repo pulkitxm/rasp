@@ -22,9 +22,9 @@ const sections: Section[] = [
   {
     title: "1. Run rasp init",
     blocks: [
-      "`rasp init` does not import any config and does not write `rasp.toml`. It looks at the languages in the repository and makes sure the external tools rasp drives for them are present, downloading pinned versions into `~/.cache/rasp/tools`. On the monorepo, with shell scripts, a Dockerfile and a GitHub workflow:",
+      "`rasp init` does not import any config and does not write `rasp.toml`. It looks at the languages in the repository and makes sure the external tools rasp drives for them are present, downloading pinned versions into `~/.cache/rasp/tools`. The linters for shell scripts, Dockerfiles and GitHub workflows are compiled into rasp, so on the monorepo there is nothing to download:",
       {
-        code: "$ rasp init\nshell: shellcheck 0.12.0 at /home/you/.cache/rasp/tools/shellcheck-0.12.0/shellcheck\ndockerfile: shellcheck 0.12.0 at /home/you/.cache/rasp/tools/shellcheck-0.12.0/shellcheck\ngithub-actions: shellcheck 0.12.0 at /home/you/.cache/rasp/tools/shellcheck-0.12.0/shellcheck\n`rasp` finds no problems here\n`rasp lint` also runs the linters of the ecosystems above\nSet up 3 ecosystems in 10ms",
+        code: "$ rasp init\nshell: uses a shell formatter and linter, compiled into rasp\ndockerfile: uses the hadolint rules and a shell linter for RUN, compiled into rasp\ngithub-actions: uses the actionlint rules and a shell linter for run, compiled into rasp\n`rasp` finds no problems here\n`rasp lint` also runs the linters of the ecosystems above\nSet up 3 ecosystems in 10ms",
       },
       "On the TypeScript app and the Python package every language is handled by engines built into rasp, so there is nothing to fetch:",
       {

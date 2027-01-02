@@ -24,12 +24,48 @@ pub struct Script<'a> {
     pub sourced: &'a [Sourced],
     pub known_events: OnceCell<Events<'a>>,
     pub known_flow: OnceCell<Option<Flow>>,
+    pub known_outline: OnceCell<Outline>,
+}
+
+#[derive(Debug, Default)]
+pub struct Outline {
+    pub arrays: Vec<Id>,
+    pub cases: Vec<Id>,
+    pub ends: Vec<(usize, Id)>,
+}
+
+impl Outline {
+    fn of(tree: &Tree<'_>) -> Self {
+        let mut outline = Self::default();
+        for id in tree.ids() {
+            match tree.node(id) {
+                Some(Node::Array(_)) => outline.arrays.push(id),
+                Some(Node::Command(Command::Case(_))) => outline.cases.push(id),
+                Some(Node::Stmt(_)) => outline.ends.push((tree.span(id).1, id)),
+                _ => {}
+            }
+        }
+        outline.ends.sort_unstable();
+        outline
+    }
+
+    pub fn ending(&self, from: usize, to: usize) -> impl Iterator<Item = Id> {
+        let first = self.ends.partition_point(|(end, _)| *end < from);
+        let ends = self.ends.get(first..).unwrap_or_default().iter();
+        ends.take_while(move |(end, _)| *end <= to)
+            .map(|(_, id)| *id)
+    }
 }
 
 impl<'a> Script<'a> {
     #[must_use]
     pub fn events(&self) -> &Events<'a> {
         self.known_events.get_or_init(|| Events::of(self))
+    }
+
+    #[must_use]
+    pub fn outline(&self) -> &Outline {
+        self.known_outline.get_or_init(|| Outline::of(&self.tree))
     }
 
     #[must_use]

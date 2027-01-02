@@ -49,17 +49,22 @@ fn has_unreached_parent(script: &Script<'_>, flow: &Flow, stmt: Id) -> bool {
 }
 
 fn follows_jump(script: &Script<'_>, stmt: Id) -> bool {
-    std::iter::successors(Some(stmt), |id| script.tree.parent(*id))
+    let around: Vec<(Id, Id)> = script
+        .tree
+        .with_ancestors(stmt)
         .take_while(|id| script.tree.role(*id) != Role::FunctionBody)
-        .any(|id| {
-            script.tree.parent(id).is_some_and(|parent| {
-                script
-                    .tree
-                    .children(parent)
-                    .take_while(|before| *before != id)
-                    .any(|before| jumps(script, before))
-            })
+        .filter_map(|id| Some((script.tree.parent(id)?, id)))
+        .collect();
+    script.named(&["break", "continue"]).any(|call| {
+        let mut holders = script.tree.with_ancestors(call.id);
+        holders.any(|before| {
+            let parent = script.tree.parent(before);
+            let is_before = around
+                .iter()
+                .any(|(outer, id)| Some(*outer) == parent && before < *id);
+            is_before && jumps(script, before)
         })
+    })
 }
 
 fn is_loop(script: &Script<'_>, id: Id) -> bool {

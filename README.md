@@ -12,7 +12,7 @@ rasp fmt is a median 62.3x faster than prettier and 40.2x faster than Black. ras
 
 - Native checks for secrets, conflict markers, invisible Unicode, debug leftovers, whitespace, file budgets and broken JSON or TOML
 - `rasp fmt` formats web code, Python, Ruby, Java, Kotlin, Rust, Swift, Dart, Go, shell, PHP, C and C++ with nothing else to install, in the styles of Prettier, Biome, Black, gofmt and RuboCop
-- `rasp lint` checks web code, Python, Ruby, Java, Kotlin, Swift, Dockerfiles, GitHub Actions and Terraform out of the box. It downloads pinned official linters such as ShellCheck and clang-tidy when a project needs them, and uses your own toolchain for `cargo clippy`, `go vet` and `dart analyze`
+- `rasp lint` checks web code, Python, Ruby, Java, Kotlin, Swift, Dockerfiles, GitHub Actions and Terraform out of the box. It checks shell scripts with rules of its own, downloads pinned official linters such as mago and clang-tidy when a project needs them, and uses your own toolchain for `cargo clippy`, `go vet` and `dart analyze`
 - `rasp watch` checks again what changed, and what depends on it, after every save
 - `rasp grep`, `rasp files`, `rasp loc` and `rasp spell` search code, find files, count lines and catch typos, in place of ripgrep, fd, tokei and typos
 - Git hooks, monorepo workspaces and cached, parallel pipelines from one `rasp.toml`

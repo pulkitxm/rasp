@@ -214,10 +214,7 @@ impl ToolFailure {
                 Some((Problem::Missing, missing.program))
             });
         Self {
-            tool: missing
-                .map(|(_, missing)| missing)
-                .unwrap_or(tool)
-                .to_owned(),
+            tool: missing.map_or(tool, |(_, missing)| missing).to_owned(),
             problem: if let Some((problem, _)) = missing {
                 problem
             } else if let Some(unusable) = error.downcast_ref::<crate::tools::Unusable>() {

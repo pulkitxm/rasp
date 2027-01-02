@@ -552,7 +552,7 @@ include = ["snapshots", "migrations"]`}</code></pre>
 
   <h2 id="limits">limits</h2>
   <p>
-    rasp runs official tools such as shellcheck, mago and clang-tidy as child
+    rasp runs official tools such as PMD, mago and clang-tidy as child
     processes. A pathological input can make one of them run for hours or grow
     without bound, so each one is watched and stopped when it passes a limit.{" "}
     <code>rasp fmt</code> then reports the file as failed, for example{" "}
@@ -579,13 +579,11 @@ include = ["snapshots", "migrations"]`}</code></pre>
     still runs after five minutes, and names a tool that needs more than 3 GB.
   </p>
   <p>
-    A shell script that takes ShellCheck past a limit is linted once more
-    without following its data flow, which is what grows without bound, and so
-    is a script inside a workflow or a Dockerfile. The file is still listed
-    under <code>failed</code>, with the rules that were left out. A script that
-    sources such a file is linted together with it in the same way and names it.
-    A script inside a workflow or a Dockerfile that does not end either way is
-    named by its line, and the run exits <code>2</code>.
+    The shell rules run inside of rasp and keep to a limit of their own: they
+    stop following the values of a script when it has far more paths than one
+    written by hand. The other findings are still reported, the file is listed
+    under <code>failed</code>, a script inside a workflow or a Dockerfile with
+    its line, and the run exits <code>2</code>.
   </p>
   <dl>
     <dt>
@@ -599,13 +597,11 @@ include = ["snapshots", "migrations"]`}</code></pre>
       many seconds, and in any case after thirty times the limit. That also
       holds for a tool that has ended but left a process that keeps its output
       open. A tool that checks a batch of files gets that much time for each
-      file in the batch. Checkstyle, PMD, shellcheck and mago without{" "}
-      <code>--fix</code> share the time of a batch instead: one{" "}
-      <code>timeout</code> and a 64th of it for each file. When that runs out
-      for a Java linter, the files are linted one at a time, each with the limit
-      of one file. The scripts of one workflow or Dockerfile may take shellcheck
-      four times as long together, and a file over that limit fails the run.
-      Default <code>120</code>; <code>0</code> turns these limits off.
+      file in the batch. Checkstyle, PMD and mago without <code>--fix</code>{" "}
+      share the time of a batch instead: one <code>timeout</code> and a 64th of
+      it for each file. When that runs out for a Java linter, the files are
+      linted one at a time, each with the limit of one file. Default{" "}
+      <code>120</code>; <code>0</code> turns these limits off.
     </dd>
     <dt>
       <code>memory</code>
@@ -778,8 +774,8 @@ sqruff = "warn"
           <code>"actionlint/shellcheck" = "off"</code>
         </td>
         <td>
-          ShellCheck for the scripts in GitHub Actions workflows, and nothing
-          else of actionlint
+          The shell rules for the scripts in GitHub Actions workflows, and
+          nothing else of actionlint
         </td>
       </tr>
       <tr>
@@ -889,7 +885,7 @@ sqruff = "warn"
           <code>shellcheck = "off"</code>
         </td>
         <td>
-          ShellCheck for shell scripts, and for the scripts in workflows,
+          The shell rules for shell scripts, and for the scripts in workflows,
           makefiles and other files
         </td>
       </tr>

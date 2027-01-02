@@ -673,9 +673,13 @@ fn a_polyglot_monorepo_moves_from_lefthook() {
     ]);
 
     let init = mono.rasp(&["init"], 0);
-    assert!(init.contains("shell: shellcheck"), "{init}");
-    assert!(init.contains("dockerfile: shellcheck"), "{init}");
-    assert!(init.contains("github-actions: shellcheck"), "{init}");
+    for told in [
+        "shell: uses a shell formatter and linter, compiled into rasp",
+        "dockerfile: uses the hadolint rules and a shell linter for RUN, compiled into rasp",
+        "github-actions: uses the actionlint rules and a shell linter for run, compiled into rasp",
+    ] {
+        assert!(init.contains(told), "{init}");
+    }
 
     let workspaces = mono.rasp(&["workspaces"], 0);
     assert!(workspaces.contains("packages/web"), "{workspaces}");
@@ -1062,7 +1066,7 @@ fn a_repo_with_shell_scripts_and_a_dockerfile_lints_from_the_cache() {
     repo.write("lib/env.sh", "#!/bin/bash\nexport REGION=eu-west-1\n");
     let edited = repo.rasp(&["lint"], 1);
     assert!(
-        edited.contains("region is referenced but not assigned"),
+        edited.contains("region is read here, but nothing in this script gives it a value"),
         "editing the sourced file did not reach deploy.sh:\n{edited}"
     );
     assert!(edited.contains("shellcheck/SC2154"), "{edited}");

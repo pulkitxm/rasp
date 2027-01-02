@@ -156,8 +156,8 @@ pub(super) fn same_file(script: &Script<'_>, found: &mut Found) {
             };
             top = outer;
         }
-        for (word, _) in script.words() {
-            if script.tree.contains(top, word)
+        for word in script.tree.inside(top) {
+            if matches!(script.tree.node(word), Some(Node::Word(_)))
                 && word != target
                 && script.source(word) == text
                 && is_read(script, word)
