@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use rasp_dart::config::{ConfigCache, Settings};
 use rasp_dart::lint::{Libraries, RULES};
 use rasp_dart::{Error, Options, TrailingCommas, Version};
+use rasp_write::watched_time;
 
 const SLOW: Duration = Duration::from_secs(1);
 const SLOW_FIX: Duration = Duration::from_secs(5);
@@ -212,7 +213,7 @@ fn problem(
     is_accepted: &mut bool,
 ) -> Option<String> {
     let with_deadline = || Options {
-        deadline: Some(Instant::now() + LIMIT),
+        deadline: Some(watched_time() + LIMIT),
         ..options.clone()
     };
     std::fs::write(&project.file, source).unwrap();

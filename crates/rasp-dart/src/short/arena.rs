@@ -1,8 +1,11 @@
-use std::time::Instant;
+use std::time::Duration;
+
+use rasp_write::watched_time;
 
 use super::rule::{Rule, RuleKind};
 use super::splitter::Splitter;
 use super::writer::Layout;
+
 use crate::{Error, Options, Result};
 
 pub(super) const NONE: u32 = u32::MAX;
@@ -120,7 +123,7 @@ pub(super) struct SpanLink {
 #[derive(Debug)]
 pub(super) struct Arena<'a> {
     pub(super) page_width: usize,
-    deadline: Option<Instant>,
+    deadline: Option<Duration>,
     most_held: usize,
     pub(super) most_output: usize,
     pub(super) chunks: Vec<Chunk>,
@@ -171,7 +174,7 @@ impl<'a> Arena<'a> {
     }
 
     pub(super) fn check_time(&self) -> Result<()> {
-        if self.deadline.is_some_and(|end| Instant::now() >= end) {
+        if self.deadline.is_some_and(|end| watched_time() >= end) {
             return Err(Error::TimedOut);
         }
         Ok(())

@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use super::{GRACE, Limits, MEMORY_EVERY, MIB, Reason, Stopped, pause};
 use crate::process_tree::ProcessTree;
+use rasp_write::watched_time;
 
 pub(crate) struct Served {
     tool: &'static str,
@@ -34,7 +35,7 @@ struct Watched {
     process: Arc<Mutex<Process>>,
     pid: u32,
     limits: Limits,
-    since: Option<Instant>,
+    since: Option<Duration>,
     stopped: Option<Reason>,
 }
 
@@ -44,7 +45,8 @@ impl Watched {
     }
 
     fn ran_for(&self) -> Duration {
-        self.since.map_or(Duration::ZERO, |since| since.elapsed())
+        self.since
+            .map_or(Duration::ZERO, |since| watched_time().saturating_sub(since))
     }
 
     fn stop(&mut self, reason: Reason) {
@@ -61,7 +63,7 @@ pub(crate) struct Question {
 impl Question {
     pub(crate) fn start(&self) {
         if let Some(asked) = lock(&WATCHED).get_mut(&self.number) {
-            asked.since = Some(Instant::now());
+            asked.since = Some(watched_time());
         }
         ASKED.notify_one();
     }

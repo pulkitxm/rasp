@@ -22,6 +22,7 @@ mod swap;
 mod tally;
 mod turns;
 mod unread;
+mod watched;
 mod workers;
 mod writers;
 
@@ -90,6 +91,7 @@ pub use crate::unread::{
     canonicalize, folder_if_allowed, has_entry, is_absent, is_closed, is_file, is_there, list,
     may_exist, metadata, name, named, on_unread, own_file, own_folder, own_text, own_utf8,
 };
+pub use crate::watched::watched_time;
 pub use crate::workers::{has_workers, other_threads_have_workers, start_workers};
 pub use crate::writers::{Unsaved, Writers, has_too_many_open_files};
 

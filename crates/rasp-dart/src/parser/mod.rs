@@ -17,7 +17,9 @@ mod types;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
-use std::time::Instant;
+use std::time::Duration;
+
+use rasp_write::watched_time;
 
 use kinds::{after_first_angle, is_word};
 
@@ -112,7 +114,7 @@ pub(super) struct Parser {
     depth: u32,
     lookahead_depth: Cell<u32>,
     too_deep: Cell<bool>,
-    deadline: Option<Instant>,
+    deadline: Option<Duration>,
     steps: Cell<u64>,
     wasted: u64,
     late: Cell<bool>,
@@ -200,7 +202,7 @@ impl Parser {
         if steps.is_multiple_of(STEPS_PER_CHECK)
             && self
                 .deadline
-                .is_some_and(|deadline| Instant::now() >= deadline)
+                .is_some_and(|deadline| watched_time() >= deadline)
         {
             self.late.set(true);
         }

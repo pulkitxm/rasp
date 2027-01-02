@@ -9,6 +9,8 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use rasp_write::watched_time;
+
 fn collect(path: &Path, files: &mut Vec<PathBuf>) {
     let mut entries: Vec<_> = std::fs::read_dir(path)
         .unwrap()
@@ -34,7 +36,7 @@ const BYTE_ORDER_MARK: char = '\u{feff}';
 
 fn check(source: &str, expected: &str, path: &Path, options: &rasp_dart::Options) -> String {
     let limited = || rasp_dart::Options {
-        deadline: Instant::now().checked_add(LIMIT),
+        deadline: watched_time().checked_add(LIMIT),
         ..options.clone()
     };
     let start = Instant::now();
