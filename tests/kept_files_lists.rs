@@ -701,25 +701,32 @@ fn a_list_names_a_file_in_any_way() {
 
 #[test]
 fn a_page_about_a_licence_or_terms_is_fixed() {
-    for (name, text) in [
-        ("docs/license.md", "Acme is licensed under MIT."),
+    for (name, text, fixed) in [
+        (
+            "docs/license.md",
+            "Acme is licensed under MIT.",
+            "Acme is licensed under MIT.\n",
+        ),
         (
             "docs/notices.md",
             "Your data is subject to the terms of your plan.",
+            "Your data is subject to the terms of your plan.\n",
         ),
         (
             "app/license.hbs",
+            "Files here are licensed under the plan you chose.  ",
             "Files here are licensed under the plan you chose.",
         ),
         (
             "app/notice.twig",
             "Use of this site is subject to the Terms of Service.",
+            "Use of this site is subject to the Terms of Service.\n",
         ),
     ] {
         let dir = repository(&[(name, text.as_bytes())]);
         let output = rasp(dir.path(), &["check", "--fix"]);
         assert_eq!(output.status.code(), Some(0), "{name} {}", said(&output));
         let now = std::fs::read_to_string(dir.path().join(name)).unwrap();
-        assert_eq!(now, format!("{text}\n"), "{name}");
+        assert_eq!(now, fixed, "{name}");
     }
 }
