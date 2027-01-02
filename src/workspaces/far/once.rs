@@ -1,0 +1,434 @@
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::ffi::OsString;
+use std::hash::Hash;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock};
+
+use serde_json::Value as Json;
+
+use super::above::{expanded, keys_of};
+use super::manifests::{self, Project};
+use super::names::Names;
+use super::{
+    Alias, Direct, Known, Mentions, every_file, found_at, holds_a_package, package_of, read, real,
+};
+use crate::workspaces::{self, Upstream, Workspace, detect};
+
+#[derive(Debug)]
+pub(super) struct Aliases {
+    pub(super) manifest: PathBuf,
+    pub(super) all: Vec<Alias>,
+}
+
+impl Aliases {
+    pub(super) fn of(manifest: &Path, aliases: Vec<Alias>) -> Self {
+        let resolved = aliases.into_iter().filter_map(|alias| {
+            let text = alias.target.to_string_lossy().into_owned();
+            let target = found_at(Path::new(""), &text)?;
+            Some(Alias { target, ..alias })
+        });
+        Self {
+            manifest: manifest.to_path_buf(),
+            all: resolved.collect(),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(super) struct Whole {
+    pub(super) workspace: Workspace,
+    pub(super) names: BTreeMap<String, usize>,
+    pub(super) folders: Vec<Arc<Upstream>>,
+    pub(super) at: BTreeMap<PathBuf, usize>,
+    pub(super) shared: Vec<PathBuf>,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct Members {
+    pub(super) known: BTreeMap<String, (PathBuf, Vec<String>)>,
+    pub(super) nameless: Vec<PathBuf>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum Group {
+    Node,
+    NodeOutside,
+    Composer,
+}
+
+type Shelf<K, V> = HashMap<K, V>;
+type Tree = BTreeMap<String, Vec<PathBuf>>;
+
+#[derive(Debug, Default)]
+pub(super) struct Memory {
+    pub(super) folders: Shelf<(OsString, Option<OsString>), Arc<Direct>>,
+    pub(super) manifests: Shelf<PathBuf, Arc<[PathBuf]>>,
+    pub(super) names: Shelf<PathBuf, Arc<Names>>,
+    files: Shelf<PathBuf, Arc<[PathBuf]>>,
+    texts: Shelf<PathBuf, Option<Arc<str>>>,
+    tables: Shelf<PathBuf, Option<Arc<toml::Table>>>,
+    scripts: Shelf<PathBuf, (Arc<Mentions>, Arc<Aliases>)>,
+    modules: Shelf<PathBuf, Arc<Aliases>>,
+    carried: Shelf<PathBuf, Arc<[PathBuf]>>,
+    used: Shelf<(PathBuf, PathBuf), Arc<[usize]>>,
+    packages: Shelf<(PathBuf, PathBuf), PathBuf>,
+    workspaces: Shelf<PathBuf, Option<Arc<Whole>>>,
+    declared: Shelf<PathBuf, bool>,
+    members: Shelf<(PathBuf, Group), Arc<Members>>,
+    dart: Shelf<PathBuf, Arc<[(String, PathBuf)]>>,
+    gradle: Shelf<PathBuf, Arc<BTreeMap<String, PathBuf>>>,
+    maven: Shelf<PathBuf, Arc<Tree>>,
+    solutions: Shelf<PathBuf, bool>,
+}
+
+fn whole(folder: &Path) -> Option<Whole> {
+    let workspace = Workspace::rooted_at(folder.to_path_buf()).ok()?;
+    let packages = || workspace.packages.iter().enumerate();
+    Some(Whole {
+        names: packages()
+            .map(|(index, package)| (package.name.clone(), index))
+            .collect(),
+        at: packages()
+            .map(|(index, package)| (workspace.abs(package), index))
+            .collect(),
+        folders: workspace.folders(),
+        shared: workspaces::global_files(&workspace.root)
+            .into_iter()
+            .map(|(_, path)| path)
+            .collect(),
+        workspace,
+    })
+}
+
+fn members(paths: Vec<PathBuf>, manifest: &str, parts: &[&str]) -> Members {
+    let mut found = Members::default();
+    for path in paths {
+        let Some(text) = read(&path.join(manifest)) else {
+            if manifest == "composer.json" && holds_a_package(&path) {
+                found.nameless.push(path);
+            }
+            continue;
+        };
+        let json = crate::lenient_json::parse(&text);
+        let name = json.as_ref().and_then(|json| json.get("name")?.as_str());
+        match (&json, name) {
+            (Some(json), Some(name)) => {
+                let needs = keys_of(json, parts);
+                drop(found.known.insert(name.to_owned(), (path, needs)));
+            }
+            _ => found.nameless.push(path),
+        }
+    }
+    found
+}
+
+fn project_at(path: &Path) -> Option<(PathBuf, Project)> {
+    let path = if path.is_dir() {
+        path.join("pom.xml")
+    } else {
+        path.to_path_buf()
+    };
+    let path = real(&path)?;
+    let project = manifests::project_of_maven(&read(&path)?);
+    Some((path, project))
+}
+
+fn tree_of_maven(start: &Path) -> Tree {
+    let mut found = Tree::new();
+    let mut left = vec![start.to_path_buf()];
+    let mut seen = BTreeSet::new();
+    while let Some(path) = left.pop() {
+        let Some((path, project)) = project_at(&path) else {
+            continue;
+        };
+        if seen.insert(path.clone()) {
+            let folder = path.parent().map_or_default(Path::to_path_buf);
+            left.extend(project.modules.iter().map(|module| folder.join(module)));
+            found.entry(project.artifact).or_default().push(folder);
+        }
+    }
+    found
+}
+
+pub(super) const PARTS_OF_NODE: [&str; 4] = [
+    "dependencies",
+    "devDependencies",
+    "peerDependencies",
+    "optionalDependencies",
+];
+
+pub(super) const PARTS_OF_COMPOSER: [&str; 2] = ["require", "require-dev"];
+
+impl Known {
+    fn once<K: Clone + Eq + Hash, V: Clone>(
+        &self,
+        place: fn(&mut Memory) -> &mut Shelf<K, V>,
+        key: &K,
+        make: impl FnOnce() -> V,
+    ) -> V {
+        if let Some(known) = self.memory(|memory| place(memory).get(key).cloned()) {
+            return known;
+        }
+        let value = make();
+        drop(self.memory(|memory| place(memory).insert(key.clone(), value.clone())));
+        value
+    }
+
+    pub(super) fn files_of(&self, folder: &Path) -> Arc<[PathBuf]> {
+        self.once(
+            |memory| &mut memory.files,
+            &folder.to_path_buf(),
+            || every_file(folder, &BTreeSet::new()).into(),
+        )
+    }
+
+    pub(super) fn text(&self, path: &Path) -> Option<Arc<str>> {
+        let path = path.to_path_buf();
+        self.once(
+            |memory| &mut memory.texts,
+            &path,
+            || read(&path).map(Arc::from),
+        )
+    }
+
+    pub(super) fn table(&self, path: &Path) -> Option<Arc<toml::Table>> {
+        let path = path.to_path_buf();
+        self.once(
+            |memory| &mut memory.tables,
+            &path,
+            || Some(Arc::new(self.text(&path)?.parse().ok()?)),
+        )
+    }
+
+    pub(super) fn script(
+        &self,
+        path: &Path,
+        make: impl FnOnce() -> Mentions,
+    ) -> (Arc<Mentions>, Arc<Aliases>) {
+        self.once(
+            |memory| &mut memory.scripts,
+            &path.to_path_buf(),
+            || {
+                let mut mentions = make();
+                let aliases = std::mem::take(&mut mentions.aliases);
+                (Arc::new(mentions), Arc::new(Aliases::of(path, aliases)))
+            },
+        )
+    }
+
+    pub(super) fn modules(&self, path: &Path, make: impl FnOnce() -> Vec<Alias>) -> Arc<Aliases> {
+        self.once(
+            |memory| &mut memory.modules,
+            &path.to_path_buf(),
+            || Arc::new(Aliases::of(path, make())),
+        )
+    }
+
+    pub(super) fn carried(
+        &self,
+        folder: &Path,
+        make: impl FnOnce() -> Arc<[PathBuf]>,
+    ) -> Arc<[PathBuf]> {
+        self.once(|memory| &mut memory.carried, &folder.to_path_buf(), make)
+    }
+
+    pub(super) fn used(&self, folder: &Path, aliases: &Aliases) -> Arc<[usize]> {
+        let key = (folder.to_path_buf(), aliases.manifest.clone());
+        self.once(
+            |memory| &mut memory.used,
+            &key,
+            || {
+                let names = self.names_in(folder);
+                let all = aliases.all.iter().enumerate();
+                all.filter(|(_, alias)| names.has(alias))
+                    .map(|(index, _)| index)
+                    .collect()
+            },
+        )
+    }
+
+    pub(super) fn package(&self, target: &Path, base: &Path) -> PathBuf {
+        let key = (target.to_path_buf(), base.to_path_buf());
+        self.once(
+            |memory| &mut memory.packages,
+            &key,
+            || package_of(target, base),
+        )
+    }
+
+    pub(super) fn declares(&self, folder: &Path) -> bool {
+        self.once(
+            |memory| &mut memory.declared,
+            &folder.to_path_buf(),
+            || detect::declares(folder),
+        )
+    }
+
+    pub(super) fn whole(&self, folder: &Path) -> Option<Arc<Whole>> {
+        self.once(
+            |memory| &mut memory.workspaces,
+            &folder.to_path_buf(),
+            || whole(folder).map(Arc::new),
+        )
+    }
+
+    pub(super) fn members_of_node(&self, folder: &Path, group: Group) -> Arc<Members> {
+        self.once(
+            |memory| &mut memory.members,
+            &(folder.to_path_buf(), group),
+            || {
+                let patterns = manifests::members_of_node(folder);
+                let is_wanted = |pattern: &&String| {
+                    group == Group::Node || pattern.split('/').any(|part| part == "..")
+                };
+                let wanted = patterns.iter().filter(is_wanted);
+                let paths = wanted.flat_map(|pattern| expanded(folder, pattern));
+                Arc::new(members(paths.collect(), "package.json", &PARTS_OF_NODE))
+            },
+        )
+    }
+
+    pub(super) fn members_of_composer(&self, folder: &Path, url: &str) -> Arc<Members> {
+        self.once(
+            |memory| &mut memory.members,
+            &(folder.join(url), Group::Composer),
+            || {
+                let paths = expanded(folder, url);
+                Arc::new(members(paths, "composer.json", &PARTS_OF_COMPOSER))
+            },
+        )
+    }
+
+    pub(super) fn members_of_dart(
+        &self,
+        folder: &Path,
+        make: impl FnOnce() -> Vec<(String, PathBuf)>,
+    ) -> Arc<[(String, PathBuf)]> {
+        self.once(
+            |memory| &mut memory.dart,
+            &folder.to_path_buf(),
+            || make().into(),
+        )
+    }
+
+    pub(super) fn projects_of_gradle(
+        &self,
+        settings: &Path,
+        make: impl FnOnce() -> BTreeMap<String, PathBuf>,
+    ) -> Arc<BTreeMap<String, PathBuf>> {
+        self.once(
+            |memory| &mut memory.gradle,
+            &settings.to_path_buf(),
+            || Arc::new(make()),
+        )
+    }
+
+    pub(super) fn tree_of_maven(&self, start: &Path) -> Arc<Tree> {
+        self.once(
+            |memory| &mut memory.maven,
+            &start.to_path_buf(),
+            || Arc::new(tree_of_maven(start)),
+        )
+    }
+
+    pub(super) fn holds_a_solution(&self, folder: &Path) -> bool {
+        self.once(
+            |memory| &mut memory.solutions,
+            &folder.to_path_buf(),
+            || {
+                let entries = rasp_write::folder_if_allowed(folder);
+                let mut paths = entries.iter().map(std::fs::DirEntry::path);
+                paths.any(|path| super::above::is_a_solution(&path))
+            },
+        )
+    }
+}
+
+pub(super) fn needs_of(text: &str, parts: &[&str]) -> Option<Vec<String>> {
+    let json: Json = crate::lenient_json::parse(text)?;
+    Some(keys_of(&json, parts))
+}
+
+const OF_THE_SYSTEM: [&str; 24] = [
+    "/Applications",
+    "/Library",
+    "/System",
+    "/bin",
+    "/boot",
+    "/dev",
+    "/etc",
+    "/lib",
+    "/lib32",
+    "/lib64",
+    "/nix",
+    "/opt",
+    "/private/etc",
+    "/private/tmp",
+    "/private/var",
+    "/proc",
+    "/run",
+    "/sbin",
+    "/snap",
+    "/sys",
+    "/tmp",
+    "/usr",
+    "/var",
+    "/var/tmp",
+];
+
+const NAMED_BY_WINDOWS: [&str; 4] = [
+    "ProgramData",
+    "ProgramFiles",
+    "ProgramFiles(x86)",
+    "SystemRoot",
+];
+
+static PERSONAL: LazyLock<Vec<PathBuf>> = LazyLock::new(|| {
+    let folders = [Some(std::env::temp_dir()), std::env::home_dir()];
+    folders
+        .into_iter()
+        .flatten()
+        .filter_map(|folder| real(&folder))
+        .collect()
+});
+
+static SYSTEM: LazyLock<Vec<PathBuf>> = LazyLock::new(|| {
+    let named = NAMED_BY_WINDOWS.iter().filter_map(std::env::var_os);
+    let fixed = OF_THE_SYSTEM.iter().map(PathBuf::from);
+    named
+        .map(PathBuf::from)
+        .chain(fixed)
+        .chain([std::env::temp_dir()])
+        .filter_map(|folder| real(&folder))
+        .collect()
+});
+
+pub(super) fn holds_a_personal_folder(path: &Path) -> bool {
+    PERSONAL.iter().any(|folder| folder.starts_with(path))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Distance {
+    Near,
+    OfTheSystem,
+    Apart,
+}
+
+pub(super) fn distance(path: &Path, base: &Path, is_absolute: bool) -> Distance {
+    if path.starts_with(base) {
+        return Distance::Near;
+    }
+    let is_apart = |folder: &PathBuf| path.starts_with(folder) && !base.starts_with(folder);
+    let is_personal = holds_a_personal_folder(path) && (is_absolute || !base.starts_with(path));
+    if is_personal || SYSTEM.iter().any(is_apart) {
+        return Distance::OfTheSystem;
+    }
+    let is_beside = base
+        .parent()
+        .is_some_and(|folder| path != folder && path.starts_with(folder));
+    if is_absolute && !is_beside {
+        Distance::Apart
+    } else {
+        Distance::Near
+    }
+}
