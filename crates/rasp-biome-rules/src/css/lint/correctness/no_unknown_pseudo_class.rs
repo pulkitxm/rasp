@@ -170,7 +170,6 @@ impl Rule for NoUnknownPseudoClass {
 
         if is_valid_class
             || should_ignore(lower_name, ctx.options())
-            // Any file can be a CSS module, not only one with `.module.css` in its name.
             || is_css_module_pseudo_class(lower_name)
             // Vue uses `:deep()` to apply scoped styles to child components.
             // https://vuejs.org/api/sfc-css-features.html#deep-selectors

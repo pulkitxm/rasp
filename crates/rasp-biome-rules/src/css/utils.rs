@@ -85,7 +85,6 @@ pub fn is_known_pseudo_class(prop: &str) -> bool {
         || LATER_PSEUDO_CLASSES.contains(&prop)
 }
 
-/// Properties that a browser reads or has read and that the lists do not name.
 const OTHER_PROPERTIES: [&str; 40] = [
     "animation-trigger",
     "bleed",
@@ -129,7 +128,6 @@ const OTHER_PROPERTIES: [&str; 40] = [
     "timeline-trigger",
 ];
 
-/// Tells whether a name is a property of Office and Outlook, which emails use.
 pub fn is_office_property(prop: &str) -> bool {
     prop.starts_with("mso-")
 }
@@ -163,8 +161,6 @@ pub fn vendor_prefixed(props: &str) -> bool {
         || props.starts_with("-o-")
 }
 
-/// Check if the input string is a media feature name. A name with the prefix of a browser is known:
-/// `-webkit-min-device-pixel-ratio` and, in Firefox, `min--moz-device-pixel-ratio`.
 pub fn is_media_feature_name(prop: &str) -> bool {
     let input = prop.to_ascii_lowercase_cow();
     let bare = input

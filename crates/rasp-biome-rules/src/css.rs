@@ -1,6 +1,7 @@
 pub mod baseline;
 mod fallback;
 mod fonts;
+mod leniency;
 pub mod lint;
 mod services;
 mod utils;
@@ -82,22 +83,25 @@ fn checked(
 ) -> Result<Vec<Found>, Problem> {
     let plain = CssParserOptions::default().allow_tailwind_directives();
     let modules = plain.allow_css_modules();
-    let parse = |options| biome_css_parser::parse_css(text, source, options);
-    let parsed = if is_module {
-        parse(modules)
-    } else {
-        let parsed = parse(plain);
-        if parsed.has_errors() {
-            Some(parse(modules))
-                .filter(|parsed| !parsed.has_errors())
-                .unwrap_or(parsed)
-        } else {
+    let parse = |text: &str| {
+        let parsed =
+            biome_css_parser::parse_css(text, source, if is_module { modules } else { plain });
+        if is_module || !parsed.has_errors() {
+            return parsed;
+        }
+        let as_module = biome_css_parser::parse_css(text, source, modules);
+        if as_module.has_errors() {
             parsed
+        } else {
+            as_module
         }
     };
-    if parsed.has_errors() {
-        return Err(unread(parsed.diagnostics().first()));
-    }
+    let strict = parse(text);
+    let parsed = if strict.has_errors() {
+        leniency::parse_again(text, parse).ok_or_else(|| unread(strict.diagnostics().first()))?
+    } else {
+        strict
+    };
     Ok(run(parsed.tree(), rules, |services| {
         services.insert_service(source);
     }))

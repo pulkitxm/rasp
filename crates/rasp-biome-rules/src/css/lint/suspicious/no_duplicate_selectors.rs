@@ -92,7 +92,6 @@ pub struct DuplicateSelectorList {
     duplicate_range: TextRange,
     /// Range of the first rule with this selector list.
     first_range: TextRange,
-    /// The selector list with nesting resolved (for the diagnostic message).
     list: String,
 }
 
@@ -113,7 +112,6 @@ fn space() -> Token {
     (CssSyntaxKind::CSS_SPACE_LITERAL, Rc::from(" "))
 }
 
-/// The tokens of a selector, with the combinator that a nested selector can start with.
 fn own_tokens(node: &AnyCssSelectorLike) -> Vec<Token> {
     let combinator = node
         .syntax()
@@ -127,7 +125,6 @@ fn own_tokens(node: &AnyCssSelectorLike) -> Vec<Token> {
         .collect()
 }
 
-/// Puts the selectors of the rule around it into a nested selector.
 fn resolve(own: &[Token], parents: &[Vec<Token>]) -> Vec<Vec<Token>> {
     let starts_with_combinator = own
         .first()
@@ -180,8 +177,6 @@ fn is_pseudo_element(part: &str) -> bool {
             .any(|name| part.eq_ignore_ascii_case(name))
 }
 
-/// Adds the parts of a compound selector in an order that does not depend on the source. What
-/// follows a pseudo-element belongs to it, so that part keeps its order.
 fn push_sorted(text: &mut String, parts: &mut Vec<String>) {
     let sorted_from = usize::from(
         parts
@@ -239,8 +234,6 @@ fn normalized(tokens: &[Token]) -> String {
     text
 }
 
-/// The at-rules around a rule. Blocks of a layer with the same name are one place, every other
-/// at-rule is a place of its own.
 fn surroundings(rule: &AnyRuleStart) -> String {
     let mut text = String::new();
     for at_rule in rule

@@ -138,7 +138,6 @@ declare_lint_rule! {
     }
 }
 
-/// Properties whose value can be a name of its own that starts with two dashes.
 pub const IGNORED_PROPERTIES: [&str; 44] = [
     "anchor-name",
     "anchor-scope",
@@ -294,8 +293,6 @@ fn is_wrapped_in_var(node: &CssDashedIdentifier) -> bool {
     false
 }
 
-/// Tells whether a function takes the name of a custom property. That is so for a function of a
-/// tool, such as `theme(--color-shop)` of Tailwind, and for one that the page defines itself.
 fn takes_a_name(function: &str) -> bool {
     matches!(
         function,
@@ -303,7 +300,6 @@ fn takes_a_name(function: &str) -> bool {
     ) || function.starts_with("--")
 }
 
-/// A custom property can hold a list for `transition`, so a name beside other words is no mistake.
 fn is_whole_value(node: &CssDashedIdentifier) -> bool {
     node.syntax()
         .ancestors()

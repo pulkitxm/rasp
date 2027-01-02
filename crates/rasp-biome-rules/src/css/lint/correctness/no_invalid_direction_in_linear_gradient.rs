@@ -82,7 +82,6 @@ impl Rule for NoInvalidDirectionInLinearGradient {
         let arguments = node.items();
         let first_expression = arguments.first()?.ok()?;
         let text = first_expression.to_trimmed_string();
-        // What `var()` and other functions stand for is not known here.
         if text.contains(['(', '\\']) {
             return None;
         }
