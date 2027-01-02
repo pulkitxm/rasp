@@ -135,6 +135,24 @@ pub fn has_glob(raw: &str) -> bool {
 }
 
 #[must_use]
+pub fn bracket(text: &str, from: usize) -> Option<(usize, usize)> {
+    let mut open = None;
+    let mut is_nested = false;
+    let mut letters = text.char_indices().skip_while(|(at, _)| *at < from);
+    while let Some((at, letter)) = letters.next() {
+        match (letter, open) {
+            ('\\', _) => _ = letters.next(),
+            ('[', Some(_)) => is_nested = true,
+            ('[', None) => open = Some(at),
+            (']', Some(_)) if is_nested => (open, is_nested) = (None, false),
+            (']', Some(start)) if at > start + 1 => return Some((start, at + 1)),
+            _ => {}
+        }
+    }
+    None
+}
+
+#[must_use]
 pub fn has_braces(word: &Word) -> bool {
     let mut open = Vec::new();
     for part in &word.parts {

@@ -65,6 +65,10 @@ pub(super) const CONDITIONS: Check = script(
         warning(3017),
         warning(3062),
         warning(3063),
+        warning(3064),
+        warning(3065),
+        warning(3066),
+        warning(3067),
     ],
     conditions::operators,
 );

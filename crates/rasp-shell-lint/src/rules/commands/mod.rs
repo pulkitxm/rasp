@@ -1,6 +1,7 @@
 mod appending;
 mod builtins;
 mod characters;
+mod echoes;
 mod files;
 mod formats;
 mod names;
@@ -31,9 +32,20 @@ pub(super) const CHECKS: &[Check] = &[
     portable::SIGNALS,
     portable::NAMES,
     script(&[info(2162)], reading::backslashes),
+    script(&[warning(2313)], reading::patterns),
     script(&[optional(info(2230), "deprecate-which")], replaced::which),
     script(&[info(2196), info(2197)], replaced::greps),
-    script(&[style(2003)], replaced::expr),
+    script(
+        &[
+            style(2003),
+            error(2304),
+            warning(2306),
+            warning(2307),
+            info(2308),
+        ],
+        replaced::expr,
+    ),
+    script(&[info(2291)], echoes::gaps),
     script(&[warning(2336)], replaced::copies),
     script(
         &[info(2009), warning(2010), info(2012), style(2126)],
@@ -41,7 +53,7 @@ pub(super) const CHECKS: &[Check] = &[
     ),
     script(&[style(2001)], pipelines::replacements),
     script(&[style(2129)], appending::repeated),
-    script(&[info(2059), warning(2183)], formats::printf),
+    script(&[info(2059), error(2182), warning(2183)], formats::printf),
     script(
         &[optional(style(2002), "useless-use-of-cat")],
         pipelines::single_files,
@@ -65,6 +77,7 @@ pub(super) const CHECKS: &[Check] = &[
     script(&[warning(2184)], builtins::unset),
     script(&[warning(2024)], builtins::privileged),
     script(&[error(2142)], builtins::aliases),
+    script(&[warning(2262), info(2263)], builtins::aliases_too_late),
     script(&[error(2144)], risky::patterns_in_tests),
     script(&[info(2028)], risky::escapes),
     script(&[warning(2115)], risky::removals),

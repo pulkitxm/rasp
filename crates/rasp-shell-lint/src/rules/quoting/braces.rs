@@ -1,5 +1,5 @@
 use rasp_shell::Token;
-use rasp_shell::ast::{TestExpr, Word, WordPart};
+use rasp_shell::ast::{Lit, TestExpr, Word, WordPart};
 
 use crate::found::Found;
 use crate::script::Script;
@@ -7,7 +7,7 @@ use crate::tree::{Id, Node, Role, offset};
 
 pub(super) fn literal(script: &Script<'_>, found: &mut Found) {
     for (id, word) in script.words() {
-        if !shows_braces(script, id) {
+        if !shows_braces(script, id) || starts_comment(script, id) {
             continue;
         }
         let names_command = script.tree.role(id) == Role::Arg(0);
@@ -34,6 +34,37 @@ pub(super) fn literal(script: &Script<'_>, found: &mut Found) {
             at += 1;
         }
     }
+}
+
+fn starts_comment(script: &Script<'_>, id: Id) -> bool {
+    script.tree.role(id) == Role::Value && script.source(id).starts_with('#')
+}
+
+pub(super) fn separates(word: &Word, lit: &Lit) -> bool {
+    let marks = marks(word);
+    let inside = offset(lit.pos)..offset(lit.end);
+    let mut depth = 0_usize;
+    let mut at = 0;
+    while let Some(mark) = marks.get(at) {
+        let is_inside = inside.contains(&mark.place);
+        match mark.sign {
+            '{' if expansion(&marks, at).is_some() => {
+                depth += 1;
+                if is_inside {
+                    return true;
+                }
+            }
+            ',' | '}' if depth > 0 => {
+                if is_inside {
+                    return true;
+                }
+                depth -= usize::from(mark.sign == '}');
+            }
+            _ => {}
+        }
+        at += 1;
+    }
+    false
 }
 
 fn shows_braces(script: &Script<'_>, id: Id) -> bool {
@@ -140,6 +171,7 @@ mod tests {
             "a '{' \"}\" \\{ ${b}",
             "[[ a =~ b{2} ]]; }a",
             "a <<b\n{\nb",
+            "a=#{b}",
         ] {
             assert_eq!(places(1083, "bash", text), [""; 0], "{text}");
         }

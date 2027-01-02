@@ -1,4 +1,4 @@
-use rasp_shell::ast::{ParamExp, ParamPrefix, WordPart};
+use rasp_shell::ast::{ArithmExpr, Command, ParamExp, ParamPrefix, WordPart};
 
 use crate::found::Found;
 use crate::script::Script;
@@ -77,7 +77,7 @@ fn needs_no_dollar(script: &Script<'_>, id: Id) -> bool {
                         return !expansion.bracket || is_assigned(script, parent);
                     }
                     Some(Node::Command(command)) => {
-                        return !matches!(command, rasp_shell::ast::Command::Let(_));
+                        return !matches!(command, Command::Let(_));
                     }
                     _ => at = parent,
                 }
@@ -130,6 +130,51 @@ fn is_table_name(script: &Script<'_>, name: &str) -> bool {
         .any(|event| event.attributes.table && event.name == name)
 }
 
+pub(super) fn parentheses(script: &Script<'_>, found: &mut Found) {
+    for id in script.tree.ids() {
+        let Some(Node::Arithm(ArithmExpr::Paren(group))) = script.tree.node(id) else {
+            continue;
+        };
+        let is_in_expansion = script
+            .tree
+            .with_ancestors(id)
+            .take_while(|id| matches!(script.tree.node(*id), Some(Node::Arithm(_))))
+            .any(|id| {
+                matches!(
+                    script.tree.role(id),
+                    Role::ParamIndex | Role::SliceOffset | Role::SliceLength
+                )
+            });
+        if matches!(group.x, ArithmExpr::Paren(_))
+            && !is_in_expansion
+            && let Some(inner) = script.tree.children(id).next()
+        {
+            found.add(
+                2322,
+                script.span(inner),
+                "one pair of these parentheses is enough",
+            );
+        }
+        let is_whole = match script.tree.role(id) {
+            Role::Index => true,
+            Role::Arithm => script.tree.parent(id).is_some_and(|parent| {
+                matches!(
+                    script.tree.node(parent),
+                    Some(Node::Part(WordPart::Arithm(_)) | Node::Command(Command::Arithm(_)))
+                )
+            }),
+            _ => false,
+        };
+        if is_whole {
+            found.add(
+                2323,
+                script.span(id),
+                "parentheses around the whole calculation change nothing",
+            );
+        }
+    }
+}
+
 pub(super) fn old_brackets(script: &Script<'_>, found: &mut Found) {
     for (id, part) in script.parts() {
         if matches!(part, WordPart::Arithm(expansion) if expansion.bracket) {
@@ -164,6 +209,17 @@ mod tests {
         ] {
             assert_eq!(places(2004, "bash", text), [""; 0], "{text}");
         }
+    }
+
+    #[test]
+    fn parentheses_around_everything_change_nothing() {
+        let text = "(( (i + 1) )); a[((i))]=1; b $(( (i) )) $(( (i + 1) * 2 )); (( x = (1) ))";
+        assert_eq!(
+            places(2323, "bash", text),
+            ["1:4-1:11", "1:18-1:23", "1:34-1:37"]
+        );
+        assert_eq!(places(2322, "bash", text), ["1:19-1:22"]);
+        assert_eq!(places(2322, "bash", "a ${b[((1))]} ${@:((1))}"), [""; 0]);
     }
 
     #[test]

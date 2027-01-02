@@ -2,6 +2,7 @@ mod arithmetic;
 mod backquotes;
 mod broken;
 mod conditions;
+mod contradictions;
 mod directives;
 mod heredocs;
 mod lists;
@@ -33,10 +34,16 @@ pub(super) const CHECKS: &[Check] = &[
             error(1035),
             error(1036),
             error(1039),
+            error(1046),
+            error(1047),
+            error(1049),
+            error(1050),
             error(1054),
             error(1055),
             error(1056),
             error(1058),
+            error(1061),
+            error(1062),
             error(1064),
             error(1065),
             error(1070),
@@ -71,6 +78,7 @@ pub(super) const CHECKS: &[Check] = &[
         shebang::check,
     ),
     reading(&[warning(1007)], spacing::after_equals),
+    reading(&[error(1097)], spacing::doubled_equals),
     reading(&[error(1039)], heredocs::indented_ends),
     reading(&[error(1017)], returns::carriage_returns),
     reading(&[error(1035)], unreadable::missing_spaces),
@@ -90,6 +98,7 @@ pub(super) const CHECKS: &[Check] = &[
     script(&[style(2006)], backquotes::old),
     script(&[style(2004)], arithmetic::dollars),
     script(&[style(2007)], arithmetic::old_brackets),
+    script(&[style(2322), style(2323)], arithmetic::parentheses),
     script(&[info(2015)], lists::not_an_if),
     script(
         &[
@@ -105,6 +114,15 @@ pub(super) const CHECKS: &[Check] = &[
         ],
         operands::check,
     ),
+    script(
+        &[warning(2055), warning(2252), warning(2333)],
+        contradictions::between_tests,
+    ),
+    script(
+        &[warning(2056), warning(2334)],
+        contradictions::in_arithmetic,
+    ),
+    script(&[style(2331), error(2332)], operators::files),
     script(&[warning(2166)], operators::joins),
     script(
         &[
