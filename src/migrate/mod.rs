@@ -17,6 +17,7 @@ mod oxlint;
 mod python;
 mod swift;
 mod toml_doc;
+pub(crate) mod turn;
 mod typos;
 
 use std::cell::RefCell;
@@ -211,8 +212,10 @@ impl Files {
     }
 
     fn save_on_trial(&self) -> Result<()> {
-        let originals = self.originals()?;
-        self.write_changed().or_else(|error| {
+        let mut originals = self.originals()?;
+        let mut written = Vec::new();
+        self.write_changed(&mut written).or_else(|error| {
+            originals.0.retain(|file| written.contains(&file.path));
             originals
                 .restore()
                 .with_context(|| format!("{error:#}, and what was written before stays"))?;
@@ -220,7 +223,7 @@ impl Files {
         })
     }
 
-    fn write_changed(&self) -> Result<()> {
+    fn write_changed(&self, written: &mut Vec<PathBuf>) -> Result<()> {
         let found = |path: &Path| self.found.borrow().get(path).cloned().flatten();
         for (path, text) in &self.changed {
             if let Some(text) = text {
@@ -233,6 +236,7 @@ impl Files {
                 let amend = || crate::write::amend(path, before.as_deref(), text);
                 crate::write::on_trial(path, amend)
                     .with_context(|| format!("cannot write {}", self.shown(path)))?;
+                written.push(path.clone());
             }
         }
         for (path, _) in self.changed.iter().filter(|(_, text)| text.is_none()) {
@@ -245,17 +249,18 @@ impl Files {
             };
             crate::write::on_trial(path, remove)
                 .with_context(|| format!("cannot remove {}", self.shown(path)))?;
+            written.push(path.clone());
         }
         Ok(())
     }
 
     fn originals(&self) -> Result<Originals> {
-        let texts = self.changed.keys().map(|path| {
-            let text = on_disk(path)?;
+        let texts = self.changed.iter().map(|(path, after)| {
             Ok(Original {
                 path: path.clone(),
-                text,
+                before: on_disk(path)?,
                 target: std::fs::read_link(path).ok(),
+                after: after.clone(),
                 mode: crate::write::mode_of(path),
             })
         });
@@ -323,23 +328,61 @@ impl Files {
     }
 }
 
-#[derive(Debug)]
-struct Original {
-    path: PathBuf,
-    text: Option<String>,
-    target: Option<PathBuf>,
-    mode: Option<std::fs::Permissions>,
-}
-
-#[derive(Debug)]
-struct Originals(Vec<Original>);
-
 fn link(target: &Path, path: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     return std::os::unix::fs::symlink(target, path);
     #[cfg(windows)]
     return std::os::windows::fs::symlink_file(target, path);
 }
+
+#[derive(Debug)]
+struct Original {
+    path: PathBuf,
+    before: Option<String>,
+    target: Option<PathBuf>,
+    mode: Option<std::fs::Permissions>,
+    after: Option<String>,
+}
+
+impl Original {
+    fn is_as_written(&self, now: Option<&str>) -> bool {
+        now.map(plain) == self.after.as_deref().map(plain)
+    }
+
+    fn put_back(&self) -> Result<()> {
+        let Self { path, before, .. } = self;
+        let now = on_disk(path)?;
+        if now == *before {
+            return Ok(());
+        }
+        anyhow::ensure!(
+            self.is_as_written(now.as_deref()),
+            "{} changed in the meantime, so it was not put back",
+            path.display()
+        );
+        if let (Some(target), None) = (&self.target, &now) {
+            return link(target, path)
+                .with_context(|| format!("cannot put back {}", path.display()));
+        }
+        match (before, &now) {
+            (Some(before), now) => crate::write::amend(path, now.as_deref(), before),
+            (None, Some(now)) => crate::write::remove(path, now),
+            (None, None) => Ok(()),
+        }
+        .and_then(|()| {
+            let lost = self.mode.clone().filter(|_| now.is_none());
+            lost.map_or(Ok(()), |mode| std::fs::set_permissions(path, mode))
+        })
+        .with_context(|| format!("cannot put back {}", path.display()))
+    }
+}
+
+fn plain(text: &str) -> String {
+    text.trim_start_matches('\u{feff}').replace("\r\n", "\n")
+}
+
+#[derive(Debug)]
+struct Originals(Vec<Original>);
 
 impl Originals {
     fn keep(&self) {
@@ -349,34 +392,14 @@ impl Originals {
     }
 
     fn restore(&self) -> Result<()> {
-        let restored = self.put_back();
+        let failed: Vec<String> = self
+            .0
+            .iter()
+            .filter_map(|file| file.put_back().err())
+            .map(|error| format!("{error:#}"))
+            .collect();
         self.keep();
-        restored
-    }
-
-    fn put_back(&self) -> Result<()> {
-        for file in &self.0 {
-            let (path, before) = (&file.path, &file.text);
-            let now = on_disk(path)?;
-            if now == *before {
-                continue;
-            }
-            if let (Some(target), None) = (&file.target, &now) {
-                link(target, path)
-                    .with_context(|| format!("cannot put back {}", path.display()))?;
-                continue;
-            }
-            match (before, &now) {
-                (Some(before), now) => crate::write::amend(path, now.as_deref(), before),
-                (None, Some(now)) => crate::write::remove(path, now),
-                (None, None) => Ok(()),
-            }
-            .with_context(|| format!("cannot put back {}", path.display()))?;
-            if let (None, Some(mode)) = (&now, file.mode.clone()) {
-                std::fs::set_permissions(path, mode)
-                    .with_context(|| format!("cannot put back {}", path.display()))?;
-            }
-        }
+        anyhow::ensure!(failed.is_empty(), failed.join("\n"));
         Ok(())
     }
 }
@@ -723,6 +746,7 @@ fn summary(sources: &[Source]) -> String {
 
 fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     let top = crate::hooks::toplevel(&std::env::current_dir()?)?;
+    let _turn = turn::Turn::take(&top)?;
     let mut files = Files::new(&top);
     let mut sources = Vec::new();
     let beside = beside::Beside::new(&files)?;
@@ -805,4 +829,34 @@ fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     }
     crate::footer::say(summary(&sources));
     Ok(code)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Files;
+
+    #[test]
+    fn puts_back_its_own_changes_and_leaves_those_of_another_run() {
+        let folder = tempfile::tempdir().unwrap();
+        let at = |name: &str| folder.path().join(name);
+        let text = |name: &str| std::fs::read_to_string(at(name)).ok();
+        for name in ["a.toml", "b.toml", "c.toml"] {
+            std::fs::write(at(name), "old\n").unwrap();
+        }
+        let mut files = Files::new(folder.path());
+        for name in ["a.toml", "b.toml", "new.toml"] {
+            drop(files.read(&at(name)).unwrap());
+            drop(files.changed.insert(at(name), Some("ours\n".into())));
+        }
+        drop(files.changed.insert(at("c.toml"), None));
+        let originals = files.originals().unwrap();
+        files.save().unwrap();
+        std::fs::write(at("a.toml"), "another run\n").unwrap();
+        let error = originals.restore().unwrap_err().to_string();
+        assert!(error.contains("a.toml changed in the meantime"), "{error}");
+        assert_eq!(text("a.toml").unwrap(), "another run\n");
+        assert_eq!(text("b.toml").unwrap(), "old\n");
+        assert_eq!(text("c.toml").unwrap(), "old\n");
+        assert_eq!(text("new.toml"), None);
+    }
 }
