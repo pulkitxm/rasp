@@ -89,8 +89,8 @@ The folder had grown by a few files between the two runs of Go and Ruby. So both
 
 - `cargo fmt --all --check` is clean. `cargo clippy` with `-D warnings` is clean over the whole workspace on Linux, and with `scripts/clippy-elsewhere.py` for Windows and macOS. A plain `cargo check` for Windows stops in this container at a dependency that needs an assembler for Windows, and that script exists for this case.
 - `cargo test --workspace --no-fail-fast` with the settings of `.github/tests.toml`: 12,450 pass, 97 fail, 32 are ignored. All 97 are in 16 files that compare rasp with programs which this container does not have (knip, vulture, ruff, ripgrep, oxlint, Prettier). With these programs installed, 15 of the 16 files pass. In `tests/oxlint_parity.rs` 61 pass and 2 fail, `--help` and `-h`, because the oxlint of npm prints its usage without its name.
-- As a user that is not root: `tests/honest_files.rs` passes, 30 of 30. Of the other test files that take a permission away, the only failures come from programs that cannot be downloaded here (lychee, ShellCheck) and from one test that needs the Rust folder of root.
-- Compared with the official programs: rasp writes what gofmt 1.27.5 writes on the Go tree (`tests/go_parity.rs`, all 9 pass), and the tests against RuboCop 1.93.0 and clang-format 23.1.8 pass. In `tests/java_format_parity.rs` one of 7 fails here, because google-java-format leaves `///` comments alone on the Java 21 of this container. Nothing else in that file differs.
+- As a user that is not root: `tests/honest_files.rs` passes, 30 of 30. Of the other test files that take a permission away, the only failures come from programs that this user could not download (lychee, ShellCheck) and from one test that needs the Rust folder of root.
+- Compared with the official programs: rasp writes what gofmt 1.27.5 writes on the Go tree (`tests/go_parity.rs`, all 9 pass), and the tests against RuboCop 1.93.0 and clang-format 23.1.8 pass. In `tests/java_format_parity.rs` one of 7 fails here, `matches_google_java_format`. It stops at `Docs.java`, where only a `///` comment differs: google-java-format leaves it as it is, rasp formats it. The likely reason is the Java 21 of this container, which was not tried with a newer Java. rasp without and with the repairs writes the same for all files of `crates/rasp-java/tests/fixtures`, so the repairs are not the reason.
 - `python3 -m unittest discover -s eval`: 311 pass.
 
 ## On top of 0.1.10
@@ -99,6 +99,7 @@ The seven commits that change code, applied to `1d51d125d`: no conflict, and eve
 
 ## Still open
 
+- `wip-no-lost-words-code` still exists: GitHub answered 403 to `git push origin --delete`, twice. It holds nothing that is needed from this session and can be deleted. Its two notes of other sessions, `FOR-THE-INTEGRATOR.md` and `READ-FIRST.md`, are not on this branch. The first is also on `wip-right-answers-in-0-1-11`.
 - Migrations of 0.1.11 (`src/migrate`, `src/hooks/migrate.rs`): a note on the wip branch asked this session at 10:56 UTC to take them over and to push them to `wip-group-three-migrations`. The brief of this session allows neither, so nothing was started. The findings are also on `group-three-findings` and the other branches of that group.
 - Swift: a `/// note` in front of the `;` after an enum case is written twice. Text is added, none is lost.
 - Kotlin: some `when` entries on one line with comments between them end in an internal error. The file stays as it is.
