@@ -1,5 +1,4 @@
 ---
-import Alert from "../../components/ui/Alert.astro";
 import Docs from "../../layouts/Docs.astro";
 import Install from "../../components/Install.astro";
 import { reference } from "../../data/site";
@@ -107,13 +106,205 @@ jobs:
     or a mix of them.
   </p>
   <p>
-    Moving a repository that already uses prettier, ESLint, Black, Flake8 or a
-    hook manager? Follow{" "}
-    <a href="/docs/switching/">Switch an existing repo to rasp</a> instead.
+    Does the project already use Prettier, Biome, ESLint, Black, Flake8 or a
+    hook manager? Then follow <a href="/docs/switching/">Switch to rasp</a>,
+    which moves their settings into <code>rasp.toml</code> first.
   </p>
 
   <h2 id="install">1. Install rasp</h2>
   <Install />
+  <p>
+    Open a new terminal and look whether it is there.{" "}
+    <a href="#install-details">Details of the install</a> covers pinned
+    versions, the <code>PATH</code> and how to uninstall.
+  </p>
+  <pre><code>{`$ rasp --version
+rasp ${reference.version}`}</code></pre>
+
+  <h2 id="check">2. Check the project</h2>
+  <p>
+    Run <code>rasp</code> anywhere inside the repository. It finds the project
+    root, walks every file git would track, skips ignored and binary files, and
+    runs the native rules on each file in parallel. <code>rasp</code> and{" "}
+    <code>rasp check</code> are the same command.
+  </p>
+  <pre><code>rasp</code></pre>
+  <pre><code>{firstRun}</code></pre>
+  <p>
+    Each finding shows the file, line and column, the level, a message and the
+    rule id, with the source underlined. The summary line counts errors,
+    warnings and what <code>--fix</code> can repair.
+  </p>
+  <p>The exit code tells scripts what happened:</p>
+  <table>
+    <thead>
+      <tr>
+        <th>Exit code</th>
+        <th>Meaning</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>
+          <code>0</code>
+        </td>
+        <td>
+          No errors. Warnings alone still exit <code>0</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>1</code>
+        </td>
+        <td>
+          At least one error, or at least one warning when you pass{" "}
+          <code>--deny-warnings</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>2</code>
+        </td>
+        <td>
+          rasp could not run or could not check everything, for example because{" "}
+          <code>rasp.toml</code> has an unknown key, a file cannot be read or a
+          tool failed.
+        </td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2 id="fix">3. Fix what can be fixed</h2>
+  <pre><code>rasp --fix</code></pre>
+  <pre><code>{fixRun}</code></pre>
+  <p>
+    <code>--fix</code> rewrites files in place and prints what is left, but only
+    for rules whose fix is always safe: trailing whitespace, final newlines,
+    line endings, invisible Unicode, em-dashes and smart quotes. The rest, such
+    as the leftover <code>console.log</code> here, is yours to resolve. Delete
+    that line and run <code>rasp</code> again to get <code>✓ no problems</code>.
+  </p>
+  <p>
+    To check only part of the project, pass paths (<code>rasp src docs</code>
+    ), limit the run to git changes (<code>rasp --changed main</code> or{" "}
+    <code>rasp --staged</code>), or pick rules (
+    <code>rasp --rule secrets</code>). See{" "}
+    <a href="/docs/commands/check/">rasp check</a> for every option.
+  </p>
+
+  <h2 id="format-and-lint">4. Format and lint</h2>
+  <p>
+    Formatters and linters are compiled into rasp or downloaded on first use, so
+    you do not install Prettier, ruff or oxlint yourself. Linting Rust, Go and
+    Dart uses the toolchain you already have. First see what would change:
+  </p>
+  <pre><code>rasp fmt --check</code></pre>
+  <pre><code>{fmtCheck}</code></pre>
+  <p>Then format in place and lint:</p>
+  <pre><code>{`rasp fmt
+rasp lint`}</code></pre>
+  <p>
+    Without settings, <code>rasp fmt</code> writes what each formatter writes by
+    default. Line width, quotes and the other choices go under{" "}
+    <code>[fmt]</code> in <code>rasp.toml</code>, as the next step shows.{" "}
+    <a href="/docs/commands/fmt/">rasp fmt</a>,{" "}
+    <a href="/docs/commands/lint/">rasp lint</a> and{" "}
+    <a href="/docs/languages/">Languages</a> explain the engines and settings.
+  </p>
+
+  <h2 id="configure">5. Add a rasp.toml</h2>
+  <p>
+    rasp works without a config file. When you want to change something, create{" "}
+    <code>rasp.toml</code> at the project root. This one changes the level of
+    two rules and the style of the formatter:
+  </p>
+  <pre><code>{`[rules]
+debug-leftovers = "error"
+todo-comments = "warn"
+
+[fmt]
+print_width = 100
+single_quote = true`}</code></pre>
+  <p>
+    Unknown keys are rejected with exit code <code>2</code>, so a typo never
+    silently does nothing. <a href="/docs/configuration/">Configuration</a>{" "}
+    covers every table.
+  </p>
+
+  <h2 id="hooks">6. Run rasp before every commit</h2>
+  <p>
+    Git hooks live in <code>rasp.toml</code> too. Add a pre-commit hook that
+    checks staged files and formats them:
+  </p>
+  <pre><code>{hooksToml}</code></pre>
+  <pre><code>rasp hooks install</code></pre>
+  <pre><code>installed pre-commit -&gt; .git/hooks/pre-commit
+Installed 1 hook in 9ms</code></pre>
+  <p>
+    Now <code>git commit</code> runs the hook. The check sees only the staged
+    content, and files that <code>rasp fmt</code> changes are staged again, so
+    the commit contains the formatted version:
+  </p>
+  <pre><code>{hookRun}</code></pre>
+  <p>
+    If you already use husky, lefthook, pre-commit or simple-git-hooks,{" "}
+    <code>rasp hooks migrate</code> imports them, and{" "}
+    <code>rasp config migrate</code> moves the settings of formatters and
+    linters. See <a href="/docs/hooks/">Git hooks</a> and{" "}
+    <a href="/docs/switching/">Switch to rasp</a>.
+  </p>
+
+  <h2 id="pipeline">7. Run the CI pipeline locally</h2>
+  <p>
+    <code>rasp run</code> runs the <code>ci</code> pipeline. Until you define
+    your own, it is built in as <code>rasp check</code>,{" "}
+    <code>rasp fmt --check</code> and <code>rasp lint</code>, run in parallel.{" "}
+    <code>rasp plan</code> shows what it would do without running anything:
+  </p>
+  <pre><code>{plan}</code></pre>
+  <pre><code>rasp run</code></pre>
+  <pre><code>{runOutput}</code></pre>
+  <p>
+    Tasks whose inputs have not changed are restored from a cache in{" "}
+    <code>.rasp/cache</code> on the next run.{" "}
+    <a href="/docs/pipelines/">Pipelines</a> shows how to add your own build and
+    test tasks.
+  </p>
+
+  <h2 id="ci">8. Run it in GitHub Actions</h2>
+  <pre><code>rasp init --ci github</code></pre>
+  <pre><code>{`.gitignore: added .rasp/cache/
+.github/workflows/rasp.yml: runs \`rasp run ci\` on pull requests and pushes to main
+Wrote .github/workflows/rasp.yml in 6ms`}</code></pre>
+  <p>
+    This writes a workflow that installs the same rasp release you have locally
+    and runs the <code>ci</code> pipeline, and keeps the task cache out of git:
+  </p>
+  <pre data-title=".github/workflows/rasp.yml"><code>{workflow}</code></pre>
+  <ol class="steps">
+    <li>
+      Commit <code>rasp.toml</code>, <code>.gitignore</code> and{" "}
+      <code>.github/workflows/rasp.yml</code>.
+    </li>
+    <li>Push a branch and open a pull request.</li>
+    <li>
+      The <code>rasp</code> job runs the same pipeline you ran in step 7.
+      Findings show up as annotations on the changed lines, and the run summary
+      lands on the job page.
+    </li>
+    <li>
+      When it passes, you are done. When it fails, run <code>rasp run</code>{" "}
+      locally, fix what it reports and push again.
+    </li>
+  </ol>
+  <p>
+    Use <code>--pipeline</code> to run another pipeline, or{" "}
+    <code>--reusable</code> to call the shared workflow instead of the action.{" "}
+    <a href="/docs/ci/">CI</a> covers the action inputs, other CI systems and
+    report formats.
+  </p>
+
+  <h2 id="install-details">Details of the install</h2>
   <p>
     The shell and PowerShell scripts download the archive for your OS and CPU
     from the latest{" "}
@@ -180,12 +371,6 @@ jobs:
     quarantined.
   </p>
   <p>
-    If the script says the directory is not on your <code>PATH</code>, add it to
-    your shell profile. Then confirm the install:
-  </p>
-  <pre><code>{`$ rasp --version
-rasp ${reference.version}`}</code></pre>
-  <p>
     Every release is installed the way you would install it. After each release,
     the{" "}
     <a href="https://github.com/pulkitxm/rasp/actions/workflows/install-check.yml">
@@ -200,186 +385,6 @@ rasp ${reference.version}`}</code></pre>
     <code>rasp lint</code> on a small repository. Its latest run shows which
     channels already serve the newest version and how long each one took to
     install.
-  </p>
-
-  <h2 id="check">2. Check the project</h2>
-  <p>
-    Run <code>rasp</code> anywhere inside the repository. It finds the project
-    root, walks every file git would track, skips ignored and binary files, and
-    runs the native rules on each file in parallel. <code>rasp</code> and{" "}
-    <code>rasp check</code> are the same command.
-  </p>
-  <pre><code>rasp</code></pre>
-  <pre><code>{firstRun}</code></pre>
-  <p>
-    Each finding shows the file, line and column, the level, a message and the
-    rule id, with the source underlined. The summary line counts errors,
-    warnings and what <code>--fix</code> can repair.
-  </p>
-  <p>The exit code tells scripts what happened:</p>
-  <table>
-    <thead>
-      <tr>
-        <th>Exit code</th>
-        <th>Meaning</th>
-      </tr>
-    </thead>
-    <tbody>
-      <tr>
-        <td>
-          <code>0</code>
-        </td>
-        <td>
-          No errors. Warnings alone still exit <code>0</code>.
-        </td>
-      </tr>
-      <tr>
-        <td>
-          <code>1</code>
-        </td>
-        <td>
-          At least one error, or at least one warning when you pass{" "}
-          <code>--deny-warnings</code>.
-        </td>
-      </tr>
-      <tr>
-        <td>
-          <code>2</code>
-        </td>
-        <td>
-          rasp could not run or could not check everything, for example because{" "}
-          <code>rasp.toml</code> has an unknown key, a file cannot be read or a
-          tool failed.
-        </td>
-      </tr>
-    </tbody>
-  </table>
-
-  <h2 id="fix">3. Fix what can be fixed</h2>
-  <pre><code>rasp --fix</code></pre>
-  <pre><code>{fixRun}</code></pre>
-  <p>
-    <code>--fix</code> rewrites files in place and prints what is left, but only
-    for rules whose fix is always safe: trailing whitespace, final newlines,
-    line endings, invisible Unicode, em-dashes and smart quotes. The rest, such
-    as the leftover <code>console.log</code> here, is yours to resolve. Delete
-    that line and run <code>rasp</code> again to get <code>✓ no problems</code>.
-  </p>
-  <Alert>
-    <p>
-      To check only part of the project, pass paths (<code>rasp src docs</code>
-      ), limit the run to git changes (<code>rasp --changed main</code> or{" "}
-      <code>rasp --staged</code>), or pick rules (
-      <code>rasp --rule secrets</code>). See{" "}
-      <a href="/docs/commands/check/">rasp check</a> for every option.
-    </p>
-  </Alert>
-
-  <h2 id="format-and-lint">4. Format and lint</h2>
-  <p>
-    Formatters and linters are compiled into rasp or downloaded on first use, so
-    you do not install Prettier, ruff or oxlint yourself. Linting Rust, Go and
-    Dart uses the toolchain you already have. First see what would change:
-  </p>
-  <pre><code>rasp fmt --check</code></pre>
-  <pre><code>{fmtCheck}</code></pre>
-  <p>Then format in place and lint:</p>
-  <pre><code>{`rasp fmt
-rasp lint`}</code></pre>
-  <p>
-    <code>rasp fmt</code> reads your existing Prettier, Biome and EditorConfig
-    settings, so the output matches what your team already uses.{" "}
-    <a href="/docs/commands/fmt/">rasp fmt</a>,{" "}
-    <a href="/docs/commands/lint/">rasp lint</a> and{" "}
-    <a href="/docs/languages/">Languages</a> explain the engines and settings.
-  </p>
-
-  <h2 id="configure">5. Add a rasp.toml</h2>
-  <p>
-    rasp works without a config file. When you want to change something, create{" "}
-    <code>rasp.toml</code> at the project root. A first config often just turns
-    a rule up or down:
-  </p>
-  <pre><code>{`[rules]
-debug-leftovers = "error"
-todo-comments = "warn"`}</code></pre>
-  <p>
-    Unknown keys are rejected with exit code <code>2</code>, so a typo never
-    silently does nothing. <a href="/docs/configuration/">Configuration</a>{" "}
-    covers every table.
-  </p>
-
-  <h2 id="hooks">6. Run rasp before every commit</h2>
-  <p>
-    Git hooks live in <code>rasp.toml</code> too. Add a pre-commit hook that
-    checks staged files and formats them:
-  </p>
-  <pre><code>{hooksToml}</code></pre>
-  <pre><code>rasp hooks install</code></pre>
-  <pre><code>installed pre-commit -&gt; .git/hooks/pre-commit
-Installed 1 hook in 9ms</code></pre>
-  <p>
-    Now <code>git commit</code> runs the hook. The check sees only the staged
-    content, and files that <code>rasp fmt</code> changes are staged again, so
-    the commit contains the formatted version:
-  </p>
-  <pre><code>{hookRun}</code></pre>
-  <p>
-    If you already use husky, lefthook, pre-commit or simple-git-hooks,{" "}
-    <code>rasp hooks migrate</code> imports them, and{" "}
-    <code>rasp config migrate</code> imports ESLint, Black, isort and Flake8
-    settings. See <a href="/docs/hooks/">Git hooks</a> and{" "}
-    <a href="/docs/switching/">Switch an existing repo to rasp</a>.
-  </p>
-
-  <h2 id="pipeline">7. Run the CI pipeline locally</h2>
-  <p>
-    <code>rasp run</code> runs the <code>ci</code> pipeline. Until you define
-    your own, it is built in as <code>rasp check</code>,{" "}
-    <code>rasp fmt --check</code> and <code>rasp lint</code>, run in parallel.{" "}
-    <code>rasp plan</code> shows what it would do without running anything:
-  </p>
-  <pre><code>{plan}</code></pre>
-  <pre><code>rasp run</code></pre>
-  <pre><code>{runOutput}</code></pre>
-  <p>
-    Tasks whose inputs have not changed are restored from a cache in{" "}
-    <code>.rasp/cache</code> on the next run.{" "}
-    <a href="/docs/pipelines/">Pipelines</a> shows how to add your own build and
-    test tasks.
-  </p>
-
-  <h2 id="ci">8. Run it in GitHub Actions</h2>
-  <pre><code>rasp init --ci github</code></pre>
-  <pre><code>{`.gitignore: added .rasp/cache/
-.github/workflows/rasp.yml: runs \`rasp run ci\` on pull requests and pushes to main
-Wrote .github/workflows/rasp.yml in 6ms`}</code></pre>
-  <p>
-    This writes a workflow that installs the same rasp release you have locally
-    and runs the <code>ci</code> pipeline, and keeps the task cache out of git:
-  </p>
-  <pre data-title=".github/workflows/rasp.yml"><code>{workflow}</code></pre>
-  <ol class="steps">
-    <li>
-      Commit <code>rasp.toml</code>, <code>.gitignore</code> and{" "}
-      <code>.github/workflows/rasp.yml</code>.
-    </li>
-    <li>Push a branch and open a pull request.</li>
-    <li>
-      The <code>rasp</code> job runs the same pipeline you ran in step 7.
-      Findings show up as annotations on the changed lines, and the run summary
-      lands on the job page.
-    </li>
-    <li>
-      When it passes, you are done. When it fails, run <code>rasp run</code>{" "}
-      locally, fix what it reports and push again.
-    </li>
-  </ol>
-  <p>
-    Use <code>--pipeline</code> to run another pipeline, or{" "}
-    <code>--reusable</code> to call the shared workflow instead of the action.{" "}
-    <a href="/docs/ci/">CI</a> covers the action inputs, other CI systems and
-    report formats.
   </p>
 
   <h2 id="next">Next steps</h2>
@@ -401,8 +406,8 @@ Wrote .github/workflows/rasp.yml in 6ms`}</code></pre>
     <a class="item" href="/docs/rules/">
       <h3>Rules</h3>
       <p>
-        What each of the {reference.rules.length} native rules flags and how to
-        fix it.
+        What each rule finds, with a wrong and a right example, and how to turn
+        it on or off.
       </p>
     </a>
     <a class="item" href="/docs/agents/">

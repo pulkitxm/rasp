@@ -168,7 +168,7 @@ python3 eval/run.py report --results local/repos --local swr.md`;
     <ol class="claims">
       {claims.map((claim) => (
         <li id={claim.id}>
-          {claim.text} <a href={claim.evidence}>See the evidence</a>
+          {claim.text} <a href={claim.evidence}>{claim.label}</a>
         </li>
       ))}
     </ol>

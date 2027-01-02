@@ -1,6 +1,9 @@
 #:schema https://raw.githubusercontent.com/pulkitxm/rasp/main/schema/rasp.schema.json
 preset = "recommended"
 
+[fmt]
+single_quote = true
+
 [rules]
 debug-leftovers = "error"
 

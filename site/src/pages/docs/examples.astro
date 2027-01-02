@@ -40,7 +40,7 @@ const examples: Example[] = [
     id: "typescript",
     title: "A web app in TypeScript",
     about:
-      "The app keeps its `.prettierrc`, and rasp reads it. TypeScript and the tests stay what they are, and run as tasks.",
+      "The style of the code is under `[fmt]`. TypeScript and the tests stay what they are, and run as tasks.",
     files: [
       { title: "rasp.toml", text: typescript },
       { title: "src/cart.ts", text: typescriptCode },
@@ -56,7 +56,7 @@ const examples: Example[] = [
     id: "python",
     title: "A Python service",
     about:
-      "The settings of ruff stay in `pyproject.toml`. You do not need ruff itself: it is inside rasp.",
+      "`[lint.python]` takes the settings of ruff. You do not need ruff itself: it is inside rasp.",
     files: [
       { title: "rasp.toml", text: python },
       { title: "orders/pricing.py", text: pythonCode },
@@ -87,7 +87,7 @@ const examples: Example[] = [
     id: "rust",
     title: "A Rust project",
     about:
-      "rasp formats as rustfmt does and reads `rustfmt.toml`. Linting runs `cargo clippy` from your toolchain.",
+      "rasp formats as rustfmt does, without rustfmt. Linting runs `cargo clippy` from your toolchain.",
     files: [
       { title: "rasp.toml", text: rust },
       { title: "src/lib.rs", text: rustCode },
