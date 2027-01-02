@@ -810,7 +810,9 @@ impl Tree {
             Some(path) => {
                 let text = crate::engine::read_text(path)
                     .with_context(|| format!("cannot read {}", path.display()))?;
-                let config = Config::from_table(table(&text, path)?, path)?;
+                let mut table = table(&text, path)?;
+                anchor_lint(&mut table, root);
+                let config = Config::from_table(table, path)?;
                 Some(Arc::new(Home::with(
                     root.to_path_buf(),
                     config,

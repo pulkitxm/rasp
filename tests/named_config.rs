@@ -175,6 +175,25 @@ fn a_named_rasp_file_takes_the_place_of_rasp_toml_for_all_linters_at_once() {
 }
 
 #[test]
+fn the_globs_for_python_in_a_named_rasp_file_start_in_its_folder() {
+    let settings = "[lint.python.lint]\nselect = [\"F401\"]\n\n[lint.python.lint.per-file-ignores]\n\"src/*.py\" = [\"F401\"]\n";
+    for (name, args) in [
+        ("rasp.toml", &[][..]),
+        (OTHER, &["--config", "../team.toml"]),
+    ] {
+        let repo = Repo::new(&[
+            (name, settings),
+            ("src/a.py", "import os\n"),
+            ("lib/a.py", "import os\n"),
+        ]);
+        for (below, found) in [("src", &[][..]), ("lib", &["ruff/F401"])] {
+            let (_, diagnostics, said) = repo.linted(below, args);
+            assert_eq!(rules(&diagnostics), found, "{name} {below}: {said}");
+        }
+    }
+}
+
+#[test]
 fn a_mistake_in_a_named_rasp_file_is_told_by_rasp() {
     let repo = Repo::new(&[
         (OTHER, "[lint]\nstrict = true\n\n[filez]\nexclude = []\n"),
