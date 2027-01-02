@@ -21,8 +21,9 @@ const PATIENCE_AT_THE_END: Duration = Duration::from_secs(1);
 static TRIALS: Mutex<BTreeMap<PathBuf, Trial>> = Mutex::new(BTreeMap::new());
 
 pub(crate) struct Trial {
-    before: String,
-    after: String,
+    before: Option<String>,
+    after: Option<String>,
+    target: Option<PathBuf>,
 }
 
 fn trials() -> MutexGuard<'static, BTreeMap<PathBuf, Trial>> {
@@ -40,12 +41,40 @@ pub(crate) fn try_out(path: &Path, before: &str, after: &str) -> io::Result<()> 
     let mut trials = trials();
     update(path, before, after)?;
     let trial = Trial {
-        before: before.to_owned(),
-        after: after.to_owned(),
+        before: Some(before.to_owned()),
+        after: Some(after.to_owned()),
+        target: None,
     };
     drop(trials.insert(path.to_path_buf(), trial));
     drop(trials);
     Ok(())
+}
+
+pub(crate) fn on_trial(path: &Path, save: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+    #[cfg(windows)]
+    crate::child::clean_up_after_ctrl_c();
+    crate::child::watch_signals();
+    let mut trials = trials();
+    let (before, target) = (whole_text(path)?, std::fs::read_link(path).ok());
+    save()?;
+    let after = whole_text(path)?;
+    trials
+        .entry(path.to_path_buf())
+        .or_insert(Trial {
+            before,
+            after: None,
+            target,
+        })
+        .after = after;
+    drop(trials);
+    Ok(())
+}
+
+fn whole_text(path: &Path) -> io::Result<Option<String>> {
+    match rasp_write::read_disk_to_string(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        read => read.map(Some),
+    }
 }
 
 pub(crate) fn keep(path: &Path) {
@@ -73,17 +102,38 @@ pub(crate) fn take_back(path: &Path) -> io::Result<()> {
 }
 
 fn undo(path: &Path, trial: &Trial, written: Option<&Blocked>) -> io::Result<()> {
-    let undone = written.map_or_else(
-        || rasp_write::update(path, &trial.after, &trial.before),
-        |written| rasp_write::update_while_blocked(written, path, &trial.after, &trial.before),
-    );
+    let undone = match (&trial.before, &trial.after) {
+        (Some(before), Some(after)) => written.map_or_else(
+            || rasp_write::update(path, after, before),
+            |written| rasp_write::update_while_blocked(written, path, after, before),
+        ),
+        (None, Some(after)) => whole_text(path).and_then(|now| {
+            if now.as_ref() == Some(after) {
+                std::fs::remove_file(path)
+            } else {
+                Err(io::Error::other("somebody changed it"))
+            }
+        }),
+        (Some(before), None) => put_back(path, before, trial.target.as_deref()),
+        (None, None) => Ok(()),
+    };
     undone.or_else(|error| {
         let is_back = rasp_write::read_disk(path).map_or_else(
             |error| error.kind() == io::ErrorKind::NotFound,
-            |now| now == trial.before.as_bytes(),
+            |now| Some(now.as_slice()) == trial.before.as_deref().map(str::as_bytes),
         );
         if is_back { Ok(()) } else { Err(error) }
     })
+}
+
+fn put_back(path: &Path, before: &str, target: Option<&Path>) -> io::Result<()> {
+    if let Some(target) = target {
+        #[cfg(unix)]
+        return std::os::unix::fs::symlink(target, path);
+        #[cfg(windows)]
+        return std::os::windows::fs::symlink_file(target, path);
+    }
+    std::fs::File::create_new(path)?.write_all(before.as_bytes())
 }
 
 pub(crate) fn end_trials(stop_the_tools: impl FnOnce(), written: Option<&Blocked>) {
@@ -113,7 +163,7 @@ fn tell(path: &Path, error: &io::Error) {
     use std::os::windows::io::AsHandle as _;
 
     let text = format!(
-        "rasp: {} has a fix that clippy did not confirm, and {NOT_TAKEN_BACK}: {error}\n",
+        "rasp: {} has a change that was not confirmed, and {NOT_TAKEN_BACK}: {error}\n",
         path.display()
     );
     #[cfg(unix)]

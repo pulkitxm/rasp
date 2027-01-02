@@ -1112,3 +1112,32 @@ fn globs_of_biome_1_hold_at_every_depth() {
         assert_eq!(errors, found, "{key} {glob}\n{said}\n{out}");
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn a_move_that_is_stopped_before_its_proof_is_undone() {
+    let old = "{ \"semi\": false }\n";
+    let repo = Repo::new(&[(".prettierrc", old)]);
+    for number in 0..3000 {
+        let text = format!("const  a{number} = [1,2,  3];\n").repeat(20);
+        std::fs::write(repo.root.join(format!("{number}.js")), text).unwrap();
+    }
+    let mut run = Command::new(RASP)
+        .args(["config", "migrate", "--remove-sources"])
+        .current_dir(&repo.root)
+        .env("RASP_NO_CACHE", "1")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    while repo.exists(".prettierrc") {
+        assert!(run.try_wait().unwrap().is_none(), "it ended with no move");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    let id = run.id().to_string();
+    let sent = Command::new("kill").args(["-INT", &id]).status().unwrap();
+    assert!(sent.success());
+    assert!(!run.wait().unwrap().success());
+    assert_eq!(repo.read(".prettierrc"), old);
+    assert!(!repo.exists("rasp.toml"));
+}

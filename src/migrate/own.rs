@@ -365,7 +365,10 @@ fn settled(
     let settled = super::biome::settle(next, &config_path(next));
     *files = Files::new(&next.top);
     let settled = match settled {
-        Ok(settled) => settled,
+        Ok(settled) => {
+            kept.keep();
+            settled
+        }
         Err(error) => {
             kept.restore()?;
             source.imported.clear();
@@ -427,10 +430,14 @@ fn prove(next: &Files, proof: Proof) -> Result<Verdict> {
         }
     };
     let kept = next.originals()?;
-    next.save()?;
+    if let Err(error) = next.save_on_trial() {
+        kept.restore()?;
+        return Err(error);
+    }
     let after = findings(&next.top, proof);
     match after {
         Ok(after) if after == before => {
+            kept.keep();
             let skipped = before.iter().filter(|row| row.starts_with(SKIPPED));
             Ok(Verdict::Same(before.len() - skipped.count()))
         }
