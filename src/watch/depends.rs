@@ -198,7 +198,7 @@ fn governs(path: &Path) -> Option<Governs> {
         .then_some(Governs::Only(Language::Other(Linter::Java)))
 }
 
-pub(super) fn is_config(path: &Path) -> bool {
+pub(crate) fn is_config(path: &Path) -> bool {
     governs(path).is_some()
 }
 

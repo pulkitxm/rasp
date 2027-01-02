@@ -35,14 +35,24 @@ use crate::diagnostic::Fix;
 
 const CONFIG_FILES: &[&str] = &[
     "**/{rasp.toml,.rasp.toml,.raspignore,.ignore,.gitignore,.editorconfig}",
-    "**/{pyproject.toml,ruff.toml,.ruff.toml,setup.cfg,tox.ini}",
-    "**/{.oxlintrc.json,.oxlintrc.jsonc,oxlint.config.ts,tsconfig.json,jsconfig.json,package.json,.eslintignore}",
+    "**/{pyproject.toml,ruff.toml,.ruff.toml,setup.cfg,setup.py,tox.ini,requirements.txt,Pipfile}",
+    "**/{.oxlintrc.json,.oxlintrc.jsonc,oxlint.config.*,.eslintignore,.eslintrc,.eslintrc.*,tsconfig*.json,jsconfig*.json}",
+    "**/{package.json,turbo.json,turbo.jsonc,pnpm-workspace.yaml,.npmrc}",
     "**/{.prettierrc,.prettierrc.*,prettier.config.*,.prettierignore,biome.json,biome.jsonc,.oxfmtrc.json,.oxfmtrc.jsonc}",
-    "**/{typos.toml,_typos.toml,.typos.toml,Cargo.toml,Cargo.lock,clippy.toml,.clippy.toml,rustfmt.toml,.rustfmt.toml,go.mod}",
-    "**/{.sqlfluff,.sqlfluffignore,.sqruff,.sqruffignore,.shellcheckrc,shellcheckrc,.hadolint.yaml,.hadolint.yml,hadolint.yaml,hadolint.yml}",
-    "**/{.swiftlint.yml,.swift-format,.swiftformat,.rubocop,.rubocop.yml,.rubocop_todo.yml,.standard.yml,.standard_todo.yml,.clang-tidy,.clang-format,.clangd,compile_commands.json}",
-    "**/{analysis_options.yaml,pubspec.yaml,buf.yaml,buf.work.yaml,.tflint.hcl,.tflint.json,lychee.toml,.lycheeignore,actionlint.yaml,actionlint.yml}",
-    "**/{mago.*,mago.dist.*,checkstyle.xml,google_checks.xml,sun_checks.xml,pmd.xml,pmd-ruleset.xml}",
+    "**/{typos.toml,_typos.toml,.typos.toml,lychee.toml,.lycheeignore}",
+    "**/{Cargo.toml,Cargo.lock,clippy.toml,.clippy.toml,rustfmt.toml,.rustfmt.toml,rust-toolchain,rust-toolchain.toml}",
+    "**/.cargo/{config,config.toml}",
+    "**/{go.mod,go.sum,go.work,go.work.sum}",
+    "**/{.sqlfluff,.sqlfluffignore,.sqruff,.sqruffignore,dbt_project.yml}",
+    "**/{.shellcheckrc,shellcheckrc,.hadolint.yaml,.hadolint.yml,hadolint.yaml,hadolint.yml}",
+    "**/{.swiftlint.yml,.swiftlint.yaml,.swift-format,.swift-format-ignore,.swiftformat}",
+    "**/{.rubocop*,.standard.yml,.standard_todo.yml,Gemfile,Gemfile.lock,gems.rb,gems.locked,*.gemspec,.ruby-version,.tool-versions,mise.toml,.mise.toml}",
+    "**/.config/rubocop/config.yml",
+    "**/{.clang-tidy,.clang-format,_clang-format,.clang-format-ignore,.clangd,compile_commands.json,compile_flags.txt,CMakeLists.txt}",
+    "**/{analysis_options.yaml,pubspec.yaml,pubspec.lock,buf.*,.tflint.hcl,.tflint.json,.terraform.lock.hcl}",
+    "**/{actionlint.yaml,actionlint.yml,action.yml,action.yaml}",
+    "**/{composer.json,mago.*,pom.xml,build.gradle,build.gradle.kts,settings.gradle,settings.gradle.kts}",
+    "**/{*checkstyle*.xml,google_checks.xml,sun_checks.xml,*pmd*.xml,*ruleset*.xml,*suppressions*.xml}",
 ];
 
 #[derive(Debug)]
@@ -1109,5 +1119,31 @@ mod tests {
             assert!(is_config(&std::path::Path::new("/p").join(name)), "{name}");
         }
         assert!(!is_config(std::path::Path::new("/p/main.py")));
+    }
+
+    #[test]
+    fn every_config_that_watch_follows_is_watched() {
+        let names = "\
+            .cargo/config.toml .clang-tidy .config/rubocop/config.yml .editorconfig \
+            .eslintrc .eslintrc.json .hadolint.yaml .npmrc .oxlintrc.json .rubocop.yml \
+            .rubocop_todo.yml .ruby-version .ruff.toml .shellcheckrc .standard.yml \
+            .swift-format .swift-format-ignore .swiftlint.yaml .swiftlint.yml \
+            .terraform.lock.hcl .tflint.hcl .tool-versions CMakeLists.txt Cargo.lock \
+            Cargo.toml Gemfile Gemfile.lock a.gemspec action.yml actionlint.yaml \
+            analysis_options.yaml buf.gen.yaml buf.yaml build.gradle build.gradle.kts \
+            clippy.toml compile_commands.json compile_flags.txt composer.json \
+            config/my_checkstyle.xml gems.rb go.mod go.sum go.work lychee.toml mago.toml \
+            mise.toml oxlint.config.ts package.json pmd-ruleset.xml pnpm-workspace.yaml \
+            pom.xml pubspec.lock pubspec.yaml pyproject.toml rasp.toml ruff.toml \
+            rust-toolchain rust-toolchain.toml settings.gradle setup.cfg shellcheckrc \
+            tsconfig.base.json tsconfig.json turbo.json";
+        for name in names.split_whitespace() {
+            let path = std::path::Path::new("/p").join(name);
+            assert!(
+                crate::watch::depends::is_config(&path),
+                "{name} decides nothing"
+            );
+            assert!(is_config(&path), "{name} is not watched");
+        }
     }
 }
