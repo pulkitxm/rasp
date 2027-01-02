@@ -144,6 +144,12 @@ fn lint_warns_about_an_attribute_that_older_php_cannot_skip() {
     for (attribute, is_told) in [
         ("#[Route(path: '/', name: 'home')]", false),
         ("#[Route(\n    path: '/',\n)]", true),
+        ("#[One] #[Two]", false),
+        ("#[One] // why", false),
+        ("#[One] /* why */", false),
+        ("#[One] /* why\n */", true),
+        ("#[One] abstract", true),
+        ("#[One] #[Two] abstract", true),
     ] {
         let source =
             format!("<?php\n\ndeclare(strict_types=1);\n\n{attribute}\nfinal class Home\n{{\n}}\n");
@@ -176,5 +182,33 @@ fn lint_reads_the_mago_config_above_a_package() {
         assert!(!found.contains("mago/"), "{config}: {found}");
         let kept = std::fs::read_to_string(root.join("packages/one/src/a.php")).unwrap();
         assert_eq!(kept, source, "{config}: {found}");
+    }
+}
+
+#[test]
+fn lint_warns_about_every_kind_of_syntax_that_an_older_php_cannot_read() {
+    for (constraint, code) in [
+        (
+            "^7.4 || ^8.0",
+            "try {\n    f();\n} catch (Exception) {\n    g();\n}\n",
+        ),
+        (
+            "^7.0",
+            "try {\n    f();\n} catch (A|B $error) {\n    g($error);\n}\n",
+        ),
+        ("^8.4", "$length = 'a' |> strlen(...);\n"),
+        (
+            "^8.4",
+            "final class One\n{\n    public private(set) static int $x = 1;\n}\n",
+        ),
+    ] {
+        let manifest = format!("{{\"require\": {{\"php\": \"{constraint}\"}}}}");
+        let source = format!("<?php\n\ndeclare(strict_types=1);\n\n{code}");
+        let (_dir, root) = project(&[("composer.json", &manifest), ("src/a.php", &source)]);
+        let found = rasp(&root, &["lint", "."]);
+        let line = found.lines().find(|line| line.ends_with("mago/semantics"));
+        let line = line.unwrap_or_else(|| panic!("{found}"));
+        assert!(line.contains(" warn "), "{found}");
+        assert!(line.contains("Your composer.json allows PHP "), "{found}");
     }
 }

@@ -407,6 +407,26 @@ fn read_baseline(path: &Path) -> Option<Baseline> {
     }
 }
 
+fn code_follows(after: &[u8]) -> bool {
+    let mut line = after
+        .split(|byte| *byte == b'\n')
+        .next()
+        .unwrap_or_default();
+    loop {
+        line = line.trim_ascii();
+        if line.is_empty() || line.starts_with(b"#") || line.starts_with(b"//") {
+            return false;
+        }
+        let comment = line.strip_prefix(b"/*");
+        let Some((inside, end)) =
+            comment.and_then(|inside| Some((inside, memchr::memmem::find(inside, b"*/")?)))
+        else {
+            return true;
+        };
+        line = inside.get(end + 2..).unwrap_or_default();
+    }
+}
+
 fn told(
     issue: &Reported,
     database: &ReadDatabase,
@@ -436,6 +456,10 @@ fn told(
         message: issue.message.to_string(),
         start: position(place.start.offset)?,
         end: position(place.end.offset)?,
+        code_follows: usize::try_from(place.end.offset)
+            .ok()
+            .and_then(|end| file.contents.get(end..))
+            .is_some_and(code_follows),
         edits: edits
             .map(|edit| {
                 Some(Edit {
