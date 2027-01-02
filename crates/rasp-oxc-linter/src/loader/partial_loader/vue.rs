@@ -1,12 +1,10 @@
-use memchr::memmem::{Finder, FinderRev};
-
 use oxc_span::SourceType;
 
 use crate::frameworks::FrameworkOptions;
 
 use super::{
-    COMMENT_END, COMMENT_START, JavaScriptSource, SCRIPT_END, SCRIPT_START,
-    find_script_closing_angle, find_script_start,
+    AttributeValue, JavaScriptSource, Unclosed, find_attribute, find_script_closing_angle,
+    find_script_end, find_script_start,
 };
 
 pub struct VuePartialLoader<'a> {
@@ -34,32 +32,32 @@ impl<'a> VuePartialLoader<'a> {
     ///    <https://vuejs.org/api/sfc-spec.html#script>
     fn parse_scripts(&self) -> Vec<JavaScriptSource> {
         let mut pointer = 0;
-        let Some(result1) = self.parse_script(&mut pointer) else {
-            return vec![];
-        };
-        let Some(result2) = self.parse_script(&mut pointer) else {
-            return vec![result1];
-        };
-        vec![result1, result2]
+        let mut unclosed = Unclosed::default();
+        let mut scripts = Vec::new();
+        let mut with_code = 0;
+        while with_code < 2
+            && let Some(script) = self.parse_script(&mut pointer, &mut unclosed)
+        {
+            let code = &self.source_text[script.start as usize..script.end as usize];
+            with_code += usize::from(!code.trim().is_empty());
+            scripts.push(script);
+        }
+        scripts
     }
 
     /// Find the next `<script>` block, starting at offset `pointer`, and advance `pointer` past it.
-    fn parse_script(&self, pointer: &mut usize) -> Option<JavaScriptSource> {
-        let script_start_finder = Finder::new(SCRIPT_START);
-        let comment_start_finder = FinderRev::new(COMMENT_START);
-        let comment_end_finder: Finder<'_> = Finder::new(COMMENT_END);
+    fn parse_script(
+        &self,
+        pointer: &mut usize,
+        unclosed: &mut Unclosed<'a>,
+    ) -> Option<JavaScriptSource> {
         // find opening "<script"
-        *pointer += find_script_start(
-            self.source_text,
-            *pointer,
-            &script_start_finder,
-            &comment_start_finder,
-            &comment_end_finder,
-        )?;
+        *pointer += find_script_start(self.source_text, *pointer, unclosed)?;
 
         // skip `<script-`
-        if !self.source_text[*pointer..].starts_with([' ', '>']) {
-            return self.parse_script(pointer);
+        if !self.source_text[*pointer..].starts_with(|c: char| c.is_ascii_whitespace() || c == '>')
+        {
+            return self.parse_script(pointer, unclosed);
         }
 
         // find closing ">"
@@ -72,7 +70,23 @@ impl<'a> VuePartialLoader<'a> {
         let lang = Self::extract_lang_attribute(content);
         let is_setup = content.contains("setup"); // check if "setup" is present, does not check if its inside an attribute
 
-        let Ok(mut source_type) = SourceType::from_extension(lang) else { return None };
+        let source_type = SourceType::from_extension(lang);
+
+        *pointer += offset + 1;
+        let js_start = *pointer;
+
+        // find "</script>"
+        let (offset, end) = if content.ends_with('/') {
+            (0, 0)
+        } else {
+            find_script_end(&self.source_text[*pointer..])?
+        };
+        let js_end = *pointer + offset;
+        *pointer += end;
+
+        let Ok(mut source_type) = source_type else {
+            return self.parse_script(pointer, unclosed);
+        };
         // Vue script blocks are ESM modules - upgrade unambiguous to module
         if source_type.is_unambiguous() {
             source_type = source_type.with_module(true);
@@ -80,15 +94,6 @@ impl<'a> VuePartialLoader<'a> {
         if !lang.contains('x') {
             source_type = source_type.with_standard(true);
         }
-
-        *pointer += offset + 1;
-        let js_start = *pointer;
-
-        // find "</script>"
-        let script_end_finder: Finder<'_> = Finder::new(SCRIPT_END);
-        let offset = script_end_finder.find(&self.source_text.as_bytes()[*pointer..])?;
-        let js_end = *pointer + offset;
-        *pointer += offset + SCRIPT_END.len();
 
         // NOTE: loader checked that source_text.len() is less than u32::MAX
         #[expect(clippy::cast_possible_truncation)]
@@ -101,39 +106,9 @@ impl<'a> VuePartialLoader<'a> {
     }
 
     fn extract_lang_attribute(content: &str) -> &str {
-        let content = content.trim();
-
-        let Some(lang_index) = content.find("lang") else { return "mjs" };
-
-        // Move past "lang"
-        let mut rest = content[lang_index + 4..].trim_start();
-
-        if !rest.starts_with('=') {
-            return "mjs";
-        }
-
-        // Move past "="
-        rest = rest[1..].trim_start();
-
-        let first_char = rest.chars().next();
-
-        match first_char {
-            Some('"' | '\'') => {
-                let quote = first_char.unwrap();
-                rest = &rest[1..];
-                match rest.find(quote) {
-                    Some(end) => &rest[..end],
-                    None => "mjs", // Unterminated quote
-                }
-            }
-            Some(_) => {
-                // Unquoted value: take until first whitespace or attribute separator
-                match rest.find(|c: char| c.is_whitespace() || c == '>') {
-                    Some(end) => &rest[..end],
-                    None => rest, // whole rest is the lang value
-                }
-            }
-            None => "mjs", // nothing after =
+        match find_attribute(content, "lang") {
+            Some(AttributeValue::Value(lang)) if !lang.is_empty() => lang,
+            _ => "mjs",
         }
     }
 }
