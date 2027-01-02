@@ -7,7 +7,9 @@ use serde_json::Value as Json;
 
 use super::manifests::PARTS_OF_NODE;
 use super::manifests::{self, Format, Project};
-use super::{Aliases, Known, Members, Place, Reader, Sources, holds_a_package, read, real};
+use super::{
+    Aliases, Known, Members, Place, Reader, Sources, holds_a_package, is_of_the_system, read, real,
+};
 use crate::workspaces::{self, detect};
 
 const OF_DOT_NET: [&str; 7] = [
@@ -729,6 +731,8 @@ impl Reader<'_> {
         if let Some(dir) = real(folder)
             && !dir.starts_with(&self.dir)
             && !self.dir.starts_with(&dir)
+            && !is_of_the_system(&dir)
+            && self.is_near(&dir)
         {
             _ = self.found.places.insert(Place::new(dir, Vec::new(), false));
         }

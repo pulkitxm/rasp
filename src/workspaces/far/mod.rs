@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use serde_json::Value as Json;
 
@@ -250,6 +250,24 @@ fn found_at(folder: &Path, text: &str) -> Option<PathBuf> {
         let fixed = without_glob(text);
         (fixed != text).then(|| real(&folder.join(fixed))).flatten()
     })
+}
+
+const OF_THE_SYSTEM: [&str; 10] = [
+    "/", "/Users", "/etc", "/home", "/opt", "/private", "/root", "/tmp", "/usr", "/var",
+];
+
+fn is_of_the_system(path: &Path) -> bool {
+    static OWN: LazyLock<Vec<PathBuf>> = LazyLock::new(|| {
+        let folders = [Some(std::env::temp_dir()), std::env::home_dir()];
+        folders
+            .into_iter()
+            .flatten()
+            .filter_map(|folder| real(&folder))
+            .collect()
+    });
+    OF_THE_SYSTEM.iter().any(|name| path == Path::new(name))
+        || path.parent().is_none()
+        || OWN.iter().any(|own| path == own)
 }
 
 const MADE: [&str; 8] = [
@@ -793,10 +811,15 @@ impl Reader<'_> {
         for mention in named.into_iter().chain(seen) {
             let mut is_found = false;
             for group in &mention.groups {
+                let is_absolute = group.iter().any(|text| Path::new(text).is_absolute());
+                is_found |= is_absolute;
                 let Some(path) = self.first(&mentions.folder, group, mention.way) else {
                     continue;
                 };
                 is_found = true;
+                if is_of_the_system(&path) || is_absolute && !self.is_near(&path) {
+                    continue;
+                }
                 if mention.way == Way::Seen {
                     has_other |= !sure.contains(&path)
                         && !path.starts_with(&self.dir)
@@ -838,6 +861,13 @@ impl Reader<'_> {
         _ = self.found.doubt.get_or_insert_with(|| {
             format!("{name} {why}, so what the package is built from is not known")
         });
+    }
+
+    fn is_near(&self, path: &Path) -> bool {
+        let top = self.top.as_deref().unwrap_or(&self.dir);
+        let around = top.parent().filter(|around| around.parent().is_some());
+        let is_beside = |around: &Path| path != around && path.starts_with(around);
+        path.starts_with(top) || around.is_some_and(is_beside)
     }
 
     fn first(&self, folder: &Path, texts: &[String], way: Way) -> Option<PathBuf> {

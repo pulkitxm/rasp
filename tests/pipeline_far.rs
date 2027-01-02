@@ -2998,3 +2998,40 @@ fn settings_of_gradle_above_that_cannot_be_worked_out_leave_the_task_in_the_cach
     let said = run(dir.path(), &["run", "test"]);
     assert!(is_cached(&said, "test"), "{said}");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_path_from_the_root_counts_only_in_the_repository_and_beside_it() {
+    let outer = tempfile::tempdir().unwrap();
+    let top = outer.path().canonicalize().unwrap();
+    let dir = top.join("repository");
+    for folder in ["repository/app", "repository/inner", "beside"] {
+        write(&top, &format!("{folder}/a.txt"), "1\n");
+    }
+    git(&dir, &["init", "-q", "-b", "main"]);
+    write(&dir, "rasp.toml", IN_APP);
+    let is_kept = || {
+        _ = run(&dir, &["run", "test"]);
+        is_cached(&run(&dir, &["run", "test"]), "test")
+    };
+    let home = std::env::home_dir().unwrap();
+    let temporary = std::env::temp_dir();
+    let folders = ["/", "/tmp", "/usr", "/opt", "/etc", "/var"].map(Path::new);
+    for folder in folders.into_iter().chain([&*home, &*temporary]) {
+        let folder = folder.display();
+        let settings = format!(
+            "include(\":a\")\nproject(\":a\").projectDir = file(\"{folder}\")\nincludeBuild(\"{folder}\")\n"
+        );
+        write(&dir, "app/settings.gradle", &settings);
+        assert!(is_kept(), "{folder}");
+    }
+    for folder in ["repository/inner", "beside"] {
+        let far = top.join(folder);
+        let settings = format!("includeBuild(\"{}\")\n", far.display());
+        write(&dir, "app/settings.gradle", &settings);
+        assert!(is_kept(), "{folder}");
+        write(&far, "a.txt", &format!("{folder}\n"));
+        let said = run(&dir, &["run", "test"]);
+        assert!(!is_cached(&said, "test"), "{folder}: {said}");
+    }
+}
