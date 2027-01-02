@@ -19,7 +19,7 @@ use oxc_diagnostics::{DiagnosticSender, DiagnosticService, NamedSource, OxcDiagn
 use oxc_span::{SourceType, Span};
 
 use super::{AllowWarnDeny, ConfigStore, DisableDirectives, ResolvedLinterState, read_to_string};
-use crate::fixer::{fix_readably, note_fixed_by_type};
+use crate::fixer::{fix_readably, keep_comments, note_fixed_by_type};
 use crate::service::may_fix;
 
 use crate::{
@@ -400,6 +400,7 @@ impl TsGoLintRun {
                 let twins = rasp_write::Twins::among(twins);
                 for (path, source_text, mut messages) in messages_requiring_fixes {
                     let _ = may_fix(&path, &source_text, &mut messages);
+                    keep_comments(&path, &source_text, &mut messages);
                     let unfixed = messages.clone();
                     let fix_result = fix_readably(&path, &source_text, messages);
                     if !fix_result.fixed {

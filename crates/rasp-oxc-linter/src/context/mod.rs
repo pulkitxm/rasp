@@ -17,7 +17,7 @@ use crate::{
     FrameworkFlags, ModuleRecord, OxlintEnv, OxlintGlobals, OxlintSettings,
     config::GlobalValue,
     disable_directives::DisableDirectives,
-    fixer::{Fix, FixKind, Message, PossibleFixes, RuleFix, RuleFixer},
+    fixer::{Fix, FixKind, Message, PossibleFixes, RuleFix, RuleFixer, harms_a_comment},
     frameworks::FrameworkOptions,
     page_of_rule,
     utils::{ReactCompilerResults, build_react_compiler_results},
@@ -488,17 +488,18 @@ impl<'a> LintContext<'a> {
 
                 if self.parent.fix.can_apply(rule_fix.kind()) && !rule_fix.is_empty() {
                     Some(rule_fix.into_fix(self.source_text()))
-                        .filter(|fix| !self.harms_a_comment(fix))
                 } else {
                     None
                 }
             })
             .collect();
+        let fixes = PossibleFixes::Multiple(fixes_result)
+            .keeping_comments(self.source_text(), self.semantic().comments());
 
-        if fixes_result.is_empty() {
+        if fixes.is_empty() {
             self.diagnostic(diagnostic);
         } else {
-            self.add_diagnostic(Message::new(diagnostic, PossibleFixes::Multiple(fixes_result)));
+            self.add_diagnostic(Message::new(diagnostic, fixes));
         }
     }
 
@@ -544,7 +545,7 @@ impl<'a> LintContext<'a> {
 
         if self.parent.fix.can_apply(rule_fix.kind()) && !rule_fix.is_empty() {
             let fix = rule_fix.into_fix(self.source_text());
-            if self.harms_a_comment(&fix) {
+            if harms_a_comment(self.source_text(), self.semantic().comments(), &fix) {
                 return (diagnostic, None);
             }
             #[cfg(debug_assertions)]
@@ -565,84 +566,6 @@ impl<'a> LintContext<'a> {
         } else {
             (diagnostic, None)
         }
-    }
-
-    fn harms_a_comment(&self, fix: &Fix) -> bool {
-        self.writes_behind_a_line_comment(fix) || self.loses_a_comment(fix)
-    }
-
-    fn writes_behind_a_line_comment(&self, fix: &Fix) -> bool {
-        const LINE_ENDS: [char; 4] = ['\n', '\r', '\u{2028}', '\u{2029}'];
-        let source_text = self.source_text();
-        let written_again = self
-            .comments_range(fix.span.end..)
-            .find(|comment| comment.span.start > fix.span.end)
-            .filter(|comment| fix.content.contains(comment.span.source_text(source_text)));
-        let comments: Vec<Span> = self
-            .comments_range(..=fix.span.end)
-            .rev()
-            .take_while(|comment| comment.span.end >= fix.span.start)
-            .chain(written_again)
-            .filter(|comment| comment.is_line())
-            .map(|comment| comment.span)
-            .collect();
-        if comments.is_empty() {
-            return false;
-        }
-        let line =
-            |text: &str| text.split(LINE_ENDS).next().unwrap_or_default().trim_end().to_owned();
-        let behind = line(&source_text[fix.span.end as usize..]);
-        let written = format!("{}{behind}", fix.content);
-        let continues_a_comment = comments.iter().any(|comment| {
-            comment.start < fix.span.start
-                && (comment.end == fix.span.start || comment.end < fix.span.end)
-        });
-        if continues_a_comment && !line(&written).is_empty() {
-            return true;
-        }
-        let texts: Vec<&str> =
-            comments.iter().map(|comment| comment.source_text(source_text).trim_end()).collect();
-        texts.iter().any(|text| {
-            written
-                .match_indices(text)
-                .any(|(at, _)| !texts.contains(&line(&written[at..]).as_str()))
-        })
-    }
-
-    fn loses_a_comment(&self, fix: &Fix) -> bool {
-        let source_text = self.source_text();
-        let inside: Vec<Span> = self
-            .comments_range(fix.span.start..fix.span.end)
-            .map(|comment| comment.span)
-            .filter(|span| span.end <= fix.span.end)
-            .collect();
-        if inside.is_empty() {
-            return false;
-        }
-        let without_indentation =
-            |text: &str| text.lines().map(str::trim).collect::<Vec<_>>().join("\n");
-        let kept = without_indentation(&fix.content);
-        let comments: Vec<String> =
-            inside.iter().map(|span| without_indentation(span.source_text(source_text))).collect();
-        let mut rest = kept.as_str();
-        let are_in_order = comments
-            .iter()
-            .all(|text| rest.split_once(text.as_str()).map(|(_, after)| rest = after).is_some());
-        if are_in_order {
-            return false;
-        }
-        let lost = comments.iter().any(|text| {
-            let before = comments.iter().filter(|other| *other == text);
-            kept.matches(text.as_str()).count() < before.count()
-        });
-        let mut start = fix.span.start;
-        lost && inside.iter().map(|span| (span.start, span.end)).chain([(fix.span.end, 0)]).any(
-            |(end, next)| {
-                let code = Span::new(start, end).source_text(source_text);
-                start = next;
-                !code.trim().is_empty()
-            },
-        )
     }
 
     /// Framework flags, indicating front-end frameworks that might be in use.
