@@ -933,3 +933,20 @@ fn only_a_check_that_names_the_rule_measures_binary_files() {
     let told = said(&rasp(dir.path(), &both));
     assert!(told.contains("Skipped 1 file: 1 binary"), "{told}");
 }
+
+#[test]
+fn the_move_names_the_other_limit_for_large_files() {
+    let (dir, _) = in_a_repository();
+    let config = remote("id: check-added-large-files");
+    std::fs::write(dir.path().join(".pre-commit-config.yaml"), config).unwrap();
+    let args = ["hooks", "migrate", "--dry-run"];
+    let told = said(&rasp(dir.path(), &args));
+    assert!(
+        told.contains("set `max-file-size = { max_bytes = 512000 }` under [rules]"),
+        "{told}"
+    );
+    let own = "[rules]\nmax-file-size = { max_bytes = 512000 }\n";
+    std::fs::write(dir.path().join("rasp.toml"), own).unwrap();
+    let told = said(&rasp(dir.path(), &args));
+    assert!(!told.contains("512000 }` under"), "{told}");
+}
