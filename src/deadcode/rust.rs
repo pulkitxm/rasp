@@ -7,6 +7,7 @@ use regex::Regex;
 
 use super::report::Finding;
 
+pub(super) const NOT_DOWNLOADED: &str = " (a guess, its crate is not downloaded)";
 const SECTIONS: &[&str] = &["dependencies", "dev-dependencies", "build-dependencies"];
 
 #[derive(Debug)]
@@ -466,7 +467,7 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Analysis> {
             let is_guess = names.is_empty();
             let doubt = match dep.place {
                 _ if !is_guess => "",
-                Place::Registry => " (a guess, its crate is not downloaded)",
+                Place::Registry => NOT_DOWNLOADED,
                 _ => " (a guess, the name of its library is not known)",
             };
             let document =
