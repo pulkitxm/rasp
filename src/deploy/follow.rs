@@ -196,7 +196,9 @@ pub(super) fn follow(
     }
     let remote = repo.remote_of(&branch);
     if told(&repo.top, &["remote", "get-url", &remote]).is_err() {
-        bail!("--follow looks at the branch {branch} of {remote}, and there is no such remote");
+        bail!(
+            "--follow looks at the branch {branch} of {remote}, and there is no such remote; add it with `git remote add {remote} ADDRESS`"
+        );
     }
     let book = Book::of(&loaded.root, repo, name);
     say(&format!(
