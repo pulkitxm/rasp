@@ -375,10 +375,9 @@ impl Reader<'_> {
             match &*loaded {
                 Ok(workspace) => self.members(workspace),
                 Err(_) if self.members_by_hand(folder) => {}
-                Err(why) => {
-                    _ = self.found.doubt.get_or_insert_with(|| {
-                        format!("the workspace above it cannot be understood: {why}")
-                    });
+                Err(_) => {
+                    let files = workspaces::global_files(folder).into_iter();
+                    self.found.files.extend(files.map(|(_, path)| path));
                 }
             }
             return;
@@ -782,7 +781,9 @@ impl Reader<'_> {
             .flat_map(|line| [line, "\n"])
             .collect();
         if let Some(format) = manifests::format_of("settings.gradle") {
+            let doubt = self.found.doubt.take();
             self.mentioned(&settings, |found| manifests::read(format, &included, found));
+            self.found.doubt = doubt;
         }
         for (name, path) in projects_of_gradle(&text, &folder) {
             let accessor: Vec<String> = name.split(':').map(camel).collect();

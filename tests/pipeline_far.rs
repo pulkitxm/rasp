@@ -2867,6 +2867,8 @@ fn a_link_behind_a_link_is_followed_where_it_leads_to_something_new() {
     assert!(!again("other/a.txt"));
 }
 
+const IN_APP: &str = "[tasks.test]\nrun = \"git --version\"\ncache = true\ncwd = \"app\"\n";
+
 fn libraries(count: usize) -> tempfile::TempDir {
     let dir = project(&[
         (
@@ -2950,4 +2952,49 @@ fn a_library_runs_again_when_one_that_it_imports_by_alias_changes() {
         .map(|(id, _)| id)
         .collect();
     assert_eq!(changed.len(), 4, "{changed:?}");
+}
+
+#[test]
+fn a_workspace_above_that_cannot_be_read_leaves_the_task_in_the_cache() {
+    let nx: &[File] = &[
+        ("nx.json", "{}\n"),
+        ("package.json", "{\"name\": \"top\", \"private\": true}\n"),
+        (
+            "libs/a/project.json",
+            "{\n  // a comment\n  \"name\": \"a\"\n}\n",
+        ),
+    ];
+    let cargo: &[File] = &[
+        ("Cargo.toml", "[workspace]\nmembers = [\"libs/*\"]\n"),
+        ("libs/a/Cargo.toml", "[package\n"),
+    ];
+    for files in [nx, cargo] {
+        let dir = project(files);
+        write(dir.path(), "app/a.txt", "1\n");
+        write(dir.path(), "rasp.toml", IN_APP);
+        _ = run(dir.path(), &["run", "test"]);
+        let said = run(dir.path(), &["run", "test"]);
+        assert!(is_cached(&said, "test"), "{said}");
+    }
+}
+
+#[test]
+fn settings_of_gradle_above_that_cannot_be_worked_out_leave_the_task_in_the_cache() {
+    let dir = project(&[
+        (
+            "android/settings.gradle",
+            "pluginManagement {\n    includeBuild(\"${settings.ext.flutterSdkPath}/packages/flutter_tools/gradle\")\n}\ninclude ':app'\n",
+        ),
+        (
+            "android/app/build.gradle",
+            "apply plugin: 'com.android.application'\n",
+        ),
+        (
+            "rasp.toml",
+            "[tasks.test]\nrun = \"git --version\"\ncache = true\ncwd = \"android/app\"\n",
+        ),
+    ]);
+    _ = run(dir.path(), &["run", "test"]);
+    let said = run(dir.path(), &["run", "test"]);
+    assert!(is_cached(&said, "test"), "{said}");
 }
