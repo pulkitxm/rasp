@@ -2729,7 +2729,7 @@ fn a_workspace_without_git_counts_the_patches_at_its_top() {
 
 #[test]
 fn the_key_is_the_same_in_another_checkout() {
-    let keys: Vec<String> = ["a", "z/node_modules/m"]
+    let found: Vec<BTreeMap<String, String>> = ["a", "z/node_modules/m"]
         .into_iter()
         .map(|place| {
             let dir = tempfile::tempdir().unwrap();
@@ -2751,14 +2751,14 @@ fn the_key_is_the_same_in_another_checkout() {
                 std::fs::write(path, text).unwrap();
             }
             let root = top.join("m");
-            let first = key(&root);
+            let first = keys(&root);
             std::fs::write(top.join("c/index.js"), "1\n").unwrap();
-            let second = key(&root);
+            let second = keys(&root);
             assert_ne!(first, second, "{place}");
             second
         })
         .collect();
-    assert_eq!(keys.first(), keys.last());
+    assert_eq!(found.first(), found.last());
 }
 
 #[cfg(unix)]

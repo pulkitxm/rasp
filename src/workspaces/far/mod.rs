@@ -500,9 +500,10 @@ impl Reader<'_> {
         if !self.read.insert(path.to_path_buf()) {
             return;
         }
-        let depth = path
+        let folder = folder_of(path);
+        let depth = folder
             .strip_prefix(&self.dir)
-            .map_or(0, |inside| inside.components().count().saturating_sub(1));
+            .map_or(0, |inside| inside.components().count());
         self.mentioned(path, |found| {
             found.depth = depth;
             manifests::read(format, text, found);
