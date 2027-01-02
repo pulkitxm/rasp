@@ -179,7 +179,12 @@ fn joined(previous: TokenSyntax<'_>, brace: TokenSyntax<'_>) -> Option<(usize, S
     if !is_line_comment || ends_line(brace) {
         return Some((end, format!(" {{ {comment}")));
     }
-    None
+    let close = brace
+        .next_token()
+        .filter(|next| next.token_kind() == TokenKind::RightBrace)
+        .filter(|close| close.position() == end && close.leading_trivia().is_empty())
+        .filter(|close| close.trailing_trivia().is_empty() && ends_line(*close))?;
+    Some((close.end_position(), format!(" {{}} {comment}")))
 }
 
 fn ends_line(brace: TokenSyntax<'_>) -> bool {
@@ -202,6 +207,22 @@ fn comments_before(previous: TokenSyntax<'_>, brace: TokenSyntax<'_>) -> Option<
 #[cfg(test)]
 mod tests {
     use crate::lint::layout_testing::{fixed, positions};
+
+    #[test]
+    fn an_empty_body_joins_the_line_before_its_comment() {
+        let fixed = |source| fixed("opening_brace", "", source);
+        assert_eq!(
+            fixed("func a()  // b\n{}\nfunc c()  // d\n  {}\n"),
+            "func a() {} // b\nfunc c() {} // d\n"
+        );
+        for source in [
+            "func a()  // b\n{} // c\n",
+            "func a()  // b\n{};\n",
+            "if a // b\n{} else { c }\n",
+        ] {
+            assert_eq!(fixed(source), source);
+        }
+    }
 
     #[test]
     fn a_fix_keeps_comments_and_code_apart() {
