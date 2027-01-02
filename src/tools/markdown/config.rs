@@ -40,15 +40,16 @@ impl Chosen {
         let mut levels = Vec::with_capacity(IDS.len());
         let rules = IDS.iter().zip(RULES).zip(settings.rules.levels());
         for (at, ((id, rule), set)) in rules.enumerate() {
-            let is_named = super::super::named(config, id);
+            let switched = super::super::switched(config, id);
             let unnamed = if REPORT_WHAT_FMT_WRITES.contains(&rule.id) {
                 Severity::Off
             } else {
                 default
             };
             let level = set.unwrap_or(unnamed);
-            choice.named.set(at, is_named || set.is_some());
-            choice.on.set(at, is_named || level != Severity::Off);
+            let is_on = switched.unwrap_or(level != Severity::Off);
+            choice.named.set(at, switched.is_some() || set.is_some());
+            choice.on.set(at, is_on);
             levels.push(level);
         }
         Self { choice, levels }
@@ -68,5 +69,30 @@ impl Chosen {
 
     pub(crate) fn identity(&self) -> String {
         format!("{:?} {:?}", self.choice, self.levels)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Chosen;
+
+    #[test]
+    fn a_rule_that_is_switched_off_reads_no_file() {
+        for (config, is_empty) in [
+            ("", true),
+            ("[rules]\n\"markdown/MD018\" = \"off\"\n", true),
+            ("[rules]\n\"markdown/MD018\" = \"warn\"\n", false),
+            (
+                "[[overrides]]\nfiles = [\"a.md\"]\nrules = { \"markdown/MD018\" = \"off\" }\n",
+                true,
+            ),
+            (
+                "[rules]\n\"markdown/MD018\" = \"off\"\n\n[[overrides]]\nfiles = [\"a.md\"]\nrules = { \"markdown/MD018\" = \"error\" }\n",
+                false,
+            ),
+        ] {
+            let chosen = Chosen::new(&toml::from_str(config).unwrap());
+            assert_eq!(chosen.is_empty(), is_empty, "{config}");
+        }
     }
 }
