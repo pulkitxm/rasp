@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::OnceLock;
@@ -32,6 +33,8 @@ use super::text::{Breaks, Encoding, Text};
 use super::wire;
 use super::worker::{Kind, Source, State};
 use crate::diagnostic::Fix;
+
+const UNREAD: &str = "cannot read the editor's messages";
 
 const CONFIG_FILES: &[&str] = &[
     "**/{rasp.toml,.rasp.toml,.raspignore,.ignore,.gitignore,.editorconfig}",
@@ -116,6 +119,12 @@ struct Server {
 pub(super) fn serve() -> Result<ExitCode> {
     let (connection, wires) = wire::connect()?;
     let Ok((id, params)) = connection.initialize_start() else {
+        drop(connection);
+        wires.join().context(UNREAD)?;
+        drop(writeln!(
+            rasp_write::stderr().lock(),
+            "rasp: no editor said `initialize`; an editor starts `rasp lsp` and talks to it over stdin and stdout"
+        ));
         return Ok(ExitCode::FAILURE);
     };
     let encoding = Encoding::negotiate(&names(&params, "/capabilities/general/positionEncodings"));
@@ -183,7 +192,7 @@ pub(super) fn serve() -> Result<ExitCode> {
     }
     server.stop();
     drop(connection);
-    wires.join().context("cannot read the editor's messages")?;
+    wires.join().context(UNREAD)?;
     Ok(code)
 }
 

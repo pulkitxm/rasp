@@ -1129,6 +1129,23 @@ fn malformed_messages_end_the_server_with_an_error() {
 }
 
 #[test]
+fn a_header_without_the_ends_of_line_it_needs_is_an_error_and_no_endless_wait() {
+    let dir = project(&[]);
+    let hello = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}"#;
+    for start in [
+        format!("Content-Length: {}\n\n{hello}", hello.len()),
+        format!("{hello}\n"),
+    ] {
+        let mut client = Client::spawn(dir.path());
+        client.raw(start.as_bytes());
+        assert_eq!(client.code(), Some(2), "{start}");
+    }
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.raw(b"Content-Length: 2\n\n{}");
+    assert_eq!(client.code(), Some(2));
+}
+
+#[test]
 fn an_editor_that_says_something_unknown_is_still_served() {
     let dir = project(&[("a.py", "import os\n")]);
     let path = dir.path().join("a.py");

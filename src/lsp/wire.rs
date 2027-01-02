@@ -111,6 +111,10 @@ fn framed(input: &mut impl BufRead) -> io::Result<(Vec<u8>, usize, bool)> {
 fn without_halves(mut note: Notification) -> Notification {
     if note.method == "textDocument/didChange"
         && let Some(changes) = note.params.get_mut("contentChanges")
+        if !line.ends_with(b"\r\n") {
+            let head = frame.len();
+            return Ok((frame, head, false));
+        }
         && let Some(list) = changes.as_array()
         && list
             .iter()
