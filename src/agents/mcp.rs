@@ -721,6 +721,14 @@ fn tool_explain(args: &Value, cancelled: &AtomicBool) -> ToolResult {
     if let Some(meta) = rules::meta(rule) {
         return Ok(rule_json(meta));
     }
+    if let Some(text) = i18n::rule_text(rule) {
+        return Ok(json!({
+            "id": rule,
+            "summary": i18n::rule_summary(rule),
+            "explanation": text,
+            "fixable": false,
+        }));
+    }
     let code = rule.strip_prefix("ruff/").unwrap_or(rule);
     if code.starts_with(|first: char| first.is_ascii_uppercase())
         && code.ends_with(|last: char| last.is_ascii_digit())

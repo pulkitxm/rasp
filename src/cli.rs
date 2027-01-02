@@ -4817,6 +4817,11 @@ pub(crate) fn explained_elsewhere(rule: &str) -> Option<String> {
 
 fn explain(rule: &str) -> Result<ExitCode> {
     let Some(meta) = rules::meta(rule) else {
+        if let Some(text) = i18n::rule_text(rule) {
+            write!(rasp_write::stdout().lock(), "{text}")?;
+            crate::footer::say(format!("Explained {rule}"));
+            return Ok(ExitCode::SUCCESS);
+        }
         if let Some(place) = explained_elsewhere(rule) {
             bail!("{place}");
         }

@@ -30,7 +30,7 @@ use crate::style::{Style, visible};
 
 const ENGINE: &str = "the i18n check";
 
-pub(crate) use check::rule_summary;
+pub(crate) use check::{rule_summary, rule_text};
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum I18nCommand {
