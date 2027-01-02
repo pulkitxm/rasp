@@ -55,6 +55,6 @@ A rasp hook that ends with `+N more` has cut the list. Findings in code you did 
 rasp ci
 ```
 
-This runs the project's CI here. When a task fails, fix the cause and run it again.
+It runs the project's CI. When a task fails, fix the cause and repeat. `rasp tasks` lists other tasks, `rasp run` starts one.
 
-The `rasp` MCP server, when connected, has the tools `check`, `lint`, `format`, `explain` and `ci`. Pass `changed: true`.
+The `rasp` MCP server has tools for all this. Pass `changed: true`.

@@ -15,25 +15,25 @@ When it fails:
 
 Do not commit or push while it fails, do not skip it, and do not weaken a check to make it pass. If the failure has nothing to do with your change, say so and show the output.
 
+For anything else that this project can do, such as its build or its tests, run `rasp run <name>`. It starts what the task needs first. `rasp tasks` lists the names.
+
 To deploy, run `rasp deploy` and no other command, and only when you are asked to or the project's rules say so. `rasp deploy --list` shows what there is, `rasp deploy --dry-run` what would happen, and `rasp deploy --status` what is out. When it refuses, say why and do not work around it.
 
 <!-- rasp:ci:end -->";
 
-const BEFORE_DEPLOYMENTS: &str = "<!-- rasp:ci:start -->
+const ABOUT_TASKS: &str = "For anything else that this project can do, such as its build or its tests, run `rasp run <name>`. It starts what the task needs first. `rasp tasks` lists the names.
 
-## Local CI
+";
 
-Run `rasp ci` before every commit, push and release. It runs this project's CI on this machine. Tasks that passed on the same files come from a cache, so a second run is quick.
+const ABOUT_DEPLOYMENTS: &str = "To deploy, run `rasp deploy` and no other command, and only when you are asked to or the project's rules say so. `rasp deploy --list` shows what there is, `rasp deploy --dry-run` what would happen, and `rasp deploy --status` what is out. When it refuses, say why and do not work around it.
 
-When it fails:
+";
 
-1. Read the output of the failed task and fix the cause.
-2. Run `rasp ci --job <task>` until that task passes.
-3. Run `rasp ci` again before you go on.
-
-Do not commit or push while it fails, do not skip it, and do not weaken a check to make it pass. If the failure has nothing to do with your change, say so and show the output.
-
-<!-- rasp:ci:end -->";
+fn older() -> [String; 2] {
+    let before_tasks = TEXT.replace(ABOUT_TASKS, "");
+    let before_deployments = before_tasks.replace(ABOUT_DEPLOYMENTS, "");
+    [before_tasks, before_deployments]
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Removed {
@@ -48,8 +48,12 @@ pub(super) fn is_in(text: &str) -> bool {
 
 fn newer(text: &str) -> Option<String> {
     let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
-    let [old, new] = [BEFORE_DEPLOYMENTS, TEXT].map(|text| text.replace('\n', newline));
-    text.contains(&old).then(|| text.replacen(&old, &new, 1))
+    let new = TEXT.replace('\n', newline);
+    older()
+        .map(|old| old.replace('\n', newline))
+        .iter()
+        .find(|old| text.contains(old.as_str()))
+        .map(|old| text.replacen(old, &new, 1))
 }
 
 pub(super) fn add(text: &str) -> Option<String> {
@@ -80,7 +84,7 @@ pub(super) fn remove(text: &str) -> Removed {
             .and_then(|text| text.strip_suffix(END))
             .is_some_and(|ours| inside.split_whitespace().eq(ours.split_whitespace()))
     };
-    if !is_ours(TEXT) && !is_ours(BEFORE_DEPLOYMENTS) {
+    if !is_ours(TEXT) && !older().iter().any(|old| is_ours(old)) {
         return Removed::Changed;
     }
     let less_a_line = |text| {
@@ -102,7 +106,7 @@ pub(super) fn remove(text: &str) -> Removed {
 
 #[cfg(test)]
 mod tests {
-    use super::{BEFORE_DEPLOYMENTS, Removed, add, remove};
+    use super::{END, Removed, add, older, remove};
 
     #[test]
     fn a_section_leaves_no_trace() {
@@ -127,17 +131,33 @@ mod tests {
 
     #[test]
     fn a_section_from_before_is_replaced_or_removed() {
-        for newline in ["\n", "\r\n"] {
-            let old = format!("# Notes\n\n{BEFORE_DEPLOYMENTS}\n").replace('\n', newline);
-            let new = add(&old).unwrap();
-            assert!(new.contains("`rasp deploy`"), "{new}");
-            assert_eq!(add(&new), None, "once");
-            let removed = Removed::Text(format!("# Notes{newline}"));
-            assert_eq!(remove(&old), removed, "old");
-            assert_eq!(remove(&new), removed, "new");
-            let changed = old.replace("before every commit", "now and then");
-            assert_eq!(add(&changed), None, "a changed one is left alone");
+        for old in older() {
+            for newline in ["\n", "\r\n"] {
+                let old = format!("# Notes\n\n{old}\n").replace('\n', newline);
+                let new = add(&old).unwrap();
+                assert!(new.contains("`rasp deploy`"), "{new}");
+                assert!(new.contains("`rasp run <name>`"), "{new}");
+                assert_eq!(add(&new), None, "once");
+                let removed = Removed::Text(format!("# Notes{newline}"));
+                assert_eq!(remove(&old), removed, "old");
+                assert_eq!(remove(&new), removed, "new");
+                let changed = old.replace("before every commit", "now and then");
+                assert_eq!(add(&changed), None, "a changed one is left alone");
+            }
         }
+    }
+
+    #[test]
+    fn the_first_section_had_no_word_about_tasks_and_deployments() {
+        let [_, first] = older();
+        assert!(
+            first.ends_with(&format!("show the output.\n\n{END}")),
+            "{first}"
+        );
+        assert!(
+            !first.contains("rasp deploy") && !first.contains("rasp run"),
+            "{first}"
+        );
     }
 
     #[test]
