@@ -212,6 +212,48 @@ fn a_pull_request_gets_one_check_run_with_every_finding_annotated() {
     );
 }
 
+#[test]
+fn a_check_run_agrees_with_the_exit_code_and_names_files_by_their_place() {
+    let repo = Journey::new(&[
+        ("rasp.toml", "[rules]\nno-em-dash = \"warn\"\n"),
+        ("docs/guide.md", &dashed(1)),
+        ("docs/Dockerfile", "FROM alpine:3.20\nLABEL Name=app\n"),
+    ]);
+    let api = GitHubApi::start();
+    let url = api.url();
+    let workspace = repo.root.parent().unwrap().to_string_lossy().into_owned();
+    let actions = [
+        ("GITHUB_ACTIONS", "true"),
+        ("GITHUB_REPOSITORY", "acme/shop"),
+        ("GITHUB_SHA", "merge0000"),
+        ("GITHUB_API_URL", url.as_str()),
+        ("GITHUB_WORKSPACE", workspace.as_str()),
+        ("GITHUB_TOKEN", "workflow-token"),
+    ];
+    for (command, file) in [
+        (&["check"][..], "repo/docs/guide.md"),
+        (&["lint", "docs/Dockerfile"], "repo/docs/Dockerfile"),
+    ] {
+        for (flag, code, conclusion) in [
+            (&[][..], 0, "success"),
+            (&["--deny-warnings"], 1, "failure"),
+        ] {
+            let said = repo.rasp_with(&[command, flag].concat(), &actions, code);
+            let calls = api.take();
+            assert_eq!(calls.len(), 1, "{said}");
+            assert_eq!(calls[0].body["conclusion"], conclusion, "{said}");
+            assert_eq!(annotations(&calls[0])[0]["path"], file, "{said}");
+        }
+    }
+    let mut from_a_folder = repo.build(RASP, &["run", "check"], &actions);
+    let ran = from_a_folder.current_dir(repo.root.join("docs")).output();
+    let said = format!("{:?}", ran.unwrap());
+    let calls = api.take();
+    assert_eq!(calls.len(), 1, "{said}");
+    let path = &annotations(&calls[0])[0]["path"];
+    assert_eq!(path, "repo/docs/guide.md", "{said}");
+}
+
 const RELEASE_TASKS: &str = r#"[tasks.stamp]
 run = "printf '%s|%s|%s|%s\n' \"$RASP_TASK\" \"$RASP_TASK_ID\" \"$CHANNEL\" \"$(basename \"$PWD\")\" > stamp.txt"
 cwd = "tools"

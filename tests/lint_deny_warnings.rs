@@ -214,6 +214,38 @@ fn rasp_toml_can_deny_the_warnings_of_every_linter() {
 }
 
 #[test]
+fn a_denied_warning_of_every_linter_is_a_failure_in_junit() {
+    let dockerfile = ("Dockerfile", "FROM alpine:3.20\nLABEL Name=app\n");
+    let script = ("index.js", "const unused = 1;\n");
+    let junit = ["--output-format", "junit"];
+    for files in [&[dockerfile][..], &[script], &[dockerfile, script]] {
+        let (_dir, root) = project();
+        for (file, text) in files {
+            std::fs::write(root.join(file), text).unwrap();
+        }
+        let count = files.len();
+        let (text, code) = lint(&root, &junit);
+        assert_eq!(code, Some(0), "{files:?}\n{text}");
+        assert!(text.contains("failures=\"0\""), "{files:?}\n{text}");
+        let fails = |args: &[&str], said: &dyn Fn(String) -> String| {
+            let (text, code) = lint(&root, &[args, &junit].concat());
+            let text = said(text);
+            assert_eq!(code, Some(1), "{files:?} {args:?}\n{text}");
+            let failures = format!("failures=\"{count}\" errors=\"0\"");
+            assert!(text.contains(&failures), "{files:?} {args:?}\n{text}");
+            let marked = text.matches("<failure message=\"1 warning in ").count();
+            assert_eq!(marked, count, "{files:?} {args:?}\n{text}");
+        };
+        let report = |_| std::fs::read_to_string(root.join("report.xml")).unwrap();
+        fails(&["--deny-warnings"], &|text| text);
+        fails(&["--deny-warnings", "-o", "report.xml"], &report);
+        std::fs::write(root.join("rasp.toml"), DENIED).unwrap();
+        fails(&[], &|text| text);
+        fails(&["-o", "report.xml"], &report);
+    }
+}
+
+#[test]
 fn a_package_that_denies_warnings_does_so_from_every_folder() {
     let (_dir, root) = project();
     std::fs::create_dir_all(root.join("web")).unwrap();

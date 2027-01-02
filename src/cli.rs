@@ -2895,6 +2895,9 @@ fn lint_external(setup: &Setup, files: &[PathBuf]) -> Result<(u8, Option<String>
     };
     let unread = add_unread(&mut external.outcome.failed, 0)?;
     let ending = external.ending(setup, format);
+    if let Ok((code, _)) = &ending {
+        external.outcome.settle(*code);
+    }
     let outcome = &external.outcome;
     let root = setup.root.to_string_lossy();
     let mut out = std::io::BufWriter::new(rasp_write::stdout().lock());
