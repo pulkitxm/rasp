@@ -307,7 +307,7 @@ fn configured(templates: &[String]) -> Result<Vec<(Regex, String)>> {
             let mut rest = template.trim_start_matches("./");
             while !rest.is_empty() {
                 if let Some(after) = rest.strip_prefix(LOCALE_TOKEN) {
-                    pattern.push_str("(?P<locale>[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{2,4})*)");
+                    pattern.push_str("(?P<locale>[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})*)");
                     rest = after;
                 } else if let Some(after) = rest.strip_prefix(NAMESPACE_TOKEN) {
                     pattern.push_str("(?P<namespace>.+?)");
@@ -398,6 +398,16 @@ pub(crate) fn discover(root: &Path, config: &crate::config::Config) -> Result<Pr
                 continue;
             };
             let locale = captures.name("locale").map(|m| m.as_str().to_owned());
+            let is_named = |locale: &String| {
+                let has_a_long_part = locale.split(['-', '_']).any(|part| part.len() > 4);
+                !has_a_long_part
+                    || is_locale(locale)
+                    || i18n.locales.contains(locale)
+                    || i18n.source.as_ref() == Some(locale)
+            };
+            if !locale.as_ref().is_none_or(is_named) {
+                continue;
+            }
             let namespace = captures
                 .name("namespace")
                 .map_or_else(String::new, |m| m.as_str().to_owned());
