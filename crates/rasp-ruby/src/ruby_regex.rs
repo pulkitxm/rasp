@@ -1,5 +1,5 @@
 use std::cell::Cell;
-use std::sync::{LazyLock, Mutex, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use fancy_regex::{Regex, RegexBuilder};
 use rustc_hash::FxHashMap;
@@ -7,7 +7,7 @@ use rustc_hash::FxHashMap;
 const SIZE_LIMIT: usize = 256 << 20;
 
 #[derive(Clone, Debug)]
-pub struct Regexp(Regex);
+pub struct Regexp(Arc<Regex>);
 
 fn build(text: &str, flags: &str) -> Result<Regex, String> {
     let mut out = String::from("(?m");
@@ -265,7 +265,7 @@ impl Regexp {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .entry((text.to_owned(), flags.to_owned()))
-            .or_insert_with(|| build(text, flags).map(Self))
+            .or_insert_with(|| build(text, flags).map(|regex| Self(Arc::new(regex))))
             .clone()
     }
 
@@ -276,7 +276,13 @@ impl Regexp {
 
     #[must_use]
     pub fn new(text: &str, flags: &str) -> Self {
-        Self(build(text, flags).unwrap_or_else(|error| panic!("{text}: {error}")))
+        let regex = build(text, flags).unwrap_or_else(|error| panic!("{text}: {error}"));
+        Self(Arc::new(regex))
+    }
+
+    #[must_use]
+    pub fn shared(text: &str, flags: &str) -> Self {
+        Self::compile(text, flags).unwrap_or_else(|error| panic!("{text}: {error}"))
     }
 
     #[must_use]

@@ -51,7 +51,7 @@ impl ActiveSupport {
         let any = acronyms.join("|");
         let pattern = format!(r"(?:(?<=([A-Za-z\d]))|\b)({any})(?=\b|[^a-z])");
         Some(Self {
-            acronyms: (!acronyms.is_empty()).then(|| Regexp::new(&pattern, "")),
+            acronyms: (!acronyms.is_empty()).then(|| Regexp::shared(&pattern, "")),
         })
     }
 

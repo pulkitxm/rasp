@@ -95,7 +95,11 @@ fn anonymous_scope(block: Node<'_>) -> Option<String> {
 }
 
 fn humanize_scope(scope: &str) -> String {
-    let scope = SINGLETON.captures(scope).map_or_else(
+    let singleton = scope
+        .contains("#<Class:")
+        .then(|| SINGLETON.captures(scope))
+        .flatten();
+    let scope = singleton.map_or_else(
         || scope.to_owned(),
         |found| {
             let name = found.get(1).or_else(|| found.get(2));

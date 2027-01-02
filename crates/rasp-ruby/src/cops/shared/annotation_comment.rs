@@ -28,7 +28,7 @@ impl AnnotationKeywords {
             let escaped: Vec<_> = keywords.iter().map(|k| fancy_regex::escape(k)).collect();
             escaped.join("|")
         };
-        Self(Regexp::new(
+        Self(Regexp::shared(
             &format!(r"^# ?(\b(?:{union})\b)(\s*:)?(\s+)?(\S+)?"),
             "i",
         ))
