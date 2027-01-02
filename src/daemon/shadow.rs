@@ -62,7 +62,7 @@ pub(super) fn run() -> Result<ExitCode> {
     let scopes = engine::scopes(&request, &groups, "check", &shared)?;
     let mut outcome = engine::check_scopes(&request, &scopes, &|_| {});
     drop(scopes);
-    if engine::dashes::read_a_link() {
+    if engine::dashes::read_a_link() || engine::releases::were_read() {
         return print(&Shadow {
             nested: true,
             ..nothing(key)?

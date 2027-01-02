@@ -409,11 +409,13 @@ todo-comments = "error"`}</code></pre>
       Whether to check, format and lint vendored code: folders named{" "}
       <code>vendor</code>, <code>Vendor</code>, <code>external</code>, or a
       spelling of <code>third_party</code> or <code>3rdparty</code> with or
-      without <code>-</code> or <code>_</code> between the words, at any depth.
+      without <code>-</code> or <code>_</code> between the words, and the copies
+      of Yarn in <code>.yarn/releases</code>, at any depth.
       It defaults to <code>false</code>, so they are skipped, as GitHub's
       linguist does. A path you pass on the command line is still checked, and
       so is a folder whose Java or Kotlin files declare it as their package,
-      such as <code>org/acme/external</code>.
+      such as <code>org/acme/external</code>. The <code>secrets</code> rule still
+      reads <code>.yarn/releases</code>.
     </dd>
   </dl>
   <table>

@@ -278,6 +278,7 @@ pub(crate) fn asked(path: &Path, reason: &str) {
 pub(crate) fn start_afresh() {
     crate::left_out::start_afresh();
     crate::engine::dashes::forget_links();
+    crate::engine::releases::forget();
     crate::tools::project_formatter::forget_builds();
     RULES.lock().unwrap_or_else(PoisonError::into_inner).clear();
     for ledger in [
