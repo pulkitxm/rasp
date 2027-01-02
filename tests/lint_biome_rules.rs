@@ -213,8 +213,8 @@ fn a_fix_that_can_change_what_code_does_is_only_a_suggestion() {
         (
             "useNodeAssertStrict",
             "a.ts",
-            "import assert from \"node:assert\";\nassert.equal(1, \"1\");\n",
-            "import assert from \"node:assert/strict\";\nassert.equal(1, \"1\");\n",
+            "import assert from \"node:assert\";\nassert.strictEqual(1, 1);\n",
+            "import assert from \"node:assert/strict\";\nassert.strictEqual(1, 1);\n",
         ),
     ] {
         let repo = Repo::new(rule, "");
@@ -570,9 +570,9 @@ fn an_optional_chain_keeps_the_check_before_it() {
         repaired(
             "useOptionalChain",
             "a.js",
-            "export const open = count !== undefined && shop && shop.till;\n"
+            "if (count !== undefined && shop && shop.till) open();\n"
         ),
-        "export const open = count !== undefined && shop?.till;\n"
+        "if (count !== undefined && shop?.till) open();\n"
     );
 }
 
