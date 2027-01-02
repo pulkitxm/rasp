@@ -1,4 +1,5 @@
 pub(crate) mod by_language;
+pub(crate) mod language;
 mod private_key;
 mod repeated;
 
@@ -1271,15 +1272,28 @@ impl<'a> LineQuotes<'a> {
     }
 }
 
+fn is_beside_a_mark(before: &str, after: &str) -> bool {
+    let is_markup = |c: char| matches!(c, ' ' | '*' | '_' | '~');
+    let stops = |c: char| {
+        matches!(
+            c,
+            ',' | ';' | ':' | '.' | '!' | '?' | '\u{2026}' | '-' | '\u{2013}' | '\u{2014}'
+        )
+    };
+    let last = before.trim_end_matches(is_markup).chars().next_back();
+    let next = after.trim_start_matches(is_markup).chars().next();
+    last.is_some_and(|c| stops(c) || "([{\u{a1}\u{bf}".contains(c))
+        || next.is_some_and(|c| stops(c) || ")]}".contains(c))
+}
+
 fn between_words(text: &str, from: usize, start: usize, end: usize) -> bool {
     const QUOTES: [char; 5] = ['"', '\'', '`', '(', ')'];
     let before = text.get(from..start).unwrap_or("");
     let after = text.get(end..).unwrap_or("");
     let is_inside = |c: &char| !matches!(c, '\n' | '|');
     let is_quoted = before.ends_with(QUOTES) && after.starts_with(QUOTES);
-    let is_in_a_run = before.ends_with(EM_DASH) || after.starts_with(EM_DASH);
     !is_quoted
-        && !is_in_a_run
+        && !is_beside_a_mark(before, after)
         && !is_in_a_range(before, after)
         && !is_in_a_name(before, after)
         && before
@@ -1305,10 +1319,13 @@ pub(crate) fn no_em_dash(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
         return;
     }
     let mut quotes = LineQuotes::new(ctx.text);
+    let mut spoken = language::Spoken::new(ctx);
     for at in found {
         let end = at + EM_DASH.len();
+        let mut comment_of = None;
         let fixable = match ctx.place(at) {
             Place::Comment => ctx.comment(at).is_some_and(|comment| {
+                comment_of = Some(comment.start..comment.end);
                 let mark = if comment.body.starts_with("#'") { 2 } else { 0 };
                 !quotes.hold((comment.start + mark, comment.end), at, 3)
                     && !is_read_by_a_program(ctx, &comment)
@@ -1327,6 +1344,10 @@ pub(crate) fn no_em_dash(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
         );
         if !fixable {
             out.push(finding);
+            continue;
+        }
+        if spoken.is_foreign(at, comment_of) {
+            out.push(finding.without_fix(language::FOREIGN));
             continue;
         }
         let spaces = |side: &[u8]| side.iter().take_while(|byte| **byte == b' ').count();
@@ -2185,7 +2206,13 @@ mod tests {
             ("a \u{2014}\nb", &[false]),
             ("a | \u{2014} b", &[false]),
             ("a (\u{2014}) b", &[false]),
-            ("a \u{2014} \u{2014} b \u{2014}", &[true, true, false]),
+            ("a \u{2014} \u{2014} b \u{2014}", &[false, false, false]),
+            ("First, \u{2014} then", &[false]),
+            ("a \u{2014} , b", &[false]),
+            ("**Note:** \u{2014} then", &[false]),
+            ("**Note** \u{2014} then", &[true]),
+            ("Done. \u{2014} Next", &[false]),
+            ("a (b \u{2014}) c", &[false]),
             ("x <!-- \u{2014} --> \u{2014} y", &[false, true]),
             (
                 "<!-- a \u{2014} b --> \u{2014} | <!-- \u{2014} c -->",
@@ -2194,6 +2221,59 @@ mod tests {
             ("<!-- a \u{2014} b --><!-- \u{2014} c -->", &[true, false]),
         ] {
             let fixed: Vec<bool> = run("a.md", text, no_em_dash)
+                .iter()
+                .map(|finding| finding.fix.is_some())
+                .collect();
+            assert_eq!(fixed, want, "{text}");
+        }
+    }
+
+    #[test]
+    fn an_em_dash_stays_in_another_language() {
+        let words = |text: &str| text.replace('@', "\u{2014}");
+        for (path, text, want) in [
+            ("a.md", "- Foo @ the name of it", [true].as_slice()),
+            ("a.md", "The caf\u{e9} @ a nice place", &[true]),
+            ("a.md", "ES modules @ native", &[true]),
+            ("a.md", "The rate \u{3b1} @ how fast it learns", &[true]),
+            (
+                "a.md",
+                "@Hola @dijo Ana@. \u{bf}Qu\u{e9} tal?",
+                &[false, false, false],
+            ),
+            ("a.md", "Das Werkzeug @ ein Test", &[false]),
+            (
+                "a.md",
+                "\u{41c}\u{43e}\u{441}\u{43a}\u{432}\u{430} @ \u{441}\u{442}\u{43e}\u{43b}\u{438}\u{446}\u{430}",
+                &[false],
+            ),
+            (
+                "a.md",
+                "`console.log(value)` @ \u{437}\u{43d}\u{430}\u{447}\u{435}\u{43d}\u{438}\u{435}",
+                &[false],
+            ),
+            (
+                "a.md",
+                "- `foo` @ nombre\n\nEl nombre de la cosa.\n",
+                &[false],
+            ),
+            (
+                "a.md",
+                "El nombre @ la cosa.\n\nThe name @ of the thing.\n",
+                &[false, true],
+            ),
+            (
+                "a.py",
+                "x = 1  # valor @ texto\ny = 2  # el valor de la x\n",
+                &[false],
+            ),
+            (
+                "a.py",
+                "x = 1  # value @ text\ny = 2  # the value of x\n",
+                &[true],
+            ),
+        ] {
+            let fixed: Vec<bool> = run(path, &words(text), no_em_dash)
                 .iter()
                 .map(|finding| finding.fix.is_some())
                 .collect();
