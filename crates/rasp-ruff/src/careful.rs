@@ -179,7 +179,17 @@ fn opens_or_ends_a_part(comment: &str) -> bool {
     matches!(word, Some("region" | "endregion")) || is_read_by_a_program(comment)
 }
 
+fn may_have_a_mark(source: &str, is_mark: fn(&str) -> bool) -> bool {
+    source.lines().any(|line| {
+        line.match_indices('#')
+            .any(|(at, _)| line.get(at..).is_some_and(is_mark))
+    })
+}
+
 fn parts(source: &str, is_mark: fn(&str) -> bool) -> Option<Vec<Vec<String>>> {
+    if !may_have_a_mark(source, is_mark) {
+        return Some(vec![Vec::new()]);
+    }
     let module = ruff_python_parser::parse_module(source).ok()?;
     let mut parts = vec![Vec::new()];
     for token in module.tokens() {
@@ -198,6 +208,9 @@ fn parts(source: &str, is_mark: fn(&str) -> bool) -> Option<Vec<Vec<String>>> {
 }
 
 fn moves_a_part(source: &str, found: &[Diagnostic]) -> bool {
+    if fixes_of(found, UNSORTED_IMPORTS).next().is_none() {
+        return false;
+    }
     let parts = |source: &str| parts(source, opens_or_ends_a_part);
     parts(source).is_some_and(|before| {
         before.len() > 1
