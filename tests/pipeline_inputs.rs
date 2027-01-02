@@ -1051,6 +1051,47 @@ fn a_tool_whose_start_file_stays_the_same_counts_with_its_version() {
 
 #[cfg(unix)]
 #[test]
+fn a_type_checker_counts_with_its_version_and_its_settings_at_home() {
+    for (run, program_name, changed) in [
+        ("true make check", "mypy", "bin/mypy"),
+        ("true make check", "pyright", "bin/pyright"),
+        ("true make check", "kotlinc", "build.txt"),
+        ("true kotlinc src", "kotlinc", "build.txt"),
+        ("true mypy .", "mypy", ".mypy.ini"),
+        ("true mypy .", "mypy", ".config/mypy/config"),
+        ("true ./gradlew check", "java", ".gradle/gradle.properties"),
+        ("true mvn compile", "mvn", ".m2/settings.xml"),
+    ] {
+        let dir = repo();
+        let root = dir.path();
+        let home = tempfile::tempdir().unwrap();
+        program(
+            &home.path().join("bin"),
+            program_name,
+            "#!/bin/sh\necho 1\n",
+        );
+        write(root, "Makefile", &format!("check:\n\t{program_name} src\n"));
+        write(
+            root,
+            "rasp.toml",
+            &format!("[tasks.types]\nrun = \"{run}\"\ninputs = [\"Makefile\"]\n"),
+        );
+        let path = with_first_on_path(&home.path().join("bin"));
+        let env = [
+            ("PATH", path.as_str()),
+            ("HOME", home.path().to_str().unwrap()),
+        ];
+        let with = || run_env(root, &["run", "types"], &env);
+        assert!(!is_cached(&with(), "types"), "{run} {changed}");
+        assert!(is_cached(&with(), "types"), "{run} {changed}");
+        write(home.path(), changed, "#!/bin/sh\necho 2\n");
+        let said = with();
+        assert!(!is_cached(&said, "types"), "{run} {changed}: {said}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
 fn a_variable_of_one_run_counts_as_set_unless_the_task_names_it() {
     let dir = repo();
     let root = dir.path();
