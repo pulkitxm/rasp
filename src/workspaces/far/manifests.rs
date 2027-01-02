@@ -5,7 +5,7 @@ use serde_json::Value as Json;
 use serde_yaml_ng::Value as Yaml;
 
 use super::Mentions;
-use super::code::{self, Language, Marks};
+use super::code::{self, LONGEST, Language, Marks};
 
 const SWIFT: Language = Language {
     comment: "//",
@@ -794,6 +794,9 @@ fn with_properties(text: &str, known: &BTreeMap<String, String>, depth: usize) -
             let value = known.get(name).filter(|_| depth < 8)?;
             out.push_str(&with_properties(value, known, depth + 1)?);
         }
+        if out.len() > LONGEST {
+            return None;
+        }
     }
     out.push_str(rest);
     Some(out.replace('\\', "/"))
@@ -871,6 +874,9 @@ fn with_variables(word: &str, known: &BTreeMap<String, String>) -> Option<String
             out.push('.');
         } else {
             out.push_str(known.get(name)?);
+        }
+        if out.len() > LONGEST {
+            return None;
         }
     }
     out.push_str(rest);
