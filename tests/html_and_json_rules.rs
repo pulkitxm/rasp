@@ -1032,3 +1032,22 @@ fn a_summary_answers_the_keyboard() {
         &[("<span onclick=\"tea()\">Tea</span>\n", "1:1")],
     );
 }
+
+#[test]
+fn only_a_control_loses_its_role() {
+    nothing_found(
+        "html-interactive-element-to-noninteractive-role",
+        &[
+            "<header role=\"banner\">Tea</header>\n",
+            "<object role=\"img\" title=\"Tea\"></object>\n",
+            "<table><tr role=\"group\"><td>1</td></tr></table>\n",
+        ],
+    );
+    each_found(
+        "html-interactive-element-to-noninteractive-role",
+        &[
+            ("<button role=\"img\">Tea</button>\n", "1:1"),
+            ("<a href=\"/\" role=\"heading\">Tea</a>\n", "1:1"),
+        ],
+    );
+}
