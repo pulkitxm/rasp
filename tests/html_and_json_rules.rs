@@ -749,3 +749,23 @@ fn a_byte_mark_moves_no_finding_in_a_page() {
     assert!(plain.contains("a.html:4:13: error"), "{plain}");
     assert_eq!(found(&format!("\u{feff}{page}")), plain);
 }
+
+#[test]
+fn a_style_in_a_drawing_is_read_as_xml_and_a_type_without_a_value_is_css() {
+    let config = rules(&["css-unknown-unit"]);
+    let css = "a { width: 1pixels; }";
+    let page = format!(
+        "<svg><style><![CDATA[ {css} ]]></style></svg>\n<svg><g><style>.b {{ font-family: &quot;Tea Sans&quot; }}</style></g></svg>\n<style type>{css}</style>\n"
+    );
+    let dir = project(&[("rasp.toml", &config), ("a.html", &page)]);
+    let run = compact(dir.path(), &[]);
+    assert!(!run.stdout.contains("invalid CSS"), "{}", run.both());
+    assert!(run.stdout.contains("a.html:1:35: error"), "{}", run.both());
+    assert!(
+        run.stdout.contains("a.html:2:16: warning"),
+        "{}",
+        run.both()
+    );
+    assert!(run.stdout.contains("a.html:3:25: error"), "{}", run.both());
+    assert_eq!(run.stdout.matches("error [").count(), 2, "{}", run.both());
+}
