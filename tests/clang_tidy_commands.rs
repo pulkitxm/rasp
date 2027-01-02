@@ -633,6 +633,25 @@ fn a_file_with_many_errors_of_a_check_is_read_to_its_end() {
 }
 
 #[test]
+fn a_file_with_many_compile_errors_is_read_to_its_end() {
+    let text: String = (0..30)
+        .map(|at| format!("int f{at}(void) {{ return gone{at}; }}\n"))
+        .collect();
+    let (_dir, root) = project(&[("many.c", text.as_bytes()), ("listed.c", text.as_bytes())]);
+    write(&root, NAME, &[entry(&root, "listed.c", &[])]);
+    let linted = lint(&root, &["many.c", "listed.c"], None);
+    let errors = linted.errors();
+    for file in ["many.c", "listed.c"] {
+        let told: Vec<u64> = errors
+            .iter()
+            .filter(|(_, path, _)| path == file)
+            .map(|(_, _, line)| *line)
+            .collect();
+        assert_eq!(told, (1..=30).collect::<Vec<u64>>(), "{file}");
+    }
+}
+
+#[test]
 fn a_standard_in_compile_flags_txt_applies_to_its_language_only() {
     let (_dir, root) = project(&[
         ("compile_flags.txt", b"-std=c++17\n"),
