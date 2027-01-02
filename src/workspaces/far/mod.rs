@@ -195,8 +195,40 @@ impl Place {
 }
 
 #[derive(Debug, Default)]
+pub(crate) struct Numbers(Vec<u64>);
+
+impl Numbers {
+    fn of(numbers: impl Iterator<Item = usize>) -> Self {
+        let mut words = Vec::new();
+        for number in numbers {
+            let word = number >> 6;
+            if words.len() <= word {
+                words.resize(word + 1, 0);
+            }
+            if let Some(bits) = words.get_mut(word) {
+                *bits |= 1 << (number & 63);
+            }
+        }
+        Self(words)
+    }
+
+    pub(crate) fn has_new(&mut self, others: &Self) -> bool {
+        if self.0.len() < others.0.len() {
+            self.0.resize(others.0.len(), 0);
+        }
+        let mut has_new = false;
+        for (known, other) in self.0.iter_mut().zip(&others.0) {
+            has_new |= *other & !*known != 0;
+            *known |= *other;
+        }
+        has_new
+    }
+}
+
+#[derive(Debug, Default)]
 pub(crate) struct Direct {
     pub(crate) places: BTreeSet<Place>,
+    pub(crate) numbers: Numbers,
     pub(crate) files: BTreeSet<PathBuf>,
     pub(crate) doubt: Option<String>,
 }
@@ -374,6 +406,7 @@ struct Target {
 pub(crate) struct Known {
     memory: Mutex<Memory>,
     names: Mutex<BTreeMap<PathBuf, Arc<Names>>>,
+    numbers: Mutex<HashMap<PathBuf, usize>>,
 }
 
 fn manifests_in(folder: &Path, others: &BTreeSet<PathBuf>) -> Arc<[PathBuf]> {
@@ -450,6 +483,14 @@ impl Known {
         self.memory(|memory| *memory = Memory::default());
     }
 
+    fn numbers_of(&self, places: &BTreeSet<Place>) -> Numbers {
+        let mut numbers = self.numbers.lock().unwrap_or_else(PoisonError::into_inner);
+        Numbers::of(places.iter().map(|place| {
+            let next = numbers.len();
+            *numbers.entry(place.dir.clone()).or_insert(next)
+        }))
+    }
+
     pub(crate) fn of(
         &self,
         dir: &Path,
@@ -488,7 +529,9 @@ impl Known {
             wanted_of_maven: BTreeSet::new(),
         };
         reader.look(manifests);
-        reader.found
+        let mut found = reader.found;
+        found.numbers = self.numbers_of(&found.places);
+        found
     }
 
     pub(crate) fn reach(&self, workspace: &Workspace, package: &Path) -> BTreeSet<PathBuf> {
@@ -816,13 +859,8 @@ impl Reader<'_> {
         let mut left = vec![self.dir.clone()];
         while let Some(folder) = left.pop() {
             let names = self.known.names_in(&folder);
-            let (used, others): (Vec<Alias>, Vec<Alias>) =
-                aliases.into_iter().partition(|alias| names.has(alias));
-            aliases = others;
-            left.extend(
-                used.iter()
-                    .filter_map(|alias| self.use_alias(&alias.target)),
-            );
+            let used = aliases.extract_if(.., |alias| names.has(alias));
+            left.extend(used.filter_map(|alias| self.use_alias(&alias.target)));
         }
     }
 
@@ -874,5 +912,23 @@ impl Reader<'_> {
             _ = self.found.files.insert(target.path.clone());
         }
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Numbers;
+
+    #[test]
+    fn numbers_are_new_once() {
+        let of = |all: &[usize]| Numbers::of(all.iter().copied());
+        let mut known = Numbers::default();
+        assert!(!known.has_new(&of(&[])));
+        assert!(known.has_new(&of(&[0, 63])));
+        assert!(!known.has_new(&of(&[63])));
+        assert!(known.has_new(&of(&[63, 64, 300])));
+        assert!(!known.has_new(&of(&[0, 64, 300])));
+        assert!(known.has_new(&of(&[1])));
+        assert!(!known.has_new(&of(&[0, 1, 63, 64, 300])));
     }
 }
