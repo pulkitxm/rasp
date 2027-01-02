@@ -648,6 +648,16 @@ fn a_number_key_keeps_its_name() {
 }
 
 #[test]
+fn a_server_function_that_returns_no_promise_is_not_made_async() {
+    let text = "\"use server\";\nexport function open(): number {\n  return 1;\n}\n";
+    assert_eq!(
+        places("useReactAsyncServerFunction", &[("a.ts", text)]).len(),
+        1
+    );
+    assert_eq!(repaired("useReactAsyncServerFunction", "a.ts", text), text);
+}
+
+#[test]
 fn a_finding_says_in_words_what_its_repair_does() {
     for (rule, text, said) in [
         (

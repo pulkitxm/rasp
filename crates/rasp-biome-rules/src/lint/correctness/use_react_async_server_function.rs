@@ -8,7 +8,8 @@ use biome_console::markup;
 use biome_js_factory::make;
 use biome_js_syntax::{
     AnyFunctionLike, AnyJsExpression, AnyJsFunction, AnyJsFunctionBody, AnyJsRoot, JsDirective,
-    JsDirectiveList, JsExport, JsSyntaxToken, T, export_ext::AnyJsExported,
+    JsDirectiveList, JsExport, JsSyntaxToken, T, TsReturnTypeAnnotation,
+    export_ext::AnyJsExported,
 };
 use biome_rowan::{AstNode, AstNodeList, BatchMutationExt, TokenText};
 use biome_rule_options::use_react_async_server_function::UseReactAsyncServerFunctionOptions;
@@ -142,6 +143,9 @@ impl Rule for UseReactAsyncServerFunction {
 
     fn action(ctx: &RuleContext<Self>, _state: &Self::State) -> Option<JsRuleAction> {
         let node = ctx.query();
+        if returns_no_promise(node) {
+            return None;
+        }
         let mut mutation = ctx.root().begin();
 
         match node {
@@ -244,6 +248,15 @@ impl Rule for UseReactAsyncServerFunction {
 pub enum ServerFunctionKind {
     File,
     Local,
+}
+
+fn returns_no_promise(function: &AnyFunctionLike) -> bool {
+    function
+        .syntax()
+        .children()
+        .find_map(TsReturnTypeAnnotation::cast)
+        .and_then(|annotation| annotation.ty().ok())
+        .is_some_and(|returned| !returned.to_trimmed_text().text().starts_with("Promise<"))
 }
 
 fn make_async_token_with_space() -> biome_js_syntax::JsSyntaxToken {
