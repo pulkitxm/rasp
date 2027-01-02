@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write as _;
 use std::io::Write;
 use std::path::Path;
@@ -947,6 +947,23 @@ pub(crate) struct Others {
     pub(crate) duration: std::time::Duration,
 }
 
+fn why_skipped(report: &crate::fmt::Report) -> String {
+    let notes: HashSet<&str> = report.notes.iter().map(String::as_str).collect();
+    let (told, mut left): (Vec<_>, Vec<_>) = report.skipped.iter().cloned().partition(|file| {
+        let note = crate::fmt::left_unformatted(&file.path, &file.reason);
+        notes.contains(note.as_str())
+    });
+    if left.is_empty() {
+        return String::new();
+    }
+    left.extend(told.into_iter().map(|file| Skipped {
+        said: true,
+        by_design: false,
+        ..file
+    }));
+    format!(" ({})", crate::skipped::by_reason(&left))
+}
+
 pub(crate) fn fmt_report(
     out: &mut dyn Write,
     report: &crate::fmt::Report,
@@ -1011,9 +1028,9 @@ pub(crate) fn fmt_report(
     if !report.skipped.is_empty() {
         _ = write!(
             line,
-            ", {} skipped ({})",
+            ", {} skipped{}",
             crate::skipped::count(&report.skipped),
-            crate::skipped::by_reason(&report.skipped)
+            why_skipped(report)
         );
     }
     writeln!(out, "{line}")?;

@@ -188,6 +188,29 @@ fn the_summary_says_why_biome_left_files_out() {
 }
 
 #[test]
+fn the_summary_names_a_reason_only_when_no_warning_does() {
+    let config =
+        "{ \"overrides\": [{ \"files\": \"lwc/**\", \"options\": { \"parser\": \"lwc\" } }] }\n";
+    let files = [
+        (".prettierrc", config),
+        ("lwc/card.html", "<p   >x</p>\n"),
+        ("Cargo.lock", "version   = 4\n"),
+    ];
+    for (files, said) in [
+        (&files[..2], "1 file skipped\n"),
+        (
+            &files,
+            "2 files skipped (1 left out by its name, 1 named in a warning)\n",
+        ),
+    ] {
+        let (code, out) = Repo::new(files).run(&["fmt", "--check"]);
+        assert_eq!(code, 0, "{out}");
+        assert!(out.contains(said), "{said}\n{out}");
+        assert_eq!(out.matches("prettier's `lwc` parser").count(), 1, "{out}");
+    }
+}
+
+#[test]
 fn a_file_can_be_left_out_by_language_by_glob_and_by_size() {
     let config = "[fmt]\nexclude = [\"dist/\", \"*.gen.js\", \"!kept.gen.js\"]\n\n[fmt.css]\nenabled = false\n\n[[fmt.overrides]]\nfiles = [\"legacy/**\"]\noptions = { enabled = false }\n\n[[fmt.overrides]]\nfiles = [\"big.js\"]\noptions = { max_size = 10 }\n";
     let ugly = "const  a = 1\n";
