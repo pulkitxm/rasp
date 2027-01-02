@@ -6,7 +6,7 @@ use std::time::{Duration, Instant, SystemTime};
 use anyhow::Result;
 use rayon::prelude::*;
 
-use super::cache::{self, Content, LOCKS};
+use super::cache::{self, Content, LOCKS, Listed};
 use super::scene::{Look, changed, looks};
 use super::{Hashed, Read};
 use crate::cache::{Mark, mark};
@@ -70,7 +70,7 @@ fn beside(wanted: &Hashed, content: &Content) -> Vec<PathBuf> {
 }
 
 fn read(wanted: &Hashed, keeps: bool) -> Result<Content> {
-    cache::hash_folder(wanted, keeps)
+    cache::hash_folder(wanted, &Listed::of(&wanted.dir)?, keeps)
 }
 
 #[derive(Debug)]
@@ -176,6 +176,7 @@ pub(super) struct Hashes {
     looked: HashMap<(PathBuf, Option<PathBuf>), Looked>,
     steps: HashMap<Asked, (usize, Arc<Steps>)>,
     fresh: HashMap<Arc<Hashed>, Arc<Content>>,
+    listed: Option<Listed>,
     packages: Vec<Package>,
     places: HashMap<Arc<Hashed>, usize>,
     upstream: HashMap<usize, Arc<[usize]>>,
@@ -190,6 +191,7 @@ impl Default for Hashes {
             looked: HashMap::new(),
             steps: HashMap::new(),
             fresh: HashMap::new(),
+            listed: None,
             packages: Vec::new(),
             places: HashMap::new(),
             upstream: HashMap::new(),
@@ -206,7 +208,20 @@ impl Hashes {
 
     pub(super) fn clear(&mut self) {
         self.fresh.clear();
+        self.listed = None;
         self.round += 1;
+    }
+
+    pub(super) fn forget_the_list(&mut self) {
+        self.listed = None;
+    }
+
+    fn read_listed(&mut self, wanted: &Hashed, keeps: bool) -> Result<Content> {
+        let known = self.listed.take_if(|listed| listed.is_of(&wanted.dir));
+        let listed = known.map_or_else(|| Listed::of(&wanted.dir), Ok)?;
+        let content = cache::hash_folder(wanted, &listed, keeps);
+        self.listed = Some(listed);
+        content
     }
 
     pub(super) fn fresh(&self, wanted: &Hashed) -> Option<&Arc<Content>> {
@@ -239,7 +254,7 @@ impl Hashes {
         }
         let content = match self.read_before(&wanted) {
             Some(known) => known,
-            None => Arc::new(read(&wanted, keeps)?),
+            None => Arc::new(self.read_listed(&wanted, keeps)?),
         };
         self.insert(wanted, Arc::clone(&content));
         Ok(content)
@@ -598,6 +613,41 @@ mod tests {
             };
             assert!(Arc::ptr_eq(&first, &second), "{is_first}");
         }
+    }
+
+    #[test]
+    fn tasks_of_one_folder_share_its_list_until_something_runs() {
+        let dir = repository();
+        let all: [&[&str]; 5] = [
+            &["**"],
+            &["src/**"],
+            &["**", "!src/**"],
+            &["package.json", "made/api.json"],
+            &["../old.js", "package.json"],
+        ];
+        let mut hashes = Hashes::default();
+        for inputs in all {
+            let wanted = wanted(dir.path(), inputs);
+            let alone = cache::hash_inputs(&wanted.dir, &wanted.inputs, &[], false).unwrap();
+            let shared = hashes.of(wanted, false).unwrap();
+            assert_eq!(shared.files, alone.files, "{inputs:?}");
+            assert_eq!(shared.hash, alone.hash, "{inputs:?}");
+            assert_eq!(shared.looks, alone.looks, "{inputs:?}");
+            assert_eq!(shared.manifests, alone.manifests, "{inputs:?}");
+            assert_eq!(shared.choosers, alone.choosers, "{inputs:?}");
+        }
+        write(dir.path(), "ui/src/new.js", "let b = 1;\n");
+        let has_the_new_file = |hashes: &mut Hashes, inputs: &[&str]| {
+            let found = hashes.of(wanted(dir.path(), inputs), false).unwrap();
+            found.files.iter().any(|name| name == "src/new.js")
+        };
+        assert!(!has_the_new_file(&mut hashes, &["src/*.js"]));
+        hashes.forget_the_list();
+        assert!(has_the_new_file(&mut hashes, &["src/n*.js"]));
+        write(dir.path(), "ui/src/next.js", "let c = 1;\n");
+        hashes.clear();
+        let found = hashes.of(wanted(dir.path(), &["**"]), false).unwrap();
+        assert!(found.files.iter().any(|name| name == "src/next.js"));
     }
 
     #[test]
