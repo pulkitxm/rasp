@@ -1785,6 +1785,22 @@ fn an_optional_package_that_this_machine_can_use_counts_as_soon_as_it_is_install
 }
 
 #[test]
+fn a_task_runs_again_when_yarn_maps_other_packages() {
+    let (dir, cached) = with_node("[tasks.types]\nrun = \"node types.js\"\ncache = true\n");
+    let root = dir.path();
+    write(root, ".gitignore", "tools\n.pnp.*\n");
+    for version in ["1.0.0", "2.0.0"] {
+        write(
+            root,
+            ".pnp.cjs",
+            &format!("module.exports = '{version}';\n"),
+        );
+        assert!(!cached("types"), "{version}");
+        assert!(cached("types"), "{version}");
+    }
+}
+
+#[test]
 fn a_task_runs_again_when_ignored_types_that_its_settings_name_are_generated() {
     for (settings, files) in [
         (
