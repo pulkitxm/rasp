@@ -3,9 +3,9 @@
 use std::path::Path;
 use std::process::Command;
 
-fn run(dir: &Path) -> String {
+fn run(dir: &Path, name: &str) -> String {
     let out = Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["run", "all"])
+        .args(["run", name])
         .current_dir(dir)
         .env("NO_COLOR", "1")
         .env("RASP_NO_DAEMON", "1")
@@ -23,6 +23,12 @@ fn write(root: &Path, path: &str, text: &str) {
     std::fs::write(path, text).unwrap();
 }
 
+const FEW: [&str; 2] = ["run = \"sh app/change.sh\"\ncache = false\n", "2 cached"];
+const MANY: [&str; 2] = [
+    "run = \"cd .. && sh app/change.sh\"\ncache = true\ncwd = \"app\"\ninputs = [\"change.sh\"]\n",
+    "3 cached",
+];
+
 const CONFIG: &str = r#"[pipelines.all]
 tasks = ["early", "change", "late"]
 parallel = 1
@@ -34,9 +40,7 @@ cwd = "app"
 inputs = ["src/**"]
 
 [tasks.change]
-run = "sh change.sh"
-cache = false
-
+CHANGE
 [tasks.late]
 run = "git --exec-path"
 cache = true
@@ -146,19 +150,42 @@ const CASES: &[Case] = &[
     },
 ];
 
+fn project(config: &str) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let init = Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(dir.path())
+        .status()
+        .unwrap();
+    assert!(init.success());
+    write(dir.path(), "rasp.toml", config);
+    write(dir.path(), "flags/.gitignore", "*\n");
+    dir
+}
+
+fn with_many_folders(root: &Path, count: usize) {
+    let names: Vec<String> = (0..count).map(|at| format!("f{at}")).collect();
+    for name in &names {
+        write(root, &format!("{name}/src/a.ts"), "export {};\n");
+    }
+    let named = names.join("\", \"");
+    write(
+        root,
+        "app/settings.gradle",
+        &format!("includeFlat \"{named}\"\n"),
+    );
+}
+
 #[test]
 fn a_task_runs_again_when_another_one_changes_what_it_reaches_in_the_same_run() {
     let mut stale = Vec::new();
-    for case in CASES {
-        let dir = tempfile::tempdir().unwrap();
+    for ([change, all], case) in [FEW, MANY]
+        .iter()
+        .flat_map(|way| CASES.iter().map(move |case| (way, case)))
+    {
+        let dir = project(&CONFIG.replace("CHANGE", change));
         let root = dir.path();
-        let init = Command::new("git")
-            .args(["init", "-q"])
-            .current_dir(root)
-            .status()
-            .unwrap();
-        assert!(init.success());
-        write(root, "rasp.toml", CONFIG);
+        with_many_folders(root, 12);
         write(root, "app/src/main.ts", "export {};\n");
         for lib in ["one", "two", "six"] {
             write(root, &format!("libs/{lib}/src/a.ts"), "export {};\n");
@@ -166,28 +193,169 @@ fn a_task_runs_again_when_another_one_changes_what_it_reaches_in_the_same_run() 
         for (path, text) in case.files {
             write(root, path, text);
         }
-        write(root, "change.sh", case.before);
-        drop(run(root));
-        drop(run(root));
-        let again = run(root);
+        write(root, "app/change.sh", case.before);
+        drop(run(root, "all"));
+        drop(run(root, "all"));
+        let again = run(root, "all");
         assert!(
-            again.contains("3 passed (2 cached)"),
+            again.contains(&format!("3 passed ({all})")),
             "{}: {again}",
             case.name
         );
-        write(root, "change.sh", case.change);
-        let said = run(root);
+        write(root, "app/change.sh", case.change);
+        let said = run(root, "all");
         assert!(
-            said.contains("3 passed") && said.contains("✓ change"),
+            said.contains("3 passed") && !said.contains("change cached"),
             "{}: {said}",
             case.name
         );
         if !said.contains("3 passed (1 cached)") {
-            stale.push((case.name, said));
+            stale.push((case.name, *all, said));
         }
     }
     assert!(
         stale.is_empty(),
         "cached after a change in the same run: {stale:#?}"
     );
+}
+
+const SHARED_FILE: &str = "libs/one/src/a.ts";
+
+const READER: &str = r#"
+[tasks.reader]
+run = "sh ../reader.sh"
+cache = true
+cwd = "app"
+inputs = ["src/**"]
+"#;
+
+fn shop(config: &str, folders: usize, scripts: &[(&str, &str)]) -> tempfile::TempDir {
+    let dir = project(&(config.to_owned() + READER));
+    let root = dir.path();
+    write(root, "app/package.json", PACKAGE);
+    write(root, "app/src/main.ts", "export {};\n");
+    write(root, SHARED_FILE, "old\n");
+    with_many_folders(root, folders);
+    for (name, text) in scripts {
+        write(root, name, text);
+    }
+    dir
+}
+
+fn never_shows_the_other_state(root: &Path, first: &str) {
+    write(root, SHARED_FILE, "old\n");
+    let said = run(root, "reader");
+    assert!(
+        said.contains("1 passed") && said.contains("old") && !said.contains("new"),
+        "{first}\n{said}"
+    );
+}
+
+#[test]
+fn a_task_that_ends_together_with_the_one_that_changed_its_file_is_not_kept() {
+    const CONFIG: &str = r#"[pipelines.all]
+tasks = ["writer", "reader"]
+parallel = 2
+
+[tasks.writer]
+run = "sh writer.sh"
+cache = false
+"#;
+    for folders in [1, 12, 40] {
+        let dir = shop(
+            CONFIG,
+            folders,
+            &[
+                (
+                    "writer.sh",
+                    "until test -e flags/reader; do sleep 0.01; done\necho new > libs/one/src/a.ts\n: > flags/writer\n",
+                ),
+                (
+                    "reader.sh",
+                    ": > ../flags/reader\nuntil test -e ../flags/writer; do sleep 0.01; done\ncat ../libs/one/src/a.ts\n",
+                ),
+            ],
+        );
+        let first = run(dir.path(), "all");
+        assert!(first.contains("2 passed (0 cached)"), "{first}");
+        never_shows_the_other_state(dir.path(), &first);
+    }
+}
+
+#[test]
+fn a_task_that_starts_right_after_others_sees_what_a_running_one_writes() {
+    const CONFIG: &str = r#"[pipelines.all]
+tasks = ["one", "two", "writer", "reader"]
+parallel = 3
+
+[tasks.one]
+run = "git --version"
+cache = true
+cwd = "app"
+inputs = ["src/**"]
+
+[tasks.two]
+run = "git --exec-path"
+cache = true
+cwd = "app"
+inputs = ["src/**"]
+
+[tasks.writer]
+run = "sh writer.sh"
+cache = false
+"#;
+    for folders in [1, 12, 40] {
+        let dir = shop(
+            CONFIG,
+            folders,
+            &[
+                (
+                    "writer.sh",
+                    "until test -e flags/reader; do sleep 0.01; done\necho new > libs/one/src/a.ts\n: > flags/writer\n",
+                ),
+                (
+                    "reader.sh",
+                    ": > ../flags/reader\nuntil test -e ../flags/writer; do sleep 0.01; done\ncat ../libs/one/src/a.ts\n",
+                ),
+            ],
+        );
+        let first = run(dir.path(), "all");
+        assert!(first.contains("4 passed (0 cached)"), "{first}");
+        never_shows_the_other_state(dir.path(), &first);
+    }
+}
+
+#[test]
+fn a_task_that_writes_while_the_folders_are_looked_at_again_leaves_nothing_wrong() {
+    const CONFIG: &str = r#"[pipelines.all]
+tasks = ["one", "writer", "reader"]
+parallel = 2
+
+[tasks.one]
+run = "sh ../one.sh"
+cache = true
+cwd = "app"
+inputs = ["src/**"]
+
+[tasks.writer]
+run = "sh writer.sh"
+cache = false
+"#;
+    for wait in 0..12 {
+        let writer = format!(
+            "until test -e flags/one; do :; done\nsleep 0.0{wait:02}\necho new > libs/one/src/a.ts\n"
+        );
+        let dir = shop(
+            CONFIG,
+            150,
+            &[
+                ("one.sh", ": > ../flags/one\n"),
+                ("writer.sh", &writer),
+                ("reader.sh", "cat ../libs/one/src/a.ts\n"),
+            ],
+        );
+        let first = run(dir.path(), "all");
+        assert!(first.contains("3 passed"), "{first}");
+        never_shows_the_other_state(dir.path(), &first);
+    }
 }
