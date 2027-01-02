@@ -245,8 +245,18 @@ const number = (text) =>
     (_, sign, digits, power) =>
       `${sign === "-" ? "-" : ""}${Number(digits)}${(power ?? "").replace("+", "").toLowerCase()}`,
   );
+const INNER = { '"': "\u0001", "'": "\u0002" };
+const sameQuotes = (text) =>
+  text.replace(
+    /"((?:\\[\s\S]|[^"\\])*)"|'((?:\\[\s\S]|[^'\\])*)'|\\[\s\S]/g,
+    (whole, double, single) => {
+      const inner = double ?? single;
+      if (inner === undefined) return whole;
+      return `'${inner.replace(/\\?(["'])/g, (_, quote) => INNER[quote])}'`;
+    },
+  );
 const styleText = (text) =>
-  number(text.trim().toLowerCase().replace(/\\?"|\\'/g, "'"))
+  number(sameQuotes(text.trim().toLowerCase()))
     .replace(/\\\r?\n/g, "")
     .replace(/\s+/g, " ")
     .replace(/ ?([{}();,:>~+^*/=|!'[\]]) ?/g, "$1")
