@@ -187,12 +187,17 @@ impl<'a> VisitJs<'a> for ThrowFinder<'a, '_> {
                                     } else {
                                         (prop.value.span(), ident.as_str().to_string())
                                     };
+                                    if self.ctx.has_comments_between(span) {
+                                        return fixer.noop();
+                                    }
                                     return fixer
                                         .replace(span, replacement)
                                         .extend(preserve_catch_param())
                                         .with_message(REPLACE_CAUSE_PROPERTY);
                                 }
-                                ObjectPropertyKind::MethodProperty(prop) => {
+                                ObjectPropertyKind::MethodProperty(prop)
+                                    if !self.ctx.has_comments_between(prop.span) =>
+                                {
                                     return fixer
                                         .replace(prop.span, cause_prop_text)
                                         .extend(preserve_catch_param())
