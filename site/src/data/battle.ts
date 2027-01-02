@@ -5,6 +5,7 @@ type Part = {
   files: number;
   judged: number;
   differ: number;
+  unchanged: number;
   content: number;
   alike: number;
   rasp: Counts;
@@ -62,10 +63,13 @@ const large = kinds.filter((row) => inSet(row) === "large");
 const peers = kinds.filter((row) =>
   ["black", "oxfmt", "swiftformat"].includes(inSet(row)),
 );
+const total = (from: Kind[], pick: (row: Kind) => number) =>
+  from.reduce((found, row) => found + pick(row), 0);
 const sum = (pick: (row: Kind) => number) =>
-  kinds
-    .filter((row) => inSet(row) === "plain")
-    .reduce((total, row) => total + pick(row), 0);
+  total(
+    kinds.filter((row) => inSet(row) === "plain"),
+    pick,
+  );
 
 const columns = [
   ["Stopped", (counts: Counts) => (counts.crash ?? 0) + (counts.hang ?? 0)],
@@ -100,11 +104,16 @@ export const changedFaults = faults("changed", projects);
 export const largeFaults = faults("plain", large);
 export const peerFaults = faults("plain", peers, ["other"]);
 
+const same = (differ: number, files: number) =>
+  files ? `${(Math.floor(1000 * (1 - differ / files)) / 10).toFixed(1)}%` : "-";
+
 const costsOf = (from: Kind[], showsSame = true) => ({
   head: [
     "Language",
     "Formatter",
-    ...(showsSame ? ["Same output"] : []),
+    ...(showsSame
+      ? ["Same output", "Same, of files that change", "Changed by neither"]
+      : []),
     "rasp, processor time",
     "Other, processor time",
     "rasp, memory",
@@ -114,7 +123,11 @@ const costsOf = (from: Kind[], showsSame = true) => ({
     title(kind),
     other,
     ...(showsSame
-      ? [`${(100 * (1 - plain.differ / plain.files)).toFixed(1)}%`]
+      ? [
+          same(plain.differ, plain.files),
+          same(plain.differ, plain.files - plain.unchanged),
+          number(plain.unchanged),
+        ]
       : []),
     `${number(plain.rasp.cpu_s)} s`,
     `${number(plain.other.cpu_s)} s`,
@@ -145,8 +158,12 @@ export const battle = {
   chosen: number(data.chosen),
   files: number(sum((row) => row.plain.files)),
   changed: number(sum((row) => row.changed.files)),
-  large: number(large.reduce((total, row) => total + row.plain.files, 0)),
-  content: number(sum((row) => row.plain.content + row.changed.content)),
-  alike: number(sum((row) => row.plain.alike + row.changed.alike)),
+  large: number(total(large, (row) => row.plain.files)),
+  content: number(
+    total(projects, ({ plain, changed }) => plain.content + changed.content),
+  ),
+  alike: number(
+    total(projects, ({ plain, changed }) => plain.alike + changed.alike),
+  ),
   rasp: versions.rasp,
 };

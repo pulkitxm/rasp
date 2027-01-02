@@ -587,6 +587,7 @@ def compare(name, kind, tools, only=None):
             if found:
                 entry[tool] = found
         entry["differs"] = after[0] != after[1]
+        entry["unchanged"] = before == after[0] == after[1]
         if entry["differs"] and name not in battle_tools.PEERS:
             entry["cause"] = battle_causes.cause(kind, entry, names[1], texts[path])
         entries.append(entry)
