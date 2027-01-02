@@ -461,7 +461,7 @@ const guide: CommandGuide = {
         { table: largeFaults },
         { table: largeCosts },
         { h3: "Three more formatters on the same files" },
-        "Black, SwiftFormat and oxfmt have another style or other defaults than the formatter that rasp follows, so only their faults are counted here, not the files that they print differently.",
+        `Black, SwiftFormat and oxfmt have another style or other defaults than the formatter that rasp follows, so only their faults are counted here, not the files that they print differently. SwiftFormat also rewrites code on purpose: it takes away ${"`self.`"}, the names of arguments that are not used and a ${"`throws`"} that nothing needs. Most of what stands under Meaning in its row is that.`,
         { table: peerFaults },
         { table: peerCosts },
         { h3: "Same output, time and memory" },
