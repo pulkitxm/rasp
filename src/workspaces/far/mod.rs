@@ -4,7 +4,7 @@ mod manifests;
 mod names;
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
@@ -234,17 +234,6 @@ fn made_in(folder: &Path) -> Vec<String> {
     made.iter().map(|name| format!("!**/{name}/**")).collect()
 }
 
-impl Place {
-    fn new(dir: PathBuf, mut others: Vec<String>, is_a_guess: bool) -> Self {
-        others.extend(made_in(&dir));
-        Self {
-            dir,
-            others,
-            is_a_guess,
-        }
-    }
-}
-
 #[derive(Debug, Default)]
 pub(crate) struct Direct {
     pub(crate) places: BTreeSet<Place>,
@@ -273,13 +262,6 @@ fn without_glob(path: &str) -> &str {
         .rfind('/')
         .and_then(|end| start.get(..end))
         .unwrap_or(".")
-}
-
-fn found_at(folder: &Path, text: &str) -> Option<PathBuf> {
-    real(&folder.join(text)).or_else(|| {
-        let fixed = without_glob(text);
-        (fixed != text).then(|| real(&folder.join(fixed))).flatten()
-    })
 }
 
 const OF_THE_SYSTEM: [&str; 10] = [
@@ -459,6 +441,11 @@ struct Memory {
     modules_of_go: BTreeMap<PathBuf, Arc<above::GoWorkspace>>,
     names: BTreeMap<PathBuf, Arc<Names>>,
     settings_of_scripts: BTreeMap<PathBuf, Arc<Mentions>>,
+    real: HashMap<PathBuf, Option<PathBuf>>,
+    texts: HashMap<PathBuf, Option<Arc<str>>>,
+    made: HashMap<PathBuf, Arc<[String]>>,
+    packages: HashMap<(PathBuf, PathBuf), PathBuf>,
+    members_of_node: HashMap<PathBuf, Arc<[String]>>,
 }
 
 #[derive(Debug, Default)]
@@ -487,6 +474,83 @@ impl Known {
 
     pub(crate) fn forget(&self) {
         self.memory(|memory| *memory = Memory::default());
+    }
+
+    fn real(&self, path: &Path) -> Option<PathBuf> {
+        if !path.is_absolute() {
+            return real(path);
+        }
+        if let Some(known) = self.memory(|memory| memory.real.get(path).cloned()) {
+            return known;
+        }
+        let found = self.real_in_its_folder(path).unwrap_or_else(|| real(path));
+        drop(self.memory(|memory| memory.real.insert(path.to_path_buf(), found.clone())));
+        found
+    }
+
+    fn real_in_its_folder(&self, path: &Path) -> Option<Option<PathBuf>> {
+        if !cfg!(target_os = "linux") {
+            return None;
+        }
+        let folder = self.real(path.parent()?)?;
+        let there = folder.join(path.file_name()?);
+        let is_a_link = there.symlink_metadata().ok()?.is_symlink();
+        (!is_a_link).then_some(Some(there))
+    }
+
+    fn found_at(&self, folder: &Path, text: &str) -> Option<PathBuf> {
+        self.real(&folder.join(text)).or_else(|| {
+            let fixed = without_glob(text);
+            (fixed != text)
+                .then(|| self.real(&folder.join(fixed)))
+                .flatten()
+        })
+    }
+
+    fn text(&self, path: &Path) -> Option<Arc<str>> {
+        if let Some(known) = self.memory(|memory| memory.texts.get(path).cloned()) {
+            return known;
+        }
+        let found: Option<Arc<str>> = read(path).map(Arc::from);
+        drop(self.memory(|memory| memory.texts.insert(path.to_path_buf(), found.clone())));
+        found
+    }
+
+    fn members_of_node(&self, folder: &Path) -> Arc<[String]> {
+        let known = self.memory(|memory| memory.members_of_node.get(folder).cloned());
+        known.unwrap_or_else(|| {
+            let found: Arc<[String]> = manifests::members_of_node(folder).into();
+            drop(self.memory(|memory| {
+                let known = &mut memory.members_of_node;
+                known.insert(folder.to_path_buf(), Arc::clone(&found))
+            }));
+            found
+        })
+    }
+
+    fn place(&self, dir: PathBuf, mut others: Vec<String>, is_a_guess: bool) -> Place {
+        let known = self.memory(|memory| memory.made.get(&dir).cloned());
+        let made = known.unwrap_or_else(|| {
+            let made: Arc<[String]> = made_in(&dir).into();
+            drop(self.memory(|memory| memory.made.insert(dir.clone(), Arc::clone(&made))));
+            made
+        });
+        others.extend(made.iter().cloned());
+        Place {
+            dir,
+            others,
+            is_a_guess,
+        }
+    }
+
+    fn package_of(&self, file: &Path, base: &Path) -> PathBuf {
+        let key = (file.to_path_buf(), base.to_path_buf());
+        if let Some(known) = self.memory(|memory| memory.packages.get(&key).cloned()) {
+            return known;
+        }
+        let found = package_of(file, base);
+        drop(self.memory(|memory| memory.packages.insert(key, found.clone())));
+        found
     }
 
     fn names_in(&self, folder: &Path) -> Arc<Names> {
@@ -592,7 +656,7 @@ impl Known {
     }
 
     fn look(&self, dir: &Path, manifests: &[PathBuf], workspace: Option<&Path>) -> Direct {
-        let Some(dir) = real(dir) else {
+        let Some(dir) = self.real(dir) else {
             return Direct::default();
         };
         let repository = dir
@@ -604,7 +668,7 @@ impl Known {
             known: self,
             top: repository.or_else(project),
             dir,
-            workspace: workspace.and_then(real),
+            workspace: workspace.and_then(|folder| self.real(folder)),
             found: Direct::default(),
             read: HashSet::new(),
             texts: Vec::new(),
@@ -748,8 +812,10 @@ fn folder_of(path: &Path) -> PathBuf {
 impl Reader<'_> {
     fn look(&mut self, manifests: &[PathBuf]) {
         for path in manifests {
-            if let Some((path, text)) =
-                real(path).and_then(|path| Some((path.clone(), read(&path)?)))
+            if let Some((path, text)) = self
+                .known
+                .real(path)
+                .and_then(|path| Some((path.clone(), read(&path)?)))
             {
                 self.texts.push((path, text));
             }
@@ -775,8 +841,8 @@ impl Reader<'_> {
     }
 
     fn also(&mut self, path: &Path) {
-        if let Some(path) = real(path)
-            && let Some(text) = read(&path)
+        if let Some(path) = self.known.real(path)
+            && let Some(text) = self.known.text(&path)
         {
             _ = self.found.files.insert(path.clone());
             self.manifest(&path, &text);
@@ -904,12 +970,16 @@ impl Reader<'_> {
         if way == Way::Top {
             let top = self.top.as_deref().unwrap_or(folder);
             let folders = folder.ancestors().take_while(|at| at.starts_with(top));
-            return texts
-                .iter()
-                .find_map(|text| folders.clone().find_map(|folder| found_at(folder, text)));
+            return texts.iter().find_map(|text| {
+                folders
+                    .clone()
+                    .find_map(|folder| self.known.found_at(folder, text))
+            });
         }
         let is_above = |path: &PathBuf| self.dir.starts_with(path) && *path != self.dir;
-        let all = texts.iter().filter_map(|text| found_at(folder, text));
+        let all = texts
+            .iter()
+            .filter_map(|text| self.known.found_at(folder, text));
         let mut above = None;
         for path in all {
             if !is_above(&path) {
@@ -980,21 +1050,26 @@ impl Reader<'_> {
             }
             others.push(without(own));
         }
-        _ = self
-            .found
-            .places
-            .insert(Place::new(path.to_path_buf(), others, way == Way::Seen));
+        let place = self
+            .known
+            .place(path.to_path_buf(), others, way == Way::Seen);
+        _ = self.found.places.insert(place);
     }
 
     fn upstream(&mut self, upstream: &Upstream) {
-        let Some(dir) = real(&upstream.dir).filter(|dir| !dir.starts_with(&self.dir)) else {
+        let Some(dir) = self
+            .known
+            .real(&upstream.dir)
+            .filter(|dir| !dir.starts_with(&self.dir))
+        else {
             return;
         };
         let mut others = upstream.others.clone();
         if let Ok(own) = self.dir.strip_prefix(&dir) {
             others.push(without(own));
         }
-        _ = self.found.places.insert(Place::new(dir, others, true));
+        let place = self.known.place(dir, others, true);
+        _ = self.found.places.insert(place);
     }
 
     fn follow_aliases(&mut self) {
@@ -1008,9 +1083,15 @@ impl Reader<'_> {
             while let Some(folder) = left.pop() {
                 let names = self.known.names_in(&folder);
                 let used = aliases.used_by(&names).into_iter();
-                let used = used.map(|target| found_at(Path::new(""), &target.to_string_lossy()));
+                let used = used.map(|target| {
+                    let target = target.to_string_lossy();
+                    self.known.found_at(Path::new(""), &target)
+                });
                 let filled = aliases.filled_by(&names).into_iter();
-                let filled = filled.map(|path| path.ancestors().take(2).find_map(real));
+                let filled = filled.map(|path| {
+                    let mut paths = path.ancestors().take(2);
+                    paths.find_map(|path| self.known.real(path))
+                });
                 for found in used.chain(filled) {
                     let Some(dir) = found.and_then(|target| self.use_alias(&target)) else {
                         continue;
@@ -1029,9 +1110,9 @@ impl Reader<'_> {
             return None;
         }
         let base = self.top.as_deref().unwrap_or(&self.dir);
-        let dir = package_of(target, base);
+        let dir = self.known.package_of(target, base);
         if !self.dir.starts_with(&dir) {
-            let place = Place::new(dir.clone(), Vec::new(), false);
+            let place = self.known.place(dir.clone(), Vec::new(), false);
             _ = self.found.places.insert(place);
             return Some(dir);
         }
