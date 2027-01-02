@@ -741,7 +741,9 @@ fn go_back(loaded: &Loaded, target: &Target<'_>, mut state: State, by: &str) -> 
         (Some(rollback), _, _) => (rollback.clone(), None),
         (None, Some(version), _) if uses_version => {
             let tool = target.tool()?;
-            let script = tool.as_ref().map(|tool| tool.back_to(&version));
+            let script = tool
+                .as_ref()
+                .map(|tool| tool.back_to(&version, &target.deployment.args));
             (script.unwrap_or_default(), tool)
         }
         (None, _, Some(release)) => {

@@ -210,6 +210,41 @@ check = {{ url = "{address}", text = "page of {{commit}}", timeout = 1 }}
 }
 
 #[test]
+fn wrangler_goes_back_in_the_environment_that_was_deployed() {
+    let project = Project::new(
+        r#"
+[deploy.site]
+recipe = "cloudflare-workers"
+args = ["--minify", "--env", "production", "--config=other.toml", "--var", "A:b"]
+"#,
+    );
+    worker(&project);
+    project.write("page.txt", "page");
+    let good = project.commit("Good");
+    let live = project.beside("live").to_string_lossy().replace('\\', "/");
+    let deploy = |args: &[&str]| {
+        let mut command = project.command(&["deploy"]);
+        told(&command.args(args).env("LIVE", &live).output().unwrap())
+    };
+    assert_eq!(deploy(&[]).0, 0, "{}", project.said());
+    drop(project.commit("Next"));
+    assert_eq!(deploy(&[]).0, 0, "{}", project.said());
+    let (code, said) = deploy(&["--rollback"]);
+    assert_eq!(code, 0, "{said}");
+    let calls = project.said();
+    assert_eq!(
+        calls.lines().last(),
+        Some(
+            format!(
+                "npm exec --no -- wrangler rollback v-{good} --env production --config=other.toml --yes --message rasp deploy --rollback"
+            )
+            .as_str()
+        ),
+        "{calls}"
+    );
+}
+
+#[test]
 fn a_way_back_of_its_own_is_used() {
     let project = Project::new(
         r#"
