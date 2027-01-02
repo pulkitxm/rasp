@@ -47,6 +47,7 @@ use crate::config;
 use crate::style::plural;
 
 const QUIET: Duration = Duration::from_millis(40);
+const QUIET_AFTER_MANY: Duration = Duration::from_millis(350);
 const LONGEST_BURST: Duration = Duration::from_secs(1);
 const LINT_BUDGET: Duration = Duration::from_millis(110);
 const SOON_AFTER: Duration = Duration::from_millis(150);
@@ -60,6 +61,7 @@ const LAST_LOOK_AFTER: Duration = Duration::from_secs(1);
 const MOST_LOOKS_THAT_CHANGE_SOMETHING: usize = 20;
 const FORGOTTEN_EACH_SECOND: usize = 2;
 const A_FEW: usize = 3;
+const MANY: usize = 32;
 
 #[derive(Debug, Args)]
 pub(crate) struct WatchArgs {
@@ -120,6 +122,37 @@ impl Batch {
     fn add(&mut self, other: Self) {
         self.lost |= other.lost;
         self.paths.extend(other.paths);
+    }
+
+    fn quiet(&self, follows: bool, took: Duration) -> Duration {
+        let quiet = match self.paths.len() {
+            MANY.. => QUIET_AFTER_MANY,
+            files if follows || self.lost || files > A_FEW => QUIET,
+            _ => Duration::ZERO,
+        };
+        quiet.min(LONGEST_BURST.saturating_sub(took))
+    }
+
+    fn gather(
+        &mut self,
+        follows: bool,
+        receive: &Receiver<Message>,
+        waiting: &mut VecDeque<Message>,
+    ) {
+        let started = Instant::now();
+        loop {
+            match receive.recv_timeout(self.quiet(follows, started.elapsed())) {
+                Ok(Message::Disk(event)) => self.take(event),
+                Ok(other) => {
+                    let stops = matches!(other, Message::Stop);
+                    waiting.push_back(other);
+                    if stops {
+                        return;
+                    }
+                }
+                Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => return,
+            }
+        }
     }
 
     fn take(&mut self, result: DebounceEventResult) {
@@ -605,29 +638,10 @@ impl<'a> Session<'a> {
     }
 
     fn settle(&mut self, batch: &mut Batch, receive: &Receiver<Message>) {
-        let started = Instant::now();
         let follows = self
             .last_run
             .is_some_and(|last| last.elapsed() < SOON_AFTER);
-        loop {
-            let many = follows || batch.lost || batch.paths.len() > A_FEW;
-            let wait = if many && started.elapsed() < LONGEST_BURST {
-                QUIET
-            } else {
-                Duration::ZERO
-            };
-            match receive.recv_timeout(wait) {
-                Ok(Message::Disk(event)) => batch.take(event),
-                Ok(other) => {
-                    let stops = matches!(other, Message::Stop);
-                    self.waiting.push_back(other);
-                    if stops {
-                        return;
-                    }
-                }
-                Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => return,
-            }
-        }
+        batch.gather(follows, receive, &mut self.waiting);
     }
 
     fn has_moved(&mut self, batch: &Batch) -> Result<bool> {
@@ -1353,5 +1367,58 @@ mod tests {
             })
             .count();
         assert_eq!(runs, 40);
+    }
+
+    fn saved(files: std::ops::Range<usize>) -> Message {
+        let event = |file| {
+            DebouncedEvent::new(
+                PathBuf::from(format!("f{file}.js")),
+                DebouncedEventKind::Any,
+            )
+        };
+        Message::Disk(Ok(DebouncedEventBatch::Events(files.map(event).collect())))
+    }
+
+    #[test]
+    fn five_hundred_changes_at_once_are_one_gathering() {
+        let (send, receive) = channel();
+        for file in 0..500 {
+            send.send(saved(file..file + 1)).unwrap();
+        }
+        let (mut batch, mut waiting) = (Batch::default(), VecDeque::new());
+        batch.gather(false, &receive, &mut waiting);
+        assert_eq!(batch.paths.len(), 500);
+        assert!(waiting.is_empty());
+        assert!(receive.try_recv().is_err());
+    }
+
+    #[test]
+    fn the_wait_for_more_grows_with_the_gathering_and_ends_after_a_second() {
+        let quiet = |files: usize, follows: bool, took: u64| {
+            let paths = (0..files).map(|file| PathBuf::from(file.to_string()));
+            let batch = Batch {
+                paths: paths.collect(),
+                lost: false,
+            };
+            batch
+                .quiet(follows, Duration::from_millis(took))
+                .as_millis()
+        };
+        assert_eq!(
+            [1, 3, 4, 31, 32, 500].map(|files| quiet(files, false, 0)),
+            [0, 0, 40, 40, 350, 350]
+        );
+        assert_eq!(
+            [1, 31, 32].map(|files| quiet(files, true, 0)),
+            [40, 40, 350]
+        );
+        assert_eq!(
+            [600, 650, 900, 1000, 5000].map(|took| quiet(32, false, took)),
+            [350, 350, 100, 0, 0]
+        );
+        assert_eq!(
+            [900, 980, 1000].map(|took| quiet(4, false, took)),
+            [40, 20, 0]
+        );
     }
 }
