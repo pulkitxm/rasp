@@ -9,3 +9,5 @@ Known decisions: of battle-fixes hold 38f59c317 back when it is not proven with 
 Push wip-join-projects-for-0-2-0 after every branch that is in, with a table in WORK-REPORT.md: branch, commit, in or out, why, tests. Take what is ready by 18:00 UTC today, finish by 20:00 UTC.
 
 Also take in patches/nothing-removed-with-half-read-knip-settings.patch of origin/wip-stranger-tries-0-1-11: without it, deadcode --fix --allow-remove-files deletes files in use when a knip.ts computes its lists. Run its tests, and both clippy jobs also for the build without the optional languages.
+
+State at 13:30 UTC: the base settings-with-all-reviews is not ready to merge. Two sessions repair it on wip-read-the-new-base and wip-check-the-new-base; start from settings-with-all-reviews now, do not wait, and take their repairs in as soon as their reports name them as tested. Use the branch without wip- of each part when its WORK-REPORT.md ends with READY, and read its section about what is still open before you join it. Push after each branch that is in.
