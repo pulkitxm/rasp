@@ -81,4 +81,9 @@ Real projects as a count of hits: 130 packages from npm, pub.dev, PyPI and crate
 26. Old gap, small: .pre-commit-config.yaml is removed although `fail_fast`, `default_language_version`, `verbose`, `log_file` and `require_serial` were dropped, and nothing says so.
 27. Old fault, rare: `jest/prefer-spy-on` with --fix-suggestions writes code that cannot be read when a comment follows a dot: `foo[bar] = jest.fn()./* c */mockReturnValue(1)` becomes `.mockImplementation()/mockReturnValue(1)`. `oxc/only-used-in-recursion` with --fix-dangerously does the same to `function Test({a /* c */, b})`.
 
+28. Old gap, the most serious old one: several hook runs at once (4 x `rasp hooks run pre-commit`) with staged and unstaged edits of the same 5 files. The unstaged edits are lost in 19 of 20 tries with 0.1.10 and in 17 of 20 with 06164c93. 7fca1ffc is the repair, it is in 93b3b12e and will be tried there.
+29. Needless reruns, 136 projects with 3,674 observations in git: 54 with 0.1.10, 163 with 06164c93 (1.5 % and 4.4 %): .DS_Store, swap files and `x~` in far folders, `bin` and `obj` there, patches and overrides of the whole workspace. Wrongly cached in the same projects: 1,125 of 2,600 with 0.1.10, 7 with 06164c93 (`$rootDir` of Gradle, rust-toolchain.toml above).
+30. Very rare: the sign U+200B between two tokens of JavaScript vanishes in Biome style.
+31. Windows only, by reading: `leads_out` in src/workspaces/far/manifests.rs does not know `C:\x` and `C:/x`, so an own manifest with only such a path is passed over.
+
 Real manifests, a second count: 223 public projects with 1,866 tasks, 16 never cached (the same projects as above, and four that were cut out of a larger repository).
