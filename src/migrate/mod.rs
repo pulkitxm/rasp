@@ -16,6 +16,7 @@ mod python;
 mod stopped;
 mod swift;
 mod toml_doc;
+pub(crate) mod turn;
 mod typos;
 
 use std::cell::RefCell;
@@ -164,8 +165,10 @@ impl Files {
     }
 
     fn save(&self) -> Result<()> {
-        let originals = self.originals()?;
-        self.write_changed().or_else(|error| {
+        let mut originals = self.originals()?;
+        let mut written = Vec::new();
+        self.write_changed(&mut written).or_else(|error| {
+            originals.0.retain(|file| written.contains(&file.path));
             originals
                 .restore()
                 .with_context(|| format!("{error:#}, and what was written before stays"))?;
@@ -173,12 +176,13 @@ impl Files {
         })
     }
 
-    fn write_changed(&self) -> Result<()> {
+    fn write_changed(&self, written: &mut Vec<PathBuf>) -> Result<()> {
         let found = |path: &Path| self.found.borrow().get(path).cloned().flatten();
         for (path, text) in &self.changed {
             if let Some(text) = text {
                 crate::write::amend(path, found(path).as_deref(), text)
                     .with_context(|| format!("cannot write {}", self.shown(path)))?;
+                written.push(path.clone());
             }
         }
         for (path, _) in self.changed.iter().filter(|(_, text)| text.is_none()) {
@@ -188,14 +192,18 @@ impl Files {
                     |found| crate::write::remove(path, &found),
                 )
                 .with_context(|| format!("cannot remove {}", self.shown(path)))?;
+            written.push(path.clone());
         }
         Ok(())
     }
 
     fn originals(&self) -> Result<Originals> {
-        let texts = self.changed.keys().map(|path| {
-            let text = on_disk(path)?;
-            Ok((path.clone(), text))
+        let texts = self.changed.iter().map(|(path, after)| {
+            Ok(Original {
+                path: path.clone(),
+                before: on_disk(path)?,
+                after: after.clone(),
+            })
         });
         Ok(Originals(texts.collect::<Result<_>>()?))
     }
@@ -261,23 +269,49 @@ impl Files {
     }
 }
 
-#[derive(Debug)]
-struct Originals(Vec<(PathBuf, Option<String>)>);
+struct Original {
+    path: PathBuf,
+    before: Option<String>,
+    after: Option<String>,
+}
+
+impl Original {
+    fn is_as_written(&self, now: Option<&str>) -> bool {
+        let plain = |text: &str| text.trim_start_matches('\u{feff}').to_owned();
+        now.map(plain) == self.after.as_deref().map(plain)
+    }
+
+    fn put_back(&self) -> Result<()> {
+        let Self { path, before, .. } = self;
+        let now = on_disk(path)?;
+        if now == *before {
+            return Ok(());
+        }
+        anyhow::ensure!(
+            self.is_as_written(now.as_deref()),
+            "{} changed in the meantime, so it was not put back",
+            path.display()
+        );
+        match (before, &now) {
+            (Some(before), now) => crate::write::amend(path, now.as_deref(), before),
+            (None, Some(now)) => crate::write::remove(path, now),
+            (None, None) => Ok(()),
+        }
+        .with_context(|| format!("cannot put back {}", path.display()))
+    }
+}
+
+struct Originals(Vec<Original>);
 
 impl Originals {
     fn restore(&self) -> Result<()> {
-        for (path, before) in &self.0 {
-            let now = on_disk(path)?;
-            if now == *before {
-                continue;
-            }
-            match (before, &now) {
-                (Some(before), now) => crate::write::amend(path, now.as_deref(), before),
-                (None, Some(now)) => crate::write::remove(path, now),
-                (None, None) => Ok(()),
-            }
-            .with_context(|| format!("cannot put back {}", path.display()))?;
-        }
+        let failed: Vec<String> = self
+            .0
+            .iter()
+            .filter_map(|file| file.put_back().err())
+            .map(|error| format!("{error:#}"))
+            .collect();
+        anyhow::ensure!(failed.is_empty(), failed.join("\n"));
         Ok(())
     }
 }
@@ -502,6 +536,7 @@ fn is_draft(files: &mut Files, sources: &mut [Source]) -> Result<bool> {
 
 fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     let top = crate::hooks::toplevel(&std::env::current_dir()?)?;
+    let _turn = turn::Turn::take(&top)?;
     let mut files = Files::new(&top);
     let mut sources = Vec::new();
     eslint::import(&mut files, &mut sources)?;
@@ -572,4 +607,34 @@ fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     }
     crate::footer::say(format!("Migrated {configs}"));
     Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Files;
+
+    #[test]
+    fn puts_back_its_own_changes_and_leaves_those_of_another_run() {
+        let folder = tempfile::tempdir().unwrap();
+        let at = |name: &str| folder.path().join(name);
+        let text = |name: &str| std::fs::read_to_string(at(name)).ok();
+        for name in ["a.toml", "b.toml", "c.toml"] {
+            std::fs::write(at(name), "old\n").unwrap();
+        }
+        let mut files = Files::new(folder.path());
+        for name in ["a.toml", "b.toml", "new.toml"] {
+            drop(files.read(&at(name)).unwrap());
+            drop(files.changed.insert(at(name), Some("ours\n".into())));
+        }
+        drop(files.changed.insert(at("c.toml"), None));
+        let originals = files.originals().unwrap();
+        files.save().unwrap();
+        std::fs::write(at("a.toml"), "another run\n").unwrap();
+        let error = originals.restore().unwrap_err().to_string();
+        assert!(error.contains("a.toml changed in the meantime"), "{error}");
+        assert_eq!(text("a.toml").unwrap(), "another run\n");
+        assert_eq!(text("b.toml").unwrap(), "old\n");
+        assert_eq!(text("c.toml").unwrap(), "old\n");
+        assert_eq!(text("new.toml"), None);
+    }
 }

@@ -899,3 +899,39 @@ fn an_eslintrc_does_not_change_a_table_that_is_already_there() {
     assert!(!repo.exists(".eslintrc.json"), "{out}");
     assert!(!repo.exists(".oxlintrc.json"), "{out}");
 }
+
+#[cfg(unix)]
+#[test]
+fn migrations_of_one_project_take_turns() {
+    use std::io::{BufRead as _, BufReader, Read as _};
+
+    for command in ["config", "hooks"] {
+        let repo = Repo::new(&[
+            (".prettierrc", "{\"semi\": false}\n"),
+            (".husky/pre-commit", "npm test\n"),
+        ]);
+        let other_run = std::fs::File::open(&repo.root).unwrap();
+        other_run.lock().unwrap();
+        let mut waiting = Command::new(RASP)
+            .args([command, "migrate", "--remove-sources"])
+            .current_dir(&repo.root)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut said = BufReader::new(waiting.stderr.take().unwrap());
+        let mut line = String::new();
+        _ = said.read_line(&mut line).unwrap();
+        assert!(line.contains("starts when it is done"), "{command}: {line}");
+        assert!(!repo.root.join("rasp.toml").exists(), "{command}");
+        std::fs::write(repo.root.join("rasp.toml"), "[spell]\nhidden = true\n").unwrap();
+        other_run.unlock().unwrap();
+        let mut rest = String::new();
+        _ = said.read_to_string(&mut rest).unwrap();
+        assert!(waiting.wait().unwrap().success(), "{command}: {rest}");
+        let config = std::fs::read_to_string(repo.root.join("rasp.toml")).unwrap();
+        assert!(config.contains("hidden = true"), "{command}: {config}");
+        let moved = ["npm test", "semi = false"];
+        assert!(moved.iter().any(|text| config.contains(text)), "{config}");
+    }
+}
