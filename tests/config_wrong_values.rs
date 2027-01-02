@@ -321,6 +321,28 @@ fn a_wrong_setting_further_up_is_named_where_it_stands() {
 }
 
 #[test]
+fn a_right_override_is_not_blamed_for_a_wrong_one_further_up() {
+    let dir = tempfile::tempdir().unwrap();
+    let inner = dir.path().join("packages/api");
+    std::fs::create_dir_all(&inner).unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    let with =
+        |level: &str| format!("[[overrides]]\nfiles = [\"a\"]\nrules = {{ secrets = {level} }}\n");
+    std::fs::write(inner.join("rasp.toml"), with("\"off\"")).unwrap();
+    for wrong in ["3", "\"loud\"", "{ level = \"loud\" }"] {
+        std::fs::write(dir.path().join("rasp.toml"), with(wrong)).unwrap();
+        let text = said_in(&inner, &["check"]);
+        assert!(text.contains("invalid config "), "{wrong}: {text}");
+        let blames = (1..=3).any(|line| text.contains(&format!("packages/api/rasp.toml:{line}")));
+        assert!(!blames, "{wrong}: {text}");
+    }
+    std::fs::write(dir.path().join("rasp.toml"), with("{ lvel = \"error\" }")).unwrap();
+    let text = said_in(&inner, &["check"]);
+    assert!(text.contains("/rasp.toml:3: unknown option"), "{text}");
+    assert!(!text.contains("packages/api/rasp.toml"), "{text}");
+}
+
+#[test]
 fn a_table_that_one_command_reads_names_the_line_too() {
     for (config, command, line) in [
         ("[env]\n\nexampel = \"a\"\n", &["env", "check"][..], 3),

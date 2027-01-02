@@ -581,7 +581,7 @@ fn a_json_key_that_stands_twice_in_one_object_is_named_with_the_first() {
             assert_eq!(run.code, Some(0), "{name} {text:?}: {}", run.both());
         }
     }
-    for key in ["comment", "_comment", "__comment", "$comment"] {
+    for key in ["_comment", "__comment", "$comment"] {
         let notes = format!("{{\n  \"{key}\": \"a\",\n  \"b\": 1,\n  \"{key}\": \"c\"\n}}\n");
         let run = compact(project(&[("a.json", &notes)]).path(), &only);
         assert_eq!(run.code, Some(0), "{}", run.both());
@@ -589,6 +589,11 @@ fn a_json_key_that_stands_twice_in_one_object_is_named_with_the_first() {
         let run = compact(project(&[("a.json", &values)]).path(), &only);
         assert_eq!(run.code, Some(1), "{}", run.both());
         assert!(run.stdout.contains(&named(4, 3, key, 2)), "{}", run.both());
+    }
+    let notes = "{\n  \"comment\": \"a\",\n  \"comment\": \"b\"\n}\n";
+    for (name, code) in [(".markdownlint.json", 0), ("locales/en.json", 1)] {
+        let run = compact(project(&[(name, notes)]).path(), &only);
+        assert_eq!(run.code, Some(code), "{name}: {}", run.both());
     }
     let lines = "{\"a\": 1}\n{\"a\": 1, \"a\": 2}\n";
     let run = compact(project(&[("a.jsonl", lines)]).path(), &only);

@@ -230,6 +230,13 @@ fn comments_that_another_program_reads_stay() {
             "// ignore:unused_element\nint a = 1;\n// ignore_for_file:b, c\n// ignore: d\n// ignore this\n",
             &["5"],
         ),
+        ("a.ts", "// ignore:old\nexport const a = 1;\n", &["1"]),
+        (
+            "a.c",
+            "//#include \"old.h\"\n//#if DEBUG\nint a;\n",
+            &["1", "2"],
+        ),
+        ("a.swift", "//#if DEBUG\nlet a = 1\n", &["1"]),
     ] {
         assert_eq!(found_in("", name, text), rows, "{name}");
     }

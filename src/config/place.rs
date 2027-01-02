@@ -4,9 +4,11 @@ use toml_edit::{Document, Item, TableLike, Value};
 
 use super::{FILE_NAMES, named};
 
+#[derive(Clone, Copy)]
 struct Found {
     at: usize,
     names_it: bool,
+    in_list: bool,
 }
 
 fn tables(item: &Item) -> Vec<&dyn TableLike> {
@@ -32,6 +34,18 @@ fn inline_tables(value: &Value) -> Vec<&dyn TableLike> {
     }
 }
 
+fn start_of(table: &dyn TableLike, name: &str) -> Option<usize> {
+    Some(table.get_key_value(name)?.0.span()?.start)
+}
+
+fn option(table: &dyn TableLike, name: &str) -> Option<usize> {
+    let mut all = table
+        .iter()
+        .flat_map(|(_, item)| tables(item))
+        .filter_map(|inner| start_of(inner, name));
+    all.next().filter(|_| all.next().is_none())
+}
+
 fn holding(table: &dyn TableLike, text: &str) -> Option<usize> {
     let mut all = table.iter().filter_map(|(name, item)| {
         let value = item.as_value()?;
@@ -42,15 +56,31 @@ fn holding(table: &dyn TableLike, text: &str) -> Option<usize> {
         is_it.then_some(name)
     });
     let only = all.next().filter(|_| all.next().is_none())?;
-    Some(table.get_key_value(only)?.0.span()?.start)
+    start_of(table, only)
 }
 
-fn below(table: &dyn TableLike, keys: &[&str], name: Option<&str>, found: &mut Vec<Found>) {
+const fn is_list(item: &Item) -> bool {
+    matches!(item, Item::ArrayOfTables(_) | Item::Value(Value::Array(_)))
+}
+
+fn below(
+    table: &dyn TableLike,
+    keys: &[&str],
+    name: Option<&str>,
+    in_list: bool,
+    found: &mut Vec<Found>,
+) {
     if keys.is_empty() {
-        let key = name.and_then(|name| table.get_key_value(name));
-        let named = key.and_then(|(key, _)| key.span()).map(|span| span.start);
-        if let Some(at) = named.or_else(|| holding(table, name?)) {
-            found.push(Found { at, names_it: true });
+        let own = name.and_then(|name| start_of(table, name));
+        if let Some(at) = own
+            .or_else(|| holding(table, name?))
+            .or_else(|| option(table, name?))
+        {
+            found.push(Found {
+                at,
+                names_it: true,
+                in_list,
+            });
         }
         return;
     }
@@ -60,8 +90,9 @@ fn below(table: &dyn TableLike, keys: &[&str], name: Option<&str>, found: &mut V
             continue;
         };
         let before = found.len();
+        let in_list = in_list || is_list(item);
         for table in tables(item) {
-            below(table, rest, name, found);
+            below(table, rest, name, in_list, found);
         }
         if found.len() == before
             && rest.is_empty()
@@ -70,24 +101,31 @@ fn below(table: &dyn TableLike, keys: &[&str], name: Option<&str>, found: &mut V
             found.push(Found {
                 at: at.start,
                 names_it: false,
+                in_list,
             });
         }
         return;
     }
 }
 
-fn line(text: &str, keys: &[&str], name: Option<&str>) -> Option<(usize, bool)> {
-    let document = Document::parse(text).ok()?;
+fn places(text: &str, keys: &[&str], name: Option<&str>) -> Vec<(usize, Found)> {
     let mut found = Vec::new();
-    below(document.as_table(), keys, name, &mut found);
-    let named = found.iter().find(|found| found.names_it);
-    let found = match (named, found.as_slice()) {
-        (Some(named), _) => named,
-        (None, [only]) => only,
-        _ => return None,
+    if let Ok(document) = Document::parse(text) {
+        below(document.as_table(), keys, name, false, &mut found);
+    }
+    let line = |found: Found| Some((text.get(..found.at)?.matches('\n').count() + 1, found));
+    found.into_iter().filter_map(line).collect()
+}
+
+fn certain(all: Vec<(PathBuf, usize, Found)>) -> Option<(PathBuf, usize)> {
+    let (exact, others): (Vec<_>, Vec<_>) = all.into_iter().partition(|(.., found)| found.names_it);
+    let is_sure = match exact.as_slice() {
+        [] => others.len() == 1,
+        [_] => true,
+        several => several.iter().all(|(.., found)| !found.in_list),
     };
-    let line = text.get(..found.at)?.matches('\n').count() + 1;
-    Some((line, found.names_it))
+    let (file, line, _) = exact.into_iter().chain(others).next().filter(|_| is_sure)?;
+    Some((file, line))
 }
 
 fn table_of(message: &str) -> Vec<&str> {
@@ -109,27 +147,23 @@ pub(super) fn of(nearest: &Path, message: &str) -> Option<(PathBuf, usize)> {
         .strip_prefix("invalid type: string \"")
         .and_then(|rest| rest.split_once("\", expected "))
         .map_or_else(|| message.split('`').nth(1), |(text, _)| Some(text));
-    let look = |file: PathBuf| {
-        let text = crate::engine::read_text(&file).ok()?;
-        let (line, names_it) = line(&text, &keys, name)?;
-        Some((file, line, names_it))
-    };
-    let place = |(file, line, _)| (file, line);
-    let first = look(nearest.to_path_buf());
-    if named().is_some() || first.as_ref().is_some_and(|(_, _, names_it)| *names_it) {
-        return first.map(place);
-    }
     let folder = nearest.parent()?;
     let boundary = folder
         .ancestors()
         .position(|above| above.join(".git").exists());
-    let others = folder
+    let further_up = folder
         .ancestors()
-        .take(boundary.unwrap_or_default() + 1)
+        .take(boundary.filter(|_| named().is_none()).unwrap_or_default() + 1)
         .skip(1)
-        .flat_map(|above| FILE_NAMES.map(|name| above.join(name)))
-        .filter_map(look);
-    let found: Vec<_> = first.into_iter().chain(others).collect();
-    let exact = found.iter().position(|(_, _, names_it)| *names_it);
-    found.into_iter().nth(exact.unwrap_or_default()).map(place)
+        .flat_map(|above| FILE_NAMES.map(|name| above.join(name)));
+    let all = std::iter::once(nearest.to_path_buf()).chain(further_up);
+    certain(
+        all.filter_map(|file| Some((crate::engine::read_text(&file).ok()?, file)))
+            .flat_map(|(text, file)| {
+                places(&text, &keys, name)
+                    .into_iter()
+                    .map(move |(line, found)| (file.clone(), line, found))
+            })
+            .collect(),
+    )
 }
