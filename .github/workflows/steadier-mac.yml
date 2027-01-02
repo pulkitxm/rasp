@@ -32,5 +32,6 @@ jobs:
         timeout-minutes: 120
         run: |
           npm install --global prettier@3.10.3
-          export RASP_PARITY_PRETTIER="$(command -v prettier)"
+          RASP_PARITY_PRETTIER="$(command -v prettier)"
+          export RASP_PARITY_PRETTIER
           python3 .github/steadier/rounds.py ninth
