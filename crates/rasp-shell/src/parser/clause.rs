@@ -1,6 +1,7 @@
-use super::{Parser, ZSH, fail, follow_err, follow_err_exp, quote};
+use super::{Parser, Slip, ZSH, fail, follow_err, follow_err_exp, quote};
 use crate::ast::{
-    Assign, Command, CoprocClause, DeclClause, FuncDecl, LetClause, Lit, Stmt, TestDecl, TimeClause,
+    Assign, Command, CoprocClause, DeclClause, FuncDecl, LetClause, Lit, Stmt, TestDecl,
+    TimeClause, Word,
 };
 use crate::error::Res;
 use crate::lexer::valid_name;
@@ -33,6 +34,11 @@ pub(super) fn is_compound(tok: Token, val: &str) -> bool {
 }
 
 impl Parser<'_> {
+    fn starts_body(&self) -> bool {
+        is_compound(self.tok, &self.val)
+            || (self.tok.is_lit() && (self.val.starts_with('{') || self.val == "select"))
+    }
+
     pub(super) fn decl_clause(&mut self, stmt: &mut Stmt, assigns: Vec<Assign>) -> Res<()> {
         let variant = self.new_literal(self.pos, self.val.as_str());
         let mut args = Vec::new();
@@ -42,6 +48,13 @@ impl Parser<'_> {
             args.push(self.decl_arg(&variant)?);
         }
         self.naked_index = false;
+        let is_table = |arg: &Assign| {
+            let option = arg.value.as_ref().and_then(Word::lit);
+            option.is_some_and(|text| text.starts_with('-') && text.contains('A'))
+        };
+        if self.is_loose() && args.iter().any(is_table) {
+            self.forgive_decimals(variant.pos);
+        }
         stmt.cmd = Some(Command::Decl(Box::new(DeclClause {
             variant,
             args,
@@ -58,7 +71,7 @@ impl Parser<'_> {
             && self.eql_offs.is_some_and(|eql| {
                 eql > 0 && !self.val.get(..eql).is_some_and(|name| name.contains('{'))
             });
-        if assigns {
+        if assigns && !self.is_loose() {
             return Err(self.cur_err("invalid var name"));
         }
         if self.tok == Token::LitWord && valid_name(&self.val) {
@@ -157,7 +170,10 @@ impl Parser<'_> {
         let pos = self.pos;
         self.next()?;
         let mut names = Vec::new();
-        while self.tok == Token::LitWord && self.val != "{" {
+        while self.tok == Token::LitWord
+            && self.val != "{"
+            && !(self.is_loose() && names.len() == 1)
+        {
             if !self.valid_func_name(&self.val) {
                 return Err(self.cur_err("invalid func name"));
             }
@@ -184,6 +200,11 @@ impl Parser<'_> {
         let Some(description) = self.get_word()? else {
             return Err(follow_err(position, "@test", "a description word"));
         };
+        if self.is_loose() && self.is_word("{") && self.is_before_return() {
+            self.opened(self.pos);
+            self.pos = self.pos.add_col(2);
+            return Err(self.cur_err("a carriage return is no space"));
+        }
         let Some(body) = self.get_stmt(false, false, true)? else {
             return Err(follow_err(position, "@test \"desc\"", "a statement"));
         };
@@ -203,6 +224,11 @@ impl Parser<'_> {
         names: Vec<Lit>,
     ) -> Res<()> {
         _ = self.got(Token::Newl)?;
+        if self.is_loose() && !self.starts_body() {
+            self.wants_statement(false);
+            self.slip(Slip::NoBody, self.pos);
+            return Err(self.cur_err("a function needs a body in { }"));
+        }
         let Some(body) = self.get_stmt(false, false, true)? else {
             return Err(follow_err(position, "foo()", "a statement"));
         };

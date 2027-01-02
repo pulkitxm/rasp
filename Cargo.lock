@@ -5240,6 +5240,7 @@ dependencies = [
  "rasp-ruff",
  "rasp-rustfmt",
  "rasp-shell",
+ "rasp-shell-lint",
  "rasp-svelte-fmt",
  "rasp-swift",
  "rasp-write",
@@ -5813,6 +5814,14 @@ dependencies = [
  "rasp-write",
  "regex",
  "tempfile",
+]
+
+[[package]]
+name = "rasp-shell-lint"
+version = "0.1.10"
+dependencies = [
+ "rasp-shell",
+ "serde_json",
 ]
 
 [[package]]

@@ -1,4 +1,4 @@
-use super::{BASH, BASH_ZSH, Lang, NOT_POSIX, Parser, ZSH, fail, follow_err, quote, show};
+use super::{BASH, BASH_ZSH, Lang, NOT_POSIX, Parser, Slip, ZSH, fail, follow_err, quote, show};
 use crate::ast::{Assign, BinaryCmd, CallExpr, Command, Comment, Redirect, Stmt, Word, WordPart};
 use crate::error::{ParseError, Res, quoted};
 use crate::pos::Pos;
@@ -42,7 +42,7 @@ impl Parser<'_> {
         stops: &'static [&'static str],
     ) -> Res<(Vec<Stmt>, Vec<Comment>)> {
         let may_be_empty = matches!(self.lang, Lang::Zsh | Lang::Mksh);
-        if self.got(Token::Semicolon)? {
+        if !self.is_loose() && self.got(Token::Semicolon)? {
             if may_be_empty {
                 return Ok((Vec::new(), Vec::new()));
             }
@@ -86,28 +86,10 @@ impl Parser<'_> {
         stops: &'static [&'static str],
     ) -> Res<(Vec<Stmt>, Vec<Comment>)> {
         let old_stops = std::mem::replace(&mut self.stops, stops);
-        let unsep_ends = std::mem::take(&mut self.unsep_ends);
         let mut stmts = Vec::new();
-        let mut got_end = true;
-        while self.tok != Token::Eof {
-            let new_line = self.got(Token::Newl)?;
-            if !new_line && !got_end && unsep_ends {
-                break;
-            }
-            if self.at_list_end(stops)? {
-                break;
-            }
-            if !new_line && !got_end {
-                return Err(self.cur_err("statements must be separated by &, ; or a newline"));
-            }
-            if self.tok == Token::Eof {
-                break;
-            }
-            let Some(stmt) = self.get_stmt(true, false, false)? else {
-                return Err(self.invalid_stmt_start());
-            };
-            got_end = stmt.semicolon.is_valid();
-            stmts.push(stmt);
+        if let Err(error) = self.fill_stmts(stops, &mut stmts) {
+            self.finished.append(&mut stmts);
+            return Err(error);
         }
         self.stops = old_stops;
         let split =
@@ -119,6 +101,44 @@ impl Parser<'_> {
         let rest = self.acc_coms.split_off(split);
         let last = std::mem::replace(&mut self.acc_coms, rest);
         Ok((stmts, last))
+    }
+
+    fn fill_stmts(&mut self, stops: &'static [&'static str], stmts: &mut Vec<Stmt>) -> Res<()> {
+        let unsep_ends = std::mem::take(&mut self.unsep_ends);
+        let mut got_end = true;
+        while self.tok != Token::Eof {
+            let new_line = self.got(Token::Newl)?;
+            if !new_line && !got_end && unsep_ends {
+                break;
+            }
+            if self.is_loose() {
+                if stops.contains(&"}") {
+                    self.split_closing_brace();
+                }
+                self.wants_statement(new_line || got_end);
+                if self.ends_a_list() || (!new_line && !got_end) {
+                    break;
+                }
+            }
+            if self.at_list_end(stops)? {
+                break;
+            }
+            if !new_line && !got_end {
+                return Err(self.cur_err("statements must be separated by &, ; or a newline"));
+            }
+            if self.tok == Token::Eof {
+                break;
+            }
+            let Some(stmt) = self.get_stmt(true, false, false)? else {
+                if self.is_loose() {
+                    break;
+                }
+                return Err(self.invalid_stmt_start());
+            };
+            got_end = stmt.semicolon.is_valid();
+            stmts.push(stmt);
+        }
+        Ok(())
     }
 
     pub(crate) fn aligned_coms_start(&self) -> usize {
@@ -149,6 +169,7 @@ impl Parser<'_> {
 
     pub(crate) fn do_redirect(&mut self, stmt: &mut Stmt) -> Res<()> {
         let fd = self.get_lit()?;
+        self.opened(self.pos);
         if let Some(fd) = &fd
             && fd.value.starts_with('{')
         {
@@ -184,6 +205,7 @@ impl Parser<'_> {
                 self.got_line_com(stmt);
                 self.do_heredocs()?;
             }
+            self.closed();
             return Ok(());
         }
         if op == Token::WordHdoc {
@@ -191,6 +213,7 @@ impl Parser<'_> {
         }
         redir.word = self.follow_word(op, op_pos)?;
         stmt.redirs.push(redir);
+        self.closed();
         Ok(())
     }
 
@@ -220,6 +243,7 @@ impl Parser<'_> {
         let open_nodes = self.open_nodes;
         self.enter_node()?;
         let mut stmt = Stmt::at(self.pos);
+        self.split_not();
         if self.got_rsrv("!")?.is_some() {
             stmt.negated = true;
             if self.stop_token() {
@@ -275,7 +299,9 @@ impl Parser<'_> {
 
     pub(crate) fn stmt_pipe(&mut self, mut stmt: Stmt, bin_cmd: bool) -> Res<Option<Stmt>> {
         stmt.comments = std::mem::take(&mut self.acc_coms);
+        self.opened(self.pos);
         self.redirects(&mut stmt)?;
+        self.closed();
         let early_redirs = !stmt.redirs.is_empty();
         self.stmt_command(&mut stmt)?;
         if stmt.cmd.is_none() && stmt.redirs.is_empty() {
@@ -303,7 +329,9 @@ impl Parser<'_> {
             let op_pos = self.pos;
             self.next()?;
             _ = self.got(Token::Newl)?;
-            let Some(y) = self.stmt_pipe(Stmt::at(self.pos), true)? else {
+            let mut next = Stmt::at(self.pos);
+            next.negated = self.is_loose() && self.got_rsrv("!")?.is_some();
+            let Some(y) = self.stmt_pipe(next, true)? else {
                 return Err(follow_err(op_pos, op.text(), "a statement"));
             };
             let negated = std::mem::take(&mut stmt.negated);
@@ -327,18 +355,22 @@ impl Parser<'_> {
                 if self.got_block(stmt)? {
                     return Ok(());
                 }
+                self.opened(self.pos);
                 if self.has_valid_ident() {
-                    return self.call_expr(stmt, None, true);
+                    self.call_expr(stmt, None, true)?;
+                } else {
+                    let word = Word {
+                        parts: self.word_parts()?,
+                    };
+                    if !self.is_loose() && self.got(Token::LeftParen)? {
+                        return Err(fail(word.pos(), "invalid func name"));
+                    }
+                    self.call_expr(stmt, Some(word), false)?;
                 }
-                let word = Word {
-                    parts: self.word_parts()?,
-                };
-                if self.got(Token::LeftParen)? {
-                    return Err(fail(word.pos(), "invalid func name"));
-                }
-                self.call_expr(stmt, Some(word), false)
+                self.closed();
+                Ok(())
             }
-            Token::LeftParen if self.r == ')' => {
+            Token::LeftParen if self.r == ')' && !self.is_loose() => {
                 _ = self.rune();
                 let pos = self.pos;
                 self.next()?;
@@ -358,18 +390,37 @@ impl Parser<'_> {
         if stmt.cmd.is_some() {
             return Ok(());
         }
+        self.opened(self.pos);
         if self.has_valid_ident() {
-            return self.call_expr(stmt, None, true);
+            self.call_expr(stmt, None, true)?;
+            self.closed();
+            return Ok(());
         }
         let name = self.new_literal(self.pos, self.val.as_str());
         self.next()?;
-        if self.tok == Token::LeftParen && (!self.is_zsh() || self.r == ')') {
+        let names_function = !self.is_loose() || super::loose::names_function(&name.value);
+        if names_function && self.tok == Token::LeftParen && (!self.is_zsh() || self.r == ')') {
+            let paren = self.pos;
             self.next()?;
+            if !self.skip_parameters()? {
+                self.slip(Slip::CallParen, paren);
+                self.tok = Token::LeftParen;
+                self.pos = paren;
+                let parts = vec![WordPart::Lit(name)];
+                stmt.cmd = Some(Command::Call(Box::new(CallExpr {
+                    assigns: Vec::new(),
+                    args: vec![Word { parts }],
+                })));
+                self.closed();
+                return Ok(());
+            }
             self.follow(name.pos, "foo(", Token::RightParen)?;
             if !self.valid_func_name(&name.value) {
                 return Err(fail(name.pos, "invalid func name"));
             }
-            return self.func_decl(stmt, name.pos, (false, true), vec![name]);
+            self.func_decl(stmt, name.pos, (false, true), vec![name])?;
+            self.closed();
+            return Ok(());
         }
         if let Some(feature) = feature
             && stmt.redirs.is_empty()
@@ -382,7 +433,9 @@ impl Parser<'_> {
         if self.is_zsh() && !self.spaced {
             word.parts.append(&mut self.word_parts()?);
         }
-        self.call_expr(stmt, Some(word), false)
+        self.call_expr(stmt, Some(word), false)?;
+        self.closed();
+        Ok(())
     }
 
     pub(crate) fn valid_func_name(&self, name: &str) -> bool {
@@ -418,17 +471,31 @@ impl Parser<'_> {
             }
             "[[" => self.test_clause(stmt)?,
             "]]" => return Err(self.cur_err("`]]` can only be used to close a test")),
-            "let" if !posix => self.let_clause(stmt)?,
+            "let" if !posix => {
+                self.opened(self.pos);
+                self.let_clause(stmt)?;
+                self.closed();
+            }
             "function" if posix => return Ok(Some("`function` declarations")),
-            "function" => self.keyword_func(stmt)?,
+            "function" => {
+                self.opened(self.pos);
+                self.keyword_func(stmt)?;
+                self.closed();
+            }
             "declare" | "local" | "export" | "readonly" | "typeset" | "nameref" => {
                 if self.is_decl_keyword() {
+                    self.opened(self.pos);
                     self.decl_clause(stmt, Vec::new())?;
+                    self.closed();
                 }
             }
             "time" if !posix => self.time_clause(stmt)?,
             "coproc" if self.lang.is_bash() => self.coproc_clause(stmt)?,
-            "@test" if self.lang == Lang::Bats => self.test_decl(stmt)?,
+            "@test" if self.lang == Lang::Bats => {
+                self.opened(self.pos);
+                self.test_decl(stmt)?;
+                self.closed();
+            }
             _ => {}
         }
         Ok(None)
@@ -489,10 +556,14 @@ impl Parser<'_> {
                 return self.decl_clause(stmt, assigns);
             }
             match self.tok {
-                Token::RightParen if self.quote != quote::SUB_CMD => {
+                Token::RightParen if self.quote != quote::SUB_CMD && !self.is_loose() => {
                     return Err(self.unexpected_in_call(&args));
                 }
                 _ if self.stop_token() => break,
+                Token::LeftParen | Token::DblLeftParen if self.is_loose() => {
+                    self.slip(Slip::CallParen, self.pos);
+                    break;
+                }
                 Token::LitWord => {
                     let mut word = Word {
                         parts: vec![WordPart::Lit(self.cur_lit()?)],
@@ -516,7 +587,7 @@ impl Parser<'_> {
                 _ => return Err(self.unexpected_in_call(&args)),
             }
         }
-        if !args.is_empty() {
+        if !args.is_empty() && !self.is_loose() {
             check_inline_assigns(&assigns)?;
         }
         stmt.cmd = Some(Command::Call(Box::new(CallExpr { assigns, args })));

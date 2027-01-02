@@ -60,7 +60,9 @@ impl Parser<'_> {
             return Ok(assign);
         }
         if assign.value.is_none() && self.tok == Token::LeftParen {
+            self.opened(assign.pos());
             assign.array = Some(self.array()?);
+            self.closed();
         } else if let Some(mut word) = self.get_word()? {
             match &mut assign.value {
                 Some(value) => value.parts.append(&mut word.parts),
@@ -110,7 +112,7 @@ impl Parser<'_> {
             return Ok(false);
         }
         if self.tok == Token::AssgnParen {
-            if !self.is_zsh() {
+            if !self.is_zsh() && !self.is_loose() {
                 return Err(self.cur_err("arrays cannot be nested"));
             }
             self.tok = Token::LeftParen;
@@ -140,6 +142,7 @@ impl Parser<'_> {
             lparen: self.pos,
             ..ArrayExpr::default()
         };
+        self.opened(self.pos);
         let new_quote = if self.lang.is_bash() || self.is_zsh() {
             quote::ARRAY_ELEMS
         } else {
@@ -156,6 +159,7 @@ impl Parser<'_> {
         array.last = std::mem::take(&mut self.acc_coms);
         self.post_nested(old);
         array.rparen = self.matched(array.lparen, Token::LeftParen, Token::RightParen)?;
+        self.closed();
         Ok(array)
     }
 

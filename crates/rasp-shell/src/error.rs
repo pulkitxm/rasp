@@ -10,7 +10,7 @@ enum Cause {
 }
 
 #[derive(Debug)]
-pub(crate) struct ParseError(Box<Report>);
+pub struct ParseError(Box<Report>);
 
 #[derive(Debug)]
 struct Report {
@@ -36,11 +36,23 @@ impl ParseError {
         Self::because(Cause::Depth, pos, text)
     }
 
-    pub(crate) fn is_other_dialect(&self) -> bool {
+    #[must_use]
+    pub fn pos(&self) -> Pos {
+        self.0.pos
+    }
+
+    #[must_use]
+    pub fn text(&self) -> &str {
+        &self.0.text
+    }
+
+    #[must_use]
+    pub fn is_other_dialect(&self) -> bool {
         self.0.cause == Cause::Dialect
     }
 
-    pub(crate) fn is_too_deep(&self) -> bool {
+    #[must_use]
+    pub fn is_too_deep(&self) -> bool {
         self.0.cause == Cause::Depth
     }
 }

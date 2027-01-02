@@ -1,0 +1,115 @@
+name: Shell lint parity
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["own-shell-rules-**"]
+    paths:
+      - .github/workflows/shell-lint-parity.yml
+      - eval/shell_lint.py
+      - eval/shell_lint.toml
+      - crates/rasp-shell/**
+      - crates/rasp-shell-lint/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shell-lint-parity-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  SHELLCHECK_VERSION: 0.12.0
+  SHELLCHECK_SHA256: 11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e
+  WORK: ${{ github.workspace }}/target/shell-lint
+
+jobs:
+  systems:
+    name: Test on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - env:
+          RUSTFLAGS: --cap-lints=warn
+        run: cargo build --locked --release -p rasp-shell-lint --example check
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: check-${{ matrix.os }}
+          path: |
+            target/release/examples/check
+            target/release/examples/check.exe
+      - env:
+          RUSTFLAGS: --cap-lints=warn
+        run: cargo test --locked -p rasp-shell-lint --lib
+
+  clippy:
+    name: Clippy
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: clippy
+      - run: cargo clippy --locked -p rasp-shell-lint -p rasp-shell -p rasp-cli --all-targets
+
+  compare:
+    name: Compare public scripts with ShellCheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - name: Test the checks
+        env:
+          RUSTFLAGS: --cap-lints=warn
+        run: cargo test --locked -p rasp-shell-lint -p rasp-shell --lib
+      - name: Build the checks
+        if: ${{ !cancelled() }}
+        env:
+          RUSTFLAGS: --cap-lints=warn
+        run: cargo build --locked --release -p rasp-shell-lint --example check
+      - name: Download the scripts
+        if: ${{ !cancelled() }}
+        run: python3 eval/shell_lint.py "$WORK" fetch
+      - name: Reuse the findings of ShellCheck
+        if: ${{ !cancelled() }}
+        id: official
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/shell-lint/official.json
+          key: shellcheck-${{ env.SHELLCHECK_VERSION }}-${{ hashFiles('eval/shell_lint.toml', 'eval/shell_lint.py') }}
+      - name: Install ShellCheck
+        if: ${{ !cancelled() && steps.official.outputs.cache-hit != 'true' }}
+        run: |
+          curl -sSfL --retry 4 --retry-all-errors -o shellcheck.tar.gz "https://github.com/koalaman/shellcheck/releases/download/v$SHELLCHECK_VERSION/shellcheck-v$SHELLCHECK_VERSION.linux.x86_64.tar.gz"
+          echo "$SHELLCHECK_SHA256  shellcheck.tar.gz" | sha256sum -c -
+          tar -xzf shellcheck.tar.gz -C "$RUNNER_TEMP"
+      - name: Check every script with ShellCheck
+        if: ${{ !cancelled() && steps.official.outputs.cache-hit != 'true' }}
+        run: python3 eval/shell_lint.py "$WORK" official --shellcheck "$RUNNER_TEMP/shellcheck-v$SHELLCHECK_VERSION/shellcheck"
+      - name: Compare
+        if: ${{ !cancelled() }}
+        run: python3 eval/shell_lint.py "$WORK" compare target/release/examples/check
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: shell-lint-parity
+          path: |
+            target/shell-lint/report.json
+            target/shell-lint/here.json
+            target/shell-lint/official.json
+            target/shell-lint/list.txt

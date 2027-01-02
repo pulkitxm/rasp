@@ -4,18 +4,19 @@ const COL_MAX: u32 = (1 << COL_BITS) - 1;
 const LINE_MAX: u32 = (1 << (32 - COL_BITS)) - 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) struct Pos {
+pub struct Pos {
     offs: u32,
     line_col: u32,
 }
 
 impl Pos {
-    pub(crate) const NONE: Self = Self {
+    pub const NONE: Self = Self {
         offs: 0,
         line_col: 0,
     };
 
-    pub(crate) const fn new(offset: u32, line: u32, col: u32) -> Self {
+    #[must_use]
+    pub const fn new(offset: u32, line: u32, col: u32) -> Self {
         let offs = if offset > OFFSET_MAX {
             OFFSET_MAX
         } else {
@@ -29,27 +30,33 @@ impl Pos {
         }
     }
 
-    pub(crate) const fn offset(self) -> u32 {
+    #[must_use]
+    pub const fn offset(self) -> u32 {
         self.offs
     }
 
-    pub(crate) const fn line(self) -> u32 {
+    #[must_use]
+    pub const fn line(self) -> u32 {
         self.line_col >> COL_BITS
     }
 
-    pub(crate) const fn col(self) -> u32 {
+    #[must_use]
+    pub const fn col(self) -> u32 {
         self.line_col & COL_MAX
     }
 
-    pub(crate) const fn is_valid(self) -> bool {
+    #[must_use]
+    pub const fn is_valid(self) -> bool {
         self.offs != 0 || self.line_col != 0
     }
 
-    pub(crate) const fn after(self, other: Self) -> bool {
+    #[must_use]
+    pub const fn after(self, other: Self) -> bool {
         self.is_valid() && self.offs > other.offs
     }
 
-    pub(crate) fn add_col(self, count: i32) -> Self {
+    #[must_use]
+    pub fn add_col(self, count: i32) -> Self {
         if !self.is_valid() {
             return self;
         }
@@ -67,11 +74,13 @@ impl Pos {
         }
     }
 
-    pub(crate) fn add_len(self, len: usize) -> Self {
+    #[must_use]
+    pub fn add_len(self, len: usize) -> Self {
         self.add_col(i32::try_from(len).unwrap_or(i32::MAX))
     }
 
-    pub(crate) const fn max(self, other: Self) -> Self {
+    #[must_use]
+    pub const fn max(self, other: Self) -> Self {
         if other.after(self) { other } else { self }
     }
 }
