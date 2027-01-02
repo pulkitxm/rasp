@@ -211,3 +211,27 @@ fn common_packages_that_are_not_installed_are_known_by_their_import_name() {
         ["DEP001 attr app.py:5", "DEP002 rich requirements.txt:5"]
     );
 }
+
+#[test]
+fn protobuf_that_is_not_installed_gives_only_its_own_module() {
+    assert_eq!(
+        findings(&[
+            ("requirements.txt", "protobuf\n"),
+            (
+                "app.py",
+                "from google.protobuf import message\nfrom google import protobuf\nimport google.cloud.storage\n",
+            ),
+        ]),
+        ["DEP001 google app.py:3"]
+    );
+    assert_eq!(
+        findings(&[
+            ("requirements.txt", "protobuf\n"),
+            ("app.py", "import google.auth\n"),
+        ]),
+        [
+            "DEP001 google app.py:1",
+            "DEP002 protobuf requirements.txt:1"
+        ]
+    );
+}

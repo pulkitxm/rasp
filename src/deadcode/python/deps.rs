@@ -141,6 +141,12 @@ struct ImportSite {
     is_left_out: bool,
 }
 
+const PROTOBUF: &str = "google.protobuf";
+
+fn top_of(module: &str) -> &str {
+    module.split('.').next().unwrap_or_default()
+}
+
 #[derive(Default)]
 struct Imports {
     found: Vec<(String, u32)>,
@@ -150,8 +156,15 @@ struct Imports {
 
 impl Imports {
     fn add(&mut self, module: &str, start: u32) {
-        let top = module.split('.').next().unwrap_or_default();
-        self.found.push((top.to_owned(), start));
+        let is_protobuf = module
+            .strip_prefix(PROTOBUF)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'));
+        let name = if is_protobuf {
+            PROTOBUF
+        } else {
+            top_of(module)
+        };
+        self.found.push((name.to_owned(), start));
     }
 
     fn only_for_type_checkers(&self, test: &Expr) -> bool {
@@ -201,7 +214,19 @@ impl<'a> StatementVisitor<'a> for Imports {
             }
             Stmt::ImportFrom(import) => {
                 if let Some(module) = import.module.as_ref().filter(|_| import.level == 0) {
-                    self.add(module.as_str(), start);
+                    let is_protobuf = module.as_str() == top_of(PROTOBUF)
+                        && import
+                            .names
+                            .iter()
+                            .all(|alias| alias.name.as_str() == "protobuf");
+                    self.add(
+                        if is_protobuf {
+                            PROTOBUF
+                        } else {
+                            module.as_str()
+                        },
+                        start,
+                    );
                     if module.as_str() == "importlib" {
                         self.importers.extend(
                             import
@@ -418,7 +443,7 @@ const MODULES_OF: &[(&str, &str)] = &[
     ("opencv_python", "cv2"),
     ("opencv_python_headless", "cv2"),
     ("pillow", "PIL"),
-    ("protobuf", "google"),
+    ("protobuf", PROTOBUF),
     ("psycopg2_binary", "psycopg2"),
     ("py_cpuinfo", "cpuinfo"),
     ("pycryptodome", "Crypto"),
@@ -505,7 +530,8 @@ pub(crate) fn analyze(root: &Path, cwd: &Path) -> Vec<Finding> {
         .collect();
     let main = providers(&declared.main, &installed, settings);
     let dev = providers(&declared.dev, &installed, settings);
-    let installed_modules: BTreeSet<&String> = installed.values().flatten().collect();
+    let installed_modules: BTreeSet<&str> =
+        installed.values().flatten().map(String::as_str).collect();
     let ignored = |rule: &str, name: &str| {
         settings.ignore.contains(rule)
             || settings
@@ -516,8 +542,8 @@ pub(crate) fn analyze(root: &Path, cwd: &Path) -> Vec<Finding> {
     let mut findings = Vec::new();
     let mut used: BTreeSet<&str> = BTreeSet::new();
     for site in imports(root, cwd, &exclude, !settings.ignore_notebooks) {
-        let module = site.module.as_str();
-        if let Some(packages) = main.get(module) {
+        let module = top_of(&site.module);
+        if let Some(packages) = main.get(&site.module).or_else(|| main.get(module)) {
             used.extend(packages);
             continue;
         }
@@ -530,8 +556,8 @@ pub(crate) fn analyze(root: &Path, cwd: &Path) -> Vec<Finding> {
             continue;
         }
         let present =
-            installed.contains_key(&normalize(module)) || installed_modules.contains(&site.module);
-        let (code, reason) = match dev.get(module) {
+            installed.contains_key(&normalize(module)) || installed_modules.contains(module);
+        let (code, reason) = match dev.get(&site.module).or_else(|| dev.get(module)) {
             Some(packages) if packages.len() > 1 && !present => continue,
             Some(_) => ("DEP004", "but declared as a dev dependency"),
             None if present => ("DEP003", "but it is a transitive dependency"),
