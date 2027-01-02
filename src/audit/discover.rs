@@ -550,14 +550,19 @@ impl Builder<'_> {
                 continue;
             }
             self.leave_out(Reason::Missing, path);
+            let folder = relative(dir, root);
+            let folder = if folder.is_empty() {
+                "the folder"
+            } else {
+                &folder
+            };
             self.found.mismatches.push(Mismatch {
                 rule: MISSING,
                 path: relative(Path::new(&*entry.sitemap), root),
                 line: entry.line,
                 message: format!(
-                    "the sitemap lists {}, but {} has no such page",
+                    "the sitemap lists {}, but {folder} has no such page",
                     entry.url,
-                    relative(dir, root)
                 ),
             });
         }

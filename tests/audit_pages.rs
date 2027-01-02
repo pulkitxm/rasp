@@ -322,6 +322,29 @@ fn the_sitemap_decides_the_pages_and_its_gaps_are_findings() {
 }
 
 #[test]
+fn a_gap_in_the_sitemap_of_the_current_folder_names_the_folder() {
+    let site = Site::new("", &[]);
+    for folder in ["", "dist/"] {
+        site.write(
+            &format!("{folder}index.html"),
+            "<!doctype html><html lang=en><title>x</title><meta name=viewport content=width=device-width><p>x",
+        );
+        site.write(
+            &format!("{folder}sitemap.xml"),
+            "<urlset>\n<url><loc>https://www.site.test/gone/</loc></url>\n</urlset>\n",
+        );
+    }
+    for (target, folder) in [("dist", "dist"), (".", "the folder")] {
+        let output = site.run_with(&["audit", "web", target, "--static-only"], &[]);
+        let shown = text(&output.stdout);
+        assert!(
+            shown.contains(&format!("gone/, but {folder} has no such page")),
+            "{target}: {shown}"
+        );
+    }
+}
+
+#[test]
 fn a_crash_is_retried_once_and_never_loses_the_other_pages() {
     let site = Site::new(ONE, &["/", "/crash-once/", "/crash/", "/gone/", "/z/"]);
     let (code, report) = site.report(&[]);
