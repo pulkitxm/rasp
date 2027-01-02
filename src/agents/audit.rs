@@ -84,7 +84,7 @@ pub(super) fn fix_tool() -> Value {
                 "dry_run": { "type": "boolean" },
                 "passed": { "type": "boolean", "description": "Whether the audit after the fixes passed" },
                 "repairs": listed("Each fix: rule, state (planned, fixed or undone), safe, file, line, message, pages and the reason when undone"),
-                "left": listed("Findings that were not fixed: rule, reason, findings, pages and the places they may come from"),
+                "left": listed("Findings that were not fixed: rule, reason, todo with what to do by hand, findings, pages and the places they may come from"),
                 "scores": listed("Scores that changed, from 0 to 1: target, form_factor, key, before, now"),
                 "findings": listed("Budgets that were missed and numbers that got worse than the baseline"),
                 "failed": listed("Pages that could not be audited, with the reason"),
