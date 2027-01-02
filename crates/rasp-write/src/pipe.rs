@@ -1,5 +1,5 @@
 use std::fs::File;
-use std::io::{self, Read as _};
+use std::io;
 use std::path::Path;
 
 pub fn open_to_read(path: &Path) -> io::Result<File> {
@@ -15,13 +15,16 @@ pub fn refuse_a_pipe(path: &Path) -> io::Result<()> {
 }
 
 pub fn bytes_of_file(path: &Path) -> io::Result<Vec<u8>> {
-    let mut contents = Vec::new();
-    _ = open_to_read(path)?.read_to_end(&mut contents)?;
-    Ok(contents)
+    platform::bytes(path)
 }
 
 pub fn text_of_file(path: &Path) -> io::Result<String> {
-    io::read_to_string(open_to_read(path)?)
+    String::from_utf8(platform::bytes(path)?).map_err(|_| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            "stream did not contain valid UTF-8",
+        )
+    })
 }
 
 #[cfg(not(unix))]
@@ -34,6 +37,10 @@ mod platform {
         File::open(path)
     }
 
+    pub(super) fn bytes(path: &Path) -> io::Result<Vec<u8>> {
+        std::fs::read(path)
+    }
+
     pub(super) const fn is_a_pipe(_: &Path) -> bool {
         false
     }
@@ -43,7 +50,8 @@ mod platform {
 mod platform {
     use std::collections::BTreeSet;
     use std::fs::File;
-    use std::io;
+    use std::io::{self, Read as _};
+    use std::os::unix::ffi::OsStrExt as _;
     use std::os::unix::fs::{FileTypeExt as _, OpenOptionsExt as _};
     use std::path::{Path, PathBuf};
     use std::sync::{Mutex, PoisonError};
@@ -58,14 +66,43 @@ mod platform {
 
     static SILENT: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 
-    pub(super) fn open(path: &Path) -> io::Result<File> {
-        if path.starts_with("/dev") || path.starts_with("/proc") {
-            return File::open(path);
-        }
-        let file = File::options()
+    fn leads_to_a_stream(path: &Path) -> bool {
+        let path = path.as_os_str().as_bytes();
+        path.starts_with(b"/dev/") || path.starts_with(b"/proc/")
+    }
+
+    fn open_at_once(path: &Path) -> io::Result<File> {
+        File::options()
             .read(true)
             .custom_flags(OFlags::NONBLOCK.bits().cast_signed())
-            .open(path)?;
+            .open(path)
+    }
+
+    pub(super) fn bytes(path: &Path) -> io::Result<Vec<u8>> {
+        if leads_to_a_stream(path) {
+            return std::fs::read(path);
+        }
+        let mut file = open_at_once(path)?;
+        let mut contents = Vec::new();
+        let read = file.read_to_end(&mut contents);
+        let may_be_early = match &read {
+            Ok(_) => contents.is_empty(),
+            Err(error) => error.kind() == io::ErrorKind::WouldBlock,
+        };
+        if may_be_early && file.metadata()?.file_type().is_fifo() {
+            await_a_writer(path, &file, LONGEST_SILENCE)?;
+            _ = file.read_to_end(&mut contents)?;
+        } else {
+            _ = read?;
+        }
+        Ok(contents)
+    }
+
+    pub(super) fn open(path: &Path) -> io::Result<File> {
+        if leads_to_a_stream(path) {
+            return File::open(path);
+        }
+        let file = open_at_once(path)?;
         if file.metadata()?.file_type().is_fifo() {
             await_a_writer(path, &file, LONGEST_SILENCE)?;
         }
