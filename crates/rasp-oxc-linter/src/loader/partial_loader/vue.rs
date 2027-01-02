@@ -58,7 +58,8 @@ impl<'a> VuePartialLoader<'a> {
         )?;
 
         // skip `<script-`
-        if !self.source_text[*pointer..].starts_with([' ', '>']) {
+        if !self.source_text[*pointer..].starts_with(|c: char| c.is_ascii_whitespace() || c == '>')
+        {
             return self.parse_script(pointer);
         }
 
