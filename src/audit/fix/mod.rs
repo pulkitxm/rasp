@@ -13,6 +13,7 @@ mod languages;
 mod length;
 mod makers;
 mod minify;
+mod names;
 mod origin;
 pub(crate) mod outcome;
 pub(super) mod page;
