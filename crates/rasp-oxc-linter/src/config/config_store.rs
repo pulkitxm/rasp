@@ -361,7 +361,9 @@ impl ConfigStore {
         let with_chosen_rules = chosen::everywhere().map(|everywhere| {
             let mut config = base_config.clone();
             let rules = chosen::with_levels(&config.base.rules, &config.base_rules, &everywhere);
+            config.base.config = chosen::with_plugins(&config.base.config, &rules);
             config.base.rules = Arc::from(rules);
+            config.base_rules = chosen::as_written(&config.base_rules, &everywhere);
             config
         });
         Self {

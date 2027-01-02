@@ -5,7 +5,7 @@ use std::{
 
 use rustc_hash::FxHashMap;
 
-use super::{Config, LintPlugins, ResolvedLinterState, RuleConfig};
+use super::{Config, LintConfig, LintPlugins, ResolvedLinterState, RuleConfig};
 use crate::{AllowWarnDeny, rules::RuleEnum};
 
 pub type Chosen = Arc<[(RuleEnum, AllowWarnDeny)]>;
@@ -67,6 +67,36 @@ pub(super) fn with_levels(
     all
 }
 
+pub(super) fn as_written(
+    rules: &[(RuleEnum, RuleConfig)],
+    chosen: &Chosen,
+) -> Vec<(RuleEnum, RuleConfig)> {
+    let mut all = rules.to_vec();
+    for (rule, level) in chosen.iter() {
+        match all.iter_mut().find(|(other, _)| other == rule) {
+            Some((_, config)) => config.severity = *level,
+            None => all.push((rule.clone(), RuleConfig::new(*level))),
+        }
+    }
+    all
+}
+
+pub(super) fn with_plugins(
+    config: &Arc<LintConfig>,
+    rules: &[(RuleEnum, RuleConfig)],
+) -> Arc<LintConfig> {
+    let plugins = rules
+        .iter()
+        .filter_map(|(rule, _)| LintPlugins::try_from(rule.plugin_name()).ok())
+        .fold(config.plugins, |all, plugin| all | plugin);
+    if plugins == config.plugins {
+        return Arc::clone(config);
+    }
+    let mut with_plugins = (**config).clone();
+    with_plugins.plugins = plugins;
+    Arc::new(with_plugins)
+}
+
 pub(super) fn applied(
     config: &Config,
     mut state: ResolvedLinterState,
@@ -76,15 +106,7 @@ pub(super) fn applied(
         return state;
     };
     let rules = with_levels(&state.rules, &config.base_rules, &chosen);
-    let plugins = rules
-        .iter()
-        .filter_map(|(rule, _)| LintPlugins::try_from(rule.plugin_name()).ok())
-        .fold(state.config.plugins, |all, plugin| all | plugin);
-    if plugins != state.config.plugins {
-        let mut with_plugins = (*state.config).clone();
-        with_plugins.plugins = plugins;
-        state.config = Arc::new(with_plugins);
-    }
+    state.config = with_plugins(&state.config, &rules);
     state.rules = Arc::from(rules);
     state
 }

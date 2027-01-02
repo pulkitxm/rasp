@@ -9,6 +9,7 @@ use ruff_workspace::script::{ScriptSettingsError, script, should_read_script_met
 
 use crate::args::ConfigArguments;
 use crate::discover::project_files_in_path;
+use crate::repairs::Repairs;
 
 /// Print the user-facing configuration settings.
 pub(crate) fn show_settings(
@@ -60,7 +61,15 @@ pub(crate) fn show_settings(
     if let Some(settings_path) = config_path {
         writeln!(writer, "Settings path: \"{}\"", settings_path.display())?;
     }
-    write!(writer, "{settings}")?;
+    let shown = settings.to_string();
+    if let Some(chosen) = crate::chosen::of(&path) {
+        let repairs = || Repairs::of_project(resolved, config_arguments);
+        let linter = chosen.applied(&settings.linter, repairs).to_string();
+        let shown = shown.replacen(&settings.linter.to_string(), &linter, 1);
+        write!(writer, "{shown}")?;
+    } else {
+        write!(writer, "{shown}")?;
+    }
 
     Ok(())
 }

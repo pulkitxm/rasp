@@ -497,3 +497,60 @@ fn a_rule_that_needs_types_is_not_missed_where_it_is_off() {
         assert_eq!(run.code, Some(code), "{config} {settings}: {}", run.said);
     }
 }
+
+#[cfg(feature = "js")]
+#[test]
+fn the_config_of_oxlint_is_printed_with_the_levels_of_rasp_toml() {
+    let files = [
+        ("a.js", "export const a = 1;\n"),
+        (
+            "rasp.toml",
+            "[rules]\n\"oxlint/eslint/no-debugger\" = \"off\"\n\"oxlint/eslint/no-var\" = \"error\"\n\"oxlint/import/no-cycle\" = \"warn\"\n",
+        ),
+    ];
+    let printed = lint(&files, &["--print-config"]).said;
+    let config: serde_json::Value = serde_json::from_str(&printed).unwrap();
+    let level = |rule: &str| config["rules"][rule].as_str();
+    assert_eq!(level("no-debugger"), Some("allow"), "{printed}");
+    assert_eq!(level("no-var"), Some("deny"), "{printed}");
+    assert_eq!(level("import/no-cycle"), Some("warn"), "{printed}");
+    let plugins = config["plugins"].as_array().unwrap();
+    assert!(plugins.iter().any(|plugin| plugin == "import"), "{printed}");
+
+    let dir = project(&[
+        ("a.js", "debugger;\nvar a = 1;\nexport { a };\n"),
+        (".oxlintrc.json", &printed),
+    ]);
+    let run = rasp(dir.path(), &["lint", "--format", "concise"]);
+    assert!(run.said.contains("no-var"), "{}", run.said);
+    assert!(!run.said.contains("no-debugger"), "{}", run.said);
+}
+
+#[cfg(feature = "python")]
+#[test]
+fn the_settings_of_ruff_are_shown_with_the_levels_of_rasp_toml() {
+    let files = [
+        UNUSED,
+        (
+            "ruff.toml",
+            "[lint]\nselect = [\"F\"]\nunfixable = [\"E711\"]\n",
+        ),
+        (
+            "rasp.toml",
+            "[rules]\n\"ruff/F401\" = \"off\"\n\"ruff/E711\" = \"error\"\n\"ruff/B006\" = \"error\"\n",
+        ),
+    ];
+    let shown = lint(&files, &["--show-settings", "a.py"]).said;
+    let (_, enabled) = shown.split_once("linter.rules.enabled = [").unwrap();
+    let (enabled, fixed) = enabled.split_once("linter.rules.should_fix = [").unwrap();
+    let fixed = fixed.split(']').next().unwrap();
+    for (code, is_on, is_fixed) in [
+        ("(F401)", false, false),
+        ("(E711)", true, false),
+        ("(B006)", true, true),
+        ("(F841)", true, true),
+    ] {
+        assert_eq!(enabled.contains(code), is_on, "{code}: {shown}");
+        assert_eq!(fixed.contains(code), is_fixed, "{code}: {shown}");
+    }
+}
