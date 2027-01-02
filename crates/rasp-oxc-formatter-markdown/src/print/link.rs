@@ -313,6 +313,8 @@ fn print_url<'a>(
                 out.push('\\');
                 out.push(c);
             }
+            '\n' => out.push_str("&#10;"),
+            '\r' => out.push_str("&#13;"),
             _ => out.push(c),
         }
     }
