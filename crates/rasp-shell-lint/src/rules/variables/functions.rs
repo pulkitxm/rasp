@@ -1,6 +1,7 @@
 use rasp_shell::ast::Command;
 
 use crate::dialect::Dialect;
+use crate::flow::Flow;
 use crate::found::Found;
 use crate::script::Script;
 use crate::tree::{Id, Node, Place, Role};
@@ -15,7 +16,7 @@ pub(super) fn never_run(script: &Script<'_>, found: &mut Found) {
             continue;
         };
         if let Some(body) = script.tree.children(id).next()
-            && flow.is_lost(body)
+            && (flow.is_lost(body) || is_after_the_end(script, flow, id))
             && let Some(name) = func.names.first()
         {
             found.add(
@@ -28,6 +29,13 @@ pub(super) fn never_run(script: &Script<'_>, found: &mut Found) {
             );
         }
     }
+}
+
+fn is_after_the_end(script: &Script<'_>, flow: &Flow, function: Id) -> bool {
+    script
+        .tree
+        .parent(function)
+        .is_some_and(|stmt| flow.is_seen(stmt) && !flow.is_reached(stmt))
 }
 
 pub(super) fn local_outside(script: &Script<'_>, found: &mut Found) {
@@ -114,6 +122,11 @@ mod tests {
     fn a_function_that_cannot_run_is_named() {
         assert_eq!(places(2329, "bash", "f() { a; }\nexit"), ["1:1-1:11"]);
         assert_eq!(places(2329, "bash", "f() { a; }"), [""; 0]);
+        assert_eq!(places(2329, "bash", "exit\nf() { a; }\nf"), ["2:1-2:11"]);
+        assert_eq!(
+            places(2329, "bash", "f() { return; g() { a; }; }\nf"),
+            ["1:15-1:25"]
+        );
         assert_eq!(
             places(2329, "bash", "f() { g; exit; }\ng() { a; }\nh() { g; }\nf"),
             ["3:1-3:11"]
