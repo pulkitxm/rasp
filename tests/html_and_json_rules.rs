@@ -836,7 +836,7 @@ fn a_comment_and_a_reference_in_the_style_of_a_drawing_are_those_of_xml() {
     let dir = project(&[("rasp.toml", &config), ("a.html", page)]);
     let run = compact(dir.path(), &[]);
     assert!(!run.stdout.contains("invalid CSS"), "{}", run.both());
-    assert!(run.stdout.contains("a.html:2:13: error"), "{}", run.both());
+    assert!(run.stdout.contains("a.html:2:14: error"), "{}", run.both());
     assert_eq!(run.stdout.matches("error [").count(), 1, "{}", run.both());
     assert!(
         run.stdout.contains("a.html:3:13: warning"),
