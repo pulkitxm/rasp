@@ -805,6 +805,10 @@ impl Tree {
                 }
                 continue;
             }
+            if path.is_symlink() && self.would_be_listed(path) {
+                _ = delta.unseen.insert(path.clone());
+                continue;
+            }
             if path.symlink_metadata().is_ok()
                 || depends::is_made_by_a_linter(path)
                 || is_a_draft(path)

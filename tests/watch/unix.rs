@@ -686,3 +686,31 @@ fn a_file_that_is_saved_while_no_file_can_be_opened_is_fixed() {
     project.write("refused.js", "export  const b = 1;\n");
     crate::until_it_reads(&project, &mut watch, "refused.js", "export const b = 1;\n");
 }
+
+#[test]
+fn a_page_is_linted_again_when_a_symlink_in_its_link_comes_or_leads_elsewhere() {
+    let project = Project::new(&[
+        ("a.md", "[x](leads.md#fresh)\n"),
+        ("b.md", "[x](folder/c.md#fresh)\n"),
+        ("c.md", "[x](late.md)\n"),
+        ("lychee.toml", "include_fragments = true\n"),
+        ("one/c.md", "# Fresh\n"),
+        ("two/c.md", "# Old\n"),
+    ]);
+    symlink("one/c.md", project.path("leads.md")).unwrap();
+    symlink("one", project.path("folder")).unwrap();
+    let mut watch = project.watch(&["--only", "lint"]);
+    let first = watch.whole_project();
+    assert!(first.has("1 remaining"), "{first:?}");
+    let lead = |name: &str, to: &str| {
+        let new = project.outside().join("a link");
+        symlink(to, &new).unwrap();
+        std::fs::rename(new, project.path(name)).unwrap();
+    };
+    lead("leads.md", "two/c.md");
+    drop(watch.until(|summary| summary.names("a.md:1:1")));
+    lead("folder", "two");
+    drop(watch.until(|summary| summary.names("b.md:1:1")));
+    symlink("one/c.md", project.path("late.md")).unwrap();
+    drop(watch.until(|summary| summary.has("1 fixed, 2 remaining")));
+}
