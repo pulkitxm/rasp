@@ -803,10 +803,21 @@ pub(crate) fn import(files: &mut Files, sources: &mut Vec<Source>) -> Result<()>
     let mut source = Source::new(label, TARGET);
     source.removal = Some(removal);
     let converted = convert(&config, &mut source);
-    let mut target = existing_target(files)?;
-    merge(&mut target, converted, &mut source);
-    let value = Json::Object(target);
-    crate::oxlint::validate(&value)?;
+    let merged = existing_target(files).and_then(|mut target| {
+        merge(&mut target, converted, &mut source);
+        let value = Json::Object(target);
+        crate::oxlint::validate(&value)?;
+        Ok(value)
+    });
+    let value = match merged {
+        Ok(value) => value,
+        Err(error) => {
+            source.imported.clear();
+            source.lost("the whole file", format!("{error:#}"));
+            sources.push(source);
+            return Ok(());
+        }
+    };
     let mut text = serde_json::to_string_pretty(&value)?;
     text.push('\n');
     files.write(files.path(TARGET), text);

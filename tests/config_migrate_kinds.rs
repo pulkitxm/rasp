@@ -353,3 +353,27 @@ fn a_merge_key_in_yaml_counts_as_it_does_for_the_old_tool() {
         assert!(!repo.exists(gone), "{gone} is still there:\n{out}");
     }
 }
+
+#[cfg(feature = "js")]
+#[test]
+fn an_oxlint_config_with_comments_stops_no_other_move() {
+    let eslint = "{ \"rules\": { \"no-console\": \"error\" } }\n";
+    let repo = Repo::new(&[
+        (".eslintrc.json", eslint),
+        (
+            ".oxlintrc.json",
+            "{\n  // why\n  \"rules\": { \"eqeqeq\": \"error\" }\n}\n",
+        ),
+        (".prettierrc", "{ \"semi\": false }\n"),
+    ]);
+    let out = repo.migrate();
+    for said in [
+        "not imported the whole file: .oxlintrc.json has comments",
+        "kept .eslintrc.json: 1 setting not imported",
+        "removed .prettierrc",
+        "removed .oxlintrc.json; the comment in it did not go over",
+    ] {
+        assert!(out.contains(said), "{said} is missing:\n{out}");
+    }
+    assert_eq!(repo.read(".eslintrc.json"), eslint);
+}
