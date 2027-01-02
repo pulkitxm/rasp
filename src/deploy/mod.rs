@@ -249,7 +249,21 @@ impl<'a> Target<'a> {
             ));
         }
         if self.deployment.clean {
-            let changed = self.repo.changed(true)?;
+            let mut changed = self.repo.changed(true)?;
+            for file in &self.deployment.env_file {
+                let path = self.dir.join(file).canonicalize().ok();
+                let is_it = |changed: &String| {
+                    path.is_some() && self.repo.top.join(changed).canonicalize().ok() == path
+                };
+                let Some(at) = changed.iter().position(is_it) else {
+                    continue;
+                };
+                let shown = changed.remove(at);
+                refusals.push(format!(
+                    "{shown} holds the secrets of {} and git does not ignore it; add it to .gitignore and never commit it",
+                    self.name
+                ));
+            }
             if !changed.is_empty() {
                 refusals.push(format!(
                     "the working tree has {} that {} not hold: {}; commit or stash them, or set `clean = false`",
