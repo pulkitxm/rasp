@@ -1725,6 +1725,12 @@ pub(crate) fn biome_settings(path: &Path) -> Option<Value> {
     read_biome(path, &mut Read::new(), &mut Vec::new()).ok()
 }
 
+pub(crate) fn biome_with_notes(path: &Path) -> Result<(Value, Vec<String>)> {
+    let mut notes = Vec::new();
+    let value = read_biome(path, &mut Read::new(), &mut notes)?;
+    Ok((value, notes))
+}
+
 type Read = HashMap<PathBuf, Option<Value>>;
 
 fn read_biome(path: &Path, read: &mut Read, notes: &mut Vec<String>) -> Result<Value> {

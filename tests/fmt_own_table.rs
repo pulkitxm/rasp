@@ -586,3 +586,22 @@ fn a_link_to_a_config_is_still_a_link_when_the_move_is_taken_back() {
         PathBuf::from("conf/web.json")
     );
 }
+
+#[test]
+fn a_biome_json_that_cannot_be_read_in_full_is_kept() {
+    let rest = "\"linter\": { \"enabled\": false }";
+    let missing = format!("{{ \"extends\": [\"@shop/biome\"], {rest} }}\n");
+    let repo = Repo::new(&[("biome.json", &missing), ("a.js", CODE)]);
+    let (code, out) = repo.run(&["config", "migrate", "--remove-sources"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("not imported extends"), "{out}");
+    assert!(repo.exists("biome.json"), "{out}");
+    let repo = Repo::new(&[("biome.json", &format!("{{ {rest}")), ("a.js", CODE)]);
+    let (code, out) = repo.run(&["config", "migrate"]);
+    assert_eq!(code, 2, "{out}");
+    assert!(
+        out.contains("invalid") && out.contains("biome.json"),
+        "{out}"
+    );
+    assert!(!repo.exists("rasp.toml"), "{out}");
+}

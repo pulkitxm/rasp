@@ -338,9 +338,7 @@ pub(super) fn moves(files: &Files) -> Result<Vec<Move>> {
     let Some(name) = BIOME.iter().find(|name| files.has(name)) else {
         return Ok(Vec::new());
     };
-    let Some(config) = crate::fmt::biome_settings(&files.path(name)) else {
-        return Ok(Vec::new());
-    };
+    let (config, notes) = crate::fmt::biome_with_notes(&files.path(name))?;
     let is_off = |section: &str| {
         let enabled = config.pointer(section).and_then(Json::as_bool);
         enabled == Some(false)
@@ -359,6 +357,9 @@ pub(super) fn moves(files: &Files) -> Result<Vec<Move>> {
     }
     let mut source = Source::new(format!("the lint rules of {name}"), TARGET);
     source.removal = Some(Removal::Files(vec![files.path(name)]));
+    for note in notes {
+        source.lost("extends", note);
+    }
     let own = config.get("overrides").and_then(Json::as_array);
     let places = ["files", "linter", "assist"]
         .iter()
