@@ -3416,3 +3416,50 @@ fn a_version_from_another_job_is_named_and_not_dropped() {
     );
     assert!(out.contains("a pass does not prove that version"), "{out}");
 }
+
+#[test]
+fn a_job_that_several_workflows_call_is_imported_once() {
+    let dir = project(".");
+    let root = dir.path();
+    let call = |on: &str, job: &str, uses: &str| {
+        format!("on: {on}\njobs:\n  {job}:\n    uses: ./.github/workflows/{uses}.yml\n")
+    };
+    write(
+        root,
+        ".github/workflows/ci.yml",
+        "on: [push, workflow_call]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo tested\n  after:\n    needs: test\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/download-artifact@v4\n        with:\n          path: dist\n      - run: echo later\n",
+    );
+    write(
+        root,
+        ".github/workflows/publish.yml",
+        &call("push", "ci", "ci"),
+    );
+    write(
+        root,
+        ".github/workflows/release.yml",
+        &call("push", "ci", "publish"),
+    );
+    drop(ok(root, &["ci", "import"]));
+    let config = read(root, "rasp.toml");
+    assert_eq!(config.matches("echo tested").count(), 1, "{config}");
+    assert_eq!(config.matches("echo later").count(), 1, "{config}");
+    assert!(config.contains("[tasks.test]"), "{config}");
+}
+
+#[test]
+fn a_pipeline_that_tests_nothing_says_so() {
+    let dir = project(".");
+    let root = dir.path();
+    let job = |run: &str| {
+        format!(
+            "on: push\njobs:\n  readme:\n    runs-on: ubuntu-latest\n    steps:\n      - run: {run}\n"
+        )
+    };
+    write(root, CI, &job("echo \"NAME=shop\" >> $GITHUB_ENV"));
+    let said = "no task in the ci pipeline tests, lints or builds";
+    let out = ok(root, &["ci", "import", "--dry-run"]);
+    assert!(out.contains(said), "{out}");
+    write(root, CI, &job("cargo test"));
+    let out = ok(root, &["ci", "import", "--dry-run"]);
+    assert!(!out.contains(said), "{out}");
+}

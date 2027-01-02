@@ -91,6 +91,7 @@ pub(crate) struct ImportArgs {
 #[derive(Debug, Default)]
 struct Job {
     source: String,
+    defined: String,
     name: String,
     description: Option<String>,
     installs: Vec<Install>,
@@ -104,6 +105,21 @@ struct Job {
     uncached: bool,
     toolchain: Option<String>,
     outside: Option<String>,
+}
+
+impl Job {
+    fn does_as(&self, other: &Self) -> bool {
+        let needs_differ = self.downloads && self.needs != other.needs;
+        !needs_differ
+            && self.defined == other.defined
+            && self.steps == other.steps
+            && self.env == other.env
+            && self.installs == other.installs
+            && self.outputs == other.outputs
+            && self.pass_env == other.pass_env
+            && self.outside == other.outside
+            && self.downloads == other.downloads
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -124,6 +140,7 @@ struct Found {
     calls: Vec<(String, Vec<String>)>,
     computed: BTreeMap<String, BTreeSet<String>>,
     versions: BTreeMap<(String, String), BTreeSet<String>>,
+    defined: BTreeMap<String, BTreeSet<String>>,
     waits: BTreeMap<String, Vec<String>>,
     downloads: BTreeSet<(String, String)>,
     gives: BTreeSet<String>,
@@ -930,6 +947,15 @@ pub(crate) fn has_a_file(root: &Path) -> Result<bool> {
     Ok(!search(&Root::new(root, &allow), &[])?.files.is_empty())
 }
 
+fn checks_nothing(found: &Found) -> bool {
+    let is_small = |step: &Step| {
+        step.lang != script::Lang::Python
+            && (commands::only_prepares(&step.run) || commands::only_reports(&step.run))
+    };
+    let mut in_the_pipeline = found.jobs.iter().filter(|job| job.outside.is_none());
+    in_the_pipeline.all(|job| job.steps.iter().all(is_small))
+}
+
 struct Shown<W>(W);
 
 impl<W: std::io::Write> Shown<W> {
@@ -988,6 +1014,11 @@ pub(crate) fn import(root: &Path, origins: &[Origin], dry_run: bool) -> Result<E
         writeln!(
             out,
             "note: no task can go into the ci pipeline on this machine"
+        )?;
+    } else if checks_nothing(&found) {
+        writeln!(
+            out,
+            "note: no task in the ci pipeline tests, lints or builds, so a green `rasp ci` says nothing about the code"
         )?;
     }
     let tasks = plural(found.jobs.len(), "task");
