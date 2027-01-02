@@ -795,6 +795,29 @@ pub(crate) fn is_formattable(path: &Path) -> bool {
     Gone::Format.covers(path)
 }
 
+const EDITED: &str = "its text on disk is not the staged one, which is what a commit takes; run `git add`, or put the other edits aside with `git stash --keep-index`";
+
+fn name_unlike_the_commit(
+    top: &Path,
+    staged: &[PathBuf],
+    vendored: bool,
+    command: Gone,
+) -> Result<()> {
+    let reads_the_disk = matches!(command, Gone::Format) || std::env::var_os("RASP_HOOK").is_some();
+    for (how, file) in hooks::git::unlike_the_index(top, staged)? {
+        let reason = match how {
+            hooks::git::Unlike::Edited if reads_the_disk => continue,
+            hooks::git::Unlike::Edited => EDITED,
+        };
+        if !engine::may_be_ignored(top, &file, vendored)
+            && !hooks::git::ignored_or_filtered(top, &file)?
+        {
+            crate::skipped::unchecked(&file, &reason);
+        }
+    }
+    Ok(())
+}
+
 fn staged_on_disk(
     root: &Path,
     tree: &config::Tree,
@@ -808,11 +831,10 @@ fn staged_on_disk(
         file.parent()
             .is_some_and(|dir| tree.home(dir).is_ok_and(|home| home.excludes(file)))
     };
-    let gone: Vec<PathBuf> = crate::selection::staged_files(&top)?
+    let staged: Vec<PathBuf> = crate::selection::staged_files(&top)?
         .into_iter()
         .filter(|file| {
-            !crate::selection::is_file_of(&top, file)
-                && !crate::selection::is_out_of_reach(file)
+            !crate::selection::is_out_of_reach(file)
                 && if paths.is_empty() {
                     file.starts_with(root)
                 } else {
@@ -821,6 +843,11 @@ fn staged_on_disk(
                 && !excluded(file)
                 && command.covers(file)
         })
+        .collect();
+    name_unlike_the_commit(&top, &staged, vendored, command)?;
+    let gone: Vec<PathBuf> = staged
+        .into_iter()
+        .filter(|file| !crate::selection::is_file_of(&top, file))
         .collect();
     if gone.is_empty() {
         return Ok(());

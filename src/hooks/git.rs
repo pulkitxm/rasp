@@ -449,6 +449,49 @@ pub(crate) fn staged_entries(top: &Path) -> Result<Vec<Staged>> {
         .collect())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Unlike {
+    Edited,
+}
+
+const MOST_NAMED: usize = 200;
+
+pub(crate) fn unlike_the_index(top: &Path, files: &[PathBuf]) -> Result<Vec<(Unlike, PathBuf)>> {
+    if files.is_empty() {
+        return Ok(Vec::new());
+    }
+    let args = [
+        "-c",
+        "core.fileMode=false",
+        "diff",
+        "-z",
+        "--name-status",
+        "--no-renames",
+        "--ignore-submodules=all",
+        "--",
+    ];
+    let mut args: Vec<OsString> = args.iter().map(OsString::from).collect();
+    if files.len() <= MOST_NAMED {
+        args.extend(files.iter().map(|file| inside(top, file).into()));
+    }
+    let found = look(top, &args)?.stdout;
+    let items: Vec<&[u8]> = found.split(|byte| *byte == 0).collect();
+    let mut unlike: Vec<(Unlike, PathBuf)> = Vec::new();
+    for [status, path] in items.as_chunks().0 {
+        let how = match *status {
+            b"M" => Unlike::Edited,
+            _ => continue,
+        };
+        let file = top.join(name(path));
+        if unlike.last().is_none_or(|(_, last)| *last != file) {
+            unlike.push((how, file));
+        }
+    }
+    let files: HashSet<&PathBuf> = files.iter().collect();
+    unlike.retain(|(_, file)| files.contains(file));
+    Ok(unlike)
+}
+
 pub(crate) fn paths(dir: &Path, args: &[&str]) -> Result<Vec<String>> {
     Ok(listed(&output(dir, args)?))
 }
