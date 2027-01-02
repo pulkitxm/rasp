@@ -377,6 +377,34 @@ fn a_variable_of_a_turborepo_project_must_be_named_in_turbo_json() {
 }
 
 #[test]
+fn no_suggestion_swaps_code_for_code_that_does_something_else() {
+    for (rule, text) in [
+        (
+            "useLiteralKeys",
+            "export class Shop {\n  [\"constructor\"]() {\n    return 1;\n  }\n}\n",
+        ),
+        (
+            "noFlatMapIdentity",
+            "shops.flatMap(async (shop) => shop);\n",
+        ),
+        (
+            "noFlatMapIdentity",
+            "shops.flatMap(function* (shop) {\n  return shop;\n});\n",
+        ),
+        ("noDelete", "if (delete shop.sign && open) go();\n"),
+        (
+            "noStringCaseMismatch",
+            "export const same = text.toUpperCase() === \"a\\tb\";\n",
+        ),
+    ] {
+        let repo = Repo::new(rule, "");
+        repo.write("a.js", text);
+        drop(repo.lint(&["--fix", "--fix-suggestions"]));
+        assert_eq!(repo.read("a.js"), text, "{rule}");
+    }
+}
+
+#[test]
 fn a_global_is_reported_when_the_config_denies_it() {
     let repo = Repo::new(
         "noRestrictedGlobals",

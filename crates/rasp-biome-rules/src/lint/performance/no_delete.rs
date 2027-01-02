@@ -1,10 +1,12 @@
-use biome_analyze::{Ast, FixKind, Rule, RuleDiagnostic, RuleSource, context::RuleContext, declare_lint_rule};
+use biome_analyze::{
+    Ast, FixKind, Rule, RuleDiagnostic, RuleSource, context::RuleContext, declare_lint_rule,
+};
 use biome_console::markup;
 use biome_diagnostics::Severity;
 use biome_js_factory::make;
 use biome_js_syntax::{
     AnyJsAssignment, AnyJsAssignmentPattern, AnyJsExpression, JsComputedMemberExpressionFields,
-    JsStaticMemberExpressionFields, JsUnaryExpression, JsUnaryOperator, T,
+    JsExpressionStatement, JsStaticMemberExpressionFields, JsUnaryExpression, JsUnaryOperator, T,
 };
 use biome_rowan::{AstNode, BatchMutationExt};
 use biome_rule_options::no_delete::NoDeleteOptions;
@@ -145,6 +147,7 @@ impl Rule for NoDelete {
     fn action(ctx: &RuleContext<Self>, argument: &Self::State) -> Option<JsRuleAction> {
         let node = ctx.query();
 
+        _ = node.parent::<JsExpressionStatement>()?;
         let assignment = to_assignment(argument).ok()?;
         let mut mutation = ctx.root().begin();
         mutation.replace_node(
