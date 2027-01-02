@@ -934,3 +934,16 @@ fn an_override_of_biome_that_changes_options_or_turns_a_rule_on_again_moves_too(
     assert!(out.contains("src/pages/Home.js"), "{out}");
     assert!(!out.contains("src/old.js"), "{out}");
 }
+
+#[test]
+fn options_of_biome_that_rasp_lint_refuses_leave_no_broken_config() {
+    let biome = "{ \"linter\": { \"rules\": { \"preset\": \"none\", \"style\": { \"useFilenamingConvention\": { \"level\": \"error\", \"options\": { \"filenameCases\": \"kebab\" } } } } },\n  \"assist\": { \"enabled\": false }, \"formatter\": { \"enabled\": false } }\n";
+    let repo = Repo::new(&[("biome.json", biome), ("a.js", "export const a = 1;\n")]);
+    let (code, out) = repo.run(&["config", "migrate", "--remove-sources"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("filenameCases has an incorrect type"), "{out}");
+    assert!(repo.exists("biome.json"), "{out}");
+    assert!(!repo.read("rasp.toml").contains("lint"), "{out}");
+    let (code, out) = repo.run(&["lint"]);
+    assert_eq!(code, 0, "{out}");
+}

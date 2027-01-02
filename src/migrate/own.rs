@@ -339,8 +339,23 @@ fn settled(
     moved: &mut Moved,
     is_removed: bool,
 ) -> Result<()> {
-    let settled = super::biome::settle(next, &config_path(next))?;
+    let kept = next.originals()?;
+    let settled = super::biome::settle(next, &config_path(next));
     *files = Files::new(&next.top);
+    let settled = match settled {
+        Ok(settled) => settled,
+        Err(error) => {
+            kept.restore()?;
+            source.imported.clear();
+            source.removal = None;
+            source.lost(
+                source.name.clone(),
+                format!("`rasp lint` fails with them, so nothing was written: {error:#}"),
+            );
+            moved.sources.push(source);
+            return Ok(());
+        }
+    };
     moved.notes.extend(settled.notes);
     if let Some(why) = settled.unproven {
         source.lost("the proof", why);
