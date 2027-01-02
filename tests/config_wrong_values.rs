@@ -264,31 +264,26 @@ fn an_unknown_key_names_the_one_that_was_meant() {
 }
 
 #[test]
-fn a_rule_of_another_table_is_told_where_it_belongs() {
-    for (rule, place) in [
-        ("ruff/F401", "[lint.python] in rasp.toml"),
-        (
-            "oxlint/eslint/no-var",
-            "[lint.javascript.rules] in rasp.toml",
-        ),
-        ("no-debugger", "[lint.javascript.rules] in rasp.toml"),
-        ("biome/use-while", "[lint.javascript.rules] in rasp.toml"),
+fn a_rule_of_a_built_in_linter_is_told_the_name_it_has_in_rasp_toml() {
+    for (rule, whole) in [
+        ("F401", "ruff/F401"),
+        ("no-debugger", "oxlint/eslint/no-debugger"),
+        ("biome/use-while", "oxlint/biome/use-while"),
         (
             "typescript/no-explicit-any",
-            "[lint.javascript.rules] in rasp.toml",
+            "oxlint/typescript/no-explicit-any",
         ),
     ] {
         let project = tempfile::tempdir().unwrap();
-        let settings = format!("[rules]\n\"{rule}\" = \"off\"\n");
-        std::fs::write(project.path().join("rasp.toml"), settings).unwrap();
-        for args in [&["check"][..], &["schema", "validate"]] {
-            let (code, said) = rasp(project.path(), args);
-            assert_ne!(code, Some(0), "{rule} {args:?}: {said}");
-            assert!(
-                said.contains(&format!("rule `{rule}` in [rules] does not belong there"))
-                    && said.contains(place),
-                "{rule} {args:?}: {said}"
-            );
+        for (name, is_known) in [(rule, false), (whole, true)] {
+            let settings = format!("[rules]\n\"{name}\" = \"off\"\n");
+            std::fs::write(project.path().join("rasp.toml"), settings).unwrap();
+            for args in [&["check"][..], &["schema", "validate"]] {
+                let (code, said) = rasp(project.path(), args);
+                assert_eq!(code == Some(0), is_known, "{name} {args:?}: {said}");
+                let meant = format!("unknown rule `{rule}` in [rules] (did you mean `{whole}`?)");
+                assert_eq!(said.contains(&meant), !is_known, "{name} {args:?}: {said}");
+            }
         }
     }
 }

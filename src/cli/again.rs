@@ -54,6 +54,7 @@ pub(super) fn lint(raw: &[OsString], whole: bool) -> Result<ControlFlow<ExitCode
     if opened.home.config.lint.deny_warnings && !is_given {
         opened.extras.rest.insert(0, DENY_WARNINGS.into());
     }
+    crate::rules::chosen::follow(&opened.tree, &opened.root, &opened.cwd, &opened.extras.rest);
     let memory = memory_of(&opened, memory::Command::Lint, raw).filter(|_| whole);
     if memory.is_some() {
         start_threads(&opened.extras.rest)?;

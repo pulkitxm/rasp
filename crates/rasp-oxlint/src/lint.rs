@@ -53,13 +53,23 @@ pub struct LeftOut {
 impl Debug for CliRunner {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let mut s = f.debug_struct("CliRunner");
-        s.field("options", &self.options).field("cwd", &self.cwd).field(
-            "external_linter",
-            if self.external_linter.is_some() { &"Some(ExternalLinter)" } else { &"None" },
-        );
+        s.field("options", &self.options)
+            .field("cwd", &self.cwd)
+            .field(
+                "external_linter",
+                if self.external_linter.is_some() {
+                    &"Some(ExternalLinter)"
+                } else {
+                    &"None"
+                },
+            );
         s.field(
             "js_config_loader",
-            if self.js_config_loader.is_some() { &"Some(JsConfigLoaderCb)" } else { &"None" },
+            if self.js_config_loader.is_some() {
+                &"Some(JsConfigLoaderCb)"
+            } else {
+                &"None"
+            },
         )
         .field("left_out", &self.left_out);
         s.finish()
@@ -81,8 +91,16 @@ impl CliRunner {
     /// # Panics
     pub fn run(self, stdout: &mut dyn Write, stderr: &mut dyn Write) -> CliRunResult {
         let format_str = self.options.output_options.format;
-        let debug_files = self.options.output_options.debug.contains(DebugOption::Files);
-        let debug_timings = self.options.output_options.debug.contains(DebugOption::Timings);
+        let debug_files = self
+            .options
+            .output_options
+            .debug
+            .contains(DebugOption::Files);
+        let debug_timings = self
+            .options
+            .output_options
+            .debug
+            .contains(DebugOption::Timings);
         let output_formatter = OutputFormatter::new(format_str);
         let config_options = self.options.config_options();
 
@@ -129,7 +147,11 @@ impl CliRunner {
         // absolute (a common case: many CI/automation scripts pass
         // absolute paths already).
         let absolutize = |p: &Path| -> std::io::Result<PathBuf> {
-            if p.is_absolute() { absolute(p) } else { absolute(self.cwd.join(p)) }
+            if p.is_absolute() {
+                absolute(p)
+            } else {
+                absolute(self.cwd.join(p))
+            }
         };
 
         let mut override_builder = None;
@@ -338,20 +360,22 @@ impl CliRunner {
             }
         };
 
-        let lint_config =
-            match config_builder.with_options(&config_options).build(&mut external_plugin_store) {
-                Ok(config) => config,
-                Err(e) => {
-                    print_and_flush_stdout(
-                        stdout,
-                        &format!(
-                            "Failed to build configuration.\n{}\n",
-                            render_config_builder_error(&handler, e)
-                        ),
-                    );
-                    return CliRunResult::InvalidOptionConfig;
-                }
-            };
+        let lint_config = match config_builder
+            .with_options(&config_options)
+            .build(&mut external_plugin_store)
+        {
+            Ok(config) => config,
+            Err(e) => {
+                print_and_flush_stdout(
+                    stdout,
+                    &format!(
+                        "Failed to build configuration.\n{}\n",
+                        render_config_builder_error(&handler, e)
+                    ),
+                );
+                return CliRunResult::InvalidOptionConfig;
+            }
+        };
 
         if self.options.list_rules && !misc_options.print_config {
             return crate::mode::run_rules(&lint_config, &output_formatter, stdout);
@@ -381,7 +405,10 @@ impl CliRunner {
         // TODO(refactor): pull this into a shared function, so that the language server can use
         // the same functionality.
         let use_cross_module = lint_config.plugins().has_import()
-            || nested_configs.values().any(|config| config.plugins().has_import());
+            || oxc_linter::chosen_rules_need_modules()
+            || nested_configs
+                .values()
+                .any(|config| config.plugins().has_import());
 
         let config_store = ConfigStore::new(lint_config, nested_configs, external_plugin_store);
         let type_check_only = self.options.type_check_only;
@@ -509,7 +536,11 @@ impl CliRunner {
         }
 
         let linter = Linter::new(LintOptions::default(), config_store, external_linter)
-            .with_fix(if messages_are_seen() { FixKind::All } else { fix_options.fix_kind() })
+            .with_fix(if messages_are_seen() {
+                FixKind::All
+            } else {
+                fix_options.fix_kind()
+            })
             .with_report_unused_directives(report_unused_directives);
 
         let number_of_files = files_to_lint.len();
@@ -518,7 +549,11 @@ impl CliRunner {
             if path.is_file() {
                 options = options.with_tsconfig(path);
             } else {
-                let path = if path.is_relative() { options.cwd().join(path) } else { path.clone() };
+                let path = if path.is_relative() {
+                    options.cwd().join(path)
+                } else {
+                    path.clone()
+                };
 
                 print_and_flush_stdout(
                     stdout,
@@ -532,8 +567,11 @@ impl CliRunner {
             }
         }
 
-        let number_of_rules =
-            if type_check_only { None } else { linter.number_of_rules(type_aware) };
+        let number_of_rules = if type_check_only {
+            None
+        } else {
+            linter.number_of_rules(type_aware)
+        };
 
         if number_of_files == 0 {
             return Self::handle_no_files_found(
@@ -611,8 +649,9 @@ impl CliRunner {
             let lint_thread = std::thread::Builder::new().spawn_scoped(scope, lint)?;
             let mut rendered = Vec::new();
             let diagnostic_result = diagnostic_service.run(&mut rendered);
-            let lint_result =
-                lint_thread.join().unwrap_or_else(|payload| std::panic::resume_unwind(payload));
+            let lint_result = lint_thread
+                .join()
+                .unwrap_or_else(|payload| std::panic::resume_unwind(payload));
             std::io::Result::Ok((lint_result, diagnostic_result, rendered))
         });
 
@@ -692,18 +731,31 @@ fn left_out_js_rules(store: &ExternalPluginStore) -> Option<String> {
         .take(NAMED)
         .map(|rule| {
             rule.chars()
-                .map(
-                    |c| if c.is_control() { c.escape_default().to_string() } else { c.to_string() },
-                )
+                .map(|c| {
+                    if c.is_control() {
+                        c.escape_default().to_string()
+                    } else {
+                        c.to_string()
+                    }
+                })
                 .collect::<String>()
         })
         .collect::<Vec<_>>()
         .join(", ");
     let more = rules.len().saturating_sub(NAMED);
-    let more = if more == 0 { String::new() } else { format!(" and {more} more") };
-    let count =
-        if rules.len() == 1 { "1 rule".to_string() } else { format!("{} rules", rules.len()) };
-    Some(format!("oxlint left out {count} of `jsPlugins`, which rasp cannot run: {named}{more}"))
+    let more = if more == 0 {
+        String::new()
+    } else {
+        format!(" and {more} more")
+    };
+    let count = if rules.len() == 1 {
+        "1 rule".to_string()
+    } else {
+        format!("{} rules", rules.len())
+    };
+    Some(format!(
+        "oxlint left out {count} of `jsPlugins`, which rasp cannot run: {named}{more}"
+    ))
 }
 
 impl CliRunner {
@@ -815,7 +867,10 @@ impl CliRunner {
 }
 
 fn threads_refused(stdout: &mut dyn Write, purpose: &str, error: &std::io::Error) -> CliRunResult {
-    print_and_flush_stdout(stdout, &format!("cannot start the threads that {purpose}: {error}\n"));
+    print_and_flush_stdout(
+        stdout,
+        &format!("cannot start the threads that {purpose}: {error}\n"),
+    );
     CliRunResult::ThreadNotStarted
 }
 
@@ -828,7 +883,9 @@ pub fn print_and_flush_stderr(stderr: &mut dyn Write, message: &str) {
 }
 
 fn write_and_flush(out: &mut dyn Write, bytes: &[u8]) {
-    out.write_all(bytes).or_else(check_for_writer_error).unwrap();
+    out.write_all(bytes)
+        .or_else(check_for_writer_error)
+        .unwrap();
     out.flush().or_else(check_for_writer_error).unwrap();
 }
 
@@ -874,7 +931,12 @@ mod test {
         output
             .lines()
             .find_map(|line| {
-                let cells = line.split('|').skip(1).take(5).map(str::trim).collect::<Vec<_>>();
+                let cells = line
+                    .split('|')
+                    .skip(1)
+                    .take(5)
+                    .map(str::trim)
+                    .collect::<Vec<_>>();
                 (cells.len() == 5 && cells[0] == name && cells[1] == plugin).then_some(cells)
             })
             .unwrap_or_else(|| panic!("Missing rule row for {plugin}/{name}"))
@@ -897,7 +959,9 @@ mod test {
     #[test]
     fn cwd() {
         let args = &["debugger.js"];
-        Tester::new().with_cwd("fixtures/cli/linter".into()).test_and_snapshot(args);
+        Tester::new()
+            .with_cwd("fixtures/cli/linter".into())
+            .test_and_snapshot(args);
     }
 
     #[test]
@@ -908,7 +972,10 @@ mod test {
 
     #[test]
     fn multi_files() {
-        let args = &["fixtures/cli/linter/debugger.js", "fixtures/cli/linter/nan.js"];
+        let args = &[
+            "fixtures/cli/linter/debugger.js",
+            "fixtures/cli/linter/nan.js",
+        ];
         Tester::new().test_and_snapshot(args);
     }
 
@@ -926,8 +993,13 @@ mod test {
 
     #[test]
     fn ignore_pattern() {
-        let args =
-            &["--ignore-pattern", "**/*.js", "--ignore-pattern", "**/*.vue", "fixtures/cli/linter"];
+        let args = &[
+            "--ignore-pattern",
+            "**/*.js",
+            "--ignore-pattern",
+            "**/*.vue",
+            "fixtures/cli/linter",
+        ];
         Tester::new().test_and_snapshot(args);
     }
 
@@ -936,8 +1008,11 @@ mod test {
     /// See https://github.com/oxc-project/oxc/issues/1124
     #[test]
     fn ignore_file_overrides_explicit_args() {
-        let args =
-            &["--ignore-path", "fixtures/cli/linter/.customignore", "fixtures/cli/linter/nan.js"];
+        let args = &[
+            "--ignore-path",
+            "fixtures/cli/linter/.customignore",
+            "fixtures/cli/linter/nan.js",
+        ];
         Tester::new().test_and_snapshot(args);
     }
 
@@ -980,31 +1055,54 @@ mod test {
 
         // Running from inside the ignored tree finds nothing.
         let (_, result) = run(&[]);
-        assert!(matches!(result, CliRunResult::LintNoFilesFound), "{result:?}");
+        assert!(
+            matches!(result, CliRunResult::LintNoFilesFound),
+            "{result:?}"
+        );
 
         // Explicitly passed gitignored directories are skipped too.
-        let (_, result) = Tester::new().with_cwd(repo_path).test_output(&["sub/generated/pkg"]);
-        assert!(matches!(result, CliRunResult::LintNoFilesFound), "{result:?}");
+        let (_, result) = Tester::new()
+            .with_cwd(repo_path)
+            .test_output(&["sub/generated/pkg"]);
+        assert!(
+            matches!(result, CliRunResult::LintNoFilesFound),
+            "{result:?}"
+        );
 
         // But an explicitly named file is linted even when gitignored;
         // `.gitignore` only scopes discovery.
         let (stdout, result) = run(&["-D", "no-debugger", "index.ts"]);
-        assert!(matches!(result, CliRunResult::LintFoundErrors), "{result:?}\n{stdout}");
+        assert!(
+            matches!(result, CliRunResult::LintFoundErrors),
+            "{result:?}\n{stdout}"
+        );
         assert!(stdout.contains("on 1 file"), "{stdout}");
 
         // `--no-ignore=cli` (the historical bare behavior) keeps git's sources active for the walk.
         let (_, result) = run(&["--no-ignore=cli"]);
-        assert!(matches!(result, CliRunResult::LintNoFilesFound), "{result:?}");
+        assert!(
+            matches!(result, CliRunResult::LintNoFilesFound),
+            "{result:?}"
+        );
 
         // `--no-ignore=vcs` disables the gitignore layer for the walk as well;
         // bare `--no-ignore` now disables every ignore source.
         // https://github.com/oxc-project/oxc/issues/25259
         let (stdout, result) = run(&["-D", "no-debugger", "--no-ignore=vcs"]);
-        assert!(matches!(result, CliRunResult::LintFoundErrors), "{result:?}\n{stdout}");
+        assert!(
+            matches!(result, CliRunResult::LintFoundErrors),
+            "{result:?}\n{stdout}"
+        );
         let (stdout, result) = run(&["-D", "no-debugger", "--no-ignore"]);
-        assert!(matches!(result, CliRunResult::LintFoundErrors), "{result:?}\n{stdout}");
+        assert!(
+            matches!(result, CliRunResult::LintFoundErrors),
+            "{result:?}\n{stdout}"
+        );
         let (stdout, result) = run(&["-D", "no-debugger", "--no-ignore=all"]);
-        assert!(matches!(result, CliRunResult::LintFoundErrors), "{result:?}\n{stdout}");
+        assert!(
+            matches!(result, CliRunResult::LintFoundErrors),
+            "{result:?}\n{stdout}"
+        );
     }
 
     #[test]
@@ -1013,18 +1111,32 @@ mod test {
 
         let temp_dir = tempfile::tempdir().unwrap();
         let root = temp_dir.path();
-        fs::write(root.join(".oxlintrc.json"), r#"{ "ignorePatterns": ["ignored"] }"#).unwrap();
+        fs::write(
+            root.join(".oxlintrc.json"),
+            r#"{ "ignorePatterns": ["ignored"] }"#,
+        )
+        .unwrap();
         fs::create_dir(root.join("ignored")).unwrap();
         fs::write(root.join("ignored").join("index.js"), "debugger;\n").unwrap();
 
         let run = |args: &[&str]| Tester::new().with_cwd(root.to_path_buf()).test_output(args);
 
         let (_, result) = run(&["-D", "no-debugger", "ignored/index.js"]);
-        assert!(!matches!(result, CliRunResult::LintFoundErrors), "{result:?}");
+        assert!(
+            !matches!(result, CliRunResult::LintFoundErrors),
+            "{result:?}"
+        );
 
-        let (stdout, result) =
-            run(&["-D", "no-debugger", "--no-ignore=config", "ignored/index.js"]);
-        assert!(matches!(result, CliRunResult::LintFoundErrors), "{result:?}\n{stdout}");
+        let (stdout, result) = run(&[
+            "-D",
+            "no-debugger",
+            "--no-ignore=config",
+            "ignored/index.js",
+        ]);
+        assert!(
+            matches!(result, CliRunResult::LintFoundErrors),
+            "{result:?}\n{stdout}"
+        );
     }
 
     #[cfg(unix)]
@@ -1045,8 +1157,13 @@ mod test {
         symlink("target", repo_path.join("link")).unwrap();
 
         let (stdout, result) =
-            Tester::new().with_cwd(repo_path).test_output(&["-D", "no-debugger", "link"]);
-        assert!(matches!(result, CliRunResult::LintFoundErrors), "{result:?}\n{stdout}");
+            Tester::new()
+                .with_cwd(repo_path)
+                .test_output(&["-D", "no-debugger", "link"]);
+        assert!(
+            matches!(result, CliRunResult::LintFoundErrors),
+            "{result:?}\n{stdout}"
+        );
         assert!(stdout.contains("on 1 file"), "{stdout}");
     }
 
@@ -1059,7 +1176,12 @@ mod test {
     #[test]
     // https://github.com/oxc-project/oxc/issues/7406
     fn ignore_flow_import_plugin_directory() {
-        let args = &["--import-plugin", "-A all", "-D no-cycle", "fixtures/cli/flow/"];
+        let args = &[
+            "--import-plugin",
+            "-A all",
+            "-D no-cycle",
+            "fixtures/cli/flow/",
+        ];
         Tester::new().test_and_snapshot(args);
     }
 
@@ -1149,7 +1271,13 @@ mod test {
 
     #[test]
     fn filter_allow_one() {
-        let args = &["-W", "correctness", "-A", "no-debugger", "fixtures/cli/linter/debugger.js"];
+        let args = &[
+            "-W",
+            "correctness",
+            "-A",
+            "no-debugger",
+            "fixtures/cli/linter/debugger.js",
+        ];
         Tester::new().test_and_snapshot(args);
     }
 
@@ -1161,21 +1289,30 @@ mod test {
 
     #[test]
     fn eslintrc_error() {
-        let args = &["-c", "fixtures/cli/linter/eslintrc.json", "fixtures/cli/linter/debugger.js"];
+        let args = &[
+            "-c",
+            "fixtures/cli/linter/eslintrc.json",
+            "fixtures/cli/linter/debugger.js",
+        ];
         Tester::new().test_and_snapshot(args);
     }
 
     #[test]
     fn eslintrc_off() {
-        let args =
-            &["-c", "fixtures/cli/eslintrc_off/eslintrc.json", "fixtures/cli/eslintrc_off/test.js"];
+        let args = &[
+            "-c",
+            "fixtures/cli/eslintrc_off/eslintrc.json",
+            "fixtures/cli/eslintrc_off/test.js",
+        ];
         Tester::new().test_and_snapshot(args);
     }
 
     #[test]
     fn oxlint_config_auto_detection() {
         let args = &["debugger.js"];
-        Tester::new().with_cwd("fixtures/cli/auto_config_detection".into()).test_and_snapshot(args);
+        Tester::new()
+            .with_cwd("fixtures/cli/auto_config_detection".into())
+            .test_and_snapshot(args);
     }
 
     #[test]
@@ -1429,7 +1566,11 @@ mod test {
     fn test_fix_no_new_wrappers() {
         let tester = Tester::new().with_cwd("fixtures/cli/fix_argument".into());
         for (file, before, after) in [
-            ("fix.js", "var x = new String('Hello world');\n", "var x = 'Hello world';\n"),
+            (
+                "fix.js",
+                "var x = new String('Hello world');\n",
+                "var x = 'Hello world';\n",
+            ),
             (
                 "fix.vue",
                 "<script>var x = new String('Hello world');</script>\n<script>var y = new String('Hello world');</script>\n",
@@ -1519,7 +1660,9 @@ mod test {
     #[test]
     fn test_print_config_ban_all_rules() {
         let args = &["-A", "all", "--print-config"];
-        Tester::new().with_cwd("fixtures".into()).test_and_snapshot(args);
+        Tester::new()
+            .with_cwd("fixtures".into())
+            .test_and_snapshot(args);
     }
 
     #[test]
@@ -1552,8 +1695,11 @@ mod test {
             serde_json::to_string(&serde_json::json!({ "options": options })).unwrap(),
         )
         .unwrap();
-        fs::write(temp_dir.path().join(DEFAULT_OXLINTRC_NAME), r#"{ "extends": ["./base.json"] }"#)
-            .unwrap();
+        fs::write(
+            temp_dir.path().join(DEFAULT_OXLINTRC_NAME),
+            r#"{ "extends": ["./base.json"] }"#,
+        )
+        .unwrap();
         let tester = Tester::new().with_cwd(temp_dir.path().to_path_buf());
         let cases: &[(&[&str], serde_json::Value)] = &[
             (&[], serde_json::json!({})),
@@ -1596,10 +1742,16 @@ mod test {
             let mut args = vec!["--print-config"];
             args.extend_from_slice(flags);
             let (output, result) = tester.test_output(&args);
-            assert!(matches!(result, CliRunResult::PrintConfigResult), "{args:?}: {output}");
+            assert!(
+                matches!(result, CliRunResult::PrintConfigResult),
+                "{args:?}: {output}"
+            );
             let printed: serde_json::Value = serde_json::from_str(&output).unwrap();
             let mut expected = options.clone();
-            expected.as_object_mut().unwrap().extend(overrides.as_object().unwrap().clone());
+            expected
+                .as_object_mut()
+                .unwrap()
+                .extend(overrides.as_object().unwrap().clone());
             assert_eq!(printed["options"], expected, "{args:?}");
         }
     }
@@ -1617,13 +1769,20 @@ mod test {
             serde_json::to_string(&serde_json::json!({ "settings": settings })).unwrap(),
         )
         .unwrap();
-        let (output, result) =
-            Tester::new().with_cwd(temp_dir.path().to_path_buf()).test_output(&["--print-config"]);
+        let (output, result) = Tester::new()
+            .with_cwd(temp_dir.path().to_path_buf())
+            .test_output(&["--print-config"]);
         assert!(matches!(result, CliRunResult::PrintConfigResult));
         let printed: serde_json::Value = serde_json::from_str(&output).unwrap();
         assert_eq!(printed["settings"]["custom"], settings["custom"]);
-        assert_eq!(printed["settings"]["react"]["custom"], settings["react"]["custom"]);
-        assert_eq!(printed["settings"]["react"]["formComponents"], serde_json::json!([]));
+        assert_eq!(
+            printed["settings"]["react"]["custom"],
+            settings["react"]["custom"]
+        );
+        assert_eq!(
+            printed["settings"]["react"]["formComponents"],
+            serde_json::json!([])
+        );
         assert_eq!(printed["settings"]["jest"]["version"], 20);
     }
 
@@ -1677,13 +1836,22 @@ mod test {
             r#"{ "options": { "typeCheck": true, "typeAware": false } }"#,
         )
         .unwrap();
-        fs::write(temp_dir.path().join(DEFAULT_OXLINTRC_NAME), r#"{ "extends": ["./base.json"] }"#)
-            .unwrap();
+        fs::write(
+            temp_dir.path().join(DEFAULT_OXLINTRC_NAME),
+            r#"{ "extends": ["./base.json"] }"#,
+        )
+        .unwrap();
         let tester = Tester::new().with_cwd(temp_dir.path().to_path_buf());
         let (lint_output, lint_result) = tester.test_output(&["test.ts"]);
         let (print_output, print_result) = tester.test_output(&["--print-config"]);
-        assert!(matches!(lint_result, CliRunResult::InvalidOptionTypeCheckWithoutTypeAware));
-        assert!(matches!(print_result, CliRunResult::InvalidOptionTypeCheckWithoutTypeAware));
+        assert!(matches!(
+            lint_result,
+            CliRunResult::InvalidOptionTypeCheckWithoutTypeAware
+        ));
+        assert!(matches!(
+            print_result,
+            CliRunResult::InvalidOptionTypeCheckWithoutTypeAware
+        ));
         assert_eq!(print_output, lint_output);
 
         let (output, result) = tester.test_output(&["--print-config", "--type-aware"]);
@@ -1756,7 +1924,10 @@ mod test {
     fn assert_init_config_already_exists(tester: &Tester) {
         let (stdout, stderr, result) = tester.test_output_with_stderr(&["--init"]);
         assert_eq!(stdout, "");
-        assert_eq!(stderr, "Oxlint config file already exists.\nRemove it and re-run.\n");
+        assert_eq!(
+            stderr,
+            "Oxlint config file already exists.\nRemove it and re-run.\n"
+        );
         assert!(matches!(result, CliRunResult::ConfigFileInitFailed));
         assert_eq!(result.report(), std::process::ExitCode::FAILURE);
     }
@@ -1767,8 +1938,14 @@ mod test {
             (".oxlintrc.json", r#"{"rules":{"eqeqeq":"error"}}"#),
             (".oxlintrc.json", "invalid JSON"),
             (".oxlintrc.jsonc", "// custom config\n{}"),
-            ("oxlint.config.ts", "export default { rules: { eqeqeq: 'error' } };"),
-            ("oxlint.config.mts", "export default { rules: { eqeqeq: 'error' } };"),
+            (
+                "oxlint.config.ts",
+                "export default { rules: { eqeqeq: 'error' } };",
+            ),
+            (
+                "oxlint.config.mts",
+                "export default { rules: { eqeqeq: 'error' } };",
+            ),
         ] {
             let temp_dir = tempfile::tempdir().unwrap();
             let config_path = temp_dir.path().join(name);
@@ -1797,14 +1974,25 @@ mod test {
         assert_init_config_already_exists(&Tester::new().with_cwd(temp_dir.path().to_path_buf()));
 
         for (name, content) in configs {
-            assert_eq!(fs::read_to_string(temp_dir.path().join(name)).unwrap(), content);
+            assert_eq!(
+                fs::read_to_string(temp_dir.path().join(name)).unwrap(),
+                content
+            );
         }
-        assert_eq!(fs::read_dir(temp_dir.path()).unwrap().count(), configs.len());
+        assert_eq!(
+            fs::read_dir(temp_dir.path()).unwrap().count(),
+            configs.len()
+        );
     }
 
     #[test]
     fn test_init_config_existing_directory() {
-        for name in [".oxlintrc.json", ".oxlintrc.jsonc", "oxlint.config.ts", "oxlint.config.mts"] {
+        for name in [
+            ".oxlintrc.json",
+            ".oxlintrc.jsonc",
+            "oxlint.config.ts",
+            "oxlint.config.mts",
+        ] {
             let temp_dir = tempfile::tempdir().unwrap();
             let config_path = temp_dir.path().join(name);
             fs::create_dir(&config_path).unwrap();
@@ -1822,7 +2010,12 @@ mod test {
     #[cfg(unix)]
     #[test]
     fn test_init_config_existing_symlink() {
-        for name in [".oxlintrc.json", ".oxlintrc.jsonc", "oxlint.config.ts", "oxlint.config.mts"] {
+        for name in [
+            ".oxlintrc.json",
+            ".oxlintrc.jsonc",
+            "oxlint.config.ts",
+            "oxlint.config.mts",
+        ] {
             for dangling in [false, true] {
                 let temp_dir = tempfile::tempdir().unwrap();
                 let config_path = temp_dir.path().join(name);
@@ -1860,8 +2053,9 @@ mod test {
         let child_dir = temp_dir.path().join("child");
         fs::create_dir(&child_dir).unwrap();
 
-        let (output, stderr, result) =
-            Tester::new().with_cwd(child_dir.clone()).test_output_with_stderr(&["--init"]);
+        let (output, stderr, result) = Tester::new()
+            .with_cwd(child_dir.clone())
+            .test_output_with_stderr(&["--init"]);
 
         assert_eq!(output, "Configuration file created\n");
         assert_eq!(stderr, "");
@@ -1875,8 +2069,9 @@ mod test {
         let temp_dir = tempfile::tempdir().unwrap();
         let cwd = temp_dir.path().join("missing");
 
-        let (stdout, stderr, result) =
-            Tester::new().with_cwd(cwd.clone()).test_output_with_stderr(&["--init"]);
+        let (stdout, stderr, result) = Tester::new()
+            .with_cwd(cwd.clone())
+            .test_output_with_stderr(&["--init"]);
 
         assert_eq!(stdout, "");
         assert_eq!(stderr, "Failed to create configuration file\n");
@@ -1897,25 +2092,38 @@ mod test {
     #[test]
     fn test_rule_count_includes_override_only_rules() {
         let args = &["demo.ts"];
-        Tester::new().with_cwd("fixtures/issue_19891".into()).test_and_snapshot(args);
+        Tester::new()
+            .with_cwd("fixtures/issue_19891".into())
+            .test_and_snapshot(args);
     }
 
     #[test]
     fn test_overrides_directories() {
-        let args =
-            &["-c", "fixtures/cli/overrides/directories-config.json", "fixtures/cli/overrides"];
+        let args = &[
+            "-c",
+            "fixtures/cli/overrides/directories-config.json",
+            "fixtures/cli/overrides",
+        ];
         Tester::new().test_and_snapshot(args);
     }
 
     #[test]
     fn test_overrides_envs_and_global() {
         let args = &["-c", ".oxlintrc.json", "."];
-        Tester::new().with_cwd("fixtures/cli/overrides_env_globals".into()).test_and_snapshot(args);
+        Tester::new()
+            .with_cwd("fixtures/cli/overrides_env_globals".into())
+            .test_and_snapshot(args);
     }
 
     #[test]
     fn test_ignore_patterns() {
-        let args = &["-c", "./test/eslintrc.json", "--ignore-pattern", "*.ts", "."];
+        let args = &[
+            "-c",
+            "./test/eslintrc.json",
+            "--ignore-pattern",
+            "*.ts",
+            ".",
+        ];
 
         Tester::new()
             .with_cwd("fixtures/cli/config_ignore_patterns/with_oxlintrc".into())
@@ -1987,9 +2195,15 @@ mod test {
     // handled correctly when it has a different name.
     // e.g. `vitest/no-restricted-vi-methods` vs `jest/no-restricted-jest-methods`
     fn test_disable_vitest_rules() {
-        let args =
-            &["-c", ".oxlintrc-vitest.json", "--report-unused-disable-directives", "test.js"];
-        Tester::new().with_cwd("fixtures/cli/disable_vitest_rules".into()).test_and_snapshot(args);
+        let args = &[
+            "-c",
+            ".oxlintrc-vitest.json",
+            "--report-unused-disable-directives",
+            "test.js",
+        ];
+        Tester::new()
+            .with_cwd("fixtures/cli/disable_vitest_rules".into())
+            .test_and_snapshot(args);
     }
 
     #[test]
@@ -2026,8 +2240,11 @@ mod test {
         // Verify that the CLI flag takes precedence over the config file value.
         // Config has `reportUnusedDisableDirectives: "warn"`, but CLI passes `off`,
         // so no unused-directive diagnostics should be reported.
-        let args =
-            &["-c", ".oxlintrc-with-rudd.json", "--report-unused-disable-directives-severity=off"];
+        let args = &[
+            "-c",
+            ".oxlintrc-with-rudd.json",
+            "--report-unused-disable-directives-severity=off",
+        ];
 
         Tester::new()
             .with_cwd("fixtures/cli/report_unused_directives".into())
@@ -2053,10 +2270,14 @@ mod test {
     #[test]
     fn test_nested_config() {
         let args = &[];
-        Tester::new().with_cwd("fixtures/cli/nested_config".into()).test_and_snapshot(args);
+        Tester::new()
+            .with_cwd("fixtures/cli/nested_config".into())
+            .test_and_snapshot(args);
 
         let args = &["--disable-nested-config"];
-        Tester::new().with_cwd("fixtures/cli/extends_config".into()).test_and_snapshot(args);
+        Tester::new()
+            .with_cwd("fixtures/cli/extends_config".into())
+            .test_and_snapshot(args);
     }
 
     #[test]
@@ -2064,7 +2285,9 @@ mod test {
         // This tests the specific scenario from issue #10156
         // where a file is located in a subdirectory of a directory with a config file
         let args = &["package3-deep-config"];
-        Tester::new().with_cwd("fixtures/cli/nested_config".into()).test_and_snapshot(args);
+        Tester::new()
+            .with_cwd("fixtures/cli/nested_config".into())
+            .test_and_snapshot(args);
     }
 
     #[test]
@@ -2080,7 +2303,9 @@ mod test {
         // `--config` takes absolute precedence over nested configs, and will be used for
         // linting all files rather than the nested configuration files.
         let args = &["--config", "oxlint-no-console.json"];
-        Tester::new().with_cwd("fixtures/cli/nested_config".into()).test_and_snapshot(args);
+        Tester::new()
+            .with_cwd("fixtures/cli/nested_config".into())
+            .test_and_snapshot(args);
     }
 
     #[test]
@@ -2088,7 +2313,9 @@ mod test {
         // CLI arguments take precedence over nested configs, but apply over top of the nested
         // config files, rather than replacing them.
         let args = &["-A", "no-console"];
-        Tester::new().with_cwd("fixtures/cli/nested_config".into()).test_and_snapshot(args);
+        Tester::new()
+            .with_cwd("fixtures/cli/nested_config".into())
+            .test_and_snapshot(args);
     }
 
     #[test]
@@ -2096,38 +2323,54 @@ mod test {
         // Combining `--config` and CLI filters should make the passed config file be
         // used for all files, but still override any rules specified in the config file.
         let args = &["-A", "no-console", "--config", "oxlint-no-console.json"];
-        Tester::new().with_cwd("fixtures/cli/nested_config".into()).test_and_snapshot(args);
+        Tester::new()
+            .with_cwd("fixtures/cli/nested_config".into())
+            .test_and_snapshot(args);
     }
 
     #[test]
     fn test_extends_explicit_config() {
         // Check that referencing a config file that extends other config files works as expected
         let args = &["--config", "extends_rules_config.json", "console.js"];
-        Tester::new().with_cwd("fixtures/cli/extends_config".into()).test_and_snapshot(args);
+        Tester::new()
+            .with_cwd("fixtures/cli/extends_config".into())
+            .test_and_snapshot(args);
     }
 
     #[test]
     fn test_extends_extends_config() {
         // Check that using a config that extends a config which extends a config works
-        let args = &["--config", "relative_paths/extends_extends_config.json", "console.js"];
-        Tester::new().with_cwd("fixtures/cli/extends_config".into()).test_and_snapshot(args);
+        let args = &[
+            "--config",
+            "relative_paths/extends_extends_config.json",
+            "console.js",
+        ];
+        Tester::new()
+            .with_cwd("fixtures/cli/extends_config".into())
+            .test_and_snapshot(args);
     }
 
     #[test]
     fn test_extends_overrides() {
         // Check that using a config with overrides works as expected
         let args = &["overrides"];
-        Tester::new().with_cwd("fixtures/cli/extends_config".into()).test_and_snapshot(args);
+        Tester::new()
+            .with_cwd("fixtures/cli/extends_config".into())
+            .test_and_snapshot(args);
 
         // Check that using a config which extends a config with overrides works as expected
         let args = &["overrides_same_directory"];
-        Tester::new().with_cwd("fixtures/cli/extends_config".into()).test_and_snapshot(args);
+        Tester::new()
+            .with_cwd("fixtures/cli/extends_config".into())
+            .test_and_snapshot(args);
     }
 
     #[test]
     fn test_nested_config_multi_file_analysis_imports() {
         let args = &["issue_10054"];
-        Tester::new().with_cwd("fixtures/cli".into()).test_and_snapshot(args);
+        Tester::new()
+            .with_cwd("fixtures/cli".into())
+            .test_and_snapshot(args);
     }
 
     #[test]
@@ -2150,7 +2393,9 @@ mod test {
     fn test_import_plugin_being_enabled_correctly() {
         // https://github.com/oxc-project/oxc/pull/10597
         let args = &["--import-plugin", "-D", "import/no-cycle"];
-        Tester::new().with_cwd("fixtures/cli/import-cycle".into()).test_and_snapshot(args);
+        Tester::new()
+            .with_cwd("fixtures/cli/import-cycle".into())
+            .test_and_snapshot(args);
     }
 
     #[test]
@@ -2180,37 +2425,54 @@ mod test {
 
     #[test]
     fn test_import_plugin_detects_cycles_with_auto_discovered_tsconfig_paths() {
-        let args = &["--import-plugin", "-D", "import/no-cycle", "deep/src/dep-a.ts"];
-        Tester::new().with_cwd("fixtures/lsp/ts_path_alias".into()).test_and_snapshot(args);
+        let args = &[
+            "--import-plugin",
+            "-D",
+            "import/no-cycle",
+            "deep/src/dep-a.ts",
+        ];
+        Tester::new()
+            .with_cwd("fixtures/lsp/ts_path_alias".into())
+            .test_and_snapshot(args);
     }
 
     #[test]
     fn test_rule_config_being_enabled_correctly() {
         let args = &["-c", ".oxlintrc.json"];
-        Tester::new().with_cwd("fixtures/cli/issue_11054".into()).test_and_snapshot(args);
+        Tester::new()
+            .with_cwd("fixtures/cli/issue_11054".into())
+            .test_and_snapshot(args);
     }
 
     #[test]
     fn test_plugins_in_overrides_enabled_correctly() {
         let args = &["-c", ".oxlintrc.json"];
-        Tester::new().with_cwd("fixtures/cli/overrides_with_plugin".into()).test_and_snapshot(args);
+        Tester::new()
+            .with_cwd("fixtures/cli/overrides_with_plugin".into())
+            .test_and_snapshot(args);
     }
 
     #[test]
     fn test_plugins_inside_overrides_categories_enabled_correctly() {
         let args = &["-c", ".oxlintrc.json"];
-        Tester::new().with_cwd("fixtures/cli/issue_10394".into()).test_and_snapshot(args);
+        Tester::new()
+            .with_cwd("fixtures/cli/issue_10394".into())
+            .test_and_snapshot(args);
     }
 
     #[test]
     fn test_jsx_a11y_label_has_associated_control() {
         let args = &["-c", ".oxlintrc.json"];
-        Tester::new().with_cwd("fixtures/cli/issue_11644".into()).test_and_snapshot(args);
+        Tester::new()
+            .with_cwd("fixtures/cli/issue_11644".into())
+            .test_and_snapshot(args);
     }
 
     #[test]
     fn test_dot_folder() {
-        Tester::new().with_cwd("fixtures/cli/dot_folder".into()).test_and_snapshot(&[]);
+        Tester::new()
+            .with_cwd("fixtures/cli/dot_folder".into())
+            .test_and_snapshot(&[]);
     }
 
     #[test]
@@ -2224,18 +2486,43 @@ mod test {
         assert!(!rules.is_empty(), "The rules list should not be empty");
 
         // Ensure that the number of rules matches the RULES constant, all rules should be listed.
-        assert_eq!(rules.len(), RULES.len(), "The number of rules should match the RULES constant");
+        assert_eq!(
+            rules.len(),
+            RULES.len(),
+            "The number of rules should match the RULES constant"
+        );
 
         // Validate the structure of JSON objects.
         for rule in &rules {
             let rule_obj = rule.as_object().unwrap();
-            assert!(rule_obj.contains_key("scope"), "Rule should contain 'scope' field");
-            assert!(rule_obj.contains_key("value"), "Rule should contain 'value' field");
-            assert!(rule_obj.contains_key("category"), "Rule should contain 'category' field");
-            assert!(rule_obj.contains_key("type_aware"), "Rule should contain 'type_aware' field");
-            assert!(rule_obj.contains_key("fix"), "Rule should contain 'fix' field");
-            assert!(rule_obj.contains_key("default"), "Rule should contain 'default' field");
-            assert!(rule_obj.contains_key("docs_url"), "Rule should contain 'docs_url' field");
+            assert!(
+                rule_obj.contains_key("scope"),
+                "Rule should contain 'scope' field"
+            );
+            assert!(
+                rule_obj.contains_key("value"),
+                "Rule should contain 'value' field"
+            );
+            assert!(
+                rule_obj.contains_key("category"),
+                "Rule should contain 'category' field"
+            );
+            assert!(
+                rule_obj.contains_key("type_aware"),
+                "Rule should contain 'type_aware' field"
+            );
+            assert!(
+                rule_obj.contains_key("fix"),
+                "Rule should contain 'fix' field"
+            );
+            assert!(
+                rule_obj.contains_key("default"),
+                "Rule should contain 'default' field"
+            );
+            assert!(
+                rule_obj.contains_key("docs_url"),
+                "Rule should contain 'docs_url' field"
+            );
             assert!(
                 rule_obj.contains_key("recommended"),
                 "Rule should contain 'recommended' field"
@@ -2247,10 +2534,16 @@ mod test {
             .iter()
             .map(|rule| {
                 let obj = rule.as_object().unwrap();
-                (obj["scope"].as_str().unwrap(), obj["value"].as_str().unwrap())
+                (
+                    obj["scope"].as_str().unwrap(),
+                    obj["value"].as_str().unwrap(),
+                )
             })
             .collect();
-        assert!(rule_names.is_sorted(), "The rules list should be sorted by scope and value");
+        assert!(
+            rule_names.is_sorted(),
+            "The rules list should be sorted by scope and value"
+        );
 
         for (scope, value, expected) in [
             ("eslint", "no-implied-eval", false),
@@ -2264,13 +2557,18 @@ mod test {
                 .iter()
                 .find(|rule| rule["scope"] == scope && rule["value"] == value)
                 .unwrap_or_else(|| panic!("Missing rule {scope}/{value}"));
-            assert_eq!(rule["default"], expected, "Incorrect default for {scope}/{value}");
+            assert_eq!(
+                rule["default"], expected,
+                "Incorrect default for {scope}/{value}"
+            );
         }
     }
 
     #[test]
     fn test_rules_markdown_output_uses_qualified_rule_names() {
-        let (stdout, _) = Tester::new().with_cwd("fixtures".into()).test_output(&["--rules"]);
+        let (stdout, _) = Tester::new()
+            .with_cwd("fixtures".into())
+            .test_output(&["--rules"]);
 
         for (plugin, name, expected) in [
             ("eslint", "no-implied-eval", ""),
@@ -2282,7 +2580,10 @@ mod test {
         ] {
             let row = markdown_rule_row(&stdout, plugin, name);
             assert_eq!(row[2], expected, "Incorrect default for {plugin}/{name}");
-            assert_eq!(row[3], expected, "Incorrect enabled state for {plugin}/{name}");
+            assert_eq!(
+                row[3], expected,
+                "Incorrect enabled state for {plugin}/{name}"
+            );
         }
     }
 
@@ -2302,14 +2603,18 @@ mod test {
     #[cfg(not(target_endian = "big"))]
     fn test_tsgolint() {
         let args = &["--type-aware"];
-        Tester::new().with_cwd("fixtures/cli/tsgolint".into()).test_and_snapshot(args);
+        Tester::new()
+            .with_cwd("fixtures/cli/tsgolint".into())
+            .test_and_snapshot(args);
     }
 
     #[test]
     #[cfg(not(target_endian = "big"))]
     fn test_tsgolint_silent() {
         let args = &["--type-aware", "--silent"];
-        Tester::new().with_cwd("fixtures/cli/tsgolint".into()).test_and_snapshot(args);
+        Tester::new()
+            .with_cwd("fixtures/cli/tsgolint".into())
+            .test_and_snapshot(args);
     }
 
     #[test]
@@ -2317,58 +2622,89 @@ mod test {
     fn test_tsgolint_config() {
         // TODO: test with other rules as well once diagnostics are more stable
         let args = &["--type-aware", "-c", "config-test.json"];
-        Tester::new().with_cwd("fixtures/cli/tsgolint".into()).test_and_snapshot(args);
+        Tester::new()
+            .with_cwd("fixtures/cli/tsgolint".into())
+            .test_and_snapshot(args);
     }
 
     #[test]
     #[cfg(not(target_endian = "big"))]
     fn test_tsgolint_config_via_config_file() {
         let args = &["-c", "config-type-aware.json"];
-        Tester::new().with_cwd("fixtures/cli/tsgolint".into()).test_and_snapshot(args);
+        Tester::new()
+            .with_cwd("fixtures/cli/tsgolint".into())
+            .test_and_snapshot(args);
     }
 
     #[test]
     #[cfg(not(target_endian = "big"))]
     fn test_tsgolint_config_type_aware_applies_to_overrides() {
-        let args = &["-c", "config-type-aware-with-overrides.json", "no-floating-promises.ts"];
-        Tester::new().with_cwd("fixtures/cli/tsgolint".into()).test_and_snapshot(args);
+        let args = &[
+            "-c",
+            "config-type-aware-with-overrides.json",
+            "no-floating-promises.ts",
+        ];
+        Tester::new()
+            .with_cwd("fixtures/cli/tsgolint".into())
+            .test_and_snapshot(args);
     }
 
     #[test]
     #[cfg(not(target_endian = "big"))]
     fn test_tsgolint_config_type_aware_false() {
-        let args = &["-c", "config-type-aware-false.json", "no-floating-promises.ts"];
-        Tester::new().with_cwd("fixtures/cli/tsgolint".into()).test_and_snapshot(args);
+        let args = &[
+            "-c",
+            "config-type-aware-false.json",
+            "no-floating-promises.ts",
+        ];
+        Tester::new()
+            .with_cwd("fixtures/cli/tsgolint".into())
+            .test_and_snapshot(args);
     }
 
     #[test]
     #[cfg(not(target_endian = "big"))]
     fn test_tsgolint_config_type_aware_false_overridden_by_cli_flag() {
-        let args =
-            &["--type-aware", "-c", "config-type-aware-false.json", "no-floating-promises.ts"];
-        Tester::new().with_cwd("fixtures/cli/tsgolint".into()).test_and_snapshot(args);
+        let args = &[
+            "--type-aware",
+            "-c",
+            "config-type-aware-false.json",
+            "no-floating-promises.ts",
+        ];
+        Tester::new()
+            .with_cwd("fixtures/cli/tsgolint".into())
+            .test_and_snapshot(args);
     }
 
     #[test]
     #[cfg(not(target_endian = "big"))]
     fn test_tsgolint_config_type_aware_false_disables_overrides() {
-        let args =
-            &["-c", "config-type-aware-false-with-overrides.json", "no-floating-promises.ts"];
-        Tester::new().with_cwd("fixtures/cli/tsgolint".into()).test_and_snapshot(args);
+        let args = &[
+            "-c",
+            "config-type-aware-false-with-overrides.json",
+            "no-floating-promises.ts",
+        ];
+        Tester::new()
+            .with_cwd("fixtures/cli/tsgolint".into())
+            .test_and_snapshot(args);
     }
 
     #[test]
     #[cfg(not(target_endian = "big"))]
     fn test_tsgolint_type_error() {
         let args = &["--type-aware", "--type-check"];
-        Tester::new().with_cwd("fixtures/cli/tsgolint_type_error".into()).test_and_snapshot(args);
+        Tester::new()
+            .with_cwd("fixtures/cli/tsgolint_type_error".into())
+            .test_and_snapshot(args);
     }
 
     #[test]
     #[cfg(not(target_endian = "big"))]
     fn test_tsgolint_type_check_only() {
         let args = &["--type-check-only"];
-        Tester::new().with_cwd("fixtures/cli/tsgolint_type_error".into()).test_and_snapshot(args);
+        Tester::new()
+            .with_cwd("fixtures/cli/tsgolint_type_error".into())
+            .test_and_snapshot(args);
     }
 
     #[test]
@@ -2404,21 +2740,27 @@ mod test {
     #[cfg(not(target_endian = "big"))]
     fn test_tsgolint_type_check_requires_type_aware() {
         let args = &["--type-check"];
-        Tester::new().with_cwd("fixtures/cli/tsgolint_type_error".into()).test_and_snapshot(args);
+        Tester::new()
+            .with_cwd("fixtures/cli/tsgolint_type_error".into())
+            .test_and_snapshot(args);
     }
 
     #[test]
     #[cfg(not(target_endian = "big"))]
     fn test_tsgolint_type_check_via_config_file() {
         let args = &["-c", "config-type-check.json"];
-        Tester::new().with_cwd("fixtures/cli/tsgolint_type_error".into()).test_and_snapshot(args);
+        Tester::new()
+            .with_cwd("fixtures/cli/tsgolint_type_error".into())
+            .test_and_snapshot(args);
     }
 
     #[test]
     #[cfg(not(target_endian = "big"))]
     fn test_tsgolint_type_check_with_zero_rules_enabled() {
         let args = &["-c", "config-type-check-zero-rules.json"];
-        Tester::new().with_cwd("fixtures/cli/tsgolint_type_error".into()).test_and_snapshot(args);
+        Tester::new()
+            .with_cwd("fixtures/cli/tsgolint_type_error".into())
+            .test_and_snapshot(args);
     }
 
     #[test]
@@ -2429,7 +2771,11 @@ mod test {
                 "inferred",
                 &[
                     &["--type-check-only", "inferred/index.ts"],
-                    &["--type-check-only", "inferred/global.ts", "inferred/uses-global.ts"],
+                    &[
+                        "--type-check-only",
+                        "inferred/global.ts",
+                        "inferred/uses-global.ts",
+                    ],
                     &["--type-check-only", "inferred/clean.ts"],
                     &["--type-check-only", "project/index.ts", "inferred/index.ts"],
                 ],
@@ -2446,8 +2792,16 @@ mod test {
             (
                 "multiple_projects",
                 &[
-                    &["--type-check-only", "projects/strict/index.ts", "project/index.ts"],
-                    &["--type-check-only", "project/index.ts", "project/nested/index.ts"],
+                    &[
+                        "--type-check-only",
+                        "projects/strict/index.ts",
+                        "project/index.ts",
+                    ],
+                    &[
+                        "--type-check-only",
+                        "project/index.ts",
+                        "project/nested/index.ts",
+                    ],
                 ],
             ),
             (
@@ -2462,12 +2816,20 @@ mod test {
                         "references/lib/index.ts",
                         "references/core/index.ts",
                     ],
-                    &["--type-check-only", "overlapping/index.ts", "overlapping/child/index.ts"],
+                    &[
+                        "--type-check-only",
+                        "overlapping/index.ts",
+                        "overlapping/child/index.ts",
+                    ],
                     // The pinned backend skips type errors in circular projects, so these snapshots show success.
                     // Upstream: https://github.com/microsoft/TypeScript/issues/65358
                     &["--type-check-only", "circular/a/index.ts"],
                     &["--type-check-only", "circular/b/index.ts"],
-                    &["--type-check-only", "circular/a/index.ts", "circular/b/index.ts"],
+                    &[
+                        "--type-check-only",
+                        "circular/a/index.ts",
+                        "circular/b/index.ts",
+                    ],
                 ],
             ),
         ];
@@ -2485,13 +2847,23 @@ mod test {
         let modes: &[&[&str]] = &[
             &["--type-aware", "--type-check"],
             &["--type-aware", "--type-check", "-A", "all"],
-            &["--type-aware", "--type-check", "-A", "all", "-D", "no-debugger"],
+            &[
+                "--type-aware",
+                "--type-check",
+                "-A",
+                "all",
+                "-D",
+                "no-debugger",
+            ],
         ];
-        let args: Vec<Vec<&str>> =
-            ["inferred/index.ts", "project/index.ts", "references/app/index.ts"]
-                .iter()
-                .flat_map(|path| modes.iter().map(move |mode| [*mode, &[*path]].concat()))
-                .collect();
+        let args: Vec<Vec<&str>> = [
+            "inferred/index.ts",
+            "project/index.ts",
+            "references/app/index.ts",
+        ]
+        .iter()
+        .flat_map(|path| modes.iter().map(move |mode| [*mode, &[*path]].concat()))
+        .collect();
         let args: Vec<&[&str]> = args.iter().map(Vec::as_slice).collect();
 
         Tester::new()
@@ -2544,14 +2916,18 @@ mod test {
     #[cfg(not(target_endian = "big"))]
     fn test_tsgolint_type_check_false_via_config_file() {
         let args = &["-c", "config-type-check-false.json"];
-        Tester::new().with_cwd("fixtures/cli/tsgolint_type_error".into()).test_and_snapshot(args);
+        Tester::new()
+            .with_cwd("fixtures/cli/tsgolint_type_error".into())
+            .test_and_snapshot(args);
     }
 
     #[test]
     #[cfg(not(target_endian = "big"))]
     fn test_tsgolint_type_check_false_overridden_by_cli_flag() {
         let args = &["--type-check", "-c", "config-type-check-false.json"];
-        Tester::new().with_cwd("fixtures/cli/tsgolint_type_error".into()).test_and_snapshot(args);
+        Tester::new()
+            .with_cwd("fixtures/cli/tsgolint_type_error".into())
+            .test_and_snapshot(args);
     }
 
     #[test]
@@ -2571,25 +2947,44 @@ mod test {
     #[test]
     fn test_max_warnings_via_config_file() {
         let args = &["-c", "config-max-warnings.json", "debugger.js"];
-        Tester::new().with_cwd("fixtures/cli/linter".into()).test_and_snapshot(args);
+        Tester::new()
+            .with_cwd("fixtures/cli/linter".into())
+            .test_and_snapshot(args);
     }
 
     #[test]
     fn test_max_warnings_overridden_by_cli_flag() {
-        let args = &["--max-warnings", "1", "-c", "config-max-warnings.json", "debugger.js"];
-        Tester::new().with_cwd("fixtures/cli/linter".into()).test_and_snapshot(args);
+        let args = &[
+            "--max-warnings",
+            "1",
+            "-c",
+            "config-max-warnings.json",
+            "debugger.js",
+        ];
+        Tester::new()
+            .with_cwd("fixtures/cli/linter".into())
+            .test_and_snapshot(args);
     }
 
     #[test]
     fn test_deny_warnings_via_config_file() {
         let args = &["-c", "config-deny-warnings.json", "debugger.js"];
-        Tester::new().with_cwd("fixtures/cli/linter".into()).test_and_snapshot(args);
+        Tester::new()
+            .with_cwd("fixtures/cli/linter".into())
+            .test_and_snapshot(args);
     }
 
     #[test]
     fn test_deny_warnings_overridden_by_cli_flag() {
-        let args = &["--deny-warnings", "-c", "config-deny-warnings-false.json", "debugger.js"];
-        Tester::new().with_cwd("fixtures/cli/linter".into()).test_and_snapshot(args);
+        let args = &[
+            "--deny-warnings",
+            "-c",
+            "config-deny-warnings-false.json",
+            "debugger.js",
+        ];
+        Tester::new()
+            .with_cwd("fixtures/cli/linter".into())
+            .test_and_snapshot(args);
     }
 
     #[test]
@@ -2597,14 +2992,20 @@ mod test {
     fn test_tsgolint_no_typescript_files() {
         // tsgolint shouldn't run when no files need type aware linting
         let args = &["--type-aware", "test.svelte"];
-        Tester::new().with_cwd("fixtures/cli/tsgolint".into()).test_and_snapshot(args);
+        Tester::new()
+            .with_cwd("fixtures/cli/tsgolint".into())
+            .test_and_snapshot(args);
     }
 
     #[cfg(not(target_endian = "big"))]
     #[test]
     fn test_tsgolint_unused_disable_directives() {
         // Test that unused disable directives are reported with type-aware rules
-        let args = &["--type-aware", "--report-unused-disable-directives", "unused.ts"];
+        let args = &[
+            "--type-aware",
+            "--report-unused-disable-directives",
+            "unused.ts",
+        ];
         Tester::new()
             .with_cwd("fixtures/cli/tsgolint_disable_directives".into())
             .test_and_snapshot(args);
@@ -2624,7 +3025,9 @@ mod test {
     #[cfg(all(not(target_os = "windows"), not(target_endian = "big")))]
     fn test_tsgolint_config_error() {
         let args = &["--type-aware"];
-        Tester::new().with_cwd("fixtures/cli/tsgolint_config_error".into()).test_and_snapshot(args);
+        Tester::new()
+            .with_cwd("fixtures/cli/tsgolint_config_error".into())
+            .test_and_snapshot(args);
     }
 
     #[test]
@@ -2633,7 +3036,9 @@ mod test {
         // The fixture has a fake `tsgolint` that exits with an error.
         // Only the error is printed; diagnostics from regular linting are not.
         let args = &["--type-aware"];
-        Tester::new().with_cwd("fixtures/cli/tsgolint_failure".into()).test_and_snapshot(args);
+        Tester::new()
+            .with_cwd("fixtures/cli/tsgolint_failure".into())
+            .test_and_snapshot(args);
     }
 
     #[test]
@@ -2651,7 +3056,9 @@ mod test {
         // Test that rule options are correctly passed to tsgolint
         // See: https://github.com/oxc-project/oxc/issues/16182
         let args = &["--type-aware"];
-        Tester::new().with_cwd("fixtures/cli/tsgolint_rule_options".into()).test_and_snapshot(args);
+        Tester::new()
+            .with_cwd("fixtures/cli/tsgolint_rule_options".into())
+            .test_and_snapshot(args);
     }
 
     #[test]
@@ -2690,7 +3097,9 @@ export { redundant };
 
     #[test]
     fn test_invalid_config_invalid_config_enum() {
-        Tester::new().with_cwd("fixtures/cli/invalid_config_enum".into()).test_and_snapshot(&[]);
+        Tester::new()
+            .with_cwd("fixtures/cli/invalid_config_enum".into())
+            .test_and_snapshot(&[]);
     }
 
     #[test]
@@ -2753,7 +3162,9 @@ export { redundant };
 
     #[test]
     fn test_invalid_config_nested() {
-        Tester::new().with_cwd("fixtures/cli/invalid_config_nested".into()).test_and_snapshot(&[]);
+        Tester::new()
+            .with_cwd("fixtures/cli/invalid_config_nested".into())
+            .test_and_snapshot(&[]);
     }
 
     #[test]
@@ -2765,7 +3176,9 @@ export { redundant };
 
     #[test]
     fn test_invalid_config_invalid_config_extends() {
-        Tester::new().with_cwd("fixtures/cli/extends_invalid_config".into()).test_and_snapshot(&[]);
+        Tester::new()
+            .with_cwd("fixtures/cli/extends_invalid_config".into())
+            .test_and_snapshot(&[]);
     }
 
     #[test]
@@ -2777,7 +3190,9 @@ export { redundant };
 
     #[test]
     fn test_valid_complex_config() {
-        Tester::new().with_cwd("fixtures/cli/valid_complex_config".into()).test_and_snapshot(&[]);
+        Tester::new()
+            .with_cwd("fixtures/cli/valid_complex_config".into())
+            .test_and_snapshot(&[]);
     }
 
     /// Test that rules with dummy `config = Value` declarations can accept
@@ -2808,7 +3223,9 @@ export { redundant };
     #[test]
     fn test_no_js_runtime() {
         let args = &[];
-        Tester::new().with_cwd("fixtures/cli/no_js_runtime".into()).test_and_snapshot(args);
+        Tester::new()
+            .with_cwd("fixtures/cli/no_js_runtime".into())
+            .test_and_snapshot(args);
     }
 }
 
@@ -2872,8 +3289,9 @@ mod suppression {
         // The fixture has a fake `tsgolint` that exits with an error.
         // The suppression file is not written, because the lint results are incomplete.
         let args = &["--suppress-all", "--type-aware"];
-        let (stdout, result) =
-            Tester::new().with_cwd("fixtures/cli/tsgolint_failure".into()).test_output(args);
+        let (stdout, result) = Tester::new()
+            .with_cwd("fixtures/cli/tsgolint_failure".into())
+            .test_output(args);
         // Remove the file before the assertions, so that a failed test does not leave it behind.
         let suppression_file = std::env::current_dir()
             .unwrap()
@@ -2884,7 +3302,10 @@ mod suppression {
             matches!(result, CliRunResult::TsGoLintError),
             "Expected TsGoLintError, got {result:?}.\nOutput: {stdout}"
         );
-        assert!(!file_exists, "The suppression file should not be written when tsgolint fails");
+        assert!(
+            !file_exists,
+            "The suppression file should not be written when tsgolint fails"
+        );
     }
 
     #[test]
@@ -3013,7 +3434,10 @@ mod suppression {
         );
 
         // The error comes from the type check error. Type check errors aren't filtered
-        assert!(stdout.contains("Found 3 warnings and 2 errors."), "Unexpected errors found");
+        assert!(
+            stdout.contains("Found 3 warnings and 2 errors."),
+            "Unexpected errors found"
+        );
     }
 
     #[test]

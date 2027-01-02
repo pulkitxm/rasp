@@ -32,6 +32,7 @@ use rustc_hash::FxHashMap;
 use crate::args::ConfigArguments;
 use crate::cache::{Cache, FileCache, FileCacheKey, ScriptCacheMode};
 use crate::careful::lint_fix;
+use crate::chosen::Chosen;
 use crate::findings::{self, Packed};
 use crate::linked::Unwritten;
 use crate::reach::Reach;
@@ -322,6 +323,15 @@ pub(crate) fn report_too_deep() -> bool {
     !files.is_empty()
 }
 
+fn with_rules<'a>(
+    chosen: Option<&Chosen>,
+    settings: &'a LinterSettings,
+) -> Cow<'a, LinterSettings> {
+    chosen.map_or(Cow::Borrowed(settings), |chosen| {
+        Cow::Owned(chosen.applied(settings))
+    })
+}
+
 /// Lint the source code at the given `Path`.
 #[expect(clippy::too_many_arguments)]
 pub(crate) fn lint_path(
@@ -337,7 +347,8 @@ pub(crate) fn lint_path(
     unwritten: &Unwritten,
     recalls: bool,
 ) -> Result<Diagnostics> {
-    let settings = &project.settings.linter;
+    let chosen = crate::chosen::of(path);
+    let settings = &with_rules(chosen.as_deref(), &project.settings.linter);
     let source_type = settings.extension.get_source_type(path);
     let script_mode = ScriptCacheMode::new(project.settings.preview, source_type, overrides);
     // Check the cache.
@@ -349,7 +360,10 @@ pub(crate) fn lint_path(
 
             let keyed = FileCacheKey::from_path(path, script_mode, &project.settings, cache);
             let cache_key = match keyed {
-                Ok(cache_key) => cache_key,
+                Ok(cache_key) => match &chosen {
+                    Some(chosen) => cache_key.with_rules(chosen.key),
+                    None => cache_key,
+                },
                 Err(err) => {
                     let err = SourceError::Io(err);
                     return Ok(Diagnostics::from_source_error(&err, Some(path), settings));
@@ -500,9 +514,11 @@ pub(crate) fn lint_path(
     let package = script.as_ref().map_or(package, |script| {
         script.package_root(path, &project.settings.linter, package, package_roots)
     });
-    let settings = script.as_ref().map_or(settings, |script| {
-        &script.settings(&project.settings).linter
+    let of_script = script.as_ref().map(|script| {
+        let settings = &script.settings(&project.settings).linter;
+        with_rules(chosen.as_deref(), settings)
     });
+    let settings = of_script.as_ref().unwrap_or(settings);
 
     let parse = |source_kind: &SourceKind| {
         let target_version = settings.resolve_target_version(path).parser_version();
@@ -756,6 +772,8 @@ pub(crate) fn lint_stdin(
     unsafe_fixes: UnsafeFixes,
 ) -> Result<Diagnostics> {
     let _working = rasp_crash::reading(ENGINE, path.unwrap_or_else(|| Path::new("-")));
+    let chosen = path.and_then(crate::chosen::of);
+    let settings = &*with_rules(chosen.as_deref(), settings);
     let py_source_type = match source_type {
         SourceType::Toml(source_type) => match source_type {
             TomlSourceType::Pyproject | TomlSourceType::Ruff => {
