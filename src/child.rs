@@ -200,6 +200,10 @@ impl Session {
         Ok(Self { tree, is_own })
     }
 
+    pub(crate) fn id(&self) -> u32 {
+        self.tree.id()
+    }
+
     pub(crate) fn try_wait(&mut self) -> std::io::Result<Option<ExitStatus>> {
         self.tree.try_wait()
     }

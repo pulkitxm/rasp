@@ -1546,6 +1546,26 @@ impl Scheduler<'_> {
         }))
     }
 
+    fn doubt_what_was_left(
+        &mut self,
+        index: usize,
+        node: &Node,
+        out: &mut dyn std::io::Write,
+    ) -> Result<()> {
+        let left = self.turns.get(&index).cloned().flatten();
+        if let Some(process) = left.and_then(|turn| crate::orphan::of(&turn))
+            && self.keys.get(index).is_some_and(Option::is_some)
+        {
+            let why = format!(
+                "{} is not cached: a rasp that was killed left its command running (process {process}), and it may still write; run it again when that has ended",
+                node.id
+            );
+            self.warn(out, &why)?;
+            self.remember(index, None);
+        }
+        Ok(())
+    }
+
     fn take_turn(
         &mut self,
         index: usize,
@@ -1679,6 +1699,7 @@ impl Scheduler<'_> {
         if let Some(why) = self.unread.remove(&index) {
             self.warn(out, &format!("{} is not cached: {why}", node.id))?;
         }
+        self.doubt_what_was_left(index, node, out)?;
         self.watch(index, node)?;
         self.running += 1;
         self.hashes.forget_the_list();
@@ -1893,12 +1914,13 @@ fn worker<'a>(
     index: usize,
     node: &'a Node,
     ctx: &'a exec::Context<'a>,
+    turn: Option<Arc<std::fs::File>>,
     sender: mpsc::Sender<Message>,
 ) -> impl FnOnce() + Send + 'a {
     move || {
         drop(sender.send(Message {
             index,
-            news: News::Ended(exec::run(node, ctx)),
+            news: News::Ended(exec::run(node, ctx, turn.as_deref())),
         }));
     }
 }
@@ -2111,7 +2133,8 @@ pub(crate) fn execute(
                     }
                     let node = graph.nodes.get(index).context("missing task")?;
                     work.before(node.spec.source.as_deref(), &mut out)?;
-                    let work = || worker(index, node, &ctx, sender.clone());
+                    let turn = scheduler.turns.get(&index).cloned().flatten();
+                    let work = || worker(index, node, &ctx, turn.clone(), sender.clone());
                     beside(scope, work);
                 }
             }

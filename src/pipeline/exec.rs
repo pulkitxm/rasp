@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ffi::OsString;
+use std::fs::File;
 use std::io::Read as _;
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
@@ -114,6 +115,7 @@ struct Notes<'a> {
     waits: &'a Path,
     skipped: &'a Path,
     passing: &'a Path,
+    turn: Option<&'a File>,
 }
 
 impl Notes<'_> {
@@ -174,6 +176,9 @@ fn capture(
     drop(started.context("cannot start a thread that reads what the task prints")?);
     let mut child = Session::start(&mut command, is_own)
         .with_context(|| format!("cannot start the task with {}", program.display()))?;
+    if let Some(turn) = notes.turn {
+        crate::orphan::note(turn, Some(child.id()));
+    }
     drop(command);
     let mut bytes = Vec::new();
     let mut teller = Teller { says, told: 0 };
@@ -333,7 +338,7 @@ fn shell(shell: Shell) -> Result<Command> {
     }
 }
 
-pub(crate) fn run(node: &Node, ctx: &Context<'_>) -> Result<Finished> {
+pub(crate) fn run(node: &Node, ctx: &Context<'_>, turn: Option<&File>) -> Result<Finished> {
     let started = Instant::now();
     let waits_file = tempfile::NamedTempFile::new()?;
     let skipped_file = tempfile::NamedTempFile::new()?;
@@ -344,6 +349,7 @@ pub(crate) fn run(node: &Node, ctx: &Context<'_>) -> Result<Finished> {
         waits: waits_file.path(),
         skipped: skipped_file.path(),
         passing: passing_file.path(),
+        turn,
     };
     let mut background = Background::Quiet;
     let mut step = match (&node.spec.run, node.spec.step) {
@@ -383,6 +389,9 @@ pub(crate) fn run(node: &Node, ctx: &Context<'_>) -> Result<Finished> {
         (None, Some(step)) => builtin(step, node, ctx, notes)?,
         (None, None) => StepResult::plain(Some(0), String::new()),
     };
+    if let Some(turn) = turn {
+        crate::orphan::note(turn, None);
+    }
     ctx.secrets.hide(&mut step.log);
     ctx.secrets.hide_in(&mut step.diagnostics, &mut step.failed);
     let errors = step

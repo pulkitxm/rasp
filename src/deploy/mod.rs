@@ -580,6 +580,7 @@ impl Way<'_> {
                 servers: &servers,
                 says: Some(&says),
             },
+            None,
         )?;
         Ok((finished, recipe::version_in(told.path())))
     }

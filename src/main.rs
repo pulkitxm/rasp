@@ -71,6 +71,7 @@ mod memory;
 mod merged_yaml;
 mod migrate;
 mod nesting;
+mod orphan;
 mod output;
 #[cfg(feature = "js")]
 mod oxlint;
