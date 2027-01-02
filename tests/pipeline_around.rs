@@ -397,6 +397,22 @@ fn a_config_counts_every_file_that_it_names_wherever_that_lies() {
 }
 
 #[test]
+fn a_script_without_an_ending_counts_the_scripts_beside_the_project() {
+    let project = project(&[
+        ("app/rasp.toml", "[tasks.lint]\nstep = \"lint\"\n"),
+        (
+            "app/bin/run",
+            "#!/usr/bin/env node\nimport \"../../lib/a.js\";\n",
+        ),
+        ("lib/a.js", ""),
+    ]);
+    let app = project.path().join("app");
+    let before = key(&app);
+    write(project.path(), "lib/a.js", "a();\n");
+    assert_ne!(key(&app), before);
+}
+
+#[test]
 fn a_config_follows_the_configs_that_it_names_and_ends_in_a_circle() {
     let project = project(&[
         ("app/rasp.toml", "[tasks.lint]\nstep = \"lint\"\n"),
