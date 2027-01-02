@@ -4099,6 +4099,20 @@ fn the_system_of_the_runner_is_the_one_of_this_machine() {
 }
 
 #[test]
+fn a_job_that_only_works_out_values_for_others_is_no_check() {
+    let dir = project(".");
+    let root = dir.path();
+    let file = "on: push\njobs:\n  list:\n    runs-on: ubuntu-latest\n    outputs:\n      all: ${{ steps.a.outputs.all }}\n    steps:\n      - id: a\n        run: echo \"all=$(nox --list-sessions --json | jq -c '[.[].session]')\" >> $GITHUB_OUTPUT\n  ci:\n    needs: list\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        session: ${{ fromJson(needs.list.outputs.all) }}\n    steps:\n      - run: nox -s ${{ matrix.session }}\n  other:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo test\n";
+    write(root, CI, file);
+    let said = ok(root, &["ci", "import"]);
+    assert!(
+        said.contains("list: only works out values for other jobs"),
+        "{said}"
+    );
+    assert!(!read(root, "rasp.toml").contains("list-sessions"), "{said}");
+}
+
+#[test]
 fn a_job_waits_for_what_a_left_out_build_would_hand_it() {
     let dir = project(".");
     let root = dir.path();
