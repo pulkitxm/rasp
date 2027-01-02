@@ -1962,6 +1962,33 @@ fn a_locale_may_name_a_variant_of_its_language() {
 }
 
 #[test]
+fn a_namespace_may_have_several_words() {
+    for (at, other) in [('-', "shared-checkout"), ('_', "shared_checkout")] {
+        let dir = project();
+        let d = dir.path();
+        let config = format!("[i18n]\npaths = [\"locales/{{locale}}{at}{{namespace}}.json\"]\n");
+        write(d, "rasp.toml", &config);
+        let file = |locale: &str, name: &str| format!("locales/{locale}{at}{name}.json");
+        for locale in ["en", "de", "ca-valencia"] {
+            write(
+                d,
+                &file(locale, "common"),
+                &format!("{{\"a\":\"One {locale}\"}}"),
+            );
+            let both = format!("{{\"a\":\"Two {locale}\",\"b\":\"Three {locale}\"}}");
+            write(d, &file(locale, other), &both);
+        }
+        write(d, &file("de", other), r#"{"a":"Two de"}"#);
+        let found = diagnostics(d, &[], 1);
+        assert_eq!(found.len(), 1, "{found:#?}");
+        assert!(
+            has(&found, "missing-key", &file("de", other), "`b`"),
+            "{found:#?}"
+        );
+    }
+}
+
+#[test]
 fn explain_knows_the_rules_of_the_check() {
     let dir = project();
     let said = code(dir.path(), &["explain", "i18n/unused-key"], 0);

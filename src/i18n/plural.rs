@@ -54,7 +54,7 @@ const LANGUAGES: &[&str] = &[
     "ceb",
 ];
 
-const VARIANTS: &[&str] = &[
+pub(crate) const VARIANTS: &[&str] = &[
     "1606nict", "1694acad", "1901", "1959acad", "1994", "1996", "abl1943", "akuapem", "alalc97",
     "aluku", "anpezo", "ao1990", "aranes", "arevela", "arevmda", "arkaika", "asante", "auvern",
     "baku1926", "balanka", "barla", "basiceng", "bauddha", "bciav", "bcizbl", "biscayan", "biske",

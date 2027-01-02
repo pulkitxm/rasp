@@ -7,7 +7,7 @@ use regex::Regex;
 use super::config::I18nConfig;
 use super::formats::Kind;
 use super::message::Syntax;
-use super::plural::{is_locale, language};
+use super::plural::{VARIANTS, is_locale, language};
 
 pub(crate) const LOCALE_TOKEN: &str = "{locale}";
 pub(crate) const NAMESPACE_TOKEN: &str = "{namespace}";
@@ -193,12 +193,17 @@ fn is_i18n_dir(name: &str) -> bool {
 #[derive(Debug)]
 pub(crate) struct Catalogs {
     templates: Vec<(Regex, String)>,
+    listed: Vec<String>,
 }
 
 impl Catalogs {
     pub(crate) fn of(config: &I18nConfig) -> Result<Self> {
-        let templates = configured(&config.paths)?;
-        Ok(Self { templates })
+        let templates = configured(config)?;
+        let listed = config.locales.iter().chain(&config.source).cloned();
+        Ok(Self {
+            templates,
+            listed: listed.collect(),
+        })
     }
 
     pub(crate) fn language(&self, rel: &str) -> Option<String> {
@@ -208,7 +213,9 @@ impl Catalogs {
             Some(locale.as_str().to_owned())
         });
         let locale = named.or_else(|| locale_of(rel, kind))?;
-        is_locale(&locale).then(|| language(&locale))
+        let language = language(&locale);
+        let is_known = is_locale(&locale) || self.listed.contains(&locale) && is_locale(&language);
+        is_known.then_some(language)
     }
 }
 
@@ -337,15 +344,30 @@ fn classify(rel: &str, kind: Kind) -> Option<Candidate> {
     })
 }
 
-fn configured(templates: &[String]) -> Result<Vec<(Regex, String)>> {
-    templates
+fn locale_pattern(config: &I18nConfig) -> String {
+    let listed = config.locales.iter().chain(&config.source);
+    let mut named: Vec<&String> = listed
+        .filter(|name| name.split(['-', '_']).any(|part| part.len() > 4))
+        .collect();
+    named.sort_by_key(|name| std::cmp::Reverse(name.len()));
+    let variants = VARIANTS.join("|");
+    let other = format!("[A-Za-z]{{2,3}}(?:[-_](?:(?i:{variants})|[A-Za-z0-9]{{2,4}}))*");
+    let mut forms: Vec<String> = named.iter().map(|name| regex::escape(name)).collect();
+    forms.push(other);
+    format!("(?P<locale>{})", forms.join("|"))
+}
+
+fn configured(config: &I18nConfig) -> Result<Vec<(Regex, String)>> {
+    let locale = locale_pattern(config);
+    config
+        .paths
         .iter()
         .map(|template| {
             let mut pattern = String::from("^");
             let mut rest = template.trim_start_matches("./");
             while !rest.is_empty() {
                 if let Some(after) = rest.strip_prefix(LOCALE_TOKEN) {
-                    pattern.push_str("(?P<locale>[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})*)");
+                    pattern.push_str(&locale);
                     rest = after;
                 } else if let Some(after) = rest.strip_prefix(NAMESPACE_TOKEN) {
                     pattern.push_str("(?P<namespace>.+?)");
@@ -417,7 +439,7 @@ fn has_android_strings(path: &Path) -> bool {
 pub(crate) fn discover(root: &Path, config: &crate::config::Config) -> Result<Project> {
     let i18n = &config.i18n;
     let files = code_files(root, config)?;
-    let templates = configured(&i18n.paths)?;
+    let templates = configured(i18n)?;
     let mut groups: Groups = BTreeMap::new();
     for (path, rel) in &files {
         let Some(kind) = Kind::from_path(path) else {
@@ -436,16 +458,6 @@ pub(crate) fn discover(root: &Path, config: &crate::config::Config) -> Result<Pr
                 continue;
             };
             let locale = captures.name("locale").map(|m| m.as_str().to_owned());
-            let is_named = |locale: &String| {
-                let has_a_long_part = locale.split(['-', '_']).any(|part| part.len() > 4);
-                !has_a_long_part
-                    || is_locale(locale)
-                    || i18n.locales.contains(locale)
-                    || i18n.source.as_ref() == Some(locale)
-            };
-            if !locale.as_ref().is_none_or(is_named) {
-                continue;
-            }
             let namespace = captures
                 .name("namespace")
                 .map_or_else(String::new, |m| m.as_str().to_owned());
@@ -785,7 +797,7 @@ pub(crate) fn resolve_source(
 
 #[cfg(test)]
 mod tests {
-    use super::{Catalogs, Kind, android_qualifier, classify};
+    use super::{Catalogs, Kind, LOCALE_TOKEN, NAMESPACE_TOKEN, android_qualifier, classify};
 
     fn c(rel: &str, kind: Kind) -> (String, Option<String>, String, bool) {
         let c = classify(rel, kind).unwrap();
@@ -868,6 +880,36 @@ mod tests {
             ("data/es.json", None),
             ("locales/fr.md", None),
             ("i18n/config.json", None),
+        ] {
+            assert_eq!(catalogs.language(path).as_deref(), language, "{path}");
+        }
+    }
+
+    #[test]
+    fn a_long_word_after_the_language_is_no_part_of_the_locale() {
+        let config = super::I18nConfig {
+            paths: vec![format!("texts/{LOCALE_TOKEN}-{NAMESPACE_TOKEN}.json")],
+            locales: vec!["de-informal".to_owned()],
+            ..Default::default()
+        };
+        let templates = super::configured(&config).unwrap();
+        for (path, locale, namespace) in [
+            ("texts/en-shared-checkout.json", "en", "shared-checkout"),
+            ("texts/pt-BR-shared-a.json", "pt-BR", "shared-a"),
+            ("texts/ca-valencia-shared-a.json", "ca-valencia", "shared-a"),
+            ("texts/ca-ES-VALENCIA-a.json", "ca-ES-VALENCIA", "a"),
+            ("texts/de-informal-shared-a.json", "de-informal", "shared-a"),
+            ("texts/fr-informal-a.json", "fr", "informal-a"),
+        ] {
+            let found = templates.iter().find_map(|(re, _)| re.captures(path));
+            let found = found.unwrap_or_else(|| panic!("{path}"));
+            assert_eq!(&found["locale"], locale, "{path}");
+            assert_eq!(&found["namespace"], namespace, "{path}");
+        }
+        let catalogs = Catalogs::of(&config).unwrap();
+        for (path, language) in [
+            ("texts/de-shared-checkout.json", Some("de")),
+            ("texts/de-informal-common.json", Some("de")),
         ] {
             assert_eq!(catalogs.language(path).as_deref(), language, "{path}");
         }
