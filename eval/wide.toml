@@ -27333,3 +27333,23 @@ class = "high memory"
 command = "lint"
 message = "/pkg/tool/linux_amd64/compile "
 reason = "The Go compiler needs about 3.4 GB for one package; go vet compiles what it checks"
+
+[[known]]
+repo = "tensorflow/tensorflow"
+class = "timeout"
+command = "lint"
+reason = "clang-tidy 23.1.7 needs more than the 600 seconds of the gate for the 10,753 C and C++ files; rasp names it after 5 minutes"
+
+[[known]]
+repo = "tensorflow/tensorflow"
+class = "lost finding"
+command = "lint"
+count = 0
+message = "no readable report"
+reason = "lint can pass the 600 seconds of the gate here, see the entry for the timeout, so there is no report to compare"
+
+[[known]]
+repo = "tensorflow/tensorflow"
+class = "gate error"
+command = "lint"
+reason = "clang-tidy takes more than the 600 seconds of the gate here with the last release, 0.1.10, as well, see the entry for the timeout, so there is nothing to compare with"
