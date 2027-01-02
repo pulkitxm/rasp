@@ -1,5 +1,6 @@
 use crate::construct::{blank_line, partial_space_or_tab::space_or_tab_min_max};
 use crate::event::{Kind, Name};
+use crate::record;
 use crate::resolve::Name as ResolveName;
 use crate::state::{Name as StateName, State};
 use crate::subtokenize::Subresult;
@@ -182,6 +183,7 @@ pub fn cont_blank(tokenizer: &mut Tokenizer) -> State {
     if container.blank_initial {
         State::Nok
     } else if matches!(tokenizer.current, Some(b'\t' | b' ')) {
+        record::indent(tokenizer, 0);
         State::Retry(space_or_tab_min_max(tokenizer, 0, size))
     } else {
         State::Ok
@@ -196,6 +198,7 @@ pub fn cont_filled(tokenizer: &mut Tokenizer) -> State {
     container.blank_initial = false;
 
     if matches!(tokenizer.current, Some(b'\t' | b' ')) {
+        record::indent(tokenizer, size);
         State::Retry(space_or_tab_min_max(tokenizer, size, size))
     } else {
         State::Nok

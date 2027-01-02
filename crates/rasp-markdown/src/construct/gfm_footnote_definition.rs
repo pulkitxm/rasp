@@ -1,5 +1,6 @@
 use crate::construct::{blank_line, partial_space_or_tab::space_or_tab_min_max};
 use crate::event::{Content, Link, Name};
+use crate::record;
 use crate::state::{Name as StateName, State};
 use crate::tokenizer::Tokenizer;
 use crate::util::{
@@ -160,6 +161,7 @@ pub fn cont_start(tokenizer: &mut Tokenizer) -> State {
 
 pub fn cont_blank(tokenizer: &mut Tokenizer) -> State {
     if matches!(tokenizer.current, Some(b'\t' | b' ')) {
+        record::indent(tokenizer, 0);
         State::Retry(space_or_tab_min_max(tokenizer, 0, TAB_SIZE))
     } else {
         State::Ok
@@ -168,6 +170,7 @@ pub fn cont_blank(tokenizer: &mut Tokenizer) -> State {
 
 pub fn cont_filled(tokenizer: &mut Tokenizer) -> State {
     if matches!(tokenizer.current, Some(b'\t' | b' ')) {
+        record::indent(tokenizer, TAB_SIZE);
         State::Retry(space_or_tab_min_max(tokenizer, TAB_SIZE, TAB_SIZE))
     } else {
         State::Nok
