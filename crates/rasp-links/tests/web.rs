@@ -852,6 +852,10 @@ fn a_path_to_leave_out_may_start_with_the_folder_of_the_run() {
         ("^[^d]", 1),
         ("^[^d].*", 1),
         ("^[^/]+/[^/]+/", 1),
+        (r"^\\.\\/docs/", 0),
+        ("[.]/docs/", 0),
+        (r".*/x\\.md", 0),
+        (".*/docs/.*", 0),
     ] {
         let settings = format!("exclude_path = [\"{pattern}\"]\n");
         std::fs::write(folder.path().join("lychee.toml"), settings).unwrap();

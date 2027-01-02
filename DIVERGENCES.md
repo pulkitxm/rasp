@@ -4095,8 +4095,8 @@ shown as text, as in `guide.md?plain=1#L3`, is not an anchor.
 With `method = "HEAD"` lychee does not look for the anchor of a web page. rasp asks
 such a page with `GET`, because `HEAD` brings no page to look in.
 A pattern of `exclude_path` counts when it fits `docs/a.md`, as in `lychee docs`, or
-`./docs/a.md`, as in `lychee .`, where it must name the `./` or begin at its `/`, as
-`/docs/` does: `^\..*` means hidden files and not all of them.
+`./docs/a.md`, as in `lychee .`, unless it would fit every path there: `^\..*` means
+hidden files and not all of them.
 `[Site](//example.com/a)` is the web address `https://example.com/a`, not a
 file, and `guide.md/a` is a missing file. Of a web page that only a script fills,
 as in `#/route` or `#!route`, rasp asks the page and not the anchor. Tests: `crates/rasp-links/src/fragments.rs`

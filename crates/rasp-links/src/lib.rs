@@ -151,9 +151,13 @@ fn leaves(pattern: &Regex, path: &str) -> bool {
     let given = pattern.as_str().trim_start_matches('^');
     let names_it = ["./", r"\./"].iter().any(|here| given.starts_with(here));
     is_named
+    let (_, ending) = path.rsplit_once('.').unwrap_or_default();
+    let fits_any = ["./\u{1}.", "./\u{1}/\u{1}."]
+        .iter()
+        .any(|other| pattern.is_match(&format!("{other}{ending}")));
         || pattern.is_match(&path)
         || pattern.find_iter(&whole).any(|found| match found.start() {
-            0 => names_it && found.end() > "./".len(),
+            0 => (names_it || !fits_any) && found.end() > "./".len(),
             at => at < "./".len(),
         })
 }
