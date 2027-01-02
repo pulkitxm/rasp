@@ -482,7 +482,7 @@ pub(super) fn risk_of_call(tool: &str, words: &[String], project: &Project) -> O
         }
         risk_of_target(&project, name, &listed, tool).filter(|why| project.counts(why))
     })?;
-    Some(format!("runs {why}"))
+    Some(risk::runs(&why))
 }
 
 fn first_file(root: &Path, names: &[&str]) -> Result<Option<(String, String)>> {
