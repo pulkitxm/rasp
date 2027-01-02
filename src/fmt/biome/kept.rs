@@ -178,7 +178,8 @@ fn has_every_mark(signs: Signs, before: &str, after: &str) -> bool {
             return true;
         };
         at += next;
-        let Some(mark) = signs.mark(before.get(at..).unwrap_or_default()) else {
+        let left = before.get(at..).unwrap_or_default();
+        let Some(mark) = signs.mark(left) else {
             at += 1;
             continue;
         };
