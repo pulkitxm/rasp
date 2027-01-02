@@ -335,6 +335,18 @@ fn a_key_that_no_number_can_hold_keeps_its_value() {
 }
 
 #[test]
+fn a_comment_of_one_line_stays_a_comment() {
+    assert_eq!(
+        fixed(
+            "useSingleJsDocAsterisk",
+            "a.js",
+            "/** **/\nexport const total = 1;\n"
+        ),
+        "/** */\nexport const total = 1;\n"
+    );
+}
+
+#[test]
 fn a_doc_comment_loses_only_the_asterisk_that_is_too_much() {
     assert_eq!(
         fixed(

@@ -270,6 +270,7 @@ fn asterisk_is_part_of_comment_content(bytes: &[u8], asterisk_index: usize) -> b
 fn get_invalid_jsdoc_last_line(text: &str) -> Option<InvalidJsDocLineIndexes> {
     let ending_marker = 2; // "*/"
     let last_line = text.lines().last()?.trim_end();
+    let opening_marker = if text.contains('\n') { 0 } else { 3 };
 
     let mut last_invalid_asterisk_index = None;
 
@@ -277,6 +278,7 @@ fn get_invalid_jsdoc_last_line(text: &str) -> Option<InvalidJsDocLineIndexes> {
         .as_bytes()
         .iter()
         .enumerate()
+        .skip(opening_marker)
         .rev()
         .skip(ending_marker);
 
