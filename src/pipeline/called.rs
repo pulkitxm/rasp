@@ -51,6 +51,9 @@ const OF_PACKAGES: [&str; 4] = ["bun", "npm", "pnpm", "yarn"];
 const MAKEFILES: [&str; 3] = ["GNUmakefile", "makefile", "Makefile"];
 const JUSTFILES: [&str; 3] = ["justfile", "Justfile", ".justfile"];
 
+const MOST: usize = 256;
+const MOST_IN_A_SCRIPT: usize = 1 << 20;
+
 #[derive(Debug)]
 pub(super) struct Called {
     pub(super) name: String,
@@ -106,6 +109,7 @@ enum Wanted {
     File(PathBuf),
     OneOf(PathBuf, &'static [&'static str]),
     Package(PathBuf, Vec<String>),
+    Module(PathBuf, String),
 }
 
 fn wanted(run: &str) -> Vec<Wanted> {
@@ -129,6 +133,11 @@ fn wanted(run: &str) -> Vec<Wanted> {
         if INTERPRETERS.contains(&program) {
             let script = script_of(program, rest);
             all.extend(script.map(|script| Wanted::File(dir.join(script))));
+        }
+        if program.starts_with("python") || program == "py" || program == "uv" {
+            let at = rest.iter().position(|word| word == &"-m");
+            let module = at.and_then(|at| rest.get(at + 1));
+            all.extend(module.map(|name| Wanted::Module(dir.clone(), (*name).to_owned())));
         }
         if OF_PACKAGES.contains(&program) {
             let names = rest.iter().filter(|word| !word.starts_with('-'));
@@ -168,6 +177,100 @@ fn plain(path: &Path) -> Option<String> {
         }
     }
     Some(parts.join("/"))
+}
+
+const SCRIPTS_OF_NODE: [&str; 8] = ["js", "mjs", "cjs", "jsx", "ts", "mts", "cts", "tsx"];
+const SCRIPTS: [&str; 12] = [
+    "bash", "fish", "ksh", "lua", "mk", "php", "pl", "ps1", "py", "rb", "sh", "zsh",
+];
+
+fn end_of(name: &str) -> &str {
+    let last = name.rsplit('/').next().unwrap_or(name);
+    last.rsplit_once('.').map_or("", |(_, end)| end)
+}
+
+fn modules_of_python(script: &str) -> Vec<String> {
+    let mut all = Vec::new();
+    for line in script.lines() {
+        let words: Vec<&str> = line
+            .split(|sign: char| sign.is_whitespace() || ",();#".contains(sign))
+            .filter(|word| !word.is_empty())
+            .collect();
+        match words.as_slice() {
+            ["import", names @ ..] => {
+                let names = names.iter().take_while(|name| **name != "as");
+                all.extend(names.map(|name| (*name).to_owned()));
+            }
+            ["from", module, "import", names @ ..] => {
+                all.push((*module).to_owned());
+                let dot = if module.ends_with('.') { "" } else { "." };
+                let inner = names.iter().map(|name| format!("{module}{dot}{name}"));
+                all.extend(inner);
+            }
+            _ => {}
+        }
+    }
+    all
+}
+
+fn files_of_a_module(module: &str) -> Vec<String> {
+    let name = module.trim_start_matches('.');
+    let up = module.len() - name.len();
+    let mut path = "../".repeat(up.saturating_sub(1));
+    path.push_str(&name.replace('.', "/"));
+    ["/__main__.py", "/__init__.py", ".py"]
+        .map(|end| format!("{path}{end}"))
+        .into()
+}
+
+fn files_of_an_import(name: &str) -> Vec<String> {
+    let stem = name
+        .strip_suffix(".js")
+        .or_else(|| name.strip_suffix(".mjs"))
+        .or_else(|| name.strip_suffix(".cjs"));
+    let with_an_end = |stem: &str, before: &str| {
+        let ends = SCRIPTS_OF_NODE.iter().chain(&["json"]);
+        ends.map(|end| format!("{stem}{before}.{end}"))
+            .collect::<Vec<_>>()
+    };
+    std::iter::once(name.to_owned())
+        .chain(with_an_end(stem.unwrap_or(name), ""))
+        .chain(with_an_end(name, "/index"))
+        .collect()
+}
+
+fn words_that_are_read(text: &str) -> impl Iterator<Item = &str> {
+    let mut is_written = false;
+    text.split_whitespace().filter_map(move |word| {
+        let was_written = std::mem::take(&mut is_written);
+        let is_an_option = word == "-o" || word.starts_with("--out");
+        is_written = is_an_option && !word.contains('=') || word.ends_with('>');
+        let read = word.split('>').next().unwrap_or(word);
+        (!was_written && !is_an_option).then_some(read)
+    })
+}
+
+fn named_scripts(text: &str) -> BTreeSet<&str> {
+    let is_end = |sign: char| "\"'`();&|<=,".contains(sign);
+    words_that_are_read(text)
+        .flat_map(|word| word.split(is_end))
+        .map(|word| {
+            let is_behind_a_value = word.starts_with(['$', '/', '@']);
+            let below = word.split_once('/').filter(|_| is_behind_a_value);
+            below.map_or(word, |(_, below)| below)
+        })
+        .filter(|word| {
+            let end = end_of(word);
+            SCRIPTS.contains(&end) || SCRIPTS_OF_NODE.contains(&end)
+        })
+        .filter(|word| !word.contains(['$', '*', '{', '\\', ':']))
+        .collect()
+}
+
+fn imports_of_node(text: &str) -> BTreeSet<&str> {
+    text.split(['"', '\'', '`', '\n'])
+        .filter(|name| name.starts_with("./") || name.starts_with("../"))
+        .collect()
 }
 
 struct Package {
@@ -230,6 +333,9 @@ impl Search<'_> {
     }
 
     fn read(&mut self, path: &Path, dir: &Path) -> bool {
+        if self.seen.len() >= MOST {
+            return false;
+        }
         let Some(name) = plain(path) else {
             return false;
         };
@@ -243,14 +349,42 @@ impl Search<'_> {
         let Some(text) = rasp_write::own_file(&self.node.dir.join(&name)) else {
             return false;
         };
-        if is_a_shell_script(&name, &text) {
-            let script = String::from_utf8_lossy(&text).into_owned();
+        let is_of_a_shell = is_a_shell_script(&name, &text);
+        let script = String::from_utf8_lossy(&text).into_owned();
+        if script.len() <= MOST_IN_A_SCRIPT {
+            self.follow(&name, &script, dir);
+        }
+        if is_of_a_shell {
             self.next.push((script, dir.to_path_buf()));
         }
         if !is_an_input {
             self.all.push(Called { name, text });
         }
         true
+    }
+
+    fn follow(&mut self, name: &str, script: &str, dir: &Path) {
+        let folder = Path::new(name).parent().unwrap_or_else(|| Path::new(""));
+        let end = end_of(name);
+        let named = if SCRIPTS_OF_NODE.contains(&end) {
+            let imports = imports_of_node(script);
+            imports.into_iter().map(files_of_an_import).collect()
+        } else if end == "py" {
+            let modules = modules_of_python(script);
+            modules.iter().map(|name| files_of_a_module(name)).collect()
+        } else {
+            Vec::new()
+        };
+        for files in named {
+            for file in files {
+                if self.read(&folder.join(file), dir) {
+                    break;
+                }
+            }
+        }
+        for file in named_scripts(script) {
+            _ = self.read(&dir.join(file), dir) || self.read(&folder.join(file), dir);
+        }
     }
 
     fn read_package(&mut self, dir: &Path, names: &[String]) {
@@ -286,7 +420,6 @@ impl Search<'_> {
 }
 
 pub(super) fn of(node: &Node, root: &Path, content: &Content) -> Vec<Called> {
-    const MOST: usize = 64;
     let Ok(made) = Reads::new(&node.spec.outputs, &[], false) else {
         return Vec::new();
     };
@@ -303,6 +436,9 @@ pub(super) fn of(node: &Node, root: &Path, content: &Content) -> Vec<Called> {
     while search.seen.len() < MOST
         && let Some((text, dir)) = search.next.pop()
     {
+        for file in named_scripts(&text) {
+            _ = search.read(&dir.join(file), &dir);
+        }
         for wanted in wanted(&text) {
             match wanted {
                 Wanted::File(path) => _ = search.read(&dir.join(path), &dir),
@@ -310,6 +446,11 @@ pub(super) fn of(node: &Node, root: &Path, content: &Content) -> Vec<Called> {
                     _ = names
                         .iter()
                         .any(|name| search.read(&dir.join(&folder).join(name), &dir));
+                }
+                Wanted::Module(folder, name) => {
+                    for file in files_of_a_module(&name) {
+                        _ = search.read(&dir.join(&folder).join(file), &dir);
+                    }
                 }
                 Wanted::Package(folder, names) => search.read_package(&dir.join(folder), &names),
             }

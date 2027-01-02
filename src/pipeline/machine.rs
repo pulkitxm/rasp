@@ -405,6 +405,12 @@ fn add_variables(all: &mut Vec<u8>, node: &Node, named: &[Arc<Named>], tools: &p
             in_a_script.chain(in_code(text))
         })
         .collect();
+    let starts: Names = named
+        .iter()
+        .flat_map(|named| &named.variables)
+        .filter(|name| name.len() > 2 && name.ends_with('_'))
+        .cloned()
+        .collect();
     for variable in SET.iter() {
         let name = variable.name.as_str();
         if node.spec.env.contains_key(name) {
@@ -415,6 +421,7 @@ fn add_variables(all: &mut Vec<u8>, node: &Node, named: &[Arc<Named>], tools: &p
             && named.iter().any(|named| {
                 let variables = &named.variables;
                 variables.contains(name)
+                    || starts.iter().any(|start| name.starts_with(start.as_str()))
                     || cfg!(windows) && variables.iter().any(|named| is_the_same(named, name))
             });
         let is_read_by_a_tool = variable.is_read_by_tools && (has_java || name != JAVA_HOME)

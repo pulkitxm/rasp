@@ -1,6 +1,7 @@
+use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
-use memchr::memmem::Finder;
+use memchr::memmem::{self, Finder};
 
 const ON_ANY_SYSTEM: [&str; 11] = [
     "APP_ENV",
@@ -150,7 +151,7 @@ fn is_imported_alone(text: &[u8]) -> bool {
         " 'process'",
     ]
     .iter()
-    .any(|module| memchr::memmem::find(text, module.as_bytes()).is_some())
+    .any(|module| memmem::find(text, module.as_bytes()).is_some())
 }
 
 fn in_capitals(text: &[u8]) -> impl Iterator<Item = &str> {
@@ -207,14 +208,35 @@ pub(super) fn in_percent_signs(text: &[u8]) -> impl Iterator<Item = &str> {
     })
 }
 
+fn lists_all_in_a_script(text: &[u8]) -> bool {
+    static STARTS: LazyLock<Finder<'_>> = LazyLock::new(|| Finder::new("env"));
+    let is_listed = |at: usize| {
+        let before = text.get(..at).unwrap_or_default();
+        let before = before.strip_suffix(b"print").unwrap_or(before);
+        let last = before.iter().rfind(|sign| !matches!(sign, b' ' | b'\t'));
+        let is_a_command = last.is_none_or(|sign| b"\n;|&({`".contains(sign));
+        let after = text.get(at + 3..).unwrap_or_default();
+        let next = after.iter().find(|sign| !matches!(sign, b' ' | b'\t'));
+        is_a_command && next.is_none_or(|sign| b"\n\r|>;)`&".contains(sign))
+    };
+    STARTS.find_iter(text).any(is_listed)
+}
+
+fn listed_in_a_script(text: &[u8]) -> impl Iterator<Item = &str> {
+    let has_any = memmem::find(text, b"${!").is_some() || lists_all_in_a_script(text);
+    has_any.then(|| in_capitals(text)).into_iter().flatten()
+}
+
 pub(super) fn in_scripts(text: &[u8]) -> impl Iterator<Item = &str> {
     static STARTS: LazyLock<[Finder<'_>; 4]> =
         LazyLock::new(|| ["${!", "${#", "printenv ", "-v "].map(Finder::new));
-    STARTS.iter().flat_map(|start| {
+    let named = STARTS.iter().flat_map(|start| {
         start
             .find_iter(text)
             .filter_map(|at| name_at(text.get(at + start.needle().len()..)?.trim_ascii_start()))
-    })
+    });
+    let all: BTreeSet<&str> = named.chain(listed_in_a_script(text)).collect();
+    all.into_iter()
 }
 
 #[cfg(test)]

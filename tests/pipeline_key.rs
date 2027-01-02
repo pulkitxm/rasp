@@ -620,3 +620,75 @@ fn a_step_runs_again_when_a_config_above_the_repository_changes() {
         assert_eq!(code, 1, "{name}: {said}");
     }
 }
+
+#[test]
+fn what_a_script_that_is_not_an_input_imports_or_starts_counts() {
+    let node = "console.log(process.env.TEA_HOUSE);\n";
+    let python = "import os\nprint(os.environ.get('TEA_HOUSE'))\n";
+    let shell = "echo $TEA_HOUSE\n";
+    let mut wrong = Vec::new();
+    for (run, files) in [
+        (
+            "node a.mjs",
+            vec![("a.mjs", "import './b.mjs';\n"), ("b.mjs", node)],
+        ),
+        (
+            "node bin/a.cjs",
+            vec![
+                ("bin/a.cjs", "require('../lib');\n"),
+                ("lib/index.js", node),
+            ],
+        ),
+        (
+            "python3 a.py",
+            vec![("a.py", "import b as c\n"), ("b.py", python)],
+        ),
+        (
+            "python3 a.py",
+            vec![
+                ("a.py", "from tea.b import os\n"),
+                ("tea/__init__.py", ""),
+                ("tea/b.py", python),
+            ],
+        ),
+        ("python3 -m tea", vec![("tea/__main__.py", python)]),
+        (
+            "make tea",
+            vec![("Makefile", "tea:\n\t@sh b.sh\n"), ("b.sh", shell)],
+        ),
+        (
+            "sh bin/a.sh",
+            vec![
+                ("bin/a.sh", "D=$(dirname \"$0\")\nsh \"$D/b.sh\"\n"),
+                ("bin/b.sh", shell),
+            ],
+        ),
+        (
+            "sh bin/a.sh",
+            vec![
+                ("bin/a.sh", ". \"$(dirname \"$0\")/../lib/b.sh\"\n"),
+                ("lib/b.sh", shell),
+            ],
+        ),
+        (
+            "bash a.sh",
+            vec![("a.sh", "name=TEA_HOUSE\necho \"${!name}\"\n")],
+        ),
+        ("sh a.sh", vec![("a.sh", "env | grep ^TEA_ || true\n")]),
+    ] {
+        let project = Project::new(&format!(
+            "[tasks.tea]\nrun = \"{run}\"\ninputs = [\"src/**\"]\n"
+        ));
+        project.write("src/a", "a\n");
+        for (file, text) in &files {
+            project.write(file, text);
+        }
+        let green = [("TEA_HOUSE", "green")];
+        drop(set(&project, &green));
+        assert!(is_cached(&set(&project, &green)), "{run}: {files:?}");
+        if is_cached(&set(&project, &[("TEA_HOUSE", "black")])) {
+            wrong.push((run, files));
+        }
+    }
+    assert_eq!(wrong, Vec::new(), "these give a wrong cached");
+}
