@@ -105,6 +105,24 @@ fn load(top: &Path) -> Result<Hooks> {
     Ok(loaded.config.hooks)
 }
 
+fn unused_below(top: &Path, folder: &Path) -> Option<String> {
+    let folder = resolved(folder);
+    let top = resolved(top);
+    let below = folder.ancestors().take_while(|above| **above != *top);
+    let file = below
+        .filter(|above| above.starts_with(&top))
+        .flat_map(|above| ["rasp.toml", ".rasp.toml"].map(|name| above.join(name)))
+        .find(|file| {
+            let text = rasp_write::own_text(file).unwrap_or_default();
+            let table: toml::Table = text.parse().unwrap_or_default();
+            table.contains_key("hooks")
+        })?;
+    Some(format!(
+        "the [hooks] of {} are not used: rasp reads them only from the rasp.toml at the top of the repository",
+        shown(&top, &file)
+    ))
+}
+
 fn shown(top: &Path, path: &Path) -> String {
     path.strip_prefix(top)
         .unwrap_or(path)
@@ -139,7 +157,8 @@ pub(crate) fn shared_folder(top: &Path) -> Result<Option<Shared>> {
 }
 
 pub(crate) fn install(force: bool) -> Result<ExitCode> {
-    let top = git::toplevel(&std::env::current_dir()?)?;
+    let folder = std::env::current_dir()?;
+    let top = git::toplevel(&folder)?;
     let hooks = load(&top)?;
     let dir = git::hooks_dir(&top)?;
     std::fs::create_dir_all(&dir).with_context(|| format!("cannot create {}", dir.display()))?;
@@ -147,7 +166,9 @@ pub(crate) fn install(force: bool) -> Result<ExitCode> {
     if let Some(custom) = git::config(&top, "core.hooksPath") {
         writeln!(out, "core.hooksPath is set to {custom}, installing there")?;
     }
-    if hooks.is_empty() {
+    if let Some(unused) = unused_below(&top, &folder) {
+        writeln!(out, "{}", crate::style::visible(&unused))?;
+    } else if hooks.is_empty() {
         writeln!(
             out,
             "no hooks configured; add a [hooks.pre-commit] table to rasp.toml, or run `rasp hooks migrate`"
@@ -270,7 +291,8 @@ pub(crate) fn uninstall() -> Result<ExitCode> {
 }
 
 pub(crate) fn list(json_output: bool) -> Result<ExitCode> {
-    let top = git::toplevel(&std::env::current_dir()?)?;
+    let folder = std::env::current_dir()?;
+    let top = git::toplevel(&folder)?;
     let hooks = load(&top)?;
     let dir = git::hooks_dir(&top)?;
     let mut out = std::io::stdout().lock();
@@ -305,6 +327,9 @@ pub(crate) fn list(json_output: bool) -> Result<ExitCode> {
         "Listed {}",
         crate::style::plural(hooks.len(), "hook")
     ));
+    if let Some(unused) = unused_below(&top, &folder) {
+        writeln!(out, "{}", crate::style::visible(&unused))?;
+    }
     if hooks.is_empty() {
         writeln!(out, "no hooks configured in rasp.toml")?;
         return Ok(ExitCode::SUCCESS);

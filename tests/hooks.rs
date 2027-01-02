@@ -162,6 +162,34 @@ fn install_list_and_uninstall() {
 }
 
 #[test]
+fn hooks_of_a_rasp_toml_below_the_top_are_named_as_unused() {
+    let dir = repo("");
+    write(
+        dir.path(),
+        "web/rasp.toml",
+        "[hooks.pre-push]\nrun = \"true\"\n",
+    );
+    write(dir.path(), "web/src/a.js", "");
+    write(dir.path(), "api/rasp.toml", "[rules]\n");
+    let note = "the [hooks] of web/rasp.toml are not used";
+    for command in ["install", "list"] {
+        for (folder, is_told) in [
+            ("web", true),
+            ("web/src", true),
+            ("api", false),
+            (".", false),
+        ] {
+            let told = text(&rasp(&dir.path().join(folder), &["hooks", command]).stdout);
+            assert_eq!(
+                told.contains(note),
+                is_told,
+                "{command} in {folder}: {told}"
+            );
+        }
+    }
+}
+
+#[test]
 fn rejects_unknown_hook_names() {
     let dir = repo("[hooks.pre-landing]\ncommands = [{ run = \"true\" }]\n");
     let out = rasp(dir.path(), &["hooks", "install"]);
