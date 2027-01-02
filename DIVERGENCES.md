@@ -3103,7 +3103,7 @@ The files in `tests/fixtures/css-comment-positions` list the positions: a commen
 
 mago 1.66.3 writes a line break into an empty PHP file. PHP sends everything outside of `<?php` to the browser, so including such a file starts the page, and a later `header()` or `session_start()` fails with "headers already sent". rasp leaves an empty file as it is.
 
-The same goes for a page or template that ends with text and has no line break after it, such as a file that holds only `main/page`: mago adds a line break, which PHP prints, and rasp does not.
+The same goes for a page or template that ends with text and has no line break after it, such as a file that holds only `main/page`: mago adds a line break, which PHP prints, and rasp does not. Spaces behind the last `?>` or text of such a page stay too, as in `<?= $greeting ?> `. Of several line breaks at the end of a page one is left, as in mago and in every other language.
 
 ## PHP: a constant named `SELF` keeps its name
 
@@ -3242,6 +3242,10 @@ Some fixes rasp applies, but not everywhere:
 | `sensitive-parameter`                              | likewise for `#[\SensitiveParameter]` (PHP 7.4)                                                                             |
 
 rasp applies only the fixes on a tested list, so a fix of a new or rarely used rule is also left out.
+
+In three places the code of rasp differs from that of mago. Where brackets go and two words would become one, rasp writes a space: `else(save());` becomes `else save();` and not `elsesave();`, and with `array-style = "long"` `return[$x];` becomes `return array($x);`. A `?>` that ends a removed `use` or `$a = $a` stays, as the page behind it would become code. For a project that allows PHP 5, `(yield 1)` keeps its parentheses in `lint --fix`, and `fmt` leaves a file alone whose `yield` would lose them. Tests: `tests/php_fix_keeps_meaning.rs` and `tests/fmt_php.rs`.
+
+A file whose baseline cannot be read shows all its problems, as in mago, and rasp names the baseline and the reason.
 
 ## CSS: `<!--` and `-->` are not removed
 
