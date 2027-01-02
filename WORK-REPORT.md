@@ -1,10 +1,10 @@
 # Review of rasp fmt and the Swift linter (RFM1)
 
-DRAFT. The branch stands on settings-with-review (de3b7e760). The hashes in the task are from before a rebase and are no longer on GitHub; each repair is named by its title and by its hash on wip-review-one-settings-file.
+The branch stands on settings-with-review (de3b7e760). The hashes in the task are from before a rebase and are no longer on GitHub; each repair is named by its title and by its hash on wip-review-one-settings-file.
 
 ## Verdict
 
-VERDICT
+**With the commits of this branch, rasp fmt and the Swift linter can go out.** Without them they can go out only with a known fault: `max_size` does not hold for Python and not for piped text. Nothing found here loses or changes code, and nothing found here belongs into 0.1.11.
 
 ## The eight repairs
 
@@ -34,3 +34,25 @@ All were proven with a program built from the branch. "0.1.10" says whether the 
 | low | The growth test for commas passed without the repair: at 30,000 commas the whole takes 3.3 times as long as its parts and the limit is 4. At 80,000 it is 10.3 s against 1.9 s. | Let the test of many commas notice that they are looked up one by one | the test itself | no |
 | low | `#!/usr/bin/env pypy2` with `print "a"`: `rasp fmt` and `rasp lint` exit 2. | Leave scripts for PyPy 2 to their own language | `other_files_are_no_scripts` | no, it reads no script for PyPy |
 | low | The page on `rasp fmt` did not say that `whole_components = true` alone leaves every Vue, Svelte and Astro file unformatted. | Say that whole_components alone leaves components as they are | text only | no |
+
+## Tried and found right
+
+- `enabled = false`, `max_size` and `exclude` for 23 kinds of files, from a folder, as named files, through links, from a subfolder, with `--config`, and piped with and without `--check`. Files left out are named and stay byte for byte as they were. `exclude` under [fmt] does not cover Python, as the guide says.
+- A file with the line ends of Windows in each of these languages: the same text as with LF, and a second run changes nothing. The output is the same as that of 0.1.10.
+- Nested `[fmt.swift]` tables give the same text for a file, a folder and piped text, from three folders.
+- `style = "biome"` beside a .prettierrc for Markdown, YAML and HTML: the same text piped and from files, and a second run changes nothing. All four forms of `whole_components` with and without [fmt.html].
+- Findings of swift-format rules with LF, CRLF, CR alone and a byte mark: the same places.
+- About 1,000 Swift texts from the tests of the crate, formatted with two spaces, four spaces and tabs, then linted with --fix and formatted again. What the linter changes settles after one more run, but for a label in a tuple of one element, which Swift itself refuses.
+- A Rust module that is left out stays as it is when the file that names it is formatted.
+
+## Open, not repaired
+
+- With `[fmt.swift] print_width` or `lineLength` below 79, `rasp fmt` writes a `{` on a line of its own that `opening_brace` reports, and `rasp lint --fix` joins it again. The linter does not know the settings of the formatter; passing them touches every entry point of the Swift linter. Proven at a width of 60. The first review named it as a choice.
+- `func f()  // a` above `{}` is reported by `opening_brace`, and neither `rasp fmt` nor `--fix` moves the brace past the comment. 0.1.10 and SwiftLint report it too.
+- Comments such as `// swiftlint:disable:next` are searched one by one for each finding. In the release 0.1.10, 8,000, 16,000 and 32,000 of them in one file take 0.25, 1.3 and 12 s. Older than this work, and no real file has so many.
+- With `style = "biome"`, Markdown, YAML and TOML files count as skipped and are not named with a reason. 0.1.10 does the same beside a biome.json.
+
+## Choices
+
+- `#!/usr/bin/env pypy` stays Python 3. The command of that name is Python 2 on some systems and Python 3 on others, like `python`.
+- Tabs count as eight columns in `opening_brace`, the widest that swift-format takes by default. With narrower tabs the rule stays silent a little too early, never the other way round.
