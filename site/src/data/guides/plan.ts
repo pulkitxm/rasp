@@ -4,7 +4,7 @@ import planAffected from "../../../../tests/fixtures/docs/plan-affected/output.t
 
 const guide: CommandGuide = {
   group: "Pipelines",
-  lead: "`rasp plan` prints the task graph that `rasp run` would execute, level by level, and says for each task whether it would run or come from the cache. Nothing is run and nothing is written, so it is safe to call anywhere.",
+  lead: "`rasp plan` prints the task graph that `rasp run` would execute, level by level, and says for each task whether it would run or come from the cache. Nothing is run and no file of the project is changed, so it is safe to call anywhere. What rasp learned about the installed programs is kept in `.rasp/cache`, so the next plan is faster; a project with nothing to cache gets no such folder.",
   sections: [
     {
       title: "How it works",

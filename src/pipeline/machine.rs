@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use twox_hash::XxHash3_128;
 
 use super::Loaded;
+use super::around::Around;
 use super::cache::{Cache, Content, Kept, Reads};
 use super::graph::Node;
 use super::programs::{self, Names};
@@ -329,7 +330,7 @@ fn names_in(dir: &Path, files: &[String], kept: &[Option<Kept>]) -> Named {
     named
 }
 
-fn known_names(cache: &Cache, dir: &Path, content: &Content) -> Arc<Named> {
+fn known_names(cache: &Cache, around: &Around, dir: &Path, content: &Content) -> Arc<Named> {
     static KNOWN: Mutex<BTreeMap<String, Arc<Named>>> = Mutex::new(BTreeMap::new());
     if content.files.is_empty() {
         return Arc::default();
@@ -341,11 +342,14 @@ fn known_names(cache: &Cache, dir: &Path, content: &Content) -> Arc<Named> {
     if let Some(named) = known().get(hash) {
         return Arc::clone(named);
     }
-    let named = Arc::new(cache.named(hash).unwrap_or_else(|| {
-        let named = names_in(dir, &content.files, &kept);
-        cache.keep_named(hash, &named);
-        named
-    }));
+    let named = cache.named(hash).map_or_else(
+        || {
+            let named = Arc::new(names_in(dir, &content.files, &kept));
+            around.keep_names(cache, hash, &named);
+            named
+        },
+        Arc::new,
+    );
     drop(known().insert(hash.to_owned(), Arc::clone(&named)));
     named
 }
@@ -482,7 +486,7 @@ pub(super) fn fingerprint(
 ) -> String {
     let named: Vec<Arc<Named>> = read
         .iter()
-        .map(|(dir, content)| known_names(cache, dir, content))
+        .map(|(dir, content)| known_names(cache, &loaded.around, dir, content))
         .filter(|named| !named.variables.is_empty() || !named.programs.is_empty())
         .collect();
     let mut programs = programs_of(node, &named);

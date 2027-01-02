@@ -870,6 +870,7 @@ pub(crate) fn plan(args: &PlanArgs) -> Result<ExitCode> {
     let cache = Cache::new(&loaded.root);
     let secrets = secrets_or_none(&graph, &loaded);
     let keys = compute_keys(&graph, &loaded, &secrets, &cache)?;
+    loaded.around.keep_what_was_learned(&cache);
     let status = |index: usize| planned(&graph, &keys, &cache, index);
     let mut out = std::io::stdout().lock();
     if args.json {
@@ -2009,7 +2010,9 @@ pub(crate) fn execute(
             scheduler.complete_all(&mut out, finished.collect())?;
         }
     })?;
-    loaded.around.keep_tools();
+    if scheduler.use_cache {
+        loaded.around.keep_what_was_learned(&scheduler.cache);
+    }
     let has_failed = scheduler
         .outcomes
         .iter()

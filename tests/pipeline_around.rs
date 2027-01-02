@@ -608,11 +608,9 @@ fn the_first_run_keeps_the_digests_of_its_programs() {
         "[tasks.seen]\nrun = \"git --version\"\ncache = true\n",
     )]);
     let root = project.path();
-    for args in [&["plan", "seen"][..], &["run", "seen", "--no-cache"]] {
-        let (code, shown) = rasp(root, args);
-        assert_eq!(code, Some(0), "{shown}");
-        assert_eq!(kept_digests_of_programs(root), None, "{args:?}");
-    }
+    let (code, shown) = rasp(root, &["run", "seen", "--no-cache"]);
+    assert_eq!(code, Some(0), "{shown}");
+    assert_eq!(kept_digests_of_programs(root), None, "{shown}");
     passes(root, "seen", false);
     let kept = kept_digests_of_programs(root).unwrap_or_default();
     assert!(kept.contains("git"), "{kept}");
