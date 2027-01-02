@@ -1903,6 +1903,30 @@ fn extract_escapes_what_a_message_would_read_as_syntax() {
 }
 
 #[test]
+fn extract_escapes_what_each_library_reads_as_syntax() {
+    let text = "Press &lt;b&gt; or &#39;A&#39;&gt;&#39;B&#39; &amp; go";
+    let jsx = format!("export const A = () => <p>{text}</p>;\n");
+    for (package, expected) in [
+        ("next-intl", "Press '<'b> or 'A''>'B' & go"),
+        ("@lingui/react", "Press <b> or 'A'>'B' & go"),
+        ("i18next", "Press <b> or 'A'>'B' & go"),
+    ] {
+        let package = format!("{{\"dependencies\":{{\"{package}\":\"5\"}}}}");
+        let (catalog, ..) = extracted(&package, "{}", ("src/A.jsx", &jsx));
+        let written: Vec<&Value> = catalog["a"].as_object().unwrap().values().collect();
+        assert_eq!(written, [expected], "{package}");
+    }
+    let vue = (
+        "src/A.vue",
+        "<template>\n  <p title=\"One&#10;two\">Save %{{ pct }} now</p>\n</template>\n",
+    );
+    let package = r#"{"dependencies":{"vue-i18n":"9"}}"#;
+    let (catalog, ..) = extracted(package, "{}", vue);
+    assert_eq!(catalog["a"]["saveNow"], "Save {'%'}{pct} now", "{catalog}");
+    assert_eq!(catalog["a"]["oneTwo"], "One\ntwo", "{catalog}");
+}
+
+#[test]
 fn extract_keeps_the_text_that_code_puts_between_two_texts() {
     let package = r#"{"dependencies":{"i18next":"23"}}"#;
     for (children, key, expected, shown) in [
