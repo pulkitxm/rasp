@@ -479,6 +479,12 @@ fn add_variables(
     const CI: &str = "CI";
     let (has_java, has_node) = (tools.contains_key("java"), tools.contains_key("node"));
     let in_the_task = variables_of_the_task(node);
+    let starts: Names = named
+        .iter()
+        .flat_map(|named| &named.variables)
+        .filter(|name| name.len() > 2 && name.ends_with('_'))
+        .cloned()
+        .collect();
     for variable in SET.iter() {
         let name = variable.name.as_str();
         if node.spec.env.contains_key(name) {
@@ -489,6 +495,7 @@ fn add_variables(
             && named.iter().any(|named| {
                 let variables = &named.variables;
                 variables.contains(name)
+                    || starts.iter().any(|start| name.starts_with(start.as_str()))
                     || cfg!(windows) && variables.iter().any(|named| is_the_same(named, name))
             });
         let is_read_by_a_tool = variable.is_read_by_tools && (has_java || name != JAVA_HOME)
