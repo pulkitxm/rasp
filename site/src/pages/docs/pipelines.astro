@@ -255,8 +255,11 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
   <p>
     In a monorepo, <code>workspaces = true</code> runs a task once in every
     workspace package, in that package's directory. A package at the root counts
-    too, such as a <code>Cargo.toml</code> with both <code>[package]</code> and{" "}
-    <code>[workspace]</code>. rasp reads the same
+    too when it is a crate, a Go module or a uv project, such as a{" "}
+    <code>Cargo.toml</code> with both <code>[package]</code> and{" "}
+    <code>[workspace]</code>. A <code>package.json</code> at the root is left
+    out, as <code>pnpm -r run</code> does it, because its scripts often start
+    the tasks of all others; <code>workspaces = ["."]</code> names it. rasp reads the same
     workspace config as{" "}
     <a href="/docs/commands/workspaces/">
       <code>rasp workspaces</code>

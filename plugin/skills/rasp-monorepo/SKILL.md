@@ -47,7 +47,7 @@ deps = ["build"]
 workspaces = ["apps/*"]
 ```
 
-`true` takes every package of `rasp workspaces`, also one at the root. `"^build"` waits for `build` in the packages that this one depends on. `rasp plan build` shows the order, and `rasp run build#web` runs it for one package. A package without that script fails, so name only the packages that have it in `workspaces`. The cache of such a task sees the files of its own package and those of its `deps`. When it reads others, set `cache = false`.
+`true` takes every package of `rasp workspaces`, also a crate or uv project at the root, but no root package.json. `"^build"` waits for `build` in the packages that this one depends on. `rasp plan build` shows the order, and `rasp run build#web` runs it for one package. A package without that script fails, so name only the packages that have it in `workspaces`. The cache of such a task sees the files of its own package and those of its `deps`. When it reads others, set `cache = false`.
 
 ## Rules for one package
 
