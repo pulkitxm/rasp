@@ -58,6 +58,7 @@ mod jvm_package;
 mod keep;
 mod kept_spaces;
 mod lang;
+mod last_words;
 mod left_out;
 mod lenient_json;
 mod lint_formats;

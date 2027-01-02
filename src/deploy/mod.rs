@@ -23,6 +23,7 @@ use self::recipe::Tool;
 use self::record::{Book, Ending, Release, Stage, State};
 use self::repo::{Commit, Repo};
 use crate::child::Leftover;
+use crate::last_words::LastWords;
 use crate::pipeline::config::Task;
 use crate::pipeline::exec::{self, Finished};
 use crate::pipeline::graph::Node;
@@ -619,7 +620,9 @@ fn deploy(
         secrets,
         tool: tool.as_ref(),
     };
+    let stopped = |stage, state: &State| stopped_at(target, commit, stage, state);
     let go = || -> Result<()> {
+        let words = stopped(Stage::Before, &state);
         before(loaded, target, &graphs, commit)?;
         if let Some(tool) = &tool {
             tool.check_it_is_there()?;
@@ -627,6 +630,8 @@ fn deploy(
         state.reach(Stage::Command);
         state.broken = Some(args.instead_of.as_ref().unwrap_or(&commit.id).clone());
         target.book.write(&state)?;
+        drop(words);
+        let words = stopped(Stage::Command, &state);
         let previous = previous.as_ref().map(|out| out.commit.as_str());
         let (finished, version) = way.command(node, Some(&commit.id), previous)?;
         if !finished.success {
@@ -647,6 +652,8 @@ fn deploy(
         }
         state.put_out(release.clone());
         target.book.write(&state)?;
+        drop(words);
+        let _words = stopped(Stage::Check, &state);
         way.check(&commit.id)?;
         release.is_good = true;
         state.put_out(release);
@@ -676,6 +683,27 @@ fn deploy(
         advice,
         elapsed: started.elapsed(),
     }))
+}
+
+fn stopped_at(target: &Target<'_>, commit: &Commit, reached: Stage, state: &State) -> LastWords {
+    let name = target.name;
+    let what = match reached {
+        Stage::Before => format!("stopped before {name} went out"),
+        Stage::Command | Stage::Rollback => format!(
+            "stopped while {} of {name} went out, so a part of it may be there",
+            commit.shown()
+        ),
+        Stage::Check => format!(
+            "{name} is out at {}, and the check was stopped",
+            commit.shown()
+        ),
+    };
+    let next = if reached == Stage::Before && state.broke_off().is_none() {
+        format!("start it again with `rasp deploy {name}`")
+    } else {
+        advice(target, state, reached)
+    };
+    LastWords::new(format!("{what}\n{next}"))
 }
 
 fn advice(target: &Target<'_>, state: &State, reached: Stage) -> String {
@@ -796,6 +824,10 @@ fn go_back(loaded: &Loaded, target: &Target<'_>, mut state: State, by: &str) -> 
         tool: tool.as_ref(),
     };
     let go = || -> Result<()> {
+        let _words = LastWords::new(format!(
+            "stopped while {name} went back\n{}",
+            advice(target, &state, Stage::Rollback)
+        ));
         let (finished, _) = way.command(node, Some(&commit.id), Some(&bad))?;
         if !finished.success {
             bail!(ended_with(&finished));
