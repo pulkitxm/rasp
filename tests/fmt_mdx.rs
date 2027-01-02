@@ -259,6 +259,12 @@ fn a_file_that_would_read_differently_is_left_alone() {
 }
 
 #[test]
+fn a_file_that_would_read_differently_is_named_with_the_line() {
+    let text = "---\ntitle: A\n---\n\n#   Title\n\nplain\n\nthe prefix *shop_v2_* is gone\n";
+    assert_kept(text, "would change what MDX reads at line 9");
+}
+
+#[test]
 fn code_keeps_every_character_of_its_strings_and_templates() {
     for text in [
         "export const code = `\nfirst   line\n\n    indented  _x_ *y*\n`;\n",

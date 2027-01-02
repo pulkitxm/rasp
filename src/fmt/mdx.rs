@@ -50,7 +50,7 @@ pub(crate) fn format(
 
 fn settled(
     text: &str,
-    expected: &[Item],
+    expected: &Outlined,
     pass: &dyn Fn(&str) -> Result<String>,
     format_code: FormatCode<'_>,
 ) -> Result<String> {
@@ -103,29 +103,34 @@ pub(crate) enum Lines {
 
 type FormatCode<'f> = &'f dyn Fn(Language, &str, Lines) -> Option<String>;
 
-fn read(text: &str) -> Result<Vec<Item>, String> {
+fn read(text: &str) -> Result<Outlined, String> {
     let text = readable(text);
     contained(move || outline(&text))
         .unwrap_or_else(|| Err("the MDX parser failed on it".to_owned()))
 }
 
 fn reads_the_same(
-    expected: &[Item],
+    expected: &Outlined,
     after: &str,
     format_code: FormatCode<'_>,
 ) -> Result<(), String> {
     let found =
         read(after).map_err(|error| format!("MDX could not read it once formatted: {error}"))?;
-    let same = expected.len() == found.len()
-        && expected
-            .iter()
-            .zip(&found)
-            .all(|(expected, found)| same_item(expected, found, format_code));
-    if same {
-        Ok(())
-    } else {
-        Err("formatting it would change what MDX reads".to_owned())
-    }
+    let (expected_items, found) = (&expected.items, &found.items);
+    let other = expected_items
+        .iter()
+        .zip(found)
+        .position(|(expected, found)| !same_item(expected, found, format_code))
+        .or_else(|| {
+            (expected_items.len() != found.len()).then(|| expected_items.len().min(found.len()))
+        });
+    let Some(other) = other else {
+        return Ok(());
+    };
+    let place = expected
+        .line_of(other)
+        .map_or_else(String::new, |line| format!(" at line {line}"));
+    Err(format!("formatting it would change what MDX reads{place}"))
 }
 
 fn same_meaning(before: &str, after: &str, format_code: FormatCode<'_>) -> Result<(), String> {
@@ -394,7 +399,7 @@ fn whole_ampersands(source: &str) -> String {
     out
 }
 
-fn outline(source: &str) -> Result<Vec<Item>, String> {
+fn outline(source: &str) -> Result<Outlined, String> {
     let left = Rc::new(Cell::new(UNFINISHED_CODE));
     outline_with(source, Braces::Balanced, &left).or_else(|error| {
         if left.get() == 0 {
@@ -404,7 +409,7 @@ fn outline(source: &str) -> Result<Vec<Item>, String> {
     })
 }
 
-fn outline_with(source: &str, braces: Braces, left: &Rc<Cell<usize>>) -> Result<Vec<Item>, String> {
+fn outline_with(source: &str, braces: Braces, left: &Rc<Cell<usize>>) -> Result<Outlined, String> {
     let mut outline = Outline::default();
     let body = outline.front_matter(source)?;
     outline.blank_lines = body.lines().map(is_blank_line).collect();
@@ -443,7 +448,10 @@ fn outline_with(source: &str, braces: Braces, left: &Rc<Cell<usize>>) -> Result<
     for item in &mut outline.items {
         item.unmark(marks);
     }
-    Ok(outline.items)
+    Ok(Outlined {
+        items: outline.items,
+        starts: outline.starts,
+    })
 }
 
 #[derive(Clone, Copy)]
@@ -645,9 +653,22 @@ enum Attribute {
     Spread(String),
 }
 
+struct Outlined {
+    items: Vec<Item>,
+    starts: Vec<(usize, usize)>,
+}
+
+impl Outlined {
+    fn line_of(&self, item: usize) -> Option<usize> {
+        let after = self.starts.partition_point(|(start, _)| *start <= item);
+        Some(self.starts.get(after.checked_sub(1)?)?.1)
+    }
+}
+
 #[derive(Default)]
 struct Outline {
     items: Vec<Item>,
+    starts: Vec<(usize, usize)>,
     space: Option<char>,
     inline: bool,
     keeps_lines: bool,
@@ -1078,6 +1099,9 @@ impl Outline {
     }
 
     fn node(&mut self, node: &Node) {
+        if let Some(position) = node.position() {
+            self.starts.push((self.items.len(), position.start.line));
+        }
         let block = is_block(node);
         if block {
             self.edge();
