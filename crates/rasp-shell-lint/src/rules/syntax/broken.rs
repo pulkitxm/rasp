@@ -246,6 +246,8 @@ mod tests {
         assert_eq!(places(1141, "bash", "{ a; } b\"c\" d"), ["1:8-1:12"]);
         assert_eq!(places(1141, "bash", "{ a; }\"b\""), ["1:7-1:10"]);
         assert_eq!(places(1073, "bash", "{ a; }$b"), [""; 0]);
+        assert_eq!(places(1073, "bash", "{ a; }\""), ["1:7-1:7"]);
+        assert_eq!(places(1070, "bash", "{ a; }\""), [""; 0]);
         assert_eq!(places(1073, "bash", "a \"${ b }\"").len(), 1);
         assert_eq!(
             all("[[ $a ]] b", &[1070, 1140, 1141]).concat(),
