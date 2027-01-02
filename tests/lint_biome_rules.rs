@@ -493,3 +493,19 @@ fn a_finding_says_in_words_what_its_repair_does() {
         assert!(out.contains(said), "{out}");
     }
 }
+
+#[test]
+fn import_meta_is_written_only_where_it_exists() {
+    let text = "import path from \"node:path\";\nexport const here = path.join(__dirname);\n";
+    for (manifest, is_repaired) in [("{}\n", false), ("{ \"type\": \"module\" }\n", true)] {
+        let repo = Repo::new("noGlobalDirnameFilename", "");
+        repo.write("package.json", manifest);
+        repo.write("a.ts", text);
+        assert_eq!(repo.found().len(), 1);
+        drop(repo.lint(&["--fix", "--fix-suggestions"]));
+        assert_eq!(
+            repo.read("a.ts").contains("import.meta.dirname"),
+            is_repaired
+        );
+    }
+}

@@ -65,6 +65,13 @@ pub(crate) fn is_commonjs(root: &AnyJsRoot, path: &Utf8Path) -> bool {
         }
 }
 
+pub(crate) fn may_become_commonjs(path: &Utf8Path) -> bool {
+    !matches!(path.extension(), Some("mjs" | "mts"))
+        && Project::of(path)
+            .manifest()
+            .is_some_and(|(_, manifest)| manifest.r#type != Some(PackageType::Module))
+}
+
 fn is_of_commonjs(name: &JsReferenceIdentifier) -> bool {
     let Ok(token) = name.value_token() else {
         return false;

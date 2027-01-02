@@ -1,4 +1,5 @@
 use crate::{JsRuleAction, services::semantic::Semantic};
+use crate::utils::commonjs::may_become_commonjs;
 use biome_analyze::{
     FixKind, Rule, RuleDiagnostic, RuleSource, context::RuleContext, declare_lint_rule,
 };
@@ -93,6 +94,9 @@ impl Rule for NoGlobalDirnameFilename {
     }
 
     fn action(ctx: &RuleContext<Self>, state: &Self::State) -> Option<JsRuleAction> {
+        if may_become_commonjs(ctx.file_path()) {
+            return None;
+        }
         let mut mutation = ctx.root().begin();
         let node = ctx.query();
         let syntax_token = state;
