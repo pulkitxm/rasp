@@ -430,6 +430,47 @@ fn config_edits_take_effect_at_once() {
     assert_eq!(rules(&client.published(&path, 1)), ["ruff/F401"]);
 }
 
+fn is_changed_elsewhere(client: &mut Client, path: &Path) {
+    client.tell(
+        "workspace/didChangeWatchedFiles",
+        &json!({ "changes": [{ "uri": uri(path), "type": 2 }] }),
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn the_compile_commands_that_a_build_writes_take_effect_at_once() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let text = "#include \"dep.h\"\nint a = DEP;\n";
+    let dir = project(&[("main.c", text), ("inc/dep.h", "#define DEP 1\n")]);
+    let tools = tempfile::tempdir().unwrap();
+    let tidy = tools.path().join("clang-tidy");
+    let path = dir.path().join("main.c");
+    std::fs::write(
+        &tidy,
+        format!(
+            "#!/bin/sh\ncase \"$*\" in *' -p '*) exit 0;; esac\necho \"{}:1:10: error: 'dep.h' file not found [clang-diagnostic-error]\"\nexit 1\n",
+            path.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&tidy, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let env = [("RASP_CLANG_TIDY", tidy.as_path())];
+    let mut client = Client::start_with(dir.path(), &json!({}), &env);
+    client.open(&path, text);
+    while client.published(&path, 1).is_empty() {}
+    let database = dir.path().join("build/compile_commands.json");
+    std::fs::create_dir_all(dir.path().join("build")).unwrap();
+    std::fs::write(
+        &database,
+        json!([{ "directory": dir.path(), "file": "main.c", "command": "cc -Iinc -c main.c" }])
+            .to_string(),
+    )
+    .unwrap();
+    is_changed_elsewhere(&mut client, &database);
+    while !client.published(&path, 1).is_empty() {}
+}
+
 #[test]
 fn a_broken_config_is_reported_and_never_clean() {
     let dir = project(&[("a.py", "x = 1\n"), ("rasp.toml", "nonsense = [\n")]);
