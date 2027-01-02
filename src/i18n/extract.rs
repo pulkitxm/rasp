@@ -6,6 +6,7 @@ use serde::Serialize;
 
 use super::config::KeyStyle;
 use super::formats::Message;
+use super::notation::{CLOSE, Notation, OPEN};
 use crate::keep::Change;
 use crate::style::plural;
 use crate::write::Fix;
@@ -55,6 +56,7 @@ pub(crate) struct Candidate {
     pub(crate) start: usize,
     pub(crate) end: usize,
     pub(crate) message: String,
+    pub(crate) marked: String,
     pub(crate) args: Vec<(String, String)>,
     pub(crate) attribute: Option<String>,
 }
@@ -163,11 +165,11 @@ fn finish_run(
     if !has_text {
         return;
     }
-    let mut message = String::new();
+    let mut marked = String::new();
     let mut args: Vec<(String, String)> = Vec::new();
     for piece in &pieces {
         match piece {
-            Piece::Text(s, e) => message.push_str(source.get(*s..*e).unwrap_or("")),
+            Piece::Text(s, e) => marked.push_str(source.get(*s..*e).unwrap_or("")),
             Piece::Arg(name, expression, _, _) => {
                 let mut unique = name.clone();
                 let mut n = 2;
@@ -178,15 +180,13 @@ fn finish_run(
                 if !args.iter().any(|(a, _)| *a == unique) {
                     args.push((unique.clone(), expression.clone()));
                 }
-                message.push('\u{0}');
-                message.push_str(&unique);
-                message.push('\u{1}');
+                marked.push(OPEN);
+                marked.push_str(&unique);
+                marked.push(CLOSE);
             }
         }
     }
-    let message = collapse(&message)
-        .replace('\u{0}', "{")
-        .replace('\u{1}', "}");
+    let marked = collapse(&marked);
     let mut start = pieces.first().map_or(0, |p| match p {
         Piece::Text(s, _) | Piece::Arg(_, _, s, _) => *s,
     });
@@ -214,7 +214,8 @@ fn finish_run(
     out.push(Candidate {
         start,
         end,
-        message,
+        message: Notation::Single.spelled(&marked),
+        marked,
         args,
         attribute: None,
     });
@@ -315,10 +316,12 @@ mod jsx {
                     && let Some(value) = literal.value.as_str()
                     && translatable(value, self.ignore)
                 {
+                    let text = super::collapse(value);
                     self.out.push(Candidate {
                         start: literal.span.start as usize,
                         end: literal.span.end as usize,
-                        message: super::collapse(value),
+                        message: text.clone(),
+                        marked: text,
                         args: Vec::new(),
                         attribute: Some(attr_name),
                     });
@@ -654,10 +657,12 @@ fn attributes_of(
         }
         let attr_start =
             start + whole.start() + (whole.as_str().len() - whole.as_str().trim_start().len());
+        let text = collapse(value);
         out.push(Candidate {
             start: attr_start,
             end: start + whole.end(),
-            message: collapse(value),
+            message: text.clone(),
+            marked: text,
             args: Vec::new(),
             attribute: Some(name.as_str().to_owned()),
         });
@@ -816,6 +821,7 @@ pub(crate) struct Options<'a> {
     pub(crate) separator: &'a str,
     pub(crate) function: Option<&'a str>,
     pub(crate) writes: bool,
+    pub(crate) notation: Notation,
 }
 
 fn read(path: &Path, rel: &str) -> Result<String> {
@@ -881,7 +887,8 @@ pub(crate) fn plan(
                 _ => None,
             };
             let line = super::formats::line_at(&source, candidate.start);
-            let reusable = reusable_key(namespace.as_deref(), &by_text, &taken, &candidate.message);
+            let message = options.notation.spelled(&candidate.marked);
+            let reusable = reusable_key(namespace.as_deref(), &by_text, &taken, &message);
             let (key, reused) = if let Some(key) = reusable {
                 (key, true)
             } else {
@@ -889,18 +896,18 @@ pub(crate) fn plan(
                     .clone()
                     .unwrap_or_else(|| format!("{scope}{}", options.separator));
                 let base = prefix + &options.style.render(&words(&candidate.message));
-                let key = match free_key(&taken, &base, options.separator, &candidate.message) {
+                let key = match free_key(&taken, &base, options.separator, &message) {
                     Ok(key) => key,
                     Err(why) => {
                         by_hand.push(format!("{rel}:{line}: {why}"));
                         continue;
                     }
                 };
-                drop(taken.insert(key.clone(), candidate.message.clone()));
+                drop(taken.insert(key.clone(), message.clone()));
                 _ = by_text
-                    .entry(candidate.message.clone())
+                    .entry(message.clone())
                     .or_insert_with(|| key.clone());
-                additions.push((key.clone(), Message::Text(candidate.message.clone())));
+                additions.push((key.clone(), Message::Text(message.clone())));
                 (key, false)
             };
             let column = column_at(&source, candidate.start);
@@ -922,7 +929,7 @@ pub(crate) fn plan(
                 path: rel.clone(),
                 line,
                 column,
-                text: candidate.message.clone(),
+                text: message,
                 key,
                 attribute: candidate.attribute.clone(),
                 replacement: replacement(syntax, &candidate, &call),
