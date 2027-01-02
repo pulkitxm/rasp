@@ -176,3 +176,42 @@ fn a_manifest_whose_values_grow_with_every_line_ends_soon() {
         assert!(passed < Duration::from_secs(20), "{name}: {passed:?}");
     }
 }
+
+#[test]
+fn names_of_one_settings_file_are_followed_over_every_step() {
+    let folder = tempfile::tempdir().unwrap();
+    let top = folder.path();
+    git(top);
+    let paths: Vec<String> = (0..4)
+        .map(|at| format!("\"@x/l{at}\": [\"libs/l{at}/src/index.ts\"]"))
+        .collect();
+    write(
+        top,
+        "tsconfig.base.json",
+        &format!(
+            "{{ \"compilerOptions\": {{ \"paths\": {{ {} }} }} }}\n",
+            paths.join(", ")
+        ),
+    );
+    for at in 0..4 {
+        let config = if at == 2 {
+            "{}\n"
+        } else {
+            "{ \"extends\": \"../../tsconfig.base.json\" }\n"
+        };
+        write(top, &format!("libs/l{at}/tsconfig.json"), config);
+        let text = format!("import \"@x/l{}\";\n", at + 1);
+        write(top, &format!("libs/l{at}/src/index.ts"), &text);
+    }
+    write(top, "libs/l0/rasp.toml", TASK);
+    let first = top.join("libs/l0");
+    assert!(!is_cached(&first));
+    assert!(is_cached(&first));
+    for at in 1..4 {
+        write(top, &format!("libs/l{at}/src/index.ts"), "export {};\n");
+        assert!(!is_cached(&first), "l{at}");
+        let text = format!("import \"@x/l{}\";\n", at + 1);
+        write(top, &format!("libs/l{at}/src/index.ts"), &text);
+        assert!(is_cached(&first), "l{at} as before");
+    }
+}
