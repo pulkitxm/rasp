@@ -18,7 +18,8 @@ fn after(name: &str, source: &str, args: &[&str]) -> String {
     std::fs::write(&path, source).unwrap();
     let said = rasp(dir.path(), args);
     let left = std::fs::read_to_string(&path).unwrap();
-    let names_it = ["F401", "I001", "SIM114", "RUF023"].map(|rule| said.contains(rule));
+    let rules = ["F401", "I001", "SIM114", "RUF023", "F841", "B009"];
+    let names_it = rules.map(|rule| said.contains(rule));
     assert!(left != source || names_it.contains(&true), "{name}: {said}");
     left
 }
@@ -91,6 +92,22 @@ fn branches_and_slots_keep_what_a_reader_needs() {
     assert_ne!(after("a.py", &bare, &fix), bare);
     let unread = "class Cup:\n    __slots__ = (\"tea\", \"milk\")\n";
     assert_ne!(after("a.py", unread, &fix), unread);
+}
+
+#[test]
+fn a_try_that_type_checks_stays_as_it_is() {
+    let again = "def tea(cup):\n    try:\n        return cup[0]\n    except TypeError as error:\n        if not cup:\n            error = ValueError(cup)\n            raise error\n        return None\n";
+    let asks = "def tea(cup: tuple[int, ...]) -> bool:\n    try:\n        getattr(cup, \"milk\")\n    except AttributeError:\n        return False\n    return True\n";
+    let fix = ["lint", "--fix", "--select", "F841,B009"];
+    for source in [again, asks] {
+        assert_eq!(after("a.py", source, &fix), source);
+        let unsafe_too = [&fix[..], &["--unsafe-fixes"]].concat();
+        assert_ne!(after("a.py", source, &unsafe_too), source);
+    }
+    let unused = again.replace("error = ValueError(cup)\n            raise error", "pass");
+    assert_ne!(after("a.py", &unused, &fix), unused);
+    let read = asks.replace("getattr(cup", "milk = getattr(cup");
+    assert_ne!(after("a.py", &read, &fix), read);
 }
 
 #[test]
