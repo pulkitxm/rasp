@@ -582,14 +582,23 @@ fn build(
         .fail_on
         .or(doctor.fail_on)
         .unwrap_or_else(default_fail_on);
-    let gate = gate(
+    let min_score = args.min_score.or(doctor.min_score);
+    let mut gate = gate(
         &gated,
         fail_on,
-        args.min_score.or(doctor.min_score),
+        min_score,
         head.scored.score,
         has_base,
         &head.engines,
     );
+    let mut notes = notes;
+    if head.files == 0 {
+        notes.push("no file was scored, so the score says nothing".to_owned());
+        if min_score.is_some() {
+            gate.passed = false;
+            gate.reasons.push("no file was scored".to_owned());
+        }
+    }
     let shown: BTreeSet<Category> = args.category.iter().copied().collect();
     let visible: Vec<Finding> = head
         .all

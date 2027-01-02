@@ -172,6 +172,24 @@ fn a_clean_project_scores_100_great() {
 }
 
 #[test]
+fn a_score_of_no_file_is_called_empty_and_passes_no_limit() {
+    let (_dir, root) = project(&[("a.js", "export const a = 1;\n")]);
+    std::fs::write(root.join("rasp.toml"), "[files]\nexclude = [\"**\"]\n").unwrap();
+    let plain = run(&root, &[]);
+    let shown = String::from_utf8_lossy(&plain.stdout);
+    assert_eq!(plain.status.code(), Some(0), "{shown}");
+    assert!(shown.contains("no file was scored"), "{shown}");
+    let limited = run(&root, &["--min-score", "80"]);
+    let shown = String::from_utf8_lossy(&limited.stdout);
+    assert_eq!(limited.status.code(), Some(1), "{shown}");
+    std::fs::write(root.join("rasp.toml"), "").unwrap();
+    let scored = run(&root, &["--min-score", "80"]);
+    let shown = String::from_utf8_lossy(&scored.stdout);
+    assert_eq!(scored.status.code(), Some(0), "{shown}");
+    assert!(!shown.contains("no file was scored"), "{shown}");
+}
+
+#[test]
 fn typescript_any_is_a_correctness_error() {
     let (_dir, root) = project(&[
         (

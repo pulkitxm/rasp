@@ -174,7 +174,10 @@ const guide: CommandGuide = {
               "`fail-on`",
               "`error`, `warn` or `none`: the lowest level that fails the run. The default is `error` when the `CI` variable is set and `none` otherwise.",
             ],
-            ["`min-score`", "Also fail when the score is below this number."],
+            [
+              "`min-score`",
+              "Also fail when the score is below this number, or when no file was scored.",
+            ],
             [
               "`[doctor.rules]`",
               "Rule levels that win over every pack: `off`, `warn` or `error`. Rule ids are `plugin/rule` for oxlint, `ruff/CODE`, `swiftlint/rule`, or the name of a [native rule](/docs/rules/). Rules you turn off are listed at the end of the report.",
@@ -273,7 +276,7 @@ const guide: CommandGuide = {
             ["`0`", "The gate passed."],
             [
               "`1`",
-              "The gate failed: a finding at or above `--fail-on`, or a score below `--min-score`. With a base, only new findings count.",
+              "The gate failed: a finding at or above `--fail-on`, or a score below `--min-score`, or no file at all when `--min-score` is set. With a base, only new findings count.",
             ],
             [
               "`2`",
