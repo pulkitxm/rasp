@@ -874,3 +874,25 @@ fn a_header_with_a_comment_ends_the_section_that_is_deleted() {
         "{out}"
     );
 }
+
+#[test]
+fn sorted_imports_that_biome_had_off_stay_off() {
+    for (config, is_on) in [
+        ("{ \"organizeImports\": { \"enabled\": false } }\n", false),
+        (
+            "{ \"organizeImports\": { \"enabled\": true }, \"linter\": { \"enabled\": false } }\n",
+            true,
+        ),
+    ] {
+        let repo = Repo::new(&[
+            ("biome.json", config),
+            (
+                "a.js",
+                "import b from \"b\";\nimport a from \"a\";\na(b);\n",
+            ),
+        ]);
+        let out = repo.rasp(&["config", "migrate"]);
+        let table = repo.read("rasp.toml");
+        assert_eq!(table.contains("organize-imports"), is_on, "{out}\n{table}");
+    }
+}

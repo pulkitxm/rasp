@@ -344,7 +344,10 @@ pub(super) fn moves(files: &Files) -> Result<Vec<Move>> {
         enabled == Some(false)
     };
     let is_linting = !is_off("/linter/enabled") && !is_off("/javascript/linter/enabled");
-    let is_sorting = config.get("assist").is_some() && organizer(&config).is_some();
+    let has_actions = config
+        .get("assist")
+        .or_else(|| config.get("organizeImports"));
+    let is_sorting = has_actions.is_some() && organizer(&config).is_some();
     let others = other_actions(&config);
     let own = config.get("overrides").and_then(Json::as_array);
     let is_on_below = own
@@ -408,6 +411,14 @@ pub(super) fn moves(files: &Files) -> Result<Vec<Move>> {
     }
     if !others.is_empty() {
         source.lost(others.join(", "), "rasp has nothing like it");
+    }
+    for key in ["include", "ignore"] {
+        if config.pointer(&format!("/organizeImports/{key}")).is_some() {
+            source.lost(
+                format!("organizeImports.{key}"),
+                "write it as an override of `biome/organize-imports` by hand",
+            );
+        }
     }
     Ok(vec![Move {
         source,
@@ -570,7 +581,10 @@ fn other_actions(config: &Json) -> Vec<String> {
 
 fn organizer(config: &Json) -> Option<&Json> {
     let is_off = |place: &str| config.pointer(place) == Some(&Json::Bool(false));
-    if is_off("/assist/enabled") || is_off("/javascript/assist/enabled") {
+    if is_off("/assist/enabled")
+        || is_off("/javascript/assist/enabled")
+        || is_off("/organizeImports/enabled")
+    {
         return None;
     }
     let none = &Json::Null;

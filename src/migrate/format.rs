@@ -47,8 +47,9 @@ const LEFT_BY_BIOME: [(&str, &[&str]); 4] = [
     ("toml", &["toml"]),
     ("html", &["html", "htm"]),
 ];
-const READ_OF_BIOME: [&str; 13] = [
+const READ_OF_BIOME: [&str; 14] = [
     "assist",
+    "organizeImports",
     "$schema",
     "root",
     "extends",
