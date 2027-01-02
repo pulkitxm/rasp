@@ -10,6 +10,8 @@ use biome_languages::HtmlFileSource;
 use biome_rowan::{AstNode, WalkEvent};
 use biome_rule_options::no_label_without_control::NoLabelWithoutControlOptions;
 
+use crate::html::a11y::get_truthy_aria_hidden_attribute;
+
 declare_lint_rule! {
     /// Enforce that a label element or component has a text label and an associated input.
     ///
@@ -102,11 +104,23 @@ impl Rule for NoLabelWithoutControl {
             return None;
         }
 
+        let tag = node.clone().as_any_html_tag_element()?;
+        if get_truthy_aria_hidden_attribute(&tag).is_some() {
+            return None;
+        }
+
         let has_text_content = has_accessible_label(options, node);
         let has_control_association = node.find_attribute_or_vue_binding("for").is_some()
             || has_nested_control(options, node, source_type);
 
         if has_text_content && has_control_association {
+            return None;
+        }
+        let text = node.syntax().text_trimmed().to_string();
+        let is_filled_elsewhere = ["{{", "{%", "${", "<%", "<?", "<slot"]
+            .iter()
+            .any(|template| text.contains(template));
+        if is_filled_elsewhere {
             return None;
         }
 
@@ -121,8 +135,10 @@ impl Rule for NoLabelWithoutControl {
         let mut diagnostic = RuleDiagnostic::new(
             rule_category!(),
             node.range(),
-            markup! {
-                "A form label must be associated with an input."
+            if state.has_control_association {
+                markup! { "A form label must have a text." }
+            } else {
+                markup! { "A form label must be associated with an input." }
             },
         ).note(markup! {
             "Assistive technologies rely on a label being associated with a control to announce it. Without the association, screen reader users cannot tell what the control is for."
@@ -154,6 +170,12 @@ fn has_label_attribute(options: &NoLabelWithoutControlOptions, attribute: &HtmlA
     let Some(attribute_name) = attribute_name.token_text_trimmed() else {
         return false;
     };
+    if attribute_name.eq_ignore_ascii_case("title") {
+        return attribute
+            .initializer()
+            .and_then(|init| init.value().ok())
+            .is_some_and(|value| has_label_attribute_value(&value));
+    }
     if !options
         .label_attributes()
         .iter()
@@ -231,6 +253,9 @@ fn has_nested_control(
                         continue;
                     };
                     let element_name = element_name.text();
+                    if element_name.contains('-') || element_name.eq_ignore_ascii_case("button") {
+                        return true;
+                    }
                     if options.input_components().iter().any(|name| {
                         if source_type.is_html() {
                             element_name.eq_ignore_ascii_case(name)

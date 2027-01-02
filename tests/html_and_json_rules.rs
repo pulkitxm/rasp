@@ -723,3 +723,34 @@ fn a_panel_takes_the_focus() {
         ],
     );
 }
+
+#[test]
+fn a_label_with_a_control_is_right() {
+    nothing_found(
+        "html-label-without-control",
+        &[
+            "<label><input type=\"file\" title=\"Tea\"></label>\n",
+            "<label>Tea <tea-input></tea-input></label>\n",
+            "<label>Tea <button type=\"button\">Cup</button></label>\n",
+            "<label>{{ field }}</label>\n",
+            "<label for=\"a\" aria-hidden=\"true\"></label>\n",
+        ],
+    );
+    each_found(
+        "html-label-without-control",
+        &[("<label>Tea</label>\n", "1:1")],
+    );
+}
+
+#[test]
+fn a_label_is_told_what_it_lacks() {
+    let config = rules(&["html-label-without-control"]);
+    let page = "<label for=\"a\"></label>\n<label>Tea</label>\n";
+    let dir = project(&[("rasp.toml", &config), ("a.html", page)]);
+    let run = compact(dir.path(), &[]);
+    let id = "error [html-label-without-control]";
+    let text = format!("a.html:1:1: {id} A form label must have a text.");
+    assert!(run.stdout.contains(&text), "{}", run.both());
+    let input = format!("a.html:2:1: {id} A form label must be associated with an input.");
+    assert!(run.stdout.contains(&input), "{}", run.both());
+}
