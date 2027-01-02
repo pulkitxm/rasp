@@ -4,12 +4,12 @@ use biome_diagnostics::Severity;
 use biome_html_syntax::{
     AnyHtmlAttribute, AnyHtmlElement, HtmlAttribute, HtmlElement, HtmlElementList, T,
 };
-use biome_rowan::AstNode;
+use biome_rowan::{AstNode, AstNodeList as _};
 use biome_rule_options::no_svg_without_title::NoSvgWithoutTitleOptions;
 
 use crate::html::Aria;
 use crate::html::a11y::{
-    get_truthy_aria_hidden_attribute, has_accessible_name, is_aria_hidden_true,
+    fills_content, get_truthy_aria_hidden_attribute, has_accessible_name, is_aria_hidden_true,
 };
 
 declare_lint_rule! {
@@ -137,7 +137,11 @@ impl Rule for NoSvgWithoutTitle {
             return None;
         }
 
-        if is_aria_hidden_true(&tag_element) || is_not_shown(node) {
+        let mut attributes = tag_element.attributes().iter();
+        if is_aria_hidden_true(&tag_element)
+            || is_not_shown(node)
+            || attributes.any(|attribute| fills_content(&attribute))
+        {
             return None;
         }
 
