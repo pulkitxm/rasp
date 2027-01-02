@@ -1,8 +1,9 @@
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::Context as _;
+use rustc_hash::FxHashMap;
 
 pub(crate) fn working_folder() -> anyhow::Result<PathBuf> {
     let folder = std::env::current_dir()
@@ -104,7 +105,7 @@ pub(crate) fn inside(root: &Path, path: PathBuf) -> PathBuf {
 
 #[derive(Default)]
 pub(crate) struct Canonical {
-    dirs: HashMap<PathBuf, PathBuf>,
+    dirs: FxHashMap<OsString, PathBuf>,
     last: Option<(PathBuf, PathBuf)>,
 }
 
@@ -132,7 +133,7 @@ impl Canonical {
         {
             return Ok(dir.join(name));
         }
-        let dir = if let Some(dir) = self.dirs.get(parent) {
+        let dir = if let Some(dir) = self.dirs.get(parent.as_os_str()) {
             dir.clone()
         } else {
             let dir = if cfg!(target_os = "linux") {
@@ -140,7 +141,7 @@ impl Canonical {
             } else {
                 parent.canonicalize()?
             };
-            drop(self.dirs.insert(parent.to_path_buf(), dir.clone()));
+            drop(self.dirs.insert(parent.into(), dir.clone()));
             dir
         };
         let canonical = dir.join(name);

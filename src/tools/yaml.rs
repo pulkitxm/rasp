@@ -29,15 +29,15 @@ pub(super) const SYNTAX: &str = "yaml/syntax";
 const DUPLICATE_KEYS: &str = "yaml/duplicate-keys";
 
 pub(crate) fn is_yaml(path: &Path) -> bool {
-    path.file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| {
-            let end = name.rsplit_once('.').map_or("", |(_, end)| end);
-            ["yml", "yaml"]
-                .iter()
-                .any(|known| end.eq_ignore_ascii_case(known))
-                && crate::engine::name_skip(name).is_none()
-        })
+    let is_text = || path.file_name().is_some_and(|name| name.to_str().is_some());
+    super::by_name::name_of(path).is_some_and(|name| {
+        let end = name.rsplit_once('.').map_or("", |(_, end)| end);
+        ["yml", "yaml"]
+            .iter()
+            .any(|known| end.eq_ignore_ascii_case(known))
+            && (path.to_str().is_some() || is_text())
+            && crate::engine::name_skip(&name).is_none()
+    })
 }
 
 pub(super) fn lint(root: &Path, files: &[PathBuf], config: &Config) -> Linted {
