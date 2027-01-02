@@ -666,3 +666,42 @@ fn only_what_a_page_links_to_runs_its_lint_step_again() {
         passes(&app, "lint", true);
     }
 }
+
+#[test]
+fn a_format_step_runs_again_when_a_config_in_the_home_folder_changes() {
+    let project = project(&[
+        ("rasp.toml", ""),
+        ("a.rs", "fn main() {\n    a();\n}\n"),
+        ("b.php", "<?php\n\nif ($a) {\n    b();\n}\n"),
+    ]);
+    for (name, text) in [
+        (".rustfmt.toml", "hard_tabs = true\n"),
+        (".config/rustfmt/rustfmt.toml", "hard_tabs = true\n"),
+        (".config/mago.toml", "[formatter]\ntab-width = 2\n"),
+    ] {
+        let home = tempfile::tempdir().unwrap();
+        write(home.path(), name, "");
+        let code = || {
+            let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+                .args(["run", "fmt"])
+                .current_dir(project.path())
+                .env("HOME", home.path())
+                .env("RASP_NO_DAEMON", "1")
+                .env("RUSTUP_HOME", rustup())
+                .env_remove("XDG_CONFIG_HOME")
+                .env_remove("RASP_CACHE_DIR")
+                .env_remove("GITHUB_ACTIONS")
+                .output()
+                .unwrap();
+            output.status.code()
+        };
+        assert_eq!(code(), Some(0), "{name}");
+        write(home.path(), name, text);
+        assert_eq!(code(), Some(1), "{name} changed");
+    }
+}
+
+fn rustup() -> std::path::PathBuf {
+    let named = std::env::var_os("RUSTUP_HOME").map(std::path::PathBuf::from);
+    named.unwrap_or_else(|| std::env::home_dir().unwrap().join(".rustup"))
+}

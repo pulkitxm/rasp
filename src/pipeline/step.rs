@@ -56,12 +56,28 @@ const VARIABLES: [&str; 24] = [
     "VIRTUAL_ENV",
 ];
 pub(super) const SIGN: &str = "drizzle.config.";
-const HOME_CONFIGS: [&str; 6] = [
+const HOME_CONFIGS: [&str; 22] = [
+    ".cargo/config",
+    ".cargo/config.toml",
     ".hadolint.yaml",
     ".rubocop.yml",
+    ".rustfmt.toml",
     ".shellcheckrc",
+    "Library/Application Support/rustfmt/.rustfmt.toml",
+    "Library/Application Support/rustfmt/rustfmt.toml",
+    "mago.json",
+    "mago.toml",
+    "mago.yaml",
+    "mago.yml",
+    "rustfmt.toml",
     ".config/hadolint.yaml",
+    ".config/mago.json",
+    ".config/mago.toml",
+    ".config/mago.yaml",
+    ".config/mago.yml",
     ".config/ruff/ruff.toml",
+    ".config/rustfmt/.rustfmt.toml",
+    ".config/rustfmt/rustfmt.toml",
     ".config/shellcheckrc",
 ];
 
