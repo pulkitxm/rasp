@@ -2442,14 +2442,7 @@ fn engine_reports(
         codes.push(crash::once("external notes", || external.settle(setup))?);
     }
     if let Some(script) = script {
-        let homes = setup.tree.homes();
-        let denies = homes.iter().any(|home| home.config.lint.deny_warnings);
-        let args = without_format(script.args()).into_iter();
-        let args: Vec<OsString> = [OsString::from("--format"), OsString::from("json")]
-            .into_iter()
-            .chain(args.filter(|arg| !denies || !is_quiet(arg)))
-            .collect();
-        let mut script = script.as_json(&args)?;
+        let mut script = as_json(setup, &script)?;
         if pick_scripts(setup, only.as_ref(), &mut script) {
             codes.push(setup.forgiven(script_report(setup, script, &mut json)?));
         }
@@ -3245,11 +3238,41 @@ fn shown_beside_python(setup: &Setup, quiet: bool) -> Result<Option<usize>> {
     Ok(Some(scan(setup, found.scripts)?.beside_python))
 }
 
+fn a_folder_denies(setup: &Setup) -> bool {
+    let homes = setup.tree.homes();
+    homes.iter().any(|home| home.config.lint.deny_warnings)
+}
+
+fn as_json(setup: &Setup, script: &oxlint::Invocation) -> Result<oxlint::Invocation> {
+    let denies = a_folder_denies(setup);
+    let args = without_format(script.args()).into_iter();
+    let args: Vec<OsString> = [OsString::from("--format"), OsString::from("json")]
+        .into_iter()
+        .chain(args.filter(|arg| !denies || !is_quiet(arg)))
+        .collect();
+    script.as_json(&args)
+}
+
+fn said_by_oxlint(setup: &Setup, script: oxlint::Invocation) -> Result<u8> {
+    let may_deny = !setup.flag(DENY_WARNINGS) && !setup.exits_zero() && a_folder_denies(setup);
+    let again = may_deny.then(|| as_json(setup, &script)).transpose()?;
+    let code = setup.settle(oxlint::run(script)?);
+    match again.filter(|_| code == 0) {
+        Some(again) => script_code(setup, again, &mut Vec::new()),
+        None => Ok(code),
+    }
+}
+
 fn said_as_json(setup: &Setup, script: oxlint::Invocation) -> Result<u8> {
     let mut json = Vec::new();
-    let code = setup.forgiven(script_report(setup, script, &mut json)?);
+    let code = script_code(setup, script, &mut json);
     rasp_write::stdout().lock().write_all(&json)?;
-    let text = String::from_utf8_lossy(&json);
+    code
+}
+
+fn script_code(setup: &Setup, script: oxlint::Invocation, json: &mut Vec<u8>) -> Result<u8> {
+    let code = setup.forgiven(script_report(setup, script, json)?);
+    let text = String::from_utf8_lossy(json);
     let found = pipeline::parse_lint(&text, &setup.root, &setup.cwd)
         .map_or_else(Vec::new, |(found, _)| found);
     setup.denied(code, &found)
@@ -3339,7 +3362,7 @@ fn lint_with(
             script.accept_no_files();
             crash::once("oxlint", || said_as_json(&setup, script))?
         } else {
-            let code = crash::once("oxlint", || Ok(setup.settle(oxlint::run(script)?)))?;
+            let code = crash::once("oxlint", || said_by_oxlint(&setup, script))?;
             if setup.flag(DIFF) && details::has_safe_repairs() {
                 let files = BTreeSet::from(["the JavaScript and TypeScript files".to_owned()]);
                 let error = tools::WithoutDiff(files);
