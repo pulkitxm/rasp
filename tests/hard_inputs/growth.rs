@@ -23,6 +23,7 @@ const FORMATTED: &[(&str, &str)] = &[
     ("a.html", "template_open_styles"),
     ("a.html", "fluid"),
     ("a.js", "semicolons"),
+    ("a.ts", "constructors_in_comments"),
     ("a.ts", "non_null_member_chain"),
     ("a.ts", "non_null_members_after_a_call"),
     ("a.ts", "non_null_members_of_a_long_left_side"),
