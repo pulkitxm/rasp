@@ -258,7 +258,7 @@ def leaves(kind, text):
             if kind == "rust" and node.type == "use_declaration":
                 own = [use_paths(source[node.start_byte : node.end_byte].decode())]
             if node.type == "modifiers":
-                into.extend(sorted(own))
+                into.extend(sorted(filter(None, own)))
             elif node.type == "mod_item" and node.end_point.row != node.start_point.row:
                 into.extend(own)
             else:
