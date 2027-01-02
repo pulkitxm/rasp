@@ -181,7 +181,7 @@ impl Rule for NoUnnecessaryTemplateExpression {
             match element {
                 AnyJsTemplateElement::JsTemplateChunkElement(chunk) => {
                     let token = chunk.template_chunk_token().ok()?;
-                    content.push_str(token.text_trimmed());
+                    push_part(&mut content, token.text_trimmed());
                 }
                 AnyJsTemplateElement::JsTemplateElement(elem) => {
                     let expr = elem.expression().ok()?;
@@ -193,7 +193,7 @@ impl Rule for NoUnnecessaryTemplateExpression {
                     };
                     let value_token = string_lit.value_token().ok()?;
                     let inner = inner_string_text(&value_token);
-                    content.push_str(inner.text());
+                    push_part(&mut content, inner.text());
                 }
             }
         }
@@ -228,4 +228,21 @@ impl Rule for NoUnnecessaryTemplateExpression {
             mutation,
         ))
     }
+}
+
+fn push_part(content: &mut String, part: &str) {
+    let before = content.strip_suffix("\\0").map(str::len);
+    if let Some(before) = before
+        && part.starts_with(|c: char| c.is_ascii_digit())
+        && content[..before]
+            .bytes()
+            .rev()
+            .take_while(|byte| *byte == b'\\')
+            .count()
+            .is_multiple_of(2)
+    {
+        content.truncate(before);
+        content.push_str("\\x00");
+    }
+    content.push_str(part);
 }

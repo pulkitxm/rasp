@@ -135,7 +135,7 @@ fn a_fix_that_can_change_what_code_does_is_only_a_suggestion() {
             "noUnnecessaryTemplateExpression",
             "a.js",
             "export const text = `\\0${\"1\"}`;\n",
-            "export const text = \"\\01\";\n",
+            "export const text = \"\\x001\";\n",
         ),
         (
             "noUselessContinue",
