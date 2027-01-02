@@ -303,6 +303,45 @@ fn a_fix_that_keeps_what_code_does_is_written_by_fix_alone() {
     }
 }
 
+fn fixed(rule: &str, file: &str, before: &str) -> String {
+    let repo = Repo::new(rule, "");
+    repo.write(file, before);
+    drop(repo.lint(&["--fix", "--fix-suggestions"]));
+    repo.read(file)
+}
+
+fn is_found(rule: &str, file: &str, text: &str) -> bool {
+    let repo = Repo::new(rule, "");
+    repo.write(file, text);
+    !repo.found().is_empty()
+}
+
+fn stays_as_it_is(rule: &str, file: &str, texts: &[&str]) {
+    for text in texts {
+        assert!(is_found(rule, file, text), "{rule} finds nothing in {text}");
+        assert_eq!(fixed(rule, file, text), *text, "{rule}");
+    }
+}
+
+#[test]
+fn a_suggested_fix_never_drops_a_comment() {
+    stays_as_it_is(
+        "noFlatMapIdentity",
+        "a.js",
+        &["export const all = shops.flatMap(/* same */ (shop) => shop);\n"],
+    );
+    stays_as_it_is(
+        "useArrowFunction",
+        "a.js",
+        &["export const open = function /* late */ () { return 1; };\n"],
+    );
+    stays_as_it_is(
+        "noUselessContinue",
+        "a.js",
+        &["for (const shop of shops) {\n  open(shop);\n  continue; // next one\n}\n"],
+    );
+}
+
 #[test]
 fn a_rel_is_written_behind_the_comment_of_the_last_attribute() {
     let repo = Repo::new("noBlankTarget", "");
