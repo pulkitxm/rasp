@@ -32,6 +32,20 @@ const PRETTIER: [&str; 6] = [
     ".prettierrc.json5",
     ".prettierrc.toml",
 ];
+const CODE_OF_PRETTIER: [&str; 12] = [
+    ".prettierrc.js",
+    ".prettierrc.cjs",
+    ".prettierrc.mjs",
+    ".prettierrc.ts",
+    ".prettierrc.cts",
+    ".prettierrc.mts",
+    "prettier.config.js",
+    "prettier.config.cjs",
+    "prettier.config.mjs",
+    "prettier.config.ts",
+    "prettier.config.cts",
+    "prettier.config.mts",
+];
 const SILENT: [&str; 4] = ["$schema", "overrides", "filepath", "editorconfig"];
 const PARSER_FLAGS: [(&str, &str); 6] = [
     ("unsafeParameterDecoratorsEnabled", "parameter_decorators"),
@@ -96,7 +110,16 @@ pub(super) fn moves(files: &Files) -> Result<Vec<Move>> {
         }
     }
     let Some((name, removal, config)) = prettier_config(files)? else {
-        return ignored(files, Vec::new(), Table::new(), step);
+        let mut steps = ignored(files, Vec::new(), Table::new(), step)?;
+        if let Some(name) = CODE_OF_PRETTIER.iter().find(|name| files.has(name)) {
+            let mut source = Source::new(*name, TARGET);
+            source.lost(
+                "the whole file",
+                "it is code, so write its settings into [fmt] by hand",
+            );
+            steps.extend(moved(source, Table::new(), Proof::Format));
+        }
+        return Ok(steps);
     };
     let mut source = Source::new(name, TARGET);
     let table = prettier(files, &config, &mut source);

@@ -36,13 +36,26 @@ const BIOME: &[&str] = &["biome.json", "biome.jsonc", ".biome.json", ".biome.jso
 const OTHERS: &[&str] = &[
     ".oxlintrc.json",
     ".oxlintrc.jsonc",
+    "oxlint.config.ts",
+    "oxlint.config.mts",
     ".swift-format",
     "_typos.toml",
     ".typos.toml",
     "typos.toml",
     "knip.json",
     "knip.jsonc",
+    ".knip.json",
+    ".knip.jsonc",
+    "knip.ts",
+    "knip.js",
+    "knip.config.ts",
+    "knip.config.js",
+    ".depcheckrc",
+    ".depcheckrc.json",
+    ".depcheckrc.yaml",
+    ".depcheckrc.yml",
 ];
+const IN_A_PACKAGE: [&str; 4] = ["eslintConfig", "prettier", "knip", "depcheck"];
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum ConfigCommand {
@@ -381,12 +394,23 @@ fn holds_settings(path: &Path) -> bool {
         name if name.starts_with(".prettierrc") || name.starts_with("prettier.config.") => {
             return true;
         }
-        "setup.cfg" | "tox.ini" => &["[flake8]", "[isort]", "[tool:isort]"],
-        "pyproject.toml" => &["[tool.black]", "[tool.isort]", "[tool.flake8]"],
+        "package.json" => {
+            let text = crate::engine::read_text(path).unwrap_or_default();
+            let package = serde_json::from_str::<serde_json::Value>(&text).unwrap_or_default();
+            return IN_A_PACKAGE.iter().any(|key| package.get(key).is_some());
+        }
+        "setup.cfg" | "tox.ini" => &["[flake8", "[isort", "[tool:isort"],
+        "pyproject.toml" => &["[tool.black", "[tool.isort", "[tool.flake8", "[tool.typos"],
+        "Cargo.toml" => &["[package.metadata.typos", "[workspace.metadata.typos"],
         _ => return false,
     };
-    crate::engine::read_text(path)
-        .is_ok_and(|text| text.lines().any(|line| headers.contains(&line.trim_end())))
+    let is_one = |line: &str| {
+        let mut rests = headers
+            .iter()
+            .filter_map(|header| line.strip_prefix(header));
+        rests.any(|rest| rest.starts_with([']', '.']))
+    };
+    crate::engine::read_text(path).is_ok_and(|text| text.lines().any(is_one))
 }
 
 fn unread(files: &Files) -> Option<String> {

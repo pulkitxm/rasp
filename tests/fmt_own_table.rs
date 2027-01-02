@@ -734,3 +734,17 @@ fn every_setting_of_biome_is_named() {
         assert!(out.contains(&format!("left out {name}: ")), "{out}");
     }
 }
+
+#[test]
+fn a_prettier_config_in_javascript_is_named() {
+    for name in ["prettier.config.js", ".prettierrc.mjs"] {
+        let repo = Repo::new(&[(name, "export default { semi: false };\n")]);
+        let (code, out) = repo.run(&["config", "migrate", "--remove-sources"]);
+        assert_eq!(code, 0, "{out}");
+        assert!(
+            out.contains("not imported the whole file: it is code"),
+            "{out}"
+        );
+        assert!(repo.exists(name), "{out}");
+    }
+}
