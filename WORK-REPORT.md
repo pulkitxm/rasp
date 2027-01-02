@@ -1,57 +1,49 @@
-Speed of 0.1.11: run warm +1.8 %, plan +1.6 %. But python lint cold +31.0 %, lint +14.5 %, lint cold +13.0 %: the job will fail
+Speed of 0.1.11 at 0b1a0b578: every command is below 3 %, exit code 0. Largest: lint warm +2.4 %, python lint cold +2.4 %, lint cold +2.1 %, run warm +1.7 %, plan +1.6 %. watch +1.1 %
 
-# State of 12:45 UTC, not finished
+# State of 13:18 UTC, not finished
 
-df2431b0a against 1d51d125d (0.1.10), both built with the settings of the job "No command gets slower":
-`python3 scripts/bench.py count --base <1d51d125d> --head <df2431b0a> --limit 3 --jobs 3 --only "run warm" --only plan`
-
-| command | base | head | change |
-|---|---:|---:|---:|
-| run warm | 34,719,335 | 35,331,969 | +1.8 % |
-| plan | 37,309,497 | 37,889,491 | +1.6 % |
-| binary bytes | 184,186,904 | 184,833,456 | +0.4 % |
-
-Both are below 2.5 %: no repair of the speed is needed. All commands, the same pair, `scripts/bench.py count --limit 3 --jobs 3`, exit code 1:
+0b1a0b578 against 1d51d125d (0.1.10), both built with the settings of the job "No command gets slower":
+`python3 scripts/bench.py count --base <1d51d125d> --head <0b1a0b578> --limit 3 --jobs 4`
 
 ```
 command                     base            head   change
-start                    2217745         2220220    +0.1%
-check cold              35747185        35747059    -0.0%
-check warm              16694469        16701127    +0.0%
-fmt cold               359452934       360391572    +0.3%
-fmt warm                28285227        28289825    +0.0%
-fmt rust                34236827        34718662    +1.4%
-lint cold              178804799       202030059   +13.0%
-lint warm               58804450        60269825    +2.5%
-spell cold             175476285       175517198    +0.0%
-spell warm              76839773        76840327    +0.0%
-grep                    12183274        12185827    +0.0%
-files                   14450580        14483127    +0.2%
-loc                     22915197        22917406    +0.0%
-lint                   146376283       167613327   +14.5%
-lint one                 4516994         4525880    +0.2%
-long line              158716799       158741094    +0.0%
-python lint cold       546198580       715378398   +31.0%
-python lint warm        18000220        18007350    +0.0%
-python fmt cold        690486966       691133010    +0.1%
-python fmt warm         15918514        15927149    +0.1%
-deadcode js            100453437       100456755    +0.0%
-deadcode python         25268340        25270336    +0.0%
-audit web               16114573        16117329    +0.0%
-i18n check              90723103        90717662    -0.0%
-schema check            26376711        26379791    +0.0%
-run warm                34716879        35333043    +1.8%
-plan                    37309637        37895782    +1.6%
-ci import               59515174        59518270    +0.0%
-doctor                  50651032        50873809    +0.4%
-watch                  255713758       262418112    +2.6%
-binary bytes           184186904       184833456    +0.4%
-lint cold needs 13.0% more instructions, the limit is 3%
-lint needs 14.5% more instructions, the limit is 3%
-python lint cold needs 31.0% more instructions, the limit is 3%
+start                    2217745         2217985    +0.0%
+check cold              35776492        35769934    -0.0%
+check warm              16710847        16714421    +0.0%
+fmt cold               359473761       360346481    +0.2%
+fmt warm                28275531        28320798    +0.2%
+fmt rust                34699852        34274272    -1.2%
+lint cold              178794359       182560179    +2.1%
+lint warm               58797611        60233943    +2.4%
+spell cold             175483678       175541407    +0.0%
+spell warm              76828368        76829275    +0.0%
+grep                    12183644        12183042    -0.0%
+files                   14465545        14501423    +0.2%
+loc                     22915151        22914775    -0.0%
+lint                   146391033       148203296    +1.2%
+lint one                 4509515         4514026    +0.1%
+long line              158695940       158731615    +0.0%
+python lint cold       546011584       559153758    +2.4%
+python lint warm        18000220        18006733    +0.0%
+python fmt cold        690413934       691167721    +0.1%
+python fmt warm         15929662        15934156    +0.0%
+deadcode js            100493691       100430770    -0.1%
+deadcode python         25266944        25264792    -0.0%
+audit web               16106086        16113255    +0.0%
+i18n check              90726681        90719621    -0.0%
+schema check            26377106        26377792    +0.0%
+run warm                34720425        35316841    +1.7%
+plan                    37311151        37891891    +1.6%
+ci import               59516603        59527810    +0.0%
+doctor                  50658460        50873802    +0.4%
+watch                  266107396       268990488    +1.1%
+binary bytes           184186904       184850248    +0.4%
 ```
 
-Cause: `loads_in_another_order` in crates/rasp-ruff/src/careful.rs calls `moves_a_part`, and that parses every Python file a second time, also when no import has to be sorted (52 of the 56 million more instructions in a project of 300 Python files). The far folders add nothing: a build of this branch has +0.0 % in all three.
-`patches/speed-of-0-1-11.patch` on top of df2431b0a parses only when there is a fix of the imports and a comment that can open or end a part. The result is the same by reasoning: without such a comment there is one part, without a fix the question is not asked. Not built and not measured yet.
+None is above 2.5 %, so there is no patch. `watch` gives another number in every run (+2.6 % before, +1.1 % now): its own noise is about 1.5 %.
+
+Same bytes: 2,310 real Python files of Django 5.1 and sympy 1.13.3, 1,102 of them with a pair of marks put around imports (`# region`, `[START `, `--8<--`, `tag::`, `###{`), in the others some imports put out of order. `rasp lint --fix` of df2431b0a and of 0b1a0b578 writes the same bytes into all of them (1,532 files changed) and prints the same findings.
+
+Still to come: the tests of the Python fixes at 0b1a0b578, and three real projects (Django 5.1, rxjs 7.8.1, bokeh 3.6.0).
 
 Found beside it: with 100 packages that share aliases and that all reach each other, the first run is slow: 7.8 s here, 0.4 s with 0.1.10. The code of 0.1.11 has the same cause: after every finished task the far folders are read again.
