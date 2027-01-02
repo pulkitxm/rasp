@@ -13,9 +13,9 @@ use biome_languages::HtmlFileSource;
 use biome_rowan::AstNode as _;
 use camino::Utf8Path;
 
-use crate::Problem;
 use crate::css::Place;
 use crate::native::{Found, rules_for, unread};
+use crate::{Change, Problem};
 
 pub(crate) use services::aria::Aria;
 
@@ -74,10 +74,36 @@ pub fn problems(text: &str, path: &Utf8Path, rules: &Rules) -> Result<Vec<Found>
     if parsed.has_errors() {
         return Err(unread(parsed.diagnostics().first()));
     }
-    Ok(run(text, parsed.tree(), rules, |services| {
+    let mut found = run(text, parsed.tree(), rules, |services| {
         services.insert_service(source);
         services.insert_service(Arc::new(AriaRoles));
-    }))
+    });
+    for change in found.iter_mut().filter_map(|one| one.problem.fix.as_mut()) {
+        if joins_what_is_left(text, change) {
+            change.text.push(' ');
+        }
+    }
+    Ok(found)
+}
+
+fn joins_what_is_left(text: &str, change: &Change) -> bool {
+    let Some((before, rest)) = text.split_at_checked(change.start) else {
+        return false;
+    };
+    let Some((gone, after)) = rest.split_at_checked(change.end - change.start) else {
+        return false;
+    };
+    let is_attribute = change.text.is_empty()
+        && !gone.trim_start().starts_with('<')
+        && before.chars().next_back() != gone.chars().next_back();
+    let has_space = |c: char| c.is_ascii_whitespace();
+    is_attribute
+        && !before.ends_with(has_space)
+        && match after.chars().next() {
+            Some('/') => !before.ends_with(['"', '\'']),
+            Some(next) => next != '>' && !has_space(next),
+            None => false,
+        }
 }
 
 pub fn styles(text: &str, path: &Utf8Path) -> Result<Vec<(Range<usize>, Place)>, Problem> {

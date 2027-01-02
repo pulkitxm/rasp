@@ -328,10 +328,19 @@ fn changed(before: &str, after: &str, is_safe: bool) -> Option<Change> {
         .sum();
     let old = old.get(..old.len() - end)?;
     let new = new.get(..new.len() - end)?;
+    let end = start + old.len();
+    let is_word = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
+    let has_space = old.starts_with(char::is_whitespace) || old.ends_with(char::is_whitespace);
+    let (left, right) = (before.get(..start)?, before.get(end..)?);
+    let joins_words = new.is_empty()
+        && has_space
+        && left.chars().next_back() != old.chars().next_back()
+        && left.ends_with(|c| is_word(c) || matches!(c, '"' | '\'' | '}'))
+        && right.starts_with(is_word);
     (!old.is_empty() || !new.is_empty()).then(|| Change {
         start,
-        end: start + old.len(),
-        text: new.to_owned(),
+        end,
+        text: if joins_words { " " } else { new }.to_owned(),
         is_safe,
     })
 }

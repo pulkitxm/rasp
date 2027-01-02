@@ -472,3 +472,61 @@ fn a_style_with_template_tags_is_named_and_makes_no_error() {
     assert_eq!(run.code, Some(0), "{}", run.both());
     assert!(run.stdout.contains("is not checked"), "{}", run.both());
 }
+
+#[test]
+fn an_attribute_that_is_taken_out_leaves_the_others_apart() {
+    let ids = [
+        "html-access-key",
+        "html-autofocus",
+        "html-distracting-elements",
+        "html-noninteractive-tabindex",
+        "html-valid-aria-props",
+    ];
+    let config = rules(&ids);
+    let cases = [
+        (
+            "<main\n  tabindex=\"0\" id=\"tea\">Tea</main>",
+            "<main id=\"tea\">Tea</main>",
+        ),
+        (
+            "<main\n  tabindex=\"0\"\n  id=\"tea\">Tea</main>",
+            "<main\n  id=\"tea\">Tea</main>",
+        ),
+        (
+            "<main\n  autofocus tabindex=\"0\" aria-tea=\"a\" id=\"tea\">Tea</main>",
+            "<main id=\"tea\">Tea</main>",
+        ),
+        (
+            "<main autofocus=\"\"id='tea'class=\"a\">Tea</main>",
+            "<main id='tea'class=\"a\">Tea</main>",
+        ),
+        (
+            "<main id='tea'autofocus=\"\"class=\"a\">Tea</main>",
+            "<main id='tea' class=\"a\">Tea</main>",
+        ),
+        ("<input type=text accesskey=\"b\"/>", "<input type=text />"),
+        (
+            "<input type=\"text\" accesskey=\"b\"/>",
+            "<input type=\"text\" />",
+        ),
+        ("<main autofocus>Tea</main>", "<main>Tea</main>"),
+        (
+            "<main tabindex=\"0\" title=\"tea\">Tea</main>",
+            "<main title=\"tea\">Tea</main>",
+        ),
+        (
+            "<main title=\"tea\"tabindex=\"0\"id=\"tea\">Tea</main>",
+            "<main title=\"tea\"id=\"tea\">Tea</main>",
+        ),
+        ("<p>a<blink>b</blink><b>c</b></p>", "<p>a<b>c</b></p>"),
+        ("<p>a<blink>b</blink>c</p>", "<p>ac</p>"),
+    ];
+    for (bad, good) in cases {
+        let text = format!("{bad}\n");
+        let dir = project(&[("rasp.toml", &config), ("a.html", &text)]);
+        let run = rasp(dir.path(), &["check", "--fix"]);
+        let now = std::fs::read_to_string(dir.path().join("a.html")).unwrap();
+        let now = now.trim_end().replace("<main >", "<main>");
+        assert_eq!(now, good, "{}", run.both());
+    }
+}

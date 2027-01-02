@@ -202,6 +202,25 @@ fn a_fix_that_can_change_what_code_does_is_only_a_suggestion() {
 }
 
 #[test]
+fn an_attribute_that_is_taken_out_leaves_the_others_apart() {
+    for (before, after) in [
+        (
+            "export const a = <nav\n  role=\"navigation\" id=\"tea\">Tea</nav>;\n",
+            "export const a = <nav id=\"tea\">Tea</nav>;\n",
+        ),
+        (
+            "export const a = <nav\n  id=\"tea\"\n  role=\"navigation\" hidden>Tea</nav>;\n",
+            "export const a = <nav\n  id=\"tea\" hidden>Tea</nav>;\n",
+        ),
+    ] {
+        let repo = Repo::new("noRedundantRoles", "");
+        repo.write("a.jsx", before);
+        drop(repo.lint(&["--fix", "--fix-suggestions"]));
+        assert_eq!(repo.read("a.jsx"), after);
+    }
+}
+
+#[test]
 fn a_fix_that_keeps_what_code_does_is_written_by_fix_alone() {
     for (rule, file, before, after) in [
         (
