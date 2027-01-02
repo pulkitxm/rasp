@@ -25,7 +25,7 @@ impl Repo {
         Self { _dir: dir, root }
     }
 
-    fn rasp(&self, args: &[&str]) -> String {
+    fn output(&self, args: &[&str]) -> (Option<i32>, String) {
         let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
             .args(args)
             .current_dir(&self.root)
@@ -39,11 +39,12 @@ impl Repo {
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         );
-        assert_eq!(
-            output.status.code(),
-            Some(0),
-            "rasp {args:?} failed:\n{out}"
-        );
+        (output.status.code(), out)
+    }
+
+    fn rasp(&self, args: &[&str]) -> String {
+        let (code, out) = self.output(args);
+        assert_eq!(code, Some(0), "rasp {args:?} failed:\n{out}");
         out
     }
 
@@ -67,12 +68,10 @@ impl Repo {
 #[cfg(feature = "js")]
 #[test]
 fn a_prettier_config_in_javascript_moves_and_its_file_stays() {
-    for name in ["prettier.config.mjs", ".prettierrc.js"] {
-        let export = if name.ends_with(".mjs") {
-            "export default"
-        } else {
-            "module.exports ="
-        };
+    for (name, export) in [
+        ("prettier.config.mjs", "export default"),
+        (".prettierrc.js", "module.exports ="),
+    ] {
         let config = format!("{export} {{ singleQuote: true }};\n");
         let repo = Repo::new(&[
             (name, &config),
@@ -295,4 +294,36 @@ fn comments_that_do_not_go_over_are_counted() {
         repo.read("setup.cfg"),
         "# of the package\n[metadata]\nname = shop\n"
     );
+}
+
+#[test]
+fn every_settings_file_at_the_top_is_named() {
+    let repo = Repo::new(&[
+        (".editorconfig", "root = true\n"),
+        ("rustfmt.toml", "max_width = 90\n"),
+        (".golangci.yml", "version: \"2\"\n"),
+        (".yamllint", "extends: default\n"),
+        (".pylintrc", "[MAIN]\n"),
+        ("cspell.json", "{}\n"),
+        ("pyproject.toml", "[tool.codespell]\nskip = \"a\"\n"),
+        ("package.json", "{ \"stylelint\": {} }\n"),
+        (".prettierrc", "{ \"semi\": false }\n"),
+        (".prettierrc.toml", "semi = true\n"),
+        ("setup.cfg", "[flake8]\nselect = E\n"),
+        (".flake8", "[flake8]\nselect = F\n"),
+    ]);
+    let out = repo.rasp(&["config", "migrate"]);
+    for said in [
+        "rasp reads .editorconfig, rustfmt.toml where they are, so keep them",
+        "not read .golangci.yml: rasp does not import the settings of golangci-lint, so keep it for as long as you run golangci-lint",
+        "not read .yamllint: ",
+        "not read .pylintrc: ",
+        "not read cspell.json: ",
+        "not read [tool.codespell] in pyproject.toml: ",
+        "not read `stylelint` in package.json: ",
+        "not read .prettierrc.toml: Prettier reads .prettierrc and stops there, so nothing of it is in rasp.toml",
+        "not read .flake8: Flake8 reads [flake8] in setup.cfg and stops there, so nothing of it is in rasp.toml",
+    ] {
+        assert!(out.contains(said), "{said} is missing:\n{out}");
+    }
 }

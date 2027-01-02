@@ -1,4 +1,5 @@
 mod actions;
+mod beside;
 #[cfg(feature = "js")]
 mod biome;
 mod comments;
@@ -515,10 +516,11 @@ fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     let top = crate::hooks::toplevel(&std::env::current_dir()?)?;
     let mut files = Files::new(&top);
     let mut sources = Vec::new();
+    let beside = beside::Beside::new(&files)?;
     eslint::import(&mut files, &mut sources)?;
     let is_draft = is_draft(&mut files, &mut sources)?;
     python::import(&mut files, &mut sources)?;
-    let notes: Vec<String> = unread(&files).into_iter().collect();
+    let mut notes: Vec<String> = unread(&files).into_iter().collect();
     let mut out = std::io::stdout().lock();
     let mut removed = Vec::new();
     let mut kept = Vec::new();
@@ -554,6 +556,12 @@ fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
         retarget(&mut sources);
     }
     sources.extend(moved.sources);
+    let said: Vec<String> = [&notes, &removed, &kept, &moved.notes]
+        .into_iter()
+        .flatten()
+        .cloned()
+        .collect();
+    notes.extend(beside.notes(&sources, &said));
     if sources.is_empty() {
         say(&mut out, &notes)?;
         crate::footer::say(
