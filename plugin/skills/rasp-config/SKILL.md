@@ -20,7 +20,7 @@ One `rasp.toml` configures the whole project:
 - GitHub workflows: `[lint.actions]`
 - spelling: `[spell]`
 - unused code: `[deadcode]`
-- hooks, tasks and pipelines: `[hooks]`, `[tasks]` and `[pipelines]`
+- `[hooks]`, `[tasks]`, `[pipelines]` and `[deploy]`
 
 Does the project still have a config of Prettier, Biome, ESLint, oxlint, typos, actionlint or knip? `rasp config migrate` moves it and proves the result. Do not write a table next to it by hand: the table wins.
 
@@ -63,7 +63,7 @@ message = "use the client in src/api.ts"
 files = ["src/**/*.ts"]
 ```
 
-`preset = "strict"` turns every rule on: ask first. For a key that is not here, run `rasp schema` and look it up.
+`preset = "strict"` makes most rules errors: ask first. Rules for CSS, HTML and JSON stay off until `[rules]` names them. Look other keys up in `rasp schema`.
 
 ## Leave things out honestly
 

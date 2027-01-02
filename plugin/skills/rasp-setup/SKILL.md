@@ -32,8 +32,7 @@ rasp fmt --check
 - Exit `0`: nothing to repair. Exit `1`: findings. Exit `2`: something could not be checked. Read the reason first.
 - A `Skipped` line that names a command, such as `go mod download`, means these files were not linted. Run it and lint again.
 - rasp also covers languages the project never checked, such as YAML and Markdown. Ask before you format those.
-- Configs of Prettier, Biome's formatter, EditorConfig, ruff, oxlint and typos are read as they are. Do not copy them.
-- An ESLint, Black, isort or Flake8 config, husky, lint-staged, lefthook or pre-commit: go on with the `rasp-migrate` skill.
+- Settings belong in `rasp.toml` alone. When the project has a config of Prettier, Biome, ESLint, oxlint, typos, actionlint or knip, or hooks of husky, lint-staged, lefthook or pre-commit, go on with the `rasp-migrate` skill, which moves them there.
 
 ## 3. Repair the findings
 
