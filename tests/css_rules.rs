@@ -609,3 +609,19 @@ fn a_property_that_some_browser_or_mail_program_reads_is_known() {
         ],
     );
 }
+
+#[test]
+fn an_unknown_media_feature_is_reported_at_its_name() {
+    nothing_found(
+        "css-unknown-media-feature-name",
+        &[
+            "@media (-webkit-min-device-pixel-ratio: 2) { a { top: 0; } }\n",
+            "@media (min--moz-device-pixel-ratio: 2) { a { top: 0; } }\n",
+            "@media (-ms-high-contrast: active) { a { top: 0; } }\n",
+            "@media (-webkit-transform-3d) { a { top: 0; } }\n",
+        ],
+    );
+    let two = "@media screen and (min-widht: 9px), (400px <= hight <= 700px) { a { top: 0; } }\n";
+    let found = places("css-unknown-media-feature-name", two);
+    assert_eq!(found, ["1:20", "1:47"]);
+}
