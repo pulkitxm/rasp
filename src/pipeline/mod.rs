@@ -196,12 +196,12 @@ pub(crate) fn load(config: Option<&Path>) -> Result<Loaded> {
         .collect::<Vec<_>>()
         .join("\n");
     let is_found_anyway = |path: &Path| {
-        let names = crate::config::FILE_NAMES;
-        names.iter().any(|name| path.ends_with(name))
+        let mut usual = crate::config::FILE_NAMES.iter();
+        usual.any(|name| path.ends_with(name))
     };
-    let named = config.filter(|path| !is_found_anyway(path));
+    let given = config.filter(|path| !is_found_anyway(path));
     Ok(Loaded {
-        named: named.map(|path| cwd.join(path)),
+        named: given.map(|path| cwd.join(path)),
         around: around::Around::new(&root),
         far: far::Known::new(&root),
         root,
