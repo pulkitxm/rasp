@@ -49,6 +49,7 @@ use self::pages::{PathGlobs, Shard};
 use self::run::{Job, Settings, progress};
 use self::runtime::Runtime;
 use self::serve::StaticServer;
+use self::static_audit::Chosen;
 use self::store::Store;
 use self::summary::{Failure, Report};
 use crate::diagnostic::Diagnostic;
@@ -421,12 +422,30 @@ fn static_page(
     Ok(found)
 }
 
+fn chosen(found: &Found, site: usize, web: &WebConfig, only_given: bool) -> Result<Chosen> {
+    if only_given {
+        let pages = found.pages.iter().filter(|page| page.site == site);
+        return Ok(Chosen::Files(
+            pages.filter_map(|page| page.file.clone()).collect(),
+        ));
+    }
+    if web.include.is_empty() && web.exclude.is_empty() {
+        return Ok(Chosen::All);
+    }
+    let include = (!web.include.is_empty()).then(|| PathGlobs::new(&web.include, "include"));
+    Ok(Chosen::Matching {
+        include: include.transpose()?,
+        exclude: PathGlobs::new(&web.exclude, "exclude")?,
+    })
+}
+
 fn static_pass(
     report: &mut Report,
     found: &Found,
     root: &Path,
     web: &WebConfig,
     headers: &Headers,
+    only_given: bool,
 ) -> Result<()> {
     let config = &web.static_audit;
     let allowed = PathGlobs::new(&web.allow_redirects, "allow-redirects")?;
@@ -445,8 +464,9 @@ fn static_pass(
         .collect();
     for (index, site) in found.sites.iter().enumerate() {
         if let Kindred::Folder(folder) = &site.place {
+            let chosen = chosen(found, index, web, only_given)?;
             let (pages, diagnostics, unread) =
-                static_audit::audit_dir(&folder.dir, &folder.mount, root, config)?;
+                static_audit::audit_dir(&folder.dir, &folder.mount, root, config, &chosen)?;
             report.failed.extend(unread.into_iter().map(|page| Failure {
                 url: page.clone(),
                 message: format!("{page} is not a file that rasp can read"),
@@ -729,7 +749,6 @@ impl Pass<'_> {
             page.file.is_none() && site.is_some_and(|site| matches!(site.place, Kindred::Folder(_)))
         };
         if args.static_only
-            && !args.repair.fix
             && !args.pages.is_empty()
             && !found.pages.is_empty()
             && found.pages.iter().all(is_missing)
@@ -757,10 +776,17 @@ impl Pass<'_> {
             && web.static_audit.enabled
             && args.shard.is_none_or(|shard| shard.index == 1)
         {
-            static_pass(&mut report, &found, root, web, headers)?;
+            static_pass(
+                &mut report,
+                &found,
+                root,
+                web,
+                headers,
+                !args.pages.is_empty(),
+            )?;
             if args.static_only && report.static_pages == 0 && report.failed.is_empty() {
                 bail!(
-                    "no page was audited; check the exclude list under [audit.web.static], or whether the site is built"
+                    "no page was audited; check include and exclude, the exclude list under [audit.web.static], or whether the site is built"
                 );
             }
         }
