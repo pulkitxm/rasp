@@ -163,15 +163,20 @@ fn blocks(text: &str, lang: Lang) -> Vec<Block> {
 
 fn is_code(tag: &str) -> bool {
     let lower = tag.to_ascii_lowercase();
-    let after = lower
-        .split_ascii_whitespace()
-        .find_map(|part| part.strip_prefix("type="));
-    let kind = after
-        .unwrap_or("")
-        .trim_start_matches(['"', '\''])
-        .split(['"', '\'', '>'])
-        .next()
-        .unwrap_or("");
+    let value = |name: &str| {
+        let mut parts = lower.split_ascii_whitespace();
+        let after = parts.find_map(|part| part.strip_prefix(name))?;
+        after
+            .trim_start_matches(['"', '\''])
+            .split(['"', '\'', '>'])
+            .next()
+    };
+    let kind = value("type=");
+    let language = value("language=").filter(|_| kind.is_none());
+    if language.is_some_and(|language| language.starts_with("vb")) {
+        return false;
+    }
+    let kind = kind.unwrap_or("");
     let is_data = ["json", "importmap", "speculationrules"]
         .iter()
         .any(|data| kind.contains(data));
