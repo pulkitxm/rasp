@@ -750,7 +750,7 @@ fn of_the_machine(
     loaded: &Loaded,
     node: &Node,
     content: &Content,
-    upstream: &[Read],
+    (upstream, files): (&[Read], &BTreeSet<PathBuf>),
 ) -> Option<String> {
     _ = node.spec.run.as_ref()?;
     let beyond = upstream
@@ -759,7 +759,7 @@ fn of_the_machine(
     let read: Vec<(&Path, &Content)> = std::iter::once((node.dir.as_path(), content))
         .chain(beyond)
         .collect();
-    Some(machine::fingerprint(cache, loaded, node, &read))
+    Some(machine::fingerprint(cache, loaded, node, &read, files))
 }
 
 fn node_key(
@@ -849,7 +849,7 @@ fn node_key(
                 ring.loaded,
                 node,
                 &content,
-                &upstream,
+                (&upstream, &beyond.files),
             ))
             .collect(),
     })?))

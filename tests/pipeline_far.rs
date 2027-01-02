@@ -4299,3 +4299,33 @@ fn a_path_from_the_root_counts_only_in_the_repository_and_beside_it() {
         assert!(!is_cached(&said, "test"), "{folder}: {said}");
     }
 }
+
+#[test]
+fn a_variable_that_only_a_file_above_reads_runs_the_task_again() {
+    let dir = project(&[
+        ("package.json", r#"{"name": "top", "private": true}"#),
+        ("app/package.json", r#"{"name": "app"}"#),
+        (
+            "app/a.js",
+            "const a = require(\"../tools/a.js\");\nmodule.exports = a;\n",
+        ),
+        ("tools/a.js", "module.exports = process.env.SHOP_MODE;\n"),
+        (
+            "babel.config.js",
+            "module.exports = { mode: process.env.SHOP_STYLE };\n",
+        ),
+        ("rasp.toml", IN_APP),
+    ]);
+    let cached = |name: &str, value: &str| {
+        let mut command = rasp(dir.path(), &["run", "test"]);
+        let output = command.env(name, value).output().unwrap();
+        is_cached(&text(&output.stdout), "test")
+    };
+    assert!(!cached("SHOP_OTHER", "1"));
+    assert!(cached("SHOP_OTHER", "2"));
+    assert!(!cached("SHOP_MODE", "1"));
+    assert!(cached("SHOP_MODE", "1"));
+    assert!(!cached("SHOP_MODE", "2"));
+    assert!(!cached("SHOP_STYLE", "1"));
+    assert!(cached("SHOP_STYLE", "1"));
+}

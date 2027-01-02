@@ -55,6 +55,10 @@ fn end_of(name: &str) -> &str {
     name.rsplit_once('.').map_or("", |(_, end)| end)
 }
 
+pub(crate) fn is_code(name: &str) -> bool {
+    CODE.contains(&end_of(name)) || name.ends_with(".gradle") || name.ends_with(".kts")
+}
+
 fn may_name_others(file: &str) -> bool {
     let (folder, name) = file.rsplit_once('/').unwrap_or(("", file));
     let end = end_of(name);

@@ -1,8 +1,9 @@
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
-use std::path::{MAIN_SEPARATOR_STR, Path};
+use std::path::{MAIN_SEPARATOR_STR, Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 use twox_hash::XxHash3_128;
@@ -353,6 +354,27 @@ pub(super) fn known_names(cache: &Cache, dir: &Path, content: &Content) -> Arc<N
     named
 }
 
+fn names_of_a_file(path: &Path) -> Option<Arc<Named>> {
+    type Known = BTreeMap<PathBuf, (SystemTime, u64, Arc<Named>)>;
+    static KNOWN: Mutex<Known> = Mutex::new(BTreeMap::new());
+    let name = path
+        .file_name()?
+        .to_str()
+        .filter(|name| ways::is_code(name))?;
+    let about = path.metadata().ok()?;
+    let (changed, length) = (about.modified().ok()?, about.len());
+    let known = || KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((at, size, named)) = known().get(path)
+        && (*at, *size) == (changed, length)
+    {
+        return Some(Arc::clone(named));
+    }
+    let named = Arc::new(names_in(path.parent()?, &[name.to_owned()], &[]));
+    let kept = (changed, length, Arc::clone(&named));
+    drop(known().insert(path.to_path_buf(), kept));
+    Some(named)
+}
+
 fn is_the_same(left: &str, right: &str) -> bool {
     if cfg!(windows) {
         left.eq_ignore_ascii_case(right)
@@ -482,10 +504,12 @@ pub(super) fn fingerprint(
     loaded: &Loaded,
     node: &Node,
     read: &[(&Path, &Content)],
+    files: &BTreeSet<PathBuf>,
 ) -> String {
     let named: Vec<Arc<Named>> = read
         .iter()
         .map(|(dir, content)| known_names(cache, dir, content))
+        .chain(files.iter().filter_map(|path| names_of_a_file(path)))
         .filter(|named| !named.variables.is_empty() || !named.programs.is_empty())
         .collect();
     let mut programs = programs_of(node, &named);
