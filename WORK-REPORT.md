@@ -11,8 +11,14 @@ In progress. Eight commits of `trial-growth` sit on `5a9b02bfe` (one-settings-fi
 - A limit of 10 seconds no longer takes the short path of the SQL runner (below 10 s it asks each folder once before the clock starts). Two other tests of `tests/sql_crash.rs` still run with 5 seconds and keep that path tested.
 - The clock: with a lock, Kotlin formatting on 4 processors took 4.54 percent longer (95 percent range +3.57 to +5.58, 40 rounds); a second run gave 4.20 percent for the atomic number (2.69 to 5.24). C, Buf and Dart showed no clear difference. The atomic number is taken. It had a race (after a pause, one thread could see time go back by 200 ms or to 0); that is repaired, and `crates/rasp-write/tests/watched.rs` finds the old version in 3 of 3 runs.
 - Instructions of every command: within 0.1 percent of the base, `check tsx cold` 43.5 percent fewer.
-- Whole suite and the tests that take a permission away as a user that is not root: see the end.
-- The parity tests against other programs need the pinned versions: Prettier 3.10.3 (the container had 3.10.2: one test fails with it, 113 pass with 3.10.3), knip and vulture (not installed: all pass once they are). Four tests of `tests/grep_parity.rs` fail with the ripgrep of the container, with the same arguments with the program of the base.
+- `cargo test --workspace --no-fail-fast`: 960 result lines. What failed on the first pass failed for lack of a program or its version in the container, and was run again:
+  - 28 tests of `deadcode_*` want knip and vulture, which were not installed: all pass with them.
+  - `fmt_js_unformatted`: one test fails beside Prettier 3.10.2, all 113 pass beside the pinned 3.10.3.
+  - `ruff_parity`: 3 tests fail beside ruff 0.16.9, all 7 pass beside 0.17.7.
+  - `oxlint_parity`: wants oxlint 1.98.0. With it 61 pass and `help` and `help_short` fail, and the same two fail with the program of the base.
+  - `grep_parity`: 4 tests fail beside the ripgrep of the container, with the same arguments with the program of the base.
+- The 130 test files that take a permission away, run as a user that is not root: all pass, apart from the four of `grep_parity` above and two tests that start the cargo of the user that built them.
+- `runs_the_rules_that_each_preset_selects` of the TFLint crate takes 98.4 seconds with the base and 99.0 with this branch in the same folder (it reads the whole checkout around it, and 1.3 seconds outside of one).
 
 ## Traps
 
