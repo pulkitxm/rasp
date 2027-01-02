@@ -32,7 +32,7 @@ impl Reordered {
 #[derive(PartialEq, Eq)]
 pub(super) struct Meaning {
     pub(super) code: u64,
-    pub(super) comments: Vec<Vec<u8>>,
+    pub(super) comments: Vec<u64>,
 }
 
 impl Meaning {
@@ -47,7 +47,7 @@ impl Meaning {
         let mut lexer = Lexer::new(Input::from_file(file), lexer);
         while let Some(Ok(token)) = lexer.advance() {
             if token.kind.is_comment() {
-                comments.extend(words(token.value));
+                comments.extend(words(token.value).map(hash_of));
             } else if !token.kind.is_trivia() {
                 tokens.push(token);
             }
@@ -66,7 +66,132 @@ impl Meaning {
     }
 }
 
-fn words(comment: &[u8]) -> impl Iterator<Item = Vec<u8>> {
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Likeness {
+    Same,
+    ButCommas,
+    Unclear,
+}
+
+pub(super) fn likeness(before: &File, after: &File, settings: LexerSettings) -> Likeness {
+    let mut before = Tokens::of(before, settings);
+    let mut after = Tokens::of(after, settings);
+    loop {
+        match (before.next(), after.next()) {
+            (Some(left), Some(right)) if is_the_same(&left, &right) => {}
+            (None, None) => break,
+            _ => return Likeness::Unclear,
+        }
+    }
+    let is_read = !before.is_broken && !after.is_broken;
+    if !is_read || before.comments.finish() != after.comments.finish() {
+        Likeness::Unclear
+    } else if before.commas == after.commas {
+        Likeness::Same
+    } else {
+        Likeness::ButCommas
+    }
+}
+
+struct Tokens<'src> {
+    lexer: Lexer<'src>,
+    comments: DefaultHasher,
+    held: Option<Token<'src>>,
+    last: Option<TokenKind>,
+    commas: Vec<usize>,
+    given: usize,
+    is_broken: bool,
+}
+
+impl<'src> Tokens<'src> {
+    fn of(file: &'src File, settings: LexerSettings) -> Self {
+        Self {
+            lexer: Lexer::new(Input::from_file(file), settings),
+            comments: DefaultHasher::new(),
+            held: None,
+            last: None,
+            commas: Vec::new(),
+            given: 0,
+            is_broken: false,
+        }
+    }
+
+    fn read(&mut self) -> Option<Token<'src>> {
+        if let Some(held) = self.held.take() {
+            return Some(held);
+        }
+        loop {
+            let token = self.lexer.advance()?;
+            let Ok(token) = token else {
+                self.is_broken = true;
+                return None;
+            };
+            if token.kind.is_comment() {
+                for word in words(token.value) {
+                    word.hash(&mut self.comments);
+                }
+            } else if !token.kind.is_trivia() {
+                return Some(token);
+            }
+        }
+    }
+}
+
+impl<'src> Iterator for Tokens<'src> {
+    type Item = Token<'src>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let mut token = self.read()?;
+        let follows_an_item = self.last.is_some_and(|last| {
+            !matches!(
+                last,
+                TokenKind::Comma
+                    | TokenKind::LeftParenthesis
+                    | TokenKind::LeftBracket
+                    | TokenKind::LeftBrace
+            )
+        });
+        if token.kind == TokenKind::Comma && follows_an_item {
+            match self.read() {
+                Some(next) if closes_a_list(next.kind) => {
+                    self.commas.push(self.given);
+                    token = next;
+                }
+                next => self.held = next,
+            }
+        }
+        self.given += 1;
+        self.last = Some(token.kind);
+        Some(token)
+    }
+}
+
+const fn closes_a_list(kind: TokenKind) -> bool {
+    matches!(
+        kind,
+        TokenKind::RightParenthesis | TokenKind::RightBracket | TokenKind::RightBrace
+    )
+}
+
+fn is_the_same(left: &Token<'_>, right: &Token<'_>) -> bool {
+    left.kind == right.kind
+        && (left.value == right.value
+            || left.kind == TokenKind::LiteralString
+                && plain(left.value)
+                    .zip(plain(right.value))
+                    .is_some_and(|(left, right)| left == right))
+}
+
+fn plain(string: &[u8]) -> Option<&[u8]> {
+    let (b'"' | b'\'', rest) = string.split_first()? else {
+        return None;
+    };
+    let (_, text) = rest.split_last()?;
+    let needs_care = |byte: &u8| matches!(byte, b'\\' | b'$' | b'"' | b'\'');
+    (!text.iter().any(needs_care)).then_some(text)
+}
+
+fn words(comment: &[u8]) -> impl Iterator<Item = &[u8]> {
     comment
         .split(u8::is_ascii_whitespace)
         .map(|word| {
@@ -76,7 +201,7 @@ fn words(comment: &[u8]) -> impl Iterator<Item = Vec<u8>> {
             let kept = start
                 .zip(end)
                 .and_then(|(start, end)| word.get(start..=end));
-            kept.unwrap_or_default().to_vec()
+            kept.unwrap_or_default()
         })
         .filter(|word| !word.is_empty())
 }
@@ -448,8 +573,47 @@ mod tests {
         Meaning::of(&file, program, settings.lexer, reordered)
     }
 
+    fn alike(left: &str, right: &str) -> Likeness {
+        let [left, right] = [left, right].map(|code| {
+            let text = format!("<?php\n{code}\n");
+            File::ephemeral(Cow::Borrowed(b"a.php"), Cow::Owned(text.into_bytes()))
+        });
+        likeness(&left, &right, ParserSettings::default().lexer)
+    }
+
     fn same(left: &str, right: &str) -> bool {
-        meaning(left, AS_WRITTEN) == meaning(right, AS_WRITTEN)
+        let is_same = meaning(left, AS_WRITTEN) == meaning(right, AS_WRITTEN);
+        assert!(
+            is_same || alike(left, right) == Likeness::Unclear,
+            "{left}\n{right}"
+        );
+        is_same
+    }
+
+    #[test]
+    fn the_same_tokens_need_no_closer_look() {
+        for (left, right, expected) in [
+            ("$a=f(1,2);", "$a = f(\n    1, 2\n);", Likeness::Same),
+            (
+                "$a=[1,2];",
+                "$a = [\n    1,\n    2,\n];",
+                Likeness::ButCommas,
+            ),
+            ("f([1,], 2);", "f([1], 2,);", Likeness::ButCommas),
+            ("$a = \"it\";", "$a = 'it';", Likeness::Same),
+            ("// one\n// two\na();", "/* one two */ a();", Likeness::Same),
+            ("$a = \"a\\n\";", "$a = 'a\\n';", Likeness::Unclear),
+            ("$a = \"it's\";", "$a = 'it\\'s';", Likeness::Unclear),
+            ("[, $a] = $b;", "[$a] = $b;", Likeness::Unclear),
+            ("[$a, , ] = $b;", "[$a] = $b;", Likeness::Unclear),
+            ("$a = ($b);", "$a = $b;", Likeness::Unclear),
+            ("a();", "a(); // one", Likeness::Unclear),
+            ("a();", "// a();", Likeness::Unclear),
+            ("$a = 'b';", "$a = 'c';", Likeness::Unclear),
+            ("a();", "a(); 'b", Likeness::Unclear),
+        ] {
+            assert_eq!(alike(left, right), expected, "{left}\n{right}");
+        }
     }
 
     #[test]
@@ -526,6 +690,7 @@ mod tests {
             ),
             ("#[A] #[B] class C {}", "#[B] #[A] class C {}"),
             ("$a = <<<EOF\none\nEOF;", "$a = <<<EOF\n one\nEOF;"),
+            ("$a = <<<EOF\n  one\n  EOF;", "$a = <<<EOF\n  one\nEOF;"),
             ("$a = <<<EOF\none\nEOF;", "$a = <<<'EOF'\none\nEOF;"),
             ("$a = \"b\r\n$c\";", "$a = \"b\n$c\";"),
             ("if ($a) b(); c();", "if ($a) { b(); c(); }"),
