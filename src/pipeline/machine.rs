@@ -28,19 +28,27 @@ const CHOSEN_AT_HOME: [&str; 7] = [
     ".volta/tools/user/platform.json",
 ];
 
-const READ_BY_TOOLS: [&str; 43] = [
+const READ_BY_TOOLS: [&str; 63] = [
     "BUNDLE_GEMFILE",
     "CC",
     "CFLAGS",
+    "CLASSPATH",
+    "CPATH",
+    "CPLUS_INCLUDE_PATH",
     "CPPFLAGS",
     "CXX",
     "CXXFLAGS",
+    "C_INCLUDE_PATH",
     "GEM_HOME",
     "GEM_PATH",
     "GOENV_VERSION",
     "GRADLE_OPTS",
+    "GRADLE_USER_HOME",
+    "JAVACMD",
     JAVA_HOME,
+    "JAVA_OPTS",
     "JAVA_TOOL_OPTIONS",
+    "JDK_JAVAC_OPTIONS",
     "JDK_JAVA_OPTIONS",
     "LANG",
     "LANGUAGE",
@@ -48,6 +56,8 @@ const READ_BY_TOOLS: [&str; 43] = [
     "LC_COLLATE",
     "LC_CTYPE",
     "LDFLAGS",
+    "LIBRARY_PATH",
+    "MAVEN_ARGS",
     "MAVEN_OPTS",
     "MYPYPATH",
     "NODENV_VERSION",
@@ -58,11 +68,16 @@ const READ_BY_TOOLS: [&str; 43] = [
     "PHP_INI_SCAN_DIR",
     "PKG_CONFIG_PATH",
     "PYENV_VERSION",
+    "PYRIGHT_PYTHON_FORCE_VERSION",
+    "PYRIGHT_PYTHON_PYLANCE_VERSION",
     "PYTEST_ADDOPTS",
     "PYTHONDEVMODE",
     "PYTHONHASHSEED",
+    "PYTHONHOME",
+    "PYTHONNOUSERSITE",
     "PYTHONOPTIMIZE",
     "PYTHONPATH",
+    "PYTHONSAFEPATH",
     "PYTHONUTF8",
     "PYTHONWARNINGS",
     "RACK_ENV",
@@ -70,9 +85,18 @@ const READ_BY_TOOLS: [&str; 43] = [
     "RBENV_VERSION",
     "RUBYLIB",
     "RUBYOPT",
+    "SDKROOT",
+    "TOOLCHAINS",
     "TZ",
+    "UV_PROJECT_ENVIRONMENT",
+    "UV_PYTHON",
     "VIRTUAL_ENV",
+    "_JAVA_OPTIONS",
 ];
+
+const OF_JAVA: [&str; 3] = ["GRADLE_USER_HOME", "JAVACMD", JAVA_HOME];
+
+const OF_GRADLE: &str = "ORG_GRADLE_PROJECT_";
 
 const OF_ONE_RUN: [&str; 50] = [
     "ACTIONS_CACHE_URL",
@@ -375,7 +399,8 @@ static SET: LazyLock<Vec<Variable>> = LazyLock::new(|| {
                 && !name.starts_with("RASP_")
         })
         .map(|(name, value)| Variable {
-            is_read_by_tools: READ_BY_TOOLS.iter().any(|read| is_the_same(read, &name)),
+            is_read_by_tools: READ_BY_TOOLS.iter().any(|read| is_the_same(read, &name))
+                || name.starts_with(OF_GRADLE),
             name,
             value,
         })
@@ -401,7 +426,8 @@ fn add_variables(all: &mut Vec<u8>, node: &Node, named: &[Arc<Named>], has_java:
             variables.contains(name)
                 || cfg!(windows) && variables.iter().any(|named| is_the_same(named, name))
         });
-        let is_read_by_a_tool = variable.is_read_by_tools && (has_java || name != JAVA_HOME);
+        let is_read_by_a_tool = variable.is_read_by_tools
+            && (has_java || !OF_JAVA.iter().any(|own| is_the_same(own, name)));
         if is_in_the_task || is_in_a_file || is_read_by_a_tool {
             all.extend(name.as_bytes());
             let is_of_one_run = OF_ONE_RUN.iter().any(|own| is_the_same(own, name));
