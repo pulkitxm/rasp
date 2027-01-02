@@ -43,6 +43,46 @@ Random test: I put a task without inputs, a fmt step and an ignored folder into 
 | circle of 100 | +0.323 s | +0.362 s |
 | chain of 100 | +0.208 s | +0.273 s |
 
+# No command gets slower, ab8588d30 against 1d51d125d (0.1.10)
+
+`python3 scripts/bench.py count --limit 3`, exit 0:
+
+```
+command                     base            head   change
+start                    2217745         2217973    +0.0%
+check cold              36090396        36096077    +0.0%
+check warm              17033060        17031858    -0.0%
+fmt cold               360102012       360988650    +0.2%
+fmt warm                28566231        28577080    +0.0%
+fmt rust                34761866        34776921    +0.0%
+lint cold              179150322       181522834    +1.3%
+lint warm               58808664        60238049    +2.4%
+spell cold             175532984       175466995    -0.0%
+spell warm              76821172        76831659    +0.0%
+grep                    12183289        12182337    -0.0%
+files                   14492937        14449797    -0.3%
+loc                     22915311        22914782    -0.0%
+lint                   146725334       147138272    +0.3%
+lint one                 4519499         4526888    +0.2%
+long line              158738205       158738064    -0.0%
+python lint cold       546367889       548435972    +0.4%
+python lint warm        18000093        18005868    +0.0%
+python fmt cold        690745936       691314897    +0.1%
+python fmt warm         15957612        15963130    +0.0%
+deadcode js            100436050       100460545    +0.0%
+deadcode python         25268824        25266329    -0.0%
+audit web               16112459        16113939    +0.0%
+i18n check              90732789        90720573    -0.0%
+schema check            26377980        26377932    -0.0%
+run warm                34716871        35294137    +1.7%
+plan                    37297938        37864268    +1.5%
+ci import               59549939        59571943    +0.0%
+doctor                  50661732        50874917    +0.4%
+watch                  284575592       286582027    +0.7%
+binary bytes           184186904       184953536    +0.4%
+exit 0
+```
+
 # Earlier today, for 0.1.11
 
 Missing for 0.1.11: b9d301f06 (trial) does not pass clippy, in three places: `create_dir` in tests/pipeline_outputs.rs (seen on that commit), `named` beside `names` in tests/pipeline_far_during.rs (seen on that commit) and `execute` in src/pipeline/mod.rs, 122 lines of 120 (seen on my branch, where the function has the same text). patches/clippy-for-0-1-11.patch repairs all three on top of b9d301f06 and changes nothing else: `cargo clippy --all-targets -- -D warnings` and `cargo fmt --all --check` are clean with it. Take the newer tests/pipeline_far_during.rs from this branch: in bb48b5b3 the test "writes while the folders are looked at again" was never seen red, now it is. 3e8d441c passes all four. The older file also has a name that clippy refuses in `with_many_folders` (`named` beside `names`).
