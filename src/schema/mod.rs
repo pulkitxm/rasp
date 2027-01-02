@@ -1043,7 +1043,13 @@ fn names_of_tables(documents: &[Value]) -> Vec<String> {
     let mut names: Vec<String> = documents
         .iter()
         .filter_map(Value::as_object)
-        .flat_map(|document| document.keys().cloned())
+        .flatten()
+        .flat_map(|(name, table)| match table.as_object() {
+            Some(parts) if !parts.is_empty() => {
+                parts.keys().map(|part| format!("{name}.{part}")).collect()
+            }
+            _ => vec![name.clone()],
+        })
         .collect();
     names.sort_unstable();
     names.dedup();
