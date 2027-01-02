@@ -1464,6 +1464,7 @@ impl Scheduler<'_> {
                 log: finished.log.clone(),
                 diagnostics: finished.diagnostics.clone(),
                 outputs: Vec::new(),
+                digests: Vec::new(),
                 links: BTreeMap::new(),
                 empty_folders: Vec::new(),
                 skipped: finished.skipped,
