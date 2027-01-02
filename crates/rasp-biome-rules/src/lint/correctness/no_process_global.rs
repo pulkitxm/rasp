@@ -1,6 +1,6 @@
 use crate::JsRuleAction;
 use crate::services::semantic::Semantic;
-use crate::utils::module_kind::takes_a_default_import;
+use crate::utils::module_kind::{KindOfFile, takes_a_default_import};
 use biome_analyze::{
     FixKind, Rule, RuleDiagnostic, RuleSource, context::RuleContext, declare_lint_rule,
 };
@@ -20,6 +20,7 @@ use biome_rowan::AstNode;
 use biome_rowan::BatchMutationExt;
 use biome_rowan::SyntaxElement;
 use biome_rowan::SyntaxNode;
+use biome_rowan::TextRange;
 use biome_rowan::TriviaPieceKind;
 use biome_rule_options::no_process_global::NoProcessGlobalOptions;
 use smallvec::SmallVec;
@@ -98,9 +99,12 @@ impl Rule for NoProcessGlobal {
 
     fn action(ctx: &RuleContext<Self>, _state: &Self::State) -> Option<JsRuleAction> {
         let root = ctx.root();
-        let is_first = first_process(&root, ctx.model())
-            .is_some_and(|first| first == *ctx.query().syntax());
-        if !is_first || !takes_a_default_import(&root, ctx.file_path()) || asks_for_process(&root) {
+        let with_the_import = KindOfFile::first_process(ctx.get_service(), || {
+            let may_import =
+                takes_a_default_import(&root, ctx.file_path()) && !asks_for_process(&root);
+            may_import.then(|| first_process(&root, ctx.model())).flatten()
+        });
+        if with_the_import != Some(ctx.query().syntax().text_trimmed_range()) {
             return None;
         }
         let top_level_statement = ctx
@@ -161,7 +165,7 @@ impl Rule for NoProcessGlobal {
     }
 }
 
-fn first_process(root: &AnyJsRoot, model: &SemanticModel) -> Option<SyntaxNode<JsLanguage>> {
+fn first_process(root: &AnyJsRoot, model: &SemanticModel) -> Option<TextRange> {
     root.syntax()
         .descendants()
         .filter(|node| node.kind() == JsSyntaxKind::JS_IDENTIFIER_EXPRESSION)
@@ -171,7 +175,7 @@ fn first_process(root: &AnyJsRoot, model: &SemanticModel) -> Option<SyntaxNode<J
                 name.text() == "process" && model.binding(&reference).is_none()
             })
         })
-        .map(AstNode::into_syntax)
+        .map(|node| node.syntax().text_trimmed_range())
 }
 
 fn asks_for_process(root: &AnyJsRoot) -> bool {

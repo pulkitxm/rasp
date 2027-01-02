@@ -2,9 +2,10 @@ use biome_js_syntax::{
     AnyJsRoot, JsCallExpression, JsImportDefaultClause, JsReferenceIdentifier,
     JsStaticMemberExpression, JsSyntaxKind, JsSyntaxNode,
 };
-use biome_rowan::{AstNode, Direction};
+use biome_rowan::{AstNode, Direction, TextRange};
 use camino::Utf8Path;
 use serde_json::Value;
+use std::sync::OnceLock;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ModuleKind {
@@ -13,7 +14,27 @@ pub(crate) enum ModuleKind {
     Unknown,
 }
 
-pub(crate) fn module_kind(root: &AnyJsRoot, path: &Utf8Path) -> ModuleKind {
+#[derive(Default)]
+pub struct KindOfFile {
+    kind: OnceLock<ModuleKind>,
+    first_process: OnceLock<Option<TextRange>>,
+}
+
+impl KindOfFile {
+    pub(crate) fn kind(file: Option<&Self>, root: &AnyJsRoot, path: &Utf8Path) -> ModuleKind {
+        let find = || module_kind(root, path);
+        file.map_or_else(find, |file| *file.kind.get_or_init(find))
+    }
+
+    pub(crate) fn first_process(
+        file: Option<&Self>,
+        find: impl Fn() -> Option<TextRange>,
+    ) -> Option<TextRange> {
+        file.map_or_else(&find, |file| *file.first_process.get_or_init(&find))
+    }
+}
+
+fn module_kind(root: &AnyJsRoot, path: &Utf8Path) -> ModuleKind {
     match path.extension() {
         Some("mjs" | "mts") => return ModuleKind::EsModule,
         Some("cjs" | "cts") => return ModuleKind::CommonJs,
