@@ -115,15 +115,20 @@ impl Workspace {
             .map(|(path, (name, kinds, aliases, raw))| {
                 let mut dependencies = BTreeSet::new();
                 let mut folders = BTreeSet::new();
+                let mut followed = BTreeSet::new();
                 let mut left: Vec<&str> = raw.iter().map(String::as_str).collect();
                 while let Some(dep) = left.pop() {
-                    if let Some(target) = owned_by(dep, kinds) {
-                        _ = dependencies.insert(target);
-                    } else if let Some(folder) = dep.strip_prefix(detect::FOLDER)
-                        && let Some(deps) = outside.get(folder)
-                        && folders.insert(folder.to_owned())
+                    let folder = dep.strip_prefix(detect::FOLDER);
+                    let deps = folder.and_then(|folder| outside.get_key_value(folder));
+                    if let Some((folder, deps)) = deps
+                        && followed.insert(*folder)
                     {
                         left.extend(deps);
+                    }
+                    if let Some(target) = owned_by(dep, kinds) {
+                        _ = dependencies.insert(target);
+                    } else if let Some((folder, _)) = deps {
+                        _ = folders.insert((*folder).to_owned());
                     }
                 }
                 _ = dependencies.remove(name);
