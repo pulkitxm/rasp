@@ -565,7 +565,8 @@ fn add_variables(all: &mut Vec<u8>, node: &Node, named: &[Arc<Named>], has_java:
 }
 
 fn add_called_file(programs: &mut Names, dir: &Path, name: &str) {
-    let text = std::fs::read(dir.join(name)).ok();
+    let path = dir.join(name);
+    let text = path.is_file().then(|| std::fs::read(path).ok()).flatten();
     if let Some(text) = text.filter(|text| !is_binary(text)) {
         add(programs, programs::programs_in(name, &text).into_iter());
     }
