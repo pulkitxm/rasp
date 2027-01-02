@@ -13,6 +13,7 @@ use super::graph::Node;
 use super::installed;
 use super::programs::{self, Names};
 use super::started::Started;
+use super::tsconfigs::Configs;
 use crate::browsers;
 
 pub(super) const JAVA_HOME: &str = "JAVA_HOME";
@@ -510,6 +511,8 @@ pub(super) fn fingerprint(
     }
     if tools.contains_key("node") {
         installed::add(&loaded.around, &mut all, node, loaded.around.top());
+        let configs = Configs::of(&loaded.around, &node.dir);
+        configs.add_to(&mut all, &loaded.around);
     }
     if let Some(home) = std::env::home_dir() {
         let chosen = CHOSEN_AT_HOME.iter().map(|name| home.join(name));

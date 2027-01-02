@@ -16,6 +16,7 @@ mod setup;
 mod started;
 mod steady;
 mod step;
+mod tsconfigs;
 
 pub(crate) use self::scene::Vigil;
 pub(crate) use exec::{Rebase, parse_lint, resolve_links};
@@ -324,7 +325,7 @@ impl Hashed {
         })
     }
 
-    fn upstream(node: &Node) -> Vec<Self> {
+    fn upstream(node: &Node, loaded: &Loaded) -> Vec<Self> {
         let mut inputs = inputs_for(node).unwrap_or_default();
         inputs.retain(|input| !cache::leads_outside(input));
         if inputs.iter().all(|input| input.starts_with('!')) {
@@ -335,7 +336,20 @@ impl Hashed {
             inputs: inputs.iter().chain(&package.others).cloned().collect(),
             outputs: node.spec.outputs.clone(),
         };
-        node.upstream.iter().map(of).collect()
+        let mut all: Vec<Self> = node.upstream.iter().map(of).collect();
+        if node.spec.run.is_some() && !loaded.around.starts_at(&node.dir) {
+            let configs = tsconfigs::Configs::of(&loaded.around, &node.dir);
+            for dir in configs.projects_beside(&node.dir) {
+                if !all.iter().any(|known| dir.starts_with(&known.dir)) {
+                    all.push(Self {
+                        dir,
+                        inputs: inputs.clone(),
+                        outputs: node.spec.outputs.clone(),
+                    });
+                }
+            }
+        }
+        all
     }
 
     fn around(node: &Node, loaded: &Loaded, files: &[String]) -> Vec<Self> {
@@ -518,7 +532,7 @@ fn node_key(
     } else {
         hashes.of(wanted, needs_names)?
     };
-    let upstream = hashes.upstream(index, needs_names, || Hashed::upstream(node))?;
+    let upstream = hashes.upstream(index, needs_names, || Hashed::upstream(node, ring.loaded))?;
     let signs = reads_sql(node)
         .then(|| crate::tools::signs_of_sql_dialects(&node.dir, &content.files))
         .flatten();
@@ -1100,7 +1114,7 @@ impl Scheduler<'_> {
         }
         for (wanted, content) in self
             .hashes
-            .upstream(index, false, || Hashed::upstream(node))?
+            .upstream(index, false, || Hashed::upstream(node, self.loaded))?
         {
             let reads = self.reads_of(&wanted)?;
             let scene = self
