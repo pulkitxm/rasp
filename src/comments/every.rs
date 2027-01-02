@@ -51,7 +51,12 @@ pub(crate) fn of_a_file(ctx: &FileCtx<'_>, with_examples: bool) -> Vec<Comment> 
             } else {
                 blocks(ctx.text, ctx.lang)
             };
-            page(ctx.text, blocks, with_examples)
+            let around = if has_an_extension(ctx.path, &["html", "htm"]) {
+                beside_text(ctx.text)
+            } else {
+                markup(ctx.text)
+            };
+            page(ctx.text, around, blocks, with_examples)
         }
         Lang::Markdown => document(ctx.text, with_examples),
         Lang::Text => of_another_language(ctx, with_examples),
@@ -92,7 +97,7 @@ fn of_another_language(ctx: &FileCtx<'_>, with_examples: bool) -> Vec<Comment> {
             } else {
                 Vec::new()
             };
-            page(ctx.text, blocks, false)
+            page(ctx.text, markup(ctx.text), blocks, false)
         }
         Some(Known::Plain(plain)) => crate::plain::every_comment(ctx.text, plain),
         Some(Known::Prose) | None => Vec::new(),
@@ -104,9 +109,104 @@ fn has_an_extension(path: &str, known: &[&str]) -> bool {
     known.iter().any(|known| ext.eq_ignore_ascii_case(known))
 }
 
-fn page(text: &str, blocks: Vec<Block>, with_examples: bool) -> Vec<Comment> {
+fn beside_text(text: &str) -> Vec<Comment> {
+    let bytes = text.as_bytes();
+    let mut found = markup(text);
+    if found.is_empty() {
+        return found;
+    }
+    found.clear();
+    let mut drawings = 0_usize;
+    let mut from = 0;
+    while let Some(at) = position(bytes, from, b"<") {
+        let rest = text.get(at..).unwrap_or("");
+        let after = |end: &str| rest.find(end).map(|found| at + found + end.len());
+        if rest.starts_with("<![CDATA[") {
+            from = after("]]>").unwrap_or(text.len());
+            continue;
+        }
+        if let Some(inner) = rest.strip_prefix("<!--") {
+            let close = inner.find("-->").map(|close| at + close + 7);
+            from = close.unwrap_or(text.len());
+            found.push(make(text, at, from));
+            continue;
+        }
+        let name = rest.get(1..).unwrap_or("");
+        let end = name.find(|c: char| !(c.is_ascii_alphanumeric() || "/-:_".contains(c)));
+        let name = name.get(..end.unwrap_or(name.len())).unwrap_or("");
+        let name = name.to_ascii_lowercase();
+        match &*name {
+            "svg" | "math" => drawings += 1,
+            "/svg" | "/math" => drawings = drawings.saturating_sub(1),
+            _ => {}
+        }
+        let is_tag = name.starts_with(|c: char| c.is_ascii_alphabetic());
+        if !is_tag {
+            from = at + 1;
+            continue;
+        }
+        let Some(body) = end_of_start_tag(bytes, at) else {
+            found.extend(markup_from(text, at));
+            break;
+        };
+        from = body;
+        let close = || find_tag(bytes, body, b"</", &name);
+        if matches!(&*name, "title" | "textarea") && drawings == 0 {
+            let Some(close) = close() else {
+                found.extend(markup_from(text, body));
+                break;
+            };
+            from = close;
+        } else if matches!(&*name, "script" | "style") {
+            let close = close().unwrap_or(text.len());
+            while let Some(open) = position(bytes, from, b"<!--").filter(|open| *open < close) {
+                let end = position(bytes, open + 4, b"-->");
+                from = end.map_or(text.len(), |end| end + 3);
+                found.push(make(text, open, from));
+            }
+            from = from.max(close);
+        }
+    }
+    found
+}
+
+fn markup_from(text: &str, from: usize) -> Vec<Comment> {
+    let rest = text.get(from..).unwrap_or("");
+    let found = markup(rest).into_iter();
+    found
+        .map(|comment| Comment {
+            start: comment.start + from,
+            end: comment.end + from,
+            ..comment
+        })
+        .collect()
+}
+
+fn end_of_start_tag(bytes: &[u8], open: usize) -> Option<usize> {
+    let mut quote = None;
+    let mut is_value = false;
+    for (index, &byte) in bytes.iter().enumerate().skip(open) {
+        match (quote, byte) {
+            (Some(mark), _) => {
+                if mark == byte {
+                    quote = None;
+                }
+            }
+            (None, b'>') => return Some(index + 1),
+            (None, b'"' | b'\'') if is_value => {
+                quote = Some(byte);
+                is_value = false;
+            }
+            (None, b'=') => is_value = true,
+            (None, _) => is_value &= byte.is_ascii_whitespace(),
+        }
+    }
+    None
+}
+
+fn page(text: &str, around: Vec<Comment>, blocks: Vec<Block>, with_examples: bool) -> Vec<Comment> {
     let mut found = Vec::new();
-    let mut around = markup(text).into_iter().peekable();
+    let mut around = around.into_iter().peekable();
     let (mut commented, mut scripted) = (0, 0);
     for block in blocks {
         while let Some(comment) = around.next_if(|comment| comment.start < block.start) {
