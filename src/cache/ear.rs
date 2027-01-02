@@ -433,6 +433,18 @@ impl Ear {
     }
 }
 
+impl Drop for Ear {
+    fn drop(&mut self) {
+        if cfg!(windows)
+            && let Some(watcher) = &mut self.watcher
+        {
+            for watched in watcher.watched_paths().unwrap_or_default() {
+                drop(watcher.unwatch(&watched.path));
+            }
+        }
+    }
+}
+
 fn is_heard_with(root: &Path, marks: &Path) -> bool {
     is_on_a_disk(root) && is_beside(root, marks)
 }
@@ -624,6 +636,24 @@ mod tests {
                 assert_eq!(acts.last(), Some(&Act::Went), "{round}: {told:?}");
             }
             assert_eq!(ear.take(), Some(Vec::new()));
+        }
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    #[test]
+    fn a_folder_is_free_to_move_once_nobody_listens_to_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (deep, old) = (dir.path().join("deep"), dir.path().join("old"));
+        std::fs::create_dir_all(deep.join("er")).unwrap();
+        for round in 0..50 {
+            let mut ear = Ear::of(Manner::here()).unwrap();
+            let folders = [dir.path(), &deep, &deep.join("er")];
+            assert!(ear.listen(folders.map(|folder| root(folder, !DEEP)).to_vec()));
+            drop(ear);
+            if let Err(error) = std::fs::rename(&deep, &old) {
+                panic!("round {round}: {error}");
+            }
+            std::fs::rename(&old, &deep).unwrap();
         }
     }
 
