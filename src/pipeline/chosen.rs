@@ -50,8 +50,8 @@ pub(super) fn add_settings(around: &Around, node: &Node, tools: &Tools, all: &mu
         .flat_map(|(_, files)| files.iter())
         .chain(ABOVE_FOR_ALL.iter().filter(|_| has_a_tool));
     let wanted: Vec<&str> = wanted.copied().collect();
-    let above = node.dir.ancestors().skip(1);
-    for folder in above.take_while(|_| !wanted.is_empty()) {
+    let folders = node.dir.ancestors();
+    for folder in folders.take_while(|_| !wanted.is_empty()) {
         for file in &wanted {
             add_if_there(around, all, &folder.join(file));
         }
