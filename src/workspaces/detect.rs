@@ -401,6 +401,15 @@ fn overridden_by_folders(package: Option<&Json>, of_workspace: Option<&Json>) ->
     folders
 }
 
+fn folders_of_the_root(package: Option<&Json>) -> BTreeMap<String, String> {
+    DEPENDENCIES
+        .iter()
+        .filter_map(|field| package?.get(field)?.as_object())
+        .flatten()
+        .filter_map(|(name, wanted)| Some((name.clone(), linked_folder("", wanted)?)))
+        .collect()
+}
+
 fn js(root: &Path, found: &mut Found) -> Result<()> {
     let package = json(&root.join("package.json"))?;
     let pnpm = read(&root.join("pnpm-workspace.yaml"))?;
@@ -436,9 +445,13 @@ fn js(root: &Path, found: &mut Found) -> Result<()> {
         add_nested(root, &mut paths)?;
     }
     let overridden = overridden_by_folders(package.as_ref(), of_workspace.as_ref());
+    let hoisted = folders_of_the_root(package.as_ref().filter(|_| kind != Kind::Pnpm));
     for path in paths {
         if let Some(mut member) = js_member(root, &path, kind)? {
             let has_any = !member.deps.is_empty();
+            let shared = member.deps.iter().filter_map(|dep| hoisted.get(dep));
+            let shared: Vec<String> = shared.cloned().collect();
+            member.deps.extend(shared);
             member
                 .deps
                 .extend(overridden.iter().filter(|_| has_any).cloned());

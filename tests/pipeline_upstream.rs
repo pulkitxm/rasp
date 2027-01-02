@@ -796,3 +796,27 @@ fn a_replacement_in_the_pnpm_workspace_or_by_reference_counts() {
         assert_eq!(again, ["a"], "{manifest} {pnpm:?}");
     }
 }
+
+#[test]
+fn a_folder_that_only_the_root_names_counts_for_every_package_that_uses_it() {
+    let dir = project(&[
+        (
+            "package.json",
+            r#"{"name": "shop", "private": true, "workspaces": ["a", "d"], "dependencies": {"left": "file:./vendor/left"}}"#,
+        ),
+        (
+            "a/package.json",
+            r#"{"name": "a", "dependencies": {"left": "1"}}"#,
+        ),
+        (
+            "d/package.json",
+            r#"{"name": "d", "dependencies": {"right": "1"}}"#,
+        ),
+        ("vendor/left/index.js", "1\n"),
+        ("rasp.toml", PER_PACKAGE),
+    ]);
+    let again = rerun_after(dir.path(), "test", || {
+        write(dir.path(), "vendor/left/index.js", "2\n");
+    });
+    assert_eq!(again, ["a"]);
+}
