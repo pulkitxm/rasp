@@ -2,8 +2,6 @@ use std::collections::{BTreeMap, HashMap};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -90,30 +88,13 @@ fn is_a_script(program: &Path) -> bool {
         .is_ok_and(|()| start == *b"#!")
 }
 
-fn said_version(chrome: &Path) -> Option<String> {
-    let cancelled = AtomicBool::new(false);
+fn said_version(chrome: &Path, within: Duration) -> Option<String> {
     let mut command = Command::new(chrome);
     _ = command.arg("--version");
     super::environment::clean(&mut command);
-    let (finished, ends) = channel::<()>();
-    let said = std::thread::scope(|scope| {
-        let stop = &cancelled;
-        let watch = move || {
-            if ends.recv_timeout(VERSION_WITHIN) == Err(RecvTimeoutError::Timeout) {
-                stop.store(true, Ordering::Relaxed);
-            }
-        };
-        drop(
-            std::thread::Builder::new()
-                .spawn_scoped(scope, watch)
-                .ok()?,
-        );
-        let said = crate::child::run_unless(&mut command, &cancelled);
-        drop(finished);
-        said.ok().flatten()
-    })?;
-    let text = String::from_utf8_lossy(&said.stdout).trim().to_owned();
-    (said.status.success() && !text.is_empty()).then_some(text)
+    let said = crate::child::answer_within(&mut command, within).ok()??;
+    let text = String::from_utf8_lossy(&said).trim().to_owned();
+    (!text.is_empty()).then_some(text)
 }
 
 fn starts_another(chrome: &Path, real: &Path) -> bool {
@@ -125,7 +106,7 @@ fn chrome_print(chrome: &Path) -> String {
         .canonicalize()
         .unwrap_or_else(|_| chrome.to_path_buf());
     let version = starts_another(chrome, &real)
-        .then(|| said_version(chrome))
+        .then(|| said_version(chrome, VERSION_WITHIN))
         .flatten();
     let beside = real.parent().map(|dir| dir.join("chrome"));
     [Some(real), beside]
@@ -440,6 +421,47 @@ mod tests {
         };
         assert_ne!(key("158.0.1"), key("159.0.1"));
         assert_eq!(key("159.0.1"), key("159.0.1"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_browser_that_never_tells_its_version_is_ended_with_all_it_started() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("chromium");
+        let pid = dir.path().join("chromium.pid");
+        for (text, version) in [
+            ("sleep 600 & echo $! > \"$0.pid\"; wait", None),
+            (
+                "sleep 600 & echo $! > \"$0.pid\"; echo Chromium 1",
+                Some("Chromium 1"),
+            ),
+        ] {
+            std::fs::write(&path, format!("#!/bin/sh\n{text}\n")).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let asked = std::time::Instant::now();
+            let said = super::said_version(&path, Duration::from_secs(2));
+            assert_eq!(said.as_deref(), version);
+            assert!(asked.elapsed() < Duration::from_secs(60), "{text}");
+            let sleeper = std::fs::read_to_string(&pid).unwrap();
+            let is_alive = || {
+                let mut ask = std::process::Command::new("kill");
+                let asked = ask.args(["-0", sleeper.trim()]).output();
+                asked.is_ok_and(|output| output.status.success())
+            };
+            for _ in 0..500 {
+                if version.is_some() || !is_alive() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            assert_eq!(is_alive(), version.is_some(), "{text}");
+            drop(
+                std::process::Command::new("kill")
+                    .arg(sleeper.trim())
+                    .status(),
+            );
+        }
     }
 
     #[test]

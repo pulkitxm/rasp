@@ -1,6 +1,6 @@
 use rasp_cfamily::budget::Spent;
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{BufReader, ErrorKind, Read, Write as _};
+use std::io::{BufReader, ErrorKind, Read, Seek as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{
     ChildStderr, ChildStdin, ChildStdout, Command, ExitCode, ExitStatus, Output, Stdio,
@@ -747,6 +747,36 @@ pub(crate) fn run_in_own_session_unless(
             .remove(&id);
     }
     finished
+}
+
+pub(crate) fn answer_within(
+    command: &mut Command,
+    limit: Duration,
+) -> std::io::Result<Option<Vec<u8>>> {
+    let mut answer = tempfile::tempfile()?;
+    let starting = STARTING.pass();
+    let mut child = ProcessTree::spawn(
+        command
+            .stdin(Stdio::null())
+            .stdout(answer.try_clone()?)
+            .stderr(Stdio::null()),
+    )?;
+    drop(starting);
+    let asked = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if asked.elapsed() > limit {
+            end(&mut child)?;
+            return Ok(None);
+        }
+        thread::sleep(Duration::from_millis(5));
+    };
+    let mut said = Vec::new();
+    answer.rewind()?;
+    _ = std::io::copy(&mut answer, &mut said)?;
+    Ok(status.success().then_some(said))
 }
 
 struct Building;
