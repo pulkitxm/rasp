@@ -753,10 +753,12 @@ fn attributes(text: &str) -> impl Iterator<Item = (&str, &str, &str)> {
     text.split('<').skip(1).flat_map(|element| {
         let inside = element.split('>').next().unwrap_or_default();
         let name = inside.split_whitespace().next().unwrap_or_default();
-        let mut parts = inside.split('"');
+        let mut rest = inside;
         std::iter::from_fn(move || {
-            let key = parts.next()?;
-            let value = parts.next()?;
+            let (key, after) = rest.split_once(['"', '\''])?;
+            let quote = rest.get(key.len()..)?.chars().next()?;
+            let (value, left) = after.split_once(quote)?;
+            rest = left;
             let key = key.trim().trim_end_matches('=').trim();
             Some((name, key.rsplit(char::is_whitespace).next()?, value))
         })
@@ -800,6 +802,27 @@ fn with_properties(text: &str, known: &BTreeMap<String, String>, depth: usize) -
     Some(out.replace('\\', "/"))
 }
 
+fn file_above(value: &str) -> Option<String> {
+    let (_, call) = value.split_once("GetPathOfFileAbove(")?;
+    let name = call.trim_start_matches(['\'', '"', ' ']);
+    let name = name.split(['\'', '"', ',', ')']).next()?.trim();
+    let starts_above = ["../", "..\\"].iter().any(|up| call.contains(up));
+    Some(if starts_above {
+        format!("../{name}")
+    } else {
+        name.to_owned()
+    })
+}
+
+const FILES_OF_DOT_NET: [&str; 6] = [
+    "ApplicationIcon",
+    "ApplicationManifest",
+    "AssemblyOriginatorKeyFile",
+    "CodeAnalysisRuleSet",
+    "HintPath",
+    "RunSettingsFilePath",
+];
+
 fn dot_net(text: &str, found: &mut Mentions) {
     if !found.is_outside && !leads_out(text, 0) && !text.contains("$(") {
         return;
@@ -820,6 +843,10 @@ fn dot_net(text: &str, found: &mut Mentions) {
         if !matches!(key, "Include" | "Project" | "Path") || element == "PackageReference" {
             continue;
         }
+        if let Some(path) = file_above(value) {
+            found.sure_of_the_top(&path, true);
+            continue;
+        }
         for path in value.split(';').filter(|path| !path.is_empty()) {
             let is_project = matches!(element, "ProjectReference" | "Project");
             match with_properties(path, &found.properties, 0) {
@@ -830,7 +857,8 @@ fn dot_net(text: &str, found: &mut Mentions) {
             }
         }
     }
-    for path in elements(&text, "HintPath") {
+    let named = FILES_OF_DOT_NET.iter();
+    for path in named.flat_map(|name| elements(&text, name)) {
         if let Some(path) = with_properties(path, &found.properties, 0) {
             found.seen(&path);
         }
