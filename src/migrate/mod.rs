@@ -227,7 +227,12 @@ impl Files {
     fn originals(&self) -> Result<Originals> {
         let texts = self.changed.keys().map(|path| {
             let text = on_disk(path)?;
-            Ok((path.clone(), text, std::fs::read_link(path).ok()))
+            Ok(Original {
+                path: path.clone(),
+                text,
+                target: std::fs::read_link(path).ok(),
+                mode: crate::write::mode_of(path),
+            })
         });
         Ok(Originals(texts.collect::<Result<_>>()?))
     }
@@ -294,7 +299,15 @@ impl Files {
 }
 
 #[derive(Debug)]
-struct Originals(Vec<(PathBuf, Option<String>, Option<PathBuf>)>);
+struct Original {
+    path: PathBuf,
+    text: Option<String>,
+    target: Option<PathBuf>,
+    mode: Option<std::fs::Permissions>,
+}
+
+#[derive(Debug)]
+struct Originals(Vec<Original>);
 
 fn link(target: &Path, path: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
@@ -305,8 +318,8 @@ fn link(target: &Path, path: &Path) -> std::io::Result<()> {
 
 impl Originals {
     fn keep(&self) {
-        for (path, ..) in &self.0 {
-            crate::write::keep(path);
+        for file in &self.0 {
+            crate::write::keep(&file.path);
         }
     }
 
@@ -317,12 +330,13 @@ impl Originals {
     }
 
     fn put_back(&self) -> Result<()> {
-        for (path, before, target) in &self.0 {
+        for file in &self.0 {
+            let (path, before) = (&file.path, &file.text);
             let now = on_disk(path)?;
             if now == *before {
                 continue;
             }
-            if let (Some(target), None) = (target, &now) {
+            if let (Some(target), None) = (&file.target, &now) {
                 link(target, path)
                     .with_context(|| format!("cannot put back {}", path.display()))?;
                 continue;
@@ -333,6 +347,10 @@ impl Originals {
                 (None, None) => Ok(()),
             }
             .with_context(|| format!("cannot put back {}", path.display()))?;
+            if let (None, Some(mode)) = (&now, file.mode.clone()) {
+                std::fs::set_permissions(path, mode)
+                    .with_context(|| format!("cannot put back {}", path.display()))?;
+            }
         }
         Ok(())
     }
