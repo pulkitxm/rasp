@@ -117,8 +117,13 @@ fn every_file_left_as_written_is_counted_with_its_reason_and_fails_a_strict_run(
                 )),
                 "{name} {run} {said}"
             );
-            assert_eq!(said.matches(reason).count(), 1, "{name} {run} {said}");
-            assert!(said.contains(", 1 file skipped"), "{name} {run} {said}");
+            let named = format!("{name} {reason}");
+            assert_eq!(said.matches(&named).count(), 1, "{name} {run} {said}");
+            let counted = reason.trim_start_matches("is ");
+            assert!(
+                said.contains(&format!(", 1 file skipped (1 {counted})")),
+                "{name} {run} {said}"
+            );
             assert!(!said.contains('\u{2713}'), "{name} {run} {said}");
         }
         for args in [&["--strict"][..], &["--strict", "--check"]] {
