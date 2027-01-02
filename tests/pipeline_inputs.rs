@@ -740,6 +740,10 @@ fn a_task_that_asks_git_about_the_history_runs_again_after_a_commit() {
         ("git rev-parse HEAD", true),
         ("git describe --always --tags", true),
         ("git rev-parse --show-toplevel", false),
+        (
+            "git -C $(git rev-parse --show-toplevel) describe --always --tags",
+            true,
+        ),
     ] {
         let dir = repo();
         write(dir.path(), "src/a.txt", "tea\n");
@@ -758,6 +762,28 @@ fn a_task_that_asks_git_about_the_history_runs_again_after_a_commit() {
         git(dir.path(), &["commit", "-q", "-m", "tea"]);
         let after = run(dir.path(), &args);
         assert_eq!(is_cached(&after, "unit"), !asks, "{command}: {after}");
+    }
+}
+
+#[test]
+fn a_task_that_writes_the_changes_runs_again_after_each_edit() {
+    let dir = repo();
+    write(dir.path(), "src/a.txt", "tea\n");
+    write(dir.path(), "other.txt", "one\n");
+    write(
+        dir.path(),
+        "rasp.toml",
+        "[tasks.unit]\nrun = \"git diff\"\ninputs = [\"src/**\"]\n",
+    );
+    git(dir.path(), &["add", "-A"]);
+    git(dir.path(), &["commit", "-q", "-m", "tea"]);
+    let args = ["run", "unit"];
+    assert!(!is_cached(&run(dir.path(), &args), "unit"));
+    for text in ["two\n", "three\n"] {
+        write(dir.path(), "other.txt", text);
+        let after = run(dir.path(), &args);
+        assert!(!is_cached(&after, "unit"), "{text}: {after}");
+        assert!(is_cached(&run(dir.path(), &args), "unit"), "{text}");
     }
 }
 
