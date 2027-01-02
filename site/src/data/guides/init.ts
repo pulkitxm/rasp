@@ -116,7 +116,7 @@ const guide: CommandGuide = {
         {
           code: "no ecosystem here needs an external tool; run `rasp init --agents` to wire coding agents or `rasp init --ci github` to add a CI workflow\n`rasp` finds no problems here\nLooked for ecosystems in 14ms",
         },
-        "When it finds a site and `rasp.toml` has no `[audit.web]` yet, plain init also suggests how to audit every page. It knows Astro, Next.js, Nuxt, SvelteKit, Hugo, Eleventy, Docusaurus, VitePress, Jekyll and folders that are already built. It only prints the lines and changes no file:",
+        "When it finds a site and `rasp.toml` has no `[audit.web]` yet, plain init also suggests how to audit every page. It knows Astro, Next.js, Nuxt, SvelteKit, Hugo, Eleventy, Docusaurus, VitePress, Jekyll and folders that are already built. A `public` folder that Vite, Vue CLI or Create React App only copies is not taken for one: it then names the folder they build into. It only prints the lines and changes no file:",
         {
           code: 'Astro site in site: to audit every page with Lighthouse, add this to rasp.toml, build the site and run `rasp audit web`\n\n[audit.web]\ndir = "site/dist"',
         },
