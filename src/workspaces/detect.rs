@@ -417,7 +417,7 @@ fn js(root: &Path, found: &mut Found) -> Result<()> {
 struct CargoDependency<'a> {
     key: &'a str,
     source: Option<&'a toml::Value>,
-    is_shared: bool,
+    base: &'a str,
 }
 
 impl CargoDependency<'_> {
@@ -429,14 +429,31 @@ impl CargoDependency<'_> {
         self.text("package").unwrap_or(self.key).to_owned()
     }
 
-    fn folder(&self, member: &str) -> Option<String> {
-        below(if self.is_shared { "" } else { member }, self.text("path")?)
+    fn folder(&self) -> Option<String> {
+        below(self.base, self.text("path")?)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Shared<'a> {
+    dependencies: Option<&'a toml::Value>,
+    folder: &'a str,
+}
+
+impl<'a> Shared<'a> {
+    fn of(manifest: Option<&'a toml::Table>, folder: &'a str) -> Self {
+        let workspace = manifest.and_then(|manifest| manifest.get("workspace"));
+        Self {
+            dependencies: workspace.and_then(|workspace| workspace.get("dependencies")),
+            folder,
+        }
     }
 }
 
 fn cargo_deps<'a>(
     manifest: &'a toml::Table,
-    shared: Option<&'a toml::Value>,
+    member: &'a str,
+    shared: Shared<'a>,
 ) -> Vec<CargoDependency<'a>> {
     let mut deps = Vec::new();
     let mut tables: Vec<&toml::Table> = vec![manifest];
@@ -450,14 +467,14 @@ fn cargo_deps<'a>(
                     let is_shared =
                         value.get("workspace").and_then(toml::Value::as_bool) == Some(true);
                     let source = if is_shared {
-                        shared.and_then(|shared| shared.get(key))
+                        shared.dependencies.and_then(|shared| shared.get(key))
                     } else {
                         Some(value)
                     };
                     deps.push(CargoDependency {
                         key,
                         source,
-                        is_shared,
+                        base: if is_shared { shared.folder } else { member },
                     });
                 }
             }
@@ -482,7 +499,35 @@ fn below(folder: &str, path: &str) -> Option<String> {
     Some(parts.join("/"))
 }
 
-fn cargo_member(root: &Path, path: &str, shared: Option<&toml::Value>) -> Result<Option<Member>> {
+fn cargo_workspace_of(root: &Path, path: &str) -> Result<(Option<toml::Table>, String)> {
+    let mut at = Some(path.to_owned());
+    while let Some(folder) = at.filter(|at| at.split('/').any(|part| !matches!(part, "" | ".."))) {
+        let manifest = toml_file(&root.join(&folder).join("Cargo.toml"))?;
+        if manifest
+            .as_ref()
+            .is_some_and(|manifest| manifest.contains_key("workspace"))
+        {
+            return Ok((manifest, folder));
+        }
+        at = below(&folder, "..");
+    }
+    Ok((None, String::new()))
+}
+
+fn patched_folders(manifest: &toml::Table) -> Vec<String> {
+    let patches = manifest.get("patch").and_then(toml::Value::as_table);
+    let crates = patches
+        .into_iter()
+        .flat_map(toml::Table::values)
+        .filter_map(toml::Value::as_table)
+        .flat_map(toml::Table::values);
+    crates
+        .filter_map(|patch| below("", patch.get("path")?.as_str()?))
+        .map(|folder| format!("{FOLDER}{folder}"))
+        .collect()
+}
+
+fn cargo_member(root: &Path, path: &str, shared: Shared<'_>) -> Result<Option<Member>> {
     let Some(manifest) = toml_file(&root.join(path).join("Cargo.toml"))? else {
         return Ok(None);
     };
@@ -491,8 +536,8 @@ fn cargo_member(root: &Path, path: &str, shared: Option<&toml::Value>) -> Result
         .and_then(|package| package.get("name"))
         .and_then(toml::Value::as_str);
     Ok(name.map(|name| {
-        let deps = cargo_deps(&manifest, shared);
-        let folders = deps.iter().filter_map(|dep| dep.folder(path));
+        let deps = cargo_deps(&manifest, path, shared);
+        let folders = deps.iter().filter_map(CargoDependency::folder);
         let folders = folders.map(|folder| format!("{FOLDER}{folder}"));
         Member {
             path: path.to_owned(),
@@ -533,7 +578,8 @@ fn cargo(root: &Path, found: &mut Found) -> Result<()> {
     };
     let is_member = |path: &str| !is_in(&excluded, path) || is_in(&members, path);
     let is_inside = |path: &str| !path.is_empty() && path.split('/').next() != Some("..");
-    let shared = workspace.get("dependencies");
+    let shared = Shared::of(Some(&manifest), "");
+    let patched = patched_folders(&manifest);
     _ = found.kinds.insert(Kind::Cargo);
     let mut paths = expand(root, &members, "Cargo.toml")?;
     paths.retain(|path| is_member(path));
@@ -543,7 +589,7 @@ fn cargo(root: &Path, found: &mut Found) -> Result<()> {
     let mut known: BTreeSet<String> = paths.iter().cloned().collect();
     let mut left = std::collections::VecDeque::from(paths);
     while let Some(path) = left.pop_front() {
-        let Some(member) = cargo_member(root, &path, shared)? else {
+        let Some(mut member) = cargo_member(root, &path, shared)? else {
             continue;
         };
         for folder in member.folders() {
@@ -551,6 +597,10 @@ fn cargo(root: &Path, found: &mut Found) -> Result<()> {
                 left.push_back(folder.to_owned());
             }
         }
+        let has_others = member.deps.len() > member.folders().count() * 2;
+        member
+            .deps
+            .extend(patched.iter().filter(|_| has_others).cloned());
         found.members.push(member);
     }
     let mut patterns = members;
@@ -999,7 +1049,10 @@ fn outside(root: &Path, members: &[Member]) -> Result<Vec<Member>> {
             continue;
         }
         let member = match kind {
-            Kind::Cargo => cargo_member(root, &path, None)?,
+            Kind::Cargo => {
+                let (workspace, folder) = cargo_workspace_of(root, &path)?;
+                cargo_member(root, &path, Shared::of(workspace.as_ref(), &folder))?
+            }
             Kind::Go => go_member(root, &path, &replaced)?,
             Kind::Uv => uv_member(root, &path, &shared, || None)?,
             _ => js_member(root, &path, kind)?,

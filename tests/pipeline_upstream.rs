@@ -580,6 +580,39 @@ fn a_folder_that_a_package_names_by_path_counts_as_a_package_below_it() {
 }
 
 #[test]
+fn a_crate_of_another_workspace_and_a_patched_crate_count() {
+    let dir = project(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"a\", \"d\", \"e\"]\nexclude = [\"vendor\"]\n[patch.crates-io]\nserde = { path = \"vendor/serde\" }\n",
+        ),
+        (
+            "a/Cargo.toml",
+            "[package]\nname = \"a\"\n[dependencies]\nb = { path = \"../vendor/own/b\" }\n",
+        ),
+        ("d/Cargo.toml", "[package]\nname = \"d\"\n"),
+        (
+            "e/Cargo.toml",
+            "[package]\nname = \"e\"\n[dependencies]\nserde = \"1\"\n",
+        ),
+        (
+            "vendor/own/Cargo.toml",
+            "[workspace]\nmembers = [\"b\", \"c\"]\n[workspace.dependencies]\nc = { path = \"c\" }\n",
+        ),
+        (
+            "vendor/own/b/Cargo.toml",
+            "[package]\nname = \"b\"\n[dependencies]\nc.workspace = true\n",
+        ),
+        ("vendor/own/c/Cargo.toml", "[package]\nname = \"c\"\n"),
+        ("vendor/serde/Cargo.toml", "[package]\nname = \"serde\"\n"),
+        ("rasp.toml", PER_PACKAGE),
+    ]);
+    let after = |path: &str| rerun_after(dir.path(), "test", || write(dir.path(), path, "2\n"));
+    assert_eq!(after("vendor/own/c/src/lib.rs"), ["a"]);
+    assert_eq!(after("vendor/serde/src/lib.rs"), ["e"]);
+}
+
+#[test]
 fn a_folder_beside_the_workspace_counts_when_a_package_names_it() {
     let dir = project(&[
         (
