@@ -514,7 +514,10 @@ fn written_by_any_fix(rule: &str, name: &str, source: &str) -> String {
         .unwrap();
     let text = String::from_utf8_lossy(&output.stdout);
     assert!(output.status.code() == Some(0), "{rule}: {text}");
-    std::fs::read_to_string(dir.path().join(name)).unwrap()
+    let after = std::fs::read_to_string(dir.path().join(name)).unwrap();
+    let is_named = text.contains(rule.rsplit('/').next().unwrap());
+    assert!(after != source || is_named, "the finding of {rule} is gone");
+    after
 }
 
 #[test]
@@ -609,6 +612,10 @@ fn a_default_import_is_not_named_twice() {
     ] {
         let fixed = written_by_any_fix("import/no-duplicates", "a.ts", source);
         assert_eq!(fixed, source);
+        let third = format!("import {{ b }} from './shop';\n{source}b();\n");
+        let fixed = written_by_any_fix("import/no-duplicates", "a.ts", &third);
+        assert_eq!(fixed.matches("import").count(), 2, "{fixed}");
+        assert_eq!(fixed.matches("import shop from").count(), 1, "{fixed}");
     }
 }
 
