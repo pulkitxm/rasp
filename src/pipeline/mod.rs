@@ -43,6 +43,7 @@ pub(crate) use self::serve::Servers;
 use crate::cli::git_toplevel;
 use crate::style::{Style, duration, plural, visible, visible_lines};
 use crate::workspaces::Upstream;
+use crate::workspaces::far::{self, Direct, Place};
 
 #[derive(Debug, Args)]
 pub(crate) struct Selection {
@@ -156,6 +157,7 @@ pub(crate) struct Loaded {
     config_text: String,
     configs: Vec<(PathBuf, Look)>,
     around: around::Around,
+    far: far::Known,
     is_strict: bool,
     pub(crate) secrets: OnceLock<Secrets>,
     pub(crate) env_root: Option<PathBuf>,
@@ -192,6 +194,7 @@ pub(crate) fn load(config: Option<&Path>) -> Result<Loaded> {
         .join("\n");
     Ok(Loaded {
         around: around::Around::new(&root),
+        far: far::Known::default(),
         root,
         config: loaded.config,
         config_text,
@@ -301,11 +304,12 @@ fn affected_base(graph: &Graph, loaded: &Loaded) -> Result<Option<String>> {
         .transpose()
 }
 
-#[derive(Debug, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct Hashed {
     dir: PathBuf,
     inputs: Vec<String>,
     outputs: Vec<String>,
+    takes_ignored: bool,
 }
 
 type Hashes = HashMap<Hashed, Arc<Content>>;
@@ -320,21 +324,61 @@ impl Hashed {
             dir: node.dir.clone(),
             inputs,
             outputs: node.spec.outputs.clone(),
+            takes_ignored: false,
         })
     }
 
-    fn upstream(node: &Node) -> Vec<Self> {
+    fn chosen_elsewhere(node: &Node) -> Option<Vec<String>> {
         let mut inputs = inputs_for(node).unwrap_or_default();
         inputs.retain(|input| !cache::leads_outside(input));
-        if inputs.iter().all(|input| input.starts_with('!')) {
+        let has_any = inputs.iter().any(|input| !input.starts_with('!'));
+        has_any.then_some(inputs)
+    }
+
+    fn upstream(node: &Node) -> Vec<Self> {
+        let Some(inputs) = Self::chosen_elsewhere(node) else {
             return Vec::new();
-        }
+        };
         let of = |package: &Arc<Upstream>| Self {
             dir: package.dir.clone(),
             inputs: inputs.iter().chain(&package.others).cloned().collect(),
             outputs: node.spec.outputs.clone(),
+            takes_ignored: false,
         };
         node.upstream.iter().map(of).collect()
+    }
+
+    fn never_looks_far(node: &Node) -> bool {
+        step_of(node).is_some_and(|step| !step::reads_the_project(step))
+    }
+
+    fn far(
+        &self,
+        node: &Node,
+        content: &Content,
+        loaded: &Loaded,
+        workspace: Option<&Path>,
+    ) -> Arc<Direct> {
+        if Self::never_looks_far(node) {
+            return Arc::default();
+        }
+        loaded.far.of(
+            &self.dir,
+            content.manifests.as_deref(),
+            far::Above {
+                root: &loaded.root,
+                workspace,
+            },
+        )
+    }
+
+    fn of_a_place(node: &Node, chosen: &[String], place: &Place) -> Self {
+        Self {
+            dir: place.dir.clone(),
+            inputs: chosen.iter().chain(&place.others).cloned().collect(),
+            outputs: node.spec.outputs.clone(),
+            takes_ignored: !place.is_a_guess,
+        }
     }
 
     fn around(node: &Node, loaded: &Loaded, files: &[String]) -> Vec<Self> {
@@ -360,7 +404,80 @@ impl Hashed {
             dir: loaded.root.clone(),
             inputs,
             outputs: node.spec.outputs.clone(),
+            takes_ignored: false,
         })
+    }
+}
+
+#[derive(Debug, Default)]
+struct Beyond {
+    read: Vec<(Hashed, Arc<Content>)>,
+    files: BTreeSet<PathBuf>,
+    doubt: Option<String>,
+}
+
+impl Beyond {
+    fn of(
+        node: &Node,
+        loaded: &Loaded,
+        own: (&Hashed, &Arc<Content>),
+        mut load: impl FnMut(&Hashed) -> Result<Option<Arc<Content>>>,
+    ) -> Result<Self> {
+        let mut found = Self::default();
+        for wanted in Hashed::upstream(node) {
+            let content = load(&wanted)?;
+            found.read.extend(content.map(|content| (wanted, content)));
+        }
+        let chosen = Hashed::chosen_elsewhere(node);
+        let mut seen: BTreeSet<PathBuf> = std::iter::once(own.0)
+            .chain(found.read.iter().map(|(read, _)| read))
+            .map(|read| dunce::simplified(&read.dir).to_path_buf())
+            .collect();
+        let own_folder = dunce::simplified(&node.dir);
+        let workspace = node.workspace.as_deref();
+        let near = std::iter::once((own.0, own.1))
+            .chain(found.read.iter().map(|(read, content)| (read, content)));
+        let mut left: Vec<Arc<Direct>> = near
+            .map(|(read, content)| read.far(node, content, loaded, workspace))
+            .collect();
+        let mut beyond = Vec::new();
+        while let Some(far) = left.pop() {
+            found.doubt = found.doubt.take().or_else(|| far.doubt.clone());
+            let files = far
+                .files
+                .iter()
+                .filter(|path| !path.starts_with(own_folder));
+            found.files.extend(files.cloned());
+            let Some(chosen) = &chosen else {
+                continue;
+            };
+            for place in &far.places {
+                if place.dir.starts_with(own_folder) || !seen.insert(place.dir.clone()) {
+                    continue;
+                }
+                let wanted = Hashed::of_a_place(node, chosen, place);
+                if let Some(content) = load(&wanted)? {
+                    left.push(wanted.far(node, &content, loaded, None));
+                    beyond.push((wanted, content));
+                }
+            }
+        }
+        beyond.sort_by_cached_key(|(read, _)| place_of(&loaded.root, &read.dir));
+        found.read.extend(beyond);
+        if node.spec.inputs.is_some() || node.spec.run.is_none() {
+            found.doubt = None;
+        }
+        Ok(found)
+    }
+
+    fn hash_of_files(&self, root: &Path) -> Result<Option<String>> {
+        let root = dunce::simplified(root);
+        let named = |path: &PathBuf| (crate::workspaces::seen_from(root, path), path.clone());
+        let mut files: Vec<(String, PathBuf)> = self.files.iter().map(named).collect();
+        files.sort();
+        (!files.is_empty())
+            .then(|| cache::hash_files(&files))
+            .transpose()
     }
 }
 
@@ -392,8 +509,8 @@ fn reads_sql(node: &Node) -> bool {
     node.spec.step.is_some_and(step::has_signs)
 }
 
-fn global_files(graph: &Graph, node: &Node) -> Vec<(String, PathBuf)> {
-    let root = node.package.as_ref().and(graph.workspace.as_deref());
+fn global_files(node: &Node) -> Vec<(String, PathBuf)> {
+    let root = node.workspace.as_deref();
     root.map_or_default(crate::workspaces::global_files)
 }
 
@@ -406,20 +523,21 @@ struct Keyring<'a> {
     base: Option<&'a String>,
 }
 
-fn shared_by_packages(graph: &Graph, node: &Node, hashes: &mut Hashes) -> Result<Option<String>> {
-    let Some(root) = node.package.as_ref().and(graph.workspace.as_deref()) else {
+fn shared_by_packages(node: &Node, hashes: &mut Hashes) -> Result<Option<String>> {
+    let Some(root) = node.workspace.as_deref() else {
         return Ok(None);
     };
     let shared = Hashed {
         dir: root.to_path_buf(),
         inputs: Vec::new(),
         outputs: Vec::new(),
+        takes_ignored: false,
     };
     if let Some(known) = hashes.get(&shared) {
         return Ok(Some(known.hash.clone()));
     }
     let content = Content {
-        hash: cache::hash_files(&global_files(graph, node))?,
+        hash: cache::hash_files(&global_files(node))?,
         ..Content::default()
     };
     let hash = content.hash.clone();
@@ -427,11 +545,11 @@ fn shared_by_packages(graph: &Graph, node: &Node, hashes: &mut Hashes) -> Result
     Ok(Some(hash))
 }
 
-fn hashed(wanted: Hashed, hashes: &mut Hashes, keeps: bool) -> Result<Arc<Content>> {
+fn hashed(wanted: Hashed, hashes: &mut Hashes, keeps: bool, lists: bool) -> Result<Arc<Content>> {
     if let Some(known) = hashes.get(&wanted) {
         return Ok(Arc::clone(known));
     }
-    let hash = cache::hash_inputs(&wanted.dir, &wanted.inputs, &wanted.outputs, keeps)?;
+    let hash = cache::hash_folder(&wanted, keeps, lists)?;
     let hash = Arc::new(hash);
     drop(hashes.insert(wanted, Arc::clone(&hash)));
     Ok(hash)
@@ -448,7 +566,7 @@ fn around_step(
     let kinds = kinds_outside(node, loaded, files);
     parts.extend(loaded.around.beside(&kinds, hashes)?);
     if let Some(project) = Hashed::project(node, loaded, files) {
-        parts.push(hashed(project, hashes, false)?.hash.clone());
+        parts.push(hashed(project, hashes, false, false)?.hash.clone());
     }
     Ok(parts)
 }
@@ -515,20 +633,34 @@ fn node_key(
     };
     if hashes.is_empty() {
         ring.loaded.around.forget();
+        ring.loaded.far.forget();
     }
     if let Some(why) = cache::why_never(&node.spec) {
         return Err(std::io::Error::other(why).into());
     }
     let needs_names = node.spec.run.is_some();
+    let is_known = Hashed::never_looks_far(node)
+        || ring
+            .loaded
+            .far
+            .knows(&wanted.dir, node.workspace.as_deref());
     let content = if wanted.inputs.is_empty() {
         Arc::default()
     } else {
-        hashed(wanted, hashes, needs_names)?
+        hashed(wanted.clone(), hashes, needs_names, !is_known)?
     };
-    let upstream = Hashed::upstream(node)
+    let beyond = Beyond::of(node, ring.loaded, (&wanted, &content), |wanted| {
+        hashed(wanted.clone(), hashes, needs_names, true).map(Some)
+    })?;
+    if let Some(why) = beyond.doubt {
+        return Err(std::io::Error::other(why).into());
+    }
+    let named_files = beyond.hash_of_files(&ring.loaded.root)?;
+    let upstream: Vec<Read> = beyond
+        .read
         .into_iter()
-        .map(|wanted| Ok((wanted.dir.clone(), hashed(wanted, hashes, needs_names)?)))
-        .collect::<Result<Vec<Read>>>()?;
+        .map(|(wanted, content)| (wanted.dir, content))
+        .collect();
     let signs = reads_sql(node)
         .then(|| crate::tools::signs_of_sql_dialects(&node.dir, &content.files))
         .flatten();
@@ -542,10 +674,11 @@ fn node_key(
         inputs: content.hash.clone(),
         config: ring.loaded.config_text.clone(),
         extra: std::iter::once(relative_dir(&ring.loaded.root, &node.dir))
-            .chain(shared_by_packages(ring.graph, node, hashes)?)
+            .chain(shared_by_packages(node, hashes)?)
             .chain(upstream.iter().flat_map(|(dir, content)| {
-                [relative_dir(&ring.loaded.root, dir), content.hash.clone()]
+                [place_of(&ring.loaded.root, dir), content.hash.clone()]
             }))
+            .chain(named_files)
             .chain(ring.base.filter(|_| node.follows_affected()).cloned())
             .chain(ring.loaded.is_strict.then(|| "strict".to_owned()))
             .chain(fingerprint)
@@ -617,6 +750,15 @@ fn compute_keys(graph: &Graph, loaded: &Loaded, secrets: &Secrets, cache: &Cache
         }
     }
     Ok(Keys { keys })
+}
+
+fn place_of(root: &Path, dir: &Path) -> String {
+    let (root, dir) = (dunce::simplified(root), dunce::simplified(dir));
+    if dir.starts_with(root) {
+        relative_dir(root, dir)
+    } else {
+        crate::workspaces::seen_from(root, dir)
+    }
 }
 
 fn relative_dir(root: &Path, dir: &Path) -> String {
@@ -1087,14 +1229,18 @@ impl Scheduler<'_> {
             self.remember(index, None);
             return Ok(());
         };
-        let beside = global_files(self.graph, node)
+        let beside = global_files(node)
             .into_iter()
             .chain(around.into_iter().flatten());
         others.extend(scene::looks(beside.map(|(_, path)| path).chain(compared)));
+        let named = Beyond::of(node, self.loaded, (&wanted, &content), |wanted| {
+            Ok(self.content(wanted))
+        })?;
+        others.extend(scene::looks(named.files));
         let beyond = Hashed::around(node, self.loaded, &content.files)
             .into_iter()
-            .chain(Hashed::upstream(node));
-        let top = self.graph.workspace.as_deref();
+            .chain(named.read.into_iter().map(|(wanted, _)| wanted));
+        let top = node.workspace.as_deref();
         let top = top.filter(|_| !node.upstream.is_empty());
         let scene = self.witness.begin(&node.dir, top, content, reads, others);
         let mut scenes = vec![(wanted, scene)];
