@@ -149,6 +149,7 @@ fn serve(
 trait ReadWrite: Read + Write {}
 impl<T: Read + Write> ReadWrite for T {}
 
+const PATIENCE: Duration = Duration::from_secs(8);
 const QUICK: &str = "host_request_interval = \"0\"\nretry_wait_time = 0\n";
 
 fn outcomes_in(folder: &Path, settings: &str, links: &[String]) -> Vec<String> {
@@ -166,6 +167,7 @@ fn outcomes_in(folder: &Path, settings: &str, links: &[String]) -> Vec<String> {
         agent: "rasp/1".to_owned(),
         token: None,
         api: String::new(),
+        patience: PATIENCE,
     };
     let pages = check(folder, &[file], &settings, Some(net)).unwrap();
     let links = pages.into_iter().flat_map(|page| page.links);
@@ -395,6 +397,68 @@ fn a_host_that_asks_for_a_pause_gets_it() {
     );
     assert_eq!(server.asked().len() - before, 1);
     assert!(began.elapsed() < Duration::from_secs(30));
+}
+
+#[test]
+fn a_busy_host_that_names_a_long_pause_is_left_alone() {
+    let busy = |code: &'static str| move |_: &Asked, _| page(code, "retry-after: 3600\r\n", "");
+    let unasked = "127.0.0.1 asks for fewer requests, so the link was not checked";
+    for code in ["429 Too Many Requests", "503 Service Unavailable"] {
+        let server = Server::with(busy(code));
+        let links: Vec<String> = (0..60).map(|n| server.at(&format!("/{n}"))).collect();
+        let began = Instant::now();
+        let found = outcomes("", &links);
+        assert!(found.iter().all(|one| one == unasked), "{code}: {found:?}");
+        assert!(server.asked().len() <= 4, "{code}");
+        assert!(began.elapsed() < Duration::from_secs(30), "{code}");
+    }
+    let server = Server::with(|_, _| page("404 Not Found", "retry-after: 3600\r\n", ""));
+    let links = [server.at("/a"), server.at("/b")];
+    let began = Instant::now();
+    let gone = "Rejected status code: 404 Not Found";
+    assert_eq!(outcomes("", &links), [gone, gone]);
+    assert!(began.elapsed() < Duration::from_secs(30));
+}
+
+#[test]
+fn a_host_that_was_left_alone_is_not_asked_again() {
+    for _ in 0..20 {
+        let server = Server::with(|asked, _| {
+            if asked.path == "/0" {
+                return page("429 Too Many Requests", "retry-after: 3600\r\n", "");
+            }
+            std::thread::sleep(Duration::from_millis(3));
+            page("200 OK", "", "")
+        });
+        let links: Vec<String> = (0..400).map(|n| server.at(&format!("/{n}"))).collect();
+        _ = outcomes("method = \"get\"\n", &links);
+        assert!(server.asked().len() <= 8, "{}", server.asked().len());
+    }
+}
+
+#[test]
+fn an_accepted_answer_makes_no_pause() {
+    let server = Server::with(|_, _| page("429 Too Many Requests", "retry-after: 3600\r\n", ""));
+    let links = ["/a", "/b", "/c"].map(|path| server.at(path));
+    let began = Instant::now();
+    let found = outcomes("accept = [200, 429]\nhost_concurrency = 1\n", &links);
+    assert_eq!(found, ["fine", "fine", "fine"]);
+    assert!(began.elapsed() < Duration::from_secs(30));
+}
+
+#[test]
+fn a_host_that_only_costs_time_is_given_up() {
+    let server = Server::with(|_, _| {
+        std::thread::sleep(Duration::from_secs(4));
+        String::new()
+    });
+    let links: Vec<String> = (0..60).map(|n| server.at(&format!("/{n}"))).collect();
+    let found = outcomes("method = \"get\"\nmax_retries = 0\ntimeout = 2\n", &links);
+    let given_up = "127.0.0.1 took too much time, so the link was not checked";
+    let late = found.iter().filter(|one| *one == TIMED_OUT).count();
+    let unasked = found.iter().filter(|one| *one == given_up).count();
+    assert!((1..=8).contains(&late), "{found:?}");
+    assert_eq!(late + unasked, 60, "{found:?}");
 }
 
 #[test]

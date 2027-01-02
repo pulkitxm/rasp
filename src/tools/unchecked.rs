@@ -1,21 +1,41 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use rasp_links::Skip;
+
 use super::Found;
 use crate::diagnostic::Severity;
 use crate::style::plural;
 use crate::text::Text;
 
 const SITE_ROOT: &str = "unchecked/site-root";
-const HOST: &str = "unchecked/host";
+
+const HOSTS: [(Skip, &str, &str); 2] = [
+    (
+        Skip::Busy,
+        "unchecked/busy-host",
+        "because the server asks for fewer requests; try again later",
+    ),
+    (
+        Skip::Slow,
+        "unchecked/slow-host",
+        "because the server took too much time; try again later",
+    ),
+];
 
 pub(super) fn site_link(path: String, line: usize, column: usize) -> Found {
     marker(SITE_ROOT, path, line, column)
 }
 
-pub(super) fn host(name: &str, path: String, line: usize, column: usize) -> Found {
+pub(super) fn host(skip: Skip, name: &str, path: String, line: usize, column: usize) -> Found {
+    let rule = HOSTS.iter().find(|(one, ..)| *one == skip);
     Found {
         message: name.into(),
-        ..marker(HOST, path, line, column)
+        ..marker(
+            rule.map_or(HOSTS[0].1, |(_, rule, _)| rule),
+            path,
+            line,
+            column,
+        )
     }
 }
 
@@ -34,12 +54,14 @@ fn marker(rule: &str, path: String, line: usize, column: usize) -> Found {
     }
 }
 
+type Place = (Text, usize, usize);
+
 pub(super) fn take(
     found: &mut Vec<Found>,
     mut level: impl FnMut(&str, &str) -> Option<Severity>,
 ) -> Vec<String> {
     let mut links = BTreeSet::new();
-    let mut hosts: BTreeMap<String, BTreeSet<(Text, usize, usize)>> = BTreeMap::new();
+    let mut hosts: BTreeMap<(String, &str), BTreeSet<Place>> = BTreeMap::new();
     found.retain(|item| match item.rule.as_str() {
         SITE_ROOT => {
             let rules = [
@@ -55,14 +77,17 @@ pub(super) fn take(
             }
             false
         }
-        HOST => {
+        rule => {
+            let Some((_, _, reason)) = HOSTS.iter().find(|(_, one, _)| *one == rule) else {
+                return true;
+            };
             if level("links/broken", &item.path) != Some(Severity::Off) {
-                let places = hosts.entry(item.message.to_string()).or_default();
-                _ = places.insert((item.path.clone(), item.line, item.column));
+                let places = hosts.entry((item.message.to_string(), *reason));
+                let place = (item.path.clone(), item.line, item.column);
+                _ = places.or_default().insert(place);
             }
             false
         }
-        _ => true,
     });
     let mut warnings = Vec::new();
     if let Some((path, line, _)) = links.first() {
@@ -76,11 +101,11 @@ pub(super) fn take(
             plural(links.len(), "link")
         ));
     }
-    for (host, places) in &hosts {
+    for ((host, reason), places) in &hosts {
         if let Some((path, line, _)) = places.first() {
             let were = if places.len() == 1 { "was" } else { "were" };
             warnings.push(format!(
-                "{} to {host}, like the one at {path}:{line}, {were} not checked, because the server asks for fewer requests; try again later",
+                "{} to {host}, like the one at {path}:{line}, {were} not checked, {reason}",
                 plural(places.len(), "link")
             ));
         }

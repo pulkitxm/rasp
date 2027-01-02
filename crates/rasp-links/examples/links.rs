@@ -1,6 +1,7 @@
 use std::io::{Write as _, stdout};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use rasp_links::{Net, Outcome, Settings, check};
 use ureq::unversioned::resolver::DefaultResolver;
@@ -17,6 +18,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         agent: concat!("rasp/", env!("CARGO_PKG_VERSION")).to_owned(),
         token: None,
         api: "https://api.github.com".to_owned(),
+        patience: Duration::from_mins(5),
     });
     let mut out = stdout().lock();
     for page in check(&root, &files, &settings, net)? {

@@ -10,17 +10,18 @@ use ureq::unversioned::resolver::Resolver;
 use ureq::unversioned::transport::DefaultConnector;
 use url::{Position, Url};
 
-use crate::Why;
 use crate::exchange::{self, Ask, Failure, Fault, Logins, Reply};
 use crate::fragments::{self, Targets};
 use crate::guard::{self, Guard, PRIVATE};
 use crate::quirks::{self, Repository};
 use crate::settings::{Codes, Fragments, Settings};
+use crate::{Skip, Why};
 
 const LONGEST_WAIT: Duration = Duration::from_mins(1);
 const CONNECT: Duration = Duration::from_secs(10);
 const STACK: usize = 1024 * 1024;
 const MOST_REFUSALS: usize = 3;
+const USUAL_ANSWER: Duration = Duration::from_secs(5);
 
 pub struct Net {
     pub roots: RootCerts,
@@ -28,6 +29,7 @@ pub struct Net {
     pub agent: String,
     pub token: Option<String>,
     pub api: String,
+    pub patience: Duration,
 }
 
 impl std::fmt::Debug for Net {
@@ -62,6 +64,7 @@ pub(crate) struct Web {
     fragments: Fragments,
     token: Option<String>,
     api: String,
+    patience: Duration,
 }
 
 fn tls(net: &Net, settings: &Settings) -> TlsConfig {
@@ -143,6 +146,7 @@ impl Web {
             fragments: settings.fragments(),
             token: settings.github_token.clone().or(net.token),
             api: net.api,
+            patience: net.patience,
         })
     }
 }
@@ -199,6 +203,25 @@ struct Host {
     running: usize,
     ready: Option<Instant>,
     refusals: usize,
+    lost: Duration,
+}
+
+impl Host {
+    fn pause(&mut self, wait: Duration) {
+        let now = Instant::now();
+        let before = self.ready.map_or(now, |known| known.max(now));
+        let ready = before.max(now + wait.min(LONGEST_WAIT));
+        self.lost += ready.saturating_duration_since(before);
+        self.ready = Some(ready);
+    }
+
+    fn given_up(&self, patience: Duration) -> Option<Skip> {
+        if self.refusals >= MOST_REFUSALS {
+            Some(Skip::Busy)
+        } else {
+            (self.lost >= patience).then_some(Skip::Slow)
+        }
+    }
 }
 
 struct State {
@@ -333,7 +356,8 @@ impl Web {
                 targets: reply.targets,
             });
         }
-        let asks_to_wait = matches!(reply.code, 429 | 503);
+        let is_busy = reply.code == 429 || reply.wait.is_some();
+        let asks_to_wait = is_busy || reply.code == 503;
         let host = job.ask.url.host_str().unwrap_or_default().to_owned();
         if self.is_guess(job) && !is_redirect {
             job.start_with_get();
@@ -345,8 +369,8 @@ impl Web {
         if may_pass(reply.code) && job.tries < self.most_tries && has_time {
             return self.again(job, reply.wait);
         }
-        if reply.code == 429 {
-            return done(Err(Why::NotAsked(host)));
+        if is_busy {
+            return done(Err(Why::NotAsked(Skip::Busy, host)));
         }
         done(Err(rejected(reply.code)))
     }
@@ -441,14 +465,16 @@ impl Round<'_> {
                 if host.waiting.is_empty() || host.running >= pace.together {
                     continue;
                 }
-                let is_open = host.refusals < MOST_REFUSALS;
+                let is_open = host.given_up(self.web.patience).is_none();
                 if let Some(ready) = host.ready.filter(|ready| is_open && *ready > now) {
                     soonest = Some(soonest.map_or(ready, |soonest: Instant| soonest.min(ready)));
                     continue;
                 }
                 if let Some(job) = host.waiting.pop_front() {
                     host.running += 1;
-                    host.ready = Some(now + pace.interval);
+                    if is_open {
+                        host.ready = Some(now + pace.interval);
+                    }
                     return Some(job);
                 }
             }
@@ -472,27 +498,41 @@ impl Round<'_> {
         if let Some(why) = state.silent.get(origin(url)) {
             return Some(why.clone());
         }
-        let host = url.host_str().unwrap_or_default();
-        let refusals = state.hosts.get(host).map_or(0, |host| host.refusals);
-        (refusals >= MOST_REFUSALS).then(|| Why::NotAsked(host.to_owned()))
+        let name = url.host_str().unwrap_or_default();
+        let skip = state.hosts.get(name)?.given_up(self.web.patience)?;
+        Some(Why::NotAsked(skip, name.to_owned()))
     }
 
     fn work(&self) {
         while let Some(mut job) = self.take() {
             let asked = job.ask.url.clone();
-            let (step, pause) = if let Some(why) = self.known(&job) {
-                (done(Err(why)), None)
+            let (step, pause, lost) = if let Some(why) = self.known(&job) {
+                (done(Err(why)), None, Duration::ZERO)
             } else {
+                let began = Instant::now();
                 let answer = self.web.send(&job);
-                let pause = answer.as_ref().ok().and_then(|reply| reply.wait);
-                (self.web.step(&mut job, answer), pause)
+                let usual = match &answer {
+                    Ok(reply) if !may_pass(reply.code) => USUAL_ANSWER,
+                    _ => Duration::ZERO,
+                };
+                let lost = began.elapsed().saturating_sub(usual);
+                let told = answer.as_ref().ok();
+                let told = told.filter(|reply| !self.web.accept.holds(reply.code));
+                let pause = told.and_then(|reply| reply.wait);
+                (self.web.step(&mut job, answer), pause, lost)
             };
-            self.settle(job, &asked, step, pause);
+            self.settle(job, &asked, step, (pause, lost));
             self.news.notify_all();
         }
     }
 
-    fn settle(&self, job: Job, asked: &Url, step: Step, pause: Option<Duration>) {
+    fn settle(
+        &self,
+        job: Job,
+        asked: &Url,
+        step: Step,
+        (pause, lost): (Option<Duration>, Duration),
+    ) {
         let mut state = self.state();
         let wait = match &step {
             Step::Again(wait) => pause.unwrap_or_default().max(*wait),
@@ -503,23 +543,25 @@ impl Round<'_> {
             .entry(asked.host_str().unwrap_or_default().to_owned())
             .or_default();
         host.running = host.running.saturating_sub(1);
+        host.lost += lost;
         if !wait.is_zero() {
-            let ready = Instant::now() + wait.min(LONGEST_WAIT);
-            host.ready = Some(host.ready.map_or(ready, |known| known.max(ready)));
+            host.pause(wait);
         }
         let answer = match step {
             Step::Again(_) => return state.put(job),
             Step::Done(answer) => answer,
         };
         match &answer.code {
-            Ok(_) => host.refusals = 0,
-            Err(Why::NotAsked(_)) if wait > LONGEST_WAIT => host.refusals = MOST_REFUSALS,
-            Err(Why::NotAsked(_)) => host.refusals += 1,
+            Ok(_) if host.refusals < MOST_REFUSALS => host.refusals = 0,
+            Err(Why::NotAsked(Skip::Busy, _)) if wait > LONGEST_WAIT => {
+                host.refusals = MOST_REFUSALS;
+            }
+            Err(Why::NotAsked(Skip::Busy, _)) => host.refusals += 1,
             Err(why @ Why::NoHost(_)) => {
                 host.ready = None;
                 _ = state.silent.insert(origin(asked).to_owned(), why.clone());
             }
-            Err(_) => {}
+            Ok(_) | Err(_) => {}
         }
         let more = self
             .pages
@@ -602,7 +644,10 @@ pub(crate) fn check(web: &Web, urls: &[Url]) -> Vec<Result<u16, Why>> {
     let answers = state.unwrap_or_else(PoisonError::into_inner).answers;
     let mut found: Vec<Result<u16, Why>> = urls.iter().map(|_| Ok(0)).collect();
     for (page, answer) in pages.iter().zip(answers) {
-        let host = || Why::NotAsked(page.url.host_str().unwrap_or_default().to_owned());
+        let host = || {
+            let host = page.url.host_str().unwrap_or_default();
+            Why::NotAsked(Skip::Slow, host.to_owned())
+        };
         let answer = answer.unwrap_or_else(|| Answer {
             code: Err(host()),
             targets: None,
