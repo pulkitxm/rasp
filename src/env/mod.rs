@@ -457,11 +457,23 @@ fn values_of(parsed: &[&Parsed]) -> BTreeMap<String, (String, usize)> {
 pub(crate) fn read(files: &[(PathBuf, String)]) -> Result<BTreeMap<String, String>> {
     let mut parsed = Vec::new();
     for (path, shown) in files {
-        let text =
-            rasp_write::read_to_string(path).with_context(|| format!("cannot read {shown}"))?;
+        let text = rasp_write::read_to_string(path).map_err(|error| {
+            if error.kind() == std::io::ErrorKind::InvalidData {
+                anyhow::anyhow!("cannot read {shown}: it is not UTF-8 text; save it as UTF-8")
+            } else {
+                anyhow::Error::new(error).context(format!("cannot read {shown}"))
+            }
+        })?;
         let (entries, errors) = dotenv::parse(&text);
         if let Some(error) = errors.first() {
             anyhow::bail!("{shown}:{}: {}", error.line, error.message);
+        }
+        if let Some(entry) = entries.iter().find(|entry| entry.value.contains('\0')) {
+            anyhow::bail!(
+                "{shown}:{}: {} holds a null byte, which no variable can",
+                entry.line,
+                entry.key
+            );
         }
         parsed.push(Parsed {
             path: path.clone(),

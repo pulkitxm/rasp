@@ -438,7 +438,10 @@ fn values_for(node: &Node, loaded: &Loaded) -> Result<Values> {
             .needs_env
             .iter()
             .all(|name| is_set(name) || node.spec.env.contains_key(name));
-    if let Some((_, name)) = gone.first().filter(|_| !is_all_set) {
+    if let Some((path, name)) = gone.first().filter(|_| !is_all_set) {
+        if path.is_dir() {
+            bail!("{shown} reads {name}, and that is a folder; name the file in it");
+        }
         let names = if node.spec.needs_env.is_empty() {
             String::new()
         } else {

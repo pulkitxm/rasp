@@ -150,3 +150,22 @@ fn a_variable_may_name_itself_and_a_default() {
         assert_eq!(said.trim(), wanted, "{env}");
     }
 }
+
+#[test]
+fn a_file_that_cannot_hold_secrets_is_told_before_anything_runs() {
+    let project = Project::new(
+        "[deploy.site]\nrun = 'echo ran >> $LOG'\nenv_file = '.env'\nneeds_env = 'TOKEN'\n",
+    );
+    let path = project.root().join(".env");
+    std::fs::create_dir_all(&path).unwrap();
+    let said = project.fails(&["deploy"], 2);
+    assert!(said.contains(".env, and that is a folder"), "{said}");
+    std::fs::remove_dir(&path).unwrap();
+    project.write(".env", "A=1\nTOKEN=abcd\0efgh\n");
+    let said = project.fails(&["deploy"], 2);
+    assert!(said.contains(".env:2: TOKEN holds a null byte"), "{said}");
+    std::fs::write(&path, b"\xff\xfeT\0O\0").unwrap();
+    let said = project.fails(&["deploy"], 2);
+    assert!(said.contains("save it as UTF-8"), "{said}");
+    assert_eq!(project.said(), "");
+}
