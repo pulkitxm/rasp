@@ -1,0 +1,56 @@
+# LNK2: rasp checks links and lints PHP itself
+
+Base: `one-settings-file-and-more-rules` at 5a9b02bf.
+
+## What was wrong
+
+- `rasp lint` downloaded and started two programs for Markdown links (lychee) and PHP (mago). It could not check either without a network the first time, nor on a system that has no build of the two.
+- The code that replaces both (branch `built-in-links-and-php`, 20ae20fb) stood on 0.1.9 and had never been compiled in that form.
+- Links that begin with `/` could only be checked with a `lychee.toml`; rasp.toml had no setting for them.
+
+## What changed
+
+1. The difference of 20ae20fb from 47d35c65 ("Release 0.1.9") was put onto the base with `git merge-tree`. Four files were in conflict: `Cargo.toml` (versions of the base kept, `rasp-links` added and raised to 0.1.10), `src/pipeline/step.rs`, `site/src/data/guides/lint.ts` and `site/src/pages/docs/languages.astro` (the text of both sides kept).
+2. Links are checked by the new crate `crates/rasp-links`. PHP is linted by the linter crates of mago 1.66.3, in a second copy of rasp, so a hostile file costs no other file its findings.
+3. `root_dir` under `[lint.links]` in rasp.toml: the folder in which links that begin with `/` are looked up. The path starts at the folder of the rasp.toml that names it, and it wins over the one of lychee.
+4. `rasp config migrate` takes the settings of lychee over, from `lychee.toml` and the lychee part of `Cargo.toml`, `pyproject.toml` and `package.json`: `root_dir`, `timeout`, `max_retries`, `max_concurrency`, `host_concurrency`, `host_request_interval`, `max_cache_age`. It compares the link findings before and after, like for the other tools.
+5. Docs: the page on languages says what is built in, what rasp still downloads and why, and how to move from lychee and mago.
+6. `.github/workflows/train-checks.yml` is gone.
+
+## Choices
+
+- `php-lint-parity.yml` starts by hand only. The merged file ran on every push and would have cost an hour each time. My first push of work in progress started it once (run 53269095086); I cancelled that run.
+- `RASP_LYCHEE` and `RASP_MAGO` have no effect any more, and rasp says so when one is set, as it does for the other replaced tools.
+- A `root_dir` that is no folder is a warning, not an error, because lychee does the same. Every link that begins with `/` then counts as broken.
+- A `lychee.toml` with a setting that rasp.toml does not have is kept, and rasp goes on reading it.
+
+## Lines of the base that are gone
+
+All of them drove the two external programs: download, checksums and start of lychee and mago, the certificate file that was written for lychee, the `LYCHEE_` family of variables, and the rows for the two in tables of tests. Removed tests, and what stands in their place:
+
+| Gone | Now |
+| --- | --- |
+| `a_file_that_stops_mago_costs_no_other_file_its_findings`, `..._its_fixes` | the two `a_hostile_file_*` tests in `tests/php_lint.rs` |
+| `a_link_target_that_changed_while_lychee_ran_is_looked_at_again` | `a_link_target_that_changed_during_the_check_is_looked_at_again` |
+| `the_installed_lychee_starts_on_any_linux`, `mago_that_says_nothing_is_told`, `the_root_file_reads_back_as_the_same_certificates` | nothing is installed, started or written any more |
+
+About 40 tests returned early when the official mago or lychee was not there. They now always run.
+
+## Windows
+
+The five tests that failed before pass on the base: in the CI run of 5a9b02bf, 3714 of 3715 tests of part 2 and every test of parts 1 and 3 passed. The one failure there, `watch a_burst_of_writes_is_one_or_two_runs`, counts runs during a burst of writes, is not one of the five and has nothing to do with this work.
+
+## Comparison with lychee 0.24.2
+
+Without a network, 30 public repositories, 494,288 places with a link that lychee reports, no unexplained difference:
+
+- 494,078 are the same.
+- 181 (react.dev): the heading names its id in a comment, `{/*id*/}`. rasp reads that id, lychee reports a missing anchor.
+- 21 (withastro/docs): a heading behind a tag in MDX. rasp finds it, lychee does not.
+- 1 (grafana/k6-docs): an anchor in the README of a folder. rasp finds it, lychee does not.
+- 7: an address without a scheme, such as `//host/page`, which lychee reads as a file or an error.
+- 4 more places that only rasp sees, in a page of nodejs/node that is not UTF-8. lychee reports nothing for it. They are not in the total above.
+
+rasp takes about a third of the time of lychee.
+
+With a network, 104 links of 18 repositories on 12 hosts. Four differed at first and none when asked again 15 seconds later. This container may reach only a few hosts, so more of the web was not compared here; the workflow "Link checker parity" does that and passed on the old branch (run 52923199430).
