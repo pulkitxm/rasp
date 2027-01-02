@@ -733,6 +733,27 @@ fn a_new_winget_pull_request_is_opened_after_a_failure_half_way() {
 }
 
 #[test]
+fn the_packages_of_a_release_are_built_with_the_signing_keys() {
+    let build = step("release.yml", "packages", "Build packages and manifests");
+    for (gpg, apk, signed) in [
+        ("gpg key", "apk key", "gpg key\napk key\n"),
+        ("", "apk key", ""),
+        ("gpg key", "", ""),
+    ] {
+        let release = Release::new();
+        program(
+            &release.path("scripts/package.sh"),
+            "#!/bin/sh\ncat \"$RASP_GPG_KEY_FILE\" \"$RASP_APK_KEY_FILE\" > \"$STATE/keys\"\n",
+        );
+        let output = release.run(&format!(
+            "export PACKAGES_GPG_KEY='{gpg}' APK_RSA_KEY='{apk}'\n{build}"
+        ));
+        assert_eq!(output.status.success(), !signed.is_empty(), "{output:?}");
+        assert_eq!(read(&release.path("keys")), signed);
+    }
+}
+
+#[test]
 fn the_rpm_owns_the_folder_that_only_rasp_has() {
     let config = std::fs::read_to_string(root().join("packaging/nfpm.yaml")).unwrap();
     let config: serde_json::Value = serde_yaml_ng::from_str(&config).unwrap();
