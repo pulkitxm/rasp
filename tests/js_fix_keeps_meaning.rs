@@ -696,3 +696,32 @@ fn a_fix_that_needs_types_keeps_the_comments() {
         assert_eq!(text.contains("Not needed"), expected.is_none(), "{text}");
     }
 }
+
+#[test]
+fn a_fix_joins_no_statement_to_the_line_above() {
+    for (rule, source, expected) in [
+        (
+            "no-extra-boolean-cast",
+            "const a = b\n!!(c ? d : e) ? f() : a()\n",
+            None,
+        ),
+        (
+            "no-extra-boolean-cast",
+            "const a = b\n!!c ? f() : a()\n",
+            Some("const a = b\nc ? f() : a()\n"),
+        ),
+        (
+            "no-console",
+            "const a = b // the shop\nconsole.log(a);\n[1, 2].forEach(a)\n",
+            None,
+        ),
+        (
+            "no-console",
+            "const a = b\nconsole.log(a);\nc(a)\n",
+            Some("const a = b\n\nc(a)\n"),
+        ),
+    ] {
+        let fixed = written_by_any_fix(rule, "a.js", source);
+        assert_eq!(fixed, expected.unwrap_or(source), "{rule}");
+    }
+}
