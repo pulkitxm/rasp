@@ -11,7 +11,7 @@ use biome_css_parser::CssParserOptions;
 use biome_css_syntax::{CssLanguage, CssSyntaxKind, CssSyntaxNode, CssSyntaxToken};
 use biome_languages::CssFileSource;
 use biome_languages::css::{CssEmbeddingKind, EmbeddingHtmlKind};
-use biome_rowan::{AstNode as _, TextRange, WalkEvent};
+use biome_rowan::{AstNode as _, Direction, TextRange, WalkEvent};
 use camino::Utf8Path;
 
 use crate::Problem;
@@ -77,11 +77,13 @@ pub fn problems_in_page(text: &str, place: Place, rules: &Rules) -> Result<Vec<F
 }
 
 pub const TOO_MANY_SELECTORS: &str =
-    "the nested rules stand for more than 100000 selectors, so the file is not checked";
+    "the nested rules stand for too many or too long selectors, so the file is not checked";
 
 fn too_many_selectors(root: &CssSyntaxNode) -> Option<TextRange> {
-    let mut around = vec![1_usize];
-    let mut all = 0_usize;
+    const MOST: usize = 100_000;
+    const LONGEST: usize = 10_000_000;
+    let mut around: Vec<(usize, usize)> = Vec::new();
+    let mut all = (0_usize, 0_usize);
     for event in root.preorder() {
         let (WalkEvent::Enter(node) | WalkEvent::Leave(node)) = &event;
         if !matches!(
@@ -94,10 +96,27 @@ fn too_many_selectors(root: &CssSyntaxNode) -> Option<TextRange> {
             around.pop();
             continue;
         }
-        let own = node.first_child().map_or(1, |list| list.children().count());
-        let resolved = around.last()?.saturating_mul(own.max(1));
-        all = all.saturating_add(resolved);
-        if around.len() > 1 && all > 100_000 {
+        let (own, length, parents) = node.first_child().map_or((1, 0, 1), |list| {
+            let parents = list.children().map(|selector| {
+                let tokens = selector.descendants_tokens(Direction::Next);
+                let named = tokens.filter(|token| token.kind() == CssSyntaxKind::AMP);
+                named.count().max(1)
+            });
+            let length = usize::from(list.text_trimmed_range().len());
+            (list.children().count().max(1), length, parents.sum())
+        });
+        let Some((many, long)) = around.last() else {
+            around.push((own, length));
+            continue;
+        };
+        let resolved = (
+            many.saturating_mul(own),
+            many.saturating_mul(length)
+                .saturating_add(long.saturating_mul(parents)),
+        );
+        all.0 = all.0.saturating_add(resolved.0);
+        all.1 = all.1.saturating_add(resolved.1);
+        if all.0 > MOST || all.1 > LONGEST {
             return Some(node.text_trimmed_range());
         }
         around.push(resolved);
