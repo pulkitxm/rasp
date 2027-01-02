@@ -2090,6 +2090,21 @@ const COMPOSER_HOOKS: &[&str] = &[
     "post-autoload-dump",
 ];
 
+const COMPOSER_UPDATE_HOOKS: &[&str] = &[
+    "pre-update-cmd",
+    "post-update-cmd",
+    "pre-autoload-dump",
+    "post-autoload-dump",
+];
+
+fn changes_more_than_the_lock(rest: &[String]) -> bool {
+    rest.iter().any(|word| {
+        ["-d", "--working-dir", "--bump-after-update", "-g"]
+            .iter()
+            .any(|flag| word.starts_with(flag))
+    })
+}
+
 fn may_send_away(why: &str) -> bool {
     [PUBLISHES, TOO_MANY].iter().any(|part| why.contains(part))
 }
@@ -2369,8 +2384,8 @@ fn risk_of_own_program(name: &str, project: &Project) -> Option<String> {
     })
 }
 
-fn risk_of_composer_hooks(project: &Project) -> Option<String> {
-    COMPOSER_HOOKS.iter().find_map(|hook| {
+fn risk_of_composer_hooks(hooks: &[&str], project: &Project) -> Option<String> {
+    hooks.iter().find_map(|hook| {
         let why = project.publishes(format!("composer {hook}"), |project| {
             project.composer_script(hook)?.err()
         })?;
@@ -2429,10 +2444,15 @@ fn risk_of_words(words: &[String], project: &Project) -> Option<String> {
     if let Some(inner) = run_by_go(name, rest) {
         return risk_of_words(&inner, project);
     }
-    let only_locks = name == "cargo"
-        && first_word(rest).is_some_and(|verb| matches!(verb, "update" | "generate-lockfile"))
-        && project.is_real()
-        && !project.is_tracked("Cargo.lock");
+    let verb = first_word(rest).unwrap_or_default();
+    let only_locks = project.is_real()
+        && (name == "cargo"
+            && matches!(verb, "update" | "generate-lockfile")
+            && !project.is_tracked("Cargo.lock")
+            || name == "composer"
+                && matches!(verb, "u" | "update" | "upgrade")
+                && !changes_more_than_the_lock(rest)
+                && !project.is_tracked("composer.lock"));
     if !first.contains('/') && !only_locks && known::edits_sources(name, rest) {
         return Some(TRACKED.to_owned());
     }
@@ -2477,8 +2497,13 @@ fn risk_of_words(words: &[String], project: &Project) -> Option<String> {
             if let Some(judged) = project.composer_script(script) {
                 return judged.err();
             }
-            let runs_hooks = script == "install" && !rest.iter().any(|word| word == "--no-scripts");
-            runs_hooks.then(|| risk_of_composer_hooks(project))?
+            let hooks = match script {
+                _ if rest.iter().any(|word| word == "--no-scripts") => &[],
+                "install" => COMPOSER_HOOKS,
+                "u" | "update" | "upgrade" => COMPOSER_UPDATE_HOOKS,
+                _ => &[],
+            };
+            risk_of_composer_hooks(hooks, project)
         }
         _ => {
             if let Some(judged) = risk_of_script(words, project) {
