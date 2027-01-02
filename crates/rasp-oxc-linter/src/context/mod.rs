@@ -448,13 +448,14 @@ impl<'a> LintContext<'a> {
         F1: FnOnce(RuleFixer<'_, 'a>) -> C,
         F2: FnOnce(RuleFixer<'_, 'a>) -> C,
     {
-        let fixes_result: Vec<Fix> = vec![
-            self.create_fix(fix_one.0, fix_one.1, diagnostic.clone()).1,
-            self.create_fix(fix_two.0, fix_two.1, diagnostic.clone()).1,
-        ]
-        .into_iter()
-        .flatten()
-        .collect();
+        let (first, is_allowed) = (fix_one.0, self.parent.fix.can_apply(fix_one.0));
+        let first = self.create_fix(first, fix_one.1, diagnostic.clone()).1;
+        let second = self.create_fix(fix_two.0, fix_two.1, diagnostic.clone()).1;
+        let fixes_result: Vec<Fix> = if is_allowed && first.is_none() {
+            Vec::new()
+        } else {
+            first.into_iter().chain(second).collect()
+        };
 
         if fixes_result.is_empty() {
             self.diagnostic(diagnostic);

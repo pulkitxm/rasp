@@ -23,6 +23,7 @@ impl PossibleFixes {
         let harms = |fix: &Fix| harms_a_comment(source_text, comments, fix);
         match self {
             Self::Single(fix) if harms(&fix) => Self::None,
+            Self::Multiple(fixes) if fixes.first().is_some_and(harms) => Self::None,
             Self::Multiple(mut fixes) => {
                 fixes.retain(|fix| !harms(fix));
                 Self::Multiple(fixes)
