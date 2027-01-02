@@ -250,7 +250,8 @@ impl Hashes {
             ..wanted.clone()
         };
         let known = self.get(&other)?;
-        (!known.manifests.is_empty()).then(|| Arc::clone(known))
+        let is_the_same = !known.is_ignored && !known.manifests.is_empty();
+        is_the_same.then(|| Arc::clone(known))
     }
 
     pub(super) fn insert(&mut self, wanted: Hashed, content: Arc<Content>) {
@@ -685,6 +686,23 @@ mod tests {
         let named = hashes.upstream(0, false, || vec![wanted(true)]).unwrap();
         assert_eq!(own.files, Vec::<String>::new());
         assert_eq!(named[0].1.files, ["api.json"]);
+    }
+
+    #[test]
+    fn a_task_in_a_folder_that_git_ignores_does_not_take_what_a_manifest_led_to() {
+        let dir = repository();
+        write(dir.path(), "ui/.gitignore", "made/*\n");
+        write(dir.path(), "ui/made/package.json", "{}\n");
+        let wanted = |takes_ignored| Hashed {
+            dir: dir.path().join("ui/made"),
+            takes_ignored,
+            ..wanted(dir.path(), &["**"])
+        };
+        let mut hashes = Hashes::default();
+        let named = hashes.upstream(0, false, || vec![wanted(true)]).unwrap();
+        let own = hashes.of(wanted(false), false).unwrap();
+        assert_eq!(named[0].1.files, ["api.json", "package.json"]);
+        assert_eq!(own.files, Vec::<String>::new());
     }
 
     #[test]

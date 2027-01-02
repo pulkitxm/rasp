@@ -745,6 +745,7 @@ pub(crate) struct Content {
     pub(super) kept: Mutex<Vec<Option<Kept>>>,
     pub(super) placed: OnceLock<Arc<Placed>>,
     pub(super) manifests: Vec<PathBuf>,
+    pub(super) is_ignored: bool,
 }
 
 impl Content {
@@ -834,7 +835,8 @@ pub(super) fn hash_folder(wanted: &Hashed, listed: &Listed, keeps: bool) -> Resu
     let include = Patterns::new(inputs)?;
     let produced = Patterns::new(outputs)?;
     let ignored;
-    let listed = if wanted.takes_ignored && listed.found.files.is_empty() {
+    let is_ignored = wanted.takes_ignored && listed.found.files.is_empty();
+    let listed = if is_ignored {
         ignored = Listed::new(dir, walk(dir, Wanted::Ignored)?.into());
         &ignored
     } else {
@@ -894,6 +896,7 @@ pub(super) fn hash_folder(wanted: &Hashed, listed: &Listed, keeps: bool) -> Resu
         kept: Mutex::new(kept),
         placed: OnceLock::new(),
         manifests: listed.manifests.clone(),
+        is_ignored,
     })
 }
 
