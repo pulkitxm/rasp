@@ -208,10 +208,8 @@ fn many_packages_that_share_their_aliases_are_planned_soon() {
             &format!("{lib}/tsconfig.json"),
             "{ \"extends\": \"../../tsconfig.base.json\" }\n",
         );
-        let uses: String = (1..4)
-            .map(|step| format!("import \"@x/l{}\";\n", (at * 7 + step) % COUNT))
-            .collect();
-        write(&top, &format!("{lib}/src/index.ts"), &uses);
+        let uses = [1, 2, 3].map(|step| format!("import \"@x/l{}\";\n", (at * 7 + step) % COUNT));
+        write(&top, &format!("{lib}/src/index.ts"), &uses.concat());
     }
     let started = Instant::now();
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
