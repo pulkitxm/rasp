@@ -210,17 +210,25 @@ fn once_each(found: &mut Found) {
                 .zip(places(other.1))
                 .is_some_and(|(one, other)| !one.is_disjoint(other))
     };
-    let told: Vec<bool> = found
-        .left_out
-        .iter()
-        .enumerate()
-        .map(|one| {
-            let mut others = found.left_out.iter().enumerate();
-            others.any(|other| is_told_by(one, other))
-        })
+    let listed = || found.left_out.iter().enumerate();
+    let told: BTreeSet<usize> = listed()
+        .filter(|one| listed().any(|other| is_told_by(*one, other)))
+        .map(|(index, _)| index)
         .collect();
-    let mut told = told.into_iter();
-    found.left_out.retain(|_| told.next() != Some(true));
+    let mut place = 0..;
+    found
+        .left_out
+        .retain(|_| place.next().is_none_or(|index| !told.contains(&index)));
+}
+
+fn unknown_version(uses: &str, step: &Yaml, scope: &Scope) -> Option<String> {
+    let given = actions::version_keys(uses)
+        .iter()
+        .find_map(|key| actions::with(step, key))?;
+    match expr::fill(&given, scope) {
+        Ok(text) => text.contains(script::OPEN).then(|| one_line(&given)),
+        Err(expression) => Some(expression),
+    }
 }
 
 fn repository(root: &Path) -> Option<String> {
@@ -1008,15 +1016,6 @@ impl Reader<'_> {
                 .and_then(|text| expr::fill(&text, scope).ok())
                 .map(|text| script::in_script(&text))
         };
-        let unknown_version = || {
-            let given = actions::version_keys(uses)
-                .iter()
-                .find_map(|key| actions::with(step, key))?;
-            match expr::fill(&given, scope) {
-                Ok(text) => text.contains(script::OPEN).then(|| one_line(&given)),
-                Err(expression) => Some(expression),
-            }
-        };
         if let Some(folder) = of_the_repository(uses) {
             return self.composite((uses, folder), step, label, place, built);
         }
@@ -1070,7 +1069,7 @@ impl Reader<'_> {
         }
         let action = match actions::of(uses, &with) {
             Action::Prepare(tool, version, steps) => {
-                if let Some(expression) = unknown_version() {
+                if let Some(expression) = unknown_version(uses, step, scope) {
                     _ = built.versions.insert((tool.clone(), expression));
                 }
                 self.found
@@ -1082,11 +1081,12 @@ impl Reader<'_> {
         match action {
             Action::Skip | Action::Prepare(..) => {}
             Action::Tool(tool, version) => {
-                let mut version = version.map(|version| one_line(&version));
-                if let Some(expression) = unknown_version() {
+                let version = if let Some(expression) = unknown_version(uses, step, scope) {
                     _ = built.versions.insert((tool.clone(), expression));
-                    version = None;
-                }
+                    None
+                } else {
+                    version.map(|version| one_line(&version))
+                };
                 if tool == "rust" {
                     built.toolchain.clone_from(&version);
                 }

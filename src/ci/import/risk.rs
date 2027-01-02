@@ -2257,6 +2257,15 @@ const COMPOSER_UPDATE_HOOKS: &[&str] = &[
     "post-autoload-dump",
 ];
 
+fn composer_hooks(script: &str, rest: &[String]) -> &'static [&'static str] {
+    match script {
+        _ if rest.iter().any(|word| word == "--no-scripts") => &[],
+        "i" | "install" => COMPOSER_HOOKS,
+        "u" | "update" | "upgrade" => COMPOSER_UPDATE_HOOKS,
+        _ => &[],
+    }
+}
+
 fn risk_of_mise(rest: &[String], project: &Project) -> Option<String> {
     let task = plain(rest).nth(1).map_or("", String::as_str);
     if is_release(task) {
@@ -2704,6 +2713,7 @@ fn risk_of_words(words: &[String], project: &Project) -> Option<String> {
     if let Some(inner) = run_by_go(name, rest) {
         return risk_of_words(&inner, project);
     }
+    let verb = first_word(rest).unwrap_or_default();
     if name == "rustup" && only_asks_rustup(rest) {
         return None;
     }
@@ -2766,13 +2776,7 @@ fn risk_of_words(words: &[String], project: &Project) -> Option<String> {
             if let Some(judged) = project.composer_script(script) {
                 return judged.err();
             }
-            let hooks = match script {
-                _ if rest.iter().any(|word| word == "--no-scripts") => &[],
-                "i" | "install" => COMPOSER_HOOKS,
-                "u" | "update" | "upgrade" => COMPOSER_UPDATE_HOOKS,
-                _ => &[],
-            };
-            risk_of_composer_hooks(hooks, project)
+            risk_of_composer_hooks(composer_hooks(script, rest), project)
         }
         _ => match risk_of_script(words, project) {
             Some(judged) => return judged.err(),
