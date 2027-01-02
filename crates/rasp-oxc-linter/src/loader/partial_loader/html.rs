@@ -5,11 +5,9 @@ use memchr::{memchr, memchr_iter, memchr2_iter, memmem};
 use oxc_span::SourceType;
 
 use super::{
-    AttributeValue, COMMENT_END, COMMENT_START, JavaScriptSource, SCRIPT_START, find_attribute,
-    find_script_closing_angle,
+    AttributeValue, COMMENT_END, COMMENT_START, JavaScriptSource, SCRIPT_CLOSE, SCRIPT_START,
+    find_attribute, find_script_closing_angle,
 };
-
-const SCRIPT_CLOSE: &str = "</script";
 
 const ELEMENTS_OF_TEXT: [&str; 8] =
     ["iframe", "noembed", "noframes", "noscript", "style", "textarea", "title", "xmp"];

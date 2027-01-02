@@ -1,6 +1,6 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use memchr::memchr;
+use memchr::{memchr, memmem};
 use oxc_span::VALID_EXTENSIONS;
 
 use crate::loader::JavaScriptSource;
@@ -16,7 +16,7 @@ pub use svelte::SveltePartialLoader;
 pub use vue::VuePartialLoader;
 
 const SCRIPT_START: &str = "<script";
-const SCRIPT_END: &str = "</script>";
+const SCRIPT_CLOSE: &str = "</script";
 const COMMENT_START: &str = "<!--";
 const COMMENT_END: &str = "-->";
 
@@ -166,6 +166,16 @@ fn find_script_start(source_text: &str, pointer: usize) -> Option<usize> {
         *do_end = length.flatten().is_some();
         at += length.flatten().unwrap_or(1);
     }
+}
+
+fn find_script_end(text: &str) -> Option<(usize, usize)> {
+    memmem::find_iter(text.as_bytes(), SCRIPT_CLOSE).find_map(|start| {
+        let rest = &text[start + SCRIPT_CLOSE.len()..];
+        if !rest.starts_with(|c: char| c.is_ascii_whitespace() || matches!(c, '>' | '/')) {
+            return None;
+        }
+        Some((start, start + SCRIPT_CLOSE.len() + rest.find('>')? + 1))
+    })
 }
 
 enum AttributeValue<'a> {

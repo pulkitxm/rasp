@@ -1,10 +1,8 @@
-use memchr::memmem::Finder;
-
 use oxc_span::SourceType;
 
 use crate::frameworks::FrameworkOptions;
 
-use super::{JavaScriptSource, SCRIPT_END, find_script_closing_angle, find_script_start};
+use super::{JavaScriptSource, find_script_closing_angle, find_script_end, find_script_start};
 
 pub struct VuePartialLoader<'a> {
     source_text: &'a str,
@@ -74,10 +72,9 @@ impl<'a> VuePartialLoader<'a> {
         let js_start = *pointer;
 
         // find "</script>"
-        let script_end_finder: Finder<'_> = Finder::new(SCRIPT_END);
-        let offset = script_end_finder.find(&self.source_text.as_bytes()[*pointer..])?;
+        let (offset, end) = find_script_end(&self.source_text[*pointer..])?;
         let js_end = *pointer + offset;
-        *pointer += offset + SCRIPT_END.len();
+        *pointer += end;
 
         // NOTE: loader checked that source_text.len() is less than u32::MAX
         #[expect(clippy::cast_possible_truncation)]
