@@ -232,8 +232,8 @@ const guide: CommandGuide = {
               "The two cannot be merged safely, so the commit is aborted, your file is as you left it, and only the staged version has the changes of the hook. Look at `git diff`, then commit again.",
             ],
             [
-              "`a previous hook run was stopped and left your unstaged files`",
-              "rasp was killed while the commands ran. Your files are in `.git/rasp-unstaged` under the same paths. Move them back to their places and delete the folder, then rasp runs hooks again.",
+              "`another hook run keeps your unstaged files`",
+              "Two commits at once in one folder: while the commands of the first run, your unstaged edits lie in `.git/rasp-unstaged`. Commit again when that run has ended. When none runs any more, rasp was killed while the commands ran: your files are in that folder under the same paths, so move them back to their places and delete it.",
             ],
             [
               "`rasp: not found on PATH, skipping the pre-commit hook`",
