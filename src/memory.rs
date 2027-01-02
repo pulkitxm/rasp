@@ -198,6 +198,7 @@ impl Memory {
     ) -> Option<Self> {
         if !cfg!(all(unix, feature = "python"))
             || cache::disabled()
+            || rasp_write::notes_reads()
             || crate::variables::is_on("RUFF_NO_CACHE")
             || !command.knows(args)
         {

@@ -78,17 +78,20 @@ pub fn held(path: &Path) -> Option<Vec<u8>> {
 }
 
 fn from_disk<T>(path: &Path, read: impl Fn(&Path) -> io::Result<T>) -> io::Result<T> {
+    crate::reads::note(path);
     crate::has_space_to_read(path)?;
     although_replaced(|| once_let_go(path, || read(path)))
 }
 
 pub fn read_disk(path: impl AsRef<Path>) -> io::Result<Vec<u8>> {
     let path = path.as_ref();
+    crate::reads::note(path);
     once_let_go(path, || std::fs::read(path))
 }
 
 pub fn read_disk_to_string(path: impl AsRef<Path>) -> io::Result<String> {
     let path = path.as_ref();
+    crate::reads::note(path);
     once_let_go(path, || std::fs::read_to_string(path))
 }
 

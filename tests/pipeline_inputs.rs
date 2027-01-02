@@ -1274,3 +1274,103 @@ fn a_script_without_an_extension_counts_the_programs_of_its_language() {
     assert!(is_cached(&with(&one), "tidy"));
     assert!(!is_cached(&with(&other), "tidy"));
 }
+
+const NO_DEBUGGER: &str = "{ \"rules\": { \"no-debugger\": \"off\" } }\n";
+
+fn a_step_sees_an_ignored_file(step: &str, files: &[(&str, &str)], made: (&str, &str, &str)) {
+    let dir = repo();
+    let (path, before, after) = made;
+    let config = format!("[tasks.it]\nstep = \"{step}\"\n");
+    for (path, text) in files {
+        write(dir.path(), path, text);
+    }
+    if !files.iter().any(|(path, _)| *path == "rasp.toml") {
+        write(dir.path(), "rasp.toml", &config);
+    }
+    write(dir.path(), ".gitignore", "made/\n");
+    write(dir.path(), path, before);
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    runs_again(dir.path(), "it", || write(dir.path(), path, after));
+}
+
+#[test]
+fn a_step_runs_again_when_a_config_that_git_ignores_changed() {
+    a_step_sees_an_ignored_file(
+        "lint",
+        &[
+            ("a.js", "debugger;\n"),
+            (
+                ".oxlintrc.json",
+                "{ \"extends\": [\"./made/base.json\"] }\n",
+            ),
+        ],
+        (
+            "made/base.json",
+            NO_DEBUGGER,
+            "{ \"rules\": { \"no-debugger\": \"error\" } }\n",
+        ),
+    );
+    a_step_sees_an_ignored_file(
+        "lint",
+        &[
+            ("a.py", "x = 1\n"),
+            ("ruff.toml", "extend = \"made/base.toml\"\n"),
+        ],
+        ("made/base.toml", "line-length = 90\n", "line-length = 80\n"),
+    );
+    a_step_sees_an_ignored_file(
+        "fmt",
+        &[
+            ("a.js", "const a = 1;\n"),
+            (".prettierrc", "\"./made/base.json\"\n"),
+        ],
+        ("made/base.json", "{}\n", "{ \"semi\": false }\n"),
+    );
+}
+
+#[test]
+fn a_step_runs_again_when_a_script_or_a_schema_that_git_ignores_changed() {
+    a_step_sees_an_ignored_file(
+        "lint",
+        &[
+            ("a.js", "import { one } from \"./made/b.js\";\none();\n"),
+            (
+                ".oxlintrc.json",
+                "{ \"plugins\": [\"import\"], \"rules\": { \"import/named\": \"error\" } }\n",
+            ),
+        ],
+        (
+            "made/b.js",
+            "export const one = () => 1;\n",
+            "export const two = () => 1;\n",
+        ),
+    );
+    a_step_sees_an_ignored_file(
+        "schema",
+        &[("a.json", "{ \"$schema\": \"./made/s.json\", \"a\": 1 }\n")],
+        (
+            "made/s.json",
+            "{ \"type\": \"object\" }\n",
+            "{ \"type\": \"array\" }\n",
+        ),
+    );
+    a_step_sees_an_ignored_file(
+        "lint",
+        &[("a.sh", "#!/bin/sh\n. ./made/b.sh\necho \"$one\"\n")],
+        ("made/b.sh", "#!/bin/sh\none=1\n", "#!/bin/sh\ntwo=1\n"),
+    );
+}
+
+#[test]
+fn a_step_that_reads_no_ignored_file_stays_cached() {
+    let dir = repo();
+    write(dir.path(), "rasp.toml", "[tasks.it]\nstep = \"lint\"\n");
+    write(dir.path(), ".gitignore", "made/\n");
+    write(dir.path(), "a.js", "export const a = 1;\n");
+    write(dir.path(), "made/b.js", "export const b = 1;\n");
+    assert!(!is_cached(&run(dir.path(), &["run", "it"]), "it"));
+    write(dir.path(), "made/b.js", "debugger;\n");
+    write(dir.path(), "made/c.js", "debugger;\n");
+    let again = run(dir.path(), &["run", "it"]);
+    assert!(is_cached(&again, "it"), "{again}");
+}

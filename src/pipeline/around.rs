@@ -113,7 +113,7 @@ struct Seen {
     folders: HashMap<PathBuf, String>,
 }
 
-fn digest_in_pieces(path: &Path) -> std::io::Result<String> {
+pub(super) fn digest_in_pieces(path: &Path) -> std::io::Result<String> {
     const PIECE: usize = 256 * 1024;
     let mut file = std::fs::File::open(path)?;
     let mut piece = vec![0; PIECE];
