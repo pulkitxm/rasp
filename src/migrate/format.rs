@@ -61,6 +61,14 @@ const FILES_OF_BIOME: [(&str, &[&str]); 5] = [
     ("graphql", &["graphql", "gql"]),
     ("html", &["html", "htm", "vue", "svelte", "astro"]),
 ];
+const READ_OF_A_SECTION: [&str; 6] = [
+    "assist",
+    "experimentalFullSupportEnabled",
+    "formatter",
+    "globals",
+    "linter",
+    "parser",
+];
 const READ_OF_BIOME: [&str; 14] = [
     "assist",
     "organizeImports",
@@ -557,9 +565,20 @@ fn biome_section(config: &Json, section: &str, place: &str, source: &mut Source)
     let parser = own.and_then(|own| own.get("parser"));
     for (key, value) in parser.and_then(Json::as_object).into_iter().flatten() {
         let known = PARSER_FLAGS.iter().find(|(written, _)| written == key);
+        let named = format!("{place}{section}.parser.{key}");
         if let (Some((_, name)), Some(value)) = (known, plain(value)) {
-            source.imported(format!("{place}{section}.parser.{key}"));
+            source.imported(named);
             drop(table.insert((*name).to_owned(), value));
+        } else {
+            source.dropped(named, "rasp does not have it and ignored it before");
+        }
+    }
+    for key in own.and_then(Json::as_object).into_iter().flatten() {
+        if !READ_OF_A_SECTION.contains(&key.0.as_str()) {
+            source.dropped(
+                format!("{place}{section}.{}", key.0),
+                "rasp does not have it and ignored it before",
+            );
         }
     }
     table

@@ -724,3 +724,13 @@ fn a_biome_json_that_another_one_extends_is_kept() {
         );
     }
 }
+
+#[test]
+fn every_setting_of_biome_is_named() {
+    let biome = "{ \"javascript\": { \"parser\": { \"jsxEverywhere\": false }, \"jsxRuntime\": \"reactClassic\" }, \"linter\": { \"enabled\": false } }\n";
+    let repo = Repo::new(&[("biome.json", biome)]);
+    let (_, out) = repo.run(&["config", "migrate"]);
+    for name in ["javascript.parser.jsxEverywhere", "javascript.jsxRuntime"] {
+        assert!(out.contains(&format!("left out {name}: ")), "{out}");
+    }
+}
