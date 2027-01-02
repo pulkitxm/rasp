@@ -240,8 +240,8 @@ fn comments_that_another_program_reads_stay() {
     for (name, text, rows) in [
         (
             "task.sh",
-            "#!/usr/bin/env bash\n#MISE description=\"Build\"\n# [MISE] alias=\"b\"\n#USAGE flag \"--a\" help=\"b\"\n# MISE is a program\n# USAGE of this script\necho a\n",
-            &["5", "6"][..],
+            "#!/usr/bin/env bash\n#MISE description=\"Build\"\n# [MISE] alias=\"b\"\n#USAGE flag \"--a\" help=\"b\"\n# MISE is a program\n# USAGE of this script\n# USAGE example of it\n# [USAGE] arg \"<a>\"\necho a\n",
+            &["5", "6", "7"][..],
         ),
         (
             "a.html",
@@ -260,10 +260,21 @@ fn comments_that_another_program_reads_stay() {
         ),
         (
             "a.dart",
-            "// ignore:unused_element\nint a = 1;\n// ignore_for_file:b, c\n// ignore: d\n// ignore this\n",
+            "// ignore:unused_element\nint a = 1;\n// ignore_for_file:b, c\n// ignore: d\n// ignore this\n//ignore: e\n",
             &["5"],
         ),
-        ("a.ts", "// ignore:old\nexport const a = 1;\n", &["1"]),
+        (
+            "a.ts",
+            "// ignore:old\nexport const a = 1;\n// ignore: old\n",
+            &["1", "3"],
+        ),
+        ("a.py", "# ignore: old\na = 1\n", &["1"]),
+        ("a.go", "// ignore_for_file: old\npackage a\n", &["1"]),
+        (
+            "a.cpp",
+            "//#include \"old.h\"\n//#endif\nint a;\n",
+            &["1", "2"],
+        ),
         (
             "a.c",
             "//#include \"old.h\"\n//#if DEBUG\nint a;\n",
