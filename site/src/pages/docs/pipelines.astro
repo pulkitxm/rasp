@@ -1075,14 +1075,20 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
         <td>
           <code>sarif</code>
         </td>
-        <td>Every finding as SARIF, for code scanning.</td>
+        <td>
+          Every finding as SARIF, for code scanning. A task that failed without
+          a finding makes the run unsuccessful and is named in it.
+        </td>
       </tr>
       <tr>
         <td>
           <code>gitlab</code> (or <code>codequality</code>,{" "}
           <code>code-quality</code>)
         </td>
-        <td>Every finding as GitLab Code Quality JSON.</td>
+        <td>
+          Every finding as GitLab Code Quality JSON, and each task that failed
+          without one.
+        </td>
       </tr>
       <tr>
         <td>
