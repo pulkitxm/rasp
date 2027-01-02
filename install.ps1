@@ -69,18 +69,83 @@
 
   $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
   $entries = @($userPath -split ';' | Where-Object { $_ })
-  if ($keepPath) {
-    if ($entries -notcontains $dir) {
-      Write-Host "$dir is not on your user PATH; RASP_NO_MODIFY_PATH=$env:RASP_NO_MODIFY_PATH, so it was not changed."
-      Write-Host "To use rasp in this terminal, run:  `$env:Path += ';$dir'"
+  $added = $entries -contains $dir
+  if ($keepPath -and -not $added) {
+    Write-Host "$dir is not on your user PATH; RASP_NO_MODIFY_PATH=$env:RASP_NO_MODIFY_PATH, so it was not changed."
+  }
+  if (-not $keepPath) {
+    if (-not $added) {
+      $entries += $dir
+      $added = $true
+      [Environment]::SetEnvironmentVariable('Path', ($entries -join ';'), 'User')
+      Write-Host "Added $dir to your user PATH."
     }
-    return
+    if (@($env:Path -split ';') -notcontains $dir) {
+      $env:Path = "$env:Path;$dir"
+    }
   }
-  if ($entries -notcontains $dir) {
-    [Environment]::SetEnvironmentVariable('Path', (($entries + $dir) -join ';'), 'User')
-    Write-Host "Added $dir to your user PATH."
+
+  $program = Join-Path $dir 'rasp.exe'
+  $first = {
+    param($folders)
+    foreach ($folder in @($folders | Where-Object { $_ })) {
+      foreach ($kind in @('com', 'exe', 'bat', 'cmd')) {
+        $file = $folder.Trim('"').TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar + "rasp.$kind"
+        if ([IO.File]::Exists($file)) { return $file }
+      }
+    }
   }
-  if (@($env:Path -split ';') -notcontains $dir) {
-    $env:Path = "$env:Path;$dir"
+  $another = {
+    param($file)
+    if (-not $file -or $file -eq $program) { return $false }
+    try {
+      (Get-FileHash -LiteralPath $file).Hash -ne (Get-FileHash -LiteralPath $program).Hash
+    } catch {
+      $true
+    }
+  }
+  $about = {
+    param($file)
+    $ErrorActionPreference = 'SilentlyContinue'
+    $said = try { @($null | & $file --version 2>$null)[0] } catch { '' }
+    $global:LASTEXITCODE = 0
+    if ($said -clike 'rasp *') { "$file ($said)" } else { "$file (version unknown)" }
+  }
+  $remedy = {
+    param($file, $place)
+    $folder = Split-Path $file
+    $parent = Split-Path $folder
+    $name = Split-Path -Leaf $folder
+    if ($name -eq 'bin' -and [IO.File]::Exists("$parent/lib/rasp/rasp.nupkg")) {
+      return 'remove that one as administrator:  choco uninstall rasp'
+    }
+    if ($name -eq 'shims' -and [IO.Directory]::Exists("$parent/apps/rasp")) {
+      return 'remove that one:  scoop uninstall rasp'
+    }
+    if ($name -like 'Pulkitxm.Rasp_*' -or ($name -eq 'Links' -and (Test-Path -ErrorAction SilentlyContinue "$([WildcardPattern]::Escape($parent))/Packages/Pulkitxm.Rasp_*"))) {
+      return 'remove that one:  winget uninstall Pulkitxm.Rasp'
+    }
+    if ([IO.Directory]::Exists("$folder/node_modules/@pulkitxm/rasp")) {
+      return "remove that one:  npm uninstall -g --prefix `"$folder`" @pulkitxm/rasp"
+    }
+    $cargo = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME '.cargo' }
+    if ($folder -eq (Join-Path $cargo 'bin') -and (Select-String -Quiet -Pattern '^"rasp-cli ' -LiteralPath "$cargo/.crates.toml" -ErrorAction SilentlyContinue)) {
+      return 'remove that one:  cargo uninstall rasp-cli'
+    }
+    "remove that one, or put $dir before $folder in the $place PATH"
+  }
+
+  $system = @([Environment]::GetEnvironmentVariable('Path', 'Machine') -split ';')
+  $next = & $first ($system + $entries)
+  $here = & $first ($env:Path -split ';')
+  if (-not $added) {
+    if (& $another $here) { Write-Host "For now, rasp still starts $(& $about $here)." }
+    Write-Host "To use rasp in this terminal, run:  `$env:Path = '$dir;' + `$env:Path"
+  } elseif (& $another $next) {
+    $place = if (& $first $system) { 'system' } else { 'user' }
+    Write-Host "But rasp still starts $(& $about $next), which comes first on PATH."
+    Write-Host "To start the new one, $(& $remedy $next $place)"
+  } elseif (& $another $here) {
+    Write-Host "This terminal still starts $(& $about $here); a new terminal starts the new one."
   }
 }

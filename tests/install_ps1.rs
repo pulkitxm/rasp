@@ -23,13 +23,15 @@ if (Test-Path /bin/chmod) {
     chmod 755 (Join-Path $DestinationPath 'rasp.exe')
   }
 }
+$installer = (Get-Content -Raw $env:TEST_INSTALLER) -creplace "\[Environment\]::GetEnvironmentVariable\('Path', '(Machine|User)'\)", '$$env:TEST_${1}_PATH'
 try {
-  Invoke-Expression (Get-Content -Raw $env:TEST_INSTALLER)
+  Invoke-Expression $installer
 } catch {
   Write-Host "$_"
   exit 1
 }
 Write-Host "path=$env:Path"
+exit $LASTEXITCODE
 "#;
 
 fn shell() -> Option<PathBuf> {
@@ -262,4 +264,224 @@ fn a_release_that_does_not_run_replaces_nothing() {
         "{text}"
     );
     assert!(text.contains("so nothing was installed"), "{text}");
+}
+
+struct Machine {
+    dir: tempfile::TempDir,
+    shell: PathBuf,
+    path: String,
+    system_path: String,
+    user_path: String,
+}
+
+impl Machine {
+    fn new() -> Option<Self> {
+        let shell = shell()?;
+        let dir = tempfile::tempdir().unwrap();
+        release(dir.path(), &working_program());
+        let user_path = dir.path().join("bin").display().to_string();
+        Some(Self {
+            dir,
+            shell,
+            path: String::new(),
+            system_path: String::new(),
+            user_path,
+        })
+    }
+
+    fn program(&self, path: &str, lines: &str) -> String {
+        let file = self.dir.path().join(path);
+        let folder = file.parent().unwrap();
+        std::fs::create_dir_all(folder).unwrap();
+        let first = if cfg!(windows) { "@" } else { "#!/bin/sh\n" };
+        std::fs::write(&file, format!("{first}{lines}\n")).unwrap();
+        #[cfg(unix)]
+        std::fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
+        folder.display().to_string()
+    }
+
+    fn install(&self, keep_path: &str) -> String {
+        let system = std::env::var("SystemRoot").unwrap_or_default();
+        let path = format!("{};{system}\\System32", self.path);
+        let output = installer(&self.shell, self.dir.path())
+            .env("Path", path)
+            .env("TEST_Machine_PATH", &self.system_path)
+            .env("TEST_User_PATH", &self.user_path)
+            .env("RASP_NO_MODIFY_PATH", keep_path)
+            .env("CARGO_HOME", self.dir.path().join("cargo"))
+            .output()
+            .unwrap();
+        let text = words(&output);
+        assert!(output.status.success(), "{text}");
+        assert!(text.contains("Installed "), "{text}");
+        text.replace(&self.dir.path().display().to_string(), "DIR")
+            .replace("\r\n", "\n")
+            .replace('\\', "/")
+    }
+}
+
+#[test]
+fn a_rasp_that_comes_first_on_the_system_path_is_named() {
+    let Some(mut machine) = Machine::new() else {
+        return;
+    };
+    machine.system_path = machine.program("old/rasp.cmd", "echo rasp 0.1.6");
+    machine.path = format!("{};{}", machine.system_path, machine.user_path);
+    let text = machine.install("1");
+    assert!(
+        text.contains(
+            "\nBut rasp still starts DIR/old/rasp.cmd (rasp 0.1.6), which comes first on PATH.\n\
+             To start the new one, remove that one, or put DIR/bin before DIR/old in the system PATH\n"
+        ),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_rasp_that_comes_first_on_the_user_path_is_named() {
+    let Some(mut machine) = Machine::new() else {
+        return;
+    };
+    let old = machine.program("old/rasp.cmd", "echo rasp 0.1.6");
+    machine.user_path = format!("{old};{}", machine.user_path);
+    let text = machine.install("1");
+    assert!(
+        text.contains("But rasp still starts DIR/old/rasp.cmd (rasp 0.1.6)"),
+        "{text}"
+    );
+    assert!(
+        text.contains("or put DIR/bin before DIR/old in the user PATH"),
+        "{text}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_rasp_before_the_folder_that_was_just_added_is_named() {
+    let Some(mut machine) = Machine::new() else {
+        return;
+    };
+    machine.user_path = machine.program("old/rasp.exe", "echo rasp 0.1.6");
+    let text = machine.install("");
+    assert!(
+        text.contains(
+            "Added DIR/bin to your user PATH.\nBut rasp still starts DIR/old/rasp.exe (rasp 0.1.6)"
+        ),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_rasp_that_only_this_terminal_finds_is_named() {
+    let Some(mut machine) = Machine::new() else {
+        return;
+    };
+    machine.path = machine.program("old/rasp.cmd", "echo rasp 0.1.6");
+    let text = machine.install("1");
+    assert!(
+        text.contains(
+            "This terminal still starts DIR/old/rasp.cmd (rasp 0.1.6); a new terminal starts the new one.\n"
+        ),
+        "{text}"
+    );
+    machine.user_path.clear();
+    let text = machine.install("1");
+    assert!(
+        text.contains(
+            "For now, rasp still starts DIR/old/rasp.cmd (rasp 0.1.6).\n\
+             To use rasp in this terminal, run:  $env:Path = 'DIR/bin;' + $env:Path\n"
+        ),
+        "{text}"
+    );
+}
+
+#[test]
+fn another_rasp_that_does_not_run_does_not_fail_the_install() {
+    let Some(mut machine) = Machine::new() else {
+        return;
+    };
+    machine.system_path = machine.program("old/rasp.cmd", "exit 3");
+    let text = machine.install("1");
+    let unknown = "But rasp still starts DIR/old/rasp.cmd (version unknown)";
+    assert!(text.contains(unknown), "{text}");
+    std::fs::remove_file(machine.dir.path().join("old/rasp.cmd")).unwrap();
+    drop(machine.program("old/rasp.exe", ""));
+    std::fs::write(machine.dir.path().join("old/rasp.exe"), "a program").unwrap();
+    let text = machine.install("1");
+    let unknown = "But rasp still starts DIR/old/rasp.exe (version unknown)";
+    assert!(text.contains(unknown), "{text}");
+}
+
+#[test]
+fn the_program_that_installed_the_other_rasp_removes_it() {
+    for (file, beside, command) in [
+        (
+            "choco/bin/rasp.cmd",
+            "choco/lib/rasp/rasp.nupkg",
+            "remove that one as administrator:  choco uninstall rasp",
+        ),
+        (
+            "scoop/shims/rasp.cmd",
+            "scoop/apps/rasp/current/rasp.exe",
+            "remove that one:  scoop uninstall rasp",
+        ),
+        (
+            "WinGet/Links/rasp.cmd",
+            "WinGet/Packages/Pulkitxm.Rasp_Source/rasp.exe",
+            "remove that one:  winget uninstall Pulkitxm.Rasp",
+        ),
+        (
+            "WinGet/Packages/Pulkitxm.Rasp_Source/rasp.cmd",
+            "WinGet/Packages/Pulkitxm.Rasp_Source/LICENSE",
+            "remove that one:  winget uninstall Pulkitxm.Rasp",
+        ),
+        (
+            "npm/rasp.cmd",
+            "npm/node_modules/@pulkitxm/rasp/package.json",
+            "remove that one:  npm uninstall -g --prefix \"DIR/npm\" @pulkitxm/rasp",
+        ),
+        (
+            "cargo/bin/rasp.cmd",
+            "cargo/.crates.toml",
+            "remove that one:  cargo uninstall rasp-cli",
+        ),
+    ] {
+        let Some(mut machine) = Machine::new() else {
+            return;
+        };
+        let beside = machine.dir.path().join(beside);
+        std::fs::create_dir_all(beside.parent().unwrap()).unwrap();
+        std::fs::write(
+            &beside,
+            "[v1]\n\"rasp-cli 0.1.6 (registry)\" = [\"rasp\"]\n",
+        )
+        .unwrap();
+        machine.system_path = machine.program(file, "echo rasp 0.1.6");
+        let text = machine.install("1");
+        let advice = format!("\nTo start the new one, {command}\n");
+        assert!(text.contains(&advice), "{file}: {text}");
+    }
+}
+
+#[test]
+fn a_rasp_that_is_the_new_one_or_comes_later_is_not_named() {
+    let Some(mut machine) = Machine::new() else {
+        return;
+    };
+    let new = machine.user_path.clone();
+    let old = machine.program("old/rasp.cmd", "echo rasp 0.1.6");
+    let same = machine.dir.path().join("same");
+    std::fs::create_dir_all(&same).unwrap();
+    std::fs::write(same.join("rasp.exe"), working_program()).unwrap();
+    for before in [String::new(), format!("{};", same.display())] {
+        machine.user_path = format!("{before}{new};{old}");
+        machine.path = machine.user_path.clone();
+        let text = machine.install("1");
+        assert!(!text.contains("still starts"), "{text}");
+        assert!(!text.contains("PATH"), "{text}");
+    }
+    machine.user_path = format!("{old};{new}");
+    let text = machine.install("1");
+    assert!(text.contains("still starts DIR/old/rasp.cmd"), "{text}");
 }

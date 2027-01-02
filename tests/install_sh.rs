@@ -387,3 +387,134 @@ fn a_script_that_arrives_in_part_does_nothing() {
         assert!(!dir.path().join("home").exists(), "cut at byte {cut}");
     }
 }
+
+fn old_rasp(dir: &Path, folder: &str, text: &str) -> String {
+    let folder = dir.join(folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    program(&folder.join("rasp"), text);
+    folder.display().to_string()
+}
+
+fn install_with(dir: &Path, folders: &[&str], settings: &[(&str, &str)]) -> String {
+    let path = path_with(dir, "curl", CURL);
+    let output = installer(dir, &format!("{}:{path}", folders.join(":")))
+        .envs(settings.iter().copied())
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&output.stdout).replace(dir.to_str().unwrap(), "DIR");
+    assert!(output.status.success(), "{text}");
+    assert_eq!(String::from_utf8_lossy(&output.stderr), "");
+    let installed = "Installed rasp 9.9.9 to ~/.rasp/bin/rasp\n";
+    text.split_once(installed).expect(&text).1.to_owned()
+}
+
+const OLD: &str = "#!/bin/sh\necho rasp 0.1.6\n";
+
+#[test]
+fn a_rasp_that_comes_first_on_path_is_named() {
+    let dir = tempfile::tempdir().unwrap();
+    release(dir.path(), WORKS);
+    let new = dir.path().join("home/.rasp/bin").display().to_string();
+    let old = old_rasp(dir.path(), "old", OLD);
+    assert_eq!(
+        install_with(dir.path(), &[&old, &new], &[]),
+        "But rasp still starts DIR/old/rasp (rasp 0.1.6), which comes first on PATH\n\
+         To start the new one, remove that one, or put ~/.rasp/bin before DIR/old on PATH\n"
+    );
+    for broken in ["#!/bin/sh\nexit 3\n", "#!/bin/sh\nkill -9 $$\n", ""] {
+        drop(old_rasp(dir.path(), "old", broken));
+        let text = install_with(dir.path(), &[&old, &new], &[]);
+        let unknown = "But rasp still starts DIR/old/rasp (version unknown), ";
+        assert!(text.starts_with(unknown), "{broken}: {text}");
+    }
+}
+
+#[test]
+fn a_rasp_that_starts_until_path_changes_is_named() {
+    let dir = tempfile::tempdir().unwrap();
+    release(dir.path(), WORKS);
+    let old = old_rasp(dir.path(), "old", OLD);
+    let now = "export PATH=\"$HOME/.rasp/bin:$PATH\"";
+    assert_eq!(
+        install_with(dir.path(), &[&old], &[("RASP_NO_MODIFY_PATH", "1")]),
+        format!(
+            "~/.rasp/bin is not on PATH; RASP_NO_MODIFY_PATH=1, so no startup file was changed\n\
+             For now, rasp still starts DIR/old/rasp (rasp 0.1.6)\n\
+             To use rasp, add it to PATH:  {now}\n"
+        )
+    );
+    for how in [
+        "Added ~/.rasp/bin to PATH",
+        "~/.rasp/bin is already on PATH",
+    ] {
+        assert_eq!(
+            install_with(dir.path(), &[&old], &[]),
+            format!(
+                "{how} in ~/.profile\n\
+                 For now, rasp still starts DIR/old/rasp (rasp 0.1.6)\n\
+                 If a new terminal starts it too, remove that one, or put ~/.rasp/bin before DIR/old on PATH\n\
+                 To use rasp in this terminal, run:  {now}\n\
+                 Then try:  rasp init\n"
+            )
+        );
+    }
+}
+
+#[test]
+fn the_program_that_installed_the_other_rasp_removes_it() {
+    let dir = tempfile::tempdir().unwrap();
+    release(dir.path(), WORKS);
+    let new = dir.path().join("home/.rasp/bin").display().to_string();
+    for (folder, kept, command) in [
+        (
+            "brew/bin",
+            "../Cellar/rasp/0.1.6/bin",
+            "brew uninstall rasp",
+        ),
+        (
+            "npm/bin",
+            "../lib/node_modules/@pulkitxm/rasp/bin",
+            "npm uninstall -g --prefix \"DIR/npm\" @pulkitxm/rasp",
+        ),
+    ] {
+        let folder = dir.path().join(folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        drop(old_rasp(&folder, kept, OLD));
+        std::os::unix::fs::symlink(Path::new(kept).join("rasp"), folder.join("rasp")).unwrap();
+        let text = install_with(dir.path(), &[folder.to_str().unwrap(), &new], &[]);
+        let advice = format!("\nTo start the new one, remove that one:  {command}\n");
+        assert!(text.ends_with(&advice), "{text}");
+    }
+    let cargo = old_rasp(dir.path(), "home/.cargo/bin", OLD);
+    let text = install_with(dir.path(), &[&cargo, &new], &[]);
+    assert!(text.contains("remove that one, or put"), "{text}");
+    let list = "[v1]\n\"rasp-cli 0.1.6 (registry)\" = [\"rasp\"]\n";
+    std::fs::write(dir.path().join("home/.cargo/.crates.toml"), list).unwrap();
+    let text = install_with(dir.path(), &[&cargo, &new], &[]);
+    let advice = "remove that one:  cargo uninstall rasp-cli\n";
+    assert!(text.ends_with(advice), "{text}");
+}
+
+#[test]
+fn a_rasp_that_is_the_new_one_or_comes_later_is_not_named() {
+    let dir = tempfile::tempdir().unwrap();
+    release(dir.path(), WORKS);
+    let new = dir.path().join("home/.rasp/bin").display().to_string();
+    let old = old_rasp(dir.path(), "old", OLD);
+    let links = dir.path().join("links");
+    std::fs::create_dir_all(&links).unwrap();
+    std::os::unix::fs::symlink(Path::new(&new).join("rasp"), links.join("rasp")).unwrap();
+    let links = links.to_str().unwrap();
+    let not_a_program = dir.path().join("text");
+    std::fs::create_dir_all(&not_a_program).unwrap();
+    std::fs::write(not_a_program.join("rasp"), OLD).unwrap();
+    let not_a_program = not_a_program.to_str().unwrap();
+    for folders in [[new.as_str(), &old], [links, &new], [not_a_program, &new]] {
+        let text = install_with(dir.path(), &folders, &[]);
+        assert_eq!(text, "Then try:  rasp init\n");
+    }
+    let text = install_with(dir.path(), &[links, &old, &new], &[]);
+    assert_eq!(text, "Then try:  rasp init\n");
+    let text = install_with(dir.path(), &[&old, links, &new], &[]);
+    assert!(text.contains("still starts DIR/old/rasp"), "{text}");
+}
