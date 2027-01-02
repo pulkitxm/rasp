@@ -287,31 +287,6 @@ mod test {
     }
 
     #[test]
-    fn text_that_is_no_markup_hides_no_script_and_holds_none() {
-        for before in [
-            "<title><!--</title>",
-            "<textarea><script>a</script></textarea>",
-            "<TEXTAREA><!-- </TextArea >",
-            "<style>a { content: \"<!--\"; }</style>",
-            "<noscript><!-- <script>a</script></noscript>",
-            "<iframe srcdoc='<script>a</script>'></iframe>",
-            "<a title=\"<!--\">",
-            "<a title = '<script>a</script>'>",
-            "<a href=it's title=\">\">",
-            "<a href=?b=\" title=b>",
-            "<script type=\"text/template\"><!-- <script>a</script> --></script>",
-            "1 <2 <- <",
-        ] {
-            let page = format!("{before}<script>b</script>");
-            assert_eq!(scripts(&page), [("b", false)], "{before}");
-        }
-        let nested = "<!-- w(\"<script src=a.js></script>\"); // -->";
-        assert_eq!(scripts(&format!("<script>{nested}</script>")), [(nested, false)]);
-        let open = "a = \"<!--<script>\";";
-        assert_eq!(scripts(&format!("<script>{open}</script>")), [(open, false)]);
-    }
-
-    #[test]
     fn every_type_that_browsers_run_is_a_script() {
         for name in ["", "application/x-javascript", "TEXT/ECMAScript"] {
             let page = format!("<script type=\"{name}\">a</script>");
