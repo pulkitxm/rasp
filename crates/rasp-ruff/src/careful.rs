@@ -179,6 +179,13 @@ fn opens_or_ends_a_part(comment: &str) -> bool {
     matches!(word, Some("region" | "endregion")) || is_read_by_a_program(comment)
 }
 
+fn may_hold(source: &str, is_mark: fn(&str) -> bool) -> bool {
+    source.match_indices('#').any(|(at, _)| {
+        let comment = source.get(at..).and_then(|rest| rest.lines().next());
+        comment.is_some_and(is_mark)
+    })
+}
+
 fn parts(source: &str, is_mark: fn(&str) -> bool) -> Option<Vec<Vec<String>>> {
     let module = ruff_python_parser::parse_module(source).ok()?;
     let mut parts = vec![Vec::new()];
@@ -199,11 +206,13 @@ fn parts(source: &str, is_mark: fn(&str) -> bool) -> Option<Vec<Vec<String>>> {
 
 fn moves_a_part(source: &str, found: &[Diagnostic]) -> bool {
     let parts = |source: &str| parts(source, opens_or_ends_a_part);
-    parts(source).is_some_and(|before| {
-        before.len() > 1
-            && fixes_of(found, UNSORTED_IMPORTS)
-                .any(|fix| parts(&after(source, fix)).is_none_or(|after| after != before))
-    })
+    may_hold(source, opens_or_ends_a_part)
+        && fixes_of(found, UNSORTED_IMPORTS).next().is_some()
+        && parts(source).is_some_and(|before| {
+            before.len() > 1
+                && fixes_of(found, UNSORTED_IMPORTS)
+                    .any(|fix| parts(&after(source, fix)).is_none_or(|after| after != before))
+        })
 }
 
 fn empties_a_part(source: &str, found: &[Diagnostic]) -> bool {
@@ -212,11 +221,12 @@ fn empties_a_part(source: &str, found: &[Diagnostic]) -> bool {
         let last = parts.len().checked_sub(1)?;
         Some(parts.into_iter().take(last).skip(1).collect::<Vec<_>>())
     };
-    inside(source).is_some_and(|before| {
-        !before.is_empty()
-            && fixes_of(found, UNUSED_IMPORT)
-                .any(|fix| inside(&after(source, fix)).is_none_or(|after| after != before))
-    })
+    may_hold(source, is_read_by_a_program)
+        && inside(source).is_some_and(|before| {
+            !before.is_empty()
+                && fixes_of(found, UNUSED_IMPORT)
+                    .any(|fix| inside(&after(source, fix)).is_none_or(|after| after != before))
+        })
 }
 
 struct OwnModules<'a> {
@@ -423,9 +433,11 @@ fn sets_an_unknown_attribute(_: &Path, source: &str, found: &[Diagnostic]) -> bo
 }
 
 fn has_marked_parts(source: &str) -> bool {
-    source
-        .lines()
-        .any(|line| line.trim_start().starts_with('#') && is_read_by_a_program(line.trim_start()))
+    let is_marked = |line: &str| {
+        let line = line.trim_start();
+        line.starts_with('#') && is_read_by_a_program(line)
+    };
+    may_hold(source, is_read_by_a_program) && source.lines().any(is_marked)
 }
 
 fn reaches_out_of_a_part(diagnostic: &Diagnostic) -> bool {
