@@ -873,3 +873,20 @@ fn a_staged_file_with_another_text_on_disk_is_not_reported_as_clean() {
         drop(repo.rasp(&[command, "--staged"]).exits(0));
     }
 }
+
+#[test]
+fn a_file_whose_merge_is_not_finished_is_not_reported_as_clean() {
+    let repo = Sandbox::repo(&[("rasp.toml", RULES), ("till.js", "export {};\n")]);
+    repo.git(&["checkout", "-q", "-b", "other"]);
+    repo.write("till.js", "export const tea = 1;\n");
+    repo.commit("other");
+    repo.git(&["checkout", "-q", "-"]);
+    repo.write("till.js", "export const tea = 2;\n");
+    repo.commit("own");
+    assert!(!repo.try_git(&["merge", "-q", "other"]));
+    let said = "its merge is not finished";
+    for args in [&["check"][..], &["lint"], &["spell"], &["fmt", "--check"]] {
+        let args = [args, &["--staged"]].concat();
+        drop(repo.rasp(&args).exits(2).err(said));
+    }
+}
