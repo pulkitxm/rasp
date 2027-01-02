@@ -23,6 +23,7 @@ use self::recipe::Tool;
 use self::record::{Book, Ending, Release, Stage, State, Turn};
 use self::repo::{Commit, Repo};
 use crate::child::Leftover;
+use crate::orphan::Left;
 use crate::pipeline::config::Task;
 use crate::pipeline::exec::{self, Finished};
 use crate::pipeline::graph::Node;
@@ -360,7 +361,7 @@ pub(crate) fn run(args: &DeployArgs) -> Result<ExitCode> {
             "{name} is being deployed already; this one starts when it is done"
         )?)
     })?;
-    if let Some(process) = crate::orphan::of(&turn.lock) {
+    if let Some(Left::Running(process)) = crate::orphan::of(&turn.lock) {
         bail!(
             "a rasp that was killed left the command that deploys {name} running (process {process}); wait until it has ended, or end it, and deploy again"
         );
