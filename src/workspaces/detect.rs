@@ -750,6 +750,7 @@ pub(crate) fn pep503(name: &str) -> String {
 }
 
 pub(crate) fn requirement_name(spec: &str) -> Option<String> {
+    let spec = spec.trim_start();
     let end = spec
         .find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')))
         .unwrap_or(spec.len());
@@ -1177,6 +1178,11 @@ mod tests {
             requirement_name("Foo_bar>=1; python_version>'3'").as_deref(),
             Some("foo-bar"),
             "req"
+        );
+        assert_eq!(
+            requirement_name(" core [fast] >=1").as_deref(),
+            Some("core"),
+            "space in front"
         );
         let patterns = vec!["packages/*".to_owned(), "!packages/legacy".to_owned()];
         assert!(matches(&patterns, "packages/a"), "one level");
