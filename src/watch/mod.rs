@@ -1,4 +1,4 @@
-mod depends;
+pub(crate) mod depends;
 mod findings;
 mod gate;
 mod handover;
