@@ -362,10 +362,14 @@ fn a_right_override_is_not_blamed_for_a_wrong_one_further_up() {
     for wrong in ["3", "\"loud\"", "{ level = \"loud\" }"] {
         std::fs::write(dir.path().join("rasp.toml"), with(wrong)).unwrap();
         let text = said_in(&inner, &["check"]);
-        assert!(text.contains("invalid config "), "{wrong}: {text}");
-        let blames = (1..=3).any(|line| text.contains(&format!("packages/api/rasp.toml:{line}")));
-        assert!(!blames, "{wrong}: {text}");
+        assert!(text.contains("/rasp.toml:3: "), "{wrong}: {text}");
+        assert!(!text.contains("packages/api/rasp.toml"), "{wrong}: {text}");
     }
+    let two = format!("{}\n{}", with("\"off\""), with("3"));
+    std::fs::write(dir.path().join("rasp.toml"), two).unwrap();
+    let text = said_in(&inner, &["check"]);
+    assert!(text.contains("/rasp.toml: "), "{text}");
+    assert!(!text.contains("packages/api/rasp.toml"), "{text}");
     std::fs::write(dir.path().join("rasp.toml"), with("{ lvel = \"error\" }")).unwrap();
     let text = said_in(&inner, &["check"]);
     assert!(text.contains("/rasp.toml:3: unknown option"), "{text}");

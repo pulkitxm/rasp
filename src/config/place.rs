@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use toml_edit::{Document, Item, TableLike, Value};
 
-use super::{FILE_NAMES, named};
+use super::{Config, FILE_NAMES, named};
 
 #[derive(Clone, Copy)]
 struct Found {
@@ -141,7 +141,13 @@ fn table_of(message: &str) -> Vec<&str> {
     })
 }
 
-pub(super) fn of(nearest: &Path, message: &str) -> Option<(PathBuf, usize)> {
+fn refused_alone(text: &str, message: &str) -> bool {
+    text.parse().is_ok_and(|table| {
+        Config::read_table(table).is_err_and(|error| format!("{error:#}") == message)
+    })
+}
+
+pub(super) fn of(nearest: &Path, message: &str) -> Option<(PathBuf, Option<usize>)> {
     let keys = table_of(message);
     let name = message
         .strip_prefix("invalid type: string \"")
@@ -156,14 +162,24 @@ pub(super) fn of(nearest: &Path, message: &str) -> Option<(PathBuf, usize)> {
         .take(boundary.filter(|_| named().is_none()).unwrap_or_default() + 1)
         .skip(1)
         .flat_map(|above| FILE_NAMES.map(|name| above.join(name)));
-    let all = std::iter::once(nearest.to_path_buf()).chain(further_up);
-    certain(
-        all.filter_map(|file| Some((crate::engine::read_text(&file).ok()?, file)))
-            .flat_map(|(text, file)| {
-                places(&text, &keys, name)
-                    .into_iter()
-                    .map(move |(line, found)| (file.clone(), line, found))
-            })
-            .collect(),
-    )
+    let mut files: Vec<(PathBuf, String)> = std::iter::once(nearest.to_path_buf())
+        .chain(further_up)
+        .filter_map(|file| Some((file.clone(), crate::engine::read_text(&file).ok()?)))
+        .collect();
+    let mut refused = files
+        .iter()
+        .filter(|(_, text)| refused_alone(text, message))
+        .map(|(file, _)| file.clone());
+    let only = refused.next().filter(|_| refused.next().is_none());
+    if let Some(only) = &only {
+        files.retain(|(file, _)| file == only);
+    }
+    let all = files.iter().flat_map(|(file, text)| {
+        places(text, &keys, name)
+            .into_iter()
+            .map(|(line, found)| (file.clone(), line, found))
+    });
+    certain(all.collect())
+        .map(|(file, line)| (file, Some(line)))
+        .or_else(|| Some((only?, None)))
 }

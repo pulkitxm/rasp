@@ -849,10 +849,9 @@ fn in_file(error: anyhow::Error, file: &Path) -> anyhow::Error {
 }
 
 fn placed(file: &Path, message: &str) -> String {
-    place::of(file, message).map_or_else(
-        || dunce::simplified(file).display().to_string(),
-        |(file, line)| format!("{}:{line}", dunce::simplified(&file).display()),
-    )
+    let (file, line) = place::of(file, message).unwrap_or_else(|| (file.to_path_buf(), None));
+    let file = dunce::simplified(&file).display();
+    line.map_or_else(|| file.to_string(), |line| format!("{file}:{line}"))
 }
 
 #[derive(Debug)]
