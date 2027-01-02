@@ -11,7 +11,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use oxc_allocator::{Allocator, ArenaBox};
 use oxc_diagnostics::OxcDiagnostic;
 use oxc_parser::Token;
-use oxc_semantic::{NodeId, ReferenceId, Semantic};
+use oxc_semantic::{NodeId, ReferenceId, Semantic, SymbolId};
 use oxc_span::SourceType;
 
 use crate::{
@@ -189,6 +189,7 @@ pub struct ContextHost<'a> {
     /// and gives at each later one. See [`ChainAnswers`].
     chain_answers: RefCell<ChainAnswers>,
     page_names: OnceCell<Option<PageNames>>,
+    written_beside: OnceCell<FxHashSet<String>>,
     /// Config-derived environment additions for that shared run (from the
     /// `react/capitalized-calls` rule's options).
     react_compiler_env_options: ReactCompilerEnvOptions,
@@ -226,6 +227,79 @@ fn declared_in(text: &str) -> Vec<&str> {
         is_named = DECLARING.contains(&word);
     }
     found
+}
+
+fn written_in(text: &str) -> impl Iterator<Item = (usize, &str)> {
+    words(text).filter(|(at, word)| {
+        let before = text[..*at].trim_end();
+        let after = text[at + word.len()..].trim_start();
+        let steps = ["++", "--"];
+        let sign = ["<<", ">>>", ">>"]
+            .iter()
+            .find_map(|shift| after.strip_prefix(shift))
+            .unwrap_or_else(|| after.trim_start_matches(|c: char| "+-*/%&|^?".contains(c)));
+        let is_set = sign.starts_with('=')
+            && !["==", "=>"].iter().any(|other| sign.starts_with(other))
+            && !before.ends_with('.');
+        is_set || steps.iter().any(|step| before.ends_with(step) || after.starts_with(step))
+    })
+}
+
+fn written_in_a_page(scripts: &[ContextSubHost<'_>]) -> FxHashSet<String> {
+    let mut written = FxHashSet::default();
+    for script in scripts {
+        let scoping = script.semantic.scoping();
+        for (name, ids) in scoping.root_unresolved_references() {
+            if ids.iter().any(|id| scoping.get_reference(*id).is_write()) {
+                written.insert(name.to_string());
+            }
+        }
+    }
+    let file_text = scripts.first().map_or("", |script| script.file_text);
+    let read: FxHashSet<u32> = scripts.iter().map(|script| script.source_text_offset).collect();
+    let (handlers, unread) = beside_scripts(file_text, |start| read.contains(&start));
+    let texts = handlers.into_iter().chain(unread);
+    written.extend(texts.flat_map(written_in).map(|(_, name)| name.to_string()));
+    written
+}
+
+fn around_scripts<'t>(scripts: &[ContextSubHost<'t>]) -> Vec<&'t str> {
+    let mut rest = scripts.first().map_or("", |script| script.file_text);
+    let mut parts = Vec::new();
+    for script in scripts.iter().rev() {
+        let start = script.source_text_offset as usize;
+        let end = start + script.semantic.source_text().len();
+        parts.extend(rest.get(end..));
+        rest = rest.get(..start).unwrap_or(rest);
+    }
+    parts.push(rest);
+    parts
+}
+
+fn written_around(scripts: &[ContextSubHost<'_>]) -> FxHashSet<String> {
+    let is_an_attribute = |rest: &str| {
+        let value = rest.strip_prefix('=');
+        value.is_some_and(|value| value.starts_with(['{', '"', '\'', '`']))
+    };
+    let parts = around_scripts(scripts).into_iter();
+    let written = parts.flat_map(|part| {
+        written_in(part)
+            .filter(move |(at, name)| !is_an_attribute(&part[at + name.len()..]))
+            .map(|(_, name)| name.to_string())
+    });
+    written.collect()
+}
+
+fn named_around(scripts: &[ContextSubHost<'_>]) -> FxHashSet<String> {
+    let markup = around_scripts(scripts).into_iter().flat_map(words);
+    let mut named: FxHashSet<String> = markup.map(|(_, word)| word.to_string()).collect();
+    for script in scripts {
+        let others = script.semantic.scoping().root_unresolved_references().keys();
+        named.extend(others.map(ToString::to_string));
+        let exports = script.module_record.local_export_entries.iter();
+        named.extend(exports.filter_map(|entry| entry.local_name.name().map(ToString::to_string)));
+    }
+    named
 }
 
 impl PageNames {
@@ -320,6 +394,7 @@ impl<'a> ContextHost<'a> {
             react_compiler_results: OnceCell::new(),
             chain_answers: RefCell::default(),
             page_names: OnceCell::new(),
+            written_beside: OnceCell::new(),
             react_compiler_env_options: ReactCompilerEnvOptions::default(),
         }
         .sniff_for_frameworks()
@@ -669,6 +744,29 @@ impl<'a> ContextHost<'a> {
             HTML_EXTENSIONS.contains(&extension).then(|| PageNames::of(&self.sub_hosts))
         });
         names.as_ref()
+    }
+
+    pub fn may_be_written_beside_its_script(&self, symbol: SymbolId) -> bool {
+        let script = self.current_sub_host();
+        let scoping = script.semantic.scoping();
+        if script.semantic.source_text().len() == script.file_text.len()
+            || scoping.symbol_scope_id(symbol) != scoping.root_scope_id()
+        {
+            return false;
+        }
+        let extension = self.file_extension().and_then(|extension| extension.to_str());
+        let written = |find: fn(&[ContextSubHost<'_>]) -> FxHashSet<String>| {
+            let names = self.written_beside.get_or_init(|| find(&self.sub_hosts));
+            names.contains(scoping.symbol_name(symbol))
+        };
+        match extension {
+            Some("vue" | "svelte") => written(named_around),
+            Some("astro") => written(written_around),
+            Some(extension) if HTML_EXTENSIONS.contains(&extension) => {
+                !script.semantic.source_type().is_module() && written(written_in_a_page)
+            }
+            _ => false,
+        }
     }
 
     pub fn other_file_hosts(&self) -> Vec<&ContextSubHost<'a>> {

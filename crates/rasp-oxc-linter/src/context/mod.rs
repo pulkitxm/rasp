@@ -8,7 +8,7 @@ use oxc_allocator::Allocator;
 use oxc_ast::ast::IdentifierReference;
 use oxc_cfg::ControlFlowGraph;
 use oxc_diagnostics::{OxcDiagnostic, Severity};
-use oxc_semantic::{IsGlobalReference, Semantic};
+use oxc_semantic::{IsGlobalReference, Semantic, SymbolId};
 use oxc_span::Span;
 
 #[cfg(debug_assertions)]
@@ -582,6 +582,10 @@ impl<'a> LintContext<'a> {
 
     pub fn page_names(&self) -> Option<&PageNames> {
         self.parent.page_names()
+    }
+
+    pub fn may_be_written_beside_its_script(&self, symbol: SymbolId) -> bool {
+        self.parent.may_be_written_beside_its_script(symbol)
     }
 
     pub fn other_file_hosts(&self) -> Vec<&ContextSubHost<'a>> {

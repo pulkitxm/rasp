@@ -535,3 +535,88 @@ fn an_element_whose_name_only_starts_like_a_script_is_no_script() {
         assert_eq!(repo.places(), ["no-debugger 3:9"], "{name}");
     }
 }
+
+#[test]
+fn a_name_that_is_set_beside_its_script_gets_no_const() {
+    let rules = "prefer-const = \"error\"\nno-var = \"error\"\n";
+    let config = config(ON, rules);
+    let stays = [
+        (
+            "a.html",
+            "<script>let tea = 2;</script>\n<p onclick=\"tea++\">Tea</p>\n",
+        ),
+        (
+            "a.html",
+            "<script>let tea = 2;</script>\n<script>[tea] = [3];</script>\n",
+        ),
+        (
+            "a.html",
+            "<script>let tea = 2;</script>\n<script type=\"text/babel\">tea = 3;</script>\n",
+        ),
+        (
+            "a.astro",
+            "---\nlet tea = 2;\n---\n<p>{[1].map(() => tea++)}</p>\n",
+        ),
+        (
+            "a.astro",
+            "---\nlet tea = 2;\n---\n<p>{tea += 1}</p>\n<script>let cup = 1; cup = 2;</script>\n",
+        ),
+    ];
+    for (name, text) in stays {
+        let repo = Repo::new(&[("rasp.toml", &config), (name, text)]);
+        let (code, out) = repo.run(&["lint", "--fix"]);
+        assert_eq!(code, 0, "{text}{out}");
+        assert_eq!(repo.read(name), text);
+    }
+    let vue = |template: &str| {
+        format!("<script setup>\nvar tea = 2;\n</script>\n<template>{template}</template>\n")
+    };
+    let svelte = |script: &str, markup: &str| format!("<script>\n{script}\n</script>\n{markup}\n");
+    for (name, text, fixed) in [
+        (
+            "a.html",
+            "<script>let tea = 2;</script>\n<p onclick=\"go(tea >= 1)\">Tea</p>\n".to_string(),
+            "const",
+        ),
+        (
+            "a.astro",
+            "---\nlet tea = 2;\n---\n<Cup tea={tea} />\n<script>let tea = 1; tea = 2;</script>\n"
+                .to_string(),
+            "const",
+        ),
+        ("a.vue", vue("<p @click=\"tea++\" />"), "let"),
+        ("a.vue", vue("<Cup v-model:size=\"tea\" />"), "let"),
+        ("a.vue", vue("<p ref=\"tea\" />"), "let"),
+        ("a.vue", vue("<p>green teas</p>"), "const"),
+        (
+            "a.svelte",
+            svelte("var tea = 2;", "<p on:click={() => tea++} />"),
+            "let",
+        ),
+        (
+            "a.svelte",
+            svelte("var tea = 2;", "<input bind:value={tea} />"),
+            "let",
+        ),
+        (
+            "a.svelte",
+            svelte("var tea = 2;\nexport { tea };", ""),
+            "let",
+        ),
+        (
+            "a.svelte",
+            svelte("var tea = 2;", "<p>green teas</p>"),
+            "const",
+        ),
+    ] {
+        let repo = Repo::new(&[("rasp.toml", &config), (name, &text)]);
+        drop(repo.run(&["lint", "--fix"]));
+        let old = if text.contains("var tea") {
+            "var"
+        } else {
+            "let"
+        };
+        let wanted = text.replacen(&format!("{old} tea"), &format!("{fixed} tea"), 1);
+        assert_eq!(repo.read(name), wanted);
+    }
+}
