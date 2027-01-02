@@ -312,8 +312,8 @@ fn files_too_large_to_read_together_do_not_take_a_small_one_with_them() {
 #[test]
 fn a_file_that_takes_too_long_costs_the_others_nothing() {
     let dir = tempfile::tempdir().unwrap();
-    write(dir.path(), "rasp.toml", "[limits]\ntimeout = 3\n");
-    let slow = format!("<?php\n$a = $b{};\n", " . $b".repeat(30_000));
+    write(dir.path(), "rasp.toml", "[limits]\ntimeout = 10\n");
+    let slow = format!("<?php\n$a = $b{};\n", " . $b".repeat(100_000));
     let names: Vec<String> = (0..60).map(|at| format!("f{at:02}.php")).collect();
     for name in &names {
         write(dir.path(), name, MESSY);
@@ -328,7 +328,7 @@ fn a_file_that_takes_too_long_costs_the_others_nothing() {
     assert!(read(dir.path(), "f30-slow.php") == slow, "{shown}");
     assert!(
         shown.contains(
-            "failed f30-slow.php  mago's formatter used more than 3s of processor time; raise `[limits]`"
+            "failed f30-slow.php  mago's formatter used more than 10s of processor time; raise `[limits]`"
         ),
         "{shown}"
     );
