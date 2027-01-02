@@ -26,39 +26,76 @@ const CHOSEN_AT_HOME: [&str; 7] = [
     ".volta/tools/user/platform.json",
 ];
 
-const READ_BY_TOOLS: [&str; 43] = [
+const READ_BY_TOOLS: [&str; 90] = [
+    "BABEL_ENV",
+    "BROWSERSLIST",
+    "BROWSERSLIST_ENV",
     "BUNDLE_GEMFILE",
+    "BUNDLE_PATH",
+    "BUNDLE_WITH",
+    "BUNDLE_WITHOUT",
+    "BUN_ENV",
     "CC",
     "CFLAGS",
+    "CGO_CFLAGS",
+    "CGO_CPPFLAGS",
+    "CGO_CXXFLAGS",
+    "CGO_LDFLAGS",
+    "CMAKE_BUILD_TYPE",
+    "CMAKE_GENERATOR",
+    "CMAKE_PREFIX_PATH",
+    "CMAKE_TOOLCHAIN_FILE",
+    "COVERAGE_PROCESS_START",
+    "CPATH",
+    "CPLUS_INCLUDE_PATH",
     "CPPFLAGS",
     "CXX",
     "CXXFLAGS",
+    "C_INCLUDE_PATH",
+    "DJANGO_SETTINGS_MODULE",
+    "DOTNET_ROOT",
+    "DYLD_LIBRARY_PATH",
+    "FLASK_ENV",
     "GEM_HOME",
     "GEM_PATH",
+    "GODEBUG",
     "GOENV_VERSION",
     "GRADLE_OPTS",
     JAVA_HOME,
     "JAVA_TOOL_OPTIONS",
     "JDK_JAVA_OPTIONS",
+    "JRUBY_OPTS",
     "LANG",
     "LANGUAGE",
     "LC_ALL",
     "LC_COLLATE",
     "LC_CTYPE",
+    "LC_MESSAGES",
+    "LC_NUMERIC",
+    "LC_TIME",
     "LDFLAGS",
+    "LD_LIBRARY_PATH",
+    "LD_PRELOAD",
+    "LIBRARY_PATH",
+    "MACOSX_DEPLOYMENT_TARGET",
     "MAVEN_OPTS",
+    "MIX_ENV",
     "MYPYPATH",
     "NODENV_VERSION",
     "NODE_ENV",
     "NODE_OPTIONS",
     "NODE_PATH",
+    "PERL5LIB",
+    "PERL5OPT",
     "PHPRC",
     "PHP_INI_SCAN_DIR",
     "PKG_CONFIG_PATH",
+    "PLAYWRIGHT_BROWSERS_PATH",
     "PYENV_VERSION",
     "PYTEST_ADDOPTS",
     "PYTHONDEVMODE",
     "PYTHONHASHSEED",
+    "PYTHONHOME",
     "PYTHONOPTIMIZE",
     "PYTHONPATH",
     "PYTHONUTF8",
@@ -66,10 +103,20 @@ const READ_BY_TOOLS: [&str; 43] = [
     "RACK_ENV",
     "RAILS_ENV",
     "RBENV_VERSION",
+    "RSPEC_OPTS",
     "RUBYLIB",
     "RUBYOPT",
+    "SDKROOT",
+    "SOURCE_DATE_EPOCH",
+    "SPEC_OPTS",
+    "TSX_TSCONFIG_PATH",
+    "TS_NODE_COMPILER_OPTIONS",
+    "TS_NODE_PROJECT",
     "TZ",
+    "UV_PYTHON",
+    "UV_RESOLUTION",
     "VIRTUAL_ENV",
+    "XDEBUG_MODE",
 ];
 
 const OF_ONE_RUN: [&str; 50] = [
@@ -170,21 +217,39 @@ const OF_THE_TERMINAL: [&str; 12] = [
     "_",
 ];
 
-const BEFORE_A_NAME: [&[u8]; 13] = [
+const BEFORE_A_NAME: [&[u8]; 25] = [
     b"(",
     b"[",
     b"{",
     b"!(",
+    b":",
+    b" = ",
+    b"var=",
+    b"().get(",
+    b"()[",
     b".get(",
     b".fetch(",
+    b".has(",
+    b".has_key?(",
+    b".include?(",
     b".key?(",
     b"::var(",
     b"::var_os(",
     b"iron[",
     b"iron.get(",
+    b"iron.pop(",
     b"iron.setdefault(",
+    b"ironb[b",
+    b"ironment[",
+    b"ironment.containsKey(",
     b"ironmentvariable(",
 ];
+
+const OWNERS_IN_SCRIPTS: [&[u8]; 3] = [b"process.", b"import.meta.", b"Bun."];
+const OWNERS_IN_APPS: [&[u8]; 2] = [b"Platform.", b"processInfo."];
+const BEFORE_A_NAME_IN_SCRIPTS: [&[u8]; 5] =
+    [b"printenv ", b" -v ", b"ifdef ", b"ifndef ", b"defined "];
+const SHORTEST: usize = 2;
 
 fn starts_with(text: &[u8], start: &[u8]) -> bool {
     text.get(..start.len())
@@ -214,40 +279,108 @@ fn read_at<'a>(before: &[u8], after: &'a [u8]) -> Option<&'a str> {
         .split_last_chunk::<2>()
         .filter(|(_, last)| last.eq_ignore_ascii_case(b"en"))
         .map(|(owner, _)| owner)?;
-    if let Some(start) = BEFORE_A_NAME.iter().find(|start| starts_with(after, start)) {
-        let inside = after.get(start.len()..)?;
-        let is_bare = *start == b"{";
-        return quoted(inside).or_else(|| is_bare.then(|| name_at(inside)).flatten());
+    let mut starts = BEFORE_A_NAME
+        .iter()
+        .filter(|start| starts_with(after, start))
+        .peekable();
+    if starts.peek().is_some() {
+        return starts.find_map(|start| {
+            let inside = after.get(start.len()..)?;
+            let is_bare = *start == b"{" || *start == b":" && b"${".contains(owner.last()?);
+            quoted(inside).or_else(|| is_bare.then(|| name_at(inside)).flatten())
+        });
     }
     let member = after.strip_prefix(b"?").unwrap_or(after);
-    let is_of_the_process = owner.ends_with(b"process.") || owner.ends_with(b"import.meta.");
-    is_of_the_process
+    ends_with_one_of(owner, &OWNERS_IN_SCRIPTS)
         .then(|| name_at(member.strip_prefix(b".")?))
         .flatten()
 }
 
-fn in_code(text: &[u8]) -> impl Iterator<Item = &str> {
-    memchr::memchr2_iter(b'v', b'V', text)
-        .filter_map(|at| read_at(text.get(..at)?, text.get(at + 1..)?))
+fn ends_with_one_of(text: &[u8], ends: &[&[u8]]) -> bool {
+    ends.iter().any(|end| text.ends_with(end))
+}
+
+fn goes_on(after: &[u8]) -> bool {
+    after
+        .first()
+        .is_some_and(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
+}
+
+fn takes_all(before: &[u8], after: &[u8]) -> bool {
+    let Some(owner) = before.strip_suffix(b"en") else {
+        return false;
+    };
+    let line = || {
+        let end = memchr::memchr(b'\n', after).unwrap_or(after.len());
+        after.get(..end).unwrap_or_default()
+    };
+    if let Some(rest) = after.strip_prefix(b"ironment") {
+        return !goes_on(rest) && ends_with_one_of(owner, &OWNERS_IN_APPS);
+    }
+    if let Some(rest) = after.strip_prefix(b"iron") {
+        return !goes_on(rest);
+    }
+    !goes_on(after) && ends_with_one_of(owner, &OWNERS_IN_SCRIPTS)
+        || owner.ends_with(b"$") && after.starts_with(b"/static/")
+        || owner.trim_ascii_end().ends_with(b"{") && {
+            let line = line().trim_ascii_end();
+            let line = line.strip_suffix(b";").unwrap_or(line);
+            [b"process\"", b"process'"]
+                .iter()
+                .any(|end| line.ends_with(*end))
+        }
+}
+
+fn in_capitals(text: &[u8]) -> impl Iterator<Item = &str> {
+    let is_in_a_name = |byte: &u8| byte.is_ascii_alphanumeric() || *byte == b'_';
+    text.split(move |byte| !is_in_a_name(byte))
+        .filter(|word| {
+            word.len() >= SHORTEST
+                && word.first().is_some_and(|first| !first.is_ascii_digit())
+                && word.iter().any(u8::is_ascii_uppercase)
+                && !word.iter().any(u8::is_ascii_lowercase)
+        })
+        .filter_map(|word| std::str::from_utf8(word).ok())
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Read<'a> {
+    Named(&'a str),
+    All,
+}
+
+fn reads(text: &[u8]) -> impl Iterator<Item = Read<'_>> {
+    memchr::memchr2_iter(b'v', b'V', text).filter_map(|at| {
+        let (before, after) = (text.get(..at)?, text.get(at + 1..)?);
+        read_at(before, after)
+            .map(Read::Named)
+            .or_else(|| takes_all(before, after).then_some(Read::All))
+    })
 }
 
 fn in_scripts(text: &[u8]) -> impl Iterator<Item = &str> {
-    memchr::memchr_iter(b'$', text).filter_map(|at| {
+    let with_a_sign = memchr::memchr_iter(b'$', text).filter_map(|at| {
         let after = text.get(at + 1..)?;
-        name_at(
-            after
-                .strip_prefix(b"{")
-                .or_else(|| after.strip_prefix(b"("))
-                .unwrap_or(after),
-        )
-    })
+        let inside = after
+            .strip_prefix(b"{")
+            .map(|inside| inside.strip_prefix(b"#").unwrap_or(inside))
+            .map(|inside| inside.strip_prefix(b"!").unwrap_or(inside));
+        name_at(inside.or_else(|| after.strip_prefix(b"(")).unwrap_or(after))
+    });
+    let after_a_word = BEFORE_A_NAME_IN_SCRIPTS.iter().flat_map(|word| {
+        memchr::memmem::find_iter(text, *word)
+            .filter_map(|at| name_at(text.get(at + word.len()..)?.trim_ascii_start()))
+    });
+    with_a_sign.chain(after_a_word)
 }
 
 fn is_a_script(name: &str) -> bool {
     let last = name.rsplit('/').next().unwrap_or(name);
     let (stem, end) = last.rsplit_once('.').unwrap_or((last, ""));
-    matches!(end, "sh" | "bash" | "mk" | "just" | "yml" | "yaml")
-        || matches!(stem, "Makefile" | "makefile" | "GNUmakefile" | "justfile")
+    matches!(
+        end,
+        "sh" | "bash" | "zsh" | "ksh" | "fish" | "mk" | "just" | "yml" | "yaml" | "npmrc"
+    ) || matches!(stem, "Makefile" | "makefile" | "GNUmakefile" | "justfile")
         || last == "package.json"
 }
 
@@ -289,6 +422,21 @@ fn add<'a>(names: &mut Names, found: impl Iterator<Item = &'a str>) {
     }
 }
 
+fn add_read(names: &mut Names, text: &[u8]) {
+    let mut takes_all = false;
+    let found = reads(text).filter_map(|read| match read {
+        Read::Named(name) => Some(name),
+        Read::All => {
+            takes_all = true;
+            None
+        }
+    });
+    add(names, found);
+    if takes_all {
+        add(names, in_capitals(text));
+    }
+}
+
 fn is_binary(text: &[u8]) -> bool {
     const LOOK: usize = 8192;
     memchr::memchr(0, text.get(..LOOK).unwrap_or(text)).is_some()
@@ -311,9 +459,12 @@ fn names_in(dir: &Path, files: &[String], kept: &[Option<Kept>]) -> Named {
         if is_binary(&text) {
             continue;
         }
-        add(&mut named.variables, in_code(&text));
+        add_read(&mut named.variables, &text);
         if is_a_script(file) || text.starts_with(b"#!") {
             add(&mut named.variables, in_scripts(&text));
+        }
+        if file.rsplit('/').next() == Some("tox.ini") {
+            add(&mut named.variables, in_capitals(&text));
         }
         if programs::may_start_programs(file) {
             add(
