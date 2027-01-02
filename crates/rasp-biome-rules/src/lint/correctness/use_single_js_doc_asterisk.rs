@@ -202,57 +202,49 @@ fn char_is_whitespace(c: u8) -> bool {
     c == b' ' || c == b'\t'
 }
 
-fn get_first_asterisk_index(line: &str) -> usize {
-    line.as_bytes().iter().take_while(|&&b| !b == b'*').count() + 1
-}
-
 fn get_invalid_jsdoc_line_start(text: &str) -> Option<InvalidJsDocLineIndexes> {
     let lines = text.lines();
     let lines_count = lines.clone().count();
 
-    let (invalid_line_index, invalid_line_char_end) = lines
+    lines
         // Skip first/last lines
         .take(lines_count - 1)
         .enumerate()
         .skip(1)
         .find_map(|(line_index, line)| {
-            let line = line.trim_start();
-            let bytes = line.as_bytes();
+            let content = line.trim_start();
+            let char_start = line.len() - content.len() + 1;
+            let length = extra_asterisks(content.as_bytes())?;
+            Some(InvalidJsDocLineIndexes {
+                is_end_line: false,
+                line_index,
+                char_start,
+                char_end: char_start + length,
+            })
+        })
+}
 
-            // If first symbol is not an asterisk, we can skip the line
-            if bytes.first().is_some_and(|&b| !b == b'*') {
-                return None;
+fn extra_asterisks(line: &[u8]) -> Option<usize> {
+    let after_first = line.strip_prefix(b"*")?;
+    let mut length = None;
+    for (index, &byte) in after_first.iter().enumerate() {
+        if byte == b'*' {
+            if asterisk_is_part_of_comment_content(line, index + 1)
+                || is_list_marker(after_first, index)
+            {
+                break;
             }
+            length = Some(index + 1);
+        } else if !char_is_whitespace(byte) {
+            break;
+        }
+    }
+    length
+}
 
-            let mut invalid_asterisk_index = None;
-
-            let byte_it = bytes.iter().skip(1).enumerate().peekable();
-            for (char_index, &b) in byte_it {
-                if b == b'*' {
-                    if asterisk_is_part_of_comment_content(bytes, char_index + 1) {
-                        return invalid_asterisk_index.map(|_| (line_index, char_index));
-                    }
-
-                    invalid_asterisk_index = Some(char_index);
-                    continue;
-                }
-
-                if !char_is_whitespace(b) {
-                    break;
-                }
-            }
-
-            invalid_asterisk_index.map(|char_index| (line_index, char_index + 1))
-        })?;
-
-    let start = get_first_asterisk_index(text.lines().nth(invalid_line_index)?);
-
-    Some(InvalidJsDocLineIndexes {
-        is_end_line: false,
-        line_index: invalid_line_index,
-        char_start: start,
-        char_end: start + invalid_line_char_end,
-    })
+fn is_list_marker(line: &[u8], index: usize) -> bool {
+    let is_space = |index: usize| line.get(index).is_some_and(|&byte| char_is_whitespace(byte));
+    index > 0 && is_space(index - 1) && is_space(index + 1)
 }
 
 fn asterisk_is_part_of_comment_content(bytes: &[u8], asterisk_index: usize) -> bool {
@@ -270,6 +262,10 @@ fn asterisk_is_part_of_comment_content(bytes: &[u8], asterisk_index: usize) -> b
 fn get_invalid_jsdoc_last_line(text: &str) -> Option<InvalidJsDocLineIndexes> {
     let ending_marker = 2; // "*/"
     let last_line = text.lines().last()?.trim_end();
+
+    if ends_with_marked_up_text(last_line) {
+        return None;
+    }
 
     let mut last_invalid_asterisk_index = None;
 
@@ -297,6 +293,18 @@ fn get_invalid_jsdoc_last_line(text: &str) -> Option<InvalidJsDocLineIndexes> {
         char_start: last_invalid_asterisk_index?,
         char_end: last_line.len() - ending_marker,
     })
+}
+
+fn ends_with_marked_up_text(last_line: &str) -> bool {
+    let Some(content) = last_line.strip_suffix("*/") else {
+        return false;
+    };
+    let words = content.trim_end();
+    words.len() < content.len()
+        && words.ends_with('*')
+        && words
+            .trim_end_matches('*')
+            .ends_with(|last: char| !last.is_whitespace() && last != '/')
 }
 
 fn get_invalid_jsdoc_line(text: &str) -> Option<InvalidJsDocLineIndexes> {

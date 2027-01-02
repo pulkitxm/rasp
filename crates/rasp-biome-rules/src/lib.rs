@@ -26,15 +26,16 @@ use biome_analyze::{
 };
 use biome_aria::AriaRoles;
 use biome_diagnostics::{Diagnostic, PrintDescription};
-use biome_js_parser::JsParserOptions;
+use biome_js_parser::{JsParserOptions, Parse};
 use biome_js_syntax::{AnyJsRoot, JsLanguage, JsSyntaxKind, JsSyntaxToken};
-use biome_languages::javascript::LanguageVariant;
-use biome_rowan::{AstNode, BatchMutation, TextRange};
+use biome_languages::javascript::{LanguageVariant, ModuleKind};
+use biome_rowan::{AstNode, BatchMutation, Direction, TextRange};
 use camino::Utf8Path;
 use serde_json::Value;
 
 use crate::services::embedded::EmbeddedService;
 use crate::services::project::Project;
+use crate::utils::commonjs::is_commonjs;
 
 pub use biome_languages::JsFileSource;
 pub use biome_rule_options::organize_imports::OrganizeImportsOptions;
@@ -50,7 +51,7 @@ static METADATA: LazyLock<MetadataRegistry> = LazyLock::new(|| {
     metadata
 });
 
-type Parsed = (Box<str>, JsFileSource, Result<AnyJsRoot, NotParsed>);
+type Parsed = (Box<str>, JsFileSource, (AnyJsRoot, bool));
 
 thread_local! {
     static LAST: RefCell<Option<Parsed>> = const { RefCell::new(None) };
@@ -118,7 +119,17 @@ pub fn source_in_page(is_module: bool) -> JsFileSource {
     }
 }
 
+fn read(text: &str, source: JsFileSource) -> Parse<AnyJsRoot> {
+    let options = JsParserOptions::default().with_parse_class_parameter_decorators();
+    biome_js_parser::parse(text, source, options)
+}
+
 fn parsed(text: &str, source: JsFileSource) -> Result<AnyJsRoot, NotParsed> {
+    let (root, has_errors) = parsed_with_errors(text, source);
+    if has_errors { Err(NotParsed) } else { Ok(root) }
+}
+
+fn parsed_with_errors(text: &str, source: JsFileSource) -> (AnyJsRoot, bool) {
     LAST.with_borrow_mut(|last| {
         if let Some((known, kind, root)) = last
             && **known == *text
@@ -126,12 +137,8 @@ fn parsed(text: &str, source: JsFileSource) -> Result<AnyJsRoot, NotParsed> {
         {
             return root.clone();
         }
-        let parsed = biome_js_parser::parse(text, source, JsParserOptions::default());
-        let root = if parsed.has_errors() {
-            Err(NotParsed)
-        } else {
-            Ok(parsed.tree())
-        };
+        let parsed = read(text, source);
+        let root = (parsed.tree(), parsed.has_errors());
         *last = Some((text.into(), source, root.clone()));
         root
     })
@@ -269,11 +276,17 @@ pub fn problems(
     path: &Utf8Path,
     rule: &str,
     options: &Value,
-) -> Result<Vec<Problem>, NotParsed> {
+    writes_fixes: bool,
+) -> Vec<Problem> {
     let (Some(rule), Ok(options)) = (rules::key(rule), rules::options(rule, options)) else {
-        return Ok(Vec::new());
+        return Vec::new();
     };
-    let root = parsed(text, source)?;
+    let (mut root, _) = parsed_with_errors(text, source);
+    let mut source = source;
+    if ASK_FOR_A_MODULE.contains(&rule.rule_name()) && is_commonjs(&root, path) {
+        source = source.with_module_kind(ModuleKind::Script);
+        root = read(text, source).tree();
+    }
     let category = format!("lint/{}/{}", rule.group(), rule.rule_name());
     let mut found = Vec::new();
     analyzed(&root, source, path, rule, options, |signal| {
@@ -291,12 +304,45 @@ pub fn problems(
             .and_then(|action| {
                 let is_safe = KEEPS_BEHAVIOUR.contains(&rule.rule_name())
                     && !is_a_statement_of_its_own(&root, signal);
-                let after = action.mutation.commit();
-                changed(text, &after.to_string(), is_safe)
+                let after = action.mutation.commit().to_string();
+                let is_kept = !writes_fixes || is_still_read(&root, &after, source, rule);
+                is_kept.then(|| changed(text, &after, is_safe)).flatten()
             });
         found.extend(problem(signal, fix));
     });
-    Ok(found)
+    found
+}
+
+const ASK_FOR_A_MODULE: [&str; 3] = [
+    "noGlobalDirnameFilename",
+    "noRedundantUseStrict",
+    "useStrictMode",
+];
+
+const WRITES_COMMENTS: &str = "useSingleJsDocAsterisk";
+
+fn comments(root: &AnyJsRoot) -> Vec<String> {
+    let tokens = root.syntax().descendants_tokens(Direction::Next);
+    let mut found: Vec<String> = tokens
+        .flat_map(|token| {
+            let before = token.leading_trivia().pieces();
+            let after = token.trailing_trivia().pieces();
+            before.chain(after).collect::<Vec<_>>()
+        })
+        .filter(|piece| piece.is_comments())
+        .map(|piece| piece.text().trim_end().to_owned())
+        .collect();
+    found.sort_unstable();
+    found
+}
+
+fn is_still_read(root: &AnyJsRoot, after: &str, source: JsFileSource, rule: RuleKey) -> bool {
+    let parsed = read(after, source);
+    if parsed.has_errors() {
+        return false;
+    }
+    let (before, after) = (comments(root), comments(&parsed.tree()));
+    before == after || (rule.rule_name() == WRITES_COMMENTS && before.len() == after.len())
 }
 
 fn problem(signal: &dyn AnalyzerSignal<JsLanguage>, fix: Option<Change>) -> Option<Problem> {

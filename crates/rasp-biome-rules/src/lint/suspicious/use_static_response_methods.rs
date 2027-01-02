@@ -163,7 +163,11 @@ impl Rule for UseStaticResponseMethods {
                 );
 
                 let location_literal = AnyJsLiteralExpression::JsStringLiteralExpression(
-                    make::js_string_literal_expression(make::js_string_literal(location)),
+                    make::js_string_literal_expression(if location.contains('"') {
+                        make::js_string_literal_single_quotes(location)
+                    } else {
+                        make::js_string_literal(location)
+                    }),
                 );
                 let location_arg = AnyJsCallArgument::AnyJsExpression(
                     AnyJsExpression::AnyJsLiteralExpression(location_literal),
@@ -296,7 +300,7 @@ fn check_for_redirect_simplification(args: &JsCallArguments) -> Option<ResponseS
                     let value = get_property_string_literal_value(property).take_if(|v| {
                         // In server runtimes (Node, Deno, etc.) relative URLs will throw an error.
                         // https://github.com/denoland/deno/issues/20674
-                        v.starts_with("http")
+                        v.starts_with("http://") || v.starts_with("https://")
                     })?;
 
                     location = Some(value.text().into());
@@ -341,7 +345,8 @@ fn extract_json_stringify_arg(
         return None;
     }
 
-    args.first()?.ok()
+    let arg = args.first()?.ok()?;
+    arg.as_any_js_expression().is_some().then_some(arg)
 }
 
 fn for_each_object_member(

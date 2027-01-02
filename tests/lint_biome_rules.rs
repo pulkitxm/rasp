@@ -99,6 +99,21 @@ fn copy(from: &Path, name: &str, repo: &Repo) {
     }
 }
 
+fn places(rule: &str, files: &[(&str, &str)]) -> Places {
+    let repo = Repo::new(rule, "");
+    for (name, text) in files {
+        repo.write(name, text);
+    }
+    repo.found()
+}
+
+fn repaired(rule: &str, name: &str, text: &str) -> String {
+    let repo = Repo::new(rule, "");
+    repo.write(name, text);
+    drop(repo.lint(&["--fix", "--fix-suggestions"]));
+    repo.read(name)
+}
+
 #[test]
 fn every_copied_rule_finds_what_biome_finds_in_its_own_examples() {
     let expected = std::fs::read_to_string(fixtures().join("expected.json")).unwrap();
@@ -134,20 +149,20 @@ fn a_fix_that_can_change_what_code_does_is_only_a_suggestion() {
         (
             "noUnnecessaryTemplateExpression",
             "a.js",
-            "export const text = `\\0${\"1\"}`;\n",
-            "export const text = \"\\01\";\n",
+            "export const text = `\\0${\"a\"}`;\n",
+            "export const text = \"\\0a\";\n",
         ),
         (
             "noUselessContinue",
             "a.js",
-            "for (const shop of shops) {\n  try {\n    open(shop);\n  } finally {\n    continue;\n  }\n}\n",
-            "finally {",
+            "for (const shop of shops) {\n  try {\n    open(shop);\n  } catch {\n    continue;\n  }\n}\n",
+            "catch {\n  }\n}\n",
         ),
         (
             "useSimpleNumberKeys",
             "a.js",
-            "export const prices = { 9007199254740993n: 1, 0o10: 2 };\n",
-            "{ 9007199254740993: 1, 8: 2 }",
+            "export const prices = { 9007199254740991n: 1, 0o10: 2 };\n",
+            "{ 9007199254740991: 1, 8: 2 }",
         ),
         (
             "useStrictMode",
@@ -164,14 +179,14 @@ fn a_fix_that_can_change_what_code_does_is_only_a_suggestion() {
         (
             "noProcessGlobal",
             "a.js",
-            "module.exports = process.argv;\n",
+            "export const args = process.argv;\n",
             "import process from \"node:process\";",
         ),
         (
             "useArrowFunction",
             "a.js",
-            "const Shop = function () {};\nexport const shop = new Shop();\n",
-            "const Shop = () => {};\nexport const shop = new Shop();\n",
+            "export const shop = function () {};\n",
+            "export const shop = () => {};\n",
         ),
         (
             "useExportType",
@@ -350,4 +365,301 @@ fn a_copied_rule_is_explained_by_the_pages_of_biome() {
         let out = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
         assert!(out.contains(place), "{out}");
     }
+}
+
+#[test]
+fn a_repair_that_loses_a_comment_or_breaks_the_syntax_is_left_to_you() {
+    for (rule, name, text) in [
+        (
+            "useWhile",
+            "a.js",
+            "let n = 9;\nfor (; n > 0 // tills left\n; ) n -= 1;\n",
+        ),
+        (
+            "useOptionalChain",
+            "a.js",
+            "export const open = shop && /* the till */ shop.till;\n",
+        ),
+        (
+            "useOptionalChain",
+            "a.js",
+            "export const open = new (shop || {}).Till();\n",
+        ),
+        (
+            "useArrowFunction",
+            "a.js",
+            "export const open = function /* a till */ () {\n  return 1;\n};\n",
+        ),
+        (
+            "noRedundantUseStrict",
+            "a.mjs",
+            "// a shop\n\"use strict\"; // always\nexport const shop = 1;\n",
+        ),
+    ] {
+        assert_eq!(places(rule, &[(name, text)]).len(), 1, "{rule}\n{text}");
+        let after = repaired(rule, name, text);
+        for comment in [
+            "// tills left\n",
+            "/* the till */",
+            "/* a till */",
+            "// always",
+        ] {
+            assert_eq!(after.contains(comment), text.contains(comment), "{after}");
+        }
+        assert!(!after.contains("?.Till("), "{after}");
+    }
+}
+
+#[test]
+fn a_file_with_a_parameter_decorator_or_a_slip_is_linted_like_any_other() {
+    let found = places(
+        "noForIn",
+        &[
+            (
+                "till.ts",
+                "class Till {\n  constructor(@Inject(SHOP) private shop: Shop) {}\n}\nfor (const key in Till) open(key);\n",
+            ),
+            (
+                "scripts.js",
+                "export const open = function (package) { return package; };\nfor (const key in open) open(key);\n",
+            ),
+        ],
+    );
+    assert_eq!(found["till.ts"], ["4:1"]);
+    assert_eq!(found["scripts.js"], ["2:1"]);
+}
+
+#[test]
+fn a_js_file_of_node_without_an_import_is_a_script() {
+    let strict = "\"use strict\";\nexports.here = require(\"path\").join(__dirname, \"a\");\n";
+    let loose = "exports.here = __dirname;\n";
+    let module = [("package.json", "{ \"type\": \"module\" }\n")];
+    for (rule, text, as_script, as_module) in [
+        ("noRedundantUseStrict", strict, None, Some("1:1")),
+        ("noGlobalDirnameFilename", strict, None, Some("2:37")),
+        ("useStrictMode", strict, None, None),
+        ("useStrictMode", loose, Some("1:1"), None),
+    ] {
+        let files = [("a.js", text)];
+        let found = |files: &[(&str, &str)]| {
+            let found = places(rule, files).remove("a.js");
+            found.map(|places| places.join(" "))
+        };
+        assert_eq!(found(&files).as_deref(), as_script, "{rule}");
+        assert_eq!(
+            found(&[files, module].concat()).as_deref(),
+            as_module,
+            "{rule}"
+        );
+    }
+}
+
+#[test]
+fn a_flat_map_that_is_no_identity_is_not_one() {
+    for text in [
+        "shops.flatMap(async (shop) => shop);\n",
+        "shops.flatMap(function* (shop) { return shop; });\n",
+    ] {
+        assert_eq!(
+            places("noFlatMapIdentity", &[("a.js", text)]),
+            Places::new()
+        );
+    }
+    assert_eq!(
+        repaired(
+            "noFlatMapIdentity",
+            "a.ts",
+            "shops.flatMap<Shop>((shop) => shop);\n"
+        ),
+        "shops.flat();\n"
+    );
+}
+
+#[test]
+fn a_case_mismatch_is_only_in_text_and_its_repair_keeps_the_quotes() {
+    let text =
+        "if (name.toLowerCase() === null) open();\nif (name.toUpperCase() === \"A\\nB\") open();\n";
+    assert_eq!(
+        places("noStringCaseMismatch", &[("a.js", text)]),
+        Places::new()
+    );
+    assert_eq!(
+        repaired(
+            "noStringCaseMismatch",
+            "a.js",
+            "if (name.toLowerCase() === 'The \"Till\"') open();\n"
+        ),
+        "if (name.toLowerCase() === 'the \"till\"') open();\n"
+    );
+}
+
+#[test]
+fn a_continue_in_a_finally_block_is_not_useless() {
+    let text = "for (const shop of shops) {\n  try {\n    return open(shop);\n  } finally {\n    continue;\n  }\n}\n";
+    assert_eq!(
+        places("noUselessContinue", &[("a.cjs", text)]),
+        Places::new()
+    );
+}
+
+#[test]
+fn a_response_is_rewritten_only_when_the_static_method_does_the_same() {
+    for text in [
+        "export const a = new Response(null, { status: 302, headers: { Location: \"/till\" } });\n",
+        "export const b = new Response(JSON.stringify(...shops), { headers: { \"content-type\": \"application/json\" } });\n",
+    ] {
+        assert_eq!(repaired("useStaticResponseMethods", "a.js", text), text);
+    }
+}
+
+#[test]
+fn an_export_in_a_namespace_or_of_an_unknown_name_is_no_type_export() {
+    let text =
+        "declare module \"till\" {\n  interface Till {}\n  export { Till };\n}\nexport { Shop };\n";
+    assert_eq!(places("useExportType", &[("a.d.ts", text)]), Places::new());
+}
+
+#[test]
+fn a_function_that_makes_objects_stays_a_function() {
+    let text = "const Shop = function () {};\nexport const shop = new Shop();\nconst Till = function () {};\nTill.prototype.open = 1;\nlib.Desk = function () {};\nlib.Desk.prototype.open = 1;\nclass Small extends lib.Lamp {}\nlib.Lamp = function () {};\nexport { Small };\n";
+    assert_eq!(places("useArrowFunction", &[("a.js", text)]), Places::new());
+}
+
+#[test]
+fn an_arrow_function_keeps_every_statement() {
+    assert_eq!(
+        repaired(
+            "useArrowFunction",
+            "a.js",
+            "export const open = function () {\n  return till();\n  function till() {}\n};\n"
+        ),
+        "export const open = () => {\n  return till();\n  function till() {}\n};\n"
+    );
+    let twice = "exports.add = function (a, a) { return a; };\n";
+    assert_eq!(repaired("useArrowFunction", "a.cjs", twice), twice);
+}
+
+#[test]
+fn an_optional_chain_keeps_the_check_before_it() {
+    assert_eq!(
+        repaired(
+            "useOptionalChain",
+            "a.js",
+            "export const open = count !== undefined && shop && shop.till;\n"
+        ),
+        "export const open = count !== undefined && shop?.till;\n"
+    );
+}
+
+#[test]
+fn an_optional_chain_is_not_asked_for_where_a_value_is_set() {
+    let text = "(shop || {}).till.open = 1;\n(shop || {}).till;\n";
+    assert_eq!(
+        places("useOptionalChain", &[("a.js", text)])["a.js"],
+        ["2:1"]
+    );
+}
+
+#[test]
+fn the_import_of_process_is_written_once_and_only_into_a_module() {
+    assert_eq!(
+        repaired(
+            "noProcessGlobal",
+            "a.js",
+            "import a from \"./a.js\";\nexport const first = process.argv;\nimport b from \"./b.js\";\nexport const second = [process.pid, a, b];\n"
+        ),
+        "import a from \"./a.js\";\nexport const first = process.argv;\nimport b from \"./b.js\";\nimport process from \"node:process\";\nexport const second = [process.pid, a, b];\n"
+    );
+    for text in [
+        "exports.args = process.argv;\n",
+        "export const args = globalThis.process.argv;\n",
+        "export const args = typeof process === \"undefined\" ? [] : process.argv;\n",
+    ] {
+        assert_eq!(repaired("noProcessGlobal", "a.js", text), text);
+    }
+}
+
+#[test]
+fn a_static_member_keeps_its_receiver_and_its_class() {
+    for text in [
+        "export class Till extends Shop {\n  static open() {\n    return super.open();\n  }\n}\n",
+        "export class Till {\n  static open(Till) {\n    return this.desk;\n  }\n}\n",
+    ] {
+        assert_eq!(places("noThisInStatic", &[("a.js", text)]).len(), 1);
+        assert_eq!(repaired("noThisInStatic", "a.js", text), text);
+    }
+    let text =
+        "export function make() {\n  return class Till {\n    static [this.name]() {}\n  };\n}\n";
+    assert_eq!(places("noThisInStatic", &[("a.js", text)]), Places::new());
+    assert_eq!(
+        repaired(
+            "noThisInStatic",
+            "a.js",
+            "export class Till {\n  static make() {\n    return class Desk extends this.Base {};\n  }\n}\n"
+        ),
+        "export class Till {\n  static make() {\n    return class Desk extends Till.Base {};\n  }\n}\n"
+    );
+}
+
+#[test]
+fn a_joined_template_makes_no_new_escape() {
+    let text = "export const text = `\\0${\"1\"}`;\n";
+    assert_eq!(
+        repaired("noUnnecessaryTemplateExpression", "a.js", text),
+        text
+    );
+}
+
+#[test]
+fn a_number_key_keeps_its_name() {
+    let text = "export const prices = { 9007199254740993n: 1, 0n: 2, 0e1_0: 3, 0e5: 4 };\n";
+    assert_eq!(
+        places("useSimpleNumberKeys", &[("a.js", text)])["a.js"],
+        ["1:25", "1:46", "1:53"]
+    );
+    assert_eq!(
+        repaired("useSimpleNumberKeys", "a.js", text),
+        "export const prices = { 9007199254740993n: 1, 0: 2, 0e10: 3, 0e5: 4 };\n"
+    );
+    let repo = Repo::new("useSimpleNumberKeys", "");
+    repo.write("a.js", "export const prices = { 0n: 2, 0b1: 3 };\n");
+    let said = String::from_utf8(repo.lint(&[]).stdout).unwrap();
+    assert!(said.contains("Bigint is not allowed here."), "{said}");
+    assert!(
+        said.contains("Binary number literal is not allowed here."),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_server_function_that_returns_no_promise_is_not_made_async() {
+    let text = "\"use server\";\nexport function open(): number {\n  return 1;\n}\n";
+    assert_eq!(
+        places("useReactAsyncServerFunction", &[("a.ts", text)]).len(),
+        1
+    );
+    assert_eq!(repaired("useReactAsyncServerFunction", "a.ts", text), text);
+}
+
+#[test]
+fn an_asterisk_that_belongs_to_the_text_of_a_comment_stays() {
+    let text = "/**\n '*' opens a till\n a * b\n * * first\n * * second **\n * **bold** */\nexport const shop = 1;\n/** *shop* */\nexport const till = 1;\n";
+    assert_eq!(
+        places("useSingleJsDocAsterisk", &[("a.js", text)]),
+        Places::new()
+    );
+    assert_eq!(
+        repaired(
+            "useSingleJsDocAsterisk",
+            "a.js",
+            "class Shop {\n    /**\n     ** Opens *the* till.\n     **/\n    open() {}\n}\n"
+        ),
+        "class Shop {\n    /**\n     * Opens *the* till.\n     */\n    open() {}\n}\n"
+    );
+}
+
+#[test]
+fn a_column_counts_characters() {
+    let text = "const a = \"\u{e9}\u{1f600}\"; for (const key in a) open(key);\n";
+    assert_eq!(places("noForIn", &[("a.js", text)])["a.js"], ["1:16"]);
 }

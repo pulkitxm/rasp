@@ -502,6 +502,11 @@ impl Lexer<'_> {
             let line = bytes.get(end..).unwrap_or(&[]);
             end += memchr::memchr(b'\n', line).unwrap_or(line.len());
             let comment = bytes.get(i..end).unwrap_or(&[]);
+            if syntax.javascript
+                && let Some(separator) = line_separator(comment)
+            {
+                return Some(i + separator);
+            }
             let comment = comment.strip_suffix(b"\r").unwrap_or(comment);
             if syntax.literals != Literals::Cpp || !comment.ends_with(b"\\") || end >= bytes.len() {
                 return Some(end);
@@ -509,6 +514,11 @@ impl Lexer<'_> {
             end += 1;
         }
     }
+}
+
+fn line_separator(line: &[u8]) -> Option<usize> {
+    memchr::memchr_iter(0xe2, line)
+        .find(|&at| matches!(line.get(at + 1..at + 3), Some([0x80, 0xa8 | 0xa9])))
 }
 
 fn message_directive_end(bytes: &[u8], hash: usize) -> Option<usize> {
@@ -1205,6 +1215,16 @@ mod tests {
             "segments"
         );
         assert_eq!(bodies(src, Lang::TypeScript), vec!["/* d */"], "comment");
+    }
+
+    #[test]
+    fn a_line_separator_ends_a_line_comment_of_a_script() {
+        let src = "a = 1; // one\u{2028}b = \"// no\"; // two\u{2029}/* three */";
+        assert_eq!(
+            bodies(src, Lang::JavaScript),
+            ["// one", "// two", "/* three */"]
+        );
+        assert_eq!(bodies("// one\u{2028} a", Lang::Java), ["// one\u{2028} a"]);
     }
 
     #[test]

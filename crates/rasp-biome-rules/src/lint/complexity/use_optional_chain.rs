@@ -6,7 +6,7 @@ use biome_js_factory::make;
 use biome_js_semantic::{BindingExtensions, SemanticModel};
 use biome_js_syntax::{
     AnyJsExpression, AnyJsMemberExpression, AnyJsName, JsBinaryExpression, JsBinaryOperator,
-    JsLogicalExpression, JsLogicalOperator, JsUnaryExpression, JsUnaryOperator, OperatorPrecedence,
+    JsLogicalExpression, JsLogicalOperator, JsUnaryExpression, JsSyntaxKind, JsUnaryOperator, OperatorPrecedence,
     T,
 };
 use biome_rowan::{AstNode, AstNodeExt, BatchMutationExt, SyntaxResult};
@@ -921,6 +921,7 @@ impl LogicalAndChain {
         // the prefix.
         let mut prefix = None;
         while let Some(expression) = next_chain_head.take() {
+            let original_expression = expression.clone();
             let expression = match expression {
                 // Extract a left `JsAnyExpression` from `JsBinaryExpression` if
                 // it's an optional chain-like.
@@ -936,10 +937,6 @@ impl LogicalAndChain {
                 }
                 expression => expression,
             };
-            // Save the original expression before destructuring. If this branch
-            // turns out to be `Different`, this is the prefix we need to
-            // preserve.
-            let original_expression = expression.clone();
             let head = match expression {
                 AnyJsExpression::JsLogicalExpression(logical) => {
                     if matches!(logical.operator().ok()?, JsLogicalOperator::LogicalAnd) {
@@ -1234,7 +1231,29 @@ impl LogicalOrLikeChain {
             return None;
         }
         let member = Self::get_chain_parent_member(logical)?;
+        if Self::is_assigned_to(&member) {
+            return None;
+        }
         Some(Self { member })
+    }
+
+    fn is_assigned_to(member: &AnyJsMemberExpression) -> bool {
+        let mut node = member.syntax().clone();
+        while let Some(parent) = node.parent() {
+            if parent.first_child().as_ref() != Some(&node) {
+                return false;
+            }
+            match parent.kind() {
+                JsSyntaxKind::JS_STATIC_MEMBER_EXPRESSION
+                | JsSyntaxKind::JS_COMPUTED_MEMBER_EXPRESSION
+                | JsSyntaxKind::JS_CALL_EXPRESSION
+                | JsSyntaxKind::TS_NON_NULL_ASSERTION_EXPRESSION => node = parent,
+                JsSyntaxKind::JS_STATIC_MEMBER_ASSIGNMENT
+                | JsSyntaxKind::JS_COMPUTED_MEMBER_ASSIGNMENT => return true,
+                _ => return false,
+            }
+        }
+        false
     }
 
     /// This function checks if `LogicalOrLikeChain` is inside another parent

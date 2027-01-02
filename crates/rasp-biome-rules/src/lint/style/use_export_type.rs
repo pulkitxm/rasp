@@ -14,7 +14,7 @@ use biome_js_semantic::SemanticModel;
 use biome_js_syntax::{
     AnyJsExportNamedSpecifier, JsExport, JsExportNamedClause, JsExportNamedFromClause,
     JsExportNamedFromSpecifier, JsExportNamedFromSpecifierList, JsExportNamedSpecifierList,
-    JsSyntaxToken, T,
+    JsSyntaxKind, JsSyntaxToken, T,
 };
 use biome_languages::JsFileSource;
 use biome_rowan::{
@@ -145,6 +145,10 @@ impl Rule for UseExportType {
             return None;
         }
         let export_named_clause = ctx.query();
+        let mut ancestors = export_named_clause.syntax().ancestors();
+        if ancestors.any(|node| node.kind() == JsSyntaxKind::TS_MODULE_BLOCK) {
+            return None;
+        }
         let style = ctx.options().style.unwrap_or_default();
         match export_named_clause {
             AnyJsExportNamedClause::JsExportNamedClause(clause) => {
@@ -551,11 +555,13 @@ fn export_named_fix(
                     && let Some(token) = local_name.value_token().ok()
                 {
                     let local_name = token.text_trimmed();
-                    if model
-                        .global_scope()
+                    let scope = model.global_scope();
+                    let mut bindings = scope
                         .bindings()
                         .filter(|binding| binding.syntax().text_trimmed() == local_name)
-                        .all(|binding| binding.tree().is_type_only())
+                        .peekable();
+                    if bindings.peek().is_some()
+                        && bindings.all(|binding| binding.tree().is_type_only())
                         && !references.is_used_as_value(token.token_text_trimmed())
                     {
                         specifiers_requiring_type_marker.push(specifier.into());

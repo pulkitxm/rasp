@@ -46,9 +46,7 @@ impl BiomeRule {
         let Some((path, source)) = biome_source(ctx) else {
             return;
         };
-        let Ok(found) = problems(ctx.source_text(), source, path, rule, &self.0) else {
-            return;
-        };
+        let found = problems(ctx.source_text(), source, path, rule, &self.0, ctx.writes_fixes());
         for problem in found {
             tell_biome_problem(problem, ctx);
         }

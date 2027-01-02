@@ -613,6 +613,10 @@ impl<'a> LintContext<'a> {
         self.parent.frameworks_options()
     }
 
+    pub fn writes_fixes(&self) -> bool {
+        self.parent.fix != FixKind::None
+    }
+
     pub fn page_names(&self) -> Option<&PageNames> {
         self.parent.page_names()
     }

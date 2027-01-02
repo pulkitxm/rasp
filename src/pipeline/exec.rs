@@ -742,6 +742,13 @@ struct Span {
     line: Option<u64>,
     column: Option<u64>,
     length: Option<u64>,
+    characters: Option<Characters>,
+}
+
+#[derive(Deserialize)]
+struct Characters {
+    column: usize,
+    length: usize,
 }
 
 fn number(value: Option<u64>) -> usize {
@@ -861,6 +868,8 @@ fn oxlint(item: OxlintItem, rebase: &mut Rebase, dir: &Path) -> Diagnostic {
         .and_then(|s| s.length)
         .and_then(|n| usize::try_from(n).ok())
         .unwrap_or(0);
+    let counted = span.and_then(|s| s.characters.as_ref());
+    let (column, shown) = counted.map_or((column, length), |it| (it.column, it.length));
     let offset = span
         .and_then(|s| s.offset)
         .and_then(|n| usize::try_from(n).ok());
@@ -890,7 +899,7 @@ fn oxlint(item: OxlintItem, rebase: &mut Rebase, dir: &Path) -> Diagnostic {
         line,
         column,
         end_line: line,
-        end_column: column + length,
+        end_column: column + shown,
         message: message.into(),
         source: None,
         fixable: false,
