@@ -114,6 +114,10 @@ impl Source {
         });
     }
 
+    fn is_left(&self) -> bool {
+        self.imported.is_empty() && !self.complete()
+    }
+
     fn complete(&self) -> bool {
         self.skipped.iter().all(|skip| !skip.lost)
     }
@@ -376,7 +380,11 @@ fn unread(files: &Files) -> Option<String> {
 
 fn report(out: &mut impl std::io::Write, sources: &[Source]) -> Result<()> {
     for source in sources {
-        let mut lines = vec![format!("{} -> {}", source.name, source.target)];
+        let mut lines = vec![if source.is_left() {
+            format!("{} was not migrated", source.name)
+        } else {
+            format!("{} -> {}", source.name, source.target)
+        }];
         if !source.imported.is_empty() {
             lines.push(format!("  imported {}", source.imported.join(", ")));
         }
@@ -536,7 +544,14 @@ fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
         );
         return Ok(ExitCode::SUCCESS);
     }
-    let configs = crate::style::plural(sources.len(), "config");
+    let configs = crate::style::plural(
+        if dry_run {
+            sources.len()
+        } else {
+            sources.iter().filter(|source| !source.is_left()).count()
+        },
+        "config",
+    );
     kept.extend(moved.notes);
     if dry_run {
         diff(&files, &mut out)?;
