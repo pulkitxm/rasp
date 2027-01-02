@@ -457,6 +457,28 @@ fn a_comment_for_biome_still_silences_a_copied_rule() {
 }
 
 #[test]
+fn a_glob_of_the_dependencies_ignores_the_folders_above_the_repository() {
+    let mut repo = Repo::new(
+        "noUndeclaredDependencies",
+        ", devDependencies = [\"**/tests/**\", \"scripts/**\"]",
+    );
+    let above = repo.root.with_file_name("tests");
+    std::fs::create_dir_all(&above).unwrap();
+    std::fs::rename(&repo.root, above.join("repo")).unwrap();
+    repo.root = above.join("repo");
+    repo.write(
+        "package.json",
+        "{ \"name\": \"shop\", \"devDependencies\": { \"till\": \"1\" } }\n",
+    );
+    for name in ["src/a.js", "scripts/a.js", "tests/a.js"] {
+        repo.write(name, "import \"till\";\n");
+    }
+    let found = repo.found();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found["src/a.js"], ["1:8"]);
+}
+
+#[test]
 fn a_copied_rule_is_explained_by_the_pages_of_biome() {
     for (rule, place) in [
         (

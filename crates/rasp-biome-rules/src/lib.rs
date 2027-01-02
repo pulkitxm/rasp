@@ -149,8 +149,13 @@ fn analyzed(
     let enabled = [rule.into()];
     let mut rules = AnalyzerRules::default();
     rules.push_rule(rule, options);
+    let inside = path
+        .ancestors()
+        .skip(1)
+        .find(|folder| rule_name == "noUndeclaredDependencies" && folder.join(".git").exists())
+        .and_then(|folder| path.strip_prefix(folder).ok());
     let options = AnalyzerOptions::default()
-        .with_file_path(path)
+        .with_file_path(inside.unwrap_or(path))
         .with_configuration(AnalyzerConfiguration::default().with_rules(rules));
     let filter = AnalysisFilter::from_enabled_rules(&enabled);
     let mut registry = RuleRegistry::builder(&filter, root);
