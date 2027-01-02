@@ -301,6 +301,7 @@ fn a_program_that_goes_or_changes_during_a_run_stores_nothing() {
     }
 }
 
+#[cfg(unix)]
 const TWO: &str = "for name in deno zig; do\n  [ -e \"$HOME/bin/$name\" ] || {\n    printf '#!/bin/sh\\necho 1\\n' > \"$HOME/bin/$name\"\n    chmod +x \"$HOME/bin/$name\"\n  }\ndone\n";
 
 #[cfg(unix)]
