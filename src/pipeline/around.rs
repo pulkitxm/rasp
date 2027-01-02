@@ -103,6 +103,73 @@ const SCRIPTS_WITH_SETTINGS: [&str; 4] = [
     "oxfmt.config.",
 ];
 
+const FOUND_ABOVE: [&str; 64] = [
+    ".cargo/config",
+    ".cargo/config.toml",
+    ".clang-format",
+    ".clang-tidy",
+    ".editorconfig",
+    ".golangci.json",
+    ".golangci.toml",
+    ".golangci.yaml",
+    ".golangci.yml",
+    ".hadolint.yaml",
+    ".mise.toml",
+    ".oxfmtrc.json",
+    ".oxfmtrc.jsonc",
+    ".oxlintrc.json",
+    ".prettierrc",
+    ".prettierrc.cjs",
+    ".prettierrc.js",
+    ".prettierrc.json",
+    ".prettierrc.json5",
+    ".prettierrc.mjs",
+    ".prettierrc.toml",
+    ".prettierrc.ts",
+    ".prettierrc.yaml",
+    ".prettierrc.yml",
+    ".rubocop.yml",
+    ".ruff.toml",
+    ".rustfmt.toml",
+    ".shellcheckrc",
+    ".sqlfluff",
+    ".sqlfluffignore",
+    ".sqruff",
+    ".sqruffignore",
+    ".swift-format",
+    ".swiftformat",
+    ".swiftlint.yml",
+    ".tflint.hcl",
+    ".tool-versions",
+    "Cargo.toml",
+    "_clang-format",
+    "analysis_options.yaml",
+    "biome.json",
+    "biome.jsonc",
+    "buf.work.yaml",
+    "buf.yaml",
+    "compile_commands.json",
+    "compile_flags.txt",
+    "go.work",
+    "mago.toml",
+    "mise.toml",
+    "package.json",
+    "pep8.ini",
+    "prettier.config.cjs",
+    "prettier.config.js",
+    "prettier.config.mjs",
+    "prettier.config.ts",
+    "pubspec.yaml",
+    "pyproject.toml",
+    "ruff.toml",
+    "rust-toolchain",
+    "rust-toolchain.toml",
+    "rustfmt.toml",
+    "setup.cfg",
+    "shellcheckrc",
+    "tox.ini",
+];
+
 fn may_hold_settings(path: &Path) -> bool {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let extension = path.extension().unwrap_or_default();
@@ -125,6 +192,7 @@ struct Seen {
     files: Option<Arc<Found>>,
     together: HashMap<Vec<Kind>, Together>,
     folders: HashMap<PathBuf, Together>,
+    outside: Option<Arc<[PathBuf]>>,
 }
 
 pub(super) fn digest_in_pieces(path: &Path) -> std::io::Result<String> {
@@ -190,6 +258,19 @@ impl Around {
 
     pub(super) fn starts_at(&self, folder: &Path) -> bool {
         self.top == folder
+    }
+
+    pub(super) fn settings_above_the_top(&self) -> Arc<[PathBuf]> {
+        self.seen(|seen| {
+            let found = seen.outside.get_or_insert_with(|| {
+                let folders = self.top.ancestors().skip(1);
+                folders
+                    .flat_map(|folder| FOUND_ABOVE.iter().map(move |name| folder.join(name)))
+                    .filter(|path| path.is_file())
+                    .collect()
+            });
+            Arc::clone(found)
+        })
     }
 
     pub(super) fn forget(&self) {

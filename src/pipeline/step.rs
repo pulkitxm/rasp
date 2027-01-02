@@ -58,12 +58,17 @@ const VARIABLES: [&str; 24] = [
     "VIRTUAL_ENV",
 ];
 pub(super) const SIGN: &str = "drizzle.config.";
-const HOME_CONFIGS: [&str; 22] = [
+const HOME_CONFIGS: [&str; 29] = [
     ".cargo/config",
     ".cargo/config.toml",
     ".hadolint.yaml",
+    ".hadolint.yml",
+    ".mago.json",
+    ".mago.toml",
+    ".mago.yaml",
     ".rubocop.yml",
     ".rustfmt.toml",
+    ".rustup/settings.toml",
     ".shellcheckrc",
     "Library/Application Support/rustfmt/.rustfmt.toml",
     "Library/Application Support/rustfmt/rustfmt.toml",
@@ -73,10 +78,12 @@ const HOME_CONFIGS: [&str; 22] = [
     "mago.yml",
     "rustfmt.toml",
     ".config/hadolint.yaml",
+    ".config/hadolint.yml",
     ".config/mago.json",
     ".config/mago.toml",
     ".config/mago.yaml",
     ".config/mago.yml",
+    ".config/rubocop/config.yml",
     ".config/ruff/ruff.toml",
     ".config/rustfmt/.rustfmt.toml",
     ".config/rustfmt/rustfmt.toml",
@@ -356,6 +363,12 @@ fn files_beside(
     files_of_step: &[String],
 ) -> Result<Vec<(String, PathBuf)>> {
     let mut files = at_home();
+    let outside = loaded.around.settings_above_the_top();
+    files.extend(
+        outside
+            .iter()
+            .map(|path| (path.display().to_string(), path.clone())),
+    );
     files.extend(configs(node, loaded)?);
     if node.spec.inputs.is_none() {
         files.extend(named_in_configs(loaded));
