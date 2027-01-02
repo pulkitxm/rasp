@@ -1,0 +1,6 @@
+# read-the-new-base
+
+Base: origin/settings-with-all-reviews (8274f3c7), 154 commits on 5a9b02bf9. Somebody who did not write it reads it before it reaches main. You repair nothing in it yourself, except in your own branch as commits that others can take.
+
+Split it among five helpers: (1) lint --fix and the rules, (2) fmt and the languages, (3) cache, plan, affected, far folders, watch and the daemon, (4) rasp.toml, config migrate, hooks, rasp schema, (5) docs, messages, exit codes and report formats against the program. Look for: code of users that is lost or changed in meaning, a broken project that is reported green, a wrong "cached", panics, endless or square work, tests that pass without the repair, sentences of the docs that are not true.
+Prove each finding with the built program and a small example; a finding without a proof is marked as a guess. Then the repair, one commit each with a test that fails without it, on your branch. In WORK-REPORT.md: a table with file:line, input, what happens, how sure, repaired in which commit, must it be in before the merge of #1095 (yes or no), and a verdict in the first lines. Push the first findings after 40 minutes, the serious ones first.

@@ -1,0 +1,7 @@
+# every-rule-on-big-code
+
+Every lint rule of rasp against big public repositories, before 0.2.0. Base: origin/settings-with-all-reviews. Finished within 4 hours, push wip every 20 minutes.
+Other sessions look for new projects that fail (new-projects-sweep, wide-sweep-green); you go rule by rule. Let rasp rules and rasp lint --rules list all rules. Turn on every rule that is off by default too, group by group, over at least 15 big, well-known public repositories that together hold all languages with lint rules (JavaScript, TypeScript, Vue, Svelte, Astro, CSS, HTML, JSON, Python, Ruby, Swift, shell, workflows, Go, PHP, Markdown, YAML and so on).
+For each rule: how many findings; read up to ten at random and judge them by the rule's own page in the docs: right, wrong, or right with a misleading text. For a rule that came from another tool under a free license run that tool at the version that rasp names and compare file, line and count. ShellCheck and yamllint: compare lines only, as the rules below say. Rules that find nothing anywhere: give them a small file that must be found.
+Then every rule with a fix: apply it alone to a copy, the code must still parse, the formatter must agree, a second run changes nothing, and where the project has quick tests that run offline, they still pass.
+Repair wrong findings, wrong fixes, panics and slow rules, one commit each with a test. A table with all rules goes into the report: findings, read, right, wrong, repaired.
