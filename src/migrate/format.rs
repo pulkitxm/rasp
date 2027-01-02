@@ -294,7 +294,7 @@ pub(super) fn has_files(files: &Files, extensions: &[&str]) -> bool {
     with_extensions(files, extensions).next().is_some()
 }
 
-fn with_names(files: &Files, names: &[&str]) -> impl Iterator<Item = PathBuf> {
+pub(super) fn with_names(files: &Files, names: &[&str]) -> impl Iterator<Item = PathBuf> {
     crate::engine::walk(std::slice::from_ref(&files.top), true)
         .into_iter()
         .filter(|entry| {

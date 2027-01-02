@@ -1152,3 +1152,36 @@ fn an_override_with_only_a_level_keeps_the_options_of_the_rule() {
     assert_eq!(code, 0, "{found}");
     assert!(!found.contains("no-console"), "{found}");
 }
+
+#[test]
+fn eslint_settings_with_unclear_options_or_readers_below_are_kept() {
+    let options = "{ \"rules\": { \"no-console\": [\"error\", { \"allow\": [\"warn\"] }] },\n  \"overrides\": [{ \"files\": [\"*.ts\"], \"rules\": { \"no-console\": [\"error\", { \"allow\": [\"info\"] }] } },\n    { \"files\": [\"scripts/**\"], \"rules\": { \"no-console\": \"warn\" } }] }\n";
+    let plain = "{ \"rules\": { \"no-var\": \"error\" } }\n";
+    let ignore = "{\n  \"name\": \"shop\",\n  \"eslintIgnore\": [\"made\"]\n}\n";
+    let below = "packages/a/.eslintrc.json";
+    for (config, other, text, named) in [
+        (options, "b.js", "var b;\n", "options of rule no-console"),
+        (plain, "package.json", ignore, "eslintIgnore"),
+        (plain, below, "{ \"rules\": {} }\n", below),
+    ] {
+        let repo = Repo::new(&[
+            (".eslintrc.json", config),
+            (other, text),
+            ("a.js", "let a;\n"),
+        ]);
+        let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+        assert!(repo.exists(".eslintrc.json"), "{out}");
+        assert!(out.contains(named), "{out}");
+    }
+    let apart = [
+        (".eslintrc.json", plain),
+        (below, "{ \"root\": true }\n"),
+        ("a.js", "let a;\n"),
+    ];
+    let repo = Repo::new(&apart);
+    let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+    assert!(
+        !out.contains("what packages/a/.eslintrc.json takes"),
+        "{out}"
+    );
+}
