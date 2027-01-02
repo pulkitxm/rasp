@@ -103,6 +103,13 @@ pub(crate) fn dir(top: &Path) -> Result<PathBuf> {
     git::git_path(top, "rasp-unstaged")
 }
 
+pub(crate) fn kept_by_another_run(dir: &Path) -> String {
+    format!(
+        "another hook run keeps your unstaged files in {}; commit again when it has ended, and when none runs any more, it was stopped: move the files back to their places and delete the folder",
+        dir.display()
+    )
+}
+
 fn in_the_way(top: &Path, file: &Path) -> Option<PathBuf> {
     file.ancestors()
         .skip(1)
@@ -137,9 +144,17 @@ fn has_its_place(top: &Path, file: &Path) -> Result<()> {
 
 pub(crate) fn set_aside(top: &Path, files: &[PathBuf]) -> Result<Unstaged> {
     files.iter().try_for_each(|file| has_its_place(top, file))?;
+    let dir = dir(top)?;
+    fs::DirBuilder::new().create(&dir).map_err(|error| {
+        if error.kind() == ErrorKind::AlreadyExists {
+            anyhow::anyhow!(kept_by_another_run(&dir))
+        } else {
+            anyhow::Error::new(error).context(format!("cannot create {}", dir.display()))
+        }
+    })?;
     let mut unstaged = Unstaged {
         top: top.to_owned(),
-        dir: dir(top)?,
+        dir,
         rooms: git::git_path(top, "rasp-kept")?,
         kept: Vec::new(),
         made: Vec::new(),

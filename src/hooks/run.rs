@@ -1157,12 +1157,23 @@ fn partly_staged(top: &Path, staged: &[git::Staged]) -> Result<(Vec<PathBuf>, BT
     Ok((partial, unstaged))
 }
 
+fn refuse_beside_another_run(ctx: &Context<'_>) -> Result<()> {
+    let is_within_a_hook = std::env::var_os("RASP_HOOK").is_some() && ctx.hook != "pre-commit";
+    let aside = unstaged::dir(ctx.top)?;
+    if !is_within_a_hook && aside.exists() {
+        bail!(unstaged::kept_by_another_run(&aside));
+    }
+    Ok(())
+}
+
 fn set_aside_unstaged(
-    top: &Path,
+    ctx: &Context<'_>,
     staged: &[git::Staged],
 ) -> Result<(Option<Unstaged>, BTreeSet<PathBuf>)> {
+    let top = ctx.top;
     let (partial, mut unstaged) = partly_staged(top, staged)?;
     if partial.is_empty() {
+        refuse_beside_another_run(ctx)?;
         return Ok((None, unstaged));
     }
     let aside = unstaged::set_aside(top, &partial)?;
@@ -1298,14 +1309,7 @@ pub(crate) fn run(options: &Options) -> Result<ExitCode> {
         has_no_refs,
         all_files: options.all_files,
     };
-    let leftover = unstaged::dir(&top)?;
-    let is_within_a_hook = std::env::var_os("RASP_HOOK").is_some() && options.hook != "pre-commit";
-    if !is_within_a_hook && leftover.exists() {
-        bail!(
-            "a previous hook run was stopped and left your unstaged files in {}; move them back to their places and delete the folder",
-            leftover.display()
-        );
-    }
+    refuse_beside_another_run(&ctx)?;
     let problems = match options.args.first() {
         None if options.hook == "commit-msg" && hook.conventional.is_some() => {
             bail!("`rasp hooks run commit-msg` needs the file with the message, as git passes it");
@@ -1381,7 +1385,7 @@ fn run_commands(
     )?;
     let (aside, dirty) = if sets_aside && any_runs {
         let staged = ctx.entries(&mut lists)?;
-        set_aside_unstaged(ctx.top, &staged)?
+        set_aside_unstaged(ctx, &staged)?
     } else if stage_fixed {
         let dirty = git::names(ctx.top, &["diff", "--name-only", "-z"])?
             .into_iter()
