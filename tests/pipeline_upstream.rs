@@ -399,6 +399,24 @@ fn a_package_that_changes_during_the_run_leaves_nothing_in_the_cache() {
     );
 }
 
+#[test]
+fn an_output_that_a_later_task_changes_leaves_that_task_out_of_the_cache() {
+    let dir = project(&[
+        ("made/.keep", ""),
+        (
+            "rasp.toml",
+            "[tasks.make]\nrun = \"git config --file made/state tea.is green\"\ninputs = [\"rasp.toml\"]\noutputs = [\"made/state\"]\ncache = true\n\n[tasks.use]\nrun = \"git config --file made/state tea.is black\"\ndeps = [\"make\"]\ninputs = [\"rasp.toml\"]\ncache = true\n\n[tasks.look]\nrun = \"git config --file made/state --list\"\ndeps = [\"make\"]\ninputs = [\"rasp.toml\"]\ncache = true\n",
+        ),
+    ]);
+    let said = run(dir.path(), &["run", "use"]);
+    assert!(
+        said.contains("use is not cached: files it reads changed during the run"),
+        "{said}"
+    );
+    let said = run(dir.path(), &["run", "look"]);
+    assert!(!said.contains("is not cached"), "{said}");
+}
+
 const SEE: &str = "run = \"git hash-object --no-filters ../../packages/ui/state\"\nworkspaces = [\"web\"]\ncache = true";
 
 fn state(dir: &Path) -> String {
