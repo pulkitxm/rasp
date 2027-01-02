@@ -52,7 +52,7 @@ Windows have not run, CI must run them.
 
 Proof on Linux: the new test for a tool that ends at its limit, the tests of
 rasp-write with made-up error codes, and the extended test that looks at every
-moment of a replacement. For Windows: nine new or extended tests.
+moment of a replacement. For Windows: seven new tests and two extended ones.
 
 ## 3. Keys of cached tasks
 
@@ -88,3 +88,18 @@ documentation says to use `pass_env`).
 The new parts of a key are not named in the output of the other session that
 says why a task ran again (say-why-a-task-ran-again). When both are merged, that
 output should name: the variables, git, the called scripts, the files outside.
+
+## What the release notes must say
+
+- Ctrl-Z stops all that a run started, and `fg` lets all go on together. Ctrl-C,
+  a request to end and a closed terminal end every task with what it started,
+  also what a task left in the background.
+- A task is no longer "cached" after a change of: a variable that its command or
+  files read in one of the ways above, the script it starts, the commit, branch
+  or tag it asks git for, `rust-toolchain.toml`, `.nvmrc`, `.tool-versions` and
+  the like above its folder, and configs of its tools at home or above the
+  repository. Every task runs once more after the update, because every key
+  changes.
+- On Windows a tool that reads a file while rasp replaces it no longer takes the
+  file for missing, a file that another program has open can be replaced, and a
+  tool that ends right at its limit is not called too slow.
