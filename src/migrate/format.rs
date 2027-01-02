@@ -6,7 +6,7 @@ use toml::{Table, Value};
 
 use super::own::{Move, Proof};
 use super::{BIOME, Files, Removal, Source};
-use crate::fmt::PRETTIER_FILES;
+use crate::fmt::{OXFMT_FILES, PRETTIER_FILES};
 
 const PATH: &[&str] = &["fmt"];
 const TARGET: &str = "[fmt] in rasp.toml";
@@ -64,6 +64,9 @@ struct Prettier {
 }
 
 pub(super) fn moves(files: &Files) -> Result<Vec<Move>> {
+    if let Some(name) = OXFMT_FILES.iter().find(|name| files.has(name)) {
+        return Ok(of_oxfmt(files, name));
+    }
     let step = |source, table| moved(source, table, Proof::Format);
     if let Some(name) = BIOME.iter().find(|name| files.has(name)) {
         let Some(config) = crate::fmt::biome_settings(&files.path(name)) else {
@@ -115,6 +118,21 @@ fn moved(source: Source, table: Table, proof: Proof) -> Vec<Move> {
         proof,
         is_draft: false,
     }]
+}
+
+fn of_oxfmt(files: &Files, name: &str) -> Vec<Move> {
+    let mut source = Source::new(name, TARGET);
+    source.lost(
+        "the whole file",
+        "[fmt] has no style with the defaults of oxfmt, so `rasp fmt` goes on reading it",
+    );
+    if let Some(found) = prettier_config(files) {
+        source.lost(
+            found.name,
+            format!("`rasp fmt` follows {name} and never read it here"),
+        );
+    }
+    moved(source, Table::new(), Proof::Format)
 }
 
 fn of_biome(files: &Files, name: &str, config: &Json) -> Result<Vec<Move>> {
