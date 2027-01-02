@@ -125,6 +125,16 @@ fn columns_widens_the_table() {
 }
 
 #[test]
+fn a_width_without_sense_is_lowered_to_one_that_fits_in_memory() {
+    let dir = three_languages();
+    let most = usize::MAX.to_string();
+    let table = stdout(&loc(dir.path(), &["--columns", &most]));
+    assert!(table.contains("Rust"), "{}", table.len());
+    let width = table.lines().nth(1).unwrap().chars().count();
+    assert!((9_000..=10_000).contains(&width), "{width}");
+}
+
+#[test]
 fn languages_lists_every_supported_language_with_extensions() {
     let dir = tempfile::tempdir().unwrap();
     let table = stdout(&loc(dir.path(), &["--languages"]));
