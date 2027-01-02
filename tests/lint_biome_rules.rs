@@ -525,3 +525,20 @@ fn an_array_literal_never_continues_the_line_above() {
     drop(repo.lint(&["--fix", "--fix-suggestions"]));
     assert_eq!(repo.read("a.js"), text);
 }
+
+#[test]
+fn a_js_file_of_a_commonjs_package_is_not_in_strict_mode() {
+    let strict = "\"use strict\";\nmodule.exports = 1;\n";
+    for (rule, expected) in [
+        ("noRedundantUseStrict", ["module.js"].as_slice()),
+        ("useStrictMode", ["sloppy.js"].as_slice()),
+    ] {
+        let repo = Repo::new(rule, "");
+        repo.write("package.json", "{ \"type\": \"commonjs\" }\n");
+        repo.write("strict.js", strict);
+        repo.write("sloppy.js", "module.exports = 1;\n");
+        repo.write("module.js", "\"use strict\";\nexport const a = 1;\n");
+        let found: Vec<String> = repo.found().into_keys().collect();
+        assert_eq!(found, expected, "{rule}");
+    }
+}

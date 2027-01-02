@@ -28,7 +28,8 @@ use biome_aria::AriaRoles;
 use biome_diagnostics::{Diagnostic, PrintDescription};
 use biome_js_parser::JsParserOptions;
 use biome_js_syntax::{AnyJsRoot, JsLanguage, JsSyntaxKind, JsSyntaxNode, JsSyntaxToken};
-use biome_languages::javascript::LanguageVariant;
+use biome_languages::javascript::{LanguageVariant, ModuleKind};
+use biome_package::PackageType;
 use biome_rowan::{AstNode, BatchMutation, Direction, TextRange, TextSize};
 use camino::Utf8Path;
 use serde_json::Value;
@@ -306,6 +307,29 @@ pub fn check_options(rule: &str, options: &Value) -> Result<(), String> {
     rules::options(rule, options).map(drop)
 }
 
+const ABOUT_STRICT_MODE: [&str; 2] = ["noRedundantUseStrict", "useStrictMode"];
+
+fn as_its_package_says(text: &str, source: JsFileSource, path: &Utf8Path) -> JsFileSource {
+    let is_of_commonjs = || {
+        let manifest = Project::of(path).manifest();
+        manifest.is_some_and(|(_, manifest)| {
+            manifest
+                .r#type
+                .as_ref()
+                .is_some_and(PackageType::is_commonjs)
+        })
+    };
+    if !matches!(path.extension(), Some("js" | "jsx")) || !is_of_commonjs() {
+        return source;
+    }
+    let script = source.with_module_kind(ModuleKind::Script);
+    if parsed(text, script).is_ok() {
+        script
+    } else {
+        source
+    }
+}
+
 pub fn problems(
     text: &str,
     source: JsFileSource,
@@ -315,6 +339,11 @@ pub fn problems(
 ) -> Result<Vec<Problem>, NotParsed> {
     let (Some(rule), Ok(options)) = (rules::key(rule), rules::options(rule, options)) else {
         return Ok(Vec::new());
+    };
+    let source = if ABOUT_STRICT_MODE.contains(&rule.rule_name()) {
+        as_its_package_says(text, source, path)
+    } else {
+        source
     };
     let root = parsed(text, source)?;
     let category = format!("lint/{}/{}", rule.group(), rule.rule_name());
