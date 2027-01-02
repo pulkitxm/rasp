@@ -55,6 +55,29 @@ fn no_package_promises_a_type_checker() {
     }
 }
 
+#[test]
+fn the_pages_count_the_rules_with_options() {
+    let count = text("site/src/data/rules.ts")
+        .lines()
+        .filter(|line| *line == "    options: [")
+        .count();
+    for (file, sentence) in [
+        (
+            "site/src/pages/docs/configuration.astro",
+            "native rules take options",
+        ),
+        (
+            "site/src/pages/docs/rules/index.astro",
+            "rules take options",
+        ),
+    ] {
+        let page = text(file);
+        let words: Vec<&str> = page.split_whitespace().collect();
+        let sentence = format!(" {count} {sentence}");
+        assert!(words.join(" ").contains(&sentence), "{file}: {sentence}");
+    }
+}
+
 fn option(command: &str, name: &str) -> String {
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(command.split(' '))
