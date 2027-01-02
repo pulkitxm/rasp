@@ -974,3 +974,26 @@ fn a_long_file_with_one_nested_rule_is_checked() {
     text.push_str(".b { .c { top: 0; } }\n.a1 { top: 0; }\n");
     each_found("css-duplicate-selectors", &[(&text, "100003:1")]);
 }
+
+#[test]
+fn a_fallback_has_the_newer_value_last() {
+    nothing_found(
+        "css-duplicate-properties",
+        &[
+            "a { height: 100vh; height: 100dvh; }\n",
+            "a { color: red; color: oklch(0.5 0.1 20); }\n",
+            "a { display: -ms-flexbox; display: block; }\n",
+            "a { height: auto !important; height: 100%; }\n",
+            "a { width: calc((1px + 1em) / 2); width: calc(calc(1px + 1em) / 2); }\n",
+        ],
+    );
+    each_found(
+        "css-duplicate-properties",
+        &[
+            ("a { height: 100dvh; height: 100vh; }\n", "1:21"),
+            ("a { color: oklch(0.5 0.1 20); color: red; }\n", "1:31"),
+            ("a { height: 100%; height: 8px; }\n", "1:19"),
+            ("a { float: left !important; float: left; }\n", "1:29"),
+        ],
+    );
+}
