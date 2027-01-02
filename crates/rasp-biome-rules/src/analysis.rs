@@ -5,11 +5,11 @@ use std::sync::{Arc, LazyLock};
 use biome_analyze::{
     ActionFilter, AnalysisFilter, Analyzer, AnalyzerConfiguration, AnalyzerContext,
     AnalyzerOptions, AnalyzerRules, AnalyzerSignal, ApplySuppression, InspectMatcher,
-    MetadataRegistry, Never, RegistryVisitor, RuleAction, RuleKey, RuleRegistry, SuppressionAction,
-    options::RuleOptions,
+    MetadataRegistry, Never, RegistryVisitor, RuleAction, RuleFilter, RuleKey, RuleRegistry,
+    SuppressionAction, options::RuleOptions,
 };
 use biome_aria::AriaRoles;
-use biome_diagnostics::{Diagnostic, PrintDescription};
+use biome_diagnostics::{Category, Diagnostic, PrintDescription};
 use biome_js_parser::{JsParserOptions, Parse};
 use biome_js_syntax::{AnyJsRoot, JsLanguage, JsSyntaxKind, JsSyntaxNode, JsSyntaxToken};
 use biome_languages::javascript::{JsEmbeddingKind, LanguageVariant, ModuleKind};
@@ -19,6 +19,7 @@ use biome_rowan::{
     TextRange, TextSize,
 };
 use camino::Utf8Path;
+use rustc_hash::FxHashMap;
 use serde_json::Value;
 
 use crate::services::embedded::EmbeddedService;
@@ -143,18 +144,25 @@ fn analyzed(
     root: &AnyJsRoot,
     source: JsFileSource,
     path: &Utf8Path,
-    rule: RuleKey,
-    options: RuleOptions,
+    wanted: Vec<(RuleKey, RuleOptions)>,
     mut tell: impl FnMut(&dyn AnalyzerSignal<JsLanguage>),
 ) {
-    let rule_name = rule.rule_name();
-    let enabled = [rule.into()];
+    let enabled: Vec<RuleFilter<'_>> = wanted.iter().map(|(rule, _)| (*rule).into()).collect();
+    let is_wanted = |name| wanted.iter().any(|(rule, _)| rule.rule_name() == name);
+    let project = Project::of(path);
+    let manifest = is_wanted(UNDECLARED).then(|| project.manifest());
+    let turborepo = is_wanted("noUndeclaredEnvVars").then(|| project.turborepo());
+    let reads_from_the_repository = wanted
+        .iter()
+        .all(|(rule, _)| rule.rule_name() == UNDECLARED);
     let mut rules = AnalyzerRules::default();
-    rules.push_rule(rule, options);
+    for (rule, options) in wanted {
+        rules.push_rule(rule, options);
+    }
     let inside = path
         .ancestors()
         .skip(1)
-        .find(|folder| rule_name == "noUndeclaredDependencies" && folder.join(".git").exists())
+        .find(|folder| reads_from_the_repository && folder.join(".git").exists())
         .and_then(|folder| path.strip_prefix(folder).ok());
     let options = AnalyzerOptions::default()
         .with_file_path(inside.unwrap_or(path))
@@ -167,11 +175,12 @@ fn analyzed(
     services.insert_service(source);
     services.insert_service(Arc::new(AriaRoles));
     services.insert_service(EmbeddedService);
-    let project = Project::of(path);
-    match rule_name {
-        "noUndeclaredDependencies" => services.insert_service(project.manifest()),
-        "noUndeclaredEnvVars" => services.insert_service(project.turborepo()),
-        _ => services.insert_service(project),
+    services.insert_service(project);
+    if let Some(manifest) = manifest {
+        services.insert_service(manifest);
+    }
+    if let Some(turborepo) = turborepo {
+        services.insert_service(turborepo);
     }
     let mut emit = |signal: &dyn AnalyzerSignal<JsLanguage>| {
         tell(signal);
@@ -209,9 +218,8 @@ pub fn unorganized(
     options: &OrganizeImportsOptions,
 ) -> Result<Vec<Problem>, NotParsed> {
     let root = parsed(text, source)?;
-    let (rule, options) = organizer(options);
     let mut found = Vec::new();
-    analyzed(&root, source, path, rule, options, |signal| {
+    analyzed(&root, source, path, vec![organizer(options)], |signal| {
         if signal.actions(ActionFilter::rule_fix()).next().is_none() {
             return;
         }
@@ -229,9 +237,8 @@ pub fn organized(
     let before = parsed(text, source)?;
     let mut root = before.clone();
     for _ in 0..ROUNDS {
-        let (rule, options) = organizer(options);
         let mut next = None;
-        analyzed(&root, source, path, rule, options, |signal| {
+        analyzed(&root, source, path, vec![organizer(options)], |signal| {
             if next.is_none() {
                 next = signal
                     .actions(ActionFilter::rule_fix())
@@ -387,6 +394,7 @@ pub fn check_options(rule: &str, options: &Value) -> Result<(), String> {
     rules::options(rule, options).map(drop)
 }
 
+const UNDECLARED: &str = "noUndeclaredDependencies";
 const ABOUT_STRICT_MODE: [&str; 2] = ["noRedundantUseStrict", "useStrictMode"];
 
 fn as_its_package_says(text: &str, source: JsFileSource, path: &Utf8Path) -> JsFileSource {
@@ -410,45 +418,80 @@ fn as_its_package_says(text: &str, source: JsFileSource, path: &Utf8Path) -> JsF
     }
 }
 
+type ByRule = FxHashMap<&'static str, Vec<Problem>>;
+
 pub fn problems(
     text: &str,
     source: JsFileSource,
     path: &Utf8Path,
-    rule: &str,
-    options: &Value,
-) -> Result<Vec<Problem>, NotParsed> {
-    let (Some(rule), Ok(options)) = (rules::key(rule), rules::options(rule, options)) else {
-        return Ok(Vec::new());
-    };
-    let source = if ABOUT_STRICT_MODE.contains(&rule.rule_name()) {
+    asked: &[(&'static str, Value)],
+) -> Result<ByRule, NotParsed> {
+    let is_about_strict_mode = |name: &str| ABOUT_STRICT_MODE.contains(&name);
+    let (undeclared, others): (Vec<_>, Vec<_>) =
+        asked.iter().partition(|(name, _)| *name == UNDECLARED);
+    let of_package = if others.iter().any(|(name, _)| is_about_strict_mode(name)) {
         as_its_package_says(text, source, path)
     } else {
         source
     };
-    let root = parsed(text, source)?;
-    let category = format!("lint/{}/{}", rule.group(), rule.rule_name());
-    let mut found = Vec::new();
-    analyzed(&root, source, path, rule, options, |signal| {
-        let is_of_rule = signal.diagnostic().is_some_and(|diagnostic| {
-            diagnostic
-                .category()
-                .is_some_and(|name| name.name() == category)
-        });
-        if !is_of_rule {
-            return;
+    let (strict_mode, others): (Vec<_>, Vec<_>) = others
+        .into_iter()
+        .partition(|(name, _)| of_package != source && is_about_strict_mode(name));
+    let runs = [
+        (others, source),
+        (undeclared, source),
+        (strict_mode, of_package),
+    ];
+    let mut all: Option<ByRule> = None;
+    for (asked, source) in runs.into_iter().filter(|(asked, _)| !asked.is_empty()) {
+        if let Ok(found) = problems_together(text, source, path, &asked) {
+            all.get_or_insert_default().extend(found);
         }
+    }
+    all.ok_or(NotParsed)
+}
+
+fn problems_together(
+    text: &str,
+    source: JsFileSource,
+    path: &Utf8Path,
+    asked: &[&(&'static str, Value)],
+) -> Result<ByRule, NotParsed> {
+    let root = parsed(text, source)?;
+    let wanted: Vec<_> = asked
+        .iter()
+        .filter_map(|(name, options)| {
+            Some((rules::key(name)?, rules::options(name, options).ok()?))
+        })
+        .collect();
+    let mut found = ByRule::default();
+    analyzed(&root, source, path, wanted, |signal| {
+        let Some(diagnostic) = signal.diagnostic() else {
+            return;
+        };
+        let category = diagnostic.category().map_or("", Category::name);
+        let Some((rule, _)) = asked.iter().find(|(name, _)| {
+            category
+                .strip_prefix("lint/")
+                .and_then(|category| category.split_once('/'))
+                .is_some_and(|(_, rule)| rule == *name)
+        }) else {
+            return;
+        };
         let fix = signal
             .actions(ActionFilter::rule_fix())
             .next()
             .and_then(|action| {
-                let is_safe = KEEPS_BEHAVIOUR.contains(&rule.rule_name())
-                    && !is_a_statement_of_its_own(&root, signal);
+                let is_safe =
+                    KEEPS_BEHAVIOUR.contains(rule) && !is_a_statement_of_its_own(&root, signal);
                 let after = action.mutation.commit();
                 change_between(text, root.syntax(), &after, is_safe)
             });
-        found.extend(problem(signal, fix));
+        found.entry(rule).or_default().extend(problem(signal, fix));
     });
-    drop_unreadable_fixes(text, root.syntax(), source, &mut found);
+    for of_rule in found.values_mut() {
+        drop_unreadable_fixes(text, root.syntax(), source, of_rule);
+    }
     Ok(found)
 }
 
@@ -604,7 +647,7 @@ mod tests {
         ] {
             let key = rules::key(name).unwrap();
             let options = rules::options(name, &serde_json::json!({})).unwrap();
-            analyzed(&root, source, path, key, options, |signal| {
+            analyzed(&root, source, path, vec![(key, options)], |signal| {
                 for action in signal.actions(ActionFilter::rule_fix()) {
                     let after = action.mutation.commit();
                     let told = change_between(text, root.syntax(), &after, true);
@@ -623,8 +666,8 @@ mod tests {
             let path = Utf8Path::new(name);
             let source = JsFileSource::try_from(path).unwrap();
             let options = serde_json::json!({});
-            problems(text, source, path, "useWhile", &options)
-                .map_or(None, |found| Some(found.len()))
+            problems(text, source, path, &[("useWhile", options)])
+                .map_or(None, |found| found.get("useWhile").map(Vec::len))
         };
         assert_eq!(found("a.ts"), Some(1));
         assert_eq!(found("a.js"), None);

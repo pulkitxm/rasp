@@ -1,9 +1,12 @@
+use std::{cell::RefCell, mem};
+
 use camino::Utf8Path;
 use oxc_diagnostics::OxcDiagnostic;
 use oxc_span::Span;
 use rasp_biome_rules::{
-    Change, JsFileSource, Problem, check_options, problems, source_in_page, source_of,
+    Change, JsFileSource, NotParsed, Problem, check_options, problems, source_in_page, source_of,
 };
+use rustc_hash::FxHashMap;
 use serde::de::Error;
 use serde_json::{Map, Value};
 
@@ -42,17 +45,72 @@ impl BiomeRule {
         })
     }
 
-    pub fn run(&self, rule: &str, ctx: &LintContext) {
-        let Some((path, source)) = biome_source(ctx) else {
+    pub fn run(&self, rule: &'static str, ctx: &LintContext) {
+        if gathers(rule, &self.0) {
             return;
-        };
-        let Ok(found) = problems(ctx.source_text(), source, path, rule, &self.0) else {
-            return;
-        };
-        for problem in found {
+        }
+        for problem in problems_of(rule, &self.0, ctx) {
             tell_biome_problem(problem, ctx);
         }
     }
+}
+
+type Found = FxHashMap<&'static str, Vec<Problem>>;
+
+#[derive(Default)]
+enum Together {
+    #[default]
+    Apart,
+    Gathering(Vec<(&'static str, Value)>),
+    Gathered(Vec<(&'static str, Value)>),
+    Found(Result<Found, NotParsed>),
+}
+
+thread_local! {
+    static TOGETHER: RefCell<Together> = const { RefCell::new(Together::Apart) };
+}
+
+pub fn gather_biome_rules(run_each: impl FnOnce()) {
+    TOGETHER.set(Together::Gathering(Vec::new()));
+    run_each();
+    TOGETHER.with_borrow_mut(|together| {
+        if let Together::Gathering(asked) = together {
+            *together = Together::Gathered(mem::take(asked));
+        }
+    });
+}
+
+pub fn run_biome_rules_apart() {
+    TOGETHER.set(Together::Apart);
+}
+
+fn gathers(rule: &'static str, options: &Value) -> bool {
+    TOGETHER.with_borrow_mut(|together| {
+        let Together::Gathering(asked) = together else {
+            return false;
+        };
+        asked.push((rule, options.clone()));
+        true
+    })
+}
+
+fn problems_of(rule: &'static str, options: &Value, ctx: &LintContext) -> Vec<Problem> {
+    let Some((path, source)) = biome_source(ctx) else {
+        return Vec::new();
+    };
+    let find = |asked: &[_]| problems(ctx.source_text(), source, path, asked);
+    TOGETHER.with_borrow_mut(|together| {
+        if let Together::Gathered(asked) = together {
+            *together = Together::Found(find(asked));
+        }
+        let found = match together {
+            Together::Found(found) => {
+                found.as_ref().ok().and_then(|found| found.get(rule)).cloned()
+            }
+            _ => find(&[(rule, options.clone())]).ok().and_then(|mut found| found.remove(rule)),
+        };
+        found.unwrap_or_default()
+    })
 }
 
 pub fn biome_source<'c>(ctx: &'c LintContext) -> Option<(&'c Utf8Path, JsFileSource)> {
