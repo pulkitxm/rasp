@@ -860,6 +860,10 @@ The rules `biome/...` are those of Biome 2.6.4. In the cases below Biome reports
 
 A fix that would delete a comment is left out as well, for every one of these rules.
 
+## TypeScript: an import gets the extension of the file that it leads to
+
+`./helpers.core.js` leads to `helpers.core.ts`. For this import `useImportExtensions` of Biome 2.6.4 suggests `./helpers.core.js.ts`, a file that does not exist. `biome/use-import-extensions` suggests `./helpers.core.ts`. It offers no fix when the new path would lead to another file than the old one.
+
 ## JavaScript: a method that strings have as well is not read as one of an array
 
 `slice` and `concat` exist on strings and on arrays, and oxlint 1.98.0 reads every one of them as the method of an array. In the line below, `unicorn/no-useless-spread` calls the spread useless, although it takes the string apart into its characters:

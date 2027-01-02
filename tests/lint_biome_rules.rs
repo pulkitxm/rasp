@@ -878,6 +878,49 @@ fn no_suggestion_swaps_code_for_code_that_does_something_else() {
 }
 
 #[test]
+fn an_added_extension_leads_to_the_file_that_the_import_meant() {
+    let repo = Repo::new("useImportExtensions", "");
+    for name in [
+        "lib/helpers.core.ts",
+        "lib/helpers.ts",
+        "lib/index.ts",
+        "lib/shop.client.tsx",
+        "lib/theme.css.ts",
+        "lib/old.js",
+    ] {
+        repo.write(name, "export const a = 1;\n");
+    }
+    let imports = |names: [&str; 8]| names.map(|name| format!("import \"{name}\";\n")).concat();
+    repo.write(
+        "main.ts",
+        &imports([
+            "./lib/helpers.core.js",
+            "./lib/helpers.core",
+            "./lib/helpers.js",
+            "./lib/helpers",
+            "./lib",
+            "./lib/shop.client",
+            "./lib/theme.css",
+            "./lib/old.js",
+        ]),
+    );
+    drop(repo.lint(&["--fix", "--fix-suggestions"]));
+    assert_eq!(
+        repo.read("main.ts"),
+        imports([
+            "./lib/helpers.core.ts",
+            "./lib/helpers.core.ts",
+            "./lib/helpers.ts",
+            "./lib/helpers.ts",
+            "./lib/index.ts",
+            "./lib/shop.client.tsx",
+            "./lib/theme.css.ts",
+            "./lib/old.js",
+        ])
+    );
+}
+
+#[test]
 fn a_global_is_reported_when_the_config_denies_it() {
     let repo = Repo::new(
         "noRestrictedGlobals",
