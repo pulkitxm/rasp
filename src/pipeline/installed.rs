@@ -183,11 +183,16 @@ fn yarn_one_has_installed(lock: &str, state: &str) -> bool {
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct Integrity {
+        #[serde(default)]
+        flags: Vec<String>,
         lockfile_entries: BTreeMap<String, String>,
     }
     let Ok(state) = serde_json::from_str::<Integrity>(state) else {
         return false;
     };
+    if !state.flags.is_empty() {
+        return false;
+    }
     let locked: BTreeSet<&str> = lock
         .lines()
         .filter_map(|line| line.trim_start().strip_prefix("resolved "))
