@@ -1,4 +1,5 @@
 use crate::event::{Event, Kind, Name, Point};
+use crate::record;
 use crate::resolve::Name as ResolveName;
 use crate::state::{Name as StateName, State};
 use crate::subtokenize::Subresult;
@@ -148,6 +149,7 @@ pub fn resolve(tokenizer: &mut Tokenizer) -> Option<Subresult> {
     }
 
     for sequence in sequences.iter().filter(|sequence| sequence.size > 0) {
+        record::marker(tokenizer, &sequence.start_point, &sequence.end_point);
         tokenizer.events[sequence.index].name = Name::Data;
         tokenizer.events[sequence.index + 1].name = Name::Data;
     }
