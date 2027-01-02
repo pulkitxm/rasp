@@ -30,6 +30,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 use clap::Args;
+use rayon::iter::{IntoParallelIterator as _, ParallelIterator as _};
 use serde_json::json;
 use sha2::{Digest as _, Sha256};
 
@@ -1098,6 +1099,7 @@ struct Scheduler<'a> {
     stopped: bool,
     refused: Option<String>,
     running: usize,
+    patience: Duration,
     files: Files,
     witness: Witness,
     scenes: BTreeMap<usize, Vec<(Hashed, Scene)>>,
@@ -1118,6 +1120,8 @@ enum Next {
     Demanded,
 }
 
+const MOST_PATIENCE: Duration = Duration::from_millis(50);
+const WORTH_MANY_THREADS: usize = 8;
 const UP_TO_DATE: &str = "up to date";
 const NOT_NEEDED: &str = "not needed, every task that uses it is cached";
 
@@ -1578,10 +1582,64 @@ impl Scheduler<'_> {
         Ok(Next::Start)
     }
 
-    fn complete(&mut self, out: &mut dyn std::io::Write, message: Message) -> Result<()> {
-        self.running -= 1;
+    fn finished_with(&self, first: Message, others: &mpsc::Receiver<Message>) -> Vec<Message> {
+        let mut finished = vec![first];
+        let until = Instant::now() + self.patience;
+        while finished.len() < self.running {
+            let left = until.saturating_duration_since(Instant::now());
+            let Ok(another) = others.recv_timeout(left) else {
+                break;
+            };
+            finished.push(another);
+        }
+        finished
+    }
+
+    fn complete_all(&mut self, out: &mut dyn std::io::Write, messages: Vec<Message>) -> Result<()> {
+        let started = Instant::now();
+        self.running -= messages.len();
         self.hashes.clear();
+        self.loaded.around.forget();
+        self.loaded.far.forget();
         crate::tools::forget_sql_folders();
+        self.look_again(&messages);
+        for message in messages {
+            self.complete(out, message)?;
+        }
+        self.patience = MOST_PATIENCE.min(started.elapsed() / 2);
+        Ok(())
+    }
+
+    fn look_again(&mut self, messages: &[Message]) {
+        let mut wanted: HashMap<&Hashed, (&Node, bool)> = HashMap::new();
+        for message in messages.iter().filter(|message| message.result.is_ok()) {
+            let scenes = self.scenes.get(&message.index).into_iter().flatten();
+            let Some(node) = self.graph.nodes.get(message.index) else {
+                continue;
+            };
+            for (at, (folder, _)) in scenes.enumerate() {
+                if !folder.inputs.is_empty() && (at == 0 || folder.takes_ignored()) {
+                    _ = wanted.entry(folder).or_insert((node, at == 0));
+                }
+            }
+        }
+        if wanted.len() < WORTH_MANY_THREADS || !rasp_write::has_workers() {
+            return;
+        }
+        let loaded = self.loaded;
+        let found: Vec<(Hashed, Arc<Content>)> = wanted
+            .into_par_iter()
+            .filter_map(|(folder, (node, is_own))| {
+                let content = cache::hash_folder(folder, node.spec.run.is_some(), true).ok()?;
+                let workspace = node.workspace.as_deref().filter(|_| is_own);
+                drop(folder.far(node, &content, loaded, workspace));
+                Some((folder.clone(), Arc::new(content)))
+            })
+            .collect();
+        self.hashes.extend(found);
+    }
+
+    fn complete(&mut self, out: &mut dyn std::io::Write, message: Message) -> Result<()> {
         let Some(node) = self.graph.nodes.get(message.index) else {
             return Ok(());
         };
@@ -1917,6 +1975,7 @@ pub(crate) fn execute(
         stopped: false,
         refused: None,
         running: 0,
+        patience: Duration::ZERO,
         files: Files::Changed,
         witness: Witness::default(),
         scenes: BTreeMap::new(),
@@ -1957,10 +2016,11 @@ pub(crate) fn execute(
             if scheduler.running == 0 {
                 return scheduler.settle(&mut out);
             }
-            let message = receiver
+            let first = receiver
                 .recv()
                 .context("a task worker stopped unexpectedly")?;
-            scheduler.complete(&mut out, message)?;
+            let finished = scheduler.finished_with(first, &receiver);
+            scheduler.complete_all(&mut out, finished)?;
         }
     })?;
     let has_failed = scheduler
@@ -2069,4 +2129,88 @@ pub(crate) fn list() -> Result<ExitCode> {
         plural(pipelines.len(), "pipeline")
     ));
     Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(test)]
+#[cfg(unix)]
+mod tests {
+    use std::sync::atomic::Ordering;
+
+    use super::*;
+
+    const COUNT: usize = 60;
+
+    fn packages_in_a_circle(top: &Path) {
+        let write = |path: &str, text: &str| {
+            let path = top.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        let named = (0..COUNT).map(|at| format!("\"@x/l{at}\": [\"libs/l{at}/src/index.ts\"]"));
+        let paths = named.collect::<Vec<_>>().join(", ");
+        write(
+            "tsconfig.base.json",
+            &format!("{{ \"compilerOptions\": {{ \"paths\": {{ {paths} }} }} }}\n"),
+        );
+        write(
+            "package.json",
+            "{ \"private\": true, \"workspaces\": [\"libs/*\"] }\n",
+        );
+        write("flags/.gitignore", "*\n");
+        write(
+            "wait.sh",
+            &format!(
+                "printf x >> flags/all\nuntil test $(wc -c < flags/all) -ge {COUNT}; do sleep 0.05; done\n"
+            ),
+        );
+        for at in 0..COUNT {
+            let lib = format!("libs/l{at}");
+            write(
+                &format!("{lib}/package.json"),
+                &format!("{{ \"name\": \"l{at}\" }}\n"),
+            );
+            write(
+                &format!("{lib}/tsconfig.json"),
+                "{ \"extends\": \"../../tsconfig.base.json\" }\n",
+            );
+            let next = (at + 1) % COUNT;
+            write(
+                &format!("{lib}/src/index.ts"),
+                &format!("import \"@x/l{next}\";\n"),
+            );
+        }
+    }
+
+    #[test]
+    fn tasks_that_end_together_look_at_their_folders_together() {
+        let folder = tempfile::tempdir().unwrap();
+        let top = dunce::canonicalize(folder.path()).unwrap();
+        packages_in_a_circle(&top);
+        let config =
+            "[tasks.test]\nrun = \"cd ../.. && sh wait.sh\"\ncache = true\nworkspaces = true\n";
+        let loaded = Loaded {
+            around: around::Around::new(&top),
+            far: far::Known::default(),
+            root: top,
+            config: toml::from_str(config).unwrap(),
+            config_text: config.to_owned(),
+            configs: Vec::new(),
+            is_strict: false,
+            secrets: OnceLock::new(),
+            env_root: None,
+            deploying: None,
+        };
+        let options = SelectionOptions {
+            affected: None,
+            parallel: Some(COUNT),
+            config: None,
+        };
+        let graph = build(&loaded, "test", &[], &options, None).unwrap();
+        assert_eq!(graph.nodes.len(), COUNT);
+        let options = RunOptions::default();
+        drop(execute("test", &graph, &loaded, &options, Detail::Failures).unwrap());
+        let looks = loaded.far.looks.load(Ordering::Relaxed);
+        assert!(looks >= 2 * COUNT, "{looks} folders");
+        assert!(looks < 30 * COUNT, "{looks} folders");
+    }
 }
