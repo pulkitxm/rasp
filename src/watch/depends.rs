@@ -123,7 +123,9 @@ fn governs(path: &Path) -> Option<Governs> {
         "pyproject.toml" | "ruff.toml" | ".ruff.toml" | "setup.cfg" => {
             return Some(Governs::Only(Language::Python));
         }
-        "package.json" | ".eslintignore" => return Some(Governs::Only(Language::Script)),
+        "package.json" | "turbo.json" | "turbo.jsonc" | ".eslintignore" => {
+            return Some(Governs::Only(Language::Script));
+        }
         "go.mod" | "go.sum" | "go.work" | "go.work.sum" => return other(Linter::Govet),
         "Cargo.toml"
         | "Cargo.lock"
@@ -913,6 +915,26 @@ mod tests {
             kotlin
                 .iter()
                 .all(|name| is_fixed_at_once(&project.root.join(name)))
+        );
+    }
+
+    #[test]
+    #[cfg(feature = "js")]
+    fn a_turbo_json_reaches_the_scripts_below_it() {
+        let project = project(&[
+            ("turbo.json", "{}"),
+            ("a.js", ""),
+            ("a.py", ""),
+            ("apps/till/turbo.jsonc", "{}"),
+            ("apps/till/b.ts", ""),
+        ]);
+        assert_eq!(
+            project.lint(&["turbo.json"], &[]),
+            ["a.js", "apps/till/b.ts"]
+        );
+        assert_eq!(
+            project.lint(&["apps/till/turbo.jsonc"], &[]),
+            ["apps/till/b.ts"]
         );
     }
 
