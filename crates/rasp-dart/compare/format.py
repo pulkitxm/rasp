@@ -64,7 +64,12 @@ def forget(root):
 
 def official(dart, folder):
     run = subprocess.run(
-        [dart, "format", "."], cwd=folder, capture_output=True, text=True, timeout=1800
+        [dart, "format", "."],
+        cwd=folder,
+        capture_output=True,
+        text=True,
+        timeout=1800,
+        check=False,
     )
     rejected = {str((folder / name).resolve()) for name in UNPARSED.findall(run.stderr)}
     crashed = run.returncode not in (0, 65)
@@ -117,7 +122,7 @@ def main():
     parser.add_argument("--jobs", type=int, default=os.cpu_count())
     options = parser.parse_args()
     version = subprocess.run(
-        [options.dart, "--version"], capture_output=True, text=True
+        [options.dart, "--version"], capture_output=True, text=True, check=False
     )
     if version.returncode:
         sys.exit("the comparison did not run: there is no Dart SDK")

@@ -179,6 +179,7 @@ class Publish(unittest.TestCase):
             capture_output=True,
             text=True,
             timeout=300,
+            check=False,
         )
 
     def test_every_crate_is_published_through_the_rate_limit(self):

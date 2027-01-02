@@ -1,8 +1,8 @@
 import collections
 import json
 import sys
-import xml.etree.ElementTree as ElementTree
 from pathlib import Path
+from xml.etree import ElementTree
 
 
 def all_tests(path):

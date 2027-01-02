@@ -1,5 +1,82 @@
 [files]
-exclude = ["tests/fixtures/**", "data/vulture-whitelists/**", "data/knip-*.json", "data/LICENSE-*", "crates/rasp-dart/tests/cases/**", "crates/rasp-dart/src/lint/sets.json", "crates/rasp-markdown/**", "crates/rasp-biome-rules/**", "crates/rasp-oxc-*/**", "crates/rasp-oxlint/**", "crates/rasp-infra/src/buf/wkt/**", "crates/rasp-ruby-parser/**", "crates/rasp-ruby/src/config/presets/rubocop-shopify.yml", "crates/rasp-ruby/tests/cops.txt", "crates/rasp-ruby/tests/keep_code*.txt", "crates/rasp-ruby/tests/minitest.txt", "crates/rasp-ruby/tests/rspec.txt", "crates/rasp-rustfmt/**", "crates/rasp-ruff/**", "crates/rasp-swift/tests/lint/**", "crates/rasp-java/tests/fixtures/**", "crates/rasp-java/tests/checkstyle/**", "crates/rasp-java/tests/pmd/**", "crates/rasp-java/tests/golden/**", "crates/rasp-java/tests/projects/**"]
+exclude = ["tests/fixtures/**", "data/vulture-whitelists/**", "data/knip-*.json", "data/LICENSE-*", "crates/rasp-grep/src/flags/complete/encodings.sh", "crates/rasp-dart/tests/cases/**", "crates/rasp-dart/src/lint/sets.json", "crates/rasp-markdown/**", "crates/rasp-biome-rules/**", "crates/rasp-oxc-*/**", "crates/rasp-oxlint/**", "crates/rasp-infra/src/buf/wkt/**", "crates/rasp-ruby-parser/**", "crates/rasp-ruby/src/config/presets/rubocop-shopify.yml", "crates/rasp-ruby/tests/cops.txt", "crates/rasp-ruby/tests/keep_code*.txt", "crates/rasp-ruby/tests/minitest.txt", "crates/rasp-ruby/tests/rspec.txt", "crates/rasp-rustfmt/**", "crates/rasp-ruff/**", "crates/rasp-swift/tests/lint/**", "crates/rasp-java/tests/fixtures/**", "crates/rasp-java/tests/checkstyle/**", "crates/rasp-java/tests/pmd/**", "crates/rasp-java/tests/golden/**", "crates/rasp-java/tests/projects/**"]
+
+# This repository has no comments in its code, so nothing asks for them.
+[rules]
+"checkstyle/MissingJavadocMethod" = "off"
+"checkstyle/MissingJavadocType" = "off"
+"rubocop/Style/Documentation" = "off"
+"rubocop/Style/FrozenStringLiteralComment" = "off"
+
+# These scripts run inside the RuboCop of a project: each is one file, must
+# load with old versions of Ruby and RuboCop, and answers on stderr even when
+# warnings are off.
+[[overrides]]
+files = ["src/tools/rubocop_*.rb"]
+
+[overrides.rules]
+"rubocop/Metrics/AbcSize" = "off"
+"rubocop/Metrics/BlockLength" = "off"
+"rubocop/Metrics/ClassLength" = "off"
+"rubocop/Metrics/CyclomaticComplexity" = "off"
+"rubocop/Metrics/MethodLength" = "off"
+"rubocop/Metrics/ModuleLength" = "off"
+"rubocop/Metrics/PerceivedComplexity" = "off"
+"rubocop/Style/ClassEqualityComparison" = "off"
+"rubocop/Style/SlicingWithRange" = "off"
+"rubocop/Style/StderrPuts" = "off"
+
+# This is a copy of globset with one change, and it stays close to the original.
+[[overrides]]
+files = ["crates/globset/**"]
+
+[overrides.rules]
+"clippy/assign_op_pattern" = "off"
+"clippy/bool_comparison" = "off"
+"clippy/collapsible_if" = "off"
+"clippy/excessive_nesting" = "off"
+"clippy/explicit_auto_deref" = "off"
+"clippy/get_first" = "off"
+"clippy/needless_borrow" = "off"
+"clippy/needless_borrowed_reference" = "off"
+"clippy/new_without_default" = "off"
+"clippy/option_as_ref_deref" = "off"
+"clippy/question_mark" = "off"
+"clippy/single_char_add_str" = "off"
+"clippy/unit_arg" = "off"
+"clippy/unnecessary_map_or" = "off"
+
+# Homebrew writes its formulas with double quotes.
+[[overrides]]
+files = ["packaging/homebrew/*.rb"]
+rules = { "rubocop/Style/StringLiterals" = "off" }
+
+# The image has no version tags, and every release takes the newest one.
+[[overrides]]
+files = ["packaging/docker/Dockerfile"]
+rules = { "hadolint/DL3006" = "off" }
+
+# The single quotes hold Python code, and the shell must not touch it.
+[[overrides]]
+files = ["scripts/verify-install.sh"]
+rules = { "shellcheck/SC2016" = "off" }
+
+# `java Classes.java` runs this file on its own, outside any package.
+[[overrides]]
+files = ["crates/rasp-java/data/Classes.java"]
+rules = { "checkstyle/PackageDeclaration" = "off" }
+
+# Each of these scripts is one loop over the tokens of a file, started with
+# `php <file>`, so it also sets its own memory limit.
+[[overrides]]
+files = ["eval/battle/lexers.php", "eval/fix_safety/tokens.php"]
+
+[overrides.rules]
+"mago/cyclomatic-complexity" = "off"
+"mago/halstead" = "off"
+"mago/literal-named-argument" = "off"
+"mago/no-else-clause" = "off"
+"mago/no-ini-set" = "off"
 
 [[schema.mappings]]
 files = ["data/doctor/packs/**/*.json"]

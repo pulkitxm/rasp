@@ -29,9 +29,11 @@ def line(result):
     counted = tally(result)
     files = result["files"]
     parts = [
-        f"{result['set']}/{result['kind']}: {len(files)} files, "
-        f"{sum(entry['valid'] for entry in files)} judged, "
-        f"{sum(entry['differs'] for entry in files)} differ"
+        (
+            f"{result['set']}/{result['kind']}: {len(files)} files, "
+            f"{sum(entry['valid'] for entry in files)} judged, "
+            f"{sum(entry['differs'] for entry in files)} differ"
+        )
     ]
     for tool, row in counted.items():
         about = result["tools"][tool]

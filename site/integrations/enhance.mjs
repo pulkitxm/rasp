@@ -252,7 +252,7 @@ export function enhance(html) {
       const commands = text
         .split("\n")
         .map((line, index, all) =>
-          /\\$/.test(all[index - 1] ?? "") ? line : `$ ${line}`,
+          (all[index - 1] ?? "").endsWith("\\") ? line : `$ ${line}`,
         );
       text = `${commands.join("\n")}\n${textOf(next)}`;
       lang = "console";

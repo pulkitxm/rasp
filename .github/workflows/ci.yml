@@ -491,6 +491,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: clippy
       - uses: ./.github/actions/app-token
         id: app
         with:
@@ -508,6 +510,22 @@ jobs:
           GITHUB_TOKEN: ${{ steps.app.outputs.token }}
           RASP_NO_DAEMON: "1"
       - run: target/debug/rasp fmt --check
+        env:
+          GITHUB_TOKEN: ${{ steps.app.outputs.token }}
+          RASP_NO_DAEMON: "1"
+      - run: |
+          for manifest in Cargo.toml crates/globset/Cargo.toml editors/zed/Cargo.toml; do
+            cargo fetch --manifest-path "$manifest"
+          done
+      - name: Install the Dart SDK
+        env:
+          DART_VERSION: 3.14.4
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 4 --retry-all-errors --retry-delay 5 -o dart.zip "https://storage.googleapis.com/dart-archive/channels/stable/release/$DART_VERSION/sdk/dartsdk-linux-x64-release.zip"
+          unzip -q dart.zip
+          echo "RASP_DART=$RUNNER_TEMP/dart-sdk/bin/dart" >> "$GITHUB_ENV"
+      - run: target/debug/rasp lint --deny-warnings
         env:
           GITHUB_TOKEN: ${{ steps.app.outputs.token }}
           RASP_NO_DAEMON: "1"

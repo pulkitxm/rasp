@@ -379,6 +379,7 @@ def generate(root, *arguments):
         capture_output=True,
         encoding="utf-8",
         timeout=600,
+        check=False,
     )
 
 

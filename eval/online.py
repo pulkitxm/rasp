@@ -179,7 +179,9 @@ def rust(path):
     own = set()
     for name in tracked(path, *named("rust-toolchain.toml"), *named("rust-toolchain")):
         folder = path / Path(name).parent
-        if re.search(r"^\s*path\s*=", (path / name).read_text(errors="replace"), re.M):
+        if re.search(
+            r"^\s*path\s*=", (path / name).read_text(errors="replace"), re.MULTILINE
+        ):
             own.add(folder)
             continue
         yield attempt(["rustup", "toolchain", "install"], folder)[1]

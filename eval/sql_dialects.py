@@ -23,7 +23,7 @@ application*.yaml application*.properties pom.xml build.gradle build.gradle.kts
 package.json go.mod Cargo.toml Gemfile alembic.ini manage.py settings.py
 /**/settings/*.py /**/config/database*.yml* supabase/config.toml *.control
 Makefile GNUmakefile
-""".split()
+""".split()  # noqa: SIM905
 LARGE = re.compile(r"skipped (.+?): \d+ bytes is over the")
 LEFT = re.compile(r"^failed (.+?)  (?:the file )?(.*)$", re.MULTILINE)
 UNREAD = re.compile(r"sqruff could not lint (.+?): (it .*)$", re.MULTILINE)
