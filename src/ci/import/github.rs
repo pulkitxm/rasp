@@ -320,6 +320,13 @@ fn names_in(uses: &str, step: &Yaml) -> String {
     format!("{uses} {}", wrapped.unwrap_or_default())
 }
 
+fn nearest(systems: &[System]) -> System {
+    [System::Linux, System::Macos, System::Windows]
+        .into_iter()
+        .find(|wanted| systems.contains(wanted))
+        .unwrap_or(System::Linux)
+}
+
 fn is_for_tags(condition: &str) -> bool {
     let bare = condition.trim().trim_start_matches("${{").trim_start();
     let after = bare
@@ -422,6 +429,7 @@ impl Reader<'_> {
                 .leave_out(&shown, "", "its matrix has no combination to run");
             return Ok(());
         }
+        let home = self.home(job, &legs);
         let mut built: Vec<(Values, System, Job)> = Vec::new();
         let mut undecided = None;
         let mut refused = None;
@@ -443,7 +451,11 @@ impl Reader<'_> {
                 }
             }
             let system = system(job.get("runs-on"), &scope);
+            let named = self.found.left_out.len();
             let mut leg_job = self.leg(&shown, job, &mut scope, system)?;
+            if system != home {
+                self.found.left_out.truncate(named);
+            }
             let skipped = std::mem::take(&mut self.skipped);
             if let Some(never) = &mut never {
                 never.retain(|step| skipped.contains(step));
@@ -466,12 +478,23 @@ impl Reader<'_> {
         Ok(())
     }
 
+    fn home(&self, job: &Yaml, legs: &[Values]) -> System {
+        let mut systems = Vec::new();
+        for leg in legs {
+            let mut scope = self.scope();
+            scope.matrix.clone_from(leg);
+            let condition = job.get("if").and_then(yaml::scalar);
+            if condition.is_none_or(|text| expr::condition(&text, &scope) == Some(true)) {
+                systems.push(system(job.get("runs-on"), &scope));
+            }
+        }
+        nearest(&systems)
+    }
+
     fn keep(&mut self, shown: &str, id: &str, job: &Yaml, built: Vec<(Values, System, Job)>) {
         let total = built.len();
-        let home = [System::Linux, System::Macos, System::Windows]
-            .into_iter()
-            .find(|wanted| built.iter().any(|(_, system, _)| system == wanted))
-            .unwrap_or(System::Linux);
+        let systems: Vec<System> = built.iter().map(|(_, system, _)| *system).collect();
+        let home = nearest(&systems);
         let elsewhere: BTreeSet<&str> = built
             .iter()
             .filter(|(_, system, _)| *system != home)
