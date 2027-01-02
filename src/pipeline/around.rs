@@ -417,6 +417,14 @@ fn text_that_names_files(path: &Path) -> Option<String> {
     Some(text)
 }
 
+fn may_name_a_file(name: &str) -> bool {
+    let ending = Path::new(name).extension().unwrap_or_default();
+    let has_ending = ENDINGS_OF_SETTINGS.iter().any(|known| ending == *known);
+    let is_elsewhere = ["*", "#", "://", "node_modules"];
+    !is_elsewhere.iter().any(|part| name.contains(part))
+        && (name.contains('/') || !ending.is_empty() && has_ending)
+}
+
 fn config_at(folder: &Path, name: &str) -> Option<PathBuf> {
     let file = [
         "",
@@ -448,7 +456,7 @@ pub(super) fn named_by_settings(mut left: Vec<PathBuf>) -> Vec<PathBuf> {
         let names: BTreeSet<&str> = text
             .split(['"', '\'', '`', '\n'])
             .chain(text.split(is_end))
-            .filter(|name| name.contains(['/', '.']) && !name.contains('*'))
+            .filter(|name| may_name_a_file(name))
             .collect();
         for path in names.into_iter().filter_map(|name| config_at(folder, name)) {
             if found.insert(path.clone()) {
