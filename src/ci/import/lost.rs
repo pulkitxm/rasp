@@ -8,6 +8,8 @@ use super::shell::{Command, commands, program};
 
 const BUILD: &[&str] = &[
     "assemble",
+    "autogen",
+    "autoreconf",
     "bake",
     "bootstrap",
     "build",
