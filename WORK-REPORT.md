@@ -1,6 +1,6 @@
 Missing for 0.1.11: nothing in the correctness of 3e8d441c, its speed is not at the target (circle of 100 after one change 1.46 s, 20+80 0.78 s, run 53307783356). A step that changes no key is being measured.
 
-# State of 14:45 UTC, for 3e8d441c (READ-FIRST-7.md)
+# State of 14:27 UTC, for 3e8d441c (READ-FIRST-7.md)
 
 ## 1. Correctness in one run: 3e8d441c passes, and each clearing is needed
 
