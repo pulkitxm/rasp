@@ -51,7 +51,7 @@ In work. Everything below was found with earlier states, against the released 0.
 That is 20 to 25 ms more for each task of a first run, beside tasks that take seconds themselves. I would let it go out with a sentence in the notes, but not the 62 ms per task and the cubic growth without the patch.
 42. The long line of point 33: with 604da5e5 4.0 s and 100 MB (0.1.10: 0.1 s and 26 MB). No longer endless; a page of this kind is rare.
 
-clippy at c4f9b8d8 and 604da5e5 is red, all three in src/fmt/biome/kept.rs: line 189 `line_after` (similar_names), line 177 unsequenced read of `at` in the condition of the loop (mixed_read_write_in_expression), line 241 `wanted: Vec<Comment>` is not consumed (needless_pass_by_value).
+clippy at 604da5e5 is red in four places (my patches add none). The second clippy job of CI stops at crates/rasp-oxc-linter/src/loader/partial_loader/mod.rs:219, `to_ascii_lowercase` is a disallowed method there (use cow_to_ascii_lowercase). Three are in src/fmt/biome/kept.rs: line 189 `line_after` (similar_names), line 177 unsequenced read of `at` in the condition of the loop (mixed_read_write_in_expression), line 241 `wanted: Vec<Comment>` is not consumed (needless_pass_by_value).
 
 ## The three questions, final numbers at 93b3b12e
 
