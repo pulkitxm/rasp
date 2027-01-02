@@ -281,7 +281,7 @@ export function formatter(language: Language): Formatter {
   const dateTime: Formatter["dateTime"] = (value, format, more) =>
     attempt(
       language,
-      () => dates(styled("dateTime", format, more), language).format(value),
+      () => dates(styled<Intl.DateTimeFormatOptions>("dateTime", format, more), language).format(value),
       () => String(value),
     );
   const list = (values: Iterable<ReactNode>, format?: ListFormat, more?: Intl.ListFormatOptions) => {
@@ -290,7 +290,7 @@ export function formatter(language: Language): Formatter {
     return attempt(
       language,
       () => {
-        const parts = once(Intl.ListFormat, locale, styled("list", format, more)).formatToParts(names);
+        const parts = once(Intl.ListFormat, locale, styled<Intl.ListFormatOptions>("list", format, more)).formatToParts(names);
         const joined: unknown[] = [];
         for (const { type, value } of parts) add(joined, type === "element" && typeof items[+value] === "object" ? items[+value] : value);
         return joined.length === 1 && typeof joined[0] === "string" ? joined[0] : joined.length ? keyed(joined) : "";
@@ -302,14 +302,14 @@ export function formatter(language: Language): Formatter {
     number: (value, format, more) =>
       attempt(
         language,
-        () => once(Intl.NumberFormat, locale, styled("number", format, more)).format(value),
+        () => once(Intl.NumberFormat, locale, styled<NumberStyle>("number", format, more)).format(value),
         () => String(value),
       ),
     dateTime,
     dateTimeRange: (from, to, format, more) =>
       attempt(
         language,
-        () => dates(styled("dateTime", format, more), language).formatRange(from, to),
+        () => dates(styled<Intl.DateTimeFormatOptions>("dateTime", format, more), language).formatRange(from, to),
         () => `${dateTime(from)}\u2009\u2013\u2009${dateTime(to)}`,
       ),
     relativeTime: (value, given) =>

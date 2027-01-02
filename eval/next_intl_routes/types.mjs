@@ -41,6 +41,18 @@ export function Page() {
   return <Link href={{ pathname: "/x", search: "?a=1" }} locale="de" className="a" />;
 }
 `;
+const loose = `import { useFormatter, useTranslations } from "../loose/client";
+
+export function Page({ style }: { style: string }) {
+  const format = useFormatter();
+  const t = useTranslations("any.place");
+  format.number(1, "any");
+  format.dateTime(new Date(), style);
+  format.dateTimeRange(new Date(), new Date(), "any", { timeZone: "UTC" });
+  format.list(["a"], style);
+  return <p>{t("any.key", { a: 1 })}</p>;
+}
+`;
 const strict = `import { useParams } from "next/navigation";
 import { getPathname, Link, type Route, usePathname, useRouter } from "../routes/client";
 
@@ -80,7 +92,9 @@ const domains = [
 ];
 writeProject(join(work, "plain"), base);
 writeProject(join(work, "routes"), { ...base, pathnames, domains });
+writeProject(join(work, "loose"), base, "loose");
 writeProject(join(work, "use"), base);
+writeFileSync(join(work, "use", "loose.tsx"), loose);
 writeFileSync(join(work, "use", "free.tsx"), free);
 writeFileSync(join(work, "use", "strict.tsx"), strict);
 const flags = [

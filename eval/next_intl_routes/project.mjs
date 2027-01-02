@@ -15,13 +15,13 @@ const small = {
     'export type Scope = "";\nexport const clientTexts: { readonly [scope in Scope]: readonly string[] } = { "": ["home.title"] };\n',
 };
 
-export function writeProject(folder, routing) {
+export function writeProject(folder, routing, keys = "strict") {
   mkdirSync(join(folder, "messages"), { recursive: true });
   for (const name of readdirSync(templates)) {
     if (/^(keys-|root-locale|entry)/.test(name)) continue;
     cpSync(join(templates, name), join(folder, name));
   }
-  cpSync(join(templates, "keys-strict.ts"), join(folder, "keys.ts"));
+  cpSync(join(templates, `keys-${keys}.ts`), join(folder, "keys.ts"));
   for (const [name, text] of Object.entries(small))
     writeFileSync(join(folder, name), text);
   writeFileSync(join(folder, "settings.ts"), settingsText(routing));
