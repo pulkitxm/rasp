@@ -48,10 +48,10 @@ const guide: CommandGuide = {
         },
         "rasp would download the same tools later, when it first needs them. Now they are there before you go offline. At the end rasp prints how many errors and warnings it finds, and how many of them `rasp --fix` can fix. They do not change the exit code.",
         { h3: "Coding agents" },
-        "`--agents` makes an agent run rasp after it edits a file and before it stops. It also gives the agent [the tools of rasp](/docs/commands/mcp/) and, for every agent but Windsurf, four [skills](/docs/agents/#skills) that explain rasp. A short section in `CLAUDE.md` or `AGENTS.md` says to run [`rasp ci`](/docs/commands/ci/) before every commit, push and release. rasp keeps everything else in those files. The [coding agents guide](/docs/agents/) lists every file.",
+        "`--agents` makes an agent run rasp after it edits a file and before it stops. It also gives the agent [the tools of rasp](/docs/commands/mcp/) and, for every agent but Windsurf, four [skills](/docs/agents/#skills) that explain rasp. A short section in `CLAUDE.md` or `AGENTS.md` says to run [`rasp ci`](/docs/commands/ci/) before every commit, push and release, and to deploy only with `rasp deploy` and only when asked. rasp keeps everything else in those files. The [coding agents guide](/docs/agents/) lists every file.",
         "Without a list, rasp sets up Claude Code and every other agent that already has a file in the project: `.codex`, `.cursor`, `.gemini`, `.windsurf`, `.clinerules`, `.zed`, `.qwen`, `.opencode`, `opencode.json`, `opencode.jsonc` or `.github/copilot-instructions.md`. Name the agents to choose yourself, or write `all`.",
         { h3: "A workflow for GitHub Actions" },
-        "The workflow runs on pull requests and on pushes to the main branch. It uses the [rasp action](/docs/ci/#the-rasp-action) in the same version as the rasp that wrote it, and runs the pipeline `ci`. rasp also adds `.rasp/cache/` to `.gitignore`.",
+        "The workflow runs on pull requests and on pushes to the default branch. It uses the [rasp action](/docs/ci/#the-rasp-action) in the same version as the rasp that wrote it, and runs the pipeline `ci`. rasp also adds `.rasp/cache/` to `.gitignore`.",
       ],
     },
     {
@@ -183,7 +183,7 @@ const guide: CommandGuide = {
             "\n    with:\n      pipeline: release\n      version: v" +
             version,
         },
-        "The exit code is `0` on success and `2` on an error: a config file that is not valid JSON or TOML, another workflow of that name without `--force`, a tool that could not be installed (the others still are), or `--pipeline`, `--reusable` or `--force` without `--ci`. It is `1` when `--agents` could not change an instruction file, or when `--local-ci` finds no CI it can import or finds git hooks it would have to overwrite.",
+        "The exit code is `0` on success and `2` on an error: a config file that is not valid JSON or TOML, another workflow of that name without `--force`, a tool that could not be installed (the others still are), or `--pipeline`, `--reusable` or `--force` without `--ci`. It is `1` when `--agents` could not change an instruction file, or when `--local-ci` finds CI files of which it can import nothing, or finds git hooks it would have to overwrite.",
       ],
     },
     {
@@ -209,7 +209,7 @@ const guide: CommandGuide = {
             },
             {
               command: "rasp init --ci github",
-              text: "Add a workflow that runs the `ci` pipeline on pull requests and pushes to main.",
+              text: "Add a workflow that runs the `ci` pipeline on pull requests and pushes to the default branch.",
             },
             {
               command:

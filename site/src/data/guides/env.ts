@@ -175,6 +175,7 @@ const guide: CommandGuide = {
         },
         "In a [pipeline](/docs/pipelines/), the built-in `env` task runs `rasp env check`:",
         { code: '[pipelines.ci]\ntasks = ["check", "env", "schema"]' },
+        "Only files that exist are checked. Hosted CI has no `.env` as a rule, so there the task finds nothing wrong even when a variable is missing. Run `rasp env check --process` in that place.",
         "As a [git hook](/docs/hooks/), run it before each commit:",
         {
           code: '[[hooks.pre-commit.commands]]\nname = "env"\nrun = "rasp env check"',

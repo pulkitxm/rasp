@@ -19,7 +19,7 @@ rasp i18n check
 
 It covers the whole repository. `--locale de` picks one language, `-q` prints only the totals: use it first on a large app.
 
-`no locale files found`: name the layout in `rasp.toml`:
+`no locale files found`, which exits 0: name the layout in `rasp.toml`:
 
 ```toml
 [i18n]

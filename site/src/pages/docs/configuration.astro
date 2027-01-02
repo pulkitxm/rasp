@@ -111,8 +111,9 @@ autofix = true`}</code></pre>
       applies.
     </li>
     <li>
-      The directory of the nearest config is the project root. Paths in the
-      output and all globs in the config are relative to it.
+      The directory of the nearest config is the project root, and paths in the
+      output are relative to it. Most globs start at the directory of the config
+      that holds them.
     </li>
     <li>
       <code>--config path/to/rasp.toml</code> skips the search, reads only that
@@ -151,6 +152,13 @@ todo-comments = "error"`}</code></pre>
     completely. A config in a folder whose files the configs above exclude, as
     with <code>packages/api/**</code>, is read only when you run rasp inside
     that folder.
+  </p>
+  <p>
+    Two tables are different. A <code>[lint.javascript]</code> stands alone:
+    with <code>extends = ["../../rasp.toml"]</code> it takes over the rules of
+    that file. And <code>[deadcode]</code> is read once for each project, so put
+    the settings of a package under{" "}
+    <code>[deadcode.workspaces."packages/api"]</code> in the root file.
   </p>
   <p>
     Most arrays are replaced by the nearer config. These are combined instead,
@@ -1294,7 +1302,8 @@ TOKEN = "fixture-not-a-real-key"`}</code></pre>
   <p>
     Any comment syntax works, because rasp looks for the words, not the comment
     marker. Suppressions apply to native rules and custom rules in{" "}
-    <code>rasp check</code>. A silenced finding is not fixed either by{" "}
+    <code>rasp check</code>, but not to <code>max-file-size</code> and{" "}
+    <code>lockfile-conflict</code>, which are about the file as a whole. A silenced finding is not fixed either by{" "}
     <code>rasp check --fix</code> or <code>rasp spell --fix</code>.
   </p>
 
@@ -1302,9 +1311,10 @@ TOKEN = "fixture-not-a-real-key"`}</code></pre>
   <p>
     <code>rasp schema</code> prints the JSON Schema for <code>rasp.toml</code>.
     It is generated from the same types rasp reads the file with, so a key or
-    value the schema rejects is one rasp rejects too. The one open table is{" "}
-    <code>[lint.python]</code>, which rasp hands to ruff for ruff to check. Keys
-    a child config can inherit from a parent, such as a pipeline's{" "}
+    value the schema rejects is one rasp rejects too. Two tables are open:{" "}
+    <code>[lint.python]</code>, which rasp hands to ruff for ruff to check, and{" "}
+    <code>[lint.javascript.settings]</code>, which goes to the plugins. Keys a
+    child config can inherit from a parent, such as a pipeline's{" "}
     <code>tasks</code>, are optional in the schema, and rasp still requires them
     once the configs are merged.
   </p>

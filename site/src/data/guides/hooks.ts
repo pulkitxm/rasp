@@ -19,7 +19,7 @@ const guide: CommandGuide = {
         { h3: "Details" },
         {
           list: [
-            "The script looks for rasp in `$RASP_BIN`, then at the path of the binary that installed it, then on `PATH`. If it finds none, it prints `rasp: not found on PATH, skipping the <hook> hook` and lets git continue.",
+            "When `$RASP_BIN` is set, the script runs that file and looks no further. Otherwise it looks for rasp at the path of the binary that installed it, then on `PATH`. If it finds none, it prints `rasp: not found on PATH, skipping the <hook> hook` and lets git continue.",
             "Every script that rasp writes contains the line `: rasp-managed-hook`. rasp only overwrites or removes scripts with that line.",
             "Commands run with `sh -c`, on Windows with the `sh.exe` that comes with Git. The `node_modules/.bin` folders of the project are in front of their `PATH`, and the directory of rasp is at its end.",
             "A hook without a table in `rasp.toml` does nothing and exits `0`.",

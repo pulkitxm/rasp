@@ -36,7 +36,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--record",
-              text: "After a pass of the whole pipeline on a clean commit, write a commit status on GitHub that hosted CI can trust. It needs a token in `RASP_GITHUB_TOKEN`, `GITHUB_TOKEN` or `GH_TOKEN`. `record = true` under `[ci]` does the same on every run. Not together with `--job` or `--affected`. Read [Let hosted CI skip what passed here](/docs/local-ci/#record) first.",
+              text: "After a pass of the whole pipeline on a clean commit, write a commit status on GitHub that hosted CI can trust. It needs a token in `RASP_GITHUB_TOKEN`, `GITHUB_TOKEN` or `GH_TOKEN`. `record = true` under `[ci]` does the same on every run outside of GitHub Actions. Not together with `--job` or `--affected`. Read [Let hosted CI skip what passed here](/docs/local-ci/#record) first.",
             },
             {
               flag: "--verbose",

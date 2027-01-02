@@ -162,7 +162,7 @@ const sections: Section[] = [
       "A package can have its own `rasp.toml`. For each file, rasp merges every `rasp.toml` from the folder of the file up to the top of the repository, and the nearest one wins.",
       {
         list: [
-          "Tables merge key by key, so a package can change one rule level and keep everything else.",
+          "Tables merge key by key, so a package can change one rule level and keep everything else. Only a `[lint.javascript]` stands alone, unless it names the other file under `extends`.",
           "These arrays are combined instead of replaced: `overrides`, `custom`, `files.exclude`, `fmt.exclude`, `fmt.overrides`, the lists of `[spell]`, `schema.mappings`, `schema.rules` and `i18n.exclude`.",
           "Globs in `files.exclude`, `fmt.exclude`, `spell.exclude`, `[[overrides]]`, `[[custom]]` and `[[fmt.overrides]]` match from the directory of the file that declares them, so `packages/utils/**` in the root file keeps matching when you run rasp inside `packages/utils`.",
           "`root = true` at the top of a file stops the search there, so nothing above it applies.",

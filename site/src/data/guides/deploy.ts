@@ -63,11 +63,11 @@ const guide: CommandGuide = {
             },
             {
               flag: "--if-new",
-              text: "Deploy only when the checked out commit is not out yet. On another branch, or when there is nothing new, it says so and exits `0`.",
+              text: "Deploy only when the checked out commit is not out yet. On another branch, when there is nothing new, or for a coding agent without `agents = true`, it says so and exits `0`. With changes that are not committed it exits `2`.",
             },
             {
               flag: "--follow",
-              text: "Stay, fetch the branch again and again, and deploy each new commit from a clean checkout of it. This is the answer to a merge on GitHub, which starts no hook on your machine.",
+              text: "Stay, fetch the branch again and again, and deploy each new commit from a clean checkout of it. This is the answer to a merge on GitHub, which starts no hook on your machine. It needs a git remote and one named branch.",
             },
             {
               flag: "--every <SECONDS>",
@@ -100,7 +100,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`1`",
-                "Something that runs before, the command or the check failed. The message says what is out now and how to go back.",
+                "Something that runs before, the command or the check failed. The message says what is still out, or how to go back when rasp knows an earlier release.",
               ],
               [
                 "`2`",
