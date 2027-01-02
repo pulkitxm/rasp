@@ -376,3 +376,15 @@ fn a_config_of_ruff_counts_in_each_spelling_of_the_flag() {
         assert_eq!(code, Some(2), "{args:?}\n{said}");
     }
 }
+
+#[test]
+fn a_named_rasp_file_without_a_dialect_leaves_sql_files_readable() {
+    let sql = ("a.sql", "select  1\n");
+    let repo = Repo::new(&[(OTHER, "[lint]\nstrict = true\n"), sql]);
+    let (code, found, said) = repo.linted("", &["--config", OTHER]);
+    assert_eq!(code, Some(1), "{said}");
+    assert_eq!(rules(&found), ["sqruff/LT01"], "{said}");
+    let (code, out, err) = repo.run("", &["fmt", "--config", OTHER]);
+    assert_eq!(code, Some(0), "{out}{err}");
+    assert_eq!(repo.read("a.sql"), "select 1\n");
+}

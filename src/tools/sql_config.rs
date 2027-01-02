@@ -8,7 +8,11 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SqlConfig {
-    #[serde(default, deserialize_with = "sql_dialect")]
+    #[serde(
+        default,
+        deserialize_with = "sql_dialect",
+        skip_serializing_if = "Option::is_none"
+    )]
     #[schemars(extend("enum" = dialects_or_none()))]
     pub(crate) dialect: Option<String>,
 }
