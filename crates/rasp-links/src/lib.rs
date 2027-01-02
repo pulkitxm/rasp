@@ -130,6 +130,7 @@ impl<'a> Lines<'a> {
     fn place(&self, at: usize) -> (usize, usize) {
         let line = self.starts.partition_point(|start| *start <= at);
         let start = self.starts.get(line.saturating_sub(1)).copied();
+        let at = self.text.floor_char_boundary(at);
         let before = self.text.get(start.unwrap_or_default()..at);
         (line, before.map_or(0, |before| before.chars().count()) + 1)
     }

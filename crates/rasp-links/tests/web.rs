@@ -919,3 +919,18 @@ fn a_page_whose_type_has_capital_letters_is_read() {
     let links = [server.at("/#a"), server.at("/#gone")];
     assert_eq!(outcomes("", &links), ["fine", "Cannot find fragment"]);
 }
+
+#[test]
+fn a_link_that_starts_with_a_letter_outside_ascii_has_its_own_place() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("a.md");
+    std::fs::write(
+        &file,
+        "Text <a href=\u{e9}a.md>x</a> and <a href=\u{e9}b.md>x</a>\n",
+    )
+    .unwrap();
+    let pages = check(folder.path(), &[file], &Settings::default(), None).unwrap();
+    let links = pages.iter().flat_map(|page| &page.links);
+    let places: Vec<_> = links.map(|link| (link.line, link.column)).collect();
+    assert_eq!(places, [(1, 14), (1, 38)]);
+}
