@@ -577,6 +577,140 @@ echo '{"channel-map": [
     }
 }
 
+fn jobs(file: &str) -> Vec<(String, serde_yaml_ng::Value)> {
+    workflow(file)["jobs"]
+        .as_mapping()
+        .unwrap()
+        .iter()
+        .map(|(name, job)| (name.as_str().unwrap().to_owned(), job.clone()))
+        .collect()
+}
+
+fn called(job: &serde_yaml_ng::Value) -> Option<&str> {
+    job["uses"].as_str()?.strip_prefix("./.github/workflows/")
+}
+
+fn waits_for_launchpad(file: &str) -> bool {
+    jobs(file).iter().any(|(_, job)| {
+        called(job).is_some_and(waits_for_launchpad)
+            || job["steps"].as_sequence().is_some_and(|steps| {
+                steps.iter().any(|step| {
+                    step["run"]
+                        .as_str()
+                        .is_some_and(|run| run.contains("check-ppa.py"))
+                })
+            })
+    })
+}
+
+#[test]
+fn a_release_ends_without_waiting_for_launchpad() {
+    assert!(!waits_for_launchpad("release.yml"));
+    assert!(waits_for_launchpad("ppa-check.yml"));
+}
+
+#[test]
+fn an_upload_to_launchpad_starts_the_check_of_its_builds() {
+    const LAUNCHPAD_GH: &str = "#!/bin/sh\nif [ -e \"$STATE/refuse\" ]; then exit 1; fi\necho \"$*\" >> \"$STATE/calls\"\n";
+    let (_, job) = jobs("ppa.yml")
+        .into_iter()
+        .find(|(_, job)| job["needs"] == "ppa")
+        .unwrap();
+    assert!(job.get("if").is_none(), "{job:?}");
+    assert!(job.get("continue-on-error").is_none(), "{job:?}");
+    let start = step("ppa.yml", "check", "Start the Launchpad check");
+    for refused in [false, true] {
+        let release = Release::new();
+        program(&release.path("bin/gh"), LAUNCHPAD_GH);
+        if refused {
+            write(&release.path("refuse"), "");
+        }
+        let output = release.run(&format!(
+            "export GITHUB_RUN_ID=77 GITHUB_SERVER_URL=https://github.com\n{start}"
+        ));
+        assert_eq!(output.status.success(), !refused, "{output:?}");
+        assert_eq!(read(&release.path("summary")).is_empty(), refused);
+        if !refused {
+            assert_eq!(
+                read(&release.path("calls")),
+                "workflow run ppa-check.yml --repo owner/rasp --ref main -f run=77\n"
+            );
+        }
+    }
+    let inputs = &workflow("ppa-check.yml")["on"]["workflow_dispatch"]["inputs"];
+    let names: Vec<_> = inputs.as_mapping().unwrap().keys().collect();
+    assert_eq!(names, ["run"]);
+}
+
+#[test]
+fn the_check_of_launchpad_fails_when_a_package_is_not_built() {
+    let check = step(
+        "ppa-check.yml",
+        "builds",
+        "Wait for the builds on Launchpad",
+    );
+    for (download, check_ppa, passes) in [(0, 0, true), (1, 0, false), (0, 1, false)] {
+        let release = Release::new();
+        program(
+            &release.path("bin/gh"),
+            &format!("#!/bin/sh\necho \"$*\" >> \"$STATE/calls\"\nexit {download}\n"),
+        );
+        write(
+            &release.path("scripts/check-ppa.py"),
+            &format!("import sys\nsys.exit({check_ppa} if sys.argv[1:] == ['ppa'] else 2)\n"),
+        );
+        let output = release.run(&format!("export RUN=77\n{check}"));
+        assert_eq!(output.status.success(), passes, "{output:?}");
+        assert_eq!(
+            read(&release.path("calls")),
+            "run download 77 --repo owner/rasp --name ppa --dir ppa\n"
+        );
+    }
+}
+
+fn granted(permissions: &serde_yaml_ng::Value, scope: &str) -> u8 {
+    match permissions.as_str().or_else(|| permissions[scope].as_str()) {
+        Some("write" | "write-all") => 2,
+        Some("read" | "read-all") => 1,
+        _ => 0,
+    }
+}
+
+#[test]
+fn a_called_workflow_asks_for_no_more_than_its_caller_grants() {
+    let folder = root().join(".github/workflows");
+    let mut calls = 0;
+    for entry in std::fs::read_dir(folder).unwrap() {
+        let caller = entry.unwrap().file_name().into_string().unwrap();
+        let rights = workflow(&caller)["permissions"].clone();
+        for (name, job) in jobs(&caller) {
+            let Some(file) = called(&job) else {
+                continue;
+            };
+            calls += 1;
+            let given = job.get("permissions").unwrap_or(&rights);
+            let inner = workflow(file)["permissions"].clone();
+            for (asks, job) in jobs(file) {
+                let Some(wanted) = job
+                    .get("permissions")
+                    .unwrap_or(&inner)
+                    .as_mapping()
+                    .cloned()
+                else {
+                    continue;
+                };
+                for scope in wanted.keys().map(|scope| scope.as_str().unwrap()) {
+                    assert!(
+                        granted(&wanted.clone().into(), scope) <= granted(given, scope),
+                        "{caller} {name} does not grant {scope} to {asks} of {file}"
+                    );
+                }
+            }
+        }
+    }
+    assert!(calls > 5, "{calls}");
+}
+
 #[test]
 fn an_image_on_docker_hub_passes_its_check() {
     let release = Release::new();

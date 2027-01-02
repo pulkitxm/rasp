@@ -432,6 +432,9 @@ jobs:
   ppa:
     name: Launchpad PPA
     needs: release
+    permissions:
+      contents: read
+      actions: write
     uses: ./.github/workflows/ppa.yml
     with:
       tag: ${{ github.ref_name }}
