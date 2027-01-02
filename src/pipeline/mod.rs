@@ -4,6 +4,7 @@ pub(crate) mod config;
 pub(crate) mod exec;
 pub(crate) mod graph;
 pub(crate) mod init;
+mod installed;
 mod kept;
 mod machine;
 mod programs;
