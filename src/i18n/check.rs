@@ -704,14 +704,15 @@ fn union_of(texts: &[&str], is_plural: bool, syntax: Syntax) -> (Analysis, Vec<S
         merged.branchings.extend(a.branchings);
         merged.optional.extend(a.optional);
     }
-    if has_forms {
-        for (k, v) in &mut merged.placeholders {
-            if k.starts_with('%') || k.starts_with('{') {
-                *v = 1;
-            }
-        }
-    }
     (merged, errors)
+}
+
+fn absent(names: &BTreeMap<String, usize>, from: &BTreeMap<String, usize>) -> Vec<String> {
+    names
+        .keys()
+        .filter(|name| !from.contains_key(*name))
+        .map(|name| format!("`{name}`"))
+        .collect()
 }
 
 fn diff(
@@ -846,17 +847,16 @@ pub(crate) fn compare(source: &Message, target: &Message, reading: &Reading<'_>)
         let kept: Vec<&str> = kept.iter().map(String::as_str).collect();
         let (always, _) = union_of(&kept, matches!(source, Message::Plural(_)), reading.syntax);
         let needed = needed.insert((always.placeholders, always.tags));
-        let counts = [&mut src.placeholders, &mut src.tags, &mut tgt.placeholders]
-            .into_iter()
-            .chain([&mut tgt.tags, &mut needed.0, &mut needed.1]);
-        for count in counts.flat_map(BTreeMap::values_mut) {
+        let counts = [&mut src.tags, &mut tgt.tags, &mut needed.1];
+        for count in counts.into_iter().flat_map(BTreeMap::values_mut) {
             *count = 1;
         }
     }
-    let (mut missing, mut extra) = diff(&src.placeholders, &tgt.placeholders);
-    if let Some((placeholders, _)) = &needed {
-        missing = diff(placeholders, &tgt.placeholders).0;
-    }
+    let always = needed
+        .as_ref()
+        .map_or(&src.placeholders, |(names, _)| names);
+    let mut missing = absent(always, &tgt.placeholders);
+    let mut extra = absent(&tgt.placeholders, &src.placeholders);
     if let Some(category) = reading.category {
         without_count(&mut extra);
         if matches!(category, "zero" | "two")
