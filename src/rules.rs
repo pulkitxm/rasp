@@ -699,7 +699,11 @@ pub(crate) fn is_of_another_tool(id: &str) -> bool {
 
 pub(crate) fn explained_by_its_message(id: &str) -> Option<String> {
     let (family, rule) = id.split_once('/').unwrap_or((id, id));
-    if rule.is_empty() || !ENGINE_FAMILIES.contains(&family) {
+    let is_no_rule = ["oxlint/oxlint", "ruff/invalid-syntax"].contains(&id)
+        || id
+            .strip_prefix("oxlint/TS/")
+            .is_some_and(|code| code.parse::<u32>().is_ok());
+    if rule.is_empty() || !ENGINE_FAMILIES.contains(&family) && !is_no_rule {
         return None;
     }
     let (command, kind) = if family == "typos" {
