@@ -7,9 +7,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use anyhow::{Context as _, Result, bail};
 
 use super::super::Found;
-use super::packages::{Left, NOT_LOADED, Packages};
+use super::packages::{Left, NOT_LOADED, Packages, Problem};
 use super::vet_output::{self, Missing, Placed, place};
 use crate::diagnostic::Severity;
+use crate::text::Text;
 
 pub(super) struct Module<'a> {
     go: &'a Path,
@@ -71,9 +72,10 @@ impl<'a> Module<'a> {
         settings: &[(&str, &str)],
         flags: &[&str],
         fields: &str,
+        names: &[&str],
     ) -> Result<Output> {
         let list = |json: &str| {
-            let args = [&["list", "-e"], flags, &[json, "./..."]].concat();
+            let args = [&["list", "-e"], flags, &[json], names].concat();
             self.run_with(settings, &args)
         };
         let output = list(&format!("-json={fields}"))?;
@@ -230,6 +232,51 @@ impl Vetted {
         }
     }
 
+    fn add_what_vet_left_unsaid(&mut self, compiled: Vec<Found>) {
+        let mut more: Vec<Found> = Vec::new();
+        for error in compiled {
+            if !more.contains(&error) {
+                more.push(error);
+            }
+        }
+        let told: Vec<Found> = self
+            .found
+            .iter()
+            .filter(|item| item.rule == super::COMPILE)
+            .cloned()
+            .collect();
+        let is_syntax = |error: &&Found| error.message.starts_with(super::SYNTAX);
+        let by_the_compiler: HashSet<Text> = told
+            .iter()
+            .filter(is_syntax)
+            .map(|error| error.path.clone())
+            .collect();
+        let not_parsed: HashSet<Text> = told
+            .iter()
+            .filter(|error| error.message.ends_with(MORE_SYNTAX_ERRORS))
+            .chain(more.iter().filter(is_syntax))
+            .map(|error| error.path.clone())
+            .filter(|path| !by_the_compiler.contains(path))
+            .collect();
+        more.retain(|error| !not_parsed.contains(&error.path));
+        for told in &told {
+            let is_there = |error: &Found| (&error.path, error.line) == (&told.path, told.line);
+            let is_placed_there = |error: &Found| is_there(error) && error.column == told.column;
+            if more.iter().any(is_placed_there) {
+                more.retain(|error| !is_placed_there(error));
+                continue;
+            }
+            let same = more
+                .iter()
+                .position(|error| is_there(error) && error.message == told.message)
+                .or_else(|| more.iter().position(is_there));
+            if let Some(same) = same {
+                drop(more.remove(same));
+            }
+        }
+        self.found.append(&mut more);
+    }
+
     fn is_silent(&self) -> bool {
         self.found.is_empty()
             && self.problems.is_empty()
@@ -252,6 +299,8 @@ impl Vetted {
     }
 }
 
+const MORE_SYNTAX_ERRORS: &str = " more errors)";
+
 const PACKAGES_PER_RUN: usize = 200;
 
 fn read(output: &Output) -> vet_output::Output {
@@ -264,6 +313,37 @@ fn read(output: &Output) -> vet_output::Output {
         said.broken.clear();
     }
     said
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Compiled {
+    error: Option<Problem>,
+}
+
+fn compile_errors(module: &Module<'_>, root: &Path, names: &[&str]) -> Vec<Found> {
+    let mut errors = Vec::new();
+    for names in names.chunks(PACKAGES_PER_RUN) {
+        let flags = ["-export", "-test", "-gcflags=-e"];
+        let Ok(output) = module.list(&[], &flags, "Error", names) else {
+            continue;
+        };
+        let mut said = vec![String::from_utf8_lossy(&output.stderr).into_owned()];
+        said.extend(
+            serde_json::Deserializer::from_slice(&output.stdout)
+                .into_iter::<Compiled>()
+                .map_while(Result::ok)
+                .filter_map(|package| Some(package.error?.err)),
+        );
+        errors.extend(
+            said.iter()
+                .filter(|said| said.starts_with("# "))
+                .flat_map(|said| vet_output::read("", said).errors)
+                .map(|error| compile_error(root, module.dir, error))
+                .filter(|error| !Path::new(&error.path).is_absolute()),
+        );
+    }
+    errors
 }
 
 pub(super) fn vet(module: &Module<'_>, root: &Path) -> Result<Vetted> {
@@ -343,6 +423,8 @@ pub(super) fn vet(module: &Module<'_>, root: &Path) -> Result<Vetted> {
     vetted.left.retain(|folder, _| !checked.contains(&**folder));
     vetted.left.extend(without.tests);
     vetted.left.extend(packages.behind(&broken));
+    let compiled = compile_errors(module, root, &packages.not_compiled(&broken));
+    vetted.add_what_vet_left_unsaid(compiled);
     if packages.is_empty() {
         vetted.problems.append(&mut vetted.beyond);
     }
@@ -424,6 +506,7 @@ fn listed_files(module: &Module<'_>, settings: &[(&str, &str)]) -> Option<HashSe
             settings,
             &[],
             "Dir,GoFiles,CgoFiles,TestGoFiles,XTestGoFiles",
+            &["./..."],
         )
         .ok()?;
     let mut built = HashSet::new();
