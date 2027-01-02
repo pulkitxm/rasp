@@ -2,7 +2,7 @@ import { cloneElement, isValidElement, type ReactNode } from "react";
 import { handlers } from "./handlers";
 import { load } from "./messages";
 import { defaultLocale, formats, type Locale, locales, timeZone } from "./settings";
-import type { Args, GivenLocale, Joined, Known, Namespace, RawKey, RawOf, Rich } from "./keys";
+import type { Args, FormatName, GivenLocale, Joined, Known, Namespace, RawKey, RawOf, Rich } from "./keys";
 
 type Branches = { readonly [branch: string]: Message };
 type Part =
@@ -38,9 +38,9 @@ type Language = {
 };
 type When = Date | number;
 type Group = keyof Formats;
-type NumberFormat = keyof typeof formats.number | NumberStyle;
-type DateFormat = keyof typeof formats.dateTime | Intl.DateTimeFormatOptions;
-type ListFormat = keyof typeof formats.list | Intl.ListFormatOptions;
+type NumberFormat = FormatName<keyof typeof formats.number> | NumberStyle;
+type DateFormat = FormatName<keyof typeof formats.dateTime> | Intl.DateTimeFormatOptions;
+type ListFormat = FormatName<keyof typeof formats.list> | Intl.ListFormatOptions;
 type RelativeOptions = {
   now?: When;
   unit?: Intl.RelativeTimeFormatUnit;

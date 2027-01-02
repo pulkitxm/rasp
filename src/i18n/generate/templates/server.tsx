@@ -126,8 +126,8 @@ export async function I18nProvider({ locale, scope = "", messages, timeZone: zon
   );
 }
 
-export async function Link(props: LinkProps): Promise<ReactNode> {
-  return <LinkFrom from={await getLocale()} {...props} />;
+export function Link(props: LinkProps): ReactNode {
+  return <LinkFrom from={useLocale()} {...props} />;
 }
 
 export function usePathname(): never {

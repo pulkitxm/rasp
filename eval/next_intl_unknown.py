@@ -19,7 +19,11 @@ import { getRequestConfig } from "next-intl/server";
 import { notFound } from "next/navigation";
 import { routing } from "./routing";
 """
-MESSAGES = "messages: (await import(`../../messages/${locale}.json`)).default"
+FORMATS = """formats: {
+    number: { price: { style: "currency", currency: "EUR" } },
+    dateTime: { short: { day: "numeric", month: "short" } },
+  }"""
+MESSAGES = "messages: (await import(`../../messages/${locale}.json`)).default,\n  timeZone: \"Europe/Vienna\",\n  " + FORMATS
 ROOT_PARAMS = f"""import * as rootParams from "next/root-params";
 {IMPORTS}
 export default getRequestConfig(async ({{ locale }}) => {{
@@ -50,7 +54,7 @@ export default getRequestConfig(async ({{ requestLocale }}) => {{
   }} catch {{
     notFound();
   }}
-  return {{ locale, messages }};
+  return {{ locale, messages, timeZone: "Europe/Vienna", {FORMATS} }};
 }});
 """
 VERSION_3 = f"""import {{ getRequestConfig }} from "next-intl/server";
@@ -125,7 +129,12 @@ ADDRESSES = (
 
 
 def write(name, folder):
-    shutil.copytree(FIXTURE, folder)
+    for path in folder.iterdir() if folder.exists() else ():
+        if path.is_dir() and path.name != "node_modules":
+            shutil.rmtree(path)
+        elif path.is_file():
+            path.unlink()
+    shutil.copytree(FIXTURE, folder, dirs_exist_ok=True)
     layout = folder / LAYOUT
     text = layout.read_text("utf-8")
     if CHECK not in text:
@@ -154,6 +163,8 @@ def as_version_3(folder):
     (folder / "src/proxy.ts").rename(folder / "src/middleware.ts")
     for path in [folder / LAYOUT, *folder.glob("src/app/**/page.tsx")]:
         text = path.read_text("utf-8").replace("hasLocale, ", "")
+        if path.name == "layout.tsx":
+            text = text.replace("type Props", 'export const dynamic = "force-dynamic";\n\ntype Props')
         path.write_text(re.sub(r"\bsetRequestLocale", "unstable_setRequestLocale", text), "utf-8")
 
 
@@ -172,32 +183,48 @@ def answers(folder, env, log):
     shutil.rmtree(folder / ".next", ignore_errors=True)
     next_intl.run("npx next build", folder, env, log)
     with next_intl.served({}, folder, env, log) as origin:
-        return {address: walked(origin, address) for address in ADDRESSES}
+        asked = {address: walked(origin, address) for address in ADDRESSES}
+        with next_intl.browser.chrome(log) as driver, next_intl.browser.opened(driver, origin, "en") as tab:
+            return {address: [*steps, shown(tab, origin, address)] for address, steps in asked.items()}
 
 
-def compare(name, rasp, work):
-    place = work / name
+def shown(tab, origin, address):
+    found = tab.look(origin, address)
+    crashes = [error for error in found["browser errors"] if "Minified React error" in error]
+    return ["in the browser", found["shown title"], found["shown lang"], *found["shown text"], *crashes]
+
+
+def before_the_move(name, place, env, log):
     shutil.rmtree(place, ignore_errors=True)
     place.mkdir(parents=True)
+    write(name, place / "code")
+    next_intl.run("npm install --no-audit --no-fund --legacy-peer-deps", place / "code", env, log)
+    found = answers(place / "code", env, log)
+    (place / "code/node_modules/next-intl").rename(place / "next-intl")
+    (place / "before.json").write_text(json.dumps(found, indent=2, ensure_ascii=False) + "\n", "utf-8")
+
+
+def compare(name, rasp, work, is_again):
+    place = work / name
     folder, log = place / "code", place / "log.txt"
     env = {**os.environ, "NEXT_TELEMETRY_DISABLED": "1", "TZ": "UTC"}
     try:
+        if not (is_again and (place / "before.json").exists()):
+            before_the_move(name, place, env, log)
+        before = json.loads((place / "before.json").read_text("utf-8"))
         write(name, folder)
-        next_intl.run("npm install --no-audit --no-fund --legacy-peer-deps", folder, env, log)
-        before = answers(folder, env, log)
-        (place / "before.json").write_text(json.dumps(before, indent=2, ensure_ascii=False) + "\n", "utf-8")
         done = subprocess.run([rasp, "i18n", "migrate", "--write"], cwd=folder, capture_output=True, text=True, check=False)
         if done.returncode:
             return f"refused\n{done.stdout}{done.stderr}", {}
-        shutil.rmtree(folder / "node_modules/next-intl")
-        return None, {address: (steps, now) for (address, steps), now in zip(before.items(), answers(folder, env, log).values(), strict=True)}
+        after = answers(folder, env, log)
     except next_intl.Failed as error:
         return str(error), {}
+    return None, {address: (steps, after[address]) for address, steps in before.items()}
 
 
 def is_kept(before, after):
-    was_crash = before[-1][0] >= 500
-    return before == after or (was_crash and after[-1][0] == 404)
+    was_crash = before[-2][0] >= 500
+    return before == after or (was_crash and after[-2][0] == 404)
 
 
 def main():
@@ -205,12 +232,13 @@ def main():
     parser.add_argument("names", nargs="*", choices=[[], *FORMS], help="the apps to ask, all of them when empty")
     parser.add_argument("--rasp", default="rasp", help="the rasp to run")
     parser.add_argument("--work", type=Path, required=True, help="a folder for the apps")
+    parser.add_argument("--again", action="store_true", help="keep the answers from before the move that an earlier run left in --work")
     parser.add_argument("--jobs", type=int, default=2, help="how many apps to build at once")
     args = parser.parse_args()
     names = args.names or list(FORMS)
     bad = 0
     with ThreadPoolExecutor(args.jobs) as pool:
-        for name, (stopped, found) in zip(names, pool.map(lambda name: compare(name, args.rasp, args.work.resolve()), names), strict=True):
+        for name, (stopped, found) in zip(names, pool.map(lambda name: compare(name, args.rasp, args.work.resolve(), args.again), names), strict=True):
             print(f"## {name}\n")
             if stopped:
                 print(stopped)

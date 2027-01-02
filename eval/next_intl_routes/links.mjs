@@ -188,10 +188,9 @@ const withoutStartSlash = (value) =>
 
 function reasonFor(
   kind,
-  { href, locale, target, routing },
+  { href, routing },
   theirs,
   ours,
-  theirsWithoutTarget,
 ) {
   const other = JSON.stringify(ours);
   if (href !== undefined && kind !== "path" && isCrafted(href))
@@ -205,8 +204,6 @@ function reasonFor(
     other.includes(JSON.stringify(href))
   )
     return "an address that is not a path of the site gets no language in front";
-  if (target === locale && JSON.stringify(theirsWithoutTarget()) === other)
-    return "a link to the language of the page has no extra prefix";
   if (
     kind === "router" &&
     theirs.shown?.[0]?.[0] === "prefetch" &&
@@ -282,10 +279,9 @@ for (let at = 0; at < Number(options.configs); at += 1) {
       }
       const reason = reasonFor(
         kind,
-        { href, locale, target, routing },
+        { href, routing },
         theirs,
         ours,
-        () => outcome(() => run(providers(locale)[0])),
       );
       if (reason) totals.known[reason] = (totals.known[reason] ?? 0) + 1;
       else if ((totals.different += 1) <= Number(options.show))

@@ -28,11 +28,6 @@ fields = ["browser errors"]
 change = 'en: \["[^"]*MISSING_MESSAGE: history \(en\)[^"]*"\] -> \[\]'
 why = "a text missing in one language is named by rasp i18n check, not as an error in the browser"
 
-[[reason]]
-fields = ["links"]
-change = '([^:]+): \["/\1(?:"\] -> \["/"\]|(/[^"]+)"\] -> \["\2"\])'
-why = "a link to the language that is already shown names the address without prefix, where next-intl would redirect to it"
-
 [[refusal]]
 project = "example-extracted"
 line = "`useExtracted` of next-intl has no counterpart"

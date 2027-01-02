@@ -11,6 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import next_intl
+import next_intl_unknown
 
 PAGE = """<!doctype html><html lang="{lang}" dir="ltr"><head><title>Shop</title>
 <meta name="description" content="Tea &amp; cups"/><link rel="canonical" href="/{lang}"/>
@@ -243,6 +244,34 @@ class Moves(unittest.TestCase):
     def test_a_move_that_is_refused_with_force_too_is_a_refusal(self):
         with self.assertRaises(next_intl.Refused):
             self.moved("echo nothing; exit 1")
+
+    def test_the_answers_from_before_the_move_are_read_again_as_they_were(self):
+        with tempfile.TemporaryDirectory() as folder:
+            pages = {("de", "/de"): seen(text=["Hallo"], shown={"shown title": "Korb"}, scripts=12)}
+            kept = next_intl.kept_pages(Path(folder) / "before.json", [pages, {}])
+            self.assertEqual(kept, [pages, {}])
+            self.assertEqual(next_intl.kept_pages(Path(folder) / "before.json"), kept)
+
+    def test_the_package_is_put_aside_and_back_for_the_next_run(self):
+        with tempfile.TemporaryDirectory() as folder:
+            top, aside = Path(folder) / "top", Path(folder) / "aside"
+            app = top / "apps/web"
+            held = [top / "node_modules/next-intl", app / "node_modules/use-intl"]
+            for path in held:
+                path.mkdir(parents=True)
+            next_intl.without_package(app, top, aside)
+            self.assertFalse(any(path.exists() for path in held))
+            next_intl.with_package(app, top, aside)
+            self.assertTrue(all(path.exists() for path in held))
+
+    def test_every_small_app_still_fits_the_example_app(self):
+        for name in next_intl_unknown.FORMS:
+            with self.subTest(name), tempfile.TemporaryDirectory() as folder:
+                place = Path(folder) / "code"
+                next_intl_unknown.write(name, place)
+                next_intl_unknown.write(name, place)
+                layout = (place / next_intl_unknown.LAYOUT).read_text("utf-8")
+                self.assertEqual("notFound()" in layout, name in next_intl_unknown.CHECKED_BY_LAYOUT)
 
     def test_a_refusal_that_changes_files_is_a_failure(self):
         with self.assertRaises(next_intl.Failed):

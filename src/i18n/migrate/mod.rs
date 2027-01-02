@@ -7,12 +7,13 @@ mod refusal;
 mod request;
 mod settings;
 mod shared;
+mod styles;
 mod texts;
 mod types;
 mod value;
 mod walk;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -28,6 +29,7 @@ use self::code::{Maker, Moved, Project};
 use self::outside::Catalogs;
 use self::request::Request;
 use self::value::Place;
+use super::config::{FormatKind, Formats};
 use super::{MigrateArgs, discover, formats, generate};
 use crate::migrate::Files;
 use crate::style::{Style, plural, visible};
@@ -101,6 +103,9 @@ pub(crate) fn run(args: &MigrateArgs) -> Result<ExitCode> {
     let mut found = Found::default();
     found.move_all(&mut files, &sources, &resolver, &root, &project)?;
     let config = settings::write(&root, &mut files, &mut found, &resolver)?;
+    if config.i18n.generate.strict {
+        found.check_formats(&sources, &resolver, &config.i18n.generate.formats);
+    }
     if is_version_3 && app.segment.is_some() {
         let what = "next-intl 3 set the language cookie on each visit and kept it for a year: as in next-intl 4, it is now set only when the language is not the one of the browser, and ends with the session unless `cookie` has a `max-age`";
         found.lose(Lost::told(&package, line_of(&text, "\"next-intl\""), what));
@@ -403,6 +408,29 @@ impl Found {
             };
             let lost = value::with_code(&source.path, &source.text, |semantic, program| {
                 callers::check(&place, semantic, program, &self.made)
+            });
+            self.lost.extend(lost.into_iter().flatten());
+        }
+    }
+
+    fn check_formats(
+        &mut self,
+        sources: &[Source],
+        resolver: &Resolver,
+        formats: &BTreeMap<FormatKind, Formats>,
+    ) {
+        for source in sources {
+            if !source.text.contains("ormatter") {
+                continue;
+            }
+            let place = Place {
+                path: &source.path,
+                text: &source.text,
+                resolver,
+                steps: 0,
+            };
+            let lost = value::with_code(&source.path, &source.text, |semantic, _| {
+                styles::undefined(&place, semantic, formats)
             });
             self.lost.extend(lost.into_iter().flatten());
         }

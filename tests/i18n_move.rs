@@ -715,6 +715,27 @@ fn a_404_for_unknown_languages_goes_with_the_request_configuration() {
 }
 
 #[test]
+fn a_format_that_is_defined_nowhere_stops_the_move_of_a_typed_app() {
+    let price = "price: { style: \"currency\", currency: \"EUR\" }";
+    let app = App::new();
+    app.replace(REQUEST, price, "");
+    let out = app.refuses(
+        "src/app/[locale]/about/page.tsx:20 the format `price` is defined nowhere, so the value is shown without one: define it in [i18n.generate.formats.number]",
+    );
+    assert!(!out.contains("`short`"), "{out}");
+    app.write(
+        "src/components/day.tsx",
+        "import { useFormatter } from \"next-intl\";\n\nexport function Day({ on }: { on: Date }) {\n  const format = useFormatter();\n  return format.dateTimeRange(on, on, \"week\");\n}\n",
+    );
+    let out = app.refuses("src/components/day.tsx:5 the format `week` is defined nowhere");
+    assert!(out.contains("[i18n.generate.formats.date-time]"), "{out}");
+    std::fs::remove_file(app.0.path().join("global.d.ts")).unwrap();
+    drop(app.moves());
+    let keys = app.read("src/i18n/generated/keys.ts");
+    assert!(keys.contains("FormatName<Known> = Known | (string & {})"), "{keys}");
+}
+
+#[test]
 fn a_language_shown_in_place_of_an_unknown_one_stays() {
     for body in [
         "async ({ requestLocale }) => { const asked = await requestLocale; const locale = hasLocale(routing.locales, asked) ? asked : routing.defaultLocale; return { locale, messages: (await import(`../../messages/${locale}.json`)).default }; }",
