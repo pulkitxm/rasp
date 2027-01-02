@@ -58,10 +58,10 @@ impl Reason {
             Self::Copy => "naming another page as the canonical one",
             Self::Unindexed => "marked noindex and not in the sitemap",
             Self::Unlisted => "in the folder but not in the sitemap",
-            Self::Fragment => "no whole HTML page, with neither a doctype nor a title",
-            Self::ErrorPage => "the error page of the site",
+            Self::Fragment => "with neither a doctype nor a title, as in a part of a page",
+            Self::ErrorPage => "kept as the error page of the site",
             Self::Linked => "in a linked folder, which rasp does not follow",
-            Self::Same => "the same as another page, under a second name",
+            Self::Same => "equal to another page, under a second name",
             Self::NotUrl => "in the sitemap but not a URL",
         }
     }
