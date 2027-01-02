@@ -147,25 +147,6 @@ fn text_in_a_test_table_stays_as_written() {
 }
 
 #[test]
-fn text_in_a_test_table_stays_with_spaces_inside_of_braces() {
-    let config = "{\"javascript\":{\"formatter\":{\"delimiterSpacing\":true}}}\n";
-    let before = "test.each`\na | b\n${1} | x${2}\n`('adds', () => {})\n";
-    let project = Project::new(&[("biome.json", config), ("a.js", before)]);
-    let (code, said) = project.run(&["fmt"]);
-    assert_eq!(code, Some(0), "{said}");
-    let after = project.read("a.js");
-    assert!(after.contains("\na | b\n"), "{after}");
-    assert!(after.contains(" | x${"), "{after}");
-    let (code, said) = project.run(&["fmt", "--check"]);
-    assert_eq!(code, Some(0), "{said}");
-}
-
-#[test]
-fn code_that_would_end_up_in_a_comment_is_named() {
-    refused("a.js", "debugger // c\n;\n", "the comment `// c` on line 1");
-}
-
-#[test]
 fn a_tag_in_brackets_makes_the_same_table() {
     in_style_of_biome(
         "a.js",
@@ -346,4 +327,36 @@ fn the_default_style_keeps_the_text_of_a_test_table() {
     let project = Project::new(&[(config, "{\"endOfLine\":\"auto\"}\n"), ("a.js", &windows)]);
     let expected = format!("test.each{table}(\"adds\", () => {{}});\n").replace('\n', "\r\n");
     project.becomes("a.js", &expected);
+}
+
+#[test]
+fn a_table_keeps_its_text_when_delimiters_get_spaces() {
+    let config = "{\"javascript\":{\"formatter\":{\"delimiterSpacing\":true}}}\n";
+    let table = "test.each`\na | b\n${ 1 } | ${ 2 } // the first\n`";
+    let source = format!("{table}('adds', () => {{}})\nimport {{ a }} /* x */ from 'a'\n");
+    let project = Project::new(&[("biome.json", config), ("a.js", &source)]);
+    let expected =
+        format!("{table}( \"adds\", () => {{}} );\nimport {{ a }} /* x */ from \"a\";\n");
+    project.becomes("a.js", &expected);
+}
+
+#[test]
+fn code_that_would_end_up_in_a_comment_is_named() {
+    for comment in ["// c", "// it's c"] {
+        refused(
+            "a.js",
+            &format!("debugger {comment}\n;\n"),
+            &format!("would lose the comment `{comment}` on line 1"),
+        );
+    }
+}
+
+#[test]
+fn many_comments_on_one_line_are_compared_in_time() {
+    let source = format!("a  {{\n{}b: c;\n}}\n", "/*a*/".repeat(60_000));
+    let project = Project::biome(&[("a.css", &source)]);
+    let start = std::time::Instant::now();
+    let (code, said) = project.run(&["fmt"]);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(start.elapsed().as_secs() < 30, "{:?}", start.elapsed());
 }
