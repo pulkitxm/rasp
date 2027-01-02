@@ -2,62 +2,54 @@ use std::ops::Range;
 
 use biome_css_parser::CssParse;
 
-/// Reads a style sheet once more that the parser refused. Browsers read more than the parser: they
-/// skip `*zoom: 1`, which is there for Internet Explorer, and a custom property can hold any text.
-/// What stands in their place has the same length, so every place in the file stays the same.
 pub(crate) fn parse_again(text: &str, parse: impl Fn(&str) -> CssParse) -> Option<CssParse> {
     let declarations = Declarations::of(text);
-    let mut readable = text.to_owned();
-    for mark in &declarations.comment_marks {
-        readable.replace_range(mark.clone(), &" ".repeat(mark.len()));
+    let mut readable = text.as_bytes().to_vec();
+    for mark in declarations.comment_marks {
+        readable.get_mut(mark)?.fill(b' ');
     }
-    for star in &declarations.stars {
-        readable.replace_range(*star..star + 1, "_");
+    for star in declarations.stars {
+        *readable.get_mut(star)? = b'_';
     }
     if text.trim_end().ends_with(['"', '\'', ')']) {
-        readable.push(';');
+        readable.push(b';');
     }
-    let parsed = parse(&readable);
+    let parsed = parse(std::str::from_utf8(&readable).ok()?);
     if !parsed.has_errors() {
         return Some(parsed);
     }
-    let errors: Vec<usize> = parsed
+    let mut errors: Vec<usize> = parsed
         .diagnostics()
         .iter()
         .filter_map(|error| Some(u32::from(error.span()?.start()) as usize))
         .collect();
+    errors.sort_unstable();
     let mut is_changed = false;
     for value in declarations.free_values {
-        if errors
-            .iter()
-            .any(|at| value.start <= *at && *at <= value.end)
-        {
-            let blank: String = readable
-                .get(value.clone())?
-                .bytes()
-                .enumerate()
-                .map(|(index, byte)| match byte {
-                    b'\n' | b'\r' => char::from(byte),
-                    _ if index == 0 => '_',
-                    _ => ' ',
-                })
-                .collect();
-            readable.replace_range(value, &blank);
-            is_changed = true;
+        let before = errors.partition_point(|at| *at < value.start);
+        if errors.get(before).is_none_or(|at| *at > value.end) {
+            continue;
         }
+        let (first, rest) = readable.get_mut(value)?.split_first_mut()?;
+        *first = b'_';
+        for byte in rest {
+            if !matches!(byte, b'\n' | b'\r') {
+                *byte = b' ';
+            }
+        }
+        is_changed = true;
     }
-    let parsed = is_changed.then(|| parse(&readable))?;
+    if !is_changed {
+        return None;
+    }
+    let parsed = parse(std::str::from_utf8(&readable).ok()?);
     (!parsed.has_errors()).then_some(parsed)
 }
 
 #[derive(Default)]
 struct Declarations {
-    /// `<!--` and `-->`, which hide a style from browsers that do not know the element.
     comment_marks: Vec<Range<usize>>,
-    /// The place of each `*` before the name of a property.
     stars: Vec<usize>,
-    /// The values that can hold any text: those of custom properties, and the filters and
-    /// behaviors of Internet Explorer.
     free_values: Vec<Range<usize>>,
 }
 
@@ -90,7 +82,6 @@ impl Declarations {
         found
     }
 
-    /// Reads a declaration, and returns where to go on.
     fn read(&mut self, bytes: &[u8], start: usize) -> usize {
         let is_star = bytes.get(start) == Some(&b'*');
         let name_start = start + usize::from(is_star);
@@ -135,8 +126,6 @@ fn comment_mark(bytes: &[u8], at: usize) -> Option<usize> {
         .map(|mark| mark.len())
 }
 
-/// The place behind the value that starts here: a `;` or `}`, or the `{` that shows that it is no
-/// value.
 fn end_of_value(bytes: &[u8], start: usize) -> usize {
     let mut depth = 0_usize;
     let mut at = start;
@@ -152,7 +141,6 @@ fn end_of_value(bytes: &[u8], start: usize) -> usize {
     bytes.len()
 }
 
-/// The place behind the comment, the string, the escape or the single byte at `at`.
 fn after(bytes: &[u8], at: usize) -> usize {
     let rest = bytes.get(at..).unwrap_or_default();
     match rest {

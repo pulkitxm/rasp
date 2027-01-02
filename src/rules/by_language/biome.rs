@@ -157,6 +157,9 @@ fn told(problems: Result, wanted: &[Wanted], language: &str, offset: usize) -> F
                 Some((*id, Outcome::Problem, finding(found.problem, offset)))
             })
             .collect(),
+        Ok(Err(unread)) if unread.message == css::TOO_MANY_SELECTORS => {
+            vec![(*first, Outcome::Unchecked, finding(unread, offset))]
+        }
         Ok(Err(mut unread)) if language == "HTML" => {
             let why = "this page is not checked, because it could not be read: ";
             unread.message.insert_str(0, why);
