@@ -47,13 +47,24 @@ pub(crate) struct Problem {
     pub(crate) message: String,
 }
 
-pub(crate) fn clean(raw: &str, comment: &str) -> String {
+fn keeps_comments(top: &Path) -> bool {
+    if git::git_path(top, "rebase-merge").is_ok_and(|folder| folder.exists()) {
+        return false;
+    }
+    match git::config(top, "commit.cleanup").as_deref() {
+        Some("strip") => false,
+        Some("whitespace" | "verbatim" | "scissors") => true,
+        _ => std::env::var_os("GIT_EDITOR").is_some_and(|editor| editor == ":"),
+    }
+}
+
+pub(crate) fn clean(raw: &str, comment: &str, keeps_comments: bool) -> String {
     let mut lines = Vec::new();
     for line in raw.lines() {
         if line.starts_with(comment) && line.contains(SCISSORS) {
             break;
         }
-        if !comment.is_empty() && line.starts_with(comment) {
+        if !keeps_comments && !comment.is_empty() && line.starts_with(comment) {
             continue;
         }
         lines.push(line.trim_end());
@@ -222,7 +233,7 @@ pub(crate) fn check(
         None | Some("auto") => "#".to_owned(),
         Some(other) => other.to_owned(),
     };
-    let message = clean(&raw, &comment);
+    let message = clean(&raw, &comment, keeps_comments(top));
     if message.is_empty() {
         return Ok(0);
     }
@@ -326,6 +337,11 @@ mod tests {
     #[test]
     fn strips_comments_and_scissors() {
         let raw = "feat: x\n\n# comment\nbody\n# ------------------------ >8 ------------------------\ndiff";
-        assert_eq!(clean(raw, "#"), "feat: x\n\nbody", "clean");
+        assert_eq!(clean(raw, "#", false), "feat: x\n\nbody", "clean");
+        assert_eq!(
+            clean(raw, "#", true),
+            "feat: x\n\n# comment\nbody",
+            "git keeps the comments"
+        );
     }
 }

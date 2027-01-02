@@ -570,6 +570,26 @@ fn commit_msg_validation() {
 }
 
 #[test]
+fn a_message_that_starts_with_the_comment_sign_is_checked_when_git_keeps_it() {
+    let dir = repo("[hooks.commit-msg]\nconventional = true\n");
+    install(dir.path());
+    write(dir.path(), "f.txt", "x");
+    drop(git(dir.path(), &["add", "f.txt"]));
+    let kept = commit(dir.path(), "#12 added things");
+    assert!(!kept.status.success(), "{}", text(&kept.stderr));
+    assert!(
+        text(&kept.stderr).contains("type(scope): description"),
+        "{}",
+        text(&kept.stderr)
+    );
+    let body = commit(dir.path(), "feat: add\n\n# Generated with an AI");
+    assert!(!body.status.success(), "{}", text(&body.stderr));
+    drop(git(dir.path(), &["config", "commit.cleanup", "strip"]));
+    let stripped = commit(dir.path(), "feat: add\n\n# Generated with an AI");
+    assert!(stripped.status.success(), "{}", text(&stripped.stderr));
+}
+
+#[test]
 fn commit_msg_em_dash_follows_rule_level() {
     let dir =
         repo("[rules]\nno-em-dash = \"off\"\n[hooks.commit-msg]\nai_attribution = \"warn\"\n");
