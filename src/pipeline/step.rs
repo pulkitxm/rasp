@@ -288,11 +288,34 @@ fn named_in_configs(loaded: &Loaded) -> Vec<(String, PathBuf)> {
         .collect()
 }
 
-fn files_beside(node: &Node, step: Step, loaded: &Loaded) -> Result<Vec<(String, PathBuf)>> {
+fn named_by_settings(
+    node: &Node,
+    loaded: &Loaded,
+    files: &[String],
+) -> Result<Vec<(String, PathBuf)>> {
+    let mut settings: Vec<PathBuf> = files.iter().map(|file| node.dir.join(file)).collect();
+    for folder in folders_above(node, loaded) {
+        settings.extend(cache::files_in(folder)?);
+    }
+    Ok(around::named_by_settings(settings)
+        .into_iter()
+        .map(|path| (crate::engine::relative(&loaded.root, &path), path))
+        .collect())
+}
+
+fn files_beside(
+    node: &Node,
+    step: Step,
+    loaded: &Loaded,
+    files_of_step: &[String],
+) -> Result<Vec<(String, PathBuf)>> {
     let mut files = at_home();
     files.extend(configs(node, loaded)?);
     if node.spec.inputs.is_none() {
         files.extend(named_in_configs(loaded));
+        if has_signs(step) {
+            files.extend(named_by_settings(node, loaded, files_of_step)?);
+        }
         if step == Step::Env {
             files.extend(environment_files(node, loaded)?);
         }
@@ -306,7 +329,7 @@ pub(super) fn files_around(
     loaded: &Loaded,
     files: &[String],
 ) -> Result<Vec<(String, PathBuf)>> {
-    let mut found = files_beside(node, step, loaded)?;
+    let mut found = files_beside(node, step, loaded, files)?;
     if node.spec.inputs.is_none() {
         found.extend(above(node, step, loaded, files)?);
     }
@@ -323,7 +346,9 @@ pub(super) fn surroundings(
         variables().to_owned(),
         tools(step, loaded, &node.dir, files),
     ];
-    parts.push(cache::hash_files(&files_beside(node, step, loaded)?)?);
+    parts.push(cache::hash_files(&files_beside(
+        node, step, loaded, files,
+    )?)?);
     if node.spec.inputs.is_none() {
         if around::reads_settings_alone(step, files) {
             for folder in folders_above(node, loaded) {

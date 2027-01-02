@@ -263,15 +263,13 @@ fn a_lint_step_counts_what_each_language_reads_beside_the_project() {
         ("a.go", "lib/l.go"),
         ("a.go", "lib/go.mod"),
         ("a.ts", "lib/l.tsx"),
-        ("a.js", "lib/oxlint.json"),
+        ("a.rs", ".cargo/config.toml"),
+        ("a.js", "lib/package.json"),
         ("a.vue", "lib/tsconfig.json"),
-        ("a.py", "lib/ruff.toml"),
-        ("a.rb", "lib/rubocop.yml"),
         ("A.java", "lib/checkstyle.xml"),
         ("a.kt", "lib/B.java"),
         ("a.php", "lib/b.php"),
-        ("a.dart", "lib/options.yaml"),
-        ("a.swift", "lib/swiftlint.yml"),
+        ("a.dart", "lib/b.dart"),
         ("a.md", "lib/b.md"),
     ] {
         let project = project(&[
@@ -286,6 +284,184 @@ fn a_lint_step_counts_what_each_language_reads_beside_the_project() {
         assert_eq!(key(&app), before, "{own} {far}");
         write(project.path(), far, "2\n");
         assert_ne!(key(&app), before, "{own} {far}");
+    }
+}
+
+#[test]
+fn a_config_counts_every_file_that_it_names_wherever_that_lies() {
+    let css = "a {\n  color: red;\n}\n";
+    for (step, config, text, file, source, far) in [
+        (
+            "lint",
+            "ruff.toml",
+            "extend = \"../far/b.toml\"\n",
+            "a.py",
+            "",
+            "far/b.toml",
+        ),
+        (
+            "fmt",
+            "ruff.toml",
+            "extend = \"../far/b.toml\"\n",
+            "a.py",
+            "",
+            "far/b.toml",
+        ),
+        (
+            "lint",
+            "ruff.toml",
+            "extend = \"made/b.toml\"\n",
+            "a.py",
+            "",
+            "app/made/b.toml",
+        ),
+        (
+            "lint",
+            "pyproject.toml",
+            "[tool.ruff]\nextend = \"../b.toml\"\n",
+            "a.py",
+            "",
+            "b.toml",
+        ),
+        (
+            "lint",
+            ".rubocop.yml",
+            "inherit_from: ../far/b.yml\n",
+            "a.rb",
+            "",
+            "far/b.yml",
+        ),
+        (
+            "lint",
+            "analysis_options.yaml",
+            "include: ../b.yaml\n",
+            "a.dart",
+            "",
+            "b.yaml",
+        ),
+        (
+            "fmt",
+            "biome.json",
+            "{ \"extends\": [\"../b.jsonc\"] }",
+            "a.css",
+            css,
+            "b.jsonc",
+        ),
+        (
+            "fmt",
+            "package.json",
+            "{ \"prettier\": \"../far\" }",
+            "a.css",
+            css,
+            "far/index.js",
+        ),
+        (
+            "fmt",
+            ".prettierrc.mjs",
+            "import b from \"../my far/b.mjs\";",
+            "a.css",
+            css,
+            "my far/b.mjs",
+        ),
+        (
+            "lint",
+            "tsconfig.json",
+            "{ \"extends\": \"../base\", }",
+            "a.ts",
+            "",
+            "base.json",
+        ),
+    ] {
+        let project = project(&[
+            (".gitignore", "made/\n"),
+            (
+                "app/rasp.toml",
+                &format!("[tasks.lint]\nstep = \"{step}\"\n"),
+            ),
+            (&format!("app/{config}"), text),
+            (&format!("app/{file}"), source),
+            (far, "{}\n"),
+            ("far/other.toml", "a = 1\n"),
+            ("far/other.json", "{}\n"),
+        ]);
+        std::fs::remove_dir(project.path().join(".git")).unwrap_or_else(|error| panic!("{error}"));
+        let app = project.path().join("app");
+        let before = key(&app);
+        write(project.path(), "far/other.toml", "a = 2\n");
+        write(project.path(), "far/other.json", "{ }\n");
+        write(project.path(), "far/new.txt", "");
+        assert_eq!(key(&app), before, "{step} {config}");
+        write(project.path(), far, "{ }\n");
+        assert_ne!(key(&app), before, "{step} {config}");
+    }
+}
+
+#[test]
+fn a_config_follows_the_configs_that_it_names_and_ends_in_a_circle() {
+    let project = project(&[
+        ("app/rasp.toml", "[tasks.lint]\nstep = \"lint\"\n"),
+        ("app/.oxlintrc.json", "{ \"extends\": [\"../a/o.json\"] }"),
+        ("app/a.js", ""),
+        ("a/o.json", "{ \"extends\": [\"../b/o.json\"] }"),
+        ("b/o.json", "{ \"extends\": [\"../a/o.json\"] }"),
+    ]);
+    let app = project.path().join("app");
+    let before = key(&app);
+    write(
+        project.path(),
+        "b/o.json",
+        "{ \"extends\": [\"../a/o.json\"], \"rules\": {} }",
+    );
+    assert_ne!(key(&app), before);
+}
+
+#[test]
+fn packages_stay_cached_when_a_file_changes_that_none_of_them_reads() {
+    for (step, file, source) in [("fmt", "a.js", "a();\n"), ("lint", "a.py", "A = 1\n")] {
+        let tasks = format!("[tasks.lint]\nstep = \"{step}\"\nworkspaces = true\n");
+        let project = project(&[
+            ("rasp.toml", &tasks),
+            (
+                "package.json",
+                "{\n  \"name\": \"shop\",\n  \"workspaces\": [\"p/*\"]\n}\n",
+            ),
+            ("p/a/package.json", "{\n  \"name\": \"a\"\n}\n"),
+            (&format!("p/a/{file}"), source),
+            ("p/b/package.json", "{\n  \"name\": \"b\"\n}\n"),
+            (&format!("p/b/{file}"), source),
+            ("words/de.json", "{}\n"),
+            ("words/de.toml", "a = 1\n"),
+        ]);
+        let (code, shown) = run(project.path(), "lint");
+        assert_eq!(code, Some(0), "{shown}");
+        write(project.path(), "words/de.json", "[]\n");
+        write(project.path(), "words/de.toml", "a = 2\n");
+        let (_, shown) = run(project.path(), "lint");
+        assert!(shown.contains("(2 cached)"), "{step}: {shown}");
+    }
+}
+
+#[test]
+fn a_page_counts_whether_the_files_beside_the_project_that_it_links_to_exist() {
+    let project = project(&[
+        ("app/rasp.toml", "[tasks.lint]\nstep = \"lint\"\n"),
+        (
+            "app/a.md",
+            "# A\n\n[a](../far/a%20b.txt) [b](../far/c.txt#d)\n",
+        ),
+        ("far/a b.txt", ""),
+        ("far/c.txt", ""),
+    ]);
+    let app = project.path().join("app");
+    let before = key(&app);
+    write(project.path(), "far/new.txt", "");
+    assert_eq!(key(&app), before);
+    for name in ["far/a b.txt", "far/c.txt"] {
+        let path = project.path().join(name);
+        std::fs::remove_file(&path).unwrap_or_else(|error| panic!("{error}"));
+        assert_ne!(key(&app), before, "{name}");
+        write(project.path(), name, "");
+        assert_eq!(key(&app), before, "{name}");
     }
 }
 
