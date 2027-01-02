@@ -2049,3 +2049,23 @@ fn a_staged_file_named_like_an_option_is_only_a_file() {
     names.sort_unstable();
     assert_eq!(names, ["./--output-file=a.py", "./-n", "a.py"]);
 }
+
+#[test]
+fn a_hook_that_another_tool_writes_again_can_be_replaced_again() {
+    let dir = repo("[hooks.pre-commit]\ncommands = [{ run = \"true\" }]\n");
+    let hook = dir.path().join(".git/hooks/pre-commit");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    for _ in 0..2 {
+        std::fs::write(&hook, "#!/bin/sh\necho old\n").unwrap();
+        let forced = rasp(dir.path(), &["hooks", "install", "--force"]);
+        assert_eq!(forced.status.code(), Some(0), "{}", text(&forced.stderr));
+        assert!(read(dir.path(), ".git/hooks/pre-commit").contains("rasp-managed-hook"));
+        let kept = read(dir.path(), ".git/hooks/pre-commit.pre-rasp");
+        assert_eq!(kept, "#!/bin/sh\necho old\n");
+    }
+    std::fs::write(&hook, "#!/bin/sh\necho new\n").unwrap();
+    let forced = rasp(dir.path(), &["hooks", "install", "--force"]);
+    assert_eq!(forced.status.code(), Some(2), "{}", text(&forced.stdout));
+    assert!(read(dir.path(), ".git/hooks/pre-commit").contains("echo new"));
+    assert!(read(dir.path(), ".git/hooks/pre-commit.pre-rasp").contains("echo old"));
+}
