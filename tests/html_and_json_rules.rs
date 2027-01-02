@@ -772,3 +772,46 @@ fn a_style_in_a_drawing_is_read_as_xml_and_a_type_without_a_value_is_css() {
     assert!(run.stdout.contains("a.html:3:25: error"), "{}", run.both());
     assert_eq!(run.stdout.matches("error [").count(), 2, "{}", run.both());
 }
+
+#[test]
+fn another_license_of_an_installed_package_is_seen_by_the_next_task() {
+    let config = "preset = \"none\"\n\n[rules]\njson-untrusted-licenses = \"error\"\n\n[tasks.check]\nstep = \"check\"\n";
+    let manifest = |license: &str| {
+        format!("{{ \"name\": \"cups\", \"version\": \"1.0.0\", \"license\": \"{license}\" }}\n")
+    };
+    let dir = project(&[
+        ("rasp.toml", config),
+        (".gitignore", "node_modules\n"),
+        (
+            "package.json",
+            "{\n  \"dependencies\": { \"cups\": \"1.0.0\" }\n}\n",
+        ),
+        ("node_modules/cups/package.json", &manifest("MIT")),
+    ]);
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let check = || {
+        let out = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["run", "check"])
+            .current_dir(dir.path())
+            .env("NO_COLOR", "1")
+            .env("RASP_NO_DAEMON", "1")
+            .env("RASP_CACHE_DIR", cache.path())
+            .env_remove("RASP_NO_CACHE")
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap();
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+        )
+    };
+    for _ in 0..2 {
+        let (code, shown) = check();
+        assert_eq!(code, Some(0), "{shown}");
+    }
+    let installed = dir.path().join("node_modules/cups/package.json");
+    std::fs::write(installed, manifest("Nobody-1.0")).unwrap();
+    let (code, shown) = check();
+    assert_eq!(code, Some(1), "{shown}");
+}
