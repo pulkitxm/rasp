@@ -134,6 +134,7 @@ struct Mentions {
     aliases: Arc<Aliases>,
     composer: Vec<String>,
     packages: BTreeSet<String>,
+    root: Option<String>,
     wanted_of_maven: BTreeSet<String>,
     properties: BTreeMap<String, String>,
     is_broken: bool,
@@ -212,6 +213,20 @@ impl Mentions {
         _ = self.packages.insert(parts.join("/"));
     }
 
+    fn below_the_root(&mut self, path: &str) {
+        let Some(below) = self
+            .root
+            .as_deref()
+            .and_then(|root| path.strip_prefix(root))
+        else {
+            return self.seen_beside(path);
+        };
+        let is_written = |part: &str| MADE_BY_GRADLE.contains(&part);
+        if !below.split('/').any(is_written) && !path.contains(['\n', '\r']) {
+            self.add(vec![vec![path.to_owned()]], Way::Seen, false);
+        }
+    }
+
     fn packages_of_composer(&mut self, url: &str) {
         self.composer.push(url.to_owned());
     }
@@ -228,6 +243,8 @@ pub(crate) struct Place {
     pub(crate) is_a_guess: bool,
     pub(crate) is_whole: bool,
 }
+
+const MADE_BY_GRADLE: [&str; 5] = [".gradle", "build", "dist", "node_modules", "out"];
 
 const MADE_BY_TOOLS: [&str; 8] = [
     "node_modules",
@@ -994,8 +1011,10 @@ impl Reader<'_> {
             return;
         }
         let depth = self.depth_of(path);
+        let root = self.root_of_gradle(path, text);
         self.mentioned(path, |found| {
             found.depth = depth;
+            found.root = root;
             manifests::read(format, text, found);
         });
         if matches!(format, Format::Node)

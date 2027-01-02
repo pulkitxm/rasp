@@ -39,19 +39,34 @@ enum Token {
 
 pub(super) const LONGEST: usize = 4096;
 
-const HERE: [&str; 15] = [
-    "Context.packageDirectory",
-    "filePath",
-    "fileURL",
+const AT_THE_ROOT: [&str; 7] = [
     "rootDir",
-    "projectDir",
     "settingsDir",
     "rootProject.projectDir",
     "rootProject.rootDir",
-    "project.projectDir",
     "project.rootDir",
     "settings.rootDir",
     "settings.settingsDir",
+];
+
+const FROM_THE_ROOT: [&str; 9] = [
+    "isolated.rootProject.projectDirectory.dir",
+    "isolated.rootProject.projectDirectory.file",
+    "layout.settingsDirectory.dir",
+    "layout.settingsDirectory.file",
+    "rootDir.resolve",
+    "rootProject.file",
+    "rootProject.layout.projectDirectory.dir",
+    "rootProject.layout.projectDirectory.file",
+    "rootProject.projectDir.resolve",
+];
+
+const HERE: [&str; 8] = [
+    "Context.packageDirectory",
+    "filePath",
+    "fileURL",
+    "projectDir",
+    "project.projectDir",
     "__dir__",
     "__DIR__",
     "__dirname",
@@ -201,12 +216,16 @@ fn tokens(text: &str, language: Language) -> Vec<Token> {
 #[derive(Debug, Default)]
 struct Known {
     values: BTreeMap<String, String>,
+    root: Option<String>,
 }
 
 impl Known {
     fn of(&self, name: &str) -> Option<String> {
         let name = name.trim_start_matches("this.");
         let first = name.split('.').next().unwrap_or(name);
+        if AT_THE_ROOT.contains(&name) {
+            return Some(self.root.clone().unwrap_or_else(|| ".".to_owned()));
+        }
         if HERE.contains(&name) {
             return Some(".".to_owned());
         }
@@ -418,9 +437,21 @@ fn set(tokens: &[Token], at: usize, known: &mut Known) {
     }
 }
 
+fn is_from_the_root(tokens: &[Token], at: usize) -> bool {
+    let before = tokens.get(..at).unwrap_or_default();
+    match before {
+        [.., Token::Name(name), Token::Sign('(')] => FROM_THE_ROOT.contains(&name.as_str()),
+        [.., Token::Name(name), Token::Sign(',')] => AT_THE_ROOT.contains(&name.as_str()),
+        _ => false,
+    }
+}
+
 pub(super) fn read(text: &str, language: Language, found: &mut Mentions) {
     let tokens = tokens(text, language);
-    let mut known = Known::default();
+    let mut known = Known {
+        root: found.root.clone(),
+        ..Known::default()
+    };
     for at in 0..tokens.len() {
         set(&tokens, at, &mut known);
         let Some(value) = value_of(&tokens, at, language.sites) else {
@@ -435,11 +466,14 @@ pub(super) fn read(text: &str, language: Language, found: &mut Mentions) {
         );
         found.one_of(groups, is_of_the_top, may_doubt);
     }
-    for token in &tokens {
+    for (at, token) in tokens.iter().enumerate() {
         if let Token::Text(pieces) = token
             && let Some(text) = whole_folders(&known.value(pieces))
         {
-            found.seen_beside(&text);
+            let root = known.root.as_ref();
+            let root = root.filter(|_| is_from_the_root(&tokens, at));
+            let text = root.map_or_else(|| text.clone(), |root| format!("{root}/{text}"));
+            found.below_the_root(&text);
         }
     }
 }

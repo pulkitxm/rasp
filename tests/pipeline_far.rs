@@ -1039,6 +1039,35 @@ const GRADLE_BUILT: File = (
 
 const GRADLE: &[Case] = &[
     Case {
+        name: "gradle: a script at the root of the build",
+        files: &[
+            ("settings.gradle", "include ':app', ':core'\n"),
+            (
+                "app/build.gradle",
+                "apply from: \"$rootDir/gradle-common/a.gradle\"\ndef common = \"${rootProject.projectDir}/common\"\napply from: \"$common/b.gradle\"\napply from: rootProject.file('gradle-common/c.gradle')\napply from: new File(rootDir, 'gradle-common/d.gradle')\next.report = \"$rootDir/build/report\"\n",
+            ),
+            (
+                "gradle-common/a.gradle",
+                "apply from: \"$rootDir/gradle-common/e.gradle\"\n",
+            ),
+            ("common/b.gradle", "ext.b = 1\n"),
+            ("gradle-common/c.gradle", "ext.c = 1\n"),
+            ("gradle-common/d.gradle", "ext.d = 1\n"),
+            ("gradle-common/e.gradle", "ext.e = 1\n"),
+            ("build/report/a.txt", "a\n"),
+            ("core/build.gradle", "ext.core = 1\n"),
+        ],
+        changes: &[
+            "gradle-common/a.gradle",
+            "common/b.gradle",
+            "gradle-common/c.gradle",
+            "gradle-common/d.gradle",
+            "gradle-common/e.gradle",
+        ],
+        keeps: &["build/report/a.txt", "core/build.gradle", OTHER],
+        ..APP
+    },
+    Case {
         name: "gradle: what the build file above gives to its projects",
         files: &[
             (
