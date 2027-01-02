@@ -404,6 +404,12 @@ fn names_files(path: &Path) -> bool {
         .any(|start| name.starts_with(start))
 }
 
+fn extends_of_javascript(text: &str) -> Option<String> {
+    let config: toml::Table = text.parse().ok()?;
+    let javascript = config.get("lint")?.get("javascript")?;
+    Some(javascript.get("extends")?.to_string())
+}
+
 fn text_that_names_files(path: &Path) -> Option<String> {
     let text = rasp_write::own_text(path)?;
     let name = path.file_name()?.to_string_lossy();
@@ -412,9 +418,7 @@ fn text_that_names_files(path: &Path) -> Option<String> {
         return Some(package.get("prettier")?.to_string());
     }
     if crate::config::names_a_file(path.file_name()?) {
-        let config: toml::Table = text.parse().ok()?;
-        let javascript = config.get("lint")?.get("javascript")?;
-        return Some(javascript.get("extends")?.to_string());
+        return extends_of_javascript(&text);
     }
     if name == "pyproject.toml" {
         let project: toml::Table = text.parse().ok()?;
@@ -466,11 +470,26 @@ fn inherited_like(file: &Path, folder: &Path, text: &str) -> Vec<PathBuf> {
         .collect()
 }
 
-pub(super) fn named_by_settings(mut left: Vec<PathBuf>) -> Vec<PathBuf> {
-    left.retain(|path| names_files(path));
+pub(super) fn named_by_settings(settings: Vec<PathBuf>) -> Vec<PathBuf> {
+    let settings = settings.into_iter().filter(|path| names_files(path));
+    named_behind(settings.filter_map(with_its_text).collect())
+}
+
+pub(super) fn named_by_config(config: &Path) -> Vec<PathBuf> {
+    let extends = rasp_write::own_text(config).and_then(|text| extends_of_javascript(&text));
+    let start = extends.map(|text| (config.to_path_buf(), text));
+    named_behind(start.into_iter().collect())
+}
+
+fn with_its_text(path: PathBuf) -> Option<(PathBuf, String)> {
+    let text = text_that_names_files(&path)?;
+    Some((path, text))
+}
+
+fn named_behind(mut left: Vec<(PathBuf, String)>) -> Vec<PathBuf> {
     let mut found = BTreeSet::new();
-    while let Some(file) = left.pop() {
-        let Some((text, folder)) = text_that_names_files(&file).zip(file.parent()) else {
+    while let Some((file, text)) = left.pop() {
+        let Some(folder) = file.parent() else {
             continue;
         };
         let is_end = |c: char| c.is_whitespace() || "\"'`,()[]{}<>=".contains(c);
@@ -482,7 +501,7 @@ pub(super) fn named_by_settings(mut left: Vec<PathBuf>) -> Vec<PathBuf> {
         let paths = names.into_iter().filter_map(|name| config_at(folder, name));
         for path in paths.chain(inherited_like(&file, folder, &text)) {
             if found.insert(path.clone()) {
-                left.push(path);
+                left.extend(with_its_text(path));
             }
         }
     }
