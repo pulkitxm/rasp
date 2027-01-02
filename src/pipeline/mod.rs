@@ -370,10 +370,11 @@ impl Hashed {
 
     fn project(node: &Node, loaded: &Loaded, files: &[String]) -> Option<Self> {
         let step = step_of(node).filter(|step| step::reads_the_project(*step))?;
-        if node.dir == loaded.root
-            || node.spec.inputs.is_some()
-            || kinds_beside(step, files).is_some()
-        {
+        let around = (step == Step::Deadcode).then(|| crate::deadcode::root_around(&node.dir));
+        let root = around
+            .filter(|around| loaded.root.starts_with(around))
+            .unwrap_or_else(|| loaded.root.clone());
+        if node.dir == root || node.spec.inputs.is_some() || kinds_beside(step, files).is_some() {
             return None;
         }
         let mut inputs = vec!["**".to_owned()];
@@ -381,7 +382,7 @@ impl Hashed {
             inputs.push(format!("!**/{}*", step::SIGN));
         }
         Some(Self {
-            dir: loaded.root.clone(),
+            dir: root,
             inputs,
             outputs: node.spec.outputs.clone(),
             takes_ignored: false,

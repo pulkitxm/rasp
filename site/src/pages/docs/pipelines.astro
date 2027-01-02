@@ -378,9 +378,9 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
         <td>
           A built-in step instead of a command: <code>check</code>,{" "}
           <code>lint</code>, <code>fmt</code>, <code>spell</code>,{" "}
-          <code>loc</code>, <code>env</code>, <code>schema</code> or{" "}
-          <code>audit</code>. A task may set <code>run</code> or{" "}
-          <code>step</code>, not both.
+          <code>loc</code>, <code>env</code>, <code>schema</code>,{" "}
+          <code>audit</code> or <code>deadcode</code>. A task may set{" "}
+          <code>run</code> or <code>step</code>, not both.
         </td>
       </tr>
       <tr>
@@ -721,6 +721,15 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
         </td>
         <td>no, log only</td>
       </tr>
+      <tr>
+        <td>
+          <code>deadcode</code>
+        </td>
+        <td>
+          <code>rasp deadcode</code>
+        </td>
+        <td>no, log only</td>
+      </tr>
     </tbody>
   </table>
   <p>
@@ -785,12 +794,13 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       checked one by one;
     </li>
     <li>
-      for <code>check</code>, <code>schema</code> and <code>lint</code> in a
-      folder of the project, every file of the project; for <code>lint</code> of
-      a folder that holds only Python, JSON, Terraform and Protocol Buffers
-      files, the names of the Python files and the Terraform and Protocol
-      Buffers files of the whole repository instead, each when the folder has
-      files of that kind;
+      for <code>check</code>, <code>deadcode</code>, <code>schema</code> and{" "}
+      <code>lint</code> in a folder of the project, every file of the project,
+      and for <code>deadcode</code> every file of the npm or Cargo workspace
+      around the project; for <code>lint</code> of a folder that holds only
+      Python, JSON, Terraform and Protocol Buffers files, the names of the
+      Python files and the Terraform and Protocol Buffers files of the whole
+      repository instead, each when the folder has files of that kind;
     </li>
     <li>
       the text of <code>rasp.toml</code> (or <code>.rasp.toml</code>, or the
@@ -868,7 +878,8 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     with the same tools. Another <code>php</code> on the machine changes nothing
     for a task that only runs <code>bun</code>. <code>check</code> and{" "}
     <code>schema</code> start no program, so only the version of rasp counts for
-    them. For a <code>run</code> task these programs count:
+    them, and <code>deadcode</code> starts only <code>git</code>. For a{" "}
+    <code>run</code> task these programs count:
   </p>
   <ul>
     <li>
