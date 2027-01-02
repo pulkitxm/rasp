@@ -200,7 +200,7 @@ const sections: Section[] = [
   {
     title: "Tasks across packages",
     blocks: [
-      "Pipelines use the same graph. A task with `workspaces = true` runs in every package that `rasp workspaces` lists, also in a crate, module or uv project at the root, and a dependency written as `^build` waits for the same task in the packages it depends on:",
+      "Pipelines use the same graph. A task with `workspaces = true` runs in every package that `rasp workspaces` lists, also in a crate, module or uv project at the root. Only a package.json at the root is left out, since its scripts often start the tasks of all others; `workspaces = [\".\"]` names it. A dependency written as `^build` waits for the same task in the packages it depends on:",
       {
         code: '[tasks.build]\nrun = "npm run build"\ndeps = ["^build"]\nworkspaces = true',
       },
