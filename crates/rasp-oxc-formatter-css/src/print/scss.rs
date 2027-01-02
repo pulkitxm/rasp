@@ -207,6 +207,10 @@ pub(super) fn write_top_level_value<'a>(
         value::write_group_comma(list_comma_start(list, 0), f);
         return;
     }
+    if let Some(list) = value::interpolated_list(std::slice::from_ref(value), f) {
+        value::write_interpolated_list(list, ctx, f);
+        return;
+    }
     // `paren_break` only applies to a paren group that IS the whole value,
     // not to parens nested inside lists.
     let list_ctx = ValueContext { paren_break: false, ..ctx };

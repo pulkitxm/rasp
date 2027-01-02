@@ -25,7 +25,11 @@ pub(super) struct Frame<'h, 'a> {
     flags: &'h [SassFlag<'a>],
 }
 
-impl<'a> Frame<'_, 'a> {
+impl<'h, 'a> Frame<'h, 'a> {
+    pub fn with_head(head: &'h dyn Format<'a, CssFormatContext<'a>>) -> Self {
+        Self { head: Some(head), flags: &[] }
+    }
+
     pub fn write_head(self, f: &mut CssFormatter<'_, 'a>) {
         if let Some(head) = self.head {
             head.fmt(f);
