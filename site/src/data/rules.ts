@@ -451,7 +451,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
       path: "app.css",
       code: '@import "a.css";\n@import "a.css";',
       output:
-        "app.css:2:2: error [css-duplicate-at-import-rules] Each @import should be unique unless differing by media queries.",
+        "app.css:2:2: error [css-duplicate-at-import-rules] Each @import should be unique unless the media queries or the layer differ.",
     },
     fix: ["Remove one of them."],
     notes: [
@@ -490,7 +490,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
   },
   "css-duplicate-properties": {
     flags: [
-      "A property that one block sets twice. Only the last value counts.",
+      "A property that one block sets twice. Only the last value counts. A value for older browsers before a newer one is not reported.",
     ],
     example: {
       path: "app.css",
@@ -507,7 +507,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
   },
   "css-duplicate-selectors": {
     flags: [
-      "The same selector twice in one file, so the styles of one element are in two places.",
+      "The same selector twice in the same place of one file, such as the same `@media`, so the styles of one element are in two parts.",
     ],
     example: {
       path: "app.css",
@@ -522,7 +522,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
   },
   "css-duplicate-selectors-keyframe-block": {
     flags: [
-      "The same step twice in one `@keyframes`. One of them is often a typing mistake.",
+      "Two blocks for the same steps in one `@keyframes`, such as `from` and `0%`. One of them is often a typing mistake.",
     ],
     example: {
       path: "app.css",
@@ -663,7 +663,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
       path: "app.css",
       code: 'a { grid-template-areas: "a a" "b b b"; }',
       output:
-        "app.css:1:26: error [css-invalid-grid-areas] Inconsistent cell count in grid areas are not allowed.",
+        "app.css:1:26: error [css-invalid-grid-areas] Every row of the grid areas must have the same number of cells.",
     },
     fix: ["Give each row the same number of cells. A `.` is an empty cell."],
     notes: [
@@ -671,7 +671,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     ],
   },
   "css-invalid-position-at-import-rule": {
-    flags: ["An `@import` after another rule. Browsers ignore it."],
+    flags: ["An `@import` after another rule. Browsers ignore it. The settings of Tailwind CSS, such as `@plugin`, may come first."],
     example: {
       path: "app.css",
       code: 'a { color: red; }\n@import "a.css";',
@@ -877,7 +877,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
   },
   "css-unmatchable-anb-selector": {
     flags: [
-      "A formula in `:nth-child()` and its relatives that matches no element, such as `0n`.",
+      "A formula in `:nth-child()` and its relatives that matches no element, such as `0n` or `-n`.",
     ],
     example: {
       path: "app.css",
@@ -962,7 +962,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
       path: "page.html",
       code: '<a href="/prices"></a>',
       output:
-        "page.html:1:1: error [html-anchor-content] Provide screen reader accessible content when using a elements.",
+        "page.html:1:1: error [html-anchor-content] Provide a link text that a screen reader can read.",
     },
     fix: ["Add text, or an `aria-label`."],
     notes: [
@@ -1136,7 +1136,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
       path: "page.html",
       code: "<h1></h1>",
       output:
-        "page.html:1:1: error [html-heading-content] Provide screen reader accessible content when using heading elements.",
+        "page.html:1:1: error [html-heading-content] Provide a heading text that a screen reader can read.",
     },
     fix: ["Add text, or remove the heading."],
     notes: [
@@ -1302,7 +1302,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
   },
   "html-noninteractive-tabindex": {
     flags: [
-      "`tabindex` on elements that one cannot use. The keyboard stops there for nothing.",
+      "`tabindex` on elements that one cannot use. The keyboard stops there for nothing. A tab panel, a dialog, a named region and a `<pre>` may have it.",
     ],
     example: {
       path: "page.html",
@@ -1347,7 +1347,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
   },
   "html-redundant-roles": {
     flags: [
-      "A role that the element has by itself, such as `button` on `<button>`.",
+      "A role that the element has by itself, such as `button` on `<button>`. `list` on `<ul>` is not reported, because Safari needs it.",
     ],
     example: {
       path: "page.html",
@@ -1412,7 +1412,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
       path: "page.html",
       code: '<div role="navigation">Prices</div>',
       output:
-        "page.html:1:6: error [html-semantic-elements] The elements with this role can be changed to semantic elements.",
+        'page.html:1:6: error [html-semantic-elements] Use <nav> in place of the role "navigation".',
     },
     fix: ["Use the element."],
     notes: [
@@ -1440,7 +1440,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
       path: "page.html",
       code: '<svg><path d="M0 0"></path></svg>',
       output:
-        "page.html:1:1: error [html-svg-without-title] Alternative text title element cannot be empty",
+        "page.html:1:1: error [html-svg-without-title] Give the svg element a title or an aria-label, or hide it with aria-hidden.",
     },
     fix: [
       'Add a `<title>` or `aria-label`, or hide a decoration with `aria-hidden="true"`.',
@@ -1466,7 +1466,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
   },
   "html-valid-anchor": {
     flags: [
-      "Links without an address, with an address that leads nowhere such as `#`, and links that are really buttons.",
+      "Links without an address, with an address that leads nowhere such as `#`, and links that are really buttons. An `<a>` with a `name`, or an empty one with an `id`, is the target of a link and is not reported.",
     ],
     example: {
       path: "page.html",
@@ -1552,7 +1552,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     ],
   },
   "html-valid-lang": {
-    flags: ["Values of `lang` that are not a language."],
+    flags: ["Values of `lang` that are not a language tag."],
     example: {
       path: "page.html",
       code: '<html lang="lorem"><body>Tea</body></html>',
