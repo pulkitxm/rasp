@@ -691,12 +691,6 @@ fn an_asterisk_that_belongs_to_the_text_of_a_comment_stays() {
 }
 
 #[test]
-fn a_column_counts_characters() {
-    let text = "const a = \"\u{e9}\u{1f600}\"; for (const key in a) open(key);\n";
-    assert_eq!(places("noForIn", &[("a.js", text)])["a.js"], ["1:17"]);
-}
-
-#[test]
 fn a_title_of_an_svg_is_found_on_any_line() {
     let text = "export const sign = (name) => [\n  <svg><title>Shop</title><path /></svg>,\n  <svg>{name && <title>{name}</title>}</svg>,\n  <svg>{/* a till */}<title>Till</title></svg>,\n  <svg><title></title><path /></svg>,\n];\n";
     assert_eq!(

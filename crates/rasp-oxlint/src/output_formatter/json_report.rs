@@ -59,23 +59,7 @@ impl fmt::Display for Escaped<'_> {
     }
 }
 
-fn characters(source: &[u8], start: usize, offset: usize, length: usize) -> Option<(usize, usize)> {
-    let before = source.get(start..offset)?;
-    let inside = source.get(offset..offset + length)?;
-    if before.is_ascii() && inside.is_ascii() {
-        return None;
-    }
-    let count = |text| std::str::from_utf8(text).ok().map(|text| text.chars().count());
-    Some((count(before)? + 1, count(inside)?))
-}
-
-fn render(
-    output: &mut String,
-    error: &Error,
-    source: &[u8],
-    lines: &Lines,
-    counts_characters: bool,
-) -> fmt::Result {
+fn render(output: &mut String, error: &Error, source: &[u8], lines: &Lines) -> fmt::Result {
     write!(output, r#"{{"message": "{}","#, Escaped(&error.to_string()))?;
     if let Some(code) = error.code() {
         write!(output, r#""code": "{}","#, Escaped(&code))?;
@@ -111,13 +95,6 @@ fn render(
         match code.and_then(|_| lines.position(source, offset, length)) {
             Some((line, column)) => {
                 write!(output, r#""line": {},"column": {}"#, line + 1, column + 1)?;
-                if counts_characters
-                    && let Some((column, length)) = offset
-                        .checked_sub(column)
-                        .and_then(|start| characters(source, start, offset, length))
-                {
-                    write!(output, r#","characters": {{"column": {column},"length": {length}}}"#)?;
-                }
             }
             None => output.push_str(r#""line": null,"column": null"#),
         }
@@ -128,14 +105,6 @@ fn render(
 }
 
 pub(super) fn array(errors: &[Error]) -> String {
-    report(errors, false)
-}
-
-pub(super) fn array_with_characters(errors: &[Error]) -> String {
-    report(errors, true)
-}
-
-fn report(errors: &[Error], counts_characters: bool) -> String {
     let mut output = String::from("[");
     let mut lines = Lines::default();
     let mut indexed: &[u8] = &[];
@@ -148,7 +117,7 @@ fn report(errors: &[Error], counts_characters: bool) -> String {
             lines = Lines::of(source);
             indexed = source;
         }
-        render(&mut output, error, source, &lines, counts_characters).unwrap();
+        render(&mut output, error, source, &lines).unwrap();
     }
     output.push(']');
     output

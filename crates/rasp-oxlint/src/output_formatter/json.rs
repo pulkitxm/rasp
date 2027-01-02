@@ -134,7 +134,7 @@ impl DiagnosticReporter for JsonReporter {
 
 impl JsonReporter {
     pub(super) fn render(&mut self) -> String {
-        json_report::array_with_characters(&std::mem::take(&mut self.diagnostics))
+        json_report::array(&std::mem::take(&mut self.diagnostics))
     }
 }
 
