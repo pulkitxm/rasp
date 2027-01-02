@@ -2234,7 +2234,10 @@ fn cached_check(
         Err(error) => return unreadable(path, &error),
     };
     let file = plan.for_file(rel);
-    let uncached = file.reads_other_files(rel).then(ResultCache::off);
+    let uncached = file.reads_other_files(rel).then(|| {
+        crate::skipped::tell_that_it_waits();
+        ResultCache::off()
+    });
     let results = uncached.as_ref().unwrap_or(results);
     let mut analyzed = None;
     let len = rasp_write::held(path).map_or(state.len, |held| held.len() as u64);
