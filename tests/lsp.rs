@@ -1617,7 +1617,15 @@ fn findings_of_other_servers_do_not_matter() {
             }),
         )
         .unwrap();
-    assert_ne!(actions, json!([]));
+    let kinds: Vec<&str> = actions
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|action| action["kind"].as_str().unwrap())
+        .collect();
+    for kind in ["quickfix", "source.fixAll.rasp"] {
+        assert!(kinds.contains(&kind), "{kind}: {actions}");
+    }
 }
 
 #[test]
