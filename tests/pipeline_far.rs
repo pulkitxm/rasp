@@ -1040,6 +1040,28 @@ const GRADLE_BUILT: File = (
 
 const GRADLE: &[Case] = &[
     Case {
+        name: "gradle: what the build file above gives to its projects",
+        files: &[
+            (
+                "settings.gradle.kts",
+                "include(\":app\", \":core\", \":all\", \":own\", \":lone\", \":top\")\n",
+            ),
+            (
+                "build.gradle.kts",
+                "dependencies { implementation(project(\":top\")) }\nsubprojects {\n    dependencies { implementation(project(\":core\")) }\n}\nallprojects { dependencies { api(projects.all) } }\nproject(\":app\") {\n    dependencies { api(project(\":own\")) }\n}\n",
+            ),
+            ("app/build.gradle.kts", "plugins { kotlin(\"jvm\") }\n"),
+            ("core/a.kt", "val a = 1\n"),
+            ("all/a.kt", "val a = 1\n"),
+            ("own/a.kt", "val a = 1\n"),
+            ("lone/a.kt", "val a = 1\n"),
+            ("top/a.kt", "val a = 1\n"),
+        ],
+        changes: &["core/a.kt", "all/a.kt", "own/a.kt", "build.gradle.kts"],
+        keeps: &["lone/a.kt", "top/a.kt", OTHER],
+        ..APP
+    },
+    Case {
         name: "gradle: includeBuild",
         files: &[
             (

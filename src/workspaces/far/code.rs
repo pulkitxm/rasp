@@ -92,7 +92,7 @@ fn until<'a>(text: &'a str, end: &str) -> (&'a str, &'a str) {
     text.split_once(end).unwrap_or((text, ""))
 }
 
-fn closed(text: &str, open: char, close: char) -> (&str, &str) {
+pub(super) fn closed(text: &str, open: char, close: char) -> (&str, &str) {
     let mut depth = 1_usize;
     for (at, sign) in text.char_indices() {
         if sign == open {
