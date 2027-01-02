@@ -330,3 +330,28 @@ fn an_install_that_is_stopped_leaves_no_file() {
         assert_eq!(left, 0, "{signal}");
     }
 }
+
+#[test]
+fn a_folder_that_cannot_be_written_is_named() {
+    let dir = tempfile::tempdir().unwrap();
+    release(dir.path(), WORKS);
+    let path = path_with(dir.path(), "install", "#!/bin/sh\nexit 1\n");
+    let (output, text) = install(dir.path(), &path);
+    assert_eq!(output.status.code(), Some(1), "{text}");
+    let bin = dir.path().join("home/.rasp/bin");
+    let reason = format!(
+        "could not write to {}, so nothing was installed",
+        bin.display()
+    );
+    assert!(text.contains(&reason), "{text}");
+    assert_eq!(installed(dir.path()), [""; 0]);
+    std::fs::remove_dir_all(dir.path().join("home")).unwrap();
+    std::fs::write(dir.path().join("home"), "a file").unwrap();
+    let (output, text) = install(dir.path(), &path);
+    assert_eq!(output.status.code(), Some(1), "{text}");
+    let reason = format!(
+        "could not create {}, so nothing was installed",
+        bin.display()
+    );
+    assert!(text.contains(&reason), "{text}");
+}
