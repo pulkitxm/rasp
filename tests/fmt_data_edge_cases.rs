@@ -849,3 +849,15 @@ fn markdown_that_continues_an_open_line_or_a_note_stays_there() {
         ],
     );
 }
+
+#[test]
+fn a_syntax_error_in_toml_is_not_formatted_away() {
+    let broken = [
+        "t = {\n,\n}\n",
+        "\u{feff}\u{feff}a = 1\n",
+        "\u{c}\n",
+        "a = { b = 1,, }\n",
+    ];
+    refuses("a.toml", &broken);
+    becomes("a.toml", &[("a=1\na=2", "a = 1\na = 2\n"), (" \n\n", "")]);
+}

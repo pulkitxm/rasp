@@ -368,10 +368,27 @@ fn format_js(
     }
 }
 
+fn keeps_toml_errors(text: &str, formatted: String) -> Result<String, OxcDiagnostic> {
+    let error = |text: &str| toml::from_str::<toml::Table>(text).err();
+    if formatted == text {
+        return Ok(formatted);
+    }
+    match error(text) {
+        Some(broken) if error(&formatted).is_none() => {
+            let at = broken.span().unwrap_or_default();
+            let start = u32::try_from(at.start).unwrap_or_default();
+            let message = broken.message().trim_end().to_owned();
+            Err(OxcDiagnostic::error(message).with_label(oxc_span::Span::empty(start)))
+        }
+        _ => Ok(formatted),
+    }
+}
+
 fn format_with(settings: &Arc<Settings>, language: Language, text: &str) -> Result<String> {
     let blank = |c: char| match language {
         Language::Js(_) | Language::Mdx => c.is_whitespace(),
         Language::Html(_) => c.is_ascii_whitespace() || c == '\u{feff}',
+        Language::Toml => matches!(c, ' ' | '\t' | '\r' | '\n'),
         _ => c.is_ascii_whitespace(),
     };
     if text.trim_matches(blank).is_empty() {
@@ -428,7 +445,10 @@ fn format_with(settings: &Arc<Settings>, language: Language, text: &str) -> Resu
         }
         Language::Mdx => return format_mdx(settings, text, mdx::Markup::Formatted),
         Language::Toml => {
-            oxc_formatter_toml::format(&allocator, text, settings.toml).and_then(print)
+            let formatted = oxc_formatter_toml::format(&allocator, text, settings.toml);
+            formatted
+                .and_then(print)
+                .and_then(|new| keeps_toml_errors(text, new))
         }
         Language::Graphql => {
             oxc_formatter_graphql::format(&allocator, text, settings.graphql).and_then(print)
