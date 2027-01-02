@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 use std::slice::Iter;
 
 use super::Loaded;
+use super::around::Around;
 use super::config::{Shell, Step, Task};
 use super::graph::Node;
 use super::programs::{self, Names};
@@ -327,16 +328,23 @@ fn is_plain_here(node: &Node) -> bool {
         && !runs_a_file_first()
 }
 
+fn is_the_same_program(around: &Around, one: &Path, other: &Path) -> bool {
+    let real = |path: &Path| dunce::canonicalize(path).ok();
+    if real(one).is_some_and(|one| real(other) == Some(one)) {
+        return true;
+    }
+    let length = |path: &Path| path.metadata().ok().map(|meta| meta.len());
+    let digest = |path: &Path| around.digest_of_a_tool(path).ok();
+    length(one).is_some_and(|one| length(other) == Some(one))
+        && digest(one).is_some_and(|one| digest(other) == Some(one))
+}
+
 fn is_this_rasp(loaded: &Loaded) -> bool {
     let named = programs::first_on_path("rasp");
     let this = std::env::current_exe().ok();
-    named.zip(this).is_some_and(|(named, this)| {
-        let real = |path: &Path| dunce::canonicalize(path).ok();
-        real(&named).is_some_and(|named| real(&this) == Some(named)) || {
-            let digest = |path: &Path| loaded.around.digest_of_a_tool(path).ok();
-            digest(&named).is_some_and(|named| digest(&this) == Some(named))
-        }
-    })
+    named
+        .zip(this)
+        .is_some_and(|(named, this)| is_the_same_program(&loaded.around, &named, &this))
 }
 
 fn is_listed(path: &str, files: &[String]) -> bool {
@@ -449,10 +457,9 @@ impl Own {
             };
             (step, node)
         };
-        let programs = read.programs.into_iter().chain(["rasp"]);
         Some(Self {
             steps: read.steps.into_iter().map(as_step).collect(),
-            programs: programs.map(ToOwned::to_owned).collect(),
+            programs: read.programs.into_iter().map(ToOwned::to_owned).collect(),
         })
     }
 }

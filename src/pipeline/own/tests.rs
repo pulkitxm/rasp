@@ -1,7 +1,10 @@
 use std::path::Path;
 
+use super::super::around::Around;
 use super::super::config::Step;
-use super::{Read, is_a_function_of_the_shell, is_listed, loads_code, may_be_an_option};
+use super::{
+    Read, is_a_function_of_the_shell, is_listed, is_the_same_program, loads_code, may_be_an_option,
+};
 
 fn steps(script: &str) -> Option<Vec<Step>> {
     Read::of(script).map(|read| read.steps)
@@ -194,6 +197,29 @@ fn a_program_of_windows_is_known_with_its_ending_there_alone() {
     assert_eq!(found, cfg!(windows).then(|| vec![Step::Lint]));
     let listed = Read::of("git.exe ls-files -z | xargs.exe -0 rasp.exe lint");
     assert_eq!(listed.is_some(), cfg!(windows));
+}
+
+#[test]
+fn a_program_is_the_same_when_its_contents_are() {
+    let dir = tempfile::tempdir().unwrap();
+    let around = Around::new(dir.path());
+    let at = |name: &str| dir.path().join(name);
+    for (name, text) in [
+        ("one", "rasp 1"),
+        ("copy", "rasp 1"),
+        ("other", "rasp 2"),
+        ("long", "rasp 11"),
+    ] {
+        std::fs::write(at(name), text).unwrap();
+    }
+    let is_one = |name: &str| is_the_same_program(&around, &at("one"), &at(name));
+    assert!(is_one("one") && is_one("copy"));
+    assert!(!is_one("other") && !is_one("long") && !is_one("missing"));
+    assert!(!is_the_same_program(
+        &around,
+        &at("missing"),
+        &at("missing")
+    ));
 }
 
 #[test]

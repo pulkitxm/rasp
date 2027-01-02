@@ -251,18 +251,13 @@ fn another_rasp_on_the_path_is_another_program_and_counts_like_one() {
 
 #[cfg(unix)]
 #[test]
-fn the_same_rasp_in_another_folder_gives_the_same_key() {
+fn the_same_rasp_behind_a_link_gives_the_same_key() {
     let dir = project(&as_commands_and_steps());
     let root = dir.path();
     let machine = Machine::usual("1", "1", "1");
     let before = machine.keys(root);
     let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));
     let copy = machine.home.path().join("rasp");
-    if std::fs::hard_link(rasp, &copy).is_err() {
-        let _ = std::fs::copy(rasp, &copy).unwrap();
-    }
-    assert_eq!(machine.keys(root), before);
-    std::fs::remove_file(&copy).unwrap();
     std::os::unix::fs::symlink(rasp, &copy).unwrap();
     assert_eq!(machine.keys(root), before);
 }

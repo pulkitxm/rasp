@@ -8,7 +8,7 @@ The key of a `run` task counts every program that any input file names. A task w
 
 ## What changed
 
-1. `src/pipeline/own.rs` reads the command of a `run` task. When every part of it is understood and is one of rasp's own commands, the key counts what the built-in step of that command counts (variables, tools, settings at home and above, files around), plus `rasp` itself and the programs on the line (`git`, `xargs`). Otherwise nothing changes.
+1. `src/pipeline/own.rs` reads the command of a `run` task. When every part of it is understood and is one of rasp's own commands, the key counts what the built-in step of that command counts (variables, tools, settings at home and above, files around), plus the other programs on the line (`git`, `xargs`). The version of rasp is part of every key, as for the steps. Otherwise nothing changes.
 2. `step = "deadcode"`: runs `rasp deadcode`, counts `git`, which is the only program it starts, and every file of the project. In the schema, the docs, `rasp tasks` and `rasp plan`.
 3. The rule for all other commands is the same as before.
 
