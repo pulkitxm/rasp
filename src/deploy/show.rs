@@ -408,6 +408,8 @@ pub(super) fn plan(loaded: &Loaded, repo: &Repo, name: &str, as_json: bool) -> R
     }
     if is_refused {
         writeln!(out, "it would not start")?;
+    } else if !deployment.agents && super::started_by() == "agent" {
+        writeln!(out, "{name} {} [deploy.{name}]", super::NOT_FOR_AGENTS)?;
     } else {
         writeln!(out, "start it with `rasp deploy {name}`")?;
     }
