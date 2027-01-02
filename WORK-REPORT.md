@@ -16,20 +16,20 @@ The released program 0.1.10 and a program built from the base, both as a user th
 
 The programs of clippy, `go vet` and `dart analyze` were not installed for that user, in neither run.
 
-| Command | Same in both, of 263 |
-| --- | ---: |
-| audit, deadcode, hooks list, tasks, spell --fix | 263 |
-| spell | 261 |
-| hooks migrate | 260 |
-| plan | 259 |
-| check --fix | 254 |
-| check | 252 |
-| fmt, fmt --check | 222 |
-| lint | 211 |
-| lint --fix | 210 |
-| run | 195 |
-| ci | 193 |
-| config migrate | 28 |
+| Command                                         | Same in both, of 263 |
+| ----------------------------------------------- | -------------------: |
+| audit, deadcode, hooks list, tasks, spell --fix |                  263 |
+| spell                                           |                  261 |
+| hooks migrate                                   |                  260 |
+| plan                                            |                  259 |
+| check --fix                                     |                  254 |
+| check                                           |                  252 |
+| fmt, fmt --check                                |                  222 |
+| lint                                            |                  211 |
+| lint --fix                                      |                  210 |
+| run                                             |                  195 |
+| ci                                              |                  193 |
+| config migrate                                  |                   28 |
 
 These numbers are from before the repairs below. `config migrate` differs nearly everywhere because its last line names more tools now.
 
