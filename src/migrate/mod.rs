@@ -1,6 +1,7 @@
 mod actions;
 #[cfg(feature = "js")]
 mod biome;
+mod comments;
 mod eslint;
 mod format;
 mod globs;
@@ -373,6 +374,30 @@ fn on_disk(path: &Path) -> Result<Option<String>> {
 }
 
 fn remove_source(files: &mut Files, removal: &Removal) -> Result<Option<String>> {
+    let paths = match removal {
+        Removal::Files(paths) | Removal::KeyAndFiles(_, paths) => paths.clone(),
+        Removal::PackageKey(_) => Vec::new(),
+        Removal::Table(path, _) | Removal::IniSection(path, _) => vec![path.clone()],
+    };
+    let comments = |files: &Files| -> Result<usize> {
+        let counts = paths.iter().map(|path| {
+            let text = files.read(path)?.unwrap_or_default();
+            Ok(comments::count(path, &text))
+        });
+        counts.sum()
+    };
+    let before = comments(files)?;
+    let Some(said) = taken_out(files, removal)? else {
+        return Ok(None);
+    };
+    Ok(Some(match before.saturating_sub(comments(files)?) {
+        0 => said,
+        1 => format!("{said}; the comment in it did not go over"),
+        lost => format!("{said}; the {lost} comments in it did not go over"),
+    }))
+}
+
+fn taken_out(files: &mut Files, removal: &Removal) -> Result<Option<String>> {
     match removal {
         Removal::Files(paths) => {
             let names: Vec<String> = paths.iter().map(|path| files.shown(path)).collect();
@@ -382,8 +407,8 @@ fn remove_source(files: &mut Files, removal: &Removal) -> Result<Option<String>>
             Ok(Some(format!("removed {}", names.join(" and "))))
         }
         Removal::KeyAndFiles(key, paths) => {
-            let of_the_key = remove_source(files, &Removal::PackageKey(key))?;
-            let of_the_files = remove_source(files, &Removal::Files(paths.clone()))?;
+            let of_the_key = taken_out(files, &Removal::PackageKey(key))?;
+            let of_the_files = taken_out(files, &Removal::Files(paths.clone()))?;
             let removed = of_the_key.into_iter().chain(of_the_files);
             Ok(Some(removed.collect::<Vec<_>>().join("\n")))
         }

@@ -45,6 +45,7 @@ pub(crate) fn without_section(text: &str, name: &str) -> String {
     let mut kept = Vec::new();
     let mut comments = Vec::new();
     let mut inside = false;
+    let mut is_below_a_value = false;
     let mut option = None;
     for line in text.split_inclusive('\n') {
         let indent = line.len() - line.trim_start().len();
@@ -59,10 +60,18 @@ pub(crate) fn without_section(text: &str, name: &str) -> String {
         }
         if !inside {
             kept.push(line);
-        } else if line.starts_with(['#', ';']) || (line.trim().is_empty() && !comments.is_empty()) {
+        } else if line.starts_with(['#', ';']) {
             comments.push(line);
-        } else {
+        } else if !line.trim().is_empty() {
             comments.clear();
+            is_below_a_value = true;
+        } else {
+            if is_below_a_value {
+                comments.clear();
+            } else if !comments.is_empty() {
+                comments.push(line);
+            }
+            is_below_a_value = false;
         }
     }
     kept.append(&mut comments);
@@ -122,6 +131,13 @@ mod tests {
         assert_eq!(
             without_section(text, "flake8"),
             "[metadata]\nname = shop\n\n[isort]\nprofile = black\n"
+        );
+        assert_eq!(
+            without_section(
+                "[flake8]\n# of flake8\nselect = E\n# of flake8\n\n# of isort\n; too\n[isort]\nprofile = black\n",
+                "flake8"
+            ),
+            "# of isort\n; too\n[isort]\nprofile = black\n"
         );
         assert!(is_empty(&without_section(
             "# config\n[flake8]\nselect = E\n",

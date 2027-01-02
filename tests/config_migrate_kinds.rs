@@ -271,3 +271,28 @@ fn the_local_plugins_of_flake8_are_named() {
     );
     assert_eq!(repo.read(".flake8"), config);
 }
+
+#[test]
+fn comments_that_do_not_go_over_are_counted() {
+    let repo = Repo::new(&[
+        (
+            "_typos.toml",
+            "# names\n[default.extend-words]\nshopr = \"shopr\" # a shop\n",
+        ),
+        (
+            "setup.cfg",
+            "[flake8]\n# why\nselect = E\n\n# of the package\n[metadata]\nname = shop\n",
+        ),
+    ]);
+    let out = repo.migrate();
+    for said in [
+        "removed _typos.toml; the 2 comments in it did not go over",
+        "removed [flake8] from setup.cfg; the comment in it did not go over",
+    ] {
+        assert!(out.contains(said), "{said} is missing:\n{out}");
+    }
+    assert_eq!(
+        repo.read("setup.cfg"),
+        "# of the package\n[metadata]\nname = shop\n"
+    );
+}
