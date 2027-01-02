@@ -2938,20 +2938,26 @@ fn a_path_from_the_root_counts_beside_the_repository_and_never_a_folder_of_the_s
     let root = dunce::canonicalize(dir.path()).unwrap();
     let beside = tempfile::tempdir().unwrap();
     write(beside.path(), "a.txt", "1\n");
-    let mut settings = String::new();
-    for (name, folder) in [
+    let folders = [
         ("temp", std::env::temp_dir()),
         ("home", std::env::home_dir().unwrap()),
         ("system", PathBuf::from("/usr")),
         ("top", PathBuf::from("/")),
         ("near", root.join("near")),
         ("beside", dunce::canonicalize(beside.path()).unwrap()),
-    ] {
-        settings.push_str(&format!(
-            "include(\":{name}\")\nproject(\":{name}\").projectDir = file(\"{}\")\n",
-            as_text(&folder)
-        ));
-    }
+    ];
+    let settings: String = folders
+        .iter()
+        .flat_map(|(name, folder)| {
+            [
+                format!("include(\":{name}\")\n"),
+                format!(
+                    "project(\":{name}\").projectDir = file(\"{}\")\n",
+                    as_text(folder)
+                ),
+            ]
+        })
+        .collect();
     write(dir.path(), "app/settings.gradle", &settings);
     let is_kept = || is_cached(&run(dir.path(), &["run", "test"]), "test");
     assert!(!is_kept());
@@ -2989,7 +2995,9 @@ fn two_hundred_packages_that_share_their_manifests_are_planned_in_good_time() {
             &format!("libs/l{at}/tsconfig.json"),
             "{\"extends\": \"../../tsconfig.base.json\"}\n",
         );
-        let import = format!("import '@o/l{}';\n", at / 2);
+        let import: String = (1..4)
+            .map(|step| format!("import '@o/l{}';\n", (at * 7 + step) % MANY))
+            .collect();
         write(dir.path(), &format!("libs/l{at}/src/index.ts"), &import);
     }
     let base = format!(

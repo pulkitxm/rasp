@@ -13,7 +13,7 @@ use crate::workspaces::{self, Upstream, Workspace, detect};
 
 #[derive(Debug)]
 pub(super) struct Aliases {
-    manifest: PathBuf,
+    pub(super) manifest: PathBuf,
     pub(super) all: Vec<Alias>,
 }
 
@@ -65,6 +65,7 @@ pub(super) struct Memory {
     tables: Shelf<PathBuf, Option<Arc<toml::Table>>>,
     scripts: Shelf<PathBuf, (Arc<Mentions>, Arc<Aliases>)>,
     modules: Shelf<PathBuf, Arc<Aliases>>,
+    carried: Shelf<PathBuf, Arc<[PathBuf]>>,
     used: Shelf<(PathBuf, PathBuf), Arc<[usize]>>,
     packages: Shelf<(PathBuf, PathBuf), PathBuf>,
     workspaces: Shelf<PathBuf, Option<Arc<Whole>>>,
@@ -209,6 +210,14 @@ impl Known {
             &path.to_path_buf(),
             || Arc::new(Aliases::of(path, make())),
         )
+    }
+
+    pub(super) fn carried(
+        &self,
+        folder: &Path,
+        make: impl FnOnce() -> Arc<[PathBuf]>,
+    ) -> Arc<[PathBuf]> {
+        self.once(|memory| &mut memory.carried, &folder.to_path_buf(), make)
     }
 
     pub(super) fn used(&self, folder: &Path, aliases: &Aliases) -> Arc<[usize]> {

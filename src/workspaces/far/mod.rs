@@ -186,7 +186,7 @@ impl Place {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub(crate) struct Direct {
     pub(crate) places: BTreeSet<Place>,
     pub(crate) files: BTreeSet<PathBuf>,
@@ -369,16 +369,22 @@ impl Known {
         let found = match manifests {
             Some([]) => Arc::default(),
             Some(manifests) => Arc::new(self.look(dir, manifests, above)),
-            None => Arc::new(self.look(dir, &manifests_in(dir, &BTreeSet::new()), above)),
+            None => Arc::new(self.look(dir, &self.manifests_of_a_far_folder(dir), above)),
         };
         drop(self.memory(|memory| memory.folders.insert(key, Arc::clone(&found))));
         found
     }
 
     fn look(&self, dir: &Path, manifests: &[PathBuf], above: Above<'_>) -> Direct {
-        let Some(dir) = real(dir) else {
+        let Some(mut reader) = self.reader(dir, manifests, above) else {
             return Direct::default();
         };
+        reader.follow_aliases(above.root);
+        reader.found
+    }
+
+    fn reader(&self, dir: &Path, manifests: &[PathBuf], above: Above<'_>) -> Option<Reader<'_>> {
+        let dir = real(dir)?;
         let repository = dir.ancestors().find(|folder| folder.join(".git").exists());
         let root = || real(above.root).filter(|root| dir.starts_with(root));
         let mut reader = Reader {
@@ -394,7 +400,20 @@ impl Known {
             wanted_of_maven: BTreeSet::new(),
         };
         reader.look(manifests);
-        reader.found
+        Some(reader)
+    }
+
+    fn aliases_of(&self, folder: &Path, root: &Path) -> Arc<[PathBuf]> {
+        self.carried(folder, || {
+            let manifests = self.manifests_of_a_far_folder(folder);
+            let above = Above {
+                root,
+                workspace: None,
+            };
+            let reader = self.reader(folder, &manifests, above);
+            let sets = reader.into_iter().flat_map(|reader| reader.aliases);
+            sets.map(|set| set.manifest.clone()).collect()
+        })
     }
 
     pub(crate) fn reach(&self, workspace: &Workspace, package: &Path) -> BTreeSet<PathBuf> {
@@ -477,7 +496,6 @@ impl Reader<'_> {
         }
         self.texts = texts;
         self.follow_maven();
-        self.follow_aliases();
     }
 
     fn also(&mut self, path: &Path) {
@@ -704,7 +722,7 @@ impl Reader<'_> {
         _ = self.found.places.insert(Place::new(dir, others, true));
     }
 
-    fn follow_aliases(&mut self) {
+    fn follow_aliases(&mut self, root: &Path) {
         let sets = std::mem::take(&mut self.aliases);
         let is_far = |alias: &Alias, dir: &Path| {
             !alias.target.starts_with(dir) && !dir.starts_with(&alias.target)
@@ -713,16 +731,20 @@ impl Reader<'_> {
         if !all.any(|alias| is_far(alias, &self.dir)) {
             return;
         }
-        let mut left = vec![self.dir.clone()];
-        while let Some(folder) = left.pop() {
-            for set in &sets {
-                for index in self.known.used(&folder, set).iter() {
-                    if let Some(alias) = set.all.get(*index)
-                        && is_far(alias, &self.dir)
-                    {
-                        left.extend(self.use_alias(alias));
-                    }
-                }
+        let mut left: Vec<(PathBuf, &Arc<Aliases>)> =
+            sets.iter().map(|set| (self.dir.clone(), set)).collect();
+        while let Some((folder, set)) = left.pop() {
+            for index in self.known.used(&folder, set).iter() {
+                let alias = set.all.get(*index);
+                let Some(alias) = alias.filter(|alias| is_far(alias, &self.dir)) else {
+                    continue;
+                };
+                let Some(reached) = self.use_alias(alias) else {
+                    continue;
+                };
+                let theirs = self.known.aliases_of(&reached, root);
+                let missing = sets.iter().filter(|set| !theirs.contains(&set.manifest));
+                left.extend(missing.map(|set| (reached.clone(), set)));
             }
         }
     }
