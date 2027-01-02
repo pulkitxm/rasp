@@ -344,12 +344,15 @@ fn holds_settings(path: &Path) -> bool {
     let headers: &[&str] = match name {
         ".flake8" | ".isort.cfg" => return true,
         name if eslint::is_config(name) => return true,
-        "setup.cfg" | "tox.ini" => &["[flake8]", "[isort]", "[tool:isort]"],
-        "pyproject.toml" => &["[tool.black]", "[tool.isort]", "[tool.flake8]"],
+        "setup.cfg" | "tox.ini" => &["flake8", "isort", "tool:isort"],
+        "pyproject.toml" => &["tool.black", "tool.isort", "tool.flake8"],
         _ => return false,
     };
-    crate::engine::read_text(path)
-        .is_ok_and(|text| text.lines().any(|line| headers.contains(&line.trim_end())))
+    crate::engine::read_text(path).is_ok_and(|text| {
+        text.lines()
+            .filter_map(ini::header)
+            .any(|header| headers.contains(&header))
+    })
 }
 
 fn unread(files: &Files) -> Option<String> {
