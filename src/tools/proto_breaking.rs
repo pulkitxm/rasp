@@ -108,15 +108,26 @@ pub(crate) fn compared_files(root: &Path, dir: &Path, files: &[String]) -> Resul
     Ok(files.map(|(_, file)| file).collect())
 }
 
-pub(crate) fn states(root: &Path, dir: &Path, files: &[String]) -> Result<Vec<String>> {
+pub(crate) fn states(root: &Path, dir: &Path, files: &[String]) -> Result<Vec<Compared>> {
     let homes = compared(root, dir, files)?;
     let states = homes.into_values().filter_map(|(home, _)| {
         let against = home.config.lint.protobuf.against()?;
         let place = place_of(root, &home, against);
         let state = state(&place, against, Repository::of(&place, root));
-        Some(state.unwrap_or_else(|error| format!("{error:#}")))
+        Some(Compared {
+            base: home.base.clone(),
+            against: against.to_owned(),
+            state: state.unwrap_or_else(|error| format!("{error:#}")),
+        })
     });
     Ok(states.collect())
+}
+
+#[derive(Debug)]
+pub(crate) struct Compared {
+    pub(crate) base: PathBuf,
+    pub(crate) against: String,
+    pub(crate) state: String,
 }
 
 fn is_a_config(file: &Path) -> bool {

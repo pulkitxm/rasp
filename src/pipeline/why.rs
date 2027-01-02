@@ -1,16 +1,14 @@
 use std::collections::BTreeSet;
-use std::path::PathBuf;
-use std::sync::Arc;
 
 use serde::Serialize;
 
-use super::cache::{self, Content, Reads};
+use super::cache::Reads;
 use super::graph::Node;
 use super::machine::{self, Wanted};
-use super::notes::{Change, Difference, End, INSIDE, LastRun, Notes, Part, inside_the_task};
+use super::notes::{self, Change, Difference, End, INSIDE, LastRun, Notes, Part};
 use super::programs;
 use super::secrets::Secrets;
-use super::{Hashed, Hashes, Keyring, inputs_for, step, step_of};
+use super::{BASE, Keyring, inputs_for, place_of, step, step_of};
 use crate::style::visible_lines;
 
 #[derive(Debug, Clone, Serialize)]
@@ -22,6 +20,8 @@ pub(crate) struct Reason {
     change: Option<&'static str>,
     #[serde(rename = "where", skip_serializing_if = "Option::is_none")]
     place: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    count: Option<usize>,
     text: String,
     #[serde(skip)]
     is_expected: bool,
@@ -29,6 +29,13 @@ pub(crate) struct Reason {
 
 const FIRST: &str = "first";
 const NEVER: &str = "never";
+const MORE: &str = "more";
+const ELSEWHERE: &str = "elsewhere";
+const MOST_REASONS: usize = 50;
+const NOT_COMPARED: &str =
+    "an input changed, but rasp cannot say which, because the last run was on another machine";
+const REST_NOT_COMPARED: &str =
+    "rasp cannot say what else changed, because the last run was on another machine";
 
 impl Reason {
     fn new(kind: &'static str, text: impl Into<String>) -> Self {
@@ -37,6 +44,7 @@ impl Reason {
             name: None,
             change: None,
             place: None,
+            count: None,
             text: text.into(),
             is_expected: false,
         }
@@ -72,13 +80,26 @@ pub(super) fn is_first(reasons: &[Reason]) -> bool {
     reasons.iter().any(|reason| reason.kind == FIRST)
 }
 
+pub(super) fn say_once(reasons: &mut [Reason], is_said: &mut bool) {
+    if let Some(first) = reasons.first_mut()
+        && first.kind == ELSEWHERE
+    {
+        first.is_expected = std::mem::replace(is_said, true);
+    }
+}
+
 pub(super) fn in_short(reasons: &[Reason]) -> Option<String> {
     let (first, others) = reasons.split_first()?;
     if first.is_expected {
         return None;
     }
     let place = first.place.as_ref().map(|place| format!(" ({place})"));
-    let more = (!others.is_empty()).then(|| format!(", and {} more", others.len()));
+    let others: usize = others
+        .iter()
+        .filter(|other| other.kind != ELSEWHERE)
+        .map(|other| other.count.unwrap_or(1))
+        .sum();
+    let more = (others > 0).then(|| format!(", and {others} more"));
     let text = format!(
         "{}{}{}",
         first.text,
@@ -101,6 +122,8 @@ const fn word(change: Change) -> &'static str {
         Change::Changed => "changed",
         Change::New => "new",
         Change::Gone => "gone",
+        Change::Counted => "counted",
+        Change::LeftOut => "left-out",
     }
 }
 
@@ -109,30 +132,30 @@ const fn said(change: Change) -> &'static str {
         Change::Changed => "changed",
         Change::New => "is new",
         Change::Gone => "is gone",
+        Change::Counted => "counts now",
+        Change::LeftOut => "does not count any more",
     }
 }
 
 const fn counts(change: Change) -> &'static str {
     match change {
         Change::Changed => "changed",
-        Change::New => "counts now",
-        Change::Gone => "does not count any more",
+        Change::New | Change::Counted => "counts now",
+        Change::Gone | Change::LeftOut => "does not count any more",
     }
 }
 
 pub(super) struct Question<'a> {
     pub(super) ring: Keyring<'a>,
-    pub(super) index: usize,
     pub(super) node: &'a Node,
     pub(super) keys: &'a [Option<String>],
-    pub(super) hashes: &'a mut Hashes,
     pub(super) unread: Option<&'a str>,
     pub(super) is_told: bool,
     pub(super) last: Option<LastRun>,
 }
 
 impl Question<'_> {
-    pub(super) fn answer(&mut self, key: Option<&str>, notes: &Notes) -> Vec<Reason> {
+    pub(super) fn answer(&self, key: Option<&str>, notes: &Notes) -> Vec<Reason> {
         let mut reasons = match key {
             Some(key) => self.since_the_last_run(key, notes),
             None => vec![self.never()],
@@ -180,13 +203,13 @@ impl Question<'_> {
         )
     }
 
-    fn since_the_last_run(&mut self, key: &str, notes: &Notes) -> Vec<Reason> {
+    fn since_the_last_run(&self, key: &str, notes: &Notes) -> Vec<Reason> {
         let spec = &self.node.spec;
         if spec.setup && (spec.creates.is_empty() || spec.inputs.is_none()) {
             let text = "a setup task without `inputs` and `creates` runs each time it is needed";
             return vec![Reason::expected(NEVER, text)];
         }
-        let Some(last) = self.last.take() else {
+        let Some(last) = &self.last else {
             return vec![Reason::new(FIRST, "no earlier run is in the cache")];
         };
         let rasp = env!("CARGO_PKG_VERSION");
@@ -194,10 +217,30 @@ impl Question<'_> {
             let text = format!("rasp is {rasp} now, the last run used {}", last.rasp);
             return vec![Reason::new("rasp", text)];
         }
-        let found = self.differences(&last, notes);
-        if !found.is_empty() {
-            let mut finder = Finder::new(self, notes);
-            return found.iter().map(|found| finder.reason(found)).collect();
+        let (found, sees_only_names) = self.differences(last, notes);
+        let was_limited = found
+            .iter()
+            .any(|found| found.part == Part::Compared && found.name == BASE);
+        let finder = Finder::new(self, notes);
+        let named = found.iter().take(MOST_REASONS);
+        let mut reasons: Vec<Reason> = named.map(|found| finder.reason(found)).collect();
+        let more = found.len().saturating_sub(MOST_REASONS);
+        if more > 0 {
+            reasons.push(Reason {
+                count: Some(more),
+                ..Reason::new(MORE, format!("{more} more inputs changed"))
+            });
+        }
+        if sees_only_names && last.key != key && !was_limited {
+            let text = if reasons.is_empty() {
+                NOT_COMPARED
+            } else {
+                REST_NOT_COMPARED
+            };
+            reasons.push(Reason::new(ELSEWHERE, text));
+        }
+        if !reasons.is_empty() {
+            return reasons;
         }
         if last.key != key {
             return vec![Reason::new(
@@ -218,40 +261,36 @@ impl Question<'_> {
         }]
     }
 
-    fn contents(&mut self) -> Vec<(PathBuf, Arc<Content>)> {
-        let node = self.node;
-        let own = Hashed::of(node).and_then(|wanted| {
-            let content = Arc::clone(self.hashes.get(&wanted)?);
-            Some((wanted.dir, content))
-        });
-        let upstream = self
-            .hashes
-            .upstream(self.index, false, || Hashed::upstream(node));
-        let upstream = upstream.unwrap_or_default().into_iter();
-        let upstream = upstream.map(|(wanted, content)| (wanted.dir.clone(), content));
-        own.into_iter().chain(upstream).collect()
-    }
-
     fn shown(&self, found: &Difference) -> String {
-        let name = &found.name;
-        if found.part != Part::Inputs || name.is_empty() {
-            return name.clone();
+        if !found.part.is_of_files() || found.name.starts_with("~/") {
+            return found.name.clone();
         }
-        let folder = if name.ends_with('/') { "/" } else { "" };
-        let path = self.node.dir.join(name);
-        let shown = crate::engine::relative(&self.ring.loaded.root, &path);
-        cache::plain(&shown) + folder
+        let root = &self.ring.loaded.root;
+        let path = notes::below(root, &found.folder, &found.name);
+        let shown = place_of(root, &path);
+        match found.name.as_str() {
+            "" if shown == "." => String::new(),
+            name if name.is_empty() || name.ends_with('/') => shown + "/",
+            _ => shown,
+        }
     }
 
-    fn differences(&self, last: &LastRun, notes: &Notes) -> Vec<Difference> {
-        let loaded = self.ring.loaded;
-        let mut found = last.differences(notes);
-        found.extend(last.differences_of_settings(
-            self.ring.cache,
-            &loaded.id_of_settings(),
-            || loaded.settings().clone(),
-        ));
-        let own = inside_the_task(&self.node.task);
+    fn differences(&self, last: &LastRun, notes: &Notes) -> (Vec<Difference>, bool) {
+        let compared = self.ring.loaded.store.differences(last, notes);
+        let mut found = compared.found;
+        let root = &self.ring.loaded.root;
+        for found in &mut found {
+            if !found.part.is_of_files() || found.name.is_empty() {
+                continue;
+            }
+            let path = notes::below(root, &found.folder, &found.name);
+            found.change = match found.change {
+                Change::Gone if path.symlink_metadata().is_ok() => Change::LeftOut,
+                Change::New if last.began_after(&path) => Change::Counted,
+                change => change,
+            };
+        }
+        let own = notes::inside_the_task(&self.node.task);
         let is_own = |name: &str| name.contains(&own);
         let settings: Vec<String> = found
             .iter()
@@ -271,13 +310,14 @@ impl Question<'_> {
             Part::Settings if is_own(&found.name) => 0,
             Part::Task => 0,
             Part::Inputs => 1,
-            Part::Upstream | Part::Workspace => 2,
+            Part::Upstream | Part::Far | Part::Named | Part::Workspace => 2,
             Part::Settings => 3,
             Part::Around | Part::Project | Part::Names => 4,
-            Part::PassedVariables | Part::CompilerVariables | Part::Variables | Part::Secrets => 5,
-            Part::Programs => 6,
-            Part::Compared => 7,
-            Part::Dependencies => 8,
+            Part::PassedVariables | Part::Secrets => 5,
+            Part::CompilerVariables | Part::Variables => 6,
+            Part::Programs => 7,
+            Part::Compared => 8,
+            Part::Dependencies => 9,
         };
         found.sort_by_key(rank);
         let mut seen = BTreeSet::new();
@@ -285,29 +325,28 @@ impl Question<'_> {
             Part::Settings if found.name.is_empty() => !is_told_by_the_task,
             Part::Settings => found.name.contains(INSIDE) || !has_settings(&found.name),
             Part::Task => !changes_the_task,
-            Part::Inputs | Part::Upstream | Part::Workspace | Part::Around | Part::Project => {
+            part if part.is_of_files() => {
                 let shown = self.shown(found);
                 !settings.contains(&shown) && seen.insert(shown)
             }
-            Part::Names => seen.insert(found.name.clone()),
             Part::PassedVariables | Part::CompilerVariables | Part::Variables | Part::Secrets => {
                 seen.insert(format!("${}", found.name))
             }
-            Part::Programs | Part::Compared | Part::Dependencies => true,
+            Part::Compared => found.name != BASE || found.change != Change::New,
+            _ => true,
         });
-        found
+        (found, compared.sees_only_names)
     }
 }
 
 struct Finder<'q, 'a> {
-    question: &'q mut Question<'a>,
+    question: &'q Question<'a>,
     notes: &'q Notes,
     patterns: Vec<(String, Reads)>,
-    contents: Option<Vec<(PathBuf, Arc<Content>)>>,
 }
 
 impl<'q, 'a> Finder<'q, 'a> {
-    fn new(question: &'q mut Question<'a>, notes: &'q Notes) -> Self {
+    fn new(question: &'q Question<'a>, notes: &'q Notes) -> Self {
         let inputs = question.node.spec.inputs.iter().flatten();
         let patterns = inputs
             .filter(|input| !input.starts_with('!'))
@@ -320,11 +359,10 @@ impl<'q, 'a> Finder<'q, 'a> {
             question,
             notes,
             patterns,
-            contents: None,
         }
     }
 
-    fn reason(&mut self, found: &Difference) -> Reason {
+    fn reason(&self, found: &Difference) -> Reason {
         let name = self.question.shown(found);
         let is_of = |change| found.change == change;
         let (kind, text) = match found.part {
@@ -360,6 +398,8 @@ impl<'q, 'a> Finder<'q, 'a> {
             }
             Part::Inputs
             | Part::Upstream
+            | Part::Far
+            | Part::Named
             | Part::Workspace
             | Part::Around
             | Part::Project
@@ -384,13 +424,21 @@ impl<'q, 'a> Finder<'q, 'a> {
                 "program",
                 format!("the program {name} {}", counts(found.change)),
             ),
+            Part::Compared if name == BASE && is_of(Change::Gone) => {
+                let text = "its last run was limited by `--affected`, this one is not";
+                ("compared", text.to_owned())
+            }
             Part::Compared => ("compared", format!("{name} {}", counts(found.change))),
             Part::Dependencies => (
                 "task",
                 match found.change {
                     Change::Changed => format!("the task {name}, which it depends on, changed"),
-                    Change::New => format!("it depends on the task {name} now"),
-                    Change::Gone => format!("it does not depend on the task {name} any more"),
+                    Change::New | Change::Counted => {
+                        format!("it depends on the task {name} now")
+                    }
+                    Change::Gone | Change::LeftOut => {
+                        format!("it does not depend on the task {name} any more")
+                    }
                 },
             ),
         };
@@ -413,22 +461,27 @@ impl<'q, 'a> Finder<'q, 'a> {
         step_of(self.question.node).map(super::config::Step::description)
     }
 
-    fn place(&mut self, found: &Difference) -> Option<String> {
+    fn place(&self, found: &Difference) -> Option<String> {
         let spec = &self.question.node.spec;
         let name = found.name.as_str();
         Some(match found.part {
             Part::Settings | Part::Compared => return None,
             Part::Task => self.of_the_task("the settings"),
-            Part::Inputs => self.place_of_an_input(name),
+            Part::Inputs => return self.place_of_an_input(name, found.change),
             Part::Upstream => "in a package it depends on".to_owned(),
+            Part::Far => self.named_in(&found.folder),
+            Part::Named => self.named_in(name),
             Part::Workspace => "counts for every package of the workspace".to_owned(),
             Part::Around => self.step().map_or_else(
                 || "chooses which programs run".to_owned(),
                 |step| format!("`{step}` reads it as a setting"),
             ),
             Part::Project => format!("`{}` reads it too", self.step()?),
-            Part::Names => format!("`{}` looks at every name of a Python file", self.step()?),
+            Part::Names => format!("`{}` looks at the name of every such file", self.step()?),
             Part::PassedVariables => self.of_the_task("`pass_env`"),
+            Part::CompilerVariables if name == crate::strict::VARIABLE => {
+                "it makes rasp strict".to_owned()
+            }
             Part::CompilerVariables => "compilers read it".to_owned(),
             Part::Secrets if spec.needs_env.iter().any(|needed| needed == name) => {
                 self.of_the_task("`needs_env`")
@@ -441,14 +494,33 @@ impl<'q, 'a> Finder<'q, 'a> {
         })
     }
 
-    fn place_of_an_input(&self, name: &str) -> String {
+    fn named_in(&self, place: &str) -> String {
+        self.notes.namer_of(place).map_or_else(
+            || "a manifest above its folder leads to it".to_owned(),
+            |manifest| format!("{manifest} names it"),
+        )
+    }
+
+    fn place_of_an_input(&self, name: &str, change: Change) -> Option<String> {
         let spec = &self.question.node.spec;
+        let is_matched = |patterns: &[String]| {
+            Reads::new(patterns, &[], false).is_ok_and(|reads| reads.file(name))
+        };
+        if change == Change::LeftOut {
+            return Some(match &spec.inputs {
+                _ if is_matched(&spec.outputs) => self.of_the_task("`outputs`") + " hold it",
+                Some(inputs) if !is_matched(inputs) => {
+                    "nothing in ".to_owned() + &self.of_the_task("`inputs`") + " matches it"
+                }
+                _ => "an ignore file leaves it out".to_owned(),
+            });
+        }
         if spec.inputs.is_none() {
-            return match self.step() {
+            return Some(match self.step() {
                 Some(step) => format!("`{step}` reads every file of its folder"),
                 None if spec.setup => "a setup task without `inputs` counts every file".to_owned(),
                 None => self.of_the_task("`cache = true`") + " counts every file",
-            };
+            });
         }
         let folder = name.strip_suffix('/');
         let mut patterns = self.patterns.iter();
@@ -456,13 +528,14 @@ impl<'q, 'a> Finder<'q, 'a> {
             folder.map_or_else(|| reads.file(name), |folder| reads.may_be_below(folder))
         });
         match pattern {
-            Some((pattern, _)) => self.of_the_task(&format!("`{pattern}` in `inputs`")),
-            None if name.is_empty() => self.of_the_task("`inputs`"),
-            None => self.of_the_task("`args`"),
+            Some((pattern, _)) => Some(self.of_the_task(&format!("`{pattern}` in `inputs`"))),
+            None if name.is_empty() => Some(self.of_the_task("`inputs`")),
+            None if change == Change::Gone => None,
+            None => Some(self.of_the_task("`args`")),
         }
     }
 
-    fn place_of_a_variable(&mut self, name: &str) -> Option<String> {
+    fn place_of_a_variable(&self, name: &str) -> Option<String> {
         if let Some(step) = self.step() {
             return Some(format!("programs of `{step}` read it"));
         }
@@ -475,7 +548,7 @@ impl<'q, 'a> Finder<'q, 'a> {
         machine::is_read_by_tools(name).then(|| "many programs read it".to_owned())
     }
 
-    fn place_of_a_program(&mut self, name: &str) -> Option<String> {
+    fn place_of_a_program(&self, name: &str) -> Option<String> {
         if let Some(step) = self.step() {
             return Some(format!("`{step}` may start it"));
         }
@@ -488,7 +561,7 @@ impl<'q, 'a> Finder<'q, 'a> {
         let file = called
             .into_iter()
             .find(|path| machine::does_name(path, wanted))
-            .map(|path| crate::engine::relative(root, &path));
+            .map(|path| place_of(root, &path));
         if let Some(file) = file.or_else(|| self.file_that_names(wanted)) {
             return Some(format!("{file} starts it"));
         }
@@ -500,13 +573,12 @@ impl<'q, 'a> Finder<'q, 'a> {
         Some(format!("{starter} starts it"))
     }
 
-    fn file_that_names(&mut self, wanted: Wanted<'_>) -> Option<String> {
-        let question = &mut *self.question;
-        let contents = self.contents.get_or_insert_with(|| question.contents());
+    fn file_that_names(&self, wanted: Wanted<'_>) -> Option<String> {
         let root = &self.question.ring.loaded.root;
-        contents.iter().find_map(|(dir, content)| {
-            let file = machine::file_that_names(dir, content, wanted)?;
-            Some(crate::engine::relative(root, &dir.join(file)))
+        self.notes.contents().find_map(|(folder, content)| {
+            let dir = notes::below(root, folder, "");
+            let file = machine::file_that_names(&dir, content, wanted)?;
+            Some(place_of(root, &dir.join(file)))
         })
     }
 }

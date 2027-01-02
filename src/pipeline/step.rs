@@ -14,7 +14,7 @@ use super::graph::Node;
 use super::machine::JAVA_HOME;
 use super::notes::{Notes, Part};
 use super::programs::{self, Names};
-use super::{Loaded, commit_of, commits_of_range, up_to_repository};
+use super::{Loaded, commit_of, commits_of_range, shown, up_to_repository};
 use crate::script::ScriptKind;
 
 const FAMILIES: [&str; 11] = [
@@ -141,7 +141,7 @@ fn tools(step: Step, loaded: &Loaded, dir: &Path, files: &[String], notes: &mut 
                 let start = seen.len();
                 programs::add_file(around, &mut seen, &file);
                 notes.program(
-                    &file.to_string_lossy(),
+                    &shown(&loaded.root, &file),
                     seen.get(start..).unwrap_or_default(),
                 );
             }
@@ -151,7 +151,7 @@ fn tools(step: Step, loaded: &Loaded, dir: &Path, files: &[String], notes: &mut 
     if tools.contains_key("java")
         && let Some(home) = std::env::var_os(JAVA_HOME)
     {
-        notes.variable(Part::Variables, JAVA_HOME, home.as_encoded_bytes());
+        notes.add(Part::Variables, JAVA_HOME, home.as_encoded_bytes());
         seen.extend(home.as_encoded_bytes());
         seen.push(0);
     }
@@ -374,11 +374,11 @@ pub(super) fn surroundings(
     if notes.are_wanted() {
         for (name, value) in read_variables() {
             let name = name.to_string_lossy();
-            notes.variable(Part::Variables, &name, value.as_encoded_bytes());
+            notes.add(Part::Variables, &name, value.as_encoded_bytes());
         }
     }
     let beside = files_beside(node, step, loaded, files)?;
-    notes.files(Part::Around, &beside);
+    notes.files(Part::Around, &loaded.root, &beside);
     parts.push(cache::hash_files(&beside)?);
     if node.spec.inputs.is_none() {
         if around::reads_settings_alone(step, files) {
@@ -387,7 +387,7 @@ pub(super) fn surroundings(
             }
         } else {
             let above = above(node, step, loaded, files)?;
-            notes.files(Part::Around, &above);
+            notes.files(Part::Around, &loaded.root, &above);
             parts.push(cache::hash_files(&above)?);
         }
     }
@@ -396,7 +396,7 @@ pub(super) fn surroundings(
             let commit = commit_of(&loaded.root, name)
                 .or_else(|| commits_of_range(&loaded.root, name))
                 .unwrap_or_else(|| name.to_owned());
-            notes.text(Part::Compared, name, &commit);
+            notes.add(Part::Compared, name, commit.as_bytes());
             parts.push(commit);
         }
     }

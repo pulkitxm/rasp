@@ -13,7 +13,7 @@ use super::Hashed;
 use super::cache::{Cache, Content, Found};
 use super::config::Step;
 use super::machine::Named;
-use super::notes::{Notes, Part, digest_of_a_file};
+use super::notes::{Notes, Part, Source};
 use crate::cache::{FileState, ResultCache};
 use crate::output::hex;
 use crate::script::ScriptKind;
@@ -124,7 +124,7 @@ struct Together {
 struct Seen {
     files: Option<Arc<Found>>,
     together: HashMap<Vec<Kind>, Together>,
-    folders: HashMap<PathBuf, String>,
+    folders: HashMap<PathBuf, Together>,
 }
 
 pub(super) fn digest_in_pieces(path: &Path) -> std::io::Result<String> {
@@ -315,16 +315,11 @@ impl Around {
         Ok(together)
     }
 
-    fn below_the_project(&self, name: &str) -> String {
-        if self.top == self.root {
-            return name.to_owned();
-        }
-        crate::engine::relative(&self.root, &self.top.join(name))
-    }
-
-    fn note(&self, part: Part, read: &Read, notes: &mut Notes) {
-        for (name, digest) in read {
-            notes.file(part, self.below_the_project(name), digest_of_a_file(digest));
+    fn note(&self, part: Part, folder: &Path, read: &Together, notes: &mut Notes) {
+        if notes.are_wanted() {
+            let folder = super::place_of(&self.root, folder);
+            let source = Source::Read(Arc::clone(&read.read));
+            notes.list(part, folder, &read.hash, source);
         }
     }
 
@@ -345,22 +340,27 @@ impl Around {
         notes: &mut Notes,
     ) -> Result<Vec<String>> {
         let mut parts = Vec::new();
+        let mut noted = Vec::new();
         if kinds.contains(&NAMES_OF_PYTHON) {
             let files = self.files()?;
             let names = files.files.iter().map(|(name, _)| name);
             let names = names.filter(|name| is_of(name, NAMES_OF_PYTHON));
             if notes.are_wanted() {
-                for name in names.clone() {
-                    notes.add(Part::Names, self.below_the_project(name), 0);
-                }
+                noted.extend(names.clone().cloned());
             }
             parts.push(names.fold(String::new(), |all, name| all + name + "\n"));
+        }
+        if !noted.is_empty() {
+            let folder = super::place_of(&self.root, &self.top);
+            let hash = format!("names {}", hash_of_names(&parts));
+            notes.list(Part::Names, folder, &hash, Source::Names(Arc::new(noted)));
         }
         let Some((wanted, kinds)) = self.wanted(kinds) else {
             return Ok(parts);
         };
         if notes.are_wanted() {
-            self.note(Part::Project, &self.together(kinds.clone())?.read, notes);
+            let together = self.together(kinds.clone())?;
+            self.note(Part::Project, &self.top, &together, notes);
         }
         if let Some(known) = hashes.fresh(&wanted) {
             parts.push(known.hash.clone());
@@ -385,15 +385,26 @@ impl Around {
     }
 
     pub(super) fn settings_in(&self, folder: &Path, notes: &mut Notes) -> Result<String> {
-        if notes.are_wanted() {
-            self.note(Part::Around, &self.read_settings(folder)?, notes);
-        }
-        if let Some(known) = self.seen(|seen| seen.folders.get(folder).cloned()) {
-            return Ok(known);
-        }
-        let hash = hash_of(&self.read_settings(folder)?);
-        drop(self.seen(|seen| seen.folders.insert(folder.to_path_buf(), hash.clone())));
-        Ok(hash)
+        let known = self.seen(|seen| seen.folders.get(folder).cloned());
+        let together = if let Some(known) = known {
+            known
+        } else {
+            let read = self.read_settings(folder)?;
+            let hash = hash_of(&read);
+            let last = |name: &str| name.rsplit('/').next().unwrap_or(name).to_owned();
+            let read = read
+                .iter()
+                .map(|(name, digest)| (last(name), digest.clone()));
+            let together = Together {
+                hash,
+                read: Arc::new(read.collect()),
+            };
+            let kept = together.clone();
+            drop(self.seen(|seen| seen.folders.insert(folder.to_path_buf(), kept)));
+            together
+        };
+        self.note(Part::Around, folder, &together, notes);
+        Ok(together.hash)
     }
 
     fn read_settings(&self, folder: &Path) -> Result<Read> {
@@ -427,6 +438,15 @@ fn readable<'a>(
         Err(error) => Err(anyhow::Error::new(error))
             .with_context(|| format!("cannot read {}", path.display())),
     }
+}
+
+fn hash_of_names(parts: &[String]) -> String {
+    let mut hasher = Sha256::new();
+    for part in parts {
+        hasher.update(part.as_bytes());
+        hasher.update([0]);
+    }
+    hex(&hasher.finalize())
 }
 
 fn hash_of(read: &[(String, String)]) -> String {
