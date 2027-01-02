@@ -1,4 +1,7 @@
-import { permanentRedirect as nextPermanentRedirect, redirect as nextRedirect } from "next/navigation";
+import {
+  permanentRedirect as nextPermanentRedirect,
+  redirect as nextRedirect,
+} from "next/navigation";
 import { getPathname, type Target } from "./routing";
 
 type Kind = Parameters<typeof nextRedirect>[1];

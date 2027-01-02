@@ -186,12 +186,7 @@ const isCrafted = (href) =>
 const withoutStartSlash = (value) =>
   JSON.stringify(value).replace(/\/(?=[?#])/g, "");
 
-function reasonFor(
-  kind,
-  { href, routing },
-  theirs,
-  ours,
-) {
+function reasonFor(kind, { href, routing }, theirs, ours) {
   const other = JSON.stringify(ours);
   if (href !== undefined && kind !== "path" && isCrafted(href))
     return /"(?:https?:)?[\\/]{2}|"\\\\|"\/[\\\t\n]/.test(other)
@@ -277,12 +272,7 @@ for (let at = 0; at < Number(options.configs); at += 1) {
         totals.equal += 1;
         continue;
       }
-      const reason = reasonFor(
-        kind,
-        { href, routing },
-        theirs,
-        ours,
-      );
+      const reason = reasonFor(kind, { href, routing }, theirs, ours);
       if (reason) totals.known[reason] = (totals.known[reason] ?? 0) + 1;
       else if ((totals.different += 1) <= Number(options.show))
         print(

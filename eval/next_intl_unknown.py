@@ -29,7 +29,10 @@ FORMATS = """formats: {
     number: { price: { style: "currency", currency: "EUR" } },
     dateTime: { short: { day: "numeric", month: "short" } },
   }"""
-MESSAGES = "messages: (await import(`../../messages/${locale}.json`)).default,\n  timeZone: \"Europe/Vienna\",\n  " + FORMATS
+MESSAGES = (
+    'messages: (await import(`../../messages/${locale}.json`)).default,\n  timeZone: "Europe/Vienna",\n  '
+    + FORMATS
+)
 ROOT_PARAMS = f"""import * as rootParams from "next/root-params";
 {IMPORTS}
 export default getRequestConfig(async ({{ locale }}) => {{
@@ -136,15 +139,26 @@ FORMS = {
     "layout": {},
     "layout-not-found": LOST,
     "page": {"src/app/[locale]/cart/page.tsx": CART},
-    "static-pages": {f"src/app/[locale]/{page}page.tsx": STATIC for page in ("", "about/", "cart/")},
+    "static-pages": {
+        f"src/app/[locale]/{page}page.tsx": STATIC for page in ("", "about/", "cart/")
+    },
     "default-language": {},
     "version-3": {REQUEST: VERSION_3},
 }
 CHECKED_BY_LAYOUT = ("layout", "layout-not-found", "static-pages")
 NEXT_WITHOUT_ROOT_PARAMS = "16.2.6"
 OLD_PACKAGES = {
-    "dependencies": {"next": "14.2.35", "next-intl": "3.26.5", "react": "18.3.1", "react-dom": "18.3.1"},
-    "devDependencies": {"@types/node": "20.19.9", "@types/react": "18.3.23", "typescript": "5.9.2"},
+    "dependencies": {
+        "next": "14.2.35",
+        "next-intl": "3.26.5",
+        "react": "18.3.1",
+        "react-dom": "18.3.1",
+    },
+    "devDependencies": {
+        "@types/node": "20.19.9",
+        "@types/react": "18.3.23",
+        "typescript": "5.9.2",
+    },
 }
 OLD_CONFIG = """import createNextIntlPlugin from "next-intl/plugin";
 
@@ -170,11 +184,17 @@ def write(name, folder):
     if name not in CHECKED_BY_LAYOUT:
         text = text.replace(CHECK, "")
         if name.startswith("root-params"):
-            text = text.replace("  setRequestLocale(locale);\n", "").replace(", setRequestLocale", "")
+            text = text.replace("  setRequestLocale(locale);\n", "").replace(
+                ", setRequestLocale", ""
+            )
         else:
-            text = text.replace("setRequestLocale(locale)", 'setRequestLocale(locale as "en")')
+            text = text.replace(
+                "setRequestLocale(locale)", 'setRequestLocale(locale as "en")'
+            )
     if name == "request-locale-nested":
-        text = text.replace("<html lang={locale}>\n      <body>", "<div>").replace("</body>\n    </html>", "</div>")
+        text = text.replace("<html lang={locale}>\n      <body>", "<div>").replace(
+            "</body>\n    </html>", "</div>"
+        )
     if name == "static-pages":
         text = text.replace(METADATA, "").replace("getTranslations, ", "")
     layout.write_text(text, "utf-8")
@@ -186,21 +206,33 @@ def write(name, folder):
     if name == "static-pages":
         package = json.loads((folder / "package.json").read_text("utf-8"))
         package["dependencies"]["next"] = NEXT_WITHOUT_ROOT_PARAMS
-        package["devDependencies"] = OLD_PACKAGES["devDependencies"] | {"@types/react": "19.3.4"}
-        (folder / "package.json").write_text(json.dumps(package, indent=2) + "\n", "utf-8")
+        package["devDependencies"] = OLD_PACKAGES["devDependencies"] | {
+            "@types/react": "19.3.4"
+        }
+        (folder / "package.json").write_text(
+            json.dumps(package, indent=2) + "\n", "utf-8"
+        )
 
 
 def as_version_3(folder):
     package = folder / "package.json"
-    package.write_text(json.dumps({**json.loads(package.read_text("utf-8")), **OLD_PACKAGES}, indent=2) + "\n", "utf-8")
+    package.write_text(
+        json.dumps({**json.loads(package.read_text("utf-8")), **OLD_PACKAGES}, indent=2)
+        + "\n",
+        "utf-8",
+    )
     (folder / "next.config.ts").unlink()
     (folder / "next.config.mjs").write_text(OLD_CONFIG, "utf-8")
     (folder / "src/proxy.ts").rename(folder / "src/middleware.ts")
     for path in [folder / LAYOUT, *folder.glob("src/app/**/page.tsx")]:
         text = path.read_text("utf-8").replace("hasLocale, ", "")
         if path.name == "layout.tsx":
-            text = text.replace("type Props", 'export const dynamic = "force-dynamic";\n\ntype Props')
-        path.write_text(re.sub(r"\bsetRequestLocale", "unstable_setRequestLocale", text), "utf-8")
+            text = text.replace(
+                "type Props", 'export const dynamic = "force-dynamic";\n\ntype Props'
+            )
+        path.write_text(
+            re.sub(r"\bsetRequestLocale", "unstable_setRequestLocale", text), "utf-8"
+        )
 
 
 def walked(origin, address):
@@ -219,24 +251,42 @@ def answers(folder, env, log):
     next_intl.run("npx next build", folder, env, log)
     with next_intl.served({}, folder, env, log) as origin:
         asked = {address: walked(origin, address) for address in ADDRESSES}
-        with next_intl.browser.chrome(log) as driver, next_intl.browser.opened(driver, origin, "en") as tab:
-            return {address: [*steps, shown(tab, origin, address)] for address, steps in asked.items()}
+        with (
+            next_intl.browser.chrome(log) as driver,
+            next_intl.browser.opened(driver, origin, "en") as tab,
+        ):
+            return {
+                address: [*steps, shown(tab, origin, address)]
+                for address, steps in asked.items()
+            }
 
 
 def shown(tab, origin, address):
     found = tab.look(origin, address)
-    crashes = [error for error in found["browser errors"] if "Minified React error" in error]
-    return ["in the browser", found["shown title"], found["shown lang"], *found["shown text"], *crashes]
+    crashes = [
+        error for error in found["browser errors"] if "Minified React error" in error
+    ]
+    return [
+        "in the browser",
+        found["shown title"],
+        found["shown lang"],
+        *found["shown text"],
+        *crashes,
+    ]
 
 
 def before_the_move(name, place, env, log):
     shutil.rmtree(place, ignore_errors=True)
     place.mkdir(parents=True)
     write(name, place / "code")
-    next_intl.run("npm install --no-audit --no-fund --legacy-peer-deps", place / "code", env, log)
+    next_intl.run(
+        "npm install --no-audit --no-fund --legacy-peer-deps", place / "code", env, log
+    )
     found = answers(place / "code", env, log)
     (place / "code/node_modules/next-intl").rename(place / "next-intl")
-    (place / "before.json").write_text(json.dumps(found, indent=2, ensure_ascii=False) + "\n", "utf-8")
+    (place / "before.json").write_text(
+        json.dumps(found, indent=2, ensure_ascii=False) + "\n", "utf-8"
+    )
 
 
 def compare(name, rasp, work, is_again):
@@ -249,7 +299,13 @@ def compare(name, rasp, work, is_again):
         before = json.loads((place / "before.json").read_text("utf-8"))
         write(name, folder)
         forced = ["--force"] if name == "version-3" else []
-        done = subprocess.run([rasp, "i18n", "migrate", "--write", *forced], cwd=folder, capture_output=True, text=True, check=False)
+        done = subprocess.run(
+            [rasp, "i18n", "migrate", "--write", *forced],
+            cwd=folder,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
         if done.returncode:
             return f"refused\n{done.stdout}{done.stderr}", {}
         after = answers(folder, env, log)
@@ -264,25 +320,56 @@ def is_kept(before, after):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Ask small next-intl apps for unknown languages before and after rasp i18n migrate")
-    parser.add_argument("names", nargs="*", choices=[[], *FORMS], help="the apps to ask, all of them when empty")
+    parser = argparse.ArgumentParser(
+        description="Ask small next-intl apps for unknown languages before and after rasp i18n migrate"
+    )
+    parser.add_argument(
+        "names",
+        nargs="*",
+        choices=[[], *FORMS],
+        help="the apps to ask, all of them when empty",
+    )
     parser.add_argument("--rasp", default="rasp", help="the rasp to run")
-    parser.add_argument("--work", type=Path, required=True, help="a folder for the apps")
-    parser.add_argument("--again", action="store_true", help="keep the answers from before the move that an earlier run left in --work")
-    parser.add_argument("--jobs", type=int, default=2, help="how many apps to build at once")
+    parser.add_argument(
+        "--work", type=Path, required=True, help="a folder for the apps"
+    )
+    parser.add_argument(
+        "--again",
+        action="store_true",
+        help="keep the answers from before the move that an earlier run left in --work",
+    )
+    parser.add_argument(
+        "--jobs", type=int, default=2, help="how many apps to build at once"
+    )
     args = parser.parse_args()
     names = args.names or list(FORMS)
     bad = 0
     with ThreadPoolExecutor(args.jobs) as pool:
-        for name, (stopped, found) in zip(names, pool.map(lambda name: compare(name, args.rasp, args.work.resolve(), args.again), names), strict=True):
+        for name, (stopped, found) in zip(
+            names,
+            pool.map(
+                lambda name: compare(name, args.rasp, args.work.resolve(), args.again),
+                names,
+            ),
+            strict=True,
+        ):
             print(f"## {name}\n")
             if stopped:
                 print(stopped)
                 bad += 1
             for address, (before, after) in found.items():
-                verdict = "same" if before == after else "404 in place of a crash" if is_kept(before, after) else "DIFFERENT"
+                verdict = (
+                    "same"
+                    if before == after
+                    else "404 in place of a crash"
+                    if is_kept(before, after)
+                    else "DIFFERENT"
+                )
                 bad += not is_kept(before, after)
-                print(f"- {address}: {verdict}, {before}" + ("" if before == after else f" became {after}"))
+                print(
+                    f"- {address}: {verdict}, {before}"
+                    + ("" if before == after else f" became {after}")
+                )
             print(flush=True)
     print(f"{bad} not as before" if bad else "every answer is as before")
     return int(bad > 0)

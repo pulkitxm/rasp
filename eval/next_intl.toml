@@ -81,7 +81,15 @@ path = "tests/fixtures/next-intl-app"
 types = "src/next_intl_types.tsx"
 kind = "small shop of this repository"
 locales = ["en", "de"]
-pages = ["/about", "/cart", "/de/about", "/de/cart", "/en/about", "/DE", "/fr/about"]
+pages = [
+  "/about",
+  "/cart",
+  "/de/about",
+  "/de/cart",
+  "/en/about",
+  "/DE",
+  "/fr/about",
+]
 
 [project.example-app-router]
 repo = "amannn/next-intl"
@@ -141,10 +149,30 @@ repo = "nodejs/nodejs.org"
 commit = "5a995877ff897ef4c69e76f483dd6836f86b7f37"
 license = "MIT"
 kind = "monorepo, many languages"
-locales = ["en", "es", "fr", "id", "ja", "ko", "pt-br", "pt", "ro", "ta", "tr", "uk", "zh-cn", "zh-tw"]
+locales = [
+  "en",
+  "es",
+  "fr",
+  "id",
+  "ja",
+  "ko",
+  "pt-br",
+  "pt",
+  "ro",
+  "ta",
+  "tr",
+  "uk",
+  "zh-cn",
+  "zh-tw",
+]
 folder = "apps/site"
 install = "pnpm install --frozen-lockfile --config.strict-dep-builds=false --config.runtime-on-fail=ignore"
-prepare = ["cd ../../packages/rehype-shiki && node --run build", "cd ../../packages/ui-components && node --run build", "node --run build:blog-data", "node --run build:search-data"]
+prepare = [
+  "cd ../../packages/rehype-shiki && node --run build",
+  "cd ../../packages/ui-components && node --run build",
+  "node --run build:blog-data",
+  "node --run build:search-data",
+]
 most-pages = 12
 online = true
 

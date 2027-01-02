@@ -23,7 +23,9 @@ def lines_of(text):
 
 def driver():
     folder = os.environ.get("CHROMEWEBDRIVER")
-    return str(Path(folder) / "chromedriver") if folder else shutil.which("chromedriver")
+    return (
+        str(Path(folder) / "chromedriver") if folder else shutil.which("chromedriver")
+    )
 
 
 def free_port():
@@ -43,13 +45,22 @@ class Tab:
 
     def ask(self, method, path, body=None):
         data = None if body is None else json.dumps(body).encode()
-        asked = urllib.request.Request(self.address + path, data, {"Content-Type": "application/json"}, method=method)
+        asked = urllib.request.Request(
+            self.address + path,
+            data,
+            {"Content-Type": "application/json"},
+            method=method,
+        )
         with urllib.request.urlopen(asked, timeout=60) as answer:
             return json.loads(answer.read())["value"]
 
     def errors(self, origin):
         found = self.ask("POST", "/se/log", {"type": "browser"})
-        severe = [each["message"] for each in found if each["level"] == "SEVERE" and each.get("source") != "network"]
+        severe = [
+            each["message"]
+            for each in found
+            if each["level"] == "SEVERE" and each.get("source") != "network"
+        ]
         return sorted({error_text(message, origin) for message in severe})
 
     def look(self, origin, path):
@@ -108,7 +119,11 @@ def opened(address, origin, locale, cookie=None):
     try:
         if cookie:
             tab.ask("POST", "/url", {"url": f"{origin}/robots.txt"})
-            tab.ask("POST", "/cookie", {"cookie": {"name": cookie, "value": locale, "path": "/"}})
+            tab.ask(
+                "POST",
+                "/cookie",
+                {"cookie": {"name": cookie, "value": locale, "path": "/"}},
+            )
         yield tab
     finally:
         tab.ask("DELETE", "")

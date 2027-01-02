@@ -265,6 +265,7 @@ export const sections = (recorded: string): Section[] => {
       blocks: [
         `rasp has an [example app](https://github.com/pulkitxm/rasp/tree/main/tests/fixtures/next-intl-app) that uses next-intl. It was built with Next.js 16.5.3, moved with one command, and built again without next-intl. All ${app.pages} pages, in ${app.languages} languages with ${app.texts} texts, had the same text, status, language and links.`,
         "The tests of rasp move that app on Linux, macOS and Windows, and check the changed files, the settings, the list of what is left, and the texts that go to the browser. The bakery on this page is moved in the same tests, so the output above is what rasp prints today.",
+        "An app can refuse an unknown language in many places: in the layout, in a page, or in `request.ts`. Twelve small apps do it in different ways, with and without pages of their own for an address that is not found. Each was built and asked for the same twelve addresses before and after the move. What was not found before is not found after it.",
         ...results,
       ],
     },
