@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -1236,7 +1237,7 @@ fn rasp_layers(root: &Path, fmt: &FmtConfig, notes: &mut Vec<String>) -> Result<
     }
     let mut excluded = GitignoreBuilder::new(root);
     for pattern in &fmt.exclude {
-        _ = excluded.add_line(None, pattern)?;
+        _ = excluded.add_line(None, &without_this_folder(pattern))?;
     }
     Ok(RaspLayers {
         style: fmt.style,
@@ -1246,6 +1247,18 @@ fn rasp_layers(root: &Path, fmt: &FmtConfig, notes: &mut Vec<String>) -> Result<
         sections,
         overrides,
     })
+}
+
+fn without_this_folder(pattern: &str) -> Cow<'_, str> {
+    let (sign, glob) = pattern
+        .strip_prefix('!')
+        .map_or(("", pattern), |glob| ("!", glob));
+    let bare = glob.trim_start_matches("./");
+    if bare.is_empty() || bare.len() == glob.len() {
+        Cow::Borrowed(pattern)
+    } else {
+        Cow::Owned(format!("{sign}/{bare}"))
+    }
 }
 
 fn editorconfig_options(path: &Path, configs: &[Arc<EditorConfig>], unlimited: bool) -> Options {
