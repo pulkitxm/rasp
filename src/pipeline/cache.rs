@@ -23,6 +23,7 @@ use super::scene::{Look, look};
 use crate::cache::{Mark, mark, removal};
 use crate::diagnostic::Diagnostic;
 use crate::output::hex;
+use crate::workspaces::far::Far;
 
 pub(crate) const RECORDED: &str = "ci-recorded";
 pub(crate) const DIR: &str = ".rasp/cache";
@@ -698,6 +699,7 @@ pub(crate) struct Content {
     pub(super) choosers: Vec<(PathBuf, Look)>,
     pub(super) apart: Vec<String>,
     pub(super) kept: Mutex<Vec<Option<Kept>>>,
+    pub(super) far: OnceLock<Vec<Far>>,
 }
 
 impl Content {
@@ -711,6 +713,25 @@ impl Content {
             apart: found.apart.clone(),
             ..Self::default()
         }
+    }
+
+    pub(super) fn links_behind_links(&self, dir: &Path) -> impl Iterator<Item = PathBuf> {
+        let is_behind = |name: &str| {
+            let mut apart = self.apart.iter();
+            apart.any(|folder| {
+                name.strip_prefix(folder.as_str())
+                    .is_some_and(|rest| rest.starts_with('/'))
+            })
+        };
+        let looks = self.looks.iter().filter(|_| !self.apart.is_empty());
+        self.files
+            .iter()
+            .zip(looks)
+            .filter(move |(name, (_, behind))| behind.is_some() && is_behind(name))
+            .map(move |(name, _)| dir.join(name))
+            .filter(|path| path.is_dir())
+            .filter_map(|path| dunce::canonicalize(path).ok())
+            .filter(move |target| !target.starts_with(dir))
     }
 
     pub(crate) fn unread(dir: &Path) -> Result<Self> {
@@ -785,6 +806,7 @@ pub(crate) fn hash_inputs(
         choosers,
         apart: found.apart,
         kept: Mutex::new(kept),
+        far: OnceLock::new(),
     })
 }
 
