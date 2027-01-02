@@ -391,6 +391,38 @@ pub(crate) fn unread_config(path: &Path, error: &std::io::Error) {
     needed(path, &why(error));
 }
 
+fn is_read_by_a_check(path: &Path) -> bool {
+    let name = path.file_name().and_then(|name| name.to_str());
+    matches!(
+        name.unwrap_or_default(),
+        ".oxlintrc.json"
+            | ".oxlintrc.jsonc"
+            | ".swiftlint.yml"
+            | ".rubocop.yml"
+            | ".tflint.hcl"
+            | ".hadolint.yaml"
+            | ".hadolint.yml"
+            | ".sqruff"
+            | ".sqlfluff"
+            | "lychee.toml"
+            | ".lycheeignore"
+            | "buf.yaml"
+            | "mago.toml"
+            | ".raspignore"
+            | ".prettierignore"
+            | ".eslintignore"
+            | ".ignore"
+    )
+}
+
+pub(crate) fn name_dead_configs<'a>(links: impl Iterator<Item = &'a Path>) {
+    for path in links.filter(|path| is_read_by_a_check(path)) {
+        if let Some(error) = rasp_write::dead_link(path) {
+            unread_config(path, &std::io::Error::other(error.to_string()));
+        }
+    }
+}
+
 pub(crate) fn needed(path: &Path, reason: &str) {
     note_list(path);
     _ = enter(&NEEDED, path, &reason);

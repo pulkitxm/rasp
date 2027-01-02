@@ -270,9 +270,17 @@ pub fn once_let_go<T>(path: &Path, mut open: impl FnMut() -> Result<T>) -> Resul
     done.unwrap_or_else(open)
 }
 
+const CONFIGS: [&str; 3] = [".ruff.toml", "ruff.toml", "pyproject.toml"];
+
 pub fn may_configure(folder: &Path) -> bool {
-    let mut names = [".ruff.toml", "ruff.toml", "pyproject.toml"].iter();
-    names.any(|name| folder.join(name).is_file())
+    CONFIGS.iter().any(|name| folder.join(name).is_file())
+}
+
+pub fn dead_config(folder: &Path) -> Option<(PathBuf, std::io::Error)> {
+    let mut configs = CONFIGS.iter().map(|name| folder.join(name));
+    configs
+        .find_map(|config| Some((rasp_write::dead_link(&config)?, config)))
+        .map(|(error, config)| (config, error))
 }
 
 fn first_folders<'p>(paths: &'p [PathBuf], are_files: &[bool]) -> Vec<&'p Path> {

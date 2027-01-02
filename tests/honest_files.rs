@@ -1201,3 +1201,43 @@ fn a_format_config_behind_a_link_that_leads_nowhere_formats_nothing_in_silence()
         assert_eq!(now, text, "{name}");
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn a_config_of_lint_behind_a_link_that_leads_nowhere_is_named() {
+    let names = [
+        "ruff.toml",
+        "pkg/ruff.toml",
+        "pyproject.toml",
+        ".oxlintrc.json",
+        ".raspignore",
+        ".rubocop.yml",
+        ".sqruff",
+    ];
+    for name in names {
+        let text = "x  =  1\n";
+        let project = Project::new(&[("pkg/a.py", text.as_bytes())]);
+        std::os::unix::fs::symlink("../shared/rules", project.root().join(name)).unwrap();
+        let on_file = [&["lint", "pkg/a.py"][..], &["fmt", "pkg/a.py"]];
+        let is_of_ruff = name.ends_with("ruff.toml") || name == "pyproject.toml";
+        let on_file = on_file.into_iter().filter(|_| is_of_ruff);
+        for args in [&["lint"][..], &["fmt", "--check"]]
+            .into_iter()
+            .chain(on_file)
+        {
+            let ran = project.rasp(args);
+            assert_eq!(ran.code, Some(2), "{name} {args:?}: {}", ran.both());
+            assert!(
+                ran.both()
+                    .contains("it is a link to ../shared/rules, which is not there"),
+                "{name} {args:?}: {}",
+                ran.both()
+            );
+        }
+        if is_of_ruff {
+            drop(project.rasp(&["fmt"]));
+            let now = std::fs::read_to_string(project.root().join("pkg/a.py")).unwrap();
+            assert_eq!(now, text, "{name}");
+        }
+    }
+}

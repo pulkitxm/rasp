@@ -1018,15 +1018,22 @@ pub(crate) fn is_reached(
     overrides: &[String],
 ) -> bool {
     project(user_args, &without(config, overrides))
-        .and_then(|project| project.find().map(drop))
-        .is_err()
+        .and_then(|project| {
+            Ok(project
+                .find()?
+                .formattable()
+                .any(|(path, _)| config.covers(path)))
+        })
+        .unwrap_or(true)
 }
 
 pub(crate) fn is_linted(config: &Unreadable, user_args: &[OsString], overrides: &[String]) -> bool {
     let mut overrides = without(config, overrides);
     overrides.push("respect-gitignore = false".to_owned());
-    parse(Mode::Check, user_args, &overrides)
-        .is_ok_and(|invocation| resolved(Mode::Check, &invocation).is_err())
+    parse(Mode::Check, user_args, &overrides).is_ok_and(|invocation| {
+        resolved(Mode::Check, &invocation)
+            .map_or(true, |files| files.iter().any(|path| config.covers(path)))
+    })
 }
 
 fn without(config: &Unreadable, overrides: &[String]) -> Vec<String> {
