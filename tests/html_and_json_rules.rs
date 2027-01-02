@@ -877,3 +877,13 @@ fn fix_takes_no_attribute_out_of_a_tag_over_several_lines() {
         assert_eq!(now, text, "{}", run.both());
     }
 }
+
+#[test]
+fn fixes_of_two_rules_leave_the_words_between_them_apart() {
+    let config = rules(&["html-aria-unsupported-elements", "trailing-whitespace"]);
+    let text = "<html role=\"a\"\naria-live=\"b\" lang=\"en\"></html>\n";
+    let dir = project(&[("rasp.toml", &config), ("a.html", text)]);
+    let run = rasp(dir.path(), &["check", "--fix"]);
+    let now = std::fs::read_to_string(dir.path().join("a.html")).unwrap();
+    assert_eq!(now, text, "{}", run.both());
+}
