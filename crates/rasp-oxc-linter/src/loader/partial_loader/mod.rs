@@ -11,7 +11,7 @@ mod svelte;
 mod vue;
 pub use astro::AstroPartialLoader;
 pub use html::{HtmlPartialLoader, beside_scripts, holds_template_tags};
-use html::{ends_a_name, holds_data, length_of_comment};
+use html::{ends_a_name, holds_data, length_of_comment, names_a_script_outside_of_a_value};
 pub use svelte::SveltePartialLoader;
 pub use vue::VuePartialLoader;
 
@@ -212,7 +212,7 @@ fn length_before_a_script<'a>(
         return None;
     };
     let (tag, after) = rest.split_at(length + 2);
-    if tag.contains(SCRIPT_START) {
+    if names_a_script_outside_of_a_value(tag) {
         return None;
     }
     let holds_text = ["style", "textarea", "title"].contains(&name)
