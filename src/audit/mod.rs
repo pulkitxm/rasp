@@ -422,6 +422,8 @@ fn static_page(
     Ok(found)
 }
 
+const NOT_IN_THE_STATIC_PASS: &str = "a missing charset, doctype or description, a link without rel=noopener and misspelled ARIA are not reported here; `rasp audit web --static-only --fix --dry-run` lists them";
+
 fn chosen(found: &Found, site: usize, web: &WebConfig, only_given: bool) -> Result<Chosen> {
     if only_given {
         let pages = found.pages.iter().filter(|page| page.site == site);
@@ -784,6 +786,9 @@ impl Pass<'_> {
                 headers,
                 !args.pages.is_empty(),
             )?;
+            if checks_folders && !args.repair.fix && report.static_findings.is_empty() {
+                report.notes.push(NOT_IN_THE_STATIC_PASS.to_owned());
+            }
             if args.static_only && report.static_pages == 0 && report.failed.is_empty() {
                 bail!(
                     "no page was audited; check include and exclude, the exclude list under [audit.web.static], or whether the site is built"
