@@ -622,3 +622,15 @@ fn a_page_that_cannot_be_read_is_named_and_makes_no_error() {
         assert!(run.stdout.contains("is not checked"), "{}", run.both());
     }
 }
+
+#[test]
+fn elements_that_html_does_not_have_can_be_left_out() {
+    let config = "preset = \"none\"\n\n[rules.html-valid-aria-role]\nlevel = \"error\"\nignore_non_dom = true\n";
+    let text = "<tea-shelf role=\"shelf\">Tea</tea-shelf>\n<div role=\"shelf\">Tea</div>\n";
+    let run = compact(
+        project(&[("rasp.toml", config), ("a.html", text)]).path(),
+        &[],
+    );
+    assert_eq!(run.stdout.matches("error [").count(), 1, "{}", run.both());
+    assert!(run.stdout.contains("a.html:2:"), "{}", run.both());
+}
