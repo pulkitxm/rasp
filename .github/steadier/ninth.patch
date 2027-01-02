@@ -136,6 +136,28 @@ index d711759f5..8e1e66393 100644
  use std::collections::{BTreeMap, HashMap};
  use std::fs;
  use std::io::{self, Read as _, Write as _};
+diff --git a/crates/rasp-kotlin/src/budget.rs b/crates/rasp-kotlin/src/budget.rs
+index afe3af386..787db7955 100644
+--- a/crates/rasp-kotlin/src/budget.rs
++++ b/crates/rasp-kotlin/src/budget.rs
+@@ -94,6 +94,8 @@ mod tests {
+     use std::process::Command;
+     use std::time::Duration;
+ 
++    use rasp_write::Start as _;
++
+     use super::{Budget, Limit, Limits};
+ 
+     const ALONE: &str = "RASP_TEST_KOTLIN_PAUSE";
+@@ -104,7 +106,7 @@ mod tests {
+     fn a_pause_is_not_spent_on_a_file_and_endless_work_stops_at_the_limit() {
+         if std::env::var_os(ALONE).is_none() {
+             let mut alone = Command::new(std::env::current_exe().unwrap());
+-            let run = alone.args(["--exact", NAME]).env(ALONE, "1").output();
++            let run = alone.args(["--exact", NAME]).env(ALONE, "1").capture();
+             let run = run.unwrap();
+             let shown = String::from_utf8_lossy(&run.stdout);
+             assert!(shown.contains("1 passed"), "{shown}");
 diff --git a/crates/rasp-kotlin/tests/fuzz.rs b/crates/rasp-kotlin/tests/fuzz.rs
 index 9e4b1bf9d..89689a0b3 100644
 --- a/crates/rasp-kotlin/tests/fuzz.rs
@@ -1693,6 +1715,32 @@ index 945520ea7..85c6148bf 100644
  
  mod agents;
  mod audit;
+diff --git a/src/migrate/biome.rs b/src/migrate/biome.rs
+index 916ebb4d2..948f9bcd2 100644
+--- a/src/migrate/biome.rs
++++ b/src/migrate/biome.rs
+@@ -1,9 +1,10 @@
+ use std::collections::{BTreeMap, BTreeSet};
+ use std::path::Path;
+-use std::process::{Command, Stdio};
++use std::process::Command;
+ use std::sync::LazyLock;
+ 
+ use anyhow::{Context as _, Result};
++use rasp_write::Start as _;
+ use serde_json::{Value as Json, json};
+ use toml::{Table, Value};
+ 
+@@ -879,8 +880,7 @@ fn found_by_biome(top: &Path) -> Result<Option<Pairs>> {
+         ])
+         .current_dir(top)
+         .env("NO_COLOR", "1")
+-        .stdin(Stdio::null())
+-        .output()
++        .capture()
+         .context("cannot start Biome")?;
+     let report: Json =
+         serde_json::from_slice(&output.stdout).context("cannot read the report of Biome")?;
 diff --git a/src/migrate/eslint.rs b/src/migrate/eslint.rs
 index 31854f617..45513399c 100644
 --- a/src/migrate/eslint.rs
@@ -1714,6 +1762,65 @@ index 31854f617..45513399c 100644
          .with_context(|| format!("cannot run `{shown}`"))?;
      if !status.success() {
          bail!(
+diff --git a/src/migrate/native.rs b/src/migrate/native.rs
+index ff927aec7..b2e41448a 100644
+--- a/src/migrate/native.rs
++++ b/src/migrate/native.rs
+@@ -1,7 +1,8 @@
+ use std::path::Path;
+-use std::process::{Command, Stdio};
++use std::process::Command;
+ 
+ use anyhow::{Context as _, Result};
++use rasp_write::Start as _;
+ use serde_json::Value as Json;
+ use toml::{Table, Value};
+ use toml_edit::{ArrayOfTables, DocumentMut, Item, TableLike};
+@@ -164,8 +165,7 @@ pub(super) fn found(top: &Path) -> Result<Vec<(String, String)>> {
+         .args(["check", "--format", "json"])
+         .current_dir(top)
+         .env("NO_COLOR", "1")
+-        .stdin(Stdio::null())
+-        .output()
++        .capture()
+         .context("cannot start rasp again")?;
+     let report: Json =
+         serde_json::from_slice(&output.stdout).context("cannot read the report of rasp check")?;
+diff --git a/src/migrate/own.rs b/src/migrate/own.rs
+index d177a7404..3866f6ade 100644
+--- a/src/migrate/own.rs
++++ b/src/migrate/own.rs
+@@ -1,8 +1,9 @@
+ use std::collections::BTreeSet;
+ use std::path::{Path, PathBuf};
+-use std::process::{Command, Stdio};
++use std::process::Command;
+ 
+ use anyhow::{Context as _, Result};
++use rasp_write::Start as _;
+ use serde_json::Value as Json;
+ 
+ use super::{Files, Source, remove_source};
+@@ -474,8 +475,7 @@ fn findings(top: &Path, proof: Proof) -> Result<BTreeSet<String>> {
+         .args(args)
+         .current_dir(top)
+         .env("NO_COLOR", "1")
+-        .stdin(Stdio::null())
+-        .output()
++        .capture()
+         .context("cannot start rasp again")?;
+     let report = serde_json::from_slice::<Json>(&output.stdout).map_err(|_| {
+         let said = String::from_utf8_lossy(&output.stderr);
+@@ -502,8 +502,7 @@ fn formatting(top: &Path, options: &[&str]) -> Result<BTreeSet<String>> {
+         .current_dir(top)
+         .env("NO_COLOR", "1")
+         .env("RASP_NO_CACHE", "1")
+-        .stdin(Stdio::null())
+-        .output()
++        .capture()
+         .context("cannot start rasp again")?;
+     let said = String::from_utf8_lossy(&output.stdout);
+     if output.status.code().is_none_or(|code| code > 1) && said.is_empty() {
 diff --git a/src/pipeline/exec.rs b/src/pipeline/exec.rs
 index e94f7e899..b76576ed7 100644
 --- a/src/pipeline/exec.rs
