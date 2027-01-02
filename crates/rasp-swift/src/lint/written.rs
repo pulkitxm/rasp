@@ -2,6 +2,8 @@ use std::cell::OnceCell;
 use std::ops::Range;
 use std::sync::{Arc, LazyLock};
 
+use rustc_hash::FxHashSet;
+
 use crate::format::config::Configuration;
 use crate::format::format;
 
@@ -33,6 +35,7 @@ pub struct Written<'w> {
     source: &'w str,
     formatter: &'w Formatter<'w>,
     moved: OnceCell<Vec<usize>>,
+    wrapped: OnceCell<FxHashSet<usize>>,
 }
 
 impl<'w> Written<'w> {
@@ -41,6 +44,7 @@ impl<'w> Written<'w> {
             source,
             formatter,
             moved: OnceCell::new(),
+            wrapped: OnceCell::new(),
         }
     }
 
@@ -61,6 +65,38 @@ impl<'w> Written<'w> {
         });
         let next = moved.partition_point(|position| *position <= range.start);
         moved.get(next).is_none_or(|position| *position > range.end)
+    }
+
+    pub fn wraps(&self, gap: &Range<usize>, gaps: impl FnOnce() -> Vec<Range<usize>>) -> bool {
+        self.wrapped
+            .get_or_init(|| self.wrapped_among(gaps()))
+            .contains(&gap.end)
+    }
+
+    fn wrapped_among(&self, mut gaps: Vec<Range<usize>>) -> FxHashSet<usize> {
+        gaps.sort_unstable_by_key(|gap| gap.start);
+        let mut joined = String::with_capacity(self.source.len());
+        let mut places = Vec::with_capacity(gaps.len());
+        let mut done = 0;
+        for gap in gaps {
+            joined.push_str(self.source.get(done..gap.start).unwrap_or_default());
+            joined.push(' ');
+            places.push((joined.len(), gap.end));
+            done = gap.end;
+        }
+        joined.push_str(self.source.get(done..).unwrap_or_default());
+        let moved = format(&joined, self.settings())
+            .ok()
+            .map(|text| moved(&joined, &text));
+        places
+            .into_iter()
+            .filter(|(place, _)| {
+                moved
+                    .as_ref()
+                    .is_none_or(|moved| moved.binary_search(place).is_ok())
+            })
+            .map(|(_, end)| end)
+            .collect()
     }
 }
 

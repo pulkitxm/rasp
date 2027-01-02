@@ -15,22 +15,23 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
             continue;
         }
         let mut parameters = list.iter();
-        let Some((mut previous_line, first_column)) = parameters
+        let Some(mut previous) = parameters
             .next()
-            .map(|parameter| place(file, parameter.start_position()))
+            .map(|parameter| parameter.start_position())
         else {
             continue;
         };
+        let (mut previous_line, first_column) = place(file, previous);
         for parameter in parameters {
             let position = parameter.start_position();
             let (line, column) = place(file, position);
             if line > previous_line && column != first_column {
                 report.at(position, REASON);
                 if follows_on_the_same_line(file, *parameter) {
-                    report.accept_from_formatter(position, Layout::Always);
+                    report.accept_from_formatter(position, Layout::Kept(previous..position));
                 }
             }
-            previous_line = line;
+            (previous, previous_line) = (position, line);
         }
     }
 }

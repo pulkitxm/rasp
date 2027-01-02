@@ -10,6 +10,7 @@ use super::options::Severity;
 pub enum Layout {
     Always,
     Kept(Range<usize>),
+    Wrapped(Range<usize>),
 }
 
 pub type Accepted = FxHashMap<Location, Layout>;
