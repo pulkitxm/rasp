@@ -219,6 +219,7 @@ pub(crate) struct Place {
     pub(crate) dir: PathBuf,
     pub(crate) others: Vec<String>,
     pub(crate) is_a_guess: bool,
+    pub(crate) is_whole: bool,
 }
 
 const MADE_BY_TOOLS: [&str; 8] = [
@@ -606,11 +607,13 @@ impl Known {
             drop(self.memory(|memory| memory.made.insert(dir.clone(), Arc::clone(&made))));
             made
         });
+        let is_whole = others.is_empty();
         others.extend(made.iter().cloned());
         Place {
             dir,
             others,
             is_a_guess,
+            is_whole,
         }
     }
 
