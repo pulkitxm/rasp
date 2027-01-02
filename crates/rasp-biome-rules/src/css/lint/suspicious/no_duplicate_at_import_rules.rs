@@ -68,7 +68,7 @@ impl Rule for NoDuplicateAtImportRules {
     type Options = NoDuplicateAtImportRulesOptions;
 
     fn run(ctx: &RuleContext<Self>) -> Vec<Self::State> {
-        let mut seen: HashMap<String, HashSet<String>> = HashMap::new();
+        let mut seen: HashMap<String, (bool, HashSet<String>)> = HashMap::new();
         let mut found = Vec::new();
         for item in ctx.query() {
             let AnyCssRootItem::AnyCssRule(AnyCssRule::CssAtRule(at_rule)) = item else {
@@ -81,13 +81,15 @@ impl Rule for NoDuplicateAtImportRules {
                 continue;
             };
             let Some(before) = seen.get_mut(&target) else {
-                seen.insert(target, media);
+                seen.insert(target, (media.is_empty(), media));
                 continue;
             };
-            let is_same = before.is_empty() && media.is_empty();
+            let (is_everywhere, before) = before;
+            let is_same = *is_everywhere && media.is_empty();
             if is_same || media.iter().any(|media| before.contains(media)) {
                 found.push(import.range());
             }
+            *is_everywhere |= media.is_empty();
             before.extend(media);
         }
         found
