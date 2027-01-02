@@ -436,20 +436,21 @@ impl Config {
     }
 
     fn from_table(table: toml::Table, origin: &Path) -> Result<Self> {
-        Self::read_table(table, origin).map_err(|error| in_file(error, origin))
-    }
-
-    fn read_table(table: toml::Table, origin: &Path) -> Result<Self> {
-        refuse_lists(&table, &mut Vec::new())?;
         #[cfg(debug_assertions)]
         let checked = toml::Value::Table(table.clone());
+        let config = Self::read_table(table).map_err(|error| in_file(error, origin))?;
+        #[cfg(debug_assertions)]
+        schema_agrees(&checked, origin)?;
+        Ok(config)
+    }
+
+    fn read_table(table: toml::Table) -> Result<Self> {
+        refuse_lists(&table, &mut Vec::new())?;
         let mut config: Self = toml::Value::Table(table)
             .try_into()
             .map_err(|error: toml::de::Error| anyhow::anyhow!(one_line(&error)))?;
         config.fmt.ruby = config.ruby;
         config.check_names_and_limits()?;
-        #[cfg(debug_assertions)]
-        schema_agrees(&checked, origin)?;
         for custom in &config.custom {
             if regex::Regex::new(&custom.pattern).is_err() {
                 bail!("custom rule `{}` has an invalid pattern", custom.id);
