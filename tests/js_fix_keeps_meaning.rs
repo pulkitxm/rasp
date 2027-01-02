@@ -498,10 +498,14 @@ fn a_function_keeps_the_name_it_can_be_asked_for() {
 }
 
 fn written_by_any_fix(rule: &str, name: &str, source: &str) -> String {
+    written_by_a_fix(rule, "\"warn\"", name, source)
+}
+
+fn written_by_a_fix(rule: &str, options: &str, name: &str, source: &str) -> String {
     let plugin = rule.split_once('/').map_or("unicorn", |(plugin, _)| plugin);
     let dir = tempfile::tempdir().unwrap();
     let config = format!(
-        r#"{{ "plugins": ["{plugin}"], "categories": {{ "correctness": "off" }}, "rules": {{ "{rule}": "warn" }} }}"#
+        r#"{{ "plugins": ["{plugin}"], "categories": {{ "correctness": "off" }}, "rules": {{ "{rule}": {options} }} }}"#
     );
     std::fs::write(dir.path().join(name), source).unwrap();
     std::fs::write(dir.path().join(".oxlintrc.json"), config).unwrap();
@@ -724,4 +728,13 @@ fn a_fix_joins_no_statement_to_the_line_above() {
         let fixed = written_by_any_fix(rule, "a.js", source);
         assert_eq!(fixed, expected.unwrap_or(source), "{rule}");
     }
+}
+
+#[test]
+fn a_component_keeps_the_semicolon_of_the_next_line() {
+    let source = "const Shop = () => { return <p /> }\n;[1].map(Shop)\n";
+    let expected = "const Shop = function() { return <p /> }\n;[1].map(Shop)\n";
+    let options = r#"["warn", { "namedComponents": "function-expression" }]"#;
+    let rule = "react/function-component-definition";
+    assert_eq!(written_by_a_fix(rule, options, "a.jsx", source), expected);
 }
