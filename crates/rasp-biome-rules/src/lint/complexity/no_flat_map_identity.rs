@@ -73,6 +73,9 @@ impl Rule for NoFlatMapIdentity {
             let arg = arg.ok()?;
             let (function_param, function_body) = match arg.as_any_js_expression()? {
                 AnyJsExpression::JsArrowFunctionExpression(arg) => {
+                    if arg.async_token().is_some() {
+                        return None;
+                    }
                     let parameter: String = match arg.parameters().ok()? {
                         biome_js_syntax::AnyJsArrowFunctionParameters::AnyJsBinding(p) => {
                             p.to_trimmed_text().trim_matches(['(', ')']).to_owned()
@@ -112,6 +115,9 @@ impl Rule for NoFlatMapIdentity {
                     (parameter, function_body)
                 }
                 AnyJsExpression::JsFunctionExpression(arg) => {
+                    if arg.async_token().is_some() || arg.star_token().is_some() {
+                        return None;
+                    }
                     let function_parameter = arg.parameters().ok()?.to_trimmed_string();
                     let function_parameter = function_parameter.trim_matches(['(', ')']).to_owned();
 
@@ -133,7 +139,8 @@ impl Rule for NoFlatMapIdentity {
                 _ => return None,
             };
 
-            if function_param == function_body {
+            let is_a_name = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$');
+            if function_param == function_body && function_param.chars().all(is_a_name) {
                 return Some(());
             }
         }
@@ -174,6 +181,7 @@ impl Rule for NoFlatMapIdentity {
             node.clone(),
             node.clone()
                 .with_arguments(empty_argument)
+                .with_type_arguments(None)
                 .with_callee(AnyJsExpression::JsStaticMemberExpression(flat_call)),
         );
 
