@@ -1041,6 +1041,7 @@ struct Learned {
     crashed: BTreeSet<String>,
     unknown: BTreeSet<String>,
     many_errors: bool,
+    cut_off: bool,
     no_cuda: bool,
     ends_options: bool,
 }
@@ -1763,14 +1764,16 @@ impl Tidy<'_> {
                 continue;
             }
             let mut run = self.read(request, &output, &folders, &learned);
-            let is_cut_off = run.ending == Ending::CutOff && !is_header(request.rel)
-                || run
-                    .failure
-                    .as_deref()
-                    .is_some_and(|reason| reason.contains(TOO_MANY_ERRORS));
-            if !learned.many_errors && is_cut_off {
-                learned.many_errors = true;
-                continue;
+            if !learned.many_errors {
+                learned.cut_off = run.ending == Ending::CutOff && run.failure.is_none();
+                learned.many_errors = learned.cut_off
+                    || run
+                        .failure
+                        .as_deref()
+                        .is_some_and(|reason| reason.contains(TOO_MANY_ERRORS));
+                if learned.many_errors {
+                    continue;
+                }
             }
             run.refused = [&stdout, &stderr]
                 .into_iter()
@@ -1876,7 +1879,7 @@ impl Tidy<'_> {
             partial: failure.is_some() && !found.is_empty(),
             settled: false,
             refused: false,
-            ending: if stdout.contains(TOO_MANY_ERRORS) {
+            ending: if learned.cut_off || stdout.contains(TOO_MANY_ERRORS) {
                 Ending::CutOff
             } else {
                 Ending::Reached
