@@ -79,7 +79,7 @@ rasp is not always the fastest: ruff, mago, shfmt, rustfmt and, in most language
 - Once more as a user who is not root, all pass: `honest_files` (30), `hard_links` (30), `hostile_trees` (4), `fmt_unchecked` (24), `scoped_files` (6), `java_closed_files` (6), `kotlin_files` (4), `fmt_python_search` (9), `php_fix_keeps_meaning` (9), `pipeline_inputs` (44), `pipeline_outputs` (3), `rust_killed_fix` (7), `sql_dialects` (167), `rust_parity` (56), `proto_import_roots` (71), `unreadable_configs` (14), `unsaved_fixes` (3), `terraform_unused_locals` (11), `sql_safety` (89), `unprepared_system` (6), `watch` (94).
 - `scripts/bench.py count` as in the job "No command gets slower": every command needs between 0.2% fewer and 0.1% more instructions than the base, the program is 15 kB larger.
 - clippy as in CI, and `scripts/clippy-elsewhere.py` for Windows and macOS: clean.
-- 308 tests of `eval/` pass without any installed package.
+- 310 tests of `eval/` pass without any installed package.
 
 ## Choices
 
