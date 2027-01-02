@@ -176,8 +176,17 @@ fn engine(own: Table, place: &str, table: &mut Table, source: &mut Source) {
                 drop(table.insert(key, value));
             }
             ("extend-glob", value) => {
+                let (paths, globs): (Vec<Value>, Vec<Value>) = list(value)
+                    .into_iter()
+                    .partition(|item| item.as_str().is_some_and(|glob| glob.contains('/')));
+                for path in paths {
+                    source.dropped(
+                        format!("{named} {path}"),
+                        "typos compares it with the names of files, so it matches none",
+                    );
+                }
                 source.imported(named);
-                put_list(table, "files", list(value));
+                put_list(table, "files", globs);
             }
             ("extend-words", Value::Table(words)) => {
                 source.imported(named);

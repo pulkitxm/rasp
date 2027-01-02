@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, bail};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -145,6 +145,11 @@ impl FileType {
     }
 
     fn validate(&self, place: &str) -> Result<()> {
+        if let Some(glob) = self.files.iter().find(|glob| glob.contains('/')) {
+            bail!(
+                "`files` in [{place}] matches the names of files, so `{glob}` with a `/` never matches"
+            );
+        }
         for (key, patterns) in [
             ("ignore_patterns", &self.ignore_patterns),
             ("ignore_word_patterns", &self.ignore_word_patterns),
