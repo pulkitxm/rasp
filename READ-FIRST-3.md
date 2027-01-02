@@ -1,13 +1,8 @@
-# Far folders: the plan has changed (17:15 Indian time, 11:45 UTC). This replaces every older note.
+# Far folders: 0.1.11 is frozen, one thing is needed most (17:20 Indian time, 11:50 UTC). This replaces every older note.
 
-Your rewrite (once.rs, aliases followed one step at a time) does not go into 0.1.11. It is good work and goes on in 0.2.0. Two reasons, both proven or read by others: packages that share a wide alias such as "@libs/*": ["libs/*"] can be wrongly cached, and the star inside of a path ("@x/*": ["../*/src"], test a_name_with_a_star_inside_of_its_path_counts in tests/pipeline_far_edges.rs) is lost.
+The branch release-0.1.11 gets the final commits right now (37 of them, done at about 17:30): the base 604da5e5c, both patches for the time (shared aliases, Cargo.toml parsed once) and the newest repairs. Wait until its head says "Read the Cargo.toml at the top of a workspace once" or something newer, and build on that.
 
-Please do this now, in this order, each as one small commit with a test that fails without it:
+1. First the time of a small project. The CI job "No command gets slower" failed on an older state: run warm +3.2 %, plan +2.9 %, limit 3 %. Measure both on the new head with scripts/bench.py count as the job does it (see .github/workflows), write the numbers down at once, and bring them below 2 %. A project whose manifests cannot lead out of their folder must pay nothing. No limit is changed.
+2. Then, each as a small commit with a test that fails without it: system and personal folders such as /tmp are left out; settings above the project that cannot be understood raise no doubt.
 
-1. New branch far-folders-small from 604da5e5c (it is in the history of wip-all-repairs-of-0-1-11). Apply patches/soon-with-shared-aliases.patch from wip-stranger-tries-0-1-11 with git am.
-2. The Cargo.toml at the top is parsed again for every crate (crates_above in src/workspaces/far/above.rs): 1,000 crates need 10 s, 0.1.10 needs 1.5 to 2.0 s. Keep the parsed table in the memory that is there already. Nothing else of once.rs.
-3. System folders such as /tmp are left out (point 19), only for system and personal folders. An absolute path to any other folder outside still counts as before.
-4. Settings above the project that cannot be understood raise no doubt (points B and C, above.rs:312 and :673 of the older state).
-5. Measure run warm and plan with scripts/bench.py count against v0.1.10: the limit is 3 %, please aim below 2 %. The base had +3.2 % and +2.9 %.
-
-Push after every point to wip-far-folders-small, do not wait for the whole. The first two points are needed most. Write into WORK-REPORT.md what is proven and with which command; say openly what is not.
+Push each commit at once to a new branch wip-far-folders-small. Write the numbers and the commands into WORK-REPORT.md. Nothing of once.rs for 0.1.11; that work goes on for 0.2.0 afterwards, with the two faults of the older note repaired.
