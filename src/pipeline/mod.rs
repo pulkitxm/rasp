@@ -2098,3 +2098,86 @@ pub(crate) fn list() -> Result<ExitCode> {
     ));
     Ok(ExitCode::SUCCESS)
 }
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::sync::atomic::Ordering;
+
+    use super::*;
+
+    const COUNT: usize = 60;
+
+    fn packages_in_a_circle(top: &Path) {
+        let write = |path: &str, text: &str| {
+            let path = top.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        let named = (0..COUNT).map(|at| format!("\"@x/l{at}\": [\"libs/l{at}/src/index.ts\"]"));
+        let paths = named.collect::<Vec<_>>().join(", ");
+        write(
+            "tsconfig.base.json",
+            &format!("{{ \"compilerOptions\": {{ \"paths\": {{ {paths} }} }} }}\n"),
+        );
+        write(
+            "package.json",
+            "{ \"private\": true, \"workspaces\": [\"libs/*\"] }\n",
+        );
+        write("flags/.gitignore", "*\n");
+        write(
+            "wait.sh",
+            &format!(
+                "printf x >> flags/all\nuntil test $(wc -c < flags/all) -ge {COUNT}; do sleep 0.05; done\n"
+            ),
+        );
+        for at in 0..COUNT {
+            let lib = format!("libs/l{at}");
+            write(
+                &format!("{lib}/package.json"),
+                &format!("{{ \"name\": \"l{at}\" }}\n"),
+            );
+            write(
+                &format!("{lib}/tsconfig.json"),
+                "{ \"extends\": \"../../tsconfig.base.json\" }\n",
+            );
+            let next = (at + 1) % COUNT;
+            write(
+                &format!("{lib}/src/index.ts"),
+                &format!("import \"@x/l{next}\";\n"),
+            );
+        }
+    }
+
+    #[test]
+    fn tasks_that_end_together_look_at_their_folders_together() {
+        let folder = tempfile::tempdir().unwrap();
+        let top = dunce::canonicalize(folder.path()).unwrap();
+        packages_in_a_circle(&top);
+        let config =
+            "[tasks.test]\nrun = \"cd ../.. && sh wait.sh\"\ncache = true\nworkspaces = true\n";
+        let loaded = Loaded {
+            around: around::Around::new(&top),
+            far: far::Known::default(),
+            root: top,
+            config: toml::from_str(config).unwrap(),
+            config_text: config.to_owned(),
+            configs: Vec::new(),
+            is_strict: false,
+            secrets: OnceLock::new(),
+            env_root: None,
+            deploying: None,
+        };
+        let options = SelectionOptions {
+            affected: None,
+            parallel: Some(COUNT),
+            config: None,
+        };
+        let graph = build(&loaded, "test", &[], &options, None).unwrap();
+        assert_eq!(graph.nodes.len(), COUNT);
+        let options = RunOptions::default();
+        drop(execute("test", &graph, &loaded, &options, Detail::Failures).unwrap());
+        let looks = loaded.far.looks.load(Ordering::Relaxed);
+        assert!(looks >= 2 * COUNT, "{looks} folders");
+        assert!(looks < 30 * COUNT, "{looks} folders");
+    }
+}

@@ -315,6 +315,8 @@ pub(crate) struct Known {
     memory: Mutex<Memory>,
     names: Mutex<BTreeMap<PathBuf, Arc<Names>>>,
     understood: Mutex<HashMap<PathBuf, Arc<Understood>>>,
+    #[cfg(test)]
+    pub(crate) looks: std::sync::atomic::AtomicUsize,
 }
 
 fn manifests_in(folder: &Path, others: &BTreeSet<PathBuf>) -> Arc<[PathBuf]> {
@@ -402,6 +404,12 @@ impl Known {
     }
 
     fn look(&self, dir: &Path, manifests: &[PathBuf], above: Above<'_>) -> Direct {
+        #[cfg(test)]
+        {
+            _ = self
+                .looks
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
         let Some(mut reader) = self.reader(dir, manifests, above) else {
             return Direct::default();
         };
