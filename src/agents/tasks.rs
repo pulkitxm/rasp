@@ -94,7 +94,7 @@ pub(super) fn deploy_tool() -> Value {
             "properties": {
                 "name": { "type": "string", "description": "The deployment; can be left out when there is one" },
                 "dry_run": { "type": "boolean", "description": "Return the plan and start nothing", "default": false },
-                "rollback": { "type": "boolean", "description": "Go back to the release that was out before", "default": false }
+                "rollback": { "type": "boolean", "description": "Go back to the release that was out before; not together with `dry_run`", "default": false }
             },
             "additionalProperties": false
         },
@@ -108,7 +108,7 @@ pub(super) fn deploy_tool() -> Value {
                 "run": { "type": "integer" },
                 "duration_ms": { "type": "integer" },
                 "log": { "type": "string", "description": "The end of the output, after a failure" },
-                "plan": { "type": "object", "description": "With `dry_run`: the commit, what is out now, the steps, and in `refused` why it would not start" }
+                "plan": { "type": "object", "description": "With `dry_run`: the commit, what is out now, the steps, in `rollback` the way back, in `refused` why it would not start, and in `agents` whether you may start it" }
             }
         },
         "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": true }
@@ -175,11 +175,18 @@ pub(super) fn deploy(args: &Value, cancelled: &AtomicBool) -> ToolResult {
     let name = name_of(args)?;
     let mut words = vec!["deploy"];
     words.extend(name.as_deref());
+    let goes_back = bool_arg(args, "rollback")?;
     if bool_arg(args, "dry_run")? {
+        if goes_back {
+            return Err(ToolError(
+                "`dry_run` plans a deployment, not the way back; call it without `rollback`, and read `rollback` in the plan"
+                    .to_owned(),
+            ));
+        }
         words.extend(["--dry-run", "--json"]);
         return Ok(json!({ "plan": printed(&root, &words, cancelled)? }));
     }
-    if bool_arg(args, "rollback")? {
+    if goes_back {
         words.push("--rollback");
     }
     let file = |file: &Path| vec![format!("--result={}", file.display())];
