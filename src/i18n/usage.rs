@@ -83,7 +83,7 @@ static DART: LazyLock<Regex> = LazyLock::new(|| {
 static ANDROID: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"(?:R\.(?:string|plurals|array)\.|@(?:string|plurals|array)/)(\w+)"));
 
-static XML_NOTE: LazyLock<Regex> = LazyLock::new(|| pattern("(?s)<!--.*?-->"));
+pub(super) static XML_NOTE: LazyLock<Regex> = LazyLock::new(|| pattern("(?s)<!--.*?-->"));
 
 static SWIFT: LazyLock<Regex> = LazyLock::new(|| {
     pattern(

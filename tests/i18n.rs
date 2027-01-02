@@ -2193,3 +2193,48 @@ fn swift_plurals_are_defined_and_shown_numbers_are_no_keys() {
         ["`gone` is used here but not defined in any source locale"]
     );
 }
+
+#[test]
+fn an_android_string_that_is_commented_out_or_only_looks_reserved_is_undefined() {
+    let dir = project();
+    let d = dir.path();
+    let main = "app/src/main";
+    write(
+        d,
+        &format!("{main}/res/values/strings.xml"),
+        "<resources>\n    <string name=\"title\">Notes</string>\n    <item name=\"made\" type=\"string\" />\n</resources>\n",
+    );
+    write(
+        d,
+        &format!("{main}/res/values/other.xml"),
+        "<resources>\n    <!-- <string name=\"gone\" translatable=\"false\">x</string> -->\n    <style name=\"Theme\"><item name=\"accent\">1</item></style>\n</resources>\n",
+    );
+    write(
+        d,
+        "app/build.gradle",
+        "android {\n    // resValue \"string\", \"built\", \"a\"\n    /* resValue \"string\", \"made_up\", \"a\" */\n    url = \"https://a.example\"; resValue \"string\", \"real\", \"//a\"\n}\n",
+    );
+    write(
+        d,
+        &format!("{main}/java/Main.kt"),
+        "fun names() = listOf(R.string.title, R.string.made, R.string.real, R.string.project_id, R.string.mtrl_chip, R.string.material_slider_value)\nfun lost() = listOf(R.string.gone, R.string.accent, R.string.built, R.string.made_up, R.string.material_title, R.string.facebook_login, R.string.project_id_label)\n",
+    );
+    let mut undefined: Vec<String> = diagnostics(d, &[], 1)
+        .into_iter()
+        .filter(|(rule, ..)| rule.ends_with("undefined-key"))
+        .map(|(_, _, _, message)| message.split('`').nth(1).unwrap().to_owned())
+        .collect();
+    undefined.sort();
+    assert_eq!(
+        undefined,
+        [
+            "accent",
+            "built",
+            "facebook_login",
+            "gone",
+            "made_up",
+            "material_title",
+            "project_id_label"
+        ]
+    );
+}
