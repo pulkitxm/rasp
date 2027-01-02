@@ -1976,6 +1976,12 @@ fn deno_task<'a>(name: &str, rest: &'a [String], project: &Project) -> Option<&'
     (name == "deno" && !is_a_file && project.has_deno_task(given)).then_some(given)
 }
 
+fn ends_a_cluster(flag: &str, last: char, before: &str) -> bool {
+    flag.strip_prefix('-')
+        .and_then(|letters| letters.strip_suffix(last))
+        .is_some_and(|others| others.chars().all(|letter| before.contains(letter)))
+}
+
 fn risk_of_script(words: &[String], project: &Project) -> Option<Judged> {
     let first = words.first()?;
     let name = program(first);
@@ -2008,16 +2014,18 @@ fn risk_of_script(words: &[String], project: &Project) -> Option<Judged> {
         }
         let is_always_code = |flag: &str| match name {
             "node" | "bun" | "deno" => matches!(flag, "-e" | "--eval" | "-p" | "--print" | "-pe"),
-            "ruby" | "perl" => flag == "-e",
-            _ => name.starts_with("python") && flag == "-c",
+            "ruby" | "perl" => ends_a_cluster(flag, 'e', "0123456789aclnpsSwW"),
+            _ => name.starts_with("python") && ends_a_cluster(flag, 'c', "bBdEhiIOPqRsSuvx"),
         };
         let flags = ["-c", "-e", "-r", "--eval", "-p", "--print", "-pe"];
+        let is_code = |flag: &str, code: &str| {
+            is_always_code(flag) || flags.contains(&flag) && code.contains([' ', '(', ';'])
+        };
         if let Some(code) = rest
             .iter()
             .zip(rest.iter().skip(1))
-            .find(|(flag, _)| flags.contains(&flag.as_str()))
             .filter(|_| !matches!(name, "source" | "."))
-            .filter(|(flag, code)| code.contains([' ', '(', ';']) || is_always_code(flag))
+            .find(|(flag, code)| is_code(flag, code))
             .map(|(_, code)| code)
         {
             let removes = [
@@ -3608,6 +3616,27 @@ mod tests {
         }
         for script in ["cargo other", "frobnicate; git push"] {
             assert!(risk_in(script, &project).is_some(), "{script}");
+        }
+    }
+
+    #[test]
+    fn code_behind_joined_flags_is_no_script() {
+        for script in [
+            "python -Ic 'import shop; print(shop.__version__)'",
+            "python3 -Bc 'import shop'",
+            "perl -ne 'print if /x/' notes.txt",
+            "perl -0777ne 'print' notes.txt",
+            "ruby -ne 'puts $_' notes.txt",
+            "ruby -r json -e 'puts JSON.parse(STDIN.read)'",
+        ] {
+            assert_eq!(risk(script), None, "{script}");
+        }
+        for script in [
+            "python -Ic 'import shutil; shutil.rmtree(\"src\")'",
+            "perl -pi -e 's/a/b/' src/a.txt",
+            "python -I missing.py",
+        ] {
+            assert!(risk(script).is_some(), "{script}");
         }
     }
 
