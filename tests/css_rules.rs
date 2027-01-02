@@ -503,3 +503,25 @@ fn css_that_cannot_be_read_has_the_level_of_the_strictest_rule() {
     assert_eq!(run.code, Some(1), "{}", run.both());
     assert!(run.stdout.contains("a.css:2:1: error"), "{}", run.both());
 }
+
+#[test]
+fn a_space_behind_a_code_point_keeps_its_backslash() {
+    let config = rules(&["css-useless-escape-in-string"]);
+    let text = "a { content: \"\\201C\\ x\"; }\n";
+    let dir = project(&[("rasp.toml", &config), ("a.css", text)]);
+    let run = rasp(dir.path(), &["check", "--fix", "--format", "compact"]);
+    assert_eq!(run.code, Some(0), "{}", run.both());
+    let after = std::fs::read_to_string(dir.path().join("a.css")).unwrap();
+    assert_eq!(after, text);
+}
+
+#[test]
+fn a_string_with_many_useless_escapes_is_fixed_at_once() {
+    let config = rules(&["css-useless-escape-in-string"]);
+    let text = |part: &str| format!("a {{ content: \"{}\"; }}\n", part.repeat(40));
+    let dir = project(&[("rasp.toml", &config), ("a.css", &text("\\z"))]);
+    let run = rasp(dir.path(), &["check", "--fix", "--format", "compact"]);
+    assert_eq!(run.code, Some(0), "{}", run.both());
+    let after = std::fs::read_to_string(dir.path().join("a.css")).unwrap();
+    assert_eq!(after, text("z"));
+}

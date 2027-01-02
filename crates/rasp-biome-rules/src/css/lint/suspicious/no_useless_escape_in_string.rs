@@ -90,7 +90,13 @@ impl Rule for NoUselessEscapeInString {
 
     fn action(ctx: &RuleContext<Self>, (token, index): &Self::State) -> Option<CssRuleAction> {
         let mut new_text = token.text_trimmed().to_string();
-        new_text.remove(*index);
+        let quote = new_text.bytes().next()?;
+        let mut from = *index;
+        new_text.remove(from);
+        while let Some(next) = next_useless_escape(&new_text[from..], quote) {
+            from += next;
+            new_text.remove(from);
+        }
         let new_token = CssSyntaxToken::new_detached(token.kind(), &new_text, [], []);
         let mut mutation = ctx.root().begin();
         mutation.replace_token_transfer_trivia(token.clone(), new_token);
@@ -124,7 +130,9 @@ fn next_useless_escape(str: &str, quote: u8) -> Option<usize> {
                 | b't'
                 | b'u'
                 | b'v'
-                | b'x' => {}
+                | b'x'
+                | 0x0C => {}
+                b' ' | b'\t' if ends_a_code_point(&str[..i]) => {}
                 // Preserve escaping of Unicode characters U+2028 and U+2029
                 0xE2 => {
                     if !(matches!(it.next(), Some((_, 0x80)))
@@ -143,4 +151,9 @@ fn next_useless_escape(str: &str, quote: u8) -> Option<usize> {
         }
     }
     None
+}
+
+fn ends_a_code_point(before: &str) -> bool {
+    let rest = before.trim_end_matches(|c: char| c.is_ascii_hexdigit());
+    rest.len() < before.len() && rest.ends_with('\\')
 }
