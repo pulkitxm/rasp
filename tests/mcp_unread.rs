@@ -403,3 +403,32 @@ fn a_file_that_should_have_been_checked_is_named_before_those_left_out_on_purpos
         assert_eq!(content["skipped_omitted"], 70, "{name}: {content}");
     }
 }
+
+#[test]
+fn a_call_for_changed_files_says_when_nothing_changed() {
+    let project = project(&[("a.py", b"import os\n")]);
+    let git = |args: &[&str]| {
+        let output = Command::new("git")
+            .args(["-c", "user.name=dev", "-c", "user.email=dev@example.com"])
+            .args(["-c", "core.autocrlf=false", "-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(project.path())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+    };
+    git(&["init", "-q"]);
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "start"]);
+    let changed = json!({ "changed": true });
+    let calls = ["check", "lint", "spell", "format"].map(|tool| (tool, changed.clone()));
+    for answer in &answers(project.path(), &calls)[1..] {
+        let note = &answer["result"]["structuredContent"]["note"];
+        assert!(note.to_string().contains("no file changed"), "{answer}");
+    }
+    std::fs::write(project.path().join("b.py"), "import os\n").unwrap();
+    for answer in &answers(project.path(), &calls)[1..] {
+        let content = &answer["result"]["structuredContent"];
+        assert!(content.get("note").is_none(), "{answer}");
+    }
+}
