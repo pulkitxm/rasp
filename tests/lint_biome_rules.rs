@@ -501,6 +501,18 @@ fn a_function_that_is_made_with_new_is_no_component() {
 }
 
 #[test]
+fn a_redirect_becomes_a_redirect() {
+    assert_eq!(
+        fixed(
+            "useStaticResponseMethods",
+            "a.js",
+            "new Response(null, { status: 302, headers: { Location: 'https://example.com/\"a\"' } });\n"
+        ),
+        "Response.redirect('https://example.com/\"a\"', 302);\n"
+    );
+}
+
+#[test]
 fn a_function_that_is_used_as_a_class_stays_a_function() {
     is_no_finding(
         "useArrowFunction",
