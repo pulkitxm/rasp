@@ -1,4 +1,8 @@
-use super::{Counts, counts, in_code, in_percent_signs, in_scripts};
+use super::{Counts, counts, in_percent_signs, in_scripts};
+
+fn in_code(text: &[u8]) -> Vec<&str> {
+    super::in_code(text, |_, _| None)
+}
 
 #[test]
 fn a_file_that_takes_the_whole_environment_names_every_word_in_capitals() {

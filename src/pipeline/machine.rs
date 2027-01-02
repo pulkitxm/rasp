@@ -217,8 +217,7 @@ fn read_at<'a>(before: &[u8], after: &'a [u8]) -> Option<&'a str> {
 }
 
 fn in_code(text: &[u8]) -> impl Iterator<Item = &str> {
-    memchr::memchr2_iter(b'v', b'V', text)
-        .filter_map(|at| read_at(text.get(..at)?, text.get(at + 1..)?))
+    variables::in_code(text, read_at).into_iter()
 }
 
 fn in_scripts(text: &[u8]) -> impl Iterator<Item = &str> {
@@ -300,7 +299,6 @@ impl Named {
             return;
         }
         add(&mut self.variables, in_code(text));
-        add(&mut self.variables, variables::in_code(text).into_iter());
         if is_a_script(file) || text.starts_with(b"#!") {
             add(&mut self.variables, in_scripts(text));
             add(&mut self.variables, variables::in_scripts(text));
@@ -311,12 +309,12 @@ impl Named {
         if programs::may_start_programs(file) {
             let found = programs::programs_in(file, text);
             add(&mut self.programs, found.into_iter());
+            self.asked.add(repository::asked_in(file, text));
         }
         if file.rsplit('/').next() == Some("binding.gyp") {
             let needed = programs::to_build_an_addon();
             add(&mut self.programs, needed.into_iter());
         }
-        self.asked.add(repository::asked_in(file, text));
     }
 
     fn is_empty(&self) -> bool {
@@ -404,8 +402,7 @@ fn add_variables(all: &mut Vec<u8>, node: &Node, named: &[Arc<Named>], tools: &p
         .flat_map(|text| {
             let text = text.as_bytes();
             let in_a_script = in_scripts(text).chain(variables::in_scripts(text));
-            let in_code = in_code(text).chain(variables::in_code(text));
-            in_a_script.chain(in_code)
+            in_a_script.chain(in_code(text))
         })
         .collect();
     for variable in SET.iter() {

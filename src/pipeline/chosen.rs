@@ -23,6 +23,7 @@ const ABOVE: [(&str, &[&str]); 7] = [
     ("ruby", &[".ruby-version"]),
 ];
 const ABOVE_FOR_ALL: [&str; 4] = [".mise.toml", ".tool-versions", "mise.toml", ".envrc"];
+const SHELLS: [&str; 3] = ["bash", "pwsh", "sh"];
 const AT_HOME: [(&str, &str, &str, &[&str]); 2] = [
     ("cargo", "CARGO_HOME", ".cargo", &["config.toml", "config"]),
     (
@@ -40,14 +41,17 @@ fn add_if_there(around: &Around, all: &mut Vec<u8>, path: &Path) {
 }
 
 pub(super) fn add_settings(around: &Around, node: &Node, tools: &Tools, all: &mut Vec<u8>) {
-    let has_a_tool = tools.values().any(|tool| !tool.seen.is_empty());
+    let has_a_tool = tools
+        .iter()
+        .any(|(name, tool)| !SHELLS.contains(&name.as_str()) && !tool.seen.is_empty());
     let wanted = ABOVE
         .iter()
         .filter(|(tool, _)| tools.contains_key(*tool))
         .flat_map(|(_, files)| files.iter())
         .chain(ABOVE_FOR_ALL.iter().filter(|_| has_a_tool));
     let wanted: Vec<&str> = wanted.copied().collect();
-    for folder in node.dir.ancestors().skip(1) {
+    let above = node.dir.ancestors().skip(1);
+    for folder in above.take_while(|_| !wanted.is_empty()) {
         for file in &wanted {
             add_if_there(around, all, &folder.join(file));
         }

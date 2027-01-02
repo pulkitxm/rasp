@@ -760,16 +760,15 @@ pub(crate) fn hash_inputs(
         files.sort();
         files.dedup();
     }
-    let beside = others.iter().map(|(relative, _)| relative.clone());
-    let beside = beside.collect();
-    let choosers = others
-        .into_iter()
-        .filter(|(_, path)| crate::tools::may_choose_sql_dialect(path))
-        .map(|(_, path)| {
+    let mut choosers = Vec::new();
+    let mut beside = Vec::with_capacity(others.len());
+    for (relative, path) in others {
+        if crate::tools::may_choose_sql_dialect(&path) {
             let seen = look(&path);
-            (path, seen)
-        })
-        .collect();
+            choosers.push((path, seen));
+        }
+        beside.push(relative);
+    }
     let files: Vec<(String, PathBuf)> = files
         .into_iter()
         .filter(|(relative, _)| outputs.is_empty() || !produced.matches(relative))

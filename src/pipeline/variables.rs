@@ -1,3 +1,7 @@
+use std::sync::LazyLock;
+
+use memchr::memmem::Finder;
+
 const ON_ANY_SYSTEM: [&str; 11] = [
     "APP_ENV",
     "ASPNETCORE_ENVIRONMENT",
@@ -159,7 +163,10 @@ fn in_capitals(text: &[u8]) -> impl Iterator<Item = &str> {
         .filter_map(|word| std::str::from_utf8(word).ok())
 }
 
-pub(super) fn in_code(text: &[u8]) -> Vec<&str> {
+pub(super) fn in_code<'a>(
+    text: &'a [u8],
+    named: impl Fn(&[u8], &'a [u8]) -> Option<&'a str>,
+) -> Vec<&'a str> {
     let mut names = Vec::new();
     let mut reads_all = false;
     let mut is_read = false;
@@ -167,6 +174,7 @@ pub(super) fn in_code(text: &[u8]) -> Vec<&str> {
         let (Some(before), Some(after)) = (text.get(..at), text.get(at + 1..)) else {
             continue;
         };
+        names.extend(named(before, after));
         let owner = before
             .split_last_chunk::<2>()
             .filter(|(_, last)| last.eq_ignore_ascii_case(b"en"));
@@ -200,18 +208,13 @@ pub(super) fn in_percent_signs(text: &[u8]) -> impl Iterator<Item = &str> {
 }
 
 pub(super) fn in_scripts(text: &[u8]) -> impl Iterator<Item = &str> {
-    let indirect = [b"${!".as_slice(), b"${#"]
-        .into_iter()
-        .flat_map(|start| after_each(text, start));
-    let asked = [b"printenv ".as_slice(), b"-v "]
-        .into_iter()
-        .flat_map(|start| after_each(text, start));
-    indirect.chain(asked)
-}
-
-fn after_each<'a>(text: &'a [u8], start: &'a [u8]) -> impl Iterator<Item = &'a str> {
-    memchr::memmem::find_iter(text, start)
-        .filter_map(|at| name_at(text.get(at + start.len()..)?.trim_ascii_start()))
+    static STARTS: LazyLock<[Finder<'_>; 4]> =
+        LazyLock::new(|| ["${!", "${#", "printenv ", "-v "].map(Finder::new));
+    STARTS.iter().flat_map(|start| {
+        start
+            .find_iter(text)
+            .filter_map(|at| name_at(text.get(at + start.needle().len()..)?.trim_ascii_start()))
+    })
 }
 
 #[cfg(test)]
