@@ -824,3 +824,15 @@ fn only_a_script_that_runs_at_once_holds_up_the_page() {
         ],
     );
 }
+
+#[test]
+fn the_role_of_a_list_has_a_use() {
+    nothing_found(
+        "html-redundant-roles",
+        &["<ul role=\"list\"><li>Tea</li></ul>\n"],
+    );
+    each_found(
+        "html-redundant-roles",
+        &[("<nav role=\"navigation\">Tea</nav>\n", "1:6")],
+    );
+}

@@ -115,6 +115,10 @@ impl Rule for NoRedundantRoles {
         let trimmed = role_attribute_value.text().trim();
         let explicit_role = AriaRole::from_roles(trimmed)?;
 
+        if explicit_role == AriaRole::List {
+            return None;
+        }
+
         if AriaRoles.get_implicit_role(node)? == explicit_role {
             let has_multiple_roles = trimmed.split_ascii_whitespace().nth(1).is_some();
             return Some(RuleState {
