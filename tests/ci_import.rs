@@ -3550,3 +3550,16 @@ fn a_configure_script_that_is_not_made_keeps_the_job_out() {
         assert_eq!(said.contains("not in the ci pipeline"), !is_made, "{said}");
     }
 }
+
+#[test]
+fn a_look_at_the_shell_and_at_a_link_is_fine() {
+    takes_over(
+        &[],
+        &[
+            "compgen -G 'out/*.log' || echo none",
+            "greadlink -f out || readlink -f out",
+            "cygpath --unix --path \"$HOME\"",
+        ],
+        &[],
+    );
+}
