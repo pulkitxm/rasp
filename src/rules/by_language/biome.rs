@@ -1,5 +1,6 @@
 use camino::Utf8Path;
 use oxc_linter::loader::holds_template_tags;
+use rasp_biome_rules::css::Place;
 use rasp_biome_rules::native::Found as Theirs;
 use rasp_biome_rules::{Problem, css, html, json};
 use serde_json::Value;
@@ -62,7 +63,11 @@ pub(super) fn styles(ctx: &FileCtx<'_>, wanted: &[Wanted], options: &Options) ->
         let Some(css) = text.get(place.clone()) else {
             continue;
         };
-        if holds_template_tags(css) {
+        if kind == Place::Attribute && ["&quot;", "&apos;", "&#"].iter().any(|c| css.contains(c)) {
+            let message = "a style with character references such as `&quot;` is not checked";
+            let finding = Finding::new(start, place.end + mark, message.to_owned());
+            found.push((*first, Outcome::Unchecked, finding));
+        } else if holds_template_tags(css) {
             let message = "a style with template tags such as `{{ }}` is not checked";
             let finding = Finding::new(start, place.end + mark, message.to_owned());
             found.push((*first, Outcome::Unchecked, finding));

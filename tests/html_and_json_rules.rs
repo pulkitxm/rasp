@@ -634,3 +634,15 @@ fn elements_that_html_does_not_have_can_be_left_out() {
     assert_eq!(run.stdout.matches("error [").count(), 1, "{}", run.both());
     assert!(run.stdout.contains("a.html:2:"), "{}", run.both());
 }
+
+#[test]
+fn a_style_with_character_references_makes_no_error() {
+    let config = rules(&["css-unknown-unit"]);
+    let page = "<p style=\"font-family: &quot;Tea Sans&quot;\">Tea</p>\n";
+    let run = compact(
+        project(&[("rasp.toml", &config), ("a.html", page)]).path(),
+        &[],
+    );
+    assert_eq!(run.code, Some(0), "{}", run.both());
+    assert!(run.stdout.contains("is not checked"), "{}", run.both());
+}
