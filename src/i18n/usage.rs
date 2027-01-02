@@ -294,9 +294,59 @@ const DEFAULT_FUNCTIONS: &[&str] = &[
 ];
 
 fn unescape(raw: &str) -> String {
-    raw.replace("\\'", "'")
-        .replace("\\\"", "\"")
-        .replace("\\\\", "\\")
+    let mut text = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some((before, escaped)) = rest.split_once('\\') {
+        text.push_str(before);
+        if let Some((c, after)) = escaped_character(escaped) {
+            text.push(c);
+            rest = after;
+            continue;
+        }
+        text.push('\\');
+        rest = escaped;
+    }
+    text.push_str(rest);
+    text
+}
+
+fn escaped_character(escaped: &str) -> Option<(char, &str)> {
+    let mut chars = escaped.chars();
+    let c = match chars.next()? {
+        c @ ('\'' | '"' | '\\' | '`') => c,
+        'n' => '\n',
+        'r' => '\r',
+        't' => '\t',
+        'x' => {
+            return coded(escaped.get(1..)?, 2)
+                .and_then(|(c, rest)| Some((char::from_u32(c)?, rest)));
+        }
+        'u' => return unicode(escaped.get(1..)?),
+        _ => return None,
+    };
+    Some((c, chars.as_str()))
+}
+
+fn coded(text: &str, digits: usize) -> Option<(u32, &str)> {
+    let (code, rest) = text.split_at_checked(digits)?;
+    let is_a_code = !code.is_empty() && code.bytes().all(|b| b.is_ascii_hexdigit());
+    let code = is_a_code.then(|| u32::from_str_radix(code, 16).ok())??;
+    Some((code, rest))
+}
+
+fn unicode(text: &str) -> Option<(char, &str)> {
+    if let Some(braced) = text.strip_prefix('{') {
+        let (code, rest) = coded(braced, braced.find('}')?)?;
+        return Some((char::from_u32(code)?, rest.strip_prefix('}')?));
+    }
+    let (first, rest) = coded(text, 4)?;
+    if let Some(c) = char::from_u32(first) {
+        return Some((c, rest));
+    }
+    let (second, rest) = coded(rest.strip_prefix("\\u")?, 4)?;
+    let pair = [u16::try_from(first).ok()?, u16::try_from(second).ok()?];
+    let c = char::decode_utf16(pair).next()?.ok()?;
+    Some((c, rest))
 }
 
 fn string_of(captures: &regex::Captures<'_>, first: usize) -> Option<(String, bool, usize)> {
