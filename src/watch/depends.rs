@@ -902,11 +902,14 @@ mod tests {
             ("docs/a.md", ""),
             ("web/a.js", ""),
         ]);
-        assert_eq!(
-            project.lint(&["package.json"], &[]),
-            ["docs/a.md", "web/a.js"]
-        );
-        assert_eq!(project.lint(&["web/package.json"], &[]), ["web/a.js"]);
+        let scripts: &[&str] = if cfg!(feature = "js") {
+            &["web/a.js"]
+        } else {
+            &[]
+        };
+        let all = [&["docs/a.md"], scripts].concat();
+        assert_eq!(project.lint(&["package.json"], &[]), all);
+        assert_eq!(project.lint(&["web/package.json"], &[]), scripts);
         for manifest in ["pyproject.toml", "Cargo.toml"] {
             assert_eq!(project.lint(&[manifest], &[]), ["docs/a.md"]);
             assert_eq!(project.lint(&[], &[manifest]), ["docs/a.md"]);
