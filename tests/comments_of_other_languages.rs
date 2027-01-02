@@ -224,3 +224,53 @@ fn the_directives_of_html_validate_stay_and_other_comments_do_not() {
         assert_eq!(found_in("", "a.html", &page), ["1"], "{plain}");
     }
 }
+
+#[test]
+fn a_style_in_a_data_file_is_no_style_sheet() {
+    let styles = "<resources>\n  <!-- a -->\n  <style name=\"A\">\n    <!-- b -->\n    <item name=\"c\">/* d */</item>\n  </style>\n  <script>// e</script>\n</resources>\n";
+    for name in ["styles.xml", "a.resx", "a.xaml", "a.csproj"] {
+        assert_eq!(found_in("", name, styles), ["2", "4"], "{name}");
+    }
+    let drawing = "<svg>\n<style>\n/* a */\n</style>\n</svg>\n";
+    assert_eq!(found_in("", "a.svg", drawing), ["3"]);
+}
+
+#[test]
+fn comments_that_another_program_reads_stay() {
+    for (name, text, rows) in [
+        (
+            "task.sh",
+            "#!/usr/bin/env bash\n#MISE description=\"Build\"\n# [MISE] alias=\"b\"\n#USAGE flag \"--a\" help=\"b\"\n# MISE is a program\n# USAGE of this script\necho a\n",
+            &["5", "6"][..],
+        ),
+        (
+            "a.html",
+            "<!--#if (a) -->\n<p>a</p>\n<!--#elseif (b) -->\n<!--#else-->\n<!--#endif -->\n<!--#include virtual=\"a.html\" -->\n<!--# note -->\n<!-- #if a note -->\n",
+            &["7", "8"],
+        ),
+        (
+            "a.js",
+            "//#if (a)\nconst a = 1;\n//#endif\n//#note\n",
+            &["4"],
+        ),
+        (
+            "a.css",
+            "/*rtl:ignore*/\na { left: 0; }\n/* rtl:begin:ignore */\n/* rtl is a direction */\n",
+            &["4"],
+        ),
+        (
+            "a.dart",
+            "// ignore:unused_element\nint a = 1;\n// ignore_for_file:b, c\n// ignore: d\n// ignore this\n",
+            &["5"],
+        ),
+        ("a.ts", "// ignore:old\nexport const a = 1;\n", &["1"]),
+        (
+            "a.c",
+            "//#include \"old.h\"\n//#if DEBUG\nint a;\n",
+            &["1", "2"],
+        ),
+        ("a.swift", "//#if DEBUG\nlet a = 1\n", &["1"]),
+    ] {
+        assert_eq!(found_in("", name, text), rows, "{name}");
+    }
+}
