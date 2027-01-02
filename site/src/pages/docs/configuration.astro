@@ -1,13 +1,7 @@
 ---
 import Alert from "../../components/ui/Alert.astro";
 import Docs from "../../layouts/Docs.astro";
-import { ruleDocs } from "../../data/rules";
-import { reference } from "../../data/site";
 import unknownKey from "../../../../tests/fixtures/docs/config-unknown-key/output.txt?raw";
-
-const withOptions = reference.rules.filter(
-  (rule) => ruleDocs[rule.id]?.options,
-).length;
 ---
 
 <Docs
@@ -481,11 +475,9 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
   </p>
   <p>
     <code>rasp lint</code> uses <code>exclude</code> for every language, next to
-    the ignore settings of each linter. With <code>--staged</code>,{" "}
-    <code>--changed</code> and <code>--affected</code> it does not hold for
-    JavaScript and TypeScript:{" "}
+    the ignore settings of each linter.{" "}
     <a href="/docs/commands/lint/#which-files-it-lints">
-      which files rasp lint reads
+      Which files rasp lint reads
     </a>{" "}
     has the details. An error in a Go, C or C++ file that keeps other files from
     being compiled is reported even when that file is left out.
@@ -703,7 +695,7 @@ max-file-size = { level = "error", max_bytes = 262144 }
 no-comments = { level = "error", allow = ["^// keep:"] }
 debug-leftovers = { level = "error", allow_paths = ["scripts/"] }`}</code></pre>
   <p>
-    {withOptions} rules of <code>rasp check</code> take options. The{" "}
+    21 native rules take options. The{" "}
     <a href="/docs/rules/">page of each rule</a> lists them with their defaults.
   </p>
   <h3 id="engine-rules">Rules of the linters</h3>
@@ -1303,8 +1295,9 @@ TOKEN = "fixture-not-a-real-key"`}</code></pre>
     Any comment syntax works, because rasp looks for the words, not the comment
     marker. Suppressions apply to native rules and custom rules in{" "}
     <code>rasp check</code>, but not to <code>max-file-size</code> and{" "}
-    <code>lockfile-conflict</code>, which are about the file as a whole. A silenced finding is not fixed either by{" "}
-    <code>rasp check --fix</code> or <code>rasp spell --fix</code>.
+    <code>lockfile-conflict</code>, which are about the file as a whole. A
+    silenced finding is not fixed either by <code>rasp check --fix</code> or{" "}
+    <code>rasp spell --fix</code>.
   </p>
 
   <h2 id="editor-support">Editor support</h2>

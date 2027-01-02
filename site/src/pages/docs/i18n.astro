@@ -527,12 +527,12 @@ const S = {
     </dt>
     <dd>
       Replace discovery with your own file templates. <code>{"{locale}"}</code>{" "}
-      and <code>{"{namespace}"}</code> mark the parts that vary. A locale
-      is a language with an optional script, region or variant, such as{" "}
+      and <code>{"{namespace}"}</code> mark the parts that vary. A locale is a
+      language with an optional script, region or variant, such as{" "}
       <code>ca-valencia</code>; a name of your own, such as{" "}
-      <code>de-informal</code>, counts when <code>locales</code> lists it. Before the
-      first locale file exists, templates that match nothing are a warning. When
-      rasp finds locale files in another place, they are an error.
+      <code>de-informal</code>, counts when <code>locales</code> lists it.
+      Before the first locale file exists, templates that match nothing are a
+      warning. When rasp finds locale files in another place, they are an error.
     </dd>
     <dt>
       <code>exclude</code>
@@ -711,9 +711,11 @@ const S = {
   <ul>
     <li>
       <code>! no locale files found</code>: discovery found no catalogs. Set{" "}
-      <code>[i18n] paths</code> for a custom layout.{" "}
-      <code>unknown locale X; found ...</code> with exit <code>2</code> means{" "}
-      <code>--locale</code> named a locale that does not exist.
+      <code>[i18n] paths</code> for a custom layout. The exit code is{" "}
+      <code>0</code>, and the formats other than <code>pretty</code> do not
+      print this line. <code>unknown locale X; found ...</code> with exit{" "}
+      <code>2</code> means <code>--locale</code> named a locale that does not
+      exist.
     </li>
     <li>
       Many keys show as unused: rasp resolves some calls but not the ones made

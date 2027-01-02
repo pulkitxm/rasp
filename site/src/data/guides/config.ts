@@ -15,7 +15,7 @@ const guide: CommandGuide = {
             "`rasp config migrate --remove-sources` also deletes each old config of which every setting was imported.",
           ],
         },
-        "rasp works on the top folder of the git repository you run it in. Configs in folders below it are not imported, and the output names those of ESLint, Black, isort and Flake8.",
+        "rasp works on the top folder of the git repository you run it in. Configs in folders below it are not imported. The output names the first five of them and counts the rest.",
         { h3: "Where the settings go" },
         {
           table: {

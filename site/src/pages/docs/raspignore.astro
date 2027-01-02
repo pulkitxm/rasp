@@ -139,9 +139,9 @@ openapi.json`}</code></pre>
           What <code>.gitignore</code>, <code>.git/info/exclude</code>,{" "}
           <code>.ignore</code> and <code>.raspignore</code> name, also outside
           of a git repository. Inside one, the <code>.gitignore</code> files
-          above its top folder do not count, as in git.{" "}
-          <code>rasp check</code> and <code>rasp spell</code> do not read the
-          global excludes file of git.
+          above its top folder do not count, as in git. <code>rasp check</code>{" "}
+          and <code>rasp spell</code> do not read the global excludes file of
+          git, and <code>rasp fmt</code> reads it only for Python files.
         </td>
       </tr>
       <tr>
@@ -191,9 +191,8 @@ openapi.json`}</code></pre>
           <code>vendor</code>, <code>external</code>, <code>third_party</code>,{" "}
           <code>3rdparty</code> and <code>.yarn/releases</code>, also in
           spellings such as <code>thirdparty</code> and <code>3rd-party</code>,
-          unless{" "}
-          <code>vendored = true</code> under <code>[files]</code>. A folder
-          whose Java or Kotlin files declare it as their package, like{" "}
+          unless <code>vendored = true</code> under <code>[files]</code>. A
+          folder whose Java or Kotlin files declare it as their package, like{" "}
           <code>org/acme/external</code>, is read.
         </td>
       </tr>
@@ -313,10 +312,7 @@ rasp: cannot read secrets: permission denied; make the folder readable, or add i
           Yes, for every language. What git ignores, <code>exclude</code> under{" "}
           <code>[files]</code> and vendored code are left out too. Other
           folders, such as <code>node_modules</code> and <code>build</code>, are
-          linted unless <code>.gitignore</code> names them. With{" "}
-          <code>--staged</code>, <code>--changed</code> and{" "}
-          <code>--affected</code>, none of this holds for JavaScript,
-          TypeScript, Vue, Svelte and Astro files. See{" "}
+          linted unless <code>.gitignore</code> names them. See{" "}
           <a href="/docs/commands/lint/#which-files-it-lints">
             which files rasp lint reads
           </a>

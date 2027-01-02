@@ -444,7 +444,7 @@ const guide: CommandGuide = {
           title: "Cargo.toml",
           code: '[package.metadata.cargo-machete]\nignored = ["serde"]',
         },
-        "A library can have another name than its package, as `tokio_wasi` is used as `tokio`. rasp reads the name from the downloaded crate, in `vendor` or the registry folder of `CARGO_HOME`. When the crate is not there, the finding says that it is a guess, has `\"guess\": true` in JSON, and `--fix` keeps it. Run `cargo fetch` first. rasp does not look up the library of a dependency from git, so check such a finding by hand. `serde` counts as used when only `serde_derive` is, because the code that a derive writes needs it. A `Cargo.toml` without any Rust file is named and gets no finding.",
+        'A library can have another name than its package, as `tokio_wasi` is used as `tokio`. rasp reads the name from the downloaded crate, in `vendor` or the registry folder of `CARGO_HOME`. When the crate is not there, the finding says that it is a guess, has `"guess": true` in JSON, and `--fix` keeps it. Run `cargo fetch` first. rasp does not look up the library of a dependency from git, so check such a finding by hand. `serde` counts as used when only `serde_derive` is, because the code that a derive writes needs it. A `Cargo.toml` without any Rust file is named and gets no finding.',
         "A crate in `ignored` is never reported. Use it for a dependency that only a macro or a build script needs. `[workspace.metadata.cargo-machete]` and the tables of cargo-udeps and cargo-shear work too.",
       ],
     },

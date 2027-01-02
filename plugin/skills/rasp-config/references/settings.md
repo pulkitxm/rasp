@@ -27,7 +27,7 @@ Ids are the ones `rasp lint` prints. Quote an id with a slash:
 hadolint = "off"
 ```
 
-This does not work for ruff and oxlint: use `[lint.python]` and `[lint.javascript.rules]`.
+Of ruff and oxlint this sets one rule at a time, such as `"ruff/F401"`. Groups and options go into `[lint.python]` and `[lint.javascript]`.
 
 ## Files a fix may not touch
 

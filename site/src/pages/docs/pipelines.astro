@@ -259,8 +259,8 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     <code>Cargo.toml</code> with both <code>[package]</code> and{" "}
     <code>[workspace]</code>. A <code>package.json</code> at the root is left
     out, as <code>pnpm -r run</code> does it, because its scripts often start
-    the tasks of all others; <code>workspaces = ["."]</code> names it. rasp reads the same
-    workspace config as{" "}
+    the tasks of all others; <code>workspaces = ["."]</code> names it. rasp
+    reads the same workspace config as{" "}
     <a href="/docs/commands/workspaces/">
       <code>rasp workspaces</code>
     </a>
@@ -283,9 +283,8 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     Cargo and uv allow two packages to need each other when one of them does so
     only for its tests: in <code>dev-dependencies</code>, or in{" "}
     <code>dependency-groups</code> of a <code>pyproject.toml</code>. When{" "}
-    <code>^build</code> would go round in a circle there,{" "}
-    <code>build</code> does not wait for the package that is only needed for
-    tests.
+    <code>^build</code> would go round in a circle there, <code>build</code>{" "}
+    does not wait for the package that is only needed for tests.
   </p>
   <p>
     A cached task also runs again when a file changes in a workspace package it
@@ -546,7 +545,11 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
           The address of a server that <code>run</code> starts, such as{" "}
           <code>"http://localhost:8787/"</code>. Tasks that depend on it start
           when the address answers, and rasp stops the server when the run is
-          over.
+          over. The task fails when something else answers there already, or
+          when nothing answers within two minutes. It cannot have{" "}
+          <code>setup</code>, <code>inputs</code>, <code>outputs</code> or{" "}
+          <code>cache = true</code>
+          , and the tasks that depend on it are never cached.
         </td>
       </tr>
       <tr>

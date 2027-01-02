@@ -191,7 +191,6 @@ const guide: CommandGuide = {
             "rasp also leaves out what `.gitignore` names, and folders for code of others, such as `vendor`. [`.raspignore`](/docs/raspignore/) leaves files out for a single folder of the project.",
             "Build folders such as `dist` and `node_modules` are linted when git does not ignore them, except for their Python files. So name them in `.gitignore`.",
             "`--force-exclude` also leaves out Python files that you name. It has no effect on other languages.",
-            "With `--staged`, `--changed` and `--affected`, `[files] exclude`, `.raspignore` and `vendor` do not hold for JavaScript, TypeScript, Vue, Svelte and Astro files. Name such files in `exclude` under `[lint.javascript]` as well.",
             "`{staged_files}` in a [git hook](/docs/hooks/) names each file, so excluded files are linted there. Give the command of the hook an `exclude` of its own.",
             "A linter can leave out more files with settings of its own, such as `AllCops: Exclude` of RuboCop.",
             "A file that no linter reads gets a warning when you name it, such as `warning: notes.txt has no linter in rasp, so it was not linted`, and counts as skipped.",
@@ -448,7 +447,7 @@ const guide: CommandGuide = {
               ],
               [
                 "ruff, also with `--unsafe-fixes`",
-                "An unused import (`F401`) that another Python file of the project takes from this one, as `from b import f` takes `f` from `b.py`. The finding names that file. A name in a string counts too, such as `patch(\"shop.b.f\")` in a test or `shop.b:f` under `[project.scripts]` in `pyproject.toml`.",
+                'An unused import (`F401`) that another Python file of the project takes from this one, as `from b import f` takes `f` from `b.py`. The finding names that file. A name in a string counts too, such as `patch("shop.b.f")` in a test or `shop.b:f` under `[project.scripts]` in `pyproject.toml`.',
               ],
               [
                 "oxlint",

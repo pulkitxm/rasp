@@ -59,6 +59,12 @@ const file = (path: string) => `${repoUrl}/blob/main/${path}`;
       <a href="/docs/configuration/">Configuration</a>.
     </li>
     <li>
+      <strong>One place for the level of a rule.</strong> <code>[rules]</code>{" "}
+      sets the rules of ruff and oxlint too, by the name that{" "}
+      <code>rasp lint</code> prints. See{" "}
+      <a href="/docs/configuration/#engine-rules">Rules of the linters</a>.
+    </li>
+    <li>
       <strong>A move with one command.</strong> <code>rasp config migrate</code>{" "}
       writes the settings of Prettier, Biome, ESLint, oxlint, knip, depcheck,
       typos, actionlint and swift-format into <code>rasp.toml</code>, and names

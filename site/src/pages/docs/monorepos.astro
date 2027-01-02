@@ -227,7 +227,7 @@ const sections: Section[] = [
   {
     title: "Tasks across packages",
     blocks: [
-      "A [task](/docs/pipelines/) with `workspaces = true` runs once in every package that `rasp workspaces` lists, also in a crate, module or uv project in the top folder. Only a `package.json` in the top folder is left out, since its scripts often start the tasks of all others; `workspaces = [\".\"]` names it. `^build` in `deps` means: first build the packages that this one depends on:",
+      'A [task](/docs/pipelines/) with `workspaces = true` runs once in every package that `rasp workspaces` lists, also in a crate, module or uv project in the top folder. Only a `package.json` in the top folder is left out, since its scripts often start the tasks of all others; `workspaces = ["."]` names it. `^build` in `deps` means: first build the packages that this one depends on:',
       {
         code: '[tasks.build]\nrun = "npm run build"\ndeps = ["^build"]\nworkspaces = true',
       },

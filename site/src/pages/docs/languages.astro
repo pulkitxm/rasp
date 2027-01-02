@@ -199,7 +199,7 @@ const sections: Section[] = [
         lang: "toml",
         code: '[fmt]\nprint_width = 100\n\n[fmt.python]\nprint_width = 88\n\n[lint.python]\nselect = ["E", "F", "I"]\n\n[lint.javascript.rules]\neqeqeq = "error"\n\n[rules]\n"hadolint/DL3008" = "warn"\n"shellcheck/SC2034" = "off"\n\n[[overrides]]\nfiles = ["legacy/**"]\nrules = { clippy = "off" }',
       },
-      "`[rules]` counts for every linter. Of ruff and oxlint it sets one rule at a time, such as `\"ruff/F401\"`; their groups and options go into `[lint.python]` and `[lint.javascript]`. [Configuration of rasp lint](/docs/commands/lint/#configuration) explains the names.",
+      '`[rules]` counts for every linter. Of ruff and oxlint it sets one rule at a time, such as `"ruff/F401"`; their groups and options go into `[lint.python]` and `[lint.javascript]`. [Configuration of rasp lint](/docs/commands/lint/#configuration) explains the names.',
       "Some engines have no table in `rasp.toml` yet, or only one for a part of their settings. For these, rasp reads the file of the original tool, such as `.rubocop.yml`. The line `Settings` in the overview names both. A project may also still have a file that `rasp.toml` can replace, such as a `.prettierrc`, a `biome.json` or a `ruff.toml`. rasp reads it, and `rasp.toml` wins. [rasp config migrate](/docs/commands/config/) moves the settings of Prettier, Biome, oxlint, ESLint, actionlint and swift-format into `rasp.toml`.",
     ],
   },

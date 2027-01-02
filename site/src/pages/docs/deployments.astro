@@ -20,7 +20,7 @@ const failed = `$ rasp deploy
 ...
 ✗ site went out at 91c07d5e New header, but it does not work: https://shop.example/ answered 500 instead of 200, for 60 seconds (run 8, 1m 21s)
 go back to 4be1f0c2 Add the tea of the month with \`rasp deploy site --rollback\`
-Did not deploy in 1m 21s`;
+Deployed a version that does not work in 1m 21s`;
 
 const status = `$ rasp deploy --status
 site  4be1f0c2 Add the tea of the month is out since 2026-03-02 14:10, by run 7, started by hand
@@ -554,7 +554,8 @@ needs_env = ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"]`}</code></pre>
   <p>
     <code>run</code> takes any command. Copy one of these and change the names.
     Where there is no <code>rollback</code>, going back deploys the last good
-    commit again, so <code>before</code> needs a task that installs what it uses.
+    commit again, so <code>before</code> needs a task that installs what it
+    uses.
   </p>
   <h3>Vercel</h3>
   <pre data-title="rasp.toml"><code>{`[deploy.site]
@@ -600,8 +601,8 @@ needs_env = ["REGISTRY_USER", "REGISTRY_TOKEN"]`}</code></pre>
   <h3>An npm package</h3>
   <p>
     Raise the version first, for example with <code>npm version minor</code>,
-    because a registry takes each version once. A published version stays, so the
-    way back points <code>latest</code> to the version before.
+    because a registry takes each version once. A published version stays, so
+    the way back points <code>latest</code> to the version before.
   </p>
   <pre data-title=".npmrc"><code>{`//registry.npmjs.org/:_authToken=\${NPM_TOKEN}`}</code></pre>
   <pre><code>{`[deploy.package]
@@ -669,8 +670,7 @@ cwd = "apps/web"
 args = ["--env", "production"]`}</code></pre>
   <p>
     With more than one table, <code>rasp deploy</code> needs a name, and a hook
-    needs one command for each:{" "}
-    <code>rasp deploy production --if-new</code>.
+    needs one command for each: <code>rasp deploy production --if-new</code>.
   </p>
 
   <h2>Related</h2>

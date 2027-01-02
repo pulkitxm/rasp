@@ -469,17 +469,15 @@ rasp audit web https://shop.example --sitemap`}</code></pre>
     <li>the build works and every page is still there,</li>
     <li>the finding is gone and no new static finding appeared,</li>
     <li>accessibility, best practices and SEO did not drop,</li>
-    <li>
-      performance did not drop by more than 3 points.
-    </li>
+    <li>performance did not drop by more than 3 points.</li>
   </ul>
   <p>
     It undoes the others. Performance and best practices can vary between runs,
     so a drop there is measured again before it counts. The report lists each
-    fix as <code>fixed</code> or{" "}
-    <code>undone</code>, and each finding that it did not fix, with the reason.
-    The exit code is that of the last audit. With <code>--static-only</code>{" "}
-    only the build and the findings are checked, because there are no scores.
+    fix as <code>fixed</code> or <code>undone</code>, and each finding that it
+    did not fix, with the reason. The exit code is that of the last audit. With{" "}
+    <code>--static-only</code> only the build and the findings are checked,
+    because there are no scores.
   </p>
   <ul>
     <li>
