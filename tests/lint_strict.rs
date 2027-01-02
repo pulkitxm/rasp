@@ -237,3 +237,143 @@ fn strict_checks_css_like_biome() {
     let (_, said) = run(&dir, &["check", "--format", "compact"]);
     assert!(!said.contains("css-unknown-property"), "{said}");
 }
+
+const WITH_REACT: (&str, &str) = (
+    "package.json",
+    "{ \"name\": \"shop\", \"dependencies\": { \"react\": \"19.0.0\" } }\n",
+);
+
+fn effect(comment: &str) -> String {
+    format!(
+        "import {{ useEffect }} from \"react\";\n\nexport function useTill(id: number) {{\n  useEffect(() => {{\n    open(String(id));\n    {comment}\n  }}, []);\n}}\n"
+    )
+}
+
+#[test]
+fn a_comment_for_eslint_silences_the_rule_that_strict_has_instead() {
+    let list = |key: &str, test: &str| {
+        format!(
+            "{key}\nexport const List = () => [1].map((n) => <p>{{n}}</p>);\n{test}\nexport const next = (at: number) => {{ if ((at = 1)) open(String(at)); }};\n"
+        )
+    };
+    let dir = project(&[
+        ("rasp.toml", STRICT),
+        WITH_REACT,
+        ("a.ts", &effect("// opens it once")),
+        (
+            "b.ts",
+            &effect("// eslint-disable-next-line react-hooks/exhaustive-deps"),
+        ),
+        ("c.ts", &effect("// eslint-disable-next-line eqeqeq")),
+        ("d.tsx", &list("// a list", "// a test")),
+        (
+            "e.tsx",
+            &list(
+                "// eslint-disable-next-line react/jsx-key",
+                "// oxlint-disable-next-line no-cond-assign",
+            ),
+        ),
+    ]);
+    assert_eq!(
+        found(&dir),
+        [
+            "a.ts:4 use-exhaustive-dependencies",
+            "c.ts:4 use-exhaustive-dependencies",
+            "d.tsx:2 use-jsx-key-in-iterable",
+            "d.tsx:4 no-assign-in-expressions",
+        ]
+    );
+}
+
+#[test]
+fn an_override_may_name_the_rule_that_strict_has_another_for() {
+    let off = "\n[[lint.javascript.overrides]]\nfiles = [\"old/**\"]\nrules = { \"react/exhaustive-deps\" = \"off\" }\n";
+    let text = effect("// opens it once");
+    let dir = project(&[
+        ("rasp.toml", &[STRICT, off].concat()),
+        WITH_REACT,
+        ("new/a.ts", &text),
+        ("old/a.ts", &text),
+    ]);
+    assert_eq!(found(&dir), ["new/a.ts:4 use-exhaustive-dependencies"]);
+}
+
+#[test]
+fn categories_and_extended_files_keep_their_say() {
+    let text = "export const pour = (tea: any) => \"a \" + tea + \" pot\";\n";
+    let base = "{\n  // Shared\n  \"rules\": { \"typescript/no-explicit-any\": \"off\" },\n  \"categories\": { \"style\": \"off\" }\n}\n";
+    let dir = project(&[("rasp.toml", STRICT), ("a.ts", text), ("base.json", base)]);
+    let both = ["a.ts:1 no-explicit-any", "a.ts:1 use-template"];
+    assert_eq!(found(&dir), both);
+    let with = |table: &str| {
+        let config = [STRICT, "\n[lint.javascript", table].concat();
+        std::fs::write(dir.path().join("rasp.toml"), config).unwrap();
+        found(&dir)
+    };
+    let category = "restriction";
+    let off = format!(".categories]\n{category} = \"off\"\nstyle = \"off\"\n");
+    assert_eq!(with(&off), NOTHING);
+    assert_eq!(with("]\nextends = [\"./base.json\"]\n"), NOTHING);
+    let warn = format!(".categories]\n{category} = \"warn\"\nstyle = \"warn\"\n");
+    assert_eq!(with(&warn), both);
+    assert_eq!(run(&dir, &["lint"]).0, Some(0));
+}
+
+#[test]
+fn the_nearest_preset_counts_in_its_folder() {
+    let dir = project(&[
+        ("rasp.toml", STRICT),
+        ("packages/old/rasp.toml", "preset = \"recommended\"\n"),
+        ("packages/old/deep/a.ts", TYPED.1),
+        ("packages/new/rasp.toml", "[rules]\n"),
+        ("packages/new/a.ts", TYPED.1),
+    ]);
+    let wanted = [
+        "packages/new/a.ts:1 no-explicit-any",
+        "packages/new/a.ts:2 eqeqeq",
+    ];
+    assert_eq!(found(&dir), wanted);
+}
+
+#[test]
+fn a_strict_package_keeps_the_settings_of_the_folders_above() {
+    let table = "[lint.javascript]\nexclude = [\"packages/api/gen/**\"]\nextends = [\"./base.json\"]\n\n[lint.javascript.rules]\nno-console = \"error\"\n\n[[lint.javascript.overrides]]\nfiles = [\"packages/*/src/**\"]\nrules = { no-console = \"off\" }\n";
+    let text =
+        "export function read(value: any) {\n  console.log(value);\n  return value == 1;\n}\n";
+    let dir = project(&[
+        ("rasp.toml", table),
+        ("base.json", "{ \"rules\": { \"eqeqeq\": \"off\" } }\n"),
+        ("packages/api/rasp.toml", STRICT),
+        ("packages/api/a.ts", text),
+        ("packages/api/gen/a.ts", text),
+        ("packages/api/src/a.ts", text),
+        ("packages/web/a.ts", text),
+        ("packages/web/src/a.ts", text),
+    ]);
+    let wanted = [
+        "packages/api/a.ts:1 no-explicit-any",
+        "packages/api/a.ts:2 no-console",
+        "packages/api/src/a.ts:1 no-explicit-any",
+        "packages/web/a.ts:2 no-console",
+    ];
+    assert_eq!(found(&dir), wanted);
+
+    std::fs::remove_file(dir.path().join("rasp.toml")).unwrap();
+    let config = "{ \"rules\": { \"no-console\": \"error\" } }\n";
+    std::fs::write(dir.path().join(".oxlintrc.json"), config).unwrap();
+    let consoles = found(&dir);
+    assert_eq!(consoles.len(), 5, "{consoles:?}");
+    assert!(consoles.iter().all(|found| found.ends_with("no-console")));
+}
+
+#[test]
+fn strict_does_not_hide_that_eslint_is_not_read() {
+    let eslint = ("eslint.config.js", "export default [];\n");
+    let dir = project(&[("rasp.toml", STRICT), eslint]);
+    let (_, said) = run(&dir, &["lint"]);
+    assert!(said.contains("sets up ESLint and is not read"), "{said}");
+    let config = [STRICT, "\n[lint.javascript]\n"].concat();
+    std::fs::write(dir.path().join("rasp.toml"), config).unwrap();
+    let (_, said) = run(&dir, &["lint"]);
+    assert!(!said.contains("ESLint"), "{said}");
+}
