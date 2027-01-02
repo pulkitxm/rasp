@@ -460,6 +460,14 @@ fn a_rule_about_modules_knows_a_commonjs_file() {
         "a.js",
         &[&format!("{shop}shop.open(process.argv);\n")],
     );
+    let typed =
+        format!("import type {{ Shop }} from \"./shop\";\n{shop}shop.open(process.argv);\n");
+    stays_as_it_is("noProcessGlobal", "a.ts", &[&typed]);
+    is_no_finding(
+        "noGlobalDirnameFilename",
+        "a.ts",
+        &[&typed.replace("process.argv", "__dirname")],
+    );
     for (kind, found) in [("module", true), ("commonjs", false)] {
         let repo = Repo::new("noGlobalDirnameFilename", "");
         repo.write("package.json", &format!("{{ \"type\": \"{kind}\" }}\n"));

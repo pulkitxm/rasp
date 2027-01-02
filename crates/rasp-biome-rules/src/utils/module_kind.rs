@@ -1,7 +1,8 @@
 use biome_js_syntax::{
     AnyJsRoot, JsCallExpression, JsReferenceIdentifier, JsStaticMemberExpression, JsSyntaxKind,
+    JsSyntaxNode,
 };
-use biome_rowan::AstNode;
+use biome_rowan::{AstNode, Direction};
 use camino::Utf8Path;
 use serde_json::Value;
 
@@ -55,10 +56,24 @@ fn has_module_syntax(root: &AnyJsRoot) -> bool {
             item.kind(),
             JsSyntaxKind::JS_IMPORT | JsSyntaxKind::JS_EXPORT
         ) && !is_commonjs()
+            && !is_only_about_types(&item)
     }) || root
         .syntax()
         .descendants()
         .any(|node| node.kind() == JsSyntaxKind::JS_IMPORT_META_EXPRESSION)
+}
+
+fn is_only_about_types(item: &JsSyntaxNode) -> bool {
+    let words: Vec<_> = item
+        .descendants_tokens(Direction::Next)
+        .take(3)
+        .map(|token| token.token_text_trimmed())
+        .collect();
+    match words.iter().map(|word| word.text()).collect::<Vec<_>>()[..] {
+        ["import", "type", next] => !matches!(next, "from" | ","),
+        ["export", "type" | "interface" | "declare", ..] => true,
+        _ => false,
+    }
 }
 
 fn uses_commonjs(root: &AnyJsRoot) -> bool {
