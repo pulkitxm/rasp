@@ -955,6 +955,7 @@ license = "MIT"
 paths = ["crates/rasp-links"]
 files = ["crates/rasp-links/LICENSE-MIT-lychee"]
 
+[[component]]
 name = "CLDR"
 url = "https://github.com/unicode-org/cldr"
 version = "release-49-1"
