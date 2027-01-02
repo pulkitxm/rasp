@@ -154,11 +154,11 @@ macro_rules! rules_for {
             let fix = signal
                 .actions(biome_analyze::ActionFilter::rule_fix())
                 .find(|action| action.applicability == biome_diagnostics::Applicability::Always)
-                .filter(|_| suggestions.has_room_for(text))
                 .and_then(|action| {
                     let before = action.mutation.root().tree_top();
                     crate::change_between(text, &before, &action.mutation.commit(), false)
-                });
+                })
+                .filter(|change| suggestions.has_room_for(&change.text));
             Some(crate::native::Found {
                 rule: NAMES.iter().copied().find(|name| *name == rule)?,
                 problem: crate::Problem {

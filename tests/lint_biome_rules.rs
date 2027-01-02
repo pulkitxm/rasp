@@ -175,12 +175,15 @@ fn a_copied_rule_finds_the_same_beside_all_others() {
 }
 
 #[test]
-fn a_very_large_file_loses_suggestions_and_no_finding() {
+fn a_very_large_file_keeps_every_finding_and_every_suggestion() {
     let repo = Repo::new("useLiteralKeys", "");
-    let filler = "x".repeat(2 << 20);
-    let code = "shop[\"price\"];\n".repeat(40);
+    let filler = "x".repeat(4 << 20);
+    let code = "shop[\"price\"];\n".repeat(400);
     repo.write("src/shop.ts", &format!("/* {filler} */\n{code}"));
-    assert_eq!(repo.found()["src/shop.ts"].len(), 40);
+    assert_eq!(repo.found()["src/shop.ts"].len(), 400);
+    drop(repo.lint(&["--fix", "--fix-suggestions"]));
+    let text = repo.read("src/shop.ts");
+    assert_eq!(text.matches("shop.price;").count(), 400);
 }
 
 #[test]

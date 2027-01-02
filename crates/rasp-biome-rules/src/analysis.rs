@@ -504,12 +504,14 @@ fn problems_together(
         let fix = signal
             .actions(ActionFilter::rule_fix())
             .next()
-            .filter(|_| KEEPS_BEHAVIOUR.contains(rule) || suggestions.has_room_for(text))
             .and_then(|action| {
                 let is_safe =
                     KEEPS_BEHAVIOUR.contains(rule) && !is_a_statement_of_its_own(&root, signal);
                 let after = action.mutation.commit();
                 change_between(text, root.syntax(), &after, is_safe)
+            })
+            .filter(|change| {
+                KEEPS_BEHAVIOUR.contains(rule) || suggestions.has_room_for(&change.text)
             });
         found.entry(rule).or_default().extend(problem(signal, fix));
     });
