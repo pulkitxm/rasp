@@ -3,7 +3,7 @@ use serde::Deserialize;
 
 use oxc_ast::{
     AstKind,
-    ast::{LabelIdentifier, Statement},
+    ast::{LabelIdentifier, LabeledStatement, Statement},
 };
 use oxc_diagnostics::OxcDiagnostic;
 use oxc_macros::declare_oxc_lint;
@@ -20,6 +20,16 @@ fn no_labels_diagnostic(message: &'static str, label_span: Span) -> OxcDiagnosti
     OxcDiagnostic::warn(message)
         .with_help("Consider refactoring the code to eliminate the need for labels.")
         .with_label(label_span)
+}
+
+fn is_reactive_in_svelte(
+    labeled: &LabeledStatement<'_>,
+    node: NodeId,
+    ctx: &LintContext<'_>,
+) -> bool {
+    labeled.label.name == "$"
+        && matches!(ctx.nodes().parent_kind(node), AstKind::Program(_))
+        && ctx.file_extension().is_some_and(|ext| ext == "svelte")
 }
 
 #[derive(Debug, Default, Clone, JsonSchema, Deserialize)]
@@ -130,7 +140,10 @@ impl Rule for NoLabels {
 
     fn run<'a>(&self, node: &AstNode<'a>, ctx: &LintContext<'a>) {
         match node.kind() {
-            AstKind::LabeledStatement(labeled_stmt) if !self.is_allowed(&labeled_stmt.body) => {
+            AstKind::LabeledStatement(labeled_stmt)
+                if !self.is_allowed(&labeled_stmt.body)
+                    && !is_reactive_in_svelte(labeled_stmt, node.id(), ctx) =>
+            {
                 ctx.diagnostic(no_labels_diagnostic(
                     "Labeled statement is not allowed",
                     labeled_stmt.label.span,
