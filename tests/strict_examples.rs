@@ -268,11 +268,15 @@ fn every_kind_of_secret_is_found_and_hidden() {
         edge("END")
     );
     let made = letters(3, 32);
+    let word = format!("{}$9#{}", letters(7, 9), letters(8, 9));
     let token = web_token("{\"sub\":\"a-person\",\"role\":\"admin\"}");
     let cloud = letters(5, 40);
     let files = [
         ("a.pem", key),
-        (".env", format!("PORT=3000\nSESSION_SECRET={made}\n")),
+        (
+            ".env",
+            format!("PORT=3000\nSESSION_SECRET={made}\nDB_PASSWORD='{word}'\n"),
+        ),
         ("b.ts", format!("export const a = \"{token}\";\n")),
         (".dev.vars", format!("CLOUDFLARE_API_TOKEN={cloud}\n")),
         ("c.yml", format!("cloudflare_api_token: {cloud}\n")),
@@ -281,13 +285,20 @@ fn every_kind_of_secret_is_found_and_hidden() {
         .iter()
         .map(|(name, text)| (*name, text.as_str()))
         .collect();
-    let expected = [".dev.vars:1", ".env:2", "a.pem:1", "b.ts:1", "c.yml:1"];
+    let expected = [
+        ".dev.vars:1",
+        ".env:2",
+        ".env:3",
+        "a.pem:1",
+        "b.ts:1",
+        "c.yml:1",
+    ];
     found_both_ways("secrets", &files, &expected);
     for config in [STRICT, PLAIN] {
         let dir = project(config, &files);
         for format in ["pretty", "json", "github"] {
             let printed = said(dir.path(), &["--format", format]);
-            for secret in [&made, &token, &cloud, &body[3]] {
+            for secret in [&made, &word, &token, &cloud, &body[3]] {
                 assert!(!printed.contains(secret.as_str()), "{format}: {printed}");
             }
         }

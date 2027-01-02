@@ -9,6 +9,8 @@ static ASSIGNED: LazyLock<Option<Regex>> = LazyLock::new(|| {
     )
     .ok()
 });
+static REFERENCE: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"^\$|\$[{(]|\$[A-Z_]{3}").ok());
 static HEADER: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r#""(?:alg|typ)"\s*:\s*""#).ok());
 
@@ -104,13 +106,16 @@ fn bits_of_a_character(value: &str) -> f64 {
 
 fn looks_made_by_a_machine(value: &str) -> bool {
     let lower = value.to_ascii_lowercase();
-    let is_plain = |c: char| c.is_ascii_alphanumeric() || "-_+/=.~!@%^&*".contains(c);
+    let is_plain = |c: char| c.is_ascii_alphanumeric() || "-_+/=.~!@%^&*#$?".contains(c);
     value.len() >= SHORTEST
         && value.chars().all(is_plain)
         && value.contains(|c: char| c.is_ascii_digit())
         && value.contains(|c: char| c.is_ascii_alphabetic())
         && !value.starts_with(['/', '.', '@'])
         && !lower.contains("://")
+        && !REFERENCE
+            .as_ref()
+            .is_some_and(|reference| reference.is_match(value))
         && !FILLERS.iter().any(|filler| lower.contains(filler))
         && bits_of_a_character(value) >= LEAST_BITS
 }
@@ -188,6 +193,19 @@ mod tests {
     }
 
     #[test]
+    fn a_password_may_hold_any_sign_of_a_keyboard() {
+        for sign in "-_+/=.~!@%^&*#$?".chars() {
+            let made = format!("q7Rk2mZ9{sign}vX4pLs8W{sign}tN1");
+            for line in [
+                format!("DB_PASSWORD={made}"),
+                format!("DB_PASSWORD='{made}'"),
+            ] {
+                assert_eq!(values(&line), [made.as_str()], "{line}");
+            }
+        }
+    }
+
+    #[test]
     fn a_name_or_a_value_that_is_no_secret_stays_quiet() {
         let made = ["q7Rk2mZ9", "vX4pLs8W", "tN1cYb6H"].concat();
         for line in [
@@ -196,6 +214,10 @@ mod tests {
             format!("SECRET_NAME={made}"),
             format!("API_TOKEN_URL=https://a.b/{made}"),
             format!("API_TOKEN=${{{made}}}"),
+            format!("API_TOKEN={made}${{OTHER}}"),
+            format!("API_TOKEN={made}$OTHER"),
+            format!("API_TOKEN=\"$(cat {made})\""),
+            format!("PASSWORD_HASH='$2b$10${made}'"),
             "API_TOKEN=your-token-goes-here-1".to_owned(),
             "API_TOKEN=aaaaaaaaaaaaaaaaaaaaaa11".to_owned(),
             "API_TOKEN=changeme12345678901".to_owned(),
