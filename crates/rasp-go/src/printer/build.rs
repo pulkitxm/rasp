@@ -124,11 +124,24 @@ impl Fixer<'_> {
         }
     }
 
+    fn has_a_note(&self) -> bool {
+        let mut plus = self.build.plus.iter();
+        plus.any(|pos| constraint::has_more_than_tags(self.comment_text_at(*pos)))
+    }
+
+    fn push_as_written(&self, block: &mut Vec<u8>, lines: &[usize]) {
+        for pos in lines {
+            block.extend_from_slice(self.line_at(*pos));
+        }
+    }
+
     fn build_block(&self) -> Vec<u8> {
         let mut block = Vec::new();
         if let Some(expression) = self.build_expression() {
             self.push_line(&mut block, &format!("//go:build {expression}"));
-            if !self.build.plus.is_empty() {
+            if self.has_a_note() {
+                self.push_as_written(&mut block, &self.build.plus);
+            } else if !self.build.plus.is_empty() {
                 let lines = constraint::plus_build_lines(&expression)
                     .unwrap_or_else(|error| vec![format!("// +build error: {error}")]);
                 for line in &lines {
@@ -136,9 +149,8 @@ impl Fixer<'_> {
                 }
             }
         } else {
-            for pos in self.build.go.iter().chain(&self.build.plus) {
-                block.extend_from_slice(self.line_at(*pos));
-            }
+            self.push_as_written(&mut block, &self.build.go);
+            self.push_as_written(&mut block, &self.build.plus);
         }
         block.push(b'\n');
         block
