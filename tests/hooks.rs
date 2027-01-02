@@ -684,6 +684,37 @@ fn pre_push_gets_pushed_files_and_stdin() {
     );
 }
 
+#[test]
+fn a_push_of_a_branch_that_is_not_checked_out_says_what_it_checks() {
+    let remote = tempfile::tempdir().unwrap();
+    drop(git(remote.path(), &["init", "-q", "--bare"]));
+    let dir = repo("[hooks.pre-push]\ncommands = [{ run = \"echo {push_files}\" }]\n");
+    let root = dir.path();
+    let url = remote.path().to_string_lossy().into_owned();
+    drop(git(root, &["remote", "add", "origin", &url]));
+    drop(git(root, &["push", "-q", "origin", "main"]));
+    install(root);
+    drop(git(root, &["checkout", "-q", "-b", "other"]));
+    write(root, "a.ts", "a\n");
+    drop(git(root, &["add", "a.ts"]));
+    drop(git(root, &["commit", "-q", "-m", "feat: a"]));
+    let here = git_in(root, &["push", "-q", "origin", "other:here"]);
+    assert!(here.status.success(), "{}", text(&here.stderr));
+    assert!(
+        !text(&here.stderr).contains("is not checked out here"),
+        "{}",
+        text(&here.stderr)
+    );
+    drop(git(root, &["checkout", "-q", "main"]));
+    let away = git_in(root, &["push", "-q", "origin", "other"]);
+    assert!(away.status.success(), "{}", text(&away.stderr));
+    assert!(
+        text(&away.stderr).contains("refs/heads/other is not checked out here"),
+        "{}",
+        text(&away.stderr)
+    );
+}
+
 fn with_open_stdin(dir: &Path, args: &[&str]) -> (Output, std::time::Duration) {
     let started = std::time::Instant::now();
     let mut child = Command::new(bin())
