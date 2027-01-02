@@ -413,6 +413,7 @@ impl Report {
         let mut out = pipeline::stdout();
         let (took, run) = (duration(self.elapsed), self.run);
         let commit = self.commit.shown();
+        let commit = commit.trim();
         let message = match (&self.reason, self.stage) {
             (None, Stage::Rollback) => format!("{} is back at {commit}", self.name),
             (None, _) => format!("{} is out at {commit}", self.name),
@@ -624,6 +625,7 @@ fn deploy(
             tool.check_it_is_there()?;
         }
         state.reach(Stage::Command);
+        state.broken = Some(args.instead_of.as_ref().unwrap_or(&commit.id).clone());
         target.book.write(&state)?;
         let previous = previous.as_ref().map(|out| out.commit.as_str());
         let (finished, version) = way.command(node, Some(&commit.id), previous)?;
@@ -640,6 +642,9 @@ fn deploy(
             is_good: false,
         };
         state.reach(Stage::Check);
+        if args.instead_of.is_some() {
+            state.forget_after(&commit.id);
+        }
         state.put_out(release.clone());
         target.book.write(&state)?;
         way.check(&commit.id)?;
@@ -679,7 +684,7 @@ fn advice(target: &Target<'_>, state: &State, reached: Stage) -> String {
         .out
         .as_ref()
         .map_or_else(String::new, |out| format!("{} is still out; ", out.shown()));
-    if reached == Stage::Before {
+    if reached == Stage::Before && state.broke_off().is_none() {
         return format!("{was}start it again with `rasp deploy {name}` once that is fixed");
     }
     match state.way_back() {
@@ -776,6 +781,7 @@ fn go_back(loaded: &Loaded, target: &Target<'_>, mut state: State, by: &str) -> 
         },
     );
     let run = state.begin(&commit, by, Stage::Rollback);
+    state.broken = Some(bad.clone()).filter(|bad| !bad.is_empty());
     target.book.write(&state)?;
     writeln!(
         pipeline::stdout(),
@@ -798,10 +804,17 @@ fn go_back(loaded: &Loaded, target: &Target<'_>, mut state: State, by: &str) -> 
             since: record::now(),
             run,
             by: by.to_owned(),
+            is_good: false,
             ..release
         });
-        state.back_from = Some(bad.clone()).filter(|bad| !bad.is_empty());
-        way.check(&commit.id)
+        state.back_from = state.broken.take();
+        state.forget_after(&commit.id);
+        target.book.write(&state)?;
+        way.check(&commit.id)?;
+        if let Some(out) = &mut state.out {
+            out.is_good = true;
+        }
+        Ok(())
     };
     let reason = go()
         .err()
@@ -813,13 +826,16 @@ fn go_back(loaded: &Loaded, target: &Target<'_>, mut state: State, by: &str) -> 
     };
     state.end(ending, reason.clone());
     target.book.write(&state)?;
+    let advice = reason
+        .as_ref()
+        .map_or_else(String::new, |_| advice(target, &state, Stage::Rollback));
     Ok(Next::Told(Some(Report {
         name: name.to_owned(),
         run,
         commit,
         stage: Stage::Rollback,
         reason,
-        advice: String::new(),
+        advice,
         elapsed: started.elapsed(),
     })))
 }

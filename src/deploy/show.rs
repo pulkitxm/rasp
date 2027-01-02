@@ -5,7 +5,7 @@ use anyhow::Result;
 use serde_json::{Value, json};
 
 use super::config::{ANY_BRANCH, Deployment, Recipe};
-use super::record::{Ending, Release, State};
+use super::record::{Ending, Release, Stage, State};
 use super::repo::{Repo, short};
 use super::{Target, check, suggest};
 use crate::config::Config;
@@ -107,6 +107,13 @@ fn said_by(by: &str) -> &str {
     }
 }
 
+fn is_told(state: &State, broken: &str) -> bool {
+    state.last.as_ref().is_some_and(|last| {
+        let is_it = last.stage == Stage::Command && last.commit == broken;
+        last.ending == Ending::Running || is_it
+    })
+}
+
 fn out_of(state: &State) -> Option<(&Release, &'static str)> {
     state.out.as_ref().map(|out| {
         let note = if out.is_good {
@@ -165,6 +172,17 @@ pub(super) fn status(loaded: &Loaded, name: Option<&str>, as_json: bool) -> Resu
                 release.run,
                 said_by(&release.by)
             )?,
+        }
+        if let Some(broken) = state
+            .broken
+            .as_ref()
+            .filter(|broken| !is_told(&state, broken))
+        {
+            writeln!(
+                out,
+                "  {} broke off on its way out, so a part of it may be there",
+                short(broken)
+            )?;
         }
         if let Some(count) = waiting.filter(|count| *count > 0) {
             writeln!(

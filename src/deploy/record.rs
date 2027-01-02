@@ -81,6 +81,8 @@ pub(crate) struct State {
     pub(crate) releases: Vec<Release>,
     #[serde(default)]
     pub(crate) back_from: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) broken: Option<String>,
     #[serde(default)]
     pub(crate) last: Option<Run>,
 }
@@ -95,6 +97,9 @@ pub(crate) fn now() -> String {
 impl State {
     pub(crate) fn is_new(&self, repo: &Repo, commit: &str) -> bool {
         let good = self.out.as_ref().filter(|out| out.is_good);
+        if self.broke_off().is_some() && good.is_some_and(|out| out.commit == commit) {
+            return true;
+        }
         let known = good.map(|out| &out.commit).into_iter();
         !known
             .chain(&self.back_from)
@@ -109,24 +114,35 @@ impl State {
             .find(|release| Some(&release.commit) != out)
     }
 
-    fn broke_off(&self) -> Option<&Run> {
-        self.last.as_ref().filter(|last| {
-            last.ending != Ending::Passed && matches!(last.stage, Stage::Command | Stage::Check)
-        })
+    pub(crate) fn broke_off(&self) -> Option<&str> {
+        let last = self
+            .last
+            .as_ref()
+            .filter(|last| last.ending != Ending::Passed && last.stage == Stage::Command);
+        self.broken
+            .as_deref()
+            .or_else(|| last.map(|last| last.commit.as_str()))
     }
 
     pub(crate) fn way_back(&self) -> Option<&Release> {
         let still_out = self.out.as_ref().filter(|out| out.is_good);
         match (self.broke_off(), still_out) {
-            (Some(last), Some(out)) if out.commit != last.commit => Some(out),
+            (Some(broken), Some(out)) if out.commit != broken => Some(out),
             _ => self.earlier(),
         }
     }
 
     pub(crate) fn bad(&self) -> Option<String> {
         self.broke_off()
-            .map(|last| last.commit.clone())
-            .or_else(|| self.out.as_ref().map(|out| out.commit.clone()))
+            .or_else(|| self.out.as_ref().map(|out| out.commit.as_str()))
+            .map(str::to_owned)
+    }
+
+    pub(crate) fn forget_after(&mut self, commit: &str) {
+        let known = self.releases.iter().rposition(|one| one.commit == commit);
+        if let Some(at) = known {
+            self.releases.truncate(at + 1);
+        }
     }
 
     pub(crate) fn begin(&mut self, commit: &Commit, by: &str, stage: Stage) -> u64 {
@@ -165,6 +181,7 @@ impl State {
             drop(self.releases.drain(..old));
         }
         self.out = Some(release);
+        self.broken = None;
     }
 }
 

@@ -300,6 +300,117 @@ needs_env = "TOKEN"
 }
 
 #[test]
+fn going_back_twice_never_puts_the_bad_release_out_again() {
+    for rollback in ["", "rollback = \"echo $RASP_DEPLOY_COMMIT >> $LOG\"\n"] {
+        let project = Project::new(&format!(
+            "[deploy.site]\nrun = \"echo $RASP_DEPLOY_COMMIT >> $LOG\"\n{rollback}"
+        ));
+        let first = project.git(&["rev-parse", "HEAD"]);
+        drop(project.passes(&["deploy"]));
+        let second = project.commit("Second");
+        drop(project.passes(&["deploy"]));
+        let third = project.commit("Third");
+        drop(project.passes(&["deploy"]));
+        drop(project.passes(&["deploy", "--rollback"]));
+        drop(project.passes(&["deploy", "--rollback"]));
+        let said = project.said();
+        let lines: Vec<&str> = said.lines().collect();
+        assert_eq!(
+            lines,
+            [&first, &second, &third, &second, &first],
+            "{rollback}"
+        );
+        if rollback.is_empty() {
+            let said = project.fails(&["deploy", "--rollback"], 2);
+            assert!(said.contains("knows no earlier release"), "{said}");
+        } else {
+            let said = project.passes(&["deploy", "--rollback"]);
+            assert!(
+                said.contains("site is back at the release before"),
+                "{said}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_way_back_that_failed_leads_to_the_same_release_again() {
+    let config = "[tasks.build]\nrun = \"test ! -f ../no-build\"\ncache = false\n\n[deploy.site]\nbefore = \"build\"\nrun = \"echo $RASP_DEPLOY_COMMIT >> $LOG; test ! -f bad\"\n";
+    let rollback = "rollback = \"test ! -f ../no-way && echo $RASP_DEPLOY_COMMIT >> $LOG\"\n";
+    for rollback in ["", rollback] {
+        let project = Project::new(&format!("{config}{rollback}"));
+        drop(project.passes(&["deploy"]));
+        let second = project.commit("Second");
+        drop(project.passes(&["deploy"]));
+        project.write("bad", "");
+        drop(project.commit("Third"));
+        let said = project.fails(&["deploy"], 1);
+        assert!(said.contains("go back to "), "{said}");
+        for name in ["no-build", "no-way"] {
+            std::fs::write(project.beside(name), "").unwrap();
+        }
+        let fourth = project.commit("Fourth");
+        let said = project.fails(&["deploy"], 1);
+        assert!(
+            said.contains("Second with `rasp deploy site --rollback`"),
+            "{said}"
+        );
+        let status = project.passes(&["deploy", "--status"]);
+        assert!(status.contains("broke off"), "{status}");
+        if !rollback.is_empty() {
+            drop(project.fails(&["deploy", "--rollback"], 1));
+        }
+        for name in ["no-build", "no-way"] {
+            std::fs::remove_file(project.beside(name)).unwrap();
+        }
+        drop(project.passes(&["deploy", "--rollback"]));
+        assert_eq!(
+            project.said().lines().last(),
+            Some(second.as_str()),
+            "not {fourth}"
+        );
+        let status = project.passes(&["deploy", "--status"]);
+        assert!(!status.contains("broke off"), "{status}");
+    }
+}
+
+#[test]
+fn a_release_that_does_not_work_after_going_back_is_not_called_good() {
+    let project = Project::new("");
+    let live = project.beside("live");
+    let address = serve(live.clone());
+    project.write(
+        "rasp.toml",
+        &format!(
+            r#"
+[deploy.site]
+run = "echo fine > $LIVE"
+rollback = "echo broken > $LIVE"
+check = {{ url = "{address}", timeout = 1 }}
+"#
+        ),
+    );
+    let deploy = |args: &[&str]| {
+        let live = live.to_string_lossy().replace('\\', "/");
+        told(&project.command(args).env("LIVE", live).output().unwrap())
+    };
+    for name in ["One", "Two", "Three"] {
+        drop(project.commit(name));
+        assert_eq!(deploy(&["deploy"]).0, 0, "{name}");
+    }
+    let (code, said) = deploy(&["deploy", "--rollback"]);
+    assert_eq!(code, 1, "{said}");
+    assert!(said.contains("answered 500"), "{said}");
+    assert!(
+        said.contains("One with `rasp deploy site --rollback`"),
+        "{said}"
+    );
+    let status = project.passes(&["deploy", "--status"]);
+    assert!(status.contains("Two is out since"), "{status}");
+    assert!(status.contains("its check did not pass"), "{status}");
+}
+
+#[test]
 fn no_value_of_an_env_file_is_ever_printed_or_kept() {
     let project = Project::new(
         r#"
@@ -565,6 +676,8 @@ clean = false
     assert!(!status.contains("stopped"), "{status}");
 }
 
+#[cfg(unix)]
+#[cfg(unix)]
 #[test]
 fn a_dirty_tree_is_refused() {
     let project = Project::new(TWO_STEPS);
