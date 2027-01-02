@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use serde::Deserialize;
+
 use super::compiled::{dep_infos, sources};
 use super::{Event, Workspace};
 
@@ -100,6 +102,14 @@ pub(super) fn missed_by_clippy(workspace: &Workspace, stdout: &str) -> bool {
         })
 }
 
+const MADE: &str = "{\"reason\":\"compiler-artifact\",\"package_id\":\"";
+const FRESH: &str = "\"fresh\":true}";
+
+#[derive(Deserialize)]
+struct Made {
+    filenames: Vec<PathBuf>,
+}
+
 pub(super) fn missed_by_cargo(workspace: &Workspace, stdout: &str) -> bool {
     let members: BTreeSet<&str> = (workspace.packages.iter())
         .map(|package| &*package.id)
@@ -112,15 +122,16 @@ pub(super) fn missed_by_cargo(workspace: &Workspace, stdout: &str) -> bool {
             .map(|file| workspace.root.join(file))
             .any(|file| crate::cache::changed_after(&file, list))
     };
-    stdout
-        .lines()
-        .filter(|line| line.contains("\"fresh\":true"))
-        .filter_map(|line| serde_json::from_str::<Event>(line).ok())
-        .filter(|event| event.reason == "compiler-artifact" && members.contains(&*event.package_id))
-        .any(|event| {
-            let mut lists = event.filenames.iter().flat_map(|file| dep_infos(file));
-            lists.any(|list| is_old(&list))
-        })
+    let files_of_a_member = |line: &str| {
+        let rest = line.strip_prefix(MADE).filter(|_| line.ends_with(FRESH))?;
+        let (id, _) = rest.split_once('"')?;
+        let made: Made = members
+            .contains(id)
+            .then(|| serde_json::from_str(line).ok())??;
+        Some(made.filenames)
+    };
+    let mut files = stdout.lines().filter_map(files_of_a_member).flatten();
+    files.any(|file| dep_infos(&file).iter().any(is_old))
 }
 
 fn flags(value: Option<&toml::Value>) -> Vec<String> {
