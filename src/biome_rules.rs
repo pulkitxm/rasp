@@ -19,7 +19,11 @@ pub(crate) const PACKAGES: [(&str, &[&str]); 14] = [
     ("vue", &["vue"]),
 ];
 
-pub(crate) const OPTIONS_LIKE_BIOME: [(&str, &str); 10] = [
+pub(crate) const OPTIONS_LIKE_BIOME: [(&str, &str); 11] = [
+    (
+        "no-unused-vars",
+        "varsIgnorePattern = \"^_\"\nargsIgnorePattern = \"^_\"\ncaughtErrorsIgnorePattern = \"^_\"\nignoreRestSiblings = true",
+    ),
     ("no-return-assign", "options = [\"always\"]"),
     ("no-sequences", "allowInParentheses = false"),
     ("eqeqeq", "options = [\"always\", { null = \"ignore\" }]"),

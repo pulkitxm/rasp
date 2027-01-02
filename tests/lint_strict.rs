@@ -76,6 +76,36 @@ fn a_rule_that_the_project_names_wins() {
     assert_eq!(found(&dir), ["src/a.ts:1 no-explicit-any"]);
 }
 
+const ON_PURPOSE: &str = "export function read(text: string, _size: number) {\n  try {\n    const { secret, ...rest } = JSON.parse(text);\n    return [text].map((_) => rest);\n  } catch (_error) {\n    return null;\n  }\n}\n";
+const FORGOTTEN: &str = "export function read(text: string) {\n  const size = 1;\n  try {\n    return JSON.parse(text);\n  } catch (error) {\n    return null;\n  }\n}\n";
+
+#[test]
+fn an_underscore_in_front_of_a_name_says_that_it_is_unused_on_purpose() {
+    let unused = ["src/b.ts:2 no-unused-vars", "src/b.ts:5 no-unused-vars"];
+    let dir = project(&[
+        ("rasp.toml", STRICT),
+        ("src/a.ts", ON_PURPOSE),
+        ("src/b.ts", FORGOTTEN),
+    ]);
+    assert_eq!(found(&dir), unused);
+
+    std::fs::remove_file(dir.path().join("rasp.toml")).unwrap();
+    std::fs::write(
+        dir.path().join("biome.json"),
+        "{ \"linter\": { \"rules\": { \"recommended\": false, \"correctness\": { \"noUnusedVariables\": \"error\" } } } }\n",
+    )
+    .unwrap();
+    let init = Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(dir.path())
+        .status();
+    assert!(init.unwrap().success());
+    let (_, said) = run(&dir, &["config", "migrate"]);
+    let moved = std::fs::read_to_string(dir.path().join("rasp.toml")).unwrap_or_default();
+    assert!(moved.contains("no-unused-vars"), "{said}");
+    assert_eq!(found(&dir), unused, "{moved}");
+}
+
 #[test]
 fn rules_for_react_need_react() {
     let dir = project(&[
