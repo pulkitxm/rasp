@@ -451,6 +451,16 @@ fn the_block_at_the_top_of_an_astro_file_may_end_beside_other_text() {
 }
 
 #[test]
+fn a_script_tag_that_closes_itself_hides_no_script_below_it() {
+    let config = config("", "no-debugger = \"error\"\n");
+    let text = "<script src=\"./a.js\" />\n<script>\ndebugger;\n</script>\n";
+    for file in ["a.vue", "a.svelte", "a.astro"] {
+        let repo = Repo::new(&[("rasp.toml", &config), (file, text)]);
+        assert_eq!(repo.places(), ["no-debugger 3:1"], "{file}");
+    }
+}
+
+#[test]
 fn the_language_of_a_vue_script_is_read_from_its_own_attribute() {
     let config = config("", "no-debugger = \"error\"\n");
     for before in [

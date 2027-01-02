@@ -70,6 +70,9 @@ impl<'a> SveltePartialLoader<'a> {
             }
 
             *pointer += offset + 1;
+            if content.ends_with('/') {
+                continue;
+            }
             let js_start = *pointer;
 
             // find "</script>"

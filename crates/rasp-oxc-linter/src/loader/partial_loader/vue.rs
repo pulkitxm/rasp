@@ -61,6 +61,9 @@ impl<'a> VuePartialLoader<'a> {
             let is_setup = find_attribute(content, "setup").is_some();
 
             *pointer += offset + 1;
+            if content.ends_with('/') {
+                continue;
+            }
             let js_start = *pointer;
 
             // find "</script>"
