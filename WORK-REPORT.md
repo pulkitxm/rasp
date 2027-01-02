@@ -30,7 +30,7 @@ file is named in the commit.
    every JavaScript and TypeScript finding of `rasp lint`, as the SARIF report always said.
 
 **In single rules of the 35**: `noFlatMapIdentity`, `noGlobalDirnameFilename`,
-`noProcessGlobal`, `noStringCaseMismatch`, `noSvgWithoutTitle`, `noThisInStatic`,
+`noProcessGlobal`, `noStringCaseMismatch`, `noSuspiciousSemicolonInJsx`, `noSvgWithoutTitle`, `noThisInStatic`,
 `noUnnecessaryTemplateExpression`, `noUselessContinue`, `useArrowFunction`,
 `useExportType`, `useNodeAssertStrict`, `useOptionalChain`, `useReactAsyncServerFunction`,
 `useSimpleNumberKeys`, `useSingleJsDocAsterisk`, `useStaticResponseMethods`, `useStrictMode`.
@@ -49,13 +49,50 @@ examples on purpose, `OTHER_THAN_BIOME` in the test lists the three places.
 
 ## Table per rule
 
-@@TABLE@@
+| Rule | Biome | rasp | only Biome | only rasp | before: only Biome / only rasp | read | repair | faults repaired |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |
+| noAssignInExpressions | 31376 | 14852 | 5 | 0 | 5 / 0 | 15 | none | none |
+| noBarrelFile | 3511 | 3486 | 0 | 0 | 0 / 0 | 15 | none | none |
+| noComponentHookFactories | 13952 | 13704 | 0 | 0 | 0 / 0 | 15 | none | none |
+| noDuplicateParameters | 7 | 2 | 4 | 0 | 4 / 0 | 2 | none | none |
+| noDynamicNamespaceImportAccess | 91 | 90 | 0 | 0 | 0 / 0 | 15 | none | none |
+| noEvolvingTypes | 5858 | 5760 | 0 | 0 | 0 / 0 | 15 | none | none |
+| noFlatMapIdentity | 6 | 2 | 4 | 0 | 0 / 0 | 6 | suggestion | async, generator, namespace, iterator and stream reported; type arguments left behind |
+| noForIn | 4481 | 4266 | 3 | 0 | 3 / 0 | 15 | none | none |
+| noGlobalDirnameFilename | 3899 | 1967 | 1679 | 0 | 0 / 204 | 15 | suggestion | reported in CommonJS; repair wrote import.meta where it does not exist |
+| noImplicitAnyLet | 3470 | 3400 | 0 | 0 | 0 / 0 | 15 | none | none |
+| noOctalEscape | 4 | 3 | 0 | 0 | 0 / 0 | 3 | safe | none |
+| noProcessGlobal | 22407 | 22133 | 0 | 25 | 1 / 8 | 15 | suggestion | repair made scripts to modules, several imports, import in a namespace |
+| noReExportAll | 7161 | 7104 | 0 | 0 | 0 / 0 | 15 | none | none |
+| noRedundantDefaultExport | 260 | 203 | 0 | 0 | 0 / 0 | 15 | none | none |
+| noRedundantUseStrict | 4564 | 836 | 2882 | 0 | 5 / 1981 | 15 | suggestion | reported in CommonJS scripts |
+| noSecrets | 77572 | 76912 | 4 | 0 | 82 / 78 | 15 | none | none |
+| noStringCaseMismatch | 0 | 0 | 0 | 0 | 0 / 0 | 0 | suggestion | null and escapes; missed a letter after an escape; quotes broken |
+| noSuspiciousSemicolonInJsx | 10 | 8 | 0 | 0 | 0 / 0 | 8 | none | semicolon after text in braces |
+| noSvgWithoutTitle | 1483 | 1479 | 1 | 0 | 0 / 0 | 15 | none | title on the same line not seen; message |
+| noThisInStatic | 1649 | 1644 | 2 | 0 | 2 / 0 | 15 | suggestion | super.method(), shadowed name, computed name |
+| noUnnecessaryTemplateExpression | 16 | 16 | 0 | 0 | 0 / 0 | 15 | suggestion | new octal escape |
+| noUnusedTemplateLiteral | 24152 | 24227 | 0 | 148 | 3 / 52 | 15 | safe | none |
+| noUselessContinue | 766 | 747 | 0 | 0 | 0 / 0 | 15 | suggestion | continue in finally |
+| noUselessStringRaw | 136 | 136 | 0 | 0 | 0 / 0 | 15 | none | none |
+| noVoidTypeReturn | 308 | 308 | 0 | 0 | 0 / 0 | 15 | none | none |
+| useArrowFunction | 100660 | 97731 | 120 | 0 | 217 / 145 | 15 | suggestion | constructors, lost statements, double parameters |
+| useExportType | 64 | 64 | 0 | 0 | 0 / 0 | 15 | suggestion | unknown names, namespaces |
+| useNodeAssertStrict | 562 | 562 | 0 | 0 | 0 / 0 | 15 | suggestion | loose comparisons made strict |
+| useOptionalChain | 7709 | 7137 | 0 | 0 | 13 / 13 | 15 | suggestion | lost checks, null against undefined, assignments |
+| useReactAsyncServerFunction | 13 | 13 | 0 | 0 | 0 / 0 | 13 | suggestion | async with a return type that is no promise |
+| useSimpleNumberKeys | 228 | 227 | 1 | 0 | 1 / 0 | 15 | suggestion | large bigint, 0n, message |
+| useSingleJsDocAsterisk | 435 | 317 | 85 | 4 | 0 / 2 | 15 | suggestion | lists and text taken for extra asterisks |
+| useStaticResponseMethods | 92 | 91 | 0 | 0 | 0 / 0 | 15 | suggestion | json for redirect, relative address, quote, spread |
+| useStrictMode | 1128 | 5323 | 3 | 4063 | 322 / 2 | 15 | suggestion | missed in CommonJS; repair broke sloppy scripts |
+| useWhile | 248 | 166 | 0 | 0 | 0 / 0 | 15 | safe | safe repair lost comments and broke the syntax |
+| all 35 | 318278 | 294916 | | | | | | |
 
-- Counts are findings in @@N@@ public projects. "only Biome" and "only rasp" leave out
+- Counts are findings in 255 public projects. "only Biome" and "only rasp" leave out
   files that only one of the two reads: generated and minified files, folders that only one
   ignores, files with an `eslint-disable` comment (rasp obeys it, Biome does not) and files
   that the parser of rasp refuses (rasp reports the error once).
-- "before" is the same comparison with the base, on the @@N0@@ projects it was run on.
+- "before" is the same comparison with the base, on the 164 projects it was run on.
 - "read" is the number of findings read by hand in their source. Where it is under 15, it is
   every finding there was in all prepared projects. `noStringCaseMismatch` has none, so it was
   checked with made-up code only.
@@ -79,7 +116,24 @@ examples on purpose, `OTHER_THAN_BIOME` in the test lists the three places.
 
 **Tests of real projects**, all repairs of the 35 rules written, suggestions too:
 
-@@REAL@@
+| Project | before | `--fix` | with suggestions |
+| --- | --- | --- | --- |
+| decimal.js | 30,083 pass | same | same |
+| bignumber.js | 97,141 pass | same | same |
+| express | 1,317 pass | same | same |
+| koa, with type check | 821 pass | same | same |
+| marked, with type check | 571 pass | same | same |
+| ts-pattern | 560 pass | same | same |
+| immer | 4,714 pass | same | same |
+| markdown-it, with type check | 348 pass | same | same |
+| pako, with type check | 236 pass | same | same |
+| d3-shape | 269 pass | same | same |
+| d3-scale | 430 pass, 6 fail | same | same |
+| node-semver | 53 test files pass | same | same |
+| debug | 16 pass | same | same |
+| luxon | 1,184 pass, 38 fail | same | same |
+| dayjs | 793 pass, 1 fails | same | same without `noProcessGlobal`, as its Jest does not know `node:process` |
+| async | 703 pass | same | same without `useOptionalChain` and `useArrowFunction`, see "Still open" |
 
 ## Measurements
 
@@ -117,6 +171,8 @@ A file of 336 KB with 488 findings took 7.4 s with `--fix` before and takes 5.9 
 - `noSecrets` is loud (most findings are long names, paths and hashes), and
   `noComponentHookFactories` takes every function with a capital letter for a component. Both
   are the same in Biome, and both are off unless they are named.
+- `noFlatMapIdentity` reports `stream.flatMap((x) => x)` of a Node stream that comes from a
+  function (one finding, in readable-stream). Nothing in the file shows that it is no array.
 - `<!--` and `-->`, which old scripts can use as comments, are not found by `no-comments`.
 - A report can offer a repair that `--fix` then leaves alone, because it is checked only when
   it is written.
