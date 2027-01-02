@@ -122,6 +122,9 @@ impl Key {
     }
 
     pub(crate) fn ancestors(&mut self, files: &[PathBuf], names: &[&str]) -> Option<()> {
+        if names.is_empty() {
+            return Some(());
+        }
         let mut dirs = FxHashSet::default();
         for file in files {
             let absolute = crate::engine::absolute(file).ok()?;
