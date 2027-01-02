@@ -198,3 +198,40 @@ fn the_pages_name_the_tables_of_actionlint_and_oxlint() {
     );
     assert!(text("site/src/pages/docs/rules/index.astro").contains("[lint.javascript]"));
 }
+
+#[test]
+fn the_pages_name_every_list_that_a_package_adds_to() {
+    let configuration = text("site/src/pages/docs/configuration.astro");
+    let (_, list) = configuration
+        .split_once("These are combined instead")
+        .unwrap();
+    let (list, _) = list.split_once("The globs of").unwrap();
+    let names: Vec<&str> = list
+        .split("<code>")
+        .skip(1)
+        .filter_map(|part| part.split("</code>").next())
+        .collect();
+    assert!(names.contains(&"fmt.exclude") && names.contains(&"[spell]"));
+    let monorepos = text("site/src/pages/docs/monorepos.astro");
+    let sentence = monorepos
+        .lines()
+        .find(|line| line.contains("arrays are combined instead of replaced"))
+        .unwrap();
+    for name in names {
+        assert!(sentence.contains(&format!("`{name}`")), "{name}");
+    }
+}
+
+#[test]
+fn the_page_says_for_every_table_which_config_decides() {
+    let page = text("site/src/pages/docs/maintaining-config.astro");
+    let (_, list) = page.split_once("Resolved for each file:").unwrap();
+    let (list, _) = list.split_once("</ul>").unwrap();
+    let schema: serde_json::Value = serde_json::from_str(&text("schema/rasp.schema.json")).unwrap();
+    let tables = schema["properties"].as_object().unwrap().keys();
+    for table in
+        tables.filter(|name| !["$schema", "root", "preset", "check"].contains(&name.as_str()))
+    {
+        assert!(list.contains(&format!("[{table}]")), "{table}");
+    }
+}

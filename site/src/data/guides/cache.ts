@@ -17,7 +17,7 @@ const guide: CommandGuide = {
             rows: [
               [
                 "Filled by",
-                "`rasp run`, for every task that passes",
+                "`rasp run`, for every task that passes and [can be cached](/docs/pipelines/#caching)",
                 "`rasp check`, `rasp spell`, `rasp fmt`, `rasp i18n check` and nine linters of `rasp lint`, per file",
               ],
               [

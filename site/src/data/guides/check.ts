@@ -177,7 +177,7 @@ const guide: CommandGuide = {
             ],
             [
               "`files.exclude`",
-              "Globs to skip, relative to the root. A pattern without a slash matches at any depth.",
+              "Globs to skip, relative to the folder of the config that holds them. A pattern without a slash matches at any depth.",
             ],
             [
               "`fix.include`",
