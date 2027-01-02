@@ -18,8 +18,12 @@ fn write(root: &Path, name: &str, text: &str) {
 }
 
 fn run(root: &Path, task: &str) -> (Option<i32>, String) {
+    rasp(root, &["run", task])
+}
+
+fn rasp(root: &Path, args: &[&str]) -> (Option<i32>, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["run", task])
+        .args(args)
         .current_dir(root)
         .env("RASP_OFFLINE", "1")
         .env_remove("RASP_CACHE_DIR")
@@ -588,6 +592,32 @@ fn a_step_in_a_folder_waits_for_no_pipe_beside_it() {
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
+}
+
+fn kept_digests_of_programs(root: &Path) -> Option<String> {
+    let mut kept = std::fs::read_dir(root.join(".rasp/cache")).ok()?;
+    let is_wanted = |name: &std::ffi::OsStr| name.to_string_lossy().starts_with("tools-");
+    let file = kept.find_map(|entry| entry.ok().filter(|entry| is_wanted(&entry.file_name())))?;
+    std::fs::read_to_string(file.path()).ok()
+}
+
+#[test]
+fn the_first_run_keeps_the_digests_of_its_programs() {
+    let project = project(&[(
+        "rasp.toml",
+        "[tasks.seen]\nrun = \"git --version\"\ncache = true\n",
+    )]);
+    let root = project.path();
+    for args in [&["plan", "seen"][..], &["run", "seen", "--no-cache"]] {
+        let (code, shown) = rasp(root, args);
+        assert_eq!(code, Some(0), "{shown}");
+        assert_eq!(kept_digests_of_programs(root), None, "{args:?}");
+    }
+    passes(root, "seen", false);
+    let kept = kept_digests_of_programs(root).unwrap_or_default();
+    assert!(kept.contains("git"), "{kept}");
+    passes(root, "seen", true);
+    assert_eq!(kept_digests_of_programs(root), Some(kept));
 }
 
 #[test]
