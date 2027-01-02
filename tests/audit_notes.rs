@@ -1,0 +1,123 @@
+#![cfg(unix)]
+
+use std::os::unix::fs::PermissionsExt as _;
+use std::path::Path;
+use std::process::Command;
+
+use serde_json::{Value, json};
+
+const FAKE: &str = r#"#!/bin/sh
+while IFS= read -r line; do
+  echo run >> "$0.log"
+  cat "$0.$(wc -l < "$0.log" | tr -d ' ')" 2>/dev/null || cat "$0.json"
+done
+"#;
+
+fn page(change: impl FnOnce(&mut Value)) -> Value {
+    let mut report = json!({
+        "finalDisplayedUrl": "http://a.test/",
+        "categories": {
+            "performance": { "score": 1, "auditRefs": [
+                { "id": "speed-index", "weight": 10, "group": "metrics" },
+                { "id": "unsized-images", "weight": 0, "group": "diagnostics" },
+                { "id": "interactive", "weight": 0, "group": "hidden" },
+                { "id": "total-byte-weight", "weight": 0, "group": "diagnostics" },
+                { "id": "dom-size-insight", "weight": 0, "group": "insights" }
+            ] },
+            "accessibility": { "score": 1 },
+            "best-practices": { "score": 1 },
+            "seo": { "score": 1 }
+        },
+        "audits": {
+            "speed-index": { "score": 1, "scoreDisplayMode": "numeric", "numericValue": 900 },
+            "unsized-images": {
+                "title": "Image elements do not have width and height",
+                "description": "Set them. [Learn how](https://a.test/how).",
+                "score": 0.5, "scoreDisplayMode": "metricSavings",
+                "details": { "type": "table", "items": [
+                    { "node": { "type": "node", "selector": "body > img", "snippet": "<img src=\"/a.png\">" } }
+                ] }
+            },
+            "interactive": { "title": "Hidden", "score": 0.1, "scoreDisplayMode": "numeric" },
+            "total-byte-weight": { "title": "Passes", "score": 0.9, "scoreDisplayMode": "metricSavings" },
+            "dom-size-insight": { "title": "Only tells", "score": 0, "scoreDisplayMode": "informative" }
+        }
+    });
+    change(&mut report);
+    json!({ "report": report })
+}
+
+struct Told {
+    code: Option<i32>,
+    shown: String,
+    report: Value,
+    runs: usize,
+}
+
+fn audited(always: &Value, first: Option<&Value>, args: &[&str]) -> Told {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let write = |path: &str, text: &str| {
+        let full = root.join(path);
+        std::fs::create_dir_all(full.parent().unwrap()).unwrap();
+        std::fs::write(full, text).unwrap();
+    };
+    write("site/.git/HEAD", "");
+    for name in ["a", "b"] {
+        write(
+            &format!("site/dist/{name}/index.html"),
+            "<!doctype html><html lang=\"en\"><head><title>x</title></head><body>x</body></html>\n",
+        );
+    }
+    write("chrome", "");
+    write("fake", FAKE);
+    write("fake.json", &format!("{always}\n"));
+    if let Some(first) = first {
+        write("fake.1", &format!("{first}\n"));
+    }
+    let fake = root.join("fake");
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+    for name in ["GITHUB_ACTIONS", "GITHUB_STEP_SUMMARY", "RASP_CACHE_DIR"] {
+        _ = command.env_remove(name);
+    }
+    let output = command
+        .args(["audit", "web", "dist", "--no-static", "--runs", "1"])
+        .args(["--form-factor", "mobile", "--report-dir", "out"])
+        .args(["--jobs", "1", "--chrome"])
+        .arg(root.join("chrome"))
+        .args(args)
+        .current_dir(root.join("site"))
+        .env("NO_COLOR", "1")
+        .env("RASP_LIGHTHOUSE", &fake)
+        .output()
+        .unwrap();
+    let read = |path: &Path| std::fs::read_to_string(path).unwrap_or_default();
+    let told = String::from_utf8_lossy(&output.stderr);
+    let report = read(&root.join("site/out/report.json"));
+    Told {
+        code: output.status.code(),
+        shown: String::from_utf8_lossy(&output.stdout).into_owned(),
+        report: serde_json::from_str(&report).unwrap_or_else(|error| panic!("{error}: {told}")),
+        runs: read(&root.join("fake.log")).lines().count(),
+    }
+}
+
+#[test]
+fn a_warning_of_lighthouse_is_told_once_for_all_pages() {
+    let slow = "The page loaded too slowly to finish within the time limit.";
+    let told = audited(
+        &page(|report| {
+            report["runWarnings"] = json!([
+                slow,
+                "The page may not be loading as expected because your test URL (http://a.test/) was redirected to http://a.test/b."
+            ]);
+        }),
+        None,
+        &[],
+    );
+    assert_eq!(told.code, Some(0), "{}", told.shown);
+    let note = format!("Lighthouse warned on 2 pages, such as /a/: {slow}");
+    assert_eq!(told.report["notes"], json!([note]), "{}", told.shown);
+    assert!(told.shown.contains(&note), "{}", told.shown);
+}

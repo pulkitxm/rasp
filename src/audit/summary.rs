@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use super::budget::{Aggregate, Baseline, Finding, FindingKind, TargetResult};
 use super::config::{CATEGORIES, FormFactor, METRICS};
 use super::pages::{LeftOut, Shard};
-use super::problem::{Audits, Place, Source};
+use super::problem::{Audits, Place, Source, unlinked};
 use crate::diagnostic::{Diagnostic, Severity};
 
 const MOST_CAUSES: usize = 50;
@@ -299,6 +299,31 @@ fn trim(causes: &mut Vec<Cause>) -> usize {
     let more = causes.len().saturating_sub(MOST_CAUSES);
     causes.truncate(MOST_CAUSES);
     more
+}
+
+pub(crate) fn warned(results: &[TargetResult]) -> Vec<String> {
+    let mut pages: BTreeMap<String, BTreeSet<&str>> = BTreeMap::new();
+    for result in results {
+        for warning in result.warnings.iter().filter(|text| !says_moved(text)) {
+            let (text, _) = unlinked(warning);
+            _ = pages.entry(text).or_default().insert(&result.target);
+        }
+    }
+    pages
+        .into_iter()
+        .map(|(text, pages)| {
+            let first = pages.first().copied().unwrap_or_default();
+            let on = match pages.len() {
+                1 => first.to_owned(),
+                count => format!("{count} pages, such as {first}"),
+            };
+            format!("Lighthouse warned on {on}: {text}")
+        })
+        .collect()
+}
+
+fn says_moved(warning: &str) -> bool {
+    warning.contains("your test URL") && warning.contains("was redirected to")
 }
 
 pub(crate) fn shared(results: &[TargetResult], audits: &Audits) -> Vec<Shared> {
