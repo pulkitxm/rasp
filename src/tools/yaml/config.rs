@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -354,7 +352,7 @@ rules! {
 
 pub(crate) struct Chosen<'a> {
     pub(super) rules: &'a Rules,
-    levels: BTreeMap<&'static str, Severity>,
+    levels: Vec<(&'static str, Severity)>,
 }
 
 impl<'a> Chosen<'a> {
@@ -375,12 +373,13 @@ impl<'a> Chosen<'a> {
         }
     }
 
-    pub(crate) fn is_empty(&self) -> bool {
+    pub(crate) const fn is_empty(&self) -> bool {
         self.levels.is_empty()
     }
 
     pub(super) fn level(&self, id: &str) -> Option<Severity> {
-        self.levels.get(id).copied()
+        let known = self.levels.iter().find(|(known, _)| *known == id);
+        known.map(|(_, level)| *level)
     }
 
     pub(crate) fn identity(&self) -> String {

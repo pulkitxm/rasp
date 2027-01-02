@@ -8,6 +8,7 @@ use saphyr_parser::{Event, Parser};
 pub(super) const MERGE: Key<'static> = Key::Plain("<<");
 pub(super) const NULL: Key<'static> = Key::Plain("null");
 const TEMPLATE_MARKS: [&str; 3] = ["{{", "{%", "<%"];
+const LONGEST_WORD: usize = 5;
 const WORDS: [&str; 15] = [
     "", "<<", "=", "null", "~", "true", "false", "yes", "no", "on", "off", "y", "n", ".inf", ".nan",
 ];
@@ -28,7 +29,8 @@ impl<'a> Key<'a> {
         anchors: &FxHashMap<&'a str, Option<Self>>,
     ) -> Option<Self> {
         let written = slice(source, node.content.span());
-        if TEMPLATE_MARKS.iter().any(|mark| written.contains(mark)) {
+        if written.contains(['{', '<']) && TEMPLATE_MARKS.iter().any(|mark| written.contains(mark))
+        {
             return None;
         }
         let text = match &node.content {
@@ -100,6 +102,19 @@ fn number_of(digits: &str, radix: u32) -> Option<u128> {
 }
 
 fn may_be_no_text(plain: &str) -> bool {
-    WORDS.iter().any(|word| plain.eq_ignore_ascii_case(word))
+    plain.len() <= LONGEST_WORD && WORDS.iter().any(|word| plain.eq_ignore_ascii_case(word))
         || plain.starts_with(|first: char| first.is_ascii_digit() || "+-.".contains(first))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{LONGEST_WORD, WORDS};
+
+    #[test]
+    fn no_word_is_longer_than_the_longest() {
+        assert_eq!(
+            WORDS.iter().map(|word| word.len()).max(),
+            Some(LONGEST_WORD)
+        );
+    }
 }

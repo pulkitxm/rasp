@@ -1,7 +1,9 @@
 use std::borrow::Cow;
 use std::path::Path;
+use std::sync::LazyLock;
 
-use memchr::{memmem, memrchr};
+use memchr::memmem::Finder;
+use memchr::memrchr;
 
 use super::{Linter, actions, dart, shell, yaml};
 
@@ -16,8 +18,18 @@ pub(super) fn name_of(path: &Path) -> Option<Cow<'_, str>> {
         .or_else(|| path.file_name().map(std::ffi::OsStr::to_string_lossy))
 }
 
-pub(super) fn holds(path: &Path, word: &str) -> bool {
-    memmem::find(path.as_os_str().as_encoded_bytes(), word.as_bytes()).is_some()
+pub(super) struct Word(LazyLock<Finder<'static>>);
+
+pub(super) static WORKFLOWS: Word = Word(LazyLock::new(|| Finder::new("workflows")));
+#[cfg(feature = "js")]
+pub(super) static GITLAB: Word = Word(LazyLock::new(|| Finder::new("gitlab")));
+#[cfg(feature = "js")]
+pub(super) static CIRCLECI: Word = Word(LazyLock::new(|| Finder::new(".circleci")));
+
+impl Word {
+    pub(super) fn is_in(&self, path: &Path) -> bool {
+        self.0.find(path.as_os_str().as_encoded_bytes()).is_some()
+    }
 }
 
 pub(super) fn deciding_end(name: &str) -> Option<&str> {
@@ -50,7 +62,7 @@ fn of_yaml(path: &Path, name: &str) -> Option<Linter> {
     } else if shell::embedded::holds_scripts(path, name) {
         Some(Linter::Scripts)
     } else {
-        yaml::is_yaml(path).then_some(Linter::Yaml)
+        yaml::is_read(path, name).then_some(Linter::Yaml)
     }
 }
 
