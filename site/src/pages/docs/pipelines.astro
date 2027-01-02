@@ -283,11 +283,11 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
   </p>
   <p>
     rasp does not see a use that no manifest declares, such as a relative import
-    into another package, and it does not count folders that are not part of the
-    workspace. Name those files in <code>inputs</code> beside the task's own,
-    such as <code>["**", "../../libs/x/**"]</code>. Files that git ignores do
-    not count either, so add <code>^build</code> to <code>deps</code> when a
-    task reads what another package builds.
+    into another package when no manifest names that folder. Name those files in{" "}
+    <code>inputs</code> beside the task's own, such as{" "}
+    <code>["**", "../../libs/x/**"]</code>. Files that git ignores do not count
+    either, so add <code>^build</code> to <code>deps</code> when a task reads
+    what another package builds.
   </p>
 
   <h2>Run only what changed</h2>
@@ -739,26 +739,28 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     </li>
     <li>the path and contents of every input file;</li>
     <li>
-      for a task with <code>workspaces</code>, the same for every package it
-      depends on, directly or through others: the files that the task's{" "}
-      <code>inputs</code> choose there, or all of them without{" "}
-      <code>inputs</code>;
+      for a task with <code>workspaces</code>, or with <code>cwd</code> in a
+      workspace package, the same for every package it depends on, directly or
+      through others: the files that the task's <code>inputs</code> choose
+      there, or all of them without <code>inputs</code>;
     </li>
     <li>
-      for a <code>run</code> task, what the manifests in its directory name
-      elsewhere, over every step: folders count like the packages above, and
-      patch files, parent manifests and shared settings count always. These are
-      for instance the local packages of SwiftPM, Cargo, Go, Dart, Gradle,
-      Maven, Bundler, Composer, uv, Poetry, .NET and CMake, the{" "}
+      for a <code>run</code> task, and for <code>check</code>, <code>lint</code>{" "}
+      and <code>schema</code>, what the manifests in its directory name
+      elsewhere, and what those name in turn: folders count like the packages
+      above, and patch files, parent manifests and shared settings count always.
+      These are for instance the local packages of SwiftPM, Cargo, Go, Dart,
+      Gradle, Maven, Bundler, Composer, uv, Poetry, .NET and CMake, the{" "}
       <code>file:</code>, <code>link:</code> and <code>portal:</code> packages
       and the patches of npm, pnpm, Yarn and Bun, and what a{" "}
       <code>tsconfig.json</code> extends, references or maps. They may lie above
       the directory or outside of the repository;
     </li>
     <li>
-      for a task with <code>workspaces</code>, the directory of the package and
-      the <a href="/docs/monorepos/">workspace-wide files</a> at the root, such
-      as the lockfile;
+      for a task with <code>workspaces</code>, or with <code>cwd</code> in a
+      workspace package, the directory of the package and the{" "}
+      <a href="/docs/monorepos/">workspace-wide files</a> at the root, such as
+      the lockfile;
     </li>
     <li>
       for a built-in step in a folder of the project and without its own{" "}
@@ -776,6 +778,14 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       files, the names of the Python files and the Terraform and Protocol
       Buffers files of the whole repository instead, each when the folder has
       files of that kind;
+    </li>
+    <li>
+      for <code>lint</code>, <code>fmt</code> and <code>schema</code> in a
+      project that is a folder of a git repository, the files beside the project
+      that they can read: for <code>lint</code> those of the same languages and
+      the configs they can name, and whether what a page links to exists; for{" "}
+      <code>fmt</code> the configs of formatters; for <code>schema</code> JSON
+      and YAML files;
     </li>
     <li>
       the text of <code>rasp.toml</code> (or <code>.rasp.toml</code>, or the

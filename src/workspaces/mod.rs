@@ -379,10 +379,11 @@ pub(crate) fn affected(workspace: &Workspace, base: &str) -> Result<Affected> {
     let far = far_from_packages(workspace, !changed.is_empty());
     for file in &changed {
         let relative = seen_from(&root, file);
-        let used_by: BTreeSet<usize> = far
-            .iter()
-            .filter(|(path, _)| dunce::simplified(file).starts_with(path))
-            .flat_map(|(_, used_by)| used_by.iter().copied())
+        let used_by: BTreeSet<usize> = dunce::simplified(file)
+            .ancestors()
+            .filter_map(|path| far.get(path))
+            .flatten()
+            .copied()
             .collect();
         let is_used = !used_by.is_empty();
         users.extend(used_by);

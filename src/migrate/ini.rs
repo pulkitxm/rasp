@@ -24,24 +24,35 @@ pub(crate) fn section(text: &str, names: &[&str]) -> Result<Option<(String, Sect
 }
 
 fn header(line: &str) -> Option<&str> {
-    let trimmed = line.trim();
-    trimmed
-        .strip_prefix('[')
-        .and_then(|rest| rest.strip_suffix(']'))
-        .map(str::trim)
+    let (name, _) = line.trim_start().strip_prefix('[')?.split_once(']')?;
+    Some(name.trim())
 }
 
 pub(crate) fn without_section(text: &str, name: &str) -> String {
     let mut kept = Vec::new();
+    let mut comments = Vec::new();
     let mut inside = false;
+    let mut option = None;
     for line in text.split_inclusive('\n') {
-        if let Some(found) = header(line) {
+        let indent = line.len() - line.trim_start().len();
+        let is_a_setting = !is_empty(line) && option.is_none_or(|option| indent <= option);
+        if is_a_setting {
+            option = Some(indent);
+        }
+        if is_a_setting && let Some(found) = header(line) {
+            kept.append(&mut comments);
             inside = found.eq_ignore_ascii_case(name);
+            option = None;
         }
         if !inside {
             kept.push(line);
+        } else if line.starts_with(['#', ';']) || (line.trim().is_empty() && !comments.is_empty()) {
+            comments.push(line);
+        } else {
+            comments.clear();
         }
     }
+    kept.append(&mut comments);
     let mut result = kept.concat();
     while result.ends_with("\n\n") {
         result.truncate(result.len() - 1);
@@ -103,5 +114,37 @@ mod tests {
             "# config\n[flake8]\nselect = E\n",
             "flake8"
         )));
+    }
+
+    #[test]
+    fn a_header_with_a_comment_behind_it_ends_a_section() {
+        for text in [
+            "[flake8]\nmax-line-length = 100\n\n# types\n[mypy]  # all of it\nstrict = true\n",
+            "[flake8]\n  exclude =\n    [a-c]\n  # types\n\n# types\n[mypy]  # all of it\nstrict = true\n",
+            "[flake8] ; lint\nexclude =\n    [a-c]\n    build\n# types\n[mypy]  # all of it\nstrict = true\n",
+        ] {
+            assert_eq!(
+                without_section(text, "flake8"),
+                "# types\n[mypy]  # all of it\nstrict = true\n"
+            );
+        }
+    }
+
+    #[test]
+    fn a_header_may_stand_as_far_in_as_the_settings_above_it() {
+        let text = "[flake8]\n  max-line-length = 100\n  [mypy]\n  strict = true\n";
+        assert_eq!(
+            without_section(text, "flake8"),
+            "  [mypy]\n  strict = true\n"
+        );
+    }
+
+    #[test]
+    fn keeps_the_comments_after_the_last_value_of_a_removed_section() {
+        let text = "[flake8]\n# the width\nmax-line-length = 100\nextend-ignore =\n    E203\n    # old\n\n# Ask Mia.\n\n; Twice.\n[options]\npackages = find:\n";
+        assert_eq!(
+            without_section(text, "flake8"),
+            "# Ask Mia.\n\n; Twice.\n[options]\npackages = find:\n"
+        );
     }
 }

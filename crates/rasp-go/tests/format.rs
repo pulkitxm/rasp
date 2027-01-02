@@ -71,6 +71,36 @@ fn build_lines_are_derived() {
 }
 
 #[test]
+fn a_note_behind_a_build_line_is_kept() {
+    assert_eq!(
+        gofmt(
+            "//go:build linux\n// +build linux // the old form\n// +build  linux\n\npackage  p\n"
+        ),
+        "//go:build linux\n// +build linux // the old form\n// +build  linux\n\npackage p\n"
+    );
+    assert_eq!(
+        gofmt("//go:build  linux\n// +build linux /* the old form */\n\npackage p\n"),
+        "//go:build linux\n// +build linux /* the old form */\n\npackage p\n"
+    );
+    assert_eq!(
+        gofmt("// +build linux (old)\n\npackage p\n"),
+        "//go:build linux || ignore\n// +build linux (old)\n\npackage p\n"
+    );
+    assert_eq!(
+        gofmt("//go:build linux\n// +build linux see issue 123\n\npackage  p\n"),
+        "//go:build linux\n// +build linux see issue 123\n\npackage p\n"
+    );
+    assert_eq!(
+        gofmt("//go:build linux\n// +build  !linux\n\npackage p\n"),
+        "//go:build linux\n// +build linux\n\npackage p\n"
+    );
+    assert_eq!(
+        gofmt("//go:build linux && cgo\n// +build  linux\n\npackage p\n"),
+        "//go:build linux && cgo\n// +build linux,cgo\n\npackage p\n"
+    );
+}
+
+#[test]
 fn a_build_line_without_effect_never_takes_effect() {
     for source in [
         "package p\n\n// +build linux\n\nvar  a int\n",

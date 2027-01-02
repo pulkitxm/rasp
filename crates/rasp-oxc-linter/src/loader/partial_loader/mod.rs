@@ -1,4 +1,4 @@
-use memchr::{memmem::Finder, memmem::FinderRev};
+use memchr::{memchr, memchr_iter, memmem};
 use oxc_span::VALID_EXTENSIONS;
 
 use crate::loader::JavaScriptSource;
@@ -11,9 +11,7 @@ pub use svelte::SveltePartialLoader;
 pub use vue::VuePartialLoader;
 
 const SCRIPT_START: &str = "<script";
-const SCRIPT_END: &str = "</script>";
 const COMMENT_START: &str = "<!--";
-const COMMENT_END: &str = "-->";
 
 /// File extensions that can contain JS/TS code in certain parts, such as in `<script>` tags, and can
 /// be loaded using a [`PartialLoader`].
@@ -118,32 +116,116 @@ fn find_script_closing_angle(source_text: &str, pointer: usize) -> Option<usize>
     None
 }
 
-fn find_script_start(
-    source_text: &str,
+#[derive(Default)]
+struct Unclosed<'a> {
+    has_comment: bool,
+    has_tag: bool,
+    texts: Vec<&'a str>,
+}
+
+fn find_script_start<'a>(
+    source_text: &'a str,
     pointer: usize,
-    script_start_finder: &Finder<'_>,
-    comment_start_finder: &FinderRev<'_>,
-    comment_end_finder: &Finder<'_>,
+    unclosed: &mut Unclosed<'a>,
 ) -> Option<usize> {
-    let mut new_pointer = pointer;
-
+    let mut at = pointer;
+    let mut reads_tags = true;
+    let mut passed = Vec::new();
     loop {
-        new_pointer +=
-            script_start_finder.find(&source_text.as_bytes()[new_pointer..])? + SCRIPT_START.len();
-
-        if let Some(offset) = comment_start_finder.rfind(&source_text.as_bytes()[..new_pointer]) {
-            if comment_end_finder
-                .find(&source_text.as_bytes()[offset + COMMENT_START.len()..new_pointer])
-                .is_some()
-            {
-                break;
-            }
+        at += memchr(b'<', &source_text.as_bytes()[at..])?;
+        let rest = &source_text[at..];
+        if rest.starts_with(SCRIPT_START) {
+            return Some(at + SCRIPT_START.len() - pointer);
+        }
+        let length = if rest.starts_with(COMMENT_START) {
+            let length = (!unclosed.has_comment).then(|| length_of_comment(rest)).flatten();
+            unclosed.has_comment = length.is_none();
+            length
+        } else if reads_tags && !unclosed.has_tag {
+            let length = length_before_a_script(rest, unclosed, &mut passed);
+            reads_tags = length.is_some();
+            length
         } else {
-            break;
+            None
+        };
+        at += length.unwrap_or(1);
+    }
+}
+
+fn length_before_a_script<'a>(
+    rest: &'a str,
+    unclosed: &mut Unclosed<'a>,
+    passed: &mut Vec<&'a str>,
+) -> Option<usize> {
+    let after = &rest[1..];
+    let length = after
+        .find(|c: char| !(c.is_ascii_alphanumeric() || "-.:_".contains(c)))
+        .unwrap_or(after.len());
+    let (name, after) = after.split_at(length);
+    if name.is_empty() || !ends_a_name(after) {
+        return Some(1);
+    }
+    let Some(length) = find_script_closing_angle(rest, 1) else {
+        unclosed.has_tag = true;
+        return None;
+    };
+    let (tag, after) = rest.split_at(length + 2);
+    if tag.contains(SCRIPT_START) {
+        return None;
+    }
+    let holds_text = ["style", "textarea", "title"].contains(&name)
+        && !tag.ends_with("/>")
+        && !unclosed.texts.contains(&name)
+        && !passed.contains(&name);
+    if !holds_text {
+        return Some(tag.len());
+    }
+    let end = memchr_iter(b'<', after.as_bytes())
+        .find(|at| after[*at..].starts_with(SCRIPT_START) || ends_the_text(&after[*at..], name));
+    match end {
+        Some(end) if ends_the_text(&after[end..], name) => Some(tag.len() + end),
+        Some(_) => {
+            passed.push(name);
+            Some(tag.len())
+        }
+        None => {
+            unclosed.texts.push(name);
+            Some(tag.len())
         }
     }
+}
 
-    Some(new_pointer - pointer)
+fn ends_the_text(rest: &str, name: &str) -> bool {
+    let after = rest.strip_prefix("</").and_then(|rest| rest.strip_prefix(name));
+    after.is_some_and(ends_a_name)
+}
+
+fn length_of_comment(rest: &str) -> Option<usize> {
+    let text = &rest[COMMENT_START.len()..];
+    if let Some(end) = [">", "->"].iter().find(|end| text.starts_with(**end)) {
+        return Some(COMMENT_START.len() + end.len());
+    }
+    memchr_iter(b'>', text.as_bytes())
+        .find(|at| ["--", "--!"].iter().any(|end| text[..*at].ends_with(end)))
+        .map(|at| COMMENT_START.len() + at + 1)
+}
+
+fn ends_a_name(rest: &str) -> bool {
+    rest.starts_with(|c: char| c.is_ascii_whitespace() || matches!(c, '>' | '/'))
+}
+
+fn holds_data(tag: &str) -> bool {
+    let Some(AttributeValue::Value(value)) = find_attribute(tag, "type") else { return false };
+    let value = value.trim();
+    let end = value.len().saturating_sub("json".len());
+    value.get(end..).is_some_and(|end| end.eq_ignore_ascii_case("json"))
+        || ["importmap", "speculationrules"].iter().any(|kind| value.eq_ignore_ascii_case(kind))
+}
+
+fn find_script_end(text: &str) -> Option<(usize, usize)> {
+    let start = memmem::find_iter(text.as_bytes(), "</script")
+        .find(|start| ends_the_text(&text[*start..], "script"))?;
+    Some((start, start + text[start..].find('>')? + 1))
 }
 
 enum AttributeValue<'a> {

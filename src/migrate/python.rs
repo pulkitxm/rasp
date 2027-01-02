@@ -223,29 +223,48 @@ pub(crate) fn exclude_globs(pattern: &str) -> Option<Vec<String>> {
     } else {
         pattern.trim().to_owned()
     };
-    let mut body = compact.as_str();
-    body = body.strip_prefix('^').unwrap_or(body);
-    body = body.strip_suffix('$').unwrap_or(body);
-    body = body.strip_prefix('/').unwrap_or(body);
-    body = body.strip_suffix('/').unwrap_or(body);
-    let inner = body
-        .strip_prefix('(')
-        .and_then(|rest| rest.strip_suffix(')'))
-        .unwrap_or(body);
-    let mut globs = Vec::new();
-    for alternative in inner.split('|') {
-        let alternative = alternative.trim_matches('/');
-        let plain = alternative.replace("\\.", ".").replace("\\-", "-");
-        if plain.is_empty()
-            || !plain
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '/'))
-        {
-            return None;
+    let whole = compact.as_str();
+    let (before, inner, after) = match (whole.split_once('('), whole.rsplit_once(')')) {
+        (Some((before, rest)), Some((_, after))) => {
+            let inner = rest.strip_suffix(after)?.strip_suffix(')')?;
+            (before, inner, after)
         }
-        globs.push(plain);
+        _ => ("", whole, ""),
+    };
+    if before.contains('|') || after.contains('|') {
+        return None;
     }
-    Some(globs)
+    inner
+        .split('|')
+        .map(|alternative| exclude_glob(&format!("{before}{alternative}{after}")))
+        .collect()
+}
+
+fn exclude_glob(regex: &str) -> Option<String> {
+    let body = regex.strip_prefix('^').unwrap_or(regex);
+    let is_at_the_top = body.len() < regex.len();
+    let end = body.strip_suffix('$').unwrap_or(body);
+    let plain = end
+        .trim_matches('/')
+        .replace("\\.", ".")
+        .replace("\\-", "-");
+    if plain.is_empty()
+        || !plain
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '/'))
+    {
+        return None;
+    }
+    let before = match (body.starts_with('/'), is_at_the_top) {
+        (true, true) => "./",
+        (true, false) if plain.contains('/') => "**/",
+        (true, false) => "",
+        (false, true) => return None,
+        (false, false) => "*",
+    };
+    let is_open_after = end.len() == body.len() && !end.ends_with('/');
+    let after = if is_open_after { "*" } else { "" };
+    Some(format!("{before}{plain}{after}"))
 }
 
 fn black(files: &Files, writer: &mut Writer, sources: &mut Vec<Source>) -> Result<()> {
@@ -427,8 +446,7 @@ fn isort(files: &Files, writer: &mut Writer, sources: &mut Vec<Source>, width: i
     let Some((name, settings, removal)) = isort_config(files)? else {
         return Ok(());
     };
-    let mut source = Source::new(name, writer.name.clone());
-    source.removal = Some(removal);
+    let mut source = the_one_in_use(files, writer, name, removal, "isort");
     let section: &[&'static str] = &["lint", "isort"];
     if writer.leaves_out("I001") {
         writer.extend(&mut source, &["lint"], "extend-select", &["I".to_owned()]);
@@ -544,6 +562,48 @@ fn isort(files: &Files, writer: &mut Writer, sources: &mut Vec<Source>, width: i
     }
     sources.push(source);
     Ok(())
+}
+
+fn the_one_in_use(
+    files: &Files,
+    writer: &Writer,
+    name: String,
+    removal: Removal,
+    tool: &'static str,
+) -> Source {
+    let places: &[(&str, &[&str])] = if tool == "isort" {
+        &[
+            (".isort.cfg", &["settings", "isort"]),
+            ("setup.cfg", &["isort", "tool:isort"]),
+            ("tox.ini", &["isort", "tool:isort"]),
+        ]
+    } else {
+        &[
+            ("setup.cfg", &["flake8"]),
+            ("tox.ini", &["flake8"]),
+            (".flake8", &["flake8"]),
+        ]
+    };
+    let why =
+        format!("{tool} reads only the first config it finds, {name}, so delete this one by hand");
+    let mut source = Source::new(name, writer.name.clone());
+    for (file, sections) in places {
+        for section in *sections {
+            let is_in_use = matches!(
+                &removal,
+                Removal::IniSection(path, name) if *path == files.path(file) && name == section
+            );
+            if !is_in_use && matches!(ini_file(files, file, &[section]), Ok(Some(_))) {
+                source.lost(format!("[{section}] in {file}"), why.as_str());
+            }
+        }
+    }
+    if !matches!(removal, Removal::Table(..)) && matches!(pyproject_table(files, tool), Ok(Some(_)))
+    {
+        source.lost(format!("[tool.{tool}] in pyproject.toml"), why);
+    }
+    source.removal = Some(removal);
+    source
 }
 
 fn flake8_config(files: &Files) -> Result<Option<(String, Settings, Removal)>> {
@@ -692,7 +752,8 @@ fn flake8_setting(
         "max-line-length" => match raw.int() {
             Some(width) => {
                 let formatter = writer.integer(&[], "line-length");
-                if has_black || formatter.is_some() {
+                let pycodestyle = writer.integer(&["lint", "pycodestyle"], "max-line-length");
+                if has_black || formatter.is_some() || pycodestyle.is_some() {
                     let formatter = formatter.unwrap_or(BLACK_WIDTH);
                     if width == formatter {
                         source.imported(format!("{shown} (the same as line-length)"));
@@ -814,8 +875,7 @@ fn flake8(
     let Some((name, mut settings, removal)) = flake8_config(files)? else {
         return Ok(());
     };
-    let mut source = Source::new(name, writer.name.clone());
-    source.removal = Some(removal);
+    let mut source = the_one_in_use(files, writer, name, removal, "flake8");
     let lint: &[&'static str] = &["lint"];
     let mut ignored = Vec::new();
     let has_complexity = settings
@@ -886,10 +946,40 @@ mod tests {
         assert_eq!(
             exclude_globs("/(\n  \\.eggs  # eggs\n  | build\n  | migrations/generated\n)/\n")
                 .unwrap(),
-            [".eggs", "build", "migrations/generated"]
+            [".eggs", "build", "**/migrations/generated"]
         );
-        assert_eq!(exclude_globs("^/docs/").unwrap(), ["docs"]);
+        assert_eq!(exclude_globs("^/docs/").unwrap(), ["./docs"]);
         assert!(exclude_globs(".*_pb2\\.py").is_none());
+    }
+
+    #[test]
+    fn a_part_of_a_name_in_a_black_exclude_becomes_a_glob() {
+        for (regex, globs) in [
+            ("_pb2\\.py$", &["*_pb2.py"][..]),
+            ("\\.pyi$", &["*.pyi"]),
+            ("gen_", &["*gen_*"]),
+            ("/gen_", &["gen_*"]),
+            ("generated", &["*generated*"]),
+            ("(build|dist)", &["*build*", "*dist*"]),
+            ("docs/conf\\.py$", &["*docs/conf.py"]),
+            ("/(build/|a_pb2\\.py$)", &["build", "a_pb2.py"]),
+            ("/build/|_pb2\\.py$", &["build", "*_pb2.py"]),
+            ("(/build/|^/setup\\.py$)", &["build", "./setup.py"]),
+            ("^/(docs|a-b)/", &["./docs", "./a-b"]),
+            ("^/gen_", &["./gen_*"]),
+            ("^/docs", &["./docs*"]),
+        ] {
+            assert_eq!(exclude_globs(regex).unwrap(), globs, "{regex}");
+        }
+        for regex in [
+            "^docs/",
+            "gen_[0-9]",
+            "build|(docs|site)/",
+            "/((a|b)/|c)",
+            ")a(",
+        ] {
+            assert_eq!(exclude_globs(regex), None, "{regex}");
+        }
     }
 
     #[test]

@@ -23,7 +23,7 @@ const guide: CommandGuide = {
             ],
             [
               "`uncached`",
-              "The task is not cached: a `run` task or an `audit` step with neither `inputs` nor `cache = true`, a task with `cache = false`, a step with `--staged`, `--process` or `--online`, a task with a pattern in `pass_env`, an output above its directory or an input that cannot be read, or a task that depends on one of those.",
+              "The task is not cached: a `run` task or an `audit` step with neither `inputs` nor `cache = true`, a task with `cache = false`, a step with `--staged`, `--process` or `--online`, a task with a pattern in `pass_env`, a `run` task without `inputs` whose manifest names a folder that rasp cannot work out, an output above its directory or an input that cannot be read, or a task that depends on one of those.",
             ],
           ],
         },

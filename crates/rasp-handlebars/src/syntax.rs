@@ -401,7 +401,8 @@ impl<'a> Parser<'a> {
             if original.starts_with("this/") {
                 return fail("A path cannot start with `this/`");
             }
-            parts = vec![Cow::Owned(parts.join("/"))];
+            let sign = if is_data { "@" } else { "" };
+            parts = vec![Cow::Owned(format!("{sign}{}", parts.join("/")))];
         } else if starts_with_this && !is_data {
             parts.insert(0, Cow::Borrowed("this"));
         } else if is_data && let Some(head) = parts.first_mut() {

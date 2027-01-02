@@ -103,9 +103,22 @@ impl Rule for NoUselessCollectionArgument {
         ctx.diagnostic_with_suggestion(
             no_useless_collection_argument_diagnostic(useless_expr.span(), description),
             |fixer| {
+                let arg_span = first_arg_expr.span();
                 if let Some(logical_expr) = logical_expr {
+                    let logical_span = logical_expr.span;
+                    if ctx.has_comments_between(Span::new(arg_span.start, logical_span.start))
+                        || ctx.has_comments_between(Span::new(logical_span.end, arg_span.end))
+                    {
+                        return fixer.noop();
+                    }
                     remove_fallback(fixer, first_arg_expr, logical_expr)
                 } else {
+                    let comma = ctx.find_next_token_within(arg_span.end, new_expr.span.end, ",");
+                    if comma.is_some_and(|offset| {
+                        ctx.has_comments_between(Span::sized(arg_span.end, offset))
+                    }) {
+                        return fixer.noop();
+                    }
                     remove_argument(fixer, new_expr)
                 }
             },

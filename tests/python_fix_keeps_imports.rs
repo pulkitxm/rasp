@@ -18,7 +18,10 @@ fn after(name: &str, source: &str, args: &[&str]) -> String {
     std::fs::write(&path, source).unwrap();
     let said = rasp(dir.path(), args);
     let left = std::fs::read_to_string(&path).unwrap();
-    let names_it = ["F401", "I001", "SIM114", "RUF023"].map(|rule| said.contains(rule));
+    let rules = [
+        "F401", "I001", "SIM114", "RUF023", "F841", "B009", "B010", "PIE790", "PYI019", "PLR0402",
+    ];
+    let names_it = rules.map(|rule| said.contains(rule));
     assert!(left != source || names_it.contains(&true), "{name}: {said}");
     left
 }
@@ -91,6 +94,104 @@ fn branches_and_slots_keep_what_a_reader_needs() {
     assert_ne!(after("a.py", &bare, &fix), bare);
     let unread = "class Cup:\n    __slots__ = (\"tea\", \"milk\")\n";
     assert_ne!(after("a.py", unread, &fix), unread);
+}
+
+#[test]
+fn a_try_that_type_checks_stays_as_it_is() {
+    let again = "def tea(cup):\n    try:\n        return cup[0]\n    except TypeError as error:\n        if not cup:\n            error = ValueError(cup)\n            raise error\n        return None\n";
+    let asks = "def tea(cup: tuple[int, ...]) -> bool:\n    try:\n        getattr(cup, \"milk\")\n    except AttributeError:\n        return False\n    return True\n";
+    let fix = ["lint", "--fix", "--select", "F841,B009"];
+    for source in [again, asks] {
+        assert_eq!(after("a.py", source, &fix), source);
+        let unsafe_too = [&fix[..], &["--unsafe-fixes"]].concat();
+        assert_ne!(after("a.py", source, &unsafe_too), source);
+    }
+    let unused = again.replace("error = ValueError(cup)\n            raise error", "pass");
+    assert_ne!(after("a.py", &unused, &fix), unused);
+}
+
+#[test]
+fn an_attribute_that_a_type_may_not_have_is_still_asked_for_by_name() {
+    let fix = ["lint", "--fix", "--select", "B009,B010"];
+    let untyped =
+        "def tea(cup):\n    setattr(cup, \"milk\", 1)\n    return getattr(cup, \"sugar\")\n";
+    let left = after("a.py", untyped, &fix);
+    assert!(
+        left.contains("cup.milk = 1\n    return cup.sugar\n"),
+        "{left}"
+    );
+    let typed = untyped.replace("(cup):", "(cup: Exception) -> object:");
+    assert_eq!(after("a.py", &typed, &fix), typed);
+    let asked = [&fix[..], &["--unsafe-fixes"]].concat();
+    assert!(!after("a.py", &typed, &asked).contains("attr("));
+}
+
+#[test]
+fn an_import_that_may_fail_is_not_taken_from_its_package() {
+    let may_fail =
+        "try:\n    import tea.fast as fast\nexcept ImportError:\n    fast = None\n\nprint(fast)\n";
+    let fix = ["lint", "--fix", "--select", "PLR0402"];
+    assert_eq!(after("a.py", may_fail, &fix), may_fail);
+    let plain = "import tea.fast as fast\n\nprint(fast)\n";
+    assert!(after("a.py", plain, &fix).contains("from tea import fast"));
+}
+
+#[test]
+fn a_marked_class_keeps_its_pass() {
+    let class = "class Tea(Exception):\n    \"\"\"Cold.\"\"\"\n    pass\n";
+    let fix = ["lint", "--fix", "--select", "PIE790"];
+    let marked = format!("###{{standalone\n{class}###}}\n");
+    assert_eq!(after("a.py", &marked, &fix), marked);
+    assert!(!after("a.py", class, &fix).contains("pass"));
+}
+
+#[test]
+fn a_marked_part_gets_no_name_that_is_imported_outside_of_it() {
+    let code = "class Tea:\n    def pour(self: T) -> T:\n        return self\n";
+    let fix = [
+        "lint",
+        "--fix",
+        "--target-version",
+        "py311",
+        "--select",
+        "PYI019",
+    ];
+    let whole = |start: &str, end: &str| {
+        format!(
+            "from typing import TypeVar\n\nT = TypeVar(\"T\")\n{start}\n{code}{end}\n\nprint(T)\n"
+        )
+    };
+    let marked = whole("###{standalone", "###}");
+    assert_eq!(after("a.py", &marked, &fix), marked);
+    let plain = whole("# sweet", "# hot");
+    assert!(after("a.py", &plain, &fix).contains("-> Self"));
+}
+
+#[test]
+fn imports_stay_in_the_part_that_a_comment_marks() {
+    let fix = ["lint", "--fix", "--select", "F401,I001"];
+    for (start, end) in [
+        ("###{standalone", "###}"),
+        ("# [START tea]", "# [END tea]"),
+        ("# region tea", "# endregion"),
+    ] {
+        let sorted =
+            format!("import sys\nimport re\n{start}\nimport os\n\nprint(os, re, sys)\n{end}\n");
+        assert_eq!(after("a.py", &sorted, &fix), sorted);
+        let unused = format!("{start}\nimport os\n{end}\n\nprint(\"tea\")\n");
+        let is_kept = after("a.py", &unused, &fix).contains("import os");
+        assert_eq!(is_kept, !start.contains("region"), "{start}");
+        let outside = format!("import os\n\n{start}\nprint(\"tea\")\n{end}\n");
+        assert_ne!(after("a.py", &outside, &fix), outside);
+        let inside = format!("{start}\nimport sys\nimport re\n{end}\n\nprint(re, sys)\n");
+        let left = after("a.py", &inside, &fix);
+        assert!(
+            left.starts_with(&format!("{start}\nimport re\nimport sys\n")),
+            "{left}"
+        );
+    }
+    let plain = "import sys\nimport re\n# for the files\nimport os\n\nprint(os, re, sys)\n";
+    assert_ne!(after("a.py", plain, &fix), plain);
 }
 
 #[test]

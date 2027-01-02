@@ -358,12 +358,12 @@ fn closes_fences(old: &str, new: &str) -> bool {
 fn tag_end(text: &str, names: &[&str]) -> Option<usize> {
     let tag = text.strip_prefix('<')?;
     let tag = tag.strip_prefix('/').unwrap_or(tag);
-    let name = &tag[..tag.find(|c: char| !c.is_ascii_alphanumeric())?];
-    names
-        .iter()
-        .any(|known| name.eq_ignore_ascii_case(known))
-        .then(|| text.find('>'))?
-        .map(|at| at + 1)
+    let (name, rest) = tag.split_at(tag.find(|c: char| !c.is_ascii_alphanumeric())?);
+    if !names.iter().any(|known| name.eq_ignore_ascii_case(known)) {
+        return None;
+    }
+    let after = rest.trim_start_matches(|c| c <= ' ' || matches!(c, '/' | '*'));
+    after.starts_with('>').then(|| text.len() - after.len() + 1)
 }
 
 pub fn same_meaning(before: &str, after: &str) -> Result<(), SyntaxError> {
@@ -423,6 +423,8 @@ mod tests {
             ("a(); // Keep", "a(); // keep"),
             ("a(); // one", "a();"),
             ("a(); // <BR>", "a(); // <br>"),
+            ("/* a</p b <i>c */ a();", "/* a c */ a();"),
+            ("/* <p id=a>b */ a();", "/* b */ a();"),
         ] {
             assert!(
                 same_meaning(&body(before), &body(after)).is_err(),

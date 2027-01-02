@@ -11,7 +11,7 @@ use oxc_diagnostics::OxcDiagnostic;
 use oxc_macros::declare_oxc_lint;
 use oxc_span::{GetSpan, Span};
 use oxc_str::JSStr;
-use oxc_syntax::line_terminator::LineTerminatorSplitter;
+use oxc_syntax::line_terminator::{LineTerminatorSplitter, is_line_terminator};
 
 use crate::{
     AstNode,
@@ -262,6 +262,7 @@ fn count_static_groups(
     count
 }
 
+#[expect(clippy::cast_possible_truncation)]
 fn build_object_fix<'a>(
     object: &'a ObjectExpression<'a>,
     ctx: &LintContext<'a>,
@@ -284,6 +285,26 @@ fn build_object_fix<'a>(
     } else {
         Cow::Borrowed(" ")
     };
+
+    let (&new_last, others) = indices.split_last()?;
+    if !canonical_ws.contains(is_line_terminator)
+        && others.iter().any(|&idx| props[idx].consumed_trailing_comma)
+    {
+        return None;
+    }
+    let mut replace_end = props[props.len() - 1].span.end;
+    if props[new_last].consumed_trailing_comma && new_last + 1 != props.len() {
+        let rest = ctx.source_range(Span::new(replace_end, ctx.source_text().len() as u32));
+        let after_comma = rest.strip_prefix(',');
+        if !after_comma
+            .unwrap_or(rest)
+            .trim_start_matches([' ', '\t'])
+            .starts_with(is_line_terminator)
+        {
+            return None;
+        }
+        replace_end += u32::from(after_comma.is_some());
+    }
 
     let preserve_trailing_comma = matches!(
         (props.last(), indices.last()),
@@ -315,7 +336,7 @@ fn build_object_fix<'a>(
         sorted_text.push(',');
     }
 
-    Some((Span::new(props[0].span.start, props[props.len() - 1].span.end), sorted_text))
+    Some((Span::new(props[0].span.start, replace_end), sorted_text))
 }
 
 fn collect_fixable_properties<'a>(

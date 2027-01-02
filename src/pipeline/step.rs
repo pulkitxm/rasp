@@ -303,6 +303,9 @@ pub(super) fn files_around(
     let mut found = files_beside(node, step, loaded)?;
     if node.spec.inputs.is_none() {
         found.extend(above(node, step, loaded, files)?);
+        let targets = loaded.around.targets_of_links(&loaded.root, node, files);
+        let targets = targets.into_keys().filter(|path| !path.is_dir());
+        found.extend(targets.map(|path| (crate::engine::relative(&loaded.root, &path), path)));
     }
     Ok(found)
 }

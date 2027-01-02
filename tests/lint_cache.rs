@@ -1,5 +1,6 @@
 use std::path::Path;
 use std::process::Command;
+use std::sync::{Mutex, PoisonError};
 
 use regex::Regex;
 
@@ -32,6 +33,8 @@ const FILES: &[(&str, &str)] = &[
         "name: setup\ndescription: setup\ninputs:\n  level:\n    description: how much\nruns:\n  using: composite\n  steps:\n    - run: echo ready\n      shell: bash\n",
     ),
 ];
+
+static ONE_INSTALL: Mutex<()> = Mutex::new(());
 
 fn project() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
@@ -93,6 +96,7 @@ fn stats(root: &Path, cache: &Path) -> String {
 
 #[test]
 fn cached_external_lint_matches_an_uncached_run() {
+    let _alone = ONE_INSTALL.lock().unwrap_or_else(PoisonError::into_inner);
     let dir = project();
     let root = dir.path();
     let cache = tempfile::tempdir().unwrap();
@@ -164,4 +168,40 @@ fn cached_external_lint_matches_an_uncached_run() {
         configured,
         "after a config change"
     );
+}
+
+#[test]
+fn links_are_checked_again_when_a_manifest_with_lychee_settings_changes() {
+    let _alone = ONE_INSTALL.lock().unwrap_or_else(PoisonError::into_inner);
+    for (manifest, plain, settings) in [
+        (
+            "package.json",
+            "{}\n",
+            "{ \"lychee\": { \"exclude\": [\"gone.md\"] } }\n",
+        ),
+        (
+            "pyproject.toml",
+            "",
+            "[tool.lychee]\nexclude = [\"gone.md\"]\n",
+        ),
+        (
+            "Cargo.toml",
+            "",
+            "[workspace.metadata.lychee]\nexclude = [\"gone.md\"]\n",
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = tempfile::tempdir().unwrap();
+        write(dir.path(), "README.md", "# A\n\nSee [b](gone.md).\n");
+        for (text, is_found) in [(plain, true), (settings, false), (plain, true)] {
+            write(dir.path(), manifest, text);
+            let found = lint(dir.path(), Some(cache.path()));
+            assert_eq!(
+                found.contains("links/missing-file"),
+                is_found,
+                "{manifest} {text}: {found}"
+            );
+            assert_eq!(found, lint(dir.path(), None), "{manifest} {text}");
+        }
+    }
 }

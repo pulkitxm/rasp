@@ -20,16 +20,20 @@ fn git(dir: &Path, args: &[&str]) -> String {
 }
 
 fn hook(dir: &Path) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_rasp"))
+    hook_command(dir).output().unwrap()
+}
+
+fn hook_command(dir: &Path) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+    _ = command
         .args(["hooks", "run", "pre-commit"])
         .current_dir(dir)
         .env("RASP_BIN", env!("CARGO_BIN_EXE_rasp"))
         .env("NO_COLOR", "1")
         .env_remove("RASP_SKIP_HOOKS")
         .env_remove("GIT_DIR")
-        .env_remove("GIT_INDEX_FILE")
-        .output()
-        .unwrap()
+        .env_remove("GIT_INDEX_FILE");
+    command
 }
 
 fn project(run: &str, settings: &[(&str, &str)], attributes: &str) -> tempfile::TempDir {
@@ -659,5 +663,50 @@ fn a_fix_next_to_unstaged_work_reaches_every_name_of_the_file() {
             "{settings}: {out:?}"
         );
         nothing_left(dir);
+    }
+}
+
+#[test]
+fn hook_runs_at_the_same_time_lose_no_unstaged_edits() {
+    for round in 0..8 {
+        let dir = project("git --version", &[], "");
+        let dir = dir.path();
+        let names: Vec<String> = (0..8).map(|at| format!("{at}.txt")).collect();
+        for text in ["one\n", "two\n"] {
+            for name in &names {
+                put(dir, name, text);
+            }
+            drop(git(dir, &["add", "-A"]));
+            if text == "one\n" {
+                commit_all(dir);
+            }
+        }
+        for name in &names {
+            put(dir, name, &format!("mine in {name}\n"));
+        }
+        let runs = [(); 3].map(|()| {
+            hook_command(dir)
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .unwrap()
+        });
+        let ended = runs.map(|run| run.wait_with_output().unwrap());
+        for name in &names {
+            let text = std::fs::read_to_string(dir.join(name)).unwrap_or_default();
+            assert_eq!(
+                text,
+                format!("mine in {name}\n"),
+                "round {round}: {ended:?}"
+            );
+        }
+        nothing_left(dir);
+        for out in &ended {
+            let told = String::from_utf8_lossy(&out.stderr);
+            assert!(
+                out.status.success() || told.contains("commit again"),
+                "{told}"
+            );
+        }
     }
 }

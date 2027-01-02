@@ -159,7 +159,7 @@ const sections: Section[] = [
       "Only delete the old tools once CI and the hooks run on rasp. Two commands delete the old configs for you:",
       {
         list: [
-          "`rasp hooks migrate --remove-sources` deletes the old hook setup: `.husky/` (and a husky `core.hooksPath`), the `lint-staged` block and husky `prepare` script in `package.json`, `lefthook.yml`, and `.pre-commit-config.yaml` unless some hooks still run through pre-commit.",
+          "`rasp hooks migrate --remove-sources` deletes the old hook setup: `.husky/` (and a husky `core.hooksPath`), the `lint-staged` block and husky `prepare` script in `package.json`, `lefthook.yml` and `.pre-commit-config.yaml`. A config with a part that was not imported is kept, and so is a `.pre-commit-config.yaml` while some hooks still run through pre-commit.",
           "`rasp config migrate --remove-sources` deletes each ESLint, Black, isort or Flake8 config, or its section in a shared file such as `pyproject.toml` or `setup.cfg`, once every setting in it was imported. A config with a setting that was not imported is kept, and the output says how many.",
         ],
       },

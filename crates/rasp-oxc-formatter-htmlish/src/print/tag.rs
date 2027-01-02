@@ -181,6 +181,28 @@ pub fn closing_end_marker<'a>(t: &'a Tree<'a>, id: NodeId) -> Marker<'a> {
     }
 }
 
+pub fn written_opening_start_len(t: &Tree<'_>, id: NodeId) -> usize {
+    let start = t[id].span.start;
+    let end = match t.kind(id) {
+        NodeKind::ConditionalComment(comment) => comment.content.start,
+        NodeKind::ConditionalStart(comment) => comment.condition.end + 2,
+        NodeKind::Element(el) if t[id].condition.is_some() => el.name.end,
+        _ => return opening_start_marker(t, id).len(),
+    };
+    (end - start) as usize
+}
+
+pub fn written_closing_end_len(t: &Tree<'_>, id: NodeId) -> usize {
+    let span = t[id].span;
+    let start = match t.kind(id) {
+        NodeKind::ConditionalComment(comment) => comment.content.end,
+        NodeKind::ConditionalStart(comment) => comment.condition.end + 2,
+        NodeKind::ConditionalEnd => span.start + 4,
+        _ => return closing_end_marker(t, id).len(),
+    };
+    (span.end - start) as usize
+}
+
 /// The whole end tag `</name>` as written, when it prints so with nothing borrowed:
 /// the name as written, with the `>` right after it (or after what HTML ignores, as [`closing_start_marker`] keeps).
 fn written_end_tag<'a>(t: &'a Tree<'a>, id: NodeId) -> Option<&'a str> {

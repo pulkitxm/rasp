@@ -1642,25 +1642,9 @@ fn units(text: &str, dialect: Dialect) -> Read {
     if walked.is_none() || dialect == Dialect::Svelte && !walk.open.is_empty() {
         return Read::Unsure;
     }
-    if dialect == Dialect::Svelte {
-        walk.units = without_empty_results(walk.units);
-    }
     walk.sections.sort_unstable();
     walk.units.append(&mut walk.sections);
     Read::Units(walk.units, gaps)
-}
-
-fn without_empty_then(text: &str) -> String {
-    let mut kept = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some((before, after)) = rest.split_once("then") {
-        kept.push_str(before);
-        if !after.trim_start().starts_with('}') {
-            kept.push_str("then");
-        }
-        rest = after;
-    }
-    kept + rest
 }
 
 fn may_stay_open(name: &str) -> bool {
@@ -1778,18 +1762,6 @@ fn branch_unit(branch: &str) -> String {
     let comment = if has_comment { " /*" } else { "" };
     let (name, binding) = branch.split_at(if branch.starts_with("then") { 4 } else { 5 });
     format!("{{:{name} {}{comment}}}", code(Dialect::Svelte, binding))
-}
-
-fn without_empty_results(units: Vec<String>) -> Vec<String> {
-    let is_branch = |unit: &str| unit.starts_with("{:then") || unit.starts_with("{:catch");
-    let mut kept: Vec<String> = Vec::with_capacity(units.len());
-    for unit in units {
-        if is_branch(&unit) || unit == "{/await}" {
-            drop(kept.pop_if(|last| is_branch(last) && !last.contains("/*")));
-        }
-        kept.push(unit);
-    }
-    kept
 }
 
 fn is_section(name: &str) -> bool {
@@ -1934,13 +1906,7 @@ fn compared(before: &str, after: &str, dialect: Dialect) -> Result<bool, String>
         }
         (Read::Rejected, _) => Ok(false),
         _ => {
-            let read = |text| {
-                let text = decoded_spaces(text, dialect).replace("<\\/", "</");
-                if dialect == Dialect::Svelte {
-                    return without_empty_then(&text);
-                }
-                text
-            };
+            let read = |text| decoded_spaces(text, dialect).replace("<\\/", "</");
             let [before, after] = [before, after].map(read);
             if before
                 .split("<style")

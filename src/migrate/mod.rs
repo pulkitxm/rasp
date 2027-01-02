@@ -268,6 +268,12 @@ fn remove_source(files: &mut Files, removal: &Removal) -> Result<Option<String>>
                 return Ok(None);
             };
             let rest = ini::without_section(&text, section);
+            if rest == text {
+                return Ok(Some(format!(
+                    "kept [{section}] in {}: rasp cannot tell where it ends",
+                    files.shown(path)
+                )));
+            }
             if ini::is_empty(&rest) {
                 files.remove(path.clone());
                 return Ok(Some(format!("removed {}", files.shown(path))));
@@ -401,6 +407,12 @@ fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     if remove_sources {
         for source in &sources {
             match &source.removal {
+                Some(Removal::File(path))
+                    if source.complete()
+                        && let Some(below) = eslint::extended_below(&files, path) =>
+                {
+                    kept.push(format!("kept {}: {below} extends it", source.name));
+                }
                 Some(removal) if source.complete() => {
                     removed.extend(remove_source(&mut files, removal)?);
                 }
