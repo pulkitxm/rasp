@@ -1385,3 +1385,41 @@ fn a_release_that_left_the_branch_is_still_the_way_back() {
     let said = project.fails(&["deploy", "--instead-of", &other], 2);
     assert!(said.contains("is not on it"), "{said}");
 }
+
+#[test]
+fn follow_leaves_a_commit_that_failed_alone_after_a_restart() {
+    #[cfg(unix)]
+    signals::are_heard();
+    let project = Project::new("[deploy.site]\nrun = \"echo tried >> $LOG; exit 1\"\n");
+    drop(git(
+        &project.beside(""),
+        &["clone", "-q", "--bare", "project", "remote.git"],
+    ));
+    let remote = project.beside("remote.git");
+    drop(project.git(&["remote", "add", "origin", &remote.to_string_lossy()]));
+    let follow = |wanted: &str| {
+        let mut follower = project
+            .command(&["deploy", "--follow", "--every", "1"])
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut heard = String::new();
+        for line in BufReader::new(follower.stdout.take().unwrap()).lines() {
+            heard.push_str(&line.unwrap());
+            heard.push('\n');
+            if heard.contains(wanted) || heard.matches("not tried again").count() > 0 {
+                break;
+            }
+        }
+        follower.kill().unwrap();
+        _ = follower.wait().unwrap();
+        assert!(heard.contains(wanted), "{heard}");
+    };
+    follow("is not tried again; the next commit on main is");
+    follow("First failed in run 1 and is not tried again; the next commit on main is");
+    assert_eq!(project.said(), "tried\n");
+    drop(project.commit("Second"));
+    drop(project.git(&["push", "-q", "origin", "main"]));
+    follow("is not tried again; the next commit on main is");
+    assert_eq!(project.said(), "tried\ntried\n");
+}

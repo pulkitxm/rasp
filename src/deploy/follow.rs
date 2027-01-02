@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result, bail};
 
 use super::config::ANY_BRANCH;
-use super::record::{Book, IS_OUT};
+use super::record::{Book, Ending, IS_OUT, Stage};
 use super::repo::{Repo, git, told};
 use crate::child::{Leftover, Session};
 use crate::pipeline::{self, Loaded, exec};
@@ -169,6 +169,10 @@ pub(super) fn follow(
         "following {branch} of {remote} for {name}, every {} s; stop with ctrl-c",
         every.as_secs()
     ))?;
+    let failed = book
+        .read()?
+        .last
+        .filter(|last| last.ending == Ending::Failed && last.stage != Stage::Rollback);
     let mut is_reachable = true;
     let mut tried = None;
     loop {
@@ -194,10 +198,17 @@ pub(super) fn follow(
             && tried.as_ref() != Some(&tip.id)
         {
             let why_known = book.read()?.why_known(repo, name, &tip.id);
+            let failed = failed.as_ref().filter(|last| last.commit == tip.id);
             if let Some(why) = why_known {
                 if why != IS_OUT {
                     say(&format!("nothing to deploy: {} {why}", tip.shown()))?;
                 }
+            } else if let Some(last) = failed {
+                say(&format!(
+                    "{} failed in run {} and is not tried again; the next commit on {branch} is, or check this one out and start `rasp deploy {name}`",
+                    tip.shown(),
+                    last.number
+                ))?;
             } else {
                 say(&format!("new on {branch}: {}", visible(&tip.shown())))?;
                 let more = ["--if-new".into()];

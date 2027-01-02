@@ -254,8 +254,9 @@ sitemap = true`}</code></pre>
     working tree, so you can go on working. The env files are read from your
     project, because they are not in the commit. A clean checkout has no{" "}
     <code>node_modules</code>, so <code>before</code> needs a task that
-    installs, as in the example. A commit that failed is not tried again; the
-    next one is. Leave it open in a terminal, or start it with your system.
+    installs, as in the example. A commit that failed is not tried again, also
+    not after a restart; the next one is. Leave it open in a terminal, or start
+    it with your system.
   </p>
   <p>
     When rasp deploys, take the deploy job out of your hosted CI, or both will
