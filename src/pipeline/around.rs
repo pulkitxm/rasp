@@ -451,7 +451,7 @@ fn collect_names(value: &serde_json::Value, found: &mut BTreeSet<String>) {
         if matches!(key.as_str(), "extends" | "baseline") {
             let many = value
                 .as_array()
-                .map_or(std::slice::from_ref(value), Vec::as_slice);
+                .map_or_else(|| std::slice::from_ref(value), Vec::as_slice);
             found.extend(
                 many.iter()
                     .filter_map(|name| name.as_str().map(str::to_owned)),
@@ -518,8 +518,8 @@ pub(super) fn named_by_settings(settings: Vec<PathBuf>, projects: &[&Path]) -> V
         if let Some(workspace) = &workspace {
             let places = projects.iter().copied().chain([folder, workspace]);
             let names = names_for_mago(&file, &text);
-            let named = places.flat_map(|place| names.iter().map(|name| place.join(name)));
-            paths.extend(named.flat_map(files_for_mago));
+            let together = places.flat_map(|place| names.iter().map(|name| place.join(name)));
+            paths.extend(together.flat_map(files_for_mago));
         }
         for path in paths {
             let next = (path, workspace.clone());

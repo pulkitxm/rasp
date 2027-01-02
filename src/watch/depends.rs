@@ -781,10 +781,10 @@ impl Search<'_> {
         if pages.is_empty() {
             return;
         }
-        let named = tools::named_for_links(self.root);
+        let settings = tools::named_for_links(self.root);
         if delta
             .every()
-            .any(|path| tools::may_hold_link_settings(path) || named.excludes.contains(path))
+            .any(|path| tools::may_hold_link_settings(path) || settings.excludes.contains(path))
         {
             let pages: Vec<PathBuf> = pages.into_iter().cloned().collect();
             self.found.lint.extend(pages);
@@ -805,7 +805,7 @@ impl Search<'_> {
             let most = if may_be_new { usize::MAX } else { 1 };
             let in_links = path.file_stem().into_iter().chain(folders.take(most));
             names.extend(in_links.map(|name| in_every_spelling(&name.to_string_lossy())));
-            if is_page && stands_for_its_folder(path, &named.index_files) {
+            if is_page && stands_for_its_folder(path, &settings.index_files) {
                 names.push(String::new());
             }
         }
