@@ -29,7 +29,6 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 use clap::Args;
-use rayon::iter::{IntoParallelIterator as _, ParallelIterator as _};
 use serde_json::json;
 use sha2::{Digest as _, Sha256};
 
@@ -45,7 +44,7 @@ pub(crate) use self::serve::Servers;
 use crate::cli::git_toplevel;
 use crate::style::{Style, duration, plural, visible, visible_lines};
 use crate::workspaces::Upstream;
-use crate::workspaces::far::{self, Direct, Numbers, Place};
+use crate::workspaces::far::{self, Direct, Place};
 
 #[derive(Debug, Args)]
 pub(crate) struct Selection {
@@ -414,11 +413,6 @@ impl Hashed {
     }
 }
 
-#[cfg(test)]
-thread_local! {
-    static PASSED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
 #[derive(Debug, Default)]
 struct Beyond {
     read: Vec<(Hashed, Arc<Content>)>,
@@ -451,7 +445,6 @@ impl Beyond {
             .map(|(read, content)| read.far(node, content, loaded, workspace))
             .collect();
         let mut beyond = Vec::new();
-        let mut met = Numbers::default();
         while let Some(far) = left.pop() {
             found.doubt = found.doubt.take().or_else(|| far.doubt.clone());
             let files = far
@@ -462,12 +455,7 @@ impl Beyond {
             let Some(chosen) = &chosen else {
                 continue;
             };
-            if !met.has_new(&far.numbers) {
-                continue;
-            }
             for place in &far.places {
-                #[cfg(test)]
-                PASSED.set(PASSED.get() + 1);
                 if seen.contains(&place.dir) || place.dir.starts_with(own_folder) {
                     continue;
                 }
@@ -1080,7 +1068,6 @@ struct Scheduler<'a> {
     stopped: bool,
     refused: Option<String>,
     running: usize,
-    patience: Duration,
     files: Files,
     witness: Witness,
     scenes: BTreeMap<usize, Vec<(Hashed, Scene)>>,
@@ -1101,8 +1088,6 @@ enum Next {
     Demanded,
 }
 
-const MOST_PATIENCE: Duration = Duration::from_millis(50);
-const WORTH_MANY_THREADS: usize = 8;
 const UP_TO_DATE: &str = "up to date";
 const NOT_NEEDED: &str = "not needed, every task that uses it is cached";
 
@@ -1563,51 +1548,10 @@ impl Scheduler<'_> {
         Ok(Next::Start)
     }
 
-    fn complete_all(&mut self, out: &mut dyn std::io::Write, messages: Vec<Message>) -> Result<()> {
-        let started = Instant::now();
-        self.running -= messages.len();
-        self.hashes.clear();
-        self.loaded.around.forget();
-        self.loaded.far.forget();
-        crate::tools::forget_sql_folders();
-        self.look_again(&messages);
-        for message in messages {
-            self.complete(out, message)?;
-        }
-        self.patience = MOST_PATIENCE.min(started.elapsed() / 2);
-        Ok(())
-    }
-
-    fn look_again(&mut self, messages: &[Message]) {
-        let mut wanted: HashMap<&Hashed, (&Node, bool)> = HashMap::new();
-        for message in messages.iter().filter(|message| message.result.is_ok()) {
-            let scenes = self.scenes.get(&message.index).into_iter().flatten();
-            let Some(node) = self.graph.nodes.get(message.index) else {
-                continue;
-            };
-            for (at, (folder, _)) in scenes.enumerate() {
-                if !folder.inputs.is_empty() && (at == 0 || folder.takes_ignored) {
-                    _ = wanted.entry(folder).or_insert((node, at == 0));
-                }
-            }
-        }
-        if wanted.len() < WORTH_MANY_THREADS || !rasp_write::has_workers() {
-            return;
-        }
-        let loaded = self.loaded;
-        let found: Vec<(Hashed, Arc<Content>)> = wanted
-            .into_par_iter()
-            .filter_map(|(folder, (node, is_own))| {
-                let content = cache::hash_folder(folder, node.spec.run.is_some(), true).ok()?;
-                let workspace = node.workspace.as_deref().filter(|_| is_own);
-                drop(folder.far(node, &content, loaded, workspace));
-                Some((folder.clone(), Arc::new(content)))
-            })
-            .collect();
-        self.hashes.extend(found);
-    }
-
     fn complete(&mut self, out: &mut dyn std::io::Write, message: Message) -> Result<()> {
+        self.running -= 1;
+        self.hashes.clear();
+        crate::tools::forget_sql_folders();
         let Some(node) = self.graph.nodes.get(message.index) else {
             return Ok(());
         };
@@ -1677,6 +1621,9 @@ impl Scheduler<'_> {
             let stored = if node.spec.setup {
                 setup::remember(&self.cache, node, &record.key)
             } else {
+                if self.force {
+                    self.cache.forget(&record.key);
+                }
                 self.cache.store(node, &mut record)
             };
             self.note_outputs(message.index, node, &record);
@@ -1943,7 +1890,6 @@ pub(crate) fn execute(
         stopped: false,
         refused: None,
         running: 0,
-        patience: Duration::ZERO,
         files: Files::Changed,
         witness: Witness::default(),
         scenes: BTreeMap::new(),
@@ -1984,19 +1930,10 @@ pub(crate) fn execute(
             if scheduler.running == 0 {
                 return scheduler.settle(&mut out);
             }
-            let first = receiver
+            let message = receiver
                 .recv()
                 .context("a task worker stopped unexpectedly")?;
-            let mut finished = vec![first];
-            let until = Instant::now() + scheduler.patience;
-            while finished.len() < scheduler.running {
-                let left = until.saturating_duration_since(Instant::now());
-                let Ok(another) = receiver.recv_timeout(left) else {
-                    break;
-                };
-                finished.push(another);
-            }
-            scheduler.complete_all(&mut out, finished)?;
+            scheduler.complete(&mut out, message)?;
         }
     })?;
     let has_failed = scheduler
@@ -2105,78 +2042,4 @@ pub(crate) fn list() -> Result<ExitCode> {
         plural(pipelines.len(), "pipeline")
     ));
     Ok(ExitCode::SUCCESS)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const COUNT: usize = 150;
-
-    fn packages_in_a_circle(top: &Path) {
-        let write = |path: &str, text: &str| {
-            let path = top.join(path);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, text).unwrap();
-        };
-        let named = (0..COUNT).map(|at| format!("\"@x/l{at}\": [\"libs/l{at}/src/index.ts\"]"));
-        let paths = named.collect::<Vec<_>>().join(", ");
-        write(
-            "tsconfig.base.json",
-            &format!("{{ \"compilerOptions\": {{ \"paths\": {{ {paths} }} }} }}\n"),
-        );
-        write(
-            "package.json",
-            "{ \"private\": true, \"workspaces\": [\"libs/*\"] }\n",
-        );
-        for at in 0..COUNT {
-            let lib = format!("libs/l{at}");
-            write(
-                &format!("{lib}/package.json"),
-                &format!("{{ \"name\": \"l{at}\" }}\n"),
-            );
-            write(
-                &format!("{lib}/tsconfig.json"),
-                "{ \"extends\": \"../../tsconfig.base.json\" }\n",
-            );
-            let uses: Vec<String> = (1..4)
-                .map(|step| format!("import \"@x/l{}\";\n", (at * 7 + step) % COUNT))
-                .collect();
-            write(&format!("{lib}/src/index.ts"), &uses.concat());
-        }
-    }
-
-    #[test]
-    fn folders_that_many_packages_reach_are_passed_once_for_each() {
-        let folder = tempfile::tempdir().unwrap();
-        let top = dunce::canonicalize(folder.path()).unwrap();
-        packages_in_a_circle(&top);
-        let config = "[tasks.test]\nrun = \"git --version\"\ncache = true\nworkspaces = true\n";
-        let loaded = Loaded {
-            around: around::Around::new(&top),
-            far: far::Known::default(),
-            root: top,
-            config: toml::from_str(config).unwrap(),
-            config_text: config.to_owned(),
-            configs: Vec::new(),
-            is_strict: false,
-            secrets: OnceLock::new(),
-            env_root: None,
-            deploying: None,
-        };
-        let options = SelectionOptions {
-            affected: None,
-            parallel: None,
-            config: None,
-        };
-        let graph = build(&loaded, "test", &[], &options, None).unwrap();
-        assert_eq!(graph.nodes.len(), COUNT);
-        let cache = Cache::new(&loaded.root);
-        let before = PASSED.get();
-        let keys = compute_keys(&graph, &loaded, &Secrets::default(), &cache).unwrap();
-        assert!(keys.keys.iter().all(Option::is_some));
-        let passed = PASSED.get() - before;
-        assert!(passed >= COUNT * (COUNT - 1), "{passed} folders");
-        assert!(passed < 3 * COUNT * COUNT, "{passed} folders");
-    }
 }

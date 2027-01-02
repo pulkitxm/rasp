@@ -390,7 +390,7 @@ deps = ["gate"]
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         for folder in [".git", "flags"] {
-            std::fs::create_dir(root.join(folder)).unwrap();
+            std::fs::create_dir_all(root.join(folder)).unwrap();
         }
         write(root, "rasp.toml", CONFIG);
         write(root, "wait.sh", WAIT);

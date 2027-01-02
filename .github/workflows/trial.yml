@@ -7,54 +7,11 @@ on:
 permissions:
   contents: read
 
-env:
-  CARGO_TERM_COLOR: never
-  TESTS: >-
-    binary(pipeline_far_edges) | binary(pipeline_far_during) | binary(pipeline_around) | binary(pipeline_outputs) | test(/pipeline::tests/) | binary(fmt_text_is_kept) | binary(python_fix_keeps_imports) | test(packages_that_need_each_other)
-    | test(a_manifest_that_may_hold_lychee_settings) | test(/workspaces::far/)
-
 jobs:
-  trial:
-    name: ${{ matrix.name }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 75
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: Linux, os: ubuntu-latest, run: cargo nextest run }
-          - { name: macOS, os: macos-latest, run: cargo nextest run }
-          - { name: Windows, os: windows-latest, run: cargo nextest run }
-          - { name: Coverage, os: ubuntu-latest, run: cargo llvm-cov nextest --no-report }
-    steps:
-      - if: runner.os == 'Windows'
-        run: git config --global core.longpaths true
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        with:
-          components: llvm-tools-preview
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: ${{ matrix.name == 'Coverage' && 'coverage' || 'test' }}
-          save-if: false
-      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2
-        with:
-          tool: cargo-llvm-cov@0.9.4,cargo-nextest@0.9.154
-      - name: Ten times, one after the other
-        shell: bash
-        run: ${{ matrix.run }} --config .github/tests.toml --locked --package rasp-cli --profile parts --final-status-level all --stress-count 10 -E "$TESTS"
-      - name: Five times on a busy machine
-        shell: bash
-        run: |
-          for _ in 1 2 3 4 5 6 7 8; do yes > /dev/null & done
-          ${{ matrix.run }} --config .github/tests.toml --locked --package rasp-cli --profile parts --final-status-level all --stress-count 5 -E "$TESTS"
-
-  proof:
-    name: The new tests fail without the clearing
+  lints:
+    name: All lints at once
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,48 +19,5 @@ jobs:
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: clippy, rustfmt
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: test
-          save-if: false
-      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2
-        with:
-          tool: cargo-nextest@0.9.154
       - run: cargo fmt --all -- --check
-      - name: With the clearing
-        run: cargo nextest run --config .github/tests.toml --locked --package rasp-cli -E 'binary(pipeline_far_during) | binary(pipeline_around) | binary(pipeline_outputs) | test(/pipeline::tests/) | test(/workspaces::far/)'
-      - name: Without the clearing, each time in another place
-        shell: bash
-        run: |
-          try() {
-            test -n "$(git diff --name-only -- src)" || { echo "$1: nothing was changed"; exit 1; }
-            code=0
-            cargo nextest run --config .github/tests.toml --locked --package rasp-cli --no-fail-fast -E 'binary(pipeline_far_during) | binary(pipeline_around) | binary(pipeline_outputs) | test(/pipeline::tests/) | test(/workspaces::far/)' > out.txt 2>&1 || code=$?
-            echo "## $1: exit $code"
-            grep -E '^ *FAIL |Summary|lookups$|folders$' out.txt | sort -u | cut -c1-200
-            git checkout -q src
-            [ "$code" = 100 ] || missed="$missed $1;"
-          }
-          missed=
-          part='/fn complete_all/,/^    }$/'
-          sed -i "$part{/self.hashes.clear();/d}" src/pipeline/mod.rs
-          try "contents are kept"
-          sed -i "$part{/self.loaded.far.forget();/d}" src/pipeline/mod.rs
-          try "far folders are kept"
-          sed -i 's/(at == 0 || folder.takes_ignored) {/true {/' src/pipeline/mod.rs
-          try "every folder is looked at ahead"
-          sed -i 's/= self.memory(|memory| memory.targets.get(&key).cloned())/= None::<Option<Arc<Target>>>/' src/workspaces/far/mod.rs
-          try "targets are looked up each time"
-          sed -i 's/if !met.has_new(&far.numbers) {/if false \&\& !met.has_new(\&far.numbers) {/' src/pipeline/mod.rs
-          try "packages that lead to nothing new are gone through"
-          sed -i 's/if !folder.inputs.is_empty() && (at/if (at/' src/pipeline/mod.rs
-          try "folders without inputs are looked at ahead"
-          sed -i 's/= link_to_the_outputs(&node.dir, &node.spec.outputs) {/= None::<PathBuf> {/' src/pipeline/cache.rs
-          try "an outputs folder behind a link is stored as empty"
-          sed -i 's/dir.join(&way).is_symlink().then/(false \&\& dir.join(\&way).is_symlink()).then/' src/pipeline/cache.rs
-          try "results are written through links"
-          test -z "$missed" || { echo "no test sees this:$missed"; exit 1; }
-      - name: Clippy
-        run: cargo clippy --config .github/tests.toml --locked --package rasp-cli --all-targets -- -D warnings
-      - name: The unit tests without the optional languages
-        run: cargo nextest run --locked --no-default-features --bin rasp --profile parts
+      - run: cargo clippy --workspace --all-targets --locked --keep-going --exclude 'rasp-oxc-*' --exclude rasp-oxlint -- -D warnings
