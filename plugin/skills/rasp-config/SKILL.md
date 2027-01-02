@@ -63,7 +63,7 @@ message = "use the client in src/api.ts"
 files = ["src/**/*.ts"]
 ```
 
-`preset = "strict"` makes most rules errors: ask first. Rules for CSS, HTML and JSON stay off until `[rules]` names them. Look other keys up in `rasp schema`.
+`preset = "strict"` makes most rules errors: ask first. Most rules for CSS, HTML and JSON stay off until `[rules]` names them. Look other keys up in `rasp schema`.
 
 ## Leave things out honestly
 

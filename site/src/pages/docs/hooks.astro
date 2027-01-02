@@ -124,6 +124,7 @@ const sections: Section[] = [
           "rasp puts your file back. If the commands changed the staged version, their changes are merged into your file. If not, your file comes back byte for byte.",
         ],
       },
+      "Only files that you staged are swapped like this. New files and edits in files that you did not stage stay in the folder, so a command that reads the whole project, such as `tsc` or your tests, sees them.",
       "So your unstaged edits survive, and the commit gets the formatted staged version. Only files that were staged and that the command was given are staged again. A command without placeholders or filters stages every staged file it changed.",
       { h3: "When the changes touch each other" },
       "If a formatter changed lines on or right next to your unstaged edits, rasp cannot merge the two safely. It puts your file back as you left it, keeps the changes of the formatter in the staged version only, and stops the commit so that you can look:",
@@ -536,8 +537,9 @@ const sections: Section[] = [
   <p class="lead">
     rasp runs your git hooks from <code>rasp.toml</code>, so one binary replaces
     husky, lefthook, pre-commit, simple-git-hooks and lint-staged. Commands see
-    only staged content, files fixed by a formatter are staged again, and commit
-    messages are checked for format, em-dashes and AI attribution.
+    the staged version of a file you staged, files fixed by a formatter are
+    staged again, and commit messages are checked for format, em-dashes and AI
+    attribution.
   </p>
   {sections.map((section) => (
     <>

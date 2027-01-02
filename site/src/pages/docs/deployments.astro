@@ -132,9 +132,11 @@ check = { url = "https://shop.example/", text = "Welcome to the shop" }`}</code>
     </li>
   </ol>
   <p>
-    A failure in one step stops the rest and says what is out now. The exit code
-    is <code>0</code> when the deployment works, <code>1</code> when a step
-    failed, and <code>2</code> when it was refused and nothing ran.
+    A failure in one step stops the rest. Before the command, the message says
+    what is still out. After it, the message says how to go back, when rasp
+    knows an earlier release. The exit code is <code>0</code> when the
+    deployment works, <code>1</code> when a step failed, and <code>2</code> when
+    it was refused and nothing ran.
   </p>
 
   <h2 id="back">When it does not work</h2>
@@ -230,7 +232,11 @@ directory = "./dist"`}</code></pre>
   <p>
     If the pages need your own server, let a task <strong>serve</strong> them. A
     task with <code>serves</code> starts, the tasks that depend on it wait until
-    the address answers, and rasp stops it when the run is over:
+    the address answers, and rasp stops it when the run is over. It fails when
+    something else answers there already, or when nothing answers within two
+    minutes. It takes no <code>setup</code>, <code>inputs</code>,{" "}
+    <code>outputs</code> or <code>cache = true</code>, and the tasks that depend
+    on it always run:
   </p>
   <pre data-title="rasp.toml"><code>{`[tasks.preview]
 run = "npm exec --no -- wrangler dev --port 8787"
@@ -248,9 +254,12 @@ sitemap = true`}</code></pre>
   <h2 id="after-a-merge">After a merge</h2>
   <p>
     <code>rasp deploy --if-new</code> deploys only when the checked out commit
-    is not out yet. Otherwise it says why not and exits <code>0</code>, so it is
-    safe in a hook or a script. The <code>post-merge</code> hook above runs it
-    after <code>git merge</code> and <code>git pull</code> on your machine.
+    is not out yet. Otherwise it says why not and exits <code>0</code>, so a
+    hook or a script can always call it. In the session of a coding agent it
+    deploys only with <code>agents = true</code>. With changes that are not
+    committed it exits <code>2</code>. The <code>post-merge</code> hook above
+    runs it after <code>git merge</code> and <code>git pull</code> on your
+    machine.
   </p>
   <Alert warning>
     <p>
@@ -259,6 +268,10 @@ sitemap = true`}</code></pre>
     </p>
   </Alert>
   <pre><code>{`$ rasp deploy --follow`}</code></pre>
+  <p>
+    It needs a git remote and the name of one branch, so not{" "}
+    <code>branch = "*"</code>.
+  </p>
   <p>
     It stays, fetches the branch once a minute (<code>--every 300</code> for
     every five minutes), and deploys the newest commit when it is not out yet.

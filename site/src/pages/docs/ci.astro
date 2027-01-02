@@ -84,7 +84,7 @@ const installOnly = `      - uses: pulkitxm/rasp@${tag}
           version: ${tag}
           run: false
       - run: rasp check --changed origin/main --deny-warnings
-      - run: rasp env check .env.example`;
+      - run: rasp env check`;
 
 const matrix = `jobs:
   rasp:
@@ -296,8 +296,8 @@ const annotations = `::group::check failed
   </ol>
   <pre><code>{initOutput}</code></pre>
   <p>
-    The workflow it writes runs on every pull request and on pushes to{" "}
-    <code>main</code>:
+    The workflow it writes runs on every pull request and on pushes to your
+    default branch, here <code>main</code>:
   </p>
   <pre data-title=".github/workflows/rasp.yml"><code>{workflow}</code></pre>
   <p>
@@ -666,8 +666,11 @@ const annotations = `::group::check failed
     edits on every push, with the score change and only the findings the pull
     request adds, plus a check run named <code>rasp doctor</code> and the job
     summary. With a base, <code>--fail-on</code> counts only new findings and{" "}
-    <code>--min-score</code> checks the pull request's score. Check out two
-    commits so the base is there, and give the job the permissions:
+    <code>--min-score</code> checks the pull request's score. In CI, doctor
+    needs the file <code>.rasp/doctor.lock</code> and exits <code>2</code>{" "}
+    without it, so run <code>rasp doctor update</code> once and commit that
+    file. Check out two commits so the base is there, and give the job the
+    permissions:
   </p>
   <pre data-title=".github/workflows/rasp.yml"><code>{doctorStep}</code></pre>
   <p>

@@ -11,10 +11,10 @@ Start from a clean work tree. Delete nothing until rasp gives the same answer on
 
 ## 1. Know where each config goes
 
-One `rasp.toml` holds everything:
+`rasp.toml` holds most of it:
 
-- Prettier and the formatter settings of Biome: `[fmt]`
-- oxlint, ESLint and the lint rules of Biome: `[lint.javascript]`
+- Prettier and Biome's formatter: `[fmt]`
+- oxlint, ESLint and Biome's linter: `[lint.javascript]`, and `[rules]` for CSS, HTML and JSON
 - actionlint: `[lint.actions]`
 - typos: `[spell]`
 - knip and depcheck: `[deadcode]`

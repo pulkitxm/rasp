@@ -23,7 +23,7 @@ const guide: CommandGuide = {
             rows: [
               [
                 "Prettier",
-                "`.prettierrc` in JSON, YAML or TOML, `prettier` in `package.json`, and `.prettierignore`",
+                "`.prettierrc` in JSON, YAML or TOML, `prettier` in `package.json`, and `.prettierignore`. Move a config in JavaScript or TypeScript, such as `prettier.config.js`, by hand: the command does not name it",
                 "`[fmt]`",
               ],
               [
@@ -82,7 +82,7 @@ const guide: CommandGuide = {
         "Git hooks have a command of their own: [rasp hooks migrate](/docs/commands/hooks/). The configs of other linters and formatters, such as `.rubocop.yml`, `rustfmt.toml` and `.clang-format`, have no table in `rasp.toml` yet. rasp goes on reading those files, so keep them.",
         { h3: "How rasp proves a move" },
         "For every table that it writes to `rasp.toml`, rasp runs the command that reads it before and after the move and compares the findings. When anything differs, it puts `rasp.toml` back, keeps the old config and prints the difference. A dry run cannot prove anything and says so. The settings that go to ruff's config are not proven this way, so compare `rasp lint` and `rasp fmt --check` yourself.",
-        "A table that is already in `rasp.toml` with other settings is never changed. Nor is a value that ruff's config sets already. rasp then reports the setting as not imported.",
+        "A value that you set in `rasp.toml` or in ruff's config is never changed. When a table is there with other settings, rasp leaves it as it is and reports the setting as not imported. Only a `[fmt]` that holds nothing but tables of languages, such as `[fmt.python]`, gets the new keys beside them.",
         { h3: "What the output says" },
         "Each old config gets a line with the place its settings went to, then:",
         {
@@ -90,7 +90,7 @@ const guide: CommandGuide = {
             ["imported", "Written, or already set to the same value."],
             [
               "left out",
-              "Nothing needs to carry over, such as isort's `black` profile, which ruff follows anyway.",
+              "Nothing changes without it, such as isort's `black` profile, which ruff follows anyway, or a Prettier option that rasp never read, such as `plugins`. These lines do not keep the old file, so read them before you use `--remove-sources`.",
             ],
             [
               "not imported",

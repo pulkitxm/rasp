@@ -66,19 +66,19 @@ run = "rasp deploy --if-new"
 
 ## Keys of `[deploy.<name>]`
 
-| Key               | Default                    | Meaning                                                   |
-| ----------------- | -------------------------- | --------------------------------------------------------- |
-| `recipe` or `run` | none, one is required      | What puts it out                                          |
-| `args`            | none                       | More arguments for the `recipe`                           |
-| `before`          | none                       | Task or pipeline that must pass first, or a list of them  |
-| `env_file`        | none                       | Files with the secrets, which git must ignore             |
-| `needs_env`       | none                       | Names that must be set. rasp prints their values as `***` |
-| `env`             | none                       | Variables that are no secret                              |
-| `branch`          | `"main"`                   | Branch it may go out from, `"*"` for any                  |
-| `clean`           | `true`                     | Refuse changes that are not committed                     |
-| `check`           | none                       | `url`, `status`, `text` and `timeout` in seconds          |
-| `rollback`        | the last good commit again | Command that goes back                                    |
-| `agents`          | `false`                    | Whether coding agents may start it                        |
-| `cwd`, `shell`    | the project, `sh`          | Where and with what the command runs                      |
+| Key               | Default                    | Meaning                                                                          |
+| ----------------- | -------------------------- | -------------------------------------------------------------------------------- |
+| `recipe` or `run` | none, one is required      | What puts it out                                                                 |
+| `args`            | none                       | More arguments for the `recipe`                                                  |
+| `before`          | none                       | Task or pipeline that must pass first, or a list of them                         |
+| `env_file`        | none                       | Files with the secrets, which git must ignore                                    |
+| `needs_env`       | none                       | Names that must be set. rasp prints their values as `***`                        |
+| `env`             | none                       | Variables that are no secret                                                     |
+| `branch`          | `"main"`                   | Branch it may go out from, `"*"` for any                                         |
+| `clean`           | `true`                     | Refuse changes that are not committed                                            |
+| `check`           | none                       | `url`, `status`, `text` and `timeout` in seconds                                 |
+| `rollback`        | the last good commit again | Command that goes back. The recipe `cloudflare-workers` uses `wrangler rollback` |
+| `agents`          | `false`                    | Whether coding agents may start it                                               |
+| `cwd`, `shell`    | the project, `sh`          | Where and with what the command runs                                             |
 
 What is out is stored in this clone. rasp does not know of a deployment from another machine.

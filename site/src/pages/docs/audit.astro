@@ -1371,7 +1371,9 @@ rasp audit web https://shop.example --sitemap`}</code></pre>
       <code>baseline</code>
     </dt>
     <dd>
-      The baseline file. Default: <code>.rasp/audit/baseline.json</code>.
+      The baseline file. Default: <code>.rasp/audit/baseline.json</code>. A file
+      that you name here has to exist, or the run exits with <code>2</code>.
+      Create it with <code>--update-baseline</code>.
     </dd>
     <dt>
       <code>output</code>

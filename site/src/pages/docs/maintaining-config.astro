@@ -345,11 +345,12 @@ max-lines = { level = "warn", max = 600 }`}</code></pre>
 
   <h3 id="strict">When to switch to strict</h3>
   <p>
-    <code>strict</code> turns every rule of <code>rasp check</code> on, most of
-    them as errors; the rules of <code>rasp lint</code> stay as they are. Choose
-    it for a new project, or once the recommended config has grown to turn most
-    rules on anyway. Then the config lists the few rules you turn off instead of
-    the many you turn on:
+    <code>strict</code> turns the general rules of <code>rasp check</code> on,
+    most of them as errors. Most rules for CSS, HTML and JSON stay off, and the
+    rules of <code>rasp lint</code> stay as they are. Choose it for a new
+    project, or once the recommended config has grown to turn most rules on
+    anyway. Then the config lists the few rules you turn off instead of the many
+    you turn on:
   </p>
   <pre data-title="rasp.toml"><code>{`preset = "strict"
 
@@ -572,7 +573,9 @@ todo-comments = "warn"`}</code></pre>
       Resolved for each file: <code>preset</code>, <code>[rules]</code>,{" "}
       <code>[[overrides]]</code>, <code>[[custom]]</code>,{" "}
       <code>[files] exclude</code>, <code>[fix]</code>, <code>[fmt]</code>,{" "}
-      <code>[lint]</code>, <code>[ruby]</code> and <code>[sql]</code>.
+      <code>[lint]</code>, <code>[ruby]</code>, <code>[spell]</code> and{" "}
+      <code>[sql]</code>. A nearer <code>[lint.javascript]</code> replaces the
+      one above it, unless it names that file under <code>extends</code>.
     </li>
     <li>
       Taken from the nearest config for the run: <code>[hooks]</code>,{" "}
@@ -580,6 +583,7 @@ todo-comments = "warn"`}</code></pre>
       <code>[env]</code>, <code>[schema]</code>, <code>[i18n]</code>,{" "}
       <code>[audit]</code>, <code>[loc]</code>, <code>[doctor]</code>,{" "}
       <code>[limits]</code>, <code>[daemon]</code>, <code>[ci]</code>,{" "}
+      <code>[deploy]</code>, <code>[deadcode]</code>,{" "}
       <code>[files] vendored</code> and <code>strict</code> of every command.
     </li>
   </ul>
