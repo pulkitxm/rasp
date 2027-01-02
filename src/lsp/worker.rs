@@ -450,14 +450,18 @@ impl Place {
         let vendored = project.vendored();
         let by_git = crate::engine::is_in_pruned_dir(base, file, vendored);
         if kind != Kind::Lint {
+            let spell = &project.at_root.config.spell;
+            let follows = |own: Option<bool>| {
+                kind != Kind::Spell || !own.or(spell.no_ignore).unwrap_or(false)
+            };
             return by_git
                 || project.excludes(file)
                 || kind == Kind::Spell && project.home(file).is_left_out_of_spelling(file)
                 || crate::engine::is_left_out(base, file, |builder| {
                     _ = builder
                         .standard_filters(false)
-                        .ignore(true)
-                        .parents(true)
+                        .ignore(follows(spell.no_ignore_dot))
+                        .parents(follows(spell.no_ignore_parent))
                         .add_custom_ignore_filename(RASPIGNORE);
                 });
         }
