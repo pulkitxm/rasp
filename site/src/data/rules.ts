@@ -278,7 +278,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
   "json-syntax": {
     flags: [
       "`.json`, `.geojson` and `.webmanifest` files that do not parse as strict JSON. Files that are JSON with comments by convention are not checked, such as `tsconfig.json`, `tsconfig.*.json`, `jsconfig.json`, `settings.json`, `.eslintrc.json`, `devcontainer.json`, `biome.json`, `turbo.json`, `deno.json`, `renovate.json`, `.oxlintrc.json`, `.jsonc` and `.json5`. JSON Lines files (`.jsonl`) are skipped.",
-      "Comments and trailing commas are allowed in files whose tool reads them: `appsettings*.json`, `api-extractor*.json`, `tsconfig-*.json`, `cspell.json`, `.cspell.json`, `cspell.config.json`, `typedoc.json`, `.mocharc.json`, `.oxfmtrc.json`, `asv.conf.json` and `bundleconfig.json`. Any other mistake in them is reported.",
+      "Comments and trailing commas are allowed in files whose tool reads them: `appsettings*.json`, `api-extractor*.json`, `tsconfig-*.json`, `cspell.json`, `.cspell.json`, `cspell.config.json`, `typedoc.json`, `.mocharc.json`, `.oxfmtrc.json`, `asv.conf.json`, `bundleconfig.json`, `nx.json`, `launchSettings.json` and the files of a `.zed` folder. Any other mistake in them is reported. A file that starts with front matter is a page that a site builds, so it is not checked.",
       "A file with a byte that is not UTF-8, such as one in Latin-1, is reported, because JSON has to be UTF-8. A file in UTF-16 with a byte order mark is read as text.",
     ],
     example: {

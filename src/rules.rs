@@ -2027,19 +2027,26 @@ pub(crate) fn todo_comments(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
 
 fn is_read_with_comments(path: &str) -> bool {
     let name = crate::lang::name_of(path).to_ascii_lowercase();
-    matches!(
-        name.as_str(),
-        ".cspell.json"
-            | ".mocharc.json"
-            | ".oxfmtrc.json"
-            | "asv.conf.json"
-            | "bundleconfig.json"
-            | "cspell.config.json"
-            | "cspell.json"
-            | "typedoc.json"
-    ) || ["api-extractor", "appsettings", "tsconfig-"]
-        .iter()
-        .any(|start| name.starts_with(start))
+    let is_of_an_editor = path
+        .strip_suffix(crate::lang::name_of(path))
+        .is_some_and(|folder| folder == ".zed/" || folder.ends_with("/.zed/"));
+    is_of_an_editor
+        || matches!(
+            name.as_str(),
+            ".cspell.json"
+                | ".mocharc.json"
+                | ".oxfmtrc.json"
+                | "asv.conf.json"
+                | "bundleconfig.json"
+                | "cspell.config.json"
+                | "cspell.json"
+                | "launchsettings.json"
+                | "nx.json"
+                | "typedoc.json"
+        )
+        || ["api-extractor", "appsettings", "tsconfig-"]
+            .iter()
+            .any(|start| name.starts_with(start))
 }
 
 pub(crate) fn syntax_rule(path: &str) -> Option<(&'static str, &'static str)> {
@@ -2056,11 +2063,19 @@ fn holds_json_lines(path: &str) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("jsonl"))
 }
 
+fn is_a_page_of_a_site(text: &str) -> bool {
+    let mut lines = text.lines().map(str::trim_end);
+    lines.next() == Some("---") && lines.any(|line| line == "---")
+}
+
 pub(crate) fn json_syntax(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     if holds_json_lines(ctx.path) {
         return;
     }
     let text = ctx.text.strip_prefix('\u{feff}').unwrap_or(ctx.text);
+    if is_a_page_of_a_site(text) {
+        return;
+    }
     if is_read_with_comments(ctx.path) {
         let options = ParseOptions {
             allow_loose_object_property_names: false,

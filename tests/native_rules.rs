@@ -491,12 +491,26 @@ fn a_debug_call_in_a_comment_is_no_leftover() {
 }
 
 #[test]
+fn json_with_front_matter_is_a_page_that_a_site_builds() {
+    let page =
+        "---\nlayout: none\n---\n[{% for page in site.pages %}\"{{ page.url }}\"{% endfor %}]\n";
+    let run = compact(
+        project(&[("search.json", page), ("broken.json", "---\n[1]\n")]).path(),
+        &["--rule", "json-syntax"],
+    );
+    assert_eq!(run.code, Some(1), "{}", run.both());
+    assert!(!run.both().contains("search.json"), "{}", run.both());
+    assert!(run.both().contains("broken.json:1:"), "{}", run.both());
+}
+
+#[test]
 fn json_that_its_tool_reads_with_comments_is_checked_as_such() {
     let commented = "{\n  // a note\n  \"a\": [1, 2,], /* more */\n}\n";
     let names = [
         ".cspell.json",
         ".mocharc.json",
         ".oxfmtrc.json",
+        ".zed/debug.json",
         "api-extractor.json",
         "appsettings.Development.json",
         "asv.conf.json",
