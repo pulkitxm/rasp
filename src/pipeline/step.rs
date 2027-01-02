@@ -8,12 +8,13 @@ use globset::{Glob, GlobSetBuilder};
 use twox_hash::XxHash3_128;
 
 use super::around;
+use super::brought::Brought;
 use super::cache;
 use super::config::Step;
 use super::graph::Node;
 use super::machine::JAVA_HOME;
 use super::notes::{Notes, Part};
-use super::programs::{self, Names};
+use super::programs::{self, Names, Tools};
 use super::{Loaded, commit_of, commits_of_range, shown, up_to_repository};
 use crate::script::ScriptKind;
 
@@ -124,30 +125,44 @@ fn programs_of(step: Step, dir: &Path, files: &[String]) -> Names {
     programs.into_iter().map(ToOwned::to_owned).collect()
 }
 
-fn tools(step: Step, loaded: &Loaded, dir: &Path, files: &[String], notes: &mut Notes) -> String {
-    let around = &loaded.around;
+fn named_by_variables(step: Step) -> impl Iterator<Item = PathBuf> {
+    let names = VARIABLES.iter().filter(move |_| has_signs(step));
+    names
+        .filter(|name| name.starts_with("RASP_"))
+        .filter_map(|name| Some(PathBuf::from(std::env::var_os(name)?)))
+}
+
+pub(super) fn tools(
+    step: Step,
+    loaded: &Loaded,
+    dir: &Path,
+    files: &[String],
+    brought: &[&Brought],
+) -> Option<Tools> {
     let mut programs = programs_of(step, dir, files);
+    let named = named_by_variables(step).filter(|file| file.parent() == Some(Path::new("")));
+    programs.extend(named.map(|file| file.to_string_lossy().into_owned()));
+    programs::tools(&loaded.around, programs, brought)
+}
+
+fn seen_of_the_tools(
+    step: Step,
+    loaded: &Loaded,
+    dir: &Path,
+    files: &[String],
+    brought: &[&Brought],
+    notes: &mut Notes,
+) -> Option<String> {
     let mut seen = Vec::new();
-    if has_signs(step) {
-        let named = VARIABLES
-            .iter()
-            .filter(|name| name.starts_with("RASP_"))
-            .filter_map(|name| Some(PathBuf::from(std::env::var_os(name)?)));
-        for file in named {
-            if file.parent() == Some(Path::new("")) {
-                _ = programs.insert(file.to_string_lossy().into_owned());
-            }
-            if file.is_file() {
-                let start = seen.len();
-                programs::add_file(around, &mut seen, &file);
-                notes.program(
-                    &shown(&loaded.root, &file),
-                    seen.get(start..).unwrap_or_default(),
-                );
-            }
-        }
+    for file in named_by_variables(step).filter(|file| file.is_file()) {
+        let start = seen.len();
+        programs::add_file(&loaded.around, &mut seen, &file);
+        notes.program(
+            &shown(&loaded.root, &file),
+            seen.get(start..).unwrap_or_default(),
+        );
     }
-    let tools = programs::tools(around, programs);
+    let tools = tools(step, loaded, dir, files, brought)?;
     if tools.contains_key("java")
         && let Some(home) = std::env::var_os(JAVA_HOME)
     {
@@ -155,11 +170,11 @@ fn tools(step: Step, loaded: &Loaded, dir: &Path, files: &[String], notes: &mut 
         seen.extend(home.as_encoded_bytes());
         seen.push(0);
     }
-    for (name, tool) in &tools {
-        notes.program(name, &tool.seen);
-        seen.extend(&tool.seen);
+    programs::note(&tools, notes);
+    for tool in tools.values() {
+        tool.add_to(&mut seen);
     }
-    format!("{:032x}", XxHash3_128::oneshot(&seen))
+    Some(format!("{:032x}", XxHash3_128::oneshot(&seen)))
 }
 
 fn at_home() -> Vec<(String, PathBuf)> {
@@ -365,12 +380,14 @@ pub(super) fn surroundings(
     step: Step,
     loaded: &Loaded,
     files: &[String],
+    brought: &[&Brought],
     notes: &mut Notes,
-) -> Result<Vec<String>> {
-    let mut parts = vec![
-        variables().to_owned(),
-        tools(step, loaded, &node.dir, files, notes),
-    ];
+) -> Result<Option<Vec<String>>> {
+    let tools = seen_of_the_tools(step, loaded, &node.dir, files, brought, notes);
+    let Some(tools) = tools else {
+        return Ok(None);
+    };
+    let mut parts = vec![variables().to_owned(), tools];
     if notes.are_wanted() {
         for (name, value) in read_variables() {
             let name = name.to_string_lossy();
@@ -400,5 +417,5 @@ pub(super) fn surroundings(
             parts.push(commit);
         }
     }
-    Ok(parts)
+    Ok(Some(parts))
 }

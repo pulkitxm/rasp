@@ -5,14 +5,16 @@ use std::path::{MAIN_SEPARATOR_STR, Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
+use sysinfo::System;
 use twox_hash::XxHash3_128;
 
 use super::Loaded;
 use super::around::Around;
+use super::brought::{Brought, Seen, files_before};
 use super::cache::{Cache, Content, Kept, Reads};
 use super::graph::Node;
 use super::notes::{Notes, Part};
-use super::programs::{self, Names};
+use super::programs::{self, Names, Tools};
 use super::started::Started;
 use crate::browsers;
 
@@ -573,52 +575,100 @@ fn add_scripts_of_packages(programs: &mut Names, node: &Node, root: &Path) {
     }
 }
 
-pub(super) fn fingerprint(
-    cache: &Cache,
-    loaded: &Loaded,
-    node: &Node,
-    read: &[(&Path, &Content)],
-    notes: &mut Notes,
-) -> String {
-    let named: Vec<Arc<Named>> = read
-        .iter()
-        .map(|(dir, content)| known_names(cache, &loaded.around, dir, content))
-        .filter(|named| !named.variables.is_empty() || !named.programs.is_empty())
-        .collect();
-    let mut programs = programs_of(node, &named);
-    let mut tools = programs::tools(&loaded.around, programs.clone());
-    if tools.contains_key("node") {
-        add_scripts_of_packages(&mut programs, node, &loaded.root);
-        tools = programs::tools(&loaded.around, programs);
-    }
-    let mut all = Vec::new();
-    let has_java = tools.contains_key("java");
-    add_variables(&mut all, node, &named, has_java, notes);
-    for (name, tool) in &tools {
-        notes.program(name, &tool.seen);
-        all.extend(&tool.seen);
-    }
-    if tools.contains_key(programs::BROWSERS) {
-        for file in browsers::packages_above(&node.dir, &loaded.root) {
-            notes.file_at(Part::Around, &file, || super::place_of(&loaded.root, &file));
-            programs::add_file(&loaded.around, &mut all, &file);
-        }
-        let set = node.spec.env.iter();
-        for browser in set.filter_map(|(name, value)| browsers::chosen_by(name, value)) {
-            let mut started = Started::default();
-            started.add(&loaded.around, &browser);
-            notes.program(&super::shown(&loaded.root, &browser), &started.seen);
-            all.extend(started.seen);
+#[derive(Debug, Default)]
+pub(super) struct Machine {
+    variables: Vec<u8>,
+    pub(super) tools: Tools,
+    pub(super) files: Seen,
+    pub(super) at_home: Seen,
+}
+
+impl Machine {
+    pub(super) fn holding(tools: Tools) -> Self {
+        Self {
+            tools,
+            ..Self::default()
         }
     }
-    if let Some(home) = std::env::home_dir() {
-        let chosen = CHOSEN_AT_HOME.iter().map(|name| (name, home.join(name)));
-        for (name, file) in chosen.filter(|(_, file)| file.is_file()) {
-            notes.file_at(Part::Around, &file, || format!("~/{name}"));
-            programs::add_file(&loaded.around, &mut all, &file);
+
+    pub(super) fn look(
+        cache: &Cache,
+        loaded: &Loaded,
+        node: &Node,
+        read: &[(&Path, &Content)],
+        brought: &[&Brought],
+        notes: &mut Notes,
+    ) -> Option<Self> {
+        let around = &loaded.around;
+        let named: Vec<Arc<Named>> = read
+            .iter()
+            .map(|(dir, content)| known_names(cache, around, dir, content))
+            .filter(|named| !named.variables.is_empty() || !named.programs.is_empty())
+            .collect();
+        let mut programs = programs_of(node, &named);
+        let mut tools = programs::tools(around, programs.clone(), brought)?;
+        if tools.contains_key("node") {
+            add_scripts_of_packages(&mut programs, node, &loaded.root);
+            tools = programs::tools(around, programs, brought)?;
         }
+        let mut variables = Vec::new();
+        let has_java = tools.contains_key("java");
+        add_variables(&mut variables, node, &named, has_java, notes);
+        programs::note(&tools, notes);
+        let whole = |file: PathBuf| {
+            let mut seen = Vec::new();
+            programs::add_file(around, &mut seen, &file);
+            (file, seen)
+        };
+        let mut files = Vec::new();
+        if tools.contains_key(programs::BROWSERS) {
+            for file in browsers::packages_above(&node.dir, &loaded.root) {
+                notes.file_at(Part::Around, &file, || super::place_of(&loaded.root, &file));
+                files.push(whole(file));
+            }
+            let set = node.spec.env.iter();
+            for browser in set.filter_map(|(name, value)| browsers::chosen_by(name, value)) {
+                let mut started = Started::default();
+                started.add(around, &browser);
+                notes.program(&super::shown(&loaded.root, &browser), &started.seen);
+                files.push((browser, started.seen));
+            }
+        }
+        let mut at_home = Vec::new();
+        if let Some(home) = std::env::home_dir() {
+            let chosen = CHOSEN_AT_HOME.iter().map(|name| (name, home.join(name)));
+            for (name, file) in chosen.filter(|(_, file)| file.is_file()) {
+                notes.file_at(Part::Around, &file, || format!("~/{name}"));
+                at_home.push(whole(file));
+            }
+        }
+        Some(Self {
+            variables,
+            tools,
+            files: files_before(brought, files)?,
+            at_home: files_before(brought, at_home)?,
+        })
     }
-    format!("{:032x}", XxHash3_128::oneshot(&all))
+
+    pub(super) fn fingerprint(&self) -> String {
+        let mut all = self.variables.clone();
+        for tool in self.tools.values() {
+            tool.add_to(&mut all);
+        }
+        for (_, seen) in self.files.iter().chain(&self.at_home) {
+            all.extend(seen);
+        }
+        format!("{:032x}", XxHash3_128::oneshot(&all))
+    }
+}
+
+pub(super) fn system() -> &'static str {
+    static SYSTEM: LazyLock<String> = LazyLock::new(|| {
+        let version = System::os_version().or_else(System::kernel_version);
+        let [name, version] = [System::name(), version].map(Option::unwrap_or_default);
+        format!("{name} {version} {}", System::cpu_arch())
+    });
+    &SYSTEM
 }
 
 #[cfg(test)]

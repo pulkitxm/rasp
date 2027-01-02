@@ -1,4 +1,4 @@
-use super::{BROWSERS, NAMED_IN_CODE, PROGRAMS, STARTS, may_start_programs, programs_in};
+use super::{BROWSERS, NAMED_IN_CODE, PROGRAMS, STARTS, Tool, may_start_programs, programs_in};
 
 fn found(name: &str, text: &str) -> Vec<&'static str> {
     programs_in(name, text.as_bytes()).into_iter().collect()
@@ -215,5 +215,28 @@ fn a_sentence_and_a_list_of_browsers_start_nothing() {
     }
     for text in ["firefox --headless", "firefox a.html", "firefox"] {
         assert_eq!(found("a.sh", text), ["firefox"], "{text}");
+    }
+}
+
+#[test]
+fn only_what_was_missing_before_is_brought() {
+    let tool = |seen: &str, parts: &[&str]| Tool {
+        parts: parts.iter().map(|part| part.as_bytes().to_vec()).collect(),
+        ..Tool::holding(seen)
+    };
+    for (before, after, is_brought) in [
+        (tool("", &[]), tool("1", &[]), true),
+        (tool("", &[]), tool("1", &["tea"]), true),
+        (tool("", &["tea"]), tool("", &["leaves", "tea"]), true),
+        (tool("1", &["tea"]), tool("1", &["leaves", "tea"]), true),
+        (tool("1", &[]), tool("1", &[]), false),
+        (tool("", &[]), tool("", &[]), false),
+        (tool("1", &[]), tool("2", &[]), false),
+        (tool("1", &[]), tool("2", &["tea"]), false),
+        (tool("1", &[]), tool("", &[]), false),
+        (tool("1", &["tea 1"]), tool("1", &["tea 2"]), false),
+        (tool("", &["tea 1"]), tool("", &["tea 2"]), false),
+    ] {
+        assert_eq!(before.grew_into(&after), is_brought, "{before:?} {after:?}");
     }
 }
