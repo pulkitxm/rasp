@@ -199,16 +199,18 @@ pub(super) fn format_of(path: &str) -> Option<Format> {
 }
 
 pub(super) fn leads_out(format: Format, text: &str, depth: usize) -> bool {
-    matches!(format, Format::TypeScript) && extends_a_package(text) || names_a_place(text, depth)
+    format.has_bases() && extends_another_name(text) || names_a_place(text, depth)
 }
 
-fn extends_a_package(text: &str) -> bool {
+fn extends_another_name(text: &str) -> bool {
     let after = |at: usize| text.get(at..).unwrap_or_default();
     memchr::memmem::find_iter(text.as_bytes(), "\"extends\"").any(|at| {
         let value =
             after(at + "\"extends\"".len()).trim_start_matches([':', ' ', '\t', '\r', '\n']);
-        let is_a_path = ["\".", "\"/"].iter().any(|start| value.starts_with(start));
-        !is_a_path
+        let name = value
+            .strip_prefix('"')
+            .and_then(|name| name.split('"').next());
+        !name.is_some_and(|name| name.starts_with(['.', '/']) && format_of(name).is_some())
     })
 }
 
@@ -227,6 +229,10 @@ fn names_a_place(text: &str, depth: usize) -> bool {
 }
 
 impl Format {
+    pub(super) const fn has_bases(self) -> bool {
+        matches!(self, Self::TypeScript | Self::Pyright)
+    }
+
     pub(super) const fn needs_a_sign(self) -> bool {
         !matches!(
             self,

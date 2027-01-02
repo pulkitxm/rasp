@@ -785,6 +785,18 @@ const TYPESCRIPT: &[Case] = &[
         ],
         far: "left/base.json",
     },
+    Case {
+        name: "tsconfig extends below and then above",
+        config: IN_APP,
+        files: &[
+            ("app/tsconfig.json", r#"{"extends":"./config/base"}"#),
+            (
+                "app/config/base.json",
+                r#"{"extends":"../../settings.json"}"#,
+            ),
+        ],
+        far: "settings.json",
+    },
 ];
 
 #[test]
@@ -946,6 +958,21 @@ fn a_config_in_an_installed_package_counts_whatever_the_inputs_say() {
 }
 
 const OTHERS: &[Case] = &[
+    Case {
+        name: "pyright extends below and then above",
+        config: IN_APP,
+        files: &[
+            (
+                "app/pyrightconfig.json",
+                r#"{"extends":"config/base.json"}"#,
+            ),
+            (
+                "app/config/base.json",
+                r#"{"extends":"../../settings.json"}"#,
+            ),
+        ],
+        far: "settings.json",
+    },
     Case {
         name: "own pyrightconfig outside of the inputs",
         config: PYRIGHT_OF_APP,

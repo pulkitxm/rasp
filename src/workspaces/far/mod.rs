@@ -4,7 +4,7 @@ mod manifests;
 mod names;
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
@@ -576,7 +576,7 @@ impl Known {
             dir,
             workspace: workspace.and_then(real),
             found: Direct::default(),
-            read: HashSet::new(),
+            read: BTreeMap::new(),
             texts: Vec::new(),
             aliases: Vec::new(),
             properties: BTreeMap::new(),
@@ -695,7 +695,7 @@ struct Reader<'a> {
     top: Option<PathBuf>,
     workspace: Option<PathBuf>,
     found: Direct,
-    read: HashSet<PathBuf>,
+    read: BTreeMap<PathBuf, Format>,
     texts: Vec<(PathBuf, String)>,
     aliases: Vec<Arc<Aliases>>,
     properties: BTreeMap<String, String>,
@@ -793,9 +793,10 @@ impl Reader<'_> {
     }
 
     fn read_as(&mut self, format: Format, path: &Path, text: &str) {
-        if !self.read.insert(path.to_path_buf()) {
+        if self.read.contains_key(path) {
             return;
         }
+        _ = self.read.insert(path.to_path_buf(), format);
         if matches!(format, Format::TypeScript) && !path.starts_with(&self.dir) {
             let found = self.known.settings_of_scripts(path);
             self.take(path, &found);
@@ -935,14 +936,21 @@ impl Reader<'_> {
             self.folder(folder, way, manifest);
             return;
         }
+        let of_the_manifest = || {
+            let format = self.read.get(manifest).copied();
+            format.filter(|format| format.names_its_own_kind())
+        };
         if path.starts_with(&self.dir) {
+            let is_known = manifests::format_of(&path.to_string_lossy()).is_some();
+            let format = of_the_manifest().filter(|format| format.has_bases() && !is_known);
+            if way == Way::Sure
+                && let Some((format, text)) = format.zip(read(path))
+            {
+                self.read_as(format, path, &text);
+            }
             return;
         }
         _ = self.found.files.insert(path.to_path_buf());
-        let of_the_manifest = || {
-            manifests::format_of(&manifest.to_string_lossy())
-                .filter(|format| format.names_its_own_kind())
-        };
         let format = manifests::format_of(&path.to_string_lossy()).or_else(of_the_manifest);
         let text = match format {
             Some(Format::TypeScript) => Some(String::new()),

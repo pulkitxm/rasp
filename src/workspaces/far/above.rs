@@ -875,7 +875,7 @@ impl Reader<'_> {
         }
         let mut left: Vec<PathBuf> = self
             .read
-            .iter()
+            .keys()
             .filter(|path| path.file_name() == Some(OsStr::new("pom.xml")))
             .filter(|path| !path.starts_with(&self.dir))
             .cloned()
