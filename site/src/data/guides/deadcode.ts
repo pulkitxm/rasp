@@ -378,7 +378,7 @@ const guide: CommandGuide = {
         "`rasp config migrate --remove-sources` writes the `[deadcode]` table from your knip or depcheck config, checks that `rasp deadcode` finds the same as before, and deletes the old config. See [rasp config](/docs/commands/config/).",
         "Until then rasp reads the first of `knip.json`, `knip.jsonc`, `.knip.json`, `.knip.jsonc`, `knip.ts`, `knip.js`, `knip.config.ts` and `knip.config.js` in the project root, or the `knip` key in `package.json`. TypeScript and JavaScript configs are read statically from the exported object, so they must be a plain object literal; rasp says so when one is not. A key that rasp does not read, such as `tags`, `compilers` or `cycles`, is named in a warning.",
         "Without a knip config, rasp follows `ignores` and `skip-missing` from a depcheck config: the `depcheck` key in `package.json`, or `.depcheckrc` with the ending `.json`, `.yaml`, `.yml` or none. Every other depcheck key that changes the result, such as `ignore-patterns` or `specials`, is named in a warning.",
-        "Once `rasp.toml` has a `[deadcode]` table, it is the only one that counts, and a warning names each old config that is no longer read.",
+        "Once `rasp.toml` has a `[deadcode]` table, it is the only one that counts, and a warning names each old config that is no longer read. While a knip config in code stands beside the table and holds something that rasp cannot work out, `--fix` removes nothing and exits with `2`.",
         { h3: "pyproject.toml for Python" },
         {
           title: "pyproject.toml",

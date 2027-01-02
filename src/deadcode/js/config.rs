@@ -327,6 +327,13 @@ fn said_to_be_lost(name: &str, value: Option<&Json>, mut lost: Vec<String>) -> O
     (!lost.is_empty()).then(|| format!("all of {} in {name}", lost.join(", ")))
 }
 
+pub(super) fn lost_in(path: &Path, name: &str) -> Option<String> {
+    read_value(path).map_or_else(
+        |_| Some(name.to_owned()),
+        |(value, lost)| said_to_be_lost(name, value.as_ref(), lost),
+    )
+}
+
 pub(crate) fn read_value(path: &Path) -> Result<(Option<Json>, Vec<String>)> {
     let source = crate::deadcode::read_text(path)
         .with_context(|| format!("cannot read {}", path.display()))?;

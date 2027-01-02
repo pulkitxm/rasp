@@ -135,6 +135,10 @@ fn a_setting_that_rasp_does_not_read_is_named() {
 }
 
 fn fixed(config: &str) -> (Option<i32>, String, Vec<&'static str>) {
+    fixed_beside(config, None)
+}
+
+fn fixed_beside(config: &str, own: Option<&str>) -> (Option<i32>, String, Vec<&'static str>) {
     const JOBS: [&str; 2] = ["jobs/a.js", "src/unused.js"];
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join("jobs")).unwrap();
@@ -148,6 +152,9 @@ fn fixed(config: &str) -> (Option<i32>, String, Vec<&'static str>) {
         ("knip.ts", config),
     ] {
         std::fs::write(dir.path().join(name), text).unwrap();
+    }
+    if let Some(own) = own {
+        std::fs::write(dir.path().join("rasp.toml"), own).unwrap();
     }
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["deadcode", "--fix", "--allow-remove-files"])
@@ -205,4 +212,26 @@ fn settings_that_are_read_in_full_remove_unused_files() {
         assert_ne!(code, Some(2), "{config}{said}");
         assert_eq!(left, ["jobs/a.js"], "{config}{said}");
     }
+}
+
+#[test]
+fn a_table_beside_settings_that_are_read_in_part_removes_nothing() {
+    let own = "[deadcode]\nentry = [\"src/index.js\"]\nproject = [\"src/**\", \"jobs/**\"]\n";
+    let config = "import { jobs } from './list.js';\nexport default { entry: ['src/index.js', ...jobs], project: ['src/**', 'jobs/**'] };\n";
+    let (code, said, left) = fixed_beside(config, Some(own));
+    assert_eq!(code, Some(2), "{said}");
+    assert!(
+        said.contains("because rasp cannot work out all of `entry` in knip.ts; delete that file"),
+        "{said}"
+    );
+    assert_eq!(left, ["jobs/a.js", "src/unused.js"], "{said}");
+}
+
+#[test]
+fn a_table_beside_settings_that_are_read_in_full_removes_unused_files() {
+    let own = "[deadcode]\nentry = [\"src/index.js\", \"jobs/*.js\"]\n";
+    let config = "export default { entry: ['src/index.js', 'jobs/*.js'] };\n";
+    let (code, said, left) = fixed_beside(config, Some(own));
+    assert_ne!(code, Some(2), "{said}");
+    assert_eq!(left, ["jobs/a.js"], "{said}");
 }

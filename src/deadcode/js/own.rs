@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 
-use super::config::{CONFIG_FILES, KnipConfig, PluginSetting, Scope, UsedInFile};
+use super::config::{CONFIG_FILES, KnipConfig, PluginSetting, Scope, UsedInFile, lost_in};
 use crate::config::{Own, own_table};
 use crate::deadcode::report::Kind;
 use crate::deadcode::settings::{self, Plugin, Settings, Workspace};
@@ -33,7 +33,9 @@ pub(super) fn load(root: &Path, explicit: Option<&Path>) -> Result<Option<KnipCo
     {
         return Ok(None);
     }
-    Ok(Some(converted(&own, &below, &others)))
+    let mut config = converted(&own, &below, &others);
+    config.lost = lost_beside(root, &others);
+    Ok(Some(config))
 }
 
 fn converted(own: &Own<Settings>, below: &str, others: &[String]) -> KnipConfig {
@@ -50,6 +52,16 @@ fn converted(own: &Own<Settings>, below: &str, others: &[String]) -> KnipConfig 
         .collect();
     config.file = Some(own.file.clone());
     config
+}
+
+fn lost_beside(root: &Path, others: &[String]) -> Option<String> {
+    let lost = CONFIG_FILES
+        .iter()
+        .filter(|name| others.iter().any(|other| other == *name))
+        .find_map(|name| lost_in(&root.join(name), name))?;
+    Some(format!(
+        "{lost}; delete that file once the [{TABLE}] table says all that it says"
+    ))
 }
 
 fn other_files(root: &Path) -> Vec<String> {
