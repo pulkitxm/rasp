@@ -450,8 +450,8 @@ fn merge_imports_fix<'a>(
         })
         .collect();
 
-    let should_add_default =
-        default_import_name(first).is_none() && default_import_names.len() == 1;
+    let should_add_default = default_import_name(first).is_none()
+        && mergeable.iter().any(|decl| default_import_name(decl).is_some());
     let should_add_specifiers = !specifiers.is_empty();
     let should_remove_unnecessary = !unnecessary.is_empty();
 
