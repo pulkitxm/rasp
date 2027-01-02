@@ -1,14 +1,17 @@
-# Far folders: state of 12:06 UTC, not finished
+Speed of 0.1.11: run warm +1.8 %, plan +1.5 % (first number, not yet the exact pair, see below)
 
-For 0.1.11: `patches/` in this branch holds two commits on top of release-0.1.11 at 46b0a772, to be taken with `git am patches/*.patch`.
-They are here and not on a branch far-folders-small, because my brief allows a push to my own branch and its wip branch only.
+# State of 12:24 UTC, not finished
 
-- 0001: folders of the system, the folder for temporary files and the home folder do not count.
-- 0002: a workspace or Gradle settings above the task that cannot be understood raise no doubt.
+Measured: 46b0a772 with the two patches of `patches/` (884b18a1 here) against 26a947d66, built with the settings of the job "No command gets slower":
+`python3 scripts/bench.py count --base <26a947d66> --head <884b18a1> --limit 3 --jobs 2 --only "run warm" --only plan`
 
-Tested on 604da5e5c with the two patches for the time: pipeline_far 12, pipeline_far_edges 7, pipeline_far_folders 10, all pass.
-On 46b0a772 they apply; the build and the count of `run warm` and `plan` still run.
+| command | base | head | change |
+|---|---:|---:|---:|
+| run warm | 34,721,347 | 35,332,474 | +1.8 % |
+| plan | 37,311,609 | 37,888,286 | +1.5 % |
+| binary bytes | 184,214,400 | 184,840,848 | +0.3 % |
 
-For 0.2.0: this branch itself, with `once.rs`. `python3 scripts/bench.py count --base <26a947d66> --head <981ee841> --limit 3 --jobs 2 --only "run warm" --only plan`:
-run warm 34,719,975 to 35,308,227 (+1.7 %), plan 37,303,858 to 37,891,777 (+1.6 %).
-The wide alias and the star inside of a path are repaired here, with tests; the last build still runs.
+Not exact in two points: the head holds my two patches and lacks the two lines for clippy of df2431b0a, and the base is the commit that this branch starts from, not 1d51d125d. Both exact builds run now; their number replaces this one.
+Both are below 2.5 %, so no repair of the speed is needed by this number.
+
+Found beside it: with 100 packages that share aliases and that all reach each other, the first run is slow: 7.8 s here, 0.4 s with 0.1.10. The code of 0.1.11 has the same cause: after every finished task the far folders are read again.
