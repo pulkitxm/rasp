@@ -149,6 +149,14 @@ ${widgets}${widgetScript(false)}`,
     kinds: ["code split"],
     body: '<p style="width:80px"><code style="word-break:break-all">abcdefghijklmnopqrstu</code></p>',
   },
+  option: {
+    kinds: ["option split"],
+    body: '<p style="width:9ch;font:16px/24px monospace"><code>rasp run --no-cache</code></p>',
+  },
+  options: {
+    kinds: [],
+    body: '<p style="width:12ch;font:16px/24px monospace"><code>rasp run <span style="white-space:nowrap">--no-cache</span> a-b</code></p>',
+  },
 };
 
 const tested = engines.filter(
