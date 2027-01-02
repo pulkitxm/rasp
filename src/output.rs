@@ -947,6 +947,19 @@ pub(crate) struct Others {
     pub(crate) duration: std::time::Duration,
 }
 
+fn why_skipped(skipped: &[Skipped]) -> String {
+    if !skipped.iter().any(|file| file.said) {
+        return String::new();
+    }
+    let in_the_line = |file: &Skipped| Skipped {
+        said: !file.said,
+        by_design: file.said,
+        ..file.clone()
+    };
+    let named: Vec<Skipped> = skipped.iter().map(in_the_line).collect();
+    format!(" ({})", crate::skipped::by_reason(&named))
+}
+
 pub(crate) fn fmt_report(
     out: &mut dyn Write,
     report: &crate::fmt::Report,
@@ -1009,7 +1022,12 @@ pub(crate) fn fmt_report(
         _ = write!(line, "{before}{missing}");
     }
     if !report.skipped.is_empty() {
-        _ = write!(line, ", {} skipped", crate::skipped::count(&report.skipped));
+        _ = write!(
+            line,
+            ", {} skipped{}",
+            crate::skipped::count(&report.skipped),
+            why_skipped(&report.skipped)
+        );
     }
     writeln!(out, "{line}")?;
     nothing(out, style)?;
