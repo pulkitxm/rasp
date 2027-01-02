@@ -178,6 +178,10 @@ fn target(root: &Path, url: &str) -> String {
 static NAMED_IN_COMMENT: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"\{\s*/\*\s*#?([^\s*]+)\s*\*/\s*\}").ok());
 
+static ANCHOR: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(r#"(?i)<[a-z][a-z0-9]*\b(?:[^<>"']|"[^"]*"|'[^']*')*?\s(?:id|name)\s*=\s*(?:"([^"<>]+)"|'([^'<>]+)')"#).ok()
+});
+
 static MARKUP: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"\[([^\]]*)\]\([^)]*\)|<[^>]*>|\{[^}]*\}").ok());
 
@@ -197,6 +201,11 @@ fn heading_ids(text: &str, every: bool) -> HashSet<String> {
         if ticks >= 3 {
             fence = line.get(..ticks);
             continue;
+        }
+        if every && let Some(anchor) = ANCHOR.as_ref().filter(|_| line.contains('<')) {
+            let named = anchor.captures_iter(line);
+            let named = named.filter_map(|found| found.get(1).or_else(|| found.get(2)));
+            ids.extend(named.map(|id| id.as_str().to_lowercase()));
         }
         let title = line.trim_start_matches('#');
         if title.len() == line.len() || !title.starts_with([' ', '\t']) {
