@@ -353,27 +353,30 @@ impl OnDisk {
 fn read_at(file: &File, span: Range<usize>) -> Option<Vec<u8>> {
     let mut bytes = Vec::new();
     bytes.try_reserve_exact(span.len()).ok()?;
-    bytes.resize(span.len(), 0);
-    let mut filled = 0;
-    while let Some(rest) = bytes.get_mut(filled..).filter(|rest| !rest.is_empty()) {
-        let at = u64::try_from(span.start.checked_add(filled)?).ok()?;
-        match read_some_at(file, rest, at) {
+    while bytes.len() < span.len() {
+        let at = u64::try_from(span.start.checked_add(bytes.len())?).ok()?;
+        match read_some_at(file, &mut bytes, at) {
             Ok(0) => return None,
-            Ok(read) => filled += read,
+            Ok(_) => {}
             Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
             Err(_) => return None,
         }
     }
+    bytes.truncate(span.len());
     Some(bytes)
 }
 
 #[cfg(unix)]
-fn read_some_at(file: &File, into: &mut [u8], at: u64) -> std::io::Result<usize> {
-    std::os::unix::fs::FileExt::read_at(file, into, at)
+fn read_some_at(file: &File, into: &mut Vec<u8>, at: u64) -> std::io::Result<usize> {
+    Ok(rustix::io::pread(
+        file,
+        rustix::buffer::spare_capacity(into),
+        at,
+    )?)
 }
 
 #[cfg(not(unix))]
-fn read_some_at(_file: &File, _into: &mut [u8], _at: u64) -> std::io::Result<usize> {
+fn read_some_at(_file: &File, _into: &mut Vec<u8>, _at: u64) -> std::io::Result<usize> {
     Err(std::io::ErrorKind::Unsupported.into())
 }
 
