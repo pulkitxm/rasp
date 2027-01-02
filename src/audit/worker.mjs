@@ -352,8 +352,7 @@ const stuck = async (session, limit, loaded) => {
   }
   if (!state) {
     return {
-      unfinished: `${after}, because a script of the page never stops`,
-      final: true,
+      unfinished: `${after}, because a script kept the page busy`,
     };
   }
   const reason =
