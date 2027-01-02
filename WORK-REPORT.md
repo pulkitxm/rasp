@@ -20,6 +20,18 @@ In progress. Eight commits of `trial-growth` sit on `5a9b02bfe` (one-settings-fi
 - The 130 test files that take a permission away, run as a user that is not root: all pass, apart from the four of `grep_parity` above and two tests that start the cargo of the user that built them.
 - `runs_the_rules_that_each_preset_selects` of the TFLint crate takes 98.4 seconds with the base and 99.0 with this branch in the same folder (it reads the whole checkout around it, and 1.3 seconds outside of one).
 
+## Review notes that came while this ran (`READ-FIRST.md` on `wip-steadier-tools-2`)
+
+Each point was checked against the code before anything was changed.
+
+- Right, repaired: the SQL helper and Node (for a config in JavaScript) still counted a pause of rasp (`src/child/served.rs`, `src/child/listen.rs`). Two new tests in `src/child/pause_tests.rs` fail with the old clock.
+- Right, repaired: an editor job that waits for another tool could pass for working. Beside 86 processes rasp used 0.68 percent of a processor only to look after a hanging tool, and 1 percent passed for work. Such a job keeps its 5 minutes again, without pauses. A new test fails without it.
+- Right, repaired: the test with 500 changes passes with the old wait too. A new test sends a change in two parts and fails with the old wait.
+- Right, repaired: a test that fails between stopping and waking a process no longer leaves it stopped.
+- Not done: taking out the commit that raises the limits of two tests. It is one of the eight commits of this task, its planted faults are still found, and a clock that asks whether the disk stands still is a change of its own.
+- Not done: waiting for `.git/index.lock` in watch. No change is lost today, only an extra run is possible.
+- Not done: moving onto `wip-settings-with-all-reviews`. The task names `one-settings-file-and-more-rules` as the base.
+
 ## Traps
 
 - A release build of the main crate needs over 6 GB of memory and 13 minutes on one core. Two at once beside a test build were killed for lack of memory in a container with 16 GB, so compare the hashes of two programs before you compare their speed.
