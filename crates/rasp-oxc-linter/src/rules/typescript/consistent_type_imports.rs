@@ -5,7 +5,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use oxc_ast::{
-    AstKind,
+    AstKind, Comment,
     ast::{
         ImportDeclaration, ImportDeclarationSpecifier, ImportDefaultSpecifier,
         ImportNamespaceSpecifier, ImportSpecifier, Statement,
@@ -949,7 +949,14 @@ fn fix_remove_type_specifier_from_import_declaration<'a>(
         return fixer.noop();
     };
     let type_start = 6 + type_offset as usize;
-    let before_type = import_source[..type_start].trim_end();
+    let before_type = &import_source[..type_start];
+    let type_span = Span::empty(import_decl_span.start + 6 + type_offset);
+    let before_type =
+        if ctx.comments_range(import_decl_span.start..type_span.start).any(Comment::is_line) {
+            before_type
+        } else {
+            before_type.trim_end()
+        };
     fixer.replace(import_decl_span, format!("{before_type}{}", &import_source[type_start + 4..]))
 }
 

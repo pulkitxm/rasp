@@ -256,7 +256,14 @@ impl Rule for ConsistentTypeDefinitions {
                 );
 
                 let semicolon = if needs_semicolon_after(decl.span.end, ctx) { ";" } else { "" };
+                let is_default_export = matches!(
+                    ctx.nodes().parent_kind(node.id()),
+                    AstKind::ExportDefaultDeclaration(_)
+                );
                 let fix = |fixer: RuleFixer<'_, 'a>| {
+                    if is_default_export {
+                        return fixer.noop();
+                    }
                     fixer.replace(
                         Span::new(start, decl.span.end),
                         format!("type {name} = {body}{extends}{semicolon}"),
