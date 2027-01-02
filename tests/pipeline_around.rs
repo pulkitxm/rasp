@@ -632,11 +632,20 @@ fn a_format_step_runs_again_when_a_config_in_the_home_folder_changes() {
         ("rasp.toml", ""),
         ("a.rs", "fn main() {\n    a();\n}\n"),
         ("b.php", "<?php\n\nif ($a) {\n    b();\n}\n"),
+        ("c.sh", "if a; then\n\tb\nfi\n"),
     ]);
+    let of_shfmt = if cfg!(target_os = "macos") {
+        "Library/Application Support/shfmt/editorconfig"
+    } else if cfg!(windows) {
+        "AppData/shfmt/editorconfig"
+    } else {
+        ".config/shfmt/editorconfig"
+    };
     for (name, text) in [
         (".rustfmt.toml", "hard_tabs = true\n"),
         (".config/rustfmt/rustfmt.toml", "hard_tabs = true\n"),
         (".config/mago.toml", "[formatter]\ntab-width = 2\n"),
+        (of_shfmt, "[*]\nindent_style = space\nindent_size = 2\n"),
     ] {
         let home = tempfile::tempdir().unwrap();
         write(home.path(), name, "");
@@ -647,6 +656,7 @@ fn a_format_step_runs_again_when_a_config_in_the_home_folder_changes() {
                 .env("HOME", home.path())
                 .env("RASP_NO_DAEMON", "1")
                 .env("RUSTUP_HOME", rustup())
+                .env("AppData", home.path().join("AppData"))
                 .env_remove("XDG_CONFIG_HOME")
                 .env_remove("RASP_CACHE_DIR")
                 .env_remove("GITHUB_ACTIONS")

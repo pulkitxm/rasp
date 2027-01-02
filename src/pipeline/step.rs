@@ -173,6 +173,9 @@ fn tools(step: Step, loaded: &Loaded, dir: &Path, files: &[String]) -> String {
 fn at_home() -> Vec<(String, PathBuf)> {
     let shared = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
     let home = std::env::home_dir();
+    let of_shfmt = rasp_shell::user_file()
+        .filter(|path| path.is_file())
+        .map(|path| ("~/shfmt/editorconfig".to_owned(), path));
     HOME_CONFIGS
         .iter()
         .filter_map(|name| {
@@ -182,6 +185,7 @@ fn at_home() -> Vec<(String, PathBuf)> {
                 .or_else(|| Some(home.as_ref()?.join(name)))?;
             path.is_file().then(|| (format!("~/{name}"), path))
         })
+        .chain(of_shfmt)
         .collect()
 }
 
