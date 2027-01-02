@@ -634,21 +634,37 @@ fn a_file_with_many_errors_of_a_check_is_read_to_its_end() {
 
 #[test]
 fn a_file_with_many_compile_errors_is_read_to_its_end() {
-    let text: String = (0..30)
+    let text: Vec<String> = (0..30)
         .map(|at| format!("int f{at}(void) {{ return gone{at}; }}\n"))
         .collect();
-    let (_dir, root) = project(&[("many.c", text.as_bytes()), ("listed.c", text.as_bytes())]);
-    write(&root, NAME, &[entry(&root, "listed.c", &[])]);
-    let linted = lint(&root, &["many.c", "listed.c"], None);
-    let errors = linted.errors();
-    for file in ["many.c", "listed.c"] {
-        let told: Vec<u64> = errors
+    let text = text.concat();
+    let cpp: Vec<String> = (0..30)
+        .map(|at| format!("class C{at} {{ int f() {{ return gone{at}; }} }};\n"))
+        .collect();
+    let cpp = cpp.concat();
+    let check = |files: &[(&str, &String)], database: Option<&str>| {
+        let bytes: Vec<(&str, &[u8])> = files
             .iter()
-            .filter(|(_, path, _)| path == file)
-            .map(|(_, _, line)| *line)
+            .map(|(file, text)| (*file, text.as_bytes()))
             .collect();
-        assert_eq!(told, (1..=30).collect::<Vec<u64>>(), "{file}");
-    }
+        let (_dir, root) = project(&bytes);
+        if let Some(file) = database {
+            write(&root, NAME, &[entry(&root, file, &[])]);
+        }
+        let linted = lint(&root, &["."], None);
+        for (file, _) in files {
+            let told: Vec<u64> = linted
+                .errors()
+                .iter()
+                .filter(|(_, path, _)| path == file)
+                .map(|(_, _, line)| *line)
+                .collect();
+            assert_eq!(told, (1..=30).collect::<Vec<u64>>(), "{file}");
+        }
+    };
+    check(&[("many.c", &text), ("listed.c", &text)], Some("listed.c"));
+    check(&[("plain.h", &text)], None);
+    check(&[("shape.h", &cpp), ("shape.hpp", &cpp)], None);
 }
 
 #[test]
