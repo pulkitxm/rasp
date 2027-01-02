@@ -70,7 +70,17 @@ Both binaries were built with the settings of the job "No command gets slower" i
 
 ## On BASE
 
-@BASE@
+Tried on origin/one-settings-file-and-more-rules at 5a9b02bf with git cherry-pick in a second worktree. The first, third and fourth commit apply as they are. The second has conflicts in four files, because that branch keeps what it read in src/pipeline/kept.rs. They are resolved like this:
+
+1. cache.rs: keep "struct SameAs", and "pub(super) fn plain" of BASE.
+2. machine.rs: take this commit, and keep the line of BASE ".filter(|named| !named.variables.is_empty() || !named.programs.is_empty())" in front of ".collect()" of "named" in Machine::look.
+3. mod.rs, around_step: hashes.of(project, false)? instead of hashed(project, hashes, false)?.
+4. mod.rs, Read stays (Arc<Hashed>, Arc<Content>), and look_at_the_machine takes wanted.dir from it.
+5. mod.rs, read_by gets "index: usize" after "wanted", calls hashes.of(wanted, needs_names)? and hashes.upstream(index, needs_names, || Hashed::upstream(node))?. Its two callers pass index.
+6. mod.rs, Hashes::default() instead of Hashes::new(), and the field "patterns: HashMap::new()" stays.
+7. step.rs: "dir: &Path" of BASE stays, so tools and seen_of_the_tools get it before "files", and the callers pass &node.dir.
+
+There, tests/pipeline_setups.rs (19), pipeline_inputs (44), pipeline_outputs (3), pipeline_around (6), pipeline_upstream (13), pipelines (28), cache_honest (33) and ci (52) pass, and both parts of scripts/two-machines.py. The whole suite was not run there.
 
 ## Open
 
