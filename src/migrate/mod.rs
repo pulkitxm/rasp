@@ -266,8 +266,10 @@ impl Files {
             let Some(text) = text else {
                 continue;
             };
-            let is_own = path.file_name().is_some_and(crate::config::names_a_file);
-            if !is_own && path.file_name().is_none_or(|name| name != eslint::TARGET) {
+            let is_toml = path
+                .extension()
+                .is_some_and(|extension| extension == "toml");
+            if !is_toml && path.file_name().is_none_or(|name| name != eslint::TARGET) {
                 continue;
             }
             let rel = path
@@ -277,7 +279,7 @@ impl Files {
                 .replace('\\', "/");
             let format =
                 |text: &str| crate::fmt::format_file(&self.top, &resolver, path, &rel, text, None);
-            let was_plain = is_own
+            let was_plain = is_toml
                 && self
                     .found
                     .borrow()
@@ -678,6 +680,12 @@ fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
     let configs = crate::style::plural(sources.len(), "config");
+    let has_moved = |source: &&Source| !source.imported.is_empty() || source.complete();
+    let migrated = match sources.iter().filter(has_moved).count() {
+        0 => "Migrated no config".to_owned(),
+        all if all == sources.len() => format!("Migrated {configs}"),
+        some => format!("Migrated {some} of {configs}"),
+    };
     kept.extend(moved.notes);
     if dry_run {
         diff(&files, &mut out)?;
@@ -696,6 +704,6 @@ fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
             "rerun with --remove-sources to delete the old configs that were fully imported"
         )?;
     }
-    crate::footer::say(format!("Migrated {configs}"));
+    crate::footer::say(migrated);
     Ok(ExitCode::SUCCESS)
 }
