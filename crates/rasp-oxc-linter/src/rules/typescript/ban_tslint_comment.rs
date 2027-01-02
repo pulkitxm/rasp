@@ -3,7 +3,7 @@ use oxc_macros::declare_oxc_lint;
 use oxc_span::Span;
 use oxc_syntax::line_terminator::is_line_terminator;
 
-use crate::{context::LintContext, rule::Rule};
+use crate::{context::LintContext, rule::Rule, utils::line_break_len};
 
 fn ban_tslint_comment_diagnostic(tslint_comment: &str, span: Span) -> OxcDiagnostic {
     OxcDiagnostic::warn(format!("tslint comment detected: \"{tslint_comment}\"")).with_label(span)
@@ -86,8 +86,8 @@ fn get_full_comment(ctx: &LintContext, span: Span) -> Span {
         .rev()
         .take_while(|&c| !is_line_terminator(c))
         .all(char::is_whitespace);
-    if starts_line && tokens.starts_with('\n') {
-        span.end += 1;
+    if starts_line {
+        span.end += line_break_len(tokens);
     }
 
     span
