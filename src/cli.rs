@@ -4600,9 +4600,8 @@ fn format_stdin(
         piped_error(level, path, &reason)?;
         return Ok(2);
     }
-    if let Some(reason) = resolver.untouched() {
-        skipped.push(Skipped::new(&rel, reason));
-    }
+    let untouched = resolver.untouched();
+    skipped.extend(untouched.map(|reason| Skipped::new(&rel, reason)));
     let layout = crate::keep::Change::Layout;
     let kept = formatted
         .as_ref()
