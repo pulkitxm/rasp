@@ -1,4 +1,4 @@
-Can 0.1.11 go out? Not yet: the full run of CI on df2431b0a is red in "Format and lint", step "Test a build without the optional languages". One unit test expects a linted `.js` file in a build that has no JavaScript (src/watch/depends.rs, `a_manifest_that_may_hold_lychee_settings_reaches_the_links`, from 21d04310). The program is right, only the test is wrong: `patches/test-in-a-build-without-javascript.patch`, `git am` on df2431b0. With it, and the rest of CI green, yes.
+Can 0.1.11 go out? Yes, 31e4abe9 (`release-0.1.11`, 18:03 IST) can go out as soon as a full run of CI is green for it; the run on df2431b0 was red in one unit test only, which 31e4abe9 repairs, and its tests on Linux, macOS and Windows, "No command gets slower" and the coverage were still going when I wrote this.
 
 # A stranger tries 0.1.11 (R11)
 
@@ -6,19 +6,19 @@ Can 0.1.11 go out? Not yet: the full run of CI on df2431b0a is red in "Format an
 
 My builds are without link-time optimization and with opt-level 1 for the main crate, 0.1.10 is the published program. So my times are on the slow side, and instruction counts between the two say nothing; the limit of 3 % is for CI to judge.
 
-| Point | 0.1.10 | 93b3b12e | df2431b0 |
-| --- | --- | --- | --- |
-| 8 text that names `<style>` hides a script (Vue, Astro) | reported | reported | reported |
-| 9 component script below two scripts with `src`, script below `lang="TS"`, `data-lang` before `lang`, `debugger; ---` | silent | reported | reported |
-| 32 script below structured data in Svelte | false error | **silent** | reported, **repaired** |
-| 28 four hook runs at once with unstaged edits, 20 tries | 19 lose edits | 0 | 0 |
-| 10 `rasp plan`, tidy Nx, 200 / 500 libraries | 0.26 / 0.55 s | 2.0 / 8.3 s | 0.43 / 1.5 s |
-| 20 `rasp plan`, 200 libraries in one circle | 0.24 s | 18.3 s | 2.3 s |
-| 37 `rasp plan`, Cargo, 500 / 1,000 crates | 0.50 / 0.75 s | 2.2 / 10 s | 0.38 / 0.79 s |
-| 41 first run of empty tasks, Nx 200 / Cargo 500 | 0.3 / 3.5 s | 12.4 / 16.8 s | 4.2 / 6.7 s |
-| 41 the same, all cached | 0.09 / 0.24 s | 1.3 / 0.8 s | 0.41 / 0.38 s |
-| 33 lint step over a page with one line of 1 MB | 0.1 s, 26 MB | more than 40 s | 4.1 s, 103 MB |
-| 132 real packages, cached in the second run | 8 of the 8 that I compared | 130 | 130 |
+| Point                                                                                                                 | 0.1.10                     | 93b3b12e       | df2431b0               |
+| --------------------------------------------------------------------------------------------------------------------- | -------------------------- | -------------- | ---------------------- |
+| 8 text that names `<style>` hides a script (Vue, Astro)                                                               | reported                   | reported       | reported               |
+| 9 component script below two scripts with `src`, script below `lang="TS"`, `data-lang` before `lang`, `debugger; ---` | silent                     | reported       | reported               |
+| 32 script below structured data in Svelte                                                                             | false error                | **silent**     | reported, **repaired** |
+| 28 four hook runs at once with unstaged edits, 20 tries                                                               | 19 lose edits              | 0              | 0                      |
+| 10 `rasp plan`, tidy Nx, 200 / 500 libraries                                                                          | 0.26 / 0.55 s              | 2.0 / 8.3 s    | 0.43 / 1.5 s           |
+| 20 `rasp plan`, 200 libraries in one circle                                                                           | 0.24 s                     | 18.3 s         | 2.3 s                  |
+| 37 `rasp plan`, Cargo, 500 / 1,000 crates                                                                             | 0.50 / 0.75 s              | 2.2 / 10 s     | 0.38 / 0.79 s          |
+| 41 first run of empty tasks, Nx 200 / Cargo 500                                                                       | 0.3 / 3.5 s                | 12.4 / 16.8 s  | 4.2 / 6.7 s            |
+| 41 the same, all cached                                                                                               | 0.09 / 0.24 s              | 1.3 / 0.8 s    | 0.41 / 0.38 s          |
+| 33 lint step over a page with one line of 1 MB                                                                        | 0.1 s, 26 MB               | more than 40 s | 4.1 s, 103 MB          |
+| 132 real packages, cached in the second run                                                                           | 8 of the 8 that I compared | 130            | 130                    |
 
 The two that are not cached: react-native, because its settings name `/tmp` and something there always changes (point 19, **still there**), and react-native-skia, whose Package.swift computes a path; rasp says so.
 
@@ -28,15 +28,15 @@ Formatter: 6,194 files of the public corpus (every 15th, all languages) come out
 
 Table of 136 random projects and 8,877 observations (run with 93b3b12e; what came later changes the time of the far folders, not what they hold, as far as I know). 0.1.10: 1,583 wrong, now 87. Of these, 35 come from a `build.rs` that reads a file nobody declares, which rasp cannot know. The other 52 are below. I built each kind again by hand with the frozen code: every one is real, and in every one the line with `inputs` in the rasp.toml of the package makes the task run again.
 
-| Where | Kind | Number | Small example (package `app`) | What helps today |
-| --- | --- | --- | --- | --- |
-| git | Gradle, a script named with `$rootDir` | 4 | `app/build.gradle`: `apply from: "$rootDir/gradle-common/x.gradle"`, x.gradle changes | `inputs = ["**", "../gradle-common/**"]` |
-| git | `rust-toolchain.toml` above a crate without `[workspace]` | 3 | `rust-toolchain.toml` beside `app/`, its channel changes | `inputs = ["**", "../rust-toolchain.toml"]` |
-| no git | the same `rust-toolchain.toml` | 4 | as above | as above |
-| no git | .NET, files above the project | 20 | `Directory.Build.props` or `nuget.config` beside `app/` | `inputs = ["**", "../Directory.Build.props"]`, or `git init` |
-| no git | Gradle, settings and version catalog above | 12 | `gradle/libs.versions.toml` beside `app/` | `inputs = ["**", "../gradle/**"]`, or `git init` |
-| no git | Cargo, `[patch]` at the top | 6 | `pt = { path = "third/pt" }` in the top Cargo.toml, `third/pt` changes | `inputs = ["**", "../third/**"]`, or `git init` |
-| no git | npm and Bun, `overrides` at the top | 3 | `"ov": "file:./vendor/ov"` in the top package.json, `vendor/ov` changes | `inputs = ["**", "../vendor/**"]`, or `git init` |
+| Where  | Kind                                                      | Number | Small example (package `app`)                                                         | What helps today                                             |
+| ------ | --------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| git    | Gradle, a script named with `$rootDir`                    | 4      | `app/build.gradle`: `apply from: "$rootDir/gradle-common/x.gradle"`, x.gradle changes | `inputs = ["**", "../gradle-common/**"]`                     |
+| git    | `rust-toolchain.toml` above a crate without `[workspace]` | 3      | `rust-toolchain.toml` beside `app/`, its channel changes                              | `inputs = ["**", "../rust-toolchain.toml"]`                  |
+| no git | the same `rust-toolchain.toml`                            | 4      | as above                                                                              | as above                                                     |
+| no git | .NET, files above the project                             | 20     | `Directory.Build.props` or `nuget.config` beside `app/`                               | `inputs = ["**", "../Directory.Build.props"]`, or `git init` |
+| no git | Gradle, settings and version catalog above                | 12     | `gradle/libs.versions.toml` beside `app/`                                             | `inputs = ["**", "../gradle/**"]`, or `git init`             |
+| no git | Cargo, `[patch]` at the top                               | 6      | `pt = { path = "third/pt" }` in the top Cargo.toml, `third/pt` changes                | `inputs = ["**", "../third/**"]`, or `git init`              |
+| no git | npm and Bun, `overrides` at the top                       | 3      | `"ov": "file:./vendor/ov"` in the top package.json, `vendor/ov` changes               | `inputs = ["**", "../vendor/**"]`, or `git init`             |
 
 The last four kinds (41) have one cause: rasp.toml lies in the package and there is no `.git`, so rasp does not look above the package. Tried: with `.git` all four are right. That is the case of a Docker build without `.git` and of a source archive. 0.1.10 is wrong in all seven rows too (tried), nothing here is new. First for 0.2.0: look above without `.git` too (41), then `$rootDir` (4), then `rust-toolchain.toml` (7).
 
@@ -44,14 +44,26 @@ Kinds that my random projects do not hold or hold rarely, each found by hand and
 
 ## What I changed
 
-- Two repairs of the time and one for scripts below structured data are in the release already (points 10, 20, 32, 37), with tests; so are the two places for clippy.
-- Point 38, one commit on this branch on top of df2431b0, **not in the release**, for 0.2.0 or earlier: `deadcode --fix --allow-remove-files` deleted files in use when knip.ts holds a spread, a call, an import or a `push`. Now rasp names the setting, removes nothing and ends with exit code 2; a spread of a list in the same file is read. Proof: the 2 new tests in tests/deadcode_knip_settings.rs fail with the frozen code and pass with the commit, all other tests of tests/deadcode_*.rs pass. Clippy with `-D warnings` is clean for the program and this test.
+- Two repairs of the time and one for scripts below structured data are in the release already (points 10, 20, 32, 37), so are the two places for clippy. The repair of point 37 (the Cargo.toml at the top is read once) has no test of its own, only my measurements.
+- Point 38, one commit on this branch on top of 31e4abe9, **not in the release**, for 0.2.0 or earlier: `deadcode --fix --allow-remove-files` deleted files in use when knip.ts holds a spread, a call, an import or a `push`. Now rasp names the setting, removes nothing and ends with exit code 2; a spread of a list in the same file is read. Proof: the 2 new tests in tests/deadcode_knip_settings.rs fail with the frozen code and pass with the commit, all other tests of tests/deadcode_*.rs pass. Clippy with `-D warnings` is clean for the program and this test.
+
+## The tests
+
+31e4abe9 differs from df2431b0 by one line above a unit test, so the program is the same.
+
+- All 801 test programs of tests/ that I could build, against the finished program of df2431b0: 4,863 tests passed, 86 failed, crash_proof did not end in its time. No failure is a fault of the release, as far as I could find the cause:
+  - the program of a release build has no places to pause or crash on purpose (`RASP_PAUSE_SAVES`, `RASP_CRASH_ON`, `RASP_DOCTOR_INDEX_URL` are for debug builds): audit_fix, audit_pages, cache_honest, crash_proof, doctor_packs, doctor_url_packs, edited_meanwhile, edited_meanwhile_projects, few_open_files, fuzz_crashes, lsp, stopped_swaps. **The tests in these files that need such a place say nothing in my run, CI has to show them**;
+  - `rasp` was not on the PATH or my program had another name: ci_hooks, ci_record, docs_examples, hooks, hooks_migrate_pre_commit, skills, watch and others. All of them pass with the right name and PATH. audit_remeasure failed while much ran at once and passed in a second run;
+  - my own Cargo.toml and Cargo.lock: dependencies, globset_builds_no_tables, kotlin_built_in. ripgrep 14.1 instead of a newer one: grep_parity. One download of shellcheck that failed in my container: tool_downloads.
+  - Three files do not build outside of the workspace: growth, dart_parity, kept_files_lists.
+- tests/honest_files.rs as root and as a user that is not root: 28 of 28 pass each time.
+- CI, "Format and lint" on df2431b0: both clippy jobs, `cargo fmt` and the lint for Windows and macOS are green. In the build without the optional languages 1,374 of 1,375 unit tests pass; the one is the test that 31e4abe9 repairs. The steps behind it did not run there; four of the five scripts in Python pass here, the tests of `eval` were not finished after 40 s, the CSS parser I did not run.
 
 ## What I did not run
 
-- `cargo test --workspace --no-fail-fast` as such, so the unit tests inside of the crates. A run of all test files of tests/ against the finished program is going on.
+- `cargo test --workspace --no-fail-fast` as such, so the unit tests inside of the crates with all languages.
 - The check for Windows and scripts/bench.py. At 09070229a the job "No command gets slower" was red with +3.2 % for `run` warm. Look at that job first.
-- Both clippy jobs were green on 46b0a772 with the patch that is now df2431b0; `cargo fmt --all --check` and `rasp fmt --check` too.
+- A release build with full link-time optimization.
 
 ## Still open
 
@@ -72,26 +84,28 @@ Kinds that my random projects do not hold or hold rarely, each found by hand and
 
 ## History: earlier states
 
+The patches that are named below are in the release now, or are the commit on this branch. Numbers of points stay as they were given.
+
 ### The three questions, final numbers at 93b3b12e
 
 **1. Does `rasp fmt` still lose or change anything?** Practically no. Against 0.1.10, all languages:
 
-| Style | Files | Changed | Different from 0.1.10 | Second run changes |
-| --- | --- | --- | --- | --- |
-| default | 38,909 | 26,281 | 13 | 0 |
-| biome.json `{}` | 18,860 web files | 11,263 | 3 | 0 |
-| .prettierrc | 18,860 web files | 16,826 | 9 | 0 |
+| Style           | Files            | Changed | Different from 0.1.10 | Second run changes |
+| --------------- | ---------------- | ------- | --------------------- | ------------------ |
+| default         | 38,909           | 26,281  | 13                    | 0                  |
+| biome.json `{}` | 18,860 web files | 11,263  | 3                     | 0                  |
+| .prettierrc     | 18,860 web files | 16,826  | 9                     | 0                  |
 
 No file of a public project comes out differently. The differences are repairs seen in the test files of rasp itself (`{:then}`, test tables, `static const`, Javadoc), 3 SQL templates whose dialect depends on the files beside them, and 2 config files that had another name in the older run. A comment at a random place between two tokens: 19,842 + 9,600 + 14,607 variants, never gone, the second run changes nothing; in Biome style 32 differ, 30 were looked at, in 29 of them 0.1.10 lost the comment. Left are point 22 (the type of a `declare` property, only Biome style, as in 0.1.10) and point 34 (exit code).
 
 **2. Is a cached task ever wrong, and is the cache still used?** Random projects (136, with 2,044 changes and 8,877 observations), compared with what each task really reads:
 
-| | 0.1.10 | 93b3b12e |
-| --- | --- | --- |
-| wrongly cached, in git, dependency written in a manifest | 1,125 of 2,600 | 7 |
-| wrongly cached, outside of git | 409 | 45 |
-| runs again without need, in git | 54 of 3,674 (1.5 %) | 163 (4.4 %) |
-| a second run of a real package is cached | 132 of 132 | 130 of 132 |
+|                                                          | 0.1.10              | 93b3b12e    |
+| -------------------------------------------------------- | ------------------- | ----------- |
+| wrongly cached, in git, dependency written in a manifest | 1,125 of 2,600      | 7           |
+| wrongly cached, outside of git                           | 409                 | 45          |
+| runs again without need, in git                          | 54 of 3,674 (1.5 %) | 163 (4.4 %) |
+| a second run of a real package is cached                 | 132 of 132          | 130 of 132  |
 
 60 more projects against `--force` in a copy: 949 comparisons, none different. So it is far more right than 0.1.10, and still reused; the price is time (points 10, 37, 41).
 
@@ -99,20 +113,20 @@ No file of a public project comes out differently. The differences are repairs s
 
 ### 604da5e5 with the three patches (built by me, 11:51 UTC)
 
-| Point | 0.1.10 | 93b3b12e | now |
-| --- | --- | --- | --- |
-| 10 `rasp plan`, tidy Nx, 200 / 500 libraries | 0.26 / 0.55 s | 2.0 / 8.3 s | 0.45 / 1.7 s |
-| 20 tangled, 200 libraries in one circle | 0.24 s | 18.3 s | 2.5 s |
-| 37 `rasp plan`, Cargo, 500 / 1,000 crates | 0.50 / 0.75 s | 2.2 / 10 s | 0.37 / 0.80 s |
-| 41 first run with empty tasks, tidy 200 / Cargo 500 | 0.3 / 3.5 s | 12.4 / 16.8 s | 4.7 / 6.4 s |
-| 41 the same, all cached | 0.09 / 0.24 s | 1.3 / 0.8 s | 0.48 / 0.33 s |
-| 32 script below structured data | false error | silent | `debugger` reported, **repaired** |
-| 33 page with one line of 1 MB | 0.1 s, 26 MB | more than 40 s | 3.8 s, 99 MB |
-| 19 `/tmp` in settings.gradle.kts | cached | never cached | never cached, **still there** |
+| Point                                               | 0.1.10        | 93b3b12e       | now                               |
+| --------------------------------------------------- | ------------- | -------------- | --------------------------------- |
+| 10 `rasp plan`, tidy Nx, 200 / 500 libraries        | 0.26 / 0.55 s | 2.0 / 8.3 s    | 0.45 / 1.7 s                      |
+| 20 tangled, 200 libraries in one circle             | 0.24 s        | 18.3 s         | 2.5 s                             |
+| 37 `rasp plan`, Cargo, 500 / 1,000 crates           | 0.50 / 0.75 s | 2.2 / 10 s     | 0.37 / 0.80 s                     |
+| 41 first run with empty tasks, tidy 200 / Cargo 500 | 0.3 / 3.5 s   | 12.4 / 16.8 s  | 4.7 / 6.4 s                       |
+| 41 the same, all cached                             | 0.09 / 0.24 s | 1.3 / 0.8 s    | 0.48 / 0.33 s                     |
+| 32 script below structured data                     | false error   | silent         | `debugger` reported, **repaired** |
+| 33 page with one line of 1 MB                       | 0.1 s, 26 MB  | more than 40 s | 3.8 s, 99 MB                      |
+| 19 `/tmp` in settings.gradle.kts                    | cached        | never cached   | never cached, **still there**     |
 
 All 27 tests of the three files tests/pipeline_far*.rs pass against this program.
 
-Point 38 is now a patch too: `patches/nothing-removed-with-half-read-knip-settings.patch`, on top of the other ones. It is being built and is not proven yet.
+Point 38 is now a patch too: The commit on this branch, on top of the other ones. It is being built and is not proven yet.
 
 ### The frozen code, built and tried (12:05 UTC)
 
@@ -123,7 +137,7 @@ Program of 64de31d2 (the same code as 3f8dd1408) with the two patches for the ti
 - 10 tries of four hook runs at once with unstaged edits: no edit lost.
 - 132 real packages: 130 cached in the second run, the other two are react-native (`/tmp`, point 19) and react-native-skia.
 - Formatter: 6,194 files of the public corpus (every 15th, all languages) come out exactly as with 0.1.10, and a second run changes nothing.
-- Point 38: `patches/nothing-removed-with-half-read-knip-settings.patch`, **not in the release**. Its 2 new tests fail on the frozen code and pass with it, all other tests of tests/deadcode_*.rs pass too. With a spread, a call, an import or a `push` in knip.ts, `--fix` names the setting, removes nothing and ends with exit code 2. Take it into 0.1.11 or the next one; without it the notes should warn.
+- Point 38: The commit on this branch, **not in the release**. Its 2 new tests fail on the frozen code and pass with it, all other tests of tests/deadcode_*.rs pass too. With a spread, a call, an import or a `push` in knip.ts, `--fix` names the setting, removes nothing and ends with exit code 2. Take it into 0.1.11 or the next one; without it the notes should warn.
 
 ### Checks on the frozen release (85f50f2d, then 46b0a772)
 
@@ -138,14 +152,14 @@ Its code is byte for byte 3f8dd1408 with my two patches for the time, only pages
 
 ### State 93b3b12e (built by me, 11:28 UTC), in the order that READ-FIRST.md asks for
 
-| Point | 0.1.10 | 93b3b12e |
-| --- | --- | --- |
-| 8 text that names `<style>` hides a script, 3 files | 3 reported | 3 reported, **repaired**, but see 32 |
-| 9 third script of Svelte, second script below `lang="TS"`, fence `debugger; ---` | silent | all 3 reported, **repaired**, but see 32 |
-| 10 and 20 `rasp plan`, tidy Nx repository with 200 libraries | 0.36 s | 2.0 s, **still there** |
-| 19 `projectDir = file("/tmp")` | cached | never cached, **still there** |
-| the real packages that were not cached any more | 8 of 8 cached | 6 of 8 cached; react-native (`/tmp`) and react-native-skia (a path in Package.swift that is computed, it says why) are not |
-| 28 four hook runs at once with unstaged edits, 20 tries | 19 tries lose edits | **0 of 20 lose edits, repaired** |
+| Point                                                                            | 0.1.10              | 93b3b12e                                                                                                                   |
+| -------------------------------------------------------------------------------- | ------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| 8 text that names `<style>` hides a script, 3 files                              | 3 reported          | 3 reported, **repaired**, but see 32                                                                                       |
+| 9 third script of Svelte, second script below `lang="TS"`, fence `debugger; ---` | silent              | all 3 reported, **repaired**, but see 32                                                                                   |
+| 10 and 20 `rasp plan`, tidy Nx repository with 200 libraries                     | 0.36 s              | 2.0 s, **still there**                                                                                                     |
+| 19 `projectDir = file("/tmp")`                                                   | cached              | never cached, **still there**                                                                                              |
+| the real packages that were not cached any more                                  | 8 of 8 cached       | 6 of 8 cached; react-native (`/tmp`) and react-native-skia (a path in Package.swift that is computed, it says why) are not |
+| 28 four hook runs at once with unstaged edits, 20 tries                          | 19 tries lose edits | **0 of 20 lose edits, repaired**                                                                                           |
 
 **32. New in 93b3b12e, likely in real projects: loud became silent.** Structured data in the head of a Svelte component hides the script of the component:
 
@@ -173,45 +187,41 @@ Its code is byte for byte 3f8dd1408 with my two patches for the time, only pages
 
 41. **Worse than 0.1.10: a real run, not only the plan.** Each task of a run works out its key anew, and the memory of far folders is emptied after each finished task (`hashes.clear()` in `complete`, then `far.forget()` in `node_key`). `rasp run build` with tasks that do nothing:
 
-| | 0.1.10 | 93b3b12e | 604da5e5 with the patch for aliases |
-| --- | --- | --- | --- |
-| tidy Nx, 200 libraries, first run | 0.3 s | 12.4 s | 4.0 s |
-| the same, all cached | 0.09 s | 1.3 s | 0.35 s |
-| Cargo workspace, 500 crates, first run | 3.5 s | 16.8 s | 15.3 s |
-| the same, all cached | 0.24 s | 0.8 s | 1.1 s |
+|                                        | 0.1.10 | 93b3b12e | 604da5e5 with the patch for aliases |
+| -------------------------------------- | ------ | -------- | ----------------------------------- |
+| tidy Nx, 200 libraries, first run      | 0.3 s  | 12.4 s   | 4.0 s                               |
+| the same, all cached                   | 0.09 s | 1.3 s    | 0.35 s                              |
+| Cargo workspace, 500 crates, first run | 3.5 s  | 16.8 s   | 15.3 s                              |
+| the same, all cached                   | 0.24 s | 0.8 s    | 1.1 s                               |
 
-That is 20 to 25 ms more for each task of a first run, beside tasks that take seconds themselves. I would let it go out with a sentence in the notes, but not the 62 ms per task and the cubic growth without the patch.
-42. The long line of point 33: with 604da5e5 4.0 s and 100 MB (0.1.10: 0.1 s and 26 MB). No longer endless; a page of this kind is rare.
+That is 20 to 25 ms more for each task of a first run, beside tasks that take seconds themselves. I would let it go out with a sentence in the notes, but not the 62 ms per task and the cubic growth without the patch. 42. The long line of point 33: with 604da5e5 4.0 s and 100 MB (0.1.10: 0.1 s and 26 MB). No longer endless; a page of this kind is rare.
 
 clippy at 604da5e5 is red in four places (my patches add none). The second clippy job of CI stops at crates/rasp-oxc-linter/src/loader/partial_loader/mod.rs:219, `to_ascii_lowercase` is a disallowed method there (use cow_to_ascii_lowercase). Three are in src/fmt/biome/kept.rs: line 189 `line_after` (similar_names), line 177 unsequenced read of `at` in the condition of the loop (mixed_read_write_in_expression), line 241 `wanted: Vec<Comment>` is not consumed (needless_pass_by_value).
 
 ### State 06164c93 (built by me, 11:00 UTC)
 
-| Point | 0.1.10 | 06164c93 |
-| --- | --- | --- |
-| 1 .NET property and SolutionDir | cached | cached, repaired |
-| Expo and Flutter settings, nested Swift fixture, two members of one name | cached | cached, repaired |
-| 2 broken member above a task with `cwd` | cached | never cached, still there (f1b66c32 of the far folders repairs it) |
-| 7 CMake with a variable of find_package | cached | never cached, says why, acceptable |
-| 8 text that names `<style>` or `<textarea>` hides a script | reports `debugger` in 3 of 3 files | reports it in 1 of 3, **still there**. `<svg><title>` is repaired |
-| 9 third script of a Svelte file, `lang="TS"`, Astro fence `debugger; ---` | silent | silent, old gap |
-| 10 `rasp plan` in an Nx repository, 100 / 200 / 500 libraries | 0.10 s / 0.14 s / 0.34 s | 1.95 s / 18.3 s / not ended after 25 s, **still there** |
-| 10 the same in a tidy Nx repository (domains of 25 libraries in layers, each library imports 4), 200 / 500 / 1,000 libraries | 0.36 s / 0.36 s / 0.62 s | 2.3 s / 8.3 s / not ended after 15 s, **still there** |
-| `rasp run` of ONE task in a repository of 200 tangled libraries | 0.01 s CPU | 1.7 s CPU |
-| 19 react-native, `/tmp` in settings.gradle.kts | cached, 0.4 s | never cached, 3.9 s |
-| 132 real packages of npm, pub, crates.io, PyPI and others, second run | 132 cached | 130 cached: all but react-native and react-native-skia |
-| time of that second run, mean | 267 ms | 409 ms (other work ran beside it) |
+| Point                                                                                                                        | 0.1.10                             | 06164c93                                                           |
+| ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- | ------------------------------------------------------------------ |
+| 1 .NET property and SolutionDir                                                                                              | cached                             | cached, repaired                                                   |
+| Expo and Flutter settings, nested Swift fixture, two members of one name                                                     | cached                             | cached, repaired                                                   |
+| 2 broken member above a task with `cwd`                                                                                      | cached                             | never cached, still there (f1b66c32 of the far folders repairs it) |
+| 7 CMake with a variable of find_package                                                                                      | cached                             | never cached, says why, acceptable                                 |
+| 8 text that names `<style>` or `<textarea>` hides a script                                                                   | reports `debugger` in 3 of 3 files | reports it in 1 of 3, **still there**. `<svg><title>` is repaired  |
+| 9 third script of a Svelte file, `lang="TS"`, Astro fence `debugger; ---`                                                    | silent                             | silent, old gap                                                    |
+| 10 `rasp plan` in an Nx repository, 100 / 200 / 500 libraries                                                                | 0.10 s / 0.14 s / 0.34 s           | 1.95 s / 18.3 s / not ended after 25 s, **still there**            |
+| 10 the same in a tidy Nx repository (domains of 25 libraries in layers, each library imports 4), 200 / 500 / 1,000 libraries | 0.36 s / 0.36 s / 0.62 s           | 2.3 s / 8.3 s / not ended after 15 s, **still there**              |
+| `rasp run` of ONE task in a repository of 200 tangled libraries                                                              | 0.01 s CPU                         | 1.7 s CPU                                                          |
+| 19 react-native, `/tmp` in settings.gradle.kts                                                                               | cached, 0.4 s                      | never cached, 3.9 s                                                |
+| 132 real packages of npm, pub, crates.io, PyPI and others, second run                                                        | 132 cached                         | 130 cached: all but react-native and react-native-skia             |
+| time of that second run, mean                                                                                                | 267 ms                             | 409 ms (other work ran beside it)                                  |
 
 Cause of point 10, seen in samples of the stack and in strace: (a) `follow_aliases` in src/workspaces/far/mod.rs asks the disk for the real path of every alias target, for every reached folder, before it asks whether the alias is used at all; (b) `use_alias` lists the folders above each target again each time; (c) `Beyond::of` in src/pipeline/mod.rs compares each place as a path in a sorted set. My repair is `patches/soon-with-shared-aliases.patch` (`git am`, fits on 604da5e5): only used aliases are looked up, each target once. Its test needs 8.2 s with 06164c93 (limit 5 s) and so fails without it. **Proven at 11:44 UTC** with the program of 604da5e5 and the patch: all 27 tests of tests/pipeline_far.rs, pipeline_far_edges.rs and pipeline_far_folders.rs pass, the new one among them.
 
-| `rasp plan`, second call | 0.1.10 | 06164c93 and 93b3b12e | with the patch |
-| --- | --- | --- | --- |
-| tidy Nx repository, 200 libraries | 0.26 s | 2.0 to 2.3 s | 0.37 s |
-| tidy, 500 libraries | 0.55 s | 8.3 s | 1.55 s |
-| tangled, 200 libraries in one circle | 0.24 s | 18.3 s | 2.5 s |
-
-
-
+| `rasp plan`, second call             | 0.1.10 | 06164c93 and 93b3b12e | with the patch |
+| ------------------------------------ | ------ | --------------------- | -------------- |
+| tidy Nx repository, 200 libraries    | 0.26 s | 2.0 to 2.3 s          | 0.37 s         |
+| tidy, 500 libraries                  | 0.55 s | 8.3 s                 | 1.55 s         |
+| tangled, 200 libraries in one circle | 0.24 s | 18.3 s                | 2.5 s          |
 
 ### Findings
 
@@ -275,3 +285,5 @@ Real projects as a count of hits: 130 packages from npm, pub.dev, PyPI and crate
 31. Windows only, by reading: `leads_out` in src/workspaces/far/manifests.rs does not know `C:\x` and `C:/x`, so an own manifest with only such a path is passed over.
 
 Real manifests, a second count: 223 public projects with 1,866 tasks, 16 never cached (the same projects as above, and four that were cut out of a larger repository).
+
+Finished. The final state is the branch stranger-tries-0-1-11 (f07addbda). This branch can be deleted; GitHub refused that to me with 403.
