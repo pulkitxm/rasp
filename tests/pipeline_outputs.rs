@@ -118,7 +118,7 @@ fn a_result_from_the_cache_is_never_written_through_a_link() {
             "dist/**",
         );
         let (src, dist) = (dir.path().join("src"), dir.path().join("dist"));
-        std::fs::create_dir(&src).unwrap();
+        std::fs::create_dir_all(&src).unwrap();
         std::fs::write(src.join("app"), "old\n").unwrap();
         std::fs::set_permissions(src.join("app"), std::fs::Permissions::from_mode(0o600)).unwrap();
         runs_again_after(dir.path(), name, target);
