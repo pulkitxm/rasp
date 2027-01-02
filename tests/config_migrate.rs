@@ -995,3 +995,49 @@ fn a_second_run_keeps_the_width_that_the_first_one_wrote() {
     drop(repo.rasp(&["config", "migrate", "--remove-sources"]));
     assert_eq!(repo.read("pyproject.toml"), first);
 }
+
+#[test]
+fn a_config_of_flake8_that_flake8_never_read_is_named_and_kept() {
+    let repo = Repo::new(&[
+        ("setup.cfg", "[flake8]\nmax-line-length = 99\n"),
+        ("tox.ini", "[flake8]\nmax-line-length = 120\n"),
+    ]);
+    for _ in 0..2 {
+        let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+        assert!(out.contains("not imported [flake8] in tox.ini: "), "{out}");
+        assert!(repo.read("tox.ini").contains("120"), "{out}");
+        assert!(!repo.read("ruff.toml").contains("120"), "{out}");
+    }
+}
+
+#[test]
+fn a_config_of_isort_that_isort_never_read_is_named_and_kept() {
+    let repo = Repo::new(&[
+        (
+            ".isort.cfg",
+            "[settings]\nprofile = black\nknown_first_party = shop\n",
+        ),
+        (
+            "pyproject.toml",
+            "[tool.isort]\nknown_first_party = [\"old\"]\nforce_single_line = true\n",
+        ),
+        ("setup.cfg", "[settings]\nname = shop\n"),
+    ]);
+    for _ in 0..2 {
+        let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+        assert!(
+            out.contains("not imported [tool.isort] in pyproject.toml: "),
+            "{out}"
+        );
+        assert!(
+            out.contains("kept .isort.cfg: 1 setting not imported"),
+            "{out}"
+        );
+        let config = repo.read("pyproject.toml");
+        assert!(
+            config.contains("known-first-party = [\"shop\"]"),
+            "{config}"
+        );
+        assert!(!config.contains("force-single-line"), "{config}");
+    }
+}
