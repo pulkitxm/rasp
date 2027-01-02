@@ -297,9 +297,11 @@ fn web_language(name: &str, ext: &str) -> Option<oxc::Language> {
     use self::oxc::Language;
 
     Some(match ext {
-        "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "mts" | "cts" => {
-            Language::Js(SourceType::from_path(name).ok()?)
-        }
+        "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "mts" | "cts" => Language::Js(
+            SourceType::from_path(name)
+                .or_else(|_| SourceType::from_path(name.to_ascii_lowercase()))
+                .ok()?,
+        ),
         "es" | "es6" | "jsm" | "wxs" => Language::Js(SourceType::from_extension("js").ok()?),
         "toml" => Language::Toml,
         "graphql" | "gql" | "graphqls" => Language::Graphql,
