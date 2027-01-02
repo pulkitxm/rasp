@@ -12,23 +12,32 @@ use crate::rule::RuleInfo;
 pub use crate::rules::biome::no_accumulating_spread::NoAccumulatingSpread as BiomeNoAccumulatingSpread;
 pub use crate::rules::biome::no_array_index_key::NoArrayIndexKey as BiomeNoArrayIndexKey;
 pub use crate::rules::biome::no_assign_in_expressions::NoAssignInExpressions as BiomeNoAssignInExpressions;
+pub use crate::rules::biome::no_autofocus::NoAutofocus as BiomeNoAutofocus;
+pub use crate::rules::biome::no_banned_types::NoBannedTypes as BiomeNoBannedTypes;
 pub use crate::rules::biome::no_barrel_file::NoBarrelFile as BiomeNoBarrelFile;
 pub use crate::rules::biome::no_blank_target::NoBlankTarget as BiomeNoBlankTarget;
 pub use crate::rules::biome::no_component_hook_factories::NoComponentHookFactories as BiomeNoComponentHookFactories;
+pub use crate::rules::biome::no_confusing_void_type::NoConfusingVoidType as BiomeNoConfusingVoidType;
 pub use crate::rules::biome::no_delete::NoDelete as BiomeNoDelete;
 pub use crate::rules::biome::no_deprecated_imports::NoDeprecatedImports as BiomeNoDeprecatedImports;
 pub use crate::rules::biome::no_double_comparison::NoDoubleComparison as BiomeNoDoubleComparison;
 pub use crate::rules::biome::no_duplicate_parameters::NoDuplicateParameters as BiomeNoDuplicateParameters;
 pub use crate::rules::biome::no_duplicate_test_hooks::NoDuplicateTestHooks as BiomeNoDuplicateTestHooks;
 pub use crate::rules::biome::no_dynamic_namespace_import_access::NoDynamicNamespaceImportAccess as BiomeNoDynamicNamespaceImportAccess;
+pub use crate::rules::biome::no_empty_interface::NoEmptyInterface as BiomeNoEmptyInterface;
 pub use crate::rules::biome::no_evolving_types::NoEvolvingTypes as BiomeNoEvolvingTypes;
 pub use crate::rules::biome::no_excessive_nested_callbacks::NoExcessiveNestedCallbacks as BiomeNoExcessiveNestedCallbacks;
 pub use crate::rules::biome::no_flat_map_identity::NoFlatMapIdentity as BiomeNoFlatMapIdentity;
 pub use crate::rules::biome::no_focused_tests::NoFocusedTests as BiomeNoFocusedTests;
 pub use crate::rules::biome::no_for_in::NoForIn as BiomeNoForIn;
 pub use crate::rules::biome::no_global_dirname_filename::NoGlobalDirnameFilename as BiomeNoGlobalDirnameFilename;
+pub use crate::rules::biome::no_global_is_finite::NoGlobalIsFinite as BiomeNoGlobalIsFinite;
+pub use crate::rules::biome::no_global_is_nan::NoGlobalIsNan as BiomeNoGlobalIsNan;
 pub use crate::rules::biome::no_implicit_any_let::NoImplicitAnyLet as BiomeNoImplicitAnyLet;
 pub use crate::rules::biome::no_implied_eval::NoImpliedEval as BiomeNoImpliedEval;
+pub use crate::rules::biome::no_inner_declarations::NoInnerDeclarations as BiomeNoInnerDeclarations;
+pub use crate::rules::biome::no_invalid_builtin_instantiation::NoInvalidBuiltinInstantiation as BiomeNoInvalidBuiltinInstantiation;
+pub use crate::rules::biome::no_invalid_use_before_declaration::NoInvalidUseBeforeDeclaration as BiomeNoInvalidUseBeforeDeclaration;
 pub use crate::rules::biome::no_next_async_client_component::NoNextAsyncClientComponent as BiomeNoNextAsyncClientComponent;
 pub use crate::rules::biome::no_noninteractive_element_interactions::NoNoninteractiveElementInteractions as BiomeNoNoninteractiveElementInteractions;
 pub use crate::rules::biome::no_octal_escape::NoOctalEscape as BiomeNoOctalEscape;
@@ -38,11 +47,13 @@ pub use crate::rules::biome::no_private_imports::NoPrivateImports as BiomeNoPriv
 pub use crate::rules::biome::no_process_env::NoProcessEnv as BiomeNoProcessEnv;
 pub use crate::rules::biome::no_process_global::NoProcessGlobal as BiomeNoProcessGlobal;
 pub use crate::rules::biome::no_re_export_all::NoReExportAll as BiomeNoReExportAll;
+pub use crate::rules::biome::no_redeclare::NoRedeclare as BiomeNoRedeclare;
 pub use crate::rules::biome::no_redundant_default_export::NoRedundantDefaultExport as BiomeNoRedundantDefaultExport;
 pub use crate::rules::biome::no_redundant_roles::NoRedundantRoles as BiomeNoRedundantRoles;
 pub use crate::rules::biome::no_redundant_use_strict::NoRedundantUseStrict as BiomeNoRedundantUseStrict;
 pub use crate::rules::biome::no_render_return_value::NoRenderReturnValue as BiomeNoRenderReturnValue;
 pub use crate::rules::biome::no_restricted_globals::NoRestrictedGlobals as BiomeNoRestrictedGlobals;
+pub use crate::rules::biome::no_script_url::NoScriptUrl as BiomeNoScriptUrl;
 pub use crate::rules::biome::no_secrets::NoSecrets as BiomeNoSecrets;
 pub use crate::rules::biome::no_skipped_tests::NoSkippedTests as BiomeNoSkippedTests;
 pub use crate::rules::biome::no_string_case_mismatch::NoStringCaseMismatch as BiomeNoStringCaseMismatch;
@@ -56,7 +67,9 @@ pub use crate::rules::biome::no_unsafe_optional_chaining::NoUnsafeOptionalChaini
 pub use crate::rules::biome::no_unused_template_literal::NoUnusedTemplateLiteral as BiomeNoUnusedTemplateLiteral;
 pub use crate::rules::biome::no_useless_continue::NoUselessContinue as BiomeNoUselessContinue;
 pub use crate::rules::biome::no_useless_else::NoUselessElse as BiomeNoUselessElse;
+pub use crate::rules::biome::no_useless_fragments::NoUselessFragments as BiomeNoUselessFragments;
 pub use crate::rules::biome::no_useless_string_raw::NoUselessStringRaw as BiomeNoUselessStringRaw;
+pub use crate::rules::biome::no_useless_undefined_initialization::NoUselessUndefinedInitialization as BiomeNoUselessUndefinedInitialization;
 pub use crate::rules::biome::no_void_type_return::NoVoidTypeReturn as BiomeNoVoidTypeReturn;
 pub use crate::rules::biome::organize_imports::OrganizeImports as BiomeOrganizeImports;
 pub use crate::rules::biome::use_anchor_content::UseAnchorContent as BiomeUseAnchorContent;
@@ -86,6 +99,7 @@ pub use crate::rules::biome::use_simple_number_keys::UseSimpleNumberKeys as Biom
 pub use crate::rules::biome::use_single_js_doc_asterisk::UseSingleJsDocAsterisk as BiomeUseSingleJsDocAsterisk;
 pub use crate::rules::biome::use_static_response_methods::UseStaticResponseMethods as BiomeUseStaticResponseMethods;
 pub use crate::rules::biome::use_strict_mode::UseStrictMode as BiomeUseStrictMode;
+pub use crate::rules::biome::use_template::UseTemplate as BiomeUseTemplate;
 pub use crate::rules::biome::use_valid_test_title::UseValidTestTitle as BiomeUseValidTestTitle;
 pub use crate::rules::biome::use_while::UseWhile as BiomeUseWhile;
 pub use crate::rules::eslint::accessor_pairs::AccessorPairs as EslintAccessorPairs;
@@ -1889,23 +1903,32 @@ pub enum RuleEnum {
     BiomeNoAccumulatingSpread(BiomeNoAccumulatingSpread),
     BiomeNoArrayIndexKey(BiomeNoArrayIndexKey),
     BiomeNoAssignInExpressions(BiomeNoAssignInExpressions),
+    BiomeNoAutofocus(BiomeNoAutofocus),
+    BiomeNoBannedTypes(BiomeNoBannedTypes),
     BiomeNoBarrelFile(BiomeNoBarrelFile),
     BiomeNoBlankTarget(BiomeNoBlankTarget),
     BiomeNoComponentHookFactories(BiomeNoComponentHookFactories),
+    BiomeNoConfusingVoidType(BiomeNoConfusingVoidType),
     BiomeNoDelete(BiomeNoDelete),
     BiomeNoDeprecatedImports(BiomeNoDeprecatedImports),
     BiomeNoDoubleComparison(BiomeNoDoubleComparison),
     BiomeNoDuplicateParameters(BiomeNoDuplicateParameters),
     BiomeNoDuplicateTestHooks(BiomeNoDuplicateTestHooks),
     BiomeNoDynamicNamespaceImportAccess(BiomeNoDynamicNamespaceImportAccess),
+    BiomeNoEmptyInterface(BiomeNoEmptyInterface),
     BiomeNoEvolvingTypes(BiomeNoEvolvingTypes),
     BiomeNoExcessiveNestedCallbacks(BiomeNoExcessiveNestedCallbacks),
     BiomeNoFlatMapIdentity(BiomeNoFlatMapIdentity),
     BiomeNoFocusedTests(BiomeNoFocusedTests),
     BiomeNoForIn(BiomeNoForIn),
     BiomeNoGlobalDirnameFilename(BiomeNoGlobalDirnameFilename),
+    BiomeNoGlobalIsFinite(BiomeNoGlobalIsFinite),
+    BiomeNoGlobalIsNan(BiomeNoGlobalIsNan),
     BiomeNoImplicitAnyLet(BiomeNoImplicitAnyLet),
     BiomeNoImpliedEval(BiomeNoImpliedEval),
+    BiomeNoInnerDeclarations(BiomeNoInnerDeclarations),
+    BiomeNoInvalidBuiltinInstantiation(BiomeNoInvalidBuiltinInstantiation),
+    BiomeNoInvalidUseBeforeDeclaration(BiomeNoInvalidUseBeforeDeclaration),
     BiomeNoNextAsyncClientComponent(BiomeNoNextAsyncClientComponent),
     BiomeNoNoninteractiveElementInteractions(BiomeNoNoninteractiveElementInteractions),
     BiomeNoOctalEscape(BiomeNoOctalEscape),
@@ -1915,11 +1938,13 @@ pub enum RuleEnum {
     BiomeNoProcessEnv(BiomeNoProcessEnv),
     BiomeNoProcessGlobal(BiomeNoProcessGlobal),
     BiomeNoReExportAll(BiomeNoReExportAll),
+    BiomeNoRedeclare(BiomeNoRedeclare),
     BiomeNoRedundantDefaultExport(BiomeNoRedundantDefaultExport),
     BiomeNoRedundantRoles(BiomeNoRedundantRoles),
     BiomeNoRedundantUseStrict(BiomeNoRedundantUseStrict),
     BiomeNoRenderReturnValue(BiomeNoRenderReturnValue),
     BiomeNoRestrictedGlobals(BiomeNoRestrictedGlobals),
+    BiomeNoScriptUrl(BiomeNoScriptUrl),
     BiomeNoSecrets(BiomeNoSecrets),
     BiomeNoSkippedTests(BiomeNoSkippedTests),
     BiomeNoStringCaseMismatch(BiomeNoStringCaseMismatch),
@@ -1933,7 +1958,9 @@ pub enum RuleEnum {
     BiomeNoUnusedTemplateLiteral(BiomeNoUnusedTemplateLiteral),
     BiomeNoUselessContinue(BiomeNoUselessContinue),
     BiomeNoUselessElse(BiomeNoUselessElse),
+    BiomeNoUselessFragments(BiomeNoUselessFragments),
     BiomeNoUselessStringRaw(BiomeNoUselessStringRaw),
+    BiomeNoUselessUndefinedInitialization(BiomeNoUselessUndefinedInitialization),
     BiomeNoVoidTypeReturn(BiomeNoVoidTypeReturn),
     BiomeOrganizeImports(BiomeOrganizeImports),
     BiomeUseAnchorContent(BiomeUseAnchorContent),
@@ -1963,6 +1990,7 @@ pub enum RuleEnum {
     BiomeUseSingleJsDocAsterisk(BiomeUseSingleJsDocAsterisk),
     BiomeUseStaticResponseMethods(BiomeUseStaticResponseMethods),
     BiomeUseStrictMode(BiomeUseStrictMode),
+    BiomeUseTemplate(BiomeUseTemplate),
     BiomeUseValidTestTitle(BiomeUseValidTestTitle),
     BiomeUseWhile(BiomeUseWhile),
 }
@@ -2858,83 +2886,97 @@ const VUE_VALID_NEXT_TICK_ID: usize = 888usize;
 const BIOME_NO_ACCUMULATING_SPREAD_ID: usize = 889usize;
 const BIOME_NO_ARRAY_INDEX_KEY_ID: usize = 890usize;
 const BIOME_NO_ASSIGN_IN_EXPRESSIONS_ID: usize = 891usize;
-const BIOME_NO_BARREL_FILE_ID: usize = 892usize;
-const BIOME_NO_BLANK_TARGET_ID: usize = 893usize;
-const BIOME_NO_COMPONENT_HOOK_FACTORIES_ID: usize = 894usize;
-const BIOME_NO_DELETE_ID: usize = 895usize;
-const BIOME_NO_DEPRECATED_IMPORTS_ID: usize = 896usize;
-const BIOME_NO_DOUBLE_COMPARISON_ID: usize = 897usize;
-const BIOME_NO_DUPLICATE_PARAMETERS_ID: usize = 898usize;
-const BIOME_NO_DUPLICATE_TEST_HOOKS_ID: usize = 899usize;
-const BIOME_NO_DYNAMIC_NAMESPACE_IMPORT_ACCESS_ID: usize = 900usize;
-const BIOME_NO_EVOLVING_TYPES_ID: usize = 901usize;
-const BIOME_NO_EXCESSIVE_NESTED_CALLBACKS_ID: usize = 902usize;
-const BIOME_NO_FLAT_MAP_IDENTITY_ID: usize = 903usize;
-const BIOME_NO_FOCUSED_TESTS_ID: usize = 904usize;
-const BIOME_NO_FOR_IN_ID: usize = 905usize;
-const BIOME_NO_GLOBAL_DIRNAME_FILENAME_ID: usize = 906usize;
-const BIOME_NO_IMPLICIT_ANY_LET_ID: usize = 907usize;
-const BIOME_NO_IMPLIED_EVAL_ID: usize = 908usize;
-const BIOME_NO_NEXT_ASYNC_CLIENT_COMPONENT_ID: usize = 909usize;
-const BIOME_NO_NONINTERACTIVE_ELEMENT_INTERACTIONS_ID: usize = 910usize;
-const BIOME_NO_OCTAL_ESCAPE_ID: usize = 911usize;
-const BIOME_NO_PARAMETERS_ONLY_USED_IN_RECURSION_ID: usize = 912usize;
-const BIOME_NO_PATH_CONCAT_ID: usize = 913usize;
-const BIOME_NO_PRIVATE_IMPORTS_ID: usize = 914usize;
-const BIOME_NO_PROCESS_ENV_ID: usize = 915usize;
-const BIOME_NO_PROCESS_GLOBAL_ID: usize = 916usize;
-const BIOME_NO_RE_EXPORT_ALL_ID: usize = 917usize;
-const BIOME_NO_REDUNDANT_DEFAULT_EXPORT_ID: usize = 918usize;
-const BIOME_NO_REDUNDANT_ROLES_ID: usize = 919usize;
-const BIOME_NO_REDUNDANT_USE_STRICT_ID: usize = 920usize;
-const BIOME_NO_RENDER_RETURN_VALUE_ID: usize = 921usize;
-const BIOME_NO_RESTRICTED_GLOBALS_ID: usize = 922usize;
-const BIOME_NO_SECRETS_ID: usize = 923usize;
-const BIOME_NO_SKIPPED_TESTS_ID: usize = 924usize;
-const BIOME_NO_STRING_CASE_MISMATCH_ID: usize = 925usize;
-const BIOME_NO_SUSPICIOUS_SEMICOLON_IN_JSX_ID: usize = 926usize;
-const BIOME_NO_SVG_WITHOUT_TITLE_ID: usize = 927usize;
-const BIOME_NO_THIS_IN_STATIC_ID: usize = 928usize;
-const BIOME_NO_UNDECLARED_DEPENDENCIES_ID: usize = 929usize;
-const BIOME_NO_UNDECLARED_ENV_VARS_ID: usize = 930usize;
-const BIOME_NO_UNNECESSARY_TEMPLATE_EXPRESSION_ID: usize = 931usize;
-const BIOME_NO_UNSAFE_OPTIONAL_CHAINING_ID: usize = 932usize;
-const BIOME_NO_UNUSED_TEMPLATE_LITERAL_ID: usize = 933usize;
-const BIOME_NO_USELESS_CONTINUE_ID: usize = 934usize;
-const BIOME_NO_USELESS_ELSE_ID: usize = 935usize;
-const BIOME_NO_USELESS_STRING_RAW_ID: usize = 936usize;
-const BIOME_NO_VOID_TYPE_RETURN_ID: usize = 937usize;
-const BIOME_ORGANIZE_IMPORTS_ID: usize = 938usize;
-const BIOME_USE_ANCHOR_CONTENT_ID: usize = 939usize;
-const BIOME_USE_ARRAY_LITERALS_ID: usize = 940usize;
-const BIOME_USE_ARRAY_SOME_ID: usize = 941usize;
-const BIOME_USE_ARROW_FUNCTION_ID: usize = 942usize;
-const BIOME_USE_BIGINT_LITERALS_ID: usize = 943usize;
-const BIOME_USE_ERROR_CAUSE_ID: usize = 944usize;
-const BIOME_USE_EXHAUSTIVE_DEPENDENCIES_ID: usize = 945usize;
-const BIOME_USE_EXPORT_TYPE_ID: usize = 946usize;
-const BIOME_USE_FILENAMING_CONVENTION_ID: usize = 947usize;
-const BIOME_USE_FOCUSABLE_INTERACTIVE_ID: usize = 948usize;
-const BIOME_USE_HEADING_CONTENT_ID: usize = 949usize;
-const BIOME_USE_IMPORT_EXTENSIONS_ID: usize = 950usize;
-const BIOME_USE_ITERABLE_CALLBACK_RETURN_ID: usize = 951usize;
-const BIOME_USE_JSON_IMPORT_ATTRIBUTES_ID: usize = 952usize;
-const BIOME_USE_JSX_KEY_IN_ITERABLE_ID: usize = 953usize;
-const BIOME_USE_LITERAL_KEYS_ID: usize = 954usize;
-const BIOME_USE_LOWERCASE_TEST_TITLE_ID: usize = 955usize;
-const BIOME_USE_MATH_MIN_MAX_ID: usize = 956usize;
-const BIOME_USE_NODE_ASSERT_STRICT_ID: usize = 957usize;
-const BIOME_USE_NUMBER_NAMESPACE_ID: usize = 958usize;
-const BIOME_USE_OPTIONAL_CHAIN_ID: usize = 959usize;
-const BIOME_USE_REACT_ASYNC_SERVER_FUNCTION_ID: usize = 960usize;
-const BIOME_USE_SEMANTIC_ELEMENTS_ID: usize = 961usize;
-const BIOME_USE_SIMPLE_NUMBER_KEYS_ID: usize = 962usize;
-const BIOME_USE_SINGLE_JS_DOC_ASTERISK_ID: usize = 963usize;
-const BIOME_USE_STATIC_RESPONSE_METHODS_ID: usize = 964usize;
-const BIOME_USE_STRICT_MODE_ID: usize = 965usize;
-const BIOME_USE_VALID_TEST_TITLE_ID: usize = 966usize;
-const BIOME_USE_WHILE_ID: usize = 967usize;
-static RULE_NAMES: [&str; 968usize] = [
+const BIOME_NO_AUTOFOCUS_ID: usize = 892usize;
+const BIOME_NO_BANNED_TYPES_ID: usize = 893usize;
+const BIOME_NO_BARREL_FILE_ID: usize = 894usize;
+const BIOME_NO_BLANK_TARGET_ID: usize = 895usize;
+const BIOME_NO_COMPONENT_HOOK_FACTORIES_ID: usize = 896usize;
+const BIOME_NO_CONFUSING_VOID_TYPE_ID: usize = 897usize;
+const BIOME_NO_DELETE_ID: usize = 898usize;
+const BIOME_NO_DEPRECATED_IMPORTS_ID: usize = 899usize;
+const BIOME_NO_DOUBLE_COMPARISON_ID: usize = 900usize;
+const BIOME_NO_DUPLICATE_PARAMETERS_ID: usize = 901usize;
+const BIOME_NO_DUPLICATE_TEST_HOOKS_ID: usize = 902usize;
+const BIOME_NO_DYNAMIC_NAMESPACE_IMPORT_ACCESS_ID: usize = 903usize;
+const BIOME_NO_EMPTY_INTERFACE_ID: usize = 904usize;
+const BIOME_NO_EVOLVING_TYPES_ID: usize = 905usize;
+const BIOME_NO_EXCESSIVE_NESTED_CALLBACKS_ID: usize = 906usize;
+const BIOME_NO_FLAT_MAP_IDENTITY_ID: usize = 907usize;
+const BIOME_NO_FOCUSED_TESTS_ID: usize = 908usize;
+const BIOME_NO_FOR_IN_ID: usize = 909usize;
+const BIOME_NO_GLOBAL_DIRNAME_FILENAME_ID: usize = 910usize;
+const BIOME_NO_GLOBAL_IS_FINITE_ID: usize = 911usize;
+const BIOME_NO_GLOBAL_IS_NAN_ID: usize = 912usize;
+const BIOME_NO_IMPLICIT_ANY_LET_ID: usize = 913usize;
+const BIOME_NO_IMPLIED_EVAL_ID: usize = 914usize;
+const BIOME_NO_INNER_DECLARATIONS_ID: usize = 915usize;
+const BIOME_NO_INVALID_BUILTIN_INSTANTIATION_ID: usize = 916usize;
+const BIOME_NO_INVALID_USE_BEFORE_DECLARATION_ID: usize = 917usize;
+const BIOME_NO_NEXT_ASYNC_CLIENT_COMPONENT_ID: usize = 918usize;
+const BIOME_NO_NONINTERACTIVE_ELEMENT_INTERACTIONS_ID: usize = 919usize;
+const BIOME_NO_OCTAL_ESCAPE_ID: usize = 920usize;
+const BIOME_NO_PARAMETERS_ONLY_USED_IN_RECURSION_ID: usize = 921usize;
+const BIOME_NO_PATH_CONCAT_ID: usize = 922usize;
+const BIOME_NO_PRIVATE_IMPORTS_ID: usize = 923usize;
+const BIOME_NO_PROCESS_ENV_ID: usize = 924usize;
+const BIOME_NO_PROCESS_GLOBAL_ID: usize = 925usize;
+const BIOME_NO_RE_EXPORT_ALL_ID: usize = 926usize;
+const BIOME_NO_REDECLARE_ID: usize = 927usize;
+const BIOME_NO_REDUNDANT_DEFAULT_EXPORT_ID: usize = 928usize;
+const BIOME_NO_REDUNDANT_ROLES_ID: usize = 929usize;
+const BIOME_NO_REDUNDANT_USE_STRICT_ID: usize = 930usize;
+const BIOME_NO_RENDER_RETURN_VALUE_ID: usize = 931usize;
+const BIOME_NO_RESTRICTED_GLOBALS_ID: usize = 932usize;
+const BIOME_NO_SCRIPT_URL_ID: usize = 933usize;
+const BIOME_NO_SECRETS_ID: usize = 934usize;
+const BIOME_NO_SKIPPED_TESTS_ID: usize = 935usize;
+const BIOME_NO_STRING_CASE_MISMATCH_ID: usize = 936usize;
+const BIOME_NO_SUSPICIOUS_SEMICOLON_IN_JSX_ID: usize = 937usize;
+const BIOME_NO_SVG_WITHOUT_TITLE_ID: usize = 938usize;
+const BIOME_NO_THIS_IN_STATIC_ID: usize = 939usize;
+const BIOME_NO_UNDECLARED_DEPENDENCIES_ID: usize = 940usize;
+const BIOME_NO_UNDECLARED_ENV_VARS_ID: usize = 941usize;
+const BIOME_NO_UNNECESSARY_TEMPLATE_EXPRESSION_ID: usize = 942usize;
+const BIOME_NO_UNSAFE_OPTIONAL_CHAINING_ID: usize = 943usize;
+const BIOME_NO_UNUSED_TEMPLATE_LITERAL_ID: usize = 944usize;
+const BIOME_NO_USELESS_CONTINUE_ID: usize = 945usize;
+const BIOME_NO_USELESS_ELSE_ID: usize = 946usize;
+const BIOME_NO_USELESS_FRAGMENTS_ID: usize = 947usize;
+const BIOME_NO_USELESS_STRING_RAW_ID: usize = 948usize;
+const BIOME_NO_USELESS_UNDEFINED_INITIALIZATION_ID: usize = 949usize;
+const BIOME_NO_VOID_TYPE_RETURN_ID: usize = 950usize;
+const BIOME_ORGANIZE_IMPORTS_ID: usize = 951usize;
+const BIOME_USE_ANCHOR_CONTENT_ID: usize = 952usize;
+const BIOME_USE_ARRAY_LITERALS_ID: usize = 953usize;
+const BIOME_USE_ARRAY_SOME_ID: usize = 954usize;
+const BIOME_USE_ARROW_FUNCTION_ID: usize = 955usize;
+const BIOME_USE_BIGINT_LITERALS_ID: usize = 956usize;
+const BIOME_USE_ERROR_CAUSE_ID: usize = 957usize;
+const BIOME_USE_EXHAUSTIVE_DEPENDENCIES_ID: usize = 958usize;
+const BIOME_USE_EXPORT_TYPE_ID: usize = 959usize;
+const BIOME_USE_FILENAMING_CONVENTION_ID: usize = 960usize;
+const BIOME_USE_FOCUSABLE_INTERACTIVE_ID: usize = 961usize;
+const BIOME_USE_HEADING_CONTENT_ID: usize = 962usize;
+const BIOME_USE_IMPORT_EXTENSIONS_ID: usize = 963usize;
+const BIOME_USE_ITERABLE_CALLBACK_RETURN_ID: usize = 964usize;
+const BIOME_USE_JSON_IMPORT_ATTRIBUTES_ID: usize = 965usize;
+const BIOME_USE_JSX_KEY_IN_ITERABLE_ID: usize = 966usize;
+const BIOME_USE_LITERAL_KEYS_ID: usize = 967usize;
+const BIOME_USE_LOWERCASE_TEST_TITLE_ID: usize = 968usize;
+const BIOME_USE_MATH_MIN_MAX_ID: usize = 969usize;
+const BIOME_USE_NODE_ASSERT_STRICT_ID: usize = 970usize;
+const BIOME_USE_NUMBER_NAMESPACE_ID: usize = 971usize;
+const BIOME_USE_OPTIONAL_CHAIN_ID: usize = 972usize;
+const BIOME_USE_REACT_ASYNC_SERVER_FUNCTION_ID: usize = 973usize;
+const BIOME_USE_SEMANTIC_ELEMENTS_ID: usize = 974usize;
+const BIOME_USE_SIMPLE_NUMBER_KEYS_ID: usize = 975usize;
+const BIOME_USE_SINGLE_JS_DOC_ASTERISK_ID: usize = 976usize;
+const BIOME_USE_STATIC_RESPONSE_METHODS_ID: usize = 977usize;
+const BIOME_USE_STRICT_MODE_ID: usize = 978usize;
+const BIOME_USE_TEMPLATE_ID: usize = 979usize;
+const BIOME_USE_VALID_TEST_TITLE_ID: usize = 980usize;
+const BIOME_USE_WHILE_ID: usize = 981usize;
+static RULE_NAMES: [&str; 982usize] = [
     ImportConsistentTypeSpecifierStyle::NAME,
     ImportDefault::NAME,
     ImportExport::NAME,
@@ -3827,23 +3869,32 @@ static RULE_NAMES: [&str; 968usize] = [
     BiomeNoAccumulatingSpread::NAME,
     BiomeNoArrayIndexKey::NAME,
     BiomeNoAssignInExpressions::NAME,
+    BiomeNoAutofocus::NAME,
+    BiomeNoBannedTypes::NAME,
     BiomeNoBarrelFile::NAME,
     BiomeNoBlankTarget::NAME,
     BiomeNoComponentHookFactories::NAME,
+    BiomeNoConfusingVoidType::NAME,
     BiomeNoDelete::NAME,
     BiomeNoDeprecatedImports::NAME,
     BiomeNoDoubleComparison::NAME,
     BiomeNoDuplicateParameters::NAME,
     BiomeNoDuplicateTestHooks::NAME,
     BiomeNoDynamicNamespaceImportAccess::NAME,
+    BiomeNoEmptyInterface::NAME,
     BiomeNoEvolvingTypes::NAME,
     BiomeNoExcessiveNestedCallbacks::NAME,
     BiomeNoFlatMapIdentity::NAME,
     BiomeNoFocusedTests::NAME,
     BiomeNoForIn::NAME,
     BiomeNoGlobalDirnameFilename::NAME,
+    BiomeNoGlobalIsFinite::NAME,
+    BiomeNoGlobalIsNan::NAME,
     BiomeNoImplicitAnyLet::NAME,
     BiomeNoImpliedEval::NAME,
+    BiomeNoInnerDeclarations::NAME,
+    BiomeNoInvalidBuiltinInstantiation::NAME,
+    BiomeNoInvalidUseBeforeDeclaration::NAME,
     BiomeNoNextAsyncClientComponent::NAME,
     BiomeNoNoninteractiveElementInteractions::NAME,
     BiomeNoOctalEscape::NAME,
@@ -3853,11 +3904,13 @@ static RULE_NAMES: [&str; 968usize] = [
     BiomeNoProcessEnv::NAME,
     BiomeNoProcessGlobal::NAME,
     BiomeNoReExportAll::NAME,
+    BiomeNoRedeclare::NAME,
     BiomeNoRedundantDefaultExport::NAME,
     BiomeNoRedundantRoles::NAME,
     BiomeNoRedundantUseStrict::NAME,
     BiomeNoRenderReturnValue::NAME,
     BiomeNoRestrictedGlobals::NAME,
+    BiomeNoScriptUrl::NAME,
     BiomeNoSecrets::NAME,
     BiomeNoSkippedTests::NAME,
     BiomeNoStringCaseMismatch::NAME,
@@ -3871,7 +3924,9 @@ static RULE_NAMES: [&str; 968usize] = [
     BiomeNoUnusedTemplateLiteral::NAME,
     BiomeNoUselessContinue::NAME,
     BiomeNoUselessElse::NAME,
+    BiomeNoUselessFragments::NAME,
     BiomeNoUselessStringRaw::NAME,
+    BiomeNoUselessUndefinedInitialization::NAME,
     BiomeNoVoidTypeReturn::NAME,
     BiomeOrganizeImports::NAME,
     BiomeUseAnchorContent::NAME,
@@ -3901,6 +3956,7 @@ static RULE_NAMES: [&str; 968usize] = [
     BiomeUseSingleJsDocAsterisk::NAME,
     BiomeUseStaticResponseMethods::NAME,
     BiomeUseStrictMode::NAME,
+    BiomeUseTemplate::NAME,
     BiomeUseValidTestTitle::NAME,
     BiomeUseWhile::NAME,
 ];
@@ -4941,9 +4997,12 @@ impl RuleEnum {
             Self::BiomeNoAccumulatingSpread(_) => BIOME_NO_ACCUMULATING_SPREAD_ID,
             Self::BiomeNoArrayIndexKey(_) => BIOME_NO_ARRAY_INDEX_KEY_ID,
             Self::BiomeNoAssignInExpressions(_) => BIOME_NO_ASSIGN_IN_EXPRESSIONS_ID,
+            Self::BiomeNoAutofocus(_) => BIOME_NO_AUTOFOCUS_ID,
+            Self::BiomeNoBannedTypes(_) => BIOME_NO_BANNED_TYPES_ID,
             Self::BiomeNoBarrelFile(_) => BIOME_NO_BARREL_FILE_ID,
             Self::BiomeNoBlankTarget(_) => BIOME_NO_BLANK_TARGET_ID,
             Self::BiomeNoComponentHookFactories(_) => BIOME_NO_COMPONENT_HOOK_FACTORIES_ID,
+            Self::BiomeNoConfusingVoidType(_) => BIOME_NO_CONFUSING_VOID_TYPE_ID,
             Self::BiomeNoDelete(_) => BIOME_NO_DELETE_ID,
             Self::BiomeNoDeprecatedImports(_) => BIOME_NO_DEPRECATED_IMPORTS_ID,
             Self::BiomeNoDoubleComparison(_) => BIOME_NO_DOUBLE_COMPARISON_ID,
@@ -4952,14 +5011,24 @@ impl RuleEnum {
             Self::BiomeNoDynamicNamespaceImportAccess(_) => {
                 BIOME_NO_DYNAMIC_NAMESPACE_IMPORT_ACCESS_ID
             }
+            Self::BiomeNoEmptyInterface(_) => BIOME_NO_EMPTY_INTERFACE_ID,
             Self::BiomeNoEvolvingTypes(_) => BIOME_NO_EVOLVING_TYPES_ID,
             Self::BiomeNoExcessiveNestedCallbacks(_) => BIOME_NO_EXCESSIVE_NESTED_CALLBACKS_ID,
             Self::BiomeNoFlatMapIdentity(_) => BIOME_NO_FLAT_MAP_IDENTITY_ID,
             Self::BiomeNoFocusedTests(_) => BIOME_NO_FOCUSED_TESTS_ID,
             Self::BiomeNoForIn(_) => BIOME_NO_FOR_IN_ID,
             Self::BiomeNoGlobalDirnameFilename(_) => BIOME_NO_GLOBAL_DIRNAME_FILENAME_ID,
+            Self::BiomeNoGlobalIsFinite(_) => BIOME_NO_GLOBAL_IS_FINITE_ID,
+            Self::BiomeNoGlobalIsNan(_) => BIOME_NO_GLOBAL_IS_NAN_ID,
             Self::BiomeNoImplicitAnyLet(_) => BIOME_NO_IMPLICIT_ANY_LET_ID,
             Self::BiomeNoImpliedEval(_) => BIOME_NO_IMPLIED_EVAL_ID,
+            Self::BiomeNoInnerDeclarations(_) => BIOME_NO_INNER_DECLARATIONS_ID,
+            Self::BiomeNoInvalidBuiltinInstantiation(_) => {
+                BIOME_NO_INVALID_BUILTIN_INSTANTIATION_ID
+            }
+            Self::BiomeNoInvalidUseBeforeDeclaration(_) => {
+                BIOME_NO_INVALID_USE_BEFORE_DECLARATION_ID
+            }
             Self::BiomeNoNextAsyncClientComponent(_) => BIOME_NO_NEXT_ASYNC_CLIENT_COMPONENT_ID,
             Self::BiomeNoNoninteractiveElementInteractions(_) => {
                 BIOME_NO_NONINTERACTIVE_ELEMENT_INTERACTIONS_ID
@@ -4973,11 +5042,13 @@ impl RuleEnum {
             Self::BiomeNoProcessEnv(_) => BIOME_NO_PROCESS_ENV_ID,
             Self::BiomeNoProcessGlobal(_) => BIOME_NO_PROCESS_GLOBAL_ID,
             Self::BiomeNoReExportAll(_) => BIOME_NO_RE_EXPORT_ALL_ID,
+            Self::BiomeNoRedeclare(_) => BIOME_NO_REDECLARE_ID,
             Self::BiomeNoRedundantDefaultExport(_) => BIOME_NO_REDUNDANT_DEFAULT_EXPORT_ID,
             Self::BiomeNoRedundantRoles(_) => BIOME_NO_REDUNDANT_ROLES_ID,
             Self::BiomeNoRedundantUseStrict(_) => BIOME_NO_REDUNDANT_USE_STRICT_ID,
             Self::BiomeNoRenderReturnValue(_) => BIOME_NO_RENDER_RETURN_VALUE_ID,
             Self::BiomeNoRestrictedGlobals(_) => BIOME_NO_RESTRICTED_GLOBALS_ID,
+            Self::BiomeNoScriptUrl(_) => BIOME_NO_SCRIPT_URL_ID,
             Self::BiomeNoSecrets(_) => BIOME_NO_SECRETS_ID,
             Self::BiomeNoSkippedTests(_) => BIOME_NO_SKIPPED_TESTS_ID,
             Self::BiomeNoStringCaseMismatch(_) => BIOME_NO_STRING_CASE_MISMATCH_ID,
@@ -4993,7 +5064,11 @@ impl RuleEnum {
             Self::BiomeNoUnusedTemplateLiteral(_) => BIOME_NO_UNUSED_TEMPLATE_LITERAL_ID,
             Self::BiomeNoUselessContinue(_) => BIOME_NO_USELESS_CONTINUE_ID,
             Self::BiomeNoUselessElse(_) => BIOME_NO_USELESS_ELSE_ID,
+            Self::BiomeNoUselessFragments(_) => BIOME_NO_USELESS_FRAGMENTS_ID,
             Self::BiomeNoUselessStringRaw(_) => BIOME_NO_USELESS_STRING_RAW_ID,
+            Self::BiomeNoUselessUndefinedInitialization(_) => {
+                BIOME_NO_USELESS_UNDEFINED_INITIALIZATION_ID
+            }
             Self::BiomeNoVoidTypeReturn(_) => BIOME_NO_VOID_TYPE_RETURN_ID,
             Self::BiomeOrganizeImports(_) => BIOME_ORGANIZE_IMPORTS_ID,
             Self::BiomeUseAnchorContent(_) => BIOME_USE_ANCHOR_CONTENT_ID,
@@ -5023,6 +5098,7 @@ impl RuleEnum {
             Self::BiomeUseSingleJsDocAsterisk(_) => BIOME_USE_SINGLE_JS_DOC_ASTERISK_ID,
             Self::BiomeUseStaticResponseMethods(_) => BIOME_USE_STATIC_RESPONSE_METHODS_ID,
             Self::BiomeUseStrictMode(_) => BIOME_USE_STRICT_MODE_ID,
+            Self::BiomeUseTemplate(_) => BIOME_USE_TEMPLATE_ID,
             Self::BiomeUseValidTestTitle(_) => BIOME_USE_VALID_TEST_TITLE_ID,
             Self::BiomeUseWhile(_) => BIOME_USE_WHILE_ID,
         }
@@ -6114,9 +6190,12 @@ impl RuleEnum {
             Self::BiomeNoAccumulatingSpread(_) => BiomeNoAccumulatingSpread::CATEGORY,
             Self::BiomeNoArrayIndexKey(_) => BiomeNoArrayIndexKey::CATEGORY,
             Self::BiomeNoAssignInExpressions(_) => BiomeNoAssignInExpressions::CATEGORY,
+            Self::BiomeNoAutofocus(_) => BiomeNoAutofocus::CATEGORY,
+            Self::BiomeNoBannedTypes(_) => BiomeNoBannedTypes::CATEGORY,
             Self::BiomeNoBarrelFile(_) => BiomeNoBarrelFile::CATEGORY,
             Self::BiomeNoBlankTarget(_) => BiomeNoBlankTarget::CATEGORY,
             Self::BiomeNoComponentHookFactories(_) => BiomeNoComponentHookFactories::CATEGORY,
+            Self::BiomeNoConfusingVoidType(_) => BiomeNoConfusingVoidType::CATEGORY,
             Self::BiomeNoDelete(_) => BiomeNoDelete::CATEGORY,
             Self::BiomeNoDeprecatedImports(_) => BiomeNoDeprecatedImports::CATEGORY,
             Self::BiomeNoDoubleComparison(_) => BiomeNoDoubleComparison::CATEGORY,
@@ -6125,14 +6204,24 @@ impl RuleEnum {
             Self::BiomeNoDynamicNamespaceImportAccess(_) => {
                 BiomeNoDynamicNamespaceImportAccess::CATEGORY
             }
+            Self::BiomeNoEmptyInterface(_) => BiomeNoEmptyInterface::CATEGORY,
             Self::BiomeNoEvolvingTypes(_) => BiomeNoEvolvingTypes::CATEGORY,
             Self::BiomeNoExcessiveNestedCallbacks(_) => BiomeNoExcessiveNestedCallbacks::CATEGORY,
             Self::BiomeNoFlatMapIdentity(_) => BiomeNoFlatMapIdentity::CATEGORY,
             Self::BiomeNoFocusedTests(_) => BiomeNoFocusedTests::CATEGORY,
             Self::BiomeNoForIn(_) => BiomeNoForIn::CATEGORY,
             Self::BiomeNoGlobalDirnameFilename(_) => BiomeNoGlobalDirnameFilename::CATEGORY,
+            Self::BiomeNoGlobalIsFinite(_) => BiomeNoGlobalIsFinite::CATEGORY,
+            Self::BiomeNoGlobalIsNan(_) => BiomeNoGlobalIsNan::CATEGORY,
             Self::BiomeNoImplicitAnyLet(_) => BiomeNoImplicitAnyLet::CATEGORY,
             Self::BiomeNoImpliedEval(_) => BiomeNoImpliedEval::CATEGORY,
+            Self::BiomeNoInnerDeclarations(_) => BiomeNoInnerDeclarations::CATEGORY,
+            Self::BiomeNoInvalidBuiltinInstantiation(_) => {
+                BiomeNoInvalidBuiltinInstantiation::CATEGORY
+            }
+            Self::BiomeNoInvalidUseBeforeDeclaration(_) => {
+                BiomeNoInvalidUseBeforeDeclaration::CATEGORY
+            }
             Self::BiomeNoNextAsyncClientComponent(_) => BiomeNoNextAsyncClientComponent::CATEGORY,
             Self::BiomeNoNoninteractiveElementInteractions(_) => {
                 BiomeNoNoninteractiveElementInteractions::CATEGORY
@@ -6146,11 +6235,13 @@ impl RuleEnum {
             Self::BiomeNoProcessEnv(_) => BiomeNoProcessEnv::CATEGORY,
             Self::BiomeNoProcessGlobal(_) => BiomeNoProcessGlobal::CATEGORY,
             Self::BiomeNoReExportAll(_) => BiomeNoReExportAll::CATEGORY,
+            Self::BiomeNoRedeclare(_) => BiomeNoRedeclare::CATEGORY,
             Self::BiomeNoRedundantDefaultExport(_) => BiomeNoRedundantDefaultExport::CATEGORY,
             Self::BiomeNoRedundantRoles(_) => BiomeNoRedundantRoles::CATEGORY,
             Self::BiomeNoRedundantUseStrict(_) => BiomeNoRedundantUseStrict::CATEGORY,
             Self::BiomeNoRenderReturnValue(_) => BiomeNoRenderReturnValue::CATEGORY,
             Self::BiomeNoRestrictedGlobals(_) => BiomeNoRestrictedGlobals::CATEGORY,
+            Self::BiomeNoScriptUrl(_) => BiomeNoScriptUrl::CATEGORY,
             Self::BiomeNoSecrets(_) => BiomeNoSecrets::CATEGORY,
             Self::BiomeNoSkippedTests(_) => BiomeNoSkippedTests::CATEGORY,
             Self::BiomeNoStringCaseMismatch(_) => BiomeNoStringCaseMismatch::CATEGORY,
@@ -6166,7 +6257,11 @@ impl RuleEnum {
             Self::BiomeNoUnusedTemplateLiteral(_) => BiomeNoUnusedTemplateLiteral::CATEGORY,
             Self::BiomeNoUselessContinue(_) => BiomeNoUselessContinue::CATEGORY,
             Self::BiomeNoUselessElse(_) => BiomeNoUselessElse::CATEGORY,
+            Self::BiomeNoUselessFragments(_) => BiomeNoUselessFragments::CATEGORY,
             Self::BiomeNoUselessStringRaw(_) => BiomeNoUselessStringRaw::CATEGORY,
+            Self::BiomeNoUselessUndefinedInitialization(_) => {
+                BiomeNoUselessUndefinedInitialization::CATEGORY
+            }
             Self::BiomeNoVoidTypeReturn(_) => BiomeNoVoidTypeReturn::CATEGORY,
             Self::BiomeOrganizeImports(_) => BiomeOrganizeImports::CATEGORY,
             Self::BiomeUseAnchorContent(_) => BiomeUseAnchorContent::CATEGORY,
@@ -6196,6 +6291,7 @@ impl RuleEnum {
             Self::BiomeUseSingleJsDocAsterisk(_) => BiomeUseSingleJsDocAsterisk::CATEGORY,
             Self::BiomeUseStaticResponseMethods(_) => BiomeUseStaticResponseMethods::CATEGORY,
             Self::BiomeUseStrictMode(_) => BiomeUseStrictMode::CATEGORY,
+            Self::BiomeUseTemplate(_) => BiomeUseTemplate::CATEGORY,
             Self::BiomeUseValidTestTitle(_) => BiomeUseValidTestTitle::CATEGORY,
             Self::BiomeUseWhile(_) => BiomeUseWhile::CATEGORY,
         }
@@ -7217,9 +7313,12 @@ impl RuleEnum {
             Self::BiomeNoAccumulatingSpread(_) => BiomeNoAccumulatingSpread::FIX,
             Self::BiomeNoArrayIndexKey(_) => BiomeNoArrayIndexKey::FIX,
             Self::BiomeNoAssignInExpressions(_) => BiomeNoAssignInExpressions::FIX,
+            Self::BiomeNoAutofocus(_) => BiomeNoAutofocus::FIX,
+            Self::BiomeNoBannedTypes(_) => BiomeNoBannedTypes::FIX,
             Self::BiomeNoBarrelFile(_) => BiomeNoBarrelFile::FIX,
             Self::BiomeNoBlankTarget(_) => BiomeNoBlankTarget::FIX,
             Self::BiomeNoComponentHookFactories(_) => BiomeNoComponentHookFactories::FIX,
+            Self::BiomeNoConfusingVoidType(_) => BiomeNoConfusingVoidType::FIX,
             Self::BiomeNoDelete(_) => BiomeNoDelete::FIX,
             Self::BiomeNoDeprecatedImports(_) => BiomeNoDeprecatedImports::FIX,
             Self::BiomeNoDoubleComparison(_) => BiomeNoDoubleComparison::FIX,
@@ -7228,14 +7327,20 @@ impl RuleEnum {
             Self::BiomeNoDynamicNamespaceImportAccess(_) => {
                 BiomeNoDynamicNamespaceImportAccess::FIX
             }
+            Self::BiomeNoEmptyInterface(_) => BiomeNoEmptyInterface::FIX,
             Self::BiomeNoEvolvingTypes(_) => BiomeNoEvolvingTypes::FIX,
             Self::BiomeNoExcessiveNestedCallbacks(_) => BiomeNoExcessiveNestedCallbacks::FIX,
             Self::BiomeNoFlatMapIdentity(_) => BiomeNoFlatMapIdentity::FIX,
             Self::BiomeNoFocusedTests(_) => BiomeNoFocusedTests::FIX,
             Self::BiomeNoForIn(_) => BiomeNoForIn::FIX,
             Self::BiomeNoGlobalDirnameFilename(_) => BiomeNoGlobalDirnameFilename::FIX,
+            Self::BiomeNoGlobalIsFinite(_) => BiomeNoGlobalIsFinite::FIX,
+            Self::BiomeNoGlobalIsNan(_) => BiomeNoGlobalIsNan::FIX,
             Self::BiomeNoImplicitAnyLet(_) => BiomeNoImplicitAnyLet::FIX,
             Self::BiomeNoImpliedEval(_) => BiomeNoImpliedEval::FIX,
+            Self::BiomeNoInnerDeclarations(_) => BiomeNoInnerDeclarations::FIX,
+            Self::BiomeNoInvalidBuiltinInstantiation(_) => BiomeNoInvalidBuiltinInstantiation::FIX,
+            Self::BiomeNoInvalidUseBeforeDeclaration(_) => BiomeNoInvalidUseBeforeDeclaration::FIX,
             Self::BiomeNoNextAsyncClientComponent(_) => BiomeNoNextAsyncClientComponent::FIX,
             Self::BiomeNoNoninteractiveElementInteractions(_) => {
                 BiomeNoNoninteractiveElementInteractions::FIX
@@ -7249,11 +7354,13 @@ impl RuleEnum {
             Self::BiomeNoProcessEnv(_) => BiomeNoProcessEnv::FIX,
             Self::BiomeNoProcessGlobal(_) => BiomeNoProcessGlobal::FIX,
             Self::BiomeNoReExportAll(_) => BiomeNoReExportAll::FIX,
+            Self::BiomeNoRedeclare(_) => BiomeNoRedeclare::FIX,
             Self::BiomeNoRedundantDefaultExport(_) => BiomeNoRedundantDefaultExport::FIX,
             Self::BiomeNoRedundantRoles(_) => BiomeNoRedundantRoles::FIX,
             Self::BiomeNoRedundantUseStrict(_) => BiomeNoRedundantUseStrict::FIX,
             Self::BiomeNoRenderReturnValue(_) => BiomeNoRenderReturnValue::FIX,
             Self::BiomeNoRestrictedGlobals(_) => BiomeNoRestrictedGlobals::FIX,
+            Self::BiomeNoScriptUrl(_) => BiomeNoScriptUrl::FIX,
             Self::BiomeNoSecrets(_) => BiomeNoSecrets::FIX,
             Self::BiomeNoSkippedTests(_) => BiomeNoSkippedTests::FIX,
             Self::BiomeNoStringCaseMismatch(_) => BiomeNoStringCaseMismatch::FIX,
@@ -7269,7 +7376,11 @@ impl RuleEnum {
             Self::BiomeNoUnusedTemplateLiteral(_) => BiomeNoUnusedTemplateLiteral::FIX,
             Self::BiomeNoUselessContinue(_) => BiomeNoUselessContinue::FIX,
             Self::BiomeNoUselessElse(_) => BiomeNoUselessElse::FIX,
+            Self::BiomeNoUselessFragments(_) => BiomeNoUselessFragments::FIX,
             Self::BiomeNoUselessStringRaw(_) => BiomeNoUselessStringRaw::FIX,
+            Self::BiomeNoUselessUndefinedInitialization(_) => {
+                BiomeNoUselessUndefinedInitialization::FIX
+            }
             Self::BiomeNoVoidTypeReturn(_) => BiomeNoVoidTypeReturn::FIX,
             Self::BiomeOrganizeImports(_) => BiomeOrganizeImports::FIX,
             Self::BiomeUseAnchorContent(_) => BiomeUseAnchorContent::FIX,
@@ -7299,6 +7410,7 @@ impl RuleEnum {
             Self::BiomeUseSingleJsDocAsterisk(_) => BiomeUseSingleJsDocAsterisk::FIX,
             Self::BiomeUseStaticResponseMethods(_) => BiomeUseStaticResponseMethods::FIX,
             Self::BiomeUseStrictMode(_) => BiomeUseStrictMode::FIX,
+            Self::BiomeUseTemplate(_) => BiomeUseTemplate::FIX,
             Self::BiomeUseValidTestTitle(_) => BiomeUseValidTestTitle::FIX,
             Self::BiomeUseWhile(_) => BiomeUseWhile::FIX,
         }
@@ -8616,11 +8728,14 @@ impl RuleEnum {
             Self::BiomeNoAccumulatingSpread(_) => BiomeNoAccumulatingSpread::documentation(),
             Self::BiomeNoArrayIndexKey(_) => BiomeNoArrayIndexKey::documentation(),
             Self::BiomeNoAssignInExpressions(_) => BiomeNoAssignInExpressions::documentation(),
+            Self::BiomeNoAutofocus(_) => BiomeNoAutofocus::documentation(),
+            Self::BiomeNoBannedTypes(_) => BiomeNoBannedTypes::documentation(),
             Self::BiomeNoBarrelFile(_) => BiomeNoBarrelFile::documentation(),
             Self::BiomeNoBlankTarget(_) => BiomeNoBlankTarget::documentation(),
             Self::BiomeNoComponentHookFactories(_) => {
                 BiomeNoComponentHookFactories::documentation()
             }
+            Self::BiomeNoConfusingVoidType(_) => BiomeNoConfusingVoidType::documentation(),
             Self::BiomeNoDelete(_) => BiomeNoDelete::documentation(),
             Self::BiomeNoDeprecatedImports(_) => BiomeNoDeprecatedImports::documentation(),
             Self::BiomeNoDoubleComparison(_) => BiomeNoDoubleComparison::documentation(),
@@ -8629,6 +8744,7 @@ impl RuleEnum {
             Self::BiomeNoDynamicNamespaceImportAccess(_) => {
                 BiomeNoDynamicNamespaceImportAccess::documentation()
             }
+            Self::BiomeNoEmptyInterface(_) => BiomeNoEmptyInterface::documentation(),
             Self::BiomeNoEvolvingTypes(_) => BiomeNoEvolvingTypes::documentation(),
             Self::BiomeNoExcessiveNestedCallbacks(_) => {
                 BiomeNoExcessiveNestedCallbacks::documentation()
@@ -8637,8 +8753,17 @@ impl RuleEnum {
             Self::BiomeNoFocusedTests(_) => BiomeNoFocusedTests::documentation(),
             Self::BiomeNoForIn(_) => BiomeNoForIn::documentation(),
             Self::BiomeNoGlobalDirnameFilename(_) => BiomeNoGlobalDirnameFilename::documentation(),
+            Self::BiomeNoGlobalIsFinite(_) => BiomeNoGlobalIsFinite::documentation(),
+            Self::BiomeNoGlobalIsNan(_) => BiomeNoGlobalIsNan::documentation(),
             Self::BiomeNoImplicitAnyLet(_) => BiomeNoImplicitAnyLet::documentation(),
             Self::BiomeNoImpliedEval(_) => BiomeNoImpliedEval::documentation(),
+            Self::BiomeNoInnerDeclarations(_) => BiomeNoInnerDeclarations::documentation(),
+            Self::BiomeNoInvalidBuiltinInstantiation(_) => {
+                BiomeNoInvalidBuiltinInstantiation::documentation()
+            }
+            Self::BiomeNoInvalidUseBeforeDeclaration(_) => {
+                BiomeNoInvalidUseBeforeDeclaration::documentation()
+            }
             Self::BiomeNoNextAsyncClientComponent(_) => {
                 BiomeNoNextAsyncClientComponent::documentation()
             }
@@ -8654,6 +8779,7 @@ impl RuleEnum {
             Self::BiomeNoProcessEnv(_) => BiomeNoProcessEnv::documentation(),
             Self::BiomeNoProcessGlobal(_) => BiomeNoProcessGlobal::documentation(),
             Self::BiomeNoReExportAll(_) => BiomeNoReExportAll::documentation(),
+            Self::BiomeNoRedeclare(_) => BiomeNoRedeclare::documentation(),
             Self::BiomeNoRedundantDefaultExport(_) => {
                 BiomeNoRedundantDefaultExport::documentation()
             }
@@ -8661,6 +8787,7 @@ impl RuleEnum {
             Self::BiomeNoRedundantUseStrict(_) => BiomeNoRedundantUseStrict::documentation(),
             Self::BiomeNoRenderReturnValue(_) => BiomeNoRenderReturnValue::documentation(),
             Self::BiomeNoRestrictedGlobals(_) => BiomeNoRestrictedGlobals::documentation(),
+            Self::BiomeNoScriptUrl(_) => BiomeNoScriptUrl::documentation(),
             Self::BiomeNoSecrets(_) => BiomeNoSecrets::documentation(),
             Self::BiomeNoSkippedTests(_) => BiomeNoSkippedTests::documentation(),
             Self::BiomeNoStringCaseMismatch(_) => BiomeNoStringCaseMismatch::documentation(),
@@ -8682,7 +8809,11 @@ impl RuleEnum {
             Self::BiomeNoUnusedTemplateLiteral(_) => BiomeNoUnusedTemplateLiteral::documentation(),
             Self::BiomeNoUselessContinue(_) => BiomeNoUselessContinue::documentation(),
             Self::BiomeNoUselessElse(_) => BiomeNoUselessElse::documentation(),
+            Self::BiomeNoUselessFragments(_) => BiomeNoUselessFragments::documentation(),
             Self::BiomeNoUselessStringRaw(_) => BiomeNoUselessStringRaw::documentation(),
+            Self::BiomeNoUselessUndefinedInitialization(_) => {
+                BiomeNoUselessUndefinedInitialization::documentation()
+            }
             Self::BiomeNoVoidTypeReturn(_) => BiomeNoVoidTypeReturn::documentation(),
             Self::BiomeOrganizeImports(_) => BiomeOrganizeImports::documentation(),
             Self::BiomeUseAnchorContent(_) => BiomeUseAnchorContent::documentation(),
@@ -8720,6 +8851,7 @@ impl RuleEnum {
                 BiomeUseStaticResponseMethods::documentation()
             }
             Self::BiomeUseStrictMode(_) => BiomeUseStrictMode::documentation(),
+            Self::BiomeUseTemplate(_) => BiomeUseTemplate::documentation(),
             Self::BiomeUseValidTestTitle(_) => BiomeUseValidTestTitle::documentation(),
             Self::BiomeUseWhile(_) => BiomeUseWhile::documentation(),
         }
@@ -11301,6 +11433,10 @@ impl RuleEnum {
                 BiomeNoAssignInExpressions::config_schema(generator)
                     .or_else(|| BiomeNoAssignInExpressions::schema(generator))
             }
+            Self::BiomeNoAutofocus(_) => BiomeNoAutofocus::config_schema(generator)
+                .or_else(|| BiomeNoAutofocus::schema(generator)),
+            Self::BiomeNoBannedTypes(_) => BiomeNoBannedTypes::config_schema(generator)
+                .or_else(|| BiomeNoBannedTypes::schema(generator)),
             Self::BiomeNoBarrelFile(_) => BiomeNoBarrelFile::config_schema(generator)
                 .or_else(|| BiomeNoBarrelFile::schema(generator)),
             Self::BiomeNoBlankTarget(_) => BiomeNoBlankTarget::config_schema(generator)
@@ -11309,6 +11445,8 @@ impl RuleEnum {
                 BiomeNoComponentHookFactories::config_schema(generator)
                     .or_else(|| BiomeNoComponentHookFactories::schema(generator))
             }
+            Self::BiomeNoConfusingVoidType(_) => BiomeNoConfusingVoidType::config_schema(generator)
+                .or_else(|| BiomeNoConfusingVoidType::schema(generator)),
             Self::BiomeNoDelete(_) => {
                 BiomeNoDelete::config_schema(generator).or_else(|| BiomeNoDelete::schema(generator))
             }
@@ -11328,6 +11466,8 @@ impl RuleEnum {
                 BiomeNoDynamicNamespaceImportAccess::config_schema(generator)
                     .or_else(|| BiomeNoDynamicNamespaceImportAccess::schema(generator))
             }
+            Self::BiomeNoEmptyInterface(_) => BiomeNoEmptyInterface::config_schema(generator)
+                .or_else(|| BiomeNoEmptyInterface::schema(generator)),
             Self::BiomeNoEvolvingTypes(_) => BiomeNoEvolvingTypes::config_schema(generator)
                 .or_else(|| BiomeNoEvolvingTypes::schema(generator)),
             Self::BiomeNoExcessiveNestedCallbacks(_) => {
@@ -11345,10 +11485,24 @@ impl RuleEnum {
                 BiomeNoGlobalDirnameFilename::config_schema(generator)
                     .or_else(|| BiomeNoGlobalDirnameFilename::schema(generator))
             }
+            Self::BiomeNoGlobalIsFinite(_) => BiomeNoGlobalIsFinite::config_schema(generator)
+                .or_else(|| BiomeNoGlobalIsFinite::schema(generator)),
+            Self::BiomeNoGlobalIsNan(_) => BiomeNoGlobalIsNan::config_schema(generator)
+                .or_else(|| BiomeNoGlobalIsNan::schema(generator)),
             Self::BiomeNoImplicitAnyLet(_) => BiomeNoImplicitAnyLet::config_schema(generator)
                 .or_else(|| BiomeNoImplicitAnyLet::schema(generator)),
             Self::BiomeNoImpliedEval(_) => BiomeNoImpliedEval::config_schema(generator)
                 .or_else(|| BiomeNoImpliedEval::schema(generator)),
+            Self::BiomeNoInnerDeclarations(_) => BiomeNoInnerDeclarations::config_schema(generator)
+                .or_else(|| BiomeNoInnerDeclarations::schema(generator)),
+            Self::BiomeNoInvalidBuiltinInstantiation(_) => {
+                BiomeNoInvalidBuiltinInstantiation::config_schema(generator)
+                    .or_else(|| BiomeNoInvalidBuiltinInstantiation::schema(generator))
+            }
+            Self::BiomeNoInvalidUseBeforeDeclaration(_) => {
+                BiomeNoInvalidUseBeforeDeclaration::config_schema(generator)
+                    .or_else(|| BiomeNoInvalidUseBeforeDeclaration::schema(generator))
+            }
             Self::BiomeNoNextAsyncClientComponent(_) => {
                 BiomeNoNextAsyncClientComponent::config_schema(generator)
                     .or_else(|| BiomeNoNextAsyncClientComponent::schema(generator))
@@ -11373,6 +11527,8 @@ impl RuleEnum {
                 .or_else(|| BiomeNoProcessGlobal::schema(generator)),
             Self::BiomeNoReExportAll(_) => BiomeNoReExportAll::config_schema(generator)
                 .or_else(|| BiomeNoReExportAll::schema(generator)),
+            Self::BiomeNoRedeclare(_) => BiomeNoRedeclare::config_schema(generator)
+                .or_else(|| BiomeNoRedeclare::schema(generator)),
             Self::BiomeNoRedundantDefaultExport(_) => {
                 BiomeNoRedundantDefaultExport::config_schema(generator)
                     .or_else(|| BiomeNoRedundantDefaultExport::schema(generator))
@@ -11387,6 +11543,8 @@ impl RuleEnum {
                 .or_else(|| BiomeNoRenderReturnValue::schema(generator)),
             Self::BiomeNoRestrictedGlobals(_) => BiomeNoRestrictedGlobals::config_schema(generator)
                 .or_else(|| BiomeNoRestrictedGlobals::schema(generator)),
+            Self::BiomeNoScriptUrl(_) => BiomeNoScriptUrl::config_schema(generator)
+                .or_else(|| BiomeNoScriptUrl::schema(generator)),
             Self::BiomeNoSecrets(_) => BiomeNoSecrets::config_schema(generator)
                 .or_else(|| BiomeNoSecrets::schema(generator)),
             Self::BiomeNoSkippedTests(_) => BiomeNoSkippedTests::config_schema(generator)
@@ -11425,8 +11583,14 @@ impl RuleEnum {
                 .or_else(|| BiomeNoUselessContinue::schema(generator)),
             Self::BiomeNoUselessElse(_) => BiomeNoUselessElse::config_schema(generator)
                 .or_else(|| BiomeNoUselessElse::schema(generator)),
+            Self::BiomeNoUselessFragments(_) => BiomeNoUselessFragments::config_schema(generator)
+                .or_else(|| BiomeNoUselessFragments::schema(generator)),
             Self::BiomeNoUselessStringRaw(_) => BiomeNoUselessStringRaw::config_schema(generator)
                 .or_else(|| BiomeNoUselessStringRaw::schema(generator)),
+            Self::BiomeNoUselessUndefinedInitialization(_) => {
+                BiomeNoUselessUndefinedInitialization::config_schema(generator)
+                    .or_else(|| BiomeNoUselessUndefinedInitialization::schema(generator))
+            }
             Self::BiomeNoVoidTypeReturn(_) => BiomeNoVoidTypeReturn::config_schema(generator)
                 .or_else(|| BiomeNoVoidTypeReturn::schema(generator)),
             Self::BiomeOrganizeImports(_) => BiomeOrganizeImports::config_schema(generator)
@@ -11503,6 +11667,8 @@ impl RuleEnum {
             }
             Self::BiomeUseStrictMode(_) => BiomeUseStrictMode::config_schema(generator)
                 .or_else(|| BiomeUseStrictMode::schema(generator)),
+            Self::BiomeUseTemplate(_) => BiomeUseTemplate::config_schema(generator)
+                .or_else(|| BiomeUseTemplate::schema(generator)),
             Self::BiomeUseValidTestTitle(_) => BiomeUseValidTestTitle::config_schema(generator)
                 .or_else(|| BiomeUseValidTestTitle::schema(generator)),
             Self::BiomeUseWhile(_) => {
@@ -12404,23 +12570,32 @@ impl RuleEnum {
             Self::BiomeNoAccumulatingSpread(_) => "biome",
             Self::BiomeNoArrayIndexKey(_) => "biome",
             Self::BiomeNoAssignInExpressions(_) => "biome",
+            Self::BiomeNoAutofocus(_) => "biome",
+            Self::BiomeNoBannedTypes(_) => "biome",
             Self::BiomeNoBarrelFile(_) => "biome",
             Self::BiomeNoBlankTarget(_) => "biome",
             Self::BiomeNoComponentHookFactories(_) => "biome",
+            Self::BiomeNoConfusingVoidType(_) => "biome",
             Self::BiomeNoDelete(_) => "biome",
             Self::BiomeNoDeprecatedImports(_) => "biome",
             Self::BiomeNoDoubleComparison(_) => "biome",
             Self::BiomeNoDuplicateParameters(_) => "biome",
             Self::BiomeNoDuplicateTestHooks(_) => "biome",
             Self::BiomeNoDynamicNamespaceImportAccess(_) => "biome",
+            Self::BiomeNoEmptyInterface(_) => "biome",
             Self::BiomeNoEvolvingTypes(_) => "biome",
             Self::BiomeNoExcessiveNestedCallbacks(_) => "biome",
             Self::BiomeNoFlatMapIdentity(_) => "biome",
             Self::BiomeNoFocusedTests(_) => "biome",
             Self::BiomeNoForIn(_) => "biome",
             Self::BiomeNoGlobalDirnameFilename(_) => "biome",
+            Self::BiomeNoGlobalIsFinite(_) => "biome",
+            Self::BiomeNoGlobalIsNan(_) => "biome",
             Self::BiomeNoImplicitAnyLet(_) => "biome",
             Self::BiomeNoImpliedEval(_) => "biome",
+            Self::BiomeNoInnerDeclarations(_) => "biome",
+            Self::BiomeNoInvalidBuiltinInstantiation(_) => "biome",
+            Self::BiomeNoInvalidUseBeforeDeclaration(_) => "biome",
             Self::BiomeNoNextAsyncClientComponent(_) => "biome",
             Self::BiomeNoNoninteractiveElementInteractions(_) => "biome",
             Self::BiomeNoOctalEscape(_) => "biome",
@@ -12430,11 +12605,13 @@ impl RuleEnum {
             Self::BiomeNoProcessEnv(_) => "biome",
             Self::BiomeNoProcessGlobal(_) => "biome",
             Self::BiomeNoReExportAll(_) => "biome",
+            Self::BiomeNoRedeclare(_) => "biome",
             Self::BiomeNoRedundantDefaultExport(_) => "biome",
             Self::BiomeNoRedundantRoles(_) => "biome",
             Self::BiomeNoRedundantUseStrict(_) => "biome",
             Self::BiomeNoRenderReturnValue(_) => "biome",
             Self::BiomeNoRestrictedGlobals(_) => "biome",
+            Self::BiomeNoScriptUrl(_) => "biome",
             Self::BiomeNoSecrets(_) => "biome",
             Self::BiomeNoSkippedTests(_) => "biome",
             Self::BiomeNoStringCaseMismatch(_) => "biome",
@@ -12448,7 +12625,9 @@ impl RuleEnum {
             Self::BiomeNoUnusedTemplateLiteral(_) => "biome",
             Self::BiomeNoUselessContinue(_) => "biome",
             Self::BiomeNoUselessElse(_) => "biome",
+            Self::BiomeNoUselessFragments(_) => "biome",
             Self::BiomeNoUselessStringRaw(_) => "biome",
+            Self::BiomeNoUselessUndefinedInitialization(_) => "biome",
             Self::BiomeNoVoidTypeReturn(_) => "biome",
             Self::BiomeOrganizeImports(_) => "biome",
             Self::BiomeUseAnchorContent(_) => "biome",
@@ -12478,6 +12657,7 @@ impl RuleEnum {
             Self::BiomeUseSingleJsDocAsterisk(_) => "biome",
             Self::BiomeUseStaticResponseMethods(_) => "biome",
             Self::BiomeUseStrictMode(_) => "biome",
+            Self::BiomeUseTemplate(_) => "biome",
             Self::BiomeUseValidTestTitle(_) => "biome",
             Self::BiomeUseWhile(_) => "biome",
         }
@@ -13603,6 +13783,12 @@ impl RuleEnum {
             Self::BiomeNoAssignInExpressions(_) => Ok(Self::BiomeNoAssignInExpressions(
                 BiomeNoAssignInExpressions::from_configuration(value)?,
             )),
+            Self::BiomeNoAutofocus(_) => {
+                Ok(Self::BiomeNoAutofocus(BiomeNoAutofocus::from_configuration(value)?))
+            }
+            Self::BiomeNoBannedTypes(_) => {
+                Ok(Self::BiomeNoBannedTypes(BiomeNoBannedTypes::from_configuration(value)?))
+            }
             Self::BiomeNoBarrelFile(_) => {
                 Ok(Self::BiomeNoBarrelFile(BiomeNoBarrelFile::from_configuration(value)?))
             }
@@ -13611,6 +13797,9 @@ impl RuleEnum {
             }
             Self::BiomeNoComponentHookFactories(_) => Ok(Self::BiomeNoComponentHookFactories(
                 BiomeNoComponentHookFactories::from_configuration(value)?,
+            )),
+            Self::BiomeNoConfusingVoidType(_) => Ok(Self::BiomeNoConfusingVoidType(
+                BiomeNoConfusingVoidType::from_configuration(value)?,
             )),
             Self::BiomeNoDelete(_) => {
                 Ok(Self::BiomeNoDelete(BiomeNoDelete::from_configuration(value)?))
@@ -13632,6 +13821,9 @@ impl RuleEnum {
                     BiomeNoDynamicNamespaceImportAccess::from_configuration(value)?,
                 ))
             }
+            Self::BiomeNoEmptyInterface(_) => {
+                Ok(Self::BiomeNoEmptyInterface(BiomeNoEmptyInterface::from_configuration(value)?))
+            }
             Self::BiomeNoEvolvingTypes(_) => {
                 Ok(Self::BiomeNoEvolvingTypes(BiomeNoEvolvingTypes::from_configuration(value)?))
             }
@@ -13650,11 +13842,30 @@ impl RuleEnum {
             Self::BiomeNoGlobalDirnameFilename(_) => Ok(Self::BiomeNoGlobalDirnameFilename(
                 BiomeNoGlobalDirnameFilename::from_configuration(value)?,
             )),
+            Self::BiomeNoGlobalIsFinite(_) => {
+                Ok(Self::BiomeNoGlobalIsFinite(BiomeNoGlobalIsFinite::from_configuration(value)?))
+            }
+            Self::BiomeNoGlobalIsNan(_) => {
+                Ok(Self::BiomeNoGlobalIsNan(BiomeNoGlobalIsNan::from_configuration(value)?))
+            }
             Self::BiomeNoImplicitAnyLet(_) => {
                 Ok(Self::BiomeNoImplicitAnyLet(BiomeNoImplicitAnyLet::from_configuration(value)?))
             }
             Self::BiomeNoImpliedEval(_) => {
                 Ok(Self::BiomeNoImpliedEval(BiomeNoImpliedEval::from_configuration(value)?))
+            }
+            Self::BiomeNoInnerDeclarations(_) => Ok(Self::BiomeNoInnerDeclarations(
+                BiomeNoInnerDeclarations::from_configuration(value)?,
+            )),
+            Self::BiomeNoInvalidBuiltinInstantiation(_) => {
+                Ok(Self::BiomeNoInvalidBuiltinInstantiation(
+                    BiomeNoInvalidBuiltinInstantiation::from_configuration(value)?,
+                ))
+            }
+            Self::BiomeNoInvalidUseBeforeDeclaration(_) => {
+                Ok(Self::BiomeNoInvalidUseBeforeDeclaration(
+                    BiomeNoInvalidUseBeforeDeclaration::from_configuration(value)?,
+                ))
             }
             Self::BiomeNoNextAsyncClientComponent(_) => Ok(Self::BiomeNoNextAsyncClientComponent(
                 BiomeNoNextAsyncClientComponent::from_configuration(value)?,
@@ -13687,6 +13898,9 @@ impl RuleEnum {
             Self::BiomeNoReExportAll(_) => {
                 Ok(Self::BiomeNoReExportAll(BiomeNoReExportAll::from_configuration(value)?))
             }
+            Self::BiomeNoRedeclare(_) => {
+                Ok(Self::BiomeNoRedeclare(BiomeNoRedeclare::from_configuration(value)?))
+            }
             Self::BiomeNoRedundantDefaultExport(_) => Ok(Self::BiomeNoRedundantDefaultExport(
                 BiomeNoRedundantDefaultExport::from_configuration(value)?,
             )),
@@ -13702,6 +13916,9 @@ impl RuleEnum {
             Self::BiomeNoRestrictedGlobals(_) => Ok(Self::BiomeNoRestrictedGlobals(
                 BiomeNoRestrictedGlobals::from_configuration(value)?,
             )),
+            Self::BiomeNoScriptUrl(_) => {
+                Ok(Self::BiomeNoScriptUrl(BiomeNoScriptUrl::from_configuration(value)?))
+            }
             Self::BiomeNoSecrets(_) => {
                 Ok(Self::BiomeNoSecrets(BiomeNoSecrets::from_configuration(value)?))
             }
@@ -13743,9 +13960,17 @@ impl RuleEnum {
             Self::BiomeNoUselessElse(_) => {
                 Ok(Self::BiomeNoUselessElse(BiomeNoUselessElse::from_configuration(value)?))
             }
+            Self::BiomeNoUselessFragments(_) => Ok(Self::BiomeNoUselessFragments(
+                BiomeNoUselessFragments::from_configuration(value)?,
+            )),
             Self::BiomeNoUselessStringRaw(_) => Ok(Self::BiomeNoUselessStringRaw(
                 BiomeNoUselessStringRaw::from_configuration(value)?,
             )),
+            Self::BiomeNoUselessUndefinedInitialization(_) => {
+                Ok(Self::BiomeNoUselessUndefinedInitialization(
+                    BiomeNoUselessUndefinedInitialization::from_configuration(value)?,
+                ))
+            }
             Self::BiomeNoVoidTypeReturn(_) => {
                 Ok(Self::BiomeNoVoidTypeReturn(BiomeNoVoidTypeReturn::from_configuration(value)?))
             }
@@ -13834,6 +14059,9 @@ impl RuleEnum {
             )),
             Self::BiomeUseStrictMode(_) => {
                 Ok(Self::BiomeUseStrictMode(BiomeUseStrictMode::from_configuration(value)?))
+            }
+            Self::BiomeUseTemplate(_) => {
+                Ok(Self::BiomeUseTemplate(BiomeUseTemplate::from_configuration(value)?))
             }
             Self::BiomeUseValidTestTitle(_) => {
                 Ok(Self::BiomeUseValidTestTitle(BiomeUseValidTestTitle::from_configuration(value)?))
@@ -14778,23 +15006,32 @@ impl RuleEnum {
             Self::BiomeNoAccumulatingSpread(rule) => rule.run(node, ctx),
             Self::BiomeNoArrayIndexKey(rule) => rule.run(node, ctx),
             Self::BiomeNoAssignInExpressions(rule) => rule.run(node, ctx),
+            Self::BiomeNoAutofocus(rule) => rule.run(node, ctx),
+            Self::BiomeNoBannedTypes(rule) => rule.run(node, ctx),
             Self::BiomeNoBarrelFile(rule) => rule.run(node, ctx),
             Self::BiomeNoBlankTarget(rule) => rule.run(node, ctx),
             Self::BiomeNoComponentHookFactories(rule) => rule.run(node, ctx),
+            Self::BiomeNoConfusingVoidType(rule) => rule.run(node, ctx),
             Self::BiomeNoDelete(rule) => rule.run(node, ctx),
             Self::BiomeNoDeprecatedImports(rule) => rule.run(node, ctx),
             Self::BiomeNoDoubleComparison(rule) => rule.run(node, ctx),
             Self::BiomeNoDuplicateParameters(rule) => rule.run(node, ctx),
             Self::BiomeNoDuplicateTestHooks(rule) => rule.run(node, ctx),
             Self::BiomeNoDynamicNamespaceImportAccess(rule) => rule.run(node, ctx),
+            Self::BiomeNoEmptyInterface(rule) => rule.run(node, ctx),
             Self::BiomeNoEvolvingTypes(rule) => rule.run(node, ctx),
             Self::BiomeNoExcessiveNestedCallbacks(rule) => rule.run(node, ctx),
             Self::BiomeNoFlatMapIdentity(rule) => rule.run(node, ctx),
             Self::BiomeNoFocusedTests(rule) => rule.run(node, ctx),
             Self::BiomeNoForIn(rule) => rule.run(node, ctx),
             Self::BiomeNoGlobalDirnameFilename(rule) => rule.run(node, ctx),
+            Self::BiomeNoGlobalIsFinite(rule) => rule.run(node, ctx),
+            Self::BiomeNoGlobalIsNan(rule) => rule.run(node, ctx),
             Self::BiomeNoImplicitAnyLet(rule) => rule.run(node, ctx),
             Self::BiomeNoImpliedEval(rule) => rule.run(node, ctx),
+            Self::BiomeNoInnerDeclarations(rule) => rule.run(node, ctx),
+            Self::BiomeNoInvalidBuiltinInstantiation(rule) => rule.run(node, ctx),
+            Self::BiomeNoInvalidUseBeforeDeclaration(rule) => rule.run(node, ctx),
             Self::BiomeNoNextAsyncClientComponent(rule) => rule.run(node, ctx),
             Self::BiomeNoNoninteractiveElementInteractions(rule) => rule.run(node, ctx),
             Self::BiomeNoOctalEscape(rule) => rule.run(node, ctx),
@@ -14804,11 +15041,13 @@ impl RuleEnum {
             Self::BiomeNoProcessEnv(rule) => rule.run(node, ctx),
             Self::BiomeNoProcessGlobal(rule) => rule.run(node, ctx),
             Self::BiomeNoReExportAll(rule) => rule.run(node, ctx),
+            Self::BiomeNoRedeclare(rule) => rule.run(node, ctx),
             Self::BiomeNoRedundantDefaultExport(rule) => rule.run(node, ctx),
             Self::BiomeNoRedundantRoles(rule) => rule.run(node, ctx),
             Self::BiomeNoRedundantUseStrict(rule) => rule.run(node, ctx),
             Self::BiomeNoRenderReturnValue(rule) => rule.run(node, ctx),
             Self::BiomeNoRestrictedGlobals(rule) => rule.run(node, ctx),
+            Self::BiomeNoScriptUrl(rule) => rule.run(node, ctx),
             Self::BiomeNoSecrets(rule) => rule.run(node, ctx),
             Self::BiomeNoSkippedTests(rule) => rule.run(node, ctx),
             Self::BiomeNoStringCaseMismatch(rule) => rule.run(node, ctx),
@@ -14822,7 +15061,9 @@ impl RuleEnum {
             Self::BiomeNoUnusedTemplateLiteral(rule) => rule.run(node, ctx),
             Self::BiomeNoUselessContinue(rule) => rule.run(node, ctx),
             Self::BiomeNoUselessElse(rule) => rule.run(node, ctx),
+            Self::BiomeNoUselessFragments(rule) => rule.run(node, ctx),
             Self::BiomeNoUselessStringRaw(rule) => rule.run(node, ctx),
+            Self::BiomeNoUselessUndefinedInitialization(rule) => rule.run(node, ctx),
             Self::BiomeNoVoidTypeReturn(rule) => rule.run(node, ctx),
             Self::BiomeOrganizeImports(rule) => rule.run(node, ctx),
             Self::BiomeUseAnchorContent(rule) => rule.run(node, ctx),
@@ -14852,6 +15093,7 @@ impl RuleEnum {
             Self::BiomeUseSingleJsDocAsterisk(rule) => rule.run(node, ctx),
             Self::BiomeUseStaticResponseMethods(rule) => rule.run(node, ctx),
             Self::BiomeUseStrictMode(rule) => rule.run(node, ctx),
+            Self::BiomeUseTemplate(rule) => rule.run(node, ctx),
             Self::BiomeUseValidTestTitle(rule) => rule.run(node, ctx),
             Self::BiomeUseWhile(rule) => rule.run(node, ctx),
         }
@@ -15763,23 +16005,32 @@ impl RuleEnum {
             Self::BiomeNoAccumulatingSpread(rule) => rule.run_once(ctx),
             Self::BiomeNoArrayIndexKey(rule) => rule.run_once(ctx),
             Self::BiomeNoAssignInExpressions(rule) => rule.run_once(ctx),
+            Self::BiomeNoAutofocus(rule) => rule.run_once(ctx),
+            Self::BiomeNoBannedTypes(rule) => rule.run_once(ctx),
             Self::BiomeNoBarrelFile(rule) => rule.run_once(ctx),
             Self::BiomeNoBlankTarget(rule) => rule.run_once(ctx),
             Self::BiomeNoComponentHookFactories(rule) => rule.run_once(ctx),
+            Self::BiomeNoConfusingVoidType(rule) => rule.run_once(ctx),
             Self::BiomeNoDelete(rule) => rule.run_once(ctx),
             Self::BiomeNoDeprecatedImports(rule) => rule.run_once(ctx),
             Self::BiomeNoDoubleComparison(rule) => rule.run_once(ctx),
             Self::BiomeNoDuplicateParameters(rule) => rule.run_once(ctx),
             Self::BiomeNoDuplicateTestHooks(rule) => rule.run_once(ctx),
             Self::BiomeNoDynamicNamespaceImportAccess(rule) => rule.run_once(ctx),
+            Self::BiomeNoEmptyInterface(rule) => rule.run_once(ctx),
             Self::BiomeNoEvolvingTypes(rule) => rule.run_once(ctx),
             Self::BiomeNoExcessiveNestedCallbacks(rule) => rule.run_once(ctx),
             Self::BiomeNoFlatMapIdentity(rule) => rule.run_once(ctx),
             Self::BiomeNoFocusedTests(rule) => rule.run_once(ctx),
             Self::BiomeNoForIn(rule) => rule.run_once(ctx),
             Self::BiomeNoGlobalDirnameFilename(rule) => rule.run_once(ctx),
+            Self::BiomeNoGlobalIsFinite(rule) => rule.run_once(ctx),
+            Self::BiomeNoGlobalIsNan(rule) => rule.run_once(ctx),
             Self::BiomeNoImplicitAnyLet(rule) => rule.run_once(ctx),
             Self::BiomeNoImpliedEval(rule) => rule.run_once(ctx),
+            Self::BiomeNoInnerDeclarations(rule) => rule.run_once(ctx),
+            Self::BiomeNoInvalidBuiltinInstantiation(rule) => rule.run_once(ctx),
+            Self::BiomeNoInvalidUseBeforeDeclaration(rule) => rule.run_once(ctx),
             Self::BiomeNoNextAsyncClientComponent(rule) => rule.run_once(ctx),
             Self::BiomeNoNoninteractiveElementInteractions(rule) => rule.run_once(ctx),
             Self::BiomeNoOctalEscape(rule) => rule.run_once(ctx),
@@ -15789,11 +16040,13 @@ impl RuleEnum {
             Self::BiomeNoProcessEnv(rule) => rule.run_once(ctx),
             Self::BiomeNoProcessGlobal(rule) => rule.run_once(ctx),
             Self::BiomeNoReExportAll(rule) => rule.run_once(ctx),
+            Self::BiomeNoRedeclare(rule) => rule.run_once(ctx),
             Self::BiomeNoRedundantDefaultExport(rule) => rule.run_once(ctx),
             Self::BiomeNoRedundantRoles(rule) => rule.run_once(ctx),
             Self::BiomeNoRedundantUseStrict(rule) => rule.run_once(ctx),
             Self::BiomeNoRenderReturnValue(rule) => rule.run_once(ctx),
             Self::BiomeNoRestrictedGlobals(rule) => rule.run_once(ctx),
+            Self::BiomeNoScriptUrl(rule) => rule.run_once(ctx),
             Self::BiomeNoSecrets(rule) => rule.run_once(ctx),
             Self::BiomeNoSkippedTests(rule) => rule.run_once(ctx),
             Self::BiomeNoStringCaseMismatch(rule) => rule.run_once(ctx),
@@ -15807,7 +16060,9 @@ impl RuleEnum {
             Self::BiomeNoUnusedTemplateLiteral(rule) => rule.run_once(ctx),
             Self::BiomeNoUselessContinue(rule) => rule.run_once(ctx),
             Self::BiomeNoUselessElse(rule) => rule.run_once(ctx),
+            Self::BiomeNoUselessFragments(rule) => rule.run_once(ctx),
             Self::BiomeNoUselessStringRaw(rule) => rule.run_once(ctx),
+            Self::BiomeNoUselessUndefinedInitialization(rule) => rule.run_once(ctx),
             Self::BiomeNoVoidTypeReturn(rule) => rule.run_once(ctx),
             Self::BiomeOrganizeImports(rule) => rule.run_once(ctx),
             Self::BiomeUseAnchorContent(rule) => rule.run_once(ctx),
@@ -15837,6 +16092,7 @@ impl RuleEnum {
             Self::BiomeUseSingleJsDocAsterisk(rule) => rule.run_once(ctx),
             Self::BiomeUseStaticResponseMethods(rule) => rule.run_once(ctx),
             Self::BiomeUseStrictMode(rule) => rule.run_once(ctx),
+            Self::BiomeUseTemplate(rule) => rule.run_once(ctx),
             Self::BiomeUseValidTestTitle(rule) => rule.run_once(ctx),
             Self::BiomeUseWhile(rule) => rule.run_once(ctx),
         }
@@ -16746,23 +17002,32 @@ impl RuleEnum {
             Self::BiomeNoAccumulatingSpread(rule) => rule.should_run(ctx),
             Self::BiomeNoArrayIndexKey(rule) => rule.should_run(ctx),
             Self::BiomeNoAssignInExpressions(rule) => rule.should_run(ctx),
+            Self::BiomeNoAutofocus(rule) => rule.should_run(ctx),
+            Self::BiomeNoBannedTypes(rule) => rule.should_run(ctx),
             Self::BiomeNoBarrelFile(rule) => rule.should_run(ctx),
             Self::BiomeNoBlankTarget(rule) => rule.should_run(ctx),
             Self::BiomeNoComponentHookFactories(rule) => rule.should_run(ctx),
+            Self::BiomeNoConfusingVoidType(rule) => rule.should_run(ctx),
             Self::BiomeNoDelete(rule) => rule.should_run(ctx),
             Self::BiomeNoDeprecatedImports(rule) => rule.should_run(ctx),
             Self::BiomeNoDoubleComparison(rule) => rule.should_run(ctx),
             Self::BiomeNoDuplicateParameters(rule) => rule.should_run(ctx),
             Self::BiomeNoDuplicateTestHooks(rule) => rule.should_run(ctx),
             Self::BiomeNoDynamicNamespaceImportAccess(rule) => rule.should_run(ctx),
+            Self::BiomeNoEmptyInterface(rule) => rule.should_run(ctx),
             Self::BiomeNoEvolvingTypes(rule) => rule.should_run(ctx),
             Self::BiomeNoExcessiveNestedCallbacks(rule) => rule.should_run(ctx),
             Self::BiomeNoFlatMapIdentity(rule) => rule.should_run(ctx),
             Self::BiomeNoFocusedTests(rule) => rule.should_run(ctx),
             Self::BiomeNoForIn(rule) => rule.should_run(ctx),
             Self::BiomeNoGlobalDirnameFilename(rule) => rule.should_run(ctx),
+            Self::BiomeNoGlobalIsFinite(rule) => rule.should_run(ctx),
+            Self::BiomeNoGlobalIsNan(rule) => rule.should_run(ctx),
             Self::BiomeNoImplicitAnyLet(rule) => rule.should_run(ctx),
             Self::BiomeNoImpliedEval(rule) => rule.should_run(ctx),
+            Self::BiomeNoInnerDeclarations(rule) => rule.should_run(ctx),
+            Self::BiomeNoInvalidBuiltinInstantiation(rule) => rule.should_run(ctx),
+            Self::BiomeNoInvalidUseBeforeDeclaration(rule) => rule.should_run(ctx),
             Self::BiomeNoNextAsyncClientComponent(rule) => rule.should_run(ctx),
             Self::BiomeNoNoninteractiveElementInteractions(rule) => rule.should_run(ctx),
             Self::BiomeNoOctalEscape(rule) => rule.should_run(ctx),
@@ -16772,11 +17037,13 @@ impl RuleEnum {
             Self::BiomeNoProcessEnv(rule) => rule.should_run(ctx),
             Self::BiomeNoProcessGlobal(rule) => rule.should_run(ctx),
             Self::BiomeNoReExportAll(rule) => rule.should_run(ctx),
+            Self::BiomeNoRedeclare(rule) => rule.should_run(ctx),
             Self::BiomeNoRedundantDefaultExport(rule) => rule.should_run(ctx),
             Self::BiomeNoRedundantRoles(rule) => rule.should_run(ctx),
             Self::BiomeNoRedundantUseStrict(rule) => rule.should_run(ctx),
             Self::BiomeNoRenderReturnValue(rule) => rule.should_run(ctx),
             Self::BiomeNoRestrictedGlobals(rule) => rule.should_run(ctx),
+            Self::BiomeNoScriptUrl(rule) => rule.should_run(ctx),
             Self::BiomeNoSecrets(rule) => rule.should_run(ctx),
             Self::BiomeNoSkippedTests(rule) => rule.should_run(ctx),
             Self::BiomeNoStringCaseMismatch(rule) => rule.should_run(ctx),
@@ -16790,7 +17057,9 @@ impl RuleEnum {
             Self::BiomeNoUnusedTemplateLiteral(rule) => rule.should_run(ctx),
             Self::BiomeNoUselessContinue(rule) => rule.should_run(ctx),
             Self::BiomeNoUselessElse(rule) => rule.should_run(ctx),
+            Self::BiomeNoUselessFragments(rule) => rule.should_run(ctx),
             Self::BiomeNoUselessStringRaw(rule) => rule.should_run(ctx),
+            Self::BiomeNoUselessUndefinedInitialization(rule) => rule.should_run(ctx),
             Self::BiomeNoVoidTypeReturn(rule) => rule.should_run(ctx),
             Self::BiomeOrganizeImports(rule) => rule.should_run(ctx),
             Self::BiomeUseAnchorContent(rule) => rule.should_run(ctx),
@@ -16820,6 +17089,7 @@ impl RuleEnum {
             Self::BiomeUseSingleJsDocAsterisk(rule) => rule.should_run(ctx),
             Self::BiomeUseStaticResponseMethods(rule) => rule.should_run(ctx),
             Self::BiomeUseStrictMode(rule) => rule.should_run(ctx),
+            Self::BiomeUseTemplate(rule) => rule.should_run(ctx),
             Self::BiomeUseValidTestTitle(rule) => rule.should_run(ctx),
             Self::BiomeUseWhile(rule) => rule.should_run(ctx),
         }
@@ -17865,9 +18135,12 @@ impl RuleEnum {
             Self::BiomeNoAccumulatingSpread(_) => BiomeNoAccumulatingSpread::FLAGS,
             Self::BiomeNoArrayIndexKey(_) => BiomeNoArrayIndexKey::FLAGS,
             Self::BiomeNoAssignInExpressions(_) => BiomeNoAssignInExpressions::FLAGS,
+            Self::BiomeNoAutofocus(_) => BiomeNoAutofocus::FLAGS,
+            Self::BiomeNoBannedTypes(_) => BiomeNoBannedTypes::FLAGS,
             Self::BiomeNoBarrelFile(_) => BiomeNoBarrelFile::FLAGS,
             Self::BiomeNoBlankTarget(_) => BiomeNoBlankTarget::FLAGS,
             Self::BiomeNoComponentHookFactories(_) => BiomeNoComponentHookFactories::FLAGS,
+            Self::BiomeNoConfusingVoidType(_) => BiomeNoConfusingVoidType::FLAGS,
             Self::BiomeNoDelete(_) => BiomeNoDelete::FLAGS,
             Self::BiomeNoDeprecatedImports(_) => BiomeNoDeprecatedImports::FLAGS,
             Self::BiomeNoDoubleComparison(_) => BiomeNoDoubleComparison::FLAGS,
@@ -17876,14 +18149,24 @@ impl RuleEnum {
             Self::BiomeNoDynamicNamespaceImportAccess(_) => {
                 BiomeNoDynamicNamespaceImportAccess::FLAGS
             }
+            Self::BiomeNoEmptyInterface(_) => BiomeNoEmptyInterface::FLAGS,
             Self::BiomeNoEvolvingTypes(_) => BiomeNoEvolvingTypes::FLAGS,
             Self::BiomeNoExcessiveNestedCallbacks(_) => BiomeNoExcessiveNestedCallbacks::FLAGS,
             Self::BiomeNoFlatMapIdentity(_) => BiomeNoFlatMapIdentity::FLAGS,
             Self::BiomeNoFocusedTests(_) => BiomeNoFocusedTests::FLAGS,
             Self::BiomeNoForIn(_) => BiomeNoForIn::FLAGS,
             Self::BiomeNoGlobalDirnameFilename(_) => BiomeNoGlobalDirnameFilename::FLAGS,
+            Self::BiomeNoGlobalIsFinite(_) => BiomeNoGlobalIsFinite::FLAGS,
+            Self::BiomeNoGlobalIsNan(_) => BiomeNoGlobalIsNan::FLAGS,
             Self::BiomeNoImplicitAnyLet(_) => BiomeNoImplicitAnyLet::FLAGS,
             Self::BiomeNoImpliedEval(_) => BiomeNoImpliedEval::FLAGS,
+            Self::BiomeNoInnerDeclarations(_) => BiomeNoInnerDeclarations::FLAGS,
+            Self::BiomeNoInvalidBuiltinInstantiation(_) => {
+                BiomeNoInvalidBuiltinInstantiation::FLAGS
+            }
+            Self::BiomeNoInvalidUseBeforeDeclaration(_) => {
+                BiomeNoInvalidUseBeforeDeclaration::FLAGS
+            }
             Self::BiomeNoNextAsyncClientComponent(_) => BiomeNoNextAsyncClientComponent::FLAGS,
             Self::BiomeNoNoninteractiveElementInteractions(_) => {
                 BiomeNoNoninteractiveElementInteractions::FLAGS
@@ -17897,11 +18180,13 @@ impl RuleEnum {
             Self::BiomeNoProcessEnv(_) => BiomeNoProcessEnv::FLAGS,
             Self::BiomeNoProcessGlobal(_) => BiomeNoProcessGlobal::FLAGS,
             Self::BiomeNoReExportAll(_) => BiomeNoReExportAll::FLAGS,
+            Self::BiomeNoRedeclare(_) => BiomeNoRedeclare::FLAGS,
             Self::BiomeNoRedundantDefaultExport(_) => BiomeNoRedundantDefaultExport::FLAGS,
             Self::BiomeNoRedundantRoles(_) => BiomeNoRedundantRoles::FLAGS,
             Self::BiomeNoRedundantUseStrict(_) => BiomeNoRedundantUseStrict::FLAGS,
             Self::BiomeNoRenderReturnValue(_) => BiomeNoRenderReturnValue::FLAGS,
             Self::BiomeNoRestrictedGlobals(_) => BiomeNoRestrictedGlobals::FLAGS,
+            Self::BiomeNoScriptUrl(_) => BiomeNoScriptUrl::FLAGS,
             Self::BiomeNoSecrets(_) => BiomeNoSecrets::FLAGS,
             Self::BiomeNoSkippedTests(_) => BiomeNoSkippedTests::FLAGS,
             Self::BiomeNoStringCaseMismatch(_) => BiomeNoStringCaseMismatch::FLAGS,
@@ -17917,7 +18202,11 @@ impl RuleEnum {
             Self::BiomeNoUnusedTemplateLiteral(_) => BiomeNoUnusedTemplateLiteral::FLAGS,
             Self::BiomeNoUselessContinue(_) => BiomeNoUselessContinue::FLAGS,
             Self::BiomeNoUselessElse(_) => BiomeNoUselessElse::FLAGS,
+            Self::BiomeNoUselessFragments(_) => BiomeNoUselessFragments::FLAGS,
             Self::BiomeNoUselessStringRaw(_) => BiomeNoUselessStringRaw::FLAGS,
+            Self::BiomeNoUselessUndefinedInitialization(_) => {
+                BiomeNoUselessUndefinedInitialization::FLAGS
+            }
             Self::BiomeNoVoidTypeReturn(_) => BiomeNoVoidTypeReturn::FLAGS,
             Self::BiomeOrganizeImports(_) => BiomeOrganizeImports::FLAGS,
             Self::BiomeUseAnchorContent(_) => BiomeUseAnchorContent::FLAGS,
@@ -17947,6 +18236,7 @@ impl RuleEnum {
             Self::BiomeUseSingleJsDocAsterisk(_) => BiomeUseSingleJsDocAsterisk::FLAGS,
             Self::BiomeUseStaticResponseMethods(_) => BiomeUseStaticResponseMethods::FLAGS,
             Self::BiomeUseStrictMode(_) => BiomeUseStrictMode::FLAGS,
+            Self::BiomeUseTemplate(_) => BiomeUseTemplate::FLAGS,
             Self::BiomeUseValidTestTitle(_) => BiomeUseValidTestTitle::FLAGS,
             Self::BiomeUseWhile(_) => BiomeUseWhile::FLAGS,
         }
@@ -19044,9 +19334,12 @@ impl RuleEnum {
             Self::BiomeNoAccumulatingSpread(_) => BiomeNoAccumulatingSpread::VERSION,
             Self::BiomeNoArrayIndexKey(_) => BiomeNoArrayIndexKey::VERSION,
             Self::BiomeNoAssignInExpressions(_) => BiomeNoAssignInExpressions::VERSION,
+            Self::BiomeNoAutofocus(_) => BiomeNoAutofocus::VERSION,
+            Self::BiomeNoBannedTypes(_) => BiomeNoBannedTypes::VERSION,
             Self::BiomeNoBarrelFile(_) => BiomeNoBarrelFile::VERSION,
             Self::BiomeNoBlankTarget(_) => BiomeNoBlankTarget::VERSION,
             Self::BiomeNoComponentHookFactories(_) => BiomeNoComponentHookFactories::VERSION,
+            Self::BiomeNoConfusingVoidType(_) => BiomeNoConfusingVoidType::VERSION,
             Self::BiomeNoDelete(_) => BiomeNoDelete::VERSION,
             Self::BiomeNoDeprecatedImports(_) => BiomeNoDeprecatedImports::VERSION,
             Self::BiomeNoDoubleComparison(_) => BiomeNoDoubleComparison::VERSION,
@@ -19055,14 +19348,24 @@ impl RuleEnum {
             Self::BiomeNoDynamicNamespaceImportAccess(_) => {
                 BiomeNoDynamicNamespaceImportAccess::VERSION
             }
+            Self::BiomeNoEmptyInterface(_) => BiomeNoEmptyInterface::VERSION,
             Self::BiomeNoEvolvingTypes(_) => BiomeNoEvolvingTypes::VERSION,
             Self::BiomeNoExcessiveNestedCallbacks(_) => BiomeNoExcessiveNestedCallbacks::VERSION,
             Self::BiomeNoFlatMapIdentity(_) => BiomeNoFlatMapIdentity::VERSION,
             Self::BiomeNoFocusedTests(_) => BiomeNoFocusedTests::VERSION,
             Self::BiomeNoForIn(_) => BiomeNoForIn::VERSION,
             Self::BiomeNoGlobalDirnameFilename(_) => BiomeNoGlobalDirnameFilename::VERSION,
+            Self::BiomeNoGlobalIsFinite(_) => BiomeNoGlobalIsFinite::VERSION,
+            Self::BiomeNoGlobalIsNan(_) => BiomeNoGlobalIsNan::VERSION,
             Self::BiomeNoImplicitAnyLet(_) => BiomeNoImplicitAnyLet::VERSION,
             Self::BiomeNoImpliedEval(_) => BiomeNoImpliedEval::VERSION,
+            Self::BiomeNoInnerDeclarations(_) => BiomeNoInnerDeclarations::VERSION,
+            Self::BiomeNoInvalidBuiltinInstantiation(_) => {
+                BiomeNoInvalidBuiltinInstantiation::VERSION
+            }
+            Self::BiomeNoInvalidUseBeforeDeclaration(_) => {
+                BiomeNoInvalidUseBeforeDeclaration::VERSION
+            }
             Self::BiomeNoNextAsyncClientComponent(_) => BiomeNoNextAsyncClientComponent::VERSION,
             Self::BiomeNoNoninteractiveElementInteractions(_) => {
                 BiomeNoNoninteractiveElementInteractions::VERSION
@@ -19076,11 +19379,13 @@ impl RuleEnum {
             Self::BiomeNoProcessEnv(_) => BiomeNoProcessEnv::VERSION,
             Self::BiomeNoProcessGlobal(_) => BiomeNoProcessGlobal::VERSION,
             Self::BiomeNoReExportAll(_) => BiomeNoReExportAll::VERSION,
+            Self::BiomeNoRedeclare(_) => BiomeNoRedeclare::VERSION,
             Self::BiomeNoRedundantDefaultExport(_) => BiomeNoRedundantDefaultExport::VERSION,
             Self::BiomeNoRedundantRoles(_) => BiomeNoRedundantRoles::VERSION,
             Self::BiomeNoRedundantUseStrict(_) => BiomeNoRedundantUseStrict::VERSION,
             Self::BiomeNoRenderReturnValue(_) => BiomeNoRenderReturnValue::VERSION,
             Self::BiomeNoRestrictedGlobals(_) => BiomeNoRestrictedGlobals::VERSION,
+            Self::BiomeNoScriptUrl(_) => BiomeNoScriptUrl::VERSION,
             Self::BiomeNoSecrets(_) => BiomeNoSecrets::VERSION,
             Self::BiomeNoSkippedTests(_) => BiomeNoSkippedTests::VERSION,
             Self::BiomeNoStringCaseMismatch(_) => BiomeNoStringCaseMismatch::VERSION,
@@ -19096,7 +19401,11 @@ impl RuleEnum {
             Self::BiomeNoUnusedTemplateLiteral(_) => BiomeNoUnusedTemplateLiteral::VERSION,
             Self::BiomeNoUselessContinue(_) => BiomeNoUselessContinue::VERSION,
             Self::BiomeNoUselessElse(_) => BiomeNoUselessElse::VERSION,
+            Self::BiomeNoUselessFragments(_) => BiomeNoUselessFragments::VERSION,
             Self::BiomeNoUselessStringRaw(_) => BiomeNoUselessStringRaw::VERSION,
+            Self::BiomeNoUselessUndefinedInitialization(_) => {
+                BiomeNoUselessUndefinedInitialization::VERSION
+            }
             Self::BiomeNoVoidTypeReturn(_) => BiomeNoVoidTypeReturn::VERSION,
             Self::BiomeOrganizeImports(_) => BiomeOrganizeImports::VERSION,
             Self::BiomeUseAnchorContent(_) => BiomeUseAnchorContent::VERSION,
@@ -19126,6 +19435,7 @@ impl RuleEnum {
             Self::BiomeUseSingleJsDocAsterisk(_) => BiomeUseSingleJsDocAsterisk::VERSION,
             Self::BiomeUseStaticResponseMethods(_) => BiomeUseStaticResponseMethods::VERSION,
             Self::BiomeUseStrictMode(_) => BiomeUseStrictMode::VERSION,
+            Self::BiomeUseTemplate(_) => BiomeUseTemplate::VERSION,
             Self::BiomeUseValidTestTitle(_) => BiomeUseValidTestTitle::VERSION,
             Self::BiomeUseWhile(_) => BiomeUseWhile::VERSION,
         }
@@ -20152,9 +20462,12 @@ impl RuleEnum {
             Self::BiomeNoAccumulatingSpread(_) => BiomeNoAccumulatingSpread::INFO,
             Self::BiomeNoArrayIndexKey(_) => BiomeNoArrayIndexKey::INFO,
             Self::BiomeNoAssignInExpressions(_) => BiomeNoAssignInExpressions::INFO,
+            Self::BiomeNoAutofocus(_) => BiomeNoAutofocus::INFO,
+            Self::BiomeNoBannedTypes(_) => BiomeNoBannedTypes::INFO,
             Self::BiomeNoBarrelFile(_) => BiomeNoBarrelFile::INFO,
             Self::BiomeNoBlankTarget(_) => BiomeNoBlankTarget::INFO,
             Self::BiomeNoComponentHookFactories(_) => BiomeNoComponentHookFactories::INFO,
+            Self::BiomeNoConfusingVoidType(_) => BiomeNoConfusingVoidType::INFO,
             Self::BiomeNoDelete(_) => BiomeNoDelete::INFO,
             Self::BiomeNoDeprecatedImports(_) => BiomeNoDeprecatedImports::INFO,
             Self::BiomeNoDoubleComparison(_) => BiomeNoDoubleComparison::INFO,
@@ -20163,14 +20476,20 @@ impl RuleEnum {
             Self::BiomeNoDynamicNamespaceImportAccess(_) => {
                 BiomeNoDynamicNamespaceImportAccess::INFO
             }
+            Self::BiomeNoEmptyInterface(_) => BiomeNoEmptyInterface::INFO,
             Self::BiomeNoEvolvingTypes(_) => BiomeNoEvolvingTypes::INFO,
             Self::BiomeNoExcessiveNestedCallbacks(_) => BiomeNoExcessiveNestedCallbacks::INFO,
             Self::BiomeNoFlatMapIdentity(_) => BiomeNoFlatMapIdentity::INFO,
             Self::BiomeNoFocusedTests(_) => BiomeNoFocusedTests::INFO,
             Self::BiomeNoForIn(_) => BiomeNoForIn::INFO,
             Self::BiomeNoGlobalDirnameFilename(_) => BiomeNoGlobalDirnameFilename::INFO,
+            Self::BiomeNoGlobalIsFinite(_) => BiomeNoGlobalIsFinite::INFO,
+            Self::BiomeNoGlobalIsNan(_) => BiomeNoGlobalIsNan::INFO,
             Self::BiomeNoImplicitAnyLet(_) => BiomeNoImplicitAnyLet::INFO,
             Self::BiomeNoImpliedEval(_) => BiomeNoImpliedEval::INFO,
+            Self::BiomeNoInnerDeclarations(_) => BiomeNoInnerDeclarations::INFO,
+            Self::BiomeNoInvalidBuiltinInstantiation(_) => BiomeNoInvalidBuiltinInstantiation::INFO,
+            Self::BiomeNoInvalidUseBeforeDeclaration(_) => BiomeNoInvalidUseBeforeDeclaration::INFO,
             Self::BiomeNoNextAsyncClientComponent(_) => BiomeNoNextAsyncClientComponent::INFO,
             Self::BiomeNoNoninteractiveElementInteractions(_) => {
                 BiomeNoNoninteractiveElementInteractions::INFO
@@ -20184,11 +20503,13 @@ impl RuleEnum {
             Self::BiomeNoProcessEnv(_) => BiomeNoProcessEnv::INFO,
             Self::BiomeNoProcessGlobal(_) => BiomeNoProcessGlobal::INFO,
             Self::BiomeNoReExportAll(_) => BiomeNoReExportAll::INFO,
+            Self::BiomeNoRedeclare(_) => BiomeNoRedeclare::INFO,
             Self::BiomeNoRedundantDefaultExport(_) => BiomeNoRedundantDefaultExport::INFO,
             Self::BiomeNoRedundantRoles(_) => BiomeNoRedundantRoles::INFO,
             Self::BiomeNoRedundantUseStrict(_) => BiomeNoRedundantUseStrict::INFO,
             Self::BiomeNoRenderReturnValue(_) => BiomeNoRenderReturnValue::INFO,
             Self::BiomeNoRestrictedGlobals(_) => BiomeNoRestrictedGlobals::INFO,
+            Self::BiomeNoScriptUrl(_) => BiomeNoScriptUrl::INFO,
             Self::BiomeNoSecrets(_) => BiomeNoSecrets::INFO,
             Self::BiomeNoSkippedTests(_) => BiomeNoSkippedTests::INFO,
             Self::BiomeNoStringCaseMismatch(_) => BiomeNoStringCaseMismatch::INFO,
@@ -20204,7 +20525,11 @@ impl RuleEnum {
             Self::BiomeNoUnusedTemplateLiteral(_) => BiomeNoUnusedTemplateLiteral::INFO,
             Self::BiomeNoUselessContinue(_) => BiomeNoUselessContinue::INFO,
             Self::BiomeNoUselessElse(_) => BiomeNoUselessElse::INFO,
+            Self::BiomeNoUselessFragments(_) => BiomeNoUselessFragments::INFO,
             Self::BiomeNoUselessStringRaw(_) => BiomeNoUselessStringRaw::INFO,
+            Self::BiomeNoUselessUndefinedInitialization(_) => {
+                BiomeNoUselessUndefinedInitialization::INFO
+            }
             Self::BiomeNoVoidTypeReturn(_) => BiomeNoVoidTypeReturn::INFO,
             Self::BiomeOrganizeImports(_) => BiomeOrganizeImports::INFO,
             Self::BiomeUseAnchorContent(_) => BiomeUseAnchorContent::INFO,
@@ -20234,6 +20559,7 @@ impl RuleEnum {
             Self::BiomeUseSingleJsDocAsterisk(_) => BiomeUseSingleJsDocAsterisk::INFO,
             Self::BiomeUseStaticResponseMethods(_) => BiomeUseStaticResponseMethods::INFO,
             Self::BiomeUseStrictMode(_) => BiomeUseStrictMode::INFO,
+            Self::BiomeUseTemplate(_) => BiomeUseTemplate::INFO,
             Self::BiomeUseValidTestTitle(_) => BiomeUseValidTestTitle::INFO,
             Self::BiomeUseWhile(_) => BiomeUseWhile::INFO,
         }
@@ -21137,23 +21463,32 @@ impl RuleEnum {
             Self::BiomeNoAccumulatingSpread(rule) => rule.types_info(),
             Self::BiomeNoArrayIndexKey(rule) => rule.types_info(),
             Self::BiomeNoAssignInExpressions(rule) => rule.types_info(),
+            Self::BiomeNoAutofocus(rule) => rule.types_info(),
+            Self::BiomeNoBannedTypes(rule) => rule.types_info(),
             Self::BiomeNoBarrelFile(rule) => rule.types_info(),
             Self::BiomeNoBlankTarget(rule) => rule.types_info(),
             Self::BiomeNoComponentHookFactories(rule) => rule.types_info(),
+            Self::BiomeNoConfusingVoidType(rule) => rule.types_info(),
             Self::BiomeNoDelete(rule) => rule.types_info(),
             Self::BiomeNoDeprecatedImports(rule) => rule.types_info(),
             Self::BiomeNoDoubleComparison(rule) => rule.types_info(),
             Self::BiomeNoDuplicateParameters(rule) => rule.types_info(),
             Self::BiomeNoDuplicateTestHooks(rule) => rule.types_info(),
             Self::BiomeNoDynamicNamespaceImportAccess(rule) => rule.types_info(),
+            Self::BiomeNoEmptyInterface(rule) => rule.types_info(),
             Self::BiomeNoEvolvingTypes(rule) => rule.types_info(),
             Self::BiomeNoExcessiveNestedCallbacks(rule) => rule.types_info(),
             Self::BiomeNoFlatMapIdentity(rule) => rule.types_info(),
             Self::BiomeNoFocusedTests(rule) => rule.types_info(),
             Self::BiomeNoForIn(rule) => rule.types_info(),
             Self::BiomeNoGlobalDirnameFilename(rule) => rule.types_info(),
+            Self::BiomeNoGlobalIsFinite(rule) => rule.types_info(),
+            Self::BiomeNoGlobalIsNan(rule) => rule.types_info(),
             Self::BiomeNoImplicitAnyLet(rule) => rule.types_info(),
             Self::BiomeNoImpliedEval(rule) => rule.types_info(),
+            Self::BiomeNoInnerDeclarations(rule) => rule.types_info(),
+            Self::BiomeNoInvalidBuiltinInstantiation(rule) => rule.types_info(),
+            Self::BiomeNoInvalidUseBeforeDeclaration(rule) => rule.types_info(),
             Self::BiomeNoNextAsyncClientComponent(rule) => rule.types_info(),
             Self::BiomeNoNoninteractiveElementInteractions(rule) => rule.types_info(),
             Self::BiomeNoOctalEscape(rule) => rule.types_info(),
@@ -21163,11 +21498,13 @@ impl RuleEnum {
             Self::BiomeNoProcessEnv(rule) => rule.types_info(),
             Self::BiomeNoProcessGlobal(rule) => rule.types_info(),
             Self::BiomeNoReExportAll(rule) => rule.types_info(),
+            Self::BiomeNoRedeclare(rule) => rule.types_info(),
             Self::BiomeNoRedundantDefaultExport(rule) => rule.types_info(),
             Self::BiomeNoRedundantRoles(rule) => rule.types_info(),
             Self::BiomeNoRedundantUseStrict(rule) => rule.types_info(),
             Self::BiomeNoRenderReturnValue(rule) => rule.types_info(),
             Self::BiomeNoRestrictedGlobals(rule) => rule.types_info(),
+            Self::BiomeNoScriptUrl(rule) => rule.types_info(),
             Self::BiomeNoSecrets(rule) => rule.types_info(),
             Self::BiomeNoSkippedTests(rule) => rule.types_info(),
             Self::BiomeNoStringCaseMismatch(rule) => rule.types_info(),
@@ -21181,7 +21518,9 @@ impl RuleEnum {
             Self::BiomeNoUnusedTemplateLiteral(rule) => rule.types_info(),
             Self::BiomeNoUselessContinue(rule) => rule.types_info(),
             Self::BiomeNoUselessElse(rule) => rule.types_info(),
+            Self::BiomeNoUselessFragments(rule) => rule.types_info(),
             Self::BiomeNoUselessStringRaw(rule) => rule.types_info(),
+            Self::BiomeNoUselessUndefinedInitialization(rule) => rule.types_info(),
             Self::BiomeNoVoidTypeReturn(rule) => rule.types_info(),
             Self::BiomeOrganizeImports(rule) => rule.types_info(),
             Self::BiomeUseAnchorContent(rule) => rule.types_info(),
@@ -21211,6 +21550,7 @@ impl RuleEnum {
             Self::BiomeUseSingleJsDocAsterisk(rule) => rule.types_info(),
             Self::BiomeUseStaticResponseMethods(rule) => rule.types_info(),
             Self::BiomeUseStrictMode(rule) => rule.types_info(),
+            Self::BiomeUseTemplate(rule) => rule.types_info(),
             Self::BiomeUseValidTestTitle(rule) => rule.types_info(),
             Self::BiomeUseWhile(rule) => rule.types_info(),
         }
@@ -22109,23 +22449,32 @@ impl RuleEnum {
             Self::BiomeNoAccumulatingSpread(rule) => rule.run_info(),
             Self::BiomeNoArrayIndexKey(rule) => rule.run_info(),
             Self::BiomeNoAssignInExpressions(rule) => rule.run_info(),
+            Self::BiomeNoAutofocus(rule) => rule.run_info(),
+            Self::BiomeNoBannedTypes(rule) => rule.run_info(),
             Self::BiomeNoBarrelFile(rule) => rule.run_info(),
             Self::BiomeNoBlankTarget(rule) => rule.run_info(),
             Self::BiomeNoComponentHookFactories(rule) => rule.run_info(),
+            Self::BiomeNoConfusingVoidType(rule) => rule.run_info(),
             Self::BiomeNoDelete(rule) => rule.run_info(),
             Self::BiomeNoDeprecatedImports(rule) => rule.run_info(),
             Self::BiomeNoDoubleComparison(rule) => rule.run_info(),
             Self::BiomeNoDuplicateParameters(rule) => rule.run_info(),
             Self::BiomeNoDuplicateTestHooks(rule) => rule.run_info(),
             Self::BiomeNoDynamicNamespaceImportAccess(rule) => rule.run_info(),
+            Self::BiomeNoEmptyInterface(rule) => rule.run_info(),
             Self::BiomeNoEvolvingTypes(rule) => rule.run_info(),
             Self::BiomeNoExcessiveNestedCallbacks(rule) => rule.run_info(),
             Self::BiomeNoFlatMapIdentity(rule) => rule.run_info(),
             Self::BiomeNoFocusedTests(rule) => rule.run_info(),
             Self::BiomeNoForIn(rule) => rule.run_info(),
             Self::BiomeNoGlobalDirnameFilename(rule) => rule.run_info(),
+            Self::BiomeNoGlobalIsFinite(rule) => rule.run_info(),
+            Self::BiomeNoGlobalIsNan(rule) => rule.run_info(),
             Self::BiomeNoImplicitAnyLet(rule) => rule.run_info(),
             Self::BiomeNoImpliedEval(rule) => rule.run_info(),
+            Self::BiomeNoInnerDeclarations(rule) => rule.run_info(),
+            Self::BiomeNoInvalidBuiltinInstantiation(rule) => rule.run_info(),
+            Self::BiomeNoInvalidUseBeforeDeclaration(rule) => rule.run_info(),
             Self::BiomeNoNextAsyncClientComponent(rule) => rule.run_info(),
             Self::BiomeNoNoninteractiveElementInteractions(rule) => rule.run_info(),
             Self::BiomeNoOctalEscape(rule) => rule.run_info(),
@@ -22135,11 +22484,13 @@ impl RuleEnum {
             Self::BiomeNoProcessEnv(rule) => rule.run_info(),
             Self::BiomeNoProcessGlobal(rule) => rule.run_info(),
             Self::BiomeNoReExportAll(rule) => rule.run_info(),
+            Self::BiomeNoRedeclare(rule) => rule.run_info(),
             Self::BiomeNoRedundantDefaultExport(rule) => rule.run_info(),
             Self::BiomeNoRedundantRoles(rule) => rule.run_info(),
             Self::BiomeNoRedundantUseStrict(rule) => rule.run_info(),
             Self::BiomeNoRenderReturnValue(rule) => rule.run_info(),
             Self::BiomeNoRestrictedGlobals(rule) => rule.run_info(),
+            Self::BiomeNoScriptUrl(rule) => rule.run_info(),
             Self::BiomeNoSecrets(rule) => rule.run_info(),
             Self::BiomeNoSkippedTests(rule) => rule.run_info(),
             Self::BiomeNoStringCaseMismatch(rule) => rule.run_info(),
@@ -22153,7 +22504,9 @@ impl RuleEnum {
             Self::BiomeNoUnusedTemplateLiteral(rule) => rule.run_info(),
             Self::BiomeNoUselessContinue(rule) => rule.run_info(),
             Self::BiomeNoUselessElse(rule) => rule.run_info(),
+            Self::BiomeNoUselessFragments(rule) => rule.run_info(),
             Self::BiomeNoUselessStringRaw(rule) => rule.run_info(),
+            Self::BiomeNoUselessUndefinedInitialization(rule) => rule.run_info(),
             Self::BiomeNoVoidTypeReturn(rule) => rule.run_info(),
             Self::BiomeOrganizeImports(rule) => rule.run_info(),
             Self::BiomeUseAnchorContent(rule) => rule.run_info(),
@@ -22183,6 +22536,7 @@ impl RuleEnum {
             Self::BiomeUseSingleJsDocAsterisk(rule) => rule.run_info(),
             Self::BiomeUseStaticResponseMethods(rule) => rule.run_info(),
             Self::BiomeUseStrictMode(rule) => rule.run_info(),
+            Self::BiomeUseTemplate(rule) => rule.run_info(),
             Self::BiomeUseValidTestTitle(rule) => rule.run_info(),
             Self::BiomeUseWhile(rule) => rule.run_info(),
         }
@@ -23225,9 +23579,12 @@ pub static RULES: std::sync::LazyLock<Vec<RuleEnum>> = std::sync::LazyLock::new(
         RuleEnum::BiomeNoAccumulatingSpread(BiomeNoAccumulatingSpread::default()),
         RuleEnum::BiomeNoArrayIndexKey(BiomeNoArrayIndexKey::default()),
         RuleEnum::BiomeNoAssignInExpressions(BiomeNoAssignInExpressions::default()),
+        RuleEnum::BiomeNoAutofocus(BiomeNoAutofocus::default()),
+        RuleEnum::BiomeNoBannedTypes(BiomeNoBannedTypes::default()),
         RuleEnum::BiomeNoBarrelFile(BiomeNoBarrelFile::default()),
         RuleEnum::BiomeNoBlankTarget(BiomeNoBlankTarget::default()),
         RuleEnum::BiomeNoComponentHookFactories(BiomeNoComponentHookFactories::default()),
+        RuleEnum::BiomeNoConfusingVoidType(BiomeNoConfusingVoidType::default()),
         RuleEnum::BiomeNoDelete(BiomeNoDelete::default()),
         RuleEnum::BiomeNoDeprecatedImports(BiomeNoDeprecatedImports::default()),
         RuleEnum::BiomeNoDoubleComparison(BiomeNoDoubleComparison::default()),
@@ -23236,14 +23593,20 @@ pub static RULES: std::sync::LazyLock<Vec<RuleEnum>> = std::sync::LazyLock::new(
         RuleEnum::BiomeNoDynamicNamespaceImportAccess(
             BiomeNoDynamicNamespaceImportAccess::default(),
         ),
+        RuleEnum::BiomeNoEmptyInterface(BiomeNoEmptyInterface::default()),
         RuleEnum::BiomeNoEvolvingTypes(BiomeNoEvolvingTypes::default()),
         RuleEnum::BiomeNoExcessiveNestedCallbacks(BiomeNoExcessiveNestedCallbacks::default()),
         RuleEnum::BiomeNoFlatMapIdentity(BiomeNoFlatMapIdentity::default()),
         RuleEnum::BiomeNoFocusedTests(BiomeNoFocusedTests::default()),
         RuleEnum::BiomeNoForIn(BiomeNoForIn::default()),
         RuleEnum::BiomeNoGlobalDirnameFilename(BiomeNoGlobalDirnameFilename::default()),
+        RuleEnum::BiomeNoGlobalIsFinite(BiomeNoGlobalIsFinite::default()),
+        RuleEnum::BiomeNoGlobalIsNan(BiomeNoGlobalIsNan::default()),
         RuleEnum::BiomeNoImplicitAnyLet(BiomeNoImplicitAnyLet::default()),
         RuleEnum::BiomeNoImpliedEval(BiomeNoImpliedEval::default()),
+        RuleEnum::BiomeNoInnerDeclarations(BiomeNoInnerDeclarations::default()),
+        RuleEnum::BiomeNoInvalidBuiltinInstantiation(BiomeNoInvalidBuiltinInstantiation::default()),
+        RuleEnum::BiomeNoInvalidUseBeforeDeclaration(BiomeNoInvalidUseBeforeDeclaration::default()),
         RuleEnum::BiomeNoNextAsyncClientComponent(BiomeNoNextAsyncClientComponent::default()),
         RuleEnum::BiomeNoNoninteractiveElementInteractions(
             BiomeNoNoninteractiveElementInteractions::default(),
@@ -23257,11 +23620,13 @@ pub static RULES: std::sync::LazyLock<Vec<RuleEnum>> = std::sync::LazyLock::new(
         RuleEnum::BiomeNoProcessEnv(BiomeNoProcessEnv::default()),
         RuleEnum::BiomeNoProcessGlobal(BiomeNoProcessGlobal::default()),
         RuleEnum::BiomeNoReExportAll(BiomeNoReExportAll::default()),
+        RuleEnum::BiomeNoRedeclare(BiomeNoRedeclare::default()),
         RuleEnum::BiomeNoRedundantDefaultExport(BiomeNoRedundantDefaultExport::default()),
         RuleEnum::BiomeNoRedundantRoles(BiomeNoRedundantRoles::default()),
         RuleEnum::BiomeNoRedundantUseStrict(BiomeNoRedundantUseStrict::default()),
         RuleEnum::BiomeNoRenderReturnValue(BiomeNoRenderReturnValue::default()),
         RuleEnum::BiomeNoRestrictedGlobals(BiomeNoRestrictedGlobals::default()),
+        RuleEnum::BiomeNoScriptUrl(BiomeNoScriptUrl::default()),
         RuleEnum::BiomeNoSecrets(BiomeNoSecrets::default()),
         RuleEnum::BiomeNoSkippedTests(BiomeNoSkippedTests::default()),
         RuleEnum::BiomeNoStringCaseMismatch(BiomeNoStringCaseMismatch::default()),
@@ -23277,7 +23642,11 @@ pub static RULES: std::sync::LazyLock<Vec<RuleEnum>> = std::sync::LazyLock::new(
         RuleEnum::BiomeNoUnusedTemplateLiteral(BiomeNoUnusedTemplateLiteral::default()),
         RuleEnum::BiomeNoUselessContinue(BiomeNoUselessContinue::default()),
         RuleEnum::BiomeNoUselessElse(BiomeNoUselessElse::default()),
+        RuleEnum::BiomeNoUselessFragments(BiomeNoUselessFragments::default()),
         RuleEnum::BiomeNoUselessStringRaw(BiomeNoUselessStringRaw::default()),
+        RuleEnum::BiomeNoUselessUndefinedInitialization(
+            BiomeNoUselessUndefinedInitialization::default(),
+        ),
         RuleEnum::BiomeNoVoidTypeReturn(BiomeNoVoidTypeReturn::default()),
         RuleEnum::BiomeOrganizeImports(BiomeOrganizeImports::default()),
         RuleEnum::BiomeUseAnchorContent(BiomeUseAnchorContent::default()),
@@ -23307,6 +23676,7 @@ pub static RULES: std::sync::LazyLock<Vec<RuleEnum>> = std::sync::LazyLock::new(
         RuleEnum::BiomeUseSingleJsDocAsterisk(BiomeUseSingleJsDocAsterisk::default()),
         RuleEnum::BiomeUseStaticResponseMethods(BiomeUseStaticResponseMethods::default()),
         RuleEnum::BiomeUseStrictMode(BiomeUseStrictMode::default()),
+        RuleEnum::BiomeUseTemplate(BiomeUseTemplate::default()),
         RuleEnum::BiomeUseValidTestTitle(BiomeUseValidTestTitle::default()),
         RuleEnum::BiomeUseWhile(BiomeUseWhile::default()),
     ]

@@ -15,13 +15,6 @@ noAdjacentSpacesInRegex/invalid-7.ts
 noAdjacentSpacesInRegex/invalid-8.ts
 noAdjacentSpacesInRegex/invalid-9.ts
 noAlert/invalid-11.ts
-noAutofocus/invalid-12.tsx
-noAutofocus/invalid-13.tsx
-noAutofocus/invalid-5.tsx
-noAutofocus/invalid-6.tsx
-noAutofocus/invalid-7.tsx
-noAutofocus/invalid-8.tsx
-noAutofocus/invalid-9.tsx
 noChildrenProp/noChildrenPropInvalid-10.ts
 noCommentText/invalid-14.tsx
 noCommentText/invalid-15.tsx
@@ -43,16 +36,6 @@ noExtendNative/invalid-8.ts
 noFallthroughSwitchClause/invalid-18.ts
 noForEach/invalid-4.ts
 noForEach/invalid-5.ts
-noGlobalIsFinite/invalid-1.ts
-noGlobalIsFinite/invalid-3.ts
-noGlobalIsFinite/invalid-4.ts
-noGlobalIsFinite/invalid-6.ts
-noGlobalIsFinite/invalid-8.ts
-noGlobalIsNan/invalid-1.ts
-noGlobalIsNan/invalid-3.ts
-noGlobalIsNan/invalid-4.ts
-noGlobalIsNan/invalid-6.ts
-noGlobalIsNan/invalid-8.ts
 noGlobalObjectCalls/invalid-15.ts
 noGlobalObjectCalls/invalid-16.ts
 noGlobalObjectCalls/invalid-17.ts
@@ -144,8 +127,6 @@ noReactObjectTypeAsDefaultProp/invalid-3.ts
 noReactObjectTypeAsDefaultProp/invalid-4.ts
 noReactObjectTypeAsDefaultProp/invalid-5.ts
 noReactObjectTypeAsDefaultProp/invalid-6.ts
-noRedeclare/invalid-non-strict-mode-0.cjs
-noRedeclare/invalid-non-strict-mode-1.cjs
 noSelfAssign/invalid-24.ts
 noSelfAssign/invalid-25.ts
 noSelfAssign/invalid-28.ts
@@ -178,7 +159,6 @@ noUselessDateGetTime/invalid-5.ts
 noUselessDateGetTime/invalid-8.ts
 noUselessDateGetTime/invalid-9.ts
 noUselessEscapeInRegex/invalid-9.ts
-noUselessFragments/fromImportRenameInvalid-1.tsx
 noUselessLoneBlockStatements/invalid-2.cjs
 noUselessLoneBlockStatements/invalid-3.cjs
 noUselessStringConcat/invalid-11.ts
@@ -198,7 +178,6 @@ noUselessSwitchCase/invalid-0.ts
 noUselessSwitchCase/invalid-1.ts
 noUselessUndefined/invalid-2.ts
 noUselessUndefined/invalid-3.ts
-noUselessUndefinedInitialization/invalid-1.ts
 noVueDeprecatedDeleteSet/invalid-component-forms-3.ts
 noVueDeprecatedDeleteSet/invalid-component-forms-4.ts
 noVueReservedProps/invalid-define-component-0.ts
@@ -325,7 +304,6 @@ useSpreadOverApply/invalid-1.ts
 useSymbolDescription/invalid-1.ts
 useSymbolDescription/invalid-2.ts
 useSymbolDescription/invalid-3.ts
-useTemplate/invalid-8.ts
 useTestHooksInOrder/invalid-4.test.ts
 useTestHooksOnTop/invalid-2.test.ts
 useThrowOnlyError/invalid-13.ts

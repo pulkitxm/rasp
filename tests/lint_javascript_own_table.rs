@@ -444,7 +444,7 @@ fn rules_that_find_more_than_those_of_biome_are_moved_with_options() {
     assert_eq!(code, 0, "{out}");
     let (_, out) = repo.run(&["lint", "left.ts"]);
     let rules = [
-        "no-use-before-define",
+        "no-invalid-use-before-declaration",
         "no-useless-undefined",
         "prefer-const",
         "no-extraneous-class",
@@ -848,7 +848,7 @@ fn five_rules_say_nothing_about_code_that_is_right() {
 
 #[test]
 fn one_rule_stands_for_several_of_biome_and_stays_on_while_one_of_them_is() {
-    let biome = "{ \"linter\": { \"rules\": { \"preset\": \"none\",\n  \"complexity\": { \"noForEach\": \"error\" },\n  \"suspicious\": { \"noConfusingLabels\": \"error\", \"noGlobalIsNan\": \"error\", \"noGlobalIsFinite\": \"warn\" },\n  \"style\": { \"useNumberNamespace\": \"off\" } } },\n  \"assist\": { \"enabled\": false }, \"formatter\": { \"enabled\": false },\n  \"overrides\": [\n    { \"includes\": [\"old/**\"], \"linter\": { \"rules\": { \"suspicious\": { \"noGlobalIsNan\": \"off\" } } } },\n    { \"includes\": [\"made/**\"], \"linter\": { \"rules\": { \"suspicious\": { \"noGlobalIsNan\": \"off\", \"noGlobalIsFinite\": \"off\" } } } } ] }\n";
+    let biome = "{ \"linter\": { \"rules\": { \"preset\": \"none\",\n  \"complexity\": { \"noForEach\": \"error\", \"noUselessEscapeInRegex\": \"error\" },\n  \"suspicious\": { \"noConfusingLabels\": \"error\", \"noUselessEscapeInString\": \"warn\" },\n  \"style\": { \"useNumberNamespace\": \"off\" } } },\n  \"assist\": { \"enabled\": false }, \"formatter\": { \"enabled\": false },\n  \"overrides\": [\n    { \"includes\": [\"old/**\"], \"linter\": { \"rules\": { \"complexity\": { \"noUselessEscapeInRegex\": \"off\" } } } },\n    { \"includes\": [\"made/**\"], \"linter\": { \"rules\": { \"complexity\": { \"noUselessEscapeInRegex\": \"off\" }, \"suspicious\": { \"noUselessEscapeInString\": \"off\" } } } } ] }\n";
     let repo = Repo::new(&[
         ("biome.json", biome),
         ("package.json", "{ \"name\": \"shop\" }\n"),
@@ -858,14 +858,14 @@ fn one_rule_stands_for_several_of_biome_and_stays_on_while_one_of_them_is() {
     assert_eq!(code, 0, "{out}");
     let config: toml::Table = toml::from_str(&repo.read("rasp.toml")).unwrap();
     let own = &config["lint"]["javascript"];
-    let numbers = "unicorn/prefer-number-properties";
-    assert_eq!(own["rules"][numbers].as_str(), Some("error"));
+    let escapes = "no-useless-escape";
+    assert_eq!(own["rules"][escapes].as_str(), Some("error"));
     assert_eq!(
         own["rules"]["unicorn/no-array-for-each"].as_str(),
         Some("error")
     );
     assert_eq!(own["rules"]["no-labels"]["allowLoop"].as_bool(), Some(true));
     let overrides = own["overrides"].as_array().unwrap();
-    assert_eq!(overrides[0]["rules"][numbers].as_str(), Some("warn"));
-    assert_eq!(overrides[1]["rules"][numbers].as_str(), Some("off"));
+    assert_eq!(overrides[0]["rules"][escapes].as_str(), Some("warn"));
+    assert_eq!(overrides[1]["rules"][escapes].as_str(), Some("off"));
 }

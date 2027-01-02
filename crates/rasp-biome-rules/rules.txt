@@ -2,7 +2,7 @@ a11y/noAccessKey error recommended =jsx-a11y/no-access-key +html $html-access-ke
 a11y/noAmbiguousAnchorText error recommended =jsx-a11y/anchor-ambiguous-text +html $html-ambiguous-anchor-text
 a11y/noAriaHiddenOnFocusable error recommended =jsx-a11y/no-aria-hidden-on-focusable +html $html-aria-hidden-on-focusable
 a11y/noAriaUnsupportedElements error recommended =jsx-a11y/aria-unsupported-elements +html $html-aria-unsupported-elements
-a11y/noAutofocus error recommended =jsx-a11y/no-autofocus +html $html-autofocus
+a11y/noAutofocus error recommended =biome/no-autofocus +html $html-autofocus
 a11y/noDistractingElements error recommended =jsx-a11y/no-distracting-elements +html $html-distracting-elements
 a11y/noHeaderScope error recommended =jsx-a11y/scope +html $html-header-scope
 a11y/noInteractiveElementToNoninteractiveRole error recommended =jsx-a11y/no-interactive-element-to-noninteractive-role +html $html-interactive-element-to-noninteractive-role
@@ -38,7 +38,7 @@ a11y/useValidAutocomplete error recommended =jsx-a11y/autocomplete-valid +html $
 a11y/useValidLang error recommended =jsx-a11y/lang +html $html-valid-lang
 complexity/noAdjacentSpacesInRegex warn recommended =no-regex-spaces
 complexity/noArguments warn recommended =prefer-rest-params
-complexity/noBannedTypes warn recommended =typescript/ban-types
+complexity/noBannedTypes warn recommended =biome/no-banned-types
 complexity/noCommaOperator warn recommended =no-sequences
 complexity/noDivRegex warn =no-div-regex
 complexity/noEmptyTypeParameters warn recommended !
@@ -63,7 +63,7 @@ complexity/noUselessConstructor warn recommended =no-useless-constructor
 complexity/noUselessContinue warn recommended =biome/no-useless-continue
 complexity/noUselessEmptyExport warn recommended =typescript/no-useless-empty-export
 complexity/noUselessEscapeInRegex warn recommended =no-useless-escape
-complexity/noUselessFragments warn recommended =react/jsx-no-useless-fragment
+complexity/noUselessFragments warn recommended =biome/no-useless-fragments
 complexity/noUselessLabel warn recommended =no-extra-label
 complexity/noUselessLoneBlockStatements warn recommended =no-lone-blocks
 complexity/noUselessRename warn recommended =no-useless-rename
@@ -75,7 +75,7 @@ complexity/noUselessTernary warn recommended =no-unneeded-ternary
 complexity/noUselessThisAlias warn recommended =typescript/no-this-alias
 complexity/noUselessTypeConstraint warn recommended =typescript/no-unnecessary-type-constraint
 complexity/noUselessUndefined warn =unicorn/no-useless-undefined
-complexity/noUselessUndefinedInitialization warn recommended =unicorn/no-useless-undefined
+complexity/noUselessUndefinedInitialization warn recommended =biome/no-useless-undefined-initialization
 complexity/noVoid warn =no-void
 complexity/useArrayFind warn @types ~typescript/prefer-find
 complexity/useArraySome warn =biome/use-array-some
@@ -109,13 +109,13 @@ correctness/noEmptyCharacterClassInRegex error recommended =no-empty-character-c
 correctness/noEmptyPattern error recommended =no-empty-pattern
 correctness/noGlobalDirnameFilename warn =biome/no-global-dirname-filename
 correctness/noGlobalObjectCalls error recommended =no-obj-calls
-correctness/noInnerDeclarations error recommended =no-inner-declarations
-correctness/noInvalidBuiltinInstantiation error recommended =unicorn/new-for-builtins =no-new-native-nonconstructor
+correctness/noInnerDeclarations error recommended =biome/no-inner-declarations
+correctness/noInvalidBuiltinInstantiation error recommended =biome/no-invalid-builtin-instantiation
 correctness/noInvalidConstructorSuper error recommended =constructor-super
 correctness/noInvalidDirectionInLinearGradient error recommended #css $css-invalid-direction-in-linear-gradient
 correctness/noInvalidGridAreas error recommended #css $css-invalid-grid-areas
 correctness/noInvalidPositionAtImportRule error recommended #css $css-invalid-position-at-import-rule
-correctness/noInvalidUseBeforeDeclaration error recommended =no-use-before-define
+correctness/noInvalidUseBeforeDeclaration error recommended =biome/no-invalid-use-before-declaration
 correctness/noJsxNamespace error recommended @react =react/no-namespace
 correctness/noMissingVarFunction error recommended #css $css-missing-var-function
 correctness/noNestedComponentDefinitions error @react
@@ -643,7 +643,7 @@ security/noBlankTarget error recommended =biome/no-blank-target
 security/noDangerouslySetInnerHtml error recommended @react =react/no-danger
 security/noDangerouslySetInnerHtmlWithChildren error recommended @react =react/no-danger-with-children
 security/noGlobalEval error recommended =no-eval
-security/noScriptUrl error recommended =no-script-url =react/jsx-no-script-url +html $html-script-url
+security/noScriptUrl error recommended =biome/no-script-url +html $html-script-url
 security/noSecrets warn =biome/no-secrets
 security/useIframeSandbox error =react/iframe-missing-sandbox +html $html-iframe-sandbox
 style/noCommonJs warn =typescript/no-require-imports =import/no-commonjs
@@ -746,7 +746,7 @@ style/useShorthandFunctionType warn recommended =typescript/prefer-function-type
 style/useSingleVarDeclarator warn =one-var
 style/useSpreadOverApply warn =prefer-spread
 style/useSymbolDescription warn =symbol-description
-style/useTemplate warn recommended =prefer-template
+style/useTemplate warn recommended =biome/use-template
 style/useTestHooksInOrder warn @test =jest/prefer-hooks-in-order =vitest/prefer-hooks-in-order
 style/useTestHooksOnTop warn @test =jest/prefer-hooks-on-top =vitest/prefer-hooks-on-top
 style/useThisInClassMethods warn =class-methods-use-this
@@ -776,7 +776,7 @@ suspicious/noCommentText error recommended =react/jsx-no-comment-textnodes
 suspicious/noCompareNegZero error recommended =no-compare-neg-zero
 suspicious/noConditionalExpect warn @test =jest/no-conditional-expect =vitest/no-conditional-expect
 suspicious/noConfusingLabels warn recommended =no-labels
-suspicious/noConfusingVoidType warn recommended =typescript/no-invalid-void-type
+suspicious/noConfusingVoidType warn recommended =biome/no-confusing-void-type
 suspicious/noConsole warn =no-console
 suspicious/noConstEnum warn recommended =oxc/no-const-enum
 suspicious/noConstantBinaryExpressions warn =no-constant-binary-expression
@@ -809,7 +809,7 @@ suspicious/noDuplicateTestHooks error recommended @test =biome/no-duplicate-test
 suspicious/noDuplicatedSpreadProps warn @react @solid =react/jsx-props-no-spread-multi
 suspicious/noEmptyBlock warn recommended #css $css-empty-block
 suspicious/noEmptyBlockStatements warn =no-empty =no-empty-static-block =no-empty-function
-suspicious/noEmptyInterface error recommended =typescript/no-empty-interface
+suspicious/noEmptyInterface error recommended =biome/no-empty-interface
 suspicious/noEmptyObjectKeys warn #json $json-empty-object-keys
 suspicious/noEmptySource warn =unicorn/no-empty-file +css +graphql $css-empty-source
 suspicious/noEqualsToNull warn =no-eq-null
@@ -822,8 +822,8 @@ suspicious/noFocusedTests warn recommended @test =biome/no-focused-tests
 suspicious/noForIn warn =biome/no-for-in
 suspicious/noFunctionAssign error recommended =no-func-assign
 suspicious/noGlobalAssign error recommended =no-global-assign
-suspicious/noGlobalIsFinite warn recommended =unicorn/prefer-number-properties
-suspicious/noGlobalIsNan warn recommended =unicorn/prefer-number-properties
+suspicious/noGlobalIsFinite warn recommended =biome/no-global-is-finite
+suspicious/noGlobalIsNan warn recommended =biome/no-global-is-nan
 suspicious/noHeadImportInDocument warn recommended @next =nextjs/no-head-import-in-document
 suspicious/noIdenticalTestTitle warn recommended @test =jest/no-identical-title =vitest/no-identical-title
 suspicious/noImplicitAnyLet error recommended =biome/no-implicit-any-let
@@ -854,7 +854,7 @@ suspicious/noReactForwardRef warn @react
 suspicious/noReactNativeDeepImports error recommended @reactNative
 suspicious/noReactSpecificProps warn recommended @solid @qwik
 suspicious/noReactStringRefs warn recommended @react =react/no-string-refs
-suspicious/noRedeclare error recommended =no-redeclare
+suspicious/noRedeclare error recommended =biome/no-redeclare
 suspicious/noRedundantUseStrict warn recommended =biome/no-redundant-use-strict
 suspicious/noReturnAssign error =no-return-assign
 suspicious/noSelfCompare error recommended =no-self-compare

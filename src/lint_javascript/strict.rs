@@ -9,19 +9,24 @@ use crate::config::RuleSetting;
 use crate::diagnostic::Severity;
 use crate::oxlint;
 
-const SAME_MISTAKE: [(&str, &str); 14] = [
+const SAME_MISTAKE: [(&str, &str); 13] = [
     ("no-cond-assign", "biome/no-assign-in-expressions"),
     (
         "no-unsafe-optional-chaining",
         "biome/no-unsafe-optional-chaining",
     ),
-    ("no-new-native-nonconstructor", "unicorn/new-for-builtins"),
-    ("react/jsx-no-script-url", "no-script-url"),
+    (
+        "no-new-native-nonconstructor",
+        "biome/no-invalid-builtin-instantiation",
+    ),
     (
         "typescript/no-extraneous-class",
         "unicorn/no-static-only-class",
     ),
-    ("typescript/no-wrapper-object-types", "typescript/ban-types"),
+    (
+        "typescript/no-wrapper-object-types",
+        "biome/no-banned-types",
+    ),
     ("react/exhaustive-deps", "biome/use-exhaustive-dependencies"),
     ("react/jsx-key", "biome/use-jsx-key-in-iterable"),
     (

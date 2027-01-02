@@ -450,7 +450,11 @@ impl DisableDirectives {
                 has_match = true;
             }
         }
-        has_match || self.of_biome.iter().any(|ignore| ignore.silences(rule_name, span))
+        has_match || self.is_silenced_for_biome(rule_name, span)
+    }
+
+    pub fn is_silenced_for_biome(&self, rule_name: &str, span: Span) -> bool {
+        self.of_biome.iter().any(|ignore| ignore.silences(rule_name, span))
     }
 
     pub fn disable_rule_comments(&self) -> &[DisableRuleComment] {

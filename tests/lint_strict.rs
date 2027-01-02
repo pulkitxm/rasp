@@ -141,8 +141,8 @@ fn one_mistake_is_reported_once() {
         [
             "src/a.tsx:2 use-jsx-key-in-iterable",
             "src/b.ts:3 no-assign-in-expressions",
-            "src/b.ts:6 new-for-builtins",
-            "src/c.ts:1 ban-types",
+            "src/b.ts:6 no-invalid-builtin-instantiation",
+            "src/c.ts:1 no-banned-types",
         ]
     );
 }
