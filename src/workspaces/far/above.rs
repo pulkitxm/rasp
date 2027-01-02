@@ -524,12 +524,10 @@ impl Reader<'_> {
             let members = self.known.members_of_node(folder);
             self.keep_around(folder, &members, None);
             let is_out = |pattern: &&String| pattern.split('/').any(|part| part == "..");
-            paths.extend(
-                members
-                    .iter()
-                    .filter(is_out)
-                    .flat_map(|pattern| self.known.expanded(folder, pattern).to_vec()),
-            );
+            let outside: Vec<String> = members.iter().filter(is_out).cloned().collect();
+            self.keep_around(folder, &outside, None);
+            let found = outside.iter();
+            paths.extend(found.flat_map(|pattern| self.known.expanded(folder, pattern).to_vec()));
         }
         self.needed_of(paths);
     }
