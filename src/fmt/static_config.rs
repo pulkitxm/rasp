@@ -38,8 +38,13 @@ pub(super) fn evaluate_external(config: &Path, spec: &str) -> Result<Value> {
     evaluate(&find(config, spec)?)
 }
 
-pub(super) fn find(config: &Path, spec: &str) -> Result<PathBuf> {
+fn find(config: &Path, spec: &str) -> Result<PathBuf> {
     resolve(config, spec, &REQUIRE).or_else(|_| resolve(config, spec, &IMPORT))
+}
+
+pub(super) fn find_every(config: &Path, spec: &str) -> impl Iterator<Item = PathBuf> {
+    let found = [&REQUIRE, &IMPORT].map(|resolver| resolve(config, spec, resolver).ok());
+    found.into_iter().flatten()
 }
 
 fn resolve(from: &Path, spec: &str, resolver: &Resolver) -> Result<PathBuf> {

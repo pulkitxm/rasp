@@ -905,6 +905,48 @@ fn a_format_step_runs_again_when_a_shared_config_of_the_workspace_changes() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn a_format_step_runs_again_when_any_file_that_a_name_of_a_shared_config_leads_to_changes() {
+    let two = "module.exports = { tabWidth: 2 };\n";
+    let project = project(&[
+        ("rasp.toml", TASKS),
+        (".gitignore", "node_modules\n"),
+        (
+            "package.json",
+            "{ \"imports\": { \"#own\": \"./own.js\" } }\n",
+        ),
+        ("own.js", two),
+        (
+            "packages/style/package.json",
+            "{ \"exports\": { \"import\": \"./a.mjs\", \"require\": \"./b.cjs\" } }\n",
+        ),
+        ("packages/style/a.mjs", "export default { tabWidth: 2 };\n"),
+        ("packages/style/b.cjs", two),
+        ("pk/a/x.json", "{\n  \"a\": {\n    \"b\": 1\n  }\n}\n"),
+    ]);
+    let root = project.path();
+    std::fs::create_dir_all(root.join("node_modules")).unwrap();
+    std::os::unix::fs::symlink("../packages/style", root.join("node_modules/style")).unwrap();
+    for (config, text, shared) in [
+        (".prettierrc", "\"style\"\n", "packages/style/b.cjs"),
+        (
+            "prettier.config.mjs",
+            "import own from \"#own\";\nexport default own;\n",
+            "own.js",
+        ),
+    ] {
+        write(root, config, text);
+        passes(root, "fmt", false);
+        passes(root, "fmt", true);
+        write(root, shared, "module.exports = { tabWidth: 4 };\n");
+        let (code, shown) = run(root, "fmt");
+        assert_eq!(code, Some(1), "{shared}: {shown}");
+        assert!(shown.contains("x.json"), "{shared}: {shown}");
+        std::fs::remove_file(root.join(config)).unwrap();
+    }
+}
+
 #[test]
 fn a_lint_step_runs_again_when_a_variable_that_a_linter_reads_changes() {
     for name in [

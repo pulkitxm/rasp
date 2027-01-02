@@ -1605,17 +1605,21 @@ fn is_left_out(resolver: &Resolver, path: &Path, kind: Kind) -> bool {
             .is_ok_and(|settings| settings.skip)
 }
 
-pub(crate) fn config_of_a_package(config: &Path, name: &str) -> Option<PathBuf> {
-    if !name.starts_with(|first: char| first == '@' || first.is_ascii_alphanumeric()) {
-        return None;
-    }
-    let folder = config.parent()?;
+pub(crate) fn configs_of_a_package(config: &Path, name: &str) -> BTreeSet<PathBuf> {
+    let may_be_a_package =
+        name.starts_with(|first: char| "@#".contains(first) || first.is_ascii_alphanumeric());
+    let Some(folder) = config.parent().filter(|_| may_be_a_package) else {
+        return BTreeSet::new();
+    };
     #[cfg(feature = "js")]
-    let shared = || static_config::find(config, name).ok();
+    let shared = static_config::find_every(config, name);
     #[cfg(not(feature = "js"))]
-    let shared = || discover::shared_config(folder, name).ok();
-    let found = biome_extends::resolve(folder, name).or_else(shared)?;
-    dunce::canonicalize(found).ok()
+    let shared = discover::shared_config(folder, name).ok();
+    biome_extends::resolve(folder, name)
+        .into_iter()
+        .chain(shared)
+        .filter_map(|path| dunce::canonicalize(path).ok())
+        .collect()
 }
 
 pub(crate) fn left_unformatted(path: &str, reason: &str) -> String {

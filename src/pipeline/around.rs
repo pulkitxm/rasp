@@ -510,7 +510,7 @@ fn is_of_mago(file: &Path) -> bool {
     name.to_string_lossy().starts_with("mago.")
 }
 
-fn in_a_package(file: &Path, name: &str) -> Option<PathBuf> {
+fn in_a_package(file: &Path, name: &str) -> BTreeSet<PathBuf> {
     let own = file.file_name().unwrap_or_default().to_string_lossy();
     let is_for_scripts = own.starts_with("tsconfig") || own.starts_with("jsconfig");
     let endings: &[&str] = if is_for_scripts {
@@ -520,7 +520,8 @@ fn in_a_package(file: &Path, name: &str) -> Option<PathBuf> {
     };
     endings
         .iter()
-        .find_map(|end| crate::fmt::config_of_a_package(file, &format!("{name}{end}")))
+        .flat_map(|end| crate::fmt::configs_of_a_package(file, &format!("{name}{end}")))
+        .collect()
 }
 
 fn config_at(folder: &Path, name: &str) -> Option<PathBuf> {
@@ -598,9 +599,7 @@ fn named_behind(mut left: Vec<(PathBuf, String)>) -> Vec<PathBuf> {
             .filter(|name| name.contains(['/', '.']) && !name.contains('*'))
             .chain(inherited.iter().map(String::as_str))
             .collect();
-        let packages = inherited
-            .iter()
-            .filter_map(|name| in_a_package(&file, name));
+        let packages = inherited.iter().flat_map(|name| in_a_package(&file, name));
         let paths = names
             .into_iter()
             .filter_map(|name| config_at(folder, name))
