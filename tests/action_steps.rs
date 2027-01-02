@@ -178,3 +178,23 @@ fn a_download_that_stands_still_ends() {
         }
     }
 }
+
+#[test]
+fn runners_with_another_processor_keep_their_own_cache() {
+    let of = |arch: &str| {
+        let runner = Runner::new();
+        let env = [
+            ("RUNNER_ARCH", arch),
+            ("RASP_CACHE_KEY", ""),
+            ("RASP_PIPELINE", "ci"),
+            ("RASP_INSTALLED", "0.2.0"),
+        ];
+        let (passes, text) = runner.run("Locate the rasp cache", &env);
+        assert!(passes, "{text}");
+        let output = std::fs::read_to_string(runner.folder.path().join("output")).unwrap();
+        let key = |line: &&str| line.starts_with("versioned=");
+        output.lines().find(key).unwrap().to_owned()
+    };
+    assert_eq!(of("X64"), "versioned=rasp-Linux-X64-ci-0.2.0");
+    assert_eq!(of("ARM64"), "versioned=rasp-Linux-ARM64-ci-0.2.0");
+}

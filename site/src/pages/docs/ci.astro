@@ -418,10 +418,12 @@ const annotations = `::group::check failed
       Cache: restore <code>.rasp/cache</code>, rasp's per-file results, ruff's
       cache and the tools rasp downloaded with <code>actions/cache</code>, and
       save them after the run, also when it fails. The key is{" "}
-      <code>rasp-&lt;os&gt;-&lt;pipeline&gt;-&lt;version&gt;-&lt;sha&gt;</code>,
-      with <code>cache-key</code> after the pipeline when set, falling back to
-      the newest entry for the same OS, pipeline and version, then for the same
-      OS and pipeline.
+      <code>
+        rasp-&lt;os&gt;-&lt;cpu&gt;-&lt;pipeline&gt;-&lt;version&gt;-&lt;sha&gt;
+      </code>
+      , with <code>cache-key</code> after the pipeline when set, falling back to
+      the newest entry for the same OS, CPU, pipeline and version, then for the
+      same OS, CPU and pipeline.
     </li>
     <li>
       Run: <code>rasp run &lt;pipeline&gt; &lt;args&gt;</code> in{" "}
