@@ -1,3 +1,101 @@
-# Translations without next-intl (I182)
+# rasp replaces next-intl (I182)
 
-Draft. All parts are in place. Open: measurements, the whole test suite, the final commits.
+All five parts are on this branch, on top of `one-settings-file-and-more-rules` (5a9b02bf): the written translation layer (`rasp i18n generate`), the move from next-intl (`rasp i18n migrate`), the checks, the docs and the proof on public projects. Nothing of the base was taken out.
+
+## What was wrong, and what is different now
+
+Found by the earlier full run:
+
+- `formats = []` in `[i18n.generate]` was accepted. It is refused like every other wrong value, and `schema/rasp.schema.json` equals the output of `rasp schema`.
+- `rasp schema validate` needed 3.8 percent more instructions. The schema of `rasp.toml` was cut down to the tables that a file names, but a table came whole, so `[i18n]` alone paid for all of `[i18n.generate]`. Now only the named parts of a table are built. MEASURE_SCHEMA
+- After a move, an unknown language could end in the error 500 when `app/not-found.tsx` or `[locale]/not-found.tsx` called `getLocale`. The written code never reads the headers of the request once a language was given, and the setting `unknown-locale = "not-found"` keeps the 404 of the app.
+
+Found here while the projects were compared, and repaired:
+
+- A link or a router call that names a language always carries its prefix, as in next-intl.
+- The written components work with React 18 (`Context.Provider`, `forwardRef`).
+- The named formats had a type that was too wide for the strict types of `Intl`. The written files pass the type check with TypeScript 5.9 and 7.
+- The move read only one shape of the provider, the request settings and the routing settings. More shapes are read, and each one that cannot be read is named with file and line.
+
+## Decisions
+
+- Nothing is written when one place has to be changed by hand. `--force` moves the rest.
+- next-intl 3 with a language in the address is refused: version 3 sets a language cookie for a year and adds a `link` header to redirects. next-intl 4 and rasp do neither. The sentence says: update to next-intl 4 first, or use `--force`.
+- A text that a language lacks **and that code uses** refuses the move, because next-intl shows the key and rasp shows the text of the source language. When the app already falls back to the source language, or no code uses the text, the move goes on.
+- A format name that no setting defines refuses the move.
+- One project (`irijabbutt/stickerly`) needs a database that is not public. The tools answer with products of our own, before and after the move alike.
+- The layer is written into the app as code. It needs no package, so nothing new has to be released on npm.
+
+## The proof
+
+### 23 apps, built before and after the move
+
+Each app was built and started twice in this container. Every page was fetched in each language, and most were also opened in Chromium. Addresses with an unknown language or page were asked as well. The table is `site/src/data/translations/projects.json`, shown on the page "Move from next-intl".
+
+| App | Result | Pages equal | Addresses equal | JavaScript per page, kB |
+| --- | --- | --- | --- | --- |
+| our own test app | equal | 25 of 25 | 16 of 16 | 156 to 144 |
+| Gamingmonster2/BTC | equal | 62 of 62 | 18 of 18 | 228 to 217 |
+| ixartz/Next-js-Boilerplate | equal | 44 of 44 | 16 of 16 | 297 to 289 |
+| Ayoub-EDAHLOULI/Rezulens-Frontend | equal | 42 of 42 | 54 of 54 | 211 to 202 |
+| HarenaFiantso/Fikaliako | equal | 27 of 27 | none | 329 to 322 |
+| nakamura196/nextjs-i18n-themes-ssr-template | equal | 22 of 22 | 17 of 17 | 154 to 145 |
+| Gunkev/localazy-nextjs | equal | 20 of 20 | 36 of 36 | 164 to 155 |
+| FernaandoJr/nowl | equal | 12 of 12 | none | 186 to 179 |
+| MonkeyUI-dev/MonkeyUI-www | equal | 10 of 10 | 18 of 18 | 209 to 200 |
+| next-intl, without i18n routing | equal | 8 of 8 | none | 147 to 140 |
+| bohd4nx/app-landing | equal | 6 of 6 | none | 171 to 161 |
+| Abo3baziz/banquee | equal pages | 112 of 112 | 20 of 36 | 240 to 229 |
+| FelipeKreulich/cipher-mesh-frontend | refused | 28 of 28 | 18 of 18 | 249 to 240 |
+| JanSzewczyk/lithos | refused | 11 of 11 | 19 of 19 | 178 to 172 |
+| next-intl, example-app-router | refused | 14 of 14 | 18 of 18 | 159 to 148 |
+| irijabbutt/stickerly | refused | 63 of 75 | 65 of 65 | 201 to 194 |
+| AppsYogi-com/ComposeYogi | refused | 27 of 40 | 11 of 14 | 382 to 364 |
+| Anrsgrl/resume-builder | refused | 20 of 35 | 35 of 45 | 785 to 770 |
+| Mr-Meshky/mown | refused | 9 of 10 | none | 228 to 221 |
+| next-intl, extracted | refused | | | |
+| next-intl, migration | refused | | | |
+| next-intl, playground | refused | | | |
+| nodejs/nodejs.org | refused | | | |
+
+- Refused means that rasp writes nothing and names each place. The numbers of a refused app were measured with `--force`, to see that the refusal is about what the sentence says. The differences are: a countdown (stickerly), the cookie and the `link` header of next-intl 3 (ComposeYogi, resume-builder), and the missing texts (mown).
+- banquee: 16 addresses such as `/x.x/cart` crashed with the error 500 before the move and are not found (404) after it. This is the only difference in an app that is not refused, and the page says so.
+- Rezulens showed one animated number as 0 in one of four runs, because the picture was taken before the animation ran. The three other runs were equal, two of them after that one.
+- Each page loads 2 to 7 percent less JavaScript.
+
+### Unknown languages
+
+Twelve small apps (`eval/next_intl_unknown.py`, ten from the earlier branch, one without root params, one with next-intl 3) were built and asked for the same twelve addresses before and after. Every 404 stays a 404, no 500, no loop. The one change: `/x.x/cart` was a 500 in five of them and is a 404 now.
+
+### Compared with next-intl 4.17.5, without a browser
+
+- links and router calls: 100,000 cases, 0 unexplained differences, run twice with other seeds
+- requests through the proxy: 20,000 cases, 0 unexplained, run twice
+- choice of the language from the header: 49,945 cases, all equal
+- texts, numbers and dates: 1,840 fixed cases right
+- provider, time zone and switch of the language; types with TypeScript 5.9 and 7
+
+Each explained difference has a name and a sentence in `eval/next_intl_routes/`.
+
+## Measurements
+
+MEASURE_ALL
+
+## Tests
+
+TESTS
+
+## Still open
+
+- Nothing was run on macOS or Windows. Clippy for both targets is clean.
+- The workflows `next-intl.yml` and `next-intl-formats.yml` only start by hand. They have not run on GitHub.
+- The site test that opens pages in WebKit could not run here, because this container has only Chromium.
+- Not supported, and refused with a sentence: the Pages Router, `useExtracted`, texts of another package of a monorepo, routing settings that are worked out while the app is built.
+
+If the work has to go out in parts: `generate` with its docs pages can go out without `migrate`. `migrate` needs `generate`.
+
+## For the release notes
+
+- **New: translations for Next.js without a package.** `rasp i18n generate` turns your locale files into a small typed module: `t()`, links that keep the language, and the choice of the language for each visitor. A wrong key is an error in the editor, and only the texts that browser code uses are sent to the browser.
+- **New: move from next-intl with one command.** `rasp i18n migrate` shows what it would change, and `--write` does it. When something cannot be moved without changing what visitors see, rasp names the place and writes nothing. Pages of the public projects that were tried load 2 to 7 percent less JavaScript afterwards.
+- `rasp i18n check` also reads texts that code asks for with `createTranslator`.
