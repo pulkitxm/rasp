@@ -79,7 +79,13 @@ pub(super) fn format(path: &Path, options: &Options, text: &str) -> Result<Strin
         source,
         &options,
         text.get(script.clone()).unwrap_or_default(),
-    )?;
+    )
+    .map_err(|error| match error.downcast::<biome::Lost>() {
+        Ok(lost) => lost
+            .below(text.get(..script.start).unwrap_or_default())
+            .into(),
+        Err(error) => error,
+    })?;
     let mut out = String::with_capacity(text.len());
     out.push_str(text.get(..script.start).unwrap_or_default());
     out.push_str(&formatted);
