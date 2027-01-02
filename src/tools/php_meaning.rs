@@ -172,7 +172,12 @@ impl Reader<'_, '_> {
                 | TokenKind::OpenTag
                 | TokenKind::ShortOpenTag => {}
                 TokenKind::Comma if self.at_the_end_of_a_list() => {}
-                _ if kind.is_keyword() || kind.is_cast() => into.push(hash_of(discriminant(&kind))),
+                _ if kind.is_keyword()
+                    || kind.is_cast()
+                    || matches!(kind, TokenKind::PublicSet | TokenKind::ProtectedSet) =>
+                {
+                    into.push(hash_of(discriminant(&kind)));
+                }
                 _ => into.push(hash_of((discriminant(&kind), value))),
             }
         }
