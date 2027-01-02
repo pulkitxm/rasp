@@ -129,6 +129,7 @@ fn of_folder(settings: &Settings) -> KnipConfig {
             .collect(),
         ignore_issues,
         unread: Vec::new(),
+        lost: None,
     }
 }
 

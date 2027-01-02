@@ -85,6 +85,7 @@ pub(crate) struct KnipConfig {
     pub(crate) rules: BTreeMap<String, String>,
     pub(crate) ignore_issues: Vec<(String, Vec<String>)>,
     pub(crate) unread: Vec<String>,
+    pub(crate) lost: Option<String>,
 }
 
 pub(crate) fn strings(value: Option<&Json>) -> Option<Vec<String>> {
@@ -316,7 +317,17 @@ fn scope(value: &Json) -> Scope {
     scope
 }
 
-pub(crate) fn read_value(path: &Path) -> Result<Option<Json>> {
+const LOST_WITHOUT_HARM: [&str; 3] = ["`asyncCompilers`", "`compilers`", "`syncCompilers`"];
+
+fn said_to_be_lost(name: &str, value: Option<&Json>, mut lost: Vec<String>) -> Option<String> {
+    if value.is_none() {
+        return Some(name.to_owned());
+    }
+    lost.retain(|setting| !LOST_WITHOUT_HARM.contains(&setting.as_str()));
+    (!lost.is_empty()).then(|| format!("all of {} in {name}", lost.join(", ")))
+}
+
+pub(crate) fn read_value(path: &Path) -> Result<(Option<Json>, Vec<String>)> {
     let source = crate::deadcode::read_text(path)
         .with_context(|| format!("cannot read {}", path.display()))?;
     let is_json = path
@@ -325,15 +336,15 @@ pub(crate) fn read_value(path: &Path) -> Result<Option<Json>> {
     if is_json {
         let value: Json = crate::deep_json::from_str(&source)
             .with_context(|| format!("cannot parse {}", path.display()))?;
-        return Ok(Some(value));
+        return Ok((Some(value), Vec::new()));
     }
     #[cfg(feature = "js")]
     {
-        Ok(super::parse::config_object(path, &source))
+        Ok(super::parse::config_object_and_lost(path, &source))
     }
     #[cfg(not(feature = "js"))]
     {
-        Ok(None)
+        Ok((None, Vec::new()))
     }
 }
 
@@ -351,9 +362,11 @@ pub(crate) fn load(root: &Path, explicit: Option<&Path>) -> Result<KnipConfig> {
         },
         |path| Some(path.to_path_buf()),
     );
+    let mut lost = Vec::new();
     let mut found = match candidate {
         Some(path) => {
-            let value = read_value(&path)?;
+            let (value, unknown) = read_value(&path)?;
+            lost = unknown;
             Some((path, value))
         }
         None => None,
@@ -381,6 +394,10 @@ pub(crate) fn load(root: &Path, explicit: Option<&Path>) -> Result<KnipConfig> {
         .extension()
         .is_some_and(|e| e == "json" || e == "jsonc");
     let mut unread = unread(&name, value.as_ref());
+    let lost = said_to_be_lost(&name, value.as_ref(), lost);
+    if let Some(lost) = lost.as_ref().filter(|_| value.is_some()) {
+        unread.push(format!("rasp cannot work out {lost}"));
+    }
     unread.extend(super::depcheck::left_unread(root, &name));
     if let Some(value) = &value {
         let mut notes = Vec::new();
@@ -396,6 +413,7 @@ pub(crate) fn load(root: &Path, explicit: Option<&Path>) -> Result<KnipConfig> {
         include: issue_types(value.get("include")),
         exclude: issue_types(value.get("exclude")),
         unread,
+        lost,
         ..KnipConfig::default()
     };
     if let Some(Json::Object(rules)) = value.get("rules") {

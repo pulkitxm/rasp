@@ -711,7 +711,11 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                         }
                     }
                     if args.fix {
-                        if read_everything(&mut err, &label)? {
+                        if let Some(lost) = &analysis.lost {
+                            unsaved.push(format!(
+                                "removed nothing from {label}, because rasp cannot work out {lost}"
+                            ));
+                        } else if read_everything(&mut err, &label)? {
                             removals.get_or_insert_default().join(analysis.fixes);
                         } else {
                             unsure.extend(analysis.fixes.checked);

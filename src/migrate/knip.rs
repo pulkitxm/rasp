@@ -59,7 +59,7 @@ pub(crate) fn moves(files: &Files) -> Result<Vec<Move>> {
     if let Some(path) = found {
         let name = files.shown(&path);
         let mut source = Source::new(name, TARGET);
-        let Some(Json::Object(settings)) = read_value(&path)? else {
+        let Some(Json::Object(settings)) = read_value(&path)?.0 else {
             source.lost(
                 "the whole file",
                 "it is not a plain object, so write its settings into [deadcode] by hand",

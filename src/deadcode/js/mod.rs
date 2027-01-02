@@ -79,6 +79,7 @@ pub(crate) struct Analysis {
     pub(crate) unread: Vec<String>,
     pub(crate) looked_at: Vec<PathBuf>,
     pub(crate) manifests: Vec<PathBuf>,
+    pub(crate) lost: Option<String>,
 }
 
 #[derive(Debug, Default)]
@@ -4491,6 +4492,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         unread: config.unread,
         looked_at,
         manifests: all_manifests,
+        lost: config.lost,
     })
 }
 

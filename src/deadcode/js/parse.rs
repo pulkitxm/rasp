@@ -10,12 +10,12 @@ use std::path::Path;
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    Argument, BinaryOperator, BindingPattern, Comment, Declaration, ExportDefaultDeclarationKind,
-    Expression, ImportDeclarationSpecifier, ImportOrExportKind, JSXMemberExpression,
-    JSXMemberExpressionObject, ModuleExportName, ObjectPropertyKind, Program, PropertyKey,
-    RegExpFlags, Statement, StaticMemberExpression, TSEnumMemberName, TSModuleReference,
-    TSQualifiedName, TSType, TSTypeName, TSTypeOperatorOperator, TSTypeQuery, TSTypeQueryExprName,
-    VariableDeclarator,
+    Argument, ArrayExpressionElement, BinaryOperator, BindingPattern, Comment, Declaration,
+    ExportDefaultDeclarationKind, Expression, ImportDeclarationSpecifier, ImportOrExportKind,
+    JSXMemberExpression, JSXMemberExpressionObject, ModuleExportName, ObjectPropertyKind, Program,
+    PropertyKey, RegExpFlags, Statement, StaticMemberExpression, TSEnumMemberName,
+    TSModuleReference, TSQualifiedName, TSType, TSTypeName, TSTypeOperatorOperator, TSTypeQuery,
+    TSTypeQueryExprName, VariableDeclarator,
 };
 use oxc_ast_visit::{Visit, walk};
 use oxc_parser::Parser;
@@ -2451,7 +2451,7 @@ pub(crate) fn config_object(path: &Path, source: &str) -> Option<Json> {
 }
 
 pub(crate) fn lines_left_unread(path: &Path, source: &str) -> Vec<usize> {
-    let missed = blocks::with_room(source, || evaluated(path, source).1);
+    let (_, missed, _) = blocks::with_room(source, || evaluated(path, source));
     let lines: BTreeSet<usize> = missed
         .into_iter()
         .filter_map(|at| source.get(..at as usize))
@@ -2460,10 +2460,16 @@ pub(crate) fn lines_left_unread(path: &Path, source: &str) -> Vec<usize> {
     lines.into_iter().collect()
 }
 
-fn evaluated(path: &Path, source: &str) -> (Option<Json>, Vec<u32>) {
+pub(crate) fn config_object_and_lost(path: &Path, source: &str) -> (Option<Json>, Vec<String>) {
+    let (value, _, lost) = blocks::with_room(source, || evaluated(path, source));
+    (value, lost)
+}
+
+fn evaluated(path: &Path, source: &str) -> (Option<Json>, Vec<u32>, Vec<String>) {
     let missed = RefCell::default();
-    let value = exported_object(path, source, &missed);
-    (value, missed.into_inner())
+    let mut lost = Vec::new();
+    let value = exported_object(path, source, &missed, &mut lost);
+    (value, missed.into_inner(), lost)
 }
 
 fn only_declares(statement: &Statement<'_>) -> bool {
@@ -2472,7 +2478,87 @@ fn only_declares(statement: &Statement<'_>) -> bool {
         || matches!(statement, Statement::EmptyStatement(_))
 }
 
-fn exported_object(path: &Path, source: &str, missed: &RefCell<Vec<u32>>) -> Option<Json> {
+fn first_name<'e>(expression: &'e Expression<'_>) -> Option<&'e str> {
+    let mut node = expression.get_inner_expression();
+    while let Some(member) = node.as_member_expression() {
+        node = member.object().get_inner_expression();
+    }
+    match node {
+        Expression::Identifier(id) => Some(id.name.as_str()),
+        _ => None,
+    }
+}
+
+fn may_change(statement: &Statement<'_>, constants: &HashMap<&str, &Expression<'_>>) -> bool {
+    match statement {
+        Statement::ExpressionStatement(stmt) => match &stmt.expression {
+            Expression::CallExpression(call) => {
+                call.callee.get_inner_expression().is_member_expression()
+                    && first_name(&call.callee).is_some_and(|name| constants.contains_key(name))
+            }
+            Expression::AssignmentExpression(assign) => !assign
+                .left
+                .as_simple_assignment_target()
+                .and_then(|target| target.as_member_expression())
+                .is_some_and(|member| member.object().is_specific_id("module")),
+            _ => false,
+        },
+        Statement::BlockStatement(_)
+        | Statement::ForInStatement(_)
+        | Statement::ForOfStatement(_)
+        | Statement::ForStatement(_)
+        | Statement::IfStatement(_)
+        | Statement::SwitchStatement(_)
+        | Statement::TryStatement(_)
+        | Statement::WhileStatement(_) => true,
+        _ => false,
+    }
+}
+
+fn lost_settings<'e, 'a>(
+    expression: &'e Expression<'a>,
+    constants: &HashMap<&'e str, &'e Expression<'a>>,
+) -> Vec<String> {
+    let Expression::ObjectExpression(object) = expression.get_inner_expression() else {
+        return Vec::new();
+    };
+    let is_lost = |value: &'e Expression<'a>| {
+        let missed = RefCell::default();
+        let scope = Scope {
+            constants,
+            left: &Cell::new(CONFIG_SIZE),
+            missed: &missed,
+            values: HashMap::new(),
+        };
+        _ = to_json(value, &scope, 1);
+        !missed.borrow().is_empty()
+    };
+    let lost = object
+        .properties
+        .iter()
+        .filter_map(|property| match property {
+            ObjectPropertyKind::ObjectProperty(p) => {
+                let name = p.key.static_name();
+                let name = name.as_ref().and_then(|name| name.as_str());
+                let Some(name) = name else {
+                    return Some("a computed name".to_owned());
+                };
+                is_lost(&p.value).then(|| format!("`{name}`"))
+            }
+            ObjectPropertyKind::SpreadProperty(spread) => {
+                is_lost(&spread.argument).then(|| "a spread".to_owned())
+            }
+            ObjectPropertyKind::MethodProperty(_) => None,
+        });
+    lost.collect()
+}
+
+fn exported_object(
+    path: &Path,
+    source: &str,
+    missed: &RefCell<Vec<u32>>,
+    lost: &mut Vec<String>,
+) -> Option<Json> {
     let allocator = Allocator::default();
     let source = shallow(path, source);
     let program = program(&allocator, path, source);
@@ -2510,6 +2596,11 @@ fn exported_object(path: &Path, source: &str, missed: &RefCell<Vec<u32>>) -> Opt
         }
     }
     let mut node = root?;
+    let is_changed = program
+        .body
+        .iter()
+        .any(|statement| may_change(statement, &constants));
+    lost.extend(is_changed.then(|| "what a statement changes".to_owned()));
     for _ in 0..8 {
         let body = match node.get_inner_expression() {
             Expression::ArrowFunctionExpression(arrow) => match &arrow.body {
@@ -2566,7 +2657,12 @@ fn exported_object(path: &Path, source: &str, missed: &RefCell<Vec<u32>>) -> Opt
                     missed,
                     values: HashMap::new(),
                 };
-                return to_json(other, &scope, 0);
+                let known = missed.borrow().len();
+                let value = to_json(other, &scope, 0);
+                if missed.borrow().len() > known {
+                    lost.extend(lost_settings(other, &constants));
+                }
+                return value;
             }
         }
     }
@@ -2588,6 +2684,26 @@ struct Scope<'c, 'e, 'a> {
     left: &'c Cell<usize>,
     missed: &'c RefCell<Vec<u32>>,
     values: HashMap<&'e str, Option<Json>>,
+}
+
+fn list_to_json<'e, 'a>(
+    array: &'e oxc_ast::ast::ArrayExpression<'a>,
+    scope: &Scope<'_, 'e, 'a>,
+    depth: u8,
+) -> Json {
+    let mut items = Vec::new();
+    for element in &array.elements {
+        if let ArrayExpressionElement::SpreadElement(spread) = element {
+            match to_json(&spread.argument, scope, depth + 1) {
+                Some(Json::Array(more)) => items.extend(more),
+                Some(_) => scope.missed.borrow_mut().push(spread.span.start),
+                None => {}
+            }
+        } else if let Some(element) = element.as_expression() {
+            items.extend(to_json(element, scope, depth + 1));
+        }
+    }
+    Json::Array(items)
 }
 
 fn to_json<'e, 'a>(
@@ -2682,19 +2798,7 @@ fn read_json<'e, 'a>(
             }
             to_json(arrow.body.as_expression()?, &inner, depth + 1)
         }
-        Expression::ArrayExpression(array) => Some(Json::Array(
-            array
-                .elements
-                .iter()
-                .filter_map(|e| {
-                    let Some(e) = e.as_expression() else {
-                        miss(e.span());
-                        return None;
-                    };
-                    to_json(e, scope, depth + 1)
-                })
-                .collect(),
-        )),
+        Expression::ArrayExpression(array) => Some(list_to_json(array, scope, depth)),
         Expression::ObjectExpression(object) => {
             let mut map = serde_json::Map::new();
             for property in &object.properties {
