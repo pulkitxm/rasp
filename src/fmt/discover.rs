@@ -980,7 +980,7 @@ impl Resolver {
 
     fn name_vite_plus(&self, path: &Path) -> Result<()> {
         let home = self.home(path)?;
-        _ = self.vite_plus.get_or_init(|| {
+        () = *self.vite_plus.get_or_init(|| {
             if let Some(config) = super::vite_plus_config(&home.base, "fmt") {
                 self.warn(format!(
                     "{} sets `fmt` for Vite+ and is not read by `rasp fmt`. Write these settings into [fmt] in rasp.toml, or move them to .oxfmtrc.json, which rasp reads",

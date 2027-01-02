@@ -334,7 +334,7 @@ impl Options {
             if PRETTIER_KEYS.contains(&key.as_str()) {
                 drop(known.insert(key.clone(), value.clone()));
             } else if !IGNORED_KEYS.contains(&key.as_str())
-                && !(key == "plugins" && unread_plugins(value).is_empty())
+                && (key != "plugins" || !unread_plugins(value).is_empty())
             {
                 notes.push(format!("option `{key}` is not supported and was ignored"));
             }
