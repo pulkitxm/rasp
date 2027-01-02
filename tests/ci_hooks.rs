@@ -241,6 +241,26 @@ fn commits_that_are_not_checked_out_are_named_and_not_called_passed() {
 }
 
 #[test]
+fn init_says_what_holds_when_no_job_can_run_here() {
+    let dir = shop("");
+    let root = dir.path().join("shop");
+    std::fs::remove_file(root.join("rasp.toml")).unwrap();
+    let workflow = "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: someone/thing@v1\n";
+    write(&root, ".github/workflows/a.yml", workflow);
+    write(&root, ".github/workflows/b.yml", workflow);
+    let args = ["init", "--local-ci"];
+    let out = start(env!("CARGO_BIN_EXE_rasp"), &root, &args, &[]);
+    let said = shown(&out);
+    assert_eq!(out.status.code(), Some(1), "{said}");
+    assert!(said.contains("b.yml have nothing rasp can run"), "{said}");
+    assert!(
+        said.contains("no CI was imported, hence exit code 1"),
+        "{said}"
+    );
+    assert!(read(&root, "rasp.toml").contains("rasp ci --push"));
+}
+
+#[test]
 fn init_sets_up_the_import_and_the_hooks() {
     let dir = shop("");
     let root = dir.path().join("shop");
