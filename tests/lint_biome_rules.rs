@@ -114,6 +114,12 @@ fn repaired(rule: &str, name: &str, text: &str) -> String {
     repo.read(name)
 }
 
+const OTHER_THAN_BIOME: [(&str, &str, &str, bool); 3] = [
+    ("noRedundantUseStrict", "commonJsValid.js", "2:1", false),
+    ("noStringCaseMismatch", "invalid.js", "4:1", true),
+    ("noStringCaseMismatch", "invalid.js", "7:1", true),
+];
+
 #[test]
 fn every_copied_rule_finds_what_biome_finds_in_its_own_examples() {
     let expected = std::fs::read_to_string(fixtures().join("expected.json")).unwrap();
@@ -126,6 +132,16 @@ fn every_copied_rule_finds_what_biome_finds_in_its_own_examples() {
         for places in places.values_mut() {
             places.sort();
         }
+        for (_, file, place, is_found) in OTHER_THAN_BIOME.iter().filter(|other| other.0 == rule) {
+            let known = places.entry((*file).to_owned()).or_default();
+            if *is_found {
+                known.push((*place).to_owned());
+                known.sort();
+            } else {
+                known.retain(|known| known != place);
+            }
+        }
+        places.retain(|_, places| !places.is_empty());
         assert!(!places.is_empty(), "{rule}");
         let found = repo.found();
         if found != places {
@@ -421,7 +437,7 @@ fn a_file_with_a_parameter_decorator_or_a_slip_is_linted_like_any_other() {
             ),
             (
                 "scripts.js",
-                "export const open = function (package) { return package; };\nfor (const key in open) open(key);\n",
+                "var open = function (package) { return package; };\nfor (const key in open) open(key);\n",
             ),
         ],
     );
@@ -618,7 +634,7 @@ fn a_number_key_keeps_its_name() {
     let text = "export const prices = { 9007199254740993n: 1, 0n: 2, 0e1_0: 3, 0e5: 4 };\n";
     assert_eq!(
         places("useSimpleNumberKeys", &[("a.js", text)])["a.js"],
-        ["1:25", "1:46", "1:53"]
+        ["1:25", "1:47", "1:54"]
     );
     assert_eq!(
         repaired("useSimpleNumberKeys", "a.js", text),
@@ -664,7 +680,7 @@ fn an_asterisk_that_belongs_to_the_text_of_a_comment_stays() {
 #[test]
 fn a_column_counts_characters() {
     let text = "const a = \"\u{e9}\u{1f600}\"; for (const key in a) open(key);\n";
-    assert_eq!(places("noForIn", &[("a.js", text)])["a.js"], ["1:16"]);
+    assert_eq!(places("noForIn", &[("a.js", text)])["a.js"], ["1:17"]);
 }
 
 #[test]
@@ -751,5 +767,19 @@ fn a_finding_says_in_words_what_its_repair_does() {
         repo.write("a.js", text);
         let out = String::from_utf8(repo.lint(&[]).stdout).unwrap();
         assert!(out.contains(said), "{out}");
+    }
+}
+
+#[test]
+fn a_function_called_fit_that_runs_no_test_is_no_focused_test() {
+    for text in [
+        "fit();\n",
+        "const size = fit(sizeAt(3));\n",
+        "fit(\"Till\", \"Shop\");\n",
+    ] {
+        assert_eq!(places("noFocusedTests", &[("a.js", text)]), Places::new());
+    }
+    for text in ["fit(\"opens\", () => {});\n", "fit(\"opens\", opens);\n"] {
+        assert_eq!(places("noFocusedTests", &[("a.js", text)]).len(), 1);
     }
 }

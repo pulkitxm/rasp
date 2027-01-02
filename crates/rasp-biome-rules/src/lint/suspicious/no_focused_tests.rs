@@ -6,8 +6,11 @@ use biome_analyze::{
 use biome_console::markup;
 use biome_diagnostics::Severity;
 use biome_js_factory::make;
-use biome_js_syntax::{AnyJsExpression, JsCallExpression, JsLanguage, TextRange};
-use biome_rowan::{AstNode, BatchMutation, BatchMutationExt, NodeOrToken, TokenText};
+use biome_js_syntax::{
+    AnyJsCallArgument, AnyJsExpression, AnyJsLiteralExpression, JsCallExpression, JsLanguage,
+    TextRange,
+};
+use biome_rowan::{AstNode, AstSeparatedList, BatchMutation, BatchMutationExt, NodeOrToken, TokenText};
 use biome_rule_options::no_focused_tests::NoFocusedTestsOptions;
 
 declare_lint_rule! {
@@ -94,7 +97,9 @@ impl Rule for NoFocusedTests {
         if callee.contains_only_each_pattern().ok()? {
             match_only_each_pattern(&callee)
         } else {
-            match_function_name_pattern(&callee).or_else(|| match_static_only_member(&callee))
+            match_function_name_pattern(&callee)
+                .filter(|_| runs_a_test(node))
+                .or_else(|| match_static_only_member(&callee))
         }
     }
 
@@ -197,6 +202,44 @@ fn match_function_name_pattern(callee: &AnyJsExpression) -> Option<FunctionNameA
             name: function_name.token_text_trimmed(),
             text_range: function_name.text_trimmed_range(),
         })
+}
+
+/// Tells a test called `fit` from another function of that name, such as one that fits a size.
+fn runs_a_test(call: &JsCallExpression) -> bool {
+    let Ok(arguments) = call.arguments() else {
+        return false;
+    };
+    let values: Vec<AnyJsExpression> = arguments
+        .args()
+        .iter()
+        .filter_map(|argument| match argument.ok()? {
+            AnyJsCallArgument::AnyJsExpression(value) => Some(value.omit_parentheses()),
+            AnyJsCallArgument::JsSpread(_) => None,
+        })
+        .collect();
+    let has_function = values.iter().any(|value| {
+        matches!(
+            value,
+            AnyJsExpression::JsArrowFunctionExpression(_)
+                | AnyJsExpression::JsFunctionExpression(_)
+        )
+    });
+    let is_named = matches!(
+        values.first(),
+        Some(
+            AnyJsExpression::JsTemplateExpression(_)
+                | AnyJsExpression::AnyJsLiteralExpression(
+                    AnyJsLiteralExpression::JsStringLiteralExpression(_)
+                )
+        )
+    );
+    let has_body = values.get(1).is_some_and(|value| {
+        !matches!(
+            value,
+            AnyJsExpression::AnyJsLiteralExpression(_) | AnyJsExpression::JsTemplateExpression(_)
+        )
+    });
+    has_function || (is_named && has_body)
 }
 
 /// Find static member expressions with `.only` member

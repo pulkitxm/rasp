@@ -170,7 +170,7 @@ impl Rule for UseSimpleNumberKeys {
         let mut mutation = ctx.root().begin();
         let token = literal.token().ok()?;
         let token_text = token.text_trimmed().to_string();
-        if token.kind() == JsSyntaxKind::JS_BIGINT_LITERAL
+        if token_text.ends_with('n')
             && !literal.to_base_ten().is_some_and(|number| number <= LARGEST_EXACT)
         {
             return None;
