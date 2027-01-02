@@ -29,6 +29,7 @@ mod compiled;
 mod conditional;
 mod harness;
 mod manifest_lints;
+mod reach;
 mod settings;
 mod trouble;
 mod unconfirmed;
@@ -734,6 +735,8 @@ struct CrateError {
     place: Option<(usize, usize)>,
     rule: String,
     text: String,
+    beside: Vec<String>,
+    notes: Vec<String>,
     stops: bool,
 }
 
@@ -1086,7 +1089,7 @@ impl Run {
             |span| told_path(root, workspace, &span.file_name),
         );
         if message.level == "error" && !message.is_a_summary() {
-            self.record_error(&from, &path, &message);
+            self.record_error((root, workspace), &from, &path, &message);
         }
         if Path::new(&path).extension() != Some("rs".as_ref())
             && let Some(target) = &from.target
@@ -1107,7 +1110,13 @@ impl Run {
         }
     }
 
-    fn record_error(&mut self, from: &From<'_>, path: &str, message: &Message) {
+    fn record_error(
+        &mut self,
+        (root, workspace): (&Path, &Path),
+        from: &From<'_>,
+        path: &str,
+        message: &Message,
+    ) {
         let (primary, stops) = (message.primary(), message.stops_the_crate());
         self.compiled
             .stop_at(from.line, if stops { Stop::Error } else { Stop::Lint });
@@ -1129,6 +1138,18 @@ impl Run {
                 place: primary.map(|span| (span.line_start, span.column_start)),
                 rule: message.rule(),
                 text: message.text.clone(),
+                beside: message
+                    .children
+                    .iter()
+                    .flat_map(|note| &note.spans)
+                    .chain(&message.spans)
+                    .map(|span| told_path(root, workspace, &span.file_name))
+                    .collect(),
+                notes: message
+                    .children
+                    .iter()
+                    .map(|note| note.message.clone())
+                    .collect(),
                 stops,
             });
         }
@@ -1316,6 +1337,8 @@ struct Message {
 #[derive(Deserialize)]
 struct Note {
     message: String,
+    #[serde(default)]
+    spans: Vec<Span>,
 }
 
 impl Message {
@@ -2527,11 +2550,41 @@ struct Ways {
 }
 
 impl Ways {
-    fn are_in(&self, file: &Path, target: &Target) -> bool {
-        let library = self.library.as_ref().filter(|_| !target.is_library());
-        rasp_write::own_text(file).is_none_or(|text| {
-            text.split(|letter: char| !letter.is_alphanumeric() && letter != '_')
-                .any(|word| self.names.contains(word) || library.is_some_and(|name| name == word))
+    fn files(
+        &self,
+        package: &Package,
+        target: &Target,
+        broken: impl Iterator<Item = PathBuf>,
+    ) -> BTreeSet<PathBuf> {
+        let library = package
+            .library()
+            .filter(|_| !target.is_library())
+            .map(in_code);
+        let uses_the_library = library
+            .as_ref()
+            .filter(|name| self.library.as_ref() == Some(*name));
+        let mut files: BTreeSet<PathBuf> = package
+            .may_hold(target)
+            .iter()
+            .map(|file| canonical(file))
+            .collect();
+        files.extend(broken);
+        reach::reached(&files, library.as_deref(), |word| {
+            self.names.contains(word) || uses_the_library.is_some_and(|name| name == word)
+        })
+    }
+
+    fn are_told_by(&self, error: &CrateError) -> bool {
+        let is_before =
+            |text: &str| text.ends_with(|sign: char| sign.is_alphanumeric() || sign == '_');
+        let mut texts = error.notes.iter().chain([&error.text]);
+        texts.any(|text| {
+            self.names.iter().any(|name| {
+                text.contains(&format!("`{name}`"))
+                    || text
+                        .match_indices(&format!("{name}::"))
+                        .any(|(at, _)| !is_before(text.get(..at).unwrap_or_default()))
+            })
         })
     }
 }
@@ -2574,7 +2627,7 @@ impl BrokenUsers {
         let real_root = canonical(root);
         let built = built_in(workspace);
         let mut ways: BTreeMap<&str, Ways> = BTreeMap::new();
-        let mut named: BTreeMap<&Unit, bool> = BTreeMap::new();
+        let mut files: BTreeMap<&Unit, BTreeSet<PathBuf>> = BTreeMap::new();
         for error in errors {
             let (id, source) = &error.unit;
             let mut packages = workspace.packages.iter();
@@ -2591,12 +2644,23 @@ impl BrokenUsers {
             if ways.names.is_empty() {
                 continue;
             }
-            let is_named = *named.entry(&error.unit).or_insert_with(|| {
-                let files = package.may_hold(target);
-                files.iter().any(|file| ways.are_in(file, target))
-            });
             let path = root.join(&error.path);
-            let is_user = is_named || (error.place.is_some() && ways.are_in(&path, target));
+            let file = canonical(&path);
+            let is_source =
+                file.starts_with(&real_root) && !built.iter().any(|dir| file.starts_with(dir));
+            let files = files.entry(&error.unit).or_insert_with(|| {
+                let errors = run.errors.iter().filter(|other| other.unit == error.unit);
+                let placed = errors.filter(|other| other.place.is_some());
+                let broken = placed.map(|other| canonical(&root.join(&other.path)));
+                ways.files(package, target, broken)
+            });
+            let is_user = if is_source && error.place.is_some() {
+                files.contains(&file)
+                    || ways.are_told_by(error)
+                    || error.beside.iter().any(|file| wanted.contains(file))
+            } else {
+                !files.is_empty()
+            };
             let manifest = &package.manifest_path;
             if !is_user
                 || crate::skipped::is_excluded(manifest)
@@ -2604,9 +2668,6 @@ impl BrokenUsers {
             {
                 continue;
             }
-            let file = canonical(&path);
-            let is_source =
-                file.starts_with(&real_root) && !built.iter().any(|dir| file.starts_with(dir));
             if let Some(place) = error.stopped_at().filter(|_| is_source) {
                 _ = users.shown.insert(place);
             } else if !asked.contains(&**id) {

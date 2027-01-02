@@ -586,6 +586,66 @@ fn only_a_target_that_names_the_changed_crate_counts_as_its_user() {
 }
 
 #[test]
+fn an_error_that_the_changed_crate_cannot_have_caused_keeps_the_note() {
+    let uses = "[dependencies]\na = { path = \"../a\" }\n";
+    let project = Project::of(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nresolver = \"2\"\nmembers = [\"a\", \"c\"]\n".to_owned(),
+        ),
+        (
+            "a/src/lib.rs",
+            "pub struct Tea {\n    pub cups: u8,\n}\n".to_owned(),
+        ),
+        ("a/Cargo.toml", package("a", "")),
+        ("c/Cargo.toml", package("c", uses)),
+        (
+            "c/src/lib.rs",
+            "mod other;\nmod served;\npub use a::Tea;\n".to_owned(),
+        ),
+        ("c/src/other.rs", "pub const A: u8 = \"\";\n".to_owned()),
+        (
+            "c/src/served.rs",
+            "pub fn cups(tea: &crate::Tea) -> u8 {\n    tea.cups\n}\n".to_owned(),
+        ),
+    ]);
+    git(&project, &["add", "."]);
+    git(&project, &["commit", "-qm", "all"]);
+    let change = |text: &str| {
+        std::fs::write(project.root().join("a/src/lib.rs"), text).unwrap();
+        git(&project, &["add", "a"]);
+    };
+    change("pub struct Tea {\n    pub cups: u8,\n    pub is_hot: bool,\n}\n");
+    for args in [["a"], ["--staged"]] {
+        let report = project.lint_paths(&args, &[]);
+        assert!(report.rules.is_empty(), "{args:?}: {:?}", report.rules);
+        assert_eq!(report.code, Some(0), "{args:?}: {:?}", report.failed);
+        assert!(
+            report
+                .stderr
+                .contains("clippy also stopped at c/src/other.rs:1:19"),
+            "{args:?}: {}",
+            report.stderr
+        );
+    }
+    change(
+        "pub struct Tea {\n    cups: u8,\n}\nimpl Tea {\n    pub fn cups(&self) -> u8 {\n        self.cups\n    }\n}\n",
+    );
+    std::fs::write(project.root().join("c/src/other.rs"), "").unwrap();
+    let served = |rule: &str| {
+        for args in [["a"], ["--staged"]] {
+            let report = project.lint_paths(&args, &[]);
+            let wanted = format!("c/src/served.rs:2 rustc/{rule}");
+            assert_eq!(report.rules, [wanted], "{args:?}");
+            assert_eq!(report.code, Some(1), "{args:?}: {:?}", report.failed);
+        }
+    };
+    served("E0616");
+    change("pub struct Tea {\n    pub cups: u16,\n}\n");
+    served("E0308");
+}
+
+#[test]
 fn a_rust_file_that_another_crate_reads_is_not_called_unchecked() {
     let returns = "pub fn f() -> u8 {\n    return 1;\n}\n".to_owned();
     let lib = "#[path = \"../../common/util.rs\"]\npub mod util;\n#[path = \"../../b/shared.rs\"]\npub mod shared;\n";
