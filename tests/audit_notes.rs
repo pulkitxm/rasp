@@ -139,3 +139,25 @@ fn a_page_without_a_score_is_measured_again_and_then_fails_with_the_reason() {
     let told = audited(&page(|_| ()), Some(&broken), &["--page", "/a/"]);
     assert_eq!((told.code, told.runs), (Some(0), 2), "{}", told.shown);
 }
+
+#[test]
+fn what_fails_without_costing_points_is_named() {
+    let told = audited(&page(|_| ()), None, &[]);
+    assert_eq!(told.code, Some(0), "{}", told.shown);
+    let minor = told.report["minor"].as_array().unwrap();
+    assert_eq!(minor.len(), 1, "{minor:?}");
+    assert_eq!(minor[0]["audit"], "unsized-images", "{minor:?}");
+    assert_eq!(minor[0]["fix"], "Set them.", "{minor:?}");
+    assert_eq!(minor[0]["pages"], json!(["/a/", "/b/"]), "{minor:?}");
+    assert_eq!(
+        minor[0]["causes"][0]["element"], "<img src=\"/a.png\">",
+        "{minor:?}"
+    );
+    assert_eq!(told.report["problems"], json!([]), "{}", told.shown);
+    assert!(
+        told.shown
+            .contains("Image elements do not have width and height 2 of 2 pages"),
+        "{}",
+        told.shown
+    );
+}

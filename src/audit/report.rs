@@ -203,6 +203,8 @@ pub(crate) fn measured_again(report: &Report, caps: Caps) -> Vec<String> {
     lines
 }
 
+pub(super) const MINOR: &str = "Lighthouse also marks these, without taking points for them";
+
 fn points(problem: &Shared) -> String {
     problem
         .points
@@ -442,6 +444,24 @@ fn pretty_problems(out: &mut dyn Write, report: &Report, style: Style) -> Result
     Ok(())
 }
 
+fn pretty_minor(out: &mut dyn Write, report: &Report, style: Style) -> Result<()> {
+    if report.minor.is_empty() {
+        return Ok(());
+    }
+    writeln!(out, "{}", style.dim(MINOR))?;
+    let pages = report.pages();
+    for problem in report.minor.iter().take(TERMINAL.problems) {
+        let reach = format!("{} of {pages} pages", problem.pages.len());
+        writeln!(out, "    {} {}", problem.title, style.dim(&reach))?;
+    }
+    let more = report.minor.len().saturating_sub(TERMINAL.problems);
+    if more > 0 {
+        writeln!(out, "    {}", style.dim(&format!("and {more} more")))?;
+    }
+    writeln!(out)?;
+    Ok(())
+}
+
 fn pretty_static(out: &mut dyn Write, report: &Report, style: Style) -> Result<()> {
     let found = alike_static(&report.static_findings);
     for alike in found.iter().take(TERMINAL.lines) {
@@ -474,6 +494,7 @@ fn pretty_static(out: &mut dyn Write, report: &Report, style: Style) -> Result<(
 pub(crate) fn pretty(out: &mut dyn Write, report: &Report, style: Style) -> Result<()> {
     pretty_table(out, report, style)?;
     pretty_problems(out, report, style)?;
+    pretty_minor(out, report, style)?;
     for found in alike(&report.findings) {
         let mark = if found.worst.fails() {
             style.red("✗")
@@ -629,6 +650,32 @@ fn is_plain_link(link: &str) -> bool {
         && !link.contains(|c: char| c.is_whitespace() || matches!(c, '(' | ')' | '<' | '>' | '|'))
 }
 
+fn markdown_title(problem: &Shared) -> String {
+    let title = escape_cell(&problem.title);
+    match &problem.help {
+        Some(help) if is_plain_link(help) => format!("[{title}]({help})"),
+        _ => title,
+    }
+}
+
+fn markdown_minor(text: &mut String, report: &Report, caps: Caps) {
+    if report.minor.is_empty() {
+        return;
+    }
+    _ = writeln!(text, "### {MINOR}\n");
+    let pages = report.pages();
+    for problem in report.minor.iter().take(caps.problems) {
+        let title = markdown_title(problem);
+        let reach = problem.pages.len();
+        _ = writeln!(text, "- {title}, {reach} of {pages} pages");
+    }
+    let more = report.minor.len().saturating_sub(caps.problems);
+    if more > 0 {
+        _ = writeln!(text, "- {more} more are in the full report");
+    }
+    _ = writeln!(text);
+}
+
 fn markdown_problems(text: &mut String, report: &Report, caps: Caps) {
     if report.problems.is_empty() {
         return;
@@ -656,13 +703,7 @@ fn markdown_problems(text: &mut String, report: &Report, caps: Caps) {
         if more > 0 {
             places.push(format!("and {more} more"));
         }
-        let title = escape_cell(&problem.title);
-        let title = match &problem.help {
-            Some(help) if is_plain_link(help) => {
-                format!("[{title}]({help})")
-            }
-            _ => title,
-        };
+        let title = markdown_title(problem);
         _ = writeln!(
             text,
             "| {} | {title} | {} of {pages} | {} |",
@@ -830,6 +871,7 @@ pub(crate) fn markdown_with(report: &Report, caps: Caps) -> String {
     markdown_changes(&mut text, report, caps);
     markdown_table(&mut text, report, caps);
     markdown_problems(&mut text, report, caps);
+    markdown_minor(&mut text, report, caps);
     markdown_findings(&mut text, report, caps);
     let again = measured_again(report, caps);
     if !again.is_empty() {
