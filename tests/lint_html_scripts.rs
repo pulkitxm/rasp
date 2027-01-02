@@ -292,3 +292,13 @@ fn a_script_of_data_hides_no_script_after_it() {
     let repo = Repo::new(&[("rasp.toml", &config), ("page.html", page)]);
     assert_eq!(repo.places(), ["no-debugger 3:3"]);
 }
+
+#[test]
+fn a_fix_may_leave_a_script_empty() {
+    let config = config(ON, "no-debugger = \"error\"\n");
+    let page = "<script>debugger;</script>\n<script>\n  shop();\n</script>\n";
+    let repo = Repo::new(&[("rasp.toml", &config), ("page.html", page)]);
+    let (code, out) = repo.run(&["lint", "--fix-suggestions"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(repo.read("page.html"), page.replace("debugger;", ""));
+}

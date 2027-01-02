@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use cow_utils::CowUtils;
 use oxc_allocator::Allocator;
 use oxc_parser::{ParseOptions, Source};
 use oxc_semantic::SemanticBuilder;
@@ -41,6 +42,10 @@ fn readable_parts(path: &Path, text: &str) -> Vec<bool> {
     sections.iter().map(|section| can_be_read(text, section)).collect()
 }
 
+fn ends_of_scripts(text: &str) -> usize {
+    text.cow_to_ascii_lowercase().matches("</script").count()
+}
+
 pub fn fix_readably<'a>(
     path: &Path,
     source_text: &'a str,
@@ -53,7 +58,13 @@ pub fn fix_readably<'a>(
     let before = readable_parts(path, source_text);
     let can_still_be_read = |text: &str| {
         let after = readable_parts(path, text);
-        before.len() == after.len() && before.iter().zip(after).all(|(old, new)| new || !old)
+        if before.len() == after.len() {
+            return before.iter().zip(after).all(|(old, new)| new || !old);
+        }
+        before.iter().all(|old| *old)
+            && after.iter().all(|new| *new)
+            && after.len() < before.len()
+            && ends_of_scripts(text) == ends_of_scripts(source_text)
     };
     if can_still_be_read(&all.fixed_code) {
         return all;
