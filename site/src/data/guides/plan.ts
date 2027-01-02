@@ -106,7 +106,7 @@ const guide: CommandGuide = {
             ],
             [
               "`reason`",
-              "Why the task is `uncached`, such as ``no `inputs` ``, or `null`. The text shows it at the end of the line.",
+              "Why the task is `uncached`, such as ``no `inputs` `` or `inputs` that match no file, or `null`. The text shows it at the end of the line.",
             ],
           ],
         },
