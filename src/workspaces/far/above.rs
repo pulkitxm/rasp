@@ -8,7 +8,7 @@ use serde_json::Value as Json;
 use super::manifests::PARTS_OF_NODE;
 use super::manifests::{self, Format, Project};
 use super::{Alias, Known, Members, Place, Reader, Sources, holds_a_package, read, real};
-use crate::workspaces::detect;
+use crate::workspaces::{self, detect};
 
 const OF_DOT_NET: [&str; 7] = [
     "Directory.Build.props",

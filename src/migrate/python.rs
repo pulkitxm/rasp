@@ -864,6 +864,12 @@ fn flake8_setting(
     }
 }
 
+fn is_python(glob: &str) -> bool {
+    Path::new(glob)
+        .extension()
+        .is_some_and(|ending| ending == "py" || ending == "pyi")
+}
+
 fn names(settings: &Settings, key: &str, rule: &str) -> bool {
     settings
         .get(key)
@@ -895,12 +901,6 @@ fn flake8(
         let mut defaults = vec!["E", "F", "W"];
         if has_complexity {
             defaults.push("C90");
-fn is_python(glob: &str) -> bool {
-    Path::new(glob)
-        .extension()
-        .is_some_and(|ending| ending == "py" || ending == "pyi")
-}
-
         }
         if settings.contains_key("docstring-convention") {
             defaults.push("D");
