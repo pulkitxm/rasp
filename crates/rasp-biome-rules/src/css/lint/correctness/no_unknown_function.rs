@@ -1,9 +1,11 @@
 use crate::css::fonts::is_function_keyword;
 use crate::css::services::semantic::Semantic;
+use crate::css::utils::vendor_prefixed;
 use crate::css::utils::{is_custom_function, is_scss_built_in_function};
 use biome_analyze::{Rule, RuleDiagnostic, RuleSource, context::RuleContext, declare_lint_rule};
 use biome_console::markup;
 use biome_css_syntax::CssFunction;
+use biome_css_syntax::{CssGenericProperty, CssSyntaxKind};
 use biome_diagnostics::Severity;
 use biome_languages::CssFileSource;
 use biome_rowan::{AstNode, TextRange};
@@ -97,7 +99,7 @@ impl Rule for NoUnknownFunction {
             return None;
         }
 
-        if is_function_keyword(function_name) {
+        if is_function_keyword(function_name) || is_known_to_a_browser(node, function_name) {
             return None;
         }
 
@@ -138,6 +140,70 @@ impl Rule for NoUnknownFunction {
             }),
         )
     }
+}
+
+const LATER_FUNCTIONS: [&str; 19] = [
+    "constant",
+    "content",
+    "dynamic-range-limit-mix",
+    "expression",
+    "first-valid",
+    "ident",
+    "if",
+    "inherit",
+    "media",
+    "param",
+    "progress",
+    "random",
+    "random-item",
+    "request",
+    "running",
+    "scroll-state",
+    "src",
+    "style",
+    "supports",
+];
+
+const INTERNET_EXPLORER_FILTERS: [&str; 13] = [
+    "alpha",
+    "blur",
+    "chroma",
+    "dropshadow",
+    "fliph",
+    "flipv",
+    "glow",
+    "gray",
+    "invert",
+    "mask",
+    "shadow",
+    "wave",
+    "xray",
+];
+
+/// Tells whether a browser reads or has read the function at this place. A function in the
+/// condition of `@supports` asks for just that.
+fn is_known_to_a_browser(node: &CssFunction, name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    if vendor_prefixed(&name) || LATER_FUNCTIONS.contains(&name.as_str()) {
+        return true;
+    }
+    let mut around = node.syntax().ancestors().skip(1);
+    if INTERNET_EXPLORER_FILTERS.contains(&name.as_str()) {
+        let property = around.find_map(CssGenericProperty::cast);
+        let property = property.and_then(|property| property.name().ok());
+        return property.is_some_and(|name| {
+            name.to_trimmed_string()
+                .to_ascii_lowercase()
+                .ends_with("filter")
+        });
+    }
+    around.any(|node| {
+        matches!(
+            node.kind(),
+            CssSyntaxKind::CSS_SUPPORTS_FEATURE_DECLARATION
+                | CssSyntaxKind::CSS_SUPPORTS_FEATURE_SELECTOR
+        )
+    })
 }
 
 fn should_ignore(name: &str, options: &NoUnknownFunctionOptions) -> bool {
