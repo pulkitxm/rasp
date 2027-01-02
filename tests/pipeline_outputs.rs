@@ -88,55 +88,67 @@ fn an_output_named_with_a_slash_or_a_star_comes_back() {
     }
 }
 
+fn runs_again_after(dir: &Path, name: &str, target: &str) {
+    let first = run(dir, &["run", "make"]);
+    assert!(!first.contains("make cached"), "{first}");
+    let path = dir.join(name);
+    if path.is_dir() {
+        std::fs::remove_dir_all(&path).unwrap();
+    } else {
+        std::fs::remove_file(&path).unwrap();
+    }
+    std::os::unix::fs::symlink(target, &path).unwrap();
+    let second = run(dir, &["run", "make"]);
+    assert!(!second.contains("make cached"), "{second}");
+    let reason = format!("{name} is a link now, so the stored result is not put back");
+    assert!(second.contains(&reason), "{second}");
+}
+
 #[test]
 fn a_result_from_the_cache_is_never_written_through_a_link() {
     for (name, target) in [
         ("dist/app", "../src/app"),
         ("dist/lib", "../src"),
         ("dist/empty", "../src"),
+        ("dist/links", "../src"),
         ("dist", "src"),
     ] {
-        for source in ["old\n", "new\n"] {
-            let dir = project(
-                "mkdir -p dist/lib dist/empty && echo new > dist/app && echo new > dist/lib/app && ln -s app dist/lib/link",
-                "dist/**",
-            );
-            let (src, dist) = (dir.path().join("src"), dir.path().join("dist"));
-            std::fs::create_dir(&src).unwrap();
-            std::fs::write(src.join("app"), source).unwrap();
-            std::fs::set_permissions(src.join("app"), std::fs::Permissions::from_mode(0o600))
-                .unwrap();
-            cached_after(dir.path(), || {
-                let path = dir.path().join(name);
-                if path.is_dir() {
-                    std::fs::remove_dir_all(&path).unwrap();
-                } else {
-                    std::fs::remove_file(&path).unwrap();
-                }
-                std::os::unix::fs::symlink(target, &path).unwrap();
-            });
-            let found: Vec<_> = std::fs::read_dir(&src)
-                .unwrap()
-                .map(|entry| entry.unwrap().file_name())
-                .collect();
-            assert_eq!(found, ["app"], "{name}");
-            let kept = std::fs::read_to_string(src.join("app")).unwrap();
-            assert_eq!(kept, source, "{name}");
-            assert_eq!(mode(&src.join("app")), 0o600, "{name}");
-            for plain in [
-                &dist,
-                &dist.join("app"),
-                &dist.join("lib"),
-                &dist.join("empty"),
-            ] {
-                assert!(plain.exists() && !plain.is_symlink(), "{name}: {plain:?}");
-            }
-            for file in ["app", "lib/app"] {
-                let restored = std::fs::read_to_string(dist.join(file)).unwrap();
-                assert_eq!(restored, "new\n", "{name}: {file}");
-            }
-            let link = std::fs::read_link(dist.join("lib/link")).unwrap();
-            assert_eq!(link, Path::new("app"), "{name}");
+        let dir = project(
+            "rm -rf dist && mkdir -p dist/lib dist/empty dist/links && echo new > dist/app && echo new > dist/lib/app && ln -s ../app dist/links/to",
+            "dist/**",
+        );
+        let (src, dist) = (dir.path().join("src"), dir.path().join("dist"));
+        std::fs::create_dir(&src).unwrap();
+        std::fs::write(src.join("app"), "old\n").unwrap();
+        std::fs::set_permissions(src.join("app"), std::fs::Permissions::from_mode(0o600)).unwrap();
+        runs_again_after(dir.path(), name, target);
+        let found: Vec<_> = std::fs::read_dir(&src)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(found, ["app"], "{name}");
+        let kept = std::fs::read_to_string(src.join("app")).unwrap();
+        assert_eq!(kept, "old\n", "{name}");
+        assert_eq!(mode(&src.join("app")), 0o600, "{name}");
+        for file in ["app", "lib/app", "links/to"] {
+            let made = std::fs::read_to_string(dist.join(file)).unwrap();
+            assert_eq!(made, "new\n", "{name}: {file}");
         }
+        let third = run(dir.path(), &["run", "make"]);
+        assert!(third.contains("make cached"), "{name}: {third}");
+    }
+}
+
+#[test]
+fn a_link_made_on_purpose_stays_where_it_is() {
+    let dir = project("mkdir -p dist && echo new > dist/app", "dist/**");
+    let other = tempfile::tempdir().unwrap();
+    std::fs::write(other.path().join("kept"), "mine").unwrap();
+    runs_again_after(dir.path(), "dist", other.path().to_str().unwrap());
+    let leads_to = std::fs::read_link(dir.path().join("dist")).unwrap();
+    assert_eq!(leads_to, other.path());
+    for (name, text) in [("kept", "mine"), ("app", "new\n")] {
+        let found = std::fs::read_to_string(other.path().join(name)).unwrap();
+        assert_eq!(found, text, "{name}");
     }
 }

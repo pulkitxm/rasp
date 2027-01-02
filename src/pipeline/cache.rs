@@ -965,15 +965,12 @@ fn kept_as(folder: &Path, relative: &str) -> PathBuf {
     folder.join(format!("{relative}~"))
 }
 
-fn remove_links_on_the_way(dir: &Path, relative: &Path) -> std::io::Result<()> {
-    let mut path = dir.to_path_buf();
-    for part in relative.components() {
-        path.push(part);
-        if path.is_symlink() {
-            std::fs::remove_file(&path).or_else(|_| std::fs::remove_dir(&path))?;
-        }
-    }
-    Ok(())
+fn link_on_the_way(dir: &Path, relative: &Path) -> Option<PathBuf> {
+    let mut way = PathBuf::new();
+    relative.components().find_map(|part| {
+        way.push(part);
+        dir.join(&way).is_symlink().then(|| way.clone())
+    })
 }
 
 impl Cache {
@@ -1136,6 +1133,17 @@ impl Cache {
     }
 
     pub(crate) fn restore(&self, node: &Node, record: &Record) -> Result<usize> {
+        let plain = record.outputs.iter().chain(&record.empty_folders);
+        let around_links = record.links.keys().map(Path::new);
+        let mut places = plain
+            .map(Path::new)
+            .chain(around_links.filter_map(Path::parent));
+        if let Some(link) = places.find_map(|place| link_on_the_way(&node.dir, place)) {
+            anyhow::bail!(
+                "{} is a link now, so the stored result is not put back and the task runs",
+                link.display()
+            );
+        }
         let source = self.outputs_dir(&record.key);
         let source = source.join(record.folder.as_deref().unwrap_or_default());
         let mut restored = 0;
@@ -1149,7 +1157,6 @@ impl Cache {
                 )
             })?;
             let permissions = std::fs::metadata(&cached)?.permissions();
-            remove_links_on_the_way(&node.dir, Path::new(relative))?;
             if rasp_write::read(&destination).ok().as_deref() != Some(bytes.as_slice()) {
                 if let Some(parent) = destination.parent() {
                     std::fs::create_dir_all(parent)?;
@@ -1163,16 +1170,12 @@ impl Cache {
         }
         for (relative, target) in &record.links {
             let destination = node.dir.join(relative);
-            if let Some(parent) = Path::new(relative).parent() {
-                remove_links_on_the_way(&node.dir, parent)?;
-            }
             if leads_to(&destination).as_ref() != Some(target) {
                 link(target, &destination)?;
                 restored += 1;
             }
         }
         for relative in &record.empty_folders {
-            remove_links_on_the_way(&node.dir, Path::new(relative))?;
             std::fs::create_dir_all(node.dir.join(relative))?;
         }
         Ok(restored)

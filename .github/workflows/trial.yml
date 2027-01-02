@@ -96,7 +96,7 @@ jobs:
           try "targets are looked up each time"
           sed -i 's/if !met.has_new(&far.numbers) {/if false \&\& !met.has_new(\&far.numbers) {/' src/pipeline/mod.rs
           try "packages that lead to nothing new are gone through"
-          sed -i 's/if path.is_symlink() {/if false \&\& path.is_symlink() {/' src/pipeline/cache.rs
+          sed -i 's/dir.join(&way).is_symlink().then/(false \&\& dir.join(\&way).is_symlink()).then/' src/pipeline/cache.rs
           try "results are written through links"
           test -z "$missed" || { echo "no test sees this:$missed"; exit 1; }
       - name: Clippy
