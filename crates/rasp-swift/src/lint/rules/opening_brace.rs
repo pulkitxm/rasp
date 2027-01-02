@@ -135,6 +135,7 @@ fn check_brace(
 }
 
 const SHORTEST_FULL_LINE: usize = 78;
+const WIDEST_TAB: usize = 8;
 
 fn has_no_room(file: &File<'_>, previous: TokenSyntax<'_>, brace: TokenSyntax<'_>) -> bool {
     let end = previous.end_position_before_trailing_trivia();
@@ -150,8 +151,9 @@ fn has_no_room(file: &File<'_>, previous: TokenSyntax<'_>, brace: TokenSyntax<'_
                     .find_map(Syntax::first_token)
             })
             .is_some_and(|head| file.line_number(head.start_position()) != file.line_number(end));
+    let width = |letter| if letter == '\t' { WIDEST_TAB } else { 1 };
     let before = file.part(file.line_start(end)..end);
-    starts_above || before.chars().count() >= SHORTEST_FULL_LINE
+    starts_above || before.chars().map(width).sum::<usize>() >= SHORTEST_FULL_LINE
 }
 
 fn joined(previous: TokenSyntax<'_>, brace: TokenSyntax<'_>) -> Option<String> {

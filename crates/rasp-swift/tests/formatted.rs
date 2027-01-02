@@ -78,6 +78,29 @@ fn lint_accepts_what_the_formatter_writes() {
 }
 
 #[test]
+fn lint_accepts_a_brace_below_a_line_that_tabs_fill() {
+    let config = FormatConfiguration::from_json(r#"{"indentation": {"tabs": 1}}"#)
+        .expect("the configuration is valid");
+    let name = "Wall".repeat(11);
+    let source = format!(
+        "enum House {{\nenum Room {{\nenum Wall {{\nenum Stone {{\nfunc paint(one: Int) -> {name}\n{{\nwall\n}}\n}}\n}}\n}}\n}}\n"
+    );
+    let source = format(&source, &config).expect("the sample is valid");
+    assert!(
+        source.contains(&format!("{name}\n\t\t\t\t{{\n")),
+        "{source}"
+    );
+    assert!(
+        !findings(&source, "{}")
+            .iter()
+            .any(|found| found.ends_with("opening_brace"))
+    );
+    let config = Configuration::default();
+    let fixed = fix(Path::new("Sample.swift"), &source, &config);
+    assert_eq!(fixed, Ok(source));
+}
+
+#[test]
 fn a_rule_that_the_configuration_names_still_applies() {
     for (rule, source) in SAMPLES {
         let source = formatted(source);
