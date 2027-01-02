@@ -33,13 +33,22 @@ fn header(line: &str) -> Option<&str> {
 
 pub(crate) fn without_section(text: &str, name: &str) -> String {
     let mut kept = Vec::new();
+    let mut above = Vec::new();
     let mut inside = false;
     for line in text.split_inclusive('\n') {
         if let Some(found) = header(line) {
+            let was_inside = inside;
             inside = found.eq_ignore_ascii_case(name);
+            if was_inside && !inside {
+                kept.append(&mut above);
+            }
         }
         if !inside {
             kept.push(line);
+        } else if line.starts_with(['#', ';']) {
+            above.push(line);
+        } else {
+            above.clear();
         }
     }
     let mut result = kept.concat();
@@ -98,6 +107,13 @@ mod tests {
         assert_eq!(
             without_section(text, "flake8"),
             "[metadata]\nname = shop\n\n[isort]\nprofile = black\n"
+        );
+        assert_eq!(
+            without_section(
+                "[flake8]\n# of flake8\nselect = E\n# of flake8\n\n# of isort\n; too\n[isort]\nprofile = black\n",
+                "flake8"
+            ),
+            "# of isort\n; too\n[isort]\nprofile = black\n"
         );
         assert!(is_empty(&without_section(
             "# config\n[flake8]\nselect = E\n",
