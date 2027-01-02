@@ -115,8 +115,10 @@ impl Named {
     }
 }
 
-fn on_by_default(own: &Named) -> BTreeMap<Scope, BTreeSet<&'static str>> {
-    let mut found: BTreeMap<Scope, BTreeSet<&'static str>> = BTreeMap::new();
+type LevelsInBiome = BTreeMap<&'static str, &'static str>;
+
+fn on_by_default(own: &Named) -> BTreeMap<Scope, LevelsInBiome> {
+    let mut found: BTreeMap<Scope, LevelsInBiome> = BTreeMap::new();
     for rule in RULES.iter() {
         if !rule.recommended || rule.group == "nursery" || rule.language.is_some() {
             continue;
@@ -126,7 +128,7 @@ fn on_by_default(own: &Named) -> BTreeMap<Scope, BTreeSet<&'static str>> {
                 continue;
             }
             if let Some(scope) = scope(rule, name) {
-                _ = found.entry(scope).or_default().insert(name);
+                _ = found.entry(scope).or_default().insert(name, rule.level);
             }
         }
     }
@@ -174,21 +176,21 @@ impl Levels {
         self.0.get(category).copied()
     }
 
-    fn of_rule(&self, name: &str) -> Severity {
+    fn of_rule(&self, name: &str) -> Option<Severity> {
         group_in_biome(name)
             .and_then(|group| self.of_category(group))
             .or_else(|| self.of_category(oxlint::category(name)?))
-            .unwrap_or(Severity::Error)
     }
 
-    fn settings(&self, names: &BTreeSet<&'static str>) -> Result<Map<String, Value>> {
-        names
+    fn settings(&self, rules: &LevelsInBiome) -> Result<Map<String, Value>> {
+        rules
             .iter()
-            .map(|name| {
+            .map(|(name, in_biome)| {
                 let level = match self.of_rule(name) {
-                    Severity::Error => "error",
-                    Severity::Warn => "warn",
-                    Severity::Off => "off",
+                    None => *in_biome,
+                    Some(Severity::Error) => "error",
+                    Some(Severity::Warn) => "warn",
+                    Some(Severity::Off) => "off",
                 };
                 let setting: RuleSetting = like_biome(name, level).try_into()?;
                 Ok(((*name).to_owned(), rule(name, &setting)?))
@@ -226,7 +228,7 @@ pub(super) fn add_to(
     let named = Named::of(own, extended);
     let levels = Levels::of(own, extended);
     let mut scopes = on_by_default(&named);
-    let chosen: BTreeSet<&str> = scopes.values().flatten().copied().collect();
+    let chosen: BTreeSet<&str> = scopes.values().flat_map(BTreeMap::keys).copied().collect();
     let everywhere = scopes.remove(&Scope::default()).unwrap_or_default();
     let of_project: BTreeSet<String> = own.plugins.as_ref().map_or_else(
         || DEFAULT_PLUGINS.map(str::to_owned).into(),
@@ -261,7 +263,7 @@ pub(super) fn add_to(
     };
     let of_added = oxlint::rules_of(&added, is_on);
     for name in twins.chain(of_added) {
-        if !everywhere.contains(name.as_str()) && !named.holds(&name) {
+        if !everywhere.contains_key(name.as_str()) && !named.holds(&name) {
             drop(rules.insert(name, json!("off")));
         }
     }
@@ -270,12 +272,12 @@ pub(super) fn add_to(
         *all = rules;
     }
     let mut overrides = Vec::new();
-    for (scope, names) in &scopes {
+    for (scope, rules) in &scopes {
         let files: &[&str] = if scope.in_tests { &TESTS } else { &["**/*"] };
         overrides.push(json!({
             "files": files,
             "packages": scope.packages,
-            "rules": levels.settings(names)?,
+            "rules": levels.settings(rules)?,
         }));
     }
     let mut of_project: Vec<Value> = extended

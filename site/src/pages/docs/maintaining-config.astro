@@ -325,10 +325,12 @@ max-lines = { level = "warn", max = 600 }`}</code></pre>
   <h3 id="strict">When to switch to strict</h3>
   <p>
     <code>strict</code> turns on the rules that fit every project, most of them
-    as errors. In <code>rasp lint</code> it adds the JavaScript and TypeScript
-    rules that Biome has on by default. Choose it for a new project, or once the
-    recommended config has grown to turn most rules on anyway. Then the config
-    lists the few rules you turn off instead of the many you turn on:
+    as errors. It adds the rules for CSS and HTML, and in <code>rasp lint</code>{" "}
+    those for JavaScript and TypeScript, that Biome has on by default. Of the
+    rules for JSON, only <code>json-syntax</code> and{" "}
+    <code>json-duplicate-keys</code> are on. Choose it for a new project, or
+    once the recommended config has grown to turn most rules on anyway. Then the
+    config lists the few rules you turn off instead of the many you turn on:
   </p>
   <pre data-title="rasp.toml"><code>{`preset = "strict"
 

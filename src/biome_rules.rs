@@ -156,6 +156,24 @@ mod tests {
     }
 
     #[test]
+    fn strict_has_the_levels_of_biome() {
+        for rule in RULES
+            .iter()
+            .filter(|rule| rule.recommended && rule.group != "nursery")
+        {
+            for id in &rule.native {
+                let meta = CATALOG.iter().find(|meta| meta.id == *id).unwrap();
+                let wanted = if rule.level == "warn" || *id == "css-duplicate-properties" {
+                    Severity::Warn
+                } else {
+                    Severity::Error
+                };
+                assert_eq!(meta.strict, wanted, "{id}");
+            }
+        }
+    }
+
+    #[test]
     fn the_guide_names_every_rule_that_only_biome_has_on_by_default() {
         let guide =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("site/src/data/guides/lint.ts");

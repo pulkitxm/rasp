@@ -389,20 +389,20 @@ const guide: CommandGuide = {
     {
       title: "The strict preset",
       blocks: [
-        '`preset = "strict"` in `rasp.toml` also counts for `rasp lint`. In JavaScript and TypeScript, the rules that Biome has on by default are then on as errors, as far as rasp has them, and so are the rules that rasp reports as warnings without it:',
+        '`preset = "strict"` in `rasp.toml` also counts for `rasp lint`. In JavaScript and TypeScript, the rules that Biome has on by default are then on, as far as rasp has them, each with the level it has in Biome: `eqeqeq` is an error, `typescript/no-explicit-any` a warning. The other rules that rasp reports as warnings without strict are errors:',
         {
           code: 'preset = "strict"\n\n[lint.javascript.rules]\n"biome/no-array-index-key" = "off"',
           lang: "toml",
         },
         {
           list: [
-            "A rule that the project names keeps the level it has there, and a category in `[lint.javascript.categories]` gives its rules their level. For a rule of Biome its group counts too, so `style` also reaches `biome/use-template`. What a file in `extends` says about rules and categories counts as well. Biome itself only warns for some of these rules: set the rule or its category to `warn` for the same.",
+            "A rule that the project names keeps the level it has there, and a category in `[lint.javascript.categories]` gives its rules their level. For a rule of Biome its group counts too, so `style` also reaches `biome/use-template`. What a file in `extends` says about rules and categories counts as well. Set a rule or its category to `error` when a warning of Biome should fail the run.",
             "Rules for React, Next.js and other libraries count only for files whose nearest `package.json` names the library. Rules for tests count only in test files.",
             "Where two rules report the same mistake, only one is on. Name the other one in `[lint.javascript.rules]` to get it instead.",
             "Without `[lint.javascript]`, strict does not count where an oxlint config such as `.oxlintrc.json` applies, in the same folder or in one above: that file then decides alone.",
             "A package with its own `preset` in its `rasp.toml` keeps the `[lint.javascript]` of the folders above, and strict is on or off only there.",
             "An `eslint-disable` or `oxlint-disable` comment also silences the rule of Biome that strict has instead of the named one, such as `biome/use-exhaustive-dependencies` for `react-hooks/exhaustive-deps`.",
-            "The rules for CSS and HTML that Biome reports by default are part of [`rasp check`](/docs/rules/), and strict turns them into errors there. The CSS rules read `.css` files and the styles in HTML pages, not `.scss` files. The HTML rules read `.html` and `.htm` files, not `.svg` files or the templates of Vue, Svelte and Astro. A page with template tags such as `{{ }}` or `{% %}` that is no valid HTML is named in a warning and not checked. To check the scripts of a page as well, set `html = true` in `[lint.javascript]`.",
+            "The rules for CSS and HTML that Biome reports by default are part of [`rasp check`](/docs/rules/), and strict turns them on there, each with the level it has in Biome. Only `css-duplicate-properties` is milder than in Biome, a warning, because `height: 100vh; height: 100dvh` is a common way to serve old browsers. The CSS rules read `.css` files and the styles in HTML pages, not `.scss` files. The HTML rules read `.html` and `.htm` files, not `.svg` files or the templates of Vue, Svelte and Astro. A page that rasp cannot read, such as a template with `{{ }}` or `{% %}` that is no valid HTML, is named in a warning and not checked. To check the scripts of a page as well, set `html = true` in `[lint.javascript]`.",
           ],
         },
         "Biome has these rules on by default and rasp does not have them, so strict does not report what they find:",

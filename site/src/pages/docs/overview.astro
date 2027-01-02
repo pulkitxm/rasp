@@ -307,8 +307,10 @@ const faq = [
   </ul>
   <p>
     Two presets set their levels. <code>recommended</code> is the default and
-    keeps noise low. <code>strict</code> turns more rules on, almost all of them
-    as errors. Any rule can be set to <code>error</code>, <code>warn</code> or{" "}
+    keeps noise low. <code>strict</code> turns more rules on, most of them as
+    errors: also those for CSS and HTML that Biome has on by default, and of the
+    rules for JSON <code>json-syntax</code> and <code>json-duplicate-keys</code>
+    . Any rule can be set to <code>error</code>, <code>warn</code> or{" "}
     <code>off</code>, per project or per path. See{" "}
     <a href="/docs/rules/">Rules</a>.
   </p>

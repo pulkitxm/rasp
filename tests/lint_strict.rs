@@ -50,7 +50,7 @@ const TYPED: (&str, &str) = (
 const HOOK: &str = "import { useState } from \"react\";\n\nexport function useName(on: boolean) {\n  if (on) {\n    return useState(1);\n  }\n  return null;\n}\n";
 
 #[test]
-fn strict_reports_as_errors_what_biome_reports_by_default() {
+fn strict_reports_what_biome_reports_by_default() {
     let dir = project(&[("rasp.toml", ""), TYPED]);
     assert_eq!(found(&dir), NOTHING);
     std::fs::write(dir.path().join("rasp.toml"), STRICT).unwrap();
@@ -74,6 +74,37 @@ fn a_rule_that_the_project_names_wins() {
         "\n[[lint.javascript.overrides]]\nfiles = [\"src/**\"]\nrules = { eqeqeq = \"off\" }\n";
     std::fs::write(dir.path().join("rasp.toml"), [STRICT, rules].concat()).unwrap();
     assert_eq!(found(&dir), ["src/a.ts:1 no-explicit-any"]);
+}
+
+#[test]
+fn what_biome_only_warns_about_is_a_warning() {
+    let only_any = "export const read = (value: any) => String(value);\n";
+    let dir = project(&[("rasp.toml", STRICT), ("src/a.ts", only_any)]);
+    let (code, said) = run(&dir, &["lint"]);
+    assert_eq!(code, Some(0), "{said}");
+    assert_eq!(found(&dir), ["src/a.ts:1 no-explicit-any"]);
+    assert_eq!(run(&dir, &["lint", "--deny-warnings"]).0, Some(1));
+    let style = "\n[lint.javascript.categories]\nrestriction = \"error\"\n";
+    std::fs::write(dir.path().join("rasp.toml"), [STRICT, style].concat()).unwrap();
+    assert_eq!(run(&dir, &["lint"]).0, Some(1));
+}
+
+#[test]
+fn css_that_is_often_meant_is_a_warning() {
+    let css = ".page {\n  height: 100vh;\n  height: 100dvh;\n}\n.hidden {\n  display: none !important;\n}\n.nav a {\n  color: red;\n}\na {\n  color: blue;\n}\n";
+    let dir = project(&[("rasp.toml", STRICT), ("a.css", css)]);
+    let (code, said) = run(&dir, &["check", "--format", "compact"]);
+    assert_eq!(code, Some(0), "{said}");
+    for rule in [
+        "css-duplicate-properties",
+        "css-important-styles",
+        "css-descending-specificity",
+    ] {
+        assert!(
+            said.contains(&format!("warning [{rule}]")),
+            "{rule}: {said}"
+        );
+    }
 }
 
 const ON_PURPOSE: &str = "export function read(text: string, _size: number) {\n  try {\n    const { secret, ...rest } = JSON.parse(text);\n    return [text].map((_) => rest);\n  } catch (_error) {\n    return null;\n  }\n}\n";

@@ -199,6 +199,13 @@ const fn strict(id: &'static str, summary: &'static str, fixable: bool) -> Meta 
     }
 }
 
+const fn strict_warning(id: &'static str, summary: &'static str, fixable: bool) -> Meta {
+    Meta {
+        strict: Severity::Warn,
+        ..copied(id, summary, fixable)
+    }
+}
+
 pub(crate) const CATALOG: &[Meta] = &[
     Meta {
         id: "no-em-dash",
@@ -324,12 +331,12 @@ pub(crate) const CATALOG: &[Meta] = &[
         "Finds CSS that not every current browser supports",
         false,
     ),
-    strict(
+    strict_warning(
         "css-deprecated-media-type",
         "Finds media types that are no longer in use",
         false,
     ),
-    strict(
+    strict_warning(
         "css-descending-specificity",
         "Finds a weaker selector after a stronger one for the same element",
         false,
@@ -349,7 +356,7 @@ pub(crate) const CATALOG: &[Meta] = &[
         "Finds a font that stands twice in one list",
         false,
     ),
-    strict(
+    strict_warning(
         "css-duplicate-properties",
         "Finds a property that is set twice in one block",
         false,
@@ -364,7 +371,7 @@ pub(crate) const CATALOG: &[Meta] = &[
         "Finds the same step twice in one `@keyframes`",
         false,
     ),
-    strict("css-empty-block", "Finds empty CSS blocks", false),
+    strict_warning("css-empty-block", "Finds empty CSS blocks", false),
     copied("css-empty-source", "Finds CSS files without a rule", false),
     copied(
         "css-excessive-selector-classes",
@@ -381,7 +388,7 @@ pub(crate) const CATALOG: &[Meta] = &[
         "Finds `!important` in `@keyframes`, which browsers ignore",
         false,
     ),
-    strict("css-important-styles", "Forbids `!important` in CSS", false),
+    strict_warning("css-important-styles", "Forbids `!important` in CSS", false),
     strict(
         "css-invalid-direction-in-linear-gradient",
         "Finds directions that `linear-gradient()` does not know",
@@ -397,7 +404,7 @@ pub(crate) const CATALOG: &[Meta] = &[
         "Finds an `@import` after other rules, which browsers ignore",
         false,
     ),
-    strict(
+    strict_warning(
         "css-irregular-whitespace",
         "Finds unusual white space in CSS, such as a vertical tab",
         false,
@@ -457,7 +464,7 @@ pub(crate) const CATALOG: &[Meta] = &[
         "Finds `:nth-child()` formulas that match no element",
         false,
     ),
-    strict(
+    strict_warning(
         "css-useless-escape-in-string",
         "Finds backslashes in CSS strings that do nothing",
         true,

@@ -63,7 +63,7 @@ message = "use the client in src/api.ts"
 files = ["src/**/*.ts"]
 ```
 
-`preset = "strict"` turns on every rule that reads all files; of the `css-`, `html-` and `json-` rules only `json-syntax` and `json-duplicate-keys`: ask first. `rasp schema` lists every key.
+`preset = "strict"` turns on every rule that reads all files, the rules for CSS, HTML, JavaScript and TypeScript that Biome has on by default, and for JSON only `json-syntax` and `json-duplicate-keys`: ask first. `rasp schema` lists every key.
 
 ## Leave things out honestly
 

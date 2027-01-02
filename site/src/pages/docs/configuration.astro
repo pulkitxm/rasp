@@ -29,8 +29,8 @@ const level = (value: string) => (value === "warn" ? "warning" : value);
     <li>
       Create <code>rasp.toml</code> next to your <code>.git</code> folder and
       choose a preset: <code>preset = "recommended"</code> to start gently, or{" "}
-      <code>preset = "strict"</code> for more rules, almost all of them as
-      errors, in <code>rasp check</code> and <code>rasp lint</code>.
+      <code>preset = "strict"</code> for more rules, most of them as errors, in{" "}
+      <code>rasp check</code> and <code>rasp lint</code>.
     </li>
     <li>
       Change single rules under <code>[rules]</code>, for example{" "}
@@ -337,15 +337,16 @@ todo-comments = "error"`}</code></pre>
       <code>"strict"</code>
     </dt>
     <dd>
-      Almost every rule of the table below is an error; <code>max-lines</code>,{" "}
+      Most rules of the table below are errors; <code>max-lines</code>,{" "}
       <code>todo-comments</code> and <code>no-smart-quotes</code> are warnings.
       The rules for CSS, HTML, JavaScript and TypeScript that Biome reports by
-      default are errors too, see{" "}
-      <a href="/docs/commands/lint/">
+      default are on with their level in Biome, see{" "}
+      <a href="/docs/commands/lint/#the-strict-preset">
         <code>rasp lint</code>
       </a>
       . Rules that only some projects want, such as <code>css-baseline</code>,
-      stay off.
+      stay off. Of the rules for JSON, only <code>json-syntax</code> and{" "}
+      <code>json-duplicate-keys</code> are on.
     </dd>
     <dt>
       <code>"none"</code>
