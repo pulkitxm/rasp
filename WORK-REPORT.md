@@ -15,6 +15,7 @@ Each has its own commit, with a test that fails before it and passes with it.
 | An undone migration left a copy in place of a linked config | `.prettierrc` as a link, with a proof that fails |
 | A move of Biome rules that was stopped after it turned rules off left unproven settings | SIGTERM while `rasp lint` runs for the second time |
 | `rasp lint` and `rasp doctor` never ended when folders link to each other, and reported every finding in a linked folder twice | 14 folders with a link to each other one; `against` in `[lint.protobuf]` from 8 folders on |
+| A commit took edits that were never staged, when a second `rasp hooks run pre-commit` looked at the files while the first had them set aside | two runs at the same time, one file staged in part |
 | `rasp run` called a cut off or changed output cached | `hello` cut to `he` in `.rasp/cache` |
 | Two `rasp run` of one task at once stored a half written output, and later runs called it cached | 30 of 40 tries with three runs |
 | A cache hit wrote over the outputs of a run that was going on, which then stored them as its own | `pass_env = ["MODE"]`, `MODE=a rasp run build` and beside it `MODE=b` from the cache |
