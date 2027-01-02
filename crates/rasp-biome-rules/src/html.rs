@@ -74,7 +74,7 @@ fn read(text: &str, source: &HtmlFileSource) -> Result<HtmlParse, Problem> {
     let parsed = biome_html_parser::parse_html(text, HtmlParserOptions::from(source));
     let error = parsed.diagnostics().iter().find(|error| {
         let message = PrintDescription(*error).to_string();
-        !END_TAG_ERRORS
+        !ERRORS_THAT_BROWSERS_IGNORE
             .iter()
             .any(|start| message.starts_with(start))
     });
@@ -84,11 +84,12 @@ fn read(text: &str, source: &HtmlFileSource) -> Result<HtmlParse, Problem> {
     Ok(parsed)
 }
 
-const END_TAG_ERRORS: [&str; 4] = [
+const ERRORS_THAT_BROWSERS_IGNORE: [&str; 5] = [
     "Expected a closing tag",
     "Expected a matching closing tag",
     "This closing tag has no matching opening tag",
     "Void elements should not have a closing tag",
+    "Vue syntax isn't enabled",
 ];
 
 pub fn problems(text: &str, path: &Utf8Path, rules: &Rules) -> Result<Vec<Found>, Problem> {

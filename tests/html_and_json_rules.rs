@@ -1330,3 +1330,14 @@ fn a_language_tag_has_many_forms() {
         ],
     );
 }
+
+#[test]
+fn a_page_with_directives_of_vue_is_checked() {
+    each_found(
+        "html-button-type",
+        &[(
+            "<p v-if=\"a\" @click=\"b\">Tea</p>\n<button>Tea</button>\n",
+            "2:1",
+        )],
+    );
+}
