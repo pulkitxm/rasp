@@ -86,6 +86,38 @@ fn generator(path: &Path) -> Option<(&'static str, Output)> {
     Some(found)
 }
 
+fn bundled(root: &Path) -> Option<(&'static str, Option<&'static str>)> {
+    let has = |stem: &str| {
+        ["js", "mjs", "cjs", "ts", "mts", "cts"]
+            .iter()
+            .map(|extension| root.join(format!("{stem}.{extension}")))
+            .find(|path| path.is_file())
+    };
+    let manifest = compact(&root.join("package.json"));
+    let (kind, folder, config, setting) = if manifest.contains("\"react-scripts\":") {
+        return Some(("Create React App", Some("build")));
+    } else if manifest.contains("\"@vue/cli-service\":") {
+        ("Vue CLI", "dist", has("vue.config"), "outputDir")
+    } else {
+        let config = has("vite.config").filter(|_| root.join("index.html").is_file())?;
+        ("Vite", "dist", Some(config), "outDir")
+    };
+    let is_moved = config.is_some_and(|config| compact(&config).contains(setting));
+    Some((kind, (!is_moved).then_some(folder)))
+}
+
+fn built(root: &Path, dir: &'static str) -> Option<Site> {
+    let (kind, folder) = match bundled(root).filter(|_| dir == "public") {
+        Some((kind, folder)) => (kind, folder?),
+        None => ("built", dir),
+    };
+    Some(Site {
+        kind,
+        home: PathBuf::new(),
+        output: Output::Folder(folder),
+    })
+}
+
 fn sites(root: &Path) -> Vec<Site> {
     let roots = [root.to_path_buf()];
     let walked = crate::tools::paths(&roots, |builder| {
@@ -113,16 +145,17 @@ fn sites(root: &Path) -> Vec<Site> {
         })
         .collect();
     if found.is_empty() {
-        found.extend(BUILT.iter().find_map(|dir| {
-            let built = root.join(dir);
-            (built.join("index.html").is_file() || built.join("sitemap.xml").is_file()).then_some(
-                Site {
-                    kind: "built",
-                    home: PathBuf::new(),
-                    output: Output::Folder(dir),
-                },
-            )
-        }));
+        let is_a_site = |dir: &&&'static str| {
+            ["index.html", "sitemap.xml"]
+                .iter()
+                .any(|page| root.join(dir).join(page).is_file())
+        };
+        found.extend(
+            BUILT
+                .iter()
+                .find(is_a_site)
+                .and_then(|dir| built(root, dir)),
+        );
     }
     found.sort_by(|a, b| a.home.cmp(&b.home).then_with(|| a.kind.cmp(b.kind)));
     found.dedup_by(|a, b| a.home == b.home);
@@ -253,6 +286,62 @@ mod tests {
                 Some(dir),
                 "{file}"
             );
+        }
+    }
+
+    #[test]
+    fn a_public_folder_that_a_bundler_copies_is_not_the_built_site() {
+        let react = r#"{ "dependencies": { "react-scripts": "5.0.1" } }"#;
+        let vue = r#"{ "devDependencies": { "@vue/cli-service": "~5.0.0" } }"#;
+        let page = ("public/index.html", "");
+        let map = ("public/sitemap.xml", "");
+        for (files, expected) in [
+            (
+                &[("package.json", react), page][..],
+                Some(("Create React App", "build")),
+            ),
+            (&[("package.json", vue), page], Some(("Vue CLI", "dist"))),
+            (
+                &[
+                    ("package.json", vue),
+                    page,
+                    ("vue.config.js", "module.exports = { outputDir: 'www' }"),
+                ],
+                None,
+            ),
+            (
+                &[("vite.config.ts", ""), ("index.html", ""), map],
+                Some(("Vite", "dist")),
+            ),
+            (
+                &[
+                    (
+                        "vite.config.ts",
+                        "export default { build: { outDir: '../www' } }",
+                    ),
+                    ("index.html", ""),
+                    map,
+                ],
+                None,
+            ),
+            (&[("vite.config.js", ""), map], Some(("built", "public"))),
+            (
+                &[("package.json", react), ("build/index.html", "")],
+                Some(("built", "build")),
+            ),
+            (&[("rollup.config.js", ""), page], Some(("built", "public"))),
+        ] {
+            let text = suggested(files);
+            let found = text.as_deref().map(|text| {
+                let (kind, _) = text.split_once(" site here: ").unwrap();
+                let dir = table(text)["audit"]["web"]["dir"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned();
+                (kind, dir)
+            });
+            let expected = expected.map(|(kind, dir)| (kind, dir.to_owned()));
+            assert_eq!(found, expected, "{files:?}");
         }
     }
 
