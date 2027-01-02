@@ -180,14 +180,14 @@ impl Workspace {
     }
 
     pub(crate) fn owner_of(&self, relative: &str) -> Option<usize> {
+        let is_below = |folder: &str| {
+            let rest = relative.strip_prefix(folder);
+            rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+        };
         self.packages
             .iter()
             .enumerate()
-            .filter(|(_, p)| {
-                (p.path == "." && !relative.starts_with("../"))
-                    || relative == p.path
-                    || relative.starts_with(&format!("{}/", p.path))
-            })
+            .filter(|(_, p)| p.path == "." && !relative.starts_with("../") || is_below(&p.path))
             .max_by_key(|(_, p)| if p.path == "." { 0 } else { p.path.len() + 1 })
             .map(|(index, _)| index)
     }
@@ -741,6 +741,12 @@ mod tests {
             Some("ui-kit".to_owned()),
             "prefix is not a parent"
         );
+        for (path, owner) in [("packages/ui", Some("ui")), ("docs/a", None)] {
+            let found = ws
+                .owner_of(path)
+                .map(|index| ws.packages[index].name.as_str());
+            assert_eq!(found, owner, "{path}");
+        }
         let closure: BTreeSet<String> = ws
             .with_dependents(&BTreeSet::from([ui]))
             .into_iter()
