@@ -704,12 +704,12 @@ pub(crate) fn explained_by_its_message(id: &str) -> Option<String> {
         return None;
     }
     let (command, kind) = if family == "typos" {
-        ("rasp spell", "a misspelled word")
+        ("rasp spell", "a misspelled word, found by")
     } else {
-        ("rasp lint", "a finding")
+        ("rasp lint", "a finding of")
     };
     Some(format!(
-        "`{id}` is {kind} of {family}, which `{command}` runs; the message beside it says what is wrong, and rasp has no longer text about it"
+        "`{id}` is {kind} {family}, which `{command}` runs; the message beside it says what is wrong, and rasp has no longer text about it"
     ))
 }
 
