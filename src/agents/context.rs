@@ -214,7 +214,7 @@ pub(crate) fn render(context: &Context) -> String {
     );
     _ = writeln!(
         text,
-        "rasp checks edited files after each write and changed files before stopping; run `rasp explain <rule>` for any finding."
+        "The rasp hooks run only `rasp check` on edited files and report only its errors; run `rasp lint --changed` and `rasp fmt --changed` yourself before you finish. `rasp explain <rule>` explains a finding."
     );
     text
 }
