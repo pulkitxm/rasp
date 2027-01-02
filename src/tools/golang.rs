@@ -551,6 +551,8 @@ fn lint_module(
             vetted.problems.extend(vetted.missing.remove(&missing));
         }
     }
+    vetted.problems.sort_unstable();
+    vetted.problems.dedup();
     if !vetted.missing.is_empty() {
         crate::skipped::tell_that_it_waits();
     }
