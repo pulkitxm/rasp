@@ -26,7 +26,7 @@ use crate::kept_spaces::{
 };
 use crate::lang::Lang;
 
-const JSON_NOTE: &str = "//";
+const JSON_NOTES: [&str; 5] = ["//", "comment", "_comment", "__comment", "$comment"];
 
 #[derive(Debug)]
 pub(crate) struct FileCtx<'a> {
@@ -1002,8 +1002,11 @@ const DIRECTIVES: &[&str] = &[
     r"^(shellcheck\s|editorconfig-checker-|yaml-language-server:|zizmor:|swift-tools-version|swiftlint:|swift-format|syntax=|escape=|check=)",
     r"^(tflint-ignore|trivy:ignore|checkov:skip|kics-scan|hadolint\s)",
     r"^(region|endregion)\b",
-    r"^(luacheck:|stylua:|selene:|scalafmt:|scalastyle:|credo:|styler:|cmake-(format|lint):|buf:lint:ignore|clang-format\s|coverage:ignore|dart format\s|ignore(_for_file)?:\s)",
+    r"^(luacheck:|stylua:|selene:|scalafmt:|scalastyle:|credo:|styler:|cmake-(format|lint):|buf:lint:ignore|clang-format\s|coverage:ignore|dart format\s|ignore(_for_file)?:(\s|[a-z]))",
     r"^@dart\s*=",
+    r"^rtl:[a-z]",
+    r"^\[?MISE\]?\s+[a-z_]+=",
+    r"^\[?USAGE\]?\s+(about|arg|bin|cmd|complete|example|flag|include|long_about|min_usage_version|mount|name|version)\b",
     r"^>\s*using\s",
     r"^(This file is automatically @generated|It is not intended for manual editing|Code generated .* DO NOT EDIT\.?$)",
 ];
@@ -1011,10 +1014,26 @@ const DIRECTIVES: &[&str] = &[
 static DIRECTIVE_SET: LazyLock<regex::RegexSet> =
     LazyLock::new(|| regex::RegexSet::new(DIRECTIVES).unwrap_or_else(|_| regex::RegexSet::empty()));
 
+fn is_a_condition(body: &str) -> bool {
+    const WORDS: [&str; 9] = [
+        "if", "elif", "elseif", "else", "endif", "include", "echo", "exec", "set",
+    ];
+    let rest = ["<!--#", "//#"]
+        .iter()
+        .find_map(|mark| body.strip_prefix(mark));
+    rest.is_some_and(|rest| {
+        let end = rest
+            .find(|c: char| !c.is_ascii_alphabetic())
+            .unwrap_or(rest.len());
+        rest.get(..end).is_some_and(|word| WORDS.contains(&word))
+    })
+}
+
 fn directive(body: &str) -> bool {
     if ["/*!", "#!", "--!"]
         .iter()
         .any(|mark| body.starts_with(mark))
+        || is_a_condition(body)
     {
         return true;
     }
@@ -1963,8 +1982,9 @@ pub(crate) fn json_duplicate_keys(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
                 for property in object.properties {
                     let range = property.name.range();
                     let key = property.name.into_string();
+                    let is_text = matches!(property.value, JsonValue::StringLit(_));
                     open.push(property.value);
-                    if key == JSON_NOTE {
+                    if key == JSON_NOTES[0] || is_text && JSON_NOTES.contains(&key.as_str()) {
                         continue;
                     }
                     match seen.entry(key) {

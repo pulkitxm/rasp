@@ -313,11 +313,7 @@ fn a_wrong_setting_further_up_is_named_where_it_stands() {
     let inner = dir.path().join("packages/api");
     std::fs::create_dir_all(&inner).unwrap();
     std::fs::create_dir_all(dir.path().join(".git")).unwrap();
-    std::fs::write(
-        dir.path().join("rasp.toml"),
-        "[fmt]\n\nprint-width = 80\n",
-    )
-    .unwrap();
+    std::fs::write(dir.path().join("rasp.toml"), "[fmt]\n\nprint-width = 80\n").unwrap();
     std::fs::write(inner.join("rasp.toml"), "[fmt]\nsemi = false\n").unwrap();
     let text = said_in(&inner, &["check"]);
     assert!(text.contains("/rasp.toml:3: "), "{text}");
@@ -328,9 +324,18 @@ fn a_wrong_setting_further_up_is_named_where_it_stands() {
 fn a_table_that_one_command_reads_names_the_line_too() {
     for (config, command, line) in [
         ("[env]\n\nexampel = \"a\"\n", &["env", "check"][..], 3),
-        ("[hooks.pre-commit]\n\nparalel = true\n", &["hooks", "list"], 3),
+        (
+            "[hooks.pre-commit]\n\nparalel = true\n",
+            &["hooks", "list"],
+            3,
+        ),
     ] {
         let dir = tempfile::tempdir().unwrap();
+        let git = Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(dir.path())
+            .status();
+        assert!(git.unwrap().success());
         std::fs::write(dir.path().join("rasp.toml"), config).unwrap();
         let text = said_in(dir.path(), command);
         assert!(

@@ -45,6 +45,7 @@ struct Block {
 
 pub(crate) fn of_a_file(ctx: &FileCtx<'_>, with_examples: bool) -> Vec<Comment> {
     match ctx.lang {
+        Lang::Html if is_data(ctx.path) => markup(ctx.text),
         Lang::Html | Lang::Vue | Lang::Svelte | Lang::Astro => {
             page(ctx.text, ctx.lang, with_examples)
         }
@@ -56,6 +57,13 @@ pub(crate) fn of_a_file(ctx: &FileCtx<'_>, with_examples: bool) -> Vec<Comment> 
 
 pub(crate) fn of_code(ctx: &FileCtx<'_>) -> Vec<Comment> {
     beside_markup(ctx).unwrap_or_else(|| ctx.lexed().every_comment().cloned().collect())
+}
+
+fn is_data(path: &str) -> bool {
+    let extension = path.rsplit_once('.').map_or("", |(_, extension)| extension);
+    !["html", "htm", "xhtml", "svg"]
+        .iter()
+        .any(|page| extension.eq_ignore_ascii_case(page))
 }
 
 fn beside_markup(ctx: &FileCtx<'_>) -> Option<Vec<Comment>> {
@@ -81,6 +89,7 @@ fn of_another_language(ctx: &FileCtx<'_>, with_examples: bool) -> Vec<Comment> {
         Some(Known::Like(lang)) => {
             of_a_file(&FileCtx::new(ctx.path, ctx.text, lang), with_examples)
         }
+        Some(Known::Markup) if is_data(ctx.path) => markup(ctx.text),
         Some(Known::Markup) => page(ctx.text, Lang::Text, false),
         Some(Known::Plain(plain)) => crate::plain::every_comment(ctx.text, plain),
         Some(Known::Prose) | None => Vec::new(),
