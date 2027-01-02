@@ -294,33 +294,24 @@ fn files_of(command: &Command) -> usize {
     words.filter(|word| !word.starts_with('-')).count()
 }
 
-fn only_tells_the_runner(line: &str) -> bool {
+fn prints_to_the_runner(command: &Command) -> bool {
     const FILES: &[&str] = &[
         "GITHUB_ENV",
         "GITHUB_OUTPUT",
         "GITHUB_PATH",
         "GITHUB_STEP_SUMMARY",
     ];
-    let Some((before, target)) = line.rsplit_once(">>") else {
-        return false;
+    let is_known = |file: &String| {
+        let name = file.trim_start_matches(['$', '{']).trim_end_matches('}');
+        FILES.contains(&name)
     };
-    let target = target.trim().trim_matches('"').trim_start_matches('$');
-    let target = target.trim_start_matches('{').trim_end_matches('}');
-    FILES.contains(&target) && before.trim_start().starts_with("echo ")
-}
-
-fn without_words_to_the_runner(script: &str) -> String {
-    let rest: Vec<&str> = script
-        .lines()
-        .filter(|line| !only_tells_the_runner(line))
-        .collect();
-    rest.join("\n")
+    command.words.first().is_some_and(|word| word == "printf")
+        && !command.writes.is_empty()
+        && command.writes.iter().all(is_known)
 }
 
 pub(super) fn only_prepares(script: &str) -> bool {
-    commands(&without_words_to_the_runner(script))
-        .iter()
-        .all(prepares)
+    commands(script).iter().all(prepares)
 }
 
 pub(super) fn only_prepares_or_downloads(script: &str) -> bool {
@@ -337,7 +328,7 @@ pub(super) fn only_prepares_or_downloads(script: &str) -> bool {
                 .chain(command.writes.iter().map(String::as_str))
                 .any(|file| !file.starts_with("/dev/") && file != "-")
     };
-    commands(&without_words_to_the_runner(script))
+    commands(script)
         .iter()
         .all(|command| prepares(command) || downloads(command))
 }
@@ -357,6 +348,7 @@ fn prepares(command: &Command) -> bool {
     command.writes.is_empty() && (asks_version(command) || asks_for_help)
         || installs
         || LOOK.contains(&name)
+        || prints_to_the_runner(command)
         || matches!(
             (name, verb),
             (
@@ -440,7 +432,33 @@ pub(super) fn others_in(script: &str, why: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::install;
+    use super::{install, only_prepares};
+
+    #[test]
+    fn a_command_beside_an_echo_to_the_runner_is_no_preparation() {
+        for line in [
+            "echo \"a=b; c && d\" >> $GITHUB_ENV",
+            "echo \"## Tests | $RUNNER_OS\" >> \"${GITHUB_STEP_SUMMARY}\"",
+            "printf 'count=%s\\n' 3 >> \"$GITHUB_OUTPUT\"",
+            "echo \"sha=$(git rev-parse HEAD)\" >> $GITHUB_OUTPUT",
+            "echo \"$HOME/bin\" >> $GITHUB_PATH",
+        ] {
+            assert!(only_prepares(line), "{line}");
+        }
+        for line in [
+            "echo \"## Tests\" && cargo test >> $GITHUB_STEP_SUMMARY",
+            "echo \"## Tests\"; cargo test >> $GITHUB_STEP_SUMMARY",
+            "echo \"## Tests\" || cargo test >> $GITHUB_STEP_SUMMARY",
+            "echo \"## Tests\" | cargo test >> $GITHUB_STEP_SUMMARY",
+            "echo \"count=$(cargo test)\" >> $GITHUB_OUTPUT",
+            "echo \"count=`cargo test`\" >> $GITHUB_OUTPUT",
+            "echo <(cargo test) >> $GITHUB_STEP_SUMMARY",
+            "printf '%s' \"$(cargo test)\" >> $GITHUB_OUTPUT",
+            "printf done",
+        ] {
+            assert!(!only_prepares(line), "{line}");
+        }
+    }
 
     #[test]
     fn installs_are_whole_lines_without_packages() {

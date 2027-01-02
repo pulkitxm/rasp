@@ -4362,3 +4362,29 @@ fn the_reasons_for_what_is_left_out_are_true() {
     assert!(!out.contains("not in the project yet"), "{out}");
     assert!(out.contains("npm test"), "{out}");
 }
+
+#[test]
+fn a_test_run_beside_an_echo_to_the_runner_is_imported() {
+    for line in [
+        "echo \"## Tests\" && cargo test >> $GITHUB_STEP_SUMMARY",
+        "echo \"count=$(cargo test)\" >> $GITHUB_OUTPUT",
+    ] {
+        let dir = project(".");
+        let root = dir.path();
+        write(
+            root,
+            CI,
+            &format!(
+                "on: push\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo clippy\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: curl -T x https://example.com/upload\n      - run: '{line}'\n"
+            ),
+        );
+        let out = ok(root, &["ci", "import"]);
+        let config = read(root, "rasp.toml");
+        assert!(config.contains("[tasks.test]"), "{line}: {out}{config}");
+        assert!(config.contains(line), "{line}: {config}");
+        assert!(
+            config.contains("tasks = [\"ci-lint\", \"test\"]"),
+            "{line}: {config}"
+        );
+    }
+}
