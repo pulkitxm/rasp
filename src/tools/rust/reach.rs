@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 const STARTS: [&str; 3] = ["crate::", "super::", "self::"];
@@ -21,7 +22,8 @@ struct File {
     heads: BTreeSet<String>,
     macros: BTreeSet<String>,
     calls: BTreeSet<String>,
-    globs: BTreeSet<String>,
+    included: BTreeSet<String>,
+    gives_all: bool,
     is_below: bool,
 }
 
@@ -47,16 +49,27 @@ fn without_modules(text: &str) -> BTreeSet<String> {
     found
 }
 
-fn starts_a_module(text: &str) -> usize {
-    let mut modules = text.match_indices("mod ").filter(|(at, name)| {
-        let after = text.get(at + name.len()..).unwrap_or_default();
-        after
-            .trim_start()
-            .trim_start_matches(is_in_a_name)
-            .trim_start()
-            .starts_with('{')
-    });
-    modules.next().map_or(text.len(), |(at, _)| at)
+fn inline_modules(text: &str) -> Vec<Range<usize>> {
+    let mut found: Vec<Range<usize>> = Vec::new();
+    for at in places_of(text, "mod") {
+        let rest = after(text, at + "mod".len()).trim_start();
+        let rest = rest.trim_start_matches(is_in_a_name).trim_start();
+        if !rest.starts_with('{') || found.last().is_some_and(|last| last.contains(&at)) {
+            continue;
+        }
+        let mut depth = 0_usize;
+        let length = rest.find(|letter: char| {
+            match letter {
+                '{' => depth += 1,
+                '}' => depth = depth.saturating_sub(1),
+                _ => return false,
+            }
+            depth == 0
+        });
+        let start = text.len() - rest.len();
+        found.push(at..length.map_or(start, |length| start + length));
+    }
+    found
 }
 
 fn path_at(text: &str) -> &str {
@@ -78,14 +91,15 @@ fn path_at(text: &str) -> &str {
 fn paths_in(text: &str, library: Option<&str>) -> BTreeSet<String> {
     let library = library.map(|name| format!("{name}::"));
     let starts = STARTS.into_iter().chain(library.as_deref());
-    let inner = starts_a_module(text);
+    let modules = inline_modules(text);
+    let is_inside = |at: usize| modules.iter().any(|module| module.contains(&at));
     let mut found = BTreeSet::new();
     for start in starts {
         for (at, _) in text.match_indices(start) {
             let before = text.get(..at).unwrap_or_default();
             let path = path_at(text.get(at + start.len()..).unwrap_or_default());
             let is_of_this_file = start == "self::"
-                || start == "super::" && at > inner && !path.starts_with("super::");
+                || start == "super::" && is_inside(at) && !path.starts_with("super::");
             if before.ends_with(is_in_a_name) || is_of_this_file {
                 continue;
             }
@@ -152,17 +166,25 @@ fn heads_in(text: &str) -> BTreeSet<String> {
         .collect()
 }
 
-fn globs_in(text: &str) -> BTreeSet<String> {
-    let inner = starts_a_module(text);
+fn has_a_glob(text: &str) -> bool {
+    let modules = inline_modules(text);
     let start = text.as_ptr().addr();
-    imports(text)
-        .filter(|tree| tree.contains('*') && !is_of_rust(tree))
-        .filter(|tree| {
-            let is_inside = tree.as_ptr().addr() - start > inner;
-            !(is_inside && tree.trim_start().starts_with("super::"))
+    let mut globs = imports(text).filter(|tree| tree.contains('*') && !is_of_rust(tree));
+    globs.any(|tree| {
+        let at = tree.as_ptr().addr() - start;
+        !(tree.trim_start().starts_with("super::")
+            && modules.iter().any(|module| module.contains(&at)))
+    })
+}
+
+fn included_in(text: &str) -> BTreeSet<String> {
+    places_of(text, "include")
+        .filter_map(|at| {
+            let rest = after(text, at + "include".len()).trim_start();
+            let rest = rest.strip_prefix('!')?;
+            let name = before(rest, rest.find(')')?).rsplit('"').nth(1)?;
+            Some(name.rsplit(['/', '\\']).next()?.to_owned())
         })
-        .flat_map(words)
-        .map(ToOwned::to_owned)
         .collect()
 }
 
@@ -223,17 +245,24 @@ impl File {
             heads: text.map_or_default(heads_in),
             macros: text.map_or_default(macros_in),
             calls: text.map_or_default(calls_in),
-            globs: text.map_or_default(globs_in),
+            included: text.map_or_default(included_in),
+            gives_all: text.is_some_and(has_a_glob),
             is_below: text.is_some_and(|text| places_of(text, "super").next().is_some()),
         }
     }
 
-    fn uses(&self, used: &Self, gives_all: bool) -> bool {
+    fn is_included_in(&self, used: &Self) -> bool {
+        let name = self.path.file_name().unwrap_or_default();
+        used.included.contains(&*name.to_string_lossy())
+    }
+
+    fn uses(&self, used: &Self) -> bool {
         let mut names = self.paths.iter();
         names.any(|name| name == "*" || used.modules.contains(name) || used.words.contains(name))
             || !self.heads.is_disjoint(&used.modules)
             || !self.calls.is_disjoint(&used.macros)
-            || gives_all && (self.is_below || used.is_root && !self.paths.is_empty())
+            || self.is_included_in(used)
+            || used.gives_all && (self.is_below || used.is_root && !self.paths.is_empty())
     }
 }
 
@@ -249,7 +278,14 @@ pub(super) fn reached(
         .collect();
     let all = || texts.iter().filter_map(|(_, text)| text.as_deref());
     let mut wanted = wanted.clone();
+    if all().any(|text| text.contains("mod $")) {
+        return files.clone();
+    }
+    let mut library = library;
     for (takes_macros, name, other) in all().flat_map(names_of_crates) {
+        if name == "self" {
+            library = library.or(Some(other));
+        }
         if wanted.contains(name) {
             if takes_macros {
                 return files.clone();
@@ -273,20 +309,9 @@ pub(super) fn reached(
             }
         }
     }
-    let mut known: BTreeSet<String> = STARTS
-        .map(|start| start.trim_end_matches(':').to_owned())
-        .into();
-    known.extend(wanted.iter().map(|&name| name.to_owned()));
-    known.extend(library.map(ToOwned::to_owned));
-    known.extend(
-        open.iter()
-            .chain(&left)
-            .flat_map(|file| file.modules.clone()),
-    );
     let mut found = BTreeSet::new();
     while let Some(used) = open.pop() {
-        let gives_all = !used.globs.is_disjoint(&known);
-        open.extend(left.extract_if(.., |file| file.uses(&used, gives_all)));
+        open.extend(left.extract_if(.., |file| file.uses(&used)));
         _ = found.insert(used.path);
     }
     found
@@ -362,15 +387,28 @@ mod tests {
         );
     }
 
+    const SERVED: &str = "pub fn cups(tea: &crate::Tea) -> u8 { tea.cups }\n";
+
+    fn assert_reached(what: &str, files: &[(&str, &str)]) {
+        let dir = tempfile::tempdir().unwrap();
+        let found = reached_in(dir.path(), "lib.rs", files);
+        let missed = files
+            .iter()
+            .filter(|(name, _)| {
+                *name != "lib.rs" || !["another file name", "glob above"].contains(&what)
+            })
+            .find(|(name, _)| !found.iter().any(|path| path == name));
+        assert!(missed.is_none(), "{what}: {missed:?}");
+    }
+
     #[test]
     fn every_way_from_one_file_to_another_is_followed() {
-        let served = "pub fn cups(tea: &crate::Tea) -> u8 { tea.cups }\n";
         for (what, files) in [
             (
                 "glob",
                 vec![
                     ("lib.rs", "mod served;\npub use tea::*;\n"),
-                    ("served.rs", served),
+                    ("served.rs", SERVED),
                 ],
             ),
             (
@@ -388,7 +426,7 @@ mod tests {
                 vec![
                     ("lib.rs", "mod inner;\nmod served;\npub use inner::*;\n"),
                     ("inner.rs", "pub use tea::*;\n"),
-                    ("served.rs", served),
+                    ("served.rs", SERVED),
                 ],
             ),
             (
@@ -437,6 +475,62 @@ mod tests {
                     ("served.rs", "pub fn cups(tea: &crate::pour::Tea) {}\n"),
                 ],
             ),
+        ] {
+            assert_reached(what, &files);
+        }
+    }
+
+    #[test]
+    fn a_way_that_is_hard_to_read_is_followed_too() {
+        for (what, files) in [
+            (
+                "below a module",
+                vec![
+                    ("lib.rs", "mod served;\npub use tea::Tea;\n"),
+                    (
+                        "served.rs",
+                        "mod sealed { pub trait A {} }\npub fn cups(tea: &super::Tea) {}\n",
+                    ),
+                ],
+            ),
+            (
+                "included",
+                vec![
+                    ("lib.rs", "use tea::Tea;\ninclude!(\"part.rs\");\n"),
+                    ("part.rs", "pub fn cups(tea: &Tea) {}\n"),
+                ],
+            ),
+            (
+                "own name",
+                vec![
+                    (
+                        "lib.rs",
+                        "extern crate self as kit;\nmod served;\npub use tea::Tea;\n",
+                    ),
+                    ("served.rs", "pub fn cups(tea: &kit::Tea) {}\n"),
+                ],
+            ),
+            (
+                "glob of an import",
+                vec![
+                    (
+                        "lib.rs",
+                        "mod served;\nuse tea::prelude;\npub use prelude::*;\n",
+                    ),
+                    ("served.rs", SERVED),
+                ],
+            ),
+            (
+                "modules of a macro",
+                vec![
+                    (
+                        "lib.rs",
+                        "macro_rules! all { ($name:ident) => { mod $name; pub use $name::*; }; }\nall!(pour);\nall!(served);\n",
+                    ),
+                    ("pour.rs", "pub use tea::*;\n"),
+                    ("served.rs", SERVED),
+                ],
+            ),
             (
                 "glob above",
                 vec![
@@ -446,15 +540,7 @@ mod tests {
                 ],
             ),
         ] {
-            let dir = tempfile::tempdir().unwrap();
-            let found = reached_in(dir.path(), "lib.rs", &files);
-            let missed = files
-                .iter()
-                .filter(|(name, _)| {
-                    *name != "lib.rs" || !["another file name", "glob above"].contains(&what)
-                })
-                .find(|(name, _)| !found.iter().any(|path| path == name));
-            assert!(missed.is_none(), "{what}: {missed:?}");
+            assert_reached(what, &files);
         }
     }
 
@@ -464,7 +550,7 @@ mod tests {
         let files = [
             (
                 "lib.rs",
-                "mod served;\nuse std::io::prelude::*;\nuse serde::*;\npub fn a() -> u8 { tea::tea() }\n",
+                "mod served;\nuse std::io::prelude::*;\npub fn a() -> u8 { tea::tea() }\n",
             ),
             ("served.rs", "use crate::other::B;\nuse std::{io, lib};\n"),
         ];

@@ -102,6 +102,8 @@ struct Package {
     #[serde(default)]
     version: String,
     manifest_path: PathBuf,
+    #[serde(default)]
+    edition: String,
     targets: Vec<Target>,
     dependencies: Vec<Dependency>,
     #[serde(default)]
@@ -2543,6 +2545,9 @@ fn lint_workspace(
     }));
 }
 
+const OLDEST_EDITION: &str = "2015";
+const OF_THE_TOOLCHAIN: [&str; 2] = ["rustc/E0554", "rustc/E0635"];
+
 #[derive(Default)]
 struct Ways {
     names: BTreeSet<String>,
@@ -2586,7 +2591,7 @@ impl Ways {
                 .collect();
             !reached(&files, script, None).is_empty()
         });
-        if is_written_with_it {
+        if is_written_with_it || package.edition == OLDEST_EDITION {
             return files;
         }
         reached(&files, target, library.as_deref())
@@ -2626,7 +2631,11 @@ impl BrokenUsers {
         wanted: &BTreeSet<String>,
     ) -> Self {
         let mut users = Self::default();
-        let is_outside = |error: &&CrateError| error.stops && !wanted.contains(&error.path);
+        let is_outside = |error: &&CrateError| {
+            error.stops
+                && !wanted.contains(&error.path)
+                && !OF_THE_TOOLCHAIN.contains(&&*error.rule)
+        };
         let mut errors = run.errors.iter().filter(is_outside).peekable();
         if run.failure.is_none() || errors.peek().is_none() {
             return users;

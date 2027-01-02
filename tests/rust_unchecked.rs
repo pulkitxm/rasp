@@ -689,6 +689,28 @@ fn a_crate_that_breaks_another_through_its_build_script_or_a_glob_is_blamed() {
 }
 
 #[test]
+fn an_error_that_only_the_toolchain_causes_is_not_blamed_on_a_changed_crate() {
+    let uses = "[dependencies]\na = { path = \"../a\" }\n";
+    let project = Project::of(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nresolver = \"2\"\nmembers = [\"a\", \"c\"]\n".to_owned(),
+        ),
+        ("a/Cargo.toml", package("a", "")),
+        ("a/src/lib.rs", "pub const A: u8 = 1;\n".to_owned()),
+        ("c/Cargo.toml", package("c", uses)),
+        (
+            "c/src/lib.rs",
+            "#![feature(tea_and_cups)]\npub use a::A;\n".to_owned(),
+        ),
+    ]);
+    let report = project.lint_paths(&["a"], &[]);
+    assert!(report.rules.is_empty(), "{:?}", report.rules);
+    assert_eq!(report.code, Some(0), "{:?}", report.failed);
+    assert!(report.stderr.contains("c/src/lib.rs"), "{}", report.stderr);
+}
+
+#[test]
 fn a_rust_file_that_another_crate_reads_is_not_called_unchecked() {
     let returns = "pub fn f() -> u8 {\n    return 1;\n}\n".to_owned();
     let lib = "#[path = \"../../common/util.rs\"]\npub mod util;\n#[path = \"../../b/shared.rs\"]\npub mod shared;\n";
