@@ -68,6 +68,7 @@ IGNORED = {
     "terraform": {","},
     "graphql": {",", "|", "&"},
 }
+SWIFT_ACCESS = {"fileprivate": "private", "internal": ""}
 ONE_STATEMENT = {
     "if_statement",
     "else_clause",
@@ -199,8 +200,8 @@ def written(kind, word):
         return re.sub(r",(?=\s*\))", "", re.sub(r"\$\{(\w+)\}", r"$\1", word))
     if kind == "swift" and re.match(r"\d", word):
         return word.replace("_", "")
-    if kind == "swift" and word in ("public", "private", "fileprivate", "internal"):
-        return ""
+    if kind == "swift" and word in SWIFT_ACCESS:
+        return SWIFT_ACCESS[word]
     return word
 
 
@@ -234,6 +235,32 @@ def is_single_block(node):
     )
 
 
+def swift_access(node):
+    modifiers = [child for child in node.children if child.type == "modifiers"]
+    access = [
+        child
+        for parent in modifiers
+        for child in parent.children
+        if child.type == "visibility_modifier" and b"(" not in child.text
+    ]
+    return access[0].text.decode() if access else None
+
+
+def handed_down(node):
+    if node.type != "class_declaration" or not any(
+        child.type == "extension" for child in node.children
+    ):
+        return None, ()
+    members = [
+        member.id
+        for body in node.children
+        if body.type == "class_body"
+        for member in body.children
+        if member.type.endswith("_declaration") and not swift_access(member)
+    ]
+    return swift_access(node), members
+
+
 def leaves(kind, text):
     source = text.encode()
     grammar = GRAMMARS.get(kind)
@@ -244,14 +271,30 @@ def leaves(kind, text):
     tree = tree_sitter_language_pack.get_parser(grammar).parse(source)
     ignored, sorted_kinds = IGNORED.get(kind, set()), SORTED.get(kind, set())
     words, moved, comments = [], [], []
+    inherited, spread = {}, set()
 
     def visit(node, into):
         if COMMENTS.search(node.type) and node.type != "comment_marker":
             comments.append(source[node.start_byte : node.end_byte].decode())
             return
+        if kind == "swift":
+            access, members = handed_down(node)
+            if access:
+                spread.add(node.id)
+                inherited.update(dict.fromkeys(members, access))
+            if node.id in inherited and node.children[0].type != "modifiers":
+                into.extend(filter(None, [written(kind, inherited[node.id])]))
         if node.type in sorted_kinds:
             own = []
+            if node.type == "modifiers" and node.parent.id in inherited:
+                own.append(written(kind, inherited[node.parent.id]))
             for child in node.children:
+                if (
+                    child.type == "visibility_modifier"
+                    and node.parent.id in spread
+                    and b"(" not in child.text
+                ):
+                    continue
                 part = []
                 visit(child, part)
                 own += ["\x01".join(part)] if node.type == "modifiers" else part
