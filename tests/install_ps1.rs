@@ -1,7 +1,7 @@
 use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 
 use sha2::Digest as _;
 
@@ -9,11 +9,19 @@ const ASSET: &str = "rasp-x86_64-pc-windows-msvc.zip";
 const SCRIPT: &str = r#"
 $ErrorActionPreference = 'Stop'
 function Invoke-WebRequest {
-  param([switch] $UseBasicParsing, [string] $Uri, [string] $OutFile)
-  Add-Content -Path (Join-Path $env:TEST_FOLDER 'asked') -Value $Uri
+  param([switch] $UseBasicParsing, [string] $Uri, [string] $OutFile, [int] $TimeoutSec, [int] $OperationTimeoutSeconds)
+  if ($TimeoutSec -ne 60 -or $OperationTimeoutSeconds -ne 60) { throw 'no limit for a download that stands still' }
+  $asked = Join-Path $env:TEST_FOLDER 'asked'
+  Add-Content -Path $asked -Value $Uri
+  if (@(Get-Content $asked).Count -le [int] $env:TEST_BUSY) { throw 'the server is busy' }
   Copy-Item (Join-Path $env:TEST_FOLDER ($Uri -split '/')[-1]) $OutFile
 }
-Invoke-Expression (Get-Content -Raw $env:TEST_INSTALLER)
+try {
+  Invoke-Expression (Get-Content -Raw $env:TEST_INSTALLER)
+} catch {
+  Write-Host "$_"
+  exit 1
+}
 Write-Host "path=$env:Path"
 "#;
 
@@ -45,12 +53,12 @@ fn release(folder: &Path) {
     std::fs::write(folder.join("SHA256SUMS"), format!("{sum}  {ASSET}\n")).unwrap();
 }
 
-fn install(shell: &Path, version: &str, keep_path: &str) -> (String, String) {
-    let dir = tempfile::tempdir().unwrap();
-    release(dir.path());
-    std::fs::write(dir.path().join("test.ps1"), SCRIPT).unwrap();
-    let target = dir.path().join("bin");
-    let output = Command::new(shell)
+fn installer(shell: &Path, dir: &Path) -> Command {
+    std::fs::write(dir.join("test.ps1"), SCRIPT).unwrap();
+    let temporary = dir.join("tmp");
+    std::fs::create_dir_all(&temporary).unwrap();
+    let mut command = Command::new(shell);
+    _ = command
         .args([
             "-NoProfile",
             "-NonInteractive",
@@ -58,24 +66,40 @@ fn install(shell: &Path, version: &str, keep_path: &str) -> (String, String) {
             "Bypass",
             "-File",
         ])
-        .arg(dir.path().join("test.ps1"))
-        .env("XDG_CACHE_HOME", dir.path().join("cache"))
-        .env("TEST_FOLDER", dir.path())
+        .arg(dir.join("test.ps1"))
+        .env("XDG_CACHE_HOME", dir.join("cache"))
+        .env("TEST_FOLDER", dir)
         .env(
             "TEST_INSTALLER",
             Path::new(env!("CARGO_MANIFEST_DIR")).join("install.ps1"),
         )
+        .env("TMPDIR", &temporary)
+        .env("TEMP", &temporary)
+        .env("TMP", &temporary)
         .env("PROCESSOR_ARCHITECTURE", "AMD64")
-        .env("RASP_INSTALL_DIR", &target)
+        .env("RASP_INSTALL_DIR", dir.join("bin"))
+        .env("RASP_NO_MODIFY_PATH", "1");
+    command
+}
+
+fn words(output: &Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+}
+
+fn install(shell: &Path, version: &str, keep_path: &str) -> (String, String) {
+    let dir = tempfile::tempdir().unwrap();
+    release(dir.path());
+    let target = dir.path().join("bin");
+    let output = installer(shell, dir.path())
         .env("RASP_VERSION", version)
         .env("RASP_NO_MODIFY_PATH", keep_path)
         .output()
         .unwrap();
-    let text = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
+    let text = words(&output);
     assert!(output.status.success(), "{text}");
     assert!(target.join("rasp.exe").is_file(), "{text}");
     let asked = std::fs::read_to_string(dir.path().join("asked")).unwrap();
@@ -145,4 +169,46 @@ fn a_value_that_means_no_still_adds_the_folder() {
             "{value}: {text}"
         );
     }
+}
+
+fn failed_install(mut command: Command, dir: &Path) -> String {
+    let old = dir.join("bin/rasp.exe");
+    std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+    std::fs::write(&old, "old").unwrap();
+    let output = command.output().unwrap();
+    let text = words(&output);
+    assert!(!output.status.success(), "{text}");
+    assert_eq!(std::fs::read_to_string(&old).unwrap(), "old", "{text}");
+    for folder in ["bin", "tmp"] {
+        let left: Vec<String> = std::fs::read_dir(dir.join(folder))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .filter(|name| name.contains("rasp") && name != "rasp.exe")
+            .collect();
+        assert!(left.is_empty(), "{folder} has {left:?}");
+    }
+    text
+}
+
+#[test]
+fn a_server_that_is_busy_is_asked_three_times() {
+    let Some(shell) = shell() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    release(dir.path());
+    let mut command = installer(&shell, dir.path());
+    _ = command.env("TEST_BUSY", "3");
+    let text = failed_install(command, dir.path());
+    assert!(text.contains("rasp: could not download"), "{text}");
+    assert!(text.contains("the server is busy"), "{text}");
+    std::fs::remove_file(dir.path().join("asked")).unwrap();
+    let output = installer(&shell, dir.path())
+        .env("TEST_BUSY", "2")
+        .output()
+        .unwrap();
+    let text = words(&output);
+    assert!(output.status.success(), "{text}");
+    let new = std::fs::read(dir.path().join("bin/rasp.exe")).unwrap();
+    assert_ne!(new, b"old", "{text}");
 }
