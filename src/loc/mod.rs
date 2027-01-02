@@ -195,6 +195,10 @@ impl Found {
     }
 }
 
+fn is_binary(text: &[u8]) -> bool {
+    memchr::memchr(0, text.get(..8000).unwrap_or(text)).is_some()
+}
+
 struct Visitor<'a> {
     plan: &'a Plan,
     found: Found,
@@ -221,7 +225,6 @@ impl Visitor<'_> {
         if self.plan.types.as_ref().is_some_and(|t| !t.contains(&lang)) {
             return;
         }
-        let _ = self.found.inaccurate.entry(lang).or_default();
         let working = if self.plan.streaming.is_some() {
             Some(rasp_crash::reading(ENGINE, path))
         } else {
@@ -234,6 +237,10 @@ impl Visitor<'_> {
         match rasp_write::read(path) {
             Ok(bytes) => {
                 let text = syntax::decode(bytes);
+                if is_binary(&text) {
+                    return;
+                }
+                let _ = self.found.inaccurate.entry(lang).or_default();
                 let report = Report {
                     stats: parse(lang, &text, self.plan.options),
                     name: crate::slash::path_buf(path),

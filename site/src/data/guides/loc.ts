@@ -8,6 +8,7 @@ const guide: CommandGuide = {
       title: "How it works",
       blocks: [
         "rasp walks the paths you give it, or the current directory, in parallel. Each file is matched to a language by its extension, file name or shebang, then read line by line with that language's comment and string syntax. A line with any code on it counts as code, a line that only holds a comment counts as a comment, and an empty line counts as a blank.",
+        "A file with a NUL byte near its start is binary and is not counted, such as a compiled `.mo` catalog, which has the ending of Modelica.",
         "Code embedded in another language, such as a TypeScript fence in Markdown or a script block in HTML, is counted under the host language and listed as a child of it. `--compact` hides those children.",
         "Ignore files are honored the way tokei honors them: `.gitignore`, `.ignore`, `.tokeignore` and `.raspignore`, in the directory and in parent directories. Hidden files are skipped unless you pass `--hidden`.",
       ],
