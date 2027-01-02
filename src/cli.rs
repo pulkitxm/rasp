@@ -3090,10 +3090,28 @@ fn pick_scripts(
             .iter()
             .filter_map(|p| setup.cwd.join(p).canonicalize().ok())
             .collect();
+        let is_left_out = if setup.home.config.files.vendored {
+            engine::is_installed
+        } else {
+            engine::is_not_linted
+        };
+        let is_walked = |file: &Path, from: &Path| {
+            let mut folders = file.ancestors().skip(1);
+            file.starts_with(from)
+                && !folders
+                    .any(|folder| folder != from && folder.starts_with(from) && is_left_out(folder))
+        };
         let picked: Vec<PathBuf> = selected
             .iter()
             .filter(|file| oxlint::is_lintable(file))
-            .filter(|file| roots.is_empty() || roots.iter().any(|p| file.starts_with(p)))
+            .filter(|file| {
+                if roots.is_empty() {
+                    is_walked(file, &setup.root)
+                } else {
+                    roots.iter().any(|root| is_walked(file, root))
+                }
+            })
+            .filter(|file| !crate::skipped::is_excluded(file))
             .filter(|file| crate::selection::can_reach(&setup.root, file))
             .cloned()
             .collect();
