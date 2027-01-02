@@ -245,3 +245,49 @@ fn a_config_from_a_package_of_the_workspace_loads_before_an_install() {
         assert_eq!(code, Some(1), "{import}");
     }
 }
+
+const WHOLE_RUN: &str = "{\n  \"options\": { \"typeAware\": true, \"denyWarnings\": true },\n  \"categories\": { \"correctness\": \"off\" },\n  \"rules\": { \"eqeqeq\": \"error\" }\n}\n";
+
+const LOOSE: &str = "export const same = (a, b) => a == b;\n";
+
+#[test]
+fn a_config_with_none_above_it_may_hold_options_of_a_whole_run() {
+    let (_dir, root) = project(&[
+        ("clients/.oxlintrc.json", WHOLE_RUN),
+        ("clients/web/index.js", LOOSE),
+        (
+            "docs/.oxlintrc.json",
+            "{ \"rules\": { \"no-var\": \"error\" } }\n",
+        ),
+        ("docs/index.js", "export var total = 1;\n"),
+    ]);
+    let (code, rules, failed) = report(&root, &["."]);
+    assert_eq!(
+        rules,
+        ["oxlint/eslint/eqeqeq", "oxlint/eslint/no-var"],
+        "{failed:?}"
+    );
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!(code, Some(1));
+    let output = lint(&root, &["."]);
+    let said = String::from_utf8_lossy(&output.stderr).into_owned();
+    let told = "clients/.oxlintrc.json: `typeAware`, `denyWarnings` only count in a run that starts in its folder";
+    assert_eq!(said.matches(told).count(), 1, "{said}");
+}
+
+#[test]
+fn a_config_below_another_one_may_not_hold_options_of_a_whole_run() {
+    for above in [".oxlintrc.json", "clients/.oxlintrc.json"] {
+        let (_dir, root) = project(&[
+            (above, "{ \"rules\": { \"no-var\": \"error\" } }\n"),
+            ("clients/web/.oxlintrc.json", WHOLE_RUN),
+            ("clients/web/index.js", LOOSE),
+        ]);
+        let (_, _, failed) = report(&root, &["."]);
+        assert_eq!(failed.len(), 1, "{above}: {failed:?}");
+        assert!(
+            failed[0].contains("only supported in the root config"),
+            "{above}: {failed:?}"
+        );
+    }
+}
