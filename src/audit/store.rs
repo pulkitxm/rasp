@@ -1,5 +1,9 @@
 use std::collections::{BTreeMap, HashMap};
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -19,6 +23,7 @@ const FORMAT: u32 = 4;
 const RESUME_FOR: Duration = Duration::from_hours(6);
 const FILE_CLOCK_LAG: Duration = Duration::from_millis(20);
 const KEEP_FOR: Duration = Duration::from_hours(24 * 30);
+const VERSION_WITHIN: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Record {
@@ -78,10 +83,50 @@ fn engine_print(engine: &Engine) -> String {
     }
 }
 
+fn is_a_script(program: &Path) -> bool {
+    let mut start = [0_u8; 2];
+    std::fs::File::open(program)
+        .and_then(|mut file| file.read_exact(&mut start))
+        .is_ok_and(|()| start == *b"#!")
+}
+
+fn said_version(chrome: &Path) -> Option<String> {
+    let cancelled = AtomicBool::new(false);
+    let mut command = Command::new(chrome);
+    _ = command.arg("--version");
+    super::environment::clean(&mut command);
+    let (finished, ends) = channel::<()>();
+    let said = std::thread::scope(|scope| {
+        let stop = &cancelled;
+        let watch = move || {
+            if ends.recv_timeout(VERSION_WITHIN) == Err(RecvTimeoutError::Timeout) {
+                stop.store(true, Ordering::Relaxed);
+            }
+        };
+        drop(
+            std::thread::Builder::new()
+                .spawn_scoped(scope, watch)
+                .ok()?,
+        );
+        let said = crate::child::run_unless(&mut command, &cancelled);
+        drop(finished);
+        said.ok().flatten()
+    })?;
+    let text = String::from_utf8_lossy(&said.stdout).trim().to_owned();
+    (said.status.success() && !text.is_empty()).then_some(text)
+}
+
+fn starts_another(chrome: &Path, real: &Path) -> bool {
+    cfg!(unix) && (is_a_script(real) || chrome.file_name() != real.file_name())
+}
+
 fn chrome_print(chrome: &Path) -> String {
     let real = chrome
         .canonicalize()
         .unwrap_or_else(|_| chrome.to_path_buf());
+    let version = starts_another(chrome, &real)
+        .then(|| said_version(chrome))
+        .flatten();
     let beside = real.parent().map(|dir| dir.join("chrome"));
     [Some(real), beside]
         .into_iter()
@@ -96,6 +141,7 @@ fn chrome_print(chrome: &Path) -> String {
                 changed.as_secs()
             ))
         })
+        .chain(version)
         .collect::<Vec<_>>()
         .join(";")
 }
@@ -372,6 +418,28 @@ mod tests {
         };
         assert_ne!(key("one"), key("two"));
         assert_eq!(key("one"), key("one"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn another_browser_behind_the_same_script_starts_again() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let program = |name: &str, text: &str| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, format!("#!/bin/sh\n{text}\n")).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            path
+        };
+        std::fs::create_dir_all(dir.path().join("lib")).unwrap();
+        let mut runtime = runtime();
+        runtime.chrome = program("chromium", "exec \"$(dirname \"$0\")/lib/chromium\" \"$@\"");
+        let key = |version: &str| {
+            drop(program("lib/chromium", &format!("echo Chromium {version}")));
+            Store::open(dir.path(), &runtime, 1).key("/", "mobile")
+        };
+        assert_ne!(key("158.0.1"), key("159.0.1"));
+        assert_eq!(key("159.0.1"), key("159.0.1"));
     }
 
     #[test]
