@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::Duration;
 
-use super::{ENDING, Limits, RUNNING, admit, end_the_running, output, start};
+use super::{ENDING, Limits, RUNNING, Waiting, admit, end_the_running, output, start};
 
 const ALONE: &str = "RASP_TEST_ALONE";
 
@@ -71,4 +71,18 @@ fn a_child_that_starts_while_the_run_ends_is_stopped_too() {
         let status = child.wait().unwrap();
         assert_eq!(status.signal(), Some(9), "{status:?}");
     });
+}
+
+#[test]
+fn a_program_gets_its_whole_time_again_after_a_stop() {
+    let mut waiting = Waiting::new();
+    waiting.since -= Duration::from_secs(70);
+    waiting.slept(Duration::from_millis(300));
+    assert!(waiting.went_on.is_none());
+    assert!(waiting.elapsed() >= Duration::from_secs(70));
+    waiting.slept(Duration::from_secs(60));
+    assert!(waiting.went_on.is_some());
+    let elapsed = waiting.elapsed();
+    assert!(elapsed >= Duration::from_secs(10), "{elapsed:?}");
+    assert!(elapsed < Duration::from_secs(70), "{elapsed:?}");
 }

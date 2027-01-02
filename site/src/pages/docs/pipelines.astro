@@ -1116,8 +1116,16 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     seconds to print, then the log says that it is still running. Only a task
     imported from hosted CI, one with <code>source</code>, has what it left
     running stopped, as the hosted runner does. End the command with{" "}
-    <code>wait</code> when that output or its result matters. When a task fails:
+    <code>wait</code> when that output or its result matters.
   </p>
+  <p>
+    Ctrl-Z stops every task and everything the tasks started, and <code>fg</code>{" "}
+    or <code>bg</code> lets all of it go on together. Ctrl-C, a request to end
+    and a closed terminal end every task with what it started, also processes
+    that a task left in the background. A process gets a few seconds to tidy up,
+    then it is killed.
+  </p>
+  <p>When a task fails:</p>
   <ul>
     <li>
       tasks that depend on it are skipped with{" "}

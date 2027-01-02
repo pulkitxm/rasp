@@ -16,7 +16,11 @@ use std::time::{Duration, Instant};
 use crate::confined::Confined;
 mod heavy;
 mod listen;
+#[cfg(unix)]
+mod still;
 pub(crate) use heavy::patience;
+#[cfg(unix)]
+pub(crate) use still::{STARTED_BY, expect_tasks, let_the_attendant_go, look_after_tasks};
 
 use crate::process_tree::{ProcessTree, runs};
 #[cfg(unix)]
@@ -189,6 +193,7 @@ impl Session {
         let tree = ProcessTree::foreground(command)?;
         if is_own {
             _ = sessions.insert(tree.id(), time_to_end());
+            still::attend_after(Duration::ZERO);
         }
         drop(sessions);
         Ok(Self { tree, is_own })
@@ -1269,6 +1274,8 @@ pub(crate) fn whole_project(command: &mut Command) -> std::io::Result<Output> {
             stop_whole_projects(&BTreeSet::from([child.id()]));
         }
         drop((running, starting));
+        #[cfg(unix)]
+        still::attend_after(still::SHORT_RUN);
         Ok(child)
     })?;
     let output = drain_both(&mut child).and_then(|(stdout, stderr)| {
@@ -1555,6 +1562,39 @@ fn pause_after_the_end(ended: Instant) -> Duration {
         .clamp(Duration::from_micros(50), Duration::from_millis(10))
 }
 
+const STOOD_STILL: Duration = Duration::from_secs(1);
+
+pub(crate) struct Waiting {
+    since: Instant,
+    went_on: Option<Instant>,
+}
+
+impl Waiting {
+    pub(crate) fn new() -> Self {
+        Self {
+            since: Instant::now(),
+            went_on: None,
+        }
+    }
+
+    pub(crate) fn elapsed(&self) -> Duration {
+        self.since.elapsed()
+    }
+
+    pub(crate) fn sleep(&mut self, pause: Duration) {
+        let before = Instant::now();
+        thread::sleep(pause);
+        self.slept(before.elapsed().saturating_sub(pause));
+    }
+
+    fn slept(&mut self, too_long: Duration) {
+        if too_long >= STOOD_STILL {
+            self.since += too_long;
+            self.went_on = Some(Instant::now());
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Watch<'a> {
     answered: Option<&'a AtomicBool>,
@@ -1584,6 +1624,7 @@ fn supervise(
     spent: &mut Busy,
 ) -> std::io::Result<Result<ExitStatus, End>> {
     let started = Instant::now();
+    let mut waiting = Waiting::new();
     let mut silent = None;
     let mut ended = None;
     let watched = limits.memory.is_some() || budget().is_some();
@@ -1611,6 +1652,7 @@ fn supervise(
             let Usage { look, rss, times } = group_usage(child, started);
             let busy = spent.add(times);
             let since = watch.since(started);
+            let since = waiting.went_on.map_or(since, |went_on| since.max(went_on));
             let stop = turn
                 .as_mut()
                 .and_then(|turn| turn.ran_out(since, look, busy))
@@ -1627,7 +1669,7 @@ fn supervise(
                 return Ok(Err(stop));
             }
         }
-        thread::sleep(ended.map_or_else(|| pause(started.elapsed()), pause_after_the_end));
+        waiting.sleep(ended.map_or_else(|| pause(started.elapsed()), pause_after_the_end));
     }
 }
 
@@ -2691,6 +2733,22 @@ fn heeded() -> Vec<i32> {
         .collect()
 }
 
+#[cfg(all(unix, not(target_os = "macos")))]
+fn stopping() -> Option<i32> {
+    static HEEDED: OnceLock<bool> = OnceLock::new();
+    let signal = signal_hook::consts::SIGTSTP;
+    let is_heeded = HEEDED.get_or_init(|| {
+        let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+        !holds(ignored(&status), signal)
+    });
+    is_heeded.then_some(signal)
+}
+
+#[cfg(target_os = "macos")]
+const fn stopping() -> Option<i32> {
+    Some(signal_hook::consts::SIGTSTP)
+}
+
 #[cfg(unix)]
 fn signals() -> nix::sys::signal::SigSet {
     ENDING_SIGNALS
@@ -2779,7 +2837,8 @@ pub(crate) fn watch_signals() {
     static ALONE: AtomicBool = AtomicBool::new(true);
     WATCHING.call_once(|| {
         use signal_hook::flag;
-        let Ok(mut signals) = signal_hook::iterator::Signals::new(ending()) else {
+        let heard = ending().iter().copied().chain(stopping());
+        let Ok(mut signals) = signal_hook::iterator::Signals::new(heard) else {
             return;
         };
         for signal in ending().iter().copied() {
@@ -2788,21 +2847,32 @@ pub(crate) fn watch_signals() {
         let watching = thread::Builder::new()
             .name("rasp-signals".to_owned())
             .spawn(move || {
-                let unanswered = |signal: &i32| !crate::watch::answers(*signal);
+                let unanswered = |signal: &i32| {
+                    if Some(*signal) == stopping() {
+                        still::stand_still();
+                        return false;
+                    }
+                    !crate::watch::answers(*signal)
+                };
                 if let Some(signal) = signals.forever().find(unanswered) {
                     INTERRUPTED.store(true, Ordering::SeqCst);
+                    let tasks = still::Tasks::now(signal);
                     let idle = STARTING.close(LONGEST_START_AT_AN_END);
                     end_the_tools(idle.is_some(), None);
                     let written = rasp_write::wait_and_block();
                     let undone = undo_before_the_stop(&written);
                     end_the_rest();
+                    if let Some(tasks) = tasks {
+                        tasks.end();
+                    }
                     crate::crash::remove_temporary();
+                    let_the_attendant_go();
                     end_by(signal);
                     drop((undone, written, idle));
                 }
             });
         if watching.is_err() {
-            for signal in ending().iter().copied() {
+            for signal in ending().iter().copied().chain(stopping()) {
                 drop(flag::register_conditional_default(signal, &ALONE));
             }
         }
