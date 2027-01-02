@@ -285,6 +285,10 @@ pub(crate) fn file_in(dir: &Path) -> Option<PathBuf> {
     config_file_in(dir).filter(|path| applied(path).is_some())
 }
 
+pub(crate) fn written_table_in(dir: &Path) -> Option<PathBuf> {
+    config_file_in(dir).filter(|path| has_table(path))
+}
+
 fn config_file_in(dir: &Path) -> Option<PathBuf> {
     if crate::config::named().is_some() {
         return None;

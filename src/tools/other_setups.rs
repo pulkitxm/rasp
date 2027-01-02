@@ -365,7 +365,7 @@ fn oxlint_config(dir: &Path) -> Option<PathBuf> {
     let mut names = OXLINT.iter().map(|name| dir.join(name));
     names
         .find(|path| path.is_file())
-        .or_else(|| crate::lint_javascript::file_in(dir))
+        .or_else(|| crate::lint_javascript::written_table_in(dir))
 }
 
 fn replaced_oxlint_configs(root: &Path, targets: &[PathBuf]) -> BTreeSet<PathBuf> {
