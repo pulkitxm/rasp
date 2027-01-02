@@ -62,3 +62,46 @@ fn a_file_that_is_not_checked_has_a_true_reason() {
     let off = left_out(&project, &["old"]);
     assert_eq!(off, owned(&[("old/a.txt", "turned off in the config")]));
 }
+
+#[test]
+fn a_translation_is_not_held_against_english() {
+    let project = Project::new("[i18n]\npaths = [\"texts/{locale}.json\"]\n");
+    let text = format!("{{ \"a\": \"{}\" }}\n", misspelled());
+    for path in [
+        "locales/en.json",
+        "locales/fr.json",
+        "res/values-it/strings.xml",
+        "texts/de.json",
+        "data/fr.json",
+    ] {
+        project.write(path, &text);
+    }
+    let reason = "is in another language than English";
+    let found: Vec<_> = left_out(&project, &[])
+        .into_iter()
+        .filter(|(_, why)| why == reason)
+        .collect();
+    assert_eq!(
+        found,
+        owned(&[
+            ("locales/fr.json", reason),
+            ("res/values-it/strings.xml", reason),
+            ("texts/de.json", reason)
+        ])
+    );
+    let (code, said) = project.rasp(&["spell"]);
+    assert_eq!(code, 1, "{said}");
+    for checked in ["locales/en.json", "data/fr.json"] {
+        assert!(said.contains(&format!("{checked}\n")), "{said}");
+    }
+    let named = format!("locales/fr.json {reason}, and so are 2 more");
+    assert!(said.contains(&named), "{said}");
+    let said = project.passes(&["spell", "locales/fr.json"]);
+    assert!(said.contains(reason), "{said}");
+
+    drop(project.git(&["add", "locales/fr.json"]));
+    drop(project.passes(&["spell", "--staged"]));
+    drop(project.passes(&["spell", "--fix", "locales/fr.json"]));
+    let kept = std::fs::read_to_string(project.root().join("locales/fr.json")).unwrap();
+    assert_eq!(kept, text);
+}
