@@ -661,6 +661,18 @@ impl Resolver {
         own.turned_off_by(&real, Group::Python)
     }
 
+    pub(crate) fn external_left_out(&self, path: &Path) -> Option<String> {
+        let own = self.rasp_for(path).ok()??;
+        if let Some(reason) = own.turned_off_by(path, Group::External) {
+            return Some(reason);
+        }
+        let mut options = Options::default();
+        own.lay_over(&mut options, path, Group::External);
+        let limit = options.max_size?;
+        let is_over = std::fs::metadata(path).is_ok_and(|file| file.len() > limit);
+        is_over.then(|| crate::skipped::TOO_LARGE_FOR_FMT.to_owned())
+    }
+
     pub(crate) fn excluded(&self, path: &Path) -> bool {
         self.rasp_for(path)
             .is_ok_and(|own| own.is_some_and(|own| ignores(&own.excluded, path, false)))

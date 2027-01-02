@@ -201,6 +201,36 @@ fn a_file_left_out_by_a_table_is_named_with_the_table() {
             "is left out by `exclude` under [fmt] in rasp.toml",
         ),
         (
+            "[[fmt.overrides]]\nfiles = [\"old/**\"]\noptions = { enabled = false }\n",
+            "old/a.sh",
+            "if true; then\n      echo\nfi\n",
+            "is left out by `enabled = false` under [[fmt.overrides]] in rasp.toml",
+        ),
+        (
+            "[[fmt.overrides]]\nfiles = [\"old/**\"]\noptions = { enabled = false }\n",
+            "old/a.swift",
+            "let  a = 1\n",
+            "is left out by `enabled = false` under [[fmt.overrides]] in rasp.toml",
+        ),
+        (
+            "[[fmt.overrides]]\nfiles = [\"old/**\"]\noptions = { max_size = 5 }\n",
+            "old/a.swift",
+            "let  a = 1\n",
+            "is left out by `max_size` in rasp.toml",
+        ),
+        (
+            "[fmt]\nexclude = [\"old/\"]\n",
+            "old/hook",
+            "#!/bin/sh\nif true; then\n      echo\nfi\n",
+            "is left out by `exclude` under [fmt] in rasp.toml",
+        ),
+        (
+            "[fmt]\noff = [\"shfmt\"]\n",
+            "a.sh",
+            "echo   'a\0b'\n",
+            "is left out by `off` under [fmt] in rasp.toml",
+        ),
+        (
             "[fmt]\noff = [\"shfmt\"]\n",
             "a.sh",
             "if true; then\n      echo\nfi\n",
