@@ -5,14 +5,14 @@ use rustc_hash::FxHashMap;
 
 use super::file::{File, Location};
 use super::options::Severity;
-use super::written::Brace;
+use super::written::Head;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Layout {
     Always,
     Kept(Range<usize>),
-    KeptBrace(Brace),
-    Wrapped(Range<usize>),
+    KeptHead(Head),
+    Wrapped(Head),
 }
 
 pub type Accepted = FxHashMap<Location, Layout>;

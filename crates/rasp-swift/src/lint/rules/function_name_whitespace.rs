@@ -31,7 +31,7 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
             name.token_kind(),
             TokenKind::BinaryOperator | TokenKind::PrefixOperator | TokenKind::PostfixOperator
         );
-        check_keyword(function, is_operator, report);
+        check_keyword(file, function, is_operator, report);
         let reason = if is_operator && !has_comment(name) {
             OPERATOR_REASON
         } else if before_generics {
@@ -51,7 +51,12 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
     }
 }
 
-fn check_keyword(function: FunctionDeclSyntax<'_>, is_operator: bool, report: &mut Report<'_, '_>) {
+fn check_keyword(
+    file: &File<'_>,
+    function: FunctionDeclSyntax<'_>,
+    is_operator: bool,
+    report: &mut Report<'_, '_>,
+) {
     let keyword = function.func_keyword();
     let name = function.name();
     if matches!(keyword.trailing_trivia(), [TriviaPiece::Spaces(1)]) || has_comment(keyword) {
@@ -67,12 +72,11 @@ fn check_keyword(function: FunctionDeclSyntax<'_>, is_operator: bool, report: &m
     let gap = end..name.start_position();
     let has_comment = name.leading_trivia().iter().any(|piece| piece.is_comment());
     if has_newline(name.leading_trivia()) {
-        let layout = if has_comment {
-            Layout::Kept
-        } else {
-            Layout::Wrapped
-        };
-        report.accept_from_formatter(end, layout(gap.clone()));
+        let head = (!has_comment)
+            .then(|| file.written.head(*function, gap.clone()))
+            .flatten();
+        let layout = head.map_or_else(|| Layout::Kept(gap.clone()), Layout::Wrapped);
+        report.accept_from_formatter(end, layout);
     }
     if !has_comment {
         report.edit(end, gap, " ");

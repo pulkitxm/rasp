@@ -5,6 +5,7 @@ mod baseline;
 pub mod braces;
 mod branches;
 pub mod calls;
+mod certain;
 pub mod code_lines;
 pub mod commands;
 pub mod config;
@@ -242,10 +243,10 @@ fn is_written(file: &File<'_>, accepted: &Accepted, location: Location) -> bool 
         None => false,
         Some(Layout::Always) => true,
         Some(Layout::Kept(lines)) => file.written.keeps_lines(lines),
-        Some(Layout::KeptBrace(brace)) => file.written.keeps_brace(brace),
-        Some(Layout::Wrapped(gap)) => file.written.wraps(gap, || {
+        Some(Layout::KeptHead(head)) => file.written.keeps_head(head),
+        Some(Layout::Wrapped(head)) => file.written.wraps(head, || {
             let gaps = accepted.values().filter_map(|layout| match layout {
-                Layout::Wrapped(gap) => Some(gap.clone()),
+                Layout::Wrapped(head) => Some(head.gap.clone()),
                 _ => None,
             });
             gaps.collect()

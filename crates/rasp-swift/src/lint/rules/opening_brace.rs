@@ -1,10 +1,10 @@
 use super::Rule;
 use crate::characters::character_count;
+use crate::lint::certain::keeps_brace;
 use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::{Layout, Report};
-use crate::lint::trivia::{has_block_comment, has_comment, length_through};
-use crate::lint::written::Brace;
+use crate::lint::trivia::{ends_line, has_comment, length_through};
 use crate::syntax::{
     ActorDeclSyntax, ClassDeclSyntax, EnumDeclSyntax, ExtensionDeclSyntax, ForStmtSyntax,
     FunctionCallExprSyntax, FunctionDeclSyntax, IfExprSyntax, InitializerDeclSyntax, Keyword,
@@ -120,7 +120,11 @@ fn check_brace(
     if file.line_number(start) != file.line_number(position) {
         report.at(position, REASON);
         if has_no_room(file, previous, brace) {
-            report.accept_from_formatter(position, asked(previous, brace));
+            match keeps_brace(file, previous, brace) {
+                Some(true) => report.accept_from_formatter(position, Layout::Always),
+                Some(false) => {}
+                None => report.accept_from_formatter(position, asked(file, previous, brace)),
+            }
         }
         if let Some((end, replacement)) = joined(previous, brace) {
             report.edit(position, start..end, replacement);
@@ -136,37 +140,12 @@ fn check_brace(
     }
 }
 
-fn asked(previous: TokenSyntax<'_>, brace: TokenSyntax<'_>) -> Layout {
+fn asked(file: &File<'_>, previous: TokenSyntax<'_>, brace: TokenSyntax<'_>) -> Layout {
     let gap = previous.end_position_before_trailing_trivia()..brace.start_position();
-    let is_item = |node: &Syntax<'_>| {
-        matches!(
-            node.kind(),
-            SyntaxKind::CodeBlockItem | SyntaxKind::MemberBlockItem
-        )
-    };
-    let Some((block, item)) = brace
+    brace
         .parent()
-        .and_then(|block| Some((block, block.ancestors().find(is_item)?)))
-    else {
-        return Layout::Kept(gap);
-    };
-    let inside = brace.end_position_before_trailing_trivia();
-    let close = block
-        .last_token()
-        .filter(|close| close.token_kind() == TokenKind::RightBrace)
-        .filter(|_| {
-            matches!(
-                block.kind(),
-                SyntaxKind::CodeBlock | SyntaxKind::MemberBlock
-            ) && ends_line(brace)
-                && !has_comment(brace.trailing_trivia())
-        });
-    Layout::KeptBrace(Brace {
-        gap,
-        item: item.start_position()..item.end_position_before_trailing_trivia(),
-        body: close.map(|close| inside..close.start_position()),
-        is_member: item.kind() == SyntaxKind::MemberBlockItem,
-    })
+        .and_then(|block| file.written.head(block, gap.clone()))
+        .map_or(Layout::Kept(gap), Layout::KeptHead)
 }
 
 fn has_no_room(file: &File<'_>, previous: TokenSyntax<'_>, brace: TokenSyntax<'_>) -> bool {
@@ -219,15 +198,6 @@ fn joined(previous: TokenSyntax<'_>, brace: TokenSyntax<'_>) -> Option<(usize, S
         .filter(|close| close.position() == end && close.leading_trivia().is_empty())
         .filter(|close| close.trailing_trivia().is_empty() && ends_line(*close))?;
     Some((close.end_position(), format!(" {{}} {comment}")))
-}
-
-fn ends_line(brace: TokenSyntax<'_>) -> bool {
-    let is_last = brace.next_token().is_none_or(|next| {
-        next.leading_trivia()
-            .first()
-            .is_some_and(|piece| piece.is_newline())
-    });
-    is_last && !has_block_comment(brace.trailing_trivia())
 }
 
 fn comments_before(previous: TokenSyntax<'_>, brace: TokenSyntax<'_>) -> Option<usize> {

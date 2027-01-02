@@ -1,11 +1,17 @@
-use std::cell::{Cell, OnceCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::ops::Range;
+use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 
-use crate::format::config::Configuration;
-use crate::format::format;
+use super::trivia::{ends_line, has_comment, has_newline};
+use crate::format::config::{Configuration, Indent};
+use crate::format::mask::{FILE_DIRECTIVE, NODE_DIRECTIVE, directives_of};
+use crate::format::{format, layout};
+use crate::syntax::{
+    ClosureExprSyntax, FunctionDeclSyntax, Keyword, Syntax, SyntaxKind, TokenKind, TokenSyntax,
+};
 
 static DEFAULT: LazyLock<Arc<Configuration>> = LazyLock::new(Arc::default);
 
@@ -32,11 +38,120 @@ impl<'f> Formatter<'f> {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Brace {
+pub struct Head {
     pub gap: Range<usize>,
-    pub item: Range<usize>,
-    pub body: Option<Range<usize>>,
-    pub is_member: bool,
+    end: usize,
+    item: Rc<Item>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Item {
+    place: Range<usize>,
+    bodies: Vec<(Range<usize>, &'static str)>,
+    length: usize,
+    needs_type: bool,
+    directives: String,
+}
+
+impl Item {
+    fn of(node: Syntax<'_>, has_directive: bool) -> Self {
+        let mut directives = String::new();
+        if has_directive {
+            let items = node.ancestors_or_self().filter(is_item);
+            let first = items.filter_map(Syntax::first_token);
+            for directive in first.flat_map(directives_of) {
+                directives.push_str(directive);
+                directives.push('\n');
+            }
+        }
+        let bodies = bodies_of(node);
+        let place = node.start_position()..node.end_position_before_trailing_trivia();
+        let inside: usize = bodies.iter().map(|(body, _)| body.len()).sum();
+        Self {
+            length: place.len() - inside,
+            place,
+            bodies,
+            needs_type: node.kind() == SyntaxKind::MemberBlockItem && !is_plain_function(node),
+            directives,
+        }
+    }
+}
+
+pub fn is_item(node: &Syntax<'_>) -> bool {
+    matches!(
+        node.kind(),
+        SyntaxKind::CodeBlockItem | SyntaxKind::MemberBlockItem
+    )
+}
+
+fn is_plain_function(item: Syntax<'_>) -> bool {
+    let function = item
+        .children()
+        .find(|part| part.is::<FunctionDeclSyntax<'_>>());
+    function.is_some_and(|function| {
+        let is_private = |token: TokenSyntax<'_>| {
+            token.is_keyword(Keyword::Private) || token.is_keyword(Keyword::Fileprivate)
+        };
+        let mut before = function
+            .children()
+            .take_while(|part| part.kind() != SyntaxKind::Token);
+        !before.any(|part| part.tokens().any(is_private))
+    })
+}
+
+fn inside_of_a_closure(closure: Syntax<'_>) -> Option<Range<usize>> {
+    let closure = closure.as_::<ClosureExprSyntax<'_>>()?;
+    let statements = closure.statements();
+    let (first, close) = (statements.first_token()?, closure.right_brace());
+    let head = first.previous_token()?;
+    let is_apart = has_newline(first.leading_trivia())
+        && has_newline(close.leading_trivia())
+        && ends_line(head)
+        && !has_comment(head.trailing_trivia());
+    is_apart.then(|| head.end_position_before_trailing_trivia()..close.start_position())
+}
+
+fn ends_a_statement(block: Syntax<'_>) -> bool {
+    block.kind() == SyntaxKind::CodeBlock
+        && block
+            .ancestors()
+            .take_while(|node| !is_item(node))
+            .all(|node| matches!(node.kind(), SyntaxKind::IfExpr | SyntaxKind::ExpressionStmt))
+}
+
+fn bodies_of(node: Syntax<'_>) -> Vec<(Range<usize>, &'static str)> {
+    let mut found = Vec::new();
+    let mut open = vec![node];
+    while let Some(node) = open.pop() {
+        let body = match node.kind() {
+            SyntaxKind::Token => continue,
+            SyntaxKind::CodeBlock => "\na\n",
+            SyntaxKind::MemberBlock => "\nlet a = 1\n",
+            SyntaxKind::ClosureExpr => {
+                match inside_of_a_closure(node) {
+                    Some(inside) => found.push((inside, "\na\nb\n")),
+                    None => open.extend(node.children()),
+                }
+                continue;
+            }
+            _ => {
+                open.extend(node.children());
+                continue;
+            }
+        };
+        let (Some(brace), Some(close)) = (node.first_token(), node.last_token()) else {
+            continue;
+        };
+        if close.token_kind() == TokenKind::RightBrace
+            && ends_line(brace)
+            && !has_comment(brace.trailing_trivia())
+        {
+            let inside = brace.end_position_before_trailing_trivia()..close.start_position();
+            found.push((inside, body));
+        }
+    }
+    found.sort_unstable_by_key(|(body, _)| body.start);
+    found
 }
 
 pub struct Written<'w> {
@@ -45,18 +160,28 @@ pub struct Written<'w> {
     moved: OnceCell<Vec<usize>>,
     wrapped: OnceCell<FxHashSet<usize>>,
     level: OnceCell<Option<&'w str>>,
+    items: RefCell<FxHashMap<usize, Rc<Item>>>,
     asked: Cell<usize>,
+    can_be_cut: OnceCell<bool>,
+    is_plain: OnceCell<bool>,
+    has_directive: OnceCell<bool>,
+    narrow: OnceCell<RefCell<Configuration>>,
 }
 
 impl<'w> Written<'w> {
-    pub const fn new(source: &'w str, formatter: &'w Formatter<'w>) -> Self {
+    pub fn new(source: &'w str, formatter: &'w Formatter<'w>) -> Self {
         Self {
             source,
             formatter,
             moved: OnceCell::new(),
             wrapped: OnceCell::new(),
             level: OnceCell::new(),
+            items: RefCell::default(),
             asked: Cell::new(0),
+            can_be_cut: OnceCell::new(),
+            is_plain: OnceCell::new(),
+            has_directive: OnceCell::new(),
+            narrow: OnceCell::new(),
         }
     }
 
@@ -68,65 +193,140 @@ impl<'w> Written<'w> {
         self.formatter.settings()
     }
 
-    fn level(&self) -> Option<&'w str> {
-        *self.level.get_or_init(|| {
-            let source = self.source;
-            let lines = source.lines().filter(|line| !line.trim().is_empty());
-            let (line, next) = lines
-                .clone()
-                .zip(lines.skip(1))
-                .find(|(line, _)| line.ends_with('{'))?;
-            blanks(next).strip_prefix(blanks(line))
+    fn can_be_cut(&self) -> bool {
+        *self
+            .can_be_cut
+            .get_or_init(|| !self.source.contains('\r') && !self.has_file_directive())
+    }
+
+    pub fn is_plain(&self) -> bool {
+        *self.is_plain.get_or_init(|| {
+            let is_bare = |line: &str| line.trim_end().ends_with(NODE_DIRECTIVE);
+            self.can_be_cut() && !(self.has_directive() && self.source.lines().any(is_bare))
         })
     }
 
-    pub fn keeps_brace(&self, brace: &Brace) -> bool {
-        self.keeps_brace_alone(brace)
-            .unwrap_or_else(|| self.keeps_lines(&brace.gap))
+    fn has_directive(&self) -> bool {
+        *self
+            .has_directive
+            .get_or_init(|| self.source.contains(NODE_DIRECTIVE))
     }
 
-    fn keeps_brace_alone(&self, brace: &Brace) -> Option<bool> {
-        let Brace {
-            gap,
-            item,
-            body,
-            is_member,
-        } = brace;
-        let length = item.len() - body.as_ref().map_or(0, Range::len);
-        if self.asked.get() + length > self.source.len()
-            || self.source.contains("swift-format-ignore")
-        {
+    fn has_file_directive(&self) -> bool {
+        if !self.has_directive() {
+            return false;
+        }
+        let mut lines = self.source.lines().map(str::trim);
+        let first = lines.find(|line| {
+            let is_comment = line.starts_with("//") || line.starts_with("#!");
+            line.contains(FILE_DIRECTIVE) || !(line.is_empty() || is_comment)
+        });
+        first.is_some_and(|line| {
+            line.contains(FILE_DIRECTIVE)
+                || line.starts_with("/*") && self.source.contains(FILE_DIRECTIVE)
+        })
+    }
+
+    fn level(&self) -> Option<&'w str> {
+        *self.level.get_or_init(|| {
+            let source = self.source;
+            let lines = source.lines().filter(|line| {
+                let text = line.trim();
+                !text.is_empty() && !text.starts_with("//")
+            });
+            lines
+                .clone()
+                .zip(lines.skip(1))
+                .filter(|(line, _)| line.ends_with('{'))
+                .filter_map(|(line, next)| blanks(next).strip_prefix(blanks(line)))
+                .find(|level| !level.is_empty())
+        })
+    }
+
+    fn depth(&self, position: usize) -> Option<usize> {
+        let indentation = self.source.get(..position)?.rsplit('\n').next()?;
+        if indentation.is_empty() {
+            return Some(0);
+        }
+        let level = self.level()?;
+        let depth = indentation.len().checked_div(level.len())?;
+        (level.repeat(depth) == indentation).then_some(depth)
+    }
+
+    pub fn width_of_a_level(&self) -> usize {
+        match self.settings().indentation {
+            Indent::Spaces(count) => count,
+            Indent::Tabs(count) => count * self.settings().tab_width,
+        }
+    }
+
+    pub fn room_at(&self, position: usize) -> Option<usize> {
+        let indentation = self.depth(position)? * self.width_of_a_level();
+        self.settings().line_length.checked_sub(indentation)
+    }
+
+    pub fn head(&self, node: Syntax<'_>, gap: Range<usize>) -> Option<Head> {
+        let block = Some(node).filter(|node| ends_a_statement(*node));
+        let node = node.ancestors_or_self().find(is_item)?;
+        let start = node.start_position();
+        let mut items = self.items.try_borrow_mut().ok()?;
+        let item = items
+            .entry(start)
+            .or_insert_with(|| Rc::new(Item::of(node, self.has_directive())));
+        let item = Rc::clone(item);
+        let end = block.map_or(item.place.end, Syntax::end_position_before_trailing_trivia);
+        Some(Head { gap, end, item })
+    }
+
+    pub fn keeps_head(&self, head: &Head) -> bool {
+        self.layout_of(head, None)
+            .unwrap_or_else(|| self.keeps_lines(&head.gap))
+    }
+
+    fn layout_of(&self, head: &Head, joined: Option<&str>) -> Option<bool> {
+        let Head { gap, end, item } = head;
+        if self.asked.get() + item.length > self.source.len() || !self.can_be_cut() {
             return None;
         }
-        let above = self.source.get(..item.start)?;
-        let indentation = above.rsplit('\n').next()?;
-        let depth = if indentation.is_empty() {
-            0
-        } else {
-            let level = self.level().filter(|level| !level.is_empty())?;
-            let depth = indentation.len().checked_div(level.len())?;
-            (level.repeat(depth) == indentation).then_some(depth)?
-        };
-        let mut text = "do {\n".repeat(depth - usize::from(*is_member && depth > 0));
-        if *is_member && depth > 0 {
+        let depth = self.depth(item.place.start)?;
+        let has_type = item.needs_type && depth > 0;
+        let outside = (depth - usize::from(has_type)) * self.width_of_a_level();
+        let mut text = item.directives.clone();
+        if has_type {
             text.push_str("class A {\n");
         }
-        text.push_str(indentation);
+        let between = joined.or_else(|| self.source.get(gap.clone()))?;
+        let mut bodies = item.bodies.iter().peekable();
+        let mut add = |text: &mut String, from: usize, to: usize| {
+            let mut done = from;
+            while let Some((body, instead)) = bodies.next_if(|(body, _)| body.end <= to) {
+                text.push_str(self.source.get(done..body.start)?);
+                text.push_str(instead);
+                done = body.end;
+            }
+            text.push_str(self.source.get(done..to)?);
+            Some(())
+        };
+        add(&mut text, item.place.start, gap.start)?;
         let start = text.len();
-        if let Some(body) = body {
-            text.push_str(self.source.get(item.start..body.start)?);
-            text.push_str("\nlet a = 1\n");
-            text.push_str(self.source.get(body.end..item.end)?);
-        } else {
-            text.push_str(self.source.get(item.clone())?);
-        }
-        text.push('\n');
-        text.push_str(&"}\n".repeat(depth));
+        text.push_str(between);
+        let below = text.len();
+        add(&mut text, gap.end, *end)?;
+        text.push_str(if has_type { "\n}\n" } else { "\n" });
         self.asked.set(self.asked.get() + text.len());
-        let output = format(&text, self.settings()).ok()?;
-        let place = |position: usize| Some(position.checked_sub(item.start)? + start);
-        let gap = place(gap.start)?..place(gap.end)?;
-        Some(has_none(&moved(&text, &output), &gap))
+        let mut settings = self
+            .narrow
+            .get_or_init(|| RefCell::new(self.settings().clone()))
+            .try_borrow_mut()
+            .ok()?;
+        settings.line_length = self.settings().line_length.saturating_sub(outside);
+        let output = layout(&text, &settings).ok()?;
+        let moved = moved(&text, &output);
+        Some(if joined.is_some() {
+            moved.binary_search(&below).is_ok()
+        } else {
+            has_none(&moved, &(start..below))
+        })
     }
 
     pub fn keeps_lines(&self, range: &Range<usize>) -> bool {
@@ -139,10 +339,12 @@ impl<'w> Written<'w> {
         has_none(moved, range)
     }
 
-    pub fn wraps(&self, gap: &Range<usize>, gaps: impl FnOnce() -> Vec<Range<usize>>) -> bool {
-        self.wrapped
-            .get_or_init(|| self.wrapped_among(gaps()))
-            .contains(&gap.end)
+    pub fn wraps(&self, head: &Head, gaps: impl FnOnce() -> Vec<Range<usize>>) -> bool {
+        self.layout_of(head, Some(" ")).unwrap_or_else(|| {
+            self.wrapped
+                .get_or_init(|| self.wrapped_among(gaps()))
+                .contains(&head.gap.end)
+        })
     }
 
     fn wrapped_among(&self, mut gaps: Vec<Range<usize>>) -> FxHashSet<usize> {

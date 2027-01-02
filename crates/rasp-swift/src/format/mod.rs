@@ -11,7 +11,7 @@ mod indentation;
 pub mod json5;
 mod lengths;
 pub mod lint;
-mod mask;
+pub(crate) mod mask;
 mod printer;
 mod rules;
 mod safety;
@@ -146,6 +146,27 @@ fn written<'a>(
     config: &Configuration,
     repairs: &'static [Repair],
 ) -> Result<Option<(&'a str, SourceFileSyntax<'a>)>, FormatError> {
+    with_printed(arena, text, file, config, repairs, |transformed, output| {
+        if output == text {
+            return Ok(None);
+        }
+        let output = arena.str(&output);
+        let file = parse_source_file(arena, output, LanguageMode::Swift6).map_err(|error| {
+            FormatError::Unsafe(format!("the result has an error: {}", error.at(output)))
+        })?;
+        safety::check_same_code(transformed, file.syntax().raw()).map_err(FormatError::Unsafe)?;
+        Ok(Some((output, file)))
+    })
+}
+
+fn with_printed<T>(
+    arena: &Arena,
+    text: &str,
+    file: SourceFileSyntax<'_>,
+    config: &Configuration,
+    repairs: &'static [Repair],
+    finish: impl FnOnce(Raw<'_>, String) -> Result<T, FormatError>,
+) -> Result<T, FormatError> {
     let folded = fold_all(file.syntax());
     let context = Context::new(arena, config, text, folded, repairs);
     let transformed = rules::rewrite(&context, folded).raw();
@@ -157,15 +178,13 @@ fn written<'a>(
     if arena.has_broken_tree() {
         return Err(FormatError::Unsafe(INCOMPLETE_TREE.to_owned()));
     }
-    if output == text {
-        return Ok(None);
-    }
-    let output = arena.str(&output);
-    let file = parse_source_file(arena, output, LanguageMode::Swift6).map_err(|error| {
-        FormatError::Unsafe(format!("the result has an error: {}", error.at(output)))
-    })?;
-    safety::check_same_code(transformed, file.syntax().raw()).map_err(FormatError::Unsafe)?;
-    Ok(Some((output, file)))
+    finish(transformed, output)
+}
+
+pub(crate) fn layout(text: &str, config: &Configuration) -> Result<String, FormatError> {
+    let arena = Arena::new();
+    let file = parsed(&arena, text)?;
+    with_printed(&arena, text, file, config, &[], |_, output| Ok(output))
 }
 
 fn parsed<'a>(arena: &'a Arena, text: &'a str) -> Result<SourceFileSyntax<'a>, FormatError> {

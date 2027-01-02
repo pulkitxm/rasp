@@ -5,8 +5,8 @@ use crate::syntax::{
     TokenSyntax, Trivia, TriviaPiece, VisitorContinueKind, walk,
 };
 
-const NODE_DIRECTIVE: &str = "swift-format-ignore";
-const FILE_DIRECTIVE: &str = "swift-format-ignore-file";
+pub(crate) const NODE_DIRECTIVE: &str = "swift-format-ignore";
+pub(crate) const FILE_DIRECTIVE: &str = "swift-format-ignore-file";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct SourceRange {
@@ -116,6 +116,14 @@ impl RuleStatusCollectionVisitor {
         }
         VisitorContinueKind::VisitChildren
     }
+}
+
+pub(crate) fn directives_of(token: TokenSyntax<'_>) -> Vec<&str> {
+    let trivia = token.raw_token().leading;
+    lone_line_comments(trivia, || token.previous_token().is_none())
+        .into_iter()
+        .filter(|comment| rule_status_directive_match(comment, NODE_DIRECTIVE).is_some())
+        .collect()
 }
 
 fn rule_status_directive_match<'a>(

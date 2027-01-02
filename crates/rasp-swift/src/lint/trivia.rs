@@ -2,7 +2,7 @@ use std::ops::Range;
 
 use super::file::File;
 use super::report::Report;
-use crate::syntax::{Trivia, TriviaPiece};
+use crate::syntax::{TokenSyntax, Trivia, TriviaPiece};
 
 pub fn has_newline(trivia: Trivia<'_>) -> bool {
     trivia.iter().any(|piece| piece.is_newline())
@@ -39,4 +39,13 @@ pub fn edit_unless_commented(
     if file.comments_between(range.start, range.end).is_empty() {
         report.edit(violation, range, text);
     }
+}
+
+pub fn ends_line(brace: TokenSyntax<'_>) -> bool {
+    let is_last = brace.next_token().is_none_or(|next| {
+        next.leading_trivia()
+            .first()
+            .is_some_and(|piece| piece.is_newline())
+    });
+    is_last && !has_block_comment(brace.trailing_trivia())
 }
