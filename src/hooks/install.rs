@@ -139,7 +139,7 @@ pub(crate) fn shared_folder(top: &Path) -> Result<Option<Shared>> {
 }
 
 pub(crate) fn install(force: bool) -> Result<ExitCode> {
-    let top = git::toplevel(&std::env::current_dir()?)?;
+    let top = git::toplevel(&crate::canonical::current_folder()?)?;
     let hooks = load(&top)?;
     let dir = git::hooks_dir(&top)?;
     std::fs::create_dir_all(&dir).with_context(|| format!("cannot create {}", dir.display()))?;
@@ -227,7 +227,7 @@ fn remove_unconfigured(
 }
 
 pub(crate) fn prune() -> Result<ExitCode> {
-    let top = git::toplevel(&std::env::current_dir()?)?;
+    let top = git::toplevel(&crate::canonical::current_folder()?)?;
     let hooks = load(&top)?;
     let dir = git::hooks_dir(&top)?;
     let removed = remove_unconfigured(&top, &dir, &hooks, &mut std::io::stdout().lock())?;
@@ -246,7 +246,7 @@ fn restore_backup(path: &Path, out: &mut impl std::io::Write, top: &Path) -> Res
 }
 
 pub(crate) fn uninstall() -> Result<ExitCode> {
-    let top = git::toplevel(&std::env::current_dir()?)?;
+    let top = git::toplevel(&crate::canonical::current_folder()?)?;
     let dir = git::hooks_dir(&top)?;
     let mut out = std::io::stdout().lock();
     let mut removed = 0;
@@ -270,7 +270,7 @@ pub(crate) fn uninstall() -> Result<ExitCode> {
 }
 
 pub(crate) fn list(json_output: bool) -> Result<ExitCode> {
-    let top = git::toplevel(&std::env::current_dir()?)?;
+    let top = git::toplevel(&crate::canonical::current_folder()?)?;
     let hooks = load(&top)?;
     let dir = git::hooks_dir(&top)?;
     let mut out = std::io::stdout().lock();

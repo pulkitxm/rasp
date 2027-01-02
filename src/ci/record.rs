@@ -497,7 +497,7 @@ pub(super) fn send(args: &PostArgs) -> Result<ExitCode> {
     let repository = var("GITHUB_REPOSITORY").context("GITHUB_REPOSITORY is not set")?;
     let repo = Repo::of(&api, &token, &repository, &args.sha);
     let until = Instant::now() + Duration::from_secs(args.wait);
-    let root = std::env::current_dir()?;
+    let root = crate::canonical::current_folder()?;
     let mark = marks_of(&root, &args.tree, &args.context).join(&args.sha);
     let is_current = || std::fs::read_to_string(&mark).is_ok_and(|text| text == PASSED);
     loop {

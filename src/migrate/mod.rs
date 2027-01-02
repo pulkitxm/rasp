@@ -745,7 +745,7 @@ fn summary(sources: &[Source]) -> String {
 }
 
 fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
-    let top = crate::hooks::toplevel(&std::env::current_dir()?)?;
+    let top = crate::hooks::toplevel(&crate::canonical::current_folder()?)?;
     let _turn = turn::Turn::take(&top)?;
     let mut files = Files::new(&top);
     let mut sources = Vec::new();

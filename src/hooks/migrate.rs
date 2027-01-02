@@ -2088,7 +2088,7 @@ fn shown(top: &Path, path: &Path) -> String {
 }
 
 pub(crate) fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
-    let top = git::toplevel(&std::env::current_dir()?)?;
+    let top = git::toplevel(&crate::canonical::current_folder()?)?;
     let _turn = crate::migrate::turn::Turn::take(&top)?;
     let snapshot = Snapshot::of(&if remove_sources {
         collect(&top)?

@@ -627,7 +627,7 @@ pub(super) fn serve() -> Result<ExitCode> {
     close_inherited();
     _ = nix::unistd::setsid();
     let first: Option<Job> = serde_json::from_reader(std::io::stdin().lock()).ok();
-    let top = std::env::current_dir()?.canonicalize()?;
+    let top = crate::canonical::current_folder()?.canonicalize()?;
     let (Some(place), Some(identity)) = (Place::of(&top), world::identity(&top)) else {
         bail!("no private folder for the daemon socket");
     };

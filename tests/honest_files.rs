@@ -1141,3 +1141,36 @@ fn a_good_rasp_toml_with_a_dot_counts_beside_a_link_that_leads_nowhere() {
     let ran = project.rasp(&["lint"]);
     assert_eq!(ran.code, Some(0), "{}", ran.both());
 }
+
+#[cfg(unix)]
+#[test]
+fn a_current_folder_that_was_removed_is_named_as_the_reason() {
+    let project = Project::new(&[]);
+    for args in [
+        "check",
+        "config migrate",
+        "hooks install",
+        "hooks run pre-commit",
+        "watch",
+        "ci import",
+        "workspaces",
+    ] {
+        std::fs::create_dir_all(project.root().join("gone")).unwrap();
+        let script = format!(
+            "cd gone && rmdir ../gone && exec '{}' {args}",
+            env!("CARGO_BIN_EXE_rasp")
+        );
+        let mut command = Command::new("sh");
+        _ = command
+            .args(["-c", &script])
+            .current_dir(project.root())
+            .env("RASP_CACHE_DIR", project.cache.path());
+        let ran = ran(&command.output().unwrap());
+        assert_eq!(ran.code, Some(2), "{args}: {}", ran.both());
+        assert!(
+            ran.both().contains("cannot find the current folder"),
+            "{args}: {}",
+            ran.both()
+        );
+    }
+}

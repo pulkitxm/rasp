@@ -980,7 +980,7 @@ fn web(args: &WebArgs) -> Result<ExitCode> {
 }
 
 fn audited(args: &WebArgs, headers: Headers) -> Result<ExitCode> {
-    let cwd = std::env::current_dir()?;
+    let cwd = crate::canonical::current_folder()?;
     let loaded = crate::config::load(&cwd, args.output.config.as_deref())?;
     let root = loaded.root.canonicalize().unwrap_or(loaded.root);
     let web = configured(args, loaded.config.audit.web, &cwd);
@@ -1058,7 +1058,7 @@ fn audited(args: &WebArgs, headers: Headers) -> Result<ExitCode> {
 }
 
 fn merged(args: &MergeArgs) -> Result<ExitCode> {
-    let cwd = std::env::current_dir()?;
+    let cwd = crate::canonical::current_folder()?;
     let loaded = crate::config::load(&cwd, args.output.config.as_deref())?;
     let root = loaded.root.canonicalize().unwrap_or(loaded.root);
     let web = loaded.config.audit.web;

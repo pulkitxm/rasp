@@ -227,7 +227,7 @@ pub(crate) fn stop(root: &Path) -> Stopped {
 }
 
 pub(super) fn status(json: bool) -> Result<ExitCode> {
-    let root = std::env::current_dir()?.canonicalize()?;
+    let root = crate::canonical::current_folder()?.canonicalize()?;
     let status: Option<Status> = place::top(&root).and_then(Place::of).and_then(|place| {
         query(&place.socket, &Ask::Status, |reply| match reply {
             Reply::Status(status) => Some(status),
