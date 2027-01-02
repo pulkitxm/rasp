@@ -196,6 +196,7 @@ pub fn written_closing_end_len(t: &Tree<'_>, id: NodeId) -> usize {
     let span = t[id].span;
     let start = match t.kind(id) {
         NodeKind::ConditionalComment(comment) => comment.content.end,
+        NodeKind::ConditionalStart(comment) => comment.condition.end + 2,
         NodeKind::ConditionalEnd => span.start + 4,
         _ => return closing_end_marker(t, id).len(),
     };
