@@ -176,7 +176,12 @@ impl Files {
         let found = |path: &Path| self.found.borrow().get(path).cloned().flatten();
         for (path, text) in &self.changed {
             if let Some(text) = text {
-                crate::write::amend(path, found(path).as_deref(), text)
+                let before = found(path);
+                let ended = before
+                    .as_deref()
+                    .filter(|before| before.contains("\r\n"))
+                    .map(|before| crate::engine::like(before, text));
+                crate::write::amend(path, before.as_deref(), ended.as_deref().unwrap_or(text))
                     .with_context(|| format!("cannot write {}", self.shown(path)))?;
             }
         }

@@ -839,3 +839,24 @@ fn every_kind_of_config_below_the_top_folder_is_named() {
         assert!(out.contains(&format!("not read {path}: only")), "{out}");
     }
 }
+
+#[test]
+fn windows_line_ends_stay_in_the_files_that_are_changed() {
+    let repo = Repo::new(&[
+        (
+            "rasp.toml",
+            "# shop\r\npreset = \"strict\" # why\r\n\r\n[fmt]\r\nstrict = true\r\n",
+        ),
+        (".prettierrc", "{ \"singleQuote\": true }\n"),
+        (
+            "pyproject.toml",
+            "[project]\r\nname = \"shop\"\r\n\r\n[tool.black]\r\nline-length = 90\r\n",
+        ),
+    ]);
+    drop(repo.rasp(&["config", "migrate", "--remove-sources"]));
+    for name in ["rasp.toml", "pyproject.toml"] {
+        let text = repo.read(name);
+        assert!(!text.replace("\r\n", "").contains('\n'), "{name}: {text:?}");
+    }
+    assert!(repo.read("rasp.toml").contains("# why\r\n"));
+}

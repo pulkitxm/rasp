@@ -1126,7 +1126,11 @@ fn turn_off(config: &Path, rules: &BTreeSet<String>) -> Result<()> {
             }
         }
     }
-    crate::write::amend(config, Some(&text), &doc.to_string())?;
+    let mut after = doc.to_string();
+    if text.contains("\r\n") {
+        after = crate::engine::like(&text, &after);
+    }
+    crate::write::amend(config, Some(&text), &after)?;
     Ok(())
 }
 
