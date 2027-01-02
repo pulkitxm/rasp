@@ -226,6 +226,10 @@ const INCOMPLETE: &[(&str, &str)] = &[
         "class A { in constructor() {} }\n",
     ),
     (
+        "variance-constructor-with-a-comment.ts",
+        "class A { in /* a */ private // b\n constructor() {} }\n",
+    ),
+    (
         "modified-variance-constructor.ts",
         "class A { out private constructor() {} }\n",
     ),
@@ -236,6 +240,10 @@ const INCOMPLETE: &[(&str, &str)] = &[
     (
         "source-phase-with-names.ts",
         "import source from, { a } from 'b'\n",
+    ),
+    (
+        "source-phase-with-a-comment.ts",
+        "import source /* c */ from, { a } from 'b'\n",
     ),
     ("optional-accessor.ts", "class A { accessor a?: string }\n"),
     (
@@ -365,6 +373,32 @@ fn typescript_that_only_looks_like_it_misses_a_part_is_formatted() {
             String::from_utf8_lossy(&output.stderr)
         );
         assert_eq!(String::from_utf8_lossy(&output.stdout), *text, "{name}");
+    }
+}
+
+#[test]
+fn a_constructor_behind_a_member_without_a_semicolon_is_formatted() {
+    let rasp = PathBuf::from(env!("CARGO_BIN_EXE_rasp"));
+    for member in [
+        "static readonly ALL = [\"red\"] as const",
+        "a = b.in",
+        "a = b.out",
+        "a = <const>c.const",
+        "in",
+        "static out",
+    ] {
+        for modifiers in ["", "private ", "public /* in */ ", "// const\n  protected "] {
+            let text = format!("class A {{\n  {member}\n\n  {modifiers}constructor() {{}}\n}}\n");
+            let output = format_stdin(&rasp, &["fmt"], "a.ts", &text);
+            assert_eq!(
+                output.status.code(),
+                Some(0),
+                "rasp refused {text}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            let expected = text.replacen(member, &format!("{member};"), 1);
+            assert_eq!(String::from_utf8_lossy(&output.stdout), expected);
+        }
     }
 }
 

@@ -1,5 +1,5 @@
 use memchr::memmem;
-use oxc_ast::ast::{Comment, ImportDeclarationSpecifier, MethodDefinition, Program, Statement};
+use oxc_ast::ast::{ImportDeclarationSpecifier, MethodDefinition, Program, Statement};
 use oxc_ast_visit::{Visit, walk};
 use oxc_span::GetSpan;
 
@@ -13,12 +13,12 @@ pub fn lost_word(program: &Program<'_>) -> Option<&'static str> {
         );
     }
     let mut constructors = WrongConstructors {
-        keys: memmem::find_iter(program.source_text.as_bytes(), "constructor")
-            .filter(|&at| is_behind_wrong_word(program, at))
+        candidates: memmem::find_iter(program.source_text.as_bytes(), "constructor")
+            .filter_map(|key| Some((wrong_word_before(program, key)?, key)))
             .collect(),
         found: false,
     };
-    if !constructors.keys.is_empty() {
+    if !constructors.candidates.is_empty() {
         constructors.visit_program(program);
     }
     constructors.found.then_some("`const`, `in` and `out` cannot stand in front of a constructor")
@@ -33,39 +33,52 @@ fn has_from_behind_name(program: &Program<'_>) -> bool {
             return false;
         };
         name.local.name == "source"
-            && program.source_text[name.span.end as usize..].trim_start().starts_with("from")
+            && code_after(program, name.span.end as usize).starts_with("from")
     })
 }
 
-fn is_behind_wrong_word(program: &Program<'_>, at: usize) -> bool {
-    let mut rest = &program.source_text[..at];
+fn code_after<'a>(program: &Program<'a>, mut at: usize) -> &'a str {
     loop {
-        rest = rest.trim_end();
-        let end = |comment: &Comment| comment.span.end as usize;
-        if let Ok(last) = program.comments.binary_search_by_key(&rest.len(), end) {
-            rest = &rest[..program.comments[last].span.start as usize];
-            continue;
-        }
-        let head = rest.trim_end_matches(|c: char| c.is_ascii_alphabetic());
-        match &rest[head.len()..] {
-            "const" | "in" | "out" => return true,
-            word if MODIFIERS.contains(&word) => rest = head,
-            _ => return false,
+        let rest = program.source_text[at..].trim_start();
+        let start = program.source_text.len() - rest.len();
+        match program.comments.binary_search_by_key(&start, |comment| comment.span.start as usize) {
+            Ok(found) => at = program.comments[found].span.end as usize,
+            Err(_) => return rest,
         }
     }
 }
 
+fn wrong_word_before(program: &Program<'_>, key: usize) -> Option<usize> {
+    let mut rest = program.source_text[..key].trim_end();
+    loop {
+        let end = rest.len();
+        let next = program.comments.partition_point(|comment| (comment.span.start as usize) < end);
+        let start = match next.checked_sub(1).map(|last| program.comments[last].span) {
+            Some(comment) if comment.end as usize >= end => comment.start as usize,
+            _ => {
+                let start = rest.trim_end_matches(|c: char| c.is_ascii_alphabetic()).len();
+                match &rest[start..] {
+                    "const" | "in" | "out" => return Some(start),
+                    word if MODIFIERS.contains(&word) => start,
+                    _ => return None,
+                }
+            }
+        };
+        rest = rest[..start].trim_end();
+    }
+}
+
 struct WrongConstructors {
-    keys: Vec<usize>,
+    candidates: Vec<(usize, usize)>,
     found: bool,
 }
 
 impl<'a> Visit<'a> for WrongConstructors {
     fn visit_method_definition(&mut self, method: &MethodDefinition<'a>) {
-        let key = method.key.span().start;
+        let start = method.decorators.last().map_or(method.span.start, |last| last.span.end);
+        let key = method.key.span().start as usize;
         self.found |= method.kind.is_constructor()
-            && method.span.start < key
-            && self.keys.contains(&(key as usize));
+            && self.candidates.iter().any(|&(word, at)| at == key && word >= start as usize);
         walk::walk_method_definition(self, method);
     }
 }
