@@ -181,7 +181,7 @@ fn get_comment_context(source_text: &str, comment_span: Span) -> (&str, &str) {
     let line_end = source_text[end..].find('\n').map_or(source_text.len(), |i| end + i);
 
     // Get content before the comment on its starting line
-    let preamble = source_text[line_start..start].trim();
+    let preamble = source_text[line_start..start].trim_start_matches('\u{feff}').trim();
 
     // Get content after the comment on its ending line
     let postamble = source_text[end..line_end].trim();

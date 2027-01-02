@@ -844,3 +844,11 @@ fn a_line_that_a_fix_removes_leaves_no_empty_line_behind() {
         );
     }
 }
+
+#[test]
+fn a_byte_order_mark_is_no_code_beside_a_comment() {
+    let config =
+        r#"{ "categories": { "correctness": "off" }, "rules": { "no-inline-comments": "error" } }"#;
+    let source = "\u{feff}/* The shop */\nexport const a = 1;\n";
+    assert_eq!(fixed_file("a.js", config, source), source);
+}
