@@ -9,9 +9,6 @@ from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 
-import tree_sitter_language_pack
-import yaml
-
 HERE = Path(__file__).resolve().parent / "battle"
 WORKERS = os.cpu_count() or 4
 IN_NODE = {
@@ -70,6 +67,14 @@ IGNORED = {
     "terraform": {","},
     "graphql": {",", "|", "&"},
 }
+ONE_STATEMENT = {
+    "if_statement",
+    "else_clause",
+    "for_statement",
+    "for_range_loop",
+    "while_statement",
+    "do_statement",
+}
 INCLUDE = re.compile(
     r"^[ \t]*#[ \t]*(?:include|import)\b[^\n]*?(?=\s*(?://|/\*|$))",
     re.MULTILINE,
@@ -125,6 +130,15 @@ def python(text):
 
 
 def yaml_events(text):
+    import yaml
+
+    try:
+        return yaml_parts(yaml, text)
+    except yaml.YAMLError as error:
+        raise ValueError(str(error)) from error
+
+
+def yaml_parts(yaml, text):
     parts = []
     loader = getattr(yaml, "CParser", yaml.SafeLoader)
     for event in yaml.parse(text, Loader=loader):
@@ -208,11 +222,22 @@ def use_paths(text):
     return " ".join(sorted({re.sub(r"(?<=.)::self$", "", path) for path in paths}))
 
 
+def is_single_block(node):
+    inside = [child for child in node.named_children if "comment" not in child.type]
+    return (
+        node.type == "compound_statement"
+        and len(inside) == 1
+        and node.parent.type in ONE_STATEMENT
+    )
+
+
 def leaves(kind, text):
     source = text.encode()
     grammar = GRAMMARS.get(kind)
     if kind == "typescript":
         grammar = "tsx"
+    import tree_sitter_language_pack
+
     tree = tree_sitter_language_pack.get_parser(grammar).parse(source)
     ignored, sorted_kinds = IGNORED.get(kind, set()), SORTED.get(kind, set())
     words, moved, comments = [], [], []
@@ -224,7 +249,9 @@ def leaves(kind, text):
         if node.type in sorted_kinds:
             own = []
             for child in node.children:
-                visit(child, own)
+                part = []
+                visit(child, part)
+                own += ["\x01".join(part)] if node.type == "modifiers" else part
             if kind == "rust" and node.type == "use_declaration":
                 own = [use_paths(source[node.start_byte : node.end_byte].decode())]
             if node.type == "modifiers":
@@ -239,8 +266,10 @@ def leaves(kind, text):
             if word.strip() and word not in ignored:
                 into.append(word)
             return
+        is_block = kind in ("c", "cpp") and is_single_block(node)
         for child in node.children:
-            visit(child, into)
+            if not (is_block and child.type in ("{", "}")):
+                visit(child, into)
 
     visit(tree.root_node, words)
     return tree.root_node.has_error, words, moved, comments
@@ -249,21 +278,27 @@ def leaves(kind, text):
 def with_grammar(kind, text):
     includes = []
     if kind in ("c", "cpp"):
-        includes = sorted(set(INCLUDE.findall(text)))
+        includes = sorted({re.sub(r"\s", "", line) for line in INCLUDE.findall(text)})
         text = INCLUDE.sub("", text)
     has_error, words, moved, comments = leaves(kind, text)
     if kind == "java":
         used = set(words)
-        moved = [line for line in moved if line.split()[-1] in used | {"*"}]
+        package = re.search(r"^\s*package\s+([\w.]+)", text, re.MULTILINE)
+        known = ("java.lang", package[1] if package else "")
+        moved = {
+            line
+            for line in moved
+            if line.split()[-1] in used | {"*"}
+            and line.removeprefix("import ").replace(" ", "").rpartition(".")[0]
+            not in known
+        }
     joined = re.sub(r"\s+", "", "\x01".join(words))
     if kind in ("c", "cpp", "java"):
         joined = joined.replace("\x01", "").replace("\\", "")
         joined = re.sub(r'"@?"', "", joined)
     if kind == "shell":
         joined = re.sub(r"[\x01;`\\]|\$\(|\(|\)", "", joined)
-    moved = "\x01".join(
-        sorted([*moved, *(re.sub(r"\s", "", line) for line in includes)])
-    )
+    moved = "\x01".join(sorted([*moved, *includes]))
     is_unsure = has_error and kind not in ("c", "cpp")
     return joined + "\x02" + moved, comments, is_unsure
 
@@ -276,6 +311,18 @@ READERS = {
 }
 
 
+STYLE_TEXTS = r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|url\([^)\n]*\)|(/\*.*?\*/%s)'
+
+
+def comments_of(kind, text):
+    if kind in ("markdown", "mdx"):
+        return []
+    if kind not in ("css", "scss", "less"):
+        return leaves(kind, text)[3]
+    pattern = STYLE_TEXTS % ("" if kind == "css" else r"|//[^\n]*")
+    return [found for found in re.findall(pattern, text, re.DOTALL) if found]
+
+
 def fingerprint(kind, path):
     is_unsure = False
     try:
@@ -284,7 +331,7 @@ def fingerprint(kind, path):
             tree, comments = READERS[kind](text)
         elif kind in IN_NODE:
             tree = None
-            comments = [] if kind in ("markdown", "mdx") else leaves(kind, text)[3]
+            comments = comments_of(kind, text)
         else:
             tree, comments, is_unsure = with_grammar(kind, text)
     except (
@@ -293,7 +340,6 @@ def fingerprint(kind, path):
         RecursionError,
         MemoryError,
         tokenize.TokenError,
-        yaml.YAMLError,
     ) as error:
         return {"error": str(error).split("\n")[0][:200]}
     found = {"tree": tree, "comments": comments}
@@ -305,7 +351,12 @@ def comment_words(comments):
     return Counter(re.sub(r"[^\w]+", " ", text).split())
 
 
-def lost(before, after):
+def lost(kind, before, after):
+    if kind == "java":
+        before, after = (
+            [re.sub(r"</?(?:p|li)>", " ", text) for text in comments]
+            for comments in (before, after)
+        )
     missing = comment_words(before) - comment_words(after)
     return " ".join(sorted(missing))[:200]
 
@@ -342,7 +393,7 @@ def judged_here(job):
         same = first["tree"] == second["tree"]
         broken = "BROKEN " if "unsure" in second else ""
         results.append("" if same else broken + near(first["tree"], second["tree"]))
-        gone.append(lost(first["comments"], second["comments"]))
+        gone.append(lost(kind, first["comments"], second["comments"]))
     return {"error": None, "results": results, "lost": gone}
 
 
@@ -374,9 +425,11 @@ def judged_by_lexer(kind, jobs):
                 results.append(f"BROKEN {second['error']}")
                 gone.append("")
             else:
-                same = first["tree"] == second["tree"]
+                same = first["tree"] == second["tree"] or (
+                    first.get("compiled") and first["compiled"] == second["compiled"]
+                )
                 results.append("" if same else near(first["tree"], second["tree"]))
-                gone.append(lost(first["comments"], second["comments"]))
+                gone.append(lost(kind, first["comments"], second["comments"]))
         answers.append({"error": first.get("error"), "results": results, "lost": gone})
     return answers
 

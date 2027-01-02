@@ -12,8 +12,6 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-import yaml
-
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import battle_causes
 import battle_change
@@ -62,10 +60,15 @@ MAX_BYTES = 400_000
 UNREADABLE = "\ufffd".encode()
 LIMIT_S = 240
 FILE_LIMIT_S = 20
+LARGE_BYTES = 3_000_000
+LARGE_LIMIT_S = 120
+LARGE_PER_KIND = 24
+LARGE_PER_REPO = 3
 NOT_SOURCE = re.compile(
     r"(^|/)(vendor|third_party|node_modules|dist|build|deps|Pods)/|\.min\.|(^|/)(package-lock|composer)\.(json|lock)$|-lock\.",
     re.IGNORECASE,
 )
+TEST_DATA = re.compile(r"(^|/)(tests?|specs?|(__)?fixtures?(__)?)/")
 OTHER_CONFIG = re.compile(
     r"^(\.prettierrc.*|prettier\.config\..*|\.oxfmtrc.*|oxfmt\.config\..*|biome\.jsonc?)$"
 )
@@ -117,9 +120,10 @@ PRETTIER_OPTIONS = {
 
 
 def kind_of(path):
-    name = path.rpartition("/")[2].lower()
+    name = path.rpartition("/")[2]
     for kind, suffixes in SUFFIXES.items():
-        if name.endswith(suffixes):
+        is_web = battle_tools.OTHER[kind] == "prettier"
+        if (name.lower() if is_web else name).endswith(suffixes):
             return kind
     return None
 
@@ -159,18 +163,23 @@ def plain_prettier(options):
     return {**kept, "overrides": overrides} if overrides else kept
 
 
+def read_settings(text):
+    import yaml
+
+    try:
+        return yaml.safe_load(text.replace("\t", " "))
+    except yaml.YAMLError as error:
+        raise ValueError(str(error)) from error
+
+
 def copy_config(source, target):
     name = source.name
     if name in PRETTIER_CONFIGS:
         try:
             text = source.read_text()
             is_toml = name.endswith(".toml")
-            data = (
-                tomllib.loads(text)
-                if is_toml
-                else yaml.safe_load(text.replace("\t", " "))
-            )
-        except (OSError, ValueError, yaml.YAMLError):
+            data = tomllib.loads(text) if is_toml else read_settings(text)
+        except (OSError, ValueError):
             return
         if not isinstance(data, dict):
             return
@@ -185,13 +194,16 @@ def copy_config(source, target):
         text = json.dumps(data, indent=2, default=str)
     else:
         text = source.read_text(errors="replace")
+        if name in ("ruff.toml", ".ruff.toml"):
+            text = re.sub(r"(?m)^\s*required-version\s*=.*\n", "", text)
         if name == "pyproject.toml":
             try:
                 ruff = tomllib.loads(text).get("tool", {}).get("ruff", {})
             except tomllib.TOMLDecodeError:
                 return
-            if "required-version" in ruff or "extend" in ruff:
+            if "extend" in ruff:
                 return
+            text = re.sub(r"(?m)^\s*required-version\s*=.*\n", "", text)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(text)
 
@@ -203,14 +215,19 @@ def listed(root):
     return [path for path in sorted(out.split("\0")) if path and "\ufffd" not in path]
 
 
-def usable(path):
+def usable(path, least=0, most=MAX_BYTES):
     return (
         path.name not in PRETTIER_CONFIGS | COPIED_CONFIGS
         and not OTHER_CONFIG.match(path.name)
         and path.is_file()
         and not path.is_symlink()
-        and 0 < path.stat().st_size <= MAX_BYTES
+        and least < path.stat().st_size <= most
     )
+
+
+def with_comments(text):
+    bare = battle_judge.JSON_WORD.sub(battle_judge.keep_code, text)
+    return json.loads(re.sub(r",(\s*[}\]])", r"\1", bare))
 
 
 def prepare_biome():
@@ -221,15 +238,14 @@ def prepare_biome():
         root, slug = clone(repo), run.slug(repo["name"])
         for path in listed(root):
             folder, _, name = path.rpartition("/")
-            if not re.fullmatch(r"\.?biome\.jsonc?", name):
+            if TEST_DATA.search(path) or not re.fullmatch(r"\.?biome\.jsonc?", name):
                 continue
-            text = re.sub(
-                r"^\s*//.*$", "", (root / path).read_text(), flags=re.MULTILINE
-            )
+            try:
+                known = with_comments((root / path).read_text(errors="replace"))
+            except ValueError:
+                continue
             settings = {
-                key: value
-                for key, value in yaml.safe_load(text).items()
-                if key in BIOME_SETTINGS
+                key: value for key, value in known.items() if key in BIOME_SETTINGS
             }
             for kind in battle_tools.BIOME_KINDS:
                 files = [
@@ -274,6 +290,38 @@ def prepare(repo, kinds):
             target = base / path
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(root / path, target)
+
+
+def prepare_large():
+    base = WORK / "in" / "large"
+    if base.exists():
+        return
+    found = defaultdict(list)
+    for repo in battle_select.load():
+        root, grouped = clone(repo), defaultdict(list)
+        for path in listed(root):
+            kind = kind_of(path)
+            if (
+                kind
+                and not NOT_SOURCE.search(path)
+                and usable(root / path, MAX_BYTES, LARGE_BYTES)
+            ):
+                size = (root / path).stat().st_size
+                grouped[kind].append((-size, run.slug(repo["name"]), path, root))
+        for kind, files in grouped.items():
+            found[kind] += sorted(files)[:LARGE_PER_REPO]
+    for kind, files in found.items():
+        for _, slug, path, root in sorted(files)[:LARGE_PER_KIND]:
+            target = base / kind / slug / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(root / path, target)
+            for config in listed(root):
+                folder, _, name = config.rpartition("/")
+                if name in PRETTIER_CONFIGS | COPIED_CONFIGS and (
+                    not folder or path.startswith(f"{folder}/")
+                ):
+                    copy_config(root / config, base / kind / slug / config)
+        git_init(base / kind)
 
 
 def is_utf8(data):
@@ -325,10 +373,12 @@ def copied(source, target):
 
 
 class Runner:
-    def __init__(self, tool, source, home):
+    def __init__(self, tool, source, home, files):
         self.tool, self.source, self.home = tool, source, home
         self.cpu_s, self.memory, self.wall_s = 0.0, 0, 0.0
         self.crashes, self.hangs, self.said = {}, set(), []
+        is_large = any((source / path).stat().st_size > MAX_BYTES for path in files)
+        self.limit = LARGE_LIMIT_S if is_large else FILE_LIMIT_S
 
     def once(self, extra, files, limit):
         started = time.monotonic()
@@ -356,9 +406,7 @@ class Runner:
         if not files:
             return
         single = len(files) == 1
-        code, text, expired = self.once(
-            extra, files, FILE_LIMIT_S if single else LIMIT_S
-        )
+        code, text, expired = self.once(extra, files, self.limit if single else LIMIT_S)
         if self.tool.gave_up(text):
             raise SystemExit(f"{self.tool.name} did not start:\n{text[:2000]}")
         if not expired and not self.tool.crashed(code, text):
@@ -379,7 +427,7 @@ class Runner:
 
 def format_all(tool, source, home, files):
     copied(source, home)
-    runner = Runner(tool, source, home)
+    runner = Runner(tool, source, home, files)
     started = time.monotonic()
     groups = tool.groups(source, files)
     size = 1 if tool.name == "rasp" else os.cpu_count()
@@ -454,20 +502,40 @@ def found_for(path, ran, answer, texts, again):
     return found
 
 
-def name_the_dialect(command, entries, texts):
-    open_ones = {
+def without_a_cause(entries, texts):
+    return {
         entry["path"]: texts[entry["path"]][:2]
         for entry in entries
         if entry["differs"] and entry["cause"][1] == battle_causes.LAYOUT
     }
-    same = battle_tools.same_in_a_dialect(command, open_ones)
+
+
+def name_the_dialect(command, entries, texts):
+    same = battle_tools.same_in_a_dialect(command, without_a_cause(entries, texts))
     for entry in entries:
         if entry["path"] in same:
             entry["cause"] = battle_causes.DIALECT, battle_causes.PURPOSE
 
 
+def name_the_version(tool, source, entries, texts):
+    same = battle_tools.same_in_the_version_of_rasp(
+        tool, source, without_a_cause(entries, texts)
+    )
+    version = battle_tools.BUILT_IN[tool.name]
+    for entry in entries:
+        if entry["path"] in same:
+            entry["cause"] = (
+                f"{tool.name} {version}, which is part of rasp, prints the same",
+                battle_causes.LIMIT,
+            )
+
+
+def source_of(name, kind):
+    return WORK / "in" / ("plain" if name in battle_tools.PEERS else name) / kind
+
+
 def compare(name, kind, tools, only=None):
-    source = WORK / "in" / name / kind
+    source = source_of(name, kind)
     files = files_in(source, kind) if source.exists() else []
     if not files:
         return
@@ -519,11 +587,13 @@ def compare(name, kind, tools, only=None):
             if found:
                 entry[tool] = found
         entry["differs"] = after[0] != after[1]
-        if entry["differs"]:
+        if entry["differs"] and name not in battle_tools.PEERS:
             entry["cause"] = battle_causes.cause(kind, entry, names[1], texts[path])
         entries.append(entry)
     if kind == "sql":
         name_the_dialect(tools["sqruff"].command, entries, texts)
+    if names[1] in battle_tools.BUILT_IN:
+        name_the_version(tools[names[1]], source, entries, texts)
     about = ("version", "cpu_s", "wall_s", "memory_mb")
     result = {
         "set": name,
@@ -578,7 +648,9 @@ def main():
         "--kinds", nargs="*", default=list(SUFFIXES), choices=list(SUFFIXES)
     )
     parser.add_argument(
-        "--sets", nargs="*", default=["plain", "biome", *battle_change.SETS]
+        "--sets",
+        nargs="*",
+        default=["plain", "biome", "large", *battle_tools.PEERS, *battle_change.SETS],
     )
     parser.add_argument(
         "--others", action="store_true", help="Run only the other formatters"
@@ -596,8 +668,12 @@ def main():
         for name in args.sets:
             if name == "biome":
                 prepare_biome()
+            if name == "large":
+                prepare_large()
             for kind in args.kinds:
-                if name not in ("plain", "biome"):
+                if kind not in battle_tools.PEERS.get(name, (kind,)):
+                    continue
+                if name in battle_change.SETS:
                     prepare_change(name, kind)
                 only = battle_tools.other(name, kind) if args.others else None
                 compare(name, kind, tools, only)

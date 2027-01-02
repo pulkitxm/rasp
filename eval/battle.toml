@@ -1327,3 +1327,555 @@ language = "Objective-C++"
 stars = 2345
 url = "https://github.com/Tencent/OOMDetector"
 commit = "1ce956775fefbf940df0fea28e334e47b8eb53e7"
+
+[[repo]]
+name = "vim/vim"
+why = "old"
+url = "https://github.com/vim/vim"
+commit = "18a4c263e9607c331f6617046d6fbbed49901640"
+
+[[repo]]
+name = "emacs-mirror/emacs"
+why = "old"
+url = "https://github.com/emacs-mirror/emacs"
+commit = "051b11ea831519d94a68559f664222b2e5180ffa"
+
+[[repo]]
+name = "sqlite/sqlite"
+why = "old"
+url = "https://github.com/sqlite/sqlite"
+commit = "29779ffc2bc0d96f298a4f6b40618c46472c7898"
+
+[[repo]]
+name = "jquery/jquery-ui"
+why = "old"
+url = "https://github.com/jquery/jquery-ui"
+commit = "dcf10556bbcfdf3e10e3ea30966482e201191411"
+
+[[repo]]
+name = "prototypejs/prototype"
+why = "old"
+url = "https://github.com/prototypejs/prototype"
+commit = "dee2f7d8611248abce81287e1be4156011953c90"
+
+[[repo]]
+name = "mootools/mootools-core"
+why = "old"
+url = "https://github.com/mootools/mootools-core"
+commit = "187a16bae2d7144ea4b81aa5c0586498f0fe17c7"
+
+[[repo]]
+name = "dojo/dojo"
+why = "old"
+url = "https://github.com/dojo/dojo"
+commit = "ecccf0419a889cc9aba310e78cf34193ffce34d5"
+
+[[repo]]
+name = "madler/zlib"
+why = "old"
+url = "https://github.com/madler/zlib"
+commit = "3a4e51569cbdf19726935cd308e69d395d051935"
+
+[[repo]]
+name = "lua/lua"
+why = "old"
+url = "https://github.com/lua/lua"
+commit = "497ac3a1fabc2555467a9ff71d17c15e48942162"
+
+[[repo]]
+name = "apache/httpd"
+why = "old"
+url = "https://github.com/apache/httpd"
+commit = "003eac8a1147a3cfb149677ba9c4e46884bd350d"
+
+[[repo]]
+name = "tcltk/tcl"
+why = "old"
+url = "https://github.com/tcltk/tcl"
+commit = "baf6cc890a1f722168b262b17f293416402b1528"
+
+[[repo]]
+name = "junit-team/junit4"
+why = "old"
+url = "https://github.com/junit-team/junit4"
+commit = "890f3c972647de378f25e7271d8fbbd9d3456b79"
+
+[[repo]]
+name = "smarty-php/smarty"
+why = "old"
+url = "https://github.com/smarty-php/smarty"
+commit = "9ec3f10379582ca3623859c64f99ff978a49fa96"
+
+[[repo]]
+name = "phpmyadmin/phpmyadmin"
+why = "old"
+url = "https://github.com/phpmyadmin/phpmyadmin"
+commit = "45494552b2274cb8cb86785372cea3a77e963054"
+
+[[repo]]
+name = "django/django-localflavor"
+why = "old"
+url = "https://github.com/django/django-localflavor"
+commit = "013237331b13d6adf064f9708c9e6c9d5e5ca1a7"
+
+[[repo]]
+name = "Perl/perl5"
+why = "old"
+url = "https://github.com/Perl/perl5"
+commit = "0624507919e9665ed384e8166d06ec5d33827795"
+
+[[repo]]
+name = "ImageMagick/ImageMagick"
+why = "old"
+url = "https://github.com/ImageMagick/ImageMagick"
+commit = "05023c87d6cff4f83a87ca172664a251927cd664"
+
+[[repo]]
+name = "mantisbt/mantisbt"
+why = "old"
+url = "https://github.com/mantisbt/mantisbt"
+commit = "a2fa90fca65a41640bc1982209d9ff09ef57283a"
+
+[[repo]]
+name = "pnggroup/libpng"
+why = "old"
+url = "https://github.com/pnggroup/libpng"
+commit = "cd08bc1a156bbea2a981977936c7405d985a06f6"
+
+[[repo]]
+name = "rubygems/rubygems"
+why = "old"
+url = "https://github.com/rubygems/rubygems"
+commit = "f249a02d8780338d9ae4ccb28dd66b65392c6401"
+
+[[repo]]
+name = "twigphp/Twig"
+why = "old"
+url = "https://github.com/twigphp/Twig"
+commit = "2da4d7adba9e9586ff6cb529dbab0e406d4dea4b"
+
+[[repo]]
+name = "torvalds/linux"
+why = "huge"
+url = "https://github.com/torvalds/linux"
+commit = "4282ca8931bb8199f569bb2bb46752b22b6b31f4"
+
+[[repo]]
+name = "postgres/postgres"
+why = "huge"
+url = "https://github.com/postgres/postgres"
+commit = "8a892d6cbd1e84048456bc8f0f92b67de21dea7d"
+
+[[repo]]
+name = "python/cpython"
+why = "huge"
+url = "https://github.com/python/cpython"
+commit = "08b46cf9675c58f125f8347a25f0b4d441154705"
+
+[[repo]]
+name = "apache/hadoop"
+why = "huge"
+url = "https://github.com/apache/hadoop"
+commit = "21f8df53c23f556b66cda1cd020a41e026cc96ae"
+
+[[repo]]
+name = "wordpress/wordpress-develop"
+why = "huge"
+url = "https://github.com/wordpress/wordpress-develop"
+commit = "57fe79c2803badd1868e56985dd582f68c428cbe"
+
+[[repo]]
+name = "godotengine/godot"
+why = "huge"
+url = "https://github.com/godotengine/godot"
+commit = "b729a56c899680fdc5093270d727c5c8f31479a9"
+
+[[repo]]
+name = "home-assistant/core"
+why = "huge"
+url = "https://github.com/home-assistant/core"
+commit = "add4e194ddf14c587d5d5167bba16514f20e93c0"
+
+[[repo]]
+name = "nextcloud/server"
+why = "huge"
+url = "https://github.com/nextcloud/server"
+commit = "6292bf7f6a1919501903bd4b4e789f9129e5b831"
+
+[[repo]]
+name = "magento/magento2"
+why = "huge"
+url = "https://github.com/magento/magento2"
+commit = "8a698c4f04050078bc73ee03877dc550e8522191"
+
+[[repo]]
+name = "moodle/moodle"
+why = "huge"
+url = "https://github.com/moodle/moodle"
+commit = "a8cfae9d7aa3eab9c4771e5f667eef0f60c92b2c"
+
+[[repo]]
+name = "JetBrains/kotlin"
+why = "huge"
+url = "https://github.com/JetBrains/kotlin"
+commit = "c923a1cf14b0f1b3997a5b88ad282e00548a7b86"
+
+[[repo]]
+name = "ansible/ansible"
+why = "huge"
+url = "https://github.com/ansible/ansible"
+commit = "89219f0982e82dfcdc2b47c58cd5d3f49ac37c44"
+
+[[repo]]
+name = "tree-sitter/tree-sitter"
+why = "many languages"
+url = "https://github.com/tree-sitter/tree-sitter"
+commit = "7248d60c7850353842ac852abc884b1edd9761af"
+
+[[repo]]
+name = "apache/thrift"
+why = "many languages"
+url = "https://github.com/apache/thrift"
+commit = "effa551e30180807d602c8a1ed0c7edd1edaf91b"
+
+[[repo]]
+name = "apache/arrow"
+why = "many languages"
+url = "https://github.com/apache/arrow"
+commit = "4e00e0bd178e0a7b697fc7918c64db33e984eabc"
+
+[[repo]]
+name = "exercism/python"
+why = "many languages"
+url = "https://github.com/exercism/python"
+commit = "ea295cfeb028805aa49467586b357336fd07ba94"
+
+[[repo]]
+name = "rosetta-rs/argparse-rosetta-rs"
+why = "many languages"
+url = "https://github.com/rosetta-rs/argparse-rosetta-rs"
+commit = "afd306a93997b4b75439b11534da2b1a7d6a8b4b"
+
+[[repo]]
+name = "TodoBackend/todo-backend-site"
+why = "many languages"
+url = "https://github.com/TodoBackend/todo-backend-site"
+commit = "a65478ee236b5ce63b2f3dded32b0f0ecb87cc1b"
+
+[[repo]]
+name = "antlr/grammars-v4"
+why = "many languages"
+url = "https://github.com/antlr/grammars-v4"
+commit = "219113d75064602fdbc654f979f9d6b949aeab7c"
+
+[[repo]]
+name = "swagger-api/swagger-codegen"
+why = "many languages"
+url = "https://github.com/swagger-api/swagger-codegen"
+commit = "a6e24aa81fe00f2d1971ae1a931c4d6df514f8e0"
+
+[[repo]]
+name = "ant-design/ant-design-pro"
+why = "not English"
+url = "https://github.com/ant-design/ant-design-pro"
+commit = "2ebb93eee4d3a9d90d4a75c85a511050df93e7b7"
+
+[[repo]]
+name = "PaddlePaddle/PaddleOCR"
+why = "not English"
+url = "https://github.com/PaddlePaddle/PaddleOCR"
+commit = "5cf92330404ea5860077b488557bdce2268e980e"
+
+[[repo]]
+name = "hankcs/HanLP"
+why = "not English"
+url = "https://github.com/hankcs/HanLP"
+commit = "959a6966f6e7e26d2e89c4112ca9bafbe32eb743"
+
+[[repo]]
+name = "vuejs-translations/docs-zh-cn"
+why = "not English"
+url = "https://github.com/vuejs-translations/docs-zh-cn"
+commit = "8913dbccca4c5004f51d2f54c5e1c42e284b7cd9"
+
+[[repo]]
+name = "vuejs-translations/docs-ja"
+why = "not English"
+url = "https://github.com/vuejs-translations/docs-ja"
+commit = "da25a788b1b53dbefe0070dbe7b91bead123f38a"
+
+[[repo]]
+name = "javascript-tutorial/ru.javascript.info"
+why = "not English"
+url = "https://github.com/javascript-tutorial/ru.javascript.info"
+commit = "d9cd3d1327d27b6e3d174850be4e97114b355d1a"
+
+[[repo]]
+name = "javascript-tutorial/ko.javascript.info"
+why = "not English"
+url = "https://github.com/javascript-tutorial/ko.javascript.info"
+commit = "2489814d15d09791bf6edfe00774ce0171e3bd1e"
+
+[[repo]]
+name = "laravel-china/laravel-docs"
+why = "not English"
+url = "https://github.com/laravel-china/laravel-docs"
+commit = "2a2f96359461190c6a51c311ed8c918e10d0f4e5"
+
+[[repo]]
+name = "EC-CUBE/ec-cube"
+why = "not English"
+url = "https://github.com/EC-CUBE/ec-cube"
+commit = "4e32201fa8c762369d45a967f4c55f7f21c2f67a"
+
+[[repo]]
+name = "dianping/cat"
+why = "not English"
+url = "https://github.com/dianping/cat"
+commit = "e815e74d4c2dd74edac831241f1253fcc7d25381"
+
+[[repo]]
+name = "dcloudio/uni-app"
+why = "not English"
+url = "https://github.com/dcloudio/uni-app"
+commit = "eea848e2cab6a886aea8f614c7793b01904f9ff1"
+
+[[repo]]
+name = "kakao/actionbase"
+why = "not English"
+url = "https://github.com/kakao/actionbase"
+commit = "e0a0fb9c8f8c84f1d961da43f0726c0ceeb34ee0"
+
+[[repo]]
+name = "mdn/translated-content"
+why = "not English"
+url = "https://github.com/mdn/translated-content"
+commit = "2efd7bfa388d1e0c2ceaf7e44acd97cf957ff1d7"
+
+[[repo]]
+name = "ruanyf/es6tutorial"
+why = "not English"
+url = "https://github.com/ruanyf/es6tutorial"
+commit = "d27a751258f25cb4d27de70161d3bcd7fe19251e"
+
+[[repo]]
+name = "jaywcjlove/linux-command"
+why = "not English"
+url = "https://github.com/jaywcjlove/linux-command"
+commit = "c890872d3423c7b0cd9ef537ba6c22ca7e447200"
+
+[[repo]]
+name = "naver/egjs-flicking"
+why = "not English"
+url = "https://github.com/naver/egjs-flicking"
+commit = "357f14a5cd8270eaf58f4e785e53a4b77df3a984"
+
+[[repo]]
+name = "yasslab/railstutorial.jp"
+why = "not English"
+url = "https://github.com/yasslab/railstutorial.jp"
+commit = "0c390e34b1de14f4e6f3c13099301bc65e6d2ac0"
+
+[[repo]]
+name = "elunez/eladmin"
+why = "not English"
+url = "https://github.com/elunez/eladmin"
+commit = "61727252970ec18de32e42579abba85bc4db5eee"
+
+[[repo]]
+name = "googleapis/google-api-go-client"
+why = "generated"
+url = "https://github.com/googleapis/google-api-go-client"
+commit = "aac602764c280bd699f664e57ab0f8e1d8612351"
+
+[[repo]]
+name = "googleapis/google-api-python-client"
+why = "generated"
+url = "https://github.com/googleapis/google-api-python-client"
+commit = "e119682340948521b5ab61113279c93f254a990d"
+
+[[repo]]
+name = "aws/aws-sdk-go-v2"
+why = "generated"
+url = "https://github.com/aws/aws-sdk-go-v2"
+commit = "15d34f7775f994ff0e63e780bb0b45f3e94b8787"
+
+[[repo]]
+name = "stripe/stripe-node"
+why = "generated"
+url = "https://github.com/stripe/stripe-node"
+commit = "82fcffbb9d570af555a919c449a485c17cbbf265"
+
+[[repo]]
+name = "stripe/stripe-php"
+why = "generated"
+url = "https://github.com/stripe/stripe-php"
+commit = "ac9460759495e4530e4172b290060a5ecf41a498"
+
+[[repo]]
+name = "stripe/stripe-ruby"
+why = "generated"
+url = "https://github.com/stripe/stripe-ruby"
+commit = "8a94b432a24b4141faae219d65a5bc6ed8e960d7"
+
+[[repo]]
+name = "octokit/openapi"
+why = "generated"
+url = "https://github.com/octokit/openapi"
+commit = "f1e85dc40ee2926706f18267fe04cd66102ab178"
+
+[[repo]]
+name = "kubernetes-client/java"
+why = "generated"
+url = "https://github.com/kubernetes-client/java"
+commit = "767f6f70d0a549cdcf064ec88df12c4c5cf9897a"
+
+[[repo]]
+name = "DefinitelyTyped/DefinitelyTyped"
+why = "generated"
+url = "https://github.com/DefinitelyTyped/DefinitelyTyped"
+commit = "715e07956505b655424f7ba151703964d26df21b"
+
+[[repo]]
+name = "twilio/twilio-python"
+why = "generated"
+url = "https://github.com/twilio/twilio-python"
+commit = "24035f7acb834898438df54097f45da2d64dff42"
+
+[[repo]]
+name = "microsoftgraph/msgraph-sdk-go"
+why = "generated"
+url = "https://github.com/microsoftgraph/msgraph-sdk-go"
+commit = "4bd6e77f5ba83c5daab2be9f85e68871025d324f"
+
+[[repo]]
+name = "openai/openai-node"
+why = "generated"
+url = "https://github.com/openai/openai-node"
+commit = "22d1f53c8f6e208daeb8f173c1527ff17f744dd9"
+
+[[repo]]
+name = "cloudflare/cloudflare-typescript"
+why = "generated"
+url = "https://github.com/cloudflare/cloudflare-typescript"
+commit = "a676afa514671711518f0d45421f65f9091d26a2"
+
+[[repo]]
+name = "kubernetes-client/python"
+why = "generated"
+url = "https://github.com/kubernetes-client/python"
+commit = "8a07c37f33fa39d99efa298f871a6df458bb5abf"
+
+[[repo]]
+name = "googleapis/google-cloud-ruby"
+why = "generated"
+url = "https://github.com/googleapis/google-cloud-ruby"
+commit = "c872f0380fcabba94eb53d92f8bc1efb1b6d9c57"
+
+[[repo]]
+name = "googleapis/google-cloud-dart"
+why = "generated"
+url = "https://github.com/googleapis/google-cloud-dart"
+commit = "f9cdf5fcf86704db6d66d09d47b2dfd34f6596dc"
+
+[[repo]]
+name = "biomejs/biome"
+why = "one language in depth"
+url = "https://github.com/biomejs/biome"
+commit = "e2e4c2520f0921fb015bb5a38fbd474dab653ffb"
+
+[[repo]]
+name = "mvdan/sh"
+why = "one language in depth"
+url = "https://github.com/mvdan/sh"
+commit = "e172d5c96c2fbdab1fc83e53258519d2654df02f"
+
+[[repo]]
+name = "nicklockwood/SwiftFormat"
+why = "one language in depth"
+url = "https://github.com/nicklockwood/SwiftFormat"
+commit = "907437ed88aae927eb2c29b9aeeeb203b5ae40ef"
+
+[[repo]]
+name = "swiftlang/swift-format"
+why = "one language in depth"
+url = "https://github.com/swiftlang/swift-format"
+commit = "08bd080944e1f8170eb15b20ab26a2f35c4f9dbb"
+
+[[repo]]
+name = "pinterest/ktlint"
+why = "one language in depth"
+url = "https://github.com/pinterest/ktlint"
+commit = "dc2cdcb2ffb4c16f2e124e0c3c7cde3fa1a27664"
+
+[[repo]]
+name = "google/google-java-format"
+why = "one language in depth"
+url = "https://github.com/google/google-java-format"
+commit = "912057c35850bf75032c1ac347d62c99a4b82121"
+
+[[repo]]
+name = "rust-lang/rustfmt"
+why = "one language in depth"
+url = "https://github.com/rust-lang/rustfmt"
+commit = "7c6c326a5af5ace3da682797bd1b964c73cb1474"
+
+[[repo]]
+name = "dart-lang/dart_style"
+why = "one language in depth"
+url = "https://github.com/dart-lang/dart_style"
+commit = "f2acfab038b63d30ccf48c603d506811ee88e47e"
+
+[[repo]]
+name = "tryghost/ghost"
+why = "one language in depth"
+url = "https://github.com/tryghost/ghost"
+commit = "97de5d4c2ff5a0d3d849f39dc023d153007363c3"
+
+[[repo]]
+name = "less/less.js"
+why = "one language in depth"
+url = "https://github.com/less/less.js"
+commit = "d3718a57cc9697a6a4ae1e9a2251aa6958ed6441"
+
+[[repo]]
+name = "sass/sass-spec"
+why = "one language in depth"
+url = "https://github.com/sass/sass-spec"
+commit = "281a59e76822af1a79883e060eeebbe56d91afdb"
+
+[[repo]]
+name = "mdx-js/mdx"
+why = "one language in depth"
+url = "https://github.com/mdx-js/mdx"
+commit = "22bebc75f46b3176c124373c0b7ee21b2b709e09"
+
+[[repo]]
+name = "sveltejs/kit"
+why = "one language in depth"
+url = "https://github.com/sveltejs/kit"
+commit = "dd672cba7f8cba5b2ae944a06e827ec5ecc180e4"
+
+[[repo]]
+name = "apple/swift-nio"
+why = "one language in depth"
+url = "https://github.com/apple/swift-nio"
+commit = "f033a1d0689152221d207c59d6be15ba88f18d9d"
+
+[[repo]]
+name = "flutter/packages"
+why = "one language in depth"
+url = "https://github.com/flutter/packages"
+commit = "9d528f26c5ae70a4336b8589a53d2c18f939a786"
+
+[[repo]]
+name = "semantic-org/semantic-ui-less"
+why = "one language in depth"
+url = "https://github.com/semantic-org/semantic-ui-less"
+commit = "806bd67fcc445ce254a55a7dd153dae408f4485d"
+
+[[repo]]
+name = "nuxt/ui"
+why = "one language in depth"
+url = "https://github.com/nuxt/ui"
+commit = "73dc232faf40366eaf3aecca306d2022067aabc8"

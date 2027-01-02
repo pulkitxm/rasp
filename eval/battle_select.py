@@ -50,7 +50,7 @@ LANGUAGES = (
     "HCL",
     "Objective-C++",
 )
-FIELDS = ("name", "language", "stars", "url", "commit")
+FIELDS = ("name", "language", "stars", "why", "url", "commit")
 
 
 def known_repos():
@@ -130,20 +130,25 @@ def head(repo):
 def write(repos):
     blocks = [
         "[[repo]]\n"
-        + "".join(f"{field} = {json.dumps(repo[field])}\n" for field in FIELDS)
+        + "".join(
+            f"{field} = {json.dumps(repo[field])}\n"
+            for field in FIELDS
+            if field in repo
+        )
         for repo in repos
     ]
     MANIFEST.write_text("\n".join(blocks))
 
 
 def select():
-    taken, repos = known_repos(), []
+    kept = [repo for repo in load() if "why" in repo]
+    taken, repos = known_repos() | {repo["name"].lower() for repo in kept}, []
     for language in LANGUAGES:
         chosen = choose(language, taken)
         print(f"{language:14} {len(chosen)}", flush=True)
         repos += chosen
     with ThreadPoolExecutor(8) as pool:
-        write(list(pool.map(head, repos)))
+        write([*pool.map(head, repos), *kept])
 
 
 def load():

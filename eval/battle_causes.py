@@ -38,9 +38,31 @@ MACRO = (
     "C and C++: the text that a macro quotes stays as written",
     lambda text: re.sub(r"[{}\\]", "", squeezed(text)) if "#define" in text else text,
 )
+NO_BRACES = (
+    "no braces around the call of a macro",
+    PURPOSE,
+    "C and C++: the text that a macro quotes stays as written",
+    lambda text: re.sub(r"\s*\{$|^\s*\}\n", "", text, flags=re.MULTILINE),
+)
+IMPORTANT = (
+    "space between `!important` and the semicolon",
+    PURPOSE,
+    "CSS, SCSS and Less: no space between `!important` and the semicolon",
+    lambda text: re.sub(r"!important\s+;", "!important;", text),
+)
 REWRITES = {
-    "c": (MACRO,),
-    "cpp": (MACRO,),
+    "css": (IMPORTANT,),
+    "scss": (
+        IMPORTANT,
+        (
+            "list or sum in parentheses in a map",
+            PURPOSE,
+            "SCSS: a list in parentheses in a map gets no comma",
+            lambda text: re.sub(r",\)", ")", squeezed(text)),
+        ),
+    ),
+    "c": (MACRO, NO_BRACES),
+    "cpp": (MACRO, NO_BRACES),
     "php": (
         (
             "comma that the oldest PHP of the project does not know",
@@ -67,6 +89,7 @@ REWRITES = {
         ),
     ),
     "less": (
+        IMPORTANT,
         (
             "space inside a mixin lookup or a second semicolon",
             PURPOSE,
@@ -75,6 +98,12 @@ REWRITES = {
         ),
     ),
     "kotlin": (
+        (
+            "import next to a comment",
+            PURPOSE,
+            "Kotlin: an import stays below its comment",
+            lambda text: sorted(line for line in text.splitlines() if line.strip()),
+        ),
         (
             "semicolon in front of `private set`, which makes the file invalid",
             OTHER,
