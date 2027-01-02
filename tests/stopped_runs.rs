@@ -319,6 +319,25 @@ fn a_signal_to_the_whole_group_stops_every_task_and_lets_all_go_on() {
 }
 
 #[test]
+fn a_killed_rasp_leaves_no_task_that_stands_still() {
+    let project = beating();
+    let (mut terminal, hearts) = started(&project);
+    until("the tasks run for a while", || {
+        hearts.counts().iter().all(|count| *count > 15)
+    });
+    let rasp = getpgid(Some(Pid::from_raw(hearts.ids()[0]))).unwrap();
+    terminal.press(CTRL_Z);
+    hearts.stand_still("after Ctrl-Z");
+    kill(rasp, Signal::SIGKILL).unwrap();
+    until("no task stands still", || {
+        hearts.ids().iter().all(|id| !stands_still(*id))
+    });
+    for id in hearts.ids() {
+        _ = kill(Pid::from_raw(id), Signal::SIGKILL);
+    }
+}
+
+#[test]
 fn a_program_that_the_same_script_started_is_left_alone() {
     let project = beating();
     project.write(

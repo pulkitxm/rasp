@@ -149,6 +149,15 @@ fn halt_beyond_the_group(top: Pid, apart: Pid, halted: &mut Vec<Process>) {
     }
 }
 
+fn halted_beyond_the_group(top: Pid, apart: Pid) -> Vec<Process> {
+    let Ok(group) = getpgid(Some(top)) else {
+        return Vec::new();
+    };
+    let (mut ours, _) = started_by(top, apart);
+    ours.retain(|process| process.group != group && stands_still(process));
+    ours
+}
+
 fn is_left_alone() -> bool {
     let (_, all) = listed();
     let (group, Ok(session)) = (getpgrp(), getsid(None)) else {
@@ -277,17 +286,21 @@ pub(crate) fn look_after_tasks() -> Option<ExitCode> {
     let top = Pid::from_raw(top);
     _ = nix::unistd::setsid();
     let mut halted = Vec::new();
+    let mut halted_by_rasp = Vec::new();
     let mut was_halted = false;
     while getppid() == top {
         let now = is_halted(top);
         if now && !was_halted {
+            halted_by_rasp = halted_beyond_the_group(top, getpid());
             halt_beyond_the_group(top, getpid(), &mut halted);
         } else if was_halted && !now {
             send(&std::mem::take(&mut halted), Signal::SIGCONT);
+            halted_by_rasp.clear();
         }
         was_halted = now;
         thread::sleep(LOOK_EVERY);
     }
+    halted.extend(halted_by_rasp);
     send(&halted, Signal::SIGCONT);
     Some(ExitCode::SUCCESS)
 }
