@@ -1,6 +1,7 @@
 mod around;
 pub(crate) mod cache;
 pub(crate) mod config;
+mod elsewhere;
 pub(crate) mod exec;
 pub(crate) mod graph;
 pub(crate) mod init;
@@ -312,6 +313,7 @@ struct Hashed {
     inputs: Vec<String>,
     outputs: Vec<String>,
     takes_ignored: bool,
+    is_of_rasp: bool,
 }
 
 impl Hashed {
@@ -325,6 +327,7 @@ impl Hashed {
             inputs,
             outputs: node.spec.outputs.clone(),
             takes_ignored: false,
+            is_of_rasp: step_of(node).is_some(),
         })
     }
 
@@ -344,6 +347,7 @@ impl Hashed {
             inputs: inputs.iter().chain(&package.others).cloned().collect(),
             outputs: node.spec.outputs.clone(),
             takes_ignored: false,
+            is_of_rasp: step_of(node).is_some(),
         };
         node.upstream.iter().map(of).collect()
     }
@@ -358,6 +362,7 @@ impl Hashed {
             inputs: chosen.iter().chain(&place.others).cloned().collect(),
             outputs: node.spec.outputs.clone(),
             takes_ignored: !place.is_a_guess,
+            is_of_rasp: step_of(node).is_some(),
         }
     }
 
@@ -385,6 +390,7 @@ impl Hashed {
             inputs,
             outputs: node.spec.outputs.clone(),
             takes_ignored: false,
+            is_of_rasp: true,
         })
     }
 }
@@ -576,6 +582,7 @@ fn shared_by_packages(node: &Node, hashes: &mut Hashes) -> Result<Option<String>
         inputs: Vec::new(),
         outputs: Vec::new(),
         takes_ignored: false,
+        is_of_rasp: false,
     };
     if let Some(known) = hashes.fresh(&shared) {
         return Ok(Some(known.hash.clone()));

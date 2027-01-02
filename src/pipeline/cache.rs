@@ -264,8 +264,9 @@ fn is_plain(kind: std::fs::FileType) -> bool {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Wanted {
+pub(super) enum Wanted {
     Tracked,
+    OfRasp,
     Ignored,
     Outputs,
 }
@@ -286,12 +287,13 @@ fn name_below(path: &Path, dir: &Path) -> Option<String> {
 
 fn walk(dir: &Path, wanted: Wanted) -> Result<Walked> {
     let mut walked = Walked::default();
-    let honor_ignore = wanted == Wanted::Tracked;
+    let honor_ignore = matches!(wanted, Wanted::Tracked | Wanted::OfRasp);
     let mut every = rasp_grep::ignore::WalkBuilder::new(dir);
     _ = every
         .hidden(false)
         .standard_filters(honor_ignore)
         .ignore(false)
+        .git_global(wanted == Wanted::Tracked)
         .hidden(false)
         .filter_entry(|entry| {
             let name = entry.file_name();
@@ -447,7 +449,12 @@ pub(crate) fn why_never(task: &Task) -> Option<String> {
     })
 }
 
-fn named_inputs(dir: &Path, inputs: &[String], known: &[(String, PathBuf)]) -> Result<Found> {
+fn named_inputs(
+    dir: &Path,
+    inputs: &[String],
+    known: &[(String, PathBuf)],
+    walked: Wanted,
+) -> Result<Found> {
     let mut wanted = Found::default();
     for pattern in inputs.iter().filter(|input| !input.starts_with('!')) {
         let pattern = plain(pattern);
@@ -480,7 +487,7 @@ fn named_inputs(dir: &Path, inputs: &[String], known: &[(String, PathBuf)]) -> R
             continue;
         }
         let folder = dunce::canonicalize(&path).unwrap_or(path);
-        let mut found = all_inputs(&folder)?;
+        let mut found = all_inputs(&folder, walked)?;
         if found.files.is_empty() && is_whole {
             found = walk(&folder, Wanted::Ignored)?.into();
         }
@@ -514,7 +521,7 @@ fn linked(entries: &[Entry]) -> impl Iterator<Item = (String, PathBuf)> {
 
 const MOST_BEHIND_LINKS: usize = 200;
 
-fn below_links(dir: &Path, entries: &[Entry]) -> Result<Found> {
+fn below_links(dir: &Path, entries: &[Entry], wanted: Wanted) -> Result<Found> {
     let mut found = Found::default();
     let mut behind = 0;
     let mut left: VecDeque<(String, PathBuf, bool)> = linked(entries)
@@ -539,7 +546,7 @@ fn below_links(dir: &Path, entries: &[Entry]) -> Result<Found> {
             behind += 1;
             _ = seen.insert(target.clone());
         }
-        let walked = walk(&target, Wanted::Tracked)?;
+        let walked = walk(&target, wanted)?;
         left.extend(
             linked(&walked.entries)
                 .map(|(inner, target)| (format!("{name}/{inner}"), target, true)),
@@ -607,9 +614,9 @@ fn own_inputs(dir: &Path, walked: Walked, mut more: Found) -> Found {
     found
 }
 
-pub(super) fn all_inputs(dir: &Path) -> Result<Found> {
-    let walked = walk(dir, Wanted::Tracked)?;
-    let below = below_links(dir, &walked.entries)?;
+pub(super) fn all_inputs(dir: &Path, wanted: Wanted) -> Result<Found> {
+    let walked = walk(dir, wanted)?;
+    let below = below_links(dir, &walked.entries, wanted)?;
     Ok(own_inputs(dir, walked, below))
 }
 
@@ -776,6 +783,7 @@ pub(crate) fn hash_inputs(
         inputs: inputs.to_vec(),
         outputs: outputs.to_vec(),
         takes_ignored: false,
+        is_of_rasp: false,
     };
     hash_folder(&wanted, keeps)
 }
@@ -788,7 +796,12 @@ pub(super) fn hash_folder(wanted: &Hashed, keeps: bool) -> Result<Content> {
     let (dir, inputs, outputs) = (wanted.dir.as_path(), &wanted.inputs, &wanted.outputs);
     let include = Patterns::new(inputs)?;
     let produced = Patterns::new(outputs)?;
-    let mut found = all_inputs(dir)?;
+    let walked = if wanted.is_of_rasp {
+        Wanted::OfRasp
+    } else {
+        Wanted::Tracked
+    };
+    let mut found = all_inputs(dir, walked)?;
     if wanted.takes_ignored && found.files.is_empty() {
         found = walk(dir, Wanted::Ignored)?.into();
     }
@@ -798,7 +811,7 @@ pub(super) fn hash_folder(wanted: &Hashed, keeps: bool) -> Result<Content> {
         .filter(|(name, _)| far::is_manifest(name))
         .map(|(_, path)| path.clone())
         .collect();
-    let in_full = named_inputs(dir, inputs, &found.files)?;
+    let in_full = named_inputs(dir, inputs, &found.files, walked)?;
     if !in_full.files.is_empty() {
         found.files.extend(in_full.files);
         found.files.sort();

@@ -9,7 +9,7 @@ use sha2::{Digest as _, Sha256};
 use twox_hash::XxHash3_128;
 
 use super::Hashed;
-use super::cache::{Cache, Content, Found};
+use super::cache::{Cache, Content, Found, Wanted};
 use super::config::Step;
 use crate::cache::{FileState, ResultCache};
 use crate::output::hex;
@@ -111,6 +111,7 @@ struct Seen {
     files: Option<Arc<Found>>,
     together: HashMap<Vec<Kind>, String>,
     folders: HashMap<PathBuf, String>,
+    elsewhere: Option<Arc<[(String, PathBuf)]>>,
 }
 
 fn digest_in_pieces(path: &Path) -> std::io::Result<String> {
@@ -178,12 +179,21 @@ impl Around {
         self.seen(|seen| *seen = Seen::default());
     }
 
+    pub(super) fn elsewhere(&self) -> Arc<[(String, PathBuf)]> {
+        self.seen(|seen| {
+            let found = seen
+                .elsewhere
+                .get_or_insert_with(|| super::elsewhere::settings(&self.top).into());
+            Arc::clone(found)
+        })
+    }
+
     fn files(&self) -> Result<Arc<Found>> {
         self.seen(|seen| {
             if let Some(files) = &seen.files {
                 return Ok(Arc::clone(files));
             }
-            let files = Arc::new(super::cache::all_inputs(&self.top)?);
+            let files = Arc::new(super::cache::all_inputs(&self.top, Wanted::OfRasp)?);
             seen.files = Some(Arc::clone(&files));
             Ok(files)
         })
@@ -279,6 +289,7 @@ impl Around {
             inputs: ends.map(|end| format!("**/*{end}")).collect(),
             outputs: Vec::new(),
             takes_ignored: false,
+            is_of_rasp: true,
         }
     }
 

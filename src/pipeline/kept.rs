@@ -465,6 +465,7 @@ mod tests {
             inputs: inputs.iter().map(|input| (*input).to_owned()).collect(),
             outputs: Vec::new(),
             takes_ignored: false,
+            is_of_rasp: false,
         }
     }
 
