@@ -77,10 +77,12 @@ pub(crate) fn command(command: HooksCommand) -> Result<ExitCode> {
             force,
             local_ci: false,
         } => install::install(force),
-        HooksCommand::Install { force, .. } => install_local_ci(&std::env::current_dir()?, force),
+        HooksCommand::Install { force, .. } => {
+            install_local_ci(&crate::canonical::current_folder()?, force)
+        }
         HooksCommand::Uninstall { local_ci: false } => install::uninstall(),
         HooksCommand::Uninstall { .. } => {
-            let from = std::env::current_dir()?;
+            let from = crate::canonical::current_folder()?;
             if crate::ci::hooks::remove(&toplevel(&from)?, &from)? {
                 install::prune()
             } else {

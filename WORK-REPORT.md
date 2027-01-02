@@ -17,6 +17,7 @@ Each has its own commit, with a test that fails before it and passes with it.
 | After a SIGKILL of `rasp run`, as from an agent whose time is up, the command went on and a second run cached the mixed output | kill -9 in the middle of a task, then `rasp run` |
 | A `rasp.toml` that is a link to a missing file was passed over: "no problems", exit code 0 | `ln -s ../shared/rasp.toml rasp.toml` without the shared folder |
 | `rasp fmt`, `spell`, `doctor`, `config migrate` and `ci import` waited without end for a settings file that is a named pipe | `mkfifo .editorconfig`, `_typos.toml`, `pyproject.toml`, `.flake8`, `.github/workflows/ci.yml` |
+| `config migrate`, `hooks`, `watch` and `workspaces` said only "No such file or directory" in a folder that was removed | `mkdir x; cd x; rmdir ../x; rasp watch` |
 | `rasp lsp` waited without end, or ended without a word | `Content-Length: 2\n\n{}`, empty stdin |
 | One message ended the language server | `{"id":1,"method":5}` |
 | A second `rasp deploy` ran beside the command of one that was ended with SIGKILL | kill -9 in the middle of a deployment, then `rasp deploy` |
@@ -45,6 +46,9 @@ Each has its own commit, with a test that fails before it and passes with it.
 
 - ShellCheck itself needs exponentially more time for each nested `(` in a script of hundreds. rasp waits for it and
   says so after five minutes.
+- A settings file that is a link to `/dev/zero`, a file without an end, is read until the memory is used up.
+- git waits without end for a `.gitignore`, `.git/index` or `.git/info/exclude` that is a named pipe, and rasp with it.
+- `env_file` takes only plain files. A `.env` that a password manager serves as a named pipe is said to be missing.
 - SIGKILL during a hook leaves the unstaged edits in `.git/rasp-unstaged`, as documented.
 
 ## Open, for the owner to decide
