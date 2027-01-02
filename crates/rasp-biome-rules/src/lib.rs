@@ -75,6 +75,12 @@ pub struct Change {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NotParsed;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Wanted {
+    pub safe: bool,
+    pub suggested: bool,
+}
+
 struct NoSuppression;
 
 impl SuppressionAction for NoSuppression {
@@ -269,6 +275,7 @@ pub fn problems(
     path: &Utf8Path,
     rule: &str,
     options: &Value,
+    wanted: Wanted,
 ) -> Result<Vec<Problem>, NotParsed> {
     let (Some(rule), Ok(options)) = (rules::key(rule), rules::options(rule, options)) else {
         return Ok(Vec::new());
@@ -285,12 +292,17 @@ pub fn problems(
         if !is_of_rule {
             return;
         }
-        let fix = signal
-            .actions(ActionFilter::rule_fix())
-            .next()
+        let is_safe = KEEPS_BEHAVIOUR.contains(&rule.rule_name())
+            && !is_a_statement_of_its_own(&root, signal);
+        let is_wanted = if is_safe {
+            wanted.safe
+        } else {
+            wanted.suggested
+        };
+        let fix = is_wanted
+            .then(|| signal.actions(ActionFilter::rule_fix()).next())
+            .flatten()
             .and_then(|action| {
-                let is_safe = KEEPS_BEHAVIOUR.contains(&rule.rule_name())
-                    && !is_a_statement_of_its_own(&root, signal);
                 let after = action.mutation.commit();
                 changed(text, &after.to_string(), is_safe)
             });
