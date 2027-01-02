@@ -274,6 +274,68 @@ fn the_images_are_reported_after_they_ran() {
     assert!(steps[push..].iter().any(says));
 }
 
+const SECRETS: [&str; 9] = [
+    "TOKEN",
+    "OIDC_TOKEN",
+    "NODE_AUTH_TOKEN",
+    "GH_TOKEN",
+    "AUR_SSH_PRIVATE_KEY",
+    "SNAPCRAFT_STORE_CREDENTIALS",
+    "LAUNCHPAD_SIGNING_KEY",
+    "OVSX_PAT",
+    "TAGS",
+];
+
+#[test]
+fn a_channel_without_its_secret_fails_its_job() {
+    for (file, job, name) in [
+        ("release.yml", "crates", "Publish"),
+        ("release.yml", "npm", "Publish packages"),
+        (
+            "release.yml",
+            "image",
+            "Check that Docker Hub has the image",
+        ),
+        ("release.yml", "winget", "Open the WinGet pull request"),
+        ("release.yml", "aur", "Push rasp-bin"),
+        ("snap.yml", "snap", "Upload the snap"),
+        ("ppa.yml", "ppa", "Sign and upload to the PPA"),
+        (
+            "release-follow-up.yml",
+            "manifests",
+            "Say that the app cannot write",
+        ),
+        (
+            "release-follow-up.yml",
+            "pin",
+            "Say that the app cannot write",
+        ),
+        ("vscode-publish.yml", "publish", "Open VSX"),
+    ] {
+        let release = Release::new();
+        let output = release.run(&format!(
+            "export {}\n{}",
+            SECRETS.map(|name| format!("{name}=")).join(" "),
+            step(file, job, name)
+        ));
+        let said = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(output.status.code(), Some(1), "{file} {job}: {output:?}");
+        assert!(said.contains("::error::"), "{file} {job}: {output:?}");
+    }
+}
+
+#[test]
+fn an_image_on_docker_hub_passes_its_check() {
+    let release = Release::new();
+    let check = step(
+        "release.yml",
+        "image",
+        "Check that Docker Hub has the image",
+    );
+    let output = release.run(&format!("TAGS=ghcr.io/a:1,docker.io/a:1\n{check}"));
+    assert!(output.status.success(), "{output:?}");
+}
+
 #[test]
 fn the_repositories_of_the_site_are_never_skipped() {
     let workflow = workflow("published.yml");
