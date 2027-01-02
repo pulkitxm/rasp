@@ -552,15 +552,21 @@ fn a_busy_host_that_names_a_long_pause_is_left_alone() {
 #[test]
 fn a_host_that_was_left_alone_is_not_asked_again() {
     for _ in 0..20 {
-        let server = Server::with(|asked, _| {
+        let before = AtomicUsize::new(0);
+        let server = Server::with(move |asked, _| {
+            let before = before.fetch_add(1, Ordering::SeqCst);
             if asked.path == "/0" {
                 return page("429 Too Many Requests", "retry-after: 3600\r\n", "");
             }
-            std::thread::sleep(Duration::from_millis(3));
+            std::thread::sleep(Duration::from_millis(if before < 4 { 3 } else { 100 }));
             page("200 OK", "", "")
         });
-        let links: Vec<String> = (0..400).map(|n| server.at(&format!("/{n}"))).collect();
-        _ = outcomes("method = \"get\"\n", &links);
+        let links: Vec<String> = (0..3000).map(|n| server.at(&format!("/{n}"))).collect();
+        let found = outcomes("method = \"get\"\n", &links);
+        let unasked = "127.0.0.1 asks for fewer requests, so the link was not checked";
+        let is_known = |one: &String| one == "fine" || one == unasked;
+        let strange = found.iter().find(|one| !is_known(one));
+        assert_eq!(strange, None);
         assert!(server.asked().len() <= 8, "{}", server.asked().len());
     }
 }
