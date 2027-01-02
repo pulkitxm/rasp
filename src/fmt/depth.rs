@@ -31,7 +31,9 @@ pub(crate) enum Syntax {
 }
 
 pub(crate) fn is_too_deep(text: &str, syntax: Syntax, most: usize) -> bool {
-    text.len() > most && nesting(text, syntax) > most
+    let may_be =
+        || !matches!(syntax, Syntax::Script { .. }) || may_be_deeper_than(most, text.as_bytes());
+    text.len() > most && may_be() && nesting(text, syntax) > most
 }
 
 #[cfg(feature = "js")]
@@ -96,7 +98,6 @@ pub(crate) fn most_levels(bytes: &[u8]) -> usize {
     weigh((0, 0), bytes).0
 }
 
-#[cfg(feature = "js")]
 fn may_be_deeper_than(most: usize, bytes: &[u8]) -> bool {
     const PIECE: usize = 1024;
     let mut found = (0, 0);
@@ -273,13 +274,16 @@ fn skip_quoted(bytes: &[u8], start: usize) -> usize {
         return find(bytes, start + 3, &triple).map_or(bytes.len(), |at| at + 3);
     }
     let mut index = start + 1;
-    while let Some(&byte) = bytes.get(index) {
-        match byte {
-            b'\\' if bytes.get(index + 1..index + 3) == Some(b"\r\n") => index += 3,
-            b'\\' => index += 2,
-            b'\n' => return index,
-            _ if byte == quote => return index + 1,
-            _ => index += 1,
+    while let Some(rest) = bytes.get(index..) {
+        let Some(at) = memchr::memchr3(quote, b'\\', b'\n', rest) else {
+            return bytes.len();
+        };
+        index += at;
+        match rest.get(at) {
+            Some(b'\\') if rest.get(at + 1..at + 3) == Some(b"\r\n") => index += 3,
+            Some(b'\\') => index += 2,
+            Some(b'\n') => return index,
+            _ => return index + 1,
         }
     }
     index
