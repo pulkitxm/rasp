@@ -508,10 +508,15 @@ fn folder_of(path: &Path) -> PathBuf {
 
 impl Reader<'_> {
     fn look(&mut self, manifests: &[PathBuf]) {
+        let is_at_the_top = self.top.as_deref().is_none_or(|top| top == self.dir);
         for path in manifests {
-            if let Some((path, text)) =
-                real(path).and_then(|path| Some((path.clone(), read(&path)?)))
-            {
+            let Some(path) = real(path) else {
+                continue;
+            };
+            let Some(text) = read(&path) else {
+                continue;
+            };
+            if !is_at_the_top || !self.is_of_no_use(&path, &text) {
                 self.texts.push((path, text));
             }
         }
@@ -542,6 +547,17 @@ impl Reader<'_> {
             _ = self.found.files.insert(path.clone());
             self.manifest(&path, &text);
         }
+    }
+
+    fn is_of_no_use(&self, path: &Path, text: &str) -> bool {
+        let format = path.to_str().and_then(manifests::format_of);
+        format.is_some_and(|format| {
+            format.needs_a_sign()
+                && !matches!(format, Format::Dart | Format::Solution)
+                && path.starts_with(&self.dir)
+                && (!manifests::leads_out(text, 0)
+                    || !manifests::leads_out(text, self.depth_of(path)))
+        })
     }
 
     fn depth_of(&self, manifest: &Path) -> usize {
