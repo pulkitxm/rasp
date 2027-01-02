@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use super::budget::{Aggregate, Baseline, Finding, FindingKind, TargetResult};
 use super::config::{CATEGORIES, FormFactor, METRICS};
 use super::pages::{LeftOut, Shard};
-use super::problem::{Audits, Place, Source, unlinked};
+use super::problem::{Audits, Place, Problem, Source, unlinked};
 use crate::diagnostic::{Diagnostic, Severity};
 
 const MOST_CAUSES: usize = 50;
@@ -129,6 +129,8 @@ pub(crate) struct Report {
     pub(crate) medians: Vec<Aggregate>,
     #[serde(default)]
     pub(crate) problems: Vec<Shared>,
+    #[serde(default)]
+    pub(crate) minor: Vec<Shared>,
     pub(crate) findings: Vec<Finding>,
     #[serde(rename = "static")]
     pub(crate) static_findings: Vec<Diagnostic>,
@@ -170,7 +172,7 @@ impl Report {
             hide(&mut left.page);
             hide(&mut left.group);
         }
-        for shared in &mut self.problems {
+        for shared in self.problems.iter_mut().chain(&mut self.minor) {
             shared.pages.iter_mut().for_each(hide);
         }
         for finding in &mut self.findings {
@@ -221,7 +223,7 @@ impl Report {
             low_a.total_cmp(&low_b).then(sum_a.total_cmp(&sum_b))
         });
         for result in &mut self.results {
-            for problem in &mut result.problems {
+            for problem in result.problems.iter_mut().chain(&mut result.minor) {
                 problem.places.clear();
             }
         }
@@ -327,11 +329,15 @@ fn says_moved(warning: &str) -> bool {
     warning.contains("your test URL") && warning.contains("was redirected to")
 }
 
-pub(crate) fn shared(results: &[TargetResult], audits: &Audits) -> Vec<Shared> {
+pub(crate) fn shared(
+    results: &[TargetResult],
+    audits: &Audits,
+    problems: impl Fn(&TargetResult) -> &[Problem],
+) -> Vec<Shared> {
     type Affected<'a> = Vec<(&'a TargetResult, &'a [Place])>;
     let mut by_audit: BTreeMap<&str, (BTreeMap<String, f64>, Affected<'_>)> = BTreeMap::new();
     for result in results {
-        for problem in &result.problems {
+        for problem in problems(result) {
             let (points, affected) = by_audit.entry(&problem.audit).or_default();
             for (category, lost) in &problem.points {
                 *points.entry(category.clone()).or_default() += lost;
@@ -368,7 +374,11 @@ pub(crate) fn shared(results: &[TargetResult], audits: &Audits) -> Vec<Shared> {
 }
 
 fn heaviest_first(problems: &mut [Shared]) {
-    problems.sort_by(|a, b| b.weight().total_cmp(&a.weight()));
+    problems.sort_by(|a, b| {
+        b.weight()
+            .total_cmp(&a.weight())
+            .then_with(|| b.pages.len().cmp(&a.pages.len()))
+    });
 }
 
 fn join_points(one: &Shared, other: &Shared) -> BTreeMap<String, f64> {

@@ -50,7 +50,7 @@ use self::run::{Job, Settings, progress};
 use self::runtime::Runtime;
 use self::serve::StaticServer;
 use self::store::Store;
-use self::summary::{Failure, Report};
+use self::summary::{Failure, Report, Shared};
 use crate::diagnostic::Diagnostic;
 use crate::style::{Style, plural};
 
@@ -835,7 +835,8 @@ impl Pass<'_> {
     }
 
     fn explain(&self, report: &mut Report, found: &Found) {
-        report.problems = summary::shared(&report.results, &report.audits);
+        report.problems = summary::shared(&report.results, &report.audits, |r| &r.problems);
+        report.minor = summary::shared(&report.results, &report.audits, |r| &r.minor);
         let homes: BTreeMap<String, Home> = found
             .pages
             .iter()
@@ -850,7 +851,9 @@ impl Pass<'_> {
                 Some((page.label.clone(), home))
             })
             .collect();
-        locate::locate(&mut report.problems, &homes, self.root);
+        let problems = report.problems.iter_mut().chain(&mut report.minor);
+        let mut problems: Vec<&mut Shared> = problems.collect();
+        locate::locate(&mut problems, &homes, self.root);
     }
 
     fn judge(&self, report: &mut Report, found: &Found, baseline: Option<&Baseline>) -> Result<()> {

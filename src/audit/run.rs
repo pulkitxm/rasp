@@ -184,6 +184,7 @@ fn measure(
             moved,
             warnings,
             problems: typical.problems,
+            minor: typical.minor,
             unscored,
             hints: typical.hints,
             ..TargetResult::default()
