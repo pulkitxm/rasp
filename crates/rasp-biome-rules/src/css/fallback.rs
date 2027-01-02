@@ -5,7 +5,6 @@ use biome_rowan::{AstNode, Direction};
 
 use super::utils::vender_prefix;
 
-/// Keywords that came later than the property, so an older one is often written before them.
 const LATER_KEYWORDS: [&str; 31] = [
     "anywhere",
     "balance",
@@ -40,9 +39,6 @@ const LATER_KEYWORDS: [&str; 31] = [
     "zoom-out",
 ];
 
-/// Tells whether the first of two declarations of a property is there for browsers that cannot read
-/// the second one: the two values have another number of parts, or they use other units, functions
-/// or keywords of a browser.
 pub(crate) fn is_fallback(before: &CssDeclaration, after: &CssDeclaration) -> bool {
     parts(before) != parts(after) || signature(before) != signature(after)
 }
@@ -59,8 +55,6 @@ fn parts(declaration: &CssDeclaration) -> usize {
     value.map_or(0, |value| value.syntax().children().count())
 }
 
-/// Tells whether a value takes what the name of a Tailwind utility holds. Such a declaration is
-/// left out when it does not fit, so several of them can stand together.
 pub(crate) fn takes_utility_value(declaration: &CssDeclaration) -> bool {
     tokens(declaration).any(|token| matches!(token.text_trimmed(), "--value" | "--modifier"))
 }

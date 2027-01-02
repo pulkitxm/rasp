@@ -547,7 +547,6 @@ fn check_function(func: &CssFunction, options: &UseBaselineOptions) -> Option<Us
         return None;
     }
 
-    // `clip: rect(...)` is the function of CSS 2, the shape of the same name came later.
     if name.to_ascii_lowercase_cow() == "rect" && is_value_of_clip(func) {
         return None;
     }

@@ -92,7 +92,6 @@ fn static_unknown_at_rule_name(name: AnyCssUnknownAtRuleName) -> Option<(TextRan
     ))
 }
 
-/// At-rules of browsers, and of the Tailwind releases before the fourth.
 fn is_known(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     vendor_prefixed(&name)

@@ -118,8 +118,6 @@ impl Rule for NoUselessEscapeInString {
     }
 }
 
-/// Tells whether the escape at `index` changes the text, or the page around it: a space behind an
-/// escape with digits would end that escape, and `</style` would end the element.
 fn is_needed_escape(bytes: &[u8], index: usize) -> bool {
     let before = bytes.get(..index).unwrap_or_default();
     match bytes.get(index + 1) {

@@ -117,8 +117,6 @@ impl Rule for NoUnknownMediaFeatureName {
     }
 }
 
-/// The name that a media feature is about. A name from a custom property or a function cannot be
-/// judged.
 fn feature_name(feature: AnyCssQueryFeature) -> Option<CssSyntaxToken> {
     let name = match feature {
         AnyCssQueryFeature::CssQueryFeaturePlain(feature) => feature.name(),

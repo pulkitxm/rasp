@@ -180,8 +180,6 @@ const INTERNET_EXPLORER_FILTERS: [&str; 13] = [
     "xray",
 ];
 
-/// Tells whether a browser reads or has read the function at this place. A function in the
-/// condition of `@supports` asks for just that.
 fn is_known_to_a_browser(node: &CssFunction, name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     if vendor_prefixed(&name) || LATER_FUNCTIONS.contains(&name.as_str()) {

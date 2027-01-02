@@ -936,3 +936,30 @@ fn the_old_rect_of_clip_is_in_every_browser() {
         &[("a { clip-path: rect(0 0 0 0); }\n", "1:16")],
     );
 }
+
+#[test]
+fn css_that_a_browser_reads_is_checked() {
+    let id = "css-unknown-unit";
+    nothing_found(
+        id,
+        &[
+            "a { *zoom: 1; *display: inline }\n",
+            ":root { --wide: (max-width: 680px); --dot: .; --sum: var(--a) + var(--b); }\n",
+            "a { filter: chroma(color=red); behavior: expression((this.tea=\"1\")&&(2)); }\n",
+            "@import url(\"tea.css\")",
+            "<!--\na { top: 0; }\n-->\n",
+        ],
+    );
+    each_found(
+        id,
+        &[
+            ("a { *zoom: 1; width: 1pixels; }\n", "1:23"),
+            (
+                ":root { --wide: (tea: 1px\n); }\na { *width: 1pixels; }\n",
+                "3:14",
+            ),
+            ("a { color: $tea; }\n", "1:12"),
+            ("a { *:hover { top: 0; } *width 1px; }\n", "1:32"),
+        ],
+    );
+}

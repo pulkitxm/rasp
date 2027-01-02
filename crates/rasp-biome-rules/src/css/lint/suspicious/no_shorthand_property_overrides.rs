@@ -165,7 +165,6 @@ fn get_override_props(property: &str) -> Vec<&str> {
 /// The declarations seen so far in one declaration list.
 #[derive(Default)]
 struct PriorProperties {
-    /// The name of each property, and whether its declaration is important.
     props: Vec<(TokenText, bool)>,
     /// Indices into `props`, keyed by the vendor prefix and then by the lowercase property name
     /// without that prefix, so a shorthand looks up only the properties it overrides instead of

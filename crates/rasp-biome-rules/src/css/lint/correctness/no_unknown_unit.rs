@@ -169,8 +169,6 @@ impl Rule for NoUnknownUnit {
     }
 }
 
-/// Tells whether a unit ends with the `\9` or `\0` that only old releases of Internet Explorer
-/// read, as in `width: 20px\9`.
 fn is_hack_for_internet_explorer(unit: &str) -> bool {
     let Some((unit, end)) = unit.split_once('\\') else {
         return false;
