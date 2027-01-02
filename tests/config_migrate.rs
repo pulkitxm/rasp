@@ -552,7 +552,7 @@ fn an_array_that_ruff_already_has_keeps_its_comments_and_layout() {
         "    # made by protoc\n    \"proto\",\n",
         "    \"build\"",
         "# output",
-        "    \"generated\"",
+        "    \"*generated*\"",
     ] {
         assert!(written.contains(part), "{part} is missing:\n{written}");
     }
@@ -809,6 +809,14 @@ fn a_black_exclude_of_a_part_of_a_name_still_leaves_the_files_out() {
         ("gen_", "app/gen_shop/cart.py", "app/shop/cart.py"),
         (r"\.pyi$", "shop.pyi", "shop.py"),
         (r"/build/|_pb2\.py$", "app/shop_pb2.py", "app/shop.py"),
+        ("generated", "app/shop_generated.py", "app/shop.py"),
+        (
+            "/made/generated/",
+            "app/made/generated/a.py",
+            "app/made/a.py",
+        ),
+        ("pb2.py", "x_pb2.py", "x.py"),
+        ("data/cases", "tests/data/cases/a.py", "tests/data/a.py"),
     ] {
         for key in ["extend-exclude", "exclude"] {
             let config = format!("[tool.black]\n{key} = '{regex}'\n");
@@ -821,7 +829,7 @@ fn a_black_exclude_of_a_part_of_a_name_still_leaves_the_files_out() {
             assert_eq!(repo.read(other), "x = \"generated\"\n", "{regex}: {out}");
         }
     }
-    let config = "[tool.black]\nextend-exclude = '^/gen_'\n";
+    let config = "[tool.black]\nextend-exclude = 'gen_[0-9]'\n";
     let repo = Repo::new(&[("pyproject.toml", config)]);
     let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
     let kept = "kept [tool.black] in pyproject.toml: 1 setting not imported";
@@ -902,6 +910,25 @@ fn an_extended_glob_with_a_plain_twin_is_imported() {
 }
 
 #[test]
+fn the_comment_above_the_next_ini_section_stays() {
+    for file in ["setup.cfg", "tox.ini"] {
+        let repo = Repo::new(&[(
+            file,
+            "[metadata]\nname = shop\n\n[flake8]\nmax-line-length = 100\n\n# Ask Mia before a change.\n\n; And Tom.\n[options]\npackages = find:\n",
+        )]);
+        let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+        assert!(
+            out.contains(&format!("removed [flake8] from {file}")),
+            "{out}"
+        );
+        assert_eq!(
+            repo.read(file),
+            "[metadata]\nname = shop\n\n# Ask Mia before a change.\n\n; And Tom.\n[options]\npackages = find:\n"
+        );
+    }
+}
+
+#[test]
 fn an_eslintrc_stays_while_something_in_it_is_still_needed() {
     let plain = r#"{ "rules": { "no-var": "error" } }"#;
     let options = r#"{ "rules": { "no-console": ["error", { "allow": ["warn"] }] }, "overrides": [{ "files": "scripts/**", "rules": { "no-console": "warn" } }] }"#;
@@ -943,25 +970,6 @@ fn an_eslintrc_stays_while_something_in_it_is_still_needed() {
         assert!(out.contains(said), "{said}: {out}");
         let is_there = repo.root.join(".eslintrc.json").exists();
         assert_eq!(is_there, !said.starts_with("removed"), "{out}");
-    }
-}
-
-#[test]
-fn the_comment_above_the_next_ini_section_stays() {
-    for file in ["setup.cfg", "tox.ini"] {
-        let repo = Repo::new(&[(
-            file,
-            "[metadata]\nname = shop\n\n[flake8]\nmax-line-length = 100\n\n# Ask Mia before a change.\n\n; And Tom.\n[options]\npackages = find:\n",
-        )]);
-        let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
-        assert!(
-            out.contains(&format!("removed [flake8] from {file}")),
-            "{out}"
-        );
-        assert_eq!(
-            repo.read(file),
-            "[metadata]\nname = shop\n\n# Ask Mia before a change.\n\n; And Tom.\n[options]\npackages = find:\n"
-        );
     }
 }
 
@@ -1039,5 +1047,36 @@ fn a_config_of_isort_that_isort_never_read_is_named_and_kept() {
             "{config}"
         );
         assert!(!config.contains("force-single-line"), "{config}");
+    }
+}
+
+#[test]
+fn a_folder_that_black_leaves_out_at_the_top_stays_at_the_top() {
+    for (regex, out_of_it) in [
+        ("^/docs/", "docs/a.py"),
+        ("^/gen_", "gen_a/b.py"),
+        ("/build/|^/docs/", "docs/a.py"),
+        ("^/docs/|/build/", "docs/a.py"),
+        ("^/(docs|site)/", "site/a.py"),
+    ] {
+        let text = "import os\na = {  }\n";
+        let deeper = format!("src/{out_of_it}");
+        let config = format!("[tool.black]\nexclude = '{regex}'\n");
+        let repo = Repo::new(&[
+            ("pyproject.toml", &config),
+            (out_of_it, text),
+            (&deeper, text),
+        ]);
+        let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+        assert!(out.contains("removed [tool.black]"), "{out}");
+        let (_, found) = repo.rasp_with(&["lint"], None);
+        assert!(
+            !found.contains(&format!(" {out_of_it}")),
+            "{regex}: {found}"
+        );
+        assert!(found.contains(&deeper), "{regex}: {found}");
+        drop(repo.rasp(&["fmt"]));
+        assert_eq!(repo.read(out_of_it), text, "{out}");
+        assert_eq!(repo.read(&deeper), "import os\n\na = {}\n", "{out}");
     }
 }
