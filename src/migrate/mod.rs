@@ -351,6 +351,12 @@ fn remove_source(files: &mut Files, removal: &Removal) -> Result<Option<String>>
                 return Ok(None);
             };
             let rest = ini::without_section(&text, section);
+            if rest == text {
+                return Ok(Some(format!(
+                    "kept [{section}] in {}: rasp cannot tell where it ends",
+                    files.shown(path)
+                )));
+            }
             if ini::is_empty(&rest) {
                 files.remove(path.clone());
                 return Ok(Some(format!("removed {}", files.shown(path))));
