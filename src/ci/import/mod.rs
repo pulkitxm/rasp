@@ -738,6 +738,24 @@ fn leave_out_what_lacks_its_needs(found: &mut Found, own: &BTreeMap<String, Stri
     }
 }
 
+fn leave_out_what_swaps_versions(found: &mut Found) {
+    let in_the_pipeline = found.jobs.iter().filter(|job| job.outside.is_none());
+    if in_the_pipeline.count() < 2 {
+        return;
+    }
+    for job in found.jobs.iter_mut().filter(|job| job.outside.is_none()) {
+        let mut comes_later = !job.installs.is_empty();
+        let swapped = job.steps.iter().find_map(|step| {
+            let found = commands::swaps_versions(&step.run, comes_later);
+            comes_later = true;
+            found
+        });
+        job.outside = swapped.map(|name| {
+            format!("installs `{name}` over what the other jobs use in the same environment")
+        });
+    }
+}
+
 fn wait_past_what_is_left_out(found: &mut Found, own: &BTreeMap<String, String>) {
     let runs: BTreeSet<String> = found
         .jobs
@@ -789,6 +807,7 @@ fn note_missing_needs(found: &mut Found, own: &BTreeMap<String, String>) {
 fn assemble(root: &Root, found: &mut Found, target: &merge::Target) -> Imported {
     let own = keep_own(found, &target.own());
     folders::keep_builds_apart(found, root);
+    leave_out_what_swaps_versions(found);
     leave_out_what_lacks_its_needs(found, &own);
     wait_past_what_is_left_out(found, &own);
     keep_apart(found);

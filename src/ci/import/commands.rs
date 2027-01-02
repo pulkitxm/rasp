@@ -252,6 +252,32 @@ pub(super) fn only_works_out(script: &str) -> bool {
         && commands(script).iter().all(is_quiet)
 }
 
+pub(super) fn swaps_versions(script: &str, comes_later: bool) -> Option<String> {
+    let found = commands(script);
+    let is_work = |command: &&Command| {
+        let name = command.words.first().map_or("", |word| program(word));
+        !asks_version(command) && !REPORT.contains(&name)
+    };
+    let mut comes_later = comes_later;
+    for command in found.iter().filter(is_work) {
+        let words: Vec<&str> = command.words.iter().map(String::as_str).collect();
+        let given = match words.as_slice() {
+            ["pip" | "pip3", "install", given @ ..] | ["uv", "pip", "install", given @ ..] => given,
+            _ => &[],
+        };
+        let wanted: Vec<&&str> = given.iter().filter(|word| !word.starts_with('-')).collect();
+        let is_capped = |word: &&&str| word.contains('<') && !word.contains(['/', '@']);
+        if comes_later
+            && wanted.iter().all(is_capped)
+            && let Some(first) = wanted.first()
+        {
+            return Some((**first).to_owned());
+        }
+        comes_later = true;
+    }
+    None
+}
+
 fn files_of(command: &Command) -> usize {
     let words = command.words.iter().skip(1);
     words.filter(|word| !word.starts_with('-')).count()

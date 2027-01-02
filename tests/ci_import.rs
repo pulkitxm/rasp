@@ -4216,3 +4216,32 @@ fn a_script_that_makes_the_test_data_again_is_no_check() {
         "{config}\n{said}"
     );
 }
+
+#[test]
+fn a_job_that_installs_older_versions_does_not_spoil_the_others() {
+    let dir = project(".");
+    let root = dir.path();
+    let job = |name: &str, steps: &str| {
+        format!("  {name}:\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n{steps}")
+    };
+    let all = job("all", "          pip install -e .\n          pytest\n");
+    let early = job(
+        "early",
+        "          pip install \"setuptools<80\"\n          pip install -e .\n          pytest -x\n",
+    );
+    let old = job(
+        "old",
+        "          pip install -e .\n          python -m pip install \"shop<2\" \"tea<3\"\n          pytest\n",
+    );
+    write(root, CI, &format!("on: push\njobs:\n{all}{early}{old}"));
+    let said = ok(root, &["ci", "import"]);
+    let wanted = "old (not in the ci pipeline: installs `shop<2` over what the other jobs use in the same environment; run it with `rasp ci --job old`)";
+    assert!(said.contains(wanted), "{said}");
+    assert!(
+        read(root, "rasp.toml").contains("tasks = [\"all\", \"early\"]"),
+        "{said}"
+    );
+    write(root, CI, &format!("on: push\njobs:\n{old}"));
+    let said = ok(root, &["ci", "import"]);
+    assert!(!said.contains("not in the ci pipeline"), "{said}");
+}
