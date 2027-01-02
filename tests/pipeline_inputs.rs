@@ -1178,6 +1178,35 @@ fn a_task_runs_again_with_another_program_that_a_called_file_starts() {
 }
 
 #[test]
+#[cfg(unix)]
+fn a_pipe_that_a_command_names_is_not_read_before_the_task_starts() {
+    let dir = repo();
+    write(
+        dir.path(),
+        "rasp.toml",
+        "[tasks.unit]\nrun = \"echo tea > pipe & cat pipe; wait\"\ninputs = [\"rasp.toml\"]\n",
+    );
+    let made = Command::new("mkfifo").arg(dir.path().join("pipe")).status();
+    assert!(made.unwrap().success());
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["run", "unit"])
+        .current_dir(dir.path())
+        .env("RASP_NO_DAEMON", "1")
+        .env_remove("RASP_CACHE_DIR")
+        .spawn()
+        .unwrap();
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let mut status = child.try_wait().unwrap();
+    while status.is_none() && std::time::Instant::now() < end {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        status = child.try_wait().unwrap();
+    }
+    drop(child.kill());
+    drop(child.wait());
+    assert!(status.is_some_and(|status| status.success()), "{status:?}");
+}
+
+#[test]
 fn a_task_runs_again_with_another_program_behind_the_same_start_script() {
     let dir = with_an_input("film.mjs", WITH_THE_INSTALLED_CHROME);
     let home = tempfile::tempdir().unwrap();

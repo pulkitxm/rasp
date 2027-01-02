@@ -313,21 +313,21 @@ impl Called {
 
 #[cfg(test)]
 mod tests {
-    use super::{Asked, History, Names, script, started_by, words};
+    use super::{Asked, History, Names, started_by, words};
 
     #[test]
     #[cfg(unix)]
     fn a_word_that_is_no_plain_file_is_never_read() {
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(script("/dev/zero".as_ref()), None);
+        assert_eq!(super::script("/dev/zero".as_ref()), None);
         std::fs::write(dir.path().join("data.bin"), [0; 9]).unwrap();
         std::fs::write(dir.path().join("tea"), "#!/bin/sh\necho 1\n").unwrap();
         std::fs::write(dir.path().join("a.mk"), "a").unwrap();
-        assert_eq!(script(dir.path()), None);
-        assert_eq!(script(&dir.path().join("data.bin")), None);
-        let read = script(&dir.path().join("tea")).unwrap();
+        assert_eq!(super::script(dir.path()), None);
+        assert_eq!(super::script(&dir.path().join("data.bin")), None);
+        let read = super::script(&dir.path().join("tea")).unwrap();
         assert_eq!(read, b"#!/bin/sh\necho 1\n");
-        assert_eq!(script(&dir.path().join("a.mk")).unwrap(), b"a");
+        assert_eq!(super::script(&dir.path().join("a.mk")).unwrap(), b"a");
     }
 
     #[test]
