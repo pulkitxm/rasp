@@ -224,7 +224,8 @@ fn yarn_has_installed(lock: &str, state: &str) -> bool {
         let value = |key: &str| entry.lines().find_map(|line| line.trim().strip_prefix(key));
         if let Some(name) = value("resolution: ").map(unquoted) {
             _ = locked.insert(name.to_owned());
-            if value("conditions: ").is_none() {
+            let conditions = value("conditions: ").map(unquoted);
+            if conditions.and_then(system::meets) != Some(false) {
                 _ = needed.insert(name.to_owned());
             }
         }
