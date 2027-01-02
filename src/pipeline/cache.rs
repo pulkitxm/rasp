@@ -59,6 +59,11 @@ pub(crate) struct Record {
     pub(crate) folder: Option<String>,
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+struct SameAs {
+    same_as: String,
+}
+
 fn plain(pattern: &str) -> String {
     if cfg!(windows) {
         plain_with_slashes(&pattern.replace('\\', "/"), true)
@@ -937,7 +942,19 @@ impl Cache {
 
     pub(crate) fn load(&self, key: &str) -> Option<Record> {
         let text = crate::cache::read_shared(&self.record_path(key)).ok()?;
-        serde_json::from_str(&text).ok()
+        serde_json::from_str(&text).ok().or_else(|| {
+            let other: SameAs = serde_json::from_str(&text).ok()?;
+            let text = crate::cache::read_shared(&self.record_path(&other.same_as)).ok()?;
+            serde_json::from_str(&text).ok()
+        })
+    }
+
+    pub(super) fn point(&self, key: &str, same_as: &str) -> Result<()> {
+        let same_as = same_as.to_owned();
+        let text = serde_json::to_vec(&SameAs { same_as })?;
+        let dir = self.dir.join("runs");
+        crate::cache::write_shared(&dir, &self.record_path(key), &text)?;
+        Ok(())
     }
 
     pub(super) fn named(&self, hash: &str) -> Option<Named> {

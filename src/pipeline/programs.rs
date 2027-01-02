@@ -6,12 +6,13 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use rayon::prelude::*;
 
 use super::around::Around;
+use super::brought::{Brought, tool_before};
 use super::machine::{JAVA_HOME, set};
 use super::started::Started;
 use crate::browsers;
 
 pub(super) type Names = BTreeSet<String>;
-type Tools = BTreeMap<String, Arc<Tool>>;
+pub(super) type Tools = BTreeMap<String, Arc<Tool>>;
 
 const PROGRAMS: [&str; 67] = [
     "bun",
@@ -598,9 +599,10 @@ pub(super) const fn to_build_an_addon() -> [&'static str; 6] {
     ["c++", "cc", "g++", "make", "python", "python3"]
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct Tool {
-    pub(super) seen: Vec<u8>,
+    seen: Vec<u8>,
+    parts: BTreeSet<Vec<u8>>,
     starts: Names,
 }
 
@@ -633,10 +635,15 @@ fn with_known<T>(look: impl FnOnce(&mut Known) -> T) -> T {
     }))
 }
 
-pub(super) fn tools(around: &Around, mut next: Names) -> Tools {
+pub(super) fn tools(around: &Around, mut next: Names, brought: &[&Brought]) -> Option<Tools> {
     let mut all = Tools::new();
     while !next.is_empty() {
-        let found = look_up(around, &next);
+        let mut found = look_up(around, &next);
+        if !brought.is_empty() {
+            for (name, tool) in &mut found {
+                *tool = tool_before(brought, name, tool)?;
+            }
+        }
         next = found
             .values()
             .flat_map(|tool| &tool.starts)
@@ -646,7 +653,7 @@ pub(super) fn tools(around: &Around, mut next: Names) -> Tools {
         all.extend(found);
     }
     around.keep_tools();
-    all
+    Some(all)
 }
 
 fn look_up(around: &Around, names: &Names) -> Tools {
@@ -724,18 +731,30 @@ pub(super) fn add_length(seen: &mut Vec<u8>, path: &Path) {
 }
 
 impl Tool {
+    pub(super) fn add_to(&self, all: &mut Vec<u8>) {
+        for part in &self.parts {
+            all.extend(part);
+        }
+        all.extend(&self.seen);
+    }
+
+    pub(super) fn grew_into(&self, now: &Self) -> bool {
+        let is_the_same = self.seen == now.seen;
+        (is_the_same || self.seen.is_empty())
+            && self.parts.is_subset(&now.parts)
+            && !(is_the_same && self.parts.len() == now.parts.len())
+    }
+
     fn browsers(around: &Around, folders: &[PathBuf]) -> Self {
         let named = browsers::names().flat_map(|name| on_path(folders, name));
         let mut tool = Self::default();
-        let mut seen = BTreeSet::new();
         for path in named.chain(browsers::places()) {
             let mut started = Started::default();
             started.add(around, &path);
-            _ = seen.insert(started.seen);
+            _ = tool.parts.insert(started.seen);
             tool.starts.extend(started.starts);
         }
         _ = tool.starts.remove(BROWSERS);
-        tool.seen = seen.into_iter().flatten().collect();
         tool
     }
 
@@ -746,10 +765,9 @@ impl Tool {
         let paths = on_path(folders, name);
         let path = paths.first();
         let mut tool = Self::default();
-        for package in packages(name, path.map(PathBuf::as_path)) {
-            tool.seen.extend(package.as_bytes());
-            tool.seen.push(0);
-        }
+        let packages = packages(name, path.map(PathBuf::as_path)).into_iter();
+        let parts = packages.map(|package| format!("{package}\0").into_bytes());
+        tool.parts.extend(parts);
         let Some(path) = path else {
             return tool;
         };
