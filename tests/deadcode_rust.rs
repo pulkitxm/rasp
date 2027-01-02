@@ -287,3 +287,34 @@ fn modules_that_a_macro_names_outside_of_the_package_use_dependencies() {
     ]);
     assert_eq!(names(dir.path()), ["unused"]);
 }
+
+#[test]
+fn members_of_a_pattern_with_several_stars_are_looked_at() {
+    let member = manifest("unused = \"1\"\n");
+    let (one, two) = ("crates/g/one/Cargo.toml", "crates/g/two/Cargo.toml");
+    for (pattern, wanted) in [
+        ("crates/*/*", vec![one, two]),
+        ("./crates/*/*/", vec![one, two]),
+        ("crates/**", vec![one, two]),
+        ("**/one", vec![one]),
+        ("crates/?/t*", vec![two]),
+        ("crates/g/[a-o]ne", vec![one]),
+        ("*/g/two", vec![two]),
+    ] {
+        let root = format!("[workspace]\nmembers = [{pattern:?}]\nexclude = [\"crates/h\"]\n");
+        let dir = project(&[
+            ("Cargo.toml", &root),
+            ("crates/README.md", ""),
+            (one, &member),
+            ("crates/g/one/src/lib.rs", "pub fn a() {}\n"),
+            (two, &member),
+            ("crates/g/two/src/lib.rs", "pub fn a() {}\n"),
+            ("crates/h/one/Cargo.toml", &member),
+            ("crates/h/one/src/lib.rs", "pub fn a() {}\n"),
+            ("crates/g/target/one/Cargo.toml", &member),
+            ("crates/g/target/one/src/lib.rs", "pub fn a() {}\n"),
+        ]);
+        let found = findings(dir.path()).into_iter().map(|found| found.0);
+        assert_eq!(found.collect::<Vec<String>>(), wanted, "{pattern}");
+    }
+}

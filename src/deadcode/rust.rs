@@ -127,6 +127,50 @@ fn excluded(root: &Path, doc: &toml::Table) -> Vec<PathBuf> {
     names.map(|name| root.join(name)).collect()
 }
 
+fn folders_in(folder: &Path, follows_links: bool) -> Vec<PathBuf> {
+    let found = rasp_write::own_folder(folder);
+    let mut folders: Vec<PathBuf> = found
+        .iter()
+        .filter(|entry| {
+            let is_folder = entry.file_type().is_ok_and(|kind| kind.is_dir());
+            is_folder || follows_links && entry.path().is_dir()
+        })
+        .map(std::fs::DirEntry::path)
+        .filter(|path| !path.ends_with("target") && !path.ends_with(".git"))
+        .collect();
+    folders.sort();
+    folders
+}
+
+fn folders_of(root: &Path, pattern: &str) -> Vec<PathBuf> {
+    let parts = pattern.split('/');
+    let parts = parts.filter(|part| !matches!(*part, "" | "."));
+    let mut folders = vec![root.to_path_buf()];
+    for part in parts {
+        if part == "**" {
+            let mut found = Vec::new();
+            while let Some(folder) = folders.pop() {
+                folders.extend(folders_in(&folder, false));
+                found.push(folder);
+            }
+            folders = found;
+        } else if part.contains(['*', '?', '[']) {
+            let Some(names) = super::glob::compile(part) else {
+                return Vec::new();
+            };
+            let inside = folders.iter().flat_map(|folder| folders_in(folder, true));
+            let is_named = |folder: &PathBuf| {
+                let name = folder.file_name().unwrap_or_default();
+                names.is_match(&name.to_string_lossy())
+            };
+            folders = inside.filter(is_named).collect();
+        } else {
+            folders = folders.iter().map(|folder| folder.join(part)).collect();
+        }
+    }
+    folders
+}
+
 fn members(root: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let manifest = root.join("Cargo.toml");
@@ -148,27 +192,8 @@ fn members(root: &Path) -> Vec<PathBuf> {
         .flatten()
         .filter_map(toml::Value::as_str)
     {
-        if pattern.contains('*') {
-            let regex = super::glob::compile(pattern);
-            let base = root.join(super::glob::base_dir(pattern));
-            let read = rasp_write::own_folder(&base);
-            let mut dirs: Vec<PathBuf> = read.iter().map(std::fs::DirEntry::path).collect();
-            dirs.sort();
-            for dir in dirs {
-                let rel = dir
-                    .strip_prefix(root)
-                    .unwrap_or(&dir)
-                    .to_string_lossy()
-                    .replace('\\', "/");
-                if regex.as_ref().is_some_and(|r| r.is_match(&rel))
-                    && rasp_write::is_there(&dir.join("Cargo.toml"))
-                {
-                    out.push(dir);
-                }
-            }
-        } else if rasp_write::is_there(&root.join(pattern).join("Cargo.toml")) {
-            out.push(root.join(pattern));
-        }
+        let folders = folders_of(root, pattern).into_iter();
+        out.extend(folders.filter(|folder| rasp_write::is_there(&folder.join("Cargo.toml"))));
     }
     out.retain(|m| !excluded.iter().any(|e| m.starts_with(e)));
     out.sort();
