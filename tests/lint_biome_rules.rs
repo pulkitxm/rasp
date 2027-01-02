@@ -494,16 +494,13 @@ fn process_is_imported_once_and_only_where_it_is_there() {
 }
 
 #[test]
-fn a_typescript_file_gets_a_default_import_only_in_a_package_of_modules() {
+fn a_typescript_file_gets_a_default_import_of_node_only_where_it_has_one() {
     let text = "export const words = process.argv;\n";
     stays_as_it_is("noProcessGlobal", "a.ts", &[text]);
-    let repo = Repo::new("noProcessGlobal", "");
-    repo.write("package.json", "{ \"type\": \"module\" }\n");
-    repo.write("a.ts", text);
-    drop(repo.lint(&["--fix", "--fix-suggestions"]));
+    let fs = "import fs from \"node:fs\";\n";
     assert_eq!(
-        repo.read("a.ts"),
-        format!("import process from \"node:process\";\n{text}")
+        fixed("noProcessGlobal", "a.ts", &format!("{fs}{text}")),
+        format!("{fs}import process from \"node:process\";\n{text}")
     );
 }
 
