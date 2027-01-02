@@ -9,6 +9,7 @@ use twox_hash::XxHash3_128;
 
 use super::Loaded;
 use super::cache::{Cache, Content, Kept, Reads};
+use super::called;
 use super::graph::Node;
 use super::programs::{self, Names};
 use super::started::Started;
@@ -496,9 +497,18 @@ pub(super) fn fingerprint(
     node: &Node,
     read: &[(&Path, &Content)],
 ) -> String {
+    let called = read
+        .first()
+        .map_or_default(|(_, content)| called::of(node, &loaded.root, content));
+    let of_called = called.iter().map(|called| {
+        let mut named = Named::default();
+        named.add(&called.name, &called.text);
+        Arc::new(named)
+    });
     let named: Vec<Arc<Named>> = read
         .iter()
         .map(|(dir, content)| known_names(cache, dir, content))
+        .chain(of_called)
         .filter(|named| !named.is_empty())
         .collect();
     let mut programs = programs_of(node, &named);
@@ -509,6 +519,9 @@ pub(super) fn fingerprint(
     }
     let mut all = Vec::new();
     add_variables(&mut all, node, &named, &tools);
+    for called in &called {
+        called.add_to(&mut all);
+    }
     for tool in tools.values() {
         all.extend(&tool.seen);
     }

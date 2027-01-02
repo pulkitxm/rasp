@@ -693,6 +693,7 @@ fn digest_keeping(path: &Path, keeps: bool) -> std::io::Result<(String, Option<K
 pub(crate) struct Content {
     pub(super) hash: String,
     pub(super) files: Vec<String>,
+    pub(super) beside: Vec<String>,
     pub(super) looks: Vec<Look>,
     pub(super) folders: Vec<(String, Mark)>,
     pub(super) choosers: Vec<(PathBuf, Look)>,
@@ -759,6 +760,8 @@ pub(crate) fn hash_inputs(
         files.sort();
         files.dedup();
     }
+    let beside = others.iter().map(|(relative, _)| relative.clone());
+    let beside = beside.collect();
     let choosers = others
         .into_iter()
         .filter(|(_, path)| crate::tools::may_choose_sql_dialect(path))
@@ -781,6 +784,7 @@ pub(crate) fn hash_inputs(
     Ok(Content {
         hash,
         files: files.into_iter().map(|(relative, _)| relative).collect(),
+        beside,
         looks,
         folders: found.folders,
         choosers,
