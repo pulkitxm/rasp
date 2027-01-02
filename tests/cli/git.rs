@@ -850,3 +850,26 @@ fn schema_validate_follows_no_staged_link() {
     let run = repo.rasp(&["schema", "validate", "--staged"]).exits(1);
     assert!(run.stdout.contains("target.json"), "{run}");
 }
+
+#[test]
+fn a_staged_file_with_another_text_on_disk_is_not_reported_as_clean() {
+    let repo = Sandbox::repo(&[("rasp.toml", RULES), ("same.js", "export {};\n")]);
+    repo.write("till.js", "debugger;\n");
+    repo.write("same.js", "export const tea = 1;\n");
+    repo.git(&["add", "-A"]);
+    repo.write("till.js", "export {};\n");
+    let on_disk = std::fs::read(repo.path("till.js")).unwrap();
+    for command in ["check", "lint", "spell"] {
+        let said = "cannot check till.js: its text on disk is not the staged one";
+        drop(repo.rasp(&[command, "--staged"]).exits(2).err(said));
+        drop(repo.rasp(&[command, "--staged", "same.js"]).exits(0));
+        drop(repo.rasp(&[command]).exits(0));
+        let mut hook = repo.command_in(&repo.root, &[command, "--staged"]);
+        drop(run(hook.env("RASP_HOOK", "pre-commit")).exits(0));
+    }
+    assert_eq!(std::fs::read(repo.path("till.js")).unwrap(), on_disk);
+    repo.git(&["add", "-A"]);
+    for command in ["check", "lint", "spell"] {
+        drop(repo.rasp(&[command, "--staged"]).exits(0));
+    }
+}
