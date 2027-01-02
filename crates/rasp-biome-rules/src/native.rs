@@ -201,6 +201,9 @@ macro_rules! rules_for {
             let fix = signal
                 .actions(biome_analyze::ActionFilter::rule_fix())
                 .next()
+                .filter(|action| {
+                    action.applicability == biome_diagnostics::Applicability::Always
+                })
                 .and_then(|action| {
                     crate::native::change(before, &action.mutation.commit(), range)
                 });

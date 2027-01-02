@@ -455,7 +455,7 @@ pub(crate) const CATALOG: &[Meta] = &[
     copied(
         "html-access-key",
         "Finds `accesskey` attributes, which clash with keyboard shortcuts",
-        true,
+        false,
     ),
     copied(
         "html-alt-text",
@@ -470,7 +470,7 @@ pub(crate) const CATALOG: &[Meta] = &[
     copied(
         "html-anchor-content",
         "Finds links without content for screen readers",
-        true,
+        false,
     ),
     copied(
         "html-aria-activedescendant-with-tabindex",
@@ -480,7 +480,7 @@ pub(crate) const CATALOG: &[Meta] = &[
     copied(
         "html-aria-hidden-on-focusable",
         "Finds `aria-hidden=\"true\"` on elements that take the focus",
-        true,
+        false,
     ),
     copied(
         "html-aria-props-for-role",
@@ -495,14 +495,14 @@ pub(crate) const CATALOG: &[Meta] = &[
     copied(
         "html-aria-unsupported-elements",
         "Finds ARIA attributes on elements that do not support them",
-        true,
+        false,
     ),
-    copied("html-autofocus", "Finds `autofocus` attributes", true),
+    copied("html-autofocus", "Finds `autofocus` attributes", false),
     copied("html-button-type", "Finds buttons without a `type`", false),
     copied(
         "html-distracting-elements",
         "Finds `<marquee>` and `<blink>`",
-        true,
+        false,
     ),
     copied(
         "html-duplicate-attributes",
@@ -517,7 +517,7 @@ pub(crate) const CATALOG: &[Meta] = &[
     copied(
         "html-header-scope",
         "Finds `scope` on elements other than `<th>`",
-        true,
+        false,
     ),
     copied(
         "html-heading-content",
@@ -538,7 +538,7 @@ pub(crate) const CATALOG: &[Meta] = &[
     copied(
         "html-interactive-element-to-noninteractive-role",
         "Finds interactive elements with a role that is not interactive",
-        true,
+        false,
     ),
     copied(
         "html-key-with-click-events",
@@ -568,14 +568,14 @@ pub(crate) const CATALOG: &[Meta] = &[
     copied(
         "html-noninteractive-element-to-interactive-role",
         "Finds elements that are not interactive but have an interactive role",
-        true,
+        false,
     ),
     copied(
         "html-noninteractive-tabindex",
         "Finds `tabindex` on elements that are not interactive",
-        true,
+        false,
     ),
-    copied("html-positive-tabindex", "Finds `tabindex` above 0", true),
+    copied("html-positive-tabindex", "Finds `tabindex` above 0", false),
     copied(
         "html-redundant-alt",
         "Finds `alt` texts with words such as `image` or `photo`",
@@ -584,7 +584,7 @@ pub(crate) const CATALOG: &[Meta] = &[
     copied(
         "html-redundant-roles",
         "Finds roles that the element already has",
-        true,
+        false,
     ),
     copied(
         "html-restricted-elements",
@@ -616,12 +616,12 @@ pub(crate) const CATALOG: &[Meta] = &[
     copied(
         "html-valid-aria-props",
         "Finds ARIA attributes that do not exist",
-        true,
+        false,
     ),
     copied(
         "html-valid-aria-role",
         "Finds roles that do not exist",
-        true,
+        false,
     ),
     copied(
         "html-valid-aria-values",
