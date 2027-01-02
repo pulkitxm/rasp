@@ -501,6 +501,7 @@ const LOCAL: &[&str] = &[
     "ktfmt",
     "javadoc",
     "sbt",
+    "yard-junk",
 ];
 
 const VERBS: &[(&str, &[&str])] = &[
@@ -940,6 +941,10 @@ const VERBS: &[(&str, &[&str])] = &[
             "version",
         ],
     ),
+    ("srb", &["tc", "typecheck"]),
+    ("steep", &["check", "stats", "validate", "version"]),
+    ("tapioca", &["check-shims"]),
+    ("yard", &["doc", "list", "stats"]),
     (
         "helm",
         &[
@@ -1593,7 +1598,9 @@ const WRITE_WHEN_TOLD: &[(&str, &[&str])] = &[
     ("prettier", &["-w"]),
     ("rubocop", &["-a", "-A", "-x"]),
     ("shfmt", &["-w"]),
+    ("srb", &["-a", "--autocorrect"]),
     ("standardrb", &["--fix-unsafely"]),
+    ("steep", &["--save-expectations"]),
     ("typos", &["-w"]),
     ("vitest", &["-u", "--update"]),
     ("yapf", &["-i"]),
