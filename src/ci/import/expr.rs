@@ -12,6 +12,7 @@ pub(super) enum Value {
     Person,
     Branch,
     Gate,
+    Secret,
     Unknown,
 }
 
@@ -53,7 +54,7 @@ impl Value {
             Self::Bool(flag) => Some(*flag),
             Self::Null => Some(false),
             Self::Gate => Some(true),
-            Self::Event | Self::Person | Self::Branch | Self::Unknown => None,
+            Self::Event | Self::Person | Self::Branch | Self::Secret | Self::Unknown => None,
         }
     }
 
@@ -62,7 +63,12 @@ impl Value {
             Self::Text(text) => Some(text.clone()),
             Self::Bool(flag) => Some(flag.to_string()),
             Self::Null => Some(String::new()),
-            Self::Event | Self::Person | Self::Branch | Self::Gate | Self::Unknown => None,
+            Self::Event
+            | Self::Person
+            | Self::Branch
+            | Self::Gate
+            | Self::Secret
+            | Self::Unknown => None,
         }
     }
 }
@@ -154,6 +160,7 @@ impl Parser<'_> {
             left = match (left.truth(), right.truth()) {
                 (Some(true), _) => left,
                 (Some(false), _) => right,
+                (None, _) if left == Value::Secret && right.text().is_some() => right,
                 (None, Some(true)) if right == Value::Bool(true) => right,
                 (None, _) => Value::Unknown,
             };
@@ -169,6 +176,7 @@ impl Parser<'_> {
                 (Some(false), _) => left,
                 (Some(true), _) => right,
                 (None, Some(false)) => Value::Bool(false),
+                (None, _) if left == Value::Secret || right == Value::Secret => Value::Secret,
                 (None, _) => Value::Unknown,
             };
         }
@@ -325,6 +333,7 @@ fn lookup(name: &str, scope: &Scope) -> Value {
     };
     let normal = name.replace("['", ".").replace("']", "");
     match normal.split_once('.') {
+        Some(("secrets", _)) => Value::Secret,
         Some(("matrix", key)) => known(&scope.matrix, key, Value::Null),
         Some(("env", key)) => scope
             .env

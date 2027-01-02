@@ -3609,3 +3609,27 @@ fn a_makefile_that_only_speaks_of_compilers_keeps_every_job() {
         assert_eq!(found, clash, "{makefile}{said}");
     }
 }
+
+#[test]
+fn a_secret_with_its_own_fallback_keeps_the_step() {
+    for value in [
+        "${{ github.event_name == 'push' && secrets.TOKEN || '' }}",
+        "${{ secrets.TOKEN || '' }}",
+        "${{ secrets.TOKEN || 'none' }}",
+    ] {
+        let (_, said) = imported(&format!(
+            "      - env:\n          TOKEN: {value}\n        run: cargo test\n"
+        ));
+        assert!(!said.contains("left out"), "{said}");
+    }
+    for value in [
+        "${{ secrets.TOKEN }}",
+        "${{ secrets.TOKEN || secrets.OTHER }}",
+        "${{ secrets.TOKEN || github.token }}",
+    ] {
+        let (_, said) = imported(&format!(
+            "      - env:\n          TOKEN: {value}\n        run: cargo test --config $TOKEN\n"
+        ));
+        assert!(said.contains("needs the secret"), "{said}");
+    }
+}
