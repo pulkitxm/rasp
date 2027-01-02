@@ -1294,6 +1294,7 @@
           ],
           "format": "uint",
           "minimum": 0,
+          "maximum": 255,
           "default": null
         },
         "use_tabs": {
@@ -1319,6 +1320,7 @@
           ],
           "format": "uint",
           "minimum": 0,
+          "maximum": 255,
           "default": null
         },
         "respects_existing_line_breaks": {

@@ -8,6 +8,8 @@ pub enum Indent {
     Spaces(usize),
 }
 
+pub const MAXIMUM_SPACES: usize = 255;
+
 impl Indent {
     pub const fn count(self) -> usize {
         match self {
