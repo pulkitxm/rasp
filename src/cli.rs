@@ -1534,7 +1534,7 @@ fn explain_ruff(raw: &[OsString], at: usize) -> Result<ExitCode> {
 }
 
 fn oxlint_may_answer(setup: &Setup) -> bool {
-    let asked = format_value(&setup.extras.rest).is_some_and(lint_formats::is_of_oxlint);
+    let asked = format_value(&setup.extras.rest).is_none_or(lint_formats::is_of_oxlint);
     asked && !setup.exits_zero() && !setup.extras.scoped()
 }
 
