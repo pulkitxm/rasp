@@ -76,6 +76,11 @@ What the key did not hold, and holds now:
   task sets, the shell and the kind of system
 - for a step, every config of its tool at home and above the repository
 
+Cost (`scripts/bench.py count`, built as in the job "No command gets slower"):
+`plan` +1.9 %, `run warm` +1.9 %, every other command between -1.2 and +0.2 %.
+The first version cost `plan` 4.5 %; it copied the names of all files for every
+task and read every file twice.
+
 Decisions: `PATH`, `PWD`, `OLDPWD`, `SHLVL` and `_` never count, the programs on
 the path count by their contents. `HOME`, `TERM`, colour and size variables and
 `RASP_..` count only when the command itself names them. `CI` counts for a task
