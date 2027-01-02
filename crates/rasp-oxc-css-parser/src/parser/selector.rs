@@ -600,6 +600,8 @@ fn push_complex_selector_children(input: &mut Parser<'_>) -> PResult<Span> {
                 ) {
                     break;
                 }
+            } else if is_less && matches!(input.cursor.peek()?.token, Token::Comma(..)) {
+                break;
             }
             let compound_selector = input.parse::<CompoundSelector>()?;
             end = compound_selector.span.end;
