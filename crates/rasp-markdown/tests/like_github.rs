@@ -198,3 +198,43 @@ fn the_cells_of_a_table_below_a_closed_container_are_counted_as_on_github() {
         assert_eq!(rendered(text), shape::of(html), "{text:?}");
     }
 }
+
+#[test]
+fn code_starts_a_container_below_a_paragraph_as_on_github() {
+    for (text, html) in [
+        (
+            "a\n>     b",
+            "<p>a</p><blockquote><pre><code>b</code></pre></blockquote>",
+        ),
+        (
+            "a\n-     b",
+            "<p>a</p><ul><li><pre><code>b</code></pre></li></ul>",
+        ),
+        (
+            "a | b\n- | -\n>     c",
+            "<p>a | b</p><ul><li>| -</li></ul><blockquote><pre><code>c</code></pre></blockquote>",
+        ),
+        (
+            "a\n1.     b",
+            "<p>a</p><ol><li><pre><code>b</code></pre></li></ol>",
+        ),
+        (
+            "- a\n-     b",
+            "<ul><li>a</li><li><pre><code>b</code></pre></li></ul>",
+        ),
+        (
+            "a\n> b\n>     c",
+            "<p>a</p><blockquote><p>b c</p></blockquote>",
+        ),
+        (
+            "- a\nb\n>     c",
+            "<ul><li>a b</li></ul><blockquote><pre><code>c</code></pre></blockquote>",
+        ),
+        (
+            "> b\n<i>\n#B</i>\n\nc",
+            "<blockquote><p>b</p></blockquote><i>#B</i><p>c</p>",
+        ),
+    ] {
+        assert_eq!(rendered(text), shape::of(html), "{text:?}");
+    }
+}
