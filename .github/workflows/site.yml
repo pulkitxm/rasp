@@ -107,14 +107,27 @@ jobs:
           TAG: ${{ steps.release.outputs.tag }}
           VERSION: ${{ steps.release.outputs.version }}
         run: |
-          if gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir packages \
-            --pattern "rasp_${VERSION}-1_*.deb" --pattern "rasp-${VERSION}-1.*.rpm" --pattern "rasp-${VERSION}-r1.*.apk" \
-            && [ "$(find packages -type f | wc -l)" -eq 6 ]; then
-            echo "found=true" >> "$GITHUB_OUTPUT"
-          else
-            rm -rf packages
-            echo "found=false" >> "$GITHUB_OUTPUT"
-          fi
+          packages=(
+            "rasp_${VERSION}-1_amd64.deb" "rasp_${VERSION}-1_arm64.deb"
+            "rasp-${VERSION}-1.x86_64.rpm" "rasp-${VERSION}-1.aarch64.rpm"
+            "rasp-${VERSION}-r1.x86_64.apk" "rasp-${VERSION}-r1.aarch64.apk"
+          )
+          attached="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.assets[] | select(.state == "uploaded") | .name')"
+          for package in "${packages[@]}"; do
+            if ! grep -qxF "$package" <<< "$attached"; then
+              echo "found=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          for attempt in 1 2 3 4; do
+            if gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir packages --clobber "${packages[@]/#/--pattern=}"; then
+              echo "found=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            sleep $((attempt * 20))
+          done
+          echo "::error::The signed packages of $TAG could not be downloaded; they are published, so they are not built again"
+          exit 1
       - name: Build and sign the packages
         if: steps.reuse.outputs.found != 'true'
         env:
