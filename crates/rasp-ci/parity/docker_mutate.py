@@ -67,7 +67,9 @@ MUTATIONS = [
 
 def reference(folder, names):
     command = [HADOLINT, "--format=json", "--no-color", *names]
-    result = subprocess.run(command, cwd=folder, capture_output=True, timeout=120)
+    result = subprocess.run(
+        command, cwd=folder, capture_output=True, timeout=120, check=False
+    )
     try:
         findings = json.loads(result.stdout)
     except ValueError:

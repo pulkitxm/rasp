@@ -38,7 +38,6 @@ public class Classes {
   static final Map<String, Entry> all = new TreeMap<>();
 
   public static void main(String[] args) throws Exception {
-    Path out = Path.of(args[0]);
     Set<String> extra = new HashSet<>(Files.readAllLines(Path.of(args[1])));
     Set<String> libraries = new HashSet<>(Files.readAllLines(Path.of(args[2])));
     readRuntime();
@@ -52,7 +51,7 @@ public class Classes {
       String owner = slash < 0 ? "" : name.substring(0, slash);
       write(packages.computeIfAbsent(owner, x -> new StringBuilder()), name, all.get(name));
     }
-    pack(out, packages);
+    pack(Path.of(args[0]), packages);
     System.err.println(
         all.size() + " read, " + kept.size() + " kept, " + packages.size() + " packages");
   }
@@ -128,7 +127,6 @@ public class Classes {
     if (entry == null) {
       return false;
     }
-    var info = inner(entry.model);
     int flags = flags(entry.model);
     if ((flags & SYNTHETIC) != 0
         || (flags & (entry.library ? VISIBLE | PRIVATE : VISIBLE)) == PRIVATE) {
@@ -140,6 +138,7 @@ public class Classes {
     if (entry.model.findAttribute(Attributes.enclosingMethod()).isPresent()) {
       return false;
     }
+    var info = inner(entry.model);
     return info == null
         || info.outerClass().isPresent() && visible(info.outerClass().get().asInternalName());
   }

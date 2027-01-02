@@ -153,7 +153,7 @@ function looksLikeToml(lines) {
     (line) =>
       /^\s*\[\[?[\w.\-" *]+\]\]?\s*$/.test(line) ||
       /^\s*[\w.\-"]+\s*=\s*\S/.test(line) ||
-      /^\s*["\]\}]/.test(line) ||
+      /^\s*["\]}]/.test(line) ||
       /^\s+\S/.test(line),
   );
   return (
@@ -192,9 +192,9 @@ export function isCommandLine(line) {
 
 export function detect(text) {
   const lines = text.split("\n");
-  if (lines.some((line) => /^\$ /.test(line))) return "console";
-  if (/^#!/.test(text)) return "script";
-  if (/^<\?xml/.test(text)) return "xml";
+  if (lines.some((line) => line.startsWith("$ "))) return "console";
+  if (text.startsWith("#!")) return "script";
+  if (text.startsWith("<?xml")) return "xml";
   if (/^<(!doctype|html)/i.test(text)) return "html";
   if (/^(import|export) /m.test(text) && /[;{}]\s*$/m.test(text)) return "tsx";
   if (looksLikeJson(text)) return "json";
@@ -206,7 +206,7 @@ export function detect(text) {
     meaningful.every(
       (line, index) =>
         isCommandLine(line) ||
-        /\\$/.test(meaningful[index - 1] ?? "") ||
+        (meaningful[index - 1] ?? "").endsWith("\\") ||
         /^\s*#/.test(line),
     )
   ) {
@@ -271,7 +271,7 @@ const levelClass = {
 function outputLine(raw, state) {
   const text = escape(raw);
   if (state.diff) {
-    if (/^@@/.test(raw)) return `<span class="o-info">${text}</span>`;
+    if (raw.startsWith("@@")) return `<span class="o-info">${text}</span>`;
     if (/^\+(?!\+\+)/.test(raw)) return `<span class="o-add">${text}</span>`;
     if (/^-(?!--)/.test(raw)) return `<span class="o-del">${text}</span>`;
     if (/^(\+\+\+|---) /.test(raw))
@@ -334,21 +334,21 @@ function outputLine(raw, state) {
   );
   if (flag)
     return `${flag[1]}<span class="o-flag">${escape(flag[2])}</span>${escape(flag[3])}`;
-  if (/^[\w@.\-/]+\.\w+$/.test(raw) || /^[\w@.\-]+\/[\w@.\-/]+$/.test(raw))
+  if (/^[\w@.\-/]+\.\w+$/.test(raw) || /^[\w@.-]+\/[\w@.\-/]+$/.test(raw))
     return `<span class="o-strong">${text}</span>`;
   return text;
 }
 
 function outputLines(code) {
   const lines = code.split("\n");
-  const state = { diff: lines.some((line) => /^@@ /.test(line)) };
+  const state = { diff: lines.some((line) => line.startsWith("@@ ")) };
   return lines.map((line) => outputLine(line, state));
 }
 
 function sessionLines(code) {
   const lines = code.split("\n");
   const rendered = [];
-  const state = { diff: lines.some((line) => /^@@ /.test(line)) };
+  const state = { diff: lines.some((line) => line.startsWith("@@ ")) };
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index];
     if (!line.startsWith("$ ")) {
@@ -356,7 +356,7 @@ function sessionLines(code) {
       continue;
     }
     const command = [line.slice(2)];
-    while (/\\$/.test(command.at(-1)) && index + 1 < lines.length) {
+    while (command.at(-1).endsWith("\\") && index + 1 < lines.length) {
       index += 1;
       command.push(lines[index]);
     }
@@ -378,7 +378,7 @@ function commandsOf(code) {
   for (let index = 0; index < lines.length; index += 1) {
     if (!lines[index].startsWith("$ ")) continue;
     const command = [lines[index].slice(2)];
-    while (/\\$/.test(command.at(-1)) && index + 1 < lines.length) {
+    while (command.at(-1).endsWith("\\") && index + 1 < lines.length) {
       index += 1;
       command.push(lines[index]);
     }
@@ -389,7 +389,7 @@ function commandsOf(code) {
 
 function strictCommand(line) {
   const words = line.trim().split(/\s+/);
-  if (/:\s/.test(line) || /:$/.test(line)) return false;
+  if (/:\s/.test(line) || line.endsWith(":")) return false;
   if (words[0] === "rasp")
     return subcommands.has(words[1] ?? "")
       ? raspCommand(words)
@@ -444,7 +444,7 @@ export function render(code, requested, title) {
       const starts =
         source[index].trim() &&
         !/^\s*#/.test(source[index]) &&
-        !/\\$/.test(source[index - 1] ?? "") &&
+        !(source[index - 1] ?? "").endsWith("\\") &&
         !/^\s/.test(source[index]);
       return wrapLine(
         `${starts ? '<span class="prompt" aria-hidden="true">$ </span>' : ""}${html}`,
@@ -462,7 +462,7 @@ export function render(code, requested, title) {
         wrapLine(
           /^\s*#/.test(line)
             ? `<span class="o-dim">${escape(line)}</span>`
-            : /^!/.test(line)
+            : line.startsWith("!")
               ? `<span class="o-ok">${escape(line)}</span>`
               : escape(line),
         ),

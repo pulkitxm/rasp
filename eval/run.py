@@ -183,11 +183,13 @@ def config_files(path):
             if name == "pyproject.toml":
                 text = (Path(current) / name).read_text(errors="ignore")
                 for tool, section in PYPROJECT_SECTIONS.items():
-                    if re.search(r"^\[" + re.escape(section) + r"[\].]", text, re.M):
+                    if re.search(
+                        r"^\[" + re.escape(section) + r"[\].]", text, re.MULTILINE
+                    ):
                         found.setdefault(tool, []).append(f"{rel / name} [{section}]")
             if name == "setup.cfg" or name == "tox.ini":
                 text = (Path(current) / name).read_text(errors="ignore")
-                if re.search(r"^\[flake8\]", text, re.M):
+                if re.search(r"^\[flake8\]", text, re.MULTILINE):
                     found.setdefault("flake8", []).append(f"{rel / name} [flake8]")
             if name == "package.json":
                 try:
@@ -596,6 +598,7 @@ def probe(tool, cmd, cwd, env=None, fresh=()):
                 stdin=subprocess.DEVNULL,
                 stdout=stdout,
                 stderr=stderr,
+                check=False,
             )
         finally:
             elapsed = time.perf_counter() - start
@@ -761,9 +764,15 @@ def repeat_run(command, path):
 
 
 def reset(path):
-    subprocess.run(["git", "checkout", "-q", "--", "."], cwd=path, capture_output=True)
+
     subprocess.run(
-        ["git", "clean", "-qfdx", "-e", ".git"], cwd=path, capture_output=True
+        ["git", "checkout", "-q", "--", "."], cwd=path, capture_output=True, check=False
+    )
+    subprocess.run(
+        ["git", "clean", "-qfdx", "-e", ".git"],
+        cwd=path,
+        capture_output=True,
+        check=False,
     )
 
 
@@ -894,7 +903,11 @@ def measure_npm(tool, packages, scratch):
     modules = work / "node_modules"
     result["installed_bytes"] = dir_size(modules)
     listed = subprocess.run(
-        ["npm", "ls", "--all", "--parseable"], cwd=work, capture_output=True, text=True
+        ["npm", "ls", "--all", "--parseable"],
+        cwd=work,
+        capture_output=True,
+        text=True,
+        check=False,
     ).stdout.split()
     result["dependencies"] = len(set(listed)) - 1 - len(packages)
     return result
@@ -1463,7 +1476,7 @@ def render_markdown(summary, repos, title, intro, env):
     for repo in repos:
         c = repo["commands"]
 
-        def best(task):
+        def best(task, c=c):
             others = [
                 (t, e["median_s"])
                 for t, e in c.get(task, {}).items()
@@ -1474,7 +1487,7 @@ def render_markdown(summary, repos, title, intro, env):
             tool, value = min(others, key=lambda o: o[1])
             return f"{fmt_s(value)} ({tool})"
 
-        def pair(task, other):
+        def pair(task, other, c=c):
             return f"{fmt_s(c[task]['rasp'].get('median_s'))} / {fmt_s(c[task].get(other, {}).get('median_s'))}"
 
         repeats = " / ".join(

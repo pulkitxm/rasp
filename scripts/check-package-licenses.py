@@ -88,7 +88,9 @@ def cpio_members(data):
 
 
 def unzstd(data):
-    run = subprocess.run(["zstd", "-dcq"], input=data, capture_output=True, timeout=300)
+    run = subprocess.run(
+        ["zstd", "-dcq"], input=data, capture_output=True, timeout=300, check=False
+    )
     if run.returncode:
         fail(run.stderr.decode(errors="replace"))
     return run.stdout

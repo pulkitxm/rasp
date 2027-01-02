@@ -19,7 +19,7 @@ def fixable():
     found = set()
     for name in ("fixes.rs", "rename.rs"):
         source = (lint / name).read_text()
-        listed = re.search(r"match finding\.rule \{(.*?)_ => None", source, re.S)
+        listed = re.search(r"match finding\.rule \{(.*?)_ => None", source, re.DOTALL)
         found.update(re.findall(r'"(\w+)"', listed[1]))
     return sorted(found)
 
@@ -68,7 +68,12 @@ def copy(base, target, rule):
 def run(command, folder):
     try:
         found = subprocess.run(
-            command, cwd=folder, capture_output=True, text=True, timeout=1800
+            command,
+            cwd=folder,
+            capture_output=True,
+            text=True,
+            timeout=1800,
+            check=False,
         )
     except subprocess.TimeoutExpired:
         return 1, "stopped after 30 minutes"
@@ -76,7 +81,9 @@ def run(command, folder):
 
 
 def changes(before, after):
-    told = subprocess.run(["diff", "-a", before, after], capture_output=True).stdout
+    told = subprocess.run(
+        ["diff", "-a", before, after], capture_output=True, check=False
+    ).stdout
     lines = read(after)
     found = set()
     for line in told.decode("utf-8", "replace").split("\n"):

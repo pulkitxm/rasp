@@ -34,21 +34,20 @@ def run_of(changed=(), skipped=(), seconds=1.0, **more):
 
 class Parsing(unittest.TestCase):
     def test_every_kind_of_skip_message_is_found(self):
-        output = "\n".join(
-            (
-                "warning: skipped big.js: 12 MiB is over the 10 MiB limit",
-                "warning: skipped: a.h (clang-format timed out after 300s)",
-                "warning: skipped: b.h (clang-format used more than 300s of processor time)",
-                "warning: skipped: x.sh (shfmt used more than 4096 MiB of memory)",
-                "warning: a.sh was left as it was: its formatter still changes its own output after 16 runs",
-                "warning: src/my file.js could not be read as UTF-8 text, so it was left unformatted",
-                "warning: page.html holds template code that a new layout could break, so it was left unformatted",
-                "warning: App.svelte holds code that does not parse, so that code stays as written",
-                "failed c.go  gofmt: expected declaration",
-                "failed d.c  clang-format 23.1.8 could not be installed: offline",
-                "formatted ok.js  +1 -1",
-            )
+        messages = (
+            "warning: skipped big.js: 12 MiB is over the 10 MiB limit",
+            "warning: skipped: a.h (clang-format timed out after 300s)",
+            "warning: skipped: b.h (clang-format used more than 300s of processor time)",
+            "warning: skipped: x.sh (shfmt used more than 4096 MiB of memory)",
+            "warning: a.sh was left as it was: its formatter still changes its own output after 16 runs",
+            "warning: src/my file.js could not be read as UTF-8 text, so it was left unformatted",
+            "warning: page.html holds template code that a new layout could break, so it was left unformatted",
+            "warning: App.svelte holds code that does not parse, so that code stays as written",
+            "failed c.go  gofmt: expected declaration",
+            "failed d.c  clang-format 23.1.8 could not be installed: offline",
+            "formatted ok.js  +1 -1",
         )
+        output = "\n".join(messages)
         self.assertEqual(
             {(skip["path"], skip["kind"]) for skip in twice.skips(output)},
             {

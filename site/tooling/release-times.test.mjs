@@ -8,7 +8,6 @@ import {
   measured,
   pairs,
   scale,
-  settled,
   summarized,
 } from "../src/data/release-times.ts";
 import { repos, results, totals, unread } from "../src/data/sweeps.ts";
@@ -26,7 +25,7 @@ describe("times of the release", () => {
     );
     for (const row of leftOut) {
       expect(row.why).toMatch(/\w/);
-      if (/^rasp was stopped/.test(row.why))
+      if (row.why.startsWith("rasp was stopped"))
         expect(row.tool_s).toBeGreaterThan(0);
     }
   });
@@ -48,7 +47,7 @@ describe("times of the release", () => {
 
   test("counts a comparison that rasp did not finish in time as slower", () => {
     const unfinished = leftOut.filter((row) =>
-      /^rasp was stopped/.test(row.why),
+      row.why.startsWith("rasp was stopped"),
     );
     expect(unfinished.length).toBeGreaterThan(0);
     expect(kinds[0].stopped + kinds[1].stopped).toBe(unfinished.length);

@@ -67,7 +67,7 @@ def read_seconds(log):
 
 
 def workflow_shards():
-    return int(re.search(r"^\s*shards: (\d+)$", WORKFLOW.read_text(), re.M)[1])
+    return int(re.search(r"^\s*shards: (\d+)$", WORKFLOW.read_text(), re.MULTILINE)[1])
 
 
 def main():

@@ -83,7 +83,12 @@ def recorded(listed):
     for kind, packages in listed.items():
         for name, integrity in packages.items():
             name, _, version = name.rpartition("@")
-            yield dict(kind=kind, name=name, version=version, integrity=integrity)
+            yield {
+                "kind": kind,
+                "name": name,
+                "version": version,
+                "integrity": integrity,
+            }
 
 
 def fetch():
@@ -168,7 +173,9 @@ def formatted(rasp, files):
             path.parent.mkdir(exist_ok=True)
             path.write_bytes(files[name])
         command = [rasp, "fmt", "."]
-        done = subprocess.run(command, cwd=folder, env=environment, capture_output=True)
+        done = subprocess.run(
+            command, cwd=folder, env=environment, capture_output=True, check=False
+        )
         lines = done.stdout.decode(errors="replace").strip().splitlines()
         refused = refused_files(done.returncode, lines)
         print("rasp fmt", lines[-1])

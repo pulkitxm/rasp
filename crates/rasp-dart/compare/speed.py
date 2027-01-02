@@ -19,7 +19,13 @@ def seconds(command, runs, folder, env):
     for _ in range(runs):
         start = time.perf_counter()
         run = subprocess.run(
-            command, capture_output=True, text=True, cwd=folder, env=env, timeout=3600
+            command,
+            capture_output=True,
+            text=True,
+            cwd=folder,
+            env=env,
+            timeout=3600,
+            check=False,
         )
         times.append(time.perf_counter() - start)
         if run.returncode not in ACCEPTED:
@@ -44,7 +50,9 @@ def copy(repository, folder):
 
 
 def version(tool):
-    run = subprocess.run([tool, "--version"], capture_output=True, text=True)
+    run = subprocess.run(
+        [tool, "--version"], capture_output=True, text=True, check=False
+    )
     if run.returncode:
         sys.exit(f"the measurement did not run: {tool} --version failed")
     return run.stdout.strip()

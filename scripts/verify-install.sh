@@ -204,7 +204,7 @@ musl_sha() {
 
 if [ $quick = 1 ]; then
   row packages skip "--quick"
-elif ! tar --version 2>/dev/null | grep -q bsdtar && ! command -v bsdtar >/dev/null 2>&1; then
+elif [[ $(tar --version 2>/dev/null) != *bsdtar* ]] && ! command -v bsdtar >/dev/null 2>&1; then
   row packages skip "needs bsdtar to read rpm and apk"
 else
   tar_cmd=$(command -v bsdtar || command -v tar)
@@ -418,9 +418,9 @@ if [ "$(file_at "$repo" action.yml "$tag" "$work/action.yml")" != 200 ]; then
   row action FAIL "$tag has no action.yml, so pulkitxm/rasp@$tag cannot run"
 else
   missing=""
-  for target in $(grep -oE '(aarch64|x86_64)-(apple-darwin|unknown-linux-musl|pc-windows-msvc)' "$work/action.yml" | sort -u); do
+  while IFS= read -r target; do
     [ -n "$(expected_sha "rasp-$target.tar.xz")$(expected_sha "rasp-$target.zip")" ] || missing="$missing $target"
-  done
+  done < <(grep -oE '(aarch64|x86_64)-(apple-darwin|unknown-linux-musl|pc-windows-msvc)' "$work/action.yml" | sort -u)
   if [ -n "$missing" ]; then row action FAIL "no release archive for:$missing"; else row action ok "action.yml at $tag downloads archives that $tag has"; fi
   if [ "$(file_at "$repo" .github/workflows/rasp.yml "$tag" "$work/reusable.yml")" = 200 ]; then
     pin=$(grep -oE 'uses: pulkitxm/rasp@[^ ]+' "$work/reusable.yml" | head -1)
