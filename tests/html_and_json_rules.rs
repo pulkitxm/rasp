@@ -968,3 +968,18 @@ fn a_page_with_directives_of_vue_is_checked() {
         )],
     );
 }
+
+#[test]
+fn an_element_of_your_own_may_have_a_scope() {
+    nothing_found(
+        "html-header-scope",
+        &[
+            "<my-cell scope=\"x\">Tea</my-cell>\n",
+            "<th scope=\"col\">Tea</th>\n",
+        ],
+    );
+    each_found(
+        "html-header-scope",
+        &[("<td scope=\"row\">Tea</td>\n", "1:5")],
+    );
+}

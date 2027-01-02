@@ -66,6 +66,12 @@ impl Rule for NoHeaderScope {
         }
 
         // Check if element has a scope attribute
+        if element
+            .tag_name()
+            .is_some_and(|name| name.text().contains('-'))
+        {
+            return None;
+        }
         if let Some(attribute) = element.find_attribute_or_vue_binding("scope") {
             return Some(attribute);
         }
