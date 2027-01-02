@@ -40,7 +40,7 @@ jobs:
           OVSX_PAT: ${{ secrets.OVSX_TOKEN }}
         run: |
           if [ -z "$OVSX_PAT" ]; then
-            echo "::notice::Open VSX skipped: OVSX_TOKEN is not set"
-            exit 0
+            echo "::error::Open VSX does not have this version: set OVSX_TOKEN, then run this job again"
+            exit 1
           fi
           npx --yes ovsx@1.5.0 publish rasp.vsix --skip-duplicate
