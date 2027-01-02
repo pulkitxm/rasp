@@ -1,5 +1,7 @@
 # cached-behind-a-setup-task (CCH): a repair for 0.1.11
 
+State at 10:13 UTC: code, tests and docs are done; the whole suite, the final counts and the run on BASE are under way.
+
 Starts from the released commit 1d51d125d.
 
 ## What was wrong
