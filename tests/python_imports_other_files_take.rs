@@ -259,3 +259,32 @@ fn a_fix_that_moves_or_renames_an_import_leaves_it_to_other_files() {
         assert_ne!(left, source, "{said}");
     }
 }
+
+#[test]
+fn a_command_that_starts_the_app_counts() {
+    let source = "from shop.app import app\n";
+    for (path, text) in [
+        ("Procfile", "web: gunicorn shop.wsgi:app --log-file -\n"),
+        (
+            "Dockerfile.web",
+            "FROM python:3\nCMD [\"uvicorn\", \"shop.wsgi:app\"]\n",
+        ),
+        (
+            "compose.yml",
+            "services:\n  web:\n    command: gunicorn shop.wsgi:app\n",
+        ),
+        ("Makefile", "serve:\n\tuvicorn shop.wsgi:app\n"),
+        (
+            "deploy/shop.service",
+            "[Service]\nExecStart=/usr/bin/gunicorn shop.wsgi:app\n",
+        ),
+        ("uwsgi.ini", "[uwsgi]\nmodule = shop.wsgi:app\n"),
+        ("serve.sh", "FLASK_APP=shop.wsgi flask run\n"),
+    ] {
+        let files = [("shop/wsgi.py", source), (path, text)];
+        is_kept_by(&files, "F401", "app", &format!("{path} names"));
+    }
+    for text in ["web: gunicorn shop.main:app\n", "web: cat shop/wsgi.py\n"] {
+        is_removed(&[("shop/wsgi.py", source), ("Procfile", text)], "");
+    }
+}

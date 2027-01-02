@@ -7,7 +7,27 @@ use rasp_grep::ignore::WalkBuilder;
 
 const ENDINGS: [&str; 2] = ["py", "pyi"];
 const CONFIGS: [&str; 2] = ["rasp.toml", ".rasp.toml"];
-const ENTRY_POINTS: [&str; 2] = ["pyproject.toml", "setup.cfg"];
+const SETTINGS: [&str; 10] = [
+    "cfg",
+    "conf",
+    "dockerfile",
+    "ini",
+    "json",
+    "service",
+    "sh",
+    "toml",
+    "yaml",
+    "yml",
+];
+const COMMANDS: [&str; 5] = [
+    "Containerfile",
+    "Dockerfile",
+    "Makefile",
+    "Procfile",
+    "justfile",
+];
+const MOST_BYTES_OF_SETTINGS: u64 = 1 << 20;
+const SERVED: [&str; 3] = ["app", "application", "celery"];
 const MOST_PARTS: usize = 16;
 const MOST_READERS: usize = 8;
 const INSTALLED: [&str; 2] = ["site-packages", "node_modules"];
@@ -159,39 +179,63 @@ fn imports_in(text: &str) -> Vec<Import> {
     all
 }
 
-fn named_in(text: &str) -> Vec<Import> {
-    let mut all = Vec::new();
-    for (end, _) in text.match_indices(['"', '\'', '\n']) {
-        let before = text.get(..end).unwrap_or_default().trim_end_matches('\r');
-        let start = before
-            .char_indices()
-            .rev()
-            .take_while(|(_, c)| is_word(*c) || matches!(c, '.' | ':'))
-            .last();
-        let dotted = start.and_then(|(start, _)| before.get(start..));
-        let parts: Vec<&str> = dotted.unwrap_or_default().split(['.', ':']).collect();
-        let is_name = |part: &&str| part.starts_with(|c: char| c.is_alphabetic() || c == '_');
-        if !(2..=MOST_PARTS).contains(&parts.len()) || !parts.iter().all(is_name) {
-            continue;
-        }
-        for (at, last) in parts.iter().enumerate().skip(1) {
-            let module = parts.iter().take(at);
-            all.push(Import {
-                above: 0,
-                module: module.map(|part| (*part).to_owned()).collect(),
-                names: Some(vec![(*last).to_owned()]),
-                is_named: true,
-            });
-        }
+fn leads_of(dotted: &str) -> Vec<Import> {
+    let parts: Vec<&str> = dotted.split(['.', ':']).collect();
+    let is_name = |part: &&str| part.starts_with(|c: char| c.is_alphabetic() || c == '_');
+    if !(2..=MOST_PARTS).contains(&parts.len()) || !parts.iter().all(is_name) {
+        return Vec::new();
     }
-    all
+    let lead = |(at, last): (usize, &&str)| Import {
+        above: 0,
+        module: parts
+            .iter()
+            .take(at)
+            .map(|part| (*part).to_owned())
+            .collect(),
+        names: Some(vec![(*last).to_owned()]),
+        is_named: true,
+    };
+    parts.iter().enumerate().skip(1).map(lead).collect()
+}
+
+fn is_dotted(c: char) -> bool {
+    is_word(c) || matches!(c, '.' | ':')
+}
+
+fn named_in(text: &str) -> Vec<Import> {
+    let ends = text.match_indices(['"', '\'']);
+    let dotted = ends.filter_map(|(end, _)| {
+        let before = text.get(..end)?;
+        let inside = before.char_indices().rev();
+        let (start, _) = inside.take_while(|(_, c)| is_dotted(*c)).last()?;
+        before.get(start..)
+    });
+    dotted.flat_map(leads_of).collect()
+}
+
+fn mentioned_in(text: &str) -> Vec<Import> {
+    text.split(|c| !is_dotted(c))
+        .map(|word| word.trim_matches(['.', ':']))
+        .filter(|word| word.contains(['.', ':']))
+        .flat_map(leads_of)
+        .collect()
+}
+
+fn is_python(path: &Path) -> bool {
+    let ending = path.extension().and_then(|ending| ending.to_str());
+    ending.is_some_and(|ending| ENDINGS.contains(&ending))
 }
 
 fn is_read(path: &Path) -> bool {
     let ending = path.extension().and_then(|ending| ending.to_str());
     let name = path.file_name().and_then(|name| name.to_str());
-    ending.is_some_and(|ending| ENDINGS.contains(&ending))
-        || name.is_some_and(|name| ENTRY_POINTS.contains(&name))
+    let is_settings = ending.is_some_and(|ending| SETTINGS.contains(&ending))
+        || name.is_some_and(|name| {
+            let first = name.split('.').next().unwrap_or(name);
+            COMMANDS.contains(&first)
+        });
+    let is_small = || std::fs::metadata(path).is_ok_and(|m| m.len() <= MOST_BYTES_OF_SETTINGS);
+    is_python(path) || is_settings && is_small()
 }
 
 fn project_of(path: &Path) -> PathBuf {
@@ -222,8 +266,13 @@ fn read(root: &Path) -> Vec<Importer> {
     let read = |paths: &[PathBuf]| -> Vec<Importer> {
         let imports = |path: &PathBuf| {
             let text = rasp_write::read_to_string(path).ok()?;
-            let mut imports = imports_in(&text);
-            imports.extend(named_in(&text));
+            let imports = if is_python(path) {
+                let mut imports = imports_in(&text);
+                imports.extend(named_in(&text));
+                imports
+            } else {
+                mentioned_in(&text)
+            };
             (!imports.is_empty()).then(|| Importer {
                 path: path.clone(),
                 imports,
@@ -304,7 +353,8 @@ impl Importer {
                 reads_through = Some(how);
             }
         }
-        reads_through.filter(|_| self.reads(name))
+        let is_served = SERVED.contains(&name) && !is_python(&self.path);
+        reads_through.filter(|_| is_served || self.reads(name))
     }
 
     fn reads(&self, name: &str) -> bool {
@@ -344,7 +394,7 @@ pub(crate) fn of<'n>(path: &Path, names: &[&'n str]) -> BTreeMap<&'n str, String
 
 #[cfg(test)]
 mod tests {
-    use super::{imports_in, named_in};
+    use super::{imports_in, leads_of, mentioned_in, named_in};
 
     fn read(text: &str) -> Vec<(usize, String, Option<Vec<String>>)> {
         let all = imports_in(text).into_iter();
@@ -399,25 +449,44 @@ mod tests {
         }
     }
 
+    fn leads(all: Vec<super::Import>) -> Vec<String> {
+        let all = all.into_iter();
+        all.map(|import| {
+            format!(
+                "{}:{}",
+                import.module.join("."),
+                import.names.unwrap().concat()
+            )
+        })
+        .collect()
+    }
+
     #[test]
     fn a_dotted_name_in_a_string_leads_to_each_of_its_parts() {
-        let found = |text: &str| -> Vec<String> {
-            let all = named_in(text).into_iter();
-            all.map(|import| format!("{}:{}", import.module.join("."), import.names.unwrap()[0]))
-                .collect()
-        };
-        for text in [
-            "@patch(\"a.b.f\")",
-            "x = 'a.b.f'",
-            "\"x = a.b:f\"",
-            "  x = a.b:f\r\n",
-        ] {
-            assert_eq!(found(text), ["a:b", "a.b:f"], "{text}");
+        for text in ["@patch(\"a.b.f\")", "x = 'a.b.f'", "\"x = a.b:f\""] {
+            assert_eq!(leads(named_in(text)), ["a:b", "a.b:f"], "{text}");
         }
         for text in ["'f'", "'1.2'", "'a..b'", "'.f'", "'a.b '", "''", "x: 'f'"] {
-            assert_eq!(found(text), [""; 0], "{text}");
+            assert_eq!(leads(named_in(text)), [""; 0], "{text}");
         }
-        assert_eq!(found(&format!("'{}'", "a.".repeat(100_000))), [""; 0]);
+        let long = "a.".repeat(100_000);
+        assert_eq!(leads(named_in(&format!("'{long}'"))), [""; 0]);
+        assert_eq!(leads(leads_of(&long)), [""; 0]);
+    }
+
+    #[test]
+    fn a_command_that_starts_a_server_names_a_module() {
+        for text in [
+            "web: gunicorn a.b:f --log-file -\n",
+            "CMD [\"uvicorn\", \"a.b:f\"]\r\n",
+            "module = a.b:f",
+            "run (a.b:f).",
+        ] {
+            assert_eq!(leads(mentioned_in(text)), ["a:b", "a.b:f"], "{text}");
+        }
+        for text in ["image: python:3.14\n", "a: b\n", "http://a/b\n"] {
+            assert_eq!(leads(mentioned_in(text)), [""; 0], "{text}");
+        }
     }
 
     fn slowest(text: &str) -> std::time::Duration {
