@@ -1044,7 +1044,7 @@ const GRADLE: &[Case] = &[
             ("settings.gradle", "include ':app', ':core'\n"),
             (
                 "app/build.gradle",
-                "apply from: \"$rootDir/gradle-common/a.gradle\"\ndef common = \"${rootProject.projectDir}/common\"\napply from: \"$common/b.gradle\"\napply from: rootProject.file('gradle-common/c.gradle')\napply from: new File(rootDir, 'gradle-common/d.gradle')\next.report = \"$rootDir/build/report\"\n",
+                "apply from: \"$rootDir/gradle-common/a.gradle\"\ndef common = \"${rootProject.projectDir}/common\"\napply from: \"$common/b.gradle\"\napply from: rootProject.file('gradle-common/c.gradle')\napply from: new File(rootDir, 'gradle-common/d.gradle')\napply from: \"$rootDir/build/common.gradle\"\napply from: \"$rootDir/build/made.gradle\"\next.report = \"$rootDir/build/report\"\n",
             ),
             (
                 "gradle-common/a.gradle",
@@ -1054,6 +1054,9 @@ const GRADLE: &[Case] = &[
             ("gradle-common/c.gradle", "ext.c = 1\n"),
             ("gradle-common/d.gradle", "ext.d = 1\n"),
             ("gradle-common/e.gradle", "ext.e = 1\n"),
+            (".gitignore", "made.gradle\n"),
+            ("build/common.gradle", "ext.f = 1\n"),
+            ("build/made.gradle", "ext.g = 1\n"),
             ("build/report/a.txt", "a\n"),
             ("core/build.gradle", "ext.core = 1\n"),
         ],
@@ -1063,8 +1066,14 @@ const GRADLE: &[Case] = &[
             "gradle-common/c.gradle",
             "gradle-common/d.gradle",
             "gradle-common/e.gradle",
+            "build/common.gradle",
         ],
-        keeps: &["build/report/a.txt", "core/build.gradle", OTHER],
+        keeps: &[
+            "build/made.gradle",
+            "build/report/a.txt",
+            "core/build.gradle",
+            OTHER,
+        ],
         ..APP
     },
     Case {

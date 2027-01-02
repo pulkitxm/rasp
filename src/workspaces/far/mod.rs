@@ -23,6 +23,13 @@ enum Way {
     Project,
     Top,
     Seen,
+    Tracked,
+}
+
+impl Way {
+    const fn is_seen(self) -> bool {
+        matches!(self, Self::Seen | Self::Tracked)
+    }
 }
 
 #[derive(Debug)]
@@ -223,8 +230,13 @@ impl Mentions {
             return self.seen_beside(path);
         };
         let is_written = |part: &str| MADE_BY_GRADLE.contains(&part);
-        if !below.split('/').any(is_written) && !path.contains(['\n', '\r']) {
-            self.add(vec![vec![path.to_owned()]], Way::Seen, false);
+        let way = if below.split('/').any(is_written) {
+            Way::Tracked
+        } else {
+            Way::Seen
+        };
+        if !path.contains(['\n', '\r']) {
+            self.add(vec![vec![path.to_owned()]], way, false);
         }
     }
 
@@ -548,6 +560,7 @@ struct Memory {
     packages: HashMap<(PathBuf, PathBuf), PathBuf>,
     members_of_node: HashMap<PathBuf, Arc<[String]>>,
     expanded: BTreeMap<(PathBuf, String), Arc<[PathBuf]>>,
+    tracked: BTreeMap<PathBuf, bool>,
 }
 
 #[derive(Debug, Default)]
@@ -701,6 +714,15 @@ impl Known {
         let found = read(path).and_then(|text| crate::lenient_json::parse(&text));
         let found = found.map(Arc::new);
         drop(self.memory(|memory| memory.json.insert(path.to_path_buf(), found.clone())));
+        found
+    }
+
+    fn is_tracked(&self, path: &Path) -> bool {
+        if let Some(known) = self.memory(|memory| memory.tracked.get(path).copied()) {
+            return known;
+        }
+        let found = path.is_file() && crate::pipeline::secrets::is_tracked(path);
+        _ = self.memory(|memory| memory.tracked.insert(path.to_path_buf(), found));
         found
     }
 
@@ -1043,7 +1065,7 @@ impl Reader<'_> {
         let (seen, named): (Vec<_>, Vec<_>) = mentions
             .all
             .iter()
-            .partition(|mention| mention.way == Way::Seen);
+            .partition(|mention| mention.way.is_seen());
         for mention in named.into_iter().chain(seen) {
             let mut is_found = false;
             for group in &mention.groups {
@@ -1063,7 +1085,10 @@ impl Reader<'_> {
                 if is_of_the_system(&path) || is_absolute && !self.is_near(&path) {
                     continue;
                 }
-                if mention.way == Way::Seen {
+                if mention.way == Way::Tracked && !self.known.is_tracked(&path) {
+                    continue;
+                }
+                if mention.way.is_seen() {
                     has_other |= !sure.contains(&path)
                         && !path.starts_with(&self.dir)
                         && !self.dir.starts_with(&path);
