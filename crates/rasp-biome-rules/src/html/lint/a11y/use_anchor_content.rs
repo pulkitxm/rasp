@@ -114,13 +114,9 @@ impl Rule for UseAnchorContent {
             });
         }
 
-        if may_hold_content(&tag_element) {
-            return None;
-        }
-
         // Handle self-closing anchors - they have no content
         if node.as_html_element().is_none() {
-            return Some(UseAnchorContentState {
+            return (!may_hold_content(&tag_element)).then_some(UseAnchorContentState {
                 aria_hidden_attribute: None,
             });
         }
@@ -133,7 +129,9 @@ impl Rule for UseAnchorContent {
 
         // Check if the anchor has accessible content
         let is_astro = source_type.is_astro();
-        if has_accessible_content(&html_element.children(), is_astro) {
+        if has_accessible_content(&html_element.children(), is_astro)
+            || may_hold_content(&tag_element)
+        {
             return None;
         }
 
@@ -192,8 +190,8 @@ fn has_accessible_content(html_child_list: &HtmlElementList, is_astro: bool) -> 
                 false
             } else {
                 let tag = AnyHtmlElement::from(element.clone()).as_any_html_tag_element();
-                tag.is_some_and(|tag| may_hold_content(&tag))
-                    || has_accessible_content(&element.children(), is_astro)
+                has_accessible_content(&element.children(), is_astro)
+                    || tag.is_some_and(|tag| may_hold_content(&tag))
             }
         }
         AnyHtmlElement::HtmlSelfClosingElement(element) => {
