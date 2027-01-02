@@ -1,9 +1,10 @@
 # Windows, Ctrl-Z, cache keys and the page audit
 
-Not finished: the WebP part of the page audit is still in work, and the whole
-set of tests is running (788 of 942 programs so far, one unit test failed and is
-repaired). Base: one-settings-file-and-more-rules at
-5a9b02bf.
+Not finished: the last full run of the tests and the last count of instructions.
+Base: one-settings-file-and-more-rules at 5a9b02bf.
+
+The tests of this branch must run on macOS and Windows before it goes in. Here
+there was only Linux; the code for Windows was checked with clippy.
 
 ## 1. Ctrl-Z, Ctrl-C and a closed terminal
 
@@ -27,16 +28,26 @@ What changed (`src/child/still.rs`, `src/child.rs`, `src/child/listen.rs`):
   parent is found by the mark `RASP_STARTED_BY` in its environment. Without the
   mark rasp touches nothing, so a program that only shares the group is safe.
 - The daemon of rasp is never stopped or ended by this.
+- On macOS the programs of the system hide their environment. There rasp
+  remembers what runs below it, every 100 ms, and ends a program without a mark
+  only when it was seen there.
+- When rasp is killed after Ctrl-Z, the helper lets the stopped tasks go on.
 
-Proof: `tests/stopped_runs.rs`, 8 tests that count the beats of every process.
-Base: 0 of 8 pass. Now: 8 of 8.
+Proof: `tests/stopped_runs.rs`, 10 tests that count the beats of every process.
+Base: 0 of the first 8 pass. Now: 10 of 10. The ninth (`kill -9` after Ctrl-Z)
+was seen to fail before its repair. The tenth (a program that the same script
+started is left alone) passes on Linux without the repair too, because the fault
+was on macOS only; a unit test holds the decision itself.
+
+Still open: on macOS a program of the system that loses its parent within its
+first 100 ms is not remembered, so it goes on after Ctrl-C.
 
 Decision: what a plain task leaves in the background is ended by Ctrl-C and a
 request to end too, as the brief asks. After a normal end it stays, as before.
 
 ## 2. Windows
 
-Nine commits. Read and repaired with clippy for Windows; the tests that need
+Ten commits. Read and repaired with clippy for Windows; the tests that need
 Windows have not run, CI must run them.
 
 - A file that rasp is replacing was "missing" for a moment to about 130 raw
@@ -50,17 +61,26 @@ Windows have not run, CI must run them.
 - A rename over a file that somebody has open was refused. rasp now uses the
   rename of std and waits up to 310 ms for a program that lets nobody remove the
   file; a sharing violation counts as a lost race in the cache too.
+- To list a folder took an exclusive lock, so a walk listed one folder after the
+  other. Lists share it now; only a list and a replacement wait for each other.
+  How much time that saves was not measured.
 
 Proof on Linux: the new test for a tool that ends at its limit, the tests of
 rasp-write with made-up error codes, and the extended test that looks at every
 moment of a replacement. For Windows: seven new tests and two extended ones.
+
+Still open: that the rename of std replaces a file somebody has open is known
+from its documentation only, the new Windows test settles it. A target that may
+not be written costs up to 310 ms before the error.
 
 ## 3. Keys of cached tasks
 
 `tests/pipeline_key.rs` plants a change, runs the task again and expects that it
 runs. On the base 16 of the first 17 tests failed, with more than 50 different
 changes that gave a wrong "cached"; the one that passed checks that a commit
-changes nothing for a task that does not ask for it. Now all 18 pass.
+changes nothing for a task that does not ask for it. Four tests were added
+later; three of them failed before their repair with 16 more changes, and the
+fourth checks that nothing runs too often. Now all 22 pass.
 
 What the key did not hold, and holds now:
 
@@ -71,9 +91,10 @@ What the key did not hold, and holds now:
 - the script that the command starts when no input names it, and scripts that
   such a script starts; `make`, `just`, `npm run` and the like
 - the commit, branch, tags and index, when the command, its script or an input
-  asks git for them
-- files above the folder of a task, also above the repository, that choose its
-  tools, the settings of cargo and Gradle at home, programs on a `PATH` that the
+  asks git for them, also in a call over several lines; every branch that such a
+  call names, and all of them when rasp cannot tell which one is meant
+- files beside the task, when `inputs` leaves them out, and above the folder of a
+  task, also above the repository, that choose its tools, the settings of cargo and Gradle at home, programs on a `PATH` that the
   task sets, the shell and the kind of system
 - for a step, every config of its tool at home and above the repository
 
@@ -87,13 +108,80 @@ the path count by their contents. `HOME`, `TERM`, colour and size variables and
 `RASP_..` count only when the command itself names them. `CI` counts for a task
 that uses Node.js. Git commands in test files do not count.
 
-Still open: an empty folder is not in a key; the settings of npm at home are
+Still open: a git command whose name is put together at run time, as in
+`spawnSync("git", args)`, is not seen; an empty folder is not in a key; the settings of npm at home are
 not; a variable whose name is put together at run time cannot be found (the
 documentation says to use `pass_env`).
 
 The new parts of a key are not named in the output of the other session that
 says why a task ran again (say-why-a-task-ran-again). When both are merged, that
 output should name: the variables, git, the called scripts, the files outside.
+
+## 4. `rasp audit web --fix`
+
+What it does now that it did not do before, four commits:
+
+- A PNG over the limit becomes a lossless WebP. A second decoder compares every
+  pixel, and the WebP is used only when it is at least 5 % smaller. Image tags,
+  `srcset`, preloads and styles point at it; for a built site the sources are
+  changed. The PNG is deleted only when git has it and nothing in the project
+  names it. The trial undoes it, and a run that was stopped or killed brings
+  the pictures back.
+- `font-display: auto` and `display=auto` become `swap`, except for icon fonts.
+  Fonts without any font-display were repaired before already.
+- A link or button that holds only an icon gets an `aria-label` from the title
+  of the icon, or from a fixed list of 30 sites for a link to a profile or
+  project there. What is not certain is listed with what to do.
+- The fixes without a finding of their own can be turned off, as the
+  documentation promised.
+
+Before and after, on the public page Agency of Start Bootstrap (MIT) and a page
+of our own with two pictures of mkdocs-material (MIT), 8 screenshots in Chromium
+with two widths and two pixel densities:
+
+| | warnings | bytes sent | pixels that differ |
+|---|---|---|---|
+| before | 37 | 2,485,691 | |
+| `--fix` | 36 | 2,347,503 | 0 in all 8 |
+| `--fix --unsafe` | 15 | 1,830,223 | 0 on Agency, 38 to 964 on the other, each by 1 of 255 |
+
+`--fix` applied 9 fixes; most of them are fonts and names, for which the static
+audit has no warning. Servers of others were blocked, so Google Fonts and Font
+Awesome did not load. The names were read in the accessibility tree of Chromium.
+
+Decisions:
+
+- No AVIF and no WebP for a JPEG: both lose detail, and the brief allows only
+  what looks the same. rasp says so and what to do.
+- Chromium rounds half transparent colours of a WebP another way, by one step of
+  255. Such pictures need `--unsafe`.
+- Three new packages: `png`, `image-webp` and, to write WebP, `webp-rust` 0.5.0.
+  The last is young (March 2026) and not widely used. It has no unsafe code of
+  its own, and rasp checks each of its files with the other decoder. The writer
+  of `image-webp` often made files larger than the PNG. cargo-deny is content.
+
+Proof: 217 tests of `tests/audit_fix.rs` and 251 unit tests of the audit. 17 of
+the 20 new tests were seen to fail before; one checks that nothing changes, one
+of the others was not tried on the old code.
+
+Still open: a page on another site that links to a deleted PNG breaks; rasp can
+see only the project. Lighthouse did not run. Fonts in `.sass` are not read.
+
+## A second reading
+
+On 2 January at 10:26 UTC somebody pushed `READ-FIRST.md` to the wip branch with
+what an independent reader had found. Each point about this branch was checked:
+4 (SIGSTOP on macOS), 5 (a foreign program on macOS), 6 (branches in scripts),
+7 (a file beside the task), 8 (stopped tasks after `kill -9`) and 12 (the lock
+on Windows) were right and are repaired, as said above.
+
+The note also asks to move this work onto `wip-settings-with-all-reviews`. The
+brief of this session names the base and no note of this kind, so the work stays
+on its base. MERGE_STATE
+
+## Checks
+
+CHECKS
 
 ## What the release notes must say
 
@@ -106,6 +194,10 @@ output should name: the variables, git, the called scripts, the files outside.
   the like above its folder, and configs of its tools at home or above the
   repository. Every task runs once more after the update, because every key
   changes.
+- `rasp audit web --fix` saves a heavy PNG as lossless WebP and may delete the
+  PNG, names links and buttons that hold only an icon, and turns
+  `font-display: auto` into `swap`. Every fix can be turned off under
+  `[audit.web.static.rules]`.
 - On Windows a tool that reads a file while rasp replaces it no longer takes the
   file for missing, a file that another program has open can be replaced, and a
   tool that ends right at its limit is not called too slow.
