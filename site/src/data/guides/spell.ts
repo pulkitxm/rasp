@@ -183,6 +183,7 @@ const guide: CommandGuide = {
           code: spellCompact,
         },
         "`--format json` prints a summary and a `diagnostics` array with `rule`, `severity`, `path`, `line`, `column`, `end_line`, `end_column`, `message`, `source` and `fixable` for each finding. `sarif`, `junit` and `gitlab` write the reports CI systems read.",
+        "A translation is not held against English: a locale file that `rasp i18n` knows, such as `locales/de.json`, `locale/fr/LC_MESSAGES/django.po` or one that `paths` under `[i18n]` names, is left out when its language is not English. `Cargo.toml` and `pyproject.toml` are left out as in typos, because they can hold its settings.",
         "Files that were left out are counted by reason, for example `Skipped 3 files: 2 binary, 1 lock file`, and `--format json` lists each in `skipped` with its `path` and `reason`, and with `byDesign: true` when it was left out on purpose. They do not change the exit code unless the run is strict: with `--strict`, `strict = true` under `[spell]` in `rasp.toml` or `RASP_STRICT=1`, a file that should have been checked and was not makes the run exit 2.",
         {
           table: {

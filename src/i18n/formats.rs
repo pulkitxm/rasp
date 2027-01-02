@@ -26,8 +26,37 @@ pub(crate) enum Kind {
     Xcstrings,
 }
 
+const ENDINGS: [&[u8]; 11] = [
+    b"json",
+    b"yml",
+    b"yaml",
+    b"po",
+    b"pot",
+    b"arb",
+    b"xlf",
+    b"xliff",
+    b"strings",
+    b"xcstrings",
+    b"xml",
+];
+
+pub(crate) fn may_hold_texts(path: &Path) -> bool {
+    let path = path.as_os_str().as_encoded_bytes();
+    let ending = path
+        .rsplit(|byte| matches!(byte, b'.' | b'/' | b'\\'))
+        .next();
+    ending.is_some_and(|ending| {
+        ENDINGS
+            .iter()
+            .any(|known| ending.eq_ignore_ascii_case(known))
+    })
+}
+
 impl Kind {
     pub(crate) fn from_path(path: &Path) -> Option<Self> {
+        if !may_hold_texts(path) {
+            return None;
+        }
         let name = path.file_name()?.to_str()?;
         let ext = path.extension()?.to_str()?.to_ascii_lowercase();
         Some(match ext.as_str() {

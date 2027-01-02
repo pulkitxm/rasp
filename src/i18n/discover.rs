@@ -184,13 +184,51 @@ fn locale_suffix(stem: &str) -> Option<(String, String, char)> {
     best
 }
 
+fn is_i18n_dir(name: &str) -> bool {
+    I18N_DIRS
+        .iter()
+        .any(|known| name.eq_ignore_ascii_case(known))
+}
+
+#[derive(Debug)]
+pub(crate) struct Catalogs {
+    templates: Vec<(Regex, String)>,
+}
+
+impl Catalogs {
+    pub(crate) fn of(config: &I18nConfig) -> Result<Self> {
+        let templates = configured(&config.paths)?;
+        Ok(Self { templates })
+    }
+
+    pub(crate) fn language(&self, rel: &str) -> Option<String> {
+        let kind = Kind::from_path(Path::new(rel))?;
+        let named = self.templates.iter().find_map(|(template, _)| {
+            let locale = template.captures(rel)?.name("locale")?;
+            Some(locale.as_str().to_owned())
+        });
+        let locale = named.or_else(|| locale_of(rel, kind))?;
+        Some(language(&locale)).filter(|_| is_locale(&locale))
+    }
+}
+
+fn locale_of(rel: &str, kind: Kind) -> Option<String> {
+    let needs_a_folder = matches!(kind, Kind::Json | Kind::Yaml);
+    if needs_a_folder && !rel.split('/').any(is_i18n_dir) {
+        return None;
+    }
+    if kind == Kind::Xliff {
+        let (stem, _) = split_ext(rel.rsplit('/').next().unwrap_or(rel));
+        return locale_suffix(stem).map(|(_, locale, _)| locale);
+    }
+    classify(rel, kind)?.locale
+}
+
 fn classify(rel: &str, kind: Kind) -> Option<Candidate> {
     let segments: Vec<&str> = rel.split('/').collect();
     let (name, dirs) = segments.split_last()?;
     let (stem, ext) = split_ext(name);
-    let i18n_dir = dirs
-        .iter()
-        .any(|d| I18N_DIRS.iter().any(|i| d.eq_ignore_ascii_case(i)));
+    let i18n_dir = dirs.iter().copied().any(is_i18n_dir);
     let inherent = !matches!(kind, Kind::Json | Kind::Yaml);
     let dir_path = dirs.join("/");
     let join = |dir: &str, file: &str| {
@@ -747,7 +785,7 @@ pub(crate) fn resolve_source(
 
 #[cfg(test)]
 mod tests {
-    use super::{Kind, android_qualifier, classify};
+    use super::{Catalogs, Kind, android_qualifier, classify};
 
     fn c(rel: &str, kind: Kind) -> (String, Option<String>, String, bool) {
         let c = classify(rel, kind).unwrap();
@@ -807,5 +845,31 @@ mod tests {
             "not a locale"
         );
         assert_eq!(android_qualifier("pt-BR"), "values-pt-rBR", "qualifier");
+    }
+
+    #[test]
+    fn a_catalog_tells_its_language() {
+        let paths = vec!["texts/{locale}.json".to_owned()];
+        let config = super::I18nConfig {
+            paths,
+            ..Default::default()
+        };
+        let catalogs = Catalogs::of(&config).unwrap();
+        for (path, language) in [
+            ("locales/de-DE.json", Some("de")),
+            ("locales/en-GB.json", Some("en")),
+            ("public/locales/fr/common.json", Some("fr")),
+            ("django/conf/locale/ja/LC_MESSAGES/django.po", Some("ja")),
+            ("app/src/main/res/values-it/strings.xml", Some("it")),
+            ("app/src/main/res/values/strings.xml", None),
+            ("src/messages.fr.xlf", Some("fr")),
+            ("src/messages.xlf", None),
+            ("texts/es.json", Some("es")),
+            ("data/es.json", None),
+            ("locales/fr.md", None),
+            ("i18n/config.json", None),
+        ] {
+            assert_eq!(catalogs.language(path).as_deref(), language, "{path}");
+        }
     }
 }
