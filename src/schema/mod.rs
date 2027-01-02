@@ -883,6 +883,11 @@ fn check_file(
             }
         }
     }
+    let file_name = path
+        .file_name()
+        .map_or_default(|n| n.to_string_lossy().into_owned());
+    let is_config =
+        crate::config::is_config_name(&file_name, cfg!(any(target_os = "macos", windows)));
     let text = match crate::engine::read_text(path) {
         Ok(text) => text,
         Err(error) => {
@@ -894,14 +899,13 @@ fn check_file(
                     Severity::Error,
                     format!("cannot read the file: {error}"),
                 ));
+            } else if is_config || discover && error.kind() != std::io::ErrorKind::InvalidData {
+                drop(crate::skipped::named::<String>(path, Err(error)));
             }
             return (!assigned.is_empty(), found);
         }
     };
-    let file_name = path
-        .file_name()
-        .map_or_default(|n| n.to_string_lossy().into_owned());
-    if crate::config::is_config_name(&file_name, cfg!(any(target_os = "macos", windows))) {
+    if is_config {
         assigned.push(Assigned {
             source: Source::Rasp,
             label: "rasp schema".to_owned(),
