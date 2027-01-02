@@ -230,6 +230,28 @@ pub(super) fn only_reports(script: &str) -> bool {
     })
 }
 
+pub(super) fn only_works_out(script: &str) -> bool {
+    const LOOKS: &[&str] = &[
+        "basename", "cat", "cut", "date", "dirname", "find", "grep", "head", "ls", "sed", "sort",
+        "tail", "tr", "uname", "uniq", "wc",
+    ];
+    let lists = |command: &Command| {
+        let name = command.words.first().map_or("", |word| program(word));
+        let asks = |word: &String| {
+            word.starts_with("--list") || word == "-l" || name == "tox" && word == "list"
+        };
+        matches!(name, "nox" | "tox") && command.words.iter().any(asks)
+    };
+    let is_quiet = |command: &Command| {
+        let name = command.words.first().map_or("", |word| program(word));
+        let is_plain = REPORT.contains(&name) && name != "false" || LOOKS.contains(&name);
+        is_plain || lists(command) || asks_version(command)
+    };
+    script.contains("GITHUB_OUTPUT")
+        && !super::verdict::can_fail(script)
+        && commands(script).iter().all(is_quiet)
+}
+
 fn files_of(command: &Command) -> usize {
     let words = command.words.iter().skip(1);
     words.filter(|word| !word.starts_with('-')).count()

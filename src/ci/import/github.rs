@@ -656,7 +656,18 @@ impl Reader<'_> {
         }
         self.without_powershell(shown, &mut built.steps);
         let is_empty = |step: &Step| commands::only_prepares_or_downloads(&step.run);
-        if self.found.has_left_out(shown) && built.steps.iter().all(is_empty) {
+        let works_out = |step: &Step| commands::only_works_out(&step.run);
+        let is_for_others = job.get("outputs").is_some()
+            && built.steps.iter().any(works_out)
+            && built
+                .steps
+                .iter()
+                .all(|step| is_empty(step) || works_out(step));
+        if is_for_others {
+            built.steps.clear();
+            let why = "only works out values for other jobs";
+            self.found.leave_out(shown, "", why);
+        } else if self.found.has_left_out(shown) && built.steps.iter().all(is_empty) {
             let installs = built.installs.iter().map(|install| install.command.clone());
             let steps = std::mem::take(&mut built.steps);
             for label in installs.chain(steps.iter().map(Step::label)) {
