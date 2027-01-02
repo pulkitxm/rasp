@@ -164,8 +164,8 @@ fn a_fix_that_can_change_what_code_does_is_only_a_suggestion() {
         (
             "noProcessGlobal",
             "a.js",
-            "module.exports = process.argv;\n",
-            "import process from \"node:process\";",
+            "export const words = process.argv;\n",
+            "import process from \"node:process\";\nexport const words = process.argv;\n",
         ),
         (
             "useArrowFunction",
@@ -483,6 +483,42 @@ fn a_rule_about_modules_knows_a_commonjs_file() {
         repo.write("a.js", "open(__dirname);\n");
         assert_eq!(!repo.found().is_empty(), found, "{kind}");
     }
+}
+
+#[test]
+fn a_commonjs_file_gets_no_import_of_process() {
+    let shop = "const shop = require(\"./shop\");\nshop.open(process.argv);\n";
+    stays_as_it_is("noProcessGlobal", "a.js", &[shop]);
+    let typed = format!("import type {{ Shop }} from \"./shop\";\n{shop}");
+    stays_as_it_is("noProcessGlobal", "a.ts", &[&typed]);
+}
+
+#[test]
+fn process_is_imported_once_and_only_where_it_is_there() {
+    assert_eq!(
+        fixed(
+            "noProcessGlobal",
+            "a.js",
+            "import { open } from \"./shop\";\nopen(process.argv, process.env, globalThis.process);\n"
+        ),
+        "import { open } from \"./shop\";\nimport process from \"node:process\";\nopen(process.argv, process.env, globalThis.process);\n"
+    );
+    stays_as_it_is(
+        "noProcessGlobal",
+        "a.js",
+        &["export const isNode = typeof process !== \"undefined\" && process.version;\n"],
+    );
+}
+
+#[test]
+fn a_typescript_file_gets_a_default_import_of_node_only_where_it_has_one() {
+    let text = "export const words = process.argv;\n";
+    stays_as_it_is("noProcessGlobal", "a.ts", &[text]);
+    let fs = "import fs from \"node:fs\";\n";
+    assert_eq!(
+        fixed("noProcessGlobal", "a.ts", &format!("{fs}{text}")),
+        format!("{fs}import process from \"node:process\";\n{text}")
+    );
 }
 
 #[test]
