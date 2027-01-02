@@ -64,9 +64,16 @@ fn line(dir: &Path, args: &[&str]) -> Option<String> {
 
 impl Repo {
     pub(crate) fn of(root: &Path) -> Result<Self> {
-        let top = line(root, &["rev-parse", "--show-toplevel"]).context(
-            "a deployment needs a git repository, so that it is known which commit is out",
-        )?;
+        let top = told(root, &["rev-parse", "--show-toplevel"]).map_err(|error| {
+            if format!("{error:#}").contains("not a git repository") {
+                anyhow::anyhow!(
+                    "a deployment needs a git repository, so that it is known which commit is out; make one with `git init` and commit the project"
+                )
+            } else {
+                error.context("cannot find the git repository of this project")
+            }
+        })?;
+        let top = top.trim_end_matches(['\r', '\n']);
         let common = line(root, &["rev-parse", "--git-common-dir"])
             .context("cannot find the folder of the git repository")?;
         let common = root.join(common);

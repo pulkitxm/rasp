@@ -484,6 +484,18 @@ fn default_parallel() -> usize {
     std::thread::available_parallelism().map_or(2, std::num::NonZero::get)
 }
 
+fn next_step(options: &Options<'_>) -> String {
+    let name = options.target;
+    if options.config.deploy.contains_key(name) {
+        return format!("; `{name}` is a deployment, so start it with `rasp deploy {name}`");
+    }
+    let is_plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
+    if name.is_empty() || !name.chars().all(is_plain) {
+        return String::new();
+    }
+    format!("; to add it, put `run = \"...\"` under [tasks.{name}] in rasp.toml")
+}
+
 pub(crate) fn build(options: &Options<'_>) -> Result<Graph> {
     validate(options.config)?;
     let (kind, requested, description, parallel, fail_fast) = if let Some(pipeline) =
@@ -512,10 +524,11 @@ pub(crate) fn build(options: &Options<'_>) -> Result<Graph> {
     } else {
         let (pipelines, tasks) = known_targets(options.config);
         bail!(
-            "no task or pipeline named `{}`; pipelines: {}; tasks: {}",
+            "no task or pipeline named `{}`; pipelines: {}; tasks: {}{}",
             options.target,
             pipelines.join(", "),
-            tasks.join(", ")
+            tasks.join(", "),
+            next_step(options)
         );
     };
     let requested = if options.only.is_empty() {
