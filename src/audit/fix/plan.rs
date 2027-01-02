@@ -8,6 +8,7 @@ use super::edit::{Change, Edit, Taken, apply, edit, in_order, runs_as_code};
 use super::names::is_in_the_source;
 use super::origin::Nature;
 use super::page::Page;
+use super::pictures::{self, Swap};
 use super::remedies::{Advice, FIXES, Kind, Step, already};
 use super::site::Site;
 use super::sources::{
@@ -58,6 +59,7 @@ impl Fix {
 pub(crate) enum Cure {
     Pages(BTreeMap<String, usize>),
     Font(String),
+    Picture,
     Config,
 }
 
@@ -70,6 +72,20 @@ pub(crate) struct Planned {
     pub(crate) cure: Cure,
     pub(crate) group: bool,
     pub(crate) why: &'static str,
+    pub(crate) swap: Option<Box<Swap>>,
+}
+
+impl Planned {
+    pub(crate) fn files(&self) -> impl Iterator<Item = (&PathBuf, &[Edit])> {
+        let more = self.swap.iter().flat_map(|swap| &swap.more);
+        std::iter::once((&self.path, self.edits.as_slice()))
+            .chain(more.map(|(path, edits)| (path, edits.as_slice())))
+    }
+
+    fn touches(&self) -> impl Iterator<Item = &PathBuf> {
+        let pictures = self.swap.iter().flat_map(|swap| [&swap.new, &swap.old]);
+        self.files().map(|(path, _)| path).chain(pictures)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -409,11 +425,12 @@ impl Plan {
             .unwrap_or_default();
         let mut parts = vec![planned.fix.rule, planned.fix.file.as_str(), line.trim()];
         parts.extend(planned.edits.iter().map(|edit| edit.text.as_str()));
+        parts.extend(planned.swap.iter().map(|swap| swap.shown.as_str()));
         Some(digest(&parts))
     }
 }
 
-fn takes_files(dir: &Path, known: &mut HashMap<PathBuf, bool>) -> bool {
+pub(super) fn takes_files(dir: &Path, known: &mut HashMap<PathBuf, bool>) -> bool {
     *known.entry(dir.to_path_buf()).or_insert_with(|| {
         tempfile::Builder::new()
             .prefix(".rasp-")
@@ -642,31 +659,10 @@ impl<'a> Planner<'a> {
             file: entry.page.display.clone(),
             line: entry.page.line_of_offset(tag.span.start),
         };
-        if !tracked.contains(&path) {
-            return Err(Blocked::new("the file is not in git", vec![place]));
-        }
-        let home = self.site.home(step.page);
-        if let Some(reason) =
-            home.and_then(|home| installed(&path, &home.folder.dir, self.site.vendored))
-        {
+        if let Some(reason) = is_closed(self.site, step.page, tracked) {
             return Err(Blocked::new(reason, vec![place]));
         }
-        let maker = home.and_then(|home| home.maker_of(&path));
-        if let Some(maker) = maker {
-            return Err(Blocked::new(
-                format!("{maker}, so the fix belongs in its source"),
-                vec![place],
-            ));
-        }
         let source = &entry.page.source;
-        if entry.recall("broken", || source.contains('\u{fffd}')) {
-            return Err(Blocked::new("the file is not valid UTF-8", vec![place]));
-        }
-        if entry.recall("generated", || {
-            generated(source) || made_by_generator(&entry.page)
-        }) {
-            return Err(Blocked::new("the file says it is generated", vec![place]));
-        }
         let written = source.get(tag.span.clone()).unwrap_or_default();
         if tags::front_matter_end(source) > 0
             || ["{%", "{{", "<%", "<?"]
@@ -979,6 +975,7 @@ impl<'a> Planner<'a> {
                 cure: Cure::Pages(pages),
                 group: first.group,
                 why,
+                swap: None,
             });
         }
         plan.broken = broken;
@@ -1170,6 +1167,30 @@ fn source_edits(
     Ok(edits)
 }
 
+pub(crate) fn is_closed(site: &Site, page: usize, tracked: &BTreeSet<PathBuf>) -> Option<String> {
+    let entry = site.pages.get(page)?;
+    let path = &entry.path;
+    if !tracked.contains(path) {
+        return Some("the file is not in git".to_owned());
+    }
+    let home = site.home(page);
+    if let Some(reason) = home.and_then(|home| installed(path, &home.folder.dir, site.vendored)) {
+        return Some(reason);
+    }
+    if let Some(maker) = home.and_then(|home| home.maker_of(path)) {
+        return Some(format!("{maker}, so the fix belongs in its source"));
+    }
+    let source = &entry.page.source;
+    if entry.recall("broken", || source.contains('\u{fffd}')) {
+        return Some("the file is not valid UTF-8".to_owned());
+    }
+    entry
+        .recall("generated", || {
+            generated(source) || made_by_generator(&entry.page)
+        })
+        .then(|| "the file says it is generated".to_owned())
+}
+
 pub(crate) const TOGETHER: &str = "the scripts have to change together, and one of them cannot";
 const NOT_CHOSEN: &str = "the scripts have to change together, and some of them are only on pages that you did not choose";
 const TWICE: &str = "the element would have the same attribute twice";
@@ -1278,9 +1299,11 @@ impl Plan {
     pub(crate) fn render(&self, keep: &BTreeSet<usize>) -> Files {
         let mut edits: BTreeMap<&Path, Vec<&Edit>> = BTreeMap::new();
         for (at, planned) in self.fixes.iter().enumerate() {
-            let own = edits.entry(&planned.path).or_default();
-            if keep.contains(&at) {
-                own.extend(&planned.edits);
+            for (path, edit) in planned.files() {
+                let own = edits.entry(path).or_default();
+                if keep.contains(&at) {
+                    own.extend(edit);
+                }
             }
         }
         edits
@@ -1297,10 +1320,17 @@ impl Plan {
         let mut taken: BTreeMap<&Path, Taken<'_>> = BTreeMap::new();
         let mut clashing: BTreeSet<usize> = BTreeSet::new();
         for (at, planned) in self.fixes.iter().enumerate() {
-            let taken = taken.entry(&planned.path).or_default();
-            if planned.edits.iter().all(|edit| taken.has_room_for(edit)) {
-                for edit in &planned.edits {
-                    taken.add(edit);
+            let has_room = planned.files().all(|(path, edits)| {
+                taken
+                    .get(path.as_path())
+                    .is_none_or(|taken| edits.iter().all(|edit| taken.has_room_for(edit)))
+            });
+            if has_room {
+                for (path, edits) in planned.files() {
+                    let taken = taken.entry(path).or_default();
+                    for edit in edits {
+                        taken.add(edit);
+                    }
                 }
             } else {
                 _ = clashing.insert(at);
@@ -1316,7 +1346,9 @@ impl Plan {
         let mut marked: BTreeMap<&Path, Vec<usize>> = BTreeMap::new();
         for (at, planned) in self.fixes.iter().enumerate() {
             if planned.cure != Cure::Config {
-                marked.entry(&planned.path).or_default().push(at);
+                for (path, _) in planned.files() {
+                    marked.entry(path).or_default().push(at);
+                }
             }
         }
         let unsure: BTreeSet<usize> = marked
@@ -1341,7 +1373,9 @@ impl Plan {
             let edits: Vec<&Edit> = fixes
                 .iter()
                 .filter_map(|at| self.fixes.get(*at))
-                .flat_map(|planned| &planned.edits)
+                .flat_map(Planned::files)
+                .filter(|(own, _)| own.as_path() == path)
+                .flat_map(|(_, edits)| edits)
                 .collect();
             apply(before, &edits)
                 .is_some_and(|after| reads_back(&name, before, &after, dialect, &edits))
@@ -1412,7 +1446,9 @@ impl Plan {
 
     fn keep_all(&mut self, planned: &Planned, reason: &str) {
         self.breaks(planned);
-        if planned.covers.is_empty() {
+        if let Some(swap) = &planned.swap {
+            pictures::leave(self, &swap.shown, reason, None);
+        } else if planned.covers.is_empty() {
             self.kept.push(Kept {
                 page: None,
                 about: None,
@@ -1430,6 +1466,20 @@ impl Plan {
     pub(crate) fn leave_unwritable(&mut self, root: &Path, dry_run: bool) {
         let paths: Vec<PathBuf> = self.texts.keys().cloned().collect();
         let mut dirs = HashMap::new();
+        let beside: Vec<PathBuf> = self
+            .fixes
+            .iter()
+            .filter_map(|planned| planned.swap.as_ref())
+            .map(|swap| swap.old.clone())
+            .collect();
+        for path in beside.iter().filter(|_| !dry_run) {
+            if path
+                .parent()
+                .is_some_and(|dir| !takes_files(dir, &mut dirs))
+            {
+                self.forget(path, "its folder is read-only");
+            }
+        }
         for path in paths {
             let Ok(about) = std::fs::symlink_metadata(&path) else {
                 self.forget(&path, "the file is gone");
@@ -1473,7 +1523,8 @@ impl Plan {
         let paths: BTreeMap<String, PathBuf> = self
             .fixes
             .iter()
-            .map(|planned| (relative(&planned.path, root), planned.path.clone()))
+            .flat_map(Planned::touches)
+            .map(|path| (relative(path, root), path.clone()))
             .collect();
         if paths.is_empty() {
             return;
@@ -1504,7 +1555,7 @@ impl Plan {
     fn forget(&mut self, path: &Path, reason: &str) {
         let (dropped, keep): (Vec<Planned>, Vec<Planned>) = std::mem::take(&mut self.fixes)
             .into_iter()
-            .partition(|planned| planned.path == path);
+            .partition(|planned| planned.touches().any(|own| own == path));
         self.fixes = keep;
         for planned in dropped {
             self.keep_all(&planned, reason);
@@ -1512,7 +1563,7 @@ impl Plan {
     }
 }
 
-fn is_behind_a_link(path: &Path, root: &Path) -> bool {
+pub(super) fn is_behind_a_link(path: &Path, root: &Path) -> bool {
     path.ancestors()
         .skip(1)
         .take_while(|folder| *folder != root && folder.starts_with(root))
@@ -1552,6 +1603,7 @@ mod tests {
             cure: Cure::Pages(BTreeMap::new()),
             group: false,
             why: "",
+            swap: None,
         }
     }
 

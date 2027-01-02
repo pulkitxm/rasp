@@ -502,6 +502,21 @@ const S = {
       </tr>
       <tr>
         <td>
+          <code>large-asset</code>
+        </td>
+        <td>safe</td>
+        <td>
+          Save a PNG over the limit as a lossless WebP next to it, when that is
+          smaller and every pixel is the same, and point the image tags and
+          styles at it. The PNG is deleted when git has it and nothing else
+          names it. Unsafe when the picture has half transparent colours that a
+          browser may draw one step of 255 lighter or darker. An animation, a
+          picture with a colour profile and a JPEG stay as they are, with what
+          to do about them.
+        </td>
+      </tr>
+      <tr>
+        <td>
           <code>font-display</code>
         </td>
         <td>safe</td>

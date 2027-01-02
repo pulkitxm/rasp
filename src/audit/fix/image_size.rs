@@ -363,6 +363,10 @@ fn once<T>(slot: &mut Option<T>, value: T) -> Option<()> {
     slot.replace(value).is_none().then_some(())
 }
 
+pub(crate) fn stays_upright(data: &[u8]) -> bool {
+    exif(data).is_some_and(|found| matches!(found.orientation, None | Some(1)))
+}
+
 fn exif(data: &[u8]) -> Option<Exif> {
     let big = match data.get(..4)? {
         b"II*\0" => false,

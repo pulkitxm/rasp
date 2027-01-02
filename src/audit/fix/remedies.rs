@@ -57,7 +57,7 @@ const VIEWPORT: &str = "width=device-width, initial-scale=1";
 const COUNTED: &str = "a script of the page finds a <link> or <meta> by its place";
 pub(crate) const WATCHED: &str = "a style or a script of the page depends on what it changes";
 
-pub(crate) const FIXES: [(&str, Kind); 18] = [
+pub(crate) const FIXES: [(&str, Kind); 19] = [
     ("doctype", Kind::Unsafe),
     ("charset", Kind::Safe),
     ("meta-viewport", Kind::Unsafe),
@@ -68,6 +68,7 @@ pub(crate) const FIXES: [(&str, Kind); 18] = [
     ("image-dimensions", Kind::Safe),
     ("aria-attribute", Kind::Safe),
     ("aria-role", Kind::Unsafe),
+    ("large-asset", Kind::Safe),
     ("link-name", Kind::Safe),
     ("button-name", Kind::Safe),
     ("noopener", Kind::Safe),
@@ -1857,6 +1858,18 @@ fn swaps_source(entry: &SitePage, image: &ElementRef<'_>) -> bool {
                 .iter()
                 .any(|script| swaps(script) && points_at_any(script))
         })
+}
+
+pub(super) fn shown_by_scripts(entry: &SitePage, image: &ElementRef<'_>) -> Option<&'static str> {
+    if entry.selected_by("src") || entry.selected_by("srcset") {
+        Some(WATCHED)
+    } else if swaps_source(entry, image) {
+        Some("a script of the page may show another image in its place")
+    } else if entry.code == Code::Unseen {
+        Some("the page loads a script or text that rasp cannot read")
+    } else {
+        None
+    }
 }
 
 fn swaps(script: &Script) -> bool {

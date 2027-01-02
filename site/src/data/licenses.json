@@ -755,6 +755,11 @@
       "url": "https://github.com/marshallpierce/rust-base64"
     },
     {
+      "name": "bin-rs",
+      "license": "MIT",
+      "url": "https://github.com/mith-mmk/bin-rs"
+    },
+    {
       "name": "biome_analyze",
       "license": "MIT OR Apache-2.0",
       "url": "https://github.com/biomejs/biome"
@@ -1128,6 +1133,11 @@
       "name": "bytecount",
       "license": "Apache-2.0/MIT",
       "url": "https://github.com/llogiq/bytecount"
+    },
+    {
+      "name": "byteorder-lite",
+      "license": "Unlicense OR MIT",
+      "url": "https://github.com/image-rs/byteorder-lite"
     },
     {
       "name": "bytes",
@@ -1590,6 +1600,11 @@
       "url": "https://github.com/smol-rs/fastrand"
     },
     {
+      "name": "fdeflate",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/image-rs/fdeflate"
+    },
+    {
       "name": "fern",
       "license": "MIT",
       "url": "https://github.com/daboross/fern"
@@ -1883,6 +1898,11 @@
       "name": "ignore",
       "license": "Unlicense OR MIT",
       "url": "https://github.com/BurntSushi/ripgrep/tree/master/crates/ignore"
+    },
+    {
+      "name": "image-webp",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/image-rs/image-webp"
     },
     {
       "name": "imperative",
@@ -2630,6 +2650,11 @@
       "url": "https://github.com/taiki-e/pin-project-lite"
     },
     {
+      "name": "png",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/image-rs/image-png"
+    },
+    {
       "name": "portable-atomic",
       "license": "Apache-2.0 OR MIT",
       "url": "https://github.com/taiki-e/portable-atomic"
@@ -2713,6 +2738,11 @@
       "name": "pyproject-toml",
       "license": "MIT",
       "url": "https://github.com/PyO3/pyproject-toml-rs.git"
+    },
+    {
+      "name": "quick-error",
+      "license": "MIT/Apache-2.0",
+      "url": "http://github.com/tailhook/quick-error"
     },
     {
       "name": "quick-xml",
@@ -3743,6 +3773,11 @@
       "name": "web_atoms",
       "license": "MIT OR Apache-2.0",
       "url": "https://github.com/servo/html5ever"
+    },
+    {
+      "name": "webp-rust",
+      "license": "MIT",
+      "url": "https://github.com/mith-mmk/webp-rust"
     },
     {
       "name": "webpki-root-certs",
