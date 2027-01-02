@@ -424,6 +424,33 @@ fn lint_writes_nothing_unless_asked_though_the_config_of_ruff_says_to_fix() {
 }
 
 #[test]
+fn lint_names_what_it_did_not_look_at() {
+    let project = project(&[
+        ("a.md", b"# A\n\n[x](/docs/missing.md)\n"),
+        ("a.js", b"export const a = 1;\n"),
+        ("eslint.config.mjs", b"export default [];\n"),
+        ("b.png", b"\x89PNG\0\0"),
+    ]);
+    let answer = answers(project.path(), &[("lint", json!({}))]).remove(1);
+    let content = &answer["result"]["structuredContent"];
+    let notes = content["notes"].as_array().unwrap();
+    assert_eq!(notes.len(), 2, "{content}");
+    let notes = content["notes"].to_string();
+    assert!(
+        notes.contains("eslint.config.mjs sets up ESLint"),
+        "{notes}"
+    );
+    assert!(notes.contains("1 link starts at the root"), "{notes}");
+    std::fs::remove_file(project.path().join("a.md")).unwrap();
+    std::fs::remove_file(project.path().join("eslint.config.mjs")).unwrap();
+    for tool in ["lint", "check", "spell"] {
+        let answer = answers(project.path(), &[(tool, json!({}))]).remove(1);
+        let content = &answer["result"]["structuredContent"];
+        assert!(content.get("notes").is_none(), "{tool}: {content}");
+    }
+}
+
+#[test]
 fn a_call_for_changed_files_says_when_nothing_changed() {
     let project = project(&[("a.py", b"import os\n")]);
     let git = |args: &[&str]| {

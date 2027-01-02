@@ -9,8 +9,8 @@ use serde_json::{Value, json};
 use super::changed_files;
 use super::mcp::{
     CANCELLED, LEFT_OUT, NOTHING_LOOKED_AT, ToolError, ToolResult, bool_arg, diagnostic_schema,
-    failed_schema, limited, omitted_schema, path_args, paths_schema, project, put_lists, read_only,
-    shorten, skipped_schema, with_note,
+    failed_schema, limited, notes_schema, omitted_schema, path_args, paths_schema, project,
+    put_lists, read_only, shorten, skipped_schema, with_note,
 };
 use super::turns::{self, Use};
 use crate::preview::DIFF_FILE;
@@ -37,6 +37,8 @@ fn findings_schema() -> Value {
             "skipped_omitted": omitted_schema("skipped"),
             "left_out": { "type": "array", "items": { "type": "string" }, "description": LEFT_OUT },
             "left_out_omitted": omitted_schema("left_out"),
+            "notes": notes_schema(),
+            "notes_omitted": omitted_schema("notes"),
             "note": { "type": "string", "description": NOTHING_LOOKED_AT },
             "diff": { "type": "string", "description": "Only with `dry_run`" }
         },
@@ -213,6 +215,16 @@ impl<'a> Runner<'a> {
     fn json(&self, args: &[&str], writes: bool) -> Result<Value, ToolError> {
         read(args, &self.run(args, writes)?)
     }
+
+    fn report(&self, args: &[&str], writes: bool) -> Result<(Value, Vec<String>), ToolError> {
+        let finished = self.run(args, writes)?;
+        let warnings = String::from_utf8_lossy(&finished.stderr)
+            .lines()
+            .filter_map(|line| line.strip_prefix("warning: "))
+            .map(|warning| shorten(warning, 600))
+            .collect();
+        Ok((read(args, &finished)?, warnings))
+    }
 }
 
 fn read(args: &[&str], finished: &child::Finished) -> Result<Value, ToolError> {
@@ -318,10 +330,10 @@ pub(super) fn findings(command: &str, args: &Value, cancelled: &AtomicBool) -> T
     }
     let mut diff = None;
     let mut previewed = None;
-    let report = if dry_run {
+    let (report, warnings) = if dry_run {
         let unusable = |error| ToolError(format!("cannot keep the diff: {error}"));
         let _reading = turns::wait(Use::Reads, cancelled)?;
-        let report = runner.json(&looks, false)?;
+        let report = runner.report(&looks, false)?;
         let folder = child::private_temp_folder().map_err(unusable)?;
         let file = folder.path().join("fixes.diff");
         runner.preview = Some(file.clone());
@@ -331,10 +343,10 @@ pub(super) fn findings(command: &str, args: &Value, cancelled: &AtomicBool) -> T
         report
     } else if fix {
         let _writing = turns::wait(Use::Writes, cancelled)?;
-        runner.json(&[command, "--fix", format, "json"], true)?
+        runner.report(&[command, "--fix", format, "json"], true)?
     } else {
         let _reading = turns::wait(Use::Reads, cancelled)?;
-        runner.json(&looks, false)?
+        runner.report(&looks, false)?
     };
     let fixes = previewed.as_ref().unwrap_or(&report);
     let count = |report: &Value, pointer: &str| {
@@ -356,6 +368,8 @@ pub(super) fn findings(command: &str, args: &Value, cancelled: &AtomicBool) -> T
         "files_checked": count(&report, "/filesChecked")
     });
     let skipped = items(report.get("skipped"));
+    let note = no_file(&report, &runner);
+    let notes = untold(warnings, &skipped, &left_out, note.as_deref());
     let mut failed = all_failures(&report, previewed.as_ref());
     if command == "check" {
         failed = failed
@@ -380,8 +394,27 @@ pub(super) fn findings(command: &str, args: &Value, cancelled: &AtomicBool) -> T
         ("left_out", left_out),
     ];
     put_lists(&mut answer, lists);
-    let note = no_file(&report, &runner);
+    if !notes.is_empty() {
+        put_lists(&mut answer, [("notes", notes)]);
+    }
     Ok(with_note(answer, note))
+}
+
+fn untold(
+    warnings: Vec<String>,
+    skipped: &[Value],
+    left_out: &[Value],
+    note: Option<&str>,
+) -> Vec<Value> {
+    let skipped = skipped.iter().filter_map(|file| file.get("path"));
+    let told: Vec<&str> = skipped.chain(left_out).filter_map(Value::as_str).collect();
+    let is_told = |warning: &String| {
+        note.is_some_and(|note| warning.contains(note) || note.contains(warning.as_str()))
+            || told.iter().any(|path| warning.starts_with(path))
+    };
+    let mut warnings = warnings;
+    warnings.retain(|warning| !is_told(warning));
+    warnings.into_iter().map(Value::String).collect()
 }
 
 fn no_file(report: &Value, runner: &Runner<'_>) -> Option<String> {
