@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use html5gum::emitters::callback::{Callback, CallbackEmitter, CallbackEvent};
-use html5gum::{Span, Tokenizer};
+use html5gum::{Readable as _, Reader, Span, StringReader, Tokenizer};
 
 use crate::extract::{Raw, css, is_mail, plain, srcset};
 
@@ -9,6 +9,67 @@ const HIDDEN: [&str; 12] = [
     "audio", "head", "iframe", "img", "meter", "object", "progress", "script", "select", "style",
     "template", "video",
 ];
+
+const BREATH: u32 = 256;
+
+#[derive(Debug)]
+struct Pause;
+
+impl std::fmt::Display for Pause {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the reader takes a breath")
+    }
+}
+
+impl std::error::Error for Pause {}
+
+struct Breathing<'a> {
+    text: StringReader<'a>,
+    breath: u32,
+    left: u32,
+    is_after_name: bool,
+}
+
+impl Reader for Breathing<'_> {
+    type Error = Pause;
+
+    fn read_byte(&mut self) -> Result<Option<u8>, Pause> {
+        if std::mem::take(&mut self.is_after_name) {
+            self.left = self.left.saturating_sub(1);
+            if self.left == 0 {
+                self.left = self.breath;
+                return Err(Pause);
+            }
+        }
+        let Ok(byte) = self.text.read_byte();
+        Ok(byte)
+    }
+
+    fn try_read_string(&mut self, text: &[u8], case_sensitive: bool) -> Result<bool, Pause> {
+        let Ok(is_there) = self.text.try_read_string(text, case_sensitive);
+        Ok(is_there)
+    }
+
+    fn read_until<'b>(
+        &'b mut self,
+        needle: &[u8],
+        place: &'b mut [u8; 4],
+    ) -> Result<Option<&'b [u8]>, Pause> {
+        let Ok(part) = self.text.read_until(needle, place);
+        self.is_after_name = part == Some(b"=");
+        Ok(part)
+    }
+}
+
+fn read(text: &str, breath: u32, callback: impl Callback<(), usize>) {
+    let reader = Breathing {
+        text: text.to_reader(),
+        breath,
+        left: breath,
+        is_after_name: false,
+    };
+    Tokenizer::new_with_emitter(reader, CallbackEmitter::new(callback)).for_each(drop);
+}
 
 fn is_verbatim(name: &str) -> bool {
     matches!(
@@ -227,7 +288,7 @@ fn walk(text: &str, includes_verbatim: bool) -> Walk {
         includes_verbatim,
         ..Walk::default()
     };
-    Tokenizer::new_with_emitter(text, CallbackEmitter::new(&mut walk)).for_each(drop);
+    read(text, BREATH, &mut walk);
     walk
 }
 
@@ -278,7 +339,7 @@ impl Callback<(), usize> for &mut Shown {
 
 pub(crate) fn shown_text(text: &str) -> String {
     let mut shown = Shown::default();
-    Tokenizer::new_with_emitter(text, CallbackEmitter::new(&mut shown)).for_each(drop);
+    read(text, BREATH, &mut shown);
     let words: Vec<&str> = shown.text.split_whitespace().collect();
     words.join(" ")
 }
@@ -352,6 +413,72 @@ mod tests {
         let found: Vec<String> = links(page, false).into_iter().map(|raw| raw.text).collect();
         assert_eq!(found, ["b.md", "d.md"]);
         assert_eq!(ids(page).collect::<Vec<_>>(), ["y"]);
+    }
+
+    #[test]
+    fn a_pause_of_the_reader_changes_nothing() {
+        let parts = [
+            "<a href=\"b\">",
+            "<p id='c'",
+            " d=\"e&amp;f\"",
+            " g=h&#65;",
+            ">",
+            "</a x=\"y\">",
+            "\r\n",
+            "\r",
+            "\n",
+            "<!--",
+            "-->",
+            "&notin;",
+            "&#x41",
+            "<script>",
+            "</script>",
+            "</scr",
+            "<style>a{}",
+            "</style>",
+            "<!doctype html>",
+            "\"",
+            "'",
+            "=",
+            "/",
+            "<",
+            "\u{e9}",
+            "<![CDATA[",
+            "]]>",
+            "\0",
+            " x ",
+        ];
+        let told = |text: &str, breath: u32| {
+            let mut found = Vec::new();
+            read(
+                text,
+                breath,
+                |event: CallbackEvent<'_>, span: Span<usize>| {
+                    found.push(format!("{event:?} {span:?}"));
+                    None
+                },
+            );
+            found
+        };
+        let mut seed: usize = 7;
+        for _ in 0..20_000 {
+            let mut text = String::new();
+            for _ in 0..12 {
+                seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                text.push_str(parts[(seed >> 33) % parts.len()]);
+            }
+            let whole = told(&text, u32::MAX);
+            assert_eq!(told(&text, 1), whole, "{text:?}");
+            assert_eq!(told(&text, 3), whole, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_tag_with_many_attributes_is_read_quickly() {
+        let many = (0..200_000).fold(String::new(), |tag, n| tag + &format!(" a{n}=\"b.md\""));
+        let began = std::time::Instant::now();
+        assert_eq!(links(&format!("<p{many}>"), false).len(), 0);
+        assert!(began.elapsed() < std::time::Duration::from_secs(10));
     }
 
     #[test]
