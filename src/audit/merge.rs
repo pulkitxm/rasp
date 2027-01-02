@@ -95,7 +95,11 @@ pub(crate) fn merge(mut shards: Vec<Report>) -> Result<Report> {
         merged.runs = shard.runs;
         merged.sites = shard.sites;
         merged.sitemaps = shard.sitemaps;
-        merged.notes = shard.notes;
+        for note in shard.notes {
+            if !merged.notes.contains(&note) {
+                merged.notes.push(note);
+            }
+        }
         merged.left_out = shard.left_out;
         merged.reused += shard.reused;
         merged.static_pages += shard.static_pages;
@@ -162,6 +166,16 @@ mod tests {
         assert_eq!(problem.causes.len(), 1);
         assert_eq!(problem.causes[0].pages, 2);
         assert_eq!(problem.causes[0].examples, ["/a", "/b"]);
+    }
+
+    #[test]
+    fn notes_of_every_shard_stay() {
+        let with = |index: usize, notes: &[&str]| Report {
+            notes: notes.iter().map(|&note| note.to_owned()).collect(),
+            ..shard(index, 2, "/a")
+        };
+        let merged = merge(vec![with(1, &["all", "first"]), with(2, &["all"])]).unwrap();
+        assert_eq!(merged.notes, ["all", "first"]);
     }
 
     #[test]

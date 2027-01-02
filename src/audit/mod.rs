@@ -824,6 +824,7 @@ impl Pass<'_> {
             ));
         }
         report.results = outcome.results;
+        report.notes.extend(summary::warned(&report.results));
         report.failed.extend(outcome.failed);
         report.reused = outcome.reused;
         report.lighthouse = Some(runtime.lighthouse_label);
