@@ -123,6 +123,7 @@ On both pages of the audit the scores for accessibility, performance and SEO are
 - Whether `LD_PRELOAD` and `LD_LIBRARY_PATH` should count for every task (see "Left as it is").
 - Whether this work moves onto `wip-settings-with-all-reviews` (see below).
 - Nobody has seen this branch on macOS or Windows yet.
+- `wip-battle-fixes-0-2-0` is still there: GitHub refused its deletion from this session with 403. Everything in it is in this branch, so it can go.
 
 ## The reader of this branch (READ-FIRST.md, in commit 3a935eb9)
 
