@@ -163,6 +163,18 @@ fn a_break_that_the_formatter_takes_back_is_still_found() {
 }
 
 #[test]
+fn a_type_below_escaping_stays_there() {
+    let source = "func paint(wall: @escaping (Int) -> Int) {\n  wall(1)\n}\n";
+    let (text, fixed, found) = changed_back(source, "{lineLength: 14}");
+    assert!(text.contains("@escaping\n"), "{text}");
+    assert!(fixed.is_empty(), "{fixed:?}\n{text}");
+    assert!(found.is_empty(), "{found:?}\n{text}");
+    let source = "func paint(wall: @escaping\n  (Int) -> Int) {\n  wall(1)\n}\n";
+    assert_eq!(found_with(source, "{}"), ["attribute_name_spacing"]);
+    assert_eq!(found_with(&text, "{}"), ["attribute_name_spacing"]);
+}
+
+#[test]
 fn a_rule_that_the_configuration_names_still_applies() {
     for (rule, source) in SAMPLES {
         let source = formatted(source);

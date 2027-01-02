@@ -1,7 +1,8 @@
 use super::Rule;
 use crate::lint::file::File;
+use crate::lint::layout::starts_line;
 use crate::lint::options::Options;
-use crate::lint::report::Report;
+use crate::lint::report::{Layout, Report};
 use crate::lint::trivia::edit_unless_commented;
 use crate::syntax::{AttributeSyntax, DeclModifierSyntax, Syntax};
 
@@ -27,6 +28,10 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
         if name.trailing_trivia().is_empty() && name.trimmed_description() == "escaping" {
             let end = name.end_position();
             report.at(end, ESCAPING);
+            if let Some(next) = attribute.next_token().filter(|next| starts_line(*next)) {
+                let start = name.start_position();
+                report.accept_from_formatter(end, Layout::Kept(start..next.start_position()));
+            }
             report.edit(end, end..end, " ");
         }
     }
