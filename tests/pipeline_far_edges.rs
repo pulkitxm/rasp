@@ -260,6 +260,54 @@ fn a_folder_of_the_system_does_not_count() {
 }
 
 #[test]
+fn what_cannot_be_understood_above_or_of_another_system_keeps_the_cache() {
+    stays_cached(
+        "a project of Nx with a comment",
+        "libs/a",
+        &[
+            ("nx.json", "{}\n"),
+            ("package.json", "{ \"name\": \"top\" }\n"),
+            (
+                "libs/a/project.json",
+                "{ // a comment\n  \"name\": \"a\" }\n",
+            ),
+            ("libs/a/package.json", "{ \"name\": \"a\" }\n"),
+        ],
+    );
+    stays_cached(
+        "a broken crate beside",
+        "a",
+        &[
+            ("Cargo.toml", "[workspace]\nmembers = [\"a\", \"b\"]\n"),
+            (
+                "a/Cargo.toml",
+                "[package]\nname = \"a\"\nversion = \"1.0.0\"\n",
+            ),
+            ("b/Cargo.toml", "[package\n"),
+        ],
+    );
+    stays_cached(
+        "the plugins of Flutter in the settings above",
+        "android/app",
+        &[
+            (
+                "android/settings.gradle",
+                "pluginManagement {\n  def flutterSdkPath = {\n    return \"x\"\n  }\n  settings.ext.flutterSdkPath = flutterSdkPath()\n  includeBuild(\"${settings.ext.flutterSdkPath}/packages/flutter_tools/gradle\")\n  includeBuild(other)\n}\ninclude \":app\"\n",
+            ),
+            ("android/app/build.gradle", "android {}\n"),
+        ],
+    );
+    stays_cached(
+        "a project of Windows",
+        "app",
+        &[(
+            "app/a.vcxproj",
+            "<Project><ItemGroup><ProjectReference Include=\"$(ReactNativeWindowsDir)Common\\Common.vcxproj\" /></ItemGroup></Project>\n",
+        )],
+    );
+}
+
+#[test]
 fn many_packages_that_share_their_aliases_are_planned_soon() {
     const COUNT: usize = 150;
     let folder = tempfile::tempdir().unwrap();
