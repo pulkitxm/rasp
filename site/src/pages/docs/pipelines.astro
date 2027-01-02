@@ -934,7 +934,12 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       environment that is not on the <code>PATH</code>: one that lies in the
       folder of the task or in a folder above it, such as <code>.venv</code>,
       one that the command names, and the one that Poetry or Pipenv keeps for
-      the project.
+      the project;
+    </li>
+    <li>
+      for Gradle, Maven and mypy, their settings in your home directory, such as{" "}
+      <code>~/.gradle/gradle.properties</code>,{" "}
+      <code>~/.m2/settings.xml</code> and <code>~/.config/mypy/config</code>.
     </li>
   </ul>
   <p>
