@@ -66,6 +66,7 @@ impl Machine {
         }
     }
 
+    #[cfg(unix)]
     fn remove(&self, name: &str) {
         std::fs::remove_file(self.home().join("bin").join(name)).unwrap();
     }
@@ -173,12 +174,14 @@ impl Said {
         }
     }
 
+    #[cfg(unix)]
     fn is_not_stored(&self, task: &str) {
         let warning = format!("! {task} is not cached: files it reads changed during the run");
         assert!(self.0.contains(&warning), "{}", self.0);
     }
 }
 
+#[cfg(unix)]
 const FILES: [(&str, &str); 3] = [
     ("rasp.toml", CONFIG),
     ("install.sh", INSTALL),
@@ -392,10 +395,43 @@ fn what_follows_a_cached_task_is_cached_as_well() {
     second.run("ci").all_cached(&all);
     second.write("after.sh", "cat made made\n");
     let said = second.run("ci");
-    said.all_cached(&["tools", "check", "format", "lint"]);
-    said.all_ran(&["after"]);
+    said.all_cached(&["check", "format", "lint"]);
+    said.all_ran(&["tools", "after"]);
     second.run("ci").all_cached(&all);
+    assert_eq!(second.installs(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_task_behind_a_reused_one_finds_the_program_of_the_setup() {
+    let config = format!(
+        "{CONFIG}\n[tasks.test]\ndeps = [\"check\"]\ninputs = [\"test.sh\"]\nrun = \"sh test.sh\"\n"
+    );
+    let install = format!("[ ! -e \"$HOME/broken\" ] || exit 1\n{INSTALL}");
+    let files = [
+        ("rasp.toml", config.as_str()),
+        ("install.sh", install.as_str()),
+        FILES[2],
+        ("test.sh", "deno --version\n"),
+    ];
+    let all = ["tools", "check", "test"];
+    let first = Machine::new(&files);
+    first.run("test").all_ran(&all);
+    let second = Machine::with_the_cache_of(&first, &files);
+    second.run("test").all_cached(&all);
     assert_eq!(second.installs(), 0);
+    second.write("test.sh", "deno --version && echo more\n");
+    let said = second.run("test");
+    said.all_cached(&["check"]);
+    said.all_ran(&["tools", "test"]);
+    assert!(said.0.contains("  1\n  more\n"), "{}", said.0);
+    let third = Machine::with_the_cache_of(&first, &files);
+    third.write("test.sh", "deno --version && echo more\n");
+    write(&third.home().join("broken"), "");
+    let said = third.run("test").0;
+    for line in ["✗ tools", "✓ check cached", "⊘ test"] {
+        assert!(said.contains(line), "{line} is missing:\n{said}");
+    }
 }
 
 #[cfg(unix)]

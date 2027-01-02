@@ -113,7 +113,8 @@ impl Brought {
 #[derive(Debug, Default)]
 pub(super) struct Setups {
     in_front: Vec<BTreeSet<usize>>,
-    is_behind: Vec<bool>,
+    found_without: BTreeSet<usize>,
+    owed: BTreeMap<usize, BTreeSet<usize>>,
     running: BTreeSet<usize>,
     beside: BTreeMap<usize, BTreeSet<usize>>,
     seen: BTreeMap<usize, Machines>,
@@ -124,7 +125,6 @@ impl Setups {
     pub(super) fn new(graph: &Graph) -> Self {
         let mut all = Self {
             in_front: vec![BTreeSet::new(); graph.nodes.len()],
-            is_behind: vec![false; graph.nodes.len()],
             ..Self::default()
         };
         if !graph.nodes.iter().any(|node| node.spec.setup) {
@@ -134,30 +134,46 @@ impl Setups {
             let Some(node) = graph.nodes.get(*index) else {
                 continue;
             };
-            let is_setup = |dep: &&usize| graph.nodes.get(**dep).is_some_and(|dep| dep.spec.setup);
-            let setups = node.deps.iter().filter(is_setup);
-            let mut in_front: BTreeSet<usize> = setups
-                .filter_map(|dep| all.in_front.get(*dep))
-                .flatten()
-                .copied()
-                .collect();
+            let in_front = node.deps.iter().filter_map(|dep| all.in_front.get(*dep));
+            let mut in_front: BTreeSet<usize> = in_front.flatten().copied().collect();
             if node.spec.setup {
                 _ = in_front.insert(*index);
             }
-            let is_behind =
-                !in_front.is_empty() || node.deps.iter().any(|dep| all.are_in_front_of(*dep));
             if let Some(slot) = all.in_front.get_mut(*index) {
                 *slot = in_front;
-            }
-            if let Some(slot) = all.is_behind.get_mut(*index) {
-                *slot = is_behind;
             }
         }
         all
     }
 
     pub(super) fn are_in_front_of(&self, index: usize) -> bool {
-        self.is_behind.get(index).copied().unwrap_or(false)
+        self.in_front.get(index).is_some_and(|all| !all.is_empty())
+    }
+
+    pub(super) fn found_without(&mut self, index: usize) {
+        _ = self.found_without.insert(index);
+    }
+
+    pub(super) fn owed_to(&mut self, index: usize, deps: &[usize]) -> BTreeSet<usize> {
+        let mut owed = BTreeSet::new();
+        if self.found_without.is_empty() {
+            return owed;
+        }
+        for dep in deps {
+            owed.extend(self.owed.get(dep).into_iter().flatten());
+            if self.found_without.contains(dep) {
+                owed.extend(self.in_front.get(*dep).into_iter().flatten());
+            }
+        }
+        if !owed.is_empty() {
+            drop(self.owed.insert(index, owed.clone()));
+        }
+        owed
+    }
+
+    pub(super) fn is_owed(&self, setup: usize, index: usize) -> bool {
+        let owed = self.owed.get(&index);
+        owed.is_some_and(|owed| owed.contains(&setup))
     }
 
     pub(super) fn users_of(&self, setup: usize) -> Vec<usize> {
@@ -184,8 +200,11 @@ impl Setups {
             .collect()
     }
 
-    pub(super) const fn have_run(&self) -> bool {
-        !self.brought.is_empty()
+    pub(super) fn have_run_for(&self, index: usize) -> bool {
+        let have_run = |setup: &usize| self.brought.iter().any(|(ran, _)| ran == setup);
+        self.in_front
+            .get(index)
+            .is_some_and(|all| all.iter().all(have_run))
     }
 
     pub(super) fn start(&mut self, index: usize, seen: Option<Machines>) {

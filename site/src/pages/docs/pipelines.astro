@@ -921,8 +921,9 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     task brought counts there by that task: its command, its inputs, its
     variables, and the system, its version and the processor. So the same script
     on the same kind of machine reuses the results, and a changed script runs
-    both tasks again. A program that is already there always counts by what it
-    contains.
+    both tasks again. When another task behind them has to run, rasp starts the
+    installing task first, so that the program is there. A program that is
+    already there always counts by what it contains.
   </p>
   <Alert>
     <p>

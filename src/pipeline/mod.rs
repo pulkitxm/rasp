@@ -294,6 +294,7 @@ fn inputs_for(node: &Node) -> Option<Vec<String>> {
 #[derive(Debug)]
 struct Keys {
     keys: Vec<Option<String>>,
+    setups: Setups,
 }
 
 fn affected_base(graph: &Graph, loaded: &Loaded) -> Result<Option<String>> {
@@ -641,7 +642,7 @@ fn compute_keys(graph: &Graph, loaded: &Loaded, secrets: &Secrets, cache: &Cache
     let mut hashes = Hashes::new();
     let mut keys: Vec<Option<String>> = vec![None; graph.nodes.len()];
     let mut early = keys.clone();
-    let setups = Setups::new(graph);
+    let mut setups = Setups::new(graph);
     crate::tools::forget_sql_folders();
     for index in graph.levels.iter().flatten().copied() {
         let key = usable_key(ring, index, &keys, &mut hashes, cache);
@@ -659,7 +660,11 @@ fn compute_keys(graph: &Graph, loaded: &Loaded, secrets: &Secrets, cache: &Cache
                 && before.as_ref().is_some_and(is_known)
             {
                 key.clone_from(&before);
+                setups.found_without(index);
             }
+        }
+        if let Some(node) = graph.nodes.get(index) {
+            drop(setups.owed_to(index, &node.deps));
         }
         for (all, key) in [(&mut keys, key), (&mut early, before)] {
             if let Some(slot) = all.get_mut(index) {
@@ -667,7 +672,7 @@ fn compute_keys(graph: &Graph, loaded: &Loaded, secrets: &Secrets, cache: &Cache
             }
         }
     }
-    Ok(Keys { keys })
+    Ok(Keys { keys, setups })
 }
 
 fn relative_dir(root: &Path, dir: &Path) -> String {
@@ -685,7 +690,7 @@ fn planned(graph: &Graph, keys: &Keys, cache: &Cache, index: usize) -> &'static 
             .nodes
             .iter()
             .enumerate()
-            .filter(|(_, node)| node.deps.contains(&index))
+            .filter(|(user, node)| node.deps.contains(&index) || keys.setups.is_owed(index, *user))
             .map(|(user, _)| planned(graph, keys, cache, user) == "cached")
             .peekable();
         if users.peek().is_some() && users.all(|is_cached| is_cached) {
@@ -1034,6 +1039,13 @@ impl Scheduler<'_> {
         false
     }
 
+    fn blocked_by<'b>(&self, mut deps: impl Iterator<Item = &'b usize>) -> Option<String> {
+        let has_no_result =
+            |outcome: &&Outcome| matches!(outcome.status, Status::Failed | Status::Skipped);
+        deps.find_map(|dep| self.outcomes.get(*dep)?.as_ref().filter(has_no_result))
+            .map(|outcome| outcome.id.clone())
+    }
+
     fn with_deps(&self, first: &[usize], follow: impl Fn(usize) -> bool) -> Vec<usize> {
         let mut wanted: BTreeSet<usize> = first.iter().copied().collect();
         let mut queue = first.to_vec();
@@ -1165,7 +1177,10 @@ impl Scheduler<'_> {
             return setup::remember(&self.cache, node, &record.key);
         }
         self.cache.store(node, record)?;
-        match self.early_of(index).filter(|_| self.setups.have_run()) {
+        match self
+            .early_of(index)
+            .filter(|_| self.setups.have_run_for(index))
+        {
             Some(early) => self.cache.point(&early, &record.key),
             None => Ok(()),
         }
@@ -1480,23 +1495,22 @@ impl Scheduler<'_> {
             .copied()
             .filter(|dep| self.outcomes.get(*dep).is_none_or(Option::is_none))
             .collect();
-        let blocked_by = node
-            .deps
-            .iter()
-            .filter_map(|dep| self.outcomes.get(*dep)?.as_ref())
-            .find(|o| matches!(o.status, Status::Failed | Status::Skipped))
-            .map(|o| o.id.clone());
+        let mut owed = self.setups.owed_to(index, &node.deps);
+        let blocked_by = self.blocked_by(node.deps.iter().chain(&owed));
         if blocked_by.is_some() || self.stopped {
             let outcome = Self::skipped(node, blocked_by);
             self.finish(out, index, outcome)?;
             return Ok(Next::Done);
         }
-        let undemanded: Vec<usize> = missing
+        owed.retain(|setup| self.outcomes.get(*setup).is_none_or(Option::is_none));
+        let mut undemanded: Vec<usize> = missing
             .iter()
             .copied()
             .filter(|dep| !self.is_demanded(*dep))
             .collect();
-        if missing.len() > undemanded.len() || missing.is_empty() && self.running >= graph.parallel
+        if missing.len() > undemanded.len()
+            || owed.iter().any(|setup| self.is_demanded(*setup))
+            || missing.is_empty() && self.running >= graph.parallel
         {
             return Ok(Next::Wait);
         }
@@ -1514,6 +1528,7 @@ impl Scheduler<'_> {
                 self.refresh(&undemanded)?;
             }
         }
+        undemanded.extend(owed);
         if node.spec.setup {
             if !undemanded.is_empty() {
                 self.demand(&undemanded);
@@ -1547,8 +1562,15 @@ impl Scheduler<'_> {
             if !node.spec.outputs.is_empty() {
                 self.files = Files::Changed;
             }
-            for key in [key, self.early_of(index)].into_iter().flatten() {
+            let early = self.early_of(index);
+            for (key, is_early) in [(key, false), (early, true)] {
+                let Some(key) = key else {
+                    continue;
+                };
                 if let Some(outcome) = self.cached(index, node, &key, out)? {
+                    if is_early {
+                        self.setups.found_without(index);
+                    }
                     if let Some(slot) = self.keys.get_mut(index) {
                         *slot = Some(key);
                     }
