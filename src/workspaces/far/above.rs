@@ -12,12 +12,15 @@ use super::{
 };
 use crate::workspaces::{self, detect};
 
-const OF_DOT_NET: [&str; 7] = [
+const OF_DOT_NET: [&str; 10] = [
+    ".editorconfig",
+    ".globalconfig",
     "Directory.Build.props",
     "Directory.Build.targets",
     "Directory.Packages.props",
     "Directory.Build.rsp",
     "global.json",
+    "NuGet.Config",
     "NuGet.config",
     "nuget.config",
 ];

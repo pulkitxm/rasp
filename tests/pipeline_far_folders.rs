@@ -925,6 +925,56 @@ fn a_change_behind_a_link_that_is_behind_a_link_runs_the_task_again() {
     }
 }
 
+const DOT_NET: &[Case] = &[
+    Case {
+        name: ".NET NuGet.Config",
+        config: IN_APP,
+        files: &[("app/a.csproj", "<Project></Project>")],
+        far: "NuGet.Config",
+    },
+    Case {
+        name: ".NET editorconfig",
+        config: IN_APP,
+        files: &[("app/a.csproj", "<Project></Project>")],
+        far: ".editorconfig",
+    },
+    Case {
+        name: ".NET single quotes",
+        config: IN_APP,
+        files: &[
+            (
+                "app/a.csproj",
+                "<Project><ProjectReference Include='..\\lib\\lib.csproj' /></Project>",
+            ),
+            ("lib/lib.csproj", "<Project></Project>"),
+        ],
+        far: "lib/a.cs",
+    },
+    Case {
+        name: ".NET file above",
+        config: IN_APP,
+        files: &[(
+            "app/a.csproj",
+            r#"<Project><Import Project="$([MSBuild]::GetPathOfFileAbove('x.props', '$(MSBuildThisFileDirectory)../'))" /></Project>"#,
+        )],
+        far: "x.props",
+    },
+    Case {
+        name: ".NET key and rules",
+        config: IN_APP,
+        files: &[(
+            "app/a.csproj",
+            "<Project><AssemblyOriginatorKeyFile>..\\key.snk</AssemblyOriginatorKeyFile></Project>",
+        )],
+        far: "key.snk",
+    },
+];
+
+#[test]
+fn a_change_in_what_dot_net_reads_above_a_project_runs_the_task_again() {
+    all_count(DOT_NET);
+}
+
 const COPIES: &[Case] = &[
     Case {
         name: "copy in a built folder",
