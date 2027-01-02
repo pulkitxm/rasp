@@ -387,22 +387,27 @@ fn a_script_above_the_folder_is_linted_like_every_other_file() {
 }
 
 #[test]
-fn a_missing_script_is_refused_as_any_other_missing_path_is() {
+fn a_missing_script_is_refused_in_every_report_of_rasp() {
     let dir = project();
     for args in [
-        &["gone.js"][..],
-        &["gone.js", "web/gone.ts"],
-        &["--deny-warnings", "gone.js"],
-        &["--fix", "gone.js"],
-        &["--output-format", "json", "gone.js"],
+        &["--output-format", "json", "gone.js"][..],
         &["--output-format=sarif", "gone.js"],
+        &["--format", "gitlab", "gone.js", "web/gone.ts"],
+        &["--format=junit", "gone.js"],
+        &["--format", "github", "--deny-warnings", "gone.js"],
     ] {
         let (text, code) = run(dir.path(), "lint", args);
         assert_eq!(code, Some(2), "{args:?}: {text}");
         assert!(text.contains("no such path gone.js"), "{args:?}: {text}");
         assert!(!text.contains("No files found"), "{args:?}: {text}");
     }
-    let (text, code) = run(dir.path(), "lint", &["--format", "default", "gone.js"]);
-    assert_eq!(code, Some(1), "{text}");
-    assert!(text.contains("No files found to lint"), "{text}");
+    for args in [
+        &["gone.js"][..],
+        &["--fix", "gone.js"],
+        &["--format", "default", "gone.js"],
+    ] {
+        let (text, code) = run(dir.path(), "lint", args);
+        assert_eq!(code, Some(1), "{args:?}: {text}");
+        assert!(text.contains("No files found"), "{args:?}: {text}");
+    }
 }
