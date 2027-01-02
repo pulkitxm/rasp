@@ -26,6 +26,17 @@ const SETTINGS_OF_OXLINT: [&str; 4] = [
 ];
 const LOAD_CODE_OF_OXLINT: [&str; 4] = ["\\u", "extends", "jsPlugins", "js_plugins"];
 
+const STARTS_OF_SETTINGS: [&str; 8] = [
+    ".oxlintrc.",
+    ".prettierrc",
+    ".rasp.toml",
+    "oxfmt.config.",
+    "oxlint.config.",
+    "package.",
+    "prettier.config.",
+    "rasp.toml",
+];
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Token {
     Word(String),
@@ -203,7 +214,8 @@ impl Read {
         let mut are_paths = false;
         while let Some(word) = words.next() {
             if are_paths || !word.starts_with('-') {
-                self.paths.push(Some(word).filter(|word| is_inside(word))?.clone());
+                self.paths
+                    .push(Some(word).filter(|word| is_inside(word))?.clone());
             } else if word == "--" {
                 are_paths = true;
             } else if let Some((name, _)) = word.split_once('=') {
@@ -236,9 +248,8 @@ impl Read {
 
     fn xargs(&mut self, mut words: Iter<'_, String>, before: Option<Part>) -> Option<Part> {
         _ = before.filter(|before| *before == Part::Lists)?;
-        let is_a_number = |text: &str| {
-            !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
-        };
+        let is_a_number =
+            |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
         loop {
             let word = words.next()?;
             match word.as_str() {
@@ -251,6 +262,10 @@ impl Read {
                 }
             }
         }
+        _ = words
+            .as_slice()
+            .first()
+            .filter(|name| !name.starts_with('-'))?;
         self.programs.push("xargs");
         self.takes_names = true;
         self.rasp(words)
@@ -325,7 +340,10 @@ fn is_this_rasp(loaded: &Loaded) -> bool {
 }
 
 fn is_listed(path: &str, files: &[String]) -> bool {
-    let path = path.strip_prefix("./").unwrap_or(path).trim_end_matches('/');
+    let path = path
+        .strip_prefix("./")
+        .unwrap_or(path)
+        .trim_end_matches('/');
     matches!(path, "" | ".")
         || files.iter().any(|file| {
             let rest = file.strip_prefix(path);
@@ -358,9 +376,16 @@ fn loads_code(step: Step, path: &Path) -> bool {
 }
 
 fn settings_around(node: &Node, loaded: &Loaded, files: &[String]) -> Option<Vec<PathBuf>> {
-    let mut found: Vec<PathBuf> = files.iter().map(|file| node.dir.join(file)).collect();
-    found.extend(loaded.configs.iter().map(|(path, _)| path.clone()));
-    found.retain(|path| path.is_file());
+    let holds_settings = |file: &&String| {
+        let name = file.rsplit('/').next().unwrap_or(file);
+        STARTS_OF_SETTINGS
+            .iter()
+            .any(|start| name.starts_with(start))
+    };
+    let own = files.iter().filter(holds_settings);
+    let mut found: Vec<PathBuf> = own.map(|file| node.dir.join(file)).collect();
+    let configs = loaded.configs.iter().map(|(path, _)| path);
+    found.extend(configs.filter(|path| path.is_file()).cloned());
     if node.spec.inputs.is_some() {
         found.extend(super::cache::files_in(&node.dir).ok()?);
     }
@@ -383,9 +408,9 @@ fn starts_what_is_known(
     let settings = settings_around(node, loaded, files)?;
     for step in steps.iter().filter(asks_settings) {
         let starts = step::programs_of(*step, &node.dir, files);
-        let loads_the_project = LOAD_THE_PROJECT.iter().any(|name| {
-            starts.contains(*name) && (*step == Step::Lint || *name == "bundle")
-        });
+        let loads_the_project = LOAD_THE_PROJECT
+            .iter()
+            .any(|name| starts.contains(*name) && (*step == Step::Lint || *name == "bundle"));
         if loads_the_project || settings.iter().any(|path| loads_code(*step, path)) {
             return None;
         }

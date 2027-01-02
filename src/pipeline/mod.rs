@@ -534,7 +534,13 @@ fn node_key(
     let own = Own::of(node, ring.loaded, &content.files);
     let mut around = Vec::new();
     for (step, node) in steps_behind(node, own.as_ref()) {
-        around.extend(around_step(node, step, ring.loaded, &content.files, hashes)?);
+        around.extend(around_step(
+            node,
+            step,
+            ring.loaded,
+            &content.files,
+            hashes,
+        )?);
         around.extend(compared(node, ring.loaded, &content)?);
     }
     Ok(Some(cache::key(&KeyParts {

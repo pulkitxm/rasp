@@ -1464,7 +1464,10 @@ pub(crate) fn may_start_node_for(path: &Path) -> bool {
 fn is_read_without_node(config: &Path, shared: Option<&str>) -> bool {
     use super::static_config::{evaluate, evaluate_external};
     shared
-        .map_or_else(|| evaluate(config), |shared| evaluate_external(config, shared))
+        .map_or_else(
+            || evaluate(config),
+            |shared| evaluate_external(config, shared),
+        )
         .is_ok()
 }
 

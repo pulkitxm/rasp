@@ -3007,7 +3007,8 @@
         "loc",
         "env",
         "schema",
-        "audit"
+        "audit",
+        "deadcode"
       ]
     },
     "Workspaces": {
