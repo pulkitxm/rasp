@@ -78,6 +78,25 @@ pub fn own_file(path: &Path) -> Option<Vec<u8>> {
     }
 }
 
+pub fn dead_link(path: &Path) -> Option<io::Error> {
+    let target = std::fs::read_link(path).ok()?;
+    let found = metadata(path).err()?;
+    (found.kind() == ErrorKind::NotFound).then(|| {
+        let why = format!("it is a link to {}, which is not there", target.display());
+        io::Error::new(ErrorKind::NotFound, why)
+    })
+}
+
+pub fn own_settings(path: &Path) -> Option<String> {
+    let text = own_utf8(path);
+    if text.is_none()
+        && let (Some(name), Some(error)) = (UNREAD.get(), dead_link(path))
+    {
+        name(path, &io::Error::other(error.to_string()));
+    }
+    text
+}
+
 pub fn own_text(path: &Path) -> Option<String> {
     let bytes = own_file(path)?;
     let bytes = bytes.strip_prefix(MARK).unwrap_or(&bytes);
