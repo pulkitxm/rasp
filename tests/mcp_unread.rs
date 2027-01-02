@@ -145,6 +145,9 @@ fn every_tool_names_what_was_asked_for_and_left_out() {
         }
         let skipped = content["skipped"].as_array().unwrap();
         assert_eq!(skipped.len(), 1, "{name}: {answer}");
+        assert_eq!(skipped[0]["byDesign"], true, "{name}: {answer}");
+        let note = content["note"].as_str().unwrap_or_default();
+        assert!(note.contains("no file"), "{name}: {answer}");
     }
 }
 
@@ -204,7 +207,7 @@ fn fix_leaves_binary_files_alone_and_names_the_folders_it_left_out() {
     let calls = [("fix", json!({})), ("lint", json!({}))];
     let answers = answers(project.path(), &calls);
     let content = |at: usize| &answers[at]["result"]["structuredContent"];
-    let left = json!([{ "path": "bin.txt", "reason": "binary" }]);
+    let left = json!([{ "path": "bin.txt", "reason": "binary", "byDesign": true }]);
     assert_eq!(content(1)["skipped"], left, "{}", content(1));
     for at in [1, 2] {
         assert_eq!(
@@ -267,6 +270,34 @@ fn a_long_list_says_how_many_entries_it_left_out() {
     let formatted = &answers[3]["result"]["structuredContent"];
     assert_eq!(formatted["failed"].as_array().unwrap().len(), 50);
     assert_eq!(formatted["failed_omitted"], 5, "{formatted}");
+}
+
+#[test]
+fn a_tool_says_when_there_was_nothing_to_look_at() {
+    let empty = project(&[("a.txt", b"hello\n")]);
+    let calls = [
+        ("deadcode", json!({})),
+        ("i18n_check", json!({})),
+        ("i18n_missing", json!({})),
+    ];
+    let notes = |dir: &Path| -> Vec<String> {
+        answers(dir, &calls)
+            .iter()
+            .skip(1)
+            .map(|answer| answer["result"]["structuredContent"]["note"].to_string())
+            .collect()
+    };
+    let found = notes(empty.path());
+    assert!(found[0].contains("nothing to analyze"), "{found:?}");
+    assert!(found[1].contains("no locale files found"), "{found:?}");
+    assert_eq!(found[1], found[2]);
+    let used = project(&[
+        ("package.json", b"{ \"name\": \"a\", \"main\": \"a.js\" }\n"),
+        ("a.js", b"export const a = 1;\n"),
+        ("locales/en.json", b"{ \"hello\": \"Hello\" }\n"),
+        ("locales/fr.json", b"{ \"hello\": \"Bonjour\" }\n"),
+    ]);
+    assert_eq!(notes(used.path()), ["null"; 3]);
 }
 
 #[test]

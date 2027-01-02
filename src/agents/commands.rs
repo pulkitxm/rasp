@@ -9,9 +9,9 @@ use serde_json::{Value, json};
 
 use super::changed_files;
 use super::mcp::{
-    CANCELLED, FILES, LEFT_OUT, ToolError, ToolResult, bool_arg, diagnostic_schema, failed_schema,
-    limited, omitted_schema, path_args, paths_schema, project, put_lists, read_only, shorten,
-    skipped_schema,
+    CANCELLED, FILES, LEFT_OUT, NOTHING_LOOKED_AT, ToolError, ToolResult, bool_arg,
+    diagnostic_schema, failed_schema, limited, omitted_schema, path_args, paths_schema, project,
+    put_lists, read_only, shorten, skipped_schema, with_note,
 };
 use crate::preview::DIFF_FILE;
 use crate::{child, engine};
@@ -37,6 +37,7 @@ fn findings_schema() -> Value {
             "skipped_omitted": omitted_schema("skipped"),
             "left_out": { "type": "array", "items": { "type": "string" }, "description": LEFT_OUT },
             "left_out_omitted": omitted_schema("left_out"),
+            "note": { "type": "string", "description": NOTHING_LOOKED_AT },
             "diff": { "type": "string", "description": "Only with `dry_run`" }
         },
         "required": ["dry_run", "diagnostics", "omitted", "errors", "warnings", "files_checked", "fixed", "files_fixed", "failed", "skipped", "left_out"]
@@ -96,6 +97,7 @@ pub(super) fn tools() -> Vec<Value> {
                     "left_alone_omitted": omitted_schema("left_alone"),
                     "skipped": skipped_schema(),
                     "skipped_omitted": omitted_schema("skipped"),
+                    "note": { "type": "string", "description": NOTHING_LOOKED_AT },
                     "diff": { "type": "string", "description": "Only with `dry_run`" }
                 },
                 "required": ["dry_run", "files", "omitted", "failed", "left_alone", "skipped"]
@@ -146,6 +148,7 @@ pub(super) fn tools() -> Vec<Value> {
                         }
                     },
                     "omitted": { "type": "integer", "description": "Entries left out of `unused`" },
+                    "note": { "type": "string", "description": NOTHING_LOOKED_AT },
                     "failed": failed_schema("What could not be read, so `unused` can be wrong"),
                     "failed_omitted": omitted_schema("failed")
                 },
@@ -205,12 +208,15 @@ impl<'a> Runner<'a> {
     }
 
     fn json(&self, args: &[&str], writes: bool) -> Result<Value, ToolError> {
-        let finished = self.run(args, writes)?;
-        if finished.status.success() && finished.stdout.trim_ascii().is_empty() {
-            return Ok(json!({}));
-        }
-        serde_json::from_slice(&finished.stdout).map_err(|_| failure(&args.join(" "), &finished))
+        read(args, &self.run(args, writes)?)
     }
+}
+
+fn read(args: &[&str], finished: &child::Finished) -> Result<Value, ToolError> {
+    if finished.status.success() && finished.stdout.trim_ascii().is_empty() {
+        return Ok(json!({}));
+    }
+    serde_json::from_slice(&finished.stdout).map_err(|_| failure(&args.join(" "), finished))
 }
 
 pub(super) fn explain_ruff(code: &str, cancelled: &AtomicBool) -> ToolResult {
@@ -367,7 +373,12 @@ pub(super) fn findings(command: &str, args: &Value, cancelled: &AtomicBool) -> T
         ("left_out", left_out),
     ];
     put_lists(&mut answer, lists);
-    Ok(answer)
+    Ok(with_note(answer, no_file(&report)))
+}
+
+fn no_file(report: &Value) -> Option<String> {
+    let message = report.pointer("/noFileChecked/message")?.as_str()?;
+    Some(shorten(message, 600))
 }
 
 pub(super) fn format(args: &Value, cancelled: &AtomicBool) -> ToolResult {
@@ -435,13 +446,23 @@ pub(super) fn format(args: &Value, cancelled: &AtomicBool) -> ToolResult {
         ("skipped", skipped),
     ];
     put_lists(&mut result, lists);
-    Ok(result)
+    Ok(with_note(result, no_file(&report)))
 }
 
 pub(super) fn deadcode(args: &Value, cancelled: &AtomicBool) -> ToolResult {
     let runner = Runner::new(args, cancelled)?;
     let _reading = FILES.read().unwrap_or_else(PoisonError::into_inner);
-    let report = runner.json(&["deadcode", "--reporter", "json"], false)?;
+    let words = ["deadcode", "--reporter", "json"];
+    let finished = runner.run(&words, false)?;
+    let report = read(&words, &finished)?;
+    let is_empty = report.as_object().is_some_and(serde_json::Map::is_empty);
+    let note = is_empty.then(|| {
+        let said = String::from_utf8_lossy(&finished.stderr);
+        let why = said
+            .lines()
+            .find_map(|line| line.strip_prefix("rasp deadcode: "));
+        shorten(why.unwrap_or("nothing to analyze"), 600)
+    });
     let mut unused = Vec::new();
     for issue in items(report.pointer("/js/issues")) {
         for (kind, entries) in issue.as_object().into_iter().flatten() {
@@ -467,7 +488,7 @@ pub(super) fn deadcode(args: &Value, cancelled: &AtomicBool) -> ToolResult {
     let (unused, omitted) = limited(unused);
     let mut answer = json!({ "unused": unused, "omitted": omitted });
     put_lists(&mut answer, [("failed", items(report.get("failed")))]);
-    Ok(answer)
+    Ok(with_note(answer, note))
 }
 
 fn unused_entry(path: Option<&Value>, kind: Option<&Value>, entry: &Value) -> Value {
