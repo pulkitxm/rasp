@@ -193,14 +193,25 @@ fn tools() -> Value {
         {
             "name": "explain",
             "title": "Explain a rule",
-            "description": "Describe one rule: what it flags, its levels in each preset and whether it autofixes.",
+            "description": "Explain the rule id of any finding: of `check`, of `lint`, such as `ruff/F401`, and of this project's own rules. For a rule of `check` it gives its levels in each preset and whether it autofixes.",
             "inputSchema": {
                 "type": "object",
-                "properties": { "rule": { "type": "string", "description": "Rule id such as `no-em-dash`; call `rules` to list ids" } },
+                "properties": { "rule": { "type": "string", "description": "The id as a finding names it, such as `no-em-dash` or `ruff/F401`; `rules` lists those of `check`" } },
                 "required": ["rule"],
                 "additionalProperties": false
             },
-            "outputSchema": rule_schema(),
+            "outputSchema": {
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string" },
+                    "summary": { "type": "string" },
+                    "explanation": { "type": "string", "description": "The long text, when rasp has one" },
+                    "recommended": { "type": "string" },
+                    "strict": { "type": "string" },
+                    "fixable": { "type": "boolean" }
+                },
+                "required": ["id", "summary"]
+            },
             "annotations": read_only()
         },
         {
@@ -376,7 +387,7 @@ fn call(params: &Value, cancelled: &AtomicBool) -> Result<Value, String> {
         "tasks" => tasks::list(&args, cancelled),
         "run" => tasks::run(&args, cancelled),
         "deploy" => tasks::deploy(&args, cancelled),
-        "explain" => tool_explain(&args),
+        "explain" => tool_explain(&args, cancelled),
         "rules" => Ok(json!({ "rules": CATALOG.iter().map(rule_json).collect::<Vec<_>>() })),
         "context" => tool_context(),
         "i18n_check" => tool_i18n_check(&args),
@@ -612,18 +623,42 @@ fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
     }))
 }
 
-fn tool_explain(args: &Value) -> ToolResult {
+fn tool_explain(args: &Value, cancelled: &AtomicBool) -> ToolResult {
     let Some(rule) = args.get("rule").and_then(Value::as_str) else {
         return Err(ToolError(
             "`rule` is required, for example {\"rule\": \"no-em-dash\"}; call `rules` to list ids"
                 .to_owned(),
         ));
     };
-    rules::meta(rule).map(rule_json).ok_or_else(|| {
-        ToolError(format!(
-            "unknown rule `{rule}`; call the `rules` tool to list valid ids"
-        ))
-    })
+    if let Some(meta) = rules::meta(rule) {
+        return Ok(rule_json(meta));
+    }
+    let code = rule.strip_prefix("ruff/").unwrap_or(rule);
+    if code.starts_with(|first: char| first.is_ascii_uppercase())
+        && code.ends_with(|last: char| last.is_ascii_digit())
+        && let Ok(told) = commands::explain_ruff(code, cancelled)
+    {
+        return Ok(json!({
+            "id": format!("ruff/{code}"),
+            "summary": told.get("summary"),
+            "explanation": told.get("explanation"),
+            "fixable": told.get("fix_availability") != Some(&json!("None")),
+        }));
+    }
+    if let Some(place) = crate::cli::explained_elsewhere(rule) {
+        return Ok(json!({ "id": rule, "summary": place }));
+    }
+    if let Some(custom) = rules::custom(rule).map_err(|error| fail(&error))? {
+        return Ok(json!({
+            "id": format!("{}{}", rules::CUSTOM, custom.id),
+            "summary": custom.message,
+            "explanation": rules::custom_text(&custom),
+            "fixable": custom.replace.is_some(),
+        }));
+    }
+    Err(ToolError(format!(
+        "unknown rule `{rule}`; pass an id as a finding names it, or call the `rules` tool to list the rules of `check`"
+    )))
 }
 
 pub(super) fn string_list(args: &Value, key: &str) -> Result<Vec<String>, ToolError> {
@@ -951,13 +986,19 @@ fn get_prompt(params: &Value) -> Result<Value, String> {
                         .to_owned(),
                 );
             };
-            let meta = rules::meta(rule)
-                .ok_or_else(|| format!("unknown rule `{rule}`; read rasp://rules for valid ids"))?;
+            let text = if let Some(meta) = rules::meta(rule) {
+                rule_text(meta)
+            } else {
+                let told = tool_explain(&args, &AtomicBool::new(false))
+                    .map_err(|ToolError(message)| message)?;
+                let part = |key| told.get(key).and_then(Value::as_str).unwrap_or_default();
+                [part("id"), part("summary"), part("explanation")].join("\n\n")
+            };
             Ok(prompt_reply(
                 "Explain a rasp rule",
                 &format!(
                     "Explain this rasp rule to me, show an example that breaks it and how to fix it:\n\n{}",
-                    rule_text(meta)
+                    text.trim_end()
                 ),
             ))
         }
@@ -1129,6 +1170,14 @@ mod tests {
                 .as_str()
                 .unwrap()
                 .contains("# no-em-dash"),
+            "{value}"
+        );
+        let value = reply(
+            r#"{"jsonrpc":"2.0","id":4,"method":"prompts/get","params":{"name":"explain-rule","arguments":{"rule":"hadolint/DL3008"}}}"#,
+        );
+        let text = &value["result"]["messages"][0]["content"]["text"];
+        assert!(
+            text.to_string().contains("a finding of hadolint"),
             "{value}"
         );
         let value = reply(

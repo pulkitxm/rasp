@@ -83,8 +83,8 @@ const guide: CommandGuide = {
               ],
               [
                 "`explain`",
-                "Describes one rule: what it flags, its levels in each preset and whether it autofixes.",
-                "`rule` (required, a rule id such as `no-em-dash`)",
+                "Explains the rule id of any finding: of `check`, with its levels in each preset and whether it autofixes, of `lint`, such as `ruff/F401`, and of the project's own rules.",
+                "`rule` (required, the id as a finding names it)",
               ],
               [
                 "`rules`",

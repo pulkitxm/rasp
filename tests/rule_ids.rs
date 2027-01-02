@@ -84,11 +84,57 @@ fn explain_says_where_a_rule_of_an_engine_is_explained() {
             "nextjs/no-img-element",
             "https://oxc.rs/docs/guide/usage/linter/rules/nextjs/no-img-element",
         ),
+        (
+            "hadolint/DL3008",
+            "a finding of hadolint, which `rasp lint` runs",
+        ),
+        (
+            "typos/recieve",
+            "a misspelled word of typos, which `rasp spell` runs",
+        ),
     ] {
         let run = rasp(dir.path(), &["explain", id]);
         assert_eq!(run.code, Some(2), "{}", run.stdout);
         assert!(run.stderr.contains(place), "{}", run.stderr);
     }
+}
+
+#[test]
+fn explain_prints_a_rule_of_the_project_itself() {
+    let dir = project(&[(
+        "rasp.toml",
+        "[[custom]]\nid = \"no-legacy\"\npattern = \"legacyFetch\"\nmessage = \"Use the new client\"\nfiles = [\"src/**\"]\n",
+    )]);
+    for id in ["custom/no-legacy", "no-legacy"] {
+        let run = rasp(dir.path(), &["explain", id]);
+        assert_eq!(run.code, Some(0), "{}", run.stderr);
+        for text in [
+            "custom/no-legacy\n",
+            "Use the new client",
+            "legacyFetch",
+            "src/**",
+        ] {
+            assert!(run.stdout.contains(text), "{text}: {}", run.stdout);
+        }
+    }
+    let run = rasp(dir.path(), &["explain", "custom/no-legcy"]);
+    assert_eq!(run.code, Some(2));
+}
+
+#[test]
+fn lint_explain_says_which_command_knows_the_rule() {
+    let dir = project(&[]);
+    for (id, place) in [
+        ("no-em-dash", "run `rasp explain no-em-dash`"),
+        ("hadolint/DL3008", "a finding of hadolint"),
+    ] {
+        let run = rasp(dir.path(), &["lint", "--explain", id]);
+        assert_eq!(run.code, Some(2), "{}", run.stdout);
+        assert!(run.stderr.contains(place), "{}", run.stderr);
+    }
+    let run = rasp(dir.path(), &["lint", "--explain", "ruff/F401"]);
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    assert!(run.stdout.contains("unused-import"), "{}", run.stdout);
 }
 
 #[test]

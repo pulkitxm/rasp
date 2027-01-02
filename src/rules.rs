@@ -19,7 +19,7 @@ use regex::Regex;
 use rustc_hash::FxHashMap;
 
 use crate::comments::{self, Comment, Lexed};
-use crate::config::{Config, Preset, RuleSetting};
+use crate::config::{Config, CustomRule, Preset, RuleSetting};
 use crate::diagnostic::{Finding, Severity};
 use crate::glance::Glance;
 use crate::keep::{self, Literals};
@@ -698,6 +698,43 @@ pub(crate) fn is_built_in(id: &str) -> bool {
 pub(crate) fn is_of_another_tool(id: &str) -> bool {
     let family = id.split('/').next().unwrap_or(id);
     meta(id).is_none() && (matches!(family, "ruff" | "oxlint") || ENGINE_FAMILIES.contains(&family))
+}
+
+pub(crate) fn explained_by_its_message(id: &str) -> Option<String> {
+    let (family, rule) = id.split_once('/').unwrap_or((id, id));
+    if rule.is_empty() || !ENGINE_FAMILIES.contains(&family) {
+        return None;
+    }
+    let (command, kind) = if family == "typos" {
+        ("rasp spell", "a misspelled word")
+    } else {
+        ("rasp lint", "a finding")
+    };
+    Some(format!(
+        "`{id}` is {kind} of {family}, which `{command}` runs; the message beside it says what is wrong, and rasp has no longer text about it"
+    ))
+}
+
+pub(crate) fn custom(id: &str) -> anyhow::Result<Option<CustomRule>> {
+    let loaded = crate::config::load(&std::env::current_dir()?, None)?;
+    let mut custom = loaded.config.custom.into_iter();
+    Ok(custom.find(|custom| names_custom(id, &custom.id)))
+}
+
+pub(crate) fn custom_text(rule: &CustomRule) -> String {
+    let files = if rule.files.is_empty() {
+        "every file".to_owned()
+    } else {
+        rule.files.join(", ")
+    };
+    format!(
+        "{CUSTOM}{id}\n\n{message}\n\nA rule of this project, from [[custom]] in rasp.toml\nlevel:   {level}\npattern: {pattern}\nfiles:   {files}\nautofix: {fix}\n\nSuppress one line with a `rasp-ignore {CUSTOM}{id}` comment.\n",
+        id = rule.id,
+        message = rule.message,
+        level = rule.level.label(),
+        pattern = rule.pattern,
+        fix = if rule.replace.is_some() { "yes" } else { "no" },
+    )
 }
 
 const OF_A_KOTLIN_FILE: &str = "ktlint/";

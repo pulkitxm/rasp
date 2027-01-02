@@ -1501,6 +1501,15 @@ fn explain_ruff(raw: &[OsString], at: usize) -> Result<ExitCode> {
         .filter(|(i, _)| *i != at && *i != at + 1)
         .map(|(_, a)| a.clone())
         .collect();
+    let rule = rule.strip_prefix("ruff/").unwrap_or(rule);
+    if python::ruff_code(rule).is_none() {
+        if rules::meta(rule).is_some() {
+            bail!("`{rule}` is a rule of `rasp check`; run `rasp explain {rule}` to read about it");
+        }
+        if let Some(place) = explained_elsewhere(rule) {
+            bail!("{place}");
+        }
+    }
     python::explain(rule, &rest)
 }
 
@@ -4734,7 +4743,7 @@ fn list_rules(json: bool) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn explained_elsewhere(rule: &str) -> Option<String> {
+pub(crate) fn explained_elsewhere(rule: &str) -> Option<String> {
     let code = rule.strip_prefix("ruff/").unwrap_or(rule);
     let is_code = code.ends_with(|c: char| c.is_ascii_digit());
     if cfg!(feature = "python") && is_code && python::ruff_code(code).is_some() {
@@ -4743,7 +4752,9 @@ fn explained_elsewhere(rule: &str) -> Option<String> {
         ));
     }
     let name = rule.strip_prefix("oxlint/").unwrap_or(rule);
-    let (id, _) = oxlint::rule(name).filter(|_| cfg!(feature = "js"))?;
+    let Some((id, _)) = oxlint::rule(name).filter(|_| cfg!(feature = "js")) else {
+        return rules::explained_by_its_message(rule);
+    };
     let (plugin, name) = id.split_once('/').unwrap_or(("eslint", &id));
     if plugin == crate::lint_javascript::OF_BIOME {
         return Some(format!(
@@ -4764,6 +4775,15 @@ fn explain(rule: &str) -> Result<ExitCode> {
     let Some(meta) = rules::meta(rule) else {
         if let Some(place) = explained_elsewhere(rule) {
             bail!("{place}");
+        }
+        if let Some(custom) = rules::custom(rule)? {
+            write!(
+                rasp_write::stdout().lock(),
+                "{}",
+                rules::custom_text(&custom)
+            )?;
+            crate::footer::say(format!("Explained {}{}", rules::CUSTOM, custom.id));
+            return Ok(ExitCode::SUCCESS);
         }
         let ids: Vec<&str> = CATALOG.iter().map(|meta| meta.id).collect();
         bail!("{}", rules::unknown(rule, "", &ids));
