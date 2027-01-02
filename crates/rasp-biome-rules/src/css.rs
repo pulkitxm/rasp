@@ -55,27 +55,35 @@ rules_for! {
     suspicious::use_baseline::UseBaseline,
 }
 
+const MARKS: (&str, &str) = ("<!--", "-->");
+const MARKS_OF_A_DRAWING: (&str, &str) = ("<![CDATA[", "]]>");
+
 const MOST_NESTED_SELECTORS: usize = 1 << 16;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Place {
     Attribute,
+    Drawing,
     Element,
 }
 
 pub fn problems(text: &str, path: &Utf8Path, rules: &Rules) -> Result<Vec<Found>, Problem> {
     let source = CssFileSource::try_from(path).unwrap_or_else(|_| CssFileSource::css());
     let is_module = path.as_str().ends_with(".module.css");
-    checked(text, source, is_module, rules)
+    checked(&without_marks(text, MARKS), source, is_module, rules)
 }
 
 pub fn problems_in_page(text: &str, place: Place, rules: &Rules) -> Result<Vec<Found>, Problem> {
     let kind = match place {
         Place::Attribute => CssEmbeddingKind::HtmlStyleAttribute,
-        Place::Element => CssEmbeddingKind::Html(EmbeddingHtmlKind::Html),
+        Place::Drawing | Place::Element => CssEmbeddingKind::Html(EmbeddingHtmlKind::Html),
+    };
+    let marks = match place {
+        Place::Drawing => MARKS_OF_A_DRAWING,
+        Place::Attribute | Place::Element => MARKS,
     };
     let source = CssFileSource::css().with_embedding_kind(kind);
-    checked(text, source, false, rules)
+    checked(&without_marks(text, marks), source, false, rules)
 }
 
 fn checked(
@@ -84,7 +92,6 @@ fn checked(
     is_module: bool,
     rules: &Rules,
 ) -> Result<Vec<Found>, Problem> {
-    let text = &*without_html_marks(text);
     let plain = CssParserOptions::default().allow_tailwind_directives();
     let modules = plain.allow_css_modules();
     let parse = |options| biome_css_parser::parse_css(text, source, options);
@@ -167,16 +174,14 @@ fn selectors(rule: &CssSyntaxNode) -> usize {
     sizes.sum::<usize>().max(1)
 }
 
-fn without_html_marks(text: &str) -> Cow<'_, str> {
-    const OPEN: &str = "<!--";
-    const CLOSE: &str = "-->";
-    if !text.trim_start().starts_with(OPEN) {
+fn without_marks<'t>(text: &'t str, (open, close): (&str, &str)) -> Cow<'t, str> {
+    if !text.trim_start().starts_with(open) {
         return Cow::Borrowed(text);
     }
-    let bare = text.replacen(OPEN, &" ".repeat(OPEN.len()), 1);
+    let bare = text.replacen(open, &" ".repeat(open.len()), 1);
     let end = bare.trim_end();
-    Cow::Owned(match end.strip_suffix(CLOSE) {
-        Some(before) => format!("{before}{}{}", " ".repeat(CLOSE.len()), &bare[end.len()..]),
+    Cow::Owned(match end.strip_suffix(close) {
+        Some(before) => format!("{before}{}{}", " ".repeat(close.len()), &bare[end.len()..]),
         None => bare,
     })
 }

@@ -105,11 +105,30 @@ fn of_element(element: &HtmlElement) -> Option<(Range<usize>, Place)> {
     let content = element.children().into_iter().next()?;
     let content = content.as_any_html_content()?.as_html_embedded_content()?;
     let range = content.value_token().ok()?.text_range();
-    Some((range.start().into()..range.end().into(), Place::Element))
+    let place = if is_in_a_drawing(element) {
+        Place::Drawing
+    } else {
+        Place::Element
+    };
+    Some((range.start().into()..range.end().into(), place))
+}
+
+fn is_in_a_drawing(element: &HtmlElement) -> bool {
+    let around = element.syntax().ancestors().filter_map(HtmlElement::cast);
+    let mut names = around.filter_map(|element| element.tag_name());
+    names.any(|name| {
+        ["svg", "math"]
+            .iter()
+            .any(|known| name.eq_ignore_ascii_case(known))
+    })
 }
 
 fn is_css(element: &HtmlElement) -> bool {
-    element.find_attribute_by_name("type").is_none()
+    let kind = element.find_attribute_by_name("type");
+    let value = kind
+        .as_ref()
+        .and_then(|kind| kind.as_html_attribute()?.initializer());
+    value.is_none()
         || ["", "text/css", "text/tailwindcss"]
             .iter()
             .any(|kind| element.has_attribute_with_value("type", kind))

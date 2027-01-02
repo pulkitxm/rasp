@@ -63,7 +63,8 @@ pub(super) fn styles(ctx: &FileCtx<'_>, wanted: &[Wanted], options: &Options) ->
         let Some(css) = text.get(place.clone()) else {
             continue;
         };
-        if kind == Place::Attribute && ["&quot;", "&apos;", "&#"].iter().any(|c| css.contains(c)) {
+        let is_written_as_text = kind == Place::Element || css.contains("<![CDATA[");
+        if !is_written_as_text && ["&quot;", "&apos;", "&#"].iter().any(|c| css.contains(c)) {
             let message = "a style with character references such as `&quot;` is not checked";
             let finding = Finding::new(start, place.end + mark, message.to_owned());
             found.push((*first, Outcome::Unchecked, finding));
