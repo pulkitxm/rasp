@@ -106,6 +106,7 @@ pub(crate) struct Case<'a> {
     pub(crate) again: &'a Again<'a>,
 }
 
+pub(crate) use self::remedies::FIXES;
 pub(crate) use self::trial::build;
 
 #[derive(Debug, Default)]
