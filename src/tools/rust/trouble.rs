@@ -61,6 +61,8 @@ const CAUSES: [&str; 5] = [
     "the package `",
 ];
 const BUILD_SCRIPT: &str = "failed to run custom build command for";
+const ECHO: &str = "running: ";
+const CMAKE_ERROR: &str = "CMake Error";
 const STOPPED: &str = "process didn't exit successfully: ";
 const REPEATED_BY_A_WRAPPER: &str = "error: process didn't exit successfully: ";
 const REPORTED_ERRORS: [&str; 2] = ["(exit status: 1)", "(exit code: 1)"];
@@ -184,12 +186,24 @@ fn build_script(said: &str) -> Option<String> {
         .find(|line| line.contains(BUILD_SCRIPT))?
         .trim_start_matches("error: ")
         .trim_end();
-    let cause = said
-        .split_once("--- stderr")
-        .into_iter()
-        .flat_map(|(_, stderr)| stderr.lines())
-        .map(str::trim)
-        .find(|line| !line.is_empty() && !line.starts_with("thread '"));
+    let lines = || {
+        said.split_once("--- stderr")
+            .into_iter()
+            .flat_map(|(_, stderr)| stderr.lines())
+            .map(str::trim)
+            .filter(|line| !line.is_empty() && !line.starts_with(ECHO))
+    };
+    let mut of_cmake = lines().skip_while(|line| !line.starts_with(CMAKE_ERROR));
+    let cause = of_cmake
+        .next()
+        .map(|line| match of_cmake.next() {
+            Some(reason) if line.ends_with(':') => format!("{line} {reason}"),
+            _ => line.to_owned(),
+        })
+        .or_else(|| {
+            let first = lines().find(|line| !line.starts_with("thread '"));
+            first.map(ToOwned::to_owned)
+        });
     Some(cause.map_or_else(|| first.to_owned(), |cause| format!("{first}: {cause}")))
 }
 
@@ -437,6 +451,33 @@ mod tests {
             killed_compiles("error: could not compile `a` (lib) due to 1 previous error\n")
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn the_command_of_a_build_script_is_not_told_as_its_error() {
+        let told = |stderr: &str| {
+            build_script(&format!(
+                "error: failed to run custom build command for `a v0.1.0 (/a)`\n\nCaused by:\n  process didn't exit successfully: `/a/build` (exit status: 101)\n  --- stderr\n  running: cd \"/a/out\" && \"cmake\" \"-DTESTS=OFF\"\n{stderr}\n\n  thread 'main' (7) panicked at lib.rs:1:5:\n\n  command did not execute successfully, got: exit status: 1\n"
+            ))
+            .unwrap()
+        };
+        let start = "failed to run custom build command for `a v0.1.0 (/a)`: ";
+        for (stderr, cause) in [
+            (
+                "  TYPE=Release\n  CMake Error at Find.cmake:230 (message):\n    Could NOT find Vulkan (missing: glslc)\n  Call Stack (most recent call first):",
+                "CMake Error at Find.cmake:230 (message): Could NOT find Vulkan (missing: glslc)",
+            ),
+            (
+                "  gmake: Makefile: No such file or directory",
+                "gmake: Makefile: No such file or directory",
+            ),
+            (
+                "",
+                "command did not execute successfully, got: exit status: 1",
+            ),
+        ] {
+            assert_eq!(told(stderr), format!("{start}{cause}"));
+        }
     }
 
     #[test]
