@@ -6,7 +6,7 @@ mod names;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::OsStr;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use serde_json::Value as Json;
@@ -239,6 +239,7 @@ pub(crate) struct Direct {
     pub(crate) places: BTreeSet<Place>,
     pub(crate) files: BTreeSet<PathBuf>,
     pub(crate) doubt: Option<String>,
+    pub(crate) around: BTreeSet<PathBuf>,
     named: BTreeSet<PathBuf>,
     linked: BTreeSet<PathBuf>,
 }
@@ -254,6 +255,20 @@ fn read(path: &Path) -> Option<String> {
 fn real(path: &Path) -> Option<PathBuf> {
     dunce::canonicalize(path).ok()
 }
+
+fn as_written(folder: &Path, text: &str) -> PathBuf {
+    let mut path = folder.to_path_buf();
+    for part in Path::new(text).components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => _ = path.pop(),
+            part => path.push(part),
+        }
+    }
+    path
+}
+
+const FOLDERS_OF_SETTINGS: [&str; 3] = [".cargo", ".config", "gradle"];
 
 fn without_glob(path: &str) -> &str {
     let Some(at) = path.find(['*', '?', '[', '{']) else {
@@ -881,6 +896,11 @@ impl Reader<'_> {
         if let Some(solution) = self.solution_of_dot_net() {
             drop(self.properties.insert("SolutionDir".to_owned(), solution));
         }
+        for folder in self.folders_above() {
+            let around = FOLDERS_OF_SETTINGS.iter().map(|name| folder.join(name));
+            self.found.around.extend(around);
+            _ = self.found.around.insert(folder);
+        }
         self.look_above();
         let texts = std::mem::take(&mut self.texts);
         for (path, text) in &texts {
@@ -966,7 +986,11 @@ impl Reader<'_> {
                 }
                 let is_absolute = group.iter().any(|text| Path::new(text).is_absolute());
                 is_found |= is_absolute;
-                let Some(path) = self.first(&mentions.folder, group, mention.way) else {
+                let first = self.first(&mentions.folder, group, mention.way);
+                if mention.way != Way::Top {
+                    self.keep_around(&mentions.folder, group, first.as_deref());
+                }
+                let Some(path) = first else {
                     continue;
                 };
                 is_found = true;
@@ -999,6 +1023,19 @@ impl Reader<'_> {
         let wanted = mentions.wanted_of_maven.iter().cloned();
         self.wanted_of_maven.extend(wanted);
         self.follow_composer(manifest, &mentions.folder, &mentions.composer);
+    }
+
+    fn keep_around(&mut self, folder: &Path, texts: &[String], first: Option<&Path>) {
+        for text in texts {
+            let start = without_glob(text);
+            let path = as_written(folder, start);
+            if start == text && first == Some(path.as_path()) {
+                return;
+            }
+            if !path.starts_with(&self.dir) {
+                _ = self.found.around.insert(path);
+            }
+        }
     }
 
     fn keep_names(&mut self, folder: &Path, texts: &[String]) {

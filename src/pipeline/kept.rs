@@ -139,6 +139,7 @@ struct Looked {
     round: usize,
     content: Arc<Content>,
     files: Vec<(PathBuf, Look)>,
+    is_settled: bool,
     direct: Arc<Direct>,
 }
 
@@ -352,16 +353,26 @@ impl Hashes {
         let round = self.round;
         if let Some(known) = self.looked.get_mut(&key)
             && Arc::ptr_eq(&known.content, content)
-            && (known.round == round || changed(&known.files).is_none())
+            && (known.round == round || known.is_settled && changed(&known.files).is_none())
         {
             known.round = round;
             return Arc::clone(&known.direct);
         }
+        let will_be_asked_again = round > 1;
+        let since = SystemTime::now().checked_sub(UNSEEN_STEP);
         let direct = look();
+        let read = direct.files.iter().chain(&direct.around);
+        let files = looks(read.filter(|_| will_be_asked_again).cloned());
+        let is_older = |mark: &Mark| since.is_some_and(|since| mark.is_from_before(since));
+        let is_settled = will_be_asked_again
+            && files.iter().all(|(path, (mark, behind))| {
+                is_older(mark) && behind.iter().all(is_older) || !path.exists()
+            });
         let looked = Looked {
             round,
             content: Arc::clone(content),
-            files: looks(direct.files.iter().cloned()),
+            files,
+            is_settled,
             direct: Arc::clone(&direct),
         };
         drop(self.looked.insert(key, looked));

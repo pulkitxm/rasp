@@ -1185,3 +1185,94 @@ fn a_deleted_package_runs_the_tasks_of_the_packages_that_need_it() {
         git(root, &["reset", "-q", "--hard", "main"]);
     }
 }
+
+#[test]
+fn a_step_that_makes_what_a_dependency_reads_is_seen_by_the_steps_after_it() {
+    const STEPS: &str = r#"[tasks.one]
+run = "true 1"
+cache = true
+workspaces = ["app"]
+
+[tasks.two]
+run = "true 2"
+cache = true
+workspaces = ["app"]
+
+[tasks.three]
+run = "true 3"
+cache = true
+workspaces = ["app"]
+
+[tasks.last]
+run = "true 4"
+cache = true
+workspaces = ["app"]
+
+[tasks.rest]
+run = "sleep 0.05"
+
+[tasks.rests]
+run = "sleep 0.06"
+
+[tasks.make]
+run = "sh make.sh"
+
+[pipelines.ci]
+tasks = ["one", "rest", "two", "rests", "three", "make", "last"]
+parallel = 1
+"#;
+    let root = r#"{"name": "shop", "private": true, "workspaces": ["app", "lib"]}"#;
+    let app = r#"{"name": "app", "dependencies": {"lib": "*"}}"#;
+    for (name, files, make, made) in [
+        (
+            "a folder",
+            vec![(
+                "lib/package.json",
+                r#"{"name": "lib", "dependencies": {"far": "link:../far"}}"#,
+            )],
+            "mkdir -p far\ncp version far/a\n",
+            "far",
+        ),
+        (
+            "a config",
+            vec![
+                ("lib/package.json", r#"{"name": "lib"}"#),
+                ("lib/tsconfig.json", r#"{"extends": "../conf/base.json"}"#),
+            ],
+            "mkdir -p conf\ncp version conf/base.json\n",
+            "conf",
+        ),
+        (
+            "a manifest above",
+            vec![
+                ("lib/package.json", r#"{"name": "lib"}"#),
+                ("lib/go.mod", "module a/lib\nrequire a/far v1.0.0\n"),
+                ("more/far/go.mod", "module a/far\n"),
+            ],
+            "cp work go.work\ncp version more/far/a.go\n",
+            "go.work",
+        ),
+    ] {
+        let dir = project(&[
+            ("package.json", root),
+            ("app/package.json", app),
+            ("rasp.toml", STEPS),
+            ("make.sh", make),
+            ("work", "go 1.21\nuse ./lib\nuse ./more/far\n"),
+        ]);
+        for (path, text) in files {
+            write(dir.path(), path, text);
+        }
+        for version in ["1", "2"] {
+            write(dir.path(), "version", version);
+            let said = run(dir.path(), &["run"]);
+            assert!(!is_cached(&said, "last#app"), "{name} {version}:\n{said}");
+            let path = dir.path().join(made);
+            if path.is_dir() {
+                std::fs::remove_dir_all(path).unwrap();
+            } else {
+                std::fs::remove_file(path).unwrap();
+            }
+        }
+    }
+}
