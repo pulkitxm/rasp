@@ -175,26 +175,28 @@ fn a_fix_that_could_not_be_taken_out_is_named() {
     assert!(project.read("src/lib.rs").ends_with("// mine\n"));
 }
 
-const IN_BETWEEN: &str = r#"{"issues":[{"level":"Warning","code":"x","message":"in between","annotations":[{"kind":"Primary","span":{"file_id":{"path":"a.php"},"start":{"line":1,"column":1},"end":{"line":1,"column":2}}}]}]}"#;
+const IN_BETWEEN: &str = r#"{"error_map":{"a.md":[{"url":"no.md","status":{"text":"in between"},"span":{"line":1,"column":1}}]}}"#;
+const ANSWERS: &str =
+    "for arg; do case \"$arg\" in --output=*) answer=${arg#--output=} ;; esac; done";
 
 #[test]
 fn a_file_that_a_run_saw_in_between_two_equal_saves_is_checked_again() {
-    let project = Project::new(&[("a.php", "<?php\necho 1;\n")]);
+    let project = Project::new(&[("a.md", "# 1\n")]);
     let tool = fake(
         &project,
-        "mago",
+        "lychee",
         &format!(
-            "if grep -q 2 a.php && [ ! -e \"$0.ran\" ]; then\nsleep 1\n: > \"$0.ran\"\necho '{IN_BETWEEN}'\nexit 1\nfi\necho '{{\"issues\":[]}}'"
+            "{ANSWERS}\nif grep -q 2 a.md && [ ! -e \"$0.ran\" ]; then\nsleep 1\n: > \"$0.ran\"\necho '{IN_BETWEEN}' > \"$answer\"\nexit 2\nfi\necho '{{\"error_map\":{{}}}}' > \"$answer\""
         ),
     );
     let mut watch = project.watch_with(
         &["--only", "lint"],
-        &[("RASP_MAGO", &tool), ("RASP_NO_CACHE", Path::new("1"))],
+        &[("RASP_LYCHEE", &tool), ("RASP_NO_CACHE", Path::new("1"))],
     );
     drop(watch.whole_project());
-    project.write("a.php", "<?php\necho 2;\n");
+    project.write("a.md", "# 2\n");
     drop(watch.until(|summary| summary.names("in between")));
-    project.write("a.php", "<?php\necho 2;\n");
+    project.write("a.md", "# 2\n");
     let again = watch.until(|summary| summary.has(" 0 remaining"));
     assert!(again.has(" 1 fixed"), "{again:?}");
     let nothing = watch.quiet(Duration::from_secs(1));
@@ -203,26 +205,26 @@ fn a_file_that_a_run_saw_in_between_two_equal_saves_is_checked_again() {
 
 #[test]
 fn a_file_saved_again_with_the_same_text_during_a_run_is_checked_again() {
-    let project = Project::new(&[("a.php", "<?php\necho 1;\n")]);
+    let project = Project::new(&[("a.md", "# 1\n")]);
     let tool = fake(
         &project,
-        "mago",
+        "lychee",
         &format!(
-            "if grep -q 2 a.php && [ ! -e \"$0.ran\" ]; then\nsleep 1\n: > \"$0.ran\"\nsleep 5\necho '{IN_BETWEEN}'\nexit 1\nfi\necho '{{\"issues\":[]}}'"
+            "{ANSWERS}\nif grep -q 2 a.md && [ ! -e \"$0.ran\" ]; then\nsleep 1\n: > \"$0.ran\"\nsleep 5\necho '{IN_BETWEEN}' > \"$answer\"\nexit 2\nfi\necho '{{\"error_map\":{{}}}}' > \"$answer\""
         ),
     );
-    let ran = project.outside().join("mago.ran");
-    let mut watch = project.watch_with(&["--only", "lint"], &[("RASP_MAGO", &tool)]);
+    let ran = project.outside().join("lychee.ran");
+    let mut watch = project.watch_with(&["--only", "lint"], &[("RASP_LYCHEE", &tool)]);
     drop(watch.whole_project());
-    project.write("a.php", "<?php\necho 2;\n");
+    project.write("a.md", "# 2\n");
     let end = Instant::now() + Duration::from_secs(30);
     while !ran.exists() {
         assert!(Instant::now() < end, "the linter never ran");
         std::thread::sleep(Duration::from_millis(10));
     }
-    let copy = project.outside().join("copy.php");
-    std::fs::write(&copy, "<?php\necho 2;\n").unwrap();
-    std::fs::rename(&copy, project.path("a.php")).unwrap();
+    let copy = project.outside().join("copy.md");
+    std::fs::write(&copy, "# 2\n").unwrap();
+    std::fs::rename(&copy, project.path("a.md")).unwrap();
     let after = watch.until(|summary| !summary.has("still linting"));
     assert!(after.has(" 0 remaining"), "{after:?}");
     let nothing = watch.quiet(Duration::from_secs(1));

@@ -74,7 +74,7 @@ fn findings(root: &Path, edits: &str) -> usize {
 
 #[test]
 fn a_file_or_config_edited_while_scripts_are_linted_is_linted_again() {
-    let script = "#!/bin/sh\necho \"$1\"\n";
+    let script = "#!/bin/sh\nx=$(a)\necho \"$x\"\n";
     let braces = "enable=require-variable-braces\n";
     for (edited, before, during) in [
         ("a.sh", script, "#!/bin/sh\necho $1\n"),

@@ -299,17 +299,19 @@ fn a_config_in_the_home_folder_counts() {
 
 #[cfg(unix)]
 #[test]
-fn a_config_behind_a_link_counts_and_a_link_to_nowhere_does_not() {
+fn a_link_to_no_config_does_not_hide_the_one_above_and_a_loop_is_told() {
     let above = tempfile::tempdir().unwrap();
     let root = &above.path().join("project");
     write(above.path(), ".shellcheckrc", "disable=SC2154\n");
     write(root, "q/a.sh", "#!/bin/sh\necho $x\n");
-    for target in [".shellcheckrc", "nowhere"] {
-        link(target, root.join(".shellcheckrc"));
-        let found = found(&mut rasp(root));
-        assert_eq!(found, [named("q/a.sh", "SC2086")], "{target}");
-        std::fs::remove_file(root.join(".shellcheckrc")).unwrap();
-    }
+    link("nowhere", root.join(".shellcheckrc"));
+    assert_eq!(found(&mut rasp(root)), [named("q/a.sh", "SC2086")]);
+    std::fs::remove_file(root.join(".shellcheckrc")).unwrap();
+    link(".shellcheckrc", root.join(".shellcheckrc"));
+    let report = report(&mut rasp(root));
+    assert_eq!(report["summary"]["complete"], false, "{report}");
+    let told = report["failed"][0]["message"].as_str().unwrap();
+    assert!(told.starts_with("cannot read .shellcheckrc: "), "{report}");
 }
 
 #[cfg(unix)]
@@ -387,7 +389,7 @@ fn a_script_with_too_many_paths_is_named_and_keeps_its_other_findings() {
     for at in 0..24 {
         writeln!(
             heavy,
-            "f{at}() {{ if a; then f{0}; f{0}; fi; f{0}; x=$1; }}",
+            "f{at}() {{ x{at}=$1; if a; then f{0} b; else unset x{at}; f{0} c; fi; y=$x{at}; f{0}; }}",
             at + 1
         )
         .unwrap();

@@ -62,7 +62,8 @@ fn offline(root: &Path, args: &[&str]) -> (String, String) {
     (stdout, stderr)
 }
 
-const MISSING: &str = "mago could not be installed";
+const MISSING: &str = "clang-tidy and mago could not be installed";
+const MISSING_MAGO: &str = "mago could not be installed";
 
 #[test]
 fn lint_says_it_is_incomplete_instead_of_no_problems() {
@@ -79,7 +80,7 @@ fn lint_says_it_is_incomplete_instead_of_no_problems() {
         );
         assert!(!stdout.contains('✓'), "{args:?}: {stdout}");
         assert!(
-            stderr.contains("mago 0.12.0 could not be installed: mago 0.12.0 is not installed and RASP_OFFLINE is set"),
+            stderr.contains("mago 1.66.3 could not be installed: mago 1.66.3 is not installed and RASP_OFFLINE is set"),
             "{stderr}"
         );
     }
@@ -96,8 +97,10 @@ fn lint_json_carries_the_failed_tools() {
         .iter()
         .map(|f| (f["tool"].as_str().unwrap(), f["problem"].as_str().unwrap()))
         .collect();
-    assert_eq!(tools, [("mago", "notInstalled"); 2]);
-    assert!(stdout.contains("the scripts in Dockerfile: "), "{stdout}");
+    assert_eq!(
+        tools,
+        [("mago", "notInstalled"), ("clang-tidy", "notInstalled")]
+    );
     assert!(
         failed
             .iter()
@@ -132,9 +135,11 @@ fn every_lint_format_reports_the_failed_tools() {
     let notes = invocation["toolExecutionNotifications"].to_string();
     for told in [
         r#""tool":"mago","problem":"notInstalled""#,
+        r#""tool":"clang-tidy","problem":"notInstalled""#,
         "not linted without mago",
+        "not linted without clang-tidy",
     ] {
-        assert_eq!(notes.matches(told).count(), 2, "{told}: {notes}");
+        assert_eq!(notes.matches(told).count(), 1, "{told}: {notes}");
     }
     let (junit, _) = offline(dir.path(), &["lint", "--output-format", "junit"]);
     assert!(junit.contains(r#"errors="2""#), "{junit}");
@@ -152,7 +157,7 @@ fn a_file_without_its_tool_keeps_the_findings_of_the_others() {
     ]);
     let (stdout, stderr) = offline(dir.path(), &["lint"]);
     assert!(stdout.contains("hadolint/DL4000"), "{stdout}");
-    assert!(stdout.contains(MISSING), "{stdout}");
+    assert!(stdout.contains(MISSING_MAGO), "{stdout}");
     assert_eq!(stderr.matches("rasp: ").count(), 1, "{stderr}");
 }
 
@@ -210,7 +215,7 @@ fn lint_ends_with_the_incomplete_line_after_other_engines() {
         Some(
             [
                 format!("✗ incomplete: {MISSING}").as_str(),
-                "Skipped 2 files: 2 not linted without mago",
+                "Skipped 2 files: 1 not linted without clang-tidy, 1 not linted without mago",
             ]
             .as_slice()
         ),
@@ -282,7 +287,7 @@ fn an_unwritable_tools_dir_points_at_rasp_tools_dir_before_downloading() {
     let tools = blocker.join("tools");
     let output = rasp(
         dir.path(),
-        &["lint", "Dockerfile"],
+        &["lint", "deploy.php"],
         &[
             ("RASP_TOOLS_DIR", tools.to_str().unwrap()),
             ("HTTPS_PROXY", "http://127.0.0.1:9"),
@@ -332,7 +337,7 @@ fn ci_marks_lint_incomplete_and_reports_the_failed_tools() {
         .map(|f| f["tool"].as_str().unwrap())
         .collect();
     tools.sort_unstable();
-    assert_eq!(tools, ["mago"; 2]);
+    assert_eq!(tools, ["clang-tidy", "mago"]);
 }
 
 #[test]

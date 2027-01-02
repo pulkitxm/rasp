@@ -158,27 +158,11 @@ const LINTERS: &[Lints] = &[
         off: "clang-tidy",
     },
     Lints {
-        files: &[("a b/a.sh", "#!/bin/sh\r\necho é\r\n"), ("empty.sh", "")],
-        unchecked: &["a b/a.sh", "empty.sh"],
-        config: "",
-        program: "shellcheck",
-        problem: DOWNLOADED,
-        off: "shellcheck",
-    },
-    Lints {
-        files: &[(
-            ".github/workflows/ci.yml",
-            "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ls\n",
-        )],
-        unchecked: &[".github/workflows/ci.yml"],
-        config: "",
-        program: "shellcheck",
-        problem: DOWNLOADED,
-        off: "actionlint",
-    },
-    Lints {
-        files: &[("a.php", "<?php\n\n$a = 1;\n")],
-        unchecked: &["a.php"],
+        files: &[
+            ("a b/a.php", "<?php\r\n\r\n$a = 'é';\r\n"),
+            ("empty.php", ""),
+        ],
+        unchecked: &["a b/a.php", "empty.php"],
         config: "",
         program: "mago",
         problem: DOWNLOADED,
@@ -335,13 +319,8 @@ fn a_linter_that_is_turned_off_may_be_missing() {
         }
         for rules in [
             format!(
-                "[rules]\n{0} = \"off\"\n\"{0}/{1}\" = \"error\"\n",
-                case.off,
-                if case.off == "actionlint" {
-                    "shellcheck"
-                } else {
-                    "one"
-                }
+                "[rules]\n{0} = \"off\"\n\"{0}/one\" = \"error\"\n",
+                case.off
             ),
             format!(
                 "[rules]\n{0} = \"off\"\n\n[[overrides]]\nfiles = [\"**\"]\nrules = {{ {0} = \"warn\" }}\n",
@@ -455,28 +434,32 @@ fn a_family_that_stays_on_keeps_its_program_needed() {
 }
 
 #[test]
-fn a_workflow_can_do_without_shellcheck() {
+fn scripts_and_workflows_need_no_program() {
     let workflow =
-        "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ls\n";
-    for rule in ["shellcheck", "\"actionlint/shellcheck\""] {
+        "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ls $1\n";
+    for (rules, is_found) in [
+        ("", true),
+        ("shellcheck = \"off\"\n", false),
+        ("\"actionlint/shellcheck\" = \"off\"\n", false),
+        (
+            "shellcheck = \"off\"\n\"actionlint/shellcheck\" = \"warn\"\n",
+            true,
+        ),
+    ] {
         let project = Bare::new(&[
             (".github/workflows/ci.yml", workflow),
-            ("rasp.toml", &format!("[rules]\n{rule} = \"off\"\n")),
+            ("a b/a.sh", "#!/bin/sh\r\necho é\r\n"),
+            ("empty.sh", ""),
+            ("rasp.toml", &format!("[rules]\n{rules}")),
         ]);
-        let ran = project.rasp(&["lint"]);
-        assert_eq!(ran.code, Some(0), "{}", ran.both());
-        assert!(!ran.both().contains("shellcheck"), "{}", ran.both());
+        for args in [&["lint"][..], &["init"]] {
+            let ran = project.rasp(args);
+            assert_ne!(ran.code, Some(2), "{args:?} {rules}{}", ran.both());
+            assert!(!ran.both().contains("installed"), "{}", ran.both());
+        }
+        let found = project.rasp(&["lint"]).both();
+        assert_eq!(found.contains("SC2086"), is_found, "{rules}{found}");
     }
-    let project = Bare::new(&[
-        (".github/workflows/ci.yml", workflow),
-        (
-            "rasp.toml",
-            "[rules]\nshellcheck = \"off\"\n\"actionlint/shellcheck\" = \"warn\"\n",
-        ),
-    ]);
-    let ran = project.rasp(&["lint"]);
-    assert_eq!(ran.code, Some(2), "{}", ran.both());
-    assert!(ran.stderr.contains("shellcheck"), "{}", ran.both());
 }
 
 #[test]
@@ -758,7 +741,7 @@ fn the_way_out_names_everything_that_keeps_the_tool_on() {
     let rustc = "[rules]\nclippy = \"off\"\nrustc = \"off\"\n\"rustc/dead_code\" = \"warn\"\n";
     let folders =
         "[[overrides]]\nfiles = [\"a/**\"]\nrules = { clippy = \"off\", rustc = \"warn\" }\n";
-    let shellcheck = "[rules]\nshellcheck = \"off\"\n\"shellcheck/SC2086\" = \"warn\"\n";
+    let mago = "[rules]\nmago = \"off\"\n\"mago/no-empty\" = \"warn\"\n";
     let manifest = "[package]\nname = \"a\"\n";
     for (config, files, hint) in [
         (
@@ -777,9 +760,9 @@ fn the_way_out_names_everything_that_keeps_the_tool_on() {
             "turn it off with `rustc = \"off\"` and `clippy = \"off\"` under [rules] and [[overrides]]\n",
         ),
         (
-            shellcheck,
-            &[("a.sh", "echo $1\n")],
-            "turn it off with `\"shellcheck/SC2086\" = \"off\"` under [rules]\n",
+            mago,
+            &[("a.php", "<?php\n")],
+            "turn it off with `\"mago/no-empty\" = \"off\"` under [rules]\n",
         ),
     ] {
         let project = Bare::new(files);
@@ -856,12 +839,12 @@ fn only_java_rules_that_rasp_lacks_name_java() {
 #[test]
 fn init_does_not_download_what_is_turned_off() {
     let project = Bare::new(&[
-        ("a.sh", "echo a\n"),
+        ("a.md", "# a\n"),
         ("A.java", "class A {}\n"),
         ("a.rb", "puts 1\n"),
         (
             "rasp.toml",
-            "[rules]\nshellcheck = \"off\"\ncheckstyle = \"off\"\nrubocop = \"off\"\n\n[fmt]\noff = [\"google-java-format\", \"rubocop\"]\n",
+            "[rules]\nlinks = \"off\"\ncheckstyle = \"off\"\nrubocop = \"off\"\n\n[fmt]\noff = [\"google-java-format\", \"rubocop\"]\n",
         ),
     ]);
     let ran = project.rasp(&["init"]);
@@ -877,7 +860,7 @@ fn init_does_not_download_what_is_turned_off() {
     );
     let ran = project.rasp(&["init"]);
     assert_eq!(ran.code, Some(2), "{}", ran.both());
-    assert!(ran.both().contains("shell: shellcheck "), "{}", ran.both());
+    assert!(ran.both().contains("markdown: lychee "), "{}", ran.both());
     let markdown = Bare::new(&[("a.md", "a\n"), ("rasp.toml", "[rules]\nlinks = \"off\"\n")]);
     let ran = markdown.rasp(&["init"]);
     assert_eq!(ran.code, Some(0), "{}", ran.both());
@@ -1227,19 +1210,15 @@ fn init_asks_for_what_a_partly_turned_off_language_still_needs() {
     assert!(!ran.stdout.contains("turned off"), "{}", ran.both());
     assert!(!ran.stdout.contains("not installed"), "{}", ran.both());
     for (rules, is_needed) in [
-        ("shellcheck = \"off\"\n", false),
-        ("\"actionlint/shellcheck\" = \"off\"\n", false),
+        ("links = \"off\"\n", false),
+        ("links = \"off\"\n\"links/broken\" = \"warn\"\n", true),
         (
-            "shellcheck = \"off\"\n\"actionlint/shellcheck\" = \"warn\"\n",
-            true,
-        ),
-        (
-            "\"actionlint/shellcheck\" = \"off\"\n\n[[overrides]]\nfiles = [\"**\"]\nrules = { actionlint = \"warn\" }\n",
+            "links = \"off\"\n\n[[overrides]]\nfiles = [\"**\"]\nrules = { links = \"warn\" }\n",
             true,
         ),
     ] {
         let project = Bare::new(&[
-            (".github/workflows/ci.yml", "on: push\n"),
+            ("a.md", "# a\n"),
             ("rasp.toml", &format!("[rules]\n{rules}")),
         ]);
         let ran = project.rasp(&["init"]);
@@ -1249,12 +1228,7 @@ fn init_asks_for_what_a_partly_turned_off_language_still_needs() {
             "{rules}{}",
             ran.both()
         );
-        assert_eq!(
-            ran.both().contains("shellcheck"),
-            is_needed,
-            "{}",
-            ran.both()
-        );
+        assert_eq!(ran.both().contains("lychee "), is_needed, "{}", ran.both());
     }
 }
 
