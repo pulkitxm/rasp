@@ -540,7 +540,7 @@ pub(crate) fn new_command(command: NewCommand) -> Result<ExitCode> {
 }
 
 pub(crate) fn run(args: &WorkspacesArgs) -> Result<ExitCode> {
-    let cwd = std::env::current_dir()?;
+    let cwd = crate::canonical::current_folder()?;
     let workspace = Workspace::load(&cwd)?;
     let affected = args
         .affected

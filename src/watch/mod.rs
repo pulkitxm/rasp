@@ -254,7 +254,7 @@ pub(crate) fn run(args: &WatchArgs) -> Result<ExitCode> {
     let (send, receive) = channel();
     let stop = send.clone();
     stop::on_request(move || drop(stop.send(Message::Stop)))?;
-    let cwd = std::env::current_dir()?.canonicalize()?;
+    let cwd = crate::canonical::current_folder()?.canonicalize()?;
     let _scratch = scratch::open()?;
     let mut owed = BTreeSet::new();
     loop {

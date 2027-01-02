@@ -919,7 +919,7 @@ fn search(root: &Root, origins: &[Origin]) -> Result<Found> {
 }
 
 pub(crate) fn run(args: &ImportArgs) -> Result<ExitCode> {
-    let cwd = std::env::current_dir()?;
+    let cwd = crate::canonical::current_folder()?;
     let root = crate::cli::git_toplevel(&cwd).unwrap_or(cwd);
     import(&root, &args.from, args.dry_run)
 }
