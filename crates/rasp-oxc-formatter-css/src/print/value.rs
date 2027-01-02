@@ -21,8 +21,8 @@ use oxc_css_parser::{
         Function, FunctionName, ImportantAnnotation, InterpolableIdent, InterpolableStr,
         LessBinaryOperation, LessEscapedStr, LessOperationOperatorKind, LessParenthesizedOperation,
         Number, SassBinaryExpression, SassBinaryOperator, SassBinaryOperatorKind,
-        SassInterpolatedIdent, SassInterpolatedIdentElement, SassUnaryOperatorKind, Str, Url,
-        UrlValue,
+        SassInterpolatedIdent, SassInterpolatedIdentElement, SassList, SassUnaryOperatorKind, Str,
+        Url, UrlValue,
     },
     token::{Token, TokenWithSpan},
 };
@@ -1216,6 +1216,11 @@ pub(super) fn write_declaration_value<'a>(
         return;
     }
 
+    if let Some(list) = interpolated_list(values, f) {
+        write_interpolated_list(list, ctx, f);
+        return;
+    }
+
     let divides_nothing = f.options().variant == CssVariant::Scss
         && values.len() > 1
         && f.context().source_text().text_for(&to_span(values[values.len() - 1].span())) == "/";
@@ -1943,6 +1948,91 @@ pub(super) fn is_signed_function(value: &ComponentValue<'_>, source: SourceText<
     matches!(value, ComponentValue::Function(_)) && starts_with_sign(value, source)
 }
 
+fn interpolated_value<'b, 'a>(value: &'b ComponentValue<'a>) -> Option<&'b ComponentValue<'a>> {
+    let ComponentValue::InterpolableIdent(InterpolableIdent::SassInterpolated(interp)) = value
+    else {
+        return None;
+    };
+    match interp.elements {
+        [SassInterpolatedIdentElement::Expression(interpolation)] => Some(&interpolation.expr),
+        _ => None,
+    }
+}
+
+fn interpolated_operation<'b, 'a>(
+    value: &'b ComponentValue<'a>,
+    pending: &[comments::CssComment],
+) -> Option<&'b SassBinaryExpression<'a>> {
+    let Some(ComponentValue::SassBinaryExpression(binary)) = interpolated_value(value) else {
+        return None;
+    };
+    let span = to_span(value.span());
+    comments_between(pending, span.start, span.end).is_empty().then_some(binary)
+}
+
+pub(super) fn interpolated_list<'b, 'a>(
+    values: &'b [ComponentValue<'a>],
+    f: &CssFormatter<'_, 'a>,
+) -> Option<&'b SassList<'a>> {
+    let [value] = values else { return None };
+    let Some(ComponentValue::SassList(list)) = interpolated_value(value) else {
+        return None;
+    };
+    let commas = list.comma_spans?.len();
+    let span = to_span(value.span());
+    let has_comments =
+        f.context().comments().iter_before(span.end).any(|comment| comment.span.start > span.start);
+    (commas > 0 && commas < list.elements.len() && !has_comments).then_some(list)
+}
+
+pub(super) fn write_interpolated_list<'a>(
+    list: &SassList<'a>,
+    ctx: ValueContext<'a>,
+    f: &mut CssFormatter<'_, 'a>,
+) {
+    let breaks_all = !ctx.is_custom_property();
+    let ctx = ValueContext { in_interpolation: true, in_list: true, ..ctx };
+    let entry = |i: usize| {
+        format_with(move |f: &mut CssFormatter<'_, 'a>| {
+            let values = match &list.elements[i] {
+                ComponentValue::SassList(inner) if inner.comma_spans.is_none() => inner.elements,
+                value => std::slice::from_ref(value),
+            };
+            if i == 0 {
+                let head = text("#{");
+                write_led_comma_group(Frame::with_head(&head), &[], values, ctx, f);
+            } else {
+                write_signed_comma_group(values, true, ctx, f);
+            }
+            write!(f, if i + 1 == list.elements.len() { "}" } else { "," });
+        })
+    };
+    if ctx.in_args {
+        write!(f, entry(0));
+        for i in 1..list.elements.len() {
+            write!(f, [soft_line_break_or_space(), entry(i)]);
+        }
+        return;
+    }
+    let body = format_with(|f: &mut CssFormatter<'_, 'a>| {
+        if breaks_all {
+            for i in 0..list.elements.len() {
+                write!(f, [hard_line_break(), entry(i)]);
+            }
+            return;
+        }
+        if !ctx.no_leading_softline {
+            write!(f, soft_line_break());
+        }
+        let mut filler = f.fill();
+        for i in 0..list.elements.len() {
+            filler.entry(&soft_line_break_or_space(), &entry(i));
+        }
+        filler.finish();
+    });
+    write!(f, group(&indent(&body)));
+}
+
 fn write_signed_comma_group<'a>(
     values: &[ComponentValue<'a>],
     after_separator: bool,
@@ -1994,7 +2084,7 @@ pub(super) fn write_comma_group<'a>(
             let content = format_with(move |f: &mut CssFormatter<'_, 'a>| {
                 write_component_value(value, ValueContext { sole_interpolation: true, ..ctx }, f);
             });
-            let mut filler = f.fill();
+            let mut filler = ValueFill::new(f);
             filler.entry(&soft_line_break_or_space(), &content);
             filler.finish();
         } else {
@@ -2144,7 +2234,12 @@ pub(super) fn write_led_comma_group<'a>(
             let start = values[i].span().start;
             let run_end_pos = values[run_end - 1].span().end;
             let is_last_run = run_end == values.len();
-            if let [ComponentValue::SassBinaryExpression(binary)] = run
+            let (operation, is_interpolated) = match run {
+                [ComponentValue::SassBinaryExpression(binary)] => (Some(binary), false),
+                [value] => (interpolated_operation(value, &pending), true),
+                _ => (None, false),
+            };
+            if let Some(binary) = operation
                 && values.len() > 1
                 && (i > 0 || lead.is_empty())
                 && !matches!(sep, Separator::Space)
@@ -2161,7 +2256,20 @@ pub(super) fn write_led_comma_group<'a>(
                     _ => write!(f, soft_line_break_or_space()),
                 });
                 let head = if i == 0 { frame } else { Frame::default() };
-                fill_sass_binary(&mut filler, Some(&separator), head, binary, ctx, source, scss);
+                let ctx = ValueContext {
+                    in_interpolation: ctx.in_interpolation || is_interpolated,
+                    ..ctx
+                };
+                let braces = if is_interpolated { ("#{", "}") } else { ("", "") };
+                fill_sass_binary(
+                    &mut filler,
+                    Some(&separator),
+                    (head, braces),
+                    binary,
+                    ctx,
+                    source,
+                    scss,
+                );
                 i = run_end;
                 continue;
             }
@@ -3158,7 +3266,7 @@ pub(super) fn write_sass_binary<'a>(
     let scss = matches!(f.options().variant, CssVariant::Scss);
     let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
         let mut filler = ValueFill::new(f);
-        fill_sass_binary(&mut filler, None, frame, binary, ctx, source, scss);
+        fill_sass_binary(&mut filler, None, (frame, ("", "")), binary, ctx, source, scss);
         for flag in frame.flag_entries() {
             filler.entry(&soft_line_break_or_space(), &flag);
         }
@@ -3170,7 +3278,7 @@ pub(super) fn write_sass_binary<'a>(
 fn fill_sass_binary<'a>(
     filler: &mut ValueFill<'_, '_, 'a>,
     lead: Option<&dyn Format<'a, CssFormatContext<'a>>>,
-    frame: Frame<'_, 'a>,
+    (frame, (opening, closing)): (Frame<'_, 'a>, (&'static str, &'static str)),
     binary: &SassBinaryExpression<'a>,
     ctx: ValueContext<'a>,
     source: SourceText<'a>,
@@ -3211,9 +3319,11 @@ fn fill_sass_binary<'a>(
             && i > 0
             && parts[i - 1].1.is_some_and(|op| is_comparison(&op.kind));
         let is_first = i == 0;
+        let is_last = run_end + 1 == parts.len();
         let content = format_with(move |f: &mut CssFormatter<'_, 'a>| {
             if is_first {
                 frame.write_head(f);
+                write!(f, opening);
             }
             for (j, (operand, op)) in run.iter().enumerate() {
                 // A comment between the operands and operators stays there
@@ -3232,6 +3342,9 @@ fn fill_sass_binary<'a>(
                         write!(f, " ");
                     }
                 }
+            }
+            if is_last {
+                write!(f, closing);
             }
         });
         // Media feature values (`ValueContext::no_break`) are flat text and never break
