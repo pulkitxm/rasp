@@ -720,6 +720,7 @@ pub(crate) fn xml_escape(text: &str) -> String {
             '"' => escaped.push_str("&quot;"),
             '\'' => escaped.push_str("&apos;"),
             '\t' | '\n' | '\r' => escaped.push(c),
+            '\u{fffe}' | '\u{ffff}' => escaped.push(char::REPLACEMENT_CHARACTER),
             c if c.is_control() => {}
             c => escaped.push(c),
         }
@@ -1029,6 +1030,14 @@ pub(crate) fn fmt_report(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn xml_holds_only_characters_that_xml_allows() {
+        assert_eq!(
+            super::xml_escape("a\u{ffff}\u{fffe}\u{0}\u{1b}<b>\u{1f600}\n"),
+            "a\u{fffd}\u{fffd}&lt;b&gt;\u{1f600}\n"
+        );
+    }
+
     #[test]
     fn a_long_line_is_cut_between_characters() {
         let long = "\u{e9}a".repeat(80);
