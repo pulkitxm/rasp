@@ -178,7 +178,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--unsafe-fixes",
-              text: "Also apply ruff's unsafe fixes, except the removal of an import that another file of the project needs.",
+              text: "Also apply ruff's unsafe fixes, except the removal of an import that another file of the project needs, or a move of it under `if TYPE_CHECKING:`.",
             },
             {
               flag: "--diff",

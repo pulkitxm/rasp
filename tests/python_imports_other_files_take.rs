@@ -24,10 +24,10 @@ fn lint(dir: &Path, args: &[&str]) -> String {
 const FIX: [&str; 2] = ["--fix", "--unsafe-fixes"];
 
 fn is_kept(files: &[(&str, &str)], name: &str, importer: &str) {
-    is_kept_by(files, name, &format!("{importer} imports"));
+    is_kept_by(files, "F401", name, &format!("{importer} imports"));
 }
 
-fn is_kept_by(files: &[(&str, &str)], name: &str, importer: &str) {
+fn is_kept_by(files: &[(&str, &str)], rule: &str, name: &str, importer: &str) {
     let dir = project(files);
     for args in [&FIX[..], &["--fix", "--unsafe-fixes", "--no-cache"]] {
         let said = lint(dir.path(), args);
@@ -35,7 +35,7 @@ fn is_kept_by(files: &[(&str, &str)], name: &str, importer: &str) {
         let left = std::fs::read_to_string(dir.path().join(path)).unwrap();
         assert_eq!(left, source, "{said}");
         let reason = format!("(kept: {importer} `{name}` from this file)");
-        assert!(said.contains("F401"), "{said}");
+        assert!(said.contains(rule), "{said}");
         assert!(said.contains(&reason), "{said}");
     }
 }
@@ -181,7 +181,7 @@ fn a_name_in_a_string_of_another_file_counts() {
         ),
     ] {
         let files = [("shop/b.py", "from shop.a import f\n"), (path, text)];
-        is_kept_by(&files, "f", &format!("{path} {how}"));
+        is_kept_by(&files, "F401", "f", &format!("{path} {how}"));
     }
 }
 
@@ -223,5 +223,39 @@ fn a_file_from_standard_input_keeps_it_too() {
         let fixed = String::from_utf8_lossy(&output.stdout);
         let fixed = fixed.replace("\n\n", "\n");
         assert_eq!(fixed, expected, "{name} {args:?}");
+    }
+}
+
+#[test]
+fn a_fix_that_moves_or_renames_an_import_leaves_it_to_other_files() {
+    let typed = "from __future__ import annotations\n\nfrom shop.a import Cup, Tea\n\n\ndef f(x: Cup, y: Tea) -> None: ...\n";
+    for (rule, source, name) in [
+        ("TC", typed, "Cup"),
+        (
+            "TC",
+            "from __future__ import annotations\n\nfrom collections import OrderedDict\n\n\ndef f(x: OrderedDict) -> None: ...\n",
+            "OrderedDict",
+        ),
+        ("UP029", "from builtins import str\n\nx = 1\n", "str"),
+        ("ICN001", "import numpy\n\nx = numpy.array([])\n", "numpy"),
+    ] {
+        let uses = format!("from shop.b import {name}\n\nprint({name})\n");
+        let config = format!("[lint]\nselect = [\"{rule}\"]\n");
+        let files = [
+            ("shop/b.py", source),
+            ("shop/__init__.py", ""),
+            (
+                "shop/a.py",
+                "class Cup:\n    pass\n\n\nclass Tea:\n    pass\n",
+            ),
+            ("c.py", &uses),
+            ("ruff.toml", &config),
+        ];
+        is_kept_by(&files, rule, name, "c.py imports");
+        let dir = project(&files[..3]);
+        std::fs::write(dir.path().join("ruff.toml"), &config).unwrap();
+        let said = lint(dir.path(), &FIX);
+        let left = std::fs::read_to_string(dir.path().join("shop/b.py")).unwrap();
+        assert_ne!(left, source, "{said}");
     }
 }
