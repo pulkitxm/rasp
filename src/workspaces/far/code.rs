@@ -278,7 +278,10 @@ fn expression(tokens: &[Token]) -> &[Token] {
     let tokens = tokens.get(skipped..).unwrap_or_default();
     let mut depth = 0_usize;
     for (at, token) in tokens.iter().enumerate() {
-        if is_end(token, tokens.get(at + 1), depth) {
+        let is_a_condition = at > 0
+            && depth == 0
+            && matches!(token, Token::Name(name) if matches!(name.as_str(), "if" | "unless"));
+        if is_a_condition || is_end(token, tokens.get(at + 1), depth) {
             return tokens.get(..at).unwrap_or_default();
         }
         match token {
