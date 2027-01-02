@@ -100,7 +100,7 @@ fn arguments(line: &str) -> impl Iterator<Item = &str> {
         .filter(|word| !word.is_empty() && !matches!(*word, ".arg" | ".args" | "args:"))
 }
 
-fn is_of_a_test_file(name: &str) -> bool {
+fn is_of_a_test(name: &str) -> bool {
     let (folders, file) = name.rsplit_once('/').unwrap_or(("", name));
     let is_a_folder_of_tests = |folder: &str| {
         [
@@ -126,10 +126,10 @@ pub(super) fn asked_in_the_command(run: &str) -> Asked {
 }
 
 pub(super) fn asked_in(name: &str, text: &[u8]) -> Asked {
-    let is_of_a_test = OnceCell::new();
+    let may_ask = OnceCell::new();
     asked(text, |at| {
         programs::starts(name, text, "git", at)
-            && !is_of_a_test.get_or_init(|| is_of_a_test_file(name))
+            && *may_ask.get_or_init(|| programs::may_start_programs(name) && !is_of_a_test(name))
     })
 }
 
