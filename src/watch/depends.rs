@@ -25,12 +25,15 @@ const CONFIG_FORMATS: [&str; 9] = [
 
 const SCRIPT_CONFIG_FORMATS: [&str; 7] = ["js", "cjs", "mjs", "ts", "cts", "mts", "json"];
 
-const CROSS_FILE_SETTINGS: [&str; 5] = [
+const CROSS_FILE_SETTINGS: [&str; 8] = [
     "import",
     "typeAware",
     "type-aware",
+    "type_aware",
     "typeCheck",
+    "type_check",
     "jsPlugins",
+    "js_plugins",
 ];
 
 const LYCHEE_MANIFESTS: [&str; 3] = ["package.json", "pyproject.toml", "Cargo.toml"];
@@ -1069,6 +1072,27 @@ mod tests {
             ("p/b/b.ts", ""),
         ]);
         assert_eq!(project.lint(&["p/a/a.ts"], &[]), ["p/a/a.ts", "p/b/b.ts"]);
+    }
+
+    #[test]
+    #[cfg(feature = "js")]
+    fn every_spelling_of_a_setting_that_reads_types_follows_the_modules() {
+        for (config, text) in [
+            (".oxlintrc.json", r#"{"options":{"typeAware":true}}"#),
+            (".oxlintrc.json", r#"{"options":{"typeCheck":true}}"#),
+            (".oxlintrc.json", r#"{"jsPlugins":["./own.js"]}"#),
+            ("rasp.toml", "[lint.javascript]\ntype_aware = true\n"),
+            ("rasp.toml", "[lint.javascript]\ntype_check = true\n"),
+            (
+                "rasp.toml",
+                "[lint.javascript]\njs_plugins = [\"./own.js\"]\n",
+            ),
+        ] {
+            let project = project(&[(config, text), ("a.ts", ""), ("b.ts", "")]);
+            assert_eq!(project.lint(&["a.ts"], &[]), ["a.ts", "b.ts"], "{text}");
+        }
+        let project = project(&[("rasp.toml", ""), ("a.ts", ""), ("b.ts", "")]);
+        assert_eq!(project.lint(&["a.ts"], &[]), [""; 0]);
     }
 
     #[test]
