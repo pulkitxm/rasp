@@ -1,5 +1,7 @@
 # LNK2: rasp checks links and lints PHP itself
 
+**One test is red and needs a decision:** `unstable_options_match_nightly_rustfmt` in `tests/rustfmt_parity.rs`. See "Open" at the end.
+
 Base: `one-settings-file-and-more-rules` at 5a9b02bf.
 
 ## What was wrong
@@ -16,6 +18,7 @@ Base: `one-settings-file-and-more-rules` at 5a9b02bf.
 4. `rasp config migrate` takes the settings of lychee over, from `lychee.toml` and the lychee part of `Cargo.toml`, `pyproject.toml` and `package.json`: `root_dir`, `timeout`, `max_retries`, `max_concurrency`, `host_concurrency`, `host_request_interval`, `max_cache_age`. It compares the link findings before and after, like for the other tools.
 5. Docs: the page on languages says what is built in, what rasp still downloads and why, and how to move from lychee and mago.
 6. `.github/workflows/train-checks.yml` is gone.
+7. Found on the way: rasp refused to format some Rust files with `format_code_in_doc_comments`, because a code example in a doc comment that is never closed made it take the next example for comments. Repaired, with a test. The build without the optional languages did not compile after the merge (the base finds PHP scripts without an extension, the branch made the PHP linter optional). Repaired.
 
 ## Choices
 
@@ -68,8 +71,39 @@ With an empty cache and no network at all (`unshare -n`), `rasp lint` reports th
 
 ## Measurements
 
-Both builds as in the CI job "No command gets slower".
+Both builds as in the CI job "No command gets slower". The build of this branch was made before three last small changes (the text of a finding without an address, the build without PHP, the check of code examples in Rust docs); it was not built again, because one build takes 25 minutes.
 
 - Instructions: no command needs more than 0.9% more (`lint cold` +0.9%, `lint one` +0.8%, `fmt rust` +0.6%, all others at most +0.4%). The limit is 3%.
 - Size: 206,079,504 bytes against 199,063,712 (+3.5%), stripped 155,392,688 against 149,566,224 (+3.9%). In return rasp no longer downloads the two programs.
 - Time of `rasp lint` without a cache, best of three, base against this branch: laravel/framework 0.92 s and 0.80 s, composer/composer 0.24 s and 0.23 s, kubernetes/website 3.49 s and 1.34 s, mdn/content 5.36 s and 2.28 s. With a cache the two are equal within 0.1 s. Memory for infection/infection: 123 MiB and 77 MiB.
+
+## Tests and checks
+
+All on Linux in this container, with the official tools at the versions of `scripts/install-parity-tools.sh` (Go was there already).
+
+- Tests: 12,541 tests in 941 binaries. They ran in several runs, because the profile `parts` ends a run after an hour. 12,539 pass. One passes only without the proxy of this container (below), and one is red (see "Open").
+- As a user that is not root: all 30 tests of `tests/honest_files.rs` and every test that takes a permission away, 53 files in all, passed.
+- Of the four commits, the first two were also looked at alone: the first passes `scripts/licenses.py --check`, and `cargo check --all-targets` was fine on the second before the repair of the build without PHP went into it.
+- clippy as in CI for Linux, and `scripts/clippy-elsewhere.py` for Windows and macOS: clean. `cargo fmt --all --check`: clean.
+- The build without the optional languages: `cargo nextest run --locked --no-default-features --bin rasp`, as in CI: 1,378 tests passed.
+- `tests/hard_inputs.rs` with the release build (instructions grow with the size of a file): 5 of 5.
+- `scripts/licenses.py --check`, `scripts/test_licenses.py`, schema and site build (346 pages): fine. `rasp --deny-warnings` and `rasp fmt --check` on this repository: fine.
+- cargo-deny 0.19.0: bans, licenses and sources fine. Advisories names paste (RUSTSEC-2024-0436) and unsafe-libyaml (RUSTSEC-2024-0449) as unmaintained, exactly as on the base.
+- Nothing ran on macOS or Windows; only clippy did, for both.
+
+Two tests meet the network of this container and not rasp: `a_host_that_is_not_there_is_told_once` in `crates/rasp-links/tests/web.rs` fails while `HTTPS_PROXY` is set, because the proxy here answers for hosts that do not exist, and passes without it. `init_without_a_network_gives_a_short_list_of_what_is_missing` passes once `NO_PROXY` does not name the hosts of PyPI.
+
+## Open
+
+1. `unstable_options_match_nightly_rustfmt` allows 0 files that "keep a number or a comma that rustfmt changes", and finds 1. The test draws every ninth file of all crates in `Cargo.lock`, so the new crates moved another file into the sample: `darling_core-0.21.3/src/from_meta.rs`, where nightly rustfmt with `float_literal_trailing_zero = "Always"` writes `quote!(ignore = 2.0)` for `quote!(ignore = 2.)`. rasp leaves it alone on purpose, because a macro sees the difference; the same test for the stable rustfmt allows 1 such file. With this one limit set aside in a copy, the test passes and 0 of 2,446 files differ. I did not raise the limit, because the task forbids it. If you agree that this is the known case, `numbers: 0` becomes `numbers: 1` in that test. Every other change of `Cargo.lock` draws a new sample too, so look again after the merge with the other branches.
+2. The comparison of web links covers 12 hosts only. Start "Link checker parity" with `online` once for more.
+3. `php-lint-parity.yml` compares with v0.1.10 (1d51d125) and starts by hand.
+
+## For the release notes
+
+- rasp checks links in Markdown and lints PHP itself. lychee and mago are no longer downloaded, so both work without a network and on every system that rasp runs on. The findings are the same, and large documentation sites are checked about twice as fast.
+- New: `root_dir` under `[lint.links]` in rasp.toml, for links that begin with `/`.
+- `rasp config migrate` takes over the settings of lychee.
+- `RASP_LYCHEE` and `RASP_MAGO` have no effect any more; rasp warns when one is set.
+- Fixed: with `format_code_in_doc_comments`, rasp refused Rust files in which a code example of a doc comment is never closed.
+- The program grows by about 4%.
