@@ -1,5 +1,5 @@
 {
-  "rasp": "0.1.7",
+  "rasp": "0.1.10",
   "tools": {
     "ruff": "0.17.7",
     "typos": "1.53.0",
@@ -15,7 +15,7 @@
     "rubocop-rspec": "3.11.0"
   },
   "projects": 137,
-  "tested": 115,
+  "tested": 117,
   "kinds": {
     "go": 14,
     "js": 44,
@@ -29,8 +29,8 @@
       "tool": "pre-commit-hooks",
       "projects": 137,
       "rasp": {
-        "changed": 110,
-        "files": 1437,
+        "changed": 111,
+        "files": 1444,
         "broken": 0,
         "tests": 0,
         "comments": 0,
@@ -39,9 +39,9 @@
       },
       "official": {
         "changed": 129,
-        "files": 2107,
+        "files": 2131,
         "broken": 0,
-        "tests": 14,
+        "tests": 15,
         "comments": 0,
         "again": 2,
         "claims": 0
@@ -62,17 +62,17 @@
       },
       "official": {
         "changed": 37,
-        "files": 480,
-        "broken": 6,
-        "tests": 7,
+        "files": 397,
+        "broken": 5,
+        "tests": 8,
         "comments": 3,
         "again": 6,
         "claims": 0
       },
       "findings": {
-        "both": 1009,
-        "rasp_only": 33,
-        "official_only": 487
+        "both": 1014,
+        "rasp_only": 32,
+        "official_only": 482
       }
     },
     {
@@ -103,8 +103,8 @@
       "tool": "clippy",
       "projects": 11,
       "rasp": {
-        "changed": 5,
-        "files": 1207,
+        "changed": 4,
+        "files": 15,
         "broken": 0,
         "tests": 0,
         "comments": 0,
@@ -112,12 +112,12 @@
         "claims": 0
       },
       "official": {
-        "changed": 5,
-        "files": 1366,
+        "changed": 4,
+        "files": 16,
         "broken": 0,
         "tests": 0,
         "comments": 0,
-        "again": 2,
+        "again": 0,
         "claims": 0
       }
     },
@@ -150,7 +150,7 @@
       "projects": 44,
       "rasp": {
         "changed": 14,
-        "files": 370,
+        "files": 221,
         "broken": 0,
         "tests": 0,
         "comments": 0,
@@ -168,7 +168,7 @@
       },
       "findings": {
         "both": 4539,
-        "rasp_only": 0,
+        "rasp_only": 1,
         "official_only": 1
       }
     },
@@ -177,8 +177,8 @@
       "tool": "rubocop",
       "projects": 12,
       "rasp": {
-        "changed": 8,
-        "files": 549,
+        "changed": 7,
+        "files": 548,
         "broken": 0,
         "tests": 0,
         "comments": 0,
@@ -205,10 +205,10 @@
       "tool": "ruff",
       "projects": 56,
       "rasp": {
-        "changed": 28,
-        "files": 627,
-        "broken": 5,
-        "tests": 3,
+        "changed": 29,
+        "files": 622,
+        "broken": 0,
+        "tests": 1,
         "comments": 0,
         "again": 0,
         "claims": 0
@@ -216,15 +216,15 @@
       "official": {
         "changed": 28,
         "files": 679,
-        "broken": 6,
+        "broken": 5,
         "tests": 5,
         "comments": 3,
         "again": 0,
         "claims": 0
       },
       "findings": {
-        "both": 8345,
-        "rasp_only": 0,
+        "both": 8337,
+        "rasp_only": 88,
         "official_only": 0
       }
     },
@@ -234,7 +234,7 @@
       "projects": 44,
       "rasp": {
         "changed": 44,
-        "files": 5990,
+        "files": 5854,
         "broken": 0,
         "tests": 2,
         "comments": 0,
@@ -245,15 +245,15 @@
         "changed": 43,
         "files": 4487,
         "broken": 17,
-        "tests": 16,
+        "tests": 18,
         "comments": 0,
         "again": 42,
         "claims": 137
       },
       "findings": {
-        "both": 309622,
-        "rasp_only": 0,
-        "official_only": 8
+        "both": 309619,
+        "rasp_only": 293,
+        "official_only": 11
       }
     },
     {
@@ -262,25 +262,25 @@
       "projects": 56,
       "rasp": {
         "changed": 56,
-        "files": 2123,
-        "broken": 10,
-        "tests": 13,
+        "files": 2141,
+        "broken": 3,
+        "tests": 11,
         "comments": 1,
         "again": 0,
         "claims": 0
       },
       "official": {
         "changed": 56,
-        "files": 2184,
-        "broken": 11,
+        "files": 2202,
+        "broken": 8,
         "tests": 15,
         "comments": 7,
         "again": 0,
         "claims": 0
       },
       "findings": {
-        "both": 348184,
-        "rasp_only": 0,
+        "both": 350775,
+        "rasp_only": 277,
         "official_only": 0
       }
     },
@@ -289,8 +289,8 @@
       "tool": "typos",
       "projects": 137,
       "rasp": {
-        "changed": 33,
-        "files": 93,
+        "changed": 34,
+        "files": 94,
         "broken": 0,
         "tests": 0,
         "comments": 0,
@@ -299,15 +299,15 @@
       },
       "official": {
         "changed": 116,
-        "files": 1242,
+        "files": 1246,
         "broken": 7,
-        "tests": 54,
+        "tests": 55,
         "comments": 0,
         "again": 0,
         "claims": 0
       },
       "findings": {
-        "both": 8869,
+        "both": 8906,
         "rasp_only": 0,
         "official_only": 3437
       }
