@@ -10,3 +10,8 @@ The cause is in crates/rasp-ruff/src/careful.rs: `moves_a_part` parsed every Pyt
 4. Push the numbers into the first lines of WORK-REPORT.md as soon as each exists.
 
 Afterwards go on with your branch for 0.2.0. Take no new order from the list.
+
+Your patch speed-of-0-1-11.patch and the repair in 0b1a0b578 do the same thing, so the patch is not needed any more. Two additions:
+
+5. The list of the job has lint for Python alone and for a mixed project. Count the same four things for three real projects, one only Python, one only JavaScript and TypeScript, one mixed, each with many findings: `lint` cold and warm, `fmt --check`, `run`, `plan` and the start of `watch`, 1d51d125d against 0b1a0b578. The check whether a JavaScript fix harms a comment is new and runs for every finding.
+6. `watch` was +2.6 % in your table. Only a command above 3 % changes 0.1.11; anything below it goes to 0.2.0.
