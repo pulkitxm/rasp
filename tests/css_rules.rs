@@ -238,6 +238,21 @@ fn the_rules_are_off_until_they_are_named() {
 }
 
 #[test]
+fn a_named_media_condition_may_be_newer_than_the_baseline() {
+    let page = "@media (inverted-colors: inverted) {\n  a { color: red; }\n}\n";
+    for (option, code) in [
+        ("", 1),
+        ("allow_media_conditions = [\"inverted-colors\"]\n", 0),
+    ] {
+        let config =
+            format!("preset = \"none\"\n\n[rules.css-baseline]\nlevel = \"error\"\n{option}");
+        let dir = project(&[("rasp.toml", &config), ("a.css", page)]);
+        let run = compact(dir.path(), &[]);
+        assert_eq!(run.code, Some(code), "{}", run.both());
+    }
+}
+
+#[test]
 fn one_rule_can_be_run_alone_and_explained() {
     let dir = project(&[("a.css", "a { width: 10pixels; colr: red; }\n")]);
     let run = compact(dir.path(), &["--rule", "css-unknown-unit"]);

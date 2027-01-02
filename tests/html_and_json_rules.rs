@@ -405,6 +405,28 @@ fn a_package_file_is_read_by_four_rules() {
     assert!(!run.stdout.contains("shop/"), "{}", run.both());
 }
 
+#[test]
+fn a_license_that_is_not_free_is_refused_when_asked() {
+    for (option, code) in [("", 0), ("require_fsf_libre = true\n", 1)] {
+        let config = format!(
+            "preset = \"none\"\n\n[rules.json-untrusted-licenses]\nlevel = \"error\"\n{option}"
+        );
+        let dir = project(&[
+            ("rasp.toml", &config),
+            (
+                "package.json",
+                "{ \"dependencies\": { \"cups\": \"1\" } }\n",
+            ),
+            (
+                "node_modules/cups/package.json",
+                "{ \"name\": \"cups\", \"license\": \"JSON\" }\n",
+            ),
+        ]);
+        let run = compact(dir.path(), &[]);
+        assert_eq!(run.code, Some(code), "{}", run.both());
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn the_license_of_a_linked_package_is_not_read() {
