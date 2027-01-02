@@ -204,7 +204,6 @@ fn is_valid_attribute_value(
     Some(is_used_attribute)
 }
 
-/// Checks if a child of the `svg` element is a `title` element that is not empty.
 fn has_valid_title_element(jsx_child_list: &JsxChildList) -> bool {
     jsx_child_list.iter().any(|child| match child {
         AnyJsxChild::JsxElement(element) => is_filled_title(&element),

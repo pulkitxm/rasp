@@ -14,8 +14,6 @@ const ASK_YES_OR_NO: [&str; 7] = [
     "some",
 ];
 
-/// Tells whether the code only asks if the value of an expression is true or false,
-/// or does not read it at all, so that `null`, `undefined` and `false` mean the same.
 pub(crate) fn is_only_asked_for_truth(expression: &JsSyntaxNode) -> bool {
     let mut node = expression.clone();
     while let Some(parent) = node.parent() {

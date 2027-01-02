@@ -204,7 +204,6 @@ fn match_function_name_pattern(callee: &AnyJsExpression) -> Option<FunctionNameA
         })
 }
 
-/// Tells a test called `fit` from another function of that name, such as one that fits a size.
 fn runs_a_test(call: &JsCallExpression) -> bool {
     let Ok(arguments) = call.arguments() else {
         return false;

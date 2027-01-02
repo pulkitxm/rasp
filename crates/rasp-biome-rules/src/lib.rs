@@ -346,8 +346,6 @@ fn comments(root: &AnyJsRoot) -> Vec<String> {
     found
 }
 
-/// Takes back every fix after which the file is not read any more or has other comments.
-/// Fixes of different places are tried together, so that most files are read once.
 fn withhold_what_breaks(
     root: &AnyJsRoot,
     text: &str,

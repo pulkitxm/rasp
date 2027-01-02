@@ -8,7 +8,6 @@ use camino::Utf8Path;
 
 use crate::services::project::Project;
 
-/// Tells whether an import or an export is left when the types are removed.
 fn has_module_syntax(root: &AnyJsRoot) -> bool {
     let AnyJsRoot::JsModule(module) = root else {
         return false;
@@ -66,7 +65,6 @@ pub(crate) fn is_commonjs(root: &AnyJsRoot, path: &Utf8Path) -> bool {
         }
 }
 
-/// Tells whether one more import leaves the file what it is, a module.
 pub(crate) fn takes_an_import(root: &AnyJsRoot, path: &Utf8Path) -> bool {
     let AnyJsRoot::JsModule(module) = root else {
         return false;
@@ -80,8 +78,6 @@ pub(crate) fn takes_an_import(root: &AnyJsRoot, path: &Utf8Path) -> bool {
         || (is_marked && !uses_commonjs(root))
 }
 
-/// Tells whether a file with an import can still be compiled to CommonJS,
-/// where `import.meta` does not exist.
 pub(crate) fn may_become_commonjs(path: &Utf8Path) -> bool {
     !matches!(path.extension(), Some("mjs" | "mts"))
         && Project::of(path)

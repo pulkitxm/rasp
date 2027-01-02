@@ -177,8 +177,6 @@ impl Rule for UseStrictMode {
 
 const NAMES_OF_A_MODULE: [&str; 3] = ["exports", "module", "require"];
 
-/// Tells whether strict mode breaks the script: a value set to a name that nothing declares,
-/// `arguments.callee`, or the global object read as `this` in a function called on the spot.
 fn needs_sloppy_mode(script: &JsScript, model: &SemanticModel) -> bool {
     script.syntax().descendants().any(|node| match node.kind() {
         JsSyntaxKind::JS_IDENTIFIER_ASSIGNMENT => {
