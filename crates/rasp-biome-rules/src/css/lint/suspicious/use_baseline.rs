@@ -524,6 +524,14 @@ fn check_property(
     None
 }
 
+fn is_value_of_clip(func: &CssFunction) -> bool {
+    func.syntax()
+        .ancestors()
+        .find_map(CssGenericProperty::cast)
+        .and_then(|property| property.name().ok())
+        .is_some_and(|name| name.to_trimmed_text().eq_ignore_ascii_case("clip"))
+}
+
 fn check_function(func: &CssFunction, options: &UseBaselineOptions) -> Option<UseBaselineState> {
     let name_node = func.name().ok()?;
     let name_ident = name_node.as_css_identifier()?;
@@ -536,6 +544,11 @@ fn check_function(func: &CssFunction, options: &UseBaselineOptions) -> Option<Us
     }
 
     if in_allow_list(&name, &options.allow_functions) {
+        return None;
+    }
+
+    // `clip: rect(...)` is the function of CSS 2, the shape of the same name came later.
+    if name.to_ascii_lowercase_cow() == "rect" && is_value_of_clip(func) {
         return None;
     }
 

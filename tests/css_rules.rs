@@ -927,3 +927,12 @@ fn a_name_with_two_dashes_is_not_always_a_missing_var() {
         ],
     );
 }
+
+#[test]
+fn the_old_rect_of_clip_is_in_every_browser() {
+    nothing_found("css-baseline", &["a { clip: rect(0, 0, 0, 0); }\n"]);
+    each_found(
+        "css-baseline",
+        &[("a { clip-path: rect(0 0 0 0); }\n", "1:16")],
+    );
+}
