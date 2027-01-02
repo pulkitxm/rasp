@@ -12,11 +12,17 @@ pub(super) fn words(text: &str) -> impl Iterator<Item = &str> {
     words.filter(|word| !word.is_empty())
 }
 
-struct File<'a> {
-    path: &'a PathBuf,
-    module: String,
+struct File {
+    path: PathBuf,
+    is_root: bool,
+    modules: BTreeSet<String>,
     words: BTreeSet<String>,
     paths: BTreeSet<String>,
+    heads: BTreeSet<String>,
+    macros: BTreeSet<String>,
+    calls: BTreeSet<String>,
+    globs: BTreeSet<String>,
+    is_below: bool,
 }
 
 fn module_of(path: &Path) -> String {
@@ -92,34 +98,196 @@ fn paths_in(text: &str, library: Option<&str>) -> BTreeSet<String> {
     found
 }
 
+fn before(text: &str, at: usize) -> &str {
+    text.get(..at).unwrap_or_default()
+}
+
+fn after(text: &str, at: usize) -> &str {
+    text.get(at..).unwrap_or_default()
+}
+
+fn word_before(text: &str) -> &str {
+    let rest = text.trim_end_matches(is_in_a_name);
+    after(text, rest.len())
+}
+
+fn word_after(text: &str) -> &str {
+    let text = text.trim_start();
+    before(
+        text,
+        text.len() - text.trim_start_matches(is_in_a_name).len(),
+    )
+}
+
+fn places_of<'a>(text: &'a str, name: &'a str) -> impl Iterator<Item = usize> + 'a {
+    text.match_indices(name)
+        .map(|(at, _)| at)
+        .filter(|at| !before(text, *at).ends_with(is_in_a_name))
+        .filter(|at| !after(text, at + name.len()).starts_with(is_in_a_name))
+}
+
+fn imports(text: &str) -> impl Iterator<Item = &str> {
+    places_of(text, "use").map(|at| {
+        let tree = after(text, at + "use".len());
+        before(tree, tree.find(';').unwrap_or(tree.len()))
+    })
+}
+
+fn is_of_rust(path: &str) -> bool {
+    let first = path.trim_start().trim_start_matches("::");
+    ["std::", "core::", "alloc::"]
+        .iter()
+        .any(|start| first.starts_with(start))
+}
+
+fn heads_in(text: &str) -> BTreeSet<String> {
+    let steps = text
+        .match_indices("::")
+        .map(|(at, _)| word_before(before(text, at).trim_end()));
+    imports(text)
+        .filter(|tree| !is_of_rust(tree))
+        .flat_map(words)
+        .chain(steps)
+        .map(ToOwned::to_owned)
+        .collect()
+}
+
+fn globs_in(text: &str) -> BTreeSet<String> {
+    let inner = starts_a_module(text);
+    let start = text.as_ptr().addr();
+    imports(text)
+        .filter(|tree| tree.contains('*') && !is_of_rust(tree))
+        .filter(|tree| {
+            let is_inside = tree.as_ptr().addr() - start > inner;
+            !(is_inside && tree.trim_start().starts_with("super::"))
+        })
+        .flat_map(words)
+        .map(ToOwned::to_owned)
+        .collect()
+}
+
+fn macros_in(text: &str) -> BTreeSet<String> {
+    places_of(text, "macro_rules")
+        .map(|at| {
+            word_after(
+                after(text, at + "macro_rules".len())
+                    .trim_start()
+                    .trim_start_matches('!'),
+            )
+        })
+        .map(ToOwned::to_owned)
+        .collect()
+}
+
+fn calls_in(text: &str) -> BTreeSet<String> {
+    text.match_indices('!')
+        .map(|(at, _)| word_before(before(text, at)).to_owned())
+        .collect()
+}
+
+fn names_of_crates(text: &str) -> impl Iterator<Item = (bool, &str, &str)> {
+    places_of(text, "extern").filter_map(move |at| {
+        let item = after(text, at + "extern".len()).trim_start();
+        let item = item.strip_prefix("crate ")?;
+        let item = before(item, item.find(';')?);
+        let attributes = before(text, at).rfind([';', '}']).map_or(0, |end| end + 1);
+        let takes_macros = before(after(text, attributes), at - attributes).contains("macro_use");
+        let name = word_after(item);
+        let other = item
+            .split_once(" as ")
+            .map_or(name, |(_, other)| other.trim());
+        Some((takes_macros, name, other))
+    })
+}
+
+fn names_of_files(text: &str) -> impl Iterator<Item = (String, String)> {
+    places_of(text, "path").filter_map(move |at| {
+        let value = after(text, at + "path".len())
+            .trim_start()
+            .strip_prefix('=')?;
+        let value = value.trim_start().strip_prefix('"')?;
+        let (file, rest) = value.split_once('"')?;
+        let name = after(rest, places_of(rest, "mod").next()? + "mod".len());
+        Some((module_of(Path::new(file)), word_after(name).to_owned()))
+    })
+}
+
+impl File {
+    fn read(path: &Path, text: Option<&str>, root: &Path, library: Option<&str>) -> Self {
+        Self {
+            path: path.to_path_buf(),
+            is_root: path == root,
+            modules: BTreeSet::from([module_of(path)]),
+            words: text.map_or_default(without_modules),
+            paths: text.map_or_default(|text| paths_in(text, library)),
+            heads: text.map_or_default(heads_in),
+            macros: text.map_or_default(macros_in),
+            calls: text.map_or_default(calls_in),
+            globs: text.map_or_default(globs_in),
+            is_below: text.is_some_and(|text| places_of(text, "super").next().is_some()),
+        }
+    }
+
+    fn uses(&self, used: &Self, gives_all: bool) -> bool {
+        let mut names = self.paths.iter();
+        names.any(|name| name == "*" || used.modules.contains(name) || used.words.contains(name))
+            || !self.heads.is_disjoint(&used.modules)
+            || !self.calls.is_disjoint(&used.macros)
+            || gives_all && (self.is_below || used.is_root && !self.paths.is_empty())
+    }
+}
+
 pub(super) fn reached(
     files: &BTreeSet<PathBuf>,
+    root: &Path,
     library: Option<&str>,
-    is_wanted: impl Fn(&str) -> bool,
+    wanted: &BTreeSet<&str>,
 ) -> BTreeSet<PathBuf> {
+    let texts: Vec<_> = files
+        .iter()
+        .map(|path| (path, rasp_write::own_text(path)))
+        .collect();
+    let all = || texts.iter().filter_map(|(_, text)| text.as_deref());
+    let mut wanted = wanted.clone();
+    for (takes_macros, name, other) in all().flat_map(names_of_crates) {
+        if wanted.contains(name) {
+            if takes_macros {
+                return files.clone();
+            }
+            _ = wanted.insert(other);
+        }
+    }
     let mut left = Vec::new();
     let mut open = Vec::new();
-    for path in files {
-        let text = rasp_write::own_text(path);
-        let file = File {
-            path,
-            module: module_of(path),
-            words: text.as_deref().map_or_default(without_modules),
-            paths: text
-                .as_deref()
-                .map_or_default(|text| paths_in(text, library)),
-        };
-        let is_reached = text.is_none_or(|text| words(&text).any(&is_wanted));
+    for (path, text) in &texts {
+        let file = File::read(path, text.as_deref(), root, library);
+        let is_reached = text
+            .as_ref()
+            .is_none_or(|text| words(text).any(|word| wanted.contains(word)));
         if is_reached { &mut open } else { &mut left }.push(file);
     }
+    for (file, name) in all().flat_map(names_of_files) {
+        for known in open.iter_mut().chain(&mut left) {
+            if known.modules.contains(&file) {
+                _ = known.modules.insert(name.clone());
+            }
+        }
+    }
+    let mut known: BTreeSet<String> = STARTS
+        .map(|start| start.trim_end_matches(':').to_owned())
+        .into();
+    known.extend(wanted.iter().map(|&name| name.to_owned()));
+    known.extend(library.map(ToOwned::to_owned));
+    known.extend(
+        open.iter()
+            .chain(&left)
+            .flat_map(|file| file.modules.clone()),
+    );
     let mut found = BTreeSet::new();
     while let Some(used) = open.pop() {
-        _ = found.insert(used.path.clone());
-        let uses = |file: &mut File<'_>| {
-            let mut names = file.paths.iter();
-            names.any(|name| name == "*" || *name == used.module || used.words.contains(name))
-        };
-        open.extend(left.extract_if(.., uses));
+        let gives_all = !used.globs.is_disjoint(&known);
+        open.extend(left.extract_if(.., |file| file.uses(&used, gives_all)));
+        _ = found.insert(used.path);
     }
     found
 }
@@ -127,8 +295,28 @@ pub(super) fn reached(
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
+    use std::path::Path;
 
     use super::{path_at, paths_in, reached};
+
+    fn reached_in(dir: &Path, root: &str, files: &[(&str, &str)]) -> Vec<String> {
+        let paths = files.iter().map(|(name, text)| {
+            let path = dir.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, text).unwrap();
+            path
+        });
+        let found = reached(
+            &paths.collect(),
+            &dir.join(root),
+            None,
+            &BTreeSet::from(["tea"]),
+        );
+        let names = found.iter().filter_map(|path| path.strip_prefix(dir).ok());
+        names
+            .map(|name| name.to_string_lossy().replace('\\', "/"))
+            .collect()
+    }
 
     #[test]
     fn a_path_ends_where_the_code_goes_on() {
@@ -159,7 +347,7 @@ mod tests {
             ),
             (
                 "alone.rs",
-                "const A: u8 = 1;\nmod tests {\n    use super::*;\n}\n",
+                "use std::fmt;\nconst A: u8 = 1;\nmod tests {\n    use super::*;\n}\n",
             ),
             ("near.rs", "use crate::alone::A;\n"),
             (
@@ -167,14 +355,119 @@ mod tests {
                 "pub fn pour(cup: crate::Cup) -> u8 { cup.size }\n",
             ),
             ("serve.rs", "use crate::pour::pour;\n"),
-        ]
-        .map(|(name, text)| {
-            let path = dir.path().join(name);
-            std::fs::write(&path, text).unwrap();
-            path
-        });
-        let found = reached(&BTreeSet::from(files), None, |word| word == "tea");
-        let names = found.iter().filter_map(|path| path.file_name()?.to_str());
-        assert_eq!(names.collect::<Vec<_>>(), ["lib.rs", "pour.rs", "serve.rs"]);
+        ];
+        assert_eq!(
+            reached_in(dir.path(), "lib.rs", &files),
+            ["lib.rs", "pour.rs", "serve.rs"]
+        );
+    }
+
+    #[test]
+    fn every_way_from_one_file_to_another_is_followed() {
+        let served = "pub fn cups(tea: &crate::Tea) -> u8 { tea.cups }\n";
+        for (what, files) in [
+            (
+                "glob",
+                vec![
+                    ("lib.rs", "mod served;\npub use tea::*;\n"),
+                    ("served.rs", served),
+                ],
+            ),
+            (
+                "prelude",
+                vec![
+                    (
+                        "lib.rs",
+                        "mod served;\npub mod prelude { pub use tea::{pot::*, cup}; }\n",
+                    ),
+                    ("served.rs", "use crate::prelude::Tea;\n"),
+                ],
+            ),
+            (
+                "glob of a glob",
+                vec![
+                    ("lib.rs", "mod inner;\nmod served;\npub use inner::*;\n"),
+                    ("inner.rs", "pub use tea::*;\n"),
+                    ("served.rs", served),
+                ],
+            ),
+            (
+                "relative path",
+                vec![
+                    ("lib.rs", "mod pour;\nfn a() -> u8 { pour::pour().cups }\n"),
+                    ("pour.rs", "pub fn pour() -> tea::Tea { tea::tea() }\n"),
+                ],
+            ),
+            (
+                "relative import",
+                vec![
+                    ("lib.rs", "mod pour;\nuse pour::{\n    cup, pour\n};\n"),
+                    ("pour.rs", "pub fn pour() -> tea::Tea { tea::tea() }\n"),
+                ],
+            ),
+            (
+                "another name",
+                vec![
+                    ("lib.rs", "extern crate tea as leaf;\nmod served;\n"),
+                    ("served.rs", "pub fn cups(tea: &leaf::Tea) {}\n"),
+                ],
+            ),
+            (
+                "macros of the crate",
+                vec![
+                    ("lib.rs", "#[macro_use]\nextern crate tea;\nmod served;\n"),
+                    ("served.rs", "pub fn cups() -> u8 { brew!() }\n"),
+                ],
+            ),
+            (
+                "own macro",
+                vec![
+                    (
+                        "lib.rs",
+                        "macro_rules! brew { () => { tea::tea() }; }\nmod served;\n",
+                    ),
+                    ("served.rs", "pub fn cups() -> u8 { brew!().cups }\n"),
+                ],
+            ),
+            (
+                "another file name",
+                vec![
+                    ("lib.rs", "#[path = \"imp.rs\"]\nmod pour;\nmod served;\n"),
+                    ("imp.rs", "pub use tea::*;\n"),
+                    ("served.rs", "pub fn cups(tea: &crate::pour::Tea) {}\n"),
+                ],
+            ),
+            (
+                "glob above",
+                vec![
+                    ("lib.rs", "mod pot;\n"),
+                    ("pot/mod.rs", "mod served;\nuse tea::*;\n"),
+                    ("pot/served.rs", "pub fn cups(tea: &super::Tea) {}\n"),
+                ],
+            ),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let found = reached_in(dir.path(), "lib.rs", &files);
+            let missed = files
+                .iter()
+                .filter(|(name, _)| {
+                    *name != "lib.rs" || !["another file name", "glob above"].contains(&what)
+                })
+                .find(|(name, _)| !found.iter().any(|path| path == name));
+            assert!(missed.is_none(), "{what}: {missed:?}");
+        }
+    }
+
+    #[test]
+    fn a_glob_of_something_else_leads_nowhere() {
+        let dir = tempfile::tempdir().unwrap();
+        let files = [
+            (
+                "lib.rs",
+                "mod served;\nuse std::io::prelude::*;\nuse serde::*;\npub fn a() -> u8 { tea::tea() }\n",
+            ),
+            ("served.rs", "use crate::other::B;\nuse std::{io, lib};\n"),
+        ];
+        assert_eq!(reached_in(dir.path(), "lib.rs", &files), ["lib.rs"]);
     }
 }
