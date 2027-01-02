@@ -383,6 +383,77 @@ END
 
 #[cfg(unix)]
 #[test]
+fn files_that_one_part_of_a_flat_config_ignores_are_still_checked_by_the_others() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let repo = Repo::new(&[
+        (
+            "eslint.config.mjs",
+            "export default [\n  { ignores: [\"dist/\"] },\n  { rules: { \"no-debugger\": \"error\" } },\n  [{ ignores: [\"**/*.js\", \"b.ts\"], rules: { eqeqeq: \"error\" } }],\n  { files: [\"*.ts\"], ignores: [\"c.ts\"], rules: { \"no-var\": \"error\" } },\n];\n",
+        ),
+        ("a.js", "debugger;\nif (a == 1) f();\n"),
+        ("b.ts", "if (a == 1) f();\nvar b = 1;\n"),
+        ("c.ts", "if (a == 1) f();\nvar c = 1;\n"),
+        ("d/b.ts", "if (a == 1) f();\nvar d = 1;\n"),
+        ("d/dist/a.js", "debugger;\n"),
+        ("dist/a.js", "debugger;\n"),
+    ]);
+    let bin = repo.root.parent().unwrap().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(
+        bin.join("tool.mjs"),
+        r#"import { writeFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+const [output, config] = [process.argv.at(-2), process.argv.at(-1)];
+const entries = (await import(pathToFileURL(config).href)).default;
+const made = { categories: { correctness: "off" }, ignorePatterns: [], rules: {}, overrides: [] };
+for (const { files, ignores = [], rules = {} } of entries) {
+  if (files) made.overrides.push({ files, rules });
+  else Object.assign(made.rules, rules) && made.ignorePatterns.push(...ignores);
+}
+writeFileSync(output, JSON.stringify(made));
+"#,
+    )
+    .unwrap();
+    let npx = bin.join("npx");
+    std::fs::write(
+        &npx,
+        "#!/bin/sh\nexec node \"$(dirname \"$0\")/tool.mjs\" \"$@\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&npx, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!(
+        "{}:{}",
+        bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let (code, out) = repo.rasp_with(&["config", "migrate"], Some(Path::new(&path)));
+    assert_eq!(code, 0, "{out}");
+    let (_, out) = repo.rasp_with(&["lint", "--format", "json"], None);
+    let report: serde_json::Value = serde_json::from_str(out.trim()).unwrap();
+    let mut found: Vec<String> = report["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            let rule = row["rule"].as_str().unwrap().rsplit('/').next().unwrap();
+            format!("{} {rule}", row["path"].as_str().unwrap())
+        })
+        .collect();
+    found.sort();
+    assert_eq!(
+        found,
+        [
+            "a.js no-debugger",
+            "b.ts no-var",
+            "c.ts eqeqeq",
+            "d/b.ts eqeqeq",
+            "d/dist/a.js no-debugger",
+        ]
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn a_flat_config_whose_imports_are_missing_says_to_install_them() {
     use std::os::unix::fs::PermissionsExt as _;
     let repo = Repo::new(&[
