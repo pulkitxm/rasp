@@ -2064,9 +2064,19 @@ fn holds_json_lines(path: &str) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("jsonl"))
 }
 
-fn is_a_page_of_a_site(text: &str) -> bool {
-    let mut lines = text.lines().map(str::trim_end);
-    lines.next() == Some("---") && lines.any(|line| line == "---")
+fn behind_front_matter(text: &str) -> Option<&str> {
+    let mut marks = 0;
+    let end: usize = text
+        .split_inclusive('\n')
+        .enumerate()
+        .take_while(|(at, line)| {
+            let is_open = marks < 2;
+            marks += usize::from(line.trim_end() == "---");
+            is_open && (*at > 0 || marks == 1)
+        })
+        .map(|(_, line)| line.len())
+        .sum();
+    text.get(end..).filter(|_| marks >= 2)
 }
 
 pub(crate) fn json_syntax(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
@@ -2074,9 +2084,10 @@ pub(crate) fn json_syntax(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
         return;
     }
     let text = ctx.text.strip_prefix('\u{feff}').unwrap_or(ctx.text);
-    if is_a_page_of_a_site(text) {
-        return;
-    }
+    let text = match behind_front_matter(text) {
+        Some(page) if page.contains("{{") || page.contains("{%") => return,
+        page => page.unwrap_or(text),
+    };
     if is_read_with_comments(ctx.path) {
         let options = ParseOptions {
             allow_loose_object_property_names: false,

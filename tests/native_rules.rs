@@ -516,6 +516,21 @@ fn json_with_front_matter_is_a_page_that_a_site_builds() {
 }
 
 #[test]
+fn json_behind_front_matter_is_still_checked_when_no_template_fills_it_in() {
+    let run = compact(
+        project(&[
+            ("good.json", "---\nlayout: none\n---\n[1]\n"),
+            ("bad.json", "---\nlayout: none\n---\n[1,]\n"),
+        ])
+        .path(),
+        &["--rule", "json-syntax"],
+    );
+    assert_eq!(run.code, Some(1), "{}", run.both());
+    assert!(!run.both().contains("good.json"), "{}", run.both());
+    assert!(run.both().contains("bad.json:4:"), "{}", run.both());
+}
+
+#[test]
 fn json_that_its_tool_reads_with_comments_is_checked_as_such() {
     let commented = "{\n  // a note\n  \"a\": [1, 2,], /* more */\n}\n";
     let names = [
