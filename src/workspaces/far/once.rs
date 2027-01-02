@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::ffi::OsString;
 use std::hash::Hash;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
@@ -58,7 +59,7 @@ type Tree = BTreeMap<String, Vec<PathBuf>>;
 
 #[derive(Debug, Default)]
 pub(super) struct Memory {
-    pub(super) folders: Shelf<(PathBuf, Option<PathBuf>), Arc<Direct>>,
+    pub(super) folders: Shelf<(OsString, Option<OsString>), Arc<Direct>>,
     pub(super) manifests: Shelf<PathBuf, Arc<[PathBuf]>>,
     pub(super) names: Shelf<PathBuf, Arc<Names>>,
     texts: Shelf<PathBuf, Option<Arc<str>>>,
@@ -158,16 +159,16 @@ pub(super) const PARTS_OF_COMPOSER: [&str; 2] = ["require", "require-dev"];
 impl Known {
     fn once<K: Clone + Eq + Hash, V: Clone>(
         &self,
-        shelf: fn(&mut Memory) -> &mut Shelf<K, V>,
+        place: fn(&mut Memory) -> &mut Shelf<K, V>,
         key: &K,
         make: impl FnOnce() -> V,
     ) -> V {
-        if let Some(known) = self.memory(|memory| shelf(memory).get(key).cloned()) {
+        if let Some(known) = self.memory(|memory| place(memory).get(key).cloned()) {
             return known;
         }
-        let made = make();
-        drop(self.memory(|memory| shelf(memory).insert(key.clone(), made.clone())));
-        made
+        let value = make();
+        drop(self.memory(|memory| place(memory).insert(key.clone(), value.clone())));
+        value
     }
 
     pub(super) fn text(&self, path: &Path) -> Option<Arc<str>> {

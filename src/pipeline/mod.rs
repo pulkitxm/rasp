@@ -20,6 +20,7 @@ pub(crate) use exec::{Rebase, parse_lint, resolve_links};
 pub(crate) use steady::stdout;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -429,10 +430,11 @@ impl Beyond {
             found.read.extend(content.map(|content| (wanted, content)));
         }
         let chosen = Hashed::chosen_elsewhere(node);
-        let mut seen: HashSet<PathBuf> = std::iter::once(own.0)
+        let mut seen: HashSet<OsString> = std::iter::once(own.0)
             .chain(found.read.iter().map(|(read, _)| read))
-            .map(|read| dunce::simplified(&read.dir).to_path_buf())
+            .map(|read| dunce::simplified(&read.dir).as_os_str().to_owned())
             .collect();
+        let mut seen_files: HashSet<OsString> = HashSet::new();
         let own_folder = dunce::simplified(&node.dir);
         let workspace = node.workspace.as_deref();
         let near = std::iter::once((own.0, own.1))
@@ -443,19 +445,22 @@ impl Beyond {
         let mut beyond = Vec::new();
         while let Some(far) = left.pop() {
             found.doubt = found.doubt.take().or_else(|| far.doubt.clone());
-            let files = far
-                .files
-                .iter()
-                .filter(|path| !path.starts_with(own_folder));
-            found.files.extend(files.cloned());
+            for path in &far.files {
+                if !seen_files.contains(path.as_os_str()) {
+                    _ = seen_files.insert(path.as_os_str().to_owned());
+                    if !path.starts_with(own_folder) {
+                        _ = found.files.insert(path.clone());
+                    }
+                }
+            }
             let Some(chosen) = &chosen else {
                 continue;
             };
             for place in &far.places {
-                if seen.contains(&place.dir) || place.dir.starts_with(own_folder) {
+                if seen.contains(place.dir.as_os_str()) || place.dir.starts_with(own_folder) {
                     continue;
                 }
-                _ = seen.insert(place.dir.clone());
+                _ = seen.insert(place.dir.as_os_str().to_owned());
                 let wanted = Hashed::of_a_place(node, chosen, place);
                 if let Some(content) = load(&wanted)? {
                     left.push(wanted.far(node, &content, loaded, None));

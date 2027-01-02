@@ -552,14 +552,14 @@ impl Reader<'_> {
             .flat_map(|yaml| names(&yaml))
             .collect();
         wanted.extend(names(&root));
-        let named = |member: PathBuf| {
+        let with_name = |member: PathBuf| {
             let text = read(&member.join("pubspec.yaml"))?;
             let name = parsed(&text)?.get("name")?.as_str()?.to_owned();
             Some((name, member))
         };
         let members = self.known.members_of_dart(&folder, || {
             let members = members.iter().flat_map(|member| expanded(&folder, member));
-            members.filter_map(named).collect()
+            members.filter_map(with_name).collect()
         });
         for (name, member) in members.iter() {
             if wanted.contains(name) {

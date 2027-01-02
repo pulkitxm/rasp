@@ -2995,10 +2995,12 @@ fn two_hundred_packages_that_share_their_manifests_are_planned_in_good_time() {
             &format!("libs/l{at}/tsconfig.json"),
             "{\"extends\": \"../../tsconfig.base.json\"}\n",
         );
-        let import: String = (1..4)
-            .map(|step| format!("import '@o/l{}';\n", (at * 7 + step) % MANY))
-            .collect();
-        write(dir.path(), &format!("libs/l{at}/src/index.ts"), &import);
+        let import = [1, 2, 3].map(|step| format!("import '@o/l{}';\n", (at * 7 + step) % MANY));
+        write(
+            dir.path(),
+            &format!("libs/l{at}/src/index.ts"),
+            &import.concat(),
+        );
     }
     let base = format!(
         "{{\"compilerOptions\": {{\"paths\": {{{}}}}}}}\n",

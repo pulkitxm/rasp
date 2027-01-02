@@ -5,7 +5,7 @@ mod names;
 mod once;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -311,6 +311,13 @@ fn manifests_in(folder: &Path, others: &BTreeSet<PathBuf>) -> Arc<[PathBuf]> {
         .collect()
 }
 
+fn key_of(dir: &Path, workspace: Option<&Path>) -> (OsString, Option<OsString>) {
+    (
+        dir.as_os_str().to_owned(),
+        workspace.map(|folder| folder.as_os_str().to_owned()),
+    )
+}
+
 impl Known {
     fn memory<T>(&self, look: impl FnOnce(&mut Memory) -> T) -> T {
         look(&mut self.memory.lock().unwrap_or_else(PoisonError::into_inner))
@@ -348,7 +355,7 @@ impl Known {
     }
 
     pub(crate) fn knows(&self, dir: &Path, workspace: Option<&Path>) -> bool {
-        let key = (dir.to_path_buf(), workspace.map(Path::to_path_buf));
+        let key = key_of(dir, workspace);
         self.memory(|memory| memory.folders.contains_key(&key))
     }
 
@@ -362,7 +369,7 @@ impl Known {
         manifests: Option<&[PathBuf]>,
         above: Above<'_>,
     ) -> Arc<Direct> {
-        let key = (dir.to_path_buf(), above.workspace.map(Path::to_path_buf));
+        let key = key_of(dir, above.workspace);
         if let Some(known) = self.memory(|memory| memory.folders.get(&key).cloned()) {
             return known;
         }
