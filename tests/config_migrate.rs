@@ -895,6 +895,19 @@ fn a_second_run_keeps_the_width_that_the_first_one_wrote() {
 }
 
 #[test]
+fn a_config_of_flake8_that_flake8_never_read_is_named_and_kept() {
+    let repo = Repo::new(&[
+        ("setup.cfg", "[flake8]\nmax-line-length = 99\n"),
+        ("tox.ini", "[flake8]\nmax-line-length = 120\n"),
+    ]);
+    for _ in 0..2 {
+        let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+        assert!(repo.read("tox.ini").contains("120"), "{out}");
+        assert!(!repo.read("ruff.toml").contains("120"), "{out}");
+    }
+}
+
+#[test]
 fn sorted_imports_that_biome_had_off_stay_off() {
     for (config, is_on) in [
         ("{ \"organizeImports\": { \"enabled\": false } }\n", false),

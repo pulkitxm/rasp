@@ -427,8 +427,7 @@ fn isort(files: &Files, writer: &mut Writer, sources: &mut Vec<Source>, width: i
     let Some((name, settings, removal)) = isort_config(files)? else {
         return Ok(());
     };
-    let mut source = Source::new(name, writer.name.clone());
-    source.removal = Some(removal);
+    let mut source = the_one_in_use(files, writer, name, removal, "isort")?;
     let section: &[&'static str] = &["lint", "isort"];
     if writer.leaves_out("I001") {
         writer.extend(&mut source, &["lint"], "extend-select", &["I".to_owned()]);
@@ -544,6 +543,41 @@ fn isort(files: &Files, writer: &mut Writer, sources: &mut Vec<Source>, width: i
     }
     sources.push(source);
     Ok(())
+}
+
+fn the_one_in_use(
+    files: &Files,
+    writer: &Writer,
+    name: String,
+    removal: Removal,
+    tool: &str,
+) -> Result<Source> {
+    let (places, names): ([&str; 3], &[&str]) = if tool == "isort" {
+        (
+            [".isort.cfg", "setup.cfg", "tox.ini"],
+            &["settings", "isort", "tool:isort"],
+        )
+    } else {
+        (["setup.cfg", "tox.ini", ".flake8"], &["flake8"])
+    };
+    let why =
+        format!("{tool} reads only the first config it finds, {name}, so delete this one by hand");
+    let in_use = match &removal {
+        Removal::IniSection(path, section) => Some((path.clone(), section.clone())),
+        _ => None,
+    };
+    let mut source = Source::new(name, writer.name.clone());
+    source.removal = Some(removal);
+    for file in places {
+        for name in names {
+            if let Some((name, _)) = ini_file(files, file, &[name])?
+                && in_use != Some((files.path(file), name.clone()))
+            {
+                source.lost(format!("[{name}] in {file}"), why.clone());
+            }
+        }
+    }
+    Ok(source)
 }
 
 fn flake8_config(files: &Files) -> Result<Option<(String, Settings, Removal)>> {
@@ -815,8 +849,7 @@ fn flake8(
     let Some((name, mut settings, removal)) = flake8_config(files)? else {
         return Ok(());
     };
-    let mut source = Source::new(name, writer.name.clone());
-    source.removal = Some(removal);
+    let mut source = the_one_in_use(files, writer, name, removal, "Flake8")?;
     let lint: &[&'static str] = &["lint"];
     let mut ignored = Vec::new();
     let has_complexity = settings
