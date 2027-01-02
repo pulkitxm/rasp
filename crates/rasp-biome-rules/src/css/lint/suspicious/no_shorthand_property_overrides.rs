@@ -6,6 +6,7 @@ use biome_analyze::{
     Visitor, VisitorContext, context::RuleContext, declare_lint_rule,
 };
 use biome_console::markup;
+use biome_css_syntax::CssDeclaration;
 use biome_css_syntax::{
     AnyCssDeclarationName, CssDeclarationList, CssDeclarationOrAtRuleList,
     CssDeclarationOrRuleList, CssGenericProperty, CssLanguage, CssPageAtRuleItemList,
@@ -164,7 +165,8 @@ fn get_override_props(property: &str) -> Vec<&str> {
 /// The declarations seen so far in one declaration list.
 #[derive(Default)]
 struct PriorProperties {
-    props: Vec<TokenText>,
+    /// The name of each property, and whether its declaration is important.
+    props: Vec<(TokenText, bool)>,
     /// Indices into `props`, keyed by the vendor prefix and then by the lowercase property name
     /// without that prefix, so a shorthand looks up only the properties it overrides instead of
     /// scanning the list.
@@ -201,11 +203,16 @@ impl Visitor for NoDeclarationBlockShorthandPropertyOverridesVisitor {
                     let Some(prior_props) = self.prior_props_in_lists.last_mut() else {
                         return;
                     };
-                    let Some((property_node, prop)) =
+                    let Some((property_node, prop, is_important)) =
                         CssGenericProperty::cast_ref(node).and_then(|property| {
                             let property_node = property.name().ok()?;
                             let prop = property_node.identifier_text()?;
-                            Some((property_node, prop))
+                            let is_important = property
+                                .syntax()
+                                .parent()
+                                .and_then(CssDeclaration::cast)
+                                .is_some_and(|declaration| declaration.important().is_some());
+                            Some((property_node, prop, is_important))
                         })
                     else {
                         return;
@@ -234,10 +241,14 @@ impl Visitor for NoDeclarationBlockShorthandPropertyOverridesVisitor {
                     overridden.dedup();
 
                     for index in overridden {
+                        let (earlier, stays) = &prior_props.props[index];
+                        if *stays && !is_important {
+                            continue;
+                        }
                         ctx.match_query(NoDeclarationBlockShorthandPropertyOverridesQuery {
                             property_node: property_node.clone(),
                             target_property: prop.clone(),
-                            override_property: prior_props.props[index].clone(),
+                            override_property: earlier.clone(),
                         });
                     }
 
@@ -248,7 +259,7 @@ impl Visitor for NoDeclarationBlockShorthandPropertyOverridesVisitor {
                         .entry(unprefixed_prop.into())
                         .or_default()
                         .push(prior_props.props.len());
-                    prior_props.props.push(prop);
+                    prior_props.props.push((prop, is_important));
                 }
 
                 kind if is_declaration_list(kind) => {
