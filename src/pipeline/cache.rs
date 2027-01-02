@@ -581,9 +581,9 @@ const LOCKS_OF_NODE: [&str; 9] = [
     "node_modules/.yarn-integrity",
 ];
 
-fn ignored_locks(files: &[(String, PathBuf)]) -> Vec<(String, PathBuf)> {
+fn ignored_locks(files: &[&(String, PathBuf)]) -> Vec<(String, PathBuf)> {
     let mut place = OsString::new();
-    let beside = |(name, path): &(String, PathBuf)| {
+    let beside = |(name, path): &&(String, PathBuf)| {
         let file = name.rsplit('/').next()?;
         let (_, locks) = LOCKS.iter().find(|(manifest, _)| *manifest == file)?;
         let folder = path.parent()?;
@@ -787,90 +787,124 @@ pub(crate) fn hash_inputs(
         outputs: outputs.to_vec(),
         takes_ignored: false,
     };
-    hash_folder(&wanted, keeps)
+    hash_folder(&wanted, &Listed::of(dir)?, keeps)
 }
 
 pub(super) fn hash_of_text(text: &str) -> String {
     hex(&Sha256::digest(text.as_bytes()))
 }
 
-pub(super) fn hash_folder(wanted: &Hashed, keeps: bool) -> Result<Content> {
+#[derive(Debug)]
+pub(super) struct Listed {
+    dir: PathBuf,
+    found: Found,
+    manifests: Vec<PathBuf>,
+    choosers: Vec<usize>,
+}
+
+impl Listed {
+    fn new(dir: &Path, found: Found) -> Self {
+        let files = found.files.iter();
+        let manifests = files.clone().filter(|(name, _)| far::is_manifest(name));
+        let manifests = manifests.map(|(_, path)| path.clone()).collect();
+        let choosers = files.enumerate().filter(|(_, file)| may_choose(file));
+        Self {
+            dir: dir.to_path_buf(),
+            manifests,
+            choosers: choosers.map(|(at, _)| at).collect(),
+            found,
+        }
+    }
+
+    pub(super) fn of(dir: &Path) -> Result<Self> {
+        Ok(Self::new(dir, all_inputs(dir)?))
+    }
+
+    pub(super) fn is_of(&self, dir: &Path) -> bool {
+        self.dir == dir
+    }
+}
+
+fn may_choose((_, path): &(String, PathBuf)) -> bool {
+    crate::tools::may_choose_sql_dialect(path)
+}
+
+pub(super) fn hash_folder(wanted: &Hashed, listed: &Listed, keeps: bool) -> Result<Content> {
     let (dir, inputs, outputs) = (wanted.dir.as_path(), &wanted.inputs, &wanted.outputs);
     let include = Patterns::new(inputs)?;
     let produced = Patterns::new(outputs)?;
-    let mut found = all_inputs(dir)?;
-    if wanted.takes_ignored && found.files.is_empty() {
-        found = walk(dir, Wanted::Ignored)?.into();
-    }
-    let manifests = found
-        .files
-        .iter()
-        .filter(|(name, _)| far::is_manifest(name))
-        .map(|(_, path)| path.clone())
-        .collect();
-    let in_full = named_inputs(dir, inputs, &found.files)?;
+    let ignored;
+    let listed = if wanted.takes_ignored && listed.found.files.is_empty() {
+        ignored = Listed::new(dir, walk(dir, Wanted::Ignored)?.into());
+        &ignored
+    } else {
+        listed
+    };
+    let known = &listed.found.files;
+    let in_full = named_inputs(dir, inputs, known)?;
+    let choosers = listed.choosers.iter().filter_map(|at| known.get(*at));
+    let mut choosers: Vec<_> = choosers.collect();
+    let mut all: Vec<_> = known.iter().collect();
     if !in_full.files.is_empty() {
-        found.files.extend(in_full.files);
-        found.files.sort();
-        found.files.dedup_by(|left, right| left.0 == right.0);
+        all.extend(&in_full.files);
+        choosers.extend(in_full.files.iter().filter(|file| may_choose(file)));
+        for files in [&mut all, &mut choosers] {
+            files.sort();
+            files.dedup_by(|left, right| left.0 == right.0);
+        }
     }
-    found.folders.extend(in_full.folders);
-    found.apart.extend(in_full.apart);
-    let (mut files, others): (Vec<_>, Vec<_>) = found
-        .files
-        .into_iter()
-        .partition(|(relative, _)| include.matches(relative));
-    let mut ignored = ignored_locks(&files);
+    let is_included = |file: &&(String, PathBuf)| include.matches(&file.0);
+    let (mut files, others): (Vec<_>, Vec<_>) = all.into_iter().partition(is_included);
+    let mut installed = ignored_locks(&files);
     if inputs.iter().any(|input| input.contains("lock")) {
-        ignored.extend(ignored_locks(&others));
+        installed.extend(ignored_locks(&others));
     }
-    ignored.retain(|(relative, _)| include.matches(relative));
-    if !ignored.is_empty() {
-        files.extend(ignored);
+    installed.retain(|(relative, _)| include.matches(relative));
+    if !installed.is_empty() {
+        files.extend(&installed);
         files.sort();
         files.dedup();
     }
-    let mut choosers = Vec::new();
-    let mut beside = Vec::with_capacity(others.len());
-    for (relative, path) in others {
-        if crate::tools::may_choose_sql_dialect(&path) {
-            let seen = look(&path);
-            choosers.push((path, seen));
-        }
-        beside.push(relative);
-    }
-    let files: Vec<(String, PathBuf)> = files
-        .into_iter()
-        .filter(|(relative, _)| outputs.is_empty() || !produced.matches(relative))
+    let beside = others.iter().map(|(name, _)| name.clone()).collect();
+    let choosers = choosers.into_iter().filter(|file| !is_included(file));
+    let choosers = choosers
+        .map(|(_, path)| (path.clone(), look(path)))
         .collect();
-    let looked = |(_, path): &(String, PathBuf)| look(path);
+    files.retain(|(relative, _)| outputs.is_empty() || !produced.matches(relative));
+    let looked = |(_, path): &&(String, PathBuf)| look(path);
     let looks = if rasp_write::has_workers() {
         files.par_iter().map(looked).collect()
     } else {
         files.iter().map(looked).collect()
     };
     let (hash, digests, kept) = hash_keeping(&files, keeps)?;
+    let mut folders = listed.found.folders.clone();
+    folders.extend(in_full.folders);
+    let mut apart = listed.found.apart.clone();
+    apart.extend(in_full.apart);
     Ok(Content {
         hash,
         digests,
-        files: files.into_iter().map(|(relative, _)| relative).collect(),
         beside,
+        files: files.into_iter().map(|(name, _)| name.clone()).collect(),
         looks,
-        folders: found.folders,
+        folders,
         choosers,
-        apart: found.apart,
+        apart,
         kept: Mutex::new(kept),
         placed: OnceLock::new(),
-        manifests,
+        manifests: listed.manifests.clone(),
     })
 }
 
 pub(crate) fn hash_files(files: &[(String, PathBuf)]) -> Result<String> {
-    hash_keeping(files, false).map(|(hash, ..)| hash)
+    let files: Vec<_> = files.iter().collect();
+    hash_keeping(&files, false).map(|(hash, ..)| hash)
 }
 
 pub(super) fn content_of(files: &[(String, PathBuf)]) -> Result<Content> {
-    let (hash, digests, _) = hash_keeping(files, false)?;
+    let named: Vec<_> = files.iter().collect();
+    let (hash, digests, _) = hash_keeping(&named, false)?;
     Ok(Content {
         hash,
         files: files.iter().map(|(name, _)| name.clone()).collect(),
@@ -881,8 +915,8 @@ pub(super) fn content_of(files: &[(String, PathBuf)]) -> Result<Content> {
 
 type Digested = (String, Vec<Option<u128>>, Vec<Option<Kept>>);
 
-fn hash_keeping(files: &[(String, PathBuf)], keeps: bool) -> Result<Digested> {
-    let digested = |(_, path): &(String, PathBuf)| match digest_keeping(path, keeps) {
+fn hash_keeping(files: &[&(String, PathBuf)], keeps: bool) -> Result<Digested> {
+    let digested = |(_, path): &&(String, PathBuf)| match digest_keeping(path, keeps) {
         Ok((digest, kept)) => Ok((Some(digest), kept)),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok((None, None)),
         Err(error) => Err(anyhow::Error::new(error))

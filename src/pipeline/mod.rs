@@ -1595,7 +1595,14 @@ impl Scheduler<'_> {
         Ok(())
     }
 
+    fn list_again_beside_a_task(&mut self) {
+        if self.running > 0 {
+            self.hashes.forget_the_list();
+        }
+    }
+
     fn key(&mut self, index: usize) -> Result<Option<String>> {
+        self.list_again_beside_a_task();
         let ring = Keyring {
             graph: self.graph,
             loaded: self.loaded,
@@ -1686,6 +1693,7 @@ impl Scheduler<'_> {
         base: Option<&String>,
         notes: &mut Notes,
     ) -> Result<Option<String>> {
+        self.list_again_beside_a_task();
         let ring = Keyring {
             graph: self.graph,
             loaded: self.loaded,
@@ -1705,6 +1713,7 @@ impl Scheduler<'_> {
         base: Option<&String>,
         find: HowToFind,
     ) -> Result<Option<String>> {
+        self.list_again_beside_a_task();
         let brought = self.setups.have_brought(index);
         let ring = Keyring {
             graph: self.graph,
@@ -1758,6 +1767,7 @@ impl Scheduler<'_> {
     }
 
     fn known_by_itself(&mut self, index: usize, after: Option<&String>) -> Result<Option<String>> {
+        self.list_again_beside_a_task();
         let before = self.keys.get(index).cloned().flatten();
         if !self.setups.are_in_front_of(index) || after.is_none() || after == before.as_ref() {
             return Ok(None);
@@ -1885,6 +1895,7 @@ impl Scheduler<'_> {
     }
 
     fn watch(&mut self, index: usize, node: &Node) -> Result<()> {
+        self.list_again_beside_a_task();
         if self.running == 0 {
             self.witness.rest();
         }
@@ -2281,6 +2292,7 @@ impl Scheduler<'_> {
         self.start(index, node);
         self.watch(index, node)?;
         self.running += 1;
+        self.hashes.forget_the_list();
         self.files = Files::Changed;
         Ok(Next::Start)
     }
