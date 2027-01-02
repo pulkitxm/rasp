@@ -2442,13 +2442,12 @@ fn engine_reports(
         codes.push(crash::once("external notes", || external.settle(setup))?);
     }
     if let Some(script) = script {
+        let homes = setup.tree.homes();
+        let denies = homes.iter().any(|home| home.config.lint.deny_warnings);
+        let args = without_format(script.args()).into_iter();
         let args: Vec<OsString> = [OsString::from("--format"), OsString::from("json")]
             .into_iter()
-            .chain(
-                without_format(script.args())
-                    .into_iter()
-                    .filter(|arg| !is_quiet(arg)),
-            )
+            .chain(args.filter(|arg| !denies || !is_quiet(arg)))
             .collect();
         let mut script = script.as_json(&args)?;
         if pick_scripts(setup, only.as_ref(), &mut script) {
