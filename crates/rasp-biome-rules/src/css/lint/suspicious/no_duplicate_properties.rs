@@ -16,9 +16,9 @@ declare_lint_rule! {
     /// This rule checks the declaration blocks for duplicate properties. It ignores custom properties and declarations inside `@keyframes` blocks.
     ///
     /// Two declarations of a property that stand next to each other are a fallback for older
-    /// browsers, and not reported, when their values have another number of parts or use other
-    /// units, functions or keywords of a browser. The same property with the prefix of a browser can
-    /// stand between them.
+    /// browsers, and not reported, when the second value has more parts or a newer unit, function
+    /// or keyword, or when the first one is for a single browser. A newer value before an older one
+    /// is reported. The same property with the prefix of a browser can stand between them.
     ///
     /// ## Examples
     ///
