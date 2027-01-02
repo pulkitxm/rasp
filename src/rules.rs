@@ -28,6 +28,18 @@ use crate::kept_spaces::{
 use crate::lang::Lang;
 
 const JSON_NOTE: &str = "//";
+const JSON_TEXT_NOTES: [&str; 3] = ["_comment", "__comment", "$comment"];
+
+fn is_a_json_note(path: &str, key: &str, value: &JsonValue<'_>) -> bool {
+    let is_hidden = || {
+        path.rsplit('/')
+            .next()
+            .is_some_and(|name| name.starts_with('.'))
+    };
+    key == JSON_NOTE
+        || matches!(value, JsonValue::StringLit(_))
+            && (JSON_TEXT_NOTES.contains(&key) || key == "comment" && is_hidden())
+}
 
 #[derive(Debug)]
 pub(crate) struct FileCtx<'a> {
@@ -2000,8 +2012,9 @@ pub(crate) fn json_duplicate_keys(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) -> 
                 for property in object.properties {
                     let range = property.name.range();
                     let key = property.name.into_string();
+                    let is_note = is_a_json_note(ctx.path, &key, &property.value);
                     open.push(property.value);
-                    if key == JSON_NOTE {
+                    if is_note {
                         continue;
                     }
                     match seen.entry(key) {
