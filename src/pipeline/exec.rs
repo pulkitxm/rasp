@@ -476,18 +476,29 @@ fn builtin(step: Step, node: &Node, ctx: &Context<'_>, notes: Notes<'_>) -> Resu
         Step::Fmt => {
             let mut command = rasp(node, ctx)?;
             let checks_already = node.spec.args.iter().any(|arg| arg == "--check");
+            let shows_its_own = node.spec.args.iter().any(|arg| {
+                let name = arg.split('=').next().unwrap_or(arg);
+                ["--diff", "--output-format"].contains(&name)
+            });
             _ = command
                 .arg("fmt")
                 .args((!checks_already).then_some("--check"))
                 .args(config.iter())
+                .args((!shows_its_own).then_some("--output-format=concise"))
                 .args(affected.iter())
                 .args(&node.spec.args);
             let captured = capture(command, notes, Ends::Nothing, None)?;
             let diagnostics = parse_fmt(&captured.output, ctx.root, &node.dir);
+            let failed = unformatted(captured.code, &captured.output);
+            let log = captured
+                .output
+                .split_inclusive('\n')
+                .filter(|line| of_ruff(line, UNFORMATTED).is_none())
+                .collect();
             Ok(StepResult {
                 diagnostics,
-                failed: unformatted(captured.code, &captured.output),
-                ..StepResult::plain(captured.code, captured.output)
+                failed,
+                ..StepResult::plain(captured.code, log)
             })
         }
         Step::Lint if node.spec.args.is_empty() => {
@@ -646,6 +657,17 @@ fn report(value: &Value, rebase: &mut Rebase, dir: &Path) -> Option<Vec<Diagnost
     )
 }
 
+const UNFORMATTED: &str = ": unformatted: ";
+const INVALID: &str = ": invalid-syntax: ";
+
+fn of_ruff<'a>(line: &'a str, kind: &str) -> Option<(&'a str, (usize, usize), &'a str)> {
+    let (place, message) = line.trim_end().split_once(kind)?;
+    let mut parts = place.rsplitn(3, ':');
+    let column = parts.next()?.parse().ok()?;
+    let row = parts.next()?.parse().ok()?;
+    Some((parts.next()?, (row, column), message))
+}
+
 fn unformatted(code: Option<i32>, output: &str) -> Vec<ToolFailure> {
     let named = |marker: &str| -> Vec<ToolFailure> {
         output
@@ -661,7 +683,15 @@ fn unformatted(code: Option<i32>, output: &str) -> Vec<ToolFailure> {
     if code != Some(2) {
         return Vec::new();
     }
-    let failed = named("failed ");
+    let mut failed = named("failed ");
+    failed.extend(output.lines().filter_map(|line| {
+        let (path, (row, column), message) = of_ruff(line, INVALID)?;
+        Some(ToolFailure {
+            tool: "rasp fmt".to_owned(),
+            problem: Problem::Unformatted,
+            message: format!("{path}  {message} at {row}:{column}"),
+        })
+    }));
     if failed.is_empty() {
         return named("error: ");
     }
@@ -690,6 +720,9 @@ fn parse_fmt(output: &str, root: &Path, dir: &Path) -> Vec<Diagnostic> {
                 }
                 _ => rest,
             }
+        } else if let Some((path, place, _)) = of_ruff(trimmed, UNFORMATTED) {
+            position = place;
+            path
         } else if let Some(rest) = trimmed.strip_prefix("Would reformat: ") {
             rest.trim()
         } else if let Some(rest) = trimmed.strip_prefix("would reformat ") {
