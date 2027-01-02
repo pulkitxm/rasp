@@ -135,11 +135,9 @@ impl Analysis {
         let Some((document, trailer)) = trailer(output) else {
             let reason = output
                 .code
-                .and_then(|_| {
-                    let mut lines = output.stderr.lines().map(str::trim);
-                    lines.find(|line| !line.is_empty() && !line.starts_with("warning: "))
-                })
-                .map_or_else(|| ended_early(output.code), str::to_owned);
+                .map(|_| last_words(&output.stderr))
+                .filter(|words| !words.is_empty())
+                .unwrap_or_else(|| ended_early(output.code));
             return Self::broken(format!("rasp could not {} this file: {reason}", verb(kind)));
         };
         if trailer.state != State::Done {
@@ -271,6 +269,14 @@ impl Analysis {
             }
         }
     }
+}
+
+fn last_words(stderr: &str) -> String {
+    let lines: Vec<&str> = stderr
+        .lines()
+        .filter(|line| !line.starts_with("warning: "))
+        .collect();
+    lines.join("\n").trim().to_owned()
 }
 
 fn ended_early(code: Option<i32>) -> String {
