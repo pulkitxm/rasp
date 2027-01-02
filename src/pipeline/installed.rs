@@ -8,9 +8,9 @@ use sha2::{Digest as _, Sha256};
 
 use super::around::Around;
 use super::graph::Node;
-use super::{programs, system};
+use super::{bun, programs, system};
 
-const MODULES: &str = "node_modules";
+pub(super) const MODULES: &str = "node_modules";
 
 pub(super) struct Kind {
     folder: &'static str,
@@ -349,6 +349,11 @@ pub(super) fn add(around: &Around, all: &mut Vec<u8>, node: &Node, top: &Path, k
         };
         if makes_packages(node, &programs::name_of(&place)) {
             continue;
+        }
+        if kind.folder == MODULES
+            && let Some((lock, _)) = first_file(folder, kind.locks, |lock| lock == Manager::Bun)
+        {
+            bun::add(around, all, node, folder, &lock);
         }
         let inside = first_file(&place, kind.states, |_| true);
         let beside = first_file(folder, kind.states_beside, |_| true);

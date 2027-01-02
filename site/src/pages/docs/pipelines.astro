@@ -836,8 +836,11 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       installed packages when it differs from the lockfile, so a pass from
       before <code>npm install</code> is not used after it. An optional package
       that this machine can use counts as well. With Yarn Plug'n'Play that list
-      is the <code>.pnp.cjs</code> file. Bun keeps no such list, so there only
-      its lockfile counts;
+      is the <code>.pnp.cjs</code> file. Bun keeps no such
+      list, so there the installed versions of the packages that the{" "}
+      <code>package.json</code> files name count, when they differ from{" "}
+      <code>bun.lock</code>. A change in a package that only other packages
+      need is not seen there;
     </li>
     <li>
       for a <code>run</code> task that can start <code>php</code>, in the same

@@ -2384,3 +2384,42 @@ fn the_packages_of_yarn_without_a_folder_for_them_count() {
         assert!(cached("types"), "{state}: a fresh checkout");
     }
 }
+
+#[test]
+fn the_installed_versions_that_a_manifest_names_count_with_bun() {
+    for lock in ["bun.lock", "bun.lockb"] {
+        let (dir, cached) = with_node(
+            "[tasks.types]\nrun = \"node types.js\"\ncwd = \"app\"\ninputs = [\"a.ts\"]\n",
+        );
+        let root = dir.path();
+        write(root, "app/a.ts", "export const a = 1;\n");
+        write(
+            root,
+            "app/package.json",
+            "{\"devDependencies\": {\"tea\": \"*\"}}",
+        );
+        let pull = |version: &str| {
+            let text = format!(
+                "{{\n  \"packages\": {{\n    \"tea\": [\"tea@{version}\", \"\", {{}}, \"sha512-a\"],\n  }},\n}}\n"
+            );
+            write(root, lock, &text);
+        };
+        let install = |version: &str| {
+            let text = format!("{{\"name\": \"tea\", \"version\": \"{version}\"}}");
+            write(root, "node_modules/tea/package.json", &text);
+        };
+        pull("1.0.0");
+        install("1.0.0");
+        assert!(!cached("types"), "{lock}");
+        assert!(cached("types"), "{lock}");
+        pull("2.0.0");
+        assert!(!cached("types"), "{lock}: pulled and not installed");
+        install("2.0.0");
+        assert!(!cached("types"), "{lock}: installed after a run");
+        assert!(cached("types"), "{lock}");
+        if lock == "bun.lock" {
+            std::fs::remove_dir_all(root.join("node_modules")).unwrap();
+            assert!(cached("types"), "{lock}: a fresh checkout");
+        }
+    }
+}

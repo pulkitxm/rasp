@@ -1,4 +1,5 @@
 mod around;
+mod bun;
 pub(crate) mod cache;
 pub(crate) mod config;
 mod environments;
