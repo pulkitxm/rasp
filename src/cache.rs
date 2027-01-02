@@ -35,8 +35,8 @@ const MAX_UNUSED_SECS: u32 = 30 * 24 * 60 * 60;
 const USE_GRANULARITY_SECS: u32 = 24 * 60 * 60;
 const ROOT_FILE: &str = "root";
 const FRESH_SHARDS: usize = 64;
-const PERSIST_ATTEMPTS: usize = 5;
-const PERSIST_PAUSE: Duration = Duration::from_millis(5);
+const READ_ATTEMPTS: usize = 5;
+const READ_PAUSE: Duration = Duration::from_millis(5);
 const DEFAULT_MAX_BYTES: u64 = 1 << 30;
 const CAP_EVERY: Duration = Duration::from_hours(1);
 pub(crate) const KEEP_UNFINISHED: Duration = Duration::from_hours(1);
@@ -976,7 +976,7 @@ fn remove_other_stores(dir: &Path) {
     }
 }
 
-fn write_atomic(dir: &Path, file: &Path, bytes: &[u8]) -> Result<bool> {
+pub(crate) fn write_atomic(dir: &Path, file: &Path, bytes: &[u8]) -> Result<bool> {
     write_staged(tempfile::NamedTempFile::new_in(dir), dir, file, bytes)
 }
 
@@ -1007,34 +1007,18 @@ fn write_staged(
     let mut temp =
         temp.with_context(|| format!("cannot create a temporary file in {}", dir.display()))?;
     temp.write_all(bytes)?;
-    for _ in 1..PERSIST_ATTEMPTS {
-        match temp.persist(file) {
-            Ok(persisted) => {
-                drop(persisted);
-                return Ok(true);
-            }
-            Err(error) if lost_race(&error.error, file) => {
-                temp = error.file;
-                std::thread::sleep(PERSIST_PAUSE);
-            }
-            Err(error) => return Err(error.into()),
-        }
-    }
-    match temp.persist(file) {
-        Ok(persisted) => {
-            drop(persisted);
-            Ok(true)
-        }
-        Err(error) if lost_race(&error.error, file) => Ok(false),
-        Err(error) => Err(error.into()),
+    match rasp_write::put_in_place(temp.into_temp_path(), file) {
+        Ok(()) => Ok(true),
+        Err(error) if lost_race(&error, file) => Ok(false),
+        Err(error) => Err(error).with_context(|| format!("cannot write {}", file.display())),
     }
 }
 
 pub(crate) fn read_shared(file: &Path) -> std::io::Result<String> {
-    for _ in 1..PERSIST_ATTEMPTS {
+    for _ in 1..READ_ATTEMPTS {
         match std::fs::read_to_string(file) {
             Err(error) if cfg!(windows) && lost_race(&error, file) => {
-                std::thread::sleep(PERSIST_PAUSE);
+                std::thread::sleep(READ_PAUSE);
             }
             read => return read,
         }
@@ -1043,7 +1027,8 @@ pub(crate) fn read_shared(file: &Path) -> std::io::Result<String> {
 }
 
 fn lost_race(error: &std::io::Error, file: &Path) -> bool {
-    error.kind() == std::io::ErrorKind::PermissionDenied && !file.is_dir()
+    let is_held = cfg!(windows) && rasp_write::may_pass(error).is_some();
+    (is_held || error.kind() == std::io::ErrorKind::PermissionDenied) && !file.is_dir()
 }
 
 impl Drop for ResultCache {
