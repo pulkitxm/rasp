@@ -2171,6 +2171,20 @@ fn first_word(words: &[String]) -> Option<&str> {
         .find(|word| !word.starts_with(['+', '-']))
 }
 
+fn only_asks_rustup(rest: &[String]) -> bool {
+    let words: Vec<&str> = rest.iter().map(String::as_str).collect();
+    matches!(
+        words.as_slice(),
+        ["-V" | "--version" | "show" | "which" | "default" | "toolchain"]
+            | ["show" | "which", ..]
+            | [
+                "toolchain" | "component" | "target" | "override",
+                "list",
+                ..
+            ]
+    )
+}
+
 fn known_risk(name: &str, rest: &[String]) -> Option<&'static str> {
     let is_script = matches!(rest.first().map(String::as_str), Some("run" | "run-script"));
     if !is_script
@@ -2488,6 +2502,9 @@ fn risk_of_words(words: &[String], project: &Project) -> Option<String> {
     }
     if let Some(inner) = run_by_go(name, rest) {
         return risk_of_words(&inner, project);
+    }
+    if name == "rustup" && only_asks_rustup(rest) {
+        return None;
     }
     if name == "composer"
         && let Some((inner, project)) = in_a_bin_folder(rest, project)
