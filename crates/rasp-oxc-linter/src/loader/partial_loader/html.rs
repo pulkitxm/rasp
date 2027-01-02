@@ -1,13 +1,23 @@
 use cow_utils::CowUtils;
-use memchr::{memchr, memchr_iter, memmem};
+use memchr::{memchr, memchr_iter, memchr2_iter, memmem};
 use oxc_span::SourceType;
 
 use super::{
-    AttributeValue, COMMENT_START, JavaScriptSource, SCRIPT_START, find_attribute,
-    find_script_closing_angle,
+    AttributeValue, COMMENT_END, COMMENT_START, JavaScriptSource, SCRIPT_START, find_attribute,
 };
 
 const SCRIPT_CLOSE: &str = "</script";
+
+const ELEMENTS_OF_TEXT: [&str; 8] =
+    ["iframe", "noembed", "noframes", "noscript", "style", "textarea", "title", "xmp"];
+
+#[derive(Clone, Copy)]
+enum Part {
+    Between,
+    Equals,
+    Value,
+    Quoted(u8),
+}
 
 const JAVASCRIPT_TYPES: [&str; 16] = [
     "application/ecmascript",
@@ -49,14 +59,23 @@ impl<'a> HtmlPartialLoader<'a> {
                 pointer += COMMENT_START.len() + length;
                 continue;
             }
-            if !rest.strip_prefix(SCRIPT_START).is_some_and(ends_a_name) {
+            if !rest[1..].starts_with(|c: char| c.is_ascii_alphabetic()) {
                 pointer += 1;
                 continue;
             }
-            pointer += SCRIPT_START.len();
-            let Some(angle) = find_script_closing_angle(&lower, pointer) else { break };
-            let source_type = source_type(&self.source_text[pointer..pointer + angle]);
-            let start = pointer + angle + 1;
+            let Some(length) = length_of_tag(rest) else { break };
+            let tag = &rest[..length];
+            pointer += length;
+            if !tag.strip_prefix(SCRIPT_START).is_some_and(ends_a_name) {
+                if let Some(name) = name_of_text(tag) {
+                    let Some(length) = length_of_text(&lower[pointer..], name) else { break };
+                    pointer += length;
+                }
+                continue;
+            }
+            let start = pointer;
+            let attributes = start - length + SCRIPT_START.len()..start - 1;
+            let source_type = source_type(&self.source_text[attributes]);
             let Some(length) = length_of_script(&lower[start..]) else { break };
             let end = start + length;
             pointer = end + SCRIPT_CLOSE.len();
@@ -84,9 +103,56 @@ fn length_of_comment(text: &str) -> Option<usize> {
         .map(|at| at + 1)
 }
 
+fn length_of_tag(text: &str) -> Option<usize> {
+    let mut before = Part::Between;
+    for (at, byte) in text.bytes().enumerate() {
+        before = match (before, byte) {
+            (Part::Quoted(quote), _) if byte != quote => before,
+            (Part::Quoted(_), _) => Part::Between,
+            (_, b'>') => return Some(at + 1),
+            (Part::Equals, b'"' | b'\'') => Part::Quoted(byte),
+            (Part::Equals, _) if byte.is_ascii_whitespace() => before,
+            (Part::Between, b'=') => Part::Equals,
+            (Part::Value, _) if !byte.is_ascii_whitespace() => before,
+            (Part::Equals, _) => Part::Value,
+            _ => Part::Between,
+        };
+    }
+    None
+}
+
+fn name_of_text(tag: &str) -> Option<&'static str> {
+    let is_named = |name: &&str| tag[1..].strip_prefix(*name).is_some_and(ends_a_name);
+    ELEMENTS_OF_TEXT.into_iter().find(is_named).filter(|_| !tag.ends_with("/>"))
+}
+
+fn length_of_text(text: &str, name: &str) -> Option<usize> {
+    memmem::find_iter(text.as_bytes(), "</").find(|at| {
+        let after = text[at + 2..].strip_prefix(name);
+        after.is_some_and(ends_a_name)
+    })
+}
+
 fn length_of_script(text: &str) -> Option<usize> {
-    memmem::find_iter(text.as_bytes(), SCRIPT_CLOSE)
-        .find(|at| ends_a_name(&text[at + SCRIPT_CLOSE.len()..]))
+    let mut is_hidden = false;
+    let mut is_nested = false;
+    for at in memchr2_iter(b'<', b'-', text.as_bytes()) {
+        let rest = &text[at..];
+        if rest.starts_with(COMMENT_START) {
+            is_hidden = true;
+        } else if rest.starts_with(COMMENT_END) {
+            is_hidden = false;
+            is_nested = false;
+        } else if is_hidden && rest.strip_prefix(SCRIPT_START).is_some_and(ends_a_name) {
+            is_nested = true;
+        } else if rest.strip_prefix(SCRIPT_CLOSE).is_some_and(ends_a_name) {
+            if !is_nested {
+                return Some(at);
+            }
+            is_nested = false;
+        }
+    }
+    length_of_text(text, "script")
 }
 
 fn source_type(attributes: &str) -> Option<SourceType> {
@@ -156,6 +222,31 @@ mod test {
             assert_eq!(scripts(&page).last(), Some(&("b", false)), "{before}");
         }
         assert!(scripts("<!-- <script>a</script>").is_empty());
+    }
+
+    #[test]
+    fn text_that_is_no_markup_hides_no_script_and_holds_none() {
+        for before in [
+            "<title><!--</title>",
+            "<textarea><script>a</script></textarea>",
+            "<TEXTAREA><!-- </TextArea >",
+            "<style>a { content: \"<!--\"; }</style>",
+            "<noscript><!-- <script>a</script></noscript>",
+            "<iframe srcdoc='<script>a</script>'></iframe>",
+            "<a title=\"<!--\">",
+            "<a title = '<script>a</script>'>",
+            "<a href=it's title=\">\">",
+            "<a href=?b=\" title=b>",
+            "<script type=\"text/template\"><!-- <script>a</script> --></script>",
+            "1 <2 <- <",
+        ] {
+            let page = format!("{before}<script>b</script>");
+            assert_eq!(scripts(&page), [("b", false)], "{before}");
+        }
+        let nested = "<!-- w(\"<script src=a.js></script>\"); // -->";
+        assert_eq!(scripts(&format!("<script>{nested}</script>")), [(nested, false)]);
+        let open = "a = \"<!--<script>\";";
+        assert_eq!(scripts(&format!("<script>{open}</script>")), [(open, false)]);
     }
 
     #[test]
