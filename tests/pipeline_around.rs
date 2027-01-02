@@ -541,3 +541,38 @@ fn a_step_in_a_folder_waits_for_no_pipe_beside_it() {
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
 }
+
+#[cfg(all(unix, feature = "js"))]
+#[test]
+fn a_lint_step_that_reads_types_sees_a_change_in_an_ignored_folder() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let tool = "node_modules/.bin/tsgolint";
+    let project = project(&[
+        (
+            "rasp.toml",
+            "[lint.javascript]\ntype_aware = true\n\n[tasks.types]\nstep = \"lint\"\n",
+        ),
+        (".gitignore", "node_modules\n"),
+        ("a.ts", "export const cup = 1;\n"),
+        (
+            "node_modules/tea/index.d.ts",
+            "export const leaf: string;\n",
+        ),
+        (
+            tool,
+            "#!/bin/sh\ncat > /dev/null\n! grep -q number node_modules/tea/index.d.ts\n",
+        ),
+    ]);
+    let root = project.path();
+    let mode = std::fs::Permissions::from_mode(0o755);
+    std::fs::set_permissions(root.join(tool), mode).unwrap_or_else(|error| panic!("{error}"));
+    passes(root, "types", false);
+    write(
+        root,
+        "node_modules/tea/index.d.ts",
+        "export const leaf: number;\n",
+    );
+    let (code, shown) = run(root, "types");
+    assert_eq!(code, Some(1), "{shown}");
+    assert!(shown.contains("type-aware linter"), "{shown}");
+}
