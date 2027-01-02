@@ -741,3 +741,111 @@ fn only_what_a_page_links_to_runs_its_lint_step_again() {
         passes(&app, "lint", true);
     }
 }
+
+fn lint_at_home(root: &Path, home: &Path) -> (Option<i32>, bool) {
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["run", "lint"])
+        .current_dir(root)
+        .env("RASP_OFFLINE", "1")
+        .env("HOME", home)
+        .env("USERPROFILE", home)
+        .env_remove("XDG_CONFIG_HOME")
+        .env_remove("RASP_CACHE_DIR")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap_or_else(|error| panic!("{error}"));
+    let shown = String::from_utf8_lossy(&output.stdout).into_owned();
+    (output.status.code(), shown.contains("(1 cached)"))
+}
+
+#[test]
+fn lint_runs_again_when_a_config_that_mago_reads_from_elsewhere_changes() {
+    let off = "[linter.rules]\nno-eval = { enabled = false }\n";
+    let page = "<?php\ndeclare(strict_types=1);\neval('1;');\n";
+    let at_home = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    for (config, text, shared) in [
+        (
+            "mago.yaml",
+            "extends: vendor/co/mago.toml\n",
+            "vendor/co/mago.toml",
+        ),
+        (
+            "mago.dist.toml",
+            "extends = \"vendor/co/mago.toml\"\n",
+            "vendor/co/mago.toml",
+        ),
+        (
+            "mago.toml",
+            "extends = \"vendor/co\"\n",
+            "vendor/co/mago.toml",
+        ),
+        (
+            "mago.json",
+            "{\"extends\": [\"vendor\"]}\n",
+            "vendor/mago.json",
+        ),
+        (
+            "mago.toml",
+            "extends = \"vendor/co/base.toml\"\n",
+            "vendor/co/strict/mago.toml",
+        ),
+        ("README.txt", "a\n", "~/mago.toml"),
+        ("README.txt", "a\n", "~/.config/mago.toml"),
+    ] {
+        let project = project(&[
+            ("rasp.toml", "[tasks.lint]\nstep = \"lint\"\n"),
+            (".gitignore", "vendor\n"),
+            ("a.php", page),
+            ("vendor/co/base.toml", "extends = \"strict\"\n"),
+            (config, text),
+        ]);
+        let root = project.path();
+        let home = tempfile::tempdir_in(at_home.path()).unwrap_or_else(|error| panic!("{error}"));
+        let (place, name) = match shared.strip_prefix("~/") {
+            Some(name) => (home.path(), name),
+            None => (root, shared),
+        };
+        let off = if shared.ends_with("json") {
+            "{\"linter\": {\"rules\": {\"no-eval\": {\"enabled\": false}}}}"
+        } else {
+            off
+        };
+        write(place, name, off);
+        assert_eq!(
+            lint_at_home(root, home.path()),
+            (Some(0), false),
+            "{shared}"
+        );
+        assert_eq!(lint_at_home(root, home.path()), (Some(0), true), "{shared}");
+        write(
+            place,
+            name,
+            if shared.ends_with("json") { "{}" } else { "" },
+        );
+        let after = lint_at_home(root, home.path());
+        assert_eq!(after, (Some(1), false), "{config} and {shared}");
+    }
+}
+
+#[test]
+fn lint_runs_again_when_the_baseline_of_a_shared_config_changes() {
+    let home = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let project = project(&[
+        ("rasp.toml", "[tasks.lint]\nstep = \"lint\"\n"),
+        (".gitignore", "vendor\nknown.toml\n"),
+        ("a.php", "<?php\ndeclare(strict_types=1);\neval('1;');\n"),
+        ("mago.toml", "extends = \"vendor/co/mago.toml\"\n"),
+        (
+            "vendor/co/mago.toml",
+            "[linter]\nbaseline = \"known.toml\"\n",
+        ),
+    ]);
+    let root = project.path();
+    let known = "variant = \"strict\"\n[[entries.\"a.php\".issues]]\ncode = \"no-eval\"\nstart_line = 2\nend_line = 2\n";
+    write(root, "known.toml", known);
+    let first = lint_at_home(root, home.path());
+    assert_eq!(first, (Some(0), false));
+    assert_eq!(lint_at_home(root, home.path()), (Some(0), true));
+    write(root, "known.toml", "variant = \"strict\"\n");
+    assert_eq!(lint_at_home(root, home.path()), (Some(1), false));
+}

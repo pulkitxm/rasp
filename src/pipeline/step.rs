@@ -153,6 +153,18 @@ fn tools(step: Step, loaded: &Loaded, dir: &Path, files: &[String]) -> String {
     format!("{:032x}", XxHash3_128::oneshot(&seen))
 }
 
+#[cfg(feature = "php")]
+fn shared_configs_of_mago() -> impl Iterator<Item = (String, PathBuf)> {
+    crate::tools::php_format::shared_places()
+        .filter(|path| path.is_file())
+        .map(|path| (path.display().to_string(), path))
+}
+
+#[cfg(not(feature = "php"))]
+fn shared_configs_of_mago() -> std::iter::Empty<(String, PathBuf)> {
+    std::iter::empty()
+}
+
 fn at_home() -> Vec<(String, PathBuf)> {
     let shared = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
     let home = std::env::home_dir();
@@ -165,6 +177,7 @@ fn at_home() -> Vec<(String, PathBuf)> {
                 .or_else(|| Some(home.as_ref()?.join(name)))?;
             path.is_file().then(|| (format!("~/{name}"), path))
         })
+        .chain(shared_configs_of_mago())
         .collect()
 }
 
@@ -317,7 +330,11 @@ fn named_by_settings(
     for folder in folders_above(node, loaded) {
         settings.extend(cache::files_in(folder)?);
     }
-    Ok(around::named_by_settings(settings)
+    settings.extend(at_home().into_iter().map(|(_, path)| path));
+    let projects: Vec<&Path> = std::iter::once(node.dir.as_path())
+        .chain(folders_above(node, loaded))
+        .collect();
+    Ok(around::named_by_settings(settings, &projects)
         .into_iter()
         .map(|path| (crate::engine::relative(&loaded.root, &path), path))
         .collect())

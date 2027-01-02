@@ -606,7 +606,7 @@ fn local_config(dir: &Path) -> Option<PathBuf> {
         .find(|path| rasp_write::is_there(path))
 }
 
-fn shared_places() -> impl Iterator<Item = PathBuf> {
+pub(crate) fn shared_places() -> impl Iterator<Item = PathBuf> {
     let home = std::env::home_dir();
     [
         std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from),

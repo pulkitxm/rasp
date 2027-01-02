@@ -74,7 +74,7 @@ const SETTINGS_THAT_NAME_FILES: [&str; 22] = [
     "analysis_options.yaml",
     "biome.json",
     "jsconfig",
-    "mago.toml",
+    "mago.",
     "oxfmt.config.",
     "oxlint.config.",
     "package.json",
@@ -470,25 +470,69 @@ fn inherited_like(file: &Path, folder: &Path, text: &str) -> Vec<PathBuf> {
         .collect()
 }
 
-pub(super) fn named_by_settings(settings: Vec<PathBuf>) -> Vec<PathBuf> {
+fn is_of_mago(config: &Path) -> bool {
+    let name = config.file_name().unwrap_or_default();
+    name.to_string_lossy().starts_with("mago.")
+}
+
+fn config_folders(folder: &Path, text: &str) -> Vec<PathBuf> {
+    let is_end = |c: char| c.is_whitespace() || "\"'`,()[]{}<>=".contains(c);
+    let names: BTreeSet<&str> = text
+        .split(['"', '\'', '\n'])
+        .chain(text.split(is_end))
+        .filter(|name| !name.is_empty())
+        .collect();
+    names
+        .into_iter()
+        .map(|name| folder.join(name))
+        .filter(|path| path != folder && path.is_dir())
+        .flat_map(|path| ENDINGS_OF_SETTINGS.map(|ending| path.join(format!("mago.{ending}"))))
+        .filter_map(|path| dunce::canonicalize(path).ok())
+        .collect()
+}
+
+struct Settings {
+    file: PathBuf,
+    text: String,
+    is_of_mago: bool,
+}
+
+pub(super) fn named_by_settings(settings: Vec<PathBuf>, projects: &[&Path]) -> Vec<PathBuf> {
     let settings = settings.into_iter().filter(|path| names_files(path));
-    named_behind(settings.filter_map(with_its_text).collect())
+    let left = settings.filter_map(|path| {
+        let is_of_mago = is_of_mago(&path);
+        with_its_text(path, is_of_mago)
+    });
+    named_behind(left.collect(), projects)
 }
 
 pub(super) fn named_by_config(config: &Path) -> Vec<PathBuf> {
     let extends = rasp_write::own_text(config).and_then(|text| extends_of_javascript(&text));
-    let start = extends.map(|text| (config.to_path_buf(), text));
-    named_behind(start.into_iter().collect())
+    let start = extends.map(|text| Settings {
+        file: config.to_path_buf(),
+        text,
+        is_of_mago: false,
+    });
+    named_behind(start.into_iter().collect(), &[])
 }
 
-fn with_its_text(path: PathBuf) -> Option<(PathBuf, String)> {
-    let text = text_that_names_files(&path)?;
-    Some((path, text))
+fn with_its_text(file: PathBuf, is_of_mago: bool) -> Option<Settings> {
+    let text = text_that_names_files(&file)?;
+    Some(Settings {
+        file,
+        text,
+        is_of_mago,
+    })
 }
 
-fn named_behind(mut left: Vec<(PathBuf, String)>) -> Vec<PathBuf> {
+fn named_behind(mut left: Vec<Settings>, projects: &[&Path]) -> Vec<PathBuf> {
     let mut found = BTreeSet::new();
-    while let Some((file, text)) = left.pop() {
+    while let Some(Settings {
+        file,
+        text,
+        is_of_mago,
+    }) = left.pop()
+    {
         let Some(folder) = file.parent() else {
             continue;
         };
@@ -498,10 +542,22 @@ fn named_behind(mut left: Vec<(PathBuf, String)>) -> Vec<PathBuf> {
             .chain(text.split(is_end))
             .filter(|name| name.contains(['/', '.']) && !name.contains('*'))
             .collect();
-        let paths = names.into_iter().filter_map(|name| config_at(folder, name));
-        for path in paths.chain(inherited_like(&file, folder, &text)) {
+        let mut configs: Vec<PathBuf> = names
+            .iter()
+            .filter_map(|name| config_at(folder, name))
+            .collect();
+        configs.extend(inherited_like(&file, folder, &text));
+        if is_of_mago {
+            configs.extend(config_folders(folder, &text));
+            let beside = projects.iter().flat_map(|project| {
+                let names = names.iter();
+                names.filter_map(|name| config_at(project, name))
+            });
+            configs.extend(beside);
+        }
+        for path in configs {
             if found.insert(path.clone()) {
-                left.extend(with_its_text(path));
+                left.extend(with_its_text(path, is_of_mago));
             }
         }
     }
