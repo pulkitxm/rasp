@@ -319,6 +319,62 @@ fn a_signal_to_the_whole_group_stops_every_task_and_lets_all_go_on() {
 }
 
 #[test]
+fn a_killed_rasp_leaves_no_task_that_stands_still() {
+    let project = beating();
+    let (mut terminal, hearts) = started(&project);
+    until("the tasks run for a while", || {
+        hearts.counts().iter().all(|count| *count > 15)
+    });
+    let rasp = getpgid(Some(Pid::from_raw(hearts.ids()[0]))).unwrap();
+    terminal.press(CTRL_Z);
+    hearts.stand_still("after Ctrl-Z");
+    kill(rasp, Signal::SIGKILL).unwrap();
+    until("no task stands still", || {
+        hearts.ids().iter().all(|id| !stands_still(*id))
+    });
+    for id in hearts.ids() {
+        _ = kill(Pid::from_raw(id), Signal::SIGKILL);
+    }
+}
+
+#[test]
+fn a_program_that_the_same_script_started_is_left_alone() {
+    let project = beating();
+    project.write(
+        "both.sh",
+        "trap '' INT\n\"$RASP\" run plain &\nsleep 1.5\n(sh ../beat ../foreign &)\nwait\n",
+    );
+    let mut script = Command::new("sh");
+    _ = script
+        .arg("both.sh")
+        .current_dir(project.root())
+        .env("RASP", env!("CARGO_BIN_EXE_rasp"))
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    let mut script = script.spawn().unwrap();
+    let hearts = |names| Hearts {
+        project: &project,
+        names,
+    };
+    until("both run", || {
+        let both = ["plain", "foreign"];
+        both.iter().all(|name| beats(&project.beside(name)) > 0)
+    });
+    let task = Pid::from_raw(hearts(&["plain"]).ids()[0]);
+    let parents = Command::new("ps")
+        .args(["-o", "ppid=", "-p", &task.to_string()])
+        .output()
+        .unwrap();
+    let rasp = project::text(&parents.stdout).trim().parse().unwrap();
+    kill(Pid::from_raw(rasp), Signal::SIGTERM).unwrap();
+    hearts(&["plain"]).are_gone("after SIGTERM");
+    _ = script.wait().unwrap();
+    hearts(&["foreign"]).beat("the foreign program goes on");
+    let foreign = Pid::from_raw(hearts(&["foreign"]).ids()[0]);
+    kill(foreign, Signal::SIGKILL).unwrap();
+}
+
+#[test]
 fn a_request_to_end_reaches_every_task_and_what_it_started() {
     for signal in [Signal::SIGTERM, Signal::SIGHUP, Signal::SIGINT] {
         let project = beating();

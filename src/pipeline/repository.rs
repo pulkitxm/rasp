@@ -51,31 +51,57 @@ const ABOUT_THE_PLACE: [&str; 8] = [
     "--show-toplevel",
 ];
 const WITH_A_VALUE: [&str; 2] = ["-C", "-c"];
+const THAT_LIST_REFERENCES: [&str; 5] = [
+    "for-each-ref",
+    "name-rev",
+    "reflog",
+    "show-branch",
+    "show-ref",
+];
+const WITHOUT_REFERENCES: [&str; 4] = ["ls-files", "stash", "status", "symbolic-ref"];
+const ABOUT_ALL_REFERENCES: [&str; 11] = [
+    "--all",
+    "--branches",
+    "--contains",
+    "--decorate",
+    "--exclude",
+    "--glob",
+    "--remotes",
+    "--simplify-by-decoration",
+    "--source",
+    "%D",
+    "%d",
+];
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Asked {
     commit: bool,
     index: bool,
     tags: bool,
+    every_reference: bool,
+    references: BTreeSet<String>,
 }
 
 impl Asked {
-    pub(super) const fn add(&mut self, other: Self) {
+    pub(super) fn add(&mut self, other: &Self) {
         self.commit |= other.commit;
         self.index |= other.index;
         self.tags |= other.tags;
+        self.every_reference |= other.every_reference;
+        self.references.extend(other.references.iter().cloned());
     }
 
-    pub(super) fn is_empty(self) -> bool {
-        self == Self::default()
+    pub(super) fn is_empty(&self) -> bool {
+        self == &Self::default()
     }
 
     fn of(after: &[u8]) -> Option<Self> {
-        const ARGUMENTS: usize = 200;
+        const ARGUMENTS: usize = 400;
+        let is_cut = after.len() > ARGUMENTS;
         let after = after.get(..ARGUMENTS).unwrap_or(after);
-        let after = String::from_utf8_lossy(after);
-        let line = after.split(['\n', ';', '&', '|']).next()?;
-        let mut words = arguments(line);
+        let after = String::from_utf8_lossy(after).replace("\\\n", " ");
+        let (call, is_whole) = call(&after);
+        let mut words = arguments(call);
         let mut word = words.next()?;
         while word.starts_with('-') {
             if WITH_A_VALUE.contains(&word) {
@@ -83,16 +109,92 @@ impl Asked {
             }
             word = words.next()?;
         }
-        let is_about_the_place = word == "rev-parse"
-            && words.any(|word| ABOUT_THE_PLACE.iter().any(|start| word.starts_with(start)));
+        let words: Vec<&str> = words.take_while(|word| *word != "--").collect();
+        let has = |starts: &[&str]| {
+            let mut words = words.iter();
+            words.any(|word| starts.iter().any(|start| word.starts_with(start)))
+        };
+        let is_about_the_place = word == "rev-parse" && has(&ABOUT_THE_PLACE);
         let index = OF_THE_INDEX.contains(&word);
-        let asked = Self {
+        let mut asked = Self {
             commit: index || OF_THE_COMMIT.contains(&word),
             index,
             tags: OF_THE_TAGS.contains(&word),
+            ..Self::default()
         };
-        (!is_about_the_place && !asked.is_empty()).then_some(asked)
+        if is_about_the_place || asked.is_empty() {
+            return None;
+        }
+        let compares_with_the_remote = match word {
+            "status" => {
+                !has(&["--porcelain", "--short", "-s", "-z"]) || has(&["--branch", "-b", "-sb"])
+            }
+            "branch" => !has(&["--show-current"]),
+            _ => call.contains("@{"),
+        };
+        asked.every_reference = compares_with_the_remote || is_cut && !is_whole;
+        if !WITHOUT_REFERENCES.contains(&word) {
+            asked.every_reference |= THAT_LIST_REFERENCES.contains(&word)
+                || ABOUT_ALL_REFERENCES.iter().any(|part| call.contains(part));
+            let named = words.iter().filter(|word| !word.starts_with('-'));
+            let named = named.filter(|word| !word.contains('='));
+            let named = named.flat_map(|word| references(word));
+            asked.references.extend(named.map(str::to_owned));
+        }
+        Some(asked)
     }
+}
+
+fn call(after: &str) -> (&str, bool) {
+    let start = after
+        .strip_prefix(['"', '\'', '`'])
+        .and_then(|rest| rest.strip_prefix(')'))
+        .unwrap_or(after);
+    let (mut depth, mut before, mut quote) = (0_usize, ' ', None);
+    for (at, sign) in start.char_indices() {
+        let rest = || start.get(at + 1..).unwrap_or_default();
+        let is_text = || {
+            let line = rest().lines().next().unwrap_or_default();
+            quote.is_some_and(|quote| line.contains(quote))
+        };
+        let ends = match sign {
+            '"' | '\'' => {
+                quote = match quote {
+                    None => Some(sign),
+                    Some(open) if open == sign => None,
+                    Some(open) => Some(open),
+                };
+                false
+            }
+            '(' | '[' => {
+                depth += 1;
+                false
+            }
+            ')' | ']' if depth > 0 => {
+                depth -= 1;
+                false
+            }
+            ')' | ']' | ';' | '&' | '|' => !is_text(),
+            '\n' => depth == 0 && !rest().trim_start().starts_with('.'),
+            '{' => before == ',',
+            '.' => is_another_method(rest()),
+            _ => false,
+        };
+        if ends {
+            return (start.get(..at).unwrap_or_default(), true);
+        }
+        if !sign.is_whitespace() {
+            before = sign;
+        }
+    }
+    (start, false)
+}
+
+fn is_another_method(name: &str) -> bool {
+    let end = name.find(|sign: char| !sign.is_ascii_alphanumeric() && sign != '_');
+    let (name, rest) = end.and_then(|end| name.split_at_checked(end)).unzip();
+    rest.is_some_and(|rest| rest.starts_with('('))
+        && name.is_some_and(|name| !["arg", "args"].contains(&name))
 }
 
 fn arguments(line: &str) -> impl Iterator<Item = &str> {
@@ -148,7 +250,7 @@ fn asked(text: &[u8], is_started: impl Fn(usize) -> bool) -> Asked {
             continue;
         }
         if let Some(asked) = Asked::of(after).filter(|_| is_started(at)) {
-            all.add(asked);
+            all.add(&asked);
         }
     }
     all
@@ -219,9 +321,9 @@ impl Repository {
         true
     }
 
-    fn add_tags(&self, seen: &mut Vec<u8>) {
+    fn add_all_below(&self, seen: &mut Vec<u8>, top: &str) {
         let mut tags = BTreeSet::new();
-        let mut folders = vec![self.common.join("refs/tags")];
+        let mut folders = vec![self.common.join(top)];
         while let Some(folder) = folders.pop() {
             for path in programs::listed(&folder) {
                 if path.is_dir() {
@@ -236,7 +338,7 @@ impl Repository {
         }
         for line in self.packed().lines() {
             let name = line.split_once(' ').map_or("", |(_, name)| name);
-            if name.starts_with("refs/tags/") && !tags.contains(name) {
+            if name.starts_with(top) && !tags.contains(name) {
                 seen.extend(line.as_bytes());
                 seen.push(0);
             }
@@ -258,19 +360,32 @@ fn references(run: &str) -> impl Iterator<Item = &str> {
         .filter(|word| !word.is_empty() && !word.starts_with('-'))
 }
 
-pub(super) fn state(dir: &Path, asked: Asked, run: &str) -> Vec<u8> {
+fn is_no_name(word: &str) -> bool {
+    const SHORT_COMMIT: usize = 7;
+    let is_a_commit =
+        word.len() >= SHORT_COMMIT && word.bytes().all(|sign| sign.is_ascii_hexdigit());
+    word == "HEAD" || is_a_commit || word.bytes().all(|sign| sign.is_ascii_digit())
+}
+
+pub(super) fn state(dir: &Path, asked: &Asked) -> Vec<u8> {
     let mut seen = Vec::new();
     let Some(repository) = Repository::around(dir).filter(|_| !asked.is_empty()) else {
         return seen;
     };
     _ = repository.add(&mut seen, "HEAD");
-    for word in references(run) {
-        _ = ["", "heads/", "tags/", "remotes/"]
-            .iter()
-            .any(|kind| repository.add(&mut seen, &format!("refs/{kind}{word}")));
+    let mut every_reference = asked.every_reference;
+    for word in asked.references.iter().filter(|word| !is_no_name(word)) {
+        let is_at_the_top = word.ends_with("_HEAD");
+        let mut is_known = is_at_the_top && repository.add(&mut seen, word);
+        for kind in ["refs/", "refs/heads/", "refs/tags/", "refs/remotes/"] {
+            is_known |= repository.add(&mut seen, &format!("{kind}{word}"));
+        }
+        every_reference |= !is_known;
     }
-    if asked.tags {
-        repository.add_tags(&mut seen);
+    if every_reference {
+        repository.add_all_below(&mut seen, "refs/");
+    } else if asked.tags {
+        repository.add_all_below(&mut seen, "refs/tags/");
     }
     repository.add_tables(&mut seen);
     if let Some(shallow) = text_of(&repository.common.join("shallow")) {

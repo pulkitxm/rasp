@@ -246,6 +246,100 @@ fn a_task_that_asks_git_for_a_tag_or_a_branch_runs_again_when_it_changes() {
 }
 
 #[test]
+fn a_branch_that_a_script_names_counts() {
+    let mut wrong = Vec::new();
+    for (run, file, text) in [
+        ("sh say.sh", "say.sh", "git diff --stat origin/main\n"),
+        (
+            "sh say.sh",
+            "say.sh",
+            "BASE=origin/main\ngit log --oneline $BASE\n",
+        ),
+        ("sh say.sh", "say.sh", "git diff --stat \\\n  origin/main\n"),
+        (
+            "true",
+            "say.ts",
+            "execFileSync(\"git\", [\n  \"diff\",\n  \"origin/main\",\n]);\n",
+        ),
+        (
+            "true",
+            "say.py",
+            "subprocess.run([\"git\", \"rev-list\", base])\n",
+        ),
+        ("git log --all --format=%s", "a", "a\n"),
+        ("git log -1 --format=%D", "a", "a\n"),
+        ("git branch --remotes", "a", "a\n"),
+        ("git for-each-ref", "a", "a\n"),
+        ("git rev-parse HEAD; git status", "a", "a\n"),
+    ] {
+        let project = task(run);
+        project.write(file, text);
+        drop(project.commit("Second"));
+        drop(project.git(&["update-ref", "refs/remotes/origin/main", "HEAD~1"]));
+        drop(set(&project, &[]));
+        assert!(is_cached(&set(&project, &[])), "{run}: {text}");
+        drop(project.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]));
+        if is_cached(&set(&project, &[])) {
+            wrong.push((run, text));
+        }
+    }
+    assert_eq!(wrong, Vec::new(), "these give a wrong cached");
+}
+
+#[test]
+fn a_branch_that_no_command_looks_at_does_not_count() {
+    for (run, file, text) in [
+        ("git rev-parse HEAD", "a", "a\n"),
+        ("git log -1 --format=%h -- src", "a", "a\n"),
+        ("git status --porcelain", "a", "a\n"),
+        (
+            "true",
+            "say.ts",
+            "execSync(\"git rev-parse --short HEAD\", { encoding: \"utf8\" }).toString();\n",
+        ),
+        (
+            "true",
+            "build.rs",
+            "Command::new(\"git\")\n    .args([\"rev-parse\", \"HEAD\"])\n    .output();\n",
+        ),
+    ] {
+        let project = task(run);
+        project.write(file, text);
+        drop(project.commit("Second"));
+        drop(project.git(&["update-ref", "refs/remotes/origin/main", "HEAD~1"]));
+        drop(set(&project, &[]));
+        drop(project.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]));
+        assert!(is_cached(&set(&project, &[])), "{run}: {text}");
+    }
+}
+
+#[test]
+fn a_git_call_over_several_lines_counts() {
+    let mut wrong = Vec::new();
+    for (file, text) in [
+        (
+            "build.rs",
+            "Command::new(\"git\")\n    .args([\"rev-parse\", \"HEAD\"])\n    .output();\n",
+        ),
+        (
+            "say.ts",
+            "execFileSync(\"git\", [\n  \"rev-parse\",\n  \"HEAD\",\n]);\n",
+        ),
+    ] {
+        let project = task("true");
+        project.write(file, text);
+        drop(project.commit("Second"));
+        drop(set(&project, &[]));
+        assert!(is_cached(&set(&project, &[])), "{file}");
+        drop(project.commit("Third"));
+        if is_cached(&set(&project, &[])) {
+            wrong.push(file);
+        }
+    }
+    assert_eq!(wrong, Vec::<&str>::new(), "these give a wrong cached");
+}
+
+#[test]
 fn a_task_that_compares_with_the_index_runs_again_when_the_index_changes() {
     let project = task("git diff --cached --name-only");
     project.write("tea.txt", "green\n");
@@ -395,6 +489,31 @@ fn a_file_above_the_folder_of_the_task_that_chooses_its_tools_counts() {
         ));
         project.program(program, "echo tea\n");
         project.write("app/a", "a\n");
+        project.write(file, "1\n");
+        drop(set(&project, &[]));
+        assert!(is_cached(&set(&project, &[])), "{file}");
+        project.write(file, "2\n");
+        if is_cached(&set(&project, &[])) {
+            wrong.push(file);
+        }
+    }
+    assert_eq!(wrong, Vec::<&str>::new(), "these give a wrong cached");
+}
+
+#[test]
+fn a_file_beside_the_task_that_chooses_its_tools_counts_when_it_is_not_an_input() {
+    let mut wrong = Vec::new();
+    for (program, file) in [
+        ("cargo", "rust-toolchain.toml"),
+        ("cargo", ".cargo/config.toml"),
+        ("node", ".nvmrc"),
+        ("node", ".tool-versions"),
+    ] {
+        let project = Project::new(&format!(
+            "[tasks.tea]\nrun = \"{program} tea\"\ninputs = [\"src/**\"]\ncache = true\n"
+        ));
+        project.program(program, "echo tea\n");
+        project.write("src/a", "a\n");
         project.write(file, "1\n");
         drop(set(&project, &[]));
         assert!(is_cached(&set(&project, &[])), "{file}");
