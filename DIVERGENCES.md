@@ -3607,7 +3607,7 @@ shfmt formats those lines too, or moves them to another line number. A script th
 
 rasp checks shell scripts with rules of its own, which are compiled into it. They use the code numbers of ShellCheck 0.12.0 and aim at the same lines, columns and levels. The messages are in our own words. They were written by running the released program and comparing what it reports, never from its source, so `.shellcheckrc`, `.editorconfig`, `SHELLCHECK_OPTS` and `# shellcheck disable=` work as before and nothing is downloaded. `RASP_SHELLCHECK` has no effect, and rasp says so once when it is set.
 
-Both were run with the default settings on the 8,542 shell scripts of 179 public projects (`eval/shell_lint.py`). Of the 55,874 findings of ShellCheck rasp reports 55,767 (99.8%), with 258 codes among them, and 166 findings (0.3%) that ShellCheck does not have. On the 81 projects that no rule had been tried on before, the first run gave 98.8% and 1.0%.
+Both were run with the default settings on the 8,542 shell scripts of 179 public projects (`eval/shell_lint.py`). Of the 55,874 findings of ShellCheck rasp reports 55,770 (99.8%), with 258 codes among them, and 163 findings (0.3%) that ShellCheck does not have. On the 81 projects that no rule had been tried on before, the first run gave 98.8% and 1.0%.
 
 These codes are missing in a few places, with the number of findings that rasp did not have and that ShellCheck had:
 
@@ -3620,10 +3620,10 @@ These codes are missing in a few places, with the number of findings that rasp d
 | SC2046                                                                                                                                                                                                                         | 9 of 1,138   |
 | SC1083                                                                                                                                                                                                                         | 5 of 945     |
 | SC2318                                                                                                                                                                                                                         | 5 of 5       |
-| SC1072                                                                                                                                                                                                                         | 4 of 175     |
-| SC1073                                                                                                                                                                                                                         | 3 of 173     |
-| SC1009, SC2026, SC2034, SC2093                                                                                                                                                                                                 | 2 each       |
-| SC1014, SC1058, SC1064, SC1075, SC1078, SC1079, SC1089, SC1098, SC1130, SC1135, SC2010, SC2016, SC2024, SC2028, SC2059, SC2060, SC2067, SC2114, SC2119, SC2126, SC2128, SC2145, SC2162, SC2185, SC2196, SC2202, SC2263, SC3051 | 1 each       |
+| SC1072                                                                                                                                                                                                                         | 3 of 175     |
+| SC1073                                                                                                                                                                                                                         | 2 of 173     |
+| SC2026, SC2034, SC2093                                                                                                                                                                                                         | 2 each       |
+| SC1009, SC1014, SC1058, SC1064, SC1075, SC1078, SC1079, SC1089, SC1098, SC1130, SC1135, SC2010, SC2016, SC2024, SC2028, SC2059, SC2060, SC2067, SC2114, SC2119, SC2126, SC2128, SC2145, SC2162, SC2185, SC2196, SC2202, SC2263, SC3051 | 1 each       |
 
 rasp has no rule for these codes, which ShellCheck gave in the projects above or for broken copies of their scripts: SC1014, SC1019, SC1026, SC1027, SC1044, SC1057, SC1063, SC1075, SC1076, SC1080, SC1085, SC1098, SC1108, SC1121, SC1129, SC1130, SC1132, SC1133, SC1135, SC2057, SC2058, SC2067, SC2109, SC2114, SC2202, SC2289, SC2326 and SC3051. SC1014, SC1075, SC1098, SC1130, SC1135, SC2067, SC2114, SC2202 and SC3051 had one finding each in the projects, the others none. A setting such as `"shellcheck/SC2114" = "error"` in `rasp.toml` has no effect, and `rasp lint` says so.
 
@@ -3636,6 +3636,7 @@ On purpose, rasp does not follow ShellCheck here:
 - `read a[1]` sets `a`, so a later `$a` is not reported as a variable that nothing sets.
 - After `if[` and other mistakes that end the reading of a script, rasp names the place and what it is inside of, with SC1009, SC1072 and SC1073 beside the code of the mistake.
 - Behind a backslash between backquotes, and behind a line that goes on inside of a word, rasp counts the columns as an editor does. ShellCheck is off by the characters that it has left out, so the same finding stands a few columns further left.
+- A character that only looks like a space is also named (SC1018) in an index such as `a[ 1]` and in `${a }`, where it is as wrong as in a command.
 - A `.shellcheckrc` that is a link to itself is named as a file that cannot be read.
 
 Where the functions of a script call each other on very many paths, rasp follows each of them with all the values it can be called with at once. In nvm.sh, testssl.sh and the `configure` of CPython this takes 1 to 10 seconds. A script that has still more paths is checked without the rules that follow values. rasp reports the rest, names the script and exits with code 2. A script with more than 10,000 levels of nesting is not checked and is named in the same way.
