@@ -141,12 +141,24 @@ pub(crate) fn is_markdown(name: &str) -> bool {
         .is_some_and(|(_, ext)| matches!(ext, "md" | "markdown" | "mdx"))
 }
 
-pub(crate) fn is_an_index_page(root: &Path, page: &Path) -> bool {
-    let named = Settings::read(root)
-        .ok()
-        .and_then(|settings| settings.index_files);
-    let mut named = named.iter().flatten().map(std::ffi::OsStr::new);
-    named.any(|name| page.file_name() == Some(name))
+#[derive(Debug, Default)]
+pub(crate) struct Named {
+    pub(crate) excludes: Vec<PathBuf>,
+    pub(crate) index_files: Vec<String>,
+}
+
+pub(crate) fn named(root: &Path) -> Named {
+    Settings::read(root).map_or_else(
+        |_| Named::default(),
+        |settings| Named {
+            excludes: settings
+                .exclude_file
+                .iter()
+                .map(|name| root.join(name))
+                .collect(),
+            index_files: settings.index_files.unwrap_or_default(),
+        },
+    )
 }
 
 pub(crate) fn may_hold_settings(path: &Path) -> bool {

@@ -256,6 +256,16 @@ fn mentioning<'a>(files: &[&'a PathBuf], names: &[String]) -> Vec<&'a PathBuf> {
         .collect()
 }
 
+fn stands_for_its_folder(page: &Path, index_files: &[String]) -> bool {
+    let is_usual = page.file_stem().is_some_and(|stem| {
+        ["index", "readme"]
+            .iter()
+            .any(|usual| stem.eq_ignore_ascii_case(usual))
+    });
+    let mut named = index_files.iter().map(std::ffi::OsStr::new);
+    is_usual || named.any(|index| page.file_name() == Some(index))
+}
+
 fn in_every_spelling(name: &str) -> String {
     name.split(|c: char| !c.is_ascii_alphanumeric())
         .max_by_key(|part| part.len())
@@ -766,23 +776,15 @@ impl Search<'_> {
         });
     }
 
-    fn stands_for_its_folder(&self, page: &Path) -> bool {
-        let is_usual = page.file_stem().is_some_and(|stem| {
-            ["index", "readme"]
-                .iter()
-                .any(|usual| stem.eq_ignore_ascii_case(usual))
-        });
-        is_usual || tools::is_an_index_page(self.root, page)
-    }
-
     fn follow_links(&mut self, delta: &Delta) {
         let pages = self.of(Linter::Lychee);
         if pages.is_empty() {
             return;
         }
+        let named = tools::named_for_links(self.root);
         if delta
             .every()
-            .any(|path| tools::may_hold_link_settings(path))
+            .any(|path| tools::may_hold_link_settings(path) || named.excludes.contains(path))
         {
             let pages: Vec<PathBuf> = pages.into_iter().cloned().collect();
             self.found.lint.extend(pages);
@@ -790,12 +792,7 @@ impl Search<'_> {
         }
         let mut names = Vec::new();
         for path in delta.every().filter(|path| !is_exclude(path)) {
-            let is_page = language(path) == Some(Language::Other(Linter::Lychee))
-                || path.extension().is_some_and(|end| {
-                    ["htm", "html"]
-                        .iter()
-                        .any(|page| end.eq_ignore_ascii_case(page))
-                });
+            let is_page = rasp_links::has_anchors(path);
             let may_be_new = delta.may_have_come_or_gone(path);
             if !may_be_new && !is_page {
                 continue;
@@ -808,7 +805,7 @@ impl Search<'_> {
             let most = if may_be_new { usize::MAX } else { 1 };
             let in_links = path.file_stem().into_iter().chain(folders.take(most));
             names.extend(in_links.map(|name| in_every_spelling(&name.to_string_lossy())));
-            if is_page && self.stands_for_its_folder(path) {
+            if is_page && stands_for_its_folder(path, &named.index_files) {
                 names.push(String::new());
             }
         }

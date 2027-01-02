@@ -1004,3 +1004,24 @@ fn a_page_is_linted_again_when_a_target_changes_that_its_link_spells_another_way
         }));
     }
 }
+
+#[test]
+fn a_page_is_linted_again_when_what_decides_about_its_links_changes() {
+    let project = Project::new(&[
+        (
+            "lychee.toml",
+            "exclude_file = [\"left out\"]\ninclude_fragments = true\n",
+        ),
+        ("left out", "gone\\.md\n"),
+        ("one.md", "[a](gone.md)\n"),
+        ("two.md", "[a](OTHER.MD#fresh)\n"),
+        ("OTHER.MD", "# Fresh\n"),
+    ]);
+    let mut watch = project.watch(&["--only", "lint"]);
+    let first = watch.whole_project();
+    assert!(first.has("0 remaining"), "{first:?}");
+    project.write("left out", "nothing\n");
+    drop(watch.until(|summary| summary.names("one.md:1:1")));
+    project.write("OTHER.MD", "# Old\n");
+    drop(watch.until(|summary| summary.names("two.md:1:1")));
+}

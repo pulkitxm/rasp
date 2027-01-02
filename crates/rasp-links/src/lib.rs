@@ -151,11 +151,11 @@ fn leaves(pattern: &Regex, path: &str) -> bool {
     let whole = format!("./{path}");
     let given = pattern.as_str().trim_start_matches('^');
     let names_it = ["./", r"\./"].iter().any(|here| given.starts_with(here));
-    is_named
     let (_, ending) = path.rsplit_once('.').unwrap_or_default();
     let fits_any = ["./\u{1}.", "./\u{1}/\u{1}."]
         .iter()
         .any(|other| pattern.is_match(&format!("{other}{ending}")));
+    is_named
         || pattern.is_match(&path)
         || pattern.find_iter(&whole).any(|found| match found.start() {
             0 => (names_it || !fits_any) && found.end() > "./".len(),
@@ -360,6 +360,11 @@ fn settle(pages: &mut [Page], page: usize, link: usize, outcome: &Outcome) {
     if let Some(link) = link {
         link.outcome = outcome.clone();
     }
+}
+
+#[must_use]
+pub fn has_anchors(path: &Path) -> bool {
+    matches!(Kind::of(path), Kind::Markdown | Kind::Html)
 }
 
 pub fn check(
