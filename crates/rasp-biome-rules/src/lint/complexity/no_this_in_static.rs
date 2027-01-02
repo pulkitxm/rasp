@@ -1,5 +1,5 @@
 use biome_analyze::{
-    Ast, FixKind, Rule, RuleDiagnostic, RuleSource, context::RuleContext, declare_lint_rule,
+    FixKind, Rule, RuleDiagnostic, RuleSource, context::RuleContext, declare_lint_rule,
 };
 use biome_console::markup;
 use biome_diagnostics::Severity;
@@ -11,7 +11,10 @@ use biome_js_syntax::{
 use biome_rowan::{AstNode, AstNodeList, BatchMutationExt, SyntaxResult, declare_node_union};
 use biome_rule_options::no_this_in_static::NoThisInStaticOptions;
 
-use crate::{JsRuleAction, services::control_flow::AnyJsControlFlowRoot};
+use crate::{
+    JsRuleAction,
+    services::{control_flow::AnyJsControlFlowRoot, semantic::Semantic},
+};
 
 declare_lint_rule! {
     /// Disallow `this` and `super` in `static` contexts.
@@ -90,7 +93,7 @@ declare_lint_rule! {
 }
 
 impl Rule for NoThisInStatic {
-    type Query = Ast<JsThisSuperExpression>;
+    type Query = Semantic<JsThisSuperExpression>;
     type State = ();
     type Signals = Option<Self::State>;
     type Options = NoThisInStaticOptions;
@@ -142,6 +145,10 @@ impl Rule for NoThisInStatic {
             let AnyJsExpression::JsIdentifierExpression(super_class_name) = super_class_name else {
                 return None;
             };
+            let parent = ctx.model().binding(&super_class_name.name().ok()?);
+            if parent.is_some_and(|parent| parent.all_writes().next().is_some()) {
+                return None;
+            }
             super_class_name
         } else {
             let class_name = class.id()?.as_js_identifier_binding()?.name_token().ok()?;

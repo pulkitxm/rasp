@@ -719,4 +719,26 @@ mod tests {
         assert_eq!(found("a.js"), None);
         assert_eq!(found("a.ts"), Some(1));
     }
+
+    #[test]
+    fn a_parent_that_is_assigned_again_is_not_offered_for_super() {
+        let path = Utf8Path::new("a.js");
+        let source = source_of(path).unwrap();
+        let class = "class Till extends Shop {\n  static open() { return super.desk; }\n}\n";
+        for (before, after, is_offered) in [
+            ("import Shop from \"shop\";\n", "", true),
+            ("let Shop = class {};\n", "", true),
+            ("class Shop {}\n", "{ let Shop; Shop = 1; }\n", true),
+            ("let Shop = class {};\n", "Shop = null;\n", false),
+            ("let Shop;\nShop = class {};\n", "", false),
+            ("class Shop {}\n", "function f() { [Shop] = [1]; }\n", false),
+        ] {
+            let text = format!("{before}{class}{after}");
+            let options = serde_json::json!({});
+            let found = problems(&text, source, path, "noThisInStatic", &options).unwrap();
+            assert_eq!(found.len(), 1, "{text}");
+            let offered = found[0].fix.as_ref().map(|fix| fix.text.as_str());
+            assert_eq!(offered, is_offered.then_some("Shop"), "{text}");
+        }
+    }
 }
