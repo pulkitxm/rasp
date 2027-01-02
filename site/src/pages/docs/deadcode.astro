@@ -70,9 +70,9 @@ tasks = ["check", "fmt", "lint", "deadcode"]`;
     first report to a clean one that CI keeps clean.
   </p>
   <p>
-    One command replaces knip, vulture, deptry and cargo-machete, and{" "}
-    <code>rasp.toml</code> holds its settings. Every option and reporter is on
-    the <a href="/docs/commands/deadcode/">rasp deadcode</a> page.
+    One command replaces knip, vulture, deptry and cargo-machete, and it works
+    without any settings. Every option and report format is on the page of{" "}
+    <a href="/docs/commands/deadcode/">rasp deadcode</a>.
   </p>
 
   <h2 id="first-report">1. Get a first report</h2>
@@ -124,16 +124,20 @@ tasks = ["check", "fmt", "lint", "deadcode"]`;
   <pre data-title="rasp.toml"><code>{`[deadcode]
 ignore = ["src/legacy.ts"]`}</code></pre>
   <p>
-    The table also takes <code>entry</code>, <code>project</code> and{" "}
-    <code>ignore_dependencies</code>; the{" "}
-    <a href="/docs/commands/deadcode/">rasp deadcode</a> page lists every
-    setting. For Python, settings go in <code>[tool.vulture]</code> and{" "}
-    <code>[tool.deptry]</code> in <code>pyproject.toml</code>; for Rust, in{" "}
+    The table also takes <code>entry</code>, <code>project</code>,{" "}
+    <code>ignore_dependencies</code> and more, as the{" "}
+    <a href="/docs/commands/deadcode/#configuration">
+      configuration of rasp deadcode
+    </a>{" "}
+    lists. It counts for JavaScript and TypeScript. Python and Rust have no
+    table in <code>rasp.toml</code> yet: rasp reads <code>[tool.vulture]</code>{" "}
+    and <code>[tool.deptry]</code> in <code>pyproject.toml</code>, and{" "}
     <code>[package.metadata.cargo-machete]</code> in <code>Cargo.toml</code>.
   </p>
   <p>
-    Moving from knip? <code>rasp config migrate</code> turns a{" "}
-    <code>knip.json</code> into this table.
+    If you come from knip or depcheck,{" "}
+    <a href="/docs/commands/config/">rasp config migrate</a> turns its config
+    into this table.
   </p>
 
   <h2 id="fix">4. Remove the rest</h2>
@@ -159,6 +163,25 @@ ignore = ["src/legacy.ts"]`}</code></pre>
     <code>No dead code found</code> and exits <code>0</code>.
   </p>
 
+  <h2 id="ci">5. Keep it clean in CI</h2>
+  <p>
+    <code>rasp deadcode</code> is not a built-in pipeline step, so add it as a
+    task. The <code>github-actions</code> reporter turns each issue into an
+    annotation on the pull request:
+  </p>
+  <pre data-title="rasp.toml"><code>{task}</code></pre>
+  <p>
+    On a large codebase you rarely get to zero in one go. Set{" "}
+    <code>--max-issues</code> to today's count, so CI fails only when the number
+    grows, and lower it as you clean up.
+  </p>
+  <pre><code>rasp deadcode --max-issues 40</code></pre>
+  <p>
+    In a monorepo, <code>-W</code> limits the report to one workspace, and{" "}
+    <code>--production</code> checks only what ships, leaving tests and{" "}
+    <code>devDependencies</code> out.
+  </p>
+
   <h2 id="python-and-rust">Python and Rust</h2>
   <p>The same steps apply to the other languages:</p>
   <ul>
@@ -178,27 +201,10 @@ ignore = ["src/legacy.ts"]`}</code></pre>
     </li>
   </ul>
   <p>
-    The <a href="/docs/commands/deadcode/">command page</a> shows real output
-    for both.
-  </p>
-
-  <h2 id="ci">5. Keep it clean in CI</h2>
-  <p>
-    <code>rasp deadcode</code> is not a built-in pipeline step, so add it as a
-    task. The <code>github-actions</code> reporter turns each issue into an
-    annotation on the pull request:
-  </p>
-  <pre><code>{task}</code></pre>
-  <p>
-    On a large codebase you rarely get to zero in one go. Use{" "}
-    <code>--max-issues</code> as a ratchet: set it to today's count so CI fails
-    only when the number grows, and lower it as you clean up.
-  </p>
-  <pre><code>rasp deadcode --max-issues 40</code></pre>
-  <p>
-    In a monorepo, <code>-W</code> limits the report to one workspace, and{" "}
-    <code>--production</code> checks only what ships, leaving tests and{" "}
-    <code>devDependencies</code> out.
+    <a href="/docs/commands/deadcode/#output-and-exit-codes">
+      Output of rasp deadcode
+    </a>{" "}
+    shows a report for both.
   </p>
 
   <h2 id="limits">Limits</h2>

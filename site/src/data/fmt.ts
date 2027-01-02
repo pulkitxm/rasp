@@ -2,48 +2,6 @@ import parity from "./fmt-parity.json";
 
 export { parity };
 
-export const engines = [
-  { files: "JavaScript, TypeScript, JSX, TSX", engine: "oxc_formatter" },
-  { files: "CSS, SCSS, Less", engine: "oxc_formatter_css" },
-  { files: "JSON, JSONC, JSON5", engine: "oxc_formatter_json" },
-  { files: "Markdown, MDX", engine: "oxc_formatter_markdown" },
-  { files: "YAML", engine: "oxc_formatter_yaml" },
-  { files: "HTML, Vue, Astro", engine: "oxc_formatter_htmlish" },
-  { files: "TOML", engine: "oxc_formatter_toml" },
-  { files: "GraphQL", engine: "oxc_formatter_graphql" },
-  { files: "Svelte", engine: "port of prettier-plugin-svelte" },
-  {
-    files: "Handlebars: .hbs, .handlebars",
-    engine:
-      "rasp-handlebars, a Rust port of the glimmer printer of Prettier 3.10.3",
-  },
-  {
-    files:
-      "JS, TS, JSON, CSS and GraphQL in a project configured by biome.json",
-    engine:
-      "Biome's own formatter crates (biome_js_formatter and friends), so output matches the Biome CLI",
-  },
-  {
-    files:
-      "C, C++, CUDA and Objective-C++: .c, .h, .cc, .cpp, .cxx, .c++, .hpp, .hh, .hxx, .h++, .ipp, .inl, .mm, .cu, .cuh",
-    engine:
-      "rasp-cfamily, a Rust port of clang-format 23.1.8, with .clang-format discovery",
-  },
-  {
-    files: "Python",
-    engine: "ruff format, with ruff.toml and pyproject.toml discovery",
-  },
-];
-
-export const sources = [
-  "rasp.toml [fmt], with [fmt.javascript], [fmt.json], [fmt.css], [fmt.markdown], [fmt.html], [fmt.yaml], [fmt.toml], [fmt.graphql], [fmt.python] and [[fmt.overrides]] tables. These win over everything else.",
-  'Prettier config: package.json "prettier", package.yaml, .prettierrc (JSON or YAML), .prettierrc.json, .json5, .yaml, .yml, .toml, and .prettierrc / prettier.config in js, cjs, mjs, ts, cts and mts. JavaScript configs are read without running them, following require() and import into other config files and shared config packages; a config that computes its options is code of the project, which `rasp fmt` does not run: it names the config and ends with exit code 2. When a task or a hook of rasp.toml starts `rasp fmt`, and in `rasp ci`, node evaluates that config. A string value loads a shared config from node_modules. overrides with files and excludeFiles apply per glob.',
-  "Oxfmt config: .oxfmtrc.json, .oxfmtrc.jsonc, and oxfmt.config in ts and mts, including overrides and ignorePatterns. Next to a Prettier config in the same folder, the oxfmt config applies. The width is 100 unless the config or the nearest .editorconfig at or above it sets one, as in oxfmt. package.json keys keep their order, although oxfmt sorts them. .svelte files are left alone unless the config has the svelte option. sortImports, sortTailwindcss and jsdoc are reported as not supported.",
-  "Biome config: biome.json or biome.jsonc, including extends, formatter, javascript.formatter, json.formatter, css.formatter, html.formatter, overrides and files.includes (or the older include and ignore). Under a Biome config, the languages Biome formats follow Biome; SCSS and Less use the nearest Prettier config or Biome's settings, and Markdown, YAML and TOML are left alone unless a Prettier config exists.",
-  ".editorconfig: indent_style, indent_size, tab_width, max_line_length, end_of_line and quote_type, below the formatter config like Prettier does.",
-  ".prettierignore in the project root, or the files given with --ignore-path, on top of .gitignore and .raspignore.",
-];
-
 export const prettierOptions: { option: string; support: string }[] = [
   { option: "printWidth", support: "all engines" },
   { option: "tabWidth", support: "all engines" },
@@ -125,7 +83,11 @@ export const prettierOptions: { option: string; support: string }[] = [
     support:
       "picks the formatter for files of its own language, and in overrides for any file that one of the web engines formats (json-stringify for lerna.json, scss for a .css file); mdx formats a file as MDX, glimmer as Handlebars; a file set to lwc, or to svelte when it is not a .svelte file, is left as written with a warning",
   },
-  { option: "plugins", support: "not supported, reported and ignored" },
+  {
+    option: "plugins",
+    support:
+      "not supported, reported and ignored, except prettier-plugin-astro and prettier-plugin-svelte, whose work rasp does itself",
+  },
 ];
 
 export const biomeOptions: { option: string; support: string }[] = [

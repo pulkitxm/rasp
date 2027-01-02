@@ -6,18 +6,27 @@ const verb = ["recie", "ve"].join("");
 
 const guide: CommandGuide = {
   group: "Check and fix",
-  lead: "`rasp spell` finds misspelled words in code, comments, strings and docs. It is fast enough to run on every commit and quiet enough to trust: it only flags known misspellings, not every word it does not recognize. It replaces typos and codespell, with the dictionary and rules of typos compiled into rasp.",
+  lead: "`rasp spell` finds misspelled English words in code, comments, strings, docs and file names. It reports only words that are known to be wrong, and not every word that it does not know, so you need no list of names and jargon. It replaces typos and codespell, with the dictionary and rules of typos compiled into rasp.",
   sections: [
     {
       title: "How it works",
       blocks: [
-        "rasp starts from the same walk as [rasp check](/docs/commands/check/): everything git would track, minus `.gitignore`, `.raspignore` and `files.exclude` in `rasp.toml`, minus binary and encrypted files. It then applies typos' file policy, so hidden files such as `.github/` are skipped unless a `!` pattern in `.gitignore` brings them back, and the keys for ignored files under `[spell]` decide which ignore files count. Each file is split into words, and identifiers are split too, so `" +
+        "Run `rasp spell` in your project. It needs no settings. rasp splits each file into words, and names into their parts, so `" +
           verb +
-          "Order` is read as two words. Every word is looked up in typos' list of known misspellings for English.",
-        "A word in that list is reported with its correction. When there are several, rasp lists them and leaves the choice to you. When there is exactly one, `--fix` can write it, but only where a wrong guess cannot break anything: a plain word in a paragraph of Markdown, or in a comment that has its line for itself, in a language whose comments rasp reads.",
-        "`--fix` never renames anything. A misspelling in a name, string, key, heading, table, link, code block or commented-out code is still reported, with the reason in brackets, such as `(not fixed: part of code)`. The same goes for a word that the file also uses in its code, and for the text of a Markdown file with template tags or formulas outside its code blocks. Plain text files, reStructuredText, AsciiDoc and MDX are only reported. A name is used in other places too, so rename it with your editor. A line that does not read as an English sentence stays as it is, because many correct words of other languages look like English mistakes. So does a word that the file spells the same way three times or more and never in the right way, and a correction that changes more than a few letters.",
-        "Because typos only knows common misspellings, it does not flag names, jargon or words in other languages. You do not need to maintain an allow list of project words.",
-        "It checks every file typos would, whatever its size, up to 64 MiB. A larger file is skipped with one warning that names its size and the limit. A source file with a NUL byte cannot be read as text, so it is counted as skipped, unless you name the file. The [max-file-size](/docs/rules/max-file-size/) budget of `rasp check` does not apply.",
+          "Order` is read as two words. It looks up every word in the list of known misspellings that typos has for English, and reports a word in that list with its correction. When there are several corrections, rasp lists them and leaves the choice to you.",
+        { h3: "What --fix changes" },
+        "`rasp spell --fix` writes a correction only where a wrong guess cannot break anything. The word must have exactly one correction, and stand in a paragraph of Markdown or in a comment that has its line for itself. Everything else is still reported, with the reason in brackets, such as `(not fixed: part of code)`. Correct those by hand:",
+        {
+          list: [
+            "names, strings, keys, headings, tables, links and code blocks, because other places may use the same spelling. Rename a name with your editor",
+            "a word that the file also uses in its code, or spells the same way three times or more and never in the right way",
+            "a line that does not read as an English sentence, because many correct words of other languages look like English mistakes",
+            "a correction that changes more than a few letters",
+            "plain text files, reStructuredText, AsciiDoc and MDX, and Markdown with template tags or formulas",
+          ],
+        },
+        { h3: "Which files it reads" },
+        "rasp checks the files that git would track, without what `.gitignore`, `.raspignore`, `[files] exclude` or `exclude` under `[spell]` leaves out. Hidden files, lockfiles, certificates and binary files are skipped, as typos does. Files are checked up to 64 MiB; a larger one is skipped with a warning.",
       ],
     },
     {
@@ -29,7 +38,83 @@ const guide: CommandGuide = {
             "Once over an old codebase with `--fix`, to clean up its comments and docs in one pass.",
           ],
         },
-        "It is not a grammar or prose checker, and it does not learn your vocabulary. For words typos does not know, it says nothing.",
+        "It does not check grammar or style, and it says nothing about words that it does not know.",
+      ],
+    },
+    {
+      title: "Configuration",
+      blocks: [
+        "Settings go in the `[spell]` table of `rasp.toml`. All of them are optional:",
+        {
+          title: "rasp.toml",
+          lang: "toml",
+          code: '[spell]\nlocale = "en-us"\nwords = ["mosaique"]\nidentifiers = ["ORD3R"]\nexclude = ["vendor/", "*.csv"]\nignore_patterns = ["sku-[a-z0-9]+"]\n\n[spell.corrections]\nwhitelist = "allowlist"\n\n[spell.types.po]\nfiles = ["*.po"]\ncheck_text = false',
+        },
+        {
+          defs: [
+            [
+              "`locale`",
+              '`"en"` accepts every English spelling (the default). `"en-us"`, `"en-gb"`, `"en-ca"` and `"en-au"` accept one of them.',
+            ],
+            ["`words`", "Words that are right in this project."],
+            [
+              "`identifiers`",
+              "Whole names that are right, such as `ORD3R`, without accepting their parts elsewhere.",
+            ],
+            [
+              "`corrections`, `identifier_corrections`",
+              "A word or name and what it should be. An empty text forbids it without a suggestion.",
+            ],
+            ["`exclude`", "Globs that only `rasp spell` skips."],
+            [
+              "`ignore_patterns`, `ignore_word_patterns`, `ignore_identifier_patterns`",
+              "Regular expressions for text, words and names to leave out.",
+            ],
+            [
+              "`check_text`, `check_file_names`, `check_binary`",
+              "What is checked: the text of files, their names, and binary files. The first two are on.",
+            ],
+            [
+              "`unicode`",
+              "`false` ends a word at the first letter outside ASCII.",
+            ],
+            [
+              "`hidden`, `no_ignore`, `no_ignore_vcs`, `no_ignore_dot`, `no_ignore_parent`",
+              "Check hidden files, and files that ignore files leave out. They mean the same as under `[loc]`.",
+            ],
+            [
+              "`[spell.types.<name>]`",
+              "Settings for one type of file, such as `py` or `md`. `files` adds globs to a type or defines a new one. It takes every key above except `exclude` and those for hidden and ignored files.",
+            ],
+          ],
+        },
+        "In a monorepo, the `[spell]` table of a package adds its lists to the ones above it, for the files in its folder.",
+        { h3: "Level and exceptions" },
+        "Findings use the rule id `typos` and are errors by default. Change the level in `[rules]`, and turn it off for some files with `[[overrides]]`:",
+        {
+          title: "rasp.toml",
+          code: '[rules]\ntypos = "warn"\n\n[[overrides]]\nfiles = ["docs/**", "fixtures/**"]\nrules = { typos = "off" }',
+        },
+        {
+          defs: [
+            [
+              "`[rules] typos`",
+              '`"error"` (the default), `"warn"` or `"off"`.',
+            ],
+            [
+              "`[[overrides]]`",
+              "`files` is a list of globs and `rules` sets `typos` for the matching files. Later overrides win.",
+            ],
+            [
+              "`[files] exclude`",
+              "Globs that `rasp check`, `rasp fmt` and `rasp spell` skip. See [Configuration](/docs/configuration/).",
+            ],
+          ],
+        },
+        "To keep one line as it is, add a `rasp-ignore typos` comment on it, or `rasp-ignore-next-line typos` on the line above.",
+        { h3: "Moving from typos" },
+        "`rasp config migrate --remove-sources` moves a typos config into `[spell]`, checks that the findings stay the same and deletes the old file. See [rasp config](/docs/commands/config/). Until the table is there, rasp reads the typos config: `_typos.toml`, `typos.toml`, `.typos.toml`, `[tool.typos]` in `pyproject.toml` or the `typos` metadata in `Cargo.toml`. Once `[spell]` has a setting other than `strict`, only the table counts, and a warning says so.",
+        "A codespell config is not read. Put its words in `words` under `[spell]`.",
       ],
     },
     {
@@ -90,85 +175,10 @@ const guide: CommandGuide = {
             },
             {
               flag: "--rule <ID>",
-              text: "Accepted for symmetry with `rasp check`. The only rule here is `typos`; an id rasp does not know exits `2` with `unknown rule`, as in `rasp check`.",
+              text: "Has no use here, since the only rule is `typos`. It is accepted because `rasp check` has it.",
             },
           ],
         },
-      ],
-    },
-    {
-      title: "Configuration",
-      blocks: [
-        { h3: "The [spell] table" },
-        {
-          title: "rasp.toml",
-          lang: "toml",
-          code: '[spell]\nlocale = "en-us"\nwords = ["mosaique"]\nidentifiers = ["ORD3R"]\nexclude = ["vendor/", "*.csv"]\nignore_patterns = ["sku-[a-z0-9]+"]\n\n[spell.corrections]\nwhitelist = "allowlist"\n\n[spell.types.po]\nfiles = ["*.po"]\ncheck_text = false',
-        },
-        {
-          defs: [
-            [
-              "`locale`",
-              '`"en"` accepts every English spelling (the default). `"en-us"`, `"en-gb"`, `"en-ca"` and `"en-au"` accept one of them.',
-            ],
-            ["`words`", "Words that are right in this project."],
-            [
-              "`identifiers`",
-              "Whole names that are right, such as `ORD3R`, without accepting their parts elsewhere.",
-            ],
-            [
-              "`corrections`, `identifier_corrections`",
-              "A word or name and what it should be. An empty text forbids it without a suggestion.",
-            ],
-            ["`exclude`", "Globs that only `rasp spell` skips."],
-            [
-              "`ignore_patterns`, `ignore_word_patterns`, `ignore_identifier_patterns`",
-              "Regular expressions for text, words and names to leave out.",
-            ],
-            [
-              "`check_text`, `check_file_names`, `check_binary`",
-              "What is checked: the text of files, their names, and binary files. The first two are on.",
-            ],
-            [
-              "`unicode`",
-              "`false` ends a word at the first letter outside ASCII.",
-            ],
-            [
-              "`hidden`, `no_ignore`, `no_ignore_vcs`, `no_ignore_dot`, `no_ignore_parent`",
-              "Check hidden files, and files that ignore files leave out. They mean the same as under `[loc]`.",
-            ],
-            [
-              "`[spell.types.<name>]`",
-              "Settings for one type of file, such as `py` or `md`. `files` adds globs to a type or defines a new one. It takes every key above except `exclude` and those for hidden and ignored files.",
-            ],
-          ],
-        },
-        "The table of a nested `rasp.toml` adds its lists to the ones above it, for the files in its folder.",
-        { h3: "Level and exceptions" },
-        "Findings use the rule id `typos` and are errors by default. Change the level in `[rules]`, and turn it off for some files with `[[overrides]]`:",
-        {
-          code: '[rules]\ntypos = "warn"\n\n[[overrides]]\nfiles = ["docs/**", "fixtures/**"]\nrules = { typos = "off" }',
-        },
-        {
-          defs: [
-            [
-              "`[rules] typos`",
-              '`"error"` (the default), `"warn"` or `"off"`.',
-            ],
-            [
-              "`[[overrides]]`",
-              "`files` is a list of globs and `rules` sets `typos` for the matching files. Later overrides win.",
-            ],
-            [
-              "`[files] exclude`",
-              "Globs that `rasp check`, `rasp fmt` and `rasp spell` skip. See [Configuration](/docs/configuration/).",
-            ],
-          ],
-        },
-        "To keep one line as it is, add a `rasp-ignore typos` comment on it, or `rasp-ignore-next-line typos` on the line above.",
-        { h3: "Moving from typos" },
-        "`rasp config migrate --remove-sources` moves a typos config into `[spell]` and checks that the findings stay the same. Until the table is there, rasp follows `_typos.toml`, `typos.toml`, `.typos.toml`, `[tool.typos]` in `pyproject.toml` or the `typos` metadata in `Cargo.toml`. `strict` alone does not count as a spelling setting. Once there is one, the typos config is no longer read and a warning says so.",
-        "rasp follows typos' file policy too, so hidden files and lock or certificate files are skipped and misspelled file names are reported.",
       ],
     },
     {
@@ -184,7 +194,7 @@ const guide: CommandGuide = {
         },
         "`--format json` prints a summary and a `diagnostics` array with `rule`, `severity`, `path`, `line`, `column`, `end_line`, `end_column`, `message`, `source` and `fixable` for each finding. `sarif`, `junit` and `gitlab` write the reports CI systems read.",
         "A translation is not held against English: a locale file that `rasp i18n` knows, such as `locales/de.json`, `locale/fr/LC_MESSAGES/django.po` or one that `paths` under `[i18n]` names, is left out when its language is not English. `Cargo.toml` and `pyproject.toml` are left out as in typos, because they can hold its settings.",
-        "Files that were left out are counted by reason, for example `Skipped 3 files: 2 binary, 1 lock file`, and `--format json` lists each in `skipped` with its `path` and `reason`, and with `byDesign: true` when it was left out on purpose. They do not change the exit code unless the run is strict: with `--strict`, `strict = true` under `[spell]` in `rasp.toml` or `RASP_STRICT=1`, a file that should have been checked and was not makes the run exit 2.",
+        "Files that were left out are counted by reason, for example `Skipped 3 files: 2 binary, 1 lock file`, and `--format json` lists each in `skipped`. They do not change the exit code. In a strict run (`--strict`, `strict = true` under `[spell]` or `RASP_STRICT=1`), a file that should have been checked and was not makes the run exit `2`.",
         {
           table: {
             head: ["Exit code", "Meaning"],
@@ -199,12 +209,71 @@ const guide: CommandGuide = {
               ],
               [
                 "`2`",
-                "rasp could not run, for example because `rasp.toml` is invalid or the system refuses the threads rasp needs, or could not read a file or folder. It names each one and still checks the rest. The same goes for a file on which a tool crashed.",
+                "rasp could not run, for example because `rasp.toml` is invalid, or it could not read a file or folder. It names each one and still checks the rest.",
               ],
             ],
           },
         },
-        "The exit code is the same when a program stops reading the output early, as in `| head` or `2>&1 | head`.",
+        "The exit code is the same when a program stops reading the output early, as in `| head`.",
+      ],
+    },
+    {
+      title: "CI and git hooks",
+      blocks: [
+        "Inside GitHub Actions the format switches to `github` on its own, so findings show up as annotations on the pull request. `spell` is also a built-in step for [pipelines](/docs/pipelines/).",
+        {
+          title: "rasp.toml",
+          code: '[pipelines.ci]\ntasks = ["check", "fmt", "lint", "spell"]',
+        },
+        "In a pre-commit hook, check only what you commit:",
+        {
+          title: "rasp.toml",
+          code: '[[hooks.pre-commit.commands]]\nname = "spell"\nrun = "rasp spell --staged"',
+        },
+      ],
+    },
+    {
+      title: "Recipes",
+      blocks: [
+        {
+          recipes: [
+            { command: "rasp spell", text: "Check the whole project." },
+            {
+              command: "rasp spell --fix",
+              text: "Fix the misspellings in comments and prose that have a single correction.",
+            },
+            {
+              command: "rasp spell docs README.md",
+              text: "Check only the docs.",
+            },
+            {
+              command: "rasp spell --changed main --format github",
+              text: "Check the files changed since `main` and print GitHub annotations.",
+            },
+            {
+              command: "rasp spell --format json > spelling.json",
+              text: "Save the findings as JSON.",
+            },
+          ],
+        },
+      ],
+    },
+    {
+      title: "What it replaces",
+      blocks: [
+        "`rasp spell` replaces typos and codespell. It uses the dictionary of typos-cli 1.53 and splits text into words by the same rules, so its findings are the ones `typos` reports, at the same lines and columns. Tests in CI compare both. `rasp hooks migrate` turns typos and codespell hooks into `rasp spell`.",
+      ],
+    },
+    {
+      title: "Limits and troubleshooting",
+      blocks: [
+        {
+          list: [
+            "Only English is checked.",
+            "A misspelling with several corrections is reported but never fixed. Pick the right word by hand.",
+            "Generated files and vendored code are often full of misspellings you do not own. Leave them out with `[files] exclude` or a [`.raspignore`](/docs/raspignore/).",
+          ],
+        },
       ],
     },
     {
@@ -256,62 +325,6 @@ const guide: CommandGuide = {
               ],
             ],
           },
-        },
-      ],
-    },
-    {
-      title: "CI and git hooks",
-      blocks: [
-        "Inside GitHub Actions the format switches to `github` on its own, so findings show up as annotations on the pull request. `spell` is also a built-in step for [pipelines](/docs/pipelines/).",
-        { code: '[pipelines.ci]\ntasks = ["check", "fmt", "lint", "spell"]' },
-        "In a pre-commit hook, check only what you commit:",
-        {
-          code: '[[hooks.pre-commit.commands]]\nname = "spell"\nrun = "rasp spell --staged"',
-        },
-      ],
-    },
-    {
-      title: "Recipes",
-      blocks: [
-        {
-          recipes: [
-            { command: "rasp spell", text: "Check the whole project." },
-            {
-              command: "rasp spell --fix",
-              text: "Fix the misspellings in comments and prose that have a single correction.",
-            },
-            {
-              command: "rasp spell docs README.md",
-              text: "Check only the docs.",
-            },
-            {
-              command: "rasp spell --changed main --format github",
-              text: "Check the files changed since `main` and print GitHub annotations.",
-            },
-            {
-              command: "rasp spell --format json > spelling.json",
-              text: "Save the findings as JSON.",
-            },
-          ],
-        },
-      ],
-    },
-    {
-      title: "What it replaces",
-      blocks: [
-        "`rasp spell` replaces typos and codespell. It uses the dictionary of typos-cli 1.53 and splits text into words by the same rules, so its findings are the ones `typos` reports, at the same lines and columns. Tests in CI compare both. `rasp hooks migrate` turns typos and codespell hooks into `rasp spell`.",
-      ],
-    },
-    {
-      title: "Limits and troubleshooting",
-      blocks: [
-        {
-          list: [
-            "codespell config files are not read. Move their words into `[spell]`, or use `[rules]`, `[[overrides]]`, `files.exclude` and `rasp-ignore` comments.",
-            "Only English is checked.",
-            "A misspelling with several corrections is reported but never fixed. Pick the right word by hand.",
-            "Generated files and vendored code are often full of misspellings you do not own. Exclude them in `.raspignore` or `files.exclude`.",
-          ],
         },
       ],
     },
