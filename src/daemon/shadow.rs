@@ -63,6 +63,12 @@ pub(super) fn run() -> Result<ExitCode> {
     let scopes = engine::scopes(&request, &groups, "check", &shared)?;
     let mut outcome = engine::check_scopes(&request, &scopes, &|_| {});
     drop(scopes);
+    if engine::dashes::read_a_link() {
+        return print(&Shadow {
+            nested: true,
+            ..nothing(key)?
+        });
+    }
     let files = engine::flattened(groups);
     if !outcome.failed.is_empty() || outcome.skipped.iter().any(|file| file.said) {
         bail!("a file could not be read");

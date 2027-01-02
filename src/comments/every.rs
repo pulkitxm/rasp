@@ -1,4 +1,4 @@
-use super::{Comment, is_template, lex, make, markup, position};
+use super::{Comment, is_template, lex, make, markup, position, settings, steps};
 use crate::grammars::{self, Known};
 use crate::lang::Lang;
 use crate::rules::FileCtx;
@@ -55,6 +55,12 @@ pub(crate) fn of_a_file(ctx: &FileCtx<'_>, with_examples: bool) -> Vec<Comment> 
         }
         Lang::Markdown => document(ctx.text, with_examples),
         Lang::Text => of_another_language(ctx, with_examples),
+        Lang::Yaml if steps::is_in(ctx.path, ctx.text) => {
+            let mut found = of_code(ctx);
+            found.extend(steps::comments(ctx.text));
+            found.sort_by_key(|comment| comment.start);
+            found
+        }
         _ => of_code(ctx),
     }
 }
@@ -79,6 +85,12 @@ fn beside_markup(ctx: &FileCtx<'_>) -> Option<Vec<Comment>> {
 }
 
 fn of_another_language(ctx: &FileCtx<'_>, with_examples: bool) -> Vec<Comment> {
+    if settings::is_ignore_file(ctx.path) {
+        return settings::of_ignore_file(ctx.text);
+    }
+    if settings::is_env_file(ctx.path) {
+        return settings::of_env_file(ctx.text);
+    }
     if let Some(grammar) = grammars::scanned(ctx.path) {
         return crate::quoting::scan(ctx.text, 0, grammar).comments;
     }

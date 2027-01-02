@@ -154,7 +154,8 @@ fn other_languages_show_their_comments() {
     ] {
         assert_eq!(found_in("", name, text), expected, "{name}");
     }
-    for name in [".gitignore", "a.ini", "a.txt", "LICENSE"] {
+    assert_eq!(found_in("", ".gitignore", "# a\nb\n"), ["1"]);
+    for name in [".editorconfig", "a.ini", "a.txt", "LICENSE"] {
         assert_eq!(found_in("", name, "# a\nb\n"), NONE, "{name}");
     }
 }
