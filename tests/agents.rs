@@ -1103,30 +1103,55 @@ fn undo_keeps_hooks_and_servers_the_user_changed() {
 
 #[test]
 fn the_skills_of_an_older_release_are_brought_up_to_date_and_can_be_undone() {
-    const OLD: [(&str, &str); 7] = [
-        ("rasp", include_str!("fixtures/agents/skill-0.1.5.md")),
-        ("rasp", include_str!("fixtures/agents/skill-0.1.6.md")),
-        ("rasp", include_str!("fixtures/agents/skill-0.1.7.md")),
+    const OLD: [(&str, &str); 11] = [
         (
-            "rasp-config",
+            "rasp/SKILL.md",
+            include_str!("fixtures/agents/skill-0.1.5.md"),
+        ),
+        (
+            "rasp/SKILL.md",
+            include_str!("fixtures/agents/skill-0.1.6.md"),
+        ),
+        (
+            "rasp/SKILL.md",
+            include_str!("fixtures/agents/skill-0.1.7.md"),
+        ),
+        (
+            "rasp-config/SKILL.md",
             include_str!("fixtures/agents/skill-config-0.1.6.md"),
         ),
         (
-            "rasp-setup",
+            "rasp-setup/SKILL.md",
             include_str!("fixtures/agents/skill-setup-0.1.6.md"),
         ),
         (
-            "rasp-config",
+            "rasp-config/SKILL.md",
             include_str!("fixtures/agents/skill-config-0.1.7.md"),
         ),
         (
-            "rasp-setup",
+            "rasp-setup/SKILL.md",
             include_str!("fixtures/agents/skill-setup-0.1.7.md"),
+        ),
+        (
+            "rasp-config/SKILL.md",
+            include_str!("fixtures/agents/skill-config-0.1.10.md"),
+        ),
+        (
+            "rasp-config/references/settings.md",
+            include_str!("fixtures/agents/skill-config-settings-0.1.10.md"),
+        ),
+        (
+            "rasp-migrate/SKILL.md",
+            include_str!("fixtures/agents/skill-migrate-0.1.10.md"),
+        ),
+        (
+            "rasp-migrate/references/tools.md",
+            include_str!("fixtures/agents/skill-migrate-tools-0.1.10.md"),
         ),
     ];
     for (name, old) in OLD {
         let dir = git_repo();
-        let file = format!(".claude/skills/{name}/SKILL.md");
+        let file = format!(".claude/skills/{name}");
         let skill = dir.path().join(&file);
         drop(init(dir.path(), &["claude"]));
         let current = std::fs::read_to_string(&skill).unwrap();
