@@ -111,7 +111,10 @@ pub(super) fn markers(source: &str, root: &Root<'_>, rules: &Rules, found: &mut 
                 });
             }
             (None, Some(content)) if wants_start => {
-                found.place("yaml/document-start", content.span.start as usize, || {
+                let before = source.get(..content.span.start as usize);
+                let line = before.and_then(|before| before.rfind('\n'));
+                let at = line.map_or(0, |end| end + 1);
+                found.place("yaml/document-start", at, || {
                     "the document has no start `---`".to_owned()
                 });
             }

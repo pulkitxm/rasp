@@ -212,11 +212,13 @@ const sections: Section[] = [
       "The places are those that yamllint names, with a few differences on purpose:",
       {
         list: [
-          'rasp compares keys by their value: `1` and `"1"` are two keys, `true` and `True` are one.',
+          "rasp reads YAML 1.2 and yamllint YAML 1.1. A tab before a value, a second document after `...` without `---`, and an entry without a key such as `[: a]` are valid.",
+          'rasp compares keys by their value: `1` and `"1"` are two keys, `true` and `True` are one. Lists and aliases are compared too, a key with a template expression such as `${{ if }}` is not.',
           "A flow list or a quoted text whose later lines have less indentation than YAML asks for is not valid YAML.",
           "A comment without a space before it is not valid YAML either.",
           "`check_keys = false` of `truthy` also leaves keys with an anchor alone.",
-          "A comment at the very end of a file is checked like any other, with or without a line break after it.",
+          "A comment at the very end of a file, or behind a directive, is checked like any other, with or without a line break after it.",
+          "A tag or an anchor before a value does not change the indentation that is asked for.",
         ],
       },
     ],

@@ -237,10 +237,12 @@ impl<'a> Indent<'a> {
     fn in_brackets(&self, open: u32, first: Option<u32>, base: usize) -> Place {
         let first = first.unwrap_or(open) as usize;
         let gap = self.source.get(open as usize..first).unwrap_or_default();
-        if gap.contains('\n') {
-            Place::DeeperThan(base)
-        } else {
+        if !gap.contains('\n') {
             Place::Exactly(self.column(first))
+        } else if self.unit.is_none() && self.first_column(first) == Some(base) {
+            Place::Exactly(base)
+        } else {
+            Place::DeeperThan(base)
         }
     }
 
