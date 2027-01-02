@@ -81,6 +81,13 @@ impl Rule for NoAriaHiddenOnFocusable {
         let element = ctx.query();
         let aria_hidden_attr = get_truthy_aria_hidden_attribute(element)?;
 
+        let is_out_of_reach = ["hidden", "inert", "disabled"]
+            .iter()
+            .any(|name| element.find_attribute_by_name(name).is_some());
+        if is_out_of_reach {
+            return None;
+        }
+
         // Tabindex overrides native focusability: negative removes from tab order,
         // non-negative makes the element focusable regardless of element type.
         if let Some(tabindex_attr) = element.find_attribute_or_vue_binding("tabindex")

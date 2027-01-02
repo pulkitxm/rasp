@@ -1127,3 +1127,18 @@ fn a_label_is_told_what_it_lacks() {
     let input = format!("a.html:2:1: {id} A form label must be associated with an input.");
     assert!(run.stdout.contains(&input), "{}", run.both());
 }
+
+#[test]
+fn a_hidden_control_takes_no_focus() {
+    nothing_found(
+        "html-aria-hidden-on-focusable",
+        &[
+            "<button hidden aria-hidden=\"true\">Tea</button>\n",
+            "<input disabled aria-hidden=\"true\">\n",
+        ],
+    );
+    each_found(
+        "html-aria-hidden-on-focusable",
+        &[("<button aria-hidden=\"true\">Tea</button>\n", "1:1")],
+    );
+}
