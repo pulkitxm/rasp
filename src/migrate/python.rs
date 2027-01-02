@@ -256,22 +256,18 @@ fn exclude_glob(regex: &str) -> Option<String> {
     {
         return None;
     }
-    let is_open_before = !is_at_the_top && !body.starts_with('/');
+    let is_open_before = !body.starts_with('/');
     let is_open_after = end.len() == body.len() && !end.ends_with('/');
-    let goes_on = is_open_after && plain.ends_with(JOINTS);
-    if is_at_the_top && goes_on {
-        return None;
+    let after = if is_open_after { "*" } else { "" };
+    if is_at_the_top {
+        return (!is_open_before).then(|| format!("./{plain}{after}"));
     }
-    let is_a_part = goes_on || (is_open_before && plain.starts_with(JOINTS));
+    let is_a_part =
+        (is_open_after && plain.ends_with(JOINTS)) || (is_open_before && plain.starts_with(JOINTS));
     if !is_a_part && !regex.contains(['\\', '$']) {
         return Some(plain);
     }
     let before = if is_open_before { "*" } else { "" };
-    let after = if is_open_after && !is_at_the_top {
-        "*"
-    } else {
-        ""
-    };
     Some(format!("{before}{plain}{after}"))
 }
 
@@ -956,7 +952,7 @@ mod tests {
                 .unwrap(),
             [".eggs", "build", "migrations/generated"]
         );
-        assert_eq!(exclude_globs("^/docs/").unwrap(), ["docs"]);
+        assert_eq!(exclude_globs("^/docs/").unwrap(), ["./docs"]);
         assert!(exclude_globs(".*_pb2\\.py").is_none());
     }
 
@@ -971,11 +967,20 @@ mod tests {
             ("(build|dist)", &["build", "dist"]),
             ("/(build/|a_pb2\\.py$)", &["build", "a_pb2.py"]),
             ("/build/|_pb2\\.py$", &["build", "*_pb2.py"]),
-            ("(/build/|^/setup\\.py$)", &["build", "setup.py"]),
+            ("(/build/|^/setup\\.py$)", &["build", "./setup.py"]),
+            ("^/(docs|a-b)/", &["./docs", "./a-b"]),
+            ("^/gen_", &["./gen_*"]),
+            ("^/docs", &["./docs*"]),
         ] {
             assert_eq!(exclude_globs(regex).unwrap(), globs, "{regex}");
         }
-        for regex in ["^/gen_", "build|(docs|site)/", "/((a|b)/|c)", ")a("] {
+        for regex in [
+            "^docs/",
+            "gen_[0-9]",
+            "build|(docs|site)/",
+            "/((a|b)/|c)",
+            ")a(",
+        ] {
             assert_eq!(exclude_globs(regex), None, "{regex}");
         }
     }

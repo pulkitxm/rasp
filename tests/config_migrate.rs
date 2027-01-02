@@ -821,7 +821,7 @@ fn a_black_exclude_of_a_part_of_a_name_still_leaves_the_files_out() {
             assert_eq!(repo.read(other), "x = \"generated\"\n", "{regex}: {out}");
         }
     }
-    let config = "[tool.black]\nextend-exclude = '^/gen_'\n";
+    let config = "[tool.black]\nextend-exclude = 'gen_[0-9]'\n";
     let repo = Repo::new(&[("pyproject.toml", config)]);
     let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
     let kept = "kept [tool.black] in pyproject.toml: 1 setting not imported";
@@ -994,5 +994,30 @@ fn a_config_of_isort_that_isort_never_read_is_named_and_kept() {
             "{config}"
         );
         assert!(!config.contains("force-single-line"), "{config}");
+    }
+}
+
+#[test]
+fn a_folder_that_black_leaves_out_at_the_top_stays_at_the_top() {
+    for (regex, out_of_it) in [("^/docs/", "docs/a.py"), ("^/gen_", "gen_a/b.py")] {
+        let text = "import os\na = {  }\n";
+        let deeper = format!("src/{out_of_it}");
+        let config = format!("[tool.black]\nexclude = '{regex}'\n");
+        let repo = Repo::new(&[
+            ("pyproject.toml", &config),
+            (out_of_it, text),
+            (&deeper, text),
+        ]);
+        let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+        assert!(out.contains("removed [tool.black]"), "{out}");
+        let (_, found) = repo.rasp_with(&["lint"], None);
+        assert!(
+            !found.contains(&format!(" {out_of_it}")),
+            "{regex}: {found}"
+        );
+        assert!(found.contains(&deeper), "{regex}: {found}");
+        drop(repo.rasp(&["fmt"]));
+        assert_eq!(repo.read(out_of_it), text, "{out}");
+        assert_eq!(repo.read(&deeper), "import os\n\na = {}\n", "{out}");
     }
 }
