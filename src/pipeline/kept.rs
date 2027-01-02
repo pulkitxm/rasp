@@ -70,7 +70,7 @@ fn beside(wanted: &Hashed, content: &Content) -> Vec<PathBuf> {
 }
 
 fn read(wanted: &Hashed, keeps: bool) -> Result<Content> {
-    cache::hash_folder(wanted, &Listed::of(&wanted.dir)?, keeps)
+    cache::hash_folder(wanted, &Listed::of(wanted)?, keeps)
 }
 
 #[derive(Debug)]
@@ -218,8 +218,8 @@ impl Hashes {
     }
 
     fn read_listed(&mut self, wanted: &Hashed, keeps: bool) -> Result<Content> {
-        let known = self.listed.take_if(|listed| listed.is_of(&wanted.dir));
-        let listed = known.map_or_else(|| Listed::of(&wanted.dir), Ok)?;
+        let known = self.listed.take_if(|listed| listed.is_of(wanted));
+        let listed = known.map_or_else(|| Listed::of(wanted), Ok)?;
         let content = cache::hash_folder(wanted, &listed, keeps);
         self.listed = Some(listed);
         content
@@ -509,6 +509,7 @@ mod tests {
             inputs: inputs.iter().map(|input| (*input).to_owned()).collect(),
             outputs: Vec::new(),
             listing: Listing::Own,
+            is_of_rasp: false,
         }
     }
 

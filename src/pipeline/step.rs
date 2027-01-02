@@ -331,6 +331,7 @@ fn files_beside(
     files_of_step: &[String],
 ) -> Result<Vec<(String, PathBuf)>> {
     let mut files = at_home();
+    files.extend(loaded.around.elsewhere().iter().cloned());
     files.extend(configs(node, loaded)?);
     if node.spec.inputs.is_none() {
         files.extend(named_in_configs(loaded));

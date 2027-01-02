@@ -264,8 +264,9 @@ fn is_plain(kind: std::fs::FileType) -> bool {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Wanted {
+pub(super) enum Wanted {
     Tracked,
+    OfRasp,
     Ignored,
     Outputs,
 }
@@ -286,12 +287,13 @@ fn name_below(path: &Path, dir: &Path) -> Option<String> {
 
 fn walk(dir: &Path, wanted: Wanted) -> Result<Walked> {
     let mut walked = Walked::default();
-    let honor_ignore = wanted == Wanted::Tracked;
+    let honor_ignore = matches!(wanted, Wanted::Tracked | Wanted::OfRasp);
     let mut every = rasp_grep::ignore::WalkBuilder::new(dir);
     _ = every
         .hidden(false)
         .standard_filters(honor_ignore)
         .ignore(false)
+        .git_global(wanted == Wanted::Tracked)
         .hidden(false)
         .filter_entry(|entry| {
             let name = entry.file_name();
@@ -447,7 +449,12 @@ pub(crate) fn why_never(task: &Task) -> Option<String> {
     })
 }
 
-fn named_inputs(dir: &Path, inputs: &[String], known: &[(String, PathBuf)]) -> Result<Found> {
+fn named_inputs(
+    dir: &Path,
+    inputs: &[String],
+    known: &[(String, PathBuf)],
+    walked: Wanted,
+) -> Result<Found> {
     let mut wanted = Found::default();
     for pattern in inputs.iter().filter(|input| !input.starts_with('!')) {
         let pattern = plain(pattern);
@@ -480,7 +487,7 @@ fn named_inputs(dir: &Path, inputs: &[String], known: &[(String, PathBuf)]) -> R
             continue;
         }
         let folder = dunce::canonicalize(&path).unwrap_or(path);
-        let mut found = all_inputs(&folder)?;
+        let mut found = all_inputs(&folder, walked)?;
         if found.files.is_empty() && is_whole {
             found = walk(&folder, Wanted::Ignored)?.into();
         }
@@ -514,7 +521,7 @@ fn linked(entries: &[Entry]) -> impl Iterator<Item = (String, PathBuf)> {
 
 const MOST_BEHIND_LINKS: usize = 200;
 
-fn below_links(dir: &Path, entries: &[Entry]) -> Result<Found> {
+fn below_links(dir: &Path, entries: &[Entry], wanted: Wanted) -> Result<Found> {
     let mut found = Found::default();
     let mut behind = 0;
     let mut left: VecDeque<(String, PathBuf, bool)> = linked(entries)
@@ -539,7 +546,7 @@ fn below_links(dir: &Path, entries: &[Entry]) -> Result<Found> {
             behind += 1;
             _ = seen.insert(target.clone());
         }
-        let walked = walk(&target, Wanted::Tracked)?;
+        let walked = walk(&target, wanted)?;
         left.extend(
             linked(&walked.entries)
                 .map(|(inner, target)| (format!("{name}/{inner}"), target, true)),
@@ -607,9 +614,9 @@ fn own_inputs(dir: &Path, walked: Walked, mut more: Found) -> Found {
     found
 }
 
-pub(super) fn all_inputs(dir: &Path) -> Result<Found> {
-    let walked = walk(dir, Wanted::Tracked)?;
-    let below = below_links(dir, &walked.entries)?;
+pub(super) fn all_inputs(dir: &Path, wanted: Wanted) -> Result<Found> {
+    let walked = walk(dir, wanted)?;
+    let below = below_links(dir, &walked.entries, wanted)?;
     Ok(own_inputs(dir, walked, below))
 }
 
@@ -777,8 +784,9 @@ pub(crate) fn hash_inputs(
         inputs: inputs.to_vec(),
         outputs: outputs.to_vec(),
         listing: Listing::Own,
+        is_of_rasp: false,
     };
-    hash_folder(&wanted, &Listed::of(dir)?, keeps)
+    hash_folder(&wanted, &Listed::of(&wanted)?, keeps)
 }
 
 pub(super) fn hash_of_text(text: &str) -> String {
@@ -788,31 +796,42 @@ pub(super) fn hash_of_text(text: &str) -> String {
 #[derive(Debug)]
 pub(super) struct Listed {
     dir: PathBuf,
+    walked: Wanted,
     found: Found,
     manifests: Vec<PathBuf>,
     choosers: Vec<usize>,
 }
 
 impl Listed {
-    fn new(dir: &Path, found: Found) -> Self {
+    fn new(wanted: &Hashed, found: Found) -> Self {
         let files = found.files.iter();
         let manifests = files.clone().filter(|(name, _)| far::is_manifest(name));
         let manifests = manifests.map(|(_, path)| path.clone()).collect();
         let choosers = files.enumerate().filter(|(_, file)| may_choose(file));
         Self {
-            dir: dir.to_path_buf(),
+            dir: wanted.dir.clone(),
+            walked: walked_for(wanted),
             manifests,
             choosers: choosers.map(|(at, _)| at).collect(),
             found,
         }
     }
 
-    pub(super) fn of(dir: &Path) -> Result<Self> {
-        Ok(Self::new(dir, all_inputs(dir)?))
+    pub(super) fn of(wanted: &Hashed) -> Result<Self> {
+        let found = all_inputs(&wanted.dir, walked_for(wanted))?;
+        Ok(Self::new(wanted, found))
     }
 
-    pub(super) fn is_of(&self, dir: &Path) -> bool {
-        self.dir == dir
+    pub(super) fn is_of(&self, wanted: &Hashed) -> bool {
+        self.dir == wanted.dir && self.walked == walked_for(wanted)
+    }
+}
+
+const fn walked_for(wanted: &Hashed) -> Wanted {
+    if wanted.is_of_rasp {
+        Wanted::OfRasp
+    } else {
+        Wanted::Tracked
     }
 }
 
@@ -827,13 +846,13 @@ pub(super) fn hash_folder(wanted: &Hashed, listed: &Listed, keeps: bool) -> Resu
     let ignored;
     let is_of_ignored = wanted.listing == Listing::OwnOrIgnored && listed.found.files.is_empty();
     let listed = if is_of_ignored {
-        ignored = Listed::new(dir, walk(dir, Wanted::Ignored)?.into());
+        ignored = Listed::new(wanted, walk(dir, Wanted::Ignored)?.into());
         &ignored
     } else {
         listed
     };
     let known = &listed.found.files;
-    let in_full = named_inputs(dir, inputs, known)?;
+    let in_full = named_inputs(dir, inputs, known, listed.walked)?;
     let choosers = listed.choosers.iter().filter_map(|at| known.get(*at));
     let mut choosers: Vec<_> = choosers.collect();
     let mut all: Vec<_> = known.iter().collect();
