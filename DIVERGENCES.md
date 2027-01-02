@@ -835,6 +835,31 @@ oxlint 1.98.0 answers `--format nope` with ``Error: couldn't parse `nope`: 'nope
 
 A repair that would delete a comment together with code is left out as well. Two repairs get the parentheses that oxlint forgets: `[...await x].length` becomes `(await x).length`, and `await Promise.all([a ? b : c])` becomes `await (a ? b : c)`. `unicorn/prefer-at` does not report `x[x.length - 1]! += 1`, which `at` cannot write to.
 
+## JavaScript and TypeScript: where the rules from Biome say less or repair less
+
+The rules `biome/...` are those of Biome 2.6.4. In the cases below Biome reports code that is right, or its fix breaks the code. rasp leaves out the finding or the fix. The rows about CommonJS hold for a `.js` file of a package without `type`, which Biome reads as a module; with `"type": "commonjs"` both agree.
+
+| Rule                              | Code                                                                | What Biome does                                             | What rasp does                                         |
+| --------------------------------- | ------------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------ |
+| `no-redundant-use-strict`         | `"use strict"` in a CommonJS `.js` file                             | removes it, and the file runs in sloppy mode                | no finding                                             |
+| `no-global-dirname-filename`      | `__dirname` in a CommonJS file                                      | writes `import.meta.dirname`, a syntax error there          | no finding                                             |
+| `no-process-global`               | `process` in a CommonJS file, or beside `typeof process`            | writes an `import`                                          | the finding, no fix                                    |
+| `no-process-global`               | `process` in TypeScript                                             | writes a default import, an error without `esModuleInterop` | a fix where the file has a default import from `node:` |
+| `no-this-in-static`               | `static open(this: Door)`                                           | reports a `this` that has a type of its own                 | no finding                                             |
+| `no-this-in-static`               | `super.open()` in a static method                                   | writes `Parent.open()`, which loses the receiver            | the finding, no fix                                    |
+| `use-arrow-function`              | a function that is called with `new` or has a `prototype`           | writes an arrow function, which `new` cannot call           | no finding                                             |
+| `use-arrow-function`              | a function that stands in for a class or a module in a test         | the same                                                    | the finding, no fix                                    |
+| `no-component-hook-factories`     | a constructor inside another function                               | calls it a component                                        | no finding                                             |
+| `no-flat-map-identity`            | `flatMap(async (x) => x)`, `flatMap(({ a }) => ({ a }))`            | writes `flat()`, which gives something else                 | no finding                                             |
+| `no-useless-continue`             | `continue` in `finally`                                             | removes it, and an exception then leaves the loop           | no finding                                             |
+| `use-strict-mode`                 | a file with `with`, `0644`, `"\7"` or `delete x`                    | adds `"use strict"`, and the file no longer parses          | the finding, no fix                                    |
+| `use-single-js-doc-asterisk`      | a list with `*` in a doc comment, or a line without an asterisk     | removes the bullet, or the first letter of the line         | no finding                                             |
+| `no-svg-without-title`            | `<svg><title>Shop</title></svg>`                                    | does not see the title                                      | no finding                                             |
+| `use-static-response-methods`     | `new Response(null, { status: 302, headers: { Location: "..." } })` | writes `Response.json`                                      | writes `Response.redirect`                             |
+| `use-react-async-server-function` | `function count(): number`                                          | adds `async`, a type error                                  | the finding, no fix                                    |
+
+A fix that would delete a comment is left out as well, for every one of these rules.
+
 ## JavaScript: a method that strings have as well is not read as one of an array
 
 `slice` and `concat` exist on strings and on arrays, and oxlint 1.98.0 reads every one of them as the method of an array. In the line below, `unicorn/no-useless-spread` calls the spread useless, although it takes the string apart into its characters:
