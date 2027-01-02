@@ -1091,6 +1091,74 @@ const GRADLE: &[Case] = &[
         ..APP
     },
     Case {
+        name: "gradle: projects that the build file above chooses by a condition or by a path",
+        files: &[
+            (
+                "settings.gradle",
+                "include ':app', ':core', ':each', ':found', ':lines', ':after', ':path', ':inner', ':list', ':name', ':lone', ':top'\n",
+            ),
+            (
+                "build.gradle",
+                "def some = subprojects.findAll { it.name == 'app' }\ndef name = 'app'\ndependencies { implementation project(':top') }\nsubprojects.findAll { it.name != 'core' }.each { it.dependencies { implementation project(':each') } }\nconfigure(subprojects.findAll { it.name != 'core' }) { dependencies { implementation project(':found') } }\nconfigure(\n    [project(':app')]\n) {\n    dependencies { implementation project(':lines') }\n}\nsubprojects {\n    // a } alone\n    ext.sign = '}'\n    /* and } here */\n    ext.pattern = ~/[}'\"]/\n    dependencies { implementation project(':after') }\n}\nproject(path: ':app') { dependencies { implementation project(':path') } }\nproject(':app', { dependencies { implementation project(':inner') } })\nsome.each { it.dependencies.add('implementation', project(':list')) }\nproject(\":$name\") { dependencies { implementation project(':name') } }\nproject(':core') { dependencies { implementation project(':lone') } }\n",
+            ),
+            ("app/build.gradle", "apply plugin: 'java-library'\n"),
+            ("core/a.kt", "val a = 1\n"),
+            ("each/a.kt", "val a = 1\n"),
+            ("found/a.kt", "val a = 1\n"),
+            ("lines/a.kt", "val a = 1\n"),
+            ("after/a.kt", "val a = 1\n"),
+            ("path/a.kt", "val a = 1\n"),
+            ("inner/a.kt", "val a = 1\n"),
+            ("list/a.kt", "val a = 1\n"),
+            ("name/a.kt", "val a = 1\n"),
+            ("lone/a.kt", "val a = 1\n"),
+            ("top/a.kt", "val a = 1\n"),
+        ],
+        changes: &[
+            "each/a.kt",
+            "found/a.kt",
+            "lines/a.kt",
+            "after/a.kt",
+            "path/a.kt",
+            "inner/a.kt",
+            "list/a.kt",
+            "name/a.kt",
+        ],
+        keeps: &["core/a.kt", "lone/a.kt", "top/a.kt", OTHER],
+        ..APP
+    },
+    Case {
+        name: "gradle: projects that the build file above chooses, in Kotlin",
+        files: &[
+            (
+                "settings.gradle.kts",
+                "include(\":app\", \":core\", \":each\", \":found\", \":path\", \":maybe\", \":last\", \":lone\", \":top\")\n",
+            ),
+            (
+                "build.gradle.kts",
+                "dependencies {\n    implementation(project(\":top\")) { exclude(group = \"{\") }\n}\nsubprojects\n    .filter { it.name != \"core\" } // not \"core\" {\n    .forEach { it.dependencies { add(\"implementation\", project(\":each\")) } }\nconfigure(subprojects.filter { it.name != \"core\" }) {\n    description = \"${name.ifEmpty { \"}\" }} }\"\n    dependencies { add(\"implementation\", project(\":found\")) }\n}\nproject(path = \":app\") { dependencies { add(\"implementation\", project(\":path\")) } }\nfindProject(\":app\")?.dependencies { add(\"implementation\", project(\":maybe\")) }\nif (providers.gradleProperty(\"ci\").isPresent) {\n    println(\"ci\")\n} else {\n    subprojects { dependencies { add(\"implementation\", project(\":last\")) } }\n}\nproject(\":core\") { dependencies { add(\"implementation\", project(\":lone\")) } }\n",
+            ),
+            ("app/build.gradle.kts", "plugins { kotlin(\"jvm\") }\n"),
+            ("core/a.kt", "val a = 1\n"),
+            ("each/a.kt", "val a = 1\n"),
+            ("found/a.kt", "val a = 1\n"),
+            ("path/a.kt", "val a = 1\n"),
+            ("maybe/a.kt", "val a = 1\n"),
+            ("last/a.kt", "val a = 1\n"),
+            ("lone/a.kt", "val a = 1\n"),
+            ("top/a.kt", "val a = 1\n"),
+        ],
+        changes: &[
+            "each/a.kt",
+            "found/a.kt",
+            "path/a.kt",
+            "maybe/a.kt",
+            "last/a.kt",
+        ],
+        keeps: &["core/a.kt", "lone/a.kt", "top/a.kt", OTHER],
+        ..APP
+    },
+    Case {
         name: "gradle: includeBuild",
         files: &[
             (

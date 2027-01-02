@@ -14,7 +14,7 @@ const SWIFT: Language = Language {
     doubts: &["package"],
 };
 
-const GRADLE: Language = Language {
+pub(super) const GRADLE: Language = Language {
     comment: "//",
     marks: Marks::Dollar,
     sites: &["includeBuild", "projectDir"],
