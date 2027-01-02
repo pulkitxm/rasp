@@ -1,4 +1,7 @@
+use std::sync::LazyLock;
+
 use anyhow::Result;
+use regex::Regex;
 use serde_json::{Map, Value as Json};
 use toml::Value;
 
@@ -11,7 +14,15 @@ use crate::deadcode::settings::ExportKind;
 
 const PROOF: Proof = Proof::Run {
     args: &["deadcode", "--reporter", "json", "--no-exit-code"],
-    row: |row| Some(row.to_owned()),
+    row: |row| {
+        static PLACES: LazyLock<Option<Regex>> =
+            LazyLock::new(|| Regex::new(r#","(?:line|col|pos)":\d+"#).ok());
+        let places = PLACES.as_ref().filter(|_| row.contains("package.json\""));
+        Some(places.map_or_else(
+            || row.to_owned(),
+            |places| places.replace_all(row, "").into_owned(),
+        ))
+    },
 };
 const TARGET: &str = "[deadcode] in rasp.toml";
 
