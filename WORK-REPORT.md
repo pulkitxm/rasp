@@ -54,43 +54,43 @@ In the evaluation itself: `eval/fix_effects/checks.py` counted a moved line numb
 
 **1. Fixes on 137 public projects** (117 of them with tests that ran; `site/src/data/fix-effects.json`, before in brackets: the published run with 0.1.7):
 
-| step | projects | rasp: type checks or builds that broke | rasp: test runs that broke | replaced tool | its breaks |
-|---|---|---|---|---|---|
-| `lint --fix`, Python | 56 | 0 (5) | 1 (3) | ruff 0.17.7 | 5 and 5 |
-| `lint --fix`, JavaScript | 44 | 0 (0) | 0 (0) | oxlint 1.98.0 | 0 and 1 |
-| `lint --fix`, Ruby and Rust | 23 | 0 (0) | 0 (0) | RuboCop, Clippy | 0 and 1 |
-| `lint --fix` with every rule, Python | 56 | 3 (10) | 11 (13) | ruff | 8 and 15 |
-| `lint --fix` with every rule, JavaScript | 44 | 0 (0) | 2 (2) | oxlint | 17 and 18 |
-| `check --fix` | 137 | 0 (0) | 0 (0) | pre-commit-hooks | 0 and 15 |
-| `spell --fix` | 137 | 0 (0) | 0 (0) | typos | 7 and 55 |
-| `deadcode --fix` | 44 | 0 (0) | 0 (0) | knip | 5 and 8 |
+| step                                     | projects | rasp: type checks or builds that broke | rasp: test runs that broke | replaced tool    | its breaks |
+| ---------------------------------------- | -------- | -------------------------------------- | -------------------------- | ---------------- | ---------- |
+| `lint --fix`, Python                     | 56       | 0 (5)                                  | 1 (3)                      | ruff 0.17.7      | 5 and 5    |
+| `lint --fix`, JavaScript                 | 44       | 0 (0)                                  | 0 (0)                      | oxlint 1.98.0    | 0 and 1    |
+| `lint --fix`, Ruby and Rust              | 23       | 0 (0)                                  | 0 (0)                      | RuboCop, Clippy  | 0 and 1    |
+| `lint --fix` with every rule, Python     | 56       | 3 (10)                                 | 11 (13)                    | ruff             | 8 and 15   |
+| `lint --fix` with every rule, JavaScript | 44       | 0 (0)                                  | 2 (2)                      | oxlint           | 17 and 18  |
+| `check --fix`                            | 137      | 0 (0)                                  | 0 (0)                      | pre-commit-hooks | 0 and 15   |
+| `spell --fix`                            | 137      | 0 (0)                                  | 0 (0)                      | typos            | 7 and 55   |
+| `deadcode --fix`                         | 44       | 0 (0)                                  | 0 (0)                      | knip             | 5 and 8    |
 
 The one test run is tornado, which compares a stored copy of the text of its own API. The two of JavaScript with every rule compare the text of a function (fastify) and the word `'utf-8'` that a mock gets (lazy-mcp).
 
 **2. Findings against the replaced tool** in the same run:
 
-| tool | findings of both | only the tool | only rasp |
-|---|---|---|---|
-| ruff | 8337 | 0 | 88, in scripts without an extension |
-| ruff, every rule | 350775 | 0 | 277, the same scripts |
-| oxlint | 4539 | 1 | 1 |
-| oxlint, every rule | 309619 | 11 | 293, in scripts without an extension |
-| RuboCop | 11951 | 0 | 0 |
-| typos | 8906 | 3437, in generated and copied files | 0 |
-| knip | 1014 | 482 | 32 |
+| tool               | findings of both | only the tool                       | only rasp                            |
+| ------------------ | ---------------- | ----------------------------------- | ------------------------------------ |
+| ruff               | 8337             | 0                                   | 88, in scripts without an extension  |
+| ruff, every rule   | 350775           | 0                                   | 277, the same scripts                |
+| oxlint             | 4539             | 1                                   | 1                                    |
+| oxlint, every rule | 309619           | 11                                  | 293, in scripts without an extension |
+| RuboCop            | 11951            | 0                                   | 0                                    |
+| typos              | 8906             | 3437, in generated and copied files | 0                                    |
+| knip               | 1014             | 482                                 | 32                                   |
 
 The 482 findings that only knip has are mostly files (164), exports (128) and types (106). Looked at in minimist, ajv, fastify and superagent: knip calls the tests of minimist unused, and sources of ajv and superagent whose `package.json` names a build that is not there. The other projects were not looked at one by one.
 
 **Times** without a cache, median of 5 to 7 runs, 4 cores, the release build without link-time optimization:
 
-| command | projects | rasp | the tool |
-|---|---|---|---|
-| `lint`, the same Python files | boltons, tornado, babel, lark, jinja2, markdown | 25 to 60 ms | ruff 22 to 62 ms |
-| `lint`, the same JavaScript and TypeScript files | fastify, pino, ajv, superagent, commander, handlebars | 16 to 51 ms | oxlint 53 to 79 ms, its start through Node included |
-| `lint`, the whole project | the same 12 | 79 to 285 ms | 21 to 82 ms; rasp also reads workflows, shell, Markdown, links and more |
-| `spell` | 6 | 27 to 46 ms | typos 28 to 58 ms |
-| `deadcode --lang js` | 5 | 25 to 58 ms | knip 383 to 665 ms |
-| `audit web`, one page | 2 | 8.0 to 8.5 s | Lighthouse 6.1 to 7.1 s |
+| command                                          | projects                                              | rasp         | the tool                                                                |
+| ------------------------------------------------ | ----------------------------------------------------- | ------------ | ----------------------------------------------------------------------- |
+| `lint`, the same Python files                    | boltons, tornado, babel, lark, jinja2, markdown       | 25 to 60 ms  | ruff 22 to 62 ms                                                        |
+| `lint`, the same JavaScript and TypeScript files | fastify, pino, ajv, superagent, commander, handlebars | 16 to 51 ms  | oxlint 53 to 79 ms, its start through Node included                     |
+| `lint`, the whole project                        | the same 12                                           | 79 to 285 ms | 21 to 82 ms; rasp also reads workflows, shell, Markdown, links and more |
+| `spell`                                          | 6                                                     | 27 to 46 ms  | typos 28 to 58 ms                                                       |
+| `deadcode --lang js`                             | 5                                                     | 25 to 58 ms  | knip 383 to 665 ms                                                      |
+| `audit web`, one page                            | 2                                                     | 8.0 to 8.5 s | Lighthouse 6.1 to 7.1 s                                                 |
 
 On both pages of the audit the scores for accessibility, performance and SEO are the same as from Lighthouse 13.9.1. Best practices differ in one audit (`charset`), because the server of rasp names the charset.
 
@@ -112,14 +112,22 @@ On both pages of the audit the scores for accessibility, performance and SEO are
 ## Checks
 
 - `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings` and `cargo check --all-targets --target x86_64-pc-windows-msvc` (with a stand-in for the C compiler of Windows) pass on the last commit that changes code. The tests themselves did not run on macOS or Windows.
-- The 1697 unit tests, the seven test files that this branch touches and every other crate ran on that commit too. The remaining files in `tests/` ran before the two speed repairs, which change one file of the Python fixes and one list of variables.
+- The 1697 unit tests, the test files that this branch touches, the 19 that read the files of the site, and every other crate ran on that commit too. The site builds with this program as in CI. The remaining files in `tests/` ran before the two speed repairs, which change one file of the Python fixes and one list of variables.
 - `cargo test --workspace --no-fail-fast`: every test program of the workspace ran. The only failures are tests that compare with another version of a tool than this container has (vulture missing, Prettier 3.10.2, ripgrep 14). Each passes with the right version (vulture 2.16, Prettier 3.10.3, ripgrep 16.0.0), except for two of `oxlint_parity` that compare the help text: the npm package of oxlint starts through Node and leaves out the name of the program. The branch does not touch that text.
 - With the program after the speed repair, `rasp lint --fix` leaves the same files as in the measurement above in 7 projects with and without every rule (boltons, click, deepdiff, jinja2, lark, responses, wcwidth).
 - The 45 test files that take a permission away, `tests/honest_files.rs` (30 tests) among them, pass as a user that is not root.
 - The hooks and MCP probes give the same as before the changes.
+
+## Still open
+
+- Whether `LD_PRELOAD` and `LD_LIBRARY_PATH` should count for every task (see "Left as it is").
+- Whether this work moves onto `wip-settings-with-all-reviews` (see below).
+- Nobody has seen this branch on macOS or Windows yet.
 
 ## The reader of this branch (READ-FIRST.md, in commit 3a935eb9)
 
 - Points 4, 5, 6 and 7 are proven and repaired: faults 18 to 20.
 - Point 3 is no fault: `@oxlint/migrate` 1.98.0 loads the config with the same plain `import()` as the wrapper, a `eslint.config.ts` with types moves with the real converter, and `rasp-scope:` survives it. The numbers of fault 11 come from the real converter too.
 - **For the coordinator to decide:** the file also asks to move this work onto `wip-settings-with-all-reviews`. The brief of this session names `one-settings-file-and-more-rules` as the base, so the branch stays on that one. The table of overlaps in READ-FIRST.md says which side to take where both changed the same place.
+
+READY d11aaa74446df4d96a5f46e4bea3404c27fd0ad8
