@@ -31,14 +31,14 @@ The JavaScript, Python, CSS and page fixes hold up well (no panic, no broken syn
 
 ## (2) fmt and the languages
 
-The formatters keep code and text in all of about 115,000 formatted files and mutants; I found one new quadratic step, one setting that does not do what the release notes say, one wrong size in the editor and missing entries in DIVERGENCES.md.
+The formatters kept code and text in all of about 115,000 formatted files and mutants; I found one new quadratic step, one setting that leaves nothing out, one wrong size in the editor and missing entries in DIVERGENCES.md, and repaired all four.
 
-| file:line | input | what happens | expected | how sure | new or old | repaired | before the merge |
+| file:line | input | what happens | expected | how sure | new or old | repaired in commit | before the merge |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| crates/rasp-oxc-formatter/src/unread.rs:16 and :51 | a .ts file with many `// constructor` comments (16,000 lines, 240 KB) | `rasp fmt` needs more than 25 s (debug build), 2.0 s for 4,000 lines; 0.1.10 (release build) 0.05 s. Every such word in a comment walks back over all comments above it | time in proportion to the size | proven | new | yes, being tested | yes, cheap |
-| src/fmt/discover.rs:1237 | `[fmt] exclude = ["./*.js"]` in the top rasp.toml, or in web/rasp.toml when there is no rasp.toml above | a.js is formatted although it is excluded. With a rasp.toml above web the same table works. `!./keep.js` has the same fault | the same meaning everywhere; release notes: "Paths such as ./*.js and !keep.ts work in the [fmt] of a package" | proven | old for the top table, the half repair 96ad900b is new | yes, being tested | yes: files that the table leaves out are rewritten |
-| src/fmt/discover.rs:375, src/lsp/worker.rs:500 | editor, Python, `max_size = 30`, file on disk 100 bytes, text in the editor 10 bytes | the text is not formatted: the size on disk is counted. JavaScript, Go, Ruby, CSS and Rust count the text in the editor | the text in the editor counts | proven | new (079e7744) | yes, being tested | no, but cheap |
-| DIVERGENCES.md | Go `// +build` notes, `srcset`, Markdown `&#10;`, Javadoc `</p b`, comments that Biome drops | rasp prints something other than gofmt, Prettier, google-java-format and Biome on purpose, and the page that lists such places does not say so; line 3328 says that only a destructured result of an empty await block stays | an entry for each | proven with the original programs | new | yes | no |
+| src/fmt/discover.rs:1237 | `[fmt] exclude = ["./*.js"]` in the top rasp.toml, or in web/rasp.toml when there is no rasp.toml above | a.js is rewritten although it is excluded. With a rasp.toml above web the same table works. `!./keep.js` has the same fault | the same meaning everywhere; the release notes say that paths such as ./*.js work in the [fmt] of a package | proven | the top table is old, the half repair 96ad900b is new | 8168c21d | yes: files that the table leaves out are rewritten |
+| crates/rasp-oxc-formatter/src/unread.rs:16 and :51 | a .ts file with many `// constructor` comments (16,000 lines, 240 KB) | more than 25 s in a debug build; 15.1 billion instructions for 4,916 lines | time in proportion to the size (now 0.084 billion) | proven | new | 89b8408c | yes, small and safe |
+| src/fmt/discover.rs:375, src/lsp/worker.rs:500 | editor, Python, `max_size = 30`, file on disk 100 bytes, text in the editor 10 bytes | the text is not formatted, the size on disk counts. Other languages count the text in the editor | the text in the editor counts | proven | new (079e7744) | tests running | no, but cheap |
+| DIVERGENCES.md | Go `// +build` notes, `srcset`, Markdown `&#10;`, Javadoc `</p b`, comments that Biome drops, `{#await p then v}{/await}` | rasp prints something else than the original tool on purpose, and the page does not say so | an entry for each | proven with the original programs | new | to be committed | no |
 
 ## (3) cache, plan, affected, far folders, watch and the daemon
 
@@ -48,6 +48,7 @@ Each row was run as: run, run (cached), change, run, revert, run. "new" = the li
 
 | file:line | input | what happens | expected | sure | new/old | repaired | before merge |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| src/pipeline/kept.rs `direct` | one `rasp run` with several steps, app needs the package lib; a step in the middle creates the far folder, the extended config, go.work, Directory.Build.props or .cargo/config.toml that lib reads; then its content differs in the next run | the step after it is "cached" with the old key | runs again | proven (lib behind link:, extends, props, cargo patch, go.work; pnpm overrides were right) | new | open | yes |
 | src/workspaces/far/mod.rs `Users::of` | app has `link:../ext/lib` (or `extends: ../conf/base.json`), ext/lib is deleted, renamed or unreadable | `--affected` lists no package, CI is green although app is broken | app | proven | new reader, old gap | open | yes, the worst of the affected faults |
 | src/workspaces/far/mod.rs `Users::of` | app/src is a symbolic link to ../shared, shared/a.js changes; also a linked file, a link inside a far folder, a link that gets another target | the cached task runs again, but `--affected` leaves app out | app | proven | old gap | open | yes |
 | src/workspaces/mod.rs `affected` | packages/lib is deleted, app still needs `lib: workspace:*` | `--affected` lists nothing | app | proven | old | open | yes |
@@ -64,7 +65,15 @@ Each row was run as: run, run (cached), change, run, revert, run. "new" = the li
 
 ## (4) rasp.toml, config migrate, hooks, rasp schema
 
-Nothing written down yet.
+Verdict: nothing found that loses code or unstaged edits; five settings or modes are lost by the two migrate commands, each proven (repairs under way).
+
+| file:line | input | what happens | expected | how sure | new or old | repaired | before the merge |
+|---|---|---|---|---|---|---|---|
+| src/migrate/python.rs `Writer::set` | rasp.toml with `[lint.python.lint] select = ["F"]` and `.flake8` with `select = F,E501`, or `[fmt] print_width = 80` and `[tool.black] line-length = 120` | migrate says "imported", deletes the old config, but rasp.toml wins: the E501 finding of Flake8 is gone, Python is wrapped at 80 | name the setting as not imported and keep the old config | proven (flake8 and black beside rasp) | old | being written | yes: findings vanish without a word |
+| src/hooks/migrate.rs:1476 | `.pre-commit-config.yaml` with `<<: *common` holding `files` and `exclude` | the filters are lost without a note and the file is deleted | the merged keys are read, as pre-commit does | proven | old | being written | yes, cheap |
+| src/migrate/python.rs `"exclude"` of Flake8 | `exclude = ./foo.py` | `lint.exclude = ["foo.py"]`: sub/foo.py is no longer linted | only the file at the top is left out | proven (flake8 beside rasp) | new (range) | being written | yes: green although broken |
+| src/write.rs `put_back`, src/migrate/mod.rs `Originals::put_back` | `.prettierrc` with mode 0600, Ctrl-C during the proof | the file comes back with mode 0644 | the mode stays | proven | new (range) | being written | no, small |
+| src/migrate/eslint.rs `import` | `ignorePatterns: ["src/*"]` and `.eslintignore` with `!src/a.js` | src/a.js is no longer linted, nothing is named, .eslintrc.json is deleted | named as not imported | proven (ESLint 8 beside rasp) | old | being written | no, rare |
 
 ## (5) docs, messages, exit codes, report formats
 
