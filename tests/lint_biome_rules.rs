@@ -168,8 +168,8 @@ fn a_fix_that_can_change_what_code_does_is_only_a_suggestion() {
         (
             "noUselessContinue",
             "a.js",
-            "for (const shop of shops) {\n  try {\n    open(shop);\n  } finally {\n    continue;\n  }\n}\n",
-            "finally {",
+            "for (const shop of shops) {\n  try {\n    open(shop);\n  } catch {\n    continue;\n  }\n}\n",
+            "catch {\n  }\n}\n",
         ),
         (
             "useSimpleNumberKeys",
@@ -494,6 +494,15 @@ fn a_flat_map_that_is_no_identity_is_not_one() {
             "shops.flatMap<Shop>((shop) => shop);\n"
         ),
         "shops.flat();\n"
+    );
+}
+
+#[test]
+fn a_continue_in_a_finally_block_is_not_useless() {
+    let text = "for (const shop of shops) {\n  try {\n    return open(shop);\n  } finally {\n    continue;\n  }\n}\n";
+    assert_eq!(
+        places("noUselessContinue", &[("a.cjs", text)]),
+        Places::new()
     );
 }
 
