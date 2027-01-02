@@ -71,23 +71,39 @@ TASKS = (
     "unit#leaves",
     "unit#shop",
 )
+INSTALLED_CONFIG = """[tasks.tools]
+setup = true
+inputs = ["install.sh"]
+run = "sh install.sh"
+
+[tasks.steep]
+deps = ["tools"]
+inputs = ["steep.sh"]
+run = "sh steep.sh"
+"""
+INSTALLED = {
+    ".gitignore": ".rasp/\nbin/\n",
+    "install.sh": "command -v zig || cp shelf/zig* bin/\n",
+    "rasp.toml": INSTALLED_CONFIG,
+    "steep.sh": "zig version\n",
+}
 
 
-def make(project):
-    for name, text in FILES.items():
+def make(project, files=FILES):
+    for name, text in files.items():
         path = project / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8", newline="\n")
     subprocess.run(["git", "init", "-q", str(project)], check=True)
 
 
-def run(rasp, project, first=None):
+def run(rasp, project, first=None, target="ci", tasks=TASKS):
     env = dict(os.environ, NO_COLOR="1", RASP_NO_DAEMON="1")
     if first:
         env["PATH"] = str(first) + os.pathsep + env["PATH"]
     started = time.monotonic()
     done = subprocess.run(
-        [str(rasp), "run", "ci"],
+        [str(rasp), "run", target],
         cwd=project,
         env=env,
         capture_output=True,
@@ -101,7 +117,7 @@ def run(rasp, project, first=None):
     states = {}
     for line in said.splitlines():
         words = line.split()
-        if len(words) > 1 and words[1] in TASKS:
+        if len(words) > 1 and words[1] in tasks:
             states[words[1]] = words[-1] == "cached"
     print(said)
     print(f"took {took:.3f} s, exit code {done.returncode}", flush=True)
@@ -120,6 +136,66 @@ def program(folder, name, real):
             f"{command}\r\n", encoding="utf-8", newline=""
         )
     return folder
+
+
+def install(rasp, project, version, before=None, change=None):
+    make(project, INSTALLED)
+    say(project / "shelf", "0.14.0")
+    (project / "bin").mkdir()
+    if before:
+        shutil.copytree(before, project / ".rasp")
+    if version:
+        say(project / "bin", version)
+    if change:
+        append(project / "install.sh", change)
+    code, states = run(rasp, project, project / "bin", "steep", ("tools", "steep"))
+    problems = [] if code == 0 else [f"the run ended with {code}"]
+    return problems, states, any((project / "bin").iterdir())
+
+
+def say(folder, version):
+    folder.mkdir(exist_ok=True)
+    path = folder / "zig"
+    path.write_text(
+        f"#!/bin/sh\necho {version}\n", encoding="utf-8", newline="\n"
+    )
+    path.chmod(0o755)
+    if os.name == "nt":
+        text = f"@echo {version}\r\n"
+        path.with_suffix(".cmd").write_text(text, encoding="utf-8", newline="")
+
+
+def fill_installed(rasp, work):
+    problems, states, _ = install(rasp, work / "installing", None)
+    if states != {"tools": False, "steep": False}:
+        problems.append(f"the first run gave {states}")
+    stored = work / "installing" / ".rasp"
+    if stored.is_dir():
+        shutil.copytree(stored, work / "cache-installed")
+    else:
+        problems.append("nothing was stored")
+    return [f"an installed program: {problem}" for problem in problems]
+
+
+def read_installed(rasp, work):
+    cases = (
+        ("the program is missing", None, None, True),
+        ("another install script", None, "true\n", False),
+        ("another version is there", "0.13.0", None, False),
+    )
+    found = []
+    for number, (title, version, change, is_reused) in enumerate(cases):
+        print(f"== an installed program: {title}", flush=True)
+        project = work / f"installed-{number}"
+        before = work / "cache-installed"
+        problems, states, has_it = install(rasp, project, version, before, change)
+        if states.get("steep") is not is_reused:
+            meant = "cached" if is_reused else "run again"
+            problems.append(f"steep should have been {meant}")
+        if has_it is is_reused:
+            problems.append("the setup task was started or left out wrongly")
+        found += [f"an installed program, {title}: {problem}" for problem in problems]
+    return found
 
 
 def image():
@@ -141,7 +217,7 @@ def fill(rasp, work):
     if not problems:
         shutil.copytree(project / ".rasp", work / "cache")
         (work / "cache" / "image").write_text(image(), encoding="utf-8")
-    return problems
+    return problems + fill_installed(rasp, work)
 
 
 def read(rasp, work):
@@ -188,7 +264,7 @@ def read(rasp, work):
             if states.get(task) is not wanted:
                 meant = "cached" if wanted else "run again"
                 problems.append(f"{title}: {task} should have been {meant}")
-    return problems
+    return problems + read_installed(rasp, work)
 
 
 def main():
