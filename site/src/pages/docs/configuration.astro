@@ -32,8 +32,9 @@ const level = (value: string) => (value === "warn" ? "warning" : value);
       <code>preset = "strict"</code> to turn on every rule of{" "}
       <code>rasp check</code> that reads all files, most of them as errors. The
       rules whose names start with <code>css-</code>, <code>html-</code> or{" "}
-      <code>json-</code> stay off. <code>rasp lint</code> reports the same
-      in both.
+      <code>json-</code> stay off, except <code>json-syntax</code> and{" "}
+      <code>json-duplicate-keys</code>, which are on in both presets.{" "}
+      <code>rasp lint</code> reports the same in both.
     </li>
     <li>
       Change single rules under <code>[rules]</code>, for example{" "}
@@ -212,7 +213,7 @@ todo-comments = "error"`}</code></pre>
         <td>table</td>
         <td>
           Files to leave out of <code>rasp check</code>, <code>rasp fmt</code>,{" "}
-          <code>rasp spell</code> and ruff in <code>rasp lint</code>.
+          <code>rasp spell</code> and <code>rasp lint</code>.
         </td>
       </tr>
       <tr>

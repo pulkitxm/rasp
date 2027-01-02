@@ -152,8 +152,12 @@ ignore = ["src/legacy/**"]`}</code></pre>
   </p>
   <p>
     You can move one tool at a time. Until <code>rasp.toml</code> has the table,
-    rasp reads the old config, and once it has one, rasp says that the old file
-    is no longer read:
+    rasp reads the old config. Once it has <code>[spell]</code>,{" "}
+    <code>[deadcode]</code>, <code>[lint.javascript]</code> or{" "}
+    <code>[lint.actions]</code>, rasp says that the old file of typos, knip,
+    oxlint or actionlint is no longer read. A setting in <code>[fmt]</code> or{" "}
+    <code>[lint.python]</code> wins over the same one in the old file, and the
+    others in that file still count:
   </p>
   <table>
     <thead>
@@ -307,7 +311,8 @@ run = "rasp check --staged --deny-warnings"`}</code></pre>
     <code>recommended</code> and under <code>strict</code>. Under{" "}
     <code>recommended</code>, <code>no-comments</code>, <code>no-crlf</code>,{" "}
     <code>max-lines</code>, <code>todo-comments</code> and{" "}
-    <code>no-smart-quotes</code> are off. Turn them on one at a time, and let{" "}
+    <code>no-smart-quotes</code> are off, and so are most rules for CSS, HTML
+    and JSON. Turn them on one at a time, and let{" "}
     <code>rasp --fix</code> clean up the rules marked <code>fix</code> before
     you commit the change:
   </p>
@@ -321,8 +326,9 @@ max-lines = { level = "warn", max = 600 }`}</code></pre>
   <h3 id="strict">When to switch to strict</h3>
   <p>
     <code>strict</code> turns on the rules of <code>rasp check</code> that read
-    all files, most of them as errors. Turn on the rules for CSS, HTML and JSON
-    one by one; the rules of <code>rasp lint</code> stay as they are. Choose
+    all files, most of them as errors. Of the rules for CSS, HTML and JSON only{" "}
+    <code>json-syntax</code> and <code>json-duplicate-keys</code> are on, so
+    turn on the others one by one; the rules of <code>rasp lint</code> stay as they are. Choose
     it for a new project, or once the recommended config has grown to turn most
     rules on anyway. Then the config lists the few rules you turn off instead of
     the many you turn on:
@@ -370,8 +376,8 @@ single_quote = true`}</code></pre>
       <code>.raspignore</code>
     </a>{" "}
     and <code>[files] exclude</code> both keep files out of{" "}
-    <code>rasp check</code>, <code>rasp fmt</code>, <code>rasp spell</code> and
-    ruff in <code>rasp lint</code>. Pick one for each kind of path:
+    <code>rasp check</code>, <code>rasp fmt</code>, <code>rasp spell</code> and{" "}
+    <code>rasp lint</code>. Pick one for each kind of path:
   </p>
   <ul>
     <li>
@@ -399,9 +405,10 @@ exclude = ["*.generated.ts"]`}</code></pre>
   <h2 id="catch-mistakes">4. Keep it correct</h2>
   <h3 id="config-errors">Unknown keys and rules fail the run</h3>
   <p>
-    Every rasp command that reads <code>rasp.toml</code> stops with exit code{" "}
-    <code>2</code> on a key it does not know and says what it expected, so a
-    typo never turns into a setting that silently does nothing.{" "}
+    A rasp command stops with exit code <code>2</code> on a key of{" "}
+    <code>rasp.toml</code> it does not know and says what it expected, so a typo
+    never turns into a setting that silently does nothing. Only{" "}
+    <code>rasp deadcode</code> looks at no table but its own.{" "}
     <code>rasp schema validate</code> checks the file against the same schema
     and points at the line, which reads better in a pull request. A misspelled
     rule id fails too, with a suggestion:

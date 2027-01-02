@@ -291,8 +291,9 @@ const faq = [
   <h2 id="native-rules">The native rules</h2>
   <p>
     <code>rasp check</code>, the default command, runs {reference.rules.length}{" "}
-    rules of its own. They catch problems that no single language linter looks
-    for, because they cut across every file type:
+    rules of its own. The first ones catch problems that no single language
+    linter looks for, because they cut across every file type. The ones for CSS,
+    HTML and JSON are named after their language:
   </p>
   <ul>
     {reference.rules.map((rule) => (
@@ -307,7 +308,8 @@ const faq = [
   <p>
     Two presets set their levels. <code>recommended</code> is the default and
     keeps noise low. <code>strict</code> turns on every rule for all
-    files, but not the rules for CSS, HTML and JSON. Any rule can be set to <code>error</code>, <code>warn</code> or <code>off</code>, per
+    files, but of the rules for CSS, HTML and JSON only{" "}
+    <code>json-syntax</code> and <code>json-duplicate-keys</code>. Any rule can be set to <code>error</code>, <code>warn</code> or <code>off</code>, per
     project or per path. See <a href="/docs/rules/">Rules</a>.
   </p>
 
