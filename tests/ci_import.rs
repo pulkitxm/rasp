@@ -4245,3 +4245,21 @@ fn a_job_that_installs_older_versions_does_not_spoil_the_others() {
     let said = ok(root, &["ci", "import"]);
     assert!(!said.contains("not in the ci pipeline"), "{said}");
 }
+
+#[test]
+fn a_version_from_another_job_is_named_and_not_dropped() {
+    let dir = project(".");
+    let root = dir.path();
+    write(root, "Cargo.toml", "[package]\nname = \"p\"\n");
+    write(
+        root,
+        CI,
+        "on: push\njobs:\n  meta:\n    runs-on: ubuntu-latest\n    outputs:\n      msrv: ${{ steps.m.outputs.msrv }}\n    steps:\n      - id: m\n        run: echo msrv=1.60 >> $GITHUB_OUTPUT\n  msrv:\n    needs: meta\n    runs-on: ubuntu-latest\n    steps:\n      - uses: dtolnay/rust-toolchain@master\n        with:\n          toolchain: ${{ needs.meta.outputs.msrv }}\n      - run: cargo test\n",
+    );
+    let out = ok(root, &["ci", "import", "--dry-run"]);
+    assert!(
+        out.contains("msrv gets its rust version from ${{ needs.meta.outputs.msrv }}"),
+        "{out}"
+    );
+    assert!(out.contains("a pass does not prove that version"), "{out}");
+}

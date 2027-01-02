@@ -66,6 +66,17 @@ pub(super) fn find(root: &Root) -> Result<Found> {
             found.leave_out(&file, "", why);
         }
     }
+    for ((tool, expression), jobs) in std::mem::take(&mut found.versions) {
+        let (gets, its, it, runs) = if jobs.len() == 1 {
+            ("gets", "its", "it", "runs")
+        } else {
+            ("get", "their", "they", "run")
+        };
+        found.note(format!(
+            "{} {gets} {its} {tool} version from {expression}, which only GitHub knows; here {it} {runs} with the {tool} you have, so a pass does not prove that version",
+            Vec::from_iter(jobs).join(", ")
+        ));
+    }
     for (names, jobs) in std::mem::take(&mut found.computed) {
         let verb = if jobs.len() == 1 { "gets" } else { "get" };
         found.note(format!(
@@ -263,6 +274,7 @@ struct Built {
     loses_outputs: bool,
     is_past_setup: bool,
     toolchain: Option<String>,
+    versions: BTreeSet<(String, String)>,
     unchecked: Option<String>,
     lost: Lost,
     downloads: bool,
@@ -653,6 +665,12 @@ impl Reader<'_> {
                 .or_default()
                 .insert(shown.to_owned());
         }
+        for version in std::mem::take(&mut built.versions) {
+            if !built.steps.is_empty() {
+                let jobs = self.found.versions.entry(version).or_default();
+                _ = jobs.insert(shown.to_owned());
+            }
+        }
         self.without_powershell(shown, &mut built.steps);
         let is_empty = |step: &Step| commands::only_prepares_or_downloads(&step.run);
         let works_out = |step: &Step| commands::only_works_out(&step.run);
@@ -899,6 +917,15 @@ impl Reader<'_> {
                 .and_then(|text| expr::fill(&text, scope).ok())
                 .map(|text| script::in_script(&text))
         };
+        let unknown_version = || {
+            let given = actions::version_keys(uses)
+                .iter()
+                .find_map(|key| actions::with(step, key))?;
+            match expr::fill(&given, scope) {
+                Ok(text) => text.contains(script::OPEN).then(|| one_line(&given)),
+                Err(expression) => Some(expression),
+            }
+        };
         if let Some(folder) = of_the_repository(uses) {
             return self.composite((uses, folder), step, label, place, built);
         }
@@ -952,6 +979,9 @@ impl Reader<'_> {
         }
         let action = match actions::of(uses, &with) {
             Action::Prepare(tool, version, steps) => {
+                if let Some(expression) = unknown_version() {
+                    _ = built.versions.insert((tool.clone(), expression));
+                }
                 self.found
                     .tool(tool, version.map(|version| one_line(&version)));
                 Action::Run(steps)
@@ -961,7 +991,11 @@ impl Reader<'_> {
         match action {
             Action::Skip | Action::Prepare(..) => {}
             Action::Tool(tool, version) => {
-                let version = version.map(|version| one_line(&version));
+                let mut version = version.map(|version| one_line(&version));
+                if let Some(expression) = unknown_version() {
+                    _ = built.versions.insert((tool.clone(), expression));
+                    version = None;
+                }
                 if tool == "rust" {
                     built.toolchain.clone_from(&version);
                 }

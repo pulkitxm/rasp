@@ -124,6 +124,7 @@ struct Found {
     read: Vec<Origin>,
     calls: Vec<(String, Vec<String>)>,
     computed: BTreeMap<String, BTreeSet<String>>,
+    versions: BTreeMap<(String, String), BTreeSet<String>>,
     waits: BTreeMap<String, Vec<String>>,
     downloads: BTreeSet<(String, String)>,
     gives: BTreeSet<String>,
