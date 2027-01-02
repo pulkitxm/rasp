@@ -1,7 +1,7 @@
 use super::{
-    EM_DASH, ESCAPED_BLANK, FileCtx, LineQuotes, PATCHES, Place, SECRET_PATTERNS,
-    SECRET_SHOWN_CHARS, SpanFix as _, TABLES, between_words, has_extension, holds_apart,
-    is_invisible, may_be_in_a_name, private_key, reads, shapes_text,
+    EM_DASH, ESCAPED_BLANK, FileCtx, LineQuotes, PATCHES, Place, SECRET_SHOWN_CHARS, SECRETS,
+    SpanFix as _, TABLES, between_words, has_extension, holds_apart, is_invisible,
+    may_be_in_a_name, private_key, reads, shapes_text,
 };
 use crate::diagnostic::Finding;
 use crate::generate::Random;
@@ -47,9 +47,10 @@ fn old_no_em_dash(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
 }
 
 fn old_mask_secrets(line: &str) -> std::borrow::Cow<'_, str> {
-    let spans: Vec<(usize, usize)> = SECRET_PATTERNS
+    let spans: Vec<(usize, usize)> = SECRETS
         .iter()
-        .flat_map(|(_, re)| re.find_iter(line).map(|m| (m.start(), m.end())))
+        .filter_map(super::Secret::regex)
+        .flat_map(|re| re.find_iter(line).map(|m| (m.start(), m.end())))
         .chain(private_key::to_hide(line).map(|key| (key.start, key.end)))
         .collect();
     if spans.is_empty() {

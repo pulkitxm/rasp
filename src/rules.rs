@@ -6,7 +6,7 @@ use std::borrow::Cow;
 use std::cell::{Cell, LazyCell, OnceCell};
 use std::collections::BTreeMap;
 use std::collections::hash_map::Entry;
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, OnceLock};
 
 use aho_corasick::{AhoCorasick, MatchKind};
 use jsonc_parser::ast::Value as JsonValue;
@@ -1297,62 +1297,82 @@ impl SpanFix for Finding {
     }
 }
 
-static SECRET_PATTERNS: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
-    [
-        ("AWS access key", r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
-        (
-            "GitHub token",
-            r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,}|\bghs_[0-9]+_eyJ[A-Za-z0-9_.-]{20,}|\bgithub_pat_[A-Za-z0-9_]{60,}",
-        ),
-        (
-            "GitLab token",
-            r"\bglpat-[A-Za-z0-9_-]{20,}(?:\.[0-9a-z]{2}\.[0-9a-z]{9}|\.[0-9a-z]{9})?",
-        ),
-        ("Slack token", r"\bxox[abposr]-[A-Za-z0-9-]{10,}"),
-        ("Stripe live key", r"\b(?:sk|rk)_live_[A-Za-z0-9]{20,}"),
-        (
-            "Anthropic key",
-            r"\bsk-ant-(?:api|admin)\d{2}-[A-Za-z0-9_-]{40,}",
-        ),
-        (
-            "OpenAI key",
-            r"\bsk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{40,}|\bsk-[A-Za-z0-9]{20}T3BlbkFJ[A-Za-z0-9]{20}\b",
-        ),
-        ("Google API key", r"\bAIza[0-9A-Za-z_-]{35}\b"),
-        ("npm token", r"\bnpm_[A-Za-z0-9]{36}\b"),
-    ]
-    .into_iter()
-    .filter_map(|(name, pattern)| Regex::new(pattern).ok().map(|re| (name, re)))
-    .collect()
-});
+struct Secret {
+    name: &'static str,
+    marks: &'static [&'static str],
+    pattern: &'static str,
+    regex: OnceLock<Option<Regex>>,
+}
 
-const SECRET_LITERALS: &[&str] = &[
-    "AKIA",
-    "ASIA",
-    "ghp_",
-    "gho_",
-    "ghu_",
-    "ghs_",
-    "ghr_",
-    "github_pat_",
-    "glpat-",
-    "xoxa-",
-    "xoxb-",
-    "xoxp-",
-    "xoxo-",
-    "xoxs-",
-    "xoxr-",
-    "_live_",
-    "sk-ant-",
-    "sk-proj-",
-    "sk-svcacct-",
-    "sk-admin-",
-    "T3BlbkFJ",
-    "AIza",
-    "npm_",
-    "PRIVATE KEY",
-    private_key::ENCODED_START,
+impl Secret {
+    const fn new(
+        name: &'static str,
+        marks: &'static [&'static str],
+        pattern: &'static str,
+    ) -> Self {
+        Self {
+            name,
+            marks,
+            pattern,
+            regex: OnceLock::new(),
+        }
+    }
+
+    fn regex(&self) -> Option<&Regex> {
+        self.regex
+            .get_or_init(|| Regex::new(self.pattern).ok())
+            .as_ref()
+    }
+
+    fn all_in(text: &str) -> impl Iterator<Item = (&'static str, &'static Regex)> {
+        SECRETS
+            .iter()
+            .filter(|secret| holds(text, secret.marks))
+            .filter_map(|secret| Some((secret.name, secret.regex()?)))
+    }
+}
+
+static SECRETS: [Secret; 9] = [
+    Secret::new(
+        "AWS access key",
+        &["AKIA", "ASIA"],
+        r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b",
+    ),
+    Secret::new(
+        "GitHub token",
+        &["ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_"],
+        r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,}|\bghs_[0-9]+_eyJ[A-Za-z0-9_.-]{20,}|\bgithub_pat_[A-Za-z0-9_]{60,}",
+    ),
+    Secret::new(
+        "GitLab token",
+        &["glpat-"],
+        r"\bglpat-[A-Za-z0-9_-]{20,}(?:\.[0-9a-z]{2}\.[0-9a-z]{9}|\.[0-9a-z]{9})?",
+    ),
+    Secret::new(
+        "Slack token",
+        &["xoxa-", "xoxb-", "xoxp-", "xoxo-", "xoxs-", "xoxr-"],
+        r"\bxox[abposr]-[A-Za-z0-9-]{10,}",
+    ),
+    Secret::new(
+        "Stripe live key",
+        &["_live_"],
+        r"\b(?:sk|rk)_live_[A-Za-z0-9]{20,}",
+    ),
+    Secret::new(
+        "Anthropic key",
+        &["sk-ant-"],
+        r"\bsk-ant-(?:api|admin)\d{2}-[A-Za-z0-9_-]{40,}",
+    ),
+    Secret::new(
+        "OpenAI key",
+        &["sk-proj-", "sk-svcacct-", "sk-admin-", "T3BlbkFJ"],
+        r"\bsk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{40,}|\bsk-[A-Za-z0-9]{20}T3BlbkFJ[A-Za-z0-9]{20}\b",
+    ),
+    Secret::new("Google API key", &["AIza"], r"\bAIza[0-9A-Za-z_-]{35}\b"),
+    Secret::new("npm token", &["npm_"], r"\bnpm_[A-Za-z0-9]{36}\b"),
 ];
+
+const PRIVATE_KEY_MARKS: &[&str] = &["PRIVATE KEY", private_key::ENCODED_START];
 
 const EXAMPLES: &[&str] = &[
     "16C7e42F292c6912E7710c838347Ae178B4a",
@@ -1371,7 +1391,12 @@ fn is_an_example(token: &str) -> bool {
 static SECRET_HINT: LazyLock<Option<AhoCorasick>> = LazyLock::new(|| {
     AhoCorasick::builder()
         .match_kind(MatchKind::LeftmostFirst)
-        .build(SECRET_LITERALS)
+        .build(
+            SECRETS
+                .iter()
+                .flat_map(|secret| secret.marks)
+                .chain(PRIVATE_KEY_MARKS),
+        )
         .ok()
 });
 
@@ -1383,7 +1408,7 @@ pub(crate) fn secrets(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     if !may_hold_a_secret(ctx.text) {
         return;
     }
-    for (name, re) in SECRET_PATTERNS.iter() {
+    for (name, re) in Secret::all_in(ctx.text) {
         for found in re.find_iter(ctx.text) {
             if is_an_example(found.as_str()) {
                 continue;
@@ -1408,19 +1433,22 @@ const SECRET_SHOWN_CHARS: usize = 4;
 const LINE_SHOWN_CHARS: usize = 240;
 
 pub(crate) fn shown_line(line: &str) -> String {
-    mask_secrets(line).chars().take(LINE_SHOWN_CHARS).collect()
+    let shown = mask_secrets(line);
+    if shown.len() <= LINE_SHOWN_CHARS {
+        return shown.into_owned();
+    }
+    shown.chars().take(LINE_SHOWN_CHARS).collect()
 }
 
 pub(crate) fn mask_secrets(line: &str) -> Cow<'_, str> {
-    let patterns: &[(&str, Regex)] = if may_hold_a_secret(line) {
-        &SECRET_PATTERNS
-    } else if private_key::may_start_in(line) {
-        &[]
-    } else {
+    let may_hold_a_secret = may_hold_a_secret(line);
+    if !may_hold_a_secret && !private_key::may_start_in(line) {
         return Cow::Borrowed(line);
-    };
-    let mut hidden: Vec<(usize, usize)> = patterns
-        .iter()
+    }
+    let mut hidden: Vec<(usize, usize)> = may_hold_a_secret
+        .then(|| Secret::all_in(line))
+        .into_iter()
+        .flatten()
         .flat_map(|(_, re)| re.find_iter(line).map(|found| found.range()))
         .chain(private_key::to_hide(line))
         .filter_map(|secret| {
@@ -2257,7 +2285,7 @@ mod tests {
             assert_eq!(run("a.txt", &line, secrets).len(), 1, "{sample}");
             assert_ne!(super::mask_secrets(&line), line, "{sample}");
         }
-        for (_, pattern) in super::SECRET_PATTERNS.iter() {
+        for pattern in super::SECRETS.iter().filter_map(super::Secret::regex) {
             assert!(
                 samples.iter().any(|sample| pattern.is_match(sample)),
                 "{pattern} has no sample"

@@ -10,8 +10,6 @@ use regex::Regex;
 static HEADER: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new("-----BEGIN (?:[A-Z0-9]+(?:[ -][A-Z0-9]+){0,5} )?PRIVATE KEY(?: BLOCK)?-----").ok()
 });
-static LINE: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new("^(?s:.{0,300}?)[A-Za-z0-9+/]{40}").ok());
 static LONG_RUN: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new("[A-Za-z0-9+/]{40,}").ok());
 static FIELD: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(concat!(
@@ -462,13 +460,24 @@ impl Block<'_> {
             .body
             .get(..self.body.floor_char_boundary(READ))
             .unwrap_or(self.body);
-        LINE.as_ref().is_some_and(|line| line.is_match(start))
+        holds_a_line(start)
             || is_random(&key_at_start(start), SHORTEST_KEY)
             || (self.closed || KEY_FORMATS.iter().any(|format| start.contains(format))) && {
                 let rest = without_public_text(start);
                 holds_a_long_run(&rest, LONG_RUN_CHARS) || self.closed && holds_pieces(&rest)
             }
     }
+}
+
+fn holds_a_line(text: &str) -> bool {
+    let mut length = 0;
+    for (at, c) in text.chars().enumerate() {
+        length = if is_key_char(c) { length + 1 } else { 0 };
+        if length == LONG_RUN_CHARS {
+            return at < FIRST_GAP + LONG_RUN_CHARS;
+        }
+    }
+    false
 }
 
 fn without_public_text(body: &str) -> Cow<'_, str> {
@@ -601,7 +610,29 @@ fn joined(pieces: &[(usize, &str)], belongs: impl Fn(&str) -> bool) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{KEY_START, PGP_START, START_PARTS, may_start_in};
+    use regex::Regex;
+
+    use super::{KEY_START, PGP_START, START_PARTS, holds_a_line, may_start_in};
+    use crate::generate::Random;
+
+    #[test]
+    fn a_line_of_a_key_is_found_as_the_pattern_finds_it() {
+        let pattern = Regex::new("^(?s:.{0,300}?)[A-Za-z0-9+/]{40}").unwrap();
+        let mut random = Random::new(7);
+        let mut found = 0;
+        for _ in 0..4000 {
+            let mut text = String::new();
+            for _ in 0..=random.below(4) {
+                let filler = ["\n", " ", "-", "\u{e4}"][random.below(4)];
+                text.push_str(&filler.repeat(random.below(150)));
+                text.extend("a+/9Z".chars().cycle().take(36 + random.below(9)));
+            }
+            let holds = holds_a_line(&text);
+            assert_eq!(holds, pattern.is_match(&text), "{text:?}");
+            found += usize::from(holds);
+        }
+        assert!((500..3500).contains(&found), "{found}");
+    }
 
     #[test]
     fn the_quick_look_for_a_key_passes_every_start_of_one() {
