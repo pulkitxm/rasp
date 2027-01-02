@@ -14,7 +14,7 @@ use ruff_linter::settings::{LinterSettings, flags};
 use ruff_linter::source_kind::SourceKind;
 use ruff_python_ast::token::TokenKind;
 use ruff_python_ast::visitor::{Visitor, walk_expr, walk_parameter, walk_stmt};
-use ruff_python_ast::{Expr, Parameter, PySourceType, Stmt};
+use ruff_python_ast::{ExceptHandler, Expr, Identifier, Parameter, PySourceType, Stmt, StmtTry};
 use ruff_ranged_value::ValueSource;
 use ruff_text_size::Ranged;
 
@@ -22,14 +22,18 @@ const UNUSED_IMPORT: &str = "F401";
 const UNSORTED_IMPORTS: &str = "I001";
 const SAME_BRANCHES: &str = "SIM114";
 const UNSORTED_SLOTS: &str = "RUF023";
+const UNUSED_VARIABLE: &str = "F841";
+const GETATTR_WITH_A_CONSTANT: &str = "B009";
 
 type IsRisky = fn(&Path, &str, &[Diagnostic]) -> bool;
 
-const RISKY: [(&str, IsRisky); 4] = [
+const RISKY: [(&str, IsRisky); 6] = [
     (UNUSED_IMPORT, holds_a_needed_import),
     (UNSORTED_IMPORTS, loads_in_another_order),
     (SAME_BRANCHES, loses_a_comment),
     (UNSORTED_SLOTS, reads_slots_in_order),
+    (UNUSED_VARIABLE, sets_a_caught_name_again),
+    (GETATTR_WITH_A_CONSTANT, asks_for_an_attribute),
 ];
 
 static IS_CAREFUL: AtomicBool = AtomicBool::new(false);
@@ -250,6 +254,82 @@ fn loses_a_comment(_: &Path, source: &str, found: &[Diagnostic]) -> bool {
 
 fn reads_slots_in_order(_: &Path, source: &str, found: &[Diagnostic]) -> bool {
     fixes_of(found, UNSORTED_SLOTS).next().is_some() && source.contains(".__slots__")
+}
+
+struct Sets<'a> {
+    name: &'a str,
+    found: bool,
+}
+
+impl<'a> Visitor<'a> for Sets<'_> {
+    fn visit_expr(&mut self, expression: &'a Expr) {
+        if let Expr::Name(name) = expression {
+            self.found |= name.ctx.is_store() && name.id.as_str() == self.name;
+        }
+        walk_expr(self, expression);
+    }
+}
+
+struct Tries<F> {
+    is_wanted: F,
+    found: bool,
+}
+
+impl<'a, F: Fn(&StmtTry) -> bool> Visitor<'a> for Tries<F> {
+    fn visit_stmt(&mut self, statement: &'a Stmt) {
+        if let Stmt::Try(tried) = statement {
+            self.found |= (self.is_wanted)(tried);
+        }
+        walk_stmt(self, statement);
+    }
+}
+
+fn has_a_try(source: &str, is_wanted: impl Fn(&StmtTry) -> bool) -> bool {
+    let Ok(module) = ruff_python_parser::parse_module(source) else {
+        return false;
+    };
+    let mut tries = Tries {
+        is_wanted,
+        found: false,
+    };
+    tries.visit_body(module.suite());
+    tries.found
+}
+
+fn sets_a_caught_name_again(_: &Path, source: &str, found: &[Diagnostic]) -> bool {
+    let names: Vec<String> = found
+        .iter()
+        .filter(|diagnostic| is_safe_fix_of(diagnostic, UNUSED_VARIABLE))
+        .filter_map(bound_name)
+        .collect();
+    !names.is_empty()
+        && has_a_try(source, |tried| {
+            tried.handlers.iter().any(|handler| {
+                let ExceptHandler::ExceptHandler(handler) = handler;
+                let caught = handler.name.as_ref().map(Identifier::as_str);
+                caught
+                    .filter(|name| names.iter().any(|unused| unused == name))
+                    .is_some_and(|name| {
+                        let mut sets = Sets { name, found: false };
+                        sets.visit_body(&handler.body);
+                        sets.found
+                    })
+            })
+        })
+}
+
+fn asks_for_an_attribute(_: &Path, source: &str, found: &[Diagnostic]) -> bool {
+    let is_getattr = |statement: &Stmt| {
+        statement
+            .as_expr_stmt()
+            .and_then(|statement| statement.value.as_call_expr())
+            .and_then(|call| call.func.as_name_expr())
+            .is_some_and(|name| name.id.as_str() == "getattr")
+    };
+    found
+        .iter()
+        .any(|diagnostic| is_safe_fix_of(diagnostic, GETATTR_WITH_A_CONSTANT))
+        && has_a_try(source, |tried| tried.body.iter().any(is_getattr))
 }
 
 fn chosen(settings: &LinterSettings) -> [Vec<String>; 2] {
