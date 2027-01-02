@@ -155,6 +155,9 @@ impl Rule for NoUselessElse {
         let else_clause = if_stmt.else_clause()?;
         if let Some(stmts_list) = if_stmt.parent::<JsStatementList>() {
             let else_alternative = else_clause.alternate().ok()?;
+            if declares_in_its_block(&else_alternative) {
+                return None;
+            }
             let if_pos = stmts_list
                 .iter()
                 .position(|x| x.syntax() == if_stmt.syntax())?;
@@ -191,6 +194,23 @@ impl Rule for NoUselessElse {
         }
         None
     }
+}
+
+fn declares_in_its_block(statement: &AnyJsStatement) -> bool {
+    let AnyJsStatement::JsBlockStatement(block) = statement else {
+        return false;
+    };
+    block.statements().iter().any(|statement| match statement {
+        AnyJsStatement::JsVariableStatement(variable) => variable
+            .declaration()
+            .is_ok_and(|declaration| !declaration.is_var()),
+        AnyJsStatement::JsClassDeclaration(_)
+        | AnyJsStatement::JsFunctionDeclaration(_)
+        | AnyJsStatement::TsEnumDeclaration(_)
+        | AnyJsStatement::TsInterfaceDeclaration(_)
+        | AnyJsStatement::TsTypeAliasDeclaration(_) => true,
+        _ => false,
+    })
 }
 
 #[derive(Debug, Copy, Clone, Default)]

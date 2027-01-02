@@ -712,6 +712,13 @@ fn a_redirect_is_rewritten_to_a_redirect() {
 }
 
 #[test]
+fn an_else_with_a_name_of_its_own_stays() {
+    let text = "function open(a) {\n  if (a) {\n    return 1;\n  } else {\n    const till = 2;\n    use(till);\n  }\n  const till = 3;\n  return till;\n}\n";
+    assert_eq!(places("noUselessElse", &[("a.js", text)]).len(), 1);
+    assert_eq!(repaired("noUselessElse", "a.js", text), text);
+}
+
+#[test]
 fn a_finding_says_in_words_what_its_repair_does() {
     for (rule, text, said) in [
         (
