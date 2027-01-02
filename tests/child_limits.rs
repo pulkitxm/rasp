@@ -112,6 +112,62 @@ fn a_batched_format_past_the_time_limit_fails_its_files() {
 
 #[cfg(unix)]
 #[test]
+fn a_pause_of_rasp_and_its_formatter_does_not_count_as_waiting() {
+    use std::process::Stdio;
+
+    use nix::sys::signal::{Signal, kill};
+    use nix::sys::stat::Mode;
+    use nix::unistd::Pid;
+
+    const LIMIT: Duration = Duration::from_secs(4);
+
+    let dir = project(&format!("[limits]\ntimeout = {}\n", LIMIT.as_secs()));
+    let tools = tempfile::tempdir().unwrap();
+    let [once, began, go] = ["once", "began", "go"].map(|name| tools.path().join(name));
+    nix::unistd::mkfifo(&go, Mode::S_IRWXU).unwrap();
+    let formatter = fake(
+        tools.path(),
+        "formatter",
+        &format!(
+            "case \"$*\" in *--version*) exit ;; esac\nif mkdir '{}' 2>/dev/null; then\n  echo $$ > '{1}.new'\n  mv '{1}.new' '{1}'\n  read go < '{2}'\nfi\necho '====================' >&2\nexec cat",
+            once.display(),
+            began.display(),
+            go.display()
+        ),
+    );
+    let run = rasp(dir.path(), &formatter)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let started = Instant::now();
+    while !began.exists() {
+        assert!(started.elapsed() < Duration::from_mins(2), "never started");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let id = |text: &str| Pid::from_raw(text.trim().parse().unwrap());
+    let both = [
+        id(&run.id().to_string()),
+        id(&std::fs::read_to_string(&began).unwrap()),
+    ];
+    for pid in both {
+        kill(pid, Signal::SIGSTOP).unwrap();
+    }
+    std::thread::sleep(LIMIT * 3 / 2);
+    for pid in both {
+        kill(pid, Signal::SIGCONT).unwrap();
+    }
+    std::thread::sleep(LIMIT / 8);
+    let answer = std::thread::spawn(move || std::fs::write(go, "go\n"));
+    let output = run.wait_with_output().unwrap();
+    let text = text(&output);
+    assert_eq!(output.status.code(), Some(0), "{text}");
+    assert!(!text.contains("timed out"), "{text}");
+    answer.join().unwrap().unwrap();
+}
+
+#[cfg(unix)]
+#[test]
 fn a_formatter_past_the_memory_limit_fails_its_file() {
     if Command::new("python3").arg("--version").output().is_err() {
         return;
