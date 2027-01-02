@@ -15,7 +15,9 @@ Verdict: **8274f3c7 alone is not ready to merge; with the repairs on this branch
 
 Base: 8274f3c7 (`settings-with-all-reviews`), 154 commits on 5a9b02bf9. Five independent readers, one for each area of the order, each with the built program; I read every commit that they made.
 
-Read it beside `check-the-new-base` (WK3): both branches repair different faults in `src/workspaces/far/` and `partial_loader/html.rs`, and git reports conflicts there. Both effects are needed.
+**`check-the-new-base` (WK3) is joined in d76e6652**, as a note on this branch asked: its state 55be3964 with every repair of that branch. Both branches had changed `src/workspaces/far/`, `partial_loader/`, two pages and one test file; both effects stay, with the tests of both sides. Another reader than the one who joined them read the result.
+
+**The state for #1095 is the commit in the last line.** It holds no notes and no report. The note asked for it as a branch `base-of-0-2-0`; this session may push only the branches of its order, so that branch is not made: `git push origin <commit>:refs/heads/base-of-0-2-0` makes it.
 
 ## Checks
 
@@ -76,6 +78,9 @@ One commit each, oldest first. Each test fails without its repair.
 | 1eb10c3a | A gem that is read only when its folder is there no longer stops the cache | `a_gem_that_is_read_only_when_its_folder_is_there_leaves_the_task_cached_without_it` in tests/pipeline_far_folders.rs |
 | 14bd85dc | Test every built-in step and rasp ci with a config under another name | `builtin_steps_refuse_what_the_named_config_refuses` in tests/pipelines.rs, `builtin_steps_pass_and_are_cached_by_the_named_config` in tests/pipelines.rs |
 | 92cc8e99 | Write the repairs the way that clippy asks for | - |
+| b1c1e487 | Take the count of hidden warnings in a quiet run out again | - |
+| db64cdfb | Leave a missing JavaScript file without a format to oxlint again | `a_missing_script_is_refused_in_every_report_of_rasp` in tests/lint_explicit_paths.rs |
+| d76e6652 | Join the repairs of both readings of the new base | `a_formatter_step_over_packages_runs_again_only_where_a_file_changed` in tests/pipeline_around.rs, `only_what_a_page_links_to_runs_its_lint_step_again` in tests/pipeline_around.rs |
 
 ## Across the areas
 
@@ -192,7 +197,7 @@ No page hides a broken project behind a wrong sentence, but the program did: `ra
 | src/pipeline/exec.rs:429 | `rasp run --config team.toml` (also `rasp ci`), team.toml sets rules to `error` | the steps start without the file, pass and are cached, while `rasp check --config team.toml` exits 1 | the steps read the named file | proven | old | e18b6997 (`loc` has no `--config`; the page says so) | yes: a broken project is green |
 | src/cli.rs:2622 | `rasp lint --output-format json` with a Python file that is not UTF-8 | exit 2, but `"complete": true`, `"failed": []`, SARIF `executionSuccessful: true` | complete false and the file in `failed` | proven | old: 0.1.10 has `"failed": []` as well; the field `complete` is new and was wrong from the start | 7e79f7dc | yes, cheap: a report says complete and is not |
 | src/cli.rs:1582 | `rasp lint nope.js --output-format json` (sarif, gitlab, junit, github) | `No files found to lint` and half a report of oxlint, exit 1 | `no such path nope.js`, exit 2, as for `nope.py` | proven | old | a6e32c13 | no, but cheap |
-| src/cli.rs:2447 | `rasp lint --quiet --max-warnings 0 a.js` with one warning | `no problems` and exit 1 | the number of warnings | proven | old | 453ecf08 | no |
+| src/cli.rs:2447 | `rasp lint --quiet --max-warnings 0 a.js` with one warning | `no problems` and exit 1 | the number of warnings | proven | old | no: 453ecf08 repaired it, but with an error in a Python file it listed warnings that `--quiet` hides; taken out again in b1c1e487 | no |
 | src/pipeline/exec.rs:592 | `rasp lint --config s/team.toml --output-format json` from the folder above `s` | `"root"` is `.../s`, the path of a JavaScript finding is `a.js`, which is not there | the full path, as other linters give | proven | new: 0.1.10 refused the same command with exit 2 when there were JavaScript files | b1ddb97a | no |
 | src/rules.rs:749 | `"ruff/F401" = "off"` or `no-debugger = "off"` under `[rules]` | "is not set by rasp.toml", or only "unknown rule" | the message names the table in rasp.toml | proven | old words, untrue since 0.2.0 | d0274b2a | no, but cheap |
 | src/python.rs, src/deadcode/mod.rs, src/tools/swift.rs | `rasp lint/fmt/deadcode --help`, the SwiftFormat warning | `--config` does not say that it takes a file with settings of rasp, oxlint's formats are missing, the warning asks for a file where `[fmt.swift]` is enough | as the pages say | proven | old words, incomplete since 0.2.0 | df01592c | no |
