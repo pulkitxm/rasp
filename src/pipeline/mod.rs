@@ -374,7 +374,7 @@ impl Hashed {
     }
 
     fn project(node: &Node, loaded: &Loaded, files: &[String]) -> Option<Self> {
-        let step = step_of(node).filter(|step| step::reads_the_project(*step))?;
+        let step = step_of(node).filter(|step| step::starts_at_the_root(*step))?;
         if node.dir == loaded.root
             || node.spec.inputs.is_some()
             || kinds_beside(step, files).is_some()

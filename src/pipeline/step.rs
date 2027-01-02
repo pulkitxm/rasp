@@ -242,7 +242,7 @@ fn environment_files(node: &Node, loaded: &Loaded) -> Result<Vec<(String, PathBu
     }
     let named = config.schema.iter().chain(&config.example);
     found.extend(named.map(|name| loaded.root.join(name)));
-    found.retain(|path| path.is_file());
+    found.retain(|path| path.is_file() || path.is_symlink());
     found.sort();
     found.dedup();
     Ok(found
@@ -274,6 +274,10 @@ fn configs(node: &Node, loaded: &Loaded) -> Result<Vec<(String, PathBuf)>> {
         .filter(|path| path.is_file())
         .map(|path| (crate::engine::relative(&loaded.root, &path), path))
         .collect())
+}
+
+pub(super) const fn starts_at_the_root(step: Step) -> bool {
+    reads_the_project(step) || matches!(step, Step::Spell)
 }
 
 pub(super) const fn reads_the_project(step: Step) -> bool {
@@ -337,6 +341,13 @@ pub(super) fn files_around(
     Ok(found)
 }
 
+fn repository_below(node: &Node, loaded: &Loaded) -> String {
+    let below = node.dir.ancestors();
+    let mut below = below.take_while(|dir| **dir != *loaded.root);
+    let found = below.find(|dir| dir.join(".git").exists());
+    found.map_or_default(|dir| crate::engine::relative(&loaded.root, dir))
+}
+
 pub(super) fn surroundings(
     node: &Node,
     step: Step,
@@ -346,6 +357,7 @@ pub(super) fn surroundings(
     let mut parts = vec![
         variables().to_owned(),
         tools(step, loaded, &node.dir, files),
+        repository_below(node, loaded),
     ];
     parts.push(cache::hash_files(&files_beside(
         node, step, loaded, files,
