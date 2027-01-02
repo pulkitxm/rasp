@@ -75,3 +75,29 @@ fn what_an_ordinary_run_found_is_taken_from_the_cache() {
     assert!(second.contains("SC2128"), "{second}");
     assert!(at.exists(), "{first}");
 }
+
+#[test]
+fn a_script_inside_of_another_file_is_linted_again_when_what_it_reads_changes() {
+    let word = "NAME=abc\n";
+    for (path, text) in [
+        ("Makefile", "all:\n\t. ./env.sh; echo $$NAME\n"),
+        (
+            "package.json",
+            r#"{"scripts": {"a": ". ./env.sh; echo $NAME"}}"#,
+        ),
+    ] {
+        let follow = (".shellcheckrc", "external-sources=true\n");
+        let stage = Stage::new(&[(path, text), follow, ("env.sh", word)]);
+        for _ in 0..2 {
+            let found = stage.run(&LINT);
+            assert!(!found.contains("SC2086"), "{path}: {found}");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        stage.write("env.sh", "NAME=\"a b\"\n");
+        let found = stage.run(&LINT);
+        assert!(found.contains("SC2086"), "{path}: {found}");
+        stage.sh("rm env.sh");
+        let found = stage.run(&LINT);
+        assert!(!found.contains("SC2034"), "{path}: {found}");
+    }
+}

@@ -270,6 +270,8 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Linted {
         .iter()
         .map(|unusable| unusable.path.clone())
         .collect();
+    let rels = checked.iter().map(|file| file.rel.clone());
+    linted.deps = rels.zip(answer.sources).collect();
     for (file, issues) in checked.iter().zip(&answer.issues) {
         linted.found.extend(found(file, issues));
     }
