@@ -319,3 +319,31 @@ fn an_item_below_an_unclosed_block_stays_in_its_list_as_on_github() {
         markdown::to_mdast(text, &markdown::ParseOptions::gfm()).unwrap();
     }
 }
+
+#[test]
+fn an_address_in_open_brackets_is_text_as_on_github() {
+    for (text, html) in [
+        (
+            "[http://a.b/**x**/c](/d)",
+            "<p><a href=\"/d\">http://a.b/<strong>x</strong>/c</a></p>",
+        ),
+        (
+            "[www.a.b/**x**/c](/d)",
+            "<p><a href=\"/d\">www.a.b/<strong>x</strong>/c</a></p>",
+        ),
+        (
+            "![http://a.b/**x**/c](/d)",
+            "<p><img src=\"/d\" alt=\"http://a.b/x/c\"></p>",
+        ),
+        (
+            "[http://a.b/**x**/c",
+            "<p>[http://a.b/<strong>x</strong>/c</p>",
+        ),
+        (
+            "[a] http://a.b/**x**/c",
+            "<p>[a] <a href=\"http://a.b/**x**/c\">http://a.b/**x**/c</a></p>",
+        ),
+    ] {
+        assert_eq!(rendered(text), shape::of(html), "{text:?}");
+    }
+}
