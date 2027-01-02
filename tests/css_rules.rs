@@ -916,3 +916,30 @@ fn a_negative_formula_matches_nothing() {
         ],
     );
 }
+
+#[test]
+fn the_name_in_a_pseudo_element_is_no_element() {
+    nothing_found(
+        "css-unknown-type-selector",
+        &[
+            "::cue(v) { top: 0; }\n",
+            "a::scroll-button(left) { top: 0; }\n",
+        ],
+    );
+    each_found(
+        "css-unknown-type-selector",
+        &[("a::slotted(tea) { top: 0; }\n", "1:12")],
+    );
+}
+
+#[test]
+fn the_deep_selector_of_angular_is_known() {
+    nothing_found(
+        "css-unknown-pseudo-element",
+        &[":host ::ng-deep a { top: 0; }\n"],
+    );
+    each_found(
+        "css-unknown-pseudo-element",
+        &[("a::tea { top: 0; }\n", "1:4")],
+    );
+}
