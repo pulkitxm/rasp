@@ -59,6 +59,8 @@ pub(crate) struct Record {
     #[serde(default)]
     pub(crate) skipped: bool,
     pub(crate) folder: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) beyond: BTreeMap<String, String>,
 }
 
 pub(super) fn plain(pattern: &str) -> String {
@@ -1002,6 +1004,11 @@ impl Cache {
     pub(crate) fn load(&self, key: &str) -> Option<Record> {
         let text = crate::cache::read_shared(&self.record_path(key)).ok()?;
         serde_json::from_str(&text).ok()
+    }
+
+    pub(super) fn fitting(&self, node: &Node, key: &str) -> Option<Record> {
+        self.load(key)
+            .filter(|record| super::beyond::hold(&node.dir, &record.beyond))
     }
 
     pub(super) fn named(&self, hash: &str) -> Option<Named> {

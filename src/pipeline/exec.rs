@@ -6,7 +6,7 @@ use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context as _, Result};
 use serde::de::{SeqAccess, Visitor};
@@ -14,6 +14,7 @@ use serde::{Deserialize, Deserializer as _};
 use serde_json::Value;
 use serde_json::value::RawValue;
 
+use super::beyond;
 use super::config::{Shell, Step};
 use super::graph::Node;
 use super::secrets::Secrets;
@@ -43,6 +44,8 @@ pub(crate) struct Finished {
     pub(crate) duration: Duration,
     pub(crate) background: Background,
     pub(super) passing: Vec<PathBuf>,
+    pub(super) reads: Vec<PathBuf>,
+    pub(super) since: SystemTime,
 }
 
 pub(crate) const RUNNING: &str = "RASP_RUNNING";
@@ -107,14 +110,19 @@ struct Notes<'a> {
     waits: &'a Path,
     skipped: &'a Path,
     passing: &'a Path,
+    reads: Option<&'a Path>,
 }
 
 impl Notes<'_> {
     fn tell(self, command: &mut Command) -> &mut Command {
-        command
+        let command = command
             .env(crate::skipped::WAITS_FILE, self.waits)
             .env(crate::strict::SKIPPED_FILE, self.skipped)
-            .env(crate::cache::passing::FILE, self.passing)
+            .env(crate::cache::passing::FILE, self.passing);
+        match self.reads {
+            Some(file) => command.env(rasp_write::READS_FILE, file),
+            None => command.env_remove(rasp_write::READS_FILE),
+        }
     }
 }
 
@@ -324,16 +332,18 @@ fn shell(shell: Shell) -> Result<Command> {
 }
 
 pub(crate) fn run(node: &Node, ctx: &Context<'_>) -> Result<Finished> {
-    let started = Instant::now();
+    let (started, since) = (Instant::now(), SystemTime::now());
     let waits_file = tempfile::NamedTempFile::new()?;
     let skipped_file = tempfile::NamedTempFile::new()?;
     let passing_file = tempfile::NamedTempFile::new()?;
-    let _leftovers =
-        [&waits_file, &skipped_file, &passing_file].map(|file| Leftover::of_a_child(file.path()));
+    let reads_file = tempfile::NamedTempFile::new()?;
+    let _leftovers = [&waits_file, &skipped_file, &passing_file, &reads_file]
+        .map(|file| Leftover::of_a_child(file.path()));
     let notes = Notes {
         waits: waits_file.path(),
         skipped: skipped_file.path(),
         passing: passing_file.path(),
+        reads: beyond::counts(node).then(|| reads_file.path()),
     };
     let mut background = Background::Quiet;
     let mut step = match (&node.spec.run, node.spec.step) {
@@ -400,6 +410,8 @@ pub(crate) fn run(node: &Node, ctx: &Context<'_>) -> Result<Finished> {
         duration: started.elapsed(),
         background,
         passing: crate::cache::passing::told(passing_file.path()),
+        reads: rasp_write::reads_in(reads_file.path()),
+        since,
     })
 }
 

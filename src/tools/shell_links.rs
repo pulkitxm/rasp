@@ -46,6 +46,7 @@ fn looked_up(
                 continue;
             };
             is_there |= !real.is_dir();
+            rasp_write::note_read(&real);
             if real != real_root.join(plain) {
                 links.push(path);
             }
