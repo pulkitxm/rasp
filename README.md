@@ -15,7 +15,7 @@ rasp fmt is a median 62.3x faster than prettier and 40.2x faster than Black. ras
 - `rasp lint` checks web code, Python, Ruby, Java, Kotlin, Swift, Dockerfiles, GitHub Actions and Terraform out of the box. It downloads pinned official linters such as ShellCheck and clang-tidy when a project needs them, and uses your own toolchain for `cargo clippy`, `go vet` and `dart analyze`
 - `rasp watch` checks again what changed, and what depends on it, after every save
 - `rasp grep`, `rasp files`, `rasp loc` and `rasp spell` search code, find files, count lines and catch typos, in place of ripgrep, fd, tokei and typos
-- Git hooks, monorepo workspaces and cached, parallel pipelines from one `rasp.toml`
+- One settings file, `rasp.toml`, for all of it: formatting, rules, git hooks, monorepo workspaces, cached and parallel pipelines, and deployments
 - `rasp i18n` finds missing and broken translations, moves hardcoded text into your catalogs and has a coding agent translate the rest
 - Dead code, env and schema validation, and a Lighthouse report for every page of a site
 - A language server, `rasp lsp`, for findings, formatting and fixes as you type in any editor
@@ -106,7 +106,7 @@ rasp fmt
 rasp lint
 ```
 
-Run it before every commit and in CI. Add a `[hooks.pre-commit]` table to `rasp.toml`, or import your husky, lefthook or pre-commit setup with `rasp hooks migrate` (and the settings of ESLint, Biome, Prettier, knip, typos, Black, Flake8 and more with `rasp config migrate`), then:
+Run it before every commit and in CI. Add a `[hooks.pre-commit]` table to `rasp.toml`, or import your husky, lefthook or pre-commit setup with `rasp hooks migrate` (and the settings of Prettier, Biome, ESLint, knip, typos, Black, Flake8 and more with `rasp config migrate`), then:
 
 ```bash
 rasp hooks install

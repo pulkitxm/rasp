@@ -38,7 +38,7 @@ Leave the files it formats out of `rasp fmt` with an entry in `.raspignore`, kee
 
 - `rasp fmt --diff` prints what rasp would change. On a commit where the old formatter passes, each hunk is a difference to explain.
 - When files that the old tool skipped show up, move its ignore list: `.prettierignore` is read by `rasp fmt`, so look at the `exclude` keys of the other tools first.
-- `rasp lint` finds more than the old linter when the old one had rules turned off. Turn off the same rules in the linter's own config, one by one, and say which. Do not turn off others.
+- `rasp lint` finds more than the old linter when the old one had rules turned off. Turn off the same rules in `rasp.toml`, one by one, and say which: under `[lint.javascript.rules]`, `[lint.python]` or, for the other linters, `[rules]`. Do not turn off others.
 
 ## Go back
 

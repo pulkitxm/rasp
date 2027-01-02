@@ -32,8 +32,7 @@ They print counts and files to format. Without `-q` they also list findings and 
 - Exit `0`: nothing to repair. Exit `1`: findings. Exit `2`: something could not be checked. Read why.
 - A line that names a command, such as `go mod download`, means files were not linted. Run it and lint again.
 - Ask before you format languages the project never checked, such as YAML and Markdown.
-- Configs of Prettier, Biome's formatter, EditorConfig, ruff, oxlint and typos are read as they are. Copy nothing.
-- An ESLint, Black, isort or Flake8 config, husky, lint-staged, lefthook or pre-commit: go on with the `rasp-migrate` skill.
+- Settings belong in `rasp.toml` alone. A config of Prettier, Biome, ESLint, oxlint, typos, actionlint, knip, husky, lint-staged, lefthook or pre-commit: the `rasp-migrate` skill moves it there, and Black, isort and Flake8 to the config of ruff.
 
 ## 3. Repair the findings
 

@@ -20,7 +20,7 @@ One `rasp.toml` configures the whole project:
 - GitHub workflows: `[lint.actions]`
 - spelling: `[spell]`
 - unused code: `[deadcode]`
-- hooks, tasks and pipelines: `[hooks]`, `[tasks]` and `[pipelines]`
+- `[hooks]`, `[tasks]`, `[pipelines]` and `[deploy]`
 
 Does the project still have a config of Prettier, Biome, ESLint, oxlint, typos, actionlint or knip? `rasp config migrate` moves it and proves the result. Do not write a table next to it by hand: the table wins.
 
