@@ -65,7 +65,12 @@ async function fetchPublished(url) {
   for (let attempt = 1; ; attempt++) {
     try {
       const response = await fetch(url, { signal: AbortSignal.timeout(20000) });
-      if (response.status === 404) return undefined;
+      if (response.status === 404) {
+        console.error(
+          `doctor: ${url} is gone, so no published pack could be compared`,
+        );
+        process.exit(1);
+      }
       if (!response.ok) throw new Error(`${url} answered ${response.status}`);
       return await response.json();
     } catch (error) {
@@ -79,13 +84,8 @@ async function checkPublished(directory, url) {
   const built = JSON.parse(
     JSON.parse(readFileSync(join(directory, "index.json"), "utf8")).index,
   );
-  const envelope = await fetchPublished(url);
-  if (!envelope) {
-    say(`nothing published at ${url} yet`);
-    return;
-  }
   const problems = changedReleases(
-    openEnvelope(envelope, trustedKeys(keysDir)),
+    openEnvelope(await fetchPublished(url), trustedKeys(keysDir)),
     built,
   );
   if (problems.length) {
