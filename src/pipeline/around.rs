@@ -170,6 +170,10 @@ impl Around {
         look(&mut self.seen.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
+    pub(super) fn top(&self) -> &Path {
+        &self.top
+    }
+
     pub(super) fn starts_at(&self, folder: &Path) -> bool {
         self.top == folder
     }
@@ -229,6 +233,23 @@ impl Around {
             });
         }
         Ok(digest)
+    }
+
+    pub(super) fn known(&self, name: String, find: impl FnOnce() -> String) -> String {
+        let kept = self.tools(|tools| {
+            let known = tools.before.get(&name).or_else(|| tools.used.get(&name));
+            let known = known.cloned()?;
+            drop(tools.used.insert(name.clone(), known.clone()));
+            Some(known)
+        });
+        kept.flatten().unwrap_or_else(|| {
+            let found = find();
+            _ = self.tools(|tools| {
+                drop(tools.used.insert(name, found.clone()));
+                tools.is_new = true;
+            });
+            found
+        })
     }
 
     fn digest(&self, path: &Path, name: &str) -> std::io::Result<String> {
