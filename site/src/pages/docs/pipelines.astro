@@ -866,6 +866,12 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       them itself is cached after its first run;
     </li>
     <li>
+      for a <code>run</code> task that can start <code>node</code>, the{" "}
+      <code>tsconfig.json</code> in its directory, and for one that can start{" "}
+      <code>node</code> or Python the <code>pyrightconfig.json</code>, with what
+      they extend there, whatever <code>inputs</code> says;
+    </li>
+    <li>
       for a <code>run</code> task that can start Python, the packages of the
       virtual environments in its directory and the folders above it, of those
       that the command or Poetry, Pipenv and uv choose, and of one that{" "}

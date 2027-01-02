@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::path::{MAIN_SEPARATOR_STR, Path};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use twox_hash::XxHash3_128;
 
 use super::Loaded;
+use super::around::Around;
 use super::cache::{Cache, Content, Kept, Reads};
 use super::environments::{self, Places};
 use super::generated;
@@ -16,6 +17,7 @@ use super::installed;
 use super::programs::{self, Names};
 use super::started::Started;
 use crate::browsers;
+use crate::canonical::without_parents;
 
 pub(super) const JAVA_HOME: &str = "JAVA_HOME";
 
@@ -543,6 +545,23 @@ fn add_scripts_of_packages(programs: &mut Names, node: &Node, root: &Path) {
     }
 }
 
+const SETTINGS_OF_PYRIGHT: &str = "pyrightconfig.json";
+
+fn add_settings_of_pyright(around: &Around, all: &mut Vec<u8>, folder: &Path) {
+    let mut seen = BTreeSet::new();
+    let mut next = Some(folder.join(SETTINGS_OF_PYRIGHT));
+    while let Some(path) = next.take().filter(|path| path.is_file()) {
+        if !seen.insert(path.clone()) {
+            return;
+        }
+        programs::add_file(around, all, &path);
+        let text = rasp_write::read_to_string(&path).unwrap_or_default();
+        let json = crate::lenient_json::parse(&text);
+        let base = json.as_ref().and_then(|json| json.get("extends")?.as_str());
+        next = base.map(|base| without_parents(&path.with_file_name(base)));
+    }
+}
+
 pub(super) fn fingerprint(
     cache: &Cache,
     loaded: &Loaded,
@@ -590,6 +609,9 @@ pub(super) fn fingerprint(
         let generated =
             generated.get_or_insert_with(|| generated::digest(&loaded.around, node, read));
         all.extend_from_slice(generated);
+    }
+    if node.spec.inputs.is_some() && (starts_python || tools.contains_key("node")) {
+        add_settings_of_pyright(&loaded.around, &mut all, &node.dir);
     }
     if tools.contains_key("php") {
         installed::add(

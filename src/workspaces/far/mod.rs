@@ -702,6 +702,29 @@ struct Reader<'a> {
     wanted_of_maven: BTreeSet<String>,
 }
 
+fn is_settings_of_scripts(path: &Path) -> bool {
+    let format = manifests::format_of(&path.to_string_lossy());
+    matches!(format, Some(Format::TypeScript))
+}
+
+fn configs_in(package: &Path) -> BTreeSet<PathBuf> {
+    const DEEPEST: usize = 3;
+    let mut found = BTreeSet::new();
+    let mut left = vec![(package.to_path_buf(), 0)];
+    while let Some((folder, depth)) = left.pop() {
+        for entry in rasp_write::folder_if_allowed(&folder) {
+            let path = entry.path();
+            let is_folder = entry.file_type().is_ok_and(|kind| kind.is_dir());
+            if is_folder && depth < DEEPEST && !is_made(&path) {
+                left.push((path, depth + 1));
+            } else if !is_folder && path.extension().is_some_and(|end| end == "json") {
+                _ = found.insert(path);
+            }
+        }
+    }
+    found
+}
+
 fn folder_of(path: &Path) -> PathBuf {
     let parent = path.parent().unwrap_or(path);
     let is_bundle = parent
@@ -895,6 +918,14 @@ impl Reader<'_> {
             return;
         }
         if path.is_dir() {
+            let settings = path.join("tsconfig.json");
+            let is_wanted = way == Way::Project && !path.starts_with(&self.dir);
+            if is_wanted && settings.is_file() {
+                _ = self.found.files.insert(settings);
+            }
+            if way == Way::Top && is_settings_of_scripts(manifest) && !path.starts_with(&self.dir) {
+                self.found.files.extend(configs_in(path));
+            }
             self.folder(path, way, manifest);
             return;
         }

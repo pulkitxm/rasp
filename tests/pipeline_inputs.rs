@@ -1714,9 +1714,8 @@ fn a_task_that_starts_node_runs_again_when_a_tsconfig_that_its_own_reads_changes
             ),
             "{task}"
         );
-        assert_eq!(
+        assert!(
             is_seen("libs/tea/tsconfig.json", "{\"include\": [\"src\"]}"),
-            !task.contains("inputs"),
             "{task}"
         );
         assert!(

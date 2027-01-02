@@ -59,6 +59,11 @@ const IN_APP: &str = "[tasks.test]\nrun = \"git --version\"\ncache = true\ncwd =
 const FOR_APP: &str =
     "[tasks.test]\nrun = \"git --version\"\ncache = true\nworkspaces = [\"app\"]\n";
 const IN_APPS: &str = "[tasks.test]\nrun = \"git --version\"\ncache = true\ncwd = \"apps/app\"\n";
+const TYPES_OF_APP: &str =
+    "[tasks.test]\nrun = \"true node\"\ncwd = \"app\"\ninputs = [\"src/**\"]\n";
+const TYPES_AT_THE_TOP: &str = "[tasks.test]\nrun = \"true node\"\ninputs = [\"src/**\"]\n";
+const PYRIGHT_OF_APP: &str =
+    "[tasks.test]\nrun = \"true pyright\"\ncwd = \"app\"\ninputs = [\"src/**\"]\n";
 const AT_THE_TOP: &str = "[tasks.test]\nrun = \"git --version\"\ncache = true\n";
 
 struct Case {
@@ -729,6 +734,57 @@ const TYPESCRIPT: &[Case] = &[
         )],
         far: "left/src/a.ts",
     },
+    Case {
+        name: "own tsconfig outside of the inputs",
+        config: TYPES_OF_APP,
+        files: &[("app/src/a.ts", "1\n"), ("app/tsconfig.json", "{}")],
+        far: "app/tsconfig.json",
+    },
+    Case {
+        name: "own tsconfig outside of the inputs extends",
+        config: TYPES_OF_APP,
+        files: &[
+            ("app/src/a.ts", "1\n"),
+            ("app/tsconfig.json", r#"{"extends":"./config/base.json"}"#),
+            ("app/config/base.json", "{}"),
+        ],
+        far: "app/config/base.json",
+    },
+    Case {
+        name: "own tsconfig outside of the inputs extends above",
+        config: TYPES_OF_APP,
+        files: &[
+            ("app/src/a.ts", "1\n"),
+            (
+                "app/tsconfig.json",
+                r#"{"extends":"../tsconfig.options.json"}"#,
+            ),
+        ],
+        far: "tsconfig.options.json",
+    },
+    Case {
+        name: "tsconfig of a reference outside of the inputs",
+        config: TYPES_OF_APP,
+        files: &[
+            ("app/src/a.ts", "1\n"),
+            (
+                "app/tsconfig.json",
+                r#"{"references":[{"path":"../left"}]}"#,
+            ),
+            ("left/tsconfig.json", "{}"),
+        ],
+        far: "left/tsconfig.json",
+    },
+    Case {
+        name: "tsconfig of a reference below",
+        config: TYPES_AT_THE_TOP,
+        files: &[
+            ("src/a.ts", "1\n"),
+            ("tsconfig.json", r#"{"references":[{"path":"./left"}]}"#),
+            ("left/tsconfig.json", r#"{"extends":"./base.json"}"#),
+        ],
+        far: "left/base.json",
+    },
 ];
 
 #[test]
@@ -780,7 +836,132 @@ fn a_change_in_a_tsconfig_that_is_extended_by_the_name_of_its_package_runs_the_t
     }
 }
 
+#[test]
+fn a_tsconfig_outside_of_the_inputs_counts_only_for_a_task_that_can_start_node() {
+    for (run_it, expected) in [("true", true), ("true node", false)] {
+        let config = format!("[tasks.test]\nrun = \"{run_it}\"\ninputs = [\"src/**\"]\n");
+        let dir = project(&[
+            ("rasp.toml", config.as_str()),
+            ("src/a.ts", "1\n"),
+            ("tsconfig.json", "{}"),
+        ]);
+        let root = dir.path().join("shop");
+        assert!(!is_cached(&root), "{run_it}");
+        write(&root, "left/tsconfig.json", "{}");
+        assert!(is_cached(&root), "{run_it}");
+        write(&root, "tsconfig.json", "{}\n");
+        assert_eq!(is_cached(&root), expected, "{run_it}");
+    }
+}
+
+#[cfg(unix)]
+fn linked(root: &Path, name: &str, target: &str) {
+    let link = root.join("node_modules").join(name);
+    std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(target, link).unwrap();
+}
+
+#[cfg(unix)]
+const PACKAGE_OF_CONFIGS: [(&str, &str, &str); 10] = [
+    ("@repo/tsconfig/base.json", "", "base.json"),
+    ("@repo/tsconfig/base", "", "base.json"),
+    ("@repo/tsconfig", "", "tsconfig.json"),
+    ("@repo/tsconfig/web", "", "web/tsconfig.json"),
+    (
+        "@repo/tsconfig",
+        r#","tsconfig":"./base.json""#,
+        "base.json",
+    ),
+    (
+        "@repo/tsconfig",
+        r#","tsconfig":"no.json","exports":"./base.json""#,
+        "base.json",
+    ),
+    (
+        "@repo/tsconfig",
+        r#","exports":{"types":"./a.d.ts","default":"./base.json"}"#,
+        "base.json",
+    ),
+    (
+        "@repo/tsconfig/web",
+        r#","exports":{".":"./no.json","./web":{"default":["./on/web.json"]}}"#,
+        "on/web.json",
+    ),
+    (
+        "@repo/tsconfig/web/strict",
+        r#","exports":{"./*/strict":"./on/*.json"}"#,
+        "on/web.json",
+    ),
+    ("./own.json\", \"@repo/tsconfig/base.json", "", "base.json"),
+];
+
+#[cfg(unix)]
+fn project_with_a_package_of_configs(task: &str, case: (&str, &str, &str)) -> tempfile::TempDir {
+    let (extends, more, far) = case;
+    project(&[
+        (
+            "rasp.toml",
+            &format!("[tasks.test]\nrun = \"true node\"\n{task}\n"),
+        ),
+        (".gitignore", "node_modules\n"),
+        (
+            "package.json",
+            r#"{"name":"shop","workspaces":["apps/*","packages/*"]}"#,
+        ),
+        ("apps/app/package.json", r#"{"name":"app"}"#),
+        ("apps/app/src/a.ts", "1\n"),
+        ("apps/app/own.json", "{}"),
+        (
+            "apps/app/tsconfig.json",
+            &format!("{{\"extends\": [\"{extends}\"]}}"),
+        ),
+        (
+            "packages/tsconfig/package.json",
+            &format!("{{\"name\":\"@repo/tsconfig\"{more}}}"),
+        ),
+        (&format!("packages/tsconfig/{far}"), "{}"),
+        ("packages/tsconfig/notes/a.md", "1\n"),
+    ])
+}
+
+#[cfg(unix)]
+#[test]
+fn a_config_in_an_installed_package_counts_whatever_the_inputs_say() {
+    let mut stale = Vec::new();
+    for case in PACKAGE_OF_CONFIGS {
+        let task = "cwd = \"apps/app\"\ninputs = [\"src/**\"]";
+        let dir = project_with_a_package_of_configs(task, case);
+        let root = dir.path().join("shop");
+        linked(&root, "@repo/tsconfig", "../../packages/tsconfig");
+        assert!(!is_cached(&root), "{case:?}");
+        assert!(is_cached(&root), "{case:?}");
+        write(&root, &format!("packages/tsconfig/{}", case.2), "{ }");
+        if is_cached(&root) {
+            stale.push(case);
+        }
+        write(&root, "packages/tsconfig/notes/a.md", "2\n");
+        assert!(is_cached(&root), "{case:?}");
+    }
+    assert!(stale.is_empty(), "{stale:#?}");
+}
+
 const OTHERS: &[Case] = &[
+    Case {
+        name: "own pyrightconfig outside of the inputs",
+        config: PYRIGHT_OF_APP,
+        files: &[("app/src/a.py", "1\n")],
+        far: "app/pyrightconfig.json",
+    },
+    Case {
+        name: "own pyrightconfig outside of the inputs extends",
+        config: PYRIGHT_OF_APP,
+        files: &[
+            ("app/src/a.py", "1\n"),
+            ("app/pyrightconfig.json", r#"{"extends":"base.json"}"#),
+            ("app/base.json", "{}"),
+        ],
+        far: "app/base.json",
+    },
     Case {
         name: "pyright extends",
         config: IN_APP,

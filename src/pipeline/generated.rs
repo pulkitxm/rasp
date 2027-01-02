@@ -306,6 +306,9 @@ pub(super) fn digest(around: &Around, node: &Node, read: &[(&Path, &Content)]) -
         };
         for path in settings {
             search.root = path.parent().unwrap_or(dir).to_path_buf();
+            if search.root == *dir && search.is_new(path) {
+                _ = search.found.insert(path.clone());
+            }
             _ = search.settings(path);
         }
         let environments = content.files.iter();
