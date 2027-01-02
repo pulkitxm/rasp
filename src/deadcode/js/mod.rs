@@ -4632,7 +4632,7 @@ fn cycles(graph: &Graph<'_>) -> Vec<Issue> {
         .collect()
 }
 
-fn resolver(types: bool) -> Resolver {
+pub(crate) fn resolver(types: bool) -> Resolver {
     let mut conditions: Vec<String> = Vec::new();
     if types {
         conditions.push("types".to_owned());

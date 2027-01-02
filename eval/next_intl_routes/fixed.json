@@ -1,0 +1,3766 @@
+[
+  {
+    "config": {
+      "routing": {
+        "locales": ["en", "de", "pt-BR"],
+        "defaultLocale": "en",
+        "localePrefix": { "mode": "always" },
+        "domains": [
+          { "domain": "one.example", "defaultLocale": "en", "locales": ["en"] },
+          { "domain": "two.example", "defaultLocale": "de", "locales": ["de"] }
+        ],
+        "localeDetection": true,
+        "localeCookie": true,
+        "alternateLinks": true
+      },
+      "basePath": "",
+      "trailingSlash": false
+    },
+    "requests": [
+      {
+        "url": "http://two.example:8080/EN/news?a=1&b=%20x&b=2",
+        "headers": {
+          "accept-language": "fr",
+          "host": "two.example:8080",
+          "x-forwarded-proto": "javascript",
+          "sec-fetch-dest": "document"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://two.example:8080/en/news?a=1&b=%20x&b=2",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/[slug]?a=1",
+        "headers": {
+          "accept-language": "lb",
+          "host": "localhost:3000",
+          "sec-fetch-dest": "document"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://localhost:3000/de/[slug]?a=1",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://evil.example/EN/news/20-24-05",
+        "headers": {
+          "accept-language": "de;level=1;q=0.3,en;q=0.4",
+          "host": "evil.example",
+          "sec-fetch-dest": "image"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://evil.example/en/news/20-24-05",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/about?q=%C3%BC",
+        "headers": { "accept-language": ",,", "host": "evil.example" },
+        "expected": {
+          "status": 307,
+          "location": "http://localhost:3000/en/about?q=%C3%BC",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/finden?q=%C3%BC",
+        "headers": {
+          "accept-language": "ja-JP",
+          "host": "evil.example",
+          "x-forwarded-host": "evil.example"
+        },
+        "expected": {
+          "status": 307,
+          "location": "https://localhost:3000/en/finden?q=%C3%BC",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://two.example:8080/news/20-24-05?a=1&b=%20x&b=2",
+        "headers": {
+          "accept-language": "de;q=0",
+          "host": "two.example:8080",
+          "x-forwarded-host": "one.example",
+          "x-forwarded-proto": "javascript"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://one.example/en/news/20-24-05?a=1&b=%20x&b=2",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/e%CC%81?a=1&b=%20x&b=2",
+        "headers": {
+          "accept-language": "uk,ru;q=0.9,ar;q=0.2",
+          "host": "evil.example"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://localhost:3000/en/e%CC%81?a=1&b=%20x&b=2",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/de/a%2Fb?",
+        "headers": {
+          "accept-language": "ca",
+          "host": "ONE.example",
+          "sec-fetch-dest": "empty"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": null,
+          "language": "de",
+          "cookie": null,
+          "link": "<https://one.example/en/a%2Fb>; rel=\"alternate\"; hreflang=\"en\", <https://two.example/de/a%2Fb>; rel=\"alternate\"; hreflang=\"de\""
+        }
+      }
+    ]
+  },
+  {
+    "config": {
+      "routing": {
+        "locales": ["en", "de", "pt-BR"],
+        "defaultLocale": "en",
+        "localePrefix": { "mode": "as-needed" },
+        "pathnames": {
+          "/": "/",
+          "/about": { "de": "/über-uns", "pt-BR": "/sobre" },
+          "/shop": "/store",
+          "/news": { "de": "/neuigkeiten" },
+          "/news/[slug]": {
+            "de": "/neuigkeiten/[slug]",
+            "pt-BR": "/noticias/[slug]"
+          },
+          "/news/just-in": { "de": "/neuigkeiten/aktuell" },
+          "/news/[year]-[month]": { "de": "/neuigkeiten/im/[month]/[year]" },
+          "/docs/[...path]": {
+            "en": "/docs/[...path]",
+            "de": "/hilfe/[...path]"
+          },
+          "/find/[[...filters]]": { "de": "/finden/[[...filters]]" },
+          "/user/[id]/posts/[post]": { "de": "/nutzer/[id]/[post]" },
+          "/team": { "de": "/about" }
+        },
+        "domains": [
+          { "domain": "one.example", "defaultLocale": "en", "locales": ["en"] },
+          {
+            "domain": "two.example:8080",
+            "defaultLocale": "de",
+            "locales": ["de", "pt-BR"]
+          }
+        ],
+        "localeDetection": true,
+        "localeCookie": true,
+        "alternateLinks": true
+      },
+      "basePath": "",
+      "trailingSlash": true
+    },
+    "requests": [
+      {
+        "url": "https://localhost:3000/en/e%CC%81/?",
+        "headers": {
+          "accept-language": "en-GB,en-US;q=0.9,en;q=0.8",
+          "host": "two.example"
+        },
+        "expected": {
+          "status": 307,
+          "location": "https://localhost:3000/e%CC%81/",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://evil.example/pt-BR/neuigkeiten/a-story",
+        "headers": {
+          "accept-language": "de;q=0.2,en;q=0.8",
+          "cookie": "NEXT_LOCALE=DE",
+          "host": "evil.example"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://evil.example/pt-BR/noticias/a-story/",
+          "rewrite": null,
+          "language": null,
+          "cookie": "next_locale=pt-br; path=/; samesite=lax",
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/pt-BR/hilfe/a/b?a=1",
+        "headers": { "accept-language": "zh-TW", "host": "two.example:8080" },
+        "expected": {
+          "status": 307,
+          "location": "http://two.example:8080/pt-BR/docs/a/b/?a=1",
+          "rewrite": null,
+          "language": null,
+          "cookie": "next_locale=pt-br; path=/; samesite=lax",
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/hilfe/a/b?next=//evil.example",
+        "headers": {
+          "accept-language": "de-AT,de;q=0.9,en;q=0.8",
+          "host": "two.example",
+          "sec-fetch-dest": "document"
+        },
+        "expected": {
+          "status": 307,
+          "location": "https://localhost:3000/de/hilfe/a/b/?next=//evil.example",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://evil.example/news/a-story/?a=1&b=%20x&b=2",
+        "headers": { "accept-language": "xx,de;q=0.1", "host": "evil.example" },
+        "expected": {
+          "status": 307,
+          "location": "http://evil.example/de/neuigkeiten/a-story/?a=1&b=%20x&b=2",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/PT-BR/team?q=%C3%BC",
+        "headers": {
+          "accept-language": "gsw",
+          "cookie": "OTHER=xx",
+          "host": "one.example"
+        },
+        "expected": {
+          "status": 307,
+          "location": "https://two.example:8080/pt-BR/team/?q=%C3%BC",
+          "rewrite": null,
+          "language": null,
+          "cookie": "next_locale=pt-br; path=/; samesite=lax",
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/en/news/2024-05?q=%C3%BC",
+        "headers": {
+          "accept-language": "a,b",
+          "host": "localhost:3000",
+          "x-forwarded-host": "evil.example"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://localhost:3000/news/2024-05/?q=%C3%BC",
+          "rewrite": null,
+          "language": null,
+          "cookie": "next_locale=en; path=/; samesite=lax",
+          "link": null
+        }
+      },
+      {
+        "url": "http://two.example:8080/?a=1",
+        "headers": {
+          "accept-language": "de;q=0",
+          "cookie": "NEXT_LOCALE=<script>",
+          "host": "two.example:8080"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "http://two.example:8080/de?a=1",
+          "language": "de",
+          "cookie": "next_locale=de; path=/; samesite=lax",
+          "link": "<http://one.example/>; rel=\"alternate\"; hreflang=\"en\", <http://two.example:8080/>; rel=\"alternate\"; hreflang=\"de\", <http://two.example:8080/pt-BR/>; rel=\"alternate\"; hreflang=\"pt-BR\""
+        }
+      }
+    ]
+  },
+  {
+    "config": {
+      "routing": {
+        "locales": ["ja"],
+        "defaultLocale": "ja",
+        "localePrefix": { "mode": "always", "prefixes": {} },
+        "localeDetection": true,
+        "localeCookie": true,
+        "alternateLinks": true
+      },
+      "basePath": "",
+      "trailingSlash": false
+    },
+    "requests": [
+      {
+        "url": "https://localhost:3000/ja/noticias/%E4%BD%A0?next=//evil.example",
+        "headers": {
+          "accept-language": "en_US",
+          "cookie": "NEXT_LOCALE=DE",
+          "host": "localhost:3000",
+          "x-forwarded-host": "one.example, evil.example",
+          "sec-fetch-dest": "document"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": null,
+          "language": "ja",
+          "cookie": "next_locale=ja; path=/; samesite=lax",
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/ja/news/20-24-05?a=1",
+        "headers": {
+          "accept-language": "de-AT,de;q=0.9,en;q=0.8",
+          "host": "two.example:8080",
+          "x-forwarded-host": "two.example:8080",
+          "x-forwarded-port": "443"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": null,
+          "language": "ja",
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://evil.example/shop",
+        "headers": {
+          "accept-language": "*",
+          "host": "evil.example",
+          "x-forwarded-proto": "https,http",
+          "sec-fetch-dest": "image"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://evil.example/ja/shop",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/JA/a%2Fb",
+        "headers": { "accept-language": "xx,de;q=0.1", "host": "ONE.example" },
+        "expected": {
+          "status": 307,
+          "location": "http://localhost:3000/ja/a%2Fb",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/ja/news/20-24-05?next=//evil.example",
+        "headers": {
+          "accept-language": "pt-PT,pt;q=0.9",
+          "host": "ONE.example",
+          "sec-fetch-dest": "empty"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": null,
+          "language": "ja",
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://evil.example/@evil.example?a=1",
+        "headers": {
+          "accept-language": "xx,de;q=0.1",
+          "host": "evil.example",
+          "x-forwarded-port": "abc"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://evil.example/ja/@evil.example?a=1",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/ja/a%2520b?q=%C3%BC",
+        "headers": {
+          "accept-language": "sr-Latn-RS",
+          "cookie": "NEXT_LOCALE=DE",
+          "host": "evil.example",
+          "x-forwarded-host": "one.example"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": null,
+          "language": "ja",
+          "cookie": "next_locale=ja; path=/; samesite=lax",
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/JA/%c3%bcber-uns?a=1&b=%20x&b=2",
+        "headers": { "accept-language": "en", "host": "two.example" },
+        "expected": {
+          "status": 307,
+          "location": "https://localhost:3000/ja/%c3%bcber-uns?a=1&b=%20x&b=2",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      }
+    ]
+  },
+  {
+    "config": {
+      "routing": {
+        "locales": ["ja"],
+        "defaultLocale": "ja",
+        "localePrefix": { "mode": "as-needed" },
+        "domains": [
+          { "domain": "one.example", "defaultLocale": "ja", "locales": ["ja"] }
+        ],
+        "localeDetection": true,
+        "localeCookie": {
+          "name": "LANGUAGE",
+          "maxAge": 31536000,
+          "sameSite": "strict",
+          "secure": true
+        },
+        "alternateLinks": false
+      },
+      "basePath": "/base",
+      "trailingSlash": false
+    },
+    "requests": [
+      {
+        "url": "http://localhost:3000/base/%c3%bcber-uns?a=1",
+        "headers": {
+          "accept-language": "de;level=1;q=0.3,en;q=0.4",
+          "cookie": "LANGUAGE=xx",
+          "host": "evil.example",
+          "x-forwarded-host": "one.example, evil.example",
+          "x-forwarded-proto": "javascript"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "http://localhost:3000/base/ja/%c3%bcber-uns?a=1",
+          "language": "ja",
+          "cookie": "language=ja; max-age=31536000; path=/base; samesite=strict; secure",
+          "link": null
+        }
+      },
+      {
+        "url": "http://evil.example/base/neuigkeiten/aktuell?",
+        "headers": {
+          "accept-language": "de;q=0.2,en;q=0.8",
+          "host": "evil.example",
+          "sec-fetch-dest": "empty"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "http://evil.example/base/ja/neuigkeiten/aktuell",
+          "language": "ja",
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/base/ja/a%2520b",
+        "headers": {
+          "accept-language": "nl,fy;q=0.8",
+          "host": "localhost:3000",
+          "x-forwarded-host": "two.example:8080",
+          "x-forwarded-proto": "http",
+          "sec-fetch-dest": "empty"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://localhost:3000/base/a%2520b",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/base/ja/about?",
+        "headers": {
+          "accept-language": "de;q=0.2,en;q=0.8",
+          "host": "ONE.example"
+        },
+        "expected": {
+          "status": 307,
+          "location": "https://localhost:3000/base/about",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/base/nutzer/7/9?q=%C3%BC",
+        "headers": {
+          "accept-language": "zh-TW",
+          "cookie": "OTHER=xx",
+          "host": "evil.example",
+          "x-forwarded-host": "evil.example/x"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "http://localhost:3000/base/ja/nutzer/7/9?q=%C3%BC",
+          "language": "ja",
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/base/ja/about/?a=1&b=%20x&b=2",
+        "headers": {
+          "accept-language": "es-MX",
+          "cookie": "LANGUAGE=DE",
+          "host": "evil.example"
+        },
+        "expected": {
+          "status": 307,
+          "location": "https://localhost:3000/base/about?a=1&b=%20x&b=2",
+          "rewrite": null,
+          "language": null,
+          "cookie": "language=ja; max-age=31536000; path=/base; samesite=strict; secure",
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/base/news/just-in?next=//evil.example",
+        "headers": {
+          "accept-language": "de;q=abc,en",
+          "host": "two.example",
+          "x-forwarded-host": "evil.example"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "https://localhost:3000/base/ja/news/just-in?next=//evil.example",
+          "language": "ja",
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/base/finden/red/xl?q=%C3%BC",
+        "headers": {
+          "accept-language": "*",
+          "host": "localhost:3000",
+          "x-forwarded-host": "two.example"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "http://localhost:3000/base/ja/finden/red/xl?q=%C3%BC",
+          "language": "ja",
+          "cookie": "language=ja; max-age=31536000; path=/base; samesite=strict; secure",
+          "link": null
+        }
+      }
+    ]
+  },
+  {
+    "config": {
+      "routing": {
+        "locales": ["ja"],
+        "defaultLocale": "ja",
+        "localePrefix": { "mode": "always", "prefixes": {} },
+        "domains": [
+          { "domain": "one.example", "defaultLocale": "ja", "locales": ["ja"] }
+        ],
+        "localeDetection": true,
+        "localeCookie": false,
+        "alternateLinks": true
+      },
+      "basePath": "",
+      "trailingSlash": false
+    },
+    "requests": [
+      {
+        "url": "http://localhost:3000/%2Fevil.example?a=1&b=%20x&b=2",
+        "headers": {
+          "accept-language": "",
+          "host": "two.example:8080",
+          "sec-fetch-dest": "document"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://localhost:3000/ja/%2Fevil.example?a=1&b=%20x&b=2",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/ja/docs/a/b/c",
+        "headers": {
+          "accept-language": "de;q=abc,en",
+          "host": "evil.example",
+          "x-forwarded-host": "two.example:8080"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": null,
+          "language": "ja",
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/JA/find/red?q=%C3%BC",
+        "headers": {
+          "accept-language": "sr-Latn-RS",
+          "cookie": "NEXT_LOCALE=xx",
+          "host": "ONE.example",
+          "x-forwarded-port": "443",
+          "sec-fetch-dest": "empty"
+        },
+        "expected": {
+          "status": 307,
+          "location": "https://localhost:3000/ja/find/red?q=%C3%BC",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/ja/100%25?",
+        "headers": {
+          "accept-language": "sr-Latn-RS",
+          "cookie": "NEXT_LOCALE=<script>",
+          "host": "one.example"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": null,
+          "language": "ja",
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://two.example/neuigkeiten/a-story?q=%C3%BC",
+        "headers": {
+          "accept-language": "de;level=1;q=0.3,en;q=0.4",
+          "host": "two.example",
+          "sec-fetch-dest": "document"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://two.example/ja/neuigkeiten/a-story?q=%C3%BC",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/english?q=%C3%BC",
+        "headers": {
+          "accept-language": "zh-TW",
+          "cookie": "NEXT_LOCALE=",
+          "host": "two.example:8080",
+          "x-forwarded-host": "two.example"
+        },
+        "expected": {
+          "status": 307,
+          "location": "https://localhost:3000/ja/english?q=%C3%BC",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://evil.example/ja/a%2Fb",
+        "headers": {
+          "accept-language": "de;q=abc,en",
+          "host": "evil.example",
+          "x-forwarded-proto": "http",
+          "x-forwarded-port": "443"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": null,
+          "language": "ja",
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/ja/neuigkeiten/just-in?a=1",
+        "headers": {
+          "accept-language": "zh-TW",
+          "cookie": "NEXT_LOCALE=",
+          "host": "localhost:3000",
+          "x-forwarded-proto": "javascript"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": null,
+          "language": "ja",
+          "cookie": null,
+          "link": null
+        }
+      }
+    ]
+  },
+  {
+    "config": {
+      "routing": {
+        "locales": ["en", "de", "pt-BR"],
+        "defaultLocale": "en",
+        "localePrefix": {
+          "mode": "as-needed",
+          "prefixes": { "de": "/ger", "pt-BR": "/br/pt" }
+        },
+        "localeDetection": true,
+        "localeCookie": true,
+        "alternateLinks": true
+      },
+      "basePath": "/base",
+      "trailingSlash": false
+    },
+    "requests": [
+      {
+        "url": "https://localhost:3000/base/neuigkeiten/just-in/?a=1",
+        "headers": { "host": "localhost:3000" },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "https://localhost:3000/base/en/neuigkeiten/just-in?a=1",
+          "language": "en",
+          "cookie": "next_locale=en; path=/base; samesite=lax",
+          "link": "<https://localhost:3000/base/neuigkeiten/just-in>; rel=\"alternate\"; hreflang=\"en\", <https://localhost:3000/base/ger/neuigkeiten/just-in>; rel=\"alternate\"; hreflang=\"de\", <https://localhost:3000/base/br/pt/neuigkeiten/just-in>; rel=\"alternate\"; hreflang=\"pt-BR\", <https://localhost:3000/base/neuigkeiten/just-in>; rel=\"alternate\"; hreflang=\"x-default\""
+        }
+      },
+      {
+        "url": "http://localhost:3000/base/ger/%?",
+        "headers": { "cookie": "OTHER=", "host": "evil.example" },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://evil.example/base/de/neuigkeiten/a-story?",
+        "headers": {
+          "accept-language": "es-MX",
+          "cookie": "OTHER=pt-BR",
+          "host": "evil.example"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "http://evil.example/base/en/de/neuigkeiten/a-story",
+          "language": "en",
+          "cookie": null,
+          "link": "<http://evil.example/base/de/neuigkeiten/a-story>; rel=\"alternate\"; hreflang=\"en\", <http://evil.example/base/ger/de/neuigkeiten/a-story>; rel=\"alternate\"; hreflang=\"de\", <http://evil.example/base/br/pt/de/neuigkeiten/a-story>; rel=\"alternate\"; hreflang=\"pt-BR\", <http://evil.example/base/de/neuigkeiten/a-story>; rel=\"alternate\"; hreflang=\"x-default\""
+        }
+      },
+      {
+        "url": "http://localhost:3000/base/e%CC%81",
+        "headers": {
+          "accept-language": "lb",
+          "cookie": "NEXT_LOCALE=DE",
+          "host": "localhost:3000"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://localhost:3000/base/ger/e%CC%81",
+          "rewrite": null,
+          "language": null,
+          "cookie": "next_locale=de; path=/base; samesite=lax",
+          "link": null
+        }
+      },
+      {
+        "url": "http://two.example/base/br/pt/unknown?q=%C3%BC",
+        "headers": {
+          "accept-language": "nl,fy;q=0.8",
+          "cookie": "NEXT_LOCALE=",
+          "host": "two.example"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "http://two.example/base/pt-BR/unknown?q=%C3%BC",
+          "language": "pt-BR",
+          "cookie": "next_locale=pt-br; path=/base; samesite=lax",
+          "link": "<http://two.example/base/unknown>; rel=\"alternate\"; hreflang=\"en\", <http://two.example/base/ger/unknown>; rel=\"alternate\"; hreflang=\"de\", <http://two.example/base/br/pt/unknown>; rel=\"alternate\"; hreflang=\"pt-BR\", <http://two.example/base/unknown>; rel=\"alternate\"; hreflang=\"x-default\""
+        }
+      },
+      {
+        "url": "https://localhost:3000/base/de/news/2024-05",
+        "headers": {
+          "accept-language": "es-US",
+          "cookie": "NEXT_LOCALE=xx",
+          "host": "one.example",
+          "x-forwarded-host": "evil.example/x",
+          "sec-fetch-dest": "image"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "https://localhost:3000/base/en/de/news/2024-05",
+          "language": "en",
+          "cookie": null,
+          "link": "<https://evil.example/base/de/news/2024-05>; rel=\"alternate\"; hreflang=\"en\", <https://evil.example/base/ger/de/news/2024-05>; rel=\"alternate\"; hreflang=\"de\", <https://evil.example/base/br/pt/de/news/2024-05>; rel=\"alternate\"; hreflang=\"pt-BR\", <https://evil.example/base/de/news/2024-05>; rel=\"alternate\"; hreflang=\"x-default\""
+        }
+      },
+      {
+        "url": "https://localhost:3000/base/docs/a/%2E",
+        "headers": {
+          "accept-language": "en_US",
+          "cookie": "OTHER=xx",
+          "host": "ONE.example"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "https://localhost:3000/base/en/docs/a",
+          "language": "en",
+          "cookie": "next_locale=en; path=/base; samesite=lax",
+          "link": "<https://one.example/base/docs/a>; rel=\"alternate\"; hreflang=\"en\", <https://one.example/base/ger/docs/a>; rel=\"alternate\"; hreflang=\"de\", <https://one.example/base/br/pt/docs/a>; rel=\"alternate\"; hreflang=\"pt-BR\", <https://one.example/base/docs/a>; rel=\"alternate\"; hreflang=\"x-default\""
+        }
+      },
+      {
+        "url": "https://localhost:3000/base/de/@evil.example/",
+        "headers": {
+          "accept-language": "gsw",
+          "host": "ONE.example",
+          "x-forwarded-proto": "https,http"
+        },
+        "expected": {
+          "status": 307,
+          "location": "https://localhost:3000/base/ger/de/@evil.example",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      }
+    ]
+  },
+  {
+    "config": {
+      "routing": {
+        "locales": ["en", "de", "pt-BR"],
+        "defaultLocale": "en",
+        "localePrefix": { "mode": "never" },
+        "domains": [
+          { "domain": "one.example", "defaultLocale": "en", "locales": ["en"] },
+          {
+            "domain": "two.example:8080",
+            "defaultLocale": "de",
+            "locales": ["de", "pt-BR"],
+            "localePrefix": "never"
+          }
+        ],
+        "localeDetection": true,
+        "localeCookie": true,
+        "alternateLinks": false
+      },
+      "basePath": "",
+      "trailingSlash": false
+    },
+    "requests": [
+      {
+        "url": "http://localhost:3000/find/red?a=1",
+        "headers": {
+          "accept-language": "de;level=1;q=0.3,en;q=0.4",
+          "host": "localhost:3000",
+          "x-forwarded-host": "evil.example/x"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "http://localhost:3000/en/find/red?a=1",
+          "language": "en",
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/docs/a/b/c?",
+        "headers": {
+          "accept-language": "de-AT,de;q=0.9,en;q=0.8",
+          "host": "one.example"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "https://localhost:3000/en/docs/a/b/c",
+          "language": "en",
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/deep/er/path?a=1&b=%20x&b=2",
+        "headers": {
+          "accept-language": "sr-Latn-RS",
+          "cookie": "NEXT_LOCALE=<script>",
+          "host": "ONE.example"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "http://localhost:3000/en/deep/er/path?a=1&b=%20x&b=2",
+          "language": "en",
+          "cookie": "next_locale=en; path=/; samesite=lax",
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/EN/docs/a/b/c?q=%C3%BC",
+        "headers": {
+          "accept-language": "en-GB,en-US;q=0.9,en;q=0.8",
+          "host": "evil.example",
+          "sec-fetch-dest": "empty"
+        },
+        "expected": {
+          "status": 307,
+          "location": "https://localhost:3000/docs/a/b/c?q=%C3%BC",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://two.example:8080/%c3%bcber-uns?",
+        "headers": {
+          "accept-language": "de;q=0",
+          "host": "two.example:8080",
+          "x-forwarded-host": "one.example, evil.example"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "http://two.example:8080/en/%c3%bcber-uns",
+          "language": "en",
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/DE/unknown",
+        "headers": {
+          "accept-language": "es-MX",
+          "host": "localhost:3000",
+          "sec-fetch-dest": "empty"
+        },
+        "expected": {
+          "status": 307,
+          "location": "https://localhost:3000/unknown",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://ONE.example/deep/er/path",
+        "headers": {
+          "accept-language": "en-GB,en-US;q=0.9,en;q=0.8",
+          "cookie": "NEXT_LOCALE=",
+          "host": "ONE.example",
+          "x-forwarded-proto": "https,http"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "http://one.example/en/deep/er/path",
+          "language": "en",
+          "cookie": "next_locale=en; path=/; samesite=lax",
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/pt-BR/file.txt",
+        "headers": {
+          "accept-language": "gsw",
+          "host": "ONE.example",
+          "sec-fetch-dest": "image"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://localhost:3000/file.txt",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      }
+    ]
+  },
+  {
+    "config": {
+      "routing": {
+        "locales": ["ja"],
+        "defaultLocale": "ja",
+        "localePrefix": { "mode": "always" },
+        "domains": [
+          { "domain": "one.example", "defaultLocale": "ja", "locales": ["ja"] }
+        ],
+        "localeDetection": true,
+        "localeCookie": true,
+        "alternateLinks": true
+      },
+      "basePath": "/base",
+      "trailingSlash": false
+    },
+    "requests": [
+      {
+        "url": "http://localhost:3000/base/docs/a/b/c",
+        "headers": { "accept-language": "de;q=0", "host": "evil.example" },
+        "expected": {
+          "status": 307,
+          "location": "http://localhost:3000/base/ja/docs/a/b/c",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/base/neuigkeiten/a-story?q=%C3%BC",
+        "headers": {
+          "accept-language": "*",
+          "host": "two.example",
+          "x-forwarded-host": "evil.example/x"
+        },
+        "expected": {
+          "status": 307,
+          "location": "https://localhost:3000/base/ja/neuigkeiten/a-story?q=%C3%BC",
+          "rewrite": null,
+          "language": null,
+          "cookie": "next_locale=ja; path=/base; samesite=lax",
+          "link": null
+        }
+      },
+      {
+        "url": "http://two.example:8080/base/news/just-in?",
+        "headers": {
+          "accept-language": "a,b",
+          "host": "two.example:8080",
+          "x-forwarded-proto": "https",
+          "sec-fetch-dest": "document"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://two.example:8080/base/ja/news/just-in",
+          "rewrite": null,
+          "language": null,
+          "cookie": "next_locale=ja; path=/base; samesite=lax",
+          "link": null
+        }
+      },
+      {
+        "url": "http://evil.example/base/neuigkeiten/im/05/2024",
+        "headers": {
+          "accept-language": "de-AT,de;q=0.9,en;q=0.8",
+          "cookie": "NEXT_LOCALE=xx",
+          "host": "evil.example"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://evil.example/base/ja/neuigkeiten/im/05/2024",
+          "rewrite": null,
+          "language": null,
+          "cookie": "next_locale=ja; path=/base; samesite=lax",
+          "link": null
+        }
+      },
+      {
+        "url": "http://two.example:8080/base/neuigkeiten/im/05/2024?next=//evil.example",
+        "headers": {
+          "accept-language": "xx",
+          "cookie": "NEXT_LOCALE=DE",
+          "host": "two.example:8080",
+          "x-forwarded-proto": "https,http"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://two.example:8080/base/ja/neuigkeiten/im/05/2024?next=//evil.example",
+          "rewrite": null,
+          "language": null,
+          "cookie": "next_locale=ja; path=/base; samesite=lax",
+          "link": null
+        }
+      },
+      {
+        "url": "http://evil.example/base/neuigkeiten?next=//evil.example",
+        "headers": {
+          "accept-language": "de-AT,de;q=0.9,en;q=0.8",
+          "cookie": "NEXT_LOCALE=xx",
+          "host": "evil.example",
+          "x-forwarded-host": ""
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://evil.example/base/ja/neuigkeiten?next=//evil.example",
+          "rewrite": null,
+          "language": null,
+          "cookie": "next_locale=ja; path=/base; samesite=lax",
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/base/ja/%C3?a=1",
+        "headers": {
+          "accept-language": "*",
+          "host": "two.example:8080",
+          "x-forwarded-host": "evil.example/x"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/base",
+        "headers": {
+          "accept-language": "de;q=0",
+          "host": "one.example",
+          "x-forwarded-host": "two.example",
+          "x-forwarded-proto": "https,http"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://localhost:3000/base/ja",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      }
+    ]
+  },
+  {
+    "config": {
+      "routing": {
+        "locales": ["de", "en", "sr-Latn", "sr", "ar", "es-419", "es"],
+        "defaultLocale": "de",
+        "localePrefix": {
+          "mode": "as-needed",
+          "prefixes": { "sr-Latn": "/sr/latn" }
+        },
+        "domains": [
+          { "domain": "one.example", "defaultLocale": "de", "locales": ["de"] },
+          { "domain": "two.example", "defaultLocale": "en", "locales": ["en"] }
+        ],
+        "localeDetection": false,
+        "localeCookie": true,
+        "alternateLinks": true
+      },
+      "basePath": "",
+      "trailingSlash": false
+    },
+    "requests": [
+      {
+        "url": "http://localhost:3000/de/finden?a=1&b=%20x&b=2",
+        "headers": {
+          "accept-language": "de-AT,de;q=0.9,en;q=0.8",
+          "cookie": "NEXT_LOCALE=xx",
+          "host": "localhost:3000",
+          "sec-fetch-dest": "document"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://localhost:3000/finden?a=1&b=%20x&b=2",
+          "rewrite": null,
+          "language": null,
+          "cookie": "next_locale=de; path=/; samesite=lax",
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/es-419/about",
+        "headers": {
+          "accept-language": "",
+          "cookie": "NEXT_LOCALE=<script>",
+          "host": "two.example:8080"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": null,
+          "language": "es-419",
+          "cookie": "next_locale=es-419; path=/; samesite=lax",
+          "link": "<http://one.example/about>; rel=\"alternate\"; hreflang=\"de\", <http://two.example/about>; rel=\"alternate\"; hreflang=\"en\""
+        }
+      },
+      {
+        "url": "https://localhost:3000/sr/news/2024-05/",
+        "headers": {
+          "accept-language": "bs,sr;q=0.5",
+          "cookie": "NEXT_LOCALE=es",
+          "host": "ONE.example",
+          "x-forwarded-proto": "https,http",
+          "sec-fetch-dest": "empty"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": null,
+          "language": "sr",
+          "cookie": null,
+          "link": "<https://one.example/news/2024-05>; rel=\"alternate\"; hreflang=\"de\", <https://two.example/news/2024-05>; rel=\"alternate\"; hreflang=\"en\""
+        }
+      },
+      {
+        "url": "http://localhost:3000/en/noticias/%E4%BD%A0?next=//evil.example",
+        "headers": {
+          "accept-language": "en-AU",
+          "host": "localhost:3000",
+          "x-forwarded-host": "two.example",
+          "x-forwarded-port": "abc"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://two.example:3000/noticias/%E4%BD%A0?next=//evil.example",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/ES-419/hilfe/a/b",
+        "headers": {
+          "accept-language": "de;q=0",
+          "host": "two.example:8080",
+          "sec-fetch-dest": "image"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://localhost:3000/es-419/hilfe/a/b",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/docs/a/b/c?a=1",
+        "headers": {
+          "accept-language": "ar-MA",
+          "cookie": "NEXT_LOCALE=",
+          "host": "evil.example",
+          "x-forwarded-proto": "javascript"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "http://localhost:3000/de/docs/a/b/c?a=1",
+          "language": "de",
+          "cookie": "next_locale=de; path=/; samesite=lax",
+          "link": "<http://one.example/docs/a/b/c>; rel=\"alternate\"; hreflang=\"de\", <http://two.example/docs/a/b/c>; rel=\"alternate\"; hreflang=\"en\""
+        }
+      },
+      {
+        "url": "http://localhost:3000/news/%2e%2e?a=1&b=%20x&b=2",
+        "headers": {
+          "accept-language": "not a language",
+          "cookie": "NEXT_LOCALE=de",
+          "host": "localhost:3000",
+          "x-forwarded-proto": "http"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "http://localhost:3000/de?a=1&b=%20x&b=2",
+          "language": "de",
+          "cookie": null,
+          "link": "<http://one.example/>; rel=\"alternate\"; hreflang=\"de\", <http://two.example/>; rel=\"alternate\"; hreflang=\"en\""
+        }
+      },
+      {
+        "url": "http://two.example:8080/https:%2F%2Fevil.example?",
+        "headers": {
+          "accept-language": "es-MX",
+          "host": "two.example:8080",
+          "sec-fetch-dest": "image"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "http://two.example:8080/de/https:%2F%2Fevil.example",
+          "language": "de",
+          "cookie": null,
+          "link": "<http://one.example/https:%2F%2Fevil.example>; rel=\"alternate\"; hreflang=\"de\", <http://two.example/https:%2F%2Fevil.example>; rel=\"alternate\"; hreflang=\"en\""
+        }
+      }
+    ]
+  },
+  {
+    "config": {
+      "routing": {
+        "locales": ["en", "de", "pt-BR"],
+        "defaultLocale": "en",
+        "localePrefix": {
+          "mode": "as-needed",
+          "prefixes": { "de": "/ger", "pt-BR": "/br/pt" }
+        },
+        "pathnames": {
+          "/": "/",
+          "/about": { "de": "/über-uns", "pt-BR": "/sobre" },
+          "/shop": "/store",
+          "/news": { "de": "/neuigkeiten" },
+          "/news/[slug]": {
+            "de": "/neuigkeiten/[slug]",
+            "pt-BR": "/noticias/[slug]"
+          },
+          "/news/just-in": { "de": "/neuigkeiten/aktuell" },
+          "/news/[year]-[month]": { "de": "/neuigkeiten/im/[month]/[year]" },
+          "/docs/[...path]": {
+            "en": "/docs/[...path]",
+            "de": "/hilfe/[...path]"
+          },
+          "/find/[[...filters]]": { "de": "/finden/[[...filters]]" },
+          "/user/[id]/posts/[post]": { "de": "/nutzer/[id]/[post]" },
+          "/team": { "de": "/about" }
+        },
+        "domains": [
+          { "domain": "one.example", "defaultLocale": "en", "locales": ["en"] },
+          {
+            "domain": "two.example:8080",
+            "defaultLocale": "de",
+            "locales": ["de", "pt-BR"]
+          }
+        ],
+        "localeDetection": true,
+        "localeCookie": true,
+        "alternateLinks": true
+      },
+      "basePath": "",
+      "trailingSlash": false
+    },
+    "requests": [
+      {
+        "url": "http://localhost:3000/deep/er/path",
+        "headers": { "accept-language": "ca", "host": "localhost:3000" },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "http://localhost:3000/en/deep/er/path",
+          "language": "en",
+          "cookie": null,
+          "link": "<http://one.example/deep/er/path>; rel=\"alternate\"; hreflang=\"en\", <http://two.example:8080/deep/er/path>; rel=\"alternate\"; hreflang=\"de\", <http://two.example:8080/br/pt/deep/er/path>; rel=\"alternate\"; hreflang=\"pt-BR\""
+        }
+      },
+      {
+        "url": "http://localhost:3000/find/red?",
+        "headers": {
+          "accept-language": "de;q=abc,en",
+          "cookie": "NEXT_LOCALE=<script>",
+          "host": "ONE.example",
+          "x-forwarded-port": "443"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "http://localhost:3000/en/find/red",
+          "language": "en",
+          "cookie": "next_locale=en; path=/; samesite=lax",
+          "link": "<http://one.example/find/red>; rel=\"alternate\"; hreflang=\"en\", <http://two.example:8080/finden/red>; rel=\"alternate\"; hreflang=\"de\", <http://two.example:8080/br/pt/find/red>; rel=\"alternate\"; hreflang=\"pt-BR\""
+        }
+      },
+      {
+        "url": "https://localhost:3000/en/find/red",
+        "headers": {
+          "accept-language": "en-AU",
+          "host": "ONE.example",
+          "x-forwarded-host": "one.example, evil.example",
+          "x-forwarded-port": "443",
+          "sec-fetch-dest": "empty"
+        },
+        "expected": {
+          "status": 307,
+          "location": "https://localhost:3000/find/red",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/about",
+        "headers": {
+          "accept-language": "not a language",
+          "cookie": "NEXT_LOCALE=",
+          "host": "localhost:3000",
+          "x-forwarded-port": "abc"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://localhost:3000/team",
+          "rewrite": null,
+          "language": null,
+          "cookie": "next_locale=en; path=/; samesite=lax",
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/ger/user/7/posts/9?next=//evil.example",
+        "headers": {
+          "host": "ONE.example",
+          "x-forwarded-port": "8443",
+          "sec-fetch-dest": "empty"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://localhost:3000/ger/nutzer/7/9?next=//evil.example",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://two.example:8080/pt-BR/%00?a=1&b=%20x&b=2",
+        "headers": {
+          "accept-language": "sr-Latn-RS",
+          "cookie": "OTHER=<script>",
+          "host": "two.example:8080",
+          "x-forwarded-proto": "http"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "http://two.example:8080/de/pt-BR/%00?a=1&b=%20x&b=2",
+          "language": "de",
+          "cookie": "next_locale=de; path=/; samesite=lax",
+          "link": "<http://one.example/pt-BR/%00>; rel=\"alternate\"; hreflang=\"en\", <http://two.example:8080/pt-BR/%00>; rel=\"alternate\"; hreflang=\"de\", <http://two.example:8080/br/pt/pt-BR/%00>; rel=\"alternate\"; hreflang=\"pt-BR\""
+        }
+      },
+      {
+        "url": "https://localhost:3000/pt-BR/about?",
+        "headers": {
+          "accept-language": "es-ES,es;q=0.9",
+          "host": "evil.example",
+          "x-forwarded-host": "one.example",
+          "sec-fetch-dest": "image"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "https://localhost:3000/en/pt-BR/about",
+          "language": "en",
+          "cookie": null,
+          "link": "<https://one.example/pt-BR/about>; rel=\"alternate\"; hreflang=\"en\", <https://two.example:8080/pt-BR/about>; rel=\"alternate\"; hreflang=\"de\", <https://two.example:8080/br/pt/pt-BR/about>; rel=\"alternate\"; hreflang=\"pt-BR\""
+        }
+      },
+      {
+        "url": "http://evil.example/br/pt/a%2Fb?",
+        "headers": {
+          "accept-language": "es-ES,es;q=0.9",
+          "cookie": "OTHER=xx",
+          "host": "evil.example",
+          "x-forwarded-host": "one.example",
+          "x-forwarded-port": "abc"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://two.example:8080/br/pt/a%2Fb",
+          "rewrite": null,
+          "language": null,
+          "cookie": "next_locale=pt-br; path=/; samesite=lax",
+          "link": null
+        }
+      }
+    ]
+  },
+  {
+    "config": {
+      "routing": {
+        "locales": ["en-US", "en-GB", "fr-CA", "fr-FR", "zh-Hant", "zh"],
+        "defaultLocale": "en-US",
+        "localePrefix": { "mode": "never" },
+        "pathnames": {
+          "/": "/",
+          "/about": { "en-GB": "/über-uns", "fr-CA": "/sobre" },
+          "/shop": "/store",
+          "/news": { "en-GB": "/neuigkeiten" },
+          "/news/[slug]": {
+            "en-GB": "/neuigkeiten/[slug]",
+            "fr-CA": "/noticias/[slug]"
+          },
+          "/news/just-in": { "en-GB": "/neuigkeiten/aktuell" },
+          "/news/[year]-[month]": { "en-GB": "/neuigkeiten/im/[month]/[year]" },
+          "/docs/[...path]": {
+            "en-US": "/docs/[...path]",
+            "en-GB": "/hilfe/[...path]"
+          },
+          "/find/[[...filters]]": { "en-GB": "/finden/[[...filters]]" },
+          "/user/[id]/posts/[post]": { "en-GB": "/nutzer/[id]/[post]" },
+          "/team": { "en-GB": "/about" }
+        },
+        "domains": [
+          {
+            "domain": "one.example",
+            "defaultLocale": "en-US",
+            "locales": ["en-US"]
+          },
+          {
+            "domain": "two.example:8080",
+            "defaultLocale": "en-GB",
+            "locales": ["en-GB", "fr-CA", "fr-FR", "zh-Hant", "zh"],
+            "localePrefix": "never"
+          }
+        ],
+        "localeDetection": false,
+        "localeCookie": true,
+        "alternateLinks": true
+      },
+      "basePath": "/base",
+      "trailingSlash": false
+    },
+    "requests": [
+      {
+        "url": "http://one.example/base/fr-fr/neuigkeiten/just-in?next=//evil.example",
+        "headers": {
+          "accept-language": "es-ES,es;q=0.9",
+          "host": "one.example",
+          "x-forwarded-host": "one.example",
+          "sec-fetch-dest": "document"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://two.example:8080/base/news/just-in?next=//evil.example",
+          "rewrite": null,
+          "language": null,
+          "cookie": "next_locale=fr-fr; path=/base; samesite=lax",
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/base/zh/a+b;c=d",
+        "headers": { "host": "one.example" },
+        "expected": {
+          "status": 307,
+          "location": "http://two.example:8080/base/a+b;c=d",
+          "rewrite": null,
+          "language": null,
+          "cookie": "next_locale=zh; path=/base; samesite=lax",
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/base/news?a=1",
+        "headers": {
+          "accept-language": ",,",
+          "cookie": "NEXT_LOCALE=xx",
+          "host": "ONE.example",
+          "x-forwarded-host": "evil.example",
+          "x-forwarded-port": "443"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "http://localhost:3000/base/en-US/news?a=1",
+          "language": "en-US",
+          "cookie": "next_locale=en-us; path=/base; samesite=lax",
+          "link": null
+        }
+      },
+      {
+        "url": "http://two.example:8080/base/zh/<b>/",
+        "headers": {
+          "accept-language": "pt-PT,pt;q=0.9",
+          "host": "two.example:8080",
+          "x-forwarded-proto": "https",
+          "sec-fetch-dest": "empty"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://two.example:8080/base/%3Cb%3E",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://one.example/base/en-gb/unknown?a=1",
+        "headers": {
+          "accept-language": "a,b",
+          "cookie": "NEXT_LOCALE=zh-Hant",
+          "host": "one.example"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://two.example:8080/base/unknown?a=1",
+          "rewrite": null,
+          "language": null,
+          "cookie": "next_locale=en-gb; path=/base; samesite=lax",
+          "link": null
+        }
+      },
+      {
+        "url": "http://one.example/base/%EF%BC%8Fevil.example?a=1",
+        "headers": {
+          "accept-language": "de",
+          "cookie": "NEXT_LOCALE=DE",
+          "host": "one.example"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "http://one.example/base/en-US/%EF%BC%8Fevil.example?a=1",
+          "language": "en-US",
+          "cookie": "next_locale=en-us; path=/base; samesite=lax",
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/base/fr-FR/neuigkeiten/im/05/2024/",
+        "headers": {
+          "accept-language": "uk,ru;q=0.9,ar;q=0.2",
+          "cookie": "NEXT_LOCALE=en-GB",
+          "host": "one.example",
+          "sec-fetch-dest": "empty"
+        },
+        "expected": {
+          "status": 307,
+          "location": "https://two.example:8080/base/news/2024-05",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/base/;@evil.example",
+        "headers": {
+          "accept-language": "pt-PT,pt;q=0.9",
+          "host": "evil.example"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "http://localhost:3000/base/en-US/;@evil.example",
+          "language": "en-US",
+          "cookie": null,
+          "link": null
+        }
+      }
+    ]
+  },
+  {
+    "config": {
+      "routing": {
+        "locales": ["en-US", "en-GB", "fr-CA", "fr-FR", "zh-Hant", "zh"],
+        "defaultLocale": "en-US",
+        "localePrefix": {
+          "mode": "always",
+          "prefixes": {
+            "en-US": "/us",
+            "en-GB": "/uk",
+            "fr-CA": "/ca/fr",
+            "fr-FR": "/fr"
+          }
+        },
+        "pathnames": {
+          "/": "/",
+          "/about": { "en-GB": "/über-uns", "fr-CA": "/sobre" },
+          "/shop": "/store",
+          "/news": { "en-GB": "/neuigkeiten" },
+          "/news/[slug]": {
+            "en-GB": "/neuigkeiten/[slug]",
+            "fr-CA": "/noticias/[slug]"
+          },
+          "/news/just-in": { "en-GB": "/neuigkeiten/aktuell" },
+          "/news/[year]-[month]": { "en-GB": "/neuigkeiten/im/[month]/[year]" },
+          "/docs/[...path]": {
+            "en-US": "/docs/[...path]",
+            "en-GB": "/hilfe/[...path]"
+          },
+          "/find/[[...filters]]": { "en-GB": "/finden/[[...filters]]" },
+          "/user/[id]/posts/[post]": { "en-GB": "/nutzer/[id]/[post]" },
+          "/team": { "en-GB": "/about" }
+        },
+        "localeDetection": true,
+        "localeCookie": { "path": "/shop", "domain": "example" },
+        "alternateLinks": true
+      },
+      "basePath": "",
+      "trailingSlash": true
+    },
+    "requests": [
+      {
+        "url": "http://localhost:3000/?q=%C3%BC",
+        "headers": {
+          "accept-language": "xx,de;q=0.1",
+          "host": "evil.example",
+          "x-forwarded-host": "one.example"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://localhost:3000/us/?q=%C3%BC",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/fr-CA/news",
+        "headers": {
+          "accept-language": "zh-TW",
+          "host": "two.example",
+          "x-forwarded-proto": "https"
+        },
+        "expected": {
+          "status": 307,
+          "location": "https://localhost:3000/zh-Hant/fr-CA/news/",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/deep/er/path",
+        "headers": {
+          "accept-language": "hr",
+          "host": "one.example",
+          "x-forwarded-proto": "javascript"
+        },
+        "expected": {
+          "status": 307,
+          "location": "https://localhost:3000/us/deep/er/path/",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://ONE.example/docs/a",
+        "headers": {
+          "accept-language": "nl,fy;q=0.8",
+          "cookie": "NEXT_LOCALE=<script>",
+          "host": "ONE.example",
+          "x-forwarded-host": "evil.example"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://one.example/us/docs/a/",
+          "rewrite": null,
+          "language": null,
+          "cookie": "domain=example; next_locale=en-us; path=/shop; samesite=lax",
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/us/sobre",
+        "headers": {
+          "accept-language": "de;q=abc,en",
+          "host": "one.example",
+          "sec-fetch-dest": "document"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://localhost:3000/us/about/",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://ONE.example/finden?a=1",
+        "headers": { "accept-language": "sr-Latn-RS", "host": "ONE.example" },
+        "expected": {
+          "status": 307,
+          "location": "http://one.example/us/find/?a=1",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/CA/FR/file.txt?q=%C3%BC",
+        "headers": {
+          "accept-language": "DE-de",
+          "cookie": "OTHER=fr-CA",
+          "host": "ONE.example"
+        },
+        "expected": {
+          "status": 307,
+          "location": "https://localhost:3000/ca/fr/file.txt/?q=%C3%BC",
+          "rewrite": null,
+          "language": null,
+          "cookie": "domain=example; next_locale=fr-ca; path=/shop; samesite=lax",
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/news",
+        "headers": {
+          "accept-language": "en_US",
+          "cookie": "NEXT_LOCALE=en-US",
+          "host": "two.example:8080",
+          "x-forwarded-proto": "https",
+          "sec-fetch-dest": "empty"
+        },
+        "expected": {
+          "status": 307,
+          "location": "https://localhost:3000/us/news/",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      }
+    ]
+  },
+  {
+    "config": {
+      "routing": {
+        "locales": ["en-US", "en-GB", "fr-CA", "fr-FR", "zh-Hant", "zh"],
+        "defaultLocale": "en-US",
+        "localePrefix": { "mode": "as-needed" },
+        "pathnames": {
+          "/": "/",
+          "/about": { "en-GB": "/über-uns", "fr-CA": "/sobre" },
+          "/shop": "/store",
+          "/news": { "en-GB": "/neuigkeiten" },
+          "/news/[slug]": {
+            "en-GB": "/neuigkeiten/[slug]",
+            "fr-CA": "/noticias/[slug]"
+          },
+          "/news/just-in": { "en-GB": "/neuigkeiten/aktuell" },
+          "/news/[year]-[month]": { "en-GB": "/neuigkeiten/im/[month]/[year]" },
+          "/docs/[...path]": {
+            "en-US": "/docs/[...path]",
+            "en-GB": "/hilfe/[...path]"
+          },
+          "/find/[[...filters]]": { "en-GB": "/finden/[[...filters]]" },
+          "/user/[id]/posts/[post]": { "en-GB": "/nutzer/[id]/[post]" },
+          "/team": { "en-GB": "/about" }
+        },
+        "domains": [
+          {
+            "domain": "one.example",
+            "defaultLocale": "en-US",
+            "locales": ["en-US"]
+          },
+          {
+            "domain": "two.example:8080",
+            "defaultLocale": "en-GB",
+            "locales": ["en-GB", "fr-CA", "fr-FR", "zh-Hant", "zh"],
+            "localePrefix": "as-needed"
+          }
+        ],
+        "localeDetection": true,
+        "localeCookie": { "path": "/shop", "domain": "example" },
+        "alternateLinks": false
+      },
+      "basePath": "",
+      "trailingSlash": true
+    },
+    "requests": [
+      {
+        "url": "http://localhost:3000/FR-CA/noticias/%E4%BD%A0?a=1",
+        "headers": {
+          "accept-language": "DE-de",
+          "cookie": "OTHER=<script>",
+          "host": "localhost:3000",
+          "x-forwarded-host": "evil.example"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://localhost:3000/fr-CA/noticias/%E4%BD%A0/?a=1",
+          "rewrite": null,
+          "language": null,
+          "cookie": "domain=example; next_locale=fr-ca; path=/shop; samesite=lax",
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/%C3%BCber-uns/",
+        "headers": { "accept-language": "fr", "host": "ONE.example" },
+        "expected": {
+          "status": 307,
+          "location": "https://localhost:3000/fr-FR/about/",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://ONE.example/FR-FR/%c3%bcber-uns",
+        "headers": {
+          "accept-language": "nl,fy;q=0.8",
+          "host": "ONE.example",
+          "sec-fetch-dest": "empty"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://one.example/fr-FR/%c3%bcber-uns/",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/fr-CA/neuigkeiten?a=1&b=%20x&b=2",
+        "headers": {
+          "accept-language": "de",
+          "host": "localhost:3000",
+          "x-forwarded-port": "443"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://localhost:3000/fr-CA/news/?a=1&b=%20x&b=2",
+          "rewrite": null,
+          "language": null,
+          "cookie": "domain=example; next_locale=fr-ca; path=/shop; samesite=lax",
+          "link": null
+        }
+      },
+      {
+        "url": "http://one.example/FR-CA/news?a=1&b=%20x&b=2",
+        "headers": {
+          "accept-language": "fr",
+          "host": "one.example",
+          "sec-fetch-dest": "document"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://two.example:8080/fr-CA/news/?a=1&b=%20x&b=2",
+          "rewrite": null,
+          "language": null,
+          "cookie": "domain=example; next_locale=fr-ca; path=/shop; samesite=lax",
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/en-US/e%CC%81",
+        "headers": {
+          "accept-language": "xx,de;q=0.1",
+          "host": "localhost:3000"
+        },
+        "expected": {
+          "status": 307,
+          "location": "https://localhost:3000/e%CC%81/",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/user/7/posts/9?a=1",
+        "headers": {
+          "accept-language": "nl,fy;q=0.8",
+          "cookie": "NEXT_LOCALE=",
+          "host": "evil.example"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "http://localhost:3000/en-US/user/7/posts/9?a=1",
+          "language": "en-US",
+          "cookie": "domain=example; next_locale=en-us; path=/shop; samesite=lax",
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/en-US/%2Fevil.example",
+        "headers": {
+          "accept-language": "xx,de;q=0.1",
+          "host": "evil.example",
+          "x-forwarded-port": "443"
+        },
+        "expected": {
+          "status": 307,
+          "location": "https://localhost:3000/%2Fevil.example/",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      }
+    ]
+  },
+  {
+    "config": {
+      "routing": {
+        "locales": ["ja"],
+        "defaultLocale": "ja",
+        "localePrefix": { "mode": "always" },
+        "localeDetection": false,
+        "localeCookie": { "path": "/shop", "domain": "example" },
+        "alternateLinks": true
+      },
+      "basePath": "",
+      "trailingSlash": false
+    },
+    "requests": [
+      {
+        "url": "https://localhost:3000/JA/de-at?q=%C3%BC",
+        "headers": {
+          "accept-language": "de;q=abc,en",
+          "cookie": "OTHER=DE",
+          "host": "one.example",
+          "x-forwarded-port": "443"
+        },
+        "expected": {
+          "status": 307,
+          "location": "https://localhost:3000/ja/de-at?q=%C3%BC",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://two.example/de-at?q=%C3%BC",
+        "headers": {
+          "accept-language": "cy",
+          "cookie": "NEXT_LOCALE=",
+          "host": "two.example",
+          "x-forwarded-proto": "https,http",
+          "x-forwarded-port": "443"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://two.example/ja/de-at?q=%C3%BC",
+          "rewrite": null,
+          "language": null,
+          "cookie": "domain=example; next_locale=ja; path=/shop; samesite=lax",
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/ja/finden/red/xl",
+        "headers": {
+          "accept-language": "de;level=1;q=0.3,en;q=0.4",
+          "host": "localhost:3000",
+          "x-forwarded-proto": "https",
+          "sec-fetch-dest": "image"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": null,
+          "language": "ja",
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/ja/nutzer/7/9?q=%C3%BC",
+        "headers": {
+          "accept-language": "lb",
+          "cookie": "NEXT_LOCALE=",
+          "host": "localhost:3000",
+          "x-forwarded-host": "evil.example/x"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": null,
+          "language": "ja",
+          "cookie": "domain=example; next_locale=ja; path=/shop; samesite=lax",
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/neuigkeiten/a-story?next=//evil.example",
+        "headers": {
+          "accept-language": "fr-CH, fr;q=0.9, en;q=0.8, de;q=0.7, *;q=0.5",
+          "cookie": "NEXT_LOCALE=xx",
+          "host": "one.example",
+          "x-forwarded-host": "one.example, evil.example",
+          "x-forwarded-proto": "http",
+          "sec-fetch-dest": "image"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://localhost:3000/ja/neuigkeiten/a-story?next=//evil.example",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/ja/neuigkeiten/im/05/2024?",
+        "headers": {
+          "accept-language": "gsw",
+          "host": "ONE.example",
+          "x-forwarded-host": "evil.example/x"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": null,
+          "language": "ja",
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://two.example/ja/sobre",
+        "headers": {
+          "accept-language": "de-AT,de;q=0.9,en;q=0.8",
+          "cookie": "OTHER=ja",
+          "host": "two.example",
+          "x-forwarded-port": "8443"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": null,
+          "language": "ja",
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/shop",
+        "headers": {
+          "accept-language": "de;level=1;q=0.3,en;q=0.4",
+          "host": "two.example",
+          "x-forwarded-host": "two.example"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://localhost:3000/ja/shop",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      }
+    ]
+  },
+  {
+    "config": {
+      "routing": {
+        "locales": ["en-US", "en-GB", "fr-CA", "fr-FR", "zh-Hant", "zh"],
+        "defaultLocale": "en-US",
+        "localePrefix": { "mode": "never" },
+        "localeDetection": true,
+        "localeCookie": true,
+        "alternateLinks": true
+      },
+      "basePath": "",
+      "trailingSlash": false
+    },
+    "requests": [
+      {
+        "url": "http://localhost:3000/fr-CA/find/red?a=1",
+        "headers": {
+          "accept-language": "",
+          "cookie": "OTHER=zh",
+          "host": "evil.example",
+          "x-forwarded-host": "evil.example",
+          "x-forwarded-port": "443"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://localhost:3000/find/red?a=1",
+          "rewrite": null,
+          "language": null,
+          "cookie": "next_locale=fr-ca; path=/; samesite=lax",
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/en-GB/%C3%BCber-uns",
+        "headers": {
+          "accept-language": ",,",
+          "cookie": "NEXT_LOCALE=en-US",
+          "host": "localhost:3000"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://localhost:3000/%C3%BCber-uns",
+          "rewrite": null,
+          "language": null,
+          "cookie": "next_locale=en-gb; path=/; samesite=lax",
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/zh/news/2024-05?q=%C3%BC",
+        "headers": {
+          "accept-language": "es-US",
+          "cookie": "NEXT_LOCALE=zh",
+          "host": "localhost:3000",
+          "sec-fetch-dest": "image"
+        },
+        "expected": {
+          "status": 307,
+          "location": "https://localhost:3000/news/2024-05?q=%C3%BC",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/zh-Hant/shop?next=//evil.example",
+        "headers": {
+          "accept-language": "xx",
+          "cookie": "NEXT_LOCALE=zh",
+          "host": "two.example"
+        },
+        "expected": {
+          "status": 307,
+          "location": "https://localhost:3000/shop?next=//evil.example",
+          "rewrite": null,
+          "language": null,
+          "cookie": "next_locale=zh-hant; path=/; samesite=lax",
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/?a=1&b=%20x&b=2",
+        "headers": {
+          "accept-language": "de;level=1;q=0.3,en;q=0.4",
+          "cookie": "NEXT_LOCALE=en-GB",
+          "host": "one.example"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "http://localhost:3000/en-GB?a=1&b=%20x&b=2",
+          "language": "en-GB",
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/EN-US/%00?a=1",
+        "headers": {
+          "accept-language": "*",
+          "cookie": "NEXT_LOCALE=<script>",
+          "host": "two.example",
+          "sec-fetch-dest": "image"
+        },
+        "expected": {
+          "status": 307,
+          "location": "https://localhost:3000/%00?a=1",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/about?a=1",
+        "headers": {
+          "accept-language": "de-AT,de;q=0.9,en;q=0.8",
+          "host": "evil.example",
+          "x-forwarded-host": "two.example:8080"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "http://localhost:3000/en-US/about?a=1",
+          "language": "en-US",
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://one.example/deep/er/path?a=1",
+        "headers": {
+          "accept-language": "hr",
+          "host": "one.example",
+          "x-forwarded-host": "two.example:8080"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "http://one.example/en-US/deep/er/path?a=1",
+          "language": "en-US",
+          "cookie": null,
+          "link": null
+        }
+      }
+    ]
+  },
+  {
+    "config": {
+      "routing": {
+        "locales": ["en-US", "en-GB", "fr-CA", "fr-FR", "zh-Hant", "zh"],
+        "defaultLocale": "en-US",
+        "localePrefix": {
+          "mode": "as-needed",
+          "prefixes": {
+            "en-US": "/us",
+            "en-GB": "/uk",
+            "fr-CA": "/ca/fr",
+            "fr-FR": "/fr"
+          }
+        },
+        "pathnames": {
+          "/": "/",
+          "/about": { "en-GB": "/über-uns", "fr-CA": "/sobre" },
+          "/shop": "/store",
+          "/news": { "en-GB": "/neuigkeiten" },
+          "/news/[slug]": {
+            "en-GB": "/neuigkeiten/[slug]",
+            "fr-CA": "/noticias/[slug]"
+          },
+          "/news/just-in": { "en-GB": "/neuigkeiten/aktuell" },
+          "/news/[year]-[month]": { "en-GB": "/neuigkeiten/im/[month]/[year]" },
+          "/docs/[...path]": {
+            "en-US": "/docs/[...path]",
+            "en-GB": "/hilfe/[...path]"
+          },
+          "/find/[[...filters]]": { "en-GB": "/finden/[[...filters]]" },
+          "/user/[id]/posts/[post]": { "en-GB": "/nutzer/[id]/[post]" },
+          "/team": { "en-GB": "/about" }
+        },
+        "domains": [
+          {
+            "domain": "one.example",
+            "defaultLocale": "en-US",
+            "locales": ["en-US"]
+          },
+          {
+            "domain": "two.example:8080",
+            "defaultLocale": "en-GB",
+            "locales": ["en-GB", "fr-CA", "fr-FR", "zh-Hant", "zh"],
+            "localePrefix": "always"
+          }
+        ],
+        "localeDetection": true,
+        "localeCookie": true,
+        "alternateLinks": true
+      },
+      "basePath": "",
+      "trailingSlash": false
+    },
+    "requests": [
+      {
+        "url": "http://two.example:8080/sobre",
+        "headers": {
+          "accept-language": "de;level=1;q=0.3,en;q=0.4",
+          "host": "two.example:8080",
+          "x-forwarded-host": "evil.example/x"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://two.example:8080/about",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://two.example:8080/zh/news/20-24-05?a=1&b=%20x&b=2",
+        "headers": {
+          "accept-language": "hr",
+          "cookie": "NEXT_LOCALE=en-US",
+          "host": "two.example:8080"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": null,
+          "language": "zh",
+          "cookie": "next_locale=zh; path=/; samesite=lax",
+          "link": "<http://one.example/news/20-24-05>; rel=\"alternate\"; hreflang=\"en-US\", <http://two.example:8080/uk/neuigkeiten/20-24-05>; rel=\"alternate\"; hreflang=\"en-GB\", <http://two.example:8080/ca/fr/noticias/20-24-05>; rel=\"alternate\"; hreflang=\"fr-CA\", <http://two.example:8080/fr/news/20-24-05>; rel=\"alternate\"; hreflang=\"fr-FR\", <http://two.example:8080/zh-Hant/news/20-24-05>; rel=\"alternate\"; hreflang=\"zh-Hant\", <http://two.example:8080/zh/news/20-24-05>; rel=\"alternate\"; hreflang=\"zh\""
+        }
+      },
+      {
+        "url": "http://localhost:3000/news?a=1",
+        "headers": {
+          "accept-language": "DE-de",
+          "cookie": "OTHER=xx",
+          "host": "two.example",
+          "x-forwarded-host": "one.example, evil.example",
+          "x-forwarded-proto": "https,http"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "http://localhost:3000/en-US/news?a=1",
+          "language": "en-US",
+          "cookie": null,
+          "link": "<http://one.example/news>; rel=\"alternate\"; hreflang=\"en-US\", <http://two.example:8080/uk/neuigkeiten>; rel=\"alternate\"; hreflang=\"en-GB\", <http://two.example:8080/ca/fr/news>; rel=\"alternate\"; hreflang=\"fr-CA\", <http://two.example:8080/fr/news>; rel=\"alternate\"; hreflang=\"fr-FR\", <http://two.example:8080/zh-Hant/news>; rel=\"alternate\"; hreflang=\"zh-Hant\", <http://two.example:8080/zh/news>; rel=\"alternate\"; hreflang=\"zh\""
+        }
+      },
+      {
+        "url": "http://localhost:3000/us/find?q=%C3%BC",
+        "headers": {
+          "accept-language": "gsw",
+          "cookie": "NEXT_LOCALE=zh",
+          "host": "ONE.example",
+          "x-forwarded-host": "two.example"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://localhost:3000/find?q=%C3%BC",
+          "rewrite": null,
+          "language": null,
+          "cookie": "next_locale=en-us; path=/; samesite=lax",
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/zh/english",
+        "headers": {
+          "accept-language": "zh-CN",
+          "host": "two.example:8080",
+          "x-forwarded-port": "8443",
+          "sec-fetch-dest": "document"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": null,
+          "language": "zh",
+          "cookie": null,
+          "link": "<http://one.example/english>; rel=\"alternate\"; hreflang=\"en-US\", <http://two.example:8080/uk/english>; rel=\"alternate\"; hreflang=\"en-GB\", <http://two.example:8080/ca/fr/english>; rel=\"alternate\"; hreflang=\"fr-CA\", <http://two.example:8080/fr/english>; rel=\"alternate\"; hreflang=\"fr-FR\", <http://two.example:8080/zh-Hant/english>; rel=\"alternate\"; hreflang=\"zh-Hant\", <http://two.example:8080/zh/english>; rel=\"alternate\"; hreflang=\"zh\""
+        }
+      },
+      {
+        "url": "https://localhost:3000/about?",
+        "headers": {
+          "accept-language": "es-ES,es;q=0.9",
+          "cookie": "NEXT_LOCALE=en-US",
+          "host": "evil.example",
+          "sec-fetch-dest": "document"
+        },
+        "expected": {
+          "status": 307,
+          "location": "https://localhost:3000/team",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/FR-FR/find?a=1&b=%20x&b=2",
+        "headers": { "host": "localhost:3000" },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "http://localhost:3000/en-US/FR-FR/find?a=1&b=%20x&b=2",
+          "language": "en-US",
+          "cookie": "next_locale=en-us; path=/; samesite=lax",
+          "link": "<http://one.example/FR-FR/find>; rel=\"alternate\"; hreflang=\"en-US\", <http://two.example:8080/uk/FR-FR/find>; rel=\"alternate\"; hreflang=\"en-GB\", <http://two.example:8080/ca/fr/FR-FR/find>; rel=\"alternate\"; hreflang=\"fr-CA\", <http://two.example:8080/fr/FR-FR/find>; rel=\"alternate\"; hreflang=\"fr-FR\", <http://two.example:8080/zh-Hant/FR-FR/find>; rel=\"alternate\"; hreflang=\"zh-Hant\", <http://two.example:8080/zh/FR-FR/find>; rel=\"alternate\"; hreflang=\"zh\""
+        }
+      },
+      {
+        "url": "http://two.example/uk/neuigkeiten/im/05/2024?",
+        "headers": {
+          "accept-language": "de;q=abc,en",
+          "cookie": "NEXT_LOCALE=xx",
+          "host": "two.example",
+          "sec-fetch-dest": "image"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://two.example/uk/neuigkeiten/2024-05",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      }
+    ]
+  },
+  {
+    "config": {
+      "routing": {
+        "locales": ["ja"],
+        "defaultLocale": "ja",
+        "localePrefix": { "mode": "never" },
+        "localeDetection": true,
+        "localeCookie": false,
+        "alternateLinks": true
+      },
+      "basePath": "",
+      "trailingSlash": false
+    },
+    "requests": [
+      {
+        "url": "http://localhost:3000/ja/news/2024-05",
+        "headers": {
+          "accept-language": "zh-TW",
+          "cookie": "NEXT_LOCALE=<script>",
+          "host": "one.example"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://localhost:3000/news/2024-05",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/ja/%2F%2Fevil.example?next=//evil.example",
+        "headers": {
+          "accept-language": "*",
+          "host": "ONE.example",
+          "sec-fetch-dest": "document"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://localhost:3000/%2F%2Fevil.example?next=//evil.example",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/shop?",
+        "headers": {
+          "accept-language": "en",
+          "host": "localhost:3000",
+          "x-forwarded-proto": "javascript"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "https://localhost:3000/ja/shop",
+          "language": "ja",
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/find?a=1&b=%20x&b=2",
+        "headers": {
+          "accept-language": "DE-de",
+          "cookie": "OTHER=<script>",
+          "host": "one.example",
+          "x-forwarded-port": "443",
+          "sec-fetch-dest": "document"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "https://localhost:3000/ja/find?a=1&b=%20x&b=2",
+          "language": "ja",
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/finden/red/xl",
+        "headers": {
+          "accept-language": "en-AU",
+          "cookie": "NEXT_LOCALE=<script>",
+          "host": "two.example"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "https://localhost:3000/ja/finden/red/xl",
+          "language": "ja",
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/ja/finden/red/xl",
+        "headers": {
+          "accept-language": "xx,de;q=0.1",
+          "host": "ONE.example",
+          "x-forwarded-host": "two.example"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://localhost:3000/finden/red/xl",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/ja/e%CC%81/",
+        "headers": {
+          "accept-language": "de;level=1;q=0.3,en;q=0.4",
+          "host": "two.example"
+        },
+        "expected": {
+          "status": 307,
+          "location": "https://localhost:3000/e%CC%81",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/find/red?next=//evil.example",
+        "headers": {
+          "host": "localhost:3000",
+          "x-forwarded-host": "two.example",
+          "x-forwarded-proto": "https,http"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "http://localhost:3000/ja/find/red?next=//evil.example",
+          "language": "ja",
+          "cookie": null,
+          "link": null
+        }
+      }
+    ]
+  },
+  {
+    "config": {
+      "routing": {
+        "locales": ["en-US", "en-GB", "fr-CA", "fr-FR", "zh-Hant", "zh"],
+        "defaultLocale": "en-US",
+        "localePrefix": { "mode": "never" },
+        "domains": [
+          {
+            "domain": "one.example",
+            "defaultLocale": "en-US",
+            "locales": ["en-US"]
+          },
+          {
+            "domain": "two.example:8080",
+            "defaultLocale": "en-GB",
+            "locales": ["en-GB", "fr-CA", "fr-FR", "zh-Hant", "zh"],
+            "localePrefix": "never"
+          }
+        ],
+        "localeDetection": true,
+        "localeCookie": true,
+        "alternateLinks": true
+      },
+      "basePath": "",
+      "trailingSlash": true
+    },
+    "requests": [
+      {
+        "url": "https://localhost:3000/FR-FR/neuigkeiten/im/05/2024?next=//evil.example",
+        "headers": { "host": "two.example", "sec-fetch-dest": "document" },
+        "expected": {
+          "status": 307,
+          "location": "https://localhost:3000/neuigkeiten/im/05/2024/?next=//evil.example",
+          "rewrite": null,
+          "language": null,
+          "cookie": "next_locale=fr-fr; path=/; samesite=lax",
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/news/a-story?a=1&b=%20x&b=2",
+        "headers": {
+          "accept-language": "zh-HK,zh;q=0.8",
+          "cookie": "NEXT_LOCALE=fr-FR",
+          "host": "one.example"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "https://localhost:3000/en-US/news/a-story?a=1&b=%20x&b=2",
+          "language": "en-US",
+          "cookie": "next_locale=en-us; path=/; samesite=lax",
+          "link": null
+        }
+      },
+      {
+        "url": "http://evil.example/FR-CA/deep/er/path",
+        "headers": { "accept-language": "de;q=0", "host": "evil.example" },
+        "expected": {
+          "status": 307,
+          "location": "http://evil.example/deep/er/path/",
+          "rewrite": null,
+          "language": null,
+          "cookie": "next_locale=fr-ca; path=/; samesite=lax",
+          "link": null
+        }
+      },
+      {
+        "url": "http://two.example:8080/fr-CA/nutzer/7/9?q=%C3%BC",
+        "headers": {
+          "accept-language": "hr",
+          "cookie": "NEXT_LOCALE=fr-CA",
+          "host": "two.example:8080",
+          "x-forwarded-host": "two.example",
+          "sec-fetch-dest": "document"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://two.example:8080/nutzer/7/9/?q=%C3%BC",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/news/20-24-05?",
+        "headers": {
+          "accept-language": "",
+          "cookie": "NEXT_LOCALE=zh-Hant",
+          "host": "two.example:8080",
+          "x-forwarded-host": "two.example",
+          "sec-fetch-dest": "empty"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "http://localhost:3000/zh-Hant/news/20-24-05",
+          "language": "zh-Hant",
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/neuigkeiten/just-in?a=1",
+        "headers": { "host": "evil.example" },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "http://localhost:3000/en-US/neuigkeiten/just-in?a=1",
+          "language": "en-US",
+          "cookie": "next_locale=en-us; path=/; samesite=lax",
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/a%20b?",
+        "headers": {
+          "accept-language": ",,",
+          "cookie": "NEXT_LOCALE=xx",
+          "host": "localhost:3000",
+          "x-forwarded-proto": "https"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "https://localhost:3000/en-US/a%20b",
+          "language": "en-US",
+          "cookie": "next_locale=en-us; path=/; samesite=lax",
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/en-US/finden/?a=1&b=%20x&b=2",
+        "headers": {
+          "accept-language": "pt-PT,pt;q=0.9",
+          "host": "two.example"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://localhost:3000/finden/?a=1&b=%20x&b=2",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      }
+    ]
+  },
+  {
+    "config": {
+      "routing": {
+        "locales": ["ja"],
+        "defaultLocale": "ja",
+        "localePrefix": { "mode": "as-needed", "prefixes": {} },
+        "localeDetection": true,
+        "localeCookie": {
+          "name": "LANGUAGE",
+          "maxAge": 31536000,
+          "sameSite": "strict",
+          "secure": true
+        },
+        "alternateLinks": false
+      },
+      "basePath": "",
+      "trailingSlash": true
+    },
+    "requests": [
+      {
+        "url": "http://localhost:3000/neuigkeiten/aktuell?next=//evil.example",
+        "headers": {
+          "accept-language": "fr-CH, fr;q=0.9, en;q=0.8, de;q=0.7, *;q=0.5",
+          "cookie": "OTHER=ja",
+          "host": "one.example",
+          "x-forwarded-host": "evil.example/x"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "http://localhost:3000/ja/neuigkeiten/aktuell?next=//evil.example",
+          "language": "ja",
+          "cookie": "language=ja; max-age=31536000; path=/; samesite=strict; secure",
+          "link": null
+        }
+      },
+      {
+        "url": "http://one.example/news/2024-05?a=1&b=%20x&b=2",
+        "headers": { "accept-language": "xx", "host": "one.example" },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "http://one.example/ja/news/2024-05?a=1&b=%20x&b=2",
+          "language": "ja",
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/ja/news/20-24-05?",
+        "headers": {
+          "accept-language": "de-AT,de;q=0.9,en;q=0.8",
+          "cookie": "LANGUAGE=ja",
+          "host": "one.example"
+        },
+        "expected": {
+          "status": 307,
+          "location": "https://localhost:3000/news/20-24-05/",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/%EF%BC%8Fevil.example?next=//evil.example",
+        "headers": {
+          "accept-language": "cy",
+          "cookie": "LANGUAGE=xx",
+          "host": "evil.example",
+          "x-forwarded-proto": "javascript"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "http://localhost:3000/ja/%EF%BC%8Fevil.example?next=//evil.example",
+          "language": "ja",
+          "cookie": "language=ja; max-age=31536000; path=/; samesite=strict; secure",
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/docs/..%2Fx",
+        "headers": {
+          "accept-language": "es-MX",
+          "host": "two.example",
+          "x-forwarded-host": "",
+          "sec-fetch-dest": "document"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "https://localhost:3000/ja/docs/..%2Fx",
+          "language": "ja",
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/finden/red/xl?next=//evil.example",
+        "headers": {
+          "accept-language": "zh-HK,zh;q=0.8",
+          "host": "evil.example"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "https://localhost:3000/ja/finden/red/xl?next=//evil.example",
+          "language": "ja",
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/news?q=%C3%BC",
+        "headers": {
+          "accept-language": "DE-de",
+          "host": "two.example:8080",
+          "x-forwarded-host": ""
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "https://localhost:3000/ja/news?q=%C3%BC",
+          "language": "ja",
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/ja/deep/er/path?a=1",
+        "headers": {
+          "accept-language": "xx,de;q=0.1",
+          "cookie": "LANGUAGE=",
+          "host": "one.example",
+          "x-forwarded-host": ""
+        },
+        "expected": {
+          "status": 307,
+          "location": "https://localhost:3000/deep/er/path/?a=1",
+          "rewrite": null,
+          "language": null,
+          "cookie": "language=ja; max-age=31536000; path=/; samesite=strict; secure",
+          "link": null
+        }
+      }
+    ]
+  },
+  {
+    "config": {
+      "routing": {
+        "locales": ["de", "en", "sr-Latn", "sr", "ar", "es-419", "es"],
+        "defaultLocale": "de",
+        "localePrefix": { "mode": "never" },
+        "localeDetection": true,
+        "localeCookie": true,
+        "alternateLinks": true
+      },
+      "basePath": "/base",
+      "trailingSlash": false
+    },
+    "requests": [
+      {
+        "url": "http://localhost:3000/base/de/about",
+        "headers": {
+          "accept-language": "zh-TW",
+          "host": "two.example",
+          "x-forwarded-host": "evil.example/x",
+          "sec-fetch-dest": "empty"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://localhost:3000/base/about",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/base/sr/shop?next=//evil.example",
+        "headers": {
+          "accept-language": "ar-MA",
+          "host": "one.example",
+          "sec-fetch-dest": "image"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://localhost:3000/base/shop?next=//evil.example",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/base/sr/noticias/%E4%BD%A0?a=1&b=%20x&b=2",
+        "headers": {
+          "accept-language": ",,",
+          "host": "two.example",
+          "x-forwarded-host": "one.example",
+          "sec-fetch-dest": "document"
+        },
+        "expected": {
+          "status": 307,
+          "location": "https://localhost:3000/base/noticias/%E4%BD%A0?a=1&b=%20x&b=2",
+          "rewrite": null,
+          "language": null,
+          "cookie": "next_locale=sr; path=/base; samesite=lax",
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/base/de/shop",
+        "headers": {
+          "accept-language": "pt-PT,pt;q=0.9",
+          "host": "two.example:8080",
+          "sec-fetch-dest": "image"
+        },
+        "expected": {
+          "status": 307,
+          "location": "https://localhost:3000/base/shop",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://evil.example/base/find/[[...filters]]/",
+        "headers": {
+          "accept-language": ",,",
+          "host": "evil.example",
+          "x-forwarded-proto": "javascript"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "http://evil.example/base/de/find/[[...filters]]",
+          "language": "de",
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/base/ES/[slug]?next=//evil.example",
+        "headers": {
+          "accept-language": "en",
+          "cookie": "NEXT_LOCALE=es-419",
+          "host": "two.example:8080",
+          "x-forwarded-host": "one.example, evil.example"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://localhost:3000/base/[slug]?next=//evil.example",
+          "rewrite": null,
+          "language": null,
+          "cookie": "next_locale=es; path=/base; samesite=lax",
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/base/file.txt?a=1",
+        "headers": {
+          "accept-language": "gsw",
+          "host": "two.example:8080",
+          "x-forwarded-port": "443",
+          "sec-fetch-dest": "image"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "http://localhost:3000/base/de/file.txt?a=1",
+          "language": "de",
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/base/es-419/deep/er/path?",
+        "headers": { "accept-language": "de", "host": "one.example" },
+        "expected": {
+          "status": 307,
+          "location": "http://localhost:3000/base/deep/er/path",
+          "rewrite": null,
+          "language": null,
+          "cookie": "next_locale=es-419; path=/base; samesite=lax",
+          "link": null
+        }
+      }
+    ]
+  },
+  {
+    "config": {
+      "routing": {
+        "locales": ["en", "de", "pt-BR"],
+        "defaultLocale": "en",
+        "localePrefix": { "mode": "as-needed" },
+        "domains": [
+          { "domain": "one.example", "defaultLocale": "en", "locales": ["en"] },
+          {
+            "domain": "two.example:8080",
+            "defaultLocale": "de",
+            "locales": ["de", "pt-BR"],
+            "localePrefix": "always"
+          }
+        ],
+        "localeDetection": true,
+        "localeCookie": {
+          "name": "LANGUAGE",
+          "maxAge": 31536000,
+          "sameSite": "strict",
+          "secure": true
+        },
+        "alternateLinks": true
+      },
+      "basePath": "",
+      "trailingSlash": true
+    },
+    "requests": [
+      {
+        "url": "https://localhost:3000/en/%09/evil.example",
+        "headers": {
+          "accept-language": "zh-HK,zh;q=0.8",
+          "host": "ONE.example",
+          "x-forwarded-host": "one.example, evil.example",
+          "x-forwarded-proto": "javascript"
+        },
+        "expected": {
+          "status": 307,
+          "location": "https://localhost:3000/%09/evil.example/",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/de/file.txt?q=%C3%BC",
+        "headers": {
+          "accept-language": "de",
+          "cookie": "OTHER=DE",
+          "host": "two.example:8080",
+          "sec-fetch-dest": "empty"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": null,
+          "language": "de",
+          "cookie": null,
+          "link": "<http://one.example/file.txt/>; rel=\"alternate\"; hreflang=\"en\", <http://two.example:8080/de/file.txt/>; rel=\"alternate\"; hreflang=\"de\", <http://two.example:8080/pt-BR/file.txt/>; rel=\"alternate\"; hreflang=\"pt-BR\""
+        }
+      },
+      {
+        "url": "https://localhost:3000/en/neuigkeiten/im/05/2024",
+        "headers": {
+          "accept-language": "fr-CH, fr;q=0.9, en;q=0.8, de;q=0.7, *;q=0.5",
+          "cookie": "LANGUAGE=pt-BR",
+          "host": "one.example",
+          "x-forwarded-proto": "javascript"
+        },
+        "expected": {
+          "status": 307,
+          "location": "https://one.example:3000/neuigkeiten/im/05/2024/",
+          "rewrite": null,
+          "language": null,
+          "cookie": "language=en; max-age=31536000; path=/; samesite=strict; secure",
+          "link": null
+        }
+      },
+      {
+        "url": "http://evil.example/%00",
+        "headers": {
+          "accept-language": "not a language",
+          "host": "evil.example",
+          "x-forwarded-proto": "http"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "http://evil.example/en/%00",
+          "language": "en",
+          "cookie": "language=en; max-age=31536000; path=/; samesite=strict; secure",
+          "link": "<http://one.example/%00/>; rel=\"alternate\"; hreflang=\"en\", <http://two.example:8080/de/%00/>; rel=\"alternate\"; hreflang=\"de\", <http://two.example:8080/pt-BR/%00/>; rel=\"alternate\"; hreflang=\"pt-BR\""
+        }
+      },
+      {
+        "url": "http://localhost:3000/find/red",
+        "headers": {
+          "accept-language": "DE-de",
+          "cookie": "OTHER=en",
+          "host": "evil.example",
+          "sec-fetch-dest": "image"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://localhost:3000/de/find/red/",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/de/%C3%BCber-uns?a=1",
+        "headers": {
+          "accept-language": "fr",
+          "cookie": "OTHER=en",
+          "host": "two.example"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": null,
+          "language": "de",
+          "cookie": "language=de; max-age=31536000; path=/; samesite=strict; secure",
+          "link": "<http://one.example/%C3%BCber-uns/>; rel=\"alternate\"; hreflang=\"en\", <http://two.example:8080/de/%C3%BCber-uns/>; rel=\"alternate\"; hreflang=\"de\", <http://two.example:8080/pt-BR/%C3%BCber-uns/>; rel=\"alternate\"; hreflang=\"pt-BR\""
+        }
+      },
+      {
+        "url": "http://localhost:3000/nutzer/7/9",
+        "headers": {
+          "accept-language": "lb",
+          "cookie": "LANGUAGE=de",
+          "host": "ONE.example"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://localhost:3000/de/nutzer/7/9/",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/en/?q=%C3%BC",
+        "headers": {
+          "accept-language": "en",
+          "cookie": "OTHER=de",
+          "host": "ONE.example",
+          "x-forwarded-proto": "http"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://localhost:3000/?q=%C3%BC",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      }
+    ]
+  },
+  {
+    "config": {
+      "routing": {
+        "locales": ["en-US", "en-GB", "fr-CA", "fr-FR", "zh-Hant", "zh"],
+        "defaultLocale": "en-US",
+        "localePrefix": { "mode": "always" },
+        "pathnames": {
+          "/": "/",
+          "/about": { "en-GB": "/über-uns", "fr-CA": "/sobre" },
+          "/shop": "/store",
+          "/news": { "en-GB": "/neuigkeiten" },
+          "/news/[slug]": {
+            "en-GB": "/neuigkeiten/[slug]",
+            "fr-CA": "/noticias/[slug]"
+          },
+          "/news/just-in": { "en-GB": "/neuigkeiten/aktuell" },
+          "/news/[year]-[month]": { "en-GB": "/neuigkeiten/im/[month]/[year]" },
+          "/docs/[...path]": {
+            "en-US": "/docs/[...path]",
+            "en-GB": "/hilfe/[...path]"
+          },
+          "/find/[[...filters]]": { "en-GB": "/finden/[[...filters]]" },
+          "/user/[id]/posts/[post]": { "en-GB": "/nutzer/[id]/[post]" },
+          "/team": { "en-GB": "/about" }
+        },
+        "localeDetection": true,
+        "localeCookie": true,
+        "alternateLinks": true
+      },
+      "basePath": "",
+      "trailingSlash": false
+    },
+    "requests": [
+      {
+        "url": "http://localhost:3000/noticias/%E4%BD%A0?",
+        "headers": {
+          "accept-language": "zh-HK,zh;q=0.8",
+          "host": "localhost:3000"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://localhost:3000/zh-Hant/news/%E4%BD%A0",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/unknown?next=//evil.example",
+        "headers": { "accept-language": "cy", "host": "one.example" },
+        "expected": {
+          "status": 307,
+          "location": "https://localhost:3000/en-GB/unknown?next=//evil.example",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/100%25",
+        "headers": {
+          "accept-language": "fr",
+          "cookie": "NEXT_LOCALE=xx",
+          "host": "one.example"
+        },
+        "expected": {
+          "status": 307,
+          "location": "https://localhost:3000/fr-FR/100%25",
+          "rewrite": null,
+          "language": null,
+          "cookie": "next_locale=fr-fr; path=/; samesite=lax",
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/docs/a/b/c?next=//evil.example",
+        "headers": {
+          "accept-language": "xx,de;q=0.1",
+          "host": "two.example:8080",
+          "x-forwarded-host": "evil.example/x",
+          "sec-fetch-dest": "image"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://localhost:3000/en-US/docs/a/b/c?next=//evil.example",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/%zz",
+        "headers": {
+          "accept-language": "en-AU",
+          "host": "two.example",
+          "x-forwarded-proto": "javascript",
+          "sec-fetch-dest": "empty"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/EN-US/find/red",
+        "headers": {
+          "accept-language": "hr",
+          "cookie": "NEXT_LOCALE=",
+          "host": "localhost:3000",
+          "x-forwarded-host": ""
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://localhost:3000/en-US/find/red",
+          "rewrite": null,
+          "language": null,
+          "cookie": "next_locale=en-us; path=/; samesite=lax",
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/fr-FR/user/7/posts/9",
+        "headers": {
+          "accept-language": "fr-CH, fr;q=0.9, en;q=0.8, de;q=0.7, *;q=0.5",
+          "host": "two.example"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": null,
+          "language": "fr-FR",
+          "cookie": "next_locale=fr-fr; path=/; samesite=lax",
+          "link": "<https://two.example/en-US/user/7/posts/9>; rel=\"alternate\"; hreflang=\"en-US\", <https://two.example/en-GB/nutzer/7/9>; rel=\"alternate\"; hreflang=\"en-GB\", <https://two.example/fr-CA/user/7/posts/9>; rel=\"alternate\"; hreflang=\"fr-CA\", <https://two.example/fr-FR/user/7/posts/9>; rel=\"alternate\"; hreflang=\"fr-FR\", <https://two.example/zh-Hant/user/7/posts/9>; rel=\"alternate\"; hreflang=\"zh-Hant\", <https://two.example/zh/user/7/posts/9>; rel=\"alternate\"; hreflang=\"zh\", <https://two.example/user/7/posts/9>; rel=\"alternate\"; hreflang=\"x-default\""
+        }
+      },
+      {
+        "url": "http://localhost:3000/%09/evil.example?",
+        "headers": {
+          "accept-language": "zh-CN",
+          "cookie": "NEXT_LOCALE=DE",
+          "host": "two.example:8080"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://localhost:3000/zh/%09/evil.example",
+          "rewrite": null,
+          "language": null,
+          "cookie": "next_locale=zh; path=/; samesite=lax",
+          "link": null
+        }
+      }
+    ]
+  },
+  {
+    "config": {
+      "routing": {
+        "locales": ["en-US", "en-GB", "fr-CA", "fr-FR", "zh-Hant", "zh"],
+        "defaultLocale": "en-US",
+        "localePrefix": {
+          "mode": "as-needed",
+          "prefixes": {
+            "en-US": "/us",
+            "en-GB": "/uk",
+            "fr-CA": "/ca/fr",
+            "fr-FR": "/fr"
+          }
+        },
+        "domains": [
+          {
+            "domain": "one.example",
+            "defaultLocale": "en-US",
+            "locales": ["en-US"]
+          },
+          {
+            "domain": "two.example:8080",
+            "defaultLocale": "en-GB",
+            "locales": ["en-GB", "fr-CA", "fr-FR", "zh-Hant", "zh"],
+            "localePrefix": "always"
+          }
+        ],
+        "localeDetection": true,
+        "localeCookie": {
+          "name": "LANGUAGE",
+          "maxAge": 31536000,
+          "sameSite": "strict",
+          "secure": true
+        },
+        "alternateLinks": true
+      },
+      "basePath": "",
+      "trailingSlash": false
+    },
+    "requests": [
+      {
+        "url": "http://localhost:3000/file.txt?",
+        "headers": {
+          "cookie": "LANGUAGE=zh-Hant",
+          "host": "localhost:3000",
+          "x-forwarded-port": "8443"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://localhost:3000/zh-Hant/file.txt",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/zh-Hant/%c3%bcber-uns?q=%C3%BC",
+        "headers": { "accept-language": "*", "host": "localhost:3000" },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": null,
+          "language": "zh-Hant",
+          "cookie": "language=zh-hant; max-age=31536000; path=/; samesite=strict; secure",
+          "link": "<http://one.example/%c3%bcber-uns>; rel=\"alternate\"; hreflang=\"en-US\", <http://two.example:8080/uk/%c3%bcber-uns>; rel=\"alternate\"; hreflang=\"en-GB\", <http://two.example:8080/ca/fr/%c3%bcber-uns>; rel=\"alternate\"; hreflang=\"fr-CA\", <http://two.example:8080/fr/%c3%bcber-uns>; rel=\"alternate\"; hreflang=\"fr-FR\", <http://two.example:8080/zh-Hant/%c3%bcber-uns>; rel=\"alternate\"; hreflang=\"zh-Hant\", <http://two.example:8080/zh/%c3%bcber-uns>; rel=\"alternate\"; hreflang=\"zh\""
+        }
+      },
+      {
+        "url": "http://localhost:3000/zh/team?a=1",
+        "headers": {
+          "accept-language": "nl,fy;q=0.8",
+          "host": "two.example:8080"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": null,
+          "language": "zh",
+          "cookie": "language=zh; max-age=31536000; path=/; samesite=strict; secure",
+          "link": "<http://one.example/team>; rel=\"alternate\"; hreflang=\"en-US\", <http://two.example:8080/uk/team>; rel=\"alternate\"; hreflang=\"en-GB\", <http://two.example:8080/ca/fr/team>; rel=\"alternate\"; hreflang=\"fr-CA\", <http://two.example:8080/fr/team>; rel=\"alternate\"; hreflang=\"fr-FR\", <http://two.example:8080/zh-Hant/team>; rel=\"alternate\"; hreflang=\"zh-Hant\", <http://two.example:8080/zh/team>; rel=\"alternate\"; hreflang=\"zh\""
+        }
+      },
+      {
+        "url": "http://localhost:3000/neuigkeiten/a-story",
+        "headers": {
+          "accept-language": "pt-PT,pt;q=0.9",
+          "host": "localhost:3000",
+          "x-forwarded-proto": "http"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "http://localhost:3000/en-US/neuigkeiten/a-story",
+          "language": "en-US",
+          "cookie": null,
+          "link": "<http://one.example/neuigkeiten/a-story>; rel=\"alternate\"; hreflang=\"en-US\", <http://two.example:8080/uk/neuigkeiten/a-story>; rel=\"alternate\"; hreflang=\"en-GB\", <http://two.example:8080/ca/fr/neuigkeiten/a-story>; rel=\"alternate\"; hreflang=\"fr-CA\", <http://two.example:8080/fr/neuigkeiten/a-story>; rel=\"alternate\"; hreflang=\"fr-FR\", <http://two.example:8080/zh-Hant/neuigkeiten/a-story>; rel=\"alternate\"; hreflang=\"zh-Hant\", <http://two.example:8080/zh/neuigkeiten/a-story>; rel=\"alternate\"; hreflang=\"zh\""
+        }
+      },
+      {
+        "url": "http://localhost:3000/news/20-24-05?next=//evil.example",
+        "headers": {
+          "accept-language": "ca",
+          "host": "two.example:8080",
+          "sec-fetch-dest": "image"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://two.example:8080/uk/news/20-24-05?next=//evil.example",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/%C3/",
+        "headers": {
+          "accept-language": "es-ES,es;q=0.9",
+          "host": "one.example"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://ONE.example/en-US/a%20b",
+        "headers": {
+          "accept-language": "de-AT,de;q=0.9,en;q=0.8",
+          "cookie": "LANGUAGE=en-GB",
+          "host": "ONE.example",
+          "x-forwarded-host": "one.example, evil.example",
+          "x-forwarded-proto": "https,http",
+          "sec-fetch-dest": "document"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://one.example/uk/en-US/a%20b",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/uk/team",
+        "headers": {
+          "accept-language": "zh-HK,zh;q=0.8",
+          "cookie": "LANGUAGE=<script>",
+          "host": "ONE.example"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "http://localhost:3000/en-GB/team",
+          "language": "en-GB",
+          "cookie": "language=en-gb; max-age=31536000; path=/; samesite=strict; secure",
+          "link": "<http://one.example/team>; rel=\"alternate\"; hreflang=\"en-US\", <http://two.example:8080/uk/team>; rel=\"alternate\"; hreflang=\"en-GB\", <http://two.example:8080/ca/fr/team>; rel=\"alternate\"; hreflang=\"fr-CA\", <http://two.example:8080/fr/team>; rel=\"alternate\"; hreflang=\"fr-FR\", <http://two.example:8080/zh-Hant/team>; rel=\"alternate\"; hreflang=\"zh-Hant\", <http://two.example:8080/zh/team>; rel=\"alternate\"; hreflang=\"zh\""
+        }
+      }
+    ]
+  },
+  {
+    "config": {
+      "routing": {
+        "locales": ["ja"],
+        "defaultLocale": "ja",
+        "localePrefix": { "mode": "as-needed", "prefixes": {} },
+        "localeDetection": true,
+        "localeCookie": true,
+        "alternateLinks": true
+      },
+      "basePath": "",
+      "trailingSlash": true
+    },
+    "requests": [
+      {
+        "url": "https://localhost:3000/file.txt?next=//evil.example",
+        "headers": {
+          "accept-language": "DE-de",
+          "cookie": "OTHER=ja",
+          "host": "two.example:8080",
+          "x-forwarded-host": "evil.example"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "https://localhost:3000/ja/file.txt?next=//evil.example",
+          "language": "ja",
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://two.example:8080/ja/about?a=1&b=%20x&b=2",
+        "headers": {
+          "accept-language": "cy",
+          "host": "two.example:8080",
+          "x-forwarded-port": "443"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://two.example:8080/about/?a=1&b=%20x&b=2",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/ja/docs/a/b/c",
+        "headers": {
+          "accept-language": "nl,fy;q=0.8",
+          "host": "evil.example",
+          "x-forwarded-host": ""
+        },
+        "expected": {
+          "status": 307,
+          "location": "https://localhost:3000/docs/a/b/c/",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://two.example:8080/ja/user/7/posts/9?a=1&b=%20x&b=2",
+        "headers": {
+          "accept-language": "zh-CN",
+          "cookie": "NEXT_LOCALE=",
+          "host": "two.example:8080",
+          "sec-fetch-dest": "image"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://two.example:8080/user/7/posts/9/?a=1&b=%20x&b=2",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://localhost:3000/ja/user/7/posts/9/?a=1",
+        "headers": {
+          "accept-language": ",,",
+          "cookie": "NEXT_LOCALE=",
+          "host": "evil.example",
+          "x-forwarded-host": "one.example, evil.example"
+        },
+        "expected": {
+          "status": 307,
+          "location": "http://localhost:3000/user/7/posts/9/?a=1",
+          "rewrite": null,
+          "language": null,
+          "cookie": "next_locale=ja; path=/; samesite=lax",
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/ja?q=%C3%BC",
+        "headers": {
+          "accept-language": "DE-de",
+          "cookie": "NEXT_LOCALE=",
+          "host": "evil.example",
+          "x-forwarded-port": "abc"
+        },
+        "expected": {
+          "status": 307,
+          "location": "https://localhost:3000/?q=%C3%BC",
+          "rewrite": null,
+          "language": null,
+          "cookie": "next_locale=ja; path=/; samesite=lax",
+          "link": null
+        }
+      },
+      {
+        "url": "https://localhost:3000/ja/a%2520b?next=//evil.example",
+        "headers": {
+          "accept-language": "en_US",
+          "host": "one.example",
+          "x-forwarded-host": "two.example:8080",
+          "x-forwarded-port": "8443",
+          "sec-fetch-dest": "image"
+        },
+        "expected": {
+          "status": 307,
+          "location": "https://localhost:3000/a%2520b/?next=//evil.example",
+          "rewrite": null,
+          "language": null,
+          "cookie": null,
+          "link": null
+        }
+      },
+      {
+        "url": "http://two.example:8080/neuigkeiten/aktuell/",
+        "headers": {
+          "accept-language": "es-ES,es;q=0.9",
+          "host": "two.example:8080",
+          "x-forwarded-host": "two.example",
+          "sec-fetch-dest": "empty"
+        },
+        "expected": {
+          "status": 200,
+          "location": null,
+          "rewrite": "http://two.example:8080/ja/neuigkeiten/aktuell",
+          "language": "ja",
+          "cookie": null,
+          "link": null
+        }
+      }
+    ]
+  }
+]

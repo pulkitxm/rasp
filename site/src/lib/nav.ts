@@ -44,10 +44,19 @@ export const docsNav: NavGroup[] = [
     items: [
       { href: "/docs/deadcode/", label: "Dead code" },
       { href: "/docs/doctor/", label: "Project health" },
-      { href: "/docs/i18n/", label: "Translations" },
       { href: "/docs/audit/", label: "Web audits" },
       { href: "/docs/env/", label: "Env validation" },
       { href: "/docs/schemas/", label: "Schema validation" },
+    ],
+  },
+  {
+    title: "Translations",
+    items: [
+      { href: "/docs/i18n/", label: "Check and translate" },
+      { href: "/docs/i18n/nextjs/", label: "Translated Next.js apps" },
+      { href: "/docs/i18n/texts/", label: "Texts, numbers and dates" },
+      { href: "/docs/i18n/routing/", label: "Languages in the address" },
+      { href: "/docs/i18n/next-intl/", label: "Move from next-intl" },
     ],
   },
   {

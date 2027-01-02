@@ -18,7 +18,7 @@ mod toml_doc;
 mod typos;
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -127,7 +127,7 @@ pub(crate) struct Files {
 }
 
 impl Files {
-    fn new(top: &Path) -> Self {
+    pub(crate) fn new(top: &Path) -> Self {
         Self {
             top: top.to_path_buf(),
             changed: BTreeMap::new(),
@@ -162,10 +162,38 @@ impl Files {
         Ok(found)
     }
 
-    fn save(&self) -> Result<()> {
+    pub(crate) fn changed_paths(&self) -> impl Iterator<Item = &Path> {
+        self.changed.keys().map(PathBuf::as_path)
+    }
+
+    pub(crate) fn print_diff(
+        &self,
+        only: &BTreeSet<PathBuf>,
+        out: &mut impl std::io::Write,
+    ) -> Result<()> {
+        let changed = self.changed.iter().filter(|(path, _)| only.contains(*path));
+        diff(self, changed, out)
+    }
+
+    pub(crate) fn changes(&self) -> Result<Vec<String>> {
+        let mut names = Vec::new();
+        for (path, text) in &self.changed {
+            let before = on_disk(path)?.map(|text| text.replace("\r\n", "\n"));
+            if before != *text {
+                names.push(self.shown(path));
+            }
+        }
+        Ok(names)
+    }
+
+    pub(crate) fn save(&self) -> Result<()> {
         let found = |path: &Path| self.found.borrow().get(path).cloned().flatten();
         for (path, text) in &self.changed {
             if let Some(text) = text {
+                if let Some(folder) = path.parent() {
+                    std::fs::create_dir_all(folder)
+                        .with_context(|| format!("cannot create {}", self.shown(folder)))?;
+                }
                 crate::write::amend(path, found(path).as_deref(), text)
                     .with_context(|| format!("cannot write {}", self.shown(path)))?;
             }
@@ -193,7 +221,7 @@ impl Files {
         drop(self.changed.insert(path, Some(text)));
     }
 
-    fn remove(&mut self, path: PathBuf) {
+    pub(crate) fn remove(&mut self, path: PathBuf) {
         drop(self.changed.insert(path, None));
     }
 
@@ -403,8 +431,12 @@ fn say<'a>(
     Ok(())
 }
 
-fn diff(files: &Files, out: &mut impl std::io::Write) -> Result<()> {
-    for (path, after) in &files.changed {
+fn diff<'f>(
+    files: &Files,
+    changed: impl Iterator<Item = (&'f PathBuf, &'f Option<String>)>,
+    out: &mut impl std::io::Write,
+) -> Result<()> {
+    for (path, after) in changed {
         let shown = files.shown(path);
         let before = match crate::engine::read_text(path) {
             Ok(text) => text,
@@ -539,7 +571,7 @@ fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     let configs = crate::style::plural(sources.len(), "config");
     kept.extend(moved.notes);
     if dry_run {
-        diff(&files, &mut out)?;
+        diff(&files, files.changed.iter(), &mut out)?;
         let mut err = std::io::stderr().lock();
         report(&mut err, &sources)?;
         say(&mut err, notes.iter().chain(&kept))?;

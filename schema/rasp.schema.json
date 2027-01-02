@@ -3658,6 +3658,9 @@
         },
         "translate": {
           "$ref": "#/$defs/Translate"
+        },
+        "generate": {
+          "$ref": "#/$defs/Generate"
         }
       }
     },
@@ -3814,6 +3817,253 @@
           "default": false
         }
       }
+    },
+    "Generate": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "output": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "strict": {
+          "type": "boolean",
+          "default": true
+        },
+        "file-namespaces": {
+          "type": "boolean",
+          "default": true
+        },
+        "segment": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "prefix": {
+          "$ref": "#/$defs/Prefix",
+          "default": "always"
+        },
+        "prefixes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "pathnames": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Pathname"
+          },
+          "default": {}
+        },
+        "domains": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Domain"
+          },
+          "default": []
+        },
+        "detect-locale": {
+          "$ref": "#/$defs/Detect"
+        },
+        "unknown-locale": {
+          "$ref": "#/$defs/UnknownLocale"
+        },
+        "cookie": {
+          "$ref": "#/$defs/Cookie"
+        },
+        "alternate-links": {
+          "type": "boolean",
+          "default": true
+        },
+        "time-zone": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "handlers": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "formats": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "date-time": {
+              "$ref": "#/$defs/Formats"
+            },
+            "list": {
+              "$ref": "#/$defs/Formats"
+            },
+            "number": {
+              "$ref": "#/$defs/Formats"
+            }
+          }
+        }
+      }
+    },
+    "Prefix": {
+      "type": "string",
+      "enum": [
+        "always",
+        "as-needed",
+        "never"
+      ]
+    },
+    "Pathname": {
+      "type": [
+        "string",
+        "object"
+      ],
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "Domain": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "domain": {
+          "type": "string"
+        },
+        "default-locale": {
+          "type": "string"
+        },
+        "locales": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "prefix": {
+          "$ref": "#/$defs/Prefix"
+        }
+      },
+      "required": [
+        "domain",
+        "default-locale",
+        "locales"
+      ]
+    },
+    "Detect": {
+      "type": [
+        "boolean",
+        "string"
+      ],
+      "enum": [
+        true,
+        false,
+        "cookie"
+      ]
+    },
+    "UnknownLocale": {
+      "type": "string",
+      "enum": [
+        "default",
+        "not-found"
+      ]
+    },
+    "Cookie": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/CookieOptions"
+        }
+      ]
+    },
+    "CookieOptions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "max-age": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "domain": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "same-site": {
+          "$ref": "#/$defs/SameSite"
+        },
+        "secure": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "partitioned": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "priority": {
+          "$ref": "#/$defs/CookiePriority"
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "SameSite": {
+      "type": "string",
+      "enum": [
+        "lax",
+        "strict",
+        "none"
+      ]
+    },
+    "CookiePriority": {
+      "type": "string",
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ]
+    },
+    "Formats": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "$ref": "#/$defs/FormatValue"
+        }
+      }
+    },
+    "FormatValue": {
+      "type": [
+        "boolean",
+        "integer",
+        "string"
+      ]
     },
     "AuditConfig": {
       "type": "object",

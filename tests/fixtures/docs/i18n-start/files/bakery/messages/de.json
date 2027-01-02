@@ -1,0 +1,10 @@
+{
+  "Home": {
+    "title": "Jeden Morgen frisches Brot",
+    "greeting": "Guten Morgen, {name}!"
+  },
+  "Basket": {
+    "count": "{count, plural, =0 {Dein Korb ist leer} one {# Brot im Korb} other {# Brote im Korb}}",
+    "add": "Brot hinzufügen"
+  }
+}

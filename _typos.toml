@@ -6,11 +6,13 @@ locale = "en"
 
 [default.extend-words]
 abd = "abd"
+bve = "bve"
 dialgo = "dialgo"
 edn = "edn"
 nd = "nd"
 explicity = "explicity"
 fpr = "fpr"
+hae = "hae"
 hiden = "hiden"
 intoto = "intoto"
 klick = "klick"
