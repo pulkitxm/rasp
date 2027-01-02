@@ -18,6 +18,7 @@ mod setup;
 mod started;
 mod steady;
 mod step;
+mod system;
 
 pub(crate) use self::scene::Vigil;
 pub(crate) use exec::{Rebase, parse_lint, resolve_links};

@@ -2233,3 +2233,39 @@ fn packages_of_composer_count_only_for_php_and_not_for_the_task_that_installs_th
         assert!(cached(), "{run_line}");
     }
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn an_optional_package_for_the_c_library_of_this_machine_is_missed_until_it_is_installed() {
+    let both = "\"os\": [\"linux\"], \"libc\": [\"glibc\", \"musl\"]";
+    let far = "\"os\": [\"linux\"], \"libc\": [\"far\"]";
+    let unsaid = "\"os\": [\"linux\"]";
+    let cases = [
+        ("mug", both, true),
+        ("mug", far, false),
+        ("mug-linuxmusl-x64", unsaid, cfg!(target_env = "musl")),
+        ("mug-linux-x64-gnu", unsaid, cfg!(target_env = "gnu")),
+    ];
+    for (name, system, is_wanted) in cases {
+        let (dir, cached) = with_node("[tasks.types]\nrun = \"node types.js\"\ncache = true\n");
+        let root = dir.path();
+        let state = "node_modules/.package-lock.json";
+        let package = format!("\"node_modules/{name}\": {{\"version\": \"1.0.0\"");
+        write(
+            root,
+            "package-lock.json",
+            &format!(
+                "{{\"packages\": {{\"\": {{\"optionalDependencies\": {{\"{name}\": \"1\"}}}}, {package}, \"optional\": true, {system}}}}}}}"
+            ),
+        );
+        write(root, state, "{\"packages\": {}}");
+        assert!(!cached("types"), "{name} {system}");
+        assert!(cached("types"), "{name} {system}");
+        if is_wanted {
+            write(root, state, &format!("{{\"packages\": {{{package}}}}}}}"));
+            assert!(!cached("types"), "installed after a run: {name} {system}");
+        }
+        std::fs::remove_dir_all(root.join("node_modules")).unwrap();
+        assert!(cached("types"), "a fresh checkout: {name} {system}");
+    }
+}
