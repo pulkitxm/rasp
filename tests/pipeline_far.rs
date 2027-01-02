@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -2890,9 +2891,10 @@ fn libraries(count: usize) -> tempfile::TempDir {
     write(dir.path(), "tsconfig.base.json", &base);
     for at in 0..count {
         let folder = format!("libs/s{at:03}");
-        let imports: String = (at + 1..count.min(at + 4))
-            .map(|other| format!("import {{ a{other} }} from \"@o/s{other:03}\";\n"))
-            .collect();
+        let imports: String = (at + 1..count.min(at + 4)).fold(String::new(), |mut all, other| {
+            _ = writeln!(all, "import {{ a{other} }} from \"@o/s{other:03}\";");
+            all
+        });
         let files = [
             ("package.json", format!("{{\"name\": \"@o/s{at:03}\"}}")),
             (
