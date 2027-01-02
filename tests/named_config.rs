@@ -388,3 +388,23 @@ fn a_named_rasp_file_without_a_dialect_leaves_sql_files_readable() {
     assert_eq!(code, Some(0), "{out}{err}");
     assert_eq!(repo.read("a.sql"), "select 1\n");
 }
+
+#[test]
+fn a_named_file_in_another_folder_keeps_the_places_of_all_findings() {
+    let repo = Repo::new(&[
+        ("shared/team.toml", SETTINGS),
+        ("a.js", "console.log(2);\n"),
+        ("a.py", "print(1)\n"),
+    ]);
+    let args = ["lint", "--format", "json", "--config", "shared/team.toml"];
+    let (code, out, err) = repo.run("", &args);
+    assert_eq!(code, Some(1), "{out}{err}");
+    let report: Value = serde_json::from_str(&out).unwrap();
+    let root = PathBuf::from(report["root"].as_str().unwrap());
+    let found = report["diagnostics"].as_array().unwrap();
+    assert_eq!(found.len(), 2, "{out}");
+    for item in found {
+        let path = root.join(item["path"].as_str().unwrap());
+        assert!(path.is_file(), "{} is not a file: {out}", path.display());
+    }
+}
