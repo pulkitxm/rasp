@@ -1,0 +1,126 @@
+diff --git a/crates/rasp-markdown/src/construct/document.rs b/crates/rasp-markdown/src/construct/document.rs
+index d5423214b..9ccd16ebb 100644
+--- a/crates/rasp-markdown/src/construct/document.rs
++++ b/crates/rasp-markdown/src/construct/document.rs
+@@ -143,10 +143,7 @@ pub fn container_new_after(tokenizer: &mut Tokenizer) -> State {
+         .document_container_stack
+         .swap_remove(tokenizer.tokenize_state.document_continued);
+ 
+-    if tokenizer.tokenize_state.document_continued
+-        != tokenizer.tokenize_state.document_container_stack.len()
+-        && let Err(message) = exit_containers(tokenizer, &Phase::Prefix)
+-    {
++    if let Err(message) = exit_containers(tokenizer, &Phase::Prefix) {
+         return State::Error(message);
+     }
+ 
+@@ -342,7 +339,9 @@ fn exit_containers(tokenizer: &mut Tokenizer, phase: &Phase) -> Result<(), messa
+         tokenizer.tokenize_state.document_exits[index] = Some(exits);
+     }
+ 
+-    child.interrupt = false;
++    if *phase != Phase::After {
++        child.interrupt = false;
++    }
+ 
+     Ok(())
+ }
+diff --git a/crates/rasp-markdown/src/construct/flow.rs b/crates/rasp-markdown/src/construct/flow.rs
+index 69f62d61f..24125dc9c 100644
+--- a/crates/rasp-markdown/src/construct/flow.rs
++++ b/crates/rasp-markdown/src/construct/flow.rs
+@@ -7,21 +7,21 @@ pub fn start(tokenizer: &mut Tokenizer) -> State {
+         Some(b'#') => {
+             tokenizer.attempt(
+                 State::Next(StateName::FlowAfter),
+-                State::Next(StateName::FlowBeforeContent),
++                State::Next(StateName::FlowBeforeGfmTable),
+             );
+             State::Retry(StateName::HeadingAtxStart)
+         }
+         Some(b'$' | b'`' | b'~') => {
+             tokenizer.attempt(
+                 State::Next(StateName::FlowAfter),
+-                State::Next(StateName::FlowBeforeContent),
++                State::Next(StateName::FlowBeforeGfmTable),
+             );
+             State::Retry(StateName::RawFlowStart)
+         }
+         Some(b'*' | b'_') => {
+             tokenizer.attempt(
+                 State::Next(StateName::FlowAfter),
+-                State::Next(StateName::FlowBeforeContent),
++                State::Next(StateName::FlowBeforeGfmTable),
+             );
+             State::Retry(StateName::ThematicBreakStart)
+         }
+@@ -35,14 +35,14 @@ pub fn start(tokenizer: &mut Tokenizer) -> State {
+         Some(b'e' | b'i') => {
+             tokenizer.attempt(
+                 State::Next(StateName::FlowAfter),
+-                State::Next(StateName::FlowBeforeContent),
++                State::Next(StateName::FlowBeforeGfmTable),
+             );
+             State::Retry(StateName::MdxEsmStart)
+         }
+         Some(b'{') => {
+             tokenizer.attempt(
+                 State::Next(StateName::FlowAfter),
+-                State::Next(StateName::FlowBeforeContent),
++                State::Next(StateName::FlowBeforeGfmTable),
+             );
+             State::Retry(StateName::MdxExpressionFlowStart)
+         }
+diff --git a/crates/rasp-markdown/src/construct/gfm_table.rs b/crates/rasp-markdown/src/construct/gfm_table.rs
+index 592b0a69a..24173ab83 100644
+--- a/crates/rasp-markdown/src/construct/gfm_table.rs
++++ b/crates/rasp-markdown/src/construct/gfm_table.rs
+@@ -143,6 +143,7 @@ pub fn head_delimiter_start(tokenizer: &mut Tokenizer) -> State {
+     tokenizer.interrupt = false;
+ 
+     if tokenizer.lazy || tokenizer.pierce {
++        tokenizer.tokenize_state.seen = false;
+         tokenizer.tokenize_state.size = 0;
+         State::Nok
+     } else {
+diff --git a/crates/rasp-markdown/src/construct/list_item.rs b/crates/rasp-markdown/src/construct/list_item.rs
+index e2463a014..4d52f9d78 100644
+--- a/crates/rasp-markdown/src/construct/list_item.rs
++++ b/crates/rasp-markdown/src/construct/list_item.rs
+@@ -213,7 +213,7 @@ pub fn resolve(tokenizer: &mut Tokenizer) -> Option<Subresult> {
+ 
+         if event.name == Name::ListItem {
+             if event.kind == Kind::Enter {
+-                let end = skip::opt(&tokenizer.events, index, &[Name::ListItem]) - 1;
++                let end = skip::exit(&tokenizer.events, index);
+                 let marker = skip::to(&tokenizer.events, index, &[Name::ListItemMarker]);
+                 let marker = tokenizer.parse_state.bytes[tokenizer.events[marker].point.index];
+                 let current = (marker, balance, index, end);
+diff --git a/crates/rasp-markdown/src/util/skip.rs b/crates/rasp-markdown/src/util/skip.rs
+index 9f2e25643..74c5e3b1b 100644
+--- a/crates/rasp-markdown/src/util/skip.rs
++++ b/crates/rasp-markdown/src/util/skip.rs
+@@ -8,6 +8,23 @@ pub fn opt_back(events: &[Event], index: usize, names: &[Name]) -> usize {
+     skip_opt_impl(events, index, names, false)
+ }
+ 
++pub fn exit(events: &[Event], enter: usize) -> usize {
++    let mut index = enter;
++    let mut balance = 1;
++
++    while balance > 0 {
++        index += 1;
++        if events[index].name == events[enter].name {
++            match events[index].kind {
++                Kind::Enter => balance += 1,
++                Kind::Exit => balance -= 1,
++            }
++        }
++    }
++
++    index
++}
++
+ pub fn to(events: &[Event], index: usize, names: &[Name]) -> usize {
+     to_impl(events, index, names, true)
+ }

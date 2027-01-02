@@ -1,9 +1,12 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::ffi::OsString;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use rustc_hash::{FxBuildHasher, FxHashMap};
 
 use crate::engine::Problem;
 use crate::style::{visible, visible_lines};
@@ -81,7 +84,8 @@ static ASKED: Ledger = Mutex::new(BTreeMap::new());
 type Excluded = BTreeMap<PathBuf, (PathBuf, globset::GlobSet)>;
 
 static EXCLUDED: Mutex<Excluded> = Mutex::new(BTreeMap::new());
-static RULES: Mutex<BTreeMap<PathBuf, Option<Rules>>> = Mutex::new(BTreeMap::new());
+static RULES: Mutex<FxHashMap<OsString, Option<Rules>>> =
+    Mutex::new(FxHashMap::with_hasher(FxBuildHasher));
 static ONLY: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
 static UNSURE: Mutex<BTreeSet<(Lists, PathBuf)>> = Mutex::new(BTreeSet::new());
 
@@ -129,6 +133,8 @@ pub(crate) const SHADER: &str = "is a shader, not a shell script";
 pub(crate) const OTHER_LANGUAGE: &str =
     "is not a shell script, because its first line runs another program";
 pub(crate) const DOCKERFILE: &str = "is a Dockerfile, which rasp does not format";
+pub(crate) const EXCLUDED_BY_YAML: &str = "is left out by `exclude` under [lint.yaml] in rasp.toml";
+pub(crate) const YAML_TEMPLATE: &str = "template, not plain YAML";
 pub(crate) const EXCLUDED_BY_FMT: &str = "is left out by `exclude` under [fmt] in rasp.toml";
 pub(crate) const OFF_BY_FMT: &str = "is left out by `off` under [fmt] in rasp.toml";
 pub(crate) const TOO_LARGE_FOR_FMT: &str = "is left out by `max_size` in rasp.toml";
@@ -542,7 +548,7 @@ struct Folder {
 
 pub(crate) struct Ignored<'a> {
     starts: &'a HashSet<&'a Path>,
-    folders: HashMap<PathBuf, Rc<Folder>>,
+    folders: FxHashMap<OsString, Rc<Folder>>,
     last: Option<(PathBuf, Rc<Folder>)>,
     excluded: BTreeSet<&'a Path>,
 }
@@ -551,7 +557,7 @@ impl<'a> Ignored<'a> {
     pub(crate) fn below(starts: &'a HashSet<&'a Path>) -> Self {
         Self {
             starts,
-            folders: HashMap::new(),
+            folders: FxHashMap::default(),
             last: None,
             excluded: BTreeSet::new(),
         }
@@ -592,7 +598,7 @@ impl<'a> Ignored<'a> {
     }
 
     fn folder(&mut self, path: &Path) -> Rc<Folder> {
-        if let Some(known) = self.folders.get(path) {
+        if let Some(known) = self.folders.get(path.as_os_str()) {
             return Rc::clone(known);
         }
         let above = path.parent().map(|above| self.folder(above));
@@ -614,7 +620,7 @@ impl<'a> Ignored<'a> {
                 rules: own.into_iter().collect(),
             }),
         };
-        drop(self.folders.insert(path.to_path_buf(), Rc::clone(&folder)));
+        drop(self.folders.insert(path.into(), Rc::clone(&folder)));
         folder
     }
 }
@@ -631,14 +637,14 @@ fn is_ignored(rules: &[Rules], path: &Path, is_dir: bool) -> bool {
 
 fn rules_of(dir: &Path) -> Option<Rules> {
     let mut known = RULES.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(rules) = known.get(dir) {
+    if let Some(rules) = known.get(dir.as_os_str()) {
         return rules.clone();
     }
     let file = dir.join(".raspignore");
     let rules = file
         .is_file()
         .then(|| Arc::new(rasp_grep::ignore::gitignore::Gitignore::new(file).0));
-    drop(known.insert(dir.to_path_buf(), rules.clone()));
+    drop(known.insert(dir.into(), rules.clone()));
     rules
 }
 

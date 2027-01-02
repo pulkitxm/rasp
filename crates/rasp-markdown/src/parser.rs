@@ -1,12 +1,14 @@
 use crate::ParseOptions;
 use crate::event::{Event, Point};
 use crate::message;
+use crate::record::Record;
 use crate::state::{Name as StateName, State};
 use crate::subtokenize::subtokenize;
 use crate::tokenizer::Tokenizer;
 use crate::util::location::Location;
 use crate::util::normalize_identifier::normalize_identifier_up_to;
 use alloc::{collections::BTreeSet, string::String, vec::Vec};
+use core::cell::RefCell;
 
 #[derive(Debug)]
 pub struct ParseState<'a> {
@@ -15,6 +17,7 @@ pub struct ParseState<'a> {
     pub bytes: &'a [u8],
     pub definitions: Definitions,
     pub gfm_footnote_definitions: Definitions,
+    pub record: Option<RefCell<Record>>,
 }
 
 #[derive(Debug, Default)]
@@ -41,9 +44,23 @@ impl Definitions {
 
 const MOST_TIMES_SHORTER: usize = 4;
 
+pub fn record(value: &str, options: &ParseOptions) -> Result<Record, message::Message> {
+    let (events, state) = parse_into(value, options, Some(RefCell::default()))?;
+    let record = state.record.map(RefCell::into_inner).unwrap_or_default();
+    Ok(Record { events, ..record })
+}
+
 pub fn parse<'a>(
     value: &'a str,
     options: &'a ParseOptions,
+) -> Result<(Vec<Event>, ParseState<'a>), message::Message> {
+    parse_into(value, options, None)
+}
+
+fn parse_into<'a>(
+    value: &'a str,
+    options: &'a ParseOptions,
+    record: Option<RefCell<Record>>,
 ) -> Result<(Vec<Event>, ParseState<'a>), message::Message> {
     let bytes = value.as_bytes();
 
@@ -57,6 +74,7 @@ pub fn parse<'a>(
         },
         definitions: Definitions::default(),
         gfm_footnote_definitions: Definitions::default(),
+        record,
     };
 
     let start = Point {

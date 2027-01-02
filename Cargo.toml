@@ -140,7 +140,7 @@ toml = { version = "1.2", default-features = false, features = ["display", "pars
 toml_edit = "0.25"
 rasp_svelte_fmt = { package = "rasp-svelte-fmt", path = "crates/rasp-svelte-fmt", version = "=0.1.10", optional = true }
 rasp-handlebars = { path = "crates/rasp-handlebars", version = "=0.1.10", optional = true }
-oxc_allocator = { version = "=0.163.0", optional = true }
+oxc_allocator = { version = "=0.163.0" }
 oxc_ast = { version = "=0.163.0", optional = true }
 oxc_ast_visit = { version = "=0.163.0", optional = true }
 oxc_diagnostics = { version = "=0.163.0", optional = true }
@@ -156,19 +156,19 @@ biome_graphql_formatter = { version = "0.7.3", optional = true }
 biome_graphql_parser = { version = "0.7.3", optional = true }
 camino = { version = "1.2", optional = true }
 oxc_formatter = { package = "rasp-oxc-formatter", version = "=0.1.10", path = "crates/rasp-oxc-formatter", optional = true }
-oxc_formatter_core = { package = "rasp-oxc-formatter-core", version = "=0.1.10", path = "crates/rasp-oxc-formatter-core", optional = true }
+oxc_formatter_core = { package = "rasp-oxc-formatter-core", version = "=0.1.10", path = "crates/rasp-oxc-formatter-core" }
 oxc_formatter_css = { package = "rasp-oxc-formatter-css", version = "=0.1.10", path = "crates/rasp-oxc-formatter-css", optional = true }
 oxc_formatter_graphql = { package = "rasp-oxc-formatter-graphql", version = "=0.1.10", path = "crates/rasp-oxc-formatter-graphql", optional = true }
 oxc_formatter_htmlish = { package = "rasp-oxc-formatter-htmlish", version = "=0.1.10", path = "crates/rasp-oxc-formatter-htmlish", optional = true }
 oxc_formatter_json = { package = "rasp-oxc-formatter-json", version = "=0.1.10", path = "crates/rasp-oxc-formatter-json", optional = true }
 oxc_formatter_markdown = { package = "rasp-oxc-formatter-markdown", version = "=0.1.10", path = "crates/rasp-oxc-formatter-markdown", optional = true }
 oxc_formatter_toml = { package = "rasp-oxc-formatter-toml", version = "=0.1.10", path = "crates/rasp-oxc-formatter-toml", optional = true }
-oxc_formatter_yaml = { package = "rasp-oxc-formatter-yaml", version = "=0.1.10", path = "crates/rasp-oxc-formatter-yaml", optional = true }
+oxc_formatter_yaml = { package = "rasp-oxc-formatter-yaml", version = "=0.1.10", path = "crates/rasp-oxc-formatter-yaml" }
 rasp-biome-rules = { path = "crates/rasp-biome-rules", version = "=0.1.10", optional = true }
 oxc_linter = { package = "rasp-oxc-linter", version = "=0.1.10", path = "crates/rasp-oxc-linter", optional = true }
 oxlint = { package = "rasp-oxlint", version = "=0.1.10", path = "crates/rasp-oxlint", optional = true }
 oxc_parser = { version = "=0.163.0", optional = true }
-markdown = { package = "rasp-markdown", version = "=0.1.10", path = "crates/rasp-markdown", optional = true }
+markdown = { package = "rasp-markdown", version = "=0.1.10", path = "crates/rasp-markdown" }
 oxc_resolver = { version = "11.25.0", optional = true }
 oxc_semantic = { version = "=0.163.0", optional = true }
 oxc_str = { version = "=0.163.0", optional = true }
@@ -225,9 +225,9 @@ tempfile = "3.20"
 [features]
 default = ["python", "js", "markup", "spell", "sql", "php"]
 python = ["dep:encoding_rs", "dep:ruff", "dep:ruff_formatter", "dep:ruff_linter", "dep:ruff_markdown", "dep:ruff_python_formatter", "dep:ruff_python_ast", "dep:ruff_python_parser", "dep:ruff_python_stdlib", "dep:ruff_python_trivia", "dep:ruff_text_size", "dep:ruff_workspace"]
-js = ["dep:rasp-biome-rules", "dep:biome_languages", "dep:biome_formatter", "dep:biome_js_formatter", "dep:biome_js_parser", "dep:biome_css_formatter", "dep:biome_css_parser", "dep:biome_json_formatter", "dep:biome_json_parser", "dep:biome_graphql_formatter", "dep:biome_graphql_parser", "dep:camino", "dep:oxc_allocator", "dep:oxc_ast", "dep:oxc_ast_visit", "dep:oxc_resolver", "dep:oxc_diagnostics", "dep:oxc_formatter", "dep:oxc_formatter_core", "dep:oxc_formatter_css", "dep:oxc_formatter_graphql", "dep:oxc_formatter_htmlish", "dep:oxc_formatter_json", "dep:oxc_formatter_markdown", "dep:oxc_formatter_toml", "dep:oxc_formatter_yaml", "dep:oxc_linter", "dep:oxlint", "dep:bpaf", "dep:markdown", "dep:tokio", "dep:oxc_parser", "dep:oxc_semantic", "dep:oxc_span", "dep:oxc_str", "dep:seize"]
-markup = ["dep:rasp_svelte_fmt", "dep:rasp-handlebars", "dep:oxc_allocator"]
-spell = ["dep:markdown", "dep:typos", "dep:unicode-ident", "dep:typos-cli", "dep:typos-dict", "dep:unicase", "dep:content_inspector", "dep:encoding_rs"]
+js = ["dep:rasp-biome-rules", "dep:biome_languages", "dep:biome_formatter", "dep:biome_js_formatter", "dep:biome_js_parser", "dep:biome_css_formatter", "dep:biome_css_parser", "dep:biome_json_formatter", "dep:biome_json_parser", "dep:biome_graphql_formatter", "dep:biome_graphql_parser", "dep:camino", "dep:oxc_ast", "dep:oxc_ast_visit", "dep:oxc_resolver", "dep:oxc_diagnostics", "dep:oxc_formatter", "dep:oxc_formatter_css", "dep:oxc_formatter_graphql", "dep:oxc_formatter_htmlish", "dep:oxc_formatter_json", "dep:oxc_formatter_markdown", "dep:oxc_formatter_toml", "dep:oxc_linter", "dep:oxlint", "dep:bpaf", "dep:tokio", "dep:oxc_parser", "dep:oxc_semantic", "dep:oxc_span", "dep:oxc_str", "dep:seize"]
+markup = ["dep:rasp_svelte_fmt", "dep:rasp-handlebars"]
+spell = ["dep:typos", "dep:unicode-ident", "dep:typos-cli", "dep:typos-dict", "dep:unicase", "dep:content_inspector", "dep:encoding_rs"]
 sql = ["dep:sqruff-lib", "dep:sqruff-lib-core", "dep:hashbrown", "dep:log"]
 php = ["dep:blake3", "dep:mago-allocator", "dep:mago-database", "dep:mago-formatter", "dep:mago-php-version", "dep:mago-span", "dep:mago-syntax", "dep:mago-syntax-core"]
 

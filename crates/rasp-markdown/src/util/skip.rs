@@ -8,6 +8,23 @@ pub fn opt_back(events: &[Event], index: usize, names: &[Name]) -> usize {
     skip_opt_impl(events, index, names, false)
 }
 
+pub fn exit(events: &[Event], enter: usize) -> usize {
+    let mut index = enter;
+    let mut balance = 1;
+
+    while balance > 0 {
+        index += 1;
+        if events[index].name == events[enter].name {
+            match events[index].kind {
+                Kind::Enter => balance += 1,
+                Kind::Exit => balance -= 1,
+            }
+        }
+    }
+
+    index
+}
+
 pub fn to(events: &[Event], index: usize, names: &[Name]) -> usize {
     to_impl(events, index, names, true)
 }

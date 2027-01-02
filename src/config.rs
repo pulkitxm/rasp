@@ -418,6 +418,10 @@ pub(crate) struct LintConfig {
     pub(crate) links: crate::tools::LinksLint,
     pub(crate) actions: Option<crate::tools::ActionsLint>,
     pub(crate) javascript: Option<crate::lint_javascript::JavascriptLint>,
+    #[serde(default)]
+    pub(crate) yaml: crate::tools::YamlLint,
+    #[serde(default)]
+    pub(crate) markdown: crate::tools::markdown::MarkdownLint,
 }
 
 #[derive(Debug)]
@@ -1359,8 +1363,14 @@ const TABLES: &[&str] = &[
     "lint.javascript.rules.*",
     "lint.javascript.settings",
     "lint.links",
+    "lint.markdown",
+    "lint.markdown.rules",
+    "lint.markdown.rules.*",
     "lint.protobuf",
     "lint.terraform",
+    "lint.yaml",
+    "lint.yaml.rules",
+    "lint.yaml.rules.*",
     "loc",
     "overrides.[]",
     "overrides.[].rules.*",

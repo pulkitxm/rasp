@@ -1,0 +1,47 @@
+$ rasp config migrate --dry-run
+--- a/rasp.toml
++++ b/rasp.toml
+@@ -0,0 +1,36 @@
++[lint.yaml]
++exclude = ["fixtures/"]
++
++[lint.yaml.rules]
++colons = "error"
++commas = "error"
++comments = "warn"
++comments-indentation = "warn"
++document-start = "warn"
++duplicate-keys = "error"
++empty-lines = "error"
++hyphens = "error"
++new-line-at-end-of-file = "error"
++new-lines = "error"
++trailing-spaces = "error"
++
++[lint.yaml.rules.braces]
++level = "error"
++max_spaces_inside = 0
++
++[lint.yaml.rules.brackets]
++level = "error"
++max_spaces_inside = 0
++
++[lint.yaml.rules.indentation]
++indent_sequences = true
++level = "error"
++
++[lint.yaml.rules.line-length]
++allow_non_breakable_inline_mappings = false
++level = "error"
++max = 120
++
++[lint.yaml.rules.truthy]
++check_keys = false
++level = "warn"
+$ rasp config migrate --remove-sources
+.yamllint -> [lint.yaml] in rasp.toml
+  imported extends, ignore, anchors, braces, brackets, colons, commas, comments, comments-indentation, document-start, empty-lines, hyphens, indentation, key-duplicates, line-length, new-line-at-end-of-file, new-lines, trailing-spaces, truthy
+  not imported quoted-strings: rasp has no setting for it
+rasp reads [lint.yaml], compare what `rasp lint` finds with the old tool
+kept .yamllint: 1 setting not imported
+Migrated 1 config in 20ms

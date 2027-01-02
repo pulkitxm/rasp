@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use crate::commands::completions::config::{OptionString, OptionStringParser};
 use crate::discover::Listing;
+use crate::unused_name::UNUSED_NAME;
 use anyhow::bail;
 use clap::builder::Styles;
 use clap::builder::styling::{AnsiColor, Effects};
@@ -737,6 +738,7 @@ pub struct ConfigArguments {
     /// and also over all overrides specified using any `--config "KEY=VALUE"` flags.
     per_flag_overrides: ExplicitConfigOverrides,
     listing: Option<Arc<dyn Listing>>,
+    shows_settings: bool,
 }
 
 impl ConfigArguments {
@@ -822,6 +824,7 @@ You cannot specify more than one configuration file on the command line.
             overrides,
             per_flag_overrides,
             listing,
+            shows_settings: false,
         })
     }
 }
@@ -829,7 +832,14 @@ You cannot specify more than one configuration file on the command line.
 impl ConfigurationTransformer for ConfigArguments {
     fn transform(&self, config: Configuration) -> Configuration {
         let with_config_overrides = self.overrides.clone().combine(config);
-        self.per_flag_overrides.transform(with_config_overrides)
+        let mut config = self.per_flag_overrides.transform(with_config_overrides);
+        if !self.shows_settings {
+            _ = config
+                .lint
+                .dummy_variable_rgx
+                .get_or_insert_with(|| UNUSED_NAME.clone());
+        }
+        config
     }
 }
 
@@ -895,7 +905,10 @@ impl CheckCommand {
             ..ExplicitConfigOverrides::default()
         };
 
-        let config_args = ConfigArguments::from_cli_arguments(global_options, cli_overrides)?;
+        let config_args = ConfigArguments {
+            shows_settings: self.show_settings,
+            ..ConfigArguments::from_cli_arguments(global_options, cli_overrides)?
+        };
         Ok((check_arguments, config_args))
     }
 }

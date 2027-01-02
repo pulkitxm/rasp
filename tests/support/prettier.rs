@@ -2,7 +2,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-fn prettier() -> PathBuf {
+pub(crate) fn prettier() -> PathBuf {
     if let Some(path) = std::env::var_os("RASP_PARITY_PRETTIER") {
         return PathBuf::from(path);
     }

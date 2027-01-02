@@ -285,6 +285,12 @@ fn drop_unused_frameworks() {
     }
 }
 
+fn reserve_as_much_stack_on_windows_as_elsewhere() {
+    if is("CARGO_CFG_TARGET_ENV", "msvc") {
+        println!("cargo:rustc-link-arg-bins=/STACK:8388608");
+    }
+}
+
 fn start_without_relocating() {
     let is_static = std::env::var("CARGO_CFG_TARGET_FEATURE")
         .is_ok_and(|features| features.split(',').any(|feature| feature == "crt-static"));
@@ -310,6 +316,7 @@ fn reserve_no_space_under_a_limit() {
 
 fn main() -> Result<(), Box<dyn Error>> {
     drop_unused_frameworks();
+    reserve_as_much_stack_on_windows_as_elsewhere();
     reserve_no_space_under_a_limit();
     println!("cargo:rerun-if-changed={SOURCE}");
     println!("cargo:rerun-if-changed=src/spell/hash.rs");

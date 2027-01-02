@@ -376,7 +376,7 @@ fn a_file_mdx_cannot_read_is_left_alone() {
 
 #[test]
 fn a_file_that_crashes_the_mdx_parser_is_left_alone() {
-    let text = "* ```\n1. a\n";
+    let text = "# <a> # ";
     assert_kept(text, "the MDX parser failed on it");
     let dir = project(&[("page.mdx", text), ("other.mdx", "*  a\n")]);
     let output = rasp(dir.path(), &[]);

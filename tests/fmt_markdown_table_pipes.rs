@@ -41,3 +41,40 @@ fn a_pipe_in_a_link_of_a_table_cell_stays_escaped() {
     assert_eq!(first, expected);
     assert_eq!(formatted(&first), first);
 }
+
+#[test]
+fn a_table_with_an_indented_head_below_a_paragraph_stays_a_table() {
+    for (text, written) in [
+        (
+            "Prices\n    a | b\n--- | ---\nc | d\n",
+            "Prices\n\n| a   | b   |\n| --- | --- |\n| c   | d   |\n",
+        ),
+        (
+            "Prices\n\ta | b\n--- | ---\n",
+            "Prices\n\n| a   | b   |\n| --- | --- |\n",
+        ),
+        (
+            "Prices\nmore\n        a | b\n| --- | --- |\n",
+            "Prices\nmore\n\n| a   | b   |\n| --- | --- |\n",
+        ),
+        (
+            "- Prices\n      a | b\n  --- | ---\n",
+            "- Prices\n  | a   | b   |\n  | --- | --- |\n",
+        ),
+        (
+            "> Prices\n>     a | b\n> --- | ---\n",
+            "> Prices\n>\n> | a   | b   |\n> | --- | --- |\n",
+        ),
+        (
+            "Prices\n    <b>a</b> | b\n--- | ---\n",
+            "Prices\n\n| <b>a</b> | b   |\n| -------- | --- |\n",
+        ),
+        (
+            "Prices\n    <b> | b\n--- | ---\n",
+            "Prices\n\n| <b> | b   |\n| --- | --- |\n",
+        ),
+    ] {
+        assert_eq!(formatted(text), written, "{text:?}");
+        assert_eq!(formatted(written), written, "{text:?} on a second run");
+    }
+}

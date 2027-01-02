@@ -1,0 +1,101 @@
+{
+ "default": true,
+ "MD003": {
+  "style": "atx_closed"
+ },
+ "MD004": {
+  "style": "dash"
+ },
+ "MD007": {
+  "indent": 3
+ },
+ "MD009": {
+  "br_spaces": 0
+ },
+ "MD010": {
+  "ignore_code_languages": [
+   "js",
+   "sh",
+   "text"
+  ]
+ },
+ "MD013": {
+  "stern": true,
+  "line_length": 60,
+  "code_blocks": false
+ },
+ "MD022": {
+  "lines_above": 0,
+  "lines_below": [
+   -1,
+   0,
+   2
+  ]
+ },
+ "MD025": {
+  "level": 3,
+  "front_matter_title": ""
+ },
+ "MD029": {
+  "style": "zero"
+ },
+ "MD030": {
+  "ul_single": 3
+ },
+ "MD033": {
+  "allowed_elements": [
+   "P",
+   "Div"
+  ]
+ },
+ "MD035": {
+  "style": "---"
+ },
+ "MD041": {
+  "front_matter_title": "^\\s*slug"
+ },
+ "MD043": {
+  "headings": [
+   "# A",
+   "*"
+  ],
+  "match_case": true
+ },
+ "MD044": {
+  "names": [
+   "javascript",
+   "GitHub Actions",
+   "GitHub",
+   ".NET",
+   "C++"
+  ],
+  "code_blocks": false,
+  "html_elements": false
+ },
+ "MD046": {
+  "style": "fenced"
+ },
+ "MD048": {
+  "style": "backtick"
+ },
+ "MD049": {
+  "style": "asterisk"
+ },
+ "MD050": {
+  "style": "asterisk"
+ },
+ "MD053": {
+  "ignored_definitions": []
+ },
+ "MD054": {
+  "url_inline": false,
+  "full": false,
+  "collapsed": false
+ },
+ "MD055": {
+  "style": "no_leading_or_trailing"
+ },
+ "MD060": {
+  "style": "tight"
+ }
+}

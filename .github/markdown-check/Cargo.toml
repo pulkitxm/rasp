@@ -1,0 +1,26 @@
+[package]
+name = "markdown-check"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+indexmap = "2"
+markdown = { package = "rasp-markdown", path = "../../crates/rasp-markdown" }
+memchr = "2.8"
+mimalloc = { version = "0.1", default-features = false }
+oxc_formatter_core = { package = "rasp-oxc-formatter-core", path = "../../crates/rasp-oxc-formatter-core" }
+rayon = "1"
+regex = "1.13"
+rustc-hash = "2.1"
+schemars = "1.2"
+upstream = { package = "markdown", version = "=1.0.0" }
+toml = { version = "1.2", default-features = false, features = ["display", "parse", "serde"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = { version = "1.0", features = ["preserve_order"] }
+
+[profile.release]
+lto = "thin"
+debug = 1

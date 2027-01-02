@@ -798,8 +798,10 @@ fn a_built_in_linter_that_reads_the_disk_waits_for_the_save() {
             "syntax = \"proto3\";\n\nmessage bad_name {}\n",
             "buf/MESSAGE_PASCAL_CASE",
         ),
+        ("a.md", "#Shop\n", "markdown/MD018"),
     ] {
-        let dir = project(&[(name, text)]);
+        let config = "[lint.markdown.rules]\nMD018 = \"error\"\n";
+        let dir = project(&[(name, text), ("rasp.toml", config)]);
         let path = dir.path().join(name);
         let mut client = Client::start(dir.path(), &json!({}));
         client.open(&path, text);
@@ -2886,6 +2888,27 @@ fn a_file_without_a_linter_is_logged_and_not_shown_to_the_user() {
         text.is_some_and(|text| text.contains("has no linter"))
     });
     assert_eq!(said["method"], "window/logMessage", "{said}");
+}
+
+#[test]
+fn spelling_is_checked_in_a_page_whose_last_list_item_below_a_table_stays_open() {
+    let text = "teh text\n\n| a |\n|-|\n- <b";
+    let dir = project(&[("a.md", text)]);
+    let path = dir.path().join("a.md");
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.open(&path, text);
+    let found = client.published(&path, 1);
+    assert_eq!(rules(&found), ["typos", "final-newline"]);
+}
+
+#[test]
+fn a_duplicate_yaml_key_is_shown_in_the_editor() {
+    let text = "a: 1\na: 2\n";
+    let dir = project(&[("a.yaml", text)]);
+    let path = dir.path().join("a.yaml");
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.open(&path, text);
+    assert_eq!(rules(&client.published(&path, 1)), ["yaml/duplicate-keys"]);
 }
 
 #[test]

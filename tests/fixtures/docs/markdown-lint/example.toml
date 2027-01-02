@@ -1,0 +1,16 @@
+[[step]]
+git = ["init", "-q", "-b", "main"]
+
+[[step]]
+rasp = ["lint"]
+exit = 1
+echo = true
+
+[[step]]
+rasp = ["fmt"]
+echo = true
+
+[[step]]
+rasp = ["lint"]
+exit = 1
+echo = true

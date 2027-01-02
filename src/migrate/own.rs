@@ -43,6 +43,7 @@ pub(crate) enum Proof {
         args: &'static [&'static str],
         row: fn(&str) -> Option<String>,
     },
+    Loads,
     Format,
     FormatBesidePrettier,
     Swift,
@@ -262,10 +263,12 @@ fn one(
         .transpose()?
         .flatten();
     if dry_run {
-        moved.notes.push(format!(
-            "not proven in a dry run: whether {} finds the same with [{place}]",
-            command_line(proof)
-        ));
+        if !matches!(proof, Proof::Loads) {
+            moved.notes.push(format!(
+                "not proven in a dry run: whether {} finds the same with [{place}]",
+                command_line(proof)
+            ));
+        }
         files.changed = next.changed;
         if !is_draft || !source.complete() {
             moved.sources.push(source);
@@ -310,6 +313,9 @@ fn one(
 }
 
 fn proven(proof: Proof, place: &str, count: usize) -> String {
+    if matches!(proof, Proof::Loads) {
+        return format!("rasp reads [{place}], compare what `rasp lint` finds with the old tool");
+    }
     let found = crate::style::plural(count, "finding");
     if matches!(proof, Proof::FormatBesidePrettier) {
         return format!(
@@ -369,6 +375,7 @@ fn command_line(proof: Proof) -> String {
         }
         Proof::Format | Proof::FormatBesidePrettier => "`rasp fmt`".to_owned(),
         Proof::Swift => "`rasp fmt` together with `rasp lint`".to_owned(),
+        Proof::Loads => "`rasp lint`".to_owned(),
         #[cfg(feature = "js")]
         Proof::Scripts | Proof::Biome => "`rasp lint`".to_owned(),
     }
@@ -456,6 +463,7 @@ fn findings_before(top: &Path, proof: Proof) -> Result<BTreeSet<String>> {
 fn findings(top: &Path, proof: Proof) -> Result<BTreeSet<String>> {
     let (args, row) = match proof {
         Proof::Run { args, row } => (args, row),
+        Proof::Loads => return Ok(BTreeSet::new()),
         Proof::Format | Proof::FormatBesidePrettier => return formatting(top, &[]),
         Proof::Swift => {
             let mut found = formatting(top, &[])?;

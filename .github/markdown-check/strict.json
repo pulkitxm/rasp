@@ -1,0 +1,153 @@
+{
+ "default": true,
+ "MD003": {
+  "style": "setext_with_atx"
+ },
+ "MD004": {
+  "style": "sublist"
+ },
+ "MD007": {
+  "indent": 4,
+  "start_indented": true,
+  "start_indent": 2
+ },
+ "MD009": {
+  "strict": true,
+  "code_blocks": true,
+  "list_item_empty_lines": true
+ },
+ "MD010": {
+  "code_blocks": false
+ },
+ "MD012": {
+  "maximum": 2
+ },
+ "MD013": {
+  "line_length": 100,
+  "heading_line_length": 60,
+  "code_block_line_length": 90,
+  "strict": true,
+  "tables": false
+ },
+ "MD022": {
+  "lines_above": 2,
+  "lines_below": [
+   1,
+   2,
+   0,
+   1
+  ],
+  "include_front_matter": true
+ },
+ "MD024": {
+  "siblings_only": true
+ },
+ "MD025": {
+  "level": 2
+ },
+ "MD026": {
+  "punctuation": "?"
+ },
+ "MD027": {
+  "list_items": false
+ },
+ "MD029": {
+  "style": "ordered"
+ },
+ "MD030": {
+  "ul_single": 1,
+  "ol_single": 2,
+  "ul_multi": 3,
+  "ol_multi": 2
+ },
+ "MD031": {
+  "list_items": false
+ },
+ "MD033": {
+  "allowed_elements": [
+   "a",
+   "br"
+  ],
+  "table_allowed_elements": [
+   "p"
+  ]
+ },
+ "MD035": {
+  "style": "***"
+ },
+ "MD036": {
+  "punctuation": "a"
+ },
+ "MD040": {
+  "allowed_languages": [
+   "js",
+   "rust",
+   "bash"
+  ],
+  "language_only": true
+ },
+ "MD041": {
+  "allow_preamble": true,
+  "level": 2
+ },
+ "MD043": {
+  "headings": [
+   "*",
+   "## Syntax",
+   "+",
+   "%## .*s$",
+   "?",
+   "^^",
+   "## Specifications"
+  ]
+ },
+ "MD044": {
+  "names": [
+   "JavaScript",
+   "GitHub",
+   "HTML",
+   "Node.js",
+   "npm",
+   "CSS",
+   "Rust"
+  ]
+ },
+ "MD046": {
+  "style": "indented"
+ },
+ "MD048": {
+  "style": "tilde"
+ },
+ "MD049": {
+  "style": "underscore"
+ },
+ "MD050": {
+  "style": "underscore"
+ },
+ "MD051": {
+  "ignore_case": true,
+  "ignored_pattern": "^b"
+ },
+ "MD052": {
+  "shortcut_syntax": true
+ },
+ "MD054": {
+  "inline": false,
+  "autolink": false,
+  "shortcut": false
+ },
+ "MD055": {
+  "style": "leading_only"
+ },
+ "MD059": {
+  "prohibited_texts": [
+   "this",
+   "example",
+   "docs"
+  ]
+ },
+ "MD060": {
+  "style": "compact",
+  "aligned_delimiter": true
+ }
+}

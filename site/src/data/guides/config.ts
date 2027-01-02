@@ -2,7 +2,7 @@ import type { CommandGuide } from "../commands";
 
 const guide: CommandGuide = {
   group: "Setup",
-  lead: "`rasp config migrate` moves the settings of other tools into the configs rasp reads: knip, depcheck, typos, actionlint, oxlint, ESLint, Biome, Prettier and swift-format into `rasp.toml`, and Black, isort and Flake8 into ruff's config. It lists every setting it read, says which ones it could not import and why, and can delete each old config once everything in it was imported.",
+  lead: "`rasp config migrate` moves the settings of other tools into the configs rasp reads: knip, depcheck, typos, actionlint, yamllint, markdownlint, oxlint, ESLint, Biome, Prettier and swift-format into `rasp.toml`, and Black, isort and Flake8 into ruff's config. It lists every setting it read, says which ones it could not import and why, and can delete each old config once everything in it was imported.",
   sections: [
     {
       title: "How it works",
@@ -28,6 +28,16 @@ const guide: CommandGuide = {
                 "`.github/actionlint.yaml` or `.github/actionlint.yml`",
                 "`[lint.actions]`",
                 "`rasp lint .github/workflows`",
+              ],
+              [
+                "`.yamllint`, `.yamllint.yaml` or `.yamllint.yml`",
+                "`[lint.yaml]`",
+                "nothing: rasp only makes sure that it can read the new table",
+              ],
+              [
+                "`.markdownlint.json`, `.jsonc`, `.yaml` or `.yml`, `.markdownlintrc`, `.markdownlint-cli2.jsonc` or `.yaml`, and `.markdownlintignore`",
+                "`[lint.markdown]`",
+                "nothing: rasp only makes sure that it can read the new table",
               ],
               [
                 "The formatter settings of `biome.json`, or a Prettier config with `.prettierignore`",
@@ -110,7 +120,7 @@ const guide: CommandGuide = {
       blocks: [
         {
           list: [
-            "When you move a repository from knip, depcheck, typos, actionlint, oxlint, ESLint, Biome, Prettier, swift-format, Black, isort or Flake8 to rasp. See [Switch an existing repo to rasp](/docs/switching/) for the whole move.",
+            "When you move a repository from knip, depcheck, typos, actionlint, yamllint, markdownlint, oxlint, ESLint, Biome, Prettier, swift-format, Black, isort or Flake8 to rasp. See [Switch an existing repo to rasp](/docs/switching/) for the whole move.",
             "When you want to see which of your ESLint rules or Flake8 plugins rasp cannot run before you commit to the switch: `--dry-run` writes nothing.",
           ],
         },
@@ -149,7 +159,7 @@ const guide: CommandGuide = {
         {
           code: "$ rasp config migrate --remove-sources\n.eslintrc.json -> [lint.javascript] in rasp.toml\n  imported eslint:recommended as 55 rules, env browser, rules no-debugger, eqeqeq, react/exhaustive-deps, plugins react\n  left out root: oxlint does not need it\n  left out no-dupe-args, no-extra-semi, no-mixed-spaces-and-tabs, no-new-symbol, no-octal of eslint:recommended: oxlint does not have them\n  left out no-undef of eslint:recommended: oxlint's version is not finished and does not read `/* global */` comments; TypeScript finds the same mistakes\n  not imported extends plugin:react/recommended: the preset's rules are not expanded; the react plugin is on, so set the rules you rely on\n  not imported rule no-restricted-syntax: oxlint does not implement it\nkept .eslintrc.json: 2 settings not imported\nMigrated 1 config in 19ms",
         },
-        "Every run ends with how many configs it migrated and how long it took; with `--dry-run` that line goes to stderr, and only when stderr is a terminal. With no old config, it prints `Found no knip, depcheck, typos, actionlint, oxlint, ESLint, Biome, Prettier, swift-format, Black, isort or Flake8 config to migrate` and the time. It exits `0` when it ran, including when some settings were not imported, and `2` with a `rasp:` message when a config cannot be parsed, `.oxlintrc.json` has comments that rewriting it would lose, or `@oxlint/migrate` fails. In those cases nothing is written.",
+        "Every run ends with how many configs it migrated and how long it took; with `--dry-run` that line goes to stderr, and only when stderr is a terminal. With no old config, it prints `Found no knip, depcheck, typos, actionlint, yamllint, markdownlint, oxlint, ESLint, Biome, Prettier, swift-format, Black, isort or Flake8 config to migrate` and the time. It exits `0` when it ran, including when some settings were not imported, and `2` with a `rasp:` message when a config cannot be parsed, `.oxlintrc.json` has comments that rewriting it would lose, or `@oxlint/migrate` fails. In those cases nothing is written.",
       ],
     },
     {

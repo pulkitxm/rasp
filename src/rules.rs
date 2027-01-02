@@ -670,6 +670,7 @@ pub(crate) const ENGINE_FAMILIES: &[&str] = &[
     "ktlint",
     "links",
     "mago",
+    "markdown",
     "pmd",
     "rubocop",
     "rustc",
@@ -680,6 +681,7 @@ pub(crate) const ENGINE_FAMILIES: &[&str] = &[
     "terraform",
     "tflint",
     "typos",
+    "yaml",
 ];
 
 pub(crate) const CUSTOM: &str = "custom/";
@@ -703,11 +705,17 @@ fn is_known(id: &str, custom: &[&str]) -> bool {
     let is_of_an_engine = id.split_once('/').is_some_and(|(family, rule)| {
         let is_rule = match family {
             "swift-format" => rasp_swift::format::lint::is_reporting(rule),
+            "markdown" | "yaml" => false,
             _ => !rule.is_empty() && ENGINE_FAMILIES.contains(&family),
         };
         is_rule || id == OF_A_KOTLIN_FILE
     });
-    is_of_an_engine || is_built_in(id) || custom.iter().any(|custom| names_custom(id, custom))
+    let is_of_a_file =
+        crate::tools::YAML_RULES.contains(&id) || crate::tools::markdown::IDS.contains(&id);
+    is_of_an_engine
+        || is_of_a_file
+        || is_built_in(id)
+        || custom.iter().any(|custom| names_custom(id, custom))
 }
 
 pub(crate) fn closest(name: &str, candidates: &[&str]) -> String {
@@ -761,6 +769,8 @@ pub(crate) fn unknown_message(id: &str, place: &str, custom: &[&str]) -> Option<
         .iter()
         .map(|meta| meta.id)
         .chain(ENGINE_FAMILIES.iter().copied())
+        .chain(crate::tools::YAML_RULES.iter().copied())
+        .chain(crate::tools::markdown::IDS.iter().copied())
         .chain(custom.iter().copied())
         .collect();
     Some(unknown(id, place, &candidates))

@@ -20,6 +20,8 @@ unicode-id = { version = "0.3", features = ["no_std"] }
 
 [dev-dependencies]
 rasp-write = { version = "=0.1.10", path = "../rasp-write" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
 upstream = { package = "markdown", version = "=1.0.0" }
 
 [lints.clippy]

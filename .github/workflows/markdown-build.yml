@@ -1,0 +1,83 @@
+name: markdown build
+
+on:
+  push:
+    branches: [markdown-lint-next]
+    paths: [src/**, tests/**, crates/rasp-markdown/tests/**, .github/workflows/markdown-build.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: markdown-build
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  build:
+    name: Format, lint and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
+      - name: Format
+        run: cargo fmt --all && git diff > fmt.diff; wc -l fmt.diff
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fmt
+          path: fmt.diff
+          overwrite: true
+      - name: Clippy
+        if: ${{ !cancelled() }}
+        run: cargo clippy -p rasp-cli -p rasp-markdown --all-targets -- -D warnings
+      - name: Ask markdownlint about the invented texts
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p tests/fixtures/markdown_rules ../answers
+          python3 .github/markdown-check/cases.py
+          cp .github/markdown-check/answers.mjs cases.json ../answers
+          cd ../answers
+          npm init -y > /dev/null
+          npm install --silent --ignore-scripts markdownlint@0.42.2
+          node answers.mjs "$GITHUB_WORKSPACE/tests/fixtures/markdown_rules/official.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: official
+          path: tests/fixtures/markdown_rules/official.json
+          overwrite: true
+      - name: Install Prettier
+        if: ${{ !cancelled() }}
+        run: |
+          npm install --prefix "$RUNNER_TEMP/prettier" --silent --ignore-scripts prettier@3.10.3
+          echo "RASP_PARITY_PRETTIER=$RUNNER_TEMP/prettier/node_modules/.bin/prettier" >> "$GITHUB_ENV"
+      - name: Test
+        if: ${{ !cancelled() }}
+        run: cargo test --config .github/tests.toml -p rasp-cli --no-fail-fast --bin rasp --test lint_markdown --test markdown_meaning --test config_migrate --test config_schema --test skills --test fmt_mdx --test lsp --test agents --test commands_cli --test fmt_markdown_table_pipes --test fmt_markdown_like_prettier -- markdown stays_open indented prettier_gives prettier_both a_built_in_linter rasp_fmt_keeps every_documented every_skill a_file_that_crashes
+      - name: Test settings, migration, YAML and the examples
+        if: ${{ !cancelled() }}
+        run: cargo test --config .github/tests.toml -p rasp-cli --no-fail-fast --test lint_yaml --test config_migrate --test config_schema --test skills --test docs_examples --test honest_languages
+      - name: Test the formatter on its own
+        if: ${{ !cancelled() }}
+        run: cargo test --config .github/tests.toml -p rasp-oxc-formatter-markdown --no-fail-fast
+      - name: Write the schema and the licences
+        if: ${{ !cancelled() }}
+        run: |
+          cargo run --bin rasp -- schema > ../schema.json && cp ../schema.json schema/rasp.schema.json
+          python3 scripts/licenses.py
+          cargo fmt --all
+          target/debug/rasp fmt > ../fmt.log 2>&1 || true
+          tail -n 12 ../fmt.log
+          git diff > generated.diff
+          wc generated.diff
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: generated
+          path: generated.diff
+          overwrite: true

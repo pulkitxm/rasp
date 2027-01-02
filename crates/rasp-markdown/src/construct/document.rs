@@ -143,11 +143,8 @@ pub fn container_new_after(tokenizer: &mut Tokenizer) -> State {
         .document_container_stack
         .swap_remove(tokenizer.tokenize_state.document_continued);
 
-    if tokenizer.tokenize_state.document_continued
-        != tokenizer.tokenize_state.document_container_stack.len()
-        && let Err(message) = exit_containers(tokenizer, &Phase::Prefix)
-    {
-        return State::Error(message);
+    if let Err(message) = exit_containers(tokenizer, &Phase::Prefix) {
+        return State::Error(Box::new(message));
     }
 
     tokenizer
@@ -249,7 +246,7 @@ pub fn flow_end(tokenizer: &mut Tokenizer) -> State {
         }
     }
 
-    child.pierce = false;
+    child.pierce &= tokenizer.current.is_none();
 
     if child.lazy
         && tokenizer.tokenize_state.document_lazy_accepting_before
@@ -269,7 +266,7 @@ pub fn flow_end(tokenizer: &mut Tokenizer) -> State {
     if tokenizer.current.is_none() {
         tokenizer.tokenize_state.document_continued = 0;
         if let Err(message) = exit_containers(tokenizer, &Phase::Eof) {
-            return State::Error(message);
+            return State::Error(Box::new(message));
         }
         resolve(tokenizer);
         State::Ok
@@ -342,7 +339,9 @@ fn exit_containers(tokenizer: &mut Tokenizer, phase: &Phase) -> Result<(), messa
         tokenizer.tokenize_state.document_exits[index] = Some(exits);
     }
 
-    child.interrupt = false;
+    if *phase != Phase::After {
+        child.interrupt = false;
+    }
 
     Ok(())
 }
