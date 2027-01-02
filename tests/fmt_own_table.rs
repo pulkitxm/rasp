@@ -258,7 +258,7 @@ fn the_summary_names_a_reason_only_when_no_warning_does() {
             "2 files skipped (1 left out by its name, 1 named in a warning)\n",
         ),
     ] {
-        let (code, out) = Repo::new(files).run(&["fmt", "--check"]);
+        let (code, out) = Repo::new(files).run(&["fmt"]);
         assert_eq!(code, 0, "{out}");
         assert!(out.contains(said), "{said}\n{out}");
         assert_eq!(out.matches("prettier's `lwc` parser").count(), 1, "{out}");

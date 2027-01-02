@@ -951,7 +951,7 @@ fn why_skipped(report: &crate::fmt::Report) -> String {
     let notes: HashSet<&str> = report.notes.iter().map(String::as_str).collect();
     let (told, mut left): (Vec<_>, Vec<_>) = report.skipped.iter().cloned().partition(|file| {
         let note = crate::fmt::left_unformatted(&file.path, &file.reason);
-        notes.contains(note.as_str())
+        !file.said || notes.contains(note.as_str())
     });
     if left.is_empty() {
         return String::new();
