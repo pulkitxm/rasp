@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::fmt::Write as _;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -104,6 +105,20 @@ fn icu(text: &str, is_before_a_name: bool) -> String {
         doubled(tail, after),
         plain(after)
     )
+}
+
+pub(crate) fn encoded(text: &str) -> String {
+    let mut encoded = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => encoded.push_str("&amp;"),
+            c if c.is_whitespace() && !c.is_ascii() => {
+                _ = write!(encoded, "&#{};", u32::from(c));
+            }
+            c => encoded.push(c),
+        }
+    }
+    encoded
 }
 
 pub(crate) fn decoded(text: &str) -> Cow<'_, str> {

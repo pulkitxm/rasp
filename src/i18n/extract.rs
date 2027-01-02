@@ -6,7 +6,7 @@ use serde::Serialize;
 
 use super::config::KeyStyle;
 use super::formats::Message;
-use super::notation::{CLOSE, Notation, OPEN, decoded};
+use super::notation::{CLOSE, Notation, OPEN, decoded, encoded};
 use crate::keep::Change;
 use crate::style::plural;
 use crate::write::Fix;
@@ -134,6 +134,31 @@ pub(crate) fn translatable(text: &str, ignore: &[regex::Regex]) -> bool {
 enum Piece {
     Text(usize, usize),
     Arg(String, String, usize, usize),
+    Literal(String),
+}
+
+impl Piece {
+    const fn place(&self) -> Option<(usize, usize)> {
+        match self {
+            Self::Text(start, end) | Self::Arg(_, _, start, end) => Some((*start, *end)),
+            Self::Literal(_) => None,
+        }
+    }
+}
+
+const BLANKS: [char; 4] = [' ', '\t', '\r', '\n'];
+
+fn without_outer_literals<'p>(source: &str, pieces: &'p [Piece]) -> &'p [Piece] {
+    let is_kept = |piece: &Piece| match piece {
+        Piece::Text(start, end) => source
+            .get(*start..*end)
+            .is_some_and(|text| !text.trim().is_empty()),
+        Piece::Arg(..) => true,
+        Piece::Literal(_) => false,
+    };
+    let first = pieces.iter().position(is_kept).unwrap_or_default();
+    let last = pieces.iter().rposition(is_kept).unwrap_or_default();
+    pieces.get(first..=last).unwrap_or_default()
 }
 
 fn arg_name(expression: &str) -> Option<String> {
@@ -169,9 +194,26 @@ fn finish_run(
     }
     let mut marked = String::new();
     let mut args: Vec<(String, String)> = Vec::new();
-    for piece in &pieces {
+    let pieces = without_outer_literals(source, &pieces);
+    let mut is_after_a_literal = false;
+    for piece in pieces {
+        let follows_a_literal = is_after_a_literal;
+        is_after_a_literal = matches!(piece, Piece::Literal(_));
         match piece {
-            Piece::Text(s, e) => marked.push_str(source.get(*s..*e).unwrap_or("")),
+            Piece::Text(s, e) => {
+                let text = source.get(*s..*e).unwrap_or("");
+                let inner = text.trim_start_matches(BLANKS);
+                let breaks = text.strip_suffix(inner).is_some_and(|b| b.contains('\n'));
+                let is_cut = follows_a_literal && breaks;
+                marked.push_str(if is_cut { inner } else { text });
+            }
+            Piece::Literal(text) => {
+                let inner = marked.trim_end_matches(BLANKS);
+                if marked.strip_prefix(inner).is_some_and(|b| b.contains('\n')) {
+                    marked.truncate(inner.len());
+                }
+                marked.push_str(&encoded(text));
+            }
             Piece::Arg(name, expression, _, _) => {
                 let mut unique = name.clone();
                 let mut n = 2;
@@ -189,12 +231,11 @@ fn finish_run(
         }
     }
     let marked = decoded(&collapse(&marked)).into_owned();
-    let mut start = pieces.first().map_or(0, |p| match p {
-        Piece::Text(s, _) | Piece::Arg(_, _, s, _) => *s,
-    });
-    let mut end = pieces.last().map_or(0, |p| match p {
-        Piece::Text(_, e) | Piece::Arg(_, _, _, e) => *e,
-    });
+    let mut start = pieces
+        .first()
+        .and_then(Piece::place)
+        .map_or(0, |(at, _)| at);
+    let mut end = pieces.last().and_then(Piece::place).map_or(0, |(_, at)| at);
     while source
         .get(start..end)
         .is_some_and(|t| t.starts_with(char::is_whitespace))
@@ -240,6 +281,10 @@ mod jsx {
 
     use super::{Candidate, Piece, SKIPPED_ELEMENTS, finish_run, translatable};
 
+    fn ends_a_text(c: char) -> bool {
+        c.is_alphabetic() || matches!(c, super::OPEN | super::CLOSE)
+    }
+
     struct Collector<'s> {
         source: &'s str,
         attributes: &'s [String],
@@ -263,15 +308,13 @@ mod jsx {
                         text.span.end as usize,
                     )),
                     JSXChild::ExpressionContainer(container) => match &container.expression {
-                        JSXExpression::StringLiteral(literal)
-                            if literal
-                                .value
-                                .as_str()
-                                .is_some_and(|v| v.chars().any(char::is_alphabetic)) =>
-                        {
-                            finish_run(self.source, &mut run, &mut self.out, self.ignore);
-                        }
-                        JSXExpression::StringLiteral(_) | JSXExpression::EmptyExpression(_) => {}
+                        JSXExpression::StringLiteral(literal) => match literal.value.as_str() {
+                            Some(text) if !text.chars().any(ends_a_text) => {
+                                run.push(Piece::Literal(text.to_owned()));
+                            }
+                            _ => finish_run(self.source, &mut run, &mut self.out, self.ignore),
+                        },
+                        JSXExpression::EmptyExpression(_) => {}
                         expression => {
                             let span = container.span;
                             let text = self.slice(expression.span()).to_owned();
