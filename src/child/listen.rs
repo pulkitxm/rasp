@@ -45,7 +45,7 @@ pub(super) fn to(
             Err(RecvTimeoutError::Disconnected) => thread::sleep(wait),
             Err(RecvTimeoutError::Timeout) => {}
         }
-        if watched_time().saturating_sub(started) >= limit {
+        if watched_time().saturating_sub(started) >= limit && child.try_wait()?.is_none() {
             child.kill();
             return Ok(Outcome::TimedOut);
         }
