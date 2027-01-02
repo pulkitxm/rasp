@@ -88,26 +88,27 @@ impl Brought {
         self.tools.is_empty() && self.files.is_empty() && self.at_home.is_empty()
     }
 
-    fn take_what_is_certain(
-        &mut self,
-        own: &[&Machine],
-        is_beside_a_setup: bool,
-        beside: &[Option<Machine>],
-    ) {
-        let is_alone = |is_named: &dyn Fn(&Machine) -> bool| {
-            let mut beside = beside.iter();
-            !is_beside_a_setup && !beside.any(|other| other.as_ref().is_none_or(is_named))
+    fn take_what_is_certain(&mut self, own: &[&Machine], beside: &[Beside]) {
+        let is_beside_a_setup = beside.iter().any(|other| other.is_setup);
+        let is_certain = |is_named: &dyn Fn(&Machine) -> bool| {
+            let is_own = own.iter().any(|machine| is_named(machine));
+            let mut beside = beside.iter().filter(|other| other.is_setup || !is_own);
+            (is_own || !is_beside_a_setup)
+                && !beside.any(|other| other.machine.as_ref().is_none_or(is_named))
         };
-        self.tools.retain(|name, _| {
-            own.iter().any(|machine| names(machine, name))
-                || is_alone(&|machine| names(machine, name))
-        });
-        self.files.retain(|path, _| {
-            own.iter().any(|machine| lists(&machine.files, path))
-                || is_alone(&|machine| lists(&machine.files, path))
-        });
-        self.at_home.retain(|_, _| !is_beside_a_setup);
+        self.tools
+            .retain(|name, _| is_certain(&|machine| names(machine, name)));
+        self.files
+            .retain(|path, _| is_certain(&|machine| lists(&machine.files, path)));
+        let is_alone = beside.is_empty() || !own.is_empty() && !is_beside_a_setup;
+        self.at_home.retain(|_, _| is_alone);
     }
+}
+
+#[derive(Debug)]
+pub(super) struct Beside {
+    pub(super) is_setup: bool,
+    pub(super) machine: Option<Machine>,
 }
 
 #[derive(Debug, Default)]
@@ -117,7 +118,6 @@ pub(super) struct Setups {
     owed: BTreeMap<usize, BTreeSet<usize>>,
     running: BTreeSet<usize>,
     beside: BTreeMap<usize, BTreeSet<usize>>,
-    since: BTreeMap<usize, usize>,
     seen: BTreeMap<usize, Machines>,
     brought: Vec<(usize, Brought)>,
 }
@@ -198,11 +198,10 @@ impl Setups {
         in_front.is_some_and(|all| all.contains(&index))
     }
 
-    pub(super) fn brought_during(&self, index: usize) -> Vec<&Brought> {
-        let since = self.since.get(&index).copied().unwrap_or(usize::MAX);
-        let brought = self.brought.iter().skip(since);
+    pub(super) fn brought_by(&self, index: usize) -> Vec<&Brought> {
+        let brought = self.brought.iter();
         brought
-            .filter(|(task, _)| *task == index || !self.is_setup(index))
+            .filter(|(task, _)| *task == index)
             .map(|(_, brought)| brought)
             .collect()
     }
@@ -221,7 +220,6 @@ impl Setups {
         if let Some(seen) = seen {
             drop(self.beside.insert(index, self.running.clone()));
             drop(self.seen.insert(index, seen));
-            _ = self.since.insert(index, self.brought.len());
         }
         _ = self.running.insert(index);
     }
@@ -237,22 +235,14 @@ impl Setups {
         task: usize,
         before: &Machines,
         after: &Machines,
-        beside: impl FnOnce() -> (bool, Vec<Option<Machine>>),
+        beside: impl FnOnce() -> Vec<Beside>,
     ) {
         let mut brought = Brought::between(before, after);
         let is_setup = self.is_setup(task);
         if !brought.is_empty() {
-            let own: Vec<&Machine> = [before, after]
-                .iter()
-                .filter_map(|machines| machines.get(&task))
-                .collect();
-            let (is_beside_a_setup, beside) = beside();
-            if is_setup {
-                brought.take_what_is_certain(&own, is_beside_a_setup, &beside);
-            } else if is_beside_a_setup {
-                _ = self.since.remove(&task);
-                return;
-            }
+            let own = [before, after].into_iter().filter(|_| is_setup);
+            let own: Vec<&Machine> = own.filter_map(|machines| machines.get(&task)).collect();
+            brought.take_what_is_certain(&own, &beside());
         }
         if !is_setup {
             if brought.is_empty() {

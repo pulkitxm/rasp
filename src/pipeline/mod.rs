@@ -33,7 +33,7 @@ use clap::Args;
 use serde_json::json;
 use sha2::{Digest as _, Sha256};
 
-use self::brought::{Brought, Machines, Setups};
+use self::brought::{Beside, Brought, Machines, Setups};
 use self::cache::{Cache, Content, KeyParts, Reads, Record};
 use self::config::Step;
 use self::exec::Finished;
@@ -1179,7 +1179,7 @@ impl Scheduler<'_> {
         if !self.setups.are_in_front_of(index) || after.is_none() || after == before.as_ref() {
             return Ok(None);
         }
-        let brought = self.setups.brought_during(index);
+        let brought = self.setups.brought_by(index);
         let ring = Keyring {
             graph: self.graph,
             loaded: self.loaded,
@@ -1273,12 +1273,14 @@ impl Scheduler<'_> {
         let after = self.machines(&readings);
         let mut setups = std::mem::take(&mut self.setups);
         setups.compare(self.graph, index, &before, &after, || {
-            let is_beside_a_setup = beside.iter().any(|other| self.is_setup(*other));
             let beside = beside.iter().map(|other| {
-                let reading = self.reading(*other)?;
-                self.machine(*other, &reading)
+                let reading = self.reading(*other);
+                Beside {
+                    is_setup: self.is_setup(*other),
+                    machine: reading.and_then(|reading| self.machine(*other, &reading)),
+                }
             });
-            (is_beside_a_setup, beside.collect())
+            beside.collect()
         });
         self.setups = setups;
     }

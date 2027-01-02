@@ -464,16 +464,15 @@ fn a_program_that_another_task_brings_is_not_one_of_the_setup() {
 #[cfg(unix)]
 #[test]
 fn a_task_behind_a_setup_may_bring_a_program_itself() {
-    let config = "[tasks.tools]\nsetup = true\ninputs = [\"tools.sh\"]\nrun = \"sh tools.sh\"\n\n[tasks.own]\ndeps = [\"tools\"]\ninputs = [\"own.sh\"]\nrun = \"sh own.sh\"\n\n[tasks.beside]\ndeps = [\"tools\"]\ninputs = [\"beside.sh\"]\nrun = \"sh beside.sh\"\n\n[tasks.last]\ndeps = [\"own\", \"beside\"]\ninputs = [\"last.sh\"]\nrun = \"sh last.sh\"\n";
+    let config = "[tasks.tools]\nsetup = true\ninputs = [\"tools.sh\"]\nrun = \"sh tools.sh\"\n\n[tasks.own]\ndeps = [\"tools\"]\ninputs = [\"own.sh\"]\nrun = \"sh own.sh\"\n\n[tasks.last]\ndeps = [\"own\"]\ninputs = [\"last.sh\"]\nrun = \"sh last.sh\"\n";
     let own = format!("{INSTALL}deno --version\n");
     let files = [
         ("rasp.toml", config),
         ("tools.sh", "echo nothing\n"),
         ("own.sh", own.as_str()),
-        ("beside.sh", "sleep 0.5\ndeno --version || true\n"),
         ("last.sh", "deno --version\n"),
     ];
-    let all = ["tools", "own", "beside", "last"];
+    let all = ["tools", "own", "last"];
     let first = Machine::new(&files);
     first.run("last").all_ran(&all);
     let second = Machine::with_the_cache_of(&first, &files);
@@ -481,7 +480,7 @@ fn a_task_behind_a_setup_may_bring_a_program_itself() {
     assert_eq!(second.installs(), 0);
     let other = Machine::with_the_cache_of(&first, &files);
     other.install("deno", "2");
-    other.run("last").all_ran(&["own", "beside", "last"]);
+    other.run("last").all_ran(&["own", "last"]);
 }
 
 #[cfg(unix)]
@@ -502,6 +501,47 @@ fn setups_side_by_side_know_what_they_bring() {
     let second = Machine::with_the_cache_of(&first, &files);
     second.run("check").all_cached(&all);
     assert_eq!(second.installs(), 0);
+}
+
+#[cfg(unix)]
+const NEIGHBOURS: &str = "[tasks.one]\nsetup = true\ninputs = [\"one.sh\"]\nrun = \"sh one.sh\"\n\n[tasks.two]\nsetup = true\ninputs = [\"two.sh\"]\nrun = \"sh two.sh\"\n\n[tasks.check]\ndeps = [\"one\"]\ninputs = [\"check.sh\"]\nrun = \"sh check.sh\"\n\n[tasks.last]\ndeps = [\"two\"]\ninputs = [\"last.sh\"]\nrun = \"sh last.sh\"\n\n[pipelines.ci]\ntasks = [\"check\", \"last\"]\n";
+
+#[cfg(unix)]
+#[test]
+fn a_program_that_a_neighbour_brings_during_a_run_stores_nothing() {
+    let two = format!("sleep 0.5\n{INSTALL}");
+    let machine = Machine::new(&[
+        ("rasp.toml", NEIGHBOURS),
+        ("one.sh", "echo one\n"),
+        ("two.sh", two.as_str()),
+        ("check.sh", "deno --version || echo without\nsleep 1.5\n"),
+        ("last.sh", "echo last\n"),
+    ]);
+    machine.run("ci").is_not_stored("check");
+    machine.remove("deno");
+    let said = machine.run("ci");
+    assert!(!said.is_cached("check"), "{}", said.0);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_program_that_two_setups_side_by_side_name_belongs_to_neither() {
+    let two = format!("{INSTALL}sleep 2\n");
+    let files = [
+        ("rasp.toml", NEIGHBOURS),
+        ("one.sh", "echo deno\nsleep 1\n"),
+        ("two.sh", two.as_str()),
+        ("check.sh", "deno --version\n"),
+        ("last.sh", "echo last\n"),
+    ];
+    let first = Machine::new(&files);
+    let said = first.run("ci");
+    said.is_not_stored("one");
+    said.is_not_stored("two");
+    let second = Machine::with_the_cache_of(&first, &files);
+    second.write("two.sh", &two.replace("echo 1", "echo 2"));
+    let said = second.run("ci");
+    assert!(!said.is_cached("check"), "{}", said.0);
 }
 
 #[cfg(unix)]
