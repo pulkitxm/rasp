@@ -16,6 +16,13 @@ function Invoke-WebRequest {
   if (@(Get-Content $asked).Count -le [int] $env:TEST_BUSY) { throw 'the server is busy' }
   Copy-Item (Join-Path $env:TEST_FOLDER ($Uri -split '/')[-1]) $OutFile
 }
+if (Test-Path /bin/chmod) {
+  function Expand-Archive {
+    param([switch] $Force, [string] $Path, [string] $DestinationPath)
+    Microsoft.PowerShell.Archive\Expand-Archive -Force -Path $Path -DestinationPath $DestinationPath
+    chmod 755 (Join-Path $DestinationPath 'rasp.exe')
+  }
+}
 try {
   Invoke-Expression (Get-Content -Raw $env:TEST_INSTALLER)
 } catch {
@@ -38,12 +45,21 @@ fn shell() -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
-fn release(folder: &Path) {
+fn working_program() -> Vec<u8> {
+    if cfg!(windows) {
+        let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap());
+        std::fs::read(system.join("System32/curl.exe")).unwrap()
+    } else {
+        b"#!/bin/sh\necho rasp 9.9.9\n".to_vec()
+    }
+}
+
+fn release(folder: &Path, program: &[u8]) {
     let mut archive = zip::ZipWriter::new(std::fs::File::create(folder.join(ASSET)).unwrap());
     archive
         .start_file("rasp.exe", zip::write::SimpleFileOptions::default())
         .unwrap();
-    archive.write_all(b"a program").unwrap();
+    archive.write_all(program).unwrap();
     drop(archive.finish().unwrap());
     let sum = sha2::Sha256::digest(std::fs::read(folder.join(ASSET)).unwrap());
     let sum = sum.iter().fold(String::new(), |mut text, byte| {
@@ -92,7 +108,7 @@ fn words(output: &Output) -> String {
 
 fn install(shell: &Path, version: &str, keep_path: &str) -> (String, String) {
     let dir = tempfile::tempdir().unwrap();
-    release(dir.path());
+    release(dir.path(), &working_program());
     let target = dir.path().join("bin");
     let output = installer(shell, dir.path())
         .env("RASP_VERSION", version)
@@ -196,7 +212,7 @@ fn a_server_that_is_busy_is_asked_three_times() {
         return;
     };
     let dir = tempfile::tempdir().unwrap();
-    release(dir.path());
+    release(dir.path(), &working_program());
     let mut command = installer(&shell, dir.path());
     _ = command.env("TEST_BUSY", "3");
     let text = failed_install(command, dir.path());
@@ -226,9 +242,24 @@ fn a_broken_file_ends_with_its_reason_and_keeps_the_old_rasp() {
         (ASSET, b"", "checksum mismatch for"),
     ] {
         let dir = tempfile::tempdir().unwrap();
-        release(dir.path());
+        release(dir.path(), &working_program());
         std::fs::write(dir.path().join(file), content).unwrap();
         let text = failed_install(installer(&shell, dir.path()), dir.path());
         assert!(text.contains(reason), "{file}: {text}");
     }
+}
+
+#[test]
+fn a_release_that_does_not_run_replaces_nothing() {
+    let Some(shell) = shell() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    release(dir.path(), b"a program");
+    let text = failed_install(installer(&shell, dir.path()), dir.path());
+    assert!(
+        text.contains("the downloaded rasp does not run in"),
+        "{text}"
+    );
+    assert!(text.contains("so nothing was installed"), "{text}");
 }
