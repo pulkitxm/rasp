@@ -1271,6 +1271,25 @@ fn a_folder_that_a_tool_only_writes_to_leaves_the_task_cached() {
 }
 
 #[test]
+fn a_gem_that_is_read_only_when_its_folder_is_there_leaves_the_task_cached_without_it() {
+    for gems in [
+        "gem \"left\", :path => \"../left\" if Dir.exist?(\"../left\")\n",
+        "left = File.expand_path('../left', __dir__)\ngem 'left', path: left if Dir.exist? left\n",
+    ] {
+        let dir = project(&[("Gemfile", gems)]);
+        let root = dir.path().join("shop");
+        write(&root, "rasp.toml", AT_THE_TOP);
+        assert!(!is_cached(&root), "{gems}");
+        assert!(is_cached(&root), "{gems}");
+        write(&root, "../left/left.gemspec", "1\n");
+        assert!(!is_cached(&root), "{gems}");
+        assert!(is_cached(&root), "{gems}");
+        write(&root, "../left/a.rb", "1\n");
+        assert!(!is_cached(&root), "{gems}");
+    }
+}
+
+#[test]
 fn what_no_manifest_names_leaves_the_task_cached() {
     let dir = project(&[
         (
