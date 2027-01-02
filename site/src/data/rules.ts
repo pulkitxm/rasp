@@ -334,7 +334,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
   },
   "todo-comments": {
     flags: [
-      "`TODO`, `FIXME`, `XXX` and `HACK` markers inside comments. The same words in strings or code are not reported. Off in recommended and a warning in strict.",
+      "`TODO`, `FIXME`, `XXX` and `HACK` markers inside comments. The same words in strings or code are not reported. A long comment gives one finding for each line that holds a marker. Off in recommended and a warning in strict.",
     ],
     example: {
       path: "src/cart.py",

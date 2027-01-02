@@ -827,3 +827,28 @@ export const page = () => import(/* webpackPrefetch: true */ /* turbopackIgnore:
     let run = compact(dir.path(), &["a.js"]);
     assert!(places(&run, "no-comments").is_empty(), "{}", run.both());
 }
+
+#[test]
+fn a_marker_in_a_long_comment_is_shown_on_its_own_line() {
+    let text = "\
+/**
+ * The price of a shop.
+ *
+ * TODO: round it, FIXME: and add the tax
+ * @returns {number} XXX which currency
+ */
+export const price = () => 1; /* TODO: one
+  HACK: two */
+";
+    let dir = project(&[
+        ("rasp.toml", "[rules]\ntodo-comments = \"error\"\n"),
+        ("a.js", text),
+    ]);
+    let run = compact(dir.path(), &["a.js"]);
+    assert_eq!(
+        places(&run, "todo-comments"),
+        ["a.js:4:4", "a.js:5:22", "a.js:7:31", "a.js:8:3"],
+        "{}",
+        run.both()
+    );
+}
