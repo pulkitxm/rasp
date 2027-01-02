@@ -1507,6 +1507,10 @@ fn compile_error(code: &str) -> bool {
 
 const NO_LOCK: &str = "no Cargo.lock";
 
+const READ_SETTINGS: &str = "rasp_reads_clippy_toml";
+
+const EVERYTHING: [&str; 2] = ["--workspace", "--all-targets"];
+
 fn may_write_lock(workspace: &Path) -> Result<()> {
     if crate::child::stops_whole_projects() {
         bail!(
@@ -1521,6 +1525,23 @@ fn build_folders(workspace: &Workspace, target: Option<PathBuf>) -> Vec<PathBuf>
     let folder = workspace.build_directory.as_ref();
     let folder = folder.unwrap_or(&workspace.target).clone();
     std::iter::once(folder).chain(target).collect()
+}
+
+fn with_settings(
+    workspace: &Workspace,
+    command: &Command,
+    checkout: Option<&str>,
+) -> Result<Output> {
+    let cargo = Path::new(command.get_program());
+    let output = keep_going(cargo, command, checkout)?;
+    if !settings::missed_by_clippy(workspace, &String::from_utf8_lossy(&output.stdout)) {
+        return Ok(output);
+    }
+    let mark = checkout.map_or_else(
+        || READ_SETTINGS.to_owned(),
+        |checkout| checkout.replace("rasp_checkout", READ_SETTINGS),
+    );
+    keep_going(cargo, command, Some(&mark))
 }
 
 fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Result<Run> {
@@ -1560,7 +1581,7 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
     let packages = &workspace.packages;
     let checkout = checkout_in_shared_target(workspace);
     let checkout = checkout.as_deref();
-    let output = keep_going(cargo, &command(&["--workspace", "--all-targets"]), checkout)?;
+    let output = with_settings(workspace, &command(&EVERYTHING), checkout)?;
     let has_failed = !output.status.success();
     let no_target = trouble::no_target(&output);
     let mut lacking = if has_failed && no_target.is_none() {
