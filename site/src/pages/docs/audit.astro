@@ -793,7 +793,9 @@ const S = {
     Lighthouse run crashes or takes longer than <code>timeout</code> is tried
     once more. If that fails too, the report names the page and the reason, the
     other pages keep their results, and the exit code is <code>1</code>. The
-    same holds for a page that gets no score in a category. A page that
+    same holds for a page that gets no score in a category, such as one that
+    paints nothing itself and only holds a frame: leave it out with{" "}
+    <code>exclude</code>. A page that
     redirects in a circle or loads itself again and again gets no second try.
   </p>
 

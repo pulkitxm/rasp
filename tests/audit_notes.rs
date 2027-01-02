@@ -161,6 +161,12 @@ fn a_page_without_a_score_is_measured_again_and_then_fails_with_the_reason() {
         told.report["failed"][0]["message"],
         "Lighthouse gave no performance score, because the audit speed-index broke: no frames were drawn"
     );
+    let empty = without_speed("The page did not paint any content. Keep the window open. (NO_FCP)");
+    let told = audited(&empty, None, &["--page", "/a/"]);
+    assert_eq!(
+        told.report["failed"][0]["message"],
+        "Lighthouse gave no performance score, because the page itself painted nothing, and what a frame in it shows does not count"
+    );
     let told = audited(&page(|_| ()), Some(&broken), &["--page", "/a/"]);
     assert_eq!((told.code, told.runs), (Some(0), 2), "{}", told.shown);
 }
