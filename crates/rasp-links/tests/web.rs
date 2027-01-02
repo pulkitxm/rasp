@@ -63,18 +63,19 @@ impl Server {
         let asked: Arc<Mutex<Vec<Asked>>> = Arc::default();
         let most = Arc::new(AtomicUsize::new(0));
         let (log, high) = (Arc::clone(&asked), Arc::clone(&most));
+        let running = AtomicUsize::new(0);
+        let answer: Arc<Answer> = Arc::new(move |asked: &Asked, before: usize| {
+            let together = running.fetch_add(1, Ordering::SeqCst) + 1;
+            _ = high.fetch_max(together, Ordering::SeqCst);
+            let text = answer(asked, before);
+            _ = running.fetch_sub(1, Ordering::SeqCst);
+            text
+        });
         _ = std::thread::spawn(move || {
-            let running = Arc::new(AtomicUsize::new(0));
             for stream in listener.incoming().map_while(Result::ok) {
-                let (log, high) = (Arc::clone(&log), Arc::clone(&high));
-                let (running, answer) = (Arc::clone(&running), Arc::clone(&answer));
+                let (log, answer) = (Arc::clone(&log), Arc::clone(&answer));
                 let tls = tls.clone();
-                _ = std::thread::spawn(move || {
-                    let together = running.fetch_add(1, Ordering::SeqCst) + 1;
-                    _ = high.fetch_max(together, Ordering::SeqCst);
-                    serve(stream, tls, &log, answer.as_ref());
-                    _ = running.fetch_sub(1, Ordering::SeqCst);
-                });
+                _ = std::thread::spawn(move || serve(stream, tls, &log, answer.as_ref()));
             }
         });
         Self { port, asked, most }
