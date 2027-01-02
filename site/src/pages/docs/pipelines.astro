@@ -825,6 +825,93 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       commit the base ref points to.
     </li>
   </ul>
+  <p id="what-counts-by-kind-of-project">
+    What counts beside the directory of a <code>run</code> task without{" "}
+    <code>inputs</code>, by kind of project. A folder counts with all of its files,
+    and with what its own manifests name.
+  </p>
+  <table>
+    <thead>
+      <tr>
+        <th>Project</th>
+        <th>Folders</th>
+        <th>Files</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>npm, Yarn, Bun and pnpm</td>
+        <td>packages that <code>file:</code>, <code>link:</code> or <code>portal:</code> names, overrides and resolutions that lead to a folder, and the packages of the workspace that the package needs</td>
+        <td>patch files, the lockfile and the other workspace-wide files of the root</td>
+      </tr>
+      <tr>
+        <td>TypeScript</td>
+        <td>folders behind <code>paths</code> that the sources import, projects behind <code>references</code>, and a package of the workspace behind <code>extends</code></td>
+        <td>every file behind <code>extends</code></td>
+      </tr>
+      <tr>
+        <td>Cargo</td>
+        <td>crates behind <code>path</code>, and behind <code>[patch]</code> and <code>[replace]</code> of the workspace for a crate that takes others from a registry</td>
+        <td><code>Cargo.toml</code> and <code>Cargo.lock</code> of the workspace, <code>.cargo/config.toml</code> of each folder above, and the next <code>rust-toolchain.toml</code>, <code>clippy.toml</code> and <code>rustfmt.toml</code> above</td>
+      </tr>
+      <tr>
+        <td>Go</td>
+        <td>modules behind <code>replace</code>, and modules of <code>go.work</code> that the sources import</td>
+        <td><code>go.work</code> and <code>go.work.sum</code></td>
+      </tr>
+      <tr>
+        <td>uv, Poetry and pip</td>
+        <td>packages behind <code>path</code> and <code>file:</code>, also in the sources of the workspace above</td>
+        <td>files behind <code>-r</code> and <code>-c</code></td>
+      </tr>
+      <tr>
+        <td>Gradle</td>
+        <td><code>includeBuild</code>, <code>buildSrc</code>, the folder <code>gradle</code>, and the projects that the build file, <code>subprojects</code> of the root or an own plugin name</td>
+        <td>the settings, build file and <code>gradle.properties</code> of the root, and scripts behind <code>apply from</code>, also below <code>$rootDir</code></td>
+      </tr>
+      <tr>
+        <td>Maven</td>
+        <td>modules of the build above that the project needs, also as a plugin</td>
+        <td>each parent <code>pom.xml</code></td>
+      </tr>
+      <tr>
+        <td>.NET</td>
+        <td>projects behind <code>ProjectReference</code></td>
+        <td>files behind <code>Import</code>, and <code>Directory.Build.props</code>, <code>Directory.Build.targets</code>, <code>Directory.Packages.props</code>, <code>global.json</code> and <code>nuget.config</code> of each folder above</td>
+      </tr>
+      <tr>
+        <td>SwiftPM and CocoaPods</td>
+        <td>packages and pods behind <code>path</code></td>
+        <td>none</td>
+      </tr>
+      <tr>
+        <td>Dart</td>
+        <td>packages behind <code>path</code>, and members of the workspace that the package needs</td>
+        <td><code>pubspec.yaml</code>, <code>pubspec.lock</code> and <code>pubspec_overrides.yaml</code> of the workspace</td>
+      </tr>
+      <tr>
+        <td>Bundler</td>
+        <td>gems behind <code>path</code></td>
+        <td>none</td>
+      </tr>
+      <tr>
+        <td>Composer</td>
+        <td>packages of a <code>path</code> repository that the package needs</td>
+        <td>none</td>
+      </tr>
+      <tr>
+        <td>CMake</td>
+        <td>folders behind <code>add_subdirectory</code> and the include folders</td>
+        <td>files behind <code>include</code></td>
+      </tr>
+    </tbody>
+  </table>
+  <p>
+    rasp looks for these files up to the top of the git repository. Without{" "}
+    <code>.git</code>, such as in a Docker build or an unpacked archive, it looks up
+    to the highest folder that holds a manifest, and never into the home directory,
+    the folder for temporary files or a folder of the system.
+  </p>
   <p>
     Input files are found by walking the task directory. Files ignored by{" "}
     <code>.gitignore</code> are skipped unless git tracks them, as are{" "}

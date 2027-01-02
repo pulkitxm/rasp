@@ -8,8 +8,9 @@ use super::{Sources, every_file};
 use crate::cache::{Mark, mark};
 use crate::workspaces::detect;
 
-const SCRIPTS: [&str; 12] = [
-    "ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "vue", "svelte", "astro", "mdx",
+const SCRIPTS: [&str; 16] = [
+    "ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "vue", "svelte", "astro", "mdx", "css",
+    "scss", "sass", "less",
 ];
 
 const LONGEST: usize = 200;
@@ -37,7 +38,14 @@ fn after_quotes(text: &[u8], found: &mut BTreeSet<String>) {
             .take_while(|byte| !matches!(byte, b'"' | b'\'' | b'`') && !byte.is_ascii_whitespace())
             .count();
         let name = String::from_utf8_lossy(rest.get(..name).unwrap_or_default());
-        if !name.is_empty() && !name.starts_with([',', ';', ')', ']', '}', ':', '>', '.']) {
+        let is_after_a_colon = name.strip_prefix(':').is_some_and(|rest| {
+            let first = rest.chars().next();
+            !first.is_some_and(|first| first.is_alphanumeric() || matches!(first, '/' | '@'))
+        });
+        let is_code = is_after_a_colon || name.starts_with([',', ';', ')', ']', '}', '>', '.']);
+        if !name.is_empty() && !is_code {
+            let of_a_style = name.strip_prefix('~').filter(|rest| !rest.is_empty());
+            found.extend(of_a_style.map(str::to_owned));
             _ = found.insert(name.into_owned());
         }
     }

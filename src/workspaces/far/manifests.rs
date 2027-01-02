@@ -185,6 +185,14 @@ pub(super) fn format_of(path: &str) -> Option<Format> {
     ends.next().map(|(_, format)| *format)
 }
 
+pub(super) fn extends_a_package(text: &str) -> bool {
+    text.split_once("\"extends\"").is_some_and(|(_, rest)| {
+        let rest = rest.trim_start_matches([' ', ':', '[', '\n', '\r', '\t']);
+        let first = rest.strip_prefix('"').unwrap_or_default().chars().next();
+        rest.starts_with('[') || first.is_some_and(|first| !matches!(first, '.' | '/'))
+    })
+}
+
 pub(super) fn leads_out(text: &str, depth: usize) -> bool {
     let text = text.as_bytes();
     let before = |at: usize| text.get(..at).unwrap_or_default();
@@ -228,6 +236,9 @@ pub(super) fn read(format: Format, text: &str, found: &mut Mentions) {
             Some(())
         }
         Format::Go => Some(()),
+        Format::TypeScript if extends_a_package(text) => {
+            parsed(text).map(|json| type_script(&json, found))
+        }
         _ if !found.is_outside && !leads_out(text, found.depth) => Some(()),
         Format::Node => parsed(text).map(|json| node(&json, found)),
         Format::Pnpm => yaml(text).map(|yaml| pnpm_of_its_own(&yaml, found)),
@@ -478,6 +489,8 @@ fn type_script(json: &Json, found: &mut Mentions) {
         every_json(extends, &mut |path| {
             if path.starts_with('.') || path.starts_with('/') {
                 found.first_of(&[path.to_owned(), format!("{path}.json")]);
+            } else {
+                found.extended.push(path.to_owned());
             }
         });
     }

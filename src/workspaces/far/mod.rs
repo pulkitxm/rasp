@@ -80,11 +80,23 @@ struct Mentions {
     all: Vec<Mention>,
     aliases: Arc<Aliases>,
     composer: Vec<String>,
+    extended: Vec<String>,
     wanted_of_maven: BTreeSet<String>,
     properties: BTreeMap<String, String>,
     is_broken: bool,
     is_outside: bool,
     depth: usize,
+}
+
+fn build_of_gradle(folder: &Path) -> Option<String> {
+    let names = ["settings.gradle.kts", "settings.gradle"];
+    let mut above = folder.ancestors();
+    let levels = above.position(|at| names.iter().any(|name| at.join(name).is_file()))?;
+    Some(if levels == 0 {
+        ".".to_owned()
+    } else {
+        vec![".."; levels].join("/")
+    })
 }
 
 impl Mentions {
@@ -270,6 +282,42 @@ fn is_of_the_system(path: &Path) -> bool {
         || OWN.iter().any(|own| path == own)
 }
 
+const AT_A_TOP: [&str; 33] = [
+    ".cargo/config.toml",
+    ".cargo/config",
+    "Cargo.toml",
+    "Directory.Build.props",
+    "Directory.Build.rsp",
+    "Directory.Build.targets",
+    "Directory.Packages.props",
+    "Gemfile",
+    "NuGet.config",
+    "build.gradle",
+    "build.gradle.kts",
+    "bun.lock",
+    "bun.lockb",
+    "composer.json",
+    "global.json",
+    "go.mod",
+    "go.work",
+    "gradle/libs.versions.toml",
+    "lerna.json",
+    "nuget.config",
+    "nx.json",
+    "package.json",
+    "pnpm-workspace.yaml",
+    "pom.xml",
+    "pubspec.yaml",
+    "pyproject.toml",
+    "rasp.toml",
+    "rush.json",
+    "rust-toolchain",
+    "rust-toolchain.toml",
+    "settings.gradle",
+    "settings.gradle.kts",
+    "tsconfig.base.json",
+];
+
 const MADE: [&str; 8] = [
     "_build",
     "build",
@@ -429,6 +477,9 @@ struct Memory {
     modules_of_go: BTreeMap<PathBuf, Arc<above::GoWorkspace>>,
     names: BTreeMap<PathBuf, Arc<Names>>,
     settings_of_scripts: BTreeMap<PathBuf, Arc<Mentions>>,
+    tops: BTreeMap<PathBuf, Option<PathBuf>>,
+    texts: BTreeMap<PathBuf, Option<Arc<str>>>,
+    plugins_of_gradle: BTreeMap<PathBuf, Arc<[(String, String)]>>,
 }
 
 #[derive(Debug, Default)]
@@ -457,6 +508,22 @@ impl Known {
 
     pub(crate) fn forget(&self) {
         self.memory(|memory| *memory = Memory::default());
+    }
+
+    fn top_without_git(&self, dir: &Path) -> Option<PathBuf> {
+        let start = dir.parent()?;
+        if let Some(known) = self.memory(|memory| memory.tops.get(start).cloned()) {
+            return known;
+        }
+        let is_a_top = |folder: &&Path| AT_A_TOP.iter().any(|name| folder.join(name).is_file());
+        let found = start
+            .ancestors()
+            .take_while(|folder| !is_of_the_system(folder))
+            .filter(is_a_top)
+            .last()
+            .map(Path::to_path_buf);
+        drop(self.memory(|memory| memory.tops.insert(start.to_path_buf(), found.clone())));
+        found
     }
 
     fn names_in(&self, folder: &Path) -> Arc<Names> {
@@ -570,9 +637,13 @@ impl Known {
             .find(|folder| folder.join(".git").exists())
             .map(Path::to_path_buf);
         let project = || self.root.clone().filter(|root| dir.starts_with(root));
+        let top = repository.or_else(|| {
+            let found = self.top_without_git(&dir).into_iter().chain(project());
+            found.min_by_key(|top| top.as_os_str().len())
+        });
         let mut reader = Reader {
             known: self,
-            top: repository.or_else(project),
+            top,
             dir,
             workspace: workspace.and_then(real),
             found: Direct::default(),
@@ -764,7 +835,11 @@ impl Reader<'_> {
             return;
         };
         let may_be_left_out = format.needs_a_sign() && path.starts_with(&self.dir);
-        if !may_be_left_out || manifests::leads_out(text, self.depth_of(path)) {
+        let may_lead_out = || {
+            manifests::leads_out(text, self.depth_of(path))
+                || matches!(format, Format::TypeScript) && manifests::extends_a_package(text)
+        };
+        if !may_be_left_out || may_lead_out() {
             self.read_as(format, path, text);
         }
     }
@@ -846,6 +921,7 @@ impl Reader<'_> {
         let wanted = mentions.wanted_of_maven.iter().cloned();
         self.wanted_of_maven.extend(wanted);
         self.follow_composer(manifest, &mentions.folder, &mentions.composer);
+        self.packages_extended(&mentions.extended);
     }
 
     fn doubt(&mut self, manifest: &Path, why: &str) {

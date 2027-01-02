@@ -2296,9 +2296,219 @@ const ON_THE_WAY: &[Case] = &[
     },
 ];
 
+const NAMED_FROM_THE_TOP: &[Case] = &[
+    Case {
+        name: "gradle: a script below $rootDir",
+        files: &[
+            (
+                "settings.gradle",
+                "rootProject.name = 'shop'\ninclude 'app', 'lone'\n",
+            ),
+            (
+                "app/build.gradle",
+                "apply plugin: 'java-library'\napply from: \"$rootDir/common/a.gradle\"\napply from: \"${rootProject.projectDir}/common/b.gradle\"\napply from: rootProject.file('common/c.gradle')\n",
+            ),
+            (
+                "common/a.gradle",
+                "apply from: \"${rootDir}/common/deep/d.gradle\"\n",
+            ),
+            ("common/b.gradle", "ext.b = 1\n"),
+            ("common/c.gradle", "ext.c = 1\n"),
+            ("common/e.gradle", "ext.e = 1\n"),
+            ("common/deep/d.gradle", "ext.d = 1\n"),
+        ],
+        changes: &[
+            "common/a.gradle",
+            "common/b.gradle",
+            "common/c.gradle",
+            "common/deep/d.gradle",
+        ],
+        keeps: &["common/e.gradle"],
+        ..APP
+    },
+    Case {
+        name: "gradle: a project that all projects of the build need",
+        files: &[
+            (
+                "settings.gradle.kts",
+                "rootProject.name = \"shop\"\ninclude(\":app\", \":shared\", \":lone\")\n",
+            ),
+            (
+                "build.gradle.kts",
+                "subprojects {\n    dependencies {\n        add(\"implementation\", project(\":shared\"))\n    }\n}\n\ndependencies {\n    add(\"kover\", project(\":lone\"))\n}\n",
+            ),
+            ("app/build.gradle.kts", "plugins {\n    `java-library`\n}\n"),
+            GRADLE_SHARED,
+            GRADLE_SOURCE,
+            (
+                "lone/build.gradle.kts",
+                "plugins {\n    `java-library`\n}\n",
+            ),
+            ("lone/src/main/java/B.java", "class B {}\n"),
+        ],
+        changes: GRADLE_FAR,
+        keeps: &["lone/src/main/java/B.java"],
+        ..APP
+    },
+    Case {
+        name: "gradle: a project that a plugin of the build needs",
+        files: &[
+            (
+                "settings.gradle.kts",
+                "pluginManagement {\n    includeBuild(\"build-logic\")\n}\nrootProject.name = \"shop\"\ninclude(\":app\", \":shared\", \":lone\")\n",
+            ),
+            (
+                "build-logic/settings.gradle.kts",
+                "rootProject.name = \"build-logic\"\n",
+            ),
+            (
+                "build-logic/src/main/kotlin/shop.service.gradle.kts",
+                "plugins {\n    id(\"shop.base\")\n}\n",
+            ),
+            (
+                "build-logic/src/main/kotlin/shop.base.gradle.kts",
+                "dependencies {\n    add(\"implementation\", project(\":shared\"))\n}\n",
+            ),
+            (
+                "build-logic/src/main/kotlin/shop.other.gradle.kts",
+                "dependencies {\n    add(\"implementation\", project(\":lone\"))\n}\n",
+            ),
+            (
+                "app/build.gradle.kts",
+                "plugins {\n    id(\"shop.service\")\n}\n",
+            ),
+            GRADLE_SHARED,
+            GRADLE_SOURCE,
+            (
+                "lone/build.gradle.kts",
+                "plugins {\n    `java-library`\n}\n",
+            ),
+            ("lone/src/main/java/B.java", "class B {}\n"),
+        ],
+        changes: GRADLE_FAR,
+        keeps: &["lone/src/main/java/B.java"],
+        ..APP
+    },
+    Case {
+        name: "cargo: settings above a crate",
+        files: &[
+            ("app/Cargo.toml", cargo!("app", "")),
+            ("app/src/lib.rs", "pub fn a() {}\n"),
+            ("rust-toolchain.toml", "[toolchain]\nchannel = \"stable\"\n"),
+            ("clippy.toml", "too-many-lines-threshold = 90\n"),
+            (".rustfmt.toml", "max_width = 90\n"),
+        ],
+        changes: &["rust-toolchain.toml", "clippy.toml", ".rustfmt.toml"],
+        ..APP
+    },
+    Case {
+        name: "cargo: settings of its own hide those above",
+        files: &[
+            ("app/Cargo.toml", cargo!("app", "")),
+            ("app/src/lib.rs", "pub fn a() {}\n"),
+            ("app/rust-toolchain", "stable\n"),
+            ("rust-toolchain.toml", "[toolchain]\nchannel = \"stable\"\n"),
+        ],
+        keeps: &["rust-toolchain.toml"],
+        ..APP
+    },
+    Case {
+        name: "maven: an artifact named by a property",
+        files: &[
+            (
+                "pom.xml",
+                pom!(
+                    "shop",
+                    "  <packaging>pom</packaging>\n  <properties>\n    <kind>core</kind>\n  </properties>\n  <modules>\n    <module>app</module>\n    <module>lib</module>\n    <module>lone</module>\n  </modules>\n"
+                ),
+            ),
+            (
+                "app/pom.xml",
+                module!(
+                    "app",
+                    "",
+                    "  <dependencies>\n    <dependency>\n      <groupId>com.example</groupId>\n      <artifactId>lib-${kind}</artifactId>\n      <version>1.0</version>\n    </dependency>\n  </dependencies>\n"
+                ),
+            ),
+            ("lib/pom.xml", module!("lib-core", "", "")),
+            ("lib/src/main/java/A.java", "class A {}\n"),
+            ("lone/pom.xml", module!("lone", "", "")),
+            ("lone/src/main/java/B.java", "class B {}\n"),
+        ],
+        changes: &["lib/src/main/java/A.java"],
+        keeps: &["lone/src/main/java/B.java"],
+        ..APP
+    },
+    Case {
+        name: "typescript: extends a package that only the top needs",
+        files: &[
+            (
+                "package.json",
+                r#"{"name": "top", "private": true, "workspaces": ["packages/*"], "devDependencies": {"@shop/settings": "*"}}"#,
+            ),
+            ("packages/a/package.json", r#"{"name": "a"}"#),
+            (
+                "packages/a/tsconfig.json",
+                r#"{"extends": "@shop/settings/base.json"}"#,
+            ),
+            (
+                "packages/settings/package.json",
+                r#"{"name": "@shop/settings"}"#,
+            ),
+            (
+                "packages/settings/base.json",
+                r#"{"compilerOptions": {"strict": true}}"#,
+            ),
+        ],
+        changes: &["packages/settings/base.json"],
+        ..IN_A
+    },
+    Case {
+        name: "typescript: paths used by a style and after a colon",
+        files: &[
+            (
+                "app/tsconfig.json",
+                r#"{"extends": "../tsconfig.base.json"}"#,
+            ),
+            (
+                "tsconfig.base.json",
+                r#"{"compilerOptions": {"baseUrl": ".", "paths": {"@look/*": ["look/*"], ":tools": ["tools/index.ts"], "@lone/*": ["lone/*"]}}}"#,
+            ),
+            ("app/src/a.scss", "@use \"~@look/a\";\n"),
+            (
+                "app/src/a.ts",
+                "import { a } from \":tools\";\nexport const b = a;\n",
+            ),
+            ("look/a.scss", "$a: 1px;\n"),
+            ("tools/index.ts", "export const a = 1;\n"),
+            ("lone/index.ts", "export const a = 1;\n"),
+        ],
+        changes: &["look/a.scss", "tools/index.ts"],
+        keeps: &["lone/index.ts"],
+        ..APP
+    },
+];
+
 const ALL: &[&[Case]] = &[
-    SWIFT, PATCHES, NPM, CARGO, GO, DART, GRADLE, MAVEN, RUBY, PHP, PYTHON, NET, CMAKE, TYPESCRIPT,
-    LINKS, MORE, PLACES, ON_THE_WAY,
+    SWIFT,
+    PATCHES,
+    NPM,
+    CARGO,
+    GO,
+    DART,
+    GRADLE,
+    MAVEN,
+    RUBY,
+    PHP,
+    PYTHON,
+    NET,
+    CMAKE,
+    TYPESCRIPT,
+    LINKS,
+    MORE,
+    PLACES,
+    ON_THE_WAY,
+    NAMED_FROM_THE_TOP,
 ];
 
 fn text(bytes: &[u8]) -> String {
@@ -2374,6 +2584,7 @@ fn project(files: &[File]) -> tempfile::TempDir {
 enum Place {
     Above,
     Inside,
+    WithoutGit,
 }
 
 fn other(case: &Case) -> String {
@@ -2388,7 +2599,9 @@ fn set_up(case: &Case, place: Place) -> tempfile::TempDir {
     let top = dir.path();
     let root = top.join(case.root);
     std::fs::create_dir_all(&root).unwrap();
-    git(&root, &["init", "-q", "-b", "main"]);
+    if place != Place::WithoutGit {
+        git(&root, &["init", "-q", "-b", "main"]);
+    }
     write(top, &other(case), "other\n");
     for (path, content) in case.files {
         write(top, path, content);
@@ -2398,7 +2611,7 @@ fn set_up(case: &Case, place: Place) -> tempfile::TempDir {
     }
     let task = "[tasks.test]\nrun = \"git --version\"\ncache = true\n";
     match place {
-        Place::Inside => write(&top.join(case.at), "rasp.toml", task),
+        Place::Inside | Place::WithoutGit => write(&top.join(case.at), "rasp.toml", task),
         Place::Above if case.config.is_empty() => {
             let inner = Path::new(case.at).strip_prefix(case.root).unwrap();
             let inner = inner.to_string_lossy().replace('\\', "/");
@@ -2406,8 +2619,10 @@ fn set_up(case: &Case, place: Place) -> tempfile::TempDir {
         }
         Place::Above => write(&root, "rasp.toml", case.config),
     }
-    git(&root, &["add", "-A"]);
-    git(&root, &["commit", "-qm", "start"]);
+    if place != Place::WithoutGit {
+        git(&root, &["add", "-A"]);
+        git(&root, &["commit", "-qm", "start"]);
+    }
     dir
 }
 
@@ -2436,7 +2651,7 @@ fn measure(case: &Case, place: Place) -> Vec<Row> {
     let top = dir.path();
     let start = match place {
         Place::Above => top.join(case.root),
-        Place::Inside => top.join(case.at),
+        Place::Inside | Place::WithoutGit => top.join(case.at),
     };
     let row = |file: String, want, found| Row {
         case: case.name,
@@ -2523,6 +2738,11 @@ fn a_task_runs_again_when_a_far_file_of_its_package_changes() {
 #[test]
 fn a_project_follows_far_files_when_its_settings_lie_in_the_folder_of_the_package() {
     check(Place::Inside);
+}
+
+#[test]
+fn a_package_follows_far_files_in_a_folder_without_git() {
+    check(Place::WithoutGit);
 }
 
 fn keys(dir: &Path) -> BTreeMap<String, String> {

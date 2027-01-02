@@ -8,7 +8,8 @@ use serde_json::Value as Json;
 use super::manifests::PARTS_OF_NODE;
 use super::manifests::{self, Format, Project};
 use super::{
-    Aliases, Known, Members, Place, Reader, Sources, holds_a_package, is_of_the_system, read, real,
+    Aliases, Known, Members, Place, Reader, Sources, every_file, holds_a_package, is_of_the_system,
+    read, real,
 };
 use crate::workspaces::{self, detect};
 
@@ -31,6 +32,12 @@ fn is_a_solution(path: &Path) -> bool {
     path.extension()
         .is_some_and(|end| end == "sln" || end == "slnx")
 }
+
+const SETTINGS_OF_RUST: [[&str; 2]; 3] = [
+    ["rust-toolchain", "rust-toolchain.toml"],
+    [".clippy.toml", "clippy.toml"],
+    [".rustfmt.toml", "rustfmt.toml"],
+];
 
 const OF_GRADLE: [&str; 6] = [
     "settings.gradle",
@@ -57,6 +64,41 @@ fn camel(name: &str) -> String {
     out
 }
 
+fn for_subprojects(build: &str) -> String {
+    let mut found = String::new();
+    let mut rest = build;
+    while let Some((_, after)) = rest.split_once("projects") {
+        rest = after;
+        let line = after.split_once('{');
+        let Some((_, inner)) = line.filter(|(before, _)| !before.contains('\n')) else {
+            continue;
+        };
+        let mut depth = 1_usize;
+        let end = inner.find(|sign: char| {
+            match sign {
+                '{' => depth += 1,
+                '}' => depth -= 1,
+                _ => {}
+            }
+            depth == 0
+        });
+        found.push_str(inner.get(..end.unwrap_or(inner.len())).unwrap_or_default());
+        found.push('\n');
+    }
+    found
+}
+
+fn plugin_of_gradle(path: &Path) -> Option<String> {
+    let name = path.file_name()?.to_str()?;
+    let ends = [".gradle.kts", ".gradle"].iter();
+    let name = ends.filter_map(|end| name.strip_suffix(end)).next()?;
+    let is_source = path
+        .parent()?
+        .components()
+        .any(|part| part.as_os_str() == "src");
+    (is_source && !matches!(name, "build" | "settings")).then(|| name.to_owned())
+}
+
 fn projects_of_gradle(settings: &str, folder: &Path) -> BTreeMap<String, PathBuf> {
     let mut found = BTreeMap::new();
     for line in settings.lines() {
@@ -64,7 +106,16 @@ fn projects_of_gradle(settings: &str, folder: &Path) -> BTreeMap<String, PathBuf
         if line.contains("projectDir") {
             if let [project, .., path] = named.as_slice() {
                 let name = project.trim_start_matches(':').to_owned();
-                drop(found.insert(name, folder.join(path.trim_start_matches("$rootDir/"))));
+                let path = [
+                    "$rootDir/",
+                    "${rootDir}/",
+                    "$settingsDir/",
+                    "${settingsDir}/",
+                ]
+                .iter()
+                .find_map(|start| path.strip_prefix(start))
+                .unwrap_or(path);
+                drop(found.insert(name, folder.join(path)));
             }
             continue;
         }
@@ -253,6 +304,37 @@ impl Known {
         Some(paths)
     }
 
+    fn text(&self, path: &Path) -> Option<Arc<str>> {
+        if let Some(known) = self.memory(|memory| memory.texts.get(path).cloned()) {
+            return known;
+        }
+        let found: Option<Arc<str>> = read(path).map(Arc::from);
+        drop(self.memory(|memory| memory.texts.insert(path.to_path_buf(), found.clone())));
+        found
+    }
+
+    fn plugins_of_gradle(&self, folder: &Path, settings: &str) -> Arc<[(String, String)]> {
+        if let Some(known) = self.memory(|memory| memory.plugins_of_gradle.get(folder).cloned()) {
+            return known;
+        }
+        let included = settings
+            .lines()
+            .filter(|line| line.contains("includeBuild"))
+            .flat_map(strings);
+        let found: Arc<[(String, String)]> = included
+            .chain(["buildSrc"])
+            .map(|name| folder.join(name))
+            .filter(|folder| folder.is_dir())
+            .flat_map(|folder| every_file(&folder, &BTreeSet::new()))
+            .filter_map(|path| Some((plugin_of_gradle(&path)?, read(&path)?)))
+            .collect();
+        drop(self.memory(|memory| {
+            let known = &mut memory.plugins_of_gradle;
+            known.insert(folder.to_path_buf(), Arc::clone(&found))
+        }));
+        found
+    }
+
     fn workspace_of_go(&self, path: &Path) -> Arc<GoWorkspace> {
         if let Some(known) = self.memory(|memory| memory.modules_of_go.get(path).cloned()) {
             return known;
@@ -310,6 +392,15 @@ fn has_dependencies_of_python(table: &toml::Table) -> bool {
 
 fn sources_of_uv(table: &toml::Table) -> Option<&toml::Table> {
     table.get("tool")?.get("uv")?.get("sources")?.as_table()
+}
+
+fn may_be_artifact(wanted: &str, artifact: &str) -> bool {
+    wanted == artifact
+        || wanted.split_once("${").is_some_and(|(start, rest)| {
+            let end = rest.rsplit_once('}').map_or("", |(_, end)| end);
+            let inner = artifact.strip_prefix(start);
+            inner.is_some_and(|inner| inner.ends_with(end))
+        })
 }
 
 fn names_in(value: &toml::Value, found: &mut BTreeSet<String>) {
@@ -442,6 +533,23 @@ impl Reader<'_> {
         self.found.files.extend(files);
     }
 
+    pub(super) fn packages_extended(&mut self, paths: &[String]) {
+        for path in paths {
+            let parts = if path.starts_with('@') { 2 } else { 1 };
+            let name = path.split('/').take(parts).collect::<Vec<_>>().join("/");
+            let found = self.folders_above().into_iter().find_map(|folder| {
+                let loaded = self.known.workspace_at(&folder)?;
+                let members = loaded.as_ref().as_ref().ok()?;
+                let index = members.names.get(&name)?;
+                let package = members.workspace.packages.get(*index)?;
+                Some(members.workspace.abs(package))
+            });
+            if let Some(folder) = found {
+                self.place(&folder);
+            }
+        }
+    }
+
     fn patches_above(&mut self, above: &[PathBuf]) {
         let own = self.texts_of(|format| matches!(format, Format::Node));
         let needs: BTreeSet<String> = own
@@ -546,6 +654,7 @@ impl Reader<'_> {
         if tables.is_empty() {
             return;
         }
+        self.settings_of_rust_above(above);
         let is_patched = self.known.takes_crates_from_elsewhere(&tables);
         for folder in above {
             for name in [".cargo/config.toml", ".cargo/config"] {
@@ -602,6 +711,18 @@ impl Reader<'_> {
             let path = folder.join(name);
             if path.is_file() {
                 _ = self.found.files.insert(path);
+            }
+        }
+    }
+
+    fn settings_of_rust_above(&mut self, above: &[PathBuf]) {
+        for names in SETTINGS_OF_RUST {
+            let in_folder = |folder: &PathBuf| {
+                let mut paths = names.iter().map(|name| folder.join(name));
+                paths.find(|path| path.is_file())
+            };
+            if in_folder(&self.dir).is_none() {
+                self.found.files.extend(above.iter().find_map(in_folder));
             }
         }
     }
@@ -812,7 +933,7 @@ impl Reader<'_> {
         if own.is_empty() || is_a_root {
             return;
         }
-        let build: String = own.into_iter().map(|(_, text)| text.as_str()).collect();
+        let mut build: String = own.into_iter().map(|(_, text)| text.as_str()).collect();
         let settings = above.iter().find_map(|folder| {
             ["settings.gradle.kts", "settings.gradle"]
                 .iter()
@@ -842,6 +963,20 @@ impl Reader<'_> {
             let doubt = self.found.doubt.take();
             self.mentioned(&settings, |found| manifests::read(format, &included, found));
             self.found.doubt = doubt;
+        }
+        for name in ["build.gradle.kts", "build.gradle"] {
+            if let Some(shared) = self.known.text(&folder.join(name)) {
+                build.push_str(&for_subprojects(&shared));
+            }
+        }
+        let mut plugins = self.known.plugins_of_gradle(&folder, &text).to_vec();
+        loop {
+            let used = plugins.extract_if(.., |(name, _)| build.contains(name.as_str()));
+            let more: String = used.map(|(_, text)| text + "\n").collect();
+            if more.is_empty() {
+                break;
+            }
+            build.push_str(&more);
         }
         for (name, path) in projects_of_gradle(&text, &folder) {
             let accessor: Vec<String> = name.split(':').map(camel).collect();
@@ -895,7 +1030,8 @@ impl Reader<'_> {
             }
             let folder = path.parent().map_or_default(Path::to_path_buf);
             left.extend(project.modules.iter().map(|module| folder.join(module)));
-            if self.wanted_of_maven.contains(&project.artifact) {
+            let mut wanted = self.wanted_of_maven.iter();
+            if wanted.any(|wanted| may_be_artifact(wanted, &project.artifact)) {
                 self.place(&folder);
             }
         }

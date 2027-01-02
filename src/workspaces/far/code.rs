@@ -37,22 +37,34 @@ enum Token {
     Sign(char),
 }
 
-const HERE: [&str; 15] = [
+const HERE: [&str; 8] = [
     "Context.packageDirectory",
     "filePath",
     "fileURL",
-    "rootDir",
     "projectDir",
-    "settingsDir",
-    "rootProject.projectDir",
-    "rootProject.rootDir",
     "project.projectDir",
-    "project.rootDir",
-    "settings.rootDir",
-    "settings.settingsDir",
     "__dir__",
     "__DIR__",
     "__dirname",
+];
+
+const TOP_OF_GRADLE: [&str; 16] = [
+    "isolated.rootProject.projectDirectory",
+    "isolated.rootProject.projectDirectory.file",
+    "layout.settingsDirectory.dir",
+    "layout.settingsDirectory.file",
+    "project.rootDir",
+    "project.rootProject.file",
+    "project.rootProject.projectDir",
+    "rootDir",
+    "rootProject.file",
+    "rootProject.layout.projectDirectory.dir",
+    "rootProject.layout.projectDirectory.file",
+    "rootProject.projectDir",
+    "rootProject.rootDir",
+    "settings.rootDir",
+    "settings.settingsDir",
+    "settingsDir",
 ];
 
 const INSTALLED: [&str; 5] = [
@@ -63,7 +75,7 @@ const INSTALLED: [&str; 5] = [
     "reactNativeGradlePlugin",
 ];
 
-const HELPERS: [&str; 18] = [
+const HELPERS: [&str; 16] = [
     "File",
     "File.dirname",
     "File.expand_path",
@@ -78,10 +90,8 @@ const HELPERS: [&str; 18] = [
     "fileURLWithPath",
     "java.io.File",
     "layout.projectDirectory.dir",
-    "layout.settingsDirectory.dir",
     "new",
     "path",
-    "rootProject.file",
 ];
 
 fn after(text: &str, length: usize) -> &str {
@@ -199,6 +209,7 @@ fn tokens(text: &str, language: Language) -> Vec<Token> {
 #[derive(Debug, Default)]
 struct Known {
     values: BTreeMap<String, String>,
+    top: Option<String>,
 }
 
 impl Known {
@@ -207,6 +218,9 @@ impl Known {
         let first = name.split('.').next().unwrap_or(name);
         if HERE.contains(&name) {
             return Some(".".to_owned());
+        }
+        if TOP_OF_GRADLE.contains(&name) {
+            return Some(self.top.clone().unwrap_or_else(|| ".".to_owned()));
         }
         if INSTALLED.contains(&first) {
             return Some("node_modules".to_owned());
@@ -415,7 +429,15 @@ fn set(tokens: &[Token], at: usize, known: &mut Known) {
 
 pub(super) fn read(text: &str, language: Language, found: &mut Mentions) {
     let tokens = tokens(text, language);
-    let mut known = Known::default();
+    let names_the_top = ["rootDir", "rootProject", "settingsDir"]
+        .iter()
+        .any(|name| text.contains(name));
+    let mut known = Known {
+        top: names_the_top
+            .then(|| super::build_of_gradle(&found.folder))
+            .flatten(),
+        ..Known::default()
+    };
     for at in 0..tokens.len() {
         set(&tokens, at, &mut known);
         let Some(value) = value_of(&tokens, at, language.sites) else {
