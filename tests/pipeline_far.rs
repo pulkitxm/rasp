@@ -2959,14 +2959,22 @@ fn a_workspace_above_that_cannot_be_read_leaves_the_task_in_the_cache() {
     let nx: &[File] = &[
         ("nx.json", "{}\n"),
         ("package.json", "{\"name\": \"top\", \"private\": true}\n"),
+        ("app/package.json", "{\"name\": \"app\"}\n"),
         (
             "libs/a/project.json",
             "{\n  // a comment\n  \"name\": \"a\"\n}\n",
         ),
     ];
     let cargo: &[File] = &[
-        ("Cargo.toml", "[workspace]\nmembers = [\"libs/*\"]\n"),
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"libs/*\", \"app\"]\n",
+        ),
         ("libs/a/Cargo.toml", "[package\n"),
+        (
+            "app/Cargo.toml",
+            "[package]\nname = \"app\"\nversion = \"0.1.0\"\n",
+        ),
     ];
     for files in [nx, cargo] {
         let dir = project(files);
@@ -2975,6 +2983,9 @@ fn a_workspace_above_that_cannot_be_read_leaves_the_task_in_the_cache() {
         drop(run(dir.path(), &["run", "test"]));
         let said = run(dir.path(), &["run", "test"]);
         assert!(is_cached(&said, "test"), "{said}");
+        write(dir.path(), "tsconfig.base.json", "{}\n");
+        let said = run(dir.path(), &["run", "test"]);
+        assert!(!is_cached(&said, "test"), "{said}");
     }
 }
 
