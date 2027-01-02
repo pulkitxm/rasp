@@ -852,3 +852,46 @@ export const price = () => 1; /* TODO: one
         run.both()
     );
 }
+
+#[test]
+fn a_comment_is_found_in_every_place_where_it_can_stand() {
+    const FILES: [&str; 5] = ["a.js", "b.jsx", "c.ts", "d.tsx", "e.vue"];
+    let marks = regex::Regex::new(r"\b(C|L)\d+").unwrap();
+    let from =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/script-comment-positions");
+    let dir = project(&[("rasp.toml", "[rules]\nno-comments = \"error\"\n")]);
+    for name in FILES {
+        let text = std::fs::read_to_string(from.join(name)).unwrap();
+        std::fs::write(dir.path().join(name), &text).unwrap();
+        let run = rasp(dir.path(), &["check", "--format", "json", name]);
+        let report: Value = serde_json::from_str(&run.stdout).unwrap();
+        let wanted: Vec<(u64, &str)> = (1..)
+            .zip(text.lines())
+            .flat_map(|(line, text)| marks.find_iter(text).map(move |mark| (line, mark.as_str())))
+            .filter(|(_, mark)| mark.starts_with('C'))
+            .collect();
+        let found: Vec<(u64, String)> = report["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|found| found["rule"] == "no-comments")
+            .filter_map(|found| {
+                let line = found["line"].as_u64().unwrap();
+                let column = usize::try_from(found["column"].as_u64().unwrap()).unwrap();
+                let text = text
+                    .lines()
+                    .nth(usize::try_from(line).unwrap() - 1)
+                    .unwrap();
+                let comment = text.get(column - 1..).unwrap();
+                assert!(comment.starts_with(['/', '<']), "{name}:{line}:{column}");
+                let mark = marks.find(comment)?;
+                Some((line, mark.as_str().to_owned()))
+            })
+            .collect();
+        let found: Vec<(u64, &str)> = found
+            .iter()
+            .map(|(line, mark)| (*line, mark.as_str()))
+            .collect();
+        assert_eq!(found, wanted, "{name}");
+    }
+}

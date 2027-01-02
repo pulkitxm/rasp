@@ -24,7 +24,7 @@ pub(super) fn compare(text: &str, syntax: Syntax, found: &Lexed) {
         },
         end: 0,
     };
-    old.code(0, false);
+    old.code(old.new.after_shebang(), false);
     let mut old = old.new.found;
     old.strings.dedup();
     assert_eq!(found.comments, old.comments, "{text:?}");
