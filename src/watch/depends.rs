@@ -150,9 +150,11 @@ fn governs(path: &Path) -> Option<Governs> {
         }
         "composer.json" => return other(Linter::Mago),
         ".swift-format" | ".swift-format-ignore" => return other(Linter::Swiftlint),
-        ".clang-tidy" | "compile_commands.json" | "compile_flags.txt" | "CMakeLists.txt" => {
-            return other(Linter::ClangTidy);
-        }
+        ".clang-tidy"
+        | "_clang-tidy"
+        | "compile_commands.json"
+        | "compile_flags.txt"
+        | "CMakeLists.txt" => return other(Linter::ClangTidy),
         "pom.xml"
         | "build.gradle"
         | "build.gradle.kts"
@@ -993,6 +995,16 @@ mod tests {
         let project = project(&[("web/package.json", scripts), ("web/a.md", "")]);
         for name in [".npmrc", "pnpm-workspace.yaml"] {
             assert_eq!(project.lint(&[name], &[]), ["web/package.json"], "{name}");
+        }
+    }
+
+    #[test]
+    fn both_names_of_the_clang_tidy_config_are_followed() {
+        for config in [".clang-tidy", "_clang-tidy"] {
+            let config = format!("in/{config}");
+            let project = project(&[(config.as_str(), ""), ("in/a.c", ""), ("b.c", "")]);
+            assert_eq!(project.lint(&[&config], &[]), ["in/a.c"]);
+            assert_eq!(project.lint(&[], &[&config]), ["in/a.c"]);
         }
     }
 
