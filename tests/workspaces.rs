@@ -822,6 +822,44 @@ fn two_packages_with_one_name_are_both_kept() {
 }
 
 #[test]
+fn a_folder_of_two_languages_finds_the_packages_of_each() {
+    let dir = repo();
+    let root = dir.path();
+    write(
+        root,
+        "Cargo.toml",
+        "[workspace]\nmembers = [\"crates/*\", \"packages/app\"]\n",
+    );
+    write(
+        root,
+        "crates/lib/Cargo.toml",
+        "[package]\nname = \"lib\"\nversion = \"0.1.0\"\n",
+    );
+    write(
+        root,
+        "packages/app/Cargo.toml",
+        "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[dependencies]\nlib = { path = \"../../crates/lib\" }\n",
+    );
+    write(
+        root,
+        "package.json",
+        "{ \"private\": true, \"workspaces\": [\"packages/*\"] }\n",
+    );
+    write(root, "packages/lib/package.json", "{ \"name\": \"lib\" }\n");
+    write(
+        root,
+        "packages/app/package.json",
+        "{ \"name\": \"app\", \"dependencies\": { \"lib\": \"*\" } }\n",
+    );
+    let found = graph(root);
+    assert_eq!(
+        names(&package(&found, "app")["dependencies"]),
+        ["lib", "packages/lib"],
+        "{found}"
+    );
+}
+
+#[test]
 fn a_version_after_npm_is_not_a_name() {
     let dir = repo();
     let root = dir.path();
