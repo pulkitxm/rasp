@@ -138,7 +138,7 @@ const guide: CommandGuide = {
         },
         "The session-start summary in a small TypeScript project with no `rasp.toml`:",
         {
-          code: "rasp project context\nfiles: 2\nlanguages: typescript 1, json 1\npackage managers: none\nmonorepo markers: none\nconfig: defaults (no rasp.toml) preset=recommended rules=0 overrides=0 custom=none excludes=none autofix=true\ntop-level dirs: src\nrasp checks edited files after each write and changed files before stopping; run `rasp explain <rule>` for any finding.",
+          code: "rasp project context\nfiles: 2\nlanguages: typescript 1, json 1\npackage managers: none\nmonorepo markers: none\nconfig: defaults (no rasp.toml) preset=recommended rules=0 overrides=0 custom=none excludes=none autofix=true\ntop-level dirs: src\nThe rasp hooks run only `rasp check` on edited files and report only its errors; run `rasp lint --changed` and `rasp fmt --changed` yourself before you finish. `rasp explain <rule>` explains a finding.",
         },
         "The exit code is `0` in every case except the Claude Code post-tool hook with findings, which exits `2` because that is how Claude Code feeds stderr back to the model. Invalid JSON on stdin, or a `rasp.toml` that does not load, exits `2` with an error on stderr. Empty stdin is treated as an empty payload.",
       ],
