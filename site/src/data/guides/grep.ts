@@ -79,7 +79,8 @@ const guide: CommandGuide = {
             {
               flag: "PATH...",
               text: "Files or directories to search.",
-              default: "the current directory, or stdin when text is piped in",
+              default:
+                "the current directory, or stdin when it is a pipe, a socket or a file. When nothing comes for a second, rasp says on stderr that it waits",
             },
             {
               flag: "-g, --glob=GLOB",

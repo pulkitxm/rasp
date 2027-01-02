@@ -28,7 +28,7 @@ JavaScript settings are in `[deadcode]` in `rasp.toml`. `rasp config migrate` mo
 A static report cannot see everything. Search for the name first:
 
 ```sh
-rasp grep -n -F parsePrice
+rasp grep -n -F parsePrice .
 ```
 
 It is in use when a framework loads it by its path or name, a config, script, template or workflow names it, its import path is computed, or it is the public API of a published package.

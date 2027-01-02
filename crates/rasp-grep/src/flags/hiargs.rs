@@ -915,6 +915,10 @@ impl Paths {
             (PathBuf::from("./"), false)
         } else {
             log::debug!("heuristic chose to search stdin");
+            #[cfg(unix)]
+            if !low.no_messages {
+                say_when_stdin_is_silent();
+            }
             (PathBuf::from("-"), true)
         };
         Ok(Paths {
@@ -1162,6 +1166,26 @@ fn take_hyperlink_config(
     let fmt = std::mem::take(&mut low.hyperlink_format);
     log::debug!("hyperlink format: {:?}", fmt.to_string());
     Ok(grep::printer::HyperlinkConfig::new(env, fmt))
+}
+
+#[cfg(unix)]
+const LONG_SILENCE: rustix::event::Timespec = rustix::event::Timespec {
+    tv_sec: 1,
+    tv_nsec: 0,
+};
+
+#[cfg(unix)]
+fn say_when_stdin_is_silent() {
+    use rustix::event::{PollFd, PollFlags, poll};
+    use std::io::Write as _;
+    let stdin = std::io::stdin();
+    let mut waiting = [PollFd::new(&stdin, PollFlags::IN)];
+    if poll(&mut waiting, Some(&LONG_SILENCE)) == Ok(0) {
+        drop(writeln!(
+            std::io::stderr().lock(),
+            "rasp: waiting for text on stdin; name a folder, such as `.`, to search its files"
+        ));
+    }
 }
 
 fn current_dir() -> anyhow::Result<PathBuf> {
