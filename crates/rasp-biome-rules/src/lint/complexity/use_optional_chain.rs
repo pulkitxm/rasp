@@ -6,7 +6,7 @@ use biome_js_factory::make;
 use biome_js_semantic::{BindingExtensions, SemanticModel};
 use biome_js_syntax::{
     AnyJsExpression, AnyJsMemberExpression, AnyJsName, JsBinaryExpression, JsBinaryOperator,
-    JsLogicalExpression, JsLogicalOperator, JsUnaryExpression, JsUnaryOperator, OperatorPrecedence,
+    JsLogicalExpression, JsLogicalOperator, JsUnaryExpression, JsSyntaxKind, JsUnaryOperator, OperatorPrecedence,
     T,
 };
 use biome_rowan::{AstNode, AstNodeExt, BatchMutationExt, SyntaxResult};
@@ -17,6 +17,7 @@ use std::iter;
 
 use crate::JsRuleAction;
 use crate::services::semantic::Semantic;
+use crate::utils::value::is_only_asked_for_truth;
 
 declare_lint_rule! {
     /// Enforce using concise optional chain instead of chained logical expressions.
@@ -185,6 +186,11 @@ impl Rule for UseOptionalChain {
     fn action(ctx: &RuleContext<Self>, state: &Self::State) -> Option<JsRuleAction> {
         match state {
             UseOptionalChainState::LogicalAnd(chain_nodes) => {
+                if ctx.query().operator() == Ok(JsLogicalOperator::LogicalAnd)
+                    && !is_only_asked_for_truth(ctx.query().syntax())
+                {
+                    return None;
+                }
                 let mut chain_with_replacement = None;
                 // We process the expression nodes in order to find the
                 // outermost expression node that needs replacement
@@ -274,7 +280,7 @@ impl Rule for UseOptionalChain {
                 Some(JsRuleAction::new(
                     ctx.metadata().action_category(ctx.category(), ctx.group()),
                     ctx.metadata().applicability(),
-                    markup! { "Change to an optional chain." }.to_owned(),
+                    markup! { "Use `?.` and name the value once." }.to_owned(),
                     mutation,
                 ))
             }
@@ -322,7 +328,7 @@ impl Rule for UseOptionalChain {
                 Some(JsRuleAction::new(
                     ctx.metadata().action_category(ctx.category(), ctx.group()),
                     ctx.metadata().applicability(),
-                    markup! { "Change to an optional chain." }.to_owned(),
+                    markup! { "Use `?.` and name the value once." }.to_owned(),
                     mutation,
                 ))
             }
@@ -584,12 +590,29 @@ fn optional_chain_nodes_from_negated_or_inequality(
     }
 
     let mut tail = chain.buf.split_off(guard_chain.buf.len());
-    let optional_node = tail.pop_front()?;
+    let mut nodes: VecDeque<AnyJsExpression> = iter::zip(&guard_chain.buf, &chain.buf)
+        .filter(|(guarded, _)| has_optional_chain_token(guarded))
+        .map(|(_, part)| part.clone())
+        .collect();
+    nodes.push_back(tail.pop_front()?);
     Some(LogicalAndChainNodes {
-        nodes: VecDeque::from([optional_node]),
+        nodes,
         prefix: None,
         negated: false,
     })
+}
+
+fn has_optional_chain_token(expression: &AnyJsExpression) -> bool {
+    match expression {
+        AnyJsExpression::JsStaticMemberExpression(member) => member
+            .operator_token()
+            .is_ok_and(|token| token.kind() == T![?.]),
+        AnyJsExpression::JsComputedMemberExpression(member) => {
+            member.optional_chain_token().is_some()
+        }
+        AnyJsExpression::JsCallExpression(call) => call.optional_chain_token().is_some(),
+        _ => false,
+    }
 }
 
 fn is_static_non_nullish_value(expression: &AnyJsExpression) -> bool {
@@ -921,6 +944,7 @@ impl LogicalAndChain {
         // the prefix.
         let mut prefix = None;
         while let Some(expression) = next_chain_head.take() {
+            let original_expression = expression.clone();
             let expression = match expression {
                 // Extract a left `JsAnyExpression` from `JsBinaryExpression` if
                 // it's an optional chain-like.
@@ -936,10 +960,6 @@ impl LogicalAndChain {
                 }
                 expression => expression,
             };
-            // Save the original expression before destructuring. If this branch
-            // turns out to be `Different`, this is the prefix we need to
-            // preserve.
-            let original_expression = expression.clone();
             let head = match expression {
                 AnyJsExpression::JsLogicalExpression(logical) => {
                     if matches!(logical.operator().ok()?, JsLogicalOperator::LogicalAnd) {
@@ -1234,7 +1254,29 @@ impl LogicalOrLikeChain {
             return None;
         }
         let member = Self::get_chain_parent_member(logical)?;
+        if Self::is_assigned_to(&member) {
+            return None;
+        }
         Some(Self { member })
+    }
+
+    fn is_assigned_to(member: &AnyJsMemberExpression) -> bool {
+        let mut node = member.syntax().clone();
+        while let Some(parent) = node.parent() {
+            if parent.first_child().as_ref() != Some(&node) {
+                return false;
+            }
+            match parent.kind() {
+                JsSyntaxKind::JS_STATIC_MEMBER_EXPRESSION
+                | JsSyntaxKind::JS_COMPUTED_MEMBER_EXPRESSION
+                | JsSyntaxKind::JS_CALL_EXPRESSION
+                | JsSyntaxKind::TS_NON_NULL_ASSERTION_EXPRESSION => node = parent,
+                JsSyntaxKind::JS_STATIC_MEMBER_ASSIGNMENT
+                | JsSyntaxKind::JS_COMPUTED_MEMBER_ASSIGNMENT => return true,
+                _ => return false,
+            }
+        }
+        false
     }
 
     /// This function checks if `LogicalOrLikeChain` is inside another parent

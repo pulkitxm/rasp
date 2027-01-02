@@ -8,6 +8,7 @@ pub mod escape;
 pub mod items;
 pub mod rename;
 pub mod same_reference;
+pub(crate) mod value;
 
 pub fn is_node_equal(a_node: &JsSyntaxNode, b_node: &JsSyntaxNode) -> bool {
     let a_tree = a_node.preorder_with_tokens(Direction::Next);

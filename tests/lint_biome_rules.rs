@@ -474,6 +474,27 @@ fn a_js_file_of_node_without_an_import_is_a_script() {
 }
 
 #[test]
+fn an_optional_chain_keeps_the_check_before_it() {
+    assert_eq!(
+        repaired(
+            "useOptionalChain",
+            "a.js",
+            "if (count !== undefined && shop && shop.till) open();\n"
+        ),
+        "if (count !== undefined && shop?.till) open();\n"
+    );
+}
+
+#[test]
+fn an_optional_chain_is_not_asked_for_where_a_value_is_set() {
+    let text = "(shop || {}).till.open = 1;\n(shop || {}).till;\n";
+    assert_eq!(
+        places("useOptionalChain", &[("a.js", text)])["a.js"],
+        ["2:1"]
+    );
+}
+
+#[test]
 fn the_import_of_process_is_written_once_and_only_into_a_module() {
     assert_eq!(
         repaired(
@@ -561,5 +582,44 @@ fn import_meta_is_written_only_where_it_exists() {
             repo.read("a.ts").contains("import.meta.dirname"),
             is_repaired
         );
+    }
+}
+
+#[test]
+fn an_optional_chain_is_written_only_where_null_and_undefined_mean_the_same() {
+    for text in [
+        "export const name = shop && shop.name;\n",
+        "export const name = (shop) => shop && shop.name;\n",
+        "export const names = shops.map((shop) => shop && shop.name);\n",
+        "export const name = (shop && shop.name) ?? 1;\n",
+        "open(shop && shop.name);\n",
+    ] {
+        assert_eq!(places("useOptionalChain", &[("a.js", text)]).len(), 1);
+        assert_eq!(repaired("useOptionalChain", "a.js", text), text);
+    }
+    for (before, after) in [
+        (
+            "if (shop && shop.name) open();\n",
+            "if (shop?.name) open();\n",
+        ),
+        ("shop && shop.open();\n", "shop?.open();\n"),
+        (
+            "export const name = (shop && shop.name) || 1;\n",
+            "export const name = (shop?.name) || 1;\n",
+        ),
+        (
+            "export const open = shops.filter((shop) => shop && shop.isOpen);\n",
+            "export const open = shops.filter((shop) => shop?.isOpen);\n",
+        ),
+        (
+            "export const closed = !shop || !shop.till || shop.till.count !== 1;\n",
+            "export const closed = shop?.till?.count !== 1;\n",
+        ),
+        (
+            "export const closed = !shop || !shop.isOpen;\n",
+            "export const closed = !shop?.isOpen;\n",
+        ),
+    ] {
+        assert_eq!(repaired("useOptionalChain", "a.js", before), after);
     }
 }
