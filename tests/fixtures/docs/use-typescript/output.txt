@@ -5,7 +5,7 @@ src/cart.ts
          │  ^^^^^^^^^^^^
 
 ✗ 1 error and 0 warnings in 1 file
-Checked 6 files in 6ms
+Checked 5 files in 6ms
 $ rasp lint
 src/cart.ts
        4:9  warn   Variable 'currency' is declared but never used. Unused variables should start with a '_'.: Consider removing this declaration.  oxlint/eslint/no-unused-vars
@@ -15,7 +15,7 @@ Linted 2 files in 46ms
 $ rasp fmt --check
 would reformat src/cart.ts  +2 -2
 ✗ 1 file needs formatting
-Scanned 6 files in 9ms
+Scanned 5 files in 9ms
 $ rasp hooks run pre-commit
 rasp hooks pre-commit
 > format

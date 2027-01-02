@@ -27,7 +27,7 @@ const readers = [
         "Switch to rasp",
         "import settings, compare, then delete the old tools",
       ],
-      ["/docs/languages/", "Languages", "which of your settings rasp reads"],
+      ["/docs/languages/", "Languages", "what runs for each language"],
       ["/docs/hooks/", "Git hooks", "move husky, lefthook or pre-commit"],
     ],
   },
@@ -149,8 +149,9 @@ const replaces = [
     </tbody>
   </table>
   <p>
-    It keeps the settings of these tools where it can: a{" "}
-    <code>.prettierrc</code> or a <code>ruff.toml</code> goes on working. It
+    All settings go into <code>rasp.toml</code>.{" "}
+    <code>rasp config migrate</code> moves the settings of the old tools there
+    for you, and <a href="/docs/switching/">Switch to rasp</a> shows how. rasp
     does not replace your type checker, your tests or your compiler, but it can
     run them. <a href="/docs/functions/">What rasp can do</a> lists every
     function, and how close it is to the tool it replaces.

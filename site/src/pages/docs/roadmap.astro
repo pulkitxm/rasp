@@ -1,9 +1,10 @@
 ---
 import repositories from "../../../../eval/repos.toml?raw";
+import biomeRules from "../../data/biome-rules.json";
 import { installGroups } from "../../data/install";
 import { settled, rasp as settledRasp } from "../../data/release-times";
 import { sweep } from "../../data/research";
-import { repoUrl, version } from "../../data/site";
+import { reference, repoUrl, version } from "../../data/site";
 import { measured, runners } from "../../data/wide";
 import Docs from "../../layouts/Docs.astro";
 import { overview } from "./languages.astro";
@@ -22,12 +23,16 @@ const waiting = options.filter((option) => option.coming);
 const skills = Object.keys(
   import.meta.glob("../../../../plugin/skills/*/SKILL.md"),
 ).length;
+const biome = Object.keys(biomeRules).length;
+const styles = reference.rules.filter(
+  (rule) => /^(css|html|json)-/.test(rule.id) && rule.recommended === "off",
+).length;
 const file = (path: string) => `${repoUrl}/blob/main/${path}`;
 ---
 
 <Docs
   title="Roadmap"
-  description="Where rasp goes: the goal, what must be true for version 1.0 with a finish line for each point, how far it is today, what is being built now and what comes after."
+  description="What rasp 0.2.0 brings, what is planned for 0.3.0, and what must be true for version 1.0, with a finish line for each point and how far it is today."
 >
   <h1>Roadmap</h1>
   <p class="lead">
@@ -36,14 +41,89 @@ const file = (path: string) => `${repoUrl}/blob/main/${path}`;
     trust its answer without running a second tool next to it.
   </p>
   <p>
-    rasp is at version {version}. This page says what has to be true before it
-    is called 1.0. Every point has a finish line that a run can decide, and the
-    state of today with the place where it was measured. There is no date here,
-    because each point is done when its number says so. What works now is on{" "}
+    This page says what version 0.2.0 brings, what is planned for 0.3.0, and
+    what has to be true before rasp is called 1.0. What works in {version} is on{" "}
     <a href="/docs/functions/">What rasp can do</a>.
   </p>
 
+  <h2 id="version-0-2">Version 0.2.0: one settings file</h2>
+  <ul>
+    <li>
+      <strong>
+        Every setting in <code>rasp.toml</code>.
+      </strong>{" "}
+      <code>[fmt]</code> has the options of Prettier and Biome, and{" "}
+      <code>[lint.javascript]</code>, <code>[lint.actions]</code>,{" "}
+      <code>[spell]</code>, <code>[deadcode]</code> and <code>[fmt.swift]</code>{" "}
+      configure the parts that read a file of their own before. See{" "}
+      <a href="/docs/configuration/">Configuration</a>.
+    </li>
+    <li>
+      <strong>A move with one command.</strong> <code>rasp config migrate</code>{" "}
+      writes the settings of Prettier, Biome, ESLint, oxlint, knip, depcheck,
+      typos, actionlint and swift-format into <code>rasp.toml</code>, and names
+      what it cannot move. See <a href="/docs/switching/">Switch to rasp</a>.
+    </li>
+    <li>
+      <strong>{biome} more rules for JavaScript and TypeScript,</strong> taken
+      over from Biome, and the order of imports that Biome writes. See{" "}
+      <a href="/docs/rules/#biome">Rules from Biome</a>.
+    </li>
+    <li>
+      <strong>{styles} rules for CSS, HTML and JSON,</strong> which{" "}
+      <code>rasp check</code> runs without another program. See{" "}
+      <a href="/docs/rules/#css">Rules for CSS</a> and{" "}
+      <a href="/docs/rules/#html">Rules for HTML</a>.
+    </li>
+    <li>
+      <strong>Warnings that can fail a run.</strong>{" "}
+      <code>deny_warnings = true</code> under <code>[lint]</code> does in the
+      project what <code>--deny-warnings</code> does for one run.
+    </li>
+  </ul>
+
+  <h2 id="version-0-3">Version 0.3.0: what comes next</h2>
+  <p>
+    These parts are planned, and none of them is built yet. The order can
+    change.
+  </p>
+  <dl>
+    <dt>More secrets</dt>
+    <dd>
+      <a href="/docs/rules/secrets/">The rule for secrets</a> knows the keys of
+      some services by their form. It shall know many more services.
+    </dd>
+    <dt>Security of workflows</dt>
+    <dd>
+      Findings for GitHub Actions workflows that give away more rights than they
+      need, or run text that a stranger wrote.
+    </dd>
+    <dt>Rules for paths</dt>
+    <dd>
+      Which files must exist, which must not, and how files and folders are
+      named.
+    </dd>
+    <dt>Known weaknesses of dependencies</dt>
+    <dd>
+      A check of the lock files against a public list of known security holes.
+    </dd>
+    <dt>More rules of Biome</dt>
+    <dd>The rules for JavaScript, CSS and HTML that rasp does not have yet.</dd>
+    <dt>Budgets for media</dt>
+    <dd>Limits for the size of images, fonts and videos in a project.</dd>
+    <dt>Front matter by schema</dt>
+    <dd>
+      The block of settings at the top of a Markdown file, checked against a
+      schema as <a href="/docs/schemas/">JSON, YAML and TOML files</a> are.
+    </dd>
+  </dl>
+
   <h2 id="version-1">What must be true for version 1.0</h2>
+  <p>
+    Every point has a finish line that a run can decide, and the state of today
+    with the place where it was measured. There is no date, because a point is
+    done when its number says so.
+  </p>
 
   <h3 id="twice">1. A second run of rasp fmt changes nothing</h3>
   <dl>
@@ -220,33 +300,7 @@ const file = (path: string) => `${repoUrl}/blob/main/${path}`;
     </dd>
   </dl>
 
-  <h2 id="now">What is being built now</h2>
-  <ul>
-    <li>
-      One file for every setting: <code>rasp.toml</code> says everything that a
-      config of Biome, ESLint, Prettier or knip says, and{" "}
-      <code>rasp config migrate</code> moves it there.
-    </li>
-    <li>
-      Rules for YAML, CSS, HTML and Markdown inside rasp, without another
-      program.
-    </li>
-    <li>
-      Translations that are checked and typed by rasp itself, from the message
-      file to the running page.
-    </li>
-    <li>
-      A battle test on projects that rasp has never seen: formats, fixes, type
-      checks and local CI, side by side with Prettier, Biome, ruff and the other
-      official tools.
-    </li>
-    <li>
-      Prettier's and the linters' own examples, compared one by one, for the
-      cases that still come out differently.
-    </li>
-  </ul>
-
-  <h2 id="later">What comes after</h2>
+  <h2 id="later">Ideas without a version</h2>
   <dl>
     <dt>The daemon for more commands</dt>
     <dd>
@@ -266,8 +320,7 @@ const file = (path: string) => `${repoUrl}/blob/main/${path}`;
     </dd>
   </dl>
   <p>
-    Nothing in the last two parts is a promise, so do not plan with it. To say
-    what matters to you, open an{" "}
+    Nothing in this part is a promise. To say what matters to you, open an{" "}
     <a href={`${repoUrl}/issues`}>issue on GitHub</a>.
   </p>
 </Docs>

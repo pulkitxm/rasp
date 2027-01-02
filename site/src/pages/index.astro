@@ -11,6 +11,7 @@ import {
   tagline,
 } from "../data/site";
 import { claims, summary } from "../data/benchmarks";
+import biomeRules from "../data/biome-rules.json";
 
 const replaces = [
   {
@@ -71,8 +72,8 @@ const features = [
     body: "A single Rust executable. No Node, Python or plugin installs to check, format or lint a repository.",
   },
   {
-    title: "One config",
-    body: "Checks, hooks, tasks and pipelines live in rasp.toml, with a JSON Schema so editors complete and validate every key.",
+    title: "One settings file",
+    body: "Style, rules, hooks, tasks and deployments are in rasp.toml, with a JSON Schema so that editors complete and check every key.",
   },
   {
     title: "Parallel by default",
@@ -133,6 +134,11 @@ const jsonLd = [
   },
   { "@type": "WebSite", name: "rasp", url: siteUrl },
 ];
+const native = reference.rules.filter(
+  (rule) =>
+    !/^(css|html)-/.test(rule.id) &&
+    !(/^json-/.test(rule.id) && rule.recommended === "off"),
+);
 const known = new Set(groups.flatMap((group) => group.names));
 const byName = new Map(
   reference.commands.map((command) => [command.name, command]),
@@ -164,10 +170,10 @@ const commandGroups = [
       <Install />
       <div class="actions">
         <a class="button primary" href="/docs/">
-          Get started
+          Install and first steps
         </a>
-        <a class="button" href="/docs/start/">
-          Start here
+        <a class="button" href="/docs/overview/">
+          What is rasp?
         </a>
       </div>
       <p class="release">
@@ -183,7 +189,9 @@ const commandGroups = [
       <h2 id="replaces-title">Replace the toolchain, keep the behavior</h2>
       <p>
         rasp matches the output of the tools it replaces, checked by parity
-        tests that run the real tools in CI. Your existing configs keep working.
+        tests that run the real tools in CI.{" "}
+        <a href="/docs/switching/">rasp config migrate</a> moves their settings
+        into <code>rasp.toml</code>.
       </p>
     </div>
     <dl class="replaces">
@@ -206,7 +214,7 @@ const commandGroups = [
       <p>
         Each bar covers the middle half of the repositories and the line marks
         the median. Blue means rasp is faster at the median, orange that it is
-        slower. <a href="/benchmarks/#method">How it is measured</a>
+        slower. <a href="/benchmarks/#method">How the speed is measured</a>
       </p>
     </div>
     <div class="measured">
@@ -215,11 +223,11 @@ const commandGroups = [
         {measured.map((claim) => (
           <li>
             {claim.text}{" "}
-            <a href={`/benchmarks/${claim.evidence}`}>See the evidence</a>
+            <a href={`/benchmarks/${claim.evidence}`}>{claim.label}</a>
           </li>
         ))}
         <li>
-          <a href="/benchmarks/">See the benchmarks</a>
+          <a href="/benchmarks/">All benchmarks of rasp</a>
         </li>
       </ul>
     </div>
@@ -268,18 +276,16 @@ const commandGroups = [
 
   <section class="wrap section" aria-labelledby="rules-title">
     <div class="section-head">
-      <h2 id="rules-title">
-        {reference.rules.length} native rules, every language
-      </h2>
+      <h2 id="rules-title">{native.length} rules for every language</h2>
       <p>
-        A language-aware lexer means strings and docstrings never trip the
-        comment rules. Sensible by default with{" "}
-        <code>preset = "recommended"</code>, unforgiving with{" "}
-        <code>preset = "strict"</code>.
+        They find what no linter of a single language looks for.{" "}
+        {reference.rules.length - native.length} more for CSS, HTML and JSON,
+        and {Object.keys(biomeRules).length} for JavaScript and TypeScript, are
+        on <a href="/docs/rules/">the page of all rules</a>.
       </p>
     </div>
     <ul class="list rules">
-      {reference.rules.map((rule) => (
+      {native.map((rule) => (
         <li>
           <a href={`/docs/rules/${rule.id}/`}>
             <code>{rule.id}</code>
@@ -299,7 +305,7 @@ const commandGroups = [
         asked to fix the errors that remain before it stops.
       </p>
       <a class="button" href="/docs/agents/">
-        Agent docs
+        Set up coding agents
       </a>
     </div>
     <div class="code-block">
@@ -323,10 +329,10 @@ rasp mcp      {reference.mcpTools.map((tool) => tool.name).join(", ")}</code></p
       </p>
       <div class="actions">
         <a class="button primary" href="/docs/start/">
-          Read the docs
+          Start here in the docs
         </a>
         <a class="button" href="/docs/configuration/">
-          Configuration
+          Every setting of rasp.toml
         </a>
       </div>
     </div>

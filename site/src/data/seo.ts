@@ -29,7 +29,7 @@ export const pageTitles: Record<string, string> = {
   "/docs/schemas/": "Validate JSON, YAML and TOML against JSON Schema",
   "/docs/performance/":
     "Performance: the parallel walk, result cache and task cache",
-  "/docs/roadmap/": "rasp roadmap: what must be true for version 1.0",
+  "/docs/roadmap/": "rasp roadmap: 0.2.0, 0.3.0 and version 1.0",
   "/docs/commands/": "All rasp commands",
   "/docs/rules/": "All rasp rules and their levels",
 };
@@ -47,7 +47,7 @@ export const commandTitles: Record<string, string> = {
   mcp: "an MCP server for coding agents",
   hook: "hooks for coding agents",
   init: "set up tools, CI and coding agents",
-  config: "import ESLint, Black, isort and Flake8 settings",
+  config: "move the settings of other tools into rasp.toml",
   grep: "search file contents with ripgrep built in",
   files: "find files by name, like fd",
   loc: "count lines of code, like tokei",

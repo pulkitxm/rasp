@@ -91,7 +91,7 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
     <ol class="claims">
       {findings.map((finding) => (
         <li>
-          {finding.text} <a href={finding.href}>See the evidence</a>
+          {finding.text} <a href={finding.href}>{finding.label}</a>
         </li>
       ))}
     </ol>

@@ -4,6 +4,15 @@ preset = "recommended"
 [rules]
 debug-leftovers = "error"
 
+[fmt.python]
+print_width = 100
+
+[lint.python]
+line-length = 100
+
+[lint.python.lint]
+select = ["E", "F", "I", "B"]
+
 [[hooks.pre-commit.commands]]
 name = "format"
 run = "rasp fmt {staged_files}"

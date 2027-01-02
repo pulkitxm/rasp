@@ -1,10 +1,13 @@
 ---
 import Alert from "../../components/ui/Alert.astro";
 import Docs from "../../layouts/Docs.astro";
+import { ruleDocs } from "../../data/rules";
 import { reference } from "../../data/site";
 import unknownKey from "../../../../tests/fixtures/docs/config-unknown-key/output.txt?raw";
 
-const level = (value: string) => (value === "warn" ? "warning" : value);
+const withOptions = reference.rules.filter(
+  (rule) => ruleDocs[rule.id]?.options,
+).length;
 ---
 
 <Docs
@@ -14,10 +17,10 @@ const level = (value: string) => (value === "warn" ? "warning" : value);
   <h1>Configuration</h1>
   <p class="lead">
     rasp works with no configuration at all. When you want to change it, add a{" "}
-    <code>rasp.toml</code> at the project root. One file holds the settings of
-    every command: rule levels for <code>rasp check</code>, formatter options,
-    hooks, tasks, translations and audits. Unknown keys are rejected, so a typo
-    fails loudly instead of being ignored.
+    <code>rasp.toml</code> at the project root. This one file holds the settings
+    of every command: the levels of rules, the style of the formatter, hooks,
+    tasks, translations and audits. A key that rasp does not know is an error,
+    so a typo never goes unnoticed.
   </p>
 
   <h2>From zero to a tuned config</h2>
@@ -213,7 +216,7 @@ todo-comments = "error"`}</code></pre>
         <td>table</td>
         <td>
           Files to leave out of <code>rasp check</code>, <code>rasp fmt</code>,{" "}
-          <code>rasp spell</code> and <code>rasp lint</code>.
+          <code>rasp lint</code> and <code>rasp spell</code>.
         </td>
       </tr>
       <tr>
@@ -315,7 +318,7 @@ todo-comments = "error"`}</code></pre>
             <code>[hooks]</code>, <code>[tasks]</code>, <code>[pipelines]</code>
             , <code>[ci]</code>, <code>[env]</code>, <code>[schema]</code>,{" "}
             <code>[i18n]</code>, <code>[audit]</code>, <code>[doctor]</code>,{" "}
-            <code>[sql]</code>
+            <code>[deploy]</code>, <code>[sql]</code>
           </a>
         </td>
         <td>tables</td>
@@ -356,32 +359,9 @@ todo-comments = "error"`}</code></pre>
     </dd>
   </dl>
   <p>
-    The levels of each rule in each preset, from <code>rasp rules --json</code>:
+    <a href="/docs/rules/#all">All rules</a> has the level of each rule in both
+    presets. <code>rasp rules</code> prints the same table.
   </p>
-  <table>
-    <thead>
-      <tr>
-        <th>Rule</th>
-        <th>recommended</th>
-        <th>strict</th>
-        <th>Autofix</th>
-      </tr>
-    </thead>
-    <tbody>
-      {reference.rules.map((rule) => (
-        <tr>
-          <td>
-            <a href={`/docs/rules/${rule.id}/`}>
-              <code>{rule.id}</code>
-            </a>
-          </td>
-          <td>{level(rule.recommended)}</td>
-          <td>{level(rule.strict)}</td>
-          <td>{rule.fixable ? "yes" : "no"}</td>
-        </tr>
-      ))}
-    </tbody>
-  </table>
 
   <h2 id="root">root</h2>
   <p>
@@ -493,12 +473,14 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
   </p>
   <p>
     <code>rasp lint</code> uses <code>exclude</code> for every language, next to
-    the ignore settings of each linter, see{" "}
-    <a href="/docs/raspignore/#which-commands-read-it">
-      which commands read it
-    </a>
-    . An error in a Go, C or C++ file that keeps other files from being compiled
-    is reported even when that file is left out.
+    the ignore settings of each linter. With <code>--staged</code>,{" "}
+    <code>--changed</code> and <code>--affected</code> it does not hold for
+    JavaScript and TypeScript:{" "}
+    <a href="/docs/commands/lint/#which-files-it-lints">
+      which files rasp lint reads
+    </a>{" "}
+    has the details. An error in a Go, C or C++ file that keeps other files from
+    being compiled is reported even when that file is left out.
   </p>
 
   <h2 id="fix">fix</h2>
@@ -713,28 +695,10 @@ max-file-size = { level = "error", max_bytes = 262144 }
 no-comments = { level = "error", allow = ["^// keep:"] }
 debug-leftovers = { level = "error", allow_paths = ["scripts/"] }`}</code></pre>
   <p>
-    21 native rules take options. The{" "}
-    <a href="/docs/rules/">page of each rule</a> lists its own. Those of the
-    rules for all files are{" "}
-    <a href="/docs/rules/max-lines/">
-      <code>max-lines</code>
-    </a>{" "}
-    (<code>max</code>, default 800),{" "}
-    <a href="/docs/rules/max-file-size/">
-      <code>max-file-size</code>
-    </a>{" "}
-    (<code>max_bytes</code>, default 1048576),{" "}
-    <a href="/docs/rules/no-comments/">
-      <code>no-comments</code>
-    </a>{" "}
-    (<code>allow</code>, regular expressions, and <code>examples</code>, whether
-    code examples count) and{" "}
-    <a href="/docs/rules/debug-leftovers/">
-      <code>debug-leftovers</code>
-    </a>{" "}
-    (<code>allow_paths</code>, path prefixes).
+    {withOptions} rules of <code>rasp check</code> take options. The{" "}
+    <a href="/docs/rules/">page of each rule</a> lists them with their defaults.
   </p>
-  <h3 id="engine-rules">Engine rules</h3>
+  <h3 id="engine-rules">Rules of the linters</h3>
   <p>
     The same table sets levels for findings that{" "}
     <a href="/docs/commands/lint/">rasp lint</a> reports in rasp's own format,
@@ -753,25 +717,38 @@ sqruff = "warn"
 "oxlint/unicorn/no-useless-spread" = "off"
 "ruff/F401" = "warn"`}</code></pre>
   <p>
-    Every rule of ruff and oxlint is set here too, by the name that{" "}
+    Every rule of ruff and oxlint can be set here, by the name that{" "}
     <code>rasp lint</code> prints: <code>ruff/</code> and the code, or{" "}
-    <code>oxlint/</code>, the plugin and the rule. <code>"error"</code> and{" "}
-    <code>"warn"</code> turn on a rule that was off, and <code>"off"</code> also
-    stops its fixes. A rule that the settings of ruff name under{" "}
-    <code>unfixable</code> is reported and never fixed. A rule of oxlint that
-    reads types, such as{" "}
-    <code>"oxlint/typescript/no-floating-promises"</code>, runs only with{" "}
-    <code>type_aware = true</code> in <code>[lint.javascript]</code>; without
-    it, <code>rasp lint</code> names the rule and exits with 2. Name one rule at a time: <code>ruff</code>,{" "}
-    <code>oxlint</code> or a group such as <code>ruff/F</code> is an error.
-    Groups, the options of a rule and every other setting of these two stay in{" "}
-    <code>[lint.python]</code> and <code>[lint.javascript]</code>, or in the
-    config file of the linter. A level under <code>[rules]</code> beats all of
-    these, and a rule named on the command line, as in{" "}
-    <code>--select F401</code> or <code>-D no-debugger</code>, beats{" "}
-    <code>[rules]</code>. A Python finding with the level <code>"warn"</code>{" "}
-    does not fail the run unless <code>--deny-warnings</code> is given.
+    <code>oxlint/</code>, the plugin and the rule.
   </p>
+  <ul>
+    <li>
+      <code>"error"</code> and <code>"warn"</code> turn on a rule that was off,
+      and <code>"off"</code> also stops its fixes. A rule that the settings of
+      ruff name under <code>unfixable</code> is reported and never fixed.
+    </li>
+    <li>
+      Name one rule at a time: <code>ruff</code>, <code>oxlint</code> or a group
+      such as <code>ruff/F</code> is an error. Groups, the options of a rule and
+      every other setting of these two stay in <code>[lint.python]</code> and{" "}
+      <code>[lint.javascript]</code>, or in the config file of the linter.
+    </li>
+    <li>
+      A level under <code>[rules]</code> beats all of these, and a rule named on
+      the command line, as in <code>--select F401</code> or{" "}
+      <code>-D no-debugger</code>, beats <code>[rules]</code>.
+    </li>
+    <li>
+      A rule of oxlint that reads types, such as{" "}
+      <code>"oxlint/typescript/no-floating-promises"</code>, runs only with{" "}
+      <code>type_aware = true</code> in <code>[lint.javascript]</code>. Without
+      it, <code>rasp lint</code> names the rule and exits with <code>2</code>.
+    </li>
+    <li>
+      A Python finding with the level <code>"warn"</code> does not fail the run
+      unless <code>--deny-warnings</code> is given.
+    </li>
+  </ul>
   <h3 id="tools-off">Turn a tool off</h3>
   <p>
     The name of a tool with the level <code>"off"</code> turns the whole tool
@@ -1096,8 +1073,8 @@ level = "warn"`}</code></pre>
           <code>[fmt.toml]</code>, <code>[fmt.graphql]</code>,{" "}
           <code>[fmt.shell]</code>, <code>[fmt.go]</code>,{" "}
           <code>[fmt.java]</code>, <code>[fmt.swift]</code>, and{" "}
-          <code>[[fmt.overrides]]</code> per glob.
-          <code>strict = true</code> fails a run that left a file unformatted.
+          <code>[[fmt.overrides]]</code> per glob. <code>strict = true</code>{" "}
+          fails a run that left a file unformatted.{" "}
           <code>off = ["rubocop"]</code> turns formatters off by name,{" "}
           <code>exclude</code> leaves files out, and{" "}
           <code>style = "biome"</code> formats as Biome does.
@@ -1116,6 +1093,7 @@ level = "warn"`}</code></pre>
           <code>[lint.cpp]</code>, <code>[lint.java]</code>,{" "}
           <code>[lint.terraform]</code>, <code>[lint.protobuf]</code> and{" "}
           <code>[lint.links]</code> for those engines.{" "}
+          <code>deny_warnings = true</code> lets a warning fail the run, and{" "}
           <code>strict = true</code> fails a run that left a file unchecked.
         </td>
       </tr>
@@ -1220,6 +1198,18 @@ level = "warn"`}</code></pre>
           <code>allow</code>: commands the import may take although rasp does
           not know them. <code>record</code>: write a commit status after every
           pass (<a href="/docs/local-ci/#record">what that means</a>).
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>[deploy.&lt;name&gt;]</code>
+        </td>
+        <td>
+          <a href="/docs/deployments/">rasp deploy</a>
+        </td>
+        <td>
+          One table per target: the host, what to send, the checks that run
+          before it and the address to look at after it.
         </td>
       </tr>
       <tr>

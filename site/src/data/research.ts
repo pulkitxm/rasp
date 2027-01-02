@@ -198,26 +198,32 @@ export const headings = {
 export const findings = [
   {
     href: "#ci",
+    label: "Times of real CI jobs",
     text: `Real CI jobs: ${Math.round(ciTime.totals.baseline_first_s)} s of the usual lint and format jobs against ${Math.round(ciTime.totals.rasp_first_s)} s with rasp on ${ciTime.repos.length} public repositories, the usual job taking ${ratio(ciMedianRatio)} as long at the median.`,
   },
   {
     href: "#time",
+    label: "Times on the same files",
     text: `On the same files, rasp fmt is ${times(byId("prettier").median)} faster than prettier and rasp lint ${times(byId("eslint").median)} faster than ESLint, measured with ${environment.rasp}.`,
   },
   {
     href: "#ci-simulated",
+    label: "Times of the simulated job",
     text: `A simulated quality job, installing the tools and running format check, lint and spell check, takes a median ${seconds(summary.ci.classic.median_cold_s)} with the classic tools and ${seconds(summary.ci.rasp.median_cold_s)} with rasp, cold.`,
   },
   {
     href: "#time-languages",
+    label: "Times by language",
     text: `On ${measured.length} more repositories, small, medium and large, rasp ${rasp} was slower than the official tool in ${inside.slower} of ${inside.points} comparisons where the formatter or linter is compiled in, and in ${outside.slower} of ${outside.points} where rasp starts the official tool.`,
   },
   {
     href: "#code",
+    label: "Results of the sweeps",
     text: `${sweepResults.length} sweeps over ${count(sweepRepos)} public repositories count, for each repository, the files that a second rasp fmt changed, that rasp refused and that differ from the official tool, where the sweep recorded it.`,
   },
   {
     href: "#stability",
+    label: "Results of the stability runs",
     text: `On ${sweep.repos} of the most-starred public repositories, rasp was checked for crashes, timeouts, memory, repeatable output and stable formatting: ${sweep.clean} passed every check, and ${fixedIssues} of the ${stabilityIssues.length} issues testing found are fixed.`,
   },
 ];

@@ -15,7 +15,7 @@ const areas = [
       [
         "rasp fmt",
         "/docs/commands/fmt/",
-        "Formats every language with the engine that language expects, and reads your existing Prettier, Biome, ruff and EditorConfig settings.",
+        "Formats every language with the engine that language expects, with one table of settings for all of them.",
         "Prettier, Biome, Black, ruff format, gofmt, rustfmt, shfmt, clang-format",
       ],
       [
@@ -104,7 +104,7 @@ const areas = [
         "rasp workspaces",
         "/docs/commands/workspaces/",
         "Lists monorepo packages and their dependency graph, and what a change affects.",
-        "Per-tool workspace listings for pnpm, npm, yarn, bun, Cargo, go.work, uv, Turborepo and Nx",
+        "The workspace listings of pnpm, npm, yarn, bun, Cargo, go.work, uv, Turborepo and Nx",
       ],
     ],
   },
@@ -114,7 +114,7 @@ const areas = [
       [
         "rasp hooks",
         "/docs/commands/hooks/",
-        "Installs and runs git hooks from rasp.toml, on staged files only, and imports your existing setup.",
+        "Installs and runs git hooks from rasp.toml, on staged files only.",
         "husky, lint-staged, lefthook, pre-commit, simple-git-hooks",
       ],
       [
@@ -158,9 +158,9 @@ const faq = [
       "No, not for the languages whose engines are compiled in: JavaScript, TypeScript, JSX, Vue, Astro, Svelte, HTML, CSS, JSON, YAML, TOML, GraphQL, Markdown, MDX, Python, Ruby, SQL, Swift, Java, Kotlin, Terraform and Protocol Buffers, and for formatting Rust, Go, Dart, shell, C, C++ and PHP. Some languages run on the official tool at a pinned version, which rasp downloads once and verifies. A few use the toolchain you already have, such as cargo clippy for Rust and go vet for Go. Without Go, rasp still runs the vet checks that need no types.",
   },
   {
-    question: "Do my existing configs keep working?",
+    question: "What happens to the settings of my old tools?",
     answer:
-      "Yes. rasp fmt reads Prettier configs, biome.json and .editorconfig. Python reads ruff.toml and pyproject.toml. rasp deadcode reads knip.json. rasp hooks migrate imports husky, lint-staged, lefthook, pre-commit and simple-git-hooks, and rasp config migrate imports the settings of knip, depcheck, typos, actionlint, oxlint, ESLint, Biome, Prettier, swift-format, Black, isort and Flake8. rasp.toml is only needed for what is new.",
+      "rasp config migrate moves them into rasp.toml and names what it cannot move. With --dry-run it only shows the change. The settings of Black, isort and Flake8 go to the config of ruff for now. rasp hooks migrate does the same for husky, lint-staged, lefthook, pre-commit and simple-git-hooks. Until you run them, rasp goes on reading the old files, so you can move one tool at a time.",
   },
   {
     question: "Does it produce the same output as the tools it replaces?",
@@ -200,8 +200,7 @@ const faq = [
     rasp is a single program that keeps a repository clean. It checks, formats,
     lints and spell checks every language in the project, finds dead code and
     broken config, and runs your git hooks and CI pipeline, all from one binary
-    and one <code>rasp.toml</code>. This page explains what it does, how it
-    works and when it fits.
+    and one settings file, <code>rasp.toml</code>.
   </p>
 
   <h2 id="the-problem">The problem it solves</h2>
@@ -236,8 +235,9 @@ const faq = [
     <li>
       <strong>One config file.</strong> Everything lives in{" "}
       <code>rasp.toml</code>, which has a JSON Schema so your editor completes
-      and validates every key. rasp works with no config at all, and reads the
-      configs your tools already use.
+      and checks every key. rasp works without the file too, and{" "}
+      <a href="/docs/switching/">rasp config migrate</a> moves the settings of
+      your old tools into it.
     </li>
     <li>
       <strong>Every language.</strong> rasp formats and lints more than twenty
@@ -256,9 +256,9 @@ const faq = [
   <h2 id="what-it-does">What it does</h2>
   <p>
     rasp has {reference.commands.length} commands. They share one config and one
-    set of exit codes, so learning one teaches you the rest. These are the ones
-    you use most. <a href="/docs/functions/">What rasp can do</a> lists every
-    function with its state and its proof.
+    set of exit codes. These are the ones you use most.{" "}
+    <a href="/docs/functions/">What rasp can do</a> lists every function with
+    its state and its proof.
   </p>
   {areas.map((area) => (
     <>
@@ -290,28 +290,18 @@ const faq = [
 
   <h2 id="native-rules">The native rules</h2>
   <p>
-    <code>rasp check</code>, the default command, runs {reference.rules.length}{" "}
-    rules of its own. The first ones catch problems that no single language
-    linter looks for, because they cut across every file type. The ones for CSS,
-    HTML and JSON are named after their language:
+    <code>rasp check</code>, the default command, has {reference.rules.length}{" "}
+    rules of its own. Most need no settings, because they look for mistakes that
+    every kind of file can have: a secret, a leftover of a merge, an invisible
+    character, a debug call, broken JSON. The others are for CSS, HTML and JSON,
+    and are off until you turn them on.
   </p>
-  <ul>
-    {reference.rules.map((rule) => (
-      <li>
-        <a href={`/docs/rules/${rule.id}/`}>
-          <code>{rule.id}</code>
-        </a>
-        : {rule.summary}.
-      </li>
-    ))}
-  </ul>
   <p>
-    Two presets set their levels. <code>recommended</code> is the default and
-    keeps noise low. <code>strict</code> turns on every rule for all files, but
-    of the rules for CSS, HTML and JSON only <code>json-syntax</code> and{" "}
-    <code>json-duplicate-keys</code>. Any rule can be set to <code>error</code>,{" "}
-    <code>warn</code> or <code>off</code>, per project or per path. See{" "}
-    <a href="/docs/rules/">Rules</a>.
+    Each rule can be <code>error</code>, <code>warn</code> or <code>off</code>,
+    for the whole project or for some paths. <code>preset = "strict"</code>{" "}
+    turns on every rule that reads all files.{" "}
+    <a href="/docs/rules/">Rules</a> lists all of them, with a wrong and a right
+    example for each.
   </p>
 
   <h2 id="how-it-works">How it works</h2>
@@ -339,45 +329,16 @@ const faq = [
     </dd>
     <dt>Never leaves half a file</dt>
     <dd>
-      Formatters and fixers write the new content into a folder inside{" "}
-      <code>.git</code> first, or beside the file when there is no git folder,
-      and then swap it in, so a crash, a full disk or Ctrl-C leaves either the
-      old content or the new. What a killed run leaves there is removed by a
-      later run on that folder. Permissions and symlinks stay as they were. A
-      file with more than one hard link is written in place instead, so every
-      name shows the new content: see{" "}
-      <a href="#writes">how rasp writes a file</a>. A rasp that is killed within
-      the instant of the swap can leave a text under a name like{" "}
-      <code>.rasp-a1b2c3-....old</code> in one of these places. The next{" "}
-      <code>rasp fmt</code>, <code>lint</code> or <code>check</code> of that
-      folder names it when it may be yours, and rasp only ever removes the text
-      it read or the text it wrote. Windows swaps files in two steps, so there
-      the file itself can be missing after such a kill: move the text that rasp
-      names back. A file that cannot be swapped, because its folder takes no new
-      files or you cannot keep its owner or the rights of its group, is left as
-      it was, named, and makes the exit code something other than <code>0</code>
-      .
+      Formatters and fixers write the new content to a file of its own and then
+      swap the two in one step. A crash, a full disk or Ctrl-C leaves either the
+      old content or the new.
     </dd>
     <dt>Leaves your edits alone</dt>
     <dd>
-      When you save a file while a formatter or a fixer of rasp works on it,
-      your text stays and rasp names the file, says to run it again and exits
-      with a code other than <code>0</code>. On Linux, macOS and Windows rasp
-      swaps the two texts, looks at the one it took out and puts it back when it
-      is not the text rasp read. If you save twice within that moment, the last
-      text stays in the file, and rasp names the place where it kept the one
-      before, usually <code>name.rasp-kept</code> beside the file. A file you
-      delete meanwhile stays deleted. Some limits: a file system that cannot
-      swap two files, such as NFS, only gets a last look right before the move,
-      so an edit or a deletion within that instant can be lost. A program that
-      opened the file before the swap but writes to it only afterwards, such as
-      a logger, is noticed on Windows but not on Linux and macOS. And a rasp
-      that is killed within the instant of the swap cannot put back a text you
-      saved in that same instant; the next <code>rasp fmt</code>,{" "}
-      <code>lint</code> or <code>check</code> of that folder names the place
-      where it is. An access list or an extended attribute that you set within
-      the instant before the swap is not kept. The commands of your hooks and
-      pipelines write the files themselves and do not give an edit back.
+      When you save a file while rasp works on it, your text stays. rasp names
+      the file and asks you to run it again.{" "}
+      <a href="/docs/how/#writes">How a fix is written</a> has each step and the
+      limits.
     </dd>
     <dt>Never says all is well when it is not</dt>
     <dd>
@@ -405,74 +366,6 @@ const faq = [
       mask the value.
     </dd>
   </dl>
-
-  <h2 id="writes">How rasp writes a file</h2>
-  <p>
-    Every command that fixes, formats or edits your files first checks that the
-    file still holds what rasp read, and then writes it in one of these ways. A
-    file it cannot save is named, and the exit code is something other than{" "}
-    <code>0</code>.
-  </p>
-  <table>
-    <thead>
-      <tr>
-        <th>File</th>
-        <th>How it is written</th>
-      </tr>
-    </thead>
-    <tbody>
-      <tr>
-        <td>One name</td>
-        <td>
-          The new content goes into a new file with the same owner, permissions,
-          extended attributes and access lists, which then takes the place of
-          the old one. A crash or a full disk leaves the old content or the new.
-        </td>
-      </tr>
-      <tr>
-        <td>More than one hard link</td>
-        <td>
-          Written in place, so it stays one file: same inode, owner and
-          permissions, and the new content under every name. rasp first saves a
-          copy of the old content inside <code>.git</code>, or beside the file
-          when there is no git folder, then writes, syncs and reads the file
-          back. When a write fails, for example on a full disk, the old content
-          is put back.
-        </td>
-      </tr>
-      <tr>
-        <td>A symlink</td>
-        <td>
-          The file it points to is written in one of the two ways above, and the
-          link stays.
-        </td>
-      </tr>
-    </tbody>
-  </table>
-  <p>
-    A write in place is not one step. Another program that reads the file
-    meanwhile can see half of the new content. A rasp that is killed, or a
-    machine that stops, in the middle of it can leave a file with half of each
-    text. The copy of the old content is then still there, under a name like{" "}
-    <code>.rasp-a1b2c3-copy_of_app.js.old</code>, and the next{" "}
-    <code>rasp fmt</code>, <code>lint</code> or <code>check</code> of that
-    folder names it. When another program saves the file at the same moment,
-    rasp leaves what it finds, keeps the old content in{" "}
-    <code>name.rasp-kept</code> and names both. On Windows no other program can
-    write to the file meanwhile. On Linux and macOS a save in the instant
-    between the last look and the write can be lost.
-  </p>
-  <p>
-    When one run finds two names of the same file, <code>rasp fmt</code>,{" "}
-    <code>rasp check --fix</code>, <code>rasp spell --fix</code>,{" "}
-    <code>rasp deadcode --fix</code>, <code>rasp i18n extract --write</code> and
-    the fixes for JavaScript, TypeScript and Python need all of them to ask for
-    the same content. If the settings or the rules of two names differ, the file
-    stays as it is and rasp names both. The other linters write the fix that any
-    name asks for. Clippy fixes of a file that belongs to two Cargo workspaces
-    are not applied, and outputs that <code>rasp run</code> restores from its
-    cache always become files of their own.
-  </p>
 
   <h2 id="where-it-runs">Where it runs</h2>
   <table>

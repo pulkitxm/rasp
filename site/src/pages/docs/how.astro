@@ -158,8 +158,8 @@ const write = [
   <h1>How rasp works</h1>
   <p class="lead">
     This page follows one command from the moment you press Enter to the exit
-    code. You need it to trust rasp, not to use it. Each part ends with the page
-    that has the details.
+    code. You can use rasp without it; it is for those who want to know why rasp
+    does what it does. Each part ends with the page that has the details.
   </p>
 
   <h2 id="whole">From the command to the result</h2>
@@ -203,11 +203,10 @@ const write = [
     checked even when an ignore file would skip it.
   </p>
   <p>
-    <code>rasp lint</code> is the exception. It leaves out what git ignores and
-    copies of other projects, but only its Python part reads{" "}
-    <code>.raspignore</code> and <code>exclude</code>. For the other languages,
-    use the ignore settings of the linter, such as <code>ignorePatterns</code>{" "}
-    of oxlint.{" "}
+    <code>rasp lint</code> chooses in the same way, with one difference: it
+    reads folders such as <code>dist</code> and <code>node_modules</code> unless
+    git ignores them. The settings of a linter can leave out more files, such as{" "}
+    <code>exclude</code> in <code>[lint.javascript]</code>.{" "}
     <a href="/docs/raspignore/#how-rasp-chooses-files">
       How rasp chooses files
     </a>{" "}
@@ -281,11 +280,11 @@ const write = [
     </tbody>
   </table>
   <p>
-    An engine reads the settings your project already has:{" "}
-    <code>.prettierrc</code>, <code>biome.json</code>, <code>ruff.toml</code>,{" "}
-    <code>.clang-format</code> and so on. What you write in{" "}
-    <code>rasp.toml</code> wins. <a href="/docs/languages/">Languages</a> has
-    every engine, its version and its settings.
+    The engines take their settings from <code>rasp.toml</code>.{" "}
+    <a href="/docs/languages/">Languages</a> has every engine, its version and
+    its settings. A project that still has the files of its old tools can keep
+    them for a while: an engine reads the file of the tool it replaces, and what{" "}
+    <code>rasp.toml</code> says wins.
   </p>
   <p>
     Some linters run code of the project, as they do on their own:{" "}
@@ -328,12 +327,92 @@ const write = [
   </p>
   <Flow label="How rasp writes one file" steps={write} />
   <p>
-    A file with more than one hard link is written in place, after a copy of the
-    old text was saved.{" "}
-    <a href="/docs/overview/#writes">How rasp writes a file</a> has this case
-    and the limits, for example on network drives. What a fix leaves alone, and
-    how to allow it, is on the{" "}
-    <a href="/docs/commands/check/#what-a-fix-leaves-alone">rasp check</a> page.
+    Some files are left alone on purpose, such as lock files and generated code.{" "}
+    <a href="/docs/commands/check/#what-a-fix-leaves-alone">
+      What a fix leaves alone
+    </a>{" "}
+    lists them and says how to allow one. Links change how a file is written:
+  </p>
+  <table>
+    <thead>
+      <tr>
+        <th>File</th>
+        <th>How it is written</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>One name</td>
+        <td>
+          The new content goes into a new file with the same owner, permissions,
+          extended attributes and access lists, which then takes the place of
+          the old one. A crash or a full disk leaves the old content or the new.
+        </td>
+      </tr>
+      <tr>
+        <td>More than one hard link</td>
+        <td>
+          Written in place, so it stays one file: same inode, owner and
+          permissions, and the new content under every name. rasp first saves a
+          copy of the old content inside <code>.git</code>, or beside the file
+          when there is no git folder, then writes, syncs and reads the file
+          back. When a write fails, for example on a full disk, the old content
+          is put back.
+        </td>
+      </tr>
+      <tr>
+        <td>A symlink</td>
+        <td>
+          The file it points to is written in one of the two ways above, and the
+          link stays.
+        </td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3 id="write-limits">When something goes wrong in the middle</h3>
+  <ul>
+    <li>
+      <strong>rasp is killed while it swaps.</strong> The old text can stay
+      under a name like <code>.rasp-a1b2c3-....old</code>, inside{" "}
+      <code>.git</code> or beside the file. The next <code>rasp fmt</code>,{" "}
+      <code>lint</code> or <code>check</code> of that folder names it when it
+      may be yours. Windows swaps in two steps, so there the file itself can be
+      missing: move the text that rasp names back.
+    </li>
+    <li>
+      <strong>You save twice within the swap.</strong> The last text stays in
+      the file, and rasp names the place where it kept the one before, usually{" "}
+      <code>name.rasp-kept</code> beside the file.
+    </li>
+    <li>
+      <strong>The folder takes no new files,</strong> or you cannot keep the
+      owner or the group of the file. The file is left as it was and named, and
+      the run does not end with <code>0</code>.
+    </li>
+    <li>
+      <strong>The drive cannot swap two files,</strong> such as NFS. rasp looks
+      at the file a last time right before the move, so an edit within that
+      instant can be lost.
+    </li>
+    <li>
+      <strong>Another program holds the file open,</strong> such as a logger,
+      and writes to it after the swap. rasp notices it on Windows, but not on
+      Linux and macOS.
+    </li>
+    <li>
+      <strong>A file with more than one hard link</strong> is written in place,
+      which is not one step. Another program can read half of the new content,
+      and a rasp that is killed can leave half of each text. The copy of the old
+      content is then still there, and the next run names it. On Linux and macOS
+      a save in the instant before the write can be lost.
+    </li>
+  </ul>
+  <p>
+    When one run finds two names of the same file and their settings ask for
+    different content, the file stays as it is and rasp names both. The commands
+    in your hooks and pipelines write files themselves, so this protection does
+    not cover them.
   </p>
 
   <h2 id="exit-codes">Exit codes, and what incomplete means</h2>

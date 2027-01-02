@@ -225,26 +225,31 @@ export const claims = [
   {
     id: "claim-fmt",
     evidence: "#prettier",
+    label: "Measurements against Prettier",
     text: `rasp fmt is a median ${times(prettier.median)} faster than prettier and ${times(black.median)} faster than Black.`,
   },
   {
     id: "claim-lint",
     evidence: "#eslint",
+    label: "Measurements against ESLint",
     text: `rasp lint is a median ${times(eslint.median)} faster than ESLint and ${times(flake8.median)} faster than Flake8.`,
   },
   {
     id: "claim-size",
     evidence: "#toolchain",
+    label: "Sizes of all tools",
     text: `One ${megabytes(toolchain.rasp_bytes)} binary replaces ${megabytes(toolchain.replaced_bytes)} across ${toolchain.replaced_tools.length} tools.`,
   },
   {
     id: "claim-ci",
     evidence: "#ci",
+    label: "Times of the simulated CI",
     text: `The simulated CI goes from ${seconds(ci.classic.median_cold_s)} to ${seconds(ci.rasp.median_cold_s)} (median, cold).`,
   },
   {
     id: "claim-even",
     evidence: "#even",
+    label: "Tools with about the same speed",
     text: `Against ${list(even.map((row) => row.tool))}, rasp is about even or slower: between ${times(Math.min(...even.map((row) => row.median)))} and ${times(Math.max(...even.map((row) => row.median)))} at the median.`,
   },
 ];

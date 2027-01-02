@@ -2,9 +2,3 @@
 name = "orders"
 version = "1.4.0"
 requires-python = ">=3.11"
-
-[tool.ruff]
-line-length = 100
-
-[tool.ruff.lint]
-select = ["E", "F", "I", "B"]
