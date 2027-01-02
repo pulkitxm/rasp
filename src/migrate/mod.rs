@@ -144,6 +144,11 @@ impl Source {
         });
     }
 
+    pub(crate) fn fail(&mut self, what: impl Into<String>, why: impl Into<String>) {
+        self.lost(what, why);
+        self.has_failed = true;
+    }
+
     fn complete(&self) -> bool {
         self.skipped.iter().all(|skip| !skip.lost)
     }
