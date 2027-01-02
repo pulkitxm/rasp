@@ -105,7 +105,9 @@ fn named_for_pyright(folder: &Path, settings: &str, text: &str) -> Option<PathBu
         let value = |name: &str| Some(json.get(name)?.as_str()?.to_owned());
         (value("venvPath"), value("venv"))
     } else {
-        let value = |name: &str| value_in(text, name).map(ToOwned::to_owned);
+        let own = text.split_once("[tool.pyright]")?.1;
+        let own = own.split("\n[").next().unwrap_or(own);
+        let value = |name: &str| value_in(own, name).map(ToOwned::to_owned);
         (value("venvPath"), value("venv"))
     };
     if place.is_none() && name.is_none() {
