@@ -705,7 +705,7 @@ impl Resolver {
         let names = OXFMT_FILES.iter().chain(PRETTIER_FILES).chain(biome_files);
         for name in present(dir, names.copied().collect()) {
             let candidate = dir.join(name);
-            if !rasp_write::is_file(&candidate) {
+            if !rasp_write::is_file(&candidate) && rasp_write::dead_link(&candidate).is_none() {
                 continue;
             }
             match load(&candidate, &mut notes) {
