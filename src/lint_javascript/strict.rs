@@ -133,6 +133,17 @@ fn on_by_default(own: &Named) -> BTreeMap<Scope, BTreeSet<&'static str>> {
     found
 }
 
+fn group_in_biome(name: &str) -> Option<&'static str> {
+    if plugin_of(name) != Some("biome") {
+        return None;
+    }
+    let rule = RULES.iter().find(|rule| rule.equal.contains(&name))?;
+    Some(match rule.group {
+        "performance" => "perf",
+        group => group,
+    })
+}
+
 struct Levels(BTreeMap<String, Severity>);
 
 impl Levels {
@@ -164,8 +175,9 @@ impl Levels {
     }
 
     fn of_rule(&self, name: &str) -> Severity {
-        oxlint::category(name)
-            .and_then(|category| self.of_category(category))
+        group_in_biome(name)
+            .and_then(|group| self.of_category(group))
+            .or_else(|| self.of_category(oxlint::category(name)?))
             .unwrap_or(Severity::Error)
     }
 
@@ -273,6 +285,9 @@ pub(super) fn add_to(
         .flatten()
         .cloned()
         .collect();
+    for item in of_project.iter_mut().filter_map(Value::as_object_mut) {
+        drop(item.remove("jsPlugins"));
+    }
     if let Some(Value::Array(own)) = config.get_mut("overrides") {
         of_project.append(own);
     }

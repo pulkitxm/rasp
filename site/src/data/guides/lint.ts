@@ -396,7 +396,7 @@ const guide: CommandGuide = {
         },
         {
           list: [
-            "A rule that the project names keeps the level it has there, and a category in `[lint.javascript.categories]` gives its rules their level. What a file in `extends` says about rules and categories counts as well.",
+            "A rule that the project names keeps the level it has there, and a category in `[lint.javascript.categories]` gives its rules their level. For a rule of Biome its group counts too, so `style` also reaches `biome/use-template`. What a file in `extends` says about rules and categories counts as well. Biome itself only warns for some of these rules: set the rule or its category to `warn` for the same.",
             "Rules for React, Next.js and other libraries count only for files whose nearest `package.json` names the library. Rules for tests count only in test files.",
             "Where two rules report the same mistake, only one is on. Name the other one in `[lint.javascript.rules]` to get it instead.",
             "Without `[lint.javascript]`, strict does not count where an oxlint config such as `.oxlintrc.json` applies, in the same folder or in one above: that file then decides alone.",

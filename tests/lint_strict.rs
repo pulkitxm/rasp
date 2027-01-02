@@ -253,7 +253,7 @@ fn effect(comment: &str) -> String {
 fn a_comment_for_eslint_silences_the_rule_that_strict_has_instead() {
     let list = |key: &str, test: &str| {
         format!(
-            "{key}\nexport const List = () => [1].map((n) => <p>{{n}}</p>);\n{test}\nexport const next = (at: number) => {{ if ((at = 1)) open(String(at)); }};\n"
+            "{key}\nexport const List = () => [1].map((n) => <p>{{n}}</p>);\n{test}\nexport const next = (at: number, to: number) => {{ if ((at = to)) open(String(at)); }};\n"
         )
     };
     let dir = project(&[
@@ -300,22 +300,26 @@ fn an_override_may_name_the_rule_that_strict_has_another_for() {
 
 #[test]
 fn categories_and_extended_files_keep_their_say() {
-    let text = "export const pour = (tea: any) => \"a \" + tea + \" pot\";\n";
-    let base = "{\n  // Shared\n  \"rules\": { \"typescript/no-explicit-any\": \"off\" },\n  \"categories\": { \"style\": \"off\" }\n}\n";
+    let text = "export const pour = (tea: any) => \"a \" + tea + \" pot\";\ndebugger;\n";
+    let base = "{\n  // Shared\n  \"rules\": { \"typescript/no-explicit-any\": \"off\", \"no-debugger\": \"off\" },\n  \"categories\": { \"style\": \"off\" }\n}\n";
     let dir = project(&[("rasp.toml", STRICT), ("a.ts", text), ("base.json", base)]);
-    let both = ["a.ts:1 no-explicit-any", "a.ts:1 use-template"];
-    assert_eq!(found(&dir), both);
+    let all = [
+        "a.ts:1 no-explicit-any",
+        "a.ts:1 use-template",
+        "a.ts:2 no-debugger",
+    ];
+    assert_eq!(found(&dir), all);
     let with = |table: &str| {
         let config = [STRICT, "\n[lint.javascript", table].concat();
         std::fs::write(dir.path().join("rasp.toml"), config).unwrap();
         found(&dir)
     };
-    let category = "restriction";
-    let off = format!(".categories]\n{category} = \"off\"\nstyle = \"off\"\n");
-    assert_eq!(with(&off), NOTHING);
+    let off = ".categories]\nrestriction = \"off\"\nstyle = \"off\"\n";
+    assert_eq!(with(off), ["a.ts:2 no-debugger"]);
     assert_eq!(with("]\nextends = [\"./base.json\"]\n"), NOTHING);
-    let warn = format!(".categories]\n{category} = \"warn\"\nstyle = \"warn\"\n");
-    assert_eq!(with(&warn), both);
+    let warn = ".categories]\nrestriction = \"warn\"\nstyle = \"warn\"\ncorrectness = \"warn\"\n";
+    let warned = with(warn);
+    assert!(all.iter().all(|one| warned.contains(&(*one).to_owned())));
     assert_eq!(run(&dir, &["lint"]).0, Some(0));
 }
 

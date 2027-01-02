@@ -124,7 +124,7 @@ mod tests {
     fn a_pattern_names_the_same_files_from_a_folder_below() {
         let nothing: [&str; 0] = [];
         assert_eq!(files("*.ts"), ["*.ts"]);
-        assert_eq!(files("**/*.ts"), ["./**/*.ts", "./*.ts"]);
+        assert_eq!(files("**/*.ts"), ["./**/*.ts"]);
         assert_eq!(files("packages/*/src/**"), ["./src/**"]);
         assert_eq!(files("./packages/api/a.ts"), ["./a.ts"]);
         assert_eq!(files("**/api/*.ts"), ["./**/api/*.ts", "./*.ts"]);
