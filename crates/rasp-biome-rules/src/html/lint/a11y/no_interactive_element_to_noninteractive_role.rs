@@ -77,7 +77,9 @@ impl Rule for NoInteractiveElementToNoninteractiveRole {
             return None;
         }
 
-        if !ctx.aria_roles().is_not_interactive_element(node)
+        let is_control = tag_kind.is_some_and(|kind| CONTROLS.contains(kind));
+        if is_control
+            && !ctx.aria_roles().is_not_interactive_element(node)
             && AriaRole::from_roles(role_attribute_value)
                 .is_some_and(|role| role.is_non_interactive())
         {
@@ -146,4 +148,15 @@ impl Rule for NoInteractiveElementToNoninteractiveRole {
 /// `<div>` and `<span>` are neither interactive nor non-interactive without a
 /// role, and `<source>` likewise carries no implicit interactivity, so these are
 /// not reported here.
+const CONTROLS: TokenSet<HtmlSyntaxKind> = token_set!(
+    T![a],
+    T![area],
+    T![button],
+    T![input],
+    T![option],
+    T![select],
+    T![summary],
+    T![textarea],
+);
+
 const ROLE_SENSITIVE_ELEMENTS: TokenSet<HtmlSyntaxKind> = token_set!(T![div], T![span], T![source]);
