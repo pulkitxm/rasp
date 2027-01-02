@@ -1547,3 +1547,48 @@ fn a_config_that_could_not_be_moved_is_not_counted() {
     let out = repo.rasp(&["config", "migrate"]);
     assert!(out.contains("Migrated 1 of 3 configs"), "{out}");
 }
+
+#[cfg(unix)]
+fn with_npx(repo: &Repo, script: &str) -> String {
+    use std::os::unix::fs::PermissionsExt as _;
+    let bin = repo.root.parent().unwrap().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let npx = bin.join("npx");
+    std::fs::write(&npx, script).unwrap();
+    std::fs::set_permissions(&npx, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = std::env::var("PATH").unwrap_or_default();
+    format!("{}:{path}", bin.display())
+}
+
+#[cfg(unix)]
+#[test]
+fn a_flat_config_is_read_where_npm_is_not_the_package_manager() {
+    let package =
+        r#"{ "devEngines": { "packageManager": { "name": "pnpm", "onFail": "error" } } }"#;
+    let script = "#!/bin/sh\nif [ \"$npm_config_force\" != true ]; then echo EBADDEVENGINES >&2; exit 1; fi\nwhile [ \"$1\" != --output-file ]; do shift; done\necho '{\"rules\":{\"eqeqeq\":\"error\"}}' > \"$2\"\n";
+    let repo = Repo::new(&[
+        ("package.json", package),
+        ("eslint.config.js", "export default [];\n"),
+    ]);
+    let path = with_npx(&repo, script);
+    let (code, out) = repo.rasp_with(&["config", "migrate"], Some(Path::new(&path)));
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(repo.javascript()["rules"]["eqeqeq"], "error", "{out}");
+}
+
+#[cfg(unix)]
+#[test]
+fn the_other_configs_move_when_the_eslint_config_cannot() {
+    let repo = Repo::new(&[
+        ("eslint.config.js", "import a from \"gone\";\n"),
+        (".prettierrc", "semi: false\n"),
+    ]);
+    let path = with_npx(&repo, "#!/bin/sh\nexit 1\n");
+    let args = ["config", "migrate", "--remove-sources"];
+    let (code, out) = repo.rasp_with(&args, Some(Path::new(&path)));
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("Migrated 1 of 2 configs"), "{out}");
+    assert!(repo.read("rasp.toml").contains("semi"), "{out}");
+    assert!(repo.exists("eslint.config.js"), "{out}");
+    assert!(!repo.exists(".prettierrc"), "{out}");
+}
