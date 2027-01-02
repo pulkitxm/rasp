@@ -92,7 +92,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "-c, --columns <COLUMNS>",
-              text: "Set the width of the terminal table. Widths below the smallest one that fits are raised to it, as in tokei.",
+              text: "Set the width of the terminal table. Widths below the smallest one that fits are raised to it, as in tokei, and widths above 10,000 are lowered to that.",
             },
             {
               flag: "-v, --verbose",

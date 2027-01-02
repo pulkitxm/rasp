@@ -5,6 +5,7 @@ use super::stats::{CodeStats, Language, Languages, Report, grand_total};
 use crate::style::{Style, visible};
 
 pub(crate) const FALLBACK_ROW_LEN: usize = 81;
+pub(crate) const WIDEST: usize = 10_000;
 const NO_LANG_HEADER_ROW_LEN: usize = 69;
 const NO_LANG_ROW_LEN: usize = 63;
 const NO_LANG_ROW_LEN_NO_SPACES: usize = 56;

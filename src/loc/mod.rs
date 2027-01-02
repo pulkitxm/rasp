@@ -26,7 +26,7 @@ use crate::style::Style;
 const ENGINE: &str = "the line counter";
 
 pub(crate) use language::Lang;
-use print::{FALLBACK_ROW_LEN, NumFormat, Printer};
+use print::{FALLBACK_ROW_LEN, NumFormat, Printer, WIDEST};
 pub(crate) use settings::LocConfig;
 use settings::SortBy;
 use stats::{Language, Languages, Output, Report, grand_total};
@@ -538,7 +538,7 @@ pub(crate) fn run(args: &LocArgs) -> Result<ExitCode> {
         .or(settings.columns)
         .or_else(|| if args.files { terminal_width() } else { None })
         .unwrap_or(FALLBACK_ROW_LEN)
-        .max(FALLBACK_ROW_LEN);
+        .clamp(FALLBACK_ROW_LEN, WIDEST);
     if plan.streaming == Some(Streaming::Simple) {
         writeln!(
             out,
