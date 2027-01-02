@@ -608,3 +608,17 @@ fn json_that_cannot_be_searched_for_repeated_keys_is_named() {
         assert!(run.stdout.contains(name), "{name}: {}", run.both());
     }
 }
+
+#[test]
+fn a_page_that_cannot_be_read_is_named_and_makes_no_error() {
+    let config = rules(&["html-alt-text"]);
+    for page in [
+        "<ul>\n  <li>green\n  <li>black\n</ul>\n",
+        "<div {% if sale %}class=\"sale\"{% endif %}>Tea</div>\n",
+    ] {
+        let files = [("rasp.toml", &*config), ("a.html", page)];
+        let run = compact(project(&files).path(), &[]);
+        assert_eq!(run.code, Some(0), "{}", run.both());
+        assert!(run.stdout.contains("is not checked"), "{}", run.both());
+    }
+}
