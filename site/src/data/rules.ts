@@ -286,6 +286,22 @@ export const ruleDocs: Record<string, RuleDoc> = {
       "Fix the syntax at the reported position. A trailing comma, as here, is the most common cause.",
     ],
   },
+  "json-duplicate-keys": {
+    flags: [
+      'A key that stands twice in one object, also deep inside the file. JSON readers do not agree on what that means: most keep the last value and drop the others without a word. Every repeated key is reported with the line of the first one. Two spellings of one key, such as `"\\u0061"` and `"a"`, are the same key.',
+      "All JSON files are read: `package.json`, `tsconfig.json`, `.jsonc`, `.json5` and the files that `json-syntax` leaves alone because they may hold comments. A file that does not parse is left to `json-syntax`, and JSON Lines files (`.jsonl`) are skipped.",
+      'The key `"//"` may repeat, because `package.json` files use it for notes.',
+    ],
+    example: {
+      path: "package.json",
+      code: '{\n  "scripts": {\n    "build": "tsc",\n    "test": "vitest",\n    "build": "tsc --watch"\n  }\n}',
+      output:
+        'package.json:5:5: error [json-duplicate-keys] the key "build" is already on line 3 of this object, and most programs read only the last one',
+    },
+    fix: [
+      "Keep the entry that is meant and remove the other, or give one of them another name.",
+    ],
+  },
   "toml-syntax": {
     flags: [
       "`.toml` files that do not parse, also because of a byte that is not UTF-8. A template is checked without its `{{ }}` and `{% %}` tags.",

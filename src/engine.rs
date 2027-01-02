@@ -2621,6 +2621,11 @@ impl FilePlan<'_> {
         if lang == Lang::Json {
             run("json-syntax", &|o| rules::json_syntax(&ctx, o));
         }
+        if matches!(lang, Lang::Json | Lang::Jsonc) {
+            run("json-duplicate-keys", &|o| {
+                rules::json_duplicate_keys(&ctx, o);
+            });
+        }
         if lang == Lang::Toml {
             run("toml-syntax", &|o| rules::toml_syntax(&ctx, o));
         }

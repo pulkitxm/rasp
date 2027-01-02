@@ -1,8 +1,12 @@
+pub mod a11y;
 pub mod assist;
+pub mod ast_utils;
+pub mod frameworks;
 pub mod lint;
 pub mod react;
 mod rules;
 pub mod services;
+pub mod shared;
 mod suppression;
 pub mod utils;
 
@@ -26,6 +30,7 @@ use camino::Utf8Path;
 use serde_json::Value;
 
 use crate::services::embedded::EmbeddedService;
+use crate::services::project::Project;
 
 pub use biome_languages::JsFileSource;
 pub use biome_rule_options::organize_imports::OrganizeImportsOptions;
@@ -128,6 +133,7 @@ fn analyzed(
     options: RuleOptions,
     mut tell: impl FnMut(&dyn AnalyzerSignal<JsLanguage>),
 ) {
+    let rule_name = rule.rule_name();
     let enabled = [rule.into()];
     let mut rules = AnalyzerRules::default();
     rules.push_rule(rule, options);
@@ -142,6 +148,12 @@ fn analyzed(
     services.insert_service(source);
     services.insert_service(Arc::new(AriaRoles));
     services.insert_service(EmbeddedService);
+    let project = Project::of(path);
+    match rule_name {
+        "noUndeclaredDependencies" => services.insert_service(project.manifest()),
+        "noUndeclaredEnvVars" => services.insert_service(project.turborepo()),
+        _ => services.insert_service(project),
+    }
     let mut emit = |signal: &dyn AnalyzerSignal<JsLanguage>| {
         tell(signal);
         ControlFlow::<Never>::Continue(())
@@ -277,7 +289,7 @@ pub fn problems(
 
 fn problem(signal: &dyn AnalyzerSignal<JsLanguage>, fix: Option<Change>) -> Option<Problem> {
     let diagnostic = signal.diagnostic()?;
-    let range = diagnostic.get_span()?;
+    let range = diagnostic.get_span().unwrap_or_default();
     Some(Problem {
         start: range.start().into(),
         end: range.end().into(),

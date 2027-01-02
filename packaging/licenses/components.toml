@@ -620,7 +620,11 @@ version = "2.6.4"
 commit = "56538746c00fcd8e3ef8bad0a9bc59f024dc422d"
 license = "MIT"
 repository = "https://github.com/biomejs/biome"
-paths = ["crates/rasp-biome-rules", "tests/fixtures/biome-rules"]
+paths = [
+  "crates/rasp-biome-rules",
+  "tests/fixtures/biome-examples",
+  "tests/fixtures/biome-rules",
+]
 files = ["crates/rasp-biome-rules/LICENSE"]
 
 [[component]]

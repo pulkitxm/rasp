@@ -23,14 +23,7 @@ const LANGUAGES: [(&str, &[&str]); 4] = [
     ("html", &["html", "vue", "svelte", "astro"]),
     ("json", &["json", "jsonc"]),
 ];
-const NAMES_OF_FILES: &str = "useFilenamingConvention";
-const CASES_OF_FILES: [(&str, &str); 4] = [
-    ("camelCase", "camelCase"),
-    ("kebab-case", "kebabCase"),
-    ("PascalCase", "pascalCase"),
-    ("snake_case", "snakeCase"),
-];
-const PACKAGES: [(&str, &[&str]); 13] = [
+const PACKAGES: [(&str, &[&str]); 14] = [
     ("astro", &["astro"]),
     ("convex", &["convex"]),
     ("drizzle", &["drizzle-orm"]),
@@ -43,10 +36,14 @@ const PACKAGES: [(&str, &[&str]); 13] = [
     ("svelte", &["svelte"]),
     ("tailwind", &["tailwindcss"]),
     ("test", &["jest", "mocha", "ava", "vitest"]),
+    ("turborepo", &["turbo"]),
     ("vue", &["vue"]),
 ];
 
-const OPTIONS_LIKE_BIOME: [(&str, &str); 8] = [
+const OPTIONS_LIKE_BIOME: [(&str, &str); 11] = [
+    ("no-inner-declarations", "options = [\"both\"]"),
+    ("no-return-assign", "options = [\"always\"]"),
+    ("no-sequences", "allowInParentheses = false"),
     ("no-labels", "allowLoop = true"),
     ("typescript/no-require-imports", "allowAsImport = true"),
     (
@@ -608,10 +605,6 @@ impl<'p> Missing<'p> {
             let rules = self.elsewhere.entry(*language).or_default();
             _ = rules.insert(shown.clone());
         }
-        if rule.name == NAMES_OF_FILES && setting.level != "off" {
-            self.names_of_files(setting, rules, source);
-            return;
-        }
         let has_options = !setting.options.is_null() && setting.options != json!({});
         let is_copied = equal.iter().all(|name| name.starts_with(COPIED));
         if has_options && !is_copied && setting.level != "off" {
@@ -635,50 +628,14 @@ impl<'p> Missing<'p> {
             }
         }
         if rule.is_narrower && setting.level != "off" {
-            _ = self.narrower.insert(shown);
+            if !setting.is_explicit && self.project.lacks_the_library_of(rule) {
+                _ = self.foreign.insert(shown);
+            } else {
+                _ = self.narrower.insert(shown);
+            }
         } else {
             _ = self.imported.insert(rule.name);
         }
-    }
-
-    fn names_of_files(&mut self, setting: &Setting, rules: &mut Table, source: &mut Source) {
-        let options = &setting.options;
-        let wanted = options.get("filenameCases").and_then(Json::as_array);
-        let is_wanted = |name: &str| {
-            let Some(wanted) = wanted else {
-                return true;
-            };
-            let mut wanted = wanted.iter().filter_map(Json::as_str);
-            wanted.any(|case| case == name || (case == "export" && name == "PascalCase"))
-        };
-        let cases: Table = CASES_OF_FILES
-            .iter()
-            .filter(|(name, _)| is_wanted(name))
-            .map(|(_, case)| ((*case).to_owned(), true.into()))
-            .collect();
-        if options.get("requireAscii") != Some(&Json::Bool(false)) {
-            source.lost(
-                "requireAscii of style/useFilenamingConvention",
-                "unicorn/filename-case lets letters outside ASCII through",
-            );
-        }
-        for key in ["match", "strictCase"] {
-            if options.get(key).is_some() {
-                source.lost(
-                    format!("{key} of style/useFilenamingConvention"),
-                    "unicorn/filename-case has no such option",
-                );
-            }
-        }
-        let level = Value::String(setting.level.to_owned());
-        let value = [("level", level), ("cases", Value::Table(cases))];
-        let value = value.map(|(key, value)| (key.to_owned(), value));
-        put(
-            rules,
-            "unicorn/filename-case",
-            Value::Table(value.into_iter().collect()),
-        );
-        _ = self.imported.insert(NAMES_OF_FILES);
     }
 
     fn tell(self, rules: &Table, source: &mut Source) -> BTreeSet<&'static str> {

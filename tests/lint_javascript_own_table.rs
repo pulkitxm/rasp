@@ -368,7 +368,7 @@ fn the_recommended_rules_of_biome_are_carried_over_without_being_written_down() 
 
 #[test]
 fn a_group_with_every_rule_on_takes_in_the_rules_for_libraries() {
-    let index_key = "react/no-array-index-key";
+    let index_key = "biome/no-array-index-key";
     for (linter, is_on) in [
         (r#""rules": { "suspicious": { "preset": "all" } }"#, true),
         (r#""rules": { "preset": "all" }"#, true),
@@ -500,20 +500,14 @@ fn names_of_files_and_single_declarations_are_still_checked_after_the_move() {
     ]);
     let (code, out) = repo.run(&["config", "migrate"]);
     assert_eq!(code, 0, "{out}");
-    assert!(
-        out.contains("unicorn/filename-case lets letters outside ASCII through"),
-        "{out}"
-    );
+    let mut left = out.lines().filter(|line| line.contains("not imported"));
+    assert!(left.all(|line| line.contains("the proof")), "{out}");
     let (_, out) = repo.run(&["lint", "good-name.ts", "good_name.ts"]);
-    assert!(!out.contains("filename-case"), "{out}");
+    assert!(!out.contains("use-filenaming-convention"), "{out}");
     let (_, out) = repo.run(&["lint", "badName.ts"]);
-    assert!(out.contains("filename-case"), "{out}");
+    assert!(out.contains("use-filenaming-convention"), "{out}");
     let (_, out) = repo.run(&["lint", "found.ts"]);
-    for rule in [
-        "one-var",
-        "prefer-optional-catch-binding",
-        "prefer-array-some",
-    ] {
+    for rule in ["one-var", "prefer-optional-catch-binding", "use-array-some"] {
         assert!(out.contains(rule), "{rule}: {out}");
     }
 }
@@ -690,15 +684,14 @@ fn a_rule_that_finds_less_than_the_one_of_biome_is_named_and_keeps_the_file() {
     let config = |level: &str| {
         format!(
             r#"{{ "linter": {{ "rules": {{ "preset": "none",
-  "performance": {{ "noDelete": "{level}" }},
-  "style": {{ "noUselessElse": "{level}" }},
-  "suspicious": {{ "noReturnAssign": "{level}", "noVar": "error" }} }} }},
+  "correctness": {{ "noVueReservedProps": "{level}" }},
+  "suspicious": {{ "noDuplicateDependencies": "{level}", "noVar": "error" }} }} }},
   "assist": {{ "enabled": false }}, "formatter": {{ "enabled": false }} }}
 "#
         )
     };
-    let rest = "not imported the rest of style/noUselessElse, suspicious/noReturnAssign: the equal rule is on, but it finds less than Biome's";
-    let none = "not imported performance/noDelete: rasp has no equal rule";
+    let rest = "not imported the rest of correctness/noVueReservedProps: the equal rule is on, but it finds less than Biome's";
+    let none = "not imported suspicious/noDuplicateDependencies: rasp has no equal rule";
     for (level, is_narrower) in [("error", true), ("off", false)] {
         let repo = Repo::new(&[
             ("biome.json", &config(level)),
@@ -715,8 +708,11 @@ fn a_rule_that_finds_less_than_the_one_of_biome_is_named_and_keeps_the_file() {
         assert!(repo.exists("biome.json"), "{out}");
         let moved: toml::Table = toml::from_str(&repo.read("rasp.toml")).unwrap();
         let rules = &moved["lint"]["javascript"]["rules"];
-        assert_eq!(rules["no-else-return"].as_str(), Some(level), "{out}");
-        assert!(rules.get("no-delete-var").is_none(), "{out}");
+        assert_eq!(
+            rules["vue/no-reserved-props"].as_str(),
+            Some(level),
+            "{out}"
+        );
     }
 }
 

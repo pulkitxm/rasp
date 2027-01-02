@@ -103,7 +103,7 @@ fn copy(from: &Path, name: &str, repo: &Repo) {
 fn every_copied_rule_finds_what_biome_finds_in_its_own_examples() {
     let expected = std::fs::read_to_string(fixtures().join("expected.json")).unwrap();
     let expected: BTreeMap<String, Places> = serde_json::from_str(&expected).unwrap();
-    assert_eq!(expected.len(), 34);
+    assert_eq!(expected.len(), 76);
     let mut others = Vec::new();
     for (rule, mut places) in expected {
         let repo = Repo::new(&rule, "");
@@ -243,6 +243,69 @@ fn a_secret_is_found_by_its_form_and_by_its_entropy() {
     let repo = Repo::new("noSecrets", ", entropyThreshold = 110");
     repo.write("a.ts", &text);
     assert_eq!(repo.found()["a.ts"], ["1:20"]);
+}
+
+#[test]
+fn a_deprecated_export_is_found_through_every_way_a_package_exports_it() {
+    let repo = Repo::new("noDeprecatedImports", "");
+    for (name, text) in [
+        (
+            "node_modules/till/package.json",
+            "{ \"name\": \"till\", \"types\": \"./index.d.ts\" }\n",
+        ),
+        (
+            "node_modules/till/index.d.ts",
+            "export * from \"./old\";\nexport { ring as sound } from \"./old\";\nexport declare function pay(): void;\n",
+        ),
+        (
+            "node_modules/till/old.d.ts",
+            "/** @deprecated */\nexport declare const bell: string;\n/** @deprecated Use pay. */\nexport declare function ring(): void;\n",
+        ),
+        (
+            "node_modules/desk/package.json",
+            "{ \"name\": \"desk\", \"types\": \"./index.d.ts\" }\n",
+        ),
+        (
+            "node_modules/desk/index.d.ts",
+            "export = Desk;\ndeclare namespace Desk {\n  /** @deprecated */\n  type Lamp = string;\n  type Chair = string;\n}\n",
+        ),
+        (
+            "own.ts",
+            "/** @deprecated */\nexport default class Old {}\n",
+        ),
+        (
+            "a.ts",
+            "import {\n  bell,\n  pay,\n  sound,\n} from \"till\";\nimport type {\n  Chair,\n  Lamp,\n} from \"desk\";\nimport Old from \"./own\";\nexport { bell, type Chair, type Lamp, Old, pay, sound };\n",
+        ),
+    ] {
+        repo.write(name, text);
+    }
+    assert_eq!(repo.found()["a.ts"], ["10:8", "2:3", "4:3", "8:3"]);
+}
+
+#[test]
+fn a_variable_of_a_turborepo_project_must_be_named_in_turbo_json() {
+    let text = "export const key = process.env.SHOP_KEY;\n";
+    let repo = Repo::new("noUndeclaredEnvVars", "");
+    repo.write("apps/till/a.ts", text);
+    assert!(repo.found().is_empty());
+    repo.write("turbo.json", "{ \"tasks\": {} }\n");
+    assert_eq!(repo.found()["apps/till/a.ts"], ["1:20"]);
+    repo.write(
+        "apps/till/turbo.json",
+        "{ \"tasks\": { \"build\": { \"env\": [\"SHOP_*\"] } } }\n",
+    );
+    assert!(repo.found().is_empty());
+}
+
+#[test]
+fn a_global_is_reported_when_the_config_denies_it() {
+    let repo = Repo::new(
+        "noRestrictedGlobals",
+        ", deniedGlobals = { \"$\" = \"Import it.\" }",
+    );
+    copy(&fixtures().join("noRestrictedGlobals"), "", &repo);
+    assert_eq!(repo.found()["additionalGlobal.js"], ["1:13"]);
 }
 
 #[test]

@@ -1,11 +1,17 @@
 mod private_key;
+mod repeated;
 
 use std::borrow::Cow;
 use std::cell::{Cell, LazyCell, OnceCell};
+use std::collections::hash_map::Entry;
 use std::sync::{Arc, LazyLock};
 
 use aho_corasick::{AhoCorasick, MatchKind};
+use jsonc_parser::ast::Value as JsonValue;
+use jsonc_parser::common::Ranged as _;
+use jsonc_parser::{CollectOptions, ParseOptions};
 use regex::Regex;
+use rustc_hash::FxHashMap;
 
 use crate::comments::{self, Comment, Lexed};
 use crate::config::{Config, Preset, RuleSetting};
@@ -17,6 +23,8 @@ use crate::kept_spaces::{
     reads_crlf_as_lf,
 };
 use crate::lang::Lang;
+
+const JSON_NOTE: &str = "//";
 
 #[derive(Debug)]
 pub(crate) struct FileCtx<'a> {
@@ -250,6 +258,13 @@ pub(crate) const CATALOG: &[Meta] = &[
     Meta {
         id: "json-syntax",
         summary: "Reports JSON files that do not parse",
+        recommended: Severity::Error,
+        strict: Severity::Error,
+        fixable: false,
+    },
+    Meta {
+        id: "json-duplicate-keys",
+        summary: "Reports a key that stands twice in one object of a JSON file",
         recommended: Severity::Error,
         strict: Severity::Error,
         fixable: false,
@@ -1467,7 +1482,7 @@ pub(crate) fn json_syntax(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     }
     let text = ctx.text.strip_prefix('\u{feff}').unwrap_or(ctx.text);
     if is_read_with_comments(ctx.path) {
-        let options = jsonc_parser::ParseOptions {
+        let options = ParseOptions {
             allow_loose_object_property_names: false,
             allow_missing_commas: false,
             allow_single_quoted_strings: false,
@@ -1492,6 +1507,59 @@ pub(crate) fn json_syntax(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
             offset,
             format!("invalid JSON: {error}"),
         ));
+    }
+}
+
+pub(crate) fn json_duplicate_keys(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
+    if holds_json_lines(ctx.path) {
+        return;
+    }
+    let text = ctx.text.strip_prefix('\u{feff}').unwrap_or(ctx.text);
+    if repeated::has_none(text) {
+        return;
+    }
+    let mark = ctx.text.len() - text.len();
+    let parsed =
+        jsonc_parser::parse_to_ast(text, &CollectOptions::default(), &ParseOptions::default());
+    let Ok(parsed) = parsed else {
+        return;
+    };
+    let lines = LazyCell::new(|| memchr::memchr_iter(b'\n', text.as_bytes()).collect::<Vec<_>>());
+    let first = out.len();
+    let mut open: Vec<JsonValue<'_>> = parsed.value.into_iter().collect();
+    while let Some(value) = open.pop() {
+        match value {
+            JsonValue::Array(array) => open.extend(array.elements),
+            JsonValue::Object(object) => {
+                let mut seen = FxHashMap::default();
+                for property in object.properties {
+                    let range = property.name.range();
+                    let key = property.name.into_string();
+                    open.push(property.value);
+                    if key == JSON_NOTE {
+                        continue;
+                    }
+                    match seen.entry(key) {
+                        Entry::Vacant(slot) => {
+                            _ = slot.insert(range.start);
+                        }
+                        Entry::Occupied(slot) => out.push(Finding::new(
+                            mark + range.start,
+                            mark + range.end,
+                            format!(
+                                "the key {:?} is already on line {} of this object, and most programs read only the last one",
+                                slot.key(),
+                                lines.partition_point(|end| end < slot.get()) + 1
+                            ),
+                        )),
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    if let Some(found) = out.get_mut(first..) {
+        found.sort_unstable_by_key(|finding| finding.start);
     }
 }
 

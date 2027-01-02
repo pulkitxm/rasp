@@ -168,7 +168,7 @@ fn rules_json_lists_every_rule_and_explain_knows_each_one() {
     assert_eq!(run.code, Some(0), "{}", run.both());
     let rules: Value = serde_json::from_str(&run.stdout).unwrap();
     let rules = rules.as_array().unwrap();
-    assert_eq!(rules.len(), 16, "{}", run.stdout);
+    assert_eq!(rules.len(), 17, "{}", run.stdout);
     for rule in rules {
         for key in ["id", "summary", "recommended", "strict", "fixable"] {
             assert!(rule.get(key).is_some(), "{key} missing in {rule}");
@@ -527,6 +527,67 @@ fn json_that_its_tool_reads_with_comments_is_checked_as_such() {
         &["--rule", "json-syntax"],
     );
     assert_eq!(run.code, Some(1), "{}", run.both());
+}
+
+#[test]
+fn a_json_key_that_stands_twice_in_one_object_is_named_with_the_first() {
+    let only = ["--rule", "json-duplicate-keys"];
+    let named = |line: usize, column: usize, key: &str, first: usize| {
+        format!(
+            ":{line}:{column}: error [json-duplicate-keys] the key \"{key}\" is already on line {first} "
+        )
+    };
+    let deep = "{\n  \"a\": [\n    { \"b\": 1, \"c\": { \"b\": 2 }, \"b\": 3 }\n  ],\n  \"a\": 1,\n  \"a\": 2\n}\n";
+    for name in [
+        "package.json",
+        "tsconfig.json",
+        "a.jsonc",
+        ".vscode/settings.json",
+    ] {
+        for (text, places) in [
+            (
+                deep.to_owned(),
+                vec![
+                    named(3, 32, "b", 3),
+                    named(5, 3, "a", 2),
+                    named(6, 3, "a", 2),
+                ],
+            ),
+            (
+                format!("\u{feff}{}", deep.replace('\n', "\r\n")),
+                vec![
+                    named(3, 32, "b", 3),
+                    named(5, 3, "a", 2),
+                    named(6, 3, "a", 2),
+                ],
+            ),
+            (
+                "{\n  \"\\u0061\": 1,\n  \"a\": 2\n}\n".to_owned(),
+                vec![named(3, 3, "a", 2)],
+            ),
+        ] {
+            let run = compact(project(&[(name, &text)]).path(), &only);
+            assert_eq!(run.code, Some(1), "{name}: {}", run.both());
+            for place in &places {
+                let place = format!("{name}{place}");
+                assert!(run.stdout.contains(&place), "{place}: {}", run.both());
+            }
+            let found = run.stdout.matches("[json-duplicate-keys]").count();
+            assert_eq!(found, places.len(), "{name}: {}", run.both());
+        }
+        let right = "{\n  \"//\": \"one note\",\n  \"//\": \"two notes\",\n  \"a\": { \"b\": 1 },\n  \"b\": [{ \"a\": 1 }, { \"a\": 1 }],\n  \"A\": 1\n}\n";
+        for text in [right, "{ \"a\": 1, \"a\" 2 }\n", "[]\n", ""] {
+            let run = compact(project(&[(name, text)]).path(), &only);
+            assert_eq!(run.code, Some(0), "{name} {text:?}: {}", run.both());
+        }
+    }
+    let lines = "{\"a\": 1}\n{\"a\": 1, \"a\": 2}\n";
+    let run = compact(project(&[("a.jsonl", lines)]).path(), &only);
+    assert!(
+        !run.stdout.contains("json-duplicate-keys"),
+        "{}",
+        run.both()
+    );
 }
 
 #[test]
