@@ -377,49 +377,12 @@ const DEPENDENCIES: [&str; 4] = [
     "optionalDependencies",
 ];
 
-fn overridden_by_folders(package: Option<&Json>, of_workspace: Option<&Json>) -> Vec<String> {
-    let own = |name: &str| {
-        let mut fields = DEPENDENCIES.iter();
-        fields.find_map(|field| package?.get(field)?.get(name))
-    };
-    let of_pnpm = package.and_then(|package| package.get("pnpm")?.get("overrides"));
-    let named = ["overrides", "resolutions"]
-        .into_iter()
-        .filter_map(|field| package?.get(field));
-    let mut left: Vec<&Json> = named.chain(of_pnpm).chain(of_workspace).collect();
-    let mut folders = Vec::new();
-    while let Some(wanted) = left.pop() {
-        let named = wanted.as_str().and_then(|text| text.strip_prefix('$'));
-        folders.extend(linked_folder("", named.and_then(own).unwrap_or(wanted)));
-        left.extend(
-            wanted
-                .as_object()
-                .into_iter()
-                .flat_map(serde_json::Map::values),
-        );
-    }
-    folders
-}
-
-fn folders_of_the_root(package: Option<&Json>) -> BTreeMap<String, String> {
-    DEPENDENCIES
-        .iter()
-        .filter_map(|field| package?.get(field)?.as_object())
-        .flatten()
-        .filter_map(|(name, wanted)| Some((name.clone(), linked_folder("", wanted)?)))
-        .collect()
-}
-
 fn js(root: &Path, found: &mut Found) -> Result<()> {
     let package = json(&root.join("package.json"))?;
     let pnpm = read(&root.join("pnpm-workspace.yaml"))?;
-    let mut of_workspace = None;
     let (kind, patterns) = if let Some(text) = pnpm {
         let doc: serde_yaml_ng::Value =
             serde_yaml_ng::from_str(&text).context("invalid pnpm-workspace.yaml")?;
-        of_workspace = doc
-            .get("overrides")
-            .and_then(|all| serde_json::to_value(all).ok());
         let patterns = doc
             .get("packages")
             .and_then(serde_yaml_ng::Value::as_sequence)
@@ -444,17 +407,8 @@ fn js(root: &Path, found: &mut Found) -> Result<()> {
     if kind == Kind::Yarn && root.join(".yarnrc.yml").is_file() {
         add_nested(root, &mut paths)?;
     }
-    let overridden = overridden_by_folders(package.as_ref(), of_workspace.as_ref());
-    let hoisted = folders_of_the_root(package.as_ref().filter(|_| kind != Kind::Pnpm));
     for path in paths {
-        if let Some(mut member) = js_member(root, &path, kind)? {
-            let has_any = !member.deps.is_empty();
-            let shared = member.deps.iter().filter_map(|dep| hoisted.get(dep));
-            let shared: Vec<String> = shared.cloned().collect();
-            member.deps.extend(shared);
-            member
-                .deps
-                .extend(overridden.iter().filter(|_| has_any).cloned());
+        if let Some(member) = js_member(root, &path, kind)? {
             found.members.push(member);
         }
     }
@@ -577,33 +531,6 @@ fn cargo_workspace_of(
     Ok(None)
 }
 
-fn patched_folders(root: &Path, manifest: &toml::Table) -> Result<Vec<String>> {
-    let mut configs = Vec::new();
-    for name in [".cargo/config", ".cargo/config.toml"] {
-        configs.extend(toml_file(&root.join(name))?);
-    }
-    let table = |value: &'_ toml::Value| value.as_table().cloned().unwrap_or_default();
-    let mut folders = Vec::new();
-    for all in configs.iter().chain([manifest]) {
-        folders.extend(str_array(all.get("paths")).into_iter().map(str::to_owned));
-        let patches = all.get("patch").map_or_default(table);
-        let replaced = all.get("replace").map_or_default(table);
-        let crates = patches.values().map(table).chain([replaced]);
-        folders.extend(crates.flat_map(|crates| {
-            let path = |crate_: &toml::Value| Some(crate_.get("path")?.as_str()?.to_owned());
-            crates.values().filter_map(path).collect::<Vec<_>>()
-        }));
-    }
-    let folders = folders.iter().filter_map(|folder| below("", folder));
-    Ok(folders.map(|folder| format!("{FOLDER}{folder}")).collect())
-}
-
-fn add_patched(member: &mut Member, patched: &[String]) {
-    if member.deps.len() > member.folders().count() * 2 {
-        member.deps.extend_from_slice(patched);
-    }
-}
-
 fn cargo_member(root: &Path, path: &str, shared: Shared<'_>) -> Result<Option<Member>> {
     let Some(manifest) = toml_file(&root.join(path).join("Cargo.toml"))? else {
         return Ok(None);
@@ -656,7 +583,6 @@ fn cargo(root: &Path, found: &mut Found) -> Result<()> {
     let is_member = |path: &str| !is_in(&excluded, path) || is_in(&members, path);
     let is_inside = |path: &str| !path.is_empty() && path.split('/').next() != Some("..");
     let shared = Shared::of(Some(&manifest), "");
-    let patched = patched_folders(root, &manifest)?;
     _ = found.kinds.insert(Kind::Cargo);
     let mut paths = expand(root, &members, "Cargo.toml")?;
     paths.retain(|path| is_member(path));
@@ -666,7 +592,7 @@ fn cargo(root: &Path, found: &mut Found) -> Result<()> {
     let mut known: BTreeSet<String> = paths.iter().cloned().collect();
     let mut left = std::collections::VecDeque::from(paths);
     while let Some(path) = left.pop_front() {
-        let Some(mut member) = cargo_member(root, &path, shared)? else {
+        let Some(member) = cargo_member(root, &path, shared)? else {
             continue;
         };
         for folder in member.folders() {
@@ -674,7 +600,6 @@ fn cargo(root: &Path, found: &mut Found) -> Result<()> {
                 left.push_back(folder.to_owned());
             }
         }
-        add_patched(&mut member, &patched);
         found.members.push(member);
     }
     let mut patterns = members;
@@ -831,7 +756,7 @@ fn grouped_specs(groups: Option<&toml::Value>) -> impl Iterator<Item = &str> {
         .flat_map(|group| str_array(Some(group)))
 }
 
-fn python_deps(
+pub(crate) fn python_deps(
     project: &toml::Table,
     manifest: &toml::Table,
     lock: Option<&toml::Table>,
@@ -991,22 +916,11 @@ fn uv(root: &Path, found: &mut Found) -> Result<()> {
         paths.insert(0, String::new());
     }
     let shared = uv_sources(&manifest, "");
-    let uv = manifest.get("tool").and_then(|tool| tool.get("uv"));
-    let overridden: Vec<String> = str_array(uv.and_then(|uv| uv.get("override-dependencies")))
-        .into_iter()
-        .filter_map(requirement_name)
-        .filter_map(|name| shared.get(&name))
-        .flatten()
-        .cloned()
-        .collect();
     let lock = std::cell::LazyCell::new(|| uv_lock(root));
     for path in paths {
-        if let Some(mut member) = uv_member(root, &path, &shared, || lock.as_ref())? {
-            if !member.deps.is_empty() {
-                member.deps.extend_from_slice(&overridden);
-            }
-            found.members.push(member);
-        }
+        found
+            .members
+            .extend(uv_member(root, &path, &shared, || lock.as_ref())?);
     }
     drop(found.patterns.insert(Kind::Uv, patterns));
     Ok(())
@@ -1114,11 +1028,6 @@ fn outside(root: &Path, members: &[Member]) -> Result<Vec<Member>> {
         let manifest = toml_file(&root.join("pyproject.toml")).ok().flatten();
         manifest.map_or_default(|manifest| uv_sources(&manifest, ""))
     });
-    let patched = std::cell::LazyCell::new(|| {
-        let manifest = toml_file(&root.join("Cargo.toml")).ok().flatten();
-        let folders = manifest.and_then(|manifest| patched_folders(root, &manifest).ok());
-        folders.unwrap_or_default()
-    });
     let named = |member: &Member| -> Vec<(Kind, String)> {
         let folders = member
             .folders()
@@ -1146,11 +1055,7 @@ fn outside(root: &Path, members: &[Member]) -> Result<Vec<Member>> {
                     .as_ref()
                     .and_then(|folder| workspaces.get(folder)?.as_ref());
                 let shared = Shared::of(workspace, folder.as_deref().unwrap_or_default());
-                let mut found = cargo_member(root, &path, shared)?;
-                if let Some(member) = &mut found {
-                    add_patched(member, &patched);
-                }
-                found
+                cargo_member(root, &path, shared)?
             }
             Kind::Go => go_member(root, &path, &replaced)?,
             Kind::Uv => uv_member(root, &path, &shared, || None)?,

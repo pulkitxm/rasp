@@ -964,3 +964,66 @@ fn a_folder_behind_a_link_is_affected_too() {
     assert_eq!(again, ["a"]);
     assert_eq!(affected(dir.path()), again);
 }
+
+#[test]
+fn packages_that_replace_crates_of_others_do_not_wait_for_each_other() {
+    let dir = project(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"a\", \"b\"]\n[patch.crates-io]\nfork-a = { path = \"a\" }\nfork-b = { path = \"b\" }\n",
+        ),
+        (
+            "a/Cargo.toml",
+            "[package]\nname = \"a\"\n[dependencies]\nserde = \"1\"\n",
+        ),
+        (
+            "b/Cargo.toml",
+            "[package]\nname = \"b\"\n[dependencies]\nlog = \"1\"\n",
+        ),
+        (
+            "rasp.toml",
+            "[tasks.test]\nrun = \"true\"\ncache = true\nworkspaces = true\ndeps = [\"^test\"]\n",
+        ),
+    ]);
+    let after = |path: &str| rerun_after(dir.path(), "test", || write(dir.path(), path, "2\n"));
+    assert_eq!(after("a/src/lib.rs"), ["a", "b"]);
+    assert_eq!(after("b/src/lib.rs"), ["a", "b"]);
+}
+
+#[test]
+fn a_package_behind_a_folder_is_a_dependency_in_the_list_of_packages() {
+    for (kind, files) in named_by_path() {
+        let dir = project(&files);
+        let said = run(dir.path(), &["workspaces", "--json"]);
+        let found: serde_json::Value = serde_json::from_str(&said).unwrap();
+        let packages = found["packages"].as_array().unwrap();
+        let a = packages.iter().find(|one| one["name"] == "a").unwrap();
+        assert_eq!(a["dependencies"], serde_json::json!(["e"]), "{kind}");
+    }
+}
+
+#[test]
+fn a_package_that_only_a_tsconfig_names_is_affected_with_it() {
+    let dir = project(&[
+        ROOT,
+        UI,
+        UTILS,
+        DOCS,
+        ("packages/ui/tsconfig.json", "{}"),
+        ("apps/web/package.json", r#"{"name": "web"}"#),
+        (
+            "apps/web/tsconfig.json",
+            r#"{"references": [{"path": "../../packages/ui"}]}"#,
+        ),
+        ("rasp.toml", PER_PACKAGE),
+    ]);
+    git(dir.path(), &["add", "-A"]);
+    git(dir.path(), &["commit", "-qm", "start"]);
+    for (folder, expected) in [("ui", vec!["ui", "web"]), ("docs", vec!["docs"])] {
+        let path = format!("packages/{folder}/src/a.ts");
+        let again = rerun_after(dir.path(), "test", || write(dir.path(), &path, "2\n"));
+        assert_eq!(again, expected, "{folder}");
+        assert_eq!(affected(dir.path()), again, "{folder}");
+        std::fs::remove_file(dir.path().join(path)).unwrap();
+    }
+}

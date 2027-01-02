@@ -6,6 +6,7 @@ use rayon::prelude::*;
 use super::tree::{Delta, is_exclude};
 use crate::tools::Linter;
 use crate::workspaces::Workspace;
+use crate::workspaces::far::Users;
 use crate::{oxlint, python, tools};
 
 const LOCKFILES: [&str; 7] = [
@@ -801,13 +802,12 @@ fn affected_packages(root: &Path, changed: &[PathBuf]) -> Option<Vec<PathBuf>> {
     let real = crate::canonical::Canonical::default()
         .path(&workspace.root)
         .ok()?;
+    let far = Users::of(&workspace);
     let mut direct = BTreeSet::new();
     for path in changed {
-        let relative = crate::engine::relative(&real, path);
-        let touched: BTreeSet<usize> = workspace
-            .users_of(&relative)
-            .chain(workspace.owner_of(&relative))
-            .collect();
+        let owner = workspace.owner_of(&crate::engine::relative(&real, path));
+        let mut touched = far.of_file(path, owner);
+        touched.extend(owner);
         if touched.is_empty() {
             return None;
         }

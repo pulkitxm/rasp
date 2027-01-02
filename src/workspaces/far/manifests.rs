@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use serde_json::Value as Json;
@@ -199,6 +199,7 @@ pub(super) fn read(format: Format, text: &str, found: &mut Mentions) {
             dot_net(text, found);
             Some(())
         }
+        Format::Go => Some(()),
         _ if !found.is_outside && !leads_out(text) => Some(()),
         Format::Node => parsed(text).map(|json| node(&json, found)),
         Format::Pnpm => yaml(text).map(|yaml| pnpm_of_its_own(&yaml, found)),
@@ -208,10 +209,6 @@ pub(super) fn read(format: Format, text: &str, found: &mut Mentions) {
         Format::Cargo | Format::Python => tables(text).map(|table| toml_paths(&table, found)),
         Format::Dart | Format::Yaml => yaml(text).map(|yaml| yaml_paths(&yaml, found)),
         Format::Composer => parsed(text).map(|json| composer(&json, found)),
-        Format::Go => {
-            go(text, found);
-            Some(())
-        }
         Format::Requirements => {
             requirements(text, found);
             Some(())
@@ -323,7 +320,19 @@ const PARTS_OF_ALL: [&str; 7] = [
     "workspaces",
 ];
 
-pub(super) fn node_for_all(json: &Json, found: &mut Mentions) {
+pub(super) const PARTS_OF_NODE: [&str; 4] = [
+    "dependencies",
+    "devDependencies",
+    "peerDependencies",
+    "optionalDependencies",
+];
+
+fn asked_for<'a>(json: &'a Json, name: &str) -> Option<&'a str> {
+    let mut parts = PARTS_OF_NODE.iter();
+    parts.find_map(|part| json.get(part)?.get(name)?.as_str())
+}
+
+pub(super) fn node_for_all(json: &Json, needs_any: bool, found: &mut Mentions) {
     for part in PARTS_OF_ALL {
         let Some(value) = json.get(part) else {
             continue;
@@ -335,12 +344,25 @@ pub(super) fn node_for_all(json: &Json, found: &mut Mentions) {
         every_json(value, &mut |wanted| {
             if part == "workspaces" && !wanted.contains(':') {
                 found.seen(wanted);
-            } else {
-                of_node(wanted, found);
+            } else if needs_any {
+                let named = wanted.strip_prefix('$');
+                let named = named.and_then(|name| asked_for(json, name));
+                of_node(named.unwrap_or(wanted), found);
             }
         });
         if let Some(patches) = value.get("patchedDependencies") {
             every_json(patches, &mut |path| found.sure(path));
+        }
+    }
+}
+
+pub(super) fn node_for_users(json: &Json, needs: &BTreeSet<String>, found: &mut Mentions) {
+    for part in PARTS_OF_NODE {
+        let all = json.get(part).and_then(Json::as_object);
+        for (name, wanted) in all.into_iter().flatten() {
+            if needs.contains(name) {
+                every_json(wanted, &mut |wanted| of_node(wanted, found));
+            }
         }
     }
 }
@@ -360,27 +382,22 @@ pub(super) fn patch_folder(text: &str) -> Option<String> {
 }
 
 fn node(json: &Json, found: &mut Mentions) {
-    node_for_all(json, found);
-    for field in [
-        "dependencies",
-        "devDependencies",
-        "peerDependencies",
-        "optionalDependencies",
-    ] {
+    node_for_all(json, true, found);
+    for field in PARTS_OF_NODE {
         if let Some(wanted) = json.get(field) {
             every_json(wanted, &mut |wanted| of_node(wanted, found));
         }
     }
 }
 
-fn pnpm(yaml: &Yaml, found: &mut Mentions) {
+fn pnpm(yaml: &Yaml, needs_any: bool, found: &mut Mentions) {
     for part in PARTS_OF_ALL {
         let Some(value) = yaml.get(part) else {
             continue;
         };
         if part == "patchedDependencies" {
             every_yaml(value, &mut |path| found.sure(path));
-        } else {
+        } else if needs_any {
             every_yaml(value, &mut |wanted| of_node(wanted, found));
         }
     }
@@ -403,15 +420,15 @@ pub(super) fn members_of_node(folder: &Path) -> Vec<String> {
 }
 
 fn pnpm_of_its_own(yaml: &Yaml, found: &mut Mentions) {
-    pnpm(yaml, found);
+    pnpm(yaml, true, found);
     if let Some(packages) = yaml.get("packages") {
         every_yaml(packages, &mut |path| found.seen(path));
     }
 }
 
-pub(super) fn pnpm_for_all(text: &str, found: &mut Mentions) {
+pub(super) fn pnpm_for_all(text: &str, needs_any: bool, found: &mut Mentions) {
     match yaml(text) {
-        Some(yaml) => pnpm(&yaml, found),
+        Some(yaml) => pnpm(&yaml, needs_any, found),
         None => found.is_broken = true,
     }
 }
@@ -570,21 +587,42 @@ fn composer(json: &Json, found: &mut Mentions) {
     }
 }
 
-fn go(text: &str, found: &mut Mentions) {
+pub(super) fn replaced_in_go(text: &str) -> Vec<(String, String)> {
+    let mut found = Vec::new();
     for line in text.lines() {
         let line = line.split("//").next().unwrap_or_default();
-        if let Some((_, target)) = line.split_once("=>") {
-            let target = target.trim();
-            let path = if target.starts_with(['"', '`']) {
-                target.trim_matches(['"', '`'])
+        let Some((module, target)) = line.split_once("=>") else {
+            continue;
+        };
+        let module = module.trim();
+        let module = module.strip_prefix("replace").map_or(module, |rest| {
+            if rest.starts_with(char::is_whitespace) {
+                rest
             } else {
-                target.split_whitespace().next().unwrap_or_default()
-            };
-            if path.starts_with('.') || Path::new(path).is_absolute() {
-                found.sure(path);
+                module
             }
+        });
+        let module = module.split_whitespace().next().unwrap_or_default();
+        let target = target.trim();
+        let path = if target.starts_with(['"', '`']) {
+            target.trim_matches(['"', '`'])
+        } else {
+            target.split_whitespace().next().unwrap_or_default()
+        };
+        if path.starts_with('.') || Path::new(path).is_absolute() {
+            found.push((module.trim_matches(['"', '`']).to_owned(), path.to_owned()));
         }
     }
+    found
+}
+
+pub(super) fn lists_all_modules(text: &str) -> bool {
+    let version = crate::workspaces::detect::go_directives(text, "go");
+    let minor = version.first().and_then(|version| {
+        let minor = version.strip_prefix("1.")?.split('.').next()?;
+        minor.parse::<u32>().ok()
+    });
+    minor.is_none_or(|minor| minor >= 17)
 }
 
 pub(super) fn used_by_go(text: &str) -> Vec<String> {

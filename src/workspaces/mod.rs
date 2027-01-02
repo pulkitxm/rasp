@@ -29,8 +29,6 @@ pub(crate) struct Package {
     pub(crate) aliases: Vec<String>,
     pub(crate) dependencies: Vec<String>,
     pub(crate) dependents: Vec<String>,
-    #[serde(skip)]
-    pub(crate) folders: Vec<String>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -59,9 +57,7 @@ impl Workspace {
 
     pub(crate) fn rooted_at(root: PathBuf) -> Result<Self> {
         let found = detect::scan(&root)?;
-        let mut workspace = Self::build(root, found);
-        workspace.add_folders_behind_links();
-        Ok(workspace)
+        Ok(Self::build(root, found))
     }
 
     fn build(root: PathBuf, found: Found) -> Self {
@@ -120,7 +116,6 @@ impl Workspace {
             .iter()
             .map(|(path, (name, kinds, aliases, raw))| {
                 let mut dependencies = BTreeSet::new();
-                let mut folders = BTreeSet::new();
                 let mut followed = BTreeSet::new();
                 let mut left: Vec<&str> = raw.iter().map(String::as_str).collect();
                 while let Some(dep) = left.pop() {
@@ -131,11 +126,7 @@ impl Workspace {
                     {
                         left.extend(deps);
                     }
-                    if let Some(target) = owned_by(dep, kinds) {
-                        _ = dependencies.insert(target);
-                    } else if let Some((folder, _)) = deps {
-                        _ = folders.insert((*folder).to_owned());
-                    }
+                    dependencies.extend(owned_by(dep, kinds));
                 }
                 _ = dependencies.remove(name);
                 Package {
@@ -149,7 +140,6 @@ impl Workspace {
                     aliases: aliases.iter().cloned().collect(),
                     dependencies: dependencies.into_iter().collect(),
                     dependents: Vec::new(),
-                    folders: folders.into_iter().collect(),
                 }
             })
             .collect();
@@ -189,35 +179,6 @@ impl Workspace {
             .map(|(index, _)| index)
     }
 
-    fn add_folders_behind_links(&mut self) {
-        let Ok(root) = self.root.canonicalize() else {
-            return;
-        };
-        let named = self.packages.iter().flat_map(|package| &package.folders);
-        let named: BTreeSet<&String> = named.collect();
-        let real: BTreeMap<String, String> = named
-            .into_iter()
-            .filter_map(|folder| {
-                let real = seen_from(&root, &self.at(folder).canonicalize().ok()?);
-                (real != *folder).then(|| (folder.clone(), real))
-            })
-            .collect();
-        for package in &mut self.packages {
-            let behind = package.folders.iter().filter_map(|folder| real.get(folder));
-            let behind: Vec<String> = behind.cloned().collect();
-            package.folders.extend(behind);
-        }
-    }
-
-    pub(crate) fn users_of(&self, relative: &str) -> impl Iterator<Item = usize> {
-        let is_used = |folder: &String| Path::new(relative).starts_with(folder);
-        self.packages
-            .iter()
-            .enumerate()
-            .filter(move |(_, package)| package.folders.iter().any(is_used))
-            .map(|(index, _)| index)
-    }
-
     fn index_by_name(&self) -> BTreeMap<&str, usize> {
         self.packages
             .iter()
@@ -235,64 +196,32 @@ impl Workspace {
         let folders: Vec<Arc<Upstream>> = self
             .packages
             .iter()
-            .map(|package| Arc::new(self.folder_at(&package.path)))
-            .collect();
-        let outside: BTreeMap<&str, Arc<Upstream>> = self
-            .packages
-            .iter()
-            .flat_map(|package| &package.folders)
-            .map(|folder| {
-                let whole = Upstream {
-                    dir: self.at(folder),
-                    others: Vec::new(),
-                };
-                (folder.as_str(), Arc::new(whole))
-            })
+            .map(|package| Arc::new(self.folder_of(package)))
             .collect();
         let below = |(index, package): (usize, &Package)| {
             let start = BTreeSet::from([index]);
             let reached = self.reached(&names, &start, |package| &package.dependencies);
-            let beside: BTreeSet<&str> = reached
-                .iter()
-                .filter_map(|used| self.packages.get(*used))
-                .flat_map(|used| used.folders.iter().map(String::as_str))
-                .collect();
             let others = reached.into_iter().filter(|other| *other != index);
-            let found = others
-                .filter_map(|other| folders.get(other).cloned())
-                .chain(
-                    beside
-                        .into_iter()
-                        .filter_map(|name| outside.get(name).cloned()),
-                );
+            let found = others.filter_map(|other| folders.get(other).cloned());
             (package.name.clone(), found.collect())
         };
         self.packages.iter().enumerate().map(below).collect()
     }
 
-    pub(crate) fn folders_below(&self, start: &BTreeSet<usize>) -> Vec<Upstream> {
-        let names = self.index_by_name();
-        let reached = self.reached(&names, start, |package| &package.dependencies);
-        let packages = reached.iter().filter_map(|index| self.packages.get(*index));
-        packages
-            .map(|package| self.folder_at(&package.path))
-            .collect()
-    }
-
-    fn folder_at(&self, path: &str) -> Upstream {
-        let start = if path == "." {
+    fn folder_of(&self, package: &Package) -> Upstream {
+        let start = if package.path == "." {
             String::new()
         } else {
-            format!("{path}/")
+            format!("{}/", package.path)
         };
         let nested = self
             .packages
             .iter()
-            .filter(|other| other.path != "." && other.path != path)
+            .filter(|other| other.path != "." && other.path != package.path)
             .filter_map(|other| other.path.strip_prefix(&start))
             .filter(|inner| !inner.starts_with("../"));
         Upstream {
-            dir: self.at(path),
+            dir: self.abs(package),
             others: nested
                 .map(|inner| format!("!{}/**", globset::escape(inner)))
                 .collect(),
@@ -323,14 +252,10 @@ impl Workspace {
     }
 
     pub(crate) fn abs(&self, package: &Package) -> PathBuf {
-        self.at(&package.path)
-    }
-
-    fn at(&self, path: &str) -> PathBuf {
-        if path == "." {
+        if package.path == "." {
             self.root.clone()
         } else {
-            self.root.join(path)
+            self.root.join(&package.path)
         }
     }
 }
@@ -441,17 +366,6 @@ pub(crate) fn seen_from(root: &Path, file: &Path) -> String {
     file.to_string_lossy().into_owned()
 }
 
-fn far_from_packages(workspace: &Workspace, is_wanted: bool) -> BTreeMap<PathBuf, BTreeSet<usize>> {
-    let known = far::Known::default();
-    let mut found: BTreeMap<PathBuf, BTreeSet<usize>> = BTreeMap::new();
-    for (index, package) in workspace.packages.iter().enumerate().filter(|_| is_wanted) {
-        for path in known.reach(workspace, &workspace.abs(package)) {
-            _ = found.entry(path).or_default().insert(index);
-        }
-    }
-    found
-}
-
 pub(crate) fn affected(workspace: &Workspace, base: &str) -> Result<Affected> {
     let top = real_toplevel(&workspace.root)?;
     let root = workspace
@@ -467,16 +381,11 @@ pub(crate) fn affected(workspace: &Workspace, base: &str) -> Result<Affected> {
     let mut users = BTreeSet::new();
     let mut files = Vec::new();
     let mut all = false;
-    let far = far_from_packages(workspace, !changed.is_empty());
+    let far = (!changed.is_empty()).then(|| far::Users::of(workspace));
     for file in &changed {
         let relative = seen_from(&root, file);
         let owner = workspace.owner_of(&relative);
-        let used_by: BTreeSet<usize> = far
-            .iter()
-            .filter(|(path, _)| dunce::simplified(file).starts_with(path))
-            .flat_map(|(_, used_by)| used_by.iter().copied())
-            .chain(workspace.users_of(&relative))
-            .collect();
+        let used_by = far.as_ref().map_or_default(|far| far.of_file(file, owner));
         if relative.starts_with("../") && used_by.is_empty() && owner.is_none() {
             continue;
         }

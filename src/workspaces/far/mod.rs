@@ -7,8 +7,10 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use serde_json::Value as Json;
+
 use self::manifests::Format;
-use super::{Upstream, Workspace, detect};
+use super::{Upstream, Workspace, detect, global_files};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Way {
@@ -288,24 +290,155 @@ fn every_file(folder: &Path, others: &BTreeSet<PathBuf>) -> Vec<PathBuf> {
         .collect()
 }
 
-type Loaded = Arc<Result<Workspace, String>>;
+#[derive(Debug)]
+struct Members {
+    workspace: Workspace,
+    folders: BTreeMap<PathBuf, usize>,
+    names: BTreeMap<String, usize>,
+    global_files: Vec<PathBuf>,
+}
+
+fn inside<'a>(
+    folders: &'a BTreeMap<PathBuf, usize>,
+    folder: &'a Path,
+) -> impl Iterator<Item = (&'a PathBuf, usize)> {
+    folders
+        .range(folder.to_path_buf()..)
+        .take_while(move |(path, _)| path.starts_with(folder))
+        .map(|(path, index)| (path, *index))
+}
+
+impl Members {
+    fn of(workspace: Workspace) -> Self {
+        let packages = || workspace.packages.iter().enumerate();
+        let files = global_files(&workspace.root).into_iter();
+        Self {
+            folders: packages()
+                .map(|(index, package)| (workspace.abs(package), index))
+                .collect(),
+            names: packages()
+                .map(|(index, package)| (package.name.clone(), index))
+                .collect(),
+            global_files: files.map(|(_, path)| path).collect(),
+            workspace,
+        }
+    }
+
+    fn owners_of(&self, folder: &Path) -> BTreeSet<usize> {
+        let found: BTreeSet<usize> = inside(&self.folders, folder)
+            .map(|(_, index)| index)
+            .collect();
+        if !found.is_empty() {
+            return found;
+        }
+        folder
+            .ancestors()
+            .take_while(|above| *above != self.workspace.root)
+            .find_map(|above| self.folders.get(above).copied())
+            .into_iter()
+            .collect()
+    }
+
+    fn with_what_they_need(&self, owners: &BTreeSet<usize>) -> Vec<Upstream> {
+        let packages = &self.workspace.packages;
+        let needs = owners.iter().filter_map(|index| packages.get(*index));
+        let needs = needs
+            .flat_map(|package| &package.dependencies)
+            .filter_map(|name| self.names.get(name).copied());
+        let all: BTreeSet<usize> = owners.iter().copied().chain(needs).collect();
+        let folders = all.into_iter().filter_map(|index| packages.get(index));
+        folders
+            .map(|package| {
+                let dir = self.workspace.abs(package);
+                let nested = inside(&self.folders, &dir)
+                    .filter_map(|(path, _)| path.strip_prefix(&dir).ok())
+                    .filter(|inner| !inner.as_os_str().is_empty())
+                    .map(without)
+                    .collect();
+                Upstream {
+                    dir,
+                    others: nested,
+                }
+            })
+            .collect()
+    }
+}
+
+fn without(folder: &Path) -> String {
+    let folder = folder.to_string_lossy().replace('\\', "/");
+    format!("!{}/**", globset::escape(&folder))
+}
+
+type Loaded = Arc<Result<Members, String>>;
 
 #[derive(Debug, Default)]
 struct Memory {
     folders: BTreeMap<(PathBuf, Option<PathBuf>), Arc<Direct>>,
-    workspaces: BTreeMap<PathBuf, Option<Loaded>>,
+    json: BTreeMap<PathBuf, Option<Arc<Json>>>,
+    toml: BTreeMap<PathBuf, Option<Arc<toml::Table>>>,
+    takes_crates_from_elsewhere: BTreeMap<PathBuf, bool>,
+    modules_of_go: BTreeMap<PathBuf, Arc<above::GoWorkspace>>,
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct Known(Mutex<Memory>);
+pub(crate) struct Known {
+    root: Option<PathBuf>,
+    workspaces: Mutex<BTreeMap<PathBuf, Option<Loaded>>>,
+    memory: Mutex<Memory>,
+}
+
+fn locked<T, R>(held: &Mutex<T>, look: impl FnOnce(&mut T) -> R) -> R {
+    look(&mut held.lock().unwrap_or_else(PoisonError::into_inner))
+}
 
 impl Known {
+    pub(crate) fn new(root: &Path) -> Self {
+        Self {
+            root: real(root),
+            ..Self::default()
+        }
+    }
+
     fn memory<T>(&self, look: impl FnOnce(&mut Memory) -> T) -> T {
-        look(&mut self.0.lock().unwrap_or_else(PoisonError::into_inner))
+        locked(&self.memory, look)
     }
 
     pub(crate) fn forget(&self) {
         self.memory(|memory| *memory = Memory::default());
+    }
+
+    fn json(&self, path: &Path) -> Option<Arc<Json>> {
+        if let Some(known) = self.memory(|memory| memory.json.get(path).cloned()) {
+            return known;
+        }
+        let found = read(path).and_then(|text| crate::lenient_json::parse(&text));
+        let found = found.map(Arc::new);
+        drop(self.memory(|memory| memory.json.insert(path.to_path_buf(), found.clone())));
+        found
+    }
+
+    fn toml(&self, path: &Path) -> Option<Arc<toml::Table>> {
+        if let Some(known) = self.memory(|memory| memory.toml.get(path).cloned()) {
+            return known;
+        }
+        let found = read(path).and_then(|text| text.parse().ok()).map(Arc::new);
+        drop(self.memory(|memory| memory.toml.insert(path.to_path_buf(), found.clone())));
+        found
+    }
+
+    fn workspace_at(&self, folder: &Path) -> Option<Loaded> {
+        if let Some(known) = locked(&self.workspaces, |known| known.get(folder).cloned()) {
+            return known;
+        }
+        let loaded = detect::declares(folder).then(|| {
+            let workspace = Workspace::rooted_at(folder.to_path_buf());
+            let members = workspace.map(Members::of);
+            Arc::new(members.map_err(|error| format!("{error:#}")))
+        });
+        drop(locked(&self.workspaces, |known| {
+            known.insert(folder.to_path_buf(), loaded.clone())
+        }));
+        loaded
     }
 
     pub(crate) fn of(
@@ -317,11 +450,25 @@ impl Known {
         if manifests.is_empty() {
             return Arc::default();
         }
+        self.remembered(dir, workspace, || manifests.to_vec())
+    }
+
+    fn remembered(
+        &self,
+        dir: &Path,
+        workspace: Option<&Path>,
+        manifests: impl FnOnce() -> Vec<PathBuf>,
+    ) -> Arc<Direct> {
         let key = (dir.to_path_buf(), workspace.map(Path::to_path_buf));
         if let Some(known) = self.memory(|memory| memory.folders.get(&key).cloned()) {
             return known;
         }
-        let found = Arc::new(self.look(dir, manifests, workspace));
+        let manifests = manifests();
+        let found = if manifests.is_empty() {
+            Arc::default()
+        } else {
+            Arc::new(self.look(dir, &manifests, workspace))
+        };
         drop(self.memory(|memory| memory.folders.insert(key, Arc::clone(&found))));
         found
     }
@@ -330,12 +477,14 @@ impl Known {
         let Some(dir) = real(dir) else {
             return Direct::default();
         };
+        let repository = dir
+            .ancestors()
+            .find(|folder| folder.join(".git").exists())
+            .map(Path::to_path_buf);
+        let project = || self.root.clone().filter(|root| dir.starts_with(root));
         let mut reader = Reader {
             known: self,
-            top: dir
-                .ancestors()
-                .find(|folder| folder.join(".git").exists())
-                .map(Path::to_path_buf),
+            top: repository.or_else(project),
             dir,
             workspace: workspace.and_then(real),
             found: Direct::default(),
@@ -349,29 +498,76 @@ impl Known {
         reader.found
     }
 
-    pub(crate) fn reach(&self, workspace: &Workspace, package: &Path) -> BTreeSet<PathBuf> {
+    fn reach(
+        &self,
+        workspace: &Path,
+        packages: &BTreeMap<PathBuf, usize>,
+        package: &Path,
+    ) -> BTreeSet<PathBuf> {
         let mut found = BTreeSet::new();
-        let others: BTreeSet<PathBuf> = workspace
-            .packages
-            .iter()
-            .map(|other| workspace.abs(other))
-            .filter(|other| other != package && other.starts_with(package))
+        let others: BTreeSet<PathBuf> = inside(packages, package)
+            .map(|(path, _)| path.clone())
+            .filter(|path| path != package)
             .collect();
-        let mut left = vec![(package.to_path_buf(), Some(workspace.root.as_path()))];
-        while let Some((folder, root)) = left.pop() {
-            let manifests: Vec<PathBuf> = every_file(&folder, &others)
-                .into_iter()
-                .filter(|path| is_manifest(&path.to_string_lossy()))
-                .collect();
-            let direct = self.of(&folder, &manifests, root);
+        let mut left = vec![(package.to_path_buf(), Some(workspace), others)];
+        while let Some((folder, root, others)) = left.pop() {
+            let manifests = || {
+                let mut files = every_file(&folder, &others);
+                files.retain(|path| is_manifest(&path.to_string_lossy()));
+                files
+            };
+            let direct = self.remembered(&folder, root, manifests);
             found.extend(direct.files.iter().cloned());
             for place in &direct.places {
                 if found.insert(place.dir.clone()) {
-                    left.push((place.dir.clone(), None));
+                    left.push((place.dir.clone(), None, BTreeSet::new()));
                 }
             }
         }
         found
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct Users {
+    of_paths: BTreeMap<PathBuf, BTreeSet<usize>>,
+    of_packages: BTreeMap<usize, BTreeSet<usize>>,
+}
+
+impl Users {
+    pub(crate) fn of(workspace: &Workspace) -> Self {
+        let root = real(&workspace.root).unwrap_or_else(|| workspace.root.clone());
+        let known = Known::new(&root);
+        let packages: BTreeMap<PathBuf, usize> = workspace
+            .packages
+            .iter()
+            .enumerate()
+            .filter_map(|(index, package)| Some((real(&workspace.abs(package))?, index)))
+            .collect();
+        let mut found = Self {
+            of_paths: BTreeMap::new(),
+            of_packages: BTreeMap::new(),
+        };
+        for (folder, index) in &packages {
+            for path in known.reach(&root, &packages, folder) {
+                let users = match packages.get(&path) {
+                    Some(package) => found.of_packages.entry(*package).or_default(),
+                    None => found.of_paths.entry(path).or_default(),
+                };
+                _ = users.insert(*index);
+            }
+        }
+        found
+    }
+
+    pub(crate) fn of_file(&self, file: &Path, owner: Option<usize>) -> BTreeSet<usize> {
+        let around = dunce::simplified(file).ancestors();
+        around
+            .filter_map(|path| self.of_paths.get(path))
+            .chain(owner.and_then(|owner| self.of_packages.get(&owner)))
+            .flatten()
+            .copied()
+            .collect()
     }
 }
 
@@ -572,6 +768,15 @@ impl Reader<'_> {
             if way == Way::Seen {
                 return;
             }
+            let holds_no_package = || {
+                let is_of_node = manifest
+                    .file_name()
+                    .is_some_and(|name| name == "package.json" || name == "pnpm-workspace.yaml");
+                is_of_node && !path.join("package.json").is_file()
+            };
+            if holds_no_package() {
+                return;
+            }
             let is_near = self.top.as_deref().is_some_and(|top| path.starts_with(top));
             let has_the_same = manifest
                 .file_name()
@@ -580,8 +785,7 @@ impl Reader<'_> {
                 self.doubt(manifest, "names a folder above the repository");
                 return;
             }
-            let own = own.to_string_lossy().replace('\\', "/");
-            others.push(format!("!{}/**", globset::escape(&own)));
+            others.push(without(own));
         }
         _ = self
             .found
@@ -595,8 +799,7 @@ impl Reader<'_> {
         };
         let mut others = upstream.others.clone();
         if let Ok(own) = self.dir.strip_prefix(&dir) {
-            let own = own.to_string_lossy().replace('\\', "/");
-            others.push(format!("!{}/**", globset::escape(&own)));
+            others.push(without(own));
         }
         _ = self.found.places.insert(Place::new(dir, others, false));
     }

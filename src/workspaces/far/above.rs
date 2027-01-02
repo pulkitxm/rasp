@@ -5,9 +5,10 @@ use std::sync::Arc;
 
 use serde_json::Value as Json;
 
+use super::manifests::PARTS_OF_NODE;
 use super::manifests::{self, Format, Project};
-use super::{Alias, Place, Reader, holds_a_package, read, real};
-use crate::workspaces::{self, Workspace, detect};
+use super::{Alias, Known, Members, Place, Reader, holds_a_package, read, real};
+use crate::workspaces::detect;
 
 const OF_DOT_NET: [&str; 7] = [
     "Directory.Build.props",
@@ -26,13 +27,6 @@ const OF_GRADLE: [&str; 6] = [
     "build.gradle.kts",
     "gradle.properties",
     "gradle",
-];
-
-const PARTS_OF_NODE: [&str; 4] = [
-    "dependencies",
-    "devDependencies",
-    "peerDependencies",
-    "optionalDependencies",
 ];
 
 fn strings(line: &str) -> Vec<&str> {
@@ -136,22 +130,107 @@ fn is_from_elsewhere(manifest: &toml::Table, folders: &mut Vec<String>) -> bool 
     is_one
 }
 
-fn needs_crates_from_elsewhere(texts: &[(PathBuf, toml::Table)]) -> bool {
-    let mut left = texts.to_vec();
-    let mut seen: BTreeSet<PathBuf> = left.iter().map(|(folder, _)| folder.clone()).collect();
-    while let Some((folder, table)) = left.pop() {
-        let mut paths = Vec::new();
-        if is_from_elsewhere(&table, &mut paths) {
-            return true;
-        }
-        for next in paths.iter().filter_map(|path| real(&folder.join(path))) {
-            let text = read(&next.join("Cargo.toml")).and_then(|text| text.parse().ok());
-            if let Some(table) = text.filter(|_| seen.insert(next.clone())) {
-                left.push((next, table));
+impl Known {
+    fn takes_crates_from_elsewhere(&self, crates: &[(PathBuf, toml::Table)]) -> bool {
+        let of_a_crate = |(folder, table): &(PathBuf, toml::Table)| {
+            let known = self.memory(|memory| {
+                let known = &memory.takes_crates_from_elsewhere;
+                known.get(folder).copied()
+            });
+            known.unwrap_or_else(|| self.crate_takes_from_elsewhere(folder, table))
+        };
+        crates.iter().any(of_a_crate)
+    }
+
+    fn crate_takes_from_elsewhere(&self, start: &Path, table: &toml::Table) -> bool {
+        let mut seen: BTreeMap<PathBuf, Option<PathBuf>> = BTreeMap::new();
+        drop(seen.insert(start.to_path_buf(), None));
+        let mut left = vec![(start.to_path_buf(), Arc::new(table.clone()))];
+        let mut found = None;
+        while let Some((folder, table)) = left.pop() {
+            let mut paths = Vec::new();
+            let known = self.memory(|memory| {
+                let known = &memory.takes_crates_from_elsewhere;
+                known.get(&folder).copied()
+            });
+            if known.unwrap_or_else(|| is_from_elsewhere(&table, &mut paths)) {
+                found = Some(folder);
+                break;
+            }
+            for next in paths.iter().filter_map(|path| real(&folder.join(path))) {
+                if seen.contains_key(&next) {
+                    continue;
+                }
+                if let Some(table) = self.toml(&next.join("Cargo.toml")) {
+                    drop(seen.insert(next.clone(), Some(folder.clone())));
+                    left.push((next, table));
+                }
             }
         }
+        let is_one = found.is_some();
+        self.memory(|memory| {
+            let known = &mut memory.takes_crates_from_elsewhere;
+            if !is_one {
+                known.extend(seen.keys().map(|folder| (folder.clone(), false)));
+            }
+            while let Some(folder) = found.take() {
+                found = seen.get(&folder).cloned().flatten();
+                _ = known.insert(folder, true);
+            }
+        });
+        is_one
     }
-    false
+
+    fn workspace_of_go(&self, path: &Path) -> Arc<GoWorkspace> {
+        if let Some(known) = self.memory(|memory| memory.modules_of_go.get(path).cloned()) {
+            return known;
+        }
+        let found = Arc::new(GoWorkspace::read(path));
+        drop(self.memory(|memory| {
+            let known = &mut memory.modules_of_go;
+            known.insert(path.to_path_buf(), Arc::clone(&found))
+        }));
+        found
+    }
+}
+
+#[derive(Debug, Default)]
+pub(super) struct GoWorkspace {
+    modules: Vec<(String, PathBuf)>,
+    replaced: BTreeMap<String, PathBuf>,
+}
+
+fn replaced_below(folder: &Path, text: &str) -> impl Iterator<Item = (String, PathBuf)> {
+    let replaced = manifests::replaced_in_go(text).into_iter();
+    replaced.map(|(module, path)| (module, folder.join(path)))
+}
+
+impl GoWorkspace {
+    fn read(path: &Path) -> Self {
+        let text = read(path).unwrap_or_default();
+        let folder = path.parent().unwrap_or(path);
+        let mut found = Self::default();
+        for used in manifests::used_by_go(&text) {
+            let Some(target) = real(&folder.join(&used)) else {
+                continue;
+            };
+            let module = read(&target.join("go.mod")).unwrap_or_default();
+            found.replaced.extend(replaced_below(&target, &module));
+            let name = detect::go_directives(&module, "module").into_iter().next();
+            found.modules.extend(name.map(|name| (name, target)));
+        }
+        found.replaced.extend(replaced_below(folder, &text));
+        found
+    }
+}
+
+fn has_dependencies_of_python(table: &toml::Table) -> bool {
+    let project = table.get("project").and_then(toml::Value::as_table);
+    project.is_some_and(|project| !detect::python_deps(project, table, None).is_empty())
+}
+
+fn sources_of_uv(table: &toml::Table) -> Option<&toml::Table> {
+    table.get("tool")?.get("uv")?.get("sources")?.as_table()
 }
 
 fn names_in(value: &toml::Value, found: &mut BTreeSet<String>) {
@@ -209,11 +288,11 @@ impl Reader<'_> {
                     self.files_in(folder, &OF_DOT_NET);
                 }
             }
-            self.crates_above(&above);
             self.sources_of_python_above(&above);
             self.dart_above(&above);
             self.gradle_above(&above);
         }
+        self.crates_above(&above);
         self.modules_of_go(&above);
     }
 
@@ -226,26 +305,6 @@ impl Reader<'_> {
         }
     }
 
-    fn load(&self, folder: &Path) -> Option<super::Loaded> {
-        if let Some(known) = self
-            .known
-            .memory(|memory| memory.workspaces.get(folder).cloned())
-        {
-            return known;
-        }
-        let loaded = detect::declares(folder).then(|| {
-            Arc::new(
-                Workspace::rooted_at(folder.to_path_buf()).map_err(|error| format!("{error:#}")),
-            )
-        });
-        drop(self.known.memory(|memory| {
-            memory
-                .workspaces
-                .insert(folder.to_path_buf(), loaded.clone())
-        }));
-        loaded
-    }
-
     fn workspace_above(&mut self, above: &[PathBuf]) {
         if detect::declares(&self.dir) {
             return;
@@ -254,7 +313,7 @@ impl Reader<'_> {
             if self.workspace.as_deref() == Some(folder) {
                 return;
             }
-            let Some(loaded) = self.load(folder) else {
+            let Some(loaded) = self.known.workspace_at(folder) else {
                 continue;
             };
             match &*loaded {
@@ -269,53 +328,45 @@ impl Reader<'_> {
         }
     }
 
-    fn members(&mut self, workspace: &Workspace) {
-        let own: BTreeSet<usize> = workspace
-            .packages
-            .iter()
-            .enumerate()
-            .filter(|(_, package)| workspace.abs(package).starts_with(&self.dir))
-            .map(|(index, _)| index)
-            .collect();
-        let own = if own.is_empty() {
-            let relative = self.dir.strip_prefix(&workspace.root).unwrap_or(&self.dir);
-            let relative = relative.to_string_lossy().replace('\\', "/");
-            let owner = workspace.owner_of(&relative);
-            owner
-                .filter(|owner| {
-                    let package = workspace.packages.get(*owner);
-                    package.is_some_and(|package| package.path != ".")
-                })
-                .into_iter()
-                .collect()
-        } else {
-            own
-        };
+    fn members(&mut self, members: &Members) {
+        let own = members.owners_of(&self.dir);
         if own.is_empty() {
             return;
         }
-        for upstream in workspace.folders_below(&own) {
+        for upstream in members.with_what_they_need(&own) {
             self.upstream(&upstream);
         }
-        for (_, path) in workspaces::global_files(&workspace.root) {
-            _ = self.found.files.insert(path);
-        }
+        let files = members.global_files.iter().cloned();
+        self.found.files.extend(files);
     }
 
     fn patches_above(&mut self, above: &[PathBuf]) {
+        let own = self.texts_of(|format| matches!(format, Format::Node));
+        let needs: BTreeSet<String> = own
+            .iter()
+            .filter_map(|(_, text)| crate::lenient_json::parse(text))
+            .flat_map(|json| keys_of(&json, &PARTS_OF_NODE))
+            .collect();
+        let needs_any = !needs.is_empty();
         for folder in above {
             let path = folder.join("package.json");
-            if let Some(text) = read(&path)
-                && let Some(json) = crate::lenient_json::parse(&text)
-            {
-                self.mentioned(&path, |found| manifests::node_for_all(&json, found));
-                if let Some(patches) = manifests::patch_folder(&text) {
+            let of_pnpm = folder.join("pnpm-workspace.yaml");
+            let is_of_pnpm = of_pnpm.is_file();
+            if let Some(json) = self.known.json(&path) {
+                self.mentioned(&path, |found| {
+                    manifests::node_for_all(&json, needs_any, found);
+                    if !is_of_pnpm {
+                        manifests::node_for_users(&json, &needs, found);
+                    }
+                });
+                if let Some(patches) = read(&path).and_then(|text| manifests::patch_folder(&text)) {
                     self.mentioned(&path, |found| found.sure(&patches));
                 }
             }
-            let path = folder.join("pnpm-workspace.yaml");
-            if let Some(text) = read(&path) {
-                self.mentioned(&path, |found| manifests::pnpm_for_all(&text, found));
+            if let Some(text) = read(&of_pnpm) {
+                self.mentioned(&of_pnpm, |found| {
+                    manifests::pnpm_for_all(&text, needs_any, found);
+                });
             }
         }
     }
@@ -362,27 +413,34 @@ impl Reader<'_> {
         if tables.is_empty() {
             return;
         }
-        let is_patched = needs_crates_from_elsewhere(&tables);
+        let is_patched = self.known.takes_crates_from_elsewhere(&tables);
         for folder in above {
-            self.files_in(folder, &[".cargo/config.toml", ".cargo/config"]);
-            let config = read(&folder.join(".cargo/config.toml"));
-            if let Some(config) = config.and_then(|text| text.parse::<toml::Table>().ok())
-                && is_patched
-            {
-                let path = folder.join("Cargo.toml");
-                self.mentioned(&path, |found| manifests::patched(&config, found));
+            for name in [".cargo/config.toml", ".cargo/config"] {
+                self.files_in(folder, &[name]);
+                if is_patched && let Some(config) = self.known.toml(&folder.join(name)) {
+                    let path = folder.join("Cargo.toml");
+                    self.mentioned(&path, |found| manifests::patched(&config, found));
+                }
             }
         }
-        let root = above.iter().find_map(|folder| {
-            let path = folder.join("Cargo.toml");
-            let table: toml::Table = read(&path)?.parse().ok()?;
-            table.contains_key("workspace").then_some((path, table))
-        });
-        let has_its_own = self
+        let own = self
             .own("Cargo.toml")
             .and_then(|text| text.parse::<toml::Table>().ok())
-            .is_some_and(|table| table.contains_key("workspace"));
-        let Some((path, root)) = root.filter(|_| !has_its_own) else {
+            .unwrap_or_default();
+        if own.contains_key("workspace") {
+            return;
+        }
+        let named = own
+            .get("package")
+            .and_then(|package| package.get("workspace")?.as_str())
+            .and_then(|named| real(&self.dir.join(named)));
+        let folders = self.dir.ancestors().skip(1).map(Path::to_path_buf);
+        let root = named.into_iter().chain(folders).find_map(|folder| {
+            let path = folder.join("Cargo.toml");
+            let table = self.known.toml(&path)?;
+            table.contains_key("workspace").then_some((path, table))
+        });
+        let Some((path, root)) = root else {
             return;
         };
         let mut shared = BTreeSet::new();
@@ -416,9 +474,17 @@ impl Reader<'_> {
     fn sources_of_python_above(&mut self, above: &[PathBuf]) {
         let own = self.texts_of(|format| matches!(format, Format::Python));
         let mut wanted = BTreeSet::new();
+        let mut has_any = false;
         for (_, text) in own {
             if let Ok(table) = text.parse::<toml::Table>() {
-                names_in(&toml::Value::Table(table), &mut wanted);
+                has_any |= has_dependencies_of_python(&table);
+                let mut names = BTreeSet::new();
+                let own = sources_of_uv(&table)
+                    .into_iter()
+                    .flat_map(toml::Table::keys);
+                let own: BTreeSet<String> = own.map(|name| detect::pep503(name)).collect();
+                names_in(&toml::Value::Table(table), &mut names);
+                wanted.extend(names.into_iter().filter(|name| !own.contains(name)));
             }
         }
         if wanted.is_empty() {
@@ -426,11 +492,17 @@ impl Reader<'_> {
         }
         for folder in above {
             let path = folder.join("pyproject.toml");
-            let table = read(&path).and_then(|text| text.parse::<toml::Table>().ok());
-            let uv = table.and_then(|table| table.get("tool")?.get("uv").cloned());
+            let table = self.known.toml(&path);
+            let uv = table
+                .as_ref()
+                .and_then(|table| table.get("tool")?.get("uv"));
             let Some(uv) = uv.filter(|uv| uv.get("workspace").is_some()) else {
                 continue;
             };
+            let overridden = uv.get("override-dependencies").filter(|_| has_any);
+            if let Some(overridden) = overridden {
+                names_in(overridden, &mut wanted);
+            }
             let members = uv
                 .get("workspace")
                 .and_then(|all| all.get("members")?.as_array());
@@ -452,38 +524,69 @@ impl Reader<'_> {
     }
 
     fn modules_of_go(&mut self, above: &[PathBuf]) {
-        if self
+        let own: Vec<(PathBuf, String)> = self
             .texts_of(|format| matches!(format, Format::Go))
-            .is_empty()
-        {
+            .into_iter()
+            .cloned()
+            .collect();
+        if own.is_empty() {
             return;
         }
-        let folders = std::iter::once(&self.dir).chain(above);
-        let Some(path) = folders
+        let path = std::iter::once(&self.dir)
+            .chain(above)
             .map(|folder| folder.join("go.work"))
-            .find(|path| path.is_file())
-        else {
-            return;
-        };
-        let Some(text) = read(&path) else {
-            return;
-        };
-        let folder = path.parent().map_or_default(Path::to_path_buf);
-        if folder != self.dir {
+            .find(|path| path.is_file());
+        if let Some(path) = path
+            .as_ref()
+            .filter(|path| path.parent() != Some(&self.dir))
+        {
+            let folder = path.parent().map_or_default(Path::to_path_buf);
             self.files_in(&folder, &["go.work", "go.work.sum"]);
         }
-        for used in manifests::used_by_go(&text) {
-            let Some(target) = real(&folder.join(&used)) else {
-                continue;
-            };
-            let module = read(&target.join("go.mod")).unwrap_or_default();
-            if let Some(needle) = detect::go_directives(&module, "module").into_iter().next() {
-                self.aliases.push(Alias {
-                    needle,
-                    target,
-                    ends: &["go", "mod"],
-                });
+        let workspace = path
+            .as_ref()
+            .map_or_default(|path| self.known.workspace_of_go(path));
+        self.follow_replaced(&own, &workspace.replaced);
+        for (needle, target) in &workspace.modules {
+            self.aliases.push(Alias {
+                needle: needle.clone(),
+                target: target.clone(),
+                ends: &["go", "mod"],
+            });
+        }
+    }
+
+    fn follow_replaced(
+        &mut self,
+        own: &[(PathBuf, String)],
+        by_the_workspace: &BTreeMap<String, PathBuf>,
+    ) {
+        let mut replaced = BTreeMap::new();
+        let mut left = Vec::new();
+        for (path, text) in own {
+            let of_this = replaced_below(path.parent().unwrap_or(path), text);
+            replaced.extend(of_this.map(|(module, target)| (module, (path, target))));
+            left.extend(detect::go_directives(text, "require"));
+            if !manifests::lists_all_modules(text) {
+                left.extend(replaced.keys().cloned());
             }
+        }
+        let mut seen = BTreeSet::new();
+        while let Some(module) = left.pop() {
+            if !seen.insert(module.clone()) {
+                continue;
+            }
+            let (manifest, target) = match by_the_workspace.get(&module) {
+                Some(target) => (None, target.clone()),
+                None => match replaced.get(&module) {
+                    Some((manifest, target)) => (Some(*manifest), target.clone()),
+                    None => continue,
+                },
+            };
+            let manifest = manifest.map_or_else(|| self.dir.join("go.mod"), PathBuf::clone);
+            self.mentioned(&manifest, |found| found.sure(&target.to_string_lossy()));
+            let text = read(&target.join("go.mod")).unwrap_or_default();
+            left.extend(detect::go_directives(&text, "require"));
         }
     }
 

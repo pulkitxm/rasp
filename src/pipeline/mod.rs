@@ -196,7 +196,7 @@ pub(crate) fn load(config: Option<&Path>) -> Result<Loaded> {
         .join("\n");
     Ok(Loaded {
         around: around::Around::new(&root),
-        far: far::Known::default(),
+        far: far::Known::new(&root),
         root,
         config: loaded.config,
         config_text,
