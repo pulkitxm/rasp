@@ -39,12 +39,12 @@ const sections: Section[] = [
           rows: [
             [
               "pnpm",
-              "`packages` in `pnpm-workspace.yaml`, with `!` patterns as exclusions",
+              "`packages` in `pnpm-workspace.yaml`, with `!` patterns as exclusions, plus the root package when a member depends on it",
               "`dependencies`, `devDependencies`, `peerDependencies` and `optionalDependencies` in each package.json",
             ],
             [
               "npm, yarn, bun",
-              '`workspaces` in the root package.json, as a list or as `{ "packages": [...] }`. In a yarn project with a `.yarnrc.yml`, a workspace may list workspaces of its own',
+              '`workspaces` in the root package.json, as a list or as `{ "packages": [...] }`. In a yarn project with a `.yarnrc.yml`, a workspace may list workspaces of its own. The root package counts when a member depends on it',
               "The same four package.json fields",
             ],
             [

@@ -272,12 +272,13 @@ impl Builder<'_> {
                 if !is_listed {
                     return package.path != ".";
                 }
+                let by_glob = !workspace.is_picked_by_name_only(package);
                 let mut names = std::iter::once(&package.name).chain(&package.aliases);
                 names.any(|name| {
                     patterns.iter().any(|(pattern, glob)| {
                         *pattern == name
                             || **pattern == package.path
-                            || glob.as_ref().is_some_and(|glob| {
+                            || glob.as_ref().filter(|_| by_glob).is_some_and(|glob| {
                                 glob.is_match(name) || glob.is_match(&package.path)
                             })
                     })

@@ -54,6 +54,8 @@ pub(crate) struct Workspace {
     pub(crate) packages: Vec<Package>,
     #[serde(skip)]
     pub(crate) patterns: BTreeMap<Kind, Vec<String>>,
+    #[serde(skip)]
+    adds_the_root: bool,
 }
 
 impl Workspace {
@@ -170,13 +172,40 @@ impl Workspace {
                 .remove(&package.name)
                 .map_or_default(|set| set.into_iter().collect());
         }
-        Self {
+        let mut workspace = Self {
             root,
             managers: found.kinds.into_iter().collect(),
             tools: found.tools.into_iter().collect(),
             packages,
             patterns: found.patterns,
+            adds_the_root: found.adds_the_root,
+        };
+        if workspace.adds_the_root {
+            workspace.forget_circles_through_the_root();
         }
+        workspace
+    }
+
+    fn forget_circles_through_the_root(&mut self) {
+        let Some(at) = self.packages.iter().position(|package| package.path == ".") else {
+            return;
+        };
+        let users = self.with_dependents(&BTreeSet::from([at]));
+        let mut names = BTreeSet::new();
+        let root = self.packages.get(at).map(|root| root.name.clone());
+        for index in users {
+            if let Some(user) = self.packages.get_mut(index) {
+                user.dependents.retain(|name| Some(name) != root.as_ref());
+                _ = names.insert(user.name.clone());
+            }
+        }
+        if let Some(root) = self.packages.get_mut(at) {
+            root.dependencies.retain(|name| !names.contains(name));
+        }
+    }
+
+    pub(crate) fn is_picked_by_name_only(&self, package: &Package) -> bool {
+        self.adds_the_root && package.path == "." && package.kinds.len() == 1
     }
 
     pub(crate) fn owner_of(&self, relative: &str) -> Option<usize> {

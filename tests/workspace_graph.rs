@@ -343,6 +343,77 @@ fn a_package_at_the_root_counts_for_the_packages_that_need_it() {
 }
 
 #[test]
+fn a_root_that_packages_need_runs_no_task_that_it_did_not_ask_for() {
+    let task = |workspaces: &str| {
+        format!("[tasks.test]\nrun = \"git --version\"\nworkspaces = {workspaces}\n")
+    };
+    let dir = repo(&[
+        (
+            "package.json",
+            r#"{"name": "lib", "workspaces": ["play", "docs"]}"#,
+        ),
+        (
+            "play/package.json",
+            r#"{"name": "play", "dependencies": {"lib": "*"}}"#,
+        ),
+        ("docs/package.json", r#"{"name": "docs"}"#),
+        ("rasp.toml", &task("true")),
+    ]);
+    assert_eq!(paths(&graph(dir.path(), &[])), [".", "docs", "play"]);
+    for (workspaces, wanted) in [
+        ("true", 2),
+        (r#"["*"]"#, 2),
+        (r#"["**"]"#, 2),
+        (r#"["lib"]"#, 1),
+        (r#"["."]"#, 1),
+        (r#"["lib", "*"]"#, 3),
+    ] {
+        write(dir.path(), "rasp.toml", &task(workspaces));
+        let out = run(dir.path(), &["run", "test"]);
+        assert!(
+            out.contains(&format!("{wanted} passed")),
+            "{workspaces}: {out}"
+        );
+    }
+}
+
+#[test]
+fn a_root_that_needs_the_packages_that_need_it_makes_no_circle() {
+    let dir = repo(&[
+        (
+            "package.json",
+            r#"{"name": "lib", "workspaces": ["play", "docs", "config"], "devDependencies": {"play": "*", "docs": "*", "config": "*"}}"#,
+        ),
+        (
+            "play/package.json",
+            r#"{"name": "play", "dependencies": {"lib": "*"}}"#,
+        ),
+        (
+            "docs/package.json",
+            r#"{"name": "docs", "dependencies": {"lib": "*"}}"#,
+        ),
+        ("config/package.json", r#"{"name": "config"}"#),
+        (
+            "rasp.toml",
+            "[tasks.build]\nrun = \"git --version\"\ndeps = [\"^build\"]\nworkspaces = true\n",
+        ),
+    ]);
+    let found = graph(dir.path(), &[]);
+    assert_eq!(dependencies(&found, "."), ["config"]);
+    assert_eq!(dependencies(&found, "play"), ["lib"]);
+    let out = run(dir.path(), &["run", "build"]);
+    assert!(out.contains("3 passed"), "{out}");
+    write(dir.path(), "play/a.js", "1\n");
+    let found = graph(dir.path(), &["--affected"]);
+    assert_eq!(strings(&found["affected"]["packages"]), ["play"]);
+    write(dir.path(), "config/a.js", "1\n");
+    let found = graph(dir.path(), &["--affected"]);
+    let mut affected = strings(&found["affected"]["packages"]);
+    affected.sort_unstable();
+    assert_eq!(affected, ["config", "docs", "lib", "play"]);
+}
+
+#[test]
 fn a_root_that_no_package_needs_is_not_a_package() {
     let dir = repo(&[
         ("pnpm-workspace.yaml", "packages: [play]\n"),

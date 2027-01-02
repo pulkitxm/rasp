@@ -63,6 +63,7 @@ pub(crate) struct Found {
     pub(crate) members: Vec<Member>,
     pub(crate) outside: Vec<Member>,
     pub(crate) patterns: BTreeMap<Kind, Vec<String>>,
+    pub(crate) adds_the_root: bool,
 }
 
 pub(crate) fn read(path: &Path) -> Result<Option<String>> {
@@ -414,6 +415,7 @@ fn js(root: &Path, found: &mut Found) -> Result<()> {
     }
     if needs_the_root(package.as_ref(), &found.members) {
         found.members.extend(js_member(root, "", kind)?);
+        found.adds_the_root = true;
     }
     drop(found.patterns.insert(kind, patterns));
     Ok(())
