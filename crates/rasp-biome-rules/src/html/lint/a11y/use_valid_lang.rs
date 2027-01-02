@@ -75,74 +75,13 @@ impl Rule for UseValidLang {
         let attribute = node.find_attribute_or_vue_binding("lang")?;
         let attribute_static_value = attribute.as_static_value()?;
         let attribute_text = attribute_static_value.text();
-        let mut split_value = attribute_text.split('-');
-        match (split_value.next(), split_value.next(), split_value.next()) {
-            (Some(language), Some(script), Some(country)) => {
-                if split_value.next().is_some() {
-                    return Some(UseValidLangState {
-                        attribute_range: attribute_static_value.range(),
-                        invalid_kind: InvalidKind::Value,
-                    });
-                } else if !is_valid_language(language) {
-                    return Some(UseValidLangState {
-                        attribute_range: attribute_static_value.range(),
-                        invalid_kind: InvalidKind::Language,
-                    });
-                } else if !is_valid_script(script) {
-                    return Some(UseValidLangState {
-                        attribute_range: attribute_static_value.range(),
-                        invalid_kind: InvalidKind::Script,
-                    });
-                } else if !is_valid_country(country) {
-                    return Some(UseValidLangState {
-                        attribute_range: attribute_static_value.range(),
-                        invalid_kind: InvalidKind::Country,
-                    });
-                }
-            }
-
-            (Some(language), Some(script_or_country), None) => {
-                if !is_valid_language(language) {
-                    return Some(UseValidLangState {
-                        attribute_range: attribute_static_value.range(),
-                        invalid_kind: InvalidKind::Language,
-                    });
-                } else if !is_valid_script(script_or_country)
-                    && !is_valid_country(script_or_country)
-                {
-                    match script_or_country.len() {
-                        4 => {
-                            return Some(UseValidLangState {
-                                attribute_range: attribute_static_value.range(),
-                                invalid_kind: InvalidKind::Script,
-                            });
-                        }
-                        2 | 3 => {
-                            return Some(UseValidLangState {
-                                attribute_range: attribute_static_value.range(),
-                                invalid_kind: InvalidKind::Country,
-                            });
-                        }
-                        _ => {
-                            return Some(UseValidLangState {
-                                attribute_range: attribute_static_value.range(),
-                                invalid_kind: InvalidKind::Value,
-                            });
-                        }
-                    }
-                }
-            }
-
-            (Some(language), None, None) if !is_valid_language(language) => {
-                return Some(UseValidLangState {
-                    attribute_range: attribute_static_value.range(),
-                    invalid_kind: InvalidKind::Language,
-                });
-            }
-            _ => {}
+        if attribute_text.trim().is_empty() {
+            return None;
         }
-
-        None
+        Some(UseValidLangState {
+            attribute_range: attribute_static_value.range(),
+            invalid_kind: fault(attribute_text)?,
+        })
     }
 
     fn diagnostic(_ctx: &RuleContext<Self>, state: &Self::State) -> Option<RuleDiagnostic> {
@@ -193,4 +132,48 @@ impl Rule for UseValidLang {
         };
         Some(diagnostic)
     }
+}
+
+fn fault(tag: &str) -> Option<InvalidKind> {
+    let tag = tag.to_ascii_lowercase();
+    let is_letters = |part: &str| part.bytes().all(|byte| byte.is_ascii_alphabetic());
+    let mut parts = tag.split('-').peekable();
+    let language = parts.next().unwrap_or_default();
+    if matches!(language, "x" | "i") && parts.peek().is_some() {
+        return None;
+    }
+    let is_known = is_valid_language(language) || (language.len() == 3 && is_letters(language));
+    if !is_known {
+        return Some(InvalidKind::Language);
+    }
+    while parts
+        .next_if(|part| part.len() == 3 && is_letters(part))
+        .is_some()
+    {}
+    if let Some(script) = parts.next_if(|part| part.len() == 4 && is_letters(part))
+        && !is_valid_script(&with_capital(script))
+    {
+        return Some(InvalidKind::Script);
+    }
+    if let Some(country) = parts.next_if(|part| part.len() == 2 && is_letters(part))
+        && !is_valid_country(&country.to_ascii_uppercase())
+    {
+        return Some(InvalidKind::Country);
+    }
+    _ = parts.next_if(|part| part.len() == 3 && part.bytes().all(|byte| byte.is_ascii_digit()));
+    for part in parts {
+        let starts_with_digit = part.starts_with(|first: char| first.is_ascii_digit());
+        match part.len() {
+            1 => return None,
+            4 if starts_with_digit => {}
+            5..=8 => {}
+            _ => return Some(InvalidKind::Value),
+        }
+    }
+    None
+}
+
+fn with_capital(script: &str) -> String {
+    let (first, rest) = script.split_at(1);
+    format!("{}{rest}", first.to_ascii_uppercase())
 }
