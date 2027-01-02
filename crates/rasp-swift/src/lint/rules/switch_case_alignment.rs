@@ -1,7 +1,7 @@
 use super::Rule;
 use crate::lint::file::File;
 use crate::lint::options::Options;
-use crate::lint::report::Report;
+use crate::lint::report::{Layout, Report};
 use crate::syntax::{SwitchCaseSyntax, SwitchExprSyntax, SyntaxCollection};
 
 pub const RULE: Rule = Rule::warning("switch_case_alignment", check);
@@ -37,9 +37,14 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
             (true, true) => Some(*first),
             (true, false) => None,
         };
+        let is_written_below =
+            file.written.settings().indent_switch_case_labels && *first > end.character;
         for (case, column) in cases.iter().zip(&columns) {
             if expected != Some(*column) {
                 report.at(*case, reason);
+                if is_written_below && column == first {
+                    report.accept_from_formatter(*case, Layout::Always);
+                }
             }
         }
     }

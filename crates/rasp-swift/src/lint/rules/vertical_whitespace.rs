@@ -3,7 +3,7 @@ use std::ops::Range;
 use super::Rule;
 use crate::lint::file::File;
 use crate::lint::options::Options;
-use crate::lint::report::Report;
+use crate::lint::report::{Layout, Report};
 use crate::syntax::TriviaPiece;
 
 pub const RULE: Rule = Rule::warning("vertical_whitespace", check);
@@ -92,6 +92,9 @@ impl Gap {
             return;
         }
         report.at(position, reason(limit, empty_lines));
+        if empty_lines <= file.written.settings().maximum_blank_lines {
+            report.accept_from_formatter(position, Layout::Always);
+        }
         if let (Some(allowed_end), Some(_)) = (self.allowed_end, self.first_excess) {
             report.edit(position, allowed_end..self.end, "");
         }

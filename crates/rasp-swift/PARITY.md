@@ -88,13 +88,13 @@ State: all 18 are finished, and `rasp lint` uses them as `swift-format/<rule>`. 
 
 State: all default rules and all opt-in rules are finished, 250 in all. `rasp lint` and `rasp doctor` use them without a download. The engine is finished: configuration files (nested, parent and child), `swiftlint:` comments, reports and fixes. Fixes repeat until a second run changes nothing. A fix that would not parse, or that changes more of the code than its rule may, is left out.
 
-The tables compare every rule that needs no compiler, with its default options (`opt_in_rules: [all]`), on the 82 repositories of the corpus with 60 to 700 Swift files that SwiftLint finishes without a crash: 20,350 files. Findings are compared as a set of file, line, column, severity and message. 2,347,197 official findings, 2,346,984 the same here, 213 only official, 263 only here. Every difference is a bug of SwiftLint listed below. The seven rules of the next table and `superfluous_disable_command` count as they do when a configuration names them.
+The tables compare every rule that needs no compiler, with its default options (`opt_in_rules: [all]`), on the 82 repositories of the corpus with 60 to 700 Swift files that SwiftLint finishes without a crash: 20,350 files. Findings are compared as a set of file, line, column, severity and message. 2,347,197 official findings, 2,346,984 the same here, 213 only official, 263 only here. Every difference is a bug of SwiftLint listed below. The eleven rules of the next table and `superfluous_disable_command` count as they do when a configuration names them.
 
 ### What the formatter writes
 
-Seven default rules of SwiftLint reject code that swift-format writes. This crate does not report the code of the second column, and `fix` leaves it as it is, unless the configuration names the rule: with options of its own, or in `only_rules` or `opt_in_rules`. Then the rule works as in SwiftLint. Everything else these rules find is always reported.
+Eleven default rules of SwiftLint reject code that swift-format writes. This crate does not report the code of the second column, and `fix` leaves it as it is, unless the configuration names the rule: with options of its own, or in `only_rules` or `opt_in_rules`. Then the rule works as in SwiftLint. Everything else these rules find is always reported.
 
-For `opening_brace`, `closure_parameter_position`, `function_name_whitespace`, `vertical_parameter_alignment` and `attribute_name_spacing` the formatter itself is asked, with the settings of `[fmt.swift]` or `.swift-format` that count for the file: a finding is left out only where the formatter leaves the line breaks as they are. The formatter also keeps a break after `func` that nothing needs, so the name of a function is put beside `func` first, and the finding is left out only when the formatter moves the name down again.
+For `opening_brace`, `closure_parameter_position`, `function_name_whitespace`, `vertical_parameter_alignment`, `attribute_name_spacing` and `statement_position` the formatter itself is asked, with the settings of `[fmt.swift]` or `.swift-format` that count for the file: a finding is left out only where the formatter leaves the line breaks as they are. The formatter also keeps a break after `func` that nothing needs, so the name of a function is put beside `func` first, and the finding is left out only when the formatter moves the name down again.
 
 | Rule                         | What swift-format writes                                                          |
 | ---------------------------- | --------------------------------------------------------------------------------- |
@@ -105,6 +105,10 @@ For `opening_brace`, `closure_parameter_position`, `function_name_whitespace`, `
 | colon                        | No space after the colon in `let (a:b) = c` and `case let a:B = c`                |
 | vertical_parameter_alignment | A parameter on the last line of the wrapped parameter before it                   |
 | attribute_name_spacing       | The type of `@escaping` on the next line                                          |
+| statement_position           | `else` and `catch` below the `}`, with `lineBreakBeforeControlFlowKeywords`       |
+| switch_case_alignment        | `case` deeper than its `switch`, with `indentSwitchCaseLabels`                    |
+| trailing_whitespace          | The indentation of an empty line, with `indentBlankLines`                         |
+| vertical_whitespace          | As many empty lines as `maximumBlankLines` allows                                 |
 
 `superfluous_disable_command` says nothing about a command for a rule whose findings the formatter repairs, such as `line_length` or `comma`, because a command that was needed before is often not needed after. It reports these too when the configuration names `superfluous_disable_command` itself.
 

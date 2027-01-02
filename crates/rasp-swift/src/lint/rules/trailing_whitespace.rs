@@ -1,7 +1,7 @@
 use super::Rule;
 use crate::lint::file::{File, Line};
 use crate::lint::options::Options;
-use crate::lint::report::Report;
+use crate::lint::report::{Layout, Report};
 use crate::syntax::{StringLiteralExprSyntax, TokenKind};
 
 pub const RULE: Rule = Rule::warning("trailing_whitespace", check);
@@ -34,6 +34,9 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
             continue;
         }
         report.at(end, REASON);
+        if text.is_empty() && file.written.settings().indent_blank_lines {
+            report.accept_from_formatter(end, Layout::Always);
+        }
         while texts.next_if(|text| text.end <= end).is_some() {}
         if texts.peek().is_none_or(|text| text.start >= line.end()) {
             report.edit(end, end..line.end(), "");

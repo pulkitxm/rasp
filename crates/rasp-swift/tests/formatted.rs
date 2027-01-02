@@ -175,6 +175,42 @@ fn a_type_below_escaping_stays_there() {
 }
 
 #[test]
+fn lint_accepts_what_a_setting_of_the_formatter_asks_for() {
+    for (rule, setting, source) in [
+        (
+            "statement_position",
+            "lineBreakBeforeControlFlowKeywords: true",
+            "if wall {\n  paint()\n} else if color {\n  paint()\n} else {\n  paint()\n}\ndo {\n  try paint()\n} catch {\n  paint()\n}\n",
+        ),
+        (
+            "switch_case_alignment",
+            "indentSwitchCaseLabels: true",
+            "switch wall {\ncase 1: paint()\ndefault: paint()\n}\n",
+        ),
+        (
+            "trailing_whitespace",
+            "indentBlankLines: true",
+            "func paint() {\n  wall()\n\n  wall()\n}\n",
+        ),
+        (
+            "vertical_whitespace",
+            "maximumBlankLines: 3",
+            "let wall = 1\n\n\n\nlet color = 2\n",
+        ),
+    ] {
+        let (text, fixed, found) = changed_back(source, &format!("{{{setting}}}"));
+        assert!(fixed.is_empty(), "{fixed:?}\n{text}");
+        assert!(found.is_empty(), "{found:?}\n{text}");
+        let found = found_with(&text, "{}");
+        assert!(!found.is_empty(), "{text}");
+        assert!(found.iter().all(|found| found == rule), "{found:?}");
+    }
+    let many = "let wall = 1\n\n\n\n\nlet color = 2\n";
+    let found = found_with(many, "{maximumBlankLines: 3}");
+    assert_eq!(found, ["vertical_whitespace"]);
+}
+
+#[test]
 fn a_rule_that_the_configuration_names_still_applies() {
     for (rule, source) in SAMPLES {
         let source = formatted(source);
