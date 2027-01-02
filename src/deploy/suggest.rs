@@ -138,7 +138,7 @@ fn of_a_wrangler_file(root: &Path) -> Option<String> {
             .iter()
             .map(|name| folder.join(name))
             .find(|file| file.is_file())?;
-        Some((folder, std::fs::read_to_string(file).ok()?))
+        Some((folder, crate::engine::read_text(file).ok()?))
     })?;
     let recipe = if text.contains("pages_build_output_dir") {
         "cloudflare-pages"
@@ -222,7 +222,7 @@ fn secrets(text: &str) -> BTreeSet<String> {
 
 fn of_the_hosted_ci(root: &Path) -> Option<String> {
     for file in hosted_files(root) {
-        let Ok(text) = std::fs::read_to_string(&file) else {
+        let Ok(text) = crate::engine::read_text(&file) else {
             continue;
         };
         let present: Vec<(Regex, &Service)> = SERVICES

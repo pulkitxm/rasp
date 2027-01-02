@@ -1574,7 +1574,7 @@ pub(crate) fn rebased(root: &Path, home: &Home, mut diagnostic: Diagnostic) -> D
 pub(crate) fn read_text(path: impl AsRef<Path>) -> std::io::Result<String> {
     let path = path.as_ref();
     rasp_write::has_space_to_read(path)?;
-    let mut text = rasp_write::once_let_go(path, || std::fs::read_to_string(path))?;
+    let mut text = rasp_write::once_let_go(path, || rasp_write::text_of_file(path))?;
     if text.starts_with('\u{feff}') {
         text.replace_range(..'\u{feff}'.len_utf8(), "");
     }
