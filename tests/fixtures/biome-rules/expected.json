@@ -834,9 +834,6 @@
     ]
   },
   "noRedundantUseStrict": {
-    "commonJsValid.js": [
-      "2:1"
-    ],
     "invalid-with-trivia.js": [
       "5:1"
     ],

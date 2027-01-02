@@ -135,19 +135,19 @@ fn a_fix_that_can_change_what_code_does_is_only_a_suggestion() {
             "noUnnecessaryTemplateExpression",
             "a.js",
             "export const text = `\\0${\"1\"}`;\n",
-            "export const text = \"\\01\";\n",
+            "export const text = \"\\x001\";\n",
         ),
         (
             "noUselessContinue",
             "a.js",
-            "for (const shop of shops) {\n  try {\n    open(shop);\n  } finally {\n    continue;\n  }\n}\n",
-            "finally {",
+            "for (const shop of shops) {\n  open(shop);\n  continue;\n}\n",
+            "for (const shop of shops) {\n  open(shop);\n}\n",
         ),
         (
             "useSimpleNumberKeys",
             "a.js",
             "export const prices = { 9007199254740993n: 1, 0o10: 2 };\n",
-            "{ 9007199254740993: 1, 8: 2 }",
+            "{ \"9007199254740993\": 1, 8: 2 }",
         ),
         (
             "useStrictMode",
@@ -164,14 +164,14 @@ fn a_fix_that_can_change_what_code_does_is_only_a_suggestion() {
         (
             "noProcessGlobal",
             "a.js",
-            "module.exports = process.argv;\n",
-            "import process from \"node:process\";",
+            "export const words = process.argv;\n",
+            "import process from \"node:process\";\nexport const words = process.argv;\n",
         ),
         (
             "useArrowFunction",
             "a.js",
-            "const Shop = function () {};\nexport const shop = new Shop();\n",
-            "const Shop = () => {};\nexport const shop = new Shop();\n",
+            "export const open = function (shop) { return shop; };\n",
+            "export const open = (shop) => shop;\n",
         ),
         (
             "useExportType",
@@ -228,6 +228,303 @@ fn a_fix_that_keeps_what_code_does_is_written_by_fix_alone() {
         drop(repo.lint(&["--fix"]));
         assert_eq!(repo.read(file), after, "{rule}");
     }
+}
+
+fn fixed(rule: &str, file: &str, before: &str) -> String {
+    let repo = Repo::new(rule, "");
+    repo.write(file, before);
+    drop(repo.lint(&["--fix", "--fix-suggestions"]));
+    repo.read(file)
+}
+
+fn is_found(rule: &str, file: &str, text: &str) -> bool {
+    let repo = Repo::new(rule, "");
+    repo.write(file, text);
+    !repo.found().is_empty()
+}
+
+fn stays_as_it_is(rule: &str, file: &str, texts: &[&str]) {
+    for text in texts {
+        assert!(is_found(rule, file, text), "{rule} finds nothing in {text}");
+        assert_eq!(fixed(rule, file, text), *text, "{rule}");
+    }
+}
+
+fn is_no_finding(rule: &str, file: &str, texts: &[&str]) {
+    for text in texts {
+        assert!(!is_found(rule, file, text), "{rule} reports {text}");
+    }
+}
+
+#[test]
+fn a_suggested_fix_never_drops_a_comment() {
+    stays_as_it_is(
+        "noFlatMapIdentity",
+        "a.js",
+        &["export const all = shops.flatMap(/* same */ (shop) => shop);\n"],
+    );
+    stays_as_it_is(
+        "useArrowFunction",
+        "a.js",
+        &["export const open = function /* late */ () { return 1; };\n"],
+    );
+    stays_as_it_is(
+        "noUselessContinue",
+        "a.js",
+        &["for (const shop of shops) {\n  open(shop);\n  continue; // next one\n}\n"],
+    );
+}
+
+#[test]
+fn a_fix_writes_the_line_ends_of_its_file() {
+    assert_eq!(
+        fixed("useStrictMode", "a.cjs", "total = 1;\r\nsum = 2;\r\n"),
+        "\"use strict\";\r\ntotal = 1;\r\nsum = 2;\r\n"
+    );
+}
+
+#[test]
+fn a_template_with_a_lone_carriage_return_stays() {
+    is_no_finding(
+        "noUnusedTemplateLiteral",
+        "a.js",
+        &["export const lines = `a\rb`;\n"],
+    );
+}
+
+#[test]
+fn a_callback_that_makes_something_new_is_no_identity() {
+    is_no_finding(
+        "noFlatMapIdentity",
+        "a.js",
+        &[
+            "shops.flatMap(async (shop) => shop);\n",
+            "shops.flatMap(function* (shop) { return shop; });\n",
+            "shops.flatMap(({ name }) => ({ name }));\n",
+            "shops.flatMap(([name]) => [name]);\n",
+        ],
+    );
+    assert_eq!(
+        fixed(
+            "noFlatMapIdentity",
+            "a.ts",
+            "shops.flatMap<Shop>((shop) => shop);\n"
+        ),
+        "shops.flat();\n"
+    );
+}
+
+#[test]
+fn a_continue_in_finally_is_not_useless() {
+    is_no_finding(
+        "noUselessContinue",
+        "a.js",
+        &[
+            "for (const shop of shops) {\n  try {\n    open(shop);\n  } finally {\n    continue;\n  }\n}\n",
+        ],
+    );
+}
+
+#[test]
+fn a_key_that_no_number_can_hold_keeps_its_value() {
+    stays_as_it_is(
+        "useSimpleNumberKeys",
+        "a.js",
+        &["export const prices = { 0x20000000000001n: 1 };\n"],
+    );
+}
+
+#[test]
+fn a_comment_of_one_line_stays_a_comment() {
+    assert_eq!(
+        fixed(
+            "useSingleJsDocAsterisk",
+            "a.js",
+            "/** **/\nexport const total = 1;\n"
+        ),
+        "/** */\nexport const total = 1;\n"
+    );
+}
+
+#[test]
+fn a_redirect_becomes_a_redirect() {
+    assert_eq!(
+        fixed(
+            "useStaticResponseMethods",
+            "a.js",
+            "new Response(null, { status: 302, headers: { Location: 'https://example.com/\"a\"' } });\n"
+        ),
+        "Response.redirect('https://example.com/\"a\"', 302);\n"
+    );
+}
+
+#[test]
+fn an_escape_is_not_written_in_capitals() {
+    stays_as_it_is(
+        "noStringCaseMismatch",
+        "a.js",
+        &["export const same = name.toUpperCase() === \"ab\\n\";\n"],
+    );
+}
+
+#[test]
+fn a_title_that_stands_right_after_svg_is_seen() {
+    is_no_finding(
+        "noSvgWithoutTitle",
+        "a.jsx",
+        &["export const icon = <svg><title>Shop</title></svg>;\n"],
+    );
+}
+
+#[test]
+fn the_this_of_a_static_method_is_replaced_only_by_its_own_class() {
+    is_no_finding(
+        "noThisInStatic",
+        "a.ts",
+        &[
+            "class Shop { static open() { return class { shop = this; }; } }\n",
+            "class Shop { static open(this: Door) { return this.key; } }\n",
+        ],
+    );
+    stays_as_it_is(
+        "noThisInStatic",
+        "a.js",
+        &[
+            "class Shop extends Place { static open() { return super.open(); } }\n",
+            "class Shop { static open(Shop) { return this.key; } }\n",
+            "class Shop { static open() { const Shop = 1; return this.key + Shop; } }\n",
+        ],
+    );
+}
+
+#[test]
+fn a_rule_about_modules_knows_a_commonjs_file() {
+    let shop = "const shop = require(\"./shop\");\n";
+    is_no_finding(
+        "noGlobalDirnameFilename",
+        "a.js",
+        &[&format!("{shop}shop.open(__dirname);\n")],
+    );
+    is_no_finding(
+        "noRedundantUseStrict",
+        "a.js",
+        &[
+            &format!("\"use strict\";\n{shop}"),
+            "\"use strict\";\nmodule.exports = () => this;\n",
+        ],
+    );
+    assert_eq!(
+        fixed(
+            "noRedundantUseStrict",
+            "a.js",
+            "\"use strict\";\nexports.open = function () {\n  \"use strict\";\n  return 1;\n};\n"
+        ),
+        "\"use strict\";\nexports.open = function () {\n  return 1;\n};\n"
+    );
+    stays_as_it_is(
+        "noProcessGlobal",
+        "a.js",
+        &[&format!("{shop}shop.open(process.argv);\n")],
+    );
+    for (kind, found) in [("module", true), ("commonjs", false)] {
+        let repo = Repo::new("noGlobalDirnameFilename", "");
+        repo.write("package.json", &format!("{{ \"type\": \"{kind}\" }}\n"));
+        repo.write("a.js", "open(__dirname);\n");
+        assert_eq!(!repo.found().is_empty(), found, "{kind}");
+    }
+}
+
+#[test]
+fn process_is_imported_once_and_only_where_it_is_there() {
+    assert_eq!(
+        fixed(
+            "noProcessGlobal",
+            "a.js",
+            "import { open } from \"./shop\";\nopen(process.argv, process.env, globalThis.process);\n"
+        ),
+        "import { open } from \"./shop\";\nimport process from \"node:process\";\nopen(process.argv, process.env, globalThis.process);\n"
+    );
+    stays_as_it_is(
+        "noProcessGlobal",
+        "a.js",
+        &["export const isNode = typeof process !== \"undefined\" && process.version;\n"],
+    );
+}
+
+#[test]
+fn use_strict_is_not_added_to_a_file_that_then_no_longer_parses() {
+    stays_as_it_is(
+        "useStrictMode",
+        "a.cjs",
+        &[
+            "with (shop) open();\n",
+            "exports.mode = 0644;\n",
+            "exports.bell = \"\\7\";\n",
+            "delete shop;\n",
+        ],
+    );
+}
+
+#[test]
+fn a_function_that_is_used_as_a_class_stays_a_function() {
+    is_no_finding(
+        "useArrowFunction",
+        "a.js",
+        &[
+            "const Shop = function () {};\nexport const shop = new Shop();\n",
+            "exports.Shop = function () {};\nexports.Shop.prototype.open = 1;\n",
+            "const Shop = function () {};\nexport class Bakery extends Shop {}\n",
+            "const Shop = function () {};\nexport const isShop = (it) => it instanceof Shop;\n",
+            "const Shop = function () {};\nutil.inherits(Shop, Place);\n",
+        ],
+    );
+    stays_as_it_is(
+        "useArrowFunction",
+        "a.js",
+        &[
+            "Shop.mockImplementation(function () { return shop; });\n",
+            "const Shop = vi.fn(function () { return shop; });\n",
+        ],
+    );
+}
+
+#[test]
+fn an_arrow_function_still_parses_and_keeps_its_statements() {
+    stays_as_it_is(
+        "useArrowFunction",
+        "a.js",
+        &["export const open = function () // late\n{ return 1; };\n"],
+    );
+    stays_as_it_is(
+        "useArrowFunction",
+        "a.cjs",
+        &["exports.open = function (shop, shop) { return shop; };\n"],
+    );
+    assert_eq!(
+        fixed(
+            "useArrowFunction",
+            "a.js",
+            "export const open = function () { return shop(); function shop() { return 1; } };\n"
+        ),
+        "export const open = () => { return shop(); function shop() { return 1; } };\n"
+    );
+}
+
+#[test]
+fn a_server_function_with_a_plain_return_type_gets_no_async() {
+    stays_as_it_is(
+        "useReactAsyncServerFunction",
+        "a.ts",
+        &["\"use server\";\nexport function count(): number { return 1; }\n"],
+    );
+    assert_eq!(
+        fixed(
+            "useReactAsyncServerFunction",
+            "a.ts",
+            "\"use server\";\nexport function count(): Promise<number> { return load(); }\n"
+        ),
+        "\"use server\";\nexport async function count(): Promise<number> { return load(); }\n"
+    );
 }
 
 #[test]
