@@ -168,11 +168,11 @@ fn with_many_folders(root: &Path, count: usize) {
     for name in &names {
         write(root, &format!("{name}/src/a.ts"), "export {};\n");
     }
-    let named = names.join("\", \"");
+    let listed = names.join("\", \"");
     write(
         root,
         "app/settings.gradle",
-        &format!("includeFlat \"{named}\"\n"),
+        &format!("includeFlat \"{listed}\"\n"),
     );
 }
 
