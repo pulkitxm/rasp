@@ -4,8 +4,9 @@ use std::process::{Child, Command, Output, Stdio};
 use std::thread::sleep;
 use std::time::Duration;
 
-use super::served::Served;
-use super::{Limits, Outcome, ask};
+#[cfg(feature = "sql")]
+use super::{Limits, served::Served};
+use super::{Outcome, ask};
 
 const PAUSED: &str = "RASP_TEST_PAUSED";
 const LIMIT: Duration = Duration::from_secs(4);
@@ -56,6 +57,7 @@ fn paused_while(work: impl FnOnce()) {
     assert!(shown.contains("1 passed"), "{shown}");
 }
 
+#[cfg(feature = "sql")]
 #[test]
 fn a_pause_of_rasp_does_not_count_as_waiting_for_a_helper() {
     paused_while(|| {
