@@ -789,6 +789,31 @@ pub(crate) fn scope_of(rel: &str) -> Vec<String> {
     parts
 }
 
+fn literal(syntax: Syntax, key: &str) -> String {
+    let is_vue = syntax == Syntax::Vue;
+    let quote = if is_vue { '\'' } else { '"' };
+    let mut out = String::from(quote);
+    let mut chars = key.chars().peekable();
+    while let Some(c) = chars.next() {
+        let next = chars.peek().copied().unwrap_or(' ');
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c == quote => out.extend(['\\', c]),
+            '"' if is_vue => out.push_str("\\u0022"),
+            '&' if is_vue && (next.is_ascii_alphanumeric() || next == '#') => {
+                out.push_str("\\u0026");
+            }
+            '}' if is_vue && next == '}' => out.push_str("\\u007d"),
+            c => out.push(c),
+        }
+    }
+    out.push(quote);
+    out
+}
+
 pub(crate) fn call(
     syntax: Syntax,
     function: Option<&str>,
@@ -800,7 +825,7 @@ pub(crate) fn call(
         Syntax::Vue => "$t",
         Syntax::Svelte => "$_",
     });
-    let quote = if syntax == Syntax::Vue { '\'' } else { '"' };
+    let key = literal(syntax, key);
     let values = args
         .iter()
         .map(|(name, expression)| {
@@ -813,11 +838,11 @@ pub(crate) fn call(
         .collect::<Vec<_>>()
         .join(", ");
     if args.is_empty() {
-        format!("{function}({quote}{key}{quote})")
+        format!("{function}({key})")
     } else if syntax == Syntax::Svelte {
-        format!("{function}({quote}{key}{quote}, {{ values: {{ {values} }} }})")
+        format!("{function}({key}, {{ values: {{ {values} }} }})")
     } else {
-        format!("{function}({quote}{key}{quote}, {{ {values} }})")
+        format!("{function}({key}, {{ {values} }})")
     }
 }
 

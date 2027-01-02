@@ -5,6 +5,7 @@ use serde_json::Value;
 
 const SVELTE: &str = r#"{"dependencies":{"svelte-i18n":"4"}}"#;
 const VUE: &str = r#"{"dependencies":{"vue-i18n":"9"}}"#;
+const REACT: &str = r#"{"dependencies":{"react-i18next":"15"}}"#;
 
 struct Extracted {
     file: String,
@@ -165,4 +166,18 @@ fn text_below_v_pre_stays() {
     let found = extract(VUE, r#"{"x":"X"}"#, "Pre.vue", before);
     let after = before.replace("Yes", "{{ $t('pre.yes') }}");
     assert_eq!(found.file, after, "{}", found.said);
+}
+
+#[test]
+fn a_key_with_quotes_is_written_as_one_string() {
+    let catalog = r#"{"Don't \"go\" &amp; {a}}":"Stay here"}"#;
+    let vue = "<template><p title=\"Stay here\">Stay here</p></template>\n";
+    let found = extract(VUE, catalog, "A.vue", vue);
+    let key = r"$t('Don\'t \u0022go\u0022 \u0026amp; {a\u007d}')";
+    let after = format!("<template><p :title=\"{key}\">{{{{ {key} }}}}</p></template>\n");
+    assert_eq!(found.file, after, "{}", found.said);
+    let jsx = "export const A = () => <p>Stay here</p>;\n";
+    let found = extract(REACT, catalog, "A.jsx", jsx);
+    let key = r#"{t("Don't \"go\" &amp; {a}}")}"#;
+    assert_eq!(found.file, jsx.replace("Stay here", key), "{}", found.said);
 }
