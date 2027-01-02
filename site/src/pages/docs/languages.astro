@@ -8,7 +8,7 @@ export const overview: string[][] = [
     "ruff format 0.17.7",
     "ruff check 0.17.7",
     "compiled in",
-    "`ruff.toml`, `.ruff.toml`, `pyproject.toml`, `[fmt.python]`, `[lint.python]`",
+    "`[fmt.python]`, `[lint.python]`; also `ruff.toml` and `pyproject.toml`",
     "ruff codes, such as `F401`",
   ],
   [
@@ -16,7 +16,7 @@ export const overview: string[][] = [
     "oxc_formatter, or Biome's formatter under a `biome.json`",
     "oxlint 1.98.0",
     "compiled in",
-    "`[fmt]` and `[lint.javascript]`; without them a Prettier config, `biome.json`, `.editorconfig`, `.oxlintrc.json` or `oxlint.config.ts`",
+    "`[fmt]`, `[lint.javascript]`; also the config of Prettier, Biome, EditorConfig or oxlint",
     "oxlint names, such as `eslint(no-debugger)`",
   ],
   [
@@ -24,7 +24,7 @@ export const overview: string[][] = [
     "oxc_formatter_htmlish",
     "oxlint for the scripts of Vue, Astro and, with `html = true`, HTML files, and the `html-` rules of `rasp check` for HTML",
     "compiled in",
-    "Prettier config, `biome.json`, `.editorconfig`, `[fmt.html]`, `[rules]`",
+    "`[fmt.html]`, `[lint.javascript]`, `[rules]`; also the config of Prettier, Biome or EditorConfig",
     "oxlint names, and rasp names such as `html-button-type`",
   ],
   [
@@ -32,7 +32,7 @@ export const overview: string[][] = [
     "port of prettier-plugin-svelte",
     "oxlint",
     "compiled in",
-    "Prettier config, `biome.json`, `.editorconfig`, `[fmt.html]`",
+    "`[fmt.html]`, `[lint.javascript]`; also the config of Prettier, Biome or EditorConfig",
     "oxlint names",
   ],
   [
@@ -40,7 +40,7 @@ export const overview: string[][] = [
     "oxc_formatter_css",
     "the `css-` rules of `rasp check`, for CSS",
     "compiled in",
-    "Prettier config, `biome.json`, `.editorconfig`, `[fmt.css]`, `[rules]`",
+    "`[fmt.css]`, `[rules]`; also the config of Prettier, Biome or EditorConfig",
     "rasp names, such as `css-unknown-unit`",
   ],
   [
@@ -48,7 +48,7 @@ export const overview: string[][] = [
     "oxc_formatter_json",
     "`json-syntax` and the other `json-` rules of `rasp check`",
     "compiled in",
-    "Prettier config, `biome.json`, `.editorconfig`, `[fmt.json]`, `[rules]`",
+    "`[fmt.json]`, `[rules]`; also the config of Prettier, Biome or EditorConfig",
     "rasp names, such as `json-duplicate-keys`",
   ],
   [
@@ -72,7 +72,7 @@ export const overview: string[][] = [
     "sqruff 0.44.0",
     "sqruff 0.44.0",
     "compiled in",
-    "`.sqruff`, `.sqlfluff`, `[sql]`",
+    "`[sql]` for the dialect; options of sqruff from `.sqruff` or `.sqlfluff`",
     "`sqruff/LT01`",
   ],
   [
@@ -88,7 +88,7 @@ export const overview: string[][] = [
     "",
     "hadolint 2.16.1 rules, compiled into rasp",
     "compiled in, ShellCheck managed",
-    "`.hadolint.yaml`",
+    "`[rules]`; options from `.hadolint.yaml`",
     "`hadolint/DL3008`",
   ],
   [
@@ -96,7 +96,7 @@ export const overview: string[][] = [
     "",
     "actionlint 1.7.12 rules, compiled into rasp",
     "compiled in, ShellCheck managed",
-    "`[lint.actions]` or `.github/actionlint.yaml`",
+    "`[lint.actions]`; without it `.github/actionlint.yaml`",
     "`actionlint/expression`",
   ],
   [
@@ -104,7 +104,7 @@ export const overview: string[][] = [
     "gofmt from Go 1.27.5",
     "`go vet`, `go mod tidy -diff`",
     "gofmt compiled in, vet from your toolchain or its untyped checks compiled in",
-    "`[fmt.go]`",
+    "`[fmt.go]`, `[rules]`",
     "`govet/printf`, `gomod/tidy`",
   ],
   [
@@ -112,7 +112,7 @@ export const overview: string[][] = [
     "rustfmt 1.11.0, ported",
     "`cargo clippy`",
     "formatter compiled in, clippy from your toolchain",
-    "`Cargo.toml`, `rustfmt.toml`, `clippy.toml`",
+    "`[rules]`; options from `Cargo.toml`, `rustfmt.toml` and `clippy.toml`",
     "`clippy/eq_op`, `rustc/unused_variables`",
   ],
   [
@@ -120,7 +120,7 @@ export const overview: string[][] = [
     "swift-format 6.4.4",
     "SwiftLint 0.65.1 and the rules of swift-format",
     "compiled in",
-    "`.swift-format` or `[fmt.swift]`, `.swiftlint.yml`",
+    "`[fmt.swift]`, `[rules]`; options of SwiftLint from `.swiftlint.yml`",
     "`swiftlint/identifier_name`, `swift-format/NeverForceUnwrap`",
   ],
   [
@@ -128,7 +128,7 @@ export const overview: string[][] = [
     "ktlint 2.0.0, reimplemented",
     "ktlint 2.0.0, reimplemented",
     "compiled into rasp",
-    "`.editorconfig`",
+    "`[rules]`; options of ktlint from `.editorconfig`",
     "`ktlint/standard/indent`",
   ],
   [
@@ -136,7 +136,7 @@ export const overview: string[][] = [
     "built-in, as dart format 3.14",
     "dart analyze",
     "compiled in, linting with your SDK",
-    "`analysis_options.yaml`",
+    "`[rules]`; options from `analysis_options.yaml`",
     "`dart/unused_import`",
   ],
   [
@@ -144,7 +144,7 @@ export const overview: string[][] = [
     "built in, as terraform fmt 1.17.3",
     "built in, as tflint 0.66.0",
     "compiled in",
-    "`.tflint.hcl`, `[lint.terraform]`",
+    "`[lint.terraform]`, `[rules]`; options of tflint from `.tflint.hcl`",
     "`tflint/terraform_required_version`, `terraform/unknown-argument`",
   ],
   [
@@ -152,7 +152,7 @@ export const overview: string[][] = [
     "rasp's port of clang-format 23.1.8",
     "clang-tidy 23.1.7",
     "formatter built in, clang-tidy managed",
-    "`.clang-format`, `.clang-tidy`, `compile_commands.json`, `[lint.cpp]`",
+    "`[lint.cpp]`, `[rules]`; layout from `.clang-format`",
     "`clang-tidy/bugprone-branch-clone`",
   ],
   [
@@ -160,7 +160,7 @@ export const overview: string[][] = [
     "google-java-format 2.0.0, reimplemented",
     "Checkstyle 14.5.0 or PMD 7.30.0",
     "compiled into rasp; the official linter on your Java when your rules file has something else",
-    "`checkstyle.xml`, `pmd.xml`, `[fmt.java]`, `[lint.java]`",
+    "`[fmt.java]`, `[lint.java]`, and the rules file that `config` names",
     "`checkstyle/WhitespaceAround`, `pmd/UnnecessaryImport`",
   ],
   [
@@ -168,7 +168,7 @@ export const overview: string[][] = [
     "built in, as buf format 1.76.0",
     "built in, as buf lint and buf breaking 1.76.0",
     "compiled in",
-    "`buf.yaml`, `[lint.protobuf]`",
+    "`[lint.protobuf]`, `[rules]`; modules and rules from `buf.yaml`",
     "`buf/PACKAGE_DEFINED`",
   ],
   [
@@ -184,141 +184,208 @@ export const overview: string[][] = [
     "RuboCop 1.93.0, layout cops only",
     "RuboCop 1.93.0",
     "compiled in",
-    "`.rubocop.yml`, `.standard.yml`, `[ruby]`",
+    "`[ruby]`, `[rules]`; options of cops from `.rubocop.yml` or `.standard.yml`",
     "`rubocop/Style/StringLiterals`",
   ],
 ];
 
 const sections: Section[] = [
   {
+    title: "Settings",
+    blocks: [
+      "The settings go into `rasp.toml`. `[fmt]` has the layout, `[lint]` the linters and `[rules]` the level of a rule:",
+      {
+        title: "rasp.toml",
+        lang: "toml",
+        code: '[fmt]\nprint_width = 100\n\n[fmt.python]\nprint_width = 88\n\n[lint.python]\nselect = ["E", "F", "I"]\n\n[lint.javascript.rules]\neqeqeq = "error"\n\n[rules]\n"hadolint/DL3008" = "warn"\n"shellcheck/SC2034" = "off"\n\n[[overrides]]\nfiles = ["legacy/**"]\nrules = { clippy = "off" }',
+      },
+      "`[rules]` counts for every linter. Of ruff and oxlint it sets one rule at a time, such as `\"ruff/F401\"`; their groups and options go into `[lint.python]` and `[lint.javascript]`. [Configuration of rasp lint](/docs/commands/lint/#configuration) explains the names.",
+      "Some engines have no table in `rasp.toml` yet, or only one for a part of their settings. For these, rasp reads the file of the original tool, such as `.rubocop.yml`. The line `Settings` in the overview names both. A project may also still have a file that `rasp.toml` can replace, such as a `.prettierrc`, a `biome.json` or a `ruff.toml`. rasp reads it, and `rasp.toml` wins. [rasp config migrate](/docs/commands/config/) moves the settings of Prettier, Biome, oxlint, ESLint, actionlint and swift-format into `rasp.toml`.",
+    ],
+  },
+  {
     title: "How tools are installed",
     blocks: [
-      "There are three kinds of engine, and the table above says which one each language uses.",
+      "There are three kinds of engine, and the overview says which one each language uses.",
       {
         defs: [
           [
             "Compiled in",
-            "The engine is part of the rasp binary: ruff, oxc, oxlint, Biome's formatter crates, sqruff, the Dart formatter, mago's formatter, the word list of typos, rasp's own formatters and linters for Terraform and Protocol Buffers, and ports of prettier-plugin-svelte, gofmt, rustfmt, shfmt, clang-format, swift-format, SwiftLint, google-java-format, Checkstyle, PMD, ktlint, hadolint, actionlint and RuboCop. Nothing is installed, and no other program runs. PHP is formatted in a second copy of rasp.",
+            "The engine is a part of rasp. Nothing is installed, and no other program runs. This is the normal case: every formatter and most linters are compiled in.",
           ],
           [
             "Managed",
-            "rasp runs the official release binary of the tool at a pinned version. The first time a matching file needs it, rasp downloads it, checks it against a SHA-256 built into rasp, and caches it under your user cache directory: `~/.cache/rasp/tools` on macOS and Linux, `%LOCALAPPDATA%\\rasp\\tools` on Windows. A checksum mismatch is an error. Later runs use the cached copy.",
+            "rasp runs the official program in a fixed version. The first time a file needs it, rasp downloads it, compares it with a SHA-256 that is built into rasp, and keeps it in `~/.cache/rasp/tools` on macOS and Linux or `%LOCALAPPDATA%\\rasp\\tools` on Windows. A wrong checksum is an error. Later runs use the copy.",
           ],
           [
             "Your toolchain",
-            "Some tools ship only with a language's SDK, such as clippy, `go vet` and `dart`, so rasp runs the one you have. When one is missing, `rasp fmt` and `rasp lint` name it, do not count the files of that language as checked and exit `2`.",
+            "Some tools come only with the language, such as clippy, `go vet` and `dart`, so rasp runs the one that you have. When one is missing, `rasp lint` names it, does not count the files of that language as checked and exits `2`. To do without it, [turn the linter off](/docs/commands/lint/#configuration).",
           ],
         ],
       },
-      "Java linting with a rules file that has rules rasp does not have uses a managed jar that runs on your Java. rasp looks for `RASP_JAVA`, then `JAVA_HOME`, then `java` on `PATH`, and uses the first one that starts. When `RASP_JAVA` does not start, rasp says so and tries no other Java.",
-      { h3: "Environment variables" },
+      { h3: "Install tools ahead of time" },
+      "`rasp init` without options lists the languages that need a tool, downloads the managed ones and names the toolchains that the others need. Run it in the setup step of your CI, so that the tools are there before the real work:",
+      {
+        code: "$ rasp init\ngo: uses gofmt built into rasp, go vet and go mod tidy from your Go toolchain\nsql: uses sqruff, compiled into rasp\nterraform: uses a Terraform formatter and linter, compiled into rasp\nprotobuf: uses a Protocol Buffers formatter and linter, compiled into rasp\nc-family: clang-tidy 23.1.7 at /home/you/.cache/rasp/tools/clang-tidy-23.1.7/clang_tidy/data/bin/clang-tidy\nphp: mago 1.66.3 at /home/you/.cache/rasp/tools/mago-1.66.3/mago\n`rasp` finds no problems here\n`rasp lint` also runs the linters of the ecosystems above\nSet up 6 ecosystems in 3.4s",
+      },
+      { h3: "Work offline" },
+      "Engines that are compiled in, toolchains and managed tools that were downloaded before need no network. To prepare a machine, run `rasp init` once with a network, or restore the folder in `RASP_TOOLS_DIR` from the cache of your CI. `rasp init` does not count shell scripts inside of other files, such as `package.json`. In a project that has only those, run `rasp lint` once instead.",
+      "With `RASP_OFFLINE=1`, rasp never tries to download. A tool that is not there fails with `shellcheck 0.12.0 is not installed and RASP_OFFLINE is set`.",
+      { h3: "When a tool is missing" },
+      "Only the files of this tool fail. The other findings are printed, and the report ends with `✗ incomplete: shellcheck could not be installed` and exit code `2`.",
+      {
+        list: [
+          "rasp tries a download three times. Then it names the tool and the address.",
+          "For ShellCheck on scripts inside of other files, such as makefiles, rasp prints a warning, and neither the exit code nor a pipeline fails.",
+          "`--output-format json` sets `summary.complete` to `false` and lists the tool under `failed`, with `notInstalled` or `missing` as its `problem`. SARIF marks the run as unsuccessful, and JUnit counts an error.",
+          "`rasp run` marks the task `lint incomplete: shellcheck could not be installed, exit 2` and fails with exit code `1`.",
+          "`--verbose` prints everything that a failed tool wrote.",
+        ],
+      },
+      { h3: "Networks and systems" },
+      {
+        list: [
+          "rasp reads `HTTPS_PROXY`, `NO_PROXY`, and the certificates of your system or those in `SSL_CERT_FILE`.",
+          "When the cache folder cannot be written or runs no programs, tools go to a private folder in the temporary directory, and one line says so. A folder in `RASP_TOOLS_DIR` that rasp cannot write is an error.",
+          "On Alpine and other Linux systems without glibc, rasp takes the musl builds. clang-tidy has none for arm64, and distroless images and NixOS lack the loader that it needs. The message says what is missing and which variable names your own program.",
+          "`rasp schema validate` downloads schemas, not tools, and has its own `--offline`.",
+        ],
+      },
+    ],
+  },
+  {
+    title: "Environment variables",
+    blocks: [
+      "rasp needs none of them. They are for special networks, CI and programs of your own:",
       {
         table: {
           head: ["Variable", "Effect"],
           rows: [
             [
               "`RASP_TOOLS_DIR`",
-              "Cache managed tools in this directory instead of the user cache. Point it at a folder your CI caches.",
+              "Keep managed tools in this folder. Point it at a folder that your CI caches.",
             ],
             [
               "`RASP_TOOLS_MIRROR`",
-              "Download managed tools from this address instead, for a network that cannot reach GitHub or PyPI. rasp adds the host and path of the official download, so with `https://mirror.example.com/tools` it asks for `https://mirror.example.com/tools/github.com/koalaman/shellcheck/releases/download/...`. The checksums stay the ones built into rasp.",
+              "Download managed tools from this address, for a network that cannot reach GitHub or PyPI. rasp adds the host and path of the official download, so with `https://mirror.example.com/tools` it asks for `https://mirror.example.com/tools/github.com/koalaman/shellcheck/releases/download/...`. The checksums stay the same.",
             ],
             [
               "`RASP_OFFLINE`",
-              "Never download. Empty, `0`, `false`, `no` and `off` count as not set, as in every variable of rasp that turns something on or off. A tool that is not cached fails with `shellcheck 0.12.0 is not installed and RASP_OFFLINE is set`, or the same message for another tool.",
+              "Never download. Empty, `0`, `false`, `no` and `off` count as not set.",
             ],
             [
               "`RASP_SHELLCHECK`, `RASP_CLANG_TIDY`, `RASP_CHECKSTYLE`, `RASP_PMD`, `RASP_MAGO`, `RASP_LYCHEE`",
-              "Use this binary instead of the managed one. Needed on a platform the tool publishes no build for.",
+              "Use this program instead of the managed one, for example on a system that the tool has no build for.",
             ],
             [
               "`RASP_GO`, `RASP_CARGO`, `RASP_DART`, `RASP_RUBOCOP`, `RASP_JAVA`",
-              "Use this toolchain binary instead of the one on `PATH`.",
+              "Use this program instead of the one on `PATH`. For Java, rasp looks at `RASP_JAVA`, then `JAVA_HOME`, then `PATH`.",
+            ],
+            [
+              "`RASP_TFLINT`, `RASP_BUF`",
+              "The tflint and the buf that run the rules of plugins. Without them, the ones on `PATH` count.",
             ],
             [
               "`RASP_SHFMT`, `RASP_KTLINT`, `RASP_GOOGLE_JAVA_FORMAT`, `RASP_CLANG_FORMAT`, `RASP_RUSTFMT`, `RASP_SWIFT_FORMAT`, `RASP_SWIFTLINT`, `RASP_HADOLINT`, `RASP_ACTIONLINT`",
-              "No effect after 0.1.6, because rasp formats and lints these files itself. A run that would have used the program says so in a warning.",
+              "No effect after 0.1.6, because rasp does this work itself. A run that would have used the program says so in a warning.",
             ],
           ],
         },
       },
-      { h3: "Install tools ahead of time" },
-      "`rasp init` with no flags lists the ecosystems it finds, downloads their managed tools, and names the toolchain each of the others needs. Run it in a CI setup step so the tools land in the cache before the real work:",
-      {
-        code: "$ rasp init\ngo: uses gofmt built into rasp, go vet and go mod tidy from your Go toolchain\nsql: uses sqruff, compiled into rasp\nterraform: uses a Terraform formatter and linter, compiled into rasp\nprotobuf: uses a Protocol Buffers formatter and linter, compiled into rasp\nc-family: clang-tidy 23.1.7 at /home/you/.cache/rasp/tools/clang-tidy-23.1.7/clang_tidy/data/bin/clang-tidy\nphp: mago 1.66.3 at /home/you/.cache/rasp/tools/mago-1.66.3/mago\n`rasp` finds no problems here\n`rasp lint` also runs the linters of the ecosystems above\nSet up 6 ecosystems in 3.4s",
-      },
-      { h3: "Downloads and offline use" },
-      "A managed tool is downloaded once and then read from the cache. The tools a run needs are downloaded at the same time, each in several parts, and a download that was stopped goes on where it was on the next run. When several runs need the same tool, one downloads it and the others wait. A machine without a network keeps working with every tool it has already used, every engine compiled into rasp and every toolchain tool. A download that cannot connect within 10 seconds, stops sending data for 30 seconds, cannot find the host or gets a 429 or 5xx answer is retried twice, 1 and 3 seconds apart, with a line such as `rasp: retrying download of shellcheck 0.12.0 (attempt 2 of 3): ...` on stderr. With `RASP_OFFLINE=1` rasp does not try at all and the error is `shellcheck 0.12.0 is not installed and RASP_OFFLINE is set`.",
-      "When a tool cannot be had, only its files fail. `rasp fmt` downloads no tool. When the configuration of Ruby files asks for a gem that rasp does not know, it names that configuration, says `Install RuboCop and what the configuration asks for` and formats the rest. `rasp lint` prints the other tools' findings and `✗ incomplete: shellcheck could not be installed` instead of `✓ no problems`, with the error on stderr; its JSON report sets `summary.complete` to `false` and lists each tool under `failed`, with `notInstalled` as the `problem` of one that rasp could not download and `missing` for a program that rasp does not install itself, SARIF marks the run unsuccessful, and JUnit counts each tool as an error. `rasp fmt` and `rasp lint` exit `2`. Scripts inside of other files, such as `package.json` and makefiles, are the exception: when ShellCheck cannot be had for them, `rasp lint` prints a warning and `✗ incomplete: shellcheck could not check every script inside of other files`, and neither its exit code nor a pipeline fails for that. A program that rasp does not install itself, such as Java, the Dart SDK, Go or cargo, is handled the same way, as in `✗ incomplete: Java is not installed`, unless you [turn the tool off](/docs/commands/lint/). `rasp init` says which of them are missing. When a tool fails, the message is the line that says why, with its place in the file, so it is the same on every run; `--verbose` prints everything the tool wrote. `rasp run` marks the task `lint incomplete: shellcheck could not be installed, exit 2` and fails the pipeline with exit `1`. When the user cache directory cannot be written, runs no programs or has a full disk, tools go to a private folder in the temporary directory, `/tmp/rasp-tools-<user id>` on Linux, and one line says so. The tools themselves then get a cache folder below `RASP_CACHE_DIR`, `RASP_TOOLS_DIR` or the temporary folder. A directory in `RASP_TOOLS_DIR` that rasp cannot write fails before any download and says to set it to a writable directory. rasp reads `HTTPS_PROXY`, `NO_PROXY` and the certificates your system trusts, or those in `SSL_CERT_FILE`. On Linux without glibc, such as Alpine, rasp takes the musl builds. A tool whose only build needs glibc is reported the same way there, with the variable to set to your own binary. clang-tidy needs the loader of musl, which distroless images and NixOS do not have, and has no musl build for arm64; the message then says what is missing and the run exits `2`. To work offline, run `rasp init` once with a network (and `rasp lint` in a project whose only shell scripts are inside of other files, because `rasp init` does not count those), or restore `RASP_TOOLS_DIR` from a CI cache. `rasp schema validate` downloads schemas, not tools, and has its own `--offline` flag.",
-      { h3: "Rule levels" },
-      "Findings from managed and toolchain linters, and from sqruff, take their level from `[rules]` in `rasp.toml`, per rule or per tool, and `[[overrides]]` sets them per glob:",
-      {
-        code: '[rules]\n"shellcheck/SC2034" = "off"\n"hadolint/DL3008" = "warn"\nactionlint = "warn"\n\n[[overrides]]\nfiles = ["legacy/**"]\nrules = { clippy = "off" }',
-      },
-      "ruff and oxlint have tables of their own: `[lint.python]`, or a `ruff.toml`, and `[lint.javascript]`, or an `.oxlintrc.json` or `oxlint.config.ts`. When ruff cannot read its configuration, `rasp fmt` leaves the Markdown files with Python blocks below it alone, names each one and exits `2`.",
     ],
   },
   {
     title: "Web languages",
     blocks: [
-      "JavaScript, TypeScript, JSX, TSX, CSS, SCSS, Less, JSON, Markdown, MDX, YAML, TOML, GraphQL, HTML, Vue and Astro are formatted by the oxc formatters compiled into rasp, and Svelte by a port of prettier-plugin-svelte. They follow Prettier's output and read Prettier configs, `.editorconfig` and `[fmt]` in `rasp.toml`. In a project with a `biome.json`, JavaScript, TypeScript, JSON, CSS and GraphQL go through Biome's own formatter crates instead, unless a Prettier config is in the same folder or nearer to the file. A file Biome does not format takes the nearest Prettier config, as a project that runs both tools does; without one, SCSS and Less are formatted with Biome's settings, HTML too when `html.formatter.enabled` is true, and of a Vue, Svelte or Astro file the first script; the rest are left alone. The files in the `templates` folder of a Helm chart are Go templates, so all of them except Python files stay as written. A GraphQL file of only comments stays as written too and counts as skipped with a warning, because a GraphQL document needs a definition; Biome formats it. Measured parity with Prettier is on the [rasp fmt](/docs/commands/fmt/) page.",
-      "oxlint 1.98.0 lints JavaScript, TypeScript, JSX, TSX and the scripts in Vue, Svelte and Astro files, with every rule and plugin, `eslint-disable` directives and the same config discovery as oxlint: `[lint.javascript]` in `rasp.toml`, `.oxlintrc.json`, `.oxlintrc.jsonc`, `oxlint.config.ts` and `oxlint.config.mts`. A TypeScript config is run with the Node.js 22.18 or newer, Bun or Deno on your `PATH`; [rasp lint](/docs/commands/lint/#how-it-works) explains when its result is reused and when to run `rasp cache clean`. The `biome/` rules read scripts of their own and those of HTML pages, not the scripts in Vue, Svelte and Astro files. Rules of the ESLint plugins in `jsPlugins` need oxlint from npm: rasp leaves them out and names them in a warning. An ESLint config is not read: without an oxlint config, `rasp lint` names it, and `rasp config migrate` imports its rules. The lint rules of a Biome config and a Stylelint config are not read either, and `rasp lint` names them.",
-      "CSS, HTML and JSON have rules of their own in [`rasp check`](/docs/rules/), with names that start with `css-`, `html-` and `json-`. Most of them are off until `[rules]` in `rasp.toml` turns them on:",
+      "rasp formats JavaScript, TypeScript, JSX, TSX, CSS, SCSS, Less, JSON, Markdown, MDX, YAML, TOML, GraphQL, HTML, Vue, Svelte and Astro in the style of Prettier. oxlint 1.98.0 lints JavaScript, TypeScript, JSX, TSX and the scripts in Vue, Svelte and Astro files, with all of its rules and plugins. CSS, HTML and JSON have rules of their own in [`rasp check`](/docs/rules/), and most of them are off until `[rules]` turns them on:",
       {
         title: "rasp.toml",
         lang: "toml",
-        code: '[rules]\ncss-unknown-unit = "error"\nhtml-button-type = "error"\njson-duplicate-keys = "error"',
+        code: '[fmt]\nprint_width = 100\nsingle_quote = true\n\n[lint.javascript.rules]\neqeqeq = "error"\n\n[rules]\ncss-unknown-unit = "error"\nhtml-button-type = "error"\njson-duplicate-keys = "error"',
       },
-      "The `css-` rules read `.css` files and the `<style>` elements and `style` attributes of `.html` files, not SCSS or Less, and know the at-rules of Tailwind CSS 4, such as `@apply` and `@theme`, but not `@tailwind` and `theme()` of older versions. `html = true` in `[lint.javascript]` also runs `rasp lint` on the scripts of `.html` files. A style or a script with template tags such as `{{ }}` is named as not checked.",
+      "[rasp fmt](/docs/commands/fmt/) lists every layout option and how close the result is to Prettier. [rasp lint](/docs/commands/lint/#javascript-and-typescript) explains `[lint.javascript]`.",
+      {
+        list: [
+          "The `css-` rules read `.css` files and the `<style>` elements and `style` attributes of `.html` files, not SCSS or Less. They know the at-rules of Tailwind CSS 4, such as `@apply` and `@theme`, but not `@tailwind` and `theme()` of older versions.",
+          "`html = true` in `[lint.javascript]` also lints the scripts of `.html` files. A style or a script with template tags such as `{{ }}` is named as not checked.",
+          "The `biome/` rules read scripts of their own and those of HTML pages, not the scripts in Vue, Svelte and Astro files.",
+          "The files in the `templates` folder of a Helm chart are Go templates, so all of them except Python files stay as written.",
+          "A GraphQL file of only comments stays as written and counts as skipped.",
+          "rasp does not read the config of ESLint or Stylelint or the lint rules of Biome. `rasp lint` names the ones that it finds, and `rasp config migrate` imports the rules of ESLint and Biome.",
+          "Rules of the ESLint plugins in `js_plugins` need oxlint from npm. rasp leaves them out and names them in a warning.",
+        ],
+      },
+      { h3: "Projects with Prettier or Biome" },
+      "rasp also reads the Prettier config and the `.editorconfig` of a project, and an option in `[fmt]` wins over both. In a project with a `biome.json`, JavaScript, TypeScript, JSON, CSS and GraphQL go through the formatter of Biome, which is compiled in too, unless a Prettier config is in the same folder or nearer to the file.",
+      {
+        list: [
+          "A file that Biome does not format takes the nearest Prettier config.",
+          "Without a Prettier config, SCSS and Less get the settings of Biome, and HTML too when `html.formatter.enabled` is true. Of a Vue, Svelte or Astro file, the first script is formatted. The rest is left alone.",
+        ],
+      },
     ],
   },
   {
     title: "Python",
     blocks: [
-      "ruff 0.17.7 is compiled in. `rasp fmt` runs `ruff format` and `rasp lint` runs `ruff check`, each with ruff's own command line, so every ruff flag works and the output is ruff's. ruff finds `ruff.toml`, `.ruff.toml` and `pyproject.toml` as usual. `[fmt.python]` and `[lint.python]` in `rasp.toml` are passed to ruff as overrides and win over those files:",
+      "ruff 0.17.7 is compiled in. `rasp fmt` runs `ruff format` and `rasp lint` runs `ruff check`, and both take every option of ruff. The settings have the names of ruff in `[lint.python]` and those of rasp in `[fmt.python]`:",
       {
+        title: "rasp.toml",
+        lang: "toml",
         code: '[fmt.python]\nprint_width = 88\nsingle_quote = true\n\n[lint.python]\nline-length = 100\n\n[lint.python.lint]\nselect = ["E", "F", "I"]',
       },
+      "These tables win over a `ruff.toml`, `.ruff.toml` or `pyproject.toml`, which ruff finds as usual. When ruff cannot read such a file, `rasp fmt` leaves the Markdown files with Python blocks below it alone, names each one and exits `2`.",
     ],
   },
   {
     title: "SQL",
     blocks: [
-      "SQL runs on sqruff 0.44.0, compiled into rasp. `rasp fmt` applies the fixes of its layout rules and of keyword case, `rasp lint` reports sqruff's rules as `sqruff/LT01`, `sqruff/CP01` and so on, and `rasp lint --fix` applies sqruff's fixes. Settings come from `.sqruff` or `.sqlfluff` files, plus `-- noqa` comments in the SQL. rasp has the templaters `raw` and `placeholder` of sqruff. When a config names another one, such as `jinja`, set `templater = raw` in a `.sqruff` file beside it, and rasp reads around the tags:",
-      {
-        title: ".sqruff",
-        lang: "ini",
-        code: "[sqruff]\ndialect = postgres\nexclude_rules = LT05",
-      },
-      "To set only the dialect, `rasp.toml` is enough. For each file, the nearest `rasp.toml` that sets one counts:",
+      "sqruff 0.44.0 is compiled in. `rasp fmt` applies its layout rules and the case of keywords, `rasp lint` reports its rules as `sqruff/LT01`, and `rasp lint --fix` applies its fixes. Set the dialect of your database in `rasp.toml`:",
       {
         title: "rasp.toml",
         lang: "toml",
         code: '[sql]\ndialect = "postgres"',
       },
-      "A dialect in `.sqruff`, `.sqlfluff` or a `-- sqlfluff:dialect:` line wins over `rasp.toml`. `rasp.toml` wins over the `dialect` under `[sqlfluff]` in `setup.cfg`, `tox.ini` and `pep8.ini`, which sqruff does not read and rasp does. When none of them sets one, rasp reads each file as `ansi`, as sqruff does. For a file that `ansi` cannot read, it goes through these signs in order, tries the first four dialects they name and takes the first that can read the file:",
+      "For each file, the nearest `rasp.toml` that sets a dialect counts. A dialect in `.sqruff`, `.sqlfluff` or a `-- sqlfluff:dialect:` line wins over it. Comments such as `-- noqa` work.",
+      '`rasp.toml` has no table for the options of sqruff. `[rules]` turns a rule on or off, for example `"sqruff/LT05" = "off"`. For the options of a rule, rasp reads `.sqruff` or `.sqlfluff`.',
+      { h3: "Without a dialect" },
+      "rasp reads each file as `ansi`, the SQL standard. When that fails, it looks for signs of a database, tries the first four dialects they name and takes the first one that can read the file. The signs, in order:",
       {
         list: [
-          "The migration tool: `provider` in the Prisma schema for its `migrations` folder, `dialect` in `drizzle.config.*` for its `out` folder, and the settings of Supabase, sqlc, dbt, Flyway, Liquibase, Spring, Rails, Alembic and Django. A `migration_lock.toml` of Prisma wins over the schema, because Prisma writes it with the migrations. rasp looks for all of these in the folders around the file, up to the one that holds `.git`, and in the first 1,000 folders directly inside each of those. Without a `.git`, it stops at the outermost folder with a file such as `package.json` or `go.mod`, or after three folders.",
-          "The `.control` file or the PGXS `Makefile` of a Postgres extension.",
+          "The migration tool: Prisma, Drizzle, Supabase, sqlc, dbt, Flyway, Liquibase, Spring, Rails, Alembic or Django.",
+          "A Postgres extension, by its `.control` file or `Makefile`.",
           "The name of the file or of a folder around it, such as `mysql` or `schema_pg`.",
-          "The SQL itself, such as `::`, `$$` and the commands of `psql` for Postgres, backticks and `ENGINE=` for MySQL, or `GO` and `[name]` for SQL Server.",
-          "The SQL of the files around it, when more than three quarters of those with a sign point to one dialect. They do not speak against a setting, and against a name only when there are at least five of them, or when the file has a statement that databases add to standard SQL.",
-          "The settings above when they name other folders, and the only database driver in `package.json`, `go.mod` and similar files. Then the other dialects that the SQL itself points to, if it points there more than to the database that the project shows. A single sign that can also be a name, such as a table named `codec`, is not enough for that.",
-          "The parser. When none of these leads to a dialect that can read the file, rasp tries the statement that failed in a close relative, such as `mariadb` for `mysql`, and in the common dialects, `postgres` first, and takes the first one that can read the whole file. It never takes `tsql` this way, because `tsql` needs no semicolons and would hide a missing one. It takes a common dialect this way only when each statement that `ansi` cannot read holds keywords that databases add to standard SQL, such as `DROP CONSTRAINT`, `AS IDENTITY`, `QUALIFY` or `REGEXP`, and when no `;` or comma seems to be missing. Some dialects read a typo such as `(2 'bob')` as valid SQL, and where nothing points to such a dialect it is a mistake. When a setting, a name or a driver points to a database, only its close relatives are tried, and with drivers of several databases only those.",
+          "The SQL itself, such as `::` and `$$` for Postgres, backticks and `ENGINE=` for MySQL, or `GO` and `[name]` for SQL Server.",
+          "The SQL of the files around it, when more than three quarters of those with a sign point to one dialect.",
+          "The only database driver in `package.json`, `go.mod` and similar files.",
+          "At last, the common dialects, `postgres` first. This step needs a statement with keywords that databases add to the standard, such as `QUALIFY`, so that a typing mistake does not count as another dialect. It never takes `tsql`.",
         ],
       },
-      "A file in the migrations folder of Prisma, in the `out` folder of Drizzle or directly in a folder that `sqlc.yaml` lists has a set database. For it, rasp tries only that dialect, and `mariadb` beside `mysql`, so a file in the wrong dialect still fails. In a file that `sqlc.yaml` gives the engine `postgresql`, `@name` is a parameter. rasp passes over a `sqlc.yaml` or `profiles.yml` larger than 128 KiB, or with YAML aliases when it is larger than 16 KiB or has more than eight of them.",
-      "With a dialect that rasp chose, `rasp lint --fix` only moves text and changes the case of keywords, literals, known types and well-known functions. Types in mixed case, such as `String` of ClickHouse, keep it. The names of tables, columns and your own functions keep their case, because in some databases `Orders` and `orders` are two tables. The same goes for a file that `ansi` can read when one of these signs points to another dialect. Set the dialect to get the other fixes too.",
-      "When sqruff cannot parse a file in any of these dialects, rasp reads it once more with additions of its own: statements that sqruff lacks, such as `CREATE NONCLUSTERED INDEX` or `CREATE OPERATOR`, and the commands of `psql`, `sqlite3`, `mysql`, `sqlcmd` and SQL*Plus, such as `\\connect`, `.timeout`, `DELIMITER` and `:setvar`, which it keeps as they are. This reading takes the file as a whole, so sqruff gives up on one of more than a few hundred kilobytes. For a file with a sign, this second reading comes before the last step of the list. If all of that fails and no setting, name or driver points to a dialect, it tries `postgres`, `sparksql` and `duckdb` where another SQL file near it in the project is written in it and no driver names another database. A file that is still not SQL is named with the line. `rasp lint` and `rasp fmt --check` then fail, and `rasp fmt` leaves the file as it is with a warning. In a MySQL script with `DELIMITER $$`, `rasp fmt` keeps the lines and the indentation inside routines, and a `BEGIN` or a loop without its `END` is named too.",
-      "For a file that no reading knows, rasp shows sqruff stand-ins for the tags of a template, such as `{{ ref('a') }}` of dbt and Jinja or `${a}`. rasp keeps those tags byte for byte, checks and formats the rest, and names what was not checked with the warning `sqruff/unread`. In a file with a template only the rules that need no names run, and the warning lists them.",
-      "A file that none of them can read is still named as a file that could not be checked, and keeps the findings it has as `ansi`. For such a file, the note names the dialect that the project points to, or else the one that reads the most of it. Each run prints one line with what it chose or tried, and why:",
+      "Each run prints one line with what it chose and why:",
       {
         code: "note: no SQL dialect is set and ansi cannot read every file, so rasp chose mysql for 2 files (the name `mysql`), postgres for 1 file (prisma/schema.prisma), and tried tsql for 1 file (their syntax) and could not read it; to set one, write `dialect` under [sql] in rasp.toml",
       },
-      "A dialect you set applies to every file, including those that `ansi` can read. When rasp itself chose the dialect, it leaves out the rules of sqruff that report correct SQL there, unless `rules` in your `.sqruff` or `.sqlfluff` file asks for them by code, name or group: `RF01` for `oracle`, `CP03` and `CP05` for `clickhouse`, and `AM02` for `sqlite`. rasp chooses no dialect in which a string with `\\'` in it ends at another place than in a second dialect that fits the file too, and does not choose `tsql` for a file that calls a procedure without `EXEC`, because sqruff then reads almost any words as such a call: set the dialect for it.",
-      "rasp compares every SQL file before and after a fix and `rasp fmt` never writes one in which a name, a value, an operator or a comment would be lost or changed. `rasp lint --fix` never writes one that changed more than its rules intend, and only reports what a rule would fix by changing the result of a query, such as the order of columns. rasp names each file it leaves alone, and why. `rasp fmt --check` and `rasp lint` end with exit code 2 for a file they could not parse or check, and so does `rasp lint --fix` when it refuses a fix.",
+      "A dialect that you set applies to every file, also to those that `ansi` can read. When rasp chose it, two things are different:",
+      {
+        list: [
+          "`rasp lint --fix` only moves text and changes the case of keywords, literals, known types and well-known functions. Names keep their case, because in some databases `Orders` and `orders` are two tables.",
+          "rasp leaves out the rules of sqruff that report correct SQL in that dialect: `RF01` for `oracle`, `CP03` and `CP05` for `clickhouse`, and `AM02` for `sqlite`. `rules` in `.sqruff` or `.sqlfluff` turns them on.",
+        ],
+      },
+      { h3: "Details" },
+      {
+        list: [
+          "A file in the migrations folder of Prisma, in the `out` folder of Drizzle or directly in a folder that `sqlc.yaml` lists has a set database. rasp tries only that dialect, and `mariadb` beside `mysql`, so a file in the wrong dialect still fails.",
+          "rasp looks for the settings of these tools in the folders around the file, up to the one that holds `.git`. It passes over a `sqlc.yaml` or `profiles.yml` larger than 128 KiB.",
+          "Statements that sqruff lacks, such as `CREATE OPERATOR`, and commands of `psql`, `sqlite3`, `mysql`, `sqlcmd` and SQL*Plus, such as `\\connect` or `DELIMITER`, are kept as they are. This works for files up to a few hundred kilobytes.",
+          "In a MySQL script with `DELIMITER $$`, `rasp fmt` keeps the lines and the indentation inside of routines.",
+          "Tags of a template, such as `{{ ref('a') }}` of dbt and Jinja or `${a}`, are kept byte for byte. rasp checks and formats the rest, runs only the rules that need no names, and says what was not checked with the warning `sqruff/unread`.",
+          "rasp has the templaters `raw` and `placeholder` of sqruff. When a config names another one, such as `jinja`, set `templater = raw` in a `.sqruff` file beside it.",
+          "Set the dialect yourself for SQL Server files that call a procedure without `EXEC`, and for files with `\\'` in a string that two dialects read in different ways. rasp does not guess there.",
+          "`rasp fmt` never writes a file in which a name, a value, an operator or a comment would change. `rasp lint --fix` never writes one that changed more than its rules intend.",
+          "A file that could not be read is named with the line, and with the dialect that reads the most of it. `rasp lint` and `rasp fmt --check` then exit `2`, and `rasp fmt` leaves the file as it is.",
+        ],
+      },
     ],
   },
   {
@@ -356,149 +423,360 @@ const sections: Section[] = [
   {
     title: "Dockerfiles and GitHub Actions",
     blocks: [
-      "The rules of hadolint 2.16.1 are compiled into rasp, written from its public documentation and the output of the official program. They lint `Dockerfile`, `Containerfile`, `Dockerfile.*` and `*.dockerfile`, and the managed ShellCheck checks each `RUN` script. rasp reads `.hadolint.yaml` and `# hadolint ignore=` comments. Findings are named `hadolint/DL3008`, and `error` and `warning` are rasp errors. `RASP_HADOLINT` and `RASP_ACTIONLINT` have no effect.",
-      "The rules of actionlint 1.7.12 are compiled into rasp. They lint every `.yml` and `.yaml` file in `.github/workflows`, and the managed ShellCheck checks each `run:` script. Steps with `shell: python` are checked with the Pyflakes rules of ruff, so pyflakes does not have to be installed. rasp reads `[lint.actions]` in `rasp.toml`, or else `.github/actionlint.yaml`. Findings are always errors, named after actionlint's check kind:",
+      "`rasp lint` checks Dockerfiles with the rules of hadolint 2.16.1, and the workflows in `.github/workflows` with the rules of actionlint 1.7.12. Both are compiled in. The managed ShellCheck reads the scripts in `RUN` and `run:`, and the Pyflakes rules of ruff read the steps with `shell: python`.",
+      {
+        title: "rasp.toml",
+        lang: "toml",
+        code: '[lint.actions]\nrunner_labels = ["tea-shop-*"]\n\n[rules]\n"hadolint/DL3008" = "off"',
+      },
+      "An example of the findings:",
       {
         code: '.github/workflows/ci.yml:6:23: error [actionlint/expression] "github.event.head_commit.message" is potentially untrusted. avoid using it directly in inline scripts. instead, pass it through an environment variable. see https://docs.github.com/en/actions/reference/security/secure-use#good-practices-for-mitigating-script-injection-attacks for more details\nDockerfile:1:1: error [hadolint/DL3006] the base image has no tag',
+      },
+      {
+        list: [
+          "Dockerfiles are files named `Dockerfile`, `Containerfile`, `Dockerfile.*` and `*.dockerfile`.",
+          "A finding of actionlint is always an error. Of hadolint, `error` and `warning` are errors.",
+          "`rasp.toml` has no table for the other settings of hadolint, such as trusted registries. rasp reads them from `.hadolint.yaml`. Comments such as `# hadolint ignore=DL3008` work.",
+          "Without `[lint.actions]`, rasp reads `.github/actionlint.yaml`.",
+        ],
       },
     ],
   },
   {
     title: "Go",
     blocks: [
-      "`rasp fmt` formats `.go` files in process with a Rust port of gofmt from Go 1.27.5. Nothing is downloaded and no Go toolchain is needed. On 75,539 files of 55 public repositories and Go itself the output is byte for byte gofmt's, except for 21 files where a second run of gofmt changes its own output: there rasp writes the text gofmt settles on, so a second run of `rasp fmt` changes nothing. `[fmt.go]` takes `simplify = true`, the same as `gofmt -s`.",
-      "When a Go toolchain is on `PATH`, or named by `RASP_GO`, `rasp lint` runs `go vet` in every module that holds a linted file and reports findings as `govet/printf`, `govet/assign` and so on, and code that does not compile as `govet/compile`. It also runs `go mod tidy -diff` and reports an untidy module as `gomod/tidy`. Vet needs types, so it uses your toolchain and module cache. When some of the modules a project needs are not there, packages that do not need them still get all of `go vet`, the others get the part that needs no types, and rasp counts their files as skipped. Files that are not built on your machine, such as `a_windows.go` on Linux, get that part as well and are counted too, and so do Go files outside every module. An example finding:",
+      "`rasp fmt` formats `.go` files with a port of gofmt from Go 1.27.5. It needs no Go toolchain. `simplify` is `gofmt -s`:",
+      {
+        title: "rasp.toml",
+        lang: "toml",
+        code: "[fmt.go]\nsimplify = true",
+      },
+      "`rasp lint` runs `go vet` in every module that holds a linted file, with the Go on your `PATH`. It also reports a `go.mod` that `go mod tidy` would change, as `gomod/tidy`:",
       {
         code: 'svc/main.go:4:14: error [govet/printf] fmt.Printf format %d has arg "x" of wrong type string',
       },
-      'Without a Go toolchain, rasp runs the part of vet that needs no type information, compiled in as Rust code: `appends`, `assign`, `atomic`, `bools`, `buildtag`, `defers`, `directive`, `nilfunc`, `stdmethods`, `structtag`, `tests`, `unreachable` and `unusedresult`. It reports only what `go vet` would report too, and leaves out what needs types, such as `printf` and `copylocks`. The run is still incomplete and exits `2`, because the other checks did not run: install Go, or set `govet = "off"` under `[rules]`. The same checks run on a module that `go vet` cannot load, for example because its dependencies are not downloaded, and the warning then gives the reason of go.',
+      {
+        list: [
+          "Code that does not compile is a `govet/compile` finding.",
+          'Without a Go toolchain, rasp runs the part of vet that needs no types: `appends`, `assign`, `atomic`, `bools`, `buildtag`, `defers`, `directive`, `nilfunc`, `stdmethods`, `structtag`, `tests`, `unreachable` and `unusedresult`. The run is incomplete and exits `2`. Install Go, or set `govet = "off"` under `[rules]`.',
+          "The same part runs on packages whose modules are not downloaded, on files that are not built on your machine, such as `a_windows.go` on Linux, and on files outside of a module. These files are counted as skipped.",
+          "Lint does not download modules, unless you pass `--online`.",
+          "In rare cases gofmt changes its own output on a second run. rasp writes the text on which gofmt settles.",
+        ],
+      },
     ],
   },
   {
     title: "Rust",
     blocks: [
-      "`rasp fmt` formats `.rs` files with a port of rustfmt 1.11.0, the version in Rust 1.100, compiled into rasp. It needs no Rust toolchain. It reads the edition from `Cargo.toml` and your `rustfmt.toml`, so the result is what `cargo fmt` writes with that version. All editions and style editions work. When the project uses another version, such as `1.85.0` or `nightly-2026-09-25`, `cargo fmt` can give another result there. rasp then says so once per run and names that version. It says nothing for a 1.100 release, or for `stable`, `beta` and `nightly` without a date.",
-      "`cargo fmt` does not open a module that its parent declares with `#[rustfmt::skip] mod tables;`, nor the modules below it. rasp leaves the same files alone, and also those below a module that starts with `#![rustfmt::skip]`. Like `cargo fmt`, it formats a module that another crate root, such as `src/main.rs` or a second test, declares without the attribute. Unlike `cargo fmt`, it formats `.rs` files that no crate includes. When the edition cannot be read, because `Cargo.toml` is broken or no workspace sets the edition it inherits, rasp reports that and leaves the files as they are.",
-      "As in stable rustfmt, options that are not stable yet, such as `imports_granularity` or `group_imports`, are ignored, and rasp names them once per run. rasp applies them when rustup would pick a nightly toolchain for the folder: through `RUSTUP_TOOLCHAIN`, a `rustup override`, the nearest `rust-toolchain.toml` or `rust-toolchain`, or `rustup default nightly`. It reads rustup's settings file for that and does not start rustup. With nightly, `format_generated_files` and `required_version` apply too. Files that match `ignore` in `rustfmt.toml` are left as they are on every toolchain. Like rustfmt, rasp warns about an option it does not know, a deprecated option, and a width that is larger than `max_width`. It names the option and the file once per run. A value that rustfmt refuses is an error. If you run `cargo +nightly fmt`, add a `rust-toolchain.toml` to get the same result on every machine.",
-      "After formatting, rasp compares the tokens and comments of both versions and formats again until a second run would change nothing. Some rustfmt bugs delete a comment or a keyword: `unsafe mod inner;` becomes `mod inner;`, for example. rasp leaves such a file as it was and reports `formatting would change the meaning of the code at` with the place. A module such as `#[cfg_attr(test, macro_use)] mod macros;` keeps its place, because rustfmt would sort it behind modules that use its macros. A file with a syntax error is also left as it was, and the run exits `2`. So is a file with bytes that are not UTF-8: rasp names it in a warning, and the run exits `2` when it is strict. To keep the reports quiet, exclude the file or put `#[rustfmt::skip]` on the item.",
-      "`rasp lint` uses your Rust toolchain. It runs `cargo clippy --workspace --all-targets --keep-going` in each workspace that holds a linted file and reports clippy lints as `clippy/<lint>`, compiler lints as `rustc/<lint>` and cargo's lints for `Cargo.toml` as `cargo/<lint>`. It leaves your tree as it was: when a workspace has a `Cargo.lock` that git does not ignore, clippy runs with `--locked`, and an out-of-date lockfile is reported as a `cargo/lockfile` error on `Cargo.lock` instead of being rewritten; a lockfile cargo creates where there was none is removed again unless git ignores it, and a crate without a build directory of its own is built in rasp's cache directory, so linting adds nothing to the project; a `target/` that already exists, `CARGO_TARGET_DIR` and a `build.target-dir` outside the project are used as they are. `rasp cache clean` removes the cached builds. `rasp lint --fix` applies the fixes of `cargo clippy --fix` to the files it was given, and takes back a fix that stops a crate from compiling or from being checked. It names each file whose fixes it took back. Unlike clippy, it keeps an unused import or `mut` when code that is not compiled here, such as code below `#[cfg(windows)]`, uses the name in the same file. When clippy could not check a crate of a linted file, for example because a file you did not name or a crate it depends on does not compile, rasp still reports the findings of the crates that did build, names the crate and the error, and exits `2`. Crates that wait for a download are counted as skipped. Your `[lints]` tables and `clippy.toml` apply as they do under cargo.",
+      "`rasp fmt` formats `.rs` files with a port of rustfmt 1.11.0, the version in Rust 1.100. It needs no Rust toolchain. `rasp lint` runs `cargo clippy` with yours, in each workspace that holds a linted file, and reports `clippy/<lint>`, `rustc/<lint>` and `cargo/<lint>`. `rasp lint --fix` applies the fixes of clippy.",
+      '`rasp.toml` has no table for rustfmt or clippy. rasp reads the edition and the `[lints]` from `Cargo.toml`, and the options from `rustfmt.toml` and `clippy.toml`. `[rules]` sets the level of a lint, such as `"clippy/needless_return" = "off"`.',
+      { h3: "Formatting" },
+      {
+        list: [
+          "When the project uses another Rust than 1.100, `cargo fmt` can give another result. rasp then says so once and names that version.",
+          "Options that are not stable, such as `imports_granularity`, are ignored and named once. They apply when rustup would pick a nightly toolchain for the folder. If you run `cargo +nightly fmt`, add a `rust-toolchain.toml`, so that the result is the same on every machine.",
+          "rasp warns about an option that it does not know or that is deprecated. A value that rustfmt refuses is an error.",
+          "Files that match `ignore` in `rustfmt.toml` and modules below `#[rustfmt::skip]` are left as they are. Unlike `cargo fmt`, rasp formats `.rs` files that no crate includes.",
+          "Some faults of rustfmt delete a comment or a keyword. rasp compares both versions, leaves such a file as it was and reports `formatting would change the meaning of the code at` with the place. Put `#[rustfmt::skip]` on the item to keep the report quiet.",
+          "A file with a syntax error stays as it was, and the run exits `2`.",
+        ],
+      },
+      { h3: "Linting" },
+      {
+        list: [
+          "The command is `cargo clippy --workspace --all-targets --keep-going`.",
+          "Linting does not change your project. With a `Cargo.lock` that git does not ignore, clippy runs with `--locked`, and a lockfile that is out of date is a `cargo/lockfile` error. A crate without a build folder is built in the cache of rasp, which `rasp cache clean` empties. An existing `target/` and `CARGO_TARGET_DIR` are used.",
+          "`--fix` takes back a fix that stops a crate from compiling, and names the file. It keeps an unused import or `mut` that code for another system, such as code below `#[cfg(windows)]`, uses in the same file.",
+          "When a crate does not compile, rasp still reports the findings of the others, names the crate and the error, and exits `2`.",
+          "Crates that are not downloaded are counted as skipped. `--online` lets cargo download them.",
+        ],
+      },
     ],
   },
   {
     title: "Swift",
     blocks: [
-      "Both tools are rewritten in Rust and compiled into rasp, so Swift needs no toolchain and no download on any platform. `rasp fmt` gives what swift-format 6.4.4 gives and reads `.swift-format` and `.swift-format-ignore`. It checks its own result: a file whose code, strings or comments would change, or that does not parse, stays as it is and is reported. A second run never changes anything. A project that has `.swiftformat`, the config of SwiftFormat, and no `.swift-format` keeps its Swift files as they are; rasp counts them as skipped, so a `--strict` run fails. A Swift file that could not be linted or fixed, for example because it is not UTF-8 text or its nested `.swiftlint.yml` contradicts itself, is named and makes `rasp lint` exit with code 2. One that `.swiftlint.yml` leaves out counts as skipped; one with a syntax error is reported as an error and gives exit code 1.",
-      "`rasp lint` reports what SwiftLint 0.65.1 reports, as `swiftlint/<rule>`, and `rasp lint --fix` applies its fixes until nothing is left to fix. All default and opt-in rules and `custom_rules` work. rasp reads `.swiftlint.yml`, with `included`, `excluded`, `parent_config`, `child_config`, `baseline`, `warning_threshold`, variables such as `${NAME}` and the nested files in subdirectories, and warns about options that a rule does not have. Where a default rule rejects what `rasp fmt` writes, such as the comma after the last element of an array over several lines or a `{` on its own line after a long signature, rasp accepts the formatted code: `trailing_comma`, `opening_brace`, `closure_parameter_position`, `function_name_whitespace`, `colon` and `vertical_parameter_alignment`. `superfluous_disable_command` keeps quiet about comments that turn off a rule whose findings `rasp fmt` repairs, such as `line_length`. `file_length`, `type_body_length` and `function_body_length` count the lines of the formatted code, which are often more than before: in 23 public projects rasp reports exactly as many places as SwiftLint does behind the official swift-format. A rule that your `.swiftlint.yml` names, with options or in `only_rules` or `opt_in_rules`, works as in SwiftLint. When the root has no `.swiftlint.yml`, the topmost folder that has one counts as the root of its files. The five rules that need the Swift compiler, `capture_variable`, `explicit_self`, `typesafe_array_init`, `unused_declaration` and `unused_import`, do not run: rasp names them in a warning when the config turns them on as `opt_in_rules` or `only_rules`. A file that does not parse is reported once as `swiftlint/syntax_error`.",
-      "Without a `.swift-format`, the settings go into `[fmt.swift]` in `rasp.toml`, and `rasp config migrate --remove-sources` moves a `.swift-format` there:",
+      "Both tools are compiled in, so Swift needs no toolchain on any system. `rasp fmt` writes what swift-format 6.4.4 writes. `rasp lint` reports what SwiftLint 0.65.1 reports, as `swiftlint/<rule>`, and `rasp lint --fix` applies its fixes.",
       {
-        code: `[fmt.swift]
-print_width = 120
-tab_width = 4
-line_break_before_each_argument = true
-ordered_imports = { include_conditional_imports = true }
-
-[fmt.swift.rules]
-UseEarlyExits = true`,
+        title: "rasp.toml",
         lang: "toml",
+        code: '[fmt.swift]\nprint_width = 120\ntab_width = 4\nline_break_before_each_argument = true\nordered_imports = { include_conditional_imports = true }\n\n[fmt.swift.rules]\nUseEarlyExits = true\n\n[rules]\n"swiftlint/force_cast" = "warn"\n"swift-format/NoLeadingUnderscores" = "error"',
       },
-      '`print_width` is `lineLength`, `tab_width` is the number of spaces of one level, and `use_tabs = true` indents with tabs that count as `tab_width` columns, or 8. Every other key is the one of swift-format in snake case, and so are values such as `"never_used"`. `rules` switches single rules that change code on or off and leaves the others as they are. Where `[fmt.swift]` exists, rasp reads neither `.swift-format` nor `.swiftformat`; `.swift-format-ignore` still counts.',
-      "`rasp lint` also runs the 18 rules of swift-format that only report, as `swift-format/<rule>`. Where a `.swift-format` applies, its `rules` decide which of them run, and their findings are warnings. Without one they run when `[rules]` in `rasp.toml` names them:",
+      { h3: "Formatting" },
       {
-        code: `[rules]
-"swift-format" = "error"
-"swift-format/NoLeadingUnderscores" = "error"
-"swift-format/AlwaysUseLowerCamelCase" = "off"`,
-        lang: "toml",
+        list: [
+          "`print_width` is `lineLength` of swift-format, and `tab_width` the number of spaces of one level. `use_tabs = true` indents with tabs. Every other key is the one of swift-format in snake case.",
+          "`[fmt.swift.rules]` turns single rules that change code on or off. The others stay as they are.",
+          "Without `[fmt.swift]`, rasp reads `.swift-format`. `rasp config migrate --remove-sources` moves it into `rasp.toml`. `.swift-format-ignore` always counts.",
+          "A project with the `.swiftformat` of SwiftFormat and without `[fmt.swift]` or `.swift-format` keeps its Swift files as they are. They count as skipped.",
+          "A file whose code, strings or comments would change, or that does not parse, stays as it is and is reported.",
+        ],
       },
-      "`swift-format` sets the level of every rule that is on, which are the default rules of swift-format when there is no `.swift-format`. The full name of a rule turns that one rule on or off, whatever `.swift-format` says. `// swift-format-ignore` comments and `.swift-format-ignore` work here too. The other rules of swift-format change code, so `rasp fmt` applies them and `rasp fmt --check` reports the files.",
-      "The few places where rasp deliberately differs, because the original tool changes the code or reports the wrong place, are listed with examples in [PARITY.md](https://github.com/pulkitxm/rasp/blob/main/crates/rasp-swift/PARITY.md).",
+      { h3: "Linting" },
+      {
+        list: [
+          "All default and opt-in rules and `custom_rules` of SwiftLint work. `rasp.toml` has no table for their options, so rasp reads `.swiftlint.yml`, with `included`, `excluded`, `parent_config`, `child_config`, `baseline` and nested files.",
+          "The five rules that need the Swift compiler do not run: `capture_variable`, `explicit_self`, `typesafe_array_init`, `unused_declaration` and `unused_import`. rasp names them when the config turns them on.",
+          "rasp also has the 18 rules of swift-format that only report. Name them in `[rules]` as `swift-format/<rule>`. `swift-format` alone sets the level of all that are on by default. In a project with a `.swift-format`, its `rules` turn them on as warnings.",
+          "Where a default rule of SwiftLint rejects what `rasp fmt` writes, such as `trailing_comma` or `opening_brace`, rasp accepts the formatted code. A rule that your `.swiftlint.yml` names works as in SwiftLint.",
+          "`file_length`, `type_body_length` and `function_body_length` count the lines of the formatted code, which are often more than before.",
+          "A file with a syntax error is a `swiftlint/syntax_error`, with exit code `1`. A file that is not UTF-8, or whose `.swiftlint.yml` contradicts itself, gives exit code `2`.",
+        ],
+      },
+      "[The list of differences for Swift](https://github.com/pulkitxm/rasp/blob/main/crates/rasp-swift/PARITY.md) shows, with examples, where rasp differs on purpose.",
     ],
   },
   {
     title: "Kotlin",
     blocks: [
-      "`.kt` and `.kts` files are formatted and linted by rasp itself, with the standard rules of ktlint 2.0.0. There is no Java and no download. `rasp fmt` gives the output of `ktlint --format`, `rasp lint` reports findings as `ktlint/standard/<rule>`, and `rasp lint --fix` applies the fixes. Configure the rules in `.editorconfig` and with `@Suppress`, as for ktlint. Custom rule sets are not supported. ktlint's `when-entry-bracing` rule removes a `|` at the start of a line, as in a table inside a raw string, so rasp leaves `when` branches without new braces in such files. In `var size = 1; private set`, ktlint moves `private set` to its own line and keeps the `;`, which is not valid Kotlin, so rasp drops the `;`. When ktlint's result would change what the code does, or would not parse, rasp formats the file without the rule that breaks it, and leaves the file as it was with a message when that does not help. The same goes for a `ktlint-disable` comment that ktlint would delete together with the reason behind it, or without an `@Suppress` that replaces it. When ktlint would change a file again on every run, rasp writes one result and keeps it.",
-      "When a Gradle script, `pom.xml` or `.kempt.toml` sets up ktfmt, `rasp fmt` leaves the Kotlin files as they are and counts them as skipped, so a `--strict` run fails. A `ktlint` setting in `.editorconfig`, such as `ktlint_code_style`, formats them with ktlint instead. `rasp lint` names a `detekt.yml`, or a Gradle script or `pom.xml` that sets up detekt, which it does not read. `editorConfigOverride`, `target` and `targetExclude` of a ktlint step in Spotless are followed when the Gradle script writes them out, and a file that the step leaves out is not formatted. As in Spotless, an `editorConfigOverride` makes `intellij_idea` the default `ktlint_code_style`. When rasp cannot read an `editorConfigOverride`, it leaves the files as they are and says so. Other settings that only the build gives ktlint, such as `filter` or `android` of the Gradle plugin, are not followed, and a warning names them.",
+      "`.kt` and `.kts` files are formatted and linted with the standard rules of ktlint 2.0.0, which are compiled in. There is no Java and no download. `rasp fmt` writes what `ktlint --format` writes, `rasp lint` reports `ktlint/standard/<rule>`, and `rasp lint --fix` applies the fixes.",
+      '`[rules]` turns a rule off for `rasp lint`, such as `"ktlint/standard/no-wildcard-imports" = "off"`. `rasp.toml` has no table for the options of ktlint, so rasp reads them from `.editorconfig`, as ktlint does. `@Suppress` works too. Custom rule sets do not.',
+      {
+        list: [
+          "When the build sets up ktfmt, `rasp fmt` leaves the Kotlin files as they are and counts them as skipped. A `ktlint` setting in `.editorconfig`, such as `ktlint_code_style`, formats them with ktlint instead.",
+          "`rasp lint` does not read the config of detekt, and names it.",
+          "Of a ktlint step in Spotless, rasp follows `editorConfigOverride`, `target` and `targetExclude` when the Gradle script writes them out. Other settings that only the build has, such as `filter` of the Gradle plugin, are named in a warning.",
+          "When the result of ktlint would change what the code does, or would not parse, rasp formats the file without the rule at fault. When that does not help, it leaves the file as it was and says so.",
+        ],
+      },
     ],
   },
   {
     title: "Dart and Flutter",
     blocks: [
-      "`rasp fmt` formats `.dart` files as `dart format` from Dart 3.14 does, without a Dart SDK. It reads the language version of each package from `.dart_tool/package_config.json`. Before `dart pub get` or `flutter pub get` has written that file, it takes the lowest version the SDK constraint in `pubspec.yaml` allows. `page_width` and `trailing_commas` come from `analysis_options.yaml`, and a `// dart format width=100` comment above the code sets the width of one file. As in Dart, `// dart format off` and `// dart format on` work from language version 3.7 on and are ordinary comments in older packages. When an `include` in `analysis_options.yaml` cannot be found, as in a fresh clone, rasp keeps the settings of the file itself and names the include once.",
-      '`rasp lint` uses the Dart SDK on `PATH`, or `RASP_DART`. It runs `dart analyze` in every package (a folder with `pubspec.yaml`) that holds a linted file, honors `analysis_options.yaml`, and reports findings as `dart/<code>`, also those in `pubspec.yaml` and `analysis_options.yaml`. When `analysis_options.yaml` includes the rules of a package and `dart pub get` has not run, rasp checks without those rules and one warning says so. `rasp lint --fix` applies the fixes of `dart fix` to the linted files and never changes `pubspec.yaml`. A file whose fixes would add a compile error is left as it was, and rasp names it, also when the error would be in a package of the project that depends on the fixed one. A dependent that needs `dart pub get` first cannot be checked, and rasp says so. A package with dependencies needs `dart pub get` or `flutter pub get` first, and rasp says so when it is missing. Without an SDK, rasp checks the rules that need only the syntax of a file itself, with the same names, lines and columns, names it as missing and exits `2`, because the other rules did not run. `--fix` then fixes 60 of them, which are [in this list](https://github.com/pulkitxm/rasp/blob/main/crates/rasp-dart/PARITY.md#fixes), and the other ones are only reported. `dart = "off"` under `[rules]` in `rasp.toml` turns Dart linting off, so a project can do without the SDK, as [Configuration](/docs/configuration/#tools-off) shows for every tool.',
+      "`rasp fmt` formats `.dart` files as `dart format` of Dart 3.14 does, without a Dart SDK. `rasp lint` runs `dart analyze` with your SDK in every package that holds a linted file, and reports `dart/<code>`. `rasp lint --fix` applies the fixes of `dart fix`.",
+      '`rasp.toml` has no table for Dart. rasp reads `page_width`, `trailing_commas` and the rules from `analysis_options.yaml`. `[rules]` sets the level of a rule, and `dart = "off"` turns the linter off, so that a project needs no SDK:',
+      {
+        title: "rasp.toml",
+        lang: "toml",
+        code: '[rules]\n"dart/unused_import" = "error"\n"dart/avoid_print" = "off"',
+      },
+      {
+        list: [
+          "A package with dependencies needs `dart pub get` or `flutter pub get` before you lint it. rasp says so when it is missing.",
+          "The language version of a package comes from `.dart_tool/package_config.json`, or else from the SDK constraint in `pubspec.yaml`.",
+          "A comment such as `// dart format width=100` above the code sets the width of one file. `// dart format off` and `// dart format on` work from language version 3.7 on.",
+          "`--fix` never changes `pubspec.yaml`. A file whose fixes would add a compile error stays as it was, and rasp names it.",
+          "Without an SDK, rasp checks the rules that need only the files of the project, names the SDK as missing and exits `2`. `--fix` then repairs 60 of them, which are in [the list of rules with a fix](https://github.com/pulkitxm/rasp/blob/main/crates/rasp-dart/PARITY.md#fixes).",
+        ],
+      },
     ],
   },
   {
     title: "Terraform",
     blocks: [
-      '`rasp fmt` formats `.tf`, `.tfvars`, `.tftest.hcl`, `.tfmock.hcl` and `.tfquery.hcl` files itself, with the output of `terraform fmt` from Terraform 1.17.3 and without the Terraform binary. It differs only where `terraform fmt` breaks a file: it keeps a block label that holds a `%` or a `$`, a comment before a label, and an index that is only `true`, `false` or `null`, all of which `terraform fmt` deletes. A file that does not parse is left as it is and reported with its line and column. `rasp lint` checks every module, `.tf.json` files included, with the rules of tflint 0.66.0 and its bundled Terraform ruleset 0.17.0, built into rasp, and reports findings as `tflint/<rule>`. Each folder uses its own `.tflint.hcl` or `.tflint.json`, or else the one in the project root, and `config` in `[lint.terraform]` replaces them. rasp reads the `config`, `rule` and `plugin "terraform"` blocks and `tflint-ignore` comments. When one file of a module does not parse, the other files of the module are not checked completely, and rasp names the module and the file with the error. rasp has no rules of other plugins, such as the AWS ruleset. When `.tflint.hcl` enables one, rasp runs the tflint in `RASP_TFLINT` or on `PATH` for the rules of that plugin and installs the plugin with `tflint --init` when it is missing. Without tflint the run fails with exit `2` and names the plugins. `skip_plugins` accepts that these rules do not run, and a warning still names them:',
-      {
-        code: '[lint.terraform]\nconfig = "ci/tflint.hcl"\nskip_plugins = true',
-      },
-      {
-        code: "main.tf:1:1: warning [tflint/terraform_required_providers] the provider `null` is not in `required_providers`\nmain.tf:1:1: warning [tflint/terraform_required_version] set `required_version` in the `terraform` block",
-      },
-      "rasp adds rules of its own, for what needs both sides of a module call or a whole folder. They have the names `terraform/<rule>` and run by default. `terraform/unknown-argument`: a call of a local module sets an argument that the module has no variable for. `terraform/missing-argument`: a variable without a default gets no value. `terraform/argument-type`: a value cannot be converted to the type of the variable. `terraform/unknown-reference`: a variable, local value, module, resource or data source that is not declared. `terraform/unknown-attribute`: an output, or an attribute of a typed variable or local value, that does not exist, and an index that is missing after `count` or `for_each` or has no place. A wrong name in the `content` of a `dynamic` block is a warning unless its `for_each` is a written list or map with values, because Terraform reads it only then. What rasp cannot know gives no finding: modules from a registry, attributes of resources, and modules with a file that does not parse. Two more rules are off until you name them in `[rules]`, because a module can have users outside the project. `terraform/unused-output` finds outputs that no caller reads, and `terraform/unused-module` finds folders below `modules/` that nothing calls:",
-      {
-        code: '[rules]\n"terraform/unused-output" = "warn"\n"terraform/unused-module" = "warn"',
-      },
+      "Both tools are compiled in. `rasp fmt` formats `.tf`, `.tfvars`, `.tftest.hcl`, `.tfmock.hcl` and `.tfquery.hcl` files as `terraform fmt` of Terraform 1.17.3 does. `rasp lint` checks every module, `.tf.json` files included, with the rules of tflint 0.66.0 and its ruleset for Terraform, as `tflint/<rule>`, and with rules of its own, as `terraform/<rule>`:",
       {
         code: "main.tf:3:3: error [terraform/unknown-argument] the module `./modules/net` has no variable `names`. Did you mean `name`?",
       },
-      "`rasp lint --fix` removes unused local values. It leaves one that another file of the folder, a template or a script with `terraform console` uses, one with a comment beside or directly above it, one that another folder of the git repository may use, and everything outside the current project. It changes nothing else in the file. `# rasp-ignore terraform/<rule>` and `# tflint-ignore: terraform/<rule>` silence a rule of rasp on a line.",
-      "rasp always formats Terraform and Protocol Buffers files with its own formatters, so `RASP_TERRAFORM` and `RASP_BUF` do not choose another one. When one of them is set for formatting, rasp says that it is not used; `RASP_BUF` still names the buf that runs the plugins of `buf.yaml`, and `RASP_TFLINT` the tflint for plugin rules. A tflint config that rasp cannot read fails the run with exit `2`, and rasp names it.",
-      "To format or lint with the official tools instead, for example to pin another version, leave these files to them and run them in a task:",
+      { h3: "Rules of rasp" },
+      "They compare both sides of a module call. What rasp cannot know gives no finding, such as modules from a registry and attributes of resources.",
       {
-        code: '[files]\nexclude = [\n  "*.tf",\n  "*.tfvars",\n  "*.tftest.hcl",\n  "*.tfmock.hcl",\n  "*.tfquery.hcl",\n  "*.proto",\n]\n\n[rules]\ntflint = "off"\nterraform = "off"\nbuf = "off"\n\n[tasks.official]\nrun = "terraform fmt -check -recursive && tflint --recursive && buf format --diff --exit-code && buf lint"',
+        table: {
+          head: ["Rule", "Finds", "Runs"],
+          rows: [
+            [
+              "`terraform/unknown-argument`",
+              "A call of a local module sets an argument that the module has no variable for.",
+              "Always",
+            ],
+            [
+              "`terraform/missing-argument`",
+              "A variable without a default gets no value.",
+              "Always",
+            ],
+            [
+              "`terraform/argument-type`",
+              "A value cannot be converted to the type of the variable.",
+              "Always",
+            ],
+            [
+              "`terraform/unknown-reference`",
+              "A variable, local value, module, resource or data source that is not declared.",
+              "Always",
+            ],
+            [
+              "`terraform/unknown-attribute`",
+              "An output or an attribute that does not exist, and a missing or wrong index after `count` or `for_each`.",
+              "Always",
+            ],
+            [
+              "`terraform/unused-output`",
+              "An output that no caller reads.",
+              "When `[rules]` names it",
+            ],
+            [
+              "`terraform/unused-module`",
+              "A folder below `modules/` that nothing calls.",
+              "When `[rules]` names it",
+            ],
+          ],
+        },
       },
-      "Keep the commands of the task for the files that the project has. `exclude` keeps `rasp fmt` and the policy checks off these files, and `rasp run official` checks them with the official tools. `[rules]` turns off their linters in `rasp lint`, which then counts the files as skipped, reads neither the tflint config nor `buf.yaml` and runs no plugins.",
+      {
+        title: "rasp.toml",
+        lang: "toml",
+        code: '[lint.terraform]\nconfig = "ci/tflint.hcl"\nskip_plugins = true\n\n[rules]\n"terraform/unused-output" = "warn"\n"terraform/unused-module" = "warn"\n"tflint/terraform_required_version" = "off"',
+      },
+      { h3: "Details" },
+      {
+        list: [
+          '`rasp.toml` has no table for the options of tflint. Each folder uses its own `.tflint.hcl` or `.tflint.json`, or else the one in the project root. `config` replaces them all. rasp reads the blocks `config`, `rule` and `plugin "terraform"`.',
+          "rasp has no rules of other plugins, such as the one for AWS. When the config of tflint turns one on, rasp runs your tflint for it. Without tflint the run exits `2`, unless `skip_plugins = true` accepts the gap.",
+          "`# rasp-ignore terraform/<rule>` and `# tflint-ignore: <rule>` turn a rule off for a line.",
+          "`rasp lint --fix` removes unused local values. It leaves one that another file or folder may use, and one with a comment beside or above it.",
+          "`rasp fmt` keeps a block label with a `%` or a `$`, a comment before a label and an index that is only `true`, `false` or `null`. `terraform fmt` deletes them.",
+          "A file that does not parse is left as it is and reported. The other files of its module are then not checked completely.",
+        ],
+      },
+      { h3: "Use the official tools instead" },
+      "For example to pin another version, leave these files to them and run them in a task:",
+      {
+        title: "rasp.toml",
+        lang: "toml",
+        code: '[files]\nexclude = [\n  "*.tf",\n  "*.tf.json",\n  "*.tfvars",\n  "*.tftest.hcl",\n  "*.tfmock.hcl",\n  "*.tfquery.hcl",\n  "*.proto",\n]\n\n[tasks.official]\nrun = "terraform fmt -check -recursive && tflint --recursive && buf format --diff --exit-code && buf lint"',
+      },
+      "`exclude` keeps `rasp fmt`, `rasp lint` and `rasp check` off these files, and `rasp run official` checks them with the official tools. Keep only the commands for the files that your project has.",
     ],
   },
   {
     title: "C and C++",
     blocks: [
-      "`rasp fmt` formats `.c`, `.h`, `.cc`, `.cpp`, `.cxx`, `.c++`, `.hh`, `.hpp`, `.hxx`, `.h++`, `.ipp`, `.inl`, `.mm`, `.cu` and `.cuh` files the way clang-format 23.1.8 does, with a Rust port compiled into rasp and the nearest `.clang-format`. Nothing is downloaded.",
-      "A file whose `__LINE__` would move to another line is reported and left as it is, because the program would change. Put `// clang-format off` before the first line that formatting would add or remove above it, or list the file in `.clang-format-ignore` to skip it.",
-      "`rasp lint` runs clang-tidy 23.1.7 and reports checks as `clang-tidy/<check>`. A `.clang-tidy` file applies as usual. Without one, rasp enables `clang-diagnostic-*,bugprone-*`, since clang-tidy enables nothing by default; the static analyzer, `clang-analyzer-*`, is several times slower on large files, so it is opt-in through `checks`. rasp also leaves out `bugprone-easily-swappable-parameters`, which spent over nine minutes on one file of swift-nio's macro-heavy C atomics; `checks` or a `.clang-tidy` file can turn it back on. rasp runs one clang-tidy per file, one per core, fewer while the running tools fill `[limits] total_memory`. A file clang-tidy cannot process, such as one that runs past `[limits] timeout`, is listed under `failed` and is linted again on the next run; the other files keep their findings. Compile flags come from `compile_commands.json` in the project root or a top-level folder such as `build/`, or the folder named in `[lint.cpp]`. `.inl` and `.ipp` files are checked through the files that include them. Without compile flags, `.h++` files are read as C++ headers and `.cuh` files as CUDA, and an `.h` file is read as C++ when a C++ file of the same name sits next to it or its own text can only be C++, and as C otherwise. A header that compiles as C but not as C++ is read as C. One that compiles as neither shows the errors of C++ when its own text can only be C++, and otherwise those of its C reading or, in a project with C++ files, of the reading with fewer errors, so a C++ header with an error of its own can still show the errors of its C reading. When `ExtraArgs` in `.clang-tidy` holds a `-std` that C does not allow, such as `-std=c++20`, rasp reads every `.h` file as C++ or Objective-C++, and one that C++ does not allow, such as `-std=c11`, keeps them C. An `.h++` file that does not compile alone and that no file includes is counted as skipped, with the error as the reason, and one that does not compile in the file that includes it either is listed under `failed`. When CUDA is not installed, `.cu` and `.cuh` files that do not compile are counted as skipped too, without their compile errors, and one warning names them:",
+      "`rasp fmt` formats C, C++, CUDA and Objective-C++ files as clang-format 23.1.8 does, with a port that is compiled in. `rasp lint` runs the managed clang-tidy 23.1.7 and reports `clang-tidy/<check>`.",
       {
+        title: "rasp.toml",
+        lang: "toml",
         code: '[lint.cpp]\ncompile_commands = "cmake-build-debug"\nchecks = "-*,bugprone-*,performance-*"',
       },
-      "Without `compile_commands.json`, rasp passes the flags of a `compile_flags.txt` in the project root, reads a `.h` file as C, as Objective-C, or as C++ when the project has C++ files or the header looks like C++, whichever compiles, and looks for the include folders itself: when a header is not found and exactly one file of the project, or one nearest to the file that includes it, fits its name, clang-tidy gets that folder after all system folders. That search needs at most 500 C and C++ files in the run, because each such file is read more than once. A header that is not in the project is still `file not found`, and rasp adds one warning that says so. CMake writes the database with `-DCMAKE_EXPORT_COMPILE_COMMANDS=ON`, and Meson always does.",
+      "`checks` is the list of checks. Without it and without a `.clang-tidy`, rasp runs `clang-diagnostic-*` and `bugprone-*`, except `bugprone-easily-swappable-parameters`. `rasp.toml` has no table for clang-format, so rasp takes the layout from the nearest `.clang-format`.",
+      { h3: "Compile flags" },
+      "clang-tidy works best with a `compile_commands.json`. rasp looks for it in the folder that `compile_commands` names, and exits `2` when it is not there. Without this setting it looks in the project root and in folders at the top such as `build/`. CMake writes it with `-DCMAKE_EXPORT_COMPILE_COMMANDS=ON`, and Meson always does.",
+      "Without one, rasp takes the flags of `compile_flags.txt` in the project root, and looks for the folders of your headers itself when the run has at most 500 C and C++ files. A header that is not in the project is then `file not found`, and a warning explains it.",
+      { h3: "Details" },
+      {
+        list: [
+          "The formatter reads `.c`, `.h`, `.cc`, `.cpp`, `.cxx`, `.c++`, `.hh`, `.hpp`, `.hxx`, `.h++`, `.ipp`, `.inl`, `.mm`, `.cu` and `.cuh` files.",
+          "`// clang-format off` and `.clang-format-ignore` work. A file whose `__LINE__` would move to another line is reported and left as it is, because the program would change.",
+          "The static analyzer, `clang-analyzer-*`, is off, because it is several times slower on large files. Add it to `checks`.",
+          "rasp runs one clang-tidy for each core, and fewer when they would need more memory than `total_memory` in `[limits]`. A file that runs past `timeout` is named as not checked.",
+          "An `.h` file is read as C++ when a C++ file of the same name is beside it or when its text can only be C++, and as C otherwise. A `-std` in `ExtraArgs` of `.clang-tidy` that only one of the two languages allows decides for all `.h` files.",
+          "`.inl` and `.ipp` files are checked through the files that include them. Without CUDA, `.cu` and `.cuh` files that do not compile are counted as skipped.",
+        ],
+      },
     ],
   },
   {
     title: "Java",
     blocks: [
-      "`rasp fmt` formats `.java` files the way google-java-format 2.0.0 does. The formatter is compiled into rasp, so it needs no download and no Java. Where google-java-format changes its own output when run again, rasp gives the settled result in one run. A file with a syntax error, or with a unicode escape outside a string, character or comment, is reported and left as it is.",
+      "`rasp fmt` formats `.java` files as google-java-format 2.0.0 does. `rasp lint` uses the Google style of Checkstyle 14.5.0, or the quickstart rules of PMD 7.30.0. All of it is compiled in and needs no Java.",
       {
-        code: '[fmt.java]\nstyle = "aosp"\nsort_imports = true\nremove_unused_imports = true\nreflow_long_strings = true\nformat_javadoc = true',
+        title: "rasp.toml",
+        lang: "toml",
+        code: '[fmt.java]\nstyle = "aosp"\nreflow_long_strings = false\n\n[lint.java]\nengine = "pmd"\nconfig = "tools/pmd-rules.xml"',
       },
-      "`style` is `google` or `aosp`. Without it, rasp takes the style from the google-java-format setup of your build, such as `googleJavaFormat().aosp()` in Spotless, and falls back to `google`. The four switches default to `true`; set one to `false` to skip that step.",
-      "With Spotless in the build, a switch that `rasp.toml` does not set follows Spotless, so that `rasp fmt` and `spotlessCheck` agree when the build uses google-java-format 2.0.0, which rasp follows whatever version the build sets: long strings are split only with `reflowLongStrings`, imports are sorted in Google order, or in the order of the AOSP style with `reorderImports(true)`, and `formatJavadoc(false)`, `cleanup(false)` and `maxLineLength(120)` apply. Only the settings for Java count, not the ones for Groovy or Kotlin. When `importOrder` comes after `googleJavaFormat`, rasp leaves the order of the imports alone and says so. Code between the `toggleOffOn` marks and files outside `target` or under `targetExclude` stay as they are, and count as skipped. A step that rasp does not follow, such as `licenseHeader`, is named in a warning, and so are the settings of a second convention script.",
-      "When the build names another Java formatter, rasp leaves the Java files as they are and counts them as skipped, so a `--strict` run fails: palantir-java-format, spring-javaformat, the Eclipse formatter, prettier-plugin-java, and the Spotless steps `clangFormat`, `idea`, `prettier` and `princeOfSpace`, set up in a `pom.xml`, its parent, a Gradle script or the build's convention plugins; prettier-plugin-java also in `package.json` or `.prettierrc` beside the build or in the project root. Set `style` to format them with google-java-format instead. A parent that is not in the repository is read from the local Maven repository, `~/.m2/repository`; when it is not there, a warning names it.",
-      '`rasp lint` checks your Java with the Google style rules of Checkstyle 14.5.0, with findings named `checkstyle/<check>`. Set `engine = "pmd"` to use the quickstart rules of PMD 7.30.0 instead, with findings named `pmd/<rule>`. Both sets are built into rasp and need no Java. They report the same rule, line and column as the official tools; the text of the Checkstyle messages is rasp\'s own.',
-      "A rules file of your own works the same way: rasp reads your `checkstyle.xml` or PMD ruleset, with its properties, suppression files and filters, and reports what the official tool reports. When the file uses a rule or a property that rasp does not have, such as an XPath rule of PMD, rasp runs the official tool for all of your Java instead, which needs Java, and a warning names the reason. A Checkstyle rule class of your project cannot run in either: it is left out with a `checkstyle/config` warning, and the other rules run. Only `.java` files are checked, so Checkstyle rules for `.properties` files find nothing. The Google style rules take a `checkstyle-suppressions.xml` or `checkstyle-xpath-suppressions.xml` in the project root into account. For Checkstyle, rasp reads the file that `pom.xml` names, with its suppressions and header files, or the one a Gradle file names with `configFile` or `configDirectory`. A file that a pom names may also be a resource of one of its modules, below `src/main/resources`. Then it looks for `checkstyle.xml` or `config/checkstyle/checkstyle.xml`; when the build names a rules file that is not there, a warning says which rules are used. PMD reads the rule sets and the priority that the plugin of Gradle or Maven sets, then `pmd.xml`, `pmd-ruleset.xml` or `config/pmd/pmd.xml`. The rule sets of PMD named `category/java/...` are built in too. You set no Java version: files are read as the newest Java. When a file uses a word that newer Java took, such as `var` or `record`, as a name, and you have Java, rasp gives that file to the official tool, and runs PMD again at the level that PMD says the file needs. Without Java the file is named and the run counts as incomplete. A PMD rule that cannot run, such as one without a property it needs, is a `pmd/config` warning, and the other rules run. A file that cannot be read is named, and the run counts as incomplete, unless your Checkstyle configuration hides it, for example with `javaParseExceptionSeverity` set to `ignore`. Messages are in English whatever language your machine uses, unless the Checkstyle configuration sets `localeLanguage`.",
-      "For both engines, the excludes of the plugin are followed when they hold for every file, and for Checkstyle also its properties, `violationIgnore`, and `violationSeverity` or `maxWarnings = 0`, which turn warnings into errors. A setting for one module, source set or condition is not followed: a warning names it, and the settings of the root that it replaces do not hold for the files of that module. The Checkstyle rules file is the exception: when the root of a Gradle build names none and its modules name only one, all files are checked with it. A separate build below the root, with its own `settings.gradle` or a `pom.xml` that does not have the root pom as its parent, takes no settings from the root. In a pom, profiles count only when they are active without a switch on the command line; a warning names what they set. Test files are checked too, unless the pom sets `includeTestSourceDirectory` or `includeTests` to `false`. `config` in `rasp.toml` names the rules file for either engine and replaces all of this:",
-      { code: '[lint.java]\nengine = "pmd"\nconfig = "tools/pmd-rules.xml"' },
+      { h3: "Formatting" },
+      {
+        list: [
+          "`style` is `google` or `aosp`. `sort_imports`, `remove_unused_imports`, `reflow_long_strings` and `format_javadoc` are `true` unless you set them to `false`.",
+          "Where `rasp.toml` sets nothing, rasp follows the google-java-format step of Spotless, so that `rasp fmt` and `spotlessCheck` agree. A step that rasp does not follow, such as `licenseHeader`, is named in a warning.",
+          "When the build uses another Java formatter, such as palantir-java-format, spring-javaformat, the one of Eclipse or prettier-plugin-java, rasp leaves the Java files as they are and counts them as skipped. Set `style` to format them anyway.",
+          "rasp reads a parent pom that is not in the repository from `~/.m2/repository`.",
+          "A file with a syntax error, or with a unicode escape outside of a string, character or comment, is reported and left as it is.",
+        ],
+      },
+      { h3: "Linting" },
+      "`engine` is `checkstyle` or `pmd`, and findings are `checkstyle/<check>` or `pmd/<rule>`. They have the same rule, line and column as in the official tools. Without `config`, rasp takes the first of these rules files:",
+      {
+        list: [
+          "Checkstyle: the file that `pom.xml` or the Gradle script names, then `checkstyle.xml` or `config/checkstyle/checkstyle.xml`, then the Google style.",
+          "PMD: the rule sets of the Maven or Gradle plugin, then `pmd.xml`, `pmd-ruleset.xml` or `config/pmd/pmd.xml`, then the quickstart rules.",
+        ],
+      },
+      "These details matter for a rules file of your own:",
+      {
+        list: [
+          "When it has something that rasp does not have, such as an XPath rule of PMD, rasp runs the official tool for all of your Java instead. That needs Java, and a warning names the reason.",
+          "A Checkstyle class of your own project cannot run. It is left out with a `checkstyle/config` warning, and the other rules run. A PMD rule that cannot run is a `pmd/config` warning.",
+          "Properties, suppression files and filters work. The Google style reads `checkstyle-suppressions.xml` in the project root.",
+          "Only `.java` files are checked, so rules for `.properties` files find nothing.",
+          "The excludes of the plugin count when they hold for every file. A setting for one module, source set or condition is not followed, and a warning names it. So are the profiles of a pom that need a switch on the command line.",
+          "A build below the root with its own `settings.gradle`, or with a `pom.xml` that has another parent, takes no settings from the root.",
+          "Test files are checked too, unless the pom sets `includeTestSourceDirectory` or `includeTests` to `false`.",
+          "Files are read as the newest Java. A file that uses a newer word, such as `record`, as a name goes to the official tool. Without Java it is named, and the run is incomplete.",
+          "Messages are in English, unless the Checkstyle config sets `localeLanguage`.",
+        ],
+      },
       "The formatter is a port of google-java-format and the PMD rules are a port of PMD. This product includes software developed in part by support from the Defense Advanced Research Project Agency (DARPA). The [licenses](/docs/licenses/) page has every notice.",
     ],
   },
   {
     title: "Protocol Buffers, PHP and Ruby",
     blocks: [
-      "`rasp fmt` formats `.proto` files itself, with the output of `buf format` 1.76.0 and without buf. A file with a syntax error is left as it is and reported with its line and column, also where `buf format` would delete code from it, and a file that `buf format` changes again on a second run gets the settled result at once. `rasp lint` checks the module that holds each file with the rules of `buf lint` 1.76.0, built into rasp, honoring `buf.yaml`, with findings named `buf/<rule>`. rasp never downloads modules from the Buf registry: names from a dependency that is not in the workspace are treated as unknown, and rasp says so in a warning. A file that does not compile hides no findings of the files beside it: only the files that import it are not checked, and rasp names them. Links are followed once, and folders that `.gitignore` leaves out are read only for imports. For plugins and policies in `buf.yaml` rasp runs the buf in `RASP_BUF` or on `PATH`. Without buf the run fails with exit `2`, unless `skip_plugins = true` under `[lint.protobuf]` accepts that they do not run.",
-      "Formatting and linting of Terraform and Protocol Buffers files stop at `[limits] timeout`, and rasp names the file that took too long.",
-      "Without a `buf.yaml`, the module is the folder that the package and the imports of the file start from, such as `src/main/proto` in a Maven or Gradle project. An import that is not in that folder is looked up in the rest of the project. One that is not there either is an error, unless a Maven, Gradle, sbt or Bazel build above the file can take it from a dependency. Then rasp counts the file as skipped with the reason; what is certainly wrong in it is still reported.",
-      '`against` under `[lint.protobuf]` names a commit, tag or branch, and `rasp lint` then compares every module with it, with the rules of `buf breaking` 1.76.0 and without buf. `against = "HEAD"` compares your files with the last commit. A path that starts with `./`, `../` or `/` names a folder with the older files instead, from the folder of the `rasp.toml`. The `breaking` section of `buf.yaml` chooses the rules, and findings are errors named `buf/<rule>`. A deleted file is reported at its old path, also when no `.proto` file is left. Changes in files that you did not choose give one warning. rasp reads the old files, and the submodules that are there, from git, and never downloads them. When it cannot compare, because the commit or its files are not in the clone or the old files do not compile, the run fails with exit `2`:',
-      { code: '[lint.protobuf]\nagainst = "main"' },
+      { h3: "Protocol Buffers" },
+      "Both tools are compiled in. `rasp fmt` formats `.proto` files as `buf format` 1.76.0 does. `rasp lint` checks each module with the rules of `buf lint` 1.76.0 and reports `buf/<rule>`. With `against`, it also compares your files with an older state, as `buf breaking` does:",
+      {
+        title: "rasp.toml",
+        lang: "toml",
+        code: '[lint.protobuf]\nagainst = "main"\n\n[rules]\n"buf/PACKAGE_VERSION_SUFFIX" = "off"',
+      },
+      {
+        list: [
+          "`against` names a commit, tag or branch. `HEAD` is the last commit. A path that starts with `./`, `../` or `/` names a folder with the older files.",
+          "A change that breaks others is an error. A deleted file is reported at its old path. When rasp cannot compare, for example because the commit is not in the clone, the run exits `2`.",
+          "`rasp.toml` has no table for modules and for the choice of rules. rasp reads them from `buf.yaml`, where `breaking` chooses the rules of the comparison.",
+          "Without a `buf.yaml`, the module is the folder that the package and the imports of a file start from, such as `src/main/proto` in a Maven or Gradle project. An import that is nowhere in the project is an error, or a reason to skip the file when a Maven, Gradle, sbt or Bazel build may add it.",
+          "rasp never downloads modules from the Buf registry. Names from a dependency that is not in the workspace are unknown, and a warning says so.",
+          "For plugins and policies in `buf.yaml`, rasp runs your buf. Without buf the run exits `2`, unless `skip_plugins = true` accepts the gap.",
+          "A file with a syntax error stays as it is and is reported with its place. Only the files that import it are not checked.",
+          "Terraform and Protocol Buffers files stop at `timeout` in `[limits]`, and rasp names the file that took too long.",
+        ],
+      },
+      { h3: "PHP" },
       "`.php` files, and scripts without an extension whose first line runs `php`, such as `bin/console`, go through mago 1.66.3. `rasp fmt` matches `mago fmt` and is compiled into rasp, so it needs no download. `rasp lint` runs the managed mago binary and reports findings as `mago/<rule>`, and `rasp lint --fix` applies mago's fixes. `mago.toml` is read as usual; `rasp fmt` does not check its `[linter]`, `[analyzer]`, `[guard]`, `[twig]` and `extension-hosts` settings, and it formats the files named `.php` whatever `extensions` in `[source]` says. When Laravel Pint (`pint.json`, or `laravel/pint` in `composer.json`) or PHP CS Fixer (`.php-cs-fixer.php`, `.php-cs-fixer.dist.php`, or `friendsofphp/php-cs-fixer` in `composer.json` or in a `composer.json` one folder below `tools` or `vendor-bin`) is set up, `rasp fmt` leaves the PHP files as they are and counts them as skipped, so a `--strict` run fails; add a `mago.toml` to format them with mago. `rasp lint` names a `phpcs.xml`, or a `composer.json` that requires PHP_CodeSniffer or a coding standard for it, which it does not read.",
-      "Ruby files, such as `.rb`, `.rake`, `.gemspec`, `.ru`, `Gemfile`, `Rakefile` and the other names RuboCop reads except `.spec`, `.schema` and `.arb`, and scripts without an extension whose first line runs `ruby`, `jruby` or `rake`, go through a Rust port of the cops of RuboCop 1.93.0, compiled into rasp, so neither Ruby nor RuboCop has to be installed. `rasp fmt` applies the layout corrections only, `rasp lint` reports offenses as `rubocop/<Department>/<Cop>`, and `rasp lint --fix` applies the safe corrections, except those that would delete code or change what it does. A file is left as it was when it does not parse or when a correction would break it, and rasp never empties a file.",
-      "The 52 cops of rubocop-performance 1.27.0, the 116 cops of rubocop-rspec 3.11.0, the 55 cops of rubocop-minitest 0.41.0, the 63 cops of rubocop-sorbet 0.17.2, the 5 cops of rubocop-rake 0.7.1 and the 2 cops of rubocop-shopify 3.1.0 are built in too and run when the configuration loads these plugins. Names that `RSpec: Language` adds are recognised. `inherit_gem: { rubocop-rails-omakase: rubocop.yml }`, the default of a new Rails app, and `inherit_gem: { rubocop-shopify: rubocop.yml }` work without the gems: rasp has the configurations of rubocop-rails-omakase 1.1.0 and rubocop-shopify 3.1.0 built in and uses the installed gem when there is one.",
-      "Projects that use standard need no gem either. When a `.standard.yml` is nearer to a file than a `.rubocop.yml`, rasp applies the rules of standard 1.57.0 with standard-performance 1.9.0 and standard-custom 1.0.2. `ruby_version`, `ignore`, `default_ignores`, `extend_config`, `plugins`, `.standard_todo.yml` and `# standard:disable` comments apply. `ignore` and `default_ignores` count from the folder of their `.standard.yml`, wherever rasp runs. Files that the `AllCops: Exclude` of any `.rubocop.yml` further up in the repository leaves out stay left out, although `standardrb` does not read it (without those of a gem that is not installed). Without `ruby_version`, rasp takes the version from `.ruby-version` or a similar file and otherwise Ruby 3.4, while `standardrb` takes the Ruby it runs on. `fix`, `format` and `parallel` are options of the command `standardrb` and have no effect in rasp. `inherit_gem` with the files of these three gems works too. rasp does not have the cops of plugins such as standard-rails or rubocop-rails: `rasp lint` and `rasp fmt` name the plugins and exit `2`, unless `allow_unfollowed_settings = true` under `[ruby]` accepts that. A RuboCop that `RASP_RUBOCOP` names does not read `.standard.yml`.",
-      "`.rubocop.yml` applies, with `inherit_from`, `inherit_gem`, `inherit_mode` and the ERB tags that only read a setting, such as those with `ENV['CI']`, `RUBY_VERSION` or `File.exist?('x')`. A configuration with an unknown cop or a wrong value, which RuboCop refuses to load, ends with its message and exit code `2`, and the other languages of the run are still checked. Every setting comes from the nearest configuration, and folders count as they do when you run `rubocop` yourself: `rasp fmt` works from the nearest folder above a file that has a RuboCop config, or else from the file's own folder, and `rasp lint` from the nearest one that has a config and a `Gemfile`, or else from the project root. `rasp lint` takes `AllCops: Exclude` from the configuration of that folder, and an `Exclude` of a shared or plugin config counts from there. A folder with its own `.rubocop.yml` and `Gemfile` is therefore a project of its own, which an `Exclude` further up does not cover. The search stops at the folder holding `.git` and before your home folder. This holds for the built-in cops and for an installed RuboCop.",
-      "Some configurations need Ruby: the cops of other extensions such as rubocop-rails, your own Ruby cops, ERB that runs other code, a remote `inherit_from` that is not in RuboCop's cache, a `Gemfile.lock` with another version of a built-in plugin, or of RuboCop when there is a configuration or the lockfile lists rubocop as its own dependency, or a `.rubocop` file or `RUBOCOP_OPTS` with options that change results, such as `--only` or `--config`. `rasp lint` reads the `.rubocop` file of the folder it works from. `rasp fmt` takes the nearest one with such options, from the folder it works from upward, and runs RuboCop there, so that relative paths in it count from there. This search ends at a folder with a config and a `Gemfile` or with `.git`, and before your home folder. With options only in `RUBOCOP_OPTS`, `rasp fmt` runs RuboCop in the nearest folder that has a config and a `Gemfile`, or else in the current folder, and for a file outside the current folder in the folder it works from. Options that can load code of the project, `--config`, `--require` and `--plugin`, count for `rasp fmt` only when a task or a hook of rasp.toml starts it; otherwise it leaves those files, says so and ends with exit code `2`. `--config` and `--force-default-config` also replace the `AllCops: Exclude` that would count otherwise. With `--ignore-parent-exclusion`, a file whose nearest configuration is a `.rubocop.yml` follows only the `AllCops: Exclude` in there, as in `rubocop --force-exclusion FILE`. A `.rubocop` file never counts for a folder below that has its own config and `Gemfile`. When a RuboCop that fits is on the `PATH`, rasp runs it for those files, and `rasp fmt` then leaves out a correction that would change what the program reads, for example the text of a heredoc. Without one, rasp checks them with the rest of the configuration, names what it did not follow and where, does not rewrite them and ends with exit code `2`; a configuration that inherits from a gem that is not installed is not checked at all. `allow_unfollowed_settings = true` under [`[ruby]`](/docs/configuration/#ruby) accepts such gaps with a warning. An extension whose cops are all switched off counts as followed, and so do options that only change what RuboCop prints. rasp never passes on options that would make RuboCop write files or leave out findings, such as `-a` or `--fail-fast`, nor `--only` and `--lint` to `rasp fmt`, which only fixes layout. Set `RASP_RUBOCOP` to the path of a RuboCop to use that one for every Ruby file.",
-      "When an installed RuboCop runs and a plugin that the config names is not installed, `rasp lint` runs the cops that do load, says which plugin is missing, which cops did not run and on how many files, and exits `2`. It also exits `2` and names the files when a cop crashes, or when RuboCop stops before it has read them all. `rasp fmt` still formats when the missing plugin changes no layout cop, as with rubocop-rails, rubocop-rspec and rubocop-performance, because the result is the same. When the missing gem can change the layout, as a shared style can, it leaves the files, names the gem and exits `2`. A file that RuboCop cannot parse is named and `rasp fmt` exits `2`. When neither the config nor another file of the project names a Ruby version, RuboCop assumes an old one, 2.7 in current releases; `rasp fmt` then reads a file with newer syntax as the lowest newer version that accepts it.",
-      "With the built-in cops, `rasp lint --fix` applies a layout correction only when the syntax tree stays the same, as `rasp fmt` does; the finding stays reported. A link to Ruby code that rasp does not follow is named in a warning.",
+      { h3: "Ruby" },
+      "A port of the cops of RuboCop 1.93.0 is compiled in, so neither Ruby nor RuboCop has to be installed. `rasp fmt` applies the corrections of the layout cops only. `rasp lint` reports `rubocop/<Department>/<Cop>`, and `rasp lint --fix` applies the safe corrections, except those that would delete code or change what it does.",
+      "`rasp.toml` has no table for the options of cops, so rasp reads `.rubocop.yml` or `.standard.yml`, as RuboCop and Standard do. `[rules]` sets the level of a cop, and `[ruby]` decides what happens when rasp cannot follow the whole config:",
+      {
+        title: "rasp.toml",
+        lang: "toml",
+        code: '[ruby]\nallow_unfollowed_settings = true\n\n[rules]\n"rubocop/Style/StringLiterals" = "off"',
+      },
+      "These gems are built in and run when the config loads them:",
+      {
+        list: [
+          "rubocop-performance 1.27.0, rubocop-rspec 3.11.0, rubocop-minitest 0.41.0, rubocop-sorbet 0.17.2, rubocop-rake 0.7.1 and rubocop-shopify 3.1.0.",
+          "The shared configs of rubocop-rails-omakase 1.1.0, the default of a new Rails app, and of rubocop-shopify 3.1.0. rasp uses the installed gem when there is one.",
+          "standard 1.57.0 with standard-performance 1.9.0 and standard-custom 1.0.2, where a `.standard.yml` is nearer to a file than a `.rubocop.yml`.",
+        ],
+      },
+      { h3: "When Ruby is needed" },
+      "These settings need an installed RuboCop:",
+      {
+        list: [
+          "The cops of other extensions, such as rubocop-rails or standard-rails.",
+          "Ruby cops of your own, and ERB in the config that runs other code. Tags that only read a setting, such as `ENV['CI']` or `RUBY_VERSION`, work without Ruby.",
+          "An `inherit_from` with a web address that is not in the cache of RuboCop.",
+          "A `Gemfile.lock` with another version of RuboCop or of a built-in plugin.",
+          "A `.rubocop` file or `RUBOCOP_OPTS` with options that change results, such as `--only` or `--config`.",
+        ],
+      },
+      "When a RuboCop that fits is on the `PATH`, rasp runs it for these files. Without one, rasp checks them with the rest of the config, names what it did not follow, does not rewrite them and exits `2`. `allow_unfollowed_settings = true` under [`[ruby]`](/docs/configuration/#ruby) turns this into a warning. `RASP_RUBOCOP` names a RuboCop to use for every Ruby file. That one does not read `.standard.yml`.",
+      { h3: "Details for Ruby" },
+      {
+        list: [
+          "Ruby files are `.rb`, `.rake`, `.gemspec`, `.ru`, `Gemfile`, `Rakefile` and the other names that RuboCop reads, except `.spec`, `.schema` and `.arb`.",
+          "The nearest config counts for each file. `rasp lint` takes `AllCops: Exclude` from the nearest folder that has a config and a `Gemfile`, or else from the project root, so a folder with both is a project of its own. `rasp fmt` takes it from the nearest folder with a config.",
+          "`inherit_from`, `inherit_gem` and `inherit_mode` work. A config with an unknown cop or a wrong value gives the message of RuboCop and exit code `2`. The other languages are still checked.",
+          "For Standard, rasp reads `ruby_version`, `ignore`, `default_ignores`, `extend_config`, `plugins`, `.standard_todo.yml` and `# standard:disable`. Without `ruby_version`, it takes the version from `.ruby-version` or a similar file, and otherwise Ruby 3.4.",
+          "`rasp fmt` runs no code of your project. When `.rubocop.yml` or a `.rubocop` file can load some, as with `require` or `--plugin`, `rasp fmt` leaves those files and exits `2`, unless a task or a hook of `rasp.toml` starts it.",
+          "When a plugin is missing, `rasp lint` runs the cops that do load, says on how many files the others did not run, and exits `2`. `rasp fmt` still formats when the plugin changes no layout cop.",
+          "A file that does not parse, or that a correction would break, is left as it was.",
+          "rasp never passes on options that make RuboCop write files or leave out findings, such as `-a` or `--fail-fast`.",
+          "When nothing names a Ruby version, an installed RuboCop assumes an old one, 2.7 in current releases. `rasp fmt` then reads a file with newer syntax as the lowest version that accepts it.",
+        ],
+      },
     ],
   },
   {
@@ -518,7 +796,7 @@ UseEarlyExits = true`,
   {
     title: "Parity",
     blocks: [
-      "Compiled-in ruff and oxlint run their own command line parsers, and CI compares rasp with the real ruff 0.17.7 for both commands and with the real oxlint 1.98.0 for linting. For each managed tool, CI downloads the official tool on its own and checks that `rasp fmt` writes the same bytes and `rasp lint` reports the same findings at the same positions, on Linux, macOS and Windows. The web formatters are measured against Prettier on the [rasp fmt](/docs/commands/fmt/) page.",
+      "rasp promises the same results as the original tools, and CI checks that on Linux, macOS and Windows. It compares ruff 0.17.7 and oxlint 1.98.0 with their official programs option by option. For each managed tool it runs the official program too and checks that `rasp lint` reports the same findings at the same places. [rasp fmt](/docs/commands/fmt/) shows how close the web formatters are to Prettier.",
     ],
   },
 ];
@@ -530,13 +808,22 @@ UseEarlyExits = true`,
 >
   <h1>Languages</h1>
   <p class="lead">
-    rasp formats and lints more than twenty languages from one binary. Web
-    languages, Python, SQL, Swift, Java, Kotlin, Ruby, Terraform and Protocol
-    Buffers run on engines compiled into rasp, and so do the formatters for Go,
-    Rust, Dart, shell, C, C++ and PHP. The rest runs through the official tool
-    at a pinned version or from your toolchain. <code>rasp fmt</code> and{" "}
-    <code>rasp lint</code> follow the official tools and report in rasp's own
-    output.
+    rasp formats and lints more than twenty languages.{" "}
+    <a href="/docs/commands/fmt/">
+      <code>rasp fmt</code>
+    </a>{" "}
+    sets the layout of your files, and{" "}
+    <a href="/docs/commands/lint/">
+      <code>rasp lint</code>
+    </a>{" "}
+    finds mistakes in them. Most engines are part of rasp, so there is nothing
+    else to install.
+  </p>
+  <p>
+    Use this list to look things up: find your language in the overview, then
+    read its part below. You need no settings to start. Run{" "}
+    <code>rasp fmt</code> and <code>rasp lint</code> in your project, and rasp
+    chooses the engine for each file by its name.
   </p>
   <h2 id="overview">Overview</h2>
   <div class="engines">
@@ -559,7 +846,7 @@ UseEarlyExits = true`,
           ) : (
             <dd class="none">No linter</dd>
           )}
-          <dt>Reads</dt>
+          <dt>Settings</dt>
           <dd set:html={inline(reads)} />
           {rules && (
             <>
