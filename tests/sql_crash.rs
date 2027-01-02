@@ -147,6 +147,23 @@ fn a_file_that_sqruff_could_not_lint_fails_the_run() {
 }
 
 #[test]
+fn an_empty_home_is_told_and_is_no_crash() {
+    for args in [&["fmt", "--check"][..], &["lint"], &["ci"]] {
+        let dir = project(&[("b.sql", UNFORMATTED)]);
+        let output = rasp(dir.path(), args)
+            .env("HOME", "")
+            .env("USERPROFILE", "")
+            .output()
+            .unwrap();
+        let text = shown(&output);
+        assert!(!output.status.success(), "{args:?}: {text}");
+        assert!(!text.contains("crashed"), "{args:?}: {text}");
+        let told = "HOME is empty, so the settings of sqruff cannot be looked up";
+        assert!(text.contains(told), "{args:?}: {text}");
+    }
+}
+
+#[test]
 fn a_config_in_a_folder_switches_sqruff_off_for_the_files_below_it() {
     for args in [&["lint"][..], &["lint", "--fix"]] {
         let dir = project(&[
