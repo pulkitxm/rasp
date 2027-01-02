@@ -317,9 +317,11 @@ impl Stored {
             .and_then(|record| cache.why_not(node, record, &named));
         let usable = record.as_ref().filter(|_| why_not.is_none());
         let others = usable.map_or_default(made::others);
-        let passed_on = key.map(|key| match &why_not {
-            Some(why) => format!("{key} {why}"),
-            None => made::passed_on(key.clone(), &others),
+        let passed_on = key.map(|key| {
+            let is_settled = || made::passed_on(key.clone(), &others);
+            why_not
+                .as_ref()
+                .map_or_else(is_settled, |why| format!("{key} {why}"))
         });
         let twice = named_twice(cache, node, usable, &named);
         let why_not = why_not.map(|why| format!("{}: {why}", node.id));
@@ -748,6 +750,14 @@ fn secrets_or_none(graph: &Graph, loaded: &Loaded) -> Secrets {
     })
 }
 
+fn say_notes(out: &mut dyn std::io::Write, style: Style, keys: &Keys) -> Result<()> {
+    for note in keys.stored.iter().flat_map(|stored| &stored.notes) {
+        let note = style.dim(&visible_lines(note));
+        writeln!(out, "{} {note}", style.yellow("!"))?;
+    }
+    Ok(())
+}
+
 pub(crate) fn plan(args: &PlanArgs) -> Result<ExitCode> {
     let options = &args.selection.options;
     let loaded = load(options.config.as_deref())?;
@@ -867,10 +877,7 @@ pub(crate) fn plan(args: &PlanArgs) -> Result<ExitCode> {
             writeln!(out, "{}", line.trim_end())?;
         }
     }
-    for note in keys.stored.iter().flat_map(|stored| &stored.notes) {
-        let note = style.dim(&visible_lines(note));
-        writeln!(out, "{} {note}", style.yellow("!"))?;
-    }
+    say_notes(&mut out, style, &keys)?;
     Ok(ExitCode::SUCCESS)
 }
 
@@ -977,6 +984,12 @@ fn parse_reports(raw: &[String]) -> Result<Vec<(report::Kind, PathBuf)>> {
         .collect()
 }
 
+#[derive(Debug, Default)]
+struct Results {
+    made: BTreeMap<usize, Vec<PathBuf>>,
+    before: BTreeMap<usize, Before>,
+}
+
 #[derive(Debug)]
 struct Scheduler<'a> {
     graph: &'a Graph,
@@ -1000,8 +1013,7 @@ struct Scheduler<'a> {
     files: Files,
     witness: Witness,
     scenes: BTreeMap<usize, Vec<(Arc<Hashed>, Scene)>>,
-    made: BTreeMap<usize, Vec<PathBuf>>,
-    before: BTreeMap<usize, Before>,
+    results: Results,
     turns: BTreeMap<usize, Option<Arc<std::fs::File>>>,
     due: BTreeSet<usize>,
 }
@@ -1169,7 +1181,7 @@ impl Scheduler<'_> {
         let made = self
             .with_deps(&[index], |_| true)
             .into_iter()
-            .filter_map(|dep| self.made.get(&dep))
+            .filter_map(|dep| self.results.made.get(&dep))
             .flatten()
             .filter(|path| {
                 let name = path.strip_prefix(&node.dir);
@@ -1222,7 +1234,7 @@ impl Scheduler<'_> {
         }
         let covered = covered_files(node, &self.hashes);
         let before = self.cache.before(node, &covered);
-        drop(self.before.insert(index, before));
+        drop(self.results.before.insert(index, before));
     }
 
     fn doubt(&mut self, index: usize, passing: &[PathBuf]) -> Option<String> {
@@ -1249,7 +1261,7 @@ impl Scheduler<'_> {
     fn note_outputs(&mut self, index: usize, node: &Node, record: &Record) {
         let outputs = record.outputs.iter().chain(record.links.keys());
         let outputs = outputs.map(|path| node.dir.join(path));
-        drop(self.made.insert(index, outputs.collect()));
+        drop(self.results.made.insert(index, outputs.collect()));
     }
 
     fn keys_to_drop(&mut self, index: usize) -> Vec<String> {
@@ -1613,6 +1625,54 @@ impl Scheduler<'_> {
             .try_for_each(|message| self.complete(out, message))
     }
 
+    fn keep(
+        &mut self,
+        out: &mut dyn std::io::Write,
+        index: usize,
+        node: &Node,
+        key: String,
+        finished: &Finished,
+    ) -> Result<()> {
+        let mut record = Record {
+            key,
+            id: node.id.clone(),
+            duration_ms: finished.duration.as_millis(),
+            log: finished.log.clone(),
+            diagnostics: finished.diagnostics.clone(),
+            outputs: Vec::new(),
+            digests: Vec::new(),
+            modes: Vec::new(),
+            others: Vec::new(),
+            links: BTreeMap::new(),
+            empty_folders: Vec::new(),
+            skipped: finished.skipped,
+            folder: None,
+        };
+        let stored = if node.spec.setup {
+            setup::remember(&self.cache, node, &record.key)
+        } else {
+            let before = self.results.before.remove(&index).unwrap_or_default();
+            self.cache.store(node, &mut record, &before)
+        };
+        let covered = covered_files(node, &self.hashes);
+        let others = if stored.is_ok() {
+            made::others(&record)
+        } else {
+            self.cache.others_now(node, &covered)
+        };
+        self.remember(index, Some(made::passed_on(record.key.clone(), &others)));
+        let named = named_files(node, covered);
+        let twice = named_twice(&self.cache, node, Some(&record), &named);
+        if let Some(why) = twice.filter(|_| stored.is_ok()) {
+            self.warn(out, &why)?;
+        }
+        self.note_outputs(index, node, &record);
+        if let Err(error) = stored {
+            self.warn(out, &format!("cannot cache {}: {error:#}", node.id))?;
+        }
+        Ok(())
+    }
+
     fn complete(&mut self, out: &mut dyn std::io::Write, message: Message) -> Result<()> {
         self.running -= 1;
         let Some(node) = self.graph.nodes.get(message.index) else {
@@ -1680,46 +1740,7 @@ impl Scheduler<'_> {
             && after == before
             && let Some(key) = after
         {
-            let mut record = Record {
-                key,
-                id: node.id.clone(),
-                duration_ms: finished.duration.as_millis(),
-                log: finished.log.clone(),
-                diagnostics: finished.diagnostics.clone(),
-                outputs: Vec::new(),
-                digests: Vec::new(),
-                modes: Vec::new(),
-                others: Vec::new(),
-                links: BTreeMap::new(),
-                empty_folders: Vec::new(),
-                skipped: finished.skipped,
-                folder: None,
-            };
-            let stored = if node.spec.setup {
-                setup::remember(&self.cache, node, &record.key)
-            } else {
-                let before = self.before.remove(&message.index).unwrap_or_default();
-                self.cache.store(node, &mut record, &before)
-            };
-            let covered = covered_files(node, &self.hashes);
-            let others = if stored.is_ok() {
-                made::others(&record)
-            } else {
-                self.cache.others_now(node, &covered)
-            };
-            self.remember(
-                message.index,
-                Some(made::passed_on(record.key.clone(), &others)),
-            );
-            let named = named_files(node, covered);
-            let twice = named_twice(&self.cache, node, Some(&record), &named);
-            if let Some(why) = twice.filter(|_| stored.is_ok()) {
-                self.warn(out, &why)?;
-            }
-            self.note_outputs(message.index, node, &record);
-            if let Err(error) = stored {
-                self.warn(out, &format!("cannot cache {}: {error:#}", node.id))?;
-            }
+            self.keep(out, message.index, node, key, &finished)?;
         }
         if !finished.success {
             for key in self.keys_to_drop(message.index) {
@@ -2003,8 +2024,7 @@ pub(crate) fn execute(
         files: Files::Changed,
         witness: Witness::default(),
         scenes: BTreeMap::new(),
-        made: BTreeMap::new(),
-        before: BTreeMap::new(),
+        results: Results::default(),
         turns: BTreeMap::new(),
         due: BTreeSet::new(),
     };

@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, HashSet};
+use std::fmt::Write as _;
 use std::fs::Metadata;
 use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
@@ -124,9 +125,8 @@ pub(super) fn passed_on(key: String, others: &BTreeMap<String, String>) -> Strin
     }
     let mut hasher = Sha256::new();
     hasher.update(key);
-    for part in others.iter().flat_map(|(name, state)| [name, state]) {
-        hasher.update([0]);
-        hasher.update(part);
+    for (name, state) in others {
+        hasher.update(format!("\0{name}\0{state}"));
     }
     hex(&hasher.finalize())
 }
@@ -239,7 +239,7 @@ impl Cache {
         if named.files.is_empty() {
             return Vec::new();
         }
-        let known = record.map(states).unwrap_or_default();
+        let known = record.map_or_default(states);
         let is_made = |name: &String| {
             known.get(name.as_str()).map_or_else(
                 || self.is_made(node, name, &state(&node.dir.join(name))),
@@ -276,7 +276,7 @@ impl Cache {
         before: &Before,
     ) -> Vec<u128> {
         let last = last.filter(|_| !before.unknown.is_empty());
-        let last = last.map(states).unwrap_or_default();
+        let last = last.map_or_default(states);
         let mut entries = Vec::new();
         let mut others = Vec::new();
         for (name, state) in states(record) {
@@ -317,13 +317,16 @@ impl Cache {
         let path = self.dir.join(FILE);
         let mut text = String::new();
         for entry in entries {
-            text.push_str(&format!("{entry:032x}\n"));
+            writeln!(text, "{entry:032x}")?;
         }
         let size = std::fs::metadata(&path).map_or(0, |meta| meta.len());
         if usize::try_from(size).is_ok_and(|size| size > LARGEST) {
             let all = crate::cache::read_shared(&path)?;
             let all: Vec<&str> = all.lines().collect();
-            let newest = all.get(all.len() / 2..).unwrap_or_default().join("\n");
+            let newest = all
+                .get(all.len().div_ceil(2)..)
+                .unwrap_or_default()
+                .join("\n");
             let newest = format!("{newest}\n{text}");
             _ = crate::cache::write_shared(&self.dir, &path, newest.as_bytes())?;
             return Ok(());
