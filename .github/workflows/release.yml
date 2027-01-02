@@ -376,7 +376,7 @@ jobs:
           $package = Get-ChildItem *.nupkg | Select-Object -First 1
           $output = choco push $package.FullName --source https://push.chocolatey.org/ --api-key $env:CHOCOLATEY_API_KEY 2>&1 | Out-String
           $output
-          if ($LASTEXITCODE -eq 0 -or $output -match '409|already exists') {
+          if ($LASTEXITCODE -eq 0 -or $output -match 'success: 409\b|\(409\)|already exists') {
             "Chocolatey: pushed, awaiting moderation" >> $env:GITHUB_STEP_SUMMARY
             exit 0
           }
