@@ -207,6 +207,10 @@ impl Format {
             Self::Code(_) | Self::Maven | Self::CMake | Self::DotNet
         )
     }
+
+    pub(super) fn may_lead_out(self, text: &str, depth: usize) -> bool {
+        leads_out(text, depth) || matches!(self, Self::TypeScript) && text.contains("\"extends\"")
+    }
 }
 
 pub(super) fn read(format: Format, text: &str, found: &mut Mentions) {
@@ -229,7 +233,7 @@ pub(super) fn read(format: Format, text: &str, found: &mut Mentions) {
             Some(())
         }
         Format::Go => Some(()),
-        _ if !found.is_outside && !leads_out(text, found.depth) => Some(()),
+        _ if !found.is_outside && !format.may_lead_out(text, found.depth) => Some(()),
         Format::Node => parsed(text).map(|json| node(&json, found)),
         Format::Pnpm => yaml(text).map(|yaml| pnpm_of_its_own(&yaml, found)),
         Format::TypeScript => parsed(text).map(|json| type_script(&json, found)),
@@ -479,6 +483,8 @@ fn type_script(json: &Json, found: &mut Mentions) {
         every_json(extends, &mut |path| {
             if path.starts_with('.') || path.starts_with('/') {
                 found.first_of(&[path.to_owned(), format!("{path}.json")]);
+            } else {
+                found.package_of(path);
             }
         });
     }

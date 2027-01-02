@@ -41,6 +41,8 @@ const OF_GRADLE: [&str; 6] = [
     "gradle",
 ];
 
+const SETTINGS_OF_GRADLE: [&str; 2] = ["settings.gradle.kts", "settings.gradle"];
+
 fn strings(line: &str) -> Vec<&str> {
     let quote = if line.contains('"') { '"' } else { '\'' };
     line.split(quote).skip(1).step_by(2).collect()
@@ -792,10 +794,20 @@ impl Reader<'_> {
         }
     }
 
+    pub(super) fn package_above(&mut self, name: &str) {
+        let above = self.folders_above();
+        let mut above = above.iter();
+        let loaded = above.find_map(|folder| self.known.workspace_at(folder));
+        let found = loaded.and_then(|loaded| loaded.as_ref().as_ref().ok()?.named(name));
+        if let Some(upstream) = found {
+            self.upstream(&upstream);
+        }
+    }
+
     fn gradle_above(&mut self, above: &[PathBuf]) {
         let is_settings = |path: &Path| {
             let name = path.file_name().unwrap_or_default();
-            name == "settings.gradle" || name == "settings.gradle.kts"
+            SETTINGS_OF_GRADLE.iter().any(|known| name == *known)
         };
         let is_gradle = |path: &Path| {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
@@ -814,7 +826,7 @@ impl Reader<'_> {
         }
         let build: String = own.into_iter().map(|(_, text)| text.as_str()).collect();
         let settings = above.iter().find_map(|folder| {
-            ["settings.gradle.kts", "settings.gradle"]
+            SETTINGS_OF_GRADLE
                 .iter()
                 .map(|name| folder.join(name))
                 .find(|path| path.is_file())

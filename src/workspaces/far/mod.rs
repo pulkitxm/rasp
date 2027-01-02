@@ -13,7 +13,7 @@ use serde_json::Value as Json;
 
 use self::manifests::Format;
 use self::names::Names;
-use super::{Upstream, Workspace, detect, global_files};
+use super::{Package, Upstream, Workspace, detect, global_files};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Way {
@@ -80,6 +80,7 @@ struct Mentions {
     all: Vec<Mention>,
     aliases: Arc<Aliases>,
     composer: Vec<String>,
+    packages: BTreeSet<String>,
     wanted_of_maven: BTreeSet<String>,
     properties: BTreeMap<String, String>,
     is_broken: bool,
@@ -144,6 +145,12 @@ impl Mentions {
     fn alias(&mut self, alias: &str, path: &str) {
         let target = self.folder.join(path);
         Arc::make_mut(&mut self.aliases).add(alias, target);
+    }
+
+    fn package_of(&mut self, path: &str) {
+        let length = if path.starts_with('@') { 2 } else { 1 };
+        let parts: Vec<&str> = path.split('/').take(length).collect();
+        _ = self.packages.insert(parts.join("/"));
     }
 
     fn packages_of_composer(&mut self, url: &str) {
@@ -399,20 +406,25 @@ impl Members {
             .filter_map(|name| self.names.get(name).copied());
         let all: BTreeSet<usize> = owners.iter().copied().chain(needs).collect();
         let folders = all.into_iter().filter_map(|index| packages.get(index));
-        folders
-            .map(|package| {
-                let dir = self.workspace.abs(package);
-                let nested = inside(&self.folders, &dir)
-                    .filter_map(|(path, _)| path.strip_prefix(&dir).ok())
-                    .filter(|inner| !inner.as_os_str().is_empty())
-                    .map(without)
-                    .collect();
-                Upstream {
-                    dir,
-                    others: nested,
-                }
-            })
-            .collect()
+        folders.map(|package| self.upstream(package)).collect()
+    }
+
+    fn upstream(&self, package: &Package) -> Upstream {
+        let dir = self.workspace.abs(package);
+        let nested = inside(&self.folders, &dir)
+            .filter_map(|(path, _)| path.strip_prefix(&dir).ok())
+            .filter(|inner| !inner.as_os_str().is_empty())
+            .map(without)
+            .collect();
+        Upstream {
+            dir,
+            others: nested,
+        }
+    }
+
+    fn named(&self, name: &str) -> Option<Upstream> {
+        let package = self.workspace.packages.get(*self.names.get(name)?)?;
+        Some(self.upstream(package))
     }
 }
 
@@ -767,7 +779,7 @@ impl Reader<'_> {
             return;
         };
         let may_be_left_out = format.needs_a_sign() && path.starts_with(&self.dir);
-        if !may_be_left_out || manifests::leads_out(text, self.depth_of(path)) {
+        if !may_be_left_out || format.may_lead_out(text, self.depth_of(path)) {
             self.read_as(format, path, text);
         }
     }
@@ -845,6 +857,9 @@ impl Reader<'_> {
         }
         if !mentions.aliases.targets.is_empty() {
             self.aliases.push(Arc::clone(&mentions.aliases));
+        }
+        for name in &mentions.packages {
+            self.package_above(name);
         }
         let wanted = mentions.wanted_of_maven.iter().cloned();
         self.wanted_of_maven.extend(wanted);
