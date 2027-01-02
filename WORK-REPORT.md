@@ -1,6 +1,5 @@
 # Windows, Ctrl-Z, cache keys and the page audit
 
-Not finished: the last full run of the tests (788 of 942 programs so far, none failed).
 Base: one-settings-file-and-more-rules at 5a9b02bf.
 
 The tests of this branch must run on macOS and Windows before it goes in. Here
@@ -189,8 +188,9 @@ way; that was not examined here.
 
 ## Checks
 
-- All 942 test programs of the workspace: SUITE
-- Doc tests: DOC
+- All 942 test programs of the workspace, run one by one with the comparison
+  tools of CI: 12,619 tests pass, none fails, 32 are ignored by their own mark.
+- `cargo test --doc`: the workspace has no doc tests.
 - As a user that is not root: the 43 test files that take a permission away,
   `pipeline_key`, `stopped_runs` and the 1,711 unit tests of rasp. All pass but
   one test of `rust_unchecked`, which starts the cargo of root by its full path;
