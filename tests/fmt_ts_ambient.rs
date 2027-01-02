@@ -195,9 +195,48 @@ const REFUSED: &[(&str, &str)] = &[
     ),
 ];
 
+const COMPLETE: &[(&str, &str)] = &[
+    (
+        "constructor-behind-a-comment.ts",
+        "class A {\n  // in\n  constructor() {}\n}\n",
+    ),
+    (
+        "constructor-with-a-comment.ts",
+        "class A {\n  private /* in */ constructor() {}\n}\n",
+    ),
+    (
+        "constructor-in-a-string.ts",
+        "a = \"in constructor\";\nclass A {\n  constructor() {}\n}\n",
+    ),
+    (
+        "import-of-source.ts",
+        "import source, { from } from \"a\";\nimport source, * as from from \"b\";\n",
+    ),
+];
+
 const INCOMPLETE: &[(&str, &str)] = &[
     ("optional-rest.ts", "function a(...b?:string[]) {}\n"),
+    (
+        "const-constructor.ts",
+        "class A { const constructor() {} }\n",
+    ),
     ("const-member.ts", "class A { static const a=1 }\n"),
+    (
+        "variance-constructor.ts",
+        "class A { in constructor() {} }\n",
+    ),
+    (
+        "modified-variance-constructor.ts",
+        "class A { out private constructor() {} }\n",
+    ),
+    (
+        "commented-variance-constructor.ts",
+        "class A { in /* a */ private /* b */ constructor() {} }\n",
+    ),
+    (
+        "source-phase-with-names.ts",
+        "import source from, { a } from 'b'\n",
+    ),
     ("optional-accessor.ts", "class A { accessor a?: string }\n"),
     (
         "index-parameters.ts",
@@ -311,6 +350,21 @@ fn typescript_whose_tree_misses_a_part_of_the_source_stays_refused() {
             String::from_utf8_lossy(&output.stdout)
         );
         assert!(output.stdout.is_empty(), "{name}");
+    }
+}
+
+#[test]
+fn typescript_that_only_looks_like_it_misses_a_part_is_formatted() {
+    let rasp = PathBuf::from(env!("CARGO_BIN_EXE_rasp"));
+    for (name, text) in COMPLETE {
+        let output = format_stdin(&rasp, &["fmt"], name, text);
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "rasp refused {name}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(String::from_utf8_lossy(&output.stdout), *text, "{name}");
     }
 }
 
