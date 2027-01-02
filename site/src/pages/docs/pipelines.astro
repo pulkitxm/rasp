@@ -847,11 +847,11 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       names, asks <code>git</code> about the history, as in{" "}
       <code>git describe</code> or <code>git rev-parse HEAD</code>: the commit,
       and the tags, the branch, the changed files or, for <code>git diff</code>,
-      their text when it asks for those. rasp
-      does not look for this in a <code>Makefile</code>, a{" "}
-      <code>package.json</code> or in other code, because then every commit
-      would run every task again: put <code>git rev-parse HEAD</code> into the{" "}
-      <code>run</code> of a task that builds the commit into its result;
+      their text when it asks for those. rasp does not look for this in a{" "}
+      <code>Makefile</code>, a <code>package.json</code> or in other code,
+      because then every commit would run every task again: put{" "}
+      <code>git rev-parse HEAD</code> into the <code>run</code> of a task that
+      builds the commit into its result;
     </li>
     <li>
       for a <code>run</code> task, the contents of the programs it can start;
@@ -888,11 +888,10 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     file that a run with other inputs left behind, such as a bundle with a hash
     in its name, stays beside them, also when the command empties the folder
     first. Delete the folder yourself before a run whose result you publish.
-    Failed runs are never stored,
-    and a failure removes a pass stored for the same files. Because every key
-    includes the keys of its dependencies, a change anywhere upstream runs
-    everything downstream again, and a task that depends on an uncached task is
-    not cached either.
+    Failed runs are never stored, and a failure removes a pass stored for the
+    same files. Because every key includes the keys of its dependencies, a
+    change anywhere upstream runs everything downstream again, and a task that
+    depends on an uncached task is not cached either.
   </p>
   <p>
     Results live under <code>.rasp/cache</code> in the project root, which
@@ -1007,9 +1006,9 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       Name such a program in the command to make it count, as in{" "}
       <code>run = "command -v mysql &amp;&amp; npm test"</code>, and such a file
       in <code>inputs</code>, or run <code>rasp run --force</code> after the
-      change. A library that <code>LD_PRELOAD</code> puts into every program
-      counts once a file of the task names that variable, or{" "}
-      <code>pass_env</code> does.
+      change. A library that <code>LD_PRELOAD</code> or{" "}
+      <code>LD_LIBRARY_PATH</code> puts into every program counts once a file of
+      the task names that variable, or <code>pass_env</code> does.
     </p>
   </Alert>
 
