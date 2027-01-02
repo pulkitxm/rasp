@@ -1038,10 +1038,12 @@ fn glob_prefix(base: &Path, dir: &Path) -> String {
 }
 
 pub(crate) fn anchored(prefix: &str, pattern: &str) -> String {
-    let pattern = pattern.trim_start_matches("./");
+    let bare = pattern.trim_start_matches("./");
+    let is_at_the_top = bare.len() < pattern.len();
+    let pattern = bare;
     if prefix.is_empty() {
         pattern.to_owned()
-    } else if pattern.contains('/') || pattern.starts_with("**") {
+    } else if is_at_the_top || pattern.contains('/') || pattern.starts_with("**") {
         format!("{prefix}/{pattern}")
     } else {
         format!("{prefix}/**/{pattern}")
@@ -1049,6 +1051,9 @@ pub(crate) fn anchored(prefix: &str, pattern: &str) -> String {
 }
 
 fn below(prefix: &str, pattern: &str) -> String {
+    if let Some(taken_back) = pattern.strip_prefix('!') {
+        return format!("!{}", below(prefix, taken_back));
+    }
     if let Some(rest) = from_its_folder(pattern) {
         return format!("/{prefix}/{rest}");
     }

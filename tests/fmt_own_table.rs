@@ -753,3 +753,26 @@ fn a_prettier_config_in_javascript_is_named() {
         assert!(repo.exists(name), "{out}");
     }
 }
+
+#[test]
+fn globs_of_a_package_keep_their_folder_and_take_files_back() {
+    let table = "[fmt]\nexclude = [\"*.ts\", \"!keep.ts\"]\n\n[[fmt.overrides]]\nfiles = [\"./*.js\"]\n\n[fmt.overrides.options]\nsemi = false\n";
+    let repo = Repo::new(&[
+        ("rasp.toml", ""),
+        ("web/rasp.toml", table),
+        ("web/a.js", "a( );\n"),
+        ("web/deep/a.js", "a( );\n"),
+        ("web/b.ts", "a( );\n"),
+        ("web/keep.ts", "a( );\n"),
+    ]);
+    let (code, out) = repo.run(&["fmt"]);
+    assert_eq!(code, 0, "{out}");
+    for (path, text) in [
+        ("web/a.js", "a()\n"),
+        ("web/deep/a.js", "a();\n"),
+        ("web/b.ts", "a( );\n"),
+        ("web/keep.ts", "a();\n"),
+    ] {
+        assert_eq!(repo.read(path), text, "{path}\n{out}");
+    }
+}
