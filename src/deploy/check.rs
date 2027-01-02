@@ -88,10 +88,11 @@ pub(crate) fn wait_for(wanted: &Check, commit: &str) -> Result<()> {
             },
             Err(error) => format!("did not answer: {error:#}"),
         };
-        if started.elapsed() + ASK_EVERY >= limit {
+        let left = limit.saturating_sub(started.elapsed());
+        if left.is_zero() {
             bail!("{address} {why}, for {} seconds", wanted.timeout);
         }
-        std::thread::sleep(ASK_EVERY);
+        std::thread::sleep(left.min(ASK_EVERY));
     }
 }
 
