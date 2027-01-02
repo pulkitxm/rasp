@@ -83,6 +83,8 @@ static DART: LazyLock<Regex> = LazyLock::new(|| {
 static ANDROID: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"(?:R\.(?:string|plurals|array)\.|@(?:string|plurals|array)/)(\w+)"));
 
+static XML_NOTE: LazyLock<Regex> = LazyLock::new(|| pattern("(?s)<!--.*?-->"));
+
 static SWIFT: LazyLock<Regex> = LazyLock::new(|| {
     pattern(
         r#"(?:NSLocalizedString\(\s*@?|String\(\s*localized:\s*|LocalizedStringKey\(\s*|LocalizedStringResource\(\s*|\bText\(\s*|\bLabel\(\s*|\bButton\(\s*)"((?:[^"\\]|\\.)*)""#,
@@ -529,7 +531,19 @@ fn scan_regex(
             }
         }
         "kt" | "java" | "xml" => {
+            let notes: Vec<_> = (ext == "xml")
+                .then(|| XML_NOTE.find_iter(text).map(|note| note.range()))
+                .into_iter()
+                .flatten()
+                .collect();
             for captures in ANDROID.captures_iter(text) {
+                let start = captures.get(0).map_or(0, |found| found.start());
+                let is_of_the_system = text
+                    .get(..start)
+                    .is_some_and(|before| before.ends_with("android."));
+                if is_of_the_system || notes.iter().any(|note| note.contains(&start)) {
+                    continue;
+                }
                 if let Some(m) = captures.get(1) {
                     push(
                         m.as_str().to_owned(),
@@ -545,10 +559,15 @@ fn scan_regex(
         "swift" | "m" | "mm" => {
             for captures in SWIFT.captures_iter(text) {
                 if let Some(m) = captures.get(1) {
+                    let is_shown_as_it_is = m.as_str().contains("\\(")
+                        || !m.as_str().contains(['.', '_'])
+                            && captures
+                                .get(0)
+                                .is_some_and(|call| call.as_str().starts_with(['T', 'B']));
                     push(
                         unescape(m.as_str()),
                         false,
-                        false,
+                        is_shown_as_it_is,
                         false,
                         Vec::new(),
                         m.start(),

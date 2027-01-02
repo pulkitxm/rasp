@@ -1745,10 +1745,26 @@ fn check_usage(
             .copied()
             .collect(),
     );
-    for resolution in &outcomes {
-        if let Resolution::Undefined(usage) = resolution
-            && looks_like_key(&usage.key, separator)
-        {
+    let undefined: Vec<&usage::Usage> = outcomes
+        .iter()
+        .filter_map(|resolution| match resolution {
+            Resolution::Undefined(usage) if looks_like_key(&usage.key, separator) => Some(*usage),
+            _ => None,
+        })
+        .collect();
+    let is_of_an_app = |usage: &usage::Usage| {
+        usage::reads(&usage.rel, Kind::Android) || usage::reads(&usage.rel, Kind::Strings)
+    };
+    let declared = if undefined.iter().any(|usage| is_of_an_app(usage)) {
+        super::elsewhere::declared(files)
+    } else {
+        HashSet::new()
+    };
+    for usage in undefined {
+        let is_declared = is_of_an_app(usage) && declared.contains(&usage.key)
+            || usage::reads(&usage.rel, Kind::Android)
+                && super::elsewhere::is_of_an_android_library(&usage.key);
+        if !is_declared {
             sink.emit_at(
                 "undefined-key",
                 &usage.rel,
