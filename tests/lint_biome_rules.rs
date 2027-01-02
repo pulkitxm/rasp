@@ -415,6 +415,15 @@ fn a_global_is_reported_when_the_config_denies_it() {
 }
 
 #[test]
+fn an_import_of_process_is_not_offered_for_a_member_of_global_this() {
+    let repo = Repo::new("noProcessGlobal", "");
+    let text = "run(globalThis.process.argv);\n";
+    repo.write("a.js", text);
+    drop(repo.lint(&["--fix", "--fix-suggestions"]));
+    assert_eq!(repo.read("a.js"), text);
+}
+
+#[test]
 fn a_js_file_with_jsx_is_read_too() {
     let repo = Repo::new("noSvgWithoutTitle", "");
     let text = "const sign = () => <svg><path d=\"M0 0\" /></svg>;\n";

@@ -5,6 +5,7 @@ use biome_analyze::{
 };
 use biome_console::markup;
 use biome_js_factory::make;
+use biome_js_syntax::AnyJsMemberExpression;
 use biome_js_syntax::JsImport;
 use biome_js_syntax::JsLanguage;
 use biome_js_syntax::JsModuleItemList;
@@ -92,6 +93,9 @@ impl Rule for NoProcessGlobal {
     }
 
     fn action(ctx: &RuleContext<Self>, _state: &Self::State) -> Option<JsRuleAction> {
+        if AnyJsMemberExpression::can_cast(ctx.query().syntax().kind()) {
+            return None;
+        }
         let top_level_statement = ctx
             .query()
             .syntax()
