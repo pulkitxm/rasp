@@ -242,6 +242,7 @@ fn is_written(file: &File<'_>, accepted: &Accepted, location: Location) -> bool 
         None => false,
         Some(Layout::Always) => true,
         Some(Layout::Kept(lines)) => file.written.keeps_lines(lines),
+        Some(Layout::KeptBrace(brace)) => file.written.keeps_brace(brace),
         Some(Layout::Wrapped(gap)) => file.written.wraps(gap, || {
             let gaps = accepted.values().filter_map(|layout| match layout {
                 Layout::Wrapped(gap) => Some(gap.clone()),
