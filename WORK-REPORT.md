@@ -52,3 +52,23 @@ All runs in this table use a build without the repairs. Together 589,470 files: 
 | Dart | 54 | 27 | 0 | 0 |
 
 Every file to look at was judged. Three files showed a fault of the first table. The others are changes that the style asks for: unused and repeated imports, grouped PHP imports, `null|x` to `?x`, redundant `internal`, `Array<A>` to `[A]`, closing notes of C++ namespaces, `${a/b}` to `${a/b/}`, case of keywords.
+
+The same files with the repairs:
+
+| Language | Files | Changed | Refused | Words lost |
+| --- | ---: | ---: | ---: | --- |
+| Java | 89,977 | 83,105 | 315, as before | none |
+| Go | 75,269 | 1,577 | 244 | none |
+| PHP | 42,289 | 37,722 | 182, before 180 | none |
+| Ruby | 38,003 | 19,644 | 208 | none |
+
+The folder had grown by a few files between the two runs of Go and Ruby. So both builds were compared file by file as well:
+
+- Go, 75,261 files: 237 refused by both, and only the two copies of `buildtag5.go` of Go come out differently. This is the repair.
+- Ruby, 12,000 files: the same 27 refused by both, and every result is the same.
+
+## Marks and random comments
+
+- Marks between every two tokens, one after the other, in samples of every syntax form: no language loses one apart from the Ruby fault. Each language ran with three sets of settings, among them narrow lines and the optional rules. A second set of samples holds the newest syntax of each language.
+- Two to four comments at once at random places: 1,000 to 1,500 files per language and seed, several seeds and settings, samples and real files. Two losses, the Ruby and the Go fault.
+- Comments with random content (HTML tags, Javadoc tags, lists, code blocks, tables, odd blanks): 1,000 to 1,500 files per language with the default settings. 21 Java files lost text, all through the Javadoc fault. With the repairs 4,500 files each of Java, Go, Ruby and PHP lose nothing.
