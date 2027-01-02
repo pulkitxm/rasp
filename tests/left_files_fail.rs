@@ -1197,3 +1197,19 @@ fn a_lockfile_is_passed_over_and_does_not_fail_a_run() {
         expect(dir.path(), &["fmt", "--check", name], 0, &reason);
     }
 }
+
+#[test]
+fn a_large_file_that_no_formatter_reads_is_not_named() {
+    let large = vec![0_u8; 11 << 20];
+    let dir = project(&[("demo.mp4", &large), ("a.js", b"export const a = 1;\n")]);
+    let output = run(dir.path(), &["fmt", "--check", "--strict"], b"");
+    let text = said(&output);
+    assert_eq!(output.status.code(), Some(0), "{text}");
+    assert!(!text.contains("demo.mp4"), "{text}");
+    expect(
+        dir.path(),
+        &["fmt", "--check", "demo.mp4"],
+        0,
+        "over the 10 MiB limit",
+    );
+}

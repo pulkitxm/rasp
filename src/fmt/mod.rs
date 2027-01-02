@@ -1382,7 +1382,11 @@ fn to_format(
                     crate::skipped::IGNORED,
                 ));
             }
-            let is_kept = size.is_some_and(|(_, size)| !crate::skipped::too_large(path, size));
+            let is_kept = size.is_some_and(|(_, size)| {
+                size <= crate::skipped::MAX_BYTES
+                    || may_be_formatted(path, named.contains(path))
+                        && !crate::skipped::too_large(path, size)
+            });
             if is_kept
                 && size.is_some_and(|(is_python, _)| is_python)
                 && last_folder.is_below_a_left_out_name(path)
@@ -1406,6 +1410,10 @@ fn to_format(
             }),
     );
     Ok(selected)
+}
+
+fn may_be_formatted(path: &Path, is_named: bool) -> bool {
+    is_named || path.extension().is_none() || Kind::detect(&path.to_string_lossy()).is_some()
 }
 
 fn sorted_out(
