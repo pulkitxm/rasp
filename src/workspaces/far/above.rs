@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use serde_json::Value as Json;
 
+use super::code;
 use super::manifests::PARTS_OF_NODE;
 use super::manifests::{self, Format, Project};
 use super::{
@@ -69,6 +70,33 @@ fn camel(name: &str) -> String {
         out.push_str(signs.as_str());
     }
     out
+}
+
+const BLOCKS_FOR_OTHERS: [&str; 3] = ["allprojects", "configure", "subprojects"];
+
+fn blocks_of_gradle(text: &str, own: &str) -> String {
+    let own = [format!("project(\":{own}\")"), format!("project(':{own}')")];
+    let words = BLOCKS_FOR_OTHERS.into_iter();
+    let mut found = String::new();
+    for word in words.chain(own.iter().map(String::as_str)) {
+        let mut end = 0;
+        for (at, _) in text.match_indices(word) {
+            if at < end {
+                continue;
+            }
+            let rest = text.get(at..).unwrap_or_default();
+            let Some((head, inner)) = rest.split_once('{') else {
+                continue;
+            };
+            if !head.contains(['\n', ';', '}']) {
+                let (block, rest) = code::closed(inner, '{', '}');
+                end = text.len() - rest.len();
+                found.push_str(block);
+                found.push('\n');
+            }
+        }
+    }
+    found
 }
 
 fn projects_of_gradle(settings: &str, folder: &Path) -> BTreeMap<String, PathBuf> {
@@ -854,7 +882,7 @@ impl Reader<'_> {
         if own.is_empty() || is_a_root {
             return;
         }
-        let build: String = own.into_iter().map(|(_, text)| text.as_str()).collect();
+        let mut build: String = own.into_iter().map(|(_, text)| text.as_str()).collect();
         let settings = above.iter().find_map(|folder| {
             SETTINGS_OF_GRADLE
                 .iter()
@@ -885,7 +913,19 @@ impl Reader<'_> {
             self.mentioned(&settings, |found| manifests::read(format, &included, found));
             self.found.doubt = doubt;
         }
-        for (name, path) in projects_of_gradle(&text, &folder) {
+        let projects = projects_of_gradle(&text, &folder);
+        let is_own = |(_, path): &(&String, &PathBuf)| **path == self.dir;
+        let own = projects.iter().find(is_own);
+        let own = own.map_or("", |(name, _)| name).to_owned();
+        for folder in above.iter().filter(|at| at.starts_with(&folder)) {
+            for name in ["build.gradle", "build.gradle.kts"] {
+                if let Some(text) = read(&folder.join(name)) {
+                    build.push_str(&blocks_of_gradle(&text, &own));
+                    _ = self.found.files.insert(folder.join(name));
+                }
+            }
+        }
+        for (name, path) in projects {
             let accessor: Vec<String> = name.split(':').map(camel).collect();
             let is_used = [
                 format!("\":{name}\""),
