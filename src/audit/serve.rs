@@ -88,6 +88,8 @@ pub(crate) fn content_type(path: &Path) -> &'static str {
         "jpg" | "jpeg" => "image/jpeg",
         "gif" => "image/gif",
         "webp" => "image/webp",
+        "bmp" => "image/bmp",
+        "apng" => "image/apng",
         "avif" => "image/avif",
         "ico" => "image/x-icon",
         "woff" => "font/woff",
@@ -97,6 +99,14 @@ pub(crate) fn content_type(path: &Path) -> &'static str {
         "wasm" => "application/wasm",
         "mp4" => "video/mp4",
         "webm" => "video/webm",
+        "ogv" => "video/ogg",
+        "mp3" => "audio/mpeg",
+        "m4a" => "audio/mp4",
+        "ogg" | "oga" | "opus" => "audio/ogg",
+        "wav" => "audio/wav",
+        "flac" => "audio/flac",
+        "vtt" => "text/vtt; charset=utf-8",
+        "pdf" => "application/pdf",
         _ => "application/octet-stream",
     }
 }
@@ -261,8 +271,9 @@ fn answer(root: &Path, mount: &str, request: &Request) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use std::io::{Read as _, Write as _};
+    use std::path::Path;
 
-    use super::StaticServer;
+    use super::{StaticServer, content_type};
 
     fn get(base: &str, path: &str) -> String {
         let address = base.trim_start_matches("http://");
@@ -327,6 +338,20 @@ mod tests {
         assert!(get(&mounted.base, "/project/docs/").contains("docs"));
         assert!(get(&mounted.base, "/docs/").starts_with("HTTP/1.1 404"));
         assert!(get(&mounted.base, "/projects/docs/").starts_with("HTTP/1.1 404"));
+    }
+
+    #[test]
+    fn sounds_subtitles_and_documents_have_their_own_type() {
+        for (name, kind) in [
+            ("talk.mp3", "audio/mpeg"),
+            ("TALK.OGG", "audio/ogg"),
+            ("talk.vtt", "text/vtt; charset=utf-8"),
+            ("paper.pdf", "application/pdf"),
+            ("old.bmp", "image/bmp"),
+            ("data.bin", "application/octet-stream"),
+        ] {
+            assert_eq!(content_type(Path::new(name)), kind, "{name}");
+        }
     }
 
     fn get_packed(base: &str, path: &str, accepts: &str) -> (String, Vec<u8>) {
