@@ -110,6 +110,15 @@ pub(crate) fn rule_summary(id: &str) -> Option<&'static str> {
         .map(|(_, _, summary)| *summary)
 }
 
+pub(crate) fn rule_text(id: &str) -> Option<String> {
+    let name = id.strip_prefix("i18n/")?;
+    let (_, level, summary) = RULES.iter().find(|(known, ..)| *known == name)?;
+    Some(format!(
+        "{id}\n\n{summary}\n\nA finding of `rasp i18n check`, level: {}\n\nConfigure in rasp.toml:\n\n[i18n.rules]\n{name} = \"error\"\n",
+        level.label()
+    ))
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct Located {
     pub(crate) entry: Entry,
