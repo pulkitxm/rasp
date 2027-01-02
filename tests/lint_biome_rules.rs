@@ -498,6 +498,16 @@ fn a_function_with_the_name_of_a_test_is_no_test() {
 }
 
 #[test]
+fn a_suggestion_keeps_both_comments_around_an_else() {
+    let repo = Repo::new("noUselessElse", "");
+    let before = "function sell(open, closed) {\n  if (open) {\n    return 1;\n  }/* one */ else /* two */if (closed) {\n    return 2;\n  }\n}\n";
+    repo.write("a.js", before);
+    assert_eq!(repo.found()["a.js"].len(), 1);
+    drop(repo.lint(&["--fix", "--fix-suggestions"]));
+    assert_eq!(repo.read("a.js"), before);
+}
+
+#[test]
 fn an_added_extension_leads_to_the_file_that_the_import_meant() {
     let repo = Repo::new("useImportExtensions", "");
     for name in [
