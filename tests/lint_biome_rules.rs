@@ -459,6 +459,9 @@ fn a_flat_map_that_is_no_identity_is_not_one() {
     for text in [
         "shops.flatMap(async (shop) => shop);\n",
         "shops.flatMap(function* (shop) { return shop; });\n",
+        "Effect.flatMap((shop) => shop);\n",
+        "shops.values().flatMap((shop) => shop);\n",
+        "stream.flatMap((shop) => shop, { signal });\n",
     ] {
         assert_eq!(
             places("noFlatMapIdentity", &[("a.js", text)]),
@@ -662,4 +665,91 @@ fn an_asterisk_that_belongs_to_the_text_of_a_comment_stays() {
 fn a_column_counts_characters() {
     let text = "const a = \"\u{e9}\u{1f600}\"; for (const key in a) open(key);\n";
     assert_eq!(places("noForIn", &[("a.js", text)])["a.js"], ["1:16"]);
+}
+
+#[test]
+fn a_title_of_an_svg_is_found_on_any_line() {
+    let text = "export const sign = (name) => [\n  <svg><title>Shop</title><path /></svg>,\n  <svg>{name && <title>{name}</title>}</svg>,\n  <svg>{/* a till */}<title>Till</title></svg>,\n  <svg><title></title><path /></svg>,\n];\n";
+    assert_eq!(
+        places("noSvgWithoutTitle", &[("a.jsx", text)])["a.jsx"],
+        ["5:3"]
+    );
+}
+
+#[test]
+fn a_redirect_is_rewritten_to_a_redirect() {
+    assert_eq!(
+        repaired(
+            "useStaticResponseMethods",
+            "a.js",
+            "export const moved = new Response(null, { status: 302, headers: { Location: \"https://example.com/till\" } });\n"
+        ),
+        "export const moved = Response.redirect(\"https://example.com/till\", 302);\n"
+    );
+}
+
+#[test]
+fn an_else_with_a_name_of_its_own_stays() {
+    let text = "function open(a) {\n  if (a) {\n    return 1;\n  } else {\n    const till = 2;\n    use(till);\n  }\n  const till = 3;\n  return till;\n}\n";
+    assert_eq!(places("noUselessElse", &[("a.js", text)]).len(), 1);
+    assert_eq!(repaired("noUselessElse", "a.js", text), text);
+}
+
+#[test]
+fn some_is_only_asked_of_an_array_and_written_where_it_says_the_same() {
+    for text in [
+        "if ($(\"li\").filter(open).length > 0) go();\n",
+        "if (rows.filter(\":visible\").length > 0) go();\n",
+    ] {
+        assert_eq!(places("useArraySome", &[("a.js", text)]), Places::new());
+    }
+    let text = "if (rows?.findIndex(open) !== -1) go();\n";
+    assert_eq!(places("useArraySome", &[("a.js", text)]).len(), 1);
+    assert_eq!(repaired("useArraySome", "a.js", text), text);
+}
+
+#[test]
+fn a_computed_name_that_says_constructor_is_no_constructor() {
+    let text = "export class Till {\n  [\"constructor\"]() {}\n}\n";
+    assert_eq!(places("useLiteralKeys", &[("a.js", text)]), Places::new());
+}
+
+#[test]
+fn a_delete_whose_value_is_used_is_left_to_you() {
+    let text = "if (delete shop.till) open();\n";
+    assert_eq!(places("noDelete", &[("a.js", text)]).len(), 1);
+    assert_eq!(repaired("noDelete", "a.js", text), text);
+    assert_eq!(
+        repaired("noDelete", "a.js", "delete shop.till;\n"),
+        "shop.till = undefined;\n"
+    );
+}
+
+#[test]
+fn two_comparisons_of_objects_do_not_become_an_equality() {
+    for text in ["open(a < b || a > b);\n", "open(a <= b && a >= b);\n"] {
+        assert_eq!(places("noDoubleComparison", &[("a.js", text)]).len(), 1);
+        assert_eq!(repaired("noDoubleComparison", "a.js", text), text);
+    }
+}
+
+#[test]
+fn a_finding_says_in_words_what_its_repair_does() {
+    for (rule, text, said) in [
+        (
+            "useArrowFunction",
+            "export const open = function () {\n  return 1;\n};\n",
+            "This function expression can be turned into an arrow function: Use an arrow function instead",
+        ),
+        (
+            "noGlobalDirnameFilename",
+            "export const here = __dirname;\n",
+            "Don't use __dirname: Replace __dirname with import.meta.dirname",
+        ),
+    ] {
+        let repo = Repo::new(rule, "");
+        repo.write("a.js", text);
+        let out = String::from_utf8(repo.lint(&[]).stdout).unwrap();
+        assert!(out.contains(said), "{out}");
+    }
 }

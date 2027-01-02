@@ -59,7 +59,8 @@ impl Rule for NoFlatMapIdentity {
         let flat_map_expression =
             AnyJsMemberExpression::cast(flat_map_call.callee().ok()?.into_syntax())?;
 
-        if flat_map_expression.object().is_err() {
+        let object = flat_map_expression.object().ok()?;
+        if is_a_namespace(&object) || is_an_iterator(&object) {
             return None;
         }
 
@@ -68,6 +69,9 @@ impl Rule for NoFlatMapIdentity {
         }
 
         let arguments = flat_map_call.arguments().ok()?.args();
+        if arguments.len() != 1 {
+            return None;
+        }
 
         if let Some(arg) = arguments.first() {
             let arg = arg.ok()?;
@@ -192,4 +196,29 @@ impl Rule for NoFlatMapIdentity {
             mutation,
         ))
     }
+}
+
+fn is_a_namespace(object: &AnyJsExpression) -> bool {
+    let AnyJsExpression::JsIdentifierExpression(name) = object else {
+        return false;
+    };
+    let name = name.to_trimmed_text();
+    let name = name.text();
+    name.starts_with(|first: char| first.is_ascii_uppercase())
+        && (name.len() == 1 || name.contains(|letter: char| letter.is_ascii_lowercase()))
+}
+
+fn is_an_iterator(object: &AnyJsExpression) -> bool {
+    let AnyJsExpression::JsCallExpression(call) = object else {
+        return false;
+    };
+    let has_no_argument = call
+        .arguments()
+        .is_ok_and(|arguments| arguments.args().is_empty());
+    let method = call
+        .callee()
+        .ok()
+        .and_then(|callee| AnyJsMemberExpression::cast(callee.into_syntax())?.member_name());
+    has_no_argument
+        && method.is_some_and(|method| matches!(method.text(), "entries" | "keys" | "values"))
 }

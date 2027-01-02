@@ -274,7 +274,7 @@ impl Rule for UseOptionalChain {
                 Some(JsRuleAction::new(
                     ctx.metadata().action_category(ctx.category(), ctx.group()),
                     ctx.metadata().applicability(),
-                    markup! { "Change to an optional chain." }.to_owned(),
+                    markup! { "Use `?.` and name the value once." }.to_owned(),
                     mutation,
                 ))
             }
@@ -322,7 +322,7 @@ impl Rule for UseOptionalChain {
                 Some(JsRuleAction::new(
                     ctx.metadata().action_category(ctx.category(), ctx.group()),
                     ctx.metadata().applicability(),
-                    markup! { "Change to an optional chain." }.to_owned(),
+                    markup! { "Use `?.` and name the value once." }.to_owned(),
                     mutation,
                 ))
             }

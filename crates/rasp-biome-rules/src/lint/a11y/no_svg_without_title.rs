@@ -2,7 +2,9 @@ use crate::services::aria::Aria;
 use biome_analyze::{Rule, RuleDiagnostic, context::RuleContext, declare_lint_rule};
 use biome_console::markup;
 use biome_diagnostics::Severity;
-use biome_js_syntax::{JsxAttribute, JsxChildList, JsxElement, jsx_ext::AnyJsxElement};
+use biome_js_syntax::{
+    AnyJsxChild, JsxAttribute, JsxChildList, JsxElement, jsx_ext::AnyJsxElement,
+};
 use biome_rowan::{AstNode, AstNodeList};
 use biome_rule_options::no_svg_without_title::NoSvgWithoutTitleOptions;
 
@@ -142,8 +144,7 @@ impl Rule for NoSvgWithoutTitle {
         // Checks if a `svg` element has a valid `title` element is in a childlist
         let jsx_element = node.parent::<JsxElement>()?;
         if let AnyJsxElement::JsxOpeningElement(_) = node {
-            let has_valid_title = has_valid_title_element(&jsx_element.elements());
-            if has_valid_title.is_some_and(|bool| bool) {
+            if has_valid_title_element(&jsx_element.elements()) {
                 return None;
             }
         }
@@ -172,7 +173,7 @@ impl Rule for NoSvgWithoutTitle {
                 rule_category!(),
                 node.syntax().text_trimmed_range(),
                 markup! {
-                    "Alternative text "<Emphasis>"title"</Emphasis>" element cannot be empty"
+                    "This "<Emphasis>"svg"</Emphasis>" has no "<Emphasis>"title"</Emphasis>" element with text, so a screen reader cannot say what it shows."
                 },
             )
             .note(markup! {
@@ -203,17 +204,23 @@ fn is_valid_attribute_value(
     Some(is_used_attribute)
 }
 
-/// Checks if the first element of the given `JsxChildList` is a valid `title` element.
-fn has_valid_title_element(jsx_child_list: &JsxChildList) -> Option<bool> {
-    let first_child = jsx_child_list.iter().nth(1)?;
-    let jsx_element = first_child.as_jsx_element()?;
-    let opening_element = jsx_element.opening_element().ok()?;
-    let name = opening_element.name().ok()?;
-    let name = name.as_jsx_name()?.value_token().ok()?;
-    let has_title_name = name.text_trimmed() == "title";
-    if !has_title_name {
-        return Some(false);
-    }
-    let is_empty_child = jsx_element.elements().is_empty();
-    Some(!is_empty_child)
+/// Checks if a child of the `svg` element is a `title` element that is not empty.
+fn has_valid_title_element(jsx_child_list: &JsxChildList) -> bool {
+    jsx_child_list.iter().any(|child| match child {
+        AnyJsxChild::JsxElement(element) => is_filled_title(&element),
+        AnyJsxChild::JsxExpressionChild(expression) => expression
+            .syntax()
+            .descendants()
+            .filter_map(JsxElement::cast)
+            .any(|element| is_filled_title(&element)),
+        _ => false,
+    })
+}
+
+fn is_filled_title(element: &JsxElement) -> bool {
+    let is_title = element
+        .opening_element()
+        .and_then(|opening| opening.name())
+        .is_ok_and(|name| name.to_trimmed_text().text() == "title");
+    is_title && !element.elements().is_empty()
 }
