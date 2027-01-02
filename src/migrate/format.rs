@@ -342,7 +342,16 @@ fn prettier_options(map: &Map<String, Json>, place: &str, source: &mut Source) -
         if SILENT.contains(&key.as_str()) {
             continue;
         }
-        let named = format!("{place}{key}");
+        let mut named = format!("{place}{key}");
+        if key == "plugins" {
+            let unread = crate::fmt::unread_plugins(value);
+            if unread.is_empty() {
+                continue;
+            }
+            if value.is_array() {
+                named = format!("{named} {}", unread.join(", "));
+            }
+        }
         if !crate::fmt::PRETTIER_KEYS.contains(&key.as_str()) {
             source.dropped(named, "rasp does not have it and ignored it before");
             continue;
