@@ -18,6 +18,7 @@ pub(crate) const DEFAULT_TYPES: &[&str] = &[
 ];
 const DEFAULT_MAX_SUBJECT: usize = 100;
 const SCISSORS: &str = "------------------------ >8 ------------------------";
+const SIGNS: &str = "#;@!$%^&|:";
 
 static HEADER: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(r"^(?P<kind>[A-Za-z]+)(?:\((?P<scope>[^()\r\n]*)\))?(?P<bang>!)?: (?P<subject>.*)$")
@@ -47,24 +48,62 @@ pub(crate) struct Problem {
     pub(crate) message: String,
 }
 
-fn keeps_comments(top: &Path) -> bool {
-    if git::git_path(top, "rebase-merge").is_ok_and(|folder| folder.exists()) {
-        return false;
-    }
-    match git::config(top, "commit.cleanup").as_deref() {
-        Some("strip") => false,
-        Some("whitespace" | "verbatim" | "scissors") => true,
-        _ => std::env::var_os("GIT_EDITOR").is_some_and(|editor| editor == ":"),
+#[derive(Debug, Clone, Copy)]
+struct Cleanup {
+    has_editor: bool,
+    keeps_comments: bool,
+    cuts: bool,
+}
+
+impl Cleanup {
+    fn of(top: &Path) -> Self {
+        let has_editor = std::env::var_os("GIT_EDITOR").is_none_or(|editor| editor != ":");
+        let shows_the_diff = || {
+            git::config(top, "commit.verbose")
+                .is_some_and(|value| !matches!(value.as_str(), "false" | "no" | "off" | "0"))
+        };
+        Self {
+            has_editor,
+            keeps_comments: match git::config(top, "commit.cleanup").as_deref() {
+                Some("strip") => false,
+                Some("whitespace" | "verbatim" | "scissors") => true,
+                _ => !has_editor,
+            },
+            cuts: has_editor || shows_the_diff(),
+        }
     }
 }
 
-pub(crate) fn clean(raw: &str, comment: &str, keeps_comments: bool) -> String {
+fn sign_that_git_chose(raw: &str, has_editor: bool) -> String {
+    let is_sign = |word: &&str| word.len() == 1 && SIGNS.contains(*word);
+    let cut = || raw.lines().find_map(|line| line.strip_suffix(SCISSORS));
+    let last = || raw.lines().rev().find(|line| !line.trim().is_empty());
+    let shown = [cut(), last()]
+        .into_iter()
+        .flatten()
+        .filter_map(|line| line.split_whitespace().next())
+        .find(is_sign)
+        .filter(|_| has_editor);
+    let is_free = |sign: &char| !raw.lines().any(|line| line.starts_with(*sign));
+    shown.map_or_else(
+        || {
+            SIGNS
+                .chars()
+                .find(is_free)
+                .map(String::from)
+                .unwrap_or_default()
+        },
+        str::to_owned,
+    )
+}
+
+fn clean(raw: &str, comment: &str, cleanup: Cleanup) -> String {
     let mut lines = Vec::new();
     for line in raw.lines() {
-        if line.starts_with(comment) && line.contains(SCISSORS) {
+        if cleanup.cuts && line.starts_with(comment) && line.contains(SCISSORS) {
             break;
         }
-        if !keeps_comments && !comment.is_empty() && line.starts_with(comment) {
+        if !cleanup.keeps_comments && !comment.is_empty() && line.starts_with(comment) {
             continue;
         }
         lines.push(line.trim_end());
@@ -229,11 +268,13 @@ pub(crate) fn check(
 ) -> Result<usize> {
     let raw = rasp_write::read_disk_to_string(file)
         .with_context(|| format!("cannot read commit message {}", file.display()))?;
+    let cleanup = Cleanup::of(top);
     let comment = match git::config(top, "core.commentChar").as_deref() {
-        None | Some("auto") => "#".to_owned(),
+        None => "#".to_owned(),
+        Some("auto") => sign_that_git_chose(&raw, cleanup.has_editor),
         Some(other) => other.to_owned(),
     };
-    let message = clean(&raw, &comment, keeps_comments(top));
+    let message = clean(&raw, &comment, cleanup);
     if message.is_empty() {
         return Ok(0);
     }
@@ -267,7 +308,9 @@ pub(crate) fn check(
 
 #[cfg(test)]
 mod tests {
-    use super::{ConventionalRules, attribution, clean, conventional, em_dash};
+    use super::{
+        Cleanup, ConventionalRules, attribution, clean, conventional, em_dash, sign_that_git_chose,
+    };
     use crate::diagnostic::Severity;
 
     #[test]
@@ -337,11 +380,47 @@ mod tests {
     #[test]
     fn strips_comments_and_scissors() {
         let raw = "feat: x\n\n# comment\nbody\n# ------------------------ >8 ------------------------\ndiff";
-        assert_eq!(clean(raw, "#", false), "feat: x\n\nbody", "clean");
+        let typed = Cleanup {
+            has_editor: true,
+            keeps_comments: false,
+            cuts: true,
+        };
+        assert_eq!(clean(raw, "#", typed), "feat: x\n\nbody", "clean");
+        let keeps = Cleanup {
+            keeps_comments: true,
+            ..typed
+        };
         assert_eq!(
-            clean(raw, "#", true),
+            clean(raw, "#", keeps),
             "feat: x\n\n# comment\nbody",
             "git keeps the comments"
         );
+        let given = Cleanup {
+            cuts: false,
+            ..keeps
+        };
+        assert_eq!(clean(raw, "#", given), raw, "git keeps the whole text");
+    }
+
+    #[test]
+    fn finds_the_comment_sign_that_git_chose() {
+        for (raw, has_editor, wanted) in [
+            ("feat: x\n\nbody\n", true, "#"),
+            ("feat: x\n\n# kept\nend\n", true, ";"),
+            (
+                "feat: x\n\n# kept\n\n; Please enter\n;\n; On branch main\n;\n",
+                true,
+                ";",
+            ),
+            (
+                "feat: x\n; ------------------------ >8 ------------------------\n; Do not\ndiff\n# a\n",
+                true,
+                ";",
+            ),
+            ("feat: x\n\n# kept\n", false, ";"),
+            ("# a\n; b\n", false, "@"),
+        ] {
+            assert_eq!(sign_that_git_chose(raw, has_editor), wanted, "{raw}");
+        }
     }
 }

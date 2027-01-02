@@ -602,6 +602,57 @@ fn a_message_that_starts_with_the_comment_sign_is_checked_when_git_keeps_it() {
 }
 
 #[test]
+fn the_message_that_git_stores_is_the_one_that_is_checked() {
+    let dir = repo("[hooks.commit-msg]\n");
+    let root = dir.path();
+    for (name, value) in [("core.editor", "true"), ("sequence.editor", "true")] {
+        drop(git(root, &["config", name, value]));
+    }
+    drop(git(
+        root,
+        &["commit", "-q", "--allow-empty", "-m", "feat: b"],
+    ));
+    install(root);
+    let refused = |args: &[&str]| {
+        let out = git_in(root, &[args, &["--allow-empty"]].concat());
+        assert_eq!(
+            out.status.success(),
+            !text(&out.stderr).contains("AI attribution found"),
+            "{args:?}: {}",
+            text(&out.stderr)
+        );
+        !out.status.success()
+    };
+    let hidden = "feat: x\n\n# Generated with an AI\n\nend";
+    let cut =
+        "feat: x\n\n# ------------------------ >8 ------------------------\nGenerated with an AI";
+    let stopped = git_in(root, &["rebase", "-q", "-i", "--exec", "false", "HEAD~1"]);
+    assert!(!stopped.status.success(), "{}", text(&stopped.stderr));
+    assert!(root.join(".git/rebase-merge").exists(), "the rebase waits");
+    assert!(
+        refused(&["commit", "--amend", "-m", hidden]),
+        "git keeps the line also while a rebase waits"
+    );
+    drop(git(root, &["rebase", "--abort"]));
+    assert!(
+        refused(&["commit", "-m", cut]),
+        "git cuts only below the line that it wrote itself"
+    );
+    assert!(!refused(&["commit", "-e", "-m", hidden]), "a comment");
+    drop(git(root, &["config", "core.commentChar", "auto"]));
+    assert!(
+        refused(&["commit", "-e", "-m", hidden]),
+        "git takes a sign that no line starts with"
+    );
+    assert!(
+        refused(&["commit", "-e", "-v", "-m", hidden]),
+        "with a diff"
+    );
+    drop(git(root, &["config", "commit.cleanup", "strip"]));
+    assert!(refused(&["commit", "-m", hidden]), "also without an editor");
+}
+
+#[test]
 fn commit_msg_em_dash_follows_rule_level() {
     let dir =
         repo("[rules]\nno-em-dash = \"off\"\n[hooks.commit-msg]\nai_attribution = \"warn\"\n");

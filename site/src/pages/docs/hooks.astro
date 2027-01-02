@@ -91,7 +91,7 @@ const sections: Section[] = [
   {
     title: "Commit message checks",
     blocks: [
-      "When `[hooks.commit-msg]` exists, rasp checks the message before running that hook's commands. Comment lines are dropped first, honoring `core.commentChar`, and so is everything below the scissors line of `git commit -v`. An empty message is left for git to reject.",
+      "When `[hooks.commit-msg]` exists, rasp checks the message before running that hook's commands. It checks the message that git will store: comment lines, which start with the sign in `core.commentChar`, are left out when git drops them, and count when git keeps them, as it does for `git commit -m` and with `commit.cleanup = whitespace`. What is below the scissors line of `git commit -v` is left out too. A hook cannot see `--cleanup` on the command line, so set `commit.cleanup` in the git config instead. An empty message is left for git to reject.",
       {
         list: [
           'Conventional commits, when `conventional` is set. The subject must look like `type(scope): description` with an optional `!` before the colon. The default types are `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore` and `revert`. The subject may be up to 100 characters, and the second line must be blank. Subjects that start with `Merge `, `Revert "`, `Reapply "`, `fixup! `, `squash! ` or `amend! ` are exempt.',
