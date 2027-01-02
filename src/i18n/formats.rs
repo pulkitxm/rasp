@@ -163,6 +163,32 @@ pub(crate) struct Document {
     pub(crate) error: Option<(usize, String)>,
 }
 
+impl Document {
+    pub(crate) fn of_messages(mut self, path: &Path, separator: &str) -> Self {
+        if !is_of_an_extension(path) {
+            return self;
+        }
+        for catalog in self.locales.values_mut() {
+            catalog.entries.retain(|entry| {
+                entry
+                    .key
+                    .rsplit_once(separator)
+                    .is_none_or(|(name, part)| part == "message" && !name.contains(separator))
+            });
+        }
+        self
+    }
+}
+
+fn is_of_an_extension(path: &Path) -> bool {
+    path.file_name().is_some_and(|name| name == "messages.json")
+        && path
+            .ancestors()
+            .nth(2)
+            .and_then(Path::file_name)
+            .is_some_and(|folder| folder == "_locales")
+}
+
 pub(crate) fn read_text(path: &Path) -> Result<String> {
     let bytes =
         rasp_write::read(path).with_context(|| format!("cannot read {}", path.display()))?;

@@ -2145,6 +2145,26 @@ fn android_strings_that_are_not_translated_are_still_defined() {
 }
 
 #[test]
+fn notes_for_translators_in_a_browser_extension_are_no_translations() {
+    let dir = project();
+    let d = dir.path();
+    let catalog = |text: &str| {
+        format!(
+            "{{\n  \"greet\": {{\n    \"message\": \"{text}\",\n    \"description\": \"Shown at the top of the page\"\n  }}\n}}\n"
+        )
+    };
+    write(d, "manifest.json", "{ \"default_locale\": \"en\" }\n");
+    write(d, "_locales/en/messages.json", &catalog("Welcome back"));
+    write(d, "_locales/de/messages.json", &catalog("Willkommen"));
+    write(d, "_locales/fr/messages.json", "{}\n");
+    write(d, "page.js", "chrome.i18n.getMessage(\"greet\");\n");
+    let found = diagnostics(d, &[], 1);
+    let messages: Vec<&str> = found.iter().map(|found| found.3.as_str()).collect();
+    assert_eq!(messages.len(), 1, "{found:#?}");
+    assert!(messages[0].contains("greet.message"), "{found:#?}");
+}
+
+#[test]
 fn swift_plurals_are_defined_and_shown_numbers_are_no_keys() {
     let dir = project();
     let d = dir.path();
