@@ -13,6 +13,13 @@ Work in progress. Base: `one-settings-file-and-more-rules`.
 7. **`rasp config migrate`, Flake8.** `max-line-length` became the width of the formatter without a word, also when E501 is off and nothing measures lines. One project went from 6 to 2133 lines that `rasp fmt` wanted to change.
 8. **`rasp config migrate`, ESLint: a proof that proved less than it said.** "finds the same before and after" compared two forms of the converted rules, never ESLint.
 9. **`rasp config migrate`: configs that nobody mentioned.** Nested `biome.json` files and the configs of markdownlint, cspell, codespell, jscpd, remark, Stylelint and textlint were passed over in silence.
+10. **`rasp run`: a pipe or a device in the command.** `cat < pipe` waited for ever, and `head -c 9 /dev/zero` was read until the memory was full (4 GB in 4.5 seconds), because rasp read every file that a command names.
+11. **`rasp config migrate`, flat ESLint config: no JavaScript file checked at all.** An entry with its own `ignores` excluded these files for the whole project. With neostandard, `rasp lint` then said "no problems" and read no `.js`, `.mjs`, `.cjs` or `.ts` file. With planted mistakes, @fastify/cors, avvio, fast-uri and sonic-boom went from 0 findings in common with ESLint to 114, 172, 143 and 87.
+12. **`rasp config migrate`, flat ESLint config: a config that nothing can read.** Options that oxlint refuses (react/jsx-no-undef, react/no-unescaped-entities) were copied, so `rasp lint` stopped with an error after a move that said it went well.
+13. **`rasp lint --fix`, Python: code that no longer passes.** lark failed 5 of its 1251 tests (copied parts between marker comments), wcwidth one (`import a.b as b` in a `try`), and mypy refused boltons, deepdiff, lark and responses (`F841`, `B009`, `B010`). These fixes need `--unsafe-fixes` now where the file has such a place.
+14. **`rasp config migrate` a second time.** In ipython the second run set `line-length = 160` for `rasp fmt`, because the first had removed `[tool.black]`.
+15. **`rasp config migrate`, Biome: new findings without a word.** Some rules of oxlint find more than the rule of Biome that they stand for. With Biome in `node_modules` rasp says so; without it, 1943 new findings in one project (halovfx/vfx) came without a word. They are named now.
+16. **`no-redundant-use-strict`** called `"use strict"` needless in a CommonJS package, where it is not.
 
 ## Changed expectations
 
