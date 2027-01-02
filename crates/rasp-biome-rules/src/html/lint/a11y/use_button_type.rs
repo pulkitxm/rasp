@@ -112,7 +112,10 @@ impl Rule for UseButtonType {
 
         // Check static value first (works for both HTML and Vue static bindings)
         if let Some(string_value) = attribute.as_static_value() {
-            return if ALLOWED_BUTTON_TYPES.contains(&string_value.text()) {
+            return if ALLOWED_BUTTON_TYPES
+                .iter()
+                .any(|allowed| allowed.eq_ignore_ascii_case(string_value.text()))
+            {
                 None
             } else {
                 Some(UseButtonTypeState {
