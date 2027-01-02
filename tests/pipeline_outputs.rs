@@ -188,3 +188,31 @@ fn an_older_result_still_comes_back_over_files_that_git_ignores() {
         assert_eq!(app, text, "{shown}");
     }
 }
+
+#[test]
+fn new_files_stay_when_a_result_comes_back() {
+    let dir = project("mkdir -p src && cp a src/made", "src/**");
+    std::fs::create_dir(dir.path().join(".git")).unwrap();
+    let new = dir.path().join("src/deep/new");
+    cached_after(dir.path(), || {
+        std::fs::remove_file(dir.path().join("src/made")).unwrap();
+        std::fs::create_dir(dir.path().join("src/deep")).unwrap();
+        std::fs::write(&new, "mine").unwrap();
+    });
+    assert!(dir.path().join("src/made").is_file());
+    assert_eq!(std::fs::read_to_string(&new).unwrap(), "mine");
+}
+
+#[test]
+fn another_branch_with_its_generated_files_is_still_cached() {
+    let dir = project("mkdir -p src && cp a src/made", "src/**");
+    std::fs::create_dir(dir.path().join(".git")).unwrap();
+    for (text, is_cached) in [("one", false), ("two", false), ("one", true), ("two", true)] {
+        std::fs::create_dir_all(dir.path().join("src")).unwrap();
+        for name in ["a", "src/made"] {
+            std::fs::write(dir.path().join(name), text).unwrap();
+        }
+        let shown = run(dir.path(), &["run", "make"]);
+        assert_eq!(shown.contains("make cached"), is_cached, "{shown}");
+    }
+}
