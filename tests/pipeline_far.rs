@@ -3173,6 +3173,88 @@ const REACHED_BY_COMMANDS: &[Case] = &[
 
 const NAMED_BY_SETTINGS: &[Case] = &[
     Case {
+        name: "npm: paths in parts and settings in a folder that extend",
+        files: &[
+            ("package.json", "{\"name\": \"top\", \"private\": true}"),
+            ("app/package.json", "{\"name\": \"app\"}"),
+            (
+                "app/src/a.js",
+                "const top = resolve(import.meta.dirname, \"../..\");\njoin(__dirname, \"..\", \"..\", \"shared\", \"x.json\");\njoin(top, \"shared/y.json\");\n",
+            ),
+            (
+                "app/conf/lint.json",
+                "{\"extends\": \"../../conf/lint.json\"}\n",
+            ),
+            ("shared/x.json", "1\n"),
+            ("shared/y.json", "1\n"),
+            ("shared/z.json", "1\n"),
+            ("conf/lint.json", "{}\n"),
+            ("conf/lone.json", "{}\n"),
+        ],
+        changes: &["shared/x.json", "shared/y.json", "conf/lint.json"],
+        keeps: &["shared/z.json", "conf/lone.json"],
+        ..APP
+    },
+    Case {
+        name: "npm: a folder beside the workspace uses its packages",
+        files: &[
+            (
+                "package.json",
+                "{\"name\": \"top\", \"private\": true, \"workspaces\": [\"packages/*\"]}",
+            ),
+            ("package-lock.json", "{}\n"),
+            ("packages/b/package.json", "{\"name\": \"b\"}"),
+            ("packages/b/index.js", "1;\n"),
+            ("packages/c/package.json", "{\"name\": \"c\"}"),
+            ("packages/c/index.js", "1;\n"),
+            (
+                "app/package.json",
+                "{\"name\": \"app\", \"dependencies\": {\"b\": \"^1.0.0\"}}",
+            ),
+        ],
+        changes: &["packages/b/index.js", "package-lock.json"],
+        keeps: &["packages/c/index.js"],
+        ..APP
+    },
+    Case {
+        name: "typescript: settings of the package at the top by its name",
+        files: &[
+            (
+                "package.json",
+                "{\"name\": \"top\", \"exports\": {\"./strict\": \"./lib/strict.json\"}}",
+            ),
+            ("lib/strict.json", "{}\n"),
+            ("lib/lone.json", "{}\n"),
+            ("plain.json", "{}\n"),
+            ("app/package.json", "{\"name\": \"app\"}"),
+            (
+                "app/tsconfig.json",
+                "{\"extends\": [\"top/strict\", \"top/plain.json\"]}",
+            ),
+        ],
+        changes: &["lib/strict.json", "plain.json"],
+        keeps: &["lib/lone.json"],
+        ..APP
+    },
+    Case {
+        name: "typescript: sources of the next settings above",
+        files: &[
+            ("package.json", "{\"name\": \"top\", \"private\": true}"),
+            (
+                "tsconfig.json",
+                "{\"include\": [\"types\", \"packages/*/src\"]}",
+            ),
+            ("types/a.d.ts", "declare const a: 1;\n"),
+            ("packages/a/package.json", "{\"name\": \"a\"}"),
+            ("packages/b/package.json", "{\"name\": \"b\"}"),
+            ("packages/b/src/b.ts", "1;\n"),
+            ("lone/a.ts", "1;\n"),
+        ],
+        changes: &["types/a.d.ts", "packages/b/src/b.ts"],
+        keeps: &["lone/a.ts"],
+        ..IN_A
+    },
+    Case {
         name: "cargo: files that the configuration above names",
         files: &[
             (

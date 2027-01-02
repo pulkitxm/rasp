@@ -1016,7 +1016,13 @@ impl Reader<'_> {
         self.wanted_of_maven.extend(wanted);
         self.follow_composer(manifest, &mentions.folder, &mentions.composer);
         self.packages_extended(mentions.extended.iter().map(String::as_str));
-        if !mentions.inherited.is_empty() && !self.chooses_its_sources {
+        if !self.chooses_its_sources {
+            self.inherit(manifest, mentions);
+        }
+    }
+
+    fn inherit(&mut self, manifest: &Path, mentions: &Mentions) {
+        if !mentions.inherited.is_empty() {
             let mut inherited = Mentions::at(&mentions.folder);
             inherited.is_outside = true;
             for path in &mentions.inherited {

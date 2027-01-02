@@ -597,9 +597,7 @@ impl Beyond {
                 for step in steps.next.iter().filter(|_| follows) {
                     let left_out = || hashes.left_out(step.place, chosen.len());
                     if seen.wants(*step, left_out) && !hashes.is_below(step.folder, own_folder) {
-                        if step.is_last {
-                            _ = last.insert(wanted.len());
-                        }
+                        last.extend(step.is_last.then_some(wanted.len()));
                         wanted.push(step.place);
                     }
                 }

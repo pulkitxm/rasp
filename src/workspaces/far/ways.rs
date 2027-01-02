@@ -211,6 +211,165 @@ fn paths(text: &[u8]) -> impl Iterator<Item = (&str, bool)> {
     })
 }
 
+fn skipped(text: &[u8], at: usize, signs: &[u8]) -> usize {
+    let rest = text.get(at..).unwrap_or_default();
+    let count = rest
+        .iter()
+        .take_while(|byte| byte.is_ascii_whitespace() || signs.contains(byte))
+        .count();
+    at + count
+}
+
+fn literal(text: &[u8], at: usize) -> Option<(&str, usize)> {
+    const LONGEST: usize = 300;
+    let quote = text.get(at).filter(|byte| is_a_quote(**byte))?;
+    let rest = text.get(at + 1..)?;
+    let length = rest.iter().take(LONGEST).position(|byte| byte == quote)?;
+    let inner = std::str::from_utf8(rest.get(..length)?).ok()?;
+    Some((inner, at + 1 + length + 1))
+}
+
+const fn is_a_quote(byte: u8) -> bool {
+    matches!(byte, b'"' | b'\'' | b'`')
+}
+
+fn goes_up(text: &str) -> bool {
+    !text.is_empty() && text.split('/').all(|part| matches!(part, ".." | "." | ""))
+}
+
+fn with_what_follows(text: &[u8], end: usize, mut path: String) -> (String, bool, usize) {
+    let mut at = end;
+    let mut has_more = false;
+    loop {
+        let closed = skipped(text, at, b")");
+        let is_added = matches!(text.get(closed), Some(b',' | b'/' | b'+'));
+        let next = skipped(text, closed + 1, b"");
+        let Some((part, end)) = literal(text, next).filter(|_| is_added) else {
+            return (path, has_more, at);
+        };
+        let part = whole_folders(part);
+        path.push('/');
+        path.push_str(part);
+        has_more |= !goes_up(part) && !part.is_empty();
+        at = end;
+    }
+}
+
+fn from_the_file(text: &[u8], at: usize) -> Option<(String, usize)> {
+    let mut end = at + "__file__".len();
+    let mut folders = 0_usize;
+    loop {
+        let rest = text.get(end..)?;
+        let steps: [(&[u8], usize); 5] = [
+            (b")", 0),
+            (b".resolve()", 0),
+            (b".absolute()", 0),
+            (b".parents[", 0),
+            (b".parent", 1),
+        ];
+        let Some((step, count)) = steps.iter().find(|(step, _)| rest.starts_with(step)) else {
+            break;
+        };
+        end += step.len();
+        folders += count;
+        if step.ends_with(b"[") {
+            let digit = text.get(end).filter(|byte| byte.is_ascii_digit())?;
+            folders += usize::from(digit - b'0') + 1;
+            end += 2;
+        }
+    }
+    let above = folders.checked_sub(1).filter(|above| *above > 0)?;
+    Some((vec![".."; above].join("/"), end))
+}
+
+fn name_given(text: &[u8], at: usize) -> Option<&str> {
+    let before = text.get(..at)?;
+    let start = before.iter().rposition(|byte| matches!(byte, b'\n' | b';'));
+    let line = before.get(start.map_or(0, |at| at + 1)..)?;
+    let equals = line.iter().position(|byte| *byte == b'=')?;
+    let name = line.get(..equals)?.trim_ascii();
+    let is_in_a_name = |byte: &u8| byte.is_ascii_alphanumeric() || *byte == b'_';
+    let start = name.iter().rposition(|byte| !is_in_a_name(byte));
+    let name = name.get(start.map_or(0, |at| at + 1)..)?;
+    let name = std::str::from_utf8(name).ok()?;
+    (name.len() > 1).then_some(name)
+}
+
+fn below_a_name(text: &[u8], name: &str, above: &str, found: &mut Vec<String>) {
+    let is_in_a_name = |byte: &u8| byte.is_ascii_alphanumeric() || *byte == b'_';
+    for at in memchr::memmem::find_iter(text, name.as_bytes()) {
+        let end = at + name.len();
+        let before = at.checked_sub(1).and_then(|at| text.get(at));
+        if before.is_some_and(is_in_a_name) || text.get(end).is_some_and(is_in_a_name) {
+            continue;
+        }
+        if text.get(end..end + 2) == Some(b"}/") {
+            let rest = text.get(end + 2..).unwrap_or_default();
+            let length = rest.iter().position(|byte| is_an_edge(*byte));
+            let inner = rest.get(..length.unwrap_or(rest.len()));
+            let inner = inner.and_then(|inner| std::str::from_utf8(inner).ok());
+            let inner = whole_folders(inner.unwrap_or_default());
+            if !inner.is_empty() {
+                found.push(format!("{above}/{inner}"));
+            }
+            continue;
+        }
+        let (path, has_more, _) = with_what_follows(text, end, above.to_owned());
+        found.extend(has_more.then_some(path));
+    }
+}
+
+fn put_together(text: &[u8]) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut names = BTreeSet::new();
+    let mut add = |start: usize, end: usize, above: String| {
+        let (path, has_more, end) = with_what_follows(text, end, above);
+        if has_more {
+            found.push(path);
+        } else if let Some(name) = name_given(text, start) {
+            _ = names.insert((name, path));
+        }
+        end
+    };
+    let mut passed = 0;
+    for at in memchr::memmem::find_iter(text, b"..") {
+        let Some(start) = at.checked_sub(1).filter(|start| *start >= passed) else {
+            continue;
+        };
+        if let Some((inner, end)) = literal(text, start).filter(|(inner, _)| goes_up(inner)) {
+            passed = add(start, end, inner.to_owned());
+        }
+    }
+    for at in memchr::memmem::find_iter(text, b"__file__") {
+        if let Some((above, end)) = from_the_file(text, at) {
+            _ = add(at, end, above);
+        }
+    }
+    for (name, above) in names {
+        below_a_name(text, name, &above, &mut found);
+    }
+    found
+}
+
+fn is_extended(before: &[u8]) -> bool {
+    let signs =
+        |byte: &u8| byte.is_ascii_whitespace() || matches!(byte, b'"' | b'\'' | b'[' | b':' | b'=');
+    let end = before.iter().rposition(|byte| !signs(byte));
+    let before = before.get(..end.map_or(0, |at| at + 1));
+    before.is_some_and(|before| before.ends_with(b"extends"))
+}
+
+fn extended_by(text: &[u8]) -> impl Iterator<Item = &str> {
+    memchr::memmem::find_iter(text, b"extends").filter_map(|at| {
+        let value = skipped(text, at + b"extends".len(), b"\"':=[");
+        let rest = text.get(value..)?;
+        let length = rest.iter().position(|byte| is_an_edge(*byte));
+        let path = std::str::from_utf8(rest.get(..length.unwrap_or(rest.len()))?).ok()?;
+        let is_one = is_extended(text.get(..value)?) && path.starts_with("../");
+        is_one.then_some(path)
+    })
+}
+
 fn joined(folder: &str, path: &str) -> Option<String> {
     let mut parts: Vec<&str> = folder.split('/').filter(|part| !part.is_empty()).collect();
     for part in path.split('/') {
@@ -273,7 +432,23 @@ pub(crate) fn out_of(file: &str, text: &[u8], found: &mut BTreeSet<String>) {
     if matches!(end_of(file), "go" | "rs") {
         inside(file, text, found);
     }
-    if !may_name_others(file) || memchr::memmem::find(text, b"../").is_none() {
+    let has = |sign: &[u8]| memchr::memmem::find(text, sign).is_some();
+    if !may_name_others(file) {
+        if SETTINGS.contains(&end_of(file)) && !super::is_manifest(file) && has(b"extends") {
+            let folder = file.rsplit_once('/').map_or("", |(folder, _)| folder);
+            let all = extended_by(text).filter_map(|path| joined(folder, path));
+            found.extend(all.filter(|path| path.starts_with("../")));
+        }
+        return;
+    }
+    let is_python = end_of(file) == "py" && has(b"__file__");
+    if CODE.contains(&end_of(file)) && (is_python || has(b"..\"") || has(b"..'")) {
+        let folder = file.rsplit_once('/').map_or("", |(folder, _)| folder);
+        let all = put_together(text).into_iter();
+        let all = all.filter_map(|path| joined(folder, &path));
+        found.extend(all.filter(|path| path.starts_with("../")));
+    }
+    if !has(b"../") {
         return;
     }
     let text = if file == "package.json" {
@@ -502,6 +677,35 @@ mod tests {
         assert_eq!(found_in("src/main/java/A.java"), ["../testdata/a.json"]);
         assert_eq!(found_in("a_test.go"), ["../testdata/a.json"]);
         assert_eq!(found_in("in/a_test.go"), [""; 0]);
+    }
+
+    #[test]
+    fn a_path_in_parts_is_put_together() {
+        let text = r#"const top = resolve(import.meta.dirname, "../..");
+            join(__dirname, "..", "..", "shared", "x.json"); join(top, "shared/y.json");
+            `${top}/shared/z.json`; const other = topless + "a";"#;
+        let all = ["../shared/x.json", "../shared/y.json", "../shared/z.json"];
+        assert_eq!(found("src/a.js", text), all);
+        let text = r#"HERE = Path(__file__).resolve().parent
+TOP = Path(__file__).resolve().parent.parent
+data = TOP / "data" / "a.json"
+open(os.path.join(os.path.dirname(__file__), "..", "b.json"))
+c = Path(__file__).parents[1] / "c.json"
+d = HERE / "d.json""#;
+        let all = ["../b.json", "../c.json", "../data/a.json"];
+        assert_eq!(found("a.py", text), all);
+        assert_eq!(
+            found("a.js", "f(...a, '..'); x = ['..']; '..' + b"),
+            [""; 0]
+        );
+    }
+
+    #[test]
+    fn settings_in_a_folder_name_only_what_they_extend() {
+        let text = r#"{"extends": "../../conf/a.json", "files": "../../lone"}"#;
+        assert_eq!(found("conf/a.json", text), ["../conf/a.json"]);
+        assert_eq!(found("conf/a.yaml", "extends: ../../a.yaml"), ["../a.yaml"]);
+        assert_eq!(found("conf/a.json", r#"{"extends": "./b"}"#), [""; 0]);
     }
 
     #[test]

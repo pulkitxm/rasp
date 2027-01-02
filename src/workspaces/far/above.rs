@@ -866,6 +866,7 @@ impl Reader<'_> {
             if !settings.aliases.targets.is_empty() {
                 self.aliases.push(Arc::clone(&settings.aliases));
             }
+            self.inherit(&path, &settings);
             let json = self.known.json(&path);
             let extends = json.as_ref().and_then(|json| json.get("extends")?.as_str());
             next = extends
@@ -1003,7 +1004,15 @@ impl Reader<'_> {
     }
 
     fn members(&mut self, members: &Members) {
-        let own = members.owners_of(&self.dir);
+        let mut own = members.owners_of(&self.dir);
+        if own.is_empty() {
+            own = self.needed_from_above(members);
+            let folders = own.iter().filter_map(|index| {
+                let package = members.workspace.packages.get(*index)?;
+                Some(members.workspace.abs(package))
+            });
+            folders.for_each(|folder| self.place(&folder));
+        }
         if own.is_empty() {
             return;
         }
@@ -1012,6 +1021,40 @@ impl Reader<'_> {
         }
         let files = members.global_files.iter().cloned();
         self.found.files.extend(files);
+    }
+
+    fn needed_from_above(&self, members: &Members) -> BTreeSet<usize> {
+        let locks = [
+            "package-lock.json",
+            "pnpm-lock.yaml",
+            "yarn.lock",
+            "bun.lock",
+        ];
+        let is_apart = locks.iter().any(|name| self.dir.join(name).is_file());
+        let own = self.texts_of(|format| matches!(format, Format::Node));
+        let own = own.into_iter().filter(|_| !is_apart);
+        own.filter_map(|(_, text)| crate::lenient_json::parse(text))
+            .flat_map(|json| keys_of(&json, &PARTS_OF_NODE))
+            .filter_map(|name| members.names.get(&name).copied())
+            .collect()
+    }
+
+    fn file_of_a_package_above(&self, name: &str, path: &str) -> Option<PathBuf> {
+        let folder = self.folders_above().into_iter().find(|folder| {
+            let json = self.known.json(&folder.join("package.json"));
+            json.is_some_and(|json| json.get("name").and_then(Json::as_str) == Some(name))
+        })?;
+        let rest = path.strip_prefix(name)?.trim_start_matches('/');
+        let json = self.known.json(&folder.join("package.json"))?;
+        let exported = json.get("exports");
+        let exported = exported.and_then(|all| all.get(format!("./{rest}"))?.as_str());
+        let names = [
+            exported.unwrap_or(rest).to_owned(),
+            format!("{rest}.json"),
+            format!("{rest}/tsconfig.json"),
+        ];
+        let mut paths = names.iter().filter(|name| !name.is_empty());
+        paths.find_map(|name| real(&folder.join(name)).filter(|path| path.is_file()))
     }
 
     pub(super) fn packages_extended<'p>(&mut self, paths: impl Iterator<Item = &'p str>) {
@@ -1027,6 +1070,8 @@ impl Reader<'_> {
             });
             if let Some(folder) = found {
                 self.place(&folder);
+            } else if let Some(file) = self.file_of_a_package_above(&name, path) {
+                self.also(&file);
             }
         }
     }
