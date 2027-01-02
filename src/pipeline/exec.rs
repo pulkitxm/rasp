@@ -605,7 +605,13 @@ impl Rebase {
         let relative = resolved.strip_prefix(&root).ok().map(Path::to_string_lossy);
         relative
             .or_else(|| crate::engine::below_shown(root, resolved))
-            .unwrap_or(Cow::Borrowed(path))
+            .unwrap_or_else(|| {
+                if path.is_empty() || candidate.is_absolute() || child_root.starts_with(&root) {
+                    Cow::Borrowed(path)
+                } else {
+                    dunce::simplified(resolved).to_string_lossy()
+                }
+            })
             .replace('\\', "/")
     }
 }
