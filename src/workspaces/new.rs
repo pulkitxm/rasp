@@ -549,7 +549,7 @@ pub(crate) fn package(
     template: Option<Template>,
     dir: Option<&Path>,
 ) -> Result<ExitCode> {
-    let cwd = std::env::current_dir()?;
+    let cwd = crate::canonical::current_folder()?;
     let workspace = Workspace::load(&cwd)?;
     let template = match template {
         Some(template) => template,

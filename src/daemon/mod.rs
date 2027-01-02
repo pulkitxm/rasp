@@ -68,7 +68,7 @@ pub(crate) fn command(command: &DaemonCommand) -> Result<ExitCode> {
     match command {
         DaemonCommand::Status { json } => client::status(*json),
         DaemonCommand::Stop => {
-            let root = std::env::current_dir()?.canonicalize()?;
+            let root = crate::canonical::current_folder()?.canonicalize()?;
             let stopped = stop(&root);
             let mut out = std::io::stdout().lock();
             writeln!(

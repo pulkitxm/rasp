@@ -1294,7 +1294,7 @@ pub(crate) fn run(options: &Options) -> Result<ExitCode> {
     if skipping.as_ref().is_some_and(|s| s.skips(&options.hook)) {
         return Ok(ExitCode::SUCCESS);
     }
-    let cwd = std::env::current_dir()?;
+    let cwd = crate::canonical::current_folder()?;
     let top = git::toplevel(&cwd)?;
     let loaded = config::load(&top, None)?;
     let Some(hook) = loaded.config.hooks.get(&options.hook) else {
