@@ -839,6 +839,10 @@ A repair that would delete a comment together with code is left out as well. Two
 
 `noFocusedTests` and `noSkippedTests` of Biome 2.6.4 go by the name alone. They report `fit()` after `const fit = () => resize()`, and the suggested fix calls `it()`, which does not exist there. `biome/no-focused-tests` and `biome/no-skipped-tests` leave a function alone that the file defines itself. An imported `fit` or `xtest` is reported, but gets a fix only where the file has `it` or `test` too.
 
+## Vue, Svelte and Astro: the rules from Biome look at every script
+
+Of a component with two scripts, such as `<script>` and `<script setup>` in Vue, Biome 2.6.4 lints only the first unless `html.experimentalFullSupportEnabled` is on. Of an Astro page it lints only the part between the `---` lines. The rules of the `biome` plugin look at each script of such a file, as the other rules for JavaScript do. Only `biome/use-filenaming-convention` runs once, because the name belongs to the whole file.
+
 ## JavaScript: an added import stands below the comments about the whole file
 
 For a test file that starts with `/** @jest-environment jsdom */`, the fix of `jest/prefer-importing-jest-globals` in oxlint 1.98.0 writes the import above the comment. Jest reads that comment only at the start of a file, so the tests then run in Node. Above `// @ts-nocheck` the import turns the type check back on. rasp writes the import of `prefer-importing-jest-globals` and `prefer-importing-vitest-globals` below such comments, below a license, and behind a byte order mark.

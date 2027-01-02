@@ -122,6 +122,34 @@ pub fn source_in_page(is_module: bool) -> JsFileSource {
     }
 }
 
+pub fn source_in_component(
+    extension: &str,
+    is_typescript: bool,
+    is_jsx: bool,
+) -> Option<JsFileSource> {
+    let component = match extension {
+        "vue" => JsFileSource::vue(),
+        "svelte" => JsFileSource::svelte(),
+        "astro" => JsFileSource::astro(),
+        _ => return None,
+    };
+    let language = if is_typescript {
+        JsFileSource::ts()
+    } else {
+        JsFileSource::js_module()
+    };
+    let variant = if is_jsx {
+        LanguageVariant::Jsx
+    } else {
+        LanguageVariant::Standard
+    };
+    Some(
+        language
+            .with_variant(variant)
+            .with_embedding_kind(*component.as_embedding_kind()),
+    )
+}
+
 fn read_as(text: &str, source: JsFileSource) -> Parse<AnyJsRoot> {
     let options = JsParserOptions::default().with_parse_class_parameter_decorators();
     let parsed = biome_js_parser::parse(text, source, options);

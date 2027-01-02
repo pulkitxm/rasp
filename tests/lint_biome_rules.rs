@@ -583,6 +583,46 @@ fn a_js_file_with_jsx_is_read_too() {
 }
 
 #[test]
+fn every_script_of_a_component_is_read() {
+    let repo = Repo::new("noDelete", "");
+    let script = "delete a.b;\n";
+    repo.write(
+        "src/Shop.vue",
+        &format!("<script>\n{script}</script>\n<script setup lang=\"ts\">\nconst a: Shop = shop;\n{script}</script>\n<template><p>delete a.b;</p></template>\n"),
+    );
+    repo.write(
+        "src/Shop.svelte",
+        &format!("<script module>\n{script}</script>\n\n<p>delete a.b;</p>\n"),
+    );
+    repo.write(
+        "src/Shop.astro",
+        &format!("---\n{script}---\n<p>delete a.b;</p>\n<script>\n{script}</script>\n"),
+    );
+    let expected = Places::from([
+        ("src/Shop.astro".into(), vec!["2:1".into(), "6:1".into()]),
+        ("src/Shop.svelte".into(), vec!["2:1".into()]),
+        ("src/Shop.vue".into(), vec!["2:1".into(), "6:1".into()]),
+    ]);
+    assert_eq!(repo.found(), expected);
+    let before = repo.read("src/Shop.vue");
+    assert!(repo.lint(&["--fix", "--fix-suggestions"]).status.success());
+    assert_eq!(
+        repo.read("src/Shop.vue"),
+        before.replace(script, "a.b = undefined;\n")
+    );
+}
+
+#[test]
+fn the_name_of_a_component_with_two_scripts_is_reported_once() {
+    let repo = Repo::new("useFilenamingConvention", "");
+    repo.write(
+        "src/my_Shop.vue",
+        "<script>\nexport default {};\n</script>\n<script setup>\nopen();\n</script>\n",
+    );
+    assert_eq!(repo.found()["src/my_Shop.vue"].len(), 1);
+}
+
+#[test]
 fn a_title_counts_on_the_line_of_its_svg_and_behind_a_comment() {
     let repo = Repo::new("noSvgWithoutTitle", "");
     repo.write(
