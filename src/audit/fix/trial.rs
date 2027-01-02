@@ -168,10 +168,15 @@ fn drops(before: &[TargetResult], after: &[TargetResult]) -> Vec<Drop> {
             continue;
         };
         for category in CATEGORIES {
-            let (Some(before), Some(after)) = (
-                was.median.scores.get(category),
-                now.median.scores.get(category),
-            ) else {
+            let Some(before) = was.median.scores.get(category) else {
+                continue;
+            };
+            let Some(after) = now.median.scores.get(category) else {
+                found.push(Drop {
+                    target: now.target.clone(),
+                    said: format!("{} on {} is gone", metric_label(category), now.key()),
+                    noisy: false,
+                });
                 continue;
             };
             let noisy = matches!(category, "performance" | "best-practices");
@@ -731,11 +736,16 @@ impl<'a> Trial<'a> {
         }
         let key = |failure: &Failure| (failure.target.clone(), failure.form_factor);
         let failed: Vec<_> = self.first.failed.iter().map(key).collect();
-        if let Some(failure) = report
-            .failed
-            .iter()
-            .find(|failure| !failed.contains(&key(failure)))
-        {
+        let has_a_result = |report: &Report, failure: &Failure| {
+            let mut results = report.results.iter();
+            results.any(|result| {
+                result.target == failure.target && Some(result.form_factor) == failure.form_factor
+            })
+        };
+        if let Some(failure) = report.failed.iter().find(|failure| {
+            !failed.contains(&key(failure))
+                || has_a_result(self.first, failure) && !has_a_result(report, failure)
+        }) {
             return Ok(Some(format!(
                 "{} could not be audited: {}",
                 failure.page(),
