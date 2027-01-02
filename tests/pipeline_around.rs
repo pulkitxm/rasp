@@ -287,10 +287,36 @@ fn a_lint_step_counts_what_each_language_reads_beside_the_project() {
     }
 }
 
+type Case<'a> = (&'a str, &'a str, &'a str, &'a str, &'a str, &'a str);
+
+fn counts_the_file_it_names((step, config, text, file, source, far): Case<'_>) {
+    let project = project(&[
+        (".gitignore", "made/\n"),
+        (
+            "app/rasp.toml",
+            &format!("[tasks.lint]\nstep = \"{step}\"\n"),
+        ),
+        (&format!("app/{config}"), text),
+        (&format!("app/{file}"), source),
+        (far, "{}\n"),
+        ("far/other.toml", "a = 1\n"),
+        ("far/other.json", "{}\n"),
+    ]);
+    std::fs::remove_dir(project.path().join(".git")).unwrap_or_else(|error| panic!("{error}"));
+    let app = project.path().join("app");
+    let before = key(&app);
+    write(project.path(), "far/other.toml", "a = 2\n");
+    write(project.path(), "far/other.json", "{ }\n");
+    write(project.path(), "far/new.txt", "");
+    assert_eq!(key(&app), before, "{step} {config}");
+    write(project.path(), far, "{ }\n");
+    assert_ne!(key(&app), before, "{step} {config}");
+}
+
 #[test]
 fn a_config_counts_every_file_that_it_names_wherever_that_lies() {
     let css = "a {\n  color: red;\n}\n";
-    for (step, config, text, file, source, far) in [
+    for case in [
         (
             "lint",
             "ruff.toml",
@@ -371,28 +397,113 @@ fn a_config_counts_every_file_that_it_names_wherever_that_lies() {
             "",
             "base.json",
         ),
+        (
+            "lint",
+            ".oxlintrc.json",
+            "{ \"extends\": [\"../far/o.json\"] }",
+            "a.ts",
+            "",
+            "far/o.json",
+        ),
     ] {
-        let project = project(&[
-            (".gitignore", "made/\n"),
-            (
-                "app/rasp.toml",
-                &format!("[tasks.lint]\nstep = \"{step}\"\n"),
-            ),
-            (&format!("app/{config}"), text),
-            (&format!("app/{file}"), source),
-            (far, "{}\n"),
-            ("far/other.toml", "a = 1\n"),
-            ("far/other.json", "{}\n"),
-        ]);
-        std::fs::remove_dir(project.path().join(".git")).unwrap_or_else(|error| panic!("{error}"));
-        let app = project.path().join("app");
-        let before = key(&app);
-        write(project.path(), "far/other.toml", "a = 2\n");
-        write(project.path(), "far/other.json", "{ }\n");
-        write(project.path(), "far/new.txt", "");
-        assert_eq!(key(&app), before, "{step} {config}");
-        write(project.path(), far, "{ }\n");
-        assert_ne!(key(&app), before, "{step} {config}");
+        counts_the_file_it_names(case);
+    }
+}
+
+#[test]
+fn a_config_counts_what_it_inherits_from_a_package_or_under_another_name() {
+    let css = "a {\n  color: red;\n}\n";
+    for case in [
+        (
+            "fmt",
+            "mago.toml",
+            "extends = \"../far\"\n",
+            "a.php",
+            "<?php\n",
+            "far/mago.json",
+        ),
+        (
+            "fmt",
+            ".biome.json",
+            "{ \"extends\": [\"../b.jsonc\"] }",
+            "a.css",
+            css,
+            "b.jsonc",
+        ),
+        (
+            "fmt",
+            "biome.json",
+            "{ \"extends\": [\"@acme/style/b.json\"] }",
+            "a.css",
+            css,
+            "node_modules/@acme/style/b.json",
+        ),
+        (
+            "fmt",
+            ".prettierrc",
+            "\"acme\"\n",
+            "a.css",
+            css,
+            "node_modules/acme/index.json",
+        ),
+        (
+            "fmt",
+            ".prettierrc",
+            "acme\n",
+            "a.css",
+            css,
+            "node_modules/acme/index.json",
+        ),
+        (
+            "fmt",
+            "package.json",
+            "{ \"prettier\": \"acme\" }",
+            "a.css",
+            css,
+            "node_modules/acme/index.json",
+        ),
+        (
+            "fmt",
+            "package.yaml",
+            "prettier: acme\n",
+            "a.css",
+            css,
+            "node_modules/acme/index.json",
+        ),
+        (
+            "fmt",
+            "prettier.config.cjs",
+            "module.exports = { ...require(\"acme\") };",
+            "a.css",
+            css,
+            "node_modules/acme/index.js",
+        ),
+        (
+            "fmt",
+            "prettier.config.mjs",
+            "import a from \"acme\";\nexport default a;\n",
+            "a.css",
+            css,
+            "node_modules/acme/index.js",
+        ),
+        (
+            "lint",
+            "tsconfig.json",
+            "{ \"extends\": \"@acme/ts\" }",
+            "a.ts",
+            "",
+            "node_modules/@acme/ts/tsconfig.json",
+        ),
+        (
+            "lint",
+            "tsconfig.json",
+            "{ \"extends\": [\"@acme/ts/base\"] }",
+            "a.ts",
+            "",
+            "node_modules/@acme/ts/base.json",
+        ),
+    ] {
+        counts_the_file_it_names(case);
     }
 }
 
