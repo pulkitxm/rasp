@@ -536,8 +536,34 @@ fn pyright(json: &Json, found: &mut Mentions) {
     }
 }
 
+const LISTS_OF_PHPSTAN: [&str; 6] = [
+    "includes",
+    "bootstrapFiles",
+    "paths",
+    "scanDirectories",
+    "scanFiles",
+    "stubFiles",
+];
+
+fn in_the_task(path: &str, is_outside: bool) -> Option<&str> {
+    const DEPTH_OF_PHPSTAN: usize = 3;
+    let (rest, steps_up) = if let Some(rest) = path.strip_prefix("%currentWorkingDirectory%") {
+        (rest, 0)
+    } else if let Some(rest) = path.strip_prefix("%rootDir%") {
+        (rest, DEPTH_OF_PHPSTAN)
+    } else {
+        return Some(path);
+    };
+    let mut rest = rest.trim_start_matches('/');
+    for _ in 0..steps_up {
+        rest = rest.strip_prefix("..")?.trim_start_matches('/');
+    }
+    (!is_outside).then_some(rest)
+}
+
 fn neon(text: &str, found: &mut Mentions) {
     let mut is_a_list = false;
+    let mut is_open = false;
     for line in text.lines() {
         let line = line.split(" #").next().unwrap_or(line);
         let inner = line.trim();
@@ -545,19 +571,26 @@ fn neon(text: &str, found: &mut Mentions) {
             continue;
         }
         let is_at_the_start = !line.starts_with([' ', '\t']);
-        let named = if let Some(list) = inner.strip_prefix("includes:").filter(|_| is_at_the_start)
-        {
+        let list = inner.split_once(':').filter(|(name, _)| {
+            !is_open && LISTS_OF_PHPSTAN.contains(name) && is_at_the_start == (*name == "includes")
+        });
+        let named = if let Some((_, list)) = list {
             is_a_list = true;
-            list.trim_matches([' ', '\t', '[', ']'])
+            list
+        } else if is_open {
+            inner
         } else if let Some(one) = inner.strip_prefix('-').filter(|_| is_a_list) {
             one
         } else {
             is_a_list = false;
             continue;
         };
-        for path in named.split(',') {
+        is_open = (is_open || named.trim_start().starts_with('[')) && !named.contains(']');
+        for path in named.trim_matches([' ', '\t', '[', ']']).split(',') {
             let path = path.trim().trim_matches(['"', '\'']);
-            if !path.is_empty() {
+            let path = in_the_task(path, found.is_outside).unwrap_or_default();
+            let is_installed = path.split(['/', '\\']).any(|part| part == "vendor");
+            if !path.is_empty() && !is_installed {
                 found.sure(path);
             }
         }
