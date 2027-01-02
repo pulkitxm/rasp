@@ -1179,7 +1179,9 @@ fn the_skills_of_an_older_release_are_brought_up_to_date_and_can_be_undone() {
             drop(init(dir.path(), &["claude"]));
         }
         std::fs::write(&skill, "my own notes\n").unwrap();
-        drop(init(dir.path(), &["claude"]));
+        let printed = init(dir.path(), &["claude"]);
+        assert!(printed.contains(&format!("{file}: kept")), "{printed}");
+        assert!(!printed.contains("already configured"), "{printed}");
         assert_eq!(std::fs::read_to_string(&skill).unwrap(), "my own notes\n");
     }
 }
