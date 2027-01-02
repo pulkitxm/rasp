@@ -382,6 +382,10 @@ pub(crate) fn discard(old: &Path) -> io::Result<()> {
     std::fs::remove_file(old)
 }
 
+pub(crate) fn rename_over(from: &Path, to: &Path) -> io::Result<()> {
+    std::fs::rename(from, to)
+}
+
 pub(crate) fn link_to(target: &Path, link: &Path) -> io::Result<()> {
     std::os::unix::fs::symlink(target, link)
 }

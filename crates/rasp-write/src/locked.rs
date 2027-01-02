@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
-const ACCESS_DENIED: i32 = 5;
+pub(crate) const ACCESS_DENIED: i32 = 5;
 const SHARING_VIOLATION: i32 = 32;
 const LOCK_VIOLATION: i32 = 33;
 const UNABLE_TO_REMOVE_REPLACED: i32 = 1175;
@@ -40,6 +40,27 @@ static MOVED: Condvar = Condvar::new();
 
 pub(crate) fn is_busy(code: i32) -> bool {
     BUSY.contains(&code)
+}
+
+pub(crate) fn is_busy_or_denied(code: i32) -> bool {
+    is_busy(code) || code == ACCESS_DENIED
+}
+
+pub(crate) fn insist<T>(
+    may_pass: impl Fn(i32) -> bool,
+    act: impl Fn() -> io::Result<T>,
+) -> io::Result<T> {
+    for wait in WAITS {
+        match act() {
+            Err(error) if error.raw_os_error().is_some_and(&may_pass) => std::thread::sleep(wait),
+            done => return done,
+        }
+    }
+    act()
+}
+
+pub(crate) fn rename_over(rename: impl Fn() -> io::Result<()>) -> io::Result<()> {
+    insist(is_busy_or_denied, || replacing(&rename))
 }
 
 pub(crate) fn is_locked(error: &io::Error) -> bool {
@@ -208,6 +229,7 @@ impl Limit {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
     use std::io;
     use std::path::Path;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -215,7 +237,8 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::{
-        ACCESS_DENIED, BUSY, Limit, MOST_IN_VAIN, REST, WAITS, is_busy, moving, replacing,
+        ACCESS_DENIED, BUSY, Limit, MOST_IN_VAIN, REST, WAITS, is_busy, moving, rename_over,
+        replacing,
     };
 
     const FILE_NOT_FOUND: i32 = 2;
@@ -248,6 +271,33 @@ mod tests {
             assert_eq!(let_go_after(1), (2, true), "{code}");
             assert_eq!(let_go_after(3), (4, true), "{code}");
         }
+    }
+
+    #[test]
+    fn a_rename_over_a_file_that_another_program_has_open_waits_for_it() {
+        let _alone = alone();
+        let renamed = |answers: fn(usize) -> Option<i32>| {
+            let tries = Cell::new(0);
+            let renamed = rename_over(|| {
+                tries.set(tries.get() + 1);
+                answers(tries.get()).map_or(Ok(()), |code| Err(io::Error::from_raw_os_error(code)))
+            });
+            (tries.get(), renamed.map_err(|error| error.raw_os_error()))
+        };
+        assert_eq!(renamed(|_| None), (1, Ok(())));
+        assert_eq!(
+            renamed(|tries| (tries < 3).then_some(ACCESS_DENIED)),
+            (3, Ok(()))
+        );
+        assert_eq!(renamed(|tries| (tries < 4).then_some(BUSY[0])), (4, Ok(())));
+        assert_eq!(
+            renamed(|_| Some(FILE_NOT_FOUND)),
+            (1, Err(Some(FILE_NOT_FOUND)))
+        );
+        assert_eq!(
+            renamed(|_| Some(ACCESS_DENIED)),
+            (WAITS.len() + 1, Err(Some(ACCESS_DENIED)))
+        );
     }
 
     #[test]
