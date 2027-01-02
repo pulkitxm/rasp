@@ -1,0 +1,60 @@
+---
+import { inline } from "../data/markup";
+
+type Example = {
+  path: string;
+  config?: string;
+  files?: Record<string, string>;
+  tree?: boolean;
+  wrong: string;
+  output: string;
+  rightPath?: string;
+  right?: string;
+  legend?: string;
+};
+type Props = { example: Example; command: string };
+
+const { example, command } = Astro.props;
+const title = example.tree ? undefined : example.path;
+const rightTitle = example.tree
+  ? undefined
+  : (example.rightPath ?? example.path);
+---
+
+<h2>Wrong</h2>
+{example.config && (
+  <>
+    <p>With this setting:</p>
+    <pre data-title="rasp.toml"><code>{example.config}</code></pre>
+  </>
+)}
+{Object.entries(example.files ?? {}).map(([path, text]) => (
+  <>
+    <p>
+      and a file <code>{path}</code>:
+    </p>
+    <pre data-title={path}><code>{text}</code></pre>
+  </>
+))}
+<p>
+  {example.tree ? (
+    "this folder is reported:"
+  ) : (
+    <>
+      {example.config ? "this" : "This"} <code>{example.path}</code> is
+      reported:
+    </>
+  )}
+</p>
+<pre
+  data-title={title}
+  data-lang={example.tree ? "text" : undefined}
+><code>{example.wrong}</code></pre>
+<pre data-lang="console"><code>{`$ ${command}\n${example.output}`}</code></pre>
+{example.legend && <p set:html={inline(example.legend)} />}
+<h2>Right</h2>
+<p>Nothing is reported here:</p>
+<pre
+  data-title={rightTitle}
+  data-lang={example.tree ? "text" : undefined}
+><code>{example.right ?? example.wrong}</code></pre>

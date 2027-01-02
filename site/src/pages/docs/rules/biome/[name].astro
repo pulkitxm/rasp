@@ -1,0 +1,91 @@
+---
+import RuleExample from "../../../../components/RuleExample.astro";
+import Docs from "../../../../layouts/Docs.astro";
+import biomeRules from "../../../../data/biome-rules.json";
+import { inline } from "../../../../data/markup";
+
+type Rule = (typeof biomeRules)[keyof typeof biomeRules] & {
+  options?: string;
+  settings?: { name: string; text: string }[];
+};
+
+export function getStaticPaths() {
+  return Object.entries(biomeRules).map(([name, rule], index, all) => ({
+    params: { name },
+    props: {
+      name,
+      rule,
+      previous: all[index - 1]?.[0],
+      next: all[index + 1]?.[0],
+    },
+  }));
+}
+
+const { name, previous, next } = Astro.props;
+const rule = Astro.props.rule as Rule;
+const id = `biome/${name}`;
+const level = rule.options ? `{ level = "error", ${rule.options} }` : '"error"';
+const config = `[lint.javascript.rules]\n"${id}" = ${level}`;
+const first = rule.finds.split(/(?<=\.)\s/)[0].replaceAll("`", "");
+---
+
+<Docs
+  title={id}
+  seoTitle={`rasp ${id} rule`}
+  description={`${first} What ${id} finds, a wrong and a right example, and how to turn it on or off.`}
+  parents={[{ label: "Rules", href: "/docs/rules/" }]}
+>
+  <h1>{id}</h1>
+  <p class="lead" set:html={inline(rule.finds)} />
+  <p>
+    <a href="/docs/commands/lint/">rasp lint</a> runs this rule on JavaScript
+    and TypeScript. It is off until you turn it on.
+  </p>
+  <RuleExample
+    example={{ ...rule, config }}
+    command="rasp lint --format concise"
+  />
+  {rule.settings && (
+    <>
+      <h2>Options</h2>
+      <dl>
+        {rule.settings.map((setting) => (
+          <>
+            <dt>
+              <code>{setting.name}</code>
+            </dt>
+            <dd set:html={inline(setting.text)} />
+          </>
+        ))}
+      </dl>
+    </>
+  )}
+  <h2>Turn it on or off</h2>
+  <p>
+    Name the rule in <code>rasp.toml</code>. <code>"error"</code> fails{" "}
+    <code>rasp lint</code>, <code>"warn"</code> only prints the finding, and{" "}
+    <code>"off"</code>, or no line at all, turns the rule off.{" "}
+    <code>plugins</code> needs no entry for it.
+  </p>
+  <pre data-title="rasp.toml"><code>{`[lint.javascript.rules]\n"${id}" = "warn"`}</code></pre>
+  <h2>Related</h2>
+  <ul>
+    <li>
+      <a href="/docs/rules/#biome">All rules from Biome</a>
+    </li>
+    <li>
+      <a href="/docs/commands/lint/">rasp lint</a>
+    </li>
+    {previous && (
+      <li>
+        Previous rule:{" "}
+        <a href={`/docs/rules/biome/${previous}/`}>biome/{previous}</a>
+      </li>
+    )}
+    {next && (
+      <li>
+        Next rule: <a href={`/docs/rules/biome/${next}/`}>biome/{next}</a>
+      </li>
+    )}
+  </ul>
+</Docs>

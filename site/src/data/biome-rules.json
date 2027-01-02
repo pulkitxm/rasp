@@ -1,0 +1,718 @@
+{
+  "no-accumulating-spread": {
+    "finds": "A spread of the accumulator in `reduce`. Every round copies all that was collected before, so the time grows with the square of the list.",
+    "path": "src/totals.ts",
+    "wrong": "export const byId = (items: { id: string }[]) =>\n  items.reduce((all, item) => ({ ...all, [item.id]: item }), {});",
+    "output": "src/totals.ts:2:34: error [oxlint/biome/no-accumulating-spread] Avoid the use of spread (`...`) syntax on accumulators.",
+    "right": "export const byId = (items: { id: string }[]) =>\n  Object.fromEntries(items.map((item) => [item.id, item]));"
+  },
+  "no-array-index-key": {
+    "finds": "The place in the list as the `key` of an element. When an item moves, React keeps the state of the wrong one.",
+    "path": "src/List.jsx",
+    "wrong": "export const List = ({ teas }) => (\n  <ul>\n    {teas.map((tea, index) => (\n      <li key={index}>{tea.name}</li>\n    ))}\n  </ul>\n);",
+    "output": "src/List.jsx:4:16: error [oxlint/biome/no-array-index-key] Avoid using the index of an array as key property in an element.",
+    "right": "export const List = ({ teas }) => (\n  <ul>\n    {teas.map((tea) => (\n      <li key={tea.id}>{tea.name}</li>\n    ))}\n  </ul>\n);"
+  },
+  "no-assign-in-expressions": {
+    "finds": "An assignment inside of a condition, an argument or a `return`. It is easy to read as a comparison, and often it was meant as one.",
+    "path": "src/cart.js",
+    "wrong": "export function isEmpty(cart) {\n  return (cart.count = 0);\n}",
+    "output": "src/cart.js:2:11: error [oxlint/biome/no-assign-in-expressions] The assignment should not be in an expression.",
+    "right": "export function isEmpty(cart) {\n  return cart.count === 0;\n}"
+  },
+  "no-barrel-file": {
+    "finds": "A file that only passes on the exports of other files. Who imports one name from it loads all of them.",
+    "path": "src/index.ts",
+    "wrong": "export * from \"./cart.ts\";\nexport * from \"./price.ts\";",
+    "output": "src/index.ts:1:1: error [oxlint/biome/no-barrel-file] Avoid barrel files.",
+    "right": "export const shop = \"Tea\";"
+  },
+  "no-blank-target": {
+    "finds": "A link with `target=\"_blank\"` to another site without `rel=\"noopener\"`. The page that opens can then reach the page it came from.",
+    "path": "src/Link.jsx",
+    "settings": [
+      {
+        "name": "allowNoReferrer",
+        "text": "`false` accepts only `rel=\"noopener\"`, and no longer `rel=\"noreferrer\"`. Default: `true`."
+      },
+      {
+        "name": "allowDomains",
+        "text": "A list of domains whose links need no `rel`, such as `[\"https://example.com\"]`."
+      }
+    ],
+    "wrong": "export const Link = () => (\n  <a href=\"https://example.com\" target=\"_blank\">\n    Example\n  </a>\n);",
+    "output": "src/Link.jsx:2:33: error [oxlint/biome/no-blank-target] Avoid using target=\"_blank\" without rel=\"noopener\" or rel=\"noreferrer\".: Replace `` with ` rel=\"noopener\"`.",
+    "right": "export const Link = () => (\n  <a href=\"https://example.com\" target=\"_blank\" rel=\"noopener\">\n    Example\n  </a>\n);"
+  },
+  "no-component-hook-factories": {
+    "finds": "A component or a hook that is made inside of a function. Every call makes a new one, so React throws its state away.",
+    "path": "src/make.jsx",
+    "wrong": "export function makeCard(title) {\n  function Card() {\n    return <p>{title}</p>;\n  }\n  return Card;\n}",
+    "output": "src/make.jsx:2:12: error [oxlint/biome/no-component-hook-factories] Do not define component Card inside a function.",
+    "right": "export function Card({ title }) {\n  return <p>{title}</p>;\n}"
+  },
+  "no-delete": {
+    "finds": "The `delete` operator. It changes the shape of the object, which makes later access slower.",
+    "path": "src/cart.js",
+    "wrong": "export function clear(cart) {\n  delete cart.total;\n}",
+    "output": "src/cart.js:2:3: error [oxlint/biome/no-delete] Avoid the delete operator.: Replace `delete cart.total` with `cart.total = undefined`.",
+    "right": "export function clear(cart) {\n  cart.total = undefined;\n}"
+  },
+  "no-deprecated-imports": {
+    "finds": "An import of a name that its own file marks with `@deprecated`.",
+    "path": "src/shop.ts",
+    "files": {
+      "src/price.ts": "/** @deprecated Use newPrice. */\nexport const oldPrice = (count: number) => count * 2;\n\nexport const newPrice = (count: number) => count * 3;"
+    },
+    "wrong": "import { oldPrice } from \"./price.ts\";\n\nexport const price = oldPrice(3);",
+    "output": "src/shop.ts:1:10: error [oxlint/biome/no-deprecated-imports] Deprecated import: Use newPrice.",
+    "right": "import { newPrice } from \"./price.ts\";\n\nexport const price = newPrice(3);"
+  },
+  "no-double-comparison": {
+    "finds": "Two comparisons of the same values that one operator says.",
+    "path": "src/price.js",
+    "wrong": "export const isLow = (price, limit) => price < limit || price === limit;",
+    "output": "src/price.js:1:40: error [oxlint/biome/no-double-comparison] These two comparisons can be combined into price <= limit.: Remove ` limit || price ==`.\nsrc/price.js:1:40: warning [oxlint/oxc/double-comparisons] Unexpected double comparisons.: This logical expression can be simplified. Try using the `<=` operator instead.",
+    "right": "export const isLow = (price, limit) => price <= limit;",
+    "legend": "The second finding comes from `oxc/double-comparisons`, which is on by default."
+  },
+  "no-duplicate-parameters": {
+    "finds": "Two parameters with one name. The second hides the first.",
+    "path": "src/price.cjs",
+    "wrong": "function price(count, count) {\n  return count;\n}\n\nmodule.exports = { price };",
+    "output": "src/price.cjs:1:23: error [oxlint/biome/no-duplicate-parameters] Duplicate parameter name.",
+    "right": "function price(count, each) {\n  return count * each;\n}\n\nmodule.exports = { price };"
+  },
+  "no-duplicate-test-hooks": {
+    "finds": "The same hook, such as `beforeEach`, twice in one `describe`.",
+    "path": "src/cart.test.js",
+    "wrong": "describe(\"cart\", () => {\n  beforeEach(() => open());\n  beforeEach(() => fill());\n});",
+    "output": "src/cart.test.js:3:3: error [oxlint/biome/no-duplicate-test-hooks] Duplicate beforeEach hook found.",
+    "right": "describe(\"cart\", () => {\n  beforeEach(() => {\n    open();\n    fill();\n  });\n});"
+  },
+  "no-dynamic-namespace-import-access": {
+    "finds": "A computed name on `import * as`. A bundler cannot see which export is used and keeps all of them.",
+    "path": "src/shop.js",
+    "wrong": "import * as prices from \"./prices.js\";\n\nexport const priceOf = (name) => prices[name];",
+    "output": "src/shop.js:3:34: error [oxlint/biome/no-dynamic-namespace-import-access] Avoid accessing namespace imports dynamically, it can prevent efficient tree shaking and increase bundle size.",
+    "right": "import { green } from \"./prices.js\";\n\nexport const price = green;"
+  },
+  "no-evolving-types": {
+    "finds": "A variable without a type whose type changes with each assignment, in TypeScript.",
+    "path": "src/cart.ts",
+    "wrong": "let total;\ntotal = 3;\nexport const count = total;",
+    "output": "src/cart.ts:1:5: error [oxlint/biome/no-evolving-types] The type of this variable may evolve implicitly to any type, including the any type.",
+    "right": "let total: number;\ntotal = 3;\nexport const count = total;"
+  },
+  "no-excessive-nested-callbacks": {
+    "finds": "Functions in functions in functions, deeper than `max`.",
+    "path": "src/deep.js",
+    "options": "max = 2",
+    "settings": [
+      {
+        "name": "max",
+        "text": "How many functions may be inside of each other. Default: `5`."
+      }
+    ],
+    "wrong": "first(() => {\n  second(() => {\n    third(() => done());\n  });\n});",
+    "output": "src/deep.js:3:11: error [oxlint/biome/no-excessive-nested-callbacks] This callback is nested too deeply.",
+    "right": "const last = () => third(() => done());\n\nfirst(() => second(last));"
+  },
+  "no-flat-map-identity": {
+    "finds": "`flatMap` with a function that gives back what it gets.",
+    "path": "src/list.js",
+    "wrong": "export const all = (groups) => groups.flatMap((group) => group);",
+    "output": "src/list.js:1:32: error [oxlint/biome/no-flat-map-identity] Avoid unnecessary callback in flatMap call.: Replace `Map((group) => group` with `(`.",
+    "right": "export const all = (groups) => groups.flat();"
+  },
+  "no-focused-tests": {
+    "finds": "A test with `only`. All other tests of the file are skipped without a word.",
+    "path": "src/cart.test.js",
+    "wrong": "it.only(\"adds a tea\", () => {\n  expect(add(1, 2)).toBe(3);\n});",
+    "output": "src/cart.test.js:1:4: error [oxlint/biome/no-focused-tests] Don't focus the test.: Remove `.only`.",
+    "right": "it(\"adds a tea\", () => {\n  expect(add(1, 2)).toBe(3);\n});"
+  },
+  "no-for-in": {
+    "finds": "`for ... in`. It also visits names that the object inherits, and gives the places of a list as text.",
+    "path": "src/cart.js",
+    "wrong": "export function show(cart) {\n  for (const name in cart) {\n    print(name);\n  }\n}",
+    "output": "src/cart.js:2:3: error [oxlint/biome/no-for-in] Unexpected for-in loop.",
+    "right": "export function show(cart) {\n  for (const name of Object.keys(cart)) {\n    print(name);\n  }\n}"
+  },
+  "no-global-dirname-filename": {
+    "finds": "`__dirname` and `__filename`, which do not exist in an ES module.",
+    "path": "src/paths.js",
+    "wrong": "export const here = __dirname;",
+    "output": "src/paths.js:1:21: error [oxlint/biome/no-global-dirname-filename] Don't use __dirname.: Replace `__` with `import.meta.`.",
+    "right": "export const here = import.meta.dirname;"
+  },
+  "no-implicit-any-let": {
+    "finds": "A `let` or `var` without a type and without a value, in TypeScript. It has the type `any`.",
+    "path": "src/cart.ts",
+    "wrong": "let total;\n\nexport const add = (price: number) => {\n  total = price;\n  return total;\n};",
+    "output": "src/cart.ts:1:5: error [oxlint/biome/no-implicit-any-let] This variable implicitly has the any type.",
+    "right": "let total: number;\n\nexport const add = (price: number) => {\n  total = price;\n  return total;\n};"
+  },
+  "no-implied-eval": {
+    "finds": "A text that `setTimeout` or `setInterval` runs as code.",
+    "path": "src/timer.js",
+    "wrong": "setTimeout(\"refresh()\", 100);",
+    "output": "src/timer.js:1:1: error [oxlint/biome/no-implied-eval] Implied eval() is not allowed.",
+    "right": "setTimeout(() => refresh(), 100);"
+  },
+  "no-next-async-client-component": {
+    "finds": "An `async` component in a file with `\"use client\"`. React does not support it there.",
+    "path": "src/Cart.jsx",
+    "wrong": "\"use client\";\n\nexport default async function Cart() {\n  const cart = await load();\n  return <p>{cart.total}</p>;\n}",
+    "output": "src/Cart.jsx:3:16: error [oxlint/biome/no-next-async-client-component] The component Cart is an async client component, which is not allowed.",
+    "right": "\"use client\";\n\nexport default function Cart({ cart }) {\n  return <p>{cart.total}</p>;\n}"
+  },
+  "no-noninteractive-element-interactions": {
+    "finds": "A handler such as `onClick` on an element that nobody can use with the keyboard.",
+    "path": "src/Title.jsx",
+    "wrong": "export const Title = ({ open }) => <h2 onClick={open}>Prices</h2>;",
+    "output": "src/Title.jsx:1:36: error [oxlint/biome/no-noninteractive-element-interactions] Unexpected event handler on non-interactive element.",
+    "right": "export const Title = ({ open }) => (\n  <h2>\n    <button type=\"button\" onClick={open}>\n      Prices\n    </button>\n  </h2>\n);"
+  },
+  "no-octal-escape": {
+    "finds": "An octal number in a text, such as `\\251`. It is an error in strict mode.",
+    "path": "src/note.cjs",
+    "wrong": "module.exports = \"\\251 Tea\";",
+    "output": "src/note.cjs:1:19: error [oxlint/biome/no-octal-escape] Don't use deprecated octal escape sequences.: Replace `251` with `xa9`.",
+    "right": "module.exports = \"\\xa9 Tea\";"
+  },
+  "no-parameters-only-used-in-recursion": {
+    "finds": "A parameter that a function only hands on to itself.",
+    "path": "src/count.js",
+    "wrong": "export const count = (list, depth) => (list.length ? 1 + count(list.slice(1), depth) : 0);",
+    "output": "src/count.js:1:29: error [oxlint/biome/no-parameters-only-used-in-recursion] This parameter is only used in recursive calls.: Replace `depth) => (list.length ? 1 + count(list.slice(1), ` with `_depth) => (list.length ? 1 + count(list.slice(1), _`.\nsrc/count.js:1:29: warning [oxlint/oxc/only-used-in-recursion] Parameter `depth` is only used in recursive calls: Remove the argument and its usage. Alternatively, use the argument in the function body.",
+    "right": "export const count = (list) => (list.length ? 1 + count(list.slice(1)) : 0);",
+    "legend": "The second finding comes from `oxc/only-used-in-recursion`, which is on by default."
+  },
+  "no-path-concat": {
+    "finds": "A path that is put together with `+` or a template. Windows uses another sign between folders.",
+    "path": "src/paths.cjs",
+    "wrong": "module.exports = __dirname + \"/prices.json\";",
+    "output": "src/paths.cjs:1:18: error [oxlint/biome/no-path-concat] This file path is built by joining strings.",
+    "right": "const path = require(\"node:path\");\n\nmodule.exports = path.join(__dirname, \"prices.json\");"
+  },
+  "no-private-imports": {
+    "finds": "An import of a name that `@private` or `@package` keeps inside of its own folder.",
+    "path": "src/shop.js",
+    "files": {
+      "src/price/inner.js": "/** @package */\nexport const secret = 1;\n\nexport const open = 2;"
+    },
+    "wrong": "import { secret } from \"./price/inner.js\";\n\nexport const price = secret;",
+    "output": "src/shop.js:1:10: error [oxlint/biome/no-private-imports] You may not import a symbol with package visibility from here.",
+    "right": "import { open } from \"./price/inner.js\";\n\nexport const price = open;"
+  },
+  "no-process-env": {
+    "finds": "`process.env` in the code. Read the environment in one place, where it can be checked.",
+    "path": "src/server.js",
+    "wrong": "export const port = process.env.PORT;",
+    "output": "src/server.js:1:21: error [oxlint/biome/no-process-env] Don't use process.env.",
+    "right": "import { env } from \"./env.js\";\n\nexport const port = env.port;"
+  },
+  "no-process-global": {
+    "finds": "The global `process`. Deno and browsers do not have it.",
+    "path": "src/server.js",
+    "wrong": "export const args = process.argv;",
+    "output": "src/server.js:1:21: error [oxlint/biome/no-process-global] Usage of the `process` global is discouraged.: Replace `` with `import process from \"node:process\";\n`.",
+    "right": "import process from \"node:process\";\n\nexport const args = process.argv;"
+  },
+  "no-re-export-all": {
+    "finds": "`export * from`. A bundler has to load the whole file, and a reader cannot see what is passed on.",
+    "path": "src/index.js",
+    "wrong": "export * from \"./cart.js\";",
+    "output": "src/index.js:1:8: error [oxlint/biome/no-re-export-all] Do not use export all ( export * from ... ).",
+    "right": "export { add } from \"./cart.js\";"
+  },
+  "no-redundant-default-export": {
+    "finds": "A default export of what the file exports by name too.",
+    "path": "src/cart.js",
+    "wrong": "export const cart = [];\nexport default cart;",
+    "output": "src/cart.js:2:16: error [oxlint/biome/no-redundant-default-export] Default export exports the same symbol as a named export.",
+    "right": "export const cart = [];"
+  },
+  "no-redundant-roles": {
+    "finds": "A `role` that the element has by itself.",
+    "path": "src/Save.jsx",
+    "settings": [
+      {
+        "name": "ignoreElements",
+        "text": "A list of elements that are not checked, such as `[\"ul\"]`."
+      }
+    ],
+    "wrong": "export const Save = () => (\n  <button type=\"button\" role=\"button\">\n    Save\n  </button>\n);",
+    "output": "src/Save.jsx:2:30: error [oxlint/biome/no-redundant-roles] Using the role attribute 'button' on the 'button' element is redundant.: Remove `role=\"button\"`.",
+    "right": "export const Save = () => <button type=\"button\">Save</button>;"
+  },
+  "no-redundant-use-strict": {
+    "finds": "`\"use strict\"` where the code is strict already, as in every ES module and every class.",
+    "path": "src/cart.js",
+    "wrong": "\"use strict\";\n\nexport const cart = [];",
+    "output": "src/cart.js:1:1: error [oxlint/biome/no-redundant-use-strict] Redundant use strict directive.: Remove `\"use strict\";`.",
+    "right": "export const cart = [];"
+  },
+  "no-render-return-value": {
+    "finds": "The value that `ReactDOM.render()` gives back. React no longer promises it.",
+    "path": "src/main.jsx",
+    "wrong": "const app = ReactDOM.render(<App />, document.body);\napp.start();",
+    "output": "src/main.jsx:1:13: error [oxlint/biome/no-render-return-value] Do not depend on the value returned by the function ReactDOM.render().",
+    "right": "ReactDOM.render(<App ref={(app) => app?.start()} />, document.body);"
+  },
+  "no-restricted-globals": {
+    "finds": "Globals that are easy to take for a variable of your own, such as `event`, and those that you list under `deniedGlobals`.",
+    "path": "src/menu.js",
+    "settings": [
+      {
+        "name": "deniedGlobals",
+        "text": "A table with the name of each global and the text that explains what to use instead, such as `{ \"$\" = \"Use the DOM.\" }`."
+      }
+    ],
+    "wrong": "export const close = () => hide(event.target);",
+    "output": "src/menu.js:1:33: error [oxlint/biome/no-restricted-globals] Do not use the global variable event.",
+    "right": "export const close = (event) => hide(event.target);"
+  },
+  "no-secrets": {
+    "finds": "A text that looks like a key or a password, by its form or by how random it is.",
+    "path": "src/orders.js",
+    "settings": [
+      {
+        "name": "entropyThreshold",
+        "text": "How random a text has to be before it counts as a secret. A higher number reports less. Default: `41`."
+      }
+    ],
+    "wrong": "export const database = \"postgres://shop:green-tea@db.example.com/orders\";",
+    "output": "src/orders.js:1:25: error [oxlint/biome/no-secrets] Potential secret found.",
+    "right": "export const database = process.env.DATABASE_URL;"
+  },
+  "no-skipped-tests": {
+    "finds": "A test with `skip`, or one with `x` in front.",
+    "path": "src/cart.test.js",
+    "wrong": "it.skip(\"adds a tea\", () => {\n  expect(add(1, 2)).toBe(3);\n});",
+    "output": "src/cart.test.js:1:4: error [oxlint/biome/no-skipped-tests] Don't disable tests.: Remove `.skip`.",
+    "right": "it(\"adds a tea\", () => {\n  expect(add(1, 2)).toBe(3);\n});"
+  },
+  "no-string-case-mismatch": {
+    "finds": "A comparison of a text in lower case with one that has capitals, or the other way round. It can never be true.",
+    "path": "src/tea.js",
+    "wrong": "export const isGreen = (name) => name.toLowerCase() === \"Green\";",
+    "output": "src/tea.js:1:34: error [oxlint/biome/no-string-case-mismatch] This expression always returns false.: Replace `G` with `g`.",
+    "right": "export const isGreen = (name) => name.toLowerCase() === \"green\";"
+  },
+  "no-suspicious-semicolon-in-jsx": {
+    "finds": "A `;` after an element in JSX. It shows up on the page.",
+    "path": "src/Card.jsx",
+    "wrong": "export const Card = () => (\n  <div>\n    <p>Tea</p>;\n  </div>\n);",
+    "output": "src/Card.jsx:3:15: error [oxlint/biome/no-suspicious-semicolon-in-jsx] There is a suspicious semicolon in the JSX element.",
+    "right": "export const Card = () => (\n  <div>\n    <p>Tea</p>\n  </div>\n);"
+  },
+  "no-svg-without-title": {
+    "finds": "An `<svg>` without a `<title>`, a label or `aria-hidden`. A screen reader has nothing to say about it.",
+    "path": "src/Icon.jsx",
+    "wrong": "export const Icon = () => (\n  <svg>\n    <path d=\"M0 0h4v4z\" />\n  </svg>\n);",
+    "output": "src/Icon.jsx:2:3: error [oxlint/biome/no-svg-without-title] Alternative text title element cannot be empty",
+    "right": "export const Icon = () => (\n  <svg>\n    <title>Tea</title>\n    <path d=\"M0 0h4v4z\" />\n  </svg>\n);"
+  },
+  "no-this-in-static": {
+    "finds": "`this` or `super` in a static method, where it means the class and not an object.",
+    "path": "src/shop.js",
+    "wrong": "export class Shop {\n  static tax = 2;\n  static price() {\n    return this.tax;\n  }\n}",
+    "output": "src/shop.js:4:12: error [oxlint/biome/no-this-in-static] Using this in a static context can be confusing.: Replace `this` with `Shop`.",
+    "right": "export class Shop {\n  static tax = 2;\n  static price() {\n    return Shop.tax;\n  }\n}"
+  },
+  "no-undeclared-dependencies": {
+    "finds": "An import of a package that `package.json` does not list. It works only as long as another package brings it along.",
+    "path": "src/shop.js",
+    "settings": [
+      {
+        "name": "devDependencies, peerDependencies, optionalDependencies, bundleDependencies",
+        "text": "`false` reports an import of a package from that list, and a list of globs allows it only in the files that match. Default: `true` for each."
+      }
+    ],
+    "files": {
+      "package.json": "{\n  \"name\": \"shop\",\n  \"dependencies\": { \"kettle\": \"1.0.0\" }\n}"
+    },
+    "wrong": "import till from \"till\";\n\nexport const shop = till();",
+    "output": "src/shop.js:1:18: error [oxlint/biome/no-undeclared-dependencies] Dependency till isn't specified in package.json.",
+    "right": "import kettle from \"kettle\";\n\nexport const shop = kettle();"
+  },
+  "no-undeclared-env-vars": {
+    "finds": "An environment variable that `turbo.json` does not name, so that Turborepo does not see when it changes.",
+    "path": "src/env.js",
+    "settings": [
+      {
+        "name": "allowedEnvVars",
+        "text": "A list of names, or of regular expressions for a whole name, that `turbo.json` need not have."
+      }
+    ],
+    "files": {
+      "turbo.json": "{\n  \"globalEnv\": [\"API_URL\"]\n}",
+      "package.json": "{\n  \"name\": \"shop\",\n  \"devDependencies\": { \"turbo\": \"2.0.0\" }\n}"
+    },
+    "wrong": "export const url = process.env.SHOP_URL;",
+    "output": "src/env.js:1:20: error [oxlint/biome/no-undeclared-env-vars] The environment variable SHOP_URL is not listed as a dependency in turbo.json.",
+    "right": "export const url = process.env.API_URL;"
+  },
+  "no-unnecessary-template-expression": {
+    "finds": "A template in which every `${ }` holds a fixed text, so that a plain string says the same.",
+    "path": "src/note.js",
+    "wrong": "export const note = `Hello ${\"Ada\"}`;",
+    "output": "src/note.js:1:21: error [oxlint/biome/no-unnecessary-template-expression] This template expression is unnecessary.: Replace ``Hello ${\"Ada\"}`` with `\"Hello Ada\"`.",
+    "right": "export const note = \"Hello Ada\";"
+  },
+  "no-unsafe-optional-chaining": {
+    "finds": "An optional chain where `undefined` makes the program crash, such as one that is called or taken apart.",
+    "path": "src/cart.js",
+    "wrong": "export const total = (cart) => (cart?.total).toFixed(2);",
+    "output": "src/cart.js:1:33: warning [oxlint/eslint/no-unsafe-optional-chaining] Unsafe usage of optional chaining: If this short-circuits with 'undefined' the evaluation will throw TypeError\nsrc/cart.js:1:37: error [oxlint/biome/no-unsafe-optional-chaining] Unsafe usage of optional chaining.",
+    "right": "export const total = (cart) => cart?.total.toFixed(2);",
+    "legend": "The first finding comes from the rule of the same name in `eslint`, which is on by default."
+  },
+  "no-unused-template-literal": {
+    "finds": "A template without `${ }` and without a line break.",
+    "path": "src/note.js",
+    "wrong": "export const note = `Hello`;",
+    "output": "src/note.js:1:21: error [oxlint/biome/no-unused-template-literal] Unnecessary template literal.: Replace ``Hello`` with `\"Hello\"`.",
+    "right": "export const note = \"Hello\";"
+  },
+  "no-useless-continue": {
+    "finds": "A `continue` at the end of a loop, where the next round starts anyway.",
+    "path": "src/cart.js",
+    "wrong": "export function show(cart) {\n  for (const tea of cart) {\n    print(tea);\n    continue;\n  }\n}",
+    "output": "src/cart.js:4:5: error [oxlint/biome/no-useless-continue] Unnecessary continue statement: Remove `  continue;\n  `.",
+    "right": "export function show(cart) {\n  for (const tea of cart) {\n    print(tea);\n  }\n}"
+  },
+  "no-useless-else": {
+    "finds": "An `else` after an `if` that always leaves the function or the loop.",
+    "path": "src/price.js",
+    "wrong": "export function price(count) {\n  if (count > 10) {\n    return 2;\n  } else {\n    return 3;\n  }\n}",
+    "output": "src/price.js:4:5: error [oxlint/biome/no-useless-else] This else clause is unnecessary.: Replace ` else {\n    return 3;\n  }` with `\n    return 3;`.",
+    "right": "export function price(count) {\n  if (count > 10) {\n    return 2;\n  }\n  return 3;\n}"
+  },
+  "no-useless-string-raw": {
+    "finds": "`String.raw` on a text without a backslash.",
+    "path": "src/note.js",
+    "wrong": "export const note = String.raw`Hello`;",
+    "output": "src/note.js:1:21: error [oxlint/biome/no-useless-string-raw] String.raw is useless when the raw string doesn't contain any escape sequence.",
+    "right": "export const note = \"Hello\";"
+  },
+  "no-void-type-return": {
+    "finds": "A `return` with a value in a function that says it returns `void`.",
+    "path": "src/cart.ts",
+    "wrong": "export function clear(): void {\n  return 3;\n}",
+    "output": "src/cart.ts:2:3: error [oxlint/biome/no-void-type-return] The function should not return a value because its return type is void.",
+    "right": "export function clear(): number {\n  return 3;\n}"
+  },
+  "organize-imports": {
+    "finds": "Imports and exports that are not in order. `rasp lint --fix` sorts and merges them.",
+    "path": "src/shop.js",
+    "settings": [
+      {
+        "name": "groups",
+        "text": "The order of the groups of imports, as a list of globs and of names such as `\":NODE:\"`, `\":PACKAGE:\"` and `\":BLANK_LINE:\"`."
+      },
+      {
+        "name": "identifierOrder",
+        "text": "`\"natural\"` or `\"lexicographic\"`, for the names in `{ }`. Default: `\"natural\"`."
+      },
+      {
+        "name": "sortBareImports",
+        "text": "`true` also sorts imports that only load a file, which can change what the program does. Default: `false`."
+      }
+    ],
+    "wrong": "import { b, a } from \"./teas.js\";\nimport fs from \"node:fs\";\n\nexport const shop = [a, b, fs];",
+    "output": "src/shop.js:1:1: error [oxlint/biome/organize-imports] Sort these imports.: Replace `{ b, a } from \"./teas.js\";\nimport fs from \"node:f` with `fs from \"node:fs\";\nimport { a, b } from \"./teas.j`.",
+    "right": "import fs from \"node:fs\";\nimport { a, b } from \"./teas.js\";\n\nexport const shop = [a, b, fs];"
+  },
+  "use-anchor-content": {
+    "finds": "A link without a text. A screen reader has nothing to say about it.",
+    "path": "src/Link.jsx",
+    "wrong": "export const Link = () => <a href=\"/prices\" />;",
+    "output": "src/Link.jsx:1:27: error [oxlint/biome/use-anchor-content] Provide screen reader accessible content when using `a` elements.",
+    "right": "export const Link = () => <a href=\"/prices\">Prices</a>;"
+  },
+  "use-array-literals": {
+    "finds": "`new Array()` or `Array()` where `[]` does the same.",
+    "path": "src/cart.js",
+    "wrong": "export const cart = new Array();",
+    "output": "src/cart.js:1:21: error [oxlint/biome/use-array-literals] Use an array literal instead of the Array constructor.: Replace `new Array()` with `[]`.",
+    "right": "export const cart = [];"
+  },
+  "use-array-some": {
+    "finds": "`filter(...).length` or `find` only to learn whether there is a match. `some` stops at the first one.",
+    "path": "src/cart.js",
+    "wrong": "export const hasTea = (cart) => cart.filter((item) => item.tea).length > 0;",
+    "output": "src/cart.js:1:33: error [oxlint/biome/use-array-some] This expression uses .filter() and then checks whether the result is empty.: Replace `filter((item) => item.tea).length > 0` with `some((item) => item.tea)`.",
+    "right": "export const hasTea = (cart) => cart.some((item) => item.tea);"
+  },
+  "use-arrow-function": {
+    "finds": "A `function` in an expression that does not use its own `this`.",
+    "path": "src/cart.js",
+    "wrong": "export const names = (cart) =>\n  cart.map(function (tea) {\n    return tea.name;\n  });",
+    "output": "src/cart.js:2:12: error [oxlint/biome/use-arrow-function] This function expression can be turned into an arrow function.: Replace `function (tea) {\n    return tea.name;\n  }` with `(tea) => tea.name`.",
+    "right": "export const names = (cart) => cart.map((tea) => tea.name);"
+  },
+  "use-bigint-literals": {
+    "finds": "`BigInt()` around a number that can be written as `3n`.",
+    "path": "src/price.js",
+    "wrong": "export const price = BigInt(3);",
+    "output": "src/price.js:1:22: error [oxlint/biome/use-bigint-literals] This BigInt() call can be replaced with a bigint literal.: Replace `BigInt(3)` with `3n`.",
+    "right": "export const price = 3n;"
+  },
+  "use-error-cause": {
+    "finds": "A new error in a `catch` that does not carry the one that was caught, so its message and its place are lost.",
+    "path": "src/load.js",
+    "settings": [
+      {
+        "name": "requireCatchParameter",
+        "text": "`false` allows a new error in a `catch` that does not name the old one. Default: `true`."
+      }
+    ],
+    "wrong": "export function load(read) {\n  try {\n    return read();\n  } catch (error) {\n    throw new Error(`no cart: ${error.message}`);\n  }\n}",
+    "output": "src/load.js:5:5: error [oxlint/biome/use-error-cause] The original error is not passed to the new `Error` object.",
+    "right": "export function load(read) {\n  try {\n    return read();\n  } catch (error) {\n    throw new Error(\"no cart\", { cause: error });\n  }\n}"
+  },
+  "use-exhaustive-dependencies": {
+    "finds": "A value that an effect or a callback uses and its list of dependencies does not name, or one it names and does not use.",
+    "path": "src/Cart.jsx",
+    "settings": [
+      {
+        "name": "hooks",
+        "text": "A list of your own hooks, each with `name`, `closureIndex` and `dependenciesIndex`, or with `stableResult` for a hook whose result never changes."
+      },
+      {
+        "name": "reportUnnecessaryDependencies",
+        "text": "`false` reports only what is missing in the list, not what is too much. Default: `true`."
+      },
+      {
+        "name": "reportMissingDependenciesArray",
+        "text": "`true` also reports a hook without any list. Default: `false`."
+      }
+    ],
+    "wrong": "import { useEffect } from \"react\";\n\nexport function Cart({ id }) {\n  useEffect(() => load(id), []);\n  return null;\n}",
+    "output": "src/Cart.jsx:4:3: error [oxlint/biome/use-exhaustive-dependencies] This hook does not specify its dependency on id.: Replace `` with `id`.",
+    "right": "import { useEffect } from \"react\";\n\nexport function Cart({ id }) {\n  useEffect(() => load(id), [id]);\n  return null;\n}"
+  },
+  "use-export-type": {
+    "finds": "An export of a type without the word `type`. Tools that read one file at a time cannot know that they may leave it out.",
+    "path": "src/types.ts",
+    "settings": [
+      {
+        "name": "style",
+        "text": "`\"separatedType\"` always wants `export type { T }`, `\"inlineType\"` always `export { type T }`. Default: `\"auto\"`, which takes the first only when nothing but types is exported."
+      }
+    ],
+    "wrong": "interface Tea {\n  name: string;\n}\nexport { Tea };",
+    "output": "src/types.ts:4:8: error [oxlint/biome/use-export-type] All exports are only types.: Replace `` with `type `.",
+    "right": "interface Tea {\n  name: string;\n}\nexport type { Tea };"
+  },
+  "use-filenaming-convention": {
+    "finds": "A file name in a style that the project does not use. `filenameCases` names the styles that are allowed.",
+    "path": "src/myCart.js",
+    "options": "filenameCases = [\"kebab-case\"]",
+    "settings": [
+      {
+        "name": "filenameCases",
+        "text": "The styles that are allowed: `\"kebab-case\"`, `\"camelCase\"`, `\"PascalCase\"`, `\"snake_case\"` and `\"export\"`, the name of something that the file exports."
+      },
+      {
+        "name": "strictCase",
+        "text": "`false` allows several capital letters in a row, as in `agentID`. Default: `true`."
+      },
+      {
+        "name": "requireAscii",
+        "text": "`false` allows letters outside of ASCII. Default: `true`."
+      },
+      {
+        "name": "match",
+        "text": "A regular expression that the file name has to match."
+      }
+    ],
+    "wrong": "export const cart = [];",
+    "output": "src/myCart.js:1:1: error [oxlint/biome/use-filenaming-convention] The filename should be in kebab-case.",
+    "rightPath": "src/my-cart.js"
+  },
+  "use-focusable-interactive": {
+    "finds": "An element with a role such as `button` that the keyboard cannot reach.",
+    "path": "src/Save.jsx",
+    "wrong": "export const Save = () => <div role=\"button\">Save</div>;",
+    "output": "src/Save.jsx:1:27: error [oxlint/biome/use-focusable-interactive] The HTML element with the interactive role \"button\" is not focusable.",
+    "right": "export const Save = () => (\n  <div role=\"button\" tabIndex={0}>\n    Save\n  </div>\n);"
+  },
+  "use-heading-content": {
+    "finds": "A heading without a text.",
+    "path": "src/Title.jsx",
+    "wrong": "export const Title = () => <h1 />;",
+    "output": "src/Title.jsx:1:28: error [oxlint/biome/use-heading-content] Provide screen reader accessible content when using heading  elements.",
+    "right": "export const Title = () => <h1>Prices</h1>;"
+  },
+  "use-import-extensions": {
+    "finds": "An import of a file of your own without its ending. Node and browsers need it.",
+    "path": "src/shop.js",
+    "settings": [
+      {
+        "name": "forceJsExtensions",
+        "text": "`true` always wants `.js`, also for a TypeScript file. Default: `false`."
+      },
+      {
+        "name": "extensionMappings",
+        "text": "A table from the extension of the file to the one the import has to name, such as `{ ts = \"js\" }`."
+      }
+    ],
+    "files": {
+      "src/cart.js": "export const add = (a, b) => a + b;"
+    },
+    "wrong": "import { add } from \"./cart\";\n\nexport const shop = add;",
+    "output": "src/shop.js:1:21: error [oxlint/biome/use-import-extensions] Add a file extension for relative imports.: Replace `` with `.js`.",
+    "right": "import { add } from \"./cart.js\";\n\nexport const shop = add;"
+  },
+  "use-iterable-callback-return": {
+    "finds": "A function for `map`, `filter` and the like that returns nothing, and one for `forEach` that returns something.",
+    "path": "src/cart.js",
+    "settings": [
+      {
+        "name": "checkForEach",
+        "text": "`false` leaves out `forEach`, whose function should return nothing. Default: `true`."
+      },
+      {
+        "name": "allowImplicit",
+        "text": "`true` allows `return;` without a value. Default: `false`."
+      }
+    ],
+    "wrong": "export const names = (cart) =>\n  cart.map((tea) => {\n    if (tea.name) return tea.name;\n  });",
+    "output": "src/cart.js:2:8: error [oxlint/biome/use-iterable-callback-return] This callback passed to map() iterable method should always return a value.",
+    "right": "export const names = (cart) =>\n  cart.map((tea) => {\n    if (tea.name) return tea.name;\n    return \"Tea\";\n  });"
+  },
+  "use-json-import-attributes": {
+    "finds": "An import of a JSON file without `with { type: \"json\" }`. Node and browsers refuse it.",
+    "path": "src/shop.js",
+    "wrong": "import prices from \"./prices.json\";\n\nexport const shop = prices;",
+    "output": "src/shop.js:1:1: error [oxlint/biome/use-json-import-attributes] This JSON import is missing the type: \"json\" import attribute.: Replace `` with ` with { type: \"json\" }`.",
+    "right": "import prices from \"./prices.json\" with { type: \"json\" };\n\nexport const shop = prices;"
+  },
+  "use-jsx-key-in-iterable": {
+    "finds": "An element in a list without a `key`.",
+    "path": "src/List.jsx",
+    "settings": [
+      {
+        "name": "checkShorthandFragments",
+        "text": "`true` also wants a key where `<></>` stands in a list. Default: `false`."
+      }
+    ],
+    "wrong": "export const List = ({ teas }) => teas.map((tea) => <li>{tea.name}</li>);",
+    "output": "src/List.jsx:1:53: error [oxlint/biome/use-jsx-key-in-iterable] Missing key property for this element in iterable.",
+    "right": "export const List = ({ teas }) =>\n  teas.map((tea) => <li key={tea.id}>{tea.name}</li>);"
+  },
+  "use-literal-keys": {
+    "finds": "A name in brackets that can stand after a dot.",
+    "path": "src/cart.js",
+    "wrong": "export const total = (cart) => cart[\"total\"];",
+    "output": "src/cart.js:1:37: error [oxlint/biome/use-literal-keys] The computed expression can be simplified without the use of a string literal.: Replace `[\"total\"]` with `.total`.",
+    "right": "export const total = (cart) => cart.total;"
+  },
+  "use-lowercase-test-title": {
+    "finds": "The title of a test that starts with a capital.",
+    "path": "src/cart.test.js",
+    "settings": [
+      {
+        "name": "allowedPrefixes",
+        "text": "A list of first words that may start with a capital letter, such as `[\"GET\"]`."
+      }
+    ],
+    "wrong": "it(\"Adds a tea\", () => {\n  expect(add(1, 2)).toBe(3);\n});",
+    "output": "src/cart.test.js:1:4: error [oxlint/biome/use-lowercase-test-title] This test title starts with an uppercase letter.: Replace `A` with `a`.",
+    "right": "it(\"adds a tea\", () => {\n  expect(add(1, 2)).toBe(3);\n});"
+  },
+  "use-math-min-max": {
+    "finds": "A comparison with `? :` that picks the smaller or the larger of two numbers.",
+    "path": "src/price.js",
+    "wrong": "export const lower = (a, b) => (a < b ? a : b);",
+    "output": "src/price.js:1:33: error [oxlint/biome/use-math-min-max] This ternary is selecting the smaller of the same two operands, which can be simplified.: Replace `a < b ? a : b` with `Math.min(a , b)`.",
+    "right": "export const lower = (a, b) => Math.min(a, b);"
+  },
+  "use-node-assert-strict": {
+    "finds": "`node:assert`, whose `equal` compares with `==`.",
+    "path": "src/cart.test.js",
+    "wrong": "import assert from \"node:assert\";\n\nassert.equal(1, 1);",
+    "output": "src/cart.test.js:1:20: error [oxlint/biome/use-node-assert-strict] Use node:assert/strict instead.: Replace `` with `/strict`.",
+    "right": "import assert from \"node:assert/strict\";\n\nassert.equal(1, 1);"
+  },
+  "use-number-namespace": {
+    "finds": "Globals such as `parseInt` and `NaN` that belong to `Number`.",
+    "path": "src/price.js",
+    "wrong": "export const price = (text) => parseInt(text, 10);",
+    "output": "src/price.js:1:32: error [oxlint/biome/use-number-namespace] Use Number.parseInt instead of the equivalent global.: Replace `` with `Number.`.",
+    "right": "export const price = (text) => Number.parseInt(text, 10);"
+  },
+  "use-optional-chain": {
+    "finds": "A chain of `&&` that only asks whether something is there.",
+    "path": "src/cart.js",
+    "wrong": "export const city = (cart) => cart && cart.buyer && cart.buyer.city;",
+    "output": "src/cart.js:1:31: error [oxlint/biome/use-optional-chain] Change to an optional chain.: Replace ` && cart.buyer && cart.buyer` with `?.buyer?`.",
+    "right": "export const city = (cart) => cart?.buyer?.city;"
+  },
+  "use-react-async-server-function": {
+    "finds": "A function with `\"use server\"` that is not `async`. React calls it over the network, so it has to be.",
+    "path": "src/save.js",
+    "wrong": "export function save(cart) {\n  \"use server\";\n  store(cart);\n}",
+    "output": "src/save.js:1:8: error [oxlint/biome/use-react-async-server-function] This server function is missing the async keyword.: Replace `` with `async `.",
+    "right": "export async function save(cart) {\n  \"use server\";\n  await store(cart);\n}"
+  },
+  "use-semantic-elements": {
+    "finds": "A `role` for which HTML has an element.",
+    "path": "src/Menu.jsx",
+    "wrong": "export const Menu = () => <div role=\"navigation\">Prices</div>;",
+    "output": "src/Menu.jsx:1:32: error [oxlint/biome/use-semantic-elements] The elements with this role can be changed to the following elements:\n<nav>",
+    "right": "export const Menu = () => <nav>Prices</nav>;"
+  },
+  "use-simple-number-keys": {
+    "finds": "A key such as `1_000` or `0x1` in an object. It becomes another text than the one you see.",
+    "path": "src/prices.js",
+    "wrong": "export const prices = { 1_000: \"large\" };",
+    "output": "src/prices.js:1:25: error [oxlint/biome/use-simple-number-keys] Number literal with underscore is not allowed here.: Remove `_`.",
+    "right": "export const prices = { 1000: \"large\" };"
+  },
+  "use-single-js-doc-asterisk": {
+    "finds": "A line of a JSDoc comment that starts or ends with more than one star.",
+    "path": "src/price.js",
+    "wrong": "/**\n ** The price of one tea.\n */\nexport const price = 3;",
+    "output": "src/price.js:2:1: error [oxlint/biome/use-single-js-doc-asterisk] JSDoc comment line should start with a single asterisk.: Remove `*`.",
+    "right": "/**\n * The price of one tea.\n */\nexport const price = 3;"
+  },
+  "use-static-response-methods": {
+    "finds": "`new Response(JSON.stringify(...))` and redirects by hand, where `Response.json()` and `Response.redirect()` do it.",
+    "path": "src/api.js",
+    "wrong": "export const GET = () => new Response(JSON.stringify({ price: 3 }));",
+    "output": "src/api.js:1:26: error [oxlint/biome/use-static-response-methods] Use Response.json() instead of new Response(JSON.stringify()).: Replace `new Response(JSON.stringify({ price: 3 })` with `Response.json({ price: 3 }`.",
+    "right": "export const GET = () => Response.json({ price: 3 });"
+  },
+  "use-strict-mode": {
+    "finds": "A script that is not a module and does not start with `\"use strict\"`.",
+    "path": "src/price.cjs",
+    "wrong": "module.exports = { price: 3 };",
+    "output": "src/price.cjs:1:1: error [oxlint/biome/use-strict-mode] Unexpected absence of the directive \"use strict\".: Replace `` with `\"use strict\";\n`.",
+    "right": "\"use strict\";\n\nmodule.exports = { price: 3 };"
+  },
+  "use-valid-test-title": {
+    "finds": "A test whose title is empty, is not a text or has blanks around it.",
+    "path": "src/cart.test.js",
+    "settings": [
+      {
+        "name": "disallowedWords",
+        "text": "A list of words that no title may have, such as `[\"should\"]`."
+      }
+    ],
+    "wrong": "it(\"\", () => {\n  expect(add(1, 2)).toBe(3);\n});",
+    "output": "src/cart.test.js:1:4: error [oxlint/biome/use-valid-test-title] The test title is empty.",
+    "right": "it(\"adds a tea\", () => {\n  expect(add(1, 2)).toBe(3);\n});"
+  },
+  "use-while": {
+    "finds": "A `for` loop with only a condition.",
+    "path": "src/queue.js",
+    "wrong": "export function empty(queue) {\n  for (; queue.length > 0; ) {\n    queue.pop();\n  }\n}",
+    "output": "src/queue.js:2:3: error [oxlint/biome/use-while] Use a while loop instead of a for loop.: Replace `for (; queue.length > 0; ` with `while (queue.length > 0`.",
+    "right": "export function empty(queue) {\n  while (queue.length > 0) {\n    queue.pop();\n  }\n}"
+  }
+}
