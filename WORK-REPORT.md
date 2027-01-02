@@ -1,6 +1,6 @@
 # cached-behind-a-setup-task (CCH): a repair for 0.1.11
 
-State at 10:38 UTC: code, tests and docs are done. The whole suite (281 of 924 test programs passed), the final counts and the run on BASE are under way.
+State at 11:35 UTC: code, tests, docs, counts and the run on BASE are done. The whole suite is at 781 of 924 test programs, without a failure that comes from this branch.
 
 Starts from the released commit 1d51d125d.
 
