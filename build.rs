@@ -260,14 +260,45 @@ fn is(key: &str, value: &str) -> bool {
     std::env::var(key).is_ok_and(|found| found == value)
 }
 
+fn is_linked_by_another_program() -> bool {
+    let flags = std::env::var("CARGO_ENCODED_RUSTFLAGS").unwrap_or_default();
+    std::env::var_os("RUSTC_LINKER").is_some()
+        || ["linker", "-ld"].iter().any(|part| flags.contains(part))
+}
+
 fn drop_unwind_tables(out: &Path) -> Result<(), Box<dyn Error>> {
-    if is("CARGO_CFG_TARGET_ENV", "musl") && is("PROFILE", "release") {
+    let is_musl = is("CARGO_CFG_TARGET_ENV", "musl");
+    if is_musl || !is_linked_by_another_program() {
         let script = out.join("drop-unwind-tables.ld");
         std::fs::write(&script, DROP_UNWIND_TABLES)?;
         println!("cargo:rustc-link-arg-bins=-Wl,-T,{}", script.display());
+    }
+    if is_musl {
         println!("cargo:rustc-link-arg-bins=-Wl,--no-eh-frame-hdr");
     }
     Ok(())
+}
+
+fn linker_of_rust() -> Option<PathBuf> {
+    let asked = std::process::Command::new(std::env::var_os("RUSTC")?)
+        .args(["--print", "sysroot"])
+        .output()
+        .ok()?;
+    let sysroot = PathBuf::from(String::from_utf8(asked.stdout).ok()?.trim());
+    let host = std::env::var("HOST").ok()?;
+    let folder = sysroot.join("lib/rustlib").join(host).join("bin/gcc-ld");
+    folder.join("ld.lld").exists().then_some(folder)
+}
+
+fn fold_equal_functions() {
+    if is_linked_by_another_program() {
+        return;
+    }
+    if let Some(folder) = linker_of_rust() {
+        println!("cargo:rustc-link-arg-bins=-B{}", folder.display());
+        println!("cargo:rustc-link-arg-bins=-fuse-ld=lld");
+        println!("cargo:rustc-link-arg-bins=-Wl,--icf=all");
+    }
 }
 
 fn write_licenses(target: &Path) -> Result<(), Box<dyn Error>> {
@@ -334,5 +365,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     #[cfg(feature = "spell")]
     write_dictionary(&target)?;
     start_without_relocating();
-    drop_unwind_tables(&target)
+    if is("CARGO_CFG_TARGET_OS", "linux") && is("PROFILE", "release") {
+        fold_equal_functions();
+        drop_unwind_tables(&target)?;
+    }
+    Ok(())
 }
