@@ -140,27 +140,32 @@ fn a_result_from_the_cache_is_never_written_through_a_link() {
 }
 
 #[test]
-fn a_link_made_on_purpose_stays_where_it_is() {
-    let dir = project("mkdir -p dist && echo new > dist/app", "dist/**");
-    let other = tempfile::tempdir().unwrap();
-    std::fs::write(other.path().join("kept"), "mine").unwrap();
-    runs_again_after(dir.path(), "dist", other.path().to_str().unwrap());
-    let leads_to = std::fs::read_link(dir.path().join("dist")).unwrap();
-    assert_eq!(leads_to, other.path());
-    for (name, text) in [("kept", "mine"), ("app", "new\n")] {
-        let found = std::fs::read_to_string(other.path().join(name)).unwrap();
-        assert_eq!(found, text, "{name}");
+fn a_link_made_on_purpose_stays_and_the_stored_result_too() {
+    for (output, name) in [
+        ("dist/**", "dist"),
+        ("dist", "dist"),
+        ("**/app", "dist"),
+        ("dist/**", "dist/lib"),
+    ] {
+        let dir = project(
+            "mkdir -p dist/lib && echo new > dist/app && echo new > dist/lib/app",
+            output,
+        );
+        let other = tempfile::tempdir().unwrap();
+        std::fs::write(other.path().join("kept"), "mine").unwrap();
+        runs_again_after(dir.path(), name, other.path().to_str().unwrap());
+        let link = dir.path().join(name);
+        assert_eq!(std::fs::read_link(&link).unwrap(), other.path());
+        for (file, text) in [("kept", "mine"), ("app", "new\n")] {
+            let found = std::fs::read_to_string(other.path().join(file)).unwrap();
+            assert_eq!(found, text, "{output} {name}: {file}");
+        }
+        std::fs::remove_file(&link).unwrap();
+        let again = run(dir.path(), &["run", "make"]);
+        assert!(again.contains("make cached"), "{output} {name}: {again}");
+        for file in ["dist/app", "dist/lib/app"] {
+            let back = std::fs::read_to_string(dir.path().join(file)).unwrap();
+            assert_eq!(back, "new\n", "{output} {name}: {file}");
+        }
     }
-    let third = run(dir.path(), &["run", "make"]);
-    assert!(!third.contains("make cached"), "{third}");
-    assert!(
-        third.contains("dist is a link, and rasp does not store"),
-        "{third}"
-    );
-    std::fs::remove_file(dir.path().join("dist")).unwrap();
-    cached_after(dir.path(), || {
-        std::fs::remove_dir_all(dir.path().join("dist")).unwrap();
-    });
-    let app = std::fs::read_to_string(dir.path().join("dist/app")).unwrap();
-    assert_eq!(app, "new\n");
 }

@@ -85,8 +85,8 @@ jobs:
             [ "$code" = 100 ] || missed="$missed $1;"
           }
           missed=
-          sed -i 's/= link_to_the_outputs(&node.dir, &node.spec.outputs) {/= None::<PathBuf> {/' src/pipeline/cache.rs
-          try "an outputs folder behind a link is stored as empty"
+          sed -i 's/link_in_the_way(node, kept).is_some()/kept.outputs.is_empty() \&\& false/' src/pipeline/cache.rs
+          try "a good result is replaced while a link is in the way"
           sed -i 's/dir.join(&way).is_symlink().then/(false \&\& dir.join(\&way).is_symlink()).then/' src/pipeline/cache.rs
           try "results are written through links"
           test -z "$missed" || { echo "no test sees this:$missed"; exit 1; }
