@@ -76,7 +76,7 @@ impl Rule for UseKeyWithClickEvents {
         // Only flag elements that have an onclick attribute
         element.find_attribute_or_vue_event_binding("onclick")?;
 
-        if element.is_custom_component() {
+        if element.is_custom_component() || element.tag_name_kind() == Some(T![label]) {
             return None;
         }
 

@@ -619,3 +619,43 @@ fn a_fix_never_changes_what_a_page_does() {
         assert!(run.stdout.contains(id), "{id}: {}", run.both());
     }
 }
+
+#[test]
+fn loading_is_no_interaction() {
+    nothing_found(
+        "html-noninteractive-element-interactions",
+        &[
+            "<body onload=\"tea()\"></body>\n",
+            "<img alt=\"\" src=\"a.png\" onerror=\"tea()\" onload=\"tea()\">\n",
+            "<label onclick=\"tea()\"><input>Tea</label>\n",
+        ],
+    );
+    each_found(
+        "html-noninteractive-element-interactions",
+        &[("<li onclick=\"tea()\">Tea</li>\n", "1:1")],
+    );
+}
+
+#[test]
+fn a_label_answers_the_keyboard() {
+    nothing_found(
+        "html-key-with-click-events",
+        &["<label onclick=\"tea()\"><input>Tea</label>\n"],
+    );
+    each_found(
+        "html-key-with-click-events",
+        &[("<li onclick=\"tea()\">Tea</li>\n", "1:1")],
+    );
+}
+
+#[test]
+fn a_summary_answers_the_keyboard() {
+    nothing_found(
+        "html-static-element-interactions",
+        &["<summary onclick=\"tea()\">Tea</summary>\n"],
+    );
+    each_found(
+        "html-static-element-interactions",
+        &[("<span onclick=\"tea()\">Tea</span>\n", "1:1")],
+    );
+}

@@ -1,7 +1,7 @@
 use biome_analyze::{Rule, RuleDiagnostic, RuleSource, context::RuleContext, declare_lint_rule};
 use biome_console::markup;
 use biome_diagnostics::Severity;
-use biome_html_syntax::element_ext::AnyHtmlTagElement;
+use biome_html_syntax::{T, element_ext::AnyHtmlTagElement};
 use biome_rowan::AstNode;
 use biome_rule_options::no_static_element_interactions::NoStaticElementInteractionsOptions;
 
@@ -78,7 +78,7 @@ impl Rule for NoStaticElementInteractions {
             return None;
         }
 
-        if is_hidden_from_screen_reader(node) {
+        if is_hidden_from_screen_reader(node) || node.tag_name_kind() == Some(T![summary]) {
             return None;
         }
 

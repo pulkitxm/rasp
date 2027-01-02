@@ -1,7 +1,7 @@
 use biome_analyze::{Rule, RuleDiagnostic, RuleSource, context::RuleContext, declare_lint_rule};
 use biome_aria_metadata::AriaRole;
 use biome_console::markup;
-use biome_html_syntax::element_ext::AnyHtmlTagElement;
+use biome_html_syntax::{T, element_ext::AnyHtmlTagElement};
 use biome_rowan::AstNode;
 use biome_rule_options::no_noninteractive_element_interactions::NoNoninteractiveElementInteractionsOptions;
 
@@ -90,6 +90,10 @@ impl Rule for NoNoninteractiveElementInteractions {
             return None;
         }
 
+        if element.tag_name_kind() == Some(T![label]) {
+            return None;
+        }
+
         let aria_roles = ctx.aria_roles();
         let role = aria_roles.get_role_by_element_name(element);
         let has_interactive_role = role.is_some_and(|role| role.is_interactive());
@@ -129,8 +133,7 @@ impl Rule for NoNoninteractiveElementInteractions {
     }
 }
 
-// Only check the focus, image, keyboard and mouse event handler types.
-const EVENT_HANDLER_TYPES: &[&str] = &["focus", "image", "keyboard", "mouse"];
+const EVENT_HANDLER_TYPES: &[&str] = &["focus", "keyboard", "mouse"];
 
 #[test]
 fn test_order() {
