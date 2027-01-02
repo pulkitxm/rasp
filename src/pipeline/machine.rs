@@ -9,6 +9,7 @@ use twox_hash::XxHash3_128;
 
 use super::Loaded;
 use super::cache::{Cache, Content, Kept, Reads};
+use super::called::{self, Called};
 use super::graph::Node;
 use super::programs::{self, Names};
 use super::started::Started;
@@ -574,9 +575,7 @@ fn programs_of(node: &Node, named: &[Arc<Named>]) -> Names {
     let run = node.spec.run.as_deref().unwrap_or_default();
     let words = run.split(|sign: char| !sign.is_alphanumeric() && !"_-+.".contains(sign));
     let mut programs: Names = words
-        .filter(|word| {
-            word.starts_with(char::is_alphabetic) && !BUILT_INTO_THE_SHELL.contains(word)
-        })
+        .filter(|word| called::may_be_a_program(word) && !BUILT_INTO_THE_SHELL.contains(word))
         .map(ToOwned::to_owned)
         .collect();
     if programs.contains("cargo") {
@@ -636,7 +635,9 @@ pub(super) fn fingerprint(
         .map(|(dir, content)| known_names(cache, dir, content))
         .filter(|named| !named.variables.is_empty() || !named.programs.is_empty())
         .collect();
+    let called = Called::find(node, &loaded.root);
     let mut programs = programs_of(node, &named);
+    add(&mut programs, called.programs.iter().map(String::as_str));
     let mut tools = programs::tools(&loaded.around, programs.clone());
     if tools.contains_key("node") {
         add_scripts_of_packages(&mut programs, node, &loaded.root);
@@ -658,6 +659,7 @@ pub(super) fn fingerprint(
             all.extend(started.seen);
         }
     }
+    called.add(&mut all, &node.dir);
     if let Some(home) = std::env::home_dir() {
         let chosen = CHOSEN_AT_HOME.iter().map(|name| home.join(name));
         for file in chosen.filter(|file| file.is_file()) {

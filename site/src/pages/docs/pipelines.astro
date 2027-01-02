@@ -828,7 +828,29 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       <code>process.env.API_URL</code> or <code>os.environ["API_URL"]</code>,
       and of variables that toolchains read, such as <code>NODE_OPTIONS</code>,{" "}
       <code>PYTHONPATH</code> and <code>TZ</code>; see{" "}
-      <a href="#variables-of-a-ci-system">variables of a CI system</a>;
+      <a href="#variables-of-a-ci-system">variables of a CI system</a>. When a
+      file takes the whole environment, as in{" "}
+      <code>{"const { API_URL } = process.env"}</code> or{" "}
+      <code>"API_URL" in os.environ</code>, every name in capitals in that file
+      counts;
+    </li>
+    <li>
+      for a <code>run</code> task, what its command calls, also when{" "}
+      <code>inputs</code> leaves it out: the text of a script that the command
+      names, as in <code>sh tools/build.sh</code>, the <code>Makefile</code> of{" "}
+      <code>make</code>, the <code>justfile</code> of <code>just</code>, and the{" "}
+      <code>scripts</code> of the <code>package.json</code> for <code>npm</code>
+      , <code>pnpm</code>, <code>yarn</code> and <code>bun</code>;
+    </li>
+    <li>
+      for a <code>run</code> task whose command, or a script that the command
+      names, asks <code>git</code> about the history, as in{" "}
+      <code>git describe</code> or <code>git rev-parse HEAD</code>: the commit,
+      and the tags, the branch or the changed files when it asks for those. rasp
+      does not look for this in a <code>Makefile</code>, a{" "}
+      <code>package.json</code> or in other code, because then every commit
+      would run every task again: put <code>git rev-parse HEAD</code> into the{" "}
+      <code>run</code> of a task that builds the commit into its result;
     </li>
     <li>
       for a <code>run</code> task, the contents of the programs it can start;
@@ -901,6 +923,13 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       are not inputs. In doubt a program counts, so a list of languages with{" "}
       <code>"go"</code> in it brings Go. Name the files of the task in{" "}
       <code>inputs</code> to keep such a file out;
+    </li>
+    <li>
+      every other program that a shell script, a recipe of the{" "}
+      <code>Makefile</code> or <code>justfile</code>, or a script of the{" "}
+      <code>package.json</code> starts, when the command calls that file. In
+      other files only the programs that rasp knows count, so name one of your
+      own in the command;
     </li>
     <li>
       in the same way, the programs that often decide what a script produces:{" "}
