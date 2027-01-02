@@ -1,7 +1,10 @@
 import {
   commands,
   env,
+  EventEmitter,
   type ExtensionContext,
+  LogLevel,
+  type LogOutputChannel,
   Uri,
   window,
   workspace,
@@ -11,23 +14,40 @@ import { LanguageClient, State } from "vscode-languageclient/node";
 const INSTALL_GUIDE = "https://rasp.pulkit.page/docs/";
 
 const log = window.createOutputChannel("rasp", { log: true });
+const levels = new EventEmitter<LogLevel>();
+const messages: LogOutputChannel = Object.create(log, {
+  logLevel: { get: level },
+  onDidChangeLogLevel: { value: levels.event },
+  trace: { value: (message: string) => log.info(message) },
+});
 let client: LanguageClient | undefined;
 let last: Promise<void> = Promise.resolve();
 
 export function activate(context: ExtensionContext): Promise<void> {
   context.subscriptions.push(
     log,
+    levels,
     commands.registerCommand("rasp.restart", restart),
     commands.registerCommand("rasp.showLog", () => log.show()),
     workspace.onDidChangeConfiguration((event) =>
       event.affectsConfiguration("rasp.path") ? restart() : undefined,
     ),
+    workspace.onDidChangeConfiguration((event) => {
+      if (event.affectsConfiguration("rasp.trace.server")) {
+        levels.fire(level());
+      }
+    }),
   );
   return restart();
 }
 
 export function deactivate(): Promise<void> {
   return next(stop);
+}
+
+function level(): LogLevel {
+  const asked = workspace.getConfiguration("rasp").get("trace.server", "off");
+  return asked === "off" ? LogLevel.Info : LogLevel.Trace;
 }
 
 function restart(): Promise<void> {
@@ -51,6 +71,7 @@ async function start(): Promise<void> {
     {
       documentSelector: [{ scheme: "file" }, { scheme: "untitled" }],
       outputChannel: log,
+      traceOutputChannel: messages,
       initializationFailedHandler: () => false,
     },
   );
