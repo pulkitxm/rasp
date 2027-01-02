@@ -968,9 +968,10 @@ fn a_parent_named_twice_at_each_level_does_not_fill_the_memory() {
 
 #[test]
 fn a_long_file_with_one_nested_rule_is_checked() {
-    let mut text: String = (0..100_001)
-        .map(|at| format!(".a{at} {{ top: 0; }}\n"))
-        .collect();
+    let mut text = String::new();
+    for at in 0..100_001 {
+        text.extend([".a", &at.to_string(), " { top: 0; }\n"]);
+    }
     text.push_str(".b { .c { top: 0; } }\n.a1 { top: 0; }\n");
     each_found("css-duplicate-selectors", &[(&text, "100003:1")]);
 }

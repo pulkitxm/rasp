@@ -1036,10 +1036,10 @@ fn every_language_country_and_script_is_known() {
     each_found(
         "html-valid-lang",
         &[
-            ("<html lang=\"eng\"></html>\n", "1:7"),
-            ("<html lang=\"deu\"></html>\n", "1:7"),
-            ("<html lang=\"en-UK\"></html>\n", "1:7"),
-            ("<html lang=\"xx\"></html>\n", "1:7"),
+            ("<html lang=\"eng\"></html>\n", "1:12"),
+            ("<html lang=\"deu\"></html>\n", "1:12"),
+            ("<html lang=\"en-UK\"></html>\n", "1:12"),
+            ("<html lang=\"xx\"></html>\n", "1:12"),
         ],
     );
 }
