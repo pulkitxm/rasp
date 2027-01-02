@@ -28,6 +28,13 @@ const FORMATTED_BY_BIOME: [&str; 16] = [
     "gql",
 ];
 const MARKUP_OF_BIOME: [&str; 5] = ["html", "htm", "vue", "svelte", "astro"];
+const SWIFT_REPORTS: Proof = Proof::Run {
+    args: &["lint", "--format", "json"],
+    row: |row| {
+        row.contains("\"rule\":\"swift-format/")
+            .then(|| row.to_owned())
+    },
+};
 const IN_A_DIFF: [char; 5] = ['+', '-', ' ', '@', '\\'];
 
 #[derive(Debug, Clone, Copy)]
@@ -38,6 +45,7 @@ pub(crate) enum Proof {
     },
     Format,
     FormatBesidePrettier,
+    Swift,
     #[cfg(feature = "js")]
     Scripts,
     #[cfg(feature = "js")]
@@ -360,6 +368,7 @@ fn command_line(proof: Proof) -> String {
             format!("`rasp {}`", words.join(" "))
         }
         Proof::Format | Proof::FormatBesidePrettier => "`rasp fmt`".to_owned(),
+        Proof::Swift => "`rasp fmt` together with `rasp lint`".to_owned(),
         #[cfg(feature = "js")]
         Proof::Scripts | Proof::Biome => "`rasp lint`".to_owned(),
     }
@@ -448,6 +457,11 @@ fn findings(top: &Path, proof: Proof) -> Result<BTreeSet<String>> {
     let (args, row) = match proof {
         Proof::Run { args, row } => (args, row),
         Proof::Format | Proof::FormatBesidePrettier => return formatting(top, &[]),
+        Proof::Swift => {
+            let mut found = formatting(top, &[])?;
+            found.extend(findings(top, SWIFT_REPORTS)?);
+            return Ok(found);
+        }
         #[cfg(feature = "js")]
         Proof::Scripts | Proof::Biome => {
             let report = serde_json::from_slice::<Json>(&crate::oxlint::report(top)?)?;

@@ -13,6 +13,7 @@ mod own;
 #[cfg(feature = "js")]
 mod oxlint;
 mod python;
+mod swift;
 mod toml_doc;
 mod typos;
 
@@ -36,7 +37,7 @@ const BIOME: &[&str] = &["biome.json", "biome.jsonc", ".biome.json", ".biome.jso
 #[derive(Debug, Subcommand)]
 pub(crate) enum ConfigCommand {
     #[command(
-        about = "Import the settings of other tools: knip, depcheck, typos, actionlint, oxlint, ESLint, Biome and Prettier into rasp.toml, Black, isort and Flake8 into ruff's config"
+        about = "Import the settings of other tools: knip, depcheck, typos, actionlint, oxlint, ESLint, Biome, Prettier and swift-format into rasp.toml, Black, isort and Flake8 into ruff's config"
     )]
     Migrate {
         #[arg(long, help = "Print the changes as a diff instead of writing them")]
@@ -430,6 +431,7 @@ fn own_moves(files: &Files) -> Result<Vec<own::Move>> {
         typos::moves,
         actions::moves,
         format::moves,
+        swift::moves,
         #[cfg(feature = "js")]
         oxlint::moves,
         #[cfg(feature = "js")]
@@ -530,7 +532,7 @@ fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     if sources.is_empty() {
         say(&mut out, &notes)?;
         crate::footer::say(
-            "Found no knip, depcheck, typos, actionlint, oxlint, ESLint, Biome, Prettier, Black, isort or Flake8 config to migrate",
+            "Found no knip, depcheck, typos, actionlint, oxlint, ESLint, Biome, Prettier, swift-format, Black, isort or Flake8 config to migrate",
         );
         return Ok(ExitCode::SUCCESS);
     }

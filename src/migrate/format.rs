@@ -9,7 +9,7 @@ use super::{BIOME, Files, Removal, Source};
 
 const PATH: &[&str] = &["fmt"];
 const TARGET: &str = "[fmt] in rasp.toml";
-const BESIDE: &[&str] = &["off", "strict", "shell", "go", "java", "python"];
+const BESIDE: &[&str] = &["off", "strict", "shell", "go", "java", "python", "swift"];
 const IGNORE: &str = ".prettierignore";
 const SECTIONS: [&str; 8] = [
     "javascript",
