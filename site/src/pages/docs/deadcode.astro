@@ -208,8 +208,10 @@ ignore = ["src/legacy.ts"]`}</code></pre>
   <ul>
     <li>
       Code reached only through strings, such as dynamic <code>import()</code>{" "}
-      of a computed path or a plugin loaded by name, looks unused. Add those
-      files as entries.
+      of a path in a variable or a plugin loaded by name, looks unused. Add
+      those files as entries. A template that begins with a folder, such as{" "}
+      <code>{"import(`./pages/${name}.ts`)"}</code>, needs no entry: every file
+      that fits it counts as used.
     </li>
     <li>
       Results about binaries used in <code>package.json</code> scripts are best

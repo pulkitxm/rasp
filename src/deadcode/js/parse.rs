@@ -1860,6 +1860,41 @@ fn import_glob(call: &oxc_ast::ast::CallExpression<'_>) -> Option<ImportGlob> {
     }
 }
 
+fn template_import(source: &Expression<'_>) -> Option<ImportGlob> {
+    let Expression::TemplateLiteral(template) = source else {
+        return None;
+    };
+    let fixed = template.quasis.iter();
+    let fixed = fixed.map(|part| part.value.cooked.map_or_default(text));
+    let fixed: Vec<String> = fixed.collect();
+    let [first, middle @ .., last] = fixed.as_slice() else {
+        return None;
+    };
+    if !first.starts_with("./") && !first.starts_with("../") {
+        return None;
+    }
+    let (folder, start) = first.rsplit_once('/')?;
+    let is_deep = folder.split('/').any(|part| !matches!(part, "." | ".."));
+    let any = if is_deep { ".*" } else { "[^/]*" };
+    let last = last.split('?').next().unwrap_or_default();
+    let script = [".js", ".mjs", ".cjs", ".jsx"];
+    let end = script.iter().find_map(|ending| last.strip_suffix(ending));
+    let end = end.map_or_else(
+        || format!(r"{}(?:/index)?(?:\.\w+)?$", regex::escape(last)),
+        |stem| format!(r"{}\.[cm]?[jt]sx?$", regex::escape(stem)),
+    );
+    let middle = middle.iter().map(|part| regex::escape(part) + any);
+    Some(ImportGlob {
+        folder: Some(folder.to_owned()),
+        patterns: vec!["**/*".to_owned()],
+        filter: Some(format!(
+            r"^\./{}{any}{}{end}",
+            regex::escape(start),
+            middle.collect::<String>()
+        )),
+    })
+}
+
 fn literal_specifier(expression: &Expression<'_>) -> Option<(String, u32)> {
     match expression {
         Expression::StringLiteral(s) => Some((text(s.value), s.span.start)),
@@ -2204,6 +2239,7 @@ impl<'a> Visit<'a> for Collector<'a> {
         if let Some((specifier, pos)) = literal_specifier(&it.source) {
             self.side_effect(specifier, pos, true);
         }
+        self.globs.extend(template_import(&it.source));
         walk::walk_import_expression(self, it);
     }
 

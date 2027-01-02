@@ -93,3 +93,30 @@ fn files_named_by_a_pattern_in_an_import_are_used() {
     ]);
     assert_eq!(unused, ["src/menu/old.js"]);
 }
+
+#[test]
+fn files_that_fit_a_template_in_an_import_are_used() {
+    let unused = unused_files(&[
+        (
+            "package.json",
+            r#"{"private":true,"main":"src/index.js","devDependencies":{"vite":"^7.0.0"}}"#,
+        ),
+        (
+            "src/index.js",
+            "export const load = (name) => [\n  import(`./tpl/${name}.ts`),\n  import(`./lang/${name}/text-${name}.js`),\n  import(`../views/${name}`),\n  import(`./step-${name}.js?raw`),\n  import(`${name}/old.js`),\n];\n",
+        ),
+        ("src/tpl/a.ts", "export const a = 1;\n"),
+        ("src/tpl/deep/b.ts", "import '../../part.js';\n"),
+        ("src/tpl/c.js", "export const c = 1;\n"),
+        ("src/part.js", "console.log('part');\n"),
+        ("src/lang/en/text-long.ts", "export default {};\n"),
+        ("src/lang/en/other.js", "export default {};\n"),
+        ("views/home/index.js", "export default 1;\n"),
+        ("src/step-one.js", "export default 1;\n"),
+        ("src/old.js", "export default 2;\n"),
+    ]);
+    assert_eq!(
+        unused,
+        ["src/lang/en/other.js", "src/old.js", "src/tpl/c.js"]
+    );
+}
