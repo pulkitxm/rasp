@@ -2918,7 +2918,7 @@ fn many_libraries_that_import_each_other_by_alias_are_planned_soon() {
     let time = |dir: &Path| {
         let times = (0..3).map(|_| {
             let start = Instant::now();
-            _ = run(dir, &["plan", "test"]);
+            drop(run(dir, &["plan", "test"]));
             start.elapsed()
         });
         times.min().unwrap()
@@ -2931,7 +2931,7 @@ fn many_libraries_that_import_each_other_by_alias_are_planned_soon() {
 #[test]
 fn a_library_runs_again_when_one_that_it_imports_by_alias_changes() {
     let dir = libraries(6);
-    _ = run(dir.path(), &["run", "test"]);
+    drop(run(dir.path(), &["run", "test"]));
     let said = run(dir.path(), &["run", "test"]);
     assert!(said.contains("6 cached"), "{said}");
     write(
@@ -2972,7 +2972,7 @@ fn a_workspace_above_that_cannot_be_read_leaves_the_task_in_the_cache() {
         let dir = project(files);
         write(dir.path(), "app/a.txt", "1\n");
         write(dir.path(), "rasp.toml", IN_APP);
-        _ = run(dir.path(), &["run", "test"]);
+        drop(run(dir.path(), &["run", "test"]));
         let said = run(dir.path(), &["run", "test"]);
         assert!(is_cached(&said, "test"), "{said}");
     }
@@ -2994,7 +2994,7 @@ fn settings_of_gradle_above_that_cannot_be_worked_out_leave_the_task_in_the_cach
             "[tasks.test]\nrun = \"git --version\"\ncache = true\ncwd = \"android/app\"\n",
         ),
     ]);
-    _ = run(dir.path(), &["run", "test"]);
+    drop(run(dir.path(), &["run", "test"]));
     let said = run(dir.path(), &["run", "test"]);
     assert!(is_cached(&said, "test"), "{said}");
 }
@@ -3011,7 +3011,7 @@ fn a_path_from_the_root_counts_only_in_the_repository_and_beside_it() {
     git(&dir, &["init", "-q", "-b", "main"]);
     write(&dir, "rasp.toml", IN_APP);
     let is_kept = || {
-        _ = run(&dir, &["run", "test"]);
+        drop(run(&dir, &["run", "test"]));
         is_cached(&run(&dir, &["run", "test"]), "test")
     };
     let home = std::env::home_dir().unwrap();

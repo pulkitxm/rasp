@@ -1319,7 +1319,7 @@ fn a_dot_in_an_exclude_of_flake8_leaves_nothing_out() {
         (".flake8", "[flake8]\nexclude = .git,.\n"),
         ("a.py", "import os\n"),
     ]);
-    _ = repo.rasp(&["config", "migrate", "--remove-sources"]);
+    drop(repo.rasp(&["config", "migrate", "--remove-sources"]));
     let (_, said) = repo.rasp_with(&["lint"], None);
     assert!(said.contains("F401"), "{said}");
 }
@@ -1336,7 +1336,7 @@ fn a_name_of_black_says_nothing_about_the_folder_of_the_project() {
     ]);
     std::fs::rename(repo.root.join(".git"), repo.root.join("builds/shop/.git")).unwrap();
     repo.root = repo.root.join("builds/shop");
-    _ = repo.rasp(&["config", "migrate", "--remove-sources"]);
+    drop(repo.rasp(&["config", "migrate", "--remove-sources"]));
     let said = repo.rasp(&["fmt"]);
     for (name, text) in [("a.py", "a = 1\n"), ("rebuild.py", "a  = 1\n")] {
         assert_eq!(repo.read(name), text, "{name}: {said}");
