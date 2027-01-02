@@ -35,8 +35,7 @@ pub(super) fn styles(ctx: &FileCtx<'_>, wanted: &[Wanted], options: &Options) ->
     let Some((first, _)) = wanted.first() else {
         return Vec::new();
     };
-    let lower = ctx.text.to_ascii_lowercase();
-    if !lower.contains("<style") && !lower.contains("style=") && !lower.contains("style =") {
+    if !may_hold_styles(ctx.text) {
         return Vec::new();
     }
     let (text, mark) = without_mark(ctx.text);
@@ -70,6 +69,12 @@ pub(super) fn styles(ctx: &FileCtx<'_>, wanted: &[Wanted], options: &Options) ->
         }
     }
     found
+}
+
+fn may_hold_styles(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    let is_set = |rest: &str| rest.trim_start().starts_with('=');
+    lower.contains("<style") || lower.split("style").skip(1).any(is_set)
 }
 
 fn without_mark(text: &str) -> (&str, usize) {

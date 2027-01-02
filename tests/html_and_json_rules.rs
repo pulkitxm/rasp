@@ -472,3 +472,16 @@ fn a_style_with_template_tags_is_named_and_makes_no_error() {
     assert_eq!(run.code, Some(0), "{}", run.both());
     assert!(run.stdout.contains("is not checked"), "{}", run.both());
 }
+
+#[test]
+fn white_space_before_the_equals_sign_does_not_hide_a_style() {
+    let config = rules(&["css-unknown-unit"]);
+    for space in ["", " ", "  ", "\t", "\n"] {
+        let page = format!("<p STYLE{space}=\"width: 4pixels\">Tea</p>\n");
+        let run = compact(
+            project(&[("rasp.toml", &config), ("a.html", &page)]).path(),
+            &[],
+        );
+        assert_eq!(ids(&run), ["css-unknown-unit"], "{space:?}{}", run.both());
+    }
+}
