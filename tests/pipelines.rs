@@ -1379,7 +1379,7 @@ fn the_format_task_names_python_files_without_printing_their_diffs() {
     };
     let said = told(&["run", "fmt", "--report", "json=out.json"]);
     for file in ["wide.py", "broken.py", "wide.js"] {
-        assert!(said.contains(file), "{file}: {said}");
+        assert_eq!(said.matches(file).count(), 1, "{file}: {said}");
     }
     assert!(said.lines().count() < 40, "{said}");
     let report = read(dir.path(), "out.json");
