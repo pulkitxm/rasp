@@ -340,6 +340,25 @@ swift-format prints `case .box(let x)` and `case .box(let y)`, and `name(.box(y:
 
 rasp keeps every label, so one run is enough and the program stays the same.
 
+## Swift: a property that only limits its setter stays public
+
+swift-format 6.4.4 has the rule `NoAccessLevelOnExtensionDeclaration`, which moves the access level of an extension to its members. It leaves out every member that already has one, and reads `private(set)` as one, although that only limits who may write the property.
+
+With the source:
+
+```swift
+public extension Counter {
+  internal(set) var count: Int {
+    get { stored }
+    set { stored = newValue }
+  }
+}
+```
+
+swift-format prints `extension Counter` and `internal(set) var count`, so other modules no longer see `count`. In front of a member that is `open` it writes a second access level, which does not compile.
+
+rasp prints `public internal(set) var count` and leaves an `open` member as it is.
+
 ## Swift: a long range stays one expression
 
 When a range such as `(a)...(b)` does not fit on its line, swift-format 6.4.4 can break the line before the operator. An operator with a space before it and none after it is a prefix operator, so the second line becomes a statement of its own. The Swift compiler accepts that with a warning, and the variable holds only the first value.

@@ -123,7 +123,7 @@ impl<'a> NoAccessLevelOnExtensionDeclaration<'a> {
         ) else {
             return decl;
         };
-        if access_level_modifier(modifiers).is_some() {
+        if names_its_access(modifiers) {
             return decl;
         }
 
@@ -157,6 +157,23 @@ impl<'a> NoAccessLevelOnExtensionDeclaration<'a> {
         let name = arena.keyword(keyword, leading_trivia, trailing_trivia);
         arena.node(SyntaxKind::DeclModifier, &[Some(name.raw()), None])
     }
+}
+
+fn names_its_access(modifiers: DeclModifierListSyntax<'_>) -> bool {
+    modifiers.iter().any(|modifier| {
+        modifier.detail().is_none()
+            && matches!(
+                modifier.name().keyword(),
+                Some(
+                    Keyword::Open
+                        | Keyword::Public
+                        | Keyword::Package
+                        | Keyword::Internal
+                        | Keyword::Fileprivate
+                        | Keyword::Private
+                )
+            )
+    })
 }
 
 const fn modifiers_and_keyword(kind: SyntaxKind) -> Option<(usize, usize)> {
@@ -307,6 +324,29 @@ mod tests {
             r#"
         extension Foo {
           package func f() {}
+        }
+        "#,
+        );
+    }
+
+    #[test]
+    fn a_member_that_only_limits_its_setter_gets_the_access_level() {
+        assert_formatting(
+            NoAccessLevelOnExtensionDeclaration::NAME,
+            r#"
+        public extension Foo {
+          private(set) var x: Int { get { 1 } set {} }
+          static internal(set) var y: Int { get { 1 } set {} }
+          public private(set) var z: Int { get { 1 } set {} }
+          open class Inner {}
+        }
+        "#,
+            r#"
+        extension Foo {
+          public private(set) var x: Int { get { 1 } set {} }
+          public static internal(set) var y: Int { get { 1 } set {} }
+          public private(set) var z: Int { get { 1 } set {} }
+          open class Inner {}
         }
         "#,
         );
