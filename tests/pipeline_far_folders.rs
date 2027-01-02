@@ -809,6 +809,90 @@ const OTHERS: &[Case] = &[
         far: "settings/far.neon",
     },
     Case {
+        name: "phpstan includes from the working directory",
+        config: IN_APP,
+        files: &[
+            (
+                "app/phpstan.neon",
+                "includes:\n  - %currentWorkingDirectory%/../settings/all.neon\n",
+            ),
+            ("settings/all.neon", "parameters:\n  level: 5\n"),
+        ],
+        far: "settings/all.neon",
+    },
+    Case {
+        name: "phpstan includes from its own folder",
+        config: IN_APP,
+        files: &[
+            (
+                "app/phpstan.neon",
+                "includes: [\n  '%rootDir%/../../../../settings/my all.neon',\n]\n",
+            ),
+            ("settings/my all.neon", "parameters:\n  level: 5\n"),
+        ],
+        far: "settings/my all.neon",
+    },
+    Case {
+        name: "phpstan bootstrapFiles",
+        config: IN_APP,
+        files: &[
+            (
+                "app/phpstan.neon",
+                "parameters:\n  level: 5\n  bootstrapFiles:\n    - src\n    - ../settings/start.php\n",
+            ),
+            ("settings/start.php", "<?php\n"),
+        ],
+        far: "settings/start.php",
+    },
+    Case {
+        name: "phpstan stubFiles",
+        config: IN_APP,
+        files: &[
+            (
+                "app/phpstan.neon",
+                "parameters:\n  level: 5\n  stubFiles:\n    - src\n    - ../settings/tea.stub\n",
+            ),
+            ("settings/tea.stub", "<?php\n"),
+        ],
+        far: "settings/tea.stub",
+    },
+    Case {
+        name: "phpstan scanFiles",
+        config: IN_APP,
+        files: &[
+            (
+                "app/phpstan.neon",
+                "parameters:\n  level: 5\n  scanFiles:\n    - src\n    - ../settings/tea.php\n",
+            ),
+            ("settings/tea.php", "<?php\n"),
+        ],
+        far: "settings/tea.php",
+    },
+    Case {
+        name: "phpstan scanDirectories",
+        config: IN_APP,
+        files: &[
+            (
+                "app/phpstan.neon",
+                "parameters:\n  level: 5\n  scanDirectories:\n    - src\n    - ../settings\n",
+            ),
+            ("settings/deep/tea.php", "<?php\n"),
+        ],
+        far: "settings/deep/tea.php",
+    },
+    Case {
+        name: "phpstan paths",
+        config: IN_APP,
+        files: &[
+            (
+                "app/phpstan.neon",
+                "parameters:\n  level: 5\n  paths:\n    - src\n    - ../settings\n",
+            ),
+            ("settings/deep/tea.php", "<?php\n"),
+        ],
+        far: "settings/deep/tea.php",
+    },
+    Case {
         name: "composer path",
         config: IN_APP,
         files: &[
@@ -1118,5 +1202,21 @@ fn affected_names_the_packages_that_use_a_changed_folder() {
         let names: Vec<&str> = packages.iter().filter_map(|name| name.as_str()).collect();
         assert_eq!(names, expected, "{path}");
         std::fs::remove_file(dir.path().join("shop").join(path)).unwrap();
+    }
+}
+
+#[test]
+fn what_phpstan_names_inside_of_the_package_or_from_composer_adds_nothing() {
+    let inside = "includes:\n  - ../vendor/tea/rules.neon\n  - ci/own.neon\nparameters:\n  scanFiles:\n    - %currentWorkingDirectory%/src/a.php\n";
+    let dir = project(&[
+        ("rasp.toml", IN_APP),
+        (".gitignore", "vendor\nci\nsrc\n"),
+        ("app/phpstan.neon", inside),
+    ]);
+    let root = dir.path().join("shop");
+    assert!(!is_cached(&root));
+    for path in ["vendor/tea/rules.neon", "app/ci/own.neon", "app/src/a.php"] {
+        write(&root, path, "a\n");
+        assert!(is_cached(&root), "{path}");
     }
 }
