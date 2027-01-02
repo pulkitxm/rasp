@@ -210,7 +210,13 @@ impl Workspace {
             .packages
             .iter()
             .flat_map(|package| &package.folders)
-            .map(|folder| (folder.as_str(), Arc::new(self.folder_at(folder))))
+            .map(|folder| {
+                let whole = Upstream {
+                    dir: self.at(folder),
+                    others: Vec::new(),
+                };
+                (folder.as_str(), Arc::new(whole))
+            })
             .collect();
         let below = |(index, package): (usize, &Package)| {
             let start = BTreeSet::from([index]);

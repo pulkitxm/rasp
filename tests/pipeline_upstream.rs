@@ -555,6 +555,29 @@ fn named_by_path() -> Vec<(&'static str, Vec<(&'static str, &'static str)>)> {
 }
 
 #[test]
+fn a_named_folder_counts_with_the_packages_inside_of_it() {
+    let dir = project(&[
+        (
+            "package.json",
+            r#"{"name": "shop", "private": true, "workspaces": ["a", "vendor/x"]}"#,
+        ),
+        (
+            "a/package.json",
+            r#"{"name": "a", "dependencies": {"b": "file:../vendor"}}"#,
+        ),
+        ("vendor/x/package.json", r#"{"name": "x"}"#),
+        ("rasp.toml", PER_PACKAGE),
+    ]);
+    git(dir.path(), &["add", "-A"]);
+    git(dir.path(), &["commit", "-qm", "start"]);
+    let again = rerun_after(dir.path(), "test", || {
+        write(dir.path(), "vendor/x/index.js", "1\n");
+    });
+    assert_eq!(again, ["a", "x"]);
+    assert_eq!(affected(dir.path()), again);
+}
+
+#[test]
 fn a_folder_that_a_package_names_by_path_counts_as_a_package_below_it() {
     for (kind, files) in named_by_path() {
         let dir = project(&files);
