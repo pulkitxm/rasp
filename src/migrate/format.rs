@@ -123,9 +123,21 @@ pub(super) fn moves(files: &Files) -> Result<Vec<Move>> {
     };
     let mut source = Source::new(name, TARGET);
     let table = prettier(files, &config, &mut source);
-    let Removal::Files(paths) = removal else {
-        source.removal = Some(removal);
-        return Ok(step(source, table));
+    let paths = match removal {
+        Removal::Files(paths) => paths,
+        Removal::PackageKey(key) if files.has(IGNORE) => {
+            return ignored(files, Vec::new(), table, |ignore, table| {
+                let mut source = with_ignored(source, ignore);
+                if let Some(Removal::Files(paths)) = source.removal {
+                    source.removal = Some(Removal::KeyAndFiles(key, paths));
+                }
+                step(source, table)
+            });
+        }
+        removal => {
+            source.removal = Some(removal);
+            return Ok(step(source, table));
+        }
     };
     ignored(files, paths, table, |ignore, table| {
         step(with_ignored(source, ignore), table)
