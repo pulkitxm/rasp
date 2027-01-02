@@ -653,13 +653,13 @@ fn compute_keys(graph: &Graph, loaded: &Loaded, secrets: &Secrets, cache: &Cache
             let ring = Keyring { system, ..ring };
             let found = usable_key(ring, index, &early, &mut hashes, cache);
             (before, _) = without_unreadable(found)?;
-            let is_known = |key: &String| cache.load(key).is_some();
             let is_setup = graph.nodes.get(index).is_some_and(|node| node.spec.setup);
+            let is_known = key.as_ref().is_some_and(|key| cache.load(key).is_some());
             if !is_setup
-                && !key.as_ref().is_some_and(is_known)
-                && before.as_ref().is_some_and(is_known)
+                && !is_known
+                && let Some(record) = before.as_ref().and_then(|key| cache.load(key))
             {
-                key.clone_from(&before);
+                key = Some(record.key);
                 setups.found_without(index);
             }
         }
@@ -1465,6 +1465,12 @@ impl Scheduler<'_> {
             }
         }
         self.note_outputs(index, node, &record);
+        if record.key != key {
+            self.setups.found_without(index);
+            if let Some(slot) = self.keys.get_mut(index) {
+                *slot = Some(record.key);
+            }
+        }
         self.secrets.hide(&mut record.log);
         self.secrets.hide_in(&mut record.diagnostics, &mut []);
         Ok(Some(Outcome {
@@ -1562,18 +1568,8 @@ impl Scheduler<'_> {
             if !node.spec.outputs.is_empty() {
                 self.files = Files::Changed;
             }
-            let early = self.early_of(index);
-            for (key, is_early) in [(key, false), (early, true)] {
-                let Some(key) = key else {
-                    continue;
-                };
+            for key in [key, self.early_of(index)].into_iter().flatten() {
                 if let Some(outcome) = self.cached(index, node, &key, out)? {
-                    if is_early {
-                        self.setups.found_without(index);
-                    }
-                    if let Some(slot) = self.keys.get_mut(index) {
-                        *slot = Some(key);
-                    }
                     self.finish(out, index, outcome)?;
                     return Ok(Next::Done);
                 }

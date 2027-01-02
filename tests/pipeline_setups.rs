@@ -425,11 +425,12 @@ fn a_task_behind_a_reused_one_finds_the_program_of_the_setup() {
     said.all_cached(&["check"]);
     said.all_ran(&["tools", "test"]);
     assert!(said.0.contains("  1\n  more\n"), "{}", said.0);
+    second.run("test").all_cached(&all);
     let third = Machine::with_the_cache_of(&first, &files);
     third.write("test.sh", "deno --version && echo more\n");
     write(&third.home().join("broken"), "");
     let said = third.run("test").0;
-    for line in ["✗ tools", "✓ check cached", "⊘ test"] {
+    for line in ["✗ tools", "✓ check cached", "- test skipped"] {
         assert!(said.contains(line), "{line} is missing:\n{said}");
     }
 }
