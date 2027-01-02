@@ -137,12 +137,23 @@ pub(crate) const RUSTFMT_IGNORE: &str = "is listed under `ignore` in the rustfmt
 const RASPIGNORE: &str = "is listed in .raspignore";
 const RUFF_SETTINGS: &str = "is left out by the settings of ruff";
 
+const FOREIGN: &str = " does not format ";
+
 pub(crate) const IGNORED: &str = "is listed in an ignore file";
 pub(crate) const IGNORED_BY_SWIFT_FORMAT: &str = "is listed in .swift-format-ignore";
 pub(crate) const LEFT_OUT_BY_SWIFTLINT: &str = "left out by .swiftlint.yml";
 
 pub(crate) fn turned_off_by(table: &str) -> String {
     format!("is left out by `enabled = false` under {table} in rasp.toml")
+}
+
+pub(crate) fn foreign_to(config: &str) -> String {
+    let config = if crate::config::FILE_NAMES.contains(&config) {
+        "`style = \"biome\"`"
+    } else {
+        config
+    };
+    format!("is left out because {config}{FOREIGN}it")
 }
 
 pub(crate) fn is_left_out_by_a_table(file: &Skipped) -> bool {
@@ -774,6 +785,12 @@ pub(crate) fn by_reason(skipped: &[Skipped]) -> String {
     counts
         .into_iter()
         .map(|(reason, count)| {
+            if count > 1
+                && let Some(reason) = reason.strip_suffix("it")
+                && reason.ends_with(FOREIGN)
+            {
+                return format!("{count} {reason}them");
+            }
             let plural = if count > 1 && reason.ends_with(" file") {
                 "s"
             } else {
