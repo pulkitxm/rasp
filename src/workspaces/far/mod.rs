@@ -692,7 +692,8 @@ impl Reader<'_> {
     }
 
     fn doubt(&mut self, manifest: &Path, why: &str) {
-        if manifest.starts_with(&self.dir) && folder_of(manifest) != self.dir {
+        let is_of_windows = manifest.extension().is_some_and(|end| end == "vcxproj");
+        if folder_of(manifest) != self.dir || is_of_windows {
             return;
         }
         let base = self.top.as_deref().unwrap_or(&self.dir);
