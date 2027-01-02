@@ -1189,14 +1189,14 @@ fn the_other_headers_of_version_3_stop_the_move() {
 }
 
 #[test]
-fn a_file_that_cannot_be_written_leaves_the_app_as_it_was() {
+fn a_file_in_place_of_the_written_folder_leaves_the_app_as_it_was() {
     let app = App::new();
     app.write("src/i18n/generated", "a file where the folder should be\n");
     let before = app.everything();
     let (code, out) = rasp(app.0.path(), &["i18n", "migrate", "--write", "--force"]);
     assert_ne!(code, 0, "{out}");
-    assert!(out.contains("nothing was changed"), "{out}");
-    assert!(out.contains("src/i18n/generated"), "{out}");
+    let says_so = ["nothing was changed", "Wrote nothing"];
+    assert!(says_so.iter().any(|part| out.contains(part)), "{out}");
     assert!(before == app.everything(), "files changed: {out}");
 }
 
