@@ -119,11 +119,12 @@ impl Plan {
             } => {
                 if root.join(&file).exists() {
                     let text = read_text(root, &file).unwrap_or_default();
-                    if text.replace("\r\n", "\n") == content {
+                    if is_as_written(root, &file, &text, &content) {
                         return Ok(());
                     }
                     if parts::is_of_an_older_release(&text) {
                         self.changes.push(format!("{file}: updated"));
+                        let content = keep_formatted(root, &file, "", content);
                         return self.push(root, file, Some(text), Some(content), executable);
                     }
                     self.kept.push(format!(
@@ -132,6 +133,7 @@ impl Plan {
                     return Ok(());
                 }
                 self.changes.push(format!("{file}: created"));
+                let content = keep_formatted(root, &file, "", content);
                 self.push(root, file, None, Some(content), executable)
             }
             Part::Section(file) => {
@@ -140,6 +142,7 @@ impl Plan {
                         if let Some(added) = section::add(&text) {
                             self.changes
                                 .push(format!("{file}: added a section about `rasp ci`"));
+                            let added = keep_formatted(root, &file, &text, added);
                             let before = root.join(&file).exists().then_some(text);
                             self.push(root, file, before, Some(added), false)?;
                         }
@@ -181,7 +184,9 @@ impl Plan {
                     return Ok(());
                 }
                 let text = read_text(root, &file)?;
-                if text.replace("\r\n", "\n") != content && !parts::is_of_an_older_release(&text) {
+                let is_ours = is_as_written(root, &file, &text, &content)
+                    || parts::is_of_an_older_release(&text);
+                if !is_ours {
                     self.kept.push(format!(
                         "{file}: kept, because it is not the file this version of rasp writes; delete it if you no longer want it"
                     ));
@@ -338,6 +343,11 @@ pub(crate) fn run(root: &Path, requested: &[Target], undo: bool) -> Result<ExitC
         )?;
     }
     Ok(ExitCode::from(u8::from(plan.is_incomplete)))
+}
+
+fn is_as_written(root: &Path, file: &str, text: &str, content: &str) -> bool {
+    parts::without_layout(text) == parts::without_layout(content)
+        || keep_formatted(root, file, "", content.to_owned()) == text
 }
 
 fn is_in_the_skills_lock(root: &Path, file: &str) -> bool {

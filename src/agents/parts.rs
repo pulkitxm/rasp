@@ -32,24 +32,31 @@ const SKILLS: [(&str, &str); 6] = [
 ];
 
 const RELEASED: &[&str] = &[
-    "1989f98e24c45a7f487796ccfee81d00fe806449824951b828fc070911277029",
-    "2630dea0d8c8ec5d43560b5b0c25774cf937f41913345734cf606b0eca95dbb4",
-    "29583953020bedb9fb1ba3e62adda870108e765eabb81b826b13bdb49ac1945b",
-    "36570d159596a6ecbeafa2e83be7b209c84de784bafb8f122ed444e185b93fdc",
-    "448ee87fc0b8aee74abaa6e7504d561a929238833550d4f0e495f1955b79bd4f",
-    "4bcfc0de73d96856947deb6f09b862d85b4a31dd7056ef540d3d7f06d97336a5",
-    "8269e029c05364bff0ddc6a748766e023722a204724bc1cda328873aed13e4ce",
-    "a0d9c1b1c992b7cdcbe2705e61c2e8b18e04861e3bbc433c3caf7e5419f46b8a",
-    "b0a0c9ee1242787e820c7d938e9c1947915c06cd93513c7f877bb42da438bedc",
-    "d48efd305ae1516c5273682fbeb01595669f708b1a7cc59222cf41ccd3f5afcb",
-    "e89a2ab125ea11e60065707ca9906dd259499e6e8c0723d33bda74e76cee1d06",
-    "e9bfbcd0df68d5b4403083a2a2c9340a860fe16e2d583c536812a8aa3b379d1e",
-    "fa13808ce5b6be59c7db205825277c3501838dba85e9a8a05862e3bb92f9de29",
+    "02d960d906696a219909bb1e72ad4101852d0f59399367973ecf22bcec814759",
+    "044ae3331b2342ec0a4e3c7e7fae39995e5b71b146d8dc9102fb6b21d36ba6fc",
+    "09d965fb7d8bd772032e9b333747bcfafe0e8d86ba13d490a97b322f8e4c7b48",
+    "1ce3de961be8f90d63855d5609223a9405dbf1b0e31eacf20be25e61fc3497a8",
+    "20d74b0165380dbb53e2f5e3a10a7ddf569a5eeb69fdd70d3320b81f5718fc68",
+    "409469db15334311cb7a6aa9fb0a01b7caf5c3c13f9bb360354a255db40d723c",
+    "4ad536fd06bcf0c85c69cd59808322d34c211aa5263e6078f2a84b45aac7d0c4",
+    "672507af6ab37b02b5c3110967107f987a6e528a554d6f8ca42204f5bac488d3",
+    "7d10c0b0034da691cb459a9c8a3cd5782f0a74f5b2eeff728fc9e1ac1affe1eb",
+    "80cd63ce1416db5adaf583da757911dfb73b3daaef6e8afa5f4d304eda826c6f",
+    "bf029e150076041797964fb2595b2e410828453fa93d972e97f16acaf270f5f2",
+    "e93d5db3bc36124dc1cea08219c4b1b0d007182c91a459fc7a95e97b26d29e78",
+    "f4a8c02e93ce6b918b9b6a99c39568ccd32b20fd1127411a2fd0db653055bb9f",
 ];
 
+pub(super) fn without_layout(text: &str) -> String {
+    text.lines()
+        .filter(|line| !line.chars().all(|c| matches!(c, '|' | '-' | ':' | ' ')))
+        .flat_map(str::chars)
+        .filter(|c| !c.is_whitespace())
+        .collect()
+}
+
 pub(super) fn is_of_an_older_release(text: &str) -> bool {
-    let text = text.replace("\r\n", "\n");
-    let digest = crate::output::hex(&Sha256::digest(text.as_bytes()));
+    let digest = crate::output::hex(&Sha256::digest(without_layout(text).as_bytes()));
     RELEASED.contains(&digest.as_str())
 }
 

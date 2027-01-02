@@ -67,7 +67,10 @@ known = re.search(r"(?s)(const RELEASED: &\[&str\] = &\[\n)(.*?)(\];)", text)
 if not skills or not known:
     sys.exit(f"error: {parts}: found no skills or no list of released skills")
 digests = set(re.findall(r'"([0-9a-f]{64})"', known.group(2)))
-digests |= {hashlib.sha256((root / skill).read_text().encode()).hexdigest() for skill in skills}
+for skill in skills:
+    lines = (line for line in (root / skill).read_text().split("\n") if line.strip("|-: "))
+    plain = "".join("".join(line.split()) for line in lines)
+    digests.add(hashlib.sha256(plain.encode()).hexdigest())
 listed = "".join(f'    "{digest}",\n' for digest in sorted(digests))
 updated[parts] = text[: known.start(2)] + listed + text[known.end(2) :]
 for name, text in updated.items():
