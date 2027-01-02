@@ -48,6 +48,8 @@ pub(crate) mod stable;
 mod static_config;
 #[cfg(feature = "js")]
 mod template;
+#[cfg(feature = "js")]
+mod vite_plus;
 
 use std::cell::{Cell, LazyCell, RefCell};
 use std::collections::{BTreeSet, HashSet};
@@ -83,11 +85,18 @@ pub(crate) use self::range::Span;
 use self::range::{Printer, Yaml, formatted_part};
 pub(crate) use self::stable::{Left, unchecked as unchecked_text};
 use self::stable::{Passes, Settled};
+#[cfg(feature = "js")]
+pub(crate) use self::vite_plus::config as vite_plus_config;
 use crate::cache::{Lookup, Pending};
 use crate::engine::{self, Request};
 use crate::keep::{Included, Keep};
 use crate::script::ScriptKind;
 use crate::skipped::{PARTLY_PARSED, POSTCSS_ONLY, Skipped};
+
+#[cfg(not(feature = "js"))]
+pub(crate) const fn vite_plus_config(_: &Path, _: &str) -> Option<PathBuf> {
+    None
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
