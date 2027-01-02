@@ -965,11 +965,22 @@ fn uv(root: &Path, found: &mut Found) -> Result<()> {
         paths.insert(0, String::new());
     }
     let shared = uv_sources(&manifest, "");
+    let uv = manifest.get("tool").and_then(|tool| tool.get("uv"));
+    let overridden: Vec<String> = str_array(uv.and_then(|uv| uv.get("override-dependencies")))
+        .into_iter()
+        .filter_map(requirement_name)
+        .filter_map(|name| shared.get(&name))
+        .flatten()
+        .cloned()
+        .collect();
     let lock = std::cell::LazyCell::new(|| uv_lock(root));
     for path in paths {
-        found
-            .members
-            .extend(uv_member(root, &path, &shared, || lock.as_ref())?);
+        if let Some(mut member) = uv_member(root, &path, &shared, || lock.as_ref())? {
+            if !member.deps.is_empty() {
+                member.deps.extend_from_slice(&overridden);
+            }
+            found.members.push(member);
+        }
     }
     drop(found.patterns.insert(Kind::Uv, patterns));
     Ok(())
