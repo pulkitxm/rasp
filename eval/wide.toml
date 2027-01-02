@@ -27061,3 +27061,18 @@ command = "lint"
 rule = "swiftlint/closure_parameter_position"
 count = 2
 reason = "The code is what rasp fmt writes, as swift-format does. rasp accepts it unless the .swiftlint.yml of the project names the rule"
+
+[[known]]
+repo = "FuelLabs/sway"
+class = "tool failure"
+command = "lint"
+tools = ["clippy"]
+files = ["test/src/sdk-harness/Cargo.toml"]
+message = "failed to run custom build command for `fuel-core-upgradable-executor"
+reason = "The build script of the crate compiles a second program for wasm32-unknown-unknown, a target of Rust that the machine of the sweep does not have; cargo check fails without rasp too"
+
+[[known]]
+repo = "AppFlowy-IO/AppFlowy"
+class = "timeout"
+command = "lint"
+reason = "cargo clippy builds the project with its crates, RocksDB among them, which took more than the 600 seconds of the gate on 4 processors; rasp names clippy after 5 minutes"
