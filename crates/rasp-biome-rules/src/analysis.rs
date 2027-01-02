@@ -5,16 +5,18 @@ use std::sync::{Arc, LazyLock};
 use biome_analyze::{
     ActionFilter, AnalysisFilter, Analyzer, AnalyzerConfiguration, AnalyzerContext,
     AnalyzerOptions, AnalyzerRules, AnalyzerSignal, ApplySuppression, InspectMatcher,
-    MetadataRegistry, Never, RegistryVisitor, RuleAction, RuleKey, RuleRegistry, SuppressionAction,
+    MetadataRegistry, Never, RegistryVisitor, RuleAction, RuleFilter, RuleKey, RuleRegistry,
+    SuppressionAction,
     options::RuleOptions,
 };
 use biome_aria::AriaRoles;
-use biome_diagnostics::{Diagnostic, PrintDescription};
+use biome_diagnostics::{Category, Diagnostic, PrintDescription};
 use biome_js_parser::JsParserOptions;
 use biome_js_syntax::{AnyJsRoot, JsLanguage, JsSyntaxKind, JsSyntaxToken};
 use biome_languages::javascript::LanguageVariant;
 use biome_rowan::{AstNode, BatchMutation, TextRange};
 use camino::Utf8Path;
+use rustc_hash::FxHashMap;
 use serde_json::Value;
 
 use crate::services::embedded::EmbeddedService;
@@ -126,14 +128,18 @@ fn analyzed(
     root: &AnyJsRoot,
     source: JsFileSource,
     path: &Utf8Path,
-    rule: RuleKey,
-    options: RuleOptions,
+    wanted: Vec<(RuleKey, RuleOptions)>,
     mut tell: impl FnMut(&dyn AnalyzerSignal<JsLanguage>),
 ) {
-    let rule_name = rule.rule_name();
-    let enabled = [rule.into()];
+    let enabled: Vec<RuleFilter<'_>> = wanted.iter().map(|(rule, _)| (*rule).into()).collect();
+    let is_wanted = |name| wanted.iter().any(|(rule, _)| rule.rule_name() == name);
+    let project = Project::of(path);
+    let manifest = is_wanted("noUndeclaredDependencies").then(|| project.manifest());
+    let turborepo = is_wanted("noUndeclaredEnvVars").then(|| project.turborepo());
     let mut rules = AnalyzerRules::default();
-    rules.push_rule(rule, options);
+    for (rule, options) in wanted {
+        rules.push_rule(rule, options);
+    }
     let options = AnalyzerOptions::default()
         .with_file_path(path)
         .with_configuration(AnalyzerConfiguration::default().with_rules(rules));
@@ -145,11 +151,12 @@ fn analyzed(
     services.insert_service(source);
     services.insert_service(Arc::new(AriaRoles));
     services.insert_service(EmbeddedService);
-    let project = Project::of(path);
-    match rule_name {
-        "noUndeclaredDependencies" => services.insert_service(project.manifest()),
-        "noUndeclaredEnvVars" => services.insert_service(project.turborepo()),
-        _ => services.insert_service(project),
+    services.insert_service(project);
+    if let Some(manifest) = manifest {
+        services.insert_service(manifest);
+    }
+    if let Some(turborepo) = turborepo {
+        services.insert_service(turborepo);
     }
     let mut emit = |signal: &dyn AnalyzerSignal<JsLanguage>| {
         tell(signal);
@@ -187,9 +194,8 @@ pub fn unorganized(
     options: &OrganizeImportsOptions,
 ) -> Result<Vec<Problem>, NotParsed> {
     let root = parsed(text, source)?;
-    let (rule, options) = organizer(options);
     let mut found = Vec::new();
-    analyzed(&root, source, path, rule, options, |signal| {
+    analyzed(&root, source, path, vec![organizer(options)], |signal| {
         if signal.actions(ActionFilter::rule_fix()).next().is_none() {
             return;
         }
@@ -206,9 +212,8 @@ pub fn organized(
 ) -> Result<Option<Change>, NotParsed> {
     let mut root = parsed(text, source)?;
     for _ in 0..ROUNDS {
-        let (rule, options) = organizer(options);
         let mut next = None;
-        analyzed(&root, source, path, rule, options, |signal| {
+        analyzed(&root, source, path, vec![organizer(options)], |signal| {
             if next.is_none() {
                 next = signal
                     .actions(ActionFilter::rule_fix())
@@ -252,34 +257,39 @@ pub fn problems(
     text: &str,
     source: JsFileSource,
     path: &Utf8Path,
-    rule: &str,
-    options: &Value,
-) -> Result<Vec<Problem>, NotParsed> {
-    let (Some(rule), Ok(options)) = (rules::key(rule), rules::options(rule, options)) else {
-        return Ok(Vec::new());
-    };
+    asked: &[(&'static str, Value)],
+) -> Result<FxHashMap<&'static str, Vec<Problem>>, NotParsed> {
     let root = parsed(text, source)?;
-    let category = format!("lint/{}/{}", rule.group(), rule.rule_name());
-    let mut found = Vec::new();
-    analyzed(&root, source, path, rule, options, |signal| {
-        let is_of_rule = signal.diagnostic().is_some_and(|diagnostic| {
-            diagnostic
-                .category()
-                .is_some_and(|name| name.name() == category)
-        });
-        if !is_of_rule {
+    let wanted: Vec<_> = asked
+        .iter()
+        .filter_map(|(name, options)| {
+            Some((rules::key(name)?, rules::options(name, options).ok()?))
+        })
+        .collect();
+    let mut found: FxHashMap<&'static str, Vec<Problem>> = FxHashMap::default();
+    analyzed(&root, source, path, wanted, |signal| {
+        let Some(diagnostic) = signal.diagnostic() else {
             return;
-        }
+        };
+        let category = diagnostic.category().map_or("", Category::name);
+        let Some((rule, _)) = asked.iter().find(|(name, _)| {
+            category
+                .strip_prefix("lint/")
+                .and_then(|category| category.split_once('/'))
+                .is_some_and(|(_, rule)| rule == *name)
+        }) else {
+            return;
+        };
         let fix = signal
             .actions(ActionFilter::rule_fix())
             .next()
             .and_then(|action| {
-                let is_safe = KEEPS_BEHAVIOUR.contains(&rule.rule_name())
+                let is_safe = KEEPS_BEHAVIOUR.contains(rule)
                     && !is_a_statement_of_its_own(&root, signal);
                 let after = action.mutation.commit();
                 changed(text, &after.to_string(), is_safe)
             });
-        found.extend(problem(signal, fix));
+        found.entry(rule).or_default().extend(problem(signal, fix));
     });
     Ok(found)
 }

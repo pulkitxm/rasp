@@ -1547,13 +1547,12 @@ fn is_read_by_its_name(name: &[u8]) -> bool {
 
 pub(crate) fn is_shipped(rel: &str) -> bool {
     let name = crate::lang::name_of(rel);
-    std::env::var_os("RASP_TRIAL_WITHOUT_SHIPPED").is_none()
-        && name_skip(name).is_some_and(|reason| {
-            reason == "minified"
-                || name
-                    .rsplit_once('.')
-                    .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("map"))
-        })
+    name_skip(name).is_some_and(|reason| {
+        reason == "minified"
+            || name
+                .rsplit_once('.')
+                .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("map"))
+    })
 }
 
 fn name_skip_with_care(name: &str) -> Option<&'static str> {
