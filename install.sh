@@ -48,6 +48,34 @@
     esac
   }
 
+  escape() {
+    printf '%s' "$1" | sed 's/[\\"$`]/\\&/g'
+  }
+
+  sum_of() {
+    if command -v sha256sum >/dev/null 2>&1; then
+      sha256sum <"$1" | cut -d' ' -f1
+    else
+      shasum -a 256 <"$1" | cut -d' ' -f1
+    fi
+  }
+
+  other_rasp() {
+    rest="$PATH:"
+    while [ -n "$rest" ]; do
+      folder="${rest%%:*}"
+      folder="${folder:-.}"
+      rest="${rest#*:}"
+      found="${folder%/}/rasp"
+      if [ -f "$found" ] && [ -x "$found" ]; then
+        if [ "$(sum_of "$found")" != "$(sum_of "$dir/rasp")" ]; then
+          printf '%s' "$found"
+        fi
+        return
+      fi
+    done
+  }
+
   case "$(uname -s)" in
     Darwin) os="apple-darwin" ;;
     Linux) os="unknown-linux-musl" ;;
@@ -87,11 +115,7 @@
   fetch "$base/$asset" -o "$tmp/$asset" || fail "could not download $base/$asset"
 
   expected="$(grep " \*\{0,1\}$asset\$" "$tmp/SHA256SUMS" | cut -d' ' -f1)"
-  if command -v sha256sum >/dev/null 2>&1; then
-    actual="$(sha256sum "$tmp/$asset" | cut -d' ' -f1)"
-  else
-    actual="$(shasum -a 256 "$tmp/$asset" | cut -d' ' -f1)"
-  fi
+  actual="$(sum_of "$tmp/$asset")"
   if [ -z "$expected" ]; then
     fail "$base/SHA256SUMS has no checksum for $asset; a proxy or a login page may have answered instead of GitHub"
   fi
@@ -109,16 +133,41 @@
   mv -f "$new" "$dir/rasp"
   say "Installed ${version} to $(tilde "$dir")/rasp"
 
+  other="$(other_rasp 2>/dev/null)"
+  if [ -n "$other" ]; then
+    folder="${other%/rasp}"
+    about="$("$other" --version </dev/null 2>/dev/null | head -n 1)" 2>/dev/null || about=""
+    case "$about" in
+      "rasp "*) ;;
+      *) about="version unknown" ;;
+    esac
+    about="$(tilde "$other") ($about)"
+    remedy="remove that one, or put $(tilde "$dir") before $(tilde "${folder:-/}") on PATH"
+    cargo="${CARGO_HOME:-$HOME/.cargo}"
+    case "$folder:$(readlink "$other" 2>/dev/null || :)" in
+      *:*/Cellar/rasp/*) remedy="remove that one:  brew uninstall rasp" ;;
+      */bin:../lib/node_modules/@pulkitxm/rasp/*)
+        remedy="remove that one:  npm uninstall -g --prefix \"$(escape "${folder%/bin}")\" @pulkitxm/rasp"
+        ;;
+      "$cargo/bin:"*)
+        if grep -q '^"rasp-cli ' "$cargo/.crates.toml" 2>/dev/null; then
+          remedy="remove that one:  cargo uninstall rasp-cli"
+        fi
+        ;;
+    esac
+  fi
+
   case ":$PATH:" in
     *":$dir:"*)
-      say "Then try:  rasp init"
+      if [ -n "$other" ]; then
+        say "But rasp still starts $about, which comes first on PATH"
+        say "To start the new one, $remedy"
+      else
+        say "Then try:  rasp init"
+      fi
       exit 0
       ;;
   esac
-
-  escape() {
-    printf '%s' "$1" | sed 's/[\\"$`]/\\&/g'
-  }
 
   if [ -z "${RASP_INSTALL_DIR:-}" ] || [ "$dir" = "$(cd "$default_dir" 2>/dev/null && pwd)" ]; then
     shown_dir="\$HOME/.rasp/bin"
@@ -200,6 +249,9 @@ $dir"
     "" | 0 | false | no | off) ;;
     *)
       say "$(tilde "$dir") is not on PATH; RASP_NO_MODIFY_PATH=$RASP_NO_MODIFY_PATH, so no startup file was changed"
+      if [ -n "$other" ]; then
+        say "For now, rasp still starts $about"
+      fi
       say "To use rasp, add it to PATH:  $now"
       exit 0
       ;;
@@ -218,6 +270,10 @@ $dir"
     fi
   done
 
+  if [ -n "$other" ]; then
+    say "For now, rasp still starts $about"
+    say "If a new terminal starts it too, $remedy"
+  fi
   if [ -n "$pending" ]; then
     say "To use rasp now, run:  $now"
   else

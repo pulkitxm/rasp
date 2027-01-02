@@ -128,7 +128,9 @@ jobs:
     <code>~/.profile</code> for any other shell. New terminals then find{" "}
     <code>rasp</code>; the script prints the one command that adds it to the
     terminal you ran it in. Running the script again does not add the line
-    twice. Three environment variables change what it does:
+    twice. When another <code>rasp</code> comes first on your <code>PATH</code>,
+    both scripts name it and say how to remove it. Three environment variables
+    change what they do:
   </p>
   <dl>
     <dt>

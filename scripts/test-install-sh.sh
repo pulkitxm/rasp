@@ -217,6 +217,14 @@ TEST_PATH="$home/.rasp/bin" install_into "$home" "$shell"
 check "already on PATH: changes no startup file" only_rasp_files "$home"
 check "already on PATH: goes straight to the next step" [ "$(tail -n 2 "$home.out" | head -n 1)" = "Installed $version to ~/.rasp/bin/rasp" ]
 
+home="$(new_home behind-another)"
+mkdir -p "$home/.rasp/bin" "$work/another"
+printf '#!/bin/sh\necho rasp 0.0.1\n' >"$work/another/rasp"
+chmod 755 "$work/another/rasp"
+TEST_PATH="$work/another:$home/.rasp/bin" install_into "$home" "$shell"
+check "another rasp comes first: names it" grep -Fxq "But rasp still starts $work/another/rasp (rasp 0.0.1), which comes first on PATH" "$home.out"
+check "another rasp comes first: says what to do" grep -Fxq "To start the new one, remove that one, or put ~/.rasp/bin before $work/another on PATH" "$home.out"
+
 home="$(new_home no-tmpdir)"
 check "TMPDIR that is missing: the install still succeeds" install_into "$home" "$shell" TMPDIR="$work/none"
 
