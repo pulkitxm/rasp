@@ -3698,3 +3698,25 @@ fn says_nothing_about_the_checkout_of_a_job_that_is_left_out() {
         assert_eq!(said.contains("unit checks out main"), is_said, "{said}");
     }
 }
+
+#[test]
+fn an_install_into_a_folder_of_the_project_is_no_install_into_the_system() {
+    let (_, said) = in_the_pipeline(
+        "      - run: |\n          cargo build\n          cmake --install out --prefix out/made\n          cargo test\n",
+    );
+    assert!(!said.contains("left out"), "{said}");
+    takes_over(
+        &[("CMakeLists.txt", "project(shop C)\n")],
+        &[
+            "cmake -B out && cmake --build out\ncmake --install out --prefix out/made\ntest -f out/made/shop.h",
+            "cmake --install out --prefix=/tmp/made\nctest --test-dir out",
+        ],
+        &[
+            "cmake --install out",
+            "cmake --install out --prefix /usr",
+            "cmake --install out --prefix=~/shop",
+            "cmake --install out --prefix ../made",
+            "cmake --install out --prefix $HOME/made",
+        ],
+    );
+}
