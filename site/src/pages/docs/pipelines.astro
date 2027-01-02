@@ -921,7 +921,14 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     <li>
       for Python and Ruby, the names and versions of the installed packages and
       gems, and for <code>cargo nextest</code> the program{" "}
-      <code>cargo-nextest</code>.
+      <code>cargo-nextest</code>;
+    </li>
+    <li>
+      for a task that can start Python, also the packages of a virtual
+      environment that is not on the <code>PATH</code>: one that lies in the
+      folder of the task or in a folder above it, such as <code>.venv</code>,
+      one that the command names, and the one that Poetry or Pipenv keeps for
+      the project.
     </li>
   </ul>
   <p>

@@ -1,6 +1,7 @@
 mod around;
 pub(crate) mod cache;
 pub(crate) mod config;
+mod environments;
 pub(crate) mod exec;
 pub(crate) mod graph;
 pub(crate) mod init;
