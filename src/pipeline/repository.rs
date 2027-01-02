@@ -77,17 +77,23 @@ const ABOUT_ALL_REFERENCES: [&str; 11] = [
 pub(super) struct Asked {
     commit: bool,
     index: bool,
-    tags: bool,
-    every_reference: bool,
+    listed: Listed,
     references: BTreeSet<String>,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+enum Listed {
+    #[default]
+    Nothing,
+    Tags,
+    Everything,
 }
 
 impl Asked {
     pub(super) fn add(&mut self, other: &Self) {
         self.commit |= other.commit;
         self.index |= other.index;
-        self.tags |= other.tags;
-        self.every_reference |= other.every_reference;
+        self.listed = self.listed.max(other.listed);
         self.references.extend(other.references.iter().cloned());
     }
 
@@ -119,8 +125,12 @@ impl Asked {
         let mut asked = Self {
             commit: index || OF_THE_COMMIT.contains(&word),
             index,
-            tags: OF_THE_TAGS.contains(&word),
-            ..Self::default()
+            listed: if OF_THE_TAGS.contains(&word) {
+                Listed::Tags
+            } else {
+                Listed::Nothing
+            },
+            references: BTreeSet::new(),
         };
         if is_about_the_place || asked.is_empty() {
             return None;
@@ -132,14 +142,17 @@ impl Asked {
             "branch" => !has(&["--show-current"]),
             _ => call.contains("@{"),
         };
-        asked.every_reference = compares_with_the_remote || is_cut && !is_whole;
+        let mut lists_all = compares_with_the_remote || is_cut && !is_whole;
         if !WITHOUT_REFERENCES.contains(&word) {
-            asked.every_reference |= THAT_LIST_REFERENCES.contains(&word)
+            lists_all |= THAT_LIST_REFERENCES.contains(&word)
                 || ABOUT_ALL_REFERENCES.iter().any(|part| call.contains(part));
             let named = words.iter().filter(|word| !word.starts_with('-'));
             let named = named.filter(|word| !word.contains('='));
             let named = named.flat_map(|word| references(word));
             asked.references.extend(named.map(str::to_owned));
+        }
+        if lists_all {
+            asked.listed = Listed::Everything;
         }
         Some(asked)
     }
@@ -236,8 +249,8 @@ pub(super) fn asked_in(name: &str, text: &[u8]) -> Asked {
 }
 
 fn asked(text: &[u8], is_started: impl Fn(usize) -> bool) -> Asked {
-    let mut all = Asked::default();
     static GIT: LazyLock<Finder<'_>> = LazyLock::new(|| Finder::new(b"git"));
+    let mut all = Asked::default();
     for at in GIT.find_iter(text) {
         let before = at.checked_sub(1).and_then(|at| text.get(at));
         let is_inside =
@@ -373,19 +386,21 @@ pub(super) fn state(dir: &Path, asked: &Asked) -> Vec<u8> {
         return seen;
     };
     _ = repository.add(&mut seen, "HEAD");
-    let mut every_reference = asked.every_reference;
+    let mut listed = asked.listed;
     for word in asked.references.iter().filter(|word| !is_no_name(word)) {
         let is_at_the_top = word.ends_with("_HEAD");
         let mut is_known = is_at_the_top && repository.add(&mut seen, word);
         for kind in ["refs/", "refs/heads/", "refs/tags/", "refs/remotes/"] {
             is_known |= repository.add(&mut seen, &format!("{kind}{word}"));
         }
-        every_reference |= !is_known;
+        if !is_known {
+            listed = Listed::Everything;
+        }
     }
-    if every_reference {
-        repository.add_all_below(&mut seen, "refs/");
-    } else if asked.tags {
-        repository.add_all_below(&mut seen, "refs/tags/");
+    match listed {
+        Listed::Everything => repository.add_all_below(&mut seen, "refs/"),
+        Listed::Tags => repository.add_all_below(&mut seen, "refs/tags/"),
+        Listed::Nothing => {}
     }
     repository.add_tables(&mut seen);
     if let Some(shallow) = text_of(&repository.common.join("shallow")) {

@@ -1,4 +1,4 @@
-use super::{Asked, asked_in, asked_in_the_command};
+use super::{Asked, Listed, asked_in, asked_in_the_command};
 
 const NOTHING: &str = "";
 
@@ -6,8 +6,8 @@ fn said(asked: &Asked) -> String {
     let parts = [
         (asked.commit, "commit"),
         (asked.index, "index"),
-        (asked.tags, "tags"),
-        (asked.every_reference, "all"),
+        (asked.listed == Listed::Tags, "tags"),
+        (asked.listed == Listed::Everything, "all"),
     ];
     let parts = parts.iter().filter(|(is_asked, _)| *is_asked);
     let parts = parts.map(|(_, name)| *name);
@@ -79,8 +79,8 @@ fn the_references_that_a_call_names_are_found() {
         ("git log --format='%h (%s)' green", "commit tags green"),
         ("git merge-base $BASE HEAD | cat blue", "commit BASE HEAD"),
         ("git diff \\\n  green\nmake blue", "commit index green"),
-        ("git log --all", "commit tags all"),
-        ("git log --format=%D", "commit tags all"),
+        ("git log --all", "commit all"),
+        ("git log --format=%D", "commit all"),
         ("git branch", "commit all"),
         ("git branch --show-current", "commit"),
         ("git rev-parse @{u}", "commit all u"),

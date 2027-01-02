@@ -165,7 +165,7 @@ fn in_capitals(text: &[u8]) -> impl Iterator<Item = &str> {
 
 pub(super) fn in_code<'a>(
     text: &'a [u8],
-    named: impl Fn(&[u8], &'a [u8]) -> Option<&'a str>,
+    name_around: impl Fn(&[u8], &'a [u8]) -> Option<&'a str>,
 ) -> Vec<&'a str> {
     let mut names = Vec::new();
     let mut reads_all = false;
@@ -174,7 +174,7 @@ pub(super) fn in_code<'a>(
         let (Some(before), Some(after)) = (text.get(..at), text.get(at + 1..)) else {
             continue;
         };
-        names.extend(named(before, after));
+        names.extend(name_around(before, after));
         let owner = before
             .split_last_chunk::<2>()
             .filter(|(_, last)| last.eq_ignore_ascii_case(b"en"));

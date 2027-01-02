@@ -202,7 +202,7 @@ pub(crate) fn expect_tasks() {
 
 fn remember_what_runs() {
     static ASKED: std::sync::Once = std::sync::Once::new();
-    let look = || {
+    let look = || -> ! {
         loop {
             remember(&mut REMEMBERED.lock().unwrap_or_else(PoisonError::into_inner));
             thread::sleep(LOOK_EVERY);
