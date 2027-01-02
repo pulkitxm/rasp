@@ -678,11 +678,15 @@ fn union_of(texts: &[&str], is_plural: bool, syntax: Syntax) -> (Analysis, Vec<S
     }
     let mut merged = Analysis::default();
     let mut errors = Vec::new();
+    let plain: Vec<_> = texts
+        .iter()
+        .filter(|_| syntax == Syntax::Vue)
+        .map(|text| message::without_vue_literals(text))
+        .collect();
+    let has_forms = is_plural || plain.iter().any(|text| text.contains('|'));
     let mut texts = texts.to_vec();
-    let has_forms =
-        is_plural || syntax == Syntax::Vue && texts.iter().any(|text| text.contains('|'));
     if has_forms && syntax == Syntax::Vue {
-        texts = texts.iter().flat_map(|text| text.split('|')).collect();
+        texts = plain.iter().flat_map(|text| text.split('|')).collect();
     }
     for text in &texts {
         let a = message::analyze(text, syntax);

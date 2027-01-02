@@ -28,6 +28,14 @@ pub(crate) fn without_optional(text: &str, syntax: Syntax) -> String {
         .collect()
 }
 
+pub(crate) fn without_vue_literals(text: &str) -> std::borrow::Cow<'_, str> {
+    if text.contains('\'') && text.contains('{') {
+        VUE_LITERAL.replace_all(text, "")
+    } else {
+        text.into()
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Syntax {
     Any,

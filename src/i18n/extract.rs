@@ -6,7 +6,7 @@ use serde::Serialize;
 
 use super::config::KeyStyle;
 use super::formats::Message;
-use super::notation::{CLOSE, Notation, OPEN};
+use super::notation::{CLOSE, Notation, OPEN, decoded};
 use crate::keep::Change;
 use crate::style::plural;
 use crate::write::Fix;
@@ -108,10 +108,12 @@ fn collapse(text: &str) -> String {
 
 pub(crate) fn translatable(text: &str, ignore: &[regex::Regex]) -> bool {
     let trimmed = text.trim();
-    if trimmed.is_empty() || ignore.iter().any(|re| re.is_match(trimmed)) {
+    let shown = decoded(trimmed);
+    let is_ignored = |re: &regex::Regex| re.is_match(trimmed) || re.is_match(&shown);
+    if trimmed.is_empty() || ignore.iter().any(is_ignored) {
         return false;
     }
-    let letters = trimmed.chars().filter(|c| c.is_alphabetic()).count();
+    let letters = shown.chars().filter(|c| c.is_alphabetic()).count();
     if letters == 0 {
         return false;
     }
@@ -186,7 +188,7 @@ fn finish_run(
             }
         }
     }
-    let marked = collapse(&marked);
+    let marked = decoded(&collapse(&marked)).into_owned();
     let mut start = pieces.first().map_or(0, |p| match p {
         Piece::Text(s, _) | Piece::Arg(_, _, s, _) => *s,
     });
@@ -313,10 +315,11 @@ mod jsx {
                     continue;
                 }
                 if let Some(JSXAttributeValue::StringLiteral(literal)) = &attribute.value
-                    && let Some(value) = literal.value.as_str()
+                    && let quoted = self.slice(literal.span)
+                    && let Some(value) = quoted.get(1..quoted.len().saturating_sub(1))
                     && translatable(value, self.ignore)
                 {
-                    let text = super::collapse(value);
+                    let text = super::decoded(&super::collapse(value)).into_owned();
                     self.out.push(Candidate {
                         start: literal.span.start as usize,
                         end: literal.span.end as usize,
@@ -657,7 +660,7 @@ fn attributes_of(
         }
         let attr_start =
             start + whole.start() + (whole.as_str().len() - whole.as_str().trim_start().len());
-        let text = collapse(value);
+        let text = decoded(&collapse(value)).into_owned();
         out.push(Candidate {
             start: attr_start,
             end: start + whole.end(),
