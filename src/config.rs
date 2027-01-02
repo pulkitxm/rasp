@@ -148,6 +148,16 @@ fn text_of(file: &Path) -> Result<String> {
     })
 }
 
+fn file_in(dir: &Path) -> Option<PathBuf> {
+    let found: Vec<PathBuf> = FILE_NAMES
+        .iter()
+        .map(|name| dir.join(name))
+        .filter(|file| is_there(file))
+        .collect();
+    let readable = found.iter().find(|file| file.is_file());
+    readable.or_else(|| found.first()).cloned()
+}
+
 pub(crate) fn has_file(dir: &Path) -> bool {
     FILE_NAMES.iter().any(|name| is_there(&dir.join(name)))
 }
@@ -609,11 +619,7 @@ fn layers(start: &Path, explicit: Option<&Path>) -> Result<Layers> {
     let mut boundary = None;
     let mut dir = Some(start);
     while let Some(current) = dir {
-        if let Some(candidate) = FILE_NAMES
-            .iter()
-            .map(|name| current.join(name))
-            .find(|candidate| is_there(candidate))
-        {
+        if let Some(candidate) = file_in(current) {
             let text = text_of(&candidate)?;
             let parsed = table(&text, &candidate);
             let stop = parsed
@@ -902,10 +908,7 @@ impl Tree {
             }
             _ => None,
         };
-        let own = FILE_NAMES
-            .iter()
-            .map(|name| dir.join(name))
-            .find(|candidate| is_there(candidate));
+        let own = file_in(dir);
         let home = match (own, above) {
             (Some(file), above) if !self.skips(dir, above.as_deref()) => {
                 let home = Self::layered(dir, file, above.as_deref());

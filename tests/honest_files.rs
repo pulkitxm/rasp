@@ -1085,3 +1085,16 @@ fn a_rasp_toml_behind_a_link_that_leads_nowhere_is_not_passed_over() {
         assert_eq!(project.rasp(&["check"]).code, Some(0));
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn a_good_rasp_toml_with_a_dot_counts_beside_a_link_that_leads_nowhere() {
+    let project = Project::new(&[
+        (".rasp.toml", b"exclude = [\"a.js\"]\n"),
+        ("a.js", b"debugger;\n"),
+        ("b.js", b"export {};\n"),
+    ]);
+    std::os::unix::fs::symlink("../shared/rasp.toml", project.root().join("rasp.toml")).unwrap();
+    let ran = project.rasp(&["lint"]);
+    assert_eq!(ran.code, Some(0), "{}", ran.both());
+}
