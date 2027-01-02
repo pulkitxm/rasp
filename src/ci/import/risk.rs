@@ -1179,13 +1179,24 @@ impl Project {
 
     fn risk_of_npm_script(&self, name: &str) -> Option<String> {
         let scripts = self.npm_scripts();
-        if name.contains('$') || name.starts_with('/') {
-            return Some(KNOWN_LATE.to_owned());
-        }
+        let pattern = name
+            .strip_prefix('/')
+            .map(|rest| rest.strip_suffix('/').map(regex::Regex::new));
+        let pattern = match pattern {
+            _ if name.contains('$') && pattern.is_none() => return Some(KNOWN_LATE.to_owned()),
+            Some(Some(Ok(pattern))) => Some(pattern),
+            Some(_) => return Some(KNOWN_LATE.to_owned()),
+            None => None,
+        };
         let wanted = globset::Glob::new(name).ok()?.compile_matcher();
+        let is_wanted = |known: &str| {
+            pattern
+                .as_ref()
+                .map_or_else(|| wanted.is_match(known), |pattern| pattern.is_match(known))
+        };
         scripts
             .keys()
-            .filter(|known| wanted.is_match(known))
+            .filter(|known| is_wanted(known))
             .flat_map(|name| [format!("pre{name}"), name.clone(), format!("post{name}")])
             .filter(|name| self.first_visit(&format!("npm:{name}")))
             .filter_map(|name| scripts.get(&name)?.as_str())
