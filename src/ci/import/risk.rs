@@ -1667,9 +1667,13 @@ fn risk_of_copying(name: &str, words: &[String], project: &Project) -> Option<&'
     if name == "mv" || name == "Move-Item" {
         targets.extend(sources.iter().map(|source| (*source).clone()));
     }
+    let is_deep = ['a', 'r', 'R'].iter().any(|flag| has_short(words, *flag))
+        || words.iter().any(|word| word == "--recursive");
+    let is_a_build = |source: &str| is_deep && has_part(source, &["dist"]);
     let from_a_template = sources
         .iter()
-        .any(|source| has_part(program(source), TEMPLATES));
+        .map(|source| program(source))
+        .any(|source| has_part(source, TEMPLATES) && !is_a_build(source));
     targets
         .iter()
         .find_map(writes)

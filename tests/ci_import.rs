@@ -4144,6 +4144,20 @@ fn a_job_waits_for_what_a_left_out_build_would_hand_it() {
 }
 
 #[test]
+fn a_built_folder_that_is_copied_is_no_template() {
+    takes_over(
+        &[("src/a.ts", "")],
+        &["cp -pr dist dist-node", "cp -R ./build/dist out"],
+        &[
+            "cp config.dist config.ini",
+            "cp .env.dist .env",
+            "cp -r dist src/a.ts",
+            "cp -r example settings",
+        ],
+    );
+}
+
+#[test]
 fn a_script_that_makes_the_test_data_again_is_no_check() {
     let dir = project(".");
     let root = dir.path();
