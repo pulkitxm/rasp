@@ -427,3 +427,16 @@ fn long_texts_to_translate_come_in_parts() {
     assert!((1..150).contains(&items.len()), "{}", items.len());
     assert!(content.to_string().len() < 45_000);
 }
+
+#[test]
+fn an_empty_path_is_not_the_whole_project() {
+    let text = b"const  a = 1  \n";
+    let project = project(&[("a.js", text)]);
+    let calls =
+        ["fix", "format", "lint", "check", "spell"].map(|tool| (tool, json!({ "paths": [""] })));
+    for answer in &answers(project.path(), &calls)[1..] {
+        let told = answer["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(told.contains("`paths` has an empty entry"), "{answer}");
+    }
+    assert_eq!(std::fs::read(project.path().join("a.js")).unwrap(), text);
+}

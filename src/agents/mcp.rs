@@ -537,6 +537,12 @@ pub(super) fn path_args(args: &Value, root: &Path) -> Result<Vec<PathBuf>, ToolE
             let text = item
                 .as_str()
                 .ok_or_else(|| ToolError("every entry in `paths` must be a string".to_owned()))?;
+            if text.trim().is_empty() {
+                return Err(ToolError(
+                    "`paths` has an empty entry; name a file or folder, or leave `paths` out to cover the whole project"
+                        .to_owned(),
+                ));
+            }
             let path = root.join(text).canonicalize().map_err(|_| {
                 ToolError(format!(
                     "no such path `{text}` under {}; pass paths relative to the project root",
