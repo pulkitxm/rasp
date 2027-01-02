@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createHash, generateKeyPairSync } from "node:crypto";
 import {
+  copyFileSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -220,6 +221,93 @@ describe("published versions never change", () => {
     server.stop(true);
     expect(code).toBe(1);
     expect(await new Response(check.stderr).text()).toContain("is gone");
+  });
+
+  test("allows a missing index for one run, and nothing else", async () => {
+    const { privatePem, publicPem } = keyPair();
+    const repo = folder();
+    for (const name of ["doctor.mjs", "doctor-packs.mjs", "binary.mjs"]) {
+      mkdirSync(join(repo, "site/scripts"), { recursive: true });
+      copyFileSync(
+        join(import.meta.dir, "../scripts", name),
+        join(repo, "site/scripts", name),
+      );
+    }
+    mkdirSync(join(repo, "data/doctor/keys"), { recursive: true });
+    writeFileSync(join(repo, "data/doctor/keys/key.pem"), publicPem);
+    const sign = (index) =>
+      signEnvelope(
+        unsignedEnvelope(index),
+        privatePem,
+        trustedKeys(join(repo, "data/doctor/keys")),
+        { ref: "refs/heads/main" },
+      );
+    const built = join(repo, "index.json");
+    writeFileSync(
+      built,
+      unsignedEnvelope(buildIndex(packs().slice(0, 1), now + 1000)),
+    );
+    const answers = {
+      "/gone": [404, ""],
+      "/broken": [500, ""],
+      "/forbidden": [403, ""],
+      "/page": [200, "<html></html>"],
+      "/null": [200, "null"],
+      "/unsigned": [200, unsignedEnvelope(buildIndex([], now))],
+      "/more": [200, sign(buildIndex(packs(), now))],
+      "/same": [200, sign(buildIndex(packs().slice(0, 1), now))],
+    };
+    const server = Bun.serve({
+      port: 0,
+      fetch: (request) => {
+        const [status, body] = answers[new URL(request.url).pathname];
+        return new Response(body, { status });
+      },
+    });
+    const check = async (path, ...flags) => {
+      const run = Bun.spawn(
+        [
+          "node",
+          "--import",
+          "data:text/javascript,const wait = setTimeout; globalThis.setTimeout = (done, ms, ...rest) => wait(done, ms / 100, ...rest)",
+          join(repo, "site/scripts/doctor.mjs"),
+          "check-published",
+          ...flags,
+          repo,
+          `http://127.0.0.1:${server.port}${path}`,
+        ],
+        { stdout: "pipe", stderr: "pipe" },
+      );
+      const said = await Promise.all([
+        new Response(run.stdout).text(),
+        new Response(run.stderr).text(),
+      ]);
+      return [await run.exited, said.join("")];
+    };
+    const allowed = Object.fromEntries(
+      await Promise.all(
+        Object.keys(answers).map(async (path) => [
+          path,
+          await check(path, "--allow-missing"),
+        ]),
+      ),
+    );
+    const plain = await check("/gone");
+    server.stop(true);
+    expect(allowed).toEqual({
+      "/gone": [0, expect.stringContaining("no published pack was compared")],
+      "/broken": [1, expect.stringContaining("answered 500")],
+      "/forbidden": [1, expect.stringContaining("answered 403")],
+      "/page": [1, expect.stringContaining("SyntaxError")],
+      "/null": [1, expect.stringContaining("TypeError")],
+      "/unsigned": [1, expect.stringContaining("does not verify")],
+      "/more": [
+        1,
+        expect.stringContaining("example/a 1.0.0 is published but missing"),
+      ],
+      "/same": [0, expect.stringContaining("is unchanged in this build")],
+    });
+    expect(plain).toEqual([1, expect.stringContaining("is gone")]);
   });
 
   test("refuses an index whose serial does not go up", () => {

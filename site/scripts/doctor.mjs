@@ -61,11 +61,12 @@ function publish() {
   say(`published ${packs.length} pack versions`);
 }
 
-async function fetchPublished(url) {
+async function fetchPublished(url, allowMissing) {
   for (let attempt = 1; ; attempt++) {
     try {
       const response = await fetch(url, { signal: AbortSignal.timeout(20000) });
       if (response.status === 404) {
+        if (allowMissing) return undefined;
         console.error(
           `doctor: ${url} is gone, so no published pack could be compared`,
         );
@@ -80,12 +81,19 @@ async function fetchPublished(url) {
   }
 }
 
-async function checkPublished(directory, url) {
+async function checkPublished(directory, url, allowMissing) {
   const built = JSON.parse(
     JSON.parse(readFileSync(join(directory, "index.json"), "utf8")).index,
   );
+  const published = await fetchPublished(url, allowMissing);
+  if (published === undefined) {
+    say(
+      `${url} is gone, which this run allows, so no published pack was compared`,
+    );
+    return;
+  }
   const problems = changedReleases(
-    openEnvelope(await fetchPublished(url), trustedKeys(keysDir)),
+    openEnvelope(published, trustedKeys(keysDir)),
     built,
   );
   if (problems.length) {
@@ -112,6 +120,7 @@ const { positionals, values } = parseArgs({
   options: {
     "key-file": { type: "string" },
     "allow-test-key": { type: "boolean", default: false },
+    "allow-missing": { type: "boolean", default: false },
   },
 });
 const [command, ...rest] = positionals;
@@ -119,12 +128,12 @@ const [command, ...rest] = positionals;
 if (command === "publish") {
   publish();
 } else if (command === "check-published" && rest.length === 2) {
-  await checkPublished(resolve(rest[0]), rest[1]);
+  await checkPublished(resolve(rest[0]), rest[1], values["allow-missing"]);
 } else if (command === "sign" && rest.length === 1 && values["key-file"]) {
   signDirectory(resolve(rest[0]), values["key-file"], values["allow-test-key"]);
 } else {
   console.error(
-    "usage: doctor.mjs publish | check-published <dir> <url> | sign <dir> --key-file <pem> [--allow-test-key]",
+    "usage: doctor.mjs publish | check-published <dir> <url> [--allow-missing] | sign <dir> --key-file <pem> [--allow-test-key]",
   );
   process.exit(2);
 }
