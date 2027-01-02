@@ -444,3 +444,23 @@ fn a_python_rule_from_standard_input_keeps_what_must_not_be_fixed() {
     let out = child.wait_with_output().unwrap();
     assert_eq!(String::from_utf8_lossy(&out.stdout), UNUSED.1);
 }
+
+#[test]
+fn a_folder_that_starts_afresh_takes_no_level_from_above() {
+    let above = "[rules]\n\"oxlint/eslint/no-debugger\" = \"off\"\n\"ruff/F401\" = \"off\"\n";
+    for (own, code) in [("root = true\n", 1), ("", 0)] {
+        let files = [
+            ("rasp.toml", above),
+            ("part/rasp.toml", own),
+            ("a.js", "debugger;\n"),
+            ("part/a.js", "debugger;\n"),
+            ("part/a.py", "import os\n"),
+        ];
+        let run = lint(&files, &[]);
+        assert_eq!(run.code, Some(code), "{own}: {}", run.said);
+        for file in ["part/a.js:1", "part/a.py:1"] {
+            assert_eq!(run.said.contains(file), code == 1, "{own}: {}", run.said);
+        }
+        assert!(!run.said.contains("\na.js:1"), "{own}: {}", run.said);
+    }
+}
