@@ -43,7 +43,7 @@ impl Repo {
         self.pipe(args, "")
     }
 
-    fn pipe(&self, args: &[&str], text: &str) -> (i32, String) {
+    fn pipe(&self, args: &[&str], text: impl AsRef<[u8]>) -> (i32, String) {
         let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
             .args(args)
             .current_dir(&self.root)
@@ -56,7 +56,7 @@ impl Repo {
             .spawn()
             .unwrap();
         let mut stdin = child.stdin.take().unwrap();
-        stdin.write_all(text.as_bytes()).unwrap();
+        stdin.write_all(text.as_ref()).unwrap();
         drop(stdin);
         let output = child.wait_with_output().unwrap();
         let out = [output.stdout, output.stderr].concat();
@@ -317,6 +317,11 @@ fn the_size_of_piped_text_counts_and_not_the_size_of_the_file() {
             let (code, out) = repo.pipe(&args, long);
             assert_eq!(code, 0, "{name}: {out}");
             assert!(out.contains("is left out by `max_size`"), "{name}: {out}");
+            let damaged = |text: &str| [b"\xff".as_slice(), text.as_bytes()].concat();
+            let (code, out) = repo.pipe(&args, damaged(short));
+            assert_eq!(code, 2, "{name}: {out}");
+            let (code, out) = repo.pipe(&args, damaged(long));
+            assert_eq!(code, 0, "{name}: {out}");
         }
     }
 }

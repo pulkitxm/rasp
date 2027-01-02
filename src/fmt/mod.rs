@@ -1220,13 +1220,17 @@ fn name_skip(rel: &str) -> Option<&'static str> {
     engine::name_skip(rel).or_else(|| crate::keep::is_a_lockfile(rel).then_some("lock file"))
 }
 
-pub(crate) fn left_out(root: &Path, rel: &str, resolver: &Resolver) -> Result<bool> {
+pub(crate) fn left_out(
+    root: &Path,
+    rel: &str,
+    resolver: &Resolver,
+    size: impl Fn() -> u64,
+) -> Result<bool> {
     let path = root.join(rel);
     let Some(kind) = Kind::of_file(&path, rel) else {
         return Ok(true);
     };
-    if matches!(kind, Kind::External(tool) if off_by(resolver, &path, tool, || size_of(&path)).is_some())
-    {
+    if matches!(kind, Kind::External(tool) if off_by(resolver, &path, tool, &size).is_some()) {
         return Ok(true);
     }
     if kind == RUST {
@@ -1245,7 +1249,7 @@ pub(crate) fn left_out(root: &Path, rel: &str, resolver: &Resolver) -> Result<bo
         let is_minified = |included| Keep::skips_layout(rel, &head, included).is_some();
         return Ok(resolver.included(&path).is_ok_and(is_minified)
             || resolver
-                .resolve_file(&path, kind.group())
+                .resolve_sized(&path, kind.group(), size)
                 .is_ok_and(|settings| settings.skip));
     };
     if tool == crate::tools::Formatter::Rubocop {
@@ -1278,7 +1282,8 @@ impl Report {
                 .par_iter_mut()
                 .filter(|file| !file.by_design && is_unread(&file.reason))
                 .try_for_each(|file| {
-                    if left_out(root, &file.path, resolver)? {
+                    let size = || size_of(&root.join(&file.path));
+                    if left_out(root, &file.path, resolver, size)? {
                         (file.by_design, file.said) = (true, true);
                     }
                     Ok(())

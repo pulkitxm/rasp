@@ -4543,7 +4543,8 @@ fn format_stdin(
         if !flags.dry() {
             rasp_write::stdout().lock().write_all(&bytes)?;
         }
-        if ignored || fmt::skips_the_name(&rel) || fmt::left_out(root, &rel, resolver)? {
+        let size = || fmt::length_of(&bytes);
+        if ignored || fmt::skips_the_name(&rel) || fmt::left_out(root, &rel, resolver, size)? {
             return Ok(0);
         }
         if flags.dry() {
