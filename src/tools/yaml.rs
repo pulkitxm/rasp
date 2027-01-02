@@ -17,6 +17,8 @@ mod config;
 mod indent;
 mod key;
 mod lines;
+#[cfg(test)]
+mod parity;
 mod remarks;
 mod silenced;
 mod spacing;

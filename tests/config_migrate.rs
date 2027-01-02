@@ -356,7 +356,7 @@ fn a_repo_without_old_configs_has_nothing_to_migrate() {
     let repo = Repo::new(&[("README.md", "# shop\n")]);
     let out = repo.rasp(&["config", "migrate"]);
     assert!(
-        out.starts_with("Found no knip, depcheck, typos, actionlint, oxlint, ESLint, Biome, Prettier, swift-format, Black, isort or Flake8 config to migrate in "),
+        out.starts_with("Found no knip, depcheck, typos, actionlint, yamllint, oxlint, ESLint, Biome, Prettier, swift-format, Black, isort or Flake8 config to migrate in "),
         "{out}"
     );
     assert_eq!(out.lines().count(), 1, "{out}");
@@ -809,4 +809,47 @@ fn an_eslintrc_does_not_change_a_table_that_is_already_there() {
     assert_eq!(repo.read("rasp.toml"), config, "{out}");
     assert!(!repo.exists(".eslintrc.json"), "{out}");
     assert!(!repo.exists(".oxlintrc.json"), "{out}");
+}
+
+#[test]
+fn a_yamllint_config_moves_into_the_yaml_table() {
+    let old = "extends: default\nignore: |\n  legacy/\n  !legacy/own.yaml\nrules:\n  document-start: disable\n  truthy:\n    check-keys: false\n  braces:\n    max-spaces-inside: 1\n  quoted-strings: enable\n";
+    let repo = Repo::new(&[
+        (".yamllint", old),
+        ("shop.yaml", "a: { b: 1 }\non: yes\n"),
+        ("legacy/shop.yaml", "a: 1\na: 2\n"),
+    ]);
+    let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+    for part in [
+        ".yamllint -> [lint.yaml] in rasp.toml",
+        "not imported ignore: !legacy/own.yaml",
+        "not imported quoted-strings",
+        "kept .yamllint: 2 settings not imported",
+    ] {
+        assert!(out.contains(part), "{part}: {out}");
+    }
+    let config: toml::Table = repo.read("rasp.toml").parse().unwrap();
+    let yaml = &config["lint"]["yaml"];
+    assert_eq!(yaml["exclude"][0].as_str(), Some("legacy/"));
+    let rules = &yaml["rules"];
+    assert_eq!(rules["trailing-spaces"].as_str(), Some("error"));
+    assert_eq!(rules["truthy"]["level"].as_str(), Some("warn"));
+    assert_eq!(rules["truthy"]["check_keys"].as_bool(), Some(false));
+    assert_eq!(rules["braces"]["max_spaces_inside"].as_integer(), Some(1));
+    assert!(rules.get("document-start").is_none(), "{rules}");
+    let (code, out) = repo.rasp_with(&["lint"], None);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("2:5"), "{out}");
+    assert!(!out.contains("yaml/duplicate-keys"), "{out}");
+}
+
+#[test]
+fn a_moved_yamllint_config_is_removed_when_nothing_is_lost() {
+    let repo = Repo::new(&[
+        (".yamllint.yml", "extends: relaxed\n"),
+        ("a.yaml", "a: 1\n"),
+    ]);
+    let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+    assert!(out.contains("rasp reads [lint.yaml]"), "{out}");
+    assert!(!repo.exists(".yamllint.yml"));
 }
