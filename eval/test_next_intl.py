@@ -252,6 +252,15 @@ class Moves(unittest.TestCase):
             self.assertEqual(kept, [pages, {}])
             self.assertEqual(next_intl.kept_pages(Path(folder) / "before.json"), kept)
 
+    def test_a_service_of_a_project_is_answered_from_the_list(self):
+        project = {"answer": '[{"id": "1"}]', "env": {"SERVICE": "{service}/v1", "MODE": "plain"}}
+        with next_intl.answering(project) as answered:
+            self.assertEqual(answered["env"]["MODE"], "plain")
+            with next_intl.urllib.request.urlopen(answered["env"]["SERVICE"]) as reply:
+                self.assertEqual(json.loads(reply.read()), [{"id": "1"}])
+        with next_intl.answering({"env": {}}) as answered:
+            self.assertEqual(answered, {"env": {}})
+
     def test_the_package_is_put_aside_and_back_for_the_next_run(self):
         with tempfile.TemporaryDirectory() as folder:
             top, aside = Path(folder) / "top", Path(folder) / "aside"

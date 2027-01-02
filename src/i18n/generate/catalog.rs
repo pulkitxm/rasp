@@ -276,9 +276,9 @@ impl Catalog {
         .collect()
     }
 
-    pub(crate) fn messages(&self, locale: &str, raws: &Raws) -> (Value, Vec<&String>) {
+    pub(crate) fn messages(&self, locale: &str, raws: &Raws) -> (Value, usize) {
         let mut messages = Map::new();
-        let mut borrowed = Vec::new();
+        let mut borrowed = 0;
         let own = self.read.get(locale).map(|read| &read.texts);
         let source = self.read.get(&self.source).map(|read| &read.texts);
         let keys: BTreeSet<&String> = own
@@ -288,9 +288,7 @@ impl Catalog {
             .collect();
         for key in keys {
             let found = own.and_then(|texts| texts.get(key));
-            if found.is_none() {
-                borrowed.push(key);
-            }
+            borrowed += usize::from(found.is_none());
             if let Some(text) = found.or_else(|| source?.get(key)) {
                 drop(messages.insert(key.clone(), icu::compiled(&text.parts)));
             }
@@ -304,9 +302,24 @@ impl Catalog {
         (Value::Object(messages), borrowed)
     }
 
-    pub(crate) fn picked(
+    pub(crate) fn missing(&self, locale: &str, used: &BTreeSet<String>) -> Vec<String> {
+        let has = |locale: &str, key: &str| match key.strip_prefix("raw:") {
+            Some(key) => self.tree(locale).and_then(|tree| at(tree, key)).is_some(),
+            None => self
+                .read
+                .get(locale)
+                .is_some_and(|read| read.texts.contains_key(key)),
+        };
+        let gone = used
+            .iter()
+            .filter(|key| has(&self.source, key) && !has(locale, key));
+        gone.map(|key| key.trim_start_matches("raw:").to_owned())
+            .collect()
+    }
+
+    pub(crate) fn picked<'u>(
         &self,
-        uses: &[Use],
+        uses: impl Iterator<Item = &'u Use> + Clone,
         raws: &Raws,
         reads_elsewhere: bool,
     ) -> BTreeSet<String> {
@@ -316,7 +329,7 @@ impl Catalog {
             .flat_map(|read| read.texts.keys().map(String::as_str))
             .collect();
         let mut picked = BTreeSet::new();
-        for each in uses.iter().filter(|each| !each.is_raw) {
+        for each in uses.clone().filter(|each| !each.is_raw) {
             match &each.key {
                 Key::Exact(key) => {
                     picked.extend(every.get(key.as_str()).map(|key| (*key).to_owned()));
@@ -328,7 +341,7 @@ impl Catalog {
                 }
             }
         }
-        let wanted = Raws::of(uses.iter(), reads_elsewhere);
+        let wanted = Raws::of(uses, reads_elsewhere);
         let holder = |key: &String| {
             let held = self.raw_keys(raws);
             let above = held

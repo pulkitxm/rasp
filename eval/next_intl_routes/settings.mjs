@@ -32,6 +32,7 @@ export const prefixes: { readonly [locale in Locale]?: string } = ${json(prefixe
 export const pathnames = ${json(pathnames)}${pathnames ? " as const" : ""};
 export const domains: readonly Domain[] | undefined = ${json(places)};
 export const isRouted: boolean = true;
+export const refusesUnknown: boolean = false;
 export const detectLocale: boolean | "cookie" = ${json(localeDetection)};
 export const alternateLinks: boolean = ${json(alternateLinks)};
 export const cookie: CookieOptions | undefined = ${json(cookie)};

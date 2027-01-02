@@ -9,6 +9,7 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 import tomllib
 import urllib.error
@@ -18,6 +19,7 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from difflib import SequenceMatcher
 from html.parser import HTMLParser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import next_intl_browser as browser
@@ -545,10 +547,6 @@ def average(pages, name):
     return round(sum(values) / len(values)) if values else 0
 
 
-def total(pages):
-    return sum(seen.scripts for seen in pages.values() if seen.scripts)
-
-
 def compare(name, project, rasp, work, types=None, is_again=False):
     if not (is_again and (work / "before.json").exists()):
         shutil.rmtree(work, ignore_errors=True)
@@ -563,13 +561,42 @@ def compare(name, project, rasp, work, types=None, is_again=False):
         "changed": [],
     }
     try:
-        steps(result, project, rasp, work, types)
+        with answering(project) as project:
+            steps(result, project, rasp, work, types)
     except Refused as error:
         result |= {"refused": True, "left": left_over(str(error)), "error": str(error)}
     except Failed as error:
         result["error"] = str(error)
     (work / "result.json").write_text(json.dumps(result, indent=2, ensure_ascii=False), "utf-8")
     return result
+
+
+@contextmanager
+def answering(project):
+    if "answer" not in project:
+        yield project
+        return
+    answer = project["answer"].encode()
+
+    class Service(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(answer)))
+            self.end_headers()
+            self.wfile.write(answer)
+
+        def log_message(self, *_):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Service) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        place = f"http://127.0.0.1:{server.server_port}"
+        env = {name: value.replace("{service}", place) for name, value in project.get("env", {}).items()}
+        try:
+            yield {**project, "env": env}
+        finally:
+            server.shutdown()
 
 
 def before_the_move(result, project, work, log):

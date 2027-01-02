@@ -447,10 +447,13 @@ impl Found {
         }
         let template = paths.first().map_or("", String::as_str);
         for each in &generated.borrowed {
-            let (locale, first) = (&each.locale, &each.first);
+            let (locale, used) = (&each.locale, &each.used);
+            let Some(first) = used.first() else {
+                continue;
+            };
             let named = template.replace(texts::LOCALE, locale);
             let named = named.split(texts::NAMESPACE).next().unwrap_or_default();
-            let count = plural(each.count, "text");
+            let count = plural(used.len(), "text");
             let shown = self.base.as_ref().map_or_else(
                 || "the name of the text is shown now".to_owned(),
                 |base| format!("the text in {base} is shown now"),

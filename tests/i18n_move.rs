@@ -615,7 +615,7 @@ fn a_javascript_project_moves_too() {
 
 #[test]
 fn helpers_of_the_request_configuration_go_with_it() {
-    let app = App::new();
+    let app = without_named_formats();
     app.write(
         REQUEST,
         "import { getRequestConfig } from \"next-intl/server\";\nimport { routing } from \"./routing\";\n\ntype Texts = { [key: string]: string | Texts };\n\nfunction merged(base: Texts, over: Texts): Texts {\n  const out = { ...base };\n  for (const [key, value] of Object.entries(over)) {\n    out[key] = typeof value === \"object\" ? merged(base[key] as Texts, value) : value;\n  }\n  return out;\n}\n\nexport default getRequestConfig(async ({ requestLocale }) => {\n  const locale = (await requestLocale) ?? routing.defaultLocale;\n  const english = (await import(`../../messages/${routing.defaultLocale}.json`)).default;\n  const own = (await import(`../../messages/${locale}.json`)).default;\n  return { locale, messages: merged(english, own) };\n});\n",
@@ -664,8 +664,20 @@ const REFUSALS: [&str; 9] = [
     "async ({ requestLocale }) => { const locale = known(await requestLocale); return { locale, messages: (await import(`../../messages/${locale}.json`)).default }; }",
 ];
 
-fn asks(body: &str) -> App {
+fn without_named_formats() -> App {
     let app = App::new();
+    let page = "src/app/[locale]/about/page.tsx";
+    app.replace(
+        page,
+        "(opened, \"short\")",
+        "(opened, { month: \"short\" })",
+    );
+    app.replace(page, "(1234.5, \"price\")", "(1234.5)");
+    app
+}
+
+fn asks(body: &str) -> App {
+    let app = without_named_formats();
     app.write(
         REQUEST,
         &format!(
@@ -720,7 +732,7 @@ fn a_format_that_is_defined_nowhere_stops_the_move_of_a_typed_app() {
     let app = App::new();
     app.replace(REQUEST, price, "");
     let out = app.refuses(
-        "src/app/[locale]/about/page.tsx:20 the format `price` is defined nowhere, so the value is shown without one: define it in [i18n.generate.formats.number]",
+        "src/app/[locale]/about/page.tsx:19 the format `price` is defined nowhere, so the value is shown without one: define it in [i18n.generate.formats.number]",
     );
     assert!(!out.contains("`short`"), "{out}");
     app.write(
@@ -857,7 +869,7 @@ fn a_text_that_one_language_lacks_stops_the_move() {
     let (code, out) = rasp(app.0.path(), &["i18n", "migrate", "--write"]);
     assert_eq!(code, 1, "{out}");
     assert!(
-        out.contains("messages/de.json:1 de has no translation of"),
+        out.contains("messages/de.json:1 de has no translation of 1 text, such as `Nav.home`"),
         "{out}"
     );
     assert!(
@@ -866,6 +878,21 @@ fn a_text_that_one_language_lacks_stops_the_move() {
     );
     assert!(out.contains("Wrote nothing"), "{out}");
     assert!(before == app.everything(), "files changed:\n{out}");
+}
+
+#[test]
+fn a_missing_text_that_no_code_uses_does_not_stop_the_move() {
+    let app = app_with_a_missing_text("  return { locale, messages: own };\n");
+    app.write(
+        "src/app/page.tsx",
+        "import { useTranslations } from \"next-intl\";\n\nexport default function Home() {\n  const t = useTranslations(\"home\");\n  return <p>{t(\"title\")}</p>;\n}\n",
+    );
+    app.write(
+        "messages/en.json",
+        "{\"home\": {\"title\": \"Shop\"}, \"Nav\": {\"home\": \"Home\"}}\n",
+    );
+    let out = app.moves();
+    assert!(!out.contains("has no translation of"), "{out}");
 }
 
 #[test]

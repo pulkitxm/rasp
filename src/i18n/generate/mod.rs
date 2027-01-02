@@ -114,7 +114,7 @@ pub(crate) struct Generated {
 pub(crate) struct Borrowed {
     pub(crate) locale: String,
     pub(crate) count: usize,
-    pub(crate) first: String,
+    pub(crate) used: Vec<String>,
 }
 
 pub(crate) fn folder_of(root: &Path, config: &Generate) -> String {
@@ -163,7 +163,7 @@ pub(crate) fn generate(
     let sent = code.sent();
     let modules = code.modules();
     let every = modules.values().flat_map(|module| &module.uses);
-    let raws = Raws::of(every, reads_raw_elsewhere);
+    let raws = Raws::of(every.clone(), reads_raw_elsewhere);
     let mut notes = broken(&catalog, &raws);
     if !options.strict {
         for (path, module) in &modules {
@@ -189,7 +189,12 @@ pub(crate) fn generate(
     add("texts.ts", catalog.types());
     let picked: BTreeMap<&String, BTreeSet<String>> = sent
         .iter()
-        .map(|(scope, uses)| (scope, catalog.picked(uses, &raws, reads_raw_elsewhere)))
+        .map(|(scope, uses)| {
+            (
+                scope,
+                catalog.picked(uses.iter(), &raws, reads_raw_elsewhere),
+            )
+        })
         .collect();
     add(
         "client-texts.ts",
@@ -204,14 +209,17 @@ pub(crate) fn generate(
         ),
     );
     add("messages/index.ts", loaders(&catalog));
+    let used = catalog.picked(every, &raws, reads_raw_elsewhere);
     let mut borrowings = Vec::new();
     for locale in &catalog.locales {
         let (messages, borrowed) = catalog.messages(locale, &raws);
-        borrowings.extend(borrowed.first().map(|first| Borrowed {
-            locale: locale.clone(),
-            count: borrowed.len(),
-            first: (*first).clone(),
-        }));
+        if borrowed > 0 {
+            borrowings.push(Borrowed {
+                locale: locale.clone(),
+                count: borrowed,
+                used: catalog.missing(locale, &used),
+            });
+        }
         add(
             &format!("messages/{locale}.ts"),
             format!(
