@@ -284,7 +284,7 @@ fn a_huge_comment_stops_at_the_time_limit() {
     for code in [
         format!("/* {words}*/\nint a;\n"),
         format!("// {words}\nint a;\n"),
-        format!("const char *a = \"{words}\";\n"),
+        format!("const char *a = \"{}\";\n", words.replace('o', "\u{f6}")),
     ] {
         let started = Instant::now();
         let failure = formatted("BasedOnStyle: LLVM\n", "x.cpp", &code, limits).unwrap_err();

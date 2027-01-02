@@ -12,6 +12,7 @@ const STEEPEST: u64 = 5;
 const SMALLEST_FIRST_STEP: u64 = 1_000_000;
 
 const FORMATTED: &[(&str, &str)] = &[
+    ("a.c", "string_without_spaces"),
     ("a.html", "open_double_braces"),
     ("a.html", "open_triple_braces"),
     ("a.html", "open_hash_braces"),

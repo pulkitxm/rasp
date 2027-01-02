@@ -2101,6 +2101,13 @@ pub(crate) const WIDE: &[Case] = &[
     ),
     many("a.c", "includes", "", "#include \"a§.h\"\n", ""),
     many(
+        "a.c",
+        "string_without_spaces",
+        "const char *a = \"",
+        "QWxhZGRpbjpvcGVu",
+        "\";\n",
+    ),
+    many(
         "a.java",
         "methods",
         "class A {\n",

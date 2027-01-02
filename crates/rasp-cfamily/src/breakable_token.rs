@@ -608,6 +608,7 @@ pub struct BreakableStringLiteral<'a, 's> {
     prefix: &'static str,
     postfix: &'static str,
     line: &'a str,
+    is_plain: bool,
     unbreakable_tail_length: u32,
 }
 
@@ -633,18 +634,21 @@ impl<'a, 's> BreakableStringLiteral<'a, 's> {
             prefix,
             postfix,
             line,
+            is_plain: line.bytes().all(|byte| matches!(byte, b' '..=b'~')),
             unbreakable_tail_length,
         }
     }
 
     fn remaining_length(&self, offset: u32, start_column: u32) -> u32 {
+        let rest = tail(self.line, offset as usize);
+        let width = if self.is_plain {
+            saturate(rest.len())
+        } else {
+            column_width_with_tabs(rest, start_column, self.style.tab_width)
+        };
         self.unbreakable_tail_length
             .wrapping_add(saturate(self.postfix.len()))
-            .wrapping_add(column_width_with_tabs(
-                tail(self.line, offset as usize),
-                start_column,
-                self.style.tab_width,
-            ))
+            .wrapping_add(width)
     }
 
     fn content_start_column(&self) -> u32 {
