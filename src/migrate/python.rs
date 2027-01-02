@@ -248,7 +248,12 @@ pub(crate) fn exclude_globs(pattern: &str) -> Option<Vec<String>> {
     Some(globs)
 }
 
-fn black(files: &Files, writer: &mut Writer, sources: &mut Vec<Source>) -> Result<()> {
+fn black(
+    files: &Files,
+    writer: &mut Writer,
+    sources: &mut Vec<Source>,
+    has_flake8: bool,
+) -> Result<()> {
     let Some(table) = pyproject_table(files, "black")? else {
         return Ok(());
     };
@@ -257,6 +262,10 @@ fn black(files: &Files, writer: &mut Writer, sources: &mut Vec<Source>) -> Resul
         files.path("pyproject.toml"),
         vec!["tool", "black"],
     ));
+    let has_width = table.contains_key("line-length");
+    if has_flake8 && !has_width && writer.integer(&[], "line-length").is_none() {
+        writer.set(&mut source, &[], "line-length", BLACK_WIDTH.into());
+    }
     for (key, raw) in table {
         let shown = format!("{key} = {}", raw.shown());
         match key.as_str() {
@@ -869,7 +878,7 @@ pub(crate) fn import(files: &mut Files, sources: &mut Vec<Source>) -> Result<()>
         return Ok(());
     }
     let mut writer = Writer::open(files)?;
-    black(files, &mut writer, sources)?;
+    black(files, &mut writer, sources, has_flake8)?;
     flake8(files, &mut writer, sources, has_black)?;
     let width = writer.integer(&[], "line-length").unwrap_or(BLACK_WIDTH);
     isort(files, &mut writer, sources, width)?;
