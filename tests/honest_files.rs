@@ -1090,7 +1090,7 @@ fn a_rasp_toml_behind_a_link_that_leads_nowhere_is_not_passed_over() {
 #[test]
 fn a_good_rasp_toml_with_a_dot_counts_beside_a_link_that_leads_nowhere() {
     let project = Project::new(&[
-        (".rasp.toml", b"exclude = [\"a.js\"]\n"),
+        (".rasp.toml", b"[files]\nexclude = [\"a.js\"]\n"),
         ("a.js", b"debugger;\n"),
         ("b.js", b"export {};\n"),
     ]);
