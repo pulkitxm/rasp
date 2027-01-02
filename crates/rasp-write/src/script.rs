@@ -4,6 +4,13 @@ use std::path::Path;
 
 const LONGEST_FIRST_LINE: u64 = 256;
 const WRAPPERS: [&str; 2] = ["gradlew", "mvnw"];
+const OTHER_LANGUAGES: [&str; 5] = [
+    "containerfile",
+    "dockerfile",
+    "gnumakefile",
+    "justfile",
+    "makefile",
+];
 const RUBY_PROGRAMS: [&str; 2] = ["ruby", "rake"];
 
 #[must_use]
@@ -30,6 +37,7 @@ impl ScriptKind {
             && path
                 .file_name()
                 .is_some_and(|name| WRAPPERS.iter().all(|wrapper| name != *wrapper))
+            && !is_named_after_another_language(path)
     }
 
     pub fn read(path: &Path) -> io::Result<Option<Self>> {
@@ -84,6 +92,14 @@ impl ScriptKind {
                 .then_some(Self::Ruby),
         }
     }
+}
+
+fn is_named_after_another_language(path: &Path) -> bool {
+    path.file_name().is_some_and(|name| {
+        OTHER_LANGUAGES
+            .iter()
+            .any(|other| name.eq_ignore_ascii_case(other))
+    })
 }
 
 fn ends_with_an_extension(path: &Path) -> bool {
@@ -153,6 +169,16 @@ mod tests {
         }
         for name in ["tool.txt", "gradlew", "mvnw"] {
             assert_eq!(of(name, "#!/bin/sh"), None, "{name}");
+        }
+        for name in [
+            "Dockerfile",
+            "dockerfile",
+            "Containerfile",
+            "Makefile",
+            "GNUmakefile",
+            "justfile",
+        ] {
+            assert_eq!(of(name, "#!/usr/bin/env python3"), None, "{name}");
         }
         assert_eq!(of(".tool", "#!/usr/bin/env ruby"), None);
         assert_eq!(of(".tool", "#!/bin/sh"), Some(ScriptKind::Shell));

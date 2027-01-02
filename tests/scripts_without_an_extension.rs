@@ -212,3 +212,30 @@ fn check_uses_the_rules_of_their_language() {
         ["bin/manage", "bin/serve"].map(|path| (path.to_owned(), "debug-leftovers".to_owned()));
     assert_eq!(all, expected);
 }
+
+#[test]
+fn a_name_that_tells_the_language_counts_more_than_the_first_line() {
+    let dir = project("");
+    let root = dir.path();
+    let image = "#!/usr/bin/env python3\nFROM python:3.13\nCMD exec serve\n";
+    for name in ["Dockerfile", "app/Containerfile"] {
+        std::fs::create_dir_all(root.join("app")).unwrap();
+        std::fs::write(root.join(name), image).unwrap();
+        let found = found(root, &["lint", "--output-format", "json", name]);
+        assert!(has(&found, name, "hadolint/DL3025"), "{name}: {found:?}");
+        assert!(
+            found.iter().all(|(_, rule)| !rule.starts_with("ruff/")),
+            "{name}: {found:?}"
+        );
+    }
+    std::fs::write(
+        root.join("Makefile"),
+        "#!/usr/bin/env python3\nall:\n\techo a\n",
+    )
+    .unwrap();
+    let output = command(root, &["fmt", "--check", "."]).output().unwrap();
+    let said = shown(&output);
+    for name in ["Dockerfile", "Containerfile", "Makefile"] {
+        assert!(!said.contains(name), "{name}: {said}");
+    }
+}
