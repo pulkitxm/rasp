@@ -155,6 +155,18 @@ export const sections = (recorded: string): Section[] => {
                 "Put them into one JSON or YAML file for each language, or into a folder for each language",
               ],
               [
+                "a language has no translation of some texts",
+                "next-intl shows visitors the names of these texts, and rasp would show the source language. Add the texts, for example with `rasp i18n translate`, or add `--force` if the source language is what you want",
+              ],
+              [
+                "a format is defined nowhere",
+                "The value was always shown without it. Define the format under `[i18n.generate.formats]`, or take its name out of the call",
+              ],
+              [
+                "when an unknown language is answered with 404",
+                'Write `unknown-locale = "not-found"` under `[i18n.generate]` for a 404, or `"default"` to show the default language',
+              ],
+              [
                 "`timeZone` is worked out for each request",
                 "Give it to `<I18nProvider timeZone={zone}>`, or set one `time-zone` under `[i18n.generate]`",
               ],
