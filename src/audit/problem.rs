@@ -347,6 +347,9 @@ pub(crate) fn minor(
         .collect()
 }
 
+const NOTHING_PAINTED: &str =
+    "the page itself painted nothing, and what a frame in it shows does not count";
+
 pub(crate) fn unscored(report: &Value) -> BTreeMap<String, String> {
     let why = |category: &Value| {
         references(category)
@@ -356,6 +359,9 @@ pub(crate) fn unscored(report: &Value) -> BTreeMap<String, String> {
             .find(|(_, audit)| text(audit, "scoreDisplayMode") == Some("error"))
             .map(|(id, audit)| {
                 let said = text(audit, "errorMessage").unwrap_or("it gave no reason");
+                if said.contains("NO_FCP") {
+                    return NOTHING_PAINTED.to_owned();
+                }
                 format!("the audit {id} broke: {said}")
             })
     };
