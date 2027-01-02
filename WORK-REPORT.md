@@ -10,7 +10,7 @@ In progress. Eight commits of `trial-growth` sit on `5a9b02bfe` (one-settings-fi
 - `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings` and the same with `--no-default-features` are clean on Linux.
 - A limit of 10 seconds no longer takes the short path of the SQL runner (below 10 s it asks each folder once before the clock starts). Two other tests of `tests/sql_crash.rs` still run with 5 seconds and keep that path tested.
 - The clock: with a lock, Kotlin formatting on 4 processors took 4.54 percent longer (95 percent range +3.57 to +5.58, 40 rounds); a second run gave 4.20 percent for the atomic number (2.69 to 5.24). C, Buf and Dart showed no clear difference. The atomic number is taken. It had a race (after a pause, one thread could see time go back by 200 ms or to 0); that is repaired, and `crates/rasp-write/tests/watched.rs` finds the old version in 3 of 3 runs.
-- Instructions of every command: within 0.1 percent of the base, `check tsx cold` 43.5 percent fewer.
+- Instructions of every command, counted again after the last repair: within 0.1 percent of the base; `fmt rust` 1.3 percent and `check tsx cold` 43.5 percent fewer. The program is 32 KB larger (199,070,624 to 199,102,864 bytes).
 - `cargo test --workspace --no-fail-fast`: 960 result lines. What failed on the first pass failed for lack of a program or its version in the container, and was run again:
   - 28 tests of `deadcode_*` want knip and vulture, which were not installed: all pass with them.
   - `fmt_js_unformatted`: one test fails beside Prettier 3.10.2, all 113 pass beside the pinned 3.10.3.
