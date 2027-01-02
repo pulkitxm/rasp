@@ -88,6 +88,7 @@ struct Mentions {
     all: Vec<Mention>,
     aliases: Arc<Aliases>,
     composer: Vec<String>,
+    patterns: Vec<String>,
     packages: BTreeSet<String>,
     root: Option<String>,
     wanted_of_maven: BTreeSet<String>,
@@ -252,6 +253,11 @@ impl Place {
             is_a_guess,
             is_whole,
         }
+    }
+
+    fn around(dir: PathBuf, own: &Path, mut others: Vec<String>, is_a_guess: bool) -> Self {
+        others.push(without(own));
+        Self::new(dir, others, is_a_guess)
     }
 }
 
@@ -903,6 +909,9 @@ impl Reader<'_> {
         if !mentions.aliases.targets.is_empty() {
             self.aliases.push(Arc::clone(&mentions.aliases));
         }
+        for pattern in &mentions.patterns {
+            self.follow_pattern(&mentions.folder, pattern);
+        }
         for name in &mentions.packages {
             self.package_above(name);
         }
@@ -989,8 +998,8 @@ impl Reader<'_> {
         if path.starts_with(&self.dir) || way == Way::Seen && is_made(path) {
             return;
         }
-        let mut others = Vec::new();
-        if let Ok(own) = self.dir.strip_prefix(path) {
+        let dir = path.to_path_buf();
+        let place = if let Ok(own) = self.dir.strip_prefix(path) {
             if way == Way::Seen {
                 return;
             }
@@ -1011,23 +1020,72 @@ impl Reader<'_> {
                 self.doubt(manifest, "names a folder above the repository");
                 return;
             }
-            others.push(without(own));
+            Place::around(dir, own, Vec::new(), false)
+        } else {
+            Place::new(dir, Vec::new(), way == Way::Seen)
+        };
+        _ = self.found.places.insert(place);
+    }
+
+    fn follow_pattern(&mut self, folder: &Path, pattern: &str) {
+        let is_above = |path: &PathBuf| {
+            let top = self.top.as_deref();
+            *path != self.dir
+                && self.dir.starts_with(path)
+                && top.is_some_and(|top| path.starts_with(top))
+        };
+        if !real(&folder.join(without_glob(pattern))).is_some_and(|path| is_above(&path)) {
+            return;
         }
-        _ = self
-            .found
-            .places
-            .insert(Place::new(path.to_path_buf(), others, way == Way::Seen));
+        let parts: Vec<&str> = pattern.split('/').collect();
+        let (start, last) = parts
+            .iter()
+            .position(|part| *part == "**")
+            .and_then(|at| parts.get(..at))
+            .map_or_else(
+                || match parts.split_last() {
+                    Some((last, start)) if last.contains(['*', '?']) => (start, Some(*last)),
+                    _ => (parts.as_slice(), None),
+                },
+                |start| (start, None),
+            );
+        let names = last.and_then(|last| globset::Glob::new(last).ok());
+        let names = names.map(|names| names.compile_matcher());
+        for path in above::expanded(folder, &start.join("/")) {
+            let Some(path) = real(&path).filter(|path| path.is_dir() && !is_made(path)) else {
+                continue;
+            };
+            if path.starts_with(&self.dir) || is_installed(&path, &self.dir) {
+                continue;
+            }
+            if let Some(names) = &names {
+                let inner = rasp_write::folder_if_allowed(&path).into_iter();
+                let files = inner.map(|entry| entry.path()).filter(|path| {
+                    let name = path.file_name().unwrap_or_default().to_string_lossy();
+                    !name.starts_with('.') && names.is_match(name.as_ref())
+                });
+                self.found.files.extend(files.filter(|path| path.is_file()));
+                continue;
+            }
+            let mut place = match self.dir.strip_prefix(&path) {
+                Ok(own) => Place::around(path.clone(), own, Vec::new(), true),
+                Err(_) => Place::new(path, Vec::new(), true),
+            };
+            place.is_whole = true;
+            _ = self.found.places.insert(place);
+        }
     }
 
     fn upstream(&mut self, upstream: &Upstream) {
         let Some(dir) = real(&upstream.dir).filter(|dir| !dir.starts_with(&self.dir)) else {
             return;
         };
-        let mut others = upstream.others.clone();
-        if let Ok(own) = self.dir.strip_prefix(&dir) {
-            others.push(without(own));
-        }
-        _ = self.found.places.insert(Place::new(dir, others, true));
+        let others = upstream.others.clone();
+        let place = match self.dir.strip_prefix(&dir) {
+            Ok(own) => Place::around(dir.clone(), own, others, true),
+            Err(_) => Place::new(dir, others, true),
+        };
+        _ = self.found.places.insert(place);
     }
 
     fn follow_aliases(&mut self) {

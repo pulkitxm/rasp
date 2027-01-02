@@ -82,7 +82,7 @@ fn projects_of_gradle(settings: &str, folder: &Path) -> BTreeMap<String, PathBuf
     found
 }
 
-fn expanded(folder: &Path, pattern: &str) -> Vec<PathBuf> {
+pub(super) fn expanded(folder: &Path, pattern: &str) -> Vec<PathBuf> {
     let mut found = vec![folder.to_path_buf()];
     for part in pattern.split('/').filter(|part| !matches!(*part, "" | ".")) {
         if part == "**" {

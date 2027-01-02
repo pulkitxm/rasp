@@ -1877,6 +1877,71 @@ const TYPESCRIPT: &[Case] = &[
         ..IN_A
     },
     Case {
+        name: "typescript: include of the folder that holds the package",
+        at: "packages/b/a",
+        files: &[
+            (
+                "package.json",
+                "{\"workspaces\": [\"packages/b\", \"packages/b/a\", \"packages/b/inner/*\"]}\n",
+            ),
+            ("packages/b/package.json", "{\"name\": \"b\"}\n"),
+            ("packages/b/b.ts", "let b = 1\n"),
+            ("packages/b/a/package.json", "{\"name\": \"a\"}\n"),
+            (
+                "packages/b/a/tsconfig.json",
+                "{\"include\": [\"../**/*.ts\"]}\n",
+            ),
+            ("packages/b/inner/c/package.json", "{\"name\": \"c\"}\n"),
+            ("packages/b/inner/c/c.ts", "let c = 1\n"),
+            ("packages/d/d.ts", "let d = 1\n"),
+        ],
+        changes: &[
+            "packages/b/b.ts",
+            "packages/b/new.ts",
+            "packages/b/inner/c/c.ts",
+        ],
+        keeps: &["packages/d/d.ts", OTHER],
+        ..APP
+    },
+    Case {
+        name: "typescript: include of a package that holds this one and is needed by it",
+        at: "packages/b/a",
+        files: &[
+            (
+                "package.json",
+                "{\"workspaces\": [\"packages/b\", \"packages/b/a\", \"packages/b/inner/*\"]}\n",
+            ),
+            ("packages/b/package.json", "{\"name\": \"b\"}\n"),
+            ("packages/b/b.ts", "let b = 1\n"),
+            (
+                "packages/b/a/package.json",
+                "{\"name\": \"a\", \"dependencies\": {\"b\": \"*\"}}\n",
+            ),
+            ("packages/b/a/tsconfig.json", "{\"include\": [\"../\"]}\n"),
+            ("packages/b/inner/c/package.json", "{\"name\": \"c\"}\n"),
+            ("packages/b/inner/c/c.ts", "let c = 1\n"),
+        ],
+        changes: &["packages/b/b.ts", "packages/b/inner/c/c.ts"],
+        keeps: &[OTHER],
+        ..APP
+    },
+    Case {
+        name: "typescript: include of some files and folders above",
+        files: &[
+            (
+                "packages/a/tsconfig.json",
+                "{\"include\": [\"../../*.d.ts\", \"../*/types/**/*.ts\"]}\n",
+            ),
+            ("globals.d.ts", "declare const a: 1\n"),
+            ("plain.ts", "let a = 1\n"),
+            ("packages/c/types/deep/c.ts", "let c = 1\n"),
+            ("packages/c/c.ts", "let c = 1\n"),
+        ],
+        changes: &["globals.d.ts", "new.d.ts", "packages/c/types/deep/c.ts"],
+        keeps: &["plain.ts", "packages/c/c.ts", OTHER],
+        ..IN_A
+    },
+    Case {
         name: "typescript: extends",
         files: &[
             (
