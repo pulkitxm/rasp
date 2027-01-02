@@ -16,12 +16,6 @@ const RUBOCOP: Tool = Tool {
     ending: "rb",
 };
 
-const MAGO: Tool = Tool {
-    variable: "RASP_MAGO",
-    official: "RASP_PARITY_MAGO",
-    ending: "php",
-};
-
 fn official(tool: &Tool) -> Option<PathBuf> {
     let found = std::env::var_os(tool.official).map(PathBuf::from);
     assert!(
@@ -283,9 +277,6 @@ fn excluded_php_files_stay_as_they_are_in_every_form() {
 
 #[test]
 fn a_php_config_that_names_its_workspace_never_writes_to_it() {
-    let Some(program) = official(&MAGO) else {
-        return;
-    };
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap().join("project");
     std::fs::create_dir_all(root.join(".git")).unwrap();
@@ -306,7 +297,6 @@ fn a_php_config_that_names_its_workspace_never_writes_to_it() {
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["fmt", "--check"])
         .current_dir(&root)
-        .env(MAGO.variable, &program)
         .env("HOME", dir.path())
         .env_remove("XDG_CONFIG_HOME")
         .output()
@@ -390,9 +380,6 @@ fn a_file_that_ends_its_formatter_costs_only_itself() {
 
 #[test]
 fn a_php_config_that_cannot_be_read_fails_once() {
-    let Some(program) = official(&MAGO) else {
-        return;
-    };
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("project");
     std::fs::create_dir_all(root.join(".git")).unwrap();
@@ -401,7 +388,7 @@ fn a_php_config_that_cannot_be_read_fails_once() {
         write(&root, &format!("bad/{n}.php"), "<?php\necho   1;\n");
         write(&root, &format!("good/{n}.php"), "<?php\necho   1;\n");
     }
-    let output = rasp(&root, &MAGO, &program, dir.path());
+    let output = fmt(&root, dir.path()).output().unwrap();
     let text = shown(&output);
     assert_eq!(output.status.code(), Some(2), "{text}");
     let failed = failures(&text);

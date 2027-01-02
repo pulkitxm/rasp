@@ -6,8 +6,6 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, anyhow, bail};
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 use url::Position;
@@ -84,7 +82,7 @@ const fn missing_roots() -> &'static [rustls::pki_types::CertificateDer<'static>
     &[]
 }
 
-fn roots() -> ureq::tls::RootCerts {
+pub(crate) fn roots() -> ureq::tls::RootCerts {
     let missing = missing_roots();
     if missing.is_empty() {
         return ureq::tls::RootCerts::PlatformVerifier;
@@ -93,31 +91,6 @@ fn roots() -> ureq::tls::RootCerts {
         .iter()
         .map(|root| ureq::tls::Certificate::from_der(root))
         .into()
-}
-
-pub(crate) fn root_file(folder: &Path) -> Result<Option<PathBuf>> {
-    let missing = missing_roots();
-    if missing.is_empty() {
-        return Ok(None);
-    }
-    let file = folder.join("roots.pem");
-    std::fs::write(&file, pem(missing))?;
-    Ok(Some(file))
-}
-
-fn pem(roots: &[rustls::pki_types::CertificateDer<'_>]) -> String {
-    let mut text = String::new();
-    for root in roots {
-        text.push_str("-----BEGIN CERTIFICATE-----\n");
-        for (index, char) in STANDARD.encode(root).chars().enumerate() {
-            if index > 0 && index % 64 == 0 {
-                text.push('\n');
-            }
-            text.push(char);
-        }
-        text.push_str("\n-----END CERTIFICATE-----\n");
-    }
-    text
 }
 
 fn agent() -> &'static ureq::Agent {

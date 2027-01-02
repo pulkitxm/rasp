@@ -16,12 +16,11 @@ use super::programs::{self, Names};
 use super::{Loaded, commit_of, commits_of_range, up_to_repository};
 use crate::script::ScriptKind;
 
-const FAMILIES: [&str; 11] = [
+const FAMILIES: [&str; 10] = [
     "BUNDLE_",
     "HADOLINT_",
     "KTLINT_",
     "LC_",
-    "LYCHEE_",
     "MAGO_",
     "RUBOCOP_",
     "RUFF_",
@@ -29,7 +28,7 @@ const FAMILIES: [&str; 11] = [
     "SWIFTLINT_",
     "TFLINT_",
 ];
-const VARIABLES: [&str; 24] = [
+const VARIABLES: [&str; 23] = [
     "LANG",
     "RASP_ACTIONLINT",
     "RASP_BUF",
@@ -43,7 +42,6 @@ const VARIABLES: [&str; 24] = [
     "RASP_HADOLINT",
     "RASP_JAVA",
     "RASP_KTLINT",
-    "RASP_LYCHEE",
     "RASP_MAGO",
     "RASP_OFFLINE",
     "RASP_PMD",

@@ -1,31 +1,21 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
 
-use anyhow::{Result, bail};
-use regex::Regex;
-use serde::Deserialize;
+use anyhow::{Result, anyhow};
+use rasp_links::{Link, Net, Outcome, Page, Settings, Why};
 
 use super::lint_cache::{Dependency, Linted};
-use super::managed::{Archive, Asset, Tool};
-use super::{Found, run_tool_with};
+use super::{Found, unchecked};
+use crate::diagnostic::Severity;
+use crate::text::Text;
+
 #[derive(Debug, Clone, serde::Deserialize, schemars::JsonSchema)]
 #[serde(untagged)]
 pub(crate) enum Setting {
     Text(String),
-    Integer(i64),
-    Float(f64),
-}
-
-impl std::fmt::Display for Setting {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Text(text) => f.write_str(text),
-            Self::Integer(number) => write!(f, "{number}"),
-            Self::Float(number) => write!(f, "{number}"),
-        }
-    }
+    Integer(u32),
 }
 
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
@@ -40,257 +30,196 @@ pub(crate) struct LinksLint {
     max_retries: Option<Setting>,
     timeout: Option<Setting>,
 }
-use crate::diagnostic::Severity;
-use crate::text::Text;
 
 impl LinksLint {
     pub(crate) const fn online(&self) -> bool {
         self.online
     }
+
+    fn fill(&self, settings: &mut Settings) -> Result<()> {
+        put(
+            &mut settings.max_cache_age,
+            "max_cache_age",
+            self.max_cache_age.as_ref(),
+            time,
+        )?;
+        put(
+            &mut settings.host_request_interval,
+            "host_request_interval",
+            self.host_request_interval.as_ref(),
+            time,
+        )?;
+        put(
+            &mut settings.max_concurrency,
+            "max_concurrency",
+            self.max_concurrency.as_ref(),
+            number,
+        )?;
+        put(
+            &mut settings.host_concurrency,
+            "host_concurrency",
+            self.host_concurrency.as_ref(),
+            number,
+        )?;
+        put(
+            &mut settings.max_retries,
+            "max_retries",
+            self.max_retries.as_ref(),
+            number,
+        )?;
+        put(
+            &mut settings.timeout,
+            "timeout",
+            self.timeout.as_ref(),
+            number,
+        )
+    }
 }
 
-pub(crate) static LYCHEE: Tool = Tool {
-    name: "lychee",
-    version: "0.24.2",
-    env: "RASP_LYCHEE",
-    assets: &[
-        Asset {
-            target: "linux-x86_64",
-            url: "https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/lychee-x86_64-unknown-linux-musl.tar.gz",
-            sha256: "73657a111819a30c47c08352896796f23d64e4eb2b3ed39b6d32149241566fc5",
-            archive: Archive::TarGz,
-            member: "lychee-x86_64-unknown-linux-musl/lychee",
-        },
-        Asset {
-            target: "linux-aarch64",
-            url: "https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/lychee-aarch64-unknown-linux-musl.tar.gz",
-            sha256: "5d0b0e3aeab240f41920c633a6eaf97599be6eedda034b36e858ede7dba5e535",
-            archive: Archive::TarGz,
-            member: "lychee-aarch64-unknown-linux-musl/lychee",
-        },
-        Asset {
-            target: "macos-x86_64",
-            url: "https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/lychee-x86_64-apple-darwin.tar.gz",
-            sha256: "887503a9cff667d322b8d0892b40bf49976eb9507af8483220a3706cdad55978",
-            archive: Archive::TarGz,
-            member: "lychee-x86_64-apple-darwin/lychee",
-        },
-        Asset {
-            target: "macos-aarch64",
-            url: "https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/lychee-aarch64-apple-darwin.tar.gz",
-            sha256: "c9d3740ea2d891854d37116c9fba840f37b6e7c89d330e7db84ac333631c4977",
-            archive: Archive::TarGz,
-            member: "lychee-aarch64-apple-darwin/lychee",
-        },
-        Asset {
-            target: "windows-x86_64",
-            url: "https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/lychee-x86_64-pc-windows-msvc.zip",
-            sha256: "32975d1493ee1a975d6bb41e4fb56fe419cb442ded628bb772ba2e614acfacad",
-            archive: Archive::Zip,
-            member: "lychee-x86_64-pc-windows-msvc/lychee.exe",
-        },
-    ],
-};
+fn number<T: std::str::FromStr>(setting: &Setting) -> Option<T> {
+    match setting {
+        Setting::Text(text) => text.trim().parse().ok(),
+        Setting::Integer(number) => number.to_string().parse().ok(),
+    }
+}
+
+fn time(setting: &Setting) -> Option<std::time::Duration> {
+    match setting {
+        Setting::Text(text) => rasp_links::duration(text),
+        Setting::Integer(number) => rasp_links::duration(&number.to_string()),
+    }
+}
+
+fn put<T>(
+    place: &mut Option<T>,
+    name: &str,
+    given: Option<&Setting>,
+    read: impl Fn(&Setting) -> Option<T>,
+) -> Result<()> {
+    if let Some(given) = given {
+        let value = read(given).ok_or_else(|| {
+            let given = match given {
+                Setting::Text(text) => format!("`{text}`"),
+                Setting::Integer(number) => format!("`{number}`"),
+            };
+            anyhow!("`{name}` in [lint.links] is {given}, which rasp cannot read")
+        })?;
+        *place = Some(value);
+    }
+    Ok(())
+}
+
+static NOTES: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+pub(crate) fn take_notes() -> BTreeSet<String> {
+    std::mem::take(&mut *NOTES.lock().unwrap_or_else(PoisonError::into_inner))
+}
+
+fn note(text: String) {
+    _ = NOTES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(text);
+}
 
 pub(crate) fn is_markdown(name: &str) -> bool {
     name.rsplit_once('.')
         .is_some_and(|(_, ext)| matches!(ext, "md" | "markdown" | "mdx"))
 }
 
-#[derive(Deserialize)]
-#[expect(
-    clippy::struct_field_names,
-    reason = "the names are lychee's JSON keys"
-)]
-struct Report {
-    #[serde(default)]
-    success_map: BTreeMap<String, Vec<Entry>>,
-    error_map: BTreeMap<String, Vec<Entry>>,
-    #[serde(default)]
-    timeout_map: BTreeMap<String, Vec<Entry>>,
+pub(crate) fn may_hold_settings(path: &Path) -> bool {
+    let is_one = path.file_name().is_some_and(|name| {
+        ["Cargo.toml", "pyproject.toml", "package.json"]
+            .iter()
+            .any(|known| name == *known)
+    });
+    is_one && rasp_write::own_text(path).is_some_and(|text| text.contains("lychee"))
 }
 
-#[derive(Deserialize)]
-struct Entry {
-    url: String,
-    status: Status,
-    span: Option<Span>,
-}
-
-#[derive(Deserialize)]
-struct Status {
-    text: String,
-}
-
-#[derive(Deserialize)]
-struct Span {
-    line: usize,
-    column: usize,
-}
-
-const NEEDS_SITE_ROOT: &str = "Cannot resolve root-relative link";
-
-fn rule(status: &str) -> &'static str {
-    if status.starts_with("File not found") {
-        "links/missing-file"
-    } else if status.starts_with("Cannot find fragment") {
-        "links/missing-fragment"
-    } else {
-        "links/broken"
+fn note_unused(settings: &Settings) {
+    let unused = settings.without_effect();
+    if !unused.is_empty() {
+        note(format!(
+            "rasp does not use {} of {}: it picks the files and prints the findings itself, and it keeps no cookies",
+            unused.join(", "),
+            settings.file()
+        ));
     }
 }
 
-fn decode(text: &str) -> String {
-    let bytes = text.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while let Some(&byte) = bytes.get(i) {
-        let hex = bytes
-            .get(i + 1..i + 3)
-            .and_then(|h| std::str::from_utf8(h).ok())
-            .and_then(|h| u8::from_str_radix(h, 16).ok());
-        if let (b'%', Some(value)) = (byte, hex) {
-            out.push(value);
-            i += 3;
-        } else {
-            out.push(byte);
-            i += 1;
-        }
+pub(crate) fn settings_key(root: &Path) -> Option<String> {
+    let settings = Settings::read(root).ok()?;
+    note_unused(&settings);
+    let is_plain = settings.preprocess.is_none() && settings.include_wikilinks != Some(true);
+    is_plain.then(|| settings.sources().to_owned())
+}
+
+fn net(settings: &Settings, wants: bool) -> Option<Net> {
+    if !wants || settings.offline == Some(true) {
+        return None;
     }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
-fn target(root: &Path, url: &str) -> String {
-    url.strip_prefix("file://").map_or_else(
-        || url.to_owned(),
-        |path| {
-            let path = decode(path.trim_start_matches('/'));
-            let path = if cfg!(windows) {
-                PathBuf::from(path)
-            } else {
-                PathBuf::from(format!("/{path}"))
-            };
-            crate::engine::relative(root, &path)
-        },
-    )
-}
-
-static NAMED_IN_COMMENT: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"\{\s*/\*\s*#?([^\s*]+)\s*\*/\s*\}").ok());
-
-static MARKUP: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"\[([^\]]*)\]\([^)]*\)|<[^>]*>|\{[^}]*\}").ok());
-
-fn heading_ids(text: &str, every: bool) -> HashSet<String> {
-    let mut ids = HashSet::new();
-    let mut slugs = HashMap::new();
-    let mut fence: Option<&str> = None;
-    for line in text.lines() {
-        let line = line.trim_start();
-        let ticks = line.len() - line.trim_start_matches(['`', '~']).len();
-        if let Some(open) = fence {
-            if line.starts_with(open) {
-                fence = None;
-            }
-            continue;
-        }
-        if ticks >= 3 {
-            fence = line.get(..ticks);
-            continue;
-        }
-        let title = line.trim_start_matches('#');
-        if title.len() == line.len() || !title.starts_with([' ', '\t']) {
-            continue;
-        }
-        if let Some(named) = NAMED_IN_COMMENT
-            .as_ref()
-            .and_then(|regex| regex.captures(title))
-            .and_then(|found| found.get(1))
-        {
-            _ = ids.insert(named.as_str().to_lowercase());
-        } else if every && let Some(markup) = MARKUP.as_ref() {
-            let slug: String = markup
-                .replace_all(title, "$1")
-                .trim()
-                .trim_end_matches('#')
-                .trim_end()
-                .to_lowercase()
-                .chars()
-                .filter_map(|c| match c {
-                    ' ' => Some('-'),
-                    '-' | '_' => Some(c),
-                    _ => c.is_alphanumeric().then_some(c),
-                })
-                .collect();
-            let count = slugs.entry(slug.clone()).or_insert(0_usize);
-            _ = ids.insert(if *count == 0 {
-                slug
-            } else {
-                format!("{slug}-{count}")
-            });
-            *count += 1;
-        }
+    if crate::variables::is_offline() {
+        note("RASP_OFFLINE is set, so only links to files were checked".to_owned());
+        return None;
     }
-    ids
+    let (api, token) = crate::github::access();
+    Some(Net {
+        roots: crate::schema::fetch::roots(),
+        resolver: Arc::new(crate::schema::resolve::InTime),
+        agent: concat!("rasp/", env!("CARGO_PKG_VERSION")).to_owned(),
+        token,
+        api,
+    })
 }
 
-fn is_heading(url: &str, known: &mut HashMap<PathBuf, HashSet<String>>) -> bool {
-    let Some((path, fragment)) = url::Url::parse(url).ok().and_then(|url| {
-        Some((
-            url.to_file_path().ok()?,
-            decode(url.fragment()?).to_lowercase(),
-        ))
-    }) else {
-        return false;
+const fn rule(why: &Why) -> &'static str {
+    match why {
+        Why::NoFile => "links/missing-file",
+        Why::NoAnchor => "links/missing-fragment",
+        _ => "links/broken",
+    }
+}
+
+fn target(root: &Path, link: &Link) -> String {
+    let file = url::Url::parse(&link.target)
+        .ok()
+        .filter(|url| url.scheme() == "file");
+    let Some((path, url)) = file.and_then(|url| Some((url.to_file_path().ok()?, url))) else {
+        return link.target.clone();
     };
-    known
-        .entry(path)
-        .or_insert_with_key(|path| {
-            let is_folder = path.is_dir();
-            let text = if is_folder {
-                rasp_write::own_utf8(&path.join("README.md"))
-            } else {
-                rasp_write::own_utf8(path)
-            };
-            let text = text.unwrap_or_default();
-            let marked = text.strip_prefix('\u{feff}');
-            let unread_by_lychee =
-                is_folder || marked.is_some() || path.extension().is_some_and(|ext| ext == "mdx");
-            heading_ids(marked.unwrap_or(&text), unread_by_lychee)
-        })
-        .contains(&fragment)
+    let rest = &url[url::Position::AfterPath..];
+    let rest = percent_encoding::percent_decode_str(rest).decode_utf8_lossy();
+    format!("{}{rest}", crate::engine::relative(root, &path))
 }
 
-pub(crate) fn lychee_args(options: &LinksLint, online: bool) -> Vec<String> {
-    let mut args = Vec::new();
-    if online || options.online {
-        args.push("--cache".to_owned());
-        let settings = [
-            ("max-cache-age", &options.max_cache_age, "1d"),
-            ("max-concurrency", &options.max_concurrency, "16"),
-            ("host-concurrency", &options.host_concurrency, "4"),
-            (
-                "host-request-interval",
-                &options.host_request_interval,
-                "100ms",
-            ),
-            ("max-retries", &options.max_retries, "2"),
-            ("timeout", &options.timeout, "20"),
-        ];
-        for (flag, value, default) in settings {
-            let value = value
-                .as_ref()
-                .map_or_else(|| default.to_owned(), ToString::to_string);
-            args.push(format!("--{flag}={value}"));
+fn found(root: &Path, path: &str, link: &Link, why: &Why) -> Found {
+    match why {
+        Why::NoSiteRoot => return unchecked::site_link(path.to_owned(), link.line, link.column),
+        Why::NotAsked(host) => {
+            return unchecked::host(host, path.to_owned(), link.line, link.column);
         }
-    } else {
-        args.push("--offline".to_owned());
+        _ => {}
     }
-    args.extend(["--include-fragments", "--no-progress", "--format", "json"].map(str::to_owned));
-    args
+    Found {
+        rule: rule(why).into(),
+        severity: Severity::Error,
+        path: Text::from(path),
+        line: link.line,
+        column: link.column,
+        end_line: link.line,
+        end_column: link.column,
+        message: format!("{why}: {}", target(root, link)).into(),
+        has_fix: false,
+        fixes: Vec::new(),
+    }
 }
 
-type Target = (PathBuf, bool, Option<bool>);
+fn dependencies(page: Page, started: SystemTime) -> Vec<Dependency> {
+    page.seen
+        .into_iter()
+        .map(|seen| Dependency::linted(seen.path, seen.is_read, Some(seen.is_there), started))
+        .collect()
+}
 
 pub(crate) fn lint(
     root: &Path,
@@ -299,121 +228,96 @@ pub(crate) fn lint(
     online: bool,
     track: bool,
 ) -> Result<Linted> {
-    let mut base = lychee_args(options, online);
-    if track {
-        base.push("--verbose".to_owned());
-    }
-    let reports = crate::crash::folder()?;
-    let roots = crate::schema::fetch::root_file(reports.path())?;
-    let settings: Vec<_> = roots
-        .iter()
-        .map(|file| ("SSL_CERT_FILE", file.as_path()))
-        .collect();
-    let mut found = Vec::new();
-    let mut headings = HashMap::new();
-    let started = SystemTime::now();
-    let mut targets: BTreeMap<String, BTreeSet<Target>> = BTreeMap::new();
-    let written = reports.path().join("report.json");
-    base.push(format!("--output={}", written.display()));
-    for chunk in files.chunks(256) {
-        let mut args = base.clone();
-        args.extend(
-            chunk
-                .iter()
-                .map(|p| super::argument(&globset::escape(&crate::engine::relative(root, p)))),
-        );
-        let output = run_tool_with(
-            &LYCHEE,
-            &args,
-            &settings,
-            None,
-            Some(root),
-            crate::child::Limits::per_file(chunk.len()),
-        )?;
-        let report = rasp_write::read(&written)
-            .ok()
-            .and_then(|json| serde_json::from_slice::<Report>(&json).ok());
-        let Some(report) = report else {
-            bail!("lychee failed: {}", super::reason(&output));
-        };
-        std::fs::remove_file(&written)?;
-        let good = report.success_map.iter().map(|page| (page, true));
-        let bad = report.error_map.iter().map(|page| (page, false));
-        for ((input, entries), is_good) in good.chain(bad) {
-            let checked = targets
-                .entry(crate::engine::relative(root, &root.join(input)))
-                .or_default();
-            checked.extend(entries.iter().filter_map(|entry| {
-                let url = url::Url::parse(&entry.url).ok()?;
-                let path = url.to_file_path().ok()?;
-                let is_there = match rule(&entry.status.text) {
-                    "links/missing-file" => Some(false),
-                    "links/missing-fragment" => Some(true),
-                    _ => is_good.then_some(true),
-                };
-                if url.fragment().is_some() && path.is_dir() {
-                    let page = path.join("README.md");
-                    let is_there = Some(page.is_file());
-                    return Some((page, true, is_there));
-                }
-                Some((path, url.fragment().is_some(), is_there))
-            }));
-        }
-        for (input, entries) in report.error_map.into_iter().chain(report.timeout_map) {
-            let path = crate::engine::relative(root, &root.join(&input));
-            for entry in entries {
-                let rule = rule(&entry.status.text);
-                if rule == "links/missing-fragment" && is_heading(&entry.url, &mut headings) {
-                    continue;
-                }
-                let (line, column) = entry
-                    .span
-                    .as_ref()
-                    .map_or((1, 1), |span| (span.line, span.column));
-                if entry.status.text.contains(NEEDS_SITE_ROOT) {
-                    found.push(super::unchecked::site_link(path.clone(), line, column));
-                    continue;
-                }
-                found.push(Found {
-                    rule: rule.into(),
-                    severity: Severity::Error,
-                    path: Text::from(&path),
-                    line,
-                    column,
-                    end_line: line,
-                    end_column: column,
-                    message: format!(
-                        "{}: {}",
-                        entry.status.text.trim_end_matches('.'),
-                        target(root, &entry.url)
-                    )
-                    .into(),
-                    has_fix: false,
-                    fixes: Vec::new(),
-                });
+    let mut settings = Settings::read(root)?;
+    note_unused(&settings);
+    options.fill(&mut settings)?;
+    let mut linted = Linted::default();
+    let mut checked = Vec::new();
+    for file in files {
+        match super::begin(rasp_links::ENGINE, root, file) {
+            Ok(_) => checked.push(file.clone()),
+            Err(failure) => {
+                linted.unlinted.push(failure.path.clone());
+                linted.failed.push(failure);
             }
         }
     }
-    let mut seen: HashMap<Target, Dependency> = HashMap::new();
-    let deps = targets
-        .into_iter()
-        .map(|(input, checked)| {
-            let observed = checked
-                .into_iter()
-                .map(|target| {
-                    seen.entry(target)
-                        .or_insert_with_key(|(path, content, is_there)| {
-                            Dependency::linted(path.clone(), *content, *is_there, started)
-                        })
-                        .clone()
-                })
-                .collect();
-            (input, observed)
-        })
-        .collect();
-    Ok(Linted {
-        found,
-        deps,
-        ..Linted::default()
-    })
+    let started = SystemTime::now();
+    let net = net(&settings, online || options.online);
+    let pages = rasp_links::check(root, &checked, &settings, net)
+        .map_err(|reason| anyhow!("cannot use {}: {reason}", settings.file()))?;
+    for page in pages {
+        let path = crate::engine::relative(root, &page.path);
+        for link in &page.links {
+            if let Outcome::Broken(why) = &link.outcome {
+                linted.found.push(found(root, &path, link, why));
+            }
+        }
+        if track {
+            drop(linted.deps.insert(path, dependencies(page, started)));
+        }
+    }
+    Ok(linted)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn is_settled(before: Option<&str>, after: Option<&str>) -> bool {
+        let folder = tempfile::tempdir().unwrap();
+        let there = folder.path().join("x.md");
+        let page = folder.path().join("a.md");
+        std::fs::write(&page, "[x](x.md#there)\n").unwrap();
+        if let Some(text) = before {
+            std::fs::write(&there, text).unwrap();
+        }
+        let started = SystemTime::now();
+        let settings = Settings::default();
+        let mut pages = rasp_links::check(folder.path(), &[page], &settings, None).unwrap();
+        match after {
+            Some(text) => std::fs::write(&there, text).unwrap(),
+            None => std::fs::remove_file(&there).unwrap(),
+        }
+        let dependencies = dependencies(pages.remove(0), started);
+        dependencies.iter().all(|one| !one.is_unsure())
+    }
+
+    #[test]
+    fn a_link_target_that_changed_during_the_check_is_looked_at_again() {
+        for (before, after) in [
+            (None, Some("# There\n")),
+            (Some("# There\n"), None),
+            (Some("# Other\n"), Some("# There\n")),
+            (Some("# There\n"), Some("# Other\n")),
+        ] {
+            assert!(!is_settled(before, after), "{before:?} {after:?}");
+        }
+    }
+
+    fn filled(given: &str) -> Result<Settings> {
+        let mut settings = Settings::default();
+        toml::from_str::<LinksLint>(given)?.fill(&mut settings)?;
+        Ok(settings)
+    }
+
+    #[test]
+    fn settings_of_rasp_are_numbers_and_times() {
+        let given = "max_cache_age = \"2h\"\nhost_concurrency = \"3\"\ntimeout = 5\n";
+        let settings = filled(given).unwrap();
+        assert_eq!(
+            settings.max_cache_age,
+            Some(std::time::Duration::from_hours(2))
+        );
+        assert_eq!(
+            (settings.host_concurrency, settings.timeout),
+            (Some(3), Some(5))
+        );
+        for wrong in [
+            "timeout = \"soon\"",
+            "host_request_interval = \"5 parsecs\"",
+        ] {
+            assert!(filled(wrong).is_err(), "{wrong}");
+        }
+    }
 }

@@ -392,13 +392,6 @@ fn a_crate_with_a_compile_error_is_only_a_finding() {
 
 #[test]
 fn a_php_project_with_a_broken_mago_config_keeps_the_findings_of_the_others() {
-    if std::env::var_os("RASP_PARITY_MAGO").is_none() {
-        assert!(
-            std::env::var_os("CI").is_none(),
-            "RASP_PARITY_MAGO must point at the official mago binary in CI"
-        );
-        return;
-    }
     let text = "<?php\n\neval('x');\n";
     let (_dir, root) = project(&[
         ("a/mago.toml", "no-such-key = [\n"),
@@ -420,13 +413,6 @@ fn a_php_project_with_a_broken_mago_config_keeps_the_findings_of_the_others() {
 
 #[test]
 fn a_php_project_with_a_broken_mago_config_keeps_the_fixes_of_the_others() {
-    if std::env::var_os("RASP_PARITY_MAGO").is_none() {
-        assert!(
-            std::env::var_os("CI").is_none(),
-            "RASP_PARITY_MAGO must point at the official mago binary in CI"
-        );
-        return;
-    }
     let text = "<?php\n\n$a = array(1);\n";
     let (_dir, root) = project(&[
         ("a/mago.toml", "no-such-key = [\n"),

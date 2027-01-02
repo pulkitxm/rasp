@@ -23,7 +23,6 @@ fn rasp(root: &Path, args: &[&str]) -> Output {
         .env("HOME", root.join("home"))
         .env("USERPROFILE", root.join("home"))
         .env("RASP_CACHE_DIR", root.join("home/cache"))
-        .env("RASP_MAGO", root.join("missing"))
         .env_remove("RASP_NO_CACHE")
         .env_remove("XDG_CONFIG_HOME")
         .env_remove("GITHUB_ACTIONS")

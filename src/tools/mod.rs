@@ -30,9 +30,12 @@ mod message;
 pub(crate) mod missing;
 mod needed;
 pub(crate) mod other_setups;
+#[cfg(feature = "php")]
 pub(crate) mod php;
 #[cfg(feature = "php")]
 pub(crate) mod php_format;
+#[cfg(feature = "php")]
+mod php_lint;
 #[cfg(feature = "php")]
 mod php_meaning;
 mod plugin_pom;
@@ -89,7 +92,7 @@ pub(crate) use self::dart::is_left_out;
 pub(crate) use self::golang::GoFormat;
 use self::infra::note;
 pub(crate) use self::java::{JavaFormat, JavaLint};
-pub(crate) use self::links::LinksLint;
+pub(crate) use self::links::{LinksLint, may_hold_settings as may_hold_link_settings};
 pub(crate) use self::proto::ProtobufLint;
 pub(crate) use self::proto_base::names_a_folder;
 pub(crate) use self::ruby_follow::RubySettings;
@@ -164,6 +167,15 @@ pub(crate) enum Formatter {
     Sqruff,
 }
 
+#[cfg(feature = "php")]
+pub(crate) fn serve_php(command: &std::ffi::OsStr) -> Option<Result<()>> {
+    match command.to_str()? {
+        php_format::CHILD => Some(php_format::serve()),
+        php_lint::CHILD => Some(php_lint::serve()),
+        _ => None,
+    }
+}
+
 impl Formatter {
     pub(crate) const fn is_built_in(self) -> bool {
         match self {
@@ -208,6 +220,7 @@ pub(crate) enum Linter {
     Dart,
     Clippy,
     Buf,
+    #[cfg(feature = "php")]
     Mago,
     Rubocop,
     Lychee,
@@ -257,6 +270,7 @@ impl Linter {
         Self::Dart,
         Self::Clippy,
         Self::Buf,
+        #[cfg(feature = "php")]
         Self::Mago,
         Self::Rubocop,
         Self::Lychee,
@@ -288,6 +302,7 @@ impl Linter {
             Self::Dart => "dart analyze",
             Self::Clippy => "clippy",
             Self::Buf => "buf lint",
+            #[cfg(feature = "php")]
             Self::Mago => "mago",
             Self::Rubocop => "rubocop",
             Self::Lychee => "lychee",
@@ -311,6 +326,7 @@ impl Linter {
             Self::Dart => &["dart"],
             Self::Clippy => &["clippy", "rustc", "cargo"],
             Self::Buf => &["buf"],
+            #[cfg(feature = "php")]
             Self::Mago => &["mago"],
             Self::Rubocop => &["rubocop"],
             Self::Lychee => &["links"],
@@ -444,7 +460,7 @@ impl std::error::Error for WithoutDiff {}
 
 impl Linter {
     pub(crate) const fn is_built_in(self) -> bool {
-        matches!(self, Self::Hadolint | Self::Actionlint)
+        matches!(self, Self::Hadolint | Self::Actionlint | Self::Lychee)
     }
 }
 
@@ -1352,6 +1368,7 @@ pub(crate) fn linter(path: &Path) -> Option<Linter> {
     if proto::is_proto(name) {
         return Some(Linter::Buf);
     }
+    #[cfg(feature = "php")]
     if php::is_php(name) {
         return Some(Linter::Mago);
     }
@@ -1804,9 +1821,13 @@ fn cache_key(
     online: bool,
     groups: Option<&[java::Group]>,
 ) -> Option<tool_key::Key> {
-    let reads_links = *linter == Linter::Lychee && (online || home.config.lint.links.online());
-    if reads_links || crate::cache::disabled() {
+    let link_settings = (*linter == Linter::Lychee).then(|| links::settings_key(root));
+    let asks_the_web = link_settings.is_some() && (online || home.config.lint.links.online());
+    if asks_the_web || crate::cache::disabled() {
         return None;
+    }
+    if let Some(known) = link_settings {
+        return Some(tool_key::Key::new(format!("{settings}{}", known?)));
     }
     if *linter != Linter::Java {
         return Some(tool_key::Key::new(lintable.settings(*linter, settings)));
@@ -2024,6 +2045,7 @@ pub(crate) fn take_notes() -> impl Iterator<Item = String> {
         .chain(dart::take_notes())
         .chain(ruby::take_notes())
         .chain(infra::take_notes())
+        .chain(links::take_notes())
         .chain(project_formatter::take_notes())
 }
 
@@ -2098,7 +2120,10 @@ fn replaced_tools(files: &[PathBuf]) -> impl Iterator<Item = String> {
         ("RASP_ACTIONLINT", Linter::Actionlint, "workflows"),
         ("RASP_HADOLINT", Linter::Hadolint, "Dockerfiles"),
         ("RASP_KTLINT", Linter::Ktlint, "Kotlin files"),
+        ("RASP_LYCHEE", Linter::Lychee, "links"),
         ("RASP_SWIFTLINT", Linter::Swiftlint, "Swift files"),
+        #[cfg(feature = "php")]
+        ("RASP_MAGO", Linter::Mago, "PHP files"),
     ]
     .into_iter()
     .filter(|(variable, replaced, _)| {
@@ -2495,6 +2520,7 @@ fn run_linter(
         Linter::Dart => dart::lint(root, files),
         Linter::Clippy => rust::lint(root, files, options.online),
         Linter::Buf => proto::lint(root, files, &config.lint.protobuf),
+        #[cfg(feature = "php")]
         Linter::Mago => php::lint(root, files),
         Linter::Rubocop => ruby::lint(root, files, config.ruby),
         Linter::Lychee | Linter::Actionlint | Linter::Java | Linter::SwiftFormat => {
@@ -2523,8 +2549,6 @@ fn linter_tools(
         {
             vec![&shell::SHELLCHECK]
         }
-        Linter::Mago => vec![&php::MAGO],
-        Linter::Lychee => vec![&links::LYCHEE],
         Linter::ClangTidy => vec![&cfamily::CLANG_TIDY],
         Linter::Java if jvm::available() => java_groups
             .unwrap_or_default()
@@ -2559,16 +2583,13 @@ fn fixes_on_its_own(path: &Path) -> bool {
     if linter(path) == Some(Linter::Sqruff) {
         return true;
     }
+    #[cfg(feature = "php")]
+    if linter(path) == Some(Linter::Mago) {
+        return true;
+    }
     matches!(
         linter(path),
-        Some(
-            Linter::Clippy
-                | Linter::Swiftlint
-                | Linter::Ktlint
-                | Linter::Dart
-                | Linter::Mago
-                | Linter::Rubocop
-        )
+        Some(Linter::Clippy | Linter::Swiftlint | Linter::Ktlint | Linter::Dart | Linter::Rubocop)
     )
 }
 
@@ -2848,6 +2869,7 @@ fn run_fixers(
             let code: Vec<PathBuf> = files.iter().filter(is_code).cloned().collect();
             dart_fix::fix(root, &code)
         }),
+        #[cfg(feature = "php")]
         (Linter::Mago, &php::fix),
         (Linter::Rubocop, &|root, files| {
             let mut fixed = Fixed::default();
@@ -3260,14 +3282,6 @@ const ECOSYSTEMS: &[Ecosystem] = &[
         tools: &[&cfamily::CLANG_TIDY],
     },
     Ecosystem {
-        name: "php",
-        tools: &[&php::MAGO],
-    },
-    Ecosystem {
-        name: "markdown",
-        tools: &[&links::LYCHEE],
-    },
-    Ecosystem {
         name: "github-actions",
         tools: &[&shell::SHELLCHECK],
     },
@@ -3285,6 +3299,7 @@ fn ecosystem(path: &Path) -> Option<&'static str> {
         Linter::Dart => "dart",
         Linter::Clippy => "rust",
         Linter::Buf => "protobuf",
+        #[cfg(feature = "php")]
         Linter::Mago => "php",
         Linter::Rubocop => "ruby",
         Linter::Lychee => "markdown",
@@ -3306,11 +3321,13 @@ const TOOLCHAINS: &[(&str, &str)] = &[
     ("dart", "dart analyze from your Dart SDK"),
     ("rust", "cargo clippy from your Rust toolchain"),
     ("ruby", "RuboCop's cops, compiled into rasp"),
+    ("php", "mago, compiled into rasp"),
     (
         "java",
         "rules compiled into rasp, and your Java only for a Checkstyle or PMD file of the project",
     ),
     ("sql", "sqruff, compiled into rasp"),
+    ("markdown", "a link checker, compiled into rasp"),
     (
         "terraform",
         "a Terraform formatter and linter, compiled into rasp",
@@ -3773,7 +3790,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let header = "This file was generated by gen.py. Do not edit.";
         let write = |name: &str, bytes: &[u8]| std::fs::write(dir.path().join(name), bytes);
-        write("a.php", format!("<?php\n// {header}\n").as_bytes()).unwrap();
+        write("a.rb", format!("# {header}\n").as_bytes()).unwrap();
         write("a.sh", b"#!/bin/sh\necho '\xe9'\n").unwrap();
         let finding = |path: &str, has_fix: bool, has_edit: bool| Found {
             rule: "a/b".into(),
@@ -3796,8 +3813,8 @@ mod tests {
             },
         };
         let mut found = [
-            finding("a.php", true, false),
-            finding("a.php", false, false),
+            finding("a.rb", true, false),
+            finding("a.rb", false, false),
             finding("a.sh", false, true),
             finding("a.sh", false, false),
         ];
@@ -3952,6 +3969,7 @@ mod tests {
             ("lib/main.dart", "dart"),
             ("src/lib.rs", "rust"),
             ("api.proto", "protobuf"),
+            #[cfg(feature = "php")]
             ("index.php", "php"),
             ("Gemfile", "ruby"),
             ("README.md", "markdown"),
