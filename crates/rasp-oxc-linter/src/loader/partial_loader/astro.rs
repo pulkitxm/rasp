@@ -1,12 +1,12 @@
-use memchr::memmem::{Finder, FinderRev};
+use memchr::memmem::Finder;
 
 use oxc_span::SourceType;
 
 use crate::loader::JavaScriptSource;
 
 use super::{
-    AttributeValue, COMMENT_END, COMMENT_START, SCRIPT_END, SCRIPT_START, find_attribute,
-    find_script_closing_angle, find_script_start,
+    AttributeValue, COMMENT_START, Unclosed, find_attribute, find_script_closing_angle,
+    find_script_end, find_script_start, length_of_comment,
 };
 
 const ASTRO_SPLIT: &str = "---";
@@ -40,16 +40,18 @@ impl<'a> AstroPartialLoader<'a> {
     /// Parse `---` frontmatter block
     #[expect(clippy::cast_possible_truncation)]
     fn parse_frontmatter(&self) -> Option<(JavaScriptSource, usize)> {
+        let start = self.opening_fence()?;
         let split_finder = Finder::new(ASTRO_SPLIT);
-        let mut offsets = split_finder
-            .find_iter(self.source_text.as_bytes())
-            .filter(|offset| self.is_fence(*offset));
-
-        let start = offsets.next()?;
-        if !self.source_text[..start].chars().all(char::is_whitespace) {
-            return None;
-        }
-        let end = offsets.next()?;
+        let code = start + ASTRO_SPLIT.len();
+        let marks = || {
+            let offsets = split_finder.find_iter(&self.source_text.as_bytes()[code..]);
+            offsets.map(|offset| code + offset)
+        };
+        let fences = || marks().filter(|offset| self.starts_a_line(*offset));
+        let end = fences()
+            .find(|offset| self.ends_the_code(*offset))
+            .or_else(|| fences().next())
+            .or_else(|| marks().find(|offset| self.follows_code(*offset)))?;
 
         let Ok(start) = u32::try_from(start) else {
             return None;
@@ -65,41 +67,44 @@ impl<'a> AstroPartialLoader<'a> {
         Some((frontmatter, end as usize + ASTRO_SPLIT.len()))
     }
 
-    fn is_fence(&self, offset: usize) -> bool {
-        let line_start = self.source_text[..offset].rfind('\n').map_or(0, |index| index + 1);
-        if !self.source_text[line_start..offset].chars().all(char::is_whitespace) {
-            return false;
+    fn opening_fence(&self) -> Option<usize> {
+        let mut rest = self.source_text.trim_start_matches('\u{feff}').trim_start();
+        while rest.starts_with(COMMENT_START) {
+            rest = rest[length_of_comment(rest)?..].trim_start();
         }
+        rest.starts_with(ASTRO_SPLIT).then(|| self.source_text.len() - rest.len())
+    }
 
+    fn starts_a_line(&self, offset: usize) -> bool {
+        let line_start = self.source_text[..offset].rfind('\n').map_or(0, |index| index + 1);
+        self.source_text[line_start..offset].chars().all(char::is_whitespace)
+    }
+
+    fn follows_code(&self, offset: usize) -> bool {
+        self.source_text[..offset].trim_end_matches([' ', '\t']).ends_with([';', '}'])
+    }
+
+    fn ends_the_code(&self, offset: usize) -> bool {
         let fence_end = offset + ASTRO_SPLIT.len();
         let line_end = self.source_text[fence_end..]
             .find('\n')
             .map_or(self.source_text.len(), |index| fence_end + index);
 
-        self.source_text[fence_end..line_end].chars().all(char::is_whitespace)
+        let after = self.source_text[fence_end..line_end].trim_start();
+        after.is_empty() || after.starts_with('<')
     }
 
     /// In .astro files, you can add client-side JavaScript by adding one (or more) `<script>` tags.
     /// <https://docs.astro.build/en/guides/client-side-scripts/#using-script-in-astro>
     fn parse_scripts(&self, start: usize) -> Vec<JavaScriptSource> {
-        let script_start_finder = Finder::new(SCRIPT_START);
-        let script_end_finder = Finder::new(SCRIPT_END);
-        let comment_start_finder = FinderRev::new(COMMENT_START);
-        let comment_end_finder = Finder::new(COMMENT_END);
-
         let mut results = vec![];
         let mut pointer = start;
+        let mut unclosed = Unclosed::default();
 
         loop {
             let js_end;
             // find opening "<script"
-            if let Some(offset) = find_script_start(
-                self.source_text,
-                pointer,
-                &script_start_finder,
-                &comment_start_finder,
-                &comment_end_finder,
-            ) {
+            if let Some(offset) = find_script_start(self.source_text, pointer, &mut unclosed) {
                 pointer += offset;
             } else {
                 break;
@@ -120,11 +125,9 @@ impl<'a> AstroPartialLoader<'a> {
             }) {
                 js_end = pointer;
             // find "</script>" if no self closing tag was found
-            } else if let Some(offset) =
-                script_end_finder.find(&self.source_text.as_bytes()[pointer..])
-            {
+            } else if let Some((offset, end)) = find_script_end(&self.source_text[pointer..]) {
                 js_end = pointer + offset;
-                pointer += offset + SCRIPT_END.len();
+                pointer += end;
             } else {
                 break;
             }
