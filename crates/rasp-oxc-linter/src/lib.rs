@@ -119,7 +119,7 @@ pub use crate::{
     },
     suppression::{OxlintSuppressionFileAction, SuppressionManager},
     timing::{RuleTimingRecord, RuleTimingSource, RuleTimingStore},
-    tsgolint::{TsGoLintRun, TsGoLintState, try_find_tsgolint_executable},
+    tsgolint::{TsGoLintRun, TsGoLintState, has_read_types, try_find_tsgolint_executable},
     utils::read_to_string,
 };
 use crate::{
