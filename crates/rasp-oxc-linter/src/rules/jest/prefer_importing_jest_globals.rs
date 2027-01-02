@@ -18,7 +18,7 @@ use crate::{
     rule::{DefaultRuleConfig, Rule},
     utils::{
         JestFnKind, JestGeneralFnKind, ParsedJestFnCallNew, collect_possible_jest_call_node,
-        parse_jest_fn_call,
+        insert_at_the_top, parse_jest_fn_call,
     },
 };
 
@@ -186,7 +186,6 @@ fn build_fix<'a>(
     fixer: &RuleFixer<'_, 'a>,
     functions_to_import: &mut FxHashSet<String>,
 ) -> RuleFix {
-    let program = ctx.nodes().program();
     let is_module = ctx.source_type().is_module();
 
     // 1. Merge with existing `import ... from '@jest/globals'`
@@ -202,13 +201,7 @@ fn build_fix<'a>(
     // 3. Create a new import/require
     let text = create_import_text(is_module, functions_to_import);
 
-    if let Some(directive) = program.directives.last() {
-        return fixer.insert_text_after_range(directive.span, format!("\n{text}"));
-    }
-    if let Some(hashbang) = &program.hashbang {
-        return fixer.insert_text_after_range(hashbang.span, format!("\n{text}"));
-    }
-    fixer.insert_text_before_range(Span::empty(0), format!("{text}\n"))
+    insert_at_the_top(ctx, fixer, &text)
 }
 
 fn create_import_text(is_module: bool, functions: &FxHashSet<String>) -> String {

@@ -27,6 +27,7 @@ mod regex;
 mod schemars;
 mod static_value;
 mod this_expression;
+mod top_of_file;
 mod typescript;
 mod unicorn;
 mod url;
@@ -38,8 +39,8 @@ mod written_type;
 pub use self::{
     biome::*, comment::*, config::*, control_flow::*, declarator::*, express::*, jest::*, jsdoc::*,
     nextjs::*, node::*, number::*, promise::*, react::*, react_compiler::*, react_perf::*,
-    regex::*, schemars::*, static_value::*, this_expression::*, typescript::*, unicorn::*, url::*,
-    vitest::*, vue::*, written_type::*,
+    regex::*, schemars::*, static_value::*, this_expression::*, top_of_file::*, typescript::*,
+    unicorn::*, url::*, vitest::*, vue::*, written_type::*,
 };
 
 /// List of Eslint rules that have TypeScript equivalents.
