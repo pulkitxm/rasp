@@ -133,3 +133,72 @@ fn a_setting_that_rasp_does_not_read_is_named() {
         "{shown}"
     );
 }
+
+fn fixed(config: &str) -> (Option<i32>, String, Vec<&'static str>) {
+    const JOBS: [&str; 2] = ["jobs/a.js", "src/unused.js"];
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("jobs")).unwrap();
+    std::fs::create_dir_all(dir.path().join("src")).unwrap();
+    for (name, text) in [
+        ("package.json", "{\"name\":\"app\",\"private\":true}\n"),
+        ("src/index.js", "console.log(1);\n"),
+        ("src/unused.js", "console.log(2);\n"),
+        ("jobs/a.js", "console.log(3);\n"),
+        ("list.js", "export const jobs = ['jobs/*.js'];\n"),
+        ("knip.ts", config),
+    ] {
+        std::fs::write(dir.path().join(name), text).unwrap();
+    }
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["deadcode", "--fix", "--allow-remove-files"])
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    let left = JOBS
+        .into_iter()
+        .filter(|name| dir.path().join(name).is_file());
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+        left.collect(),
+    )
+}
+
+#[test]
+fn settings_that_are_read_in_part_remove_nothing() {
+    for (config, part) in [
+        (
+            "import { jobs } from './list.js';\nexport default { entry: ['src/index.js', ...jobs], project: ['src/**', 'jobs/**'] };\n",
+            "all of `entry` in knip.ts",
+        ),
+        (
+            "export default { entry: ['src/index.js', ...['a'].map((name) => `jobs/${name}.js`)] };\n",
+            "all of `entry` in knip.ts",
+        ),
+        (
+            "const config = { entry: ['src/index.js'] };\nconfig.entry.push('jobs/*.js');\nexport default config;\n",
+            "all of what a statement changes in knip.ts",
+        ),
+        ("export default await load('./shared');\n", "knip.ts"),
+    ] {
+        let (code, said, left) = fixed(config);
+        assert_eq!(code, Some(2), "{config}{said}");
+        assert!(
+            said.contains(&format!("because rasp cannot work out {part}")),
+            "{config}{said}"
+        );
+        assert_eq!(left, ["jobs/a.js", "src/unused.js"], "{config}{said}");
+    }
+}
+
+#[test]
+fn settings_that_are_read_in_full_remove_unused_files() {
+    for config in [
+        "const jobs = ['jobs/*.js'];\nexport default { entry: ['src/index.js', ...jobs], project: ['src/**', 'jobs/**'] };\n",
+        "export default { entry: ['src/index.js', 'jobs/*.js'], compilers: { css: (text: string) => text } };\n",
+    ] {
+        let (code, said, left) = fixed(config);
+        assert_ne!(code, Some(2), "{config}{said}");
+        assert_eq!(left, ["jobs/a.js"], "{config}{said}");
+    }
+}

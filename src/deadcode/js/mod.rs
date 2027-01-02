@@ -76,6 +76,7 @@ pub(crate) struct Analysis {
     pub(crate) has_workspace: bool,
     pub(crate) names: Vec<String>,
     pub(crate) unread: Vec<String>,
+    pub(crate) lost: Option<String>,
 }
 
 #[derive(Debug, Default)]
@@ -4448,6 +4449,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         has_workspace,
         names: workspaces.iter().map(Ws::shown).collect(),
         unread: config.unread,
+        lost: config.lost,
     })
 }
 
