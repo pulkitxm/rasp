@@ -161,7 +161,9 @@ fn tools() -> Value {
                     "skipped": skipped_schema(),
                     "skipped_omitted": omitted_schema("skipped"),
                     "left_out": failed_schema(LEFT_OUT),
-                    "left_out_omitted": omitted_schema("left_out")
+                    "left_out_omitted": omitted_schema("left_out"),
+                    "notes": notes_schema(),
+                    "notes_omitted": omitted_schema("notes")
                 },
                 "required": ["diagnostics", "omitted", "errors", "warnings", "files_checked", "failed", "skipped", "left_out"]
             },
@@ -517,6 +519,10 @@ pub(super) fn put_lists(
             drop(answer.insert(format!("{key}_omitted"), json!(omitted)));
         }
     }
+}
+
+pub(super) fn notes_schema() -> Value {
+    json!({ "type": "array", "items": { "type": "string" }, "description": "What the run did not look at or could not use, such as the rules of an ESLint config; missing when there is nothing to say" })
 }
 
 pub(super) fn omitted_schema(key: &str) -> Value {
