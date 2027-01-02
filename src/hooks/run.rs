@@ -162,6 +162,11 @@ impl Context<'_> {
         Ok(lists.push.clone().unwrap_or_default())
     }
 
+    fn commit(&self, name: &str) -> Option<String> {
+        let wanted = format!("{name}^{{commit}}");
+        git::text(self.top, &["rev-parse", "--verify", "-q", &wanted]).ok()
+    }
+
     fn push_files(&self) -> Result<Vec<PathBuf>> {
         let refs = self
             .stdin
@@ -171,12 +176,19 @@ impl Context<'_> {
         let mut any = false;
         for line in refs.lines() {
             let parts: Vec<&str> = line.split_whitespace().collect();
-            let [_, local, _, remote] = parts.as_slice() else {
+            let [name, local, _, remote] = parts.as_slice() else {
                 continue;
             };
             any = true;
             if is_zero(local) {
                 continue;
+            }
+            if self.commit(local) != self.commit("HEAD") {
+                writeln!(
+                    std::io::stderr(),
+                    "warning: {} is not checked out here, so its files are checked as they are in this folder, and those that are not here are not checked",
+                    crate::style::visible(name)
+                )?;
             }
             if !is_zero(remote) && git::succeeds(self.top, &["cat-file", "-e", remote]) {
                 files.extend(git::names(
