@@ -773,7 +773,9 @@ fn locked_deps(lock: &toml::Table, member: &str) -> Option<Vec<String>> {
     )
 }
 
-fn uv_sources(manifest: &toml::Table, path: &str) -> BTreeMap<String, Vec<String>> {
+type Sources = BTreeMap<String, Vec<String>>;
+
+fn uv_sources(manifest: &toml::Table, path: &str) -> Sources {
     let sources = manifest
         .get("tool")
         .and_then(|tool| tool.get("uv"))
@@ -796,10 +798,11 @@ fn uv_sources(manifest: &toml::Table, path: &str) -> BTreeMap<String, Vec<String
         .collect()
 }
 
-fn uv_member(
+fn uv_member<'l>(
     root: &Path,
     path: &str,
-    lock: impl FnOnce() -> Option<toml::Table>,
+    shared: &Sources,
+    lock: impl FnOnce() -> Option<&'l toml::Table>,
 ) -> Result<Option<Member>> {
     let Some(manifest) = toml_file(&root.join(path).join("pyproject.toml"))? else {
         return Ok(None);
@@ -811,13 +814,11 @@ fn uv_member(
         return Ok(None);
     };
     let lock = has_built_dependencies(project).then(lock).flatten();
-    let mut deps = python_deps(project, &manifest, lock.as_ref());
-    let shared = toml_file(&root.join("pyproject.toml"))?;
-    let mut sources = shared.map_or_default(|shared| uv_sources(&shared, ""));
-    sources.extend(uv_sources(&manifest, path));
+    let mut deps = python_deps(project, &manifest, lock);
+    let own = uv_sources(&manifest, path);
     let folders: Vec<String> = deps
         .iter()
-        .filter_map(|dep| sources.get(dep))
+        .filter_map(|dep| own.get(dep).or_else(|| shared.get(dep)))
         .flatten()
         .cloned()
         .collect();
@@ -865,11 +866,12 @@ fn uv(root: &Path, found: &mut Found) -> Result<()> {
     if manifest.contains_key("project") && !paths.iter().any(String::is_empty) {
         paths.insert(0, String::new());
     }
+    let shared = uv_sources(&manifest, "");
     let lock = std::cell::LazyCell::new(|| uv_lock(root));
     for path in paths {
         found
             .members
-            .extend(uv_member(root, &path, || (*lock).clone())?);
+            .extend(uv_member(root, &path, &shared, || lock.as_ref())?);
     }
     drop(found.patterns.insert(Kind::Uv, patterns));
     Ok(())
@@ -973,6 +975,10 @@ fn outside(root: &Path, members: &[Member]) -> Result<Vec<Member>> {
         text.and_then(|text| go_replaced(root, &text).ok())
             .unwrap_or_default()
     });
+    let shared = std::cell::LazyCell::new(|| {
+        let manifest = toml_file(&root.join("pyproject.toml")).ok().flatten();
+        manifest.map_or_default(|manifest| uv_sources(&manifest, ""))
+    });
     let named = |member: &Member| -> Vec<(Kind, String)> {
         let folders = member
             .folders()
@@ -995,7 +1001,7 @@ fn outside(root: &Path, members: &[Member]) -> Result<Vec<Member>> {
         let member = match kind {
             Kind::Cargo => cargo_member(root, &path, None)?,
             Kind::Go => go_member(root, &path, &replaced)?,
-            Kind::Uv => uv_member(root, &path, || None)?,
+            Kind::Uv => uv_member(root, &path, &shared, || None)?,
             _ => js_member(root, &path, kind)?,
         };
         let member = member.unwrap_or_else(|| Member {
