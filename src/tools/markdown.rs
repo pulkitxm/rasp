@@ -4,9 +4,8 @@ use rayon::prelude::*;
 
 use self::check::check;
 pub(super) use self::config::Chosen;
-pub(crate) use self::config::MarkdownLint;
-pub(crate) use self::rules::IDS;
-use self::rules::RULES;
+pub(crate) use self::config::{MarkdownLint, has_option};
+pub(crate) use self::rules::{IDS, REPORT_WHAT_FMT_WRITES, RULES};
 use super::lint_cache::Linted;
 use super::{FileFailure, Found, Linter, begin};
 use crate::config::Config;
