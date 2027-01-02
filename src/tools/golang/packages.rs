@@ -23,8 +23,8 @@ struct Package {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
-struct Problem {
-    err: String,
+pub(super) struct Problem {
+    pub(super) err: String,
 }
 
 impl Package {
@@ -97,6 +97,7 @@ impl Packages {
             &[],
             &["-test"],
             "ImportPath,Dir,Deps,Incomplete,Error,DepsErrors,GoFiles,CgoFiles,TestGoFiles,XTestGoFiles,EmbedFiles,TestEmbedFiles,XTestEmbedFiles",
+            &["./..."],
         );
         output.map_or_else(|_| Self::default(), |output| Self::read(&output.stdout))
     }
@@ -165,6 +166,22 @@ impl Packages {
             .iter()
             .filter(|package| !unloadable.contains_key(&package.dir))
             .map(Package::plain_name)
+            .collect();
+        names.sort_unstable();
+        names.dedup();
+        names
+    }
+
+    pub(super) fn not_compiled<'a>(&'a self, broken: &'a BTreeMap<String, Broken>) -> Vec<&'a str> {
+        let mut names: Vec<&str> = broken
+            .iter()
+            .filter(|(_, broken)| broken.why == super::vet_output::NOT_COMPILED)
+            .map(|(name, _)| {
+                self.0
+                    .iter()
+                    .find(|package| head(name) == head(&package.import_path))
+                    .map_or_else(|| head(name), Package::plain_name)
+            })
             .collect();
         names.sort_unstable();
         names.dedup();
