@@ -218,7 +218,7 @@ struct Change {
 impl Issue {
     fn has_fix(&self) -> bool {
         let mut edits = self.edits.iter().flat_map(|(_, edits)| edits);
-        edits.any(|edit| edit.safety == "safe")
+        SAFE_FIXES.contains(&self.code.as_str()) && edits.any(|edit| edit.safety == "safe")
     }
 
     fn needs_newer_php(&self) -> bool {
