@@ -613,6 +613,9 @@ fn push_complex_selector_children(input: &mut Parser<'_>) -> PResult<Span> {
             {
                 break;
             }
+            if combinator.kind != CombinatorKind::Descendant {
+                end = combinator.span.end;
+            }
             input.complex_child_scratch.push(ComplexSelectorChild::Combinator(combinator));
         } else {
             break;
