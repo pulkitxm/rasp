@@ -9,6 +9,8 @@ static KEY: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r#"^( *(?:- +)*)(["']?[\w.-]+["']?) *:(?: +(.*))?$"#).ok());
 static BLOCK: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new("(?:^|[ :-] *)[|>][-+0-9]{0,2}(?: +#.*)?$").ok());
+static SHELL: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r#"\bshell["']? *: *["']?([^\s,}"'#]+)"#).ok());
 static EXPRESSION: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"(?s)\$\{\{.*?\}\}").ok());
 
@@ -35,6 +37,12 @@ impl Line<'_> {
             .as_ref()
             .is_some_and(|block| block.is_match(self.text.trim_end()))
     }
+}
+
+fn scalar(value: &str) -> &str {
+    let quote = value.chars().next().filter(|c| matches!(c, '"' | '\''));
+    let inner = quote.and_then(|quote| value.get(1..)?.split(quote).next());
+    inner.unwrap_or_else(|| value.split(" #").next().unwrap_or(value).trim_end())
 }
 
 pub(super) fn is_in(path: &str, text: &str) -> bool {
@@ -93,23 +101,25 @@ fn blocks(lines: &[Line<'_>]) -> Vec<Block> {
     found
 }
 
+fn is_quoted(blocks: &[Block], at: usize) -> bool {
+    let is_inside = |block: &Block| block.opener < at && at < block.end;
+    blocks.iter().any(is_inside)
+}
+
 fn beside<'a>(
     lines: &'a [Line<'_>],
     blocks: &[Block],
     (at, column): (usize, usize),
     wanted: &str,
 ) -> Option<&'a str> {
-    let is_quoted = |at: usize| {
-        let is_inside = |block: &Block| block.opener < at && at < block.end;
-        blocks.iter().any(is_inside)
-    };
+    let is_quoted = |at: usize| is_quoted(blocks, at);
     let starts = |line: &Line<'_>| {
         line.key().is_some_and(|(found, ..)| found == column)
             && line.indent().is_some_and(|indent| indent < column)
     };
     let value = |at: usize| {
         let (found, name, value) = lines.get(at)?.key()?;
-        (found == column && name == wanted).then(|| value.trim_matches(['"', '\'']))
+        (found == column && name == wanted).then(|| scalar(value))
     };
     let mut up = at;
     loop {
@@ -151,11 +161,55 @@ fn lang_of_a_shell(shell: &str) -> Option<Lang> {
     }
 }
 
+fn around(lines: &[Line<'_>], blocks: &[Block], at: usize, wanted: &str) -> Vec<(usize, usize)> {
+    let holds = |from: usize, column: usize| {
+        let between = lines.get(from.min(at)..=from.max(at)).unwrap_or_default();
+        between.iter().all(|line| {
+            let is_comment = line.text.trim_start().starts_with('#');
+            is_comment || line.indent().is_none_or(|indent| indent >= column)
+        })
+    };
+    let named = |(from, line): (usize, &Line<'_>)| {
+        let (column, ..) = line.key().filter(|(_, name, _)| *name == wanted)?;
+        let is_its_own_line = line.indent() == Some(column) && !is_quoted(blocks, from);
+        (is_its_own_line && holds(from, column)).then_some((column, from))
+    };
+    let mentioned = lines.iter().enumerate();
+    let mut found: Vec<(usize, usize)> = mentioned
+        .filter(|(_, line)| line.text.contains(wanted))
+        .filter_map(named)
+        .collect();
+    found.sort_unstable_by(|one, other| other.cmp(one));
+    found
+}
+
+fn lang_of_a_job(lines: &[Line<'_>], blocks: &[Block], at: usize) -> Option<Lang> {
+    for (column, from) in around(lines, blocks, at, "defaults") {
+        let inside = lines.get(from..block_end(lines, from, column))?.iter();
+        let shell = inside
+            .filter(|line| !line.text.trim_start().starts_with('#'))
+            .find_map(|line| SHELL.as_ref()?.captures(line.text)?.get(1));
+        if let Some(shell) = shell {
+            return lang_of_a_shell(shell.as_str());
+        }
+    }
+    let runners = around(lines, blocks, at, "runs-on").into_iter();
+    let mut names = runners.filter_map(|(_, from)| lines.get(from)?.key());
+    let is_windows = names.any(|(_, _, name)| scalar(name).starts_with("windows"));
+    Some(if is_windows {
+        Lang::PowerShell
+    } else {
+        Lang::Shell
+    })
+}
+
 fn lang_of(lines: &[Line<'_>], blocks: &[Block], block: &Block) -> Option<Lang> {
     let (column, name, _) = lines.get(block.opener)?.key()?;
     match name {
-        "run" => beside(lines, blocks, (block.opener, column), "shell")
-            .map_or(Some(Lang::Shell), lang_of_a_shell),
+        "run" => beside(lines, blocks, (block.opener, column), "shell").map_or_else(
+            || lang_of_a_job(lines, blocks, block.opener),
+            lang_of_a_shell,
+        ),
         "script" => {
             let above = lines.get(..block.opener)?.iter().enumerate().rev();
             let (with, inputs) = above
@@ -265,6 +319,7 @@ mod tests {
             ),
             ("- shell: cmd\n  run: |\n    # a\n", &[]),
             ("- shell: pwsh\n  run: |\n    <# a #>\n", &["<# a #>"]),
+            ("- shell: 'pwsh' # b\n  run: |\n    <# a #>\n", &["<# a #>"]),
             (
                 "- uses: actions/github-script@v7\n  with:\n    script: |\n      // a\n      b('//c') /* d */\n",
                 &["// a", "/* d */"],
@@ -292,6 +347,35 @@ mod tests {
             ),
         ] {
             assert_eq!(bodies(text), expected, "{text}");
+        }
+    }
+
+    #[test]
+    fn the_shell_of_a_job_or_a_workflow_counts() {
+        let jobs = "jobs:\n  a:\n    runs-on: RUNNER\n    defaults:\n      run:\n        SHELL\n    steps:\n    - run: |\n        x # a\n        <# b #>\n  c:\n    steps:\n    - run: |\n        # d\n";
+        let job = |runner: &str, shell: &str| {
+            bodies(&jobs.replace("RUNNER", runner).replace("SHELL", shell))
+        };
+        assert_eq!(
+            job("ubuntu-latest", "shell: pwsh"),
+            ["# a", "<# b #>", "# d"]
+        );
+        assert_eq!(job("ubuntu-latest", "\"shell\": 'cmd' # e"), ["# d"]);
+        assert_eq!(
+            job("windows-latest", "# shell: cmd"),
+            ["# a", "<# b #>", "# d"]
+        );
+        assert_eq!(job("windows-latest", "shell: bash"), ["# a", "#>", "# d"]);
+        for defaults in [
+            "defaults:\n  run:\n    working-directory: f\n    shell: cmd\n",
+            "defaults: { run: { shell: cmd } }\n",
+        ] {
+            for text in [format!("{defaults}{jobs}"), format!("{jobs}{defaults}")] {
+                let inherited = text.replace("SHELL", "working-directory: g");
+                assert_eq!(bodies(&inherited), [""; 0], "{inherited}");
+                let own = text.replace("SHELL", "shell: pwsh");
+                assert_eq!(bodies(&own), ["# a", "<# b #>"], "{own}");
+            }
         }
     }
 

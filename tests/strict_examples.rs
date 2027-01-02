@@ -110,6 +110,28 @@ fn comments_in_the_steps_of_a_workflow_are_found() {
 }
 
 #[test]
+fn a_step_is_read_in_the_shell_that_its_job_or_workflow_sets() {
+    let job = |shell: &str| {
+        format!(
+            "on: push\njobs:\n  a:\n    defaults:\n      run:\n        shell: {shell}\n    steps:\n      - run: |\n          $a = \"C:\\\"\n          echo \"#1\" # two\n"
+        )
+    };
+    found_both_ways(
+        "no-comments",
+        &[
+            (".github/workflows/a.yml", &job("pwsh")),
+            (".github/workflows/b.yml", &job("cmd")),
+            (".github/workflows/c.yml", &job("'pwsh' # why")),
+        ],
+        &[
+            ".github/workflows/a.yml:10",
+            ".github/workflows/c.yml:6",
+            ".github/workflows/c.yml:10",
+        ],
+    );
+}
+
+#[test]
 fn a_drawing_and_a_page_of_jsx_hold_only_real_comments() {
     let jsx = "export const a = () => (\n  <p>\n    // text\n    https://a.b // text\n    /* text */\n    <b>a</b> // text\n    {/* real */}\n  </p>\n);\n// real\n";
     found_both_ways(
