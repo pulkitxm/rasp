@@ -740,7 +740,8 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     So does a step with <code>--staged</code>, <code>--process</code> or{" "}
     <code>--online</code>. A run in which <code>rasp lint</code> waited for
     something outside the files, such as a runtime, a download or a built file,
-    is never cached.
+    is never cached, nor is one that asked the web because of{" "}
+    <code>online = true</code> under <code>[lint.links]</code>.
   </p>
 
   <h2 id="caching">Caching</h2>

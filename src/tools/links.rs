@@ -285,6 +285,9 @@ pub(crate) fn lint(
     }
     let started = SystemTime::now();
     let net = net(online || options.online);
+    if net.is_some() {
+        crate::skipped::tell_that_it_waits();
+    }
     let pages = rasp_links::check(root, &checked, &settings, net)
         .map_err(|reason| anyhow!("cannot use {}: {reason}", settings.file()))?;
     for page in pages {
