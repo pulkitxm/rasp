@@ -732,7 +732,10 @@ fn a_format_that_is_defined_nowhere_stops_the_move_of_a_typed_app() {
     std::fs::remove_file(app.0.path().join("global.d.ts")).unwrap();
     drop(app.moves());
     let keys = app.read("src/i18n/generated/keys.ts");
-    assert!(keys.contains("FormatName<Known> = Known | (string & {})"), "{keys}");
+    assert!(
+        keys.contains("FormatName<Known> = Known | (string & {})"),
+        "{keys}"
+    );
 }
 
 #[test]
@@ -835,17 +838,63 @@ export default async function Old({ params }: any) {
     );
 }
 
-#[test]
-fn the_language_under_all_others_becomes_the_source() {
+fn app_with_a_missing_text(messages: &str) -> App {
     let app = App::without_routes();
+    app.write("messages/de.json", "{\"home\": {\"title\": \"Laden\"}}\n");
+    app.write(
+        REQUEST,
+        &format!(
+            "import {{ getRequestConfig }} from \"next-intl/server\";\nimport {{ cookies }} from \"next/headers\";\n\nconst defaultLocale = \"en\";\n\nexport default getRequestConfig(async () => {{\n  const locale = (await cookies()).get(\"lang\")?.value ?? \"en\";\n  const own = (await import(`../../messages/${{locale}}.json`)).default;\n{messages}}});\n"
+        ),
+    );
+    app
+}
+
+#[test]
+fn a_text_that_one_language_lacks_stops_the_move() {
+    let app = app_with_a_missing_text("  return { locale, messages: own };\n");
+    let before = app.everything();
+    let (code, out) = rasp(app.0.path(), &["i18n", "migrate", "--write"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(
+        out.contains("messages/de.json:1 de has no translation of"),
+        "{out}"
+    );
+    assert!(
+        out.contains("the name of the text is shown now, and rasp would show the text in en"),
+        "{out}"
+    );
+    assert!(out.contains("Wrote nothing"), "{out}");
+    assert!(before == app.everything(), "files changed:\n{out}");
+}
+
+#[test]
+fn a_text_that_the_default_language_already_stands_in_for_does_not_stop_the_move() {
+    for base in [
+        "  const base = (await import(\"../../messages/en.json\")).default;\n  return { locale, messages: { ...base, ...own } };\n",
+        "  const base = (await import(`../../messages/${defaultLocale}.json`)).default;\n  return { locale, messages: { ...base, ...own } };\n",
+    ] {
+        let app = app_with_a_missing_text(base);
+        let out = app.moves();
+        assert!(!out.contains("has no translation of"), "{out}");
+    }
+}
+
+#[test]
+fn another_language_under_all_others_stops_the_move_when_it_stands_in_for_a_text() {
+    let app = App::without_routes();
+    app.write(
+        "messages/fr.json",
+        "{\"home\": {\"title\": \"Boutique\"}}\n",
+    );
     app.write(
         REQUEST,
         "import { getRequestConfig } from \"next-intl/server\";\nimport { cookies } from \"next/headers\";\n\nexport default getRequestConfig(async () => {\n  const locale = (await cookies()).get(\"lang\")?.value ?? \"en\";\n  const base = (await import(\"../../messages/de.json\")).default;\n  const own = (await import(`../../messages/${locale}.json`)).default;\n  return { locale, messages: { ...base, ...own } };\n});\n",
     );
-    let out = app.moves();
-    assert!(app.read("rasp.toml").contains("source = \"en\""));
+    let (code, out) = rasp(app.0.path(), &["i18n", "migrate", "--write"]);
+    assert_eq!(code, 1, "{out}");
     assert!(
-        out.contains("src/i18n/request.ts:6 the texts of de are read here by name"),
+        out.contains("the text in de is shown now, and rasp would show the text in en"),
         "{out}"
     );
 }

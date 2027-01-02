@@ -15,9 +15,7 @@ use serde_json::{Value, json};
 use self::browser::Code;
 use self::catalog::{Catalog, Raws};
 use self::next::App;
-use super::config::{
-    Cookie, Detect, DetectFrom, FormatKind, Formats, Generate, UnknownLocale,
-};
+use super::config::{Cookie, Detect, DetectFrom, FormatKind, Formats, Generate, UnknownLocale};
 use super::discover;
 use super::{GenerateArgs, context};
 use crate::migrate::Files;
@@ -47,8 +45,16 @@ pub(crate) fn run(args: &GenerateArgs) -> Result<ExitCode> {
     let generated = generate(&ctx.root, &ctx.config, &mut files)?;
     let paint = Style::stdout();
     let mut out = rasp_write::stdout().lock();
-    for note in &generated.notes {
-        writeln!(out, "{} {}", paint.yellow("!"), visible(note))?;
+    let borrowed = generated.borrowed.iter().map(|each| {
+        format!(
+            "{} has no translation of {}, so the text in {} is shown",
+            each.locale,
+            plural(each.count, "text"),
+            generated.source
+        )
+    });
+    for note in generated.notes.iter().cloned().chain(borrowed) {
+        writeln!(out, "{} {}", paint.yellow("!"), visible(&note))?;
     }
     let stale = files.changes()?;
     let folder = visible(&generated.folder).into_owned();
@@ -97,9 +103,18 @@ pub(crate) fn run(args: &GenerateArgs) -> Result<ExitCode> {
 pub(crate) struct Generated {
     pub(crate) folder: String,
     pub(crate) notes: Vec<String>,
+    pub(crate) source: String,
+    pub(crate) borrowed: Vec<Borrowed>,
     sent: BTreeMap<String, usize>,
     texts: usize,
     languages: usize,
+}
+
+#[derive(Debug)]
+pub(crate) struct Borrowed {
+    pub(crate) locale: String,
+    pub(crate) count: usize,
+    pub(crate) first: String,
 }
 
 pub(crate) fn folder_of(root: &Path, config: &Generate) -> String {
@@ -189,15 +204,14 @@ pub(crate) fn generate(
         ),
     );
     add("messages/index.ts", loaders(&catalog));
+    let mut borrowings = Vec::new();
     for locale in &catalog.locales {
         let (messages, borrowed) = catalog.messages(locale, &raws);
-        if borrowed > 0 {
-            notes.push(format!(
-                "{locale} has no translation of {}, so the text in {} is shown",
-                plural(borrowed, "text"),
-                catalog.source
-            ));
-        }
+        borrowings.extend(borrowed.first().map(|first| Borrowed {
+            locale: locale.clone(),
+            count: borrowed.len(),
+            first: (*first).clone(),
+        }));
         add(
             &format!("messages/{locale}.ts"),
             format!(
@@ -211,6 +225,8 @@ pub(crate) fn generate(
     Ok(Generated {
         folder,
         notes,
+        source: catalog.source.clone(),
+        borrowed: borrowings,
         sent: picked
             .into_iter()
             .map(|(scope, keys)| (scope.clone(), keys.len()))

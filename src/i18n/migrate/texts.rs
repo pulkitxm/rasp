@@ -27,7 +27,8 @@ pub(super) struct TextFile {
 pub(super) struct Texts {
     pub(super) template: Option<String>,
     pub(super) is_merged: bool,
-    pub(super) base: Option<(String, usize)>,
+    pub(super) base: Option<String>,
+    pub(super) is_backed: bool,
     pub(super) lost: Vec<Lost>,
 }
 
@@ -157,7 +158,12 @@ fn with_locale(path: &str, locales: &BTreeSet<String>) -> Option<String> {
     Some(parts.join("/"))
 }
 
-fn base_of(files: &[TextFile], locales: &BTreeSet<String>) -> Option<(String, usize)> {
+fn names_default(file: &TextFile) -> bool {
+    let mut holes = file.holes.iter().map(|hole| hole.to_ascii_lowercase());
+    holes.any(|hole| hole.contains("default") || hole.contains("fallback"))
+}
+
+fn base_of(files: &[TextFile], locales: &BTreeSet<String>) -> Option<String> {
     if files.iter().all(|file| file.holes.is_empty()) {
         return None;
     }
@@ -168,10 +174,10 @@ fn base_of(files: &[TextFile], locales: &BTreeSet<String>) -> Option<(String, us
         let mut parts = path.split('/').zip(whole.split('/'));
         let (name, _) = parts.find(|(_, token)| token.contains(LOCALE))?;
         let name = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
-        Some((name.to_owned(), file.line))
+        Some(name.to_owned())
     });
     let first = found.next()?;
-    found.all(|(name, _)| name == first.0).then_some(first)
+    found.all(|name| name == first).then_some(first)
 }
 
 pub(super) fn read(
@@ -211,6 +217,7 @@ pub(super) fn read(
     }
     texts.join(&found);
     texts.base = base_of(files, locales);
+    texts.is_backed = files.iter().any(names_default) && !files.iter().all(names_default);
     texts
 }
 

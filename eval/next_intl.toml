@@ -17,16 +17,14 @@ change = '[^:]+: \["\d\d"\] -> \["\d\d"\]'
 why = "a countdown shows the seconds that are left"
 
 [[reason]]
-projects = ["mown"]
-fields = ["text", "shown text"]
-change = 'en: \["history\.\w+"(, "history\.\w+")*\] -> .*'
-why = "a text missing in one language shows the text of the source language, where next-intl shows its key"
+fields = ["status"]
+change = '[^:]+: 500 -> 404'
+why = "an address whose unknown language looks like the name of a file made the page fail with next-intl, and is not found now"
 
-[[reason]]
-projects = ["mown"]
-fields = ["browser errors"]
-change = 'en: \["[^"]*MISSING_MESSAGE: history \(en\)[^"]*"\] -> \[\]'
-why = "a text missing in one language is named by rasp i18n check, not as an error in the browser"
+[[refusal]]
+project = "mown"
+line = "en has no translation of \\d+ texts"
+why = "One language lacks texts. next-intl shows their keys and rasp would show the source language, so the missing texts have to be added first."
 
 [[refusal]]
 project = "example-extracted"

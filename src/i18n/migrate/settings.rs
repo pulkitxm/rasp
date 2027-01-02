@@ -51,15 +51,11 @@ pub(super) fn write(
     let sources = std::mem::take(&mut request.texts);
     let read = |file: &texts::TextFile| files.read(&file.path).ok().flatten();
     let texts = texts::read(&sources, read, resolver, root, &known);
-    let source = source.or_else(|| texts.base.as_ref().map(|(base, _)| base.clone()));
-    if let (Some(source), Some((base, line))) = (&source, &texts.base)
-        && source != base
-    {
-        let what = format!(
-            "the texts of {base} are read here by name: where they stood in for a missing text, the text in {source} is shown now"
-        );
-        found.lose(Lost::told(&request.path, *line, what));
-    }
+    let source = source.or_else(|| texts.base.clone());
+    found.base = texts
+        .base
+        .clone()
+        .or_else(|| source.clone().filter(|_| texts.is_backed));
     let i18n = table(doc.as_table_mut(), "i18n")?;
     set(i18n, "source", source.map(value));
     if !locales.is_empty() {

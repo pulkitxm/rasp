@@ -1,25 +1,38 @@
 import type { Block, Section } from "../markup";
 import { runs } from "./recorded";
-import { app, type Formats, formats, projects } from "./results";
+import { app, type Formats, formats, type Project, projects } from "./results";
 
 const count = (value: number) => value.toLocaleString("en-US");
 const measured = formats as Formats | undefined;
+
+const refused = projects.filter((each) => each.result === "refused");
+const moved = projects.filter((each) => each.result !== "refused");
+const link = ({ project, folder, commit }: Project) =>
+  `[${folder ? `${project}/${folder}` : project}](https://github.com/${project}/tree/${commit}/${folder})`;
 
 const results: Block[] = [
   ...(projects.length > 0
     ? [
         { h3: "Public projects" },
-        "A job on GitHub builds each project, fetches its pages in every language, moves the project with rasp, builds it again and compares. The sizes are the JavaScript of all compared pages:",
+        `The tool [eval/next_intl.py](https://github.com/pulkitxm/rasp/blob/main/eval/next_intl.py) builds a project, fetches its pages in every language, moves the project with rasp, builds it again and compares text, status, language, links and headers, and what a browser shows. It did so for ${projects.length} public projects. Of these, ${moved.length} were moved. The others were refused with the reason, and no file of them was changed:`,
         {
           table: {
-            head: ["Project", "Pages", "Equal", "Different", "JavaScript"],
-            rows: projects.map((each) => [
-              `[${each.project}](https://github.com/${each.project}/tree/${each.commit})`,
-              `${count(each.pages)} in ${each.languages} languages`,
-              count(each.equal),
+            head: ["Project", "Equal pages", "Equal unknown addresses", "JavaScript of a page", "Note"],
+            rows: moved.map((each) => [
+              link(each),
+              `${count(each.equal)} of ${count(each.pages)}, in ${each.languages} ${each.languages === 1 ? "language" : "languages"}`,
+              `${count(each.equalAddresses)} of ${count(each.addresses)}`,
+              each.scripts
+                ? `${count(each.scripts.before)} kB, then ${count(each.scripts.after)} kB`
+                : "",
               each.why || "none",
-              `${count(each.scripts.before)} kB, then ${count(each.scripts.after)} kB`,
             ]),
+          },
+        },
+        {
+          table: {
+            head: ["Project", "Why rasp refused the move"],
+            rows: refused.map((each) => [link(each), each.why]),
           },
         },
       ]
@@ -32,8 +45,8 @@ const results: Block[] = [
     : []),
 ];
 
-export const sections = (moved: string): Section[] => {
-  const [preview, written, checked, current] = runs(moved);
+export const sections = (recorded: string): Section[] => {
+  const [preview, written, checked, current] = runs(recorded);
   const lines = preview.split("\n");
   const start = (text: string) =>
     lines.findIndex((line) => line.startsWith(text));
@@ -216,9 +229,9 @@ export const sections = (moved: string): Section[] => {
       blocks: [
         {
           list: [
-            "A text that a language lacks is shown in the source language. next-intl shows the key.",
+            "A text that a language lacks is shown in the source language. next-intl shows the key. So that no page changes unseen, the move stops and names the language, the number of missing texts and the first one.",
             "The browser gets only the texts that its components use, without a list that you keep.",
-            "With `as-needed`, a link to the default language leads straight to `/about`, not to `/en/about` and from there on.",
+            "An address such as `/xx.html/cart`, whose unknown language looks like the name of a file, is answered with 404. With next-intl the page then fails with 500.",
           ],
         },
       ],
@@ -226,7 +239,7 @@ export const sections = (moved: string): Section[] => {
     {
       title: "How it is tested",
       blocks: [
-        `rasp has an [example app](https://github.com/pulkitxm/rasp/tree/main/tests/fixtures/next-intl-app) that uses next-intl. It was built with Next.js 16.5.3, moved with one command, and built again without next-intl. All ${app.pages} pages, in ${app.languages} languages with ${app.texts} texts, had the same text, status and language. ${app.links} pages differ in the address of one link, the third point above.`,
+        `rasp has an [example app](https://github.com/pulkitxm/rasp/tree/main/tests/fixtures/next-intl-app) that uses next-intl. It was built with Next.js 16.5.3, moved with one command, and built again without next-intl. All ${app.pages} pages, in ${app.languages} languages with ${app.texts} texts, had the same text, status, language and links.`,
         "The tests of rasp move that app on Linux, macOS and Windows, and check the changed files, the settings, the list of what is left, and the texts that go to the browser. The bakery on this page is moved in the same tests, so the output above is what rasp prints today.",
         ...results,
       ],

@@ -646,7 +646,6 @@ def steps(result, project, rasp, work, types):
             for key, seen in strange.items()
         ],
         "javascript": [average(before, "scripts"), average(after, "scripts")],
-        "all javascript": [total(before), total(after)],
         "html": [average(before, "size"), average(after, "size")],
         "groups": grouped(changed),
         "changed": changed,
@@ -672,8 +671,10 @@ def is_good(result, reasons):
 
 
 def outcome(result, reasons):
+    if result.get("refused"):
+        return "refused"
     if result["stage"] != "compared":
-        return "refused" if result.get("refused") else result["stage"]
+        return result["stage"]
     if not result["groups"]:
         return "equal"
     return "different" if unexplained(result, reasons) else "explained"
@@ -802,7 +803,7 @@ def site(folder, reasons, refusals, run):
             "why": refusal(result, refusals) or why(result, reasons),
         }
         if result["stage"] == "compared":
-            before, after = (round(size / 1000) for size in result["all javascript"])
+            before, after = (round(size / 1000) for size in result["javascript"])
             entry["scripts"] = {"before": before, "after": after}
         entries.append(entry)
     return sorted(entries, key=lambda entry: (-entry["equal"], entry["project"], entry["folder"]))

@@ -217,9 +217,9 @@ def seen(**values):
 def finished(**values):
     return {
         "name": "shop", "locales": ["en"], "stage": "compared", "pages": 1, "addresses": 4, "in a browser": 1, "texts": 2,
-        "equal": 0, "equal addresses": 4, "noise": [], "not fetched": 0, "next-intl removed": True, "javascript": [900, 700],
+        "equal": 0, "equal addresses": 4, "noise": [], "not fetched": 0, "next-intl removed": True, "javascript": [9000, 7000],
         "html": [90, 80], "left": [], "by hand": [], "refused": False, "repo": "acme/shop", "commit": "abc", "folder": None,
-        "kind": "shop", "all javascript": [9000, 7000], "groups": [], "changed": [], **values,
+        "kind": "shop", "groups": [], "changed": [], **values,
     }  # fmt: skip
 
 
@@ -279,16 +279,18 @@ class Moves(unittest.TestCase):
 
 
 class Results(unittest.TestCase):
-    def test_a_link_to_the_shown_language_is_explained_and_one_to_another_language_is_not(self):
+    def test_no_difference_in_a_link_is_explained(self):
         reasons = next_intl.tomllib.loads(next_intl.PROJECTS.read_text("utf-8"))["reason"]
-        for locale, before, after, is_explained in (
-            ("pl", "/pl", "/", True),
-            ("pl", "/pl/faq", "/faq", True),
-            ("pl", "/en", "/", False),
-            ("pl", "/pl/faq", "/", False),
-        ):
-            group = {"field": "links", "before": [before], "after": [after], "locale": locale}
+        for before, after in (("/pl", "/"), ("/pl/faq", "/faq"), ("/en", "/"), ("/pl/faq", "/")):
+            group = {"field": "links", "before": [before], "after": [after], "locale": "pl"}
             with self.subTest(before):
+                self.assertIsNone(next_intl.reason_of(group, reasons, "shop"))
+
+    def test_only_a_page_that_failed_may_become_one_that_is_not_found(self):
+        reasons = next_intl.tomllib.loads(next_intl.PROJECTS.read_text("utf-8"))["reason"]
+        for before, after, is_explained in ((500, 404, True), (404, 500, False), (200, 404, False), (404, 200, False)):
+            group = {"field": "status", "before": before, "after": after, "locale": "pl"}
+            with self.subTest(before=before, after=after):
                 self.assertEqual(bool(next_intl.reason_of(group, reasons, "shop")), is_explained)
 
     def test_a_changed_text_is_reported_with_both_versions(self):
@@ -328,8 +330,11 @@ class Results(unittest.TestCase):
             table = next_intl.table(Path(folder), [], "rasp 1", "abc")
         self.assertEqual([each["name"] for each in table["unusable"]], ["broken"])
         self.assertEqual([(each["name"], each["result"]) for each in table["projects"]], [("shop", "equal"), ("stuck", "build after")])
-        self.assertEqual(table["projects"][0]["javascript"], {"before": 900, "after": 700})
+        self.assertEqual(table["projects"][0]["javascript"], {"before": 9000, "after": 7000})
         self.assertFalse(next_intl.is_good(stuck, []))
+
+    def test_a_refused_move_stays_refused_when_the_rest_is_the_same_with_force(self):
+        self.assertEqual(next_intl.outcome(finished(refused=True), []), "refused")
 
     def test_a_refused_move_is_named_and_is_no_failure(self):
         stuck = finished(stage="build after", refused=True, error="no", **{"to do": ["a.ts:1 x", "b.ts:2 y"]})
@@ -356,7 +361,7 @@ class Results(unittest.TestCase):
             (Path(folder) / "result.json").write_text(json.dumps(result), "utf-8")
             (Path(folder) / "migrate.txt").write_text(said, "utf-8")
             (entry,) = next_intl.site(Path(folder), [], [], 7)
-        self.assertEqual(entry["result"], "different")
+        self.assertEqual(entry["result"], "refused")
         self.assertEqual(
             entry["why"],
             "1 thing to do by hand, so nothing is written without --force; "
@@ -405,7 +410,8 @@ class Results(unittest.TestCase):
         stuck = finished(stage="build after", refused=True, error="no", **{"to do": ["a.tsx:1 the Pages Router is not supported"]})
         self.assertEqual(next_intl.refusal(stuck, refusals), "It uses the Pages Router.")
         self.assertIsNone(next_intl.refusal({**stuck, "to do": ["a.tsx:1 x"]}, refusals))
-        self.assertIsNone(next_intl.refusal({**stuck, "stage": "compared"}, refusals))
+        self.assertEqual(next_intl.refusal({**stuck, "stage": "compared"}, refusals), "It uses the Pages Router.")
+        self.assertIsNone(next_intl.refusal({**stuck, "refused": False}, refusals))
 
     def test_every_refusal_names_a_project_of_the_list(self):
         listed = next_intl.tomllib.loads(next_intl.PROJECTS.read_text("utf-8"))

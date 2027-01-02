@@ -23,7 +23,7 @@ export type Formats = {
   why: string;
 };
 
-export const app = { pages: 25, languages: 2, texts: 91, links: 4 };
+export const app = { pages: 25, languages: 2, texts: 91 };
 export const projects: Project[] = compared;
 export const formats: Formats | undefined = {
   languages: 86,

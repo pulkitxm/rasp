@@ -77,6 +77,7 @@ struct Found {
     is_typed: bool,
     keeps_package: bool,
     made: Made,
+    base: Option<String>,
     lost: BTreeSet<Lost>,
     changed: usize,
 }
@@ -107,7 +108,7 @@ pub(crate) fn run(args: &MigrateArgs) -> Result<ExitCode> {
         found.check_formats(&sources, &resolver, &config.i18n.generate.formats);
     }
     if is_version_3 && app.segment.is_some() {
-        let what = "next-intl 3 set the language cookie on each visit and kept it for a year: as in next-intl 4, it is now set only when the language is not the one of the browser, and ends with the session unless `cookie` has a `max-age`";
+        let what = "next-intl 3 set the language cookie on each visit and kept it for a year: as in next-intl 4, it is now set only when the language is not the one of the browser, and ends with the session unless `cookie` has a `max-age`; a redirect no longer names the other languages in a `link` header";
         found.lose(Lost::told(&package, line_of(&text, "\"next-intl\""), what));
     }
     let is_free = !found.keeps_package;
@@ -123,7 +124,10 @@ pub(crate) fn run(args: &MigrateArgs) -> Result<ExitCode> {
         found.lose(Lost::told(&entry, 1, what));
     }
     let notes = match &generated {
-        Ok(generated) => generated.notes.clone(),
+        Ok(generated) => {
+            found.check_borrowed(&root, &config.i18n.paths, generated);
+            generated.notes.clone()
+        }
         Err(error) => {
             let names = crate::config::FILE_NAMES.iter();
             let path = names
@@ -433,6 +437,28 @@ impl Found {
                 styles::undefined(&place, semantic, formats)
             });
             self.lost.extend(lost.into_iter().flatten());
+        }
+    }
+
+    fn check_borrowed(&mut self, root: &Path, paths: &[String], generated: &generate::Generated) {
+        let source = &generated.source;
+        if self.base.as_ref() == Some(source) {
+            return;
+        }
+        let template = paths.first().map_or("", String::as_str);
+        for each in &generated.borrowed {
+            let (locale, first) = (&each.locale, &each.first);
+            let named = template.replace(texts::LOCALE, locale);
+            let named = named.split(texts::NAMESPACE).next().unwrap_or_default();
+            let count = plural(each.count, "text");
+            let shown = self.base.as_ref().map_or_else(
+                || "the name of the text is shown now".to_owned(),
+                |base| format!("the text in {base} is shown now"),
+            );
+            let what = format!(
+                "{locale} has no translation of {count}, such as `{first}`: {shown}, and rasp would show the text in {source}: add the missing translations first"
+            );
+            self.lose(Lost::open(&root.join(named), 1, what));
         }
     }
 

@@ -2,7 +2,8 @@ use std::collections::BTreeMap;
 
 use oxc_ast::AstKind;
 use oxc_ast::ast::{
-    Argument, ArrayExpressionElement, BindingPattern, CallExpression, Expression,
+    Argument, ArrayExpressionElement, ArrayPatternElement, BindingPattern, CallExpression,
+    Expression,
 };
 use oxc_semantic::{Semantic, SymbolId};
 use serde_json::Value;
@@ -96,7 +97,7 @@ fn holds_formatter(semantic: &Semantic<'_>, held: SymbolId) -> bool {
         BindingPattern::BindingIdentifier(_) => makes_formatter(call),
         BindingPattern::ArrayPattern(names) => {
             let at = names.elements.iter().position(|each| {
-                matches!(each, Some(BindingPattern::BindingIdentifier(name))
+                matches!(each, ArrayPatternElement::BindingIdentifier(name)
                     if name.symbol_id.get() == Some(held))
             });
             let listed = call.arguments.first().and_then(Argument::as_expression);

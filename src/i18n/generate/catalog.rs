@@ -276,9 +276,9 @@ impl Catalog {
         .collect()
     }
 
-    pub(crate) fn messages(&self, locale: &str, raws: &Raws) -> (Value, usize) {
+    pub(crate) fn messages(&self, locale: &str, raws: &Raws) -> (Value, Vec<&String>) {
         let mut messages = Map::new();
-        let mut borrowed = 0;
+        let mut borrowed = Vec::new();
         let own = self.read.get(locale).map(|read| &read.texts);
         let source = self.read.get(&self.source).map(|read| &read.texts);
         let keys: BTreeSet<&String> = own
@@ -288,7 +288,9 @@ impl Catalog {
             .collect();
         for key in keys {
             let found = own.and_then(|texts| texts.get(key));
-            borrowed += usize::from(found.is_none());
+            if found.is_none() {
+                borrowed.push(key);
+            }
             if let Some(text) = found.or_else(|| source?.get(key)) {
                 drop(messages.insert(key.clone(), icu::compiled(&text.parts)));
             }
