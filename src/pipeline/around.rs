@@ -556,7 +556,7 @@ mod tests {
     use std::path::Path;
     use std::time::Duration;
 
-    use super::{Around, C, PROTO, SHELL, TERRAFORM, hash_of};
+    use super::{Around, C, PROTO, SHELL, TERRAFORM, hash_of, links_up};
     use crate::cache::{FileState, ResultCache};
 
     fn around(folder: &Path, store: &Path) -> Around {
