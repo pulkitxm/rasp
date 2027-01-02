@@ -313,6 +313,7 @@ fn an_install_that_is_stopped_leaves_no_file() {
         let mut child = installer(dir.path(), &path)
             .process_group(0)
             .stdout(Stdio::null())
+            .stderr(Stdio::null())
             .spawn()
             .unwrap();
         let started = Instant::now();
@@ -354,4 +355,35 @@ fn a_folder_that_cannot_be_written_is_named() {
         bin.display()
     );
     assert!(text.contains(&reason), "{text}");
+}
+
+#[test]
+fn a_script_that_arrives_in_part_does_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    release(dir.path(), WORKS);
+    let path = path_with(dir.path(), "curl", CURL);
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("install.sh");
+    let script = std::fs::read_to_string(script).unwrap();
+    let end = script.trim_end().len();
+    let first = script.find('\n').unwrap() + 1;
+    let lines = script.match_indices('\n').map(|(at, _)| at + 1);
+    let cuts = lines.chain((first..end).step_by(97)).chain([end - 1]);
+    for cut in cuts.filter(|cut| (first + 1..end).contains(cut)) {
+        let mut child = Command::new("/bin/sh")
+            .env_clear()
+            .env("PATH", &path)
+            .env("HOME", dir.path().join("home"))
+            .env("RELEASE", dir.path().join("release"))
+            .env("RASP_VERSION", "9.9.9")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        drop(stdin.write_all(&script.as_bytes()[..cut]));
+        drop(stdin);
+        assert!(!child.wait().unwrap().success(), "cut at byte {cut}");
+        assert!(!dir.path().join("home").exists(), "cut at byte {cut}");
+    }
 }
