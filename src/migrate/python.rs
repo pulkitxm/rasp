@@ -263,20 +263,11 @@ fn exclude_glob(regex: &str) -> Option<String> {
     };
     let is_open_before = !is_at_the_top && !body.starts_with('/');
     let is_open_after = end.len() == body.len() && !end.ends_with('/');
-    let goes_on = is_open_after && plain.ends_with(JOINTS);
-    if is_at_the_top && goes_on {
+    if is_at_the_top && is_open_after && plain.ends_with(JOINTS) {
         return None;
     }
-    let is_a_part = goes_on || (is_open_before && plain.starts_with(JOINTS));
-    if !is_a_part && !regex.contains(['\\', '$']) {
-        return Some(format!("{top}{plain}"));
-    }
     let before = if is_open_before { "*" } else { "" };
-    let after = if is_open_after && !is_at_the_top {
-        "*"
-    } else {
-        ""
-    };
+    let after = if is_open_after { "*" } else { "" };
     Some(format!("{top}{before}{plain}{after}"))
 }
 
@@ -984,8 +975,10 @@ mod tests {
             ("\\.pyi$", &["*.pyi"]),
             ("gen_", &["*gen_*"]),
             ("/gen_", &["gen_*"]),
-            ("generated", &["generated"]),
-            ("(build|dist)", &["build", "dist"]),
+            ("generated", &["*generated*"]),
+            ("data/cases", &["**/*data/cases*"]),
+            ("^/docs", &["./docs*"]),
+            ("(build|dist)", &["*build*", "*dist*"]),
             ("/(build/|a_pb2\\.py$)", &["build", "a_pb2.py"]),
             ("/build/|_pb2\\.py$", &["build", "*_pb2.py"]),
             ("(/build/|^/setup\\.py$)", &["build", "./setup.py"]),

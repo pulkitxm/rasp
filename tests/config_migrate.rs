@@ -558,7 +558,7 @@ fn an_array_that_ruff_already_has_keeps_its_comments_and_layout() {
         "    # made by protoc\n    \"proto\",\n",
         "    \"build\"",
         "# output",
-        "    \"generated\"",
+        "    \"*generated*\"",
     ] {
         assert!(written.contains(part), "{part} is missing:\n{written}");
     }
@@ -1021,6 +1021,9 @@ fn a_black_exclude_of_a_part_of_a_name_still_leaves_the_files_out() {
         (r"\.pyi$", "shop.pyi", "shop.py"),
         (r"/build/|_pb2\.py$", "app/shop_pb2.py", "app/shop.py"),
         ("/made/by/", "app/made/by/shop.py", "app/made/shop.py"),
+        ("pb2.py", "shop_pb2.py", "shop.py"),
+        ("data/cases", "app/data/cases/shop.py", "app/data/shop.py"),
+        ("^/docs", "docs_old/shop.py", "app/docs/shop.py"),
     ] {
         for key in ["extend-exclude", "exclude"] {
             let config = format!("[tool.black]\n{key} = '{regex}'\n");
@@ -1207,4 +1210,23 @@ fn folders_that_flake8_leaves_out_are_still_formatted() {
     );
     drop(repo.rasp(&["fmt"]));
     assert_eq!(repo.read("tests/a.py"), "import os\n\nx = {}\n");
+}
+
+#[test]
+fn a_part_of_a_path_in_an_exclude_of_black_holds_at_every_depth() {
+    for (regex, path) in [
+        ("_pb2\\.py$", "a/user_pb2.py"),
+        ("/(app/gen|docs)/", "a/app/gen/b.py"),
+    ] {
+        let config = format!("[tool.black]\nextend-exclude = '{regex}'\n");
+        let repo = Repo::new(&[
+            ("pyproject.toml", &config),
+            (path, "x = {  }\n"),
+            ("b.py", "x = {  }\n"),
+        ]);
+        let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+        drop(repo.rasp(&["fmt"]));
+        assert_eq!(repo.read(path), "x = {  }\n", "{out}");
+        assert_eq!(repo.read("b.py"), "x = {}\n", "{out}");
+    }
 }
