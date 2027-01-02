@@ -2,12 +2,13 @@ use biome_analyze::{
     Ast, Rule, RuleDiagnostic, RuleSource, context::RuleContext, declare_lint_rule,
 };
 use biome_console::markup;
+use biome_css_syntax::CssIdentifier;
 use biome_css_syntax::{
     AnyCssAttrUnit, AnyCssDimension, CssFunction, CssGenericProperty, CssQueryFeaturePlain,
     CssSyntaxKind, CssSyntaxNode, CssSyntaxToken,
 };
 use biome_diagnostics::Severity;
-use biome_rowan::{SyntaxNodeCast, TextRange, declare_node_union};
+use biome_rowan::{AstNode, SyntaxNodeCast, TextRange, declare_node_union};
 use biome_rule_options::no_unknown_unit::NoUnknownUnitOptions;
 use biome_string_case::StrLikeExtension;
 
@@ -96,6 +97,9 @@ impl Rule for NoUnknownUnit {
                     AnyCssDimension::CssUnknownDimension(dimension) => {
                         let unit_token = dimension.unit_token().ok()?;
                         let unit = unit_token.text_trimmed().to_string();
+                        if is_hack_for_internet_explorer(&unit) {
+                            return None;
+                        }
 
                         Some(NoUnknownUnitState {
                             unit,
@@ -165,6 +169,20 @@ impl Rule for NoUnknownUnit {
     }
 }
 
+/// Tells whether a unit ends with the `\9` or `\0` that only old releases of Internet Explorer
+/// read, as in `width: 20px\9`.
+fn is_hack_for_internet_explorer(unit: &str) -> bool {
+    let Some((unit, end)) = unit.split_once('\\') else {
+        return false;
+    };
+    let is_known = unit.is_empty() || KNOWN_UNITS.contains(&unit.to_ascii_lowercase().as_str());
+    is_known && matches!(end, "0" | "9" | "0/")
+}
+
+const KNOWN_UNITS: [&str; 15] = [
+    "ch", "cm", "deg", "em", "ex", "in", "mm", "ms", "pc", "pt", "px", "rem", "s", "vh", "vw",
+];
+
 fn is_a_resolution(unit: &CssSyntaxToken) -> Option<bool> {
     for ancestor in unit.ancestors().skip(1) {
         if allows_x(ancestor)? {
@@ -195,6 +213,19 @@ fn allows_x(ancestor: CssSyntaxNode) -> Option<bool> {
                 let name = name.text_trimmed().to_ascii_lowercase_cow();
                 RESOLUTION_MEDIA_FEATURE_NAMES.contains(&name.as_ref())
             }))
+        }
+        CssSyntaxKind::CSS_QUERY_FEATURE_RANGE
+        | CssSyntaxKind::CSS_QUERY_FEATURE_REVERSE_RANGE
+        | CssSyntaxKind::CSS_QUERY_FEATURE_RANGE_INTERVAL => {
+            let names = ancestor.descendants().filter_map(CssIdentifier::cast);
+            Some(
+                names
+                    .filter_map(|name| name.value_token().ok())
+                    .any(|name| {
+                        let name = name.text_trimmed().to_ascii_lowercase_cow();
+                        RESOLUTION_MEDIA_FEATURE_NAMES.contains(&name.as_ref())
+                    }),
+            )
         }
         _ => Some(false),
     }

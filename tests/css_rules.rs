@@ -662,3 +662,23 @@ fn an_at_rule_of_a_browser_or_an_older_tailwind_is_known() {
         &[("@medai (width > 1px) { a { top: 0; } }\n", "1:2")],
     );
 }
+
+#[test]
+fn a_resolution_range_and_the_hacks_for_internet_explorer_have_known_units() {
+    nothing_found(
+        "css-unknown-unit",
+        &[
+            "@media (resolution <= 1.5x) { a { top: 0; } }\n",
+            "@media (1x < resolution < 2x) { a { top: 0; } }\n",
+            "a { width: 20px\\9; }\n",
+            "a { width: 0\\0; }\n",
+        ],
+    );
+    each_found(
+        "css-unknown-unit",
+        &[
+            ("@media (width <= 2x) { a { top: 0; } }\n", "1:19"),
+            ("a { width: 20pxx\\9; }\n", "1:14"),
+        ],
+    );
+}
