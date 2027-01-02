@@ -1,6 +1,3 @@
-use std::borrow::Cow;
-use std::collections::HashSet;
-
 use anyhow::{Result, anyhow, bail};
 use biome_formatter::{
     AttributePosition, BracketSameLine, BracketSpacing, DelimiterSpacing, Expand, IndentStyle,
@@ -11,14 +8,20 @@ use biome_js_formatter::context::{
     TrailingCommas,
 };
 use biome_js_parser::JsParserOptions;
+use biome_js_syntax::JsSyntaxNode;
 use biome_languages::javascript::LanguageVariant;
 use biome_languages::{CssFileSource, JsFileSource, JsonFileSource};
 use camino::Utf8Path;
 
+use self::kept::{Guarded, Signs, lost_comment, with_newlines};
 use super::Group;
 use super::options::{
     ArrowParens, EndOfLine, OperatorPosition, Options, QuoteProps, TrailingComma,
 };
+
+mod kept;
+
+pub(super) use self::kept::Lost;
 
 pub(crate) const fn handles(group: Group, ext: &str) -> bool {
     match group {
@@ -99,14 +102,6 @@ fn script(path: &Utf8Path, options: &Options, text: &str) -> Result<String> {
     script_as(path, source, options, text)
 }
 
-fn with_newlines(text: &str) -> Cow<'_, str> {
-    if text.split("\r\n").any(|part| part.contains('\r')) {
-        Cow::Owned(text.replace("\r\n", "\n").replace('\r', "\n"))
-    } else {
-        Cow::Borrowed(text)
-    }
-}
-
 pub(super) fn script_as(
     path: &Utf8Path,
     source: JsFileSource,
@@ -116,7 +111,9 @@ pub(super) fn script_as(
     let parser = JsParserOptions {
         parse_class_parameter_decorators: options.parameter_decorators == Some(true),
     };
-    let parsed = biome_js_parser::parse(&with_newlines(text), source, parser);
+    let parse = |text: &str| biome_js_parser::parse(text, source, parser);
+    let read = with_newlines(text);
+    let parsed = parse(&read);
     if parsed.has_errors() {
         bail!("biome could not parse {path}");
     }
@@ -162,56 +159,50 @@ pub(super) fn script_as(
             Some(OperatorPosition::Start) => OperatorLinebreak::Before,
             _ => OperatorLinebreak::After,
         });
-    let formatted = biome_js_formatter::format_node(format, &parsed.syntax(), Vec::new())?;
-    let code = formatted.print()?.into_code();
-    if text.contains("//") || text.contains("/*") {
-        let mut comments = Vec::new();
-        let mut next = parsed.syntax().first_token();
-        while let Some(token) = next {
-            for trivia in [token.leading_trivia(), token.trailing_trivia()] {
-                let found = trivia.pieces().filter_map(|piece| {
-                    let line = piece.text().lines().next()?.trim();
-                    piece.is_comments().then(|| line.to_owned())
-                });
-                comments.extend(found);
-            }
-            next = token.next_token();
-        }
-        if let Some(comment) = lost_comment(&comments, &code) {
-            bail!("the biome style would lose the comment `{comment}` of {path}");
-        }
+    let print = |root: &JsSyntaxNode| -> Result<String> {
+        let formatted = biome_js_formatter::format_node(format.clone(), root, Vec::new())?;
+        Ok(formatted.print()?.into_code())
+    };
+    let root = parsed.syntax();
+    let after = print(&root)?;
+    if after == text {
+        return Ok(after);
     }
-    Ok(code)
+    let lost_from = |after: &str| {
+        lost_comment(Signs::Script, &read, &root, after, |text| {
+            parse(text).syntax()
+        })
+    };
+    let Some(lost) = lost_from(&after).or_else(|| kept::text_beside_values(&read, &root)) else {
+        return Ok(after);
+    };
+    let Some(guarded) = Guarded::new(&read, &root) else {
+        return Err(lost.into());
+    };
+    let again = parse(&guarded.text);
+    if again.has_errors() {
+        return Err(lost.into());
+    }
+    let Some(after) = guarded.without_marks(&print(&again.syntax())?) else {
+        return Err(lost.into());
+    };
+    if let Some(lost) = lost_from(&after) {
+        return Err(lost.into());
+    }
+    let result = parse(&with_newlines(&after));
+    if result.has_errors() || !kept::same_text_beside_values(&root, &result.syntax()) {
+        return Err(lost.into());
+    }
+    Ok(after)
 }
 
-fn lost_comment<'a>(comments: &'a [String], code: &str) -> Option<&'a str> {
-    let mut end = 0;
-    let mut found = HashSet::new();
-    for comment in comments {
-        let from = |start: usize| {
-            code.get(start..)
-                .unwrap_or_default()
-                .match_indices(comment.as_str())
-                .map(move |(at, _)| start + at)
-                .filter(|at| {
-                    let rest = code.get(at + comment.len()..).unwrap_or_default();
-                    if comment.ends_with("*/") {
-                        true
-                    } else if comment.starts_with("/*") {
-                        rest.trim_start_matches([' ', '\t'])
-                            .starts_with(['\n', '\r'])
-                    } else {
-                        rest.is_empty() || rest.starts_with(char::is_whitespace)
-                    }
-                })
-        };
-        let Some(at) = from(end).chain(from(0)).find(|at| !found.contains(at)) else {
-            return Some(comment);
-        };
-        _ = found.insert(at);
-        end = at + comment.len();
+fn checked(after: String, text: &str, lost: impl FnOnce(&str) -> Option<Lost>) -> Result<String> {
+    if after != text
+        && let Some(lost) = lost(&after)
+    {
+        return Err(lost.into());
     }
-    None
+    Ok(after)
 }
 
 fn json(path: &Utf8Path, options: &Options, text: &str) -> Result<String> {
@@ -224,7 +215,8 @@ fn json(path: &Utf8Path, options: &Options, text: &str) -> Result<String> {
         allow_trailing_commas: options.json_trailing_commas == Some(true)
             || source.allow_trailing_commas(),
     };
-    let parsed = biome_json_parser::parse_json(text, parser);
+    let parse = |text: &str| biome_json_parser::parse_json(text, parser);
+    let parsed = parse(text);
     if parsed.has_errors() {
         bail!("biome could not parse {path}");
     }
@@ -249,8 +241,14 @@ fn json(path: &Utf8Path, options: &Options, text: &str) -> Result<String> {
         .with_bracket_spacing(c.bracket_spacing)
         .with_expand(c.expand)
         .with_trailing_commas(commas);
-    let formatted = biome_json_formatter::format_node(format, &parsed.syntax())?;
-    Ok(formatted.print()?.into_code())
+    let root = parsed.syntax();
+    let formatted = biome_json_formatter::format_node(format, &root)?;
+    let after = formatted.print()?.into_code();
+    checked(after, text, |after| {
+        lost_comment(Signs::Slashes, text, &root, after, |text| {
+            parse(text).syntax()
+        })
+    })
 }
 
 fn css(path: &Utf8Path, options: &Options, text: &str) -> Result<String> {
@@ -268,7 +266,8 @@ fn css(path: &Utf8Path, options: &Options, text: &str) -> Result<String> {
     if options.css_line_comments == Some(true) {
         parser = parser.allow_wrong_line_comments();
     }
-    let parsed = biome_css_parser::parse_css(text, source, parser);
+    let parse = |text: &str| biome_css_parser::parse_css(text, source, parser);
+    let parsed = parse(text);
     if parsed.has_errors() {
         bail!("biome could not parse {path}");
     }
@@ -281,14 +280,21 @@ fn css(path: &Utf8Path, options: &Options, text: &str) -> Result<String> {
         .with_trailing_newline(c.trailing_newline)
         .with_delimiter_spacing(c.delimiter_spacing)
         .with_quote_style(quote(options.single_quote));
-    let formatted = biome_css_formatter::format_node(format, &parsed.syntax())?;
-    Ok(formatted.print()?.into_code())
+    let root = parsed.syntax();
+    let formatted = biome_css_formatter::format_node(format, &root)?;
+    let after = formatted.print()?.into_code();
+    checked(after, text, |after| {
+        lost_comment(Signs::Slashes, text, &root, after, |text| {
+            parse(text).syntax()
+        })
+    })
 }
 
 fn graphql(options: &Options, text: &str) -> Result<String> {
     use biome_graphql_formatter::context::GraphqlFormatOptions;
 
-    let parsed = biome_graphql_parser::parse_graphql(text);
+    let parse = biome_graphql_parser::parse_graphql;
+    let parsed = parse(text);
     if parsed.has_errors() {
         bail!("biome could not parse graphql");
     }
@@ -301,41 +307,10 @@ fn graphql(options: &Options, text: &str) -> Result<String> {
         .with_trailing_newline(c.trailing_newline)
         .with_bracket_spacing(c.bracket_spacing)
         .with_quote_style(quote(options.single_quote));
-    let formatted = biome_graphql_formatter::format_node(format, &parsed.syntax())?;
-    Ok(formatted.print()?.into_code())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::lost_comment;
-
-    fn lost(comments: &[&str], code: &str) -> Option<String> {
-        let comments: Vec<String> = comments.iter().map(ToString::to_string).collect();
-        lost_comment(&comments, code).map(str::to_owned)
-    }
-
-    #[test]
-    fn a_comment_that_is_gone_is_found() {
-        for (comments, code, gone) in [
-            (&["// c"][..], "a;\n", "// c"),
-            (&["// c", "// c"], "a; // c\n", "// c"),
-            (&["// c", "// c d"], "a; // c d\n", "// c d"),
-            (&["// c"], "a; // cd\n", "// c"),
-            (&["/* c", "/* c */"], "a; /* c */\n", "/* c"),
-        ] {
-            assert_eq!(lost(comments, code).as_deref(), Some(gone), "{code:?}");
-        }
-    }
-
-    #[test]
-    fn a_comment_that_moved_or_shares_its_line_is_no_loss() {
-        for (comments, code) in [
-            (&["// c"][..], "a; // c"),
-            (&["// c", "// d"], "a; // d // c\n"),
-            (&["/* c", "/* c */"], "/* c */ a;\n/* c \r\n d */\n"),
-            (&["/* é */", "// é"], "/* é */ a; // é\r\n"),
-        ] {
-            assert_eq!(lost(comments, code), None, "{code:?}");
-        }
-    }
+    let root = parsed.syntax();
+    let formatted = biome_graphql_formatter::format_node(format, &root)?;
+    let after = formatted.print()?.into_code();
+    checked(after, text, |after| {
+        lost_comment(Signs::Hash, text, &root, after, |text| parse(text).syntax())
+    })
 }

@@ -148,6 +148,8 @@ biome_languages = { version = "0.7.3", optional = true }
 biome_formatter = { version = "0.7.3", optional = true }
 biome_js_formatter = { version = "0.7.3", optional = true }
 biome_js_parser = { version = "0.7.3", optional = true }
+biome_js_syntax = { version = "0.7.3", optional = true }
+biome_rowan = { version = "0.7.3", optional = true }
 biome_css_formatter = { version = "0.7.3", optional = true }
 biome_css_parser = { version = "0.7.3", optional = true }
 biome_json_formatter = { version = "0.7.3", optional = true }
@@ -225,7 +227,7 @@ tempfile = "3.20"
 [features]
 default = ["python", "js", "markup", "spell", "sql", "php"]
 python = ["dep:encoding_rs", "dep:ruff", "dep:ruff_formatter", "dep:ruff_linter", "dep:ruff_markdown", "dep:ruff_python_formatter", "dep:ruff_python_ast", "dep:ruff_python_parser", "dep:ruff_python_stdlib", "dep:ruff_python_trivia", "dep:ruff_text_size", "dep:ruff_workspace"]
-js = ["dep:rasp-biome-rules", "dep:biome_languages", "dep:biome_formatter", "dep:biome_js_formatter", "dep:biome_js_parser", "dep:biome_css_formatter", "dep:biome_css_parser", "dep:biome_json_formatter", "dep:biome_json_parser", "dep:biome_graphql_formatter", "dep:biome_graphql_parser", "dep:camino", "dep:oxc_allocator", "dep:oxc_ast", "dep:oxc_ast_visit", "dep:oxc_resolver", "dep:oxc_diagnostics", "dep:oxc_formatter", "dep:oxc_formatter_core", "dep:oxc_formatter_css", "dep:oxc_formatter_graphql", "dep:oxc_formatter_htmlish", "dep:oxc_formatter_json", "dep:oxc_formatter_markdown", "dep:oxc_formatter_toml", "dep:oxc_formatter_yaml", "dep:oxc_linter", "dep:oxlint", "dep:bpaf", "dep:markdown", "dep:tokio", "dep:oxc_parser", "dep:oxc_semantic", "dep:oxc_span", "dep:oxc_str", "dep:seize"]
+js = ["dep:rasp-biome-rules", "dep:biome_languages", "dep:biome_formatter", "dep:biome_js_formatter", "dep:biome_js_parser", "dep:biome_js_syntax", "dep:biome_rowan", "dep:biome_css_formatter", "dep:biome_css_parser", "dep:biome_json_formatter", "dep:biome_json_parser", "dep:biome_graphql_formatter", "dep:biome_graphql_parser", "dep:camino", "dep:oxc_allocator", "dep:oxc_ast", "dep:oxc_ast_visit", "dep:oxc_resolver", "dep:oxc_diagnostics", "dep:oxc_formatter", "dep:oxc_formatter_core", "dep:oxc_formatter_css", "dep:oxc_formatter_graphql", "dep:oxc_formatter_htmlish", "dep:oxc_formatter_json", "dep:oxc_formatter_markdown", "dep:oxc_formatter_toml", "dep:oxc_formatter_yaml", "dep:oxc_linter", "dep:oxlint", "dep:bpaf", "dep:markdown", "dep:tokio", "dep:oxc_parser", "dep:oxc_semantic", "dep:oxc_span", "dep:oxc_str", "dep:seize"]
 markup = ["dep:rasp_svelte_fmt", "dep:rasp-handlebars", "dep:oxc_allocator"]
 spell = ["dep:markdown", "dep:typos", "dep:unicode-ident", "dep:typos-cli", "dep:typos-dict", "dep:unicase", "dep:content_inspector", "dep:encoding_rs"]
 sql = ["dep:sqruff-lib", "dep:sqruff-lib-core", "dep:hashbrown", "dep:log"]
@@ -401,6 +403,9 @@ debug = 0
 opt-level = 1
 
 [profile.dev.package.ruff_python_formatter]
+debug-assertions = false
+
+[profile.dev.package.biome_formatter]
 debug-assertions = false
 
 [profile.dev.package.sqruff-lib]

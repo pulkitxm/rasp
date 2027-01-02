@@ -16,11 +16,7 @@ fn fmt(folder: &Path, file: &str, text: &str) -> (Output, String) {
 
 fn project() -> tempfile::TempDir {
     let folder = tempfile::tempdir().unwrap();
-    std::fs::write(
-        folder.path().join("rasp.toml"),
-        "[fmt]\nstyle = \"biome\"\n",
-    )
-    .unwrap();
+    std::fs::write(folder.path().join("biome.json"), "{}\n").unwrap();
     folder
 }
 
@@ -32,14 +28,24 @@ fn a_file_whose_comment_the_biome_style_would_drop_stays_as_written() {
         ("a.js", "x = class extends // c\nB {}\n// c\n"),
         ("a.js", "// c\nx = class extends // c\nB {}\n"),
         ("a.js", "function f() // c\n{ \"use client\"; }\n"),
-        ("a.ts", "import type /* c */ { A } from \"a\";\n"),
-        ("a.ts", "import type { A } /* c */ from \"a\";\n"),
     ] {
         let (output, written) = fmt(folder.path(), file, text);
         assert!(!output.status.success(), "{text:?}\n{written}");
         let said = String::from_utf8_lossy(&output.stderr);
-        let named = said.contains("would lose the comment");
-        assert!(named || cfg!(debug_assertions), "{text:?}\n{said}");
+        assert!(said.contains("would lose the comment"), "{text:?}\n{said}");
+        assert_eq!(written, text);
+    }
+}
+
+#[test]
+fn a_comment_beside_the_braces_of_an_import_is_kept() {
+    let folder = project();
+    for text in [
+        "import type /* c */ { A } from \"a\";\n",
+        "import type { A } /* c */ from \"a\";\n",
+    ] {
+        let (output, written) = fmt(folder.path(), "a.ts", text);
+        assert!(output.status.success(), "{text:?}\n{output:?}");
         assert_eq!(written, text);
     }
 }
