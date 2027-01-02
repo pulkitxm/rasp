@@ -493,7 +493,9 @@ def without_package(folder, top, aside):
 
 def with_package(folder, top, aside):
     for path, kept in package_places(folder, top, aside):
-        if os.path.lexists(kept):
+        if os.path.lexists(path):
+            shutil.rmtree(kept, ignore_errors=True)
+        elif os.path.lexists(kept):
             kept.rename(path)
 
 
