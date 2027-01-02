@@ -117,7 +117,9 @@ fn check_brace(
     let position = brace.start_position();
     if file.line_number(start) != file.line_number(position) {
         report.at(position, REASON);
-        report.accept_from_formatter(position);
+        if has_no_room(file, previous, brace) {
+            report.accept_from_formatter(position);
+        }
         if let Some(replacement) = joined(previous, brace) {
             report.edit(position, start..position + 1, replacement);
         }
@@ -130,6 +132,17 @@ fn check_brace(
         report.at(position, REASON);
         report.edit(position, start + kept..position, " ");
     }
+}
+
+const SHORTEST_FULL_LINE: usize = 78;
+
+fn has_no_room(file: &File<'_>, previous: TokenSyntax<'_>, brace: TokenSyntax<'_>) -> bool {
+    let end = previous.end_position_before_trailing_trivia();
+    let head = brace.parent().and_then(Syntax::parent);
+    let starts_above =
+        head.is_some_and(|head| file.line_number(head.start_position()) != file.line_number(end));
+    let before = file.part(file.line_start(end)..end);
+    starts_above || before.chars().count() >= SHORTEST_FULL_LINE
 }
 
 fn joined(previous: TokenSyntax<'_>, brace: TokenSyntax<'_>) -> Option<String> {

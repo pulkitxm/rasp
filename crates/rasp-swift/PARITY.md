@@ -97,7 +97,7 @@ Six default rules of SwiftLint reject code that swift-format writes. This crate 
 | Rule                         | What swift-format writes                                                              |
 | ---------------------------- | ------------------------------------------------------------------------------------- |
 | trailing_comma               | A comma after the last element when the closing bracket is on another line            |
-| opening_brace                | `{` on a line of its own, such as after a signature or a condition over several lines |
+| opening_brace                | `{` below a signature or a condition over several lines or as long as the line        |
 | closure_parameter_position   | The captures and parameters of a closure on the line below its `{`                    |
 | function_name_whitespace     | The name of a function on the line below `func`, when both do not fit on one line     |
 | colon                        | No space after the colon in `let (a:b) = c` and `case let a:B = c`                    |
