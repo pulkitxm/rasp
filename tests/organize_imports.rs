@@ -228,3 +228,21 @@ fn an_import_with_attributes_is_never_merged() {
         assert!(after.contains(line), "{after}");
     }
 }
+
+#[test]
+fn imports_below_comments_that_begin_or_end_alike_are_sorted() {
+    for (text, sorted) in [
+        (
+            "import { a } from \"a\";\n// the till\nimport { t } from \"t\";\n// the shop\nimport { s } from \"s\";\n\nlog(a, s, t);\n",
+            "import { a } from \"a\";\n// the shop\nimport { s } from \"s\";\n// the till\nimport { t } from \"t\";\n\nlog(a, s, t);\n",
+        ),
+        (
+            "import { t } from \"t\"; // old till\nimport { s } from \"s\"; // a till\n\nlog(s, t);\n",
+            "import { s } from \"s\"; // a till\nimport { t } from \"t\"; // old till\n\nlog(s, t);\n",
+        ),
+    ] {
+        let repo = one(ON, text);
+        let (code, out) = repo.lint(&["--fix"]);
+        assert_eq!((code, repo.read("a.ts").as_str()), (0, sorted), "{out}");
+    }
+}
