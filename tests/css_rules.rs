@@ -1024,3 +1024,18 @@ fn a_setting_of_tailwind_may_come_before_an_import() {
         )],
     );
 }
+
+#[test]
+fn a_keyframe_may_share_a_place_with_another() {
+    nothing_found(
+        "css-duplicate-selectors-keyframe-block",
+        &["@keyframes a { from, 20%, to { top: 0; } 20% { left: 0; } from { left: 1px; } }\n"],
+    );
+    each_found(
+        "css-duplicate-selectors-keyframe-block",
+        &[(
+            "@keyframes a { from { top: 0; } to { top: 1px; } 0% { top: 2px; } }\n",
+            "1:50",
+        )],
+    );
+}

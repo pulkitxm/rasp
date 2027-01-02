@@ -6,9 +6,8 @@ use biome_analyze::{
 use biome_console::markup;
 use biome_css_syntax::{AnyCssKeyframesItem, AnyCssKeyframesSelector, CssKeyframesBlock};
 use biome_diagnostics::Severity;
-use biome_rowan::AstNode;
+use biome_rowan::{AstNode, TextRange};
 use biome_rule_options::no_duplicate_selectors_keyframe_block::NoDuplicateSelectorsKeyframeBlockOptions;
-use biome_string_case::StrLikeExtension;
 
 declare_lint_rule! {
     /// Disallow duplicate selectors within keyframe blocks.
@@ -51,40 +50,39 @@ declare_lint_rule! {
 
 impl Rule for NoDuplicateSelectorsKeyframeBlock {
     type Query = Ast<CssKeyframesBlock>;
-    type State = AnyCssKeyframesSelector;
-    type Signals = Option<Self::State>;
+    type State = TextRange;
+    type Signals = Vec<Self::State>;
     type Options = NoDuplicateSelectorsKeyframeBlockOptions;
 
-    fn run(ctx: &RuleContext<Self>) -> Option<Self::State> {
-        let node = ctx.query();
-        let mut selector_list: HashSet<String> = HashSet::new();
-        for keyframe_item in node.items() {
-            match keyframe_item {
-                AnyCssKeyframesItem::CssKeyframesItem(item) => {
-                    let keyframe_selector = item.selectors().into_iter().next()?.ok()?;
-                    if !selector_list.insert(
-                        keyframe_selector
-                            .to_trimmed_text()
-                            .to_ascii_lowercase_cow()
-                            .to_string(),
-                    ) {
-                        return Some(keyframe_selector);
-                    }
-                }
-                AnyCssKeyframesItem::CssAtRule(_) => {}
-                AnyCssKeyframesItem::CssEmptyDeclaration(_) => {}
-                AnyCssKeyframesItem::ScssKeyframesVariableDeclaration(_) => {}
-                AnyCssKeyframesItem::CssBogusKeyframesItem(_) => return None,
+    fn run(ctx: &RuleContext<Self>) -> Vec<Self::State> {
+        let mut seen: HashSet<Vec<String>> = HashSet::new();
+        let mut found = Vec::new();
+        for item in ctx.query().items() {
+            let AnyCssKeyframesItem::CssKeyframesItem(item) = item else {
+                continue;
+            };
+            let selectors: Vec<_> = item
+                .selectors()
+                .into_iter()
+                .filter_map(Result::ok)
+                .collect();
+            let Some(first) = selectors.first() else {
+                continue;
+            };
+            let mut names: Vec<String> = selectors.iter().map(place_in_time).collect();
+            names.sort_unstable();
+            if !seen.insert(names) {
+                found.push(first.range());
             }
         }
-        None
+        found
     }
 
-    fn diagnostic(_: &RuleContext<Self>, node: &Self::State) -> Option<RuleDiagnostic> {
+    fn diagnostic(_: &RuleContext<Self>, range: &Self::State) -> Option<RuleDiagnostic> {
         Some(
             RuleDiagnostic::new(
                 rule_category!(),
-                node.range(),
+                range,
                 markup! {
                    "The duplicate keyframe selector is overwritten by later one."
                 },
@@ -93,5 +91,14 @@ impl Rule for NoDuplicateSelectorsKeyframeBlock {
                     "Consider using a different percentage value or keyword to avoid duplication"
             }),
         )
+    }
+}
+
+fn place_in_time(selector: &AnyCssKeyframesSelector) -> String {
+    let text = selector.to_trimmed_text().text().to_ascii_lowercase();
+    match text.as_str() {
+        "from" => "0%".to_owned(),
+        "to" => "100%".to_owned(),
+        _ => text,
     }
 }
