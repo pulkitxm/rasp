@@ -556,3 +556,22 @@ fn a_heading_that_starts_with_the_prefix_of_github_is_found() {
         .collect();
     assert_eq!(missing, ["#user-content-gone"]);
 }
+
+#[test]
+fn a_named_place_in_the_page_of_a_folder_is_found() {
+    if official().is_none() {
+        return;
+    }
+    let (_dir, root) = project();
+    std::fs::create_dir_all(root.join("docs/more")).unwrap();
+    let links = "[a](more/#own) [b](more/#two) [c](more/#user-content-own) [d](more/#three) [e](more/#four)\n";
+    std::fs::write(root.join("docs/hub.md"), links).unwrap();
+    let text = "# More\n\n<a id=\"own\"></a>\n<p align=\"center\" name='two'>x</p>\n<p data-id=\"three\">x</p>\n\n```html\n<a id=\"four\"></a>\n```\n";
+    std::fs::write(root.join("docs/more/README.md"), text).unwrap();
+    let (_, messages) = rasp_findings(&root);
+    let missing: Vec<&str> = messages
+        .iter()
+        .filter_map(|message| message.strip_prefix("Cannot find fragment: docs/more"))
+        .collect();
+    assert_eq!(missing, ["#three", "#four"]);
+}
