@@ -347,6 +347,23 @@ fn a_comment_of_one_line_stays_a_comment() {
 }
 
 #[test]
+fn a_list_in_a_doc_comment_is_no_second_asterisk() {
+    is_no_finding(
+        "useSingleJsDocAsterisk",
+        "a.js",
+        &[
+            "/**\n * Opens the shop:\n * * in the morning\n *   * before nine\n */\nexport const total = 1;\n",
+            "/**\n * * *Note:* it is closed on Sunday.\n */\nexport const total = 1;\n",
+        ],
+    );
+    assert!(is_found(
+        "useSingleJsDocAsterisk",
+        "a.js",
+        "/**\n ** Opens the shop\n * */\nexport const total = 1;\n"
+    ));
+}
+
+#[test]
 fn a_doc_comment_loses_only_the_asterisk_that_is_too_much() {
     assert_eq!(
         fixed(

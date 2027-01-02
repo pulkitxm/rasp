@@ -224,6 +224,10 @@ fn get_invalid_jsdoc_line_start(text: &str) -> Option<InvalidJsDocLineIndexes> {
                 return None;
             }
 
+            if is_an_item_of_a_list(line) {
+                return None;
+            }
+
             let mut invalid_asterisk_index = None;
 
             let byte_it = bytes.iter().skip(1).enumerate().peekable();
@@ -253,6 +257,15 @@ fn get_invalid_jsdoc_line_start(text: &str) -> Option<InvalidJsDocLineIndexes> {
         char_start: start,
         char_end: start + invalid_line_char_end,
     })
+}
+
+fn is_an_item_of_a_list(line: &str) -> bool {
+    let after_bullet = |text: &str| {
+        let rest = text.strip_prefix('*')?;
+        let item = rest.trim_start_matches([' ', '\t']);
+        (item.len() < rest.len() && !item.is_empty()).then(|| item.to_owned())
+    };
+    after_bullet(line).is_some_and(|item| after_bullet(&item).is_some())
 }
 
 fn asterisk_is_part_of_comment_content(bytes: &[u8], asterisk_index: usize) -> bool {
