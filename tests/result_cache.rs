@@ -876,7 +876,7 @@ fn no_file_is_skipped_when_only_few_files_may_be_open() {
     project.write("d7/z.txt", &format!("a {DASH} b\n"));
     for _ in 0..5 {
         let run = Command::new("sh")
-            .args(["-c", "ulimit -n 24; exec \"$0\" check --quiet"])
+            .args(["-c", "ulimit -n 24; exec \"$0\" check --quiet --deny-warnings"])
             .arg(env!("CARGO_BIN_EXE_rasp"))
             .current_dir(project.path())
             .env("RASP_NO_CACHE", "1")
@@ -885,5 +885,6 @@ fn no_file_is_skipped_when_only_few_files_may_be_open() {
             .unwrap();
         let said = String::from_utf8_lossy(&run.stderr);
         assert!(!said.contains("skipped"), "{said}");
+        assert_eq!(run.status.code(), Some(1), "the dash is found: {said}");
     }
 }
