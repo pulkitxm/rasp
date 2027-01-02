@@ -1,3 +1,4 @@
+pub(crate) mod dashes;
 mod entered;
 mod path_order;
 pub(crate) mod tracked;
@@ -380,6 +381,7 @@ pub(crate) struct Plan {
     levels: BTreeMap<&'static str, Severity>,
     engine_levels: BTreeMap<String, Severity>,
     uses_rules_by_language: bool,
+    asks_for_dashes: bool,
     rule_filter: Vec<String>,
     overrides: Vec<OverrideCompiled>,
     custom: Vec<CustomCompiled>,
@@ -465,6 +467,7 @@ impl Plan {
             levels,
             engine_levels,
             uses_rules_by_language,
+            asks_for_dashes: dashes::are_asked_for(config, rule_filter),
             rule_filter: rule_filter.to_vec(),
             overrides,
             custom,
@@ -2140,6 +2143,13 @@ pub(crate) fn check_scopes(
                 .map(|diagnostic| rebased(request.root, home, diagnostic)),
         );
     }
+    match dashes::behind_links(request, scopes) {
+        Ok(found) => diagnostics.extend(found),
+        Err(error) => failures
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(ToolFailure::new("check", &error)),
+    }
     diagnostics.sort();
     progress(files);
     let mut skipped = skipped.into_inner().unwrap_or_else(PoisonError::into_inner);
@@ -2219,8 +2229,20 @@ fn cached_check(
     fix: bool,
 ) -> Checked {
     let skipped = name_skip(rel);
+    let passed_over = |reason| {
+        dashes::in_a_kept_file(plan, (path, rel), reason).map_or(
+            Checked::Skipped(reason),
+            |diagnostics| {
+                Checked::File(FileResult {
+                    diagnostics,
+                    fixes: 0,
+                    failure: None,
+                })
+            },
+        )
+    };
     if let Some(reason) = skipped.filter(|_| !plan.measures_every_file()) {
-        return Checked::Skipped(reason);
+        return passed_over(reason);
     }
     let Some(_working) = rasp_crash::working(ENGINE, path) else {
         return Checked::File(FileResult {
@@ -2252,7 +2274,7 @@ fn cached_check(
         });
     }
     if let Some(reason) = skipped {
-        return Checked::Skipped(reason);
+        return passed_over(reason);
     }
     if len > crate::skipped::MAX_BYTES.max(file.options.max_bytes) {
         return oversized.map_or(Checked::Skipped("over the size limit"), |found| {
