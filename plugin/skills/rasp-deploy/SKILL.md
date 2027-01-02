@@ -17,7 +17,7 @@ rasp deploy --status
 rasp deploy --dry-run
 ```
 
-These start nothing. The plan names the commit, the secrets and the way back, and exits `1` with the reason when it would not start. With several deployments, add the name: `rasp deploy site --dry-run`.
+The plan names the commit, the secrets and the way back, and exits `1` with the reason when it would not start. When it ends with `is not started by agents`, ask the user to start it. With several deployments, add the name: `rasp deploy site --dry-run`.
 
 ## 2. Deploy
 
@@ -37,7 +37,7 @@ Never set `agents = true`, `clean = false` or another `branch` to get past a ref
 rasp deploy --rollback
 ```
 
-It puts the last good release out again and checks it. Offer it after a failed check. Run it when the user agrees.
+It puts the last good release out again and checks it. After a failed check, offer it.
 
 ## Describe a deployment
 
@@ -53,8 +53,8 @@ needs_env = ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"]
 check = { url = "https://example.com/", text = "Welcome to the shop" }
 ```
 
-- Name the secrets in `needs_env`. The user writes the values into the file. Add it to `.gitignore`: rasp refuses a file that git tracks. Never open, print or commit it.
-- Always add a `check` with a text of the working page.
+- Name the secrets in `needs_env`. The user writes the values there. Add it to `.gitignore`: rasp refuses a file that git tracks. Never open, print or commit it.
+- Add a `check` with a text of the working page.
 - Commit the table first. What goes out is a commit of `main`, or of the `branch` you name.
 - Agents may start it only with `agents = true`. Let the user decide that.
 - Take the deploy job out of the hosted CI.
