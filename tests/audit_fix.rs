@@ -2535,6 +2535,9 @@ echo x >> "$here/log"
 speed=0.80
 grep -q defer "$page" && speed=$(cat "$here/speed")
 [ -f "$here/noise" ] && [ "$(wc -l < "$here/log")" -eq 3 ] && speed=0.50
+best=1
+[ -f "$here/flicker" ] && [ "$(wc -l < "$here/log")" -eq 2 ] && best=0.77
+[ -f "$here/worse" ] && grep -q defer "$page" && best=0.77
 access=0.90
 grep -q 'aria-labelledby' "$page" && access=$(cat "$here/access")
 large=
@@ -2542,7 +2545,7 @@ grep -qs 'minify: false' "$here/vite.config.js" && large='{"url":"'$url'a.js","w
 tr -d '\n' <<JSON
 {"report":{"lighthouseVersion":"13.9.0","requestedUrl":"$url","finalDisplayedUrl":"$url","runWarnings":[],
 "categories":{"performance":{"score":$speed,"auditRefs":[]},"accessibility":{"score":$access,"auditRefs":[]},
-"best-practices":{"score":1,"auditRefs":[]},"seo":{"score":1,"auditRefs":[]}},
+"best-practices":{"score":$best,"auditRefs":[]},"seo":{"score":1,"auditRefs":[]}},
 "audits":{"largest-contentful-paint":{"numericValue":1000},
 "network-requests":{"details":{"items":[{"url":"$url","statusCode":200,"resourceType":"Document","transferSize":2048},{"url":"https://cdn.example/a.woff2","statusCode":200,"resourceType":"Font","transferSize":10}]}},
 "unminified-javascript":{"score":0.5,"details":{"items":[$large]}},
@@ -2689,6 +2692,18 @@ done
         write(dir.path(), "noise", "");
         let output = run(&dir);
         assert_eq!(count(&output, "undone"), 0, "{}", said(&output));
+    }
+
+    #[test]
+    fn best_practices_that_change_by_themselves_do_not_undo_a_fix() {
+        for (kind, undone) in [("flicker", false), ("worse", true)] {
+            let dir = setup("0.95", "1");
+            write(dir.path(), kind, "");
+            let output = run(&dir);
+            let told = said(&output);
+            assert!(told.contains("measuring again"), "{kind}: {told}");
+            assert_eq!(count(&output, "undone") > 0, undone, "{kind}: {told}");
+        }
     }
 }
 
