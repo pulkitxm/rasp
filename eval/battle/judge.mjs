@@ -369,8 +369,7 @@ function html(text) {
 
 const reader = new MarkdownIt({ html: true }).use(footnotes);
 reader.validateLink = () => true;
-const onlyLetters = (text) =>
-  text.replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
+const onlyLetters = (text) => text.replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
 const letters = (text) => onlyLetters(withoutComments(text));
 const usualFence = reader.renderer.rules.fence;
 reader.renderer.rules.fence = (tokens, at, ...rest) => {

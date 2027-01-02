@@ -63,6 +63,10 @@ const large = kinds.filter((row) => inSet(row) === "large");
 const peers = kinds.filter((row) =>
   ["black", "oxfmt", "swiftformat"].includes(inSet(row)),
 );
+if (!data.chosen || !projects.length || !large.length || peers.length < 3) {
+  throw new Error("battle.json is not from a whole run of eval/battle.py");
+}
+
 const total = (from: Kind[], pick: (row: Kind) => number) =>
   from.reduce((found, row) => found + pick(row), 0);
 const sum = (pick: (row: Kind) => number) =>

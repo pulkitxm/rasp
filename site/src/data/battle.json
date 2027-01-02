@@ -1,22 +1,26 @@
 {
-  "date": "2026-12-29",
-  "projects": 190,
+  "date": "2027-01-02",
+  "projects": 282,
+  "chosen": 92,
   "versions": {
-    "biome": "2.6.11",
+    "biome": "2.6.12",
+    "black": "26.12.0",
     "clang-format": "23.1.8",
-    "dart": "3.14.4",
+    "dart": "3.14.5",
     "gofmt": "1.27.5",
     "google-java-format": "2.0.0",
     "ktlint": "2.0.0",
-    "mago": "1.66.3",
+    "mago": "1.74.1",
+    "oxfmt": "0.85.0",
     "prettier": "3.10.3",
-    "rasp": "0.1.7",
+    "rasp": "0.1.10 with the changes since then",
     "rubocop": "1.93.0",
-    "ruff": "0.17.7",
-    "rustfmt": "1.11.0-stable",
+    "ruff": "0.17.8",
+    "rustfmt": "1.12.0-stable",
     "shfmt": "3.15.0",
-    "sqruff": "0.44.0",
+    "sqruff": "0.46.0",
     "swift-format": "6.4.4",
+    "swiftformat": "0.64.8",
     "terraform": "1.17.3"
   },
   "kinds": [
@@ -24,49 +28,51 @@
       "kind": "astro",
       "other": "prettier",
       "plain": {
-        "files": 270,
-        "judged": 270,
-        "differ": 16,
-        "content": 66,
-        "alike": 54,
+        "files": 356,
+        "judged": 355,
+        "differ": 17,
+        "unchanged": 89,
+        "content": 77,
+        "alike": 65,
         "rasp": {
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 1,
-          "meaning": 4,
-          "space": 62,
+          "refused": 4,
+          "meaning": 5,
+          "space": 72,
           "lost": 0,
           "again": 0,
-          "cpu_s": 0.3,
-          "memory_mb": 66
+          "cpu_s": 0.2,
+          "memory_mb": 68
         },
         "other": {
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 0,
-          "meaning": 4,
-          "space": 63,
+          "refused": 3,
+          "meaning": 5,
+          "space": 73,
           "lost": 0,
           "again": 0,
-          "cpu_s": 11.9,
-          "memory_mb": 154
+          "cpu_s": 10.7,
+          "memory_mb": 153
         }
       },
       "changed": {
-        "files": 1197,
-        "judged": 1195,
+        "files": 1183,
+        "judged": 1179,
         "differ": 34,
-        "content": 328,
-        "alike": 306,
+        "unchanged": 189,
+        "content": 299,
+        "alike": 285,
         "rasp": {
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 151,
-          "meaning": 10,
-          "space": 318,
+          "refused": 166,
+          "meaning": 17,
+          "space": 282,
           "lost": 0,
           "again": 0
         },
@@ -74,11 +80,11 @@
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 151,
-          "meaning": 10,
-          "space": 318,
+          "refused": 165,
+          "meaning": 18,
+          "space": 285,
           "lost": 0,
-          "again": 0
+          "again": 2
         }
       },
       "sets": [
@@ -94,7 +100,7 @@
       "causes": [
         {
           "cause": "white space or line breaks",
-          "files": 12,
+          "files": 13,
           "reason": "layout"
         },
         {
@@ -118,48 +124,50 @@
       "kind": "c",
       "other": "clang-format",
       "plain": {
-        "files": 1113,
-        "judged": 1111,
-        "differ": 39,
-        "content": 3,
-        "alike": 2,
+        "files": 2656,
+        "judged": 2654,
+        "differ": 120,
+        "unchanged": 678,
+        "content": 16,
+        "alike": 14,
         "rasp": {
           "crash": 0,
           "hang": 0,
-          "left": 0,
-          "refused": 26,
-          "meaning": 3,
+          "left": 18,
+          "refused": 42,
+          "meaning": 16,
           "space": 0,
           "lost": 0,
           "again": 0,
-          "cpu_s": 10.2,
-          "memory_mb": 406
+          "cpu_s": 21.0,
+          "memory_mb": 459
         },
         "other": {
           "crash": 0,
           "hang": 0,
           "left": 0,
           "refused": 0,
-          "meaning": 4,
+          "meaning": 20,
           "space": 0,
           "lost": 0,
-          "again": 10,
-          "cpu_s": 13.2,
-          "memory_mb": 118
+          "again": 53,
+          "cpu_s": 37.1,
+          "memory_mb": 164
         }
       },
       "changed": {
-        "files": 919,
-        "judged": 917,
-        "differ": 86,
-        "content": 9,
-        "alike": 8,
+        "files": 922,
+        "judged": 920,
+        "differ": 74,
+        "unchanged": 69,
+        "content": 1,
+        "alike": 1,
         "rasp": {
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 27,
-          "meaning": 9,
+          "refused": 24,
+          "meaning": 1,
           "space": 0,
           "lost": 0,
           "again": 0
@@ -169,10 +177,10 @@
           "hang": 0,
           "left": 0,
           "refused": 0,
-          "meaning": 10,
+          "meaning": 1,
           "space": 0,
           "lost": 0,
-          "again": 55
+          "again": 45
         }
       },
       "sets": [
@@ -185,24 +193,103 @@
       ],
       "causes": [
         {
-          "cause": "rasp refuses, because a new layout would change the code",
-          "files": 26,
-          "reason": "on purpose"
-        },
-        {
           "cause": "clang-format changes it again in a second run",
-          "files": 10,
+          "files": 49,
           "reason": "fault of the other"
         },
         {
+          "cause": "rasp refuses, because a new layout would change the code",
+          "files": 42,
+          "reason": "on purpose"
+        },
+        {
+          "cause": "left alone: is holding a hash of their own content",
+          "files": 18,
+          "reason": "on purpose"
+        },
+        {
           "cause": "spaces or braces at a macro",
-          "files": 2,
+          "files": 6,
           "reason": "on purpose"
         },
         {
           "cause": "clang-format changes the code",
-          "files": 1,
+          "files": 3,
           "reason": "fault of the other"
+        },
+        {
+          "cause": "no braces around the call of a macro",
+          "files": 1,
+          "reason": "on purpose"
+        },
+        {
+          "cause": "white space or line breaks",
+          "files": 1,
+          "reason": "layout"
+        }
+      ]
+    },
+    {
+      "kind": "c-large",
+      "other": "clang-format",
+      "plain": {
+        "files": 24,
+        "judged": 24,
+        "differ": 12,
+        "unchanged": 1,
+        "content": 1,
+        "alike": 0,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 5,
+          "meaning": 1,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 44.4,
+          "memory_mb": 783
+        },
+        "other": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 0,
+          "meaning": 3,
+          "space": 0,
+          "lost": 0,
+          "again": 9,
+          "cpu_s": 213.5,
+          "memory_mb": 3729
+        }
+      },
+      "changed": {
+        "files": 0,
+        "judged": 0,
+        "differ": 0,
+        "unchanged": 0,
+        "content": 0,
+        "alike": 0,
+        "rasp": {},
+        "other": {}
+      },
+      "sets": [],
+      "causes": [
+        {
+          "cause": "clang-format changes it again in a second run",
+          "files": 6,
+          "reason": "fault of the other"
+        },
+        {
+          "cause": "rasp refuses, because a new layout would change the code",
+          "files": 5,
+          "reason": "on purpose"
+        },
+        {
+          "cause": "other layout",
+          "files": 1,
+          "reason": "layout"
         }
       ]
     },
@@ -210,48 +297,50 @@
       "kind": "cpp",
       "other": "clang-format",
       "plain": {
-        "files": 639,
-        "judged": 638,
-        "differ": 12,
-        "content": 4,
-        "alike": 4,
+        "files": 1315,
+        "judged": 1313,
+        "differ": 33,
+        "unchanged": 539,
+        "content": 31,
+        "alike": 30,
         "rasp": {
           "crash": 0,
           "hang": 0,
-          "left": 0,
-          "refused": 7,
-          "meaning": 4,
+          "left": 1,
+          "refused": 22,
+          "meaning": 30,
           "space": 0,
-          "lost": 0,
+          "lost": 1,
           "again": 0,
-          "cpu_s": 6.1,
-          "memory_mb": 301
+          "cpu_s": 7.9,
+          "memory_mb": 319
         },
         "other": {
           "crash": 0,
           "hang": 0,
           "left": 0,
           "refused": 5,
-          "meaning": 4,
+          "meaning": 31,
           "space": 0,
-          "lost": 1,
-          "again": 8,
-          "cpu_s": 6.5,
-          "memory_mb": 100
+          "lost": 2,
+          "again": 11,
+          "cpu_s": 12.0,
+          "memory_mb": 234
         }
       },
       "changed": {
-        "files": 928,
-        "judged": 928,
-        "differ": 64,
-        "content": 2,
-        "alike": 2,
+        "files": 936,
+        "judged": 936,
+        "differ": 82,
+        "unchanged": 48,
+        "content": 25,
+        "alike": 22,
         "rasp": {
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 9,
-          "meaning": 2,
+          "refused": 15,
+          "meaning": 25,
           "space": 0,
           "lost": 0,
           "again": 0
@@ -261,10 +350,10 @@
           "hang": 0,
           "left": 0,
           "refused": 0,
-          "meaning": 3,
+          "meaning": 27,
           "space": 0,
-          "lost": 0,
-          "again": 55
+          "lost": 2,
+          "again": 50
         }
       },
       "sets": [
@@ -277,12 +366,17 @@
       ],
       "causes": [
         {
+          "cause": "rasp refuses, because a new layout would change the code",
+          "files": 17,
+          "reason": "on purpose"
+        },
+        {
           "cause": "clang-format changes it again in a second run",
-          "files": 8,
+          "files": 11,
           "reason": "fault of the other"
         },
         {
-          "cause": "rasp refuses, because a new layout would change the code",
+          "cause": "spaces or braces at a macro",
           "files": 2,
           "reason": "on purpose"
         },
@@ -292,8 +386,67 @@
           "reason": "fault of the other"
         },
         {
-          "cause": "spaces or braces at a macro",
+          "cause": "left alone: is holding a hash of their own content",
           "files": 1,
+          "reason": "on purpose"
+        },
+        {
+          "cause": "other layout",
+          "files": 1,
+          "reason": "layout"
+        }
+      ]
+    },
+    {
+      "kind": "cpp-large",
+      "other": "clang-format",
+      "plain": {
+        "files": 11,
+        "judged": 11,
+        "differ": 2,
+        "unchanged": 5,
+        "content": 4,
+        "alike": 4,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 2,
+          "meaning": 4,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 7.3,
+          "memory_mb": 500
+        },
+        "other": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 0,
+          "meaning": 5,
+          "space": 0,
+          "lost": 0,
+          "again": 1,
+          "cpu_s": 32.7,
+          "memory_mb": 401
+        }
+      },
+      "changed": {
+        "files": 0,
+        "judged": 0,
+        "differ": 0,
+        "unchanged": 0,
+        "content": 0,
+        "alike": 0,
+        "rasp": {},
+        "other": {}
+      },
+      "sets": [],
+      "causes": [
+        {
+          "cause": "rasp refuses, because a new layout would change the code",
+          "files": 2,
           "reason": "on purpose"
         }
       ]
@@ -302,48 +455,50 @@
       "kind": "css",
       "other": "prettier",
       "plain": {
-        "files": 577,
-        "judged": 540,
-        "differ": 38,
-        "content": 1,
-        "alike": 1,
+        "files": 1489,
+        "judged": 1427,
+        "differ": 103,
+        "unchanged": 416,
+        "content": 0,
+        "alike": 0,
         "rasp": {
           "crash": 0,
           "hang": 0,
-          "left": 27,
-          "refused": 5,
-          "meaning": 1,
+          "left": 73,
+          "refused": 17,
+          "meaning": 0,
           "space": 0,
           "lost": 0,
           "again": 0,
-          "cpu_s": 1.0,
-          "memory_mb": 105
+          "cpu_s": 1.7,
+          "memory_mb": 103
         },
         "other": {
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 3,
+          "refused": 9,
           "meaning": 1,
           "space": 0,
           "lost": 4,
-          "again": 0,
-          "cpu_s": 29.7,
-          "memory_mb": 294
+          "again": 3,
+          "cpu_s": 52.1,
+          "memory_mb": 303
         }
       },
       "changed": {
-        "files": 1325,
-        "judged": 1124,
-        "differ": 86,
-        "content": 7,
-        "alike": 7,
+        "files": 1310,
+        "judged": 1139,
+        "differ": 120,
+        "unchanged": 231,
+        "content": 0,
+        "alike": 0,
         "rasp": {
           "crash": 0,
           "hang": 0,
-          "left": 31,
-          "refused": 87,
-          "meaning": 7,
+          "left": 52,
+          "refused": 95,
+          "meaning": 0,
           "space": 0,
           "lost": 0,
           "again": 0
@@ -352,11 +507,11 @@
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 73,
-          "meaning": 8,
+          "refused": 86,
+          "meaning": 3,
           "space": 0,
-          "lost": 11,
-          "again": 3
+          "lost": 6,
+          "again": 9
         }
       },
       "sets": [
@@ -373,13 +528,23 @@
       "causes": [
         {
           "cause": "left alone: is a minified file",
-          "files": 16,
+          "files": 52,
           "reason": "on purpose"
         },
         {
           "cause": "left alone: is a source map or a file tied to one",
-          "files": 11,
+          "files": 21,
           "reason": "on purpose"
+        },
+        {
+          "cause": "rasp cannot read it",
+          "files": 11,
+          "reason": "limit of rasp"
+        },
+        {
+          "cause": "white space or line breaks",
+          "files": 5,
+          "reason": "layout"
         },
         {
           "cause": "file that is not UTF-8",
@@ -387,14 +552,78 @@
           "reason": "on purpose"
         },
         {
-          "cause": "rasp cannot read it",
+          "cause": "prettier cannot read all of it",
           "files": 4,
-          "reason": "limit of rasp"
+          "reason": "fault of the other"
         },
         {
-          "cause": "prettier cannot read all of it",
-          "files": 2,
+          "cause": "space between `!important` and the semicolon",
+          "files": 4,
+          "reason": "on purpose"
+        },
+        {
+          "cause": "other layout",
+          "files": 1,
+          "reason": "layout"
+        },
+        {
+          "cause": "prettier changes it again in a second run",
+          "files": 1,
           "reason": "fault of the other"
+        }
+      ]
+    },
+    {
+      "kind": "css-biome",
+      "other": "biome",
+      "plain": {
+        "files": 143,
+        "judged": 132,
+        "differ": 2,
+        "unchanged": 89,
+        "content": 3,
+        "alike": 3,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 1,
+          "refused": 15,
+          "meaning": 3,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 0.1,
+          "memory_mb": 64
+        },
+        "other": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 15,
+          "meaning": 3,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 0.2,
+          "memory_mb": 40
+        }
+      },
+      "changed": {
+        "files": 0,
+        "judged": 0,
+        "differ": 0,
+        "unchanged": 0,
+        "content": 0,
+        "alike": 0,
+        "rasp": {},
+        "other": {}
+      },
+      "sets": [],
+      "causes": [
+        {
+          "cause": "left alone: is a source map or a file tied to one",
+          "files": 1,
+          "reason": "on purpose"
         },
         {
           "cause": "white space or line breaks",
@@ -404,43 +633,109 @@
       ]
     },
     {
-      "kind": "css-biome",
-      "other": "biome",
+      "kind": "css-large",
+      "other": "prettier",
       "plain": {
-        "files": 20,
-        "judged": 19,
-        "differ": 0,
+        "files": 7,
+        "judged": 7,
+        "differ": 5,
+        "unchanged": 0,
         "content": 0,
         "alike": 0,
         "rasp": {
           "crash": 0,
           "hang": 0,
-          "left": 0,
-          "refused": 1,
-          "meaning": 0,
-          "space": 0,
-          "lost": 0,
-          "again": 0,
-          "cpu_s": 0.1,
-          "memory_mb": 42
-        },
-        "other": {
-          "crash": 0,
-          "hang": 0,
-          "left": 0,
+          "left": 4,
           "refused": 1,
           "meaning": 0,
           "space": 0,
           "lost": 0,
           "again": 0,
           "cpu_s": 0.2,
-          "memory_mb": 39
+          "memory_mb": 112
+        },
+        "other": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 0,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 10.9,
+          "memory_mb": 332
         }
       },
       "changed": {
         "files": 0,
         "judged": 0,
         "differ": 0,
+        "unchanged": 0,
+        "content": 0,
+        "alike": 0,
+        "rasp": {},
+        "other": {}
+      },
+      "sets": [],
+      "causes": [
+        {
+          "cause": "left alone: is a minified file",
+          "files": 2,
+          "reason": "on purpose"
+        },
+        {
+          "cause": "left alone: is a source map or a file tied to one",
+          "files": 2,
+          "reason": "on purpose"
+        },
+        {
+          "cause": "rasp cannot read it",
+          "files": 1,
+          "reason": "limit of rasp"
+        }
+      ]
+    },
+    {
+      "kind": "css-oxfmt",
+      "other": "oxfmt",
+      "plain": {
+        "files": 1489,
+        "judged": 1427,
+        "differ": 624,
+        "unchanged": 323,
+        "content": 0,
+        "alike": 0,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 73,
+          "refused": 17,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 1.8,
+          "memory_mb": 101
+        },
+        "other": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 16,
+          "meaning": 1,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 0.8,
+          "memory_mb": 112
+        }
+      },
+      "changed": {
+        "files": 0,
+        "judged": 0,
+        "differ": 0,
+        "unchanged": 0,
         "content": 0,
         "alike": 0,
         "rasp": {},
@@ -453,48 +748,50 @@
       "kind": "dart",
       "other": "dart",
       "plain": {
-        "files": 276,
-        "judged": 268,
+        "files": 635,
+        "judged": 572,
         "differ": 0,
+        "unchanged": 377,
         "content": 0,
         "alike": 0,
         "rasp": {
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 0,
+          "refused": 2,
           "meaning": 0,
           "space": 0,
           "lost": 0,
           "again": 0,
-          "cpu_s": 0.8,
-          "memory_mb": 96
+          "cpu_s": 1.1,
+          "memory_mb": 118
         },
         "other": {
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 0,
+          "refused": 2,
           "meaning": 0,
           "space": 0,
           "lost": 0,
           "again": 0,
-          "cpu_s": 1.8,
-          "memory_mb": 75
+          "cpu_s": 3.1,
+          "memory_mb": 104
         }
       },
       "changed": {
-        "files": 902,
-        "judged": 683,
-        "differ": 0,
-        "content": 0,
-        "alike": 0,
+        "files": 917,
+        "judged": 686,
+        "differ": 1,
+        "unchanged": 278,
+        "content": 5,
+        "alike": 5,
         "rasp": {
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 0,
-          "meaning": 0,
+          "refused": 6,
+          "meaning": 5,
           "space": 0,
           "lost": 0,
           "again": 0
@@ -503,11 +800,11 @@
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 0,
-          "meaning": 0,
+          "refused": 6,
+          "meaning": 5,
           "space": 0,
           "lost": 0,
-          "again": 0
+          "again": 1
         }
       },
       "sets": [
@@ -521,12 +818,134 @@
       "causes": []
     },
     {
+      "kind": "dart-large",
+      "other": "dart",
+      "plain": {
+        "files": 6,
+        "judged": 3,
+        "differ": 0,
+        "unchanged": 6,
+        "content": 0,
+        "alike": 0,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 1,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 0.7,
+          "memory_mb": 303
+        },
+        "other": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 1,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 4.1,
+          "memory_mb": 231
+        }
+      },
+      "changed": {
+        "files": 0,
+        "judged": 0,
+        "differ": 0,
+        "unchanged": 0,
+        "content": 0,
+        "alike": 0,
+        "rasp": {},
+        "other": {}
+      },
+      "sets": [],
+      "causes": []
+    },
+    {
       "kind": "go",
       "other": "gofmt",
       "plain": {
-        "files": 580,
-        "judged": 578,
+        "files": 1083,
+        "judged": 1077,
         "differ": 0,
+        "unchanged": 991,
+        "content": 0,
+        "alike": 0,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 0,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 0.3,
+          "memory_mb": 46
+        },
+        "other": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 0,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 1.5,
+          "memory_mb": 48
+        }
+      },
+      "changed": {
+        "files": 931,
+        "judged": 704,
+        "differ": 3,
+        "unchanged": 371,
+        "content": 1,
+        "alike": 1,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 53,
+          "meaning": 0,
+          "space": 0,
+          "lost": 1,
+          "again": 0
+        },
+        "other": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 53,
+          "meaning": 0,
+          "space": 0,
+          "lost": 1,
+          "again": 3
+        }
+      },
+      "sets": [
+        "comments",
+        "cut",
+        "indent",
+        "no-end",
+        "wide-letters",
+        "windows"
+      ],
+      "causes": []
+    },
+    {
+      "kind": "go-large",
+      "other": "gofmt",
+      "plain": {
+        "files": 9,
+        "judged": 9,
+        "differ": 0,
+        "unchanged": 8,
         "content": 0,
         "alike": 0,
         "rasp": {
@@ -539,7 +958,7 @@
           "lost": 0,
           "again": 0,
           "cpu_s": 0.2,
-          "memory_mb": 35
+          "memory_mb": 72
         },
         "other": {
           "crash": 0,
@@ -550,54 +969,31 @@
           "space": 0,
           "lost": 0,
           "again": 0,
-          "cpu_s": 0.9,
-          "memory_mb": 26
+          "cpu_s": 2.0,
+          "memory_mb": 102
         }
       },
       "changed": {
-        "files": 913,
-        "judged": 696,
+        "files": 0,
+        "judged": 0,
         "differ": 0,
+        "unchanged": 0,
         "content": 0,
         "alike": 0,
-        "rasp": {
-          "crash": 0,
-          "hang": 0,
-          "left": 0,
-          "refused": 48,
-          "meaning": 0,
-          "space": 0,
-          "lost": 0,
-          "again": 0
-        },
-        "other": {
-          "crash": 0,
-          "hang": 0,
-          "left": 0,
-          "refused": 48,
-          "meaning": 0,
-          "space": 0,
-          "lost": 0,
-          "again": 0
-        }
+        "rasp": {},
+        "other": {}
       },
-      "sets": [
-        "comments",
-        "cut",
-        "indent",
-        "no-end",
-        "wide-letters",
-        "windows"
-      ],
+      "sets": [],
       "causes": []
     },
     {
       "kind": "graphql",
       "other": "prettier",
       "plain": {
-        "files": 134,
-        "judged": 133,
-        "differ": 1,
+        "files": 208,
+        "judged": 176,
+        "differ": 2,
+        "unchanged": 112,
         "content": 0,
         "alike": 0,
         "rasp": {
@@ -610,7 +1006,7 @@
           "lost": 0,
           "again": 0,
           "cpu_s": 0.1,
-          "memory_mb": 45
+          "memory_mb": 50
         },
         "other": {
           "crash": 0,
@@ -621,21 +1017,22 @@
           "space": 0,
           "lost": 0,
           "again": 0,
-          "cpu_s": 2.1,
-          "memory_mb": 100
+          "cpu_s": 2.2,
+          "memory_mb": 108
         }
       },
       "changed": {
-        "files": 1061,
-        "judged": 923,
-        "differ": 39,
+        "files": 1241,
+        "judged": 954,
+        "differ": 19,
+        "unchanged": 392,
         "content": 0,
         "alike": 0,
         "rasp": {
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 1,
+          "refused": 3,
           "meaning": 0,
           "space": 0,
           "lost": 0,
@@ -645,11 +1042,11 @@
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 1,
+          "refused": 3,
           "meaning": 0,
           "space": 0,
           "lost": 0,
-          "again": 8
+          "again": 9
         }
       },
       "sets": [
@@ -665,6 +1062,11 @@
       ],
       "causes": [
         {
+          "cause": "prettier cannot read all of it",
+          "files": 1,
+          "reason": "fault of the other"
+        },
+        {
           "cause": "white space or line breaks",
           "files": 1,
           "reason": "layout"
@@ -675,9 +1077,10 @@
       "kind": "graphql-biome",
       "other": "biome",
       "plain": {
-        "files": 70,
-        "judged": 70,
+        "files": 130,
+        "judged": 113,
         "differ": 0,
+        "unchanged": 81,
         "content": 0,
         "alike": 0,
         "rasp": {
@@ -690,7 +1093,7 @@
           "lost": 0,
           "again": 0,
           "cpu_s": 0.0,
-          "memory_mb": 36
+          "memory_mb": 42
         },
         "other": {
           "crash": 0,
@@ -709,6 +1112,103 @@
         "files": 0,
         "judged": 0,
         "differ": 0,
+        "unchanged": 0,
+        "content": 0,
+        "alike": 0,
+        "rasp": {},
+        "other": {}
+      },
+      "sets": [],
+      "causes": []
+    },
+    {
+      "kind": "graphql-large",
+      "other": "prettier",
+      "plain": {
+        "files": 2,
+        "judged": 2,
+        "differ": 0,
+        "unchanged": 0,
+        "content": 0,
+        "alike": 0,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 0,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 0.1,
+          "memory_mb": 59
+        },
+        "other": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 0,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 1.0,
+          "memory_mb": 141
+        }
+      },
+      "changed": {
+        "files": 0,
+        "judged": 0,
+        "differ": 0,
+        "unchanged": 0,
+        "content": 0,
+        "alike": 0,
+        "rasp": {},
+        "other": {}
+      },
+      "sets": [],
+      "causes": []
+    },
+    {
+      "kind": "graphql-oxfmt",
+      "other": "oxfmt",
+      "plain": {
+        "files": 208,
+        "judged": 176,
+        "differ": 80,
+        "unchanged": 89,
+        "content": 0,
+        "alike": 0,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 0,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 0.1,
+          "memory_mb": 49
+        },
+        "other": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 0,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 0.2,
+          "memory_mb": 51
+        }
+      },
+      "changed": {
+        "files": 0,
+        "judged": 0,
+        "differ": 0,
+        "unchanged": 0,
         "content": 0,
         "alike": 0,
         "rasp": {},
@@ -721,49 +1221,51 @@
       "kind": "html",
       "other": "prettier",
       "plain": {
-        "files": 843,
-        "judged": 843,
-        "differ": 155,
-        "content": 70,
-        "alike": 56,
+        "files": 2326,
+        "judged": 2321,
+        "differ": 332,
+        "unchanged": 342,
+        "content": 186,
+        "alike": 157,
         "rasp": {
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 18,
-          "meaning": 15,
-          "space": 55,
+          "refused": 70,
+          "meaning": 32,
+          "space": 154,
           "lost": 0,
           "again": 0,
-          "cpu_s": 1.6,
-          "memory_mb": 109
+          "cpu_s": 3.3,
+          "memory_mb": 166
         },
         "other": {
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 27,
-          "meaning": 16,
-          "space": 54,
-          "lost": 0,
-          "again": 33,
-          "cpu_s": 33.1,
-          "memory_mb": 291
+          "refused": 95,
+          "meaning": 36,
+          "space": 149,
+          "lost": 3,
+          "again": 95,
+          "cpu_s": 73.8,
+          "memory_mb": 311
         }
       },
       "changed": {
-        "files": 1300,
-        "judged": 1300,
-        "differ": 227,
-        "content": 119,
-        "alike": 99,
+        "files": 1272,
+        "judged": 1272,
+        "differ": 189,
+        "unchanged": 170,
+        "content": 97,
+        "alike": 82,
         "rasp": {
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 150,
-          "meaning": 37,
-          "space": 82,
+          "refused": 143,
+          "meaning": 10,
+          "space": 87,
           "lost": 0,
           "again": 0
         },
@@ -771,11 +1273,11 @@
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 158,
-          "meaning": 38,
-          "space": 70,
+          "refused": 143,
+          "meaning": 10,
+          "space": 80,
           "lost": 0,
-          "again": 57
+          "again": 65
         }
       },
       "sets": [
@@ -792,28 +1294,38 @@
       "causes": [
         {
           "cause": "end tag that the page leaves out",
-          "files": 101,
+          "files": 188,
           "reason": "on purpose"
         },
         {
           "cause": "prettier changes it again in a second run",
-          "files": 33,
+          "files": 95,
           "reason": "fault of the other"
         },
         {
           "cause": "prettier cannot read all of it",
-          "files": 10,
+          "files": 26,
           "reason": "fault of the other"
         },
         {
           "cause": "lines with template tags",
-          "files": 6,
+          "files": 8,
           "reason": "on purpose"
         },
         {
+          "cause": "other layout",
+          "files": 5,
+          "reason": "layout"
+        },
+        {
           "cause": "prettier changes the code",
-          "files": 3,
+          "files": 5,
           "reason": "fault of the other"
+        },
+        {
+          "cause": "file that is not UTF-8",
+          "files": 3,
+          "reason": "on purpose"
         },
         {
           "cause": "rasp refuses, because a new layout would change the code",
@@ -823,50 +1335,154 @@
       ]
     },
     {
-      "kind": "java",
-      "other": "google-java-format",
+      "kind": "html-large",
+      "other": "prettier",
       "plain": {
-        "files": 532,
-        "judged": 532,
-        "differ": 5,
-        "content": 4,
-        "alike": 4,
+        "files": 24,
+        "judged": 24,
+        "differ": 2,
+        "unchanged": 4,
+        "content": 9,
+        "alike": 8,
         "rasp": {
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 0,
-          "meaning": 1,
-          "space": 0,
-          "lost": 3,
+          "refused": 4,
+          "meaning": 2,
+          "space": 7,
+          "lost": 0,
           "again": 0,
-          "cpu_s": 1.8,
-          "memory_mb": 200
+          "cpu_s": 2.6,
+          "memory_mb": 557
         },
         "other": {
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 0,
-          "meaning": 1,
-          "space": 0,
-          "lost": 3,
-          "again": 5,
-          "cpu_s": 6.8,
-          "memory_mb": 190
+          "refused": 4,
+          "meaning": 2,
+          "space": 7,
+          "lost": 0,
+          "again": 2,
+          "cpu_s": 44.8,
+          "memory_mb": 1045
         }
       },
       "changed": {
-        "files": 896,
-        "judged": 703,
-        "differ": 13,
+        "files": 0,
+        "judged": 0,
+        "differ": 0,
+        "unchanged": 0,
+        "content": 0,
+        "alike": 0,
+        "rasp": {},
+        "other": {}
+      },
+      "sets": [],
+      "causes": [
+        {
+          "cause": "prettier changes it again in a second run",
+          "files": 2,
+          "reason": "fault of the other"
+        }
+      ]
+    },
+    {
+      "kind": "html-oxfmt",
+      "other": "oxfmt",
+      "plain": {
+        "files": 2326,
+        "judged": 2321,
+        "differ": 1499,
+        "unchanged": 281,
+        "content": 186,
+        "alike": 1,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 70,
+          "meaning": 32,
+          "space": 154,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 3.2,
+          "memory_mb": 155
+        },
+        "other": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 74,
+          "meaning": 28,
+          "space": 118,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 1.8,
+          "memory_mb": 115
+        }
+      },
+      "changed": {
+        "files": 0,
+        "judged": 0,
+        "differ": 0,
+        "unchanged": 0,
+        "content": 0,
+        "alike": 0,
+        "rasp": {},
+        "other": {}
+      },
+      "sets": [],
+      "causes": []
+    },
+    {
+      "kind": "java",
+      "other": "google-java-format",
+      "plain": {
+        "files": 1528,
+        "judged": 1489,
+        "differ": 25,
+        "unchanged": 206,
         "content": 0,
         "alike": 0,
         "rasp": {
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 59,
+          "refused": 3,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 3.5,
+          "memory_mb": 225
+        },
+        "other": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 3,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 25,
+          "cpu_s": 16.0,
+          "memory_mb": 238
+        }
+      },
+      "changed": {
+        "files": 917,
+        "judged": 686,
+        "differ": 16,
+        "unchanged": 323,
+        "content": 0,
+        "alike": 0,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 71,
           "meaning": 0,
           "space": 0,
           "lost": 0,
@@ -876,11 +1492,11 @@
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 59,
+          "refused": 70,
           "meaning": 0,
           "space": 0,
-          "lost": 0,
-          "again": 13
+          "lost": 1,
+          "again": 15
         }
       },
       "sets": [
@@ -894,7 +1510,61 @@
       "causes": [
         {
           "cause": "google-java-format changes it again in a second run",
-          "files": 5,
+          "files": 25,
+          "reason": "fault of the other"
+        }
+      ]
+    },
+    {
+      "kind": "java-large",
+      "other": "google-java-format",
+      "plain": {
+        "files": 11,
+        "judged": 9,
+        "differ": 2,
+        "unchanged": 0,
+        "content": 0,
+        "alike": 0,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 0,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 9.7,
+          "memory_mb": 1326
+        },
+        "other": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 0,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 2,
+          "cpu_s": 43.8,
+          "memory_mb": 1624
+        }
+      },
+      "changed": {
+        "files": 0,
+        "judged": 0,
+        "differ": 0,
+        "unchanged": 0,
+        "content": 0,
+        "alike": 0,
+        "rasp": {},
+        "other": {}
+      },
+      "sets": [],
+      "causes": [
+        {
+          "cause": "google-java-format changes it again in a second run",
+          "files": 2,
           "reason": "fault of the other"
         }
       ]
@@ -903,48 +1573,50 @@
       "kind": "javascript",
       "other": "prettier",
       "plain": {
-        "files": 2050,
-        "judged": 2042,
-        "differ": 83,
-        "content": 0,
-        "alike": 0,
+        "files": 3991,
+        "judged": 3957,
+        "differ": 100,
+        "unchanged": 819,
+        "content": 2,
+        "alike": 1,
         "rasp": {
           "crash": 0,
           "hang": 0,
-          "left": 39,
-          "refused": 51,
-          "meaning": 0,
+          "left": 66,
+          "refused": 14,
+          "meaning": 2,
           "space": 0,
           "lost": 0,
           "again": 0,
-          "cpu_s": 4.2,
-          "memory_mb": 148
+          "cpu_s": 5.9,
+          "memory_mb": 163
         },
         "other": {
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 1,
-          "meaning": 0,
+          "refused": 2,
+          "meaning": 2,
           "space": 0,
           "lost": 3,
-          "again": 7,
-          "cpu_s": 75.8,
-          "memory_mb": 294
+          "again": 11,
+          "cpu_s": 105.8,
+          "memory_mb": 280
         }
       },
       "changed": {
-        "files": 1360,
-        "judged": 1169,
-        "differ": 54,
-        "content": 0,
+        "files": 1368,
+        "judged": 1174,
+        "differ": 66,
+        "unchanged": 218,
+        "content": 1,
         "alike": 0,
         "rasp": {
           "crash": 0,
           "hang": 0,
-          "left": 17,
-          "refused": 24,
-          "meaning": 0,
+          "left": 46,
+          "refused": 7,
+          "meaning": 1,
           "space": 0,
           "lost": 0,
           "again": 0
@@ -954,10 +1626,10 @@
           "hang": 0,
           "left": 0,
           "refused": 0,
-          "meaning": 1,
+          "meaning": 3,
           "space": 0,
-          "lost": 0,
-          "again": 8
+          "lost": 1,
+          "again": 7
         }
       },
       "sets": [
@@ -973,13 +1645,38 @@
       ],
       "causes": [
         {
+          "cause": "left alone: is a minified file",
+          "files": 57,
+          "reason": "on purpose"
+        },
+        {
+          "cause": "left alone: is a source map or a file tied to one",
+          "files": 9,
+          "reason": "on purpose"
+        },
+        {
           "cause": "rasp does not read Flow",
-          "files": 38,
+          "files": 9,
           "reason": "limit of rasp"
         },
         {
-          "cause": "left alone: is a minified file",
-          "files": 36,
+          "cause": "prettier changes it again in a second run",
+          "files": 6,
+          "reason": "fault of the other"
+        },
+        {
+          "cause": "white space or line breaks",
+          "files": 6,
+          "reason": "layout"
+        },
+        {
+          "cause": "other layout",
+          "files": 4,
+          "reason": "layout"
+        },
+        {
+          "cause": "rasp cannot read it",
+          "files": 4,
           "reason": "on purpose"
         },
         {
@@ -988,18 +1685,8 @@
           "reason": "on purpose"
         },
         {
-          "cause": "left alone: is a source map or a file tied to one",
-          "files": 3,
-          "reason": "on purpose"
-        },
-        {
-          "cause": "prettier changes it again in a second run",
-          "files": 2,
-          "reason": "fault of the other"
-        },
-        {
           "cause": "prettier cannot read all of it",
-          "files": 1,
+          "files": 2,
           "reason": "fault of the other"
         }
       ]
@@ -1008,33 +1695,34 @@
       "kind": "javascript-biome",
       "other": "biome",
       "plain": {
-        "files": 31,
-        "judged": 31,
+        "files": 164,
+        "judged": 155,
         "differ": 4,
-        "content": 0,
-        "alike": 0,
+        "unchanged": 111,
+        "content": 1,
+        "alike": 1,
         "rasp": {
           "crash": 0,
           "hang": 0,
           "left": 4,
-          "refused": 0,
-          "meaning": 0,
+          "refused": 1,
+          "meaning": 1,
           "space": 0,
           "lost": 0,
           "again": 0,
-          "cpu_s": 0.0,
-          "memory_mb": 42
+          "cpu_s": 0.1,
+          "memory_mb": 50
         },
         "other": {
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 0,
-          "meaning": 0,
+          "refused": 1,
+          "meaning": 1,
           "space": 0,
           "lost": 0,
           "again": 0,
-          "cpu_s": 0.4,
+          "cpu_s": 0.3,
           "memory_mb": 39
         }
       },
@@ -1042,6 +1730,7 @@
         "files": 0,
         "judged": 0,
         "differ": 0,
+        "unchanged": 0,
         "content": 0,
         "alike": 0,
         "rasp": {},
@@ -1057,25 +1746,26 @@
       ]
     },
     {
-      "kind": "json",
+      "kind": "javascript-large",
       "other": "prettier",
       "plain": {
-        "files": 2488,
-        "judged": 2449,
-        "differ": 5,
+        "files": 24,
+        "judged": 23,
+        "differ": 11,
+        "unchanged": 1,
         "content": 0,
         "alike": 0,
         "rasp": {
           "crash": 0,
           "hang": 0,
-          "left": 10,
+          "left": 5,
           "refused": 0,
           "meaning": 0,
           "space": 0,
           "lost": 0,
           "again": 0,
-          "cpu_s": 2.1,
-          "memory_mb": 87
+          "cpu_s": 3.0,
+          "memory_mb": 494
         },
         "other": {
           "crash": 0,
@@ -1085,15 +1775,133 @@
           "meaning": 0,
           "space": 0,
           "lost": 0,
-          "again": 0,
-          "cpu_s": 34.4,
-          "memory_mb": 192
+          "again": 6,
+          "cpu_s": 44.3,
+          "memory_mb": 625
         }
       },
       "changed": {
-        "files": 1145,
-        "judged": 970,
+        "files": 0,
+        "judged": 0,
         "differ": 0,
+        "unchanged": 0,
+        "content": 0,
+        "alike": 0,
+        "rasp": {},
+        "other": {}
+      },
+      "sets": [],
+      "causes": [
+        {
+          "cause": "prettier changes it again in a second run",
+          "files": 5,
+          "reason": "fault of the other"
+        },
+        {
+          "cause": "left alone: is a minified file",
+          "files": 4,
+          "reason": "on purpose"
+        },
+        {
+          "cause": "left alone: is a source map or a file tied to one",
+          "files": 1,
+          "reason": "on purpose"
+        },
+        {
+          "cause": "white space or line breaks",
+          "files": 1,
+          "reason": "layout"
+        }
+      ]
+    },
+    {
+      "kind": "javascript-oxfmt",
+      "other": "oxfmt",
+      "plain": {
+        "files": 3991,
+        "judged": 3957,
+        "differ": 2749,
+        "unchanged": 294,
+        "content": 2,
+        "alike": 0,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 66,
+          "refused": 14,
+          "meaning": 2,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 6.2,
+          "memory_mb": 156
+        },
+        "other": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 38,
+          "meaning": 2,
+          "space": 0,
+          "lost": 0,
+          "again": 3,
+          "cpu_s": 2.4,
+          "memory_mb": 131
+        }
+      },
+      "changed": {
+        "files": 0,
+        "judged": 0,
+        "differ": 0,
+        "unchanged": 0,
+        "content": 0,
+        "alike": 0,
+        "rasp": {},
+        "other": {}
+      },
+      "sets": [],
+      "causes": []
+    },
+    {
+      "kind": "json",
+      "other": "prettier",
+      "plain": {
+        "files": 4323,
+        "judged": 4246,
+        "differ": 51,
+        "unchanged": 1644,
+        "content": 3,
+        "alike": 3,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 84,
+          "refused": 1,
+          "meaning": 3,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 4.0,
+          "memory_mb": 115
+        },
+        "other": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 1,
+          "meaning": 3,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 53.2,
+          "memory_mb": 205
+        }
+      },
+      "changed": {
+        "files": 1157,
+        "judged": 988,
+        "differ": 0,
+        "unchanged": 271,
         "content": 0,
         "alike": 0,
         "rasp": {
@@ -1129,8 +1937,33 @@
       ],
       "causes": [
         {
+          "cause": "left alone: is left out by .biome.json",
+          "files": 28,
+          "reason": "on purpose"
+        },
+        {
+          "cause": "left alone: is a source map or a file tied to one",
+          "files": 10,
+          "reason": "on purpose"
+        },
+        {
           "cause": "left alone: is recorded output",
-          "files": 5,
+          "files": 6,
+          "reason": "on purpose"
+        },
+        {
+          "cause": "white space or line breaks",
+          "files": 4,
+          "reason": "layout"
+        },
+        {
+          "cause": "left alone: is a checksum file",
+          "files": 2,
+          "reason": "on purpose"
+        },
+        {
+          "cause": "left alone: is left out by its name",
+          "files": 1,
           "reason": "on purpose"
         }
       ]
@@ -1139,9 +1972,10 @@
       "kind": "json-biome",
       "other": "biome",
       "plain": {
-        "files": 194,
-        "judged": 194,
+        "files": 293,
+        "judged": 284,
         "differ": 0,
+        "unchanged": 171,
         "content": 0,
         "alike": 0,
         "rasp": {
@@ -1153,8 +1987,8 @@
           "space": 0,
           "lost": 0,
           "again": 0,
-          "cpu_s": 0.6,
-          "memory_mb": 119
+          "cpu_s": 0.4,
+          "memory_mb": 104
         },
         "other": {
           "crash": 0,
@@ -1165,14 +1999,111 @@
           "space": 0,
           "lost": 0,
           "again": 0,
-          "cpu_s": 0.5,
-          "memory_mb": 47
+          "cpu_s": 0.4,
+          "memory_mb": 50
         }
       },
       "changed": {
         "files": 0,
         "judged": 0,
         "differ": 0,
+        "unchanged": 0,
+        "content": 0,
+        "alike": 0,
+        "rasp": {},
+        "other": {}
+      },
+      "sets": [],
+      "causes": []
+    },
+    {
+      "kind": "json-large",
+      "other": "prettier",
+      "plain": {
+        "files": 24,
+        "judged": 24,
+        "differ": 0,
+        "unchanged": 1,
+        "content": 0,
+        "alike": 0,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 0,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 0.7,
+          "memory_mb": 193
+        },
+        "other": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 0,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 12.1,
+          "memory_mb": 622
+        }
+      },
+      "changed": {
+        "files": 0,
+        "judged": 0,
+        "differ": 0,
+        "unchanged": 0,
+        "content": 0,
+        "alike": 0,
+        "rasp": {},
+        "other": {}
+      },
+      "sets": [],
+      "causes": []
+    },
+    {
+      "kind": "json-oxfmt",
+      "other": "oxfmt",
+      "plain": {
+        "files": 4323,
+        "judged": 4246,
+        "differ": 1006,
+        "unchanged": 1445,
+        "content": 3,
+        "alike": 2,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 84,
+          "refused": 1,
+          "meaning": 3,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 4.5,
+          "memory_mb": 117
+        },
+        "other": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 1,
+          "meaning": 3,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 1.5,
+          "memory_mb": 110
+        }
+      },
+      "changed": {
+        "files": 0,
+        "judged": 0,
+        "differ": 0,
+        "unchanged": 0,
         "content": 0,
         "alike": 0,
         "rasp": {},
@@ -1185,48 +2116,50 @@
       "kind": "kotlin",
       "other": "ktlint",
       "plain": {
-        "files": 382,
-        "judged": 371,
-        "differ": 9,
-        "content": 1,
-        "alike": 1,
+        "files": 926,
+        "judged": 862,
+        "differ": 28,
+        "unchanged": 221,
+        "content": 0,
+        "alike": 0,
         "rasp": {
           "crash": 0,
+          "hang": 0,
+          "left": 10,
+          "refused": 2,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 4.2,
+          "memory_mb": 129
+        },
+        "other": {
+          "crash": 1,
           "hang": 0,
           "left": 0,
           "refused": 1,
           "meaning": 1,
           "space": 0,
           "lost": 0,
-          "again": 0,
-          "cpu_s": 2.5,
-          "memory_mb": 94
-        },
-        "other": {
-          "crash": 1,
-          "hang": 0,
-          "left": 0,
-          "refused": 0,
-          "meaning": 1,
-          "space": 0,
-          "lost": 0,
-          "again": 1,
-          "cpu_s": 234.0,
-          "memory_mb": 688
+          "again": 2,
+          "cpu_s": 432.7,
+          "memory_mb": 968
         }
       },
       "changed": {
-        "files": 895,
-        "judged": 648,
-        "differ": 34,
-        "content": 4,
-        "alike": 4,
+        "files": 901,
+        "judged": 610,
+        "differ": 37,
+        "unchanged": 320,
+        "content": 0,
+        "alike": 0,
         "rasp": {
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 44,
-          "meaning": 4,
+          "refused": 35,
+          "meaning": 0,
           "space": 0,
           "lost": 0,
           "again": 0
@@ -1235,10 +2168,10 @@
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 34,
-          "meaning": 16,
+          "refused": 30,
+          "meaning": 7,
           "space": 0,
-          "lost": 4,
+          "lost": 0,
           "again": 1
         }
       },
@@ -1252,9 +2185,34 @@
       ],
       "causes": [
         {
+          "cause": "other layout",
+          "files": 8,
+          "reason": "layout"
+        },
+        {
           "cause": "semicolon in front of `private set`, which makes the file invalid",
           "files": 7,
           "reason": "fault of the other"
+        },
+        {
+          "cause": "left alone: belongs to ktfmt, which sets up",
+          "files": 6,
+          "reason": "on purpose"
+        },
+        {
+          "cause": "rasp cannot read it",
+          "files": 2,
+          "reason": "on purpose"
+        },
+        {
+          "cause": "white space or line breaks",
+          "files": 2,
+          "reason": "layout"
+        },
+        {
+          "cause": "import next to a comment",
+          "files": 1,
+          "reason": "on purpose"
         },
         {
           "cause": "ktlint changes it again in a second run",
@@ -1262,9 +2220,63 @@
           "reason": "fault of the other"
         },
         {
-          "cause": "white space or line breaks",
+          "cause": "ktlint changes the code",
           "files": 1,
-          "reason": "layout"
+          "reason": "fault of the other"
+        }
+      ]
+    },
+    {
+      "kind": "kotlin-large",
+      "other": "ktlint",
+      "plain": {
+        "files": 5,
+        "judged": 2,
+        "differ": 3,
+        "unchanged": 0,
+        "content": 1,
+        "alike": 1,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 0,
+          "meaning": 1,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 6.4,
+          "memory_mb": 269
+        },
+        "other": {
+          "crash": 0,
+          "hang": 3,
+          "left": 0,
+          "refused": 0,
+          "meaning": 1,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 687.0,
+          "memory_mb": 1206
+        }
+      },
+      "changed": {
+        "files": 0,
+        "judged": 0,
+        "differ": 0,
+        "unchanged": 0,
+        "content": 0,
+        "alike": 0,
+        "rasp": {},
+        "other": {}
+      },
+      "sets": [],
+      "causes": [
+        {
+          "cause": "ktlint stopped",
+          "files": 3,
+          "reason": "fault of the other"
         }
       ]
     },
@@ -1272,61 +2284,63 @@
       "kind": "less",
       "other": "prettier",
       "plain": {
-        "files": 272,
-        "judged": 270,
-        "differ": 28,
-        "content": 3,
-        "alike": 3,
+        "files": 513,
+        "judged": 508,
+        "differ": 66,
+        "unchanged": 79,
+        "content": 1,
+        "alike": 1,
         "rasp": {
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 1,
-          "meaning": 0,
+          "refused": 2,
+          "meaning": 1,
           "space": 0,
-          "lost": 3,
+          "lost": 0,
           "again": 0,
-          "cpu_s": 0.4,
-          "memory_mb": 69
+          "cpu_s": 0.5,
+          "memory_mb": 75
         },
         "other": {
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 0,
-          "meaning": 0,
+          "refused": 7,
+          "meaning": 1,
           "space": 0,
-          "lost": 4,
+          "lost": 0,
           "again": 0,
-          "cpu_s": 14.3,
-          "memory_mb": 210
+          "cpu_s": 17.3,
+          "memory_mb": 212
         }
       },
       "changed": {
-        "files": 1354,
-        "judged": 1131,
-        "differ": 169,
-        "content": 24,
-        "alike": 21,
+        "files": 1347,
+        "judged": 1117,
+        "differ": 219,
+        "unchanged": 251,
+        "content": 8,
+        "alike": 7,
         "rasp": {
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 40,
-          "meaning": 6,
+          "refused": 33,
+          "meaning": 8,
           "space": 0,
-          "lost": 18,
+          "lost": 0,
           "again": 0
         },
         "other": {
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 45,
-          "meaning": 7,
+          "refused": 49,
+          "meaning": 12,
           "space": 0,
-          "lost": 23,
-          "again": 4
+          "lost": 9,
+          "again": 5
         }
       },
       "sets": [
@@ -1343,46 +2357,135 @@
       "causes": [
         {
           "cause": "space inside a mixin lookup or a second semicolon",
-          "files": 25,
+          "files": 52,
           "reason": "on purpose"
         },
         {
+          "cause": "prettier cannot read all of it",
+          "files": 7,
+          "reason": "fault of the other"
+        },
+        {
           "cause": "other layout",
-          "files": 1,
+          "files": 2,
           "reason": "layout"
         },
         {
           "cause": "rasp cannot read it",
-          "files": 1,
+          "files": 2,
           "reason": "limit of rasp"
         },
         {
           "cause": "rasp cannot read it",
+          "files": 2,
+          "reason": "on purpose"
+        },
+        {
+          "cause": "space between `!important` and the semicolon",
           "files": 1,
           "reason": "on purpose"
         }
       ]
     },
     {
-      "kind": "markdown",
-      "other": "prettier",
+      "kind": "less-oxfmt",
+      "other": "oxfmt",
       "plain": {
-        "files": 4688,
-        "judged": 4688,
-        "differ": 347,
-        "content": 6,
+        "files": 513,
+        "judged": 508,
+        "differ": 202,
+        "unchanged": 78,
+        "content": 1,
         "alike": 1,
         "rasp": {
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 0,
-          "meaning": 6,
+          "refused": 2,
+          "meaning": 1,
           "space": 0,
           "lost": 0,
           "again": 0,
-          "cpu_s": 7.5,
-          "memory_mb": 103
+          "cpu_s": 0.5,
+          "memory_mb": 78
+        },
+        "other": {
+          "crash": 1,
+          "hang": 0,
+          "left": 0,
+          "refused": 2,
+          "meaning": 1,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 0.8,
+          "memory_mb": 90
+        }
+      },
+      "changed": {
+        "files": 0,
+        "judged": 0,
+        "differ": 0,
+        "unchanged": 0,
+        "content": 0,
+        "alike": 0,
+        "rasp": {},
+        "other": {}
+      },
+      "sets": [],
+      "causes": []
+    },
+    {
+      "kind": "markdown",
+      "other": "prettier",
+      "plain": {
+        "files": 7886,
+        "judged": 7885,
+        "differ": 622,
+        "unchanged": 2464,
+        "content": 15,
+        "alike": 8,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 0,
+          "meaning": 15,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 10.8,
+          "memory_mb": 116
+        },
+        "other": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 0,
+          "meaning": 48,
+          "space": 0,
+          "lost": 1,
+          "again": 41,
+          "cpu_s": 289.9,
+          "memory_mb": 435
+        }
+      },
+      "changed": {
+        "files": 1180,
+        "judged": 1180,
+        "differ": 111,
+        "unchanged": 172,
+        "content": 26,
+        "alike": 19,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 0,
+          "meaning": 26,
+          "space": 0,
+          "lost": 0,
+          "again": 0
         },
         "other": {
           "crash": 0,
@@ -1392,36 +2495,7 @@
           "meaning": 26,
           "space": 0,
           "lost": 0,
-          "again": 16,
-          "cpu_s": 204.8,
-          "memory_mb": 373
-        }
-      },
-      "changed": {
-        "files": 1199,
-        "judged": 1199,
-        "differ": 97,
-        "content": 15,
-        "alike": 11,
-        "rasp": {
-          "crash": 0,
-          "hang": 0,
-          "left": 0,
-          "refused": 0,
-          "meaning": 15,
-          "space": 0,
-          "lost": 0,
-          "again": 0
-        },
-        "other": {
-          "crash": 0,
-          "hang": 0,
-          "left": 0,
-          "refused": 0,
-          "meaning": 15,
-          "space": 0,
-          "lost": 0,
-          "again": 4
+          "again": 1
         }
       },
       "sets": [
@@ -1438,533 +2512,123 @@
       "causes": [
         {
           "cause": "spaces at the end of lines of code",
-          "files": 200,
+          "files": 287,
           "reason": "on purpose"
         },
         {
           "cause": "Python in a code block",
-          "files": 81,
+          "files": 170,
           "reason": "on purpose"
         },
         {
+          "cause": "code of another language in a code block",
+          "files": 34,
+          "reason": "layout"
+        },
+        {
           "cause": "prettier changes the code",
-          "files": 20,
+          "files": 33,
+          "reason": "fault of the other"
+        },
+        {
+          "cause": "white space or line breaks",
+          "files": 31,
+          "reason": "layout"
+        },
+        {
+          "cause": "prettier changes it again in a second run",
+          "files": 29,
           "reason": "fault of the other"
         },
         {
           "cause": "Svelte in a code block",
-          "files": 15,
+          "files": 21,
           "reason": "on purpose"
         },
         {
-          "cause": "prettier changes it again in a second run",
-          "files": 11,
-          "reason": "fault of the other"
-        },
-        {
-          "cause": "code of another language in a code block",
-          "files": 8,
-          "reason": "layout"
-        },
-        {
           "cause": "other layout",
-          "files": 7,
+          "files": 16,
           "reason": "layout"
         },
         {
-          "cause": "white space or line breaks",
-          "files": 5,
-          "reason": "layout"
+          "cause": "file that is not UTF-8",
+          "files": 1,
+          "reason": "on purpose"
         }
       ]
     },
     {
-      "kind": "mdx",
+      "kind": "markdown-large",
       "other": "prettier",
       "plain": {
-        "files": 477,
-        "judged": 471,
-        "differ": 77,
-        "content": 81,
-        "alike": 72,
+        "files": 24,
+        "judged": 24,
+        "differ": 12,
+        "unchanged": 0,
+        "content": 1,
+        "alike": 0,
         "rasp": {
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 8,
-          "meaning": 2,
-          "space": 79,
+          "refused": 0,
+          "meaning": 1,
+          "space": 0,
           "lost": 0,
           "again": 0,
-          "cpu_s": 5.0,
-          "memory_mb": 180
+          "cpu_s": 1.2,
+          "memory_mb": 274
         },
         "other": {
           "crash": 0,
           "hang": 0,
           "left": 0,
           "refused": 0,
-          "meaning": 51,
-          "space": 73,
+          "meaning": 5,
+          "space": 0,
           "lost": 0,
-          "again": 5,
-          "cpu_s": 19.6,
-          "memory_mb": 210
+          "again": 3,
+          "cpu_s": 67.2,
+          "memory_mb": 750
         }
       },
       "changed": {
-        "files": 1207,
-        "judged": 1183,
-        "differ": 185,
-        "content": 253,
-        "alike": 229,
-        "rasp": {
-          "crash": 0,
-          "hang": 0,
-          "left": 0,
-          "refused": 28,
-          "meaning": 41,
-          "space": 212,
-          "lost": 0,
-          "again": 0
-        },
-        "other": {
-          "crash": 0,
-          "hang": 0,
-          "left": 0,
-          "refused": 0,
-          "meaning": 174,
-          "space": 192,
-          "lost": 0,
-          "again": 4
-        }
+        "files": 0,
+        "judged": 0,
+        "differ": 0,
+        "unchanged": 0,
+        "content": 0,
+        "alike": 0,
+        "rasp": {},
+        "other": {}
       },
-      "sets": [
-        "cut",
-        "indent",
-        "narrow",
-        "no-end",
-        "tabs",
-        "wide-letters",
-        "wide",
-        "windows"
-      ],
+      "sets": [],
       "causes": [
         {
           "cause": "prettier changes the code",
-          "files": 37,
+          "files": 4,
           "reason": "fault of the other"
         },
         {
           "cause": "spaces at the end of lines of code",
-          "files": 12,
+          "files": 3,
           "reason": "on purpose"
         },
         {
-          "cause": "file that MDX itself cannot read",
-          "files": 8,
-          "reason": "on purpose"
-        },
-        {
-          "cause": "white space or line breaks",
-          "files": 7,
-          "reason": "layout"
-        },
-        {
-          "cause": "other layout",
-          "files": 4,
-          "reason": "layout"
-        },
-        {
-          "cause": "rasp refuses, because a new layout would change the code",
-          "files": 4,
+          "cause": "Python in a code block",
+          "files": 2,
           "reason": "on purpose"
         },
         {
           "cause": "code of another language in a code block",
-          "files": 3,
+          "files": 1,
           "reason": "layout"
         },
         {
-          "cause": "prettier changes it again in a second run",
-          "files": 2,
-          "reason": "fault of the other"
-        }
-      ]
-    },
-    {
-      "kind": "php",
-      "other": "mago",
-      "plain": {
-        "files": 319,
-        "judged": 319,
-        "differ": 91,
-        "content": 2,
-        "alike": 2,
-        "rasp": {
-          "crash": 0,
-          "hang": 0,
-          "left": 120,
-          "refused": 2,
-          "meaning": 2,
-          "space": 0,
-          "lost": 0,
-          "again": 0,
-          "cpu_s": 1.0,
-          "memory_mb": 52
+          "cause": "other layout",
+          "files": 1,
+          "reason": "layout"
         },
-        "other": {
-          "crash": 0,
-          "hang": 0,
-          "left": 0,
-          "refused": 2,
-          "meaning": 7,
-          "space": 0,
-          "lost": 0,
-          "again": 1,
-          "cpu_s": 0.3,
-          "memory_mb": 98
-        }
-      },
-      "changed": {
-        "files": 916,
-        "judged": 678,
-        "differ": 113,
-        "content": 3,
-        "alike": 3,
-        "rasp": {
-          "crash": 0,
-          "hang": 0,
-          "left": 0,
-          "refused": 11,
-          "meaning": 3,
-          "space": 0,
-          "lost": 0,
-          "again": 0
-        },
-        "other": {
-          "crash": 0,
-          "hang": 0,
-          "left": 0,
-          "refused": 11,
-          "meaning": 37,
-          "space": 0,
-          "lost": 0,
-          "again": 4
-        }
-      },
-      "sets": [
-        "comments",
-        "cut",
-        "indent",
-        "no-end",
-        "wide-letters",
-        "windows"
-      ],
-      "causes": [
-        {
-          "cause": "left alone: belongs to Laravel Pint, which sets up",
-          "files": 71,
-          "reason": "on purpose"
-        },
-        {
-          "cause": "comma that the oldest PHP of the project does not know",
-          "files": 16,
-          "reason": "on purpose"
-        },
-        {
-          "cause": "mago changes the code",
-          "files": 4,
-          "reason": "fault of the other"
-        }
-      ]
-    },
-    {
-      "kind": "python",
-      "other": "ruff",
-      "plain": {
-        "files": 1373,
-        "judged": 1370,
-        "differ": 0,
-        "content": 0,
-        "alike": 0,
-        "rasp": {
-          "crash": 0,
-          "hang": 0,
-          "left": 0,
-          "refused": 0,
-          "meaning": 0,
-          "space": 0,
-          "lost": 0,
-          "again": 0,
-          "cpu_s": 1.8,
-          "memory_mb": 67
-        },
-        "other": {
-          "crash": 0,
-          "hang": 0,
-          "left": 0,
-          "refused": 0,
-          "meaning": 0,
-          "space": 0,
-          "lost": 0,
-          "again": 0,
-          "cpu_s": 0.9,
-          "memory_mb": 28
-        }
-      },
-      "changed": {
-        "files": 929,
-        "judged": 734,
-        "differ": 0,
-        "content": 0,
-        "alike": 0,
-        "rasp": {
-          "crash": 0,
-          "hang": 0,
-          "left": 0,
-          "refused": 0,
-          "meaning": 0,
-          "space": 0,
-          "lost": 0,
-          "again": 0
-        },
-        "other": {
-          "crash": 0,
-          "hang": 0,
-          "left": 0,
-          "refused": 0,
-          "meaning": 0,
-          "space": 0,
-          "lost": 0,
-          "again": 0
-        }
-      },
-      "sets": [
-        "comments",
-        "cut",
-        "indent",
-        "no-end",
-        "wide-letters",
-        "windows"
-      ],
-      "causes": []
-    },
-    {
-      "kind": "ruby",
-      "other": "rubocop",
-      "plain": {
-        "files": 223,
-        "judged": 223,
-        "differ": 0,
-        "content": 2,
-        "alike": 2,
-        "rasp": {
-          "crash": 0,
-          "hang": 0,
-          "left": 0,
-          "refused": 3,
-          "meaning": 2,
-          "space": 0,
-          "lost": 0,
-          "again": 0,
-          "cpu_s": 0.9,
-          "memory_mb": 87
-        },
-        "other": {
-          "crash": 0,
-          "hang": 0,
-          "left": 0,
-          "refused": 3,
-          "meaning": 2,
-          "space": 0,
-          "lost": 0,
-          "again": 0,
-          "cpu_s": 11.8,
-          "memory_mb": 81
-        }
-      },
-      "changed": {
-        "files": 863,
-        "judged": 708,
-        "differ": 0,
-        "content": 14,
-        "alike": 14,
-        "rasp": {
-          "crash": 0,
-          "hang": 0,
-          "left": 0,
-          "refused": 15,
-          "meaning": 14,
-          "space": 0,
-          "lost": 0,
-          "again": 0
-        },
-        "other": {
-          "crash": 0,
-          "hang": 0,
-          "left": 0,
-          "refused": 15,
-          "meaning": 14,
-          "space": 0,
-          "lost": 0,
-          "again": 0
-        }
-      },
-      "sets": [
-        "comments",
-        "cut",
-        "indent",
-        "no-end",
-        "wide-letters",
-        "windows"
-      ],
-      "causes": []
-    },
-    {
-      "kind": "rust",
-      "other": "rustfmt",
-      "plain": {
-        "files": 592,
-        "judged": 590,
-        "differ": 0,
-        "content": 0,
-        "alike": 0,
-        "rasp": {
-          "crash": 0,
-          "hang": 0,
-          "left": 0,
-          "refused": 3,
-          "meaning": 0,
-          "space": 0,
-          "lost": 0,
-          "again": 0,
-          "cpu_s": 3.2,
-          "memory_mb": 105
-        },
-        "other": {
-          "crash": 0,
-          "hang": 0,
-          "left": 0,
-          "refused": 3,
-          "meaning": 0,
-          "space": 0,
-          "lost": 0,
-          "again": 0,
-          "cpu_s": 2.9,
-          "memory_mb": 47
-        }
-      },
-      "changed": {
-        "files": 934,
-        "judged": 698,
-        "differ": 74,
-        "content": 0,
-        "alike": 0,
-        "rasp": {
-          "crash": 0,
-          "hang": 0,
-          "left": 0,
-          "refused": 244,
-          "meaning": 0,
-          "space": 0,
-          "lost": 0,
-          "again": 0
-        },
-        "other": {
-          "crash": 33,
-          "hang": 0,
-          "left": 0,
-          "refused": 169,
-          "meaning": 10,
-          "space": 0,
-          "lost": 70,
-          "again": 0
-        }
-      },
-      "sets": [
-        "comments",
-        "cut",
-        "indent",
-        "no-end",
-        "wide-letters",
-        "windows"
-      ],
-      "causes": []
-    },
-    {
-      "kind": "scss",
-      "other": "prettier",
-      "plain": {
-        "files": 344,
-        "judged": 333,
-        "differ": 1,
-        "content": 5,
-        "alike": 5,
-        "rasp": {
-          "crash": 0,
-          "hang": 0,
-          "left": 0,
-          "refused": 0,
-          "meaning": 5,
-          "space": 0,
-          "lost": 0,
-          "again": 0,
-          "cpu_s": 0.3,
-          "memory_mb": 62
-        },
-        "other": {
-          "crash": 0,
-          "hang": 0,
-          "left": 0,
-          "refused": 0,
-          "meaning": 5,
-          "space": 0,
-          "lost": 0,
-          "again": 0,
-          "cpu_s": 11.6,
-          "memory_mb": 186
-        }
-      },
-      "changed": {
-        "files": 1326,
-        "judged": 1076,
-        "differ": 38,
-        "content": 20,
-        "alike": 20,
-        "rasp": {
-          "crash": 0,
-          "hang": 0,
-          "left": 0,
-          "refused": 1,
-          "meaning": 19,
-          "space": 0,
-          "lost": 1,
-          "again": 0
-        },
-        "other": {
-          "crash": 0,
-          "hang": 0,
-          "left": 0,
-          "refused": 0,
-          "meaning": 19,
-          "space": 0,
-          "lost": 2,
-          "again": 5
-        }
-      },
-      "sets": [
-        "comments",
-        "cut",
-        "indent",
-        "narrow",
-        "no-end",
-        "tabs",
-        "wide-letters",
-        "wide",
-        "windows"
-      ],
-      "causes": [
         {
           "cause": "white space or line breaks",
           "files": 1,
@@ -1973,51 +2637,558 @@
       ]
     },
     {
-      "kind": "shell",
-      "other": "shfmt",
+      "kind": "markdown-oxfmt",
+      "other": "oxfmt",
       "plain": {
-        "files": 998,
-        "judged": 922,
-        "differ": 0,
-        "content": 4,
+        "files": 7886,
+        "judged": 7885,
+        "differ": 1249,
+        "unchanged": 2346,
+        "content": 15,
         "alike": 4,
         "rasp": {
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 3,
-          "meaning": 4,
+          "refused": 0,
+          "meaning": 15,
           "space": 0,
           "lost": 0,
           "again": 0,
-          "cpu_s": 1.4,
-          "memory_mb": 81
+          "cpu_s": 10.9,
+          "memory_mb": 118
+        },
+        "other": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 0,
+          "meaning": 58,
+          "space": 0,
+          "lost": 0,
+          "again": 1,
+          "cpu_s": 5.7,
+          "memory_mb": 109
+        }
+      },
+      "changed": {
+        "files": 0,
+        "judged": 0,
+        "differ": 0,
+        "unchanged": 0,
+        "content": 0,
+        "alike": 0,
+        "rasp": {},
+        "other": {}
+      },
+      "sets": [],
+      "causes": []
+    },
+    {
+      "kind": "mdx",
+      "other": "prettier",
+      "plain": {
+        "files": 669,
+        "judged": 639,
+        "differ": 118,
+        "unchanged": 164,
+        "content": 135,
+        "alike": 126,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 9,
+          "meaning": 2,
+          "space": 133,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 4.3,
+          "memory_mb": 193
+        },
+        "other": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 0,
+          "meaning": 77,
+          "space": 127,
+          "lost": 0,
+          "again": 8,
+          "cpu_s": 21.9,
+          "memory_mb": 229
+        }
+      },
+      "changed": {
+        "files": 1206,
+        "judged": 1124,
+        "differ": 293,
+        "unchanged": 68,
+        "content": 229,
+        "alike": 222,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 16,
+          "meaning": 32,
+          "space": 197,
+          "lost": 0,
+          "again": 0
+        },
+        "other": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 0,
+          "meaning": 157,
+          "space": 198,
+          "lost": 0,
+          "again": 11
+        }
+      },
+      "sets": [
+        "cut",
+        "indent",
+        "narrow",
+        "no-end",
+        "tabs",
+        "wide-letters",
+        "wide",
+        "windows"
+      ],
+      "causes": [
+        {
+          "cause": "prettier changes the code",
+          "files": 62,
+          "reason": "fault of the other"
+        },
+        {
+          "cause": "file that MDX itself cannot read",
+          "files": 13,
+          "reason": "on purpose"
+        },
+        {
+          "cause": "spaces at the end of lines of code",
+          "files": 12,
+          "reason": "on purpose"
+        },
+        {
+          "cause": "white space or line breaks",
+          "files": 10,
+          "reason": "layout"
+        },
+        {
+          "cause": "code of another language in a code block",
+          "files": 7,
+          "reason": "layout"
+        },
+        {
+          "cause": "other layout",
+          "files": 5,
+          "reason": "layout"
+        },
+        {
+          "cause": "rasp refuses, because a new layout would change the code",
+          "files": 5,
+          "reason": "on purpose"
+        },
+        {
+          "cause": "prettier changes it again in a second run",
+          "files": 4,
+          "reason": "fault of the other"
+        }
+      ]
+    },
+    {
+      "kind": "php",
+      "other": "mago",
+      "plain": {
+        "files": 1171,
+        "judged": 1163,
+        "differ": 424,
+        "unchanged": 189,
+        "content": 0,
+        "alike": 0,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 455,
+          "refused": 5,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 2.3,
+          "memory_mb": 65
         },
         "other": {
           "crash": 0,
           "hang": 0,
           "left": 0,
           "refused": 3,
-          "meaning": 4,
+          "meaning": 2,
           "space": 0,
           "lost": 0,
-          "again": 0,
-          "cpu_s": 0.5,
-          "memory_mb": 15
+          "again": 2,
+          "cpu_s": 0.7,
+          "memory_mb": 126
         }
       },
       "changed": {
-        "files": 887,
-        "judged": 735,
-        "differ": 11,
-        "content": 12,
-        "alike": 12,
+        "files": 913,
+        "judged": 646,
+        "differ": 110,
+        "unchanged": 278,
+        "content": 0,
+        "alike": 0,
         "rasp": {
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 13,
-          "meaning": 12,
+          "refused": 2,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0
+        },
+        "other": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 0,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 2
+        }
+      },
+      "sets": [
+        "comments",
+        "cut",
+        "indent",
+        "no-end",
+        "wide-letters",
+        "windows"
+      ],
+      "causes": [
+        {
+          "cause": "left alone: belongs to PHP CS Fixer, which sets up",
+          "files": 282,
+          "reason": "on purpose"
+        },
+        {
+          "cause": "left alone: belongs to Laravel Pint, which sets up",
+          "files": 71,
+          "reason": "on purpose"
+        },
+        {
+          "cause": "comma that the oldest PHP of the project does not know",
+          "files": 45,
+          "reason": "on purpose"
+        },
+        {
+          "cause": "mago 1.66.3, which is part of rasp, prints the same",
+          "files": 11,
+          "reason": "limit of rasp"
+        },
+        {
+          "cause": "white space or line breaks",
+          "files": 8,
+          "reason": "layout"
+        },
+        {
+          "cause": "mago changes it again in a second run",
+          "files": 2,
+          "reason": "fault of the other"
+        },
+        {
+          "cause": "rasp cannot read it",
+          "files": 2,
+          "reason": "limit of rasp"
+        },
+        {
+          "cause": "file that is not UTF-8",
+          "files": 1,
+          "reason": "on purpose"
+        },
+        {
+          "cause": "mago changes the code",
+          "files": 1,
+          "reason": "fault of the other"
+        },
+        {
+          "cause": "other layout",
+          "files": 1,
+          "reason": "layout"
+        }
+      ]
+    },
+    {
+      "kind": "php-large",
+      "other": "mago",
+      "plain": {
+        "files": 3,
+        "judged": 3,
+        "differ": 0,
+        "unchanged": 0,
+        "content": 0,
+        "alike": 0,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 0,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 1.5,
+          "memory_mb": 327
+        },
+        "other": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 0,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 0.5,
+          "memory_mb": 319
+        }
+      },
+      "changed": {
+        "files": 0,
+        "judged": 0,
+        "differ": 0,
+        "unchanged": 0,
+        "content": 0,
+        "alike": 0,
+        "rasp": {},
+        "other": {}
+      },
+      "sets": [],
+      "causes": []
+    },
+    {
+      "kind": "python",
+      "other": "ruff",
+      "plain": {
+        "files": 2515,
+        "judged": 2489,
+        "differ": 0,
+        "unchanged": 816,
+        "content": 0,
+        "alike": 0,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 0,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 2.1,
+          "memory_mb": 82
+        },
+        "other": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 0,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 1.2,
+          "memory_mb": 38
+        }
+      },
+      "changed": {
+        "files": 907,
+        "judged": 727,
+        "differ": 0,
+        "unchanged": 245,
+        "content": 0,
+        "alike": 0,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 0,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0
+        },
+        "other": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 0,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0
+        }
+      },
+      "sets": [
+        "comments",
+        "cut",
+        "indent",
+        "no-end",
+        "wide-letters",
+        "windows"
+      ],
+      "causes": []
+    },
+    {
+      "kind": "python-black",
+      "other": "black",
+      "plain": {
+        "files": 2515,
+        "judged": 2489,
+        "differ": 912,
+        "unchanged": 676,
+        "content": 0,
+        "alike": 0,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 0,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 2.2,
+          "memory_mb": 80
+        },
+        "other": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 2,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 144.4,
+          "memory_mb": 149
+        }
+      },
+      "changed": {
+        "files": 0,
+        "judged": 0,
+        "differ": 0,
+        "unchanged": 0,
+        "content": 0,
+        "alike": 0,
+        "rasp": {},
+        "other": {}
+      },
+      "sets": [],
+      "causes": []
+    },
+    {
+      "kind": "python-large",
+      "other": "ruff",
+      "plain": {
+        "files": 9,
+        "judged": 9,
+        "differ": 0,
+        "unchanged": 2,
+        "content": 0,
+        "alike": 0,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 0,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 0.3,
+          "memory_mb": 141
+        },
+        "other": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 0,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 0.2,
+          "memory_mb": 53
+        }
+      },
+      "changed": {
+        "files": 0,
+        "judged": 0,
+        "differ": 0,
+        "unchanged": 0,
+        "content": 0,
+        "alike": 0,
+        "rasp": {},
+        "other": {}
+      },
+      "sets": [],
+      "causes": []
+    },
+    {
+      "kind": "ruby",
+      "other": "rubocop",
+      "plain": {
+        "files": 623,
+        "judged": 617,
+        "differ": 0,
+        "unchanged": 300,
+        "content": 0,
+        "alike": 0,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 9,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 1.8,
+          "memory_mb": 110
+        },
+        "other": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 9,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 28.1,
+          "memory_mb": 99
+        }
+      },
+      "changed": {
+        "files": 903,
+        "judged": 751,
+        "differ": 3,
+        "unchanged": 312,
+        "content": 1,
+        "alike": 1,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 5,
+          "meaning": 1,
           "space": 0,
           "lost": 0,
           "again": 0
@@ -2027,7 +3198,7 @@
           "hang": 0,
           "left": 0,
           "refused": 4,
-          "meaning": 12,
+          "meaning": 1,
           "space": 0,
           "lost": 0,
           "again": 0
@@ -2044,50 +3215,100 @@
       "causes": []
     },
     {
-      "kind": "sql",
-      "other": "sqruff",
+      "kind": "ruby-large",
+      "other": "rubocop",
       "plain": {
-        "files": 461,
-        "judged": 461,
-        "differ": 159,
+        "files": 4,
+        "judged": 4,
+        "differ": 0,
+        "unchanged": 0,
         "content": 0,
         "alike": 0,
         "rasp": {
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 59,
+          "refused": 0,
           "meaning": 0,
           "space": 0,
           "lost": 0,
           "again": 0,
-          "cpu_s": 29.1,
-          "memory_mb": 464
+          "cpu_s": 1.2,
+          "memory_mb": 219
         },
         "other": {
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 279,
+          "refused": 0,
           "meaning": 0,
           "space": 0,
           "lost": 0,
           "again": 0,
-          "cpu_s": 19.9,
-          "memory_mb": 162
+          "cpu_s": 29.8,
+          "memory_mb": 374
         }
       },
       "changed": {
-        "files": 802,
-        "judged": 802,
-        "differ": 396,
+        "files": 0,
+        "judged": 0,
+        "differ": 0,
+        "unchanged": 0,
+        "content": 0,
+        "alike": 0,
+        "rasp": {},
+        "other": {}
+      },
+      "sets": [],
+      "causes": []
+    },
+    {
+      "kind": "rust",
+      "other": "rustfmt",
+      "plain": {
+        "files": 950,
+        "judged": 933,
+        "differ": 1,
+        "unchanged": 782,
+        "content": 1,
+        "alike": 1,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 7,
+          "meaning": 1,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 3.8,
+          "memory_mb": 102
+        },
+        "other": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 11,
+          "meaning": 1,
+          "space": 0,
+          "lost": 0,
+          "again": 1,
+          "cpu_s": 3.5,
+          "memory_mb": 47
+        }
+      },
+      "changed": {
+        "files": 912,
+        "judged": 672,
+        "differ": 81,
+        "unchanged": 472,
         "content": 0,
         "alike": 0,
         "rasp": {
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 218,
+          "refused": 207,
           "meaning": 0,
           "space": 0,
           "lost": 0,
@@ -2097,7 +3318,431 @@
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 501,
+          "refused": 129,
+          "meaning": 14,
+          "space": 0,
+          "lost": 75,
+          "again": 1
+        }
+      },
+      "sets": [
+        "comments",
+        "cut",
+        "indent",
+        "no-end",
+        "wide-letters",
+        "windows"
+      ],
+      "causes": [
+        {
+          "cause": "rasp cannot read it",
+          "files": 1,
+          "reason": "on purpose"
+        }
+      ]
+    },
+    {
+      "kind": "rust-large",
+      "other": "rustfmt",
+      "plain": {
+        "files": 13,
+        "judged": 13,
+        "differ": 0,
+        "unchanged": 10,
+        "content": 0,
+        "alike": 0,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 0,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 2.5,
+          "memory_mb": 236
+        },
+        "other": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 0,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 3.0,
+          "memory_mb": 83
+        }
+      },
+      "changed": {
+        "files": 0,
+        "judged": 0,
+        "differ": 0,
+        "unchanged": 0,
+        "content": 0,
+        "alike": 0,
+        "rasp": {},
+        "other": {}
+      },
+      "sets": [],
+      "causes": []
+    },
+    {
+      "kind": "scss",
+      "other": "prettier",
+      "plain": {
+        "files": 772,
+        "judged": 725,
+        "differ": 30,
+        "unchanged": 270,
+        "content": 0,
+        "alike": 0,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 1,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 0.5,
+          "memory_mb": 69
+        },
+        "other": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 0,
+          "meaning": 2,
+          "space": 0,
+          "lost": 5,
+          "again": 3,
+          "cpu_s": 15.0,
+          "memory_mb": 231
+        }
+      },
+      "changed": {
+        "files": 1325,
+        "judged": 1019,
+        "differ": 93,
+        "unchanged": 329,
+        "content": 2,
+        "alike": 2,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 1,
+          "meaning": 2,
+          "space": 0,
+          "lost": 0,
+          "again": 0
+        },
+        "other": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 0,
+          "meaning": 11,
+          "space": 0,
+          "lost": 6,
+          "again": 13
+        }
+      },
+      "sets": [
+        "comments",
+        "cut",
+        "indent",
+        "narrow",
+        "no-end",
+        "tabs",
+        "wide-letters",
+        "wide",
+        "windows"
+      ],
+      "causes": [
+        {
+          "cause": "list or sum in parentheses in a map",
+          "files": 13,
+          "reason": "on purpose"
+        },
+        {
+          "cause": "file that is not UTF-8",
+          "files": 5,
+          "reason": "on purpose"
+        },
+        {
+          "cause": "rasp cannot read it",
+          "files": 5,
+          "reason": "on purpose"
+        },
+        {
+          "cause": "other layout",
+          "files": 3,
+          "reason": "layout"
+        },
+        {
+          "cause": "prettier changes the code",
+          "files": 2,
+          "reason": "fault of the other"
+        },
+        {
+          "cause": "prettier changes it again in a second run",
+          "files": 1,
+          "reason": "fault of the other"
+        },
+        {
+          "cause": "rasp cannot read it",
+          "files": 1,
+          "reason": "limit of rasp"
+        }
+      ]
+    },
+    {
+      "kind": "scss-large",
+      "other": "prettier",
+      "plain": {
+        "files": 1,
+        "judged": 1,
+        "differ": 0,
+        "unchanged": 0,
+        "content": 0,
+        "alike": 0,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 0,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 0.0,
+          "memory_mb": 38
+        },
+        "other": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 0,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 0.2,
+          "memory_mb": 90
+        }
+      },
+      "changed": {
+        "files": 0,
+        "judged": 0,
+        "differ": 0,
+        "unchanged": 0,
+        "content": 0,
+        "alike": 0,
+        "rasp": {},
+        "other": {}
+      },
+      "sets": [],
+      "causes": []
+    },
+    {
+      "kind": "scss-oxfmt",
+      "other": "oxfmt",
+      "plain": {
+        "files": 772,
+        "judged": 725,
+        "differ": 338,
+        "unchanged": 236,
+        "content": 0,
+        "alike": 0,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 1,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 0.5,
+          "memory_mb": 69
+        },
+        "other": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 1,
+          "meaning": 1,
+          "space": 0,
+          "lost": 0,
+          "again": 1,
+          "cpu_s": 0.3,
+          "memory_mb": 96
+        }
+      },
+      "changed": {
+        "files": 0,
+        "judged": 0,
+        "differ": 0,
+        "unchanged": 0,
+        "content": 0,
+        "alike": 0,
+        "rasp": {},
+        "other": {}
+      },
+      "sets": [],
+      "causes": []
+    },
+    {
+      "kind": "shell",
+      "other": "shfmt",
+      "plain": {
+        "files": 2062,
+        "judged": 1920,
+        "differ": 4,
+        "unchanged": 381,
+        "content": 8,
+        "alike": 8,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 14,
+          "meaning": 8,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 2.4,
+          "memory_mb": 98
+        },
+        "other": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 12,
+          "meaning": 8,
+          "space": 0,
+          "lost": 0,
+          "again": 1,
+          "cpu_s": 0.7,
+          "memory_mb": 15
+        }
+      },
+      "changed": {
+        "files": 892,
+        "judged": 747,
+        "differ": 4,
+        "unchanged": 134,
+        "content": 13,
+        "alike": 13,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 10,
+          "meaning": 13,
+          "space": 0,
+          "lost": 0,
+          "again": 0
+        },
+        "other": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 6,
+          "meaning": 13,
+          "space": 0,
+          "lost": 0,
+          "again": 0
+        }
+      },
+      "sets": [
+        "comments",
+        "cut",
+        "indent",
+        "no-end",
+        "wide-letters",
+        "windows"
+      ],
+      "causes": [
+        {
+          "cause": "rasp refuses, because a new layout would change the code",
+          "files": 2,
+          "reason": "on purpose"
+        },
+        {
+          "cause": "shfmt changes it again in a second run",
+          "files": 1,
+          "reason": "fault of the other"
+        },
+        {
+          "cause": "white space or line breaks",
+          "files": 1,
+          "reason": "layout"
+        }
+      ]
+    },
+    {
+      "kind": "sql",
+      "other": "sqruff",
+      "plain": {
+        "files": 665,
+        "judged": 664,
+        "differ": 268,
+        "unchanged": 328,
+        "content": 0,
+        "alike": 0,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 117,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 40.5,
+          "memory_mb": 500
+        },
+        "other": {
+          "crash": 1,
+          "hang": 0,
+          "left": 0,
+          "refused": 439,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 39.6,
+          "memory_mb": 162
+        }
+      },
+      "changed": {
+        "files": 824,
+        "judged": 822,
+        "differ": 369,
+        "unchanged": 355,
+        "content": 0,
+        "alike": 0,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 279,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0
+        },
+        "other": {
+          "crash": 2,
+          "hang": 0,
+          "left": 0,
+          "refused": 573,
           "meaning": 0,
           "space": 0,
           "lost": 0,
@@ -2115,23 +3760,77 @@
       "causes": [
         {
           "cause": "sqruff cannot read all of it",
-          "files": 86,
+          "files": 180,
           "reason": "fault of the other"
         },
         {
           "cause": "sqruff prints the same when it is told the dialect",
-          "files": 63,
+          "files": 73,
           "reason": "on purpose"
         },
         {
           "cause": "other layout",
-          "files": 7,
+          "files": 10,
           "reason": "layout"
         },
         {
           "cause": "spaces that line up columns, or line breaks",
-          "files": 3,
+          "files": 5,
           "reason": "layout"
+        }
+      ]
+    },
+    {
+      "kind": "sql-large",
+      "other": "sqruff",
+      "plain": {
+        "files": 3,
+        "judged": 3,
+        "differ": 2,
+        "unchanged": 1,
+        "content": 0,
+        "alike": 0,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 1,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 9.5,
+          "memory_mb": 322
+        },
+        "other": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 3,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 33.6,
+          "memory_mb": 334
+        }
+      },
+      "changed": {
+        "files": 0,
+        "judged": 0,
+        "differ": 0,
+        "unchanged": 0,
+        "content": 0,
+        "alike": 0,
+        "rasp": {},
+        "other": {}
+      },
+      "sets": [],
+      "causes": [
+        {
+          "cause": "sqruff cannot read all of it",
+          "files": 2,
+          "reason": "fault of the other"
         }
       ]
     },
@@ -2139,9 +3838,10 @@
       "kind": "svelte",
       "other": "prettier",
       "plain": {
-        "files": 320,
-        "judged": 316,
-        "differ": 12,
+        "files": 440,
+        "judged": 424,
+        "differ": 13,
+        "unchanged": 222,
         "content": 1,
         "alike": 0,
         "rasp": {
@@ -2154,25 +3854,26 @@
           "lost": 0,
           "again": 0,
           "cpu_s": 0.3,
-          "memory_mb": 57
+          "memory_mb": 60
         },
         "other": {
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 0,
+          "refused": 1,
           "meaning": 2,
-          "space": 0,
+          "space": 1,
           "lost": 0,
           "again": 0,
-          "cpu_s": 16.9,
-          "memory_mb": 201
+          "cpu_s": 14.6,
+          "memory_mb": 211
         }
       },
       "changed": {
-        "files": 1260,
-        "judged": 1065,
-        "differ": 31,
+        "files": 1231,
+        "judged": 1011,
+        "differ": 56,
+        "unchanged": 212,
         "content": 8,
         "alike": 3,
         "rasp": {
@@ -2190,10 +3891,10 @@
           "hang": 0,
           "left": 0,
           "refused": 0,
-          "meaning": 6,
+          "meaning": 7,
           "space": 1,
           "lost": 0,
-          "again": 2
+          "again": 3
         }
       },
       "sets": [
@@ -2215,7 +3916,7 @@
         },
         {
           "cause": "prettier changes the code",
-          "files": 1,
+          "files": 2,
           "reason": "fault of the other"
         }
       ]
@@ -2224,48 +3925,50 @@
       "kind": "swift",
       "other": "swift-format",
       "plain": {
-        "files": 392,
-        "judged": 367,
-        "differ": 0,
-        "content": 9,
-        "alike": 9,
+        "files": 897,
+        "judged": 816,
+        "differ": 14,
+        "unchanged": 270,
+        "content": 25,
+        "alike": 25,
         "rasp": {
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 0,
-          "meaning": 9,
+          "refused": 2,
+          "meaning": 25,
           "space": 0,
           "lost": 0,
           "again": 0,
-          "cpu_s": 3.0,
-          "memory_mb": 327
+          "cpu_s": 3.1,
+          "memory_mb": 315
         },
         "other": {
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 0,
-          "meaning": 9,
+          "refused": 1,
+          "meaning": 26,
           "space": 0,
           "lost": 0,
-          "again": 0,
-          "cpu_s": 11.1,
-          "memory_mb": 100
+          "again": 12,
+          "cpu_s": 16.5,
+          "memory_mb": 102
         }
       },
       "changed": {
-        "files": 943,
-        "judged": 591,
-        "differ": 138,
-        "content": 8,
-        "alike": 6,
+        "files": 933,
+        "judged": 623,
+        "differ": 147,
+        "unchanged": 324,
+        "content": 12,
+        "alike": 9,
         "rasp": {
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 35,
-          "meaning": 8,
+          "refused": 44,
+          "meaning": 12,
           "space": 0,
           "lost": 0,
           "again": 0
@@ -2274,11 +3977,11 @@
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 35,
-          "meaning": 8,
+          "refused": 44,
+          "meaning": 12,
           "space": 0,
-          "lost": 1,
-          "again": 103
+          "lost": 0,
+          "again": 91
         }
       },
       "sets": [
@@ -2289,15 +3992,134 @@
         "wide-letters",
         "windows"
       ],
+      "causes": [
+        {
+          "cause": "swift-format changes it again in a second run",
+          "files": 12,
+          "reason": "fault of the other"
+        },
+        {
+          "cause": "rasp cannot read it",
+          "files": 1,
+          "reason": "limit of rasp"
+        },
+        {
+          "cause": "swift-format changes the code",
+          "files": 1,
+          "reason": "fault of the other"
+        }
+      ]
+    },
+    {
+      "kind": "swift-large",
+      "other": "swift-format",
+      "plain": {
+        "files": 5,
+        "judged": 1,
+        "differ": 2,
+        "unchanged": 1,
+        "content": 0,
+        "alike": 0,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 0,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 1.5,
+          "memory_mb": 600
+        },
+        "other": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 0,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 2,
+          "cpu_s": 5.7,
+          "memory_mb": 253
+        }
+      },
+      "changed": {
+        "files": 0,
+        "judged": 0,
+        "differ": 0,
+        "unchanged": 0,
+        "content": 0,
+        "alike": 0,
+        "rasp": {},
+        "other": {}
+      },
+      "sets": [],
+      "causes": [
+        {
+          "cause": "swift-format changes it again in a second run",
+          "files": 2,
+          "reason": "fault of the other"
+        }
+      ]
+    },
+    {
+      "kind": "swift-swiftformat",
+      "other": "swiftformat",
+      "plain": {
+        "files": 897,
+        "judged": 816,
+        "differ": 880,
+        "unchanged": 12,
+        "content": 25,
+        "alike": 0,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 2,
+          "meaning": 25,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 3.1,
+          "memory_mb": 327
+        },
+        "other": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 0,
+          "meaning": 391,
+          "space": 0,
+          "lost": 13,
+          "again": 0,
+          "cpu_s": 144.1,
+          "memory_mb": 121
+        }
+      },
+      "changed": {
+        "files": 0,
+        "judged": 0,
+        "differ": 0,
+        "unchanged": 0,
+        "content": 0,
+        "alike": 0,
+        "rasp": {},
+        "other": {}
+      },
+      "sets": [],
       "causes": []
     },
     {
       "kind": "terraform",
       "other": "terraform",
       "plain": {
-        "files": 189,
-        "judged": 189,
+        "files": 209,
+        "judged": 209,
         "differ": 0,
+        "unchanged": 106,
         "content": 1,
         "alike": 1,
         "rasp": {
@@ -2310,7 +4132,7 @@
           "lost": 0,
           "again": 0,
           "cpu_s": 0.1,
-          "memory_mb": 49
+          "memory_mb": 50
         },
         "other": {
           "crash": 0,
@@ -2321,22 +4143,23 @@
           "space": 0,
           "lost": 0,
           "again": 0,
-          "cpu_s": 1.0,
-          "memory_mb": 84
+          "cpu_s": 0.6,
+          "memory_mb": 83
         }
       },
       "changed": {
-        "files": 826,
-        "judged": 685,
+        "files": 834,
+        "judged": 691,
         "differ": 0,
-        "content": 3,
-        "alike": 3,
+        "unchanged": 372,
+        "content": 0,
+        "alike": 0,
         "rasp": {
           "crash": 0,
           "hang": 0,
           "left": 0,
           "refused": 0,
-          "meaning": 3,
+          "meaning": 0,
           "space": 0,
           "lost": 0,
           "again": 0
@@ -2346,7 +4169,7 @@
           "hang": 0,
           "left": 0,
           "refused": 0,
-          "meaning": 3,
+          "meaning": 0,
           "space": 0,
           "lost": 0,
           "again": 0
@@ -2366,61 +4189,63 @@
       "kind": "typescript",
       "other": "prettier",
       "plain": {
-        "files": 2454,
-        "judged": 2383,
-        "differ": 3,
-        "content": 4,
-        "alike": 4,
+        "files": 3843,
+        "judged": 3761,
+        "differ": 9,
+        "unchanged": 1222,
+        "content": 7,
+        "alike": 7,
         "rasp": {
           "crash": 0,
           "hang": 0,
-          "left": 69,
-          "refused": 0,
-          "meaning": 4,
+          "left": 70,
+          "refused": 2,
+          "meaning": 7,
           "space": 0,
           "lost": 0,
           "again": 0,
-          "cpu_s": 2.9,
-          "memory_mb": 76
+          "cpu_s": 3.9,
+          "memory_mb": 97
         },
         "other": {
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 0,
-          "meaning": 4,
+          "refused": 2,
+          "meaning": 7,
           "space": 0,
           "lost": 0,
-          "again": 2,
-          "cpu_s": 106.6,
-          "memory_mb": 284
+          "again": 7,
+          "cpu_s": 130.2,
+          "memory_mb": 300
         }
       },
       "changed": {
-        "files": 1381,
-        "judged": 1155,
-        "differ": 29,
+        "files": 1384,
+        "judged": 1171,
+        "differ": 18,
+        "unchanged": 235,
         "content": 17,
         "alike": 16,
         "rasp": {
           "crash": 0,
           "hang": 0,
-          "left": 9,
-          "refused": 2,
-          "meaning": 17,
+          "left": 0,
+          "refused": 3,
+          "meaning": 16,
           "space": 0,
-          "lost": 0,
+          "lost": 1,
           "again": 0
         },
         "other": {
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 3,
-          "meaning": 18,
+          "refused": 4,
+          "meaning": 16,
           "space": 0,
-          "lost": 1,
-          "again": 15
+          "lost": 0,
+          "again": 6
         }
       },
       "sets": [
@@ -2437,8 +4262,13 @@
       "causes": [
         {
           "cause": "prettier changes it again in a second run",
-          "files": 2,
+          "files": 7,
           "reason": "fault of the other"
+        },
+        {
+          "cause": "left alone: is a source map or a file tied to one",
+          "files": 1,
+          "reason": "on purpose"
         },
         {
           "cause": "union on one line below its name",
@@ -2451,40 +4281,42 @@
       "kind": "typescript-biome",
       "other": "biome",
       "plain": {
-        "files": 300,
-        "judged": 300,
-        "differ": 3,
-        "content": 0,
-        "alike": 0,
+        "files": 482,
+        "judged": 478,
+        "differ": 5,
+        "unchanged": 409,
+        "content": 1,
+        "alike": 1,
         "rasp": {
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 0,
-          "meaning": 0,
+          "refused": 4,
+          "meaning": 1,
           "space": 0,
           "lost": 0,
           "again": 0,
-          "cpu_s": 0.5,
-          "memory_mb": 58
+          "cpu_s": 0.4,
+          "memory_mb": 60
         },
         "other": {
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 0,
-          "meaning": 0,
+          "refused": 4,
+          "meaning": 1,
           "space": 0,
           "lost": 0,
           "again": 0,
           "cpu_s": 0.6,
-          "memory_mb": 42
+          "memory_mb": 46
         }
       },
       "changed": {
         "files": 0,
         "judged": 0,
         "differ": 0,
+        "unchanged": 0,
         "content": 0,
         "alike": 0,
         "rasp": {},
@@ -2494,58 +4326,156 @@
       "causes": [
         {
           "cause": "union on one line below its name",
-          "files": 3,
+          "files": 5,
           "reason": "limit of rasp"
         }
       ]
     },
     {
-      "kind": "vue",
+      "kind": "typescript-large",
       "other": "prettier",
       "plain": {
-        "files": 555,
-        "judged": 553,
-        "differ": 3,
-        "content": 78,
-        "alike": 76,
+        "files": 22,
+        "judged": 19,
+        "differ": 0,
+        "unchanged": 6,
+        "content": 0,
+        "alike": 0,
         "rasp": {
           "crash": 0,
           "hang": 0,
-          "left": 0,
+          "left": 3,
           "refused": 0,
-          "meaning": 2,
-          "space": 76,
+          "meaning": 0,
+          "space": 0,
           "lost": 0,
           "again": 0,
-          "cpu_s": 1.1,
-          "memory_mb": 109
+          "cpu_s": 0.6,
+          "memory_mb": 237
         },
         "other": {
           "crash": 0,
           "hang": 0,
           "left": 0,
           "refused": 0,
-          "meaning": 2,
-          "space": 76,
+          "meaning": 0,
+          "space": 0,
           "lost": 0,
-          "again": 2,
-          "cpu_s": 33.6,
-          "memory_mb": 249
+          "again": 0,
+          "cpu_s": 23.5,
+          "memory_mb": 543
         }
       },
       "changed": {
-        "files": 1277,
-        "judged": 1113,
-        "differ": 25,
-        "content": 183,
-        "alike": 183,
+        "files": 0,
+        "judged": 0,
+        "differ": 0,
+        "unchanged": 0,
+        "content": 0,
+        "alike": 0,
+        "rasp": {},
+        "other": {}
+      },
+      "sets": [],
+      "causes": []
+    },
+    {
+      "kind": "typescript-oxfmt",
+      "other": "oxfmt",
+      "plain": {
+        "files": 3843,
+        "judged": 3761,
+        "differ": 2861,
+        "unchanged": 308,
+        "content": 7,
+        "alike": 1,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 70,
+          "refused": 2,
+          "meaning": 7,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 4.1,
+          "memory_mb": 98
+        },
+        "other": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 3,
+          "meaning": 21,
+          "space": 0,
+          "lost": 0,
+          "again": 2,
+          "cpu_s": 1.6,
+          "memory_mb": 99
+        }
+      },
+      "changed": {
+        "files": 0,
+        "judged": 0,
+        "differ": 0,
+        "unchanged": 0,
+        "content": 0,
+        "alike": 0,
+        "rasp": {},
+        "other": {}
+      },
+      "sets": [],
+      "causes": []
+    },
+    {
+      "kind": "vue",
+      "other": "prettier",
+      "plain": {
+        "files": 1018,
+        "judged": 995,
+        "differ": 8,
+        "unchanged": 159,
+        "content": 131,
+        "alike": 129,
         "rasp": {
           "crash": 0,
           "hang": 0,
           "left": 0,
+          "refused": 0,
+          "meaning": 2,
+          "space": 129,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 1.1,
+          "memory_mb": 108
+        },
+        "other": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
           "refused": 1,
+          "meaning": 2,
+          "space": 129,
+          "lost": 0,
+          "again": 3,
+          "cpu_s": 43.9,
+          "memory_mb": 255
+        }
+      },
+      "changed": {
+        "files": 1271,
+        "judged": 1092,
+        "differ": 34,
+        "unchanged": 176,
+        "content": 194,
+        "alike": 191,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 4,
           "meaning": 0,
-          "space": 183,
+          "space": 194,
           "lost": 0,
           "again": 0
         },
@@ -2553,11 +4483,11 @@
           "crash": 0,
           "hang": 0,
           "left": 0,
-          "refused": 0,
+          "refused": 2,
           "meaning": 0,
-          "space": 184,
+          "space": 194,
           "lost": 0,
-          "again": 9
+          "again": 13
         }
       },
       "sets": [
@@ -2574,60 +4504,120 @@
       "causes": [
         {
           "cause": "prettier changes it again in a second run",
-          "files": 2,
+          "files": 3,
           "reason": "fault of the other"
         },
         {
           "cause": "white space or line breaks",
-          "files": 1,
+          "files": 3,
           "reason": "layout"
+        },
+        {
+          "cause": "prettier cannot read all of it",
+          "files": 1,
+          "reason": "fault of the other"
+        },
+        {
+          "cause": "rasp cannot read it",
+          "files": 1,
+          "reason": "on purpose"
         }
       ]
     },
     {
-      "kind": "yaml",
-      "other": "prettier",
+      "kind": "vue-oxfmt",
+      "other": "oxfmt",
       "plain": {
-        "files": 2015,
-        "judged": 1960,
-        "differ": 49,
-        "content": 0,
-        "alike": 0,
+        "files": 1018,
+        "judged": 995,
+        "differ": 788,
+        "unchanged": 47,
+        "content": 131,
+        "alike": 23,
         "rasp": {
           "crash": 0,
           "hang": 0,
-          "left": 62,
+          "left": 0,
           "refused": 0,
-          "meaning": 0,
-          "space": 0,
+          "meaning": 2,
+          "space": 129,
           "lost": 0,
           "again": 0,
-          "cpu_s": 1.8,
-          "memory_mb": 60
+          "cpu_s": 1.0,
+          "memory_mb": 108
         },
         "other": {
           "crash": 0,
           "hang": 0,
           "left": 0,
           "refused": 0,
-          "meaning": 10,
-          "space": 0,
+          "meaning": 1,
+          "space": 107,
           "lost": 0,
           "again": 0,
-          "cpu_s": 35.7,
-          "memory_mb": 236
+          "cpu_s": 0.8,
+          "memory_mb": 101
         }
       },
       "changed": {
-        "files": 1319,
-        "judged": 1150,
-        "differ": 70,
+        "files": 0,
+        "judged": 0,
+        "differ": 0,
+        "unchanged": 0,
+        "content": 0,
+        "alike": 0,
+        "rasp": {},
+        "other": {}
+      },
+      "sets": [],
+      "causes": []
+    },
+    {
+      "kind": "yaml",
+      "other": "prettier",
+      "plain": {
+        "files": 3761,
+        "judged": 3659,
+        "differ": 61,
+        "unchanged": 1837,
         "content": 0,
         "alike": 0,
         "rasp": {
           "crash": 0,
           "hang": 0,
-          "left": 7,
+          "left": 71,
+          "refused": 1,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 3.0,
+          "memory_mb": 70
+        },
+        "other": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 2,
+          "meaning": 13,
+          "space": 0,
+          "lost": 3,
+          "again": 0,
+          "cpu_s": 57.8,
+          "memory_mb": 223
+        }
+      },
+      "changed": {
+        "files": 1323,
+        "judged": 1179,
+        "differ": 56,
+        "unchanged": 386,
+        "content": 0,
+        "alike": 0,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 6,
           "refused": 0,
           "meaning": 0,
           "space": 0,
@@ -2639,7 +4629,7 @@
           "hang": 0,
           "left": 0,
           "refused": 0,
-          "meaning": 36,
+          "meaning": 43,
           "space": 0,
           "lost": 0,
           "again": 0
@@ -2663,13 +4653,13 @@
           "reason": "on purpose"
         },
         {
-          "cause": "empty line at the end of the file",
-          "files": 10,
+          "cause": "prettier changes the code",
+          "files": 12,
           "reason": "fault of the other"
         },
         {
-          "cause": "prettier changes the code",
-          "files": 10,
+          "cause": "empty line at the end of the file",
+          "files": 11,
           "reason": "fault of the other"
         },
         {
@@ -2679,15 +4669,126 @@
         },
         {
           "cause": "left alone: is listed in an ignore file",
+          "files": 5,
+          "reason": "on purpose"
+        },
+        {
+          "cause": "file that is not UTF-8",
           "files": 3,
           "reason": "on purpose"
         },
         {
-          "cause": "white space or line breaks",
-          "files": 1,
+          "cause": "other layout",
+          "files": 2,
           "reason": "layout"
+        },
+        {
+          "cause": "white space or line breaks",
+          "files": 2,
+          "reason": "layout"
+        },
+        {
+          "cause": "prettier cannot read all of it",
+          "files": 1,
+          "reason": "fault of the other"
         }
       ]
+    },
+    {
+      "kind": "yaml-large",
+      "other": "prettier",
+      "plain": {
+        "files": 8,
+        "judged": 8,
+        "differ": 0,
+        "unchanged": 1,
+        "content": 0,
+        "alike": 0,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 0,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 0.5,
+          "memory_mb": 193
+        },
+        "other": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 0,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 12.8,
+          "memory_mb": 604
+        }
+      },
+      "changed": {
+        "files": 0,
+        "judged": 0,
+        "differ": 0,
+        "unchanged": 0,
+        "content": 0,
+        "alike": 0,
+        "rasp": {},
+        "other": {}
+      },
+      "sets": [],
+      "causes": []
+    },
+    {
+      "kind": "yaml-oxfmt",
+      "other": "oxfmt",
+      "plain": {
+        "files": 3761,
+        "judged": 3659,
+        "differ": 404,
+        "unchanged": 1713,
+        "content": 0,
+        "alike": 0,
+        "rasp": {
+          "crash": 0,
+          "hang": 0,
+          "left": 71,
+          "refused": 1,
+          "meaning": 0,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 3.1,
+          "memory_mb": 70
+        },
+        "other": {
+          "crash": 0,
+          "hang": 0,
+          "left": 0,
+          "refused": 8,
+          "meaning": 12,
+          "space": 0,
+          "lost": 0,
+          "again": 0,
+          "cpu_s": 1.3,
+          "memory_mb": 66
+        }
+      },
+      "changed": {
+        "files": 0,
+        "judged": 0,
+        "differ": 0,
+        "unchanged": 0,
+        "content": 0,
+        "alike": 0,
+        "rasp": {},
+        "other": {}
+      },
+      "sets": [],
+      "causes": []
     }
   ]
 }
