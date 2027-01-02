@@ -44,7 +44,7 @@ pub(crate) enum Origin {
     Biome,
 }
 
-const PRETTIER_FILES: &[&str] = &[
+pub(crate) const PRETTIER_FILES: &[&str] = &[
     "package.json",
     "package.yaml",
     ".prettierrc",

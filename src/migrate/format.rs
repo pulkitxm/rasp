@@ -8,6 +8,7 @@ use toml::{Table, Value};
 use super::globs::{TAKEN_BACK, takes_back};
 use super::own::{Move, Proof};
 use super::{BIOME, Files, Removal, Source};
+use crate::fmt::PRETTIER_FILES;
 
 const PATH: &[&str] = &["fmt"];
 const TARGET: &str = "[fmt] in rasp.toml";
@@ -24,28 +25,6 @@ const SECTIONS: [&str; 8] = [
     "graphql",
 ];
 const OF_BIOME: [&str; 5] = ["javascript", "json", "css", "graphql", "html"];
-const PRETTIER: [&str; 6] = [
-    ".prettierrc",
-    ".prettierrc.json",
-    ".prettierrc.yaml",
-    ".prettierrc.yml",
-    ".prettierrc.json5",
-    ".prettierrc.toml",
-];
-const CODE_OF_PRETTIER: [&str; 12] = [
-    ".prettierrc.js",
-    ".prettierrc.cjs",
-    ".prettierrc.mjs",
-    ".prettierrc.ts",
-    ".prettierrc.cts",
-    ".prettierrc.mts",
-    "prettier.config.js",
-    "prettier.config.cjs",
-    "prettier.config.mjs",
-    "prettier.config.ts",
-    "prettier.config.cts",
-    "prettier.config.mts",
-];
 const SILENT: [&str; 4] = ["$schema", "overrides", "filepath", "editorconfig"];
 const PARSER_FLAGS: [(&str, &str); 6] = [
     ("unsafeParameterDecoratorsEnabled", "parameter_decorators"),
@@ -55,6 +34,8 @@ const PARSER_FLAGS: [(&str, &str); 6] = [
     ("tailwindDirectives", "css_tailwind"),
     ("allowWrongLineComments", "css_line_comments"),
 ];
+const LEFT_TO_DELETE: &str =
+    "rasp does not delete this config; remove it once you have checked the result";
 const PYTHON: &[&str] = &["py", "pyi", "ipynb"];
 const LEFT_BY_BIOME: [(&str, &[&str]); 4] = [
     ("markdown", &["md", "markdown", "mdx"]),
@@ -100,32 +81,43 @@ const READ_OF_BIOME: [&str; 14] = [
     "html",
 ];
 
+struct Prettier {
+    name: String,
+    removal: Option<Removal>,
+    config: std::result::Result<Json, String>,
+}
+
 pub(super) fn moves(files: &Files) -> Result<Vec<Move>> {
     let step = |source, table| moved(source, table, Proof::Format);
     if let Some(name) = BIOME.iter().find(|name| files.has(name)) {
         let (config, notes) = crate::fmt::biome_with_notes(&files.path(name))?;
         let formats = config.pointer("/formatter/enabled") != Some(&Json::Bool(false));
-        if formats || prettier_config(files)?.is_none() {
+        if formats || prettier_config(files).is_none() {
             return of_biome(files, name, &config, notes);
         }
     }
-    let Some((name, removal, config)) = prettier_config(files)? else {
-        let mut steps = ignored(files, Vec::new(), Table::new(), step)?;
-        if let Some(name) = CODE_OF_PRETTIER.iter().find(|name| files.has(name)) {
-            let mut source = Source::new(*name, TARGET);
-            source.lost(
-                "the whole file",
-                "it is code, so write its settings into [fmt] by hand",
-            );
-            steps.extend(moved(source, Table::new(), Proof::Format));
-        }
-        return Ok(steps);
+    let Some(found) = prettier_config(files) else {
+        return ignored(files, Vec::new(), Table::new(), step);
     };
-    let mut source = Source::new(name, TARGET);
+    let mut source = Source::new(found.name.as_str(), TARGET);
+    let config = match found.config {
+        Ok(config) => config,
+        Err(reason) => {
+            source.lost(found.name, reason);
+            if files.has(IGNORE) {
+                source.lost(IGNORE, "it stays beside the config that was not read");
+            }
+            return Ok(step(source, Table::new()));
+        }
+    };
+    if found.removal.is_none() {
+        source.dropped(found.name, LEFT_TO_DELETE);
+    }
     let table = prettier(files, &config, &mut source);
-    let paths = match removal {
-        Removal::Files(paths) => paths,
-        Removal::PackageKey(key) if files.has(IGNORE) => {
+    let paths = match found.removal {
+        Some(Removal::Files(paths)) => paths,
+        None if files.has(IGNORE) => Vec::new(),
+        Some(Removal::PackageKey(key)) if files.has(IGNORE) => {
             return ignored(files, Vec::new(), table, |ignore, table| {
                 let mut source = with_ignored(source, ignore);
                 if let Some(Removal::Files(paths)) = source.removal {
@@ -135,7 +127,7 @@ pub(super) fn moves(files: &Files) -> Result<Vec<Move>> {
             });
         }
         removal => {
-            source.removal = Some(removal);
+            source.removal = removal;
             return Ok(step(source, table));
         }
     };
@@ -182,17 +174,26 @@ fn of_biome(files: &Files, name: &str, config: &Json, notes: Vec<String>) -> Res
     }
     let mut table = biome(files, config, &mut source);
     let mut proof = Proof::Format;
-    if let Some((prettier, removal, own)) = prettier_config(files)? {
+    if let Some(Prettier {
+        name: prettier,
+        removal,
+        config: own,
+    }) = prettier_config(files)
+    {
         proof = Proof::FormatBesidePrettier;
         source.dropped(
             format!("{prettier} for the files that Biome formats"),
             format!("{name} decides there, and `rasp fmt` followed {prettier} until now"),
         );
         source.name = format!("{} and {prettier}", source.name);
-        beside_biome(files, &own, &mut table, &mut source);
+        match own {
+            Ok(own) => beside_biome(files, &own, &mut table, &mut source),
+            Err(reason) => source.lost(prettier.clone(), reason),
+        }
         match removal {
-            Removal::Files(paths) => done.extend(paths),
-            _ => source.lost(prettier, "move it into [fmt] and delete it by hand"),
+            Some(Removal::Files(paths)) => done.extend(paths),
+            Some(_) => source.lost(prettier, "move it into [fmt] and delete it by hand"),
+            None => source.dropped(prettier, LEFT_TO_DELETE),
         }
     }
     if files.has(IGNORE) {
@@ -267,28 +268,32 @@ fn ignored(
     Ok(step(source, table))
 }
 
-fn prettier_config(files: &Files) -> Result<Option<(String, Removal, Json)>> {
-    let package = files.path("package.json");
-    if files.has("package.json")
-        && let Some(config) = crate::fmt::prettier_value(&package)?
-    {
-        return Ok(Some((
-            "`prettier` in package.json".to_owned(),
-            Removal::PackageKey("prettier"),
-            config,
-        )));
-    }
-    for name in PRETTIER.iter().filter(|name| files.has(name)) {
+fn prettier_config(files: &Files) -> Option<Prettier> {
+    PRETTIER_FILES.iter().find_map(|name| {
         let path = files.path(name);
-        if let Some(config) = crate::fmt::prettier_value(&path)? {
-            return Ok(Some((
-                (*name).to_owned(),
-                Removal::Files(vec![path]),
-                config,
-            )));
-        }
-    }
-    Ok(None)
+        let config = if files.has(name) {
+            crate::fmt::prettier_value(&path).transpose()?
+        } else {
+            return None;
+        };
+        let in_manifest = name.starts_with("package.");
+        let is_code = [".js", ".cjs", ".mjs", ".ts", ".cts", ".mts"]
+            .iter()
+            .any(|ending| name.ends_with(ending));
+        Some(Prettier {
+            name: if in_manifest {
+                format!("`prettier` in {name}")
+            } else {
+                (*name).to_owned()
+            },
+            removal: match *name {
+                "package.json" => Some(Removal::PackageKey("prettier")),
+                _ if in_manifest || is_code => None,
+                _ => Some(Removal::Files(vec![path])),
+            },
+            config: config.map_err(|error| format!("{error:#}")),
+        })
+    })
 }
 
 pub(super) fn has_files(files: &Files, extensions: &[&str]) -> bool {
@@ -461,7 +466,12 @@ fn prettier_overrides(map: &Map<String, Json>, source: &mut Source) -> Vec<Value
             source,
         );
         let matched = list(entry.get("files"));
-        if options.is_empty() || matched.is_empty() {
+        if matched.is_empty() {
+            source.dropped(format!("overrides[{at}]"), "it names no files");
+            continue;
+        }
+        if options.is_empty() {
+            source.dropped(format!("overrides[{at}]"), "it sets nothing for its files");
             continue;
         }
         let (below, mut exclude): (Vec<Value>, Vec<Value>) = list(entry.get("excludeFiles"))
@@ -732,7 +742,7 @@ fn other_languages(section: &str, matched: &[String]) -> Option<String> {
 }
 
 fn others(files: &Files) -> Vec<Value> {
-    let has_prettier = matches!(prettier_config(files), Ok(Some(_)));
+    let has_prettier = prettier_config(files).is_some();
     let beside = LEFT_BY_BIOME.iter().filter(|_| has_prettier);
     let beside = beside.map(|(_, extensions)| *extensions);
     std::iter::once(PYTHON)

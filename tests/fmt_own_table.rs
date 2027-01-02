@@ -746,10 +746,16 @@ fn a_prettier_config_in_javascript_is_named() {
         let repo = Repo::new(&[(name, "export default { semi: false };\n")]);
         let (code, out) = repo.run(&["config", "migrate", "--remove-sources"]);
         assert_eq!(code, 0, "{out}");
-        assert!(
-            out.contains("not imported the whole file: it is code"),
-            "{out}"
-        );
+        let was_read = repo.exists("rasp.toml");
+        assert!(was_read || !cfg!(feature = "js"), "{out}");
+        let said = if was_read {
+            assert!(out.contains("imported semi"), "{out}");
+            assert!(repo.read("rasp.toml").contains("semi = false"), "{out}");
+            format!("left out {name}: rasp does not delete this config")
+        } else {
+            format!("not imported {name}: ")
+        };
+        assert!(out.contains(&said), "{out}");
         assert!(repo.exists(name), "{out}");
     }
 }
