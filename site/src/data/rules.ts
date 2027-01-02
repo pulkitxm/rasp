@@ -291,7 +291,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     flags: [
       'A key that stands twice in one object, also deep inside the file. JSON readers do not agree on what that means: most keep the last value and drop the others without a word. Every repeated key is reported with the line of the first one. Two spellings of one key, such as `"\\u0061"` and `"a"`, are the same key.',
       "All JSON files are read: `package.json`, `tsconfig.json`, `.jsonc`, `.json5` and the files that `json-syntax` leaves alone because they may hold comments. A file that does not parse is left to `json-syntax`, and JSON Lines files (`.jsonl`) are skipped.",
-      'The key `"//"` may repeat, because `package.json` files use it for notes.',
+      'The key `"//"` may repeat, because `package.json` files use it for notes. So may `"_comment"`, `"__comment"` and `"$comment"` when their value is text, and `"comment"` in a file whose name starts with a dot, such as `.markdownlint.json`.',
     ],
     example: {
       path: "package.json",
