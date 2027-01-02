@@ -1084,6 +1084,13 @@ fn get_prompt(params: &Value) -> Result<Value, String> {
             } else {
                 None
             };
+            let scope = if only.is_some() {
+                "in the files that changed since HEAD. Name paths to look at others."
+            } else if paths.is_some() {
+                "in the named paths."
+            } else {
+                "in the project."
+            };
             let _checking = one_check();
             let outcome = check(&root, paths.unwrap_or_default(), only, false)
                 .map_err(|e| format!("{e:#}"))?;
@@ -1097,7 +1104,9 @@ fn get_prompt(params: &Value) -> Result<Value, String> {
                     super::report(&found)
                 )
             } else if found.is_empty() {
-                "rasp reports no errors. Run `rasp check` again after your next edit.".to_owned()
+                format!(
+                    "`rasp check` reports no errors {scope} It does not lint or look at the format: `rasp lint` and `rasp fmt --check` do. Run `rasp check` again after your next edit."
+                )
             } else {
                 format!(
                     "rasp found {} error(s). Fix each one in the code, use `rasp explain <rule>` when a rule is unclear, then run `rasp check` again until it is clean:\n\n{}",
