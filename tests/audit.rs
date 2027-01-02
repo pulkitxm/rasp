@@ -597,3 +597,18 @@ fn the_static_audit_reads_only_the_chosen_pages() {
         assert_eq!(found, pages, "{args:?}: {report}");
     }
 }
+
+#[test]
+fn the_static_audit_says_what_it_does_not_report() {
+    let dir = project();
+    site(dir.path());
+    let args = ["audit", "web", "dist", "--static-only"];
+    let told = text(&rasp(dir.path(), &args, &[]).stdout);
+    assert!(
+        told.contains("a missing charset, doctype or description, a link without rel=noopener and misspelled ARIA are not reported here"),
+        "{told}"
+    );
+    let args = [&args[..], &["--fix", "--dry-run"]].concat();
+    let told = text(&rasp(dir.path(), &args, &[]).stdout);
+    assert!(!told.contains("not reported here"), "{told}");
+}
