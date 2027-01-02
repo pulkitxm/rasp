@@ -15,6 +15,13 @@ In progress. Eight commits of `trial-growth` sit on `5a9b02bfe` (one-settings-fi
 - The 130 test files that take a permission away, run as a user that is not root: all pass, apart from the four of `grep_parity` above and two tests that start the cargo of the user that built them.
 - `runs_the_rules_that_each_preset_selects` of the TFLint crate takes 98.4 seconds with the base and 99.0 with this branch in the same folder (it reads the whole checkout around it, and 1.3 seconds outside of one).
 
+## macOS, first run (macos-latest, 3 processors, run 53293863740, commit 5f3abf9c)
+
+- Each of the 20 timing and pause tests ran 40 times, 800 rounds in all: none failed. Among them all pause tests, the new test of the clock, and both tests with the longer limit (the PHP file of 10 seconds took 20.6 to 22.0 seconds, the SQL one 30.2 to 30.6).
+- The growth test of the formatter ran 300 times, 200 of them beside busy processors: none failed, 1.5 to 3.3 seconds. Before the base read nested blocks once, 17 of 27 rounds failed there under load.
+- All changed test files passed once. Two other tests failed, neither for a fault of this branch: `resolved_javascript_configs_match_prettier` wants `RASP_PARITY_PRETTIER`, which the temporary workflow did not set, and `work_on_nested_brackets_grows_no_faster_than_the_square_of_the_depth` of `rasp-oxc-css-parser` runs out of stack (see Open).
+- The speed of starts side by side gave no numbers: a seventh way of starting, over named pipes, never ended on macOS and used up the hour. Before that, the fault itself was seen: as std starts programs, 4 of 3840 answers came late because another program held the pipe; with one lock, a pool of 16 or 128 pipes, or posix_spawn with close-on-exec by default it was 0 of 3840 each.
+
 ## Review notes that came while this ran (`READ-FIRST.md` on `wip-steadier-tools-2`)
 
 Each point was checked against the code before anything was changed.
@@ -34,4 +41,5 @@ Each point was checked against the code before anything was changed.
 ## Open
 
 - State at 15:23 UTC: the first macOS run is read: the eight commits pass there, only the numbers for starts are missing. The second run is being prepared.
-- macOS and starts side by side on macOS.
+- `work_on_nested_brackets_grows_no_faster_than_the_square_of_the_depth` needs nearly the whole stack of 2 MiB that a test gets when it is not optimized: it passes on Linux with 2 MiB and not with 1.5, and it overflows on macOS on arm. The CI leaves out the tests of all `rasp-oxc-*` crates, so nobody saw it. It came with the base, in `a9c306086`, and this branch does not touch that crate.
+- The ninth change: the second macOS run measures it.
