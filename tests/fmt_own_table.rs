@@ -159,6 +159,61 @@ fn a_table_or_strict_wins_over_a_biome_json_for_what_biome_does_not_format() {
 }
 
 #[test]
+fn a_table_or_strict_leaves_alone_what_a_biome_json_leaves_out() {
+    let configs = [
+        "[fmt]\nstrict = true\n",
+        "[fmt.markdown]\n\n[fmt.yaml]\n\n[fmt.toml]\n",
+    ];
+    let files = [
+        ("gen/a.js", "a( )\n"),
+        ("gen/a.md", "*  one\n"),
+        ("gen/a.toml", "a=1\n"),
+        ("gen/a.yaml", "a:   1\n"),
+    ];
+    for json in [
+        r#"{ "files": { "includes": ["**", "!gen"] } }"#,
+        r#"{ "files": { "includes": ["**/*.js", "!gen/**"] } }"#,
+        r#"{ "files": { "includes": ["src/**/*.js", "biome.json"] } }"#,
+        r#"{ "files": { "ignore": ["gen"] } }"#,
+        r#"{ "formatter": { "includes": ["**", "!gen/**"] } }"#,
+        r#"{ "overrides": [{ "includes": ["gen/**"], "formatter": { "enabled": false } }] }"#,
+    ] {
+        for config in configs {
+            let own = [("biome.json", json), ("rasp.toml", config)];
+            let repo = Repo::new(&[&own[..], &files].concat());
+            for args in [&["fmt", "--check", "gen"][..], &["fmt", "gen"]] {
+                let (code, out) = repo.run(args);
+                assert_eq!(code, 0, "{json} {config}: {out}");
+                let said = "4 files skipped (4 left out by biome.json)";
+                assert!(out.contains(said), "{json} {config}: {out}");
+            }
+            for (file, text) in files {
+                assert_eq!(repo.read(file), text, "{json} {config} {file}");
+            }
+        }
+    }
+    let only_scripts = r#"{ "files": { "includes": ["**/*.js"] } }"#;
+    for config in configs {
+        let after = formatted(
+            &[
+                ("biome.json", only_scripts),
+                ("rasp.toml", config),
+                files[3],
+            ],
+            files[3].0,
+        );
+        assert_eq!(after, "a: 1\n", "{config}");
+    }
+    let on = "[fmt.yaml]\nenabled = true\n";
+    let left_out = r#"{ "files": { "includes": ["**", "!gen"] } }"#;
+    let after = formatted(
+        &[("biome.json", left_out), ("rasp.toml", on), files[3]],
+        files[3].0,
+    );
+    assert_eq!(after, "a: 1\n");
+}
+
+#[test]
 fn the_summary_says_why_biome_left_files_out() {
     let files = BY_BIOME.map(|(file, text, _)| (file, text));
     let style = ("rasp.toml", "[fmt]\nstyle = \"biome\"\n");
