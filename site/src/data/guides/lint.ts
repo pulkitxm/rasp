@@ -402,7 +402,7 @@ const guide: CommandGuide = {
             "Without `[lint.javascript]`, strict does not count where an oxlint config such as `.oxlintrc.json` applies, in the same folder or in one above: that file then decides alone.",
             "A package with its own `preset` in its `rasp.toml` keeps the `[lint.javascript]` of the folders above, and strict is on or off only there.",
             "An `eslint-disable` or `oxlint-disable` comment also silences the rule of Biome that strict has instead of the named one, such as `biome/use-exhaustive-dependencies` for `react-hooks/exhaustive-deps`.",
-            "The rules for CSS and HTML that Biome reports by default are part of [`rasp check`](/docs/rules/), and strict turns them into errors there. The CSS rules read `.css` files, not `.scss` files. The HTML rules read `.html` and `.htm` files, not `.svg` files or the templates of Vue, Svelte and Astro. A page with template tags such as `{{ }}` or `{% %}` that is no valid HTML is named in a warning and not checked. To check the scripts of a page as well, set `html = true` in `[lint.javascript]`.",
+            "The rules for CSS and HTML that Biome reports by default are part of [`rasp check`](/docs/rules/), and strict turns them into errors there. The CSS rules read `.css` files and the styles in HTML pages, not `.scss` files. The HTML rules read `.html` and `.htm` files, not `.svg` files or the templates of Vue, Svelte and Astro. A page with template tags such as `{{ }}` or `{% %}` that is no valid HTML is named in a warning and not checked. To check the scripts of a page as well, set `html = true` in `[lint.javascript]`.",
           ],
         },
         "Biome has these rules on by default and rasp does not have them, so strict does not report what they find:",
@@ -418,7 +418,7 @@ const guide: CommandGuide = {
           ],
         },
         "[`rasp config migrate`](/docs/commands/config/#how-it-works) names every rule of a `biome.json` that rasp does not have. Three groups of findings differ as well: rasp follows `eslint-disable` comments, which Biome does not read, seven rules [report less in rasp](/docs/commands/config/#how-it-works), and rasp adds the rules that oxlint has on by default.",
-        "Strict runs many more rules, so it takes longer: without a cache, `rasp lint` took 0.6 s instead of 0.2 s on hono and 6.5 s instead of 1.8 s on cal.diy, one of the largest projects we measured.",
+        "Strict runs many more rules, so it takes longer: without a cache, `rasp lint` took 0.5 s instead of 0.2 s on hono and 5 s instead of 1.6 s on cal.diy, one of the largest projects we measured.",
       ],
     },
     {

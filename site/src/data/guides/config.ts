@@ -77,7 +77,7 @@ const guide: CommandGuide = {
           ],
         },
         "rasp also follows `eslint-disable` comments in the rules for JavaScript and TypeScript, and Biome does not read them.",
-        "The rules for CSS read `.css` files. Biome's also read `.scss` files. In a file whose CSS or HTML cannot be parsed, rasp reports that error and runs no further rule on it.",
+        "The rules for CSS read `.css` files and the styles in HTML pages. Biome's also read `.scss` files. In a file whose CSS or HTML cannot be parsed, rasp reports that error and runs no further rule on it.",
         { h3: "Black, isort and Flake8" },
         "rasp writes Python settings to `.ruff.toml` or `ruff.toml` when one exists, otherwise to `[tool.ruff]` in `pyproject.toml`, and creates `ruff.toml` when there is no `pyproject.toml`. It edits the file in place, so other tables, comments and formatting stay as they were.",
         {
