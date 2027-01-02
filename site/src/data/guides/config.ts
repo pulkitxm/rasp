@@ -127,7 +127,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--remove-sources",
-              text: "Delete each old config, or its table or section in a shared file such as `pyproject.toml`, `setup.cfg` or the `eslintConfig` key in `package.json`, once every setting in it was imported. A config with a setting that was not imported is kept, and so is an `.eslintrc` file that the config of a folder below still takes rules from. An `eslint.config.*` file is never deleted.",
+              text: "Delete each old config, or its table or section in a shared file such as `pyproject.toml`, `setup.cfg` or the `eslintConfig` key in `package.json`, once every setting in it was imported. A config with a setting that was not imported is kept, and so is an `.eslintrc` file that the config of a folder below still takes rules from. When git has no copy of what is deleted, because the file was never added or has changes of its own, rasp puts one into git and prints the `git show` command that brings it back. An `eslint.config.*` file is never deleted.",
             },
           ],
         },

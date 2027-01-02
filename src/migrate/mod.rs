@@ -21,6 +21,7 @@ mod typos;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -379,7 +380,30 @@ fn on_disk(path: &Path) -> Result<Option<String>> {
     }
 }
 
-fn remove_source(files: &mut Files, removal: &Removal) -> Result<Option<String>> {
+fn stored(top: &Path, path: &Path, shown: &str) -> Result<Option<String>> {
+    if !path.is_file() {
+        return Ok(None);
+    }
+    let hash = |options: &[&str]| -> Result<String> {
+        let mut args: Vec<&OsStr> = vec!["hash-object".as_ref()];
+        args.extend(options.iter().map(OsStr::new));
+        args.extend([OsStr::new("--"), path.as_os_str()]);
+        let found = crate::hooks::git::output(top, &args)
+            .with_context(|| format!("cannot keep a copy of {shown} in git"))?;
+        Ok(String::from_utf8_lossy(&found).trim().to_owned())
+    };
+    let name = hash(&[])?;
+    if crate::hooks::git::output(top, &["cat-file", "-e", &name]).is_ok() {
+        return Ok(None);
+    }
+    drop(hash(&["-w"])?);
+    let short = name.get(..12).unwrap_or(&name);
+    Ok(Some(format!(
+        "; git had no copy of it, and `git show {short} > {shown}` brings it back"
+    )))
+}
+
+fn remove_source(files: &mut Files, removal: &Removal, dry_run: bool) -> Result<Option<String>> {
     let paths = match removal {
         Removal::Files(paths) | Removal::KeyAndFiles(_, paths) => paths.clone(),
         Removal::PackageKey(_) => Vec::new(),
@@ -396,11 +420,20 @@ fn remove_source(files: &mut Files, removal: &Removal) -> Result<Option<String>>
     let Some(said) = taken_out(files, removal)? else {
         return Ok(None);
     };
-    Ok(Some(match before.saturating_sub(comments(files)?) {
+    let mut said = match before.saturating_sub(comments(files)?) {
         0 => said,
         1 => format!("{said}; the comment in it did not go over"),
         lost => format!("{said}; the {lost} comments in it did not go over"),
-    }))
+    };
+    let edited = match removal {
+        Removal::PackageKey(_) => vec![files.path("package.json")],
+        Removal::KeyAndFiles(..) => [vec![files.path("package.json")], paths].concat(),
+        _ => paths,
+    };
+    for path in edited.iter().filter(|_| !dry_run) {
+        said.extend(stored(&files.top, path, &files.shown(path))?);
+    }
+    Ok(Some(said))
 }
 
 fn taken_out(files: &mut Files, removal: &Removal) -> Result<Option<String>> {
@@ -696,7 +729,7 @@ fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
         for source in &sources {
             match &source.removal {
                 Some(removal) if source.complete() => {
-                    removed.extend(remove_source(&mut files, removal)?);
+                    removed.extend(remove_source(&mut files, removal, dry_run)?);
                 }
                 Some(_) => kept.push(format!(
                     "kept {}: {} not imported",

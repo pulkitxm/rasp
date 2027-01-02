@@ -280,7 +280,7 @@ fn one(
         .as_ref()
         .filter(|_| is_draft || (remove_sources && is_removed_here && source.complete()));
     let removed = removal
-        .map(|removal| remove_source(&mut next, removal))
+        .map(|removal| remove_source(&mut next, removal, dry_run))
         .transpose()?
         .flatten();
     if dry_run {
@@ -389,7 +389,7 @@ fn settled(
         && source.complete()
         && let Some(removal) = &source.removal
     {
-        moved.notes.extend(remove_source(files, removal)?);
+        moved.notes.extend(remove_source(files, removal, false)?);
         files.save()?;
         *files = Files::new(&next.top);
     }
