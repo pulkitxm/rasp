@@ -613,8 +613,9 @@ fn layers(start: &Path, explicit: Option<&Path>) -> Result<Layers> {
     let mut dir = Some(start);
     while let Some(current) = dir {
         if let Some(candidate) = file_in(current) {
-            let text = crate::engine::read_text(&candidate)
-                .with_context(|| format!("cannot read {}", candidate.display()))?;
+            let text = crate::engine::read_text(&candidate).with_context(|| {
+                format!("cannot read {}", dunce::simplified(&candidate).display())
+            })?;
             let parsed = table(&text, &candidate);
             let stop = parsed
                 .as_ref()

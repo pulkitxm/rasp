@@ -16,7 +16,7 @@ use globset::GlobSet;
 use regex::Regex;
 
 use super::config::{GIT_HOOKS, HookCommand, HookConfig, Skip, SkipWhen};
-use super::unstaged::{self, Unstaged};
+use super::unstaged::{self, Turn, Unstaged};
 use super::{commit_msg, git};
 use crate::config;
 use crate::process_tree::ProcessTree;
@@ -1192,13 +1192,23 @@ fn partly_staged(top: &Path, staged: &[git::Staged]) -> Result<(Vec<PathBuf>, BT
     Ok((partial, unstaged))
 }
 
+fn is_within_a_hook(ctx: &Context<'_>) -> bool {
+    std::env::var_os("RASP_HOOK").is_some() && ctx.hook != "pre-commit"
+}
+
 fn refuse_beside_another_run(ctx: &Context<'_>) -> Result<()> {
-    let is_within_a_hook = std::env::var_os("RASP_HOOK").is_some() && ctx.hook != "pre-commit";
     let aside = unstaged::dir(ctx.top)?;
-    if !is_within_a_hook && aside.exists() {
+    if !is_within_a_hook(ctx) && aside.exists() {
         bail!(unstaged::kept_by_another_run(&aside));
     }
     Ok(())
+}
+
+fn edited_beside_the_index(ctx: &Context<'_>) -> Result<BTreeSet<PathBuf>> {
+    let look = (!is_within_a_hook(ctx)).then(|| Turn::to_look(ctx.top));
+    let _look = look.transpose()?;
+    let edited = git::names(ctx.top, &["diff", "--name-only", "-z"])?;
+    Ok(edited.into_iter().collect())
 }
 
 fn set_aside_unstaged(
@@ -1206,12 +1216,15 @@ fn set_aside_unstaged(
     staged: &[git::Staged],
 ) -> Result<(Option<Unstaged>, BTreeSet<PathBuf>)> {
     let top = ctx.top;
-    let (partial, mut unstaged) = partly_staged(top, staged)?;
+    let look = Turn::to_look(top)?;
+    let (partial, unstaged) = partly_staged(top, staged)?;
+    drop(look);
     if partial.is_empty() {
-        refuse_beside_another_run(ctx)?;
         return Ok((None, unstaged));
     }
-    let aside = unstaged::set_aside(top, &partial)?;
+    let turn = Turn::to_set_aside(top)?;
+    let (partial, mut unstaged) = partly_staged(top, staged)?;
+    let aside = unstaged::set_aside(top, &partial, turn)?;
     unstaged.retain(|file| !partial.contains(file));
     Ok((Some(aside), unstaged))
 }
@@ -1422,10 +1435,7 @@ fn run_commands(
         let staged = ctx.entries(&mut lists)?;
         set_aside_unstaged(ctx, &staged)?
     } else if stage_fixed {
-        let dirty = git::names(ctx.top, &["diff", "--name-only", "-z"])?
-            .into_iter()
-            .collect();
-        (None, dirty)
+        (None, edited_beside_the_index(ctx)?)
     } else {
         (None, BTreeSet::new())
     };
