@@ -21,7 +21,7 @@ In work. Everything below was found with earlier states, against the released 0.
 | 132 real packages of npm, pub, crates.io, PyPI and others, second run | 132 cached | 130 cached: all but react-native and react-native-skia |
 | time of that second run, mean | 267 ms | 409 ms (other work ran beside it) |
 
-Cause of point 10, seen in samples of the stack and in strace: (a) `follow_aliases` in src/workspaces/far/mod.rs asks the disk for the real path of every alias target, for every reached folder, before it asks whether the alias is used at all; (b) `use_alias` lists the folders above each target again each time; (c) `Beyond::of` in src/pipeline/mod.rs compares each place as a path in a sorted set. I have a repair (resolve only used aliases, and each target once) and prove it now. It comes as a patch in `patches/` of this branch.
+Cause of point 10, seen in samples of the stack and in strace: (a) `follow_aliases` in src/workspaces/far/mod.rs asks the disk for the real path of every alias target, for every reached folder, before it asks whether the alias is used at all; (b) `use_alias` lists the folders above each target again each time; (c) `Beyond::of` in src/pipeline/mod.rs compares each place as a path in a sorted set. My repair is `patches/soon-with-shared-aliases.patch` (`git am`, fits on 604da5e5): only used aliases are looked up, each target once. Its test needs 8.2 s with 06164c93 (limit 5 s) and so fails without it. State at 11:28 UTC: written, the program with it is being built, numbers follow.
 
 
 

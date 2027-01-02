@@ -1,0 +1,263 @@
+From fd92c20b750406fe54d5760308799afd415402b7 Mon Sep 17 00:00:00 2001
+From: Pulkit <kpulkit15234@gmail.com>
+Date: Sat, 2 Jan 2027 11:25:27 +0000
+Subject: [PATCH] Plan many packages that share their aliases soon
+
+A tsconfig that every package extends names one path for each package. Each
+of these paths was looked up on the disk again for every folder that a
+package reaches, before rasp asked whether the package uses it. Now only
+used names are looked up, and each of them once.
+---
+ src/pipeline/mod.rs         |  7 ++--
+ src/workspaces/far/mod.rs   | 75 ++++++++++++++++++++++++-------------
+ src/workspaces/far/names.rs | 10 +++--
+ tests/pipeline_far_edges.rs | 47 +++++++++++++++++++++++
+ 4 files changed, 107 insertions(+), 32 deletions(-)
+
+diff --git a/src/pipeline/mod.rs b/src/pipeline/mod.rs
+index 5c269da1..55dc7ef5 100644
+--- a/src/pipeline/mod.rs
++++ b/src/pipeline/mod.rs
+@@ -19,7 +19,7 @@ pub(crate) use self::scene::Vigil;
+ pub(crate) use exec::{Rebase, parse_lint, resolve_links};
+ pub(crate) use steady::stdout;
+ 
+-use std::collections::{BTreeMap, BTreeSet, HashMap};
++use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+ use std::fmt::Write as _;
+ use std::io::Write as _;
+ use std::path::{Path, PathBuf};
+@@ -433,7 +433,7 @@ impl Beyond {
+             found.read.extend(content.map(|content| (wanted, content)));
+         }
+         let chosen = Hashed::chosen_elsewhere(node);
+-        let mut seen: BTreeSet<PathBuf> = std::iter::once(own.0)
++        let mut seen: HashSet<PathBuf> = std::iter::once(own.0)
+             .chain(found.read.iter().map(|(read, _)| read))
+             .map(|read| dunce::simplified(&read.dir).to_path_buf())
+             .collect();
+@@ -456,9 +456,10 @@ impl Beyond {
+                 continue;
+             };
+             for place in &far.places {
+-                if place.dir.starts_with(own_folder) || !seen.insert(place.dir.clone()) {
++                if seen.contains(&place.dir) || place.dir.starts_with(own_folder) {
+                     continue;
+                 }
++                _ = seen.insert(place.dir.clone());
+                 let wanted = Hashed::of_a_place(node, chosen, place);
+                 if let Some(content) = load(&wanted)? {
+                     left.push(wanted.far(node, &content, loaded, None));
+diff --git a/src/workspaces/far/mod.rs b/src/workspaces/far/mod.rs
+index 0007f533..6ff81ea5 100644
+--- a/src/workspaces/far/mod.rs
++++ b/src/workspaces/far/mod.rs
+@@ -3,7 +3,7 @@ mod code;
+ mod manifests;
+ mod names;
+ 
+-use std::collections::{BTreeMap, BTreeSet};
++use std::collections::{BTreeMap, BTreeSet, HashMap};
+ use std::ffi::OsStr;
+ use std::path::{Path, PathBuf};
+ use std::sync::{Arc, Mutex, PoisonError};
+@@ -314,6 +314,13 @@ struct Memory {
+     workspaces: BTreeMap<PathBuf, Option<Loaded>>,
+     manifests: BTreeMap<PathBuf, Arc<[PathBuf]>>,
+     names: BTreeMap<PathBuf, Arc<Names>>,
++    targets: HashMap<(PathBuf, PathBuf), Option<Arc<Target>>>,
++}
++
++#[derive(Debug)]
++struct Target {
++    path: PathBuf,
++    place: Place,
+ }
+ 
+ #[derive(Debug, Default)]
+@@ -352,6 +359,19 @@ impl Known {
+         names
+     }
+ 
++    fn target(&self, named: &Path, base: &Path) -> Option<Arc<Target>> {
++        let key = (named.to_path_buf(), base.to_path_buf());
++        if let Some(known) = self.memory(|memory| memory.targets.get(&key).cloned()) {
++            return known;
++        }
++        let found = found_at(Path::new(""), &named.to_string_lossy()).map(|path| {
++            let place = Place::new(package_of(&path, base), Vec::new(), false);
++            Arc::new(Target { path, place })
++        });
++        drop(self.memory(|memory| memory.targets.insert(key, found.clone())));
++        found
++    }
++
+     fn manifests_of_a_far_folder(&self, folder: &Path) -> Arc<[PathBuf]> {
+         if let Some(known) = self.memory(|memory| memory.manifests.get(folder).cloned()) {
+             return known;
+@@ -696,13 +716,11 @@ impl Reader<'_> {
+         let mut aliases = std::mem::take(&mut self.aliases);
+         let with_star: Vec<Alias> = aliases.extract_if(.., |alias| alias.has_star()).collect();
+         self.follow_stars(&with_star);
+-        aliases.retain_mut(|alias| {
+-            let text = alias.target.to_string_lossy().into_owned();
+-            let Some(target) = found_at(Path::new(""), &text) else {
+-                return false;
+-            };
+-            alias.target = target;
+-            !alias.target.starts_with(&self.dir) && !self.dir.starts_with(&alias.target)
++        aliases.retain(|alias| {
++            !alias.target.starts_with(&self.dir)
++                || self
++                    .target(&alias.target)
++                    .is_some_and(|target| self.is_outside(&target.path))
+         });
+         if aliases.is_empty() {
+             return;
+@@ -713,10 +731,17 @@ impl Reader<'_> {
+             let (used, others): (Vec<Alias>, Vec<Alias>) =
+                 aliases.into_iter().partition(|alias| names.has(alias));
+             aliases = others;
+-            left.extend(used.iter().filter_map(|alias| self.use_alias(alias)));
++            left.extend(
++                used.iter()
++                    .filter_map(|alias| self.use_alias(&alias.target)),
++            );
+         }
+     }
+ 
++    fn is_outside(&self, target: &Path) -> bool {
++        !target.starts_with(&self.dir) && !self.dir.starts_with(target)
++    }
++
+     fn follow_stars(&mut self, aliases: &[Alias]) {
+         if aliases.is_empty() {
+             return;
+@@ -733,31 +758,29 @@ impl Reader<'_> {
+                     let Some(target) = near.filter(|path| seen.insert(path.clone())) else {
+                         continue;
+                     };
+-                    if !target.starts_with(&self.dir) && !self.dir.starts_with(&target) {
+-                        let alias = Alias {
+-                            needle: alias.needle.clone(),
+-                            target,
+-                            sources: alias.sources,
+-                        };
+-                        left.extend(self.use_alias(&alias));
+-                    }
++                    left.extend(self.use_alias(&target));
+                 }
+             }
+         }
+     }
+ 
+-    fn use_alias(&mut self, alias: &Alias) -> Option<PathBuf> {
+-        if is_installed(&alias.target, &self.dir) {
++    fn target(&self, named: &Path) -> Option<Arc<Target>> {
++        let base = self.top.as_deref().unwrap_or(&self.dir);
++        self.known.target(named, base)
++    }
++
++    fn use_alias(&mut self, named: &Path) -> Option<PathBuf> {
++        let target = self.target(named)?;
++        if !self.is_outside(&target.path) || is_installed(&target.path, &self.dir) {
+             return None;
+         }
+-        let base = self.top.as_deref().unwrap_or(&self.dir);
+-        let dir = package_of(&alias.target, base);
+-        if !self.dir.starts_with(&dir) {
+-            let place = Place::new(dir.clone(), Vec::new(), false);
+-            return self.found.places.insert(place).then_some(dir);
++        let place = &target.place;
++        if !self.dir.starts_with(&place.dir) {
++            let is_new = self.found.places.insert(place.clone());
++            return is_new.then(|| place.dir.clone());
+         }
+-        if alias.target.is_file() {
+-            _ = self.found.files.insert(alias.target.clone());
++        if target.path.is_file() {
++            _ = self.found.files.insert(target.path.clone());
+         }
+         None
+     }
+diff --git a/src/workspaces/far/names.rs b/src/workspaces/far/names.rs
+index 6b7bbc88..2b289fbc 100644
+--- a/src/workspaces/far/names.rs
++++ b/src/workspaces/far/names.rs
+@@ -1,5 +1,6 @@
+-use std::collections::{BTreeSet, btree_set};
++use std::collections::BTreeSet;
+ use std::ffi::OsStr;
++use std::ops::Bound;
+ use std::path::{Path, PathBuf};
+ use std::sync::Arc;
+ use std::time::{Duration, SystemTime};
+@@ -44,8 +45,11 @@ fn after_quotes(text: &[u8], found: &mut BTreeSet<String>) {
+ }
+ 
+ fn starts_one(names: &BTreeSet<String>, start: &str) -> bool {
+-    let mut names: btree_set::Range<'_, String> = names.range(start.to_owned()..);
+-    names.next().is_some_and(|name| name.starts_with(start))
++    let from = (Bound::Included(start), Bound::Unbounded);
++    names
++        .range::<str, _>(from)
++        .next()
++        .is_some_and(|name| name.starts_with(start))
+ }
+ 
+ impl Names {
+diff --git a/tests/pipeline_far_edges.rs b/tests/pipeline_far_edges.rs
+index b74de49f..6f31398c 100644
+--- a/tests/pipeline_far_edges.rs
++++ b/tests/pipeline_far_edges.rs
+@@ -176,3 +176,50 @@ fn a_manifest_whose_values_grow_with_every_line_ends_soon() {
+         assert!(passed < Duration::from_secs(20), "{name}: {passed:?}");
+     }
+ }
++
++#[test]
++fn many_packages_that_share_their_aliases_are_planned_soon() {
++    const COUNT: usize = 150;
++    let folder = tempfile::tempdir().unwrap();
++    let top = dunce::canonicalize(folder.path()).unwrap();
++    git(&top);
++    let named = (0..COUNT).map(|at| format!("\"@x/l{at}\": [\"libs/l{at}/src/index.ts\"]"));
++    let paths = named.collect::<Vec<_>>().join(", ");
++    write(
++        &top,
++        "tsconfig.base.json",
++        &format!("{{ \"compilerOptions\": {{ \"baseUrl\": \".\", \"paths\": {{ {paths} }} }} }}\n"),
++    );
++    write(
++        &top,
++        "package.json",
++        "{ \"private\": true, \"workspaces\": [\"libs/*\"] }\n",
++    );
++    write(&top, "rasp.toml", &format!("{TASK}workspaces = true\n"));
++    for at in 0..COUNT {
++        let lib = format!("libs/l{at}");
++        write(
++            &top,
++            &format!("{lib}/package.json"),
++            &format!("{{ \"name\": \"l{at}\" }}\n"),
++        );
++        write(
++            &top,
++            &format!("{lib}/tsconfig.json"),
++            "{ \"extends\": \"../../tsconfig.base.json\" }\n",
++        );
++        let uses: String = (1..4)
++            .map(|step| format!("import \"@x/l{}\";\n", (at * 7 + step) % COUNT))
++            .collect();
++        write(&top, &format!("{lib}/src/index.ts"), &uses);
++    }
++    let started = Instant::now();
++    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
++        .args(["plan", "test"])
++        .current_dir(&top)
++        .output()
++        .unwrap();
++    let took = started.elapsed();
++    assert!(output.status.success(), "{output:?}");
++    assert!(took < Duration::from_secs(5), "{took:?}");
++}
