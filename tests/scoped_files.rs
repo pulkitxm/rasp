@@ -252,3 +252,31 @@ fn a_lint_of_staged_files_in_a_subfolder_sees_the_whole_repository() {
         assert!(!found.contains("s.sh"), "{args:?} {found}{said}");
     }
 }
+
+#[test]
+fn a_script_that_is_left_out_stays_out_when_it_is_staged_or_changed() {
+    const SPREAD: &str = "const x = new Set();\nx.add(...[\"a\"]);\n";
+    let dir = repository(&[
+        ("rasp.toml", "[files]\nexclude = [\"out/**\"]\n"),
+        (".raspignore", "/gen/\n"),
+    ]);
+    let root = dir.path();
+    let left_out = ["gen/a.js", "out/a.js", "vendor/a.js", "ui/vendor/b/a.js"];
+    write(root, &left_out.map(|name| (name, SPREAD)));
+    for way in ["--staged", "--changed"] {
+        write(root, &[("src/a.js", SPREAD)]);
+        git(root, &["add", "."]);
+        let (found, said) = rasp(root, &["lint", way]);
+        assert!(found.contains("src/a.js"), "{way}: {found}{said}");
+        for name in left_out {
+            assert!(!found.contains(name), "{way}: {found}");
+        }
+        drop(rasp(root, &["lint", "--fix", way]));
+        for name in left_out {
+            let text = std::fs::read_to_string(root.join(name)).unwrap();
+            assert_eq!(text, SPREAD, "{way}: {name}");
+        }
+    }
+    let (found, said) = rasp(root, &["lint", "--staged", "vendor"]);
+    assert!(found.contains("vendor/a.js"), "{found}{said}");
+}
