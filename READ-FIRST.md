@@ -42,3 +42,8 @@ Added at 16:55: the tester found the cause of the square time (points 10 and 20)
 - The list is closed from 17:00 on. Push what you have at 17:10 in any case, also when a helper is not finished.
 
 Added at 17:01: the full run on 09070229a failed the job "No command gets slower": run warm +3.2 % instructions (limit 3 %, 34,128,853 to 35,210,311), plan +2.9 %. The limit stays. The cause is the reading of the far folders in a project that has none: ask first whether a manifest can lead out at all (one search for `..`, `file:`, `path` in the bytes that are read anyway) and do nothing else when not. Measure with scripts/bench.py count, run warm and plan, and write both numbers into the report; aim below 2 %.
+
+Added at 17:08:
+- The far folders session has pushed everything (fd851899f: shared aliases, system folders, no doubts from above). Take its newest state now instead of the tester's patch, then measure run warm and plan.
+- New from the tester, scripts of components, repair it when it is small and provable by 17:30:
+33. The page of 1 MB in one line with 5,000 `../` links: `rasp run` of a lint step had not ended after 40 s with 93b3b12e (0.1.10: 0.1 s, 26 MB). 604da5e5 holds a repair, it is being built.
