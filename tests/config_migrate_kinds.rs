@@ -185,3 +185,20 @@ fn a_knip_config_in_code_that_stays_is_not_a_new_finding() {
     let ignore = &repo.settings()["deadcode"]["ignore"];
     assert_eq!(ignore[0].as_str(), Some("src/old.ts"), "{out}");
 }
+
+#[cfg(feature = "js")]
+#[test]
+fn code_in_a_knip_config_that_rasp_does_not_run_is_named_and_the_file_stays() {
+    let config = "const shared = require('./shared');\nconst old = ['src/old.ts'];\nmodule.exports = {\n  ignore: old,\n  ignoreDependencies: [...shared.names, 'left-pad'],\n  rules: { files: process.env.CI ? 'error' : 'warn', types: undefined },\n  vitest() {},\n};\nmodule.exports.ignoreBinaries = ['made'];\n";
+    let repo = Repo::new(&[&SHOP[..], &[("knip.js", config)]].concat());
+    let out = repo.migrate();
+    for line in [5, 6, 7, 9] {
+        let said = format!("not imported line {line}: it is code that rasp does not run");
+        assert!(out.contains(&said), "{said} is missing:\n{out}");
+    }
+    assert!(
+        out.contains("kept knip.js: 4 settings not imported"),
+        "{out}"
+    );
+    assert_eq!(repo.read("knip.js"), config);
+}
