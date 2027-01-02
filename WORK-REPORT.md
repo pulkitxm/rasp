@@ -33,5 +33,5 @@ Each point was checked against the code before anything was changed.
 
 ## Open
 
-- State at 15:03 UTC: the first macOS run is at its last steps.
+- State at 15:23 UTC: the first macOS run is read: the eight commits pass there, only the numbers for starts are missing. The second run is being prepared.
 - macOS and starts side by side on macOS.
