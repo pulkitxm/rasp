@@ -33,5 +33,5 @@ Each point was checked against the code before anything was changed.
 
 ## Open
 
-- State at 14:05 UTC: the first macOS run runs the timing tests.
+- State at 14:24 UTC: the first macOS run still runs the timing tests.
 - macOS and starts side by side on macOS.
