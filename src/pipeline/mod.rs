@@ -41,7 +41,7 @@ use self::exec::Finished;
 use self::graph::Node;
 pub(crate) use self::graph::{Graph, validate};
 use self::kept::Hashes;
-use self::made::Before;
+use self::made::{Before, Named};
 use self::scene::{Look, Scene, Witness};
 use self::secrets::Secrets;
 pub(crate) use self::serve::Servers;
@@ -297,7 +297,38 @@ fn inputs_for(node: &Node) -> Option<Vec<String>> {
 #[derive(Debug)]
 struct Keys {
     keys: Vec<Option<String>>,
-    covered: Vec<Vec<String>>,
+    stored: Vec<Stored>,
+}
+
+#[derive(Debug, Default)]
+struct Stored {
+    is_usable: bool,
+    passed_on: Option<String>,
+    notes: Vec<String>,
+}
+
+impl Stored {
+    fn of(cache: &Cache, node: &Node, key: Option<&String>, covered: Vec<String>) -> Self {
+        let named = named_files(node, covered);
+        let record = key.filter(|_| !node.spec.setup);
+        let record = record.and_then(|key| cache.load(key));
+        let why_not = record
+            .as_ref()
+            .and_then(|record| cache.why_not(node, record, &named));
+        let usable = record.as_ref().filter(|_| why_not.is_none());
+        let others = usable.map_or_default(made::others);
+        let passed_on = key.map(|key| match &why_not {
+            Some(why) => format!("{key} {why}"),
+            None => made::passed_on(key.clone(), &others),
+        });
+        let twice = named_twice(cache, node, usable, &named);
+        let why_not = why_not.map(|why| format!("{}: {why}", node.id));
+        Self {
+            is_usable: usable.is_some(),
+            passed_on,
+            notes: why_not.into_iter().chain(twice).collect(),
+        }
+    }
 }
 
 fn covered_files(node: &Node, hashes: &Hashes) -> Vec<String> {
@@ -315,15 +346,22 @@ fn covered_files(node: &Node, hashes: &Hashes) -> Vec<String> {
         .map_or_default(|content| content.covered.clone())
 }
 
-fn named_twice(cache: &Cache, node: &Node, mut covered: Vec<String>) -> Option<String> {
-    let inputs = node.spec.inputs.as_ref().filter(|_| !covered.is_empty())?;
-    let named = Reads::new(inputs, &[], false).ok()?;
-    covered.retain(|name| named.file(name));
-    let both = cache.not_made(node, covered);
+fn named_files(node: &Node, covered: Vec<String>) -> Named {
+    inputs_for(node).map_or_default(|inputs| Named::new(&inputs, covered))
+}
+
+fn named_twice(
+    cache: &Cache,
+    node: &Node,
+    record: Option<&Record>,
+    named: &Named,
+) -> Option<String> {
+    _ = node.spec.inputs.as_ref()?;
+    let both = cache.not_made(node, record, named);
     let both: Vec<&str> = both.iter().map(String::as_str).collect();
     (!both.is_empty()).then(|| {
         format!(
-            "{}: both `inputs` and `outputs` name {}, so a change there counts as made by the task; leave files that the task does not write out of `outputs`",
+            "{}: `outputs` covers {}, which `inputs` names as well; leave files that the task does not write out of `outputs`",
             node.id,
             made::names(&both)
         )
@@ -631,21 +669,30 @@ fn compute_keys(graph: &Graph, loaded: &Loaded, secrets: &Secrets, cache: &Cache
     };
     let mut hashes = Hashes::default();
     let mut keys: Vec<Option<String>> = vec![None; graph.nodes.len()];
-    let mut covered: Vec<Vec<String>> = vec![Vec::new(); graph.nodes.len()];
+    let mut passed_on: Vec<Option<String>> = vec![None; graph.nodes.len()];
+    let mut stored: Vec<Stored> = Vec::new();
+    stored.resize_with(graph.nodes.len(), Stored::default);
     crate::tools::forget_sql_folders();
     for level in &graph.levels {
         for index in level {
-            let key = usable_key(ring, *index, &keys, &mut hashes, cache);
+            let key = usable_key(ring, *index, &passed_on, &mut hashes, cache);
             let (key, _) = without_unreadable(key)?;
+            let Some(node) = graph.nodes.get(*index) else {
+                continue;
+            };
+            let found = Stored::of(cache, node, key.as_ref(), covered_files(node, &hashes));
+            if let Some(slot) = passed_on.get_mut(*index) {
+                slot.clone_from(&found.passed_on);
+            }
+            if let Some(slot) = stored.get_mut(*index) {
+                *slot = found;
+            }
             if let Some(slot) = keys.get_mut(*index) {
                 *slot = key;
             }
-            if let Some((slot, node)) = covered.get_mut(*index).zip(graph.nodes.get(*index)) {
-                *slot = covered_files(node, &hashes);
-            }
         }
     }
-    Ok(Keys { keys, covered })
+    Ok(Keys { keys, stored })
 }
 
 fn relative_dir(root: &Path, dir: &Path) -> String {
@@ -657,40 +704,14 @@ fn relative_dir(root: &Path, dir: &Path) -> String {
     }
 }
 
-#[derive(Debug, Clone)]
-enum Stored {
-    Nothing,
-    Usable,
-    Unusable(String),
-}
-
-fn stored(graph: &Graph, keys: &Keys, cache: &Cache) -> Vec<Stored> {
-    let look = |(node, key): (&Node, &Option<String>)| {
-        let record = key.as_ref().filter(|_| !node.spec.setup);
-        let Some(record) = record.and_then(|key| cache.load(key)) else {
-            return Stored::Nothing;
-        };
-        cache
-            .why_not(node, &record)
-            .map_or(Stored::Usable, Stored::Unusable)
-    };
-    graph.nodes.iter().zip(&keys.keys).map(look).collect()
-}
-
-fn planned(
-    graph: &Graph,
-    keys: &Keys,
-    cache: &Cache,
-    stored: &[Stored],
-    index: usize,
-) -> &'static str {
+fn planned(graph: &Graph, keys: &Keys, cache: &Cache, index: usize) -> &'static str {
     if graph.nodes.get(index).is_some_and(|node| node.spec.setup) {
         let mut users = graph
             .nodes
             .iter()
             .enumerate()
             .filter(|(_, node)| node.deps.contains(&index))
-            .map(|(user, _)| planned(graph, keys, cache, stored, user) == "cached")
+            .map(|(user, _)| planned(graph, keys, cache, user) == "cached")
             .peekable();
         if users.peek().is_some() && users.all(|is_cached| is_cached) {
             return "cached";
@@ -703,7 +724,9 @@ fn planned(
                 if node.spec.setup {
                     setup::is_current(cache, node, &key)
                 } else {
-                    matches!(stored.get(index), Some(Stored::Usable))
+                    keys.stored
+                        .get(index)
+                        .is_some_and(|stored| stored.is_usable)
                 }
             }) =>
         {
@@ -732,11 +755,10 @@ pub(crate) fn plan(args: &PlanArgs) -> Result<ExitCode> {
     let cache = Cache::new(&loaded.root);
     let secrets = secrets_or_none(&graph, &loaded);
     let keys = compute_keys(&graph, &loaded, &secrets, &cache)?;
-    let stored = stored(&graph, &keys, &cache);
-    let states: Vec<&str> = (0..graph.nodes.len())
-        .map(|index| planned(&graph, &keys, &cache, &stored, index))
+    let all: Vec<&str> = (0..graph.nodes.len())
+        .map(|index| planned(&graph, &keys, &cache, index))
         .collect();
-    let status = |index: usize| states.get(index).copied().unwrap_or("uncached");
+    let status = |index: usize| all.get(index).copied().unwrap_or("uncached");
     let mut out = std::io::stdout().lock();
     if args.json {
         let nodes: Vec<_> = graph
@@ -845,16 +867,9 @@ pub(crate) fn plan(args: &PlanArgs) -> Result<ExitCode> {
             writeln!(out, "{}", line.trim_end())?;
         }
     }
-    for (index, node) in graph.nodes.iter().enumerate() {
-        let why = match stored.get(index) {
-            Some(Stored::Unusable(why)) => Some(format!("{}: {why}", node.id)),
-            _ => None,
-        };
-        let covered = keys.covered.get(index).cloned().unwrap_or_default();
-        for line in why.into_iter().chain(named_twice(&cache, node, covered)) {
-            let line = style.dim(&visible_lines(&line));
-            writeln!(out, "{} {line}", style.yellow("!"))?;
-        }
+    for note in keys.stored.iter().flat_map(|stored| &stored.notes) {
+        let note = style.dim(&visible_lines(note));
+        writeln!(out, "{} {note}", style.yellow("!"))?;
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -1336,9 +1351,9 @@ impl Scheduler<'_> {
         mut record: Record,
         out: &mut dyn std::io::Write,
     ) -> Result<Option<Outcome>> {
-        let covered = covered_files(node, &self.hashes);
+        let named = named_files(node, covered_files(node, &self.hashes));
         loop {
-            match self.cache.restore(node, &record) {
+            match self.cache.restore(node, &record, &named) {
                 Ok(0) => break,
                 Ok(_) => {
                     self.hashes.clear();
@@ -1364,9 +1379,11 @@ impl Scheduler<'_> {
                 }
             }
         }
-        if let Some(why) = named_twice(&self.cache, node, covered) {
+        if let Some(why) = named_twice(&self.cache, node, Some(&record), &named) {
             self.warn(out, &why)?;
         }
+        let key = made::passed_on(record.key.clone(), &made::others(&record));
+        self.remember(index, Some(key));
         self.note_outputs(index, node, &record);
         self.secrets.hide(&mut record.log);
         self.secrets.hide_in(&mut record.diagnostics, &mut []);
@@ -1672,6 +1689,7 @@ impl Scheduler<'_> {
                 outputs: Vec::new(),
                 digests: Vec::new(),
                 modes: Vec::new(),
+                others: Vec::new(),
                 links: BTreeMap::new(),
                 empty_folders: Vec::new(),
                 skipped: finished.skipped,
@@ -1684,7 +1702,18 @@ impl Scheduler<'_> {
                 self.cache.store(node, &mut record, &before)
             };
             let covered = covered_files(node, &self.hashes);
-            if let Some(why) = named_twice(&self.cache, node, covered).filter(|_| stored.is_ok()) {
+            let others = if stored.is_ok() {
+                made::others(&record)
+            } else {
+                self.cache.others_now(node, &covered)
+            };
+            self.remember(
+                message.index,
+                Some(made::passed_on(record.key.clone(), &others)),
+            );
+            let named = named_files(node, covered);
+            let twice = named_twice(&self.cache, node, Some(&record), &named);
+            if let Some(why) = twice.filter(|_| stored.is_ok()) {
                 self.warn(out, &why)?;
             }
             self.note_outputs(message.index, node, &record);

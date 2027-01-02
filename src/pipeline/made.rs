@@ -10,7 +10,7 @@ use rayon::prelude::*;
 use sha2::{Digest as _, Sha256};
 use twox_hash::XxHash3_128;
 
-use super::cache::{Cache, Record, leads_to, plain};
+use super::cache::{Cache, Reads, Record, leads_to, plain};
 use super::graph::Node;
 use super::scene::look;
 use crate::output::hex;
@@ -26,6 +26,27 @@ pub(super) struct Made {
 #[derive(Debug, Default)]
 pub(super) struct Before {
     unknown: BTreeMap<String, (String, Option<SystemTime>)>,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct Named {
+    reads: Option<Reads>,
+    files: Vec<String>,
+}
+
+impl Named {
+    pub(super) fn new(inputs: &[String], mut covered: Vec<String>) -> Self {
+        let reads = Reads::new(inputs, &[], false).ok();
+        covered.retain(|name| reads.as_ref().is_some_and(|reads| reads.file(name)));
+        Self {
+            reads,
+            files: covered,
+        }
+    }
+
+    fn holds(&self, name: &str) -> bool {
+        self.reads.as_ref().is_some_and(|reads| reads.file(name))
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -75,6 +96,39 @@ fn state(path: &Path) -> String {
         |_| "unreadable".to_owned(),
         |bytes| hex(&Sha256::digest(bytes)),
     )
+}
+
+fn states(record: &Record) -> BTreeMap<&str, String> {
+    let files = record.outputs.iter().zip(&record.digests);
+    let files = files.map(|(name, digest)| (name.as_str(), digest.clone()));
+    let links = record.links.iter();
+    let links = links.map(|(name, target)| (name.as_str(), of_link(target)));
+    files.chain(links).collect()
+}
+
+pub(super) fn others(record: &Record) -> BTreeMap<String, String> {
+    if record.others.is_empty() {
+        return BTreeMap::new();
+    }
+    let known = states(record);
+    let others = record.others.iter().filter_map(|name| {
+        let state = known.get(name.as_str())?;
+        Some((name.clone(), state.clone()))
+    });
+    others.collect()
+}
+
+pub(super) fn passed_on(key: String, others: &BTreeMap<String, String>) -> String {
+    if others.is_empty() {
+        return key;
+    }
+    let mut hasher = Sha256::new();
+    hasher.update(key);
+    for part in others.iter().flat_map(|(name, state)| [name, state]) {
+        hasher.update([0]);
+        hasher.update(part);
+    }
+    hex(&hasher.finalize())
 }
 
 fn lines(text: &str) -> impl Iterator<Item = u128> {
@@ -176,10 +230,24 @@ impl Cache {
         self.made.with(self, |known| known.contains(&entry))
     }
 
-    pub(super) fn not_made(&self, node: &Node, names: Vec<String>) -> Vec<String> {
-        let mut names = names;
-        names.retain(|name| !self.is_made(node, name, &state(&node.dir.join(name))));
-        names
+    pub(super) fn not_made(
+        &self,
+        node: &Node,
+        record: Option<&Record>,
+        named: &Named,
+    ) -> Vec<String> {
+        if named.files.is_empty() {
+            return Vec::new();
+        }
+        let known = record.map(states).unwrap_or_default();
+        let is_made = |name: &String| {
+            known.get(name.as_str()).map_or_else(
+                || self.is_made(node, name, &state(&node.dir.join(name))),
+                |state| self.is_made(node, name, state),
+            )
+        };
+        let unknown = named.files.iter().filter(|name| !is_made(name));
+        unknown.cloned().collect()
     }
 
     pub(super) fn before(&self, node: &Node, covered: &[String]) -> Before {
@@ -200,45 +268,46 @@ impl Cache {
         }
     }
 
-    pub(super) fn note_made(
+    pub(super) fn judge(
         &self,
         node: &Node,
-        record: &Record,
+        record: &mut Record,
         last: Option<&Record>,
         before: &Before,
-    ) -> Result<()> {
-        let states = |record: &Record| -> BTreeMap<String, String> {
-            let files = record.outputs.iter().cloned().zip(record.digests.clone());
-            let links = record.links.iter();
-            let links = links.map(|(name, target)| (name.clone(), of_link(target)));
-            files.chain(links).collect()
-        };
-        let last = if before.unknown.is_empty() {
-            BTreeMap::new()
-        } else {
-            last.map(states).unwrap_or_default()
-        };
+    ) -> Vec<u128> {
+        let last = last.filter(|_| !before.unknown.is_empty());
+        let last = last.map(states).unwrap_or_default();
         let mut entries = Vec::new();
+        let mut others = Vec::new();
         for (name, state) in states(record) {
-            let entry = |state: &str| self.entry(node, &name, state);
-            match before.unknown.get(&name) {
-                None => entries.push(entry(&state)),
-                Some((was, time)) if *was == state => {
-                    if look(&node.dir.join(&name)).0.modified() != *time {
-                        entries.push(entry(&state));
-                    }
-                }
-                Some((was, _)) => {
-                    if last.get(&name) == Some(&state) {
-                        entries.extend([entry(&state), entry(was)]);
-                    }
-                }
+            let entry = |state: &str| self.entry(node, name, state);
+            let Some((was, time)) = before.unknown.get(name) else {
+                entries.push(entry(&state));
+                continue;
+            };
+            let is_written_again =
+                *was == state && look(&node.dir.join(name)).0.modified() != *time;
+            let is_made_again = *was != state && last.get(name) == Some(&state);
+            if is_written_again || is_made_again {
+                entries.extend([entry(&state), entry(was)]);
+            } else {
+                others.push(name.to_owned());
             }
         }
-        self.add_made(entries)
+        record.others = others;
+        entries
     }
 
-    fn add_made(&self, mut entries: Vec<u128>) -> Result<()> {
+    pub(super) fn others_now(&self, node: &Node, covered: &[String]) -> BTreeMap<String, String> {
+        let states = covered
+            .iter()
+            .map(|name| (name.clone(), state(&node.dir.join(name))));
+        states
+            .filter(|(name, state)| !self.is_made(node, name, state))
+            .collect()
+    }
+
+    pub(super) fn add_made(&self, mut entries: Vec<u128>) -> Result<()> {
         self.made.with(self, |known| {
             entries.retain(|entry| known.insert(*entry));
         });
@@ -267,7 +336,26 @@ impl Cache {
         Ok(file.write_all(text.as_bytes())?)
     }
 
-    pub(super) fn todo<'a>(&self, node: &Node, record: &'a Record) -> Result<Vec<Todo<'a>>> {
+    fn new_file<'n>(&self, node: &Node, record: &Record, named: &'n Named) -> Option<&'n String> {
+        if named.files.is_empty() {
+            return None;
+        }
+        let known = states(record);
+        named.files.iter().find(|name| {
+            !known.contains_key(name.as_str())
+                && !self.is_made(node, name, &state(&node.dir.join(name)))
+        })
+    }
+
+    pub(super) fn todo<'a>(
+        &self,
+        node: &Node,
+        record: &'a Record,
+        named: &Named,
+    ) -> Result<Vec<Todo<'a>>> {
+        if let Some(name) = self.new_file(node, record, named) {
+            return Err(is_an_input(name, "is new"));
+        }
         let wanted: Vec<(&String, &String, Option<u32>)> = record
             .outputs
             .iter()
@@ -289,7 +377,12 @@ impl Cache {
             let is_made = |state: &str| self.is_made(node, name, state);
             match found {
                 Found::Same => {}
-                Found::Missing => todo.push(Todo::File(at)),
+                Found::Missing => {
+                    if named.holds(name) && !is_made(digest) {
+                        return Err(is_an_input(name, "is gone"));
+                    }
+                    todo.push(Todo::File(at));
+                }
                 Found::Mode {
                     is_program,
                     was_program,
@@ -364,6 +457,12 @@ fn is_a_link(link: &Path) -> anyhow::Error {
     anyhow::anyhow!(
         "{} is a link now, so the stored result is not put back and the task runs",
         link.display()
+    )
+}
+
+fn is_an_input(name: &str, what: &str) -> anyhow::Error {
+    anyhow::anyhow!(
+        "{name} {what} and `inputs` names it, so the stored result is not put back and the task runs; leave files that the task does not write out of `outputs`"
     )
 }
 

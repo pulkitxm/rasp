@@ -139,7 +139,7 @@ mod links {
             for link in [junction, folder_link] {
                 let dir = project("echo new > dist/app", outputs);
                 let dir = dir.path();
-                std::fs::create_dir(dir.join("elsewhere")).unwrap();
+                std::fs::create_dir_all(dir.join("elsewhere")).unwrap();
                 link(&dir.join("elsewhere"), &dir.join("dist"));
                 for _ in 0..2 {
                     let shown = run(dir, &["run", "make"]);

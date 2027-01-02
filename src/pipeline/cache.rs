@@ -20,7 +20,7 @@ use tempfile::TempDir;
 use super::config::Task;
 use super::graph::Node;
 use super::machine::Named;
-use super::made::{self, Before, Made, Todo};
+use super::made::{self, Before, Made, Named as NamedFiles, Todo};
 use super::scene::{Look, Placed, look};
 use crate::cache::{Mark, mark, removal};
 use crate::diagnostic::Diagnostic;
@@ -59,6 +59,8 @@ pub(crate) struct Record {
     pub(crate) digests: Vec<String>,
     #[serde(default)]
     pub(crate) modes: Vec<u32>,
+    #[serde(default)]
+    pub(crate) others: Vec<String>,
     #[serde(default)]
     pub(crate) links: BTreeMap<String, String>,
     #[serde(default)]
@@ -1193,7 +1195,7 @@ impl Cache {
     pub(super) fn store(&self, node: &Node, record: &mut Record, before: &Before) -> Result<()> {
         let last = self.load(&record.key);
         let replaced = last.as_ref().and_then(|last| last.folder.as_deref());
-        let stored = self.store_new(node, record, replaced);
+        let stored = self.store_new(node, record, last.as_ref(), before);
         let changed = stored.as_ref().map_or_else(
             |_| std::fs::remove_file(self.record_path(&record.key)).is_ok(),
             |changed| *changed,
@@ -1201,13 +1203,19 @@ impl Cache {
         if changed {
             self.remove_replaced(record, replaced);
         }
-        _ = stored?;
-        self.note_made(node, record, last.as_ref(), before)
+        stored.map(drop)
     }
 
-    fn store_new(&self, node: &Node, record: &mut Record, replaced: Option<&str>) -> Result<bool> {
+    fn store_new(
+        &self,
+        node: &Node,
+        record: &mut Record,
+        last: Option<&Record>,
+        before: &Before,
+    ) -> Result<bool> {
         self.prepare()?;
         let folder = self.copy_outputs(node, record)?;
+        let made = self.judge(node, record, last, before);
         let path = self.record_path(&record.key);
         let dir = self.dir.join("runs");
         let changed = crate::cache::write_shared(&dir, &path, &sealed(record)?)?;
@@ -1216,22 +1224,35 @@ impl Cache {
         } else if folder.is_some() {
             let kept = self.load(&record.key).and_then(|kept| kept.folder);
             anyhow::ensure!(
-                kept.as_deref() != replaced,
+                kept.as_deref() != last.and_then(|last| last.folder.as_deref()),
                 "cannot replace {}",
                 path.display()
             );
         }
+        drop(self.add_made(made));
         Ok(changed)
     }
 
-    pub(super) fn why_not(&self, node: &Node, record: &Record) -> Option<String> {
-        self.todo(node, record).err().map(|why| format!("{why:#}"))
+    pub(super) fn why_not(
+        &self,
+        node: &Node,
+        record: &Record,
+        named: &NamedFiles,
+    ) -> Option<String> {
+        self.todo(node, record, named)
+            .err()
+            .map(|why| format!("{why:#}"))
     }
 
-    pub(super) fn restore(&self, node: &Node, record: &Record) -> Result<usize> {
+    pub(super) fn restore(
+        &self,
+        node: &Node,
+        record: &Record,
+        named: &NamedFiles,
+    ) -> Result<usize> {
         let source = self.outputs_dir(&record.key);
         let source = source.join(record.folder.as_deref().unwrap_or_default());
-        let todo = self.todo(node, record)?;
+        let todo = self.todo(node, record, named)?;
         for next in &todo {
             match next {
                 Todo::File(at) => {

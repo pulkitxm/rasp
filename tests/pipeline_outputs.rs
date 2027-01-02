@@ -118,7 +118,7 @@ fn a_result_from_the_cache_is_never_written_through_a_link() {
             "dist/**",
         );
         let (src, dist) = (dir.path().join("src"), dir.path().join("dist"));
-        std::fs::create_dir(&src).unwrap();
+        std::fs::create_dir_all(&src).unwrap();
         std::fs::write(src.join("app"), "old\n").unwrap();
         std::fs::set_permissions(src.join("app"), std::fs::Permissions::from_mode(0o600)).unwrap();
         runs_again_after(dir.path(), name, target);
@@ -169,8 +169,8 @@ fn a_link_made_on_purpose_stays_where_it_is() {
 fn a_changed_file_that_git_sees_is_not_overwritten() {
     let dir = project("cp a src/made", "src/**");
     let (hand, made) = (dir.path().join("src/hand"), dir.path().join("src/made"));
-    std::fs::create_dir(dir.path().join(".git")).unwrap();
-    std::fs::create_dir(dir.path().join("src")).unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    std::fs::create_dir_all(dir.path().join("src")).unwrap();
     std::fs::write(&hand, "first").unwrap();
     cached_after(dir.path(), || std::fs::remove_file(&made).unwrap());
     assert_eq!(std::fs::read_to_string(&made).unwrap(), "one");
@@ -190,7 +190,7 @@ fn a_changed_file_that_git_sees_is_not_overwritten() {
 #[test]
 fn an_older_result_still_comes_back_over_files_that_git_ignores() {
     let dir = project("mkdir -p dist && cp a dist/app", "dist/**");
-    std::fs::create_dir(dir.path().join(".git")).unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
     std::fs::write(dir.path().join(".gitignore"), "dist/\n").unwrap();
     for (text, is_cached) in [("one", false), ("two", false), ("one", true), ("two", true)] {
         std::fs::write(dir.path().join("a"), text).unwrap();
@@ -204,11 +204,11 @@ fn an_older_result_still_comes_back_over_files_that_git_ignores() {
 #[test]
 fn new_files_stay_when_a_result_comes_back() {
     let dir = project("mkdir -p src && cp a src/made", "src/**");
-    std::fs::create_dir(dir.path().join(".git")).unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
     let new = dir.path().join("src/deep/new");
     cached_after(dir.path(), || {
         std::fs::remove_file(dir.path().join("src/made")).unwrap();
-        std::fs::create_dir(dir.path().join("src/deep")).unwrap();
+        std::fs::create_dir_all(dir.path().join("src/deep")).unwrap();
         std::fs::write(&new, "mine").unwrap();
     });
     assert!(dir.path().join("src/made").is_file());
@@ -218,7 +218,7 @@ fn new_files_stay_when_a_result_comes_back() {
 #[test]
 fn another_branch_with_its_generated_files_is_still_cached() {
     let dir = project("mkdir -p src && cp a src/made", "src/**");
-    std::fs::create_dir(dir.path().join(".git")).unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
     for (text, is_cached) in [("one", false), ("two", false), ("one", true), ("two", true)] {
         std::fs::create_dir_all(dir.path().join("src")).unwrap();
         for name in ["a", "src/made"] {
@@ -488,7 +488,7 @@ fn nothing_is_put_back_when_one_file_cannot_be() {
     write(dir, "rasp.toml", &(text(dir, "rasp.toml") + "\n"));
     drop(run(dir, &["run", "make"]));
     std::fs::remove_file(dir.join("src/made")).unwrap();
-    std::fs::create_dir(dir.join("src/made")).unwrap();
+    std::fs::create_dir_all(dir.join("src/made")).unwrap();
     let shown = run(dir, &["run", "make"]);
     assert!(shown.contains("src/made is in the way"), "{shown}");
 }
@@ -518,7 +518,7 @@ fn a_name_that_is_not_text_is_not_stored() {
     for is_link in [false, true] {
         let dir = project("true", "dist/**");
         let dist = dir.path().join("dist");
-        std::fs::create_dir(&dist).unwrap();
+        std::fs::create_dir_all(&dist).unwrap();
         if is_link {
             std::os::unix::fs::symlink(bad, dist.join("link")).unwrap();
         } else {
@@ -585,15 +585,77 @@ fn a_file_that_inputs_and_outputs_name_is_pointed_out() {
         write(dir, "src/made", "one");
         let config = format!("[tasks.make]\nrun = \"cp a src/made\"\n{config}\n");
         write(dir, "rasp.toml", &config);
-        let named = "both `inputs` and `outputs` name src/hand, so";
+        let named = "make: `outputs` covers src/hand, which `inputs` names as well";
         for command in ["run", "plan", "run"] {
             let shown = run(dir, &[command, "make"]);
             assert_eq!(shown.contains(named), is_named, "{config}: {shown}");
             assert_eq!(
-                shown.contains("both `inputs`"),
+                shown.contains("as well; leave"),
                 is_named,
                 "{config}: {shown}"
             );
         }
+    }
+}
+
+#[test]
+fn a_file_that_inputs_name_counts_below_the_outputs_as_well() {
+    for inputs in ["inputs = [\"a\", \"src/**\"]", "cache = true"] {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
+        with_git(dir, "");
+        write(dir, "a", "one");
+        write(dir, "src/hand", "first");
+        let config = format!(
+            "[tasks.make]\nrun = \"cat src/h* > src/made\"\n{inputs}\noutputs = [\"src/**\"]\n"
+        );
+        write(dir, "rasp.toml", &config);
+        let runs_once = |why: &str, made: &str| {
+            let plan = run(dir, &["plan", "make"]);
+            assert!(plan.contains(why) && plan.contains("1 would run"), "{plan}");
+            let shown = run(dir, &["run", "make"]);
+            assert!(shown.contains(why), "{shown}");
+            assert!(!shown.contains("make cached"), "{shown}");
+            assert_eq!(text(dir, "src/made"), made, "{shown}");
+            let again = run(dir, &["run", "make"]);
+            assert!(again.contains("make cached"), "{again}");
+            assert_eq!(text(dir, "src/made"), made, "{again}");
+        };
+        drop(run(dir, &["run", "make"]));
+        write(dir, "src/hand", "second");
+        runs_once("src/hand has changed", "second");
+        write(dir, "src/hut", "+new");
+        runs_once("src/hut is new", "second+new");
+        std::fs::remove_file(dir.join("src/hut")).unwrap();
+        runs_once("src/hut is gone", "second");
+        std::fs::remove_file(dir.join("src/made")).unwrap();
+        let back = run(dir, &["run", "make"]);
+        assert!(back.contains("make cached"), "{back}");
+        assert_eq!(text(dir, "src/made"), "second", "{back}");
+    }
+}
+
+#[test]
+fn a_task_that_follows_runs_again_when_a_file_in_the_result_before_it_changed() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    with_git(dir, "");
+    write(dir, "a", "one");
+    write(dir, "src/hand", "first");
+    write(
+        dir,
+        "rasp.toml",
+        "[tasks.gen]\nrun = \"cp src/hand src/made\"\ninputs = [\"a\"]\noutputs = [\"src/**\"]\n\n[tasks.pack]\nrun = \"mkdir -p dist && cat src/made > dist/pack\"\ndeps = [\"gen\"]\ninputs = [\"a\"]\noutputs = [\"dist/**\"]\n",
+    );
+    for hand in ["first", "second", "first", "third"] {
+        write(dir, "src/hand", hand);
+        let plan = run(dir, &["plan", "pack"]);
+        assert!(plan.contains("2 would run"), "{hand}: {plan}");
+        drop(run(dir, &["run", "pack"]));
+        assert_eq!(text(dir, "dist/pack"), hand);
+        let again = run(dir, &["run", "pack"]);
+        assert!(again.contains("(2 cached)"), "{hand}: {again}");
+        let plan = run(dir, &["plan", "pack"]);
+        assert!(plan.contains("2 cached"), "{hand}: {plan}");
     }
 }
