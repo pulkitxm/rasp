@@ -41,13 +41,42 @@ In the evaluation itself: `eval/fix_effects/checks.py` counted a moved line numb
 
 ## Left as it is, and worth knowing
 
-- **`--unsafe-fixes` breaks tests in some projects**, as the unsafe fixes of ruff do: SIM401 (`.get` on a class without it, markdown), PLC0414 and then F401 (a name that is exported again, boltons), PYI034 (asgiref), F401 for names that only a string uses (lark), also in parso, tinydb, toolz, tornado and deepdiff.
+- **`--unsafe-fixes` breaks something in 12 of 137 projects**, all of them Python: arrow, asgiref, boltons, deepdiff, lark, markdown, parso, responses, tinydb, toolz, tornado and wcwidth. `ruff check --fix --unsafe-fixes` breaks the same projects and changes as many files. The rules behind the largest: SIM401 (`.get` on a class without it, markdown), PLC0414 and then F401 (a name that is exported again, boltons), PYI034 (asgiref), F401 for names that only a string uses (lark).
 - **tornado**: `rasp lint --fix` changes the text of its own API, which a test compares with a stored copy. No code breaks.
 - **The cache does not see** what its page names as limits: files outside of explicit `inputs`, ignored files that no command names, a program that only an input file starts, the content of `node_modules` or of a venv without a lockfile, and a `.env` that code reads itself. 102 of 144 ways to read a variable start the task again. The other 42 are names that are put together while the program runs, or variables that only a tool reads, such as `NODE_EXTRA_CA_CERTS`.
 - **ESLint leaves `.ts` files alone** when no entry of a flat config names them. rasp reads them always (sonic-boom).
 - **Not found after a move from ESLint**: style rules such as `semi` and `quotes`, `no-undef`, `no-unreachable-loop`. Each is named by the command.
 - A few more rules of Biome find places that the oxlint rule of the same meaning does not, such as `noInvalidUseBeforeDeclaration`, `useAriaPropsSupportedByRole`, `noGlobalAssign` for names of the browser, and `noPrecisionLoss` for decimals. `tests/fixtures/biome-examples/missed.txt` lists the known ones. With Biome in `node_modules`, the command names each finding that gets lost. Without it, it says that nothing is proven.
 - **The same hole after ESLint**: `@typescript-eslint/no-this-alias`, `ban-ts-comment` and `triple-slash-reference` do not read JavaScript files in oxlint either. The command says that it does not compare with ESLint, and does not name these rules.
+
+## Measured
+
+**1. Fixes on 137 public projects** (117 of them with tests that ran; `site/src/data/fix-effects.json`, before in brackets: the published run with 0.1.7):
+
+| step | projects | rasp: type checks or builds that broke | rasp: test runs that broke | replaced tool | its breaks |
+|---|---|---|---|---|---|
+| `lint --fix`, Python | 56 | 0 (5) | 1 (3) | ruff 0.17.7 | 5 and 5 |
+| `lint --fix`, JavaScript | 44 | 0 (0) | 0 (0) | oxlint 1.98.0 | 0 and 1 |
+| `lint --fix`, Ruby and Rust | 23 | 0 (0) | 0 (0) | RuboCop, Clippy | 0 and 1 |
+| `lint --fix` with every rule, Python | 56 | 3 (10) | 11 (13) | ruff | 8 and 15 |
+| `lint --fix` with every rule, JavaScript | 44 | 0 (0) | 2 (2) | oxlint | 17 and 18 |
+| `check --fix` | 137 | 0 (0) | 0 (0) | pre-commit-hooks | 0 and 15 |
+| `spell --fix` | 137 | 0 (0) | 0 (0) | typos | 7 and 55 |
+| `deadcode --fix` | 44 | 0 (0) | 0 (0) | knip | 5 and 8 |
+
+The one test run is tornado, which compares a stored copy of the text of its own API. The two of JavaScript with every rule compare the text of a function (fastify) and the word `'utf-8'` that a mock gets (lazy-mcp).
+
+**2. Findings against the replaced tool** in the same run:
+
+| tool | findings of both | only the tool | only rasp |
+|---|---|---|---|
+| ruff | 8337 | 0 | 88, in scripts without an extension |
+| ruff, every rule | 350775 | 0 | 277, the same scripts |
+| oxlint | 4539 | 1 | 1 |
+| oxlint, every rule | 309619 | 11 | 293, in scripts without an extension |
+| RuboCop | 11951 | 0 | 0 |
+| typos | 8906 | 3437, in generated and copied files | 0 |
+| knip | 1014 | 482 | 32 |
 
 ## Checks so far
 
