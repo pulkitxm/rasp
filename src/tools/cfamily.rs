@@ -1763,12 +1763,12 @@ impl Tidy<'_> {
                 continue;
             }
             let mut run = self.read(request, &output, &folders, &learned);
-            if !learned.many_errors
-                && run
+            let is_cut_off = run.ending == Ending::CutOff && !is_header(request.rel)
+                || run
                     .failure
                     .as_deref()
-                    .is_some_and(|reason| reason.contains(TOO_MANY_ERRORS))
-            {
+                    .is_some_and(|reason| reason.contains(TOO_MANY_ERRORS));
+            if !learned.many_errors && is_cut_off {
                 learned.many_errors = true;
                 continue;
             }
