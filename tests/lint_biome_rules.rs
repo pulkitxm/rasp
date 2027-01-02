@@ -393,6 +393,28 @@ fn a_template_with_a_lone_carriage_return_stays() {
 }
 
 #[test]
+fn a_callback_that_makes_something_new_is_no_identity() {
+    is_no_finding(
+        "noFlatMapIdentity",
+        "a.js",
+        &[
+            "shops.flatMap(async (shop) => shop);\n",
+            "shops.flatMap(function* (shop) { return shop; });\n",
+            "shops.flatMap(({ name }) => ({ name }));\n",
+            "shops.flatMap(([name]) => [name]);\n",
+        ],
+    );
+    assert_eq!(
+        fixed(
+            "noFlatMapIdentity",
+            "a.ts",
+            "shops.flatMap<Shop>((shop) => shop);\n"
+        ),
+        "shops.flat();\n"
+    );
+}
+
+#[test]
 fn a_secret_is_found_by_its_form_and_by_its_entropy() {
     let key = ["AKIA", "1234567890", "EXAMPLE"].concat();
     let random = ["q8Zr2LxN", "v7TfWc4K", "mJ1sYbHd", "G5pRe9Ua"].concat();

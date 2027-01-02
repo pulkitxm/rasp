@@ -139,7 +139,8 @@ impl Rule for NoFlatMapIdentity {
                 _ => return None,
             };
 
-            if function_param == function_body {
+            let is_a_name = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$');
+            if function_param == function_body && function_param.chars().all(is_a_name) {
                 return Some(());
             }
         }
@@ -180,6 +181,7 @@ impl Rule for NoFlatMapIdentity {
             node.clone(),
             node.clone()
                 .with_arguments(empty_argument)
+                .with_type_arguments(None)
                 .with_callee(AnyJsExpression::JsStaticMemberExpression(flat_call)),
         );
 
