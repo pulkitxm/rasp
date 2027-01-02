@@ -1,8 +1,24 @@
-Can 0.1.11 go out? Not answered yet: the branch with all repairs holds no repair so far.
+Can 0.1.11 go out? No, not as it is at 06164c937fd183d50200c27c594f76253f703c23 (`wip-all-repairs-of-0-1-11`, 16:19 IST): points 8 and 10 are worse than 0.1.10 and still in it. With these two repaired I see nothing that holds it back so far.
 
 # A stranger tries 0.1.11 (R11)
 
-In work. Tested at the moment: `release-0.1.11` (0e8ef11b) with b64c003d, f2662f85, 6f739643, 8be692f3, cde42cfe and the state 9ce5f3a1 of `wip-far-folders-in-0-1-11` on top, against the released 0.1.10.
+In work. Everything below was found with earlier states, against the released 0.1.10. What the newest build says:
+
+## State 06164c93 (built by me, 11:00 UTC)
+
+| Point | 0.1.10 | 06164c93 |
+| --- | --- | --- |
+| 1 .NET property and SolutionDir | cached | cached, repaired |
+| Expo and Flutter settings, nested Swift fixture, two members of one name | cached | cached, repaired |
+| 2 broken member above a task with `cwd` | cached | never cached, still there (f1b66c32 of the far folders repairs it) |
+| 7 CMake with a variable of find_package | cached | never cached, says why, acceptable |
+| 8 text that names `<style>` or `<textarea>` hides a script | reports `debugger` in 3 of 3 files | reports it in 1 of 3, **still there**. `<svg><title>` is repaired |
+| 9 third script of a Svelte file, `lang="TS"`, Astro fence `debugger; ---` | silent | silent, old gap |
+| 10 `rasp plan` in an Nx repository, 100 / 200 / 500 libraries | 0.10 s / 0.14 s / 0.34 s | 1.95 s / 18.3 s / not ended after 25 s, **still there** |
+| 19 react-native, `/tmp` in settings.gradle.kts | cached, 0.4 s | never cached, 3.9 s |
+| 132 real packages of npm, pub, crates.io, PyPI and others, second run | 132 cached | 130 cached: all but react-native and react-native-skia |
+| time of that second run, mean | 267 ms | 409 ms (other work ran beside it) |
+
 
 ## Findings
 
