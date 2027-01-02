@@ -92,6 +92,7 @@ fn moved(source: Source, table: Table, proof: Proof) -> Vec<Move> {
         source,
         path: PATH,
         beside: BESIDE,
+        native: None,
         table,
         proof,
         is_draft: false,
@@ -194,12 +195,17 @@ fn prettier_config(files: &Files) -> Result<Option<(String, Removal, Json)>> {
 }
 
 pub(super) fn has_files(files: &Files, extensions: &[&str]) -> bool {
+    with_extensions(files, extensions).next().is_some()
+}
+
+pub(super) fn with_extensions(files: &Files, extensions: &[&str]) -> impl Iterator<Item = PathBuf> {
     crate::engine::walk(std::slice::from_ref(&files.top), true)
-        .iter()
-        .any(|entry| {
+        .into_iter()
+        .filter(|entry| {
             let extension = entry.path.extension().and_then(|it| it.to_str());
             !entry.is_dir && extension.is_some_and(|it| extensions.contains(&it))
         })
+        .map(|entry| entry.path)
 }
 
 fn snake(key: &str) -> String {

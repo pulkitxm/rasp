@@ -28,6 +28,12 @@ impl Rejected {
     }
 }
 
+pub(crate) const fn can_read_types(_: &Path) -> bool {
+    false
+}
+
+pub(crate) const fn read_html() {}
+
 pub(crate) fn invocation(_: &[OsString]) -> Result<Invocation, Rejected> {
     Err(Rejected)
 }

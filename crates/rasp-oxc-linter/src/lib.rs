@@ -114,7 +114,8 @@ pub use crate::{
     service::{
         LintService, LintServiceOptions, OsFileSystem, RuntimeFileSystem, SeeMessages,
         fix_as_oxlint, leave_files_with, leave_out_unread_files_with, messages_are_seen,
-        on_unread_file, refuse_scripts_with, see_messages_with, tell_of_unread_file,
+        on_template_tags, on_unread_file, refuse_scripts_with, see_messages_with,
+        tell_of_unread_file,
     },
     suppression::{OxlintSuppressionFileAction, SuppressionManager},
     timing::{RuleTimingRecord, RuleTimingSource, RuleTimingStore},
@@ -125,7 +126,7 @@ use crate::{
     config::{LintConfig, OxlintEnv, OxlintGlobals, OxlintSettings},
     context::ContextHost,
     fixer::CompositeFix,
-    loader::LINT_PARTIAL_LOADER_EXTENSIONS,
+    loader::is_partial,
     rules::RuleEnum,
     timing::{RuleTimingRecorder, RuleTimingStat},
 };
@@ -401,9 +402,8 @@ impl Linter {
         #[cfg(debug_assertions)]
         let mut current_diagnostic_index = 0;
 
-        let is_partial_loader_file = ctx_host
-            .file_extension()
-            .is_some_and(|ext| LINT_PARTIAL_LOADER_EXTENSIONS.iter().any(|e| e == &ext));
+        let is_partial_loader_file =
+            ctx_host.file_extension().and_then(|ext| ext.to_str()).is_some_and(is_partial);
 
         // Linting is done in 3 passes over the sub hosts.
         //

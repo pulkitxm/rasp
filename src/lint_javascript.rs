@@ -74,6 +74,8 @@ pub(crate) struct JavascriptLint {
     exclude: Vec<String>,
     #[serde(default)]
     overrides: Vec<JavascriptOverride>,
+    #[serde(default)]
+    html: bool,
     type_aware: Option<bool>,
     type_check: Option<bool>,
     deny_warnings: Option<bool>,
@@ -129,6 +131,10 @@ fn rule(name: &str, setting: &RuleSetting) -> Result<Value> {
 }
 
 impl JavascriptLint {
+    pub(crate) const fn reads_html(&self) -> bool {
+        self.html
+    }
+
     fn with_named_plugins(&self) -> Option<Vec<String>> {
         let names_biome = self
             .overrides

@@ -449,6 +449,12 @@
       "license": "MIT"
     },
     {
+      "name": "web-features, the browser data behind css-baseline",
+      "url": "https://github.com/web-platform-dx/web-features",
+      "version": "as in Biome 2.6.4",
+      "license": "Apache-2.0"
+    },
+    {
       "name": "fd",
       "url": "https://github.com/sharkdp/fd",
       "version": "v10.5.2",
@@ -794,6 +800,11 @@
       "url": "https://github.com/biomejs/biome"
     },
     {
+      "name": "biome_css_semantic",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/biomejs/biome"
+    },
+    {
       "name": "biome_css_syntax",
       "license": "MIT OR Apache-2.0",
       "url": "https://github.com/biomejs/biome"
@@ -864,7 +875,27 @@
       "url": "https://github.com/biomejs/biome"
     },
     {
+      "name": "biome_html_factory",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/biomejs/biome"
+    },
+    {
+      "name": "biome_html_parser",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/biomejs/biome"
+    },
+    {
+      "name": "biome_html_syntax",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/biomejs/biome"
+    },
+    {
       "name": "biome_js_control_flow",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/biomejs/biome"
+    },
+    {
+      "name": "biome_js_extent",
       "license": "MIT OR Apache-2.0",
       "url": "https://github.com/biomejs/biome"
     },

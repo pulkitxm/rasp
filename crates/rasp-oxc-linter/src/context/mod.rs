@@ -24,7 +24,7 @@ use crate::{
 };
 
 mod host;
-pub use host::{ContextHost, ContextSubHost, ContextSubHostOptions};
+pub use host::{ContextHost, ContextSubHost, ContextSubHostOptions, PageNames};
 
 /// Contains all of the state and context specific to this lint rule.
 ///
@@ -611,6 +611,10 @@ impl<'a> LintContext<'a> {
     /// For Vue files, this can be `FrameworkOptions::VueSetup` if we're in a `<script setup>` block.
     pub fn frameworks_options(&self) -> FrameworkOptions {
         self.parent.frameworks_options()
+    }
+
+    pub fn page_names(&self) -> Option<&PageNames> {
+        self.parent.page_names()
     }
 
     pub fn other_file_hosts(&self) -> Vec<&ContextSubHost<'a>> {

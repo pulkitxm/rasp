@@ -2473,6 +2473,10 @@
             "$ref": "#/$defs/JavascriptOverride"
           }
         },
+        "html": {
+          "type": "boolean",
+          "default": false
+        },
         "type_aware": {
           "type": [
             "boolean",

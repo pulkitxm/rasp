@@ -1,8 +1,12 @@
 pub mod a11y;
 pub mod assist;
 pub mod ast_utils;
+pub mod css;
 pub mod frameworks;
+pub mod html;
+pub mod json;
 pub mod lint;
+pub mod native;
 pub mod react;
 mod rules;
 pub mod services;
@@ -106,6 +110,14 @@ pub fn source_of(path: &Utf8Path) -> Option<JsFileSource> {
     Some(source)
 }
 
+pub fn source_in_page(is_module: bool) -> JsFileSource {
+    if is_module {
+        JsFileSource::js_module()
+    } else {
+        JsFileSource::js_script()
+    }
+}
+
 fn parsed(text: &str, source: JsFileSource) -> Result<AnyJsRoot, NotParsed> {
     LAST.with_borrow_mut(|last| {
         if let Some((known, kind, root)) = last
@@ -161,7 +173,7 @@ fn analyzed(
     let mut analyzer = Analyzer::new(
         &METADATA,
         InspectMatcher::new(registry, |_| {}),
-        Box::new(suppression::JsSuppression),
+        Box::new(suppression::CommentSuppression),
         Box::new(NoSuppression),
         &mut emit,
     );

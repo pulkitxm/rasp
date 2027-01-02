@@ -371,6 +371,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "biome_css_semantic"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "73fb203ad8dec5123b1b584bb7b77afe2ae070ce91963f4d2e5ba985f0cc1f45"
+dependencies = [
+ "biome_css_syntax",
+ "biome_db",
+ "biome_formatter",
+ "biome_languages",
+ "biome_parser",
+ "biome_rowan",
+ "biome_string_case",
+ "rustc-hash",
+ "salsa",
+]
+
+[[package]]
 name = "biome_css_syntax"
 version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -576,6 +593,49 @@ dependencies = [
 ]
 
 [[package]]
+name = "biome_html_factory"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "af9ed9b301999a51b45a6fd96a3e2fa2ae37df15492784f8dbfa804186193149"
+dependencies = [
+ "biome_html_syntax",
+ "biome_rowan",
+]
+
+[[package]]
+name = "biome_html_parser"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "19b527b96f89cd3be2cfb66fb8b660452ce6b01bbb27759e1eaa1fb27a7db268"
+dependencies = [
+ "biome_console",
+ "biome_diagnostics",
+ "biome_html_factory",
+ "biome_html_syntax",
+ "biome_js_extent",
+ "biome_languages",
+ "biome_parser",
+ "biome_rowan",
+ "biome_string_case",
+ "biome_unicode_table",
+ "tracing",
+]
+
+[[package]]
+name = "biome_html_syntax"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "09d90f35138dddf2433ca17ac1e450a7dd518af30333d5891c10bae56353e2d9"
+dependencies = [
+ "biome_aria",
+ "biome_parser",
+ "biome_rowan",
+ "biome_string_case",
+ "camino",
+ "serde",
+]
+
+[[package]]
 name = "biome_js_control_flow"
 version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -588,6 +648,16 @@ dependencies = [
  "biome_rowan",
  "rustc-hash",
  "salsa",
+]
+
+[[package]]
+name = "biome_js_extent"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f66942e92cab2dccd532dc272afc2cfa801d6f99b08ad69506599b3ef951c6bd"
+dependencies = [
+ "biome_unicode_table",
+ "smallvec",
 ]
 
 [[package]]
@@ -4992,9 +5062,16 @@ dependencies = [
  "biome_aria_metadata",
  "biome_console",
  "biome_control_flow",
+ "biome_css_factory",
+ "biome_css_parser",
+ "biome_css_semantic",
+ "biome_css_syntax",
  "biome_deserialize",
  "biome_diagnostics",
  "biome_fs",
+ "biome_html_factory",
+ "biome_html_parser",
+ "biome_html_syntax",
  "biome_js_control_flow",
  "biome_js_factory",
  "biome_js_parser",
@@ -5002,6 +5079,7 @@ dependencies = [
  "biome_js_syntax",
  "biome_jsdoc_comment",
  "biome_json_parser",
+ "biome_json_syntax",
  "biome_languages",
  "biome_package",
  "biome_parser",
@@ -5014,6 +5092,7 @@ dependencies = [
  "camino",
  "either",
  "enumflags2",
+ "phf 0.14.0",
  "regex",
  "rustc-hash",
  "serde",
@@ -5133,6 +5212,7 @@ dependencies = [
  "proptest",
  "pulldown-cmark",
  "quick-xml",
+ "rasp-biome-rules",
  "rasp-cfamily",
  "rasp-ci",
  "rasp-crash",

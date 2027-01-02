@@ -1,41 +1,41 @@
-a11y/noAccessKey error recommended =jsx-a11y/no-access-key +html
-a11y/noAmbiguousAnchorText error recommended =jsx-a11y/anchor-ambiguous-text +html
-a11y/noAriaHiddenOnFocusable error recommended =jsx-a11y/no-aria-hidden-on-focusable +html
-a11y/noAriaUnsupportedElements error recommended =jsx-a11y/aria-unsupported-elements +html
-a11y/noAutofocus error recommended =jsx-a11y/no-autofocus +html
-a11y/noDistractingElements error recommended =jsx-a11y/no-distracting-elements +html
-a11y/noHeaderScope error recommended =jsx-a11y/scope +html
-a11y/noInteractiveElementToNoninteractiveRole error recommended =jsx-a11y/no-interactive-element-to-noninteractive-role +html
-a11y/noLabelWithoutControl error recommended =jsx-a11y/label-has-associated-control +html
-a11y/noNoninteractiveElementInteractions warn =biome/no-noninteractive-element-interactions +html
-a11y/noNoninteractiveElementToInteractiveRole error recommended =jsx-a11y/no-noninteractive-element-to-interactive-role +html
-a11y/noNoninteractiveTabindex error recommended =jsx-a11y/no-noninteractive-tabindex +html
-a11y/noPositiveTabindex error recommended =jsx-a11y/tabindex-no-positive +html
-a11y/noRedundantAlt error recommended =jsx-a11y/img-redundant-alt +html
-a11y/noRedundantRoles error recommended =biome/no-redundant-roles +html
-a11y/noStaticElementInteractions error recommended =jsx-a11y/no-static-element-interactions +html
-a11y/noSvgWithoutTitle error recommended =biome/no-svg-without-title +html
-a11y/useAltText error recommended =jsx-a11y/alt-text +html
-a11y/useAnchorContent error recommended =biome/use-anchor-content +html
-a11y/useAriaActivedescendantWithTabindex error recommended =jsx-a11y/aria-activedescendant-has-tabindex +html
-a11y/useAriaPropsForRole error recommended =jsx-a11y/role-has-required-aria-props +html
-a11y/useAriaPropsSupportedByRole error recommended =jsx-a11y/role-supports-aria-props +html
-a11y/useButtonType error recommended =react/button-has-type +html
-a11y/useFocusableInteractive error recommended =biome/use-focusable-interactive +html
-a11y/useGenericFontNames error recommended #css
-a11y/useHeadingContent error recommended =biome/use-heading-content +html
-a11y/useHtmlLang error recommended =jsx-a11y/html-has-lang +html
-a11y/useIframeTitle error recommended =jsx-a11y/iframe-has-title +html
-a11y/useKeyWithClickEvents error recommended =jsx-a11y/click-events-have-key-events +html
-a11y/useKeyWithMouseEvents error recommended =jsx-a11y/mouse-events-have-key-events +html
-a11y/useMediaCaption error recommended =jsx-a11y/media-has-caption +html
-a11y/useSemanticElements error recommended =biome/use-semantic-elements +html
-a11y/useValidAnchor error recommended =jsx-a11y/anchor-is-valid +html
-a11y/useValidAriaProps error recommended =jsx-a11y/aria-props +html
-a11y/useValidAriaRole error recommended =jsx-a11y/aria-role +html
-a11y/useValidAriaValues error recommended =jsx-a11y/aria-proptypes +html
-a11y/useValidAutocomplete error recommended =jsx-a11y/autocomplete-valid +html
-a11y/useValidLang error recommended =jsx-a11y/lang +html
+a11y/noAccessKey error recommended =jsx-a11y/no-access-key +html $html-access-key
+a11y/noAmbiguousAnchorText error recommended =jsx-a11y/anchor-ambiguous-text +html $html-ambiguous-anchor-text
+a11y/noAriaHiddenOnFocusable error recommended =jsx-a11y/no-aria-hidden-on-focusable +html $html-aria-hidden-on-focusable
+a11y/noAriaUnsupportedElements error recommended =jsx-a11y/aria-unsupported-elements +html $html-aria-unsupported-elements
+a11y/noAutofocus error recommended =jsx-a11y/no-autofocus +html $html-autofocus
+a11y/noDistractingElements error recommended =jsx-a11y/no-distracting-elements +html $html-distracting-elements
+a11y/noHeaderScope error recommended =jsx-a11y/scope +html $html-header-scope
+a11y/noInteractiveElementToNoninteractiveRole error recommended =jsx-a11y/no-interactive-element-to-noninteractive-role +html $html-interactive-element-to-noninteractive-role
+a11y/noLabelWithoutControl error recommended =jsx-a11y/label-has-associated-control +html $html-label-without-control
+a11y/noNoninteractiveElementInteractions warn =biome/no-noninteractive-element-interactions +html $html-noninteractive-element-interactions
+a11y/noNoninteractiveElementToInteractiveRole error recommended =jsx-a11y/no-noninteractive-element-to-interactive-role +html $html-noninteractive-element-to-interactive-role
+a11y/noNoninteractiveTabindex error recommended =jsx-a11y/no-noninteractive-tabindex +html $html-noninteractive-tabindex
+a11y/noPositiveTabindex error recommended =jsx-a11y/tabindex-no-positive +html $html-positive-tabindex
+a11y/noRedundantAlt error recommended =jsx-a11y/img-redundant-alt +html $html-redundant-alt
+a11y/noRedundantRoles error recommended =biome/no-redundant-roles +html $html-redundant-roles
+a11y/noStaticElementInteractions error recommended =jsx-a11y/no-static-element-interactions +html $html-static-element-interactions
+a11y/noSvgWithoutTitle error recommended =biome/no-svg-without-title +html $html-svg-without-title
+a11y/useAltText error recommended =jsx-a11y/alt-text +html $html-alt-text
+a11y/useAnchorContent error recommended =biome/use-anchor-content +html $html-anchor-content
+a11y/useAriaActivedescendantWithTabindex error recommended =jsx-a11y/aria-activedescendant-has-tabindex +html $html-aria-activedescendant-with-tabindex
+a11y/useAriaPropsForRole error recommended =jsx-a11y/role-has-required-aria-props +html $html-aria-props-for-role
+a11y/useAriaPropsSupportedByRole error recommended =jsx-a11y/role-supports-aria-props +html $html-aria-props-supported-by-role
+a11y/useButtonType error recommended =react/button-has-type +html $html-button-type
+a11y/useFocusableInteractive error recommended =biome/use-focusable-interactive +html $html-focusable-interactive
+a11y/useGenericFontNames error recommended #css $css-generic-font-names
+a11y/useHeadingContent error recommended =biome/use-heading-content +html $html-heading-content
+a11y/useHtmlLang error recommended =jsx-a11y/html-has-lang +html $html-html-lang
+a11y/useIframeTitle error recommended =jsx-a11y/iframe-has-title +html $html-iframe-title
+a11y/useKeyWithClickEvents error recommended =jsx-a11y/click-events-have-key-events +html $html-key-with-click-events
+a11y/useKeyWithMouseEvents error recommended =jsx-a11y/mouse-events-have-key-events +html $html-key-with-mouse-events
+a11y/useMediaCaption error recommended =jsx-a11y/media-has-caption +html $html-media-caption
+a11y/useSemanticElements error recommended =biome/use-semantic-elements +html $html-semantic-elements
+a11y/useValidAnchor error recommended =jsx-a11y/anchor-is-valid +html $html-valid-anchor
+a11y/useValidAriaProps error recommended =jsx-a11y/aria-props +html $html-valid-aria-props
+a11y/useValidAriaRole error recommended =jsx-a11y/aria-role +html $html-valid-aria-role
+a11y/useValidAriaValues error recommended =jsx-a11y/aria-proptypes +html $html-valid-aria-values
+a11y/useValidAutocomplete error recommended =jsx-a11y/autocomplete-valid +html $html-valid-autocomplete
+a11y/useValidLang error recommended =jsx-a11y/lang +html $html-valid-lang
 complexity/noAdjacentSpacesInRegex warn recommended =no-regex-spaces
 complexity/noArguments warn recommended =prefer-rest-params
 complexity/noBannedTypes warn recommended =typescript/ban-types
@@ -46,12 +46,12 @@ complexity/noExcessiveCognitiveComplexity warn
 complexity/noExcessiveLinesPerFunction warn
 complexity/noExcessiveNestedCallbacks warn =biome/no-excessive-nested-callbacks
 complexity/noExcessiveNestedTestSuites warn @test =jest/max-nested-describe =vitest/max-nested-describe
-complexity/noExcessiveSelectorClasses warn #css
+complexity/noExcessiveSelectorClasses warn #css $css-excessive-selector-classes
 complexity/noExtraBooleanCast warn recommended =no-extra-boolean-cast
 complexity/noFlatMapIdentity warn recommended =biome/no-flat-map-identity
 complexity/noForEach warn =unicorn/no-array-for-each
 complexity/noImplicitCoercions warn =no-implicit-coercion
-complexity/noImportantStyles warn recommended #css
+complexity/noImportantStyles warn recommended #css $css-important-styles
 complexity/noPlaywrightUselessAwait warn @playwright
 complexity/noRedundantDefaultExport warn =biome/no-redundant-default-export
 complexity/noStaticOnlyClass warn recommended =typescript/no-extraneous-class =unicorn/no-static-only-class
@@ -100,7 +100,7 @@ correctness/noConstAssign error recommended =no-const-assign
 correctness/noConstantMathMinMaxClamp error recommended =oxc/bad-min-max-func
 correctness/noConstructorReturn error recommended =no-constructor-return
 correctness/noDuplicateArgumentNames error recommended #graphql
-correctness/noDuplicateAttributes error recommended #html
+correctness/noDuplicateAttributes error recommended #html $html-duplicate-attributes
 correctness/noDuplicateEnumValueNames error recommended #graphql
 correctness/noDuplicateFieldDefinitionNames error recommended #graphql
 correctness/noDuplicateInputFieldNames error recommended #graphql
@@ -112,12 +112,12 @@ correctness/noGlobalObjectCalls error recommended =no-obj-calls
 correctness/noInnerDeclarations error recommended =no-inner-declarations
 correctness/noInvalidBuiltinInstantiation error recommended =unicorn/new-for-builtins =no-new-native-nonconstructor
 correctness/noInvalidConstructorSuper error recommended =constructor-super
-correctness/noInvalidDirectionInLinearGradient error recommended #css
-correctness/noInvalidGridAreas error recommended #css
-correctness/noInvalidPositionAtImportRule error recommended #css
+correctness/noInvalidDirectionInLinearGradient error recommended #css $css-invalid-direction-in-linear-gradient
+correctness/noInvalidGridAreas error recommended #css $css-invalid-grid-areas
+correctness/noInvalidPositionAtImportRule error recommended #css $css-invalid-position-at-import-rule
 correctness/noInvalidUseBeforeDeclaration error recommended =no-use-before-define
 correctness/noJsxNamespace error recommended @react =react/no-namespace
-correctness/noMissingVarFunction error recommended #css
+correctness/noMissingVarFunction error recommended #css $css-missing-var-function
 correctness/noNestedComponentDefinitions error @react
 correctness/noNextAsyncClientComponent error @next =biome/no-next-async-client-component
 correctness/noNodejsModules warn =import/no-nodejs-modules
@@ -130,7 +130,7 @@ correctness/noQwikUseVisibleTask error recommended @qwik
 correctness/noReactNativeRawText error recommended @reactNative
 correctness/noReactPropAssignments warn @react
 correctness/noRenderReturnValue error recommended @react =biome/no-render-return-value
-correctness/noRestrictedElements warn =react/forbid-elements +html
+correctness/noRestrictedElements warn =react/forbid-elements +html $html-restricted-elements
 correctness/noSelfAssign error recommended =no-self-assign
 correctness/noSetterReturn error recommended =no-setter-return
 correctness/noSolidDestructuredProps warn @solid
@@ -138,14 +138,14 @@ correctness/noStringCaseMismatch error recommended =biome/no-string-case-mismatc
 correctness/noSwitchDeclarations error recommended =no-case-declarations
 correctness/noUndeclaredDependencies error @project =biome/no-undeclared-dependencies
 correctness/noUndeclaredVariables error =no-undef
-correctness/noUnknownFunction error recommended #css
-correctness/noUnknownMediaFeatureName error recommended #css
-correctness/noUnknownProperty error recommended #css
-correctness/noUnknownPseudoClass error recommended #css
-correctness/noUnknownPseudoElement error recommended #css
-correctness/noUnknownTypeSelector error recommended #css
-correctness/noUnknownUnit error recommended #css
-correctness/noUnmatchableAnbSelector error recommended #css
+correctness/noUnknownFunction error recommended #css $css-unknown-function
+correctness/noUnknownMediaFeatureName error recommended #css $css-unknown-media-feature-name
+correctness/noUnknownProperty error recommended #css $css-unknown-property
+correctness/noUnknownPseudoClass error recommended #css $css-unknown-pseudo-class
+correctness/noUnknownPseudoElement error recommended #css $css-unknown-pseudo-element
+correctness/noUnknownTypeSelector error recommended #css $css-unknown-type-selector
+correctness/noUnknownUnit error recommended #css $css-unknown-unit
+correctness/noUnmatchableAnbSelector error recommended #css $css-unmatchable-anb-selector
 correctness/noUnreachable error recommended =no-unreachable
 correctness/noUnreachableSuper error recommended =no-this-before-super
 correctness/noUnresolvedImports error @project
@@ -632,7 +632,7 @@ performance/noImgElement warn recommended @next =nextjs/no-img-element
 performance/noJsxPropsBind warn @react
 performance/noNamespaceImport warn =import/no-namespace
 performance/noReExportAll warn =biome/no-re-export-all
-performance/noSyncScripts warn =nextjs/no-sync-scripts +html
+performance/noSyncScripts warn =nextjs/no-sync-scripts +html $html-sync-scripts
 performance/noUnwantedPolyfillio warn recommended @next =nextjs/no-unwanted-polyfillio
 performance/useDomNodeTextContent warn recommended =unicorn/prefer-dom-node-text-content
 performance/useGoogleFontPreconnect warn recommended @next =nextjs/google-font-preconnect
@@ -643,13 +643,13 @@ security/noBlankTarget error recommended =biome/no-blank-target
 security/noDangerouslySetInnerHtml error recommended @react =react/no-danger
 security/noDangerouslySetInnerHtmlWithChildren error recommended @react =react/no-danger-with-children
 security/noGlobalEval error recommended =no-eval
-security/noScriptUrl error recommended =no-script-url =react/jsx-no-script-url +html
+security/noScriptUrl error recommended =no-script-url =react/jsx-no-script-url +html $html-script-url
 security/noSecrets warn =biome/no-secrets
-security/useIframeSandbox error =react/iframe-missing-sandbox +html
+security/useIframeSandbox error =react/iframe-missing-sandbox +html $html-iframe-sandbox
 style/noCommonJs warn =typescript/no-require-imports =import/no-commonjs
 style/noContinue warn =no-continue
 style/noDefaultExport warn =import/no-default-export
-style/noDescendingSpecificity warn recommended #css
+style/noDescendingSpecificity warn recommended #css $css-descending-specificity
 style/noDoneCallback warn =jest/no-done-callback
 style/noEnum warn
 style/noExcessiveClassesPerFile warn =max-classes-per-file
@@ -783,35 +783,35 @@ suspicious/noConstantBinaryExpressions warn =no-constant-binary-expression
 suspicious/noControlCharactersInRegex error recommended =no-control-regex
 suspicious/noDebugger error recommended =no-debugger
 suspicious/noDeprecatedImports warn @project =biome/no-deprecated-imports
-suspicious/noDeprecatedMediaType warn recommended #css
+suspicious/noDeprecatedMediaType warn recommended #css $css-deprecated-media-type
 suspicious/noDocumentCookie warn recommended =unicorn/no-document-cookie
 suspicious/noDocumentImportInPage warn recommended @next =nextjs/no-document-import-in-page
 suspicious/noDoubleEquals error recommended =eqeqeq
 suspicious/noDrizzleDeleteWithoutWhere error recommended @drizzle
 suspicious/noDrizzleUpdateWithoutWhere error recommended @drizzle
-suspicious/noDuplicateAtImportRules error recommended #css
+suspicious/noDuplicateAtImportRules error recommended #css $css-duplicate-at-import-rules
 suspicious/noDuplicateCase error recommended =no-duplicate-case
 suspicious/noDuplicateClassMembers error recommended =no-dupe-class-members
-suspicious/noDuplicateCustomProperties error recommended #css
-suspicious/noDuplicateDependencies warn #json
+suspicious/noDuplicateCustomProperties error recommended #css $css-duplicate-custom-properties
+suspicious/noDuplicateDependencies warn #json $json-duplicate-dependencies
 suspicious/noDuplicateElseIf error recommended =no-dupe-else-if
 suspicious/noDuplicateEnumValues warn recommended =typescript/no-duplicate-enum-values
 suspicious/noDuplicateFields warn recommended #graphql
-suspicious/noDuplicateFontNames error recommended #css
+suspicious/noDuplicateFontNames error recommended #css $css-duplicate-font-names
 suspicious/noDuplicateGraphqlOperationName warn #graphql
 suspicious/noDuplicateJsxProps error recommended =react/jsx-no-duplicate-props
 suspicious/noDuplicateObjectKeys error recommended =no-dupe-keys
 suspicious/noDuplicateParameters error recommended =biome/no-duplicate-parameters
-suspicious/noDuplicateProperties error recommended #css
-suspicious/noDuplicateSelectors warn #css
-suspicious/noDuplicateSelectorsKeyframeBlock error recommended #css
+suspicious/noDuplicateProperties error recommended #css $css-duplicate-properties
+suspicious/noDuplicateSelectors warn #css $css-duplicate-selectors
+suspicious/noDuplicateSelectorsKeyframeBlock error recommended #css $css-duplicate-selectors-keyframe-block
 suspicious/noDuplicateTestHooks error recommended @test =biome/no-duplicate-test-hooks
 suspicious/noDuplicatedSpreadProps warn @react @solid =react/jsx-props-no-spread-multi
-suspicious/noEmptyBlock warn recommended #css
+suspicious/noEmptyBlock warn recommended #css $css-empty-block
 suspicious/noEmptyBlockStatements warn =no-empty =no-empty-static-block =no-empty-function
 suspicious/noEmptyInterface error recommended =typescript/no-empty-interface
-suspicious/noEmptyObjectKeys warn #json
-suspicious/noEmptySource warn =unicorn/no-empty-file +css +graphql
+suspicious/noEmptyObjectKeys warn #json $json-empty-object-keys
+suspicious/noEmptySource warn =unicorn/no-empty-file +css +graphql $css-empty-source
 suspicious/noEqualsToNull warn =no-eq-null
 suspicious/noEvolvingTypes warn =biome/no-evolving-types
 suspicious/noExplicitAny warn recommended =typescript/no-explicit-any
@@ -829,8 +829,8 @@ suspicious/noIdenticalTestTitle warn recommended @test =jest/no-identical-title 
 suspicious/noImplicitAnyLet error recommended =biome/no-implicit-any-let
 suspicious/noImportAssign error recommended =no-import-assign
 suspicious/noImportCycles warn @project =import/no-cycle
-suspicious/noImportantInKeyframe error recommended #css
-suspicious/noIrregularWhitespace warn recommended =no-irregular-whitespace +css
+suspicious/noImportantInKeyframe error recommended #css $css-important-in-keyframe
+suspicious/noIrregularWhitespace warn recommended =no-irregular-whitespace +css $css-irregular-whitespace
 suspicious/noJsxLeakedDollar warn @react
 suspicious/noLabelVar error recommended =no-label-var
 suspicious/noLoopFunc warn =no-loop-func
@@ -860,7 +860,7 @@ suspicious/noReturnAssign error =no-return-assign
 suspicious/noSelfCompare error recommended =no-self-compare
 suspicious/noShadow warn =no-shadow
 suspicious/noShadowRestrictedNames error recommended =no-shadow-restricted-names
-suspicious/noShorthandPropertyOverrides error recommended #css
+suspicious/noShorthandPropertyOverrides error recommended #css $css-shorthand-property-overrides
 suspicious/noSkippedTests warn @test =biome/no-skipped-tests
 suspicious/noSparseArray error recommended =no-sparse-arrays
 suspicious/noSuspiciousSemicolonInJsx warn recommended =biome/no-suspicious-semicolon-in-jsx
@@ -869,14 +869,14 @@ suspicious/noThenProperty error recommended =unicorn/no-thenable
 suspicious/noTsIgnore warn recommended =typescript/prefer-ts-expect-error
 suspicious/noUnassignedVariables warn =no-unassigned-vars
 suspicious/noUndeclaredEnvVars warn recommended @turborepo =biome/no-undeclared-env-vars
-suspicious/noUnknownAtRules error recommended #css
+suspicious/noUnknownAtRules error recommended #css $css-unknown-at-rules
 suspicious/noUnknownAttribute warn @react =react/no-unknown-property
 suspicious/noUnnecessaryConditions warn @types
 suspicious/noUnsafeDeclarationMerging error recommended =typescript/no-unsafe-declaration-merging
 suspicious/noUnsafeNegation error recommended =no-unsafe-negation
-suspicious/noUntrustedLicenses warn @project #json
+suspicious/noUntrustedLicenses warn @project #json $json-untrusted-licenses
 suspicious/noUnusedExpressions warn =no-unused-expressions
-suspicious/noUselessEscapeInString warn recommended =no-useless-escape +css
+suspicious/noUselessEscapeInString warn recommended =no-useless-escape +css $css-useless-escape-in-string
 suspicious/noUselessRegexBackrefs warn recommended =no-useless-backreference
 suspicious/noVar warn =no-var
 suspicious/noVueArrowFuncInWatch warn recommended @vue =vue/no-arrow-functions-in-watch
@@ -884,7 +884,7 @@ suspicious/noWith error recommended =no-with
 suspicious/useAdjacentOverloadSignatures warn recommended =typescript/adjacent-overload-signatures
 suspicious/useArraySortCompare warn @types ~typescript/require-array-sort-compare
 suspicious/useAwait warn =require-await
-suspicious/useBaseline warn #css
+suspicious/useBaseline warn #css $css-baseline
 suspicious/useBiomeIgnoreFolder warn recommended #biome
 suspicious/useDefaultSwitchClauseLast warn recommended =default-case-last
 suspicious/useDeprecatedDate warn #graphql
@@ -897,7 +897,7 @@ suspicious/useIsArray warn recommended =unicorn/no-instanceof-array
 suspicious/useIterableCallbackReturn error recommended =biome/use-iterable-callback-return
 suspicious/useNamespaceKeyword error recommended =typescript/prefer-namespace-keyword
 suspicious/useNumberToFixedDigitsArgument warn =unicorn/require-number-to-fixed-digits-argument
-suspicious/useRequiredScripts warn #json
+suspicious/useRequiredScripts warn #json $json-required-scripts
 suspicious/useScopedStyles warn recommended @vue #html
 suspicious/useStaticResponseMethods warn =biome/use-static-response-methods
 suspicious/useStrictMode warn =biome/use-strict-mode

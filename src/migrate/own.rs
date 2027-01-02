@@ -50,6 +50,7 @@ pub(crate) struct Move {
     pub(crate) path: &'static [&'static str],
     pub(crate) beside: &'static [&'static str],
     pub(crate) table: toml::Table,
+    pub(crate) native: Option<toml::Table>,
     pub(crate) proof: Proof,
     pub(crate) is_draft: bool,
 }
@@ -73,6 +74,19 @@ pub(super) fn table(files: &Files, path: &[&str]) -> Result<Option<toml::Table>>
     let text = files.read(&config_path(files))?;
     let found = text.and_then(|text| at(&text, path));
     Ok(found.and_then(|found| found.as_table().cloned()))
+}
+
+#[cfg(feature = "js")]
+fn with_native(text: String, native: &toml::Table, source: &mut Source) -> Result<String> {
+    if native.is_empty() {
+        return Ok(text);
+    }
+    super::native::merged(&text, native, source)
+}
+
+#[cfg(not(feature = "js"))]
+fn with_native(text: String, _: &toml::Table, _: &mut Source) -> Result<String> {
+    Ok(text)
 }
 
 fn at(text: &str, path: &[&str]) -> Option<toml::Value> {
@@ -177,10 +191,12 @@ fn one(
         path,
         beside,
         table,
+        native,
         proof,
         is_draft,
     } = step;
-    if table.is_empty() && !source.complete() {
+    let native = native.unwrap_or_default();
+    if table.is_empty() && native.is_empty() && !source.complete() {
         moved.sources.push(source);
         return Ok(());
     }
@@ -208,6 +224,7 @@ fn one(
         Some(text) if is_there => Ok(text),
         existing => written(existing.as_deref(), path, table),
     };
+    let text = text.and_then(|text| with_native(text, &native, &mut source));
     let text = match text {
         Ok(text) => text,
         Err(error) => {
@@ -220,7 +237,7 @@ fn one(
     let mut next = Files::new(&files.top);
     next.changed.clone_from(&files.changed);
     drop(next.read(&config)?);
-    if !is_there {
+    if !is_there || !native.is_empty() {
         next.write(config, text);
         next.format();
     }

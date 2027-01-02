@@ -13,8 +13,8 @@ mod switches;
 use runtime::Runtime;
 pub use runtime::{
     OsFileSystem, RuntimeFileSystem, SeeMessages, fix_as_oxlint, fixes_as_oxlint, leave_files_with,
-    leave_out_unread_files_with, may_fix, messages_are_seen, not_written, on_unread_file,
-    refuse_scripts_with, see_messages, see_messages_with, tell_of_unread_file,
+    leave_out_unread_files_with, may_fix, messages_are_seen, not_written, on_template_tags,
+    on_unread_file, refuse_scripts_with, see_messages, see_messages_with, tell_of_unread_file,
 };
 #[derive(Clone)]
 pub struct LintServiceOptions {

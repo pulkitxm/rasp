@@ -379,6 +379,7 @@ struct OverrideCompiled {
 pub(crate) struct Plan {
     levels: BTreeMap<&'static str, Severity>,
     engine_levels: BTreeMap<String, Severity>,
+    uses_rules_by_language: bool,
     rule_filter: Vec<String>,
     overrides: Vec<OverrideCompiled>,
     custom: Vec<CustomCompiled>,
@@ -397,13 +398,16 @@ impl Plan {
                 rules::base_level(config, meta)
             } else if rule_filter.iter().any(|r| r == meta.id) {
                 match rules::base_level(config, meta) {
+                    Severity::Off if meta.strict == Severity::Off => Severity::Error,
                     Severity::Off => meta.strict,
                     level => level,
                 }
             } else {
                 Severity::Off
             };
-            _ = levels.insert(meta.id, level);
+            if level != Severity::Off {
+                _ = levels.insert(meta.id, level);
+            }
         }
         let overrides = config
             .overrides
@@ -454,9 +458,13 @@ impl Plan {
             .filter(|(id, _)| rules::meta(id).is_none())
             .filter_map(|(id, setting)| setting.level().map(|level| (id.clone(), level)))
             .collect();
+        let uses_rules_by_language = rules::by_language::rules().any(|(id, _)| {
+            levels.contains_key(id) || overrides.iter().any(|o| o.rules.contains_key(*id))
+        });
         Ok(Self {
             levels,
             engine_levels,
+            uses_rules_by_language,
             rule_filter: rule_filter.to_vec(),
             overrides,
             custom,
@@ -2637,8 +2645,35 @@ impl FilePlan<'_> {
                 o,
             );
         });
+        if self.plan.uses_rules_by_language {
+            for language in rules::by_language::of(lang, rel) {
+                self.by_language(language, &ctx, &mut out);
+            }
+        }
         end_like_the_rest(&mut out);
         self.guarded(rel, text, out)
+    }
+
+    fn by_language(
+        &self,
+        language: &rules::by_language::Language,
+        ctx: &FileCtx<'_>,
+        out: &mut Vec<Hit>,
+    ) {
+        let wanted: Vec<_> = language
+            .rules
+            .iter()
+            .filter(|(id, _)| self.level(id) != Severity::Off)
+            .copied()
+            .collect();
+        let found = (language.check)(ctx, &wanted, &self.options);
+        out.extend(found.into_iter().map(|(id, outcome, finding)| {
+            let level = match outcome {
+                rules::by_language::Outcome::Problem => self.level(id),
+                rules::by_language::Outcome::Unchecked => Severity::Warn,
+            };
+            (id.to_owned(), level, finding)
+        }));
     }
 
     fn custom_rules(&self, rel: &str) -> impl Iterator<Item = &CustomCompiled> {

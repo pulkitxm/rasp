@@ -112,6 +112,18 @@ impl Project {
             })
     }
 
+    pub(crate) fn manifest_of(&self, package: &str) -> Option<PackageJson> {
+        let disk = disk_at(&self.path);
+        self.path
+            .ancestors()
+            .skip(1)
+            .map(|folder| folder.join("node_modules"))
+            .filter(|modules| !is_behind_a_link(modules, package))
+            .map(|modules| modules.join(package))
+            .filter(|folder| folder.join("package.json").is_file())
+            .find_map(|folder| disk.read_package_json_in_directory(&folder).ok())
+    }
+
     pub(crate) fn turborepo(&self) -> Vec<Arc<TurboJson>> {
         let disk = disk_at(&self.path);
         self.path
@@ -127,6 +139,14 @@ impl Project {
             })
             .collect()
     }
+}
+
+fn is_behind_a_link(modules: &Utf8Path, package: &str) -> bool {
+    let manifest = modules.join(package).join("package.json");
+    manifest
+        .ancestors()
+        .take_while(|path| path.starts_with(modules))
+        .any(Utf8Path::is_symlink)
 }
 
 fn disk_at(path: &Utf8Path) -> OsFileSystem {

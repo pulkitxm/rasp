@@ -60,6 +60,7 @@ const fn step(source: Source, table: toml::Table) -> Move {
         source,
         path: &["deadcode"],
         beside: &[],
+        native: None,
         table,
         proof: PROOF,
         is_draft: false,

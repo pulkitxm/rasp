@@ -1,11 +1,16 @@
 use camino::Utf8Path;
 use oxc_diagnostics::OxcDiagnostic;
 use oxc_span::Span;
-use rasp_biome_rules::{Change, JsFileSource, Problem, check_options, problems, source_of};
+use rasp_biome_rules::{
+    Change, JsFileSource, Problem, check_options, problems, source_in_page, source_of,
+};
 use serde::de::Error;
 use serde_json::{Map, Value};
 
-use crate::context::{ContextHost, LintContext};
+use crate::{
+    context::{ContextHost, LintContext},
+    loader::HTML_EXTENSIONS,
+};
 
 const SCRIPTS: [&str; 8] = ["js", "cjs", "mjs", "jsx", "ts", "cts", "mts", "tsx"];
 
@@ -32,9 +37,9 @@ impl BiomeRule {
     }
 
     pub fn reads(ctx: &ContextHost) -> bool {
-        ctx.file_extension()
-            .and_then(std::ffi::OsStr::to_str)
-            .is_some_and(|extension| SCRIPTS.contains(&extension))
+        ctx.file_extension().and_then(std::ffi::OsStr::to_str).is_some_and(|extension| {
+            SCRIPTS.contains(&extension) || HTML_EXTENSIONS.contains(&extension)
+        })
     }
 
     pub fn run(&self, rule: &str, ctx: &LintContext) {
@@ -52,7 +57,10 @@ impl BiomeRule {
 
 pub fn biome_source<'c>(ctx: &'c LintContext) -> Option<(&'c Utf8Path, JsFileSource)> {
     let path = Utf8Path::from_path(ctx.file_path())?;
-    Some((path, source_of(path)?))
+    let is_page = path.extension().is_some_and(|extension| HTML_EXTENSIONS.contains(&extension));
+    let source =
+        if is_page { source_in_page(ctx.source_type().is_module()) } else { source_of(path)? };
+    Some((path, source))
 }
 
 pub fn tell_biome_problem(problem: Problem, ctx: &LintContext) {

@@ -1223,6 +1223,10 @@ fn open(raw: Vec<OsString>) -> Result<Opened> {
     let root = loaded.root.canonicalize().unwrap_or(loaded.root);
     let tree = Arc::new(config::Tree::new(&root, None)?);
     let home = tree.home(&root)?;
+    let javascript = home.config.lint.javascript.as_ref();
+    if javascript.is_some_and(crate::lint_javascript::JavascriptLint::reads_html) {
+        oxlint::read_html();
+    }
     Ok(Opened {
         extras,
         cwd,
@@ -4613,6 +4617,8 @@ fn list_rules(json: bool) -> Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
     let style = Style::stdout();
+    let longest = CATALOG.iter().map(|m| m.id.len()).max();
+    let width = longest.unwrap_or_default() + 2;
     for m in CATALOG {
         let fix = if m.fixable {
             style.green(" fix")
@@ -4621,7 +4627,7 @@ fn list_rules(json: bool) -> Result<ExitCode> {
         };
         writeln!(
             out,
-            "{:<22}{:<9}{:<9}{}  {}",
+            "{:<width$}{:<9}{:<9}{}  {}",
             style.bold(m.id),
             m.recommended.label(),
             m.strict.label(),

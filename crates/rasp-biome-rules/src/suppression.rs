@@ -2,9 +2,9 @@ use biome_analyze::{AnalyzerSuppression, Suppression, to_analyzer_suppressions};
 use biome_rowan::TextRange;
 use biome_suppression::{SuppressionDiagnostic, parse_suppression_comment};
 
-pub struct JsSuppression;
+pub struct CommentSuppression;
 
-impl Suppression for JsSuppression {
+impl Suppression for CommentSuppression {
     type Diagnostic = SuppressionDiagnostic;
 
     fn parse_comment<'a>(

@@ -75,7 +75,8 @@ impl Rule for NoUndef {
                 continue;
             };
 
-            if ctx.is_global_defined(name) {
+            let is_declared_in_page = || ctx.page_names().is_some_and(|page| page.declares(name));
+            if ctx.is_global_defined(name) || is_declared_in_page() {
                 continue;
             }
 

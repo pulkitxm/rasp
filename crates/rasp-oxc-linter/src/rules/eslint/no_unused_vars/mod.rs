@@ -24,7 +24,7 @@ use oxc_semantic::{AstNode, ScopeFlags, SymbolFlags};
 use oxc_span::{GetSpan, Span};
 
 use crate::{
-    context::{ContextHost, LintContext},
+    context::{ContextHost, LintContext, PageNames},
     rule::Rule,
     rules::eslint::no_unused_vars::options::VarsOption,
     utils::declarator_initializes,
@@ -238,9 +238,11 @@ impl Rule for NoUnusedVars {
             Symbol::collect_exported_local_names(ctx.module_record()),
         );
 
+        let page = ctx.page_names();
         for symbol in ctx.scoping().symbol_ids() {
             let symbol = Symbol::new(ctx, symbol);
-            if Self::should_skip_symbol(&symbol) {
+            let is_used_by_page = page.is_some_and(|page| Self::is_used_by_page(&symbol, page));
+            if is_used_by_page || Self::should_skip_symbol(&symbol) {
                 continue;
             }
 
@@ -261,6 +263,19 @@ impl Rule for NoUnusedVars {
 }
 
 impl NoUnusedVars {
+    fn is_used_by_page(symbol: &Symbol<'_, '_>, page: &PageNames) -> bool {
+        let is_import_or_variable = || {
+            matches!(
+                symbol.declaration().kind(),
+                AstKind::ImportSpecifier(_)
+                    | AstKind::ImportDefaultSpecifier(_)
+                    | AstKind::ImportNamespaceSpecifier(_)
+                    | AstKind::VariableDeclarator(_)
+            )
+        };
+        page.reads(symbol.name()) || (page.declares(symbol.name()) && is_import_or_variable())
+    }
+
     fn run_on_symbol_internal<'a>(
         &self,
         symbol: &Symbol<'_, 'a>,

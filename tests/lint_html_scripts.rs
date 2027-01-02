@@ -1,0 +1,249 @@
+use std::path::PathBuf;
+use std::process::{Command, Output};
+
+struct Repo {
+    _dir: tempfile::TempDir,
+    root: PathBuf,
+}
+
+impl Repo {
+    fn new(files: &[(&str, &str)]) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("repo");
+        std::fs::create_dir_all(&root).unwrap();
+        for (name, text) in files {
+            let path = root.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        let git = Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&root)
+            .status()
+            .unwrap();
+        assert!(git.success());
+        Self { _dir: dir, root }
+    }
+
+    fn output(&self, args: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(args)
+            .current_dir(&self.root)
+            .env("NO_COLOR", "1")
+            .env("RASP_NO_CACHE", "1")
+            .env_remove("GIT_DIR")
+            .env_remove("GITHUB_ACTIONS")
+            .env_remove("OXLINT_TSGOLINT_PATH")
+            .output()
+            .unwrap()
+    }
+
+    fn run(&self, args: &[&str]) -> (i32, String) {
+        let output = self.output(args);
+        let text = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+        (output.status.code().unwrap(), text.replace('\\', "/"))
+    }
+
+    fn places(&self) -> Vec<String> {
+        let output = self.output(&["lint", "--format", "json"]);
+        let out = String::from_utf8(output.stdout).unwrap();
+        let report: serde_json::Value = serde_json::from_str(&out).unwrap();
+        let found = report["diagnostics"].as_array().unwrap();
+        let mut places: Vec<String> = found
+            .iter()
+            .map(|item| {
+                let rule = item["rule"].as_str().unwrap();
+                let rule = rule.rsplit('/').next().unwrap();
+                format!("{rule} {}:{}", item["line"], item["column"])
+            })
+            .collect();
+        places.sort();
+        places
+    }
+
+    fn read(&self, name: &str) -> String {
+        std::fs::read_to_string(self.root.join(name)).unwrap()
+    }
+}
+
+fn config(html: &str, rules: &str) -> String {
+    format!(
+        "[lint.javascript]\nplugins = []\n{html}\n[lint.javascript.categories]\ncorrectness = \"off\"\n\n[lint.javascript.rules]\n{rules}"
+    )
+}
+
+const ON: &str = "html = true\n";
+const PAGE: &str = "<!doctype html>\n<html lang=\"en\">\n  <head>\n    <title>Shop</title>\n    <script>\n      let till = 3;\n      for (; till > 0; ) till -= 1;\n    </script>\n    <SCRIPT type=\"module\">debugger;</SCRIPT>\n  </head>\n  <body onclick=\"debugger\"></body>\n</html>\n";
+
+#[test]
+fn the_scripts_of_a_page_are_read_only_when_the_setting_asks_for_it() {
+    let rules = "no-debugger = \"error\"\n\"biome/use-while\" = \"error\"\n";
+    for (html, expected) in [
+        ("", vec![]),
+        ("html = false\n", vec![]),
+        (ON, vec!["no-debugger 9:27", "use-while 7:7"]),
+    ] {
+        let config = config(html, rules);
+        let repo = Repo::new(&[("rasp.toml", &config), ("a.js", ""), ("page.html", PAGE)]);
+        assert_eq!(repo.places(), expected, "{html}");
+    }
+}
+
+#[test]
+fn a_fix_lands_inside_of_the_script() {
+    let config = config(ON, "\"biome/use-while\" = \"error\"\n");
+    let repo = Repo::new(&[("rasp.toml", &config), ("page.html", PAGE)]);
+    let (code, out) = repo.run(&["lint", "--fix"]);
+    assert_eq!(code, 0, "{out}");
+    let expected = PAGE.replace("for (; till > 0; )", "while (till > 0)");
+    assert_eq!(repo.read("page.html"), expected);
+}
+
+#[test]
+fn data_and_templates_are_not_scripts() {
+    let config = config(ON, "no-debugger = \"error\"\n");
+    let page = "<script type=\"application/ld+json\">{ \"name\": 1 }</script>\n<script type=\"importmap\">{ \"imports\": {} }</script>\n<script type=\"text/x-template\"><p>debugger;</p></script>\n<!-- <script>debugger;</script> -->\n";
+    let repo = Repo::new(&[("rasp.toml", &config), ("page.html", page)]);
+    let (code, out) = repo.run(&["lint"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(!out.contains("page.html"), "{out}");
+}
+
+#[test]
+fn a_script_with_template_tags_is_named_and_makes_no_error() {
+    let config = config(ON, "no-debugger = \"error\"\n");
+    let page = "<script>\n  const title = {{ .Title | jsonify }};\n</script>\n<script>\n  debugger;\n</script>\n";
+    let repo = Repo::new(&[("rasp.toml", &config), ("head.html", page)]);
+    assert_eq!(repo.places(), ["no-debugger 5:3"]);
+    let (_, out) = repo.run(&["lint"]);
+    assert!(
+        out.contains("head.html: 1 script with template tags such as `{{ }}` not checked"),
+        "{out}"
+    );
+}
+
+#[test]
+fn importing_a_page_as_text_is_no_problem() {
+    let config = format!(
+        "{}\"import/default\" = \"error\"\n",
+        config(ON, "").replace("plugins = []", "plugins = [\"import\"]")
+    );
+    let script = "import page from \"./page.html\";\n\nexport const text = page;\n";
+    let repo = Repo::new(&[
+        ("rasp.toml", &config),
+        ("a.js", script),
+        ("page.html", PAGE),
+    ]);
+    assert_eq!(repo.places(), Vec::<String>::new());
+}
+
+#[test]
+fn moving_from_biome_keeps_the_scripts_and_styles_of_pages_checked() {
+    let biome = "{ \"linter\": { \"rules\": { \"preset\": \"none\", \"suspicious\": { \"noDebugger\": \"error\" }, \"correctness\": { \"noUnknownUnit\": \"error\" } } } }\n";
+    let page = PAGE.replace(
+        "<title>",
+        "<style>a { width: 1pixels; }</style>\n    <title>",
+    );
+    let repo = Repo::new(&[("biome.json", biome), ("page.html", &page)]);
+    let (code, out) = repo.run(&["config", "migrate"]);
+    assert_eq!(code, 0, "{out}");
+    let moved: toml::Table = toml::from_str(&repo.read("rasp.toml")).unwrap();
+    assert_eq!(
+        moved["lint"]["javascript"]["html"].as_bool(),
+        Some(true),
+        "{out}"
+    );
+    assert_eq!(
+        moved["rules"]["css-unknown-unit"].as_str(),
+        Some("error"),
+        "{out}"
+    );
+    let off = biome.replacen(
+        "{ ",
+        "{ \"html\": { \"linter\": { \"enabled\": false } }, ",
+        1,
+    );
+    let repo = Repo::new(&[("biome.json", &off), ("page.html", &page)]);
+    let (code, out) = repo.run(&["config", "migrate"]);
+    assert_eq!(code, 0, "{out}");
+    let moved: toml::Table = toml::from_str(&repo.read("rasp.toml")).unwrap();
+    assert!(moved["lint"]["javascript"].get("html").is_none(), "{out}");
+}
+
+#[test]
+fn the_scripts_of_a_page_know_the_names_of_each_other() {
+    let rules = "no-undef = \"error\"\nno-unused-vars = \"error\"\n";
+    let across = "<script>\n  function pay() {}\n  const price = 1;\n  const tip = 2;\n</script>\n<script>\n  pay();\n  price;\n</script>\n";
+    let modules = "<script type=\"module\">\n  import { tea } from \"./tea.js\";\n  const price = 1;\n  function pay() {}\n</script>\n<script type=\"module\">\n  price;\n  cup;\n</script>\n";
+    let repo = Repo::new(&[
+        ("rasp.toml", &config(ON, rules)),
+        ("tea.js", "export const tea = 1;\n"),
+        ("across.html", across),
+        ("modules.html", modules),
+    ]);
+    let expected = [
+        "no-undef 7:3",
+        "no-undef 8:3",
+        "no-undef 8:3",
+        "no-unused-vars 4:12",
+        "no-unused-vars 4:9",
+    ];
+    assert_eq!(repo.places(), expected);
+}
+
+#[test]
+fn moving_from_biome_names_the_json_of_pages_and_rules_that_read_types() {
+    let biome = "{ \"linter\": { \"rules\": { \"preset\": \"none\", \"complexity\": { \"useArrayFind\": \"error\" }, \"suspicious\": { \"noDoubleEquals\": \"error\" } } } }\n";
+    let page = "<script type=\"application/ld+json\">{}</script>\n";
+    let repo = Repo::new(&[("biome.json", biome), ("page.html", page), ("a.ts", "")]);
+    let (_, out) = repo.run(&["config", "migrate"]);
+    assert!(
+        out.contains("the JSON inside of `<script>` elements"),
+        "{out}"
+    );
+    let needed = "its equal typescript/prefer-find reads types: add `oxlint-tsgolint` to the devDependencies, install it and run `rasp config migrate` again";
+    assert!(
+        out.contains("complexity/useArrayFind") && out.contains(needed),
+        "{out}"
+    );
+    let moved: toml::Table = toml::from_str(&repo.read("rasp.toml")).unwrap();
+    let javascript = moved["lint"]["javascript"].as_table().unwrap();
+    assert!(!javascript.contains_key("type_aware"), "{out}");
+    let equal: toml::Value =
+        toml::from_str("options = [\"always\", { null = \"ignore\" }]\nlevel = \"error\"\n")
+            .unwrap();
+    assert_eq!(javascript["rules"]["eqeqeq"], equal, "{out}");
+}
+
+#[cfg(unix)]
+#[test]
+fn moving_from_biome_reads_types_when_the_package_for_it_is_there() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let biome = "{ \"linter\": { \"rules\": { \"preset\": \"none\", \"complexity\": { \"useArrayFind\": \"error\" } } } }\n";
+    let tool = "node_modules/.bin/tsgolint";
+    let repo = Repo::new(&[
+        ("biome.json", biome),
+        (".gitignore", "node_modules\n"),
+        ("a.ts", "export const a = 1;\n"),
+        (tool, "#!/bin/sh\ncat > /dev/null\n"),
+    ]);
+    let rights = std::fs::Permissions::from_mode(0o755);
+    std::fs::set_permissions(repo.root.join(tool), rights).unwrap();
+    let (code, out) = repo.run(&["config", "migrate"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("useArrayFind with `type_aware = true`"),
+        "{out}"
+    );
+    assert!(out.contains("every `rasp lint` takes longer"), "{out}");
+    let moved: toml::Table = toml::from_str(&repo.read("rasp.toml")).unwrap();
+    let javascript = moved["lint"]["javascript"].as_table().unwrap();
+    assert_eq!(javascript["type_aware"].as_bool(), Some(true), "{out}");
+    assert_eq!(
+        javascript["rules"]["typescript/prefer-find"].as_str(),
+        Some("error"),
+        "{out}"
+    );
+    let (code, out) = repo.run(&["lint"]);
+    assert_eq!(code, 0, "{out}");
+}

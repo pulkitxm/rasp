@@ -33,6 +33,7 @@ pub(crate) fn moves(files: &Files) -> Result<Vec<Move>> {
             source,
             path: &["lint", "actions"],
             beside: &[],
+            native: None,
             proof: PROOF,
             is_draft: false,
         }]);

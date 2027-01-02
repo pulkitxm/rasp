@@ -168,7 +168,7 @@ fn rules_json_lists_every_rule_and_explain_knows_each_one() {
     assert_eq!(run.code, Some(0), "{}", run.both());
     let rules: Value = serde_json::from_str(&run.stdout).unwrap();
     let rules = rules.as_array().unwrap();
-    assert_eq!(rules.len(), 17, "{}", run.stdout);
+    assert_eq!(rules.len(), 94, "{}", run.stdout);
     for rule in rules {
         for key in ["id", "summary", "recommended", "strict", "fixable"] {
             assert!(rule.get(key).is_some(), "{key} missing in {rule}");

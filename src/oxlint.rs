@@ -220,7 +220,7 @@ impl Invocation {
 pub(crate) fn is_lintable(path: &Path) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| oxc_linter::loader::LINTABLE_EXTENSIONS.contains(&ext))
+        .is_some_and(oxc_linter::loader::is_lintable)
         || crate::script::of_file(path) == Some(crate::script::ScriptKind::JavaScript)
 }
 
@@ -275,9 +275,21 @@ fn incomplete(left_out: &LeftOut) -> String {
         parts.push("the report of unused disable comments".to_owned());
     }
     format!(
-        "oxlint left out {}: the project's `oxlint-tsgolint` or `tsrs` package is not installed. Every other rule ran.",
-        parts.join(" and ")
+        "oxlint left out {}: the project's `oxlint-tsgolint` or `tsrs` package is not installed. Every other rule ran. For {}, add `oxlint-tsgolint` to the devDependencies, install it and run `rasp lint` again.",
+        parts.join(" and "),
+        needing_types(&left_out.names)
     )
+}
+
+fn needing_types(names: &[String]) -> String {
+    match names {
+        [] => "a complete run".to_owned(),
+        [only] => only.clone(),
+        [first, second] => format!("{first} and {second}"),
+        [first, second, rest @ ..] => {
+            format!("{first}, {second} and {} more", rest.len())
+        }
+    }
 }
 
 const fn could_not_run(result: &CliRunResult) -> bool {
@@ -388,6 +400,22 @@ fn guard() {
         })
     });
     oxc_linter::refuse_scripts_with(too_deep);
+    oxc_linter::on_template_tags(|path, scripts| {
+        let text = format!(
+            "{}: {} with template tags such as `{{{{ }}}}` not checked",
+            crate::slash::path(path),
+            plural(scripts, "script"),
+        );
+        crate::skipped::warn(path, &text);
+    });
+}
+
+pub(crate) fn can_read_types(root: &Path) -> bool {
+    oxc_linter::try_find_tsgolint_executable(root).is_ok()
+}
+
+pub(crate) fn read_html() {
+    oxc_linter::loader::read_scripts_of_html();
 }
 
 fn runner(command: LintCommand) -> CliRunner {

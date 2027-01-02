@@ -444,6 +444,21 @@ impl ConfigStore {
         Some(builtin_rules.len() + external_rules.len())
     }
 
+    pub fn tsgolint_rules(&self) -> Vec<String> {
+        let mut names: Vec<String> = std::iter::once(&self.base)
+            .chain(self.nested_configs.values())
+            .flat_map(|config| {
+                let overridden = config.overrides.iter().flat_map(|it| &it.rules.builtin_rules);
+                config.base.rules.iter().chain(overridden)
+            })
+            .filter(|(rule, config)| rule.is_tsgolint_rule() && config.severity.is_warn_deny())
+            .map(|(rule, _)| format!("{}/{}", rule.plugin_name(), rule.name()))
+            .collect();
+        names.sort_unstable();
+        names.dedup();
+        names
+    }
+
     pub fn has_tsgolint_rules(&self) -> bool {
         std::iter::once(&self.base).chain(self.nested_configs.values()).any(|config| {
             config.base.rules.iter().any(|(rule, _)| rule.is_tsgolint_rule())

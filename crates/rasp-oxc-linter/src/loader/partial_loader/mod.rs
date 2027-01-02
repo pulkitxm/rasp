@@ -1,12 +1,16 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use memchr::{memmem::Finder, memmem::FinderRev};
 use oxc_span::VALID_EXTENSIONS;
 
 use crate::loader::JavaScriptSource;
 
 mod astro;
+mod html;
 mod svelte;
 mod vue;
 pub use astro::AstroPartialLoader;
+pub use html::{HtmlPartialLoader, holds_template_tags};
 pub use svelte::SveltePartialLoader;
 pub use vue::VuePartialLoader;
 
@@ -24,21 +28,45 @@ pub const LINT_PARTIAL_LOADER_EXTENSIONS: &[&str] = &["vue", "astro", "svelte"];
 pub const LINTABLE_EXTENSIONS: &[&str] =
     constcat::concat_slices!([&str]: VALID_EXTENSIONS, LINT_PARTIAL_LOADER_EXTENSIONS);
 
+pub const HTML_EXTENSIONS: &[&str] = &["html", "htm"];
+
+static READS_HTML: AtomicBool = AtomicBool::new(false);
+
+pub fn read_scripts_of_html() {
+    READS_HTML.store(true, Ordering::Relaxed);
+}
+
+pub fn is_partial(ext: &str) -> bool {
+    LINT_PARTIAL_LOADER_EXTENSIONS.contains(&ext) || HTML_EXTENSIONS.contains(&ext)
+}
+
+pub fn is_lintable(ext: &str) -> bool {
+    LINTABLE_EXTENSIONS.contains(&ext)
+        || (HTML_EXTENSIONS.contains(&ext) && READS_HTML.load(Ordering::Relaxed))
+}
+
+pub fn lintable_extensions() -> Vec<&'static str> {
+    let html = HTML_EXTENSIONS.iter().filter(|ext| is_lintable(ext));
+    LINTABLE_EXTENSIONS.iter().chain(html).copied().collect()
+}
+
 /// Loader for a type of file which contains JS/TS code in certain parts.
 pub enum PartialLoader {
     Vue,
     Astro,
     Svelte,
+    Html,
 }
 
 impl PartialLoader {
     /// Get the [`PartialLoader`] for a file extension.
-    /// Returns `None` if `ext` is not one of [`LINT_PARTIAL_LOADER_EXTENSIONS`].
+    /// Returns `None` if `ext` is neither one of [`LINT_PARTIAL_LOADER_EXTENSIONS`] nor of [`HTML_EXTENSIONS`].
     pub fn from_ext(ext: &str) -> Option<Self> {
         match ext {
             "vue" => Some(Self::Vue),
             "astro" => Some(Self::Astro),
             "svelte" => Some(Self::Svelte),
+            "html" | "htm" => Some(Self::Html),
             _ => None,
         }
     }
@@ -52,6 +80,7 @@ impl PartialLoader {
             Self::Vue => VuePartialLoader::new(source_text).parse(),
             Self::Astro => AstroPartialLoader::new(source_text).parse(),
             Self::Svelte => SveltePartialLoader::new(source_text).parse(),
+            Self::Html => HtmlPartialLoader::new(source_text).parse(),
         };
 
         debug_assert!(
@@ -187,9 +216,9 @@ fn find_attribute<'a>(content: &'a str, target: &str) -> Option<AttributeValue<'
                     AttributeValue::Value(value)
                 }
                 Some(_) => {
-                    let end = rest
-                        .find(|c: char| c.is_whitespace() || matches!(c, '>' | '/'))
-                        .unwrap_or(rest.len());
+                    let end =
+                        rest.find(|c: char| c.is_whitespace() || c == '>').unwrap_or(rest.len());
+                    let end = end - usize::from(rest[..end].ends_with('/'));
                     let value = &rest[..end];
                     rest = &rest[end..];
                     AttributeValue::Value(value)

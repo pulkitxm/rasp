@@ -1,0 +1,46 @@
+name: Biome rules parity
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml
+    with:
+      target: x86_64-unknown-linux-musl
+
+  compare:
+    name: CSS, HTML and JSON rules against Biome
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      BIOME_VERSION: 2.6.4
+      BIOME_COMMIT: 56538746c00fcd8e3ef8bad0a9bc59f024dc422d
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rasp-x86_64-unknown-linux-musl
+          path: ${{ runner.temp }}/rasp
+      - name: Install Biome and its examples
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          tar -xf rasp/rasp-x86_64-unknown-linux-musl.tar.xz -C rasp rasp
+          mkdir -p against/projects
+          npm install --silent --ignore-scripts --prefix against/tools "@biomejs/biome@$BIOME_VERSION"
+          git init -q against/specs
+          git -C against/specs remote add origin https://github.com/biomejs/biome
+          git -C against/specs sparse-checkout set crates/biome_css_analyze/tests/specs crates/biome_html_analyze/tests/specs crates/biome_json_analyze/tests/specs
+          git -C against/specs fetch -q --depth 1 --filter=blob:none origin "$BIOME_COMMIT"
+          git -C against/specs checkout -q FETCH_HEAD
+      - name: Compare on the examples of Biome
+        run: |
+          cd "$RUNNER_TEMP/against"
+          python3 -I "$GITHUB_WORKSPACE/scripts/biome-parity.py" ../rasp/rasp tools/node_modules/.bin/biome specs/crates "$GITHUB_WORKSPACE/src/rules/by_language.rs" .

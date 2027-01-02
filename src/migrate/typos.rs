@@ -115,6 +115,7 @@ fn imported(path: &Path, name: &str, keys: &'static [&'static str], settings: Ta
         source,
         path: &["spell"],
         beside: &["strict"],
+        native: None,
         table,
         proof: PROOF,
         is_draft: false,

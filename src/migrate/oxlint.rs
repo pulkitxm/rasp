@@ -50,6 +50,7 @@ const fn step(source: Source, table: Table) -> Move {
         source,
         path: PATH,
         beside: &[],
+        native: None,
         table,
         proof: Proof::Scripts,
         is_draft: false,

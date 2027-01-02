@@ -299,7 +299,7 @@ fn a_setting_without_a_place_in_the_table_keeps_the_old_file() {
 
 #[test]
 fn the_rules_of_biome_move_over_and_the_ones_without_an_equal_are_named() {
-    let biome = "{\n  \"javascript\": { \"globals\": [\"shop\"] },\n  \"linter\": {\n    \"rules\": {\n      \"recommended\": false,\n      \"suspicious\": { \"noDebugger\": \"error\", \"noAlert\": \"off\", \"noAssignInExpressions\": \"error\", \"noDuplicateDependencies\": \"error\" },\n      \"style\": { \"noShouting\": \"warn\" }\n    }\n  },\n  \"overrides\": [{ \"includes\": [\"**/*.test.js\"], \"linter\": { \"rules\": { \"suspicious\": { \"noDebugger\": \"off\" } } } }]\n}\n";
+    let biome = "{\n  \"javascript\": { \"globals\": [\"shop\"] },\n  \"linter\": {\n    \"rules\": {\n      \"recommended\": false,\n      \"suspicious\": { \"noDebugger\": \"error\", \"noAlert\": \"off\", \"noAssignInExpressions\": \"error\" },\n      \"correctness\": { \"noUnresolvedImports\": \"error\" },\n      \"style\": { \"noShouting\": \"warn\" }\n    }\n  },\n  \"overrides\": [{ \"includes\": [\"**/*.test.js\"], \"linter\": { \"rules\": { \"suspicious\": { \"noDebugger\": \"off\" } } } }]\n}\n";
     let repo = Repo::new(&[
         ("biome.json", biome),
         ("a.js", "debugger;\n"),
@@ -310,7 +310,7 @@ fn the_rules_of_biome_move_over_and_the_ones_without_an_equal_are_named() {
     for said in [
         "the lint rules of biome.json -> [lint.javascript] in rasp.toml",
         "imported 3 rules that rasp has as well",
-        "not imported suspicious/noDuplicateDependencies: rasp has no equal rule",
+        "not imported correctness/noUnresolvedImports: rasp has no equal rule",
         "not imported style/noShouting: not a rule of the Biome that rasp knows",
         "not imported the proof: Biome is not in node_modules",
     ] {
@@ -337,6 +337,11 @@ fn the_globals_that_biome_knows_by_itself_stay_known() {
 
 #[test]
 fn the_recommended_rules_of_biome_are_carried_over_without_being_written_down() {
+    let left = "recommended by Biome, and rasp has no equal rule";
+    let query = ("a.graphql", "query Shop {\n  name\n}\n");
+    let (code, out) = Repo::new(&[("biome.json", "{}\n"), query]).run(&["config", "migrate"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains(left), "{out}");
     let repo = Repo::new(&[
         (
             "biome.json",
@@ -346,14 +351,11 @@ fn the_recommended_rules_of_biome_are_carried_over_without_being_written_down() 
             "a.js",
             "export const load = (a) => { a = 1; return a; };\nexport const x = [1, , 2];\n",
         ),
-        ("a.css", "a { color: red; }\n"),
+        ("a.html", "<p>Hello</p>\n"),
     ]);
     let (code, out) = repo.run(&["config", "migrate"]);
     assert_eq!(code, 0, "{out}");
-    assert!(
-        out.contains("recommended by Biome, and rasp has no equal rule"),
-        "{out}"
-    );
+    assert!(!out.contains(left), "{out}");
     assert!(
         out.contains("correctness/noUnusedImports: no-unused-vars finds it as well"),
         "{out}"
@@ -637,27 +639,75 @@ fn rules_for_a_language_without_files_and_rules_about_biome_json_keep_nothing() 
     let (code, out) = repo.run(&["config", "migrate"]);
     assert_eq!(code, 0, "{out}");
     assert!(
-        out.contains("not imported suspicious/noEmptyBlock: rasp has no equal rule"),
+        out.contains("imported 1 rule for CSS, HTML or JSON into [rules], which `rasp check` runs"),
         "{out}"
     );
+    let moved: toml::Table = toml::from_str(&repo.read("rasp.toml")).unwrap();
+    assert_eq!(moved["rules"]["css-empty-block"].as_str(), Some("error"));
 }
 
 #[test]
-fn a_rule_that_biome_also_runs_on_html_is_named_when_there_is_html_to_lint() {
+fn the_rules_for_css_move_to_the_rules_of_rasp_check() {
+    let biome = r#"{
+  "files": { "includes": ["**", "!old"] },
+  "linter": { "rules": { "preset": "none",
+    "correctness": { "noUnknownUnit": "error", "noUnknownFunction": { "level": "warn", "options": { "ignore": ["shop"] } } },
+    "style": { "noDescendingSpecificity": "error" },
+    "suspicious": { "noUselessEscapeInString": "error", "noEmptyBlock": "off" } } },
+  "overrides": [{ "includes": ["legacy/**"], "linter": { "rules": { "style": { "noDescendingSpecificity": "off" } } } }]
+}
+"#;
+    let text = "nav a { width: 1pixels; }\na { width: shop(1); }\n";
+    let own = "[rules]\nno-em-dash = \"error\"\n\n[[overrides]]\nfiles = [\"*.md\"]\nrules = { no-em-dash = \"off\" }\n";
+    let repo = Repo::new(&[
+        ("biome.json", biome),
+        ("rasp.toml", own),
+        ("a.css", text),
+        ("old/a.css", text),
+        ("legacy/a.css", text),
+    ]);
+    let (code, out) = repo.run(&["config", "migrate"]);
+    assert_eq!(code, 0, "{out}");
+    let moved: toml::Table = toml::from_str(&repo.read("rasp.toml")).unwrap();
+    let rules: toml::Table = toml::from_str(
+        "no-em-dash = \"error\"\ncss-descending-specificity = \"error\"\ncss-unknown-function = { level = \"warn\", ignore = [\"shop\"] }\ncss-unknown-unit = \"error\"\ncss-useless-escape-in-string = \"error\"\n",
+    )
+    .unwrap();
+    assert_eq!(moved["rules"].as_table(), Some(&rules), "{out}");
+    assert_eq!(moved["overrides"].as_array().unwrap().len(), 3, "{out}");
+    let (code, out) = repo.run(&["check", "--format", "compact"]);
+    assert_eq!(code, 1, "{out}");
+    let found: Vec<&str> = out.lines().filter(|line| line.contains("[css-")).collect();
+    assert_eq!(found.len(), 3, "{out}");
+    assert!(found.iter().all(|line| !line.starts_with("old/")), "{out}");
+    let before = repo.read("rasp.toml");
+    let (code, out) = repo.run(&["config", "migrate"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(repo.read("rasp.toml"), before, "{out}");
+}
+
+#[test]
+fn a_rule_that_biome_also_runs_on_html_moves_twice_when_there_is_html_to_check() {
     let rules = "\"linter\": { \"rules\": { \"preset\": \"none\", \"a11y\": { \"useHtmlLang\": \"error\" } } }";
-    let of_html = "not imported a11y/useHtmlLang: rasp finds it in JavaScript and TypeScript, not in the html files";
-    let is_named = |biome: &str, page: &str| {
+    let moved = |biome: &str, page: &str| {
         let text = ("a.jsx", "export const a = <p>Hello</p>;\n");
         let repo = Repo::new(&[("biome.json", biome), text, (page, "<html></html>\n")]);
         let (code, out) = repo.run(&["config", "migrate"]);
         assert_eq!(code, 0, "{out}");
-        out.contains(of_html)
+        assert!(!out.contains("not imported a11y/useHtmlLang"), "{out}");
+        let moved: toml::Table = toml::from_str(&repo.read("rasp.toml")).unwrap();
+        let of_html = moved
+            .get("rules")
+            .and_then(|rules| rules.get("html-html-lang"));
+        let of_jsx = &moved["lint"]["javascript"]["rules"]["jsx-a11y/html-has-lang"];
+        assert_eq!(of_jsx.as_str(), Some("error"), "{out}");
+        of_html.and_then(toml::Value::as_str).map(str::to_owned)
     };
     let both = format!("{{ {rules} }}\n");
-    assert!(is_named(&both, "index.html"));
-    assert!(!is_named(&both, "index.txt"));
+    assert_eq!(moved(&both, "index.html").as_deref(), Some("error"));
+    assert_eq!(moved(&both, "index.txt"), None);
     let off = format!("{{ {rules}, \"html\": {{ \"linter\": {{ \"enabled\": false }} }} }}\n");
-    assert!(!is_named(&off, "index.html"));
+    assert_eq!(moved(&off, "index.html"), None);
 }
 
 #[test]
@@ -684,14 +734,14 @@ fn a_rule_that_finds_less_than_the_one_of_biome_is_named_and_keeps_the_file() {
     let config = |level: &str| {
         format!(
             r#"{{ "linter": {{ "rules": {{ "preset": "none",
-  "correctness": {{ "noVueReservedProps": "{level}" }},
-  "suspicious": {{ "noDuplicateDependencies": "{level}", "noVar": "error" }} }} }},
+  "correctness": {{ "noVueReservedProps": "{level}", "noUnresolvedImports": "{level}" }},
+  "suspicious": {{ "noVar": "error" }} }} }},
   "assist": {{ "enabled": false }}, "formatter": {{ "enabled": false }} }}
 "#
         )
     };
     let rest = "not imported the rest of correctness/noVueReservedProps: the equal rule is on, but it finds less than Biome's";
-    let none = "not imported suspicious/noDuplicateDependencies: rasp has no equal rule";
+    let none = "not imported correctness/noUnresolvedImports: rasp has no equal rule";
     for (level, is_narrower) in [("error", true), ("off", false)] {
         let repo = Repo::new(&[
             ("biome.json", &config(level)),

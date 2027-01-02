@@ -7,6 +7,8 @@ mod globs;
 mod ini;
 #[cfg(feature = "js")]
 mod knip;
+#[cfg(feature = "js")]
+mod native;
 mod own;
 #[cfg(feature = "js")]
 mod oxlint;
