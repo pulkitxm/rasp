@@ -2572,6 +2572,10 @@ fn fixes_on_its_own(path: &Path) -> bool {
     )
 }
 
+fn knows_its_fixes(path: &Path) -> bool {
+    fixes_on_its_own(path) && !matches!(linter(path), Some(Linter::Swiftlint | Linter::Dart))
+}
+
 fn is_kept(path: &Path) -> bool {
     let text = engine::read_bytes(path).and_then(engine::decode);
     text.is_some_and(|text| crate::keep::of(path, &text, crate::keep::Change::Content).is_some())
@@ -2696,7 +2700,12 @@ fn keep_found(root: &Path, found: &mut [Found], fix: bool, lenient_ruby: &BTreeS
         ask_fixers(root, found, Asked::KeptFiles, lenient_ruby);
     }
     let could_change = |item: &Found| {
-        !item.fixes.is_empty() || fix && item.has_fix && fixes_on_its_own(&root.join(&item.path))
+        let by_its_tool = if fix {
+            fixes_on_its_own
+        } else {
+            knows_its_fixes
+        };
+        !item.fixes.is_empty() || item.has_fix && by_its_tool(&root.join(&item.path))
     };
     let paths: HashSet<&str> = found
         .iter()
@@ -2725,6 +2734,7 @@ fn keep_found(root: &Path, found: &mut [Found], fix: bool, lenient_ruby: &BTreeS
             && could_change(item)
         {
             item.fixes.clear();
+            item.has_fix = false;
             item.message = format!("{} ({})", item.message, keep.note()).into();
         }
     }
@@ -3006,6 +3016,7 @@ fn to_diagnostics(
     root: &Path,
     found: Vec<Found>,
     stopped: &BTreeSet<Place>,
+    is_fixed: bool,
 ) -> Result<Vec<Diagnostic>> {
     let mut shown = ShownLines::default();
     let mut shown_as = |item: Found| {
@@ -3015,6 +3026,7 @@ fn to_diagnostics(
         if severity == Severity::Off {
             return Ok(None);
         }
+        let by_its_tool = item.has_fix && !is_fixed && knows_its_fixes(&root.join(&item.path));
         let diagnostic = Diagnostic {
             source: Some(shown.line(root, &item.path, item.line)),
             rule,
@@ -3025,7 +3037,7 @@ fn to_diagnostics(
             end_line: item.end_line,
             end_column: item.end_column,
             message: item.message,
-            fixable: !item.fixes.is_empty(),
+            fixable: by_its_tool || !item.fixes.is_empty(),
             unsafe_fix: false,
         };
         crate::lsp::details::record(&diagnostic, || Detail::default().with_fix(item.fixes, true));
@@ -3216,7 +3228,7 @@ pub(crate) fn lint(
         placed.plan.set_level(rule, &placed.rel)
     });
     crate::lsp::details::notes(&unchecked);
-    outcome.diagnostics = to_diagnostics(&plans, root, found, &stopped)?;
+    outcome.diagnostics = to_diagnostics(&plans, root, found, &stopped, fix)?;
     skipped.extend(lintable.turned_off);
     outcome.count_files(root, files, skipped, unlinted);
     outcome.duration = started.elapsed();
@@ -3750,8 +3762,14 @@ mod tests {
                 fixes: Vec::new(),
             })
             .collect();
-        let diagnostics =
-            to_diagnostics(&Plans::new(&root, &tree), &root, found, &BTreeSet::new()).unwrap();
+        let diagnostics = to_diagnostics(
+            &Plans::new(&root, &tree),
+            &root,
+            found,
+            &BTreeSet::new(),
+            false,
+        )
+        .unwrap();
         assert_eq!((diagnostics.len(), diagnostics.capacity()), (files, files));
         for told in &diagnostics {
             let number = told.path.trim_end_matches(".md");

@@ -1354,7 +1354,7 @@ fn found(path: &str, offense: Offense) -> Found {
         end_line,
         end_column,
         message: offense.message.into(),
-        has_fix: true,
+        has_fix: offense.status == Status::Uncorrected,
         fixes: Vec::new(),
     }
 }
