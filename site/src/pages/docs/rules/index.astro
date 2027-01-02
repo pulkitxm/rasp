@@ -1,31 +1,60 @@
 ---
 import Docs from "../../../layouts/Docs.astro";
+import biomeRules from "../../../data/biome-rules.json";
+import { inline } from "../../../data/markup";
+import { ruleDocs } from "../../../data/rules";
 import { reference } from "../../../data/site";
 
 const label = (value: string) => (value === "warn" ? "warning" : value);
+const native = reference.rules;
+const groups = [
+  {
+    title: "Rules for CSS",
+    id: "css",
+    text: "They read `.css` files and the styles in `.html` files. All of them are off until you turn them on.",
+    rules: native.filter((rule) => rule.id.startsWith("css-")),
+  },
+  {
+    title: "Rules for HTML",
+    id: "html",
+    text: "They read `.html` files. All of them are off until you turn them on.",
+    rules: native.filter((rule) => rule.id.startsWith("html-")),
+  },
+];
+const general = native.filter(
+  (rule) => !groups.some((group) => group.rules.includes(rule)),
+);
+const sentence = (text: string) => text.split(/(?<=\.)\s/)[0];
 const fixable = reference.rules.filter((rule) => rule.fixable).length;
 ---
 
 <Docs
   title="Rules"
-  description="Every native rasp rule, its level in each preset, whether it autofixes and how to configure it."
+  description="Every rule of rasp check and the rules that rasp lint took over from Biome: what each one finds, its level in each preset and how to turn it on or off."
 >
   <h1>Rules</h1>
   <p class="lead">
-    rasp ships {reference.rules.length} native rules that{" "}
-    <a href="/docs/commands/check/">rasp check</a> runs over the text files of
-    the project.{" "}
-    {reference.rules.filter((rule) => !/^(css|html)-/.test(rule.id)).length} of
-    them look at every language or at JSON, the others at CSS or HTML. {fixable}{" "}
-    of them fix themselves with <code>rasp --fix</code>. This page lists them
-    all and explains how levels, presets, overrides and suppressions fit
-    together.
+    A rule finds one kind of mistake. This page lists the {native.length} rules
+    of <a href="/docs/commands/check/">rasp check</a> and the{" "}
+    {Object.keys(biomeRules).length} rules for JavaScript and TypeScript that{" "}
+    <a href="/docs/commands/lint/">rasp lint</a> took over from Biome. Each has
+    a page with a wrong and a right example.
   </p>
-
-  <h2>All rules</h2>
   <p>
-    The levels come from <code>rasp rules --json</code> when this site is built.
-    Click a rule for what it flags, an example, how to fix it and its options.
+    To turn a rule on or off, name it with a level in <code>rasp.toml</code>:
+  </p>
+  <pre data-title="rasp.toml"><code>{`[rules]
+css-unknown-property = "error"
+trailing-whitespace = "off"
+
+[lint.javascript.rules]
+"biome/use-while" = "error"`}</code></pre>
+
+  <h2 id="all">Rules for every project</h2>
+  <p>
+    {fixable} of the rules repair what they find with <code>rasp --fix</code>.
+    The columns <code>recommended</code> and <code>strict</code> show the level
+    in each <a href="#levels-and-presets">preset</a>.
   </p>
   <table>
     <thead>
@@ -38,7 +67,7 @@ const fixable = reference.rules.filter((rule) => rule.fixable).length;
       </tr>
     </thead>
     <tbody>
-      {reference.rules.map((rule) => (
+      {general.map((rule) => (
         <tr>
           <td>
             <a href={`/docs/rules/${rule.id}/`}>
@@ -49,6 +78,59 @@ const fixable = reference.rules.filter((rule) => rule.fixable).length;
           <td>{label(rule.strict)}</td>
           <td>{rule.fixable ? "yes" : "no"}</td>
           <td>{rule.summary}</td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
+  {groups.map((group) => (
+    <>
+      <h2 id={group.id}>{group.title}</h2>
+      <p set:html={inline(group.text)} />
+      <table>
+        <thead>
+          <tr>
+            <th>Rule</th>
+            <th>What it does</th>
+          </tr>
+        </thead>
+        <tbody>
+          {group.rules.map((rule) => (
+            <tr>
+              <td>
+                <a href={`/docs/rules/${rule.id}/`}>
+                  <code>{rule.id}</code>
+                </a>
+              </td>
+              <td>{rule.summary}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  ))}
+
+  <h2 id="biome">Rules from Biome</h2>
+  <p>
+    <code>rasp lint</code> has these rules for JavaScript and TypeScript next to{" "}
+    <a href="/docs/commands/lint/#configuration">those of oxlint</a>. Each is
+    off until you name it under <code>[lint.javascript.rules]</code>.
+  </p>
+  <table>
+    <thead>
+      <tr>
+        <th>Rule</th>
+        <th>What it finds</th>
+      </tr>
+    </thead>
+    <tbody>
+      {Object.entries(biomeRules).map(([name, rule]) => (
+        <tr>
+          <td>
+            <a href={`/docs/rules/biome/${name}/`}>
+              <code>biome/{name}</code>
+            </a>
+          </td>
+          <td set:html={inline(sentence(rule.finds))} />
         </tr>
       ))}
     </tbody>
@@ -109,72 +191,10 @@ rules = { debug-leftovers = "off" }`}</code></pre>
 
   <h2>Options</h2>
   <p>
-    21 rules take options. The page of each rule lists its own, and this table
-    shows those of the rules for all files. Write the rule as a table with{" "}
-    <code>level</code> and the option:
+    21 rules take options. Write the rule as a table with <code>level</code> and
+    the option, as <code>max-lines</code> above. The page of a rule lists its
+    options and their defaults.
   </p>
-  <table>
-    <thead>
-      <tr>
-        <th>Rule</th>
-        <th>Option</th>
-        <th>Default</th>
-      </tr>
-    </thead>
-    <tbody>
-      <tr>
-        <td>
-          <a href="/docs/rules/max-lines/">
-            <code>max-lines</code>
-          </a>
-        </td>
-        <td>
-          <code>max</code>, lines per file
-        </td>
-        <td>
-          <code>800</code>
-        </td>
-      </tr>
-      <tr>
-        <td>
-          <a href="/docs/rules/max-file-size/">
-            <code>max-file-size</code>
-          </a>
-        </td>
-        <td>
-          <code>max_bytes</code>, bytes per file
-        </td>
-        <td>
-          <code>1048576</code>
-        </td>
-      </tr>
-      <tr>
-        <td>
-          <a href="/docs/rules/no-comments/">
-            <code>no-comments</code>
-          </a>
-        </td>
-        <td>
-          <code>allow</code>, regular expressions for comments to keep, and{" "}
-          <code>examples</code>, whether code examples count
-        </td>
-        <td>
-          none and <code>false</code>
-        </td>
-      </tr>
-      <tr>
-        <td>
-          <a href="/docs/rules/debug-leftovers/">
-            <code>debug-leftovers</code>
-          </a>
-        </td>
-        <td>
-          <code>allow_paths</code>, path prefixes where debug calls are fine
-        </td>
-        <td>none</td>
-      </tr>
-    </tbody>
-  </table>
 
   <h2>Fixing</h2>
   <p>
@@ -205,18 +225,18 @@ rules = { debug-leftovers = "off" }`}</code></pre>
     <a href="/docs/configuration/#custom">Configuration</a>.
   </p>
 
-  <h2>Engine rules</h2>
+  <h2>Rules of the linters</h2>
   <p>
-    The rules on this page are rasp's own.{" "}
-    <a href="/docs/commands/lint/">rasp lint</a> and{" "}
-    <a href="/docs/commands/spell/">rasp spell</a> report findings from bundled
-    engines, named with a prefix like <code>sqruff/LT01</code> or{" "}
-    <code>shellcheck/SC2086</code>. Their levels go in the same{" "}
-    <code>[rules]</code> table, either one rule at a time or for a whole family
-    such as <code>sqruff = "warn"</code>. ruff and oxlint are the exception: set
-    their levels in <code>[lint.python]</code> or <code>ruff.toml</code> for
-    ruff, and in <code>[lint.javascript]</code> or <code>.oxlintrc.json</code>{" "}
-    for oxlint. See <a href="/docs/configuration/#rules">Configuration</a>.
+    <a href="/docs/commands/lint/">rasp lint</a> also reports the findings of
+    the linter for each language, named with a prefix such as{" "}
+    <code>sqruff/LT01</code> or <code>shellcheck/SC2086</code>. Set their levels
+    in the same <code>[rules]</code> table, one rule at a time or a whole family
+    such as <code>sqruff = "warn"</code>. The rules of ruff and oxlint are set
+    there too, by names such as <code>ruff/F401</code> and{" "}
+    <code>oxlint/eslint/no-debugger</code>, but only one at a time. Their groups
+    and options go under <code>[lint.python]</code> and{" "}
+    <code>[lint.javascript]</code>. See the{" "}
+    <a href="/docs/configuration/#rules">[rules] table</a>.
   </p>
 
   <h2>Related</h2>

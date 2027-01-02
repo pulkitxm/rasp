@@ -1,0 +1,659 @@
+{
+  "no-em-dash": {
+    "path": "notes.md",
+    "wrong": "Fast <U+2014> and small.\nEnd<U+2014>here.",
+    "output": "notes.md:1:6: warning [no-em-dash] em-dash found; use a comma, colon or separate sentence\nnotes.md:2:4: warning [no-em-dash] em-dash found; use a comma, colon or separate sentence",
+    "right": "Fast, and small.\nEnd: here.",
+    "legend": "`<U+2014>` stands for the em-dash character."
+  },
+  "no-comments": {
+    "path": "src/total.ts",
+    "config": "[rules]\nno-comments = \"error\"",
+    "wrong": "// eslint-disable-next-line no-console\n/*! MIT license */\n// compute the total\nexport const total = 1; // trailing note",
+    "output": "src/total.ts:3:1: error [no-comments] comment found: // compute the total\nsrc/total.ts:4:25: error [no-comments] comment found: // trailing note",
+    "right": "export const total = 1;"
+  },
+  "secrets": {
+    "path": "deploy.env",
+    "wrong": "AWS_KEY=\u0041KIAABCDEFGHIJKLMNOP",
+    "output": "deploy.env:1:9: error [secrets] possible AWS access key committed",
+    "right": "AWS_KEY=${AWS_KEY}"
+  },
+  "conflict-markers": {
+    "path": "src/merge.ts",
+    "wrong": "<<<<<<< HEAD\nconst a = 1;\n=======\nconst a = 2;\n>>>>>>> feature",
+    "output": "src/merge.ts:1:1: error [conflict-markers] merge conflict marker\nsrc/merge.ts:5:1: error [conflict-markers] merge conflict marker",
+    "right": "const a = 2;"
+  },
+  "invisible-unicode": {
+    "path": "src/auth.ts",
+    "wrong": "const admin = false;<U+202E> // check\nconst z<U+200B> = 1;",
+    "output": "src/auth.ts:1:21: error [invisible-unicode] invisible character U+202E\nsrc/auth.ts:2:8: error [invisible-unicode] invisible character U+200B",
+    "right": "const admin = false; // check\nconst z = 1;",
+    "legend": "`<U+202E>` and `<U+200B>` stand for the invisible characters."
+  },
+  "debug-leftovers": {
+    "path": "src/cart.py",
+    "wrong": "def total(items):\n    breakpoint()\n    return sum(items)",
+    "output": "src/cart.py:2:5: warning [debug-leftovers] debug leftover `breakpoint()`",
+    "right": "def total(items):\n    return sum(items)"
+  },
+  "trailing-whitespace": {
+    "path": "src/cart.py",
+    "wrong": "def total(items):\n    items = list(items)\n    return sum(items)   ",
+    "output": "src/cart.py:3:22: warning [trailing-whitespace] trailing whitespace",
+    "right": "def total(items):\n    items = list(items)\n    return sum(items)"
+  },
+  "final-newline": {
+    "path": "src/a.ts",
+    "wrong": "let a = 1;<END>",
+    "output": "src/a.ts:1:11: warning [final-newline] missing final newline",
+    "right": "let a = 1;<LF>\n<END>",
+    "legend": "`<LF>` stands for the line ending, and `<END>` for the end of the file."
+  },
+  "no-crlf": {
+    "path": "src/a.ts",
+    "config": "[rules]\nno-crlf = \"error\"",
+    "wrong": "let a = 1;<CR><LF>\nlet b = 2;<CR><LF>",
+    "output": "src/a.ts:1:11: error [no-crlf] CRLF line ending\nsrc/a.ts:2:11: error [no-crlf] CRLF line ending",
+    "right": "let a = 1;<LF>\nlet b = 2;<LF>",
+    "legend": "`<CR><LF>` stands for a Windows line ending, and `<LF>` for a Unix one."
+  },
+  "max-lines": {
+    "path": "src/prices.ts",
+    "config": "[rules]\nmax-lines = { level = \"warn\", max = 3 }",
+    "wrong": "export const tea = 3;\nexport const milk = 1;\nexport const sugar = 2;\nexport const bread = 4;",
+    "output": "src/prices.ts:1:1: warning [max-lines] 4 lines, budget is 3",
+    "right": "export const tea = 3;\nexport const milk = 1;\nexport const sugar = 2;"
+  },
+  "max-file-size": {
+    "path": "data/prices.json",
+    "config": "[rules]\nmax-file-size = { level = \"warn\", max_bytes = 70 }",
+    "wrong": "{ \"tea\": 3, \"milk\": 1, \"sugar\": 2, \"bread\": 4, \"butter\": 6, \"honey\": 8, \"salt\": 1 }",
+    "output": "data/prices.json:1:1: warning [max-file-size] 84 bytes, budget is 70",
+    "right": "{ \"tea\": 3, \"milk\": 1 }"
+  },
+  "json-syntax": {
+    "path": "config/app.json",
+    "wrong": "{\n  \"name\": \"shop\",\n  \"private\": true,\n}",
+    "output": "config/app.json:4:1: error [json-syntax] invalid JSON: key must be a string at line 4 column 1",
+    "right": "{\n  \"name\": \"shop\",\n  \"private\": true\n}"
+  },
+  "json-duplicate-keys": {
+    "path": "package.json",
+    "wrong": "{\n  \"scripts\": {\n    \"build\": \"tsc\",\n    \"test\": \"vitest\",\n    \"build\": \"tsc --watch\"\n  }\n}",
+    "output": "package.json:5:5: error [json-duplicate-keys] the key \"build\" is already on line 3 of this object, and most programs read only the last one",
+    "right": "{\n  \"scripts\": {\n    \"build\": \"tsc\",\n    \"test\": \"vitest\",\n    \"build:watch\": \"tsc --watch\"\n  }\n}"
+  },
+  "toml-syntax": {
+    "path": "Cargo.toml",
+    "wrong": "name =",
+    "output": "Cargo.toml:1:7: error [toml-syntax] invalid TOML: string values must be quoted, expected literal string",
+    "right": "name = \"shop\""
+  },
+  "lockfile-conflict": {
+    "path": "web",
+    "tree": true,
+    "wrong": "web/package.json\nweb/package-lock.json\nweb/yarn.lock",
+    "output": "web/package.json:1:1: error [lockfile-conflict] lockfiles from 2 package managers: npm, yarn",
+    "right": "web/package.json\nweb/package-lock.json"
+  },
+  "todo-comments": {
+    "path": "src/cart.py",
+    "config": "[rules]\ntodo-comments = \"warn\"",
+    "wrong": "# TODO: remove\nx = 1  # FIXME later",
+    "output": "src/cart.py:1:1: warning [todo-comments] TODO marker\nsrc/cart.py:2:8: warning [todo-comments] FIXME marker",
+    "right": "x = 1"
+  },
+  "no-smart-quotes": {
+    "path": "src/a.ts",
+    "config": "[rules]\nno-smart-quotes = \"warn\"",
+    "wrong": "const s = “hello”;",
+    "output": "src/a.ts:1:11: warning [no-smart-quotes] curly quote in code\nsrc/a.ts:1:17: warning [no-smart-quotes] curly quote in code",
+    "right": "const s = \"hello\";"
+  },
+  "css-baseline": {
+    "path": "app.css",
+    "config": "[rules]\ncss-baseline = \"error\"",
+    "wrong": "a { backdrop-filter: blur(4px); }",
+    "output": "app.css:1:5: error [css-baseline] CSS property backdrop-filter isn't part of the chosen Baseline.",
+    "right": "@supports (backdrop-filter: blur(4px)) {\n  a { backdrop-filter: blur(4px); }\n}"
+  },
+  "css-deprecated-media-type": {
+    "path": "app.css",
+    "config": "[rules]\ncss-deprecated-media-type = \"error\"",
+    "wrong": "@media tv {\n  a { color: red; }\n}",
+    "output": "app.css:1:8: error [css-deprecated-media-type] Unexpected deprecated media type: tv",
+    "right": "@media print {\n  a { color: red; }\n}"
+  },
+  "css-descending-specificity": {
+    "path": "app.css",
+    "config": "[rules]\ncss-descending-specificity = \"error\"",
+    "wrong": "nav a { color: red; }\na { color: blue; }",
+    "output": "app.css:2:1: error [css-descending-specificity] Descending specificity selector found. This selector specificity is (0, 0, 1)",
+    "right": "a { color: blue; }\nnav a { color: red; }"
+  },
+  "css-duplicate-at-import-rules": {
+    "path": "app.css",
+    "config": "[rules]\ncss-duplicate-at-import-rules = \"error\"",
+    "wrong": "@import \"a.css\";\n@import \"a.css\";",
+    "output": "app.css:2:2: error [css-duplicate-at-import-rules] Each @import should be unique unless differing by media queries.",
+    "right": "@import \"a.css\";\n@import \"b.css\";"
+  },
+  "css-duplicate-custom-properties": {
+    "path": "app.css",
+    "config": "[rules]\ncss-duplicate-custom-properties = \"error\"",
+    "wrong": "a { --gap: 1px; --gap: 2px; }",
+    "output": "app.css:1:17: error [css-duplicate-custom-properties] Duplicate custom properties can lead to unexpected behavior and may override previous declarations unintentionally.",
+    "right": "a { --gap: 2px; }"
+  },
+  "css-duplicate-font-names": {
+    "path": "app.css",
+    "config": "[rules]\ncss-duplicate-font-names = \"error\"",
+    "wrong": "a { font-family: \"Inter\", Arial, \"Inter\", sans-serif; }",
+    "output": "app.css:1:34: error [css-duplicate-font-names] Duplicate font names are redundant and unnecessary: \"Inter\"",
+    "right": "a { font-family: \"Inter\", Arial, sans-serif; }"
+  },
+  "css-duplicate-properties": {
+    "path": "app.css",
+    "config": "[rules]\ncss-duplicate-properties = \"error\"",
+    "wrong": "a { color: red; margin: 0; color: blue; }",
+    "output": "app.css:1:28: error [css-duplicate-properties] Duplicate properties can lead to unexpected behavior and may override previous declarations unintentionally.",
+    "right": "a { margin: 0; color: blue; }"
+  },
+  "css-duplicate-selectors": {
+    "path": "app.css",
+    "config": "[rules]\ncss-duplicate-selectors = \"error\"",
+    "wrong": "a { color: red; }\nb { color: red; }\na { margin: 0; }",
+    "output": "app.css:3:1: error [css-duplicate-selectors] Duplicate selector list \"a\".",
+    "right": "a { color: red; margin: 0; }\nb { color: red; }"
+  },
+  "css-duplicate-selectors-keyframe-block": {
+    "path": "app.css",
+    "config": "[rules]\ncss-duplicate-selectors-keyframe-block = \"error\"",
+    "wrong": "@keyframes fade {\n  from { opacity: 0; }\n  from { opacity: 1; }\n}",
+    "output": "app.css:3:3: error [css-duplicate-selectors-keyframe-block] The duplicate keyframe selector is overwritten by later one.",
+    "right": "@keyframes fade {\n  from { opacity: 0; }\n  to { opacity: 1; }\n}"
+  },
+  "css-empty-block": {
+    "path": "app.css",
+    "config": "[rules]\ncss-empty-block = \"error\"",
+    "wrong": "a {}",
+    "output": "app.css:1:3: error [css-empty-block] An empty block isn't allowed.",
+    "right": "a { color: red; }"
+  },
+  "css-empty-source": {
+    "path": "app.css",
+    "config": "[rules]\ncss-empty-source = \"error\"",
+    "wrong": "<END>",
+    "output": "app.css:1:1: error [css-empty-source] An empty source is not allowed.",
+    "right": "a { color: red; }",
+    "legend": "`<END>` stands for the end of the file."
+  },
+  "css-excessive-selector-classes": {
+    "path": "app.css",
+    "config": "[rules]\ncss-excessive-selector-classes = { level = \"error\", max_classes = 2 }",
+    "wrong": ".shop .tea.cup { color: red; }",
+    "output": "app.css:1:1: error [css-excessive-selector-classes] Expected this selector to have no more than 2 class selectors, but found 3.",
+    "right": ".shop .tea { color: red; }"
+  },
+  "css-generic-font-names": {
+    "path": "app.css",
+    "config": "[rules]\ncss-generic-font-names = \"error\"",
+    "wrong": "a { font-family: Arial; }",
+    "output": "app.css:1:18: error [css-generic-font-names] Generic font family missing.",
+    "right": "a { font-family: Arial, sans-serif; }"
+  },
+  "css-important-in-keyframe": {
+    "path": "app.css",
+    "config": "[rules]\ncss-important-in-keyframe = \"error\"",
+    "wrong": "@keyframes fade {\n  from { opacity: 0 !important; }\n}",
+    "output": "app.css:2:21: error [css-important-in-keyframe] Unexpected !important within a keyframes declaration.",
+    "right": "@keyframes fade {\n  from { opacity: 0; }\n}"
+  },
+  "css-important-styles": {
+    "path": "app.css",
+    "config": "[rules]\ncss-important-styles = \"error\"",
+    "wrong": "a { color: red !important; }",
+    "output": "app.css:1:16: error [css-important-styles] Avoid the use of the !important style.",
+    "right": "nav a { color: red; }"
+  },
+  "css-invalid-direction-in-linear-gradient": {
+    "path": "app.css",
+    "config": "[rules]\ncss-invalid-direction-in-linear-gradient = \"error\"",
+    "wrong": "a { background: linear-gradient(top, #fff, #000); }",
+    "output": "app.css:1:33: error [css-invalid-direction-in-linear-gradient] Unexpected nonstandard direction",
+    "right": "a { background: linear-gradient(to top, #fff, #000); }"
+  },
+  "css-invalid-grid-areas": {
+    "path": "app.css",
+    "config": "[rules]\ncss-invalid-grid-areas = \"error\"",
+    "wrong": "a { grid-template-areas: \"a a\" \"b b b\"; }",
+    "output": "app.css:1:26: error [css-invalid-grid-areas] Inconsistent cell count in grid areas are not allowed.",
+    "right": "a { grid-template-areas: \"a a\" \"b b\"; }"
+  },
+  "css-invalid-position-at-import-rule": {
+    "path": "app.css",
+    "config": "[rules]\ncss-invalid-position-at-import-rule = \"error\"",
+    "wrong": "a { color: red; }\n@import \"a.css\";",
+    "output": "app.css:2:2: error [css-invalid-position-at-import-rule] This @import is in the wrong position.",
+    "right": "@import \"a.css\";\na { color: red; }"
+  },
+  "css-irregular-whitespace": {
+    "path": "app.css",
+    "config": "[rules]\ncss-irregular-whitespace = \"error\"",
+    "wrong": "a\u000bb { color: red; }",
+    "output": "app.css:1:2: error [css-irregular-whitespace] Irregular whitespace found.",
+    "right": "a b { color: red; }"
+  },
+  "css-missing-var-function": {
+    "path": "app.css",
+    "config": "[rules]\ncss-missing-var-function = \"error\"",
+    "wrong": "a { --gap: 1px; margin: --gap; }",
+    "output": "app.css:1:25: error [css-missing-var-function] CSS variables '--gap' is used without the 'var()' function",
+    "right": "a { --gap: 1px; margin: var(--gap); }"
+  },
+  "css-shorthand-property-overrides": {
+    "path": "app.css",
+    "config": "[rules]\ncss-shorthand-property-overrides = \"error\"",
+    "wrong": "a { margin-top: 1px; margin: 0; }",
+    "output": "app.css:1:22: error [css-shorthand-property-overrides] This shorthand property margin overrides the earlier margin-top declaration.",
+    "right": "a { margin: 0; margin-top: 1px; }"
+  },
+  "css-unknown-at-rules": {
+    "path": "app.css",
+    "config": "[rules]\ncss-unknown-at-rules = \"error\"",
+    "wrong": "@medya print {\n  a { color: red; }\n}",
+    "output": "app.css:1:2: error [css-unknown-at-rules] Unexpected unknown at-rule: medya",
+    "right": "@media print {\n  a { color: red; }\n}"
+  },
+  "css-unknown-function": {
+    "path": "app.css",
+    "config": "[rules]\ncss-unknown-function = \"error\"",
+    "wrong": "a { color: rbg(0, 0, 0); }",
+    "output": "app.css:1:12: error [css-unknown-function] Unexpected unknown function: rbg",
+    "right": "a { color: rgb(0, 0, 0); }"
+  },
+  "css-unknown-media-feature-name": {
+    "path": "app.css",
+    "config": "[rules]\ncss-unknown-media-feature-name = \"error\"",
+    "wrong": "@media (min-tea: 600px) {\n  a { color: red; }\n}",
+    "output": "app.css:1:8: error [css-unknown-media-feature-name] Unexpected unknown media feature name.",
+    "right": "@media (min-width: 600px) {\n  a { color: red; }\n}"
+  },
+  "css-unknown-property": {
+    "path": "app.css",
+    "config": "[rules]\ncss-unknown-property = \"error\"",
+    "wrong": "a { colr: red; }",
+    "output": "app.css:1:5: error [css-unknown-property] Unknown property is not allowed.",
+    "right": "a { color: red; }"
+  },
+  "css-unknown-pseudo-class": {
+    "path": "app.css",
+    "config": "[rules]\ncss-unknown-pseudo-class = \"error\"",
+    "wrong": "a:hoverr { color: red; }",
+    "output": "app.css:1:3: error [css-unknown-pseudo-class] Unexpected unknown pseudo-class hoverr.",
+    "right": "a:hover { color: red; }"
+  },
+  "css-unknown-pseudo-element": {
+    "path": "app.css",
+    "config": "[rules]\ncss-unknown-pseudo-element = \"error\"",
+    "wrong": "a::pseudo { color: red; }",
+    "output": "app.css:1:4: error [css-unknown-pseudo-element] Unexpected unknown pseudo-elements: pseudo",
+    "right": "a::before { color: red; }"
+  },
+  "css-unknown-type-selector": {
+    "path": "app.css",
+    "config": "[rules]\ncss-unknown-type-selector = \"error\"",
+    "wrong": "unknown { color: red; }",
+    "output": "app.css:1:1: error [css-unknown-type-selector] Unknown type selector is not allowed.",
+    "right": "nav { color: red; }"
+  },
+  "css-unknown-unit": {
+    "path": "app.css",
+    "config": "[rules]\ncss-unknown-unit = \"error\"",
+    "wrong": "a { width: 10pixels; }",
+    "output": "app.css:1:14: error [css-unknown-unit] Unexpected unknown unit: pixels",
+    "right": "a { width: 10px; }"
+  },
+  "css-unmatchable-anb-selector": {
+    "path": "app.css",
+    "config": "[rules]\ncss-unmatchable-anb-selector = \"error\"",
+    "wrong": "a:nth-child(0) { color: red; }",
+    "output": "app.css:1:13: error [css-unmatchable-anb-selector] This selector will never match any elements.",
+    "right": "a:nth-child(1) { color: red; }"
+  },
+  "css-useless-escape-in-string": {
+    "path": "app.css",
+    "config": "[rules]\ncss-useless-escape-in-string = \"error\"",
+    "wrong": "a { content: \"\\z\"; }",
+    "output": "app.css:1:16: error [css-useless-escape-in-string] The character doesn't need to be escaped.",
+    "right": "a { content: \"z\"; }"
+  },
+  "html-access-key": {
+    "path": "page.html",
+    "config": "[rules]\nhtml-access-key = \"error\"",
+    "wrong": "<button type=\"button\" accesskey=\"s\">Save</button>",
+    "output": "page.html:1:23: error [html-access-key] Avoid the accesskey attribute.",
+    "right": "<button type=\"button\">Save</button>"
+  },
+  "html-alt-text": {
+    "path": "page.html",
+    "config": "[rules]\nhtml-alt-text = \"error\"",
+    "wrong": "<img src=\"tea.png\">",
+    "output": "page.html:1:1: error [html-alt-text] Provide a text alternative through the alt, aria-label, or aria-labelledby attribute.",
+    "right": "<img src=\"tea.png\" alt=\"A cup of green tea\">"
+  },
+  "html-ambiguous-anchor-text": {
+    "path": "page.html",
+    "config": "[rules]\nhtml-ambiguous-anchor-text = \"error\"",
+    "wrong": "<a href=\"/prices\">click here</a>",
+    "output": "page.html:1:1: error [html-ambiguous-anchor-text] No ambiguous anchor descriptions allowed.",
+    "right": "<a href=\"/prices\">See all prices</a>"
+  },
+  "html-anchor-content": {
+    "path": "page.html",
+    "config": "[rules]\nhtml-anchor-content = \"error\"",
+    "wrong": "<a href=\"/prices\"></a>",
+    "output": "page.html:1:1: error [html-anchor-content] Provide screen reader accessible content when using a elements.",
+    "right": "<a href=\"/prices\">Prices</a>"
+  },
+  "html-aria-activedescendant-with-tabindex": {
+    "path": "page.html",
+    "config": "[rules]\nhtml-aria-activedescendant-with-tabindex = \"error\"",
+    "wrong": "<div aria-activedescendant=\"first\"></div>",
+    "output": "page.html:1:1: error [html-aria-activedescendant-with-tabindex] Enforce elements with aria-activedescendant are tabbable.",
+    "right": "<div aria-activedescendant=\"first\" tabindex=\"0\"></div>"
+  },
+  "html-aria-hidden-on-focusable": {
+    "path": "page.html",
+    "config": "[rules]\nhtml-aria-hidden-on-focusable = \"error\"",
+    "wrong": "<button type=\"button\" aria-hidden=\"true\">Save</button>",
+    "output": "page.html:1:1: error [html-aria-hidden-on-focusable] Incorrect use of aria-hidden=\"true\" detected.",
+    "right": "<button type=\"button\">Save</button>"
+  },
+  "html-aria-props-for-role": {
+    "path": "page.html",
+    "config": "[rules]\nhtml-aria-props-for-role = \"error\"",
+    "wrong": "<span role=\"checkbox\">Tea</span>",
+    "output": "page.html:1:7: error [html-aria-props-for-role] The element with the checkbox ARIA role does not have the required ARIA attributes.",
+    "right": "<span role=\"checkbox\" aria-checked=\"true\">Tea</span>"
+  },
+  "html-aria-props-supported-by-role": {
+    "path": "page.html",
+    "config": "[rules]\nhtml-aria-props-supported-by-role = \"error\"",
+    "wrong": "<a href=\"/prices\" aria-checked=\"true\">Prices</a>",
+    "output": "page.html:1:1: error [html-aria-props-supported-by-role] The ARIA attribute 'aria-checked' is not supported by this element.",
+    "right": "<a href=\"/prices\" aria-current=\"page\">Prices</a>"
+  },
+  "html-aria-unsupported-elements": {
+    "path": "page.html",
+    "config": "[rules]\nhtml-aria-unsupported-elements = \"error\"",
+    "wrong": "<meta charset=\"utf-8\" role=\"meta\">",
+    "output": "page.html:1:1: error [html-aria-unsupported-elements] Avoid the role attribute and aria-* attributes when using meta, html, script, and style elements.",
+    "right": "<meta charset=\"utf-8\">"
+  },
+  "html-autofocus": {
+    "path": "page.html",
+    "config": "[rules]\nhtml-autofocus = \"error\"",
+    "wrong": "<input type=\"text\" autofocus>",
+    "output": "page.html:1:20: error [html-autofocus] This element uses the autofocus attribute outside an allowed modal context.",
+    "right": "<input type=\"text\">"
+  },
+  "html-button-type": {
+    "path": "page.html",
+    "config": "[rules]\nhtml-button-type = \"error\"",
+    "wrong": "<button>Save</button>",
+    "output": "page.html:1:1: error [html-button-type] Provide an explicit type attribute for the button element.",
+    "right": "<button type=\"button\">Save</button>"
+  },
+  "html-distracting-elements": {
+    "path": "page.html",
+    "config": "[rules]\nhtml-distracting-elements = \"error\"",
+    "wrong": "<marquee>Sale</marquee>",
+    "output": "page.html:1:1: error [html-distracting-elements] Don't use the 'marquee' element.",
+    "right": "<strong>Sale</strong>"
+  },
+  "html-duplicate-attributes": {
+    "path": "page.html",
+    "config": "[rules]\nhtml-duplicate-attributes = \"error\"",
+    "wrong": "<p class=\"a\" class=\"b\">Tea</p>",
+    "output": "page.html:1:14: error [html-duplicate-attributes] Duplicate attribute 'class'.",
+    "right": "<p class=\"a b\">Tea</p>"
+  },
+  "html-focusable-interactive": {
+    "path": "page.html",
+    "config": "[rules]\nhtml-focusable-interactive = \"error\"",
+    "wrong": "<div role=\"button\">Save</div>",
+    "output": "page.html:1:1: error [html-focusable-interactive] The HTML element with the interactive role button is not focusable.",
+    "right": "<button type=\"button\">Save</button>"
+  },
+  "html-header-scope": {
+    "path": "page.html",
+    "config": "[rules]\nhtml-header-scope = \"error\"",
+    "wrong": "<div scope=\"col\">Price</div>",
+    "output": "page.html:1:6: error [html-header-scope] Avoid using the scope attribute on elements other than th elements.",
+    "right": "<table><tr><th scope=\"col\">Price</th></tr></table>"
+  },
+  "html-heading-content": {
+    "path": "page.html",
+    "config": "[rules]\nhtml-heading-content = \"error\"",
+    "wrong": "<h1></h1>",
+    "output": "page.html:1:1: error [html-heading-content] Provide screen reader accessible content when using heading elements.",
+    "right": "<h1>Prices</h1>"
+  },
+  "html-html-lang": {
+    "path": "page.html",
+    "config": "[rules]\nhtml-html-lang = \"error\"",
+    "wrong": "<html><body>Tea</body></html>",
+    "output": "page.html:1:1: error [html-html-lang] Provide a lang attribute when using the html element.",
+    "right": "<html lang=\"en\"><body>Tea</body></html>"
+  },
+  "html-iframe-sandbox": {
+    "path": "page.html",
+    "config": "[rules]\nhtml-iframe-sandbox = \"error\"",
+    "wrong": "<iframe src=\"/map\" title=\"Map\"></iframe>",
+    "output": "page.html:1:1: error [html-iframe-sandbox] Iframe doesn't have the sandbox attribute.",
+    "right": "<iframe src=\"/map\" title=\"Map\" sandbox=\"allow-scripts\"></iframe>"
+  },
+  "html-iframe-title": {
+    "path": "page.html",
+    "config": "[rules]\nhtml-iframe-title = \"error\"",
+    "wrong": "<iframe src=\"/map\"></iframe>",
+    "output": "page.html:1:1: error [html-iframe-title] Provide a title attribute when using iframe elements.",
+    "right": "<iframe src=\"/map\" title=\"Map\"></iframe>"
+  },
+  "html-interactive-element-to-noninteractive-role": {
+    "path": "page.html",
+    "config": "[rules]\nhtml-interactive-element-to-noninteractive-role = \"error\"",
+    "wrong": "<button type=\"button\" role=\"img\">Save</button>",
+    "output": "page.html:1:1: error [html-interactive-element-to-noninteractive-role] Interactive elements should not be assigned non-interactive roles.",
+    "right": "<button type=\"button\">Save</button>"
+  },
+  "html-key-with-click-events": {
+    "path": "page.html",
+    "config": "[rules]\nhtml-key-with-click-events = \"error\"",
+    "wrong": "<div onclick=\"open()\">Prices</div>",
+    "output": "page.html:1:1: error [html-key-with-click-events] Elements with onclick must also include at least one keyboard handler: onkeydown, onkeyup, or onkeypress.",
+    "right": "<button type=\"button\" onclick=\"open()\">Prices</button>"
+  },
+  "html-key-with-mouse-events": {
+    "path": "page.html",
+    "config": "[rules]\nhtml-key-with-mouse-events = \"error\"",
+    "wrong": "<div onmouseover=\"open()\">Prices</div>",
+    "output": "page.html:1:1: error [html-key-with-mouse-events] onmouseover must be accompanied by onfocus.",
+    "right": "<div onmouseover=\"open()\" onfocus=\"open()\">Prices</div>"
+  },
+  "html-label-without-control": {
+    "path": "page.html",
+    "config": "[rules]\nhtml-label-without-control = \"error\"",
+    "wrong": "<label>Name</label>",
+    "output": "page.html:1:1: error [html-label-without-control] A form label must be associated with an input.",
+    "right": "<label>Name <input type=\"text\"></label>"
+  },
+  "html-media-caption": {
+    "path": "page.html",
+    "config": "[rules]\nhtml-media-caption = \"error\"",
+    "wrong": "<video src=\"tea.mp4\"></video>",
+    "output": "page.html:1:1: error [html-media-caption] Provide a track for captions when using audio or video elements.",
+    "right": "<video src=\"tea.mp4\"><track kind=\"captions\" src=\"tea.vtt\"></video>"
+  },
+  "html-noninteractive-element-interactions": {
+    "path": "page.html",
+    "config": "[rules]\nhtml-noninteractive-element-interactions = \"error\"",
+    "wrong": "<h2 onclick=\"open()\">Prices</h2>",
+    "output": "page.html:1:1: error [html-noninteractive-element-interactions] Unexpected event handler on non-interactive element.",
+    "right": "<h2><button type=\"button\" onclick=\"open()\">Prices</button></h2>"
+  },
+  "html-noninteractive-element-to-interactive-role": {
+    "path": "page.html",
+    "config": "[rules]\nhtml-noninteractive-element-to-interactive-role = \"error\"",
+    "wrong": "<h2 role=\"button\">Prices</h2>",
+    "output": "page.html:1:5: error [html-noninteractive-element-to-interactive-role] The HTML element h2 is non-interactive and should not have an interactive role.",
+    "right": "<button type=\"button\">Prices</button>"
+  },
+  "html-noninteractive-tabindex": {
+    "path": "page.html",
+    "config": "[rules]\nhtml-noninteractive-tabindex = \"error\"",
+    "wrong": "<p tabindex=\"0\">Prices</p>",
+    "output": "page.html:1:4: error [html-noninteractive-tabindex] The HTML element p is non-interactive. Do not use tabindex.",
+    "right": "<p>Prices</p>"
+  },
+  "html-positive-tabindex": {
+    "path": "page.html",
+    "config": "[rules]\nhtml-positive-tabindex = \"error\"",
+    "wrong": "<button type=\"button\" tabindex=\"3\">Save</button>",
+    "output": "page.html:1:32: error [html-positive-tabindex] Avoid positive values for the tabindex attribute.",
+    "right": "<button type=\"button\" tabindex=\"0\">Save</button>"
+  },
+  "html-redundant-alt": {
+    "path": "page.html",
+    "config": "[rules]\nhtml-redundant-alt = \"error\"",
+    "wrong": "<img src=\"tea.png\" alt=\"photo of tea\">",
+    "output": "page.html:1:24: error [html-redundant-alt] Avoid the words \"image\", \"picture\", or \"photo\" in img element alt text.",
+    "right": "<img src=\"tea.png\" alt=\"A cup of green tea\">"
+  },
+  "html-redundant-roles": {
+    "path": "page.html",
+    "config": "[rules]\nhtml-redundant-roles = \"error\"",
+    "wrong": "<button type=\"button\" role=\"button\">Save</button>",
+    "output": "page.html:1:23: error [html-redundant-roles] Using the role attribute 'button' on the 'button' element is redundant.",
+    "right": "<button type=\"button\">Save</button>"
+  },
+  "html-restricted-elements": {
+    "path": "page.html",
+    "config": "[rules]\nhtml-restricted-elements = { level = \"error\", elements = { center = \"Use CSS to center text.\" } }",
+    "wrong": "<center>Prices</center>",
+    "output": "page.html:1:2: error [html-restricted-elements] The center element is restricted in this project.",
+    "right": "<p class=\"middle\">Prices</p>"
+  },
+  "html-script-url": {
+    "path": "page.html",
+    "config": "[rules]\nhtml-script-url = \"error\"",
+    "wrong": "<a href=\"javascript:open()\">Prices</a>",
+    "output": "page.html:1:4: error [html-script-url] Avoid using javascript: URLs, as they can be a security risk.",
+    "right": "<button type=\"button\" onclick=\"open()\">Prices</button>"
+  },
+  "html-semantic-elements": {
+    "path": "page.html",
+    "config": "[rules]\nhtml-semantic-elements = \"error\"",
+    "wrong": "<div role=\"navigation\">Prices</div>",
+    "output": "page.html:1:6: error [html-semantic-elements] The elements with this role can be changed to semantic elements.",
+    "right": "<nav>Prices</nav>"
+  },
+  "html-static-element-interactions": {
+    "path": "page.html",
+    "config": "[rules]\nhtml-static-element-interactions = \"error\"",
+    "wrong": "<div onclick=\"open()\">Prices</div>",
+    "output": "page.html:1:1: error [html-static-element-interactions] Unexpected event handler on static element.",
+    "right": "<button type=\"button\" onclick=\"open()\">Prices</button>"
+  },
+  "html-svg-without-title": {
+    "path": "page.html",
+    "config": "[rules]\nhtml-svg-without-title = \"error\"",
+    "wrong": "<svg><path d=\"M0 0\"></path></svg>",
+    "output": "page.html:1:1: error [html-svg-without-title] Alternative text title element cannot be empty",
+    "right": "<svg><title>Tea</title><path d=\"M0 0\"></path></svg>"
+  },
+  "html-sync-scripts": {
+    "path": "page.html",
+    "config": "[rules]\nhtml-sync-scripts = \"error\"",
+    "wrong": "<script src=\"/shop.js\"></script>",
+    "output": "page.html:1:1: error [html-sync-scripts] Unexpected synchronous script.",
+    "right": "<script src=\"/shop.js\" defer></script>"
+  },
+  "html-valid-anchor": {
+    "path": "page.html",
+    "config": "[rules]\nhtml-valid-anchor = \"error\"",
+    "wrong": "<a href=\"#\">Prices</a>",
+    "output": "page.html:1:4: error [html-valid-anchor] Provide a valid value for the attribute href.",
+    "right": "<a href=\"/prices\">Prices</a>"
+  },
+  "html-valid-aria-props": {
+    "path": "page.html",
+    "config": "[rules]\nhtml-valid-aria-props = \"error\"",
+    "wrong": "<input type=\"text\" aria-labell=\"Name\">",
+    "output": "page.html:1:20: error [html-valid-aria-props] The element contains an invalid ARIA attribute.",
+    "right": "<input type=\"text\" aria-label=\"Name\">"
+  },
+  "html-valid-aria-role": {
+    "path": "page.html",
+    "config": "[rules]\nhtml-valid-aria-role = \"error\"",
+    "wrong": "<div role=\"range\">Tea</div>",
+    "output": "page.html:1:1: error [html-valid-aria-role] Enforce that elements with ARIA roles must use a valid, non-abstract ARIA role.",
+    "right": "<div role=\"slider\">Tea</div>"
+  },
+  "html-valid-aria-values": {
+    "path": "page.html",
+    "config": "[rules]\nhtml-valid-aria-values = \"error\"",
+    "wrong": "<span role=\"checkbox\" aria-checked=\"maybe\">Tea</span>",
+    "output": "page.html:1:23: error [html-valid-aria-values] The value of the ARIA attribute aria-checked is not correct.",
+    "right": "<span role=\"checkbox\" aria-checked=\"true\">Tea</span>"
+  },
+  "html-valid-autocomplete": {
+    "path": "page.html",
+    "config": "[rules]\nhtml-valid-autocomplete = \"error\"",
+    "wrong": "<input type=\"text\" autocomplete=\"nme\">",
+    "output": "page.html:1:20: error [html-valid-autocomplete] Use valid values for the autocomplete attribute.",
+    "right": "<input type=\"text\" autocomplete=\"name\">"
+  },
+  "html-valid-lang": {
+    "path": "page.html",
+    "config": "[rules]\nhtml-valid-lang = \"error\"",
+    "wrong": "<html lang=\"lorem\"><body>Tea</body></html>",
+    "output": "page.html:1:12: error [html-valid-lang] Provide a valid value for the lang attribute.",
+    "right": "<html lang=\"en\"><body>Tea</body></html>"
+  },
+  "json-duplicate-dependencies": {
+    "path": "package.json",
+    "config": "[rules]\njson-duplicate-dependencies = \"error\"",
+    "wrong": "{\n  \"dependencies\": { \"till\": \"1.0.0\" },\n  \"devDependencies\": { \"till\": \"1.0.0\" }\n}",
+    "output": "package.json:3:24: error [json-duplicate-dependencies] The dependency \"till\" is also listed under devDependencies.",
+    "right": "{\n  \"dependencies\": { \"till\": \"1.0.0\" }\n}"
+  },
+  "json-empty-object-keys": {
+    "path": "prices.json",
+    "config": "[rules]\njson-empty-object-keys = \"error\"",
+    "wrong": "{ \"\": 3 }",
+    "output": "prices.json:1:3: error [json-empty-object-keys] Unexpected empty object key.",
+    "right": "{ \"tea\": 3 }"
+  },
+  "json-required-scripts": {
+    "path": "package.json",
+    "config": "[rules]\njson-required-scripts = { level = \"error\", required_scripts = [\"test\"] }",
+    "wrong": "{\n  \"scripts\": { \"build\": \"tsc\" }\n}",
+    "output": "package.json:2:3: error [json-required-scripts] The required script test is missing from package.json.",
+    "right": "{\n  \"scripts\": { \"build\": \"tsc\", \"test\": \"vitest\" }\n}"
+  },
+  "json-untrusted-licenses": {
+    "path": "package.json",
+    "config": "[rules]\njson-untrusted-licenses = { level = \"error\", deny = [\"GPL-3.0-only\"] }",
+    "files": {
+      "node_modules/till/package.json": "{ \"name\": \"till\", \"version\": \"1.0.0\", \"license\": \"GPL-3.0-only\" }",
+      "node_modules/cup/package.json": "{ \"name\": \"cup\", \"version\": \"1.0.0\", \"license\": \"MIT\" }"
+    },
+    "wrong": "{\n  \"dependencies\": { \"till\": \"1.0.0\" }\n}",
+    "output": "package.json:2:21: error [json-untrusted-licenses] The dependency till in dependencies has a denied license: GPL-3.0-only.",
+    "right": "{\n  \"dependencies\": { \"cup\": \"1.0.0\" }\n}"
+  }
+}

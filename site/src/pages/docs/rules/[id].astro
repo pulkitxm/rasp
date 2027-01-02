@@ -1,6 +1,8 @@
 ---
+import RuleExample from "../../../components/RuleExample.astro";
 import Docs from "../../../layouts/Docs.astro";
 import { blocks, inline } from "../../../data/markup";
+import examples from "../../../data/rule-examples.json";
 import { ruleDocs } from "../../../data/rules";
 import { reference } from "../../../data/site";
 
@@ -17,6 +19,8 @@ export function getStaticPaths() {
 
 const { rule, previous, next } = Astro.props;
 const doc = ruleDocs[rule.id];
+const example = examples[rule.id as keyof typeof examples];
+const other = rule.recommended === "off" ? "error" : "off";
 const label = (value: string) => (value === "warn" ? "warning" : value);
 const fileWide = ["max-file-size", "lockfile-conflict"];
 ---
@@ -24,7 +28,7 @@ const fileWide = ["max-file-size", "lockfile-conflict"];
 <Docs
   title={rule.id}
   seoTitle={`rasp ${rule.id} rule`}
-  description={`${rule.summary}. What the rasp ${rule.id} rule flags, how to fix it and how to configure it.`}
+  description={`${rule.summary}. What the rasp ${rule.id} rule finds, a wrong and a right example, and how to turn it on or off.`}
   parents={[{ label: "Rules", href: "/docs/rules/" }]}
 >
   <h1>{rule.id}</h1>
@@ -58,24 +62,13 @@ const fileWide = ["max-file-size", "lockfile-conflict"];
   </dl>
   {doc && (
     <>
-      <h2>What it flags</h2>
+      <h2>What it finds</h2>
       <Fragment set:html={blocks(doc.flags)} />
-      {doc.example && (
-        <>
-          <h2>Example</h2>
-          <p>
-            A file <code>{doc.example.path}</code> with this content:
-          </p>
-          <pre
-            data-title={doc.example.path}
-          ><code>{doc.example.code}</code></pre>
-          <p>
-            reports, with <code>--format compact</code>:
-          </p>
-          <pre><code>{doc.example.output}</code></pre>
-          {doc.example.legend && <p set:html={inline(doc.example.legend)} />}
-        </>
-      )}
+    </>
+  )}
+  <RuleExample example={example} command="rasp check --format compact" />
+  {doc && (
+    <>
       <h2>How to fix it</h2>
       <Fragment set:html={blocks(doc.fix)} />
       {doc.options && (
@@ -87,18 +80,23 @@ const fileWide = ["max-file-size", "lockfile-conflict"];
       )}
     </>
   )}
-  <h2>Configure</h2>
+  <h2>Turn it on or off</h2>
   <p>
-    Set the level in <code>rasp.toml</code> to <code>"error"</code>,{" "}
-    <code>"warn"</code> (or <code>"warning"</code>) or <code>"off"</code>. An
-    error fails <code>rasp check</code>; a warning only fails it with{" "}
-    <code>--deny-warnings</code>.
+    {rule.recommended === "off"
+      ? "The rule is off until you turn it on."
+      : "The rule is on without any config."}{" "}
+    Set its level in <code>rasp.toml</code>: <code>"error"</code> fails{" "}
+    <code>rasp check</code>, <code>"warn"</code> only prints the finding and
+    fails with <code>--deny-warnings</code>, and <code>"off"</code> turns the
+    rule off.
   </p>
-  <pre data-title="rasp.toml"><code>{`[rules]\n${rule.id} = "error"`}</code></pre>
-  <p>To change it for some paths only, use an override. Later overrides win.</p>
-  <pre data-title="rasp.toml"><code>{`[[overrides]]\nfiles = ["tests/**"]\nrules = { ${rule.id} = "off" }`}</code></pre>
+  <pre data-title="rasp.toml"><code>{`[rules]\n${rule.id} = "${other}"`}</code></pre>
   <p>
-    To run only this rule, use <code>rasp check --rule {rule.id}</code>.
+    To change it for some paths only, write an override. Later overrides win.
+  </p>
+  <pre data-title="rasp.toml"><code>{`[[overrides]]\nfiles = ["tests/**"]\nrules = { ${rule.id} = "${other}" }`}</code></pre>
+  <p>
+    <code>rasp check --rule {rule.id}</code> runs only this rule.
   </p>
   <h2>Suppress one finding</h2>
   {fileWide.includes(rule.id) ? (
