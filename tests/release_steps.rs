@@ -13,7 +13,7 @@ shift 2
 files=()
 clobber=""
 folder=.
-pattern=""
+patterns=()
 filter=.
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -21,7 +21,8 @@ while [ $# -gt 0 ]; do
     --clobber) clobber=1 ;;
     --generate-notes) ;;
     --dir) folder="$2"; shift ;;
-    --pattern) pattern="$2"; shift ;;
+    --pattern) patterns+=("$2"); shift ;;
+    --pattern=*) patterns+=("${1#*=}") ;;
     --jq) filter="$2"; shift ;;
     v*) ;;
     *) files+=("$1") ;;
@@ -50,7 +51,15 @@ case "$command" in
       cp "$file" "$assets"
     done
     ;;
-  "release download") mkdir -p "$folder"; cp "$assets"/$pattern "$folder" ;;
+  "release download")
+    if [ -e "$STATE/outage" ]; then echo "the connection was lost" >&2; exit 1; fi
+    mkdir -p "$folder"
+    for pattern in "${patterns[@]}"; do cp "$assets"/$pattern "$folder"; done
+    ;;
+  "api repos/owner/rasp/releases/tags/v9.9.9")
+    if [ -e "$STATE/no-api" ]; then echo "HTTP 502" >&2; exit 1; fi
+    ls "$assets" | jq -Rn '{assets: [inputs | {name: ., state: "uploaded"}]}' | jq -r "$filter"
+    ;;
 esac
 "#;
 
@@ -239,6 +248,52 @@ fn signed_packages_that_were_attached_in_part_are_attached_again() {
     assert!(output.status.success(), "{output:?}");
     assert_eq!(read(&release.path("assets/rasp_9.9.9-1_amd64.deb")), "two");
     assert_eq!(read(&release.path("assets/rasp_9.9.9-1_arm64.deb")), "one");
+}
+
+#[test]
+fn published_packages_are_never_built_again_because_a_download_failed() {
+    let reuse = format!(
+        "export VERSION=9.9.9 GITHUB_OUTPUT=\"$STATE/output\"\n{}",
+        step(
+            "site.yml",
+            "repositories",
+            "Reuse the signed packages of the release",
+        )
+    );
+    let names = [
+        "rasp_9.9.9-1_amd64.deb",
+        "rasp_9.9.9-1_arm64.deb",
+        "rasp-9.9.9-1.x86_64.rpm",
+        "rasp-9.9.9-1.aarch64.rpm",
+        "rasp-9.9.9-r1.x86_64.apk",
+        "rasp-9.9.9-r1.aarch64.apk",
+    ];
+    for (attached, trouble, outcome) in [
+        (0, "", Some("found=false\n")),
+        (5, "", Some("found=false\n")),
+        (6, "", Some("found=true\n")),
+        (6, "outage", None),
+        (6, "no-api", None),
+    ] {
+        let release = Release::new();
+        program(&release.path("bin/sleep"), "#!/bin/sh\n");
+        for name in &names[..attached] {
+            write(&release.path("assets").join(name), name);
+        }
+        if !trouble.is_empty() {
+            write(&release.path(trouble), "");
+        }
+        let output = release.run(&reuse);
+        let why = format!("{attached} {trouble}: {output:?}");
+        assert_eq!(output.status.success(), outcome.is_some(), "{why}");
+        assert_eq!(
+            read(&release.path("output")),
+            outcome.unwrap_or_default(),
+            "{why}"
+        );
+        let downloaded = release.path("packages").join(names[5]);
+        assert_eq!(downloaded.exists(), outcome == Some("found=true\n"));
+    }
 }
 
 #[test]
