@@ -1952,8 +1952,16 @@ pub(crate) fn json_duplicate_keys(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     let mark = ctx.text.len() - text.len();
     let parsed =
         jsonc_parser::parse_to_ast(text, &CollectOptions::default(), &ParseOptions::default());
-    let Ok(parsed) = parsed else {
-        return;
+    let parsed = match parsed {
+        Ok(parsed) => parsed,
+        Err(error) => {
+            if serde_json::from_str::<serde::de::IgnoredAny>(text).is_ok() {
+                let at = mark + error.range().start;
+                let why = format!("not checked for repeated keys: {}", error.kind());
+                out.push(Finding::new(at, at, why));
+            }
+            return;
+        }
     };
     let lines = LazyCell::new(|| memchr::memchr_iter(b'\n', text.as_bytes()).collect::<Vec<_>>());
     let first = out.len();

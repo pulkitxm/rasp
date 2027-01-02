@@ -588,3 +588,23 @@ fn comments_in_json_are_left_to_the_rule_for_the_syntax() {
     let run = compact(project(&files).path(), &[]);
     assert_eq!(run.code, Some(0), "{}", run.both());
 }
+
+#[test]
+fn json_that_cannot_be_searched_for_repeated_keys_is_named() {
+    let config =
+        "preset = \"none\"\n\n[rules]\njson-duplicate-keys = \"error\"\njson-syntax = \"error\"\n";
+    let deep = format!(
+        "{}{{\"a\": 1, \"a\": 2}}{}\n",
+        "{\"b\": ".repeat(600),
+        "}".repeat(600)
+    );
+    let files = [
+        ("rasp.toml", config),
+        ("deep.json", &*deep),
+        ("half.json", "{\"b\": \"\\ud800\", \"a\": 1, \"a\": 2}\n"),
+    ];
+    let run = compact(project(&files).path(), &[]);
+    for name in ["deep.json", "half.json"] {
+        assert!(run.stdout.contains(name), "{name}: {}", run.both());
+    }
+}
