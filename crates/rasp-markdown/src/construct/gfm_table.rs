@@ -22,12 +22,37 @@ pub fn start(tokenizer: &mut Tokenizer) -> State {
             )
         {
             State::Retry(StateName::GfmTableBodyRowStart)
-        } else {
+        } else if may_be_head(tokenizer) {
             State::Retry(StateName::GfmTableHeadRowBefore)
+        } else {
+            tokenizer.interrupt = false;
+            State::Nok
         }
     } else {
         State::Nok
     }
+}
+
+fn may_be_head(tokenizer: &Tokenizer) -> bool {
+    let bytes = &tokenizer.parse_state.bytes[tokenizer.point.index..];
+    let is_end = |byte: &u8| matches!(byte, b'\n' | b'\r');
+    let Some(end) = bytes.iter().position(is_end) else {
+        return true;
+    };
+    let next = bytes[end..].strip_prefix(b"\r\n");
+    let next = next.unwrap_or(&bytes[end + 1..]);
+    let mut is_delimited = false;
+
+    for byte in next {
+        match byte {
+            b'\n' | b'\r' => break,
+            b'-' => is_delimited = true,
+            b'\t' | b' ' | b':' | b'>' | b'|' => {}
+            _ => return false,
+        }
+    }
+
+    is_delimited
 }
 
 pub fn head_row_before(tokenizer: &mut Tokenizer) -> State {

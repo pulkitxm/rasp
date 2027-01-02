@@ -73,20 +73,16 @@ impl EditMap {
 
         shift_links(events, &jumps);
 
-        let len_before = events.len();
-        let mut vecs = Vec::with_capacity(self.map.len() * 2 + 1);
-        for (at, (remove, add)) in core::mem::take(&mut self.map).into_iter().rev() {
-            vecs.push(events.split_off(at + remove));
-            vecs.push(add);
-            events.truncate(at);
+        let size = events.len() + add_acc - remove_acc;
+        let mut before = core::mem::replace(events, Vec::with_capacity(size)).into_iter();
+        let mut index = 0;
+        for (at, (remove, add)) in core::mem::take(&mut self.map) {
+            events.extend(before.by_ref().take(at - index));
+            before.by_ref().take(remove).for_each(drop);
+            events.extend(add);
+            index = at + remove;
         }
-        vecs.push(events.split_off(0));
-
-        events.reserve(len_before + add_acc - remove_acc);
-
-        while let Some(mut slice) = vecs.pop() {
-            events.append(&mut slice);
-        }
+        events.extend(before);
     }
 }
 
