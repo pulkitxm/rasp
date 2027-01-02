@@ -198,6 +198,12 @@ fn a_fix_that_can_change_what_code_does_is_only_a_suggestion() {
             "export const low = () => Number.NEGATIVE_INFINITY;\n",
         ),
         (
+            "useLiteralKeys",
+            "a.js",
+            "export const open = shop[\"open\"];\n",
+            "export const open = shop.open;\n",
+        ),
+        (
             "useLowercaseTestTitle",
             "a.test.js",
             "test(\"É and é\", () => {});\n",
@@ -608,4 +614,19 @@ fn a_class_with_decorated_parameters_and_a_script_that_returns_are_read_too() {
     let found = repo.found();
     assert_eq!(found["a.ts"], ["1:1"]);
     assert_eq!(found["a.cjs"], ["1:1"]);
+}
+
+#[test]
+fn the_nearest_package_json_names_the_dependencies() {
+    let repo = Repo::new("noUndeclaredDependencies", "");
+    repo.write("package.json", "{ \"name\": \"shop\" }\n");
+    repo.write(
+        "till/package.json",
+        "{ \"name\": \"till\", \"dependencies\": { \"coin\": \"1\" } }\n",
+    );
+    for name in ["a.js", "till/a.js"] {
+        repo.write(name, "import \"coin\";\n");
+    }
+    let found: Vec<String> = repo.found().into_keys().collect();
+    assert_eq!(found, ["a.js"]);
 }

@@ -163,3 +163,15 @@ fn actionlint_yaml_moves_into_rasp_toml() {
         "[lint.actions]\nconfig_variables = [\"REGION\"]\nrunner_labels = [\"big-linux\"]\n\n[lint.actions.ignore]\n\".github/workflows/**/*.yml\" = [\"undefined variable .+\"]\n"
     );
 }
+
+#[test]
+fn a_changed_label_counts_where_shellcheck_is_off() {
+    let off = "[rules]\n\"actionlint/shellcheck\" = \"off\"\n\n[lint.actions]\n";
+    let shop = Project::new(&[("rasp.toml", off)]);
+    let (found, out, _) = shop.found();
+    assert_eq!(found, [4, 8], "{out}");
+    let label = format!("{off}runner_labels = [\"big-linux\"]\n");
+    shop.write("rasp.toml", &label);
+    let (found, out, _) = shop.found();
+    assert_eq!(found, [8], "{out}");
+}

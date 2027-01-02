@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::process::{Command, Output};
 
-const SOURCE: &str = "import Foundation\nstruct Wall {\nlet names = [\"red\", \"green\", \"blue\"];\nfunc paint(_ color: String, until finished: Bool, by painter: String) -> String { color }\n}\n";
+const SOURCE: &str = "import Foundation\nstruct Wall {\nlet names = [\"red\", \"green\", \"blue\"];\nfunc paint(_ color: String, until finished: Bool, by painter: String) -> String { color }\n}\nprivate struct Roof {}\n";
 
 fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
@@ -55,6 +55,10 @@ fn every_setting_does_what_it_does_in_a_swift_format_file() {
         (
             "print_width = 40\nmulti_element_collection_trailing_commas = false",
             r#"{"lineLength": 40, "multiElementCollectionTrailingCommas": false}"#,
+        ),
+        (
+            "file_scoped_declaration_privacy = { access_level = \"fileprivate\" }",
+            r#"{"fileScopedDeclarationPrivacy": {"accessLevel": "fileprivate"}}"#,
         ),
     ] {
         let by_table = project(&[("rasp.toml", &format!("[fmt.swift]\n{table}\n"))]);
@@ -156,4 +160,23 @@ fn beside_the_table_only_rasp_toml_turns_reporting_rules_on() {
     let config = "[fmt.swift]\n[rules]\n\"swift-format/NoLeadingUnderscores\" = \"error\"\n";
     write(dir.path(), "rasp.toml", config);
     assert!(named(dir.path()));
+}
+
+#[test]
+fn one_named_rule_turns_on_no_other_rule() {
+    let config = "[rules]\n\"swift-format/NoLeadingUnderscores\" = \"error\"\n";
+    let dir = project(&[("rasp.toml", config)]);
+    write(
+        dir.path(),
+        "Wall.swift",
+        "let _wall = 1\nlet Big_wall = 2\n",
+    );
+    let output = rasp(dir.path(), &["lint", "."]);
+    let said = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert!(said.contains("swift-format/NoLeadingUnderscores"), "{said}");
+    assert!(
+        !said.contains("swift-format/AlwaysUseLowerCamelCase"),
+        "{said}"
+    );
 }

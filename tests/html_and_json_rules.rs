@@ -699,3 +699,15 @@ fn a_style_element_of_another_type_is_no_css() {
     assert_eq!(run.stdout.matches("error [").count(), 1, "{}", run.both());
     assert!(run.stdout.contains("a.html:5:"), "{}", run.both());
 }
+
+#[test]
+fn a_byte_mark_moves_no_finding_in_a_page() {
+    let config = rules(&["css-unknown-unit"]);
+    let page = "<p>Tea</p>\n<p style=\"width: 1pixels\">Tea</p>\n<style>\na { width: 1pixels; }\n</style>\n";
+    for page in [page.to_owned(), format!("\u{feff}{page}")] {
+        let dir = project(&[("rasp.toml", &config), ("a.html", &page)]);
+        let found = compact(dir.path(), &[]).stdout;
+        assert!(found.contains("a.html:2:19: error"), "{found}");
+        assert!(found.contains("a.html:4:13: error"), "{found}");
+    }
+}

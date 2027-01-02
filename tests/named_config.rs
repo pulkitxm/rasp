@@ -314,3 +314,19 @@ fn deadcode_reads_a_rasp_file_under_another_name() {
     assert_eq!(code, Some(0), "{out}{err}");
     assert!(!err.contains("plain object"), "{out}{err}");
 }
+
+#[test]
+fn a_named_rasp_file_without_a_table_hides_the_one_of_rasp_toml() {
+    let repo = Repo::new(&[
+        (
+            "rasp.toml",
+            "[lint.javascript.rules]\nno-console = \"error\"\n",
+        ),
+        (OTHER, "[rules]\nno-em-dash = \"error\"\n"),
+        ("a.js", "console.log(2);\n"),
+    ]);
+    let (_, found, said) = repo.linted("", &[]);
+    assert_eq!(rules(&found), ["oxlint/eslint/no-console"], "{said}");
+    let (_, found, said) = repo.linted("", &["--config", OTHER]);
+    assert!(rules(&found).is_empty(), "{said}");
+}

@@ -441,3 +441,23 @@ fn changed(before: &str, after: &str, is_safe: bool) -> Option<Change> {
         is_safe,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_same_text_is_read_again_for_another_kind_of_file() {
+        let text = "export const shop = <Shop>till;\nfor (; open;) sell();\n";
+        let found = |name: &str| {
+            let path = Utf8Path::new(name);
+            let source = JsFileSource::try_from(path).unwrap();
+            let options = serde_json::json!({});
+            problems(text, source, path, "useWhile", &options)
+                .map_or(None, |found| Some(found.len()))
+        };
+        assert_eq!(found("a.ts"), Some(1));
+        assert_eq!(found("a.tsx"), None);
+        assert_eq!(found("a.ts"), Some(1));
+    }
+}

@@ -68,6 +68,7 @@ fn a_spread_that_takes_a_text_apart_is_not_useless() {
             "export const a = (c: boolean, text: string) => [...(c ? text.slice(1) : text.slice(2))];\n",
             "export const a = (text: string) => [...text.slice(1).slice(1)];\n",
             "export const a = (p: { v: string } | { v: string[] }) => [...p.v.slice(1)];\n",
+            "type Name = string & { kind: 'name' };\nexport const a = (name: Name) => [...name.slice(1)];\n",
             "export const a = (p: { v: string[] } | { v: string }) => [...p.v.slice(1)];\n",
         ],
     );

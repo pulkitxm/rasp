@@ -284,3 +284,11 @@ fn the_escape_that_keeps_a_script_open_is_not_useless() {
     assert_eq!(code, 0, "{out}");
     assert_eq!(repo.read("page.html"), page);
 }
+
+#[test]
+fn a_script_of_data_hides_no_script_after_it() {
+    let page = "<script type=\"application/json\">{}</script>\n<script>\n  debugger;\n</script>\n";
+    let config = config(ON, "no-debugger = \"error\"\n");
+    let repo = Repo::new(&[("rasp.toml", &config), ("page.html", page)]);
+    assert_eq!(repo.places(), ["no-debugger 3:3"]);
+}

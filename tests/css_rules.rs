@@ -564,3 +564,21 @@ fn the_marks_of_an_html_comment_around_css_are_no_error() {
     assert!(run.stdout.contains("a.css:2:13: error"), "{}", run.both());
     assert!(run.stdout.contains("a.html:2:13: error"), "{}", run.both());
 }
+
+#[test]
+fn code_that_only_looks_like_a_mistake_is_left_alone() {
+    for (id, text) in [
+        (
+            "css-descending-specificity",
+            ".a p { color: red; }\n.b p { color: blue; }\n",
+        ),
+        (
+            "css-shorthand-property-overrides",
+            "a { & b { margin-top: 1px; } margin: 0; }\n",
+        ),
+    ] {
+        let dir = project(&[("rasp.toml", &rules(&[id])), ("a.css", text)]);
+        let run = compact(dir.path(), &[]);
+        assert_eq!(run.code, Some(0), "{}", run.both());
+    }
+}

@@ -319,6 +319,11 @@ fn python_can_be_left_out_like_every_other_language() {
             "new/a.py",
             None,
         ),
+        (
+            "[[fmt.overrides]]\nfiles = [\"old/**\"]\noptions = { enabled = false }\n\n[[fmt.overrides]]\nfiles = [\"old/new/**\"]\noptions = { enabled = true }\n",
+            "old/new/a.py",
+            None,
+        ),
     ] {
         let repo = Repo::new(&[("rasp.toml", config), (file, ugly)]);
         let expected = i32::from(reason.is_none());
@@ -604,4 +609,16 @@ fn a_biome_json_that_cannot_be_read_in_full_is_kept() {
         "{out}"
     );
     assert!(!repo.exists("rasp.toml"), "{out}");
+}
+
+#[test]
+fn a_script_with_a_long_first_line_is_formatted() {
+    let text = format!(
+        "#!/nix/store/{}-bash-interactive-5.3/bin/bash\nif true; then\n      echo\nfi\n",
+        "a".repeat(32)
+    );
+    let repo = Repo::new(&[("rasp.toml", "[fmt]\n"), ("hook", &text)]);
+    let (code, out) = repo.run(&["fmt", "--check"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("hook"), "{out}");
 }

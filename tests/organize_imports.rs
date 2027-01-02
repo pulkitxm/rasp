@@ -216,3 +216,14 @@ fn a_biome_json_brings_its_import_order_along() {
         );
     }
 }
+
+#[test]
+fn an_import_with_attributes_is_never_merged() {
+    let text = "import { a } from \"./a.json\" with { type: \"json\" };\nimport { b } from \"./a.json\";\n\nexport default [a, b];\n";
+    let repo = one(ON, text);
+    drop(repo.lint(&["--fix"]));
+    let after = repo.read("a.ts");
+    for line in text.lines() {
+        assert!(after.contains(line), "{after}");
+    }
+}

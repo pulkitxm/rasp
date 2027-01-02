@@ -974,3 +974,24 @@ fn a_second_run_deletes_the_biome_config_that_the_first_one_moved() {
     assert_eq!(code, 0, "{out}");
     assert!(!repo.exists("biome.json"), "{out}");
 }
+
+#[test]
+fn what_an_override_of_biome_leaves_out_keeps_its_css_rules() {
+    let biome = r#"{
+  "linter": { "rules": { "preset": "none", "correctness": { "noUnknownUnit": "error" } } },
+  "overrides": [{ "includes": ["legacy/**", "!legacy/kept/**"], "linter": { "rules": { "correctness": { "noUnknownUnit": "off" } } } }]
+}
+"#;
+    let text = "a { width: 1pixels; }\n";
+    let repo = Repo::new(&[
+        ("biome.json", biome),
+        ("legacy/a.css", text),
+        ("legacy/kept/a.css", text),
+    ]);
+    let (code, out) = repo.run(&["config", "migrate"]);
+    assert_eq!(code, 0, "{out}");
+    let (_, out) = repo.run(&["check", "--format", "compact"]);
+    let found: Vec<&str> = out.lines().filter(|line| line.contains("[css-")).collect();
+    assert_eq!(found.len(), 1, "{out}");
+    assert!(found[0].starts_with("legacy/kept/a.css"), "{out}");
+}

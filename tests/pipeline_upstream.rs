@@ -711,3 +711,48 @@ fn a_folder_inside_a_package_stands_for_that_package() {
     assert_eq!(after("packages/ui/src/a.js"), ["ui", "web"]);
     assert_eq!(after("packages/ui/lib/index.js"), ["ui", "web"]);
 }
+
+#[test]
+fn a_folder_that_a_dependency_names_counts_too() {
+    let dir = project(&[
+        (
+            "package.json",
+            r#"{"name": "shop", "private": true, "workspaces": ["a", "b"]}"#,
+        ),
+        (
+            "a/package.json",
+            r#"{"name": "a", "dependencies": {"b": "*"}}"#,
+        ),
+        (
+            "b/package.json",
+            r#"{"name": "b", "dependencies": {"c": "file:../vendor/c"}}"#,
+        ),
+        ("vendor/c/package.json", r#"{"name": "c"}"#),
+        ("rasp.toml", PER_PACKAGE),
+    ]);
+    let again = rerun_after(dir.path(), "test", || {
+        write(dir.path(), "vendor/c/index.js", "1\n");
+    });
+    assert_eq!(again, ["a", "b"]);
+}
+
+#[test]
+fn the_source_of_a_package_wins_over_the_one_of_the_root() {
+    let dir = project(&[
+        (
+            "pyproject.toml",
+            "[tool.uv.workspace]\nmembers = [\"a\", \"d\"]\n[tool.uv.sources]\nb = { path = \"vendor/old\" }\n",
+        ),
+        (
+            "a/pyproject.toml",
+            "[project]\nname = \"a\"\ndependencies = [\"b\"]\n[tool.uv.sources]\nb = { path = \"../vendor/new\" }\n",
+        ),
+        ("d/pyproject.toml", "[project]\nname = \"d\"\n"),
+        ("vendor/old/pyproject.toml", "[project]\nname = \"b\"\n"),
+        ("vendor/new/pyproject.toml", "[project]\nname = \"b\"\n"),
+        ("rasp.toml", PER_PACKAGE),
+    ]);
+    let after = |path: &str| rerun_after(dir.path(), "test", || write(dir.path(), path, "2\n"));
+    assert_eq!(after("vendor/new/b.py"), ["a"]);
+    assert_eq!(after("vendor/old/b.py"), NONE);
+}
