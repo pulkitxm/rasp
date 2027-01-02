@@ -2593,3 +2593,28 @@ fn mcp_deadcode_names_the_packages_it_did_not_look_at() {
     let report = &reply["structuredContent"];
     assert_eq!(report["not_checked"], json!(["fuzz"]), "{reply}");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_skill_folder_that_two_agents_share_gets_each_skill_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join(".agents/skills")).unwrap();
+    std::fs::create_dir_all(root.join(".claude")).unwrap();
+    std::os::unix::fs::symlink("../.agents/skills", root.join(".claude/skills")).unwrap();
+    let added = rasp(root, &["init", "--agents=all"], "");
+    let said = text(&added.stdout);
+    assert_eq!(
+        added.status.code(),
+        Some(0),
+        "{said}{}",
+        text(&added.stderr)
+    );
+    assert!(root.join(".agents/skills/rasp/SKILL.md").is_file());
+    let shared = [".claude", ".agents"]
+        .iter()
+        .filter(|folder| said.contains(&format!("{folder}/skills/rasp/SKILL.md: created")));
+    assert_eq!(shared.count(), 1, "{said}");
+    let again = rasp(root, &["init", "--agents=all"], "");
+    assert!(text(&again.stdout).contains("nothing changed"));
+}
