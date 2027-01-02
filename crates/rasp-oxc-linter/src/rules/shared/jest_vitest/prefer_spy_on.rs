@@ -115,31 +115,29 @@ fn check_and_fix<'a>(
     ctx.diagnostic_with_suggestion(
         use_jest_spy_on(Span::new(call_expr.span.start, first_fn_member.span.end)),
         |fixer| {
-            let (end, has_mock_implementation) = if jest_fn_call.members.len() > 1 {
-                let second = &jest_fn_call.members[1];
-                let has_mock_implementation = jest_fn_call
-                    .members
-                    .iter()
-                    .any(|modifier| modifier.is_name_equal("mockImplementation"));
-
-                (second.span.start - 1, has_mock_implementation)
-            } else {
-                (first_fn_member.span.end + (call_expr.span.end - first_fn_member.span.end), false)
+            let Some((framework_spy, mock)) = get_test_fn_call(call_expr) else {
+                return fixer.noop();
             };
-            let content = build_code(call_expr, left_assign, has_mock_implementation, fixer);
-            fixer.replace(Span::new(assign_expr.span.start, end), content)
+            let has_mock_implementation = jest_fn_call
+                .members
+                .iter()
+                .skip(1)
+                .any(|modifier| modifier.is_name_equal("mockImplementation"));
+            let arguments = mock.arguments.first().and_then(Argument::as_expression);
+            let content =
+                build_code(framework_spy, arguments, left_assign, has_mock_implementation, fixer);
+            fixer.replace(Span::new(assign_expr.span.start, mock.span.end), content)
         },
     );
 }
 
 fn build_code<'a>(
-    call_expr: &'a CallExpression<'a>,
+    framework_spy: &str,
+    arguments: Option<&'a Expression<'a>>,
     left_assign: &MemberExpression,
     has_mock_implementation: bool,
     fixer: RuleFixer<'_, 'a>,
 ) -> String {
-    let (framework_spy, arguments) = get_test_fn_call(call_expr);
-
     let mut formatter = fixer.codegen();
     formatter.print_str(framework_spy);
 
@@ -178,28 +176,18 @@ fn build_code<'a>(
 
 fn get_test_fn_call<'a>(
     call_expr: &'a CallExpression<'a>,
-) -> (&'a str, Option<&'a Expression<'a>>) {
-    let node_name = get_node_name(&call_expr.callee);
-    let is_test_fn = node_name == "jest.fn" || node_name == "vi.fn";
-
-    if is_test_fn {
-        let framework_spy = match node_name.as_str() {
-            "vi.fn" => "vi.spyOn(",
-            _ => "jest.spyOn(",
-        };
-        return (framework_spy, call_expr.arguments.first().and_then(Argument::as_expression));
+) -> Option<(&'static str, &'a CallExpression<'a>)> {
+    match get_node_name(&call_expr.callee).as_str() {
+        "jest.fn" => return Some(("jest.spyOn(", call_expr)),
+        "vi.fn" => return Some(("vi.spyOn(", call_expr)),
+        _ => {}
     }
-
     match &call_expr.callee {
-        expr if expr.is_member_expression() => {
-            let mem_expr = expr.to_member_expression();
-            if let Some(call_expr) = find_mem_expr(mem_expr) {
-                return get_test_fn_call(call_expr);
-            }
-            ("", None)
+        callee if callee.is_member_expression() => {
+            find_mem_expr(callee.to_member_expression()).and_then(get_test_fn_call)
         }
         Expression::CallExpression(call_expr) => get_test_fn_call(call_expr),
-        _ => ("", None),
+        _ => None,
     }
 }
 

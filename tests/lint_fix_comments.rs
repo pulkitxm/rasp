@@ -332,6 +332,41 @@ fn a_modifier_stays_on_the_line_of_its_member() {
 }
 
 #[test]
+fn a_spied_function_keeps_what_is_called_on_it() {
+    check(
+        "--fix-suggestions",
+        r#"{"plugins": ["jest"], "rules": {"jest/prefer-spy-on": "error"}}"#,
+        &[
+            (
+                "a.test.js",
+                "foo[bar] = jest.fn()./* c */mockReturnValue(1);\n",
+                "jest.spyOn(foo, bar).mockImplementation()./* c */mockReturnValue(1);\n",
+            ),
+            (
+                "a.test.js",
+                "foo.a = jest.fn(). mockReturnValue(1);\n",
+                "jest.spyOn(foo, 'a').mockImplementation(). mockReturnValue(1);\n",
+            ),
+            (
+                "a.test.js",
+                "foo.a = jest.fn(() => 1) // c\n  .mockName(\"a\");\n",
+                "jest.spyOn(foo, 'a').mockImplementation(() => 1) // c\n  .mockName(\"a\");\n",
+            ),
+            (
+                "a.test.js",
+                "foo.a = jest.fn()[\"mockReturnValue\"](1).b;\n",
+                "jest.spyOn(foo, 'a').mockImplementation()[\"mockReturnValue\"](1).b;\n",
+            ),
+            (
+                "a.test.js",
+                "foo.a = jest.fn()./* c */mockImplementation(b);\n",
+                "jest.spyOn(foo, 'a')./* c */mockImplementation(b);\n",
+            ),
+        ],
+    );
+}
+
+#[test]
 fn a_type_that_becomes_an_interface_keeps_its_comments() {
     check(
         "--fix-suggestions",
