@@ -6,6 +6,7 @@ mod filter;
 mod fragments;
 mod guard;
 mod html;
+mod logins;
 mod mail;
 mod markdown;
 mod quirks;

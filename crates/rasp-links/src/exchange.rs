@@ -1,11 +1,8 @@
 use std::io::{self, ErrorKind};
 use std::time::Duration;
 
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
 use jiff::Timestamp;
 use jiff::fmt::rfc2822;
-use regex::RegexSet;
 use ureq::http::{HeaderMap, HeaderName, HeaderValue, Method, Request, header};
 use ureq::{Agent, Body, Timeout};
 use url::Url;
@@ -13,6 +10,7 @@ use url::Url;
 use crate::extract::Kind;
 use crate::fragments::Targets;
 use crate::guard::PRIVATE;
+use crate::logins::Logins;
 
 const MOST_BYTES: u64 = 32 * 1024 * 1024;
 const HARMLESS: [HeaderName; 3] = [header::ACCEPT, header::ACCEPT_LANGUAGE, header::USER_AGENT];
@@ -49,43 +47,6 @@ pub(crate) struct Ask {
     pub(crate) wants_page: bool,
     pub(crate) reads: bool,
     pub(crate) token: Option<String>,
-}
-
-#[derive(Debug)]
-pub(crate) struct Logins {
-    pub(crate) patterns: RegexSet,
-    pub(crate) values: Vec<HeaderValue>,
-}
-
-impl Logins {
-    pub(crate) fn new(given: &[String]) -> Result<Self, String> {
-        let mut patterns = Vec::new();
-        let mut values = Vec::new();
-        for rule in given {
-            let mut parts = rule.split_whitespace();
-            let (Some(pattern), Some(login), None) = (parts.next(), parts.next(), parts.next())
-            else {
-                return Err("`basic_auth` needs a pattern and a `name:password`".to_owned());
-            };
-            if !login.contains(':') {
-                return Err("`basic_auth` needs a `name:password` after the pattern".to_owned());
-            }
-            let value = HeaderValue::from_str(&format!("Basic {}", STANDARD.encode(login)));
-            let mut value = value.map_err(|error| error.to_string())?;
-            value.set_sensitive(true);
-            patterns.push(pattern.to_owned());
-            values.push(value);
-        }
-        Ok(Self {
-            patterns: crate::filter::patterns("basic_auth", &patterns)?,
-            values,
-        })
-    }
-
-    fn of(&self, url: &Url) -> Option<&HeaderValue> {
-        let first = self.patterns.matches(url.as_str()).into_iter().next()?;
-        self.values.get(first)
-    }
 }
 
 pub(crate) fn headers<'a>(
@@ -304,9 +265,7 @@ mod tests {
     }
 
     #[test]
-    fn wrong_logins_and_headers_are_named() {
-        assert!(Logins::new(&["a".to_owned()]).is_err());
-        assert!(Logins::new(&["a b".to_owned()]).is_err());
+    fn wrong_headers_are_named() {
         let wrong = [("a b".to_owned(), "c".to_owned())];
         assert!(headers(wrong.iter().map(|(name, value)| (name, value))).is_err());
     }
