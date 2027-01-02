@@ -318,7 +318,7 @@ impl Configs {
             }
             passed.push(dir);
             if let Some(lock) = rubocop::lockfile(dir) {
-                let name = if dir.join("Gemfile.lock").is_file() {
+                let name = if rasp_write::is_file(&dir.join("Gemfile.lock")) {
                     "Gemfile.lock"
                 } else {
                     "gems.locked"

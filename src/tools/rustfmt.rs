@@ -380,7 +380,7 @@ impl Project {
         let Some(path) = found.map_err(anyhow::Error::msg)? else {
             return Ok(None);
         };
-        let path = dunce::canonicalize(&path).unwrap_or(path);
+        let path = crate::canonical::simple(&path).unwrap_or(path);
         let text = once(&self.texts, &path, || {
             crate::engine::read_text(&path)
                 .map_err(|error| format!("cannot read {}: {error}", path.display()))
@@ -421,7 +421,7 @@ impl Project {
 fn file_in(dir: &Path, names: &[&str]) -> Nearest {
     for name in names {
         let path = dir.join(name);
-        match std::fs::metadata(&path) {
+        match rasp_write::metadata(&path) {
             Ok(meta) if meta.is_file() => return Ok(Some(path)),
             Err(error)
                 if !matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) =>
@@ -566,7 +566,8 @@ fn ignored(config: &Config, source: &Path, path: &Path) -> Result<bool> {
     if config.ignored().is_empty() {
         return Ok(false);
     }
-    let resolve = |path: &Path| dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let resolve =
+        |path: &Path| crate::canonical::simple(path).unwrap_or_else(|_| path.to_path_buf());
     let mut rules = GitignoreBuilder::new(resolve(source.parent().unwrap_or(source)));
     for rule in config.ignored() {
         _ = rules.add_line(None, &rule.to_string_lossy())?;

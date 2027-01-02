@@ -274,7 +274,7 @@ impl Roots {
     pub(super) fn holds(&self, folder: &Path, import: &str) -> bool {
         let imported = folder.join(import);
         stays_inside(import)
-            && imported.is_file()
+            && rasp_write::is_file(&imported)
             && (!self.read(&imported).imports_itself_as(import)
                 || self.named(import).contains(&&imported))
     }

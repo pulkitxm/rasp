@@ -412,7 +412,7 @@ fn step(
         Fault::MissingFile(name) => {
             let user = faulty.or_else(|| all.iter().find(|item| item.names(name)))?;
             let beside = folder.join(name);
-            if Path::new(name).is_relative() && beside.is_file() {
+            if Path::new(name).is_relative() && rasp_write::is_file(&beside) {
                 let tag = text.get(user.start..user.end)?;
                 let path = beside.to_string_lossy();
                 let tag = tag.replacen(name, &quick_xml::escape::escape(path.as_ref()), 1);

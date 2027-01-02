@@ -437,7 +437,7 @@ pub(super) fn format_from(dir: &Path, path: &Path, text: &str) -> Result<String>
 
 fn format_alone(dir: &Path, path: &Path, text: &str, plugins: Plugins) -> Result<String> {
     let name = name_from(dir, path);
-    if name.contains('*') && !path.exists() {
+    if name.contains('*') && !rasp_write::exists(path) {
         bail!(
             "RuboCop takes the * in this name for a pattern, which matches only a file that exists"
         );
@@ -660,7 +660,11 @@ fn code_loaders(config: PathBuf, seen: &mut BTreeSet<PathBuf>, loaders: &mut BTr
     let dir = config.parent().unwrap_or_else(|| Path::new("."));
     for path in inherited {
         let inherited = dir.join(path);
-        code_loaders(inherited.canonicalize().unwrap_or(inherited), seen, loaders);
+        code_loaders(
+            rasp_write::canonicalize(&inherited).unwrap_or(inherited),
+            seen,
+            loaders,
+        );
     }
 }
 
@@ -757,7 +761,7 @@ fn governs(config: &Path, path: &Path) -> bool {
     path.ancestors()
         .skip(1)
         .map(|dir| dir.join(CONFIG))
-        .find(|found| found.is_file())
+        .find(|found| rasp_write::is_file(found))
         .is_some_and(|found| found == config)
 }
 
@@ -1076,7 +1080,7 @@ fn corrected(
         .and_then(|end| report.split_at_checked(end))
         .context("RuboCop kept a correction without its path")?;
     let path: PathBuf = serde_json::from_slice(path)?;
-    let (problems, (path, before)) = std::fs::canonicalize(&path)
+    let (problems, (path, before)) = rasp_write::canonicalize(&path)
         .ok()
         .and_then(|found| Some((solved.get(&found).copied(), texts.remove(&found)?)))
         .with_context(|| format!("RuboCop corrected another file: {}", path.display()))?;
@@ -1197,7 +1201,7 @@ fn solved(folder: &Path, report: &Path) -> HashMap<PathBuf, usize> {
     let files =
         serde_json::from_slice(&report).map_or_else(|_| Vec::new(), |report: Report| report.files);
     let count = |file: FileReport| {
-        let path = std::fs::canonicalize(folder.join(&file.path)).ok()?;
+        let path = rasp_write::canonicalize(&folder.join(&file.path)).ok()?;
         let made = file.offenses.iter().filter(|made| made.corrected);
         Some((path, made.count()))
     };
@@ -1232,7 +1236,10 @@ fn autocorrect(
         .iter()
         .filter_map(|file| {
             let text = rasp_write::own_file(file)?;
-            Some((std::fs::canonicalize(file).ok()?, ((*file).clone(), text)))
+            Some((
+                rasp_write::canonicalize(file).ok()?,
+                ((*file).clone(), text),
+            ))
         })
         .collect();
     let output = run_correction(&args, None, folder, partial, limits, dir.path())?;
@@ -1241,7 +1248,7 @@ fn autocorrect(
     let stderr = String::from_utf8_lossy(&output.stderr);
     let endless: BTreeMap<PathBuf, String> = endless(&stderr)
         .into_iter()
-        .filter_map(|(path, cops)| Some((std::fs::canonicalize(folder.join(path)).ok()?, cops)))
+        .filter_map(|(path, cops)| Some((rasp_write::canonicalize(&folder.join(path)).ok()?, cops)))
         .collect();
     for (path, cops) in endless.iter().filter(|_| !lacks_a_gem) {
         let path = texts.get(path).map_or(path, |(path, _)| path);
@@ -1251,7 +1258,7 @@ fn autocorrect(
         ));
     }
     let is_endless =
-        |path: &Path| std::fs::canonicalize(path).is_ok_and(|path| endless.contains_key(&path));
+        |path: &Path| rasp_write::canonicalize(path).is_ok_and(|path| endless.contains_key(&path));
     let mut corrections = Vec::new();
     let solved = solved(folder, &offenses);
     let reports = rasp_write::list(&reports)?;
@@ -1406,7 +1413,7 @@ impl Run {
         let answer = serde_json::from_slice(&rasp_write::read(&report)?).ok();
         let asked = files
             .iter()
-            .filter_map(|file| std::fs::canonicalize(file).ok());
+            .filter_map(|file| rasp_write::canonicalize(file).ok());
         Ok(Self {
             output,
             answer,
@@ -1464,7 +1471,7 @@ impl Run {
         inspected.ran = read > 0 || inspected.failed.is_none();
         let is_asked = |file: &FileReport| {
             file.offenses.is_empty()
-                || std::fs::canonicalize(dir.join(&file.path))
+                || rasp_write::canonicalize(&dir.join(&file.path))
                     .map_or(true, |file| self.asked.contains(&file))
         };
         for file in answer.files.into_iter().filter(is_asked) {
@@ -1694,7 +1701,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
 const HUGE_FILE: u64 = 1024 * 1024;
 
 fn is_huge(path: &Path) -> bool {
-    std::fs::metadata(path).is_ok_and(|file| file.len() > HUGE_FILE)
+    rasp_write::metadata(path).is_ok_and(|file| file.len() > HUGE_FILE)
 }
 
 const MOST_LINTED: usize = if cfg!(windows) { 256 } else { 8192 };

@@ -348,7 +348,7 @@ fn check_ignore_files(root: &Path, file: &Path, readable: &mut HashSet<PathBuf>)
             break;
         }
         let path = directory.join(".sqlfluffignore");
-        if path.is_file()
+        if rasp_write::is_file(&path)
             && let (_, Some(error)) = rasp_grep::ignore::gitignore::Gitignore::new(&path)
         {
             return Err(error)
@@ -366,7 +366,7 @@ fn in_ignore_files(root: &Path, file: &Path) -> bool {
         .skip(1)
         .take_while(|directory| directory.starts_with(root))
         .map(|directory| directory.join(".sqlfluffignore"))
-        .filter(|path| path.is_file())
+        .filter(|path| rasp_write::is_file(path))
         .any(|path| {
             rasp_grep::ignore::gitignore::Gitignore::new(path)
                 .0

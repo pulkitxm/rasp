@@ -130,11 +130,11 @@ fn one_line(message: &str) -> String {
 
 fn existing(name: &str) -> String {
     let path = plain(name);
-    if Path::new(&path).exists() {
+    if rasp_write::exists(Path::new(&path)) {
         return path;
     }
     let literal = unescaped(name);
-    if Path::new(&literal).exists() {
+    if rasp_write::exists(Path::new(&literal)) {
         literal
     } else {
         path

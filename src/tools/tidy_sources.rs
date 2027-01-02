@@ -247,7 +247,7 @@ pub(super) fn twin(header: &Path) -> Option<Twin> {
     }
     let has = |extensions: &[&str]| {
         let mut extensions = extensions.iter();
-        extensions.any(|ext| header.with_extension(ext).is_file())
+        extensions.any(|ext| rasp_write::is_file(&header.with_extension(ext)))
     };
     if has(&["c"]) {
         Some(Twin::C)
@@ -478,7 +478,7 @@ fn tree(files: &[PathBuf]) -> String {
         .par_iter()
         .map(|file| {
             let state = may_include(file)
-                .then(|| std::fs::metadata(file).ok())
+                .then(|| rasp_write::metadata(file).ok())
                 .flatten()
                 .map(|meta| (meta.len(), meta.modified().ok()));
             format!("{}{state:?}", file.display())

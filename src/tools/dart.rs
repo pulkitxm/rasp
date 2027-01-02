@@ -458,7 +458,7 @@ fn judged<'a>(folder: &Path, file: &'a Path) -> &'a Path {
         if has_resolved(dir) {
             resolved = Some(dir);
         }
-        if resolved.is_some() && dir.join(OPTIONS).is_file() {
+        if resolved.is_some() && rasp_write::is_file(&dir.join(OPTIONS)) {
             judged = resolved.take().unwrap_or(judged);
         }
     }
@@ -574,7 +574,7 @@ fn included_files(dir: &Path, package: &Path) -> (Vec<PathBuf>, bool) {
         for uri in named {
             let file = included(package, folder, uri);
             is_complete &=
-                !uri.starts_with("package:") || file.as_deref().is_some_and(Path::is_file);
+                !uri.starts_with("package:") || file.as_deref().is_some_and(rasp_write::is_file);
             files.extend(file.filter(|file| !files.contains(file)));
         }
     }
@@ -586,7 +586,7 @@ fn has_its_rules(file: &Path) -> bool {
     let package = package(file).unwrap_or_else(|| folder.to_path_buf());
     let mut above = folder.ancestors();
     above
-        .find(|dir| dir.join(OPTIONS).is_file())
+        .find(|dir| rasp_write::is_file(&dir.join(OPTIONS)))
         .is_none_or(|dir| included_files(dir, &package).1)
 }
 

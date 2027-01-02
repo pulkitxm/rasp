@@ -90,7 +90,7 @@ fn is_known(name: &str) -> bool {
         return name.starts_with("category/")
             || name == "rulesets/java/quickstart.xml"
             || name.contains("://")
-            || Path::new(name).is_file();
+            || rasp_write::is_file(Path::new(name));
     };
     let category = category.split_once(".xml").map(|(category, _)| category);
     category.is_some_and(|category| CATEGORIES.contains(&category))
@@ -229,7 +229,12 @@ fn named_in_gradle(root: &Path, text: &str) -> Option<Declared> {
         }
     }
     let has_unread = !unread.is_empty();
-    if is_silent && !has_unread && !CONFIGS.iter().any(|name| root.join(name).is_file()) {
+    if is_silent
+        && !has_unread
+        && !CONFIGS
+            .iter()
+            .any(|name| rasp_write::is_file(&root.join(name)))
+    {
         names.push(GRADLE_DEFAULT.to_owned());
     }
     let lowest = given(&GRADLE_PRIORITY, text);

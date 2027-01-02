@@ -273,7 +273,7 @@ impl Links<'_> {
         let mut skipped = Vec::new();
         for target in targets.iter().filter(|target| target.is_dir()) {
             for link in &links_below(target, self.vendored) {
-                let Ok(linked) = link.canonicalize() else {
+                let Ok(linked) = rasp_write::canonicalize(link) else {
                     continue;
                 };
                 if walked.iter().any(|dir| linked.starts_with(dir))
@@ -284,7 +284,7 @@ impl Links<'_> {
                 let holds_ruby = if linked.is_dir() {
                     holds(&linked, |inside| {
                         let as_linked = inside.strip_prefix(&linked).map(|rest| link.join(rest));
-                        inside.is_file()
+                        rasp_write::is_file(inside)
                             && is_ruby(inside)
                             && as_linked.is_ok_and(|path| !is_left_out(&path))
                     })

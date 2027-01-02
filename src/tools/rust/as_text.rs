@@ -35,7 +35,7 @@ fn read_by(file: &Path, text: &str, package: Option<&Path>) -> Vec<PathBuf> {
             let in_package = package.map(|folder| folder.join(name.trim_start_matches('/')));
             beside.into_iter().chain(in_package)
         })
-        .filter_map(|path| dunce::canonicalize(path).ok())
+        .filter_map(|path| crate::canonical::simple(&path).ok())
         .collect()
 }
 
@@ -59,7 +59,7 @@ fn may_declare(declaring: &Path, text: &str, name: &str, file: &Path) -> bool {
                 folder.join(name).join("mod.rs"),
             ]
         })
-        .filter_map(|place| dunce::canonicalize(place).ok())
+        .filter_map(|place| crate::canonical::simple(&place).ok())
         .collect();
     let is_nested = || {
         let is_mod = file.file_stem().is_some_and(|stem| stem == "mod");

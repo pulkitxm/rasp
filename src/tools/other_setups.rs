@@ -51,7 +51,7 @@ fn found_in(dir: &Path, setups: &[Setup]) -> Option<(PathBuf, &'static str)> {
     setups
         .iter()
         .map(|(name, tool)| (dir.join(name), *tool))
-        .find(|(path, _)| path.is_file())
+        .find(|(path, _)| rasp_write::is_file(path))
 }
 
 const COMPOSER_FORMATTERS: &[Setup] = &[
@@ -81,7 +81,7 @@ fn required(dir: &Path, packages: &[Setup]) -> Option<(PathBuf, &'static str)> {
             })
             .flat_map(Iterator::flatten)
             .map(|entry| entry.path().join("composer.json"))
-            .filter(|path| path.is_file())
+            .filter(|path| rasp_write::is_file(path))
             .collect();
         tools.sort_unstable();
         tools
@@ -170,7 +170,7 @@ fn other_php_formatter(known: &mut HashMap<PathBuf, Found>, folder: &Path) -> Fo
     for dir in below.into_iter().rev() {
         let has_mago = super::php::CONFIG_NAMES
             .iter()
-            .any(|name| dir.join(name).is_file());
+            .any(|name| rasp_write::is_file(&dir.join(name)));
         other = match other {
             Some((_, MAGO)) => other,
             _ if has_mago => Some((dir.to_path_buf(), MAGO)),
@@ -352,7 +352,7 @@ fn config_in(dir: &Path, names: &[&str], key: &str) -> Option<PathBuf> {
     let file = names
         .iter()
         .map(|name| dir.join(name))
-        .find(|path| path.is_file());
+        .find(|path| rasp_write::is_file(path));
     file.or_else(|| {
         let package = dir.join("package.json");
         let text = rasp_write::read_to_string(&package).ok()?;
@@ -364,7 +364,7 @@ fn config_in(dir: &Path, names: &[&str], key: &str) -> Option<PathBuf> {
 fn oxlint_config(dir: &Path) -> Option<PathBuf> {
     let mut names = OXLINT.iter().map(|name| dir.join(name));
     names
-        .find(|path| path.is_file())
+        .find(|path| rasp_write::is_file(path))
         .or_else(|| crate::lint_javascript::file_in(dir))
 }
 
@@ -375,7 +375,7 @@ fn replaced_oxlint_configs(root: &Path, targets: &[PathBuf]) -> BTreeSet<PathBuf
         .filter_map(|(folder, _)| own.above(folder))
         .filter_map(|file| {
             let mut names = OXLINT.iter().map(|name| file.with_file_name(name));
-            names.find(|path| path.is_file())
+            names.find(|path| rasp_write::is_file(path))
         })
         .collect()
 }
@@ -505,7 +505,7 @@ pub(crate) fn stylelint_left_unread(root: &Path, targets: &[PathBuf]) -> Option<
 
 fn biome_config(dir: &Path) -> Option<PathBuf> {
     let mut names = crate::fmt::BIOME_FILES.iter().map(|name| dir.join(name));
-    names.find(|path| path.is_file())
+    names.find(|path| rasp_write::is_file(path))
 }
 
 fn script_configs(root: &Path, targets: &[PathBuf]) -> BTreeSet<PathBuf> {

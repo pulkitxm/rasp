@@ -18,7 +18,7 @@ pub(super) fn may_hold(start: &Path, package: &Path) -> BTreeSet<PathBuf> {
     let mut seen = BTreeSet::new();
     let mut open = vec![(start.to_path_buf(), true)];
     while let Some((file, owns_folder)) = open.pop() {
-        if !file.is_file() {
+        if !rasp_write::is_file(&file) {
             continue;
         }
         let folder = file.parent().map(dunce::canonicalize);
@@ -58,7 +58,7 @@ pub(super) fn may_hold(start: &Path, package: &Path) -> BTreeSet<PathBuf> {
         }
     }
     seen.into_iter()
-        .filter_map(|(file, _)| dunce::canonicalize(file).ok())
+        .filter_map(|(file, _)| crate::canonical::simple(&file).ok())
         .collect()
 }
 
@@ -87,7 +87,7 @@ pub(super) fn listed_by_rustc(artifact: &Path, root: &Path) -> Option<BTreeSet<P
     Some(
         list.lines()
             .filter_map(|line| line.strip_suffix(':'))
-            .filter_map(|path| dunce::canonicalize(root.join(path.replace("\\ ", " "))).ok())
+            .filter_map(|path| crate::canonical::simple(&root.join(path.replace("\\ ", " "))).ok())
             .collect(),
     )
 }

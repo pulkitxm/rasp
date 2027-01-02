@@ -111,7 +111,7 @@ impl Wanted {
 
 impl Tree {
     fn new(root: &Path, rels: &[&str]) -> Self {
-        let real = |path: &Path| dunce::canonicalize(path).ok();
+        let real = |path: &Path| crate::canonical::simple(path).ok();
         let mut tree = Self {
             folders: vec![Folder {
                 real: real(root).unwrap_or_else(|| root.to_path_buf()),
@@ -172,7 +172,7 @@ impl Tree {
         if let Some(place) = self.asked.get(&path) {
             return place.clone();
         }
-        let place = dunce::canonicalize(&path).ok().and_then(|real| {
+        let place = crate::canonical::simple(&path).ok().and_then(|real| {
             if let Some(at) = self.by_real_path.get(&real) {
                 return Some(Place::Script(*at));
             }
@@ -366,7 +366,7 @@ impl Places {
             .chain((!leaves).then(|| self.root.join(below)));
         let mut tree = self.tree.lock().unwrap_or_else(PoisonError::into_inner);
         paths
-            .filter(|path| path.is_file())
+            .filter(|path| rasp_write::is_file(path))
             .any(|path| matches!(tree.real_place(path), Some(Place::Script(_))))
     }
 }

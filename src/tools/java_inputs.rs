@@ -183,7 +183,7 @@ struct Reads {
 fn checkstyle_reads(root: &Path, rules: &Prepared) -> Option<Reads> {
     let source = &rules.source;
     let packages = source == Path::new("/sun_checks.xml");
-    if (packages || source == Path::new("/google_checks.xml")) && !source.is_file() {
+    if (packages || source == Path::new("/google_checks.xml")) && !rasp_write::is_file(source) {
         return Some(Reads {
             files: CHECKSTYLE_DEFAULTS.map(|name| root.join(name)).into(),
             packages,
@@ -228,7 +228,7 @@ fn checkstyle_reads(root: &Path, rules: &Prepared) -> Option<Reads> {
                     let paths = super::checkstyle_config::places(root, folder, &path);
                     if known {
                         reads.files.extend(paths);
-                    } else if paths.iter().any(|path| path.is_file()) {
+                    } else if paths.iter().any(|path| rasp_write::is_file(path)) {
                         return None;
                     }
                 }
@@ -294,7 +294,7 @@ fn pmd_reads(root: &Path, source: &Path) -> Option<Vec<PathBuf>> {
     }
     let text = rasp_write::read_to_string(source).ok()?;
     elements(&text, |element| {
-        if attribute(element, "value").is_some_and(|value| root.join(value).is_file()) {
+        if attribute(element, "value").is_some_and(|value| rasp_write::is_file(&root.join(value))) {
             return None;
         }
         let Some(reference) = attribute(element, "ref") else {

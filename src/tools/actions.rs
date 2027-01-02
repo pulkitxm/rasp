@@ -55,7 +55,7 @@ pub(super) fn no_longer_read(root: &Path, files: &[PathBuf]) -> Option<String> {
     let found = CONFIGS
         .iter()
         .map(|name| project.join(name))
-        .find(|path| path.is_file())?;
+        .find(|path| rasp_write::is_file(path))?;
     Some(format!(
         "{} is no longer read, because rasp.toml has a [lint.actions] table",
         crate::engine::relative(root, &found)

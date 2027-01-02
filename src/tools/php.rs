@@ -113,7 +113,7 @@ fn project_php(dir: &Path) -> Result<Option<String>, LeftAlone> {
     let version = dir.ancestors().find_map(|dir| {
         let path = dir.join("composer.json");
         let Some(text) = rasp_write::own_file(&path) else {
-            if unread.is_none() && path.is_file() {
+            if unread.is_none() && rasp_write::is_file(&path) {
                 unread = Some(path);
             }
             return None;
@@ -331,7 +331,7 @@ fn run_mago(
         .chain(["composer.json"])
     {
         let source = dir.join(name);
-        if source.is_file() {
+        if rasp_write::is_file(&source) {
             let target = copied.join(name);
             std::fs::create_dir_all(target.parent().unwrap_or(&copied))?;
             _ = rasp_write::once_let_go(&source, || std::fs::copy(&source, &target))?;
@@ -396,7 +396,7 @@ fn fix_files(
         .iter()
         .filter_map(|file| {
             let text = rasp_write::own_file(file)?;
-            Some((std::fs::canonicalize(file).ok()?, (file.clone(), text)))
+            Some((rasp_write::canonicalize(file).ok()?, (file.clone(), text)))
         })
         .collect();
     let limits = crate::child::Limits::per_file(files.len());
@@ -557,7 +557,7 @@ fn corrected(dir: &Path, offered: Offered, texts: Texts) -> Vec<Corrected> {
         .iter()
         .filter(|issue| UNREADABLE.contains(&issue.code.as_str()))
         .flat_map(|issue| &issue.annotations)
-        .filter_map(|found| std::fs::canonicalize(dir.join(&found.span.file_id.path)).ok())
+        .filter_map(|found| rasp_write::canonicalize(&dir.join(&found.span.file_id.path)).ok())
         .collect();
     let mut chosen: HashMap<PathBuf, (usize, Vec<Edit>)> = HashMap::new();
     let mut oldest: HashMap<PathBuf, Option<(u32, u32)>> = HashMap::new();
@@ -567,7 +567,7 @@ fn corrected(dir: &Path, offered: Offered, texts: Texts) -> Vec<Corrected> {
         issue.edits.into_iter().map(named)
     });
     for (code, source, edits) in edits {
-        let Ok(path) = std::fs::canonicalize(dir.join(&source.path)) else {
+        let Ok(path) = rasp_write::canonicalize(&dir.join(&source.path)) else {
             continue;
         };
         if let Some((_, text)) = texts.get(&path).filter(|_| !unparsed.contains(&path))

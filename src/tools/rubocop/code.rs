@@ -20,20 +20,20 @@ fn is_in_the_configs_of(dir: &Path, seen: &mut HashSet<PathBuf>) -> bool {
     let mut waiting: Vec<PathBuf> = CONFIGS
         .iter()
         .map(|name| dir.join(name))
-        .filter(|config| config.exists())
+        .filter(|config| rasp_write::exists(config))
         .collect();
     while let Some(config) = waiting.pop() {
         if !seen.insert(config.clone()) {
             continue;
         }
-        let text = config.is_file().then(|| rasp_write::own_text(&config));
+        let text = rasp_write::is_file(&config).then(|| rasp_write::own_text(&config));
         let Some(parents) = text.flatten().and_then(|text| parents(&text)) else {
             return true;
         };
         let dir = config.parent().unwrap_or(dir);
         for parent in parents {
             let parent = dir.join(parent);
-            if !parent.exists() {
+            if !rasp_write::exists(&parent) {
                 return true;
             }
             waiting.push(parent);

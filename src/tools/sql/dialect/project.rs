@@ -171,7 +171,7 @@ pub(super) fn read(path: &Path, most: u64) -> Option<String> {
         let is_small = u64::try_from(held.len()).is_ok_and(|length| length <= most);
         return is_small.then(|| String::from_utf8_lossy(&held).into_owned());
     }
-    let known = std::fs::metadata(path).ok()?;
+    let known = rasp_write::metadata(path).ok()?;
     if !known.is_file() || known.len() > most {
         return None;
     }

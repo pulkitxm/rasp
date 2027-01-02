@@ -355,7 +355,7 @@ fn scripts_below(dir: &Path) -> Vec<PathBuf> {
     walk.own()
         .into_iter()
         .map(rasp_grep::ignore::DirEntry::into_path)
-        .filter(|path| path.is_file() && (is_script(path) || is_plugin_source(path)))
+        .filter(|path| rasp_write::is_file(path) && (is_script(path) || is_plugin_source(path)))
         .collect()
 }
 
@@ -363,7 +363,7 @@ fn scripts_in(dir: &Path) -> Vec<PathBuf> {
     let mut scripts: Vec<PathBuf> = rasp_write::own_folder(dir)
         .iter()
         .map(std::fs::DirEntry::path)
-        .filter(|path| is_script(path) && path.is_file())
+        .filter(|path| is_script(path) && rasp_write::is_file(path))
         .collect();
     scripts.sort();
     scripts
@@ -397,7 +397,7 @@ fn shared_scripts(dir: &Path) -> Vec<PathBuf> {
     let own = scripts_in(dir);
     let real: Vec<PathBuf> = own
         .iter()
-        .filter_map(|script| dunce::canonicalize(script).ok())
+        .filter_map(|script| crate::canonical::simple(script).ok())
         .collect();
     let mut scripts = convention_scripts(dir);
     for script in &own {
@@ -651,7 +651,7 @@ fn read_scripts(scripts: Vec<PathBuf>) -> Scripts {
     let mut unread_script = None;
     for path in scripts {
         let Some(text) = rasp_write::own_text(&path) else {
-            if path.exists() {
+            if rasp_write::exists(&path) {
                 unread_script = Some(path);
             }
             continue;
@@ -750,7 +750,7 @@ fn parent_poms(dir: &Path) -> Vec<PathBuf> {
         } else {
             parent
         };
-        dunce::canonicalize(&parent).ok()
+        crate::canonical::simple(&parent).ok()
     }) {
         if poms.contains(&parent) {
             break;
@@ -772,7 +772,7 @@ fn published_parents(pom: &Path) -> (Vec<PathBuf>, Option<(PathBuf, String)>) {
         {
             break;
         }
-        if !parent.pom.is_file() {
+        if !rasp_write::is_file(&parent.pom) {
             return (poms, Some((pom, parent.name)));
         }
         poms.push(parent.pom.clone());

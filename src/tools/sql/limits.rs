@@ -31,7 +31,7 @@ impl Limits {
         if let Some(held) = rasp_write::held(file) {
             return self.exceeded_by_text(std::str::from_utf8(&held).ok()?);
         }
-        let bytes = usize::try_from(std::fs::metadata(file).ok()?.len()).ok()?;
+        let bytes = usize::try_from(rasp_write::metadata(file).ok()?.len()).ok()?;
         over(bytes, "bytes", BYTE_LIMIT, self.bytes).or_else(|| {
             _ = self.chars?;
             self.chars_exceeded_by(&rasp_write::own_utf8(file)?)

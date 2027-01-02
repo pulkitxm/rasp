@@ -415,7 +415,9 @@ impl Watched {
                 search.extend(folders.each(missing));
             } else if preincluding && !line.starts_with(' ') && !line.ends_with(':') {
                 let header = unescaped(line);
-                let headers = folders.each(&header).filter(|header| header.is_file());
+                let headers = folders
+                    .each(&header)
+                    .filter(|header| rasp_write::is_file(header));
                 watched.deps.extend(headers);
             } else if listing && let Some(entry) = line.strip_prefix(' ') {
                 let entry = entry
@@ -698,7 +700,7 @@ impl Blocks {
 struct Stamps(Mutex<HashMap<PathBuf, Option<u128>>>);
 
 fn stamp(path: &Path) -> Option<u128> {
-    let meta = std::fs::metadata(path).ok()?;
+    let meta = rasp_write::metadata(path).ok()?;
     let modified = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
     let state = format!("{}:{}", meta.len(), modified.as_nanos());
     Some(XxHash3_128::oneshot(state.as_bytes()))
@@ -1388,9 +1390,11 @@ impl Tidy<'_> {
         let reach = self.includers.reach(self.root, request.rel);
         drop(own.reach.insert(request.rel.to_owned(), reach.clone()));
         let mut reach = reach;
-        reach
-            .names
-            .retain(|name| !own.search.iter().any(|folder| folder.join(name).is_file()));
+        reach.names.retain(|name| {
+            !own.search
+                .iter()
+                .any(|folder| rasp_write::is_file(&folder.join(name)))
+        });
         if !own.all_missing().any(|name| reach.names.contains(name)) {
             return Ok(own);
         }

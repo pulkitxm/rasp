@@ -184,7 +184,7 @@ pub(super) fn wanted_files(folder: &Path) -> Result<Vec<(String, PathBuf)>> {
     }
     for entry in entries {
         let path = relative(folder, entry.path());
-        if is_wanted(&path) && entry.path().is_file() {
+        if is_wanted(&path) && rasp_write::is_file(entry.path()) {
             files.push((path, entry.into_path()));
         }
     }
@@ -504,10 +504,10 @@ fn tree(mut git: Command, commit: &str, prefix: &str) -> Result<Vec<u8>> {
 }
 
 fn is_here(path: &Path) -> bool {
-    match path.symlink_metadata() {
-        Ok(found) if found.is_symlink() => path.is_file(),
+    match rasp_write::symlink_metadata(path) {
+        Ok(found) if found.is_symlink() => rasp_write::is_file(path),
         Ok(found) if found.is_dir() => false,
-        Ok(_) => path.canonicalize().map_or(true, |real| {
+        Ok(_) => rasp_write::canonicalize(path).map_or(true, |real| {
             let name = |path: &Path| {
                 path.file_name()
                     .map(|name| name.to_string_lossy().into_owned())

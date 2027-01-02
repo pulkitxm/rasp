@@ -353,7 +353,7 @@ pub(crate) fn lint(
                 };
                 if url.fragment().is_some() && path.is_dir() {
                     let page = path.join("README.md");
-                    let is_there = Some(page.is_file());
+                    let is_there = Some(rasp_write::is_file(&page));
                     return Some((page, true, is_there));
                 }
                 Some((path, url.fragment().is_some(), is_there))
