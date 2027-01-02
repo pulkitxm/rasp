@@ -433,8 +433,9 @@ fn command(mode: Mode) -> clap::Command {
             })
             .mut_arg("config", |arg| {
                 arg.help(
-                    "A Prettier, oxfmt or Biome config file to use for every web file, or a \
-                     ruff config file or setting such as \"indent-width = 2\" for Python",
+                    "A TOML file with settings of rasp to use instead of rasp.toml, a Prettier, \
+                     oxfmt or Biome config file to use for every web file, or a ruff config file \
+                     or setting such as \"indent-width = 2\" for Python",
                 )
             })
             .mut_subcommand("format", |format| {
@@ -487,6 +488,13 @@ fn command(mode: Mode) -> clap::Command {
             }),
         Mode::Check => base
             .mut_arg("quiet", |arg| arg.help("Print only the number of problems"))
+            .mut_arg("config", |arg| {
+                arg.help(
+                    "A TOML file with settings of rasp to use instead of rasp.toml, a config file \
+                     of oxlint, or a ruff config file or setting such as \"line-length = 100\" \
+                     for Python",
+                )
+            })
             .mut_subcommand("check", lint_options),
     }
 }
@@ -500,8 +508,10 @@ fn lint_options(check: clap::Command) -> clap::Command {
             )
         })
         .mut_arg("output_format", |arg| {
-            arg.hide_env(true)
-                .help("Format of the findings; without it, rasp prints its own report")
+            arg.hide_env(true).help(
+                "Format of the findings; without it, rasp prints its own report. The formats \
+                     of oxlint work too: default, stylish, unix, checkstyle and agent",
+            )
         })
         .after_help(
             "The options of oxlint, such as --max-warnings, -D and --tsconfig, work \

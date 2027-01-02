@@ -41,7 +41,7 @@ fn by_swift_format(path: &Path) -> Result<(), crate::fmt::LeftAlone> {
             "SwiftFormat",
             &config,
             path,
-            "add a .swift-format file to use swift-format",
+            "add a [fmt.swift] table to rasp.toml or a .swift-format file to use swift-format",
         ))
     })
 }
