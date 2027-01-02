@@ -484,10 +484,13 @@ impl Report {
             crate::write::replace(result, told.to_string())
                 .with_context(|| format!("cannot write {}", result.display()))?;
         }
-        crate::footer::say(if self.reason.is_none() {
-            "Deployed"
-        } else {
-            "Did not deploy"
+        crate::footer::say(match (&self.reason, self.stage) {
+            (None, Stage::Rollback) => "Went back",
+            (None, _) => "Deployed",
+            (Some(_), Stage::Before) => "Did not deploy",
+            (Some(_), Stage::Command) => "Did not finish the deployment",
+            (Some(_), Stage::Check) => "Deployed a version that does not work",
+            (Some(_), Stage::Rollback) => "Did not go back",
         });
         Ok(ExitCode::from(u8::from(self.reason.is_some())))
     }

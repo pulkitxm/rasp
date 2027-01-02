@@ -173,6 +173,11 @@ check = {{ url = "{address}", text = "page of {{commit}}", timeout = 1 }}
     assert_eq!(code, 1, "{said}");
     assert!(said.contains("answered 500 instead of 200"), "{said}");
     assert!(said.contains("but it does not work"), "{said}");
+    let last = said.lines().last().unwrap();
+    assert!(
+        last.starts_with("Deployed a version that does not work in "),
+        "{said}"
+    );
     assert!(
         said.contains("Good with `rasp deploy site --rollback`"),
         "{said}"
@@ -182,6 +187,7 @@ check = {{ url = "{address}", text = "page of {{commit}}", timeout = 1 }}
     let (code, said) = deploy(&["--rollback"]);
     assert_eq!(code, 0, "{said}");
     assert!(said.contains("site is back at"), "{said}");
+    assert!(said.contains("\nWent back in "), "{said}");
     let calls = project.said();
     let calls: Vec<&str> = calls.lines().collect();
     assert_eq!(
