@@ -782,6 +782,26 @@ fn a_run_on_all_files_passes_them_to_a_command_that_always_runs() {
 }
 
 #[test]
+fn a_run_on_all_files_says_why_a_command_for_staged_files_has_none() {
+    let dir = repo(
+        "[hooks.pre-commit]\ncommands = [{ run = \"echo {staged_files}\", glob = \"*.py\" }]\n",
+    );
+    let root = dir.path();
+    write(root, "a.py", "x = 1\n");
+    drop(git(root, &["add", "a.py"]));
+    drop(git(root, &["commit", "-qm", "add"]));
+    let all = rasp(root, &["hooks", "run", "pre-commit", "--all-files"]);
+    let said = text(&all.stderr);
+    assert!(all.status.success(), "{said}");
+    assert!(
+        said.contains("only `{files}` follows --all-files, not `{staged_files}`"),
+        "{said}"
+    );
+    let staged = rasp(root, &["hooks", "run", "pre-commit"]);
+    assert!(!text(&staged.stderr).contains("--all-files"));
+}
+
+#[test]
 fn post_checkout_and_post_merge_get_changed_files() {
     let dir = repo(
         "[hooks.post-checkout]\ncommands = [{ run = \"echo {files} > checkout.log\" }]\n[hooks.post-merge]\ncommands = [{ run = \"echo {files} > merge.log\" }]\n",

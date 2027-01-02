@@ -729,7 +729,15 @@ fn plan(
         let files = filter.apply(ctx.top, &lists.set_aside, &source)?;
         let files = ctx.only_files(lists, files)?;
         if files.is_empty() && !command.always_run {
-            return Ok(Plan::Skip("no matching files".to_owned()));
+            let is_narrower =
+                ctx.all_files && matches!(*placeholder, "staged_files" | "push_files");
+            return Ok(Plan::Skip(if is_narrower {
+                format!(
+                    "no matching files; only `{{files}}` follows --all-files, not `{{{placeholder}}}`"
+                )
+            } else {
+                "no matching files".to_owned()
+            }));
         }
         let names = files
             .iter()
