@@ -745,6 +745,7 @@ impl HiArgs {
             .git_ignore(!self.no_ignore_vcs)
             .git_exclude(!self.no_ignore_vcs && !self.no_ignore_exclude)
             .require_git(!self.no_require_git)
+            .above_repository(true)
             .ignore_case_insensitive(self.ignore_file_case_insensitive)
             .current_dir(&self.cwd);
         if !self.no_ignore_dot {

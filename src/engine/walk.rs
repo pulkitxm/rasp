@@ -150,8 +150,11 @@ impl Walk<'_> {
         }
         let mut folders: Vec<&Path> = real.ancestors().skip(1).collect();
         folders.reverse();
+        let repository = repository_around(real);
         folders.into_iter().fold(None, |up, folder| {
-            let (layer, errors) = self.layer(folder, |_| true, up, true);
+            let is_beyond = is_beyond(repository, folder);
+            let has = |name: &str| !is_beyond || name != GITIGNORE && name != GIT;
+            let (layer, errors) = self.layer(folder, has, up, true);
             let is_new = !self.is_quiet() && !self.is_told_again();
             for error in errors.iter().filter(|_| is_new) {
                 crate::skipped::walk_error(error);
@@ -199,6 +202,15 @@ impl Walk<'_> {
         };
         (Some(Arc::new(layer)), errors)
     }
+}
+
+pub(super) fn repository_around(folder: &Path) -> Option<&Path> {
+    let holds_one = |dir: &&Path| dir.join(GIT).exists() || dir.join(".jj").exists();
+    folder.ancestors().find(holds_one)
+}
+
+pub(super) fn is_beyond(repository: Option<&Path>, folder: &Path) -> bool {
+    repository.is_some_and(|top| folder != top && top.starts_with(folder))
 }
 
 fn is_of_raspignore(error: &ignore::Error) -> bool {
@@ -640,6 +652,16 @@ mod tests {
         }
         let (within, from) = (within.to_vec(), start.to_path_buf());
         let found = Mutex::new(Vec::new());
+        let repository = repository_around(start);
+        let beyond = start.ancestors().filter(|dir| is_beyond(repository, dir));
+        let beyond: Vec<PathBuf> = beyond
+            .flat_map(|dir| [dir.join(GITIGNORE), dir.join(GIT)])
+            .filter(|path| path.exists())
+            .collect();
+        let away = |path: &Path| path.with_extension("away");
+        for path in &beyond {
+            std::fs::rename(path, away(path)).unwrap();
+        }
         builder
             .hidden(rules.hidden)
             .ignore(rules.dot_ignore)
@@ -674,6 +696,9 @@ mod tests {
                     ignore::WalkState::Continue
                 })
             });
+        for path in &beyond {
+            std::fs::rename(away(path), path).unwrap();
+        }
         let mut found = found.into_inner().unwrap();
         found.sort();
         found

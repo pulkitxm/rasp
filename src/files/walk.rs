@@ -312,6 +312,7 @@ impl WorkerState {
             .git_global(config.read_vcsignore)
             .git_exclude(config.read_vcsignore)
             .require_git(config.require_git_to_read_vcsignore)
+            .above_repository(true)
             .overrides(overrides)
             .follow_links(config.follow_links)
             .follow_links_to_parents(true)

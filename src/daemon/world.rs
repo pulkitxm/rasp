@@ -8,10 +8,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::Builder;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use ignore::WalkState;
 use nix::libc::{dev_t, ino_t, off_t};
 use nix::sys::stat::{FileStat, SFlag, lstat, stat};
 use nix::sys::time::TimeSpec;
+use rasp_grep::ignore::{self, WalkState};
 use twox_hash::XxHash3_128;
 
 use crate::cache::Quiet;

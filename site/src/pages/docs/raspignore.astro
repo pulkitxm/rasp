@@ -128,7 +128,9 @@ openapi.json`}</code></pre>
     <li>
       It is ignored by <code>.gitignore</code>, <code>.git/info/exclude</code>,{" "}
       <code>.ignore</code> or <code>.raspignore</code>. These are read even
-      outside a git repository. Your global git excludes file is not read.
+      outside a git repository. Inside one, the <code>.gitignore</code> files
+      above its top folder do not count, as in git. Your global git excludes
+      file is not read.
     </li>
     <li>
       It matches{" "}

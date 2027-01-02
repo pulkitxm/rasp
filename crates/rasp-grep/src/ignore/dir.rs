@@ -59,6 +59,7 @@ struct IgnoreOptions {
     git_exclude: bool,
     ignore_case_insensitive: bool,
     require_git: bool,
+    above_repository: bool,
     follow_links: bool,
 }
 
@@ -130,11 +131,27 @@ impl Ignore {
             parents.push(parent);
             path = parent;
         }
+        let repository = absolute_base
+            .ancestors()
+            .find(|dir| dir.join(".git").exists() || dir.join(".jj").exists())
+            .filter(|_| !self.inner.opts.above_repository);
+        let without_git = IgnoreFilesFound {
+            has_ignore: true,
+            has_git_ignore: false,
+            has_git_dir: false,
+            has_jj_dir: false,
+            custom_ignore_files: vec![true; self.inner.custom_ignore_filenames.len()],
+        };
         let mut errs = PartialErrorBuilder::default();
         let mut ig = self.clone();
         for parent in parents.into_iter().rev() {
+            let is_beyond = repository.is_some_and(|top| parent != top && top.starts_with(parent));
+            let mut name = parent.as_os_str().to_os_string();
+            if is_beyond {
+                name.push("\0");
+            }
             let mut compiled = self.inner.compiled.write().unwrap();
-            if let Some(weak) = compiled.get(parent.as_os_str())
+            if let Some(weak) = compiled.get(&name)
                 && let Some(prebuilt) = weak.upgrade()
             {
                 ig = Ignore {
@@ -143,7 +160,8 @@ impl Ignore {
                 };
                 continue;
             }
-            let (mut igtmp, err) = ig.add_child_path(parent);
+            let (mut igtmp, err) = ig
+                .add_child_path_with_found_ignore_files(parent, is_beyond.then_some(&without_git));
             errs.maybe_push(err);
             igtmp.is_absolute_parent = true;
             igtmp.has_git &= self.inner.opts.git_ignore;
@@ -156,7 +174,7 @@ impl Ignore {
                 inner: ig_arc.clone(),
                 absolute_base: Some(absolute_base.clone()),
             };
-            compiled.insert(parent.as_os_str().to_os_string(), Arc::downgrade(&ig_arc));
+            compiled.insert(name, Arc::downgrade(&ig_arc));
         }
         (ig, errs.into_error_option())
     }
@@ -609,6 +627,7 @@ impl IgnoreBuilder {
                 git_exclude: true,
                 ignore_case_insensitive: false,
                 require_git: true,
+                above_repository: false,
                 follow_links: false,
             },
         }
@@ -708,6 +727,11 @@ impl IgnoreBuilder {
 
     pub(crate) fn follow_links(&mut self, yes: bool) -> &mut IgnoreBuilder {
         self.opts.follow_links = yes;
+        self
+    }
+
+    pub(crate) fn above_repository(&mut self, yes: bool) -> &mut IgnoreBuilder {
+        self.opts.above_repository = yes;
         self
     }
 
@@ -1095,6 +1119,43 @@ mod tests {
         let (ig2, err) = ig1.add_child(td.path().join("foo"));
         assert!(err.is_none());
         assert!(ig2.matched("bar", false).is_ignore());
+    }
+
+    #[test]
+    fn rules_of_git_above_the_repository_do_not_count() {
+        let td = tmpdir();
+        mkdirp(td.path().join("in/.git"));
+        mkdirp(td.path().join("in/src"));
+        mkdirp(td.path().join("out/src"));
+        wfile(td.path().join(".gitignore"), "*");
+        wfile(td.path().join(".ignore"), "of-rasp");
+        wfile(td.path().join("in/.gitignore"), "made");
+        for require_git in [false, true] {
+            let root = IgnoreBuilder::new().require_git(require_git).build();
+            let below = |folder: &str| {
+                let folder = td.path().join(folder);
+                let (parents, err) = root.add_parents(&folder);
+                assert!(err.is_none());
+                let (child, err) = parents.add_child(&folder);
+                assert!(err.is_none());
+                (parents, child)
+            };
+            let kept = [below("in"), below("in/src"), below("out/src")];
+            for (_, repository) in &kept[..2] {
+                assert!(repository.matched("a", false).is_none());
+                assert!(repository.matched("of-rasp", false).is_ignore());
+                assert!(repository.matched("made", false).is_ignore());
+            }
+            let all = IgnoreBuilder::new()
+                .require_git(require_git)
+                .above_repository(true)
+                .build();
+            let (parents, err) = all.add_parents(td.path().join("in/src"));
+            assert!(err.is_none());
+            assert_eq!(parents.matched("a", false).is_ignore(), !require_git);
+            let outside = kept[2].1.matched("a", false).is_ignore();
+            assert_eq!(outside, !require_git, "no repository, so every file counts");
+        }
     }
 
     #[test]
