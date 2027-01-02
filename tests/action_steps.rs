@@ -153,3 +153,28 @@ fn arguments_on_several_lines_all_reach_rasp() {
         }
     }
 }
+
+#[test]
+fn a_download_that_stands_still_ends() {
+    let runner = Runner::new();
+    runner.with_program("curl", "echo \"curl $*\" >> calls\ncase \"$*\" in\n  *SHA256SUMS*) exit 28 ;;\n  *) : > temp/rasp-download/rasp-x86_64-unknown-linux-musl.tar.xz ;;\nesac");
+    let env = [
+        ("RASP_VERSION", "0.1.10"),
+        ("RASP_ACTION", "."),
+        ("RASP_BINARY", ""),
+        ("RASP_REPOSITORY", "acme/rasp"),
+    ];
+    let (passes, text) = runner.run("Install rasp", &env);
+    assert!(!passes, "{text}");
+    assert!(
+        text.contains("::error title=rasp::https://github.com/acme/rasp/releases/download/v0.1.10/SHA256SUMS cannot be downloaded"),
+        "{text}"
+    );
+    let calls = std::fs::read_to_string(runner.folder.path().join("calls")).unwrap();
+    assert_eq!(calls.lines().count(), 2, "{calls}");
+    for call in calls.lines() {
+        for limit in ["--connect-timeout 20", "--speed-time 30", "--retry 3"] {
+            assert!(call.contains(limit), "{call}");
+        }
+    }
+}
