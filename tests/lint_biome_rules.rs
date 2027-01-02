@@ -474,6 +474,30 @@ fn a_js_file_of_node_without_an_import_is_a_script() {
 }
 
 #[test]
+fn a_flat_map_that_is_no_identity_is_not_one() {
+    for text in [
+        "shops.flatMap(async (shop) => shop);\n",
+        "shops.flatMap(function* (shop) { return shop; });\n",
+        "Effect.flatMap((shop) => shop);\n",
+        "shops.values().flatMap((shop) => shop);\n",
+        "stream.flatMap((shop) => shop, { signal });\n",
+    ] {
+        assert_eq!(
+            places("noFlatMapIdentity", &[("a.js", text)]),
+            Places::new()
+        );
+    }
+    assert_eq!(
+        repaired(
+            "noFlatMapIdentity",
+            "a.ts",
+            "shops.flatMap<Shop>((shop) => shop);\n"
+        ),
+        "shops.flat();\n"
+    );
+}
+
+#[test]
 fn a_function_that_makes_objects_stays_a_function() {
     let text = "const Shop = function () {};\nexport const shop = new Shop();\nconst Till = function () {};\nTill.prototype.open = 1;\nlib.Desk = function () {};\nlib.Desk.prototype.open = 1;\nclass Small extends lib.Lamp {}\nlib.Lamp = function () {};\nexport { Small };\n";
     assert_eq!(places("useArrowFunction", &[("a.js", text)]), Places::new());
