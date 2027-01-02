@@ -147,11 +147,13 @@ fn blocks(text: &str, lang: Lang) -> Vec<Block> {
         .chain(styles)
         .map(|(Element { start, end, .. }, lang)| Block { start, end, lang })
         .collect();
-    let front_matter = text.strip_prefix("---").filter(|_| lang == Lang::Astro);
+    let shown = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let front_matter = shown.strip_prefix("---").filter(|_| lang == Lang::Astro);
     if let Some(end) = front_matter.and_then(|rest| rest.find("\n---")) {
+        let start = text.len() - shown.len() + 3;
         found.push(Block {
-            start: 3,
-            end: 3 + end,
+            start,
+            end: start + end,
             lang: Lang::TypeScript,
         });
     }
@@ -161,11 +163,19 @@ fn blocks(text: &str, lang: Lang) -> Vec<Block> {
 
 fn is_code(tag: &str) -> bool {
     let lower = tag.to_ascii_lowercase();
-    let is_data = lower.contains("type=")
-        && ["json", "importmap", "speculationrules"]
-            .iter()
-            .any(|kind| lower.contains(kind));
-    !is_data && !is_template(tag)
+    let after = lower
+        .split_ascii_whitespace()
+        .find_map(|part| part.strip_prefix("type="));
+    let kind = after
+        .unwrap_or("")
+        .trim_start_matches(['"', '\''])
+        .split(['"', '\'', '>'])
+        .next()
+        .unwrap_or("");
+    let is_data = ["json", "importmap", "speculationrules"]
+        .iter()
+        .any(|data| kind.contains(data));
+    !is_data && !is_template(&format!("type={kind}"))
 }
 
 fn elements<'a>(text: &'a str, name: &str, closes_itself: bool) -> Vec<Element<'a>> {
@@ -256,16 +266,33 @@ fn document(text: &str, with_examples: bool) -> Vec<Comment> {
 
 fn is_between_ticks(text: &str, at: usize) -> bool {
     let (before, after) = text.as_bytes().split_at(at);
-    let before = before.iter().rev().take(FARTHEST_TICK);
-    let ticks = before
-        .take_while(|byte| **byte != b'\n')
-        .filter(|byte| **byte == b'`')
-        .count();
-    let mut after = after.iter().take(FARTHEST_TICK);
-    ticks % 2 == 1
-        && after
-            .find(|byte| matches!(byte, b'`' | b'\n'))
-            .is_some_and(|byte| *byte == b'`')
+    let is_on_this_line = |byte: &&u8| **byte != b'\n';
+    let before_it = before.iter().rev().take(FARTHEST_TICK);
+    let start = at - before_it.take_while(is_on_this_line).count();
+    let after_it = after.iter().take(FARTHEST_TICK);
+    let end = at + after_it.take_while(is_on_this_line).count();
+    let line = text.as_bytes().get(start..end).unwrap_or(&[]);
+    let length_of = |from: usize| {
+        let run = line.iter().skip(from);
+        run.take_while(|byte| **byte == b'`').count()
+    };
+    let mut from = 0;
+    while let Some(open) = position(line, from, b"`").filter(|open| start + open < at) {
+        let length = length_of(open);
+        from = open + length;
+        let mut next = from;
+        while let Some(close) = position(line, next, b"`") {
+            next = close + length_of(close);
+            if next - close == length {
+                if start + close > at {
+                    return true;
+                }
+                from = next;
+                break;
+            }
+        }
+    }
+    false
 }
 
 fn examples_of_a_page(text: &str) -> Vec<Comment> {

@@ -80,6 +80,16 @@ fn a_page_shows_the_comments_of_its_scripts_and_styles() {
 }
 
 #[test]
+fn a_page_is_read_as_its_tags_and_ticks_say() {
+    let page = "<script type=\"module\" src=\"json.js\">\n// a\n</script>\n<script data-app=\"x-json\" type=module>\n// b\n</script>\n<script type=\"importmap\">\n{ \"c\": \"d\" } // e\n</script>\n";
+    assert_eq!(found_in("", "a.html", page), ["2", "5"]);
+    let astro = "\u{feff}---\n// a\n---\n<p>b</p>\n";
+    assert_eq!(found_in("", "a.astro", astro), ["2"]);
+    let guide = "`` <!-- a --> ``\n\n`b` <!-- c --> `d`\n\n``` <!-- ` --> ```\n\n`` e <!-- f -->\n";
+    assert_eq!(found_in("", "a.md", guide), ["3", "7"]);
+}
+
+#[test]
 fn a_component_shows_the_comments_of_its_styles() {
     let text = "<script lang=\"ts\">\n// a\n</script>\n<p>b</p>\n<style lang=\"scss\">\n// c\np { color: red; }\n</style>\n";
     for name in ["a.vue", "a.svelte"] {
