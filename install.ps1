@@ -16,12 +16,25 @@
 
   $tag = if ($env:RASP_VERSION -and $env:RASP_VERSION -cnotlike 'v*') { "v$env:RASP_VERSION" } else { $env:RASP_VERSION }
   $base = if ($tag) { "https://github.com/$repo/releases/download/$tag" } else { "https://github.com/$repo/releases/latest/download" }
+  $limits = @{ TimeoutSec = 60 }
+  if ((Get-Command Invoke-WebRequest).Parameters.ContainsKey('OperationTimeoutSeconds')) {
+    $limits['OperationTimeoutSeconds'] = 60
+  }
   $tmp = Join-Path ([IO.Path]::GetTempPath()) ("rasp-" + [Guid]::NewGuid())
   New-Item -ItemType Directory -Force -Path $tmp | Out-Null
   try {
     Write-Host "Downloading $asset"
-    Invoke-WebRequest -UseBasicParsing -Uri "$base/$asset" -OutFile (Join-Path $tmp $asset)
-    Invoke-WebRequest -UseBasicParsing -Uri "$base/SHA256SUMS" -OutFile (Join-Path $tmp 'SHA256SUMS')
+    foreach ($file in @($asset, 'SHA256SUMS')) {
+      for ($try = 1; ; $try++) {
+        try {
+          Invoke-WebRequest -UseBasicParsing -Uri "$base/$file" -OutFile (Join-Path $tmp $file) @limits
+          break
+        } catch {
+          if ($try -eq 3) { throw "rasp: could not download $base/${file}: $($_.Exception.Message)" }
+          Start-Sleep -Seconds $try
+        }
+      }
+    }
 
     $line = Get-Content (Join-Path $tmp 'SHA256SUMS') | Where-Object { $_ -match "\s\*?$([regex]::Escape($asset))$" } | Select-Object -First 1
     $expected = if ($line) { ($line -split '\s+')[0].ToLowerInvariant() } else { '' }
