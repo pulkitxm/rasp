@@ -67,6 +67,7 @@ pub(crate) fn moves(files: &Files) -> Result<Vec<Move>> {
         path: &["lint", "markdown"],
         beside: &[],
         proof: Proof::Loads,
+        native: None,
         is_draft: false,
     }])
 }

@@ -29,6 +29,7 @@ pub(crate) fn moves(files: &Files) -> Result<Vec<Move>> {
             path: &["lint", "yaml"],
             beside: &[],
             proof: Proof::Loads,
+            native: None,
             is_draft: false,
         }]);
     }
