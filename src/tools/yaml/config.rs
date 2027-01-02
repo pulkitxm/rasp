@@ -361,15 +361,22 @@ impl<'a> Chosen<'a> {
     pub(crate) fn new(config: &'a Config) -> Self {
         let rules = &config.lint.yaml.rules;
         let level = |(id, set, default): (&'static str, Option<Severity>, Severity)| {
-            let named = super::super::named(config, id).then_some(Severity::Error);
-            let set = set.filter(|level| *level != Severity::Off || named.is_none());
-            let level = set.or(named).unwrap_or(default);
+            let own = set.unwrap_or(default);
+            let level = match super::super::switched(config, id) {
+                Some(false) => Severity::Off,
+                Some(true) if own == Severity::Off => Severity::Error,
+                _ => own,
+            };
             (level != Severity::Off).then_some((id, level))
         };
         Self {
             rules,
             levels: rules.levels().into_iter().filter_map(level).collect(),
         }
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.levels.is_empty()
     }
 
     pub(super) fn level(&self, id: &str) -> Option<Severity> {

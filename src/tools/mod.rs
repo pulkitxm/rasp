@@ -1417,6 +1417,16 @@ fn named(config: &Config, key: &str) -> bool {
     config.rules.contains_key(key) || config.overrides.iter().any(|o| o.rules.contains_key(key))
 }
 
+fn switched(config: &Config, key: &str) -> Option<bool> {
+    let everywhere = config.rules.get(key);
+    let somewhere = config.overrides.iter().filter_map(|o| o.rules.get(key));
+    let is_on = everywhere
+        .into_iter()
+        .chain(somewhere)
+        .any(|setting| setting.level() != Some(Severity::Off));
+    is_on.then_some(true).or_else(|| everywhere.map(|_| false))
+}
+
 impl Found {
     fn is_unparsed(&self) -> bool {
         match self.rule.as_str() {
@@ -1735,7 +1745,7 @@ impl<'a> Lintable<'a> {
             swift_format::keep_wanted(&home.config, &plan, &mut files);
         }
         if linter == Linter::Yaml {
-            self.exclude_yaml(home, &mut files)?;
+            self.leave_out_yaml(home, &mut files)?;
         }
         if files.is_empty() {
             return Ok(());
@@ -1785,13 +1795,18 @@ impl<'a> Lintable<'a> {
         }
     }
 
-    fn exclude_yaml(&mut self, home: &Home, files: &mut Vec<PathBuf>) -> Result<()> {
+    fn leave_out_yaml(&mut self, home: &Home, files: &mut Vec<PathBuf>) -> Result<()> {
+        let is_off = yaml::Chosen::new(&home.config).is_empty();
         let globs = crate::config::globset(&home.config.lint.yaml.exclude)?;
-        let excluded = files.extract_if(.., |file| globs.is_match(home.rel(file)));
-        let primary = excluded.filter(|file| linter(file) == Some(Linter::Yaml));
+        let left_out = files.extract_if(.., |file| is_off || globs.is_match(home.rel(file)));
+        let primary = left_out.filter(|file| linter(file) == Some(Linter::Yaml));
         self.turned_off.extend(primary.map(|file| {
             let path = engine::relative(self.plans.root, &file);
-            Skipped::by_design(&path, crate::skipped::EXCLUDED_BY_YAML)
+            if is_off {
+                Skipped::new(&path, crate::skipped::TURNED_OFF)
+            } else {
+                Skipped::by_design(&path, crate::skipped::EXCLUDED_BY_YAML)
+            }
         }));
         Ok(())
     }

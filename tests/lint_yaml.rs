@@ -317,6 +317,41 @@ fn rules_are_switched_in_the_table_and_by_path() {
 }
 
 #[test]
+fn a_file_is_not_read_when_every_rule_is_off() {
+    let reason = |table: &str| {
+        let shop = Project::new(&[("rasp.toml", table)]);
+        std::fs::write(shop.root.join("a.yaml"), b"a: \xff\n").unwrap();
+        let report = shop.lint(&[]);
+        assert_eq!(report.found, [""; 0], "{table}");
+        let skipped = report.all["skipped"].as_array().unwrap();
+        let of_it = skipped.iter().find(|file| file["path"] == "a.yaml");
+        of_it.unwrap()["reason"].as_str().unwrap().to_owned()
+    };
+    let off = "turned off in the config";
+    for (table, expected) in [
+        ("", "not UTF-8 text"),
+        (
+            "[rules]\n\"yaml/syntax\" = \"off\"\n\"yaml/duplicate-keys\" = \"off\"\n",
+            off,
+        ),
+        (
+            "[lint.yaml.rules]\nsyntax = \"off\"\nduplicate-keys = \"off\"\n",
+            off,
+        ),
+        (
+            "[lint.yaml.rules]\nsyntax = \"off\"\nduplicate-keys = \"off\"\ntruthy = \"warn\"\n",
+            "not UTF-8 text",
+        ),
+        (
+            "[lint.yaml.rules]\nsyntax = \"off\"\nduplicate-keys = \"off\"\n\n[[overrides]]\nfiles = [\"a.yaml\"]\nrules = { \"yaml/syntax\" = \"error\" }\n",
+            "not UTF-8 text",
+        ),
+    ] {
+        assert_eq!(reason(table), expected, "{table}");
+    }
+}
+
+#[test]
 fn wrong_settings_are_refused() {
     for (table, expected) in [
         (
