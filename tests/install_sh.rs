@@ -4,11 +4,15 @@ use std::fmt::Write as _;
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::net::{TcpListener, TcpStream};
 use std::os::unix::fs::PermissionsExt as _;
+use std::os::unix::process::CommandExt as _;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use sha2::Digest as _;
+
+#[path = "support/signals.rs"]
+mod signals;
 
 const CURL: &str = r#"#!/bin/sh
 output=/dev/null
@@ -291,5 +295,38 @@ fn a_server_that_is_busy_once_is_asked_again() {
     for file in ["SHA256SUMS", &asset()] {
         let (success, text) = install_from_a_server(file, Answer::BusyOnce);
         assert!(success, "{file}: {text}");
+    }
+}
+
+#[test]
+fn an_install_that_is_stopped_leaves_no_file() {
+    signals::are_heard();
+    for (signal, code) in [("HUP", 129), ("INT", 130), ("TERM", 143)] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = path_with(
+            dir.path(),
+            "curl",
+            "#!/bin/sh\ncase \"$*\" in *--version*) exit ;; esac\n: >\"$HOME/asked\"\nexec sleep 60\n",
+        );
+        let home = dir.path().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let mut child = installer(dir.path(), &path)
+            .process_group(0)
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let started = Instant::now();
+        while !home.join("asked").exists() {
+            assert!(started.elapsed() < Duration::from_secs(60), "{signal}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let sent = Command::new("kill")
+            .args([&format!("-{signal}"), "--", &format!("-{}", child.id())])
+            .status()
+            .unwrap();
+        assert!(sent.success(), "{signal}");
+        assert_eq!(child.wait().unwrap().code(), Some(code), "{signal}");
+        let left = std::fs::read_dir(dir.path().join("tmp")).unwrap().count();
+        assert_eq!(left, 0, "{signal}");
     }
 }
