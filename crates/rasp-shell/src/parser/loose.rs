@@ -89,24 +89,8 @@ pub(crate) fn read(src: &str, lang: super::Lang) -> Reading {
     let mut slips = loose.slips;
     let (stmts, last, stop) = match read {
         Ok((stmts, last)) => {
-            if parser.tok != Token::Eof {
-                let slip = match parser.tok {
-                    Token::LeftParen | Token::DblLeftParen => Slip::ExtraParen,
-                    _ if parser.ends_a_list() => Slip::ExtraClose,
-                    _ => Slip::Extra,
-                };
-                let start = at(parser.pos);
-                slips.push((slip, (start, start)));
-                if slip == Slip::Extra {
-                    let before = src.get(..start).unwrap_or_default();
-                    if before.trim_end().ends_with("]]") {
-                        slips.push((Slip::AfterTest, (start, start)));
-                    } else if let Ok(Some(word)) = parser.get_word() {
-                        slips.push((Slip::ExtraWord, (start, at(word.end()))));
-                    }
-                }
-            }
-            (stmts, last, None)
+            let stop = behind_the_last(&mut parser, &mut slips);
+            (stmts, last, stop)
         }
         Err(error) => {
             let mut stop_at = parser.failed_at(loose.wants_statement);
@@ -146,6 +130,43 @@ pub(crate) fn read(src: &str, lang: super::Lang) -> Reading {
         slips,
         stop,
     }
+}
+
+fn behind_the_last(
+    parser: &mut Parser<'_>,
+    slips: &mut Vec<(Slip, (usize, usize))>,
+) -> Option<Stop> {
+    let slip = match parser.tok {
+        Token::Eof => return None,
+        Token::LeftParen | Token::DblLeftParen => Slip::ExtraParen,
+        _ if parser.ends_a_list() => Slip::ExtraClose,
+        _ => Slip::Extra,
+    };
+    let start = at(parser.pos);
+    let before = parser.src.get(..start).unwrap_or_default();
+    if slip == Slip::Extra && !before.trim_end().ends_with("]]") {
+        match parser.get_word() {
+            Ok(Some(word)) => {
+                slips.push((slip, (start, start)));
+                slips.push((Slip::ExtraWord, (start, at(word.end()))));
+                return None;
+            }
+            Ok(None) => {}
+            Err(error) => {
+                return Some(Stop {
+                    at: parser.src.len(),
+                    open: vec![start],
+                    text: error.text().to_owned(),
+                });
+            }
+        }
+    } else if slip == Slip::Extra {
+        slips.push((slip, (start, start)));
+        slips.push((Slip::AfterTest, (start, start)));
+        return None;
+    }
+    slips.push((slip, (start, start)));
+    None
 }
 
 #[must_use]
