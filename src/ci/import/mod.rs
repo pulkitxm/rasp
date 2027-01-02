@@ -349,10 +349,14 @@ fn made_by(root: &Path, install: &Install) -> (Option<Vec<String>>, Vec<String>)
         "composer" => ("composer.lock", "vendor/composer/installed.json"),
         _ => return (None, Vec::new()),
     };
-    if !has(lock) {
+    let updates = commands::is_an_update(&install.command);
+    if !has(lock) && !updates {
         return (None, Vec::new());
     }
     let made = vec![format!("{prefix}{made}")];
+    if updates {
+        return (Some(vec![format!("{prefix}composer.json")]), made);
+    }
     if program != "composer" && runs_own_scripts(root, &prefix) {
         return (None, Vec::new());
     }

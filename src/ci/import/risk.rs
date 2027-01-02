@@ -2240,6 +2240,13 @@ const COMPOSER_HOOKS: &[&str] = &[
     "post-autoload-dump",
 ];
 
+const COMPOSER_UPDATE_HOOKS: &[&str] = &[
+    "pre-update-cmd",
+    "post-update-cmd",
+    "pre-autoload-dump",
+    "post-autoload-dump",
+];
+
 fn may_send_away(why: &str) -> bool {
     [PUBLISHES, TOO_MANY].iter().any(|part| why.contains(part))
 }
@@ -2584,7 +2591,7 @@ fn only_locks(name: &str, rest: &[String], project: &Project) -> bool {
         ("composer", "u" | "update" | "upgrade") => {
             const BUMP: &str = "bump-after-update";
             let folder = given_to(rest, &["-d", "--working-dir"]).unwrap_or(".");
-            let bumps = rest.iter().any(|word| word.contains(BUMP))
+            let bumps = rest.iter().any(|word| word.contains(BUMP) || word == "-g")
                 || project
                     .script(&format!("{folder}/composer.json"))
                     .is_none_or(|text| text.contains(BUMP));
@@ -2610,8 +2617,8 @@ fn in_a_bin_folder(rest: &[String], project: &Project) -> Option<(Vec<String>, P
     Some(([&["composer".to_owned()], inner].concat(), project))
 }
 
-fn risk_of_composer_hooks(project: &Project) -> Option<String> {
-    COMPOSER_HOOKS.iter().find_map(|hook| {
+fn risk_of_composer_hooks(hooks: &[&str], project: &Project) -> Option<String> {
+    hooks.iter().find_map(|hook| {
         let why = project.publishes(format!("composer {hook}"), |project| {
             project.composer_script(hook)?.err()
         })?;
@@ -2730,11 +2737,13 @@ fn risk_of_words(words: &[String], project: &Project) -> Option<String> {
             if let Some(judged) = project.composer_script(script) {
                 return judged.err();
             }
-            let installs = matches!(script, "i" | "install" | "u" | "update" | "upgrade");
-            let runs_hooks = installs && !rest.iter().any(|word| word == "--no-scripts");
-            runs_hooks
-                .then(|| risk_of_composer_hooks(project))
-                .flatten()
+            let hooks = match script {
+                _ if rest.iter().any(|word| word == "--no-scripts") => &[],
+                "i" | "install" => COMPOSER_HOOKS,
+                "u" | "update" | "upgrade" => COMPOSER_UPDATE_HOOKS,
+                _ => &[],
+            };
+            risk_of_composer_hooks(hooks, project)
         }
         _ => match risk_of_script(words, project) {
             Some(judged) => return judged.err(),

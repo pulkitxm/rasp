@@ -855,6 +855,9 @@ const VERBS: &[(&str, &[&str])] = &[
             "run",
             "run-script",
             "exec",
+            "u",
+            "update",
+            "upgrade",
         ],
     ),
     (

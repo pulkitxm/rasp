@@ -25,7 +25,7 @@ const MANAGERS: &[(&str, &[&str], &str)] = &[
     ("pdm", &["install", "sync"], "python"),
     ("uv", &["sync"], "python"),
     ("bundle", &["install"], "ruby"),
-    ("composer", &["install"], "php"),
+    ("composer", &["install", "update"], "php"),
     ("go", &["mod"], "go"),
     ("cargo", &["fetch"], "cargo"),
     ("dotnet", &["restore"], "dotnet"),
@@ -55,6 +55,7 @@ pub(super) fn install(line: &str) -> Option<Install> {
     match *program {
         "go" if rest != ["mod", "download"] => return None,
         "dart" | "flutter" if rest != ["pub", "get"] => return None,
+        "composer" if rest.iter().skip(1).any(|word| !word.starts_with('-')) => return None,
         "npm" | "pnpm" | "yarn" | "bun"
             if rest
                 .iter()
@@ -71,6 +72,10 @@ pub(super) fn install(line: &str) -> Option<Install> {
         family,
         env: BTreeMap::new(),
     })
+}
+
+pub(super) fn is_an_update(command: &str) -> bool {
+    command.starts_with("composer update")
 }
 
 const READ_BY_INSTALLS: &[&str] = &[
@@ -441,6 +446,7 @@ mod tests {
             "python -m pip install -e .",
             "go mod download",
             "npm ci --ignore-scripts",
+            "composer update --prefer-dist",
         ] {
             assert!(install(line).is_some(), "{line}");
         }
@@ -452,6 +458,7 @@ mod tests {
             "FOO=1 npm ci",
             "go mod tidy",
             "npm run ci",
+            "composer update acme/shop",
         ] {
             assert!(install(line).is_none(), "{line}");
         }
