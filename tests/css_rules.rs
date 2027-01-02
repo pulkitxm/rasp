@@ -716,3 +716,21 @@ fn an_escape_that_the_text_needs_stays() {
         ],
     );
 }
+
+#[test]
+fn an_important_longhand_is_not_overridden_by_a_shorthand() {
+    nothing_found(
+        "css-shorthand-property-overrides",
+        &["a { padding-left: 1px !important; padding: 2px; }\n"],
+    );
+    each_found(
+        "css-shorthand-property-overrides",
+        &[
+            (
+                "a { padding-left: 1px !important; padding: 2px !important; }\n",
+                "1:35",
+            ),
+            ("a { padding-left: 1px; padding: 2px; }\n", "1:24"),
+        ],
+    );
+}
