@@ -33,6 +33,7 @@ use biome_rowan::{AstNode, BatchMutation, TextRange};
 use camino::Utf8Path;
 use serde_json::Value;
 
+use crate::services::constructed::Constructed;
 use crate::services::embedded::EmbeddedService;
 use crate::services::project::Project;
 
@@ -170,6 +171,7 @@ fn analyzed(
     match rule_name {
         "noUndeclaredDependencies" => services.insert_service(project.manifest()),
         "noUndeclaredEnvVars" => services.insert_service(project.turborepo()),
+        "useArrowFunction" => services.insert_service(Constructed::in_file(root)),
         _ => services.insert_service(project),
     }
     let mut emit = |signal: &dyn AnalyzerSignal<JsLanguage>| {
