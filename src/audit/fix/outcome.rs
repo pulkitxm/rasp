@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use serde::{Deserialize, Serialize};
 
 use super::Case;
-use super::plan::{Fix, Kept, Plan};
+use super::plan::{Fix, Kept, NEEDS_UNSAFE, Plan};
 use super::remedies::{FIXES, Kind};
 use crate::audit::budget::TargetResult;
 use crate::audit::config::CATEGORIES;
@@ -126,7 +126,11 @@ pub(crate) fn left(plan: &Plan, name: &dyn Fn(usize) -> Option<String>) -> Vec<L
                 pages,
                 more_pages,
                 places,
-                todo: todo(rule),
+                todo: if reason.starts_with(NEEDS_UNSAFE) {
+                    String::new()
+                } else {
+                    todo(rule)
+                },
             }
         })
         .collect()
