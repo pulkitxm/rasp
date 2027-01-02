@@ -78,6 +78,8 @@ The one test run is tornado, which compares a stored copy of the text of its own
 | typos | 8906 | 3437, in generated and copied files | 0 |
 | knip | 1014 | 482 | 32 |
 
+**3. Against the cache**: `eval/local_ci.py` changes a source, a config, a lockfile, a file outside of the package, a variable, a setting, a tool, and more, and looks for a "cached" that hides a failure. It runs again with this branch; the first 23 projects have no wrong and no hidden result.
+
 ## Checks so far
 
 - `cargo fmt --all --check` and `cargo clippy --all-targets -- -D warnings` are clean.
