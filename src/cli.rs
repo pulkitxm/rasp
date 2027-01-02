@@ -2452,10 +2452,19 @@ fn engine_reports(
         codes.push(crash::once("external notes", || external.settle(setup))?);
     }
     if let Some(script) = script {
-        let mut script = as_json(setup, &script)?;
-        if pick_scripts(setup, only.as_ref(), &mut script) {
-            codes.push(setup.forgiven(script_report(setup, script, &mut json)?));
+        let args = json_args(setup, &script);
+        let lint = |args: &[OsString], out: &mut Vec<u8>| -> Result<Option<u8>> {
+            let mut script = script.as_json(args)?;
+            let picks = pick_scripts(setup, only.as_ref(), &mut script);
+            picks.then(|| script_report(setup, script, out)).transpose()
+        };
+        let mut code = lint(&args, &mut json)?;
+        if code == Some(1) && args.iter().any(|arg| is_quiet(arg)) && shows_nothing(&json) {
+            json.clear();
+            let args: Vec<OsString> = args.into_iter().filter(|arg| !is_quiet(arg)).collect();
+            code = lint(&args, &mut json)?;
         }
+        codes.extend(code.map(|code| setup.forgiven(code)));
     }
     let mut recall = None;
     let mut python_checked = 0;
@@ -2603,6 +2612,11 @@ fn script_report(setup: &Setup, script: oxlint::Invocation, out: &mut Vec<u8>) -
     };
     output::render(out, Format::Json, &outcome, &setup.root.to_string_lossy())?;
     Ok(2)
+}
+
+fn shows_nothing(report: &[u8]) -> bool {
+    let report = serde_json::from_slice::<serde_json::Value>(report);
+    report.is_ok_and(|report| report["diagnostics"].as_array().is_some_and(Vec::is_empty))
 }
 
 const UNREADABLE_PYTHON: &str = "ruff/E902";
@@ -3269,14 +3283,17 @@ fn a_folder_denies(setup: &Setup) -> bool {
     homes.iter().any(|home| home.config.lint.deny_warnings)
 }
 
-fn as_json(setup: &Setup, script: &oxlint::Invocation) -> Result<oxlint::Invocation> {
+fn json_args(setup: &Setup, script: &oxlint::Invocation) -> Vec<OsString> {
     let denies = a_folder_denies(setup);
     let args = without_format(script.args()).into_iter();
-    let args: Vec<OsString> = [OsString::from("--format"), OsString::from("json")]
+    [OsString::from("--format"), OsString::from("json")]
         .into_iter()
         .chain(args.filter(|arg| !denies || !is_quiet(arg)))
-        .collect();
-    script.as_json(&args)
+        .collect()
+}
+
+fn as_json(setup: &Setup, script: &oxlint::Invocation) -> Result<oxlint::Invocation> {
+    script.as_json(&json_args(setup, script))
 }
 
 fn said_by_oxlint(setup: &Setup, script: oxlint::Invocation) -> Result<u8> {

@@ -295,6 +295,24 @@ fn a_package_denies_its_warnings_in_every_output_format() {
 }
 
 #[test]
+fn a_quiet_run_that_fails_for_too_many_warnings_counts_them() {
+    let (_dir, root) = project();
+    std::fs::write(root.join("index.js"), "debugger;\n").unwrap();
+    let (text, code) = lint(&root, &["--quiet"]);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("no problems"), "{text}");
+    for args in [
+        &["--quiet", "--max-warnings", "0"][..],
+        &["--quiet", "--max-warnings=0", "index.js"],
+    ] {
+        let (text, code) = lint(&root, args);
+        assert_eq!(code, Some(1), "{args:?}\n{text}");
+        assert!(text.contains("0 errors and 1 warning"), "{args:?}\n{text}");
+        assert!(!text.contains("no problems"), "{args:?}\n{text}");
+    }
+}
+
+#[test]
 fn the_lint_step_of_a_pipeline_follows_the_rasp_toml_of_a_package() {
     for (file, text) in [
         ("web/Dockerfile", "FROM alpine:3.20\nLABEL Name=app\n"),
