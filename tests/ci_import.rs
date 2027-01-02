@@ -3581,3 +3581,31 @@ fn a_command_that_is_tried_again_is_read() {
         assert!(said.contains("left out"), "{said}");
     }
 }
+
+#[test]
+fn a_makefile_that_only_speaks_of_compilers_keeps_every_job() {
+    let legs = "on: push\njobs:\n  plain:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make test\n  docs:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make test PKG=./docs\n";
+    let texts = [
+        (
+            "# how to make magic\n#   $ make test\n\ntest:\n\tgo test ./...\n",
+            false,
+        ),
+        (
+            "test:\n\t$(MAKE) lint PKG=a\n\nlint:\n\tgo vet ./...\n",
+            false,
+        ),
+        ("test:\n\t$(MAKE) -C src all\n", true),
+        ("test:\n\tcd src && make all\n", true),
+        ("test: t.o\n\tcargo test\n", true),
+    ];
+    for (makefile, clash) in texts {
+        let dir = made_of(&[
+            ("Makefile", makefile),
+            ("src/Makefile", "all:\n\tcc -o t t.c\n"),
+        ]);
+        write(dir.path(), CI, legs);
+        let said = ok(dir.path(), &["ci", "import"]);
+        let found = said.contains("another compiler or other flags");
+        assert_eq!(found, clash, "{makefile}{said}");
+    }
+}
