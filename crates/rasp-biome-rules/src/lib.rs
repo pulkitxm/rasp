@@ -29,7 +29,7 @@ use biome_diagnostics::{Diagnostic, PrintDescription};
 use biome_js_parser::JsParserOptions;
 use biome_js_syntax::{AnyJsRoot, JsLanguage, JsSyntaxKind, JsSyntaxNode, JsSyntaxToken};
 use biome_languages::javascript::LanguageVariant;
-use biome_rowan::{AstNode, BatchMutation, TextRange, TextSize};
+use biome_rowan::{AstNode, BatchMutation, Direction, TextRange, TextSize};
 use camino::Utf8Path;
 use serde_json::Value;
 
@@ -224,7 +224,8 @@ pub fn organized(
     path: &Utf8Path,
     options: &OrganizeImportsOptions,
 ) -> Result<Option<Change>, NotParsed> {
-    let mut root = parsed(text, source)?;
+    let before = parsed(text, source)?;
+    let mut root = before.clone();
     for _ in 0..ROUNDS {
         let (rule, options) = organizer(options);
         let mut next = None;
@@ -241,7 +242,31 @@ pub fn organized(
         };
         root = changed;
     }
-    Ok(changed(text, &root.syntax().to_string(), true))
+    let after = root.syntax().to_string();
+    if after == text {
+        return Ok(None);
+    }
+    let read_again = biome_js_parser::parse(&after, source, JsParserOptions::default());
+    let keeps_everything =
+        !read_again.has_errors() && comments(&read_again.tree()) == comments(&before);
+    Ok(changed(text, &after, true).filter(|_| keeps_everything))
+}
+
+fn comments(root: &AnyJsRoot) -> Vec<String> {
+    let mut found: Vec<String> = root
+        .syntax()
+        .descendants_tokens(Direction::Next)
+        .flat_map(|token| {
+            token
+                .leading_trivia()
+                .pieces()
+                .chain(token.trailing_trivia().pieces())
+        })
+        .filter(|piece| piece.is_comments())
+        .map(|piece| piece.text().to_owned())
+        .collect();
+    found.sort_unstable();
+    found
 }
 
 const KEEPS_BEHAVIOUR: [&str; 3] = ["noOctalEscape", "noUnusedTemplateLiteral", "useWhile"];

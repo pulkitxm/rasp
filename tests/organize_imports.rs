@@ -116,6 +116,23 @@ fn an_import_for_its_side_effect_is_never_crossed() {
 }
 
 #[test]
+fn sorting_never_moves_code_or_names_into_a_comment() {
+    for text in [
+        "import b from \"b\"; // b\nimport a from \"a\"; start(a, b);\n",
+        "import { b, a } from \"b\" // both\nimport c from \"a\"\n\n;[a, b, c].forEach(log)\n",
+        "import b from \"b\"\nimport a from \"a\"\n\n;(function () {})(a, b)\n",
+        "import { b, a, // all\n} from \"b\";\n\nlog(a, b);\n",
+        "export { b } from \"b\" // b\nexport { a } from \"a\"; export const c = 1;\n",
+    ] {
+        let repo = one(ON, text);
+        let (code, out) = repo.lint(&["--fix"]);
+        assert_eq!(code, 1, "{text}\n{out}");
+        assert!(out.contains("organize-imports"), "{text}\n{out}");
+        assert_eq!(repo.read("a.ts"), text);
+    }
+}
+
+#[test]
 fn imports_stay_as_they_are_until_the_rule_is_set() {
     let text =
         "import { b } from \"b\";\nimport { a } from \"a\";\n\nexport const list = [a, b];\n";
