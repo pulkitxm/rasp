@@ -124,11 +124,11 @@ tasks = ["check", "fmt", "lint", "deadcode"]`;
   <pre data-title="rasp.toml"><code>{`[deadcode]
 ignore = ["src/legacy.ts"]`}</code></pre>
   <p>
-    The table also takes <code>entry</code>, <code>project</code>,{" "}
-    <code>ignore_dependencies</code> and{" "}
-    <a href="/docs/commands/deadcode/">more</a>. For Python, settings go in{" "}
-    <code>[tool.vulture]</code> and <code>[tool.deptry]</code> in{" "}
-    <code>pyproject.toml</code>; for Rust, in{" "}
+    The table also takes <code>entry</code>, <code>project</code> and{" "}
+    <code>ignore_dependencies</code>; the{" "}
+    <a href="/docs/commands/deadcode/">rasp deadcode</a> page lists every
+    setting. For Python, settings go in <code>[tool.vulture]</code> and{" "}
+    <code>[tool.deptry]</code> in <code>pyproject.toml</code>; for Rust, in{" "}
     <code>[package.metadata.cargo-machete]</code> in <code>Cargo.toml</code>.
   </p>
   <p>
