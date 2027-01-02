@@ -7,6 +7,25 @@ use super::{
     find_attribute, find_script_closing_angle, find_script_start,
 };
 
+const JAVASCRIPT_TYPES: [&str; 16] = [
+    "application/ecmascript",
+    "application/javascript",
+    "application/x-ecmascript",
+    "application/x-javascript",
+    "text/ecmascript",
+    "text/javascript",
+    "text/javascript1.0",
+    "text/javascript1.1",
+    "text/javascript1.2",
+    "text/javascript1.3",
+    "text/javascript1.4",
+    "text/javascript1.5",
+    "text/jscript",
+    "text/livescript",
+    "text/x-ecmascript",
+    "text/x-javascript",
+];
+
 pub struct HtmlPartialLoader<'a> {
     source_text: &'a str,
 }
@@ -52,14 +71,14 @@ fn source_type(attributes: &str) -> Option<SourceType> {
     let Some(AttributeValue::Value(value)) = find_attribute(attributes, "type") else {
         return Some(SourceType::script());
     };
+    if value.is_empty() {
+        return Some(SourceType::script());
+    }
     let value = value.trim();
     if value.eq_ignore_ascii_case("module") {
         return Some(SourceType::mjs());
     }
-    ["text/javascript", "application/javascript", "application/ecmascript"]
-        .iter()
-        .any(|name| value.eq_ignore_ascii_case(name))
-        .then(SourceType::script)
+    JAVASCRIPT_TYPES.iter().any(|name| value.eq_ignore_ascii_case(name)).then(SourceType::script)
 }
 
 pub fn holds_template_tags(script: &str) -> bool {

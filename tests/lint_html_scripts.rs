@@ -247,3 +247,29 @@ fn moving_from_biome_reads_types_when_the_package_for_it_is_there() {
     let (code, out) = repo.run(&["lint"]);
     assert_eq!(code, 0, "{out}");
 }
+
+#[test]
+fn every_type_that_a_browser_runs_is_read() {
+    let config = config(ON, "no-debugger = \"error\"\n");
+    for (kind, is_read) in [
+        ("type", true),
+        ("type=\"\"", true),
+        ("TYPE=Module", true),
+        ("type=\" text/javascript \"", true),
+        ("type=\"text/ecmascript\"", true),
+        ("type=\"application/x-javascript\"", true),
+        ("type=\"text/javascript1.5\"", true),
+        ("type=\" \"", false),
+        ("type=\"text/javascript; charset=utf-8\"", false),
+        ("type=\"text/babel\"", false),
+    ] {
+        let page = format!("<!doctype html>\n<script {kind}>\ndebugger;\n</script>\n");
+        let repo = Repo::new(&[("rasp.toml", &config), ("a.js", ""), ("page.html", &page)]);
+        let expected = if is_read {
+            vec!["no-debugger 3:1"]
+        } else {
+            vec![]
+        };
+        assert_eq!(repo.places(), expected, "{kind}");
+    }
+}
