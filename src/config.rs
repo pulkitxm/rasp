@@ -1,3 +1,5 @@
+mod place;
+
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
@@ -12,6 +14,8 @@ use serde::{Deserialize, Deserializer};
 use crate::diagnostic::Severity;
 use crate::rules::CUSTOM;
 use crate::tools::SwiftFormat;
+
+const INVALID: &str = "invalid config ";
 
 pub(crate) const FILE_NAMES: [&str; 2] = ["rasp.toml", ".rasp.toml"];
 
@@ -490,18 +494,21 @@ impl Config {
     }
 
     fn from_table(table: toml::Table, origin: &Path) -> Result<Self> {
-        refuse_lists(&table)
-            .with_context(|| format!("invalid config {}", dunce::simplified(origin).display()))?;
         #[cfg(debug_assertions)]
         let checked = toml::Value::Table(table.clone());
-        let mut config: Self = toml::Value::Table(table)
-            .try_into()
-            .map_err(|error: toml::de::Error| anyhow::anyhow!(one_line(&error)))
-            .with_context(|| format!("invalid config {}", dunce::simplified(origin).display()))?;
-        config.fmt.ruby = config.ruby;
-        config.check_names_and_limits()?;
+        let config = Self::read_table(table).map_err(|error| in_file(error, origin))?;
         #[cfg(debug_assertions)]
         schema_agrees(&checked, origin)?;
+        Ok(config)
+    }
+
+    fn read_table(table: toml::Table) -> Result<Self> {
+        refuse_lists(&table)?;
+        let mut config: Self = toml::Value::Table(table)
+            .try_into()
+            .map_err(|error: toml::de::Error| anyhow::anyhow!(one_line(&error)))?;
+        config.fmt.ruby = config.ruby;
+        config.check_names_and_limits()?;
         for custom in &config.custom {
             if regex::Regex::new(&custom.pattern).is_err() {
                 bail!("custom rule `{}` has an invalid pattern", custom.id);
@@ -834,12 +841,18 @@ impl Home {
 }
 
 fn in_file(error: anyhow::Error, file: &Path) -> anyhow::Error {
-    let context = format!("invalid config {}", dunce::simplified(file).display());
-    if error.to_string() == context {
-        error
-    } else {
-        error.context(context)
+    if error.to_string().starts_with(INVALID) {
+        return error;
     }
+    let context = format!("{INVALID}{}", placed(file, &format!("{error:#}")));
+    error.context(context)
+}
+
+fn placed(file: &Path, message: &str) -> String {
+    place::of(file, message).map_or_else(
+        || dunce::simplified(file).display().to_string(),
+        |(file, line)| format!("{}:{line}", dunce::simplified(&file).display()),
+    )
 }
 
 #[derive(Debug)]
@@ -1520,17 +1533,19 @@ fn section<T: serde::de::DeserializeOwned>(
     let Some(section) = merged(tables.into_iter()).remove(name) else {
         return Ok(None);
     };
-    refuse_list(&section, &mut vec![name], &tables_of(name))?;
+    let origin = origin.unwrap_or_default();
+    refuse_list(&section, &mut vec![name], &tables_of(name))
+        .map_err(|error| in_file(error, &origin))?;
     section
         .try_into()
         .map(Some)
         .map_err(|error: toml::de::Error| {
-            let origin = origin.unwrap_or_default();
-            anyhow::anyhow!(
-                "invalid [{name}] in {}: {}",
-                dunce::simplified(&origin).display(),
-                one_line(&error)
-            )
+            let message = one_line(&error);
+            let whole = match message.split_once(" in [") {
+                Some((said, place)) => format!("{said} in [{name}.{place}"),
+                None => format!("{message} in [{name}]"),
+            };
+            anyhow::anyhow!("invalid [{name}] in {}: {message}", placed(&origin, &whole))
         })
 }
 
