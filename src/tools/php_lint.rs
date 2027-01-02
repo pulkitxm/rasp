@@ -115,7 +115,7 @@ struct Section {
     #[serde(rename = "baseline-variant")]
     _baseline_variant: Option<BaselineVariant>,
     #[serde(rename = "minimum-fail-level")]
-    _minimum_fail_level: Option<Level>,
+    minimum_fail_level: Option<Level>,
 }
 
 #[derive(Deserialize)]
@@ -234,6 +234,7 @@ impl Asked {
         let baseline = linter
             .baseline
             .map(|path| settings.source.workspace.join(path));
+        let fails_at = linter.minimum_fail_level.unwrap_or(Level::Warning);
         let glob = settings.source.glob.settings();
         let wanted = LinterSettings {
             php_version: settings.php_version,
@@ -275,7 +276,7 @@ impl Asked {
         Ok(Answer {
             issues: found
                 .iter()
-                .filter_map(|issue| told(issue, &database, &names))
+                .filter_map(|issue| told(issue, &database, &names, fails_at))
                 .collect(),
             left_out,
         })
@@ -431,6 +432,7 @@ fn told(
     issue: &Reported,
     database: &ReadDatabase,
     names: &HashMap<FileId, String>,
+    fails_at: Level,
 ) -> Option<Issue> {
     let place = issue
         .annotations
@@ -451,7 +453,7 @@ fn told(
     Some(Issue {
         name: names.get(&place.file_id)?.clone(),
         size: file.contents.len(),
-        is_error: issue.level >= Level::Warning,
+        is_error: issue.level >= fails_at,
         code: issue.code.clone().unwrap_or_default(),
         message: issue.message.to_string(),
         start: position(place.start.offset)?,
