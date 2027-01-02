@@ -2,7 +2,7 @@ use camino::Utf8Path;
 use oxc_linter::loader::holds_template_tags;
 use rasp_biome_rules::css::Place;
 use rasp_biome_rules::native::Found as Theirs;
-use rasp_biome_rules::{Problem, css, html, json};
+use rasp_biome_rules::{Change, Problem, css, html, json};
 use serde_json::Value;
 
 use super::{Found, Outcome, Wanted};
@@ -79,11 +79,24 @@ pub(super) fn styles(ctx: &FileCtx<'_>, wanted: &[Wanted], options: &Options) ->
             let finding = Finding::new(start, place.end + mark, message.to_owned());
             found.push((*first, Outcome::Unchecked, finding));
         } else {
-            let problems = css::problems_in_page(css, kind, &rules);
+            let mut problems = css::problems_in_page(css, kind, &rules);
+            for one in problems.iter_mut().flatten() {
+                let fix = one.problem.fix.take();
+                one.problem.fix = fix.filter(|fix| !ends_the_style(css, fix));
+            }
             found.extend(told(Ok(problems), wanted, "CSS", start));
         }
     }
     found
+}
+
+fn ends_the_style(css: &str, fix: &Change) -> bool {
+    const ENDS: [&str; 2] = ["</style", "]]>"];
+    let before = css.get(css.floor_char_boundary(fix.start.saturating_sub(6))..fix.start);
+    let after = css.get(fix.end..css.ceil_char_boundary(fix.end + 6));
+    let text = [before, Some(fix.text.as_str()), after].map(Option::unwrap_or_default);
+    let text = text.concat().to_ascii_lowercase();
+    ENDS.iter().any(|end| text.contains(end))
 }
 
 fn may_hold_styles(text: &str) -> bool {
