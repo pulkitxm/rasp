@@ -214,15 +214,16 @@ fn a_missing_path_fails_before_any_linter_reports() {
 
 #[test]
 fn flags_without_a_value_do_not_hide_the_files_after_them() {
-    for flags in [
-        &["--force-exclude"][..],
-        &["--respect-gitignore"],
-        &["--no-respect-gitignore"],
-        &["--fix-only"],
-        &["--diff"],
-        &["-q"],
-        &["-n"],
-        &["--force-exclude", "--select", "F401"],
+    let found = "1 error and 0 warnings in 1 file";
+    for (flags, sign, code) in [
+        (&["--force-exclude"][..], "main.py", 1),
+        (&["--respect-gitignore"], "main.py", 1),
+        (&["--no-respect-gitignore"], "main.py", 1),
+        (&["--fix-only"], "fixed 1 problem in 1 file", 0),
+        (&["--diff"], "--- main.py", 1),
+        (&["-q"], found, 1),
+        (&["-n"], "main.py", 1),
+        (&["--force-exclude", "--select", "F401"], "main.py", 1),
     ] {
         let dir = project();
         std::fs::write(dir.path().join("Dockerfile"), "FROM alpine\n").unwrap();
@@ -247,23 +248,30 @@ fn flags_without_a_value_do_not_hide_the_files_after_them() {
         );
         assert!(!text.contains("web/index.js"), "{flags:?}: {text}");
         assert!(!text.contains("sub/app.py"), "{flags:?}: {text}");
+        assert!(text.contains(sign), "{flags:?} left main.py out: {text}");
+        assert_eq!(output.status.code(), Some(code), "{flags:?}: {text}");
     }
 }
 
 #[test]
 fn a_flag_value_is_not_taken_for_a_file() {
     let dir = project();
-    std::fs::write(dir.path().join("Dockerfile"), "FROM alpine\n").unwrap();
+    let script = "#!/usr/bin/env python3\nimport os\n";
+    std::fs::write(dir.path().join("F401"), script).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["lint", "--select", "Dockerfile", "main.py"])
+        .args(["lint", "--output-format", "json"])
+        .args(["--select", "F401", "main.py"])
         .current_dir(dir.path())
         .env_remove("GITHUB_ACTIONS")
         .output()
         .unwrap();
-    assert!(
-        !String::from_utf8_lossy(&output.stdout).contains("Dockerfile"),
-        "{output:?}"
-    );
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let found = report["diagnostics"].as_array().unwrap();
+    let paths: Vec<&str> = found
+        .iter()
+        .map(|item| item["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(paths, ["main.py"], "{report}");
 }
 
 #[test]
