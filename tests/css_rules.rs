@@ -986,7 +986,7 @@ fn rules_nested_in_long_lists_do_not_take_forever() {
     ]);
     let run = compact(dir.path(), &[]);
     assert_eq!(run.code, Some(0), "{}", run.both());
-    let told = "more than 100000 selectors";
+    let told = "too many or too long selectors";
     assert_eq!(run.stdout.matches(told).count(), 1, "{}", run.both());
     assert!(run.stdout.contains("a.css:"), "{}", run.both());
 }
@@ -1089,4 +1089,36 @@ fn the_deep_selector_of_angular_is_known() {
         "css-unknown-pseudo-element",
         &[("a::tea { top: 0; }\n", "1:4")],
     );
+}
+
+#[test]
+fn a_parent_named_twice_at_each_level_does_not_fill_the_memory() {
+    let config = rules(&["css-duplicate-selectors", "css-descending-specificity"]);
+    let nested = |depth: usize| {
+        format!(
+            "a {{ {}top: 0{}",
+            "& & { ".repeat(depth),
+            " }".repeat(depth + 1)
+        )
+    };
+    let dir = project(&[
+        ("rasp.toml", &config),
+        ("a.css", &nested(40)),
+        ("b.css", &nested(6)),
+    ]);
+    let run = compact(dir.path(), &[]);
+    assert_eq!(run.code, Some(0), "{}", run.both());
+    let told = "too many or too long selectors";
+    assert_eq!(run.stdout.matches(told).count(), 1, "{}", run.both());
+    assert!(run.stdout.contains("a.css:"), "{}", run.both());
+}
+
+#[test]
+fn a_long_file_with_one_nested_rule_is_checked() {
+    let mut text = String::new();
+    for at in 0..100_001 {
+        text.extend([".a", &at.to_string(), " { top: 0; }\n"]);
+    }
+    text.push_str(".b { .c { top: 0; } }\n.a1 { top: 0; }\n");
+    each_found("css-duplicate-selectors", &[(&text, "100003:1")]);
 }
