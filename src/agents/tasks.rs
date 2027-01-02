@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 
 use super::local_ci::{LOG_BUDGET, command, end_of, finish, tasks_of, tasks_schema, with_file};
 use super::mcp::{ToolError, ToolResult, bool_arg, project, read_only, shorten};
+use super::turns::{self, Use};
 
 pub(super) fn list_tool() -> Value {
     json!({
@@ -189,6 +190,7 @@ pub(super) fn deploy(args: &Value, cancelled: &AtomicBool) -> ToolResult {
     if goes_back {
         words.push("--rollback");
     }
+    drop(turns::wait(Use::Reads, cancelled)?);
     let file = |file: &Path| vec![format!("--result={}", file.display())];
     let (report, finished) = with_file(&root, &words, file, cancelled)?;
     let report = report.ok_or_else(|| refusal(&finished.stderr))?;
