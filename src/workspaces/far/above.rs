@@ -1,13 +1,16 @@
+use std::cell::LazyCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
+use std::ops::Bound;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::Value as Json;
 
-use super::manifests::{self, Format, Project};
-use super::{Alias, Place, Reader, Sources, holds_a_package, read, real};
-use crate::workspaces::{self, Workspace, detect};
+use super::manifests::{self, Format};
+use super::once::{Group, Members, PARTS_OF_COMPOSER, PARTS_OF_NODE, Whole, needs_of};
+use super::{Alias, Known, Place, Reader, Sources, read, real};
+use crate::workspaces::{self, detect};
 
 const OF_DOT_NET: [&str; 7] = [
     "Directory.Build.props",
@@ -24,7 +27,7 @@ pub(super) fn is_of_dot_net(path: &Path) -> bool {
         .is_some_and(|name| OF_DOT_NET.iter().any(|known| name == *known))
 }
 
-fn is_a_solution(path: &Path) -> bool {
+pub(super) fn is_a_solution(path: &Path) -> bool {
     path.extension()
         .is_some_and(|end| end == "sln" || end == "slnx")
 }
@@ -36,13 +39,6 @@ const OF_GRADLE: [&str; 6] = [
     "build.gradle.kts",
     "gradle.properties",
     "gradle",
-];
-
-const PARTS_OF_NODE: [&str; 4] = [
-    "dependencies",
-    "devDependencies",
-    "peerDependencies",
-    "optionalDependencies",
 ];
 
 fn strings(line: &str) -> Vec<&str> {
@@ -83,7 +79,7 @@ fn projects_of_gradle(settings: &str, folder: &Path) -> BTreeMap<String, PathBuf
     found
 }
 
-fn expanded(folder: &Path, pattern: &str) -> Vec<PathBuf> {
+pub(super) fn expanded(folder: &Path, pattern: &str) -> Vec<PathBuf> {
     let mut found = vec![folder.to_path_buf()];
     for part in pattern.split('/').filter(|part| !matches!(*part, "" | ".")) {
         if part == "**" {
@@ -123,7 +119,7 @@ fn expanded(folder: &Path, pattern: &str) -> Vec<PathBuf> {
     found
 }
 
-fn keys_of(json: &Json, parts: &[&str]) -> Vec<String> {
+pub(super) fn keys_of(json: &Json, parts: &[&str]) -> Vec<String> {
     parts
         .iter()
         .filter_map(|part| json.get(part)?.as_object())
@@ -162,7 +158,7 @@ fn is_from_elsewhere(manifest: &toml::Table, folders: &mut Vec<String>) -> bool 
     is_one
 }
 
-fn needs_crates_from_elsewhere(texts: &[(PathBuf, toml::Table)]) -> bool {
+fn needs_crates_from_elsewhere(known: &Known, texts: &[(PathBuf, Arc<toml::Table>)]) -> bool {
     let mut left = texts.to_vec();
     let mut seen: BTreeSet<PathBuf> = left.iter().map(|(folder, _)| folder.clone()).collect();
     while let Some((folder, table)) = left.pop() {
@@ -171,8 +167,8 @@ fn needs_crates_from_elsewhere(texts: &[(PathBuf, toml::Table)]) -> bool {
             return true;
         }
         for next in paths.iter().filter_map(|path| real(&folder.join(path))) {
-            let text = read(&next.join("Cargo.toml")).and_then(|text| text.parse().ok());
-            if let Some(table) = text.filter(|_| seen.insert(next.clone())) {
+            let table = known.table(&next.join("Cargo.toml"));
+            if let Some(table) = table.filter(|_| seen.insert(next.clone())) {
                 left.push((next, table));
             }
         }
@@ -209,13 +205,6 @@ impl Reader<'_> {
         self.texts.iter().filter(is_one).collect()
     }
 
-    fn own(&self, name: &str) -> Option<&str> {
-        let path = self.dir.join(name);
-        let mut texts = self.texts.iter();
-        let (_, text) = texts.find(|(known, _)| *known == path)?;
-        Some(text)
-    }
-
     pub(super) fn look_above(&mut self) {
         let above = self.folders_above();
         if !above.is_empty() {
@@ -250,11 +239,7 @@ impl Reader<'_> {
         {
             return None;
         }
-        let holds_one = |folder: &&Path| {
-            rasp_write::folder_if_allowed(folder)
-                .iter()
-                .any(|entry| is_a_solution(&entry.path()))
-        };
+        let holds_one = |folder: &&Path| self.known.holds_a_solution(folder);
         let above = self.folders_above();
         let mut folders =
             std::iter::once(self.dir.as_path()).chain(above.iter().map(PathBuf::as_path));
@@ -275,87 +260,61 @@ impl Reader<'_> {
         }
     }
 
-    fn load(&self, folder: &Path) -> Option<super::Loaded> {
-        if let Some(known) = self
-            .known
-            .memory(|memory| memory.workspaces.get(folder).cloned())
-        {
-            return known;
-        }
-        let loaded = detect::declares(folder).then(|| {
-            Arc::new(
-                Workspace::rooted_at(folder.to_path_buf()).map_err(|error| format!("{error:#}")),
-            )
-        });
-        drop(self.known.memory(|memory| {
-            memory
-                .workspaces
-                .insert(folder.to_path_buf(), loaded.clone())
-        }));
-        loaded
-    }
-
     fn workspace_above(&mut self, above: &[PathBuf]) {
-        if detect::declares(&self.dir) {
+        if self.known.declares(&self.dir) {
             return;
         }
         for folder in above {
             if self.workspace.as_deref() == Some(folder) {
                 return;
             }
-            let Some(loaded) = self.load(folder) else {
+            if !self.known.declares(folder) {
                 continue;
-            };
-            match &*loaded {
-                Ok(workspace) => self.members(workspace),
-                Err(_) if self.members_by_hand(folder) => {}
-                Err(why) => {
-                    _ = self.found.doubt.get_or_insert_with(|| {
-                        format!("the workspace above it cannot be understood: {why}")
-                    });
-                }
+            }
+            match self.known.whole(folder) {
+                Some(whole) => self.members(&whole),
+                None => self.members_by_hand(folder),
             }
             return;
         }
     }
 
-    fn members(&mut self, workspace: &Workspace) {
-        let own: BTreeSet<usize> = workspace
-            .packages
-            .iter()
-            .enumerate()
-            .filter(|(_, package)| workspace.abs(package).starts_with(&self.dir))
-            .map(|(index, _)| index)
-            .collect();
-        let own = if own.is_empty() {
-            let relative = self.dir.strip_prefix(&workspace.root).unwrap_or(&self.dir);
-            let relative = relative.to_string_lossy().replace('\\', "/");
-            let owner = workspace.owner_of(&relative);
-            owner
-                .filter(|owner| {
-                    let package = workspace.packages.get(*owner);
-                    package.is_some_and(|package| package.path != ".")
-                })
-                .into_iter()
-                .collect()
-        } else {
-            own
-        };
+    fn members(&mut self, whole: &Whole) {
+        let inner = whole
+            .at
+            .range::<Path, _>((Bound::Included(self.dir.as_path()), Bound::Unbounded))
+            .take_while(|(path, _)| path.starts_with(&self.dir));
+        let mut own: Vec<usize> = inner.map(|(_, index)| *index).collect();
+        if own.is_empty() {
+            let owner = self.dir.ancestors().find_map(|folder| whole.at.get(folder));
+            own.extend(owner.filter(|owner| {
+                let package = whole.workspace.packages.get(**owner);
+                package.is_some_and(|package| package.path != ".")
+            }));
+        }
         if own.is_empty() {
             return;
         }
-        for upstream in workspace.folders_below(&own) {
-            self.upstream(&upstream);
+        let mut seen: BTreeSet<usize> = own.iter().copied().collect();
+        while let Some(index) = own.pop() {
+            if let Some(upstream) = whole.folders.get(index) {
+                self.upstream(upstream);
+            }
+            let package = whole.workspace.packages.get(index);
+            for name in package
+                .into_iter()
+                .flat_map(|package| &package.dependencies)
+            {
+                own.extend(whole.names.get(name).filter(|next| seen.insert(**next)));
+            }
         }
-        for (_, path) in workspaces::global_files(&workspace.root) {
-            _ = self.found.files.insert(path);
-        }
+        self.found.files.extend(whole.shared.iter().cloned());
     }
 
     fn patches_above(&mut self, above: &[PathBuf]) {
         for folder in above {
             let path = folder.join("package.json");
-            if let Some(text) = read(&path)
+            if let Some(text) = self.known.text(&path)
                 && let Some(json) = crate::lenient_json::parse(&text)
             {
                 self.mentioned(&path, |found| manifests::node_for_all(&json, found));
@@ -364,91 +323,73 @@ impl Reader<'_> {
                 }
             }
             let path = folder.join("pnpm-workspace.yaml");
-            if let Some(text) = read(&path) {
+            if let Some(text) = self.known.text(&path) {
                 self.mentioned(&path, |found| manifests::pnpm_for_all(&text, found));
             }
         }
     }
 
-    fn members_by_hand(&mut self, folder: &Path) -> bool {
-        let members = manifests::members_of_node(folder);
-        if members.is_empty() {
-            return false;
-        }
-        let paths = members
-            .iter()
-            .flat_map(|pattern| expanded(folder, pattern))
-            .collect();
-        self.needed_of(paths);
+    fn members_by_hand(&mut self, folder: &Path) {
+        let members = self.known.members_of_node(folder, Group::Node);
+        self.needed_of(&[members]);
         for (_, path) in workspaces::global_files(folder) {
             _ = self.found.files.insert(path);
         }
-        true
     }
 
     fn members_outside(&mut self, above: &[PathBuf]) {
-        let mut paths = Vec::new();
-        for folder in above {
-            let members = manifests::members_of_node(folder);
-            let is_out = |pattern: &&String| pattern.split('/').any(|part| part == "..");
-            paths.extend(
-                members
-                    .iter()
-                    .filter(is_out)
-                    .flat_map(|pattern| expanded(folder, pattern)),
-            );
-        }
-        self.needed_of(paths);
+        let of = |folder: &PathBuf| self.known.members_of_node(folder, Group::NodeOutside);
+        let members: Vec<Arc<Members>> = above.iter().map(of).collect();
+        self.needed_of(&members);
     }
 
-    fn needed_of(&mut self, paths: Vec<PathBuf>) {
-        let needs = |json: &Json| keys_of(json, &PARTS_OF_NODE);
-        let mut known: BTreeMap<String, (PathBuf, Vec<String>)> = BTreeMap::new();
-        for path in paths {
-            let Some(text) = read(&path.join("package.json")) else {
-                continue;
-            };
-            let json = crate::lenient_json::parse(&text);
-            let name = json.as_ref().and_then(|json| json.get("name")?.as_str());
-            match (&json, name) {
-                (Some(json), Some(name)) => {
-                    drop(known.insert(name.to_owned(), (path, needs(json))));
-                }
-                _ => self.place(&path),
-            }
-        }
-        if known.is_empty() {
+    fn needed_of(&mut self, members: &[Arc<Members>]) {
+        if members.iter().all(|members| members.known.is_empty()) {
+            self.chosen(members, Vec::new());
             return;
         }
         let own = self.texts_of(|format| matches!(format, Format::Node));
-        let mut left: Vec<String> = own
+        let needs = own
             .iter()
-            .filter_map(|(_, text)| crate::lenient_json::parse(text))
-            .flat_map(|json| needs(&json))
+            .filter_map(|(_, text)| needs_of(text, &PARTS_OF_NODE))
+            .flatten()
             .collect();
+        self.chosen(members, needs);
+    }
+
+    fn chosen(&mut self, members: &[Arc<Members>], mut left: Vec<String>) {
+        for path in members.iter().flat_map(|members| &members.nameless) {
+            self.place(path);
+        }
+        let mut seen: BTreeSet<String> = left.iter().cloned().collect();
         while let Some(name) = left.pop() {
-            if let Some((path, needs)) = known.remove(&name) {
-                left.extend(needs);
-                self.place(&path);
+            for (path, needs) in members.iter().filter_map(|all| all.known.get(&name)) {
+                left.extend(
+                    needs
+                        .iter()
+                        .filter(|name| seen.insert((*name).clone()))
+                        .cloned(),
+                );
+                self.place(path);
             }
         }
     }
 
     fn crates_above(&mut self, above: &[PathBuf]) {
         let own = self.texts_of(|format| matches!(format, Format::Cargo));
-        let tables: Vec<(PathBuf, toml::Table)> = own
+        let tables: Vec<(PathBuf, Arc<toml::Table>)> = own
             .into_iter()
-            .filter_map(|(path, text)| Some((path.parent()?.to_path_buf(), text.parse().ok()?)))
+            .filter_map(|(path, _)| Some((path.parent()?.to_path_buf(), self.known.table(path)?)))
             .collect();
         if tables.is_empty() {
             return;
         }
-        let is_patched = needs_crates_from_elsewhere(&tables);
+        let known = self.known;
+        let is_patched = LazyCell::new(|| needs_crates_from_elsewhere(known, &tables));
         for folder in above {
             self.files_in(folder, &[".cargo/config.toml", ".cargo/config"]);
-            let config = read(&folder.join(".cargo/config.toml"));
-            if let Some(config) = config.and_then(|text| text.parse::<toml::Table>().ok())
-                && is_patched
+            if let Some(config) = known.table(&folder.join(".cargo/config.toml"))
+                && *is_patched
             {
                 let path = folder.join("Cargo.toml");
                 self.mentioned(&path, |found| manifests::patched(&config, found));
@@ -456,12 +397,11 @@ impl Reader<'_> {
         }
         let root = above.iter().find_map(|folder| {
             let path = folder.join("Cargo.toml");
-            let table: toml::Table = read(&path)?.parse().ok()?;
+            let table = known.table(&path)?;
             table.contains_key("workspace").then_some((path, table))
         });
-        let has_its_own = self
-            .own("Cargo.toml")
-            .and_then(|text| text.parse::<toml::Table>().ok())
+        let has_its_own = known
+            .table(&self.dir.join("Cargo.toml"))
             .is_some_and(|table| table.contains_key("workspace"));
         let Some((path, root)) = root.filter(|_| !has_its_own) else {
             return;
@@ -470,18 +410,18 @@ impl Reader<'_> {
         for (_, table) in &tables {
             shared_crates(table, &mut shared);
         }
-        let known = root
+        let shared_ones = root
             .get("workspace")
             .and_then(|workspace| workspace.get("dependencies"));
         let paths: Vec<&str> = shared
             .iter()
-            .filter_map(|name| known?.get(name)?.get("path")?.as_str())
+            .filter_map(|name| shared_ones?.get(name)?.get("path")?.as_str())
             .collect();
         self.mentioned(&path, |found| {
             for path in paths {
                 found.sure(path);
             }
-            if is_patched {
+            if *is_patched {
                 manifests::patched(&root, found);
             }
         });
@@ -497,9 +437,10 @@ impl Reader<'_> {
     fn sources_of_python_above(&mut self, above: &[PathBuf]) {
         let own = self.texts_of(|format| matches!(format, Format::Python));
         let mut wanted = BTreeSet::new();
-        for (_, text) in own {
-            if let Ok(table) = text.parse::<toml::Table>() {
-                names_in(&toml::Value::Table(table), &mut wanted);
+        for (path, _) in own {
+            let table = self.known.table(path);
+            for value in table.iter().flat_map(|table| table.values()) {
+                names_in(value, &mut wanted);
             }
         }
         if wanted.is_empty() {
@@ -507,7 +448,7 @@ impl Reader<'_> {
         }
         for folder in above {
             let path = folder.join("pyproject.toml");
-            let table = read(&path).and_then(|text| text.parse::<toml::Table>().ok());
+            let table = self.known.table(&path);
             let uv = table.and_then(|table| table.get("tool")?.get("uv").cloned());
             let Some(uv) = uv.filter(|uv| uv.get("workspace").is_some()) else {
                 continue;
@@ -546,26 +487,27 @@ impl Reader<'_> {
         else {
             return;
         };
-        let Some(text) = read(&path) else {
-            return;
-        };
         let folder = path.parent().map_or_default(Path::to_path_buf);
         if folder != self.dir {
             self.files_in(&folder, &["go.work", "go.work.sum"]);
         }
-        for used in manifests::used_by_go(&text) {
-            let Some(target) = real(&folder.join(&used)) else {
-                continue;
-            };
-            let module = read(&target.join("go.mod")).unwrap_or_default();
-            if let Some(needle) = detect::go_directives(&module, "module").into_iter().next() {
-                self.aliases.push(Alias {
+        let modules = self.known.modules(&path, || {
+            let text = read(&path).unwrap_or_default();
+            let used = manifests::used_by_go(&text).into_iter().filter_map(|used| {
+                let target = real(&folder.join(&used))?;
+                let module = read(&target.join("go.mod")).unwrap_or_default();
+                let needle = detect::go_directives(&module, "module")
+                    .into_iter()
+                    .next()?;
+                Some(Alias {
                     needle,
                     target,
                     sources: Sources::Go,
-                });
-            }
-        }
+                })
+            });
+            used.collect()
+        });
+        self.aliases.push(modules);
     }
 
     fn dart_above(&mut self, above: &[PathBuf]) {
@@ -581,12 +523,11 @@ impl Reader<'_> {
         }
         let root = above.iter().find_map(|folder| {
             let path = folder.join("pubspec.yaml");
-            let yaml: serde_yaml_ng::Value = serde_yaml_ng::from_str(&read(&path)?).ok()?;
+            let text = self.known.text(&path)?;
+            let yaml: serde_yaml_ng::Value = serde_yaml_ng::from_str(&text).ok()?;
             let members = yaml.get("workspace")?.as_sequence()?;
             let members = members.iter().filter_map(|member| member.as_str());
-            let members: Vec<PathBuf> = members
-                .flat_map(|member| expanded(folder, member))
-                .collect();
+            let members: Vec<String> = members.map(str::to_owned).collect();
             Some((folder.clone(), members, yaml))
         });
         let Some((folder, members, root)) = root else {
@@ -611,11 +552,18 @@ impl Reader<'_> {
             .flat_map(|yaml| names(&yaml))
             .collect();
         wanted.extend(names(&root));
-        for member in members {
-            let text = read(&member.join("pubspec.yaml")).unwrap_or_default();
-            let name = parsed(&text).and_then(|yaml| Some(yaml.get("name")?.as_str()?.to_owned()));
-            if name.is_some_and(|name| wanted.contains(&name)) {
-                self.place(&member);
+        let named = |member: PathBuf| {
+            let text = read(&member.join("pubspec.yaml"))?;
+            let name = parsed(&text)?.get("name")?.as_str()?.to_owned();
+            Some((name, member))
+        };
+        let members = self.known.members_of_dart(&folder, || {
+            let members = members.iter().flat_map(|member| expanded(&folder, member));
+            members.filter_map(named).collect()
+        });
+        for (name, member) in members.iter() {
+            if wanted.contains(name) {
+                self.place(member);
             }
         }
     }
@@ -656,7 +604,8 @@ impl Reader<'_> {
                 .map(|name| folder.join(name))
                 .find(|path| path.is_file())
         });
-        let Some((settings, text)) = settings.and_then(|path| Some((path.clone(), read(&path)?)))
+        let Some((settings, text)) =
+            settings.and_then(|path| Some((path.clone(), self.known.text(&path)?)))
         else {
             return;
         };
@@ -678,7 +627,10 @@ impl Reader<'_> {
         if let Some(format) = manifests::format_of("settings.gradle") {
             self.mentioned(&settings, |found| manifests::read(format, &included, found));
         }
-        for (name, path) in projects_of_gradle(&text, &folder) {
+        let known = self
+            .known
+            .projects_of_gradle(&settings, || projects_of_gradle(&text, &folder));
+        for (name, path) in known.iter() {
             let accessor: Vec<String> = name.split(':').map(camel).collect();
             let is_used = [
                 format!("\":{name}\""),
@@ -688,49 +640,32 @@ impl Reader<'_> {
             .iter()
             .any(|sign| build.contains(sign));
             if is_used {
-                self.place(&path);
+                self.place(path);
             }
         }
-    }
-
-    fn project_at(path: &Path) -> Option<(PathBuf, Project)> {
-        let path = if path.is_dir() {
-            path.join("pom.xml")
-        } else {
-            path.to_path_buf()
-        };
-        let path = real(&path)?;
-        let project = manifests::project_of_maven(&read(&path)?);
-        Some((path, project))
     }
 
     pub(super) fn follow_maven(&mut self) {
         if self.wanted_of_maven.is_empty() {
             return;
         }
-        let mut left: Vec<PathBuf> = self
-            .read
-            .iter()
+        let read = self.read.iter();
+        let mut starts: Vec<PathBuf> = read
             .filter(|path| path.file_name() == Some(OsStr::new("pom.xml")))
             .filter(|path| !path.starts_with(&self.dir))
             .cloned()
             .collect();
-        left.extend(
-            self.folders_above()
-                .into_iter()
-                .map(|folder| folder.join("pom.xml")),
-        );
-        let mut seen = BTreeSet::new();
-        while let Some(path) = left.pop() {
-            let Some((path, project)) = Self::project_at(&path) else {
-                continue;
-            };
-            if !seen.insert(path.clone()) {
-                continue;
-            }
-            let folder = path.parent().map_or_default(Path::to_path_buf);
-            left.extend(project.modules.iter().map(|module| folder.join(module)));
-            if self.wanted_of_maven.contains(&project.artifact) {
+        let above = self.folders_above().into_iter();
+        starts.extend(above.map(|folder| folder.join("pom.xml")));
+        for start in starts {
+            let tree = self.known.tree_of_maven(&start);
+            let wanted = self.wanted_of_maven.iter();
+            let found: Vec<PathBuf> = wanted
+                .filter_map(|name| tree.get(name))
+                .flatten()
+                .cloned()
+                .collect();
+            for folder in found {
                 self.place(&folder);
             }
         }
@@ -740,26 +675,12 @@ impl Reader<'_> {
         if urls.is_empty() {
             return;
         }
-        let parts = ["require", "require-dev"];
-        let wanted = |path: &Path| {
-            let json = crate::lenient_json::parse(&read(path)?)?;
-            let name = json.get("name").and_then(Json::as_str).unwrap_or_default();
-            Some((name.to_owned(), keys_of(&json, &parts)))
-        };
-        let mut known: BTreeMap<String, (PathBuf, Vec<String>)> = BTreeMap::new();
-        for path in urls.iter().flat_map(|url| expanded(folder, url)) {
-            match wanted(&path.join("composer.json")) {
-                Some((name, needs)) => drop(known.insert(name, (path, needs))),
-                None if holds_a_package(&path) => self.place(&path),
-                None => {}
-            }
-        }
-        let mut left = wanted(manifest).map_or_default(|(_, needs)| needs);
-        while let Some(name) = left.pop() {
-            if let Some((path, needs)) = known.remove(&name) {
-                left.extend(needs);
-                self.place(&path);
-            }
-        }
+        let members: Vec<Arc<Members>> = urls
+            .iter()
+            .map(|url| self.known.members_of_composer(folder, url))
+            .collect();
+        let text = self.known.text(manifest);
+        let needs = text.and_then(|text| needs_of(&text, &PARTS_OF_COMPOSER));
+        self.chosen(&members, needs.unwrap_or_default());
     }
 }

@@ -2,6 +2,7 @@ mod above;
 mod code;
 mod manifests;
 mod names;
+mod once;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
@@ -10,6 +11,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use self::manifests::Format;
 use self::names::Names;
+use self::once::{Aliases, Memory};
 use super::{Upstream, Workspace};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -296,16 +298,6 @@ pub(crate) struct Above<'a> {
     pub(crate) workspace: Option<&'a Path>,
 }
 
-type Loaded = Arc<Result<Workspace, String>>;
-
-#[derive(Debug, Default)]
-struct Memory {
-    folders: BTreeMap<(PathBuf, Option<PathBuf>), Arc<Direct>>,
-    workspaces: BTreeMap<PathBuf, Option<Loaded>>,
-    manifests: BTreeMap<PathBuf, Arc<[PathBuf]>>,
-    names: BTreeMap<PathBuf, Arc<Names>>,
-}
-
 #[derive(Debug, Default)]
 pub(crate) struct Known {
     memory: Mutex<Memory>,
@@ -441,7 +433,7 @@ struct Reader<'a> {
     found: Direct,
     read: BTreeSet<PathBuf>,
     texts: Vec<(PathBuf, String)>,
-    aliases: Vec<Alias>,
+    aliases: Vec<Arc<Aliases>>,
     properties: BTreeMap<String, String>,
     wanted_of_maven: BTreeSet<String>,
 }
@@ -490,7 +482,7 @@ impl Reader<'_> {
 
     fn also(&mut self, path: &Path) {
         if let Some(path) = real(path)
-            && let Some(text) = read(&path)
+            && let Some(text) = self.known.text(&path)
         {
             _ = self.found.files.insert(path.clone());
             self.manifest(&path, &text);
@@ -518,6 +510,17 @@ impl Reader<'_> {
             return;
         }
         let depth = self.depth_of(path);
+        if matches!(format, Format::TypeScript) && !path.starts_with(&self.dir) {
+            let (mentions, aliases) = self.known.script(path, || {
+                let mut found = Mentions::at(&folder_of(path));
+                found.is_outside = true;
+                manifests::read(format, text, &mut found);
+                found
+            });
+            self.take(path, &mentions);
+            self.aliases.push(aliases);
+            return;
+        }
         self.mentioned(path, |found| {
             found.depth = depth;
             manifests::read(format, text, found);
@@ -536,24 +539,29 @@ impl Reader<'_> {
         mentions.properties = std::mem::take(&mut self.properties);
         look(&mut mentions);
         self.properties = std::mem::take(&mut mentions.properties);
-        self.take(path, mentions);
+        self.take(path, &mentions);
     }
 
-    fn take(&mut self, manifest: &Path, mentions: Mentions) {
+    fn take(&mut self, manifest: &Path, mentions: &Mentions) {
         let mut sure = BTreeSet::new();
         let mut doubts = false;
         let mut has_other = false;
         let (seen, named): (Vec<_>, Vec<_>) = mentions
             .all
-            .into_iter()
+            .iter()
             .partition(|mention| mention.way == Way::Seen);
         for mention in named.into_iter().chain(seen) {
             let mut is_found = false;
             for group in &mention.groups {
-                let Some(path) = self.first(&mentions.folder, group, mention.way) else {
+                let Some((path, is_absolute)) = self.first(&mentions.folder, group, mention.way)
+                else {
                     continue;
                 };
                 is_found = true;
+                let base = self.top.as_deref().unwrap_or(&self.dir);
+                if once::is_foreign(&path, base, is_absolute) {
+                    continue;
+                }
                 if mention.way == Way::Seen {
                     has_other |= !sure.contains(&path)
                         && !path.starts_with(&self.dir)
@@ -574,13 +582,17 @@ impl Reader<'_> {
         if mentions.is_broken && manifest.starts_with(&self.dir) {
             self.doubt(manifest, "cannot be understood");
         }
-        self.aliases.extend(mentions.aliases);
-        self.wanted_of_maven.extend(mentions.wanted_of_maven);
+        self.wanted_of_maven
+            .extend(mentions.wanted_of_maven.iter().cloned());
         self.follow_composer(manifest, &mentions.folder, &mentions.composer);
     }
 
     fn doubt(&mut self, manifest: &Path, why: &str) {
-        if manifest.starts_with(&self.dir) && folder_of(manifest) != self.dir {
+        let folder = folder_of(manifest);
+        let is_below = folder.starts_with(&self.dir);
+        let is_above = self.dir.starts_with(&folder);
+        let is_of_windows = manifest.extension().is_some_and(|end| end == "vcxproj");
+        if folder != self.dir && (is_below || is_above) || is_of_windows {
             return;
         }
         let base = self.top.as_deref().unwrap_or(&self.dir);
@@ -594,22 +606,32 @@ impl Reader<'_> {
         });
     }
 
-    fn first(&self, folder: &Path, texts: &[String], way: Way) -> Option<PathBuf> {
+    fn first(&self, folder: &Path, texts: &[String], way: Way) -> Option<(PathBuf, bool)> {
+        let is_absolute = |text: &String| {
+            let text = Path::new(text);
+            let is_near = text.starts_with(folder)
+                || text.starts_with(&self.dir)
+                || self.top.as_ref().is_some_and(|top| text.starts_with(top));
+            text.is_absolute() && !is_near
+        };
         if way == Way::Top {
             let top = self.top.as_deref().unwrap_or(folder);
             let folders = folder.ancestors().take_while(|at| at.starts_with(top));
-            return texts
-                .iter()
-                .find_map(|text| folders.clone().find_map(|folder| found_at(folder, text)));
+            return texts.iter().find_map(|text| {
+                let path = folders.clone().find_map(|folder| found_at(folder, text))?;
+                Some((path, is_absolute(text)))
+            });
         }
         let is_above = |path: &PathBuf| self.dir.starts_with(path) && *path != self.dir;
-        let all = texts.iter().filter_map(|text| found_at(folder, text));
+        let all = texts
+            .iter()
+            .filter_map(|text| Some((found_at(folder, text)?, is_absolute(text))));
         let mut above = None;
-        for path in all {
+        for (path, is_absolute) in all {
             if !is_above(&path) {
-                return Some(path);
+                return Some((path, is_absolute));
             }
-            above = above.or(Some(path));
+            above = above.or(Some((path, is_absolute)));
         }
         above
     }
@@ -638,7 +660,7 @@ impl Reader<'_> {
         };
         let format = manifests::format_of(&path.to_string_lossy()).or_else(of_the_manifest);
         if let Some(format) = format
-            && let Some(text) = read(path)
+            && let Some(text) = self.known.text(path)
         {
             self.read_as(format, path, &text);
         }
@@ -657,7 +679,7 @@ impl Reader<'_> {
             let has_the_same = manifest
                 .file_name()
                 .is_some_and(|name| path.join(name).is_file());
-            if !is_near && !has_the_same {
+            if !is_near && (!has_the_same || once::holds_a_personal_folder(path)) {
                 self.doubt(manifest, "names a folder above the repository");
                 return;
             }
@@ -683,25 +705,25 @@ impl Reader<'_> {
     }
 
     fn follow_aliases(&mut self) {
-        let mut aliases = std::mem::take(&mut self.aliases);
-        aliases.retain_mut(|alias| {
-            let text = alias.target.to_string_lossy().into_owned();
-            let Some(target) = found_at(Path::new(""), &text) else {
-                return false;
-            };
-            alias.target = target;
-            !alias.target.starts_with(&self.dir) && !self.dir.starts_with(&alias.target)
-        });
-        if aliases.is_empty() {
+        let sets = std::mem::take(&mut self.aliases);
+        let is_far = |alias: &Alias, dir: &Path| {
+            !alias.target.starts_with(dir) && !dir.starts_with(&alias.target)
+        };
+        let mut all = sets.iter().flat_map(|set| &set.all);
+        if !all.any(|alias| is_far(alias, &self.dir)) {
             return;
         }
         let mut left = vec![self.dir.clone()];
         while let Some(folder) = left.pop() {
-            let names = self.known.names_in(&folder);
-            let (used, others): (Vec<Alias>, Vec<Alias>) =
-                aliases.into_iter().partition(|alias| names.has(alias));
-            aliases = others;
-            left.extend(used.iter().filter_map(|alias| self.use_alias(alias)));
+            for set in &sets {
+                for index in self.known.used(&folder, set).iter() {
+                    if let Some(alias) = set.all.get(*index)
+                        && is_far(alias, &self.dir)
+                    {
+                        left.extend(self.use_alias(alias));
+                    }
+                }
+            }
         }
     }
 
@@ -710,7 +732,7 @@ impl Reader<'_> {
             return None;
         }
         let base = self.top.as_deref().unwrap_or(&self.dir);
-        let dir = package_of(&alias.target, base);
+        let dir = self.known.package(&alias.target, base);
         if !self.dir.starts_with(&dir) {
             let place = Place::new(dir.clone(), Vec::new(), false);
             return self.found.places.insert(place).then_some(dir);

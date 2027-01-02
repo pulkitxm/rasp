@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -2099,6 +2099,63 @@ const ON_THE_WAY: &[Case] = &[
         ..APP
     },
     Case {
+        name: "gradle: settings above that cannot be worked out",
+        at: "android/app",
+        files: &[
+            (
+                "android/settings.gradle",
+                "def found = lookUp()\nincludeBuild(\"$found/tools\")\nincludeBuild(\"${settings.ext.flutterSdkPath}/packages\")\ninclude(':lib')\n",
+            ),
+            (
+                "android/app/build.gradle",
+                "dependencies {\n    implementation(project(\":lib\"))\n}\n",
+            ),
+            ("android/lib/build.gradle", "\n"),
+            (OTHER, "1\n"),
+        ],
+        changes: &["android/lib/a.kt", "android/settings.gradle"],
+        keeps: &[OTHER],
+        ..APP
+    },
+    Case {
+        name: "nx: a broken project beside the package",
+        files: &[
+            ("nx.json", "{}\n"),
+            ("packages/a/project.json", "{\"name\": \"a\"}\n"),
+            ("packages/b/project.json", "{\"name\": \n"),
+            (OTHER, "1\n"),
+        ],
+        keeps: &[OTHER],
+        ..IN_A
+    },
+    Case {
+        name: "cargo: a broken member beside the crate",
+        files: &[
+            (
+                "Cargo.toml",
+                "[workspace]\nmembers = [\"packages/*\"]\nresolver = \"3\"\n",
+            ),
+            ("packages/a/Cargo.toml", "[package]\nname = \"a\"\n"),
+            ("packages/b/Cargo.toml", "[package\n"),
+            (OTHER, "1\n"),
+        ],
+        changes: &["Cargo.toml"],
+        keeps: &[OTHER],
+        ..IN_A
+    },
+    Case {
+        name: "dotnet: a project of Windows with a property that is not known",
+        files: &[
+            (
+                "app/App.vcxproj",
+                "<Project>\n  <ItemGroup>\n    <ProjectReference Include=\"$(ReactNativeWindowsDir)\\Common\\Common.vcxproj\" />\n  </ItemGroup>\n</Project>\n",
+            ),
+            (OTHER, "1\n"),
+        ],
+        keeps: &[OTHER],
+        ..APP
+    },
+    Case {
         name: "gradle: a folder of an app that cannot be worked out",
         files: &[
             ("app/package.json", "{\"name\": \"app\"}\n"),
@@ -2865,4 +2922,84 @@ fn a_link_behind_a_link_is_followed_where_it_leads_to_something_new() {
     assert!(again("far/a.txt"));
     assert!(!again("store/node_modules/tool/a.txt"));
     assert!(!again("other/a.txt"));
+}
+
+#[test]
+fn a_path_from_the_root_counts_beside_the_repository_and_never_a_folder_of_the_system() {
+    let dir = project(&[
+        ("app/build.gradle", "\n"),
+        ("near/a.txt", "1\n"),
+        (
+            "rasp.toml",
+            "[tasks.test]\nrun = \"git --version\"\ncache = true\ncwd = \"app\"\n",
+        ),
+    ]);
+    let as_text = |path: &Path| path.to_string_lossy().replace('\\', "/");
+    let root = dunce::canonicalize(dir.path()).unwrap();
+    let beside = tempfile::tempdir().unwrap();
+    write(beside.path(), "a.txt", "1\n");
+    let mut settings = String::new();
+    for (name, folder) in [
+        ("temp", std::env::temp_dir()),
+        ("home", std::env::home_dir().unwrap()),
+        ("system", PathBuf::from("/usr")),
+        ("top", PathBuf::from("/")),
+        ("near", root.join("near")),
+        ("beside", dunce::canonicalize(beside.path()).unwrap()),
+    ] {
+        settings.push_str(&format!(
+            "include(\":{name}\")\nproject(\":{name}\").projectDir = file(\"{}\")\n",
+            as_text(&folder)
+        ));
+    }
+    write(dir.path(), "app/settings.gradle", &settings);
+    let is_kept = || is_cached(&run(dir.path(), &["run", "test"]), "test");
+    assert!(!is_kept());
+    assert!(is_kept());
+    let _new = tempfile::tempdir().unwrap();
+    assert!(is_kept());
+    write(dir.path(), "near/a.txt", "2\n");
+    assert!(!is_kept());
+    assert!(is_kept());
+    write(beside.path(), "a.txt", "2\n");
+    assert!(!is_kept());
+    assert!(is_kept());
+}
+
+#[test]
+fn two_hundred_packages_that_share_their_manifests_are_planned_in_good_time() {
+    const MANY: usize = 200;
+    let dir = project(&[
+        (
+            "package.json",
+            "{\"name\": \"top\", \"workspaces\": [\"libs/*\"]}\n",
+        ),
+        (
+            "rasp.toml",
+            "[tasks.test]\nrun = \"git --version\"\nworkspaces = true\ncache = true\n",
+        ),
+    ]);
+    let mut paths = Vec::new();
+    for at in 0..MANY {
+        paths.push(format!("\"@o/l{at}\": [\"libs/l{at}/src/index.ts\"]"));
+        let name = format!("{{\"name\": \"l{at}\"}}\n");
+        write(dir.path(), &format!("libs/l{at}/package.json"), &name);
+        write(
+            dir.path(),
+            &format!("libs/l{at}/tsconfig.json"),
+            "{\"extends\": \"../../tsconfig.base.json\"}\n",
+        );
+        let import = format!("import '@o/l{}';\n", at / 2);
+        write(dir.path(), &format!("libs/l{at}/src/index.ts"), &import);
+    }
+    let base = format!(
+        "{{\"compilerOptions\": {{\"paths\": {{{}}}}}}}\n",
+        paths.join(", ")
+    );
+    write(dir.path(), "tsconfig.base.json", &base);
+    let start = Instant::now();
+    let said = run(dir.path(), &["plan", "test"]);
+    let time = start.elapsed();
+    assert!(said.contains(&format!("Planned {MANY} tasks")), "{said}");
+    assert!(time < Duration::from_secs(40), "{time:?}");
 }

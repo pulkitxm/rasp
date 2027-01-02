@@ -1,5 +1,6 @@
-use std::collections::{BTreeSet, btree_set};
+use std::collections::BTreeSet;
 use std::ffi::OsStr;
+use std::ops::Bound;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -44,7 +45,8 @@ fn after_quotes(text: &[u8], found: &mut BTreeSet<String>) {
 }
 
 fn starts_one(names: &BTreeSet<String>, start: &str) -> bool {
-    let mut names: btree_set::Range<'_, String> = names.range(start.to_owned()..);
+    let bounds = (Bound::Included(start), Bound::Unbounded);
+    let mut names = names.range::<str, _>(bounds);
     names.next().is_some_and(|name| name.starts_with(start))
 }
 
