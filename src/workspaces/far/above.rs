@@ -89,9 +89,11 @@ fn expanded(folder: &Path, pattern: &str) -> Vec<PathBuf> {
                 let inner: Vec<PathBuf> = inner
                     .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
                     .filter(|entry| {
-                        entry.file_name() != "node_modules" && entry.file_name() != ".git"
+                        let name = entry.file_name();
+                        name != "node_modules" && !name.as_encoded_bytes().starts_with(b".")
                     })
                     .map(|entry| entry.path())
+                    .filter(|folder| !folder.join("CACHEDIR.TAG").is_file())
                     .collect();
                 found.extend(inner.iter().cloned());
                 left.extend(inner);
@@ -168,6 +170,16 @@ fn is_from_elsewhere(manifest: &toml::Table, found: &mut Wanted) -> bool {
 }
 
 impl Known {
+    fn expanded(&self, folder: &Path, pattern: &str) -> Arc<[PathBuf]> {
+        let key = (folder.to_path_buf(), pattern.to_owned());
+        if let Some(known) = self.memory(|memory| memory.expanded.get(&key).cloned()) {
+            return known;
+        }
+        let found: Arc<[PathBuf]> = expanded(folder, pattern).into();
+        drop(self.memory(|memory| memory.expanded.insert(key, Arc::clone(&found))));
+        found
+    }
+
     fn takes_crates_from_elsewhere(&self, crates: &[(PathBuf, toml::Table)]) -> bool {
         let of_a_crate = |(folder, table): &(PathBuf, toml::Table)| {
             let known = self.memory(|memory| {
@@ -481,7 +493,7 @@ impl Reader<'_> {
         self.keep_around(folder, &members, None);
         let paths = members
             .iter()
-            .flat_map(|pattern| expanded(folder, pattern))
+            .flat_map(|pattern| self.known.expanded(folder, pattern).to_vec())
             .collect();
         self.needed_of(paths);
         for (_, path) in workspaces::global_files(folder) {
@@ -500,7 +512,7 @@ impl Reader<'_> {
                 members
                     .iter()
                     .filter(is_out)
-                    .flat_map(|pattern| expanded(folder, pattern)),
+                    .flat_map(|pattern| self.known.expanded(folder, pattern).to_vec()),
             );
         }
         self.needed_of(paths);
@@ -748,7 +760,7 @@ impl Reader<'_> {
             let members = yaml.get("workspace")?.as_sequence()?;
             let members = members.iter().filter_map(|member| member.as_str());
             let members: Vec<PathBuf> = members
-                .flat_map(|member| expanded(folder, member))
+                .flat_map(|member| self.known.expanded(folder, member).to_vec())
                 .collect();
             Some((folder.clone(), members, yaml))
         });
@@ -914,7 +926,10 @@ impl Reader<'_> {
             Some((name.to_owned(), keys_of(&json, &parts)))
         };
         let mut known: BTreeMap<String, (PathBuf, Vec<String>)> = BTreeMap::new();
-        for path in urls.iter().flat_map(|url| expanded(folder, url)) {
+        for path in urls
+            .iter()
+            .flat_map(|url| self.known.expanded(folder, url).to_vec())
+        {
             match wanted(&path.join("composer.json")) {
                 Some((name, needs)) => drop(known.insert(name, (path, needs))),
                 None if holds_a_package(&path) => self.place(&path),

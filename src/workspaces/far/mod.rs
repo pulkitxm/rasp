@@ -469,6 +469,7 @@ struct Memory {
     modules_of_go: BTreeMap<PathBuf, Arc<above::GoWorkspace>>,
     names: BTreeMap<PathBuf, Arc<Names>>,
     settings_of_scripts: BTreeMap<PathBuf, Arc<Mentions>>,
+    expanded: BTreeMap<(PathBuf, String), Arc<[PathBuf]>>,
 }
 
 #[derive(Debug, Default)]

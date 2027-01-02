@@ -925,6 +925,57 @@ fn a_change_behind_a_link_that_is_behind_a_link_runs_the_task_again() {
     }
 }
 
+const COPIES: &[Case] = &[
+    Case {
+        name: "copy in a built folder",
+        config: IN_APP,
+        files: &[
+            ("package.json", r#"{"name":"shop"}"#),
+            (
+                "pnpm-workspace.yaml",
+                "packages:\n  - app\n  - ../libs/**\n",
+            ),
+            (
+                "app/package.json",
+                r#"{"name":"app","dependencies":{"left":"workspace:*"}}"#,
+            ),
+            ("../libs/left/package.json", r#"{"name":"left"}"#),
+            ("../libs/left/target/CACHEDIR.TAG", ""),
+            (
+                "../libs/left/target/left/package.json",
+                r#"{"name":"left"}"#,
+            ),
+        ],
+        far: "../libs/left/a.js",
+    },
+    Case {
+        name: "copy in a hidden folder",
+        config: IN_APP,
+        files: &[
+            ("package.json", r#"{"name":"shop"}"#),
+            (
+                "pnpm-workspace.yaml",
+                "packages:\n  - app\n  - ../libs/**\n",
+            ),
+            (
+                "app/package.json",
+                r#"{"name":"app","dependencies":{"left":"workspace:*"}}"#,
+            ),
+            ("../libs/left/package.json", r#"{"name":"left"}"#),
+            (
+                "../libs/left/.cache/left/package.json",
+                r#"{"name":"left"}"#,
+            ),
+        ],
+        far: "../libs/left/a.js",
+    },
+];
+
+#[test]
+fn a_copy_of_a_package_in_a_built_or_hidden_folder_does_not_hide_the_package() {
+    all_count(COPIES);
+}
+
 #[test]
 fn what_no_manifest_names_leaves_the_task_cached() {
     let dir = project(&[
