@@ -733,6 +733,20 @@ fn a_finding_says_in_words_what_its_repair_does() {
 }
 
 #[test]
+fn a_function_called_fit_that_runs_no_test_is_no_focused_test() {
+    for text in [
+        "fit();\n",
+        "const size = fit(sizeAt(3));\n",
+        "fit(\"Till\", \"Shop\");\n",
+    ] {
+        assert_eq!(places("noFocusedTests", &[("a.js", text)]), Places::new());
+    }
+    for text in ["fit(\"opens\", () => {});\n", "fit(\"opens\", opens);\n"] {
+        assert_eq!(places("noFocusedTests", &[("a.js", text)]).len(), 1);
+    }
+}
+
+#[test]
 fn a_script_that_strict_mode_breaks_is_not_made_strict() {
     for text in [
         "if (typeof Till === \"undefined\") Till = require(\"./till\");\n",
