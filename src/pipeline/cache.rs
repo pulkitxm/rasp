@@ -1114,6 +1114,8 @@ impl Cache {
         if let Some(kept) = &replaced
             && link_in_the_way(node, kept).is_some()
         {
+            record.outputs.clone_from(&kept.outputs);
+            record.links.clone_from(&kept.links);
             return Ok(());
         }
         let replaced = replaced.and_then(|replaced| replaced.folder);

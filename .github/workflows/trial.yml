@@ -87,6 +87,10 @@ jobs:
           missed=
           sed -i 's/link_in_the_way(node, kept).is_some()/kept.outputs.is_empty() \&\& false/' src/pipeline/cache.rs
           try "a good result is replaced while a link is in the way"
+          sed -i '/record.outputs.clone_from(&kept.outputs);/d' src/pipeline/cache.rs
+          try "the outputs behind a link are not watched"
+          sed -i 's/                if self.force {/                if false \&\& self.force {/' src/pipeline/mod.rs
+          try "a forced run keeps the older result"
           sed -i 's/dir.join(&way).is_symlink().then/(false \&\& dir.join(\&way).is_symlink()).then/' src/pipeline/cache.rs
           try "results are written through links"
           test -z "$missed" || { echo "no test sees this:$missed"; exit 1; }

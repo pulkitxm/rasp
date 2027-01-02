@@ -169,3 +169,67 @@ fn a_link_made_on_purpose_stays_and_the_stored_result_too() {
         }
     }
 }
+
+#[test]
+fn a_forced_run_replaces_the_stored_result_when_it_makes_a_link() {
+    let dir = project(
+        "rm -rf dist && mkdir -p dist/real && if test -e new; then echo new > dist/real/app && ln -s real dist/latest; else mkdir dist/latest && echo old > dist/latest/app; fi",
+        "dist/**",
+    );
+    let first = run(dir.path(), &["run", "make"]);
+    assert!(!first.contains("make cached"), "{first}");
+    std::fs::write(dir.path().join("new"), "").unwrap();
+    let forced = run(dir.path(), &["run", "make", "--force"]);
+    assert!(!forced.contains("make cached"), "{forced}");
+    std::fs::remove_dir_all(dir.path().join("dist")).unwrap();
+    let third = run(dir.path(), &["run", "make"]);
+    assert!(third.contains("make cached"), "{third}");
+    let app = std::fs::read_to_string(dir.path().join("dist/latest/app")).unwrap();
+    assert_eq!(app, "new\n");
+}
+
+#[test]
+fn a_change_of_outputs_behind_a_link_is_seen_while_a_later_task_runs() {
+    const CONFIG: &str = r#"[pipelines.all]
+tasks = ["reader", "writer"]
+parallel = 2
+
+[tasks.make]
+run = "mkdir -p dist && echo made > dist/app"
+inputs = ["a"]
+outputs = ["dist/**"]
+
+[tasks.reader]
+run = "sh reader.sh"
+inputs = ["a"]
+deps = ["make"]
+
+[tasks.writer]
+run = "sh writer.sh"
+cache = false
+"#;
+    const WAIT: &str =
+        "for _ in $(seq 1000); do test -e FLAG && break; sleep 0.01; done; test -e FLAG\n";
+    let dir = project("true", "dist/**");
+    let root = dir.path();
+    std::fs::write(root.join("rasp.toml"), CONFIG).unwrap();
+    let reader = format!(
+        ": > started\n{}cat dist/app\n",
+        WAIT.replace("FLAG", "written")
+    );
+    let writer = format!(
+        "{}echo other > dist/app\n: > written\n",
+        WAIT.replace("FLAG", "started")
+    );
+    std::fs::write(root.join("reader.sh"), reader).unwrap();
+    std::fs::write(root.join("writer.sh"), writer).unwrap();
+    let stored = run(root, &["run", "make"]);
+    assert!(stored.contains("1 passed (0 cached)"), "{stored}");
+    std::fs::remove_dir_all(root.join("dist")).unwrap();
+    let other = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(other.path(), root.join("dist")).unwrap();
+    let second = run(root, &["run", "all"]);
+    assert!(second.contains("3 passed (0 cached)"), "{second}");
+    let third = run(root, &["run", "all"]);
+    assert!(!third.contains("reader cached"), "{second}{third}");
+}
