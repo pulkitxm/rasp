@@ -797,8 +797,8 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     <li>
       for a <code>run</code> task, the script that the command starts, such as{" "}
       <code>build.sh</code> in <code>sh build.sh</code>, the{" "}
-      <code>Makefile</code> of <code>make</code> and the <code>scripts</code>{" "}
-      of the <code>package.json</code> for <code>npm run</code>, also when{" "}
+      <code>Makefile</code> of <code>make</code> and the <code>scripts</code> of
+      the <code>package.json</code> for <code>npm run</code>, also when{" "}
       <code>inputs</code> does not name them;
     </li>
     <li>
@@ -963,12 +963,15 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     or an input runs <code>git rev-parse</code>, <code>git describe</code>,{" "}
     <code>git log</code> or another command that reads the history, the key
     holds the commit, the branch and every branch or tag that the command names.{" "}
-    <code>git describe</code>, <code>git log</code> and <code>git tag</code>{" "}
-    add all tags, and <code>git diff</code>, <code>git status</code> and{" "}
-    <code>git ls-files</code> add what is staged. <code>git rev-parse</code>{" "}
-    with <code>--show-toplevel</code> and the like only asks for a folder and
-    does not count, nor does a test file, because tests mostly make a
-    repository of their own.
+    <code>git describe</code>, <code>git log</code> and <code>git tag</code> add
+    all tags, and <code>git diff</code>, <code>git status</code> and{" "}
+    <code>git ls-files</code> add what is staged. Every branch and tag counts
+    when rasp cannot tell which one is meant, as in <code>git diff $BASE</code>,
+    and for a command that shows them all, such as <code>git log --all</code> or{" "}
+    <code>git branch</code>. <code>git rev-parse</code> with{" "}
+    <code>--show-toplevel</code> and the like only asks for a folder and does
+    not count, nor does a test file, because tests mostly make a repository of
+    their own.
   </p>
 
   <h3 id="variables-in-the-key">Variables in the key</h3>
@@ -1018,11 +1021,11 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     <code>wait</code> when that output or its result matters.
   </p>
   <p>
-    Ctrl-Z stops every task and everything the tasks started, and <code>fg</code>{" "}
-    or <code>bg</code> lets all of it go on together. Ctrl-C, a request to end
-    and a closed terminal end every task with what it started, also processes
-    that a task left in the background. A process gets a few seconds to tidy up,
-    then it is killed.
+    Ctrl-Z stops every task and everything the tasks started, and{" "}
+    <code>fg</code> or <code>bg</code> lets all of it go on together. Ctrl-C, a
+    request to end and a closed terminal end every task with what it started,
+    also processes that a task left in the background. A process gets a few
+    seconds to tidy up, then it is killed.
   </p>
   <p>When a task fails:</p>
   <ul>

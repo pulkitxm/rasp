@@ -309,7 +309,7 @@ impl Named {
         if programs::may_start_programs(file) {
             let found = programs::programs_in(file, text);
             add(&mut self.programs, found.into_iter());
-            self.asked.add(repository::asked_in(file, text));
+            self.asked.add(&repository::asked_in(file, text));
         }
         if file.rsplit('/').next() == Some("binding.gyp") {
             let needed = programs::to_build_an_addon();
@@ -540,9 +540,9 @@ pub(super) fn fingerprint(
     let run = node.spec.run.as_deref().unwrap_or_default();
     let mut asked = repository::asked_in_the_command(run);
     for named in &named {
-        asked.add(named.asked);
+        asked.add(&named.asked);
     }
-    all.extend(repository::state(&node.dir, asked, run));
+    all.extend(repository::state(&node.dir, &asked));
     chosen::add_settings(&loaded.around, node, &tools, &mut all);
     chosen::add_programs_of_the_task(&loaded.around, node, &programs, &mut all);
     for tool in tools.values() {
