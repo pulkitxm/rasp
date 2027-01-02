@@ -919,3 +919,15 @@ fn the_comment_above_the_next_ini_section_stays() {
         );
     }
 }
+
+#[test]
+fn a_header_with_a_comment_ends_the_section_that_is_deleted() {
+    for end in ["\n", "\r\n"] {
+        let text = "[flake8]\nmax-line-length = 99\n\n# types\n\n[mypy]  # strict\nstrict = True\n"
+            .replace('\n', end);
+        let repo = Repo::new(&[("setup.cfg", &text)]);
+        let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+        let kept = "# types\n\n[mypy]  # strict\nstrict = True\n".replace('\n', end);
+        assert_eq!(repo.read("setup.cfg"), kept, "{out}");
+    }
+}
