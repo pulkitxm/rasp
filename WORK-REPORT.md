@@ -1,6 +1,28 @@
 # AGT5: coding agents use rasp
 
-Work in progress. Base: settings-with-review (de3b7e76).
+STATE: wrapped up early on request (WRAP-UP.md). Everything is on wip-agents-use-rasp-5, nothing on agents-use-rasp-5. Base: settings-with-review (de3b7e76); main had not moved (1d51d125). There was no READ-FIRST.md.
+
+## Done
+
+Read each commit from `git log origin/settings-with-review..` : one per fault, with what was wrong and what its test proves. By area: MCP server and its guide, rasp init, skills, explain, lint and fmt (count of files without a linter, fixable, `--staged`), ci and ci import, hooks, i18n, spell, env check, deploy, deadcode, doctor, plan, loc, grep, config migrate, static audit.
+
+STATUS_TABLE
+
+## Left to do before this can be taken
+
+1. Measure the instructions with `scripts/bench.py count` against the base, limit 3 %. Nothing of this branch was measured that way. Look at `rasp loc` first: a debug build needed 16 % more in mini-redis before the search for a NUL byte went to memchr, and it was not measured again. Then doctor (+1.0 to +2.0 % in the same rough comparison), deadcode (+0.9 to +1.2 %) and lint (it counts files without a linter).
+2. `cargo test --workspace --no-fail-fast`: never run.
+3. `cargo check --all-targets --target x86_64-pc-windows-msvc`: never run. The target is new in `crates/rasp-grep` too: rustix is used on unix only.
+4. tests/honest_files.rs and the other tests that take a permission away, as a user that is not root: never run.
+5. The tests against knip and vulture (12 files `deadcode_*`) need `scripts/install-parity-tools.sh`. They stop here with "knip must be installed". src/deadcode/js/mod.rs changed, so they matter. tests/links_parity.rs needs RASP_PARITY_LYCHEE and checked nothing here.
+6. tests/grep_parity.rs has 4 failures here (colors, errors_and_special_modes, filtering_and_walking, output_shapes) with ripgrep 14.1.0, which does not know an option used there. Not compared with the base.
+7. Squash "Keep unfinished work", "Report on the work so far" and the two "Split long functions" commits as you like, and take WRAP-UP.md out.
+
+## To review
+
+- One row of an existing unit test in src/rules.rs changed: for two em-dashes in a row it expected two fixes that gave `a, , b`, and now expects none.
+- `workspaces = true` runs a task in the root package too. That changes what existing projects run.
+- `slow command | rasp grep x` prints one line on stderr after a second without text. `--no-messages` turns it off.
 
 ## Decisions
 
@@ -18,7 +40,12 @@ Work in progress. Base: settings-with-review (de3b7e76).
 
 - MCP `ci` and `rasp ci` do share their cache. The difference came from Python, which sets `LC_CTYPE` for the programs it starts, and the task ran `date`, which depends on it.
 
+- Keys beside `$ref` in draft-07 schemas: a test asks for what rasp does.
+- The table of `rasp i18n check` is left out with `-q`: a test asks for it.
+
 ## Still open
+
+- A regional locale that falls back to its language (`de-AT` to `de`) still counts as incomplete. It depends on the library, so it would need a setting of its own.
 
 - Kotlin: the ktlint version that Spotless pins is not followed, and no line says so (okio: 4,910 errors in a project that is clean with its own version). JVM files belong to another session.
 - `rasp fmt --check` names a file that should have been checked twice, as a warning and in the list at the end.
@@ -39,3 +66,17 @@ Work in progress. Base: settings-with-review (de3b7e76).
 - `rasp spell` leaves translations that are not English alone.
 - `rasp deploy`: the plan names the way back from the new commit, `--if-new` says when a commit was rolled back, and the last line says what is live after a failed check.
 - `rasp env check` warns when there is no .env file.
+- `rasp deadcode --fix` keeps a Rust dependency that only derived code needs, or whose library has another name than the package; such a finding is a guess (`"guess": true`). Packages outside the workspace are named (`not_checked`), a Cargo.toml without Rust files gives nothing.
+- Changed behaviour: `workspaces = true` also runs the task in the root package. `rasp plan` says why a task is never cached (`reason`).
+- `rasp grep` says so when it has waited a second for text on stdin (Linux and macOS).
+- `rasp ci import` imports a shared job once, imports `composer update` when the lock file is ignored, names versions that only GitHub knows and gives true reasons for what it leaves out.
+- `rasp doctor` says "not checked" or "read only as text" where no rule knows the language (`coverage`, `summary.onlyText`), and judges Python scripts without an ending.
+- `rasp loc` leaves out binary files such as compiled `.mo` catalogs.
+- `rasp check` and `rasp lint` show no source line of `.env`, `.netrc`, keys and other files with credentials.
+- `rasp check --fix` leaves an em-dash alone beside other punctuation and in text that may not be English.
+- `rasp config migrate` counts only what it moved, works with `devEngines`, and moves the other configs when the ESLint config cannot be read (exit 2).
+- The Prettier plugins for Svelte and Astro no longer cause a warning. Vite+ settings in a Vite config do.
+- `rasp hooks install --force` works again after husky rewrote its hooks. `rasp hooks migrate` names the setting for the 500 KB limit.
+- `rasp audit web --static-only` follows `--page`, `--include` and `--exclude`, and says what it does not report.
+- `rasp schema validate` keeps its cache out of git.
+- `rasp explain` and the MCP tool know the rules of `rasp i18n check`, and MCP `i18n_check` lists at most 50 locales.
