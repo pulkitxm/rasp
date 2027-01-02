@@ -525,6 +525,22 @@ fn changed(before: &str, after: &str, is_safe: bool) -> Option<Change> {
     })
 }
 
+fn with_words_apart(text: &str, mut change: Change) -> Option<Change> {
+    let (left, rest) = text.split_at_checked(change.start)?;
+    let (old, right) = rest.split_at_checked(change.end - change.start)?;
+    let is_word = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
+    let has_space = old.starts_with(char::is_whitespace) || old.ends_with(char::is_whitespace);
+    let joins_words = change.text.is_empty()
+        && has_space
+        && left.chars().next_back() != old.chars().next_back()
+        && left.ends_with(|c| is_word(c) || matches!(c, '"' | '\'' | '}'))
+        && right.starts_with(is_word);
+    if joins_words {
+        change.text.push(' ');
+    }
+    Some(change)
+}
+
 fn different_part<L: Language>(
     before: &SyntaxNode<L>,
     after: &SyntaxNode<L>,
@@ -579,7 +595,7 @@ fn change_between<L: Language>(
             None
         };
         let Some(shared) = first.filter(|first| Some(*first) == behind) else {
-            return Some(change);
+            return with_words_apart(text, change);
         };
         if !change.text.is_empty() {
             change.text.drain(..shared.len_utf8());
@@ -623,7 +639,9 @@ mod tests {
                 for action in signal.actions(ActionFilter::rule_fix()) {
                     let after = action.mutation.commit();
                     let told = change_between(text, root.syntax(), &after, true);
-                    assert_eq!(told, changed(text, &after.to_string(), true), "{name}");
+                    let whole = changed(text, &after.to_string(), true);
+                    let whole = whole.and_then(|change| with_words_apart(text, change));
+                    assert_eq!(told, whole, "{name}");
                     seen += 1;
                 }
             });

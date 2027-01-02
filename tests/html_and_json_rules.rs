@@ -845,3 +845,35 @@ fn another_license_of_an_installed_package_is_seen_by_the_next_task() {
     let (code, shown) = check();
     assert_eq!(code, Some(1), "{shown}");
 }
+
+#[test]
+fn fix_takes_no_attribute_out_of_a_tag_over_several_lines() {
+    let config = rules(&[
+        "html-access-key",
+        "html-autofocus",
+        "html-distracting-elements",
+        "html-noninteractive-tabindex",
+        "html-valid-aria-props",
+    ]);
+    for page in [
+        "<main\n  tabindex=\"0\" id=\"tea\">Tea</main>",
+        "<main\n  tabindex=\"0\"\n  id=\"tea\">Tea</main>",
+        "<main\n  autofocus tabindex=\"0\" aria-tea=\"a\" id=\"tea\">Tea</main>",
+        "<main autofocus=\"\"id='tea'class=\"a\">Tea</main>",
+        "<main id='tea'autofocus=\"\"class=\"a\">Tea</main>",
+        "<input type=text accesskey=\"b\"/>",
+        "<input type=\"text\" accesskey=\"b\"/>",
+        "<main autofocus>Tea</main>",
+        "<main tabindex=\"0\" title=\"tea\">Tea</main>",
+        "<main title=\"tea\"tabindex=\"0\"id=\"tea\">Tea</main>",
+        "<p>a<blink>b</blink><b>c</b></p>",
+        "<p>a<blink>b</blink>c</p>",
+    ] {
+        let text = format!("{page}\n");
+        let dir = project(&[("rasp.toml", &config), ("a.html", &text)]);
+        let run = rasp(dir.path(), &["check", "--fix"]);
+        assert_eq!(run.code, Some(1), "{}", run.both());
+        let now = std::fs::read_to_string(dir.path().join("a.html")).unwrap();
+        assert_eq!(now, text, "{}", run.both());
+    }
+}
