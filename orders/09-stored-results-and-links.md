@@ -1,6 +1,6 @@
 # stored-results-and-links
 
-Base: origin/fuzz-the-programs, because it changes the same functions of src/pipeline/cache.rs and src/hooks/run.rs. Six faults found by reading; the first is already repaired in 0.1.11 (branch release-0.1.11-trial, function link_on_the_way): take that repair over and keep its two tests. All of them need a test that fails without the repair, seen red once.
+Base: origin/fuzz-the-programs, because it changes the same functions of src/pipeline/cache.rs and src/hooks/run.rs. Seven faults found by reading; the first is already repaired in 0.1.11 (branch release-0.1.11-trial, function link_on_the_way): take that repair over and keep its two tests. All of them need a test that fails without the repair, seen red once.
 
 1. A stored result is written through a symbolic link over a source file. Rule: when a link is in the way of anything that is put back, nothing is put back, the task runs and one line says why. rasp removes no link that a user made. Prove it on Windows as well, with a junction (mklink /J) and with a symbolic link: the repair of 0.1.11 is only tested on Linux and macOS.
 2. The outputs of two tasks overlap (types writes dist/types/**, build writes dist/**, no deps between them): the stored result of build puts the old files of types back. Decided: a task is not stored when one of its output files also matches the outputs of another task that it neither depends on nor is needed by, directly or through others. Look at all tasks of the configuration, not only those of this run. One line names both tasks and the way out (`deps`).
@@ -8,6 +8,8 @@ Base: origin/fuzz-the-programs, because it changes the same functions of src/pip
 4. An output whose name holds a backslash or is not UTF-8 comes back under another name: not stored, with the reason.
 5. The processor is missing in the key on macOS: Intel and Apple silicon Macs that share a cache swap programs.
 6. A parallel hook waits as long as a background program holds its output: [hooks.post-checkout] parallel = true, commands = [{ run = "sleep 600 &" }], then git checkout waits ten minutes. src/hooks/run.rs, holds_its_output and finish_job. Use what `rasp run` has for it (child::Heard): it stops waiting after 2 seconds.
+
+7. outputs = ["src/**"] for a task that writes one file into src: files that match outputs do not count for the key, even when inputs names them, so an edited src/hand.js is put back to its old text. A small repair for 0.1.11 is on branch release-0.1.11-trial-edits (files_that_git_sees): take it over with its tests. For 0.2.0 add two things. First a warning, in rasp run and rasp plan, when outputs covers files that inputs names as well, with the way out. Second the exact rule, if it is small: a file on disk that differs from what rasp itself last wrote or saw as the result of this task was changed by somebody else; then nothing is put back, the task runs and the file is named. Generated files that are checked in must not make a task run again after each switch of branches. New files below outputs are never deleted.
 
 None of this may make usual runs slower: rasp run with everything cached, 200 packages and 20,000 output files, before and after.
 Push wip-stored-results-and-links often, WORK-REPORT.md with READY at the end. Finish by 20:00 UTC.
