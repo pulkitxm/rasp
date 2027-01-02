@@ -43,7 +43,7 @@ pub(crate) fn take_named(args: Vec<OsString>, folder: &Path) -> Vec<OsString> {
             break;
         }
         let text = arg.to_str().unwrap_or_default();
-        let inline = text.strip_prefix("--config=").map(|path| folder.join(path));
+        let inline = after_equals(&arg).map(|path| folder.join(path));
         if let Some(path) = inline.filter(|path| is_own(path)) {
             drop(NAMED.set(path));
             continue;
@@ -61,6 +61,18 @@ pub(crate) fn take_named(args: Vec<OsString>, folder: &Path) -> Vec<OsString> {
     }
     rest.extend(args);
     rest
+}
+
+#[cfg(unix)]
+fn after_equals(arg: &OsStr) -> Option<&OsStr> {
+    use std::os::unix::ffi::OsStrExt as _;
+    let path = arg.as_bytes().strip_prefix(b"--config=")?;
+    Some(OsStr::from_bytes(path))
+}
+
+#[cfg(not(unix))]
+fn after_equals(arg: &OsStr) -> Option<&OsStr> {
+    arg.to_str()?.strip_prefix("--config=").map(OsStr::new)
 }
 
 pub(crate) fn is_own(file: &Path) -> bool {
@@ -1851,6 +1863,16 @@ mod tests {
 
     use super::{Config, Preset, RuleSetting, Tree};
     use crate::diagnostic::Severity;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_path_after_the_equals_sign_need_not_be_utf_8() {
+        use std::os::unix::ffi::OsStrExt as _;
+        let arg = std::ffi::OsStr::from_bytes(b"--config=d\xff/team.toml");
+        let path = super::after_equals(arg).unwrap();
+        assert_eq!(path.as_bytes(), b"d\xff/team.toml");
+        assert_eq!(super::after_equals("--configs=a".as_ref()), None);
+    }
 
     #[test]
     fn the_schema_of_one_table_knows_every_name_and_all_that_the_table_needs() {
