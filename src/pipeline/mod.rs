@@ -656,7 +656,12 @@ fn around_step(
     let kinds = kinds_outside(node, loaded, files);
     parts.extend(loaded.around.beside(&kinds, hashes, notes)?);
     if step == Step::Lint && !kinds.is_empty() {
-        parts.extend(around::targets_outside(&loaded.root, &node.dir, files));
+        parts.extend(around::targets_outside(
+            &loaded.root,
+            &node.dir,
+            files,
+            notes,
+        ));
     }
     if let Some(project) = Hashed::project(node, loaded, files) {
         let content = hashes.of(project, false)?;

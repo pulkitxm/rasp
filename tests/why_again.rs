@@ -324,7 +324,7 @@ fn a_built_in_step_names_the_settings_above_it() {
     let line = "pk/a/x.py changed (`rasp lint` reads every file of its folder)";
     project.says("lint", line);
     project.write("ruff.toml", "[lint]\nignore = [\"F401\"]\n");
-    let line = "ruff.toml is new (`rasp lint` reads it as a setting)";
+    let line = "ruff.toml is new (`rasp lint` may read it)";
     project.says("lint", line);
     project.write("pk/b/z.py", "C = 1\n");
     let line = "pk/b/z.py is new (`rasp lint` looks at the name of every such file)";
@@ -869,6 +869,26 @@ fn an_empty_table_that_gets_its_first_setting_is_not_gone() {
     let changed = ("a changed", "`a` in `inputs` of tea in rasp.toml");
     let gone = ("`rules.debug-leftovers` is gone", "rasp.toml");
     assert_eq!(why(&project, "tea"), pairs(&[changed, gone]));
+}
+
+#[test]
+fn a_link_that_leads_out_of_the_project_is_named_when_its_target_goes() {
+    let mut project = project("", &[]);
+    let repository = std::mem::replace(&mut project.dir, tempfile::tempdir().unwrap());
+    project.dir = tempfile::tempdir_in(repository.path()).unwrap();
+    let config = "[tasks.look]\nstep = \"lint\"\n\n[rules]\nlinks = \"off\"\n";
+    project.write("rasp.toml", config);
+    project.write("a.md", "# A\n\n![more](../more/more.png)\n");
+    write(&repository.path().join("more/more.png"), "");
+    project.kept("look");
+    std::fs::remove_file(repository.path().join("more/more.png")).unwrap();
+    let all = why(&project, "look");
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert!(
+        all[0].0.ends_with("more.png was added or removed"),
+        "{all:?}"
+    );
+    assert_eq!(all[0].1, "`rasp lint` checks links to it");
 }
 
 #[test]

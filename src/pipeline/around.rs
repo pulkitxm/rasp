@@ -571,8 +571,13 @@ fn links_up(text: &str) -> BTreeSet<&str> {
     found
 }
 
-pub(super) fn targets_outside(root: &Path, dir: &Path, files: &[String]) -> Vec<String> {
-    let targets = |file: &String| -> Vec<String> {
+pub(super) fn targets_outside(
+    root: &Path,
+    dir: &Path,
+    files: &[String],
+    notes: &mut Notes,
+) -> Vec<String> {
+    let mut targets = |file: &String| -> Vec<String> {
         let page = dir.join(file);
         let text = rasp_write::own_text(&page).unwrap_or_default();
         links_up(&text)
@@ -581,12 +586,16 @@ pub(super) fn targets_outside(root: &Path, dir: &Path, files: &[String]) -> Vec<
                 let named = percent_encoding::percent_decode_str(link).decode_utf8_lossy();
                 let target = crate::engine::without_parents(&page.with_file_name(named.trim_end()));
                 let is_outside = !target.starts_with(root);
-                is_outside.then(|| format!("{} {file} {link}", target.exists()))
+                is_outside.then(|| {
+                    let is_there = target.exists();
+                    notes.target(root, &target, is_there);
+                    format!("{is_there} {file} {link}")
+                })
             })
             .collect()
     };
     let pages = files.iter().filter(|file| is_of(file, PAGES));
-    let found: BTreeSet<String> = pages.flat_map(targets).collect();
+    let found: BTreeSet<String> = pages.flat_map(&mut targets).collect();
     found.into_iter().collect()
 }
 

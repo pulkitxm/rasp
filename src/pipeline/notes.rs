@@ -36,6 +36,7 @@ pub(super) enum Part {
     Around,
     Project,
     Names,
+    Targets,
     PassedVariables,
     CompilerVariables,
     Variables,
@@ -325,6 +326,13 @@ impl Notes {
             && let Ok(digest) = super::cache::digest(path)
         {
             self.add(part, &name(), digest.as_bytes());
+        }
+    }
+
+    pub(super) fn target(&mut self, root: &Path, path: &Path, is_there: bool) {
+        if self.are_wanted() {
+            let name = super::place_of(root, path);
+            self.add(Part::Targets, &name, &[u8::from(is_there)]);
         }
     }
 
