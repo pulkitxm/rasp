@@ -33,7 +33,7 @@ pub(super) fn around_tests(script: &Script<'_>, found: &mut Found) {
                 "a condition needs no ( ), which only starts a further shell",
             );
         } else if role != Role::FunctionBody
-            && matches!(shell.stmts.as_slice(), [stmt] if is_test(stmt))
+            && matches!(shell.stmts.as_slice(), [stmt] if is_test(stmt) && !stmt.negated)
         {
             found.add(
                 2234,
@@ -94,6 +94,11 @@ mod tests {
             places(2235, "bash", "( [ a ] && { test b; } ) && c"),
             ["1:1-1:25"]
         );
+        assert_eq!(
+            places(2235, "bash", "( ! [ -d a ] ) && b"),
+            ["1:1-1:15"]
+        );
+        assert_eq!(places(2234, "bash", "( ! test -d a )"), [""; 0]);
         for code in [2233, 2234, 2235] {
             for text in [
                 "( [ a ] || b )",
