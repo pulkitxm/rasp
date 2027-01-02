@@ -558,7 +558,7 @@ fn an_array_that_ruff_already_has_keeps_its_comments_and_layout() {
         "    # made by protoc\n    \"proto\",\n",
         "    \"build\"",
         "# output",
-        "    \"*generated*\"",
+        "    \"**/*generated*\"",
     ] {
         assert!(written.contains(part), "{part} is missing:\n{written}");
     }
@@ -1311,4 +1311,34 @@ fn a_second_run_does_not_double_the_overrides_of_eslint() {
     assert!(!repo.exists(".oxlintrc.json"), "{out}");
     let table = repo.read("rasp.toml");
     assert_eq!(table.matches("overrides]]").count(), 1, "{table}");
+}
+
+#[test]
+fn a_dot_in_an_exclude_of_flake8_leaves_nothing_out() {
+    let repo = Repo::new(&[
+        (".flake8", "[flake8]\nexclude = .git,.\n"),
+        ("a.py", "import os\n"),
+    ]);
+    _ = repo.rasp(&["config", "migrate", "--remove-sources"]);
+    let (_, said) = repo.rasp_with(&["lint"], None);
+    assert!(said.contains("F401"), "{said}");
+}
+
+#[test]
+fn a_name_of_black_says_nothing_about_the_folder_of_the_project() {
+    let mut repo = Repo::new(&[
+        (
+            "builds/shop/pyproject.toml",
+            "[tool.black]\nextend-exclude = 'build'\n",
+        ),
+        ("builds/shop/a.py", "a  = 1\n"),
+        ("builds/shop/rebuild.py", "a  = 1\n"),
+    ]);
+    std::fs::rename(repo.root.join(".git"), repo.root.join("builds/shop/.git")).unwrap();
+    repo.root = repo.root.join("builds/shop");
+    _ = repo.rasp(&["config", "migrate", "--remove-sources"]);
+    let said = repo.rasp(&["fmt"]);
+    for (name, text) in [("a.py", "a = 1\n"), ("rebuild.py", "a  = 1\n")] {
+        assert_eq!(repo.read(name), text, "{name}: {said}");
+    }
 }

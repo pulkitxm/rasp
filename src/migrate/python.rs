@@ -260,9 +260,8 @@ fn exclude_glob(regex: &str) -> Option<String> {
         (true, _) if starts_at_a_name => "./",
         (true, _) => return None,
         (false, true) if starts_at_a_name => "**/",
-        (false, true) => "**/*",
         (false, false) if starts_at_a_name => "",
-        (false, false) => "*",
+        (false, _) => "**/*",
     };
     let is_open_after = end.len() == body.len() && !end.ends_with('/');
     let after = if is_open_after { "*" } else { "" };
@@ -797,6 +796,13 @@ fn flake8_setting(
             for glob in raw.list().unwrap_or_default() {
                 let bare = glob.trim_start_matches("./").trim_end_matches('/');
                 let is_at_the_top = glob.contains('/');
+                if bare == "." {
+                    continue;
+                }
+                if bare.is_empty() {
+                    source.lost(shown, "leaves out the whole project");
+                    continue;
+                }
                 if is_python(bare) || bare.contains('*') {
                     globs.push(bare.to_owned());
                 }
@@ -969,18 +975,18 @@ mod tests {
     #[test]
     fn a_part_of_a_name_in_a_black_exclude_becomes_a_glob() {
         for (regex, globs) in [
-            ("_pb2\\.py$", &["*_pb2.py"][..]),
-            ("\\.pyi$", &["*.pyi"]),
-            ("gen_", &["*gen_*"]),
+            ("_pb2\\.py$", &["**/*_pb2.py"][..]),
+            ("\\.pyi$", &["**/*.pyi"]),
+            ("gen_", &["**/*gen_*"]),
             ("/gen_", &["gen_*"]),
-            ("generated", &["*generated*"]),
+            ("generated", &["**/*generated*"]),
             ("data/cases", &["**/*data/cases*"]),
             ("docs/conf\\.py$", &["**/*docs/conf.py"]),
             ("^/docs", &["./docs*"]),
             ("^/gen_", &["./gen_*"]),
-            ("(build|dist)", &["*build*", "*dist*"]),
+            ("(build|dist)", &["**/*build*", "**/*dist*"]),
             ("/(build/|a_pb2\\.py$)", &["build", "a_pb2.py"]),
-            ("/build/|_pb2\\.py$", &["build", "*_pb2.py"]),
+            ("/build/|_pb2\\.py$", &["build", "**/*_pb2.py"]),
             ("(/build/|^/setup\\.py$)", &["build", "./setup.py"]),
             ("^/docs/|/build/", &["./docs", "build"]),
             ("^/(docs|site)/", &["./docs", "./site"]),
