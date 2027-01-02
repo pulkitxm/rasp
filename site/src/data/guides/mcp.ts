@@ -174,7 +174,7 @@ const guide: CommandGuide = {
               [
                 "`setup-rasp`",
                 "none",
-                "Walks the agent through adding `rasp.toml`, agent hooks and CI to the project.",
+                "Walks the agent through the first look, the repairs, agent hooks and CI for the project.",
               ],
             ],
           },
