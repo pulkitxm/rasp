@@ -5,12 +5,11 @@ use biome_analyze::{
 };
 use biome_console::markup;
 use biome_css_syntax::{
-    AnyCssAtRule, AnyCssRootItem, AnyCssRule, AnyScssImportItem, CssMediaQueryList, CssRootItemList,
+    AnyCssAtRule, AnyCssRootItem, AnyCssRule, CssImportAtRule, CssRootItemList,
 };
 use biome_diagnostics::Severity;
 use biome_rowan::{AstNode, TextRange};
 use biome_rule_options::no_duplicate_at_import_rules::NoDuplicateAtImportRulesOptions;
-use biome_string_case::StrOnlyExtension;
 
 declare_lint_rule! {
     /// Disallow duplicate `@import` rules.
@@ -65,50 +64,33 @@ declare_lint_rule! {
 impl Rule for NoDuplicateAtImportRules {
     type Query = Ast<CssRootItemList>;
     type State = TextRange;
-    type Signals = Option<Self::State>;
+    type Signals = Vec<Self::State>;
     type Options = NoDuplicateAtImportRulesOptions;
 
-    fn run(ctx: &RuleContext<Self>) -> Option<Self::State> {
-        let node = ctx.query();
-        let mut imports_by_url: HashMap<String, HashSet<String>> = HashMap::new();
-        for item in node {
+    fn run(ctx: &RuleContext<Self>) -> Vec<Self::State> {
+        let mut seen: HashMap<String, HashSet<String>> = HashMap::new();
+        let mut found = Vec::new();
+        for item in ctx.query() {
             let AnyCssRootItem::AnyCssRule(AnyCssRule::CssAtRule(at_rule)) = item else {
                 continue;
             };
-            match at_rule.rule().ok()? {
-                AnyCssAtRule::CssImportAtRule(import_rule) => {
-                    let url = import_rule.url().ok()?.to_trimmed_text();
-                    let media = normalized_media_queries(import_rule.media())?;
-                    if is_duplicate_import(
-                        &mut imports_by_url,
-                        normalize_import_url(url.text()),
-                        media,
-                    ) {
-                        return Some(import_rule.range());
-                    }
-                }
-                AnyCssAtRule::ScssImportAtRule(import_rule) => {
-                    for item in import_rule.imports() {
-                        let item = item.ok()?;
-                        let AnyScssImportItem::ScssPlainImport(import) = &item else {
-                            continue;
-                        };
-                        let url = import.url().ok()?.to_trimmed_text();
-                        let url = url.text().to_string();
-                        let media = normalized_media_queries(import.media())?;
-                        if is_duplicate_import(
-                            &mut imports_by_url,
-                            normalize_import_url(&url),
-                            media,
-                        ) {
-                            return Some(item.range());
-                        }
-                    }
-                }
-                _ => {}
+            let Ok(AnyCssAtRule::CssImportAtRule(import)) = at_rule.rule() else {
+                continue;
+            };
+            let Some((target, media)) = target_and_media(&import) else {
+                continue;
+            };
+            let Some(before) = seen.get_mut(&target) else {
+                seen.insert(target, media);
+                continue;
+            };
+            let is_same = before.is_empty() && media.is_empty();
+            if is_same || media.iter().any(|media| before.contains(media)) {
+                found.push(import.range());
             }
+            before.extend(media);
         }
-        None
+        found
     }
 
     fn diagnostic(_: &RuleContext<Self>, span: &Self::State) -> Option<RuleDiagnostic> {
@@ -117,7 +99,7 @@ impl Rule for NoDuplicateAtImportRules {
                 rule_category!(),
                 span,
                 markup! {
-                    "Each "<Emphasis>"@import"</Emphasis>" should be unique unless differing by media queries."
+                    "Each "<Emphasis>"@import"</Emphasis>" should be unique unless the media queries or the layer differ."
                 },
             )
             .note(markup! {
@@ -130,41 +112,30 @@ impl Rule for NoDuplicateAtImportRules {
     }
 }
 
-fn normalized_media_queries(media: CssMediaQueryList) -> Option<Vec<String>> {
-    media
-        .into_iter()
-        .map(|query| {
-            Some(
-                query
-                    .ok()?
-                    .to_trimmed_text()
-                    .to_lowercase_cow()
-                    .into_owned(),
-            )
-        })
-        .collect()
-}
-
-fn normalize_import_url(url: &str) -> String {
-    url.to_lowercase_cow()
-        .replace("url(", "")
-        .replace(')', "")
-        .replace('"', "'")
-}
-
-fn is_duplicate_import(
-    imports_by_url: &mut HashMap<String, HashSet<String>>,
-    url: String,
-    media: Vec<String>,
-) -> bool {
-    let Some(previous_media) = imports_by_url.get_mut(&url) else {
-        imports_by_url.insert(url, media.into_iter().collect());
-        return false;
+fn target_and_media(import: &CssImportAtRule) -> Option<(String, HashSet<String>)> {
+    let url = import.url().ok()?.to_trimmed_text();
+    let url = url.text();
+    let is_call = url
+        .get(..4)
+        .is_some_and(|start| start.eq_ignore_ascii_case("url("));
+    let url = if is_call {
+        url.get(4..)?.trim_end_matches(')')
+    } else {
+        url
     };
-
-    if media.is_empty() || previous_media.is_empty() {
-        return true;
-    }
-
-    media.into_iter().any(|media| !previous_media.insert(media))
+    let url = url.trim().trim_matches(['"', '\'']);
+    let layer = import
+        .layer()
+        .map(|layer| layer.to_trimmed_text().to_string());
+    let supports = import
+        .supports()
+        .map(|supports| supports.to_trimmed_text().to_string());
+    let target = format!(
+        "{url}\n{}\n{}",
+        layer.unwrap_or_default(),
+        supports.unwrap_or_default().to_ascii_lowercase()
+    );
+    let media = import.media().into_iter().filter_map(Result::ok);
+    let media = media.map(|media| media.to_trimmed_text().text().to_ascii_lowercase());
+    Some((target, media.collect()))
 }
