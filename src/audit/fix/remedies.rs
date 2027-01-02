@@ -20,6 +20,7 @@ use super::sources::squeeze;
 use super::styles::{ALIGNS, Styles};
 use super::tags::Value;
 use crate::audit::lighthouse::Origin;
+use crate::audit::markup;
 use crate::audit::static_audit::{blocks_zoom, exempt_from_alt, viewport_parts};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -562,7 +563,9 @@ impl<'a> Doctor<'a> {
         self.same_shape(image, natural)?;
         let (width, height) = filled(natural, width_attr, height_attr)?;
         let entry = self.entry;
-        let risky = if is_resized(entry) {
+        let risky = if is_a_part(entry) {
+            Some("it is a part of other pages, and their CSS may size the image")
+        } else if is_resized(entry) {
             Some("a script of the page sets sizes or adds styles")
         } else if swaps_source(entry, image) {
             Some("a script of the page may show another image in its place")
@@ -1682,6 +1685,12 @@ fn is_turned(entry: &SitePage, image: &ElementRef<'_>) -> bool {
                 let modes = entry.page.styles.values(&parent, "writing-mode");
                 modes.iter().any(|value| value != "horizontal-tb")
             })
+}
+
+fn is_a_part(entry: &SitePage) -> bool {
+    entry.recall("a part", || {
+        markup::kind(&entry.page.source, &entry.page.display) == markup::Kind::Fragment
+    })
 }
 
 fn names_vertical(entry: &SitePage) -> bool {
