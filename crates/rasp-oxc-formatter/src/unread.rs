@@ -58,15 +58,14 @@ fn comment_around(program: &Program<'_>, at: usize) -> Option<usize> {
 fn wrong_word_before(program: &Program<'_>, key: usize) -> Option<usize> {
     let mut rest = program.source_text[..key].trim_end();
     loop {
-        let start = match comment_around(program, rest.len()) {
-            Some(start) => start,
-            None => {
-                let start = rest.trim_end_matches(|c: char| c.is_ascii_alphabetic()).len();
-                match &rest[start..] {
-                    "const" | "in" | "out" => return Some(start),
-                    word if MODIFIERS.contains(&word) => start,
-                    _ => return None,
-                }
+        let start = if let Some(start) = comment_around(program, rest.len()) {
+            start
+        } else {
+            let start = rest.trim_end_matches(|c: char| c.is_ascii_alphabetic()).len();
+            match &rest[start..] {
+                "const" | "in" | "out" => return Some(start),
+                word if MODIFIERS.contains(&word) => start,
+                _ => return None,
             }
         };
         rest = rest[..start].trim_end();

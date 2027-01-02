@@ -2890,9 +2890,10 @@ fn libraries(count: usize) -> tempfile::TempDir {
     write(dir.path(), "tsconfig.base.json", &base);
     for at in 0..count {
         let folder = format!("libs/s{at:03}");
-        let imports: String = (at + 1..count.min(at + 4))
+        let imports: Vec<String> = (at + 1..count.min(at + 4))
             .map(|other| format!("import {{ a{other} }} from \"@o/s{other:03}\";\n"))
             .collect();
+        let imports = imports.concat();
         let files = [
             ("package.json", format!("{{\"name\": \"@o/s{at:03}\"}}")),
             (
