@@ -7,3 +7,5 @@ Base: origin/settings-with-all-reviews. A wrong "cached" is the worst fault that
 3. The other direction counts as well: a task that runs again without need. Number before and after, the reasons by kind, and repairs for the frequent ones.
 4. Time: rasp plan and the first and the second rasp run, against 0.1.10, for 50, 200, 500 and 1,000 packages. In 0.1.11 the first run costs about 20 ms more for each task with 200 packages, because what was read about far folders is thrown away after every finished task: keep what the finished task cannot have changed.
 5. A table for the docs: what counts for a key, by kind of project, each row proven.
+
+Also part of this order, a fault of speed that 0.1.11 brings: with 100 packages that share aliases and all reach each other, the first run needs 7.8 s, with 0.1.10 0.4 s, because the far folders are read again after every finished task (found in git show origin/wip-far-folders-in-0-1-11:WORK-REPORT.md; look first whether that branch has repaired it). Repair it with a test that counts the folders read, not seconds.
