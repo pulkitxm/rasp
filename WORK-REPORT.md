@@ -27,30 +27,35 @@ Audits that Lighthouse has and rasp does not show: only the six of the category 
 
 ## Hostile pages
 
-One run, desktop, real Chrome. "Before" is the base.
+One run, desktop, real Chrome. "Before" is what the base says, where it was measured. "unable to reliably load" stands for two sentences of Lighthouse that name no cause. The times of the base were taken on a busier machine, so only large differences mean something.
 
 | Page | Before | Now |
 |---|---|---|
 | endless redirects | told to keep the window in the foreground | 37 s, it redirects again and again and never ends on a page |
 | a script that loads the page again and again | 240 s, bare timeout | 6 s, the page does not stay, it loaded 20 times in 3 seconds |
 | a reload after each load | no performance score, passed | 12 s, the same message |
-| no answer at all | bare timeout | 190 s with `--timeout 60`, the server did not answer within 60 seconds |
+| no answer at all | HOSTSILENT | 190 s with `--timeout 60`, the server did not answer within 60 seconds |
 | a script that never stops | 240 s, bare timeout | 78 s with `--timeout 70`, a script of the page never stops, tried once |
 | a worker that never stops | 240 s, bare timeout | 150 s with `--timeout 70`, the page was loaded but did not come to rest. Plain Lighthouse does not end either |
-| a script that fills the memory | bare timeout | ends at the time limit with the same reason |
-| download, attachment, PDF | told to keep the window in the foreground | 37 s, the server sends it as a download and not as a page, with its type |
-| plain text | not HTML, tried twice | 8 s, tried once |
-| status 204, broken gzip, cut answer | internal text of Lighthouse | 47 s, 38 s and 108 s, each with its reason |
-| refused certificate, unknown host, no HTTP | internal text of Lighthouse | 44 s, 88 s and 91 s, each with its reason |
+| a script that fills the memory | not measured | ends at the time limit with the same reason |
+| download, attachment, PDF | 72 to 74 s, unable to reliably load (ERR_ABORTED) | 37 s, the server sends it as a download and not as a page, with its type |
+| plain text | 16 s, not HTML, tried twice | 8 s, tried once |
+| status 204, broken gzip, no bytes at all | 72 to 78 s, unable to reliably load (ERR_ABORTED, ERR_CONTENT_DECODING_FAILED, ERR_EMPTY_RESPONSE) | 47 s, 38 s and 83 s, each with its reason |
+| refused certificate, unknown host, no HTTP | HOSTTLS | 44 s, 88 s and 91 s, each with its reason |
 | 180 MB of HTML | "pageStacks is not iterable" | 79 s, the audit charset broke, with the message of Chrome |
-| a page that leaves for a dead address | it did not paint anything | it leaves for an address that Chrome could not open |
+| a page that leaves for a dead address | HOSTAWAY | it leaves for an address that Chrome could not open |
 | consent banner, service worker, alerts, popups, polling, endless video, 200,000 elements | scores | scores, and the pages that never come to rest now carry the warning of Lighthouse |
 
 No browser and no scratch folder was left behind after any of these runs.
 
 ## --fix
 
-FIXES
+30 of the sites as plain HTML folders tracked by git, 28 of them with `--unsafe`, and seven example apps with their real build (`--build`): four Vite starters, Next.js, Docusaurus and VitePress. One page each, both form factors. Screenshots of the whole page on a phone and a desktop, before and after.
+
+- 174 fixes made and kept, 2 undone. Every build passed.
+- Scores: accessibility, best practices and SEO are not lower on any site. Performance is lower on three, by 1, 1 and 2 points, which is within the spread of two runs; it is higher on 14, for example 74 to 99 on the phone.
+- Pictures: no page looks different. Most are the same pixel for pixel, the others differ in under 0.01% of the pixels or as much as two pictures taken before the fix. Two need a word: a chart of SB Admin 2 is drawn one or two pixels lower, because its font now arrives after the text is shown, and one picture of impress.js, 12,303 pixels wide, lacks a tile that the browser did not draw, as it also happened before the fix.
+- **Found here and repaired: two harmless fixes were undone on Spectre**, because best practices of that page go from 96 to 77 and back by themselves (an embedded video sets cookies in some runs, in plain Lighthouse too). A drop of best practices is now measured again before it undoes a fix, as it was for performance. Proof: `best_practices_that_change_by_themselves_do_not_undo_a_fix` in `tests/audit_fix.rs`, which also checks that a drop that stays still undoes the fix.
 
 ## Budgets, several pages, rasp ci and the cache
 
