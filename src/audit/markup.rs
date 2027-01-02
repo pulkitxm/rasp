@@ -120,6 +120,7 @@ pub(crate) fn parsed_tags(source: &str, wanted: &dyn Fn(&str) -> bool) -> Vec<Ta
 fn scan(source: &str, wanted: &dyn Fn(&str) -> bool, skipped: &[&str]) -> Vec<Tag> {
     let mut found = Vec::new();
     let mut line = 1;
+    let mut drawing: Option<&str> = None;
     let mut rest = source;
     while let Some(at) = rest.find('<') {
         let (before, tail) = rest.split_at(at);
@@ -129,7 +130,14 @@ fn scan(source: &str, wanted: &dyn Fn(&str) -> bool, skipped: &[&str]) -> Vec<Ta
         } else if let Some(mut tag) = tag(tail) {
             let after = tail.get(1 + tag_end(tail.get(1..).unwrap_or_default())..);
             let after = after.unwrap_or_default();
-            let next = if skipped.contains(&tag.name.as_str()) {
+            let is_closed = tail
+                .get(..tail.len() - after.len())
+                .is_some_and(|tag| tag.ends_with("/>"));
+            if drawing.is_none() && !is_closed {
+                drawing = ["svg", "math"].into_iter().find(|name| tag.name == *name);
+            }
+            let next = if !(is_closed && drawing.is_some()) && skipped.contains(&tag.name.as_str())
+            {
                 from_closing(after, &tag.name)
             } else {
                 after
@@ -140,6 +148,13 @@ fn scan(source: &str, wanted: &dyn Fn(&str) -> bool, skipped: &[&str]) -> Vec<Ta
             }
             next
         } else {
+            if let Some(name) = drawing
+                && tail
+                    .get(2..2 + name.len())
+                    .is_some_and(|found| tail.starts_with("</") && found.eq_ignore_ascii_case(name))
+            {
+                drawing = None;
+            }
             tail.get(1..).unwrap_or_default()
         };
         let passed = tail.len() - next.len();
