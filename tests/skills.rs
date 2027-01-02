@@ -384,7 +384,7 @@ fn commands_in_the_deadcode_skill_find_and_remove_unused_code() {
     let steps = [
         step("rasp config migrate", 0, "Found no"),
         step("rasp deadcode", 1, "parsePrice"),
-        step("rasp grep -n -F parsePrice", 0, "parsePrice = 2"),
+        step("rasp grep -n -F parsePrice .", 0, "parsePrice = 2"),
         step("rasp deadcode --max-issues 40", 0, "parsePrice"),
         step(
             "rasp deadcode --lang python --min-confidence 80",
@@ -627,11 +627,11 @@ fn commands_in_the_monorepo_skill_follow_a_change() {
 #[test]
 fn commands_in_the_search_skill_find_what_they_say() {
     let steps = [
-        step("rasp grep -n \"TODO\"", 0, "1:// TODO"),
+        step("rasp grep -n \"TODO\" .", 0, "1:// TODO"),
         step("rasp grep -n -F \"price(\" src", 0, "retry = price(2)"),
-        step("rasp grep -l -t py \"import requests\"", 0, "client.py"),
+        step("rasp grep -l -t py \"import requests\" .", 0, "client.py"),
         step(
-            "rasp grep -n -C 2 -g \"!tests/**\" \"retry\"",
+            "rasp grep -n -C 2 -g \"!tests/**\" \"retry\" .",
             0,
             "1-// TODO",
         ),

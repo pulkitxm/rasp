@@ -5361,6 +5361,7 @@ dependencies = [
  "memchr",
  "rasp-write",
  "regex-automata",
+ "rustix",
  "same-file",
  "serde_json",
  "termcolor",
