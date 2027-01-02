@@ -911,3 +911,11 @@ fn an_accepted_timeout_does_not_prove_that_https_works() {
     let settings = "require_https = true\naccept_timeouts = true\nmax_retries = 0\ntimeout = 1\n";
     assert_eq!(outcome(settings, link), "fine");
 }
+
+#[test]
+fn a_page_whose_type_has_capital_letters_is_read() {
+    let server =
+        Server::with(|_, _| page("200 OK", "content-type: TEXT/HTML\r\n", "<p id=a>x</p>"));
+    let links = [server.at("/#a"), server.at("/#gone")];
+    assert_eq!(outcomes("", &links), ["fine", "Cannot find fragment"]);
+}

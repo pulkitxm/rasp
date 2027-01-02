@@ -111,6 +111,7 @@ fn wait(code: u16, headers: &HeaderMap) -> Option<Duration> {
 
 fn kind(url: &Url, headers: &HeaderMap) -> Option<Kind> {
     let given = headers.get(header::CONTENT_TYPE)?.to_str().ok()?;
+    let given = given.to_ascii_lowercase();
     let is_page = std::path::Path::new(url.path())
         .extension()
         .is_some_and(|end| end.eq_ignore_ascii_case("md"));
