@@ -777,3 +777,23 @@ fn the_links_are_told_when_their_answers_cannot_be_kept() {
     let told = TOLD.lock().unwrap();
     assert!(told.iter().any(|one| one.contains(".lycheecache")));
 }
+
+#[test]
+fn headers_outside_ascii_and_endless_timeouts_are_taken() {
+    let server = Server::with(|_, _| page("200 OK", "", ""));
+    let settings = "user_agent = \"Prüfer/1.0\"\ntimeout = 9223372036854775807\nheader = { \"X-A\" = \"é\", User-Agent = \"no\" }\n[hosts.\"127.0.0.1\"]\nrequest_interval = \"9999999999999999999s\"\n";
+    assert_eq!(outcome(settings, server.at("/a")), "fine");
+    assert_eq!(server.header("/a", "user-agent").unwrap(), "Prüfer/1.0");
+    assert_eq!(server.header("/a", "x-a").unwrap(), "é");
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("a.md");
+    std::fs::write(&file, "[a](https://a.dev/)\n").unwrap();
+    std::fs::write(
+        folder.path().join("lychee.toml"),
+        "user_agent = \"a\\nb\"\n",
+    )
+    .unwrap();
+    let settings = Settings::read(folder.path()).unwrap();
+    let wrong = check(folder.path(), &[file], &settings, Some(net())).unwrap_err();
+    assert!(wrong.contains("user_agent"), "{wrong}");
+}

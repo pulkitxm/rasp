@@ -4,7 +4,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use ureq::Agent;
-use ureq::http::{HeaderMap, Method, StatusCode, Uri};
+use ureq::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 use ureq::unversioned::resolver::Resolver;
 use ureq::unversioned::transport::DefaultConnector;
@@ -18,6 +18,7 @@ use crate::quirks::{self, Repository};
 use crate::settings::{Codes, Fragments, Settings, host_name, host_of};
 use crate::{Skip, Why};
 
+const LONGEST_TIMEOUT: Duration = Duration::from_hours(24);
 const LONGEST_WAIT: Duration = Duration::from_mins(1);
 const CONNECT: Duration = Duration::from_secs(10);
 const STACK: usize = 1024 * 1024;
@@ -92,14 +93,20 @@ fn tls(net: &Net, settings: &Settings) -> TlsConfig {
 
 impl Web {
     pub(crate) fn new(net: Net, settings: &Settings) -> Result<Self, String> {
-        let timeout = Duration::from_secs(settings.timeout.unwrap_or(20));
+        let timeout = Duration::from_secs(settings.timeout.unwrap_or(20)).min(LONGEST_TIMEOUT);
+        let mut headers = exchange::headers(&settings.header)?;
+        if let Some(agent) = &settings.user_agent {
+            let agent = HeaderValue::from_bytes(agent.as_bytes())
+                .map_err(|_| "`user_agent` holds a sign that no header can have".to_owned())?;
+            _ = headers.insert(header::USER_AGENT, agent);
+        }
         let config = Agent::config_builder()
             .tls_config(tls(&net, settings))
             .http_status_as_error(false)
             .max_redirects(0)
             .timeout_global(Some(timeout))
             .timeout_connect(Some(timeout.min(CONNECT)))
-            .user_agent(settings.user_agent.clone().unwrap_or(net.agent))
+            .user_agent(net.agent)
             .build();
         let mut named = settings.named_hosts();
         named.extend(host_of(&net.api));
@@ -135,7 +142,7 @@ impl Web {
             inside: Mutex::default(),
             accept: settings.accepted(),
             takes_timeouts: settings.accept_timeouts == Some(true),
-            headers: exchange::headers(&settings.header)?,
+            headers,
             of_hosts,
             paces,
             pace,

@@ -57,7 +57,7 @@ pub(crate) fn headers<'a>(
     for (name, value) in given {
         let wrong = || format!("`{name}` is no header that can be sent");
         let key = HeaderName::try_from(name.as_str()).map_err(|_| wrong())?;
-        let value = HeaderValue::from_str(value).map_err(|_| wrong())?;
+        let value = HeaderValue::from_bytes(value.as_bytes()).map_err(|_| wrong())?;
         _ = headers.insert(key, value);
     }
     Ok(headers)
