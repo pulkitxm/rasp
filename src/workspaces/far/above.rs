@@ -138,20 +138,29 @@ fn shared_crates(manifest: &toml::Table, found: &mut BTreeSet<String>) {
     }
 }
 
-fn is_from_elsewhere(manifest: &toml::Table, folders: &mut Vec<String>) -> bool {
+#[derive(Debug, Default)]
+struct Wanted {
+    folders: Vec<String>,
+    of_the_workspace: Vec<String>,
+}
+
+fn is_from_elsewhere(manifest: &toml::Table, found: &mut Wanted) -> bool {
     let mut is_one = false;
     for (name, value) in manifest {
         let Some(table) = value.as_table() else {
             continue;
         };
         if !name.ends_with("dependencies") {
-            is_one |= name != "package" && is_from_elsewhere(table, folders);
+            is_one |= name != "package" && is_from_elsewhere(table, found);
             continue;
         }
-        for wanted in table.values() {
-            match wanted.get("path").and_then(toml::Value::as_str) {
-                Some(path) => folders.push(path.to_owned()),
-                None => is_one = true,
+        for (name, wanted) in table {
+            if let Some(path) = wanted.get("path").and_then(toml::Value::as_str) {
+                found.folders.push(path.to_owned());
+            } else if wanted.get("workspace").and_then(toml::Value::as_bool) == Some(true) {
+                found.of_the_workspace.push(name.clone());
+            } else {
+                is_one = true;
             }
         }
     }
@@ -176,16 +185,20 @@ impl Known {
         let mut left = vec![(start.to_path_buf(), Arc::new(table.clone()))];
         let mut found = None;
         while let Some((folder, table)) = left.pop() {
-            let mut paths = Vec::new();
             let known = self.memory(|memory| {
                 let known = &memory.takes_crates_from_elsewhere;
                 known.get(&folder).copied()
             });
-            if known.unwrap_or_else(|| is_from_elsewhere(&table, &mut paths)) {
+            let paths = match known {
+                Some(true) => None,
+                Some(false) => Some(Vec::new()),
+                None => self.folders_of_crates(&folder, &table),
+            };
+            let Some(paths) = paths else {
                 found = Some(folder);
                 break;
-            }
-            for next in paths.iter().filter_map(|path| real(&folder.join(path))) {
+            };
+            for next in paths.iter().filter_map(|path| real(path)) {
                 if seen.contains_key(&next) {
                     continue;
                 }
@@ -207,6 +220,37 @@ impl Known {
             }
         });
         is_one
+    }
+
+    fn folders_of_crates(&self, folder: &Path, table: &toml::Table) -> Option<Vec<PathBuf>> {
+        let mut wanted = Wanted::default();
+        if is_from_elsewhere(table, &mut wanted) {
+            return None;
+        }
+        let mut paths: Vec<PathBuf> = wanted
+            .folders
+            .iter()
+            .map(|path| folder.join(path))
+            .collect();
+        if wanted.of_the_workspace.is_empty() {
+            return Some(paths);
+        }
+        let named = table
+            .get("package")
+            .and_then(|package| package.get("workspace"));
+        let named = named.and_then(toml::Value::as_str);
+        let named = named.and_then(|named| real(&folder.join(named)));
+        let above = folder.ancestors().map(Path::to_path_buf);
+        let (root, shared) = named.into_iter().chain(above).find_map(|folder| {
+            let table = self.toml(&folder.join("Cargo.toml"))?;
+            let workspace = table.get("workspace")?.clone();
+            Some((folder, workspace))
+        })?;
+        let shared = shared.get("dependencies")?;
+        for name in &wanted.of_the_workspace {
+            paths.push(root.join(shared.get(name)?.get("path")?.as_str()?));
+        }
+        Some(paths)
     }
 
     fn workspace_of_go(&self, path: &Path) -> Arc<GoWorkspace> {
@@ -505,7 +549,9 @@ impl Reader<'_> {
         let is_patched = self.known.takes_crates_from_elsewhere(&tables);
         for folder in above {
             for name in [".cargo/config.toml", ".cargo/config"] {
-                self.files_in(folder, &[name]);
+                if let Some(path) = real(&folder.join(name)).filter(|path| path.is_file()) {
+                    _ = self.found.files.insert(path);
+                }
                 if is_patched && let Some(config) = self.known.toml(&folder.join(name)) {
                     let path = folder.join("Cargo.toml");
                     self.mentioned(&path, |found| manifests::patched(&config, found));
@@ -571,7 +617,13 @@ impl Reader<'_> {
                 let own = sources_of_uv(&table)
                     .into_iter()
                     .flat_map(toml::Table::keys);
-                let own: BTreeSet<String> = own.map(|name| detect::pep503(name)).collect();
+                let itself = table.get("project").and_then(|project| project.get("name"));
+                let itself = itself.and_then(toml::Value::as_str);
+                let own: BTreeSet<String> = own
+                    .map(String::as_str)
+                    .chain(itself)
+                    .map(detect::pep503)
+                    .collect();
                 names_in(&toml::Value::Table(table), &mut names);
                 wanted.extend(names.into_iter().filter(|name| !own.contains(name)));
             }
