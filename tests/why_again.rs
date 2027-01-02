@@ -754,6 +754,123 @@ fn a_patch_and_a_manifest_above_are_named() {
     project.says("tea", "pom.xml changed (pk/app/pom.xml names it)");
 }
 
+fn why(project: &Project, task: &str) -> Vec<(String, String)> {
+    let why = project.planned(task, task)["why"].clone();
+    let why = why.as_array().unwrap().iter();
+    why.map(|reason| {
+        let place = reason["where"].as_str().unwrap_or_default();
+        (
+            reason["text"].as_str().unwrap().to_owned(),
+            place.to_owned(),
+        )
+    })
+    .collect()
+}
+
+fn pairs(all: &[(&str, &str)]) -> Vec<(String, String)> {
+    all.iter()
+        .map(|(text, place)| ((*text).to_owned(), (*place).to_owned()))
+        .collect()
+}
+
+#[test]
+fn a_far_folder_without_a_matching_file_is_named_too() {
+    let config = "[tasks.tea]\nrun = \"echo a\"\ncwd = \"box\"\ninputs = [\"a.txt\"]\n";
+    let with = r#"{"name":"box","dependencies":{"lib":"file:../lib"}}"#;
+    let without = r#"{"name":"box"}"#;
+    let files = [
+        ("box/a.txt", "a\n"),
+        ("lib/n.md", "n\n"),
+        ("lib/package.json", r#"{"name":"lib"}"#),
+        ("box/package.json", with),
+    ];
+    let project = project(config, &files);
+    project.kept("tea");
+    project.write("box/package.json", without);
+    let gone = (
+        "lib/ does not count any more",
+        "no manifest leads to it any more",
+    );
+    assert_eq!(why(&project, "tea"), pairs(&[gone]));
+    project.kept("tea");
+    project.write("box/package.json", with);
+    project.write("box/a.txt", "b\n");
+    let changed = (
+        "box/a.txt changed",
+        "`a.txt` in `inputs` of tea in rasp.toml",
+    );
+    let new = ("lib/ counts now", "box/package.json names it");
+    assert_eq!(why(&project, "tea"), pairs(&[changed, new]));
+}
+
+#[test]
+fn a_variable_that_still_counts_for_another_reason_is_not_named() {
+    let config =
+        "[tasks.tea]\nrun = \"echo a\"\ninputs = [\"src/**\"]\npass_env = [\"RASP_TEST_CUP\"]\n";
+    let mut project = project(config, &[("src/a.sh", "echo $RASP_TEST_CUP\n")]);
+    project.set("RASP_TEST_CUP", "one");
+    project.kept("tea");
+    let file = (
+        "src/a.sh changed",
+        "`src/**` in `inputs` of tea in rasp.toml",
+    );
+    project.write("src/a.sh", "echo none\n");
+    assert_eq!(why(&project, "tea"), pairs(&[file]));
+    project.kept("tea");
+    project.write("src/a.sh", "echo $RASP_TEST_CUP again\n");
+    assert_eq!(why(&project, "tea"), pairs(&[file]));
+    project.set("RASP_TEST_CUP", "two");
+    let changed = (
+        "the variable RASP_TEST_CUP changed",
+        "`pass_env` of tea in rasp.toml",
+    );
+    assert_eq!(why(&project, "tea"), pairs(&[file, changed]));
+}
+
+#[test]
+fn a_file_that_was_there_and_changed_since_is_not_new() {
+    let config = "[tasks.tea]\nrun = \"echo a\"\ninputs = [\"a\"]\n";
+    let project = project(config, &[("a", "a\n"), ("b", "b\n")]);
+    project.kept("tea");
+    project.write("b", "b2\n");
+    project.write("rasp.toml", &config.replace("[\"a\"]", "[\"a\", \"b\"]"));
+    let all = why(&project, "tea");
+    assert_eq!(all[1].0, "b counts now", "{all:?}");
+}
+
+#[test]
+fn a_file_above_the_folder_is_named_with_the_pattern_that_leads_there() {
+    let config = "[tasks.tea]\nrun = \"echo a\"\ncwd = \"src\"\ninputs = [\"**/*.txt\", \"../gen/data.txt\"]\n";
+    let project = project(config, &[("src/a.txt", "a\n"), ("gen/data.txt", "g\n")]);
+    project.kept("tea");
+    project.write("gen/data.txt", "g2\n");
+    let place = "`../gen/data.txt` in `inputs` of tea in rasp.toml";
+    let changed = ("gen/data.txt changed", place);
+    assert_eq!(why(&project, "tea"), pairs(&[changed]));
+    project.kept("tea");
+    project.write("rasp.toml", &config.replace(", \"../gen/data.txt\"", ""));
+    let place = "nothing in `inputs` of tea in rasp.toml matches it";
+    let all = why(&project, "tea");
+    let left = pairs(&[("gen/data.txt does not count any more", place)]);
+    assert_eq!(all[1..], left, "{all:?}");
+}
+
+#[test]
+fn an_empty_table_that_gets_its_first_setting_is_not_gone() {
+    let config = "[tasks.tea]\nrun = \"echo a\"\ninputs = [\"a\"]\n\n[rules]\n";
+    let project = project(config, &[("a", "a\n")]);
+    project.kept("tea");
+    project.write("rasp.toml", &format!("{config}debug-leftovers = \"off\"\n"));
+    let new = pairs(&[("`rules.debug-leftovers` is new", "rasp.toml")]);
+    assert_eq!(why(&project, "tea"), new);
+    project.kept("tea");
+    project.write("rasp.toml", config);
+    project.write("a", "b\n");
+    let changed = ("a changed", "`a` in `inputs` of tea in rasp.toml");
+    let gone = ("`rules.debug-leftovers` is gone", "rasp.toml");
+    assert_eq!(why(&project, "tea"), pairs(&[changed, gone]));
+}
+
 #[test]
 fn a_cache_without_notes_has_earlier_runs() {
     let config = "[tasks.tea]\nrun = \"echo a\"\ninputs = [\"a\"]\n\n[tasks.milk]\nrun = \"echo b\"\ninputs = [\"b\"]\n\n[pipelines.all]\ntasks = [\"tea\", \"milk\"]\n";
