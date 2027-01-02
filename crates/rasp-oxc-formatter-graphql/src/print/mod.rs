@@ -114,8 +114,9 @@ where
                 .peek()
                 .filter(|c| c.start < start)
                 .map_or(start, |c| c.start);
-            let is_blank = preserve_blank
-                && classify_gap(f.context().source_text().bytes_range(pe, anchor)) == Gap::Blank;
+            let gap = f.context().source_text().bytes_range(pe, anchor);
+            let is_blank =
+                preserve_blank && !gap.contains(&b'#') && classify_gap(gap) == Gap::Blank;
             match separator {
                 SeparatorKind::Hard => {
                     if is_blank {
