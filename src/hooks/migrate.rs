@@ -817,9 +817,13 @@ fn lefthook_command(
     spec: &Yaml,
     script_dir: &str,
 ) {
+    let place = name
+        .as_deref()
+        .map_or_else(|| hook.to_owned(), |name| format!("{hook} `{name}`"));
     let run = if let Some(run) = yaml_str(spec, "run") {
         if hook == "commit-msg" && matches!(map_tool(&run, ""), Mapped::Conventional) {
             note_dropped(migration, &run);
+            note_unknown_keys(migration, &place, spec, &["description", "name", "run"]);
             migration.conventional(top, hook);
             return;
         }
@@ -834,9 +838,6 @@ fn lefthook_command(
         ));
         return;
     };
-    let place = name
-        .as_deref()
-        .map_or_else(|| hook.to_owned(), |name| format!("{hook} `{name}`"));
     note_unknown_keys(migration, &place, spec, LEFTHOOK_COMMAND);
     let mut command = HookCommand {
         name,
@@ -859,7 +860,13 @@ fn lefthook_command(
                 Yaml::String(value) => value.clone(),
                 Yaml::Number(value) => value.to_string(),
                 Yaml::Bool(value) => value.to_string(),
-                _ => continue,
+                _ => {
+                    let key = key.as_str().unwrap_or("env");
+                    migration.lose(format!(
+                        "`{key}` in the env of lefthook {place} was dropped; port it by hand"
+                    ));
+                    continue;
+                }
             };
             if let Some(key) = key.as_str() {
                 drop(command.env.insert(key.to_owned(), value));
@@ -1458,6 +1465,7 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
         .cloned()
         .unwrap_or_default();
     let mut delegated: Vec<String> = Vec::new();
+    let mut left = 0;
     let imported: BTreeMap<String, usize> = migration
         .hooks
         .iter()
@@ -1508,6 +1516,7 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
                     migration.notes.push(format!(
                         "pre-commit hook `{id}` in stage `{stage}` was not imported"
                     ));
+                    left += 1;
                     continue;
                 };
                 if mapped == Some(Mapped::Conventional) {
@@ -1540,7 +1549,14 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
         .imported
         .push(".pre-commit-config.yaml".to_owned());
     run_once_through_pre_commit(migration, &imported, &delegated);
-    retire(migration, path, &delegated);
+    if left > 0 && delegated.is_empty() {
+        migration.notes.push(format!(
+            "kept .pre-commit-config.yaml: {} not imported",
+            crate::style::plural(left, "hook")
+        ));
+    } else {
+        retire(migration, path, &delegated);
+    }
     if pre_commit_scripts_installed(top) {
         migration.notes.push(
             "pre-commit wrote scripts into the git hooks directory; run `rasp hooks install --force` to replace them".to_owned(),
