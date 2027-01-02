@@ -3504,3 +3504,26 @@ fn a_job_left_with_a_download_is_no_check() {
         assert!(!said.contains("only prepares for the steps"), "{said}");
     }
 }
+
+#[test]
+fn a_job_that_lost_its_clone_stays_out_of_the_pipeline() {
+    for (clone, runs) in [
+        (
+            "git clone --depth 1 https://github.com/acme/bats.git",
+            "PATH=\"./bats/bin:$PATH\" cargo test",
+        ),
+        (
+            "git clone -b main https://github.com/acme/data tests/data",
+            "ls tests/data/all && cargo test",
+        ),
+    ] {
+        let steps = format!("      - run: {clone}\n      - run: {runs}\n");
+        let (is_in, said) = in_the_pipeline(&steps);
+        assert!(!is_in, "{said}");
+        assert!(said.contains("clones another repository"), "{said}");
+    }
+    let (is_in, said) = in_the_pipeline(
+        "      - run: git clone https://github.com/acme/notes\n      - run: cargo test\n",
+    );
+    assert!(is_in, "{said}");
+}
