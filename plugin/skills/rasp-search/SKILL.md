@@ -14,12 +14,13 @@ All three skip what `.gitignore` and `.raspignore` name, and hidden files.
 `rasp grep` takes the flags of ripgrep:
 
 ```sh
-rasp grep -n "TODO"
+rasp grep -n "TODO" .
 rasp grep -n -F "price(" src
-rasp grep -l -t py "import requests"
-rasp grep -n -C 2 -g "!tests/**" "retry"
+rasp grep -l -t py "import requests" .
+rasp grep -n -C 2 -g "!tests/**" "retry" .
 ```
 
+- Always name a folder, `.` for this one. Without it rasp reads what is piped in, and waits when nothing comes.
 - Exit `0`: something matched. Exit `1`: nothing did, which is an answer and not an error. Exit `2`: a wrong pattern or a path that cannot be read, so the answer is not complete.
 - `-F` takes the text as it is, `-w` whole words, `-i` any case, `-U` more than one line.
 - Before you say that something is not used, search again with `--hidden --no-ignore -g "!.git"`: workflows and dotfiles are hidden.
