@@ -857,6 +857,26 @@ fn a_step_that_looked_at_no_file_says_so() {
 }
 
 #[test]
+fn findings_in_affected_python_files_are_listed_like_all_others() {
+    let dir = repo();
+    let root = dir.path();
+    write(root, "package.json", "{\"workspaces\":[\"a\"]}\n");
+    write(root, "a/package.json", "{\"name\":\"a\"}\n");
+    write(root, "a/a.js", "export const a = 1;\n");
+    write(root, "a/t.py", "import os\n");
+    write(root, "rasp.toml", "[pipelines.ci]\ntasks = [\"lint\"]\n");
+    drop(git(root, &["add", "-A"]));
+    drop(git(root, &["commit", "-qm", "start"]));
+    write(root, "a/t.py", "import os\n\n");
+    for args in [&["run", "ci"][..], &["run", "ci", "--affected"]] {
+        let shown = exits(root, args, 1);
+        assert!(shown.contains("a/t.py:1:8: error [ruff/F401]"), "{shown}");
+        assert!(!shown.contains("\"diagnostics\""), "{shown}");
+        assert!(!shown.contains("-import os"), "{shown}");
+    }
+}
+
+#[test]
 fn a_run_inside_a_run_that_ends_is_fine() {
     let dir = repo();
     let root = dir.path();
