@@ -194,3 +194,20 @@ fn poetry_dependencies_add_nothing_to_the_ones_of_the_project() {
         ["DEP004 pytest app.py:2"]
     );
 }
+
+#[test]
+fn common_packages_that_are_not_installed_are_known_by_their_import_name() {
+    assert_eq!(
+        findings(&[
+            (
+                "requirements.txt",
+                "Pillow==10.0\npyyaml\nscikit-learn>=1\nopencv-python\nrich\n",
+            ),
+            (
+                "app.py",
+                "import cv2\nimport yaml\nfrom PIL import Image\nfrom sklearn import svm\nimport attr\n",
+            ),
+        ]),
+        ["DEP001 attr app.py:5", "DEP002 rich requirements.txt:5"]
+    );
+}
