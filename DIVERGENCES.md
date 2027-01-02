@@ -4111,8 +4111,10 @@ both. Test:
 The link checker of rasp does the work of lychee 0.24.2 and finds some anchors
 that lychee reports as missing: headings written in HTML inside of Markdown,
 `id` attributes in a tag that goes over more than one line, ids in a comment as
-in `## Usage {/*usage*/}`, headings directly below a tag in `.mdx` files, and
-the numbers that GitHub gives to headings with the same text. A line of a file
+in `## Usage {/*usage*/}`, headings directly below a tag in `.mdx` files, the
+numbers that GitHub gives to headings with the same text, and headings with a
+no-break space or with vowel signs and accents of their own, as in Hindi, which
+GitHub names in another way than lychee. A line of a file
 shown as text, as in `guide.md?plain=1#L3`, is not an anchor.
 `[Site](//example.com/a)` is the web address `https://example.com/a`, not a
 file, and `guide.md/a` is a missing file. Of a web page that only a script fills,
