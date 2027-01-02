@@ -50,7 +50,7 @@ impl Sources {
 #[derive(Debug, Clone, Default)]
 struct Aliases {
     targets: BTreeMap<String, BTreeSet<PathBuf>>,
-    patterns: BTreeMap<String, BTreeSet<String>>,
+    patterns: BTreeMap<String, BTreeSet<(String, String)>>,
     lengths: BTreeSet<usize>,
     bases: BTreeSet<PathBuf>,
     sources: Sources,
@@ -63,7 +63,7 @@ impl Aliases {
         self.targets.is_empty() && self.patterns.is_empty() && self.bases.is_empty()
     }
 
-    fn add(&mut self, needle: &str, target: PathBuf) {
+    fn add(&mut self, needle: &str, end: &str, target: PathBuf) {
         let is_filled = self.sources == Sources::Scripts && !needle.is_empty();
         let pattern = target
             .to_str()
@@ -71,7 +71,7 @@ impl Aliases {
             .map(str::to_owned);
         if let Some(pattern) = pattern {
             let patterns = self.patterns.entry(needle.to_owned()).or_default();
-            _ = patterns.insert(pattern);
+            _ = patterns.insert((pattern, end.to_owned()));
             return;
         }
         _ = self.lengths.insert(needle.len());
@@ -112,15 +112,18 @@ impl Aliases {
         found
     }
 
-    fn filled_by(&self, names: &Names) -> BTreeSet<PathBuf> {
+    fn filled_by(&self, names: &Names) -> BTreeSet<(PathBuf, &str)> {
         let mut found = BTreeSet::new();
         for (needle, patterns) in &self.patterns {
             let rests = names
                 .of_kind(self.sources)
                 .filter_map(|name| name.strip_prefix(needle.as_str()));
             for rest in rests {
-                let filled = patterns.iter().map(|text| text.replacen('*', rest, 1));
-                found.extend(filled.map(PathBuf::from));
+                found.extend(patterns.iter().map(|(text, end)| {
+                    let rest = rest.strip_suffix(end.as_str()).unwrap_or(rest);
+                    let filled = PathBuf::from(text.replacen('*', rest, 1));
+                    (filled, without_glob(text))
+                }));
             }
         }
         found
@@ -194,9 +197,9 @@ impl Mentions {
         }
     }
 
-    fn alias(&mut self, alias: &str, path: &str) {
+    fn alias(&mut self, alias: &str, end: &str, path: &str) {
         let target = self.folder.join(path);
-        Arc::make_mut(&mut self.aliases).add(alias, target);
+        Arc::make_mut(&mut self.aliases).add(alias, end, target);
     }
 
     fn base(&mut self, path: &str) {
@@ -1225,11 +1228,11 @@ impl Reader<'_> {
                     let target = target.to_string_lossy();
                     self.known.found_at(Path::new(""), &target)
                 });
-                let filled = aliases.filled_by(&names).into_iter();
-                let filled = filled.map(|path| {
-                    let mut paths = path.ancestors().take(2);
-                    paths.find_map(|path| self.known.real(path))
-                });
+                let filled: Vec<Option<PathBuf>> = aliases
+                    .filled_by(&names)
+                    .into_iter()
+                    .map(|(path, start)| self.filled(&path, start))
+                    .collect();
                 let based = aliases.below_the_bases(&names).into_iter().map(Some);
                 for found in used.chain(filled).chain(based) {
                     let Some(dir) = found.and_then(|target| self.use_alias(&target)) else {
@@ -1241,6 +1244,26 @@ impl Reader<'_> {
                 }
             }
         }
+    }
+
+    fn filled(&mut self, path: &Path, start: &str) -> Option<PathBuf> {
+        let mut paths = path.ancestors().take(2);
+        let found = paths.find_map(|path| self.known.real(path));
+        if found.is_none() {
+            let start = crate::engine::without_parents(Path::new(start));
+            let missing = crate::engine::without_parents(path);
+            let missing = missing.ancestors().take_while(|at| at.starts_with(&start));
+            let outside = missing.filter(|at| !at.starts_with(&self.dir));
+            self.found.around.extend(outside.map(Path::to_path_buf));
+            let manifest = self.dir.join("tsconfig.json");
+            if self.known.keeps_names {
+                self.keep_names(&self.dir.clone(), &[path.to_string_lossy().into_owned()]);
+            }
+            if let Some(start) = self.known.real(&start) {
+                self.count(&start, Way::Seen, &manifest);
+            }
+        }
+        found
     }
 
     fn use_alias(&mut self, target: &Path) -> Option<PathBuf> {

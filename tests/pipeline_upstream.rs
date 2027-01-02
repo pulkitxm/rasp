@@ -1002,6 +1002,47 @@ fn a_folder_or_a_config_that_is_gone_affects_the_package_that_names_it() {
     assert_eq!(taken_away(dir.path(), "notes"), NONE);
 }
 
+#[test]
+fn a_folder_behind_a_star_inside_of_a_path_affects_the_package_that_imports_it() {
+    let dir = project(&[
+        (
+            "package.json",
+            r#"{"name": "shop", "private": true, "workspaces": ["a", "b", "c", "d"]}"#,
+        ),
+        ("a/package.json", r#"{"name": "a"}"#),
+        ("b/package.json", r#"{"name": "b"}"#),
+        ("c/package.json", r#"{"name": "c"}"#),
+        ("d/package.json", r#"{"name": "d"}"#),
+        (
+            "base.json",
+            r#"{"compilerOptions": {"paths": {"@l/*": ["libs/*/src"], "@x/*/x": ["libs/*/src"]}}}"#,
+        ),
+        ("a/tsconfig.json", r#"{"extends": "../base.json"}"#),
+        ("b/tsconfig.json", r#"{"extends": "../base.json"}"#),
+        ("c/tsconfig.json", r#"{"extends": "../base.json"}"#),
+        ("d/tsconfig.json", r#"{"extends": "../base.json"}"#),
+        ("a/a.ts", "import { one } from \"@l/one\";\n"),
+        ("b/b.ts", "import { two } from \"@x/two/x\";\n"),
+        ("c/c.ts", "export const c = (n) => import(`@l/${n}`);\n"),
+        ("d/d.ts", "export const d = 1;\n"),
+        ("libs/one/src/index.ts", "1\n"),
+        ("libs/two/src/index.ts", "1\n"),
+    ]);
+    git(dir.path(), &["add", "-A"]);
+    git(dir.path(), &["commit", "-qm", "start"]);
+    for (file, expected) in [
+        ("libs/one/src/index.ts", ["a", "c"]),
+        ("libs/two/src/index.ts", ["b", "c"]),
+    ] {
+        write(dir.path(), file, "2\n");
+        assert_eq!(affected(dir.path()), expected, "{file}");
+        write(dir.path(), file, "1\n");
+    }
+    for (folder, expected) in [("libs/one", ["a", "c"]), ("libs/two", ["b", "c"])] {
+        assert_eq!(taken_away(dir.path(), folder), expected, "{folder} is gone");
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn what_lies_behind_a_link_in_a_package_affects_the_package() {
@@ -1241,6 +1282,20 @@ parallel = 1
             ],
             "mkdir -p conf\ncp version conf/base.json\n",
             "conf",
+        ),
+        (
+            "a folder behind a star inside of a path",
+            vec![
+                ("lib/package.json", r#"{"name": "lib"}"#),
+                (
+                    "lib/tsconfig.json",
+                    r#"{"compilerOptions": {"paths": {"@gen/*": ["../gen/*/src"]}}}"#,
+                ),
+                ("lib/a.ts", "import { a } from \"@gen/a\";\n"),
+                ("gen/keep", ""),
+            ],
+            "mkdir -p gen/a/src\ncp version gen/a/src/index.ts\n",
+            "gen/a",
         ),
         (
             "a manifest above",

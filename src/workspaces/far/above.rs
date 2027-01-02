@@ -318,7 +318,7 @@ impl GoWorkspace {
             found.replaced.extend(replaced_below(&target, &module));
             let name = detect::go_directives(&module, "module").into_iter().next();
             if let Some(name) = name {
-                modules.add(&name, target);
+                modules.add(&name, "", target);
             }
         }
         found.replaced.extend(replaced_below(folder, &text));
@@ -519,7 +519,6 @@ impl Reader<'_> {
         let mut paths = Vec::new();
         for folder in above {
             let members = self.known.members_of_node(folder);
-            self.keep_around(folder, &members, None);
             let is_out = |pattern: &&String| pattern.split('/').any(|part| part == "..");
             let outside: Vec<String> = members.iter().filter(is_out).cloned().collect();
             self.keep_around(folder, &outside, None);
