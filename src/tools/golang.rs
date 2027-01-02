@@ -4,7 +4,7 @@ use std::process::Command;
 use std::sync::LazyLock;
 use std::sync::atomic::Ordering;
 
-use anyhow::{Result, anyhow};
+use anyhow::{Context as _, Result, anyhow};
 use rayon::prelude::*;
 
 use super::lint_cache::Linted;
@@ -99,12 +99,19 @@ fn illegal_place(bytes: &[u8]) -> Option<(usize, usize)> {
     Some((lines.count() + 1, column))
 }
 
-fn go_sources(dir: &Path) -> std::io::Result<Vec<GoSource>> {
+fn go_sources(dir: &Path) -> Result<Vec<GoSource>> {
     let mut sources = Vec::new();
-    for entry in rasp_write::list(dir)? {
+    let entries = match rasp_write::list(dir) {
+        Err(error) if crate::skipped::was_removed(dir, &error) => return Ok(sources),
+        entries => entries.context("the folder cannot be listed")?,
+    };
+    for entry in entries {
         let name = entry.file_name().to_string_lossy().into_owned();
         if is_go(&name) && entry.path().is_file() {
-            let bytes = rasp_write::read(&entry.path())?;
+            let bytes = match rasp_write::read(&entry.path()) {
+                Err(error) if crate::skipped::was_removed(&entry.path(), &error) => continue,
+                bytes => bytes.with_context(|| format!("{name} cannot be read"))?,
+            };
             sources.push(GoSource {
                 name,
                 text: String::from_utf8_lossy(&bytes).into_owned(),
@@ -211,19 +218,18 @@ fn vet_package(
     root: &Path,
     dir: &Path,
     files: &[&PathBuf],
-) -> Vec<Found> {
+) -> Result<Vec<Found>> {
     let Some(_working) = rasp_crash::working(VET, dir) else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
-    let Ok(texts) = go_sources(dir) else {
-        return Vec::new();
-    };
+    let texts = go_sources(dir)?;
     let asked: HashSet<_> = files.iter().filter_map(|file| file.file_name()).collect();
     let sources: Vec<_> = texts
         .iter()
         .map(|GoSource { name, text, .. }| rasp_go::Source { name, text })
         .collect();
-    let mut findings = rasp_go::vet(platform, &sources).unwrap_or_default();
+    let mut findings = rasp_go::vet(platform, &sources)
+        .ok_or_else(|| anyhow!("the thread that checks them could not be started"))?;
     for (file, source) in texts.iter().zip(&sources) {
         if let Some(place) = file.illegal
             && !rasp_go::is_never_built(source)
@@ -231,7 +237,7 @@ fn vet_package(
             add_illegal(&mut findings, &file.name, place);
         }
     }
-    findings
+    Ok(findings
         .into_iter()
         .filter(|finding| asked.contains(std::ffi::OsStr::new(&finding.file)))
         .map(|finding| Found {
@@ -246,7 +252,7 @@ fn vet_package(
             has_fix: false,
             fixes: Vec::new(),
         })
-        .collect()
+        .collect())
 }
 
 fn failure(root: &Path, module: &Path, tool: &'static str, error: &anyhow::Error) -> FileFailure {
@@ -345,11 +351,12 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
     let go = go_binary();
     let platform: Platform<'_> = LazyLock::new(Box::new(|| platform(go.as_deref(), root)));
     vet_without_types(&platform, root, &outside, &mut linted);
+    let unlinted: HashSet<&String> = linted.unlinted.iter().collect();
     linted.skipped.extend(
         outside
             .iter()
-            .filter(|file| !is_lost(file))
-            .map(|file| skip(root, file, OUTSIDE)),
+            .map(|file| skip(root, file, OUTSIDE))
+            .filter(|file| !unlinted.contains(&file.path)),
     );
     let mut without_go = Vec::new();
     for (dir, sources) in modules {
@@ -405,16 +412,15 @@ fn left_out(root: &Path, dir: &Path) -> Option<FileFailure> {
     rasp_crash::tell(VET, dir);
     Some(FileFailure {
         tool: VET,
-        path: Some(crate::engine::relative(root, dir))
-            .filter(|path| !path.is_empty())
-            .unwrap_or_else(|| ".".to_owned()),
+        path: folder_name(root, dir),
         reason,
     })
 }
 
-fn is_lost(file: &Path) -> bool {
-    file.parent()
-        .is_some_and(|dir| rasp_crash::left_out(VET, dir).is_some())
+fn folder_name(root: &Path, dir: &Path) -> String {
+    Some(crate::engine::relative(root, dir))
+        .filter(|path| !path.is_empty())
+        .unwrap_or_else(|| ".".to_owned())
 }
 
 fn vet_without_types(
@@ -448,13 +454,28 @@ fn vet_without_types(
         .filter(|item| item.rule == COMPILE)
         .map(|item| (item.path.clone(), item.line))
         .collect();
-    linted.found.par_extend(
-        dirs.into_par_iter()
-            .flat_map_iter(|(dir, files)| vet_package(platform, root, dir, &files))
-            .filter(|item| {
+    let results: Vec<Result<Vec<Found>>> = dirs
+        .par_iter()
+        .map(|(dir, files)| vet_package(platform, root, dir, files))
+        .collect();
+    for ((dir, files), result) in dirs.iter().zip(results) {
+        match result {
+            Ok(found) => linted.found.extend(found.into_iter().filter(|item| {
                 item.rule != COMPILE || !broken.contains(&(item.path.clone(), item.line))
-            }),
-    );
+            })),
+            Err(error) => {
+                linted.failed.push(FileFailure {
+                    tool: VET,
+                    path: folder_name(root, dir),
+                    reason: format!("its Go files were not checked: {error:#}"),
+                });
+                let files = files.iter();
+                linted
+                    .unlinted
+                    .extend(files.map(|file| crate::engine::relative(root, file)));
+            }
+        }
+    }
 }
 
 fn note_missing(manifest: &str, missing: Missing, line: &str) {
