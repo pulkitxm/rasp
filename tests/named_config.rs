@@ -332,3 +332,47 @@ fn a_named_rasp_file_without_a_table_hides_the_one_of_rasp_toml() {
     let (_, found, said) = repo.linted("", &["--config", OTHER]);
     assert!(rules(&found).is_empty(), "{said}");
 }
+
+#[test]
+fn a_config_of_ruff_counts_in_each_spelling_of_the_flag() {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(folder.path().join("a.py"), "import os\nprint(1)\n").unwrap();
+    std::fs::write(
+        folder.path().join("prints.toml"),
+        "[lint]\nselect = [\"T201\"]\n",
+    )
+    .unwrap();
+    let lint = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .arg("lint")
+            .args(args)
+            .current_dir(folder.path())
+            .env("RASP_NO_CACHE", "1")
+            .env("NO_COLOR", "1")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&[output.stdout, output.stderr].concat()).into_owned();
+        (output.status.code(), said)
+    };
+    for args in [
+        &["--config", "prints.toml"][..],
+        &["--config=prints.toml"],
+        &["-c", "prints.toml"],
+        &["-c=prints.toml"],
+        &["-cprints.toml"],
+    ] {
+        let (_, said) = lint(args);
+        assert!(
+            said.contains("T201") && !said.contains("F401"),
+            "{args:?}\n{said}"
+        );
+    }
+    for args in [
+        &["--config=gone.toml"][..],
+        &["-c", "gone.toml"],
+        &["-cgone.toml"],
+    ] {
+        let (code, said) = lint(args);
+        assert_eq!(code, Some(2), "{args:?}\n{said}");
+    }
+}

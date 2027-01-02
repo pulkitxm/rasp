@@ -2199,9 +2199,13 @@ fn engine_args(rest: &[OsString]) -> (Vec<OsString>, Vec<OsString>) {
             oxlint.push(arg.clone());
             continue;
         };
-        let (name, inline) = text
-            .split_once('=')
-            .map_or((text, None), |(name, value)| (name, Some(value)));
+        let attached = text.strip_prefix("-c").filter(|value| !value.is_empty());
+        let (name, inline) = match attached {
+            Some(value) => ("-c", Some(value.strip_prefix('=').unwrap_or(value))),
+            None => text
+                .split_once('=')
+                .map_or((text, None), |(name, value)| (name, Some(value))),
+        };
         if FORMAT_FLAGS.contains(&name) {
             let value = inline.map_or_else(
                 || {
@@ -2235,8 +2239,9 @@ fn engine_args(rest: &[OsString]) -> (Vec<OsString>, Vec<OsString>) {
         };
         let (owner, flag) = match name {
             "--config" => (of_config(), arg.clone()),
-            "-c" if inline.is_none() && matches!(of_config(), Owner::Ruff) => {
-                (Owner::Ruff, OsString::from("--config"))
+            "-c" if !matches!(of_config(), Owner::Oxlint) => {
+                let file = inline.map(|file| format!("={file}")).unwrap_or_default();
+                (of_config(), OsString::from(format!("--config{file}")))
             }
             _ => (owner, arg.clone()),
         };
