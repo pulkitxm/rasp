@@ -732,6 +732,12 @@ fn some_is_only_asked_of_an_array_and_written_where_it_says_the_same() {
 }
 
 #[test]
+fn a_computed_name_that_says_constructor_is_no_constructor() {
+    let text = "export class Till {\n  [\"constructor\"]() {}\n}\n";
+    assert_eq!(places("useLiteralKeys", &[("a.js", text)]), Places::new());
+}
+
+#[test]
 fn a_finding_says_in_words_what_its_repair_does() {
     for (rule, text, said) in [
         (

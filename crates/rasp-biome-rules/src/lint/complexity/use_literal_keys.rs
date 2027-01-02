@@ -94,6 +94,11 @@ impl Rule for UseLiteralKeys {
                 if is_computed_member_name && value == "__proto__" {
                     return None;
                 }
+                if matches!(value.text(), "constructor" | "prototype")
+                    && matches!(node, AnyJsMember::JsComputedMemberName(name) if is_of_a_class(name))
+                {
+                    return None;
+                }
                 // A computed property `["something"]` can always be simplified to a string literal "something",
                 // unless it is a template literal inside that contains unescaped new line characters:
                 //
@@ -212,6 +217,12 @@ impl Rule for UseLiteralKeys {
 
 declare_node_union! {
     pub AnyJsMember = AnyJsComputedMember | JsComputedMemberName
+}
+
+fn is_of_a_class(name: &JsComputedMemberName) -> bool {
+    name.syntax()
+        .grand_parent()
+        .is_some_and(|members| members.kind() == JsSyntaxKind::JS_CLASS_MEMBER_LIST)
 }
 
 fn has_unescaped_new_line(text: &str) -> bool {
