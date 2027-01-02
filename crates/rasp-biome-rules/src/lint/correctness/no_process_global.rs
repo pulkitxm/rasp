@@ -1,5 +1,6 @@
 use crate::JsRuleAction;
 use crate::services::semantic::Semantic;
+use crate::utils::commonjs::takes_an_import;
 use biome_analyze::{
     FixKind, Rule, RuleDiagnostic, RuleSource, context::RuleContext, declare_lint_rule,
 };
@@ -10,7 +11,9 @@ use biome_js_syntax::JsLanguage;
 use biome_js_syntax::JsModuleItemList;
 use biome_js_syntax::JsSyntaxKind;
 use biome_js_syntax::T;
-use biome_js_syntax::{AnyPossibleGlobalIdentifier, global_identifier};
+use biome_js_syntax::{
+    AnyPossibleGlobalIdentifier, JsUnaryExpression, JsUnaryOperator, global_identifier,
+};
 use biome_rowan::AstNode;
 use biome_rowan::BatchMutationExt;
 use biome_rowan::SyntaxElement;
@@ -92,6 +95,15 @@ impl Rule for NoProcessGlobal {
     }
 
     fn action(ctx: &RuleContext<Self>, _state: &Self::State) -> Option<JsRuleAction> {
+        let root = ctx.root();
+        if !matches!(
+            ctx.query(),
+            AnyPossibleGlobalIdentifier::JsIdentifierExpression(_)
+        ) || !takes_an_import(&root, ctx.file_path())
+            || root.syntax().descendants().any(is_guard)
+        {
+            return None;
+        }
         let top_level_statement = ctx
             .query()
             .syntax()
@@ -99,26 +111,20 @@ impl Rule for NoProcessGlobal {
             .skip(1)
             .find(is_top_level_statement)?;
         // insert new import at:
-        // 1. after the most recent import statement. Or, if no such import exist
+        // 1. after the last import statement. Or, if no such import exist
         // 2. before the first statement, after any leading trivia
-        let mut most_recent_import = None;
-        let mut sibling_iter = top_level_statement.prev_sibling();
-        while let Some(node) = sibling_iter {
-            if matches!(node.kind(), JsSyntaxKind::JS_IMPORT) {
-                most_recent_import = Some(node);
-                break;
-            }
-            sibling_iter = node.prev_sibling();
-        }
-
         let module_item_list = top_level_statement
             .parent()
             .and_then(JsModuleItemList::cast)?
             .into_syntax();
+        let last_import = module_item_list
+            .children()
+            .filter(|item| item.kind() == JsSyntaxKind::JS_IMPORT)
+            .last();
         let mut slot = 0;
         let new_items: SmallVec<[SyntaxNode<JsLanguage>; 2]>;
 
-        if let Some(import) = most_recent_import {
+        if let Some(import) = last_import {
             slot = import.index();
             new_items = smallvec![import, create_process_import(false).into()];
         } else {
@@ -150,9 +156,18 @@ impl Rule for NoProcessGlobal {
     }
 }
 
+fn is_guard(node: SyntaxNode<JsLanguage>) -> bool {
+    JsUnaryExpression::cast(node).is_some_and(|unary| {
+        unary.operator() == Ok(JsUnaryOperator::Typeof)
+            && unary
+                .argument()
+                .is_ok_and(|argument| argument.to_trimmed_text().text() == "process")
+    })
+}
+
 fn is_top_level_statement(node: &SyntaxNode<JsLanguage>) -> bool {
-    node.parent()
-        .is_some_and(|node| JsModuleItemList::can_cast(node.kind()))
+    node.grand_parent()
+        .is_some_and(|parent| parent.kind() == JsSyntaxKind::JS_MODULE)
 }
 
 fn create_process_import(with_trailing_new_line: bool) -> JsImport {

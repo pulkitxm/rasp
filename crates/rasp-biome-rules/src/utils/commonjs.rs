@@ -65,6 +65,19 @@ pub(crate) fn is_commonjs(root: &AnyJsRoot, path: &Utf8Path) -> bool {
         }
 }
 
+pub(crate) fn takes_an_import(root: &AnyJsRoot, path: &Utf8Path) -> bool {
+    let AnyJsRoot::JsModule(module) = root else {
+        return false;
+    };
+    let is_marked = module
+        .items()
+        .iter()
+        .any(|item| !matches!(item, AnyJsModuleItem::AnyJsStatement(_)));
+    matches!(path.extension(), Some("mjs" | "mts"))
+        || has_module_syntax(root)
+        || (is_marked && !uses_commonjs(root))
+}
+
 pub(crate) fn may_become_commonjs(path: &Utf8Path) -> bool {
     !matches!(path.extension(), Some("mjs" | "mts"))
         && Project::of(path)

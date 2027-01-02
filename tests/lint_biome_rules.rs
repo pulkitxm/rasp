@@ -192,7 +192,7 @@ fn a_fix_that_can_change_what_code_does_is_only_a_suggestion() {
         (
             "noProcessGlobal",
             "a.js",
-            "module.exports = process.argv;\n",
+            "export const args = process.argv;\n",
             "import process from \"node:process\";",
         ),
         (
@@ -474,6 +474,33 @@ fn a_js_file_of_node_without_an_import_is_a_script() {
 }
 
 #[test]
+fn the_import_of_process_is_written_once_and_only_into_a_module() {
+    assert_eq!(
+        repaired(
+            "noProcessGlobal",
+            "a.js",
+            "import a from \"./a.js\";\nexport const first = process.argv;\nimport b from \"./b.js\";\nexport const second = [process.pid, a, b];\n"
+        ),
+        "import a from \"./a.js\";\nexport const first = process.argv;\nimport b from \"./b.js\";\nimport process from \"node:process\";\nexport const second = [process.pid, a, b];\n"
+    );
+    for text in [
+        "exports.args = process.argv;\n",
+        "export const args = globalThis.process.argv;\n",
+        "export const args = typeof process === \"undefined\" ? [] : process.argv;\n",
+    ] {
+        assert_eq!(repaired("noProcessGlobal", "a.js", text), text);
+    }
+    assert_eq!(
+        repaired(
+            "noProcessGlobal",
+            "a.ts",
+            "import a from \"./a.js\";\nexport namespace Till {\n  export const args = [process.argv, a];\n}\n"
+        ),
+        "import a from \"./a.js\";\nimport process from \"node:process\";\nexport namespace Till {\n  export const args = [process.argv, a];\n}\n"
+    );
+}
+
+#[test]
 fn a_finding_says_in_words_what_its_repair_does() {
     for (rule, text, said) in [
         (
@@ -492,6 +519,16 @@ fn a_finding_says_in_words_what_its_repair_does() {
         let out = String::from_utf8(repo.lint(&[]).stdout).unwrap();
         assert!(out.contains(said), "{out}");
     }
+}
+
+#[test]
+fn a_script_in_typescript_stays_a_script() {
+    let text = "\"use strict\";\nimport type { Till } from \"./till.ts\";\nconst path: typeof import(\"path\") = require(\"path\");\nexport type Shop = Till;\npath.join(__dirname, process.argv[2]);\n";
+    for rule in ["noRedundantUseStrict", "noGlobalDirnameFilename"] {
+        assert_eq!(places(rule, &[("a.ts", text)]), Places::new());
+    }
+    assert_eq!(places("noProcessGlobal", &[("a.ts", text)]).len(), 1);
+    assert_eq!(repaired("noProcessGlobal", "a.ts", text), text);
 }
 
 #[test]
