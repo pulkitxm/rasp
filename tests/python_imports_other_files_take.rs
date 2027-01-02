@@ -24,13 +24,17 @@ fn lint(dir: &Path, args: &[&str]) -> String {
 const FIX: [&str; 2] = ["--fix", "--unsafe-fixes"];
 
 fn is_kept(files: &[(&str, &str)], name: &str, importer: &str) {
+    is_kept_by(files, name, &format!("{importer} imports"));
+}
+
+fn is_kept_by(files: &[(&str, &str)], name: &str, importer: &str) {
     let dir = project(files);
     for args in [&FIX[..], &["--fix", "--unsafe-fixes", "--no-cache"]] {
         let said = lint(dir.path(), args);
         let (path, source) = files[0];
         let left = std::fs::read_to_string(dir.path().join(path)).unwrap();
         assert_eq!(left, source, "{said}");
-        let reason = format!("(kept: {importer} imports `{name}` from this file)");
+        let reason = format!("(kept: {importer} `{name}` from this file)");
         assert!(said.contains("F401"), "{said}");
         assert!(said.contains(&reason), "{said}");
     }
@@ -135,4 +139,56 @@ fn the_other_file_is_found_when_only_one_file_is_fixed() {
     let left = std::fs::read_to_string(dir.path().join("shop/b.py")).unwrap();
     assert_eq!(left, "from a import f\n", "{said}");
     assert!(said.contains("web/c.py imports `f`"), "{said}");
+}
+
+#[test]
+fn a_name_in_a_string_of_another_file_counts() {
+    for (path, text, how) in [
+        (
+            "test_c.py",
+            "from unittest.mock import patch\n\n\n@patch(\"shop.b.f\")\ndef test(f):\n    pass\n",
+            "names",
+        ),
+        (
+            "test_c.py",
+            "def test(monkeypatch):\n    monkeypatch.setattr('shop.b.f.g', 1)\n",
+            "names",
+        ),
+        (
+            "test_c.py",
+            "from shop import b\n\n\ndef test(monkeypatch):\n    monkeypatch.setattr(b, \"f\", 1)\n",
+            "imports",
+        ),
+        (
+            "c.py",
+            "import importlib\n\nimportlib.import_module(\"shop.b\").f()\n",
+            "names",
+        ),
+        (
+            "setup.py",
+            "from setuptools import setup\n\nsetup(entry_points={\"console_scripts\": [\"shop = shop.b:f\"]})\n",
+            "names",
+        ),
+        (
+            "setup.cfg",
+            "[options.entry_points]\nconsole_scripts =\n    shop = shop.b:f\n",
+            "names",
+        ),
+        (
+            "pyproject.toml",
+            "[project]\nname = \"shop\"\nversion = \"1.0.0\"\n\n[project.scripts]\nshop = \"shop.b:f\"\n",
+            "names",
+        ),
+    ] {
+        let files = [("shop/b.py", "from shop.a import f\n"), (path, text)];
+        is_kept_by(&files, "f", &format!("{path} {how}"));
+    }
+}
+
+#[test]
+fn a_string_about_something_else_does_not_count() {
+    for text in ["X = \"shop.c.f\"\n", "X = \"f\"\n", "X = \"shop.b.g\"\n"] {
+        let b = ("shop/b.py", "from shop.a import f\n\nx = 1\n");
+        is_removed(&[b, ("c.py", text)], "\nx = 1\n");
+    }
 }
