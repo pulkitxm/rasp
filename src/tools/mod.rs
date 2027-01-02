@@ -58,6 +58,7 @@ pub(crate) mod rust;
 mod rust_modules;
 mod rust_scope;
 pub(crate) mod rustfmt;
+mod setting;
 mod settings_keys;
 pub(crate) mod shell;
 mod shell_links;
