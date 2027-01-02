@@ -1,3 +1,4 @@
+mod assigned;
 pub(crate) mod by_language;
 pub(crate) mod chosen;
 mod private_key;
@@ -1021,10 +1022,13 @@ const DIRECTIVES: &[&str] = &[
 static DIRECTIVE_SET: LazyLock<regex::RegexSet> =
     LazyLock::new(|| regex::RegexSet::new(DIRECTIVES).unwrap_or_else(|_| regex::RegexSet::empty()));
 
+const BREAKPOINT: &str = "--> statement-breakpoint";
+
 fn directive(body: &str) -> bool {
     if ["/*!", "#!", "--!"]
         .iter()
         .any(|mark| body.starts_with(mark))
+        || body.trim_end() == BREAKPOINT
     {
         return true;
     }
@@ -1299,6 +1303,16 @@ impl SpanFix for Finding {
     }
 }
 
+const WEB_TOKEN: &str = "JSON web token";
+
+fn secrets_by_pattern<'a>(
+    re: &'a Regex,
+    text: &'a str,
+) -> impl Iterator<Item = regex::Match<'a>> + use<'a> {
+    re.captures_iter(text)
+        .filter_map(|found| found.name("value").or_else(|| found.get(0)))
+}
+
 static SECRET_PATTERNS: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
     [
         ("AWS access key", r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
@@ -1322,6 +1336,14 @@ static SECRET_PATTERNS: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| 
         ),
         ("Google API key", r"\bAIza[0-9A-Za-z_-]{35}\b"),
         ("npm token", r"\bnpm_[A-Za-z0-9]{36}\b"),
+        (
+            WEB_TOKEN,
+            r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{20,}",
+        ),
+        (
+            "Cloudflare token",
+            r#"\bcf(?:at|k|ut)_[A-Za-z0-9]{40,}|\bv1\.0-[0-9a-f]{24}-[0-9a-f]{146}\b|(?:(?i:cloudflare)|\b(?i:cf)_)[A-Za-z0-9_]{0,30}(?i:token|key)["']?\s{0,4}(?::|=>?)\s{0,4}["']?(?P<value>[A-Za-z0-9_-]{40}|[0-9a-f]{37})(?:[^A-Za-z0-9_-]|$)"#,
+        ),
     ]
     .into_iter()
     .filter_map(|(name, pattern)| Regex::new(pattern).ok().map(|re| (name, re)))
@@ -1354,6 +1376,16 @@ const SECRET_LITERALS: &[&str] = &[
     "npm_",
     "PRIVATE KEY",
     private_key::ENCODED_START,
+    ".eyJ",
+    "cfat_",
+    "cfk_",
+    "cfut_",
+    "v1.0-",
+    "CLOUDFLARE",
+    "Cloudflare",
+    "cloudflare",
+    "CF_",
+    "cf_",
 ];
 
 const EXAMPLES: &[&str] = &[
@@ -1382,27 +1414,40 @@ fn may_hold_a_secret(text: &str) -> bool {
 }
 
 pub(crate) fn secrets(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
-    if !may_hold_a_secret(ctx.text) {
-        return;
-    }
-    for (name, re) in SECRET_PATTERNS.iter() {
-        for found in re.find_iter(ctx.text) {
-            if is_an_example(found.as_str()) {
-                continue;
+    if may_hold_a_secret(ctx.text) {
+        for (name, re) in SECRET_PATTERNS.iter() {
+            for found in secrets_by_pattern(re, ctx.text) {
+                let is_public =
+                    *name == WEB_TOKEN && !assigned::is_a_private_web_token(found.as_str());
+                if is_public || is_an_example(found.as_str()) {
+                    continue;
+                }
+                out.push(Finding::new(
+                    found.start(),
+                    found.end(),
+                    format!("possible {name} committed"),
+                ));
             }
-            out.push(Finding::new(
-                found.start(),
-                found.end(),
-                format!("possible {name} committed"),
-            ));
+        }
+        out.extend(
+            private_key::find(ctx.text)
+                .into_iter()
+                .chain(private_key::find_encoded(ctx.text))
+                .map(|key| Finding::new(key.start, key.end, "possible private key committed")),
+        );
+    }
+    if comments::settings::is_env_file(ctx.path) {
+        for value in assigned::find(ctx.text) {
+            let is_known = |known: &Finding| known.start < value.end && value.start < known.end;
+            if !out.iter().any(is_known) {
+                out.push(Finding::new(
+                    value.start,
+                    value.end,
+                    "possible secret value committed",
+                ));
+            }
         }
     }
-    out.extend(
-        private_key::find(ctx.text)
-            .into_iter()
-            .chain(private_key::find_encoded(ctx.text))
-            .map(|key| Finding::new(key.start, key.end, "possible private key committed")),
-    );
 }
 
 const SECRET_SHOWN_CHARS: usize = 4;
@@ -1416,15 +1461,18 @@ pub(crate) fn shown_line(line: &str) -> String {
 pub(crate) fn mask_secrets(line: &str) -> Cow<'_, str> {
     let patterns: &[(&str, Regex)] = if may_hold_a_secret(line) {
         &SECRET_PATTERNS
-    } else if private_key::may_start_in(line) {
+    } else if private_key::may_start_in(line)
+        || line.contains('=') && !assigned::find(line).is_empty()
+    {
         &[]
     } else {
         return Cow::Borrowed(line);
     };
     let mut hidden: Vec<(usize, usize)> = patterns
         .iter()
-        .flat_map(|(_, re)| re.find_iter(line).map(|found| found.range()))
+        .flat_map(|(_, re)| secrets_by_pattern(re, line).map(|found| found.range()))
         .chain(private_key::to_hide(line))
+        .chain(assigned::find(line))
         .filter_map(|secret| {
             let (shown, _) = line
                 .get(secret.clone())?
@@ -2243,6 +2291,9 @@ mod tests {
             ["sk-admin-", &exact(44)].concat(),
             ["AIza", &exact(35)].concat(),
             ["npm_", &exact(36)].concat(),
+            ["eyJhbGciOiJIUzI1NiJ9", ".eyJzdWIiOiJhIn0.", &exact(24)].concat(),
+            ["cfut_", &exact(40)].concat(),
+            ["CLOUDFLARE_API_TOKEN=", &exact(40)].concat(),
             ["-----BEGIN ", "PRIVATE KEY-----", &long].concat(),
             ["-----BEGIN RSA ", "PRIVATE KEY-----", &long].concat(),
             ["-----BEGIN PGP ", "PRIVATE KEY BLOCK-----", &long].concat(),

@@ -411,6 +411,16 @@ impl Inside<'_> {
         } else {
             folder.layer.clone()
         };
+        if self.walk.looks_at == Entries::ChosenFiles {
+            names
+                .iter()
+                .filter(|found| found.kind.is_symlink())
+                .map(|found| (dir.join(&found.name), found))
+                .filter(|(path, found)| {
+                    (self.walk.wants)(path) && !self.leaves_out(layer.as_ref(), path, found)
+                })
+                .for_each(|(path, _)| super::dashes::add_link(path));
+        }
         let entries = names
             .iter()
             .filter(|found| {

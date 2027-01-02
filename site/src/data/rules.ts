@@ -39,12 +39,14 @@ export const ruleDocs: Record<string, RuleDoc> = {
     notes: [
       "The en-dash (U+2013) and the hyphen are not flagged.",
       'The rule is a warning in the recommended preset. Set it to `"error"` to fail CI on it.',
+      'With `preset = "strict"`, with a level for `no-em-dash` in `rasp.toml` or with `--rule no-em-dash`, the rule also reads three kinds of files that rasp otherwise passes over: lockfiles, `.dat` files that hold text, and the target of a symbolic link, which is reported under the name of the link. These are never changed. To leave one out, name it in `[files] exclude`.',
     ],
   },
   "no-comments": {
     flags: [
       "Every comment in every language rasp can lex: line comments, block comments, doc comments, HTML comments and shell or Python `#` comments. It is off in the recommended preset and an error in strict.",
-      "In HTML, Vue, Svelte, Astro and SVG files it reads the `<script>` and `<style>` blocks as well as the markup. Lua, Dart, Scala, Groovy, Erlang, Elixir, Lisp, Nim, Julia, R, CMake, GraphQL, Zig, Haskell and Protocol Buffers are read too; in these, except in Lua, rasp stops at a line it cannot read for certain, such as the start of a text over several lines, and reports nothing after it. INI files and ignore files such as `.gitignore` are left out.",
+      "In HTML, Vue, Svelte, Astro and SVG files it reads the `<script>` and `<style>` blocks as well as the markup. Lua, Dart, Scala, Groovy, Erlang, Elixir, Lisp, Nim, Julia, R, CMake, GraphQL, Zig, Haskell and Protocol Buffers are read too; in these, except in Lua, rasp stops at a line it cannot read for certain, such as the start of a text over several lines, and reports nothing after it. In `.gitignore` and other ignore files, and in `.env` and `.dev.vars` files with their variants such as `.dev.vars.example`, every `#` comment counts. INI files are left out.",
+      "In the workflows of GitHub, Gitea and Forgejo and in an `action.yml` it also reads the blocks under `run:` in the language of their `shell:`, and the block under `script:` of an action: JavaScript for `actions/github-script`, shell for the others. A block for a shell that rasp does not know, such as `cmd`, is left out. Text between JSX tags is no comment, also when it starts with `//`.",
       "Comments that tools read are kept, so the rule does not break your toolchain. These are always allowed:",
       {
         list: [
@@ -55,6 +57,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
           "Python and other tool pragmas: `noqa`, `type: ignore`, `pyright:`, `mypy:`, `ruff:`, `fmt: off`, `isort:`, `pylint:`, `pragma:`, `nosec`.",
           "Go and Rust directives such as `go:generate`, `nolint`, `rustfmt::skip` and `clippy::`.",
           "Tool markers like `shellcheck`, `yaml-language-server:`, `swiftlint:`, `hadolint`, `tflint-ignore`, `region` and `endregion`.",
+          "The `--> statement-breakpoint` line that drizzle needs in a migration.",
           "Generated-file banners such as `Code generated ... DO NOT EDIT.`",
           "Markers of other languages: `--!strict`, `luacheck:`, `stylua:` and `selene:` in Lua, `ignore:` in Dart, `scalafmt:`, `credo:`, `cmake-format:` and `clang-format`.",
         ],
@@ -88,7 +91,8 @@ export const ruleDocs: Record<string, RuleDoc> = {
   },
   secrets: {
     flags: [
-      "Strings that look like live credentials: AWS access keys (`AKIA` and `ASIA`), GitHub tokens (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_` and `github_pat_`), GitLab `glpat-` tokens, Slack `xox` tokens, Stripe live keys, Google API keys, npm tokens, PEM private keys and several other hosted API key formats.",
+      "Strings that look like live credentials: AWS access keys (`AKIA` and `ASIA`), GitHub tokens (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_` and `github_pat_`), GitLab `glpat-` tokens, Slack `xox` tokens, Stripe live keys, Google API keys, npm tokens, Cloudflare API tokens, JSON web tokens, PEM private keys and several other hosted API key formats.",
+      "In `.env` and `.dev.vars` files with their variants, also a value without a known format: one of at least 16 letters, digits and signs that looks random, under a name such as `SESSION_SECRET`, `DB_PASSWORD` or `API_TOKEN`. Names with `PUBLIC`, `PUBLISHABLE` or `ANON`, references such as `${OTHER}` and placeholders such as `your-token-here` are left alone.",
     ],
     example: {
       path: "deploy.env",
@@ -103,8 +107,9 @@ export const ruleDocs: Record<string, RuleDoc> = {
       "Every output masks the matched value wherever it shows the source line, in every format, the agent hook, MCP, the result cache and the excerpts `rasp lint` shows for the external linters: the first 4 characters stay and the rest become `*`, so the column and the caret still line up. A line flagged by another rule is masked the same way. After a private key header or the start of such a key, everything up to the end marker or the end of the line is masked. A later line of a key block is not masked when another rule reports it.",
       "Test fixtures that need a key-shaped string can use a `rasp-ignore secrets` comment on the line, or an `[[overrides]]` entry for the fixtures folder.",
       `A PEM block is reported on its \`${keyHeader}\` line. So is a key with short lines, or one that code joins from several strings. A key that stands apart from its header, as in a constant that code puts between the two markers later, is reported on its own line when the header is in the same file and the text starts like an RSA, EC, Ed25519, PKCS#8, OpenSSH or PGP key or follows a \`DEK-Info\` field, on one line or cut into lines of the same length. A PEM block written in base64, as in a Kubernetes Secret, is reported where the base64 starts. The header alone, as in the placeholder of a form or in a sentence, is no secret and is not reported.`,
-      "Documented examples and placeholders are no secrets and are not reported: an AWS key that ends in `EXAMPLE`, the example tokens of the GitHub documentation, a token of words only such as `xoxb-your-bot-token`, and a token filled up with one character. Every output still masks them.",
-      "The rule matches fixed patterns. It does not measure entropy, so a random password with no known prefix is not found.",
+      "Documented examples and placeholders are no secrets and are not reported: an AWS key that ends in `EXAMPLE`, the example tokens of the GitHub documentation, a token of words only such as `xoxb-your-bot-token`, and a token filled up with one character. So is a JSON web token that is public by design: one with the role `anon`, or the demo with the subject `1234567890`. Every output still masks them.",
+      "A Cloudflare token without the prefix `cfut_`, `cfat_` or `cfk_` has no format of its own, so it is found only behind a name that holds `cloudflare` or starts with `CF_` and that ends in `token` or `key`.",
+      "Outside of `.env` and `.dev.vars` files the rule matches fixed patterns only, so a random password with no known prefix is not found there.",
     ],
   },
   "conflict-markers": {

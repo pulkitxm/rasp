@@ -1,4 +1,6 @@
 pub(crate) mod every;
+pub(crate) mod settings;
+mod steps;
 
 use crate::lang::{CommentStyle, Lang};
 
