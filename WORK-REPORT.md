@@ -4,9 +4,9 @@ Read: the eight repairs in this area on `settings-with-review` (de3b7e760), and 
 
 ## Verdict
 
-Draft, the last checks are running, nothing of this area is open in them. **It can go out with the commits of this branch. Without 00f1e0b7a a `lint` step stays green although something is broken, which 0.1.10 does too.**
+**It can go out with the commits of this branch. Without 00f1e0b7a and a2682aca9 it cannot, because a `lint`, `fmt` or `schema` step says cached and green after a shared config, crate, module or script beside the project broke it. 0.1.10 does the same.**
 
-**For 0.1.11:** the first finding below (`lint`, `fmt` and `schema` steps stay green although something is broken) is in 0.1.10 too. Its commit, 00f1e0b7a, applies without a conflict to `release-0.1.11` (0e8ef11b4) together with its tests. It was not built there.
+**For 0.1.11:** finding 1 is in 0.1.10 too. 00f1e0b7a applies without a conflict to `release-0.1.11` (0e8ef11b4). Take it only together with a2682aca9: on its own it makes a `fmt` step over packages run again in all of them after a change in any JSON or TOML file. Neither was built on that branch.
 
 ## The commits that were reviewed
 
@@ -28,6 +28,8 @@ The hashes of the order are not in the repository any more, because the commits 
 One commit for each finding, the serious ones first. Each was shown with a built program: run the task, change one file, run it again. Every new test fails with the program from before. "0.1.10" says what the released program does.
 
 1. **A built-in step stays green after a file beside the project breaks it** (00f1e0b7a, critical, also in 0.1.10). `app/rasp.toml` in a repository, a `lint` step, and a change outside of `app/`: `rasp lint` exits with 1, `rasp run lint` says cached and exits with 0. Shown for a crate behind `path = "../lib"`, a Go module behind `replace`, `extend` of Ruff, `extends` of oxlint, `inherit_from` of RuboCop, an import of a script, the config of Checkstyle, a link to a page, and a local `$schema`; for the `fmt` step with `extend` of Ruff and a shared Prettier config. Only shell, C, Terraform and Protocol Buffers were followed. Tests: `a_step_of_a_project_runs_again_when_a_file_beside_the_project_breaks_it`, `a_lint_step_counts_what_each_language_reads_beside_the_project`.
+   **Repaired again in a2682aca9**, because the first repair was too wide and too narrow. Too wide: in a repository with `workspaces = true`, one changed translation file ran the `fmt` step of every package again, and a new file anywhere ran the `lint` step of every page again. Too narrow: a config ending in `.jsonc`, a project with only CSS, an import of `.prettierrc.mjs`, a config that git ignores, a config outside of a repository, and `.cargo/config.toml` above the project were still missed. Now a step follows the files that a config names, one after the other, wherever they lie, and looks whether the files exist that a page links to. Tests: `a_config_counts_every_file_that_it_names_wherever_that_lies`, `a_config_follows_the_configs_that_it_names_and_ends_in_a_circle`, `packages_stay_cached_when_a_file_changes_that_none_of_them_reads`, `a_page_counts_whether_the_files_beside_the_project_that_it_links_to_exist`.
+   **And in a19d0fb64** for a Node script without an ending: `a_script_without_an_ending_counts_the_scripts_beside_the_project`.
 2. **`rasp run check` keeps the answer about licences** (d9bd33315, high, the rule is not in 0.1.10). Another licence in node_modules, same package.json: cached. Test: `another_license_of_an_installed_package_is_seen_by_the_next_task`.
 3. **Replacements of pnpm and by reference** (1f89148e4, high). `overrides` in pnpm-workspace.yaml and `"left": "$left"`: a change in the folder left the task cached, `rasp plan` said cached and `--affected` named nothing. Test: `a_replacement_in_the_pnpm_workspace_or_by_reference_counts`.
 4. **A folder that only the root names** (980a21187, high). npm links `"left": "file:./vendor/left"` of the root into a package that asks for `"left": "1"` (tried with npm): cached. Test: `a_folder_that_only_the_root_names_counts_for_every_package_that_uses_it`.
@@ -46,25 +48,33 @@ Findings 3 to 9 in 0.1.10: no folder outside of the workspace counts there, and 
 
 ## Decisions
 
-- A built-in step in a folder of a repository counts every file of its languages in the repository, not only those that are named. It runs again too often rather than too rarely. With 20,000 scripts beside the project a cached `lint` step takes 0.18 s in place of 0.04 s, in a debug build.
+- A `lint` step of a project in a folder of a repository counts every script, crate, module or page of its languages in the repository, not only those that are imported. It runs again too often rather than too rarely. With 20,000 scripts beside the project a cached step takes 0.13 s in place of 0.04 s, in a debug build.
+- Settings are searched for names of files, not understood. A name that is no file costs one look at the disk, and a file that is named but not read makes the step run once more.
 - A folder around the workspace (`link:../..`, `path = ".."`, such as `fuzz/` of a crate) still does not count. A test of the branch asks for that, because everything would count otherwise. The docs say it now.
 
 ## Still open
 
-- **Files that git ignores.** A `lint` or `schema` step stays cached after a generated file that git ignores has changed, such as a config behind `extends`, an imported script or a local schema. 0.1.10 does the same. The docs name it under "A task hits the cache when it should not", with the way out: name the file in `inputs`. They now say it at the built-in steps too. A repair for the schema step was tried and taken back, because it would take the cache away from those who follow that advice.
-- **Files outside of the repository**, such as a second checkout beside it, count for tasks over workspaces but not for built-in steps.
-- **rasp watch sees only files in the project.** A config or a page above the project that is no config of rasp is not watched. The docs say that changes outside are ignored.
+- **Files that git ignores.** A `lint` or `schema` step stays cached after a generated script, schema or page that git ignores has changed. A config that is named counts now. 0.1.10 does the same. The docs name it, with the way out: name the file in `inputs`. A repair for the schema step was tried and taken back, because it would take the cache away from those who follow that advice.
+- **Files outside of the repository**, such as a crate in a second checkout beside it, count for tasks over workspaces and as configs, but not for the code that a `lint` step reads.
+- **rasp watch sees only files in the project.** A config outside that a config in the project names starts no run. The docs say it now.
+- **Any new file directly in a folder above the project** runs a `lint` step over pages again. That was so before this branch.
 - **Go before 1.17**: a go.mod that does not list an indirect module, which go.work replaces with a folder. The task stays cached.
 - **`[patch]` in a .cargo/config.toml above the workspace** is not read. Cargo reads it.
 - **poetry, composer, Gradle, Maven, Bundler, pub and Swift** have no kind of workspace in rasp, so a `run` task does not follow their path dependencies. Name the folder in `inputs`.
 - **Many overrides times many packages** in package.json: N of both take 0.16, 0.59, 2.6 s when N doubles. Real projects have few overrides.
 
+- **A test of de3b7e760 fails without this branch too**: `every_skill_is_short_and_named_after_its_folder`, because `plugin/skills/rasp-config/SKILL.md` has 455 words and 449 are allowed. It is not of this area and was left alone.
+
+## The notes of the second reader
+
+Each point of READ-FIRST.md was tried with a program first. 1, 2, 3 and 4 were true and are repaired. 5 is true for Node scripts and repaired; for shell scripts ShellCheck does not read the other file, so nothing can be stale. 6 was true for configs and is repaired; code outside of a repository is open, see above. 7 was measured, see the decisions: 20,000 files cost 0.09 s, no further change. 11 is in the docs. 8, 9, 10 and 12 are about the release branch and were not looked at. The file is deleted, as it asks.
+
 ## For the release notes
 
-- A `lint`, `fmt` or `schema` step of a project in a folder of a git repository runs again after a change in a file beside the project that it can read. It was shown as cached before.
+- A `lint`, `fmt` or `schema` step runs again after a change in a file that it reads outside of its folder: a shared config behind `extends`, and in a git repository also crates, modules, scripts, pages and schemas beside the project. It was shown as cached before.
 - Tasks over workspaces also follow folders behind `overrides` in pnpm-workspace.yaml, `$name`, `override-dependencies` of uv, `[patch]` and `paths` in .cargo/config.toml, `[replace]`, `package.workspace`, and folders that only the root package.json names.
 - `--affected` finds the packages that use a folder behind a symbolic link.
 
 ## Checks
 
-Done and clean: `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings`, `scripts/clippy-elsewhere.py` for Windows and macOS, every test program of this area (caches, pipelines, workspaces, watch, daemon, the unit tests of rasp), the tests about unreadable files without root, and the new growth test. All growth tests pass with an optimised build. 545 of 813 test programs are through without a failure. Still running: the other test programs and the count of instructions.
+Draft: the last run of the checks with the final program is going. The whole suite (813 test programs) ran before the last two commits.
