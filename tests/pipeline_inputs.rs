@@ -2269,3 +2269,69 @@ fn an_optional_package_for_the_c_library_of_this_machine_is_missed_until_it_is_i
         assert!(cached("types"), "a fresh checkout: {name} {system}");
     }
 }
+
+#[test]
+fn an_optional_package_that_fits_this_machine_is_missed_until_it_is_installed() {
+    let system = match std::env::consts::OS {
+        "macos" => "darwin",
+        "windows" => "win32",
+        other => other,
+    };
+    let of_npm = |more: &str| {
+        let lock = format!(
+            "{{\"packages\": {{\"\": {{\"optionalDependencies\": {{\"mug\": \"1\"}}}}, \"node_modules/mug\": {{\"version\": \"1.0.0\", \"optionalDependencies\": {{\"cup\": \"1\"}}, {more}}}, \"node_modules/cup\": {{\"version\": \"1.0.0\", \"optional\": true}}}}}}"
+        );
+        let state = "{\"packages\": {\"node_modules/mug\": {\"version\": \"1.0.0\"}, \"node_modules/cup\": {\"version\": \"1.0.0\"}}}";
+        (lock, state.to_owned())
+    };
+    let of_yarn = |conditions: &str| {
+        let lock = format!(
+            "\"mug@npm:*\":\n  version: 1.0.0\n  resolution: \"mug@npm:1.0.0\"\n  conditions: {conditions}\n"
+        );
+        let state = "\"mug@npm:1.0.0\":\n  locations:\n    - \"node_modules/mug\"\n";
+        (lock, state.to_owned())
+    };
+    for ((lock, state), is_wanted) in [
+        (of_npm("\"optional\": true"), true),
+        (of_npm("\"devOptional\": true"), true),
+        (
+            of_npm(&format!("\"optional\": true, \"os\": [\"{system}\"]")),
+            true,
+        ),
+        (
+            of_npm("\"optional\": true, \"os\": [\"!far\"], \"cpu\": [\"any\"]"),
+            true,
+        ),
+        (of_npm("\"optional\": true, \"os\": [\"far\"]"), false),
+        (
+            of_npm(&format!("\"devOptional\": true, \"os\": [\"!{system}\"]")),
+            false,
+        ),
+        (of_npm("\"optional\": true, \"cpu\": [\"far\"]"), false),
+        (of_yarn(&format!("os={system}")), true),
+        (of_yarn(&format!("(os=far | os={system}) & !cpu=far")), true),
+        (of_yarn("os=far & cpu=x64"), false),
+    ] {
+        let (names, nothing) = if lock.starts_with('{') {
+            (
+                ("package-lock.json", "node_modules/.package-lock.json"),
+                "{\"packages\": {}}",
+            )
+        } else {
+            (("yarn.lock", "node_modules/.yarn-state.yml"), "")
+        };
+        let (dir, cached) = with_node("[tasks.types]\nrun = \"node types.js\"\ncache = true\n");
+        let root = dir.path();
+        write(root, names.0, &lock);
+        write(root, names.1, nothing);
+        assert!(!cached("types"), "{lock}");
+        assert!(cached("types"), "{lock}");
+        if is_wanted {
+            write(root, names.1, &state);
+            assert!(!cached("types"), "installed after a run: {lock}");
+            assert!(cached("types"), "{lock}");
+        }
+        std::fs::remove_dir_all(root.join("node_modules")).unwrap();
+        assert!(cached("types"), "a fresh checkout: {lock}");
+    }
+}
