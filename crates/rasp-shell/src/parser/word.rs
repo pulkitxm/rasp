@@ -1,4 +1,4 @@
-use super::{BASH_MKSH, Lang, MKSH, Parser, ZSH, fail, quote};
+use super::{BASH_MKSH, Lang, MKSH, Parser, Slip, ZSH, fail, quote};
 use crate::ast::{
     ArithmExp, CmdSubst, DblQuoted, ExtGlob, Lit, ProcSubst, SglQuoted, SubstForm, Word, WordPart,
 };
@@ -65,11 +65,33 @@ impl Parser<'_> {
             }
             Token::DollBrace => {
                 self.ensure_no_nested(self.pos)?;
-                self.brace_expansion()
+                let mark = self.mark();
+                self.opened(self.pos);
+                let read = self.brace_expansion();
+                if let Some(mark) = mark.filter(|_| read.is_err())
+                    && let Some(param) = self.unknown_expansion(&mark)?
+                {
+                    return Ok(Some(WordPart::Param(Box::new(param))));
+                }
+                if read.is_ok() {
+                    self.closed();
+                }
+                read
             }
             Token::DollDblParen | Token::DollBrack => {
                 self.ensure_no_nested(self.pos)?;
-                self.arithm_expansion().map(Some)
+                let mark = self.mark().filter(|_| self.tok == Token::DollDblParen);
+                self.opened(self.pos);
+                let read = self.arithm_expansion();
+                let Some(mark) = mark.filter(|_| read.is_err()) else {
+                    if read.is_ok() {
+                        self.closed();
+                    }
+                    return read.map(Some);
+                };
+                self.back_to_command(&mark, Slip::NestedCommand, Token::DollParen);
+                let subst = self.cmd_subst()?;
+                Ok(Some(WordPart::Cmd(Box::new(subst))))
             }
             Token::DollParen => {
                 self.ensure_no_nested(self.pos)?;
@@ -177,6 +199,7 @@ impl Parser<'_> {
     fn proc_subst(&mut self) -> Res<WordPart> {
         let op = self.tok;
         let op_pos = self.pos;
+        self.opened(op_pos);
         if op == Token::AssgnParen {
             self.check_lang(op_pos, ZSH, "`=(` process substitutions")?;
         }
@@ -186,6 +209,7 @@ impl Parser<'_> {
         let (stmts, last) = self.stmt_list(&[])?;
         self.post_nested(old);
         let rparen = self.matched(op_pos, op, Token::RightParen)?;
+        self.closed();
         Ok(WordPart::Proc(Box::new(ProcSubst {
             op_pos,
             rparen,
@@ -197,6 +221,7 @@ impl Parser<'_> {
 
     fn sgl_quoted(&mut self) -> Res<WordPart> {
         let left = self.pos;
+        self.opened(left);
         let dollar = self.tok == Token::DollSglQuote;
         let mut r = self.r;
         self.new_lit(r);
@@ -208,6 +233,7 @@ impl Parser<'_> {
                     let value = self.end_lit();
                     _ = self.rune();
                     self.next()?;
+                    self.closed();
                     return Ok(WordPart::Single(SglQuoted {
                         left,
                         right,
@@ -228,6 +254,7 @@ impl Parser<'_> {
 
     fn backquotes(&mut self) -> Res<WordPart> {
         let left = self.pos;
+        self.opened(left);
         let old = self.pre_nested(quote::SUB_CMD_BCKQUO);
         let in_quotes = old.quote == quote::DBL_QUOTES;
         self.open_bquotes += 1;
@@ -249,6 +276,7 @@ impl Parser<'_> {
         }
         _ = self.rune();
         let right = self.closed_quote(left, Token::Backquote)?;
+        self.closed();
         Ok(WordPart::Cmd(Box::new(CmdSubst {
             left,
             right,
@@ -295,11 +323,13 @@ impl Parser<'_> {
 
     pub(crate) fn cmd_subst(&mut self) -> Res<CmdSubst> {
         let left = self.pos;
+        self.opened(left);
         let old = self.pre_nested(quote::SUB_CMD);
         self.next()?;
         let (stmts, last) = self.stmt_list(&[])?;
         self.post_nested(old);
         let right = self.matched(left, Token::DollParen, Token::RightParen)?;
+        self.closed();
         Ok(CmdSubst {
             left,
             right,
@@ -311,12 +341,14 @@ impl Parser<'_> {
 
     fn dbl_quoted(&mut self) -> Res<WordPart> {
         let left = self.pos;
+        self.opened(left);
         let dollar = self.tok == Token::DollDblQuote;
         let old = std::mem::replace(&mut self.quote, quote::DBL_QUOTES);
         self.next()?;
         let parts = self.word_parts()?;
         self.quote = old;
         let right = self.closed_quote(left, Token::DblQuote)?;
+        self.closed();
         Ok(WordPart::Double(DblQuoted {
             left,
             right,

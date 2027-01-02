@@ -147,6 +147,7 @@ impl Parser<'_> {
         self.pos = pos;
         _ = self.rune();
         pe.index = Some(self.either_index()?);
+        self.forgive_decimals(pos);
         while self.r == '[' {
             let pos = self.next_pos();
             self.check_lang(pos, ZSH, "multiple subscripts")?;
@@ -430,7 +431,11 @@ impl Parser<'_> {
             self.tok.text().clone_into(&mut self.val);
             self.tok = Token::LitWord;
         }
-        let expr = self.follow_arithm(Token::LeftBrack, lpos)?;
+        let expr = if self.is_loose() {
+            self.loose_index(lpos)?
+        } else {
+            self.follow_arithm(Token::LeftBrack, lpos)?
+        };
         self.quote = old;
         self.matched_arithm(lpos, Token::LeftBrack, Token::RightBrack)?;
         Ok(expr)

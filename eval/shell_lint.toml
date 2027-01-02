@@ -1,0 +1,499 @@
+[[repo]]
+name = "Bash-it/bash-it"
+license = "MIT"
+commit = "de438bd69b8cbf2aaaf54479a3f35d6524957b27"
+
+[[repo]]
+name = "Homebrew/brew"
+license = "BSD-2-Clause"
+commit = "068aabe9f9fdc30051b94645ad810c43b7a3212d"
+
+[[repo]]
+name = "Homebrew/install"
+license = "BSD-2-Clause"
+commit = "d76ed6a2cee071ed104b97d56dd728fb42db1aef"
+
+[[repo]]
+name = "NixOS/nixpkgs"
+license = "MIT"
+commit = "a571439aa6dca6f5ceae4fc7d820a6f38fa08fd4"
+
+[[repo]]
+name = "Nyr/openvpn-install"
+license = "MIT"
+commit = "7ff931a00c37a6806bd1fa8cb61bf3369d963e94"
+
+[[repo]]
+name = "adoptium/containers"
+license = "Apache-2.0"
+commit = "b017c944b61689f8c22ed34402351fd5278792ea"
+
+[[repo]]
+name = "alexanderepstein/Bash-Snippets"
+license = "MIT"
+commit = "581a6b4ea681005e3f8add37dbed74aaec65479f"
+
+[[repo]]
+name = "alpinelinux/alpine-conf"
+license = "MIT"
+commit = "88e9859f3db4feb0cc8a694152bfc1ded02a6f03"
+
+[[repo]]
+name = "alpinelinux/docker-alpine"
+license = "MIT"
+commit = "2c36a79aaaec3582d3b1961c9245b1a8a5a144dc"
+
+[[repo]]
+name = "angristan/openvpn-install"
+license = "MIT"
+commit = "b330a02a1a3004a40698a9f3f98305e2b56dc75b"
+
+[[repo]]
+name = "apache/cassandra"
+license = "Apache-2.0"
+commit = "afbf83d68d22b5106082adc076b26606aa33b58d"
+
+[[repo]]
+name = "apache/hadoop"
+license = "Apache-2.0"
+commit = "907ef6c2858dc42d83cc228d13409830a7d7b163"
+
+[[repo]]
+name = "apache/kafka"
+license = "Apache-2.0"
+commit = "5091eee354fc9845c01a5797f7d005c4e3481787"
+
+[[repo]]
+name = "asdf-vm/asdf"
+license = "MIT"
+commit = "7f52afe1429063e3c94ef40b89530405d7f2e36b"
+
+[[repo]]
+name = "awslabs/git-secrets"
+license = "Apache-2.0"
+commit = "7d6b970cbd3c216353cb22b383b70c150140662e"
+
+[[repo]]
+name = "basherpm/basher"
+license = "MIT"
+commit = "7c3d238ce263856edbb99fee000613c01ba5712d"
+
+[[repo]]
+name = "bashup/events"
+license = "CC0-1.0"
+commit = "c11ca0f424f76707fd0d6c74ad3f34a2584fc229"
+
+[[repo]]
+name = "bats-core/bats-core"
+license = "MIT"
+commit = "76427d91811320feb57b36edb6107ef6791af692"
+
+[[repo]]
+name = "bpkg/bpkg"
+license = "MIT"
+commit = "c7f5a467ec53e61d2344f5d1ab5766949c3bffdf"
+
+[[repo]]
+name = "canonical/microk8s"
+license = "Apache-2.0"
+commit = "8b69f48ee2970c80701ed302764fc0df220fac78"
+
+[[repo]]
+name = "cilium/cilium"
+license = "Apache-2.0"
+commit = "e32a7a13590f40f26e2f564e289f40108ba2816a"
+
+[[repo]]
+name = "containerd/containerd"
+license = "Apache-2.0"
+commit = "7b1d672b9a0ffa9fd25c49529aec4cbff33311b5"
+
+[[repo]]
+name = "dehydrated-io/dehydrated"
+license = "MIT"
+commit = "48866b0e85b474e3971d6425a14212608c355c1c"
+
+[[repo]]
+name = "devcontainers/features"
+license = "MIT"
+commit = "0eba3ba986dfe43c13cf9adb780f8c9d74055bae"
+
+[[repo]]
+name = "devcontainers/images"
+license = "MIT"
+commit = "dd1c9cbbc29a4331bd79e3cc25a161bee2c99867"
+
+[[repo]]
+name = "direnv/direnv"
+license = "MIT"
+commit = "3d0b4ae1ed83064a10ada052949596e7463a8768"
+
+[[repo]]
+name = "docker-library/official-images"
+license = "Apache-2.0"
+commit = "152a44453657025a070df2acba07270993950254"
+
+[[repo]]
+name = "docker-library/postgres"
+license = "MIT"
+commit = "5f4fd2610c1a678ef1bc7ec2962e39f32d895387"
+
+[[repo]]
+name = "docker/docker-bench-security"
+license = "Apache-2.0"
+commit = "154869da6418089decf7e1ab0cfca0e1cdfc5c49"
+
+[[repo]]
+name = "docker/docker-install"
+license = "Apache-2.0"
+commit = "8ad27bd3ac871feabe62f1d926c4067800c1732f"
+
+[[repo]]
+name = "dockur/windows"
+license = "MIT"
+commit = "013ea27498e0e820a46b3861a0fa047d5b19d846"
+
+[[repo]]
+name = "dokku/dokku"
+license = "MIT"
+commit = "6bf97274c3fa2efca456ff48980be8b0961200ba"
+
+[[repo]]
+name = "dylanaraps/fff"
+license = "MIT"
+commit = "6f2dc6f3a003d24e8b3fd48b046241b486022ad5"
+
+[[repo]]
+name = "dylanaraps/neofetch"
+license = "MIT"
+commit = "ccd5d9f52609bbdcd5d8fa78c4fdb0f12954125f"
+
+[[repo]]
+name = "dylanaraps/pfetch"
+license = "MIT"
+commit = "a906ff89680c78cec9785f3ff49ca8b272a0f96b"
+
+[[repo]]
+name = "ellie/atuin"
+license = "MIT"
+commit = "f4b6d30940a7a13d7850d99adea8c2d94175100b"
+
+[[repo]]
+name = "espnet/espnet"
+license = "Apache-2.0"
+commit = "37df12069ae267cba870d1ac085728cea7c60b8c"
+
+[[repo]]
+name = "etcd-io/etcd"
+license = "Apache-2.0"
+commit = "ebc79446e22b1771bc940bc5833cb7f5ecf01383"
+
+[[repo]]
+name = "golang/go"
+license = "BSD-3-Clause"
+commit = "b51e97ec82b330e7e006e7bb08d73aac56bcda35"
+
+[[repo]]
+name = "google/oss-fuzz"
+license = "Apache-2.0"
+commit = "e151241db18808deaa2fd83cdeccc11b6a6def4a"
+
+[[repo]]
+name = "hassio-addons/app-base"
+license = "MIT"
+commit = "bffd11441084ce6b95ffaad456a5d618a20415b9"
+
+[[repo]]
+name = "home-assistant/apps"
+license = "Apache-2.0"
+commit = "367c44eca5debfe188867fadc28a609687bc01cb"
+
+[[repo]]
+name = "istio/istio"
+license = "Apache-2.0"
+commit = "280d89913d2c5495d31277c8d76aeb368b29cce3"
+
+[[repo]]
+name = "jenkinsci/docker"
+license = "MIT"
+commit = "abc209b5beed0257023f64efdd9de92b75fb8574"
+
+[[repo]]
+name = "junegunn/fzf"
+license = "MIT"
+commit = "f344eab223f217f3ab2bad8005c4eedb19a96634"
+
+[[repo]]
+name = "k3s-io/k3s"
+license = "Apache-2.0"
+commit = "e5d2c97f9f0038388ed808ede52df86a6d492595"
+
+[[repo]]
+name = "kubernetes-sigs/kind"
+license = "Apache-2.0"
+commit = "543ab5813e1f084c2db4d4e2671f3fdcd5745732"
+
+[[repo]]
+name = "kubernetes-sigs/kubespray"
+license = "Apache-2.0"
+commit = "507febe573283f0d8dbf3c526d5f89878bca0a50"
+
+[[repo]]
+name = "kubernetes/kubernetes"
+license = "Apache-2.0"
+commit = "9480e9938fca1537028d590d2e266f0b73108c19"
+
+[[repo]]
+name = "kubernetes/minikube"
+license = "Apache-2.0"
+commit = "6ecb5cf87483cf4ccd385acfbe16046afa14afdc"
+
+[[repo]]
+name = "kubernetes/release"
+license = "Apache-2.0"
+commit = "f68c1b124a0165694b9aec8b1553e71c2c2c14b0"
+
+[[repo]]
+name = "kubernetes/test-infra"
+license = "Apache-2.0"
+commit = "698a0e985cb67a524ecde70d64f69111959b9d53"
+
+[[repo]]
+name = "kward/shflags"
+license = "Apache-2.0"
+commit = "96694d58ce92065fdd8f8761d930765cb9a8d066"
+
+[[repo]]
+name = "kward/shunit2"
+license = "Apache-2.0"
+commit = "f39734a3dd56495c2fee1d4b0925bb31082e36d2"
+
+[[repo]]
+name = "moby/moby"
+license = "Apache-2.0"
+commit = "21e3f5ed3f80b7a60086050a725a130227d4bffc"
+
+[[repo]]
+name = "nodejs/docker-node"
+license = "MIT"
+commit = "d194478956cd5f919ee4f26a2a18a8f701ed4509"
+
+[[repo]]
+name = "nvm-sh/nvm"
+license = "MIT"
+commit = "50903c9d851ba82e1881084605667209362f3f1e"
+
+[[repo]]
+name = "ohmyzsh/ohmyzsh"
+license = "MIT"
+commit = "fb8eb6ccb610ea99351a3c8bb76d147f2571fd02"
+
+[[repo]]
+name = "omacom/omarchy"
+license = "MIT"
+commit = "cce27cc970072d4ce3c7fadcbd8b51e1b1cc5964"
+
+[[repo]]
+name = "openshift/release"
+license = "Apache-2.0"
+commit = "72ef8c0f0f1f537b772a7db1a98d348a58d5dc22"
+
+[[repo]]
+name = "openbsd/src"
+license = "ISC"
+commit = "c84779d8884a17c646a9e3b511ee0f0c53b04032"
+
+[[repo]]
+name = "oracle/docker-images"
+license = "UPL-1.0"
+commit = "e8be1c6e0738911d319d0b6573f8d637dbf86738"
+
+[[repo]]
+name = "pyenv/pyenv"
+license = "MIT"
+commit = "87c3ef388f1c8f69d792bfe1bb2e64d7702e0256"
+
+[[repo]]
+name = "rancher/rancher"
+license = "Apache-2.0"
+commit = "671045746467b6bb28d0e459dc1db8e5ee29bd7f"
+
+[[repo]]
+name = "rbenv/rbenv"
+license = "MIT"
+commit = "305403b95d9676f60218904ea7bdd33694ba366e"
+
+[[repo]]
+name = "rbenv/ruby-build"
+license = "MIT"
+commit = "45194863c10f24bba4d3a8dd1caef9dbbc0d558c"
+
+[[repo]]
+name = "rupa/z"
+license = "WTFPL"
+commit = "d37a763a6a30e1b32766fecc3b8ffd6127f8a0fd"
+
+[[repo]]
+name = "sdkman/sdkman-cli"
+license = "Apache-2.0"
+commit = "6446bf90f7b643eb2d877beac7a463273cfc4fb9"
+
+[[repo]]
+name = "shellspec/shellspec"
+license = "MIT"
+commit = "f2d13f991885ef44e6b54e571e0842222251b111"
+
+[[repo]]
+name = "sonatype/docker-nexus3"
+license = "Apache-2.0"
+commit = "4d01ef6198b75033444b63ec63364793fcc08bea"
+
+[[repo]]
+name = "sstephenson/bats"
+license = "MIT"
+commit = "03608115df2071fff4eaaff1605768c275e5f81f"
+
+[[repo]]
+name = "tailscale/tailscale"
+license = "BSD-3-Clause"
+commit = "b3c6c81757947c70eb17104a2c5403dfbf3580a5"
+
+[[repo]]
+name = "tektoncd/plumbing"
+license = "Apache-2.0"
+commit = "a988ae0d7bd9a7ac514c9bc7c8891bb65a735603"
+
+[[repo]]
+name = "thoughtbot/laptop"
+license = "MIT"
+commit = "6723ed10d3be551004b8abd95815ef3fd844c56c"
+
+[[repo]]
+name = "tj/git-extras"
+license = "MIT"
+commit = "823b9d1b086be54d07c6352d427aa5577d005b51"
+
+[[repo]]
+name = "tj/n"
+license = "MIT"
+commit = "443f75e6bb425f1a2d6e36c4b2032e6e9b6e1e99"
+
+[[repo]]
+name = "wodby/php"
+license = "MIT"
+commit = "6cd1b11e4c2218472aa8280586853e74b384725a"
+
+[[repo]]
+name = "kshji/ksh"
+license = "Unlicense"
+commit = "48351fa3d4c903b71d80550066ec018c72ce1d64"
+
+[[repo]]
+name = "ecmwf/eccodes"
+license = "Apache-2.0"
+commit = "108e8b98c5796ebddfa6e85ba4413440a86a3204"
+
+[[repo]]
+name = "rawiriblundell/shellac"
+license = "Apache-2.0"
+commit = "c661feb5e25bc52963bb4bade5e3ff80d5723dfe"
+
+[[repo]]
+name = "freebsd/poudriere"
+license = "BSD-2-Clause"
+commit = "c902a1aceb6667d15a0ebda1fccf1f6daca78b03"
+
+[[repo]]
+name = "rancher-sandbox/rancher-desktop"
+license = "Apache-2.0"
+commit = "33f8d2f3460893f6184201df2c5744ac80aae093"
+
+[[repo]]
+name = "ad-si/dotfiles"
+license = "MIT"
+commit = "aa0ce5146aa1934ba3a5f1c876be7c06472b7333"
+
+[[repo]]
+name = "neeasade/dotfiles"
+license = "MIT"
+commit = "5bd1b2fb88d61064862adeebba9f0c182f811322"
+
+[[repo]]
+name = "stal-ix/ix"
+license = "MIT"
+commit = "fb8eed21254ffd664857c5f576bb9242a902be4a"
+
+[[repo]]
+name = "multani/docker-nomad"
+license = "MIT"
+commit = "749f6a1f0868c576b127fec41c2d7ca404eead0e"
+
+[[repo]]
+name = "adieuadieu/serverless-chrome"
+license = "MIT"
+commit = "4c5894dd888a4bc58c16dafd520c318363c461dc"
+
+[[repo]]
+name = "jbergstroem/mariadb-alpine"
+license = "MIT"
+commit = "ee3b5b31495a976c77daf599c2326ce7874561f1"
+
+[[repo]]
+name = "x-cmd/x-cmd"
+license = "Apache-2.0"
+commit = "32fff2599f768082040722d4539b1b9c2b65f533"
+
+[[repo]]
+name = "agherzan/yubikey-full-disk-encryption"
+license = "Apache-2.0"
+commit = "996d52ec8dcd04558af7a013f8e944e9f5c622ab"
+
+[[repo]]
+name = "themactep/thingino-firmware"
+license = "MIT"
+commit = "cfab11ea956479a3005d18d1137161424f3daef9"
+
+[[repo]]
+name = "openwrt/luci"
+license = "Apache-2.0"
+commit = "9c5d17f260020890dc7df94bd3d15b678a0924f4"
+
+[[repo]]
+name = "aleph-im/aleph-vm"
+license = "MIT"
+commit = "c611bcc95b8610aeacb561f0b1991894bcaaa20f"
+
+[[repo]]
+name = "meefik/websocket.sh"
+license = "MIT"
+commit = "951c9944d3e9ea8a14ef1b4c3cff9142f437fb65"
+
+[[repo]]
+name = "haqistan/mblaze-tools"
+license = "ISC"
+commit = "11ff42313da15c22b6a27c1b81588783e4905a8f"
+
+[[repo]]
+name = "delphix/appliance-build"
+license = "Apache-2.0"
+commit = "884863c22338c860ea198dcec37249328144721b"
+
+[[repo]]
+name = "ganglia/monitor-core"
+license = "BSD-3-Clause"
+commit = "185ab6b3425d391727a19c380691c4ee42fdff69"
+
+[[repo]]
+name = "siduck/chadwm"
+license = "MIT"
+commit = "4339de74d4fb90643ebb0ba56204da4397b1abb9"
+
+[[repo]]
+name = "void-linux/void-mklive"
+license = "BSD-2-Clause"
+commit = "92e580a90a5e806649f95b772650f03a598c9f35"
+
+[[repo]]
+name = "att/tegu"
+license = "Apache-2.0"
+commit = "b7e53b04897cf652dbe52c4156b0fe2becefa4f6"

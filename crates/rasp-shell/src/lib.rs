@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-mod ast;
+pub mod ast;
 mod editorconfig;
 mod error;
 mod lang;
@@ -23,11 +23,13 @@ use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
 pub use editorconfig::user_file;
+pub use error::ParseError;
 pub use options::{Options, Style};
-pub use parser::Lang;
+pub use parser::{Lang, Reading, Slip, Stop, names_function};
+pub use pos::Pos;
+pub use token::Token;
 
 use editorconfig::EditorConfigs;
-use error::ParseError;
 use self_read::OwnLines;
 use signature::{Signature, signature};
 
@@ -124,23 +126,43 @@ impl Formatter {
     }
 }
 
+pub fn parse(text: &str, lang: Lang) -> Result<ast::File, ParseError> {
+    parser::parse(text, lang, INLINE_NESTING)
+}
+
+#[must_use]
+pub fn read_loosely(text: &str, lang: Lang) -> Reading {
+    parser::read(text, lang)
+}
+
+pub fn read<T: Send>(
+    text: &str,
+    lang: Lang,
+    work: impl Fn(Result<ast::File, ParseError>) -> T + Sync,
+) -> std::io::Result<T> {
+    match parser::parse(text, lang, INLINE_NESTING) {
+        Err(error) if error.is_too_deep() => {
+            on_a_deep_stack(|nesting| work(parser::parse(text, lang, nesting)))
+        }
+        outcome => Ok(work(outcome)),
+    }
+}
+
 fn format_text(text: &str, lang: Lang, options: Options) -> Result<String, Failure> {
     match stable(text, lang, options, INLINE_NESTING) {
         Err(Failure::Parse(error)) if error.is_too_deep() => {
             on_a_deep_stack(|nesting| stable(text, lang, options, nesting))
+                .unwrap_or_else(|error| Err(Failure::NoThread(error)))
         }
         outcome => outcome,
     }
 }
 
-fn on_a_deep_stack(
-    format: impl FnOnce(u32) -> Result<String, Failure> + Send,
-) -> Result<String, Failure> {
+fn on_a_deep_stack<T: Send>(work: impl FnOnce(u32) -> T + Send) -> std::io::Result<T> {
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
     let _turn = rasp_write::stack::is_limited()
         .then(|| ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner));
-    rasp_write::stack::run_aside(DEEP_STACK, |stack| format(nesting_on(stack)))
-        .unwrap_or_else(|error| Err(Failure::NoThread(error)))
+    rasp_write::stack::run_aside(DEEP_STACK, |stack| work(nesting_on(stack)))
 }
 
 fn nesting_on(stack: usize) -> u32 {
