@@ -62,7 +62,7 @@ name = "deploy"
 run = "rasp deploy --if-new"
 ```
 
-`rasp deploy --if-new` does nothing and exits `0` when the commit is out already. The hook runs after `git merge` and `git pull` on this machine. A merge on GitHub starts no hook: `rasp deploy --follow` stays open, looks at the branch every minute and deploys each new commit from a clean checkout. Start it only when the user wants that, because it runs until it is stopped.
+`rasp deploy --if-new` does nothing and exits `0` when the commit is out already or was rolled back. The hook runs after `git merge` and `git pull` on this machine. A merge on GitHub starts no hook: `rasp deploy --follow` stays open, looks at the branch every minute and deploys each new commit from a clean checkout. Start it only when the user wants that, because it runs until it is stopped.
 
 ## Keys of `[deploy.<name>]`
 
