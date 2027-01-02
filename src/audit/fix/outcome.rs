@@ -176,7 +176,7 @@ pub(crate) fn without_fix(
             .copied()
             .unwrap_or_default();
         let name = case.names.get(page).map_or(page, String::as_str);
-        let reason = if !has_fix(rule) {
+        let reason = if !has_fix(rule) || rule == super::pictures::RULE {
             UNFIXABLE
         } else if foreign.contains(page) {
             FOREIGN

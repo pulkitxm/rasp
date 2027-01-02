@@ -246,6 +246,7 @@ pub(crate) fn turn_on(
                 cure: Cure::Config,
                 group: false,
                 why: MINIFIED,
+                swap: None,
             });
         }
         drop(plan.texts.insert(path, text));

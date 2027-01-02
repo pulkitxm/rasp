@@ -415,7 +415,7 @@ impl Face {
     }
 }
 
-fn is_style_source(path: &Path) -> bool {
+pub(super) fn is_style_source(path: &Path) -> bool {
     path.extension().is_some_and(|extension| {
         [
             "css", "scss", "less", "pcss", "astro", "vue", "svelte", "html",
@@ -442,7 +442,7 @@ fn is_plain_title(tag: &str) -> bool {
             .is_some_and(|(tag, _)| !tag.ends_with('/'))
 }
 
-fn only_styles<'a>(path: &Path, text: &'a str) -> Cow<'a, str> {
+pub(super) fn only_styles<'a>(path: &Path, text: &'a str) -> Cow<'a, str> {
     if !is_markup(path) {
         return Cow::Borrowed(text);
     }
@@ -521,6 +521,7 @@ fn swap(path: &Path, shown: &str, (text, lines): (&str, &LineIndex), face: &Face
         cure: Cure::Font(face.family.clone()),
         group: false,
         why: "",
+        swap: None,
     }
 }
 

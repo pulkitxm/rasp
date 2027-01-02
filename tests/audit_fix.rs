@@ -70,7 +70,25 @@ fn png(width: u32, height: u32) -> Vec<u8> {
 }
 
 fn picture(width: u32, height: u32, color: impl Fn(u32, u32) -> u8) -> Vec<u8> {
-    let mut pixels = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
+    packed((width, height), flate2::Compression::fast(), &[], color)
+}
+
+fn heavy(extra: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
+    packed(
+        (640, 640),
+        flate2::Compression::none(),
+        extra,
+        |column, row| u8::try_from((((column * row) >> 6) + row) % 256).unwrap(),
+    )
+}
+
+fn packed(
+    (width, height): (u32, u32),
+    level: flate2::Compression,
+    extra: &[(&[u8; 4], &[u8])],
+    color: impl Fn(u32, u32) -> u8,
+) -> Vec<u8> {
+    let mut pixels = flate2::write::ZlibEncoder::new(Vec::new(), level);
     for row in 0..height {
         let mut line = vec![0];
         line.extend((0..width).map(|column| color(column, row)));
@@ -78,13 +96,14 @@ fn picture(width: u32, height: u32, color: impl Fn(u32, u32) -> u8) -> Vec<u8> {
     }
     let mut header = width.to_be_bytes().to_vec();
     header.extend(height.to_be_bytes());
-    header.extend([8, 0, 0, 0, 0]);
+    let has_palette = extra.iter().any(|(kind, _)| *kind == b"PLTE");
+    header.extend([8, if has_palette { 3 } else { 0 }, 0, 0, 0]);
     let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
-    for (kind, data) in [
-        (b"IHDR", header),
-        (b"IDAT", pixels.finish().unwrap()),
-        (b"IEND", Vec::new()),
-    ] {
+    let mut chunks = vec![(b"IHDR", header)];
+    chunks.extend(extra.iter().map(|(kind, data)| (*kind, data.to_vec())));
+    chunks.push((b"IDAT", pixels.finish().unwrap()));
+    chunks.push((b"IEND", Vec::new()));
+    for (kind, data) in chunks {
         let mut check = flate2::Crc::new();
         check.update(kind);
         check.update(&data);
@@ -1832,6 +1851,336 @@ fn an_icon_link_of_a_component_is_named_where_its_address_is_written() {
     }
 }
 
+fn commit(root: &Path) {
+    track(root);
+    git(root, &["commit", "-qm", "a"]);
+}
+
+fn has_webp(root: &Path, path: &str, before: &[u8]) -> bool {
+    std::fs::read(root.join(path)).is_ok_and(|now| {
+        now.get(8..16) == Some(b"WEBPVP8L".as_slice()) && now.len() * 2 < before.len()
+    })
+}
+
+#[test]
+fn a_heavy_png_becomes_a_webp_wherever_it_is_shown() {
+    let size = "width=\"640\" height=\"640\"";
+    let page = whole(
+        "<link rel=\"stylesheet\" href=\"css/a.css\">\n<link rel=\"preload\" as=\"image\" href=\"img/a%20b.png\">\n<style>.hero{background:url('img/a b.png?v=1')}</style>\n",
+        &format!(
+            "<picture><source srcset=\"img/a%20b.png 1x, img/small.png 2x\"><img src=\"img/a b.png\" alt=\"x\" {size}></picture><p style=\"background:url(img/a%20b.png)\">y</p>"
+        ),
+    );
+    let sheet = "body { background: #fff url(\"../img/a b.png\") no-repeat }\n";
+    let picture = heavy(&[]);
+    let dir = project(&[("site/index.html", &page), ("site/css/a.css", sheet)]);
+    write(dir.path(), "site/img/a b.png", &picture);
+    write(dir.path(), "site/img/small.png", png(8, 8));
+    commit(dir.path());
+    let args = ["site", "--static-only", "--fix", "--output-format", "json"];
+    let output = rasp(dir.path(), &args, &[]);
+    let now = read(dir.path(), "site/index.html");
+    assert!(!now.contains("b.png"), "{now}{}", said(&output));
+    assert_eq!(now.matches("b.webp").count(), 5, "{now}");
+    assert!(now.contains("img/small.png 2x"), "{now}");
+    let sheet = sheet.replace("png", "webp");
+    assert_eq!(read(dir.path(), "site/css/a.css"), sheet);
+    assert!(has_webp(dir.path(), "site/img/a b.webp", &picture));
+    assert!(!dir.path().join("site/img/a b.png").exists());
+    assert_eq!(report(&output)["static"].as_array().unwrap().len(), 0);
+    assert_eq!(count(&output, "fixed"), 1, "{}", said(&output));
+    let before = untouched(&dir, "none");
+    let again = rasp(dir.path(), &args, &[]);
+    assert!(before == untouched(&dir, "none"), "{}", said(&again));
+}
+
+#[test]
+fn a_dry_run_makes_no_picture() {
+    let page = whole(
+        "",
+        "<img src=\"a.png\" alt=\"x\" width=\"640\" height=\"640\">",
+    );
+    let dir = project(&[("site/index.html", &page)]);
+    write(dir.path(), "site/a.png", heavy(&[]));
+    commit(dir.path());
+    let output = proposed(&dir, "site");
+    assert_eq!(files(&output), ["site/index.html"]);
+    assert!(
+        said(&output).contains("delete the PNG"),
+        "{}",
+        said(&output)
+    );
+}
+
+#[test]
+fn a_png_that_something_else_names_stays_beside_the_webp() {
+    let image = "<img src=\"a.png\" alt=\"x\" width=\"640\" height=\"640\">";
+    for (path, text, place) in [
+        ("README.md", "See site/a.png for it.\n", "README.md:1"),
+        ("site/b.js", "const at = 'a.png';\n", "site/b.js:1"),
+        ("tools/c.py", "name + '.png'\n", "tools/c.py:1"),
+        ("site/a.json", "\n{\"icon\":\"/a.png\"}", "site/a.json:2"),
+    ] {
+        let picture = heavy(&[]);
+        let dir = project(&[("site/index.html", &whole("", image)), (path, text)]);
+        write(dir.path(), "site/a.png", &picture);
+        commit(dir.path());
+        let args = ["site", "--static-only", "--fix", "--output-format", "json"];
+        let output = rasp(dir.path(), &args, &[]);
+        assert!(
+            read(dir.path(), "site/index.html").contains("a.webp"),
+            "{}",
+            said(&output)
+        );
+        assert!(has_webp(dir.path(), "site/a.webp", &picture), "{path}");
+        assert!(std::fs::read(dir.path().join("site/a.png")).unwrap() == picture);
+        assert!(said(&output).contains(place), "{place}: {}", said(&output));
+        assert_eq!(read(dir.path(), path), text);
+    }
+}
+
+#[test]
+fn a_png_that_a_page_outside_git_still_shows_stays_for_it() {
+    let page = whole(
+        "",
+        "<img src=\"a.png\" alt=\"x\" width=\"640\" height=\"640\">",
+    );
+    let dir = project(&[("site/index.html", &page)]);
+    let picture = heavy(&[]);
+    write(dir.path(), "site/a.png", &picture);
+    commit(dir.path());
+    write(dir.path(), "site/b.html", &page);
+    let output = rasp(dir.path(), &["site", "--static-only", "--fix"], &[]);
+    let now = read(dir.path(), "site/index.html");
+    assert_eq!(now, page.replace("png", "webp"), "{}", said(&output));
+    assert!(has_webp(dir.path(), "site/a.webp", &picture));
+    assert_eq!(read(dir.path(), "site/b.html"), page);
+    assert!(dir.path().join("site/a.png").exists());
+    assert!(
+        said(&output).contains("site/b.html:9 names it"),
+        "{}",
+        said(&output)
+    );
+}
+
+#[test]
+fn a_png_that_git_cannot_bring_back_stays() {
+    let page = whole(
+        "",
+        "<img src=\"a.png\" alt=\"x\" width=\"640\" height=\"640\">",
+    );
+    let dir = project(&[("site/index.html", &page)]);
+    write(dir.path(), "site/a.png", heavy(&[]));
+    track(dir.path());
+    let output = rasp(dir.path(), &["site", "--static-only", "--fix"], &[]);
+    assert!(read(dir.path(), "site/index.html").contains("a.webp"));
+    assert!(dir.path().join("site/a.png").exists(), "{}", said(&output));
+    assert!(
+        said(&output).contains("git has no copy"),
+        "{}",
+        said(&output)
+    );
+}
+
+#[test]
+fn a_picture_that_would_lose_something_or_is_not_certain_stays() {
+    let image = "<img src=\"a.png\" alt=\"x\" width=\"640\" height=\"640\">";
+    let plain = || heavy(&[]);
+    let noise = || {
+        let mut state = 1_u32;
+        let noise: Vec<u8> = (0..600 * 600)
+            .map(|_| {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                state.to_be_bytes()[0]
+            })
+            .collect();
+        picture(600, 600, |column, row| {
+            noise[usize::try_from(row * 600 + column).unwrap()]
+        })
+    };
+    for (bytes, body, more, reason) in [
+        (
+            heavy(&[(b"iCCP", b"x\0\0x")]),
+            image,
+            None,
+            "a colour profile",
+        ),
+        (
+            heavy(&[(b"acTL", &[0, 0, 0, 1, 0, 0, 0, 0])]),
+            image,
+            None,
+            "animated",
+        ),
+        (noise(), image, None, "not smaller"),
+        (vec![0; 400_000], image, None, "cannot read every part"),
+        (plain(), image, Some("site/a.webp"), "already there"),
+        (plain(), "<a href=\"a.png\">a</a>", None, "no image tag"),
+        (
+            plain(),
+            "<img data-src=\"a.png\" alt=\"x\">",
+            None,
+            "no image tag",
+        ),
+    ] {
+        let dir = project(&[("site/index.html", &whole("", body))]);
+        write(dir.path(), "site/a.png", bytes);
+        if let Some(path) = more {
+            write(dir.path(), path, "x");
+        }
+        commit(dir.path());
+        let output = proposed(&dir, "site");
+        assert!(files(&output).is_empty(), "{reason}: {}", said(&output));
+        let left = left(&output, "large-asset");
+        assert!(left.contains(reason), "{reason}: {left}");
+        assert!(!left.contains("no fix for it"), "{left}");
+    }
+    let dir = project(&[("site/index.html", &whole("", &image.replace("png", "jpg")))]);
+    write(dir.path(), "site/a.jpg", vec![0; 300_000]);
+    commit(dir.path());
+    let left = left(&proposed(&dir, "site"), "large-asset");
+    assert!(left.contains("losing detail"), "{left}");
+}
+
+#[test]
+fn a_half_transparent_picture_that_a_browser_may_draw_otherwise_needs_a_yes() {
+    let image = "<img src=\"a.png\" alt=\"x\" width=\"640\" height=\"640\">";
+    for (color, alpha, is_safe) in [(0, 128, true), (1, 128, false), (1, 255, true)] {
+        let dir = project(&[("site/index.html", &whole("", image))]);
+        let (palette, clear) = (vec![color; 768], vec![alpha; 256]);
+        let picture = heavy(&[(b"PLTE", &palette), (b"tRNS", &clear)]);
+        write(dir.path(), "site/a.png", &picture);
+        commit(dir.path());
+        let args = ["site", "--static-only", "--fix", "--output-format", "json"];
+        let output = rasp(dir.path(), &args, &[]);
+        let page = read(dir.path(), "site/index.html");
+        assert_eq!(page.contains("a.webp"), is_safe, "{}", said(&output));
+        let left = left(&output, "large-asset");
+        assert_eq!(left.contains("one step of 255"), !is_safe, "{left}");
+        drop(rasp(dir.path(), &[&args[..], &["--unsafe"]].concat(), &[]));
+        assert!(has_webp(dir.path(), "site/a.webp", &picture));
+    }
+}
+
+#[test]
+fn a_style_or_a_script_that_reads_the_address_needs_a_yes() {
+    let image = "<img id=\"big\" src=\"a.png\" alt=\"x\" width=\"640\" height=\"640\">";
+    for (head, tail) in [
+        ("<style>img[src$=\".png\"]{ border: 0 }</style>\n", ""),
+        ("", "<script>big.src = big.src.replace('a', 'b')</script>"),
+        ("", "<script src=\"https://cdn.example/a.js\"></script>"),
+    ] {
+        let page = whole(head, &format!("{image}{tail}"));
+        let dir = project(&[("site/index.html", &page)]);
+        write(dir.path(), "site/a.png", heavy(&[]));
+        commit(dir.path());
+        let args = ["site", "--static-only", "--fix", "--output-format", "json"];
+        let output = rasp(dir.path(), &args, &[]);
+        assert!(!read(dir.path(), "site/index.html").contains("webp"));
+        assert!(
+            left(&output, "large-asset").contains("--unsafe"),
+            "{}",
+            said(&output)
+        );
+    }
+}
+
+#[test]
+fn a_built_site_gets_the_webp_in_its_source() {
+    let image = "<img src=\"/a.png\" alt=\"x\" width=\"640\" height=\"640\">";
+    let page = whole("", image);
+    let dir = project(&[
+        ("package.json", r#"{"scripts":{"build":"make-site"}}"#),
+        (".gitignore", "dist/\n"),
+        ("src/index.html", &page),
+        ("dist/index.html", &page),
+    ]);
+    let picture = heavy(&[]);
+    write(dir.path(), "public/a.png", &picture);
+    write(dir.path(), "dist/a.png", &picture);
+    commit(dir.path());
+    let build = "rm -rf dist; mkdir dist; cp src/index.html public/* dist/";
+    let output = fix(&dir, "dist", build);
+    assert_eq!(count(&output, "fixed"), 1, "{}", said(&output));
+    assert_eq!(
+        read(dir.path(), "src/index.html"),
+        page.replace("png", "webp")
+    );
+    assert!(has_webp(dir.path(), "public/a.webp", &picture));
+    assert!(!dir.path().join("public/a.png").exists());
+    assert_eq!(report(&output)["static"].as_array().unwrap().len(), 0);
+}
+
+#[test]
+fn a_build_that_needs_the_png_brings_everything_back() {
+    let page = whole(
+        "",
+        "<img src=\"/a.png\" alt=\"x\" width=\"640\" height=\"640\">",
+    );
+    let dir = project(&[
+        ("package.json", r#"{"scripts":{"build":"make-site"}}"#),
+        (".gitignore", "dist/\n"),
+        ("src/index.html", &page),
+        ("dist/index.html", &page),
+    ]);
+    let picture = heavy(&[]);
+    write(dir.path(), "public/a.png", &picture);
+    write(dir.path(), "dist/a.png", &picture);
+    commit(dir.path());
+    let before = untouched(&dir, "dist");
+    let build =
+        "test -e public/a.p* && rm -rf dist && mkdir dist && cp src/index.html public/* dist/";
+    let output = fix(&dir, "dist", build);
+    assert_eq!(count(&output, "undone"), 1, "{}", said(&output));
+    assert!(before == untouched(&dir, "dist"), "{}", said(&output));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_stopped_run_brings_the_pictures_back() {
+    for signal in ["TERM", "KILL"] {
+        let page = whole(
+            "",
+            "<img src=\"/a.png\" alt=\"x\" width=\"640\" height=\"640\">",
+        );
+        let dir = project(&[
+            ("package.json", r#"{"scripts":{"build":"make-site"}}"#),
+            (".gitignore", "dist/\n"),
+            ("src/index.html", &page),
+            ("dist/index.html", &page),
+        ]);
+        let picture = heavy(&[]);
+        write(dir.path(), "public/a.png", &picture);
+        write(dir.path(), "dist/a.png", &picture);
+        commit(dir.path());
+        let before = untouched(&dir, "dist");
+        let good = "rm -rf dist; mkdir dist; cp src/index.html public/* dist/";
+        let build = format!(
+            "{good}; if test ! -e public/a.png; then test -e public/a.webp && touch dist/seen; kill -{signal} $PPID; sleep 1; fi"
+        );
+        let output = fix(&dir, "dist", &build);
+        assert!(!output.status.success(), "{}", said(&output));
+        assert!(dir.path().join("dist/seen").exists(), "{}", said(&output));
+        if signal == "KILL" {
+            assert!(!dir.path().join("public/a.png").exists(), "still away");
+            let output = rasp(
+                dir.path(),
+                &["dist", "--static-only", "--fix", "--build", "false"],
+                &[],
+            );
+            assert!(
+                said(&output).contains("1 picture back"),
+                "{}",
+                said(&output)
+            );
+        }
+        assert!(
+            before == untouched(&dir, "dist"),
+            "{signal}: {}",
+            said(&output)
+        );
+    }
+}
+
 #[test]
 fn a_quote_in_a_line_comment_does_not_hide_the_source() {
     let face = "@font-face{font-family:Pen;src:url(pen.woff2)}";
@@ -2345,10 +2694,10 @@ fn empty_broken_and_binary_pages_stay() {
 
 #[test]
 fn every_finding_that_stays_has_a_reason() {
-    let page = whole("", "<img src=\"a.png\" width=\"3\" height=\"2\">")
+    let page = whole("", "<img src=\"a.gif\" width=\"3\" height=\"2\">")
         .replace("<title>x</title>", "<title></title>");
     let dir = project(&[("site/index.html", &page)]);
-    write(dir.path(), "site/a.png", vec![0; 400_000]);
+    write(dir.path(), "site/a.gif", vec![0; 400_000]);
     track(dir.path());
     let output = rasp(
         dir.path(),

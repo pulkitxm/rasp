@@ -17,6 +17,7 @@ mod names;
 mod origin;
 pub(crate) mod outcome;
 pub(super) mod page;
+mod pictures;
 mod plan;
 mod programs;
 mod remedies;
@@ -29,6 +30,7 @@ mod styles;
 mod tags;
 mod template;
 mod trial;
+mod webp;
 mod words;
 mod written;
 
@@ -44,6 +46,7 @@ use self::origin::{Nature, build_command};
 use self::outcome::{
     Known, State, Told, Treatment, fixes, left, repair, scores, still_there, without_fix,
 };
+use self::pictures::Pictures;
 use self::plan::{Cure, Plan, Planner, TOGETHER};
 use self::remedies::{Advice, Doctor};
 use self::site::{Home, Kinds, Site};
@@ -258,6 +261,18 @@ fn diagnose(case: &Case<'_>, site: &Site, sources: &Sources, report: &Report) ->
             &mut plan,
         );
     }
+    if !off(pictures::RULE) {
+        let pages = case.only.as_ref();
+        let sheets = pages.map(|only| site.sheets_of(only));
+        let pictures = Pictures {
+            site,
+            sources,
+            root: case.root,
+            only: pages.zip(sheets.as_ref()),
+            allow_unsafe: case.allow_unsafe,
+        };
+        pictures.lighten(report, &mut plan);
+    }
     plan.check();
     plan.leave_unwritable(case.root, case.dry_run);
     plan.keep_groups_whole(TOGETHER);
@@ -288,6 +303,18 @@ fn known(plan: &Plan, site: &Site) -> Known {
             *known.entry((rule, entry.page.display.clone())).or_default() += 1;
         }
     }
+    let shown = plan
+        .fixes
+        .iter()
+        .filter_map(|planned| Some(&planned.swap.as_ref()?.shown));
+    let left = plan
+        .kept
+        .iter()
+        .filter(|kept| kept.fix == pictures::RULE)
+        .filter_map(|kept| Some(&kept.places.first()?.file));
+    for path in shown.chain(left) {
+        *known.entry((pictures::RULE, path.clone())).or_default() += 1;
+    }
     known
 }
 
@@ -313,7 +340,7 @@ fn told(
         match planned.cure {
             Cure::Config => told.everywhere(rule),
             Cure::Font(_) if undone.is_none() => told.planned(rule),
-            Cure::Font(_) | Cure::Pages(_) => {}
+            Cure::Font(_) | Cure::Pages(_) | Cure::Picture => {}
         }
     }
     for found in &first.static_findings {
