@@ -269,9 +269,17 @@ fn ask(root: &Path, settings: &Settings, net: Net, pages: &mut [Page]) -> Result
     } else {
         Cache::default()
     };
+    let fragments = settings.fragments();
+    let needs_its_anchor = |target: &str| {
+        let url = Url::parse(target)
+            .ok()
+            .filter(|url| url.scheme() != "mailto");
+        url.is_some_and(|url| fragments::is_asked(&quirks::asked(&url), fragments))
+    };
+    let is_known = |target: &str| cache.holds(target) && !needs_its_anchor(target);
     let mut urls = Vec::new();
     let mut mails = Vec::new();
-    for target in places.keys().filter(|target| !cache.holds(target)) {
+    for target in places.keys().filter(|target| !is_known(target)) {
         match Url::parse(target) {
             Ok(url) if matches!(url.scheme(), "http" | "https") => urls.push(url),
             Ok(url) if url.scheme() == "mailto" => mails.push(url),

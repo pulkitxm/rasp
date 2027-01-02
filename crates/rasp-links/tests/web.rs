@@ -731,3 +731,19 @@ fn links_left_out_are_not_asked() {
     assert_eq!(outcomes(settings, &links), ["left out", "fine", "left out"]);
     assert_eq!(server.asked(), [("HEAD".to_owned(), "/new".to_owned())]);
 }
+
+#[test]
+fn a_kept_answer_says_nothing_about_an_anchor() {
+    let server =
+        Server::with(|_, _| page("200 OK", "content-type: text/html\r\n", "<p id=\"a\">x</p>"));
+    let links = [server.at("/#a"), server.at("/#b"), server.at("/")];
+    let folder = tempfile::tempdir().unwrap();
+    let without = outcomes_in(folder.path(), "include_fragments = false\n", &links);
+    assert_eq!(without, ["fine", "fine", "fine"]);
+    let before = server.asked().len();
+    assert_eq!(
+        outcomes_in(folder.path(), "", &links),
+        ["fine", "Cannot find fragment", "fine"]
+    );
+    assert_eq!(server.asked().len(), before + 1);
+}
