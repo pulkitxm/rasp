@@ -530,3 +530,13 @@ fn an_attribute_that_is_taken_out_leaves_the_others_apart() {
         assert_eq!(now, good, "{}", run.both());
     }
 }
+
+#[test]
+fn fixes_of_two_rules_leave_the_words_between_them_apart() {
+    let config = rules(&["html-aria-unsupported-elements", "trailing-whitespace"]);
+    let text = "<html role=\"a\"\naria-live=\"b\" lang=\"en\"></html>\n";
+    let dir = project(&[("rasp.toml", &config), ("a.html", text)]);
+    let run = rasp(dir.path(), &["check", "--fix"]);
+    let now = std::fs::read_to_string(dir.path().join("a.html")).unwrap();
+    assert_eq!(now, "<html lang=\"en\"></html>\n", "{}", run.both());
+}

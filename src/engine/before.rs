@@ -110,6 +110,7 @@ fn old_apply_fixes(text: &str, mut edits: Vec<Fix>) -> Option<String> {
     edits.sort_by(|a, b| b.start.cmp(&a.start).then(b.end.cmp(&a.end)));
     let mut result = text.to_owned();
     let mut floor = usize::MAX;
+    let mut removed = Vec::new();
     for edit in edits {
         if edit.end > floor
             || edit.start > edit.end
@@ -117,6 +118,23 @@ fn old_apply_fixes(text: &str, mut edits: Vec<Fix>) -> Option<String> {
             || !result.is_char_boundary(edit.end)
         {
             continue;
+        }
+        let (kept, after) = result.split_at(edit.end);
+        let (left, gone) = kept.split_at(edit.start);
+        let left = format!("{left}{}", edit.replacement);
+        let is_space = |c: Option<char>| c.is_some_and(char::is_whitespace);
+        let is_word = |c: Option<char>| c.is_some_and(|c| !c.is_whitespace());
+        if edit.end == floor
+            && removed.contains(&floor)
+            && is_space(gone.chars().next_back())
+            && is_space(text.split_at(floor).1.chars().next())
+            && is_word(after.chars().next())
+            && is_word(left.chars().next_back())
+        {
+            continue;
+        }
+        if edit.start < edit.end {
+            removed.push(edit.start);
         }
         result.replace_range(edit.start..edit.end, &edit.replacement);
         floor = edit.start;

@@ -2768,13 +2768,23 @@ pub(crate) fn apply_fixes(text: &str, edits: Vec<Fix>) -> Option<String> {
 fn apply_counted(text: &str, mut edits: Vec<Fix>) -> Option<(String, usize)> {
     edits.sort_by(|a, b| b.start.cmp(&a.start).then(b.end.cmp(&a.end)));
     let mut floor = usize::MAX;
+    let mut next = None;
     edits.retain(|edit| {
         let applies = edit.end <= floor
             && edit.start <= edit.end
             && text.is_char_boundary(edit.start)
-            && text.is_char_boundary(edit.end);
+            && text.is_char_boundary(edit.end)
+            && !(edit.end == floor && takes_the_last_space(text, edit, next));
         if applies {
+            let (had_space, after) = next
+                .filter(|_| edit.end == floor)
+                .unwrap_or_else(|| (false, first_char(text.get(edit.end..))));
+            let gone = first_char(text.get(edit.start..edit.end));
             floor = edit.start;
+            next = Some((
+                gone.map_or(had_space, char::is_whitespace),
+                first_char(Some(&edit.replacement)).or(after),
+            ));
         }
         applies
     });
@@ -2787,6 +2797,27 @@ fn apply_counted(text: &str, mut edits: Vec<Fix>) -> Option<(String, usize)> {
     }
     result.push_str(text.get(from..).unwrap_or(""));
     (result != text).then_some((result, edits.len()))
+}
+
+fn first_char(text: Option<&str>) -> Option<char> {
+    text?.chars().next()
+}
+
+fn takes_the_last_space(text: &str, edit: &Fix, next: Option<(bool, Option<char>)>) -> bool {
+    let Some((true, Some(after))) = next else {
+        return false;
+    };
+    let is_space =
+        |text: Option<&str>| text.is_some_and(|text| text.ends_with(char::is_whitespace));
+    let left = if edit.replacement.is_empty() {
+        text.get(..edit.start).unwrap_or_default()
+    } else {
+        &edit.replacement
+    };
+    is_space(text.get(edit.start..edit.end))
+        && !after.is_whitespace()
+        && !left.is_empty()
+        && !is_space(Some(left))
 }
 
 const IGNORE: &str = "rasp-ignore";
@@ -3501,6 +3532,34 @@ mod tests {
             },
         ];
         assert_eq!(apply_fixes("abc", edits).as_deref(), Some("Xb"), "applied");
+    }
+
+    #[test]
+    fn fixes_that_touch_leave_a_space_between_the_words() {
+        let without = |start, end| Fix {
+            start,
+            end,
+            replacement: String::new(),
+        };
+        for (text, edits, expected) in [
+            (
+                "<a \nb=\"c\" d>",
+                vec![without(2, 3), without(3, 10)],
+                "<a d>",
+            ),
+            ("a;\n\nb;", vec![without(2, 3), without(3, 4)], "a;\nb;"),
+            (
+                "a  \n b",
+                vec![without(1, 2), without(2, 3), without(3, 5)],
+                "a b",
+            ),
+            ("a b c d", vec![without(1, 4), without(4, 6)], "ad"),
+            ("a \n", vec![without(1, 2), without(2, 3)], "a"),
+            (" \na", vec![without(0, 1), without(1, 2)], "a"),
+        ] {
+            let found = apply_fixes(text, edits);
+            assert_eq!(found.as_deref(), Some(expected), "{text:?}");
+        }
     }
 
     #[test]
