@@ -345,7 +345,7 @@ const sections: Section[] = [
         lang: "toml",
         code: '[rules]\ncss-unknown-unit = "error"\nhtml-button-type = "error"\njson-duplicate-keys = "error"',
       },
-      "The `css-` rules read `.css` files and the `<style>` elements and `style` attributes of `.html` files, not SCSS or Less, and know the at-rules of Tailwind CSS 4, such as `@apply` and `@theme`, but not `@tailwind` and `theme()` of older versions. `html = true` in `[lint.javascript]` also runs `rasp lint` on the scripts of `.html` files. A style or a script with template tags such as `{{ }}` is named as not checked.",
+      "The `css-` rules read `.css` files and the `<style>` elements and `style` attributes of `.html` files, not SCSS or Less, and know the at-rules and functions of Tailwind CSS. `html = true` in `[lint.javascript]` also runs `rasp lint` on the scripts of `.html` files. A style or a script with template tags such as `{{ }}` is named as not checked, and so is a whole file that cannot be read because of them. Nothing is said about an attribute that a template fills in.",
     ],
   },
   {
