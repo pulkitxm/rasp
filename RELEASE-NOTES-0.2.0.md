@@ -8,7 +8,7 @@ No setting of 0.1.10 went away and none changed its meaning. What does change fo
 
 **New tables in `rasp.toml`.** `[fmt]` now takes every option of Prettier, and `style = "biome"` formats as Biome does. `[lint.javascript]` holds the rules for JavaScript and TypeScript, `[lint.actions]` the checks of GitHub workflows, `[spell]` the spelling settings, `[deadcode]` the settings for unused code and `[fmt.swift]` those for Swift. `deny_warnings = true` under `[lint]` makes `rasp lint` fail on a warning.
 
-**`rasp config migrate` moves the old configs there.** It compares the findings before and after the move and prints the result, such as "`rasp fmt` finds the same before and after [fmt]: 206 findings". When they would differ, the old config stays in use. Every setting that it cannot move is named. Settings of Black, isort and Flake8 still go into the config of ruff. RuboCop, clang-format, rustfmt, SwiftLint, ShellCheck and hadolint keep their own files.
+**`rasp config migrate` moves the old configs there.** For everything that moves into `rasp.toml` it compares the findings before and after the move and prints the result, such as "`rasp fmt` finds the same before and after [fmt]: 206 findings". When they would differ, the old config stays in use. Every setting that it cannot move is named. Settings of Black, isort and Flake8 still go into the config of ruff. RuboCop, clang-format, rustfmt, SwiftLint, ShellCheck and hadolint keep their own files.
 
 **More rules.** `rasp check` has 78 new rules for CSS, HTML and JSON, and `rasp lint` has 79 more rules for JavaScript and TypeScript that Biome has too. All but one are off until you turn them on. The one that is on is `json-duplicate-keys`.
 
@@ -18,12 +18,12 @@ No setting of 0.1.10 went away and none changed its meaning. What does change fo
 
 ## What changes for an existing project
 
-We ran 0.1.10 and 0.2.0 side by side on 208 public projects. In 161 of them `rasp run` printed the same. Four projects that had passed one of the commands now fail it, for one of the first two reasons below.
+We ran 0.1.10 and 0.2.0 side by side on 208 public projects. In more than 160 of them `rasp run` printed the same. Three projects that had passed a command now fail it, for one of the first two reasons below.
 
 **Scripts without an extension can bring new findings.** They can need formatting, and ShellCheck, ruff or mago can find something in them. Two things can happen that look odd at first:
 
 - A script with `#!/bin/sh` that uses something only bash knows, such as `&>`, cannot be formatted. `rasp fmt --check` then ends with exit code 2 and names the line. Write `#!/bin/bash`, or leave the file out.
-- ShellCheck needs very long for a few scripts. In one project the first `rasp lint` took more than a minute and a half instead of less than a second. rasp stops ShellCheck at its time limit, runs it again without the slow part and says so. The second run comes from the cache and took 0.05 seconds.
+- ShellCheck needs very long for a few scripts. In one of the 208 projects a single file keeps it busy for 84 seconds, so the first `rasp lint` there takes a minute and a half instead of less than a second. The second run comes from the cache and took 0.05 seconds.
 
 **A key that stands twice in one JSON object is an error.** Most programs keep only the last value and say nothing. Keys that hold notes may repeat: `"//"`, `"_comment"`, `"__comment"`, `"$comment"`, and `"comment"` in a file whose name starts with a dot.
 
