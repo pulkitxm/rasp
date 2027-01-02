@@ -443,30 +443,47 @@ pub(super) fn moves(files: &Files) -> Result<Vec<Move>> {
     }])
 }
 
+fn cut(
+    blocks: Vec<Block>,
+    scopes: Option<&[Block]>,
+    place: &str,
+    source: &mut Source,
+) -> Vec<Block> {
+    let Some(scopes) = scopes else {
+        return blocks;
+    };
+    let mut inside: Vec<Block> = Vec::new();
+    let mut unclear = BTreeSet::new();
+    for block in blocks {
+        for scope in scopes {
+            let (both, unknown) = block.within(scope);
+            unclear.extend(unknown);
+            if !both.files.is_empty() && !inside.contains(&both) {
+                inside.push(both);
+            }
+        }
+    }
+    if inside.is_empty() {
+        source.dropped(
+            format!("{place}includes"),
+            "Biome does not look at these files, because other `includes` leave them out",
+        );
+    } else if !unclear.is_empty() {
+        let unclear = unclear.into_iter().collect::<Vec<_>>().join(", ");
+        source.lost(
+            format!("{place}includes {unclear}"),
+            "its rules are on, and they also reach files that the `includes` above leave out",
+        );
+    }
+    inside
+}
+
 struct Where {
     exclude: Vec<String>,
     scopes: Option<Vec<Block>>,
 }
 
 impl Where {
-    fn inside(&self, blocks: Vec<Block>) -> (Vec<Block>, BTreeSet<String>) {
-        let Some(scopes) = &self.scopes else {
-            return (blocks, BTreeSet::new());
-        };
-        let mut inside: Vec<Block> = Vec::new();
-        let mut unclear = BTreeSet::new();
-        for block in blocks {
-            for scope in scopes {
-                let (both, unknown) = block.within(scope);
-                unclear.extend(unknown);
-                if !both.files.is_empty() && !inside.contains(&both) {
-                    inside.push(both);
-                }
-            }
-        }
-        (inside, unclear)
-    }
-
     fn read(config: &Json, is_linting: bool, is_sorting: bool) -> Self {
         let of_files = Places::read(config.get("files"));
         let of_linter = Places::read(config.get("linter").filter(|_| is_linting));
@@ -524,23 +541,13 @@ fn table(config: &Json, project: &Project, places: &Where, source: &mut Source) 
     let mut was_off = false;
     let own = config.get("overrides").and_then(Json::as_array);
     for (at, item) in own.into_iter().flatten().enumerate() {
-        let (blocks, unclear) = places.inside(Places::read(Some(item)).blocks());
+        let place = format!("overrides[{at}].");
+        let blocks = Places::read(Some(item)).blocks();
+        let blocks = cut(blocks, places.scopes.as_deref(), &place, source);
         if blocks.is_empty() {
-            source.dropped(
-                format!("overrides[{at}].includes"),
-                "Biome does not look at these files, because other `includes` leave them out",
-            );
             continue;
         }
-        if !unclear.is_empty() {
-            let unclear = unclear.into_iter().collect::<Vec<_>>().join(", ");
-            source.lost(
-                format!("overrides[{at}].includes {unclear}"),
-                "its rules are on, and they also reach files that linter.includes leaves out",
-            );
-        }
         let mut merged = base.clone();
-        let place = format!("overrides[{at}].");
         if let Some(over) = item.pointer("/linter/rules") {
             crate::fmt::deep_merge(&mut merged, over.clone());
             unknown(over, &place, source);
@@ -760,25 +767,25 @@ fn organize(config: &Json, table: &mut Table, source: &mut Source) {
     let only = |value: Value| Table::from_iter([(ORGANIZER.to_owned(), value)]);
     let everywhere = organizer(config);
     let places = Places::read(config.get("assist"));
+    let scopes = (!places.is_everywhere()).then(|| places.blocks());
     let mut first = Vec::new();
     if everywhere.is_some() {
         let value = organizer_setting(everywhere, source);
-        if places.is_everywhere() {
+        if let Some(blocks) = &scopes {
+            first.extend(blocks.iter().map(|block| scope(block, only(value.clone()))));
+        } else {
             let rules = table
                 .entry("rules")
                 .or_insert_with(|| Value::Table(Table::new()));
             if let Value::Table(rules) = rules {
                 put(rules, ORGANIZER, value);
             }
-        } else {
-            let blocks = places.blocks();
-            first.extend(blocks.iter().map(|block| scope(block, only(value.clone()))));
         }
         source.imported("source/organizeImports");
     }
     let mut last = Vec::new();
     let own = config.get("overrides").and_then(Json::as_array);
-    for item in own.into_iter().flatten() {
+    for (at, item) in own.into_iter().flatten().enumerate() {
         let Some(over) = item.get("assist") else {
             continue;
         };
@@ -788,6 +795,8 @@ fn organize(config: &Json, table: &mut Table, source: &mut Source) {
         if now != everywhere {
             let value = organizer_setting(now, source);
             let blocks = Places::read(Some(item)).blocks();
+            let place = format!("overrides[{at}].");
+            let blocks = cut(blocks, scopes.as_deref(), &place, source);
             last.extend(blocks.iter().map(|block| scope(block, only(value.clone()))));
         }
     }

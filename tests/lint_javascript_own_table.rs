@@ -487,6 +487,24 @@ fn an_override_of_biome_stays_inside_of_the_files_that_its_linter_reads() {
 }
 
 #[test]
+fn an_override_of_biome_sorts_no_imports_outside_of_the_files_of_assist() {
+    let biome = "{ \"linter\": { \"enabled\": false }, \"formatter\": { \"enabled\": false },\n  \"assist\": { \"includes\": [\"src/**\"], \"actions\": { \"source\": { \"organizeImports\": \"off\" } } },\n  \"overrides\": [{ \"includes\": [\"**/*.test.ts\"], \"assist\": { \"actions\": { \"source\": { \"organizeImports\": \"on\" } } } }] }\n";
+    let text =
+        "import { b } from \"./b\";\nimport { a } from \"./a\";\n\nexport const c = [a, b];\n";
+    let repo = Repo::new(&[
+        ("biome.json", biome),
+        ("package.json", "{ \"name\": \"shop\" }\n"),
+        ("src/a.test.ts", text),
+        ("tests/a.test.ts", text),
+    ]);
+    let (code, out) = repo.run(&["config", "migrate"]);
+    assert_eq!(code, 0, "{out}");
+    let (_, found) = repo.run(&["lint"]);
+    assert!(found.contains("src/a.test.ts"), "{found}");
+    assert!(!found.contains("tests/a.test.ts"), "{found}");
+}
+
+#[test]
 fn options_that_only_an_override_of_biome_sets_are_not_forgotten() {
     let biome = "{ \"linter\": { \"rules\": { \"recommended\": false, \"suspicious\": { \"noDoubleEquals\": \"error\" } } }, \"overrides\": [{ \"includes\": [\"new/**\"], \"linter\": { \"rules\": { \"suspicious\": { \"noDoubleEquals\": { \"level\": \"error\", \"options\": { \"ignoreNull\": false } } } } } }] }\n";
     let text = "export const same = (a) => a == null;\n";
