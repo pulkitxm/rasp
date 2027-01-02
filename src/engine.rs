@@ -949,10 +949,11 @@ pub(crate) fn is_in_pruned_dir(top: &Path, file: &Path, vendored: bool) -> bool 
 }
 
 fn is_ignored_below(top: &Path, file: &Path) -> bool {
+    let repository = walk::repository_around(top);
     file.ancestors()
         .skip(1)
         .flat_map(|dir| {
-            let above = dir != top && top.starts_with(dir);
+            let above = dir != top && top.starts_with(dir) && !walk::is_beyond(repository, dir);
             [
                 Some(".ignore"),
                 Some(".raspignore"),

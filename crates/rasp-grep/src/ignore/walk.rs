@@ -671,6 +671,11 @@ impl WalkBuilder {
         self
     }
 
+    pub fn above_repository(&mut self, yes: bool) -> &mut WalkBuilder {
+        self.ig_builder.above_repository(yes);
+        self
+    }
+
     pub fn ignore_case_insensitive(&mut self, yes: bool) -> &mut WalkBuilder {
         self.ig_builder.ignore_case_insensitive(yes);
         self
