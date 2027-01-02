@@ -17,7 +17,7 @@ src/lib.rs
 Checked 1 file in 201ms
 $ rasp fmt --check
 would reformat src/lib.rs  +1 -1
-✗ 1 file needs formatting, 1 file skipped
+✗ 1 file needs formatting, 1 file skipped (1 left out by its name)
 Scanned 3 files in 15ms
 $ rasp hooks run pre-commit
 rasp hooks pre-commit
