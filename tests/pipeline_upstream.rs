@@ -756,3 +756,43 @@ fn the_source_of_a_package_wins_over_the_one_of_the_root() {
     assert_eq!(after("vendor/new/b.py"), ["a"]);
     assert_eq!(after("vendor/old/b.py"), NONE);
 }
+
+#[test]
+fn a_replacement_in_the_pnpm_workspace_or_by_reference_counts() {
+    let left = r#""left": "file:./vendor/left""#;
+    for (more, pnpm) in [
+        (
+            format!(
+                r#""workspaces": ["a", "d"], "overrides": {{"left": "$left"}}, "dependencies": {{{left}}}"#
+            ),
+            None,
+        ),
+        (
+            r#""private": true"#.to_owned(),
+            Some("packages: [a, d]\noverrides:\n  left: link:./vendor/left\n"),
+        ),
+        (
+            r#""private": true"#.to_owned(),
+            Some("packages: [a, d]\noverrides:\n  other>left: file:vendor/left\n"),
+        ),
+    ] {
+        let manifest = format!(r#"{{"name": "shop", {more}}}"#);
+        let dir = project(&[
+            ("package.json", manifest.as_str()),
+            (
+                "a/package.json",
+                r#"{"name": "a", "dependencies": {"left": "1"}}"#,
+            ),
+            ("d/package.json", r#"{"name": "d"}"#),
+            ("vendor/left/index.js", "1\n"),
+            ("rasp.toml", PER_PACKAGE),
+        ]);
+        if let Some(pnpm) = pnpm {
+            write(dir.path(), "pnpm-workspace.yaml", pnpm);
+        }
+        let again = rerun_after(dir.path(), "test", || {
+            write(dir.path(), "vendor/left/index.js", "2\n");
+        });
+        assert_eq!(again, ["a"], "{manifest} {pnpm:?}");
+    }
+}
