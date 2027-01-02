@@ -821,3 +821,21 @@ fn an_option_that_toml_cannot_hold_keeps_the_eslintrc() {
         assert!(repo.exists(".eslintrc.json"), "{out}");
     }
 }
+
+#[test]
+fn every_kind_of_config_below_the_top_folder_is_named() {
+    for name in [
+        ".prettierrc",
+        "prettier.config.mjs",
+        "biome.json",
+        ".oxlintrc.json",
+        ".swift-format",
+        "typos.toml",
+        "knip.json",
+    ] {
+        let path = format!("web/{name}");
+        let repo = Repo::new(&[(&path, "{}\n")]);
+        let out = repo.rasp(&["config", "migrate"]);
+        assert!(out.contains(&format!("not read {path}: only")), "{out}");
+    }
+}

@@ -33,6 +33,16 @@ use crate::style::visible_lines;
 
 const UNREAD: usize = 5;
 const BIOME: &[&str] = &["biome.json", "biome.jsonc", ".biome.json", ".biome.jsonc"];
+const OTHERS: &[&str] = &[
+    ".oxlintrc.json",
+    ".oxlintrc.jsonc",
+    ".swift-format",
+    "_typos.toml",
+    ".typos.toml",
+    "typos.toml",
+    "knip.json",
+    "knip.jsonc",
+];
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum ConfigCommand {
@@ -344,6 +354,10 @@ fn holds_settings(path: &Path) -> bool {
     let headers: &[&str] = match name {
         ".flake8" | ".isort.cfg" => return true,
         name if eslint::is_config(name) => return true,
+        name if BIOME.contains(&name) || OTHERS.contains(&name) => return true,
+        name if name.starts_with(".prettierrc") || name.starts_with("prettier.config.") => {
+            return true;
+        }
         "setup.cfg" | "tox.ini" => &["[flake8]", "[isort]", "[tool:isort]"],
         "pyproject.toml" => &["[tool.black]", "[tool.isort]", "[tool.flake8]"],
         _ => return false,
