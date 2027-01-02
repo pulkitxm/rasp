@@ -2,7 +2,7 @@ import type { CommandGuide } from "../commands";
 
 const guide: CommandGuide = {
   group: "Agents",
-  lead: "`rasp hook` is the command a coding agent runs as a hook. It reads the agent's JSON payload on stdin, checks what the agent just changed, and answers in the format that agent reads, so the agent sees rasp's findings and fixes them in the same turn. You rarely run it yourself: [`rasp init --agents`](/docs/commands/init/) writes the hook config that calls it.",
+  lead: "`rasp hook` is the command that a coding agent runs by itself after it edits a file. It checks the file and answers in the format of that agent, so the agent sees the errors and repairs them in the same turn. You rarely run it yourself: [`rasp init --agents`](/docs/commands/init/) writes the settings that call it. For hooks of git, such as pre-commit, see [`rasp hooks`](/docs/commands/hooks/).",
   sections: [
     {
       title: "How it works",
@@ -11,14 +11,13 @@ const guide: CommandGuide = {
         {
           code: "rasp hook <claude|codex|cursor|gemini|windsurf|cline|copilot|qwen> <post-tool|stop|session-start>",
         },
-        "rasp reads the whole of stdin as JSON. It finds the project from the `cwd` field, or the first entry of `workspace_roots` or `workspaceRoots`, and falls back to the current directory. Then it loads the nearest `rasp.toml`, as `rasp check` does, and runs the event.",
+        "The agent sends a JSON text on stdin that says what it did. rasp finds the project from it, loads the nearest `rasp.toml`, as `rasp check` does, and then does what the event asks for.",
         { h3: "post-tool" },
-        "Runs after the agent edits files. rasp collects every edited path from the payload: `file_path`, `filePath`, `path`, `absolute_path` or `file`, at the top level or under `tool_input`, `tool_info`, `toolArgs`, `parameters` or `postToolUse`, including `toolArgs` sent as a JSON string. For Codex `apply_patch` calls it reads the paths from the `*** Add File:`, `*** Update File:` and `*** Move to:` lines of the patch.",
-        "Each edited file is checked with the rules from its nearest `rasp.toml`. Safe fixes are applied in place unless `[agents] autofix = false`. Only errors are sent back. Warnings are left for you, so the agent is not interrupted by style nits.",
+        "Runs after the agent edits files. Each edited file is checked with the rules from its nearest `rasp.toml`. Safe fixes are applied in place unless `[agents] autofix = false`. Only errors are sent back. Warnings are left for you, so the agent is not interrupted by small things.",
         { h3: "stop" },
-        "Runs when the agent is about to finish. rasp checks every file changed since `HEAD` plus untracked files, without fixing anything, and if there are errors it asks the agent to fix them before it stops. If the payload says a stop hook is already active (`stop_hook_active`, `stopHookActive`, or a `loop_count` above zero), rasp stays silent, so an agent never loops on the same findings. Outside a git repository the stop hook does nothing.",
+        "Runs when the agent is about to finish. rasp checks every file changed since `HEAD` plus untracked files, without fixing anything, and if there are errors it asks the agent to fix them before it stops. It asks once: when the agent says that a stop hook is already active, rasp stays silent, so an agent never goes round in circles. Outside a git repository the stop hook does nothing.",
         { h3: "session-start" },
-        "Runs when a session begins. rasp prints a short project summary: file count, languages, package managers, monorepo markers, the active rasp settings and the top-level directories. The agent starts the session knowing the project and that rasp is watching.",
+        "Runs when a session begins. rasp prints a short project summary: file count, languages, package managers, monorepo markers, the active rasp settings and the top-level directories. So the agent knows the project from the start.",
         { h3: "The report" },
         'Findings are listed one per line as `path:line:column rule message`. The list holds at most ten findings and stays under 2,000 bytes, with `+N more` at the end when it is cut. When there is nothing to report, rasp prints nothing and exits `0`. The one exception is Cline, which always gets `{"cancel":false}`.',
       ],
@@ -88,7 +87,7 @@ const guide: CommandGuide = {
     {
       title: "When to use it",
       blocks: [
-        "Let `rasp init --agents` write the hook config, then forget about it. Run `rasp hook` by hand only to see what an agent would receive, or to wire an agent setup that `rasp init` does not write, such as a user level hook file.",
+        "Let `rasp init --agents` write the hook config. Run `rasp hook` by hand only to see what an agent would receive, or to connect it where `rasp init` writes nothing, such as in your user settings.",
         "For agents without hooks, or to let the agent decide when to check, use [`rasp mcp`](/docs/commands/mcp/). Hooks and MCP work well together.",
       ],
     },
@@ -165,6 +164,28 @@ const guide: CommandGuide = {
               command: "rasp hook claude post-tool < payload.json; echo $?",
               text: "Replay a saved payload and check the exit code.",
             },
+          ],
+        },
+      ],
+    },
+    {
+      title: "What rasp reads from stdin",
+      blocks: [
+        "This matters only when you connect `rasp hook` to an agent yourself.",
+        {
+          defs: [
+            [
+              "The project",
+              "`cwd`, or the first entry of `workspace_roots` or `workspaceRoots`, or else the current directory.",
+            ],
+            [
+              "The edited files",
+              "`file_path`, `filePath`, `path`, `absolute_path` or `file`, at the top level or under `tool_input`, `tool_info`, `toolArgs`, `parameters` or `postToolUse`. `toolArgs` may also be a JSON string. For `apply_patch` of Codex, the `*** Add File:`, `*** Update File:` and `*** Move to:` lines of the patch.",
+            ],
+            [
+              "A stop hook is already active",
+              "`stop_hook_active` or `stopHookActive` is `true`, or `loop_count` is above zero.",
+            ],
           ],
         },
       ],

@@ -4,12 +4,38 @@ import explainUnknown from "../../../../tests/fixtures/docs/explain-unknown/outp
 
 const guide: CommandGuide = {
   group: "Setup",
-  lead: "`rasp explain <RULE>` prints what one native rule checks, its level in each preset, whether it autofixes, and how to configure or suppress it. Reach for it when a finding names a rule you do not recognize.",
+  lead: "Each finding of `rasp check` ends with the name of a rule. `rasp explain` says what that rule looks for, how strict it is by default, whether rasp can repair the problem, and how to change or silence the rule.",
   sections: [
     {
       title: "How it works",
       blocks: [
-        "The text of rasp's own rules, the ones `rasp rules` lists, is built into the binary and does not read `rasp.toml`, so it shows the preset defaults. For a rule of this project, such as `custom/no-legacy-fetch`, it prints what `[[custom]]` in `rasp.toml` says. For a ruff rule use `rasp lint --explain`, as described on the [rasp lint](/docs/commands/lint/) page. For the id of a rule of ruff, oxlint or another linter, the error names the command, the page or the message that explains it. Each rule also has a longer page on this site, linked from [All rules](/docs/rules/).",
+        "It knows the rules that [`rasp rules`](/docs/commands/rules/) lists, which are the rules of `rasp check`. The text is part of the program and does not read `rasp.toml`, so it shows the default levels and not yours. [All rules](/docs/rules/) has a longer page for each one.",
+        "It also knows the rules of this project, such as `custom/no-legacy-fetch`, and prints what [`[[custom]]`](/docs/configuration/#custom) in `rasp.toml` says about them.",
+        "The linters of [`rasp lint`](/docs/commands/lint/) have rules of their own. For these, the answer names the place to look:",
+        {
+          table: {
+            head: ["Rule", "Where it is explained"],
+            rows: [
+              [
+                "A rule of ruff, such as `ruff/F401`",
+                "`rasp lint --explain F401`",
+              ],
+              [
+                "A rule of oxlint, such as `eslint/no-debugger`",
+                "The page on oxc.rs that the answer names",
+              ],
+              [
+                "A rule whose name starts with `biome/`",
+                "Its page under [Rules from Biome](/docs/rules/#biome). The answer names the page of Biome",
+              ],
+              [
+                "A rule of another linter, such as `hadolint/DL3008`, or `typos`",
+                "The message beside the finding. rasp has no longer text about it",
+              ],
+            ],
+          },
+        },
+        "These answers exit `2` too, because nothing was explained.",
       ],
     },
     {

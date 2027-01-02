@@ -21,18 +21,6 @@ const seconds = (value: number | null | undefined) =>
       : `${value.toFixed(2)} s`;
 const times = (value: number | null | undefined) =>
   value == null ? "n/a" : `${value.toFixed(2)}x`;
-
-const stats = `$ rasp cache stats
-cache       /home/you/.cache/rasp/results/a11c237b94b741d1
-check       225 files, 32.1 KiB
-fmt         43 files, 7.6 KiB
-fmt-rustfmt 105 files, 13.4 KiB
-fmt-shfmt   2 files, 2.1 KiB
-spell       212 files, 44.9 KiB
-total       587 files, 100.1 KiB
-limit       1.0 GiB, all projects use 100.1 KiB; set RASP_CACHE_MAX_SIZE to change it
-ruff        34.3 KiB, removed by rasp cache clean
-Measured the cache in 5ms`;
 ---
 
 <Docs
@@ -41,10 +29,11 @@ Measured the cache in 5ms`;
 >
   <h1>Performance</h1>
   <p class="lead">
-    rasp is built to run on every save and every commit without you noticing. It
-    walks files in parallel, remembers per-file results between runs and
-    restores whole pipeline tasks from a cache. This page explains each layer,
-    what invalidates it and how to turn it off.
+    rasp is made to run on every save and every commit. It reads files on all
+    CPU cores, remembers what it found in each file, keeps the last answer of a
+    large project in memory, and restores whole tasks from a cache. All of this
+    is on by default and needs no setup. You need the details below only when a
+    run is slower than you expect.
   </p>
 
   <h2 id="layers">Four layers</h2>
@@ -105,76 +94,99 @@ Measured the cache in 5ms`;
     </tbody>
   </table>
 
-  <h2 id="parallel-walk">The parallel walk</h2>
+  <h2 id="faster">Make a run faster</h2>
   <p>
-    <code>rasp check</code>, <code>rasp fmt</code> and <code>rasp spell</code>{" "}
-    walk the project on all CPU cores, honoring <code>.gitignore</code>,{" "}
-    <a href="/docs/raspignore/">
-      <code>.raspignore</code>
-    </a>{" "}
-    and <code>files.exclude</code>, and skipping build and dependency folders,
-    and binary files. Each file is read once and every enabled rule runs on it
-    in the same pass. Formatters, linters and the spell checker are compiled
-    into the binary, so most languages need no subprocess at all.
+    The fastest file is one that rasp never reads. So name what you need when
+    you can:
   </p>
-  <p>
-    <code>rasp lint</code> runs the official tools it manages, such as
-    ShellCheck, mago or clang-tidy, several at a time: a quarter of the CPU
-    cores, at least one and at most four. Set <code>RASP_LINT_JOBS</code> to
-    change the limit, for example <code>RASP_LINT_JOBS=1</code> on a busy
-    laptop. A value that is not a whole number above 0 prints one warning and
-    the default is used. The output is the same either way, and if one tool
-    crashes, the others still report their findings.
-  </p>
-  <p>
-    Files are handed to the official tools many at a time, split over the CPU
-    cores: ShellCheck, mago, Checkstyle and PMD start once for a batch of files,
-    not once for each. When a batch runs past a{" "}
-    <a href="/docs/configuration/#limits">limit</a>, its files are tried again
-    alone or in smaller batches, so the others keep their result.
-    <code>RASP_LINT_JOBS</code> counts tools, not these processes. Java starts
-    with <code>-XX:+UseSerialGC</code>, <code>-Xss4m</code> and{" "}
-    <code>-XX:TieredStopAtLevel=1</code>. Options you set in{" "}
-    <code>JAVA_TOOL_OPTIONS</code>, <code>JDK_JAVA_OPTIONS</code> or{" "}
-    <code>_JAVA_OPTIONS</code> win.
-  </p>
-  <p>
-    ShellCheck reads every script that another one sources again, so rasp hands
-    it many scripts in small batches, spread over the CPU cores. The findings
-    are those of one ShellCheck run over all scripts. On Linux, from 64 KiB of
-    scripts on, the batches run in a private temporary copy of the project that
-    holds only the scripts, their <code>.shellcheckrc</code> and{" "}
-    <code>.editorconfig</code> files, folders and links. The kernel (Landlock)
-    keeps ShellCheck from opening anything else.
-  </p>
-  <p>
-    The copy is left out on other systems, on kernels without Landlock, for your
-    own ShellCheck that does not start under it, and when it could change a
-    finding. That is the case, for example, with <code>external-sources</code>,{" "}
-    <code>SHELLCHECK_OPTS</code>, ShellCheck settings in your home folder, an
-    absolute <code>source-path</code>, a script that sources a device or reaches
-    the project through a path outside it, a source written in character codes,
-    or a very large number of folders. Then up to 512 scripts go to one
-    ShellCheck process, on Windows fewer when their paths are long. More are
-    split into batches that carry the scripts they source, as far as rasp can
-    read those from the text.
-  </p>
-  <p>
-    To see where the time goes, set <code>RASP_TIMINGS</code> to a file. Each
-    run adds one JSON line for every official tool <code>rasp lint</code> uses
-    and one for every process it starts for a tool, with its name, its length
-    and its start in milliseconds since the first of them, its number of files
-    or arguments and its last argument:
-  </p>
-  <pre><code>RASP_TIMINGS=timings.jsonl rasp lint</code></pre>
-  <p>The fastest file is one rasp never reads. Scope runs whenever you can:</p>
   <pre><code>{`rasp check --staged
 rasp check --changed main
 rasp check --affected=origin/main
 rasp check src/payments`}</code></pre>
   <p>
-    See <a href="/docs/commands/check/">rasp check</a> and{" "}
-    <a href="/docs/monorepos/">Monorepos</a> for what each scope includes.
+    <a href="/docs/commands/check/#options">The options of rasp check</a> and{" "}
+    <a href="/docs/monorepos/">Monorepos</a> say what each of them includes.
+  </p>
+  <ul>
+    <li>
+      Leave generated files and test data out with{" "}
+      <a href="/docs/raspignore/">
+        <code>.raspignore</code>
+      </a>
+      .
+    </li>
+    <li>
+      In CI,{" "}
+      <a href="/docs/ci/#the-rasp-action">keep the caches between jobs</a>
+      .
+    </li>
+    <li>
+      To see which linter takes the time, run{" "}
+      <code>RASP_TIMINGS=timings.jsonl rasp lint</code>. See{" "}
+      <a href="#timings">how long each linter takes</a>.
+    </li>
+  </ul>
+
+  <h2 id="parallel-walk">The parallel walk</h2>
+  <p>
+    <code>rasp check</code>, <code>rasp fmt</code> and <code>rasp spell</code>{" "}
+    read the project on all CPU cores. They skip what <code>.gitignore</code>,{" "}
+    <a href="/docs/raspignore/">
+      <code>.raspignore</code>
+    </a>{" "}
+    and <code>exclude</code> under <code>[files]</code> name, build and
+    dependency folders, and binary files. Each file is read once, and every rule
+    runs on it in the same pass. Most formatters and linters and the spell
+    checker are compiled into rasp, so most languages need no other program.
+  </p>
+
+  <h3>Linters that are separate programs</h3>
+  <p>
+    <code>rasp lint</code> runs some official tools as programs of their own,
+    such as ShellCheck, mago and clang-tidy.
+  </p>
+  <ul>
+    <li>
+      Several tools run at a time: a quarter of the CPU cores, at least one and
+      at most four. <code>RASP_LINT_JOBS</code> changes that, for example{" "}
+      <code>RASP_LINT_JOBS=1</code> on a busy laptop. A value that is not a
+      whole number above 0 prints one warning, and the default is used.
+    </li>
+    <li>
+      A tool gets many files at once, split over the CPU cores. When such a
+      batch runs past a <a href="/docs/configuration/#limits">limit</a>, its
+      files are tried again in smaller batches, so the others keep their result.
+    </li>
+    <li>
+      The output is the same either way. If one tool crashes, the others still
+      report their findings.
+    </li>
+    <li>
+      Java options that you set in <code>JAVA_TOOL_OPTIONS</code>,{" "}
+      <code>JDK_JAVA_OPTIONS</code> or <code>_JAVA_OPTIONS</code> win over those
+      of rasp.
+    </li>
+    <li>
+      On Linux, ShellCheck can read its scripts from a private temporary copy of
+      them, which is faster. The findings are those of one ShellCheck run over
+      all scripts.
+    </li>
+  </ul>
+
+  <h3 id="timings">How long each linter takes</h3>
+  <p>
+    Set <code>RASP_TIMINGS</code> to a file. Each run adds one JSON line for
+    every linter and one for every process that it starts. ruff and oxlint have
+    no line:
+  </p>
+  <pre><code>RASP_TIMINGS=timings.jsonl rasp lint</code></pre>
+  <pre data-title="timings.jsonl"><code>{`{"kind":"tool","name":"cargo","start_ms":0,"ms":22,"args":6,"last":"/work/shop/Cargo.toml"}
+{"kind":"engine","name":"clippy","start_ms":0,"ms":202,"args":1,"last":""}`}</code></pre>
+  <p>
+    <code>engine</code> is a linter of rasp and <code>tool</code> a process it
+    started. <code>start_ms</code> counts from the start of the linters,{" "}
+    <code>ms</code> is how long it took, and <code>last</code> is the last
+    argument of the process.
   </p>
 
   <h2 id="the-result-cache">The result cache</h2>
@@ -222,76 +234,48 @@ rasp check src/payments`}</code></pre>
     </li>
   </ul>
 
-  <h3>How rasp decides a result is still valid</h3>
+  <h3>How rasp decides that a result is still valid</h3>
   <ol>
     <li>
-      Each command keeps its results under a key built from the rasp binary (its
-      path, version, size and modification time), the command, and the settings
-      that affect the result. For <code>rasp check</code> that is the loaded
-      configuration and any <code>--rule</code> filter. For{" "}
-      <code>rasp spell</code> it also includes the typos config file the file
-      resolves to (<code>_typos.toml</code>, <code>typos.toml</code>,{" "}
-      <code>.typos.toml</code>, <code>[tool.typos]</code> or Cargo metadata).
-      For <code>rasp fmt</code> it is the formatting options resolved for each
-      file, and for the i18n scan the <code>[i18n.usage]</code> settings. Change
-      any of them, upgrade rasp or pass another <code>--rule</code>, and the old
-      results no longer match.
+      A result belongs to one rasp binary, one command and the settings that
+      affect it, such as the rule levels for <code>rasp check</code> or the
+      formatting options for <code>rasp fmt</code>. After an update of rasp or a
+      change in <code>rasp.toml</code>, the old results no longer count.
     </li>
     <li>
-      If the file's size, modification time, change time and inode match what
-      was stored, the result is reused without reading the file. The change time
-      and inode catch edits that keep the size and restore the old modification
-      time, as <code>touch -r</code>, <code>cp -p</code>, <code>rsync -a</code>{" "}
-      or <code>tar x</code> can.
+      When the size, the times and the inode of the file are the stored ones,
+      rasp uses the result without reading the file. The change time and the
+      inode show edits that restore the old modification time, as{" "}
+      <code>touch -r</code>, <code>cp -p</code>, <code>rsync -a</code> or{" "}
+      <code>tar x</code> can.
     </li>
     <li>
-      Otherwise rasp reads the file and hashes its content. If the hash matches,
-      the result is reused, so touching a file or switching branches back and
-      forth costs a read but not a recheck.
+      Otherwise rasp reads the file and compares a hash of its content. So
+      switching branches back and forth costs a read but not a new check.
     </li>
     <li>
-      A file modified or changed in the last two seconds is never trusted by its
-      timestamps alone, because a second write in the same instant could leave
-      them unchanged. It is always hashed.
+      The times of a file that changed in the last two seconds are never
+      trusted. Such a file is always read.
     </li>
   </ol>
-  <p>
-    A result that no run has used for 30 days is dropped the next time that
-    command rewrites its <code>results.bin</code>, so the cache stays bounded on
-    long-lived machines. Scoped runs such as <code>--staged</code> never drop
-    the results of files they did not touch. All projects together are also
-    capped at 1 GiB: at most once an hour, the projects used least recently are
-    removed until the rest fit, never the one being linted. Set{" "}
-    <code>RASP_CACHE_MAX_SIZE</code> to change the cap, as{" "}
-    <a href="/docs/commands/cache/#environment">rasp cache</a> describes.
-  </p>
 
   <h3>Where it lives</h3>
   <p>
-    Results are stored in your user cache directory under{" "}
-    <code>rasp/results</code>, which is <code>~/.cache/rasp/results</code> on
-    macOS and Linux. Each project gets a folder named after a hash of its root
-    path, with one folder per command, <code>check</code>, <code>spell</code>,{" "}
-    <code>fmt</code> and <code>i18n</code>, one per cached linter, such as{" "}
-    <code>lint-shellcheck</code>, one per cached formatter, such as{" "}
-    <code>fmt-dart</code>, and a <code>root</code> file naming the project. Each
-    command keeps its results in one file, <code>results.bin</code>, sorted by a
-    hash of the file path and with a checksum on every entry. A run on the whole
-    project reads that file once; a run on a few files reads only a few
-    kilobytes of it, except on Windows, where it reads the whole file. Results
-    that changed since go to a small <code>recent.bin</code> next to it, which
-    is folded in once it holds at least a sixteenth of the project. Nothing is
-    written into your project. This is the ripgrep repository after one run of
-    <code>rasp check</code>, <code>rasp fmt --check</code> and{" "}
-    <code>rasp spell</code>:
+    Results are stored in your user cache directory, in{" "}
+    <code>~/.cache/rasp/results</code> on macOS and Linux, with one folder for
+    each project. Nothing is written into your project.{" "}
+    <a href="/docs/commands/cache/#rasp-cache-stats">
+      <code>rasp cache stats</code>
+    </a>{" "}
+    shows how much space they take.
   </p>
-  <pre><code>{stats}</code></pre>
   <p>
-    <code>rasp cache stats --all</code> reports every project on the machine and
-    counts the folders of projects that no longer exist.{" "}
-    <code>rasp cache clean</code> deletes this project's results, its task cache
-    and those leftover folders, and finishes what a stopped clean left behind.
-    See <a href="/docs/commands/cache/">rasp cache</a>.
+    The cache cleans itself: a result that no run used for 30 days goes away,
+    and when all projects together take more than 1 GiB, rasp removes the
+    projects used least recently. Set <code>RASP_CACHE_MAX_SIZE</code> to change
+    that limit, as{" "}
+    <a href="/docs/commands/cache/#environment">the variables of rasp cache</a>{" "}
+    describe.
   </p>
 
   <h3>Turning it off</h3>
@@ -405,12 +389,6 @@ rasp check src/payments`}</code></pre>
     its result cache, so a repeat run skips most of the compile. Timings under
     about 100 ms vary more from run to run than they differ between columns.
   </p>
-  <p>
-    A hook or an editor checking the file you just changed looks up only that
-    file's entry and usually rewrites only <code>recent.bin</code>, not the
-    results of the whole project.
-  </p>
-
   <h2 id="the-daemon">The daemon</h2>
   <p>
     On a project where <code>rasp check</code> takes 60 ms or longer, rasp
@@ -430,21 +408,14 @@ rasp check src/payments`}</code></pre>
     tasks it depends on. If a run with the same hash already passed, its output
     is replayed and its <code>outputs</code> are restored, and the task is
     reported as cached. The cache lives in <code>.rasp/cache</code> in the
-    project, which <code>rasp init --ci github</code> adds to{" "}
-    <code>.gitignore</code> and the GitHub Action saves between jobs.
+    project.
   </p>
   <p>
     Many tasks of a monorepo can depend on the same package. On macOS and Linux,
-    one run remembers the files of such a package and reads them again only when
-    the size, a timestamp or the inode of a file or folder in it, or an ignore
-    file, changed. A file whose change time is older than the remembered one, or
-    lies in the future, is read again too. When the clock was set back during
-    the run, rasp forgets what it remembered and reads everything again. Windows
-    gives rasp no change time, so there it reads the files for every task.
-  </p>
-  <p>
-    That costs time on Windows. In made-up monorepos whose tasks do nothing, a
-    run with nothing cached took about 1.5 s for 60 packages and 75 s for 500
+    rasp reads the files of such a package once in a run and again only when
+    something in it changed. Windows gives rasp no change time, so there it
+    reads the files for every task. In made-up monorepos whose tasks do nothing,
+    a run with nothing cached took about 1.5 s for 60 packages and 75 s for 500
     packages on a Windows runner of GitHub, against 0.1 s and 1.4 s on a Linux
     runner. A run with everything cached stays fast on Windows: about 0.2 s and
     1.5 s.
@@ -460,12 +431,16 @@ rasp check src/payments`}</code></pre>
   <dl>
     <dt>A result looks stale</dt>
     <dd>
-      Results are keyed by content and configuration, so this should not happen.
-      If you suspect it, run the command with <code>RASP_NO_CACHE=1</code> to
-      compare, then <code>rasp cache clean</code>, and please report it.
+      This should not happen, because a changed file or setting is always
+      checked again. To compare, run the command with{" "}
+      <code>RASP_NO_CACHE=1</code>. If the two differ, run{" "}
+      <code>rasp cache clean</code> and report it.
     </dd>
     <dt>The first run after an upgrade is slow</dt>
-    <dd>Expected. A new binary starts with an empty cache.</dd>
+    <dd>
+      A new version of rasp does not use the results of the old one, so it
+      checks everything once.
+    </dd>
     <dt>Windows and restored timestamps</dt>
     <dd>
       Windows does not expose a change time to rasp, so the stamp there is the

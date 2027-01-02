@@ -2,7 +2,7 @@ import type { CommandGuide } from "../commands";
 
 const guide: CommandGuide = {
   group: "Search and count",
-  lead: "`rasp files` finds files and directories by name. You can search by regex, glob, extension, type, size or age and run a command on each match. It replaces fd 10.5.2, with the same results and every fd flag except `--gen-completions`. On Windows, paths print with `/`, as in every rasp command; `--path-separator` still overrides it.",
+  lead: "`rasp files` finds files and directories by name. You can search by a part of the name, a glob, an extension, a type, a size or an age, and run a command on each match. It skips hidden and ignored files. It replaces fd 10.5.2, with the same flags and the same results.",
   sections: [
     {
       title: "How it works",
@@ -12,6 +12,61 @@ const guide: CommandGuide = {
         "Matching is smart case: a pattern in lowercase matches any case, and a pattern with an uppercase letter is case sensitive. `-i` and `-s` force one or the other.",
         "The walk skips hidden entries and anything matched by `.gitignore` (inside a git repository), `.ignore`, `.fdignore`, `.raspignore`, and the global ignore files `fd/ignore` and `rasp/ignore` in your config directory (`~/.config` on Linux and macOS, `%APPDATA%` on Windows). Ignore files in parent directories apply too.",
         "`rasp files` does not read `rasp.toml`. Results are printed as they are found, so their order can change between runs. Use `--list-details` or pipe to `sort` when you need a stable order.",
+      ],
+    },
+    {
+      title: "Recipes",
+      blocks: [
+        {
+          recipes: [
+            {
+              command: "rasp files cart",
+              text: "Find every file and directory whose name contains `cart`.",
+            },
+            {
+              command: "rasp files -g '*.test.ts'",
+              text: "Find test files with a glob.",
+            },
+            { command: "rasp files -e py", text: "List every Python file." },
+            { command: "rasp files -t d", text: "List directories only." },
+            {
+              command: "rasp files -H ci",
+              text: "Include hidden paths, such as `.github/workflows/ci.yml`.",
+            },
+            {
+              command: "rasp files -u -e txt",
+              text: "Include files that `.gitignore` or `.raspignore` hide.",
+            },
+            {
+              command: "rasp files -p 'src/.*\\.ts$'",
+              text: "Match against the full path to find TypeScript files under `src`.",
+            },
+            {
+              command: "rasp files -E tests -e ts",
+              text: "Find TypeScript files outside `tests`.",
+            },
+            {
+              command: "rasp files -e ts --format '{/.}'",
+              text: "Print only the base name of each match, without its extension.",
+            },
+            {
+              command: "rasp files -e ts -X wc -l",
+              text: "Count lines in every TypeScript file with one `wc` call.",
+            },
+            {
+              command: "rasp files -0 -e ts | xargs -0 echo",
+              text: "Pass results safely to `xargs`, even with spaces in names.",
+            },
+            {
+              command: "rasp files cart --changed-within 1h",
+              text: "Find matching files modified in the last hour.",
+            },
+            {
+              command: "rasp files -q cart && echo found",
+              text: "Use the exit code to check whether anything matches.",
+            },
+          ],
+        },
       ],
     },
     {
@@ -258,7 +313,7 @@ const guide: CommandGuide = {
         {
           code: "$ rasp files\nsrc/\nsrc/cart.py\nsrc/cart.ts\nsrc/checkout.ts\ntests/\ntests/cart.test.ts\nFound 6 files in 5ms",
         },
-        "The last line goes to stderr and only when stderr is a terminal, so `rasp files | xargs ...` and redirects get the paths alone. `--quiet` drops it.",
+        "The last line goes to stderr and only when stderr is a terminal, so `rasp files | xargs ...` and redirects get the paths alone. `--quiet` drops it. On Windows, paths print with `/`, as in every rasp command, unless you set `--path-separator`.",
         {
           table: {
             head: ["Code", "Meaning"],
@@ -274,61 +329,6 @@ const guide: CommandGuide = {
               ["`2`", "An unknown flag or a bad argument."],
             ],
           },
-        },
-      ],
-    },
-    {
-      title: "Recipes",
-      blocks: [
-        {
-          recipes: [
-            {
-              command: "rasp files cart",
-              text: "Find every file and directory whose name contains `cart`.",
-            },
-            {
-              command: "rasp files -g '*.test.ts'",
-              text: "Find test files with a glob.",
-            },
-            { command: "rasp files -e py", text: "List every Python file." },
-            { command: "rasp files -t d", text: "List directories only." },
-            {
-              command: "rasp files -H ci",
-              text: "Include hidden paths, such as `.github/workflows/ci.yml`.",
-            },
-            {
-              command: "rasp files -u -e txt",
-              text: "Include files that `.gitignore` or `.raspignore` hide.",
-            },
-            {
-              command: "rasp files -p 'src/.*\\.ts$'",
-              text: "Match against the full path to find TypeScript files under `src`.",
-            },
-            {
-              command: "rasp files -E tests -e ts",
-              text: "Find TypeScript files outside `tests`.",
-            },
-            {
-              command: "rasp files -e ts --format '{/.}'",
-              text: "Print only the base name of each match, without its extension.",
-            },
-            {
-              command: "rasp files -e ts -X wc -l",
-              text: "Count lines in every TypeScript file with one `wc` call.",
-            },
-            {
-              command: "rasp files -0 -e ts | xargs -0 echo",
-              text: "Pass results safely to `xargs`, even with spaces in names.",
-            },
-            {
-              command: "rasp files cart --changed-within 1h",
-              text: "Find matching files modified in the last hour.",
-            },
-            {
-              command: "rasp files -q cart && echo found",
-              text: "Use the exit code to check whether anything matches.",
-            },
-          ],
         },
       ],
     },

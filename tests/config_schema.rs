@@ -353,6 +353,7 @@ const EXAMPLES_PER_PAGE: &[(&str, usize)] = &[
     ("site/src/pages/docs/local-ci.astro", 2),
     ("site/src/pages/docs/maintaining-config.astro", 10),
     ("site/src/pages/docs/monorepos.astro", 3),
+    ("site/src/pages/docs/raspignore.astro", 1),
     ("site/src/pages/docs/rules/[id].astro", 2),
     ("site/src/pages/docs/rules/biome/[name].astro", 1),
     ("site/src/pages/docs/rules/index.astro", 2),

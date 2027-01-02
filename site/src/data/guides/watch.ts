@@ -2,8 +2,40 @@ import type { CommandGuide } from "../commands";
 
 const guide: CommandGuide = {
   group: "Check and fix",
-  lead: "`rasp watch` keeps checking while you work. After every save it runs the native checks, the linters and the dead code search again, but only on the files that changed and on the files whose result depends on them, and prints what is new, what is fixed and what remains. With `--fix` and `--fmt` it also repairs and formats each file you save.",
+  lead: "`rasp watch` keeps checking while you work. After every save it runs the native checks, the linters and the dead code search again, but only on the files that changed and on the files whose result depends on them, and prints what is new, what is fixed and what remains. With `--fix` and `--fmt` it also repairs and formats each file you save. Press Ctrl-C to stop it.",
   sections: [
+    {
+      title: "Try it",
+      blocks: [
+        "Start it in a terminal next to your editor:",
+        { code: "rasp watch" },
+        "Save a file with an unused import in it, and a few milliseconds later rasp prints one line for each finding and a summary:",
+        {
+          code: "new   src/price.py:1:8 error `os` imported but unused ruff/F401\nleft  src/tax.py:2:19 error Undefined name `rate` ruff/F821\n✗ 1 new, 0 fixed, 2 remaining (2 errors and 0 warnings) · checked 1 file in 34ms",
+        },
+        "Remove the import and save again:",
+        {
+          code: "fixed src/price.py:1:8 error `os` imported but unused ruff/F401\nleft  src/tax.py:2:19 error Undefined name `rate` ruff/F821\n✗ 0 new, 1 fixed, 1 remaining (1 error and 0 warnings) · checked 1 file in 29ms",
+        },
+        "More ways to start it:",
+        {
+          recipes: [
+            {
+              command: "rasp watch src tests",
+              text: "Watch two folders only.",
+            },
+            {
+              command: "rasp watch --fix --fmt",
+              text: "Repair and format each file you save.",
+            },
+            {
+              command: "rasp watch --only check,lint",
+              text: "Leave the search for unused code out.",
+            },
+          ],
+        },
+      ],
+    },
     {
       title: "How it works",
       blocks: [
@@ -64,8 +96,9 @@ const guide: CommandGuide = {
           },
         },
         { h3: "What it does not check" },
-        "Files that `.gitignore`, `.ignore`, `.git/info/exclude`, `.raspignore` or `files.exclude` leave out are never checked, fixed or formatted, also when you save them, and neither are `node_modules` and the other [default excludes](/docs/raspignore/). A save that leaves the text as it was checks that file again and prints only when its findings changed. On Linux and macOS so do new permissions. rasp does this three times for a file, and then not before something else changes. When a file and a link to it have the same finding, it is shown at the file. A link to a file or config outside the project is read when rasp starts, when the link is new and when a config changes, not when that file changes.",
-        "You can send the output to a file in the project, as in `rasp watch > watch.log`. rasp sees that the file holds its own summaries, says so once and does not watch that file. Send filtered output, as in `rasp watch | grep new`, to a file outside the project: rasp cannot recognize it, and each run would start another one, at most about one a second.",
+        "rasp never checks, fixes or formats a file that `.gitignore`, `.ignore`, `.git/info/exclude`, `.raspignore` or `exclude` under `[files]` leaves out, also when you save it. The same holds for `node_modules` and the other [folders that rasp leaves out by default](/docs/raspignore/#how-rasp-chooses-files).",
+        "A link to a file or config outside the project is read when rasp starts, when the link is new and when a config changes, not when that file changes.",
+        { h3: "Many changes at once" },
         "Changes that arrive together, such as a branch switch or a code generator that writes hundreds of files, are checked in one run. A change made during a run is checked right after it.",
         'A change outside the project starts no run, also when a config in the project names that file, as in `extend = "../shared/ruff.toml"`. Start `rasp watch` again after such a change.',
       ],
@@ -80,7 +113,7 @@ const guide: CommandGuide = {
             "Next to a coding agent that edits many files.",
           ],
         },
-        "In CI and in git hooks, run [rasp check](/docs/commands/check/) and [rasp lint](/docs/commands/lint/) instead. To rerun a build or a test when files change, use a task runner; `rasp watch` runs checks only.",
+        "In CI and in git hooks, run [rasp check](/docs/commands/check/) and [rasp lint](/docs/commands/lint/) instead. `rasp watch` runs checks only. It does not rerun a build or a test when files change.",
       ],
     },
     {
@@ -112,18 +145,42 @@ const guide: CommandGuide = {
             },
           ],
         },
-        "`--fix` and `--fmt` rewrite only files whose text you change while rasp watches, never the rest of the project, not the files that a changed ignore file brings back, and not a file that you only move or rename. A file that rasp wrote itself does not start another fix.",
-        "Files that git writes, as in a branch switch, a merge or a rebase, are checked but not rewritten: rasp leaves a file alone when its text is what the git index holds or when it has a merge conflict, and writes nothing while git holds `index.lock`. So a file that you save and `git add` at once stays as you saved it. A file of your own that you save in that time is fixed when the lock is gone. For this rasp needs the `git` command; without it, files from a branch switch are fixed and formatted like your own.",
+        { h3: "Which files --fix and --fmt write" },
+        "They rewrite only a file whose text you change while rasp watches, and never the rest of the project. These stay as they are:",
+        {
+          list: [
+            "a file that you only move or rename, and files that a changed ignore file brings back;",
+            "files that git writes, as in a branch switch, a merge or a rebase, and files with a merge conflict;",
+            "a file whose text is what the git index holds, so a file that you save and `git add` at once stays as you saved it;",
+            "every file while git holds `index.lock`. A file that you save in that time is fixed when the lock is gone.",
+          ],
+        },
+        "rasp uses the `git` command to see this. Without it, files from a branch switch are fixed and formatted like your own.",
         "You can keep saving while rasp fixes a file. When the file on disk is no longer the text that rasp read, rasp leaves your version in place and starts again with it.",
-        "rasp checks a file at once, but writes it only when the program that saves it is done. On Linux rasp asks the system whether a program still has the file open for writing, and looks again right before it replaces the file, so a program that writes slowly keeps all of its text. rasp cannot see the open files of other users and other containers; there it waits until the program closes the file, or has written nothing for 30 seconds. On macOS and Windows it waits until the file has not changed for 300 milliseconds, so a program that pauses longer and then goes on writing to the same open file can lose that text there: leave such files, for example logs, out of the project or out of `--fmt`. A file that is written through another hard link is only noticed when that link is in the project too.",
+        { h3: "Programs that write slowly" },
+        "rasp writes a file only when the program that saves it is done:",
+        {
+          table: {
+            head: ["System", "How rasp knows"],
+            rows: [
+              [
+                "Linux",
+                "It asks the system whether a program still has the file open for writing. It cannot see the open files of other users and other containers. There it waits until the program closes the file, or has written nothing for 30 seconds.",
+              ],
+              [
+                "macOS and Windows",
+                "It waits until the file has not changed for 300 milliseconds. A program that pauses longer and then goes on writing to the same open file can lose that text.",
+              ],
+            ],
+          },
+        },
+        "So leave files that a program keeps writing to, such as logs, out of the project or out of `--fmt`.",
       ],
     },
     {
       title: "Output and exit codes",
       blocks: [
-        {
-          code: "new   src/cart.ts:4:3 warn debug leftover `console.log(` debug-leftovers\nfixed src/price.py:1:8 error `os` imported but unused ruff/F401\nleft  src/tax.py:9:12 error Undefined name `rate` ruff/F821\n✗ 1 new, 1 fixed, 2 remaining (1 error and 1 warning) · checked 2 files in 38ms",
-        },
+        "Each line starts with a word that says what happened to the finding:",
         {
           defs: [
             [
@@ -169,14 +226,6 @@ const guide: CommandGuide = {
       ],
     },
     {
-      title: "Examples",
-      blocks: [
-        {
-          code: "rasp watch\nrasp watch src tests\nrasp watch --fix --fmt\nrasp watch --only check,lint",
-        },
-      ],
-    },
-    {
       title: "Common problems",
       blocks: [
         {
@@ -190,6 +239,14 @@ const guide: CommandGuide = {
               [
                 "Changes on a network drive or in a shared container folder are not seen",
                 "Those file systems often send no change events. Run rasp on the machine that holds the files.",
+              ],
+              [
+                "Output sent to a file starts new runs",
+                "`rasp watch > watch.log` in the project is fine: rasp sees that the file holds its own summaries, says so once and does not watch it. It cannot recognize filtered output, as in `rasp watch | grep new > new.log`, so send that to a file outside the project.",
+              ],
+              [
+                "A save through another hard link is not noticed",
+                "rasp notices it only when that link is in the project too.",
               ],
               [
                 "The first summary has fewer findings than the second",
