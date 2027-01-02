@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use crate::constraint::{self, Expr};
 
 use super::ESCAPE;
@@ -124,9 +126,16 @@ impl Fixer<'_> {
         }
     }
 
-    fn has_a_note(&self) -> bool {
+    fn has_a_note(&self, expression: &Expr) -> bool {
+        let tags: HashSet<&str> = expression.tags().into_iter().collect();
+        let has_other_tags = |text| {
+            constraint::parse(text).is_ok_and(|expr| expr.tags().iter().any(|t| !tags.contains(t)))
+        };
         let mut plus = self.build.plus.iter();
-        plus.any(|pos| constraint::has_more_than_tags(self.comment_text_at(*pos)))
+        plus.any(|pos| {
+            let text = self.comment_text_at(*pos);
+            constraint::has_more_than_tags(text) || has_other_tags(text)
+        })
     }
 
     fn push_as_written(&self, block: &mut Vec<u8>, lines: &[usize]) {
@@ -139,7 +148,7 @@ impl Fixer<'_> {
         let mut block = Vec::new();
         if let Some(expression) = self.build_expression() {
             self.push_line(&mut block, &format!("//go:build {expression}"));
-            if self.has_a_note() {
+            if self.has_a_note(&expression) {
                 self.push_as_written(&mut block, &self.build.plus);
             } else if !self.build.plus.is_empty() {
                 let lines = constraint::plus_build_lines(&expression)
