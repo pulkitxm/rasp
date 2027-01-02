@@ -541,6 +541,10 @@ fn table(config: &Json, project: &Project, places: &Where, source: &mut Source) 
     let mut was_off = false;
     let own = config.get("overrides").and_then(Json::as_array);
     for (at, item) in own.into_iter().flatten().enumerate() {
+        let globals = own_globals(item);
+        if item.get("linter").is_none() && globals.is_empty() {
+            continue;
+        }
         let place = format!("overrides[{at}].");
         let blocks = Places::read(Some(item)).blocks();
         let blocks = cut(blocks, places.scopes.as_deref(), &place, source);
@@ -582,7 +586,6 @@ fn table(config: &Json, project: &Project, places: &Where, source: &mut Source) 
                 missing.add(name, now, in_force, &mut rules, source);
             }
         }
-        let globals = own_globals(item);
         if !rules.native.is_empty() {
             has_native = true;
             if let Ok(reach) = &reach {

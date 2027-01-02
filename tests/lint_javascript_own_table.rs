@@ -505,6 +505,19 @@ fn an_override_of_biome_sorts_no_imports_outside_of_the_files_of_assist() {
 }
 
 #[test]
+fn an_override_of_biome_for_the_imports_alone_is_not_held_against_the_linter() {
+    let biome = "{ \"formatter\": { \"enabled\": false }, \"linter\": { \"includes\": [\"src/**\"] },\n  \"assist\": { \"actions\": { \"source\": { \"organizeImports\": \"off\" } } },\n  \"overrides\": [{ \"includes\": [\"tests/**\"], \"assist\": { \"actions\": { \"source\": { \"organizeImports\": \"on\" } } } }] }\n";
+    let repo = Repo::new(&[
+        ("biome.json", biome),
+        ("package.json", "{ \"name\": \"shop\" }\n"),
+        ("src/a.js", "export const a = 1;\n"),
+    ]);
+    let (code, out) = repo.run(&["config", "migrate"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(!out.contains("Biome does not look at these files"), "{out}");
+}
+
+#[test]
 fn options_that_only_an_override_of_biome_sets_are_not_forgotten() {
     let biome = "{ \"linter\": { \"rules\": { \"recommended\": false, \"suspicious\": { \"noDoubleEquals\": \"error\" } } }, \"overrides\": [{ \"includes\": [\"new/**\"], \"linter\": { \"rules\": { \"suspicious\": { \"noDoubleEquals\": { \"level\": \"error\", \"options\": { \"ignoreNull\": false } } } } } }] }\n";
     let text = "export const same = (a) => a == null;\n";
