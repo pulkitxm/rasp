@@ -5,7 +5,7 @@ description: Run a project's CI on this machine with rasp ci, import it from Git
 
 # CI on this machine
 
-No `rasp` on the `PATH`? Use `npx @pulkitxm/rasp`. When it does not know a command below, update it.
+No `rasp` on the `PATH`? Use `npx @pulkitxm/rasp`. When it does not know a command, update it.
 
 ## Run it
 
@@ -16,8 +16,9 @@ rasp ci
 It runs the `ci` pipeline of `rasp.toml`, or `check`, `fmt` and `lint` when there is none.
 
 - Exit `0`: every task passed.
-- Exit `1`: at least one task failed. The output ends with the command that runs only that task. Repair the cause, run that command, then `rasp ci` again. When a tool, a compiler target or a service is missing here, install it or tell the user: that is not a fault of the code.
-- Exit `2`: it could not start, for example because `rasp.toml` is not valid. Read why.
+- Too much output: `rasp run ci --quiet` prints one line per task.
+- Exit `1`: at least one task failed. The output ends with the command that runs only that task. Repair the cause, run that command, then `rasp ci` again. When a tool or service is missing here, install it or tell the user: the code is not at fault.
+- Exit `2`: it could not start. Read why.
 
 ## Import the CI the project has
 
