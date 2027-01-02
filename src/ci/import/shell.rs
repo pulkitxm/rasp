@@ -14,6 +14,7 @@ pub(super) struct Command {
     pub(super) sets: Vec<(String, String)>,
     pub(super) defines: Option<String>,
     pub(super) given_to_uv: Option<Words>,
+    pub(super) given_to_a_manager: Option<(&'static str, Words)>,
 }
 
 pub(super) fn joined(script: &str) -> String {
@@ -685,6 +686,7 @@ fn unwrapped(words: &[String]) -> Command {
     let mut values: &[&str] = &[];
     let mut rest = words;
     let mut runs_python = false;
+    let mut in_environment = false;
     while let Some((first, after)) = rest.split_first() {
         if first == "function" {
             command.defines = after.first().cloned();
@@ -742,12 +744,23 @@ fn unwrapped(words: &[String]) -> Command {
         if *wrapper == ["uv", "run"] {
             command.given_to_uv = Some(rest.to_vec());
         }
+        if let [manager @ ("hatch" | "pdm"), "run"] = *wrapper {
+            command.given_to_a_manager = Some((manager, rest.to_vec()));
+            let filters = rest.iter().take_while(|word| word.starts_with('+')).count();
+            rest = rest.get(filters..).unwrap_or_default();
+            in_environment = *manager == "hatch";
+        }
         if *wrapper == ["flock"] {
             let options = rest.iter().take_while(|word| word.starts_with('-')).count();
             rest = rest.get(options + 1..).unwrap_or_default();
         }
     }
     command.words = rest.to_vec();
+    if let Some(first) = command.words.first_mut().filter(|_| in_environment)
+        && let Some((_, called)) = first.split_once(':')
+    {
+        *first = called.to_owned();
+    }
     if let Some(flag) = python_program(rest, 'c').and_then(|at| command.words.get_mut(at)) {
         "-c".clone_into(flag);
     }

@@ -579,9 +579,9 @@ impl std::ops::Deref for Root {
     }
 }
 
-type Judged = Result<(), String>;
+pub(super) type Judged = Result<(), String>;
 
-fn judged(why: Option<String>) -> Judged {
+pub(super) fn judged(why: Option<String>) -> Judged {
     why.map_or(Ok(()), Err)
 }
 
@@ -772,6 +772,10 @@ impl Project {
             .borrow_mut()
             .visited
             .insert((self.dir.clone(), what.to_owned()))
+    }
+
+    pub(super) fn is_endless(&self) -> bool {
+        self.seen.borrow().visited.len() > MOST_QUESTIONS
     }
 
     fn git(&self, args: &[&str]) -> Vec<String> {
@@ -2743,6 +2747,11 @@ fn risk_of_one(command: &Command, project: &Project) -> Option<String> {
         if let Some(why) = risk_of_uv(&given, project) {
             return Some(why);
         }
+    }
+    if let Some((manager, given)) = &command.given_to_a_manager
+        && let Some(judged) = runners::risk_of_own_script(manager, given, project)
+    {
+        return judged.err();
     }
     let removes = words
         .first()

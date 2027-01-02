@@ -644,6 +644,163 @@ fn risk_of_alias(rest: &[String], project: &Project) -> Option<String> {
     (!is_itself).then(|| risk::risk_in(&format!("cargo {line}"), project))?
 }
 
+const LONGEST: usize = 10_000;
+
+fn is_named(name: &str, table: &toml::Table) -> bool {
+    table.get("key").and_then(toml::Value::as_str) == Some(name)
+}
+
+fn in_overrides<'a>(name: &str, from: &'a toml::Value, found: &mut Vec<&'a toml::Value>) {
+    match from {
+        toml::Value::Table(table) if is_named(name, table) => found.extend(table.get("value")),
+        toml::Value::Table(table) => table
+            .values()
+            .for_each(|value| in_overrides(name, value, found)),
+        toml::Value::Array(values) => values
+            .iter()
+            .for_each(|value| in_overrides(name, value, found)),
+        _ => {}
+    }
+}
+
+fn hatch_script(name: &str, environment: &str, project: &Project) -> Option<Vec<String>> {
+    let table = |file: &str| toml::from_str::<toml::Value>(&project.script(file)?).ok();
+    let own = table("hatch.toml");
+    let whole = table("pyproject.toml");
+    let all = own
+        .as_ref()
+        .and_then(|own| own.get("envs"))
+        .or_else(|| whole.as_ref()?.get("tool")?.get("hatch")?.get("envs"))?;
+    let mut environment = environment.split('.').next()?.to_owned();
+    for _ in 0..DEEPEST {
+        let own = all.get(&environment);
+        let script = own.and_then(|own| own.get("scripts")?.get(name));
+        if let Some(script) = script {
+            let mut values = vec![script];
+            if let Some(overrides) = own.and_then(|own| own.get("overrides")) {
+                in_overrides(name, overrides, &mut values);
+            }
+            return Some(values.into_iter().flat_map(lines_of).collect());
+        }
+        let is_alone = own
+            .and_then(|own| own.get("detached"))
+            .is_some_and(|detached| detached.as_bool() == Some(true));
+        if is_alone || environment == "default" {
+            return None;
+        }
+        environment = own
+            .and_then(|own| own.get("template")?.as_str())
+            .unwrap_or("default")
+            .to_owned();
+    }
+    None
+}
+
+fn lines_of(script: &toml::Value) -> Vec<String> {
+    match script {
+        toml::Value::String(line) => vec![line.clone()],
+        toml::Value::Array(lines) => lines
+            .iter()
+            .filter_map(|line| Some(line.as_str()?.to_owned()))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn pdm_script(name: &str, project: &Project) -> Option<Vec<String>> {
+    let whole: toml::Value = toml::from_str(&project.script("pyproject.toml")?).ok()?;
+    let all = whole.get("tool")?.get("pdm")?.get("scripts")?;
+    let script = all.get(name).filter(|_| name != "_")?;
+    let own = |script: &toml::Value| {
+        let part = |key: &str| script.get(key);
+        part("composite").map_or_else(
+            || {
+                let run = part("cmd").or_else(|| part("shell")).unwrap_or(script);
+                let call = part("call").is_some().then(|| "$call".to_owned());
+                vec![call.unwrap_or_else(|| words_of(run))]
+            },
+            lines_of,
+        )
+    };
+    let hook = |when: &str| all.get(format!("{when}_{name}"));
+    let all = [hook("pre"), Some(script), hook("post")];
+    Some(all.into_iter().flatten().flat_map(own).collect())
+}
+
+fn with_arguments(line: &str, given: &str, appends: bool) -> String {
+    let mut out = String::new();
+    let mut rest = line;
+    let mut is_told = false;
+    while let Some((before, after)) = rest.split_once("{args") {
+        let Some((otherwise, next)) = after.split_once('}') else {
+            break;
+        };
+        out.push_str(before);
+        out.push_str(if given.is_empty() {
+            otherwise.trim_start_matches(':')
+        } else {
+            given
+        });
+        is_told = true;
+        rest = next;
+    }
+    out.push_str(rest);
+    if appends && !is_told && !given.is_empty() {
+        out.push(' ');
+        out.push_str(given);
+    }
+    out
+}
+
+pub(super) fn risk_of_own_script(
+    manager: &str,
+    given: &[String],
+    project: &Project,
+) -> Option<risk::Judged> {
+    let skipped = given
+        .iter()
+        .take_while(|word| word.starts_with(['+', '-']))
+        .count();
+    let (called, arguments) = given.get(skipped..)?.split_first()?;
+    let arguments: Vec<String> = arguments.iter().map(|word| quoted(word)).collect();
+    let arguments = arguments.join(" ");
+    let is_hatch = manager == "hatch";
+    let (environment, name) = called
+        .split_once(':')
+        .filter(|_| is_hatch)
+        .unwrap_or(("default", called));
+    let find = |name: &str| {
+        if is_hatch {
+            hatch_script(name, environment, project)
+        } else {
+            pdm_script(name, project)
+        }
+    };
+    let lines = find(name)?;
+    if arguments.len() > LONGEST || project.is_endless() {
+        return Some(Err(risk::TOO_MANY.to_owned()));
+    }
+    if !project.first_visit(&format!("{manager}:{called} {arguments}")) {
+        return Some(Ok(()));
+    }
+    let project = project.deeper();
+    let why = lines.iter().find_map(|line| {
+        let line = with_arguments(line, &arguments, !is_hatch);
+        let line = line.trim_start_matches("- ");
+        let (first, rest) = line.split_once(' ').unwrap_or((line, ""));
+        let is_another = first != name && find(first).is_some();
+        let line = if is_another && is_hatch {
+            format!("hatch run {environment}:{first} {rest}")
+        } else if is_another {
+            format!("pdm run {first} {rest}")
+        } else {
+            line.to_owned()
+        };
+        risk::risk_in(&line, &project)
+    });
+    Some(risk::judged(why))
+}
+
 pub(super) fn risk_of_runner(name: &str, rest: &[String], project: &Project) -> Option<String> {
     let judge = match name {
         "tox" => risk_of_tox,

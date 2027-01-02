@@ -3867,6 +3867,86 @@ fn a_job_that_only_judges_the_others_is_named_as_that() {
 }
 
 #[test]
+fn the_scripts_of_hatch_and_pdm_are_followed() {
+    let project = r#"
+[tool.hatch.envs.default.scripts]
+all = ["hatch run style:check", "hatch run types:check"]
+cov = "pytest --cov <args:tests>"
+[tool.hatch.envs.test.scripts]
+run = "python -m unittest discover -s <args:tests>"
+_cover = ["coverage run -m unittest", "coverage xml"]
+cover = "run"
+ship = "run"
+[[tool.hatch.envs.test.matrix]]
+python = ["3.12", "3.13"]
+[tool.hatch.envs.test.overrides]
+matrix.kind.scripts = [
+    { key = "cover", value = "_cover", if = ["default"] },
+    { key = "ship", value = "twine upload dist/*", if = ["default"] },
+]
+[tool.hatch.envs.style]
+detached = true
+[tool.hatch.envs.style.scripts]
+lint = ["ruff check src <args>"]
+check = ["black --check src", "lint"]
+fix = ["lint --fix"]
+again = ["again", "again2 x", "again2 y"]
+again2 = ["again3 <args> a <args>", "again3 <args> b <args>"]
+again3 = ["again4 <args> a <args>", "again4 <args> b <args>"]
+again4 = ["again2 <args> a <args>", "again2 <args> b <args>"]
+[tool.hatch.envs.types]
+template = "style"
+[tool.hatch.envs.types.scripts]
+check = "mypy src"
+[tool.pdm.scripts]
+lint = "ruff check src"
+fix = { composite = ["lint --fix"] }
+test = { cmd = ["pytest", "tests"] }
+all = { composite = ["lint", "test"] }
+ship = { shell = "twine upload dist/*" }
+pre_odd = "git push"
+odd = "pytest"
+call = { call = "shop.tasks:main" }
+"#
+    .replace('<', "{")
+    .replace('>', "}");
+    let files = [("pyproject.toml", project.as_str()), ("src/a.py", "")];
+    takes_over(
+        &files,
+        &[
+            "hatch run cov",
+            "hatch run all",
+            "hatch run +py=3.12 test:cover",
+            "hatch run test.py3.12:run",
+            "hatch run style:check",
+            "hatch run style:lint",
+            "hatch run types:lint",
+            "hatch run pytest",
+            "hatch run test:pytest -x",
+            "pdm run lint",
+            "pdm run test",
+            "pdm run all",
+            "pdm run pytest",
+        ],
+        &[
+            "hatch run style:fix",
+            "hatch run style:lint --fix",
+            "hatch run types:fix",
+            "hatch run +py=3.12 test:ship",
+            "hatch run style:cov",
+            "hatch run frob",
+            "hatch run style:again",
+            "pdm run fix",
+            "pdm run lint --fix",
+            "pdm run ship",
+            "pdm run odd",
+            "pdm run call",
+            "pdm run frob",
+        ],
+    );
+}
+
+#[test]
 fn bun_deno_and_python_are_followed_however_they_are_called() {
     let files = [
         (
