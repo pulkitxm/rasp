@@ -207,11 +207,14 @@ fn keep_watch() -> Result<(), String> {
 }
 
 fn watch() -> ! {
+    let mut due = Instant::now();
     loop {
         let mut all = lock(&WATCHED);
         while !all.values().any(Watched::is_running) {
             all = ASKED.wait(all).unwrap_or_else(PoisonError::into_inner);
         }
+        leave_out(&mut all, due.elapsed());
+        let looked = Instant::now();
         let mut left = MEMORY_EVERY;
         for asked in all.values_mut().filter(|asked| asked.is_running()) {
             if let Some(limit) = asked.limits.time {
@@ -229,18 +232,18 @@ fn watch() -> ! {
             .collect();
         drop(all);
         stop_the_large(&long);
-        let before = Instant::now();
+        due = looked + left;
         thread::sleep(left);
-        let too_long = before.elapsed().saturating_sub(left);
-        if too_long >= STOOD_STILL {
-            leave_out(&mut lock(&WATCHED), too_long);
-        }
     }
 }
 
-fn leave_out(all: &mut BTreeMap<u64, Watched>, pause: Duration) {
+fn leave_out(all: &mut BTreeMap<u64, Watched>, late: Duration) {
+    if late < STOOD_STILL {
+        return;
+    }
+    let now = Instant::now();
     for since in all.values_mut().filter_map(|asked| asked.since.as_mut()) {
-        *since += pause;
+        *since = (*since + late).min(now);
     }
 }
 
@@ -325,7 +328,7 @@ mod tests {
     use std::sync::Arc;
     use std::time::{Duration, Instant};
 
-    use super::{Limits, ROOM_TO_START, Served, TIME_TO_START, Watched, leave_out};
+    use super::{Limits, ROOM_TO_START, Served, TIME_TO_START, WATCHED, Watched, leave_out};
 
     fn served(program: &str, argument: &str) -> std::io::Result<Served> {
         let mut command = Command::new(program);
@@ -405,8 +408,30 @@ mod tests {
 
     #[test]
     fn the_time_in_which_rasp_stood_still_is_not_the_time_of_a_question() {
+        let process = served("sleep", "60").unwrap();
+        let limits = Limits {
+            time: Some(Duration::from_secs(2)),
+            memory: None,
+            since_output: false,
+            leaves_nothing: false,
+        };
+        let question = process.question(limits);
+        question.start();
+        let nobody_looks = super::lock(&WATCHED);
+        std::thread::sleep(Duration::from_secs(3));
+        drop(nobody_looks);
+        std::thread::sleep(Duration::from_millis(300));
+        question.finish().unwrap();
+        let question = process.question(limits);
+        question.start();
+        process.wait_for_the_end();
+        assert!(question.finish().unwrap_err().ran_out_of_time());
+    }
+
+    #[test]
+    fn a_question_never_starts_in_the_future() {
         let served = served("cat", "-").unwrap();
-        let pause = Duration::from_secs(5);
+        let late = Duration::from_secs(5);
         let watched = |since| Watched {
             process: Arc::clone(&served.process),
             pid: 0,
@@ -414,12 +439,14 @@ mod tests {
             since,
             stopped: None,
         };
-        let asked = Instant::now().checked_sub(pause).unwrap();
-        let mut all = BTreeMap::from([(0, watched(Some(asked))), (1, watched(None))]);
-        assert!(all[&0].ran_for() >= pause);
-        leave_out(&mut all, pause);
-        assert!(all[&0].ran_for() < pause);
-        assert!(all[&1].since.is_none());
+        let before = Instant::now().checked_sub(late * 2).unwrap();
+        let after = Instant::now();
+        let all = [Some(before), Some(after), None].map(watched);
+        let mut all: BTreeMap<_, _> = (0..).zip(all).collect();
+        leave_out(&mut all, late);
+        assert_eq!(all[&0].since, Some(before + late));
+        assert!(all[&1].since.unwrap() <= Instant::now());
+        assert!(all[&2].since.is_none());
     }
 
     impl Served {
