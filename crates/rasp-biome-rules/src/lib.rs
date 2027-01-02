@@ -476,6 +476,12 @@ pub fn problems(
             .and_then(|action| {
                 let after = action.mutation.commit();
                 let change = change_between(text, root.syntax(), &after, is_safe)?;
+                let is_for_the_whole_file = rule.rule_name() == "useStrictMode";
+                if is_for_the_whole_file
+                    && read_as(&with_changes(text, &[&change]), source).has_errors()
+                {
+                    return None;
+                }
                 Some(with_line_ends_of(text, change))
             });
         found.extend(problem(signal, fix));
