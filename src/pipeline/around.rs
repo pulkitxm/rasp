@@ -1,6 +1,6 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{ErrorKind, Read as _};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::{Context as _, Result};
@@ -11,6 +11,7 @@ use twox_hash::XxHash3_128;
 use super::Hashed;
 use super::cache::{Cache, Content, Found};
 use super::config::Step;
+use super::graph::Node;
 use crate::cache::{FileState, ResultCache};
 use crate::output::hex;
 
@@ -19,18 +20,85 @@ pub(super) type Kind = &'static [&'static str];
 const DIGESTS: &str = "digests";
 const TOOLS: &str = concat!("tools-", env!("CARGO_PKG_VERSION"));
 
-const READ_TOGETHER: [Kind; 4] = [
-    &[".tf", ".tofu", ".tf.json", ".tofu.json", ".tfvars", ".hcl"],
-    &[".proto", "buf.yaml", "buf.mod", "buf.work.yaml"],
-    &[".sh", ".bash", ".ksh", ".dash", ".bats"],
-    &[
-        ".c", ".h", ".cc", ".hh", ".cpp", ".hpp", ".cxx", ".hxx", ".c++", ".h++", ".inl", ".ipp",
-        ".tpp",
-    ],
+const TERRAFORM: Kind = &[".tf", ".tofu", ".tf.json", ".tofu.json", ".tfvars", ".hcl"];
+const PROTO: Kind = &[".proto", "buf.yaml", "buf.mod", "buf.work.yaml"];
+const SHELL: Kind = &[".sh", ".bash", ".ksh", ".dash", ".bats"];
+const C: Kind = &[
+    ".c", ".h", ".cc", ".hh", ".cpp", ".hpp", ".cxx", ".hxx", ".c++", ".h++", ".inl", ".ipp",
+    ".tpp",
+];
+const SCRIPTS: Kind = &[
+    ".js", ".cjs", ".mjs", ".jsx", ".ts", ".cts", ".mts", ".tsx", ".vue", ".svelte", ".astro",
+];
+const JVM: Kind = &[".java", ".kt", ".kts"];
+const PYTHON: Kind = &[".py", ".pyi", ".ipynb"];
+const PAGES: Kind = &[".md", ".mdx", ".markdown", ".html", ".htm"];
+const RUBY: Kind = &[".rb", ".rake", ".gemspec"];
+const DART: Kind = &[".dart"];
+const SETTINGS_OF_PYTHON: Kind = &[".toml"];
+const SETTINGS_IN_YAML: Kind = &[".yml", ".yaml"];
+
+const READ_TOGETHER: [(Kind, &[Kind]); 14] = [
+    (TERRAFORM, &[TERRAFORM]),
+    (PROTO, &[PROTO]),
+    (SHELL, &[SHELL]),
+    (C, &[C]),
+    (
+        &[".rs"],
+        &[&[
+            ".rs",
+            "Cargo.toml",
+            "Cargo.lock",
+            "clippy.toml",
+            ".cargo/config.toml",
+            ".cargo/config",
+        ]],
+    ),
+    (&[".go"], &[&[".go", "go.mod", "go.sum", "go.work"]]),
+    (SCRIPTS, &[SCRIPTS, &[".json", ".jsonc"]]),
+    (JVM, &[JVM, &[".gradle", ".xml", ".properties", ".toml"]]),
+    (RUBY, &[SETTINGS_IN_YAML]),
+    (&[".php"], &[&[".php", ".toml", "composer.json"]]),
+    (DART, &[DART, SETTINGS_IN_YAML]),
+    (&[".swift"], &[SETTINGS_IN_YAML]),
+    (PYTHON, &[SETTINGS_OF_PYTHON]),
+    (PAGES, &[PAGES]),
 ];
 
 const CHECKED_ONE_BY_ONE: [&str; 4] = [".py", ".pyi", ".ipynb", ".json"];
 const NAMES_OF_PYTHON: Kind = &[".py", ".pyi"];
+const FORMATTED_BY_PRETTIER: Kind = &[
+    ".css",
+    ".scss",
+    ".less",
+    ".json",
+    ".jsonc",
+    ".json5",
+    ".md",
+    ".markdown",
+    ".html",
+    ".yml",
+    ".yaml",
+    ".graphql",
+    ".gql",
+    ".hbs",
+];
+const SETTINGS_OF_PRETTIER: Kind = &[
+    ".json",
+    ".jsonc",
+    ".json5",
+    ".yaml",
+    ".yml",
+    ".toml",
+    ".cjs",
+    ".mjs",
+    "prettierrc",
+    "index.js",
+    "prettier.js",
+    "config.js",
+    "config.ts",
+];
+pub(super) const SCHEMAS: Kind = &[".json", ".yaml", ".yml"];
 
 const SCRIPTS_AND_PAGES: [&str; 11] = [
     "js", "cjs", "mjs", "jsx", "ts", "cts", "mts", "tsx", "md", "mdx", "markdown",
@@ -52,10 +120,18 @@ fn may_hold_settings(path: &Path) -> bool {
             .any(|start| name.starts_with(start))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum Where {
+    Everywhere,
+    OutsideOfTheProject,
+}
+
+pub(super) type Wanted = (Where, Vec<Kind>);
+
 #[derive(Debug, Default)]
 struct Seen {
     files: Option<Arc<Found>>,
-    together: HashMap<Vec<Kind>, String>,
+    together: HashMap<Wanted, String>,
     folders: HashMap<PathBuf, String>,
 }
 
@@ -86,6 +162,7 @@ struct KeptTools {
 #[derive(Debug)]
 pub(super) struct Around {
     top: PathBuf,
+    project: Option<String>,
     results: ResultCache,
     cache: PathBuf,
     tools: Option<Mutex<KeptTools>>,
@@ -103,8 +180,10 @@ impl Around {
                 ..KeptTools::default()
             })
         });
+        let top = repository.unwrap_or(root);
         Self {
-            top: repository.unwrap_or(root).to_path_buf(),
+            top: top.to_path_buf(),
+            project: (top != root).then(|| crate::engine::relative(top, root) + "/"),
             results: ResultCache::open(root, DIGESTS, 0),
             cache,
             tools,
@@ -191,74 +270,117 @@ impl Around {
             .map_or_else(|| super::cache::digest(path), Ok)
     }
 
-    fn together(&self, kinds: Vec<Kind>) -> Result<String> {
-        if let Some(known) = self.seen(|seen| seen.together.get(&kinds).cloned()) {
+    fn is_wanted(&self, name: &str, (place, kinds): &Wanted) -> bool {
+        let is_inside = |project: &String| name.starts_with(project.as_str());
+        kinds.iter().any(|kind| is_of(name, kind))
+            && (*place == Where::Everywhere || !self.project.as_ref().is_some_and(is_inside))
+    }
+
+    fn together(&self, wanted: Wanted) -> Result<String> {
+        if let Some(known) = self.seen(|seen| seen.together.get(&wanted).cloned()) {
             return Ok(known);
         }
         let files = self.files()?;
-        let wanted = |(name, _): &&(String, PathBuf)| kinds.iter().any(|kind| is_of(name, kind));
+        let is_wanted = |(name, _): &&(String, PathBuf)| self.is_wanted(name, &wanted);
         let digested = |(name, path): &'_ (String, PathBuf)| {
             let digest = readable(path, self.digest(path, name), name);
             digest.map(|read| read.map(|(_, digest)| (name.clone(), digest)))
         };
         let read: Vec<(String, String)> = if rasp_write::has_workers() {
-            let files = files.files.par_iter().filter(wanted);
+            let files = files.files.par_iter().filter(is_wanted);
             files
                 .filter_map(|file| digested(file).transpose())
                 .collect::<Result<_>>()?
         } else {
-            let files = files.files.iter().filter(wanted);
+            let files = files.files.iter().filter(is_wanted);
             files
                 .filter_map(|file| digested(file).transpose())
                 .collect::<Result<_>>()?
         };
         drop(self.results.save());
         let hash = hash_of(&read);
-        drop(self.seen(|seen| seen.together.insert(kinds, hash.clone())));
+        drop(self.seen(|seen| seen.together.insert(wanted, hash.clone())));
         Ok(hash)
     }
 
-    fn hashed(&self, kinds: &[Kind]) -> Hashed {
+    fn hashed(&self, (place, kinds): &Wanted) -> Hashed {
         let ends = kinds.iter().copied().flatten();
+        let mut inputs: Vec<String> = ends.map(|end| format!("**/*{end}")).collect();
+        if let Some(project) = self.project.as_ref()
+            && *place == Where::OutsideOfTheProject
+        {
+            inputs.push(format!("!{}**", globset::escape(project)));
+        }
         Hashed {
             dir: self.top.clone(),
-            inputs: ends.map(|end| format!("**/*{end}")).collect(),
+            inputs,
             outputs: Vec::new(),
             takes_ignored: false,
         }
     }
 
-    pub(super) fn beside(&self, kinds: &[Kind], hashes: &mut super::Hashes) -> Result<Vec<String>> {
+    pub(super) fn beside(
+        &self,
+        wanted: &Wanted,
+        hashes: &mut super::Hashes,
+    ) -> Result<Vec<String>> {
         let mut parts = Vec::new();
-        if kinds.contains(&NAMES_OF_PYTHON) {
+        if wanted.1.contains(&NAMES_OF_PYTHON) {
             let files = self.files()?;
             let names = files.files.iter().map(|(name, _)| name);
             let names = names.filter(|name| is_of(name, NAMES_OF_PYTHON));
             parts.push(names.fold(String::new(), |all, name| all + name + "\n"));
         }
-        let Some((wanted, kinds)) = self.wanted(kinds) else {
+        let Some((hashed, wanted)) = self.wanted(wanted) else {
             return Ok(parts);
         };
-        if let Some(known) = hashes.get(&wanted) {
+        if let Some(known) = hashes.get(&hashed) {
             parts.push(known.hash.clone());
             return Ok(parts);
         }
-        let mut content = Content::of_kinds(&*self.files()?, |name| {
-            kinds.iter().any(|kind| is_of(name, kind))
-        });
-        content.hash = self.together(kinds)?;
+        let mut content = Content::of_kinds(&*self.files()?, |name| self.is_wanted(name, &wanted));
+        content.hash = self.together(wanted)?;
         parts.push(content.hash.clone());
-        drop(hashes.insert(wanted, Arc::new(content)));
+        drop(hashes.insert(hashed, Arc::new(content)));
         Ok(parts)
     }
 
-    pub(super) fn wanted(&self, kinds: &[Kind]) -> Option<(Hashed, Vec<Kind>)> {
+    pub(super) fn wanted(&self, (place, kinds): &Wanted) -> Option<(Hashed, Wanted)> {
         let kinds: Vec<Kind> = kinds
             .iter()
             .copied()
             .filter(|kind| *kind != NAMES_OF_PYTHON)
             .collect();
-        (!kinds.is_empty()).then(|| (self.hashed(&kinds), kinds))
+        let wanted = (*place, kinds);
+        (!wanted.1.is_empty()).then(|| (self.hashed(&wanted), wanted))
+    }
+
+    pub(super) fn targets_of_links(
+        &self,
+        root: &Path,
+        node: &Node,
+        files: &[String],
+    ) -> BTreeMap<PathBuf, bool> {
+        let mut found = BTreeMap::new();
+        if node.spec.step != Some(Step::Lint) || node.spec.inputs.is_some() {
+            return found;
+        }
+        for file in files.iter().filter(|file| is_of(file, PAGES)) {
+            let page = node.dir.join(file);
+            let Some(text) = self.project.as_ref().and(rasp_write::own_text(&page)) else {
+                continue;
+            };
+            let from = page.parent().unwrap_or(&node.dir);
+            for target in named_above(&text) {
+                let target = without_steps_up(&from.join(target));
+                if !target.starts_with(root) && target.starts_with(&self.top) {
+                    _ = found
+                        .entry(target)
+                        .or_insert_with_key(|target| target.exists());
+                }
+            }
+        }
+        found
     }
 
     pub(super) fn settings_in(&self, folder: &Path) -> Result<String> {
@@ -324,15 +446,14 @@ pub(super) fn reads_settings_alone(step: Step, files: &[String]) -> bool {
 }
 
 pub(super) fn kinds_beside(files: &[String]) -> Option<Vec<Kind>> {
-    let [terraform, proto, ..] = READ_TOGETHER;
-    let known = [terraform, proto, &CHECKED_ONE_BY_ONE];
+    let known = [TERRAFORM, PROTO, &CHECKED_ONE_BY_ONE];
     if !files
         .iter()
         .all(|file| known.iter().any(|kind| is_of(file, kind)))
     {
         return None;
     }
-    let kinds = [terraform, proto, NAMES_OF_PYTHON].into_iter();
+    let kinds = [TERRAFORM, PROTO, NAMES_OF_PYTHON].into_iter();
     Some(
         kinds
             .filter(|kind| files.iter().any(|file| is_of(file, kind)))
@@ -340,9 +461,76 @@ pub(super) fn kinds_beside(files: &[String]) -> Option<Vec<Kind>> {
     )
 }
 
+fn without_steps_up(path: &Path) -> PathBuf {
+    let mut found = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::ParentDir => _ = found.pop(),
+            Component::CurDir => {}
+            _ => found.push(part),
+        }
+    }
+    found
+}
+
+fn named_above(text: &str) -> BTreeSet<String> {
+    const MOST: usize = 12;
+    let ends = |sign: char| {
+        sign.is_whitespace() || matches!(sign, '(' | ')' | '<' | '>' | '"' | '\'' | '#' | '?' | ']')
+    };
+    let mut found = BTreeSet::new();
+    for line in text.lines() {
+        let mut past = 0;
+        for (at, _) in line.match_indices("../") {
+            if at < past {
+                continue;
+            }
+            let start = line.get(..at).unwrap_or_default().rfind(ends);
+            let start = start.map_or(0, |start| start + 1);
+            let rest = line.get(start..).unwrap_or_default();
+            past = start + rest.find(ends).unwrap_or(rest.len());
+            let stops = rest.match_indices(ends).map(|(stop, _)| stop);
+            for stop in stops.take(MOST).chain([rest.len()]) {
+                let target = rest.get(..stop).unwrap_or_default().trim_end();
+                let target = percent_encoding::percent_decode_str(target).decode_utf8_lossy();
+                _ = found.insert(target.into_owned());
+            }
+        }
+    }
+    found
+}
+
+pub(super) fn settings_of_linters(files: &[String]) -> Vec<Kind> {
+    let has_python = files.iter().any(|file| is_of(file, PYTHON));
+    has_python
+        .then_some(SETTINGS_OF_PYTHON)
+        .into_iter()
+        .collect()
+}
+
+pub(super) fn settings_of_formatters(files: &[String]) -> Vec<Kind> {
+    let has_any = |kind: Kind| files.iter().any(|file| is_of(file, kind));
+    let mut kinds = Vec::new();
+    if has_any(PYTHON) {
+        kinds.push(SETTINGS_OF_PYTHON);
+    }
+    if has_any(SCRIPTS) || has_any(FORMATTED_BY_PRETTIER) {
+        kinds.push(SETTINGS_OF_PRETTIER);
+    } else if has_any(RUBY) || has_any(DART) {
+        kinds.push(SETTINGS_IN_YAML);
+    }
+    kinds
+}
+
 pub(super) fn kinds_read_together(files: &[String]) -> Vec<Kind> {
-    let mut kinds = READ_TOGETHER.to_vec();
-    kinds.retain(|kind| files.iter().any(|file| is_of(file, kind)));
+    let mut kinds: Vec<Kind> = READ_TOGETHER
+        .iter()
+        .filter(|(kind, _)| files.iter().any(|file| is_of(file, kind)))
+        .flat_map(|(_, read)| *read)
+        .copied()
+        .collect();
+    kinds.sort_unstable();
+    kinds.dedup();
     kinds
 }
 
@@ -381,7 +569,7 @@ mod tests {
     use std::path::Path;
     use std::time::Duration;
 
-    use super::{Around, READ_TOGETHER, hash_of};
+    use super::{Around, C, PROTO, SHELL, TERRAFORM, Where, hash_of, named_above};
     use crate::cache::{FileState, ResultCache};
 
     fn around(folder: &Path, store: &Path) -> Around {
@@ -402,7 +590,9 @@ mod tests {
     }
 
     fn hash(around: &Around) -> String {
-        around.together(READ_TOGETHER.to_vec()).unwrap()
+        around
+            .together((Where::Everywhere, vec![TERRAFORM, PROTO, SHELL, C]))
+            .unwrap()
     }
 
     #[test]
@@ -474,8 +664,8 @@ mod tests {
         write("ruff.toml");
         let around = around(folder.path(), store.path());
         let settings = around.settings_in(folder.path()).unwrap();
-        let [terraform, _, shell, _] = READ_TOGETHER;
-        let first = around.together(vec![shell]).unwrap();
+        let (terraform, shell) = (TERRAFORM, SHELL);
+        let first = around.together((Where::Everywhere, vec![shell])).unwrap();
         write("b.sh");
         write("b.tf");
         write("rasp.toml");
@@ -484,17 +674,34 @@ mod tests {
             let files = around.files().unwrap();
             let names = files.files.iter().map(|(name, _)| name.clone());
             names
-                .filter(|name| READ_TOGETHER.iter().any(|kind| super::is_of(name, kind)))
+                .filter(|name| {
+                    [TERRAFORM, SHELL]
+                        .iter()
+                        .any(|kind| super::is_of(name, kind))
+                })
                 .collect::<Vec<_>>()
         };
         assert_eq!(names(&around), a);
-        let both = around.together(vec![terraform, shell]).unwrap();
-        assert_eq!(around.together(vec![shell]).unwrap(), first);
+        let both = around
+            .together((Where::Everywhere, vec![terraform, shell]))
+            .unwrap();
+        assert_eq!(
+            around.together((Where::Everywhere, vec![shell])).unwrap(),
+            first
+        );
         assert_eq!(around.settings_in(folder.path()).unwrap(), settings);
         around.forget();
         assert_eq!(names(&around), ["a.sh", "a.tf", "b.sh", "b.tf"]);
-        assert_ne!(around.together(vec![shell]).unwrap(), first);
-        assert_ne!(around.together(vec![terraform, shell]).unwrap(), both);
+        assert_ne!(
+            around.together((Where::Everywhere, vec![shell])).unwrap(),
+            first
+        );
+        assert_ne!(
+            around
+                .together((Where::Everywhere, vec![terraform, shell]))
+                .unwrap(),
+            both
+        );
         assert_ne!(around.settings_in(folder.path()).unwrap(), settings);
     }
 
