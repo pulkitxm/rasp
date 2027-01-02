@@ -65,3 +65,6 @@ All were proven with a program built from the branch. "0.1.10" says whether the 
 
 - `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings`, and clippy for x86_64-pc-windows-msvc with scripts/clippy-elsewhere.py are clean. A build without the optional languages compiles.
 - Two worktrees that share one target folder can mix their crates, because cargo names both alike. The first proof for the comma test was wrong for this reason and was repeated after all files were touched.
+- All 21 test files that cover rasp fmt, its settings, piped text, the editor and the Swift linter pass, with the official ruff 0.17.7.
+- As an ordinary user without the rights of root, 26 test files pass: those on unreadable and locked files and folders, links, files that stay unchanged, and the writing crate.
+- Not run: clippy for macOS. It was stopped to leave the time to the rest. The changes hold no code for one system alone.
