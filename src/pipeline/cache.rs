@@ -1,11 +1,11 @@
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::ffi::{OsStr, OsString};
 use std::fs::Metadata;
 use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
 #[cfg(unix)]
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -111,6 +111,23 @@ fn whole_folder(pattern: &str) -> Option<&str> {
 }
 
 impl Patterns {
+    fn known(patterns: &[String]) -> Result<Arc<Self>> {
+        const MOST: usize = 1000;
+        static KNOWN: LazyLock<Mutex<HashMap<Vec<String>, Arc<Patterns>>>> =
+            LazyLock::new(Mutex::default);
+        let all = || KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(known) = all().get(patterns) {
+            return Ok(Arc::clone(known));
+        }
+        let new = Arc::new(Self::new(patterns)?);
+        let mut all = all();
+        if all.len() >= MOST {
+            all.clear();
+        }
+        drop(all.insert(patterns.to_vec(), Arc::clone(&new)));
+        Ok(new)
+    }
+
     fn new(patterns: &[String]) -> Result<Self> {
         let mut include = GlobSetBuilder::new();
         let mut exclude = GlobSetBuilder::new();
@@ -155,8 +172,8 @@ impl Patterns {
 
 #[derive(Debug)]
 pub(super) struct Reads {
-    include: Patterns,
-    produced: Patterns,
+    include: Arc<Patterns>,
+    produced: Arc<Patterns>,
     starts: Vec<String>,
     chooses_sql: bool,
 }
@@ -175,8 +192,8 @@ impl Reads {
             })
             .collect();
         Ok(Self {
-            include: Patterns::new(inputs)?,
-            produced: Patterns::new(outputs)?,
+            include: Patterns::known(inputs)?,
+            produced: Patterns::known(outputs)?,
             starts,
             chooses_sql,
         })
@@ -781,8 +798,8 @@ pub(crate) fn hash_inputs(
 
 pub(super) fn hash_folder(wanted: &Hashed, keeps: bool, lists: bool) -> Result<Content> {
     let (dir, inputs, outputs) = (wanted.dir.as_path(), &wanted.inputs, &wanted.outputs);
-    let include = Patterns::new(inputs)?;
-    let produced = Patterns::new(outputs)?;
+    let include = Patterns::known(inputs)?;
+    let produced = Patterns::known(outputs)?;
     let mut found = all_inputs(dir)?;
     if wanted.takes_ignored && found.files.is_empty() {
         found = walk(dir, Wanted::Ignored)?.into();

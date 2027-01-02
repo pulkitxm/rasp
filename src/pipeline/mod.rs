@@ -1540,7 +1540,7 @@ impl Scheduler<'_> {
                 self.demand(&undemanded);
                 return Ok(Next::Demanded);
             }
-            if self.use_cache {
+            if self.use_cache && (self.base.is_some() || self.hashes.is_empty()) {
                 let key = self.own_key(index)?;
                 self.remember(index, key);
             }
