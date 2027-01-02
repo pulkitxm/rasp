@@ -708,20 +708,7 @@ fn named_with_care(scope: &Scope, rel: &str, text: &str) -> Option<Keep> {
     if is_signature || name.ends_with(".sigstore.json") {
         return Some(Keep::Signed);
     }
-    if KEY_EXTENSIONS.contains(&ext) && (ext != "asc" || holds(text, "-----BEGIN "))
-        || matches!(
-            name.as_str(),
-            "known_hosts"
-                | "ssh_known_hosts"
-                | "authorized_keys"
-                | "allowed_signers"
-                | "master.key"
-                | "id_rsa"
-                | "id_dsa"
-                | "id_ecdsa"
-                | "id_ed25519"
-        )
-    {
+    if is_key(&name, ext, text) {
         return Some(Keep::Key);
     }
     if listed::is_digest_file(ext, text)
@@ -735,19 +722,7 @@ fn named_with_care(scope: &Scope, rel: &str, text: &str) -> Option<Keep> {
     if ext == "lock" || ext == "lockfile" || is_lock(&name) {
         return Some(Keep::Lock);
     }
-    if matches!(
-        name.as_str(),
-        "credentials"
-            | ".netrc"
-            | "_netrc"
-            | ".pgpass"
-            | ".htpasswd"
-            | ".htdigest"
-            | ".my.cnf"
-            | ".pypirc"
-    ) || is_dotenv(&name, text)
-        || name == ".npmrc" && ["_auth", "_password"].iter().any(|key| holds(text, key))
-    {
+    if holds_credentials(&name, text) {
         return Some(Keep::Credentials);
     }
     if matches!(ext, "patch" | "diff" | "rej") {
@@ -762,6 +737,43 @@ fn named_with_care(scope: &Scope, rel: &str, text: &str) -> Option<Keep> {
         return Some(Keep::Recorded);
     }
     (is_licence(rel, text) && scope.included.refuses(Keep::Licence)).then_some(Keep::Licence)
+}
+
+fn is_key(name: &str, ext: &str, text: &str) -> bool {
+    KEY_EXTENSIONS.contains(&ext) && (ext != "asc" || holds(text, "-----BEGIN "))
+        || matches!(
+            name,
+            "known_hosts"
+                | "ssh_known_hosts"
+                | "authorized_keys"
+                | "allowed_signers"
+                | "master.key"
+                | "id_rsa"
+                | "id_dsa"
+                | "id_ecdsa"
+                | "id_ed25519"
+        )
+}
+
+fn holds_credentials(name: &str, text: &str) -> bool {
+    matches!(
+        name,
+        "credentials"
+            | ".netrc"
+            | "_netrc"
+            | ".pgpass"
+            | ".htpasswd"
+            | ".htdigest"
+            | ".my.cnf"
+            | ".pypirc"
+    ) || is_dotenv(name, text)
+        || name == ".npmrc" && ["_auth", "_password"].iter().any(|key| holds(text, key))
+}
+
+pub(crate) fn holds_secrets(rel: &str, text: &str) -> bool {
+    let name = rel_name(rel).to_ascii_lowercase();
+    let ext = name.rsplit_once('.').map_or("", |(_, ext)| ext);
+    !is_plain_source(rel_name(rel)) && (holds_credentials(&name, text) || is_key(&name, ext, text))
 }
 
 fn names_a_secret(text: &str) -> bool {
