@@ -814,6 +814,8 @@ fn white_space_that_a_page_prints_at_its_end_stays() {
         "<?php $greeting = \"Dear\"; ?>\n<?= $greeting ?> ",
         "<p>\n<?php echo 1; ?>\n  ",
         "main/page  ",
+        "<?php\n\nnamespace App;\n\n$x = 1;\n?>\n<p>x</p>",
+        "<?php\n\nnamespace App;\n\n$x = 1; ?><?= $x ?> ",
     ] {
         write(dir.path(), "a.php", source);
         let output = rasp(dir.path(), &["a.php"]);

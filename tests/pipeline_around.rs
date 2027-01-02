@@ -692,3 +692,29 @@ fn fmt_runs_again_when_a_config_above_the_repository_changes() {
         assert_eq!(code, Some(1), "{name}: {shown}");
     }
 }
+
+#[test]
+fn lint_runs_again_when_the_baseline_of_a_package_with_a_shared_config_changes() {
+    let home = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let project = project(&[
+        ("rasp.toml", "[tasks.lint]\nstep = \"lint\"\n"),
+        (".gitignore", "known.toml\n"),
+        ("shared/mago.toml", "[linter]\nbaseline = \"known.toml\"\n"),
+        (
+            "packages/x/mago.toml",
+            "extends = \"../../shared/mago.toml\"\n",
+        ),
+        (
+            "packages/x/a.php",
+            "<?php\ndeclare(strict_types=1);\neval('1;');\n",
+        ),
+    ]);
+    let root = project.path();
+    let name = "packages/x/known.toml";
+    let known = "variant = \"strict\"\n[[entries.\"a.php\".issues]]\ncode = \"no-eval\"\nstart_line = 2\nend_line = 2\n";
+    write(root, name, known);
+    assert_eq!(lint_at_home(root, home.path()), (Some(0), false));
+    assert_eq!(lint_at_home(root, home.path()), (Some(0), true));
+    write(root, name, "variant = \"strict\"\n");
+    assert_eq!(lint_at_home(root, home.path()), (Some(1), false));
+}

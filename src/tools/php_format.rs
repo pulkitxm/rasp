@@ -827,8 +827,13 @@ fn format_here(path: &Path, text: &str, given: &Given) -> Result<String> {
     let mut formatted = with_constants(formatted, &constants, short_tags)?;
     if ends_in_an_open_line(program) {
         formatted.truncate(formatted.trim_ascii_end().len());
-        let shown = text.trim_ascii_end().len();
-        formatted.extend(text.as_bytes().get(shown..).unwrap_or_default());
+        let end = text.as_bytes().get(text.trim_ascii_end().len()..);
+        let end = end.unwrap_or_default();
+        if memchr::memmem::find(&formatted, b"\r\n").is_some() {
+            formatted.extend(end);
+        } else {
+            formatted.extend(with_unix_lines(end));
+        }
     }
     if formatted == text.as_bytes() {
         return Ok(text.to_owned());
@@ -884,8 +889,12 @@ fn yields_in_parentheses(program: &Program<'_>) -> usize {
 }
 
 fn ends_in_an_open_line(program: &Program<'_>) -> bool {
+    let mut last = program.statements.last();
+    while let Some(Statement::Namespace(namespace)) = last {
+        last = namespace.statements().last();
+    }
     matches!(
-        program.statements.last(),
+        last,
         Some(Statement::Inline(page)) if page.value.last().is_some_and(|byte| !matches!(byte, b'\r' | b'\n'))
     )
 }

@@ -152,7 +152,7 @@ fn leaves(pattern: &Regex, path: &str) -> bool {
     let given = pattern.as_str().trim_start_matches('^');
     let names_it = ["./", r"\./"].iter().any(|here| given.starts_with(here));
     let (_, ending) = path.rsplit_once('.').unwrap_or_default();
-    let fits_any = ["./\u{1}.", "./\u{1}/\u{1}."]
+    let fits_any = ["./\u{1}.", "./\u{1}/\u{1}.", "./zqxj.", "./zqxj/zqxj."]
         .iter()
         .any(|other| pattern.is_match(&format!("{other}{ending}")));
     is_named

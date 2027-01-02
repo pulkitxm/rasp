@@ -250,28 +250,32 @@ fn next_id(seen: &mut HashMap<String, usize>, slug: String) -> String {
     id
 }
 
-fn braces_of(heading: &str) -> &str {
-    let heading = heading.trim_end_matches(['#', '=', '-', ' ', '\t', '\r', '\n']);
-    let braces = heading
-        .strip_suffix('}')
-        .and_then(|inside| inside.rfind('{'));
-    let before = braces.and_then(|at| heading.get(..at));
-    let start = before.map_or(heading.len(), |before| before.trim_end().len());
-    heading.get(start..).unwrap_or_default()
+fn braces_in(end: &str) -> &str {
+    let past = end.rfind('}').map_or(0, |at| at + 1);
+    end.get(..past).unwrap_or_default()
 }
 
 pub(crate) fn anchors(text: &str, is_mdx: bool) -> HashSet<String> {
     let mut found = Anchors::default();
     let mut block = String::new();
+    let mut told = 0;
     for (event, range) in Parser::new_ext(text, EXTENSIONS).into_offset_iter() {
+        if !matches!(event, Event::Start(_) | Event::End(TagEnd::Heading(_))) {
+            told = range.end;
+        }
         match event {
             Event::Start(Tag::Heading { id, .. }) => {
+                told = range.start;
                 found.ids.extend(id.map(|id| id.to_string()));
                 found.open();
             }
             Event::End(TagEnd::Heading(_)) => {
-                if !is_mdx && !found.shown.ends_with('}') {
-                    found.show(braces_of(text.get(range).unwrap_or_default()));
+                let mut end = text.get(told..range.end).unwrap_or_default();
+                if told == range.start {
+                    end = end.trim_start_matches(['#', ' ', '\t']);
+                }
+                if !is_mdx {
+                    found.show(braces_in(end));
                 }
                 found.close();
             }
@@ -462,6 +466,12 @@ mod tests {
             ("## $HOME/$USER paths\n", "homeuser-paths"),
             ("## Cost $5/$6 each\n", "cost-56-each"),
             ("## ![Logo](x.png) Title\n", "-title"),
+            ("## GET /users/{id}{?page,limit}\n", "get-usersidpagelimit"),
+            ("## Foo {a} {b}\n", "foo-a-b"),
+            ("## The `{x}` {y}\n", "the-x-y"),
+            ("## **Bold** {y}\n", "bold-y"),
+            ("## {id}\n", "id"),
+            ("## cafe\u{301} {x} -\n", "cafe\u{301}-x--"),
         ] {
             let ids = ids(text, false);
             assert!(ids.contains(&wanted.to_owned()), "{text}{ids:?}");

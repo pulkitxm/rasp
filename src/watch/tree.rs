@@ -805,7 +805,7 @@ impl Tree {
                 }
                 continue;
             }
-            if path.is_symlink() && self.would_be_listed(path) {
+            if leads_elsewhere(path) && self.would_be_listed(path) {
                 _ = delta.unseen.insert(path.clone());
                 continue;
             }
@@ -1091,6 +1091,15 @@ impl Tree {
 fn is_a_draft(path: &Path) -> bool {
     path.extension()
         .is_some_and(|extension| DRAFTS.iter().any(|draft| extension == *draft))
+}
+
+fn leads_elsewhere(path: &Path) -> bool {
+    let name = path.file_name().unwrap_or_default().as_encoded_bytes();
+    let is_lock_of_emacs = name.starts_with(b".#");
+    path.is_symlink()
+        && !is_lock_of_emacs
+        && !depends::is_made_by_a_linter(path)
+        && !is_a_draft(path)
 }
 
 fn has_plain_extension(path: &Path) -> bool {

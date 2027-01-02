@@ -492,14 +492,16 @@ fn files_for_mago(path: PathBuf) -> Vec<PathBuf> {
 
 pub(super) fn named_by_settings(settings: Vec<PathBuf>, projects: &[&Path]) -> Vec<PathBuf> {
     let settings = settings.into_iter().filter(|path| names_files(path));
-    let mut left: Vec<(PathBuf, bool)> = settings
+    let mut left: Vec<(PathBuf, Option<PathBuf>)> = settings
         .map(|path| {
-            let is_of_mago = is_of_mago(&path);
-            (path, is_of_mago)
+            let workspace = path.parent().filter(|_| is_of_mago(&path));
+            let workspace = workspace.map(Path::to_path_buf);
+            (path, workspace)
         })
         .collect();
     let mut found = BTreeSet::new();
-    while let Some((file, is_of_mago)) = left.pop() {
+    let mut read = BTreeSet::new();
+    while let Some((file, workspace)) = left.pop() {
         let Some((text, folder)) = text_that_names_files(&file).zip(file.parent()) else {
             continue;
         };
@@ -513,15 +515,17 @@ pub(super) fn named_by_settings(settings: Vec<PathBuf>, projects: &[&Path]) -> V
             .iter()
             .filter_map(|name| config_at(folder, name))
             .collect();
-        if is_of_mago {
-            let places = projects.iter().copied().chain([folder]);
+        if let Some(workspace) = &workspace {
+            let places = projects.iter().copied().chain([folder, workspace]);
             let names = names_for_mago(&file, &text);
             let named = places.flat_map(|place| names.iter().map(|name| place.join(name)));
             paths.extend(named.flat_map(files_for_mago));
         }
         for path in paths {
-            if found.insert(path.clone()) {
-                left.push((path, is_of_mago));
+            let next = (path, workspace.clone());
+            _ = found.insert(next.0.clone());
+            if read.insert(next.clone()) {
+                left.push(next);
             }
         }
     }

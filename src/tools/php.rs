@@ -383,21 +383,37 @@ fn keep_the_closing_tag(text: &[u8], edit: &mut Edit) {
     }
 }
 
-fn frees_a_yield(text: &[u8], edit: &Edit) -> bool {
-    let removed = text.get(edit.range.clone()).unwrap_or_default();
-    let after = text.get(edit.range.end..).unwrap_or_default();
-    let word = after.trim_ascii_start().get(..b"yield".len());
-    removed.ends_with(b"(") && word.is_some_and(|word| word.eq_ignore_ascii_case(b"yield"))
+fn is_around_a_yield(text: &[u8], edits: &[Edit]) -> bool {
+    let start = edits.iter().map(|edit| edit.range.end).min();
+    let end = edits.iter().map(|edit| edit.range.start).max();
+    let inside = start.zip(end).and_then(|(start, end)| text.get(start..end));
+    inside.is_some_and(|inside| {
+        let words = inside.windows(b"yield".len());
+        words
+            .into_iter()
+            .any(|word| word.eq_ignore_ascii_case(b"yield"))
+    })
 }
 
 fn first_php_that_reads_all(issue: &Issue, text: &[u8]) -> (u32, u32) {
-    let is_freed = issue.code == "no-redundant-parentheses"
-        && issue.edits.iter().any(|edit| frees_a_yield(text, edit));
-    if is_freed {
+    if issue.code == "no-redundant-parentheses" && is_around_a_yield(text, &issue.edits) {
         (7, 0)
     } else {
         first_php_that_reads(&issue.code)
     }
+}
+
+fn ends_in_a_comma(mut code: &[u8]) -> bool {
+    loop {
+        code = code.trim_ascii_end();
+        let inside = code.strip_suffix(b"*/");
+        let Some(start) = inside.and_then(|inside| memchr::memmem::rfind(inside, b"/*")) else {
+            break;
+        };
+        code = code.get(..start).unwrap_or_default();
+    }
+    let line = code.rsplit(|byte| *byte == b'\n').next();
+    code.ends_with(b",") || line.is_some_and(holds_comment)
 }
 
 const fn joins(before: u8, after: u8) -> bool {
@@ -451,9 +467,7 @@ fn keeps_the_rest(rule: &str, path: &Path, text: &[u8], edit: &Edit) -> bool {
         }
         "no-redundant-use" => !path.to_string_lossy().ends_with(".blade.php"),
         "braced-string-interpolation" => !goes_on_with_a_property(after),
-        "combine-consecutive-issets" => {
-            edit.new_text != b"," || !before.trim_ascii_end().ends_with(b",")
-        }
+        "combine-consecutive-issets" => edit.new_text != b"," || !ends_in_a_comma(before),
         _ => true,
     };
     is_sound && (!holds_comment(removed) || holds_comment(&edit.new_text))
@@ -472,8 +486,10 @@ fn corrected(dir: &Path, offered: Vec<Issue>, texts: Texts) -> Vec<Corrected> {
             continue;
         };
         let text = texts.get(&path).filter(|_| !unparsed.contains(&path));
-        for edit in text.iter().flat_map(|_| &mut issue.edits) {
-            keep_the_closing_tag(text.map_or(&[], |(_, text)| text), edit);
+        if let Some((_, text)) = text {
+            for edit in &mut issue.edits {
+                keep_the_closing_tag(text, edit);
+            }
         }
         if let Some((_, text)) = text
             && text.len() == issue.size

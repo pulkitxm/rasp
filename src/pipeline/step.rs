@@ -151,10 +151,11 @@ fn shared_configs_of_mago() -> std::iter::Empty<(String, PathBuf)> {
 
 #[cfg(feature = "php")]
 fn configs_above_for_php(node: &Node, files: &[String]) -> Vec<PathBuf> {
-    let has_php = files.iter().any(|file| {
-        let path = node.dir.join(file);
-        crate::tools::linter(&path) == Some(crate::tools::Linter::Mago)
-    });
+    let has_php = files.iter().any(|file| crate::tools::php::is_php(file))
+        || files.iter().any(|file| {
+            let path = node.dir.join(file);
+            path.extension().is_none() && crate::script::of_file(&path) == Some(ScriptKind::Php)
+        });
     let above = has_php.then(|| crate::tools::php_format::above(&node.dir));
     let above = above.into_iter().flatten();
     above.filter(|path| path.is_file()).collect()

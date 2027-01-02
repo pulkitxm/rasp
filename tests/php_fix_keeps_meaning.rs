@@ -255,8 +255,8 @@ fn a_closing_tag_that_ends_a_removed_statement_stays() {
     for (source, wanted) in [
         ("<?php use App\\User ?>\n# Title\n", "<?php ?>\n# Title\n"),
         (
-            "<?php use App\\Mail ?>\n<h1>Title</h1>\n<?php echo(1);\n",
-            "<?php ?>\n<h1>Title</h1>\n<?php echo 1;\n",
+            "<?php use App\\Mail ?>\n<h1>Title</h1>\n<?php $b = array(1);\n",
+            "<?php ?>\n<h1>Title</h1>\n<?php $b = [1];\n",
         ),
         (
             "<?php $a = 1; $a = $a ?>\n# Title\n",
@@ -269,14 +269,14 @@ fn a_closing_tag_that_ends_a_removed_statement_stays() {
 
 #[test]
 fn a_yield_keeps_the_parentheses_that_php_5_needs() {
-    let source = "<?php\n\nfunction all()\n{\n    $x = (yield 1);\n    return $x;\n}\n";
+    let source = "<?php\n\nfunction all()\n{\n    $x = (/* one */ yield 1);\n    return $x;\n}\n";
     for (constraint, is_freed) in [("^5.5 || ^7.0", false), ("^7.0", true)] {
         let manifest = format!("{{\"require\": {{\"php\": \"{constraint}\"}}}}");
         let (_dir, root) = project(&[("composer.json", &manifest), ("a.php", source)]);
         let output = run_fix(&root);
         let text = std::fs::read_to_string(root.join("a.php")).unwrap();
         assert_eq!(
-            text.contains("= yield 1"),
+            text.contains("= /* one */ yield 1"),
             is_freed,
             "{constraint}: {output:?}"
         );
@@ -285,9 +285,11 @@ fn a_yield_keeps_the_parentheses_that_php_5_needs() {
 
 #[test]
 fn a_comma_at_the_end_of_an_isset_does_not_stop_the_other_fixes() {
-    let source = "<?php\nif (isset($a,) && isset($b,)) {\n    echo \"${a}\";\n}\n";
-    assert_eq!(
-        fixed("a.php", source),
-        "<?php\nif (isset($a,) && isset($b,)) {\n    echo \"{$a}\";\n}\n"
-    );
+    for first in ["$a,", "$a, /* more */", "$a, // more\n"] {
+        let source = format!("<?php\nif (isset({first}) && isset($b,)) {{\n    echo \"");
+        assert_eq!(
+            fixed("a.php", &format!("{source}${{a}}\";\n}}\n")),
+            format!("{source}{{$a}}\";\n}}\n")
+        );
+    }
 }
