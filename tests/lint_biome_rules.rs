@@ -318,6 +318,9 @@ fn a_secret_is_found_by_its_form_and_by_its_entropy() {
     let repo = Repo::new("noSecrets", "");
     repo.write("a.ts", &text);
     assert_eq!(repo.found()["a.ts"], ["1:20", "2:23"]);
+    let google = ["ya29.", &"a".repeat(30)].concat();
+    repo.write("b.ts", &format!("export const google = \"{google}\";\n"));
+    assert_eq!(repo.found()["b.ts"], ["1:23"]);
     let repo = Repo::new("noSecrets", ", entropyThreshold = 110");
     repo.write("a.ts", &text);
     assert_eq!(repo.found()["a.ts"], ["1:20"]);
