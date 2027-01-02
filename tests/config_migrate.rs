@@ -357,6 +357,26 @@ fn a_flat_config_whose_imports_are_missing_says_to_install_them() {
 }
 
 #[test]
+fn configs_that_are_not_imported_are_named() {
+    let repo = Repo::new(&[
+        (".markdownlint.json", "{ \"MD013\": false }\n"),
+        (".markdownlintignore", "docs\n"),
+        (".stylelintrc.json", "{}\n"),
+        ("cspell.json", "{}\n"),
+        ("shop/biome.json", "{ \"root\": false }\n"),
+    ]);
+    let out = repo.rasp(&["config", "migrate"]);
+    for said in [
+        "not read shop/biome.json: only the configs in the top folder",
+        "not read cspell.json: rasp does not import the settings of cspell, so keep it for as long as you run cspell",
+        "not read .markdownlint.json, .markdownlintignore: rasp does not import the settings of markdownlint",
+        "not read .stylelintrc.json: rasp does not import the settings of Stylelint",
+    ] {
+        assert!(out.contains(said), "{said}\n{out}");
+    }
+}
+
+#[test]
 fn a_repo_without_old_configs_has_nothing_to_migrate() {
     let repo = Repo::new(&[("README.md", "# shop\n")]);
     let out = repo.rasp(&["config", "migrate"]);

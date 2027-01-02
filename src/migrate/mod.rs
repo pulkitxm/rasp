@@ -342,7 +342,7 @@ fn holds_settings(path: &Path) -> bool {
         return false;
     };
     let headers: &[&str] = match name {
-        ".flake8" | ".isort.cfg" => return true,
+        ".flake8" | ".isort.cfg" | "biome.json" | "biome.jsonc" => return true,
         name if eslint::is_config(name) => return true,
         "setup.cfg" | "tox.ini" => &["[flake8]", "[isort]", "[tool:isort]"],
         "pyproject.toml" => &["[tool.black]", "[tool.isort]", "[tool.flake8]"],
@@ -372,6 +372,43 @@ fn unread(files: &Files) -> Option<String> {
             first.join(", ")
         )
     })
+}
+
+const NOT_IMPORTED: [(&str, &[&str]); 7] = [
+    ("codespell", &[".codespellrc"]),
+    ("cspell", &["cspell.", ".cspell."]),
+    ("jscpd", &[".jscpd.json", ".jscpdrc"]),
+    ("markdownlint", &[".markdownlint"]),
+    ("remark", &[".remarkrc"]),
+    ("Stylelint", &[".stylelintrc", "stylelint.config."]),
+    ("textlint", &[".textlintrc"]),
+];
+
+fn of_others(files: &Files) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(&files.top)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| !kind.is_dir()))
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .collect();
+    names.sort();
+    NOT_IMPORTED
+        .iter()
+        .filter_map(|(tool, starts)| {
+            let found: Vec<&str> = names
+                .iter()
+                .map(String::as_str)
+                .filter(|name| starts.iter().any(|start| name.starts_with(start)))
+                .collect();
+            (!found.is_empty()).then(|| {
+                format!(
+                    "not read {}: rasp does not import the settings of {tool}, so keep it for as long as you run {tool}",
+                    found.join(", ")
+                )
+            })
+        })
+        .collect()
 }
 
 fn report(out: &mut impl std::io::Write, sources: &[Source]) -> Result<()> {
@@ -493,7 +530,8 @@ fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     eslint::import(&mut files, &mut sources)?;
     let is_draft = is_draft(&mut files, &mut sources)?;
     python::import(&mut files, &mut sources)?;
-    let notes: Vec<String> = unread(&files).into_iter().collect();
+    let mut notes: Vec<String> = unread(&files).into_iter().collect();
+    notes.extend(of_others(&files));
     let mut out = std::io::stdout().lock();
     let mut removed = Vec::new();
     let mut kept = Vec::new();
