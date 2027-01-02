@@ -1509,6 +1509,11 @@ impl Invocation {
         ruff::set_up(&self.args).is_err() || self.args.may_write()
     }
 
+    fn names_format(&self) -> bool {
+        let mut args = self.user_args.iter().filter_map(|arg| arg.to_str());
+        args.any(|arg| arg.split('=').next() == Some("--output-format"))
+    }
+
     pub(crate) fn relays(&self) -> bool {
         self.notebook_stdout && std::env::var_os(CHILD).is_none()
     }
@@ -1557,7 +1562,12 @@ pub(crate) fn run_here(invocation: Invocation) -> Result<u8> {
             ruff::refuse_standard_input(exceeds_depth);
             crate::fmt::on_large_stacks(|| ruff::run(invocation.args))?.map(code)
         }
-        Mode::Check => check(invocation, None, None).map(code),
+        Mode::Check => {
+            if invocation.stdin && !invocation.names_format() {
+                ruff::fix_carefully();
+            }
+            check(invocation, None, None).map(code)
+        }
     }
 }
 
