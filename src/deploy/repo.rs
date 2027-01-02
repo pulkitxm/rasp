@@ -134,6 +134,13 @@ impl Repo {
         Ok(files)
     }
 
+    pub(crate) fn new_files_in(&self, folder: &str) -> Result<Vec<String>> {
+        let folder = format!(":(top,literal){folder}");
+        let args = ["ls-files", "--others", "--exclude-standard", "-z", "--"];
+        let text = told(&self.top, &[args.as_slice(), &[&folder]].concat())?;
+        Ok(text.split_terminator('\0').map(str::to_owned).collect())
+    }
+
     pub(crate) fn count_between(&self, older: &str, newer: &str) -> Option<usize> {
         let range = format!("{older}..{newer}");
         line(&self.top, &["rev-list", "--count", &range])?
