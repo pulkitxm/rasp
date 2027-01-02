@@ -689,6 +689,39 @@ fn a_task_runs_again_when_a_variable_that_its_files_read_changes() {
 }
 
 #[test]
+fn a_task_runs_again_when_a_file_that_the_pyright_config_extends_changes() {
+    let dir = repo();
+    let root = dir.path();
+    write(root, "api/app.py", "x = 1\n");
+    write(
+        root,
+        "api/pyrightconfig.json",
+        "{\"extends\": \"../settings/strict.json\"}\n",
+    );
+    write(
+        root,
+        "settings/strict.json",
+        "{\"extends\": \"all.json\"}\n",
+    );
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.types]\nrun = \"true pyright\"\ncwd = \"api\"\ncache = true\n",
+    );
+    for (name, text) in [
+        ("settings/all.json", "{\"strict\": [\"api\"]}\n"),
+        ("settings/all.json", "{\"strict\": []}\n"),
+        ("settings/strict.json", "{}\n"),
+    ] {
+        write(root, name, text);
+        for expected in [false, true] {
+            let said = run(root, &["run", "types"]);
+            assert_eq!(is_cached(&said, "types"), expected, "{name}: {said}");
+        }
+    }
+}
+
+#[test]
 fn a_task_runs_again_when_a_variable_that_a_compiler_reads_changes() {
     let dir = repo();
     let root = dir.path();
