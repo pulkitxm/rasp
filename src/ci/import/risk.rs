@@ -2904,7 +2904,11 @@ pub(super) fn risk_in(script: &str, project: &Project) -> Option<String> {
             .is_some_and(|first| first.contains("curl ") || first.contains("wget "));
         downloads
             && parts.any(|part| {
-                let first = part.split_whitespace().find(|word| *word != "sudo");
+                let first = part.split_whitespace().find(|word| {
+                    !matches!(*word, "sudo" | "env")
+                        && !word.starts_with('-')
+                        && !word.contains('=')
+                });
                 matches!(
                     first.map(program),
                     Some("sh" | "bash" | "zsh" | "python" | "python3" | "node")

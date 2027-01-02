@@ -3740,3 +3740,19 @@ fn checks_of_ruby_types_and_docs_are_taken_over() {
         ],
     );
 }
+
+#[test]
+fn a_script_from_the_network_is_known_behind_variables_and_options() {
+    for shell in [
+        "sh",
+        "VERSION=1 WHERE=$HOME/bin sh",
+        "sudo -E bash -",
+        "env A=1 bash",
+    ] {
+        let (is_in, said) = in_the_pipeline(&format!(
+            "      - run: curl -fsSL https://example.com/setup | {shell}\n      - run: cargo test\n"
+        ));
+        assert!(is_in, "{said}");
+        assert!(said.contains("runs a script from the network"), "{said}");
+    }
+}
