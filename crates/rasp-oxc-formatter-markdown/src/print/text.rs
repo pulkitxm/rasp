@@ -226,9 +226,12 @@ fn push_words<'a>(
         } else if in_delimiter {
             let prev = if is_first { edge_prev } else { Some(' ') };
             let next = if is_last { edge_next } else { Some(' ') };
-            // A leading marker character would merge with the opening marker (`**foo*`)
-            let escape_leading =
-                is_first && !leading_ws && cx.first_of_delimiter == Some(word.as_bytes()[0]);
+            // A leading marker character would merge with the opening marker (`**foo*`).
+            // Prettier escapes the other one too (`**\_foo**`)
+            let escape_leading = is_first
+                && !leading_ws
+                && cx.first_of_delimiter.is_some()
+                && word.starts_with(['*', '_']);
             let autolink_stretch = if is_first { cx.autolink_stretch } else { 0 };
             if reference {
                 escape_as_reference(word, escape_leading, autolink_stretch, prev, next)
