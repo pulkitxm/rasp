@@ -662,7 +662,7 @@ mod tests {
         let mut hashes = Hashes::default();
         let own = hashes.of(wanted(false), false).unwrap();
         let named = hashes.upstream(0, false, || vec![wanted(true)]).unwrap();
-        assert!(own.files.is_empty());
+        assert_eq!(own.files, Vec::<String>::new());
         assert_eq!(named[0].1.files, ["api.json"]);
     }
 
