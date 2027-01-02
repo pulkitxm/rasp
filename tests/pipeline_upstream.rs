@@ -841,3 +841,40 @@ fn a_folder_that_overrides_a_package_of_uv_counts() {
     });
     assert_eq!(again, ["a"]);
 }
+
+#[test]
+fn a_crate_follows_its_own_workspace_wherever_that_is() {
+    let shared = |crates: &str| {
+        format!(
+            "[workspace]\nexclude = [\"app\"]\n[workspace.dependencies]\nc = {{ path = \"{crates}\" }}\n"
+        )
+    };
+    for (manifest, text, more) in [
+        ("Cargo.toml", shared("crates/c"), ""),
+        (
+            "other/Cargo.toml",
+            shared("../crates/c"),
+            "workspace = \"../../other\"\n",
+        ),
+    ] {
+        let dir = project(&[
+            (manifest, &text),
+            ("app/Cargo.toml", "[workspace]\nmembers = [\"a\", \"d\"]\n"),
+            (
+                "app/a/Cargo.toml",
+                "[package]\nname = \"a\"\n[dependencies]\nb = { path = \"../../crates/b\" }\n",
+            ),
+            ("app/d/Cargo.toml", "[package]\nname = \"d\"\n"),
+            (
+                "crates/b/Cargo.toml",
+                &format!("[package]\nname = \"b\"\n{more}[dependencies]\nc.workspace = true\n"),
+            ),
+            ("crates/c/Cargo.toml", "[package]\nname = \"c\"\n"),
+            ("app/rasp.toml", PER_PACKAGE),
+        ]);
+        let again = rerun_after(&dir.path().join("app"), "test", || {
+            write(dir.path(), "crates/c/src/lib.rs", "2\n");
+        });
+        assert_eq!(again, ["a"], "{manifest}");
+    }
+}

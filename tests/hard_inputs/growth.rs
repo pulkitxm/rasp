@@ -372,3 +372,50 @@ fn the_packages_of_uv_are_read_in_proportion_to_their_number() {
         "{STEP} times the packages may take {STEP} times the instructions, not more: {small}, {first} more, then {second} more"
     );
 }
+
+fn crates_of_another_workspace(crates: usize) -> Vec<(String, String)> {
+    let lines = |line: &dyn Fn(usize) -> String| (0..crates).map(line).collect::<String>();
+    let used = lines(&|index| format!("c{index} = {{ path = \"../../ws/c{index}\" }}\n"));
+    let shared = lines(&|index| format!("c{index} = {{ path = \"c{index}\" }}\n"));
+    let crates = (0..crates).map(|index| {
+        let next = (index + 1) % crates;
+        (
+            format!("ws/c{index}/Cargo.toml"),
+            format!("[package]\nname = \"c{index}\"\n[dependencies]\nc{next}.workspace = true\n"),
+        )
+    });
+    [
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"app/a\"]\nexclude = [\"ws\"]\n".to_owned(),
+        ),
+        (
+            "app/a/Cargo.toml",
+            format!("[package]\nname = \"a\"\n[dependencies]\n{used}"),
+        ),
+        (
+            "ws/Cargo.toml",
+            format!("[workspace]\nmembers = [\"c*\"]\n[workspace.dependencies]\n{shared}"),
+        ),
+    ]
+    .map(|(file, text)| (file.to_owned(), text))
+    .into_iter()
+    .chain(crates)
+    .collect()
+}
+
+#[test]
+#[ignore = "needs valgrind and an optimised rasp in RASP_LINEAR_TIME"]
+fn the_crates_of_another_workspace_are_read_in_proportion_to_their_number() {
+    const FEW: usize = 25;
+    let rasp = optimised_binary();
+    let count =
+        |crates: usize| instructions(&rasp, &crates_of_another_workspace(crates), &["workspaces"]);
+    let [small, middle, large] = [FEW, FEW * STEP, FEW * STEP * STEP].map(count);
+    let (first, second) = (middle.saturating_sub(small), large.saturating_sub(middle));
+    println!("{small} instructions, {first} more, then {second} more");
+    assert!(
+        second <= first * STEEPEST,
+        "{STEP} times the crates may take {STEP} times the instructions, not more: {small}, {first} more, then {second} more"
+    );
+}

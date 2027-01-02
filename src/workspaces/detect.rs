@@ -547,19 +547,34 @@ fn below(folder: &str, path: &str) -> Option<String> {
     Some(parts.join("/"))
 }
 
-fn cargo_workspace_of(root: &Path, path: &str) -> Result<(Option<toml::Table>, String)> {
-    let mut at = Some(path.to_owned());
-    while let Some(folder) = at.filter(|at| at.split('/').any(|part| !matches!(part, "" | ".."))) {
-        let manifest = toml_file(&root.join(&folder).join("Cargo.toml"))?;
-        if manifest
-            .as_ref()
-            .is_some_and(|manifest| manifest.contains_key("workspace"))
-        {
-            return Ok((manifest, folder));
+type CargoWorkspaces = BTreeMap<String, Option<toml::Table>>;
+
+fn cargo_workspace_of(
+    root: &Path,
+    path: &str,
+    known: &mut CargoWorkspaces,
+) -> Result<Option<String>> {
+    let highest = root.components().count();
+    let is_there = |at: &String| {
+        !at.is_empty() && at.split('/').filter(|part| *part == "..").count() < highest
+    };
+    let own = toml_file(&root.join(path).join("Cargo.toml"))?;
+    let named = own
+        .as_ref()
+        .and_then(|own| own.get("package")?.get("workspace")?.as_str());
+    let mut at = named.map_or_else(|| Some(path.to_owned()), |named| below(path, named));
+    while let Some(folder) = at.filter(is_there) {
+        if !known.contains_key(&folder) {
+            let manifest = toml_file(&root.join(&folder).join("Cargo.toml"))?;
+            let workspace = manifest.filter(|manifest| manifest.contains_key("workspace"));
+            drop(known.insert(folder.clone(), workspace));
+        }
+        if known.get(&folder).is_some_and(Option::is_some) {
+            return Ok(Some(folder));
         }
         at = below(&folder, "..");
     }
-    Ok((None, String::new()))
+    Ok(None)
 }
 
 fn patched_folders(manifest: &toml::Table) -> Vec<String> {
@@ -1096,6 +1111,7 @@ fn outside(root: &Path, members: &[Member]) -> Result<Vec<Member>> {
     };
     let known: BTreeSet<&str> = members.iter().map(|member| member.path.as_str()).collect();
     let mut seen = BTreeSet::new();
+    let mut workspaces = CargoWorkspaces::new();
     let mut left: Vec<(Kind, String)> = members.iter().flat_map(named).collect();
     let mut found = Vec::new();
     while let Some((kind, path)) = left.pop() {
@@ -1109,8 +1125,12 @@ fn outside(root: &Path, members: &[Member]) -> Result<Vec<Member>> {
         }
         let member = match kind {
             Kind::Cargo => {
-                let (workspace, folder) = cargo_workspace_of(root, &path)?;
-                cargo_member(root, &path, Shared::of(workspace.as_ref(), &folder))?
+                let folder = cargo_workspace_of(root, &path, &mut workspaces)?;
+                let workspace = folder
+                    .as_ref()
+                    .and_then(|folder| workspaces.get(folder)?.as_ref());
+                let shared = Shared::of(workspace, folder.as_deref().unwrap_or_default());
+                cargo_member(root, &path, shared)?
             }
             Kind::Go => go_member(root, &path, &replaced)?,
             Kind::Uv => uv_member(root, &path, &shared, || None)?,
