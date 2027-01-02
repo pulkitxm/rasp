@@ -3541,3 +3541,36 @@ fn a_test_run_beside_an_echo_to_the_runner_is_imported() {
         );
     }
 }
+
+#[test]
+fn a_setup_without_an_import_says_what_is_there() {
+    let own = "`rasp ci` runs rasp's own checks until rasp.toml has a ci pipeline";
+    let theirs = "`rasp ci` runs the ci pipeline that is in rasp.toml";
+    let all = "the hooks are set up";
+    let some = "hooks that rasp did not write were kept, so not every hook is set up";
+    let pipeline = "[tasks.t]\nrun = \"echo hi\"\n[pipelines.ci]\ntasks = [\"t\"]\n";
+    for (has_hook, config, hooks, runs) in [
+        (false, "", all, own),
+        (true, "", some, own),
+        (false, pipeline, all, theirs),
+        (true, pipeline, some, theirs),
+    ] {
+        let dir = project(".");
+        let root = dir.path();
+        write(root, CI, &workflow("      - run: gh release create v1\n"));
+        write(root, "rasp.toml", config);
+        if has_hook {
+            write(root, ".git/hooks/pre-commit", "#!/bin/sh\necho mine\n");
+        }
+        let out = rasp(root, &["init", "--local-ci"]);
+        let said = text(&out.stderr);
+        let wanted = format!("no CI was imported, hence exit code 1; {hooks}, and {runs}\n");
+        assert_eq!(out.status.code(), Some(1), "{said}");
+        assert!(said.contains(&wanted), "{said}");
+
+        std::fs::remove_file(root.join(CI)).unwrap();
+        let out = text(&rasp(root, &["init", "--local-ci"]).stdout);
+        let wanted = format!("found no CI to import, so {runs}\n");
+        assert!(out.contains(&wanted), "{out}");
+    }
+}

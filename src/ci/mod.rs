@@ -110,6 +110,17 @@ pub(crate) fn run(mut args: CiArgs) -> Result<ExitCode> {
 
 pub(crate) fn set_up(root: &Path) -> Result<ExitCode> {
     drop(crate::hooks::toplevel(root)?);
+    let has_a_pipeline = || -> Result<bool> {
+        let config = crate::config::load(root, None)?.config;
+        Ok(config.pipelines.contains_key(DEFAULT_PIPELINE))
+    };
+    let what_runs = |is_there: bool| {
+        if is_there {
+            "`rasp ci` runs the ci pipeline that is in rasp.toml"
+        } else {
+            "`rasp ci` runs rasp's own checks until rasp.toml has a ci pipeline"
+        }
+    };
     let mut code = ExitCode::SUCCESS;
     if import::has_a_file(root)? {
         if let Err(error) = import::import(root, &[], false) {
@@ -119,18 +130,22 @@ pub(crate) fn set_up(root: &Path) -> Result<ExitCode> {
             code = ExitCode::from(1);
         }
     } else {
-        writeln!(
-            std::io::stdout().lock(),
-            "found no CI to import, so `rasp ci` runs rasp's own checks until rasp.toml has a ci pipeline"
-        )?;
+        let runs = what_runs(has_a_pipeline()?);
+        writeln!(std::io::stdout().lock(), "found no CI to import, so {runs}")?;
     }
     let installed = crate::hooks::install_local_ci(root, false)?;
     if code == ExitCode::SUCCESS {
         return Ok(installed);
     }
+    let hooks = if installed == ExitCode::SUCCESS {
+        "the hooks are set up"
+    } else {
+        "hooks that rasp did not write were kept, so not every hook is set up"
+    };
+    let runs = what_runs(has_a_pipeline()?);
     writeln!(
         std::io::stderr(),
-        "no CI was imported, hence exit code 1; the hooks are set up, and `rasp ci` runs rasp's own checks until rasp.toml has a ci pipeline"
+        "no CI was imported, hence exit code 1; {hooks}, and {runs}"
     )?;
     Ok(code)
 }
