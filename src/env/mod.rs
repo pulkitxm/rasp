@@ -472,6 +472,25 @@ fn without_values(vars: &BTreeMap<String, VarSpec>, has_example: bool) -> Option
     ))
 }
 
+fn base_path(file: &Path) -> Option<PathBuf> {
+    let name = file.file_name()?.to_string_lossy();
+    (is_env_name(&name) && name != ".env").then(|| file.with_file_name(".env"))
+}
+
+fn unchecked_bases(root: &Path, parsed: &[Parsed]) -> Result<Vec<Parsed>> {
+    let bases: BTreeSet<PathBuf> = parsed
+        .iter()
+        .filter_map(|file| base_path(&file.path))
+        .filter(|base| is_there(base) && parsed.iter().all(|file| file.path != *base))
+        .collect();
+    let mut unheard = Reporter {
+        root,
+        diagnostics: Vec::new(),
+    };
+    let bases = bases.iter().map(|base| load_file(base, &mut unheard));
+    bases.collect()
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "the checks run in one pass over the parsed files"
@@ -559,28 +578,12 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
         files_checked += 1;
         parsed.push(load_file(file, &mut reporter)?);
     }
-    let base_path = root.join(".env");
-    let base = parsed.iter().find(|p| p.path == base_path);
-    let unchecked_base = match base {
-        None if is_there(&base_path) => Some(load_file(
-            &base_path,
-            &mut Reporter {
-                root: &root,
-                diagnostics: Vec::new(),
-            },
-        )?),
-        _ => None,
-    };
+    let unchecked_bases = unchecked_bases(&root, &parsed)?;
     for file in &parsed {
-        let layered = file
-            .path
-            .file_name()
-            .is_some_and(|name| is_env_name(&name.to_string_lossy()));
-        let layers: Vec<&Parsed> =
-            match base.or_else(|| unchecked_base.as_ref().filter(|_| layered)) {
-                Some(base) if base.path != file.path => vec![base, file],
-                _ => vec![file],
-            };
+        let base = base_path(&file.path);
+        let mut known = parsed.iter().chain(&unchecked_bases);
+        let base = base.and_then(|base| known.find(|other| other.path == base));
+        let layers: Vec<&Parsed> = base.into_iter().chain([file]).collect();
         let own: BTreeSet<String> = file.entries.iter().map(|e| e.key.clone()).collect();
         check_values(
             &file.path,
@@ -639,7 +642,8 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
                 }
             }
         }
-        if let Some(base) = base {
+        let base_path = root.join(".env");
+        if let Some(base) = parsed.iter().find(|file| file.path == base_path) {
             let set = base.keys();
             for entry in &example.entries {
                 if !set.contains_key(entry.key.as_str())

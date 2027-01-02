@@ -85,6 +85,34 @@ fn an_example_that_is_not_there_is_an_error() {
     assert!(said.contains("[env].example names env.txt"), "{said}");
 }
 
+#[test]
+fn a_file_is_layered_on_the_env_file_of_its_own_folder() {
+    let schema = "[env]\nfiles = [\"apps/*/.env\", \"apps/*/.env.*\", \"apps/*/*.env\"]\n[env.vars.PORT]\n[env.vars.DB]\ntype = \"url\"\nrequired = true\n";
+    let mut files = vec![
+        ("rasp.toml", schema),
+        ("apps/api/.env", "PORT=1\n"),
+        ("apps/web/.env", "DB=http://w/db\n"),
+        ("apps/web/.env.local", "PORT=1\n"),
+        ("apps/web/prod.env", "PORT=1\n"),
+    ];
+    for has_root in [false, true] {
+        if has_root {
+            files.push((".env", "DB=http://root/db\n"));
+        }
+        let (code, said) = checked(&files);
+        assert_eq!(code, 1, "{said}");
+        assert_eq!(
+            said.matches("DB is required but not set").count(),
+            2,
+            "{said}"
+        );
+        for file in ["apps/api/.env", "apps/web/prod.env"] {
+            assert!(said.contains(file), "{file}: {said}");
+        }
+        assert!(!said.contains("apps/web/.env.local"), "{said}");
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn only_an_unreadable_folder_that_a_glob_reaches_stops_the_check() {
