@@ -43,13 +43,9 @@ struct Meta {
 
 fn write_atomic(dir: &Path, file: &Path, bytes: &[u8]) -> Result<()> {
     std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
-    let mut temp = tempfile::NamedTempFile::new_in(dir)
-        .with_context(|| format!("cannot write in {}", dir.display()))?;
-    temp.write_all(bytes)?;
-    drop(
-        temp.persist(file)
-            .with_context(|| format!("cannot write {}", file.display()))?,
-    );
+    if !crate::cache::write_atomic(dir, file, bytes)? {
+        bail!("cannot write {}: it is held open", file.display());
+    }
     Ok(())
 }
 

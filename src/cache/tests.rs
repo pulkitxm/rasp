@@ -577,3 +577,38 @@ fn forks_share_shards_and_the_last_one_saves_every_namespace() {
     assert!(upper(&shared.fork(2), &files[1], &mut calls).is_some());
     assert_eq!(calls, 2, "both namespaces were saved and hit");
 }
+
+#[cfg(windows)]
+#[test]
+fn a_kept_file_that_another_rasp_reads_is_still_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("kept");
+    std::fs::write(&file, "old").unwrap();
+    for text in ["one", "two", "three"] {
+        let _reader = std::fs::File::open(&file).unwrap();
+        assert!(super::write_shared(dir.path(), &file, text.as_bytes()).unwrap());
+        assert_eq!(super::read_shared(&file).unwrap(), text);
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn a_kept_file_that_a_scanner_holds_stays_and_is_read_later() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("kept");
+    std::fs::write(&file, "old").unwrap();
+    let hold = |share| {
+        let mut options = std::fs::File::options();
+        options.read(true).share_mode(share).open(&file).unwrap()
+    };
+    let scanner = hold(1);
+    assert!(!super::write_shared(dir.path(), &file, b"new").unwrap());
+    drop(scanner);
+    assert_eq!(super::read_shared(&file).unwrap(), "old");
+    let scanner = hold(0);
+    let refused = std::fs::read_to_string(&file).unwrap_err();
+    assert!(super::lost_race(&refused, &file), "{refused:?}");
+    drop(scanner);
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+}
