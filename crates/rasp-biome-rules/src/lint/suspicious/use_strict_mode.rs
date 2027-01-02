@@ -8,7 +8,7 @@ use biome_diagnostics::Severity;
 use biome_js_factory::make::{js_directive, js_directive_list, token};
 use biome_languages::JsFileSource;
 use biome_js_syntax::{JsScript, JsSyntaxKind, JsSyntaxToken, T};
-use biome_rowan::{AstNode, AstNodeList, BatchMutationExt, TriviaPieceKind};
+use biome_rowan::{AstNode, AstNodeList, BatchMutationExt, Direction, TriviaPieceKind};
 use biome_rule_options::use_strict_mode::UseStrictModeOptions;
 
 declare_lint_rule! {
@@ -101,6 +101,9 @@ impl Rule for UseStrictMode {
 
     fn action(ctx: &RuleContext<Self>, _state: &Self::State) -> Option<JsRuleAction> {
         let node = ctx.query().clone();
+        if holds_an_octal_escape(&node) {
+            return None;
+        }
         let mut mutation = ctx.root().begin();
         let value = match ctx.preferred_quote() {
             PreferredQuote::Double => "\"use strict\"",
@@ -165,4 +168,29 @@ impl Rule for UseStrictMode {
             mutation,
         ))
     }
+}
+
+fn holds_an_octal_escape(script: &JsScript) -> bool {
+    script
+        .syntax()
+        .descendants_tokens(Direction::Next)
+        .filter(|token| token.kind() == JsSyntaxKind::JS_STRING_LITERAL)
+        .any(|token| {
+            let text = token.text_trimmed().as_bytes();
+            let mut at = 0;
+            while let Some(&byte) = text.get(at) {
+                let next = text.get(at + 1);
+                let after = text.get(at + 2);
+                if byte == b'\\' {
+                    let is_old = next.is_some_and(|next| matches!(next, b'1'..=b'9'))
+                        || next == Some(&b'0') && after.is_some_and(u8::is_ascii_digit);
+                    if is_old {
+                        return true;
+                    }
+                    at += 1;
+                }
+                at += 1;
+            }
+            false
+        })
 }
