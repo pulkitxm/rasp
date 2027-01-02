@@ -543,7 +543,8 @@ impl<'a> LintContext<'a> {
 
         if self.parent.fix.can_apply(rule_fix.kind()) && !rule_fix.is_empty() {
             let fix = rule_fix.into_fix(self.source_text());
-            if fix.kind == FixKind::SafeFix && self.loses_a_comment(&fix) {
+            let is_checked = fix.kind == FixKind::SafeFix || self.current_plugin_name == "biome";
+            if is_checked && self.loses_a_comment(&fix) {
                 return (diagnostic, None);
             }
             #[cfg(debug_assertions)]
