@@ -776,8 +776,9 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     </li>
     <li>
       for <code>check</code>, <code>deadcode</code>, <code>schema</code> and{" "}
-      <code>lint</code> in a folder of the project, every file of the project; for <code>lint</code> of
-      a folder that holds only Python, JSON, Terraform and Protocol Buffers
+      <code>lint</code> in a folder of the project, every file of the project,
+      and for <code>deadcode</code> every file of the npm or Cargo workspace
+      around the project; for <code>lint</code> of a folder that holds only Python, JSON, Terraform and Protocol Buffers
       files, the names of the Python files and the Terraform and Protocol
       Buffers files of the whole repository instead, each when the folder has
       files of that kind;
