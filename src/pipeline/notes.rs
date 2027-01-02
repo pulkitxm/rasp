@@ -19,6 +19,7 @@ const TIDIED: &str = ".tidied";
 const TIDY_EVERY: Duration = Duration::from_hours(24);
 const KEEP_NEW: Duration = Duration::from_hours(1);
 const MOST: usize = 3000;
+const LONGEST_HASH: usize = 128;
 const SPARE_LISTS: usize = 64;
 const RESULTS: &str = "runs";
 pub(super) const INSIDE: char = '\t';
@@ -96,6 +97,17 @@ pub(super) fn digest_of_a_file(digest: &str) -> u128 {
     } else {
         start
     }
+}
+
+pub(super) fn id_of_texts(texts: &Texts) -> String {
+    let mut hasher = Sha256::new();
+    for part in texts.iter().flat_map(|(name, text)| [name, text]) {
+        hasher.update(part.len().to_le_bytes());
+        hasher.update(part);
+    }
+    let digest = hasher.finalize();
+    let start = digest.first_chunk().copied();
+    format!("settings {:032x}", start.map_or(0, u128::from_le_bytes))
 }
 
 #[derive(Debug)]
@@ -359,6 +371,7 @@ impl Notes {
     }
 
     pub(super) fn list(&mut self, part: Part, folder: String, hash: &str, source: Source) {
+        debug_assert!(hash.len() <= LONGEST_HASH, "each task hashes this again");
         if self.are_wanted() {
             let hash = hash.to_owned();
             drop(self.lists.insert((part, folder), List { hash, source }));
@@ -1005,7 +1018,7 @@ mod tests {
 
     fn notes(store: &Store, files: &[(String, String)]) -> Notes {
         let mut notes = store.notes_to_keep(Want::Both);
-        let hash = format!("{files:?}");
+        let hash = super::short(format!("{files:?}").as_bytes());
         let source = Source::Read(files.to_vec().into());
         notes.list(Part::Inputs, ".".to_owned(), &hash, source);
         notes

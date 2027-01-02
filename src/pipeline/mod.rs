@@ -164,6 +164,7 @@ pub(crate) struct Loaded {
     config_text: String,
     configs: Vec<(PathBuf, Look)>,
     texts: Arc<Texts>,
+    id_of_texts: String,
     store: Store,
     around: around::Around,
     far: far::Known,
@@ -182,9 +183,8 @@ impl Loaded {
         let title = format!("\n[tasks.{task}]");
         let has_title =
             |text: &str| text.starts_with(title.trim_start()) || text.contains(title.as_str());
-        let mut files = self.texts.iter();
-        if let Some((file, text)) = files.next()
-            && (has_title(text) || files.next().is_none())
+        if let [(file, text), rest @ ..] = self.texts.as_slice()
+            && (rest.is_empty() || has_title(text))
         {
             return Some(file);
         }
@@ -234,6 +234,7 @@ pub(crate) fn load(config: Option<&Path>) -> Result<Loaded> {
         around: around::Around::new(&root),
         far: far::Known::new(&root),
         config: loaded.config,
+        id_of_texts: notes::id_of_texts(&texts),
         config_text,
         configs,
         store: Store::new(&Cache::new(&root), &root),
@@ -831,8 +832,7 @@ fn note(ring: Keyring<'_>, node: &Node, dep_keys: &[String], notes: &mut Notes) 
     let folder = relative_dir(&loaded.root, &node.dir);
     notes.add(Part::Task, "folder", folder.as_bytes());
     let source = Source::Settings(Arc::clone(&loaded.texts));
-    let hash = format!("settings {}", loaded.config_text);
-    notes.list(Part::Settings, ".".to_owned(), &hash, source);
+    notes.list(Part::Settings, ".".to_owned(), &loaded.id_of_texts, source);
     cache::note_variables(node, notes);
     for (name, value) in ring.secrets.of(node) {
         notes.without(Part::Variables, name);
