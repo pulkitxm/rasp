@@ -342,7 +342,7 @@ fn a_program_that_the_same_script_started_is_left_alone() {
     let project = beating();
     project.write(
         "both.sh",
-        "trap '' INT\n\"$RASP\" run plain &\nsleep 1.5\n(sh ../beat ../foreign &)\nwait\n",
+        "trap '' INT\n\"$RASP\" run plain &\necho $! > ../rasp\nsleep 1.5\n(sh ../beat ../foreign &)\nwait\n",
     );
     let mut script = Command::new("sh");
     _ = script
@@ -360,12 +360,8 @@ fn a_program_that_the_same_script_started_is_left_alone() {
         let both = ["plain", "foreign"];
         both.iter().all(|name| beats(&project.beside(name)) > 0)
     });
-    let task = Pid::from_raw(hearts(&["plain"]).ids()[0]);
-    let parents = Command::new("ps")
-        .args(["-o", "ppid=", "-p", &task.to_string()])
-        .output()
-        .unwrap();
-    let rasp = project::text(&parents.stdout).trim().parse().unwrap();
+    let rasp = std::fs::read_to_string(project.beside("rasp")).unwrap();
+    let rasp = rasp.trim().parse().unwrap();
     kill(Pid::from_raw(rasp), Signal::SIGTERM).unwrap();
     hearts(&["plain"]).are_gone("after SIGTERM");
     _ = script.wait().unwrap();

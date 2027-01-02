@@ -147,7 +147,7 @@ impl Asked {
             lists_all |= THAT_LIST_REFERENCES.contains(&word)
                 || ABOUT_ALL_REFERENCES.iter().any(|part| call.contains(part));
             let named = words.iter().filter(|word| !word.starts_with('-'));
-            let named = named.filter(|word| !word.contains('='));
+            let named = named.filter(|word| !word.contains(['=', '%']));
             let named = named.flat_map(|word| references(word));
             asked.references.extend(named.map(str::to_owned));
         }
