@@ -99,6 +99,11 @@ impl<'a> AstroPartialLoader<'a> {
             } else {
                 break;
             }
+            if !self.source_text[pointer..]
+                .starts_with(|c: char| c.is_ascii_whitespace() || matches!(c, '>' | '/'))
+            {
+                continue;
+            }
             // find closing ">"
             let Some(offset) = find_script_closing_angle(self.source_text, pointer) else {
                 break;
