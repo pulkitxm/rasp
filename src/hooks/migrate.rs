@@ -1473,6 +1473,81 @@ impl Kept<'_> {
     }
 }
 
+const PRE_COMMIT_TOP: &[&str] = &[
+    "default_install_hook_types",
+    "default_language_version",
+    "default_stages",
+    "exclude",
+    "fail_fast",
+    "files",
+    "minimum_pre_commit_version",
+    "repos",
+];
+
+fn pre_commit_settings(
+    migration: &mut Migration,
+    doc: &Yaml,
+    imported: &BTreeMap<String, usize>,
+    delegated: &[String],
+) {
+    if let Some(stops) = doc.get("fail_fast").and_then(Yaml::as_bool) {
+        let mut shared = Vec::new();
+        for (name, hook) in &mut migration.hooks {
+            let others = imported.get(name).copied().unwrap_or(0);
+            if hook.commands.len() == others || hook.fail_fast.unwrap_or(true) == stops {
+                continue;
+            }
+            if others == 0 {
+                hook.fail_fast = Some(stops);
+            } else {
+                shared.push(name.clone());
+            }
+        }
+        for name in shared {
+            migration.lose(format!(
+                "`fail_fast: {stops}` of .pre-commit-config.yaml was dropped for {name}, which has commands of another tool too; set it in rasp.toml"
+            ));
+        }
+    }
+    if delegated.is_empty() && doc.get("default_language_version").is_some() {
+        migration.note(
+            "`default_language_version` of .pre-commit-config.yaml was dropped; no imported hook runs in an environment of pre-commit".to_owned(),
+        );
+    }
+    if doc.get("default_install_hook_types").is_some() {
+        migration.note(
+            "`default_install_hook_types` of .pre-commit-config.yaml was dropped; rasp installs every hook in rasp.toml".to_owned(),
+        );
+    }
+    let keys = doc.as_mapping().into_iter().flatten();
+    for key in keys.filter_map(|(key, _)| key.as_str()) {
+        if key == "ci" {
+            migration.lose(
+                "`ci` of .pre-commit-config.yaml was not imported; pre-commit.ci reads it"
+                    .to_owned(),
+            );
+        } else if !PRE_COMMIT_TOP.contains(&key) {
+            migration.lose(format!(
+                "`{key}` of .pre-commit-config.yaml was dropped; port it by hand"
+            ));
+        }
+    }
+}
+
+fn dropped_options(migration: &mut Migration, doc: &Yaml, spec: &Yaml, id: &str) {
+    if let Some(file) = yaml_str(spec, "log_file") {
+        migration.lose(format!(
+            "`log_file: {file}` of pre-commit hook `{id}` was dropped; port it by hand"
+        ));
+    }
+    let stops = |node: &Yaml| node.get("fail_fast").and_then(Yaml::as_bool);
+    if stops(spec) == Some(true) && stops(doc) == Some(false) {
+        migration.lose(format!(
+            "`fail_fast` of pre-commit hook `{id}` was dropped; rasp has it for all commands of a hook"
+        ));
+    }
+}
+
 fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
     let path = top.join(".pre-commit-config.yaml");
     let Some(text) = read(&path)? else {
@@ -1573,11 +1648,15 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
                 }
                 migration.command(hook, command);
             }
+            if !delegated.contains(&id) {
+                dropped_options(migration, &doc, spec, &id);
+            }
         }
     }
     migration
         .imported
         .push(".pre-commit-config.yaml".to_owned());
+    pre_commit_settings(migration, &doc, &imported, &delegated);
     run_once_through_pre_commit(migration, &imported, &delegated);
     retire(top, migration, path, &delegated, lost);
     if pre_commit_scripts_installed(top) {

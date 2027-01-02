@@ -595,6 +595,69 @@ fn hooks_with_an_entry_that_was_not_imported_stay() {
 }
 
 #[test]
+fn a_setting_of_pre_commit_that_is_dropped_is_named() {
+    let file = ".pre-commit-config.yaml";
+    let hooks = |top: &str, own: &str| {
+        format!(
+            "{top}repos:\n  - repo: local\n    hooks:\n      - {{ id: shop, name: shop, entry: ./check.sh, language: system{own} }}\n"
+        )
+    };
+    for (top, own, said_then, is_kept) in [
+        ("", ", log_file: shop.log", "`log_file: shop.log`", true),
+        ("ci: { autofix_prs: false }\n", "", "`ci`", true),
+        ("colour: red\n", "", "`colour`", true),
+        (
+            "fail_fast: false\n",
+            ", fail_fast: true",
+            "`fail_fast`",
+            true,
+        ),
+        (
+            "default_language_version: { python: python3.12 }\n",
+            "",
+            "`default_language_version`",
+            false,
+        ),
+        (
+            "default_install_hook_types: [pre-commit]\n",
+            "",
+            "`default_install_hook_types`",
+            false,
+        ),
+        ("fail_fast: true\n", "", "", false),
+        ("", ", verbose: true, require_serial: true", "", false),
+    ] {
+        let text = hooks(top, own);
+        let (project, said) = migrated(&[(file, &text)], &["--remove-sources"]);
+        assert!(said.contains(said_then), "{text}{said}");
+        assert_eq!(
+            said.contains("dropped"),
+            !said_then.is_empty() && said_then != "`ci`"
+        );
+        let kept = said.contains("kept .pre-commit-config.yaml: 1 setting not imported");
+        assert_eq!(kept, is_kept, "{text}{said}");
+        assert_eq!(project.root.join(file).exists(), is_kept, "{text}{said}");
+    }
+}
+
+#[test]
+fn a_pre_commit_config_that_goes_on_after_a_failure_still_does() {
+    let hooks = "fail_fast: false\nrepos:\n  - repo: local\n    hooks:\n      - { id: shop, name: shop, entry: ./check.sh, language: system }\n";
+    let file = ".pre-commit-config.yaml";
+    let (project, said) = migrated(&[(file, hooks)], &["--remove-sources"]);
+    let config = std::fs::read_to_string(project.root.join("rasp.toml")).unwrap();
+    assert!(config.contains("fail_fast = false"), "{config}{said}");
+    assert!(!project.root.join(file).exists(), "{said}");
+    let (project, said) = migrated(
+        &[(file, hooks), (".husky/pre-commit", "npm test\n")],
+        &["--remove-sources"],
+    );
+    let dropped = "`fail_fast: false` of .pre-commit-config.yaml was dropped for pre-commit";
+    assert!(said.contains(dropped), "{said}");
+    assert!(project.root.join(file).exists(), "{said}");
+}
+
+#[test]
 fn keys_that_are_merged_into_a_hook_of_pre_commit_or_lefthook_count() {
     let pre_commit = "x-common: &common\n  files: ^src/\n  exclude: ^src/gen/\nrepos:\n  - repo: local\n    hooks:\n      - id: one\n        name: one\n        entry: echo one\n        language: system\n        <<: *common\n";
     let lefthook = "pre-commit:\n  commands:\n    one: &one\n      glob: '*.js'\n      run: echo one\n    two:\n      <<: *one\n      run: echo two\n";
