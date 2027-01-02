@@ -13,10 +13,10 @@ use biome_rowan::{AstNode, AstNodeList};
 use biome_rule_options::use_heading_content::UseHeadingContentOptions;
 
 use crate::html::a11y::{
-    get_truthy_aria_hidden_attribute, has_accessible_name, html_element_has_truthy_aria_hidden,
+    get_truthy_aria_hidden_attribute, html_element_has_truthy_aria_hidden,
     html_self_closing_element_has_accessible_name,
     html_self_closing_element_has_non_empty_attribute,
-    html_self_closing_element_has_truthy_aria_hidden,
+    html_self_closing_element_has_truthy_aria_hidden, may_hold_content,
 };
 
 declare_lint_rule! {
@@ -120,7 +120,7 @@ impl Rule for UseHeadingContent {
 
         // If the heading has an accessible name (aria-label, aria-labelledby, title),
         // screen readers can announce it even without visible content
-        if has_accessible_name(&tag_element) {
+        if may_hold_content(&tag_element) {
             return None;
         }
 
@@ -157,7 +157,7 @@ impl Rule for UseHeadingContent {
                 rule_category!(),
                 node.syntax().text_trimmed_range(),
                 markup! {
-                    "Provide screen reader accessible content when using "<Emphasis>"heading"</Emphasis>" elements."
+                    "Provide a heading text that a screen reader can read."
                 },
             )
             .note(
@@ -237,7 +237,9 @@ fn has_accessible_content(children: &HtmlElementList, is_html: bool, is_astro: b
                     return true;
                 }
             }
-            has_accessible_content(&element.children(), is_html, is_astro)
+            let tag = AnyHtmlElement::from(element.clone()).as_any_html_tag_element();
+            tag.is_some_and(|tag| may_hold_content(&tag))
+                || has_accessible_content(&element.children(), is_html, is_astro)
         }
         AnyHtmlElement::HtmlSelfClosingElement(element) => {
             if html_self_closing_element_has_truthy_aria_hidden(element) {

@@ -1249,3 +1249,37 @@ fn a_target_of_a_link_needs_no_address() {
         ],
     );
 }
+
+#[test]
+fn a_link_has_more_than_one_way_to_its_name() {
+    nothing_found(
+        "html-anchor-content",
+        &[
+            "<a href=\"/\" aria-label=\"Tea\"><i></i></a>\n",
+            "<a href=\"/\" title=\"Tea\"><i></i></a>\n",
+            "<a href=\"/\"><i title=\"Tea\"></i></a>\n",
+            "<a href=\"/\"><slot></slot></a>\n",
+            "<a href=\"/\"><tea-icon></tea-icon></a>\n",
+            "<a name=\"top\"></a>\n",
+        ],
+    );
+    each_found(
+        "html-anchor-content",
+        &[
+            ("<a href=\"/\"><i></i></a>\n", "1:1"),
+            ("<a href=\"/\"><img src=\"a.png\"></a>\n", "1:1"),
+        ],
+    );
+}
+
+#[test]
+fn a_heading_has_more_than_one_way_to_its_name() {
+    nothing_found(
+        "html-heading-content",
+        &[
+            "<h1><span ng-bind=\"tea\"></span></h1>\n",
+            "<h1><slot></slot></h1>\n",
+        ],
+    );
+    each_found("html-heading-content", &[("<h1><i></i></h1>\n", "1:1")]);
+}
