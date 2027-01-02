@@ -208,7 +208,7 @@ impl Catalogs {
             Some(locale.as_str().to_owned())
         });
         let locale = named.or_else(|| locale_of(rel, kind))?;
-        Some(language(&locale)).filter(|_| is_locale(&locale))
+        is_locale(&locale).then(|| language(&locale))
     }
 }
 

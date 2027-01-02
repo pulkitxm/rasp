@@ -94,7 +94,7 @@ mod tests {
         assert!(writer.has_come() && !late.has_come());
         let gone = AtomicBool::new(true);
         keeping(Some(writer), || {
-            assert!(wait(Use::Writes, &gone).is_err());
+            drop(wait(Use::Writes, &gone).unwrap_err());
         });
         assert!(late.has_come());
     }

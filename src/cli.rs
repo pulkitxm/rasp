@@ -1513,6 +1513,14 @@ fn explain_ruff(raw: &[OsString], at: usize) -> Result<ExitCode> {
     python::explain(rule, &rest)
 }
 
+fn only_looking_at_staged(mut raw: Vec<OsString>) -> Vec<OsString> {
+    let has = |flag: &str| raw.iter().any(|arg| arg.to_str() == Some(flag));
+    if has("--staged") && !has("--fix") && !has("--fix-only") {
+        drop(raw.splice(..0, ONLY_LOOKS.map(OsString::from)));
+    }
+    raw
+}
+
 fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     crash::may_restart(true);
     let raw = fmt_output::apart(raw, fmt_output::LINT_LETTERS);
@@ -1521,11 +1529,8 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     }
     refuse_unknown_format(&raw)?;
     let raw = config::take_named(raw, &crate::canonical::working_folder()?);
-    let (to_file, mut raw) = target_of(raw)?;
-    let has = |flag: &str| raw.iter().any(|arg| arg.to_str() == Some(flag));
-    if has("--staged") && !has("--fix") && !has("--fix-only") {
-        drop(raw.splice(..0, ONLY_LOOKS.map(OsString::from)));
-    }
+    let (to_file, raw) = target_of(raw)?;
+    let raw = only_looking_at_staged(raw);
     oxlint::register_barrier_before_threads();
     if shows_a_diff(&raw) {
         details::want();
@@ -1961,6 +1966,7 @@ fn external_files(setup: &Setup) -> Result<Vec<PathBuf>> {
     Ok(scan(setup, false)?.external)
 }
 
+#[derive(Default)]
 pub(crate) struct Scan {
     pub(crate) external: Vec<PathBuf>,
     pub(crate) beside_python: usize,
@@ -2031,14 +2037,20 @@ fn name_to_lint(
     }
 }
 
+fn is_below(
+    starts: &HashSet<&Path>,
+    ignored: &mut crate::skipped::Ignored<'_>,
+    path: &Path,
+) -> bool {
+    path.is_file()
+        && !starts.contains(path)
+        && !tools::is_left_out(starts, path)
+        && !ignored.leaves_out(path)
+}
+
 fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
     if setup.stdin {
-        return Ok(Scan {
-            external: Vec::new(),
-            beside_python: 0,
-            scripts: 0,
-            nested: false,
-        });
+        return Ok(Scan::default());
     }
     let only = selection(
         &setup.root,
@@ -2068,11 +2080,7 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
     let mut last_folder = crate::left_out::LastFolder::default();
     let mut folders = homes::Folders::below(&setup.root);
     let mut nested = python::may_list_ignored(&setup.cwd, &setup.home.config, &setup.extras.rest)
-        || targets.iter().any(|target| folders.may_differ_for(target))
-        || only
-            .iter()
-            .flatten()
-            .any(|path| !path.starts_with(&setup.root) || folders.hold_a_config_above(path));
+        || folders.may_differ_for_any(&targets, only.iter().flatten().map(PathBuf::as_path));
     let walks = targets.iter().any(|target| look::is_dir(target));
     let workflows = tools::workflows(&targets).filter(|path| path.is_file());
     for (path, regular) in found.chain(workflows.map(|path| (path, false))) {
@@ -2104,14 +2112,9 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
         if !lintable
             && only.is_none()
             && crate::left_out::no_linter::is_likely(&path)
-            && path.is_file()
-            && !starts.contains(path.as_path())
-            && !tools::is_left_out(&starts, &path)
-            && !ignored.leaves_out(&path)
-            && let Some(kind) = path.extension()
+            && is_below(&starts, &mut ignored, &path)
         {
-            let kind = kind.to_string_lossy().into_owned();
-            *no_linter.entry(kind).or_default() += 1;
+            crate::left_out::no_linter::count(&mut no_linter, &path);
         }
         let has_unusable_name = !lintable && tools::has_unusable_name(&path);
         if !(lintable || has_unusable_name)
@@ -3301,6 +3304,17 @@ fn said_as_json(setup: &Setup, script: oxlint::Invocation) -> Result<u8> {
     setup.denied(code, &found)
 }
 
+fn shown_by_oxlint(setup: &Setup, script: oxlint::Invocation) -> Result<u8> {
+    let code = crash::once("oxlint", || Ok(setup.settle(oxlint::run(script)?)))?;
+    if !(setup.flag(DIFF) && details::has_safe_repairs()) {
+        return Ok(code);
+    }
+    let files = BTreeSet::from(["the JavaScript and TypeScript files".to_owned()]);
+    let error = tools::WithoutDiff(files);
+    writeln!(rasp_write::stderr().lock(), "rasp: oxlint: {error}")?;
+    Ok(2)
+}
+
 fn lint_with(
     setup: Setup,
     ruff: Option<python::Invocation>,
@@ -3387,15 +3401,7 @@ fn lint_with(
             script.accept_no_files();
             crash::once("oxlint", || said_as_json(&setup, script))?
         } else {
-            let code = crash::once("oxlint", || Ok(setup.settle(oxlint::run(script)?)))?;
-            if setup.flag(DIFF) && details::has_safe_repairs() {
-                let files = BTreeSet::from(["the JavaScript and TypeScript files".to_owned()]);
-                let error = tools::WithoutDiff(files);
-                writeln!(rasp_write::stderr().lock(), "rasp: oxlint: {error}")?;
-                2
-            } else {
-                code
-            }
+            shown_by_oxlint(&setup, script)?
         });
     }
     if let Some(first) = ruff {

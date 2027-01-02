@@ -119,10 +119,8 @@ pub(crate) fn decoded(text: &str) -> Cow<'_, str> {
 
 fn character(name: &str, whole: &str) -> Option<String> {
     if let Some(number) = name.strip_prefix('#') {
-        let code = match number.strip_prefix(['x', 'X']) {
-            Some(hex) => u32::from_str_radix(hex, 16),
-            None => number.parse(),
-        };
+        let hex = number.strip_prefix(['x', 'X']);
+        let code = hex.map_or_else(|| number.parse(), |hex| u32::from_str_radix(hex, 16));
         let code = code.ok().filter(|code| *code >= 32);
         return code.and_then(char::from_u32).map(String::from);
     }
