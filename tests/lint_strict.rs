@@ -322,3 +322,50 @@ fn categories_and_extended_files_keep_their_say() {
     assert!(all.iter().all(|one| warned.contains(&(*one).to_owned())));
     assert_eq!(run(&dir, &["lint"]).0, Some(0));
 }
+
+#[test]
+fn the_nearest_preset_counts_in_its_folder() {
+    let dir = project(&[
+        ("rasp.toml", STRICT),
+        ("packages/old/rasp.toml", "preset = \"recommended\"\n"),
+        ("packages/old/deep/a.ts", TYPED.1),
+        ("packages/new/rasp.toml", "[rules]\n"),
+        ("packages/new/a.ts", TYPED.1),
+    ]);
+    let wanted = [
+        "packages/new/a.ts:1 no-explicit-any",
+        "packages/new/a.ts:2 eqeqeq",
+    ];
+    assert_eq!(found(&dir), wanted);
+}
+
+#[test]
+fn a_strict_package_keeps_the_settings_of_the_folders_above() {
+    let table = "[lint.javascript]\nexclude = [\"packages/api/gen/**\"]\nextends = [\"./base.json\"]\n\n[lint.javascript.rules]\nno-console = \"error\"\n\n[[lint.javascript.overrides]]\nfiles = [\"packages/*/src/**\"]\nrules = { no-console = \"off\" }\n";
+    let text =
+        "export function read(value: any) {\n  console.log(value);\n  return value == 1;\n}\n";
+    let dir = project(&[
+        ("rasp.toml", table),
+        ("base.json", "{ \"rules\": { \"eqeqeq\": \"off\" } }\n"),
+        ("packages/api/rasp.toml", STRICT),
+        ("packages/api/a.ts", text),
+        ("packages/api/gen/a.ts", text),
+        ("packages/api/src/a.ts", text),
+        ("packages/web/a.ts", text),
+        ("packages/web/src/a.ts", text),
+    ]);
+    let wanted = [
+        "packages/api/a.ts:1 no-explicit-any",
+        "packages/api/a.ts:2 no-console",
+        "packages/api/src/a.ts:1 no-explicit-any",
+        "packages/web/a.ts:2 no-console",
+    ];
+    assert_eq!(found(&dir), wanted);
+
+    std::fs::remove_file(dir.path().join("rasp.toml")).unwrap();
+    let config = "{ \"rules\": { \"no-console\": \"error\" } }\n";
+    std::fs::write(dir.path().join(".oxlintrc.json"), config).unwrap();
+    let consoles = found(&dir);
+    assert_eq!(consoles.len(), 5, "{consoles:?}");
+    assert!(consoles.iter().all(|found| found.ends_with("no-console")));
+}
