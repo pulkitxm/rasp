@@ -887,9 +887,35 @@ fn installed(places: &[PathBuf]) -> Names {
             let is_wanted = [".dist-info", ".egg-info", ".egg-link", ".gemspec"]
                 .iter()
                 .any(|end| name.ends_with(end));
-            is_wanted.then_some(name)
+            is_wanted.then(|| match contents_of_a_build(&entry) {
+                Some(contents) => format!("{name} {contents}"),
+                None => name,
+            })
         })
         .collect()
+}
+
+fn contents_of_a_build(about: &Path) -> Option<String> {
+    let is_of_an_index =
+        about.extension()? != "dist-info" || !about.join("direct_url.json").is_file();
+    if is_of_an_index {
+        return None;
+    }
+    let record = rasp_write::read_to_string(&about.join("RECORD")).ok()?;
+    let inside = name_of(about);
+    let is_of_the_package = |line: &&str| {
+        !line.starts_with(inside.as_str())
+            && !line.starts_with("..")
+            && !line.starts_with("__editable__")
+            && !line.contains(".pth,")
+            && !line.contains("__pycache__")
+    };
+    let mut lines: Vec<&str> = record.lines().filter(is_of_the_package).collect();
+    lines.sort_unstable();
+    Some(format!(
+        "{:032x}",
+        crate::cache::content(lines.join("\n").as_bytes())
+    ))
 }
 
 fn root_of_shims(path: &Path) -> Option<&Path> {
