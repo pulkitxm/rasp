@@ -18,10 +18,15 @@ source="$work/rasp-$version"
 for arch in x86_64 aarch64; do
   install -D -m 755 "$work/bin/$arch-unknown-linux-musl/rasp" "$source/bin/$arch/rasp"
 done
-install -m 644 "$root/LICENSE" "$root/THIRD-PARTY-LICENSES.txt" "$source"
-tar -C "$work" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cJf "$work/rasp_$version.orig.tar.xz" "rasp-$version"
+notices="$work/bin/x86_64-unknown-linux-musl"
+if [ ! -f "$notices/THIRD-PARTY-LICENSES.txt" ]; then
+  notices="$root"
+fi
+install -m 644 "$notices/LICENSE" "$notices/THIRD-PARTY-LICENSES.txt" "$source"
+tar -C "$work" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - "rasp-$version" |
+  xz -6 --threads=1 >"$work/rasp_$version.orig.tar.xz"
 cp "$work/rasp_$version.orig.tar.xz" "$out/"
-python3 "$root/scripts/check-package-licenses.py" "$out/rasp_$version.orig.tar.xz"
+python3 "$root/scripts/check-package-licenses.py" --against "$notices" "$out/rasp_$version.orig.tar.xz"
 
 mkdir -p "$source/debian/source"
 echo "3.0 (quilt)" >"$source/debian/source/format"
@@ -75,7 +80,7 @@ chmod 755 "$source/debian/rules"
   echo "Files: *"
   echo "Copyright: 2026 Pulkit"
   echo "License: MIT"
-  sed -e 's/^$/./' -e 's/^/ /' "$root/LICENSE"
+  sed -e 's/^$/./' -e 's/^/ /' "$notices/LICENSE"
   echo "Comment: The licenses of the software inside rasp are in"
   echo " /usr/share/doc/rasp/THIRD-PARTY-LICENSES.txt."
 } >"$source/debian/copyright"
