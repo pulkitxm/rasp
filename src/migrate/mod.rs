@@ -202,7 +202,8 @@ impl Files {
             Ok(Original {
                 path: path.clone(),
                 before: on_disk(path)?,
-                after: after.clone(),
+                target: std::fs::read_link(path).ok(),
+                after: vec![after.clone()],
             })
         });
         Ok(Originals(texts.collect::<Result<_>>()?))
@@ -269,16 +270,26 @@ impl Files {
     }
 }
 
+fn link(target: &Path, path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    return std::os::unix::fs::symlink(target, path);
+    #[cfg(windows)]
+    return std::os::windows::fs::symlink_file(target, path);
+}
+
 struct Original {
     path: PathBuf,
     before: Option<String>,
-    after: Option<String>,
+    target: Option<PathBuf>,
+    after: Vec<Option<String>>,
 }
 
 impl Original {
     fn is_as_written(&self, now: Option<&str>) -> bool {
-        let plain = |text: &str| text.trim_start_matches('\u{feff}').to_owned();
-        now.map(plain) == self.after.as_deref().map(plain)
+        let now = now.map(plain);
+        self.after
+            .iter()
+            .any(|after| now == after.as_deref().map(plain))
     }
 
     fn put_back(&self) -> Result<()> {
@@ -292,6 +303,10 @@ impl Original {
             "{} changed in the meantime, so it was not put back",
             path.display()
         );
+        if let (Some(target), None) = (&self.target, &now) {
+            return link(target, path)
+                .with_context(|| format!("cannot put back {}", path.display()));
+        }
         match (before, &now) {
             (Some(before), now) => crate::write::amend(path, now.as_deref(), before),
             (None, Some(now)) => crate::write::remove(path, now),
@@ -304,6 +319,13 @@ impl Original {
 struct Originals(Vec<Original>);
 
 impl Originals {
+    #[cfg(feature = "js")]
+    fn will_be(&mut self, path: &Path, text: &str) {
+        for file in self.0.iter_mut().filter(|file| file.path == *path) {
+            file.after.push(Some(text.to_owned()));
+        }
+    }
+
     fn restore(&self) -> Result<()> {
         let failed: Vec<String> = self
             .0
@@ -314,6 +336,10 @@ impl Originals {
         anyhow::ensure!(failed.is_empty(), failed.join("\n"));
         Ok(())
     }
+}
+
+fn plain(text: &str) -> String {
+    text.trim_start_matches('\u{feff}').replace("\r\n", "\n")
 }
 
 fn on_disk(path: &Path) -> Result<Option<String>> {
