@@ -2182,6 +2182,28 @@ fn a_stopped_run_brings_the_pictures_back() {
 }
 
 #[test]
+fn a_fix_without_a_finding_of_its_own_can_be_turned_off() {
+    let link = "<a href=\"https://github.com/x\"><svg></svg></a>";
+    let dir = project(&[("site/index.html", &whole("", link))]);
+    let rules = |text: &str| {
+        let text = format!("[audit.web.static.rules]\nlink-name = \"{text}\"\n");
+        write(dir.path(), "rasp.toml", text);
+    };
+    rules("off");
+    track(dir.path());
+    let output = proposed(&dir, "site");
+    assert!(files(&output).is_empty(), "{}", said(&output));
+    assert_eq!(left(&output, "link-name"), "");
+    rules("warn");
+    let output = rasp(dir.path(), &["site", "--static-only"], &[]);
+    assert!(
+        said(&output).contains("can only be \"off\""),
+        "{}",
+        said(&output)
+    );
+}
+
+#[test]
 fn a_quote_in_a_line_comment_does_not_hide_the_source() {
     let face = "@font-face{font-family:Pen;src:url(pen.woff2)}";
     let source = format!("// Don't move\r\n{face}\r\n$x: 1; // was {face}\r\n");

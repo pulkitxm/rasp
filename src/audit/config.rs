@@ -471,12 +471,20 @@ impl WebConfig {
             }
         }
         let known = super::static_audit::RULES.map(|(id, _, _)| id);
+        let is_fix = |rule: &str| super::fix::FIXES.iter().any(|(id, _)| *id == rule);
         if let Some(rule) = self
             .static_audit
             .rules
-            .keys()
-            .find(|rule| !known.contains(&rule.as_str()))
+            .iter()
+            .filter(|(rule, _)| !known.contains(&rule.as_str()))
+            .find(|(rule, level)| !(**level == crate::diagnostic::Severity::Off && is_fix(rule)))
+            .map(|(rule, _)| rule)
         {
+            if is_fix(rule) {
+                bail!(
+                    "`{rule}` in [audit.web.static.rules] is only a fix, so it can only be \"off\""
+                );
+            }
             bail!(
                 "unknown rule `{rule}` in [audit.web.static.rules]; use one of {}",
                 known.join(", ")
