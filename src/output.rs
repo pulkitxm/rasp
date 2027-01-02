@@ -469,14 +469,14 @@ pub(crate) fn uri(path: &str) -> String {
 }
 
 fn sarif_rule(id: &str) -> serde_json::Value {
-    let summary = rules::meta(id)
-        .map(|meta| meta.summary)
-        .or_else(|| crate::i18n::rule_summary(id));
-    match summary {
-        Some(summary) => json!({
+    let documented = rules::meta(id)
+        .map(|meta| (meta.summary, format!("rules/{id}")))
+        .or_else(|| crate::i18n::rule_summary(id).map(|summary| (summary, "i18n".to_owned())));
+    match documented {
+        Some((summary, page)) => json!({
             "id": id,
             "shortDescription": { "text": summary },
-            "helpUri": format!("https://rasp.pulkit.page/docs/rules#{id}"),
+            "helpUri": format!("https://rasp.pulkit.page/docs/{page}/"),
         }),
         None if id.starts_with("custom/") => json!({
             "id": id,

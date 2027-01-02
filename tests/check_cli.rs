@@ -152,12 +152,9 @@ fn check_writes_sarif_for_code_scanning() {
     assert_eq!(report["tool"]["driver"]["name"], "rasp");
     let rule = &report["tool"]["driver"]["rules"][0];
     assert_eq!(rule["id"], "trailing-whitespace");
-    assert!(
-        rule["helpUri"]
-            .as_str()
-            .unwrap()
-            .ends_with("#trailing-whitespace"),
-        "{rule}"
+    assert_eq!(
+        rule["helpUri"],
+        "https://rasp.pulkit.page/docs/rules/trailing-whitespace/"
     );
     let result = &report["results"][0];
     assert_eq!(result["ruleId"], "trailing-whitespace");
