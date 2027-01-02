@@ -29,3 +29,20 @@ Scripts of components at 8c8cee37 of `wip-all-repairs-of-0-1-11`:
    - .vue: `data-lang="x"` before `lang="ts"` is taken for the language (`content.find("lang")`).
    - .vue and .svelte: only two scripts are read. `<svelte:head><script src=a></script><script async src=b></script></svelte:head><script>debugger</script>`: the script of the component is the third and is never read.
    - .astro: `debugger; ---`, `--- text`, `---{a}` and a block on one line.
+
+Cached tasks, proven with the program of 10:05 (far folders at 9ce5f3a1); the newer state is tried as soon as it is built:
+
+10. **Worse than 0.1.10, serious.** Time in a repository of the Nx kind: 500 libraries, one tsconfig.base.json with 500 `paths` that each library extends, three imports each. `rasp plan` had not ended after 40 s, 0.1.10 needs 0.43 s. `follow_aliases` walks and reads every reached folder again for each package. (Points 8 and 9 of READ-FIRST.md there; the number shows that it cannot go out without the repair.)
+11. Old gap, small: a folder is first read as a package of the workspace without the member nested in it, then a manifest names it in full (`"include": ["../b/**/*.ts"]` with a member in `b/inner/c`, or `path` of `[lib]` in Cargo.toml). A change in `b/inner/c` stays cached. `Beyond::of` in src/pipeline/mod.rs passes over the second place because the folder is in `seen`; compare the folder together with what is left out.
+12. Old gap, medium: `"extends": "@repo/tsconfig/base.json"` when only the package.json at the top names `@repo/tsconfig`: a change in packages/tsconfig/base.json stays cached. Fine when the package itself names it.
+13. Old gap, medium: Gradle, `subprojects { dependencies { implementation(project(":core")) } }` in the build file at the top, or in a plugin of build-logic: a change in core stays cached.
+14. Old gap, outside of git only: patches, overrides, `[patch]` of Cargo, Directory.Build.props and Gradle settings above the folder do not count.
+15. Old gaps, rare: a Maven artifact named by a property, `baseUrl: "../.."` with a plain import, `package.workspace` of Cargo, vendored sources by source replacement, rust-toolchain.toml and .editorconfig above.
+16. Runs too often, small: an import of `@o/s2` counts as a use of `@o/s`.
+
+Lint and migrations, both old gaps of 0.1.10:
+
+17. Medium, green although files are no longer read: `config migrate` writes the exclude of Black to `extend-exclude` of ruff, which also turns off lint there (and the exclude of Flake8 turns off fmt). `[tool.black] extend-exclude = '/snapshots/'` with `import os` in snapshots/a.py: lint reports F401 before the move and nothing after it. It belongs to `[tool.ruff.format] exclude` and `[tool.ruff.lint] exclude`.
+18. Rare: `import/no-duplicates --fix` with both imports on one line at the end of the block of an Astro file pulls the closing fence onto the line of the import: `import {x} from './foo'; ---`. The block is then not read any more.
+
+Formatter, 92,909 public files: with `biome.json` `{}` the 45,441 web files come out the same as with 0.1.10, and a second run changes nothing. Two old faults, practically never seen: `<b>< /* c */ u/></b>` is written as `</* c */ u />` (only with Biome style), and `import source, { a } from "m"` is refused there although it is valid.
