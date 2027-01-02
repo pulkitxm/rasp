@@ -7,7 +7,9 @@ use tempfile::{NamedTempFile, TempPath};
 use winapi_util::file::{Information, information};
 
 pub(crate) use crate::locked::is_locked as is_in_use;
-use crate::locked::{BUSY, Limit, WAITS, beside_own_replacements, is_busy, moving, replacing};
+use crate::locked::{
+    BUSY, Limit, beside_own_replacements, insist, is_busy, is_busy_or_denied, moving, replacing,
+};
 use crate::swap::Exchange;
 
 const FILE_READ_ONLY: u32 = 0x1;
@@ -22,7 +24,6 @@ const BACKUP_SEMANTICS: u32 = 0x0200_0000;
 const SHARE_READ_AND_DELETE: u32 = 0x1 | 0x4;
 
 const INVALID_FUNCTION: i32 = 1;
-const ACCESS_DENIED: i32 = 5;
 const NOT_SUPPORTED: i32 = 50;
 const UNABLE_TO_MOVE_REPLACEMENT_2: i32 = 1177;
 
@@ -107,20 +108,6 @@ impl Seen {
     }
 }
 
-fn is_busy_or_denied(code: i32) -> bool {
-    is_busy(code) || code == ACCESS_DENIED
-}
-
-fn insist<T>(busy: impl Fn(i32) -> bool, act: impl Fn() -> io::Result<T>) -> io::Result<T> {
-    for wait in WAITS {
-        match act() {
-            Err(error) if error.raw_os_error().is_some_and(&busy) => std::thread::sleep(wait),
-            done => return done,
-        }
-    }
-    act()
-}
-
 pub(crate) fn patient<T>(act: impl Fn() -> io::Result<T>) -> io::Result<T> {
     insist(is_busy, act)
 }
@@ -190,6 +177,13 @@ pub(crate) const fn same_owner(_: &Metadata, _: &Metadata) -> bool {
 
 pub(crate) fn discard(old: &Path) -> io::Result<()> {
     insist(is_busy_or_denied, || std::fs::remove_file(old))
+}
+
+pub(crate) fn rename_over(from: &Path, to: &Path) -> io::Result<()> {
+    if let Some(from) = from.to_str() {
+        _ = winsafe::SetFileAttributes(from, winsafe::co::FILE_ATTRIBUTE::NORMAL);
+    }
+    crate::locked::rename_over(|| std::fs::rename(from, to))
 }
 
 pub(crate) fn link_to(_: &Path, _: &Path) -> io::Result<()> {

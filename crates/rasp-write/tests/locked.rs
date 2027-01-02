@@ -1,7 +1,7 @@
 #![cfg(windows)]
 
 use std::fs::{File, OpenOptions};
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Write as _};
 use std::os::windows::fs::OpenOptionsExt as _;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -85,4 +85,45 @@ fn a_file_that_rasp_itself_replaces_is_never_told_as_locked() {
         written.unwrap();
     });
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "300");
+}
+
+#[test]
+fn a_file_that_another_program_reads_is_replaced_at_once_without_a_gap() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("kept.bin");
+    std::fs::write(&path, "old").unwrap();
+    for round in 0..20 {
+        let text = format!("new {round}");
+        let _reader = File::open(&path).unwrap();
+        rasp_write::replace_without_gap(&path, &text).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        let _reader = File::open(&path).unwrap();
+        let mut staged = tempfile::NamedTempFile::new_in(folder.path()).unwrap();
+        staged.write_all(b"placed").unwrap();
+        rasp_write::put_in_place(staged.into_temp_path(), &path).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "placed");
+    }
+    assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 1);
+}
+
+#[test]
+fn a_file_that_another_program_lets_nobody_remove_is_replaced_once_it_is_let_go() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("kept.bin");
+    std::fs::write(&path, "old").unwrap();
+    let mut options = OpenOptions::new();
+    let holder = options.read(true).share_mode(1).open(&path).unwrap();
+    std::thread::scope(|scope| {
+        let replaced = scope.spawn(|| rasp_write::replace_without_gap(&path, "new"));
+        std::thread::sleep(Duration::from_millis(50));
+        drop(holder);
+        replaced.join().unwrap().unwrap();
+    });
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "new");
+    let holder = options.open(&path).unwrap();
+    let refused = rasp_write::replace_without_gap(&path, "newer").unwrap_err();
+    assert!(rasp_write::may_pass(&refused).is_some(), "{refused:?}");
+    drop(holder);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "new");
+    assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 1);
 }

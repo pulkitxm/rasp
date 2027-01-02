@@ -298,11 +298,17 @@ pub fn put_while_blocked(
 
 pub fn replace_without_gap(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
     held::leave_disk()?;
-    create(path, contents.as_ref(), |mut staged, path| {
-        platform::patient(|| changing(&[&staged, path], || std::fs::rename(&staged, path)))?;
-        staged.disable_cleanup(true);
-        Ok(())
-    })
+    create(path, contents.as_ref(), place_over)
+}
+
+fn place_over(staged: TempPath, path: &Path) -> io::Result<()> {
+    changing(&[path], || put_in_place(staged, path))
+}
+
+pub fn put_in_place(mut staged: TempPath, path: &Path) -> io::Result<()> {
+    platform::rename_over(&staged, path)?;
+    staged.disable_cleanup(true);
+    Ok(())
 }
 
 pub fn update_while_blocked(
@@ -484,10 +490,7 @@ fn put_now(
             return match read {
                 Some(_) if tries < TRIES => continue,
                 Some(_) => Err(deleted()),
-                None => create(path, contents, |staged, path| {
-                    changing(&[path], || staged.persist(path)).map_err(|error| error.error)
-                })
-                .map(|()| Put::Done),
+                None => create(path, contents, place_over).map(|()| Put::Done),
             };
         };
         let (before, held) = match look(turn.path(), read.is_some()) {

@@ -373,17 +373,20 @@ impl Cache {
             .finish()
             .context("Failed to write serialized cache to temporary file.")?;
 
-        if let Err(err) = temp_file.persist(&self.path) {
-            if was_cleaned(&err.error, folder) {
+        if let Err(err) = rasp_write::put_in_place(temp_file.into_temp_path(), &self.path) {
+            if was_cleaned(&err, folder) {
                 return Ok(());
             }
             // On Windows, writing to the cache file can fail if the file is still open (e.g., if
             // the user is running Ruff from multiple processes over the same directory).
-            if cfg!(windows) && err.error.kind() == io::ErrorKind::PermissionDenied {
+            if cfg!(windows)
+                && (err.kind() == io::ErrorKind::PermissionDenied
+                    || rasp_write::may_pass(&err).is_some())
+            {
                 warn_user!(
                     "Failed to write cache file `{}`: {}",
                     self.path.display(),
-                    err.error
+                    err
                 );
             } else {
                 return Err(err).with_context(|| {
