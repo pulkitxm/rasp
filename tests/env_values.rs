@@ -25,6 +25,15 @@ fn shown(env: &str, said: &str) -> String {
     text + &kept.to_string()
 }
 
+fn given(run: &str, env: &str) -> String {
+    let project = Project::new(&format!(
+        "[tasks.give]\nrun = '''\n{run}\n'''\nenv_file = '.env'\ncache = false\n"
+    ));
+    project.write(".env", env);
+    drop(project.passes(&["run", "give"]));
+    std::fs::read_to_string(project.root().join("dist")).unwrap()
+}
+
 #[test]
 fn a_value_is_hidden_in_every_way_that_tools_write_it() {
     let said = shown(
@@ -109,4 +118,35 @@ fn a_very_long_value_is_hidden_in_base64_too() {
     assert!(said.len() < 12_000, "{} bytes", said.len());
     let part = encoded.get(4000..4012).unwrap();
     assert!(!said.contains(part), "{said}");
+}
+
+#[test]
+fn a_dollar_that_stands_for_itself_stays() {
+    let env = "WORD=\"pa\\$NAME\"\nBARE=pa\\${NAME}\nNAME=gone\nHARD='x$NAME'\nLINK=\"u:${HARD}@h\"\nCHAIN=$LINK/$NAME\n";
+    let said = given(
+        "printf '%s\\n' \"$WORD\" \"$BARE\" \"$LINK\" \"$CHAIN\" > dist",
+        env,
+    );
+    assert_eq!(said, "pa$NAME\npa${NAME}\nu:x$NAME@h\nu:x$NAME@h/gone\n");
+}
+
+#[test]
+fn a_variable_may_name_itself_and_a_default() {
+    let project = Project::new(
+        "[tasks.give]\nrun = 'echo \"$HOST\" > dist'\nenv_file = '.env'\ncache = false\n",
+    );
+    for (env, outer, wanted) in [
+        ("HOST=$<RASP_TEST_OUTER:-localhost>", "", "localhost"),
+        ("HOST=$<HOST:-localhost>", "", "localhost"),
+        ("HOST=$<HOST:-localhost>:80", "shop.test", "shop.test:80"),
+        ("HOST=$HOST:80", "shop.test", "shop.test:80"),
+    ] {
+        project.write(".env", &env.replace('<', "{").replace('>', "}"));
+        let mut command = project.command(&["run", "give"]);
+        let command = command.env("RASP_TEST_OUTER", outer).env("HOST", outer);
+        let out = command.output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let said = std::fs::read_to_string(project.root().join("dist")).unwrap();
+        assert_eq!(said.trim(), wanted, "{env}");
+    }
 }
