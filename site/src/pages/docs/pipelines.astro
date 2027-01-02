@@ -842,6 +842,17 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       way <code>composer.lock</code>, and{" "}
       <code>vendor/composer/installed.json</code> when it differs from it;
     </li>
+    <li>
+      for a <code>run</code> task that can start <code>node</code>, the types
+      that a tool generated and git ignores: what <code>files</code>,{" "}
+      <code>include</code> and <code>extends</code> of a{" "}
+      <code>tsconfig.json</code> name in a folder of its own, such as{" "}
+      <code>.next/types</code>, <code>.svelte-kit/tsconfig.json</code> or{" "}
+      <code>src</code>, and the client of Prisma. What the task writes to its{" "}
+      <code>outputs</code> does not count. A pattern for the whole directory,
+      such as <code>**/*.ts</code>, brings in no ignored files: name these in{" "}
+      <code>inputs</code>, or make the task that generates them a dependency;
+    </li>
     <li>the keys of every dependency;</li>
     <li>
       with <code>--affected</code>, for the built-in steps that receive it, the
