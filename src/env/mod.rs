@@ -522,6 +522,10 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
         }
         drop(vars.insert(key.clone(), spec.clone()));
     }
+    let example_path = config
+        .example
+        .as_ref()
+        .map_or_else(|| root.join(".env.example"), |e| root.join(e));
     let mut warnings = Vec::new();
     let files = if args.files.is_empty() {
         let found = discover(&root, config, &mut warnings)?;
@@ -531,7 +535,7 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
                 patterns.join(", ")
             )];
         } else if found.is_empty() && !args.process {
-            warnings.extend(without_values(&vars, is_there(&root.join(".env.example"))));
+            warnings.extend(without_values(&vars, is_there(&example_path)));
         }
         found
     } else {
@@ -601,10 +605,6 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
         let own: BTreeSet<String> = values.keys().cloned().collect();
         check_values(Path::new(""), &values, &vars, true, &mut reporter, &own);
     }
-    let example_path = config
-        .example
-        .as_ref()
-        .map_or_else(|| root.join(".env.example"), |e| root.join(e));
     if let Some(name) = config.example.as_ref().filter(|_| !is_there(&example_path)) {
         if !SKIPPED_SUFFIXES.iter().any(|suffix| name.ends_with(suffix)) {
             anyhow::bail!(
