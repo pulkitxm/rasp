@@ -1292,3 +1292,26 @@ tasks = ["off", "after", "kept"]
     let kept = nodes.iter().find(|n| n["id"] == "kept").unwrap();
     assert!(kept["reason"].is_null(), "{plan}");
 }
+
+#[test]
+fn a_task_of_every_package_leaves_a_package_json_at_the_root_out() {
+    let dir = repo();
+    let root = dir.path();
+    write(root, "pnpm-workspace.yaml", "packages:\n  - .\n  - part\n");
+    write(
+        root,
+        "package.json",
+        "{\"name\": \"top\", \"scripts\": {\"t\": \"rasp run t\"}}",
+    );
+    write(root, "part/package.json", "{\"name\": \"part\"}");
+    let ids = |workspaces: &str| {
+        let task = format!("[tasks.t]\nrun = \"git --version\"\nworkspaces = {workspaces}\n");
+        write(root, "rasp.toml", &task);
+        let plan: Value = serde_json::from_str(&ok(root, &["plan", "t", "--json"])).unwrap();
+        let nodes = plan["nodes"].as_array().unwrap();
+        let ids = nodes.iter().map(|n| n["id"].as_str().unwrap().to_owned());
+        ids.collect::<Vec<_>>()
+    };
+    assert_eq!(ids("true"), ["t#part"]);
+    assert_eq!(ids("[\".\"]"), ["t#top"]);
+}

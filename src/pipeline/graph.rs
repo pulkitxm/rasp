@@ -270,7 +270,7 @@ impl Builder<'_> {
             .iter()
             .filter(|package| {
                 if is_every {
-                    return true;
+                    return package.path != "." || package.kinds.iter().any(|kind| !kind.is_js());
                 }
                 let mut names = std::iter::once(&package.name).chain(&package.aliases);
                 names.any(|name| {

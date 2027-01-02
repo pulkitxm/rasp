@@ -14,7 +14,7 @@ rasp workspaces
 rasp workspaces --affected=origin/main
 ```
 
-`--affected` lists the packages that changed since the ref and every package that depends on them. When every package is listed, a file for all of them changed, such as the lockfile or the root `rasp.toml`.
+`--affected` lists the packages that changed since the ref and every package that depends on them. Every package is listed when a file for all of them changed, such as the lockfile.
 
 ## Check only what a change can break
 
@@ -47,7 +47,7 @@ deps = ["build"]
 workspaces = ["apps/*"]
 ```
 
-`true` takes every package of `rasp workspaces`, also one at the root. `"^build"` waits for `build` in the packages that this one depends on. `rasp plan build` shows the order, and `rasp run build#web` runs it for one package. A package without that script fails, so name only the packages that have it in `workspaces`. The cache of such a task sees the files of its own package and those of its `deps`. When it reads others, set `cache = false`.
+`true` takes every package of `rasp workspaces`, also a crate or uv project at the root, but no root package.json. `"^build"` waits for `build` in the packages that this one depends on. `rasp plan build` shows the order, and `rasp run build#web` runs it for one package. A package without that script fails, so name only the packages that have it in `workspaces`. Its cache sees its own package and those that the manifest names. When it reads others, set `cache = false`.
 
 ## Rules for one package
 
