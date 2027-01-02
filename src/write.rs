@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::fs::Permissions;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -24,6 +25,7 @@ pub(crate) struct Trial {
     before: Option<String>,
     after: Option<String>,
     target: Option<PathBuf>,
+    mode: Option<Permissions>,
 }
 
 fn trials() -> MutexGuard<'static, BTreeMap<PathBuf, Trial>> {
@@ -44,6 +46,7 @@ pub(crate) fn try_out(path: &Path, before: &str, after: &str) -> io::Result<()> 
         before: Some(before.to_owned()),
         after: Some(after.to_owned()),
         target: None,
+        mode: None,
     };
     drop(trials.insert(path.to_path_buf(), trial));
     drop(trials);
@@ -56,6 +59,7 @@ pub(crate) fn on_trial(path: &Path, save: impl FnOnce() -> io::Result<()>) -> io
     crate::child::watch_signals();
     let mut trials = trials();
     let (before, target) = (whole_text(path)?, std::fs::read_link(path).ok());
+    let mode = mode_of(path);
     save()?;
     let after = whole_text(path)?;
     trials
@@ -64,6 +68,7 @@ pub(crate) fn on_trial(path: &Path, save: impl FnOnce() -> io::Result<()>) -> io
             before,
             after: None,
             target,
+            mode,
         })
         .after = after;
     drop(trials);
@@ -114,7 +119,7 @@ fn undo(path: &Path, trial: &Trial, written: Option<&Blocked>) -> io::Result<()>
                 Err(io::Error::other("somebody changed it"))
             }
         }),
-        (Some(before), None) => put_back(path, before, trial.target.as_deref()),
+        (Some(before), None) => put_back(path, before, trial),
         (None, None) => Ok(()),
     };
     undone.or_else(|error| {
@@ -126,14 +131,22 @@ fn undo(path: &Path, trial: &Trial, written: Option<&Blocked>) -> io::Result<()>
     })
 }
 
-fn put_back(path: &Path, before: &str, target: Option<&Path>) -> io::Result<()> {
-    if let Some(target) = target {
+fn put_back(path: &Path, before: &str, trial: &Trial) -> io::Result<()> {
+    if let Some(target) = trial.target.as_deref() {
         #[cfg(unix)]
         return std::os::unix::fs::symlink(target, path);
         #[cfg(windows)]
         return std::os::windows::fs::symlink_file(target, path);
     }
-    std::fs::File::create_new(path)?.write_all(before.as_bytes())
+    let mut file = std::fs::File::create_new(path)?;
+    if let Some(mode) = trial.mode.clone() {
+        file.set_permissions(mode)?;
+    }
+    file.write_all(before.as_bytes())
+}
+
+pub(crate) fn mode_of(path: &Path) -> Option<Permissions> {
+    path.metadata().ok().map(|file| file.permissions())
 }
 
 pub(crate) fn end_trials(stop_the_tools: impl FnOnce(), written: Option<&Blocked>) {

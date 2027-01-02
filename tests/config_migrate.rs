@@ -1267,8 +1267,12 @@ fn globs_of_biome_1_hold_at_every_depth() {
 #[cfg(unix)]
 #[test]
 fn a_move_that_is_stopped_before_its_proof_is_undone() {
+    use std::os::unix::fs::PermissionsExt as _;
     let old = "{ \"semi\": false }\n";
     let repo = Repo::new(&[(".prettierrc", old)]);
+    let of_the_old = repo.root.join(".prettierrc");
+    let secret = std::fs::Permissions::from_mode(0o600);
+    std::fs::set_permissions(&of_the_old, secret).unwrap();
     for number in 0..3000 {
         let text = format!("const  a{number} = [1,2,  3];\n").repeat(20);
         std::fs::write(repo.root.join(format!("{number}.js")), text).unwrap();
@@ -1290,7 +1294,26 @@ fn a_move_that_is_stopped_before_its_proof_is_undone() {
     assert!(sent.success());
     assert!(!run.wait().unwrap().success());
     assert_eq!(repo.read(".prettierrc"), old);
+    let mode = of_the_old.metadata().unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600, "the mode");
     assert!(!repo.exists("rasp.toml"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_config_that_is_put_back_after_its_proof_keeps_its_mode() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let repo = Repo::new(&[
+        (".prettierrc", "semi: false\n"),
+        ("pkg/.prettierrc", "tabWidth: 8\n"),
+        ("pkg/a.js", "if (a) { b() }\n"),
+    ]);
+    let old = repo.root.join(".prettierrc");
+    std::fs::set_permissions(&old, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+    assert!(out.contains("would find something else"), "{out}");
+    let mode = old.metadata().unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600, "{out}");
 }
 
 #[test]
