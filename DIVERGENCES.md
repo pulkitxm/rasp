@@ -4090,7 +4090,8 @@ in `## Usage {/*usage*/}`, headings directly below a tag in `.mdx` files, and
 the numbers that GitHub gives to headings with the same text. A line of a file
 shown as text, as in `guide.md?plain=1#L3`, is not an anchor.
 `[Site](//example.com/a)` is the web address `https://example.com/a`, not a
-file, and `guide.md/a` is a missing file. Tests: `crates/rasp-links/src/fragments.rs`
+file, and `guide.md/a` is a missing file. Of a web page that only a script fills,
+as in `#/route` or `#!route`, rasp asks the page and not the anchor. Tests: `crates/rasp-links/src/fragments.rs`
 and `crates/rasp-links/src/files.rs`.
 
 ## Web links: fewer requests, and a host that asks for a pause gets it

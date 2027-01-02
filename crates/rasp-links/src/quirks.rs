@@ -4,11 +4,30 @@ use regex::Regex;
 use url::Url;
 
 static LINES: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"^/[^/]+/[^/]+/blob/.+#L\d+(?:-L?\d+)?$").ok());
+    LazyLock::new(|| Regex::new(r"^/[^/]+/[^/]+/blob/.+#L\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?$").ok());
+
+static WRITTEN_BY_A_SCRIPT: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    let names = [
+        r"(?:issue|issuecomment|event|discussioncomment|commitcomment|pullrequestreview)-\d+",
+        r"(?:discussion_)?r\d+",
+        r"diff-[0-9a-f]+(?:[LR]\d+(?:-[LR]\d+)?)?",
+        r"step:\d+:\d+",
+    ];
+    Regex::new(&format!("^(?:{})$", names.join("|"))).ok()
+});
 
 static MARKDOWN: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"^/([^/]+)/([^/]+)/blob/(.+\.(?:md|markdown)#.*)$").ok());
 
+const AREAS_OF_SCRIPTS: [&str; 7] = [
+    "actions",
+    "commit",
+    "commits",
+    "compare",
+    "discussions",
+    "issues",
+    "pull",
+];
 const PAGES_OF_GITHUB: [&str; 14] = [
     "about",
     "collections",
@@ -39,7 +58,24 @@ pub(crate) fn wants_a_page(url: &Url) -> bool {
     bare_host(url) == "crates.io"
 }
 
+fn names_a_place_of_a_script(url: &Url) -> bool {
+    let fragment = url.fragment().unwrap_or_default();
+    let is_of_github = || {
+        let area = url.path_segments().and_then(|mut parts| parts.nth(2));
+        let names = WRITTEN_BY_A_SCRIPT.as_ref();
+        bare_host(url) == "github.com"
+            && area.is_some_and(|area| AREAS_OF_SCRIPTS.contains(&area))
+            && names.is_some_and(|names| names.is_match(fragment))
+    };
+    fragment.starts_with(['/', '!']) || is_of_github()
+}
+
 pub(crate) fn asked(url: &Url) -> Url {
+    if names_a_place_of_a_script(url) {
+        let mut whole = url.clone();
+        whole.set_fragment(None);
+        return asked(&whole);
+    }
     let instead = match bare_host(url) {
         "youtube.com" | "youtube-nocookie.com" => {
             let watched = url.query_pairs().find(|(name, _)| name == "v");
@@ -128,6 +164,44 @@ mod tests {
             (
                 "https://github.com/a/b/blob/main/x.rs#L3-L5",
                 "https://github.com/a/b/blob/main/x.rs",
+            ),
+            (
+                "https://github.com/a/b/blob/main/x.rs#L3C5-L4C6",
+                "https://github.com/a/b/blob/main/x.rs",
+            ),
+            (
+                "https://github.com/a/b/blob/main/x.md?plain=1#L3C5",
+                "https://github.com/a/b/blob/main/x.md?plain=1",
+            ),
+            (
+                "https://github.com/a/b/issues/1#issuecomment-123",
+                "https://github.com/a/b/issues/1",
+            ),
+            (
+                "https://github.com/a/b/pull/1#discussion_r12",
+                "https://github.com/a/b/pull/1",
+            ),
+            (
+                "https://github.com/a/b/pull/1/files#diff-0af1",
+                "https://github.com/a/b/pull/1/files",
+            ),
+            (
+                "https://github.com/a/b/commit/1#diff-0af1R3-R9",
+                "https://github.com/a/b/commit/1",
+            ),
+            (
+                "https://github.com/a/b/pull/1#some-heading",
+                "https://github.com/a/b/pull/1#some-heading",
+            ),
+            (
+                "https://github.com/a/b#issue-1",
+                "https://github.com/a/b#issue-1",
+            ),
+            ("https://a.dev/#/route", "https://a.dev/"),
+            ("https://a.dev/x#!/y", "https://a.dev/x"),
+            (
+                "https://a.dev/x#issuecomment-1",
+                "https://a.dev/x#issuecomment-1",
             ),
             (
                 "https://github.com/a/b/blob/main/docs/x.md#part",
