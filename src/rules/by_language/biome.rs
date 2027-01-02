@@ -64,7 +64,13 @@ pub(super) fn styles(ctx: &FileCtx<'_>, wanted: &[Wanted], options: &Options) ->
             continue;
         };
         let is_written_as_text = kind == Place::Element || css.contains("<![CDATA[");
-        if !is_written_as_text && ["&quot;", "&apos;", "&#"].iter().any(|c| css.contains(c)) {
+        let of_xml: &[&str] = if kind == Place::Drawing {
+            &["&lt;", "&gt;", "&amp;"]
+        } else {
+            &[]
+        };
+        let mut references = ["&quot;", "&apos;", "&#"].iter().chain(of_xml);
+        if !is_written_as_text && references.any(|reference| css.contains(reference)) {
             let message = "a style with character references such as `&quot;` is not checked";
             let finding = Finding::new(start, place.end + mark, message.to_owned());
             found.push((*first, Outcome::Unchecked, finding));

@@ -83,7 +83,37 @@ pub fn problems_in_page(text: &str, place: Place, rules: &Rules) -> Result<Vec<F
         Place::Attribute | Place::Element => MARKS,
     };
     let source = CssFileSource::css().with_embedding_kind(kind);
-    checked(&without_marks(text, marks), source, false, rules)
+    let text = if place == Place::Drawing {
+        without_comments(text)
+    } else {
+        Cow::Borrowed(text)
+    };
+    checked(&without_marks(&text, marks), source, false, rules)
+}
+
+fn without_comments(text: &str) -> Cow<'_, str> {
+    let (open, close) = MARKS;
+    if !text.contains(open) || text.contains(MARKS_OF_A_DRAWING.0) {
+        return Cow::Borrowed(text);
+    }
+    let mut plain = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((before, after)) = rest.split_once(open) {
+        let Some((comment, behind)) = after.split_once(close) else {
+            break;
+        };
+        plain.push_str(before);
+        let blank = |c: char| if c == '\n' { "\n" } else { " " }.repeat(c.len_utf8());
+        plain.extend(
+            [open, comment, close]
+                .into_iter()
+                .flat_map(str::chars)
+                .map(blank),
+        );
+        rest = behind;
+    }
+    plain.push_str(rest);
+    Cow::Owned(plain)
 }
 
 fn checked(

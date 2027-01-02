@@ -774,6 +774,22 @@ fn a_style_in_a_drawing_is_read_as_xml_and_a_type_without_a_value_is_css() {
 }
 
 #[test]
+fn a_comment_and_a_reference_in_the_style_of_a_drawing_are_those_of_xml() {
+    let config = rules(&["css-unknown-unit"]);
+    let page = "<svg><style><!-- .a { width: 1pixels } -->\n.b { width: 2pixels; }</style></svg>\n<svg><style>.a &gt; .b { fill: red }</style></svg>\n";
+    let dir = project(&[("rasp.toml", &config), ("a.html", page)]);
+    let run = compact(dir.path(), &[]);
+    assert!(!run.stdout.contains("invalid CSS"), "{}", run.both());
+    assert!(run.stdout.contains("a.html:2:13: error"), "{}", run.both());
+    assert_eq!(run.stdout.matches("error [").count(), 1, "{}", run.both());
+    assert!(
+        run.stdout.contains("a.html:3:13: warning"),
+        "{}",
+        run.both()
+    );
+}
+
+#[test]
 fn another_license_of_an_installed_package_is_seen_by_the_next_task() {
     let config = "preset = \"none\"\n\n[rules]\njson-untrusted-licenses = \"error\"\n\n[tasks.check]\nstep = \"check\"\n";
     let manifest = |license: &str| {
