@@ -833,3 +833,28 @@ fn a_class_is_named_instead_of_this_only_where_both_are_the_same() {
         assert_eq!(lint("a.js", body), (1, class(after)));
     }
 }
+
+#[test]
+fn a_choice_that_the_parser_of_biome_reads_again_and_again_is_named() {
+    let nested = |levels: usize| {
+        format!(
+            "for (; open;) sell();\nx = {}1;\n",
+            "a ? (b) : c => ".repeat(levels)
+        )
+    };
+    let repo = Repo::new("useWhile", "");
+    repo.write("a.js", &nested(12));
+    repo.write("b.js", &nested(22));
+    repo.write("c.js", &"x = a ? (b) : c => 1;\n".repeat(4_000));
+    let report: Value = serde_json::from_slice(&repo.lint(&["--format", "json"]).stdout).unwrap();
+    let skipped = report["skipped"].as_array().unwrap();
+    assert_eq!(skipped.len(), 1, "{report}");
+    assert_eq!(skipped[0]["path"], "b.js");
+    assert_eq!(
+        skipped[0]["reason"],
+        "is not checked by the biome/ rules: Biome cannot read line 2, column 5: `a ? (b) : c => d` is nested too deeply to be read in time"
+    );
+    let found = report["diagnostics"].as_array().unwrap();
+    assert_eq!(found.len(), 1, "{report}");
+    assert_eq!(found[0]["path"], "a.js", "{report}");
+}
