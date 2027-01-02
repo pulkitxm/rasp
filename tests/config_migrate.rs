@@ -1291,3 +1291,23 @@ fn a_move_that_is_stopped_before_its_proof_is_undone() {
     assert_eq!(repo.read(".prettierrc"), old);
     assert!(!repo.exists("rasp.toml"));
 }
+
+#[test]
+fn a_second_run_does_not_double_the_overrides_of_eslint() {
+    let repo = Repo::new(&[
+        (
+            ".eslintrc.json",
+            "{ \"overrides\": [{ \"files\": [\"*.ts\"], \"rules\": { \"no-var\": \"error\" } }] }\n",
+        ),
+        (
+            ".oxlintrc.json",
+            "{ \"rules\": { \"no-eval\": \"error\" } }\n",
+        ),
+        ("a.js", "let a;\n"),
+    ]);
+    drop(repo.rasp(&["config", "migrate"]));
+    let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+    assert!(!repo.exists(".oxlintrc.json"), "{out}");
+    let table = repo.read("rasp.toml");
+    assert_eq!(table.matches("overrides]]").count(), 1, "{table}");
+}
