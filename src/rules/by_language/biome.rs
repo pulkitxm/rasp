@@ -5,21 +5,21 @@ use rasp_biome_rules::native::Found as Theirs;
 use rasp_biome_rules::{Change, Problem, css, html, json};
 use serde_json::Value;
 
-use super::{Found, Outcome, Wanted};
+use super::{CSS_SYNTAX, Found, HTML_SYNTAX, JSON_SYNTAX, Outcome, Wanted};
 use crate::diagnostic::{Finding, Fix};
 use crate::rules::{FileCtx, Options};
 
 type Result = std::result::Result<std::result::Result<Vec<Theirs>, Problem>, String>;
 
 pub(super) fn css(ctx: &FileCtx<'_>, wanted: &[Wanted], options: &Options) -> Found {
-    found(ctx, wanted, options, "CSS", |text, path, settings| {
+    found(ctx, wanted, options, CSS_SYNTAX, |text, path, settings| {
         let rules = css::rules(path, settings.iter().map(|(name, own)| (*name, own)))?;
         Ok(css::problems(text, path, &rules))
     })
 }
 
 pub(super) fn html(ctx: &FileCtx<'_>, wanted: &[Wanted], options: &Options) -> Found {
-    found(ctx, wanted, options, "HTML", |text, path, settings| {
+    found(ctx, wanted, options, HTML_SYNTAX, |text, path, settings| {
         let rules = html::rules(path, settings.iter().map(|(name, own)| (*name, own)))?;
         Ok(html::problems(text, path, &rules))
     })
@@ -29,16 +29,13 @@ pub(super) fn json(ctx: &FileCtx<'_>, wanted: &[Wanted], options: &Options) -> F
     let path = Utf8Path::from_path(&options.base)
         .unwrap_or_else(|| Utf8Path::new(""))
         .join(ctx.path);
-    found(ctx, wanted, options, "JSON", |text, _, settings| {
+    found(ctx, wanted, options, JSON_SYNTAX, |text, _, settings| {
         let rules = json::rules(&path, settings.iter().map(|(name, own)| (*name, own)))?;
         Ok(json::problems(text, &path, &rules))
     })
 }
 
 pub(super) fn styles(ctx: &FileCtx<'_>, wanted: &[Wanted], options: &Options) -> Found {
-    let Some((first, _)) = wanted.first() else {
-        return Vec::new();
-    };
     if !may_hold_styles(ctx.text) {
         return Vec::new();
     }
@@ -49,13 +46,13 @@ pub(super) fn styles(ctx: &FileCtx<'_>, wanted: &[Wanted], options: &Options) ->
         Err(mut problem) => {
             let why = "the styles are not checked, because of invalid HTML: ";
             problem.message.insert_str(0, why);
-            return vec![(*first, Outcome::Unchecked, finding(problem, mark))];
+            return vec![(Outcome::Unread(HTML_SYNTAX), finding(problem, mark))];
         }
     };
     let settings = settings(wanted, options);
     let rules = match css::rules(path, settings.iter().map(|(name, own)| (*name, own))) {
         Ok(rules) => rules,
-        Err(why) => return told(Err(why), wanted, "CSS", mark),
+        Err(why) => return told(Err(why), wanted, CSS_SYNTAX, mark),
     };
     let mut found = Vec::new();
     for (place, kind) in styles {
@@ -73,18 +70,18 @@ pub(super) fn styles(ctx: &FileCtx<'_>, wanted: &[Wanted], options: &Options) ->
         if !is_written_as_text && references.any(|reference| css.contains(reference)) {
             let message = "a style with character references such as `&quot;` is not checked";
             let finding = Finding::new(start, place.end + mark, message.to_owned());
-            found.push((*first, Outcome::Unchecked, finding));
+            found.push((Outcome::Unchecked(CSS_SYNTAX), finding));
         } else if holds_template_tags(css) {
             let message = "a style with template tags such as `{{ }}` is not checked";
             let finding = Finding::new(start, place.end + mark, message.to_owned());
-            found.push((*first, Outcome::Unchecked, finding));
+            found.push((Outcome::Unchecked(CSS_SYNTAX), finding));
         } else {
             let mut problems = css::problems_in_page(css, kind, &rules);
             for one in problems.iter_mut().flatten() {
                 let fix = one.problem.fix.take();
                 one.problem.fix = fix.filter(|fix| !ends_the_style(css, fix));
             }
-            found.extend(told(Ok(problems), wanted, "CSS", start));
+            found.extend(told(Ok(problems), wanted, CSS_SYNTAX, start));
         }
     }
     found
@@ -121,44 +118,35 @@ fn found(
     ctx: &FileCtx<'_>,
     wanted: &[Wanted],
     options: &Options,
-    language: &str,
+    syntax: &'static str,
     problems: impl Fn(&str, &Utf8Path, &[(&str, Value)]) -> Result,
 ) -> Found {
-    if wanted.is_empty() {
-        return Vec::new();
-    }
     let (text, mark) = without_mark(ctx.text);
     let settings = settings(wanted, options);
     let problems = problems(text, Utf8Path::new(ctx.path), &settings);
-    told(problems, wanted, language, mark)
+    told(problems, wanted, syntax, mark)
 }
 
-fn told(problems: Result, wanted: &[Wanted], language: &str, offset: usize) -> Found {
-    let Some((first, _)) = wanted.first() else {
-        return Vec::new();
-    };
+fn told(problems: Result, wanted: &[Wanted], syntax: &'static str, offset: usize) -> Found {
     let id_of = |rule: &str| wanted.iter().find(|(_, name)| *name == rule);
-    let whole = |finding| vec![(*first, Outcome::Problem, finding)];
+    let why = match syntax {
+        HTML_SYNTAX => "this page is not checked, because it could not be read: ",
+        JSON_SYNTAX => "invalid JSON: ",
+        _ => "invalid CSS: ",
+    };
     match problems {
         Ok(Ok(found)) => found
             .into_iter()
             .filter_map(|found| {
                 let (id, _) = id_of(found.rule)?;
-                Some((*id, Outcome::Problem, finding(found.problem, offset)))
+                Some((Outcome::Problem(id), finding(found.problem, offset)))
             })
             .collect(),
-        Ok(Err(mut unread)) if language == "HTML" => {
-            let why = "this page is not checked, because it could not be read: ";
-            unread.message.insert_str(0, why);
-            vec![(*first, Outcome::Unchecked, finding(unread, offset))]
-        }
         Ok(Err(mut unread)) => {
-            unread
-                .message
-                .insert_str(0, &format!("invalid {language}: "));
-            whole(finding(unread, offset))
+            unread.message.insert_str(0, why);
+            vec![(Outcome::Unread(syntax), finding(unread, offset))]
         }
-        Err(why) => whole(Finding::new(offset, offset, why)),
+        Err(why) => vec![(Outcome::Unread(syntax), Finding::new(offset, offset, why))],
     }
 }
 
