@@ -30,7 +30,9 @@ use biome_js_parser::{JsParserOptions, Parse};
 use biome_js_syntax::{AnyJsRoot, JsLanguage, JsSyntaxKind, JsSyntaxNode, JsSyntaxToken};
 use biome_languages::javascript::{JsEmbeddingKind, LanguageVariant, ModuleKind};
 use biome_package::PackageType;
-use biome_rowan::{AstNode, BatchMutation, Direction, TextRange, TextSize};
+use biome_rowan::{
+    AstNode, BatchMutation, Direction, Language, SyntaxElement, SyntaxNode, TextRange, TextSize,
+};
 use camino::Utf8Path;
 use serde_json::Value;
 
@@ -376,7 +378,7 @@ pub fn problems(
                 let is_safe = KEEPS_BEHAVIOUR.contains(&rule.rule_name())
                     && !is_a_statement_of_its_own(&root, signal);
                 let after = action.mutation.commit();
-                let change = changed(text, &after.to_string(), is_safe)?;
+                let change = change_between(text, root.syntax(), &after, is_safe)?;
                 still_parses(&after, change.start, source).then_some(change)
             });
         found.extend(problem(signal, fix));
@@ -442,9 +444,111 @@ fn changed(before: &str, after: &str, is_safe: bool) -> Option<Change> {
     })
 }
 
+fn different_part<L: Language>(
+    before: &SyntaxNode<L>,
+    after: &SyntaxNode<L>,
+) -> Option<(usize, usize, Vec<SyntaxElement<L>>)> {
+    let mut old = before.children_with_tokens().collect::<Vec<_>>();
+    let mut new = after.children_with_tokens().collect::<Vec<_>>();
+    loop {
+        let shared = old.iter().zip(&new);
+        let front = shared.take_while(|(a, b)| a.key() == b.key()).count();
+        let (old_rest, new_rest) = (old.get(front..)?, new.get(front..)?);
+        let shared = old_rest.iter().rev().zip(new_rest.iter().rev());
+        let back = shared
+            .take_while(|(a, b)| (*a).clone().detach().key() == (*b).clone().detach().key())
+            .count();
+        let old_part = old_rest.get(..old_rest.len() - back)?;
+        let new_part = new_rest.get(..new_rest.len() - back)?;
+        if let ([SyntaxElement::Node(a)], [SyntaxElement::Node(b)]) = (old_part, new_part) {
+            let inner = (
+                a.children_with_tokens().collect(),
+                b.children_with_tokens().collect(),
+            );
+            (old, new) = inner;
+            continue;
+        }
+        let start = old_part.first().or_else(|| new_part.first())?;
+        let start = start.text_range().start();
+        let end = old_part
+            .last()
+            .map_or(start, |last| last.text_range().end());
+        return Some((start.into(), end.into(), new_part.to_vec()));
+    }
+}
+
+fn change_between<L: Language>(
+    text: &str,
+    before: &SyntaxNode<L>,
+    after: &SyntaxNode<L>,
+    is_safe: bool,
+) -> Option<Change> {
+    let (start, end, new) = different_part(before, after)?;
+    let new: String = new.iter().map(ToString::to_string).collect();
+    let mut change = changed(text.get(start..end)?, &new, is_safe)?;
+    change.start += start;
+    change.end += start;
+    loop {
+        let behind = text.get(change.end..)?.chars().next();
+        let first = if change.text.is_empty() {
+            text.get(change.start..)?.chars().next()
+        } else if change.start == change.end {
+            change.text.chars().next()
+        } else {
+            None
+        };
+        let Some(shared) = first.filter(|first| Some(*first) == behind) else {
+            return Some(change);
+        };
+        if !change.text.is_empty() {
+            change.text.drain(..shared.len_utf8());
+            change.text.push(shared);
+        }
+        change.start += shared.len_utf8();
+        change.end += shared.len_utf8();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_change_is_the_same_as_between_the_whole_texts() {
+        let text = "// \u{e9}\nif (a) { b(); } else { c(); }\nfor (; a;) b();\n\
+                    a[\"b\"][\"b\"] = `b`;\nconst f = () => { return -Infinity; };\n\
+                    function g(a) { if (a) { return 1; } else { return 2; } }\n\
+                    for (;;) { for (; a;) for (; b;) g(); }\n\
+                    if (delete a.a.a) {}\ng(((a)), /** ** */ \"\\07\", new Array(1, 1, 1));\n\
+                    switch (a) { case 1: case 1: default: break; }\n";
+        let path = Utf8Path::new("a.js");
+        let source = JsFileSource::try_from(path).unwrap();
+        let root = parsed(text, source).unwrap();
+        let mut seen = 0;
+        for name in [
+            "noDelete",
+            "noOctalEscape",
+            "noUnusedTemplateLiteral",
+            "noUselessElse",
+            "useArrayLiterals",
+            "useLiteralKeys",
+            "useNumberNamespace",
+            "useSingleJsDocAsterisk",
+            "useWhile",
+        ] {
+            let key = rules::key(name).unwrap();
+            let options = rules::options(name, &serde_json::json!({})).unwrap();
+            analyzed(&root, source, path, key, options, |signal| {
+                for action in signal.actions(ActionFilter::rule_fix()) {
+                    let after = action.mutation.commit();
+                    let told = change_between(text, root.syntax(), &after, true);
+                    assert_eq!(told, changed(text, &after.to_string(), true), "{name}");
+                    seen += 1;
+                }
+            });
+        }
+        assert!(seen > 9, "{seen}");
+    }
 
     #[test]
     fn the_same_text_is_read_again_for_another_kind_of_file() {
