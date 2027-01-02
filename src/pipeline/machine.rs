@@ -10,6 +10,7 @@ use twox_hash::XxHash3_128;
 use super::Loaded;
 use super::cache::{Cache, Content, Kept, Reads};
 use super::graph::Node;
+use super::installed;
 use super::programs::{self, Names};
 use super::started::Started;
 use crate::browsers;
@@ -506,6 +507,9 @@ pub(super) fn fingerprint(
             started.add(&loaded.around, &browser);
             all.extend(started.seen);
         }
+    }
+    if tools.contains_key("node") {
+        installed::add(&loaded.around, &mut all, node, loaded.around.top());
     }
     if let Some(home) = std::env::home_dir() {
         let chosen = CHOSEN_AT_HOME.iter().map(|name| home.join(name));

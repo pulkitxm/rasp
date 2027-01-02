@@ -1274,3 +1274,104 @@ fn a_script_without_an_extension_counts_the_programs_of_its_language() {
     assert!(is_cached(&with(&one), "tidy"));
     assert!(!is_cached(&with(&other), "tidy"));
 }
+
+fn with_node(config: &str) -> (tempfile::TempDir, impl Fn(&str) -> bool + use<>) {
+    let dir = repo();
+    let root = dir.path().to_path_buf();
+    write(&root, ".gitignore", "node_modules\ntools\n");
+    write(&root, "src/a.ts", "export const a = 1;\n");
+    write(&root, "rasp.toml", config);
+    saying(&root.join("tools"), "node", "checked");
+    let path = path_with(&root.join("tools"));
+    let cached = move |id: &str| {
+        let task = id.split('#').next().unwrap();
+        let said = run_env(&root, &["run", task], &[("PATH", path.as_str())]);
+        assert!(said.contains("0 failed"), "{said}");
+        is_cached(&said, id) || line_for(&said, id).ends_with("up to date")
+    };
+    (dir, cached)
+}
+
+const INSTALLED: [(&str, &str, &str, &str); 4] = [
+    (
+        "package-lock.json",
+        "{\"packages\": {\"\": {\"name\": \"shop\"}, \"node_modules/tea\": {\"version\": \"VERSION\"}, \"node_modules/for-another-system\": {\"version\": \"1.0.0\", \"optional\": true}}}",
+        "node_modules/.package-lock.json",
+        "{\"packages\": {\"node_modules/tea\": {\"version\": \"VERSION\"}}}",
+    ),
+    (
+        "pnpm-lock.yaml",
+        "packages:\n  tea@VERSION: {}\n",
+        "node_modules/.pnpm/lock.yaml",
+        "packages:\n  tea@VERSION: {}\n",
+    ),
+    (
+        "yarn.lock",
+        "tea@*:\n  version \"VERSION\"\n  resolved \"https://example.com/tea-VERSION.tgz\"\n",
+        "node_modules/.yarn-integrity",
+        "{\"lockfileEntries\": {\"tea@*\": \"https://example.com/tea-VERSION.tgz\"}}",
+    ),
+    (
+        "yarn.lock",
+        "\"tea@npm:*\":\n  version: VERSION\n  resolution: \"tea@npm:VERSION\"\n\n\"far@npm:*\":\n  version: 1.0.0\n  resolution: \"far@npm:1.0.0\"\n  conditions: os=far\n",
+        "node_modules/.yarn-state.yml",
+        "\"tea@virtual:0123456789abcdef#npm:VERSION\":\n  locations:\n    - \"node_modules/tea\"\n",
+    ),
+];
+
+#[test]
+fn a_task_that_starts_node_runs_again_when_other_packages_are_installed() {
+    for inputs in ["cache = true", "inputs = [\"src/**\"]"] {
+        for (lock, locked, state, installed) in INSTALLED {
+            let config = format!("[tasks.types]\nrun = \"node types.js\"\n{inputs}\n");
+            let (dir, cached) = with_node(&config);
+            let root = dir.path();
+            let set = |path: &str, text: &str, version: &str| {
+                write(root, path, &text.replace("VERSION", version));
+            };
+            set(lock, locked, "1.0.0");
+            set(state, installed, "1.0.0");
+            assert!(!cached("types"), "{state}");
+            assert!(cached("types"), "{state}");
+
+            set(lock, locked, "2.0.0");
+            assert!(!cached("types"), "{state}: pulled and not installed");
+            set(state, installed, "2.0.0");
+            assert!(!cached("types"), "{state}: installed after a run");
+            assert!(cached("types"), "{state}");
+
+            std::fs::remove_dir_all(root.join("node_modules")).unwrap();
+            assert!(cached("types"), "{state}: a fresh checkout");
+
+            set(state, installed, "3.0.0");
+            assert!(!cached("types"), "{state}: not what the lockfile says");
+        }
+    }
+}
+
+#[test]
+fn a_task_without_a_lockfile_runs_again_when_other_packages_are_installed() {
+    let (dir, cached) = with_node("[tasks.types]\nrun = \"node types.js\"\ncache = true\n");
+    let (_, _, state, installed) = INSTALLED[0];
+    write(dir.path(), state, &installed.replace("VERSION", "1.0.0"));
+    assert!(!cached("types"));
+    assert!(cached("types"));
+    write(dir.path(), state, &installed.replace("VERSION", "2.0.0"));
+    assert!(!cached("types"));
+}
+
+#[test]
+fn a_task_that_installs_packages_is_cached_after_its_first_run() {
+    for task in [
+        "setup = true\ncreates = [\"node_modules\"]\ninputs = [\"package-lock.json\"]",
+        "outputs = [\"node_modules/**\"]\ninputs = [\"package-lock.json\"]",
+    ] {
+        let (dir, cached) = with_node(&format!("[tasks.install]\nrun = \"node in.js\"\n{task}\n"));
+        let (lock, locked, state, installed) = INSTALLED[0];
+        write(dir.path(), lock, &locked.replace("VERSION", "2.0.0"));
+        write(dir.path(), state, &installed.replace("VERSION", "1.0.0"));
+        assert!(!cached("install"), "{task}");
+        write(dir.path(), state, &installed.replace("VERSION", "3.0.0"));
+        assert!(cached("install"), "{task}");
+    }
+}

@@ -821,6 +821,14 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       among its files, such as <code>go</code> for <code>lint</code> of Go
       files. See <a href="#programs-in-the-key">programs in the key</a>;
     </li>
+    <li>
+      for a <code>run</code> task that can start <code>node</code>, in its
+      directory and each folder above it, the lockfile, whatever{" "}
+      <code>inputs</code> says, and the list that npm, pnpm or yarn keeps of the
+      installed packages when it differs from the lockfile, so a pass from
+      before <code>npm install</code> is not used after it. Bun keeps no such
+      list, so there only its lockfile counts;
+    </li>
     <li>the keys of every dependency;</li>
     <li>
       with <code>--affected</code>, for the built-in steps that receive it, the
