@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use super::known;
 use super::script::{Lang, Step};
 use super::shell::{Command, commands, program};
 
@@ -183,6 +184,11 @@ fn asks_version(command: &Command) -> bool {
         "yarn",
         "zig",
     ];
+    if let Some((first, rest)) = command.words.split_first()
+        && known::only_looks_at_versions(program(first), rest)
+    {
+        return true;
+    }
     let [first, last] = command.words.as_slice() else {
         return false;
     };
