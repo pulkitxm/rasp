@@ -934,6 +934,7 @@ pub(crate) const WIDE: &[Case] = &[
     many("a.yaml", "open_quotes", "", "a§: 'b\n", ""),
     many("a.yaml", "open_double_quotes", "", "a§: \"b\n", ""),
     many("a.yaml", "open_flows", "", "a§: [b\n", ""),
+    many("a.yaml", "open_lists_after_a_tab", "a:\t", "[", ""),
     many("a.yaml", "errors", "", "a: b: c\n", ""),
     many("a.yaml", "tabs", "", "\ta: b\n", ""),
     many("a.yaml", "ignores", "", "# prettier-ignore\na§:   b\n", ""),

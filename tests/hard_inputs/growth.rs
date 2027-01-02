@@ -74,6 +74,7 @@ const FORMATTED: &[(&str, &str)] = &[
     ("a.vue", "open_quotes_of_scripts"),
     ("a.vue", "styles_that_close_late"),
     ("a.vue", "unclosed_paragraphs"),
+    ("a.yaml", "open_lists_after_a_tab"),
     ("a.yaml", "open_quotes"),
     ("a.yaml", "outdented_double_quotes"),
     ("a.yaml", "outdented_quote_lines"),

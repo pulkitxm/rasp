@@ -161,8 +161,8 @@ struct SimpleKey {
 }
 
 impl SimpleKey {
-    fn new() -> Self {
-        Self { possible: false, required: false, token_number: 0, pos: 0, line: 0, col: 0 }
+    fn new(token_number: usize) -> Self {
+        Self { possible: false, required: false, token_number, pos: 0, line: 0, col: 0 }
     }
 }
 
@@ -574,10 +574,12 @@ impl<'a> Scanner<'a> {
             if !need_more {
                 self.stale_simple_keys()?;
                 // If our next token to be emitted may be a key, fetch more context.
-                need_more = self
-                    .simple_keys
+                let passed =
+                    self.simple_keys.partition_point(|sk| sk.token_number < self.tokens_parsed);
+                need_more = self.simple_keys[passed..]
                     .iter()
-                    .any(|sk| sk.possible && sk.token_number == self.tokens_parsed);
+                    .take_while(|sk| sk.token_number == self.tokens_parsed)
+                    .any(|sk| sk.possible);
             }
             if !need_more {
                 break;
@@ -683,7 +685,7 @@ impl<'a> Scanner<'a> {
         self.stream_start_produced = true;
         self.simple_key_allowed = true;
         self.tokens.push_back(Token::synthesized(TokenKind::StreamStart, 0));
-        self.simple_keys.push(SimpleKey::new());
+        self.simple_keys.push(SimpleKey::new(0));
     }
 
     fn fetch_stream_end(&mut self) -> ScanResult {
@@ -1620,7 +1622,7 @@ impl<'a> Scanner<'a> {
     // ----------------------------------------------------------- flow plumbing
 
     fn increase_flow_level(&mut self) -> ScanResult {
-        self.simple_keys.push(SimpleKey::new());
+        self.simple_keys.push(SimpleKey::new(self.tokens_parsed + self.tokens.len()));
         self.flow_level = self
             .flow_level
             .checked_add(1)
