@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use url::Url;
 
+use crate::charset;
 use crate::extract::Kind;
 use crate::fragments::{self, Targets};
 use crate::settings::Fragments;
@@ -100,8 +101,10 @@ impl Files {
             return Arc::clone(targets);
         }
         let is_mdx = page.extension().is_some_and(|end| end == "mdx");
-        let targets = rasp_write::own_text(&page)
-            .and_then(|text| Targets::read(Kind::of(&page), &text, is_mdx));
+        let targets = rasp_write::own_file(&page).and_then(|bytes| {
+            let text = charset::text(&bytes, None);
+            Targets::read(Kind::of(&page), &text, is_mdx)
+        });
         let targets = Arc::new(targets);
         Arc::clone(known().entry(page).or_insert(targets))
     }

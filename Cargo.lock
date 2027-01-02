@@ -5595,6 +5595,7 @@ version = "0.1.10"
 dependencies = [
  "base64",
  "email_address",
+ "encoding_rs",
  "html5gum",
  "jiff",
  "linkify",
