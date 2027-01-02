@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use anyhow::Result;
@@ -46,6 +47,19 @@ const LEFT_BY_BIOME: [(&str, &[&str]); 4] = [
     ("yaml", &["yml", "yaml"]),
     ("toml", &["toml"]),
     ("html", &["html", "htm"]),
+];
+const FILES_OF_BIOME: [(&str, &[&str]); 5] = [
+    (
+        "javascript",
+        &["js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts"],
+    ),
+    (
+        "json",
+        &["json", "jsonc", "jsonld", "webapp", "webmanifest"],
+    ),
+    ("css", &["css"]),
+    ("graphql", &["graphql", "gql"]),
+    ("html", &["html", "htm", "vue", "svelte", "astro"]),
 ];
 const READ_OF_BIOME: [&str; 14] = [
     "assist",
@@ -604,19 +618,7 @@ fn biome(files: &Files, config: &Json, source: &mut Source) -> Table {
     table
 }
 
-fn biome_override(files: &Files, entry: &Json, place: &str, source: &mut Source) -> Option<Value> {
-    let mut options = biome_options(entry.get("formatter"), &format!("{place}formatter"), source);
-    for section in OF_BIOME {
-        for (key, value) in biome_section(entry, section, place, source) {
-            match options.get(&key) {
-                Some(other) if *other != value => source.lost(
-                    format!("{place}{section} {key}"),
-                    "another language in the same override sets it to something else",
-                ),
-                _ => drop(options.insert(key, value)),
-            }
-        }
-    }
+fn biome_override(files: &Files, entry: &Json, place: &str, source: &mut Source) -> Vec<Value> {
     let (matched, exclude) = super::globs::of_biome(std::iter::once(entry));
     let list = |globs: Vec<String>| globs.into_iter().map(Value::String).collect::<Vec<_>>();
     let matched = if matched.is_empty() {
@@ -624,11 +626,45 @@ fn biome_override(files: &Files, entry: &Json, place: &str, source: &mut Source)
     } else {
         matched
     };
-    let mut exclude = list(exclude);
-    if options.get("enabled") == Some(&Value::Boolean(false)) {
-        exclude.extend(others(files));
+    let mut found = Vec::new();
+    let mut add = |options: Table, other_languages: Option<String>| {
+        let mut exclude = list(exclude.clone());
+        exclude.extend(other_languages.map(Value::String));
+        if options.get("enabled") == Some(&Value::Boolean(false)) {
+            exclude.extend(others(files));
+        }
+        if !options.is_empty() {
+            found.push(scope(list(matched.clone()), exclude, options));
+        }
+    };
+    let options = biome_options(entry.get("formatter"), &format!("{place}formatter"), source);
+    add(options, None);
+    for section in OF_BIOME {
+        let options = biome_section(entry, section, place, source);
+        add(options, other_languages(section, &matched));
     }
-    (!options.is_empty()).then(|| scope(list(matched), exclude, options))
+    found
+}
+
+fn other_languages(section: &str, matched: &[String]) -> Option<String> {
+    let own = FILES_OF_BIOME.iter().find(|(name, _)| *name == section)?.1;
+    let is_own = |glob: &String| {
+        let file = glob.strip_suffix("/**").unwrap_or(glob);
+        own.iter().any(|it| file.ends_with(&format!(".{it}")))
+    };
+    if matched.iter().all(is_own) {
+        return None;
+    }
+    let others = FILES_OF_BIOME.iter().chain(&LEFT_BY_BIOME);
+    let others: BTreeSet<&str> = others
+        .filter(|(name, _)| *name != section && !(section == "javascript" && *name == "html"))
+        .flat_map(|(_, extensions)| extensions.iter().copied())
+        .filter(|it| !(own.contains(it) || section == "javascript" && it.starts_with("htm")))
+        .chain(PYTHON.iter().copied())
+        .chain(["less", "scss"])
+        .collect();
+    let others: Vec<&str> = others.into_iter().collect();
+    Some(format!("*.{{{}}}", others.join(",")))
 }
 
 fn others(files: &Files) -> Vec<Value> {
