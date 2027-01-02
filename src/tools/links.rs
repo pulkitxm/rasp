@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -317,6 +318,18 @@ const SITE_MARKS: &[&str] = &[
     "mint.json",
 ];
 
+const MARKS_OF_PAGES_IN_HTML: &[&str] = &[
+    "_bookdown.yml",
+    "_config.yaml",
+    "_config.yml",
+    "_quarto.yml",
+    "book.toml",
+    "conf.py",
+    "docfx.json",
+    "mkdocs.yaml",
+    "mkdocs.yml",
+];
+
 fn is_filled_in_later(url: &str) -> bool {
     let url = decode(url);
     TEMPLATE_MARKS.iter().any(|mark| url.contains(mark))
@@ -353,13 +366,26 @@ const PAGES_OF_A_REPOSITORY: &[&str] = &[
 ];
 
 fn is_a_page_of_the_host(root: &Path, path: &Path) -> bool {
-    root.ancestors()
-        .nth(2)
+    let top = root
+        .ancestors()
+        .find(|folder| folder.join(".git").exists())
+        .unwrap_or(root);
+    let Some(beside) = top.parent() else {
+        return false;
+    };
+    beside
+        .parent()
         .and_then(|above| path.strip_prefix(above).ok())
         .and_then(|rest| rest.components().next()?.as_os_str().to_str())
         .is_some_and(|name| PAGES_OF_A_REPOSITORY.contains(&name))
-        && !path.starts_with(root)
+        && !path.starts_with(beside)
 }
+
+const ENDINGS_OF_FILES: &[&str] = &[
+    "avif", "bmp", "css", "gif", "htm", "html", "ico", "jpeg", "jpg", "js", "json", "markdown",
+    "md", "mdx", "mp4", "pdf", "png", "svg", "tif", "tiff", "ts", "txt", "webm", "webp", "xml",
+    "yaml", "yml",
+];
 
 fn is_a_mail_address_after_other_letters(path: &Path) -> bool {
     let name = path.file_name().and_then(std::ffi::OsStr::to_str);
@@ -372,7 +398,13 @@ fn is_a_mail_address_after_other_letters(path: &Path) -> bool {
         .split(|c: char| !c.is_ascii())
         .next()
         .unwrap_or_default();
-    is_inside && !name.is_empty() && host.contains('.')
+    let ending = host.rsplit_once('.').map(|(_, ending)| ending);
+    is_inside
+        && !name.is_empty()
+        && ending.is_some_and(|ending| {
+            let ending = ending.to_ascii_lowercase();
+            !ENDINGS_OF_FILES.contains(&ending.as_str())
+        })
 }
 
 fn is_not_on_this_disk(root: &Path, url: &str) -> bool {
@@ -387,44 +419,120 @@ fn is_not_on_this_disk(root: &Path, url: &str) -> bool {
     })
 }
 
-fn is_built_from_a_page(
+fn page_it_is_built_from(
     root: &Path,
     input: &str,
     url: &str,
     looked_up: &mut BTreeSet<Target>,
-) -> bool {
-    let Some(path) = url::Url::parse(url)
-        .ok()
-        .and_then(|url| url.to_file_path().ok())
-    else {
-        return false;
-    };
+) -> Option<PathBuf> {
+    let path = url::Url::parse(url).ok()?.to_file_path().ok()?;
     let mut look = |path: PathBuf| {
         let is_there = path.exists();
-        _ = looked_up.insert((path, false, Some(is_there)));
-        is_there
+        _ = looked_up.insert((path.clone(), false, Some(is_there)));
+        is_there.then_some(path)
     };
-    let Some(name) = path.file_name().and_then(std::ffi::OsStr::to_str) else {
-        return false;
+    let name = path.file_name()?.to_str()?;
+    let stem = name.strip_suffix(".html");
+    let source = stem.unwrap_or(name);
+    let page = look(path.with_file_name(format!("{source}.md")))
+        .or_else(|| look(path.with_file_name(format!("{source}.mdx"))))
+        .or_else(|| {
+            (stem == Some("index"))
+                .then(|| look(path.with_file_name("README.md")))
+                .flatten()
+        })?;
+    let marks = if stem.is_some() {
+        MARKS_OF_PAGES_IN_HTML
+    } else {
+        &[]
     };
-    if let Some(stem) = name.strip_suffix(".html") {
-        return look(path.with_file_name(format!("{stem}.md")))
-            || look(path.with_file_name(format!("{stem}.mdx")))
-            || stem == "index" && look(path.with_file_name("README.md"));
-    }
-    let has_a_page = look(path.with_file_name(format!("{name}.md")))
-        || look(path.with_file_name(format!("{name}.mdx")));
-    has_a_page
-        && root
-            .join(input)
-            .ancestors()
-            .skip(1)
-            .take_while(|folder| folder.starts_with(root))
-            .any(|folder| SITE_MARKS.iter().any(|mark| look(folder.join(mark))))
+    root.join(input)
+        .ancestors()
+        .skip(1)
+        .take_while(|folder| folder.starts_with(root))
+        .any(|folder| {
+            let mut marks = SITE_MARKS.iter().chain(marks);
+            marks.any(|mark| look(folder.join(mark)).is_some())
+        })
+        .then_some(page)
 }
 
-fn message(root: &Path, entry: &Entry) -> String {
+static NAMED_PLACE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(r#"\{[^}\n]*?#([\w:.-]+)|\b(?:id|name)\s*=\s*["']?([\w:.-]+)"#).ok()
+});
+
+const TAKES_IN_MORE_TEXT: &[&str] = &["{{", "{%", "--8<--", "@include"];
+
+fn may_have_the_place(text: &str, fragment: &str) -> bool {
+    let plain = |text: &str| -> String {
+        let letters = text.chars().filter(|c| c.is_alphanumeric());
+        letters.flat_map(char::to_lowercase).collect()
+    };
+    let wanted = plain(fragment);
+    let counted = fragment.trim_end_matches(|c: char| c.is_ascii_digit());
+    let without_count = plain(counted);
+    let is_it = |found: &str| {
+        let found = plain(found);
+        found == wanted || found == without_count
+    };
+    let named = NAMED_PLACE.as_ref();
+    let markup = MARKUP.as_ref();
+    without_count.is_empty()
+        || TAKES_IN_MORE_TEXT.iter().any(|mark| text.contains(mark))
+        || text.lines().any(|line| {
+            let title = markup.map_or(Cow::Borrowed(line), |markup| markup.replace_all(line, "$1"));
+            let is_spelled_in_another_way =
+                fragment.is_ascii() && line.starts_with('#') && !plain(&title).is_ascii();
+            is_spelled_in_another_way || is_it(&title)
+        })
+        || named.is_some_and(|named| {
+            let places = named.captures_iter(text);
+            places
+                .filter_map(|found| found.get(1).or_else(|| found.get(2)))
+                .any(|place| is_it(place.as_str()))
+        })
+}
+
+fn lacks_the_place(page: &Path, url: &str) -> bool {
+    let fragment = url::Url::parse(url)
+        .ok()
+        .and_then(|url| Some(decode(url.fragment()?)));
+    fragment.is_some_and(|fragment| {
+        rasp_write::own_utf8(page).is_some_and(|text| !may_have_the_place(&text, &fragment))
+    })
+}
+
+fn broken_rule(
+    root: &Path,
+    input: &str,
+    entry: &Entry,
+    headings: &mut HashMap<(PathBuf, bool), HashSet<String>>,
+    targets: &mut BTreeMap<String, BTreeSet<Target>>,
+) -> Option<&'static str> {
+    let url = entry.url.as_str();
+    let rule = rule(&entry.status.text);
+    if rule == "links/missing-fragment" && is_heading(url, headings) {
+        return None;
+    }
+    if rule != "links/missing-file" {
+        return Some(rule);
+    }
+    if is_filled_in_later(url) || is_not_on_this_disk(root, url) {
+        return None;
+    }
+    let looked_up = targets.entry(input.to_owned()).or_default();
+    let Some(page) = page_it_is_built_from(root, input, url, looked_up) else {
+        return Some(rule);
+    };
+    _ = looked_up.insert((page.clone(), true, Some(true)));
+    lacks_the_place(&page, url).then_some("links/missing-fragment")
+}
+
+fn message(root: &Path, entry: &Entry, rule: &str) -> String {
     let status = entry.status.text.as_str();
+    if rule == "links/missing-fragment" && !status.starts_with("Cannot find fragment") {
+        return format!("Cannot find fragment: {}", target(root, &entry.url));
+    }
     if status.contains("Empty URL found") {
         return "The link is empty".to_owned();
     }
@@ -515,22 +623,10 @@ pub(crate) fn lint(
         for (input, entries) in report.error_map.into_iter().chain(report.timeout_map) {
             let path = crate::engine::relative(root, &root.join(&input));
             for entry in entries {
-                let rule = rule(&entry.status.text);
-                if rule == "links/missing-fragment" && is_heading(&entry.url, &mut headings) {
+                let Some(rule) = broken_rule(root, &path, &entry, &mut headings, &mut targets)
+                else {
                     continue;
-                }
-                if rule == "links/missing-file"
-                    && (is_filled_in_later(&entry.url)
-                        || is_not_on_this_disk(root, &entry.url)
-                        || is_built_from_a_page(
-                            root,
-                            &path,
-                            &entry.url,
-                            targets.entry(path.clone()).or_default(),
-                        ))
-                {
-                    continue;
-                }
+                };
                 let (line, column) = entry
                     .span
                     .as_ref()
@@ -547,7 +643,7 @@ pub(crate) fn lint(
                     column,
                     end_line: line,
                     end_column: column,
-                    message: message(root, &entry).into(),
+                    message: message(root, &entry, rule).into(),
                     has_fix: false,
                     fixes: Vec::new(),
                 });

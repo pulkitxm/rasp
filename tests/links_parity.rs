@@ -616,8 +616,9 @@ fn links_to_the_page_that_a_site_builds_from_markdown_are_not_missing() {
             "docs/start.md",
             "# Start\n\n[a](./next.html) [b](./next.html#one) [c](./index.html) [d](./gone.html) [e](./next)\n",
         ),
-        ("docs/next.md", "# Next\n"),
+        ("docs/next.md", "# Next\n\n## One\n"),
         ("docs/README.md", "# Docs\n"),
+        ("docs/_config.yml", "title: Shop\n"),
     ]);
     let from_start = |rel: &str| ("docs/start.md".to_owned(), lost(rel));
     for _ in 0..2 {
@@ -680,5 +681,78 @@ fn links_to_pages_of_the_host_other_sites_and_mail_addresses_are_not_files() {
             ("README.md".to_owned(), true),
             ("docs/more.md".to_owned(), false)
         ]
+    );
+}
+
+#[test]
+fn a_link_to_a_page_in_html_needs_a_site_and_the_place_on_the_page() {
+    let (_dir, root) = pages(&[
+        (
+            "docs/start.md",
+            "# Start\n\n[a](next.html) [b](next.html#gone) [c](next.html#one-two) [d](next.html#by-hand) [e](next.html#three) [f](next.html#Three-1)\n",
+        ),
+        (
+            "docs/next.md",
+            "# Next\n\n## `One`, two\n\n<a id=\"by-hand\"></a>\n\nThree\n-----\n",
+        ),
+    ]);
+    let from_start = |message: String| ("docs/start.md".to_owned(), message);
+    let missing = [
+        "next.html",
+        "next.html#gone",
+        "next.html#one-two",
+        "next.html#by-hand",
+        "next.html#three",
+        "next.html#Three-1",
+    ];
+    let missing = missing.map(|rel| from_start(lost(&format!("docs/{rel}"))));
+    assert_eq!(listed(&root), missing);
+    std::fs::write(root.join("docs/book.toml"), "[book]\n").unwrap();
+    for _ in 0..2 {
+        let gone = "Cannot find fragment: docs/next.html#gone".to_owned();
+        assert_eq!(listed(&root), [from_start(gone)]);
+    }
+    std::fs::write(root.join("docs/next.md"), "# Next\n\n# Gone\n").unwrap();
+    let left = ["one-two", "by-hand", "three", "Three-1"]
+        .map(|place| from_start(format!("Cannot find fragment: docs/next.html#{place}")));
+    assert_eq!(listed(&root), left);
+}
+
+#[test]
+fn a_missing_file_beside_the_project_or_in_its_repository_is_named() {
+    let (_dir, root) = pages(&[
+        (
+            "projects/shop/packages/app/README.md",
+            "# App\n\n[a](../ui/GONE.md) [b](../../releases) [c](../../../../issues)\n",
+        ),
+        ("projects/shop/packages/app/rasp.toml", ""),
+        ("projects/shop/README.md", "# Shop\n\n[a](../gone.md)\n"),
+    ]);
+    let shop = root.join("projects/shop");
+    std::fs::create_dir(shop.join(".git")).unwrap();
+    let files = |from: &Path| -> Vec<String> {
+        listed(from)
+            .into_iter()
+            .map(|(_, message)| {
+                let rel = message.rsplit(": ").next().unwrap();
+                rel.rsplit('/').next().unwrap().to_owned()
+            })
+            .collect()
+    };
+    assert_eq!(files(&shop.join("packages/app")), ["GONE.md", "releases"]);
+    std::fs::remove_dir_all(shop.join("packages")).unwrap();
+    assert_eq!(files(&shop), ["gone.md"]);
+}
+
+#[test]
+fn a_missing_picture_with_an_at_sign_is_no_mail_address() {
+    let (_dir, root) = pages(&[(
+        "notes.md",
+        "# Notes\n\n![a](größe@2x.png) ![b](图@3x.WEBP)\n\n邮箱：shop@rust-lang.org\n",
+    )]);
+    let in_notes = |rel: &str| ("notes.md".to_owned(), lost(rel));
+    assert_eq!(
+        listed(&root),
+        [in_notes("größe@2x.png"), in_notes("图@3x.WEBP")]
     );
 }
