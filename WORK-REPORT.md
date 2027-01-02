@@ -26,9 +26,13 @@ In work. Everything below was found with earlier states, against the released 0.
 </script>
 ```
 
-0.1.10 and 06164c93 end with a (false) parse error, 93b3b12e says "no problems", exit code 0. A script that holds data is passed over up to the next real `</script>`, and that is the one of the component. Repair: in svelte.rs, vue.rs and astro.rs, where `holds_data(content)` is passed over, go on directly behind the opening tag when the text that would be passed over holds `<script`. A patch with a test is being proven.
+0.1.10 and 06164c93 end with a (false) parse error, 93b3b12e says "no problems", exit code 0. A script that holds data is passed over up to the next real `</script>`, and that is the one of the component. Repair: in svelte.rs, vue.rs and astro.rs, where `holds_data(content)` is passed over, go on directly behind the opening tag when the text that would be passed over holds `<script`. Done in `patches/scripts-below-structured-data.patch` (`git am` on 604da5e5): 4 new tests, 3 of them fail without it, 43 tests of the loader pass; 3,207 public components give exactly the same sections as before. Proven with the loader compiled alone, the program with it is not built yet.
 
 33. The page of 1 MB in one line with 5,000 `../` links: `rasp run` of a lint step had not ended after 40 s with 93b3b12e (0.1.10: 0.1 s, 26 MB). 604da5e5 holds a repair, it is being built.
+
+34. Small: a type with only a comment in a union (`tsx`, @react-navigation/core 7.25.3, src/types.tsx line 975) is left as it is with Biome style, as in 0.1.10, but `rasp fmt` now ends with exit code 2 instead of 0. The message says that the comment would be lost, Biome would double it.
+35. `lint --fix` on 7,807 Python files of 26 public projects with 06164c93: 3,532 changed, all still compile. `except ImportError: import json` becomes `pass`; the official ruff 0.17.8 and 0.1.10 do the same.
+36. Real packages, second run, with 93b3b12e: 130 of 132 cached, the other two are react-native and react-native-skia.
 
 clippy at c4f9b8d8 and 604da5e5 is red, all three in src/fmt/biome/kept.rs: line 189 `line_after` (similar_names), line 177 unsequenced read of `at` in the condition of the loop (mixed_read_write_in_expression), line 241 `wanted: Vec<Comment>` is not consumed (needless_pass_by_value).
 
