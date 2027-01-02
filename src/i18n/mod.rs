@@ -327,6 +327,7 @@ fn run_check(args: &CheckArgs) -> Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
     report.outcome.failed = crate::skipped::failures("i18n");
+    report.outcome.warnings_fail = args.deny_warnings;
     for failure in &report.outcome.failed {
         let message = crate::style::visible_but_colored(&failure.message);
         writeln!(rasp_write::stderr().lock(), "rasp: {message}")?;
@@ -356,7 +357,7 @@ fn run_check(args: &CheckArgs) -> Result<ExitCode> {
         )?;
     }
     let failed = report.outcome.count(Severity::Error) > 0
-        || (args.deny_warnings && report.outcome.count(Severity::Warn) > 0);
+        || report.outcome.has_failing_warnings();
     Ok(if !report.outcome.failed.is_empty() {
         ExitCode::from(2)
     } else if failed {

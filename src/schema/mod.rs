@@ -830,9 +830,10 @@ pub(crate) fn validate(args: &ValidateArgs) -> Result<ExitCode> {
         files_checked,
         failed: failures()?,
         duration: started.elapsed(),
+        warnings_fail: args.deny_warnings,
         ..Outcome::default()
     };
-    crate::env::finish(&outcome, &root, args.format, args.quiet, args.deny_warnings)
+    crate::env::finish(&outcome, &root, args.format, args.quiet)
 }
 
 #[expect(

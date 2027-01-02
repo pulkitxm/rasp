@@ -679,13 +679,14 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
         files_checked,
         failed: crate::skipped::failures("env"),
         duration: started.elapsed(),
+        warnings_fail: args.deny_warnings,
         ..Outcome::default()
     };
     for failure in &outcome.failed {
         let message = crate::style::visible_but_colored(&failure.message);
         writeln!(rasp_write::stderr().lock(), "rasp: {message}")?;
     }
-    finish(&outcome, &root, args.format, args.quiet, args.deny_warnings)
+    finish(&outcome, &root, args.format, args.quiet)
 }
 
 pub(crate) fn finish(
@@ -693,7 +694,6 @@ pub(crate) fn finish(
     root: &Path,
     format: Option<Format>,
     quiet: bool,
-    deny_warnings: bool,
 ) -> Result<ExitCode> {
     let format = format.unwrap_or_else(|| {
         if crate::variables::is_on("GITHUB_ACTIONS") {
@@ -708,8 +708,7 @@ pub(crate) fn finish(
     } else {
         output::render(&mut out, format, outcome, &root.to_string_lossy())?;
     }
-    let failed =
-        outcome.count(Severity::Error) > 0 || (deny_warnings && outcome.count(Severity::Warn) > 0);
+    let failed = outcome.count(Severity::Error) > 0 || outcome.has_failing_warnings();
     Ok(if !outcome.failed.is_empty() {
         ExitCode::from(2)
     } else if failed {
