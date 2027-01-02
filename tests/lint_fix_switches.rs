@@ -128,3 +128,31 @@ fn suggestions_for_staged_scripts_are_still_written() {
         repairs_the_script("", &["lint", "--staged", flag]);
     }
 }
+
+#[test]
+fn a_lint_task_with_arguments_writes_only_when_they_ask_for_it() {
+    for (given, writes) in [
+        ("\"--deny-warnings\"", false),
+        ("\"--no-fix\"", false),
+        ("\"--no-fix-only\"", false),
+        ("\"--staged\"", false),
+        ("\"--staged\", \"--no-fix\"", false),
+        ("\"--fix\"", true),
+        ("\"--fix-only\"", true),
+    ] {
+        let task = format!("[tasks.python]\nstep = \"lint\"\nargs = [{given}]\n");
+        let project = that_ruff_fixes(&task);
+        let (shown, code, kept) = shown_and_kept(project.path(), &["run", "python"]);
+        assert_eq!(kept, !writes, "{given}: {shown}");
+        assert_eq!(code, Some(u8::from(!writes).into()), "{given}: {shown}");
+        assert!(writes || shown.contains("F401"), "{given}: {shown}");
+    }
+}
+
+#[test]
+fn a_lint_task_still_writes_suggestions_for_scripts() {
+    for flag in ["--fix-suggestions", "--fix-dangerously"] {
+        let task = format!("[tasks.scripts]\nstep = \"lint\"\nargs = [\"{flag}\"]\n");
+        repairs_the_script(&task, &["run", "scripts"]);
+    }
+}

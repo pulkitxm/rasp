@@ -538,7 +538,11 @@ fn builtin(step: Step, node: &Node, ctx: &Context<'_>, notes: Notes<'_>) -> Resu
             let mut command = rasp(node, ctx)?;
             _ = command.arg(step.name());
             if step == Step::Lint {
-                _ = command.args(config.iter()).args(affected.iter());
+                let looks = crate::cli::looks_to_add(&node.spec.args);
+                _ = command
+                    .args(config.iter())
+                    .args(looks)
+                    .args(affected.iter());
             }
             _ = command.args(&node.spec.args);
             let captured = capture(command, notes, Ends::Nothing, None)?;
