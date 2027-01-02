@@ -47,7 +47,7 @@ fn every_variable_that_the_command_names_counts() {
     let mut wrong = Vec::new();
     for (run, name) in [
         ("echo $HOME", "HOME"),
-        ("echo ${COLUMNS:-80}", "COLUMNS"),
+        (concat!("echo $", "{COLUMNS:-80}"), "COLUMNS"),
         ("echo $TERM", "TERM"),
         ("echo $FORCE_COLOR", "FORCE_COLOR"),
         ("echo $GIT_AUTHOR_NAME", "GIT_AUTHOR_NAME"),
@@ -106,7 +106,10 @@ fn every_variable_that_a_file_names_counts() {
         ("a.exs", "System.fetch_env!(\"TEA_HOUSE\")\n"),
         ("b.exs", "System.get_env(\"TEA_HOUSE\")\n"),
         ("pom.xml", "<a>${env.TEA_HOUSE}</a>\n"),
-        ("a.ps1", "Write-Output $env:TEA_HOUSE ${env:TEA_HOUSE}\n"),
+        (
+            "a.ps1",
+            concat!("Write-Output $env:TEA_HOUSE $", "{env:TEA_HOUSE}\n"),
+        ),
         ("a.cmd", "echo %TEA_HOUSE%\n"),
         ("a.zsh", "echo $TEA_HOUSE\n"),
         ("Justfile", "tea:\n  echo $TEA_HOUSE\n"),

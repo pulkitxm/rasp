@@ -353,7 +353,7 @@ fn running() -> Vec<Process> {
                 && !ours
                     .iter()
                     .chain([rasp])
-                    .any(|known| known.id == process.id || known.id == process.parent)
+                    .any(|known| [process.id, process.parent].contains(&known.id))
         })
         .copied()
         .collect();

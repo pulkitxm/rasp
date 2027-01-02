@@ -104,7 +104,7 @@ fn is_named(after: &[u8]) -> bool {
     let is_a_member = member
         .strip_prefix(b".")
         .and_then(<[u8]>::first)
-        .is_some_and(|first| first.is_ascii_uppercase());
+        .is_some_and(u8::is_ascii_uppercase);
     is_a_member
         || BEFORE_A_NAME.iter().any(|start| {
             let inside = after.strip_prefix(*start).map(<[u8]>::trim_ascii_start);
@@ -133,7 +133,7 @@ fn takes_all(owner: &[u8], after: &[u8]) -> bool {
             && rest.is_some_and(|rest| {
                 let is_longer = rest.first().is_some_and(|byte| is_in_a_name(*byte));
                 let may_name = next.is_empty() || *next == b"iron";
-                !is_longer && !(may_name && is_named(rest))
+                !(is_longer || may_name && is_named(rest))
             })
     })
 }
@@ -159,7 +159,7 @@ fn in_capitals(text: &[u8]) -> impl Iterator<Item = &str> {
         .filter_map(|word| std::str::from_utf8(word).ok())
 }
 
-pub(super) fn in_code<'a>(text: &'a [u8]) -> Vec<&'a str> {
+pub(super) fn in_code(text: &[u8]) -> Vec<&str> {
     let mut names = Vec::new();
     let mut reads_all = false;
     let mut is_read = false;

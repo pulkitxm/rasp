@@ -274,9 +274,7 @@ pub(super) fn state(dir: &Path, asked: Asked, run: &str) -> Vec<u8> {
     }
     if asked.index {
         let entries = crate::hooks::git::look(dir, &["ls-files", "--stage", "-z"]);
-        seen.extend(Sha256::digest(
-            entries.map(|out| out.stdout).unwrap_or_default(),
-        ));
+        seen.extend(Sha256::digest(entries.map_or_default(|out| out.stdout)));
     }
     seen
 }

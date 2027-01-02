@@ -234,8 +234,6 @@ fn in_scripts(text: &[u8]) -> impl Iterator<Item = &str> {
 }
 
 fn is_a_script(name: &str) -> bool {
-    let last = name.rsplit('/').next().unwrap_or(name);
-    let (stem, end) = last.rsplit_once('.').unwrap_or((last, ""));
     const ENDS: [&str; 14] = [
         "sh", "bash", "mk", "just", "yml", "yaml", "zsh", "fish", "ksh", "dash", "template",
         "tmpl", "tpl", "envsubst",
@@ -247,6 +245,8 @@ fn is_a_script(name: &str) -> bool {
         "justfile",
         "Justfile",
     ];
+    let last = name.rsplit('/').next().unwrap_or(name);
+    let (stem, end) = last.rsplit_once('.').unwrap_or((last, ""));
     ENDS.contains(&end) || NAMES.contains(&stem) || last == ".justfile" || last == "package.json"
 }
 
