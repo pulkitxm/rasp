@@ -1523,3 +1523,27 @@ fn a_name_of_black_says_nothing_about_the_folder_of_the_project() {
         assert_eq!(repo.read(name), text, "{name}: {said}");
     }
 }
+
+#[test]
+fn a_config_that_could_not_be_moved_is_not_counted() {
+    let biome = r#"{
+  "formatter": { "indentStyle": "space", "indentWidth": 4 },
+  "files": { "includes": ["**/*.js", "!**/vendor/**", "**/vendor/keep.js"] },
+  "linter": { "rules": { "suspicious": { "noDebugger": "error" } } }
+}
+"#;
+    let repo = Repo::new(&[("biome.json", biome)]);
+    let out = repo.rasp(&["config", "migrate"]);
+    assert!(!repo.exists("rasp.toml"), "{out}");
+    assert!(out.contains("Migrated 0 of 2 configs"), "{out}");
+    assert!(
+        out.contains(
+            "not imported any of these settings: one of the globs of `includes` takes files back in"
+        ),
+        "{out}"
+    );
+    let typos = "[default.extend-words]\nfoo = \"foo\"\n";
+    let repo = Repo::new(&[("biome.json", biome), ("_typos.toml", typos)]);
+    let out = repo.rasp(&["config", "migrate"]);
+    assert!(out.contains("Migrated 1 of 3 configs"), "{out}");
+}
