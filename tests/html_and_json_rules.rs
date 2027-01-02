@@ -781,3 +781,12 @@ fn an_attribute_in_capitals_is_the_same() {
         &[("<p class=\"a\" CLASS=\"b\">Tea</p>\n", "1:14")],
     );
 }
+
+#[test]
+fn an_area_without_a_link_needs_no_text() {
+    nothing_found("html-alt-text", &["<map><area shape=\"default\"></map>\n"]);
+    each_found(
+        "html-alt-text",
+        &[("<map><area shape=\"default\" href=\"/\"></map>\n", "1:6")],
+    );
+}
