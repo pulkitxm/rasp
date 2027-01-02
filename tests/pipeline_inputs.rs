@@ -845,6 +845,38 @@ fn an_environment_changes_nothing_for_a_task_without_python() {
     assert!(is_cached(&run(root, &args), "unit"));
 }
 
+#[test]
+fn a_package_that_was_built_again_with_the_same_version_counts() {
+    let dir = repo();
+    let root = dir.path();
+    write(root, ".gitignore", ".venv/\n");
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.types]\nrun = \"true mypy\"\ncache = true\n",
+    );
+    let environment = root.join(".venv");
+    installed(&environment, "1.0");
+    let about = environment.join("lib/python3.12/site-packages/tea-1.0.dist-info");
+    let record = |code: &str, link: &str| {
+        write(
+            &about,
+            "RECORD",
+            &format!(
+                "tea.pth,sha256={link},1\ntea/a.py,sha256={code},1\ntea-1.0.dist-info/METADATA,sha256={link},1\n"
+            ),
+        );
+    };
+    write(&about, "direct_url.json", "{\"url\": \"file:///tea\"}\n");
+    record("one", "here");
+    let args = ["run", "types"];
+    assert!(!is_cached(&run(root, &args), "types"));
+    record("one", "there");
+    assert!(is_cached(&run(root, &args), "types"));
+    record("two", "there");
+    assert!(!is_cached(&run(root, &args), "types"));
+}
+
 #[cfg(unix)]
 fn copied(from: &Path, to: &Path, name: &str) {
     std::fs::create_dir_all(to).unwrap();
