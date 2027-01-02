@@ -4,8 +4,8 @@ use serde_json::Value as Json;
 
 const EVERYTHING: [&str; 3] = ["**", "**/*", "./**"];
 pub(super) const TAKEN_BACK: (&str, &str) = (
-    "the globs of `includes`",
-    "one of them takes files back in that an earlier one leaves out, so write them into rasp.toml by hand",
+    "any of these settings",
+    "one of the globs of `includes` takes files back in that an earlier one leaves out, which rasp.toml cannot say; write the settings into it by hand",
 );
 
 pub(super) fn takes_back<'c>(places: impl Iterator<Item = &'c Json>) -> bool {

@@ -127,6 +127,10 @@ impl Source {
     fn complete(&self) -> bool {
         self.skipped.iter().all(|skip| !skip.lost)
     }
+
+    fn is_left_as_it_was(&self) -> bool {
+        self.imported.is_empty() && !self.complete()
+    }
 }
 
 #[derive(Debug, Default)]
@@ -532,6 +536,18 @@ fn is_draft(files: &mut Files, sources: &mut [Source]) -> Result<bool> {
     Ok(false)
 }
 
+fn summary(sources: &[Source]) -> String {
+    let left = sources
+        .iter()
+        .filter(|source| source.is_left_as_it_was())
+        .count();
+    let all = crate::style::plural(sources.len(), "config");
+    if left == 0 {
+        return format!("Migrated {all}");
+    }
+    format!("Migrated {} of {all}", sources.len() - left)
+}
+
 fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     let top = crate::hooks::toplevel(&std::env::current_dir()?)?;
     let mut files = Files::new(&top);
@@ -601,6 +617,6 @@ fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
             "rerun with --remove-sources to delete the old configs that were fully imported"
         )?;
     }
-    crate::footer::say(format!("Migrated {configs}"));
+    crate::footer::say(summary(&sources));
     Ok(ExitCode::SUCCESS)
 }
