@@ -7,11 +7,12 @@ use serde_yaml_ng::Value as Yaml;
 use super::actions::{self, Action};
 use super::expr::{self, Scope, Values};
 use super::lost::Lost;
+use super::places::filled;
 use super::rewrites;
 use super::risk::{self, Project, Root};
 use super::script::{self, Lang, Step, System};
 use super::verdict::{self, Verdict, always_fails, can_fail, set_by_a_step};
-use super::{Found, Job, MOST_LEGS, commands, slug, yaml};
+use super::{Found, Job, MOST_LEGS, commands, shell, slug, yaml};
 
 const DIR: &str = ".github/workflows";
 const MOST_COMBINATIONS: usize = 256;
@@ -775,6 +776,10 @@ impl Reader<'_> {
 
     fn push(&mut self, mut step: Step, label: &str, place: &Place<'_>, built: &mut Built) {
         let folder = self.root.join(step.dir.as_deref().unwrap_or_default());
+        if let Some(version) = toolchain_set_by(&step, place.env, self.root) {
+            self.found.tool("rust".to_owned(), Some(version.clone()));
+            built.toolchain = Some(version);
+        }
         let (kept, dropped) = risk::without_installs(&step.run);
         for (line, why) in dropped {
             built.lost.add(label, &line, &why, &folder);
@@ -1213,6 +1218,37 @@ fn judge(steps: Option<&Yaml>, scope: &Scope, built: &mut Built) {
             named.push((id, run));
         }
     }
+}
+
+fn toolchain_set_by(step: &Step, env: &Environment, root: &Root) -> Option<String> {
+    if !step.run.contains("rustup") {
+        return None;
+    }
+    let values = env
+        .known
+        .iter()
+        .chain(&step.env)
+        .map(|(name, value)| (name.clone(), vec![value.clone()]))
+        .collect();
+    let names_its_own = ["rust-toolchain", "rust-toolchain.toml"]
+        .iter()
+        .any(|file| root.join(file).exists());
+    let set = |words: &Vec<String>| {
+        let words: Vec<&str> = words.iter().map(String::as_str).collect();
+        let name = match words.as_slice() {
+            ["rustup", "default", name] if !names_its_own => name,
+            ["rustup", "override", "set", name] => name,
+            _ => return None,
+        };
+        let is_plain = |c: char| c.is_ascii_alphanumeric() || "-._".contains(c);
+        (!name.starts_with('-') && name.chars().all(is_plain)).then(|| (*name).to_owned())
+    };
+    let found = shell::commands(&step.run);
+    let mut set = found
+        .iter()
+        .flat_map(|command| filled(&command.words, &values))
+        .filter_map(|words| set(&words));
+    set.next_back()
 }
 
 fn blocked(step: &Step, env: &Environment, root: &Root) -> Option<String> {

@@ -3633,3 +3633,36 @@ fn a_secret_with_its_own_fallback_keeps_the_step() {
         assert!(said.contains("needs the secret"), "{said}");
     }
 }
+
+#[test]
+fn a_toolchain_set_with_rustup_is_used_by_the_job() {
+    let text = "on: push\njobs:\n  docs:\n    runs-on: ubuntu-latest\n    steps:\n      - run: rustup toolchain add nightly && rustup default nightly\n      - run: cargo doc -Z unstable-options\n  oldest:\n    runs-on: ubuntu-latest\n    env:\n      TOOLCHAIN: 1.70.0\n    steps:\n      - run: |\n          rustup install ${TOOLCHAIN}\n          rustup default ${TOOLCHAIN}\n      - run: cargo check\n  unit:\n    runs-on: ubuntu-latest\n    steps:\n      - run: rustup default stable\n      - run: cargo test\n";
+    for (pinned, wanted) in [(false, 2), (true, 0)] {
+        let dir = made_of(&[("Cargo.toml", "")]);
+        if pinned {
+            write(
+                dir.path(),
+                "rust-toolchain.toml",
+                "[toolchain]\nchannel = \"1.90\"\n",
+            );
+        }
+        write(dir.path(), CI, text);
+        drop(ok(dir.path(), &["ci", "import"]));
+        let config = read(dir.path(), "rasp.toml");
+        assert_eq!(
+            config.matches("RUSTUP_TOOLCHAIN").count(),
+            wanted,
+            "{config}"
+        );
+        assert_eq!(
+            config.contains("RUSTUP_TOOLCHAIN = \"nightly\""),
+            !pinned,
+            "{config}"
+        );
+        assert_eq!(
+            config.contains("RUSTUP_TOOLCHAIN = \"1.70.0\""),
+            !pinned,
+            "{config}"
+        );
+    }
+}
