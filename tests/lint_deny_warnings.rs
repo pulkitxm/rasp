@@ -244,12 +244,12 @@ fn a_package_denies_the_warnings_of_each_linter_alone_and_in_quiet() {
         std::fs::create_dir_all(root.join("web")).unwrap();
         std::fs::write(root.join("rasp.toml"), "").unwrap();
         std::fs::write(root.join(file), text).unwrap();
-        for args in [&[][..], &["--quiet"]] {
+        for args in [&[][..], &["--quiet"], &["--silent"]] {
             let (text, code) = lint(&root, args);
             assert_eq!(code, Some(0), "{file} {args:?}\n{text}");
         }
         std::fs::write(root.join("web/rasp.toml"), DENIED).unwrap();
-        for args in [&[][..], &["--quiet"]] {
+        for args in [&[][..], &["--quiet"], &["--silent"]] {
             let (text, code) = lint(&root, args);
             assert_eq!(code, Some(1), "{file} {args:?}\n{text}");
         }

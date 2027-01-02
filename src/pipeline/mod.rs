@@ -1805,7 +1805,9 @@ impl Scheduler<'_> {
             return Some(Reading::default());
         };
         let reading = read_by(&wanted, (index, node), self.loaded, &mut self.hashes);
-        reading.ok().filter(|reading| reading.beyond.doubt.is_none())
+        reading
+            .ok()
+            .filter(|reading| reading.beyond.doubt.is_none())
     }
 
     fn machine(&self, index: usize, reading: &Reading) -> Option<Machine> {
