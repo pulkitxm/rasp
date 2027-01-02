@@ -152,3 +152,39 @@ fn a_link_made_on_purpose_stays_where_it_is() {
         assert_eq!(found, text, "{name}");
     }
 }
+
+#[test]
+fn a_changed_file_that_git_sees_is_not_overwritten() {
+    let dir = project("cp a src/made", "src/**");
+    let (hand, made) = (dir.path().join("src/hand"), dir.path().join("src/made"));
+    std::fs::create_dir(dir.path().join(".git")).unwrap();
+    std::fs::create_dir(dir.path().join("src")).unwrap();
+    std::fs::write(&hand, "first").unwrap();
+    cached_after(dir.path(), || std::fs::remove_file(&made).unwrap());
+    assert_eq!(std::fs::read_to_string(&made).unwrap(), "one");
+    std::fs::write(&hand, "edited").unwrap();
+    let after = run(dir.path(), &["run", "make"]);
+    assert!(!after.contains("make cached"), "{after}");
+    assert!(
+        after.contains("src/hand has changed and git does not ignore it"),
+        "{after}"
+    );
+    assert_eq!(std::fs::read_to_string(&hand).unwrap(), "edited");
+    let again = run(dir.path(), &["run", "make"]);
+    assert!(again.contains("make cached"), "{again}");
+    assert_eq!(std::fs::read_to_string(&hand).unwrap(), "edited");
+}
+
+#[test]
+fn an_older_result_still_comes_back_over_files_that_git_ignores() {
+    let dir = project("mkdir -p dist && cp a dist/app", "dist/**");
+    std::fs::create_dir(dir.path().join(".git")).unwrap();
+    std::fs::write(dir.path().join(".gitignore"), "dist/\n").unwrap();
+    for (text, is_cached) in [("one", false), ("two", false), ("one", true), ("two", true)] {
+        std::fs::write(dir.path().join("a"), text).unwrap();
+        let shown = run(dir.path(), &["run", "make"]);
+        assert_eq!(shown.contains("make cached"), is_cached, "{shown}");
+        let app = std::fs::read_to_string(dir.path().join("dist/app")).unwrap();
+        assert_eq!(app, text, "{shown}");
+    }
+}

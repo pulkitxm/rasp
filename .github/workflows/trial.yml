@@ -1,17 +1,15 @@
-name: Trial
+name: Trial of edits
 
 on:
   push:
-    branches: [release-0.1.11-trial]
+    branches: [release-0.1.11-trial-edits]
 
 permissions:
   contents: read
 
 env:
   CARGO_TERM_COLOR: never
-  TESTS: >-
-    binary(pipeline_far_edges) | binary(pipeline_far_during) | binary(pipeline_around) | binary(pipeline_outputs) | test(/pipeline::tests/) | binary(fmt_text_is_kept) | binary(python_fix_keeps_imports) | test(packages_that_need_each_other)
-    | test(a_manifest_that_may_hold_lychee_settings) | test(/workspaces::far/)
+  TESTS: binary(pipeline_outputs)
 
 jobs:
   trial:
@@ -42,6 +40,9 @@ jobs:
       - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2
         with:
           tool: cargo-llvm-cov@0.9.4,cargo-nextest@0.9.154
+      - name: All tests with outputs once
+        shell: bash
+        run: ${{ matrix.run }} --config .github/tests.toml --locked --package rasp-cli --profile parts --final-status-level fail --no-fail-fast -E "binary(/pipeline/) | binary(ci) | binary(deploy) | binary(hard_links) | binary(hostile_project) | binary(cache_honest) | binary(journeys) | binary(sql_dialects)" || true
       - name: Ten times, one after the other
         shell: bash
         run: ${{ matrix.run }} --config .github/tests.toml --locked --package rasp-cli --profile parts --final-status-level all --stress-count 10 -E "$TESTS"
@@ -71,31 +72,22 @@ jobs:
           tool: cargo-nextest@0.9.154
       - run: cargo fmt --all -- --check
       - name: With the clearing
-        run: cargo nextest run --config .github/tests.toml --locked --package rasp-cli -E 'binary(pipeline_far_during) | binary(pipeline_around) | binary(pipeline_outputs) | test(/pipeline::tests/) | test(/workspaces::far/)'
+        run: cargo nextest run --config .github/tests.toml --locked --package rasp-cli -E 'binary(pipeline_outputs)'
       - name: Without the clearing, each time in another place
         shell: bash
         run: |
           try() {
             test -n "$(git diff --name-only -- src)" || { echo "$1: nothing was changed"; exit 1; }
             code=0
-            cargo nextest run --config .github/tests.toml --locked --package rasp-cli --no-fail-fast -E 'binary(pipeline_far_during) | binary(pipeline_around) | binary(pipeline_outputs) | test(/pipeline::tests/) | test(/workspaces::far/)' > out.txt 2>&1 || code=$?
+            cargo nextest run --config .github/tests.toml --locked --package rasp-cli --no-fail-fast -E 'binary(pipeline_outputs)' > out.txt 2>&1 || code=$?
             echo "## $1: exit $code"
             grep -E '^ *FAIL |Summary|lookups$|folders$' out.txt | sort -u | cut -c1-200
             git checkout -q src
             [ "$code" = 100 ] || missed="$missed $1;"
           }
           missed=
-          part='/fn complete_all/,/^    }$/'
-          sed -i "$part{/self.hashes.clear();/d}" src/pipeline/mod.rs
-          try "contents are kept"
-          sed -i "$part{/self.loaded.far.forget();/d}" src/pipeline/mod.rs
-          try "far folders are kept"
-          sed -i 's/if at == 0 || folder.takes_ignored {/if true {/' src/pipeline/mod.rs
-          try "every folder is looked at ahead"
-          sed -i 's/= self.memory(|memory| memory.targets.get(&key).cloned())/= None::<Option<Arc<Target>>>/' src/workspaces/far/mod.rs
-          try "targets are looked up each time"
-          sed -i 's/if !met.has_new(&far.numbers) {/if false \&\& !met.has_new(\&far.numbers) {/' src/pipeline/mod.rs
-          try "packages that lead to nothing new are gone through"
+          sed -i 's/if destination.exists() {/if false \&\& destination.exists() {/' src/pipeline/cache.rs
+          try "edited files are overwritten"
           sed -i 's/dir.join(&way).is_symlink().then/(false \&\& dir.join(\&way).is_symlink()).then/' src/pipeline/cache.rs
           try "results are written through links"
           test -z "$missed" || { echo "no test sees this:$missed"; exit 1; }

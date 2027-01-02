@@ -965,6 +965,14 @@ fn kept_as(folder: &Path, relative: &str) -> PathBuf {
     folder.join(format!("{relative}~"))
 }
 
+fn files_that_git_sees(dir: &Path) -> Result<BTreeSet<String>> {
+    if !dir.ancestors().any(|folder| folder.join(".git").exists()) {
+        return Ok(BTreeSet::new());
+    }
+    let files = all_inputs(dir)?.files;
+    Ok(files.into_iter().map(|(name, _)| name).collect())
+}
+
 fn link_on_the_way(dir: &Path, relative: &Path) -> Option<PathBuf> {
     let mut way = PathBuf::new();
     relative.components().find_map(|part| {
@@ -1147,6 +1155,7 @@ impl Cache {
         let source = self.outputs_dir(&record.key);
         let source = source.join(record.folder.as_deref().unwrap_or_default());
         let mut restored = 0;
+        let mut seen_by_git = None;
         for relative in &record.outputs {
             let cached = kept_as(&source, relative);
             let destination = node.dir.join(relative);
@@ -1158,6 +1167,16 @@ impl Cache {
             })?;
             let permissions = std::fs::metadata(&cached)?.permissions();
             if rasp_write::read(&destination).ok().as_deref() != Some(bytes.as_slice()) {
+                if destination.exists() {
+                    let seen = match &mut seen_by_git {
+                        Some(seen) => seen,
+                        none => none.insert(files_that_git_sees(&node.dir)?),
+                    };
+                    anyhow::ensure!(
+                        !seen.contains(relative),
+                        "{relative} has changed and git does not ignore it, so the stored result is not put back and the task runs"
+                    );
+                }
                 if let Some(parent) = destination.parent() {
                     std::fs::create_dir_all(parent)?;
                 }
