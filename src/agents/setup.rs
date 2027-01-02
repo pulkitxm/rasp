@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{Context as _, Result, bail};
@@ -287,6 +287,12 @@ pub(crate) fn run(root: &Path, requested: &[Target], undo: bool) -> Result<ExitC
             parts.push(part);
         }
     }
+    if !undo {
+        let mut places = BTreeSet::new();
+        parts.retain(|part| {
+            !matches!(part, Part::Owned { .. }) || places.insert(place_of(root, part.file()))
+        });
+    }
     if undo {
         for file in links_to_others(root, &parts) {
             parts.retain(|part| part.file() != file);
@@ -336,6 +342,17 @@ fn is_in_the_skills_lock(root: &Path, file: &str) -> bool {
     let lock = lock.and_then(|lock| serde_json::from_slice::<serde_json::Value>(&lock).ok());
     name.zip(lock)
         .is_some_and(|(name, lock)| lock.pointer(&format!("/skills/{name}")).is_some())
+}
+
+fn place_of(root: &Path, file: &str) -> PathBuf {
+    let path = root.join(file);
+    path.ancestors()
+        .skip(1)
+        .find_map(|folder| {
+            let real = folder.canonicalize().ok()?;
+            Some(real.join(path.strip_prefix(folder).ok()?))
+        })
+        .unwrap_or(path)
 }
 
 fn links_to_others(root: &Path, parts: &[Part]) -> Vec<String> {

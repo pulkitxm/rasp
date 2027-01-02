@@ -2419,3 +2419,28 @@ fn undo_removes_a_skill_once_that_two_folders_share() {
     assert_eq!(undone.status.code(), Some(0), "{}", text(&undone.stderr));
     assert!(!root.join(".agents/skills/rasp/SKILL.md").exists(), "gone");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_skill_folder_that_two_agents_share_gets_each_skill_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join(".agents/skills")).unwrap();
+    std::fs::create_dir_all(root.join(".claude")).unwrap();
+    std::os::unix::fs::symlink("../.agents/skills", root.join(".claude/skills")).unwrap();
+    let added = rasp(root, &["init", "--agents=all"], "");
+    let said = text(&added.stdout);
+    assert_eq!(
+        added.status.code(),
+        Some(0),
+        "{said}{}",
+        text(&added.stderr)
+    );
+    assert!(root.join(".agents/skills/rasp/SKILL.md").is_file());
+    let shared = [".claude", ".agents"]
+        .iter()
+        .filter(|folder| said.contains(&format!("{folder}/skills/rasp/SKILL.md: created")));
+    assert_eq!(shared.count(), 1, "{said}");
+    let again = rasp(root, &["init", "--agents=all"], "");
+    assert!(text(&again.stdout).contains("nothing changed"));
+}
