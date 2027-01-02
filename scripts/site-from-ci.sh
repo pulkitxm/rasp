@@ -28,4 +28,10 @@ rm -rf "$root/site/dist"
 mkdir -p "$root/site/dist"
 tar -xf "$work/artifact.tar" -C "$root/site/dist"
 test -s "$root/site/dist/docs/index.html"
+latest="$(gh release view --repo "$repo" --json tagName --jq .tagName)"
+carried="$(sed -n 's/^Version: \(.*\)-1$/v\1/p' "$root/site/dist/apt/dists/stable/main/binary-amd64/Packages")"
+if [ "$carried" != "$latest" ]; then
+  echo "the site that CI tested for ${sha:0:9} has the packages of ${carried:-no release}, the latest release is $latest; run the Site workflow on main once the release has its packages" >&2
+  exit 1
+fi
 echo "site/dist is the site that CI tested for ${sha:0:9}"
