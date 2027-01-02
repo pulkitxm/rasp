@@ -313,13 +313,13 @@ pub fn problems(
                     && !is_a_statement_of_its_own(&root, signal);
                 let message = said(&action.message);
                 let after = action.mutation.commit().to_string();
-                let is_kept = !writes_fixes || is_still_read(&root, &after, source, rule);
-                is_kept
-                    .then(|| changed(text, &after, message, is_safe))
-                    .flatten()
+                changed(text, &after, message, is_safe)
             });
         found.extend(problem(signal, fix));
     });
+    if writes_fixes {
+        withhold_what_breaks(&root, text, source, rule, &mut found);
+    }
     found
 }
 
@@ -346,13 +346,77 @@ fn comments(root: &AnyJsRoot) -> Vec<String> {
     found
 }
 
-fn is_still_read(root: &AnyJsRoot, after: &str, source: JsFileSource, rule: RuleKey) -> bool {
-    let parsed = read(after, source);
-    if parsed.has_errors() {
-        return false;
+/// Takes back every fix after which the file is not read any more or has other comments.
+/// Fixes of different places are tried together, so that most files are read once.
+fn withhold_what_breaks(
+    root: &AnyJsRoot,
+    text: &str,
+    source: JsFileSource,
+    rule: RuleKey,
+    found: &mut [Problem],
+) {
+    let mut left: Vec<usize> = (0..found.len())
+        .filter(|&index| found[index].fix.is_some())
+        .collect();
+    if left.is_empty() {
+        return;
     }
-    let (before, after) = (comments(root), comments(&parsed.tree()));
-    before == after || (rule.rule_name() == WRITES_COMMENTS && before.len() == after.len())
+    left.sort_by_key(|&index| found[index].fix.as_ref().map(|fix| (fix.start, fix.end)));
+    let known = comments(root);
+    let is_kept = |fixes: &[&Change]| {
+        let parsed = read(&with_fixes(text, fixes), source);
+        if parsed.has_errors() {
+            return false;
+        }
+        let after = comments(&parsed.tree());
+        known == after || (rule.rule_name() == WRITES_COMMENTS && known.len() == after.len())
+    };
+    let mut broken = Vec::new();
+    while !left.is_empty() {
+        let mut end = None;
+        let (group, later): (Vec<usize>, Vec<usize>) = left.iter().partition(|&&index| {
+            let Some(fix) = &found[index].fix else {
+                return true;
+            };
+            let is_apart = end.is_none_or(|end| fix.start > end);
+            if is_apart {
+                end = Some(fix.end);
+            }
+            is_apart
+        });
+        let mut groups = vec![group];
+        while let Some(group) = groups.pop() {
+            let fixes: Vec<&Change> = group
+                .iter()
+                .filter_map(|&index| found[index].fix.as_ref())
+                .collect();
+            if is_kept(&fixes) {
+                continue;
+            }
+            if group.len() < 2 {
+                broken.extend(group);
+            } else {
+                let (first, second) = group.split_at(group.len() / 2);
+                groups.extend([first.to_vec(), second.to_vec()]);
+            }
+        }
+        left = later;
+    }
+    for index in broken {
+        found[index].fix = None;
+    }
+}
+
+fn with_fixes(text: &str, fixes: &[&Change]) -> String {
+    let mut after = String::with_capacity(text.len());
+    let mut end = 0;
+    for fix in fixes {
+        after.push_str(text.get(end..fix.start).unwrap_or_default());
+        after.push_str(&fix.text);
+        end = fix.end;
+    }
+    after.push_str(text.get(end..).unwrap_or_default());
+    after
 }
 
 fn problem(signal: &dyn AnalyzerSignal<JsLanguage>, fix: Option<Change>) -> Option<Problem> {

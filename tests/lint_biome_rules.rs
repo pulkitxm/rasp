@@ -455,7 +455,12 @@ fn a_js_file_of_node_without_an_import_is_a_script() {
         ("noGlobalDirnameFilename", strict, None, Some("2:37")),
         ("useStrictMode", strict, None, None),
         ("useStrictMode", loose, Some("1:1"), None),
-        ("useStrictMode", "open(new URL(import.meta.url), exports);\n", None, None),
+        (
+            "useStrictMode",
+            "open(new URL(import.meta.url), exports);\n",
+            None,
+            None,
+        ),
     ] {
         let files = [("a.js", text)];
         let found = |files: &[(&str, &str)]| {
