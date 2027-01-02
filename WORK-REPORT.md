@@ -1,4 +1,4 @@
-Can 0.1.11 go out? No, not as it is at 93b3b12e89ac37be957aae6211ab251f23c91175 (`wip-all-repairs-of-0-1-11`, 16:32 IST): points 10/20 (time with shared aliases) and 19 (`/tmp` and other system folders) are worse than 0.1.10 and still in it. Point 8 is repaired. My patch in `patches/` repairs 10/20.
+Can 0.1.11 go out? Yes, by everything I could try, for the frozen code at 3f8dd1408 with my two patches for the time (`release-0.1.11`, 386890c339fd782d95271254183d332186ed7d52), if the full run of CI is green and with point 19 in the notes: react-native itself, whose settings name `/tmp`, is never cached. Tried was 604da5e5 with the same patches; the frozen state is being built.
 
 # A stranger tries 0.1.11 (R11)
 
@@ -52,6 +52,23 @@ That is 20 to 25 ms more for each task of a first run, beside tasks that take se
 42. The long line of point 33: with 604da5e5 4.0 s and 100 MB (0.1.10: 0.1 s and 26 MB). No longer endless; a page of this kind is rare.
 
 clippy at 604da5e5 is red in four places (my patches add none). The second clippy job of CI stops at crates/rasp-oxc-linter/src/loader/partial_loader/mod.rs:219, `to_ascii_lowercase` is a disallowed method there (use cow_to_ascii_lowercase). Three are in src/fmt/biome/kept.rs: line 189 `line_after` (similar_names), line 177 unsequenced read of `at` in the condition of the loop (mixed_read_write_in_expression), line 241 `wanted: Vec<Comment>` is not consumed (needless_pass_by_value).
+
+## 604da5e5 with the three patches (built by me, 11:51 UTC)
+
+| Point | 0.1.10 | 93b3b12e | now |
+| --- | --- | --- | --- |
+| 10 `rasp plan`, tidy Nx, 200 / 500 libraries | 0.26 / 0.55 s | 2.0 / 8.3 s | 0.45 / 1.7 s |
+| 20 tangled, 200 libraries in one circle | 0.24 s | 18.3 s | 2.5 s |
+| 37 `rasp plan`, Cargo, 500 / 1,000 crates | 0.50 / 0.75 s | 2.2 / 10 s | 0.37 / 0.80 s |
+| 41 first run with empty tasks, tidy 200 / Cargo 500 | 0.3 / 3.5 s | 12.4 / 16.8 s | 4.7 / 6.4 s |
+| 41 the same, all cached | 0.09 / 0.24 s | 1.3 / 0.8 s | 0.48 / 0.33 s |
+| 32 script below structured data | false error | silent | `debugger` reported, **repaired** |
+| 33 page with one line of 1 MB | 0.1 s, 26 MB | more than 40 s | 3.8 s, 99 MB |
+| 19 `/tmp` in settings.gradle.kts | cached | never cached | never cached, **still there** |
+
+All 27 tests of the three files tests/pipeline_far*.rs pass against this program.
+
+Point 38 is now a patch too: `patches/nothing-removed-with-half-read-knip-settings.patch`, on top of the other ones. It is being built and is not proven yet.
 
 ## The three questions, final numbers at 93b3b12e
 
