@@ -50,8 +50,11 @@ impl Sources {
 struct Aliases {
     targets: BTreeMap<String, BTreeSet<PathBuf>>,
     lengths: BTreeSet<usize>,
+    bases: BTreeSet<PathBuf>,
     sources: Sources,
 }
+
+const ENDS_OF_SCRIPTS: [&str; 8] = ["", ".ts", ".tsx", ".d.ts", ".js", ".jsx", ".mts", ".vue"];
 
 impl Aliases {
     fn add(&mut self, needle: &str, target: PathBuf) {
@@ -71,6 +74,26 @@ impl Aliases {
         });
         let found = starts.filter_map(|start| self.targets.get(start));
         found.flatten().collect()
+    }
+
+    fn below_the_bases(&self, names: &Names) -> BTreeSet<PathBuf> {
+        let mut found = BTreeSet::new();
+        for base in &self.bases {
+            let inner: HashSet<std::ffi::OsString> = rasp_write::folder_if_allowed(base)
+                .iter()
+                .map(std::fs::DirEntry::file_name)
+                .collect();
+            let parts = |name: &&String| name.split_once('/').map(|(first, _)| first.to_owned());
+            let is_there = |name: &&String| {
+                parts(name).is_some_and(|first| inner.contains(OsStr::new(&first)))
+            };
+            let names = names.of_kind(self.sources).filter(is_there);
+            found.extend(names.filter_map(|name| {
+                let mut files = ENDS_OF_SCRIPTS.iter();
+                files.find_map(|end| real(&base.join(format!("{name}{end}"))))
+            }));
+        }
+        found
     }
 }
 
@@ -144,6 +167,12 @@ impl Mentions {
     fn alias(&mut self, alias: &str, path: &str) {
         let target = self.folder.join(path);
         Arc::make_mut(&mut self.aliases).add(alias, target);
+    }
+
+    fn base(&mut self, path: &str) {
+        if let Some(base) = real(&self.folder.join(path)) {
+            _ = Arc::make_mut(&mut self.aliases).bases.insert(base);
+        }
     }
 
     fn packages_of_composer(&mut self, url: &str) {
@@ -922,7 +951,7 @@ impl Reader<'_> {
         if mentions.is_broken && manifest.starts_with(&self.dir) {
             self.doubt(manifest, "cannot be understood");
         }
-        if !mentions.aliases.targets.is_empty() {
+        if !mentions.aliases.targets.is_empty() || !mentions.aliases.bases.is_empty() {
             self.aliases.push(Arc::clone(&mentions.aliases));
         }
         let wanted = mentions.wanted_of_maven.iter().cloned();
@@ -1086,9 +1115,12 @@ impl Reader<'_> {
             let mut left = vec![self.dir.clone()];
             while let Some(folder) = left.pop() {
                 let names = self.known.names_in(&folder);
-                for target in aliases.used_by(&names) {
-                    let found = found_at(Path::new(""), &target.to_string_lossy());
-                    let Some(dir) = found.and_then(|target| self.use_alias(&target)) else {
+                let targets = aliases.used_by(&names).into_iter();
+                let targets = targets
+                    .filter_map(|target| found_at(Path::new(""), &target.to_string_lossy()))
+                    .chain(aliases.below_the_bases(&names));
+                for target in targets {
+                    let Some(dir) = self.use_alias(&target) else {
                         continue;
                     };
                     if !has_its_own(&dir) && seen.insert(dir.clone()) {

@@ -1034,6 +1034,51 @@ fn a_change_behind_a_variable_of_cmake_runs_the_task_again() {
     all_count(CMAKE);
 }
 
+const TSCONFIG_AND_BASES: &[Case] = &[
+    Case {
+        name: "tsconfig beside a folder",
+        config: IN_APP,
+        files: &[
+            ("app/tsconfig.json", r#"{"extends":"../conf/base"}"#),
+            ("conf/base/a.txt", "1"),
+        ],
+        far: "conf/base.json",
+    },
+    Case {
+        name: "tsconfig baseUrl",
+        config: IN_APP,
+        files: &[
+            (
+                "app/tsconfig.json",
+                r#"{"compilerOptions":{"baseUrl":".."}}"#,
+            ),
+            ("app/a.ts", "import { x } from \"libs/shared/x\";\n"),
+        ],
+        far: "libs/shared/x.ts",
+    },
+    Case {
+        name: "tsconfig baseUrl above",
+        config: IN_APP,
+        files: &[
+            (
+                "app/tsconfig.json",
+                r#"{"extends":"../tsconfig.base.json"}"#,
+            ),
+            (
+                "tsconfig.base.json",
+                r#"{"compilerOptions":{"baseUrl":"."}}"#,
+            ),
+            ("app/a.ts", "import { x } from \"libs/shared/x\";\n"),
+        ],
+        far: "libs/shared/x.ts",
+    },
+];
+
+#[test]
+fn a_change_behind_a_base_or_beside_a_folder_of_a_tsconfig_runs_the_task_again() {
+    all_count(TSCONFIG_AND_BASES);
+}
+
 const COPIES: &[Case] = &[
     Case {
         name: "copy in a built folder",
