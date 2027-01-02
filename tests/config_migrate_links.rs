@@ -193,3 +193,27 @@ fn a_config_of_lychee_stays_while_it_hides_another_one() {
     let said = repo.migrate(&["--remove-sources"]);
     assert!(!repo.root.join("lychee.toml").exists(), "{said}");
 }
+
+#[test]
+fn a_setting_without_a_value_in_package_json_stops_nothing() {
+    let package =
+        "{ \"name\": \"a\", \"lychee\": { \"timeout\": null, \"root_dir\": \"site\" } }\n";
+    let repo = Repo::new(&[("package.json", package)]);
+    let said = repo.migrate(&[]);
+    assert_eq!(
+        repo.links(),
+        "root_dir = \"site\"".parse().unwrap(),
+        "{said}"
+    );
+    for package in [
+        "{ \"name\": \"a\", \"lychee\": null }\n",
+        "{ \"lychee\": { \"hosts\": { \"a.dev\": { \"concurrency\": null } } } }\n",
+    ] {
+        let repo = Repo::new(&[
+            ("package.json", package),
+            ("typos.toml", "[default.extend-words]\nteh = \"teh\"\n"),
+        ]);
+        let said = repo.migrate(&[]);
+        assert!(repo.root.join("rasp.toml").exists(), "{package}{said}");
+    }
+}
