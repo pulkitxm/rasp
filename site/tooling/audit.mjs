@@ -338,8 +338,26 @@ function inspect({ codeLimit, overlapMargin }) {
     if (!cue) add("table scrolls without cue", table, hidden);
   }
 
+  function splitOptions(code) {
+    const found = [];
+    const texts = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
+    for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+      for (const match of node.data.matchAll(/(?<!\S)-\S+/g)) {
+        if (match[0].length > codeLimit) continue;
+        const range = document.createRange();
+        range.setStart(node, match.index);
+        range.setEnd(node, match.index + match[0].length);
+        const tops = [...range.getClientRects()]
+          .filter((rect) => rect.width > 1)
+          .map((rect) => rect.top);
+        if (Math.max(...tops) - Math.min(...tops) > 6) found.push(match[0]);
+      }
+    }
+    return found;
+  }
   for (const code of document.querySelectorAll("code")) {
     if (code.closest("pre") || !shown(code)) continue;
+    for (const option of splitOptions(code)) add("option split", code, option);
     const text = code.textContent.trim();
     if (!text || /\s/.test(text) || text.length > codeLimit) continue;
     if (lineCount(code) > 1) add("code split", code, text);

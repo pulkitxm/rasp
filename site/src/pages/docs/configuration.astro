@@ -416,12 +416,12 @@ todo-comments = "error"`}</code></pre>
       <code>vendor</code>, <code>Vendor</code>, <code>external</code>, or a
       spelling of <code>third_party</code> or <code>3rdparty</code> with or
       without <code>-</code> or <code>_</code> between the words, and the copies
-      of Yarn in <code>.yarn/releases</code>, at any depth.
-      It defaults to <code>false</code>, so they are skipped, as GitHub's
-      linguist does. A path you pass on the command line is still checked, and
-      so is a folder whose Java or Kotlin files declare it as their package,
-      such as <code>org/acme/external</code>. The <code>secrets</code> rule still
-      reads <code>.yarn/releases</code>.
+      of Yarn in <code>.yarn/releases</code>, at any depth. It defaults to{" "}
+      <code>false</code>, so they are skipped, as GitHub's linguist does. A path
+      you pass on the command line is still checked, and so is a folder whose
+      Java or Kotlin files declare it as their package, such as{" "}
+      <code>org/acme/external</code>. The <code>secrets</code> rule still reads{" "}
+      <code>.yarn/releases</code>.
     </dd>
   </dl>
   <table>
@@ -702,8 +702,8 @@ allow_unfollowed_settings = true`}</code></pre>
     checks of <code>[hooks]</code>. A level here beats the preset. Keys are
     rasp's own rule ids, custom rule ids, rules of the linters such as{" "}
     <code>ruff/F401</code> and <code>shellcheck/SC2086</code>, and whole tools
-    such as <code>shellcheck</code>. Any other id is an error that names the closest
-    known id, here and in <code>[[overrides]]</code>.
+    such as <code>shellcheck</code>. Any other id is an error that names the
+    closest known id, here and in <code>[[overrides]]</code>.
   </p>
   <pre><code>{`[rules]
 no-em-dash = "error"
@@ -756,8 +756,8 @@ sqruff = "warn"
     Every rule of ruff and oxlint is set here too, by the name that{" "}
     <code>rasp lint</code> prints: <code>ruff/</code> and the code, or{" "}
     <code>oxlint/</code>, the plugin and the rule. <code>"error"</code> and{" "}
-    <code>"warn"</code> turn on a rule that was off, and <code>"off"</code>{" "}
-    also stops its fixes. Name one rule at a time: <code>ruff</code>,{" "}
+    <code>"warn"</code> turn on a rule that was off, and <code>"off"</code> also
+    stops its fixes. Name one rule at a time: <code>ruff</code>,{" "}
     <code>oxlint</code> or a group such as <code>ruff/F</code> is an error.
     Groups, the options of a rule and every other setting of these two stay in{" "}
     <code>[lint.python]</code> and <code>[lint.javascript]</code>, or in the
@@ -957,8 +957,8 @@ sqruff = "warn"
       unknown option of a rule are errors. So is an unknown rule of ruff or
       oxlint. For the other engines the part after the engine, as in{" "}
       <code>"shellcheck/SC2086"</code>, is not checked against a list, because
-      they can have any name there. A misspelled one has no effect, so
-      compare it with the ids <code>rasp lint</code> prints.
+      they can have any name there. A misspelled one has no effect, so compare
+      it with the ids <code>rasp lint</code> prints.
     </p>
   </Alert>
 
