@@ -990,3 +990,22 @@ fn rules_nested_in_long_lists_do_not_take_forever() {
     assert_eq!(run.stdout.matches(told).count(), 1, "{}", run.both());
     assert!(run.stdout.contains("a.css:"), "{}", run.both());
 }
+
+#[test]
+fn an_import_into_another_layer_is_no_duplicate() {
+    nothing_found(
+        "css-duplicate-at-import-rules",
+        &[
+            "@import url(\"a.css\") layer(b);\n@import \"a.css\" screen;\n",
+            "@import \"a.css\" layer(b);\n@import \"a.css\" layer(c);\n",
+            "@import \"a.css\";\n@import \"A.css\";\n",
+        ],
+    );
+    each_found(
+        "css-duplicate-at-import-rules",
+        &[(
+            "@import \"a.css\" screen;\n@import \"b.css\";\n@import url(a.css) SCREEN;\n",
+            "3:2",
+        )],
+    );
+}
