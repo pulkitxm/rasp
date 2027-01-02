@@ -239,3 +239,48 @@ fn mcp_lint_names_the_files_it_skipped() {
     }
     assert_eq!(content["skipped"][0]["path"], "big.js", "{content}");
 }
+
+#[test]
+fn explain_knows_every_id_that_a_tool_answers_with() {
+    let project = project(&[
+        (
+            "rasp.toml",
+            b"[[custom]]\nid = \"no-legacy\"\npattern = \"legacy\"\nmessage = \"Use the new client\"\n",
+        ),
+        ("a.py", b"import os\n"),
+        ("b.js", b"debugger;\nlegacy();\n"),
+        ("Dockerfile", b"FROM alpine\n"),
+        ("c.txt", b"recieve\n"),
+    ]);
+    let calls = ["check", "lint", "spell"].map(|tool| (tool, json!({})));
+    let found = answers(project.path(), &calls);
+    let mut ids: Vec<String> = found
+        .iter()
+        .skip(1)
+        .flat_map(|answer| {
+            let content = &answer["result"]["structuredContent"]["diagnostics"];
+            content.as_array().unwrap().clone()
+        })
+        .map(|found| found["rule"].as_str().unwrap().to_owned())
+        .collect();
+    ids.sort();
+    ids.dedup();
+    for family in ["ruff/", "oxlint/", "hadolint/", "typos", "custom/"] {
+        assert!(ids.iter().any(|id| id.starts_with(family)), "{ids:?}");
+    }
+    ids.push("F401".to_owned());
+    let calls: Vec<(&str, Value)> = ids
+        .iter()
+        .map(|id| ("explain", json!({ "rule": id })))
+        .collect();
+    let answers = answers(project.path(), &calls);
+    let tools = answers[0]["result"]["tools"].as_array().unwrap();
+    let schema = &tools.iter().find(|tool| tool["name"] == "explain").unwrap()["outputSchema"];
+    for (id, answer) in ids.iter().zip(answers.iter().skip(1)) {
+        let content = &answer["result"]["structuredContent"];
+        assert!(content["summary"].is_string(), "{id}: {answer}");
+        if let Err(problem) = follows(content, schema) {
+            panic!("{id}: {problem}");
+        }
+    }
+}
