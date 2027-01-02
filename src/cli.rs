@@ -1994,12 +1994,15 @@ fn installed_above<'a>(folder: &'a Path, is_start: impl Fn(&'a Path) -> bool) ->
         .map(Path::to_path_buf)
 }
 
-fn remember_home(setup: &Setup, path: &Path) {
+fn remember_home(setup: &Setup, path: &Path, only: Option<&HashSet<PathBuf>>) -> Result<()> {
     if config::is_file_name(path)
         && let Some(dir) = path.parent()
+        && let Err(error) = setup.tree.home(dir)
+        && only.is_none_or(|only| only.iter().any(|file| file.starts_with(dir)))
     {
-        drop(setup.tree.home(dir));
+        return Err(error);
     }
+    Ok(())
 }
 
 fn name_to_lint(
@@ -2048,7 +2051,7 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
     let mut canonical = crate::canonical::Canonical::default();
     let survey = setup.survey(&targets);
     for file in survey.files_within_reach() {
-        remember_home(setup, file.path());
+        remember_home(setup, file.path(), only.as_ref())?;
     }
     let found = survey
         .files_within_reach()

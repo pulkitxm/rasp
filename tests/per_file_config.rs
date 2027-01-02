@@ -276,6 +276,32 @@ fn a_config_that_cannot_be_used_names_the_way_to_leave_its_folder_out() {
 }
 
 #[test]
+fn lint_ends_at_a_broken_config_in_a_folder_without_a_file_to_lint() {
+    let repo = monorepo(&[
+        ("web/rasp.toml", "[lint\n"),
+        ("web/README.md", "# Tea\n"),
+        ("till.js", "export {};\n"),
+    ]);
+    for args in [&["lint"][..], &["lint", "web"]] {
+        let run = repo.rasp("", args);
+        assert_eq!(run.code, Some(2), "{args:?}: {}", run.both());
+        assert!(
+            run.stderr.contains("add `web/**` to `exclude`"),
+            "{args:?}: {}",
+            run.both()
+        );
+    }
+    let run = repo.rasp("", &["lint", "till.js"]);
+    assert_eq!(run.code, Some(0), "{}", run.both());
+    let config = repo.root.join("rasp.toml");
+    let own = std::fs::read_to_string(&config).unwrap_or_default();
+    let exclude = "[files]\nexclude = [\"web/**\"]\n";
+    std::fs::write(config, format!("{own}\n{exclude}")).unwrap();
+    let run = repo.rasp("", &["lint"]);
+    assert_eq!(run.code, Some(0), "{}", run.both());
+}
+
+#[test]
 fn the_way_to_leave_a_folder_out_works_for_a_name_with_brackets() {
     let repo = monorepo(&[("app/[slug]/rasp.toml", "autofx = true\n")]);
     let run = repo.rasp("", &["spell"]);
