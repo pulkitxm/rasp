@@ -311,6 +311,35 @@ fn a_page_uses_its_names_in_handlers_and_in_scripts_that_are_not_checked() {
     assert_eq!(repo.places(), expected);
 }
 
+fn places_behind(name: &str, before: &str) -> Vec<String> {
+    let text = format!("{before}\n<script>\n  debugger;\n</script>\n");
+    let config = config(ON, "no-debugger = \"error\"\n");
+    Repo::new(&[("rasp.toml", &config), (name, &text)]).places()
+}
+
+fn only_place_behind(before: &str) -> [String; 1] {
+    [format!("no-debugger {}:3", before.lines().count() + 2)]
+}
+
+#[test]
+fn a_mark_of_a_comment_in_a_component_hides_no_script() {
+    for before in [
+        "<div title=\"<!--\">Tea</div>",
+        "<div on:click={() => tea(\"<!--\")}>Tea</div>",
+        "<script>\n  tea = \"<!--\";\n</script>",
+        "<!-- tea --!>",
+        "<style>\n  a { content: \"<!--\"; }\n</style>",
+        "<!-- <script>debugger;</script> -->",
+        "1 <!-- 2",
+        "<a {",
+    ] {
+        for name in ["a.vue", "a.svelte", "a.astro"] {
+            let places = places_behind(name, before);
+            assert_eq!(places, only_place_behind(before), "{name}: {before}");
+        }
+    }
+}
+
 #[test]
 fn the_tag_of_a_script_in_a_component_may_span_several_lines() {
     let config = config("", "no-debugger = \"error\"\n");

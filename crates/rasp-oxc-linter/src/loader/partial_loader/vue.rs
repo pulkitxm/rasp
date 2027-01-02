@@ -1,13 +1,10 @@
-use memchr::memmem::{Finder, FinderRev};
+use memchr::memmem::Finder;
 
 use oxc_span::SourceType;
 
 use crate::frameworks::FrameworkOptions;
 
-use super::{
-    COMMENT_END, COMMENT_START, JavaScriptSource, SCRIPT_END, SCRIPT_START,
-    find_script_closing_angle, find_script_start,
-};
+use super::{JavaScriptSource, SCRIPT_END, find_script_closing_angle, find_script_start};
 
 pub struct VuePartialLoader<'a> {
     source_text: &'a str,
@@ -45,17 +42,8 @@ impl<'a> VuePartialLoader<'a> {
 
     /// Find the next `<script>` block, starting at offset `pointer`, and advance `pointer` past it.
     fn parse_script(&self, pointer: &mut usize) -> Option<JavaScriptSource> {
-        let script_start_finder = Finder::new(SCRIPT_START);
-        let comment_start_finder = FinderRev::new(COMMENT_START);
-        let comment_end_finder: Finder<'_> = Finder::new(COMMENT_END);
         // find opening "<script"
-        *pointer += find_script_start(
-            self.source_text,
-            *pointer,
-            &script_start_finder,
-            &comment_start_finder,
-            &comment_end_finder,
-        )?;
+        *pointer += find_script_start(self.source_text, *pointer)?;
 
         // skip `<script-`
         if !self.source_text[*pointer..].starts_with(|c: char| c.is_ascii_whitespace() || c == '>')

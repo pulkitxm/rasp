@@ -1,6 +1,6 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use memchr::{memmem::Finder, memmem::FinderRev};
+use memchr::memchr;
 use oxc_span::VALID_EXTENSIONS;
 
 use crate::loader::JavaScriptSource;
@@ -11,6 +11,7 @@ mod svelte;
 mod vue;
 pub use astro::AstroPartialLoader;
 pub use html::{HtmlPartialLoader, beside_scripts, holds_template_tags};
+use html::{length_before_a_script, length_of_comment};
 pub use svelte::SveltePartialLoader;
 pub use vue::VuePartialLoader;
 
@@ -147,32 +148,24 @@ fn find_script_closing_angle(source_text: &str, pointer: usize) -> Option<usize>
     None
 }
 
-fn find_script_start(
-    source_text: &str,
-    pointer: usize,
-    script_start_finder: &Finder<'_>,
-    comment_start_finder: &FinderRev<'_>,
-    comment_end_finder: &Finder<'_>,
-) -> Option<usize> {
-    let mut new_pointer = pointer;
-
+fn find_script_start(source_text: &str, pointer: usize) -> Option<usize> {
+    let mut at = pointer;
+    let mut do_comments_end = true;
+    let mut do_tags_end = true;
     loop {
-        new_pointer +=
-            script_start_finder.find(&source_text.as_bytes()[new_pointer..])? + SCRIPT_START.len();
-
-        if let Some(offset) = comment_start_finder.rfind(&source_text.as_bytes()[..new_pointer]) {
-            if comment_end_finder
-                .find(&source_text.as_bytes()[offset + COMMENT_START.len()..new_pointer])
-                .is_some()
-            {
-                break;
-            }
-        } else {
-            break;
+        at += memchr(b'<', &source_text.as_bytes()[at..])?;
+        let rest = &source_text[at..];
+        if rest.starts_with(SCRIPT_START) {
+            return Some(at + SCRIPT_START.len() - pointer);
         }
+        let (length, do_end) = if rest.starts_with(COMMENT_START) {
+            (do_comments_end.then(|| length_of_comment(rest)), &mut do_comments_end)
+        } else {
+            (do_tags_end.then(|| length_before_a_script(rest)), &mut do_tags_end)
+        };
+        *do_end = length.flatten().is_some();
+        at += length.flatten().unwrap_or(1);
     }
-
-    Some(new_pointer - pointer)
 }
 
 enum AttributeValue<'a> {
