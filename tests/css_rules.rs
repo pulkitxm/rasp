@@ -872,3 +872,39 @@ fn a_generic_font_name_is_read_without_its_case() {
         ],
     );
 }
+
+#[test]
+fn a_direction_from_a_variable_cannot_be_judged() {
+    nothing_found(
+        "css-invalid-direction-in-linear-gradient",
+        &[
+            "a { background: linear-gradient(to bottom right var(--gap), red, blue); }\n",
+            "a { background: linear-gradient(60deg var(--gap), red, blue); }\n",
+            "a { background: linear-gradient(var(--top-color), blue); }\n",
+            "a { background: linear-gradient(0, red, blue); }\n",
+            "a { background: linear-gradient(to\n  top in oklch, red, blue); }\n",
+            "a { background: -webkit-linear-gradient(top left, red, blue); }\n",
+        ],
+    );
+    each_found(
+        "css-invalid-direction-in-linear-gradient",
+        &[
+            (
+                "a { background: linear-gradient(top, red, blue); }\n",
+                "1:33",
+            ),
+            (
+                "a { background: linear-gradient(top in oklch, red, blue); }\n",
+                "1:33",
+            ),
+            (
+                "a { background: linear-gradient(to top bottom, red, blue); }\n",
+                "1:33",
+            ),
+            (
+                "a { background: linear-gradient(45, red, blue); }\n",
+                "1:33",
+            ),
+        ],
+    );
+}

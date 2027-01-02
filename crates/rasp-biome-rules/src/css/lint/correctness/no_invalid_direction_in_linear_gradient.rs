@@ -55,18 +55,10 @@ declare_lint_rule! {
 // It is necessary to find case-insensitive string.
 // Also Check if 'in' is a word boundary.
 // For examples,`to top in srgb` is valid but `to top insrgb` is not valid.
-pub static IN_KEYWORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\bin\b").unwrap());
-
 // This regex checks if a string consists of a number immediately followed by a unit, with no space between them.
 // For examples, `45deg`, `45grad` is valid but `45 deg`, `45de` is not valid.
 pub static ANGLE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[\d.]+(?:deg|grad|rad|turn)$").unwrap());
-
-// This need for capture `side-or-corner` keyword from linear-gradient function.
-// Ensure starts `side-or-corner` keyword `to` and ends with the keyword `side-or-corner`.
-pub static DIRECTION_WITHOUT_TO: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(&format!(r"(?i)^({0})(?: ({0}))?$", "top|left|bottom|right")).unwrap()
-});
 
 impl Rule for NoInvalidDirectionInLinearGradient {
     type Query = Ast<CssFunction>;
@@ -89,31 +81,31 @@ impl Rule for NoInvalidDirectionInLinearGradient {
         }
         let arguments = node.items();
         let first_expression = arguments.first()?.ok()?;
-        let first_expression_text = first_expression.to_trimmed_text();
-        if IN_KEYWORD.is_match(&first_expression_text) {
+        let text = first_expression.to_trimmed_string();
+        // What `var()` and other functions stand for is not known here.
+        if text.contains(['(', '\\']) {
             return None;
         }
-        if let Some(first_byte) = first_expression_text.bytes().next()
-            && first_byte.is_ascii_digit()
-        {
-            if ANGLE.is_match(&first_expression_text) {
-                return None;
-            }
-            return Some(first_expression);
-        }
-        let direction_property = ["top", "left", "bottom", "right"];
-        if !direction_property.iter().any(|&keyword| {
-            first_expression_text
-                .to_ascii_lowercase_cow()
-                .contains(keyword)
-        }) {
-            return None;
-        }
-        let has_prefix = vendor_prefixed(&node_name);
-        if !is_standdard_direction(&first_expression_text, has_prefix) {
-            return Some(first_expression);
-        }
-        None
+        let words: Vec<String> = text
+            .split_whitespace()
+            .map(str::to_ascii_lowercase)
+            .collect();
+        let words: Vec<&str> = words.iter().map(String::as_str).collect();
+        let direction = match words.iter().position(|word| *word == "in") {
+            Some(color_space) => words.get(..color_space)?,
+            None => &words,
+        };
+        let is_direction = direction.iter().any(|word| side(word).is_some());
+        let is_angle = direction
+            .first()
+            .is_some_and(|word| word.starts_with(|letter: char| letter.is_ascii_digit()));
+        let is_valid = match direction {
+            _ if !is_direction && !is_angle => true,
+            [angle] if is_angle => ANGLE.is_match(angle) || *angle == "0",
+            ["to", sides @ ..] => !vendor_prefixed(&node_name) && are_sides(sides),
+            sides => vendor_prefixed(&node_name) && are_sides(sides),
+        };
+        (!is_valid).then_some(first_expression)
     }
 
     fn diagnostic(ctx: &RuleContext<Self>, node: &Self::State) -> Option<RuleDiagnostic> {
@@ -148,24 +140,27 @@ impl Rule for NoInvalidDirectionInLinearGradient {
     }
 }
 
-fn is_standdard_direction(direction: &str, has_prefix: bool) -> bool {
-    let matches = match (has_prefix, direction.starts_with("to ")) {
-        (true, false) => DIRECTION_WITHOUT_TO.captures(direction),
-        (false, true) => DIRECTION_WITHOUT_TO.captures(&direction[3..]),
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Axis {
+    Horizontal,
+    Vertical,
+}
+
+fn side(word: &str) -> Option<Axis> {
+    match word {
+        "left" | "right" => Some(Axis::Horizontal),
+        "top" | "bottom" => Some(Axis::Vertical),
         _ => None,
-    };
-    if let Some(matches) = matches {
-        match (matches.get(1), matches.get(2)) {
-            (Some(_), None) => {
-                return true;
-            }
-            (Some(first_direction), Some(second_direction)) => {
-                if first_direction.as_str() != second_direction.as_str() {
-                    return true;
-                }
-            }
-            _ => return true,
-        }
     }
-    false
+}
+
+fn are_sides(words: &[&str]) -> bool {
+    match words {
+        [one] => side(one).is_some(),
+        [one, other] => {
+            let (one, other) = (side(one), side(other));
+            one.is_some() && other.is_some() && one != other
+        }
+        _ => false,
+    }
 }
