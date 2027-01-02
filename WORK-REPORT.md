@@ -23,6 +23,9 @@ New file src/pipeline/brought.rs. Just before a setup task starts, rasp notes wh
 * A setup task counts as in front of every task that comes after it, also through other tasks. What follows a reused result knows it by the key of that result, so it finds the same results as the machine that made it.
 * A setup task that was not started because a result was found without its program is started after all, before any task behind it that has to run. Example: build needs install, test needs build, only test.sh changed. On a fresh runner build is reused, then install runs, then test. Without this the repair would have started test without the program, which 0.1.10 did not do. Found with random runs, see below.
 * The small file under the early key is only written when every setup task in front ran in that same run.
+* The early key is only worked out when the plain key finds nothing, and before anything runs or is restored. A run in which every result is found by its plain key does no work for it, unless a task has outputs.
+* A task behind a setup task that installs something itself (pip install and then pytest in one task) is reused as in 0.1.10: what was missing when it started and is there when it ends is its own doing. What goes or is exchanged meanwhile still stores nothing. What such a task brought counts for the tasks after it like something a setup task brought.
+* A program that was read once in a run is not read from start to end again in that run (src/pipeline/around.rs, one line). 0.1.10 read every program a second time after a setup task.
 
 Not reused, on purpose:
 
@@ -32,18 +35,19 @@ Not reused, on purpose:
 
 ## Tests
 
-tests/pipeline_setups.rs is new, with 16 tests on Unix and one on Windows. Every run in it is compared with rasp plan just before it. With the program of 0.1.10 14 of the 16 fail; the two that pass guard what must stay as it is.
+tests/pipeline_setups.rs is new, with 17 tests on Unix and one on Windows. Every run in it is compared with rasp plan just before it. With the program of 0.1.10 14 of the first 16 fail; the two that pass guard what must stay as it is. The 17th guards what 0.1.10 already did right, a task that installs something itself.
 
 * the four runs on one machine; store on A, missing on B with the cache kept: reused, and the setup task is not started
 * a changed install script or variable runs both again; another version that is already there on B runs again
 * a program that goes or changes during a run stores nothing; a missing program without a setup task in front stays missing
 * a setup task that installs two programs of which one is there; a chain of two setup tasks; two side by side; packages instead of programs
+* a task that installs something itself, beside another task and in front of a third
 * a built-in step and a task further behind; a task behind a reused one finds the program; a failure forgets both keys
 * Windows: deno.cmd, deno.bat and deno.exe, called with and without the ending. This one only ran through clippy for Windows here, not on a Windows machine.
 
 scripts/two-machines.py has the setup case now: tools installs deno, pour starts it. .github/workflows/two-machines.yml needs no change, both of its jobs run the script. With 0.1.10 the second part names 21 problems, with the repair none.
 
-Random runs: @FUZZ@
+Random runs: a throwaway script built small random projects (one setup task, two in a chain, two side by side, one between other tasks, tasks that install something themselves), and did random things between the runs: a fresh machine with the cache, a program removed or exchanged, a script changed, --force, --no-cache. After every run each log was compared with a run of the same state without any cache, and every task that rasp plan calls cached had to be cached. The last version: 843 runs, 341 reused results, 72 of them while the program was missing, no wrong one. An earlier version of them found that a task behind a reused one ran without its program, see above. Left out of the comparison: 11 results of projects in which two setup tasks side by side install different versions of one program, where the order decides.
 
 @NUMBERS@
 
@@ -56,7 +60,8 @@ Random runs: @FUZZ@
 * On Windows nothing was run, only checked by clippy. The Windows job of CI must pass before the release.
 * When a task is cached under its ordinary key because it does not name the program of the setup task, and a task further behind does use that program, the setup task is still not started. 0.1.10 does the same. Remedy: name the setup task in the deps of the task that uses the program.
 * After a setup task replaced a program by another version, the tasks behind it are known by content only, as in 0.1.10.
-@OPEN@
+* A task without any setup task in front is still stored when a program goes or changes in the middle of its run, as in 0.1.10. Looking the programs up after every task would close it and costs 0.1 percent (run cold 72310126 to 72402428 instructions). Not done here: a task without a setup task that installs something itself (pip install and then pytest) would then need the same care, and that is more than this repair.
+* Two setup tasks side by side of which one brings a program that its script does not name: see "Not reused, on purpose".
 
 ## Release notes
 
