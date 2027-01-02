@@ -1244,7 +1244,7 @@ pub(super) fn write_declaration_value<'a>(
     // (a real `value-comma_group` survives flattening, comments count as members)
     // and the property is not a custom property.
     let value_start = values[0].span().start;
-    let value_end = values[values.len() - 1].span().end;
+    let value_end = ctx.tail_bound.unwrap_or_else(|| values[values.len() - 1].span().end);
     let has_comments =
         f.context().comments().iter_before(value_end).any(|c| c.span.start >= value_start);
     let force_hard_line = !ctx.is_custom_property()
