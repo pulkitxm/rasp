@@ -1,10 +1,142 @@
-Can 0.1.11 go out? Yes, for 46b0a7727f (`release-0.1.11`, 17:33 IST), once its two places for clippy are repaired (`patches/clippy-on-the-frozen-release.patch`) and the full run of CI is green. Nothing that I tried loses code there, and cached tasks are far more often right than in 0.1.10. Known and worth a line in the notes: react-native itself is never cached (point 19), and first runs of very large workspaces are slower (point 41).
+Can 0.1.11 go out? Yes, df2431b0abb5ed2b3baef8db716c659d86617b9f (`release-0.1.11`, 17:38 IST) can go out as soon as its full run of CI is green; that run was still going when I wrote this, and I did not run the whole test suite myself.
 
 # A stranger tries 0.1.11 (R11)
 
-In work. Everything below was found with earlier states, against the released 0.1.10. What the newest build says:
+## The list, tried with df2431b0 itself (built by me, 12:18 UTC)
 
-## State 93b3b12e (built by me, 11:28 UTC), in the order that READ-FIRST.md asks for
+My builds are without link-time optimization and with opt-level 1 for the main crate, 0.1.10 is the published program. So my times are on the slow side, and instruction counts between the two say nothing; the limit of 3 % is for CI to judge.
+
+| Point | 0.1.10 | 93b3b12e | df2431b0 |
+| --- | --- | --- | --- |
+| 8 text that names `<style>` hides a script (Vue, Astro) | reported | reported | reported |
+| 9 component script below two scripts with `src`, script below `lang="TS"`, `data-lang` before `lang`, `debugger; ---` | silent | reported | reported |
+| 32 script below structured data in Svelte | false error | **silent** | reported, **repaired** |
+| 28 four hook runs at once with unstaged edits, 20 tries | 19 lose edits | 0 | 0 |
+| 10 `rasp plan`, tidy Nx, 200 / 500 libraries | 0.26 / 0.55 s | 2.0 / 8.3 s | 0.43 / 1.5 s |
+| 20 `rasp plan`, 200 libraries in one circle | 0.24 s | 18.3 s | 2.3 s |
+| 37 `rasp plan`, Cargo, 500 / 1,000 crates | 0.50 / 0.75 s | 2.2 / 10 s | 0.38 / 0.79 s |
+| 41 first run of empty tasks, Nx 200 / Cargo 500 | 0.3 / 3.5 s | 12.4 / 16.8 s | 4.2 / 6.7 s |
+| 41 the same, all cached | 0.09 / 0.24 s | 1.3 / 0.8 s | 0.41 / 0.38 s |
+| 33 lint step over a page with one line of 1 MB | 0.1 s, 26 MB | more than 40 s | 4.1 s, 103 MB |
+| 132 real packages, cached in the second run | 8 of the 8 that I compared | 130 | 130 |
+
+The two that are not cached: react-native, because its settings name `/tmp` and something there always changes (point 19, **still there**), and react-native-skia, whose Package.swift computes a path; rasp says so.
+
+Formatter: 6,194 files of the public corpus (every 15th, all languages) come out byte for byte as with 0.1.10, and a second run changes nothing. That was tried with 46b0a772 plus the commit for point 38; df2431b0 differs from it in the formatter by one line that only changes the order of two reads.
+
+## The cached tasks that are still wrong, by kind
+
+Table of 136 random projects and 8,877 observations (run with 93b3b12e; what came later changes the time of the far folders, not what they hold, as far as I know). 0.1.10: 1,583 wrong, now 87. Of these, 35 come from a `build.rs` that reads a file nobody declares, which rasp cannot know. The other 52 are below. I built each kind again by hand with the frozen code: every one is real, and in every one the line with `inputs` in the rasp.toml of the package makes the task run again.
+
+| Where | Kind | Number | Small example (package `app`) | What helps today |
+| --- | --- | --- | --- | --- |
+| git | Gradle, a script named with `$rootDir` | 4 | `app/build.gradle`: `apply from: "$rootDir/gradle-common/x.gradle"`, x.gradle changes | `inputs = ["**", "../gradle-common/**"]` |
+| git | `rust-toolchain.toml` above a crate without `[workspace]` | 3 | `rust-toolchain.toml` beside `app/`, its channel changes | `inputs = ["**", "../rust-toolchain.toml"]` |
+| no git | the same `rust-toolchain.toml` | 4 | as above | as above |
+| no git | .NET, files above the project | 20 | `Directory.Build.props` or `nuget.config` beside `app/` | `inputs = ["**", "../Directory.Build.props"]`, or `git init` |
+| no git | Gradle, settings and version catalog above | 12 | `gradle/libs.versions.toml` beside `app/` | `inputs = ["**", "../gradle/**"]`, or `git init` |
+| no git | Cargo, `[patch]` at the top | 6 | `pt = { path = "third/pt" }` in the top Cargo.toml, `third/pt` changes | `inputs = ["**", "../third/**"]`, or `git init` |
+| no git | npm and Bun, `overrides` at the top | 3 | `"ov": "file:./vendor/ov"` in the top package.json, `vendor/ov` changes | `inputs = ["**", "../vendor/**"]`, or `git init` |
+
+The last four kinds (41) have one cause: rasp.toml lies in the package and there is no `.git`, so rasp does not look above the package. Tried: with `.git` all four are right. That is the case of a Docker build without `.git` and of a source archive. 0.1.10 is wrong in all seven rows too (tried), nothing here is new. First for 0.2.0: look above without `.git` too (41), then `$rootDir` (4), then `rust-toolchain.toml` (7).
+
+Kinds that my random projects do not hold or hold rarely, each found by hand and also wrong in 0.1.10: a package that is first read in part and then named in full by another (F7), `extends` of a tsconfig package that only the root package.json names, `project(":core")` given in `subprojects {}` of the root build file, `${lib}` in the artifactId of Maven, an alias used only in .scss, an alias that begins with a colon.
+
+## What I changed
+
+- Two repairs of the time and one for scripts below structured data are in the release already (points 10, 20, 32, 37), with tests; so are the two places for clippy.
+- Point 38, one commit on this branch on top of df2431b0, **not in the release**, for 0.2.0 or earlier: `deadcode --fix --allow-remove-files` deleted files in use when knip.ts holds a spread, a call, an import or a `push`. Now rasp names the setting, removes nothing and ends with exit code 2; a spread of a list in the same file is read. Proof: the 2 new tests in tests/deadcode_knip_settings.rs fail with the frozen code and pass with the commit, all other tests of tests/deadcode_*.rs pass. Clippy with `-D warnings` is clean for the program and this test.
+
+## What I did not run
+
+- `cargo test --workspace --no-fail-fast` as such, so the unit tests inside of the crates. A run of all test files of tests/ against the finished program is going on.
+- The check for Windows and scripts/bench.py. At 09070229a the job "No command gets slower" was red with +3.2 % for `run` warm. Look at that job first.
+- Both clippy jobs were green on 46b0a772 with the patch that is now df2431b0; `cargo fmt --all --check` and `rasp fmt --check` too.
+
+## Still open
+
+- Point 19: a system folder such as `/tmp` or `/usr` named in a manifest is read whole. react-native is never cached, `/usr` in a Podfile or csproj had not ended after 8 s.
+- Large workspaces are slower than with 0.1.10 (table above). npm, 1,000 packages: `plan` of one task 0.9 s against 0.02 s. npm, 2,000 packages: plan 9.6 s, 62 MB against 6.8 s, 47 MB (both measured with an earlier build).
+- Never cached, though they could be: `includeBuild(System.getenv(..))`, an undefined property in .NET, links in a circle.
+- A task can run again without need when .DS_Store, editor or build files change in a far folder: 163 of 3,674 observations in git, 54 before.
+- Point 38 until the commit is taken; points 34 and 39 below.
+- Point 9, two forms next to it are silent, as in 0.1.10: a script that has `lang="TS"` in capitals itself (Vue), and a third script with code in Svelte, such as `<script>` inside of `<svelte:head>` below the module script and the script of the component. So do not write "every script" in the notes.
+- Old: notes of PHP imports may stand at another import after sorting.
+
+## What the release notes should say
+
+- Tasks run again when a folder that a manifest names elsewhere changes. The first run after the update therefore runs more, and very large workspaces plan slower.
+- When rasp cannot work out which folder a manifest names, the task is not cached and rasp says why. react-native itself is such a case.
+- Outside of git rasp does not look above the folder of rasp.toml: name such files in `inputs`.
+- `deadcode --fix --allow-remove-files` does not understand computed lists in knip.ts: look at what it reports before you let it remove files.
+
+## History: earlier states
+
+### The three questions, final numbers at 93b3b12e
+
+**1. Does `rasp fmt` still lose or change anything?** Practically no. Against 0.1.10, all languages:
+
+| Style | Files | Changed | Different from 0.1.10 | Second run changes |
+| --- | --- | --- | --- | --- |
+| default | 38,909 | 26,281 | 13 | 0 |
+| biome.json `{}` | 18,860 web files | 11,263 | 3 | 0 |
+| .prettierrc | 18,860 web files | 16,826 | 9 | 0 |
+
+No file of a public project comes out differently. The differences are repairs seen in the test files of rasp itself (`{:then}`, test tables, `static const`, Javadoc), 3 SQL templates whose dialect depends on the files beside them, and 2 config files that had another name in the older run. A comment at a random place between two tokens: 19,842 + 9,600 + 14,607 variants, never gone, the second run changes nothing; in Biome style 32 differ, 30 were looked at, in 29 of them 0.1.10 lost the comment. Left are point 22 (the type of a `declare` property, only Biome style, as in 0.1.10) and point 34 (exit code).
+
+**2. Is a cached task ever wrong, and is the cache still used?** Random projects (136, with 2,044 changes and 8,877 observations), compared with what each task really reads:
+
+| | 0.1.10 | 93b3b12e |
+| --- | --- | --- |
+| wrongly cached, in git, dependency written in a manifest | 1,125 of 2,600 | 7 |
+| wrongly cached, outside of git | 409 | 45 |
+| runs again without need, in git | 54 of 3,674 (1.5 %) | 163 (4.4 %) |
+| a second run of a real package is cached | 132 of 132 | 130 of 132 |
+
+60 more projects against `--force` in a copy: 949 comparisons, none different. So it is far more right than 0.1.10, and still reused; the price is time (points 10, 37, 41).
+
+**3. Is anything green although it is broken, or does a fix lose something?** Better than 0.1.10 everywhere except point 32, for which the patch is there. 3,207 public components with a planted `debugger` in 5 forms: 0 missed, 0 damaged. Comments in JavaScript and TypeScript with all fixes on: 18,311 files, none lost (0.1.10: thousands). Still open and old: points 23, 24, 25, 26, 17 and 38.
+
+### 604da5e5 with the three patches (built by me, 11:51 UTC)
+
+| Point | 0.1.10 | 93b3b12e | now |
+| --- | --- | --- | --- |
+| 10 `rasp plan`, tidy Nx, 200 / 500 libraries | 0.26 / 0.55 s | 2.0 / 8.3 s | 0.45 / 1.7 s |
+| 20 tangled, 200 libraries in one circle | 0.24 s | 18.3 s | 2.5 s |
+| 37 `rasp plan`, Cargo, 500 / 1,000 crates | 0.50 / 0.75 s | 2.2 / 10 s | 0.37 / 0.80 s |
+| 41 first run with empty tasks, tidy 200 / Cargo 500 | 0.3 / 3.5 s | 12.4 / 16.8 s | 4.7 / 6.4 s |
+| 41 the same, all cached | 0.09 / 0.24 s | 1.3 / 0.8 s | 0.48 / 0.33 s |
+| 32 script below structured data | false error | silent | `debugger` reported, **repaired** |
+| 33 page with one line of 1 MB | 0.1 s, 26 MB | more than 40 s | 3.8 s, 99 MB |
+| 19 `/tmp` in settings.gradle.kts | cached | never cached | never cached, **still there** |
+
+All 27 tests of the three files tests/pipeline_far*.rs pass against this program.
+
+Point 38 is now a patch too: `patches/nothing-removed-with-half-read-knip-settings.patch`, on top of the other ones. It is being built and is not proven yet.
+
+### The frozen code, built and tried (12:05 UTC)
+
+Program of 64de31d2 (the same code as 3f8dd1408) with the two patches for the time, as in 46b0a772, and the patch for point 38 on top:
+
+- `rasp plan`: tidy Nx 200 / 500 libraries 0.41 / 1.66 s, tangled 200 libraries 2.5 s, Cargo 500 / 1,000 crates 0.38 / 0.62 s.
+- Points 8, 9 and 32: `debugger` is reported in all 3 files tried.
+- 10 tries of four hook runs at once with unstaged edits: no edit lost.
+- 132 real packages: 130 cached in the second run, the other two are react-native (`/tmp`, point 19) and react-native-skia.
+- Formatter: 6,194 files of the public corpus (every 15th, all languages) come out exactly as with 0.1.10, and a second run changes nothing.
+- Point 38: `patches/nothing-removed-with-half-read-knip-settings.patch`, **not in the release**. Its 2 new tests fail on the frozen code and pass with it, all other tests of tests/deadcode_*.rs pass too. With a spread, a call, an import or a `push` in knip.ts, `--fix` names the setting, removes nothing and ends with exit code 2. Take it into 0.1.11 or the next one; without it the notes should warn.
+
+### Checks on the frozen release (85f50f2d, then 46b0a772)
+
+Its code is byte for byte 3f8dd1408 with my two patches for the time, only pages of the docs came after that.
+
+- `cargo fmt --all --check`: clean.
+- The job "rasp checks itself" (`rasp fmt --check`): two pages of the docs were red at 85f50f2d, clean at 46b0a772.
+- Clippy for `rasp-oxc-*` and rasp-oxlint, as in CI: clean.
+- Clippy for the other crates with all targets, as in CI: **red in two places**, tests/pipeline_far_edges.rs:211 (`format_collect`, in the test of my own patch, my mistake) and src/fmt/biome/kept.rs:181 (`mixed_read_write_in_expression`).
+- `patches/clippy-on-the-frozen-release.patch` repairs both, `git am` on 46b0a772. Without it the clippy job of CI ends red. With it both jobs are clean (run by me with the same commands at 12:03 UTC). I may only push to my own two branches, so it is a patch and not the branch wip-after-the-freeze.
+- `rasp lint` on the repository: 95 errors and 181 warnings in test files, the same numbers as 0.1.10.
+
+### State 93b3b12e (built by me, 11:28 UTC), in the order that READ-FIRST.md asks for
 
 | Point | 0.1.10 | 93b3b12e |
 | --- | --- | --- |
@@ -53,89 +185,7 @@ That is 20 to 25 ms more for each task of a first run, beside tasks that take se
 
 clippy at 604da5e5 is red in four places (my patches add none). The second clippy job of CI stops at crates/rasp-oxc-linter/src/loader/partial_loader/mod.rs:219, `to_ascii_lowercase` is a disallowed method there (use cow_to_ascii_lowercase). Three are in src/fmt/biome/kept.rs: line 189 `line_after` (similar_names), line 177 unsequenced read of `at` in the condition of the loop (mixed_read_write_in_expression), line 241 `wanted: Vec<Comment>` is not consumed (needless_pass_by_value).
 
-## The cached tasks that are still wrong, by kind
-
-Table of 136 random projects and 8,877 observations (604da5e5 in its state before the freeze, far folders unchanged since). 0.1.10: 1,583 wrong, now 87. Of these, 35 come from a `build.rs` that reads a file nobody declares, which rasp cannot know. The other 52 are below. I built each kind again by hand with the frozen code: every one is real, and in every one the line with `inputs` in the rasp.toml of the package makes the task run again.
-
-| Where | Kind | Number | Small example (package `app`) | What helps today |
-| --- | --- | --- | --- | --- |
-| git | Gradle, a script named with `$rootDir` | 4 | `app/build.gradle`: `apply from: "$rootDir/gradle-common/x.gradle"`, x.gradle changes | `inputs = ["**", "../gradle-common/**"]` |
-| git | `rust-toolchain.toml` above a crate without `[workspace]` | 3 | `rust-toolchain.toml` beside `app/`, its channel changes | `inputs = ["**", "../rust-toolchain.toml"]` |
-| no git | the same `rust-toolchain.toml` | 4 | as above | as above |
-| no git | .NET, files above the project | 20 | `Directory.Build.props` or `nuget.config` beside `app/` | `inputs = ["**", "../Directory.Build.props"]`, or `git init` |
-| no git | Gradle, settings and version catalog above | 12 | `gradle/libs.versions.toml` beside `app/` | `inputs = ["**", "../gradle/**"]`, or `git init` |
-| no git | Cargo, `[patch]` at the top | 6 | `pt = { path = "third/pt" }` in the top Cargo.toml, `third/pt` changes | `inputs = ["**", "../third/**"]`, or `git init` |
-| no git | npm and Bun, `overrides` at the top | 3 | `"ov": "file:./vendor/ov"` in the top package.json, `vendor/ov` changes | `inputs = ["**", "../vendor/**"]`, or `git init` |
-
-The last four kinds (41) have one cause: rasp.toml lies in the package and there is no `.git`, so rasp does not look above the package. Tried: with `.git` all four are right. That is the case of a Docker build without `.git` and of a source archive. 0.1.10 is wrong in all seven rows, nothing here is new. First for 0.2.0: look above without `.git` too (41), then `$rootDir` (4), then `rust-toolchain.toml` (7).
-
-Kinds that my random projects do not hold or hold rarely, each found by hand and also wrong in 0.1.10: a package that is first read in part and then named in full by another (F7), `extends` of a tsconfig package that only the root package.json names, `project(":core")` given in `subprojects {}` of the root build file, `${lib}` in the artifactId of Maven, an alias used only in .scss, an alias that begins with a colon.
-
-## The frozen code, built and tried (12:05 UTC)
-
-Program of 64de31d2 (the same code as 3f8dd1408) with the two patches for the time, as in 46b0a772, and the patch for point 38 on top:
-
-- `rasp plan`: tidy Nx 200 / 500 libraries 0.41 / 1.66 s, tangled 200 libraries 2.5 s, Cargo 500 / 1,000 crates 0.38 / 0.62 s.
-- Points 8, 9 and 32: `debugger` is reported in all 3 files tried.
-- 10 tries of four hook runs at once with unstaged edits: no edit lost.
-- 132 real packages: 130 cached in the second run, the other two are react-native (`/tmp`, point 19) and react-native-skia.
-- Formatter: 6,194 files of the public corpus (every 15th, all languages) come out exactly as with 0.1.10, and a second run changes nothing.
-- Point 38: `patches/nothing-removed-with-half-read-knip-settings.patch`, **not in the release**. Its 2 new tests fail on the frozen code and pass with it, all other tests of tests/deadcode_*.rs pass too. With a spread, a call, an import or a `push` in knip.ts, `--fix` names the setting, removes nothing and ends with exit code 2. Take it into 0.1.11 or the next one; without it the notes should warn.
-
-## 604da5e5 with the three patches (built by me, 11:51 UTC)
-
-| Point | 0.1.10 | 93b3b12e | now |
-| --- | --- | --- | --- |
-| 10 `rasp plan`, tidy Nx, 200 / 500 libraries | 0.26 / 0.55 s | 2.0 / 8.3 s | 0.45 / 1.7 s |
-| 20 tangled, 200 libraries in one circle | 0.24 s | 18.3 s | 2.5 s |
-| 37 `rasp plan`, Cargo, 500 / 1,000 crates | 0.50 / 0.75 s | 2.2 / 10 s | 0.37 / 0.80 s |
-| 41 first run with empty tasks, tidy 200 / Cargo 500 | 0.3 / 3.5 s | 12.4 / 16.8 s | 4.7 / 6.4 s |
-| 41 the same, all cached | 0.09 / 0.24 s | 1.3 / 0.8 s | 0.48 / 0.33 s |
-| 32 script below structured data | false error | silent | `debugger` reported, **repaired** |
-| 33 page with one line of 1 MB | 0.1 s, 26 MB | more than 40 s | 3.8 s, 99 MB |
-| 19 `/tmp` in settings.gradle.kts | cached | never cached | never cached, **still there** |
-
-All 27 tests of the three files tests/pipeline_far*.rs pass against this program.
-
-Point 38 is now a patch too: `patches/nothing-removed-with-half-read-knip-settings.patch`, on top of the other ones. It is being built and is not proven yet.
-
-## Checks on the frozen release (85f50f2d, then 46b0a772)
-
-Its code is byte for byte 3f8dd1408 with my two patches for the time, only pages of the docs came after that.
-
-- `cargo fmt --all --check`: clean.
-- The job "rasp checks itself" (`rasp fmt --check`): two pages of the docs were red at 85f50f2d, clean at 46b0a772.
-- Clippy for `rasp-oxc-*` and rasp-oxlint, as in CI: clean.
-- Clippy for the other crates with all targets, as in CI: **red in two places**, tests/pipeline_far_edges.rs:211 (`format_collect`, in the test of my own patch, my mistake) and src/fmt/biome/kept.rs:181 (`mixed_read_write_in_expression`).
-- `patches/clippy-on-the-frozen-release.patch` repairs both, `git am` on 46b0a772. Without it the clippy job of CI ends red. With it both jobs are clean (run by me with the same commands at 12:03 UTC). I may only push to my own two branches, so it is a patch and not the branch wip-after-the-freeze.
-- `rasp lint` on the repository: 95 errors and 181 warnings in test files, the same numbers as 0.1.10.
-
-## The three questions, final numbers at 93b3b12e
-
-**1. Does `rasp fmt` still lose or change anything?** Practically no. Against 0.1.10, all languages:
-
-| Style | Files | Changed | Different from 0.1.10 | Second run changes |
-| --- | --- | --- | --- | --- |
-| default | 38,909 | 26,281 | 13 | 0 |
-| biome.json `{}` | 18,860 web files | 11,263 | 3 | 0 |
-| .prettierrc | 18,860 web files | 16,826 | 9 | 0 |
-
-No file of a public project comes out differently. The differences are repairs seen in the test files of rasp itself (`{:then}`, test tables, `static const`, Javadoc), 3 SQL templates whose dialect depends on the files beside them, and 2 config files that had another name in the older run. A comment at a random place between two tokens: 19,842 + 9,600 + 14,607 variants, never gone, the second run changes nothing; in Biome style 32 differ, 30 were looked at, in 29 of them 0.1.10 lost the comment. Left are point 22 (the type of a `declare` property, only Biome style, as in 0.1.10) and point 34 (exit code).
-
-**2. Is a cached task ever wrong, and is the cache still used?** Random projects (136, with 2,044 changes and 8,877 observations), compared with what each task really reads:
-
-| | 0.1.10 | 93b3b12e |
-| --- | --- | --- |
-| wrongly cached, in git, dependency written in a manifest | 1,125 of 2,600 | 7 |
-| wrongly cached, outside of git | 409 | 45 |
-| runs again without need, in git | 54 of 3,674 (1.5 %) | 163 (4.4 %) |
-| a second run of a real package is cached | 132 of 132 | 130 of 132 |
-
-60 more projects against `--force` in a copy: 949 comparisons, none different. So it is far more right than 0.1.10, and still reused; the price is time (points 10, 37, 41).
-
-**3. Is anything green although it is broken, or does a fix lose something?** Better than 0.1.10 everywhere except point 32, for which the patch is there. 3,207 public components with a planted `debugger` in 5 forms: 0 missed, 0 damaged. Comments in JavaScript and TypeScript with all fixes on: 18,311 files, none lost (0.1.10: thousands). Still open and old: points 23, 24, 25, 26, 17 and 38.
-
-## State 06164c93 (built by me, 11:00 UTC)
+### State 06164c93 (built by me, 11:00 UTC)
 
 | Point | 0.1.10 | 06164c93 |
 | --- | --- | --- |
@@ -163,7 +213,7 @@ Cause of point 10, seen in samples of the stack and in strace: (a) `follow_alias
 
 
 
-## Findings
+### Findings
 
 Proven with the program of 10:05 (9ce5f3a1), the same projects are cached with 0.1.10 (beside the nine points of READ-FIRST.md on `wip-far-folders-in-0-1-11`, which I do not repeat):
 
