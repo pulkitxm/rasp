@@ -79,6 +79,12 @@ pub struct Change {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NotParsed;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Wanted {
+    pub safe: bool,
+    pub suggested: bool,
+}
+
 struct NoSuppression;
 
 impl SuppressionAction for NoSuppression {
@@ -431,6 +437,7 @@ pub fn problems(
     path: &Utf8Path,
     rule: &str,
     options: &Value,
+    wanted: Wanted,
 ) -> Result<Vec<Problem>, NotParsed> {
     let (Some(rule), Ok(options)) = (rules::key(rule), rules::options(rule, options)) else {
         return Ok(Vec::new());
@@ -452,12 +459,17 @@ pub fn problems(
         if !is_of_rule {
             return;
         }
-        let fix = signal
-            .actions(ActionFilter::rule_fix())
-            .next()
+        let is_safe = KEEPS_BEHAVIOUR.contains(&rule.rule_name())
+            && !is_a_statement_of_its_own(&root, signal);
+        let is_wanted = if is_safe {
+            wanted.safe
+        } else {
+            wanted.suggested
+        };
+        let fix = is_wanted
+            .then(|| signal.actions(ActionFilter::rule_fix()).next())
+            .flatten()
             .and_then(|action| {
-                let is_safe = KEEPS_BEHAVIOUR.contains(&rule.rule_name())
-                    && !is_a_statement_of_its_own(&root, signal);
                 let after = action.mutation.commit();
                 change_between(text, root.syntax(), &after, is_safe)
             });
@@ -638,7 +650,11 @@ mod tests {
             let path = Utf8Path::new(name);
             let source = JsFileSource::try_from(path).unwrap();
             let options = serde_json::json!({});
-            problems(text, source, path, "useWhile", &options)
+            let wanted = Wanted {
+                safe: false,
+                suggested: false,
+            };
+            problems(text, source, path, "useWhile", &options, wanted)
                 .map_or(None, |found| Some(found.len()))
         };
         assert_eq!(found("a.ts"), Some(1));
