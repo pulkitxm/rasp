@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::io::{BufWriter, Write};
 use std::path::{Component, Path, PathBuf};
@@ -535,6 +535,16 @@ fn known_rules() -> Vec<String> {
             plugin => format!("{}/{}", self::plugin(plugin).unwrap_or(plugin), rule.name()),
         })
         .collect()
+}
+
+pub(crate) fn rules_of<'p>(
+    plugins: &'p BTreeSet<&'p str>,
+    is_on: impl Fn(&str) -> bool + 'p,
+) -> impl Iterator<Item = String> + 'p {
+    oxc_linter::rules::RULES.iter().filter_map(move |rule| {
+        let plugin = plugins.get(plugin(rule.plugin_name())?)?;
+        is_on(rule.category().as_str()).then(|| format!("{plugin}/{}", rule.name()))
+    })
 }
 
 pub(crate) fn check_own<'n>(

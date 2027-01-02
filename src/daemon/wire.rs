@@ -11,7 +11,7 @@ use nix::sys::socket::{AddressFamily, SockFlag, SockType, UnixAddr};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::engine::Request;
+use crate::engine::{Request, Unseen};
 
 const MOST_BYTES: usize = 256 << 20;
 
@@ -62,6 +62,7 @@ pub(super) enum Reply<O> {
         outcome: O,
         changed: Vec<PathBuf>,
         left_out: Vec<PathBuf>,
+        behind: Vec<PathBuf>,
     },
     Miss,
     Status(Status),
@@ -89,6 +90,7 @@ pub(super) struct Shadow<O> {
     pub(super) files: Vec<PathBuf>,
     pub(super) dirs: Vec<PathBuf>,
     pub(super) left_out: Vec<PathBuf>,
+    pub(super) unseen: Vec<Unseen>,
     pub(super) large: bool,
     pub(super) nested: bool,
     pub(super) reads_more: bool,

@@ -3,7 +3,7 @@ use std::fs::{File, FileType};
 use std::io::{BufRead as _, BufReader};
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use ignore::{Match, gitignore};
@@ -84,6 +84,12 @@ struct Listed {
 pub(crate) type PassesBy<'a> = &'a (dyn Fn(&Path) -> bool + Sync);
 pub(crate) type Ignored<'a> = &'a (dyn Fn(&Path, bool, &Path) + Sync);
 
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Unseen {
+    pub(crate) path: PathBuf,
+    pub(crate) is_dir: bool,
+}
+
 #[derive(Clone, Copy)]
 enum Verdict<'a> {
     Kept,
@@ -109,6 +115,7 @@ pub(super) struct Walk<'a> {
     pub(super) wants: &'a (dyn Fn(&Path) -> bool + Sync),
     pub(super) configured: &'a (dyn Fn(&Path) + Sync),
     pub(super) ignored: Option<Ignored<'a>>,
+    pub(super) unseen: Option<&'a Mutex<Vec<Unseen>>>,
 }
 
 impl Walk<'_> {
@@ -199,6 +206,11 @@ impl Walk<'_> {
         };
         (Some(Arc::new(layer)), errors)
     }
+}
+
+fn is_of_git(rule: &gitignore::Glob) -> bool {
+    rule.from()
+        .is_some_and(|file| file.ends_with(GITIGNORE) || file.ends_with("info/exclude"))
 }
 
 fn is_of_raspignore(error: &ignore::Error) -> bool {
@@ -319,6 +331,15 @@ impl Inside<'_> {
             Verdict::Kept => false,
             Verdict::Hidden => true,
             Verdict::Ignored(rule) => {
+                if let Some(unseen) = self.walk.unseen.filter(|_| is_of_git(rule)) {
+                    unseen
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .push(Unseen {
+                            path: path.to_path_buf(),
+                            is_dir: found.kind.is_dir(),
+                        });
+                }
                 if let Some(tell) = self.walk.ignored
                     && let Some(file) = rule.from()
                 {
@@ -812,6 +833,7 @@ mod tests {
             wants: &|_| true,
             configured: &|_| {},
             ignored: None,
+            unseen: None,
         };
         let found: Vec<PathBuf> = walk.run().into_iter().map(|entry| entry.path).collect();
         let wanted = ["kept", "kept/a.py"].map(|path| dir.path().join(path));

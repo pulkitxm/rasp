@@ -11,6 +11,7 @@ mod globals;
 mod ignore_matcher;
 mod overrides;
 mod oxlintrc;
+mod packages;
 pub mod plugins;
 mod rules;
 mod settings;

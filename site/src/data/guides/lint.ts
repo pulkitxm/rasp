@@ -387,6 +387,36 @@ const guide: CommandGuide = {
       ],
     },
     {
+      title: "The strict preset",
+      blocks: [
+        '`preset = "strict"` in `rasp.toml` also counts for `rasp lint`. In JavaScript and TypeScript, the rules that Biome has on by default are then on as errors, as far as rasp has them, and so are the rules that rasp reports as warnings without it:',
+        {
+          code: 'preset = "strict"\n\n[lint.javascript.rules]\n"biome/no-array-index-key" = "off"',
+          lang: "toml",
+        },
+        {
+          list: [
+            "A rule that the project names keeps the level it has there, and so do the categories in `[lint.javascript.categories]`.",
+            "Rules for React, Next.js and other libraries count only for files whose nearest `package.json` names the library. Rules for tests count only in test files.",
+            "Where two rules report the same mistake, only one is on. Name the other one in `[lint.javascript.rules]` to get it instead.",
+            "Without `[lint.javascript]`, strict does not count next to an oxlint config such as `.oxlintrc.json`: that file then decides alone.",
+            "The rules for CSS that Biome reports by default are part of [`rasp check`](/docs/rules/), and strict turns them into errors there.",
+          ],
+        },
+      ],
+    },
+    {
+      title: "Comments from Biome",
+      blocks: [
+        "`biome-ignore`, `biome-ignore-all`, `biome-ignore-start` and `biome-ignore-end` keep working in JavaScript and TypeScript. Each one silences the rule of rasp that stands for the named rule of Biome, in the lines that Biome reads it for:",
+        {
+          code: "// biome-ignore lint/suspicious/noDoubleEquals: null and undefined are the same here\nif (owner == null) return;",
+          lang: "ts",
+        },
+        "As in Biome, a comment without a reason after the colon silences nothing. A comment that names a group, such as `lint/suspicious`, silences the rules of that group.",
+      ],
+    },
+    {
       title: "Output and exit codes",
       blocks: [
         "Findings from the official tools print in rasp's format, grouped by file, with the source line underlined:",

@@ -1301,6 +1301,21 @@ pub(crate) fn table_in<T: serde::de::DeserializeOwned>(
         .with_context(|| format!("invalid [{}]", path.join(".")))
 }
 
+pub(crate) fn preset_of(file: &Path, is_inherited: bool) -> Preset {
+    let preset = |table: toml::Table| table.get("preset")?.clone().try_into().ok();
+    let own = || {
+        let text = crate::engine::read_text(file).ok()?;
+        preset(table(&text, file).ok()?)
+    };
+    let above = || {
+        let layers = layers(file.parent()?, named()).ok()?;
+        let mut tables = layers.files.into_iter().filter_map(|(_, table)| table.ok());
+        tables.find_map(preset)
+    };
+    let found = if is_inherited { above() } else { own() };
+    found.unwrap_or_default()
+}
+
 pub(crate) fn schema_settings(
     start: &Path,
     explicit: Option<&Path>,

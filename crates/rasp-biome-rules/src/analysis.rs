@@ -1,0 +1,633 @@
+use std::cell::RefCell;
+use std::ops::ControlFlow;
+use std::sync::{Arc, LazyLock};
+
+use biome_analyze::{
+    ActionFilter, AnalysisFilter, Analyzer, AnalyzerConfiguration, AnalyzerContext,
+    AnalyzerOptions, AnalyzerRules, AnalyzerSignal, ApplySuppression, InspectMatcher,
+    MetadataRegistry, Never, RegistryVisitor, RuleAction, RuleKey, RuleRegistry, SuppressionAction,
+    options::RuleOptions,
+};
+use biome_aria::AriaRoles;
+use biome_diagnostics::{Diagnostic, PrintDescription};
+use biome_js_parser::{JsParserOptions, Parse};
+use biome_js_syntax::{AnyJsRoot, JsLanguage, JsSyntaxKind, JsSyntaxNode, JsSyntaxToken};
+use biome_languages::javascript::{JsEmbeddingKind, LanguageVariant, ModuleKind};
+use biome_package::PackageType;
+use biome_rowan::{
+    AstNode, BatchMutation, Direction, Language, SyntaxElement, SyntaxNode, SyntaxTriviaPiece,
+    TextRange, TextSize,
+};
+use camino::Utf8Path;
+use serde_json::Value;
+
+use crate::services::embedded::EmbeddedService;
+use crate::services::project::Project;
+use crate::{assist, lint, rules, suppression};
+
+pub use biome_languages::JsFileSource;
+pub use biome_rule_options::organize_imports::OrganizeImportsOptions;
+
+pub(crate) type JsRuleAction = RuleAction<JsLanguage>;
+
+const ROUNDS: usize = 10;
+
+static METADATA: LazyLock<MetadataRegistry> = LazyLock::new(|| {
+    let mut metadata = MetadataRegistry::default();
+    metadata.record_category::<assist::Assist>();
+    metadata.record_category::<lint::Lint>();
+    metadata
+});
+
+type Parsed = (Box<str>, JsFileSource, Result<AnyJsRoot, NotParsed>);
+
+thread_local! {
+    static LAST: RefCell<Option<Parsed>> = const { RefCell::new(None) };
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Problem {
+    pub start: usize,
+    pub end: usize,
+    pub message: String,
+    pub fix: Option<Change>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Change {
+    pub start: usize,
+    pub end: usize,
+    pub text: String,
+    pub is_safe: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NotParsed;
+
+struct NoSuppression;
+
+impl SuppressionAction for NoSuppression {
+    type Language = JsLanguage;
+
+    fn find_token_for_inline_suppression(
+        &self,
+        _: JsSyntaxToken,
+    ) -> Option<ApplySuppression<JsLanguage>> {
+        None
+    }
+
+    fn apply_inline_suppression(
+        &self,
+        _: &mut BatchMutation<JsLanguage>,
+        _: ApplySuppression<JsLanguage>,
+        _: &str,
+        _: &str,
+        _: &TextRange,
+    ) {
+    }
+
+    fn suppression_top_level_comment(&self, _: &str) -> String {
+        String::new()
+    }
+}
+
+pub fn source_of(path: &Utf8Path) -> Option<JsFileSource> {
+    let source = JsFileSource::try_from(path).ok()?;
+    if source.variant() == LanguageVariant::Standard && !source.is_typescript() {
+        return Some(source.with_variant(LanguageVariant::Jsx));
+    }
+    Some(source)
+}
+
+pub fn source_in_page(is_module: bool) -> JsFileSource {
+    if is_module {
+        JsFileSource::js_module()
+    } else {
+        JsFileSource::js_script()
+    }
+}
+
+fn read_as(text: &str, source: JsFileSource) -> Parse<AnyJsRoot> {
+    let options = JsParserOptions::default().with_parse_class_parameter_decorators();
+    let parsed = biome_js_parser::parse(text, source, options);
+    if !parsed.has_errors() || source.is_typescript() {
+        return parsed;
+    }
+    let with_return = source.with_embedding_kind(JsEmbeddingKind::Astro {
+        frontmatter: true,
+        is_class_attribute: false,
+    });
+    biome_js_parser::parse(text, with_return, options)
+}
+
+fn parsed(text: &str, source: JsFileSource) -> Result<AnyJsRoot, NotParsed> {
+    LAST.with_borrow_mut(|last| {
+        if let Some((known, kind, root)) = last
+            && **known == *text
+            && *kind == source
+        {
+            return root.clone();
+        }
+        let parsed = read_as(text, source);
+        let root = if parsed.has_errors() {
+            Err(NotParsed)
+        } else {
+            Ok(parsed.tree())
+        };
+        *last = Some((text.into(), source, root.clone()));
+        root
+    })
+}
+
+fn analyzed(
+    root: &AnyJsRoot,
+    source: JsFileSource,
+    path: &Utf8Path,
+    rule: RuleKey,
+    options: RuleOptions,
+    mut tell: impl FnMut(&dyn AnalyzerSignal<JsLanguage>),
+) {
+    let rule_name = rule.rule_name();
+    let enabled = [rule.into()];
+    let mut rules = AnalyzerRules::default();
+    rules.push_rule(rule, options);
+    let inside = path
+        .ancestors()
+        .skip(1)
+        .find(|folder| rule_name == "noUndeclaredDependencies" && folder.join(".git").exists())
+        .and_then(|folder| path.strip_prefix(folder).ok());
+    let options = AnalyzerOptions::default()
+        .with_file_path(inside.unwrap_or(path))
+        .with_configuration(AnalyzerConfiguration::default().with_rules(rules));
+    let filter = AnalysisFilter::from_enabled_rules(&enabled);
+    let mut registry = RuleRegistry::builder(&filter, root);
+    registry.record_category::<assist::Assist>();
+    registry.record_category::<lint::Lint>();
+    let (registry, mut services, _, visitors) = registry.build();
+    services.insert_service(source);
+    services.insert_service(Arc::new(AriaRoles));
+    services.insert_service(EmbeddedService);
+    let project = Project::of(path);
+    match rule_name {
+        "noUndeclaredDependencies" => services.insert_service(project.manifest()),
+        "noUndeclaredEnvVars" => services.insert_service(project.turborepo()),
+        _ => services.insert_service(project),
+    }
+    let mut emit = |signal: &dyn AnalyzerSignal<JsLanguage>| {
+        tell(signal);
+        ControlFlow::<Never>::Continue(())
+    };
+    let mut analyzer = Analyzer::new(
+        &METADATA,
+        InspectMatcher::new(registry, |_| {}),
+        Box::new(suppression::CommentSuppression),
+        Box::new(NoSuppression),
+        &mut emit,
+    );
+    for ((phase, _), visitor) in visitors {
+        analyzer.add_visitor(phase, visitor);
+    }
+    _ = analyzer.run(AnalyzerContext {
+        root: root.clone(),
+        range: None,
+        services,
+        options: &options,
+    });
+}
+
+fn organizer(options: &OrganizeImportsOptions) -> (RuleKey, RuleOptions) {
+    (
+        RuleKey::new("source", "organizeImports"),
+        RuleOptions::new(options.clone(), None),
+    )
+}
+
+pub fn unorganized(
+    text: &str,
+    source: JsFileSource,
+    path: &Utf8Path,
+    options: &OrganizeImportsOptions,
+) -> Result<Vec<Problem>, NotParsed> {
+    let root = parsed(text, source)?;
+    let (rule, options) = organizer(options);
+    let mut found = Vec::new();
+    analyzed(&root, source, path, rule, options, |signal| {
+        if signal.actions(ActionFilter::rule_fix()).next().is_none() {
+            return;
+        }
+        found.extend(problem(signal, None));
+    });
+    Ok(found)
+}
+
+pub fn organized(
+    text: &str,
+    source: JsFileSource,
+    path: &Utf8Path,
+    options: &OrganizeImportsOptions,
+) -> Result<Option<Change>, NotParsed> {
+    let before = parsed(text, source)?;
+    let mut root = before.clone();
+    for _ in 0..ROUNDS {
+        let (rule, options) = organizer(options);
+        let mut next = None;
+        analyzed(&root, source, path, rule, options, |signal| {
+            if next.is_none() {
+                next = signal
+                    .actions(ActionFilter::rule_fix())
+                    .next()
+                    .map(|action| action.mutation.commit());
+            }
+        });
+        let Some(changed) = next.and_then(AnyJsRoot::cast) else {
+            break;
+        };
+        root = changed;
+    }
+    let after = root.syntax().to_string();
+    if after == text {
+        return Ok(None);
+    }
+    let read_again = read_as(&after, source);
+    let keeps_everything = !read_again.has_errors()
+        && first_line_for_the_shell(&after) == first_line_for_the_shell(text)
+        && comments(&read_again.tree()) == comments(&before);
+    Ok(changed(text, &after, true)
+        .filter(|_| keeps_everything)
+        .and_then(|change| with_whole_comments(text, &before, change)))
+}
+
+fn with_whole_comments(text: &str, root: &AnyJsRoot, mut change: Change) -> Option<Change> {
+    for range in comment_pieces(root).map(|piece| piece.text_range()) {
+        let (start, end) = (range.start().into(), range.end().into());
+        if (start + 1..end).contains(&change.start) {
+            change.text.insert_str(0, text.get(start..change.start)?);
+            change.start = start;
+        }
+        if (start + 1..end).contains(&change.end) {
+            change.text.push_str(text.get(change.end..end)?);
+            change.end = end;
+        }
+    }
+    Some(change)
+}
+
+fn first_line_for_the_shell(text: &str) -> Option<&str> {
+    text.trim_start_matches('\u{feff}')
+        .starts_with("#!")
+        .then(|| text.lines().next())?
+}
+
+fn comment_pieces(root: &AnyJsRoot) -> impl Iterator<Item = SyntaxTriviaPiece<JsLanguage>> {
+    root.syntax()
+        .descendants_tokens(Direction::Next)
+        .flat_map(|token| {
+            token
+                .leading_trivia()
+                .pieces()
+                .chain(token.trailing_trivia().pieces())
+        })
+        .filter(|piece| piece.is_comments())
+}
+
+fn comments(root: &AnyJsRoot) -> Vec<String> {
+    let mut found: Vec<String> = comment_pieces(root)
+        .map(|piece| piece.text().to_owned())
+        .collect();
+    found.sort_unstable();
+    found
+}
+
+const KEEPS_BEHAVIOUR: [&str; 3] = ["noOctalEscape", "noUnusedTemplateLiteral", "useWhile"];
+
+fn is_a_statement_of_its_own(root: &AnyJsRoot, signal: &dyn AnalyzerSignal<JsLanguage>) -> bool {
+    let range = signal
+        .diagnostic()
+        .and_then(|diagnostic| diagnostic.get_span());
+    range.is_some_and(|range| {
+        root.syntax()
+            .covering_element(range)
+            .ancestors()
+            .take_while(|node| node.text_trimmed_range() == range)
+            .filter_map(|node| node.parent())
+            .any(|parent| parent.kind() == JsSyntaxKind::JS_EXPRESSION_STATEMENT)
+    })
+}
+
+fn with_changes(text: &str, changes: &[&Change]) -> String {
+    let mut after = String::with_capacity(text.len());
+    let mut done = 0;
+    for change in changes {
+        after.extend(text.get(done..change.start));
+        after.push_str(&change.text);
+        done = change.end;
+    }
+    after.extend(text.get(done..));
+    after
+}
+
+fn still_parses(text: &str, root: &JsSyntaxNode, change: &Change, source: JsFileSource) -> bool {
+    let Ok(start) = u32::try_from(change.start).map(TextSize::from) else {
+        return false;
+    };
+    let around = root
+        .children()
+        .flat_map(|list| list.children())
+        .map(|item| item.text_range_with_trivia())
+        .find(|range| range.contains_inclusive(start))
+        .filter(|range| usize::from(range.end()) >= change.end);
+    let (from, to) = around.map_or((0, text.len()), |range| {
+        (range.start().into(), range.end().into())
+    });
+    let moved = Change {
+        start: change.start - from,
+        end: change.end - from,
+        ..change.clone()
+    };
+    text.get(from..to)
+        .is_some_and(|text| !read_as(&with_changes(text, &[&moved]), source).has_errors())
+}
+
+fn drop_unreadable_fixes(
+    text: &str,
+    root: &JsSyntaxNode,
+    source: JsFileSource,
+    found: &mut [Problem],
+) {
+    let mut left: Vec<&mut Problem> = found.iter_mut().filter(|one| one.fix.is_some()).collect();
+    left.sort_by_key(|one| one.fix.as_ref().map(|fix| (fix.start, fix.end)));
+    while !left.is_empty() {
+        let mut end = None;
+        let (apart, overlapping): (Vec<_>, Vec<_>) = left.into_iter().partition(|one| {
+            let fix = one.fix.as_ref();
+            let is_apart = fix.is_some_and(|fix| end.is_none_or(|end| fix.start > end));
+            if is_apart {
+                end = fix.map(|fix| fix.end);
+            }
+            is_apart
+        });
+        let changes: Vec<&Change> = apart.iter().filter_map(|one| one.fix.as_ref()).collect();
+        if read_as(&with_changes(text, &changes), source).has_errors() {
+            for one in apart {
+                one.fix = one
+                    .fix
+                    .take()
+                    .filter(|fix| still_parses(text, root, fix, source));
+            }
+        }
+        left = overlapping;
+    }
+}
+
+pub fn organizer_options(options: &Value) -> Result<OrganizeImportsOptions, String> {
+    rules::read(options)
+}
+
+pub fn check_options(rule: &str, options: &Value) -> Result<(), String> {
+    rules::options(rule, options).map(drop)
+}
+
+const ABOUT_STRICT_MODE: [&str; 2] = ["noRedundantUseStrict", "useStrictMode"];
+
+fn as_its_package_says(text: &str, source: JsFileSource, path: &Utf8Path) -> JsFileSource {
+    let is_of_commonjs = || {
+        let manifest = Project::of(path).manifest();
+        manifest.is_some_and(|(_, manifest)| {
+            manifest
+                .r#type
+                .as_ref()
+                .is_some_and(PackageType::is_commonjs)
+        })
+    };
+    if !matches!(path.extension(), Some("js" | "jsx")) || !is_of_commonjs() {
+        return source;
+    }
+    let script = source.with_module_kind(ModuleKind::Script);
+    if parsed(text, script).is_ok() {
+        script
+    } else {
+        source
+    }
+}
+
+pub fn problems(
+    text: &str,
+    source: JsFileSource,
+    path: &Utf8Path,
+    rule: &str,
+    options: &Value,
+) -> Result<Vec<Problem>, NotParsed> {
+    let (Some(rule), Ok(options)) = (rules::key(rule), rules::options(rule, options)) else {
+        return Ok(Vec::new());
+    };
+    let source = if ABOUT_STRICT_MODE.contains(&rule.rule_name()) {
+        as_its_package_says(text, source, path)
+    } else {
+        source
+    };
+    let root = parsed(text, source)?;
+    let category = format!("lint/{}/{}", rule.group(), rule.rule_name());
+    let mut found = Vec::new();
+    analyzed(&root, source, path, rule, options, |signal| {
+        let is_of_rule = signal.diagnostic().is_some_and(|diagnostic| {
+            diagnostic
+                .category()
+                .is_some_and(|name| name.name() == category)
+        });
+        if !is_of_rule {
+            return;
+        }
+        let fix = signal
+            .actions(ActionFilter::rule_fix())
+            .next()
+            .and_then(|action| {
+                let is_safe = KEEPS_BEHAVIOUR.contains(&rule.rule_name())
+                    && !is_a_statement_of_its_own(&root, signal);
+                let after = action.mutation.commit();
+                change_between(text, root.syntax(), &after, is_safe)
+            });
+        found.extend(problem(signal, fix));
+    });
+    drop_unreadable_fixes(text, root.syntax(), source, &mut found);
+    Ok(found)
+}
+
+fn problem(signal: &dyn AnalyzerSignal<JsLanguage>, fix: Option<Change>) -> Option<Problem> {
+    let diagnostic = signal.diagnostic()?;
+    let range = diagnostic.get_span().unwrap_or_default();
+    Some(Problem {
+        start: range.start().into(),
+        end: range.end().into(),
+        message: PrintDescription(&diagnostic).to_string(),
+        fix,
+    })
+}
+
+const BLOCK: usize = 4096;
+
+fn shared_start(before: &[u8], after: &[u8]) -> usize {
+    let blocks = before
+        .as_chunks::<BLOCK>()
+        .0
+        .iter()
+        .zip(after.as_chunks::<BLOCK>().0)
+        .take_while(|(a, b)| a == b)
+        .count()
+        * BLOCK;
+    let rest = before.iter().skip(blocks).zip(after.iter().skip(blocks));
+    blocks + rest.take_while(|(a, b)| a == b).count()
+}
+
+fn shared_end(before: &[u8], after: &[u8]) -> usize {
+    let blocks = before
+        .rchunks_exact(BLOCK)
+        .zip(after.rchunks_exact(BLOCK))
+        .take_while(|(a, b)| a == b)
+        .count()
+        * BLOCK;
+    let (before, after) = (before.iter().rev(), after.iter().rev());
+    let rest = before.skip(blocks).zip(after.skip(blocks));
+    blocks + rest.take_while(|(a, b)| a == b).count()
+}
+
+pub(crate) fn changed(before: &str, after: &str, is_safe: bool) -> Option<Change> {
+    let mut start = shared_start(before.as_bytes(), after.as_bytes());
+    while !before.is_char_boundary(start) || !after.is_char_boundary(start) {
+        start -= 1;
+    }
+    let (old, new) = (before.get(start..)?, after.get(start..)?);
+    let mut end = shared_end(old.as_bytes(), new.as_bytes());
+    while !old.is_char_boundary(old.len() - end) || !new.is_char_boundary(new.len() - end) {
+        end -= 1;
+    }
+    let old = old.get(..old.len() - end)?;
+    let new = new.get(..new.len() - end)?;
+    (!old.is_empty() || !new.is_empty()).then(|| Change {
+        start,
+        end: start + old.len(),
+        text: new.to_owned(),
+        is_safe,
+    })
+}
+
+fn different_part<L: Language>(
+    before: &SyntaxNode<L>,
+    after: &SyntaxNode<L>,
+) -> Option<(usize, usize, Vec<SyntaxElement<L>>)> {
+    let mut old = before.children_with_tokens().collect::<Vec<_>>();
+    let mut new = after.children_with_tokens().collect::<Vec<_>>();
+    loop {
+        let shared = old.iter().zip(&new);
+        let front = shared.take_while(|(a, b)| a.key() == b.key()).count();
+        let (old_rest, new_rest) = (old.get(front..)?, new.get(front..)?);
+        let shared = old_rest.iter().rev().zip(new_rest.iter().rev());
+        let back = shared
+            .take_while(|(a, b)| (*a).clone().detach().key() == (*b).clone().detach().key())
+            .count();
+        let old_part = old_rest.get(..old_rest.len() - back)?;
+        let new_part = new_rest.get(..new_rest.len() - back)?;
+        if let ([SyntaxElement::Node(a)], [SyntaxElement::Node(b)]) = (old_part, new_part) {
+            let inner = (
+                a.children_with_tokens().collect(),
+                b.children_with_tokens().collect(),
+            );
+            (old, new) = inner;
+            continue;
+        }
+        let start = old_part.first().or_else(|| new_part.first())?;
+        let start = start.text_range().start();
+        let end = old_part
+            .last()
+            .map_or(start, |last| last.text_range().end());
+        return Some((start.into(), end.into(), new_part.to_vec()));
+    }
+}
+
+pub(crate) fn change_between<L: Language>(
+    text: &str,
+    before: &SyntaxNode<L>,
+    after: &SyntaxNode<L>,
+    is_safe: bool,
+) -> Option<Change> {
+    let (start, end, new) = different_part(before, after)?;
+    let new: String = new.iter().map(ToString::to_string).collect();
+    let mut change = changed(text.get(start..end)?, &new, is_safe)?;
+    change.start += start;
+    change.end += start;
+    loop {
+        let behind = text.get(change.end..)?.chars().next();
+        let first = if change.text.is_empty() {
+            text.get(change.start..)?.chars().next()
+        } else if change.start == change.end {
+            change.text.chars().next()
+        } else {
+            None
+        };
+        let Some(shared) = first.filter(|first| Some(*first) == behind) else {
+            return Some(change);
+        };
+        if !change.text.is_empty() {
+            change.text.drain(..shared.len_utf8());
+            change.text.push(shared);
+        }
+        change.start += shared.len_utf8();
+        change.end += shared.len_utf8();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_change_is_the_same_as_between_the_whole_texts() {
+        let text = "// \u{e9}\nif (a) { b(); } else { c(); }\nfor (; a;) b();\n\
+                    a[\"b\"][\"b\"] = `b`;\nconst f = () => { return -Infinity; };\n\
+                    function g(a) { if (a) { return 1; } else { return 2; } }\n\
+                    for (;;) { for (; a;) for (; b;) g(); }\n\
+                    if (delete a.a.a) {}\ng(((a)), /** ** */ \"\\07\", new Array(1, 1, 1));\n\
+                    switch (a) { case 1: case 1: default: break; }\n";
+        let path = Utf8Path::new("a.js");
+        let source = JsFileSource::try_from(path).unwrap();
+        let root = parsed(text, source).unwrap();
+        let mut seen = 0;
+        for name in [
+            "noDelete",
+            "noOctalEscape",
+            "noUnusedTemplateLiteral",
+            "noUselessElse",
+            "useArrayLiterals",
+            "useLiteralKeys",
+            "useNumberNamespace",
+            "useSingleJsDocAsterisk",
+            "useWhile",
+        ] {
+            let key = rules::key(name).unwrap();
+            let options = rules::options(name, &serde_json::json!({})).unwrap();
+            analyzed(&root, source, path, key, options, |signal| {
+                for action in signal.actions(ActionFilter::rule_fix()) {
+                    let after = action.mutation.commit();
+                    let told = change_between(text, root.syntax(), &after, true);
+                    assert_eq!(told, changed(text, &after.to_string(), true), "{name}");
+                    seen += 1;
+                }
+            });
+        }
+        assert!(seen > 9, "{seen}");
+    }
+
+    #[test]
+    fn the_same_text_is_read_again_for_another_kind_of_file() {
+        let text = "export type Shop = 1;\nfor (; open;) sell();\n";
+        let found = |name: &str| {
+            let path = Utf8Path::new(name);
+            let source = JsFileSource::try_from(path).unwrap();
+            let options = serde_json::json!({});
+            problems(text, source, path, "useWhile", &options)
+                .map_or(None, |found| Some(found.len()))
+        };
+        assert_eq!(found("a.ts"), Some(1));
+        assert_eq!(found("a.js"), None);
+        assert_eq!(found("a.ts"), Some(1));
+    }
+}

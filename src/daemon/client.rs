@@ -122,10 +122,16 @@ const INHERITED: [&str; 9] = [
 ];
 
 fn finish(request: &Request<'_>, reply: Reply<Outcome>) -> Result<Option<Outcome>> {
-    let check = |files: &[PathBuf]| -> Result<Outcome> {
+    let check = |files: &[PathBuf], behind: Vec<PathBuf>| -> Result<Outcome> {
         rasp_write::start_workers(None)?;
         let groups = request.tree.groups(files.to_vec())?;
-        let scopes = engine::scopes(request, &groups, "check", &ResultCache::off())?;
+        let behind = engine::behind_ignores(request, behind)?;
+        let mut scopes = engine::scopes(request, &groups, "check", &ResultCache::off())?;
+        scopes.extend(engine::scopes_for_secrets(
+            request,
+            &behind,
+            &ResultCache::off(),
+        )?);
         Ok(engine::check_scopes(request, &scopes, &|_| {}))
     };
     Ok(match reply {
@@ -133,11 +139,12 @@ fn finish(request: &Request<'_>, reply: Reply<Outcome>) -> Result<Option<Outcome
             mut outcome,
             changed,
             left_out,
+            behind,
         } => {
             for folder in &left_out {
                 crate::left_out::add(folder);
             }
-            if !changed.is_empty() {
+            if !changed.is_empty() || !behind.is_empty() {
                 let names: std::collections::HashSet<String> = changed
                     .iter()
                     .map(|path| engine::relative(request.root, path))
@@ -148,7 +155,7 @@ fn finish(request: &Request<'_>, reply: Reply<Outcome>) -> Result<Option<Outcome
                 let skipped_before = outcome.skipped.len();
                 outcome.skipped.retain(|file| !names.contains(&file.path));
                 let kept = outcome.files_checked + skipped_before - outcome.skipped.len();
-                let fresh = check(&changed)?;
+                let fresh = check(&changed, behind)?;
                 outcome.files_checked = kept.saturating_sub(changed.len()) + fresh.files_checked;
                 outcome.skipped.extend(fresh.skipped);
                 outcome.skipped.sort();

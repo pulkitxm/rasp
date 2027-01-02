@@ -95,6 +95,10 @@ pub struct OxlintOverride {
     #[serde(default, skip_serializing_if = "GlobSet::is_empty")]
     pub exclude_files: GlobSet,
 
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(skip)]
+    pub packages: Vec<String>,
+
     /// Environments enable and disable collections of global variables.
     pub env: Option<OxlintEnv>,
 

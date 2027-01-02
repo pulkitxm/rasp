@@ -1,3 +1,5 @@
+mod strict;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -6,7 +8,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use crate::config::{OpenTable, RuleSetting, globs, patterns};
+use crate::config::{OpenTable, Preset, RuleSetting, globs, patterns};
 use crate::diagnostic::Severity;
 
 const TABLE: [&str; 2] = ["lint", "javascript"];
@@ -156,7 +158,7 @@ impl JavascriptLint {
         Some(plugins)
     }
 
-    pub(crate) fn json(&self) -> Result<Value> {
+    pub(crate) fn json(&self, preset: Preset) -> Result<Value> {
         let mut config = Map::new();
         let mut put = |key: &str, value: Value| {
             if !value.is_null() {
@@ -188,11 +190,14 @@ impl JavascriptLint {
             "overrides",
             Value::Array(overrides.collect::<Result<Vec<_>>>()?),
         );
+        if preset == Preset::Strict {
+            strict::add_to(&mut config, self)?;
+        }
         Ok(Value::Object(config))
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
-        let json = self.json()?;
+        let json = self.json(Preset::default())?;
         let may_come_from_elsewhere = !self.extends.is_empty()
             || self.js_plugins.is_some()
             || self.overrides.iter().any(|item| item.js_plugins.is_some());
@@ -251,12 +256,26 @@ pub(crate) fn file_in(dir: &Path) -> Option<PathBuf> {
         .filter(|path| read(path).is_some())
 }
 
+fn has_one_for_oxlint(file: &Path) -> bool {
+    crate::tools::other_setups::OXLINT
+        .iter()
+        .any(|name| file.with_file_name(name).is_file())
+}
+
 pub(crate) fn read(file: &Path) -> Option<Result<String, String>> {
     if !crate::config::is_file_name(file) && !is_named(file) {
         return None;
     }
-    let own = crate::config::table_in::<JavascriptLint>(file, &TABLE).transpose()?;
-    let json = own.and_then(|own| own.json());
+    let own = crate::config::table_in::<JavascriptLint>(file, &TABLE).transpose();
+    let preset = crate::config::preset_of(file, own.is_some());
+    let own = match own {
+        Some(own) => own,
+        None if preset == Preset::Strict && !has_one_for_oxlint(file) => {
+            Ok(JavascriptLint::default())
+        }
+        None => return None,
+    };
+    let json = own.and_then(|own| own.json(preset));
     Some(
         json.map(|json| json.to_string())
             .map_err(|error| format!("{error:#}")),

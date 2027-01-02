@@ -29,12 +29,8 @@ const level = (value: string) => (value === "warn" ? "warning" : value);
     <li>
       Create <code>rasp.toml</code> next to your <code>.git</code> folder and
       choose a preset: <code>preset = "recommended"</code> to start gently, or{" "}
-      <code>preset = "strict"</code> to turn on every rule of{" "}
-      <code>rasp check</code> that reads all files, most of them as errors. The
-      rules whose names start with <code>css-</code>, <code>html-</code> or{" "}
-      <code>json-</code> stay off, except <code>json-syntax</code> and{" "}
-      <code>json-duplicate-keys</code>, which are on in both presets.{" "}
-      <code>rasp lint</code> reports the same in both.
+      <code>preset = "strict"</code> for more rules, almost all of them as
+      errors, in <code>rasp check</code> and <code>rasp lint</code>.
     </li>
     <li>
       Change single rules under <code>[rules]</code>, for example{" "}
@@ -341,11 +337,15 @@ todo-comments = "error"`}</code></pre>
       <code>"strict"</code>
     </dt>
     <dd>
-      Every rule that reads all files is an error, except <code>max-lines</code>
-      , <code>todo-comments</code> and <code>no-smart-quotes</code>, which are
-      warnings. Most rules for one language, such as{" "}
-      <code>css-unknown-property</code>, stay off: turn them on under{" "}
-      <code>[rules]</code>.
+      Every rule of the table below is an error; <code>max-lines</code>,{" "}
+      <code>todo-comments</code> and <code>no-smart-quotes</code> are warnings.
+      The rules for CSS, JavaScript and TypeScript that Biome reports by default
+      are errors too, see{" "}
+      <a href="/docs/commands/lint/">
+        <code>rasp lint</code>
+      </a>
+      . Rules that only some projects want, such as <code>css-baseline</code>,
+      stay off.
     </dd>
     <dt>
       <code>"none"</code>

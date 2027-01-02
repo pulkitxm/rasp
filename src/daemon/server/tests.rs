@@ -86,6 +86,7 @@ impl Scene {
             files: files.iter().map(|name| self.top.join(name)).collect(),
             dirs: vec![self.top.clone()],
             left_out: Vec::new(),
+            unseen: Vec::new(),
             large: false,
             nested: false,
             reads_more: false,

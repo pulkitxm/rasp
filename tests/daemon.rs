@@ -365,6 +365,37 @@ fn folders_that_an_ignore_file_brings_back_are_watched_too() {
 }
 
 #[test]
+fn a_key_that_git_tracks_behind_an_ignore_file_is_followed() {
+    let project = Project::new();
+    let body = "QWERTYUIOPASDFGHJKLZXCVBNM".repeat(3);
+    let key = format!("-----BEGIN PRIVATE KEY-----\n{body}\n-----END PRIVATE KEY-----\n");
+    project.write(".gitignore", "*.pem\nprivate/\n");
+    project.write("a.pem", &key);
+    project.write("private/b.txt", &key);
+    project.warm_up(&["check"]);
+    let quiet = project.assert_served(&["check"], "ignored");
+    assert!(!quiet.stdout.contains("secrets"), "{quiet:?}");
+    for name in ["a.pem", "private/b.txt"] {
+        assert!(project.git(&["add", "-f", name]));
+        let run = project.assert_served(&["check"], name);
+        assert!(run.stdout.contains(name), "{run:?}");
+    }
+    project.write("dist/c.js", &key);
+    assert!(project.git(&["add", "-f", "dist/c.js"]));
+    let run = project.assert_right(&["check"], "a committed bundle");
+    assert!(run.stdout.contains("dist/c.js"), "{run:?}");
+    project.write("a.pem", "gone\n");
+    let run = project.assert_right(&["check"], "the key is gone");
+    assert!(!run.stdout.contains("a.pem"), "{run:?}");
+    assert!(project.git(&["rm", "-q", "--cached", "private/b.txt"]));
+    let run = project.assert_right(&["check"], "no longer tracked");
+    assert!(!run.stdout.contains("private/b.txt"), "{run:?}");
+    assert!(project.git(&["rm", "-q", "--cached", "dist/c.js"]));
+    let run = project.assert_right(&["check"], "nothing tracked is left");
+    assert!(!run.stdout.contains("secrets"), "{run:?}");
+}
+
+#[test]
 fn what_decides_about_a_folder_is_followed() {
     let project = Project::new();
     for folder in ["build", "vendor/acme", "pkg/dist", "env/bin"] {
