@@ -1033,6 +1033,16 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     installing task is cached, rasp does not start it, so a newer version that
     it would fetch is only noticed once one of them has to run again.
   </p>
+  <p>
+    That also holds on a fresh machine, such as a new CI runner, where the
+    program is still missing. A program that was missing and that the installing
+    task brought counts there by that task: its command, its inputs, its
+    variables, and the system, its version and the processor. So the same script
+    on the same kind of machine reuses the results, and a changed script runs
+    both tasks again. When another task behind them has to run, rasp starts the
+    installing task first, so that the program is there. A program that is
+    already there always counts by what it contains.
+  </p>
   <Alert>
     <p>
       rasp cannot see a program that no file names, such as a database or a
