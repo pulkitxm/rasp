@@ -107,15 +107,18 @@ pub(crate) fn end_trials(stop_the_tools: impl FnOnce(), written: Option<&Blocked
 }
 
 fn tell(path: &Path, error: &io::Error) {
+    say_at_the_end(&format!(
+        "rasp: {} has a fix that clippy did not confirm, and {NOT_TAKEN_BACK}: {error}\n",
+        path.display()
+    ));
+}
+
+pub(crate) fn say_at_the_end(text: &str) {
     #[cfg(unix)]
     use std::os::fd::AsFd as _;
     #[cfg(windows)]
     use std::os::windows::io::AsHandle as _;
 
-    let text = format!(
-        "rasp: {} has a fix that clippy did not confirm, and {NOT_TAKEN_BACK}: {error}\n",
-        path.display()
-    );
     #[cfg(unix)]
     let unlocked = io::stderr().as_fd().try_clone_to_owned();
     #[cfg(windows)]

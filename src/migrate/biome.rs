@@ -913,6 +913,7 @@ pub(super) struct Settled {
 pub(super) fn settle(next: &Files, config: &Path) -> Result<Settled> {
     let theirs = found_by_biome(&next.top);
     let before = found_by_rasp(&next.top)?;
+    let _unproven = super::stopped::Unproven::of(next)?;
     next.save()?;
     if reads_html(&crate::engine::read_text(config)?) {
         crate::oxlint::read_html();

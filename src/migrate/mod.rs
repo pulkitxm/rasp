@@ -13,6 +13,7 @@ mod own;
 #[cfg(feature = "js")]
 mod oxlint;
 mod python;
+mod stopped;
 mod swift;
 mod toml_doc;
 mod typos;
@@ -163,7 +164,6 @@ impl Files {
     }
 
     fn save(&self) -> Result<()> {
-        let found = |path: &Path| self.found.borrow().get(path).cloned().flatten();
         let originals = self.originals()?;
         self.write_changed().or_else(|error| {
             originals
@@ -174,6 +174,7 @@ impl Files {
     }
 
     fn write_changed(&self) -> Result<()> {
+        let found = |path: &Path| self.found.borrow().get(path).cloned().flatten();
         for (path, text) in &self.changed {
             if let Some(text) = text {
                 crate::write::amend(path, found(path).as_deref(), text)
@@ -534,6 +535,7 @@ fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
         step.is_draft = is_draft && step.source.name == eslint::TARGET;
     }
     if !dry_run {
+        let _unproven = stopped::Unproven::of(&files)?;
         files.save()?;
         files = Files::new(&top);
     }

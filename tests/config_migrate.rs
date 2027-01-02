@@ -621,6 +621,38 @@ fn a_migration_that_cannot_remove_a_config_changes_nothing() {
     assert_eq!(repo.read(".github/actionlint.yaml"), actions);
 }
 
+#[cfg(unix)]
+#[test]
+fn a_migration_that_is_stopped_during_its_proof_changes_nothing() {
+    let old = "semi: false\n";
+    let script = "a(1);\n".repeat(2000);
+    let names: Vec<String> = (0..60).map(|at| format!("{at}.js")).collect();
+    let mut files = vec![(".prettierrc", old)];
+    files.extend(names.iter().map(|name| (name.as_str(), script.as_str())));
+    let was_stopped = (0..5).any(|_| {
+        let repo = Repo::new(&files);
+        let mut child = Command::new(RASP)
+            .args(["config", "migrate", "--remove-sources"])
+            .current_dir(&repo.root)
+            .env("RASP_NO_CACHE", "1")
+            .env_remove("GIT_DIR")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        while repo.exists(".prettierrc") && child.try_wait().unwrap().is_none() {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        let pid = rustix::process::Pid::from_child(&child);
+        _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM).is_ok();
+        let is_done = child.wait().unwrap().success();
+        assert_ne!(repo.exists(".prettierrc"), is_done);
+        assert_eq!(repo.exists("rasp.toml"), is_done);
+        !is_done
+    });
+    assert!(was_stopped, "every run was done before its signal came");
+}
+
 #[test]
 fn configs_below_the_top_folder_are_named() {
     let repo = Repo::new(&[

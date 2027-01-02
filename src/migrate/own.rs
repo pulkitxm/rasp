@@ -350,6 +350,7 @@ fn settled(
         && let Some(removal) = &source.removal
     {
         moved.notes.extend(remove_source(files, removal)?);
+        let _unproven = super::stopped::Unproven::of(files)?;
         files.save()?;
         *files = Files::new(&next.top);
     }
@@ -390,6 +391,7 @@ fn prove(next: &Files, proof: Proof) -> Result<Verdict> {
         }
     };
     let kept = next.originals()?;
+    let _unproven = super::stopped::Unproven::of(next)?;
     next.save()?;
     let after = findings(&next.top, proof);
     match after {
