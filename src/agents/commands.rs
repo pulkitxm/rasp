@@ -162,6 +162,7 @@ pub(super) fn tools() -> Vec<Value> {
 struct Runner<'a> {
     root: PathBuf,
     scope: Vec<String>,
+    is_unchanged: bool,
     cancelled: &'a AtomicBool,
     preview: Option<PathBuf>,
 }
@@ -170,12 +171,13 @@ impl<'a> Runner<'a> {
     fn new(args: &Value, cancelled: &'a AtomicBool) -> Result<Self, ToolError> {
         let (root, _) = project()?;
         let mut scope = Vec::new();
+        let mut is_unchanged = false;
         if bool_arg(args, "changed")? {
-            drop(changed_files(&root).map_err(|error| {
+            is_unchanged = changed_files(&root).map_err(|error| {
                 ToolError(format!(
                     "{error:#}; `changed` needs a git repository, call without it to look at everything"
                 ))
-            })?);
+            })?.is_empty();
             scope.push("--changed=HEAD".to_owned());
         }
         for path in path_args(args, &root)? {
@@ -185,6 +187,7 @@ impl<'a> Runner<'a> {
         Ok(Self {
             root,
             scope,
+            is_unchanged,
             cancelled,
             preview: None,
         })
@@ -373,10 +376,14 @@ pub(super) fn findings(command: &str, args: &Value, cancelled: &AtomicBool) -> T
         ("left_out", left_out),
     ];
     put_lists(&mut answer, lists);
-    Ok(with_note(answer, no_file(&report)))
+    let note = no_file(&report, &runner);
+    Ok(with_note(answer, note))
 }
 
-fn no_file(report: &Value) -> Option<String> {
+fn no_file(report: &Value, runner: &Runner<'_>) -> Option<String> {
+    if runner.is_unchanged {
+        return Some("no file changed since HEAD, so none was looked at".to_owned());
+    }
     let message = report.pointer("/noFileChecked/message")?.as_str()?;
     Some(shorten(message, 600))
 }
@@ -447,7 +454,8 @@ pub(super) fn format(args: &Value, cancelled: &AtomicBool) -> ToolResult {
         ("skipped", skipped),
     ];
     put_lists(&mut result, lists);
-    Ok(with_note(result, no_file(&report)))
+    let note = no_file(&report, &runner);
+    Ok(with_note(result, note))
 }
 
 pub(super) fn deadcode(args: &Value, cancelled: &AtomicBool) -> ToolResult {
