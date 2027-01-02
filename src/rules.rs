@@ -12,6 +12,7 @@ use std::sync::{Arc, LazyLock};
 use aho_corasick::{AhoCorasick, MatchKind};
 use jsonc_parser::ast::Value as JsonValue;
 use jsonc_parser::common::Ranged as _;
+use jsonc_parser::errors::ParseErrorKind;
 use jsonc_parser::{CollectOptions, ParseOptions};
 use regex::Regex;
 use rustc_hash::FxHashMap;
@@ -1946,22 +1947,11 @@ pub(crate) fn json_syntax(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
         return;
     }
     let text = ctx.text.strip_prefix('\u{feff}').unwrap_or(ctx.text);
-    if is_read_with_comments(ctx.path) {
-        let options = ParseOptions {
-            allow_loose_object_property_names: false,
-            allow_missing_commas: false,
-            allow_single_quoted_strings: false,
-            allow_hexadecimal_numbers: false,
-            allow_unary_plus_numbers: false,
-            ..Default::default()
-        };
-        let (at, why) = match jsonc_parser::parse_to_value(text, &options) {
-            Ok(Some(_)) => return,
-            Ok(None) => (text.len(), "it holds no value".to_owned()),
-            Err(error) => (error.range().start, error.kind().to_string()),
-        };
-        let offset = ctx.text.len() - text.len() + at;
-        out.push(Finding::new(offset, offset, format!("invalid JSON: {why}")));
+    if ctx.lang == Lang::Jsonc || is_read_with_comments(ctx.path) {
+        if let Some((at, why)) = mistake_beside_comments(ctx, text) {
+            let offset = ctx.text.len() - text.len() + at;
+            out.push(Finding::new(offset, offset, format!("invalid JSON: {why}")));
+        }
         return;
     }
     if let Err(error) = serde_json::from_str::<serde::de::IgnoredAny>(text) {
@@ -1973,6 +1963,45 @@ pub(crate) fn json_syntax(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
             format!("invalid JSON: {error}"),
         ));
     }
+}
+
+static HALF_OF_A_PAIR: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"\\u[dD][89a-fA-F][0-9a-fA-F]{2}").ok());
+
+fn mistake_beside_comments(ctx: &FileCtx<'_>, text: &str) -> Option<(usize, String)> {
+    let may_be_empty = ctx.lang == Lang::Jsonc;
+    let is_json5 = may_be_empty && holds_json5(ctx.path);
+    let options = ParseOptions {
+        allow_loose_object_property_names: is_json5,
+        allow_missing_commas: false,
+        allow_single_quoted_strings: is_json5,
+        allow_hexadecimal_numbers: is_json5,
+        allow_unary_plus_numbers: is_json5,
+        allow_bare_decimal_point_numbers: is_json5 || !may_be_empty,
+        allow_non_finite_numbers: is_json5 || !may_be_empty,
+        allow_extended_string_escapes: is_json5 || !may_be_empty,
+        ..Default::default()
+    };
+    let whole = HALF_OF_A_PAIR.as_ref();
+    let whole = whole.map_or(Cow::Borrowed(text), |half| {
+        half.replace_all(text, r"\u0041")
+    });
+    let error = match jsonc_parser::parse_to_value(&whole, &options) {
+        Ok(None) if !may_be_empty => return Some((text.len(), "it holds no value".to_owned())),
+        Ok(_) => return None,
+        Err(error) => error,
+    };
+    if matches!(error.kind(), ParseErrorKind::NestingDepthExceeded)
+        || is_json5 && crate::deep_json::from_str::<serde::de::IgnoredAny>(text).is_ok()
+    {
+        return None;
+    }
+    Some((error.range().start, error.kind().to_string()))
+}
+
+fn holds_json5(path: &str) -> bool {
+    let name = crate::lang::name_of(path).to_ascii_lowercase();
+    name == ".babelrc" || name.rsplit_once('.').is_some_and(|(_, end)| end == "json5")
 }
 
 pub(crate) fn json_duplicate_keys(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) -> Option<Finding> {

@@ -272,8 +272,8 @@ export const ruleDocs: Record<string, RuleDoc> = {
   },
   "json-syntax": {
     flags: [
-      "`.json`, `.geojson` and `.webmanifest` files that do not parse as strict JSON. Files that are JSON with comments by convention are not checked, such as `tsconfig.json`, `tsconfig.*.json`, `jsconfig.json`, `settings.json`, `.eslintrc.json`, `devcontainer.json`, `biome.json`, `turbo.json`, `deno.json`, `renovate.json`, `.oxlintrc.json`, `.jsonc` and `.json5`. JSON Lines files (`.jsonl`) are skipped.",
-      "Comments and trailing commas are allowed in files whose tool reads them: `appsettings*.json`, `api-extractor*.json`, `tsconfig-*.json`, `cspell.json`, `.cspell.json`, `cspell.config.json`, `typedoc.json`, `.mocharc.json`, `.oxfmtrc.json`, `asv.conf.json` and `bundleconfig.json`. Any other mistake in them is reported.",
+      "`.json`, `.geojson` and `.webmanifest` files that do not parse as strict JSON. JSON Lines files (`.jsonl`) are skipped.",
+      "Comments and trailing commas are allowed in `.jsonc` and `.code-workspace` files and in files whose tool reads them: `tsconfig.json`, `tsconfig.*.json`, `jsconfig.json`, `settings.json`, `.eslintrc.json`, `devcontainer.json`, `biome.json`, `turbo.json`, `deno.json`, `renovate.json`, `.oxlintrc.json`, `.swcrc`, `appsettings*.json`, `api-extractor*.json`, `tsconfig-*.json`, `cspell.json`, `.cspell.json`, `cspell.config.json`, `typedoc.json`, `.mocharc.json`, `.oxfmtrc.json`, `asv.conf.json` and `bundleconfig.json`. Any other mistake in them is reported, but not that such a settings file is empty. `.json5` files and `.babelrc` are read as JSON5.",
       "A file with a byte that is not UTF-8, such as one in Latin-1, is reported, because JSON has to be UTF-8. A file in UTF-16 with a byte order mark is read as text.",
     ],
     example: {
@@ -289,7 +289,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
   "json-duplicate-keys": {
     flags: [
       'A key that stands twice in one object, also deep inside the file. JSON readers do not agree on what that means: most keep the last value and drop the others without a word. Every repeated key is reported with the line of the first one. Two spellings of one key, such as `"\\u0061"` and `"a"`, are the same key.',
-      "All JSON files are read: `package.json`, `tsconfig.json`, `.jsonc`, `.json5` and the files that `json-syntax` leaves alone because they may hold comments. A file that does not parse is left to `json-syntax`, and JSON Lines files (`.jsonl`) are skipped.",
+      "All JSON files are read: `package.json`, `tsconfig.json`, `.jsonc`, `.json5` and the files that may hold comments. A file that does not parse is left to `json-syntax`, and JSON Lines files (`.jsonl`) are skipped.",
       'The key `"//"` may repeat, because `package.json` files use it for notes.',
     ],
     example: {
