@@ -119,8 +119,14 @@ fn a_dependency_whose_library_is_not_known_is_a_guess_that_fix_keeps() {
     );
     let fixed = said(&deadcode(dir.path(), &["--lang", "rust", "--fix"]));
     assert!(fixed.contains("kept 1 Rust dependency"), "{fixed}");
+    assert!(fixed.contains("run `cargo fetch` and run again"), "{fixed}");
     let left = std::fs::read_to_string(dir.path().join("Cargo.toml")).unwrap();
     assert!(left.contains("tokio_wasi"), "{left}");
+    let from_git = manifest("tool = { git = \"https://example.test/tool\" }\n");
+    std::fs::write(dir.path().join("Cargo.toml"), from_git).unwrap();
+    let fixed = said(&deadcode(dir.path(), &["--lang", "rust", "--fix"]));
+    assert!(fixed.contains("libraries; check them by hand"), "{fixed}");
+    assert!(!fixed.contains("cargo fetch"), "{fixed}");
 }
 
 #[test]

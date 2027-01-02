@@ -842,9 +842,17 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
             } else {
                 "dependencies"
             };
+            let is_missing = |finding: &report::Finding| {
+                finding.is_guess && finding.message.ends_with(rust::NOT_DOWNLOADED)
+            };
+            let advice = if unused.iter().any(is_missing) {
+                "run `cargo fetch` and run again, or check them by hand"
+            } else {
+                "check them by hand"
+            };
             writeln!(
                 err,
-                "rasp deadcode: kept {guesses} Rust {noun} because rasp cannot look up the names of their libraries; run `cargo fetch` and run again, or check them by hand"
+                "rasp deadcode: kept {guesses} Rust {noun} because rasp cannot look up the names of their libraries; {advice}"
             )?;
         }
     }
