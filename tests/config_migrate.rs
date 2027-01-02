@@ -100,7 +100,7 @@ fn black_isort_and_flake8_move_into_pyproject_and_the_old_configs_go() {
     assert!(!repo.exists(".flake8"));
     assert_eq!(
         repo.read("pyproject.toml"),
-        "[project]\nname = \"shop\"\nversion = \"0.1.0\"\n\n[tool.ruff]\nline-length = 100\nextend-exclude = [\".venv\", \"generated\"]\n\n[tool.ruff.format]\nquote-style = \"preserve\"\n\n[tool.ruff.lint]\nselect = [\"E\", \"F\", \"W\"]\nignore = [\"E203\"]\nextend-select = [\"I\"]\n\n[tool.ruff.lint.isort]\nknown-first-party = [\"shop\"]\n"
+        "[project]\nname = \"shop\"\nversion = \"0.1.0\"\n\n[tool.ruff]\nline-length = 100\n\n[tool.ruff.format]\nquote-style = \"preserve\"\nexclude = [\"**/.venv/**\", \"**/generated/**\"]\n\n[tool.ruff.lint]\nselect = [\"E\", \"F\", \"W\"]\nignore = [\"E203\"]\nextend-select = [\"I\"]\n\n[tool.ruff.lint.isort]\nknown-first-party = [\"shop\"]\n"
     );
 }
 
@@ -550,7 +550,7 @@ fn the_flake8_rule_that_ruff_does_not_have_is_named() {
 fn an_array_that_ruff_already_has_keeps_its_comments_and_layout() {
     let repo = Repo::new(&[(
         "pyproject.toml",
-        "[tool.black]\nextend-exclude = \"generated\"\n\n[tool.ruff]\nextend-exclude = [\n    # made by protoc\n    \"proto\",\n    \"build\", # output\n]\n",
+        "[tool.black]\nextend-exclude = \"generated\"\n\n[tool.ruff.format]\nexclude = [\n    # made by protoc\n    \"proto\",\n    \"build\", # output\n]\n",
     )]);
     drop(repo.rasp(&["config", "migrate"]));
     let written = repo.read("pyproject.toml");
@@ -1229,6 +1229,33 @@ fn a_part_of_a_path_in_an_exclude_of_black_holds_at_every_depth() {
         drop(repo.rasp(&["fmt"]));
         assert_eq!(repo.read(path), "x = {  }\n", "{out}");
         assert_eq!(repo.read("b.py"), "x = {}\n", "{out}");
+    }
+}
+
+#[test]
+fn a_file_that_black_leaves_out_is_still_linted() {
+    let text = "import os\nx = {  }\n";
+    for (key, regex) in [
+        ("extend-exclude", "/snapshots/"),
+        ("exclude", "snap"),
+        ("force-exclude", "^/app/snapshots/a\\.py$"),
+    ] {
+        let config =
+            format!("[tool.black]\n{key} = '{regex}'\n\n[tool.ruff.lint]\nselect = [\"F\"]\n");
+        let path = "app/snapshots/a.py";
+        let repo = Repo::new(&[("pyproject.toml", &config), (path, text)]);
+        let lint = || {
+            repo.rasp_with(&["lint", "--output-format", "concise"], None)
+                .1
+        };
+        let before = lint();
+        assert!(before.contains("F401"), "{before}");
+        let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+        assert!(out.contains("removed [tool.black]"), "{out}");
+        let after = lint();
+        assert!(after.contains("F401"), "{key} = {regex}: {out}\n{after}");
+        drop(repo.rasp(&["fmt"]));
+        assert_eq!(repo.read(path), text, "{key} = {regex}: {out}");
     }
 }
 
