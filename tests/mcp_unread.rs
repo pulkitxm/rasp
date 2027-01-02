@@ -241,6 +241,35 @@ fn mcp_lint_names_the_files_it_skipped() {
 }
 
 #[test]
+fn a_long_list_says_how_many_entries_it_left_out() {
+    let names: Vec<String> = (0..60).map(|at| format!("late{at:02}.js")).collect();
+    let bad: Vec<String> = (0..55).map(|at| format!("bad{at:02}.js")).collect();
+    let mut files: Vec<(&str, &[u8])> = Vec::new();
+    for name in &names {
+        files.push((name, b"const a = \"\0\";\n"));
+    }
+    for name in &bad {
+        files.push((name, b"const = ;\n"));
+    }
+    let project = project(&files);
+    let calls = [
+        ("check", json!({})),
+        ("fix", json!({ "dry_run": true })),
+        ("format", json!({ "dry_run": true })),
+    ];
+    let answers = answers(project.path(), &calls);
+    for ((name, _), answer) in calls.iter().zip(answers.iter().skip(1)) {
+        let content = &answer["result"]["structuredContent"];
+        assert_eq!(content["skipped"].as_array().unwrap().len(), 50, "{name}");
+        assert_eq!(content["skipped_omitted"], 10, "{name}: {content}");
+        assert!(content.get("left_out_omitted").is_none(), "{name}");
+    }
+    let formatted = &answers[3]["result"]["structuredContent"];
+    assert_eq!(formatted["failed"].as_array().unwrap().len(), 50);
+    assert_eq!(formatted["failed_omitted"], 5, "{formatted}");
+}
+
+#[test]
 fn explain_knows_every_id_that_a_tool_answers_with() {
     let project = project(&[
         (

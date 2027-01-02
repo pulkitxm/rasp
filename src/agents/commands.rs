@@ -10,7 +10,8 @@ use serde_json::{Value, json};
 use super::changed_files;
 use super::mcp::{
     CANCELLED, FILES, LEFT_OUT, ToolError, ToolResult, bool_arg, diagnostic_schema, failed_schema,
-    limited, path_args, paths_schema, project, read_only, shorten, skipped_schema,
+    limited, omitted_schema, path_args, paths_schema, project, put_lists, read_only, shorten,
+    skipped_schema,
 };
 use crate::preview::DIFF_FILE;
 use crate::{child, engine};
@@ -31,8 +32,11 @@ fn findings_schema() -> Value {
             "fixed": { "type": "integer", "description": "Problems that were fixed, or would be with `dry_run`; 0 when a linter did not say how many" },
             "files_fixed": { "type": "integer", "description": "Files that the fixes changed, or would change with `dry_run`" },
             "failed": { "type": "array", "items": {}, "description": "Files or tools that could not run; these files were not checked" },
+            "failed_omitted": omitted_schema("failed"),
             "skipped": skipped_schema(),
+            "skipped_omitted": omitted_schema("skipped"),
             "left_out": { "type": "array", "items": { "type": "string" }, "description": LEFT_OUT },
+            "left_out_omitted": omitted_schema("left_out"),
             "diff": { "type": "string", "description": "Only with `dry_run`" }
         },
         "required": ["dry_run", "diagnostics", "omitted", "errors", "warnings", "files_checked", "fixed", "files_fixed", "failed", "skipped", "left_out"]
@@ -87,8 +91,11 @@ pub(super) fn tools() -> Vec<Value> {
                             "required": ["path", "message"]
                         }
                     },
+                    "failed_omitted": omitted_schema("failed"),
                     "left_alone": { "type": "array", "items": { "type": "string" }, "description": "Files that may not be formatted, such as signed files, with the reason" },
+                    "left_alone_omitted": omitted_schema("left_alone"),
                     "skipped": skipped_schema(),
+                    "skipped_omitted": omitted_schema("skipped"),
                     "diff": { "type": "string", "description": "Only with `dry_run`" }
                 },
                 "required": ["dry_run", "files", "omitted", "failed", "left_alone", "skipped"]
@@ -139,7 +146,8 @@ pub(super) fn tools() -> Vec<Value> {
                         }
                     },
                     "omitted": { "type": "integer", "description": "Entries left out of `unused`" },
-                    "failed": failed_schema("What could not be read, so `unused` can be wrong")
+                    "failed": failed_schema("What could not be read, so `unused` can be wrong"),
+                    "failed_omitted": omitted_schema("failed")
                 },
                 "required": ["unused", "omitted", "failed"]
             },
@@ -327,38 +335,38 @@ pub(super) fn findings(command: &str, args: &Value, cancelled: &AtomicBool) -> T
             .iter()
             .filter_map(|part| part.get("path").cloned()),
     );
-    let skipped = limited(items(report.get("skipped"))).0;
     let mut answer = json!({
         "diagnostics": diagnostics,
         "omitted": omitted,
         "errors": count(&report, "/summary/errors"),
         "warnings": count(&report, "/summary/warnings"),
-        "files_checked": count(&report, "/filesChecked"),
-        "left_out": limited(left_out).0
+        "files_checked": count(&report, "/filesChecked")
     });
-    if let Some(answer) = answer.as_object_mut() {
-        if command == "check" {
-            let failed = items(report.get("failed"));
-            let failed: Vec<&Value> = failed.iter().filter_map(|f| f.get("message")).collect();
-            let named =
-                |file: &Value| json!({ "path": file.get("path"), "reason": file.get("reason") });
-            let skipped: Vec<Value> = skipped.iter().map(named).collect();
-            drop(answer.insert("failed".to_owned(), json!(failed)));
-            drop(answer.insert("skipped".to_owned(), json!(skipped)));
-        } else {
-            let failed = all_failures(&report, previewed.as_ref());
-            let applied = count(fixes, "/summary/fixesApplied").as_u64().unwrap_or(0);
-            let files_fixed = count(fixes, "/summary/filesFixed");
-            drop(answer.insert("dry_run".to_owned(), json!(dry_run)));
-            drop(answer.insert("fixed".to_owned(), json!(applied)));
-            drop(answer.insert("files_fixed".to_owned(), files_fixed));
-            drop(answer.insert("failed".to_owned(), json!(failed)));
-            drop(answer.insert("skipped".to_owned(), json!(skipped)));
-        }
+    let skipped = items(report.get("skipped"));
+    let mut failed = all_failures(&report, previewed.as_ref());
+    if command == "check" {
+        failed = failed
+            .iter()
+            .filter_map(|f| f.get("message").cloned())
+            .collect();
+    } else if let Some(answer) = answer.as_object_mut() {
+        drop(answer.insert("dry_run".to_owned(), json!(dry_run)));
+        let applied = count(fixes, "/summary/fixesApplied").as_u64().unwrap_or(0);
+        drop(answer.insert("fixed".to_owned(), json!(applied)));
+        drop(answer.insert(
+            "files_fixed".to_owned(),
+            count(fixes, "/summary/filesFixed"),
+        ));
         if let Some(diff) = diff {
             drop(answer.insert("diff".to_owned(), json!(diff)));
         }
     }
+    let lists = [
+        ("failed", failed),
+        ("skipped", skipped),
+        ("left_out", left_out),
+    ];
+    put_lists(&mut answer, lists);
     Ok(answer)
 }
 
@@ -369,27 +377,20 @@ pub(super) fn format(args: &Value, cancelled: &AtomicBool) -> ToolResult {
     let report = runner.json(&["fmt", "--check", "--output-format", "json"], false)?;
     let mut files: Vec<String> = Vec::new();
     let mut failed = Vec::new();
-    let mut left_alone: Vec<String> = Vec::new();
-    let mut skipped = Vec::new();
-    for entry in items(report.get("skipped")) {
-        skipped.push(json!({ "path": entry.get("path"), "reason": entry.get("reason") }));
-    }
+    let mut left_alone = Vec::new();
+    let skipped = items(report.get("skipped"));
     for entry in items(report.get("diagnostics")) {
         let text = |key: &str| entry.get(key).and_then(Value::as_str).unwrap_or_default();
         let path = engine::relative(&runner.root, Path::new(text("filename")));
         if text("code") != "unformatted" {
             failed.push(json!({ "path": path, "message": text("message") }));
         } else if let Some(keep) = crate::keep::named_in(text("message")) {
-            left_alone.push(format!("{path}: {}", keep.note()));
+            left_alone.push(Value::String(format!("{path}: {}", keep.note())));
         } else if !files.contains(&path) {
             files.push(path);
         }
     }
-    let mut result = json!({
-        "dry_run": dry_run,
-        "left_alone": left_alone,
-        "skipped": limited(skipped).0
-    });
+    let mut result = json!({ "dry_run": dry_run });
     if dry_run {
         let printed = runner.run(&["fmt", "--diff"], false)?;
         let diff: String = String::from_utf8_lossy(&printed.stdout)
@@ -425,10 +426,15 @@ pub(super) fn format(args: &Value, cancelled: &AtomicBool) -> ToolResult {
     }
     let (files, omitted) = limited(files.into_iter().map(Value::String).collect());
     if let Some(result) = result.as_object_mut() {
-        drop(result.insert("failed".to_owned(), json!(failed)));
         drop(result.insert("files".to_owned(), json!(files)));
         drop(result.insert("omitted".to_owned(), json!(omitted)));
     }
+    let lists = [
+        ("failed", failed),
+        ("left_alone", left_alone),
+        ("skipped", skipped),
+    ];
+    put_lists(&mut result, lists);
     Ok(result)
 }
 
@@ -459,7 +465,9 @@ pub(super) fn deadcode(args: &Value, cancelled: &AtomicBool) -> ToolResult {
         }
     }
     let (unused, omitted) = limited(unused);
-    Ok(json!({ "unused": unused, "omitted": omitted, "failed": items(report.get("failed")) }))
+    let mut answer = json!({ "unused": unused, "omitted": omitted });
+    put_lists(&mut answer, [("failed", items(report.get("failed")))]);
+    Ok(answer)
 }
 
 fn unused_entry(path: Option<&Value>, kind: Option<&Value>, entry: &Value) -> Value {
