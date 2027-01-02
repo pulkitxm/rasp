@@ -11,6 +11,7 @@ use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use serde_json::Value as Json;
 
+pub(crate) use self::above::expanded;
 use self::manifests::Format;
 use self::names::Names;
 use super::{Upstream, Workspace, detect, global_files};
@@ -49,12 +50,27 @@ impl Sources {
 #[derive(Debug, Clone, Default)]
 struct Aliases {
     targets: BTreeMap<String, BTreeSet<PathBuf>>,
+    patterns: BTreeMap<String, BTreeSet<String>>,
     lengths: BTreeSet<usize>,
     sources: Sources,
 }
 
 impl Aliases {
+    fn is_empty(&self) -> bool {
+        self.targets.is_empty() && self.patterns.is_empty()
+    }
+
     fn add(&mut self, needle: &str, target: PathBuf) {
+        let is_filled = self.sources == Sources::Scripts && !needle.is_empty();
+        let pattern = target
+            .to_str()
+            .filter(|text| is_filled && text.contains('*') && !text.ends_with("/*"))
+            .map(str::to_owned);
+        if let Some(pattern) = pattern {
+            let patterns = self.patterns.entry(needle.to_owned()).or_default();
+            _ = patterns.insert(pattern);
+            return;
+        }
         _ = self.lengths.insert(needle.len());
         let targets = self.targets.entry(needle.to_owned()).or_default();
         _ = targets.insert(target);
@@ -71,6 +87,20 @@ impl Aliases {
         });
         let found = starts.filter_map(|start| self.targets.get(start));
         found.flatten().collect()
+    }
+
+    fn filled_by(&self, names: &Names) -> BTreeSet<PathBuf> {
+        let mut found = BTreeSet::new();
+        for (needle, patterns) in &self.patterns {
+            let rests = names
+                .of_kind(self.sources)
+                .filter_map(|name| name.strip_prefix(needle.as_str()));
+            for rest in rests {
+                let filled = patterns.iter().map(|text| text.replacen('*', rest, 1));
+                found.extend(filled.map(PathBuf::from));
+            }
+        }
+        found
     }
 }
 
@@ -840,7 +870,7 @@ impl Reader<'_> {
         if mentions.is_broken && manifest.starts_with(&self.dir) {
             self.doubt(manifest, "cannot be understood");
         }
-        if !mentions.aliases.targets.is_empty() {
+        if !mentions.aliases.is_empty() {
             self.aliases.push(Arc::clone(&mentions.aliases));
         }
         let wanted = mentions.wanted_of_maven.iter().cloned();
@@ -977,8 +1007,11 @@ impl Reader<'_> {
             let mut left = vec![self.dir.clone()];
             while let Some(folder) = left.pop() {
                 let names = self.known.names_in(&folder);
-                for target in aliases.used_by(&names) {
-                    let found = found_at(Path::new(""), &target.to_string_lossy());
+                let used = aliases.used_by(&names).into_iter();
+                let used = used.map(|target| found_at(Path::new(""), &target.to_string_lossy()));
+                let filled = aliases.filled_by(&names).into_iter();
+                let filled = filled.map(|path| path.ancestors().take(2).find_map(real));
+                for found in used.chain(filled) {
                     let Some(dir) = found.and_then(|target| self.use_alias(&target)) else {
                         continue;
                     };

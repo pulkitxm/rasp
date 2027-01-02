@@ -79,7 +79,7 @@ fn projects_of_gradle(settings: &str, folder: &Path) -> BTreeMap<String, PathBuf
     found
 }
 
-fn expanded(folder: &Path, pattern: &str) -> Vec<PathBuf> {
+pub(crate) fn expanded(folder: &Path, pattern: &str) -> Vec<PathBuf> {
     let mut found = vec![folder.to_path_buf()];
     for part in pattern.split('/').filter(|part| !matches!(*part, "" | ".")) {
         if part == "**" {
@@ -690,7 +690,7 @@ impl Reader<'_> {
             .as_ref()
             .map_or_default(|path| self.known.workspace_of_go(path));
         self.follow_replaced(&own, &workspace.replaced);
-        if !workspace.modules.targets.is_empty() {
+        if !workspace.modules.is_empty() {
             self.aliases.push(Arc::clone(&workspace.modules));
         }
     }
