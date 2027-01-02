@@ -127,3 +127,52 @@ pub(crate) fn like_biome(rule: &str, level: &str) -> Value {
         _ => level,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use super::RULES;
+    use crate::diagnostic::Severity;
+    use crate::rules::CATALOG;
+
+    #[test]
+    fn strict_turns_on_the_rules_of_check_that_biome_has_on_by_default() {
+        let wanted: BTreeSet<&str> = RULES
+            .iter()
+            .filter(|rule| rule.recommended && rule.group != "nursery")
+            .flat_map(|rule| rule.native.iter().copied())
+            .collect();
+        let copied: BTreeSet<&str> = RULES
+            .iter()
+            .flat_map(|rule| rule.native.iter().copied())
+            .collect();
+        let on: BTreeSet<&str> = CATALOG
+            .iter()
+            .filter(|rule| copied.contains(rule.id) && rule.strict != Severity::Off)
+            .map(|rule| rule.id)
+            .collect();
+        assert_eq!(on, wanted);
+    }
+
+    #[test]
+    fn the_guide_names_every_rule_that_only_biome_has_on_by_default() {
+        let guide =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("site/src/data/guides/lint.ts");
+        let guide = std::fs::read_to_string(guide).unwrap();
+        let named: BTreeSet<&str> = guide
+            .lines()
+            .filter(|line| line.trim_start().starts_with("\"For "))
+            .flat_map(|line| line.split('`').skip(1).step_by(2))
+            .collect();
+        let missing: BTreeSet<&str> = RULES
+            .iter()
+            .filter(|rule| rule.recommended && rule.group != "nursery")
+            .filter(|rule| rule.equal.is_empty() && rule.native.is_empty())
+            .filter(|rule| rule.within.is_none() && !rule.is_syntax)
+            .filter(|rule| rule.language != Some("biome"))
+            .map(|rule| rule.name)
+            .collect();
+        assert_eq!(named, missing);
+    }
+}

@@ -461,110 +461,110 @@ pub(crate) const CATALOG: &[Meta] = &[
         "Finds backslashes in CSS strings that do nothing",
         true,
     ),
-    copied(
+    strict(
         "html-access-key",
         "Finds `accesskey` attributes, which clash with keyboard shortcuts",
         true,
     ),
-    copied(
+    strict(
         "html-alt-text",
         "Finds images and other media without a text alternative",
         false,
     ),
-    copied(
+    strict(
         "html-ambiguous-anchor-text",
         "Finds links whose text says nothing, such as `click here`",
         false,
     ),
-    copied(
+    strict(
         "html-anchor-content",
         "Finds links without content for screen readers",
         true,
     ),
-    copied(
+    strict(
         "html-aria-activedescendant-with-tabindex",
         "Finds `aria-activedescendant` without `tabindex`",
         false,
     ),
-    copied(
+    strict(
         "html-aria-hidden-on-focusable",
         "Finds `aria-hidden=\"true\"` on elements that take the focus",
         true,
     ),
-    copied(
+    strict(
         "html-aria-props-for-role",
         "Finds roles without the ARIA attributes that they require",
         false,
     ),
-    copied(
+    strict(
         "html-aria-props-supported-by-role",
         "Finds ARIA attributes that the role does not support",
         false,
     ),
-    copied(
+    strict(
         "html-aria-unsupported-elements",
         "Finds ARIA attributes on elements that do not support them",
         true,
     ),
-    copied("html-autofocus", "Finds `autofocus` attributes", true),
-    copied("html-button-type", "Finds buttons without a `type`", false),
-    copied(
+    strict("html-autofocus", "Finds `autofocus` attributes", true),
+    strict("html-button-type", "Finds buttons without a `type`", false),
+    strict(
         "html-distracting-elements",
         "Finds `<marquee>` and `<blink>`",
         true,
     ),
-    copied(
+    strict(
         "html-duplicate-attributes",
         "Finds an attribute that stands twice on one element",
         false,
     ),
-    copied(
+    strict(
         "html-focusable-interactive",
         "Finds interactive roles on elements that cannot take the focus",
         false,
     ),
-    copied(
+    strict(
         "html-header-scope",
         "Finds `scope` on elements other than `<th>`",
         true,
     ),
-    copied(
+    strict(
         "html-heading-content",
         "Finds headings without content for screen readers",
         false,
     ),
-    copied("html-html-lang", "Finds `<html>` without `lang`", false),
+    strict("html-html-lang", "Finds `<html>` without `lang`", false),
     copied(
         "html-iframe-sandbox",
         "Finds `<iframe>` without `sandbox`",
         false,
     ),
-    copied(
+    strict(
         "html-iframe-title",
         "Finds `<iframe>` without `title`",
         false,
     ),
-    copied(
+    strict(
         "html-interactive-element-to-noninteractive-role",
         "Finds interactive elements with a role that is not interactive",
         true,
     ),
-    copied(
+    strict(
         "html-key-with-click-events",
         "Finds click handlers without a handler for the keyboard",
         false,
     ),
-    copied(
+    strict(
         "html-key-with-mouse-events",
         "Finds mouse handlers without a handler for the focus",
         false,
     ),
-    copied(
+    strict(
         "html-label-without-control",
         "Finds labels without text or without a control",
         false,
     ),
-    copied(
+    strict(
         "html-media-caption",
         "Finds audio and video without captions",
         false,
@@ -574,23 +574,23 @@ pub(crate) const CATALOG: &[Meta] = &[
         "Finds event handlers on elements that are not interactive",
         false,
     ),
-    copied(
+    strict(
         "html-noninteractive-element-to-interactive-role",
         "Finds elements that are not interactive but have an interactive role",
         true,
     ),
-    copied(
+    strict(
         "html-noninteractive-tabindex",
         "Finds `tabindex` on elements that are not interactive",
         true,
     ),
-    copied("html-positive-tabindex", "Finds `tabindex` above 0", true),
-    copied(
+    strict("html-positive-tabindex", "Finds `tabindex` above 0", true),
+    strict(
         "html-redundant-alt",
         "Finds `alt` texts with words such as `image` or `photo`",
         false,
     ),
-    copied(
+    strict(
         "html-redundant-roles",
         "Finds roles that the element already has",
         true,
@@ -600,18 +600,18 @@ pub(crate) const CATALOG: &[Meta] = &[
         "Forbids the elements that you name",
         false,
     ),
-    copied("html-script-url", "Finds `javascript:` links", false),
-    copied(
+    strict("html-script-url", "Finds `javascript:` links", false),
+    strict(
         "html-semantic-elements",
         "Finds roles for which HTML has an element",
         false,
     ),
-    copied(
+    strict(
         "html-static-element-interactions",
         "Finds event handlers on elements without a role",
         false,
     ),
-    copied(
+    strict(
         "html-svg-without-title",
         "Finds `<svg>` elements without a title",
         false,
@@ -621,28 +621,28 @@ pub(crate) const CATALOG: &[Meta] = &[
         "Finds scripts that block the page",
         false,
     ),
-    copied("html-valid-anchor", "Finds links that lead nowhere", false),
-    copied(
+    strict("html-valid-anchor", "Finds links that lead nowhere", false),
+    strict(
         "html-valid-aria-props",
         "Finds ARIA attributes that do not exist",
         true,
     ),
-    copied(
+    strict(
         "html-valid-aria-role",
         "Finds roles that do not exist",
         true,
     ),
-    copied(
+    strict(
         "html-valid-aria-values",
         "Finds ARIA attributes with values that are not allowed",
         false,
     ),
-    copied(
+    strict(
         "html-valid-autocomplete",
         "Finds `autocomplete` with values that are not allowed",
         false,
     ),
-    copied(
+    strict(
         "html-valid-lang",
         "Finds `lang` with a language or country that does not exist",
         false,
