@@ -1,0 +1,31 @@
+@freestanding(expression) public macro A<T>(_ a: T) -> (T, String) = #externalMacro(module: "A", type: "B")
+@attached(member, names: named(x), prefixed(_)) macro B() = #x
+public actor C<each T, let N: Int>: ~Copyable where repeat each T: D {
+  nonisolated(unsafe) let a = 1
+  private(set) public weak var b: Int? { willSet(x) { } didSet { } }
+  init?(a b: consuming Int, _ c: inout sending Int = 1, d: borrowing Int...) throws(E) { }
+  deinit { }
+  subscript(a: Int) -> Int { get async throws { 1 } _modify { yield &a } }
+  static func + (a: C, b: C) -> C { a }
+  func e() async throws -> some F<Int> & G { try await a! }
+}
+func f(_ a: (repeat each T) -> Void, b: @escaping @Sendable () async -> any P) { }
+let x = if a { 1 } else { 2 }
+let y = switch a { case .b(let c, _) where c > 1, .d: 1; default: 2 }
+guard let a, case .b? = c, #available(iOS 1, *) else { return }
+do { try a() } catch E.b(let c) where c { } catch { }
+for await case let a? in b where a { }
+let z = { [weak self, a = b] (c: Int, d) async throws -> Int in c }
+a.b?.c[1, 2](d) { } e: { }
+#if os(iOS) && !DEBUG
+  a()
+#elseif canImport(B)
+  b()
+#endif
+let k = \A.b?.c[0]; let l = a as? B ?? c; let m: [String: [Int]?] = [:]
+extension A: @unchecked Sendable, @retroactive B { }
+precedencegroup P { associativity: left higherThan: Q }
+infix operator <>: P
+protocol Q<A>: AnyObject { associatedtype A = Int where A: B; var c: Int { get set } }
+repeat { defer { a() } } while b
+label: while true { continue label }

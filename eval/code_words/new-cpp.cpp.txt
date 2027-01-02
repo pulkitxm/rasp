@@ -1,0 +1,25 @@
+export module a.b:c;
+import <vector>;
+template <typename T, auto N = 1, template <typename...> class... C> requires A<T> && (sizeof...(C) > 1)
+concept D = requires(T a, int &&b) { typename T::x; { a + b } noexcept -> E<int>; requires true; };
+struct [[nodiscard("a")]] alignas(8) F final : public virtual G<T>, private H {
+  using I = J; using K::L; friend class M; static constexpr inline int n{1}; int o : 3 = 1; mutable int p[2];
+  constexpr explicit(true) F(int a = 1) noexcept(false) try : G<T>(a), q{b} { } catch (...) { }
+  F(const F &) = delete("why"); virtual ~F() = 0; operator bool() const & { return r; } auto operator<=>(const F &) const = default;
+  template <typename Self> auto s(this Self &&self, auto... t) -> decltype(auto) { return (t + ... + 1); }
+};
+enum class U : unsigned char { A = 1, B [[deprecated]], };
+namespace v::inline w { consteval int x() { if consteval { return 1; } else { return 2; } } }
+int y(int a, ...) {
+  auto l = []<typename T>(T &&a, int b = 1) mutable static constexpr -> int { return a; };
+  for (int i = 0; auto &[c, d] : e) { } if (auto f = g(); f > 1) [[likely]] { } else if (h) { }
+  switch (a) { case 1: [[fallthrough]]; case 2: { break; } default: ; } do { } while (0); while (true) continue; goto z; z: ;
+  co_await i; co_yield j; co_return; try { throw 1; } catch (const A &e) { } new (p) int[3]{1}; delete[] q; static_assert(true, "a");
+  a = b ? c : d; *a->b.*c = ~d; x<int>::template y<1>(); R"a(b)a"; 1'000ull; u8'a'; L"b" "c"; asm volatile("a" : "=r"(b) : : "c"); (int)a; sizeof(int); int (*fp)(int) = &a; int A::*m;
+}
+extern "C" { void z(void); } template class A<int>; template <> struct B<int *> { }; typedef unsigned long long C; extern template struct D<int>;
+#if defined(A) && B > 1
+#define C(a, ...) a##b #a __VA_OPT__(, ) __VA_ARGS__
+#elifdef D
+#pragma once
+#endif

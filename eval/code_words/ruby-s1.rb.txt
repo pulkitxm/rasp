@@ -1,0 +1,3 @@
+foo.bar { |x| x }.baz { |y| y }.qux do |z|
+  z
+end

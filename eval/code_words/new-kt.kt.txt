@@ -1,0 +1,32 @@
+@file:JvmName("A")
+
+package a
+
+context(c: C)
+value class A<out T : Any, reified U>(private val a: T, vararg b: Int = 1) : B by c, D(1) where T : E, U : F {
+  constructor(a: Int) : this(a, 2) { b() }
+  companion object { const val X = 1 }
+  var d: Int by lazy { 1 }
+    private set
+  val e get() = field
+  inner class G
+  init { a() }
+}
+data object O
+fun interface F { fun a() }
+typealias T<A> = (A, Int) -> suspend () -> Unit
+suspend inline fun <T> A.b(crossinline c: T.() -> Unit, noinline d: Int = 1): T? = when (val x = c) {
+  is A if x.y > 1 -> 1
+  !in 1..<3, is B -> null
+  else if a -> 2
+  else -> throw E()
+}
+enum class E(val a: Int) { A(1) { override fun x() = 1 }, B(2); abstract fun x(): Int }
+val f = fun(a: Int): Int { return a }
+val g = a?.b!!::c as? D ?: return@x
+val h = i
+val j = object : K(), L { }
+fun m() { for ((a, b) in c) { } ; do { a } while (b) ; l@ while (true) { break@l } ; try { a } catch (e: E) { } finally { } }
+val n = if (a) b else if (c) d else e
+annotation class Z(vararg val a: String)
+val o = ::p; val q = a[1, 2]; val r = -a++ + !b

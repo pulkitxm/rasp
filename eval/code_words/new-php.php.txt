@@ -1,0 +1,34 @@
+<?php
+
+declare(strict_types=1);
+
+namespace A\B;
+
+use C\{D, function e, const F as G};
+
+#[H(1, i: 2)]
+final readonly class J extends K implements L, M
+{
+    use N, O { N::a insteadof O; O::b as protected c; }
+    public const string P = 'q', R = self::P . 'x';
+    case S = 1;
+    public private(set) string $t = 'u' { get => $this->t; set(string $v) { $this->t = $v; } }
+    public function __construct(private readonly ?int $w = null, protected int|string &...$x) {}
+    abstract protected static function y(): static|false;
+}
+enum Z: string implements A { case B = 'b'; const C = self::B; }
+$a = match (true) { $b, $c => 1, default => throw new D() };
+$e = fn(int $f): int => $f ?? $g?->h ?: $i <=> $j;
+$k = function () use (&$l, $m): void { yield $n => $o; yield from $p; };
+$q = $r |> strlen(...) |> (fn($x) => $x);
+['a' => $s, 'b' => [$t, , $u]] = $v;
+$w = new class(1) extends X { };
+foreach ($a as ['x' => $b]) { continue 2; }
+try { } catch (A | B) { } finally { }
+echo <<<"X"
+  a {$b['c']} ${d} $e[0] {$f->g()}
+  X, "h$i->j k", `l $m`;
+static $n = 1; global $o; goto p; p: unset($q, $r[1]); print $s; $t = (int) $u . -$v ** 2;
+if ($a): b(); elseif ($c): d(); else: e(); endif;
+switch ($a) { case 1: case 2; break; default: }
+$x = clone $y; $z = $a instanceof B;

@@ -1,0 +1,42 @@
+package a;
+
+sealed interface S permits R, Q {}
+
+record R<T extends Number>(@A int a, String... b) implements S {
+  R {
+    a = 1;
+  }
+
+  static int c(Object o) {
+    return switch (o) {
+      case R(int x, var y) when x > 1 && y != null -> x;
+      case Integer i when i > 2 -> { yield i; }
+      case null, default -> 0;
+    };
+  }
+}
+
+non-sealed class Q implements S {
+  @interface A { int[] v() default {1, 2}; }
+
+  void d() throws E, F {
+    if (o instanceof R(var x, _) && x > 1) {}
+    for (var e : f) ;
+    try (var g = h(); i) {} catch (E | F e) {} finally {}
+    var t = """
+        a \
+        b
+        """;
+    Function<A, B> j = (final var k) -> k.<C>l()::m;
+    int[][] n = new int[3][];
+    a: while (true) break a;
+    label: { }
+    assert a : "b";
+    synchronized (this) {}
+    new Outer().new Inner<>(1) { { } };
+    int x = a ? b : c instanceof D d ? 1 : 2;
+    List<? super @B A> z = (A & B) c;
+  }
+}
+
+enum E { A(1) { void x() {} }, B, ; E(int... a) {} }
