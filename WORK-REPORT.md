@@ -75,5 +75,6 @@ All were proven with a program built from the branch. "0.1.10" says whether the 
   - Twelve `deadcode_*` programs, `oxlint_parity` and `grep_parity`: knip, vulture and oxlint are not installed here and ripgrep is too old. These comparisons were not made.
 - `scripts/bench.py count` against settings-with-review, set up as in CI: no command needs more than 0.1% more instructions (fmt rust +0.1%, all others +0.0% or less).
 - Every new test was seen failing without its repair, but for the row on pypy2 in `other_files_are_no_scripts`: there only the program without the repair was seen failing on such a script.
+- The branch wip-review-formatters-1 is still on GitHub: this environment answers 403 when a branch is deleted. Everything on it is in this branch, so it can be deleted.
 
 READY 0d5135fe1ddeadfcd1a6c25677b63ae2176a4565
