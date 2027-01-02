@@ -13,7 +13,7 @@ use super::remedies::PINNED;
 use super::site::Site;
 use super::sources::{Place, Projects, generated, installed};
 use super::styles::string_end;
-use super::tags::front_matter_end;
+use super::tags::{self, Dialect, front_matter_end};
 use crate::audit::discover::relative;
 use crate::diagnostic::LineIndex;
 
@@ -416,67 +416,33 @@ fn read(path: &Path) -> Option<String> {
     String::from_utf8(rasp_write::read_disk(path).ok()?).ok()
 }
 
-fn is_plain_title(tag: &str) -> bool {
-    tag.starts_with("<title")
-        && tag
-            .split_once('>')
-            .is_some_and(|(tag, _)| !tag.ends_with('/'))
-}
-
 fn only_styles<'a>(path: &Path, text: &'a str) -> Cow<'a, str> {
-    if !is_markup(path) {
+    let Some(dialect) = markup_of(path) else {
         return Cow::Borrowed(text);
-    }
-    let mut kept = vec![b' '; text.len()];
-    let lower = text.to_ascii_lowercase();
-    let mut at = front_matter_end(text);
-    let after = |from: usize, word: &str| {
-        lower
-            .get(from..)
-            .and_then(|rest| rest.find(word))
-            .map_or(lower.len(), |found| from + found)
     };
-    while let Some(open) = lower
-        .get(at..)
-        .and_then(|rest| rest.find('<'))
-        .map(|found| at + found)
-    {
-        let rest = lower.get(open..).unwrap_or_default();
-        let is = |name: &str| {
-            rest.strip_prefix(name).is_some_and(|rest| {
-                rest.starts_with(|c: char| c.is_whitespace() || matches!(c, '>' | '/'))
-            })
-        };
-        if rest.starts_with("<!--") {
-            at = after(open + 4, "-->");
-        } else if is("<script") {
-            at = after(open, "</script");
-        } else if is("<textarea") {
-            at = after(open, "</textarea");
-        } else if is("<title") && is_plain_title(text.get(open..).unwrap_or_default()) {
-            at = after(open, "</title");
-        } else if is("<style") {
-            let start = after(open, ">");
-            let end = after(start, "</style");
-            if let (Some(to), Some(from)) =
-                (kept.get_mut(start..end), text.as_bytes().get(start..end))
-            {
-                to.copy_from_slice(from);
-            }
-            at = end;
-        } else {
-            at = open;
+    let mut kept = vec![b' '; text.len()];
+    let start = front_matter_end(text);
+    for tag in tags::scan(text, dialect) {
+        let inside = tag.span.end..tag.close.unwrap_or(text.len());
+        if tag.name != "style" || tag.span.start < start {
+            continue;
         }
-        at = (at + 1).min(lower.len());
+        if let (Some(to), Some(from)) = (kept.get_mut(inside.clone()), text.as_bytes().get(inside))
+        {
+            to.copy_from_slice(from);
+        }
     }
     Cow::Owned(String::from_utf8(kept).unwrap_or_default())
 }
 
-fn is_markup(path: &Path) -> bool {
-    path.extension().is_some_and(|extension| {
-        ["html", "htm", "astro", "vue", "svelte"]
-            .iter()
-            .any(|known| extension.eq_ignore_ascii_case(known))
+fn markup_of(path: &Path) -> Option<Dialect> {
+    let extension = path.extension()?.to_str()?.to_ascii_lowercase();
+    Some(match extension.as_str() {
+        "html" | "htm" => Dialect::Html,
+        "astro" => Dialect::Astro,
+        "vue" => Dialect::Vue,
+        "svelte" => Dialect::Svelte,
+        _ => return None,
     })
 }
 
@@ -826,6 +792,10 @@ mod tests {
             ("a.html", "<!-- <style>", "</style> -->", 0),
             ("a.html", "<script>x = '<style>", "</style>'</script>", 0),
             ("a.html", "<styled>", "</styled>", 0),
+            ("a.html", "<pre data-code=\"<style>", "</style>\"></pre>", 0),
+            ("a.html", "<xmp><style>", "</style></xmp>", 0),
+            ("a.html", "<svg><title/><style>", "</style></svg>", 1),
+            ("a.vue", "<Title /><style scoped>", "</style>", 1),
         ] {
             let text = format!("{before}{face}{after}<p>ü</p>");
             let css = only_styles(Path::new(name), &text);
