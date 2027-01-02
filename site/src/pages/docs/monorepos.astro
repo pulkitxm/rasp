@@ -139,8 +139,8 @@ const sections: Section[] = [
       {
         list: [
           "Tables merge key by key, so a package can change one rule level and keep everything else.",
-          "These arrays are combined instead of replaced: `overrides`, `custom`, `files.exclude`, `fmt.overrides`, `schema.mappings`, `schema.rules` and `i18n.exclude`.",
-          "Globs in `files.exclude`, `[[overrides]]`, `[[custom]]` and `[[fmt.overrides]]` match from the directory of the file that declares them, so `packages/utils/**` in the root file keeps matching when you run rasp inside `packages/utils`.",
+          "These arrays are combined instead of replaced: `overrides`, `custom`, `files.exclude`, `fmt.exclude`, `fmt.overrides`, the lists of `[spell]`, `schema.mappings`, `schema.rules` and `i18n.exclude`.",
+          "Globs in `files.exclude`, `fmt.exclude`, `spell.exclude`, `[[overrides]]`, `[[custom]]` and `[[fmt.overrides]]` match from the directory of the file that declares them, so `packages/utils/**` in the root file keeps matching when you run rasp inside `packages/utils`.",
           "`root = true` at the top of a file stops the search there, so nothing above it applies.",
           "A `rasp.toml` inside a directory that the config above it excludes is read only when you run rasp inside that directory.",
           "A git repository inside another one, such as a submodule, follows the configs of the outer repository when you run rasp there. Run inside it, rasp stops at its own root.",
