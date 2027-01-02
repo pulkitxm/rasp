@@ -218,38 +218,35 @@ fn is_in_angles(page: &Page<'_>, id: usize) -> bool {
         && text(page.tree.following(id).next()).starts_with('>')
 }
 
-fn end_of_element(page: &Page<'_>, id: usize, name: &str) -> Option<usize> {
-    let mut depth = 1_usize;
-    let tags = page
-        .tree
-        .following(id)
-        .filter_map(|(id, token)| Some((id, tag(page, token)?)));
-    for (id, tag) in tags.filter(|(_, tag)| tag.name == name) {
-        if tag.is_end {
-            depth = depth.saturating_sub(1);
-        } else {
-            depth = depth.saturating_add(1);
-        }
-        if depth == 0 {
-            return Some(page.tree.after(id));
+fn ends_of_elements(page: &Page<'_>) -> FxHashMap<usize, usize> {
+    let mut open: FxHashMap<(Option<usize>, &str), Vec<usize>> = FxHashMap::default();
+    let mut ends = FxHashMap::default();
+    for (id, token) in page.tree.of(&[Kind::HtmlText]) {
+        let Some(tag) = tag(page, token) else {
+            continue;
+        };
+        let same = open.entry((token.parent, tag.name)).or_default();
+        if !tag.is_end {
+            same.push(id);
+        } else if let Some(start) = same.pop() {
+            _ = ends.insert(start, page.tree.after(id));
         }
     }
-    None
+    ends
 }
 
 pub(super) fn md034(page: &Page<'_>, _: &NoOptions, out: &mut Out<'_>) {
     if page.tree.of(&[Kind::LiteralAutolink]).next().is_none() {
         return;
     }
+    let ends = ends_of_elements(page);
     let mut hidden = 0;
     for (id, token) in page.tree.of(&[Kind::HtmlText, Kind::LiteralAutolink]) {
         if id < hidden {
             continue;
         }
         if token.kind == Kind::HtmlText {
-            let open = tag(page, token).filter(|tag| !tag.is_end);
-            let end = open.and_then(|tag| end_of_element(page, id, tag.name));
-            hidden = end.unwrap_or(hidden);
+            hidden = ends.get(&id).copied().unwrap_or(hidden);
         } else if !is_in_angles(page, id) {
             out.span(token.start_line, page.on_first_line(token), "");
         }

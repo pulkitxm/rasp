@@ -1,5 +1,9 @@
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+#[path = "support/effort.rs"]
+mod effort;
 
 const RASP: &str = env!("CARGO_BIN_EXE_rasp");
 
@@ -333,4 +337,29 @@ fn rasp_fmt_adds_no_finding_to_the_texts_of_all_markdown_rules() {
     }
     let added: Vec<_> = after.difference(&before).collect();
     assert_eq!(added, [""; 0]);
+}
+
+#[test]
+fn many_tags_and_names_on_a_page_are_linted_in_linear_time() {
+    let config = "[lint.markdown.rules]\nMD034 = \"error\"\nMD044 = { names = [\"JavaScript\"] }\n";
+    for (name, unit, count) in [
+        ("tags", "<br> http://shop.example\n", 40_000),
+        ("names", "javascript `x` ", 80_000),
+    ] {
+        let text = format!("# Shop\n\n{}\n", unit.repeat(count));
+        let project = Project::new(&[("rasp.toml", config), ("a.md", &text)]);
+        let log = std::fs::File::create(project.root.join(".git/log")).unwrap();
+        let mut child = Command::new(RASP)
+            .args(["lint", "--quiet"])
+            .current_dir(&project.root)
+            .env("RASP_NO_CACHE", "1")
+            .stdin(Stdio::null())
+            .stdout(log.try_clone().unwrap())
+            .stderr(log)
+            .spawn()
+            .unwrap();
+        let status = effort::end_of(&mut child, Duration::from_secs(60))
+            .unwrap_or_else(|endless| panic!("{name}: {endless:?}"));
+        assert_eq!(status.code(), Some(1), "{name}");
+    }
 }
