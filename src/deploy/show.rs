@@ -396,7 +396,11 @@ pub(super) fn plan(loaded: &Loaded, repo: &Repo, name: &str, as_json: bool) -> R
             check.timeout
         )?;
     }
-    writeln!(out, "  way back   {}", beside(&back(&target, &state, &place.commit.id)))?;
+    writeln!(
+        out,
+        "  way back   {}",
+        beside(&back(&target, &state, &place.commit.id))
+    )?;
     if forgets_to_install(loaded, deployment, &plan) {
         writeln!(
             out,

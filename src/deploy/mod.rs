@@ -600,12 +600,10 @@ fn deploy(
     let place = target.place()?;
     let (commit, name) = (&place.commit, target.name);
     if args.if_new {
-        let reason = if !place.is_allowed {
-            place.refusals.first().cloned()
-        } else if !state.is_new(target.repo, &commit.id) {
-            Some(state.why_not_new(target.repo, commit))
+        let reason = if place.is_allowed {
+            (!state.is_new(target.repo, &commit.id)).then(|| state.why_not_new(target.repo, commit))
         } else {
-            None
+            place.refusals.first().cloned()
         };
         if let Some(reason) = reason {
             writeln!(

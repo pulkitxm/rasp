@@ -66,6 +66,13 @@ pub(crate) fn is_likely(path: &Path) -> bool {
         .is_some_and(|extension| is_program_text(extension.as_encoded_bytes()))
 }
 
+pub(crate) fn count(counts: &mut BTreeMap<String, usize>, path: &Path) {
+    if let Some(kind) = path.extension() {
+        let kind = kind.to_string_lossy().into_owned();
+        *counts.entry(kind).or_default() += 1;
+    }
+}
+
 pub(crate) fn set(counts: BTreeMap<String, usize>) {
     *COUNTS.lock().unwrap_or_else(PoisonError::into_inner) = counts;
 }

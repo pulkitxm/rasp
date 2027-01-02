@@ -857,10 +857,10 @@ fn planned(graph: &Graph, keys: &Keys, cache: &Cache, index: usize) -> &'static 
     }
 }
 
-fn why_uncached(graph: &Graph, keys: &Keys, index: usize) -> Option<String> {
+fn why_uncached(graph: &Graph, keys: &Keys, status: &str, index: usize) -> Option<String> {
     let node = graph.nodes.get(index)?;
     let spec = &node.spec;
-    if spec.run.is_none() && spec.step.is_none() {
+    if status != "uncached" || spec.run.is_none() && spec.step.is_none() {
         return None;
     }
     if spec.cache == Some(false) {
@@ -905,11 +905,7 @@ pub(crate) fn plan(args: &PlanArgs) -> Result<ExitCode> {
     let secrets = secrets_or_none(&graph, &loaded);
     let keys = compute_keys(&graph, &loaded, &secrets, &cache)?;
     let status = |index: usize| planned(&graph, &keys, &cache, index);
-    let reason = |index: usize| {
-        (status(index) == "uncached")
-            .then(|| why_uncached(&graph, &keys, index))
-            .flatten()
-    };
+    let reason = |index: usize| why_uncached(&graph, &keys, status(index), index);
     let mut out = std::io::stdout().lock();
     if args.json {
         let nodes: Vec<_> = graph
@@ -976,19 +972,14 @@ pub(crate) fn plan(args: &PlanArgs) -> Result<ExitCode> {
         graph.parallel
     )?;
     if let Some(scope) = &graph.affected {
-        let packages: Vec<&str> = scope.packages.iter().map(String::as_str).collect();
-        writeln!(
-            out,
-            "affected since {}: {}",
-            scope.base,
-            if scope.all {
-                "every package (a workspace-wide file changed)".to_owned()
-            } else if packages.is_empty() {
-                "no workspace packages".to_owned()
-            } else {
-                visible(&packages.join(", ")).into_owned()
-            }
-        )?;
+        let packages = if scope.all {
+            "every package (a workspace-wide file changed)".to_owned()
+        } else if scope.packages.is_empty() {
+            "no workspace packages".to_owned()
+        } else {
+            visible(&Vec::from_iter(scope.packages.clone()).join(", ")).into_owned()
+        };
+        writeln!(out, "affected since {}: {packages}", scope.base)?;
     }
     let width = graph.nodes.iter().map(|n| n.id.len()).max().unwrap_or(0);
     for (level, bucket) in graph.levels.iter().enumerate() {
@@ -1016,9 +1007,9 @@ pub(crate) fn plan(args: &PlanArgs) -> Result<ExitCode> {
                     .collect();
                 _ = write!(line, "  <- {}", visible(&deps.join(", ")));
             }
-            if let Some(reason) = reason(*index) {
-                let reason = format!("(not cached: {})", visible(&reason));
-                _ = write!(line, "  {}", style.dim(&reason));
+            if let Some(why) = reason(*index) {
+                let why = style.dim(&format!("(not cached: {})", visible(&why)));
+                _ = write!(line, "  {why}");
             }
             writeln!(out, "{}", line.trim_end())?;
         }

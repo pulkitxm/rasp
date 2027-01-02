@@ -693,10 +693,11 @@ fn union_of(texts: &[&str], is_plural: bool, syntax: Syntax) -> (Analysis, Vec<S
         .map(|text| message::without_vue_literals(text))
         .collect();
     let has_forms = is_plural || plain.iter().any(|text| text.contains('|'));
-    let mut texts = texts.to_vec();
-    if has_forms && syntax == Syntax::Vue {
-        texts = plain.iter().flat_map(|text| text.split('|')).collect();
-    }
+    let texts = if has_forms && syntax == Syntax::Vue {
+        plain.iter().flat_map(|text| text.split('|')).collect()
+    } else {
+        texts.to_vec()
+    };
     for text in &texts {
         let a = message::analyze(text, syntax);
         if let Some(e) = a.error {

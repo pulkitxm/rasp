@@ -10,8 +10,8 @@ fn misspelled() -> String {
 
 fn left_out(project: &Project, args: &[&str]) -> Vec<(String, String)> {
     let (_, said) = project.rasp(&[&["spell", "--format", "json"][..], args].concat());
-    let end = said.rfind("\n}").unwrap() + 2;
-    let report: Value = serde_json::from_str(&said[..end]).unwrap();
+    let (object, _) = said.rsplit_once("\n}").unwrap();
+    let report: Value = serde_json::from_str(&format!("{object}\n}}")).unwrap();
     let skipped = report["skipped"].as_array().unwrap().iter();
     let mut found: Vec<(String, String)> = skipped
         .map(|file| {
