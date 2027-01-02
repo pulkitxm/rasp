@@ -29,6 +29,20 @@ const CHOSEN_AT_HOME: [&str; 7] = [
     ".volta/tools/user/platform.json",
 ];
 
+const SETTINGS_AT_HOME: [(&str, &[&str]); 5] = [
+    ("gradle", OF_GRADLE_AT_HOME),
+    ("gradlew", OF_GRADLE_AT_HOME),
+    ("mvn", OF_MAVEN_AT_HOME),
+    ("mvnw", OF_MAVEN_AT_HOME),
+    ("mypy", &[".config/mypy/config", ".mypy.ini"]),
+];
+const OF_GRADLE_AT_HOME: &[&str] = &[
+    ".gradle/gradle.properties",
+    ".gradle/init.gradle",
+    ".gradle/init.gradle.kts",
+];
+const OF_MAVEN_AT_HOME: &[&str] = &[".m2/settings.xml", ".m2/toolchains.xml"];
+
 const READ_BY_TOOLS: [&str; 63] = [
     "BUNDLE_GEMFILE",
     "CC",
@@ -569,10 +583,20 @@ pub(super) fn fingerprint(
         configs.add_to(&mut all, &loaded.around);
     }
     if let Some(home) = std::env::home_dir() {
-        let chosen = CHOSEN_AT_HOME.iter().map(|name| home.join(name));
+        let settings = SETTINGS_AT_HOME.iter();
+        let settings = settings.filter(|(name, _)| tools.contains_key(*name));
+        let chosen = CHOSEN_AT_HOME
+            .iter()
+            .chain(settings.flat_map(|(_, files)| files.iter()))
+            .map(|name| home.join(name));
         for file in chosen.filter(|file| file.is_file()) {
             programs::add_file(&loaded.around, &mut all, &file);
         }
+    }
+    let of_mypy =
+        programs::variable("XDG_CONFIG_HOME").map(|home| home.join("mypy").join("config"));
+    if let Some(file) = of_mypy.filter(|file| tools.contains_key("mypy") && file.is_file()) {
+        programs::add_file(&loaded.around, &mut all, &file);
     }
     format!("{:032x}", XxHash3_128::oneshot(&all))
 }
