@@ -675,3 +675,39 @@ fn the_rule_for_the_syntax_has_a_level_of_its_own() {
     let run = compact(dir.path(), &["--rule", "css-syntax"]);
     assert_eq!(run.code, Some(1), "{}", run.both());
 }
+
+#[test]
+fn a_shorthand_names_each_property_that_it_overwrites_once() {
+    let config = rules(&["css-shorthand-property-overrides"]);
+    let found = |text: &str| {
+        let dir = project(&[("rasp.toml", &config), ("a.css", text)]);
+        let run = compact(dir.path(), &[]);
+        let lines = run.stdout.lines().filter_map(|line| {
+            let place = line.strip_prefix("a.css:")?.split(':').next()?;
+            Some(format!(
+                "{place} {}",
+                line.split(" overrides the earlier ").nth(1)?
+            ))
+        });
+        lines.collect::<Vec<_>>()
+    };
+    let pairs = format!(
+        "a {{\n{}}}\n",
+        "margin-left: 1px;\nmargin: 1px;\n".repeat(300)
+    );
+    let told = found(&pairs);
+    assert_eq!(told.len(), 300, "{told:?}");
+    assert_eq!(told[299], "601 margin-left declaration.");
+    let text = "a {\nmargin-left: 1px;\nMargin-Left: 2px;\nmargin-top: 1px;\nmargin: 1px;\nborder-top-color: red;\nborder-top: 0;\nborder: 0;\n-webkit-transition-delay: 1s;\ntransition: none;\n-webkit-transition: none;\n}\n";
+    let told = found(text);
+    assert_eq!(
+        told,
+        [
+            "5 Margin-Left declaration.",
+            "5 margin-top declaration.",
+            "7 border-top-color declaration.",
+            "8 border-top-color declaration.",
+            "11 -webkit-transition-delay declaration.",
+        ]
+    );
+}
