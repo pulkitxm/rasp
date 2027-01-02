@@ -224,6 +224,31 @@ impl<'a> Target<'a> {
             .collect()
     }
 
+    fn taken_out(&self, changed: &mut Vec<String>, file: &str) -> Result<Option<String>> {
+        let Ok(path) = self.dir.join(file).canonicalize() else {
+            return Ok(None);
+        };
+        let place = |changed: &String| self.repo.top.join(changed).canonicalize().ok();
+        let is_it = |changed: &String| place(changed).as_ref() == Some(&path);
+        if let Some(at) = changed.iter().position(is_it) {
+            return Ok(Some(changed.remove(at)));
+        }
+        let holds_it = |changed: &String| {
+            changed.ends_with('/') && place(changed).is_some_and(|folder| path.starts_with(folder))
+        };
+        let found = changed.iter().enumerate().find(|(_, one)| holds_it(one));
+        let Some((at, folder)) = found else {
+            return Ok(None);
+        };
+        let mut inside = self.repo.new_files_in(folder)?;
+        let Some(it) = inside.iter().position(is_it) else {
+            return Ok(None);
+        };
+        let shown = inside.remove(it);
+        drop(changed.splice(at..=at, inside));
+        Ok(Some(shown))
+    }
+
     fn place(&self) -> Result<Place> {
         let commit = self
             .repo
@@ -264,14 +289,9 @@ impl<'a> Target<'a> {
         if self.deployment.clean {
             let mut changed = self.repo.changed(true)?;
             for file in &self.deployment.env_file {
-                let path = self.dir.join(file).canonicalize().ok();
-                let is_it = |changed: &String| {
-                    path.is_some() && self.repo.top.join(changed).canonicalize().ok() == path
-                };
-                let Some(at) = changed.iter().position(is_it) else {
+                let Some(shown) = self.taken_out(&mut changed, file)? else {
                     continue;
                 };
-                let shown = changed.remove(at);
                 refusals.push(format!(
                     "{shown} holds the secrets of {} and git does not ignore it; add it to .gitignore and never commit it",
                     self.name
