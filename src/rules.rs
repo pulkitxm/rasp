@@ -746,8 +746,11 @@ pub(crate) fn unknown_message(id: &str, place: &str, custom: &[&str]) -> Option<
         return Some(unknown_swift_format(id, rule, place));
     }
     let own_settings = match id.split('/').next() {
-        Some("ruff") => Some("[lint.python] or ruff.toml"),
-        Some("oxlint") => Some("[lint.javascript] or .oxlintrc.json"),
+        Some("ruff") => Some("[lint.python] in rasp.toml or in ruff.toml"),
+        Some("oxlint") => Some("[lint.javascript.rules] in rasp.toml or in .oxlintrc.json"),
+        _ if cfg!(feature = "js") && !place.is_empty() && crate::oxlint::rule(id).is_some() => {
+            Some("[lint.javascript.rules] in rasp.toml or in .oxlintrc.json")
+        }
         _ => None,
     };
     if let Some(own_settings) = own_settings {
@@ -755,7 +758,7 @@ pub(crate) fn unknown_message(id: &str, place: &str, custom: &[&str]) -> Option<
             return None;
         }
         return Some(format!(
-            "rule `{id}`{place} is not set by rasp.toml; use {own_settings} for it"
+            "rule `{id}`{place} does not belong there; set it under {own_settings}"
         ));
     }
     let candidates: Vec<&str> = CATALOG

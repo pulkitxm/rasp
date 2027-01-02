@@ -262,3 +262,33 @@ fn an_unknown_key_names_the_one_that_was_meant() {
         );
     }
 }
+
+#[test]
+fn a_rule_of_another_table_is_told_where_it_belongs() {
+    for (rule, place) in [
+        ("ruff/F401", "[lint.python] in rasp.toml"),
+        (
+            "oxlint/eslint/no-var",
+            "[lint.javascript.rules] in rasp.toml",
+        ),
+        ("no-debugger", "[lint.javascript.rules] in rasp.toml"),
+        ("biome/use-while", "[lint.javascript.rules] in rasp.toml"),
+        (
+            "typescript/no-explicit-any",
+            "[lint.javascript.rules] in rasp.toml",
+        ),
+    ] {
+        let project = tempfile::tempdir().unwrap();
+        let settings = format!("[rules]\n\"{rule}\" = \"off\"\n");
+        std::fs::write(project.path().join("rasp.toml"), settings).unwrap();
+        for args in [&["check"][..], &["schema", "validate"]] {
+            let (code, said) = rasp(project.path(), args);
+            assert_ne!(code, Some(0), "{rule} {args:?}: {said}");
+            assert!(
+                said.contains(&format!("rule `{rule}` in [rules] does not belong there"))
+                    && said.contains(place),
+                "{rule} {args:?}: {said}"
+            );
+        }
+    }
+}
