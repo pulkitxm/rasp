@@ -29,7 +29,7 @@ fn check(source: &str, expected: &str) {
 }
 
 #[test]
-fn await_blocks_drop_their_empty_parts() {
+fn await_blocks_keep_the_name_of_a_result_that_shows_nothing() {
     check(
         "{#await promise}{:then value}{value}{/await}
 {#await promise} loading {:then { data: [first] }} <b>{first}</b> {:catch e} {e.message} {/await}
@@ -52,6 +52,8 @@ fn await_blocks_drop_their_empty_parts() {
 {/await}
 {#await promise}
   <p>loading</p>
+{:then value}
+
 {/await}
 {#await promise catch error}{error}{/await}
 {#await promise catch}{/await}
