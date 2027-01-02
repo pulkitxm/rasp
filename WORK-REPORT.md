@@ -70,6 +70,13 @@ All 27 tests of the three files tests/pipeline_far*.rs pass against this program
 
 Point 38 is now a patch too: `patches/nothing-removed-with-half-read-knip-settings.patch`, on top of the other ones. It is being built and is not proven yet.
 
+## Checks on the frozen code (3f8dd1408 with the two patches for the time)
+
+- `cargo fmt --all --check`: clean.
+- `rasp fmt --check` on the repository, as the job "rasp checks itself" runs it: **red**, site/src/pages/docs/pipelines.astro has 8 lines in another form. `patches/format-pipelines-page.patch` repairs it, it touches nothing else. I may only push to my own two branches, so it is a patch and not the branch wip-after-the-freeze.
+- `rasp lint` on the repository: 95 errors and 181 warnings in test files, the same numbers as 0.1.10 gives.
+- Both clippy jobs: running.
+
 ## The three questions, final numbers at 93b3b12e
 
 **1. Does `rasp fmt` still lose or change anything?** Practically no. Against 0.1.10, all languages:
