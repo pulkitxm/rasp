@@ -21,6 +21,7 @@ const MOST_ITEMS: usize = 50;
 const MOST_TRANSLATIONS: usize = 200;
 const MESSAGE_BUDGET: usize = 300;
 const FIX_DIFF_BUDGET: usize = 20_000;
+pub(super) const NOTHING_LOOKED_AT: &str = "Only when there was nothing to look at, with the reason: then empty lists do not mean that the project is clean";
 
 pub(super) const CANCELLED: &str = "the call was cancelled";
 
@@ -53,10 +54,14 @@ pub(super) fn failed_schema(about: &str) -> Value {
 pub(super) fn skipped_schema() -> Value {
     json!({
         "type": "array",
-        "description": "Files that were left out on purpose, with the reason",
+        "description": "Files that were not looked at, with the reason",
         "items": {
             "type": "object",
-            "properties": { "path": { "type": "string" }, "reason": { "type": "string" } },
+            "properties": {
+                "path": { "type": "string" },
+                "reason": { "type": "string" },
+                "byDesign": { "type": "boolean", "description": "True when the file was left out on purpose, such as a binary file or one that a setting excludes. Missing when it should have been looked at: it is not clean, it was not checked" }
+            },
             "required": ["path", "reason"]
         }
     })
@@ -148,6 +153,7 @@ fn tools() -> Value {
                     "errors": { "type": "integer" },
                     "warnings": { "type": "integer" },
                     "files_checked": { "type": "integer" },
+                    "note": { "type": "string", "description": NOTHING_LOOKED_AT },
                     "failed": failed_schema("What could not be read; these files were not checked"),
                     "failed_omitted": omitted_schema("failed"),
                     "skipped": skipped_schema(),
@@ -184,6 +190,7 @@ fn tools() -> Value {
                         }
                     },
                     "omitted": { "type": "integer", "description": "Files left out of `files`" },
+                    "note": { "type": "string", "description": NOTHING_LOOKED_AT },
                     "left_alone": { "type": "array", "items": { "type": "string" }, "description": "Files a fix may not touch, such as signed or generated files, with the reason" },
                     "left_alone_omitted": omitted_schema("left_alone"),
                     "failed": failed_schema("What could not be read, written or fixed; these files were left as they were"),
@@ -272,6 +279,7 @@ fn tools() -> Value {
                     "errors": { "type": "integer" },
                     "warnings": { "type": "integer" },
                     "locales": { "type": "array", "items": { "type": "object" } },
+                    "note": { "type": "string", "description": NOTHING_LOOKED_AT },
                     "failed": failed_schema("What could not be read, so it was not checked")
                 },
                 "required": ["diagnostics", "omitted", "errors", "warnings", "locales", "failed"]
@@ -297,6 +305,7 @@ fn tools() -> Value {
                     "items": { "type": "array", "items": { "type": "object" } },
                     "total": { "type": "integer" },
                     "plural_categories": { "type": "object" },
+                    "note": { "type": "string", "description": NOTHING_LOOKED_AT },
                     "failed": failed_schema("What could not be read, so `items` can lack messages")
                 },
                 "required": ["items", "total", "plural_categories", "failed"]
@@ -569,7 +578,7 @@ fn as_found(diagnostics: &[Diagnostic]) -> Result<Vec<Value>, ToolError> {
 fn as_json(skipped: &[crate::skipped::Skipped]) -> Vec<Value> {
     skipped
         .iter()
-        .map(|file| json!({ "path": file.path, "reason": file.reason }))
+        .filter_map(|file| serde_json::to_value(file).ok())
         .collect()
 }
 
@@ -649,7 +658,8 @@ fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
             ("left_out", left_out(&root)),
         ],
     );
-    Ok(answer)
+    let note = files.is_empty().then(|| "no file to fix here".to_owned());
+    Ok(with_note(answer, note))
 }
 
 fn tool_explain(args: &Value, cancelled: &AtomicBool) -> ToolResult {
@@ -724,6 +734,20 @@ fn checked(
         .map_err(|error| fail(&error))
 }
 
+fn without_locales(report: &i18n::check::Report) -> Option<String> {
+    report
+        .bundles
+        .is_empty()
+        .then(|| "no locale files found; set `paths` under [i18n] in rasp.toml if they use a custom layout".to_owned())
+}
+
+pub(super) fn with_note(mut answer: Value, note: Option<String>) -> Value {
+    if let Some((answer, note)) = answer.as_object_mut().zip(note) {
+        drop(answer.insert("note".to_owned(), json!(note)));
+    }
+    answer
+}
+
 fn tool_i18n_check(args: &Value) -> ToolResult {
     let _checking = one_check();
     let _reading = FILES.read().unwrap_or_else(PoisonError::into_inner);
@@ -734,14 +758,15 @@ fn tool_i18n_check(args: &Value) -> ToolResult {
     };
     let report = checked(&root, &config, usage)?;
     let (diagnostics, omitted) = limited(as_found(&report.outcome.diagnostics)?);
-    Ok(json!({
+    let answer = json!({
         "diagnostics": diagnostics,
         "omitted": omitted,
         "errors": report.outcome.count(Severity::Error),
         "warnings": report.outcome.count(Severity::Warn),
         "locales": report.stats,
         "failed": crate::skipped::unread_so_far()
-    }))
+    });
+    Ok(with_note(answer, without_locales(&report)))
 }
 
 fn tool_i18n_missing(args: &Value) -> ToolResult {
@@ -764,12 +789,13 @@ fn tool_i18n_missing(args: &Value) -> ToolResult {
             )
         })
         .collect();
-    Ok(json!({
+    let answer = json!({
         "items": items.iter().take(limit).collect::<Vec<_>>(),
         "total": items.len(),
         "plural_categories": categories,
         "failed": crate::skipped::unread_so_far()
-    }))
+    });
+    Ok(with_note(answer, without_locales(&report)))
 }
 
 fn tool_i18n_apply(args: &Value, cancelled: &AtomicBool) -> ToolResult {
