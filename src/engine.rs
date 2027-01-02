@@ -2544,13 +2544,15 @@ pub(crate) fn to_diagnostics(rel: &str, text: &str, found: Vec<Hit>) -> Vec<Diag
     let suppressed = suppressions(text, &index);
     let mut diagnostics = Vec::with_capacity(found.len());
     let mut shown = (0, String::new());
+    let is_secret = crate::keep::holds_secrets(rel, text);
     for (rule, severity, finding) in found {
         let (line, column) = index.position(text, finding.start);
         let (end_line, end_column) = index.position(text, finding.end);
         if is_suppressed(&suppressed, line, &rule) {
             continue;
         }
-        if shown.0 != line {
+        let is_hidden = is_secret && rule != "secrets";
+        if shown.0 != line && !is_hidden {
             shown = (line, rules::shown_line(index.line_text(text, line)));
         }
         let fix = finding
@@ -2567,7 +2569,7 @@ pub(crate) fn to_diagnostics(rel: &str, text: &str, found: Vec<Hit>) -> Vec<Diag
             end_line,
             end_column,
             message: finding.message.into(),
-            source: Some(shown.1.as_str().into()),
+            source: (!is_hidden).then(|| shown.1.as_str().into()),
         };
         crate::lsp::details::record(&diagnostic, || {
             Detail::at(finding.start..finding.end).with_fix(fix.into_iter().collect(), true)

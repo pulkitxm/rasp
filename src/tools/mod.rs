@@ -2992,7 +2992,9 @@ impl ShownLines {
             self.texts.clear();
         }
         let (text, index, lines) = self.texts.entry(path.to_owned()).or_insert_with(|| {
-            let text = rasp_write::own_utf8(&root.join(path)).unwrap_or_default();
+            let text = rasp_write::own_utf8(&root.join(path))
+                .filter(|text| !crate::keep::holds_secrets(path, text))
+                .unwrap_or_default();
             let index = LineIndex::new(&text);
             (text, index, BTreeMap::new())
         });
