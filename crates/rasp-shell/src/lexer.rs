@@ -347,6 +347,11 @@ impl Parser<'_> {
                 self.next_keep_spaces()?;
                 break;
             }
+            if self.goes_on_in_regexp() {
+                self.pos = self.next_pos();
+                self.advance_lit_re(self.r);
+                break;
+            }
             let Some(r) = self.skip_space()? else {
                 break;
             };
@@ -361,6 +366,14 @@ impl Parser<'_> {
             self.line_com = hash;
         }
         Ok(())
+    }
+
+    const fn goes_on_in_regexp(&self) -> bool {
+        self.is_loose()
+            && self.quote == quote::TEST_EXPR_REGEXP
+            && self.word_cont
+            && self.rx_open_parens > 0
+            && matches!(self.r, ' ' | '\t')
     }
 
     fn skip_space(&mut self) -> Res<Option<char>> {
