@@ -187,6 +187,31 @@ impl Files {
     }
 
     pub(crate) fn save(&self) -> Result<()> {
+        let kept = self.originals()?;
+        let new_folders = self.new_folders();
+        let Err(error) = self.put() else {
+            return Ok(());
+        };
+        let restored = kept.restore();
+        for folder in new_folders.iter().rev() {
+            drop(std::fs::remove_dir(folder));
+        }
+        match restored {
+            Ok(()) => Err(error.context("nothing was changed")),
+            Err(left) => Err(error.context(format!("{left:#}"))),
+        }
+    }
+
+    fn new_folders(&self) -> BTreeSet<PathBuf> {
+        let written = self.changed.iter().filter(|(_, text)| text.is_some());
+        let folders = written.flat_map(|(path, _)| {
+            let above = path.ancestors().skip(1);
+            above.take_while(|folder| !folder.exists())
+        });
+        folders.map(Path::to_path_buf).collect()
+    }
+
+    fn put(&self) -> Result<()> {
         let found = |path: &Path| self.found.borrow().get(path).cloned().flatten();
         for (path, text) in &self.changed {
             if let Some(text) = text {
@@ -283,20 +308,23 @@ struct Originals(Vec<(PathBuf, Option<String>)>);
 
 impl Originals {
     fn restore(&self) -> Result<()> {
-        for (path, before) in &self.0 {
-            let now = on_disk(path)?;
-            if now == *before {
-                continue;
-            }
-            match (before, &now) {
-                (Some(before), now) => crate::write::amend(path, now.as_deref(), before),
-                (None, Some(now)) => crate::write::remove(path, now),
-                (None, None) => Ok(()),
-            }
-            .with_context(|| format!("cannot put back {}", path.display()))?;
-        }
-        Ok(())
+        let all = self.0.iter();
+        let results: Vec<Result<()>> = all.map(|(path, before)| put_back(path, before)).collect();
+        results.into_iter().collect()
     }
+}
+
+fn put_back(path: &Path, before: &Option<String>) -> Result<()> {
+    let now = on_disk(path)?;
+    if now == *before {
+        return Ok(());
+    }
+    match (before, &now) {
+        (Some(before), now) => crate::write::amend(path, now.as_deref(), before),
+        (None, Some(now)) => crate::write::remove(path, now),
+        (None, None) => Ok(()),
+    }
+    .with_context(|| format!("cannot put back {}", path.display()))
 }
 
 fn on_disk(path: &Path) -> Result<Option<String>> {

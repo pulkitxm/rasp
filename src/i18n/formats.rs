@@ -140,6 +140,11 @@ pub(crate) fn read_text(path: &Path) -> Result<String> {
     Ok(decode(&bytes))
 }
 
+#[cfg(feature = "js")]
+pub(crate) fn own_text(path: &Path) -> Option<String> {
+    rasp_write::own_file(path).map(|bytes| decode(&bytes))
+}
+
 pub(crate) fn encode_like(read: &[u8], text: &str) -> Option<Vec<u8>> {
     let utf16 = |mark: [u8; 2], to_bytes: fn(u16) -> [u8; 2]| {
         let units = text.encode_utf16().flat_map(to_bytes);

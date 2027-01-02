@@ -1187,3 +1187,105 @@ fn the_other_headers_of_version_3_stop_the_move() {
     let out = app.forces();
     assert!(out.contains(line), "{out}");
 }
+
+#[test]
+fn a_file_that_cannot_be_written_leaves_the_app_as_it_was() {
+    let app = App::new();
+    app.write("src/i18n/generated", "a file where the folder should be\n");
+    let before = app.everything();
+    let (code, out) = rasp(app.0.path(), &["i18n", "migrate", "--write", "--force"]);
+    assert_ne!(code, 0, "{out}");
+    assert!(out.contains("nothing was changed"), "{out}");
+    assert!(out.contains("src/i18n/generated"), "{out}");
+    assert!(before == app.everything(), "files changed: {out}");
+}
+
+#[cfg(unix)]
+mod closed {
+    use std::io::Write as _;
+    use std::os::unix::fs::PermissionsExt as _;
+
+    use super::*;
+
+    fn set(path: &Path, mode: u32) {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    fn is_kept(path: &Path) -> bool {
+        let is_closed = std::fs::File::open(path).is_err() && std::fs::read_dir(path).is_err();
+        if !is_closed {
+            drop(writeln!(
+                std::io::stderr(),
+                "skipped: this user can read {}",
+                path.display()
+            ));
+        }
+        is_closed
+    }
+
+    fn refuses_without(app: &App, closed: &str, args: &[&str]) {
+        let before = app.everything();
+        let path = app.0.path().join(closed);
+        let mode = if path.is_dir() { 0o755 } else { 0o644 };
+        set(&path, 0o000);
+        let is_closed = is_kept(&path);
+        let (code, out) = rasp(app.0.path(), args);
+        set(&path, mode);
+        if is_closed {
+            assert_ne!(code, 0, "{closed}: {out}");
+            let why = format!("cannot read {closed}: permission denied");
+            assert!(out.contains(&why), "{closed}: {out}");
+            assert!(out.contains("nothing was written"), "{closed}: {out}");
+            assert!(before == app.everything(), "{closed} changed files: {out}");
+        }
+    }
+
+    const CLOSED: [&str; 4] = [
+        "src/components/menu.tsx",
+        "src/components",
+        "messages/de.json",
+        "next.config.ts",
+    ];
+
+    #[test]
+    fn a_path_that_cannot_be_read_stops_the_move_even_with_force() {
+        for closed in CLOSED {
+            let app = App::new();
+            refuses_without(&app, closed, &["i18n", "migrate", "--write"]);
+            refuses_without(&app, closed, &["i18n", "migrate", "--write", "--force"]);
+        }
+    }
+
+    #[test]
+    fn a_path_that_cannot_be_read_keeps_the_written_texts() {
+        let app = App::new();
+        drop(app.moves());
+        for closed in CLOSED {
+            refuses_without(&app, closed, &["i18n", "generate"]);
+            refuses_without(&app, closed, &["i18n", "generate", "--check"]);
+        }
+    }
+
+    #[test]
+    fn a_folder_that_takes_no_files_leaves_the_app_as_it_was() {
+        for closed in ["src/i18n", "src/components", "."] {
+            let app = App::new();
+            let before = app.everything();
+            let path = app.0.path().join(closed);
+            set(&path, 0o555);
+            let is_closed = std::fs::write(path.join("probe"), "").is_err();
+            let (code, out) = rasp(app.0.path(), &["i18n", "migrate", "--write"]);
+            set(&path, 0o755);
+            if is_closed {
+                assert_ne!(code, 0, "{closed}: {out}");
+                assert!(out.contains("nothing was changed"), "{closed}: {out}");
+                assert!(before == app.everything(), "{closed} changed files: {out}");
+            } else {
+                drop(writeln!(
+                    std::io::stderr(),
+                    "skipped: this user can write everywhere"
+                ));
+            }
+        }
+    }
+}

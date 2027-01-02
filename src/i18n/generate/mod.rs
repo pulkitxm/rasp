@@ -43,6 +43,7 @@ pub(crate) fn run(args: &GenerateArgs) -> Result<ExitCode> {
     let ctx = context(args.config.as_deref())?;
     let mut files = Files::new(&ctx.root);
     let generated = generate(&ctx.root, &ctx.config, &mut files)?;
+    refuse_unread(&files)?;
     let paint = Style::stdout();
     let mut out = rasp_write::stdout().lock();
     let borrowed = generated.borrowed.iter().map(|each| {
@@ -97,6 +98,25 @@ pub(crate) fn run(args: &GenerateArgs) -> Result<ExitCode> {
         count => format!("Wrote {}", plural(count, "file")),
     });
     Ok(ExitCode::SUCCESS)
+}
+
+pub(crate) fn refuse_unread(files: &Files) -> Result<()> {
+    let root = files.path("");
+    let mut unread = crate::skipped::take_unread();
+    unread.retain(|(path, _)| {
+        path.starts_with(&root) || root.starts_with(path) || rasp_write::is_file(path)
+    });
+    let Some((path, reason)) = unread.first() else {
+        return Ok(());
+    };
+    let more = match unread.len() - 1 {
+        0 => String::new(),
+        more => format!(" (and {} more)", plural(more, "path")),
+    };
+    bail!(
+        "cannot read {}: {reason}{more}; the texts that the app uses are only known when every file can be read, so nothing was written",
+        visible(&files.shown(path))
+    )
 }
 
 #[derive(Debug)]

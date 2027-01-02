@@ -320,7 +320,7 @@ impl Place<'_> {
         if steps >= FARTHEST || is_foreign(&path) {
             return None;
         }
-        let text = crate::i18n::formats::read_text(&path).ok()?;
+        let text = crate::i18n::formats::own_text(&path)?;
         with_code(&path, &text, |semantic, program| {
             let place = Place {
                 path: &path,

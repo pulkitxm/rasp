@@ -33,7 +33,7 @@ fn parsed(path: &Path) -> Option<Module> {
     if !SCRIPTS.contains(&extension) {
         return None;
     }
-    uses::read(path, &formats::read_text(path).ok()?)
+    uses::read(path, &formats::own_text(path)?)
 }
 
 impl Code {

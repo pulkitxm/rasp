@@ -11,6 +11,7 @@ use serde_json::Value;
 
 use super::super::config::Generate;
 use super::super::discover::normalize;
+use super::super::formats;
 use crate::migrate::Files;
 
 const SEGMENTS: &[&str] = &["locale", "lang", "language", "lng", "locales"];
@@ -35,7 +36,8 @@ impl App {
             .find(|folder| folder.join("package.json").is_file())
             .context("found no package.json above the `output` of [i18n.generate]")?
             .to_path_buf();
-        let text = crate::engine::read_text(package.join("package.json"))?;
+        let text = crate::engine::read_text(package.join("package.json"))
+            .context("cannot read package.json")?;
         let json: Value = serde_json::from_str(&text).context("invalid package.json")?;
         let Some((major, minor)) = next_version(&json, &package) else {
             bail!(
@@ -92,7 +94,7 @@ impl App {
     fn is_static_export(&self) -> bool {
         ["ts", "mts", "js", "mjs", "cjs"].iter().any(|end| {
             let path = self.package.join(format!("next.config.{end}"));
-            crate::engine::read_text(&path).is_ok_and(|text| exports_files(&path, &text))
+            formats::own_text(&path).is_some_and(|text| exports_files(&path, &text))
         })
     }
 

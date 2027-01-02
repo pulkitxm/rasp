@@ -139,6 +139,7 @@ pub(crate) fn run(args: &MigrateArgs) -> Result<ExitCode> {
             Vec::new()
         }
     };
+    generate::refuse_unread(&files)?;
     let open = found.lost.iter().filter(|lost| lost.is_open).count();
     let is_refused = args.write && (generated.is_err() || (open > 0 && !args.force));
     let mut out = rasp_write::stdout().lock();
@@ -289,7 +290,7 @@ fn code_of(path: &Path) -> Option<String> {
         extension,
         "ts" | "tsx" | "js" | "jsx" | "mjs" | "cjs" | "mts" | "cts" | "mdx"
     );
-    is_code.then(|| formats::read_text(path).ok()).flatten()
+    is_code.then(|| formats::own_text(path)).flatten()
 }
 
 fn line_of(text: &str, what: &str) -> usize {
