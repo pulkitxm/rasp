@@ -85,6 +85,18 @@ fn explain_says_where_a_rule_of_an_engine_is_explained() {
             "https://oxc.rs/docs/guide/usage/linter/rules/nextjs/no-img-element",
         ),
         (
+            "oxlint/TS/18007",
+            "a finding of oxlint, which `rasp lint` runs",
+        ),
+        (
+            "oxlint/oxlint",
+            "a finding of oxlint, which `rasp lint` runs",
+        ),
+        (
+            "ruff/invalid-syntax",
+            "a finding of ruff, which `rasp lint` runs",
+        ),
+        (
             "hadolint/DL3008",
             "a finding of hadolint, which `rasp lint` runs",
         ),
