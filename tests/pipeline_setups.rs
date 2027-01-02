@@ -375,23 +375,24 @@ fn a_setup_task_with_files_it_creates_stays_up_to_date() {
 #[test]
 fn what_follows_a_cached_task_is_cached_as_well() {
     let config = format!(
-        "{CONFIG}outputs = [\"made\"]\n\n[tasks.after]\ndeps = [\"check\"]\ninputs = [\"after.sh\"]\nrun = \"sh after.sh\"\n\n[tasks.format]\nstep = \"fmt\"\nargs = [\"a.json\"]\ndeps = [\"tools\"]\ninputs = [\"a.json\"]\n\n[pipelines.ci]\ntasks = [\"after\", \"format\"]\n"
+        "{CONFIG}outputs = [\"made\"]\n\n[tasks.after]\ndeps = [\"check\"]\ninputs = [\"after.sh\"]\nrun = \"sh after.sh\"\n\n[tasks.format]\nstep = \"fmt\"\nargs = [\"a.json\"]\ndeps = [\"tools\"]\ninputs = [\"a.json\"]\n\n[tasks.lint]\nstep = \"lint\"\nargs = [\"a.js\"]\ndeps = [\"tools\"]\n\n[pipelines.ci]\ntasks = [\"after\", \"format\", \"lint\"]\n"
     );
     let files = [
         ("rasp.toml", config.as_str()),
         FILES[1],
         ("check.sh", "deno --version > made\n"),
         ("after.sh", "cat made\n"),
+        ("a.js", "export const a = 1;\n"),
         ("a.json", "{}\n"),
     ];
-    let all = ["tools", "check", "after", "format"];
+    let all = ["tools", "check", "after", "format", "lint"];
     let first = Machine::new(&files);
     first.run("ci").all_ran(&all);
     let second = Machine::with_the_cache_of(&first, &files);
     second.run("ci").all_cached(&all);
     second.write("after.sh", "cat made made\n");
     let said = second.run("ci");
-    said.all_cached(&["tools", "check", "format"]);
+    said.all_cached(&["tools", "check", "format", "lint"]);
     said.all_ran(&["after"]);
     second.run("ci").all_cached(&all);
     assert_eq!(second.installs(), 0);
