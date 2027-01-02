@@ -13,6 +13,7 @@ mod notes;
 mod own;
 mod programs;
 mod report;
+mod repository;
 mod scene;
 pub(crate) mod secrets;
 mod serve;

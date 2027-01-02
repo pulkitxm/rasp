@@ -17,6 +17,7 @@ use super::graph::Node;
 use super::notes::{Notes, Part};
 use super::own::Own;
 use super::programs::{self, Names, Tools};
+use super::repository::{self, Asked};
 use super::started::Started;
 use super::variables::{self, Counts};
 use crate::browsers;
@@ -279,6 +280,7 @@ pub(super) fn set(path: &mut OsString, folder: &Path, name: &str) {
 pub(super) struct Named {
     variables: Names,
     programs: Names,
+    asked: Asked,
 }
 
 fn add<'a>(names: &mut Names, found: impl Iterator<Item = &'a str>) {
@@ -310,6 +312,7 @@ impl Named {
         if programs::may_start_programs(file) {
             let found = programs::programs_in(file, text);
             add(&mut self.programs, found.into_iter());
+            self.asked.add(repository::asked_in(file, text));
         }
         if file.rsplit('/').next() == Some("binding.gyp") {
             let needed = programs::to_build_an_addon();
@@ -318,7 +321,7 @@ impl Named {
     }
 
     fn is_empty(&self) -> bool {
-        self.variables.is_empty() && self.programs.is_empty()
+        self.variables.is_empty() && self.programs.is_empty() && self.asked.is_empty()
     }
 }
 
@@ -637,6 +640,12 @@ impl Machine {
         for called in &called {
             called.add_to(&mut seen);
         }
+        let run = node.spec.run.as_deref().unwrap_or_default();
+        let mut asked = repository::asked_in_the_command(run);
+        for named in &named {
+            asked.add(named.asked);
+        }
+        seen.extend(repository::state(&node.dir, asked, run));
         programs::note(&tools, notes);
         let whole = |file: PathBuf| {
             let mut seen = Vec::new();
