@@ -283,18 +283,20 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
   </p>
   <p>
     rasp does not see a use that no manifest declares, such as a relative import
-    into another package, and it does not count folders that are not part of the
-    workspace. Name those files in <code>inputs</code> beside the task's own,
-    such as <code>["**", "../../libs/x/**"]</code>. Files that git ignores do
-    not count either, so add <code>^build</code> to <code>deps</code> when a
-    task reads what another package builds.
+    into another package. Name those files in <code>inputs</code> beside the
+    task's own, such as <code>["**", "../../libs/x/**"]</code>. Files that git
+    ignores do not count either, so add <code>^build</code> to <code>deps</code>{" "}
+    when a task reads what another package builds.
   </p>
   <p>
     A folder that a package names by its path counts too, even when it is not a
     package of the workspace: <code>file:</code> and <code>link:</code> in{" "}
     <code>package.json</code>, <code>path</code> in <code>Cargo.toml</code> and
     in <code>[tool.uv.sources]</code>, and a <code>replace</code> with a folder
-    in <code>go.mod</code> or <code>go.work</code>.
+    in <code>go.mod</code> or <code>go.work</code>. So does a folder that
+    replaces a package: <code>overrides</code>, <code>resolutions</code>,{" "}
+    <code>[patch]</code> and <code>override-dependencies</code>. A folder around
+    the workspace, such as <code>link:../..</code>, does not count.
   </p>
 
   <h2>Run only what changed</h2>
@@ -726,12 +728,17 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     is cached out of the box and runs again after any change. Its key also holds
     what else the step reads: files that <code>args</code> name, config files
     above its directory and in your home directory, and the variables and
-    installed tools that change its result. <code>audit</code> looks at a built
-    site, which git ignores, so it runs every time unless you set{" "}
-    <code>inputs</code> or <code>cache = true</code>. So does a step with{" "}
-    <code>--staged</code>, <code>--process</code> or <code>--online</code>. A
-    run in which <code>rasp lint</code> waited for something outside the files,
-    such as a runtime, a download or a built file, is never cached.
+    installed tools that change its result. In a project that is a folder of a
+    git repository, <code>lint</code>, <code>fmt</code> and <code>schema</code>{" "}
+    also count the files of the same languages, and the configs they can name,
+    in the rest of the repository. A file outside of the repository or one that
+    git ignores does not count, so name it in <code>inputs</code>.{" "}
+    <code>audit</code> looks at a built site, which git ignores, so it runs
+    every time unless you set <code>inputs</code> or <code>cache = true</code>.
+    So does a step with <code>--staged</code>, <code>--process</code> or{" "}
+    <code>--online</code>. A run in which <code>rasp lint</code> waited for
+    something outside the files, such as a runtime, a download or a built file,
+    is never cached.
   </p>
 
   <h2 id="caching">Caching</h2>
