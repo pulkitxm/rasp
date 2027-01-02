@@ -3,6 +3,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::config::CATEGORIES;
+
 const MOST_PLACES: usize = 30;
 const LEAST_POINTS: f64 = 0.05;
 const SCORED_METRICS: [(&str, &str); 5] = [
@@ -277,6 +279,36 @@ fn speed_points(
         }
     }
     points
+}
+
+fn references(category: &Value) -> impl Iterator<Item = &Value> {
+    category
+        .get("auditRefs")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+}
+
+pub(crate) fn unscored(report: &Value) -> BTreeMap<String, String> {
+    let why = |category: &Value| {
+        references(category)
+            .filter(|reference| number(reference, "weight").is_some_and(|weight| weight > 0.0))
+            .filter_map(|reference| text(reference, "id"))
+            .filter_map(|id| Some((id, report.get("audits")?.get(id)?)))
+            .find(|(_, audit)| text(audit, "scoreDisplayMode") == Some("error"))
+            .map(|(id, audit)| {
+                let said = text(audit, "errorMessage").unwrap_or("it gave no reason");
+                format!("the audit {id} broke: {said}")
+            })
+    };
+    CATEGORIES
+        .iter()
+        .filter_map(|name| {
+            let category = report.get("categories")?.get(name)?;
+            let has_none = number(category, "score").is_none();
+            Some(((*name).to_owned(), why(category).filter(|_| has_none)?))
+        })
+        .collect()
 }
 
 pub(crate) fn problems(report: &Value, origin: &str) -> (Vec<Problem>, Audits) {

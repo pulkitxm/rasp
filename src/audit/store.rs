@@ -19,7 +19,7 @@ use super::runtime::{Engine, Runtime};
 use crate::cache::Later;
 use crate::output::hex;
 
-const FORMAT: u32 = 4;
+const FORMAT: u32 = 5;
 const RESUME_FOR: Duration = Duration::from_hours(6);
 const FILE_CLOCK_LAG: Duration = Duration::from_millis(20);
 const KEEP_FOR: Duration = Duration::from_hours(24 * 30);

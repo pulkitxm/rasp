@@ -63,6 +63,8 @@ pub(crate) struct TargetResult {
     pub(crate) warnings: Vec<String>,
     #[serde(default)]
     pub(crate) problems: Vec<Problem>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) unscored: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) measured_again: Option<MeasuredAgain>,
     #[serde(default, skip_serializing_if = "Hints::is_empty")]
