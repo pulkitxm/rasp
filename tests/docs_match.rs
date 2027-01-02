@@ -112,6 +112,31 @@ fn option(command: &str, name: &str) -> String {
 }
 
 #[test]
+fn the_pages_name_every_setting_and_command_of_the_extension_for_vs_code() {
+    let package: serde_json::Value =
+        serde_json::from_str(&text("editors/vscode/package.json")).unwrap();
+    let offered = &package["contributes"];
+    let settings = offered["configuration"]["properties"].as_object().unwrap();
+    let commands = offered["commands"].as_array().unwrap();
+    let title = |command: &serde_json::Value| {
+        let part = |name: &str| command[name].as_str().unwrap().to_owned();
+        format!("{}: {}", part("category"), part("title"))
+    };
+    let names: Vec<String> = settings
+        .keys()
+        .cloned()
+        .chain(commands.iter().map(title))
+        .collect();
+    assert!(names.len() >= 4, "{names:?}");
+    for file in ["site/src/data/guides/lsp.ts", "editors/vscode/README.md"] {
+        let page = text(file);
+        for name in &names {
+            assert!(page.contains(&format!("`{name}`")), "{file}: {name}");
+        }
+    }
+}
+
+#[test]
 fn the_list_of_third_party_code_names_the_rules_of_biome() {
     let list = text("THIRD-PARTY.md");
     for folder in ["crates/rasp-biome-rules", "crates/rasp-oxc-linter"] {

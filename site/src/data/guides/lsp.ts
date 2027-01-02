@@ -32,7 +32,31 @@ const guide: CommandGuide = {
           title: ".vscode/settings.json",
           code: '{\n  "editor.defaultFormatter": "pulkitxm.rasp-lsp",\n  "editor.formatOnSave": true,\n  "editor.codeActionsOnSave": {\n    "source.fixAll.rasp": "explicit"\n  }\n}',
         },
-        "The extension runs the `rasp` on your `PATH`. Set `rasp.path` to use another one. It stays off in a folder until you trust it, because rasp runs the linters and the config of the project.",
+        "Its settings, and its commands in the Command Palette:",
+        {
+          table: {
+            head: ["Name", "What it does"],
+            rows: [
+              [
+                "`rasp.path`",
+                "The program to run: a name on your `PATH` or an absolute path. The default is `rasp`. rasp starts again when you change it.",
+              ],
+              [
+                "`rasp.trace.server`",
+                "Writes the messages between VS Code and rasp to the log: `messages` names each one, and `verbose` adds what is in it. The default is `off`.",
+              ],
+              [
+                "`rasp: Restart the Language Server`",
+                "Starts rasp again, for example after an update, or when it ended five times within three minutes and VS Code gave up on it.",
+              ],
+              [
+                "`rasp: Show the Log`",
+                "Opens the log of the extension, with what rasp says about files it skips.",
+              ],
+            ],
+          },
+        },
+        "The extension stays off in a folder until you trust it, because rasp runs the linters and the config of the project.",
         "On Windows an install with npm puts a `rasp.cmd` on your `PATH`, which VS Code cannot start. Set `rasp.path` to the program that this prints:",
         {
           code: `node -p "require(require('path').join(require('child_process').execSync('npm root -g',{encoding:'utf8'}).trim(),'@pulkitxm/rasp/platform.js')).binaryPath()"`,
@@ -115,6 +139,7 @@ const guide: CommandGuide = {
             "The folder you open is the folder the checks run in. A file outside every open folder is checked from its own folder.",
             "A finding that depends on another file, such as an import that no longer exists, is looked at again on the next edit of the file that shows it.",
             "`fix = true` in the config of ruff makes `rasp lint` fix a file as it checks it. The server shows those findings instead and fixes nothing until you ask.",
+            "When the server ends unexpectedly, VS Code starts it again. In Neovim `:edit` does that for the open file, and in Helix `:lsp-restart rasp`.",
             "On macOS, a clippy or go vet run that is under way when the server is killed goes on until it is done.",
             "In a notebook, the findings of the Python linter are shown on the first line.",
           ],
