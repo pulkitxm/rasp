@@ -167,6 +167,7 @@ pub(crate) fn said(output: &Output) -> String {
         .concat()
 }
 
+#[cfg(all(feature = "python", debug_assertions))]
 pub(crate) fn settled() {
     std::thread::sleep(Duration::from_millis(2300));
 }
