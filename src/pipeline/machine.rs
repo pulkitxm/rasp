@@ -12,6 +12,7 @@ use super::cache::{Cache, Content, Kept, Reads};
 use super::called;
 use super::graph::Node;
 use super::programs::{self, Names};
+use super::repository::{self, Asked};
 use super::started::Started;
 use super::variables::{self, Counts};
 use crate::browsers;
@@ -275,6 +276,7 @@ pub(super) fn set(path: &mut OsString, folder: &Path, name: &str) {
 pub(super) struct Named {
     variables: Names,
     programs: Names,
+    asked: Asked,
 }
 
 fn add<'a>(names: &mut Names, found: impl Iterator<Item = &'a str>) {
@@ -312,10 +314,11 @@ impl Named {
             let needed = programs::to_build_an_addon();
             add(&mut self.programs, needed.into_iter());
         }
+        self.asked.add(repository::asked_in(file, text));
     }
 
     fn is_empty(&self) -> bool {
-        self.variables.is_empty() && self.programs.is_empty()
+        self.variables.is_empty() && self.programs.is_empty() && self.asked.is_empty()
     }
 }
 
@@ -522,6 +525,12 @@ pub(super) fn fingerprint(
     for called in &called {
         called.add_to(&mut all);
     }
+    let run = node.spec.run.as_deref().unwrap_or_default();
+    let mut asked = repository::asked_in_the_command(run);
+    for named in &named {
+        asked.add(named.asked);
+    }
+    all.extend(repository::state(&node.dir, asked, run));
     for tool in tools.values() {
         all.extend(&tool.seen);
     }

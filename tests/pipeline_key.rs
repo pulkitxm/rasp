@@ -161,6 +161,111 @@ fn a_variable_that_tools_read_on_their_own_counts() {
 }
 
 #[test]
+fn a_task_that_asks_git_for_the_commit_runs_again_after_a_commit() {
+    let mut wrong = Vec::new();
+    for run in [
+        "git rev-parse HEAD",
+        "git log -1 --format=%s",
+        "git describe --always",
+        "sh say.sh",
+    ] {
+        let project = task(run);
+        project.write("say.sh", "echo \"$(git rev-parse --short HEAD)\"\n");
+        drop(project.commit("Second"));
+        drop(set(&project, &[]));
+        assert!(is_cached(&set(&project, &[])), "{run}");
+        drop(project.commit("Third"));
+        if is_cached(&set(&project, &[])) {
+            wrong.push(run);
+        }
+    }
+    assert_eq!(wrong, Vec::<&str>::new(), "these give a wrong cached");
+}
+
+#[test]
+fn a_build_that_takes_the_commit_into_its_result_runs_again_after_a_commit() {
+    let mut wrong = Vec::new();
+    for (file, text) in [
+        (
+            "vite.config.ts",
+            "const commit = execSync(\"git rev-parse --short HEAD\").toString();\n",
+        ),
+        (
+            "build.rs",
+            "fn main() {\n    Command::new(\"git\").args([\"rev-parse\", \"HEAD\"]);\n}\n",
+        ),
+        (
+            "setup.py",
+            "commit = subprocess.check_output(['git', 'describe', '--tags'])\n",
+        ),
+        (
+            "Makefile",
+            "VERSION := $(shell git describe --tags --always)\n",
+        ),
+    ] {
+        let project = task("true");
+        project.write(file, text);
+        drop(project.commit("Second"));
+        drop(set(&project, &[]));
+        assert!(is_cached(&set(&project, &[])), "{file}");
+        drop(project.commit("Third"));
+        if is_cached(&set(&project, &[])) {
+            wrong.push(file);
+        }
+    }
+    assert_eq!(wrong, Vec::<&str>::new(), "these give a wrong cached");
+}
+
+#[test]
+fn a_task_that_asks_git_for_a_tag_or_a_branch_runs_again_when_it_changes() {
+    let project = task("git describe --tags --always");
+    counts(&project, "a tag", &[], || {
+        drop(project.git(&["tag", "v1"]));
+    });
+    let project = task("git branch --show-current");
+    counts(&project, "a branch", &[], || {
+        drop(project.git(&["switch", "-q", "-c", "tea"]));
+    });
+    let project = task("git log --format=%s green..HEAD");
+    drop(project.git(&["branch", "green"]));
+    drop(project.commit("Second"));
+    counts(&project, "a branch that the command names", &[], || {
+        drop(project.git(&["branch", "-f", "green", "HEAD"]));
+    });
+    let project = task("git log --format=%s green..HEAD");
+    drop(project.git(&["branch", "green"]));
+    drop(project.commit("Second"));
+    drop(project.git(&["pack-refs", "--all"]));
+    counts(&project, "a packed branch", &[], || {
+        drop(project.git(&["branch", "-f", "green", "HEAD"]));
+        drop(project.git(&["pack-refs", "--all"]));
+    });
+}
+
+#[test]
+fn a_task_that_compares_with_the_index_runs_again_when_the_index_changes() {
+    let project = task("git diff --cached --name-only");
+    project.write("tea.txt", "green\n");
+    counts(&project, "the index", &[], || {
+        drop(project.git(&["add", "tea.txt"]));
+    });
+}
+
+#[test]
+fn a_commit_changes_nothing_for_a_task_that_does_not_ask_for_it() {
+    let project = task("echo tea");
+    project.write("notes.md", "Run git rev-parse HEAD to see it.\n");
+    project.write(
+        "tests/commit.test.js",
+        "execSync(\"git rev-parse HEAD\", { cwd: temporary });\n",
+    );
+    drop(project.commit("Second"));
+    drop(set(&project, &[]));
+    drop(project.commit("Third"));
+    assert!(is_cached(&set(&project, &[])));
+}
+
+#[test]
 fn the_script_that_a_command_runs_counts_when_it_is_not_an_input() {
     let mut wrong = Vec::new();
     for (run, file, before, after) in [

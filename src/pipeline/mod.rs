@@ -9,6 +9,7 @@ mod kept;
 mod machine;
 mod programs;
 mod report;
+mod repository;
 mod scene;
 pub(crate) mod secrets;
 mod serve;
