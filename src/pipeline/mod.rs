@@ -43,7 +43,7 @@ pub(crate) use self::serve::Servers;
 use crate::cli::git_toplevel;
 use crate::style::{Style, duration, plural, visible, visible_lines};
 use crate::workspaces::Upstream;
-use crate::workspaces::far::{self, Far};
+use crate::workspaces::far::{self, Direct, Place};
 
 #[derive(Debug, Args)]
 pub(crate) struct Selection {
@@ -309,6 +309,7 @@ struct Hashed {
     dir: PathBuf,
     inputs: Vec<String>,
     outputs: Vec<String>,
+    takes_ignored: bool,
 }
 
 type Hashes = HashMap<Hashed, Arc<Content>>;
@@ -323,6 +324,7 @@ impl Hashed {
             dir: node.dir.clone(),
             inputs,
             outputs: node.spec.outputs.clone(),
+            takes_ignored: false,
         })
     }
 
@@ -341,18 +343,31 @@ impl Hashed {
             dir: package.dir.clone(),
             inputs: inputs.iter().chain(&package.others).cloned().collect(),
             outputs: node.spec.outputs.clone(),
+            takes_ignored: false,
         };
         node.upstream.iter().map(of).collect()
     }
 
-    fn far(&self, content: &Content, loaded: &Loaded) -> Vec<Far> {
-        let has_all = self.inputs.iter().any(|input| input == "**");
-        let found = || {
-            let mut found = far::named(&self.dir, &content.files, has_all, &loaded.far);
-            found.extend(content.links_behind_links(&self.dir).map(Far::Folder));
-            found
-        };
-        content.far.get_or_init(found).clone()
+    fn far(
+        &self,
+        node: &Node,
+        content: &Content,
+        loaded: &Loaded,
+        workspace: Option<&Path>,
+    ) -> Arc<Direct> {
+        if step_of(node).is_some_and(|step| !step::reads_the_project(step)) {
+            return Arc::default();
+        }
+        loaded.far.of(&self.dir, &content.manifests, workspace)
+    }
+
+    fn of_a_place(node: &Node, chosen: &[String], place: &Place) -> Self {
+        Self {
+            dir: place.dir.clone(),
+            inputs: chosen.iter().chain(&place.others).cloned().collect(),
+            outputs: node.spec.outputs.clone(),
+            takes_ignored: place.is_named,
+        }
     }
 
     fn around(node: &Node, loaded: &Loaded, files: &[String]) -> Vec<Self> {
@@ -378,6 +393,7 @@ impl Hashed {
             dir: loaded.root.clone(),
             inputs,
             outputs: node.spec.outputs.clone(),
+            takes_ignored: false,
         })
     }
 }
@@ -386,96 +402,68 @@ impl Hashed {
 struct Beyond {
     read: Vec<(Hashed, Arc<Content>)>,
     files: BTreeSet<PathBuf>,
+    doubt: Option<String>,
 }
 
 impl Beyond {
     fn of(
         node: &Node,
         loaded: &Loaded,
-        (own, content): (&Hashed, &Content),
-        mut load: impl FnMut(Hashed) -> Result<Option<Arc<Content>>>,
+        own: (&Hashed, &Arc<Content>),
+        mut load: impl FnMut(&Hashed) -> Result<Option<Arc<Content>>>,
     ) -> Result<Self> {
         let mut found = Self::default();
         for wanted in Hashed::upstream(node) {
-            let content = load(wanted.clone())?;
+            let content = load(&wanted)?;
             found.read.extend(content.map(|content| (wanted, content)));
         }
-        let Some(chosen) = Hashed::chosen_elsewhere(node) else {
-            return Ok(found);
-        };
-        let mut seen: BTreeSet<PathBuf> = found
-            .read
-            .iter()
-            .map(|(read, _)| read.dir.clone())
+        let chosen = Hashed::chosen_elsewhere(node);
+        let mut seen: BTreeSet<PathBuf> = std::iter::once(own.0)
+            .chain(found.read.iter().map(|(read, _)| read))
+            .map(|read| dunce::simplified(&read.dir).to_path_buf())
             .collect();
-        _ = seen.insert(node.dir.clone());
-        let mut globs = BTreeSet::new();
-        let mut left = own.far(content, loaded);
-        left.extend(
-            found
-                .read
-                .iter()
-                .flat_map(|(read, content)| read.far(content, loaded)),
-        );
+        let own_folder = dunce::simplified(&node.dir);
+        let workspace = node.workspace.as_deref();
+        let near = std::iter::once((own.0, own.1))
+            .chain(found.read.iter().map(|(read, content)| (read, content)));
+        let mut left: Vec<Arc<Direct>> = near
+            .map(|(read, content)| read.far(node, content, loaded, workspace))
+            .collect();
         while let Some(far) = left.pop() {
-            let wanted = match far {
-                Far::File(path) => {
-                    if !path.starts_with(&node.dir) {
-                        _ = found.files.insert(path);
-                    }
+            found.doubt = found.doubt.take().or_else(|| far.doubt.clone());
+            let files = far
+                .files
+                .iter()
+                .filter(|path| !path.starts_with(own_folder));
+            found.files.extend(files.cloned());
+            let Some(chosen) = &chosen else {
+                continue;
+            };
+            for place in &far.places {
+                if place.dir.starts_with(own_folder) || !seen.insert(place.dir.clone()) {
                     continue;
                 }
-                Far::Folder(dir) if !dir.starts_with(&node.dir) && seen.insert(dir.clone()) => {
-                    Hashed {
-                        inputs: chosen
-                            .iter()
-                            .cloned()
-                            .chain(own_outputs(node, &dir))
-                            .collect(),
-                        dir,
-                        outputs: node.spec.outputs.clone(),
-                    }
+                let wanted = Hashed::of_a_place(node, chosen, place);
+                if let Some(content) = load(&wanted)? {
+                    left.push(wanted.far(node, &content, loaded, None));
+                    found.read.push((wanted, content));
                 }
-                Far::Some { folder, glob }
-                    if !folder.starts_with(&node.dir)
-                        && globs.insert((folder.clone(), glob.clone())) =>
-                {
-                    Hashed {
-                        inputs: std::iter::once(glob)
-                            .chain(own_outputs(node, &folder))
-                            .collect(),
-                        dir: folder,
-                        outputs: node.spec.outputs.clone(),
-                    }
-                }
-                Far::Folder(_) | Far::Some { .. } => continue,
-            };
-            if let Some(content) = load(wanted.clone())? {
-                left.extend(wanted.far(&content, loaded));
-                found.read.push((wanted, content));
             }
+        }
+        if node.spec.inputs.is_some() || node.spec.run.is_none() {
+            found.doubt = None;
         }
         Ok(found)
     }
 
     fn hash_of_files(&self, root: &Path) -> Result<Option<String>> {
+        let root = dunce::simplified(root);
         let named = |path: &PathBuf| (crate::workspaces::seen_from(root, path), path.clone());
         let files: Vec<(String, PathBuf)> = self.files.iter().map(named).collect();
-        let hash = (!files.is_empty()).then(|| cache::hash_files(&files));
-        hash.transpose()
+        (!files.is_empty())
+            .then(|| cache::hash_files(&files))
+            .transpose()
     }
-}
-
-fn own_outputs(node: &Node, folder: &Path) -> Vec<String> {
-    let Ok(below) = node.dir.strip_prefix(folder) else {
-        return Vec::new();
-    };
-    let below = globset::escape(&below.to_string_lossy().replace('\\', "/"));
-    let outputs = node.spec.outputs.iter();
-    outputs
-        .filter(|output| !output.starts_with('!'))
-        .map(|output| format!("!{below}/{output}"))
-        .collect()
 }
 
 fn kinds_beside(step: Step, files: &[String]) -> Option<Vec<around::Kind>> {
@@ -528,6 +516,7 @@ fn shared_by_packages(node: &Node, hashes: &mut Hashes) -> Result<Option<String>
         dir: root.to_path_buf(),
         inputs: Vec::new(),
         outputs: Vec::new(),
+        takes_ignored: false,
     };
     if let Some(known) = hashes.get(&shared) {
         return Ok(Some(known.hash.clone()));
@@ -545,7 +534,7 @@ fn hashed(wanted: Hashed, hashes: &mut Hashes, keeps: bool) -> Result<Arc<Conten
     if let Some(known) = hashes.get(&wanted) {
         return Ok(Arc::clone(known));
     }
-    let hash = cache::hash_inputs(&wanted.dir, &wanted.inputs, &wanted.outputs, keeps)?;
+    let hash = cache::hash_folder(&wanted, keeps)?;
     let hash = Arc::new(hash);
     drop(hashes.insert(wanted, Arc::clone(&hash)));
     Ok(hash)
@@ -641,8 +630,11 @@ fn node_key(
         hashed(wanted.clone(), hashes, needs_names)?
     };
     let beyond = Beyond::of(node, ring.loaded, (&wanted, &content), |wanted| {
-        hashed(wanted, hashes, needs_names).map(Some)
+        hashed(wanted.clone(), hashes, needs_names).map(Some)
     })?;
+    if let Some(why) = beyond.doubt {
+        return Err(std::io::Error::other(why).into());
+    }
     let named_files = beyond.hash_of_files(&ring.loaded.root)?;
     let upstream: Vec<Read> = beyond
         .read
@@ -741,6 +733,7 @@ fn compute_keys(graph: &Graph, loaded: &Loaded, secrets: &Secrets, cache: &Cache
 }
 
 fn place_of(root: &Path, dir: &Path) -> String {
+    let (root, dir) = (dunce::simplified(root), dunce::simplified(dir));
     if dir.starts_with(root) {
         relative_dir(root, dir)
     } else {
@@ -1221,7 +1214,7 @@ impl Scheduler<'_> {
             .chain(around.into_iter().flatten());
         others.extend(scene::looks(beside.map(|(_, path)| path).chain(compared)));
         let named = Beyond::of(node, self.loaded, (&wanted, &content), |wanted| {
-            Ok(self.content(&wanted))
+            Ok(self.content(wanted))
         })?;
         others.extend(scene::looks(named.files));
         let beyond = Hashed::around(node, self.loaded, &content.files)

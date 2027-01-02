@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::ffi::{OsStr, OsString};
 use std::fs::Metadata;
 use std::io::{ErrorKind, Write as _};
@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use tempfile::TempDir;
 
+use super::Hashed;
 use super::config::Task;
 use super::graph::Node;
 use super::machine::Named;
@@ -23,7 +24,7 @@ use super::scene::{Look, look};
 use crate::cache::{Mark, mark, removal};
 use crate::diagnostic::Diagnostic;
 use crate::output::hex;
-use crate::workspaces::far::Far;
+use crate::workspaces::far;
 
 pub(crate) const RECORDED: &str = "ci-recorded";
 pub(crate) const DIR: &str = ".rasp/cache";
@@ -502,15 +503,31 @@ pub(super) fn every_file(folder: &Path) -> Result<Vec<(String, PathBuf)>> {
     Ok(files_of(walk(folder, Wanted::Outputs)?.entries))
 }
 
-fn below_links(entries: &[Entry]) -> Result<Found> {
-    let mut found = Found::default();
-    let links = entries
+fn linked(entries: &[Entry]) -> impl Iterator<Item = (String, PathBuf)> {
+    entries
         .iter()
         .filter(|entry| entry.kind == Kind::Link && entry.path.is_dir())
         .filter_map(|entry| Some((entry, dunce::canonicalize(&entry.path).ok()?)))
-        .filter(|(entry, target)| !entry.path.starts_with(target));
-    for (entry, target) in links {
-        found.take(&entry.name, walk(&target, Wanted::Tracked)?.into());
+        .filter(|(entry, target)| !entry.path.starts_with(target))
+        .map(|(entry, target)| (entry.name.clone(), target))
+}
+
+fn below_links(dir: &Path, entries: &[Entry]) -> Result<Found> {
+    let mut found = Found::default();
+    let mut left: VecDeque<(String, PathBuf, bool)> = linked(entries)
+        .map(|(name, target)| (name, target, false))
+        .collect();
+    let mut seen: BTreeSet<PathBuf> = left.iter().map(|(_, target, _)| target.clone()).collect();
+    while let Some((name, target, is_behind)) = left.pop_front() {
+        if is_behind && (!seen.insert(target.clone()) || target.starts_with(dir)) {
+            continue;
+        }
+        let walked = walk(&target, Wanted::Tracked)?;
+        left.extend(
+            linked(&walked.entries)
+                .map(|(inner, target)| (format!("{name}/{inner}"), target, true)),
+        );
+        found.take(&name, walked.into());
     }
     Ok(found)
 }
@@ -575,7 +592,7 @@ fn own_inputs(dir: &Path, walked: Walked, mut more: Found) -> Found {
 
 pub(super) fn all_inputs(dir: &Path) -> Result<Found> {
     let walked = walk(dir, Wanted::Tracked)?;
-    let below = below_links(&walked.entries)?;
+    let below = below_links(dir, &walked.entries)?;
     Ok(own_inputs(dir, walked, below))
 }
 
@@ -699,7 +716,7 @@ pub(crate) struct Content {
     pub(super) choosers: Vec<(PathBuf, Look)>,
     pub(super) apart: Vec<String>,
     pub(super) kept: Mutex<Vec<Option<Kept>>>,
-    pub(super) far: OnceLock<Vec<Far>>,
+    pub(super) manifests: Vec<PathBuf>,
 }
 
 impl Content {
@@ -713,25 +730,6 @@ impl Content {
             apart: found.apart.clone(),
             ..Self::default()
         }
-    }
-
-    pub(super) fn links_behind_links(&self, dir: &Path) -> impl Iterator<Item = PathBuf> {
-        let is_behind = |name: &str| {
-            let mut apart = self.apart.iter();
-            apart.any(|folder| {
-                name.strip_prefix(folder.as_str())
-                    .is_some_and(|rest| rest.starts_with('/'))
-            })
-        };
-        let looks = self.looks.iter().filter(|_| !self.apart.is_empty());
-        self.files
-            .iter()
-            .zip(looks)
-            .filter(move |(name, (_, behind))| behind.is_some() && is_behind(name))
-            .map(move |(name, _)| dir.join(name))
-            .filter(|path| path.is_dir())
-            .filter_map(|path| dunce::canonicalize(path).ok())
-            .filter(move |target| !target.starts_with(dir))
     }
 
     pub(crate) fn unread(dir: &Path) -> Result<Self> {
@@ -748,15 +746,36 @@ impl Content {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn hash_inputs(
     dir: &Path,
     inputs: &[String],
     outputs: &[String],
     keeps: bool,
 ) -> Result<Content> {
+    let wanted = Hashed {
+        dir: dir.to_path_buf(),
+        inputs: inputs.to_vec(),
+        outputs: outputs.to_vec(),
+        takes_ignored: false,
+    };
+    hash_folder(&wanted, keeps)
+}
+
+pub(super) fn hash_folder(wanted: &Hashed, keeps: bool) -> Result<Content> {
+    let (dir, inputs, outputs) = (wanted.dir.as_path(), &wanted.inputs, &wanted.outputs);
     let include = Patterns::new(inputs)?;
     let produced = Patterns::new(outputs)?;
     let mut found = all_inputs(dir)?;
+    if wanted.takes_ignored && found.files.is_empty() {
+        found = walk(dir, Wanted::Ignored)?.into();
+    }
+    let manifests = found
+        .files
+        .iter()
+        .filter(|(name, _)| far::is_manifest(name))
+        .map(|(_, path)| path.clone())
+        .collect();
     let in_full = named_inputs(dir, inputs, &found.files)?;
     if !in_full.files.is_empty() {
         found.files.extend(in_full.files);
@@ -806,7 +825,7 @@ pub(crate) fn hash_inputs(
         choosers,
         apart: found.apart,
         kept: Mutex::new(kept),
-        far: OnceLock::new(),
+        manifests,
     })
 }
 

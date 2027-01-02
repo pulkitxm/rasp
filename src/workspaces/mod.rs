@@ -189,6 +189,13 @@ impl Workspace {
         self.packages.iter().enumerate().map(below).collect()
     }
 
+    pub(crate) fn folders_below(&self, start: &BTreeSet<usize>) -> Vec<Upstream> {
+        let names = self.index_by_name();
+        let reached = self.reached(&names, start, |package| &package.dependencies);
+        let packages = reached.iter().filter_map(|index| self.packages.get(*index));
+        packages.map(|package| self.folder_of(package)).collect()
+    }
+
     fn folder_of(&self, package: &Package) -> Upstream {
         let start = if package.path == "." {
             String::new()
@@ -347,15 +354,11 @@ pub(crate) fn seen_from(root: &Path, file: &Path) -> String {
     file.to_string_lossy().into_owned()
 }
 
-fn far_from_packages(
-    workspace: &Workspace,
-    root: &Path,
-    is_wanted: bool,
-) -> BTreeMap<PathBuf, BTreeSet<usize>> {
-    let mut reach = far::Reach::default();
+fn far_from_packages(workspace: &Workspace, is_wanted: bool) -> BTreeMap<PathBuf, BTreeSet<usize>> {
+    let known = far::Known::default();
     let mut found: BTreeMap<PathBuf, BTreeSet<usize>> = BTreeMap::new();
     for (index, package) in workspace.packages.iter().enumerate().filter(|_| is_wanted) {
-        for path in reach.of(&root.join(&package.path)) {
+        for path in known.reach(workspace, &workspace.abs(package)) {
             _ = found.entry(path).or_default().insert(index);
         }
     }
@@ -377,12 +380,12 @@ pub(crate) fn affected(workspace: &Workspace, base: &str) -> Result<Affected> {
     let mut users = BTreeSet::new();
     let mut files = Vec::new();
     let mut all = false;
-    let far = far_from_packages(workspace, &root, !changed.is_empty());
+    let far = far_from_packages(workspace, !changed.is_empty());
     for file in &changed {
         let relative = seen_from(&root, file);
         let used_by: BTreeSet<usize> = far
             .iter()
-            .filter(|(path, _)| file.starts_with(path))
+            .filter(|(path, _)| dunce::simplified(file).starts_with(path))
             .flat_map(|(_, used_by)| used_by.iter().copied())
             .collect();
         let is_used = !used_by.is_empty();
