@@ -100,6 +100,7 @@ struct Job {
     needs: Vec<String>,
     takes: Vec<String>,
     downloads: bool,
+    gives_without: Option<String>,
     outputs: Vec<String>,
     uncached: bool,
     toolchain: Option<String>,
@@ -659,6 +660,7 @@ fn without_what_it_needs(
     needs: &BTreeSet<String>,
     runs: &BTreeSet<String>,
     found: (&BTreeSet<String>, &BTreeMap<String, Vec<String>>),
+    without: &BTreeMap<String, String>,
 ) -> Option<String> {
     let (gives, waits) = found;
     let lacks = |need: &&String| !runs.contains(*need);
@@ -671,9 +673,16 @@ fn without_what_it_needs(
     let gave = needs
         .iter()
         .filter(|need| job.downloads && (!is_known || gives.contains(*need)))
-        .chain(job.takes.iter().filter(|need| gives.contains(*need)))
-        .find(lacks);
-    if let Some(need) = gave {
+        .chain(job.takes.iter().filter(|need| gives.contains(*need)));
+    let mut gave: Vec<&String> = gave.collect();
+    if let Some((need, label)) = gave.iter().find_map(|need| without.get_key_value(*need)) {
+        return Some(format!(
+            "uses what {} makes, where `{label}` is left out",
+            named(need)
+        ));
+    }
+    gave.retain(lacks);
+    if let Some(need) = gave.first() {
         return Some(format!(
             "uses what {} makes, which is not in the ci pipeline",
             named(need)
@@ -704,6 +713,11 @@ fn leave_out_what_lacks_its_needs(found: &mut Found, own: &BTreeMap<String, Stri
         .iter()
         .map(|job| all_needs(job, &found.waits))
         .collect();
+    let without: BTreeMap<String, String> = found
+        .jobs
+        .iter()
+        .filter_map(|job| Some((job.source.clone(), job.gives_without.clone()?)))
+        .collect();
     let mut has_changed = true;
     while has_changed {
         has_changed = false;
@@ -712,7 +726,7 @@ fn leave_out_what_lacks_its_needs(found: &mut Found, own: &BTreeMap<String, Stri
                 continue;
             }
             let given = (&found.gives, &found.waits);
-            if let Some(why) = without_what_it_needs(job, needs, &runs, given) {
+            if let Some(why) = without_what_it_needs(job, needs, &runs, given, &without) {
                 if !own.contains_key(&job.source) {
                     _ = runs.remove(&job.source);
                 }

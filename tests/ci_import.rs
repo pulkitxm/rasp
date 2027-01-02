@@ -4097,3 +4097,18 @@ fn the_system_of_the_runner_is_the_one_of_this_machine() {
         assert!(config.contains(wanted), "{wanted}\n{config}");
     }
 }
+
+#[test]
+fn a_job_waits_for_what_a_left_out_build_would_hand_it() {
+    let dir = project(".");
+    let root = dir.path();
+    let file = "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo fetch\n      - name: Build it\n        run: frob build\n      - uses: actions/upload-artifact@v4\n        with:\n          name: dist\n          path: dist\n      - run: cargo test\n  e2e:\n    needs: build\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/download-artifact@v4\n        with:\n          name: dist\n      - run: cargo test --test e2e\n";
+    write(root, CI, file);
+    let said = ok(root, &["ci", "import"]);
+    assert!(
+        said.contains(
+            "e2e (not in the ci pipeline: uses what build makes, where `Build it` is left out"
+        ),
+        "{said}"
+    );
+}
