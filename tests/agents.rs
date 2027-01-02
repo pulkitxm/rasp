@@ -1506,6 +1506,43 @@ fn mcp_keeps_answering_during_a_call_and_drops_a_cancelled_one() {
 }
 
 #[test]
+fn a_call_that_is_cancelled_while_it_waits_writes_nothing() {
+    for (name, arguments) in [
+        ("lint", json!({ "fix": true })),
+        ("format", json!({})),
+        ("fix", json!({})),
+        ("spell", json!({ "fix": true })),
+    ] {
+        let dir = git_repo();
+        for number in 0..3000 {
+            std::fs::write(
+                dir.path().join(format!("file{number}.json")),
+                "{ \"a\": 1 }\n".repeat(20),
+            )
+            .unwrap();
+        }
+        let untidy = concat!("import os\n# We reci", "eve it\nx  =  1  \n");
+        std::fs::write(dir.path().join("app.py"), untidy).unwrap();
+        let call = |id: u32, name: &str, arguments: &Value| json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call", "params": { "name": name, "arguments": arguments } });
+        let replies = talk(
+            dir.path(),
+            &[
+                call(1, "check", &json!({})),
+                call(2, name, &arguments),
+                json!({ "jsonrpc": "2.0", "method": "notifications/cancelled", "params": { "requestId": 2 } }),
+            ],
+        );
+        assert_eq!(replies.len(), 1, "{name}: {replies:?}");
+        assert_eq!(replies[0]["id"], 1, "{name}");
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("app.py")).unwrap(),
+            untidy,
+            "{name}"
+        );
+    }
+}
+
+#[test]
 fn mcp_works_in_a_folder_without_git_or_rasp_toml() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("bad.json"), "{\n").unwrap();
