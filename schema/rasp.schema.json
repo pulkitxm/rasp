@@ -2336,11 +2336,8 @@
         },
         {
           "type": "integer",
-          "format": "int64"
-        },
-        {
-          "type": "number",
-          "format": "double"
+          "format": "uint32",
+          "minimum": 0
         }
       ]
     },

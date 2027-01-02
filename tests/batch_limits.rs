@@ -34,22 +34,6 @@ case "$*" in *--autocorrect*Good.rb*) printf '"%s/Good.rb"\nfixed\n' "$PWD" > "$
     rules: None,
 };
 
-const MAGO: Tool = Tool {
-    variable: "RASP_MAGO",
-    extension: "php",
-    script: r#"
-case "$*" in
-  *--semantics*) ;;
-  *--list-rules*) echo '[{"code":"no-empty-statement"},{"code":"no-trailing-space"},{"code":"no-redundant-parentheses"},{"code":"lowercase-keyword"},{"code":"array-style"}]' ;;
-  *Slow.php*) sleep 600 ;;
-  *--only*Good.php*) echo '{"issues":[{"edits":[[{"path":"'"$PWD"'/Good.php","size":10},[{"range":{"start":0,"end":9},"new_text":[102,105,120,101,100],"safety":"safe"}]]]}]}' ;;
-  *Good.php*) echo '{"issues":[{"level":"Error","code":"x","message":"bad","annotations":[{"kind":"Primary","span":{"file_id":{"path":"Good.php"},"start":{"line":1,"column":1},"end":{"line":1,"column":2}}}]}]}' ;;
-esac
-"#,
-    settings: "",
-    rules: None,
-};
-
 const CHECKSTYLE: Tool = Tool {
     variable: "RASP_JAVA",
     extension: "java",
@@ -288,11 +272,6 @@ fn a_file_that_stops_rubocop_costs_no_other_file_its_findings() {
 }
 
 #[test]
-fn a_file_that_stops_mago_costs_no_other_file_its_findings() {
-    keeps_the_other_files_findings(&MAGO);
-}
-
-#[test]
 fn a_file_that_stops_checkstyle_costs_no_other_file_its_findings() {
     keeps_the_other_files_findings(&CHECKSTYLE);
 }
@@ -313,11 +292,6 @@ fn a_file_that_stops_rubocop_costs_no_other_file_its_fixes() {
 }
 
 #[test]
-fn a_file_that_stops_mago_costs_no_other_file_its_fixes() {
-    still_fixes_the_other_files(&MAGO);
-}
-
-#[test]
 fn a_tool_that_fails_on_another_file_hides_no_stopped_file() {
     let java = &["Bad.java", "Good.java", "Slow.java"][..];
     let modules = &[
@@ -326,15 +300,12 @@ fn a_tool_that_fails_on_another_file_hides_no_stopped_file() {
         "Slow/a.proto",
         "Slow/buf.yaml",
     ];
-    let workspaces = &["Bad/mago.toml", "Bad/a.php", "Slow.php"];
-    let sources: [(&Tool, &str, &[&str]); 8] = [
+    let sources: [(&Tool, &str, &[&str]); 6] = [
         (&RUBOCOP, "", &["Bad.rb", "Good.rb", "Slow.rb"]),
         (&SHELLCHECK, "", &["Bad.sh", "Good.sh", "Slow.sh"]),
         (&CHECKSTYLE, "", java),
         (&PMD, "", java),
         (&DART, "", &["Bad.dart", "Good.dart", "Slow.dart"]),
-        (&MAGO, "", &["Bad.php", "Good.php", "Slow.php"]),
-        (&MAGO, "", workspaces),
         (&BUF, "", modules),
     ];
     let wrong: Vec<String> = sources
@@ -354,12 +325,17 @@ fn a_tool_that_fails_on_another_file_hides_no_stopped_file() {
 
 #[test]
 fn a_tool_that_fails_on_one_file_keeps_the_findings_of_the_others() {
-    let files = &["Bad/mago.toml", "Bad/a.php", "Good.php"];
-    let output = lint_beside_a_broken_file(&MAGO, "", files);
+    let files = &[
+        "Bad/.tflint.hcl",
+        "Bad/main.tf",
+        "own/.tflint.hcl",
+        "own/main.tf",
+    ];
+    let output = lint_beside_a_broken_file(&TFLINT, "", files);
     let text = format!("{output:?}");
     assert_eq!(output.status.code(), Some(2), "{text}");
     assert!(
-        text.contains("Good.php") && text.contains("broken"),
+        text.contains("own/main.tf") && text.contains("broken"),
         "{text}"
     );
 }

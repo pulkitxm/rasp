@@ -558,7 +558,7 @@ include = ["snapshots", "migrations"]`}</code></pre>
 
   <h2 id="limits">limits</h2>
   <p>
-    rasp runs official tools such as shellcheck, mago and clang-tidy as child
+    rasp runs official tools such as shellcheck, clang-tidy and PMD as child
     processes. A pathological input can make one of them run for hours or grow
     without bound, so each one is watched and stopped when it passes a limit.{" "}
     <code>rasp fmt</code> then reports the file as failed, for example{" "}
@@ -577,12 +577,14 @@ include = ["snapshots", "migrations"]`}</code></pre>
     <code>timeout</code> and <code>memory</code> for each file. A SQL file that
     passes a limit or crashes sqruff is named, stays as it was and makes{" "}
     <code>rasp fmt</code> and <code>rasp lint</code> end with exit code{" "}
-    <code>2</code>. This process does not count towards{" "}
-    <code>total_memory</code>, and it ends when rasp ends. When rasp itself is
-    interrupted or terminated, it stops the other processes and their children
-    first. Only <code>go vet</code> and <code>cargo clippy</code> run without
-    these limits, because they build whole projects. rasp warns when a linter
-    still runs after five minutes, and names a tool that needs more than 3 GB.
+    <code>2</code>. mago checks and formats PHP files in such a process too, so
+    a PHP file that crashes it is named and the others keep their findings. This
+    process does not count towards <code>total_memory</code>, and it ends when
+    rasp ends. When rasp itself is interrupted or terminated, it stops the other
+    processes and their children first. Only <code>go vet</code> and{" "}
+    <code>cargo clippy</code> run without these limits, because they build whole
+    projects. rasp warns when a linter still runs after five minutes, and names
+    a tool that needs more than 3 GB.
   </p>
   <p>
     A shell script that takes ShellCheck past a limit is linted once more
@@ -605,8 +607,8 @@ include = ["snapshots", "migrations"]`}</code></pre>
       many seconds, and in any case after thirty times the limit. That also
       holds for a tool that has ended but left a process that keeps its output
       open. A tool that checks a batch of files gets that much time for each
-      file in the batch. Checkstyle, PMD, shellcheck and mago without{" "}
-      <code>--fix</code> share the time of a batch instead: one{" "}
+      file in the batch. Checkstyle, PMD, mago, and shellcheck without{" "}
+      <code>--fix</code>, share the time of a batch instead: one{" "}
       <code>timeout</code> and a 64th of it for each file. When that runs out
       for a Java linter, the files are linted one at a time, each with the limit
       of one file. The scripts of one workflow or Dockerfile may take shellcheck
@@ -864,7 +866,7 @@ sqruff = "warn"
         <td>
           <code>links = "off"</code>
         </td>
-        <td>The link check of lychee for Markdown and HTML</td>
+        <td>The link checker for Markdown</td>
       </tr>
       <tr>
         <td>

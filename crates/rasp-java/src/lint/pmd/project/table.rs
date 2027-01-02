@@ -28,7 +28,23 @@ fn entry(line: &'static str) -> Option<Entry> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::original;
+    use super::super::rules::builder;
     use super::{ENTRIES, quickstart};
+
+    #[test]
+    fn every_java_rule_of_pmd_is_built_in() {
+        let lacking: Vec<&str> = ENTRIES
+            .iter()
+            .filter(|entry| {
+                original(entry).is_none_or(|rule| {
+                    builder(rule.name).is_none() && !crate::lint::pmd::RULES.contains(&rule.name)
+                })
+            })
+            .map(|entry| entry.name)
+            .collect();
+        assert!(lacking.is_empty(), "rasp does not have {lacking:?}");
+    }
 
     #[test]
     fn every_line_is_a_rule() {

@@ -1,15 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-fn mago() -> bool {
-    let found = std::env::var_os("RASP_PARITY_MAGO").is_some();
-    assert!(
-        found || std::env::var_os("CI").is_none(),
-        "RASP_PARITY_MAGO must point at the official mago in CI"
-    );
-    found
-}
-
 fn project(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
@@ -30,7 +21,6 @@ fn run_fix(root: &Path) -> Output {
     Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["lint", "--fix", "."])
         .current_dir(root)
-        .env_remove("RASP_MAGO")
         .env_remove("MAGO_PHP_VERSION")
         .env_remove("GITHUB_ACTIONS")
         .output()
@@ -55,9 +45,6 @@ fn fixed(name: &str, source: &str) -> String {
 
 #[test]
 fn a_fix_that_can_change_what_the_program_does_is_not_applied() {
-    if !mago() {
-        return;
-    }
     for source in [
         "<?php\nfunction load() {\n    static $cache;\n    if ($cache) {\n        return $cache;\n    }\n    $cache = compute();\n    return $cache;\n}\n",
         "<?php\nfunction fill(&$out) {\n    $out = compute();\n    return $out;\n}\n",
@@ -84,9 +71,6 @@ fn a_fix_that_can_change_what_the_program_does_is_not_applied() {
 
 #[test]
 fn the_other_fixes_are_applied() {
-    if !mago() {
-        return;
-    }
     assert_eq!(
         fixed(
             "a.php",
@@ -98,9 +82,6 @@ fn the_other_fixes_are_applied() {
 
 #[test]
 fn a_rule_that_the_project_turned_off_is_not_fixed() {
-    if !mago() {
-        return;
-    }
     let (_dir, root) = project(&[
         (
             "mago.toml",
@@ -117,9 +98,6 @@ fn a_rule_that_the_project_turned_off_is_not_fixed() {
 
 #[test]
 fn a_file_that_is_not_utf8_is_fixed_and_keeps_its_bytes() {
-    if !mago() {
-        return;
-    }
     let (_dir, root) = project(&[]);
     let path = root.join("latin.php");
     std::fs::write(
@@ -136,9 +114,6 @@ fn a_file_that_is_not_utf8_is_fixed_and_keeps_its_bytes() {
 
 #[test]
 fn a_file_with_a_syntax_error_is_left_alone() {
-    if !mago() {
-        return;
-    }
     let broken: [(&str, &[u8]); 8] = [
         ("apos.php", b"<?php\n$a = array('it's', array(1));\n"),
         ("mid.php", b"<?php\n$a = array(array(1, 2), array(3, 4)\n$b = isset($a) && isset($b) && isset(;\nuse A\\B;\n"),
@@ -169,9 +144,6 @@ fn a_file_with_a_syntax_error_is_left_alone() {
 
 #[test]
 fn arrays_stay_long_where_php_reads_no_short_ones() {
-    if !mago() {
-        return;
-    }
     let source = "<?php\n$list = array(1);\n";
     for (constraint, wanted) in [
         ("^5.3.2 || ^7.0 || ^8.0", source),
@@ -190,9 +162,6 @@ fn arrays_stay_long_where_php_reads_no_short_ones() {
 fn no_fix_needs_a_newer_php_while_the_manifest_cannot_be_read() {
     use std::os::unix::fs::PermissionsExt as _;
 
-    if !mago() {
-        return;
-    }
     let source = "<?php\n$list = array(1);\n$a = $a;\n";
     let manifest = "{\"require\": {\"php\": \"^5.3.2\"}}";
     let (_dir, root) = project(&[("composer.json", manifest), ("a.php", source)]);
@@ -205,9 +174,6 @@ fn no_fix_needs_a_newer_php_while_the_manifest_cannot_be_read() {
 
 #[test]
 fn a_fix_writes_no_syntax_that_the_php_of_a_package_below_a_mago_config_refuses() {
-    if !mago() {
-        return;
-    }
     let source = "<?php\n$list = array(1);\nfunction f(A $a = null) {}\n$mode = 0755;\n";
     let nullable = source.replace("(A ", "(?A ");
     let octal = nullable.replace("0755", "0o755");
@@ -234,9 +200,6 @@ fn a_fix_writes_no_syntax_that_the_php_of_a_package_below_a_mago_config_refuses(
 
 #[test]
 fn an_import_that_only_the_page_of_a_blade_template_uses_stays() {
-    if !mago() {
-        return;
-    }
     let source =
         "<?php\nuse App\\Models\\User;\n$a = 1;\n?>\n@if ($user instanceof User)\n@endif\n";
     assert_eq!(fixed("page.blade.php", source), source);

@@ -1414,21 +1414,21 @@ fn a_long_state_survives_a_restart_with_and_without_a_temporary_folder() {
 #[cfg(unix)]
 #[test]
 fn a_tool_that_starts_after_a_restart_inherits_no_descriptor_of_it() {
-    let project = Project::new(&[("a.md", "a\n"), ("z.sql", LEFT_OUT)]);
+    let project = Project::new(&[("a.c", "int a;\n"), ("z.sql", LEFT_OUT)]);
     let tools = Project::new(&[]);
-    let lychee = script(
+    let clang_tidy = script(
         &tools,
-        "lychee",
+        "clang-tidy",
         "echo \"$RASP_CRASH_STATE:\" >> \"$TOOL_LOG\"\n\
          for n in 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25; do\n\
-         if test -e /dev/fd/$n; then echo $n >> \"$TOOL_LOG\"; fi\ndone\n",
+         if test -e /dev/fd/$n; then echo $n >> \"$TOOL_LOG\"; fi\ndone\nexit 77\n",
     );
     let open = |crashes: &str| {
         let log = tools.path(&format!("log{}", crashes.len()));
         let output = project
             .command(&["lint", "."])
             .env("RASP_CRASH_ON", crashes)
-            .env("RASP_LYCHEE", &lychee)
+            .env("RASP_CLANG_TIDY", &clang_tidy)
             .env("TOOL_LOG", &log)
             .output()
             .unwrap();
@@ -2084,17 +2084,17 @@ fn a_signal_ends_the_helper_of_a_tool_and_leaves_nothing_behind() {
     use std::os::unix::process::ExitStatusExt as _;
 
     signals::are_heard();
-    let project = Project::new(&[("a.md", "[a](https://example.com)\n")]);
+    let project = Project::new(&[("a.c", "int a;\n")]);
     let tools = Project::new(&[]);
     let helper = tools.path("helper");
-    let lychee = script(
+    let clang_tidy = script(
         &tools,
-        "lychee",
+        "clang-tidy",
         "sleep 60 &\necho $! > \"$TOOL_LOG.new\"; mv \"$TOOL_LOG.new\" \"$TOOL_LOG\"\n",
     );
     let mut child = project
         .command(&["lint", "."])
-        .env("RASP_LYCHEE", lychee)
+        .env("RASP_CLANG_TIDY", clang_tidy)
         .env("TOOL_LOG", &helper)
         .stdout(Stdio::null())
         .stderr(Stdio::null())

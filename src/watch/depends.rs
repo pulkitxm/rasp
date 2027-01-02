@@ -61,17 +61,22 @@ const fn is_built_in(language: Language) -> bool {
     }
 }
 
+#[cfg(feature = "php")]
+const fn is_php(language: Language) -> bool {
+    matches!(language, Language::Other(Linter::Mago))
+}
+
+#[cfg(not(feature = "php"))]
+const fn is_php(_: Language) -> bool {
+    false
+}
+
 const fn answers_at_once(language: Language) -> bool {
     is_built_in(language)
+        || is_php(language)
         || matches!(
             language,
-            Language::Other(
-                Linter::Shellcheck
-                    | Linter::Scripts
-                    | Linter::Hadolint
-                    | Linter::Mago
-                    | Linter::Java
-            )
+            Language::Other(Linter::Shellcheck | Linter::Scripts | Linter::Hadolint | Linter::Java)
         )
 }
 
@@ -148,6 +153,7 @@ fn governs(path: &Path) -> Option<Governs> {
         "config.toml" | "config" if path.parent().is_some_and(|dir| dir.ends_with(".cargo")) => {
             return other(Linter::Clippy);
         }
+        #[cfg(feature = "php")]
         "composer.json" => return other(Linter::Mago),
         ".swift-format" | ".swift-format-ignore" => return other(Linter::Swiftlint),
         ".clang-tidy" | "compile_commands.json" | "compile_flags.txt" | "CMakeLists.txt" => {
@@ -182,6 +188,7 @@ fn governs(path: &Path) -> Option<Governs> {
     {
         return other(Linter::Rubocop);
     }
+    #[cfg(feature = "php")]
     if name.starts_with("mago.") {
         return other(Linter::Mago);
     }
@@ -755,6 +762,14 @@ impl Search<'_> {
     fn follow_links(&mut self, delta: &Delta) {
         let pages = self.of(Linter::Lychee);
         if pages.is_empty() {
+            return;
+        }
+        if delta
+            .every()
+            .any(|path| tools::may_hold_link_settings(path))
+        {
+            let pages: Vec<PathBuf> = pages.into_iter().cloned().collect();
+            self.found.lint.extend(pages);
             return;
         }
         let mut names = Vec::new();

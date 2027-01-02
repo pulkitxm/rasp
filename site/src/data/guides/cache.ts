@@ -46,24 +46,24 @@ const guide: CommandGuide = {
     {
       title: "What rasp lint caches",
       blocks: [
-        "`rasp lint` keeps the findings of shellcheck, hadolint, ktlint, clang-tidy, actionlint, lychee and sqruff per file, and those of Checkstyle and PMD when the official tools run, so a repeat run checks only files that changed. A stored result is used only while nothing it depends on has changed:",
+        "`rasp lint` keeps the findings of shellcheck, hadolint, ktlint, clang-tidy, actionlint, sqruff and the link checker per file, and those of Checkstyle and PMD when the official tools run, so a repeat run checks only files that changed. A stored result is used only while nothing it depends on has changed:",
         {
           list: [
             "the tool itself: its path, size and modification time, for Checkstyle and PMD the Java they run on, and for hadolint and actionlint, which are compiled into rasp, the ShellCheck that checks the scripts in their files, so an upgrade starts over;",
             "the `[lint]` settings and `[rules]` levels rasp passes to the tool;",
-            "every config file the tool would read, in the file's directory and each one above it and in your home directory and `XDG_CONFIG_HOME`: `.shellcheckrc` and `shellcheckrc`, `.editorconfig` for Kotlin and shellcheck, `.npmrc` and `pnpm-workspace.yaml` for the scripts in other files, `lychee.toml` and `.lycheeignore`, and `package.json`, `pyproject.toml` and `Cargo.toml`, which can hold lychee settings too, plus the hadolint config file in use and `.github/actionlint.yaml` for actionlint;",
-            "environment variables the tool reads: those starting with `SHELLCHECK_`, `HADOLINT_` and `LYCHEE_`;",
+            "every config file the tool would read, in the file's directory and each one above it and in your home directory and `XDG_CONFIG_HOME`: `.shellcheckrc` and `shellcheckrc`, `.editorconfig` for Kotlin and shellcheck, `.npmrc` and `pnpm-workspace.yaml` for the scripts in other files, `lychee.toml` or the lychee part of another file, `.lycheeignore` and the files these two name, plus the hadolint config file in use and `.github/actionlint.yaml` for actionlint;",
+            "environment variables the tool reads: those starting with `SHELLCHECK_` and `HADOLINT_`;",
             "for Checkstyle and PMD, the config rasp picked and each file it names, such as suppressions, headers and import control;",
             "for Checkstyle and PMD, the options in `JAVA_TOOL_OPTIONS`, `JDK_JAVA_OPTIONS`, `_JAVA_OPTIONS` and `OPENJ9_JAVA_OPTIONS`, and the language, from `LANG` and `LC_` variables or on macOS and Windows from what Java says it uses;",
             "for clang-tidy, `.clang-tidy`, `compile_flags.txt` and `compile_commands.json`, every file that the source includes, and variables that name include folders, such as `CPATH`;",
-            "for lychee, each local file and anchor a link points to: editing or deleting a target lints the files that link to it again.",
+            "for the link checker, each local file and anchor a link points to: editing or deleting a target lints the files that link to it again.",
           ],
         },
         "shellcheck looks at files together, since a script can source another, so when any of its files changed it runs on all of them again. The scripts inside of makefiles, pipelines and other files are kept per file. Checkstyle does the same when its config has `JavadocPackage`, as `sun_checks.xml` does, because that rule reports once per folder. A stored result of a workflow names every file its check looked at: local actions, the scripts they run, and called workflows. The workflow is checked again when one of them changes, appears or goes away. A workflow whose `run:` scripts source a file is checked on every run. When `SHELLCHECK_OPTS` makes ShellCheck read other files, as `-x` does, nothing that ShellCheck checks is kept.",
         "Some results are never cached:",
         {
           list: [
-            "web links checked with `rasp lint --online` or `online = true` in `[lint.links]`, which can break without any file changing, so those runs always go to lychee, which keeps its own response cache in `.lycheecache`;",
+            "web links checked with `rasp lint --online` or `online = true` in `[lint.links]`, which can break without any file changing, so those runs always look at every link again; the answers of web servers are kept for a day in `.lycheecache`;",
             "shellcheck, while a `.shellcheckrc` or `.editorconfig` it reads turns on `external-sources`, because it may then follow `source` into files rasp does not see;",
             "Checkstyle and PMD, while `CLASSPATH` is set or one of those Java option variables holds more than memory, proxy, encoding and language settings;",
             "Checkstyle, while its config has a `cacheFile`, a file named by a URL, an unknown property, or a file in a property that is not known to name one;",

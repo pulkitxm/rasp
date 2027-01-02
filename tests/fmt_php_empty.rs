@@ -9,7 +9,6 @@ fn an_empty_php_file_stays_empty() {
         .current_dir(dir.path())
         .env("HOME", dir.path())
         .env("USERPROFILE", dir.path())
-        .env("RASP_MAGO", dir.path().join("missing"))
         .output()
         .unwrap();
     assert!(

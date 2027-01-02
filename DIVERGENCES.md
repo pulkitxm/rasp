@@ -943,13 +943,13 @@ mago 1.66.3 reads some code in another order than PHP. `$a instanceof $b instanc
 
 It also reads the variable in `"Zeile $Ωl"` as text, because the name starts with a letter that is not ASCII, and writes `'Zeile $Ωl'`, which prints another text. rasp reports such a file as failed too. `"Zeile {$Ωl}"` is formatted.
 
-## PHP: only the formatter's part of a mago config is checked
+## PHP: only the parts of a mago config that rasp uses are checked
 
-mago 1.66.3 refuses to format when `mago.toml` has a wrong key anywhere. rasp reads the parts that decide the formatting, so a wrong key in `[linter]` or `[analyzer]` does not stop `rasp fmt`.
+mago 1.66.3 refuses to run when `mago.toml` has a wrong key anywhere. rasp reads the parts that decide its answer, so a wrong key in `[linter]` or `[analyzer]` does not stop `rasp fmt`, and one in `[formatter]`, `[analyzer]` or `[guard]` does not stop `rasp lint`.
 
 ## PHP: a file mago cannot finish is left as it is
 
-mago 1.66.3 copies some arguments of a call several times, so about twenty calls inside each other need gigabytes of memory, and an expression with many thousands of operators makes it run out of stack. `mago fmt` then ends, and the files it had not written yet stay unformatted. rasp formats PHP in a copy of its own process, with 256 MiB of stack for each file and the [`[limits]`](https://rasp.pulkit.page/docs/configuration/#limits) for time and memory. When that copy ends early, rasp names the file it was working on, leaves it as it is, formats the rest and exits with 2.
+mago 1.66.3 copies some arguments of a call several times, so about twenty calls inside each other need gigabytes of memory, and an expression with many thousands of operators makes it run out of stack. `mago fmt` then ends, and the files it had not written yet stay unformatted. rasp formats PHP in a copy of its own process, with 256 MiB of stack for each file and the [`[limits]`](https://rasp.pulkit.page/docs/configuration/#limits) for time and memory. When that copy ends early, rasp names the file it was working on, leaves it as it is, formats the rest and exits with 2. `rasp lint` checks PHP in such a copy too: a file that ends it is named, the others keep their findings, and the run exits with 2.
 
 ## PHP: the project's oldest PHP version decides the syntax
 
@@ -4104,6 +4104,33 @@ the first heading of a file that starts with a byte order mark. rasp finds
 both. Test:
 `links_to_headings_behind_a_byte_order_mark_and_in_a_folder_are_checked` in
 `tests/links_parity.rs`.
+
+## Markdown links: more anchors are found
+
+The link checker of rasp does the work of lychee 0.24.2 and finds some anchors
+that lychee reports as missing: headings written in HTML inside of Markdown,
+`id` attributes in a tag that goes over more than one line, ids in a comment as
+in `## Usage {/*usage*/}`, headings directly below a tag in `.mdx` files, and
+the numbers that GitHub gives to headings with the same text. A line of a file
+shown as text, as in `guide.md?plain=1#L3`, is not an anchor.
+`[Site](//example.com/a)` is the web address `https://example.com/a`, not a
+file, and `guide.md/a` is a missing file. Tests: `crates/rasp-links/src/fragments.rs`
+and `crates/rasp-links/src/files.rs`.
+
+## Web links: fewer requests, and a host that asks for a pause gets it
+
+rasp sends at most four requests at a time to each host, where lychee 0.24.2
+sends up to ten, and starts with `HEAD`. It waits as long as `Retry-After` says, up to a
+minute. When a host asks for a longer pause or refuses with 429 again and
+again, rasp stops asking it and warns that its other links were not checked;
+lychee counts each of them as broken. Answers with 500, 502, 503 and 504 are
+asked for again. A page that leads to an app, as in `some-app://open`, is fine.
+rasp speaks HTTP/1.1 and lychee HTTP/2 where it can, so a few servers that keep
+programs out answer 403 to one of them and not to the other. After a redirect
+to another host, headers and passwords of the first one are not sent, and an
+address in a private network is only asked when a file of the project names it.
+For a mail address rasp looks at its form and at the mail servers of its domain
+and never talks to one of them. Tests: `crates/rasp-links/tests/web.rs`.
 
 ## GitHub Actions: `shell: python` steps are checked with the Pyflakes rules of ruff
 
