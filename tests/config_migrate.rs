@@ -2014,3 +2014,36 @@ fn migrations_of_one_project_take_turns() {
         assert!(moved.iter().any(|text| config.contains(text)), "{config}");
     }
 }
+
+#[test]
+fn a_second_migration_adds_no_override_again() {
+    let repo = Repo::new(&[
+        ("rasp.toml", "x =\n"),
+        (
+            ".eslintrc.json",
+            r#"{ "overrides": [{ "files": ["*.ts"], "rules": { "no-var": "error" } }] }"#,
+        ),
+    ]);
+    let moved = |run: &str| {
+        let (code, out) = repo.rasp_with(&["config", "migrate"], None);
+        assert_eq!(code, 0, "{run}: {out}");
+        std::fs::read_to_string(repo.root.join(".oxlintrc.json")).unwrap()
+    };
+    let once = moved("first");
+    assert!(once.contains("no-var"), "{once}");
+    assert_eq!(moved("second"), once);
+}
+
+#[test]
+fn an_override_of_eslint_that_stands_twice_keeps_its_last_word() {
+    let repo = Repo::new(&[
+        (
+            ".eslintrc.json",
+            "{ \"overrides\": [{ \"files\": [\"*.js\"], \"rules\": { \"no-var\": \"error\" } }, { \"files\": [\"a.js\"], \"rules\": { \"no-var\": \"off\" } }, { \"files\": [\"*.js\"], \"rules\": { \"no-var\": \"error\" } }] }\n",
+        ),
+        ("a.js", "var a;\n"),
+    ]);
+    let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+    let table = repo.read("rasp.toml");
+    assert_eq!(table.matches("overrides]]").count(), 3, "{table}\n{out}");
+}
