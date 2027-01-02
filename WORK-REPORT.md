@@ -67,9 +67,19 @@ Every row was proved with a program built from `settings-with-review` and a smal
 | `-c=team.toml`, `-cteam.toml` | Went to the linters, which refused the file | no, new |
 | An ESLint rule replaced by its TypeScript twin | Left out without a word | not tried |
 | `exclude` under `[files]` with many packages | Time grew with files times packages: 2,000 packages 4.4 s, now 0.4 s | **yes** (80 s with 8,000) |
+| A level alone in an ESLint override | `"no-console": "warn"` for `scripts/**` lost the `allow` of the rule, so `console.warn` was reported there; ESLint 8.57.1 reports nothing | **yes** |
+| `.eslintrc.json` that a folder below still needs, and `eslintIgnore` | Deleted, or not named | **yes** |
+| `exclude` of Flake8 | Became `extend-exclude`, so `rasp fmt` skipped those folders too | **yes** |
+| `_pb2\.py$` or `/(app/gen)/` of Black | Became `_pb2.py`, which matches nothing, or the top folder alone: generated files were formatted | **yes** |
+| `ignore` and `include` of Biome 1 | Held at the top only. Biome 1.9.4 matches them at every depth | no, new |
+| Ctrl-C during the proof | The old file was gone and the move not proven. Now everything is put back | no, new |
+| ESLint overrides in a second run | Added twice, so .oxlintrc.json stayed | **yes** |
+| `./*.js` and `!keep.ts` in the `[fmt]` of a package | The first reached every folder below, the second did nothing | no, new |
 | The pages | See the last commit | no, new |
 
-**For 0.1.11:** the first four rows are in 0.1.10. The first one loses settings, the second and the fourth change or skip code. Their commits touch `src/migrate/ini.rs`, `src/migrate/mod.rs` and `src/migrate/python.rs`.
+The rows from "A level alone" on were pointed out by an independent reader (READ-FIRST.md on the wip branch), and each was proved here before it was repaired.
+
+**For 0.1.11:** the rows with "yes" are in 0.1.10. The section of setup.cfg loses settings; the width, `^/docs/`, and the excludes of Flake8 and Black change or skip code; the ESLint rows change findings. The exclude of Black is the repair of `wip-right-answers-in-0-1-11`, taken over unchanged, plus `**/` before a path with several folders. Their commits touch `src/migrate/ini.rs`, `src/migrate/mod.rs`, `src/migrate/python.rs` and `src/migrate/eslint.rs`.
 
 ## What was measured
 
@@ -86,6 +96,10 @@ Every row was proved with a program built from `settings-with-review` and a smal
 
 ## Still open
 
+- Files that Biome leaves out still get the default rules of rasp as warnings after the move, with Biome 1 and 2 alike. They fail no run.
+- `exclude` of Black still becomes `extend-exclude`, which also stops linting there, as on `wip-right-answers-in-0-1-11`. `format.exclude` would be exact; both branches should change together.
+- With `max-line-length` of Flake8 and no `[tool.black]`, the width of the formatter follows Flake8. It is named in the output and was left as it is, because existing tests ask for it.
+- Ctrl-C on Windows takes the same way back, but that was only type-checked before this repair and never run.
 - `deny_warnings` of a package does not count with `-f stylish`, `default`, `checkstyle` or `agent`, where oxlint writes its report itself.
 - `deny_warnings = false` in a package below a top folder with `true` is not followed when you run from the top: the run fails. That is the safe side.
 - `--config=<path that is not UTF-8>/ruff.toml` goes to both linters.
@@ -98,6 +112,10 @@ Every row was proved with a program built from `settings-with-review` and a smal
 
 ## For the release notes
 
+- `rasp config migrate` keeps the options of an ESLint rule when an override sets only its level, and keeps `.eslintrc.json` while a folder below still reads it.
+- Folders that only Flake8 leaves out are still formatted, and an exclude of Black such as `_pb2\.py$` matches the same files as before.
+- Ctrl-C during `rasp config migrate` puts the old files back.
+- `./*.js` and `!keep.ts` in the `[fmt]` table of a package mean what they say.
 - `rasp config migrate --remove-sources` no longer deletes the section below `[flake8]` or `[isort]` in setup.cfg when a comment follows its name.
 - A second run of `rasp config migrate` no longer changes the line width, and no longer takes over a Flake8 or isort config that was never in use.
 - `exclude = '^/docs/'` of Black leaves out the top folder alone.
