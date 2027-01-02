@@ -103,7 +103,7 @@ jobs:
         run: python3 eval/shell_lint.py "$WORK" official --shellcheck "$RUNNER_TEMP/shellcheck-v$SHELLCHECK_VERSION/shellcheck"
       - name: Compare
         if: ${{ !cancelled() }}
-        run: python3 eval/shell_lint.py "$WORK" compare target/release/examples/check --least-met 97 --most-added 1
+        run: python3 eval/shell_lint.py "$WORK" compare target/release/examples/check --least-met 97 --most-added 1 --all-followed
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:

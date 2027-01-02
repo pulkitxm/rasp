@@ -3638,7 +3638,7 @@ On purpose, rasp does not follow ShellCheck here:
 - Behind a backslash between backquotes, and behind a line that goes on inside of a word, rasp counts the columns as an editor does. ShellCheck is off by the characters that it has left out, so the same finding stands a few columns further left.
 - A `.shellcheckrc` that is a link to itself is named as a file that cannot be read.
 
-A script that has far more paths than one written by hand, such as one with tens of thousands of calls of functions that call others, is checked without the rules that follow values. rasp reports the rest, names the script and exits with code 2. A script with more than 10,000 levels of nesting is not checked and is named in the same way.
+Where the functions of a script call each other on very many paths, rasp follows each of them with all the values it can be called with at once. In nvm.sh, testssl.sh and the `configure` of CPython this takes 1 to 10 seconds. A script that has still more paths is checked without the rules that follow values. rasp reports the rest, names the script and exits with code 2. A script with more than 10,000 levels of nesting is not checked and is named in the same way.
 
 ## Shell: `lint --fix` leaves out fixes that can change the script
 

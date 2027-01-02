@@ -380,6 +380,7 @@ fn a_long_line_full_of_paths_takes_no_time() {
     assert_eq!(report["summary"]["complete"], true, "{report}");
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn a_script_with_too_many_paths_is_named_and_keeps_its_other_findings() {
     use std::fmt::Write as _;
@@ -397,7 +398,9 @@ fn a_script_with_too_many_paths_is_named_and_keeps_its_other_findings() {
     heavy.push_str("f24() { x=2; }\nf0\necho \"$x\"\n");
     write(project.path(), "heavy.sh", &heavy);
     write(project.path(), "light.sh", "#!/bin/sh\necho $1\n");
-    let report = report(&mut rasp(project.path()));
+    let all = report(&mut rasp(project.path()));
+    assert_eq!(all["summary"]["complete"], true, "{all}");
+    let report = report(rasp(project.path()).env("RASP_MOST_SHELL_STEPS", "500"));
     let found = rules(&report);
     assert!(found.contains(&named("heavy.sh", "SC2034")), "{report}");
     assert!(found.contains(&named("light.sh", "SC2086")), "{report}");
