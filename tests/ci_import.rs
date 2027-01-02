@@ -4099,6 +4099,22 @@ fn the_system_of_the_runner_is_the_one_of_this_machine() {
 }
 
 #[test]
+fn steps_that_run_side_by_side_are_taken_one_after_the_other() {
+    let steps = "      - parallel:\n          - name: Lint\n            run: cargo clippy\n          - name: Test\n            run: cargo test\n      - run: node server.js\n        background: true\n      - wait-all: true\n      - frobnicate: yes\n        name: New\n";
+    let (said, config) = said_about(&[("server.js", "")], steps);
+    assert!(
+        config.contains("cargo clippy") && config.contains("cargo test"),
+        "{config}"
+    );
+    assert!(!config.contains("server.js"), "{config}");
+    assert!(said.contains("runs beside the steps after it"), "{said}");
+    assert!(
+        said.contains("New: is a kind of step that rasp does not know"),
+        "{said}"
+    );
+}
+
+#[test]
 fn a_job_that_only_works_out_values_for_others_is_no_check() {
     let dir = project(".");
     let root = dir.path();

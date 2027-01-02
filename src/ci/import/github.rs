@@ -298,8 +298,7 @@ fn of_the_repository(uses: &str) -> Option<&str> {
 }
 
 fn gives_artifacts(root: &Root, steps: Option<&Yaml>, depth: usize) -> bool {
-    let steps = steps.and_then(Yaml::as_sequence);
-    steps.into_iter().flatten().any(|step| {
+    yaml::steps(steps).into_iter().any(|step| {
         let uses = yaml::text(step, "uses").unwrap_or_default();
         let Some(folder) = of_the_repository(&uses).filter(|_| depth < DEEPEST) else {
             return uses.contains("upload-artifact");
@@ -730,7 +729,7 @@ impl Reader<'_> {
 
     fn steps(&mut self, steps: Option<&Yaml>, place: &Place<'_>, built: &mut Built) -> Result<()> {
         let mut known = place.scope.clone();
-        for step in steps.and_then(Yaml::as_sequence).into_iter().flatten() {
+        for step in yaml::steps(steps) {
             let place = &Place {
                 scope: &known,
                 ..*place
@@ -793,6 +792,12 @@ impl Reader<'_> {
                     );
                 }
             } else if let Some(run) = yaml::text(step, "run") {
+                if yaml::text(step, "background").is_some_and(|text| text != "false") {
+                    let why = "runs beside the steps after it, which rasp cannot do in one task";
+                    built.lost.add(&label, &run, why, self.root);
+                    self.found.leave_out(place.job, label, why);
+                    continue;
+                }
                 built.downloads |= commands::downloads_from_a_run(&run);
                 match command(&run, step, place) {
                     Ok(found) => {
@@ -808,6 +813,10 @@ impl Reader<'_> {
                         self.found.leave_out(place.job, label, why);
                     }
                 }
+            } else if !only_waits(step) {
+                built.lost.skip_action(&label, "", &[]);
+                let why = "is a kind of step that rasp does not know";
+                self.found.leave_out(place.job, label, why);
             }
         }
         judge(steps, place.scope, built);
@@ -1155,6 +1164,12 @@ fn suffixes(legs: &[(Values, Job)]) -> Vec<String> {
     names
 }
 
+fn only_waits(step: &Yaml) -> bool {
+    ["wait", "wait-all", "cancel"]
+        .iter()
+        .any(|key| step.get(key).is_some())
+}
+
 fn only_if(condition: &str) -> String {
     let condition = condition.split_whitespace().collect::<Vec<_>>().join(" ");
     format!("runs only if `{condition}`")
@@ -1228,7 +1243,7 @@ fn one_system(text: &str) -> Option<(System, bool)> {
 fn judge(steps: Option<&Yaml>, scope: &Scope, built: &mut Built) {
     let truth = |text: &str| expr::condition(text, scope);
     let mut named: Vec<(String, String)> = Vec::new();
-    for step in steps.and_then(Yaml::as_sequence).into_iter().flatten() {
+    for step in yaml::steps(steps) {
         let mut verdicts = verdict::decided_by(step, truth);
         verdicts.extend(verdict::tries_again(step, &named));
         for verdict in verdicts {
