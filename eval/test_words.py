@@ -39,7 +39,11 @@ class Compared(unittest.TestCase):
         self.assert_same("a = 0XAB + 1.50 + .5", "a = 0xab + 1.5 + 0.5;\n", "js")
 
     def test_the_style_of_a_style_sheet_is_no_loss(self):
-        self.assert_same("A{color:RED;width:+.50PX}", "a {\n  color: red;\n  width: 0.5px;\n}\n", "css")
+        self.assert_same(
+            "A{color:RED;width:+.50PX}",
+            "a {\n  color: red;\n  width: 0.5px;\n}\n",
+            "css",
+        )
 
     def test_a_number_keeps_its_value(self):
         self.assertEqual(self.lost("a = 1.05", "a = 1.5;", "js"), {"1.05": 1})
@@ -60,7 +64,6 @@ class Marked(unittest.TestCase):
         found = list(words.marked("a+b+c+d+e", "js", 2))
         self.assertEqual(len(found), 2 * len(words.marks_of("js")))
 
-
     def test_every_place_gets_every_word_of_the_language(self):
         found = list(words.with_words("a+b", "js", 0))
         self.assertIn("a const +b", found)
@@ -71,7 +74,10 @@ class Marked(unittest.TestCase):
 
     def test_a_byte_order_mark_stays_in_front(self):
         self.assertTrue(
-            all(text.startswith("\ufeff") for text in words.with_words("\ufeffa", "js", 0))
+            all(
+                text.startswith("\ufeff")
+                for text in words.with_words("\ufeffa", "js", 0)
+            )
         )
 
 
