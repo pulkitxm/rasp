@@ -925,15 +925,17 @@ fn a_folder_that_black_leaves_out_at_the_top_stays_at_the_top() {
     let repo = Repo::new(&[
         (
             "pyproject.toml",
-            "[tool.black]\nexclude = '^/docs/'\n",
+            "[tool.black]\nexclude = '^/docs/|/made/'\n",
         ),
         ("docs/a.py", "a = {  }\n"),
         ("src/docs/a.py", "a = {  }\n"),
+        ("src/made/a.py", "a = {  }\n"),
     ]);
     let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
     drop(repo.rasp(&["fmt"]));
     assert_eq!(repo.read("docs/a.py"), "a = {  }\n", "{out}");
     assert_eq!(repo.read("src/docs/a.py"), "a = {}\n", "{out}");
+    assert_eq!(repo.read("src/made/a.py"), "a = {  }\n", "{out}");
 }
 
 #[test]

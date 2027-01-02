@@ -244,6 +244,7 @@ fn exclude_glob(regex: &str) -> Option<String> {
     const JOINTS: [char; 2] = ['_', '-'];
     let body = regex.strip_prefix('^').unwrap_or(regex);
     let is_at_the_top = body.len() < regex.len();
+    let top = if is_at_the_top { "./" } else { "" };
     let end = body.strip_suffix('$').unwrap_or(body);
     let plain = end
         .trim_matches('/')
@@ -264,9 +265,9 @@ fn exclude_glob(regex: &str) -> Option<String> {
     }
     let is_a_part = goes_on || (is_open_before && plain.starts_with(JOINTS));
     if !is_a_part && !regex.contains(['\\', '$']) {
-        return Some(plain);
+        return Some(format!("{top}{plain}"));
     }
-    let before = if is_open_before { "*" } else { "" };
+    let before = if is_open_before { "*" } else { top };
     let after = if is_open_after && !is_at_the_top {
         "*"
     } else {
@@ -328,14 +329,8 @@ fn black(files: &Files, writer: &mut Writer, sources: &mut Vec<Source>) -> Resul
                 None => source.lost(shown, "not true or false"),
             },
             "exclude" | "extend-exclude" | "force-exclude" => {
-                let text = raw.text().unwrap_or_default();
-                match exclude_globs(&text) {
-                    Some(mut globs) => {
-                        if text.starts_with("^/") {
-                            for glob in &mut globs {
-                                glob.insert_str(0, "./");
-                            }
-                        }
+                match raw.text().as_deref().and_then(exclude_globs) {
+                    Some(globs) => {
                         writer.extend(&mut source, &[], "extend-exclude", &globs);
                         if key == "force-exclude" {
                             writer.set(&mut source, &[], "force-exclude", true.into());
@@ -955,7 +950,7 @@ mod tests {
                 .unwrap(),
             [".eggs", "build", "migrations/generated"]
         );
-        assert_eq!(exclude_globs("^/docs/").unwrap(), ["docs"]);
+        assert_eq!(exclude_globs("^/docs/").unwrap(), ["./docs"]);
         assert!(exclude_globs(".*_pb2\\.py").is_none());
     }
 
@@ -970,7 +965,9 @@ mod tests {
             ("(build|dist)", &["build", "dist"]),
             ("/(build/|a_pb2\\.py$)", &["build", "a_pb2.py"]),
             ("/build/|_pb2\\.py$", &["build", "*_pb2.py"]),
-            ("(/build/|^/setup\\.py$)", &["build", "setup.py"]),
+            ("(/build/|^/setup\\.py$)", &["build", "./setup.py"]),
+            ("^/docs/|/build/", &["./docs", "build"]),
+            ("^/(docs|site)/", &["./docs", "./site"]),
         ] {
             assert_eq!(exclude_globs(regex).unwrap(), globs, "{regex}");
         }
