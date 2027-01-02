@@ -668,7 +668,7 @@ mod tests {
 
     #[test]
     fn the_same_text_is_read_again_for_another_kind_of_file() {
-        let text = "export type Shop = 1;\nfor (; open;) sell();\n";
+        let text = "type Shop = 1;\nfor (; open;) sell();\n";
         let found = |name: &str| {
             let path = Utf8Path::new(name);
             let source = JsFileSource::try_from(path).unwrap();
