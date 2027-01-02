@@ -315,6 +315,9 @@ impl Key {
     }
 
     pub(crate) fn env(&mut self, prefixes: &[&str]) {
+        if prefixes.is_empty() {
+            return;
+        }
         let mut env: Vec<String> = std::env::vars_os()
             .filter_map(|(key, value)| {
                 let key = key.to_str()?;

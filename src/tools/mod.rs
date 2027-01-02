@@ -107,6 +107,7 @@ pub(crate) use self::terraform::TerraformLint;
 pub(crate) use self::yaml::{IDS as YAML_RULES, YamlLint};
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::ffi::OsStr;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Output};
@@ -116,6 +117,7 @@ use std::time::Instant;
 
 use anyhow::{Result, bail};
 use rayon::prelude::*;
+use rustc_hash::FxHashSet;
 use twox_hash::XxHash3_128;
 
 use self::batches::{Formatted, Results};
@@ -2770,14 +2772,16 @@ fn without_diff(
 }
 
 fn leave_out_excluded(root: &Path, files: &[PathBuf], found: &mut Vec<Found>) {
-    let files: HashSet<&Path> = files.iter().map(PathBuf::as_path).collect();
+    let names: FxHashSet<&OsStr> = files.iter().map(|file| file.as_os_str()).collect();
     let mut known = HashMap::new();
     found.retain(|item| {
         item.rule == golang::COMPILE
             || item.rule == cfamily::COMPILE_ERROR
             || *known.entry(item.path.clone()).or_insert_with(|| {
                 let path = root.join(&item.path);
-                files.contains(path.as_path()) || !crate::skipped::is_excluded(&path)
+                names.contains(path.as_os_str())
+                    || !crate::skipped::is_excluded(&path)
+                    || files.contains(&path)
             })
     });
 }
