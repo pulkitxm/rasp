@@ -1034,6 +1034,80 @@ fn a_change_behind_a_variable_of_cmake_runs_the_task_again() {
     all_count(CMAKE);
 }
 
+const PYTHON: &[Case] = &[
+    Case {
+        name: "hatch parent",
+        config: IN_APP,
+        files: &[(
+            "app/pyproject.toml",
+            "[project]\nname = \"app\"\ndependencies = [\"lib @ {root:parent:uri}/lib\"]\n",
+        )],
+        far: "lib/a.py",
+    },
+    Case {
+        name: "hatch uri",
+        config: IN_APP,
+        files: &[(
+            "app/pyproject.toml",
+            "[project]\nname = \"app\"\ndependencies = [\"lib @ {root:uri}/../lib\"]\n",
+        )],
+        far: "lib/a.py",
+    },
+    Case {
+        name: "ruff extend",
+        config: IN_APP,
+        files: &[(
+            "app/pyproject.toml",
+            "[tool.ruff]\nextend = \"../base.toml\"\n",
+        )],
+        far: "base.toml",
+    },
+    Case {
+        name: "poetry from",
+        config: IN_APP,
+        files: &[(
+            "app/pyproject.toml",
+            "[tool.poetry]\nname = \"app\"\npackages = [{ include = \"lib\", from = \"../src\" }]\n",
+        )],
+        far: "src/lib/a.py",
+    },
+    Case {
+        name: "hatch force-include",
+        config: IN_APP,
+        files: &[(
+            "app/pyproject.toml",
+            "[tool.hatch.build.targets.wheel.force-include]\n\"../shared\" = \"shared\"\n",
+        )],
+        far: "shared/a.py",
+    },
+    Case {
+        name: "setuptools where",
+        config: IN_APP,
+        files: &[(
+            "app/pyproject.toml",
+            "[tool.setuptools.packages.find]\nwhere = [\"../lib\"]\n",
+        )],
+        far: "lib/a.py",
+    },
+    Case {
+        name: "folder of requirements",
+        config: IN_APP,
+        files: &[("app/requirements/dev.txt", "-e ../../lib\n")],
+        far: "lib/a.py",
+    },
+    Case {
+        name: "requirements in",
+        config: IN_APP,
+        files: &[("app/requirements.in", "-r ../base.in\n")],
+        far: "base.in",
+    },
+];
+
+#[test]
+fn a_change_in_a_folder_that_a_python_project_names_runs_the_task_again() {
+    all_count(PYTHON);
+}
+
 const TSCONFIG_AND_BASES: &[Case] = &[
     Case {
         name: "tsconfig beside a folder",
@@ -1128,6 +1202,31 @@ const COPIES: &[Case] = &[
 #[test]
 fn a_copy_of_a_package_in_a_built_or_hidden_folder_does_not_hide_the_package() {
     all_count(COPIES);
+}
+
+#[test]
+fn a_folder_that_a_tool_only_writes_to_leaves_the_task_cached() {
+    let dir = project(&[
+        (
+            "app/pyproject.toml",
+            "[project]\nname = \"app\"\n[tool.ruff]\ncache-dir = \"../made\"\n[tool.coverage.html]\ndirectory = \"../made\"\n",
+        ),
+        ("app/Cargo.toml", "[package]\nname = \"app\"\n"),
+        (
+            "app/.cargo/config.toml",
+            "[build]\ntarget-dir = \"../made\"\n",
+        ),
+        (
+            "app/CMakeLists.txt",
+            "project(app)\nset(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR}/../made)\n",
+        ),
+    ]);
+    let root = dir.path().join("shop");
+    write(&root, "rasp.toml", IN_APP);
+    write(&root, "made/a.txt", "1\n");
+    assert!(!is_cached(&root));
+    write(&root, "made/a.txt", "2\n");
+    assert!(is_cached(&root));
 }
 
 #[test]

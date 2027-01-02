@@ -140,7 +140,8 @@ const SIGNS: u128 = SIGNS_OF_NAMES
     | sign("config")
     | sign("config.toml")
     | sign(".json")
-    | sign(".txt");
+    | sign(".txt")
+    | sign(".in");
 
 impl Format {
     pub(super) const fn names_its_own_kind(self) -> bool {
@@ -174,8 +175,11 @@ pub(super) fn format_of(path: &str) -> Option<Format> {
         let is_settings = name.starts_with("tsconfig") || name.starts_with("jsconfig");
         return is_settings.then_some(Format::TypeScript);
     }
-    if end == Some("txt") {
-        let is_list = name.contains("requirements") || name.contains("constraints");
+    if matches!(end, Some("txt" | "in")) {
+        let folder = path.get(..start.unwrap_or_default()).unwrap_or_default();
+        let is_list = name.contains("requirements")
+            || name.contains("constraints")
+            || folder.rsplit(['/', '\\']).next() == Some("requirements");
         return is_list.then_some(Format::Requirements);
     }
     if SIGNS_OF_ENDS & sign == 0 {
@@ -197,6 +201,7 @@ pub(super) fn leads_out(text: &str, depth: usize) -> bool {
         _ => false,
     };
     memchr::memmem::find_iter(text, "..").nth(depth).is_some()
+        || memchr::memmem::find(text, b"{root:parent").is_some()
         || memchr::memchr_iter(b'/', text).any(is_a_start)
 }
 
@@ -525,17 +530,33 @@ fn type_script(json: &Json, found: &mut Mentions) {
 
 fn toml_paths(table: &toml::Table, found: &mut Mentions) {
     for (name, value) in table {
+        found.seen(name);
         toml_path(name, value, found);
     }
 }
+
+const WRITTEN_BY_TOOLS: [&str; 9] = [
+    "build-dir",
+    "cache-dir",
+    "cache_dir",
+    "data_file",
+    "directory",
+    "output",
+    "output_dir",
+    "root",
+    "target-dir",
+];
 
 pub(super) fn toml_path(name: &str, value: &toml::Value, found: &mut Mentions) {
     match value {
         toml::Value::String(text) if matches!(name, "path" | "file") => found.sure(text),
         toml::Value::String(text) => match text.split_once("file:") {
             Some((_, path)) => found.sure(&of_python(path)),
-            None if name == "build" => found.seen(text),
-            None => {}
+            None if WRITTEN_BY_TOOLS.contains(&name) => {}
+            None => match text.split_once(" @ ") {
+                Some((_, path)) if path.contains("{root") => found.sure(&of_python(path)),
+                _ => found.seen(text),
+            },
         },
         toml::Value::Array(values) => {
             for value in values {
@@ -553,13 +574,21 @@ fn of_python(path: &str) -> String {
         .next()
         .unwrap_or(path)
         .trim_start_matches("//");
-    unescaped(
-        &path
-            .replace("/${PROJECT_ROOT}", ".")
-            .replace("${PROJECT_ROOT}", ".")
-            .replace("{root:uri}", ".")
-            .replace("{root}", "."),
-    )
+    let path = path
+        .replace("/${PROJECT_ROOT}", ".")
+        .replace("${PROJECT_ROOT}", ".");
+    unescaped(&with_the_root_of_hatch(&path))
+}
+
+const ROOT_OF_HATCH: &str = "{root";
+
+fn with_the_root_of_hatch(path: &str) -> String {
+    let Some((before, after)) = path.split_once(ROOT_OF_HATCH) else {
+        return path.to_owned();
+    };
+    let (parts, after) = after.split_once('}').unwrap_or((after, ""));
+    let up = parts.split(':').filter(|part| *part == "parent").count();
+    format!("{before}.{}{after}", "/..".repeat(up))
 }
 
 fn requirements(text: &str, found: &mut Mentions) {
