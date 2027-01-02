@@ -7,3 +7,5 @@ Base: origin/settings-with-all-reviews. rasp daemon and rasp watch run for hours
 3. Two and more users, projects and versions of rasp at once; a daemon of an older version after an update; a project folder that is deleted, unmounted, replaced by another one at the same path; kill -9 in every phase; a clock that jumps; sleep and wake (SIGSTOP and SIGCONT).
 4. rasp watch: no run is missed, no run is started twice without need, the last state always counts.
 Repair each fault with a test.
+
+Another reader goes through the code of src/daemon and src/watch since 19:45 (14:15 UTC) and sends its faults as branches. Your part is what needs a running program: points 1 to 4.
