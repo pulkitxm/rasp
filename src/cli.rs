@@ -3391,7 +3391,7 @@ fn lint_with(
     }
     if let Some(first) = ruff {
         let mut setup = setup;
-        setup.extras.rest = engine_args(&setup.extras.rest).0;
+        setup.extras.rest = json_for(&engine_args(&setup.extras.rest).0, "--output-format");
         let mut prepared = prepare_parsed(python::Mode::Check, setup, first)?;
         if let Some(invocation) = prepared.invocation.take() {
             crash::may_restart(!invocation.stdin && !invocation.standalone);
