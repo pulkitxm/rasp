@@ -1303,3 +1303,23 @@ fn a_tool_that_reads_the_whole_project_finds_no_file_of_the_cache() {
     assert_eq!(read(root, "dist/x/a.js"), "a( )\n");
     assert_eq!(read(root, "dist/package.json"), "{ }\n");
 }
+
+#[test]
+fn a_task_for_every_package_of_a_project_without_packages_is_an_error() {
+    let dir = repo();
+    write(dir.path(), "package.json", "{ \"name\": \"shop\" }\n");
+    write(
+        dir.path(),
+        "rasp.toml",
+        "[tasks.test]\nrun = \"exit 1\"\nworkspaces = true\n\n[pipelines.ci]\ntasks = [\"test\"]\n",
+    );
+    for args in [["run", "test"], ["run", "ci"]] {
+        let out = rasp(dir.path(), &args);
+        assert_eq!(out.status.code(), Some(2), "{}", text(&out.stderr));
+        assert!(
+            text(&out.stderr).contains("no workspace packages"),
+            "{}",
+            text(&out.stderr)
+        );
+    }
+}
