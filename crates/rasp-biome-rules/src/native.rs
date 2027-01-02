@@ -1,7 +1,8 @@
 use biome_diagnostics::{Diagnostic as _, PrintDescription};
 use biome_parser::diagnostic::ParseDiagnostic;
+use biome_rowan::{Language, SyntaxElement, SyntaxNode, TextRange};
 
-use crate::Problem;
+use crate::{Change, Problem};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Found {
@@ -21,6 +22,54 @@ pub(crate) fn unread(error: Option<&ParseDiagnostic>) -> Problem {
             .unwrap_or_default(),
         fix: None,
     }
+}
+
+pub(crate) fn change<L: Language>(
+    before: &SyntaxNode<L>,
+    after: &SyntaxNode<L>,
+    near: TextRange,
+) -> Option<Change> {
+    let (old, new) =
+        smallest_changed(before, after, near).unwrap_or_else(|| (before.clone(), after.clone()));
+    let start: usize = old.text_range_with_trivia().start().into();
+    let mut change = crate::changed(&old.to_string(), &new.to_string(), false)?;
+    change.start += start;
+    change.end += start;
+    Some(change)
+}
+
+fn smallest_changed<L: Language>(
+    before: &SyntaxNode<L>,
+    after: &SyntaxNode<L>,
+    near: TextRange,
+) -> Option<(SyntaxNode<L>, SyntaxNode<L>)> {
+    let removed = length(before).checked_sub(length(after))?;
+    if removed == 0 {
+        return None;
+    }
+    let mut way: Vec<SyntaxNode<L>> = match before.covering_element(near) {
+        SyntaxElement::Node(node) => node.ancestors().collect(),
+        SyntaxElement::Token(token) => token.ancestors().collect(),
+    };
+    let mut smallest = (way.pop()?, after.clone());
+    while let Some(old) = way.pop() {
+        if old.index() >= smallest.1.slots().len() {
+            break;
+        }
+        let slot = u32::try_from(old.index()).ok()?;
+        let Some(SyntaxElement::Node(new)) = smallest.1.element_in_slot(slot) else {
+            break;
+        };
+        if length(&old) != length(&new) + removed {
+            break;
+        }
+        smallest = (old, new);
+    }
+    Some(smallest)
+}
+
+fn length<L: Language>(node: &SyntaxNode<L>) -> u32 {
+    node.text_range_with_trivia().len().into()
 }
 
 macro_rules! rules_for {
@@ -105,7 +154,6 @@ macro_rules! rules_for {
         }
 
         fn run(
-            text: &str,
             root: biome_analyze::LanguageRoot<$language>,
             rules: &Rules,
             add_services: impl FnOnce(&mut biome_analyze::ServiceBag),
@@ -117,9 +165,10 @@ macro_rules! rules_for {
             biome_analyze::RegistryVisitor::record_category::<lint::Lint>(&mut registry);
             let (registry, mut services, _, visitors) = registry.build();
             add_services(&mut services);
+            let before = biome_rowan::AstNode::syntax(&root).clone();
             let mut found = Vec::new();
             let mut emit = |signal: &dyn biome_analyze::AnalyzerSignal<$language>| {
-                found.extend(read_signal(text, signal));
+                found.extend(read_signal(&before, signal));
                 std::ops::ControlFlow::<biome_analyze::Never>::Continue(())
             };
             let mut analyzer = biome_analyze::Analyzer::new(
@@ -142,7 +191,7 @@ macro_rules! rules_for {
         }
 
         fn read_signal(
-            text: &str,
+            before: &biome_rowan::SyntaxNode<$language>,
             signal: &dyn biome_analyze::AnalyzerSignal<$language>,
         ) -> Option<crate::native::Found> {
             let diagnostic = signal.diagnostic()?;
@@ -153,7 +202,7 @@ macro_rules! rules_for {
                 .actions(biome_analyze::ActionFilter::rule_fix())
                 .next()
                 .and_then(|action| {
-                    crate::changed(text, &action.mutation.commit().to_string(), false)
+                    crate::native::change(before, &action.mutation.commit(), range)
                 });
             Some(crate::native::Found {
                 rule: NAMES.iter().copied().find(|name| *name == rule)?,

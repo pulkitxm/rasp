@@ -97,7 +97,7 @@ fn checked(
     if parsed.has_errors() {
         return Err(unread(parsed.diagnostics().first()));
     }
-    Ok(run(text, parsed.tree(), rules, |services| {
+    Ok(run(parsed.tree(), rules, |services| {
         services.insert_service(source);
     }))
 }

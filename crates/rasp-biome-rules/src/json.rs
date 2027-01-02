@@ -23,7 +23,7 @@ pub fn problems(text: &str, path: &Utf8Path, rules: &Rules) -> Result<Vec<Found>
     if parsed.has_errors() {
         return Err(unread(parsed.diagnostics().first()));
     }
-    Ok(run(text, parsed.tree(), rules, |services| {
+    Ok(run(parsed.tree(), rules, |services| {
         services.insert_service(source);
     }))
 }
