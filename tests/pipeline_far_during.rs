@@ -362,3 +362,58 @@ cache = false
         never_shows_the_other_state(dir.path(), &first);
     }
 }
+
+#[test]
+fn a_task_at_the_top_that_ends_with_many_packages_changes_no_other_key() {
+    const CONFIG: &str = r#"[pipelines.all]
+tasks = ["gate", "first", "second"]
+parallel = 13
+
+[tasks.gate]
+run = "sh wait.sh ."
+cache = true
+inputs = []
+
+[tasks.first]
+run = "sh ../../wait.sh ../.."
+workspaces = true
+inputs = ["a"]
+
+[tasks.second]
+run = "git --version"
+workspaces = true
+inputs = ["a"]
+deps = ["gate"]
+"#;
+    const WAIT: &str = ": > $1/flags/$$\nfor _ in $(seq 500); do\n  test $(ls $1/flags | wc -l) -ge 13 && exit 0\n  sleep 0.01\ndone\nexit 1\n";
+    for round in 0..6 {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for folder in [".git", "flags"] {
+            std::fs::create_dir(root.join(folder)).unwrap();
+        }
+        write(root, "rasp.toml", CONFIG);
+        write(root, "wait.sh", WAIT);
+        write(root, "package-lock.json", "{}\n");
+        write(
+            root,
+            "package.json",
+            "{ \"private\": true, \"workspaces\": [\"packages/*\"] }\n",
+        );
+        for at in 0..12 {
+            let manifest = format!("{{ \"name\": \"p{at}\" }}\n");
+            write(root, &format!("packages/p{at}/package.json"), &manifest);
+            write(root, &format!("packages/p{at}/a"), "a\n");
+        }
+        let first = run(root, "all");
+        assert!(
+            first.contains("25 passed (0 cached)"),
+            "round {round}: {first}"
+        );
+        let second = run(root, "all");
+        assert!(
+            second.contains("25 passed (25 cached)"),
+            "round {round}: {first}{second}"
+        );
+    }
+}
