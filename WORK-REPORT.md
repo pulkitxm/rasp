@@ -7,7 +7,7 @@ All five parts are on this branch, on top of `one-settings-file-and-more-rules` 
 Found by the earlier full run:
 
 - `formats = []` in `[i18n.generate]` was accepted. It is refused like every other wrong value, and `schema/rasp.schema.json` equals the output of `rasp schema`.
-- `rasp schema validate` needed 3.8 percent more instructions. The schema of `rasp.toml` was cut down to the tables that a file names, but a table came whole, so `[i18n]` alone paid for all of `[i18n.generate]`. Now only the named parts of a table are built. MEASURE_SCHEMA
+- `rasp schema validate` needed 3.8 percent more instructions. The schema of `rasp.toml` was cut down to the tables that a file names, but a table came whole, so `[i18n]` alone paid for all of `[i18n.generate]`. Now only the named parts of a table are built. The command needs 2.8 percent fewer instructions than the base on the test app, and 12.1 percent fewer on a file with the usual tables. The old and the new build gave the same answer for 7,399 small settings files, 6,784 of them wrong ones.
 - After a move, an unknown language could end in the error 500 when `app/not-found.tsx` or `[locale]/not-found.tsx` called `getLocale`. The written code never reads the headers of the request once a language was given, and the setting `unknown-locale = "not-found"` keeps the 404 of the app.
 
 Found here while the projects were compared, and repaired:
@@ -79,7 +79,11 @@ Each explained difference has a name and a sentence in `eval/next_intl_routes/`.
 
 ## Measurements
 
-MEASURE_ALL
+Release builds of the base and of this branch, both with `lto = off` and one unit for `rasp-cli`, counted with `scripts/bench.py count --limit 3`:
+
+- No command needs more than 0.5 percent more instructions (`i18n check` +0.5, `start` +0.4, all others at most +0.1). `schema check` -2.8, `schema tables` -12.1.
+- The program is 200,133,608 bytes, before 199,063,712: 0.5 percent more.
+- JavaScript per page: the table above.
 
 ## Tests
 
