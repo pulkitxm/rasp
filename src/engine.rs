@@ -1,6 +1,7 @@
 pub(crate) mod dashes;
 mod entered;
 mod path_order;
+pub(crate) mod releases;
 pub(crate) mod tracked;
 mod walk;
 
@@ -900,7 +901,7 @@ pub(crate) fn is_pruned_name(start: &Path, dir: &Path, vendored: bool) -> bool {
             && !(matches!(name.as_ref(), "out" | "target" | "coverage")
                 && holds_tracked_sources(dir))
             && !(name == "build" && !is_package_output(dir) && tracked::is_tracked(dir)))
-            || !vendored && VENDORED.contains(&name.as_ref()) && !is_jvm_package(dir)
+            || !vendored && is_vendored(dir)
     })
 }
 
@@ -1000,6 +1001,7 @@ pub(crate) fn is_vendored(dir: &Path) -> bool {
 pub(crate) fn has_vendored_name(dir: &Path) -> bool {
     dir.file_name()
         .is_some_and(|name| VENDORED.contains(&name.to_string_lossy().as_ref()))
+        || releases::are_in(dir)
 }
 
 pub(crate) fn is_installed(dir: &Path) -> bool {
@@ -2143,12 +2145,17 @@ pub(crate) fn check_scopes(
                 .map(|diagnostic| rebased(request.root, home, diagnostic)),
         );
     }
-    match dashes::behind_links(request, scopes) {
-        Ok(found) => diagnostics.extend(found),
-        Err(error) => failures
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(ToolFailure::new("check", &error)),
+    for found in [
+        dashes::behind_links(request, scopes),
+        releases::with_secrets(request, scopes),
+    ] {
+        match found {
+            Ok(found) => diagnostics.extend(found),
+            Err(error) => failures
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(ToolFailure::new("check", &error)),
+        }
     }
     diagnostics.sort();
     progress(files);

@@ -458,6 +458,7 @@ impl Inside<'_> {
     fn leave_out(&self, folder: &Path) {
         if self.walk.looks_at == Entries::ChosenFiles {
             crate::left_out::add(folder);
+            super::releases::add(folder);
         }
     }
 
