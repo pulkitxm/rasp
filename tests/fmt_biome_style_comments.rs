@@ -31,7 +31,7 @@ fn a_file_whose_comment_the_biome_style_would_drop_stays_as_written() {
     ] {
         let (output, written) = fmt(folder.path(), file, text);
         assert!(!output.status.success(), "{text:?}\n{written}");
-        let said = String::from_utf8_lossy(&output.stderr);
+        let said = String::from_utf8_lossy(&output.stdout);
         assert!(said.contains("would lose the comment"), "{text:?}\n{said}");
         assert_eq!(written, text);
     }
