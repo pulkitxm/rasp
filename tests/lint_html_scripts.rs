@@ -311,6 +311,37 @@ fn a_page_uses_its_names_in_handlers_and_in_scripts_that_are_not_checked() {
     assert_eq!(repo.places(), expected);
 }
 
+#[test]
+fn a_page_uses_its_names_in_modules_and_attributes_that_are_not_checked() {
+    let rules = "no-unused-vars = \"error\"\n";
+    let script = "<script>\n  function pay() {}\n</script>\n";
+    for (user, is_used) in [
+        (
+            "<script type=\"module\">const k = {{ key }}; pay(k);</script>",
+            true,
+        ),
+        ("<script type=\"text/babel\">pay(<b />);</script>", true),
+        (
+            "<script type=\"application/json\">{ \"a\": \"pay\" }</script>",
+            false,
+        ),
+        ("<div x-data=\"pay()\"></div>", true),
+        ("<button @click=\"pay()\">Pay</button>", true),
+        ("<button x-on:click=\"pay()\">Pay</button>", true),
+        ("<button hx-on:click=\"pay()\">Pay</button>", true),
+        ("<button title=\"pay\">Pay</button>", false),
+    ] {
+        let page = format!("{script}{user}\n");
+        let repo = Repo::new(&[("rasp.toml", &config(ON, rules)), ("a.html", &page)]);
+        let expected: &[&str] = if is_used {
+            &[]
+        } else {
+            &["no-unused-vars 2:12"]
+        };
+        assert_eq!(repo.places(), expected, "{user}");
+    }
+}
+
 fn places_behind(name: &str, before: &str) -> Vec<String> {
     let text = format!("{before}\n<script>\n  debugger;\n</script>\n");
     let config = config(ON, "no-debugger = \"error\"\n");

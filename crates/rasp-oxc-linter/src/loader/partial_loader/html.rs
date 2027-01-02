@@ -57,10 +57,14 @@ impl<'a> HtmlPartialLoader<'a> {
     }
 
     pub fn every_script(self) -> Vec<JavaScriptSource> {
-        self.parse_with(|_| {})
+        self.parse_with(|_| {}, |_, _| {})
     }
 
-    fn parse_with(self, mut on_tag: impl FnMut(Range<usize>)) -> Vec<JavaScriptSource> {
+    fn parse_with(
+        self,
+        mut on_tag: impl FnMut(Range<usize>),
+        mut on_other: impl FnMut(Range<usize>, Range<usize>),
+    ) -> Vec<JavaScriptSource> {
         let lower = self.source_text.cow_to_ascii_lowercase();
         let mut sources = Vec::new();
         let mut pointer = 0;
@@ -89,10 +93,13 @@ impl<'a> HtmlPartialLoader<'a> {
             }
             let start = pointer;
             let attributes = start - length + SCRIPT_START.len()..start - 1;
-            let source_type = source_type(&self.source_text[attributes]);
+            let source_type = source_type(&self.source_text[attributes.clone()]);
             let Some(length) = length_of_script(&lower[start..]) else { break };
             let end = start + length;
             pointer = end + SCRIPT_CLOSE.len();
+            if source_type.is_none() {
+                on_other(attributes, start..end);
+            }
             if let Some(source_type) = source_type
                 && let (Ok(start), Ok(end)) = (u32::try_from(start), u32::try_from(end))
             {
@@ -105,14 +112,34 @@ impl<'a> HtmlPartialLoader<'a> {
 
 pub fn beside_scripts(page: &str, is_read: impl Fn(u32) -> bool) -> (Vec<&str>, Vec<&str>) {
     let mut handlers = Vec::new();
-    let scripts = HtmlPartialLoader::new(page).parse_with(|tag| {
-        handlers.extend(handlers_of(&page[tag]));
-    });
-    let unread = scripts
-        .iter()
-        .filter(|script| !script.source_type.is_module() && !is_read(script.start))
-        .map(|script| &page[script.start as usize..script.end as usize]);
-    (handlers, unread.collect())
+    let mut only_read = Vec::new();
+    let scripts = HtmlPartialLoader::new(page).parse_with(
+        |tag| handlers.extend(handlers_of(&page[tag])),
+        |attributes, script| {
+            if !holds_data(&page[attributes]) {
+                only_read.push(&page[script]);
+            }
+        },
+    );
+    let mut unread = Vec::new();
+    for script in scripts.iter().filter(|script| !is_read(script.start)) {
+        let text = &page[script.start as usize..script.end as usize];
+        if script.source_type.is_module() {
+            only_read.push(text);
+        } else {
+            unread.push(text);
+        }
+    }
+    handlers.extend(only_read);
+    (handlers, unread)
+}
+
+fn holds_data(attributes: &str) -> bool {
+    let Some(AttributeValue::Value(kind)) = find_attribute(attributes, "type") else {
+        return false;
+    };
+    let kind = kind.cow_to_ascii_lowercase();
+    ["json", "importmap", "speculationrules"].iter().any(|data| kind.contains(data))
 }
 
 fn handlers_of(tag: &str) -> Vec<&str> {
@@ -125,12 +152,14 @@ fn handlers_of(tag: &str) -> Vec<&str> {
         let at = from + offset;
         from = at + 1;
         let name = tag[..at].trim_ascii_end();
-        let name = &name[name.trim_end_matches(|c: char| c.is_ascii_alphabetic()).len()..];
+        let ends_a_name = |c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '/');
+        let name = name.rsplit(ends_a_name).next().unwrap_or_default();
         let value = tag[from..].trim_ascii_start();
         let quote = value.chars().next().filter(|c| matches!(c, '"' | '\''));
         let value = &value[quote.map_or(0, char::len_utf8)..];
         let start = tag.len() - value.len();
-        if starts(name, "on") || starts(value.trim_ascii_start(), "javascript:") {
+        let is_code = ["on", "@", ":", "x-", "v-", "hx-on"].iter().any(|with| starts(name, with));
+        if is_code || starts(value.trim_ascii_start(), "javascript:") {
             let ends = |c: char| quote.map_or(c.is_ascii_whitespace() || c == '>', |end| c == end);
             let value = &value[..value.find(ends).unwrap_or(value.len())];
             found.push(value);
