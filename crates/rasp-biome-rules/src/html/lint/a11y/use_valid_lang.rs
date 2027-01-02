@@ -12,9 +12,9 @@ declare_lint_rule! {
     /// Require a supported language tag on the `<html>` element.
     ///
     /// For static values, the rule accepts a language code such as `en`, optionally followed by a
-    /// script or region (`zh-Hant` or `en-GB`), or by both (`zh-Hant-TW`). Tags with additional
-    /// variants or extensions are outside the supported subset and are reported. Dynamic values are
-    /// not evaluated.
+    /// script or region (`zh-Hant` or `en-GB`), or by both (`zh-Hant-TW`). A code of three letters
+    /// is accepted for a language that has none of two letters, such as `haw`. The names of
+    /// variants and extensions are not checked. Dynamic values are not evaluated.
     ///
     /// ## Examples
     ///
@@ -25,7 +25,7 @@ declare_lint_rule! {
     /// ```
     ///
     /// ```html,expect_diagnostic
-    /// <html lang="en-babab" />
+    /// <html lang="eng" />
     /// ```
     ///
     /// ```html,expect_diagnostic
@@ -134,6 +134,52 @@ impl Rule for UseValidLang {
     }
 }
 
+const MORE_LANGUAGES: [&str; 40] = [
+    "ae", "ak", "av", "bm", "bs", "ce", "ch", "cr", "cu", "cv", "dv", "ee", "ff", "ho", "hz", "ig",
+    "jw", "kg", "ki", "kj", "kr", "kv", "kw", "lb", "lg", "lu", "mh", "nd", "ng", "nr", "nv", "ny",
+    "oj", "os", "pi", "sc", "se", "ty", "ve", "za",
+];
+
+const HAS_TWO_LETTERS: [&str; 204] = [
+    "aar", "abk", "afr", "aka", "alb", "amh", "ara", "arg", "arm", "asm", "ava", "ave", "aym",
+    "aze", "bak", "bam", "baq", "bel", "ben", "bis", "bod", "bos", "bre", "bul", "bur", "cat",
+    "ces", "cha", "che", "chi", "chu", "chv", "cor", "cos", "cre", "cym", "cze", "dan", "deu",
+    "div", "dut", "dzo", "ell", "eng", "epo", "est", "eus", "ewe", "fao", "fas", "fij", "fin",
+    "fra", "fre", "fry", "ful", "geo", "ger", "gla", "gle", "glg", "glv", "gre", "grn", "guj",
+    "hat", "hau", "hbs", "heb", "her", "hin", "hmo", "hrv", "hun", "hye", "ibo", "ice", "ido",
+    "iii", "iku", "ile", "ina", "ind", "ipk", "isl", "ita", "jav", "jpn", "kal", "kan", "kas",
+    "kat", "kau", "kaz", "khm", "kik", "kin", "kir", "kom", "kon", "kor", "kua", "kur", "lao",
+    "lat", "lav", "lim", "lin", "lit", "ltz", "lub", "lug", "mac", "mah", "mal", "mao", "mar",
+    "may", "mkd", "mlg", "mlt", "mon", "mri", "msa", "mya", "nau", "nav", "nbl", "nde", "ndo",
+    "nep", "nld", "nno", "nob", "nor", "nya", "oci", "oji", "ori", "orm", "oss", "pan", "per",
+    "pli", "pol", "por", "pus", "que", "roh", "ron", "rum", "run", "rus", "sag", "san", "sin",
+    "slk", "slo", "slv", "sme", "smo", "sna", "snd", "som", "sot", "spa", "sqi", "srd", "srp",
+    "ssw", "sun", "swa", "swe", "tah", "tam", "tat", "tel", "tgk", "tgl", "tha", "tib", "tir",
+    "ton", "tsn", "tso", "tuk", "tur", "twi", "uig", "ukr", "urd", "uzb", "ven", "vie", "vol",
+    "wel", "wln", "wol", "xho", "yid", "yor", "zha", "zho", "zul",
+];
+
+const MORE_COUNTRIES: [&str; 18] = [
+    "ax", "bq", "bv", "cw", "gf", "gg", "gp", "gs", "hm", "mq", "nf", "ps", "re", "ss", "sx", "tf",
+    "um", "xk",
+];
+
+const MORE_SCRIPTS: [&str; 154] = [
+    "adlm", "afak", "aghb", "ahom", "aran", "armi", "avst", "bali", "bamu", "bass", "batk", "bhks",
+    "blis", "bopo", "brah", "brai", "bugi", "buhd", "cakm", "cans", "cari", "cham", "cher", "cirt",
+    "copt", "cprt", "cyrs", "dsrt", "dupl", "egyd", "egyh", "egyp", "elba", "geok", "geor", "glag",
+    "goth", "gran", "hanb", "hano", "hatr", "hluw", "hmng", "hrkt", "hung", "inds", "ital", "jamo",
+    "java", "jpan", "jurc", "kali", "khar", "khoj", "kitl", "kits", "knda", "kore", "kpel", "kthi",
+    "lana", "latf", "latg", "leke", "lepc", "limb", "lina", "linb", "lisu", "loma", "lyci", "lydi",
+    "mahj", "mand", "mani", "marc", "maya", "mend", "merc", "mero", "modi", "mong", "moon", "mroo",
+    "mtei", "mult", "narb", "nbat", "newa", "nkgb", "nkoo", "nshu", "ogam", "olck", "orkh", "osge",
+    "osma", "palm", "pauc", "perm", "phag", "phli", "phlp", "phlv", "phnx", "piqd", "plrd", "prti",
+    "qaaa", "qabx", "rjng", "roro", "runr", "samr", "sara", "sarb", "saur", "sgnw", "shaw", "shrd",
+    "sidd", "sind", "sora", "sund", "sylo", "syrc", "syre", "syrj", "syrn", "tagb", "takr", "tale",
+    "talu", "tang", "tavt", "teng", "tfng", "tglg", "thaa", "tirh", "ugar", "vaii", "visp", "wara",
+    "wole", "xpeo", "xsux", "yiii", "zinh", "zmth", "zsye", "zsym", "zxxx", "zzzz",
+];
+
 fn fault(tag: &str) -> Option<InvalidKind> {
     let tag = tag.to_ascii_lowercase();
     let is_letters = |part: &str| part.bytes().all(|byte| byte.is_ascii_alphabetic());
@@ -142,7 +188,11 @@ fn fault(tag: &str) -> Option<InvalidKind> {
     if matches!(language, "x" | "i") && parts.peek().is_some() {
         return None;
     }
-    let is_known = is_valid_language(language) || (language.len() == 3 && is_letters(language));
+    let is_known = match language.len() {
+        2 => is_valid_language(language) || MORE_LANGUAGES.contains(&language),
+        3 => is_letters(language) && !HAS_TWO_LETTERS.contains(&language),
+        _ => false,
+    };
     if !is_known {
         return Some(InvalidKind::Language);
     }
@@ -152,11 +202,13 @@ fn fault(tag: &str) -> Option<InvalidKind> {
     {}
     if let Some(script) = parts.next_if(|part| part.len() == 4 && is_letters(part))
         && !is_valid_script(&with_capital(script))
+        && !MORE_SCRIPTS.contains(&script)
     {
         return Some(InvalidKind::Script);
     }
     if let Some(country) = parts.next_if(|part| part.len() == 2 && is_letters(part))
         && !is_valid_country(&country.to_ascii_uppercase())
+        && !MORE_COUNTRIES.contains(&country)
     {
         return Some(InvalidKind::Country);
     }
