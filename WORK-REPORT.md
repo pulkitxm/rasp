@@ -22,6 +22,7 @@ Work in progress. The numbers of the last run are filled in at the end.
 9. Markdown: `**_class**` got no backslash.
 10. HTML: a script with an object behind two braces stayed unformatted without a message.
 11. CSS: `opacity=20.0` lost its zero.
+12. GraphQL: the comment of `type A { # note` and of `f( # note` moved to the next line.
 
 ## Differences on purpose that are new in DIVERGENCES.md
 
@@ -31,6 +32,8 @@ Work in progress. The numbers of the last run are filled in at the end.
 - CSS, SCSS and Less: a selector or a media query that no browser reads is refused.
 - JavaScript and TypeScript: a comment in front of a lone semicolon keeps its line.
 - HTML and Vue: a line break between two Chinese or Japanese characters stays.
+- GraphQL: a comment behind an opening bracket or a name stays in front of what follows.
+- Swift: a file with Windows line endings gets the same layout as one with Unix line endings.
 
 ## Still open
 
@@ -40,3 +43,4 @@ Work in progress. The numbers of the last run are filled in at the end.
 - C and C++: files with `__LINE__` are refused when the layout would move it.
 - Qt style sheets with the ending `.css` that use `:!active` are refused.
 - Flow is read only in part.
+- Less: a mixin whose whole name is a hyphen (`.-()`), which Less itself reads, is refused (1 file).
