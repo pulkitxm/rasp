@@ -11,7 +11,7 @@ use super::started::Started;
 use crate::browsers;
 
 pub(super) type Names = BTreeSet<String>;
-type Tools = BTreeMap<String, Arc<Tool>>;
+pub(super) type Tools = BTreeMap<String, Arc<Tool>>;
 
 const PROGRAMS: [&str; 67] = [
     "bun",
