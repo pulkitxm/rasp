@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use super::risk::saved_to;
 use super::script::{Lang, Step};
 use super::shell::{Command, commands, program};
 
@@ -235,41 +236,62 @@ fn files_of(command: &Command) -> usize {
 }
 
 pub(super) fn only_prepares(script: &str) -> bool {
+    commands(script).iter().all(prepares)
+}
+
+pub(super) fn only_prepares_or_downloads(script: &str) -> bool {
+    let downloads = |command: &Command| {
+        let Some((first, rest)) = command.words.split_first() else {
+            return false;
+        };
+        let name = program(first);
+        let saved = saved_to(name, rest);
+        matches!(name, "curl" | "wget")
+            && saved
+                .as_deref()
+                .into_iter()
+                .chain(command.writes.iter().map(String::as_str))
+                .any(|file| !file.starts_with("/dev/") && file != "-")
+    };
+    commands(script)
+        .iter()
+        .all(|command| prepares(command) || downloads(command))
+}
+
+fn prepares(command: &Command) -> bool {
     const LOOK: &[&str] = &[
         "", ":", "cat", "cd", "chmod", "command", "cp", "date", "echo", "env", "export", "hash",
         "ls", "mkdir", "mv", "printenv", "pwd", "rm", "set", "tar", "touch", "true", "type",
         "uname", "unzip", "which",
     ];
-    commands(script).iter().all(|command| {
-        let name = command.words.first().map_or("", |word| program(word));
-        let verb = command.words.get(1).map_or("", String::as_str);
-        let installs = MANAGERS.iter().any(|(manager, verbs, _)| {
-            *manager == name && verbs.contains(&verb) && (name != "go" || is_a_download(command))
-        });
-        let asks_for_help = command.words.iter().any(|word| word == "--help");
-        command.writes.is_empty() && (asks_version(command) || asks_for_help)
-            || installs
-            || LOOK.contains(&name)
-            || matches!(
-                (name, verb),
-                (
-                    "git",
-                    "branch"
-                        | "config"
-                        | "describe"
-                        | "fetch"
-                        | "log"
-                        | "rev-parse"
-                        | "show"
-                        | "status"
-                ) | ("deno", "install")
-                    | ("exit", "0")
-            )
-            || matches!(
-                name,
-                "autogen.sh" | "autoreconf" | "bootstrap" | "bootstrap.sh" | "config" | "configure"
-            )
-    })
+    let name = command.words.first().map_or("", |word| program(word));
+    let verb = command.words.get(1).map_or("", String::as_str);
+    let installs = MANAGERS.iter().any(|(manager, verbs, _)| {
+        *manager == name && verbs.contains(&verb) && (name != "go" || is_a_download(command))
+    });
+    let asks_for_help = command.words.iter().any(|word| word == "--help");
+    command.writes.is_empty() && (asks_version(command) || asks_for_help)
+        || installs
+        || LOOK.contains(&name)
+        || matches!(
+            (name, verb),
+            (
+                "git",
+                "branch"
+                    | "config"
+                    | "describe"
+                    | "fetch"
+                    | "log"
+                    | "rev-parse"
+                    | "show"
+                    | "status"
+            ) | ("deno", "install")
+                | ("exit", "0")
+        )
+        || matches!(
+            name,
+            "autogen.sh" | "autoreconf" | "bootstrap" | "bootstrap.sh" | "config" | "configure"
+        )
 }
 
 pub(super) fn split_installs(step: Step) -> (Vec<Install>, Option<Step>) {
