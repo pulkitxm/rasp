@@ -793,14 +793,12 @@ fn flake8_setting(
         "per-file-ignores" => file_ignores(writer, source, raw, shown),
         "exclude" | "extend-exclude" => {
             let mut globs = Vec::new();
+            let mut names_all = false;
             for glob in raw.list().unwrap_or_default() {
                 let bare = glob.trim_start_matches("./").trim_end_matches('/');
                 let is_at_the_top = glob.contains('/');
-                if bare == "." {
-                    continue;
-                }
-                if bare.is_empty() {
-                    source.lost(shown, "leaves out the whole project");
+                names_all |= bare.is_empty();
+                if matches!(bare, "" | ".") {
                     continue;
                 }
                 if is_python(bare) || bare.contains('*') {
@@ -812,6 +810,9 @@ fn flake8_setting(
                 }
             }
             writer.extend(source, lint, "exclude", &globs);
+            if names_all {
+                source.lost(shown, "leaves out the whole project");
+            }
         }
         "max-complexity" if raw.int().is_some_and(|value| value < 0) => {
             source.dropped(shown, "turned off");
