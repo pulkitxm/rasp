@@ -636,18 +636,29 @@ fn the_nearest_package_json_names_the_dependencies() {
 }
 
 #[test]
-fn no_suggestion_puts_code_into_a_comment() {
+fn no_suggestion_puts_code_into_a_comment_or_takes_a_comment_away() {
     for (rule, text) in [
         ("noDelete", "delete shop.sign // gone\n;\n"),
         (
             "useLiteralKeys",
             "export const open = shop // the shop\n[\"open\"];\n",
         ),
+        (
+            "useArrayLiterals",
+            "export const shops = new Array(/* first */ one, two);\n",
+        ),
+        (
+            "useNumberNamespace",
+            "export const low = - /* below all */ Infinity;\n",
+        ),
     ] {
         let repo = Repo::new(rule, "");
         repo.write("a.js", text);
         drop(repo.lint(&["--fix", "--fix-suggestions"]));
         let after = repo.read("a.js");
-        assert_eq!(after, text, "{rule}");
+        assert!(
+            after == text || (rule == "useArrayLiterals" && after.contains("/* first */ one")),
+            "{rule}: {after}"
+        );
     }
 }

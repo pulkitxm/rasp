@@ -540,3 +540,19 @@ fn no_fix_writes_code_behind_a_line_comment() {
         assert_eq!(written_by_any_fix(rule, "a.ts", source), source, "{rule}");
     }
 }
+
+#[test]
+fn a_suggestion_keeps_the_comments_in_the_code() {
+    for (rule, source) in [
+        (
+            "unicorn/prefer-logical-operator-over-ternary",
+            "export const a = (b, c) => b ? /* known */ b : c;\n",
+        ),
+        (
+            "unicorn/prefer-includes",
+            "export const a = (b) => b.indexOf(/* the sign */ 1) /* found */ !== -1;\n",
+        ),
+    ] {
+        assert_eq!(written_by_any_fix(rule, "a.js", source), source, "{rule}");
+    }
+}
