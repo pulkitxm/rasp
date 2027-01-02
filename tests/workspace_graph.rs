@@ -374,12 +374,20 @@ fn what_an_nx_project_names_without_importing_it_is_a_dependency() {
             "apps/docs/project.json",
             r#"{"name": "docs", "implicitDependencies": ["libs/*", "!@shop/core"]}"#,
         ),
+        ("libs/core/project.json", r#"{"name": "core"}"#),
+        ("Cargo.toml", "[workspace]\nmembers = [\"crates/*\"]\n"),
+        ("crates/engine/Cargo.toml", &crate_at("engine", "")),
+        (
+            "apps/shop/project.json",
+            r#"{"name": "shop", "implicitDependencies": ["libs/*", "!core", "engine"]}"#,
+        ),
     ]);
     let found = graph(dir.path(), &[]);
     assert_eq!(dependencies(&found, "apps/web"), ["@shop/ui"]);
     assert_eq!(dependencies(&found, "apps/docs"), ["@shop/ui"]);
     assert_eq!(
         dependencies(&found, "apps/e2e"),
-        ["@shop/core", "@shop/ui", "docs"]
+        ["@shop/core", "@shop/ui", "docs", "shop"]
     );
+    assert_eq!(dependencies(&found, "apps/shop"), ["@shop/ui", "engine"]);
 }

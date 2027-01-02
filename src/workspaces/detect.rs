@@ -1049,6 +1049,8 @@ fn implicit_needs(mut wanted: Vec<String>, projects: &[(String, String)]) -> Res
         wanted.retain(|name| !name.starts_with('!'));
         return Ok(wanted);
     }
+    let is_exact = |name: &&String| !name.contains('*') && !name.starts_with('!');
+    let mut needs: Vec<String> = wanted.iter().filter(is_exact).cloned().collect();
     for name in &mut wanted {
         if name == "*" {
             "**".clone_into(name);
@@ -1056,11 +1058,16 @@ fn implicit_needs(mut wanted: Vec<String>, projects: &[(String, String)]) -> Res
     }
     let (include, exclude) = matcher(&wanted)?;
     let is_in = |set: &GlobSet, name: &str, path: &str| set.is_match(name) || set.is_match(path);
-    Ok(projects
+    let left_out: BTreeSet<&String> = projects
         .iter()
-        .filter(|(name, path)| is_in(&include, name, path) && !is_in(&exclude, name, path))
-        .map(|(name, _)| name.clone())
-        .collect())
+        .filter(|(name, path)| is_in(&exclude, name, path))
+        .map(|(_, path)| path)
+        .collect();
+    let found = projects
+        .iter()
+        .filter(|(name, path)| is_in(&include, name, path) && !left_out.contains(path));
+    needs.extend(found.map(|(name, _)| name.clone()));
+    Ok(needs)
 }
 
 pub(crate) fn declares(dir: &Path) -> bool {
