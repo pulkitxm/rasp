@@ -285,6 +285,22 @@ fn a_page_is_asked_once_and_read_only_for_an_anchor() {
 }
 
 #[test]
+fn an_anchor_that_a_script_makes_is_not_looked_for() {
+    let server = Server::with(|asked, _| match asked.path.as_str() {
+        "/gone" => page("404 Not Found", "", ""),
+        _ => page("200 OK", "content-type: text/html\r\n", "<p id=a>x"),
+    });
+    let links = ["/#/route", "/x#!/y", "/x#b", "/gone#/route"].map(|path| server.at(path));
+    let wanted = [
+        "fine",
+        "fine",
+        "Cannot find fragment",
+        "Rejected status code: 404 Not Found",
+    ];
+    assert_eq!(outcomes("", &links), wanted);
+}
+
+#[test]
 fn a_server_without_head_is_asked_with_get() {
     let server = Server::with(|asked, _| {
         let is_head = asked.method == "HEAD";
