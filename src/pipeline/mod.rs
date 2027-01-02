@@ -448,9 +448,9 @@ fn steps_of(
 
 impl Beyond {
     fn of(
-        (index, node): (usize, &Node),
+        (index, node, own): (usize, &Node, Option<&Own>),
         loaded: &Loaded,
-        own: (&Hashed, &Arc<Content>),
+        here: (&Hashed, &Arc<Content>),
         hashes: &mut Hashes,
         keeps: bool,
     ) -> Result<Self> {
@@ -459,19 +459,21 @@ impl Beyond {
             of_the_workspace: read.len(),
             ..Self::default()
         };
-        if step_of(node).is_some_and(|step| !step::reads_the_project(step)) {
+        let steps = steps_behind(node, own);
+        let reads_the_project = |(step, _): &(Step, &Node)| step::reads_the_project(*step);
+        if !steps.is_empty() && !steps.iter().any(reads_the_project) {
             found.read = read;
             return Ok(found);
         }
         let follows = Hashed::chosen_elsewhere(node).is_some();
         let task = (node, hashes.number(Path::new(&node.task)));
         let mut seen = Marks::default();
-        for read in std::iter::once(own.0).chain(read.iter().map(|(read, _)| &**read)) {
+        for read in std::iter::once(here.0).chain(read.iter().map(|(read, _)| &**read)) {
             _ = seen.insert(hashes.number(dunce::simplified(&read.dir)));
         }
         let own_folder = dunce::simplified(&node.dir);
         let workspace = node.workspace.as_deref();
-        let mut left = vec![steps_from(node, loaded, own, hashes, workspace)];
+        let mut left = vec![steps_from(node, loaded, here, hashes, workspace)];
         for read in &read {
             left.push(steps_of(task, loaded, read, hashes, workspace));
         }
@@ -510,7 +512,7 @@ impl Beyond {
         let files = files.into_iter().filter_map(|file| hashes.path(file));
         let files = files.filter(|path| !path.starts_with(own_folder));
         found.files = files.cloned().collect();
-        if node.spec.inputs.is_some() || node.spec.run.is_none() {
+        if node.spec.inputs.is_some() || node.spec.run.is_none() || !steps.is_empty() {
             found.doubt = None;
         }
         Ok(found)
@@ -694,8 +696,10 @@ fn node_key(
     } else {
         hashes.of(wanted.clone(), needs_names)?
     };
-    let own = (&wanted, &content);
-    let beyond = Beyond::of((index, node), ring.loaded, own, hashes, needs_names)?;
+    let own = Own::of(node, ring.loaded, &content.files);
+    let task = (index, node, own.as_ref());
+    let here = (&wanted, &content);
+    let beyond = Beyond::of(task, ring.loaded, here, hashes, needs_names)?;
     if let Some(why) = beyond.doubt {
         return Err(std::io::Error::other(why).into());
     }
@@ -705,7 +709,6 @@ fn node_key(
     let signs = reads_sql(node)
         .then(|| crate::tools::signs_of_sql_dialects(&node.dir, &content.files))
         .flatten();
-    let own = Own::of(node, ring.loaded, &content.files);
     let mut around = Vec::new();
     for (step, node) in steps_behind(node, own.as_ref()) {
         around.extend(around_step(
@@ -1288,8 +1291,9 @@ impl Scheduler<'_> {
             beyond.extend(Hashed::around(node, self.loaded, &content.files));
         }
         others.extend(scene::looks(beside.into_iter().map(|(_, path)| path)));
-        let read = (&wanted, &content);
-        let named = Beyond::of((index, node), self.loaded, read, &mut self.hashes, false)?;
+        let task = (index, node, own.as_ref());
+        let here = (&wanted, &content);
+        let named = Beyond::of(task, self.loaded, here, &mut self.hashes, false)?;
         others.extend(scene::looks(named.files));
         let top = node.workspace.as_deref();
         let top = top.filter(|_| !node.upstream.is_empty());

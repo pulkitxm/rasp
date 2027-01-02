@@ -605,3 +605,71 @@ fn a_command_of_rasp_starts_no_program_but_the_ones_that_count() {
         assert!(others.is_empty(), "{args:?} started {others:?}");
     }
 }
+
+const SEEN_FROM_A_FOLDER: [(&str, &str); 7] = [
+    ("check", "rasp check"),
+    ("deadcode", "rasp deadcode"),
+    ("fmt", "rasp fmt --check"),
+    ("lint", "rasp lint"),
+    ("loc", "rasp loc"),
+    ("schema", "rasp schema validate"),
+    ("spell", "rasp spell"),
+];
+
+fn in_the_folder_app() -> String {
+    let mut tasks = Vec::new();
+    for (step, command) in SEEN_FROM_A_FOLDER {
+        for (kind, line) in [
+            ("run", format!("run = {command:?}\ncache = true")),
+            ("step", format!("step = \"{step}\"")),
+        ] {
+            tasks.push((format!("{kind}-{step}"), format!("{line}\ncwd = \"app\"")));
+        }
+    }
+    tasks.push((
+        "other".to_owned(),
+        "run = \"git --version\"\ncache = true\ncwd = \"app\"".to_owned(),
+    ));
+    all(&tasks)
+}
+
+#[test]
+fn a_command_of_rasp_looks_into_far_folders_when_its_step_does() {
+    let dir = project(&in_the_folder_app());
+    let root = dir.path();
+    write(
+        root,
+        "app/package.json",
+        "{ \"name\": \"app\", \"dependencies\": { \"left\": \"file:../left\" } }\n",
+    );
+    write(root, "app/a.ts", "export const a = 1;\n");
+    write(root, "left/package.json", "{ \"name\": \"left\" }\n");
+    write(root, "left/b.ts", "export const b = 1;\n");
+    let machine = Machine::usual("1", "1", "1");
+    let before = machine.keys(root);
+    assert_eq!(machine.keys(root), before);
+    write(root, "left/b.ts", "export const b = 2;\n");
+    let mut expected = of_each(&["check", "deadcode", "lint", "schema"]);
+    expected.insert(0, "other".to_owned());
+    assert_eq!(changed(&before, &machine.keys(root)), expected);
+}
+
+#[test]
+fn a_command_of_rasp_is_cached_beside_a_path_that_cannot_be_worked_out() {
+    let dir = project(&in_the_folder_app());
+    let root = dir.path();
+    write(
+        root,
+        "app/settings.gradle",
+        "def libs = findProperty('libs')\nincludeBuild(\"$libs/shared\")\n",
+    );
+    let machine = Machine::usual("1", "1", "1");
+    let plan = machine.rasp(root, &["plan", "all", "--json"], &[]);
+    let plan: Value = serde_json::from_str(&plan).unwrap();
+    let nodes = plan["nodes"].as_array().unwrap().iter();
+    let without: Vec<&str> = nodes
+        .filter(|node| !node["key"].is_string())
+        .map(|node| node["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(without, ["other", "all"]);
+}
