@@ -132,6 +132,8 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         .collect();
     let results = shellcheck.check_files(&scripts);
     failed.extend(results.failed);
+    let paths = checked.iter().map(|(_, path, _)| path.clone());
+    let deps = paths.zip(results.sources).collect();
     let mut found = Vec::new();
     for ((file, path, analysis), issues) in checked.into_iter().zip(results.issues) {
         let _working = rasp_crash::working(Linter::Hadolint.tool(), file);
@@ -159,6 +161,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     }
     Ok(Linted {
         found,
+        deps,
         failed,
         ..Linted::default()
     })
