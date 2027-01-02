@@ -244,25 +244,25 @@ fn is_heading(url: &str, known: &mut HashMap<(PathBuf, bool), HashSet<String>>) 
         return false;
     };
     let on_github = fragment.strip_prefix("user-content-");
-    let id = on_github.unwrap_or(&fragment);
-    known
-        .entry((path, on_github.is_some()))
-        .or_insert_with_key(|(path, is_on_github)| {
-            let is_folder = path.is_dir();
-            let text = if is_folder {
-                rasp_write::own_utf8(&path.join("README.md"))
-            } else {
-                rasp_write::own_utf8(path)
-            };
-            let text = text.unwrap_or_default();
-            let marked = text.strip_prefix('\u{feff}');
-            let every = *is_on_github
-                || is_folder
-                || marked.is_some()
-                || path.extension().is_some_and(|ext| ext == "mdx");
-            heading_ids(marked.unwrap_or(&text), every)
-        })
-        .contains(id)
+    let ids =
+        known
+            .entry((path, on_github.is_some()))
+            .or_insert_with_key(|(path, is_on_github)| {
+                let is_folder = path.is_dir();
+                let text = if is_folder {
+                    rasp_write::own_utf8(&path.join("README.md"))
+                } else {
+                    rasp_write::own_utf8(path)
+                };
+                let text = text.unwrap_or_default();
+                let marked = text.strip_prefix('\u{feff}');
+                let every = *is_on_github
+                    || is_folder
+                    || marked.is_some()
+                    || path.extension().is_some_and(|ext| ext == "mdx");
+                heading_ids(marked.unwrap_or(&text), every)
+            });
+    ids.contains(&fragment) || on_github.is_some_and(|id| ids.contains(id))
 }
 
 pub(crate) fn lychee_args(options: &LinksLint, online: bool) -> Vec<String> {
