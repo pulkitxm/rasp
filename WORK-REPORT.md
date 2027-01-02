@@ -12,8 +12,11 @@ Each has its own commit, with a test that fails before it and passes with it.
 | A migration that could not write or remove a file left rasp.toml changed | config in a folder without write permission |
 | A migration stopped before its proof left the old config deleted | SIGTERM 36 to 90 ms after the start, 9 of 54 runs |
 | Migrations of one project at the same time could lose a config | two or three `rasp config migrate --remove-sources` at once |
+| An undone migration left a copy in place of a linked config | `.prettierrc` as a link, with a proof that fails |
+| A move of Biome rules that was stopped after it turned rules off left unproven settings | SIGTERM while `rasp lint` runs for the second time |
 | `rasp run` called a cut off or changed output cached | `hello` cut to `he` in `.rasp/cache` |
 | Two `rasp run` of one task at once stored a half written output, and later runs called it cached | 30 of 40 tries with three runs |
+| A cache hit wrote over the outputs of a run that was going on, which then stored them as its own | `pass_env = ["MODE"]`, `MODE=a rasp run build` and beside it `MODE=b` from the cache |
 | After a SIGKILL of `rasp run`, as from an agent whose time is up, the command went on and a second run cached the mixed output | kill -9 in the middle of a task, then `rasp run` |
 | A `rasp.toml` that is a link to a missing file was passed over: "no problems", exit code 0 | `ln -s ../shared/rasp.toml rasp.toml` without the shared folder |
 | `rasp fmt`, `spell`, `doctor`, `config migrate` and `ci import` waited without end for a settings file that is a named pipe | `mkfifo .editorconfig`, `_typos.toml`, `pyproject.toml`, `.flake8`, `.github/workflows/ci.yml` |

@@ -913,8 +913,27 @@ pub(super) struct Settled {
 pub(super) fn settle(next: &Files, config: &Path) -> Result<Settled> {
     let theirs = found_by_biome(&next.top);
     let before = found_by_rasp(&next.top)?;
-    let _unproven = super::stopped::Unproven::of(next)?;
+    let mut kept = next.originals()?;
+    let unproven = super::stopped::Unproven::of(next)?;
     next.save()?;
+    compare(next, config, theirs, &before, |text| {
+        kept.will_be(config, text);
+        unproven.will_be(config, text);
+    })
+    .or_else(|error| {
+        kept.restore()
+            .with_context(|| format!("{error:#}, and what was written before stays"))?;
+        Err(error)
+    })
+}
+
+fn compare(
+    next: &Files,
+    config: &Path,
+    theirs: Result<Option<Pairs>>,
+    before: &Pairs,
+    writes: impl FnOnce(&str),
+) -> Result<Settled> {
     if reads_html(&crate::engine::read_text(config)?) {
         crate::oxlint::read_html();
     }
@@ -930,7 +949,7 @@ pub(super) fn settle(next: &Files, config: &Path) -> Result<Settled> {
         .collect();
     let mut notes = Vec::new();
     if !extra.is_empty() {
-        turn_off(config, &extra)?;
+        turn_off(config, &extra, writes)?;
         after = found_by_rasp(&next.top)?;
         let extra: Vec<String> = extra.into_iter().collect();
         notes.push(format!(
@@ -1073,7 +1092,7 @@ fn rules_set(text: &str) -> BTreeSet<String> {
         .collect()
 }
 
-fn turn_off(config: &Path, rules: &BTreeSet<String>) -> Result<()> {
+fn turn_off(config: &Path, rules: &BTreeSet<String>, writes: impl FnOnce(&str)) -> Result<()> {
     let text = crate::engine::read_text(config)?;
     let mut doc: toml_edit::DocumentMut = text.parse()?;
     if let Some(table) = super::own::table_at(&mut doc, PATH) {
@@ -1086,7 +1105,9 @@ fn turn_off(config: &Path, rules: &BTreeSet<String>) -> Result<()> {
             }
         }
     }
-    crate::write::amend(config, Some(&text), &doc.to_string())?;
+    let off = doc.to_string();
+    writes(&off);
+    crate::write::amend(config, Some(&text), &off)?;
     Ok(())
 }
 

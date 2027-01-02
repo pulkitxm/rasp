@@ -1,4 +1,5 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use anyhow::{Context as _, Result};
 
@@ -11,10 +12,23 @@ use super::Files;
 struct Changed {
     path: PathBuf,
     before: Option<Vec<u8>>,
-    after: Option<String>,
+    target: Option<PathBuf>,
+    after: Vec<Option<String>>,
 }
 
-pub(super) struct Unproven;
+type Shared = Arc<Mutex<Vec<Changed>>>;
+
+fn held(changed: &Shared) -> MutexGuard<'_, Vec<Changed>> {
+    changed.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub(super) struct Unproven {
+    #[cfg_attr(
+        not(feature = "js"),
+        expect(dead_code, reason = "only the move from Biome writes a file twice")
+    )]
+    changed: Shared,
+}
 
 impl Unproven {
     pub(super) fn of(files: &Files) -> Result<Self> {
@@ -29,18 +43,30 @@ impl Unproven {
             Ok(Changed {
                 path: path.clone(),
                 before,
-                after: after.clone(),
+                target: std::fs::read_link(path).ok(),
+                after: vec![after.clone()],
             })
         });
-        guard(changed.collect::<Result<_>>()?);
-        Ok(Self)
+        let changed = Arc::new(Mutex::new(changed.collect::<Result<_>>()?));
+        guard(Arc::clone(&changed));
+        Ok(Self { changed })
+    }
+
+    #[cfg(feature = "js")]
+    pub(super) fn will_be(&self, path: &Path, text: &str) {
+        for file in held(&self.changed)
+            .iter_mut()
+            .filter(|file| file.path == *path)
+        {
+            file.after.push(Some(text.to_owned()));
+        }
     }
 }
 
 #[cfg(unix)]
-fn guard(changed: Vec<Changed>) {
+fn guard(changed: Shared) {
     crate::child::before_stop(Box::new(move |blocked| {
-        for file in &changed {
+        for file in held(&changed).iter() {
             if let Err(error) = file.put_back(blocked) {
                 crate::write::say_at_the_end(&format!(
                     "rasp: stopped before the move was proven, and {} could not be put back: {error}\n",
@@ -52,7 +78,7 @@ fn guard(changed: Vec<Changed>) {
 }
 
 #[cfg(not(unix))]
-fn guard(_: Vec<Changed>) {}
+fn guard(_: Shared) {}
 
 #[cfg(unix)]
 impl Drop for Unproven {
@@ -75,6 +101,9 @@ impl Changed {
         if !self.is_ours(now.as_deref()) {
             return Err(rasp_write::changed());
         }
+        if let (Some(target), None) = (&self.target, &now) {
+            return super::link(target, &self.path);
+        }
         self.before.as_ref().map_or_else(
             || std::fs::remove_file(&self.path),
             |before| rasp_write::put_while_blocked(blocked, &self.path, now.as_deref(), before),
@@ -82,7 +111,9 @@ impl Changed {
     }
 
     fn is_ours(&self, now: Option<&[u8]>) -> bool {
-        let text = |text: &[u8]| text.strip_prefix(b"\xef\xbb\xbf").unwrap_or(text).to_vec();
-        now.map(text) == self.after.as_ref().map(|after| text(after.as_bytes()))
+        let now = now.map(|now| super::plain(&String::from_utf8_lossy(now)));
+        self.after
+            .iter()
+            .any(|after| now == after.as_deref().map(super::plain))
     }
 }

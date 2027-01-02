@@ -44,6 +44,7 @@ use self::scene::{Look, Scene, Witness};
 use self::secrets::Secrets;
 pub(crate) use self::serve::Servers;
 use crate::cli::git_toplevel;
+use crate::orphan::Left;
 use crate::style::{Style, duration, plural, visible, visible_lines};
 use crate::workspaces::Upstream;
 
@@ -1217,8 +1218,7 @@ impl Scheduler<'_> {
         if let Some(slot) = self.outcomes.get_mut(index) {
             *slot = Some(outcome);
         }
-        _ = self.due.remove(&index);
-        drop(self.turns.remove(&index));
+        self.give_the_turn_back(index);
         Ok(())
     }
 
@@ -1245,15 +1245,9 @@ impl Scheduler<'_> {
         &mut self,
         index: usize,
         node: &Node,
-        key: &str,
+        mut record: Record,
         out: &mut dyn std::io::Write,
     ) -> Result<Option<Outcome>> {
-        if self.force {
-            return Ok(None);
-        }
-        let Some(mut record) = self.cache.load(key) else {
-            return Ok(None);
-        };
         loop {
             match self.cache.restore(node, &record) {
                 Ok(0) => break,
@@ -1263,7 +1257,7 @@ impl Scheduler<'_> {
                 }
                 Err(error) => {
                     self.hashes.clear();
-                    if let Some(newer) = self.cache.load(key)
+                    if let Some(newer) = self.cache.load(&record.key)
                         && newer.folder != record.folder
                     {
                         record = newer;
@@ -1298,18 +1292,58 @@ impl Scheduler<'_> {
         }))
     }
 
+    fn from_cache(
+        &mut self,
+        index: usize,
+        node: &Node,
+        key: &str,
+        out: &mut dyn std::io::Write,
+    ) -> Result<Option<Next>> {
+        let record = if self.force {
+            None
+        } else {
+            self.cache.load(key)
+        };
+        let Some(record) = record else {
+            return Ok(None);
+        };
+        if let Some(turn) = self.take_turn(index, node, out)? {
+            return Ok(Some(Next::Later(turn)));
+        }
+        if self.left_running(index).is_some() {
+            return Ok(None);
+        }
+        let Some(outcome) = self.cached(index, node, record, out)? else {
+            return Ok(None);
+        };
+        self.finish(out, index, outcome)?;
+        Ok(Some(Next::Done))
+    }
+
+    fn left_running(&self, index: usize) -> Option<Left> {
+        crate::orphan::of(self.turns.get(&index)?.as_deref()?)
+    }
+
+    fn give_the_turn_back(&mut self, index: usize) {
+        _ = self.due.remove(&index);
+        drop(self.turns.remove(&index));
+    }
+
     fn doubt_what_was_left(
         &mut self,
         index: usize,
         node: &Node,
         out: &mut dyn std::io::Write,
     ) -> Result<()> {
-        let left = self.turns.get(&index).cloned().flatten();
-        if let Some(process) = left.and_then(|turn| crate::orphan::of(&turn))
+        if let Some(left) = self.left_running(index)
             && self.keys.get(index).is_some_and(Option::is_some)
         {
+            let left = match left {
+                Left::Running(process) => format!("left its command running (process {process})"),
+                Left::Starting => "may have left its command running".to_owned(),
+            };
             let why = format!(
-                "{} is not cached: a rasp that was killed left its command running (process {process}), and it may still write; run it again when that has ended",
+                "{} is not cached: a rasp that was killed {left}, and it may still write; run it again when that has ended",
                 node.id
             );
             self.warn(out, &why)?;
@@ -1335,6 +1369,9 @@ impl Scheduler<'_> {
             turn::Turn::Later(turn) => {
                 let why = format!("{} waits, because another rasp runs it", node.id);
                 self.warn(out, &why)?;
+                if let Some(slot) = self.started.get_mut(index) {
+                    *slot = true;
+                }
                 self.running += 1;
                 self.files = Files::Changed;
                 Ok(Some(turn))
@@ -1427,12 +1464,12 @@ impl Scheduler<'_> {
                 self.files = Files::Changed;
             }
             if let Some(key) = &key
-                && let Some(outcome) = self.cached(index, node, key, out)?
+                && let Some(next) = self.from_cache(index, node, key, out)?
             {
-                self.finish(out, index, outcome)?;
-                return Ok(Next::Done);
+                return Ok(next);
             }
             if !undemanded.is_empty() {
+                self.give_the_turn_back(index);
                 self.demand(&undemanded);
                 return Ok(Next::Demanded);
             }
