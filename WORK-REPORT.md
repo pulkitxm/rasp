@@ -73,7 +73,7 @@ READ-FIRST.md is deleted because all six points are done in the code. Two of its
 
 ## What is proven
 
-TESTS_HERE
+- On the final state of wip, with the six points: `tests/lint_biome_rules.rs` 35 passed, `tests/native_rules.rs` 29 passed, none failed; `cargo fmt --all --check` is clean. The tests for the six points were not run against the old code; points 1, 3, 4 and 5 were shown by hand to fail before.
 - Before the six points: unit tests `--bin rasp` 1689 passed, 0 failed, 11 ignored.
 - No panic on test262 (54,635 files) and the cases of TypeScript (13,347 files).
 - Comment rules, with a build before the repair of shebang lines and line ends: 1,679,977 true comments in 321,305 files, 1,583,812 reported at the true place, 1 false alarm (shebang, repaired since). Of the rest, the explained causes are directives, licences, git-ignored files and comments behind CR, U+2028 or U+2029 (repaired since).
