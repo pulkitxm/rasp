@@ -194,7 +194,7 @@ pub(super) fn leads_out(text: &str, depth: usize) -> bool {
             ["file", "link", "portal"]
                 .iter()
                 .any(|protocol| start.ends_with(protocol.as_bytes()))
-                || matches!(start, [.., b'"' | b'\'' | b' ', drive] if drive.is_ascii_alphabetic())
+                || matches!(start, [.., b'"' | b'\'' | b' ' | b':', drive] if drive.is_ascii_alphabetic())
         }
         _ => false,
     };
