@@ -3720,3 +3720,23 @@ fn an_install_into_a_folder_of_the_project_is_no_install_into_the_system() {
         ],
     );
 }
+
+#[test]
+fn checks_of_ruby_types_and_docs_are_taken_over() {
+    takes_over(
+        &[("Gemfile", "")],
+        &[
+            "bundle exec srb tc",
+            "bundle exec steep check",
+            "bundle exec yard doc --fail-on-warning --no-save",
+            "bundle exec yard-junk --path lib",
+            "bundle exec tapioca check-shims",
+        ],
+        &[
+            "bundle exec srb tc --autocorrect",
+            "bundle exec srb init",
+            "bundle exec steep check --save-expectations",
+            "bundle exec tapioca gem",
+        ],
+    );
+}
