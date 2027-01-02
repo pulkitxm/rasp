@@ -6,24 +6,20 @@ const sections: Section[] = [
   {
     title: "Walkthrough",
     blocks: [
-      "This walkthrough uses a small pnpm monorepo with three packages: `@acme/utils`, `@acme/ui`, which depends on utils, and `@acme/web`, which depends on ui. The same steps work for every supported workspace type.",
+      "The example is a small pnpm monorepo with three packages. `@acme/web` uses `@acme/ui`, and `@acme/ui` uses `@acme/utils`. The same steps work with every other workspace type.",
       {
         code: 'acme/\n  package.json          {"name": "acme", "private": true, "packageManager": "pnpm@9.15.0"}\n  pnpm-workspace.yaml   packages: ["packages/*", "apps/*"]\n  turbo.json\n  packages/utils/package.json   {"name": "@acme/utils"}\n  packages/ui/package.json      {"name": "@acme/ui", "dependencies": {"@acme/utils": "workspace:*", "react": "^19.0.0"}}\n  apps/web/package.json         {"name": "@acme/web", "dependencies": {"@acme/ui": "workspace:*"}}',
       },
-      {
-        steps: [
-          "Run `rasp workspaces` from anywhere in the repository to see the packages and how they depend on each other. External dependencies such as `react` are left out.",
-          "Edit a file in `packages/ui` and run `rasp workspaces --affected`. ui is marked `changed`, and web is listed because it depends on ui. utils is not affected.",
-          "Run `rasp check --affected` to check only the files in those two packages. Use the same flag with `rasp fmt`, `rasp lint`, `rasp spell` and `rasp run`.",
-          "Add a package with `rasp new package icons`. rasp gives it the `@acme` scope, puts it in `packages/icons` and leaves the config alone because `packages/*` already covers it.",
-        ],
-      },
+      "`rasp workspaces` lists the packages and how they depend on each other. Packages from outside, such as `react`, are left out:",
       {
         code: "$ rasp workspaces\npnpm workspace at /work/acme (turbo)\n  @acme/web    apps/web        pnpm  -> @acme/ui\n  @acme/ui     packages/ui     pnpm  -> @acme/utils\n  @acme/utils  packages/utils  pnpm\nFound 3 packages in 6ms",
       },
+      "Now edit a file in `packages/ui`. `--affected` lists ui, which is marked `changed`, and web, which uses it. utils is not affected:",
       {
         code: "$ rasp workspaces --affected\npnpm workspace at /work/acme (turbo)\n  @acme/web  apps/web     pnpm  -> @acme/ui\n  @acme/ui   packages/ui  pnpm  -> @acme/utils  changed\n2 packages affected by 1 changed file since HEAD\nChecked 3 packages in 18ms",
       },
+      "`rasp check --affected` checks only the files of these two packages. `rasp fmt`, `rasp lint`, `rasp spell` and `rasp run` take the same option.",
+      "`rasp new package` adds a package. It gets the name and the folder that fit the others:",
       {
         code: "$ rasp new package icons\ncreated @acme/icons in packages/icons\n  packages/icons/package.json\n  packages/icons/tsconfig.json\n  packages/icons/src/index.ts\npackages/icons is already covered by the workspace globs\nCreated 3 files in 4ms",
       },
@@ -83,18 +79,45 @@ const sections: Section[] = [
   {
     title: "Affected packages",
     blocks: [
-      "`--affected` limits a command to what a change can break. It works like this:",
+      "`--affected` limits a command to what a change can break:",
       {
         numbered: [
-          "rasp lists the files that differ between the working tree and `REF`, using `git diff --name-only REF`, and adds untracked files that are not ignored. Staged and unstaged edits both count. `REF` defaults to `HEAD`, which means your uncommitted work.",
-          "Each changed file belongs to the deepest package whose directory contains it. Those packages are the changed packages.",
-          "Every package that depends on a changed package, directly or through other packages, is added. Together they are the affected packages.",
-          "A change in a folder that is not a package, but that a package names by its path, such as `file:../vendor/ui`, or in a patch file that it names, affects that package and the ones that depend on it. So does a change in what a symbolic link in a package leads to.",
-          "What is gone counts as changed. When such a folder or a whole package is deleted or moved away, the packages that still name it are affected.",
-          "If a workspace-wide file changed, every package is affected. These files are, at the workspace root: `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, `.yarnrc.yml`, `.npmrc`, `.pnpmfile.cjs`, `bun.lock`, `bun.lockb`, `bunfig.toml`, `Cargo.toml`, `Cargo.lock`, `.cargo/config.toml`, `go.work`, `go.work.sum`, `pyproject.toml`, `uv.lock`, `turbo.json`, `turbo.jsonc`, `nx.json`, `rasp.toml`, `.rasp.toml`, `tsconfig.json` and `tsconfig.base.json`, `rust-toolchain`, `rust-toolchain.toml`, and the config of a linter or formatter such as `ruff.toml`, `.editorconfig` or `eslint.config.js`.",
-          "Two packages may share a name, such as a crate and its npm wrapper. The second one is then listed by its path. In `workspaces`, the name selects both and a path selects one.",
-          "The command then works on every file inside the affected packages, plus changed files that are not inside any package, such as files at the root.",
+          "rasp lists the files that changed since a commit, with `git diff`, and adds new files that git does not ignore. Without a value this is your uncommitted work. `--affected=origin/main` compares with that branch.",
+          "A changed file belongs to the package whose folder it is in.",
+          "Every package that depends on a changed package is added, directly or through others.",
+          "The command works on all files of these packages, and on changed files outside of every package.",
         ],
+      },
+      { h3: "Special cases" },
+      {
+        list: [
+          "A change in a folder that is no package, but that a package names by its path, such as `file:../vendor/ui`, or in a patch file that it names, affects that package and those that depend on it. So does a change in what a symbolic link in a package leads to.",
+          "What is gone counts as changed. When such a folder or a whole package is deleted or moved away, the packages that still name it are affected.",
+          "Two packages may have the same name, such as a crate and its npm wrapper. The second one is then listed by its path. In `workspaces`, the name selects both and a path selects one.",
+          "When a file for the whole workspace changed, every package is affected. These are the files in the table, in the top folder of the workspace.",
+        ],
+      },
+      {
+        table: {
+          head: ["For", "Files that affect every package"],
+          rows: [
+            ["rasp", "`rasp.toml`, `.rasp.toml`"],
+            [
+              "JavaScript",
+              "`package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, `.yarnrc.yml`, `.npmrc`, `.pnpmfile.cjs`, `bun.lock`, `bun.lockb`, `bunfig.toml`, `tsconfig.json`, `tsconfig.base.json`, `turbo.json`, `turbo.jsonc`, `nx.json`",
+            ],
+            [
+              "Rust",
+              "`Cargo.toml`, `Cargo.lock`, `.cargo/config.toml`, `rust-toolchain`, `rust-toolchain.toml`",
+            ],
+            ["Go", "`go.work`, `go.work.sum`"],
+            ["Python", "`pyproject.toml`, `uv.lock`"],
+            [
+              "other tools",
+              "The config of a linter or formatter that rasp reads, such as `.editorconfig`",
+            ],
+          ],
+        },
       },
       "These commands take the flag:",
       {
@@ -125,18 +148,18 @@ const sections: Section[] = [
           "Prefer `--affected=REF`. With a space, `--affected` takes the next word as the ref, so `rasp fmt --affected src` reads `src` as a git ref, not a path. The `=` form is never ambiguous. A ref that git does not know is an error with exit code `2`, also when every task is cached.",
       },
       { h3: "In CI" },
-      "On a pull request, compare against the base branch. The checkout needs enough history for git to find it:",
+      "On a pull request, compare with the branch it goes into. The checkout needs the history, so set `fetch-depth: 0`:",
       {
         title: ".github/workflows/rasp.yml",
-        code: "- uses: actions/checkout@v4\n  with:\n    fetch-depth: 0\n- run: rasp check --affected=origin/${{ github.base_ref }}\n- run: rasp fmt --check --affected=origin/${{ github.base_ref }}",
+        code: "- uses: actions/checkout@v5\n  with:\n    fetch-depth: 0\n- run: rasp check --affected=origin/${{ github.base_ref }}\n- run: rasp fmt --check --affected=origin/${{ github.base_ref }}",
       },
-      "If you change a lockfile or the root `rasp.toml`, the whole repository is checked, which is what you want after a dependency or config change.",
+      "The [CI guide](/docs/ci/) shows a whole workflow.",
     ],
   },
   {
     title: "Per-package config",
     blocks: [
-      "A package can have its own `rasp.toml`. rasp resolves the config for each file from that file's directory, the way Prettier and ruff do: it merges every `rasp.toml` or `.rasp.toml` from there up to the git repository root, and the nearest file wins.",
+      "A package can have its own `rasp.toml`. For each file, rasp merges every `rasp.toml` from the folder of the file up to the top of the repository, and the nearest one wins.",
       {
         list: [
           "Tables merge key by key, so a package can change one rule level and keep everything else.",
@@ -146,16 +169,19 @@ const sections: Section[] = [
           "A `rasp.toml` inside a directory that the config above it excludes is read only when you run rasp inside that directory.",
           "A git repository inside another one, such as a submodule, follows the configs of the outer repository when you run rasp there. Run inside it, rasp stops at its own root.",
           "A file outside the package you run in uses its own config too: `cd packages/web && rasp check ../utils` checks `packages/utils` with the config of `packages/utils`.",
-          "`rasp lint` with `--statistics`, `--show-files`, `--show-settings` or `--watch` hands Python files to Ruff in one go, with the config of the directory you run in. `--watch` is the one of Ruff and reads `rasp.toml` only when it starts; `rasp watch --only lint` covers every language and follows each change of it.",
+          "`rasp lint` with `--statistics`, `--show-files`, `--show-settings` or `--watch` uses one config for all Python files: the one of the folder you run in. `--watch` is the one of ruff and reads `rasp.toml` only when it starts. `rasp watch --only lint` covers every language and follows each change of it.",
         ],
       },
-      { code: '[rules]\ndebug-leftovers = "error"' },
-      "That is the root `rasp.toml`. In `packages/utils/rasp.toml`:",
+      "For example, the `rasp.toml` at the top makes `console.log` an error, and the package utils allows it:",
+      {
+        title: "rasp.toml",
+        code: '[rules]\ndebug-leftovers = "error"',
+      },
       {
         title: "packages/utils/rasp.toml",
         code: '[rules]\ndebug-leftovers = "off"',
       },
-      "A `console.log` in utils passes and one in any other package is an error, whether you run rasp from the repository root, from `packages/utils` or with the file's path. `rasp lint`, `rasp fmt` and `rasp doctor` resolve their settings the same way.",
+      "A `console.log` in utils passes, and one in any other package is an error, from whatever folder you run rasp. `rasp lint` and `rasp fmt` find their settings the same way.",
       {
         callout:
           "Rule and format settings follow each file. Settings for the run itself, such as `[hooks]`, `[tasks]`, `[pipelines]` and `[doctor]`, come from the `rasp.toml` nearest the directory you run rasp from. [Keeping rasp.toml healthy](/docs/maintaining-config/#per-run) lists which is which.",
@@ -195,20 +221,20 @@ const sections: Section[] = [
       {
         code: "$ rasp new package docs --dir tools/docs\ncreated @acme/docs in tools/docs\n  tools/docs/package.json\n  tools/docs/tsconfig.json\n  tools/docs/src/index.ts\nadded tools/docs to pnpm-workspace.yaml\nCreated 3 files in 5ms",
       },
-      "The template is inferred when the workspace has only one of JS, Cargo and uv. See [rasp new](/docs/commands/new/) for what each template writes.",
+      "The template is inferred when the workspace has only one of JS, Cargo and uv. [rasp new](/docs/commands/new/) lists what each template writes.",
     ],
   },
   {
     title: "Tasks across packages",
     blocks: [
-      "Pipelines use the same graph. A task with `workspaces = true` runs in every package that `rasp workspaces` lists, also in a crate, module or uv project at the root. Only a package.json at the root is left out, since its scripts often start the tasks of all others; `workspaces = [\".\"]` names it. A dependency written as `^build` waits for the same task in the packages it depends on:",
+      "A [task](/docs/pipelines/) with `workspaces = true` runs once in every package that `rasp workspaces` lists, also in a crate, module or uv project in the top folder. Only a `package.json` in the top folder is left out, since its scripts often start the tasks of all others; `workspaces = [\".\"]` names it. `^build` in `deps` means: first build the packages that this one depends on:",
       {
         code: '[tasks.build]\nrun = "npm run build"\ndeps = ["^build"]\nworkspaces = true',
       },
       {
         code: "$ rasp plan build\ntask build: 3 tasks, 3 would run, 0 cached, up to 14 at once\nlevel 1\n  build#@acme/utils  uncached  npm run build  (not cached: no `inputs`)\nlevel 2\n  build#@acme/ui     uncached  npm run build  <- build#@acme/utils  (not cached: no `inputs`)\nlevel 3\n  build#@acme/web    uncached  npm run build  <- build#@acme/ui  (not cached: no `inputs`)\nPlanned 3 tasks in 11ms",
       },
-      "The cache follows the graph too: when utils changes, the cached tasks of ui and web run again, also without `^build`, because their manifests name it. See [Pipelines](/docs/pipelines/) for caching, `--affected` runs and reports.",
+      "The cache follows the graph too: when utils changes, the cached tasks of ui and web run again, also without `^build`, because their manifests name it. The [pipelines guide](/docs/pipelines/) explains the cache and the reports.",
     ],
   },
   {
@@ -245,10 +271,14 @@ const sections: Section[] = [
 >
   <h1>Monorepos</h1>
   <p class="lead">
-    rasp reads your workspace config, builds the package graph and can limit
-    checks, formatting, linting and tasks to the packages a change touches plus
-    everything that depends on them. It works with pnpm, npm, yarn, bun, Cargo,
-    Go, uv, Nx and Turborepo, and needs no extra config.
+    A monorepo is one repository with several packages, such as a website and
+    the parts it is made of. rasp knows which package depends on which. So it
+    can check, format and build only the packages that a change can break.
+  </p>
+  <p>
+    There is nothing to configure: rasp reads the workspace files of pnpm, npm,
+    yarn, bun, Cargo, Go, uv, Nx and Turborepo. Add <code>--affected</code> to a
+    command to use it, such as <code>rasp check --affected</code>.
   </p>
   {sections.map((section) => (
     <>

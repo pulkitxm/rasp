@@ -4,21 +4,21 @@ import ciFailure from "../../../../tests/fixtures/docs/ci-failure/output.txt?raw
 
 const guide: CommandGuide = {
   group: "Pipelines",
-  lead: "`rasp ci` runs the project's CI on your machine: the `ci` pipeline of `rasp.toml`, with a summary and the time of each task. `rasp ci import` fills that pipeline from the CI a project already has. The [local CI guide](/docs/local-ci/) walks through both on an example.",
+  lead: "CI is the set of checks a project runs before a change goes in. `rasp ci` runs them on your own machine, before you push. `rasp ci import` takes the checks over from the GitHub Actions or GitLab CI you already have. The [local CI guide](/docs/local-ci/) shows both on an example.",
   sections: [
     {
       title: "How it works",
       blocks: [
-        "`rasp ci` builds the same graph as [`rasp run ci`](/docs/commands/run/): dependencies first, independent tasks in parallel, unchanged tasks from the cache. It differs in what it prints.",
+        "The checks are tasks in `rasp.toml`, and the pipeline named `ci` lists them. `rasp ci` runs that pipeline as [`rasp run ci`](/docs/commands/run/) does: tasks in the right order, several at a time, and unchanged ones from the cache. Without a pipeline of your own it runs `check`, `fmt` and `lint`.",
+        "These things are different from `rasp run`:",
         {
           list: [
-            "It prints the output of a task that fails or has findings. `--verbose` prints all of it.",
-            "One `rasp ci` runs in a project at a time. A second one waits, then takes what it can from the cache.",
-            "It ends with a table of every task, its state and its time, and the command that runs a failed task alone.",
-            "A task whose files, environment and `rasp.toml` are the ones it last passed with comes from the cache, also after you commit them.",
+            "It prints the output of a task only when the task fails or has findings. `--verbose` prints all of it.",
+            "It ends with a table of every task, its state and its time, and the command that runs a failed task again.",
+            "Only one `rasp ci` runs in a project at a time. A second one waits, then uses the results of the first.",
           ],
         },
-        "Imported tasks are cached, except those that read git, look something up that changes by the day, or upload files that git does not ignore or whose folder is not a known build folder. A task you write is cached when it says `cache = true` or lists `inputs`. When a task fails, its earlier pass for the same files is dropped.",
+        "An imported task is cached, so it runs again only when its files, its environment or `rasp.toml` change. Some always run: those that read git, look up something that changes by the day, or upload files that git does not ignore. A task you write yourself is cached when it has `inputs` or `cache = true`.",
       ],
     },
     {
@@ -32,11 +32,11 @@ const guide: CommandGuide = {
             },
             {
               flag: "--push",
-              text: "Check what a push sends: read git's refs from stdin, or compare with the upstream branch, and limit the run to what changed since then. A pushed tag runs the `release` pipeline when there is one, and the whole `ci` pipeline otherwise. The pre-push hook runs this. Not together with `--job`, `--affected` or `--report`.",
+              text: "Run only what the commits you are about to push change. The [pre-push hook](/docs/local-ci/#hooks) runs this. A pushed tag runs the `release` pipeline when there is one, and the whole `ci` pipeline otherwise. Not together with `--job`, `--affected` or `--report`.",
             },
             {
               flag: "--record",
-              text: "After a pass of the whole pipeline on a clean commit, write a commit status on GitHub that hosted CI can trust. It needs a token in `RASP_GITHUB_TOKEN`, `GITHUB_TOKEN` or `GH_TOKEN`. `record = true` under `[ci]` does the same on every run. Not together with `--job` or `--affected`. [Read this first](/docs/local-ci/#record).",
+              text: "After a pass of the whole pipeline on a clean commit, write a commit status on GitHub that hosted CI can trust. It needs a token in `RASP_GITHUB_TOKEN`, `GITHUB_TOKEN` or `GH_TOKEN`. `record = true` under `[ci]` does the same on every run. Not together with `--job` or `--affected`. Read [Let hosted CI skip what passed here](/docs/local-ci/#record) first.",
             },
             {
               flag: "--verbose",
@@ -87,7 +87,7 @@ const guide: CommandGuide = {
           ],
         },
         { h3: "rasp ci verify" },
-        "Exits 0 when someone recorded a pass for exactly the files checked out here, with the same pipeline and rasp version, and 1 otherwise. The rasp action runs it when `trust-local` is set.",
+        "Exits `0` when somebody recorded a pass for exactly the files that are checked out, with the same pipeline and the same rasp version, and `1` otherwise. The [rasp action](/docs/ci/#the-rasp-action) runs it when `trust-local` is set.",
         {
           options: [
             {
@@ -167,7 +167,6 @@ const guide: CommandGuide = {
             "Tasks run on your machine with the tools installed there. An imported job that needs another system, a service container or a secret stays out of the pipeline.",
             "rasp cannot see files git ignores, such as `.env`, unless `inputs` names them, or what a task reads over the network. Use `--force` after changing one.",
             "The import leaves out commands it does not know and scripts it cannot follow. Name them in [`allow` under `[ci]`](/docs/local-ci/#allow) and import again.",
-            "Without a `ci` pipeline in `rasp.toml`, `rasp ci` runs `check`, `fmt` and `lint`.",
             "A task that starts `rasp ci` again is stopped with an error instead of looping.",
           ],
         },

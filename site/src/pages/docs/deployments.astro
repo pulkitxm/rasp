@@ -13,16 +13,19 @@ site (The shop, on Cloudflare Workers): 4be1f0c2 Add the tea of the month, on ma
   with       CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, from .env.deploy
   check      https://shop.example/ answers 200 and has the text \`Welcome to the shop\`, within 60 s
   way back   none yet, this is the first release rasp knows
-start it with \`rasp deploy site\``;
+start it with \`rasp deploy site\`
+Planned 1 deployment in 37ms`;
 
 const failed = `$ rasp deploy
 ...
 ✗ site went out at 91c07d5e New header, but it does not work: https://shop.example/ answered 500 instead of 200, for 60 seconds (run 8, 1m 21s)
-go back to 4be1f0c2 Add the tea of the month with \`rasp deploy site --rollback\``;
+go back to 4be1f0c2 Add the tea of the month with \`rasp deploy site --rollback\`
+Did not deploy in 1m 21s`;
 
 const status = `$ rasp deploy --status
 site  4be1f0c2 Add the tea of the month is out since 2026-03-02 14:10, by run 7, started by hand
-  main has 2 commits that are not out`;
+  main has 2 commits that are not out
+Showed what is out in 51ms`;
 ---
 
 <Docs
@@ -31,26 +34,32 @@ site  4be1f0c2 Add the tea of the month is out since 2026-03-02 14:10, by run 7,
 >
   <h1>Deployments</h1>
   <p class="lead">
-    A <code>[deploy.NAME]</code> table in <code>rasp.toml</code> says how a
-    project gets out, once. After that, <code>rasp deploy</code> is all anyone
-    has to know: a person, a git hook or a coding agent. It runs on your own
-    machine, so it uses no minutes of a hosted CI.
+    <code>rasp deploy</code> publishes your project with one command. First it
+    runs your checks, then your deploy command, and then it looks whether the
+    site really answers. When it does not, one more command goes back to the
+    last release that worked.
+  </p>
+  <p>
+    You describe the deployment once, in a <code>[deploy.NAME]</code> table in{" "}
+    <code>rasp.toml</code>. After that a person, a git hook or a coding agent
+    can use it without knowing the details. It works with any host that has a
+    command for deploying. It runs on your own machine, so it uses no minutes of
+    a hosted CI.
   </p>
 
   <h2>The first deployment</h2>
   <p>
-    rasp is one program that checks, builds and deploys a project. If you do not
-    have it yet, start with <a href="/docs/">Getting started</a>. The example is
-    a shop that is a Cloudflare Worker. Any other host works too, see{" "}
-    <a href="#examples">the examples</a>.
+    The example is the website of a tea shop on Cloudflare Workers. For Vercel,
+    Netlify, Fly.io, Docker or your own server, copy one of{" "}
+    <a href="#examples">the examples for other hosts</a>. If you do not have
+    rasp yet, start with <a href="/docs/">Getting started</a>.
   </p>
   <ol class="steps">
     <li>
       <p>
-        Describe the deployment. If rasp finds a wrangler file or a deploy job
-        in your hosted CI, <code>rasp init</code> and{" "}
-        <code>rasp ci import</code> print a table to start from. They never
-        write or start one themselves.
+        Describe the deployment. <code>before</code> names the checks,{" "}
+        <code>recipe</code> the way to deploy, <code>needs_env</code> the
+        secrets it needs, and <code>check</code> how to see that it works:
       </p>
       <pre data-title="rasp.toml"><code>{`[deploy.site]
 description = "The shop, on Cloudflare Workers"
@@ -59,6 +68,13 @@ recipe = "cloudflare-workers"
 env_file = ".env.deploy"
 needs_env = ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"]
 check = { url = "https://shop.example/", text = "Welcome to the shop" }`}</code></pre>
+      <p>
+        You do not have to write it from nothing: when your project has a
+        wrangler file or a deploy job in its hosted CI,{" "}
+        <code>rasp deploy --list</code> prints a table that fits. The recipe
+        uses the wrangler of your project, so install it once with{" "}
+        <code>npm install --save-dev wrangler</code>.
+      </p>
     </li>
     <li>
       <p>
@@ -70,8 +86,8 @@ check = { url = "https://shop.example/", text = "Welcome to the shop" }`}</code>
     </li>
     <li>
       <p>
-        Commit both changes and look at the plan. It starts nothing and shows
-        names, never values:
+        Commit both changes and look at the plan. This starts nothing. It shows
+        the names of secrets, never their values:
       </p>
       <pre><code>{dryRun}</code></pre>
     </li>
@@ -169,8 +185,8 @@ check = { url = "https://shop.example/", text = "Welcome to the shop" }`}</code>
   <p>
     This <code>rasp.toml</code> installs, builds, measures every page with
     Lighthouse and insists on 100 in all four categories, deploys, and checks
-    the live site. <code>rasp audit web</code> serves the <code>dist</code>{" "}
-    folder by itself while it measures.
+    the live site. The <code>lighthouse</code> task is a{" "}
+    <a href="/docs/audit/">web audit</a>.
   </p>
   <pre data-title="rasp.toml"><code>{`[tasks.install]
 run = "npm ci"
@@ -330,7 +346,7 @@ sitemap = true`}</code></pre>
     Only <code>recipe</code> or <code>run</code> is required. The smallest table
     is:
   </p>
-  <pre><code>{`[deploy.site]
+  <pre data-title="rasp.toml"><code>{`[deploy.site]
 run = "sh scripts/publish.sh"`}</code></pre>
   <table>
     <thead>
@@ -479,7 +495,7 @@ run = "sh scripts/publish.sh"`}</code></pre>
     the new one does, let the page say which commit it is. rasp puts the commit
     where the check has <code>{"{commit}"}</code>:
   </p>
-  <pre><code>{`[tasks.build]
+  <pre data-title="rasp.toml"><code>{`[tasks.build]
 run = "npm run build && git rev-parse HEAD > dist/version.txt"
 cache = false
 
@@ -528,20 +544,20 @@ needs_env = ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"]`}</code></pre>
     commit again, so <code>before</code> needs a task that installs what it uses.
   </p>
   <h3>Vercel</h3>
-  <pre><code>{`[deploy.site]
+  <pre data-title="rasp.toml"><code>{`[deploy.site]
 before = "ci"
 run = 'npm exec --no -- vercel deploy --prod --yes --token="$VERCEL_TOKEN"'
 rollback = 'npm exec --no -- vercel rollback --yes --token="$VERCEL_TOKEN"'
 env_file = ".env.deploy"
 needs_env = ["VERCEL_TOKEN", "VERCEL_ORG_ID", "VERCEL_PROJECT_ID"]`}</code></pre>
   <h3>Netlify</h3>
-  <pre><code>{`[deploy.site]
+  <pre data-title="rasp.toml"><code>{`[deploy.site]
 before = "ci"
 run = "npm exec --no -- netlify deploy --prod --dir=dist"
 env_file = ".env.deploy"
 needs_env = ["NETLIFY_AUTH_TOKEN", "NETLIFY_SITE_ID"]`}</code></pre>
   <h3>Fly.io</h3>
-  <pre><code>{`[deploy.api]
+  <pre data-title="rasp.toml"><code>{`[deploy.api]
 before = "ci"
 run = "flyctl deploy --remote-only"
 env_file = ".env.deploy"
@@ -551,7 +567,7 @@ check = { url = "https://shop-api.fly.dev/health", timeout = 120 }`}</code></pre
   <p>
     <code>set -e</code> stops at the first line that fails.
   </p>
-  <pre><code>{`[deploy.image]
+  <pre data-title="rasp.toml"><code>{`[deploy.image]
 before = "ci"
 run = '''
 set -e
@@ -609,7 +625,7 @@ check = { url = "https://acme.github.io/shop/", timeout = 300 }`}</code></pre>
     The key has to be in your ssh agent, or have no passphrase, because nobody
     can type it in.
   </p>
-  <pre><code>{`[deploy.site]
+  <pre data-title="rasp.toml"><code>{`[deploy.site]
 before = "build"
 run = 'rsync --archive --compress --delete dist/ "$DEPLOY_HOST:/srv/www/shop/"'
 env_file = ".env.deploy"

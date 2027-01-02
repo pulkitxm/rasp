@@ -2,8 +2,27 @@ import type { CommandGuide } from "../commands";
 
 const guide: CommandGuide = {
   group: "Pipelines",
-  lead: "`rasp deploy` puts the project out the way its `[deploy.NAME]` table in `rasp.toml` says: first the tasks that have to pass, then the command, then a check that it works. The [deployments guide](/docs/deployments/) explains the table and has examples for many hosts.",
+  lead: "`rasp deploy` publishes your project with one command. It runs the checks that have to pass, then your deploy command, then looks whether the site answers. When it does not, `rasp deploy --rollback` goes back. The [deployments guide](/docs/deployments/) explains it step by step and has examples for many hosts.",
   sections: [
+    {
+      title: "How it works",
+      blocks: [
+        "You describe the deployment once in `rasp.toml`:",
+        {
+          title: "rasp.toml",
+          code: '[deploy.site]\nbefore = "ci"\nrun = "sh scripts/publish.sh"\ncheck = { url = "https://shop.example/", text = "Welcome to the shop" }',
+        },
+        "`rasp deploy` then does this, and stops at the first step that fails:",
+        {
+          numbered: [
+            "It looks whether `main` is checked out and everything is committed. `branch` and `clean` change that.",
+            "It runs the tasks or pipelines in `before`.",
+            "It runs the command in `run`, or the one of a `recipe` for Cloudflare.",
+            "It asks the address in `check` until it answers as it should, for up to 60 seconds.",
+          ],
+        },
+      ],
+    },
     {
       title: "When to use it",
       blocks: [
@@ -11,7 +30,7 @@ const guide: CommandGuide = {
           list: [
             "To deploy with one command that everyone on the project can use, on your own machine instead of a hosted CI.",
             "In a git hook or a script, with `--if-new`, to deploy after a merge.",
-            "To let a coding agent deploy without telling it how, when the table says `agents = true`.",
+            "To let a coding agent deploy without telling it how. That needs `agents = true` in the table.",
           ],
         },
       ],
@@ -40,7 +59,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--rollback",
-              text: "Go back to the release that was out before. [How it does that](/docs/deployments/#back).",
+              text: "Go back to the release that was out before. The guide says [how rasp goes back](/docs/deployments/#back).",
             },
             {
               flag: "--if-new",

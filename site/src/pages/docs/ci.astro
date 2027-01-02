@@ -215,7 +215,7 @@ steps:
   - uses: actions/checkout@v5
     with:
       fetch-depth: 2
-  - uses: pulkitxm/rasp@vX.Y.Z
+  - uses: pulkitxm/rasp@${tag}
     with:
       doctor: true
       app-client-id: \${{ vars.RASP_APP_CLIENT_ID }}
@@ -223,7 +223,7 @@ steps:
 
 const appReusable = `jobs:
   rasp:
-    uses: pulkitxm/rasp/.github/workflows/rasp.yml@vX.Y.Z
+    uses: pulkitxm/rasp/.github/workflows/rasp.yml@${tag}
     with:
       app-client-id: \${{ vars.RASP_APP_CLIENT_ID }}
     secrets:
@@ -256,6 +256,7 @@ const annotations = `::group::check failed
 ::endgroup::
 ...
 ::error file=web/src/bad.ts,line=2,col=1,endLine=2,endColumn=13,title=rasp conflict-markers::merge conflict marker
+...
 ::error file=web/src/bad.ts,line=6,col=1,endLine=6,endColumn=14,title=rasp conflict-markers::merge conflict marker`;
 ---
 
@@ -265,23 +266,28 @@ const annotations = `::group::check failed
 >
   <h1>CI</h1>
   <p class="lead">
-    rasp runs the same <a href="/docs/pipelines/">pipeline</a> in CI that you
-    run locally. On GitHub Actions one generated workflow installs a verified
-    rasp release, restores the task cache, runs the pipeline, and turns findings
-    into annotations on the pull request. On other systems you install the
-    binary and read JUnit, SARIF or GitLab Code Quality reports.
+    CI is a server that checks every change before it goes in. rasp can do that
+    job in one step: it runs the same checks as on your machine, and shows each
+    problem at its line in the pull request.
+  </p>
+  <p>
+    On GitHub, <code>rasp init --ci github</code> writes the workflow for you.
+    On GitLab and any other CI you install rasp and run one command:{" "}
+    <code>rasp run ci</code>. To run the checks on your own machine before you
+    push, read the <a href="/docs/local-ci/">local CI guide</a>.
   </p>
 
   <h2>GitHub Actions in two minutes</h2>
   <ol class="steps">
     <li>
-      Make sure the pipeline passes locally. With no configuration,{" "}
-      <code>rasp run</code> runs <code>rasp check</code>,{" "}
-      <code>rasp fmt --check</code> and <code>rasp lint</code>.
+      Run <code>rasp run</code> and repair what it finds. With no configuration
+      it runs <code>rasp check</code>, <code>rasp fmt --check</code> and{" "}
+      <code>rasp lint</code>. These checks are the{" "}
+      <a href="/docs/pipelines/">pipeline</a> named <code>ci</code>, and you can
+      add your own.
     </li>
     <li>
-      Generate the workflow from the repository root with{" "}
-      <code>rasp init --ci github</code>.
+      Write the workflow with <code>rasp init --ci github</code>.
     </li>
     <li>
       Commit <code>.github/workflows/rasp.yml</code> and <code>.gitignore</code>
@@ -295,12 +301,10 @@ const annotations = `::group::check failed
   </p>
   <pre data-title=".github/workflows/rasp.yml"><code>{workflow}</code></pre>
   <p>
-    Both the action and the release it installs are pinned to the rasp version
-    that wrote the file, so CI runs the same rasp you ran locally.{" "}
-    <code>fetch-depth: 0</code> fetches the full history so{" "}
-    <code>--changed</code> and <code>--affected</code> can compare with other
-    branches. rasp also adds <code>.rasp/cache/</code> to{" "}
-    <code>.gitignore</code> unless it is already there.
+    The workflow uses the rasp version that wrote it, so CI says the same as
+    your machine. <code>fetch-depth: 0</code> fetches the whole history, which{" "}
+    <code>--changed</code> and <code>--affected</code> need to compare with
+    other branches. These options change what is written:
   </p>
   <table>
     <thead>
@@ -352,8 +356,7 @@ const annotations = `::group::check failed
 
   <h2>What the job shows</h2>
   <p>
-    When <code>GITHUB_ACTIONS</code> is set, <code>rasp run</code> changes its
-    output on its own. You do not need a flag:
+    Inside GitHub Actions, <code>rasp run</code> changes its output by itself:
   </p>
   <ul>
     <li>
@@ -366,8 +369,8 @@ const annotations = `::group::check failed
     </li>
     <li>
       Each failed task gets an error annotation titled{" "}
-      <code>rasp task &lt;id&gt; failed</code> with the last 20 lines of its
-      log.
+      <code>rasp task &lt;id&gt; failed</code> with the last 20 lines of its log
+      that are not findings.
     </li>
     <li>
       A markdown table of tasks, status, time and finding count is appended to
@@ -384,22 +387,19 @@ const annotations = `::group::check failed
   </p>
   <h3 id="check-runs">Every finding in a check run</h3>
   <p>
-    GitHub shows at most 10 error and 10 warning annotations per step from the
-    job log and drops the rest. When <code>GITHUB_TOKEN</code> (or{" "}
-    <code>RASP_GITHUB_TOKEN</code>) is set and the token may write checks, rasp
-    instead creates a check run on the pull request's head commit with every
-    finding as an annotation, up to 1,000, and the job summary as its summary.
-    The rasp action passes the token for you, or the token of{" "}
-    <a href="#your-github-app">your own GitHub App</a>; give the job the
-    permission:
+    GitHub shows at most 10 errors and 10 warnings per step from the job log and
+    drops the rest. To see all of them, up to 1,000, allow the job to write
+    checks. rasp then creates a check run on the pull request:
   </p>
   <pre data-title=".github/workflows/rasp.yml"><code>{checksPermissions}</code></pre>
   <p>
     The check run is named after the command, such as <code>rasp run ci</code>{" "}
-    or <code>rasp lint</code>; set <code>RASP_CHECK_NAME</code> to tell apart
-    the same command in several jobs, such as a matrix. Without a token, or when
-    GitHub refuses it (a pull request from a fork gets a read-only token), rasp
-    falls back to the job log annotations and says so when that drops findings.
+    or <code>rasp lint</code>. Set <code>RASP_CHECK_NAME</code> when several
+    jobs run the same command, as in a matrix. The rasp action passes the token
+    on. Without the action, set <code>GITHUB_TOKEN</code> or{" "}
+    <code>RASP_GITHUB_TOKEN</code>. A pull request from a fork gets a token that
+    can only read. rasp then uses the job log, and says so when that drops
+    findings.
   </p>
 
   <h2 id="the-rasp-action">The rasp action</h2>
@@ -463,7 +463,6 @@ const annotations = `::group::check failed
           Release to install, such as <code>{tag}</code> or <code>latest</code>.
           A value without a leading <code>v</code> gets one. When empty, the
           action installs the release it is pinned to, by tag or by commit.
-          Before version 0.1.9 an empty value installed the latest release.
         </td>
       </tr>
       <tr>
@@ -836,8 +835,7 @@ const annotations = `::group::check failed
     You need nothing here to use rasp. The action writes with the workflow's{" "}
     <code>GITHUB_TOKEN</code>, so its comments and check runs come from{" "}
     <code>github-actions[bot]</code>. To have rasp post under your team's own
-    name, give the action a GitHub App that your team owns. This needs a rasp
-    release newer than 0.1.6: replace <code>vX.Y.Z</code> below with one.
+    name, give the action a GitHub App that your team owns.
   </p>
   <ol>
     <li>
@@ -869,61 +867,68 @@ const annotations = `::group::check failed
   </ol>
   <pre data-title=".github/workflows/rasp.yml"><code>{appStep}</code></pre>
   <pre data-title=".github/workflows/rasp.yml"><code>{appReusable}</code></pre>
-  <p>
-    Check the names: when the variable and the secret are both missing or
-    misspelled, both inputs are empty, and the action cannot tell that from not
-    using an app at all, so it says nothing. With the inputs filled, an app that
-    is not installed, lacks a permission or has a wrong key does not fail the
-    job: a warning annotation and the job summary say so, and the job goes on
-    without it. The action then writes with <code>github-token</code>, and the
-    reusable workflow annotates the findings. An app token lasts one hour: a{" "}
-    <code>rasp run</code> that takes longer annotates the findings instead of
-    posting a check run. The action needs Node.js 18 or newer on{" "}
-    <code>PATH</code> for this, which GitHub's runners have. Runs for forks and
-    Dependabot get no secrets.
-  </p>
-  <p>
-    The app named <code>rasp-cli</code> belongs to rasp's own repository.
-    Installing it on your organization does nothing for your workflows: they
-    cannot sign as it without its private key, which is not shared.
-  </p>
-  <p>
-    <code>rasp run</code> gets the token as <code>RASP_GITHUB_TOKEN</code> and
-    leaves it out of the environment of the pipeline's tasks, except the
-    built-in <code>audit</code> step, which can post with it, and a task that
-    names it in <code>pass_env</code>. The app's token can only write check
-    runs, so a task that comments needs a token you give it yourself, for
-    example <code>GITHUB_TOKEN</code> in the step's <code>env</code>. This is
-    not a barrier against hostile code: a task runs as the same user as rasp and
-    can read what rasp was given. Grant the app no more than the two permissions
-    above.
-  </p>
+  <p>Good to know about the app:</p>
+  <ul>
+    <li>
+      When the variable and the secret are both missing or misspelled, rasp
+      cannot tell that you wanted an app. It says nothing and posts as{" "}
+      <code>github-actions[bot]</code>.
+    </li>
+    <li>
+      When the app is not installed, lacks a permission or has a wrong key, the
+      job does not fail. A warning and the job summary say so. The action then
+      writes with <code>github-token</code>, and the reusable workflow annotates
+      the findings.
+    </li>
+    <li>
+      Workflows for forks and for Dependabot get no secrets, so they cannot use
+      the app.
+    </li>
+    <li>
+      The token of an app lasts one hour. A <code>rasp run</code> that takes
+      longer annotates the findings instead of posting a check run.
+    </li>
+    <li>
+      The action needs Node.js 18 or newer for this. The runners of GitHub have
+      it.
+    </li>
+    <li>
+      The app named <code>rasp-cli</code> belongs to rasp's own repository.
+      Installing it does nothing for your workflows.
+    </li>
+    <li>
+      rasp does not pass the token to your tasks, except to the built-in{" "}
+      <code>audit</code> step and to a task that names{" "}
+      <code>RASP_GITHUB_TOKEN</code> in <code>pass_env</code>. This does not
+      stop hostile code: a task runs as the same user as rasp. Give the app only
+      the two permissions above.
+    </li>
+  </ul>
 
   <h2>Check only what a pull request changes</h2>
   <p>
-    In a monorepo, pass <code>--affected</code> so workspace tasks run only for
-    the packages the pull request touches and the packages that depend on them,
-    and the built-in steps check only those packages:
+    In a <a href="/docs/monorepos/">monorepo</a>, pass <code>--affected</code>.
+    rasp then works only on the packages that the pull request touches and on
+    those that depend on them:
   </p>
   <pre data-title=".github/workflows/rasp.yml"><code>{affected}</code></pre>
   <p>
-    <code>github.base_ref</code> is the target branch on pull requests; on
-    pushes the expression falls back to <code>main</code>. The comparison needs
-    the base branch in the checkout, which <code>fetch-depth: 0</code> provides.
+    <code>github.base_ref</code> is the branch that the pull request goes into.
+    On a push it is empty, and <code>main</code> is used. The checkout needs{" "}
+    <code>fetch-depth: 0</code>.
   </p>
   <p>
-    In a single-package repository, <code>--affected</code> makes the built-in
-    steps check only the files changed since the base. To narrow only some
-    steps, define a pipeline for it and run it with <code>pipeline: pr</code>:
+    In a repository with one package, <code>--affected</code> checks only the
+    files that changed. To do that for some steps only, write a pipeline and run
+    it with <code>pipeline: pr</code>:
   </p>
-  <pre><code>{changedTask}</code></pre>
+  <pre data-title="rasp.toml"><code>{changedTask}</code></pre>
 
   <h2 id="consolidate">Consolidate your CI jobs</h2>
   <p>
-    A typical repository runs a job per tool: a format check, a linter per
-    language, a spell checker and the pre-commit hooks again in CI. Each job
-    checks out the code, installs its own toolchain and reads the whole tree.
-    rasp does all of that in one step, from one binary and one config:
+    Many projects have one job for each tool: a formatter, a linter for each
+    language, a spell checker. Each job checks out the code and installs its own
+    programs. rasp does all of that in one step:
   </p>
   <pre data-title=".github/workflows/lint.yml"><code>{before}</code></pre>
   <p>becomes one rasp job, next to the jobs rasp does not replace:</p>
@@ -948,8 +953,8 @@ tasks = ["check", "fmt", "lint", "spell"]`}</code></pre>
           <code>prettier --check</code>
         </td>
         <td>
-          The <code>fmt</code> step, <code>rasp fmt --check</code>, reading your
-          Prettier config
+          The <code>fmt</code> step, <code>rasp fmt --check</code>. Its settings
+          are in <code>[fmt]</code>.
         </td>
       </tr>
       <tr>
@@ -957,8 +962,8 @@ tasks = ["check", "fmt", "lint", "spell"]`}</code></pre>
           <code>eslint</code>
         </td>
         <td>
-          The <code>lint</code> step, which runs oxlint. Keep ESLint for plugins
-          oxlint does not implement.
+          The <code>lint</code> step, with <code>[lint.javascript]</code>. Keep
+          ESLint for plugins that rasp does not have.
         </td>
       </tr>
       <tr>
@@ -966,14 +971,14 @@ tasks = ["check", "fmt", "lint", "spell"]`}</code></pre>
           <code>ruff check</code>, <code>ruff format</code>
         </td>
         <td>
-          The <code>lint</code> and <code>fmt</code> steps, which run ruff with
-          your ruff config
+          The <code>lint</code> and <code>fmt</code> steps, with{" "}
+          <code>[lint.python]</code> and <code>[fmt.python]</code>.
         </td>
       </tr>
       <tr>
         <td>typos</td>
         <td>
-          The <code>spell</code> step, reading your typos config
+          The <code>spell</code> step, with <code>[spell]</code>.
         </td>
       </tr>
       <tr>
@@ -982,68 +987,43 @@ tasks = ["check", "fmt", "lint", "spell"]`}</code></pre>
         </td>
         <td>
           The same pipeline, once the hooks run <code>rasp</code> commands.
-          <br />
-          See{" "}
-          <a href="/docs/maintaining-config/#remove-replaced">
-            removing replaced configs
-          </a>
-          .
         </td>
       </tr>
     </tbody>
   </table>
   <p>
+    All settings are in <code>rasp.toml</code>. <code>rasp config migrate</code>{" "}
+    moves the settings of these tools there, and the guide{" "}
+    <a href="/docs/maintaining-config/#remove-replaced">
+      Remove the configs and jobs rasp replaces
+    </a>{" "}
+    says what you can delete after that.
+  </p>
+  <p>
     rasp does not replace type checking, tests or builds. Keep <code>tsc</code>,
-    mypy, your test runner and your build in their own jobs, or define them as{" "}
-    <code>run</code> tasks with <code>inputs</code> so <code>rasp run</code>{" "}
-    skips them when nothing they read has changed. See{" "}
-    <a href="/docs/pipelines/">Pipelines</a>.
+    mypy, your test runner and your build in their own jobs, or write them as
+    tasks with <code>inputs</code>. <code>rasp run</code> then skips them when
+    nothing they read has changed. The{" "}
+    <a href="/docs/pipelines/">pipelines guide</a> shows how.
   </p>
   <h3>What to cache</h3>
   <p>
-    The rasp action restores and saves <code>.rasp/cache</code>, the task cache,
-    rasp's per-file results and ruff's cache on its own, so a push that changes
-    a few files only checks those again. It saves after failing runs too. Its
-    key holds the runner OS, the pipeline, the rasp version and the commit. It
-    falls back to an earlier cache for the same OS, pipeline and version, then
-    for the same OS and pipeline. The formatters and linters that rasp
-    downloads, such as ShellCheck or mago, have a cache of their own that all
-    pipelines share, and it is saved again only when a tool was added. On
-    another CI, restore <code>~/.cache/rasp/tools</code> or the folder in{" "}
-    <code>RASP_TOOLS_DIR</code> from your cache.
+    The rasp action keeps what it needs between runs, also after a run that
+    failed, so a push that changes a few files checks only those again. On
+    another CI, save these folders:
   </p>
-  <h3>Pull requests, hooks and annotations</h3>
   <ul>
     <li>
-      Check only what a pull request touches with{" "}
-      <code>--changed origin/main</code>, or <code>--affected</code> in a
-      monorepo, as described in{" "}
-      <a href="#check-only-what-a-pull-request-changes">
-        check only what a pull request changes
-      </a>
-      .
+      <code>.rasp/cache</code>, the results of the tasks.
     </li>
     <li>
-      <code>--staged</code> belongs in the pre-commit hook, not in CI: it checks
-      what you are about to commit.
-    </li>
-    <li>
-      Inside GitHub Actions, findings become annotations on the pull request
-      with no flag, as shown in{" "}
-      <a href="#what-the-job-shows">what the job shows</a>. Upload SARIF to code
-      scanning with the recipe below.
-    </li>
-    <li>
-      Every report lists its findings in the same order on every run, whatever
-      the thread count: by path, line and column, then engine, rule, severity
-      and message. Two runs' reports can be compared with a plain diff.
+      <code>~/.cache/rasp/tools</code>, the tools rasp downloaded, such as
+      ShellCheck. <code>RASP_TOOLS_DIR</code> names another folder.
     </li>
   </ul>
   <p>
-    For how long each step takes on real repositories, see the measured timings
-    on the <a href="/docs/performance/#measurements">Performance</a> page. On
-    fastapi (149,865 lines), for example, a first <code>rasp check</code> took
-    86 ms and <code>rasp spell</code> 148 ms.
+    The guide <a href="/docs/performance/#measurements">Performance</a> has the
+    times that rasp needs on real projects.
   </p>
 
   <h2>Recipes</h2>
@@ -1053,8 +1033,8 @@ tasks = ["check", "fmt", "lint", "spell"]`}</code></pre>
   </p>
   <pre data-title=".github/workflows/rasp.yml"><code>{junit}</code></pre>
   <p>
-    Send findings to GitHub code scanning. Uploading SARIF needs the{" "}
-    <code>security-events: write</code> permission:
+    Send findings to GitHub code scanning. That needs the permission{" "}
+    <code>security-events: write</code>:
   </p>
   <pre data-title=".github/workflows/rasp.yml"><code>{sarif}</code></pre>
   <p>Install rasp and run single commands yourself:</p>
@@ -1067,37 +1047,33 @@ tasks = ["check", "fmt", "lint", "spell"]`}</code></pre>
 
   <h2>GitLab CI</h2>
   <p>
-    Install rasp with the install script, write the JUnit and Code Quality
-    reports, and cache <code>.rasp/cache</code>. The script needs{" "}
-    <code>curl</code> and <code>xz</code>, checks the download against{" "}
-    <code>SHA256SUMS</code>, installs to <code>~/.rasp/bin</code>, and honors{" "}
-    <code>RASP_VERSION</code> to pin a release:
+    The install script needs <code>curl</code> and <code>xz</code>. It checks
+    the download, puts rasp into <code>~/.rasp/bin</code> and takes the release
+    that <code>RASP_VERSION</code> names:
   </p>
   <pre data-title=".gitlab-ci.yml"><code>{gitlab}</code></pre>
   <p>
-    GitLab shows the JUnit report in the pipeline's test tab and the Code
-    Quality report in the merge request widget.
+    GitLab shows the JUnit report in the tests of the pipeline and the Code
+    Quality report in the merge request.
   </p>
 
   <h2>Any other CI</h2>
   <p>
-    Every CI system that can run a shell works the same way: install, then run a
-    pipeline and read the exit code.
+    Every CI that can run a shell works the same way: install rasp, then run the
+    pipeline. The exit code says whether it passed.
   </p>
   <pre><code>{generic}</code></pre>
   <p>
-    Cache the <code>.rasp/cache</code> directory between runs with your
-    provider's cache feature to skip unchanged tasks.{" "}
-    <code>RASP_INSTALL_DIR</code> changes where the script installs the binary.
+    Save the folder <code>.rasp/cache</code> between runs to skip unchanged
+    tasks. <code>RASP_INSTALL_DIR</code> changes where the script installs the
+    binary.
   </p>
   <Alert>
     <p>
-      The <code>ghcr.io/pulkitxm/rasp</code> image runs <code>rasp</code> as its
-      entrypoint on a distroless base with no shell or git. It suits one-off
-      commands such as{" "}
-      <code>docker run --rm -v "$PWD:/work" ghcr.io/pulkitxm/rasp check</code>,
-      but not pipelines with <code>run</code> tasks or <code>--changed</code>,
-      and not CI systems that need a shell inside the image.
+      The Docker image <code>ghcr.io/pulkitxm/rasp</code> holds only rasp, with
+      no shell and no git. Use it for single commands such as{" "}
+      <code>docker run --rm -v "$PWD:/work" ghcr.io/pulkitxm/rasp check</code>.
+      It cannot run <code>run</code> tasks or <code>--changed</code>.
     </p>
   </Alert>
 
@@ -1110,69 +1086,9 @@ tasks = ["check", "fmt", "lint", "spell"]`}</code></pre>
     Single commands print the same formats to stdout: <code>rasp check</code>{" "}
     takes <code>--format</code> with <code>pretty</code>, <code>compact</code>,{" "}
     <code>json</code>, <code>sarif</code>, <code>github</code>,{" "}
-    <code>junit</code> or <code>gitlab</code>.
+    <code>junit</code> or <code>gitlab</code>. Findings are in the same order on
+    every run, so you can compare two reports with a diff.
   </p>
-
-  <h2>Changes after 0.1.6</h2>
-  <ul>
-    <li>
-      An unreadable folder that neither <code>.gitignore</code> nor{" "}
-      <code>files.exclude</code> covers now makes <code>check</code>,{" "}
-      <code>fmt</code>, <code>lint</code> and <code>spell</code> exit 2 and name
-      it.
-    </li>
-    <li>
-      The action runs strict, also in the workflow that <code>rasp init</code>{" "}
-      writes, so a file that was not checked fails the job. Set{" "}
-      <code>strict</code> to <code>false</code> to turn that off.
-    </li>
-    <li>
-      <code>lint</code> checks Java, Kotlin, Ruby, Swift, Terraform and Protocol
-      Buffers inside rasp, so a job that skipped Java, Kotlin or Ruby files for
-      want of Java or RuboCop reports what it finds in them now. It exits 2 when
-      a program that the project needs is not installed, such as Go, cargo or
-      the Dart SDK, and names it. To do without a linter, turn it off under{" "}
-      <code>[rules]</code>, such as <code>govet = "off"</code>.{" "}
-      <code>doctor</code> runs only its own rules, oxlint, ruff and SwiftLint,
-      and exits 2 when one of those cannot run.
-    </li>
-    <li>
-      <code>fmt --check</code> covers Dart, Kotlin, Ruby, Rust, Swift and MDX on
-      every machine, since no formatter has to be installed. To leave a
-      formatter out, name it under <code>[fmt]</code>, such as{" "}
-      <code>off = ["ktlint"]</code>.
-    </li>
-    <li>
-      <code>lint</code> and <code>fmt --check</code> exit 2 for a file that is
-      not UTF-8 text, and <code>fmt --check</code> for SQL that does not parse.
-    </li>
-    <li>
-      A rule of ruff or oxlint under <code>[rules]</code> in{" "}
-      <code>rasp.toml</code> did nothing. It sets the level of that rule now,
-      and an id that is no rule ends the run with 2.
-    </li>
-    <li>
-      A named file that no formatter handles makes <code>rasp fmt</code> exit 2
-      unless <code>--ignore-unknown</code> is set.
-    </li>
-    <li>
-      <code>rasp fmt --check --output-format json</code> prints an object with{" "}
-      <code>diagnostics</code> and <code>skipped</code> instead of a bare array.
-    </li>
-    <li>
-      <code>ci</code>, <code>watch</code>, <code>lsp</code>, <code>daemon</code>{" "}
-      and <code>licenses</code> are commands. To check a folder of that name,
-      write <code>rasp check ci</code>.
-    </li>
-    <li>
-      <code>filesChecked</code> no longer counts lockfiles, binary files and
-      minified files.
-    </li>
-    <li>
-      <code>rasp fmt</code> does not rewrite database migrations. It names one
-      that is not formatted and exits 1.
-    </li>
-  </ul>
 
   <h2>Exit codes</h2>
   <table>
@@ -1222,6 +1138,32 @@ tasks = ["check", "fmt", "lint", "spell"]`}</code></pre>
       </tr>
     </tbody>
   </table>
+  <h3>Files that could not be checked</h3>
+  <p>
+    A job that did not check everything does not pass. These cases exit with{" "}
+    <code>2</code> and name the file or the program:
+  </p>
+  <ul>
+    <li>a folder or a file that rasp cannot read,</li>
+    <li>
+      for <code>lint</code> and <code>fmt --check</code>, a file that is not
+      UTF-8 text, and for <code>fmt --check</code>, SQL that does not parse,
+    </li>
+    <li>
+      for <code>lint</code>, a program that the project needs and that is not
+      installed, such as Go, cargo or the Dart SDK. To do without that linter,
+      turn it off under <code>[rules]</code>, such as <code>govet = "off"</code>
+      .
+    </li>
+  </ul>
+  <p>
+    The rasp action is strict: any other file that rasp was expected to check
+    and did not fails the job too. Set <code>strict</code> to <code>false</code>{" "}
+    to turn that off. To leave files out on purpose, name them in{" "}
+    <code>exclude</code> under <code>[files]</code>, or a formatter in{" "}
+    <code>off</code> under <code>[fmt]</code>.
+  </p>
+  <h3>Warnings</h3>
   <p>
     Warnings never fail a pipeline task. To fail CI on warnings, wrap the step:{" "}
     <code>[tasks.strict]</code> with <code>step = "check"</code> and{" "}

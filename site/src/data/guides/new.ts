@@ -2,12 +2,12 @@ import type { CommandGuide } from "../commands";
 
 const guide: CommandGuide = {
   group: "Hooks and monorepos",
-  lead: "`rasp new package` creates a new package in your monorepo from a TypeScript, Python or Rust template and registers it in the workspace config. It picks the template, the directory and the name scope from what the workspace already has, so the new package looks like its neighbors.",
+  lead: "A monorepo is one repository with several packages. `rasp new package` adds a package to it, in TypeScript, Python or Rust. It writes the first files, chooses the folder and the name from the packages you already have, and adds the new one to your workspace file when that is needed.",
   sections: [
     {
       title: "How it works",
       blocks: [
-        "rasp loads the workspace the same way [rasp workspaces](/docs/commands/workspaces/) does. Then it decides four things:",
+        "`rasp new package icons` is all you need in most projects. rasp reads your workspace as [rasp workspaces](/docs/commands/workspaces/) does, and decides four things:",
         {
           numbered: [
             "The template. With `--template` it uses that. Otherwise it infers one: `ts` for a pnpm, npm, yarn or bun workspace, `rust` for a Cargo workspace, `py` for a uv workspace. If the workspace has more than one of these, you must pass `--template`.",

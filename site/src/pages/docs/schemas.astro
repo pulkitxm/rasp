@@ -8,12 +8,46 @@ import Docs from "../../layouts/Docs.astro";
 >
   <h1>Schema validation</h1>
   <p class="lead">
-    <code>rasp schema validate</code> checks JSON, JSONC, JSON5, YAML and TOML
-    files against JSON Schema, with each error pointing at the line of the
-    offending key. This guide starts with a project that has no schemas, adds
-    them four different ways, and ends with a CI check. The reference for every
-    key and type follows.
+    A schema says what a data file must look like: which keys it has, and which
+    values are allowed. <code>rasp schema validate</code> compares your JSON,
+    YAML and TOML files with their schemas, and shows the line of each mistake.
   </p>
+  <p>A file gets its schema in one of four ways:</p>
+  <table>
+    <thead>
+      <tr>
+        <th>You have</th>
+        <th>What to do</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>A file you can edit, and a JSON Schema</td>
+        <td>Name the schema in the file.</td>
+      </tr>
+      <tr>
+        <td>Files you cannot or do not want to edit</td>
+        <td>
+          Map them to the schema in <code>rasp.toml</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>No schema</td>
+        <td>
+          Describe the file in <code>rasp.toml</code>, without JSON Schema.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          A well-known file, such as <code>package.json</code>
+        </td>
+        <td>
+          Turn on the public catalog of{" "}
+          <a href="https://www.schemastore.org/">SchemaStore</a>.
+        </td>
+      </tr>
+    </tbody>
+  </table>
 
   <h2>Walkthrough</h2>
   <ol class="steps">
@@ -40,9 +74,8 @@ import Docs from "../../layouts/Docs.astro";
       <p>
         Point files at it. A JSON file uses a <code>$schema</code> key, a YAML
         file a <code>yaml-language-server</code> comment, and a TOML file a{" "}
-        <code>#:schema</code> comment. These are the same markers editors read,
-        so you get completion in the editor and validation in rasp from one
-        line:
+        <code>#:schema</code> comment. Editors read the same lines, so they can
+        help you while you type:
       </p>
       <pre data-title="services/billing.json"><code>{`{
   "$schema": "../schemas/service.json",
@@ -61,8 +94,9 @@ region = "eu"`}</code></pre>
     </li>
     <li>
       <p>
-        Run the check. Errors name the JSON pointer, the problem and the schema.
-        Values are masked as <code>***</code> by default:
+        Run the check. Each error names the place in the file, the problem and
+        the schema. Values are shown as <code>***</code>, because they could be
+        secrets:
       </p>
       <pre><code>{`$ rasp schema validate
 services/auth.toml
@@ -85,20 +119,20 @@ Checked 3 files in 1ms`}</code></pre>
     </li>
     <li>
       <p>
-        For files you cannot edit, map globs to schemas in{" "}
-        <code>rasp.toml</code> instead:
+        For files you cannot edit, name the schema in <code>rasp.toml</code>{" "}
+        instead:
       </p>
-      <pre><code>{`[[schema.mappings]]
+      <pre data-title="rasp.toml"><code>{`[[schema.mappings]]
 files = ["deploy/*.yaml"]
 schema = "schemas/service.json"`}</code></pre>
     </li>
     <li>
       <p>
-        For config that has no JSON Schema at all, describe its shape in{" "}
-        <code>rasp.toml</code> the way you would with Zod. rasp compiles it to
-        JSON Schema and validates with the same engine:
+        For a file without a schema, describe its keys in <code>rasp.toml</code>
+        . <code>"string?"</code> is a key that may be missing, and{" "}
+        <code>"string[]"</code> is a list:
       </p>
-      <pre><code>{`[[schema.rules]]
+      <pre data-title="rasp.toml"><code>{`[[schema.rules]]
 name = "app config"
 files = "config/app.yaml"
 strict = true
@@ -113,11 +147,7 @@ owners = { type = "array", items = "email", nonempty = true }
 db = { type = "object", strict = true, shape = { url = "url", pool = "int?" } }
 retry = { type = "union", of = ["int", "bool"] }
 version = { type = "literal", value = 2 }`}</code></pre>
-      <p>
-        With <code>replicas: 0</code>, <code>mode: purple</code>,{" "}
-        <code>owners: []</code>, an unknown key under <code>db</code> and{" "}
-        <code>retry: "3"</code>:
-      </p>
+      <p>This file has five mistakes:</p>
       <pre data-title="config/app.yaml"><code>{`name: checkout
 tags: [web]
 replicas: 0
@@ -130,11 +160,7 @@ db:
   extra: true
 retry: "3"
 version: 2`}</code></pre>
-      <p>
-        The run reports each error on the line of the value at fault, so the
-        unknown <code>extra</code> key is reported on line 10, not on{" "}
-        <code>db:</code>:
-      </p>
+      <p>rasp reports each error on its own line:</p>
       <pre><code>{`config/app.yaml
        3:1  error  /replicas: *** is less than the minimum of 1 (app config)  schema
        4:1  error  /mode: *** is not one of "blue" or "green" (app config)  schema
@@ -149,7 +175,7 @@ version: 2`}</code></pre>
         workflows without writing anything. This step needs network access the
         first time:
       </p>
-      <pre><code>{`[schema]
+      <pre data-title="rasp.toml"><code>{`[schema]
 catalog = true`}</code></pre>
       <pre><code>{`$ rasp schema validate
 .github/workflows/ci.yml
@@ -165,7 +191,7 @@ package.json
         findings become annotations. Cache <code>.rasp/cache</code> so remote
         schemas are downloaded once:
       </p>
-      <pre><code>{`[pipelines.ci]
+      <pre data-title="rasp.toml"><code>{`[pipelines.ci]
 tasks = ["check", "schema"]`}</code></pre>
     </li>
   </ol>
@@ -236,7 +262,7 @@ tasks = ["check", "schema"]`}</code></pre>
   </p>
 
   <h2>The [schema] table</h2>
-  <pre><code>{`[schema]
+  <pre data-title="rasp.toml"><code>{`[schema]
 catalog = true
 discover = true
 exclude = ["fixtures/**"]

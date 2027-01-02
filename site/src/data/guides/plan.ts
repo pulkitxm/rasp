@@ -4,12 +4,12 @@ import planAffected from "../../../../tests/fixtures/docs/plan-affected/output.t
 
 const guide: CommandGuide = {
   group: "Pipelines",
-  lead: "`rasp plan` prints the task graph that `rasp run` would execute, level by level, and says for each task whether it would run or come from the cache. Nothing is run and nothing is written, so it is safe to call anywhere.",
+  lead: "`rasp plan` shows what `rasp run` would do: which tasks would run, in which order, and which results would come from the cache. It starts no task and writes nothing.",
   sections: [
     {
       title: "How it works",
       blocks: [
-        "`rasp plan` builds exactly the graph `rasp run` builds for the same target and flags: it resolves the pipeline or task, adds every dependency, expands workspace tasks into one instance per package and splits the result into levels. It then computes each task's cache key, hashing the input files, and looks the key up in `.rasp/cache`.",
+        "`rasp plan` takes the same pipeline or task as [rasp run](/docs/commands/run/) and prints the tasks in levels. A task starts after the tasks it needs, which are in the levels above it. In a monorepo a task with `workspaces` is listed once for each package.",
         "Each task gets one of three states:",
         {
           defs: [
@@ -21,10 +21,18 @@ const guide: CommandGuide = {
               "`run`",
               "The task is cacheable but nothing is stored for this key, usually because an input changed.",
             ],
-            [
-              "`uncached`",
-              "The task is not cached: a `run` task or an `audit` step with neither `inputs` nor `cache = true`, a task with `cache = false`, a step with `--staged`, `--process` or `--online`, a task with a pattern in `pass_env`, a `run` task without `inputs` whose manifest names a folder that rasp cannot work out, an output above its directory or an input that cannot be read, or a task that depends on one of those.",
-            ],
+            ["`uncached`", "The task never uses the cache and always runs."],
+          ],
+        },
+        "A task is `uncached` when one of these is true:",
+        {
+          list: [
+            "It is a `run` task or an `audit` step with neither `inputs` nor `cache = true`.",
+            "It has `cache = false`.",
+            "It is a step with `--staged`, `--process` or `--online`.",
+            "It has a pattern in `pass_env`, an output above its folder, or an input that cannot be read.",
+            "It is a `run` task without `inputs`, and its manifest names a folder that rasp cannot work out.",
+            "It depends on a task that is `uncached`.",
           ],
         },
       ],
@@ -58,7 +66,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "-j, --parallel <N>",
-              text: "The parallelism to report in the header. It does not change the graph.",
+              text: "The number of tasks at once to show in the first line. It does not change the plan.",
             },
             {
               flag: "--config <CONFIG>",
@@ -72,11 +80,11 @@ const guide: CommandGuide = {
     {
       title: "Output",
       blocks: [
-        "The text output starts with a summary line, then lists each level. Dependencies follow `<-`. This is the pipeline from the [rasp run](/docs/commands/run/#configuration) example:",
+        "The first line is a summary. Then come the levels. After `<-` are the tasks that a task needs. This is the plan of the [example for rasp run](/docs/commands/run/#configuration):",
         {
           code: planCi,
         },
-        "With `--affected`, a second line names the packages selected, or says that every package is in scope because a workspace-wide file such as `rasp.toml` or the lockfile changed. In this monorepo `web` depends on `@shop/ui`, and only `web` changed:",
+        "With `--affected`, a second line names the chosen packages. It says that every package is chosen when a file for the whole workspace changed, such as `rasp.toml` or the lockfile. In this monorepo `web` depends on `@shop/ui`, and only `web` changed:",
         {
           code: planAffected,
         },
