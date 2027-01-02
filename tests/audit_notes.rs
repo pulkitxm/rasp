@@ -55,6 +55,11 @@ struct Told {
 }
 
 fn audited(always: &Value, first: Option<&Value>, args: &[&str]) -> Told {
+    let dir = project(always, first.as_slice());
+    audit(dir.path(), args)
+}
+
+fn project(always: &Value, first: &[&Value]) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let write = |path: &str, text: &str| {
@@ -72,11 +77,15 @@ fn audited(always: &Value, first: Option<&Value>, args: &[&str]) -> Told {
     write("chrome", "");
     write("fake", FAKE);
     write("fake.json", &format!("{always}\n"));
-    if let Some(first) = first {
-        write("fake.1", &format!("{first}\n"));
+    for (at, report) in first.iter().enumerate() {
+        write(&format!("fake.{}", at + 1), &format!("{report}\n"));
     }
+    std::fs::set_permissions(root.join("fake"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    dir
+}
+
+fn audit(root: &Path, args: &[&str]) -> Told {
     let fake = root.join("fake");
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
     let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
     for name in ["GITHUB_ACTIONS", "GITHUB_STEP_SUMMARY", "RASP_CACHE_DIR"] {
         _ = command.env_remove(name);
@@ -122,14 +131,30 @@ fn a_warning_of_lighthouse_is_told_once_for_all_pages() {
     assert!(told.shown.contains(&note), "{}", told.shown);
 }
 
-#[test]
-fn a_page_without_a_score_is_measured_again_and_then_fails_with_the_reason() {
-    let broken = page(|report| {
+fn without_speed(said: &str) -> Value {
+    page(|report| {
         report["categories"]["performance"]["score"] = Value::Null;
         report["audits"]["speed-index"] = json!({
-            "score": null, "scoreDisplayMode": "error", "errorMessage": "no frames were drawn"
+            "score": null, "scoreDisplayMode": "error", "errorMessage": said
         });
-    });
+    })
+}
+
+#[test]
+fn a_page_without_a_score_is_not_remembered() {
+    let broken = without_speed("no frames were drawn");
+    let dir = project(&page(|_| ()), &[&broken, &broken]);
+    let told = audit(dir.path(), &["--page", "/a/"]);
+    assert_eq!((told.code, told.runs), (Some(1), 2), "{}", told.shown);
+    for _ in 0..2 {
+        let told = audit(dir.path(), &["--page", "/a/"]);
+        assert_eq!((told.code, told.runs), (Some(0), 3), "{}", told.shown);
+    }
+}
+
+#[test]
+fn a_page_without_a_score_is_measured_again_and_then_fails_with_the_reason() {
+    let broken = without_speed("no frames were drawn");
     let told = audited(&broken, None, &["--page", "/a/"]);
     assert_eq!((told.code, told.runs), (Some(1), 2), "{}", told.shown);
     assert_eq!(

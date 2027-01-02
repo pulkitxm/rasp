@@ -324,7 +324,7 @@ fn save(job: &Job, store: Option<&Store>, record: &Record) {
         return;
     };
     let is_in_doubt = record.touched || record.is_in_doubt || !store.has_the_same_tools();
-    if is_in_doubt || record.elsewhere.is_none() {
+    if is_in_doubt || record.elsewhere.is_none() || !record.result.unscored.is_empty() {
         return store.forget(&job.key(store));
     }
     if let Err(error) = store.save(&job.key(store), record.clone()) {
