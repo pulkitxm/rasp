@@ -30,7 +30,9 @@ impl Machine {
 
     fn with_the_cache_of(other: &Self, files: &[(&str, &str)]) -> Self {
         let machine = Self::new(files);
-        copy(&other.cache(), &machine.cache());
+        if other.cache().exists() {
+            copy(&other.cache(), &machine.cache());
+        }
         machine
     }
 
@@ -141,7 +143,7 @@ fn copy(from: &Path, to: &Path) {
         if entry.file_type().unwrap().is_dir() {
             copy(&entry.path(), &to);
         } else {
-            drop(std::fs::copy(entry.path(), to).unwrap());
+            let _ = std::fs::copy(entry.path(), to).unwrap();
         }
     }
 }
@@ -317,7 +319,9 @@ fn a_setup_that_brings_one_program_beside_one_that_is_there() {
     other.install("zig", "2");
     other.run("check").all_ran(&BOTH);
     let neither = Machine::with_the_cache_of(&first, &files);
-    neither.run("check").all_ran(&BOTH);
+    let said = Said(neither.rasp(&["run", "check"]));
+    said.all_ran(&["tools"]);
+    said.all_cached(&["check"]);
 }
 
 #[cfg(unix)]
@@ -371,7 +375,7 @@ fn a_setup_task_with_files_it_creates_stays_up_to_date() {
 #[test]
 fn what_follows_a_cached_task_is_cached_as_well() {
     let config = format!(
-        "{CONFIG}outputs = [\"made\"]\n\n[tasks.after]\ndeps = [\"check\"]\ninputs = [\"after.sh\"]\nrun = \"sh after.sh\"\n\n[tasks.format]\nstep = \"fmt\"\ndeps = [\"tools\"]\ninputs = [\"a.json\"]\n\n[pipelines.ci]\ntasks = [\"after\", \"format\"]\n"
+        "{CONFIG}outputs = [\"made\"]\n\n[tasks.after]\ndeps = [\"check\"]\ninputs = [\"after.sh\"]\nrun = \"sh after.sh\"\n\n[tasks.format]\nstep = \"fmt\"\nargs = [\"a.json\"]\ndeps = [\"tools\"]\ninputs = [\"a.json\"]\n\n[pipelines.ci]\ntasks = [\"after\", \"format\"]\n"
     );
     let files = [
         ("rasp.toml", config.as_str()),
