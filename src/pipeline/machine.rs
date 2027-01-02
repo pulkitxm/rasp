@@ -548,6 +548,7 @@ pub(super) fn fingerprint(
     loaded: &Loaded,
     node: &Node,
     read: &[(&Path, &Content)],
+    generated: &mut Option<Arc<[u8]>>,
 ) -> String {
     let named: Vec<Arc<Named>> = read
         .iter()
@@ -586,7 +587,9 @@ pub(super) fn fingerprint(
             loaded.around.top(),
             &installed::OF_NODE,
         );
-        generated::add(&loaded.around, &mut all, node, read);
+        let generated =
+            generated.get_or_insert_with(|| generated::digest(&loaded.around, node, read));
+        all.extend_from_slice(generated);
     }
     if tools.contains_key("php") {
         installed::add(

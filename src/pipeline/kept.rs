@@ -179,6 +179,7 @@ pub(super) struct Hashes {
     packages: Vec<Package>,
     places: HashMap<Arc<Hashed>, usize>,
     upstream: HashMap<usize, Arc<[usize]>>,
+    generated: HashMap<usize, Arc<[u8]>>,
     round: usize,
     clock: Clock,
 }
@@ -193,6 +194,7 @@ impl Default for Hashes {
             packages: Vec::new(),
             places: HashMap::new(),
             upstream: HashMap::new(),
+            generated: HashMap::new(),
             round: 1,
             clock: Clock::now(),
         }
@@ -207,6 +209,14 @@ impl Hashes {
     pub(super) fn clear(&mut self) {
         self.fresh.clear();
         self.round += 1;
+    }
+
+    pub(super) fn generated(&self, index: usize) -> Option<Arc<[u8]>> {
+        self.generated.get(&index).map(Arc::clone)
+    }
+
+    pub(super) fn keep_generated(&mut self, index: usize, generated: Arc<[u8]>) {
+        drop(self.generated.insert(index, generated));
     }
 
     pub(super) fn fresh(&self, wanted: &Hashed) -> Option<&Arc<Content>> {

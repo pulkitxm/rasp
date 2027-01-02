@@ -861,7 +861,9 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       <code>checkJs</code> is on. What the task writes to its{" "}
       <code>outputs</code> does not count. A pattern for the whole directory,
       such as <code>**/*.ts</code>, brings in no ignored files: name these in{" "}
-      <code>inputs</code>, or make the task that generates them a dependency;
+      <code>inputs</code>, or make the task that generates them a dependency.
+      These types count as they are before the run, so a task that generates
+      them itself is cached after its first run;
     </li>
     <li>
       for a <code>run</code> task that can start Python, the packages of the

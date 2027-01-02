@@ -578,6 +578,7 @@ struct Keyring<'a> {
     secrets: &'a Secrets,
     cache: &'a Cache,
     base: Option<&'a String>,
+    is_after_the_run: bool,
 }
 
 fn settings_shared_in(folder: &Path, hashes: &mut Hashes) -> Result<String> {
@@ -638,8 +639,8 @@ fn of_the_machine(
     cache: &Cache,
     loaded: &Loaded,
     node: &Node,
-    content: &Content,
-    upstream: &[Read],
+    (content, upstream): (&Content, &[Read]),
+    generated: &mut Option<Arc<[u8]>>,
 ) -> Option<String> {
     _ = node.spec.run.as_ref()?;
     let beyond = upstream
@@ -648,7 +649,8 @@ fn of_the_machine(
     let read: Vec<(&Path, &Content)> = std::iter::once((node.dir.as_path(), content))
         .chain(beyond)
         .collect();
-    Some(machine::fingerprint(cache, loaded, node, &read))
+    let machine = machine::fingerprint(cache, loaded, node, &read, generated);
+    Some(machine)
 }
 
 fn node_key(
@@ -708,6 +710,18 @@ fn node_key(
         .map(|step| around_step(node, step, ring.loaded, &content.files, hashes))
         .transpose()?;
     let compared = compared(node, ring.loaded, &content)?;
+    let before = || hashes.generated(index);
+    let mut generated = ring.is_after_the_run.then(before).flatten();
+    let machine = of_the_machine(
+        ring.cache,
+        ring.loaded,
+        node,
+        (&content, &upstream),
+        &mut generated,
+    );
+    if let Some(generated) = generated {
+        hashes.keep_generated(index, generated);
+    }
     let shared: Vec<String> = folders_with_settings(ring.loaded, node)
         .iter()
         .map(|folder| settings_shared_in(folder, hashes))
@@ -731,13 +745,7 @@ fn node_key(
             .chain(signs)
             .chain(around.into_iter().flatten())
             .chain(compared)
-            .chain(of_the_machine(
-                ring.cache,
-                ring.loaded,
-                node,
-                &content,
-                &upstream,
-            ))
+            .chain(machine)
             .collect(),
     })?))
 }
@@ -782,6 +790,7 @@ fn compute_keys(graph: &Graph, loaded: &Loaded, secrets: &Secrets, cache: &Cache
         secrets,
         cache,
         base: base.as_ref(),
+        is_after_the_run: false,
     };
     let mut hashes = Hashes::default();
     let mut keys: Vec<Option<String>> = vec![None; graph.nodes.len()];
@@ -1206,6 +1215,7 @@ impl Scheduler<'_> {
             secrets: self.secrets,
             cache: &self.cache,
             base: self.base.as_ref(),
+            is_after_the_run: false,
         };
         let key = usable_key(ring, index, &self.keys, &mut self.hashes, &self.cache);
         without_unreadable(key).map(|(key, why)| {
@@ -1217,16 +1227,26 @@ impl Scheduler<'_> {
     }
 
     fn own_key(&mut self, index: usize) -> Result<Option<String>> {
-        self.key_with(index, self.base.clone().as_ref())
+        self.key_with(index, self.base.clone().as_ref(), false)
     }
 
-    fn key_with(&mut self, index: usize, base: Option<&String>) -> Result<Option<String>> {
+    fn key_after_the_run(&mut self, index: usize) -> Result<Option<String>> {
+        self.key_with(index, self.base.clone().as_ref(), true)
+    }
+
+    fn key_with(
+        &mut self,
+        index: usize,
+        base: Option<&String>,
+        is_after_the_run: bool,
+    ) -> Result<Option<String>> {
         let ring = Keyring {
             graph: self.graph,
             loaded: self.loaded,
             secrets: self.secrets,
             cache: &self.cache,
             base,
+            is_after_the_run,
         };
         let key = node_key(ring, index, &self.keys, &mut self.hashes);
         without_unreadable(key).map(|(key, _)| key)
@@ -1348,7 +1368,7 @@ impl Scheduler<'_> {
         }
         let started_with = self.keys.get(index).cloned().flatten();
         let own = self.own_key(index).ok().flatten();
-        let whole = self.key_with(index, None).ok().flatten();
+        let whole = self.key_with(index, None, false).ok().flatten();
         [started_with, own, whole].into_iter().flatten().collect()
     }
 
@@ -1631,7 +1651,7 @@ impl Scheduler<'_> {
         let before = self.keys.get(message.index).cloned().flatten();
         let is_done = finished.success && finished.background == exec::Background::Quiet;
         let after = if is_done && before.is_some() {
-            self.own_key(message.index).ok().flatten()
+            self.key_after_the_run(message.index).ok().flatten()
         } else {
             None
         };

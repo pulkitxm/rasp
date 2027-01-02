@@ -2515,3 +2515,56 @@ fn an_environment_that_only_a_config_names_counts() {
         }
     }
 }
+
+const OF_GENERATORS: &str = "node_modules\ntools\n.next\n.svelte-kit\n.astro\n.nuxt\nmade\n";
+
+#[cfg(unix)]
+#[test]
+fn a_task_that_generates_types_itself_is_kept_after_its_first_run() {
+    let config = "[tasks.types]\nrun = \"sh types.sh\"\ncache = true\n";
+    for (settings, made) in [
+        (
+            "{\"include\": [\".next/types/**/*.ts\"]}",
+            ".next/types/a.ts",
+        ),
+        ("{\"include\": [\"src\"]}", "src/made/a.ts"),
+        (
+            "{\"extends\": \"./.svelte-kit/tsconfig.json\"}",
+            ".svelte-kit/tsconfig.json",
+        ),
+        ("{}", "node_modules/.prisma/client/index.d.ts"),
+    ] {
+        let (dir, cached) = with_node(config);
+        let root = dir.path();
+        write(root, ".gitignore", OF_GENERATORS);
+        write(root, "tsconfig.json", settings);
+        write(root, "node_modules/@prisma/client/package.json", "{}");
+        let folder = Path::new(made).parent().unwrap().display();
+        write(
+            root,
+            "types.sh",
+            &format!("mkdir -p {folder}\necho '{{}}' > {made}\nnode\n"),
+        );
+        let remove = || {
+            let first = Path::new(made)
+                .components()
+                .take(2)
+                .collect::<std::path::PathBuf>();
+            let first = root.join(first);
+            if first.is_dir() {
+                std::fs::remove_dir_all(first).unwrap();
+            } else {
+                std::fs::remove_file(first).unwrap();
+            }
+        };
+        assert!(!cached("types"), "{made}");
+        remove();
+        assert!(cached("types"), "{made}: a fresh checkout after one run");
+        write(root, made, "{}\n");
+        _ = cached("types");
+        assert!(
+            cached("types"),
+            "{made}: written again with the same content"
+        );
+    }
+}

@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde_json::Value;
 
@@ -250,7 +251,11 @@ fn writes_the_client(node: &Node) -> bool {
         .is_some_and(|run| run.contains("prisma generate"))
 }
 
-pub(super) fn add(around: &Around, all: &mut Vec<u8>, node: &Node, read: &[(&Path, &Content)]) {
+pub(super) fn digest(around: &Around, node: &Node, read: &[(&Path, &Content)]) -> Arc<[u8]> {
+    let mut all = Vec::new();
+    if node.spec.setup {
+        return all.into();
+    }
     let made = Reads::new(&node.spec.outputs, &[], false).ok();
     let made = made.as_ref().filter(|_| !node.spec.outputs.is_empty());
     let mut folders = BTreeMap::new();
@@ -281,15 +286,16 @@ pub(super) fn add(around: &Around, all: &mut Vec<u8>, node: &Node, read: &[(&Pat
             }
         }
         for path in search.found {
-            programs::add_file(around, all, &path);
+            programs::add_file(around, &mut all, &path);
         }
     }
     if writes_the_client(node) {
-        return;
+        return all.into();
     }
     let above = node.dir.ancestors();
     let above = above.take_while(|folder| folder.starts_with(around.top()));
     for types in above.filter_map(of_prisma) {
-        programs::add_file(around, all, &types);
+        programs::add_file(around, &mut all, &types);
     }
+    all.into()
 }
