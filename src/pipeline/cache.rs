@@ -965,6 +965,17 @@ fn kept_as(folder: &Path, relative: &str) -> PathBuf {
     folder.join(format!("{relative}~"))
 }
 
+fn remove_links_on_the_way(dir: &Path, relative: &Path) -> std::io::Result<()> {
+    let mut path = dir.to_path_buf();
+    for part in relative.components() {
+        path.push(part);
+        if path.is_symlink() {
+            std::fs::remove_file(&path).or_else(|_| std::fs::remove_dir(&path))?;
+        }
+    }
+    Ok(())
+}
+
 impl Cache {
     pub(crate) fn new(root: &Path) -> Self {
         let dir = crate::cache::configured_dir(root).unwrap_or_else(|| root.join(DIR));
@@ -1138,6 +1149,7 @@ impl Cache {
                 )
             })?;
             let permissions = std::fs::metadata(&cached)?.permissions();
+            remove_links_on_the_way(&node.dir, Path::new(relative))?;
             if rasp_write::read(&destination).ok().as_deref() != Some(bytes.as_slice()) {
                 if let Some(parent) = destination.parent() {
                     std::fs::create_dir_all(parent)?;
@@ -1151,12 +1163,16 @@ impl Cache {
         }
         for (relative, target) in &record.links {
             let destination = node.dir.join(relative);
+            if let Some(parent) = Path::new(relative).parent() {
+                remove_links_on_the_way(&node.dir, parent)?;
+            }
             if leads_to(&destination).as_ref() != Some(target) {
                 link(target, &destination)?;
                 restored += 1;
             }
         }
         for relative in &record.empty_folders {
+            remove_links_on_the_way(&node.dir, Path::new(relative))?;
             std::fs::create_dir_all(node.dir.join(relative))?;
         }
         Ok(restored)

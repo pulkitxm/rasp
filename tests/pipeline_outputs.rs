@@ -87,3 +87,56 @@ fn an_output_named_with_a_slash_or_a_star_comes_back() {
         assert!(dir.path().join("dist/deep/a").is_file(), "{outputs}");
     }
 }
+
+#[test]
+fn a_result_from_the_cache_is_never_written_through_a_link() {
+    for (name, target) in [
+        ("dist/app", "../src/app"),
+        ("dist/lib", "../src"),
+        ("dist/empty", "../src"),
+        ("dist", "src"),
+    ] {
+        for source in ["old\n", "new\n"] {
+            let dir = project(
+                "mkdir -p dist/lib dist/empty && echo new > dist/app && echo new > dist/lib/app && ln -s app dist/lib/link",
+                "dist/**",
+            );
+            let (src, dist) = (dir.path().join("src"), dir.path().join("dist"));
+            std::fs::create_dir(&src).unwrap();
+            std::fs::write(src.join("app"), source).unwrap();
+            std::fs::set_permissions(src.join("app"), std::fs::Permissions::from_mode(0o600))
+                .unwrap();
+            cached_after(dir.path(), || {
+                let path = dir.path().join(name);
+                if path.is_dir() {
+                    std::fs::remove_dir_all(&path).unwrap();
+                } else {
+                    std::fs::remove_file(&path).unwrap();
+                }
+                std::os::unix::fs::symlink(target, &path).unwrap();
+            });
+            let found: Vec<_> = std::fs::read_dir(&src)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .collect();
+            assert_eq!(found, ["app"], "{name}");
+            let kept = std::fs::read_to_string(src.join("app")).unwrap();
+            assert_eq!(kept, source, "{name}");
+            assert_eq!(mode(&src.join("app")), 0o600, "{name}");
+            for plain in [
+                &dist,
+                &dist.join("app"),
+                &dist.join("lib"),
+                &dist.join("empty"),
+            ] {
+                assert!(plain.exists() && !plain.is_symlink(), "{name}: {plain:?}");
+            }
+            for file in ["app", "lib/app"] {
+                let restored = std::fs::read_to_string(dist.join(file)).unwrap();
+                assert_eq!(restored, "new\n", "{name}: {file}");
+            }
+            let link = std::fs::read_link(dist.join("lib/link")).unwrap();
+            assert_eq!(link, Path::new("app"), "{name}");
+        }
+    }
+}
