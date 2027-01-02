@@ -17,7 +17,7 @@ const sections: Section[] = [
       { code: shop.trimEnd(), lang: "yaml", title: "shop.yml" },
       "`rasp lint` names each place:",
       { code: found.trimEnd() },
-      "To let warnings fail the run, set `deny_warnings = true` under `[lint]`. `rasp fmt` repairs most layout findings; it writes `{ a: 1 }` with spaces, so set `max_spaces_inside = 1` for `braces` when you use both.",
+      "To let warnings fail the run, set `deny_warnings = true` under `[lint]`. `rasp fmt` repairs most layout findings; it writes `{ a: 1 }` and one space before a comment, so set `max_spaces_inside = 1` for `braces` and `min_spaces_from_content = 1` for `comments` when you use both. A list in brackets that `rasp fmt` spreads over several lines after a `- ` or around a comment stands deeper than `indentation` expects.",
     ],
   },
   {
@@ -35,7 +35,7 @@ const sections: Section[] = [
             [
               "`yaml/syntax`",
               "error",
-              "A file that is not valid YAML, an alias without an anchor before it and a tag handle that no `%TAG` directive declares",
+              "A file that is not valid YAML, an alias without an anchor before it and a tag handle that no `%TAG` directive declares. It is a warning when only the indentation of a flow list or a quoted text is wrong, because most programs read that",
             ],
             [
               "`yaml/duplicate-keys`",
@@ -194,7 +194,7 @@ const sections: Section[] = [
       { code: oldConfig.trimEnd(), lang: "yaml", title: ".yamllint" },
       "The first command only shows what would change, the second one writes it:",
       { code: migrated.trimEnd() },
-      "The output names each setting that rasp does not have, and the old file stays until nothing in it is lost. Comments such as `# yamllint disable-line rule:colons` keep working.",
+      "The output names each setting that rasp does not have, and the old file stays until nothing in it is lost. Comments such as `# yamllint disable-line rule:colons` keep working. When you also use `rasp fmt`, set the two options for it from the first section after the move.",
       "Still missing:",
       {
         list: [
@@ -214,7 +214,7 @@ const sections: Section[] = [
         list: [
           "rasp reads YAML 1.2 and yamllint YAML 1.1. A tab before a value, a second document after `...` without `---`, and an entry without a key such as `[: a]` are valid.",
           'rasp compares keys by their value: `1` and `"1"` are two keys, `true` and `True` are one. Lists and aliases are compared too, a key with a template expression such as `${{ if }}` is not.',
-          "A flow list or a quoted text whose later lines have less indentation than YAML asks for is not valid YAML.",
+          "A flow list or a quoted text whose later lines have less indentation than YAML asks for gets a warning.",
           "A comment without a space before it is not valid YAML either.",
           "`check_keys = false` of `truthy` also leaves keys with an anchor alone.",
           "A comment at the very end of a file, or behind a directive, is checked like any other, with or without a line break after it.",
@@ -226,7 +226,7 @@ const sections: Section[] = [
   {
     title: "Files that are not checked",
     blocks: [
-      "A template is not plain YAML until a program fills it in, so rasp does not guess: a Helm template with `{{ }}`, and a file whose Jinja, Go or ERB marks stand outside of its texts, is counted as skipped with the reason `template, not plain YAML`. Lock files such as `pnpm-lock.yaml` are left alone.",
+      "A template is not plain YAML until a program fills it in, so rasp does not guess: a Helm template with `{{ }}`, and a file whose Jinja, Go or ERB marks stand outside of its texts, is counted as skipped with the reason `template, not plain YAML`. Marks in quotes, in `|` texts, in comments that hold no `if` or `range` and in `${{ }}` make no template: when such a file is broken, rasp names the place. Lock files such as `pnpm-lock.yaml` are left alone.",
       "`exclude` under `[lint.yaml]` leaves files out of these rules alone. In a GitHub workflow rasp names a duplicate key once, as `actionlint/syntax-check`.",
     ],
   },
