@@ -147,7 +147,12 @@ check = { url = "https://shop.example/", text = "Welcome to the shop" }`}</code>
   </ul>
   <p>
     The check runs after that, too. <code>rasp deploy --if-new</code> does not
-    put the commit you went back from out again; the next commit is new.
+    put the commit you went back from out again; the next commit is new. A
+    second <code>--rollback</code> goes one good release further back.
+  </p>
+  <p>
+    Ctrl-C stops the deployment and everything it started. rasp then says
+    whether a part of it may be out, and how to go back.
   </p>
   <p>
     <code>rasp deploy --status</code> says what is out:
@@ -500,7 +505,7 @@ check = { url = "https://shop.example/version.txt", text = "{commit}" }`}</code>
   <pre data-title="rasp.toml"><code>{`[deploy.docs]
 recipe = "cloudflare-pages"
 args = ["dist", "--project-name", "shop-docs"]
-before = "build"
+before = ["install", "build"]
 env_file = ".env.deploy"
 needs_env = ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"]`}</code></pre>
   <p>
@@ -556,6 +561,42 @@ docker push ghcr.io/acme/shop:latest
 '''
 env_file = ".env.deploy"
 needs_env = ["REGISTRY_USER", "REGISTRY_TOKEN"]`}</code></pre>
+  <h3>An npm package</h3>
+  <p>
+    Raise the version first, for example with <code>npm version minor</code>,
+    because a registry takes each version once. A published version stays, so the
+    way back points <code>latest</code> to the version before.
+  </p>
+  <pre data-title=".npmrc"><code>{`//registry.npmjs.org/:_authToken=\${NPM_TOKEN}`}</code></pre>
+  <pre><code>{`[deploy.package]
+before = "ci"
+run = "npm publish --access public"
+rollback = '''
+set -e
+old=$(git show "$RASP_DEPLOY_COMMIT:package.json" | node -p 'JSON.parse(require("fs").readFileSync(0)).version')
+npm dist-tag add "shop-kit@$old" latest
+'''
+env_file = ".env.deploy"
+needs_env = "NPM_TOKEN"`}</code></pre>
+  <h3>GitHub Pages</h3>
+  <p>
+    <code>gh-pages</code> pushes the folder to the branch of that name, with the
+    git login of your machine. Install it with{" "}
+    <code>npm install --save-dev gh-pages</code>.
+  </p>
+  <pre><code>{`[tasks.install]
+run = "npm ci"
+setup = true
+inputs = ["package.json", "package-lock.json"]
+
+[tasks.build]
+run = "npm run build"
+deps = ["install"]
+
+[deploy.site]
+before = ["ci", "build"]
+run = "npm exec --no -- gh-pages --dist dist"
+check = { url = "https://acme.github.io/shop/", timeout = 300 }`}</code></pre>
   <h3>A server of your own, with rsync over ssh</h3>
   <p>
     The key has to be in your ssh agent, or have no passphrase, because nobody
@@ -567,6 +608,34 @@ run = 'rsync --archive --compress --delete dist/ "$DEPLOY_HOST:/srv/www/shop/"'
 env_file = ".env.deploy"
 needs_env = "DEPLOY_HOST"
 check = { url = "https://shop.example/" }`}</code></pre>
+
+  <h2 id="several">Several targets, environments or packages</h2>
+  <p>
+    Write one table for each thing that goes out on its own. Each has its own
+    status and its own way back. A package of a monorepo gets its folder as{" "}
+    <code>cwd</code>; the names in <code>env_file</code> start there, and the
+    names in <code>before</code> are those of the <code>rasp.toml</code>.
+  </p>
+  <pre><code>{`[tasks.build-web]
+run = "npm run build --workspace apps/web"
+
+[deploy.staging]
+before = "build-web"
+recipe = "cloudflare-workers"
+cwd = "apps/web"
+args = ["--env", "staging"]
+branch = "*"
+
+[deploy.production]
+before = ["ci", "build-web"]
+recipe = "cloudflare-workers"
+cwd = "apps/web"
+args = ["--env", "production"]`}</code></pre>
+  <p>
+    With more than one table, <code>rasp deploy</code> needs a name, and a hook
+    needs one command for each:{" "}
+    <code>rasp deploy production --if-new</code>.
+  </p>
 
   <h2>Related</h2>
   <ul>
