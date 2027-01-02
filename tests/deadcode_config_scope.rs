@@ -228,3 +228,31 @@ fn a_page_leaves_out_only_its_own_scripts() {
     ]);
     assert_eq!(out, Vec::<String>::new());
 }
+
+#[test]
+fn what_the_root_config_ignores_is_ignored_in_every_package() {
+    for (config, expected) in [
+        ("{}", &["files packages/web/made/spare.js"][..]),
+        (r#"{"ignore": ["packages/*/made/**"]}"#, &[]),
+        (r#"{"ignore": ["**/made/**"]}"#, &[]),
+        (
+            r#"{"ignore": ["made/**"]}"#,
+            &["files packages/web/made/spare.js"],
+        ),
+    ] {
+        let out = found(&[
+            (
+                "package.json",
+                "{\"name\":\"shop\",\"workspaces\":[\"packages/*\"]}",
+            ),
+            ("knip.json", config),
+            (
+                "packages/web/package.json",
+                "{\"name\":\"web\",\"main\":\"index.js\"}",
+            ),
+            ("packages/web/index.js", "console.log(1);\n"),
+            ("packages/web/made/spare.js", "console.log(2);\n"),
+        ]);
+        assert_eq!(out, expected, "{config}");
+    }
+}
