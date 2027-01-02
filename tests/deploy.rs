@@ -863,6 +863,25 @@ fn a_dirty_tree_is_refused() {
 }
 
 #[test]
+fn a_file_with_secrets_that_git_does_not_ignore_is_never_one_to_commit() {
+    let config = TWO_STEPS.to_owned() + "env_file = \"secrets.env\"\nneeds_env = \"TOKEN\"\n";
+    let project = Project::new(&config);
+    project.write("secrets.env", "TOKEN=abc\n");
+    let said = project.fails(&["deploy"], 2);
+    assert!(
+        said.contains("secrets.env holds the secrets of site"),
+        "{said}"
+    );
+    assert!(said.contains("add it to .gitignore"), "{said}");
+    assert!(!said.contains("commit or stash"), "{said}");
+    project.write("new.txt", "");
+    let said = project.fails(&["deploy", "--dry-run"], 1);
+    assert!(said.contains("has 1 change"), "{said}");
+    assert!(said.contains("does not hold: new.txt;"), "{said}");
+    assert_eq!(project.said(), "", "nothing ran");
+}
+
+#[test]
 fn files_changed_by_what_runs_before_stop_it() {
     let project = Project::new(&TWO_STEPS.replace("echo build", "echo more >> page.txt; echo x"));
     project.write("page.txt", "page\n");
