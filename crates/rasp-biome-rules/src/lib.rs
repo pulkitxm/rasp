@@ -15,7 +15,7 @@ mod suppression;
 pub mod utils;
 
 use std::cell::RefCell;
-use std::ops::ControlFlow;
+use std::ops::{ControlFlow, Range};
 use std::sync::{Arc, LazyLock};
 
 use biome_analyze::{
@@ -582,7 +582,12 @@ fn change_between<L: Language>(
 ) -> Option<Change> {
     let (start, end, new) = different_part(before, after)?;
     let new: String = new.iter().map(ToString::to_string).collect();
-    let mut change = changed(text.get(start..end)?, &new, is_safe)?;
+    smallest(text, start..end, &new, is_safe).and_then(|change| with_words_apart(text, change))
+}
+
+fn smallest(text: &str, part: Range<usize>, new: &str, is_safe: bool) -> Option<Change> {
+    let start = part.start;
+    let mut change = changed(text.get(part)?, new, is_safe)?;
     change.start += start;
     change.end += start;
     loop {
@@ -595,7 +600,7 @@ fn change_between<L: Language>(
             None
         };
         let Some(shared) = first.filter(|first| Some(*first) == behind) else {
-            return with_words_apart(text, change);
+            return Some(change);
         };
         if !change.text.is_empty() {
             change.text.drain(..shared.len_utf8());
@@ -609,6 +614,33 @@ fn change_between<L: Language>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_change_is_as_small_in_its_place_as_in_the_whole_text() {
+        const TEXTS: [&str; 9] = [
+            "", "a", "b", "aa", "ab", "\u{e9}", "\u{e8}a", "aba", "b\u{e9}b",
+        ];
+        let pairs = || {
+            TEXTS
+                .into_iter()
+                .flat_map(|first| TEXTS.map(|second| (first, second)))
+        };
+        for (head, tail) in pairs() {
+            for (old, new) in pairs() {
+                let before = format!("{head}{old}{tail}");
+                let after = format!("{head}{new}{tail}");
+                let part = head.len()..head.len() + old.len();
+                let found = smallest(&before, part, new, true);
+                let whole = changed(&before, &after, true);
+                assert_eq!(found, whole, "{before} to {after}");
+                let mut written = before;
+                if let Some(found) = found {
+                    written.replace_range(found.start..found.end, &found.text);
+                }
+                assert_eq!(written, after);
+            }
+        }
+    }
 
     #[test]
     fn a_change_is_the_same_as_between_the_whole_texts() {
