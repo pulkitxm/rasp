@@ -48,21 +48,22 @@ impl<'s> Engine<'s> {
     /// opens an HTML block holding the delimiter row as its second line.
     /// Type 7 is the only construct that can flip this way
     /// (1–6 would have interrupted; setext and the delimiter row itself can't be a header).
+    /// A header with 4+ columns of indent starts no HTML block: GitHub reads it as the header either way.
     /// `row` is the delimiter row's line (indent included).
     pub(super) fn try_start_table(&mut self, align: Vec<TableAlign>, row: Segment) -> bool {
         let Some(Leaf::Paragraph { segments, last_deep }) = &self.leaf else { return false };
         let Some(last) = segments.last() else { return false };
-        if last.lazy || *last_deep {
+        if last.lazy {
             return false;
         }
         let header = last.seg;
+        let deep = *last_deep;
         let cells = row_cell_spans(self.source, header.span);
         if cells.len() != align.len() {
             return false;
         }
-        // Not deep, so the ≤3-column indent is exactly the leading spaces/tabs
         let tail = header.span.slice(self.source).trim_start_matches([' ', '\t']);
-        let html7 = matches!(self.probe(tail, false), Some(Start::Html { kind: 7 }));
+        let html7 = !deep && matches!(self.probe(tail, false), Some(Start::Html { kind: 7 }));
         if let Some(Leaf::Paragraph { segments, .. }) = &mut self.leaf {
             segments.pop();
         }
@@ -72,6 +73,10 @@ impl<'s> Engine<'s> {
         }
         // close_leaf drops an emptied paragraph on its own
         self.close_leaf_and_list();
+        #[cfg(test)]
+        if deep {
+            crate::generate::seen("indented table head");
+        }
         self.leaf = Some(if html7 {
             Leaf::Html {
                 kind: 7,

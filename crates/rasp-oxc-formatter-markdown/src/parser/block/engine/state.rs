@@ -56,7 +56,7 @@ pub(super) enum Leaf {
     Paragraph {
         segments: Vec<IrSeg>,
         /// The last (non-lazy) line carried 4+ columns of indent;
-        /// such a line is never stolen as a table header row.
+        /// stolen as a table header row, such a line never starts an HTML block instead.
         last_deep: bool,
     },
     IndentedCode {
