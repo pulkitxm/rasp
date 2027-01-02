@@ -117,8 +117,8 @@ impl Given {
         }
     }
 
-    pub(super) const fn sets_php(&self) -> bool {
-        self.version.is_some()
+    pub(super) fn php(&self) -> Option<&str> {
+        self.version.as_deref()
     }
 
     pub(super) fn config(&self) -> Option<&Path> {

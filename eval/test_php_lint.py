@@ -55,6 +55,11 @@ class Compare(unittest.TestCase):
         self.assertTrue(php_lint.is_same(result), result)
         self.assertEqual((result["findings"], result["fixed"]), (2, 1))
 
+    def test_syntax_that_an_older_php_lacks_is_told_by_rasp_alone(self):
+        newer = {**FOUND, "message": f"Enums. {php_lint.OLDER_PHP}7.4."}
+        result = self.compare([FOUND, FOUND, newer])
+        self.assertTrue(php_lint.is_same(result), result)
+
     def test_a_finding_that_is_told_once_and_not_twice_is_missing(self):
         result = self.compare([FOUND])
         self.assertEqual((result["missing"], result["added"]), (1, 0))
