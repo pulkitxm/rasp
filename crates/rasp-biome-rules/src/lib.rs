@@ -3,11 +3,15 @@ pub mod assist;
 pub mod ast_utils;
 pub mod css;
 pub mod frameworks;
+#[cfg(test)]
+#[path = "../../../tests/support/growth.rs"]
+mod growth;
 pub mod html;
 pub mod json;
 pub mod lint;
 pub mod native;
 pub mod react;
+mod repairs;
 mod rules;
 pub mod services;
 pub mod shared;
@@ -37,6 +41,7 @@ use biome_rowan::{
 use camino::Utf8Path;
 use serde_json::Value;
 
+use crate::repairs::Repair;
 use crate::services::embedded::EmbeddedService;
 use crate::services::project::Project;
 
@@ -452,6 +457,7 @@ pub fn problems(
     let root = parsed(text, source)?;
     let category = format!("lint/{}/{}", rule.group(), rule.rule_name());
     let mut found = Vec::new();
+    let mut repairs = Vec::new();
     analyzed(&root, source, path, rule, options, |signal| {
         let is_of_rule = signal.diagnostic().is_some_and(|diagnostic| {
             diagnostic
@@ -461,17 +467,26 @@ pub fn problems(
         if !is_of_rule {
             return;
         }
-        let fix = signal
-            .actions(ActionFilter::rule_fix())
-            .next()
-            .and_then(|action| {
-                let is_safe = KEEPS_BEHAVIOUR.contains(&rule.rule_name())
-                    && !is_a_statement_of_its_own(&root, signal);
-                let after = action.mutation.commit();
-                change_between(text, root.syntax(), &after, is_safe)
+        let Some(problem) = problem(signal, None) else {
+            return;
+        };
+        if let Some(action) = signal.actions(ActionFilter::rule_fix()).next() {
+            let span = signal.diagnostic().and_then(|told| told.get_span());
+            repairs.push(Repair {
+                problem: found.len(),
+                place: span.unwrap_or_default(),
+                mutation: action.mutation,
+                is_safe: KEEPS_BEHAVIOUR.contains(&rule.rule_name())
+                    && !is_a_statement_of_its_own(&root, signal),
             });
-        found.extend(problem(signal, fix));
+        }
+        found.push(problem);
     });
+    for (at, change) in repairs::changes(text, root.syntax(), repairs) {
+        if let Some(problem) = found.get_mut(at) {
+            problem.fix = change;
+        }
+    }
     drop_unreadable_fixes(text, root.syntax(), source, &mut found);
     Ok(found)
 }
@@ -573,7 +588,18 @@ fn change_between<L: Language>(
     after: &SyntaxNode<L>,
     is_safe: bool,
 ) -> Option<Change> {
+    change_at(text, 0, before, after, is_safe)
+}
+
+fn change_at<L: Language>(
+    text: &str,
+    place: usize,
+    before: &SyntaxNode<L>,
+    after: &SyntaxNode<L>,
+    is_safe: bool,
+) -> Option<Change> {
     let (start, end, new) = different_part(before, after)?;
+    let (start, end) = (place + start, place + end);
     let new: String = new.iter().map(ToString::to_string).collect();
     let mut change = changed(text.get(start..end)?, &new, is_safe)?;
     change.start += start;

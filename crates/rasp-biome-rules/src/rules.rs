@@ -22,6 +22,11 @@ pub(crate) fn read<Options: Default + Deserializable>(value: &Value) -> Result<O
 
 macro_rules! rules {
     ($($group:ident::$file:ident::$rule:ident,)*) => {
+        #[cfg(test)]
+        pub(crate) const NAMES: &[&str] = &[
+            $(<crate::lint::$group::$file::$rule as RuleMeta>::METADATA.name,)*
+        ];
+
         pub(crate) fn key(name: &str) -> Option<RuleKey> {
             $(if name == <crate::lint::$group::$file::$rule as RuleMeta>::METADATA.name {
                 return Some(RuleKey::rule::<crate::lint::$group::$file::$rule>());
