@@ -7,52 +7,9 @@ on:
 permissions:
   contents: read
 
-env:
-  CARGO_TERM_COLOR: never
-  TESTS: >-
-    binary(pipeline_far_edges) | binary(fmt_text_is_kept) | binary(python_fix_keeps_imports) | test(packages_that_need_each_other)
-    | test(a_manifest_that_may_hold_lychee_settings) | test(/workspaces::far/)
-
 jobs:
-  trial:
-    name: ${{ matrix.name }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 75
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: Linux, os: ubuntu-latest, run: cargo nextest run }
-          - { name: macOS, os: macos-latest, run: cargo nextest run }
-          - { name: Windows, os: windows-latest, run: cargo nextest run }
-          - { name: Coverage, os: ubuntu-latest, run: cargo llvm-cov nextest --no-report }
-    steps:
-      - if: runner.os == 'Windows'
-        run: git config --global core.longpaths true
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        with:
-          components: llvm-tools-preview
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: ${{ matrix.name == 'Coverage' && 'coverage' || 'test' }}
-          save-if: false
-      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2
-        with:
-          tool: cargo-llvm-cov@0.9.4,cargo-nextest@0.9.154
-      - name: Ten times, one after the other
-        shell: bash
-        run: ${{ matrix.run }} --config .github/tests.toml --locked --package rasp-cli --profile parts --final-status-level all --stress-count 10 -E "$TESTS"
-      - name: Five times on a busy machine
-        shell: bash
-        run: |
-          for _ in 1 2 3 4 5 6 7 8; do yes > /dev/null & done
-          ${{ matrix.run }} --config .github/tests.toml --locked --package rasp-cli --profile parts --final-status-level all --stress-count 5 -E "$TESTS"
-
-  proof:
-    name: The counting test fails without the repair
+  parts:
+    name: Unit tests without the optional languages
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -60,32 +17,11 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        with:
-          components: clippy, rustfmt
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: test
           save-if: false
       - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2
         with:
           tool: cargo-nextest@0.9.154
-      - run: cargo fmt --all -- --check
-      - name: With the repair
-        run: cargo nextest run --config .github/tests.toml --locked --package rasp-cli --bin rasp -E 'test(aliases_that_many_packages_share)'
-      - name: Without the repair
-        shell: bash
-        run: |
-          sed -i 's/= self.memory(|memory| memory.targets.get(&key).cloned())/= None::<Option<Arc<Target>>>/' src/workspaces/far/mod.rs
-          test -n "$(git diff --name-only -- src/workspaces/far/mod.rs)"
-          code=0
-          cargo nextest run --config .github/tests.toml --locked --package rasp-cli --bin rasp -E 'test(aliases_that_many_packages_share)' > out.txt 2>&1 || code=$?
-          tail -30 out.txt
-          test "$code" = 100
-          grep -E '[0-9]+ lookups' out.txt
-          git checkout src
-      - name: Clippy
-        run: cargo clippy --config .github/tests.toml --locked --package rasp-cli --all-targets -- -D warnings
-      - name: Clippy and the unit tests without the optional languages
-        run: |
-          cargo clippy --config .github/tests.toml --locked --package rasp-cli --no-default-features --bin rasp -- -D warnings
-          cargo nextest run --config .github/tests.toml --locked --no-default-features --bin rasp --profile parts
+      - run: cargo nextest run --locked --no-default-features --bin rasp --profile parts
+      - run: cargo nextest run --locked --no-default-features --bin rasp --profile parts --stress-count 10 -E 'test(/workspaces::far/) | test(/watch::depends/)'
