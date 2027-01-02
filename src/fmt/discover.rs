@@ -488,7 +488,7 @@ fn reason_of(error: &anyhow::Error) -> String {
     }
 }
 
-fn in_helm_templates(path: &Path) -> bool {
+pub(crate) fn in_helm_templates(path: &Path) -> bool {
     if path
         .to_str()
         .is_some_and(|path| !path.contains("templates"))

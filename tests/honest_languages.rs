@@ -210,7 +210,7 @@ const LANGUAGES: &[Language] = &[
     ),
     language(
         "a.yaml",
-        (Syntax, Nothing),
+        (Syntax, Syntax),
         "",
         "a: 1\n",
         "b: [1\n",

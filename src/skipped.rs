@@ -130,6 +130,8 @@ pub(crate) const SHADER: &str = "is a shader, not a shell script";
 pub(crate) const OTHER_LANGUAGE: &str =
     "is not a shell script, because its first line runs another program";
 pub(crate) const DOCKERFILE: &str = "is a Dockerfile, which rasp does not format";
+pub(crate) const EXCLUDED_BY_YAML: &str = "is left out by `exclude` under [lint.yaml] in rasp.toml";
+pub(crate) const YAML_TEMPLATE: &str = "template, not plain YAML";
 pub(crate) const EXCLUDED_BY_FMT: &str = "is left out by `exclude` under [fmt] in rasp.toml";
 pub(crate) const OFF_BY_FMT: &str = "is left out by `off` under [fmt] in rasp.toml";
 pub(crate) const TOO_LARGE_FOR_FMT: &str = "is left out by `max_size` in rasp.toml";
