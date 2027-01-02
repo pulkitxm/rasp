@@ -36,6 +36,7 @@ Checked 2 files in 46ms
 Ran 3 commands in 269ms
 $ rasp plan mac --parallel 4
 pipeline mac: 6 tasks, 6 would run, 0 cached, up to 4 at once
+no earlier run of any of them is in the cache
 level 1
   android   run       ./gradlew testDebugUnitTest
   check     run       rasp check

@@ -1,4 +1,5 @@
 rasp ci pipeline: 3 tasks, up to 1 at once
+no earlier run of any of them is in the cache
 ✗ style failed, exit 1, 32ms
   recipes/black.txt: no name for this tea
 - test-green skipped, style did not pass

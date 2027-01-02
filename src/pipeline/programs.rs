@@ -614,6 +614,16 @@ struct Known {
 
 static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
 
+pub(super) fn starters_of(name: &str) -> Names {
+    with_known(|known| {
+        let tools = known.tools.iter();
+        tools
+            .filter(|(_, tool)| tool.get().is_some_and(|tool| tool.starts.contains(name)))
+            .map(|(starter, _)| starter.clone())
+            .collect()
+    })
+}
+
 pub(super) fn forget() {
     *KNOWN.lock().unwrap_or_else(PoisonError::into_inner) = None;
 }

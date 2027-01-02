@@ -13,6 +13,7 @@ use super::Hashed;
 use super::cache::{Cache, Content, Found};
 use super::config::Step;
 use super::machine::Named;
+use super::notes::{Notes, Part, digest_of_a_file};
 use crate::cache::{FileState, ResultCache};
 use crate::output::hex;
 use crate::script::ScriptKind;
@@ -111,10 +112,18 @@ fn may_hold_settings(path: &Path) -> bool {
             .any(|start| name.starts_with(start))
 }
 
+type Read = Vec<(String, String)>;
+
+#[derive(Debug, Clone)]
+struct Together {
+    hash: String,
+    read: Arc<Read>,
+}
+
 #[derive(Debug, Default)]
 struct Seen {
     files: Option<Arc<Found>>,
-    together: HashMap<Vec<Kind>, String>,
+    together: HashMap<Vec<Kind>, Together>,
     folders: HashMap<PathBuf, String>,
 }
 
@@ -144,6 +153,7 @@ struct KeptTools {
 
 #[derive(Debug)]
 pub(super) struct Around {
+    root: PathBuf,
     top: PathBuf,
     results: ResultCache,
     cache: PathBuf,
@@ -164,6 +174,7 @@ impl Around {
             })
         });
         Self {
+            root: root.to_path_buf(),
             top: repository.unwrap_or(root).to_path_buf(),
             results: ResultCache::open(root, DIGESTS, 0),
             cache,
@@ -274,7 +285,7 @@ impl Around {
             .map_or_else(|| super::cache::digest(path), Ok)
     }
 
-    fn together(&self, kinds: Vec<Kind>) -> Result<String> {
+    fn together(&self, kinds: Vec<Kind>) -> Result<Together> {
         if let Some(known) = self.seen(|seen| seen.together.get(&kinds).cloned()) {
             return Ok(known);
         }
@@ -284,7 +295,7 @@ impl Around {
             let digest = readable(path, self.digest(path, name), name);
             digest.map(|read| read.map(|(_, digest)| (name.clone(), digest)))
         };
-        let read: Vec<(String, String)> = if rasp_write::has_workers() {
+        let read: Read = if rasp_write::has_workers() {
             let files = files.files.par_iter().filter(wanted);
             files
                 .filter_map(|file| digested(file).transpose())
@@ -296,9 +307,25 @@ impl Around {
                 .collect::<Result<_>>()?
         };
         drop(self.results.save());
-        let hash = hash_of(&read);
-        drop(self.seen(|seen| seen.together.insert(kinds, hash.clone())));
-        Ok(hash)
+        let together = Together {
+            hash: hash_of(&read),
+            read: Arc::new(read),
+        };
+        drop(self.seen(|seen| seen.together.insert(kinds, together.clone())));
+        Ok(together)
+    }
+
+    fn below_the_project(&self, name: &str) -> String {
+        if self.top == self.root {
+            return name.to_owned();
+        }
+        crate::engine::relative(&self.root, &self.top.join(name))
+    }
+
+    fn note(&self, part: Part, read: &Read, notes: &mut Notes) {
+        for (name, digest) in read {
+            notes.file(part, self.below_the_project(name), digest_of_a_file(digest));
+        }
     }
 
     fn hashed(&self, kinds: &[Kind]) -> Hashed {
@@ -311,17 +338,30 @@ impl Around {
         }
     }
 
-    pub(super) fn beside(&self, kinds: &[Kind], hashes: &mut super::Hashes) -> Result<Vec<String>> {
+    pub(super) fn beside(
+        &self,
+        kinds: &[Kind],
+        hashes: &mut super::Hashes,
+        notes: &mut Notes,
+    ) -> Result<Vec<String>> {
         let mut parts = Vec::new();
         if kinds.contains(&NAMES_OF_PYTHON) {
             let files = self.files()?;
             let names = files.files.iter().map(|(name, _)| name);
             let names = names.filter(|name| is_of(name, NAMES_OF_PYTHON));
+            if notes.are_wanted() {
+                for name in names.clone() {
+                    notes.add(Part::Names, self.below_the_project(name), 0);
+                }
+            }
             parts.push(names.fold(String::new(), |all, name| all + name + "\n"));
         }
         let Some((wanted, kinds)) = self.wanted(kinds) else {
             return Ok(parts);
         };
+        if notes.are_wanted() {
+            self.note(Part::Project, &self.together(kinds.clone())?.read, notes);
+        }
         if let Some(known) = hashes.fresh(&wanted) {
             parts.push(known.hash.clone());
             return Ok(parts);
@@ -329,7 +369,7 @@ impl Around {
         let mut content = Content::of_kinds(&*self.files()?, |name| {
             kinds.iter().any(|kind| is_of(name, kind))
         });
-        content.hash = self.together(kinds)?;
+        content.hash = self.together(kinds)?.hash;
         parts.push(content.hash.clone());
         hashes.insert(wanted, Arc::new(content));
         Ok(parts)
@@ -344,29 +384,31 @@ impl Around {
         (!kinds.is_empty()).then(|| (self.hashed(&kinds), kinds))
     }
 
-    pub(super) fn settings_in(&self, folder: &Path) -> Result<String> {
+    pub(super) fn settings_in(&self, folder: &Path, notes: &mut Notes) -> Result<String> {
+        if notes.are_wanted() {
+            self.note(Part::Around, &self.read_settings(folder)?, notes);
+        }
         if let Some(known) = self.seen(|seen| seen.folders.get(folder).cloned()) {
             return Ok(known);
         }
-        let files = super::cache::files_in(folder)?;
-        let files = files.into_iter().filter(|path| may_hold_settings(path));
-        let hash = self.read(files.collect())?;
+        let hash = hash_of(&self.read_settings(folder)?);
         drop(self.seen(|seen| seen.folders.insert(folder.to_path_buf(), hash.clone())));
         Ok(hash)
     }
 
-    fn read(&self, mut files: Vec<PathBuf>) -> Result<String> {
+    fn read_settings(&self, folder: &Path) -> Result<Read> {
+        let mut files = super::cache::files_in(folder)?;
+        files.retain(|path| may_hold_settings(path));
         files.sort();
         let names: Vec<(String, PathBuf)> = files
             .into_iter()
             .map(|path| (crate::engine::relative(&self.top, &path), path))
             .collect();
-        let read = names
+        names
             .iter()
             .filter_map(|(name, path)| readable(path, super::cache::digest(path), name).transpose())
             .map(|read| read.map(|(name, digest)| (name.to_owned(), digest)))
-            .collect::<Result<Vec<_>>>()?;
-        Ok(hash_of(&read))
+            .collect()
     }
 }
 
@@ -610,7 +652,7 @@ mod tests {
     use std::path::Path;
     use std::time::Duration;
 
-    use super::{Around, C, PROTO, SHELL, TERRAFORM, hash_of, links_up};
+    use super::{Around, C, Notes, PROTO, SHELL, TERRAFORM, hash_of, links_up};
     use crate::cache::{FileState, ResultCache};
 
     fn around(folder: &Path, store: &Path) -> Around {
@@ -631,7 +673,10 @@ mod tests {
     }
 
     fn hash(around: &Around) -> String {
-        around.together(vec![TERRAFORM, PROTO, SHELL, C]).unwrap()
+        around
+            .together(vec![TERRAFORM, PROTO, SHELL, C])
+            .unwrap()
+            .hash
     }
 
     #[test]
@@ -714,9 +759,11 @@ mod tests {
         write("a.tf");
         write("ruff.toml");
         let around = around(folder.path(), store.path());
-        let settings = around.settings_in(folder.path()).unwrap();
+        let settings = around
+            .settings_in(folder.path(), &mut Notes::none())
+            .unwrap();
         let (terraform, shell) = (TERRAFORM, SHELL);
-        let first = around.together(vec![shell]).unwrap();
+        let first = around.together(vec![shell]).unwrap().hash;
         write("b.sh");
         write("b.tf");
         write("rasp.toml");
@@ -733,14 +780,24 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(names(&around), a);
-        let both = around.together(vec![terraform, shell]).unwrap();
-        assert_eq!(around.together(vec![shell]).unwrap(), first);
-        assert_eq!(around.settings_in(folder.path()).unwrap(), settings);
+        let both = around.together(vec![terraform, shell]).unwrap().hash;
+        assert_eq!(around.together(vec![shell]).unwrap().hash, first);
+        assert_eq!(
+            around
+                .settings_in(folder.path(), &mut Notes::none())
+                .unwrap(),
+            settings
+        );
         around.forget();
         assert_eq!(names(&around), ["a.sh", "a.tf", "b.sh", "b.tf"]);
-        assert_ne!(around.together(vec![shell]).unwrap(), first);
-        assert_ne!(around.together(vec![terraform, shell]).unwrap(), both);
-        assert_ne!(around.settings_in(folder.path()).unwrap(), settings);
+        assert_ne!(around.together(vec![shell]).unwrap().hash, first);
+        assert_ne!(around.together(vec![terraform, shell]).unwrap().hash, both);
+        assert_ne!(
+            around
+                .settings_in(folder.path(), &mut Notes::none())
+                .unwrap(),
+            settings
+        );
     }
 
     #[test]

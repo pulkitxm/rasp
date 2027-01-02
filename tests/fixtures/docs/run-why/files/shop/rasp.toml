@@ -1,0 +1,16 @@
+[tasks.build]
+run = "mkdir -p dist && cp src/cart.ts dist/cart.ts"
+inputs = ["src/**"]
+outputs = ["dist/**"]
+
+[tasks.test]
+run = "sh tests/run.sh"
+deps = ["build"]
+inputs = ["tests/**"]
+
+[tasks.words]
+run = "test -s docs/start.md"
+inputs = ["docs/**"]
+
+[pipelines.ci]
+tasks = ["test", "words"]

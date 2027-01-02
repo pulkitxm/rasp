@@ -1,5 +1,6 @@
 $ rasp ci -j 1
 rasp ci pipeline: 6 tasks, up to 1 at once
+no earlier run of any of them is in the cache
 ✓ check 26ms
 ✓ fmt 55ms
 ✓ lint 77ms
@@ -33,11 +34,16 @@ Ran the static audit on 2 pages in 568ms
 $ rasp ci -j 1
 rasp ci pipeline: 6 tasks, up to 1 at once
 ✓ check 6ms
+  ran again: pages/index.html changed (`rasp check` reads every file of its folder)
 ✓ fmt 20ms
+  ran again: pages/index.html changed (`rasp fmt --check` reads every file of its folder)
 ✓ lint 28ms
+  ran again: pages/index.html changed (`rasp lint` reads every file of its folder)
 ✓ build 129ms
+  ran again: pages/index.html changed (`pages/**` in `inputs` of build in rasp.toml)
 ✓ audit 15ms
 ✓ checked 149µs
+  ran: nothing is kept of audit, which it depends on
 
 summary
   build    passed   129ms
@@ -58,6 +64,7 @@ level 2
   audit    uncached  rasp audit web --static-only  <- build
 level 3
   checked  uncached    <- check, fmt, lint, audit
+    because nothing is kept of audit, which it depends on
 level 4
   publish  uncached  npx wrangler deploy --assets dist  <- checked
 Planned 7 tasks in 12ms

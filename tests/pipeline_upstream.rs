@@ -413,7 +413,8 @@ fn state(dir: &Path) -> String {
 fn seen(said: &str, id: &str) -> String {
     let mut lines = said.lines();
     let _ = lines.find(|line| line.split_whitespace().nth(1) == Some(id));
-    let line = lines.next();
+    let line =
+        lines.find(|line| !line.starts_with("  ran: ") && !line.starts_with("  ran again: "));
     line.unwrap_or_else(|| panic!("nothing after {id} in:\n{said}"))
         .trim()
         .to_owned()

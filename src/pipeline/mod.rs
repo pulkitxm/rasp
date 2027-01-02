@@ -7,6 +7,7 @@ pub(crate) mod graph;
 pub(crate) mod init;
 mod kept;
 mod machine;
+mod notes;
 mod programs;
 mod report;
 mod scene;
@@ -16,6 +17,7 @@ mod setup;
 mod started;
 mod steady;
 mod step;
+mod why;
 
 pub(crate) use self::scene::Vigil;
 pub(crate) use exec::{Rebase, parse_lint, resolve_links};
@@ -40,9 +42,11 @@ use self::exec::Finished;
 use self::graph::Node;
 pub(crate) use self::graph::{Graph, validate};
 use self::kept::{Hashes, Steps};
+use self::notes::{End, LastRun, Notes, Part, Want};
 use self::scene::{Look, Scene, Witness};
 use self::secrets::Secrets;
 pub(crate) use self::serve::Servers;
+use self::why::{Question, Reason};
 use crate::cli::git_toplevel;
 use crate::style::{Style, duration, plural, visible, visible_lines};
 use crate::workspaces::Upstream;
@@ -150,6 +154,7 @@ pub(crate) struct Outcome {
     pub(crate) failed: Vec<crate::engine::ToolFailure>,
     pub(crate) duration: Duration,
     pub(crate) reason: Option<String>,
+    pub(crate) why: Vec<Reason>,
     pub(crate) skipped_files: bool,
 }
 
@@ -160,6 +165,7 @@ pub(crate) struct Loaded {
     config_text: String,
     configs: Vec<(PathBuf, Look)>,
     pub(crate) named: Option<PathBuf>,
+    settings: OnceLock<notes::Digests>,
     around: around::Around,
     far: far::Known,
     is_strict: bool,
@@ -172,6 +178,48 @@ impl Loaded {
     pub(crate) fn be_strict(&mut self) {
         self.is_strict = std::env::var_os(crate::strict::VARIABLE).is_none();
     }
+
+    fn settings(&self) -> &notes::Digests {
+        self.settings.get_or_init(|| {
+            let mut found = notes::Digests::new();
+            let texts = texts_of(&self.configs);
+            if joined(&texts) == self.config_text {
+                for (path, text) in &texts {
+                    let name = crate::engine::relative(&self.root, path);
+                    notes::add_settings(&mut found, name, text);
+                }
+            }
+            found
+        })
+    }
+
+    fn file_of_the_task(&self, task: &str) -> Option<String> {
+        let title = format!("\n[tasks.{task}]");
+        let mut files = self.configs.iter().filter(|(path, _)| path.is_file());
+        if let (Some((file, _)), None) = (files.next(), files.next())
+            && (self.config_text.starts_with(title.trim_start())
+                || self.config_text.contains(&title))
+        {
+            return Some(crate::engine::relative(&self.root, file));
+        }
+        notes::file_of_the_task(self.settings(), task).map(str::to_owned)
+    }
+
+    fn id_of_settings(&self) -> String {
+        notes::id_of_settings(&self.config_text)
+    }
+}
+
+fn texts_of(configs: &[(PathBuf, Look)]) -> Vec<(&Path, String)> {
+    let texts = configs
+        .iter()
+        .filter_map(|(path, _)| Some((path.as_path(), rasp_write::own_text(path)?)));
+    texts.collect()
+}
+
+fn joined(texts: &[(&Path, String)]) -> String {
+    let texts: Vec<&str> = texts.iter().map(|(_, text)| text.as_str()).collect();
+    texts.join("\n")
 }
 
 fn up_to_repository(folder: &Path) -> impl Iterator<Item = &Path> {
@@ -191,11 +239,7 @@ pub(crate) fn load(config: Option<&Path>) -> Result<Loaded> {
         .flat_map(|dir| crate::config::FILE_NAMES.map(|name| dir.join(name)))
         .chain(config.map(|path| cwd.join(path)));
     let configs = scene::looks(names);
-    let config_text = configs
-        .iter()
-        .filter_map(|(path, _)| rasp_write::own_text(path))
-        .collect::<Vec<_>>()
-        .join("\n");
+    let config_text = joined(&texts_of(&configs));
     let is_found_anyway = |path: &Path| {
         let mut usual = crate::config::FILE_NAMES.iter();
         usual.any(|name| path.ends_with(name))
@@ -209,6 +253,7 @@ pub(crate) fn load(config: Option<&Path>) -> Result<Loaded> {
         config: loaded.config,
         config_text,
         configs,
+        settings: OnceLock::new(),
         is_strict: false,
         secrets: OnceLock::new(),
         env_root: None,
@@ -302,8 +347,10 @@ fn inputs_for(node: &Node) -> Option<Vec<String>> {
 }
 
 #[derive(Debug)]
-struct Keys {
+struct Computed {
     keys: Vec<Option<String>>,
+    hashes: Hashes,
+    unread: BTreeMap<usize, String>,
 }
 
 fn affected_base(graph: &Graph, loaded: &Loaded) -> Result<Option<String>> {
@@ -616,15 +663,18 @@ fn around_step(
     loaded: &Loaded,
     files: &[String],
     hashes: &mut Hashes,
+    notes: &mut Notes,
 ) -> Result<Vec<String>> {
-    let mut parts = step::surroundings(node, step, loaded, files)?;
+    let mut parts = step::surroundings(node, step, loaded, files, notes)?;
     let kinds = kinds_outside(node, loaded, files);
-    parts.extend(loaded.around.beside(&kinds, hashes)?);
+    parts.extend(loaded.around.beside(&kinds, hashes, notes)?);
     if step == Step::Lint && !kinds.is_empty() {
         parts.extend(around::targets_outside(&loaded.root, &node.dir, files));
     }
     if let Some(project) = Hashed::project(node, loaded, files) {
-        parts.push(hashes.of(project, false)?.hash.clone());
+        let content = hashes.of(project, false)?;
+        notes.content(Part::Project, "", &content);
+        parts.push(content.hash.clone());
     }
     Ok(parts)
 }
@@ -651,6 +701,7 @@ fn of_the_machine(
     node: &Node,
     content: &Content,
     upstream: &[Read],
+    notes: &mut Notes,
 ) -> Option<String> {
     _ = node.spec.run.as_ref()?;
     let beyond = upstream
@@ -659,7 +710,7 @@ fn of_the_machine(
     let read: Vec<(&Path, &Content)> = std::iter::once((node.dir.as_path(), content))
         .chain(beyond)
         .collect();
-    Some(machine::fingerprint(cache, loaded, node, &read))
+    Some(machine::fingerprint(cache, loaded, node, &read, notes))
 }
 
 fn node_key(
@@ -667,6 +718,7 @@ fn node_key(
     index: usize,
     keys: &[Option<String>],
     hashes: &mut Hashes,
+    notes: &mut Notes,
 ) -> Result<Option<String>> {
     let Some(node) = ring.graph.nodes.get(index) else {
         return Ok(None);
@@ -716,9 +768,26 @@ fn node_key(
         .then(|| crate::tools::signs_of_sql_dialects(&node.dir, &content.files))
         .flatten();
     let around = step
-        .map(|step| around_step(node, step, ring.loaded, &content.files, hashes))
+        .map(|step| around_step(node, step, ring.loaded, &content.files, hashes, notes))
         .transpose()?;
     let compared = compared(node, ring.loaded, &content)?;
+    let machine = of_the_machine(ring.cache, ring.loaded, node, &content, &upstream, notes);
+    if notes.are_wanted() {
+        note(ring, node, &dep_keys, &content, &upstream, notes);
+        if let Some(text) = &signs {
+            notes.text(Part::Compared, "the choice of the SQL dialect", text);
+        }
+        for text in &compared {
+            notes.text(
+                Part::Compared,
+                "the state that `buf breaking` compares with",
+                text,
+            );
+        }
+        if notes.are_all() {
+            return Ok(None);
+        }
+    }
     Ok(Some(cache::key(&KeyParts {
         node,
         dep_keys,
@@ -738,15 +807,47 @@ fn node_key(
             .chain(signs)
             .chain(around.into_iter().flatten())
             .chain(compared)
-            .chain(of_the_machine(
-                ring.cache,
-                ring.loaded,
-                node,
-                &content,
-                &upstream,
-            ))
+            .chain(machine)
             .collect(),
     })?))
+}
+
+fn note(
+    ring: Keyring<'_>,
+    node: &Node,
+    dep_keys: &[String],
+    content: &Content,
+    upstream: &[Read],
+    notes: &mut Notes,
+) {
+    let root = &ring.loaded.root;
+    notes.task(&node.spec);
+    notes.text(Part::Task, "folder", &relative_dir(root, &node.dir));
+    notes.content(Part::Inputs, "", content);
+    for (wanted, content) in upstream {
+        notes.content(Part::Upstream, &place_of(root, &wanted.dir), content);
+    }
+    notes.files(Part::Workspace, &global_files(node));
+    cache::note_variables(node, notes);
+    if !ring.secrets.is_empty() {
+        let salt = ring.cache.salt();
+        for (name, value) in ring.secrets.of(node) {
+            notes.secret(name, value, &salt);
+        }
+    }
+    if let Some(base) = ring.base.filter(|_| node.follows_affected()) {
+        notes.text(Part::Compared, "the commit of `--affected`", base);
+    }
+    if ring.loaded.is_strict {
+        notes.add(Part::Compared, "`--strict`", 0);
+    }
+    let deps = node
+        .deps
+        .iter()
+        .filter_map(|dep| ring.graph.nodes.get(*dep));
+    for (dep, key) in deps.zip(dep_keys) {
+        notes.text(Part::Dependencies, &dep.id, key);
+    }
 }
 
 fn usable_key(
@@ -760,13 +861,19 @@ fn usable_key(
     if ring.base.is_some()
         && let Some(node) = node.filter(|node| node.follows_affected())
     {
-        let whole = node_key(Keyring { base: None, ..ring }, index, keys, hashes)?;
+        let whole = node_key(
+            Keyring { base: None, ..ring },
+            index,
+            keys,
+            hashes,
+            &mut Notes::none(),
+        )?;
         let is_fitting = |key: &String| cache.fitting(node, key).is_some();
         if whole.as_ref().is_some_and(is_fitting) {
             return Ok(whole);
         }
     }
-    node_key(ring, index, keys, hashes)
+    node_key(ring, index, keys, hashes, &mut Notes::none())
 }
 
 fn without_unreadable(key: Result<Option<String>>) -> Result<(Option<String>, Option<String>)> {
@@ -779,28 +886,60 @@ fn without_unreadable(key: Result<Option<String>>) -> Result<(Option<String>, Op
     }
 }
 
-fn compute_keys(graph: &Graph, loaded: &Loaded, secrets: &Secrets, cache: &Cache) -> Result<Keys> {
-    let base = affected_base(graph, loaded)?;
-    let ring = Keyring {
-        graph,
-        loaded,
-        secrets,
-        cache,
-        base: base.as_ref(),
-    };
+fn compute_keys(ring: Keyring<'_>) -> Result<Computed> {
+    let graph = ring.graph;
     let mut hashes = Hashes::default();
     let mut keys: Vec<Option<String>> = vec![None; graph.nodes.len()];
+    let mut unread = BTreeMap::new();
     crate::tools::forget_sql_folders();
     for level in &graph.levels {
         for index in level {
-            let key = usable_key(ring, *index, &keys, &mut hashes, cache);
-            let (key, _) = without_unreadable(key)?;
+            let key = usable_key(ring, *index, &keys, &mut hashes, ring.cache);
+            let (key, why) = without_unreadable(key)?;
+            if let Some(why) = why {
+                drop(unread.insert(*index, why));
+            }
             if let Some(slot) = keys.get_mut(*index) {
                 *slot = key;
             }
         }
     }
-    Ok(Keys { keys })
+    Ok(Computed {
+        keys,
+        hashes,
+        unread,
+    })
+}
+
+fn whys(ring: Keyring<'_>, statuses: &[&str], keys: &mut Computed) -> Result<Vec<Vec<Reason>>> {
+    let planned = ring.graph.nodes.iter().zip(statuses);
+    planned
+        .enumerate()
+        .map(|(index, (node, status))| {
+            if *status == "cached" {
+                return Ok(Vec::new());
+            }
+            let mut notes = Notes::none();
+            let key = keys.keys.get(index).cloned().flatten();
+            let last = key.as_ref().and_then(|_| LastRun::load(ring.cache, node));
+            if last.is_some() {
+                notes = Notes::new(Want::Notes);
+                let again = node_key(ring, index, &keys.keys, &mut keys.hashes, &mut notes);
+                drop(without_unreadable(again)?);
+            }
+            let mut question = Question {
+                ring,
+                index,
+                node,
+                keys: &keys.keys,
+                hashes: &mut keys.hashes,
+                unread: keys.unread.get(&index).map(String::as_str),
+                is_told: false,
+                last,
+            };
+            Ok(question.answer(key.as_deref(), &notes))
+        })
+        .collect()
 }
 
 fn place_of(root: &Path, dir: &Path) -> String {
@@ -821,7 +960,7 @@ fn relative_dir(root: &Path, dir: &Path) -> String {
     }
 }
 
-fn planned(graph: &Graph, keys: &Keys, cache: &Cache, index: usize) -> &'static str {
+fn planned(graph: &Graph, keys: &Computed, cache: &Cache, index: usize) -> &'static str {
     if graph.nodes.get(index).is_some_and(|node| node.spec.setup) {
         let mut users = graph
             .nodes
@@ -869,38 +1008,85 @@ pub(crate) fn plan(args: &PlanArgs) -> Result<ExitCode> {
     let graph = build(&loaded, &args.selection.target, &[], options, None)?;
     let cache = Cache::new(&loaded.root);
     let secrets = secrets_or_none(&graph, &loaded);
-    let keys = compute_keys(&graph, &loaded, &secrets, &cache)?;
+    let base = affected_base(&graph, &loaded)?;
+    let ring = Keyring {
+        graph: &graph,
+        loaded: &loaded,
+        secrets: &secrets,
+        cache: &cache,
+        base: base.as_ref(),
+    };
+    let mut keys = compute_keys(ring)?;
     loaded.around.keep_what_was_learned(&cache);
-    let status = |index: usize| planned(&graph, &keys, &cache, index);
+    let statuses = (0..graph.nodes.len()).map(|index| planned(&graph, &keys, &cache, index));
+    let statuses: Vec<&str> = statuses.collect();
+    let whys = whys(ring, &statuses, &mut keys)?;
+    let planned = Planned {
+        graph: &graph,
+        loaded: &loaded,
+        keys: &keys.keys,
+        statuses: &statuses,
+        whys: &whys,
+    };
     let mut out = std::io::stdout().lock();
     if args.json {
+        writeln!(out, "{}", serde_json::to_string_pretty(&planned.json())?)?;
+    } else {
+        planned.print(&mut out)?;
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Planned<'a> {
+    graph: &'a Graph,
+    loaded: &'a Loaded,
+    keys: &'a [Option<String>],
+    statuses: &'a [&'static str],
+    whys: &'a [Vec<Reason>],
+}
+
+impl Planned<'_> {
+    fn status(self, index: usize) -> &'static str {
+        self.statuses.get(index).copied().unwrap_or("uncached")
+    }
+
+    fn json(self) -> serde_json::Value {
+        let Self {
+            graph,
+            loaded,
+            keys,
+            whys,
+            ..
+        } = self;
         let nodes: Vec<_> = graph
-            .levels
-            .iter()
-            .enumerate()
-            .flat_map(|(level, bucket)| bucket.iter().map(move |index| (level, *index)))
-            .filter_map(|(level, index)| graph.nodes.get(index).map(|node| (level, index, node)))
-            .map(|(level, index, node)| {
-                json!({
-                    "id": node.id,
-                    "task": node.task,
-                    "package": node.package,
-                    "dir": relative_dir(&loaded.root, &node.dir),
-                    "command": node.spec.command_label(),
-                    "kind": if node.spec.run.is_some() { "run" } else if node.spec.step.is_some() { "step" } else { "group" },
-                    "deps": node.deps.iter().filter_map(|d| graph.nodes.get(*d)).map(|d| d.id.clone()).collect::<Vec<_>>(),
-                    "level": level + 1,
-                    "inputs": inputs_for(node),
-                    "outputs": node.spec.outputs,
-                    "envFile": node.spec.env_file,
-                    "needsEnv": node.spec.needs_env,
-                    "serves": node.spec.serves,
-                    "key": keys.keys.get(index).cloned().flatten(),
-                    "status": status(index),
-                })
+        .levels
+        .iter()
+        .enumerate()
+        .flat_map(|(level, bucket)| bucket.iter().map(move |index| (level, *index)))
+        .filter_map(|(level, index)| graph.nodes.get(index).map(|node| (level, index, node)))
+        .map(|(level, index, node)| {
+            json!({
+                "id": node.id,
+                "task": node.task,
+                "package": node.package,
+                "dir": relative_dir(&loaded.root, &node.dir),
+                "command": node.spec.command_label(),
+                "kind": if node.spec.run.is_some() { "run" } else if node.spec.step.is_some() { "step" } else { "group" },
+                "deps": node.deps.iter().filter_map(|d| graph.nodes.get(*d)).map(|d| d.id.clone()).collect::<Vec<_>>(),
+                "level": level + 1,
+                "inputs": inputs_for(node),
+                "outputs": node.spec.outputs,
+                "envFile": node.spec.env_file,
+                "needsEnv": node.spec.needs_env,
+                "serves": node.spec.serves,
+                "key": keys.get(index).cloned().flatten(),
+                "status": self.status(index),
+                "why": whys.get(index),
             })
-            .collect();
-        let value = json!({
+        })
+        .collect();
+        json!({
             "target": graph.name,
             "kind": graph.kind.label(),
             "description": graph.description,
@@ -913,74 +1099,88 @@ pub(crate) fn plan(args: &PlanArgs) -> Result<ExitCode> {
             })),
             "levels": graph.levels.len(),
             "nodes": nodes,
-        });
-        writeln!(out, "{}", serde_json::to_string_pretty(&value)?)?;
-        return Ok(ExitCode::SUCCESS);
+        })
     }
-    let style = Style::stdout();
-    let would_run = (0..graph.nodes.len())
-        .filter(|i| status(*i) != "cached")
-        .count();
-    crate::footer::say(format!("Planned {}", plural(graph.nodes.len(), "task")));
-    writeln!(
-        out,
-        "{} {}{}: {}, {} would run, {} cached, up to {} at once",
-        style.bold(graph.kind.label()),
-        style.bold(&visible(&graph.name)),
-        graph
-            .description
-            .as_deref()
-            .map_or_default(|d| format!(" {}", style.dim(&format!("({})", visible_lines(d))))),
-        plural(graph.nodes.len(), "task"),
-        would_run,
-        graph.nodes.len() - would_run,
-        graph.parallel
-    )?;
-    if let Some(scope) = &graph.affected {
-        let packages: Vec<&str> = scope.packages.iter().map(String::as_str).collect();
+
+    fn print(self, out: &mut dyn std::io::Write) -> Result<()> {
+        let Self { graph, whys, .. } = self;
+        let style = Style::stdout();
+        let would_run = (0..graph.nodes.len())
+            .filter(|i| self.status(*i) != "cached")
+            .count();
+        crate::footer::say(format!("Planned {}", plural(graph.nodes.len(), "task")));
         writeln!(
             out,
-            "affected since {}: {}",
-            scope.base,
-            if scope.all {
-                "every package (a workspace-wide file changed)".to_owned()
-            } else if packages.is_empty() {
-                "no workspace packages".to_owned()
-            } else {
-                visible(&packages.join(", ")).into_owned()
-            }
+            "{} {}{}: {}, {} would run, {} cached, up to {} at once",
+            style.bold(graph.kind.label()),
+            style.bold(&visible(&graph.name)),
+            graph
+                .description
+                .as_deref()
+                .map_or_default(|d| format!(" {}", style.dim(&format!("({})", visible_lines(d))))),
+            plural(graph.nodes.len(), "task"),
+            would_run,
+            graph.nodes.len() - would_run,
+            graph.parallel
         )?;
-    }
-    let width = graph.nodes.iter().map(|n| n.id.len()).max().unwrap_or(0);
-    for (level, bucket) in graph.levels.iter().enumerate() {
-        writeln!(out, "{}", style.dim(&format!("level {}", level + 1)))?;
-        for index in bucket {
-            let Some(node) = graph.nodes.get(*index) else {
-                continue;
-            };
-            let state = match status(*index) {
-                "cached" => style.green("cached  "),
-                "run" => style.yellow("run     "),
-                _ => style.cyan("uncached"),
-            };
-            let mut line = format!(
-                "  {:width$}  {state}  {}",
-                visible(&node.id),
-                style.dim(&visible_lines(&node.spec.command_label()))
-            );
-            if !node.deps.is_empty() {
-                let deps: Vec<&str> = node
-                    .deps
-                    .iter()
-                    .filter_map(|d| graph.nodes.get(*d))
-                    .map(|d| d.id.as_str())
-                    .collect();
-                _ = write!(line, "  <- {}", visible(&deps.join(", ")));
-            }
-            writeln!(out, "{}", line.trim_end())?;
+        if let Some(scope) = &graph.affected {
+            let packages: Vec<&str> = scope.packages.iter().map(String::as_str).collect();
+            writeln!(
+                out,
+                "affected since {}: {}",
+                scope.base,
+                if scope.all {
+                    "every package (a workspace-wide file changed)".to_owned()
+                } else if packages.is_empty() {
+                    "no workspace packages".to_owned()
+                } else {
+                    visible(&packages.join(", ")).into_owned()
+                }
+            )?;
         }
+        let waiting = whys.iter().filter(|why| why::in_short(why).is_some());
+        let are_all_new =
+            waiting.clone().count() > 1 && waiting.clone().all(|why| why::is_first(why));
+        if are_all_new {
+            writeln!(out, "{}", style.dim(ALL_NEW))?;
+        }
+        let width = graph.nodes.iter().map(|n| n.id.len()).max().unwrap_or(0);
+        for (level, bucket) in graph.levels.iter().enumerate() {
+            writeln!(out, "{}", style.dim(&format!("level {}", level + 1)))?;
+            for index in bucket {
+                let Some(node) = graph.nodes.get(*index) else {
+                    continue;
+                };
+                let state = match self.status(*index) {
+                    "cached" => style.green("cached  "),
+                    "run" => style.yellow("run     "),
+                    _ => style.cyan("uncached"),
+                };
+                let mut line = format!(
+                    "  {:width$}  {state}  {}",
+                    visible(&node.id),
+                    style.dim(&visible_lines(&node.spec.command_label()))
+                );
+                if !node.deps.is_empty() {
+                    let deps: Vec<&str> = node
+                        .deps
+                        .iter()
+                        .filter_map(|d| graph.nodes.get(*d))
+                        .map(|d| d.id.as_str())
+                        .collect();
+                    _ = write!(line, "  <- {}", visible(&deps.join(", ")));
+                }
+                writeln!(out, "{}", line.trim_end())?;
+                let why = whys
+                    .get(*index)
+                    .filter(|why| !are_all_new || !why::is_first(why));
+                if let Some(why) = why.and_then(|why| why::in_short(why)) {
+                    writeln!(out, "    {}", style.dim(&format!("because {why}")))?;
+                }
+            }
+        }
+        Ok(())
     }
-    Ok(ExitCode::SUCCESS)
 }
 
 #[derive(Debug)]
@@ -994,6 +1194,7 @@ struct Printer {
     style: Style,
     detail: Detail,
     grouped: bool,
+    says_it_is_new: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1053,6 +1254,12 @@ impl Printer {
             style.bold(&visible(&outcome.id)),
             detail
         )?;
+        if self.detail != Detail::Nothing
+            && (self.says_it_is_new || !why::is_first(&outcome.why))
+            && let Some(line) = why::line(&outcome.why)
+        {
+            writeln!(out, "  {}", style.dim(&line))?;
+        }
         if body {
             for line in outcome.log.trim_end().lines() {
                 writeln!(out, "  {line}")?;
@@ -1104,6 +1311,8 @@ struct Scheduler<'a> {
     witness: Witness,
     scenes: BTreeMap<usize, Vec<(Arc<Hashed>, Scene)>>,
     made: BTreeMap<usize, Vec<PathBuf>>,
+    notes: BTreeMap<usize, Notes>,
+    whys: BTreeMap<usize, Vec<Reason>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1120,6 +1329,7 @@ enum Next {
     Demanded,
 }
 
+const ALL_NEW: &str = "no earlier run of any of them is in the cache";
 const UP_TO_DATE: &str = "up to date";
 const NOT_NEEDED: &str = "not needed, every task that uses it is cached";
 
@@ -1223,10 +1433,62 @@ impl Scheduler<'_> {
     }
 
     fn own_key(&mut self, index: usize) -> Result<Option<String>> {
-        self.key_with(index, self.base.clone().as_ref())
+        self.key_with(index, self.base.clone().as_ref(), &mut Notes::none())
     }
 
-    fn key_with(&mut self, index: usize, base: Option<&String>) -> Result<Option<String>> {
+    fn noted_key(&mut self, index: usize) -> Result<Option<String>> {
+        let mut notes = Notes::new(Want::Both);
+        let key = self.key_with(index, self.base.clone().as_ref(), &mut notes)?;
+        drop(self.notes.insert(index, notes));
+        Ok(key)
+    }
+
+    fn explain(&mut self, index: usize, node: &Node) -> Vec<Reason> {
+        if !self.use_cache {
+            return Reason::option("--no-cache");
+        }
+        if self.force {
+            return Reason::option("--force");
+        }
+        let mut question = Question {
+            ring: Keyring {
+                graph: self.graph,
+                loaded: self.loaded,
+                secrets: self.secrets,
+                cache: &self.cache,
+                base: self.base.as_ref(),
+            },
+            index,
+            node,
+            keys: &self.keys,
+            hashes: &mut self.hashes,
+            unread: self.unread.get(&index).map(String::as_str),
+            is_told: true,
+            last: LastRun::load(&self.cache, node),
+        };
+        let key = self.keys.get(index).and_then(Option::as_deref);
+        let nothing = Notes::none();
+        question.answer(key, self.notes.get(&index).unwrap_or(&nothing))
+    }
+
+    fn keep_last_run(&mut self, index: usize, node: &Node, key: Option<String>, end: End) {
+        if let Some((key, notes)) = key.zip(self.notes.remove(&index)) {
+            let id = self.loaded.id_of_settings();
+            drop(notes::keep_settings(
+                &self.cache,
+                &id,
+                self.loaded.settings(),
+            ));
+            drop(LastRun::new(key, id, &notes, end).keep(&self.cache, node));
+        }
+    }
+
+    fn key_with(
+        &mut self,
+        index: usize,
+        base: Option<&String>,
+        notes: &mut Notes,
+    ) -> Result<Option<String>> {
         let ring = Keyring {
             graph: self.graph,
             loaded: self.loaded,
@@ -1234,7 +1496,7 @@ impl Scheduler<'_> {
             cache: &self.cache,
             base,
         };
-        let key = node_key(ring, index, &self.keys, &mut self.hashes);
+        let key = node_key(ring, index, &self.keys, &mut self.hashes, notes);
         without_unreadable(key).map(|(key, _)| key)
     }
 
@@ -1362,7 +1624,10 @@ impl Scheduler<'_> {
         }
         let started_with = self.keys.get(index).cloned().flatten();
         let own = self.own_key(index).ok().flatten();
-        let whole = self.key_with(index, None).ok().flatten();
+        let whole = self
+            .key_with(index, None, &mut Notes::none())
+            .ok()
+            .flatten();
         [started_with, own, whole].into_iter().flatten().collect()
     }
 
@@ -1438,6 +1703,7 @@ impl Scheduler<'_> {
             failed: Vec::new(),
             duration: Duration::ZERO,
             reason: Some(reason),
+            why: Vec::new(),
             skipped_files: false,
         }
     }
@@ -1495,6 +1761,7 @@ impl Scheduler<'_> {
             failed: Vec::new(),
             duration: Duration::from_millis(u64::try_from(record.duration_ms).unwrap_or(u64::MAX)),
             reason: None,
+            why: Vec::new(),
             skipped_files: record.skipped,
         }))
     }
@@ -1567,6 +1834,7 @@ impl Scheduler<'_> {
                     self.finish(out, index, outcome)?;
                     return Ok(Next::Done);
                 }
+                drop(self.noted_key(index)?);
             }
             setup::forget(&self.cache, node);
         } else {
@@ -1590,10 +1858,12 @@ impl Scheduler<'_> {
                 return Ok(Next::Demanded);
             }
             if self.use_cache {
-                let key = self.own_key(index)?;
+                let key = self.noted_key(index)?;
                 self.remember(index, key);
             }
         }
+        let why = self.explain(index, node);
+        drop(self.whys.insert(index, why));
         if let Some(slot) = self.started.get_mut(index) {
             *slot = true;
         }
@@ -1660,6 +1930,11 @@ impl Scheduler<'_> {
             .doubt(message.index, &finished.passing)
             .or_else(|| beyond.as_ref().err().cloned());
         let after = after.filter(|_| doubt.is_none());
+        let mut end = match finished.success {
+            false => End::Failed,
+            true if is_done && after != before => End::FilesChanged,
+            true => End::NotKept,
+        };
         if finished.success && after != before {
             self.remember(message.index, None);
             if is_done {
@@ -1698,8 +1973,11 @@ impl Scheduler<'_> {
                 self.cache.store(node, &mut record)
             };
             self.note_outputs(message.index, node, &record);
-            if let Err(error) = stored {
-                self.warn(out, &format!("cannot cache {}: {error:#}", node.id))?;
+            match stored {
+                Ok(()) => end = End::Kept,
+                Err(error) => {
+                    self.warn(out, &format!("cannot cache {}: {error:#}", node.id))?;
+                }
             }
         }
         if !finished.success {
@@ -1708,6 +1986,7 @@ impl Scheduler<'_> {
             }
             self.stopped |= self.graph.fail_fast;
         }
+        self.keep_last_run(message.index, node, before, end);
         let outcome = Outcome {
             id: node.id.clone(),
             command: node.spec.command_label(),
@@ -1722,6 +2001,7 @@ impl Scheduler<'_> {
             failed: finished.failed,
             duration: finished.duration,
             reason: None,
+            why: self.whys.remove(&message.index).unwrap_or_default(),
             skipped_files: finished.skipped,
         };
         self.finish(out, message.index, outcome)
@@ -1904,6 +2184,24 @@ fn running(graph: &Graph, loaded: &Loaded) -> Result<String> {
     Ok(format!("{outer}{}{own}\n", deploying.collect::<String>()))
 }
 
+fn say_title(out: &mut dyn std::io::Write, title: &str, graph: &Graph, style: Style) -> Result<()> {
+    writeln!(
+        out,
+        "{} {}: {}, up to {} at once",
+        style.bold(&visible(title)),
+        style.dim(graph.kind.label()),
+        plural(graph.nodes.len(), "task"),
+        graph.parallel
+    )?;
+    Ok(())
+}
+
+fn are_all_new(graph: &Graph, cache: &Cache) -> bool {
+    let nodes = || graph.nodes.iter();
+    nodes().filter(|node| inputs_for(node).is_some()).count() > 1
+        && !nodes().any(|node| LastRun::is_there(cache, node))
+}
+
 pub(crate) fn execute(
     title: &str,
     graph: &Graph,
@@ -1940,6 +2238,7 @@ pub(crate) fn execute(
         servers: &servers,
         says: None,
     };
+    let are_all_new = !options.no_cache && !options.force && are_all_new(graph, &cache);
     let mut scheduler = Scheduler {
         graph,
         loaded,
@@ -1952,6 +2251,7 @@ pub(crate) fn execute(
             style,
             detail,
             grouped: crate::variables::is_on("GITHUB_ACTIONS"),
+            says_it_is_new: !are_all_new,
         },
         keys: vec![None; graph.nodes.len()],
         hashes: Hashes::default(),
@@ -1967,16 +2267,14 @@ pub(crate) fn execute(
         witness: Witness::default(),
         scenes: BTreeMap::new(),
         made: BTreeMap::new(),
+        notes: BTreeMap::new(),
+        whys: BTreeMap::new(),
     };
     let mut out = stdout();
-    writeln!(
-        out,
-        "{} {}: {}, up to {} at once",
-        style.bold(&visible(title)),
-        style.dim(graph.kind.label()),
-        plural(graph.nodes.len(), "task"),
-        graph.parallel
-    )?;
+    say_title(&mut out, title, graph, style)?;
+    if are_all_new && detail != Detail::Nothing {
+        writeln!(out, "{}", style.dim(ALL_NEW))?;
+    }
     scheduler.prepare();
     let mut work = crate::ci::work::Guard::new(&loaded.root);
     std::thread::scope(|scope| -> Result<()> {

@@ -19,7 +19,7 @@ const guide: CommandGuide = {
             ],
             [
               "`run`",
-              "The task is cacheable but nothing is stored for this key, usually because an input changed.",
+              "The task is cacheable but nothing is stored for this key, usually because an input changed. The line under the task says which one, such as `because src/cart.ts changed`, and where the input is named.",
             ],
             [
               "`uncached`",
@@ -103,6 +103,10 @@ const guide: CommandGuide = {
             [
               "`key`, `status`",
               "The cache key, or `null`, and `cached`, `run` or `uncached`.",
+            ],
+            [
+              "`why`",
+              "Every reason why the task would run, empty when it is cached. Each has a `kind` such as `file`, `variable`, `program`, `setting` or `task`, a `text`, and where they apply the `name`, the `change` (`changed`, `new` or `gone`) and `where` the input is named. The values of variables are never part of it. See [why a task ran again](/docs/pipelines/#why-a-task-ran-again).",
             ],
           ],
         },

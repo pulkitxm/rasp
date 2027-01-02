@@ -1,6 +1,7 @@
 ---
 import Alert from "../../components/ui/Alert.astro";
 import Docs from "../../layouts/Docs.astro";
+import runWhy from "../../../../tests/fixtures/docs/run-why/output.txt?raw";
 
 const firstRun = `$ rasp tasks
 pipelines
@@ -867,6 +868,61 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     deletes everything.
   </p>
 
+  <h3 id="why-a-task-ran-again">Why a task ran again</h3>
+  <p>
+    When a task runs instead of coming from the cache, rasp says why in one line
+    under it. <code>rasp plan</code> says the same before anything runs. Here{" "}
+    <code>src/cart.ts</code> was edited after the first run:
+  </p>
+  <pre><code>{runWhy}</code></pre>
+  <p>
+    The line names what changed since the task ran last, and in brackets where
+    that input comes from. It can be:
+  </p>
+  <ul>
+    <li>
+      a file that changed, is new or is gone, with the pattern in{" "}
+      <code>inputs</code> that matches it;
+    </li>
+    <li>
+      a setting in <code>rasp.toml</code>, such as <code>tasks.build.run</code>.
+      The whole file is part of every key, so a setting of another task or a
+      comment counts too;
+    </li>
+    <li>
+      an environment variable, with the file, the <code>pass_env</code> or the
+      command that names it. rasp shows only the name of a variable, never its
+      value;
+    </li>
+    <li>
+      a program that was updated, with the script or the command that starts it;
+    </li>
+    <li>
+      a task in <code>deps</code> whose own key changed;
+    </li>
+    <li>
+      another version of rasp, a last run that failed, a result that was deleted
+      from the cache, or no earlier run at all.
+    </li>
+  </ul>
+  <p>
+    <q>Counts now</q> means that the task did not depend on a variable or a
+    program before: it was set or installed, or a file names it for the first
+    time. When more than one thing changed, the line shows the first one and how
+    many more there are. <code>--report json=run.json</code> and{" "}
+    <code>rasp plan --json</code> list all of them under <code>why</code>. A
+    task that is never cached, because it has no <code>inputs</code> or sets{" "}
+    <code>cache = false</code>, gets no line, only an entry in the JSON.
+  </p>
+  <p>
+    To compare, rasp keeps one small file per task in{" "}
+    <code>.rasp/cache/last-runs</code> with a short digest of each input of its
+    last run. Digests of the settings in the last 20 versions of{" "}
+    <code>rasp.toml</code> are in <code>.rasp/cache/last-settings</code>. Above
+    3,000 files rasp keeps one digest per folder, and then names the folder.
+    These files only explain. Whether a task is cached depends on the key alone.
+  </p>
+
   <h3 id="programs-in-the-key">Programs in the key</h3>
   <p>
     A program counts by what it contains, never by where it lies or when it was
@@ -1093,7 +1149,9 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
         </td>
         <td>
           The target, whether the run <code>passed</code>, and each task's id,
-          command, status, exit code, duration, log and findings.
+          command, status, exit code, duration, log and findings, and under{" "}
+          <code>why</code> each reason{" "}
+          <a href="#why-a-task-ran-again">why it ran again</a>.
         </td>
       </tr>
       <tr>
@@ -1122,7 +1180,8 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       of its dependencies, sets <code>cache = false</code>, or is a{" "}
       <code>run</code> task with no <code>inputs</code> and no{" "}
       <code>cache = true</code>. <a href="/docs/commands/plan/">rasp plan</a>{" "}
-      lists the other reasons.
+      lists the other reasons. For a task that runs, the line under it says{" "}
+      <a href="#why-a-task-ran-again">what changed</a>.
     </dd>
     <dt>A task hits the cache when it should not</dt>
     <dd>

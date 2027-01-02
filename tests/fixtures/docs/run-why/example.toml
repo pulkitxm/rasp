@@ -1,0 +1,20 @@
+os = ["linux", "macos"]
+
+[[step]]
+rasp = ["run"]
+dir = "shop"
+show = "none"
+
+[[step]]
+write = "shop/src/cart.ts"
+text = "export const shipping = 7;\n"
+
+[[step]]
+rasp = ["plan"]
+dir = "shop"
+echo = true
+
+[[step]]
+rasp = ["run"]
+dir = "shop"
+echo = true

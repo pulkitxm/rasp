@@ -47,6 +47,7 @@ Linted 1 file in 58ms
 Ran 3 commands in 174ms
 $ rasp ci -j 1
 rasp ci pipeline: 4 tasks, up to 1 at once
+no earlier run of any of them is in the cache
 ✓ check 19ms
 ✓ fmt 51ms
 ✓ lint 73ms

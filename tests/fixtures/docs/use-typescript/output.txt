@@ -35,6 +35,7 @@ Linted 1 file in 53ms
 Ran 3 commands in 131ms
 $ rasp plan ci --parallel 4
 pipeline ci: 5 tasks, 5 would run, 0 cached, up to 4 at once
+no earlier run of any of them is in the cache
 level 1
   check  run       rasp check
   fmt    run       rasp fmt --check
