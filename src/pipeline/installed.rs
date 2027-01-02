@@ -87,6 +87,39 @@ struct Package {
     is_optional: bool,
     #[serde(rename = "devOptional")]
     is_optional_for_development: bool,
+    dependencies: BTreeMap<String, Value>,
+    #[serde(rename = "devDependencies")]
+    dependencies_for_development: BTreeMap<String, Value>,
+    #[serde(rename = "optionalDependencies")]
+    optional_dependencies: BTreeMap<String, Value>,
+    os: Vec<String>,
+    cpu: Vec<String>,
+    libc: Vec<String>,
+}
+
+fn system() -> &'static str {
+    match std::env::consts::OS {
+        "macos" => "darwin",
+        "windows" => "win32",
+        os => os,
+    }
+}
+
+fn processor() -> &'static str {
+    match std::env::consts::ARCH {
+        "x86_64" => "x64",
+        "aarch64" => "arm64",
+        "x86" => "ia32",
+        processor => processor,
+    }
+}
+
+fn fits(wanted: &[String], own: &str) -> bool {
+    let names = || wanted.iter().map(String::as_str);
+    let is_refused = names().any(|name| name.strip_prefix('!') == Some(own));
+    let mut chosen = names().filter(|name| !name.starts_with('!')).peekable();
+    !is_refused
+        && (chosen.peek().is_none() || chosen.any(|name| matches!(name, "any") || name == own))
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -106,8 +139,22 @@ impl Package {
             )
     }
 
-    const fn may_be_missing(&self) -> bool {
+    const fn is_optional(&self) -> bool {
         self.is_optional || self.is_optional_for_development
+    }
+
+    fn is_for_this_machine(&self) -> bool {
+        self.libc.is_empty() && fits(&self.os, system()) && fits(&self.cpu, processor())
+    }
+
+    fn needs(&self) -> impl Iterator<Item = &str> {
+        let all = [
+            &self.dependencies,
+            &self.dependencies_for_development,
+            &self.optional_dependencies,
+        ];
+        all.into_iter()
+            .flat_map(|names| names.keys().map(String::as_str))
     }
 }
 
@@ -118,10 +165,16 @@ fn npm_has_installed(lock: &str, state: &str) -> bool {
         lock.get(path)
             .is_some_and(|known| known.is_the_same(package))
     };
-    let is_there = |(path, package): (&String, &Package)| {
-        !path.contains(MODULES) || package.may_be_missing() || state.contains_key(path)
+    let is_there = |path: &str| !path.contains(MODULES) || state.contains_key(path);
+    let present = lock.iter().filter(|(path, _)| is_there(path));
+    let needed: BTreeSet<&str> = present.flat_map(|(_, package)| package.needs()).collect();
+    let may_be_missing = |(path, package): (&String, &Package)| {
+        let name = path.rsplit("node_modules/").next().unwrap_or(path);
+        package.is_optional() && !(package.is_for_this_machine() && needed.contains(name))
     };
-    state.iter().all(is_known) && lock.iter().all(is_there)
+    let is_settled =
+        |(path, package): (&String, &Package)| is_there(path) || may_be_missing((path, package));
+    state.iter().all(is_known) && lock.iter().all(is_settled)
 }
 
 fn unquoted(text: &str) -> &str {

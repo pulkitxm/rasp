@@ -1760,6 +1760,31 @@ fn a_task_that_starts_php_runs_again_when_other_packages_are_installed() {
 }
 
 #[test]
+fn an_optional_package_that_this_machine_can_use_counts_as_soon_as_it_is_installed() {
+    let root_of_the_lock = "\"\": {\"devDependencies\": {\"near\": \"1\", \"far\": \"1\"}}";
+    let far = "\"node_modules/far\": {\"version\": \"1.0.0\", \"devOptional\": true, \"os\": [\"far\"], \"dependencies\": {\"of-far\": \"1\"}}, \"node_modules/of-far\": {\"version\": \"1.0.0\", \"optional\": true}";
+    let near = "\"node_modules/near\": {\"version\": \"1.0.0\", \"devOptional\": true, \"os\": [\"!far\"]}";
+    let (dir, cached) = with_node("[tasks.types]\nrun = \"node types.js\"\ncache = true\n");
+    let root = dir.path();
+    let set = |path: &str, packages: &[&str]| {
+        let text = format!("{{\"packages\": {{{}}}}}", packages.join(", "));
+        write(root, path, &text);
+    };
+    set("package-lock.json", &[root_of_the_lock, far, near]);
+    set("node_modules/.package-lock.json", &[]);
+    assert!(!cached("types"));
+    assert!(cached("types"));
+    set("node_modules/.package-lock.json", &[near]);
+    assert!(!cached("types"), "installed after a run");
+    assert!(cached("types"));
+    std::fs::remove_dir_all(root.join("node_modules")).unwrap();
+    assert!(
+        cached("types"),
+        "packages for another system are not missing"
+    );
+}
+
+#[test]
 fn a_task_runs_again_when_ignored_types_that_its_settings_name_are_generated() {
     for (settings, files) in [
         (

@@ -838,7 +838,8 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       directory and each folder above it, the lockfile, whatever{" "}
       <code>inputs</code> says, and the list that npm, pnpm or yarn keeps of the
       installed packages when it differs from the lockfile, so a pass from
-      before <code>npm install</code> is not used after it. Bun keeps no such list, so there only
+      before <code>npm install</code> is not used after it. An optional package
+      that this machine can use counts as well. Bun keeps no such list, so there only
       its lockfile counts;
     </li>
     <li>
