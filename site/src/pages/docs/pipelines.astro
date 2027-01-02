@@ -429,7 +429,10 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
           key. A leading <code>!</code> excludes. A plain name such as{" "}
           <code>src</code> also matches everything under it. In a task with{" "}
           <code>workspaces</code> the same globs also choose the files of every
-          package this one depends on.
+          package this one depends on. A list of exclusions alone takes every
+          other file. When no file matches, rasp says so, and the task is not
+          cached once git tracks a file in its directory; a package in which none
+          matches counts with all its files.
         </td>
       </tr>
       <tr>

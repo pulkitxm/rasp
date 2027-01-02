@@ -277,6 +277,13 @@ fn resolve_base(root: &Path, base: &str) -> Result<String> {
     Ok(commits_of_range(root, base).unwrap_or_else(|| base.to_owned()))
 }
 
+fn chosen(inputs: &[String]) -> Vec<String> {
+    let only_leaves_out = inputs.first().is_some_and(|first| first.starts_with('!'))
+        && inputs.iter().all(|input| input.starts_with('!'));
+    let every = only_leaves_out.then(|| "**".to_owned());
+    every.into_iter().chain(inputs.iter().cloned()).collect()
+}
+
 fn inputs_for(node: &Node) -> Option<Vec<String>> {
     if node.spec.cache == Some(false) || node.spec.serves.is_some() {
         return None;
@@ -285,7 +292,7 @@ fn inputs_for(node: &Node) -> Option<Vec<String>> {
         return Some(vec!["**".to_owned()]);
     }
     match (&node.spec.inputs, node.spec.step, &node.spec.run) {
-        (Some(inputs), _, _) => Some(inputs.clone()),
+        (Some(inputs), _, _) => Some(chosen(inputs)),
         (None, Some(Step::Audit), None) if node.spec.cache != Some(true) => None,
         (None, Some(_), None) => Some(vec!["**".to_owned()]),
         (None, None, None) => Some(Vec::new()),
@@ -296,6 +303,7 @@ fn inputs_for(node: &Node) -> Option<Vec<String>> {
 #[derive(Debug)]
 struct Keys {
     keys: Vec<Option<String>>,
+    unread: BTreeMap<usize, String>,
 }
 
 fn affected_base(graph: &Graph, loaded: &Loaded) -> Result<Option<String>> {
@@ -326,6 +334,16 @@ impl Hashed {
             outputs: node.spec.outputs.clone(),
             takes_ignored: false,
         })
+    }
+
+    fn whole(&self) -> Self {
+        let mut inputs = self.inputs.clone();
+        inputs.retain(|input| input.starts_with('!'));
+        inputs.insert(0, "**".to_owned());
+        Self {
+            inputs,
+            ..self.clone()
+        }
     }
 
     fn chosen_elsewhere(node: &Node) -> Option<Vec<String>> {
@@ -641,6 +659,66 @@ fn of_the_machine(
     Some(machine::fingerprint(cache, loaded, node, &read))
 }
 
+fn read_own(
+    node: &Node,
+    wanted: Hashed,
+    mut read: impl FnMut(&Hashed) -> Result<Arc<Content>>,
+) -> Result<(Hashed, Arc<Content>)> {
+    if wanted.inputs.is_empty() {
+        return Ok((wanted, Arc::default()));
+    }
+    let content = read(&wanted)?;
+    let counts_all = content.files.is_empty() && node.package.is_some();
+    if !counts_all || node.spec.inputs.is_none() {
+        return Ok((wanted, content));
+    }
+    let whole = wanted.whole();
+    let content = read(&whole)?;
+    Ok((whole, content))
+}
+
+const NO_INPUT: &str = "its `inputs` match no file, or only files that git ignores";
+
+fn reads_nothing(node: &Node, hashes: &Hashes) -> bool {
+    if node.package.is_some() || node.spec.inputs.is_none() {
+        return false;
+    }
+    let wanted = Hashed::of(node).filter(|wanted| !wanted.inputs.is_empty());
+    let content = wanted.as_ref().and_then(|wanted| hashes.get(wanted));
+    content.is_some_and(|content| content.files.is_empty())
+}
+
+fn has_passed_by_a_file(node: &Node) -> bool {
+    const SETTINGS: [&str; 4] = ["rasp.toml", ".rasp.toml", ".gitignore", ".gitattributes"];
+    let tracked = crate::hooks::git::look(&node.dir, &["ls-files", "-z"]);
+    let names = tracked.map_or_else(
+        |_| Vec::new(),
+        |found| crate::hooks::git::listed(&found.stdout),
+    );
+    names.iter().any(|name| {
+        let file = name
+            .rsplit_once('/')
+            .map_or(name.as_str(), |(_, file)| file);
+        !SETTINGS.contains(&file)
+    })
+}
+
+fn unless_it_reads_nothing(
+    key: Result<Option<String>>,
+    node: Option<&Node>,
+    hashes: &Hashes,
+) -> Result<Option<String>> {
+    match key {
+        Ok(Some(_))
+            if node
+                .is_some_and(|node| reads_nothing(node, hashes) && has_passed_by_a_file(node)) =>
+        {
+            Err(std::io::Error::other(NO_INPUT).into())
+        }
+        key => key,
+    }
+}
+
 fn node_key(
     ring: Keyring<'_>,
     index: usize,
@@ -678,11 +756,9 @@ fn node_key(
         return Err(std::io::Error::other(why).into());
     }
     let needs_names = node.spec.run.is_some();
-    let content = if wanted.inputs.is_empty() {
-        Arc::default()
-    } else {
-        hashes.of(wanted.clone(), needs_names)?
-    };
+    let (wanted, content) = read_own(node, wanted, |wanted| {
+        hashes.of(wanted.clone(), needs_names)
+    })?;
     let own = (&wanted, &content);
     let beyond = Beyond::of((index, node), ring.loaded, own, hashes, needs_names)?;
     if let Some(why) = beyond.doubt {
@@ -771,17 +847,22 @@ fn compute_keys(graph: &Graph, loaded: &Loaded, secrets: &Secrets, cache: &Cache
     };
     let mut hashes = Hashes::default();
     let mut keys: Vec<Option<String>> = vec![None; graph.nodes.len()];
+    let mut unread = BTreeMap::new();
     crate::tools::forget_sql_folders();
     for level in &graph.levels {
         for index in level {
             let key = usable_key(ring, *index, &keys, &mut hashes, cache);
-            let (key, _) = without_unreadable(key)?;
+            let node = graph.nodes.get(*index);
+            let key =
+                unless_it_reads_nothing(key, node.filter(|node| node.deps.is_empty()), &hashes);
+            let (key, why) = without_unreadable(key)?;
+            unread.extend(why.map(|why| (*index, why)));
             if let Some(slot) = keys.get_mut(*index) {
                 *slot = key;
             }
         }
     }
-    Ok(Keys { keys })
+    Ok(Keys { keys, unread })
 }
 
 fn place_of(root: &Path, dir: &Path) -> String {
@@ -857,7 +938,9 @@ fn why_uncached(graph: &Graph, keys: &Keys, status: &str, index: usize) -> Optio
     if let Some(dep) = node.deps.iter().find(|dep| !has_a_key(dep)) {
         return Some(format!("`{}` is not cached", graph.nodes.get(*dep)?.id));
     }
-    Some("its `inputs` or the values it needs cannot be read".to_owned())
+    let reads_nothing = keys.unread.get(&index).is_some_and(|why| why == NO_INPUT);
+    let unread = "its `inputs` or the values it needs cannot be read";
+    Some(if reads_nothing { NO_INPUT } else { unread }.to_owned())
 }
 
 fn secrets_or_none(graph: &Graph, loaded: &Loaded) -> Secrets {
@@ -1226,7 +1309,9 @@ impl Scheduler<'_> {
             base: self.base.as_ref(),
         };
         let key = usable_key(ring, index, &self.keys, &mut self.hashes, &self.cache);
+        let key = unless_it_reads_nothing(key, self.graph.nodes.get(index), &self.hashes);
         without_unreadable(key).map(|(key, why)| {
+            drop(self.unread.remove(&index));
             if let Some(why) = why {
                 drop(self.unread.insert(index, why));
             }
@@ -1247,7 +1332,13 @@ impl Scheduler<'_> {
             base,
         };
         let key = node_key(ring, index, &self.keys, &mut self.hashes);
-        without_unreadable(key).map(|(key, _)| key)
+        let key = unless_it_reads_nothing(key, self.graph.nodes.get(index), &self.hashes);
+        without_unreadable(key).map(|(key, _)| {
+            if key.is_some() {
+                drop(self.unread.remove(&index));
+            }
+            key
+        })
     }
 
     fn content(&self, wanted: &Hashed) -> Option<Arc<Content>> {
@@ -1263,9 +1354,8 @@ impl Scheduler<'_> {
         }
         let Some((wanted, content)) =
             self.keys.get(index).and_then(Option::as_ref).and_then(|_| {
-                let wanted = Hashed::of(node)?;
-                let content = self.content(&wanted)?;
-                Some((wanted, content))
+                let known = |wanted: &Hashed| self.content(wanted).context("not read");
+                read_own(node, Hashed::of(node)?, known).ok()
             })
         else {
             return Ok(());

@@ -1274,3 +1274,78 @@ fn a_script_without_an_extension_counts_the_programs_of_its_language() {
     assert!(is_cached(&with(&one), "tidy"));
     assert!(!is_cached(&with(&other), "tidy"));
 }
+
+#[test]
+fn inputs_that_match_no_file_are_named_and_never_cached() {
+    let dir = repo();
+    let root = dir.path();
+    write(root, "srcs/a", "one");
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.typo]\nrun = \"cat srcs/a\"\ninputs = [\"src/**\"]\n\n[tasks.slash]\nrun = \"cat srcs/a\"\ninputs = [\"/srcs/**\"]\n\n[tasks.after]\nrun = \"cat srcs/a\"\ndeps = [\"typo\"]\ninputs = [\"srcs/**\"]\n",
+    );
+    let note = "! the `inputs` of typo match no file";
+    let said = run(root, &["run", "typo"]);
+    assert!(said.contains(note), "before git tracks a file: {said}");
+    git(root, &["add", "-A"]);
+    for task in ["typo", "slash"] {
+        for _ in 0..2 {
+            let said = run(root, &["run", task]);
+            assert!(!is_cached(&said, task), "{said}");
+            let why = format!("! {task} is not cached: its `inputs` match no file");
+            assert!(said.contains(&why), "{said}");
+        }
+        let plan = run(root, &["plan", task]);
+        assert!(plan.contains("its `inputs` match no file"), "{plan}");
+    }
+    drop(run(root, &["run", "after"]));
+    let said = run(root, &["run", "after"]);
+    assert!(!is_cached(&said, "after"), "{said}");
+}
+
+#[test]
+fn inputs_that_only_leave_files_out_take_all_the_others() {
+    let dir = repo();
+    let root = dir.path();
+    write(root, "src/a", "one");
+    write(root, "b", "one");
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.show]\nrun = \"cat src/a\"\ninputs = [\"!b\"]\n",
+    );
+    runs_again(root, "show", || write(root, "src/a", "two"));
+    write(root, "b", "two");
+    let said = run(root, &["run", "show"]);
+    assert!(is_cached(&said, "show"), "{said}");
+}
+
+#[test]
+fn a_package_without_a_file_that_inputs_match_counts_whole() {
+    let dir = repo();
+    let root = dir.path();
+    write(
+        root,
+        "package.json",
+        r#"{"name": "top", "workspaces": ["packages/*"]}"#,
+    );
+    write(root, "packages/a/package.json", r#"{"name": "a"}"#);
+    write(root, "packages/a/lib/x", "one");
+    write(root, "packages/b/package.json", r#"{"name": "b"}"#);
+    write(root, "packages/b/src/x", "one");
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.show]\nrun = \"cat */x\"\nworkspaces = true\ninputs = [\"src/**\"]\n",
+    );
+    runs_again(root, "show#a", || {
+        write(root, "packages/a/lib/x", "two");
+    });
+    write(root, "packages/b/other", "one");
+    let said = run(root, &["run", "show"]);
+    assert!(is_cached(&said, "show#b"), "{said}");
+    write(root, "packages/b/src/x", "two");
+    let said = run(root, &["run", "show"]);
+    assert!(!is_cached(&said, "show#b"), "{said}");
+}
