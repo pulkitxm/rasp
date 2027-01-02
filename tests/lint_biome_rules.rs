@@ -534,6 +534,40 @@ fn the_this_of_a_static_method_is_replaced_only_by_its_own_class() {
 }
 
 #[test]
+fn a_rule_about_modules_knows_a_commonjs_file() {
+    let shop = "const shop = require(\"./shop\");\n";
+    is_no_finding(
+        "noGlobalDirnameFilename",
+        "a.js",
+        &[&format!("{shop}shop.open(__dirname);\n")],
+    );
+    is_no_finding(
+        "noRedundantUseStrict",
+        "a.js",
+        &[
+            &format!("\"use strict\";\n{shop}"),
+            "\"use strict\";\nmodule.exports = () => this;\n",
+        ],
+    );
+    assert_eq!(
+        fixed(
+            "noRedundantUseStrict",
+            "a.js",
+            "\"use strict\";\nexports.open = function () {\n  \"use strict\";\n  return 1;\n};\n"
+        ),
+        "\"use strict\";\nexports.open = function () {\n  \n  return 1;\n};\n"
+    );
+    let typed = format!("import type {{ Shop }} from \"./shop\";\n{shop}shop.open(__dirname);\n");
+    is_no_finding("noGlobalDirnameFilename", "a.ts", &[&typed]);
+    for (kind, found) in [("module", true), ("commonjs", false)] {
+        let repo = Repo::new("noGlobalDirnameFilename", "");
+        repo.write("package.json", &format!("{{ \"type\": \"{kind}\" }}\n"));
+        repo.write("a.js", "open(__dirname);\n");
+        assert_eq!(!repo.found().is_empty(), found, "{kind}");
+    }
+}
+
+#[test]
 fn a_function_that_is_used_as_a_class_stays_a_function() {
     is_no_finding(
         "useArrowFunction",
