@@ -2624,6 +2624,7 @@ impl FilePlan<'_> {
             out.extend(findings.into_iter().map(|f| (id.to_owned(), level, f)));
         };
         let options = &*self.options;
+        let unsearched = std::cell::Cell::new(None);
         run("no-em-dash", &|o| rules::no_em_dash(&ctx, o));
         run("no-comments", &|o| rules::no_comments(&ctx, options, o));
         run("secrets", &|o| rules::secrets(&ctx, o));
@@ -2644,7 +2645,7 @@ impl FilePlan<'_> {
         }
         if matches!(lang, Lang::Json | Lang::Jsonc) {
             run("json-duplicate-keys", &|o| {
-                rules::json_duplicate_keys(&ctx, o);
+                unsearched.set(rules::json_duplicate_keys(&ctx, o));
             });
         }
         if lang == Lang::Toml {
@@ -2658,6 +2659,9 @@ impl FilePlan<'_> {
                 o,
             );
         });
+        if let Some(finding) = unsearched.take() {
+            out.push(("json-duplicate-keys".to_owned(), Severity::Warn, finding));
+        }
         if self.plan.uses_rules_by_language {
             for language in rules::by_language::of(lang, rel) {
                 self.by_language(language, &ctx, &mut out);

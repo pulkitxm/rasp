@@ -632,6 +632,19 @@ fn json_that_cannot_be_searched_for_repeated_keys_is_named() {
 }
 
 #[test]
+fn valid_json_that_cannot_be_searched_for_repeated_keys_makes_no_error() {
+    let nested = format!("{}{}\n", "[".repeat(600), "]".repeat(600));
+    let files = [
+        ("half.json", "{ \"b\": \"\\ud800\" }\n"),
+        ("deep.json", &*nested),
+    ];
+    let run = compact(project(&files).path(), &[]);
+    assert_eq!(run.code, Some(0), "{}", run.both());
+    let told = "warning [json-duplicate-keys] not checked for repeated keys: ";
+    assert_eq!(run.stdout.matches(told).count(), 2, "{}", run.both());
+}
+
+#[test]
 fn a_page_that_cannot_be_read_is_named_and_makes_no_error() {
     let config = rules(&["html-alt-text"]);
     for page in [
