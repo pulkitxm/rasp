@@ -740,6 +740,16 @@ fn a_component_keeps_the_semicolon_of_the_next_line() {
 }
 
 #[test]
+fn a_fix_writes_the_line_ends_of_its_file() {
+    let rule = "import/newline-after-import";
+    for end in ["\n", "\r\n"] {
+        let source = format!("import a from 'a';{end}a();{end}");
+        let expected = format!("import a from 'a';{end}{end}a();{end}");
+        assert_eq!(written_by_any_fix(rule, "a.js", &source), expected);
+    }
+}
+
+#[test]
 fn an_import_that_a_decorator_may_read_keeps_its_value() {
     let rule = "typescript/consistent-type-imports";
     let class = |decorator: &str, body: &str| {

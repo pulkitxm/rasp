@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use cow_utils::CowUtils;
 use oxc_allocator::Allocator;
 use oxc_ast::AstKind;
 use oxc_parser::{ParseOptions, Source};
@@ -9,7 +10,7 @@ use oxc_syntax::{line_terminator::is_line_terminator, operator::BinaryOperator};
 
 use crate::loader::{JavaScriptSource, PartialLoader, source_type};
 
-use super::{FixResult, Fixer, Message, PossibleFixes, comments_in};
+use super::{Fix, FixResult, Fixer, Message, PossibleFixes, comments_in};
 
 const MOST_TRIALS: usize = 128;
 
@@ -93,6 +94,26 @@ fn readable_parts(path: &Path, text: &str) -> Vec<Option<usize>> {
     scripts(path, text).iter().map(|section| joined_lines(text, section)).collect()
 }
 
+fn with_the_line_ends_of(source_text: &str, messages: &mut [Message]) {
+    let lines = source_text.matches('\n').count();
+    if lines == 0 || source_text.matches("\r\n").count() != lines {
+        return;
+    }
+    let change = |fix: &mut Fix| {
+        if fix.content.contains('\n') {
+            let plain = fix.content.cow_replace("\r\n", "\n");
+            fix.content = plain.cow_replace('\n', "\r\n").into_owned().into();
+        }
+    };
+    for message in messages {
+        match &mut message.fixes {
+            PossibleFixes::None => {}
+            PossibleFixes::Single(fix) => change(fix),
+            PossibleFixes::Multiple(fixes) => fixes.iter_mut().for_each(change),
+        }
+    }
+}
+
 pub fn keep_comments(path: &Path, source_text: &str, messages: &mut [Message]) {
     if messages.iter().all(|message| message.fixes.is_empty()) {
         return;
@@ -114,8 +135,9 @@ pub fn keep_comments(path: &Path, source_text: &str, messages: &mut [Message]) {
 pub fn fix_readably<'a>(
     path: &Path,
     source_text: &'a str,
-    messages: Vec<Message>,
+    mut messages: Vec<Message>,
 ) -> FixResult<'a> {
+    with_the_line_ends_of(source_text, &mut messages);
     let all = Fixer::new(source_text, messages.clone(), None).fix();
     if !all.fixed {
         return all;
