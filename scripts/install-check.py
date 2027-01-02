@@ -651,7 +651,7 @@ CHANNELS = [
     Channel(
         "scoop",
         "Scoop",
-        True,
+        False,
         ("windows",),
         scoop_version,
         scoop,
@@ -893,8 +893,8 @@ def self_test():
         }
         assert listed == wanted, f"{job} matrix lists {sorted(listed ^ wanted)} wrongly"
     assert all(system in RUNNERS for c in CHANNELS for system in c.systems)
-    npm, homebrew, winget, snap = (
-        BY_ID[i] for i in ("npm", "homebrew", "winget", "snap")
+    npm, homebrew, scoop, winget, snap = (
+        BY_ID[i] for i in ("npm", "homebrew", "scoop", "winget", "snap")
     )
     cases = [
         (npm, "0.1.4", "0.1.4", None),
@@ -902,6 +902,12 @@ def self_test():
         (homebrew, "0.1.4", "0.1.5", ("skip", "serves only 0.1.5")),
         (
             homebrew,
+            "0.1.5",
+            "0.1.4",
+            ("fail", "0.1.5 is not published (it serves 0.1.4)"),
+        ),
+        (
+            scoop,
             "0.1.5",
             "0.1.4",
             ("fail", "0.1.5 is not published (it serves 0.1.4)"),
