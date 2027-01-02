@@ -889,31 +889,36 @@ fn write_pseudo_element<'a>(pseudo: &PseudoElementSelector<'a>, f: &mut CssForma
     let name_span = to_span(pseudo.name.span());
     write_maybe_lowercase(source.text_for(&name_span), f);
     if let Some(arg) = &pseudo.arg {
-        write!(f, "(");
-        match &arg.kind {
-            PseudoElementSelectorArgKind::CompoundSelector(compound) => {
-                write_compound_selector(compound, f);
-            }
-            // Sass extend output produces lists (`::slotted(.c.d, .d.e)`)
-            PseudoElementSelectorArgKind::CompoundSelectorList(list) => {
-                write_compound_selector_list(list, f);
-            }
-            PseudoElementSelectorArgKind::Ident(ident) => write_interpolable_ident(ident, f),
-            // CSS Shadow Parts allows `::part(tab active)`: idents joined by one space
-            PseudoElementSelectorArgKind::IdentList(list) => {
-                for (i, ident) in list.idents.iter().enumerate() {
-                    if i > 0 {
-                        write!(f, " ");
-                    }
-                    write_interpolable_ident(ident, f);
+        write_pseudo_args_group(|f| write_pseudo_element_arg(&arg.kind, f), f);
+    }
+}
+
+fn write_pseudo_element_arg<'a>(
+    kind: &PseudoElementSelectorArgKind<'a>,
+    f: &mut CssFormatter<'_, 'a>,
+) {
+    match kind {
+        PseudoElementSelectorArgKind::CompoundSelector(compound) => {
+            write_compound_selector(compound, f);
+        }
+        // Sass extend output produces lists (`::slotted(.c.d, .d.e)`)
+        PseudoElementSelectorArgKind::CompoundSelectorList(list) => {
+            write_compound_selector_list(list, f);
+        }
+        PseudoElementSelectorArgKind::Ident(ident) => write_interpolable_ident(ident, f),
+        // CSS Shadow Parts allows `::part(tab active)`: idents joined by one space
+        PseudoElementSelectorArgKind::IdentList(list) => {
+            for (i, ident) in list.idents.iter().enumerate() {
+                if i > 0 {
+                    write!(f, " ");
                 }
-            }
-            PseudoElementSelectorArgKind::TokenSeq(seq) => {
-                let span = to_span(seq.span());
-                write!(f, text(source.text_for(&span)));
+                write_interpolable_ident(ident, f);
             }
         }
-        write!(f, ")");
+        PseudoElementSelectorArgKind::TokenSeq(seq) => {
+            let span = to_span(seq.span());
+            write!(f, text(f.context().source_text().text_for(&span)));
+        }
     }
 }
 
