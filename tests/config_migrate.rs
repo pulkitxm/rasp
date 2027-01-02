@@ -331,6 +331,58 @@ fn a_flat_config_without_node_prints_the_command_to_run() {
 
 #[cfg(unix)]
 #[test]
+fn options_of_a_flat_config_that_oxlint_cannot_read_are_named_and_left_out() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let repo = Repo::new(&[
+        ("eslint.config.js", "export default [];\n"),
+        ("a.js", "debugger;\n"),
+    ]);
+    let bin = repo.root.parent().unwrap().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let npx = bin.join("npx");
+    std::fs::write(
+        &npx,
+        r#"#!/bin/sh
+while [ "$1" != --output-file ]; do shift; done
+cat > "$2" <<'END'
+{
+  "plugins": ["react"],
+  "categories": { "correctness": "off" },
+  "settings": { "react": { "version": "detect" } },
+  "rules": {
+    "no-debugger": "error",
+    "react/no-unescaped-entities": ["error", { "forbid": [] }]
+  },
+  "overrides": [
+    { "files": ["*.jsx"], "rules": { "react/jsx-no-undef": ["warn", { "allowGlobals": true }] } }
+  ]
+}
+END
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&npx, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!(
+        "{}:{}",
+        bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let (code, out) = repo.rasp_with(&["config", "migrate"], Some(Path::new(&path)));
+    assert_eq!(code, 0, "{out}");
+    for said in [
+        "not imported options of rule react/no-unescaped-entities: ",
+        "not imported options of overrides[0] rule react/jsx-no-undef: ",
+        "left out settings react.version: ",
+    ] {
+        assert!(out.contains(said), "{said}\n{out}");
+    }
+    let (code, out) = repo.rasp_with(&["lint"], None);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("no-debugger"), "{out}");
+}
+
+#[cfg(unix)]
+#[test]
 fn a_flat_config_whose_imports_are_missing_says_to_install_them() {
     use std::os::unix::fs::PermissionsExt as _;
     let repo = Repo::new(&[

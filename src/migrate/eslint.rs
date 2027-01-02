@@ -832,6 +832,35 @@ fn npx() -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
+fn readable_scope(config: &mut Json, scope: &str, source: &mut Source) {
+    let rules = config.get_mut("rules").and_then(Json::as_object_mut);
+    for (name, value) in rules.into_iter().flatten() {
+        let canonical = known(name).map_or_else(|| name.clone(), |(canonical, _)| canonical);
+        let what = format!("{scope}rule {name}");
+        *value = readable_options(value.take(), &canonical, &what, source);
+    }
+}
+
+fn readable_config(mut config: Json, source: &mut Source) -> Json {
+    readable_scope(&mut config, "", source);
+    let overrides = config.get_mut("overrides").and_then(Json::as_array_mut);
+    for (at, item) in overrides.into_iter().flatten().enumerate() {
+        readable_scope(item, &format!("overrides[{at}] "), source);
+    }
+    if let Some(settings) = config.get_mut("settings").and_then(Json::as_object_mut) {
+        let own = std::mem::take(settings);
+        settings.extend(own.into_iter().filter_map(|(name, setting)| {
+            let setting = readable_setting(&name, &setting, source)?;
+            Some((name, setting))
+        }));
+    }
+    config
+}
+
+fn pretty(config: &Json) -> Result<String> {
+    Ok(serde_json::to_string_pretty(config)? + "\n")
+}
+
 fn flat_config(files: &mut Files, sources: &mut Vec<Source>, name: &str) -> Result<()> {
     let mut source = Source::new(name, TARGET);
     let version = crate::oxlint::VERSION;
@@ -890,11 +919,11 @@ fn flat_config(files: &mut Files, sources: &mut Vec<Source>, name: &str) -> Resu
         sources.push(source);
         return Ok(());
     }
-    let mut text =
+    let text =
         std::fs::read_to_string(&output).with_context(|| format!("`{shown}` wrote no {TARGET}"))?;
-    if !text.ends_with('\n') {
-        text.push('\n');
-    }
+    let written: Json =
+        serde_json::from_str(&text).with_context(|| format!("`{shown}` wrote no JSON"))?;
+    let text = pretty(&readable_config(written, &mut source))?;
     files.write(files.path(TARGET), text);
     source.imported(format!(
         "rules, plugins and settings with `{shown}`, which lists the rules it skipped above"
@@ -1030,9 +1059,7 @@ pub(crate) fn import(files: &mut Files, sources: &mut Vec<Source>) -> Result<()>
             return Ok(());
         }
     };
-    let mut text = serde_json::to_string_pretty(&value)?;
-    text.push('\n');
-    files.write(files.path(TARGET), text);
+    files.write(files.path(TARGET), pretty(&value)?);
     sources.push(source);
     Ok(())
 }
