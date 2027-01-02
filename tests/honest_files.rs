@@ -1174,3 +1174,30 @@ fn a_current_folder_that_was_removed_is_named_as_the_reason() {
         );
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn a_format_config_behind_a_link_that_leads_nowhere_formats_nothing_in_silence() {
+    for name in [
+        ".prettierrc",
+        ".editorconfig",
+        "pkg/.prettierrc.json",
+        "biome.json",
+    ] {
+        let text = "a('x');\n";
+        let project = Project::new(&[("pkg/a.js", text.as_bytes())]);
+        std::os::unix::fs::symlink("../shared/format", project.root().join(name)).unwrap();
+        for args in [&["fmt", "--check"][..], &["fmt"]] {
+            let ran = project.rasp(args);
+            assert_eq!(ran.code, Some(2), "{name} {args:?}: {}", ran.both());
+            assert!(
+                ran.both()
+                    .contains("it is a link to ../shared/format, which is not there"),
+                "{name} {args:?}: {}",
+                ran.both()
+            );
+        }
+        let now = std::fs::read_to_string(project.root().join("pkg/a.js")).unwrap();
+        assert_eq!(now, text, "{name}");
+    }
+}
