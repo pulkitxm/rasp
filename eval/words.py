@@ -17,8 +17,16 @@ BIGGEST = 400_000
 RUN_LIMIT_S = 3600
 SHOWN = 12
 
-NUMBER = re.compile(r"\.?\d(?:[eE][+-](?=\d)|[\w.])*")
-TOKEN = re.compile(r"(?P<number>\.?\d(?:[eE][+-](?=\d)|[\w.])*)|(?P<word>[\w$]+)|(?P<sign>\S)")
+DIGITS = r"\.?\d(?:[eE][+-](?=\d)|\w|\.(?=\d|[eE][+-]?\d))*(?:\.(?![.\w]))?"
+NUMBER = re.compile(DIGITS)
+TOKEN = re.compile(rf"(?P<number>{DIGITS})|(?P<word>(?:\w|\$(?=\w))+)|(?P<sign>\S)")
+CLOSED = re.compile(r"</\s*([\w$.:-]*)\s*>")
+LONG_COMMENT = re.compile(r"(?<=\{\{!)--|(?<=\{\{~!)--|--(?=~?\}\})")
+ESCAPED = re.compile(r"\\u(?:\{0*([0-9a-fA-F]{1,5})\}|([0-9a-fA-F]{4}))")
+FLAGS = re.compile(r"/([dgimsuvy]{2,8})\b")
+NUMBERED = re.compile(r"(?m)^([\s>*+-]*)\d+[.)](?=\s|$)")
+SAME_NAME = re.compile(r"([\w$]+)=([\"']?)\{\s*\1\s*\}\2")
+EMPHASIS = re.compile(r"\b_+|_+\b")
 
 SCRIPT = "script"
 STYLE = "style"
@@ -87,6 +95,7 @@ ALLOWED_SIGNS = {
         "|:-": "the columns of a table are as wide as their widest cell",
         "<>": "the address of a link stands in brackets only when it must",
         "`~": "the style asks for one sign for code",
+        ",;{}": "code in a fence follows the style of code",
         "\"'()": "the title of a link stands in one kind of quote",
     },
     DATA: {
@@ -107,6 +116,11 @@ ALLOWED_SIGNS = {
     },
 }
 
+ADDED_SIGNS = {
+    MARKUP: {"/": "an element without content ends with a slash"},
+    TREE: {":": "a key without a value is written with its colon"},
+}
+
 
 def tokens(text):
     words, signs = Counter(), Counter()
@@ -119,23 +133,37 @@ def tokens(text):
     return words, signs
 
 
+def closed_tags(text):
+    return Counter(tag.lower() for tag in CLOSED.findall(text))
+
+
+def drop_closed_tags(words, signs, tags):
+    for tag, count in tags.items():
+        names, _ = tokens(tag)
+        for name, times in names.items():
+            kept = next((word for word in words if word.lower() == name), name)
+            words[kept] -= times * count
+        signs["<"] -= count
+        signs[">"] -= count
+        signs["."] -= tag.count(".") * count
+        signs[":"] -= tag.count(":") * count
+        signs["-"] -= tag.count("-") * count
+
+
 def plain_number(word):
     word = word.lower().replace("+", "")
     if word.startswith(("0x", "0b", "0o")):
         return word
-    match = re.match(r"(\d*)(?:\.(\d*))?(e-?\d+)?(.*)", word, re.DOTALL)
-    whole, part, power, unit = match.groups()
+    match = re.match(r"(\d*)(?:\.(\d*))?(?:e(-?)0*(\d*)(?<=\d))?(.*)", word, re.DOTALL)
+    whole, part, minus, power, unit = match.groups()
     part = (part or "").rstrip("0")
-    power = "" if power in ("e0", "e-0") else power or ""
-    if not whole and not part and not unit:
-        return word
+    power = f"e{minus}{power}" if power else ""
     return f"{whole.lstrip('0') or '0'}{'.' if part else ''}{part}{power}{unit}"
 
 
 def plain(word, parts):
-    if SCRIPT in parts or STYLE in parts:
-        if NUMBER.match(word):
-            return plain_number(word)
+    if not {SCRIPT, STYLE, DATA}.isdisjoint(parts) and NUMBER.match(word):
+        return plain_number(word)
     if STYLE in parts or MARKUP in parts:
         return word.lower()
     return word
@@ -143,6 +171,25 @@ def plain(word, parts):
 
 def rest(before, after):
     return before - after, after - before
+
+
+def decoded(match):
+    return chr(int(match[1] or match[2], 16))
+
+
+def normal(text, parts):
+    if SCRIPT in parts or QUERY in parts:
+        text = ESCAPED.sub(decoded, text)
+        text = FLAGS.sub(lambda match: "/" + "".join(sorted(match[1])), text)
+    if SCRIPT in parts or MARKUP in parts or PROSE in parts:
+        for name, sign in (("&quot;", '"'), ("&apos;", "'"), ("&#39;", "'"), ("&amp;", "&")):
+            text = text.replace(name, sign)
+    if MARKUP in parts:
+        text = SAME_NAME.sub(r"{\1}", text)
+    if PROSE in parts:
+        text = NUMBERED.sub(r"\1", text)
+        text = EMPHASIS.sub("", text)
+    return text
 
 
 def explained(lost, gained, parts):
@@ -164,21 +211,37 @@ def allowed_signs(parts):
     }
 
 
+def added_signs(parts):
+    return {sign for part in parts for sign in ADDED_SIGNS.get(part, {})}
+
+
 def without(counted, dropped):
     return Counter({key: count for key, count in counted.items() if key not in dropped})
 
 
 def compare(before, after, extension):
-    if before == after:
-        return None
     parts = LANGUAGES[extension]
+    return difference(before, after, extension) and difference(
+        normal(before, parts), normal(after, parts), extension
+    )
+
+
+def difference(before, after, extension):
+    parts = LANGUAGES[extension]
+    if extension in ("hbs", "handlebars"):
+        before, after = (LONG_COMMENT.sub("", text) for text in (before, after))
     words, signs = tokens(before)
     new_words, new_signs = tokens(after)
+    if "</" in before:
+        old_tags, new_tags = rest(closed_tags(before), closed_tags(after))
+        if old_tags.total() <= max(0, after.count("/>") - before.count("/>")):
+            drop_closed_tags(words, signs, old_tags)
+        drop_closed_tags(new_words, new_signs, new_tags)
     lost, gained = explained(*rest(words, new_words), parts)
     lost_signs, gained_signs = rest(signs, new_signs)
     allowed = allowed_signs(parts)
     lost_signs = without(lost_signs, allowed)
-    gained_signs = without(gained_signs, allowed)
+    gained_signs = without(gained_signs, allowed | added_signs(parts))
     if not (lost or gained or lost_signs or gained_signs):
         return None
     return {
@@ -199,6 +262,7 @@ MARKS = {
     TREE: (" # {}\n", " {} ", " !{} "),
     QUERY: ("# {}\n", " {} ", ' "{}" '),
 }
+UNMARKED = "none"
 TEMPLATE_MARKS = ("{{{{!-- {} --}}}}", "<!-- {} -->", " {} ")
 LONGEST_SAMPLE = 3000
 
@@ -268,6 +332,7 @@ def marked_files(paths, most):
         text = path.read_bytes().decode("utf-8", "ignore")
         if len(text) > LONGEST_SAMPLE:
             continue
+        yield f"{path} mark {UNMARKED}", extension(path), text.encode()
         for number, variant in enumerate(marked(text, extension(path), most)):
             yield f"{path} mark {number}", extension(path), variant.encode()
 
@@ -283,13 +348,13 @@ def batches(files):
         yield batch
 
 
-def run_fmt(rasp, folder, threads):
+def run_fmt(rasp, folder):
     env = {
         **os.environ,
         "NO_COLOR": "1",
         "RASP_NO_CACHE": "1",
         "RASP_NO_DAEMON": "1",
-        "RAYON_NUM_THREADS": str(threads),
+        "RAYON_NUM_THREADS": "1",
     }
     result = subprocess.run(
         [rasp, "fmt", "."],
@@ -306,10 +371,12 @@ def run_fmt(rasp, folder, threads):
 
 
 def check_batch(job):
-    files, rasp, threads = job
+    files, rasp, config = job
     findings = []
     counts = Counter()
     with tempfile.TemporaryDirectory(prefix="rasp-words-") as scratch:
+        if config:
+            shutil.copyfile(config, Path(scratch, "rasp.toml"))
         copies = []
         for number, (name, kind, text) in enumerate(files):
             copy = Path(scratch, f"d{number % 64}", f"f{number}.{kind}")
@@ -317,7 +384,7 @@ def check_batch(job):
             before = text.read_bytes() if isinstance(text, Path) else text
             copy.write_bytes(before)
             copies.append((copy, name, kind, before))
-        run_fmt(rasp, scratch, threads)
+        run_fmt(rasp, scratch)
         for copy, name, kind, before in copies:
             counts[kind] += 1
             after = copy.read_bytes()
@@ -344,6 +411,21 @@ def checked(jobs, workers):
         yield from (one.result() for one in running)
 
 
+def signature(finding):
+    names = ("lost", "gained", "lost_signs", "gained_signs")
+    return json.dumps([finding[name] for name in names], sort_keys=True)
+
+
+def caused_by_marks(findings):
+    parted = [(*finding["file"].rsplit(" mark ", 1), finding) for finding in findings]
+    usual = {
+        name: signature(finding) for name, mark, finding in parted if mark == UNMARKED
+    }
+    return [
+        finding for name, _, finding in parted if usual.get(name) != signature(finding)
+    ]
+
+
 def short(counted):
     shown = [
         f"{key!r}" if count == 1 else f"{key!r} x{count}"
@@ -367,6 +449,7 @@ def main():
     )
     parser.add_argument("roots", nargs="+")
     parser.add_argument("--rasp", default="rasp")
+    parser.add_argument("--config", help="a rasp.toml with the settings to format with")
     parser.add_argument("--only", help="extensions, separated by commas")
     parser.add_argument("--jobs", type=int, default=os.cpu_count())
     parser.add_argument(
@@ -382,11 +465,13 @@ def main():
     rasp = str(Path(rasp).resolve())
     paths = unique(found_files(args.roots, languages))
     files = whole_files(paths) if args.marks is None else marked_files(paths, args.marks)
-    jobs = ((batch, rasp, 1) for batch in batches(files))
+    jobs = ((batch, rasp, args.config) for batch in batches(files))
     findings, counts = [], Counter()
     for found, counted in checked(jobs, args.jobs):
         findings.extend(found)
         counts.update(counted)
+    if args.marks is not None:
+        findings = caused_by_marks(findings)
     for finding in findings:
         print(described(finding))
     files = sum(count for key, count in counts.items() if " " not in key)
