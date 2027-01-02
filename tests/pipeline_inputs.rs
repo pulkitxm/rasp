@@ -1834,3 +1834,47 @@ fn a_task_runs_again_when_prisma_has_made_another_client() {
         assert!(cached("types"), "{text}");
     }
 }
+
+#[test]
+fn an_environment_that_only_the_settings_of_a_type_checker_name_counts() {
+    for (run_as, file, settings) in [
+        (
+            "mypy",
+            "mypy.ini",
+            "[mypy]\npython_executable = envs/tea/bin/python\n",
+        ),
+        (
+            "mypy",
+            "pyproject.toml",
+            "[tool.mypy]\npython_executable = \"envs/tea/bin/python\" # shared\n",
+        ),
+        (
+            "pyright",
+            "pyrightconfig.json",
+            "{\n  // shared\n  \"venvPath\": \"envs\",\n  \"venv\": \"tea\",\n}\n",
+        ),
+        (
+            "pyright",
+            "pyproject.toml",
+            "[tool.pyright]\nvenvPath = \"./envs\"\nvenv = \"tea\"\n",
+        ),
+    ] {
+        let dir = repo();
+        let root = dir.path();
+        write(root, ".gitignore", "envs/\n");
+        write(root, "app.py", "x = 1\n");
+        write(root, file, settings);
+        write(
+            root,
+            "rasp.toml",
+            &format!("[tasks.types]\nrun = \"true {run_as}\"\ncache = true\n"),
+        );
+        for version in ["1.0", "2.0"] {
+            installed(&root.join("envs/tea"), version);
+            for expected in [false, true] {
+                let said = run(root, &["run", "types"]);
+                assert_eq!(is_cached(&said, "types"), expected, "{file}: {said}");
+            }
+        }
+    }
+}

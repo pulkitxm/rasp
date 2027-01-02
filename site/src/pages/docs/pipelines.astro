@@ -853,6 +853,13 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       such as <code>**/*.ts</code>, brings in no ignored files: name these in{" "}
       <code>inputs</code>, or make the task that generates them a dependency;
     </li>
+    <li>
+      for a <code>run</code> task that can start Python, the packages of the
+      virtual environments in its directory and the folders above it, of those
+      that the command or Poetry, Pipenv and uv choose, and of one that{" "}
+      <code>python_executable</code> of mypy or <code>venvPath</code> of pyright
+      names;
+    </li>
     <li>the keys of every dependency;</li>
     <li>
       with <code>--affected</code>, for the built-in steps that receive it, the

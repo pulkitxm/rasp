@@ -12,13 +12,18 @@ use super::programs::{listed, name_of, packages_in, variable};
 const SIGN: &str = "pyvenv.cfg";
 const VERSIONS: [&str; 2] = ["version", "version_info"];
 const FOLDERS_INSIDE: usize = 3;
-const MANIFESTS: [&str; 5] = [
+const MANIFESTS: [&str; 8] = [
+    ".mypy.ini",
     "Pipfile",
+    "mypy.ini",
     "pyproject.toml",
+    "pyrightconfig.json",
     "requirements.txt",
     "setup.cfg",
     "setup.py",
 ];
+const SETTINGS_OF_MYPY: [&str; 4] = [".mypy.ini", "mypy.ini", "pyproject.toml", "setup.cfg"];
+const SETTINGS_OF_PYRIGHT: &str = "pyrightconfig.json";
 const CHOSEN_FOR_UV: &str = "UV_PROJECT_ENVIRONMENT";
 const SOURCES: [&str; 2] = [".py", ".pyi"];
 
@@ -81,6 +86,59 @@ fn of_the_managers(homes: &[PathBuf], folders: &BTreeSet<PathBuf>) -> Vec<PathBu
         .collect()
 }
 
+fn value_in<'a>(text: &'a str, name: &str) -> Option<&'a str> {
+    text.lines().find_map(|line| {
+        let value = line.trim_start().strip_prefix(name)?.trim_start();
+        let value = value.strip_prefix(['=', ':'])?.split(" #").next()?;
+        Some(value.trim().trim_matches(['"', '\'']))
+    })
+}
+
+fn expanded(path: &str) -> PathBuf {
+    let of_the_home = path.strip_prefix("~/").zip(std::env::home_dir());
+    of_the_home.map_or_else(|| PathBuf::from(path), |(rest, home)| home.join(rest))
+}
+
+fn named_for_pyright(folder: &Path, settings: &str, text: &str) -> Option<PathBuf> {
+    let (place, name) = if settings == SETTINGS_OF_PYRIGHT {
+        let json = crate::lenient_json::parse(text)?;
+        let value = |name: &str| Some(json.get(name)?.as_str()?.to_owned());
+        (value("venvPath"), value("venv"))
+    } else {
+        let value = |name: &str| value_in(text, name).map(ToOwned::to_owned);
+        (value("venvPath"), value("venv"))
+    };
+    if place.is_none() && name.is_none() {
+        return None;
+    }
+    let place = expanded(&place.unwrap_or_default());
+    Some(folder.join(place).join(name.unwrap_or_default()))
+}
+
+fn named_in_settings(folder: &Path, dir: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for name in SETTINGS_OF_MYPY.into_iter().chain([SETTINGS_OF_PYRIGHT]) {
+        let path = folder.join(name);
+        let Some(text) = path
+            .is_file()
+            .then(|| rasp_write::read_to_string(&path).ok())
+            .flatten()
+        else {
+            continue;
+        };
+        if let Some(python) = value_in(&text, "python_executable") {
+            found.extend(around(&dir.join(expanded(python))));
+        }
+        if name.starts_with("py")
+            && let Some(environment) = named_for_pyright(folder, name, &text)
+        {
+            found.push(environment);
+        }
+    }
+    found.retain(|folder| is_one(folder));
+    found
+}
+
 pub(super) struct Places<'a> {
     pub(super) dir: &'a Path,
     pub(super) top: &'a Path,
@@ -108,6 +166,10 @@ impl Places<'_> {
             folders
                 .extend(manifests.filter_map(|file| Some(dir.join(file).parent()?.to_path_buf())));
         }
+        let named = folders
+            .iter()
+            .flat_map(|folder| named_in_settings(folder, self.dir));
+        found.extend(named);
         found.extend(of_the_managers(&homes_of_the_managers(), &folders));
         let inside = folders.iter().flat_map(|folder| listed(folder));
         found.extend(inside.filter(|folder| is_one(folder)));
