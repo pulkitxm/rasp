@@ -42,8 +42,8 @@ jobs:
           all='[
             {"os": "ubuntu-latest", "target": "x86_64-unknown-linux-musl"},
             {"os": "ubuntu-24.04-arm", "target": "aarch64-unknown-linux-musl"},
-            {"os": "macos-latest", "target": "aarch64-apple-darwin"},
-            {"os": "macos-latest", "target": "x86_64-apple-darwin"},
+            {"os": "macos-15-intel", "target": "aarch64-apple-darwin"},
+            {"os": "macos-15-intel", "target": "x86_64-apple-darwin"},
             {"os": "windows-latest", "target": "x86_64-pc-windows-msvc"}
           ]'
           echo "matrix=$(jq -c --arg target "${TARGET:-all}" 'map(select($target == "all" or .target == $target))' <<< "$all")" >> "$GITHUB_OUTPUT"
@@ -84,11 +84,12 @@ jobs:
           binary="target/$TARGET/release/rasp"
           if [[ "$TARGET" == *windows* ]]; then
             binary="$binary.exe"
-          else
+          elif [ "$TARGET" != aarch64-apple-darwin ]; then
             "$binary" --version
           fi
           scripts/pack-archive.sh "$TARGET" "$binary" dist | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Smoke test the packaged binary
+        if: matrix.target != 'aarch64-apple-darwin'
         timeout-minutes: 3
         shell: bash
         env:
@@ -103,3 +104,20 @@ jobs:
         with:
           name: rasp-${{ matrix.target }}
           path: dist/
+
+  apple-silicon:
+    name: Smoke test aarch64-apple-darwin
+    needs: build
+    if: contains(fromJSON('["", "all", "aarch64-apple-darwin"]'), inputs.target || '')
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rasp-aarch64-apple-darwin
+          path: dist
+      - name: Smoke test the packaged binary
+        timeout-minutes: 3
+        run: scripts/release-smoke.sh dist/rasp-aarch64-apple-darwin.tar.xz
