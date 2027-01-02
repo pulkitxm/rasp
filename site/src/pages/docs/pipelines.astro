@@ -564,9 +564,10 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
         </td>
         <td>bool or list</td>
         <td>
-          <code>true</code> runs the task in every workspace package except the
-          root. A list of package names, paths or globs, such as{" "}
-          <code>["apps/*"]</code>, picks packages.
+          <code>true</code> runs the task in every workspace package, also in a
+          crate or uv project at the root, but not in a root that has only a{" "}
+          <code>package.json</code>. A list of package names, paths or globs,
+          such as <code>["apps/*"]</code>, picks packages.
         </td>
       </tr>
     </tbody>

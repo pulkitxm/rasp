@@ -134,9 +134,10 @@ jobs:
     </li>
   </ul>
   <p>
-    A cached task with <code>workspaces</code> still looks only at the files of
-    its own package, so leave <code>cache</code> off when it reads files outside
-    it.
+    A cached task with <code>workspaces</code> looks at the files of its own
+    package and of every package that its manifest names, directly or through
+    other packages. When it reads other files, name them in <code>inputs</code>
+    , as in <code>["**", "../../shared/**"]</code>.
   </p>
   <p>
     git keeps one set of hooks for each repository. For a project in a subfolder

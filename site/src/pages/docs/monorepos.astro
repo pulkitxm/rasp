@@ -157,7 +157,7 @@ const sections: Section[] = [
       "A `console.log` in utils passes and one in any other package is an error, whether you run rasp from the repository root, from `packages/utils` or with the file's path. `rasp lint`, `rasp fmt` and `rasp doctor` resolve their settings the same way.",
       {
         callout:
-          "Rule and format settings follow each file. Settings for the run itself, such as `[hooks]`, `[tasks]`, `[pipelines]` and `[doctor]`, come from the `rasp.toml` nearest the directory you run rasp from. [Keeping rasp.toml healthy](/docs/maintaining-config/#per-run) lists which is which.",
+          "Rule and format settings follow each file. Settings for the run itself, such as `[tasks]`, `[pipelines]` and `[doctor]`, come from the `rasp.toml` nearest the directory you run rasp from, and `[hooks]` always from the one at the top of the git repository. [Keeping rasp.toml healthy](/docs/maintaining-config/#per-run) lists which is which.",
       },
       "With `root = true` in `packages/utils/rasp.toml`, the root file is ignored there, so `debug-leftovers` falls back to its default level, a warning.",
     ],

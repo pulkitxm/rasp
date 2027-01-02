@@ -548,12 +548,16 @@ todo-comments = "warn"`}</code></pre>
       <code>[lint]</code>, <code>[ruby]</code> and <code>[sql]</code>.
     </li>
     <li>
-      Taken from the nearest config for the run: <code>[hooks]</code>,{" "}
-      <code>[tasks]</code>, <code>[pipelines]</code>, <code>[agents]</code>,{" "}
-      <code>[env]</code>, <code>[schema]</code>, <code>[i18n]</code>,{" "}
-      <code>[audit]</code>, <code>[loc]</code>, <code>[doctor]</code>,{" "}
-      <code>[limits]</code>, <code>[daemon]</code>, <code>[ci]</code>,{" "}
-      <code>[files] vendored</code> and <code>strict</code> of every command.
+      Taken from the nearest config for the run: <code>[tasks]</code>,{" "}
+      <code>[pipelines]</code>, <code>[agents]</code>, <code>[env]</code>,{" "}
+      <code>[schema]</code>, <code>[i18n]</code>, <code>[audit]</code>,{" "}
+      <code>[loc]</code>, <code>[doctor]</code>, <code>[limits]</code>,{" "}
+      <code>[daemon]</code>, <code>[ci]</code>, <code>[files] vendored</code>{" "}
+      and <code>strict</code> of every command.
+    </li>
+    <li>
+      Always taken from the <code>rasp.toml</code> at the top of the git
+      repository: <code>[hooks]</code>.
     </li>
   </ul>
   <p>
