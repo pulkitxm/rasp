@@ -1,5 +1,6 @@
 use std::{error::Error, fmt, path::Path};
 
+use cow_utils::CowUtils;
 use oxc_span::{SourceType, UnknownExtension};
 
 mod partial_loader;
@@ -17,7 +18,9 @@ pub fn source_type(path: &Path) -> Result<SourceType, UnknownExtension> {
     if path.extension().is_none() {
         return SourceType::from_extension(SCRIPT_EXTENSION);
     }
-    SourceType::from_path(&*path.to_string_lossy())
+    let path = path.to_string_lossy();
+    SourceType::from_path(&*path)
+        .or_else(|_| SourceType::from_path(&*path.cow_to_ascii_lowercase()))
 }
 
 // TODO: use oxc_resolver::FileSystem. We can't do so until that crate exposes FileSystemOs
@@ -29,10 +32,9 @@ impl Loader {
     pub fn can_load<P: AsRef<Path>>(path: P) -> bool {
         let path = path.as_ref();
         source_type(path).is_ok()
-            || path
-                .extension()
-                .and_then(std::ffi::OsStr::to_str)
-                .is_some_and(|ext| LINT_PARTIAL_LOADER_EXTENSIONS.contains(&ext))
+            || path.extension().and_then(std::ffi::OsStr::to_str).is_some_and(|ext| {
+                LINT_PARTIAL_LOADER_EXTENSIONS.iter().any(|known| known.eq_ignore_ascii_case(ext))
+            })
     }
 }
 
@@ -77,6 +79,9 @@ mod test {
             "foo.astro",
             "foo.svelte",
             "foo.vue",
+            "FOO.JS",
+            "foo.D.TS",
+            "foo.Vue",
         ];
 
         for path in paths {

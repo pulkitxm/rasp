@@ -535,3 +535,57 @@ fn an_element_whose_name_only_starts_like_a_script_is_no_script() {
         assert_eq!(repo.places(), ["no-debugger 3:9"], "{name}");
     }
 }
+
+#[test]
+fn an_ending_in_capitals_is_linted_like_the_same_ending() {
+    let settings = config(
+        ON,
+        "no-debugger = \"error\"\n\"biome/use-while\" = \"error\"\n",
+    );
+    let script = "debugger;\nfor (; 1 > 2; ) {}\n";
+    let page = format!("<script>\n{script}</script>\n");
+    let typed = format!("export type Shop = 1;\n{script}");
+    let files = [
+        ("rasp.toml", &*settings),
+        ("small.js", "export {};\n"),
+        ("A.JS", script),
+        ("web/B.Mjs", script),
+        ("C.TS", &typed),
+        ("INDEX.HTML", &page),
+        ("D.Vue", &page),
+    ];
+    let (code, out) = Repo::new(&files).run(&["lint", "--format", "concise"]);
+    assert_eq!(code, 1, "{out}");
+    for place in [
+        "A.JS:1",
+        "web/B.Mjs:1",
+        "C.TS:2",
+        "INDEX.HTML:2",
+        "D.Vue:2",
+        "A.JS:2",
+        "C.TS:3",
+        "INDEX.HTML:3",
+    ] {
+        assert!(out.contains(place), "{place}: {out}");
+    }
+}
+
+#[test]
+fn an_ending_in_capitals_that_no_linter_reads_is_named() {
+    let files = [
+        ("rasp.toml", ""),
+        ("a.js", "export {};\n"),
+        ("RUN.SH", "echo $1\n"),
+        ("old/TILL.PY", "import os\n"),
+        ("README.TXT", "Tea\n"),
+    ];
+    let repo = Repo::new(&files);
+    let (code, out) = repo.run(&["lint"]);
+    assert_eq!(code, 0, "{out}");
+    for name in ["RUN.SH", "old/TILL.PY"] {
+        assert!(out.contains(name), "{out}");
+    }
+    assert!(out.contains("ending in capitals"), "{out}");
+    assert!(!out.contains("README.TXT"), "{out}");
+    assert_eq!(repo.run(&["lint", "--strict"]).0, 2);
+}

@@ -1291,6 +1291,17 @@ pub(crate) fn has_unusable_name(path: &Path) -> bool {
     })
 }
 
+pub(crate) fn has_ending_in_capitals(path: &Path) -> bool {
+    let ending = path.extension().and_then(|ending| ending.to_str());
+    let Some(ending) = ending.filter(|ending| ending.contains(|c: char| c.is_ascii_uppercase()))
+    else {
+        return false;
+    };
+    let usual = path.with_extension(ending.to_ascii_lowercase());
+    crate::python::is_python(&usual)
+        || linter(&usual).is_some_and(|linter| linter != Linter::Lychee)
+}
+
 fn linters(path: &Path) -> impl Iterator<Item = Linter> {
     let first = linter(path);
     let scripts = first == Some(Linter::Lychee) && shell::embedded::is_page_with_scripts(path);

@@ -849,6 +849,34 @@ pub(crate) fn report(path: &Path, reason: &dyn std::fmt::Display) {
     }
 }
 
+const NAMED_TOGETHER: usize = 3;
+
+pub(crate) fn report_together(paths: &[PathBuf], reason: &str) {
+    rasp_crash::wait_if_stopped();
+    let mut news: Vec<String> = paths
+        .iter()
+        .filter(|path| enter(&REPORTED, path, &reason) && crate::crash::first_time("skipped", path))
+        .map(|path| shown(path))
+        .collect();
+    news.sort();
+    if news.is_empty() {
+        return;
+    }
+    let named = news.iter().take(NAMED_TOGETHER);
+    let named: Vec<&str> = named.map(String::as_str).collect();
+    let mut named = named.join(", ");
+    if news.len() > NAMED_TOGETHER {
+        named = format!("{named} and {} more", news.len() - NAMED_TOGETHER);
+    }
+    let note = format!("skipped {named}: {reason}");
+    drop(writeln!(
+        rasp_write::stderr().lock(),
+        "warning: {}",
+        visible_lines(&note)
+    ));
+    crate::lsp::details::unchecked(note, true);
+}
+
 pub(crate) fn or_walk_error<T>(entry: Result<T, ignore::Error>) -> Option<T> {
     entry.map_err(|error| walk_error(&error)).ok()
 }

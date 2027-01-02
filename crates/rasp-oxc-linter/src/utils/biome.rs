@@ -1,6 +1,7 @@
 use std::{path::Path, sync::OnceLock};
 
 use camino::Utf8Path;
+use cow_utils::CowUtils;
 use oxc_diagnostics::OxcDiagnostic;
 use oxc_span::Span;
 use rasp_biome_rules::{
@@ -67,11 +68,17 @@ impl BiomeRule {
     }
 }
 
+fn source_of_any(path: &Utf8Path) -> Option<JsFileSource> {
+    source_of(path).or_else(|| source_of(Utf8Path::new(&path.as_str().cow_to_ascii_lowercase())))
+}
+
 pub fn biome_source<'c>(ctx: &'c LintContext) -> Option<(&'c Utf8Path, JsFileSource)> {
     let path = Utf8Path::from_path(ctx.file_path())?;
-    let is_page = path.extension().is_some_and(|extension| HTML_EXTENSIONS.contains(&extension));
+    let is_page = path.extension().is_some_and(|extension| {
+        HTML_EXTENSIONS.iter().any(|known| known.eq_ignore_ascii_case(extension))
+    });
     let source =
-        if is_page { source_in_page(ctx.source_type().is_module()) } else { source_of(path)? };
+        if is_page { source_in_page(ctx.source_type().is_module()) } else { source_of_any(path)? };
     Some((path, source))
 }
 

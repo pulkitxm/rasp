@@ -312,7 +312,7 @@ impl Walk {
                 && ScriptKind::of_file(path) == Some(ScriptKind::JavaScript);
         };
         let extension = extension.to_string_lossy();
-        extensions.0.contains(&extension.as_ref())
+        extensions.0.iter().any(|known| known.eq_ignore_ascii_case(&extension))
     }
 }
 

@@ -1681,6 +1681,7 @@ fn note_python_read(setup: &Setup, paths: &[PathBuf], only: Option<&HashSet<Path
 
 const NAMED_AT_ONCE: usize = 3;
 const UNUSABLE_NAME: &str = "its name is not UTF-8";
+const ENDING_IN_CAPITALS: &str = "has an ending in capitals, which its linter does not read";
 
 fn tell_unlintable(setup: &Setup) -> Result<()> {
     let unlintable: BTreeSet<PathBuf> = named(&setup.extras.rest, &setup.cwd)
@@ -2018,6 +2019,15 @@ fn name_to_lint(
     }
 }
 
+fn selected(setup: &Setup) -> Result<Option<HashSet<PathBuf>>> {
+    selection(
+        &setup.root,
+        setup.extras.staged,
+        setup.extras.changed.as_deref(),
+        setup.extras.affected.as_deref(),
+    )
+}
+
 fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
     if setup.stdin {
         return Ok(Scan {
@@ -2027,12 +2037,7 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
             nested: false,
         });
     }
-    let only = selection(
-        &setup.root,
-        setup.extras.staged,
-        setup.extras.changed.as_deref(),
-        setup.extras.affected.as_deref(),
-    )?;
+    let only = selected(setup)?;
     let mut targets = lint_targets(setup);
     targets.retain(|target| look::exists(target));
     let starts = LazyCell::new(|| targets.iter().map(PathBuf::as_path).collect::<HashSet<_>>());
@@ -2060,6 +2065,7 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
             .flatten()
             .any(|path| !path.starts_with(&setup.root) || folders.hold_a_config_above(path));
     let walks = targets.iter().any(|target| look::is_dir(target));
+    let mut in_capitals = Vec::new();
     let workflows = tools::workflows(&targets).filter(|path| path.is_file());
     for (path, regular) in found.chain(workflows.map(|path| (path, false))) {
         let is_link = !regular && path.is_symlink();
@@ -2088,7 +2094,8 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
             crate::left_out::python_file(|path| starts.contains(path), &path);
         }
         let has_unusable_name = !lintable && tools::has_unusable_name(&path);
-        if !(lintable || has_unusable_name)
+        let is_in_capitals = !lintable && tools::has_ending_in_capitals(&path);
+        if !(lintable || has_unusable_name || is_in_capitals)
             || !(regular || path.is_file())
             || tools::is_left_out(&starts, &path)
             || ignored.leaves_out(&path)
@@ -2107,9 +2114,11 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
         {
             continue;
         }
-        if has_unusable_name {
-            if !starts.contains(path.as_path()) {
+        if !lintable {
+            if !starts.contains(path.as_path()) && has_unusable_name {
                 crate::skipped::report(&path, &UNUSABLE_NAME);
+            } else if !starts.contains(path.as_path()) {
+                in_capitals.push(path);
             }
             continue;
         }
@@ -2129,6 +2138,7 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
         }
     }
     ignored.tell();
+    crate::skipped::report_together(&in_capitals, ENDING_IN_CAPITALS);
     installed.extend(survey.left_out().iter().cloned());
     crate::left_out::of_lint(installed, &targets);
     external.sort();
@@ -3311,12 +3321,7 @@ fn lint_with(
     {
         return merged_lint(&setup, ruff, script);
     }
-    let only = selection(
-        &setup.root,
-        setup.extras.staged,
-        setup.extras.changed.as_deref(),
-        setup.extras.affected.as_deref(),
-    )?;
+    let only = selected(&setup)?;
     let only_shows = ruff.as_ref().is_some_and(|python| python.only_shows);
     let script = script.filter(|_| !only_shows);
     let is_piped = ruff.as_ref().is_some_and(|python| python.stdin);
