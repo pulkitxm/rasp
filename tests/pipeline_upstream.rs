@@ -1052,6 +1052,38 @@ fn what_lies_behind_a_link_in_a_package_affects_the_package() {
 }
 
 #[test]
+fn a_package_that_is_gone_affects_the_packages_that_need_it() {
+    let dir = shop("");
+    let docs = r#"{"name": "docs", "keywords": ["ui", "utils"]}"#;
+    write(dir.path(), "packages/docs/package.json", docs);
+    git(dir.path(), &["add", "-A"]);
+    git(dir.path(), &["commit", "-qm", "start"]);
+    assert_eq!(taken_away(dir.path(), "packages/ui"), ["web"]);
+    assert_eq!(taken_away(dir.path(), "packages/utils"), ["ui", "web"]);
+    assert_eq!(taken_away(dir.path(), "packages/docs"), NONE);
+    std::fs::rename(dir.path().join("packages/ui"), dir.path().join("apps/ui")).unwrap();
+    assert_eq!(affected(dir.path()), ["ui", "web"], "the package moved");
+    let crates = project(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"a\", \"lib\", \"d\"]\n[workspace.dependencies]\nmy_lib = { path = \"lib\" }\n",
+        ),
+        (
+            "a/Cargo.toml",
+            "[package]\nname = \"a\"\n[dependencies]\nmy_lib.workspace = true\n",
+        ),
+        (
+            "d/Cargo.toml",
+            "[package]\nname = \"d\"\ndescription = \"my_library\"\n",
+        ),
+        ("lib/Cargo.toml", "[package]\nname = \"my_lib\"\n"),
+    ]);
+    git(crates.path(), &["add", "-A"]);
+    git(crates.path(), &["commit", "-qm", "start"]);
+    assert_eq!(taken_away(crates.path(), "lib"), ["a"]);
+}
+
+#[test]
 fn packages_that_replace_crates_of_others_do_not_wait_for_each_other() {
     let dir = project(&[
         (
@@ -1111,5 +1143,45 @@ fn a_package_that_only_a_tsconfig_names_is_affected_with_it() {
         assert_eq!(again, expected, "{folder}");
         assert_eq!(affected(dir.path()), again, "{folder}");
         std::fs::remove_file(dir.path().join(path)).unwrap();
+    }
+}
+
+#[test]
+fn a_deleted_package_runs_the_tasks_of_the_packages_that_need_it() {
+    let dir = project(&[
+        (
+            "package.json",
+            r#"{"name": "shop", "private": true, "workspaces": ["packages/*"]}"#,
+        ),
+        (
+            "packages/app/package.json",
+            r#"{"name": "app", "dependencies": {"lib": "workspace:*", "far": "link:../../ext/lib"}}"#,
+        ),
+        ("packages/lib/package.json", r#"{"name": "lib"}"#),
+        ("packages/other/package.json", r#"{"name": "other"}"#),
+        ("ext/lib/index.js", "1\n"),
+        (
+            "rasp.toml",
+            "[tasks.test]\nrun = \"true\"\nworkspaces = true\n",
+        ),
+    ]);
+    let root = dir.path();
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-qm", "start"]);
+    git(root, &["checkout", "-qb", "change"]);
+    for gone in ["packages/lib", "ext/lib"] {
+        std::fs::remove_dir_all(root.join(gone)).unwrap();
+        for (how, base) in [
+            ("not committed", "--affected"),
+            ("committed", "--affected=main"),
+        ] {
+            if how == "committed" {
+                git(root, &["commit", "-qam", "gone"]);
+            }
+            let said = run(root, &["run", "test", base]);
+            assert!(said.contains("✓ test#app "), "{gone} {how}:\n{said}");
+            assert!(!said.contains("test#other"), "{gone} {how}:\n{said}");
+        }
+        git(root, &["reset", "-q", "--hard", "main"]);
     }
 }
