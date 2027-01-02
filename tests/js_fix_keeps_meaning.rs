@@ -657,7 +657,7 @@ fn a_fix_that_needs_types_keeps_the_comments() {
         std::fs::write(root.join("a.ts"), source).unwrap();
         let start = source.find(" as").unwrap();
         let end = source.find(';').unwrap();
-        assert!(expected.is_some() || source.get(start..end) == Some(*removes));
+        assert!(expected.is_some() || source.get(start..end) == Some(removes));
         let found = serde_json::json!({
             "kind": 0,
             "file_path": root.join("a.ts"),
