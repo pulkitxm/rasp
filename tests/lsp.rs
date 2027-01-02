@@ -887,6 +887,23 @@ fn a_python_file_left_out_by_a_table_is_not_formatted() {
 }
 
 #[test]
+fn max_size_counts_the_text_in_the_editor() {
+    let (short, long) = ("x = {  'a':1 }\n", "y = {  'a':1 }\n".repeat(9));
+    for name in ["a.py", "a.js"] {
+        for (on_disk, in_editor, is_formatted) in [(&*long, short, true), (short, &*long, false)] {
+            let config = "[fmt]\nmax_size = 60\n";
+            let dir = project(&[("rasp.toml", config), (name, on_disk)]);
+            let mut client = Client::start(dir.path(), &json!({}));
+            let path = dir.path().join(name);
+            client.open(&path, in_editor);
+            let edits = client.format(&path).unwrap();
+            let is_changed = edits.as_array().is_some_and(|edits| !edits.is_empty());
+            assert_eq!(is_changed, is_formatted, "{name}: {edits}");
+        }
+    }
+}
+
+#[test]
 fn a_file_shows_what_a_run_on_the_whole_project_finds_in_it() {
     let python = "import os \n";
     let script = "debugger; \n";

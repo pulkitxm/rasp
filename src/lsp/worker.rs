@@ -497,7 +497,7 @@ impl Place {
         is_vendored(&self.base, &self.file, project.vendored())
             || project.hides_python(&self.file)
             || project.excludes(&target)
-            || mode == Mode::Format && crate::fmt::python_left_out(&home, &target).is_some()
+            || mode == Mode::Format && crate::fmt::python_turned_off(&home, &target)
             || crate::engine::is_left_out(&self.base, &self.file, |builder| {
                 _ = builder
                     .standard_filters(false)

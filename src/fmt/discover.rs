@@ -373,12 +373,9 @@ pub(crate) fn size_of(path: &Path) -> u64 {
     std::fs::metadata(path).map_or(0, |file| file.len())
 }
 
-pub(crate) fn python_left_out(home: &Home, path: &Path) -> Option<String> {
+pub(crate) fn python_turned_off(home: &Home, path: &Path) -> bool {
     rasp_layers(&home.base, &home.config.fmt, &mut Vec::new())
-        .ok()?
-        .leaves_out(path, Group::Python, || {
-            rasp_write::held(path).map_or_else(|| size_of(path), |text| text.len() as u64)
-        })
+        .is_ok_and(|own| own.turned_off_by(path, Group::Python).is_some())
 }
 
 #[derive(Debug)]
