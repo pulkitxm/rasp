@@ -260,8 +260,8 @@ impl Files {
                 path: path.clone(),
                 before: on_disk(path)?,
                 target: std::fs::read_link(path).ok(),
-                after: after.clone(),
                 mode: crate::write::mode_of(path),
+                after: vec![after.clone()],
             })
         });
         Ok(Originals(texts.collect::<Result<_>>()?))
@@ -341,12 +341,15 @@ struct Original {
     before: Option<String>,
     target: Option<PathBuf>,
     mode: Option<std::fs::Permissions>,
-    after: Option<String>,
+    after: Vec<Option<String>>,
 }
 
 impl Original {
     fn is_as_written(&self, now: Option<&str>) -> bool {
-        now.map(plain) == self.after.as_deref().map(plain)
+        let now = now.map(plain);
+        self.after
+            .iter()
+            .any(|after| now == after.as_deref().map(plain))
     }
 
     fn put_back(&self) -> Result<()> {
@@ -377,10 +380,6 @@ impl Original {
     }
 }
 
-fn plain(text: &str) -> String {
-    text.trim_start_matches('\u{feff}').replace("\r\n", "\n")
-}
-
 #[derive(Debug)]
 struct Originals(Vec<Original>);
 
@@ -388,6 +387,13 @@ impl Originals {
     fn keep(&self) {
         for file in &self.0 {
             crate::write::keep(&file.path);
+        }
+    }
+
+    #[cfg(feature = "js")]
+    fn will_be(&mut self, path: &Path, text: &str) {
+        for file in self.0.iter_mut().filter(|file| file.path == *path) {
+            file.after.push(Some(text.to_owned()));
         }
     }
 
@@ -402,6 +408,10 @@ impl Originals {
         anyhow::ensure!(failed.is_empty(), failed.join("\n"));
         Ok(())
     }
+}
+
+fn plain(text: &str) -> String {
+    text.trim_start_matches('\u{feff}').replace("\r\n", "\n")
 }
 
 fn on_disk(path: &Path) -> Result<Option<String>> {

@@ -367,8 +367,8 @@ fn settled(
     moved: &mut Moved,
     is_removed: bool,
 ) -> Result<()> {
-    let kept = next.originals()?;
-    let settled = super::biome::settle(next, &config_path(next));
+    let mut kept = next.originals()?;
+    let settled = super::biome::settle(next, &config_path(next), &mut kept);
     *files = Files::new(&next.top);
     let settled = match settled {
         Ok(settled) => {

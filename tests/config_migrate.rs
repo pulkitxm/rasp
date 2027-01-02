@@ -837,24 +837,89 @@ fn a_migration_that_is_stopped_during_its_proof_changes_nothing() {
     files.extend(names.iter().map(|name| (name.as_str(), script.as_str())));
     let was_stopped = (0..5).any(|_| {
         let repo = Repo::new(&files);
-        let mut child = Command::new(RASP)
-            .args(["config", "migrate", "--remove-sources"])
-            .current_dir(&repo.root)
-            .env("RASP_NO_CACHE", "1")
-            .env_remove("GIT_DIR")
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .unwrap();
-        while repo.exists(".prettierrc") && child.try_wait().unwrap().is_none() {
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
-        let pid = rustix::process::Pid::from_child(&child);
-        _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM).is_ok();
-        let is_done = child.wait().unwrap().success();
+        let is_done = !stopped_when(&repo, || !repo.exists(".prettierrc"));
         assert_ne!(repo.exists(".prettierrc"), is_done);
         assert_eq!(repo.exists("rasp.toml"), is_done);
         !is_done
+    });
+    assert!(was_stopped, "every run was done before its signal came");
+}
+
+#[cfg(unix)]
+fn stopped_when(repo: &Repo, is_time: impl Fn() -> bool) -> bool {
+    let mut child = Command::new(RASP)
+        .args(["config", "migrate", "--remove-sources"])
+        .current_dir(&repo.root)
+        .env("RASP_NO_CACHE", "1")
+        .env_remove("GIT_DIR")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    while !is_time() && child.try_wait().unwrap().is_none() {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    let pid = rustix::process::Pid::from_child(&child);
+    _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM).is_ok();
+    !child.wait().unwrap().success()
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_config_is_a_link_again_when_a_migration_is_undone() {
+    let own = "# mine\r\npreset = \"strict\"\r\n";
+    let script = "a(1);\nfunction f() {\n  b();\n}\n".repeat(1000);
+    let names: Vec<String> = (0..60).map(|at| format!("{at}.js")).collect();
+    let mut files = vec![("rasp.toml", own), ("shared/prettier", "semi: false\n")];
+    files.extend(names.iter().map(|name| (name.as_str(), script.as_str())));
+    let linked = |more: &[(&str, &str)]| {
+        let repo = Repo::new(&[&files, more].concat());
+        std::os::unix::fs::symlink("shared/prettier", repo.root.join(".prettierrc")).unwrap();
+        repo
+    };
+    let is_as_before = |repo: &Repo| {
+        let target = std::fs::read_link(repo.root.join(".prettierrc")).unwrap();
+        assert_eq!(target.to_str(), Some("shared/prettier"));
+        assert_eq!(repo.read("rasp.toml"), own);
+    };
+
+    let unproven = linked(&[(".prettierrc.json", "{\"tabWidth\": 4}\n")]);
+    let out = unproven.rasp(&["config", "migrate", "--remove-sources"]);
+    assert!(out.contains("not imported .prettierrc"), "{out}");
+    is_as_before(&unproven);
+
+    let was_stopped = (0..5).any(|_| {
+        let repo = linked(&[]);
+        let is_stopped = stopped_when(&repo, || !repo.exists(".prettierrc"));
+        if is_stopped {
+            is_as_before(&repo);
+        }
+        is_stopped
+    });
+    assert!(was_stopped, "every run was done before its signal came");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_migration_that_is_stopped_after_it_turned_rules_off_keeps_only_what_is_proven() {
+    let biome = "{\"linter\": {\"rules\": {\"recommended\": false, \"performance\": {\"noImgElement\": \"error\"}}}}\n";
+    let page = "export const A = () => <div><img src=\"a.png\" /><script src=\"https://x.y/z.js\"></script></div>;\n".to_owned()
+        + &"a(1);\n".repeat(3000);
+    let names: Vec<String> = (0..60).map(|at| format!("src/{at}.tsx")).collect();
+    let mut files = vec![("biome.json", biome)];
+    files.extend(names.iter().map(|name| (name.as_str(), page.as_str())));
+    let was_stopped = (0..5).any(|_| {
+        let repo = Repo::new(&files);
+        let is_off = || {
+            std::fs::read_to_string(repo.root.join("rasp.toml"))
+                .is_ok_and(|text| text.contains("no-sync-scripts"))
+        };
+        let is_stopped = stopped_when(&repo, is_off);
+        if is_stopped {
+            assert_eq!(repo.read("rasp.toml"), "[fmt]\nstyle = \"biome\"\n");
+            assert_eq!(repo.read("biome.json"), biome);
+        }
+        is_stopped
     });
     assert!(was_stopped, "every run was done before its signal came");
 }

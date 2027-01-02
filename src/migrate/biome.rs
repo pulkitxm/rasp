@@ -14,7 +14,7 @@ use super::globs::{
 use super::native::{self, Natives};
 use super::own::{Move, Proof};
 use super::oxlint::{PATH, TARGET, put, to_toml};
-use super::{BIOME, Files, Removal, Source};
+use super::{BIOME, Files, Originals, Removal, Source};
 use crate::lint_javascript::{DEFAULT_PLUGINS, OF_BIOME};
 
 const COPIED: &str = "biome/";
@@ -1156,7 +1156,7 @@ pub(super) struct Settled {
     pub(super) unproven: Option<String>,
 }
 
-pub(super) fn settle(next: &Files, config: &Path) -> Result<Settled> {
+pub(super) fn settle(next: &Files, config: &Path, kept: &mut Originals) -> Result<Settled> {
     let theirs = found_by_biome(&next.top);
     let before = found_by_rasp(&next.top)?;
     next.save_on_trial()?;
@@ -1175,7 +1175,7 @@ pub(super) fn settle(next: &Files, config: &Path) -> Result<Settled> {
         .collect();
     let mut notes = Vec::new();
     if !extra.is_empty() {
-        turn_off(config, &extra)?;
+        turn_off(config, &extra, kept)?;
         after = found_by_rasp(&next.top)?;
         let extra: Vec<String> = extra.into_iter().collect();
         notes.push(format!(
@@ -1367,7 +1367,7 @@ fn rules_set(text: &str) -> BTreeSet<String> {
         .collect()
 }
 
-fn turn_off(config: &Path, rules: &BTreeSet<String>) -> Result<()> {
+fn turn_off(config: &Path, rules: &BTreeSet<String>, kept: &mut Originals) -> Result<()> {
     let text = crate::engine::read_text(config)?;
     let mut doc: toml_edit::DocumentMut = text.parse()?;
     if let Some(table) = super::own::table_at(&mut doc, PATH) {
@@ -1384,6 +1384,7 @@ fn turn_off(config: &Path, rules: &BTreeSet<String>) -> Result<()> {
     if text.contains("\r\n") {
         after = crate::engine::like(&text, &after);
     }
+    kept.will_be(config, &after);
     crate::write::on_trial(config, || crate::write::amend(config, Some(&text), &after))?;
     Ok(())
 }
