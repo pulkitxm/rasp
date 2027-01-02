@@ -108,11 +108,15 @@ fn a_js_file_with_jsx_is_sorted_too() {
 
 #[test]
 fn an_import_for_its_side_effect_is_never_crossed() {
-    let text = "import z from \"z\";\nimport \"./polyfill\";\nimport a from \"a\";\n\nexport default [a, z];\n";
-    let repo = one(ON, text);
-    let (code, out) = repo.lint(&["--fix"]);
-    assert_eq!(code, 0, "{out}");
-    assert_eq!(repo.read("a.ts"), text);
+    for polyfill in ["import", "import {} from"] {
+        let text = format!(
+            "import z from \"z\";\n{polyfill} \"./polyfill\";\nimport a from \"a\";\n\nexport default [a, z];\n"
+        );
+        let repo = one(ON, &text);
+        let (code, out) = repo.lint(&["--fix"]);
+        assert_eq!(code, 0, "{out}");
+        assert_eq!(repo.read("a.ts"), text);
+    }
 }
 
 #[test]
