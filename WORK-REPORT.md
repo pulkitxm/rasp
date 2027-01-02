@@ -177,7 +177,9 @@ on Windows) were right and are repaired, as said above.
 
 The note also asks to move this work onto `wip-settings-with-all-reviews`. The
 brief of this session names the base and no note of this kind, so the work stays
-on its base. MERGE_STATE
+on its base. A trial merge with that branch at e3a2dfad has one conflict, the list
+of exports in `crates/rasp-write/src/lib.rs`: keep the names of both sides. The
+merged tree was not built.
 
 ## Checks
 
