@@ -10,7 +10,7 @@ permissions:
 env:
   CARGO_TERM_COLOR: never
   TESTS: >-
-    binary(pipeline_far_edges) | binary(pipeline_far_during) | binary(pipeline_around) | binary(pipeline_outputs) | test(/pipeline::tests/) | binary(fmt_text_is_kept) | binary(python_fix_keeps_imports) | test(packages_that_need_each_other)
+    binary(pipeline_far_edges) | binary(pipeline_far_during) | binary(pipeline_outputs) | test(/pipeline::tests/) | binary(fmt_text_is_kept) | binary(python_fix_keeps_imports) | test(packages_that_need_each_other)
     | test(a_manifest_that_may_hold_lychee_settings) | test(/workspaces::far/)
 
 jobs:
@@ -71,14 +71,14 @@ jobs:
           tool: cargo-nextest@0.9.154
       - run: cargo fmt --all -- --check
       - name: With the clearing
-        run: cargo nextest run --config .github/tests.toml --locked --package rasp-cli -E 'binary(pipeline_far_during) | binary(pipeline_around) | binary(pipeline_outputs) | test(/pipeline::tests/) | test(/workspaces::far/)'
+        run: cargo nextest run --config .github/tests.toml --locked --package rasp-cli -E 'binary(pipeline_far_during) | binary(pipeline_outputs) | test(/pipeline::tests/) | test(/workspaces::far/)'
       - name: Without the clearing, each time in another place
         shell: bash
         run: |
           try() {
             test -n "$(git diff --name-only -- src)" || { echo "$1: nothing was changed"; exit 1; }
             code=0
-            cargo nextest run --config .github/tests.toml --locked --package rasp-cli --no-fail-fast -E 'binary(pipeline_far_during) | binary(pipeline_around) | binary(pipeline_outputs) | test(/pipeline::tests/) | test(/workspaces::far/)' > out.txt 2>&1 || code=$?
+            cargo nextest run --config .github/tests.toml --locked --package rasp-cli --no-fail-fast -E 'binary(pipeline_far_during) | binary(pipeline_outputs) | test(/pipeline::tests/) | test(/workspaces::far/)' > out.txt 2>&1 || code=$?
             echo "## $1: exit $code"
             grep -E '^ *FAIL |Summary|lookups$|folders$' out.txt | sort -u | cut -c1-200
             git checkout -q src

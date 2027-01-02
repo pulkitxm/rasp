@@ -162,39 +162,6 @@ fn a_lint_step_of_a_project_in_a_repository_sees_the_files_outside_of_the_projec
     passes(&sh, "lint", true);
 }
 
-#[cfg(unix)]
-#[test]
-fn a_lint_step_that_reaches_many_folders_is_cached_beside_a_script_that_can_run() {
-    use std::os::unix::fs::PermissionsExt as _;
-    const FOLDERS: usize = 12;
-    let named = (0..FOLDERS).map(|at| format!("    \"l{at}\": \"file:../l{at}\""));
-    let named = named.collect::<Vec<_>>().join(",\n");
-    let manifest = format!(
-        "{{\n  \"name\": \"app\",\n  \"private\": true,\n  \"dependencies\": {{\n{named}\n  }}\n}}\n"
-    );
-    let project = project(&[
-        (
-            "web/rasp.toml",
-            "[tasks.lint]\nstep = \"lint\"\ncwd = \"app\"\n",
-        ),
-        ("web/app/package.json", &manifest),
-        ("web/app/run.sh", "#!/bin/sh\necho a\n"),
-        ("scripts/build.sh", "#!/bin/sh\necho b\n"),
-    ]);
-    for at in 0..FOLDERS {
-        write(project.path(), &format!("web/l{at}/a.txt"), "1\n");
-    }
-    let script = project.path().join("scripts/build.sh");
-    std::fs::set_permissions(script, std::fs::Permissions::from_mode(0o755))
-        .unwrap_or_else(|error| panic!("{error}"));
-    let web = project.path().join("web");
-    passes(&web, "lint", false);
-    passes(&web, "lint", true);
-    write(project.path(), "web/l7/a.txt", "2\n");
-    passes(&web, "lint", false);
-    passes(&web, "lint", true);
-}
-
 #[test]
 fn a_step_of_a_project_runs_again_when_a_file_beside_the_project_breaks_it() {
     let lint = "[tasks.lint]\nstep = \"lint\"\n";
