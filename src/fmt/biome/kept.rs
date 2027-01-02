@@ -174,7 +174,8 @@ fn has_every_mark(signs: Signs, before: &str, after: &str) -> bool {
     let (mut at, mut at_after) = (0, 0);
     while let Some(next) = memchr::memchr(sign, before.as_bytes().get(at..).unwrap_or_default()) {
         at += next;
-        let Some(mark) = signs.mark(before.get(at..).unwrap_or_default()) else {
+        let rest = before.get(at..).unwrap_or_default();
+        let Some(mark) = signs.mark(rest) else {
             at += 1;
             continue;
         };
@@ -186,8 +187,8 @@ fn has_every_mark(signs: Signs, before: &str, after: &str) -> bool {
         at_after += found;
         if !mark.starts_with("/*") {
             let line = lines.rest_of_line(at);
-            let line_after = lines_after.rest_of_line(at_after);
-            if line_after.len() > line.len() && line_after.starts_with(line) {
+            let printed = lines_after.rest_of_line(at_after);
+            if printed.len() > line.len() && printed.starts_with(line) {
                 return false;
             }
         }
@@ -234,12 +235,12 @@ pub(super) fn lost_comment<L: Language>(
         return None;
     }
     let found = comments(&parse(&with_newlines(after)));
-    let lost = first_missing(signs, wanted, found)?;
+    let lost = first_missing(signs, wanted, &found)?;
     Some(Lost::new("comment", &lost.text, text, lost.start))
 }
 
-fn first_missing(signs: Signs, wanted: Vec<Comment>, found: Vec<Comment>) -> Option<Comment> {
-    let mut counts = counted(&found);
+fn first_missing(signs: Signs, wanted: Vec<Comment>, found: &[Comment]) -> Option<Comment> {
+    let mut counts = counted(found);
     let missing: Vec<Comment> = wanted
         .into_iter()
         .filter(|comment| !take(&mut counts, &comment.text))
@@ -248,7 +249,7 @@ fn first_missing(signs: Signs, wanted: Vec<Comment>, found: Vec<Comment>) -> Opt
         return None;
     }
     let mut joined = counted(&missing);
-    for comment in &found {
+    for comment in found {
         if take(&mut counts, &comment.text)
             && let Some(parts) = comments_alone(signs, &comment.text, &joined)
         {
