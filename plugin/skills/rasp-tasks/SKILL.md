@@ -14,7 +14,7 @@ rasp tasks
 rasp plan
 ```
 
-`rasp plan` prints what a run would do and why a task is not cached. It runs nothing.
+`rasp plan` prints what a run would do, and why an `uncached` task is never cached. `run` means that it has not passed yet with these inputs. It runs nothing.
 
 ## Write them
 

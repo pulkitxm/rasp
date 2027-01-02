@@ -1415,3 +1415,51 @@ fn a_task_of_every_package_runs_in_the_root_package_too() {
     assert_eq!(ids, ["t#part", "t#top"], "{plan}");
     assert!(ok(root, &["run", "t"]).contains("2 passed"), "both ran");
 }
+
+#[test]
+fn plan_says_why_a_task_is_not_cached() {
+    let dir = repo();
+    let root = dir.path();
+    write(
+        root,
+        "rasp.toml",
+        r#"
+[tasks.off]
+run = "echo off"
+cache = false
+
+[tasks.bare]
+run = "echo bare"
+
+[tasks.after]
+run = "echo after"
+deps = ["bare"]
+inputs = ["rasp.toml"]
+
+[tasks.kept]
+run = "echo kept"
+inputs = ["rasp.toml"]
+
+[pipelines.all]
+tasks = ["off", "after", "kept"]
+"#,
+    );
+    let plan: Value = serde_json::from_str(&ok(root, &["plan", "all", "--json"])).unwrap();
+    let nodes = plan["nodes"].as_array().unwrap();
+    let shown = ok(root, &["plan", "all"]);
+    for (id, reason) in [
+        ("off", "`cache = false`"),
+        ("bare", "no `inputs`"),
+        ("after", "`bare` is not cached"),
+    ] {
+        let node = nodes.iter().find(|n| n["id"] == id).unwrap();
+        assert_eq!(node["reason"], reason, "{plan}");
+        let line = shown
+            .lines()
+            .find(|line| line.split_whitespace().next() == Some(id))
+            .unwrap();
+        assert!(line.ends_with(&format!("(not cached: {reason})")), "{line}");
+    }
+    let kept = nodes.iter().find(|n| n["id"] == "kept").unwrap();
+    assert!(kept["reason"].is_null(), "{plan}");
+}

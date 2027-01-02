@@ -206,7 +206,7 @@ const sections: Section[] = [
         code: '[tasks.build]\nrun = "npm run build"\ndeps = ["^build"]\nworkspaces = true',
       },
       {
-        code: "$ rasp plan build\ntask build: 3 tasks, 3 would run, 0 cached, up to 14 at once\nlevel 1\n  build#@acme/utils  uncached  npm run build\nlevel 2\n  build#@acme/ui     uncached  npm run build  <- build#@acme/utils\nlevel 3\n  build#@acme/web    uncached  npm run build  <- build#@acme/ui\nPlanned 3 tasks in 11ms",
+        code: "$ rasp plan build\ntask build: 3 tasks, 3 would run, 0 cached, up to 14 at once\nlevel 1\n  build#@acme/utils  uncached  npm run build  (not cached: no `inputs`)\nlevel 2\n  build#@acme/ui     uncached  npm run build  <- build#@acme/utils  (not cached: no `inputs`)\nlevel 3\n  build#@acme/web    uncached  npm run build  <- build#@acme/ui  (not cached: no `inputs`)\nPlanned 3 tasks in 11ms",
       },
       "The cache follows the graph too: when utils changes, the cached tasks of ui and web run again, also without `^build`, because their manifests name it. See [Pipelines](/docs/pipelines/) for caching, `--affected` runs and reports.",
     ],
