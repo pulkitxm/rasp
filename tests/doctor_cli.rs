@@ -785,3 +785,15 @@ fn a_python_file_named_like_an_option_is_only_a_file() {
         assert_eq!(std::fs::read_to_string(root.join(name)).unwrap(), source);
     }
 }
+
+#[cfg(feature = "python")]
+#[test]
+fn a_python_script_without_an_ending_is_judged() {
+    let (_dir, root) = project(&[(
+        "tool",
+        "#!/usr/bin/env python3\nimport os\n\nx = eval(input())",
+    )]);
+    let report = report(&root, &[]);
+    assert_eq!(engine(&report, "ruff")["status"], "ran", "{report}");
+    assert_eq!(finding(&report, "ruff/F401")["path"], "tool", "{report}");
+}
