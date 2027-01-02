@@ -2910,6 +2910,186 @@ const SEEN_FROM_BELOW: &[Case] = &[
     },
 ];
 
+const REACHED_BY_COMMANDS: &[Case] = &[
+    Case {
+        name: "commands: the folder above",
+        config: "[tasks.test]\nrun = \"git -C .. --version\"\ncache = true\ncwd = \"app\"\n",
+        files: &[("app/a.txt", "a\n"), (OTHER, "a\n")],
+        changes: &[OTHER],
+        ..APP
+    },
+    Case {
+        name: "commands: a script that goes to the folder above",
+        config: "[tasks.test]\nrun = \"git --version || npm run build\"\ncache = true\ncwd = \"app\"\n",
+        files: &[
+            (
+                "app/package.json",
+                r#"{"name": "app", "scripts": {"build": "npm run js", "js": "cd .. && node tools/build.js"}}"#,
+            ),
+            (OTHER, "a\n"),
+        ],
+        changes: &[OTHER],
+        ..APP
+    },
+    Case {
+        name: "commands: a script that is not run",
+        config: "[tasks.test]\nrun = \"git --version || npm run lint\"\ncache = true\ncwd = \"app\"\n",
+        files: &[
+            (
+                "app/package.json",
+                r#"{"name": "app", "scripts": {"build": "cd .. && node tools/build.js", "lint": "eslint ."}}"#,
+            ),
+            ("tools/build.js", "1;\n"),
+        ],
+        keeps: &["tools/build.js"],
+        ..APP
+    },
+    Case {
+        name: "commands: another package of the workspace",
+        config: "[tasks.test]\nrun = \"git --version || cargo test -p b\"\ncache = true\ncwd = \"app\"\n",
+        files: &[
+            (
+                "Cargo.toml",
+                "[workspace]\nmembers = [\"app\", \"b\", \"c\"]\n",
+            ),
+            ("app/Cargo.toml", cargo!("app", "")),
+            ("b/Cargo.toml", cargo!("b", "")),
+            ("b/src/lib.rs", "pub const B: u32 = 1;\n"),
+            ("c/Cargo.toml", cargo!("c", "")),
+            ("c/src/lib.rs", "pub const C: u32 = 1;\n"),
+        ],
+        changes: &["b/src/lib.rs"],
+        keeps: &["c/src/lib.rs"],
+        ..APP
+    },
+    Case {
+        name: "commands: every package of the workspace",
+        config: "[tasks.test]\nrun = \"git --version || cargo test --workspace\"\ncache = true\ncwd = \"app\"\n",
+        files: &[
+            ("Cargo.toml", "[workspace]\nmembers = [\"app\", \"c\"]\n"),
+            ("app/Cargo.toml", cargo!("app", "")),
+            ("c/Cargo.toml", cargo!("c", "")),
+            ("c/src/lib.rs", "pub const C: u32 = 1;\n"),
+            (OTHER, "a\n"),
+        ],
+        changes: &["c/src/lib.rs", OTHER],
+        ..APP
+    },
+    Case {
+        name: "commands: settings that choose the files around them",
+        config: "[tasks.test]\nrun = \"git --version || tsc -p ../conf/tsconfig.json\"\ncache = true\ncwd = \"app\"\n",
+        files: &[
+            ("app/a.ts", "export const a = 1;\n"),
+            ("conf/tsconfig.json", "{}\n"),
+            ("conf/a.ts", "export const a = 1;\n"),
+        ],
+        changes: &["conf/tsconfig.json", "conf/a.ts"],
+        ..APP
+    },
+    Case {
+        name: "cargo: the manifests of every member",
+        files: &[
+            (
+                "Cargo.toml",
+                "[workspace]\nmembers = [\"app\", \"crates/*\"]\nexclude = [\"crates/out\"]\n",
+            ),
+            ("app/Cargo.toml", cargo!("app", "")),
+            ("crates/b/Cargo.toml", cargo!("b", "")),
+            ("crates/b/src/lib.rs", "pub const B: u32 = 1;\n"),
+            ("crates/out/Cargo.toml", cargo!("out", "")),
+        ],
+        changes: &["crates/b/Cargo.toml"],
+        keeps: &["crates/b/src/lib.rs", "crates/out/Cargo.toml"],
+        ..APP
+    },
+    Case {
+        name: "go: go.mod and go.sum of every module of the workspace",
+        files: &[
+            ("go.work", "go 1.24\n\nuse (\n\t./app\n\t./b\n)\n"),
+            ("app/go.mod", "module shop.example/app\n\ngo 1.24\n"),
+            ("app/a.go", "package app\n"),
+            ("b/go.mod", "module shop.example/b\n\ngo 1.24\n"),
+            ("b/go.sum", "\n"),
+            ("b/b.go", "package b\n"),
+            ("c/go.mod", "module shop.example/c\n\ngo 1.24\n"),
+        ],
+        changes: &["b/go.mod", "b/go.sum"],
+        keeps: &["b/b.go", "c/go.mod"],
+        ..APP
+    },
+    Case {
+        name: "cargo: parts of a needed crate that only its own tests read",
+        files: &[
+            ("app/Cargo.toml", cargo!("app", "b = { path = \"../b\" }")),
+            (
+                "b/Cargo.toml",
+                "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\nmembers = [\".\", \"inner\"]\n",
+            ),
+            (
+                "b/src/lib.rs",
+                "#![doc = include_str!(\"../GUIDE.md\")]\npub const B: &str = include_str!(\"../tests/used.txt\");\n",
+            ),
+            ("b/build.rs", "fn main() {}\n"),
+            ("b/GUIDE.md", "b\n"),
+            ("b/README.md", "b\n"),
+            ("b/tests/used.txt", "b\n"),
+            ("b/tests/b.rs", "#[test]\nfn b() {}\n"),
+            ("b/benches/b.rs", "fn main() {}\n"),
+            ("b/examples/b.rs", "fn main() {}\n"),
+            ("b/inner/Cargo.toml", cargo!("inner", "")),
+            ("b/inner/src/lib.rs", "pub const C: u32 = 1;\n"),
+        ],
+        changes: &[
+            "b/src/lib.rs",
+            "b/build.rs",
+            "b/GUIDE.md",
+            "b/tests/used.txt",
+            "b/Cargo.toml",
+        ],
+        keeps: &[
+            "b/README.md",
+            "b/tests/b.rs",
+            "b/benches/b.rs",
+            "b/examples/b.rs",
+            "b/inner/src/lib.rs",
+        ],
+        ..APP
+    },
+    Case {
+        name: "go: parts of a needed module that only its own tests read",
+        files: &[
+            (
+                "app/go.mod",
+                "module shop.example/app\n\ngo 1.24\n\nrequire shop.example/b v0.0.0\n\nreplace shop.example/b => ../b\n",
+            ),
+            ("app/a.go", "package app\n\nimport _ \"shop.example/b\"\n"),
+            ("b/go.mod", "module shop.example/b\n\ngo 1.24\n"),
+            (
+                "b/b.go",
+                "package b\n\nimport \"embed\"\n\n//go:embed testdata/page.html\nvar Files embed.FS\n",
+            ),
+            ("b/b_test.go", "package b\n"),
+            ("b/testdata/page.html", "<p>\n"),
+            ("b/testdata/other.html", "<p>\n"),
+        ],
+        changes: &["b/b.go", "b/go.mod", "b/testdata/page.html"],
+        keeps: &["b/b_test.go", "b/testdata/other.html"],
+        ..APP
+    },
+    Case {
+        name: "ways: a test of another package that the code names",
+        files: &[
+            ("app/Cargo.toml", cargo!("app", "")),
+            ("app/src/lib.rs", "include!(\"../../b/tests/shared.rs\");\n"),
+            ("b/Cargo.toml", cargo!("b", "")),
+            ("b/src/lib.rs", "\n"),
+            ("b/tests/shared.rs", "\n"),
+        ],
+        changes: &["b/tests/shared.rs"],
+        ..APP
+    },
+];
+
 const ALL: &[&[Case]] = &[
     SWIFT,
     PATCHES,
@@ -2931,6 +3111,7 @@ const ALL: &[&[Case]] = &[
     ON_THE_WAY,
     NAMED_FROM_THE_TOP,
     SEEN_FROM_BELOW,
+    REACHED_BY_COMMANDS,
 ];
 
 fn text(bytes: &[u8]) -> String {

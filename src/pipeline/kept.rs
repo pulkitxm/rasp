@@ -10,7 +10,7 @@ use super::cache::{self, Content, LOCKS};
 use super::scene::{Look, changed, looks};
 use super::{Hashed, Read};
 use crate::cache::{Mark, mark};
-use crate::workspaces::far::{Direct, Place};
+use crate::workspaces::far::{Direct, Place, Why};
 
 const IGNORES: &str = ".gitignore";
 
@@ -147,6 +147,8 @@ pub(super) struct Next {
     pub(super) folder: usize,
     pub(super) place: usize,
     pub(super) is_in_part: bool,
+    pub(super) is_a_list: bool,
+    pub(super) is_last: bool,
 }
 
 #[derive(Debug, Default)]
@@ -374,19 +376,22 @@ impl Hashes {
 
     pub(super) fn steps(
         &mut self,
-        named: String,
+        (named, own): (String, &Path),
         direct: &Direct,
-        chosen: impl Fn(&Place) -> Hashed,
+        chosen: impl Fn(&Place) -> (Hashed, bool),
     ) -> Arc<Steps> {
+        let is_around = |folder: &Path| own.starts_with(folder);
         let files = direct.files.iter().map(|path| self.paths.number(path));
         let files = files.collect();
         let next = direct.places.iter().map(|place| {
             let folder = self.paths.number(&place.dir);
-            let mut others = place.others.iter();
+            let (wanted, is_in_part) = chosen(place);
             Next {
                 folder,
-                place: self.place(chosen(place)),
-                is_in_part: others.any(|other| super::leaves_out_a_part(other)),
+                place: self.place(wanted),
+                is_in_part,
+                is_a_list: place.why == Why::List,
+                is_last: place.why == Why::Seen && is_around(&place.dir),
             }
         });
         Arc::new(Steps {
@@ -481,7 +486,7 @@ mod tests {
             dir: top.join("ui"),
             inputs: inputs.iter().map(|input| (*input).to_owned()).collect(),
             outputs: Vec::new(),
-            takes_ignored: false,
+            reach: super::super::Reach::Shown,
         }
     }
 

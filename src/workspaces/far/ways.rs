@@ -66,6 +66,10 @@ fn word_before(text: &[u8]) -> String {
     String::from_utf8_lossy(word).to_ascii_lowercase()
 }
 
+pub(super) fn writes_to(option: &str) -> bool {
+    WRITES.contains(&option.to_ascii_lowercase().as_str())
+}
+
 fn is_written(before: &[u8]) -> bool {
     let ends_with_an_arrow = before.trim_ascii_end().ends_with(b">");
     let is_apart = before
@@ -149,7 +153,52 @@ fn joined(folder: &str, path: &str) -> Option<String> {
     (leads_somewhere && !is_installed).then(|| parts.join("/"))
 }
 
+const UNREAD_BY_OTHERS: [&[u8]; 4] = [b"tests/", b"benches/", b"examples/", b".md"];
+
+fn inside(file: &str, text: &[u8], found: &mut BTreeSet<String>) {
+    let folder = file.rsplit_once('/').map_or("", |(folder, _)| folder);
+    let mut add = |folder: &str, path: &str| {
+        let path = joined(folder, whole_folders(path));
+        let path = path.filter(|path| !path.starts_with("../"));
+        found.extend(path.map(|path| format!("./{path}")));
+    };
+    if end_of(file) == "go" {
+        for at in memchr::memmem::find_iter(text, "//go:embed ") {
+            let line = text.get(at..).unwrap_or_default();
+            let line = line.split(|byte| *byte == b'\n').next().unwrap_or_default();
+            let line = String::from_utf8_lossy(line);
+            for pattern in line.split_whitespace().skip(1) {
+                let pattern = pattern.trim_matches(['"', '`']);
+                let pattern = pattern.strip_prefix("all:").unwrap_or(pattern);
+                add(folder, super::without_glob(pattern));
+            }
+        }
+        return;
+    }
+    for sign in UNREAD_BY_OTHERS {
+        for at in memchr::memmem::find_iter(text, sign) {
+            let before = text.get(..at).unwrap_or_default();
+            let start = before.iter().rposition(|byte| is_an_edge(*byte));
+            let Some(start) = start.filter(|at| matches!(before.get(*at), Some(b'"' | b'=')))
+            else {
+                continue;
+            };
+            let rest = text.get(start + 1..).unwrap_or_default();
+            let length = rest.iter().position(|byte| is_an_edge(*byte));
+            let path = rest.get(..length.unwrap_or(rest.len())).unwrap_or_default();
+            if let Ok(path) = std::str::from_utf8(path) {
+                let path = path.trim_start_matches('/');
+                add(folder, path);
+                add("", path);
+            }
+        }
+    }
+}
+
 pub(crate) fn out_of(file: &str, text: &[u8], found: &mut BTreeSet<String>) {
+    if matches!(end_of(file), "go" | "rs") {
+        inside(file, text, found);
+    }
     if !may_name_others(file) || memchr::memmem::find(text, b"../").is_none() {
         return;
     }
@@ -304,6 +353,35 @@ mod tests {
                 &["../Gemfile.b"],
             ),
             ("a.css", "@import url(../b/c.css?x);", &["../b/c.css"]),
+        ] {
+            assert_eq!(found(file, text), wanted, "{file}: {text}");
+        }
+    }
+
+    #[test]
+    fn a_package_names_files_of_its_own_that_others_do_not_read() {
+        for (file, text, wanted) in [
+            (
+                "src/lib.rs",
+                "#![doc = include_str!(\"../README.md\")]",
+                &["./README.md"][..],
+            ),
+            (
+                "src/a/b.rs",
+                "include!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/tests/data.rs\"));",
+                &["./src/a/tests/data.rs", "./tests/data.rs"],
+            ),
+            (
+                "build.rs",
+                "println!(\"cargo:rerun-if-changed=examples/a.txt\");",
+                &["./examples/a.txt"],
+            ),
+            ("src/lib.rs", "// see tests/a.rs and README.md", &[]),
+            (
+                "web/web.go",
+                "//go:embed testdata/*.html \"all:static\"\nvar files embed.FS",
+                &["./web/static", "./web/testdata"],
+            ),
         ] {
             assert_eq!(found(file, text), wanted, "{file}: {text}");
         }

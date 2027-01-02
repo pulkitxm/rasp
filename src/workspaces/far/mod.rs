@@ -1,5 +1,6 @@
 mod above;
 mod code;
+pub(crate) mod commands;
 mod manifests;
 mod names;
 pub(crate) mod ways;
@@ -13,6 +14,7 @@ use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use serde_json::Value as Json;
 
+pub(crate) use self::above::is_of_tests;
 use self::manifests::Format;
 use self::names::Names;
 use super::{Upstream, Workspace, detect, global_files};
@@ -188,7 +190,15 @@ impl Mentions {
 pub(crate) struct Place {
     pub(crate) dir: PathBuf,
     pub(crate) others: Vec<String>,
-    pub(crate) is_a_guess: bool,
+    pub(crate) why: Why,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Why {
+    Named,
+    Member,
+    Seen,
+    List,
 }
 
 const MADE_BY_TOOLS: [&str; 8] = [
@@ -234,12 +244,16 @@ fn made_in(folder: &Path) -> Vec<String> {
 }
 
 impl Place {
-    fn new(dir: PathBuf, mut others: Vec<String>, is_a_guess: bool) -> Self {
+    fn new(dir: PathBuf, mut others: Vec<String>, why: Why) -> Self {
         others.extend(made_in(&dir));
+        Self { dir, others, why }
+    }
+
+    const fn list(dir: PathBuf, files: Vec<String>) -> Self {
         Self {
             dir,
-            others,
-            is_a_guess,
+            others: files,
+            why: Why::List,
         }
     }
 }
@@ -525,6 +539,8 @@ struct Memory {
     plugins_of_gradle: BTreeMap<PathBuf, Arc<[(String, String)]>>,
     packages_of_go: BTreeMap<PathBuf, Arc<above::PackageOfGo>>,
     gems_in: BTreeMap<PathBuf, Arc<BTreeMap<String, PathBuf>>>,
+    manifests_of_crates: BTreeMap<PathBuf, Arc<[String]>>,
+    left_aside: BTreeMap<PathBuf, Arc<[String]>>,
 }
 
 #[derive(Debug, Default)]
@@ -1112,10 +1128,15 @@ impl Reader<'_> {
             }
             others.push(without(own));
         }
+        let why = if way == Way::Seen {
+            Why::Seen
+        } else {
+            Why::Named
+        };
         _ = self
             .found
             .places
-            .insert(Place::new(path.to_path_buf(), others, way == Way::Seen));
+            .insert(Place::new(path.to_path_buf(), others, why));
     }
 
     fn upstream(&mut self, upstream: &Upstream) {
@@ -1126,7 +1147,10 @@ impl Reader<'_> {
         if let Ok(own) = self.dir.strip_prefix(&dir) {
             others.push(without(own));
         }
-        _ = self.found.places.insert(Place::new(dir, others, true));
+        _ = self
+            .found
+            .places
+            .insert(Place::new(dir, others, Why::Member));
     }
 
     fn follow_aliases(&mut self) {
@@ -1167,10 +1191,102 @@ impl Reader<'_> {
             .map(Path::to_path_buf)
     }
 
+    fn whole(&mut self, folder: &Path) {
+        let top = self.top.as_deref().unwrap_or(&self.dir);
+        let found = real(folder).filter(|folder| folder.starts_with(top));
+        let Some(folder) = found.filter(|folder| !is_of_the_system(folder)) else {
+            return;
+        };
+        if let Ok(own) = self.dir.strip_prefix(&folder)
+            && !own.as_os_str().is_empty()
+        {
+            let others = vec![without(own)];
+            _ = self
+                .found
+                .places
+                .insert(Place::new(folder, others, Why::Seen));
+        }
+    }
+
+    fn whole_workspace(&mut self) {
+        const SIGNS: [&str; 7] = [
+            "go.work",
+            "lerna.json",
+            "nx.json",
+            "rush.json",
+            "settings.gradle",
+            "settings.gradle.kts",
+            "turbo.json",
+        ];
+        let is_one = |folder: &Path| {
+            detect::declares(folder) || SIGNS.iter().any(|name| folder.join(name).is_file())
+        };
+        if is_one(&self.dir) {
+            return;
+        }
+        let above = self.folders_above();
+        let found = above.iter().find(|folder| is_one(folder));
+        if let Some(folder) = found.or_else(|| above.last()) {
+            self.whole(folder);
+        }
+    }
+
+    fn package_by_name(&mut self, name: &str) {
+        let of_node = self
+            .own("package.json")
+            .and_then(crate::lenient_json::parse);
+        let of_node = of_node.as_ref().and_then(|json| json.get("name")?.as_str());
+        let of_cargo = self.own("Cargo.toml");
+        let of_cargo = of_cargo.and_then(|text| text.parse::<toml::Table>().ok());
+        let of_cargo = of_cargo
+            .as_ref()
+            .and_then(|table| table.get("package")?.get("name")?.as_str());
+        if of_node == Some(name) || of_cargo == Some(name) {
+            return;
+        }
+        let found = self.folders_above().into_iter().find_map(|folder| {
+            let loaded = self.known.workspace_at(&folder)?;
+            let members = loaded.as_ref().as_ref().ok()?;
+            let index = members.names.get(name)?;
+            Some(members.with_what_they_need(&BTreeSet::from([*index])))
+        });
+        let Some(found) = found else {
+            self.whole_workspace();
+            return;
+        };
+        for upstream in found {
+            self.upstream(&upstream);
+        }
+    }
+
+    fn inside(&mut self, path: &Path) {
+        let Some(path) = real(path).filter(|path| path.starts_with(&self.dir)) else {
+            return;
+        };
+        if path.is_file() {
+            _ = self.found.files.insert(path);
+        } else if path != self.dir {
+            let place = Place::new(path, Vec::new(), Why::Seen);
+            _ = self.found.places.insert(place);
+        }
+    }
+
     fn follow_ways(&mut self, ways: &BTreeSet<String>) {
         let mut seen = BTreeSet::new();
-        let start = ways.iter().map(|way| (self.dir.clone(), way.clone()));
-        let mut left: Vec<(PathBuf, String)> = start.collect();
+        let mut left: Vec<(PathBuf, String)> = Vec::new();
+        for way in ways {
+            if way == commands::WHOLE {
+                self.whole_workspace();
+            } else if let Some(name) = way.strip_prefix(commands::PACKAGE) {
+                self.package_by_name(name);
+            } else if way.ends_with("..") {
+                self.whole(&self.dir.join(way));
+            } else if let Some(inner) = way.strip_prefix("./") {
+                self.inside(&self.dir.join(inner));
+            } else {
+                left.push((self.dir.clone(), way.clone()));
+            }
+        }
         for path in std::mem::take(&mut self.searched) {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
             left.push((folder_of(&path), name.into_owned()));
@@ -1199,16 +1315,28 @@ impl Reader<'_> {
                 continue;
             }
             let is_a_folder = target.is_dir();
+            let chooses_files = !is_a_folder
+                && manifests::format_of(&target.to_string_lossy())
+                    .is_some_and(Format::chooses_the_files_around);
+            if chooses_files && let Some(around) = target.parent() {
+                let place = Place::new(around.to_path_buf(), Vec::new(), Why::Seen);
+                if self.dir.starts_with(around) {
+                    self.whole(around);
+                } else {
+                    _ = self.found.places.insert(place);
+                }
+                continue;
+            }
             if let Some(package) = self.package_around(&target) {
-                let place = Place::new(package, Vec::new(), true);
+                let place = Place::new(package, Vec::new(), Why::Seen);
                 _ = self.found.places.insert(place);
             } else if is_a_folder && !is_made(&target) {
-                let place = Place::new(target, Vec::new(), true);
+                let place = Place::new(target, Vec::new(), Why::Seen);
                 _ = self.found.places.insert(place);
             } else if let Some(folder) = ways::folder_of_headers(&target)
                 && !self.dir.starts_with(folder)
             {
-                let place = Place::new(folder.to_path_buf(), Vec::new(), true);
+                let place = Place::new(folder.to_path_buf(), Vec::new(), Why::Seen);
                 _ = self.found.places.insert(place);
             } else if !is_a_folder {
                 let text = rasp_write::read(&target).unwrap_or_default();
@@ -1234,7 +1362,7 @@ impl Reader<'_> {
         let base = self.top.as_deref().unwrap_or(&self.dir);
         let dir = package_of(target, base);
         if !self.dir.starts_with(&dir) {
-            let place = Place::new(dir.clone(), Vec::new(), false);
+            let place = Place::new(dir.clone(), Vec::new(), Why::Named);
             _ = self.found.places.insert(place);
             return Some(dir);
         }

@@ -8,8 +8,8 @@ use serde_json::Value as Json;
 use super::manifests::PARTS_OF_NODE;
 use super::manifests::{self, Format, Project};
 use super::{
-    Aliases, Known, Members, Place, Reader, Sources, every_file, holds_a_package, is_of_the_system,
-    read, real,
+    Aliases, Known, Members, Place, Reader, Sources, Why, every_file, holds_a_package,
+    is_of_the_system, read, real, without,
 };
 use crate::workspaces::{self, detect};
 
@@ -38,7 +38,14 @@ type Searched = (fn(Format) -> bool, &'static [&'static str]);
 const FOUND_BY_SEARCH: [Searched; 6] = [
     (
         |_| true,
-        &[".editorconfig", ".mise.toml", ".tool-versions", "mise.toml"],
+        &[
+            ".editorconfig",
+            ".gitignore",
+            ".ignore",
+            ".mise.toml",
+            ".tool-versions",
+            "mise.toml",
+        ],
     ),
     (
         |format| matches!(format, Format::Node | Format::TypeScript),
@@ -46,6 +53,7 @@ const FOUND_BY_SEARCH: [Searched; 6] = [
             ".babelrc*",
             ".cspell.json",
             ".browserslistrc",
+            ".eslintignore",
             ".eslintrc*",
             ".mocharc*",
             ".node-version",
@@ -55,6 +63,7 @@ const FOUND_BY_SEARCH: [Searched; 6] = [
             ".oxlintrc*",
             ".pnpmfile.cjs",
             ".postcssrc*",
+            ".prettierignore",
             ".prettierrc*",
             ".stylelintrc*",
             ".yarnrc.yml",
@@ -279,6 +288,53 @@ struct Wanted {
     of_the_workspace: Vec<String>,
 }
 
+const READ_WHOLE: [&str; 11] = [
+    "CMakeLists.txt",
+    "Package.swift",
+    "binding.gyp",
+    "build.gradle",
+    "build.gradle.kts",
+    "composer.json",
+    "package.json",
+    "pom.xml",
+    "pubspec.yaml",
+    "pyproject.toml",
+    "setup.py",
+];
+
+const OF_TESTS_IN_GO: [&str; 2] = ["!**/*_test.go", "!**/testdata/**"];
+
+const OF_TESTS_IN_CARGO: [&str; 4] = ["!*.md", "!benches/**", "!examples/**", "!tests/**"];
+
+pub(crate) fn is_of_tests(input: &str) -> bool {
+    OF_TESTS_IN_GO.contains(&input) || OF_TESTS_IN_CARGO.contains(&input)
+}
+
+fn members_of_cargo(folder: &Path, table: &toml::Table) -> Vec<PathBuf> {
+    let listed = |name: &str| -> Vec<&str> {
+        let all = table
+            .get("workspace")
+            .and_then(|workspace| workspace.get(name)?.as_array());
+        let all = all.into_iter().flatten();
+        all.filter_map(toml::Value::as_str).collect()
+    };
+    let left_out: Vec<PathBuf> = listed("exclude")
+        .into_iter()
+        .map(|path| folder.join(path))
+        .collect();
+    let members = listed("members").into_iter();
+    let members = members.flat_map(|pattern| expanded(folder, pattern));
+    let members = members
+        .filter(|path| !left_out.iter().any(|out| path.starts_with(out)))
+        .filter(|path| path.join("Cargo.toml").is_file());
+    let mut members: Vec<PathBuf> = members
+        .filter_map(|path| Some(path.strip_prefix(folder).ok()?.to_path_buf()))
+        .collect();
+    members.sort();
+    members.dedup();
+    members
+}
+
 fn is_from_elsewhere(manifest: &toml::Table, found: &mut Wanted) -> bool {
     let mut is_one = false;
     for (name, value) in manifest {
@@ -440,6 +496,66 @@ impl Known {
         found
     }
 
+    fn manifests_of_crates(&self, folder: &Path, root: &toml::Table) -> Arc<[String]> {
+        let known = self.memory(|memory| memory.manifests_of_crates.get(folder).cloned());
+        if let Some(known) = known {
+            return known;
+        }
+        let found = members_of_cargo(folder, root).into_iter().map(|path| {
+            let path = path.join("Cargo.toml");
+            path.to_string_lossy().replace('\\', "/")
+        });
+        let found: Arc<[String]> = found.collect();
+        drop(self.memory(|memory| {
+            let known = &mut memory.manifests_of_crates;
+            known.insert(folder.to_path_buf(), Arc::clone(&found))
+        }));
+        found
+    }
+
+    pub(crate) fn left_aside(&self, dir: &Path) -> Arc<[String]> {
+        if let Some(known) = self.memory(|memory| memory.left_aside.get(dir).cloned()) {
+            return known;
+        }
+        let found: Arc<[String]> = self.unread_by_others(dir).unwrap_or_default().into();
+        drop(self.memory(|memory| {
+            let known = &mut memory.left_aside;
+            known.insert(dir.to_path_buf(), Arc::clone(&found))
+        }));
+        found
+    }
+
+    fn unread_by_others(&self, dir: &Path) -> Option<Vec<String>> {
+        let has = |name: &&str| dir.join(name).is_file();
+        let (is_a_crate, is_a_module) = (has(&"Cargo.toml"), has(&"go.mod"));
+        if is_a_crate == is_a_module || READ_WHOLE.iter().any(|name| has(name)) {
+            return None;
+        }
+        if is_a_module {
+            return Some(OF_TESTS_IN_GO.map(str::to_owned).to_vec());
+        }
+        let table = self.toml(&dir.join("Cargo.toml"))?;
+        let part = |part: &str, name: &str| table.get(part)?.get(name)?.as_str();
+        let chosen = [part("lib", "path"), part("package", "build")];
+        let is_plain = chosen.iter().flatten().all(|path| {
+            let path = path.trim_start_matches("./");
+            !path.contains("..")
+                && !["tests/", "benches/", "examples/"]
+                    .iter()
+                    .any(|folder| path.starts_with(folder))
+        });
+        if !is_plain {
+            return None;
+        }
+        let mut found = OF_TESTS_IN_CARGO.map(str::to_owned).to_vec();
+        if table.contains_key("workspace") {
+            let members = members_of_cargo(dir, &table).into_iter();
+            let members = members.filter(|path| !path.as_os_str().is_empty());
+            found.extend(members.map(|path| without(&path)));
+        }
+        Some(found)
+    }
+
     fn package_of_go(&self, folder: &Path, module: &str) -> Arc<PackageOfGo> {
         if let Some(known) = self.memory(|memory| memory.packages_of_go.get(folder).cloned()) {
             return known;
@@ -516,6 +632,7 @@ fn gems_wanted_by(text: &str) -> impl Iterator<Item = String> {
 pub(super) struct GoWorkspace {
     modules: Arc<Aliases>,
     replaced: BTreeMap<String, PathBuf>,
+    manifests: Vec<String>,
 }
 
 fn replaced_below(folder: &Path, text: &str) -> impl Iterator<Item = (String, PathBuf)> {
@@ -536,6 +653,14 @@ impl GoWorkspace {
             let Some(target) = real(&folder.join(&used)) else {
                 continue;
             };
+            for name in ["go.mod", "go.sum"] {
+                let named = Path::new(&used).join(name);
+                if folder.join(&named).is_file() {
+                    let named = named.to_string_lossy().replace('\\', "/");
+                    let named = named.trim_start_matches("./").to_owned();
+                    found.manifests.push(named);
+                }
+            }
             let module = read(&target.join("go.mod")).unwrap_or_default();
             found.replaced.extend(replaced_below(&target, &module));
             let name = detect::go_directives(&module, "module").into_iter().next();
@@ -577,7 +702,7 @@ fn names_in(value: &toml::Value, found: &mut BTreeSet<String>) {
 }
 
 impl Reader<'_> {
-    fn folders_above(&self) -> Vec<PathBuf> {
+    pub(super) fn folders_above(&self) -> Vec<PathBuf> {
         let Some(top) = self.top.as_deref() else {
             return Vec::new();
         };
@@ -804,10 +929,10 @@ impl Reader<'_> {
             left.extend(package.imports.iter().filter_map(below));
             let others = match self.dir.strip_prefix(&folder) {
                 _ if !package.needs_its_folders => vec!["!*/**".to_owned()],
-                Ok(own) => vec![super::without(own)],
+                Ok(own) => vec![without(own)],
                 Err(_) => Vec::new(),
             };
-            let place = Place::new(folder, others, false);
+            let place = Place::new(folder, others, Why::Named);
             _ = self.found.places.insert(place);
         }
     }
@@ -1038,6 +1163,14 @@ impl Reader<'_> {
                 _ = self.found.files.insert(path);
             }
         }
+        let manifests = self.known.manifests_of_crates(&folder, &root);
+        self.list(folder, manifests.to_vec());
+    }
+
+    fn list(&mut self, folder: PathBuf, files: Vec<String>) {
+        if !files.is_empty() {
+            _ = self.found.places.insert(Place::list(folder, files));
+        }
     }
 
     fn settings_of_rust_above(&mut self, above: &[PathBuf]) {
@@ -1131,6 +1264,8 @@ impl Reader<'_> {
         {
             let folder = path.parent().map_or_default(Path::to_path_buf);
             self.files_in(&folder, &["go.work", "go.work.sum"]);
+            let workspace = self.known.workspace_of_go(path);
+            self.list(folder.clone(), workspace.manifests.clone());
             self.place(&folder.join("vendor"));
         }
         let workspace = path
@@ -1235,7 +1370,10 @@ impl Reader<'_> {
             && !is_of_the_system(&dir)
             && self.is_near(&dir)
         {
-            _ = self.found.places.insert(Place::new(dir, Vec::new(), false));
+            _ = self
+                .found
+                .places
+                .insert(Place::new(dir, Vec::new(), Why::Named));
         }
     }
 

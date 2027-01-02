@@ -775,7 +775,7 @@ pub(crate) fn hash_inputs(
         dir: dir.to_path_buf(),
         inputs: inputs.to_vec(),
         outputs: outputs.to_vec(),
-        takes_ignored: false,
+        reach: super::Reach::Shown,
     };
     hash_folder(&wanted, keeps)
 }
@@ -784,12 +784,29 @@ pub(super) fn hash_of_text(text: &str) -> String {
     hex(&Sha256::digest(text.as_bytes()))
 }
 
+fn hash_listed(dir: &Path, names: &[String], keeps: bool) -> Result<Content> {
+    let files = names.iter().map(|name| (name.clone(), dir.join(name)));
+    let files: Vec<(String, PathBuf)> = files.filter(|(_, path)| path.is_file()).collect();
+    let looks = files.iter().map(|(_, path)| look(path)).collect();
+    let (hash, kept) = hash_keeping(&files, keeps)?;
+    Ok(Content {
+        hash,
+        files: files.into_iter().map(|(name, _)| name).collect(),
+        looks,
+        kept: Mutex::new(kept),
+        ..Content::default()
+    })
+}
+
 pub(super) fn hash_folder(wanted: &Hashed, keeps: bool) -> Result<Content> {
     let (dir, inputs, outputs) = (wanted.dir.as_path(), &wanted.inputs, &wanted.outputs);
+    if wanted.reach == super::Reach::Listed {
+        return hash_listed(dir, inputs, keeps);
+    }
     let include = Patterns::new(inputs)?;
     let produced = Patterns::new(outputs)?;
     let mut found = all_inputs(dir)?;
-    if wanted.takes_ignored && found.files.is_empty() {
+    if wanted.reach == super::Reach::Ignored && found.files.is_empty() {
         found = walk(dir, Wanted::Ignored)?.into();
     }
     let manifests = far::manifests_among(&found.files);

@@ -208,6 +208,13 @@ pub(super) fn leads_out(text: &str, depth: usize) -> bool {
 }
 
 impl Format {
+    pub(super) const fn chooses_the_files_around(self) -> bool {
+        matches!(
+            self,
+            Self::Cargo | Self::DotNet | Self::Maven | Self::TypeScript
+        )
+    }
+
     pub(super) const fn needs_a_sign(self) -> bool {
         !matches!(
             self,

@@ -45,7 +45,7 @@ pub(crate) use self::serve::Servers;
 use crate::cli::git_toplevel;
 use crate::style::{Style, duration, plural, visible, visible_lines};
 use crate::workspaces::Upstream;
-use crate::workspaces::far::{self, Place};
+use crate::workspaces::far::{self, Place, Why};
 
 #[derive(Debug, Args)]
 pub(crate) struct Selection {
@@ -306,12 +306,19 @@ fn affected_base(graph: &Graph, loaded: &Loaded) -> Result<Option<String>> {
         .transpose()
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Reach {
+    Shown,
+    Ignored,
+    Listed,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct Hashed {
     dir: PathBuf,
     inputs: Vec<String>,
     outputs: Vec<String>,
-    takes_ignored: bool,
+    reach: Reach,
 }
 
 impl Hashed {
@@ -324,7 +331,7 @@ impl Hashed {
             dir: node.dir.clone(),
             inputs,
             outputs: node.spec.outputs.clone(),
-            takes_ignored: false,
+            reach: Reach::Shown,
         })
     }
 
@@ -335,15 +342,20 @@ impl Hashed {
         has_any.then_some(inputs)
     }
 
-    fn upstream(node: &Node) -> Vec<Self> {
+    fn upstream(node: &Node, far: &far::Known) -> Vec<Self> {
         let Some(inputs) = Self::chosen_elsewhere(node) else {
             return Vec::new();
         };
         let of = |package: &Arc<Upstream>| Self {
             dir: package.dir.clone(),
-            inputs: inputs.iter().chain(&package.others).cloned().collect(),
+            inputs: inputs
+                .iter()
+                .chain(&package.others)
+                .chain(left_aside(node, far, &package.dir).iter())
+                .cloned()
+                .collect(),
             outputs: node.spec.outputs.clone(),
-            takes_ignored: false,
+            reach: Reach::Shown,
         };
         node.upstream.iter().map(of).collect()
     }
@@ -356,12 +368,28 @@ impl Hashed {
             .collect()
     }
 
-    fn of_a_place(node: &Node, chosen: &[String], place: &Place) -> Self {
+    fn of_a_place(node: &Node, far: &far::Known, chosen: &[String], place: &Place) -> Self {
+        if place.why == Why::List {
+            return Self {
+                dir: place.dir.clone(),
+                inputs: place.others.clone(),
+                outputs: Vec::new(),
+                reach: Reach::Listed,
+            };
+        }
+        let aside = match place.why {
+            Why::Seen => Arc::default(),
+            _ => left_aside(node, far, &place.dir),
+        };
+        let others = chosen.iter().chain(&place.others).chain(aside.iter());
         Self {
             dir: place.dir.clone(),
-            inputs: chosen.iter().chain(&place.others).cloned().collect(),
+            inputs: others.cloned().collect(),
             outputs: node.spec.outputs.clone(),
-            takes_ignored: !place.is_a_guess,
+            reach: match place.why {
+                Why::Named => Reach::Ignored,
+                _ => Reach::Shown,
+            },
         }
     }
 
@@ -388,13 +416,20 @@ impl Hashed {
             dir: loaded.root.clone(),
             inputs,
             outputs: node.spec.outputs.clone(),
-            takes_ignored: false,
+            reach: Reach::Shown,
         })
     }
 }
 
 fn leaves_out_a_part(input: &str) -> bool {
-    input.starts_with('!') && !input.starts_with("!**/")
+    input.starts_with('!') && (!input.starts_with("!**/") || far::is_of_tests(input))
+}
+
+fn left_aside(node: &Node, far: &far::Known, dir: &Path) -> Arc<[String]> {
+    if node.spec.run.is_none() || node.spec.inputs.is_some() {
+        return Arc::default();
+    }
+    far.left_aside(dir)
 }
 
 #[derive(Debug, Default)]
@@ -434,6 +469,11 @@ fn steps_from(
     };
     let asked = (wanted.dir.clone(), workspace.map(Path::to_path_buf), ways);
     let direct = hashes.direct(asked, content, |ways| {
+        let named = command.filter(|_| ways.is_some());
+        let ways = match named {
+            Some(command) => Some(far::commands::of_a_task(&wanted.dir, command)),
+            None => ways.clone(),
+        };
         let named = ways.as_ref().map(|ways| {
             let named = machine::known_names(cache, &wanted.dir, content);
             let files = content.files.iter().zip(&content.looks);
@@ -449,8 +489,10 @@ fn steps_from(
     });
     let chosen = Hashed::chosen_elsewhere(node).unwrap_or_default();
     let named = place_of(&loaded.root, &wanted.dir);
-    hashes.steps(named, &direct, |place| {
-        Hashed::of_a_place(node, &chosen, place)
+    hashes.steps((named, &node.dir), &direct, |place| {
+        let wanted = Hashed::of_a_place(node, &loaded.far, &chosen, place);
+        let is_in_part = place.why != Why::List && !wanted.left_out(chosen.len()).is_empty();
+        (wanted, is_in_part)
     })
 }
 
@@ -473,10 +515,14 @@ fn steps_of(
 struct Seen {
     folders: Marks,
     in_part: HashMap<usize, BTreeSet<String>>,
+    lists: Marks,
 }
 
 impl Seen {
     fn wants(&mut self, step: kept::Next, left_out: impl FnOnce() -> BTreeSet<String>) -> bool {
+        if step.is_a_list {
+            return self.lists.insert(step.place);
+        }
         let is_new = self.folders.insert(step.folder);
         if is_new && !step.is_in_part {
             return true;
@@ -505,7 +551,7 @@ impl Beyond {
         hashes: &mut Hashes,
         keeps: bool,
     ) -> Result<Self> {
-        let read = hashes.upstream(index, keeps, || Hashed::upstream(node))?;
+        let read = hashes.upstream(index, keeps, || Hashed::upstream(node, &loaded.far))?;
         let mut found = Self {
             of_the_workspace: read.len(),
             ..Self::default()
@@ -542,6 +588,7 @@ impl Beyond {
         let mut beyond = Vec::new();
         while !left.is_empty() {
             let mut wanted = Vec::new();
+            let mut last = BTreeSet::new();
             for steps in &left {
                 found.doubt = found.doubt.take().or_else(|| steps.doubt.clone());
                 let new = steps.files.iter().filter(|file| seen_files.insert(**file));
@@ -549,14 +596,19 @@ impl Beyond {
                 for step in steps.next.iter().filter(|_| follows) {
                     let left_out = || hashes.left_out(step.place, chosen.len());
                     if seen.wants(*step, left_out) && !hashes.is_below(step.folder, own_folder) {
+                        if step.is_last {
+                            _ = last.insert(wanted.len());
+                        }
                         wanted.push(step.place);
                     }
                 }
             }
             left.clear();
-            for read in hashes.read_at(&wanted, keeps)? {
+            for (at, read) in hashes.read_at(&wanted, keeps)?.into_iter().enumerate() {
                 let steps = steps_of(task, (loaded, cache), &read, hashes, None);
-                left.push(Arc::clone(&steps));
+                if !last.contains(&at) {
+                    left.push(Arc::clone(&steps));
+                }
                 beyond.push((steps, read));
             }
         }
@@ -643,7 +695,7 @@ fn shared_by_packages(node: &Node, hashes: &mut Hashes) -> Result<Option<String>
         dir: root.to_path_buf(),
         inputs: Vec::new(),
         outputs: Vec::new(),
-        takes_ignored: false,
+        reach: Reach::Shown,
     };
     if let Some(known) = hashes.fresh(&shared) {
         return Ok(Some(known.hash.clone()));
