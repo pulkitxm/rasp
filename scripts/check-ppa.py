@@ -20,14 +20,20 @@ WAITING = {
     "Dependency wait",
     "Cancelling build",
 }
+PUBLISHED = {"Published", "Superseded"}
 
 
 def call(url, **query):
     if query:
         url += "?" + urllib.parse.urlencode(query)
-    request = urllib.request.Request(url, headers={"User-Agent": "rasp-release"})
-    with urllib.request.urlopen(request, timeout=60) as response:
-        return json.load(response)["entries"]
+    entries = []
+    while url:
+        request = urllib.request.Request(url, headers={"User-Agent": "rasp-release"})
+        with urllib.request.urlopen(request, timeout=60) as response:
+            page = json.load(response)
+        entries += page["entries"]
+        url = page.get("next_collection_link")
+    return entries
 
 
 def field(text, name):
@@ -46,6 +52,23 @@ def uploads(folder):
             field(text, "Distribution"),
             field(dsc.read_text(), "Architecture").split(),
         )
+
+
+def publications(version, series):
+    found = {}
+    for binary in call(
+        ARCHIVE,
+        **{
+            "ws.op": "getPublishedBinaries",
+            "binary_name": "rasp",
+            "version": version,
+            "exact_match": "true",
+        },
+    ):
+        in_series, arch = binary["distro_arch_series_link"].split("/")[-2:]
+        if in_series == series and binary["binary_package_version"] == version:
+            found.setdefault(arch, set()).add(binary["status"])
+    return found
 
 
 def look(version, series, wanted):
@@ -79,12 +102,18 @@ def look(version, series, wanted):
         for arch in sorted(set(wanted) - {build["arch_tag"] for build in builds})
     ]
     failed = []
+    published = publications(version, series)
     for build in builds:
         line = f"{build['arch_tag']}: {build['buildstate']}, {build['web_link']}"
         if build["buildstate"] in WAITING:
             waiting.append(line)
         elif build["buildstate"] != BUILT:
             failed.append(line)
+        elif build["arch_tag"] in wanted:
+            states = published.get(build["arch_tag"], set())
+            if not states & PUBLISHED:
+                state = ", ".join(sorted(states)) or "no package in the archive"
+                waiting.append(f"{build['arch_tag']}: built but not published, {state}")
     return waiting, failed
 
 
@@ -97,12 +126,13 @@ def main():
     pending = list(uploads(args.sources))
     if not pending:
         sys.exit(f"check-ppa: no source package in {args.sources}")
+    wanted = {version: archs for version, _, archs in pending}
     deadline = time.monotonic() + args.minutes * 60
     while True:
         states = {}
-        for version, series, wanted in pending:
+        for version, series, archs in pending:
             try:
-                states[version] = look(version, series, wanted)
+                states[version] = look(version, series, archs)
             except (OSError, ValueError, KeyError) as error:
                 states[version] = [f"Launchpad did not answer: {error}"], []
         over = time.monotonic() >= deadline
@@ -122,7 +152,9 @@ def main():
             print(f"::error title=Launchpad::rasp {version} {line}")
             lines.append(f"Launchpad PPA: rasp {version} {line}")
         if not waiting and not failed:
-            lines.append(f"Launchpad PPA: built rasp {version}")
+            lines.append(
+                f"Launchpad PPA: built rasp {version} and published it for {' and '.join(wanted[version])}"
+            )
     if problems:
         lines.append(
             "Launchpad PPA: open a failed build and retry it there, or upload again with another revision, then run this job again"
