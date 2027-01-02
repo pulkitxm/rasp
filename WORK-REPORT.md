@@ -56,3 +56,12 @@ All were proven with a program built from the branch. "0.1.10" says whether the 
 
 - `#!/usr/bin/env pypy` stays Python 3. The command of that name is Python 2 on some systems and Python 3 on others, like `python`.
 - Tabs count as eight columns in `opening_brace`, the widest that swift-format takes by default. With narrower tabs the rule stays silent a little too early, never the other way round.
+
+## For the release notes
+
+`max_size` under `[fmt]` holds for every language, Python and notebooks included, and for text that an editor pipes in. Nothing else here needs a line: the rest was never released or is a correction inside 0.2.0.
+
+## Checks
+
+- `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings`, and clippy for x86_64-pc-windows-msvc with scripts/clippy-elsewhere.py are clean. A build without the optional languages compiles.
+- Two worktrees that share one target folder can mix their crates, because cargo names both alike. The first proof for the comma test was wrong for this reason and was repeated after all files were touched.
