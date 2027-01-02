@@ -228,7 +228,7 @@ const guide: CommandGuide = {
         {
           code: '{\n  "dry_run": true,\n  "files": [\n    {\n      "path": "src/b.ts",\n      "diff": "--- a/src/b.ts\\n+++ b/src/b.ts\\n@@ -1 +1 @@\\n-export const b = 2;  \\n+export const b = 2;\\n"\n    }\n  ],\n  "omitted": 0,\n  "left_alone": [],\n  "failed": [],\n  "skipped": [],\n  "left_out": []\n}',
         },
-        "`failed` names every file that could not be read, parsed or written, so an empty list of findings means that the files are clean only when `failed` is empty too. `left_alone` names the files that [rasp must not change](/docs/commands/check/#what-a-fix-leaves-alone), `skipped` names files that were not checked on purpose, with the reason, and `left_out` names folders that rasp leaves out by itself: name one in `paths` to include it.",
+        "`failed` names every file that could not be read, parsed or written, so an empty list of findings means that the files are clean only when `failed` is empty too. `left_alone` names the files that [rasp must not change](/docs/commands/check/#what-a-fix-leaves-alone), `skipped` names files that were not looked at, with the reason: with `byDesign` they were left out on purpose, without it they should have been checked. `left_out` names folders that rasp leaves out by itself: name one in `paths` to include it. A list stops at 50 entries, and `skipped_omitted`, for example, counts the rest. `note` is there only when there was nothing to look at, so the empty lists say nothing about the project.",
         "The server runs until stdin closes, then exits `0`.",
       ],
     },
