@@ -1002,6 +1002,88 @@ pub(crate) mod vue {
     pub mod valid_next_tick;
 }
 
+pub(crate) mod biome {
+    pub mod no_accumulating_spread;
+    pub mod no_array_index_key;
+    pub mod no_assign_in_expressions;
+    pub mod no_barrel_file;
+    pub mod no_blank_target;
+    pub mod no_component_hook_factories;
+    pub mod no_delete;
+    pub mod no_deprecated_imports;
+    pub mod no_double_comparison;
+    pub mod no_duplicate_parameters;
+    pub mod no_duplicate_test_hooks;
+    pub mod no_dynamic_namespace_import_access;
+    pub mod no_evolving_types;
+    pub mod no_excessive_nested_callbacks;
+    pub mod no_flat_map_identity;
+    pub mod no_focused_tests;
+    pub mod no_for_in;
+    pub mod no_global_dirname_filename;
+    pub mod no_implicit_any_let;
+    pub mod no_implied_eval;
+    pub mod no_next_async_client_component;
+    pub mod no_noninteractive_element_interactions;
+    pub mod no_octal_escape;
+    pub mod no_parameters_only_used_in_recursion;
+    pub mod no_path_concat;
+    pub mod no_private_imports;
+    pub mod no_process_env;
+    pub mod no_process_global;
+    pub mod no_re_export_all;
+    pub mod no_redundant_default_export;
+    pub mod no_redundant_roles;
+    pub mod no_redundant_use_strict;
+    pub mod no_render_return_value;
+    pub mod no_restricted_globals;
+    pub mod no_secrets;
+    pub mod no_skipped_tests;
+    pub mod no_string_case_mismatch;
+    pub mod no_suspicious_semicolon_in_jsx;
+    pub mod no_svg_without_title;
+    pub mod no_this_in_static;
+    pub mod no_undeclared_dependencies;
+    pub mod no_undeclared_env_vars;
+    pub mod no_unnecessary_template_expression;
+    pub mod no_unsafe_optional_chaining;
+    pub mod no_unused_template_literal;
+    pub mod no_useless_continue;
+    pub mod no_useless_else;
+    pub mod no_useless_string_raw;
+    pub mod no_void_type_return;
+    pub mod organize_imports;
+    pub mod use_anchor_content;
+    pub mod use_array_literals;
+    pub mod use_array_some;
+    pub mod use_arrow_function;
+    pub mod use_bigint_literals;
+    pub mod use_error_cause;
+    pub mod use_exhaustive_dependencies;
+    pub mod use_export_type;
+    pub mod use_filenaming_convention;
+    pub mod use_focusable_interactive;
+    pub mod use_heading_content;
+    pub mod use_import_extensions;
+    pub mod use_iterable_callback_return;
+    pub mod use_json_import_attributes;
+    pub mod use_jsx_key_in_iterable;
+    pub mod use_literal_keys;
+    pub mod use_lowercase_test_title;
+    pub mod use_math_min_max;
+    pub mod use_node_assert_strict;
+    pub mod use_number_namespace;
+    pub mod use_optional_chain;
+    pub mod use_react_async_server_function;
+    pub mod use_semantic_elements;
+    pub mod use_simple_number_keys;
+    pub mod use_single_js_doc_asterisk;
+    pub mod use_static_response_methods;
+    pub mod use_strict_mode;
+    pub mod use_valid_test_title;
+    pub mod use_while;
+}
+
 pub(crate) mod shared;
 
 // Re-export RuleEnum, RULES, and all rule type aliases from generated code

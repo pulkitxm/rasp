@@ -28,6 +28,12 @@ impl Rejected {
     }
 }
 
+pub(crate) const fn can_read_types(_: &Path) -> bool {
+    false
+}
+
+pub(crate) const fn read_html() {}
+
 pub(crate) fn invocation(_: &[OsString]) -> Result<Invocation, Rejected> {
     Err(Rejected)
 }
@@ -121,6 +127,10 @@ pub(crate) fn plugin(_: &str) -> Option<&'static str> {
     None
 }
 
+pub(crate) fn page_of_rule(_: &str, _: &str) -> String {
+    String::new()
+}
+
 pub(crate) fn rule(name: &str) -> Option<(String, Option<&'static str>)> {
     Some((name.to_owned(), None))
 }
@@ -135,4 +145,15 @@ pub(crate) fn validate(_: &serde_json::Value) -> Result<()> {
 
 pub(crate) fn capture(_: &Path, _: &[OsString]) -> Result<Vec<u8>> {
     anyhow::bail!("this rasp build has no JS support, so oxlint cannot run")
+}
+
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "matches the signature of the oxlint-enabled check"
+)]
+pub(crate) fn check_own<'n>(
+    _: &serde_json::Value,
+    _: impl Iterator<Item = &'n String>,
+) -> Result<()> {
+    Ok(())
 }

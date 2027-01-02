@@ -11,12 +11,13 @@ mod build_settings;
 mod builds;
 pub(crate) mod config;
 mod coverage;
-mod depcheck;
+pub(crate) mod depcheck;
 mod exports;
 pub(crate) mod fix;
 pub(crate) mod held_back;
 pub(crate) mod html;
 mod named;
+mod own;
 mod pages;
 pub(crate) mod parse;
 pub(crate) mod plugins;
@@ -2991,8 +2992,12 @@ struct Inputs {
 
 #[expect(clippy::too_many_lines, reason = "the analysis is one pipeline")]
 pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
-    let config = config::load(root, options.config.as_deref())?;
+    let mut config = config::load(root, options.config.as_deref())?;
     let mut workspaces = discover_workspaces(root, &config);
+    config.unread.extend(own::left_in(
+        root,
+        workspaces.iter().map(|ws| ws.dir.clone()),
+    ));
     if workspaces.is_empty() {
         return Ok(Analysis {
             has_workspace: options.workspace.is_none(),
@@ -4708,6 +4713,10 @@ pub(crate) fn root_of(start: &Path) -> Result<PathBuf> {
         dir = current.parent();
     }
     found.context("no package.json found")
+}
+
+pub(crate) fn plugin_names() -> Vec<&'static str> {
+    plugins::names()
 }
 
 pub(crate) fn plugin_count() -> usize {

@@ -1,11 +1,19 @@
+pub(crate) mod by_language;
 mod private_key;
+mod repeated;
 
 use std::borrow::Cow;
 use std::cell::{Cell, LazyCell, OnceCell};
+use std::collections::BTreeMap;
+use std::collections::hash_map::Entry;
 use std::sync::{Arc, LazyLock};
 
 use aho_corasick::{AhoCorasick, MatchKind};
+use jsonc_parser::ast::Value as JsonValue;
+use jsonc_parser::common::Ranged as _;
+use jsonc_parser::{CollectOptions, ParseOptions};
 use regex::Regex;
+use rustc_hash::FxHashMap;
 
 use crate::comments::{self, Comment, Lexed};
 use crate::config::{Config, Preset, RuleSetting};
@@ -13,10 +21,12 @@ use crate::diagnostic::{Finding, Severity};
 use crate::glance::Glance;
 use crate::keep::{self, Literals};
 use crate::kept_spaces::{
-    Place, Places, Spaces, has_extension, keeps_blank_lines, keeps_missing_newline,
+    self, Place, Places, Script, Spaces, has_extension, keeps_blank_lines, keeps_missing_newline,
     reads_crlf_as_lf,
 };
 use crate::lang::Lang;
+
+const JSON_NOTE: &str = "//";
 
 #[derive(Debug)]
 pub(crate) struct FileCtx<'a> {
@@ -25,6 +35,7 @@ pub(crate) struct FileCtx<'a> {
     pub(crate) lang: Lang,
     pub(crate) glance: Glance,
     lexed: OnceCell<Arc<Lexed>>,
+    parsed: OnceCell<Option<Script>>,
     reads_comments: OnceCell<bool>,
     last_comment: Cell<(Option<usize>, bool)>,
     places: OnceCell<Places<'a>>,
@@ -40,6 +51,7 @@ impl<'a> FileCtx<'a> {
             lang,
             glance: Glance::of(text),
             lexed: OnceCell::new(),
+            parsed: OnceCell::new(),
             reads_comments: OnceCell::new(),
             last_comment: Cell::new((None, false)),
             places: OnceCell::new(),
@@ -54,6 +66,12 @@ impl<'a> FileCtx<'a> {
                 .unwrap_or_else(|| comments::lex(self.text, self.lang))
                 .into()
         })
+    }
+
+    pub(crate) fn parsed(&self) -> Option<&Script> {
+        self.parsed
+            .get_or_init(|| kept_spaces::parsed(self))
+            .as_ref()
     }
 
     pub(crate) fn places(&self) -> &Places<'a> {
@@ -161,6 +179,16 @@ impl Meta {
     }
 }
 
+const fn copied(id: &'static str, summary: &'static str, fixable: bool) -> Meta {
+    Meta {
+        id,
+        summary,
+        recommended: Severity::Off,
+        strict: Severity::Off,
+        fixable,
+    }
+}
+
 pub(crate) const CATALOG: &[Meta] = &[
     Meta {
         id: "no-em-dash",
@@ -247,6 +275,13 @@ pub(crate) const CATALOG: &[Meta] = &[
         fixable: false,
     },
     Meta {
+        id: "json-duplicate-keys",
+        summary: "Reports a key that stands twice in one object of a JSON file",
+        recommended: Severity::Error,
+        strict: Severity::Error,
+        fixable: false,
+    },
+    Meta {
         id: "toml-syntax",
         summary: "Reports TOML files that do not parse",
         recommended: Severity::Error,
@@ -274,6 +309,351 @@ pub(crate) const CATALOG: &[Meta] = &[
         strict: Severity::Warn,
         fixable: true,
     },
+    copied(
+        "css-baseline",
+        "Finds CSS that not every current browser supports",
+        false,
+    ),
+    copied(
+        "css-deprecated-media-type",
+        "Finds media types that are no longer in use",
+        false,
+    ),
+    copied(
+        "css-descending-specificity",
+        "Finds a weaker selector after a stronger one for the same element",
+        false,
+    ),
+    copied(
+        "css-duplicate-at-import-rules",
+        "Finds the same `@import` twice",
+        false,
+    ),
+    copied(
+        "css-duplicate-custom-properties",
+        "Finds a custom property that is set twice in one block",
+        false,
+    ),
+    copied(
+        "css-duplicate-font-names",
+        "Finds a font that stands twice in one list",
+        false,
+    ),
+    copied(
+        "css-duplicate-properties",
+        "Finds a property that is set twice in one block",
+        false,
+    ),
+    copied(
+        "css-duplicate-selectors",
+        "Finds the same selector twice in one file",
+        false,
+    ),
+    copied(
+        "css-duplicate-selectors-keyframe-block",
+        "Finds the same step twice in one `@keyframes`",
+        false,
+    ),
+    copied("css-empty-block", "Finds empty CSS blocks", false),
+    copied("css-empty-source", "Finds CSS files without a rule", false),
+    copied(
+        "css-excessive-selector-classes",
+        "Finds selectors with more classes than `max_classes`",
+        false,
+    ),
+    copied(
+        "css-generic-font-names",
+        "Finds font lists without a generic family such as `sans-serif` at the end",
+        false,
+    ),
+    copied(
+        "css-important-in-keyframe",
+        "Finds `!important` in `@keyframes`, which browsers ignore",
+        false,
+    ),
+    copied("css-important-styles", "Forbids `!important` in CSS", false),
+    copied(
+        "css-invalid-direction-in-linear-gradient",
+        "Finds directions that `linear-gradient()` does not know",
+        false,
+    ),
+    copied(
+        "css-invalid-grid-areas",
+        "Finds `grid-template-areas` whose named areas are not rectangles",
+        false,
+    ),
+    copied(
+        "css-invalid-position-at-import-rule",
+        "Finds an `@import` after other rules, which browsers ignore",
+        false,
+    ),
+    copied(
+        "css-irregular-whitespace",
+        "Finds unusual white space in CSS, such as a vertical tab",
+        false,
+    ),
+    copied(
+        "css-missing-var-function",
+        "Finds custom properties that are used without `var()`",
+        false,
+    ),
+    copied(
+        "css-shorthand-property-overrides",
+        "Finds a shorthand that overwrites a longer property before it",
+        false,
+    ),
+    copied(
+        "css-unknown-at-rules",
+        "Finds at-rules that do not exist",
+        false,
+    ),
+    copied(
+        "css-unknown-function",
+        "Finds CSS functions that do not exist",
+        false,
+    ),
+    copied(
+        "css-unknown-media-feature-name",
+        "Finds media features that do not exist",
+        false,
+    ),
+    copied(
+        "css-unknown-property",
+        "Finds CSS properties that do not exist",
+        false,
+    ),
+    copied(
+        "css-unknown-pseudo-class",
+        "Finds pseudo-classes that do not exist",
+        false,
+    ),
+    copied(
+        "css-unknown-pseudo-element",
+        "Finds pseudo-elements that do not exist",
+        false,
+    ),
+    copied(
+        "css-unknown-type-selector",
+        "Finds selectors for elements that do not exist",
+        false,
+    ),
+    copied(
+        "css-unknown-unit",
+        "Finds CSS units that do not exist",
+        false,
+    ),
+    copied(
+        "css-unmatchable-anb-selector",
+        "Finds `:nth-child()` formulas that match no element",
+        false,
+    ),
+    copied(
+        "css-useless-escape-in-string",
+        "Finds backslashes in CSS strings that do nothing",
+        true,
+    ),
+    copied(
+        "html-access-key",
+        "Finds `accesskey` attributes, which clash with keyboard shortcuts",
+        true,
+    ),
+    copied(
+        "html-alt-text",
+        "Finds images and other media without a text alternative",
+        false,
+    ),
+    copied(
+        "html-ambiguous-anchor-text",
+        "Finds links whose text says nothing, such as `click here`",
+        false,
+    ),
+    copied(
+        "html-anchor-content",
+        "Finds links without content for screen readers",
+        true,
+    ),
+    copied(
+        "html-aria-activedescendant-with-tabindex",
+        "Finds `aria-activedescendant` without `tabindex`",
+        false,
+    ),
+    copied(
+        "html-aria-hidden-on-focusable",
+        "Finds `aria-hidden=\"true\"` on elements that take the focus",
+        true,
+    ),
+    copied(
+        "html-aria-props-for-role",
+        "Finds roles without the ARIA attributes that they require",
+        false,
+    ),
+    copied(
+        "html-aria-props-supported-by-role",
+        "Finds ARIA attributes that the role does not support",
+        false,
+    ),
+    copied(
+        "html-aria-unsupported-elements",
+        "Finds ARIA attributes on elements that do not support them",
+        true,
+    ),
+    copied("html-autofocus", "Finds `autofocus` attributes", true),
+    copied("html-button-type", "Finds buttons without a `type`", false),
+    copied(
+        "html-distracting-elements",
+        "Finds `<marquee>` and `<blink>`",
+        true,
+    ),
+    copied(
+        "html-duplicate-attributes",
+        "Finds an attribute that stands twice on one element",
+        false,
+    ),
+    copied(
+        "html-focusable-interactive",
+        "Finds interactive roles on elements that cannot take the focus",
+        false,
+    ),
+    copied(
+        "html-header-scope",
+        "Finds `scope` on elements other than `<th>`",
+        true,
+    ),
+    copied(
+        "html-heading-content",
+        "Finds headings without content for screen readers",
+        false,
+    ),
+    copied("html-html-lang", "Finds `<html>` without `lang`", false),
+    copied(
+        "html-iframe-sandbox",
+        "Finds `<iframe>` without `sandbox`",
+        false,
+    ),
+    copied(
+        "html-iframe-title",
+        "Finds `<iframe>` without `title`",
+        false,
+    ),
+    copied(
+        "html-interactive-element-to-noninteractive-role",
+        "Finds interactive elements with a role that is not interactive",
+        true,
+    ),
+    copied(
+        "html-key-with-click-events",
+        "Finds click handlers without a handler for the keyboard",
+        false,
+    ),
+    copied(
+        "html-key-with-mouse-events",
+        "Finds mouse handlers without a handler for the focus",
+        false,
+    ),
+    copied(
+        "html-label-without-control",
+        "Finds labels without text or without a control",
+        false,
+    ),
+    copied(
+        "html-media-caption",
+        "Finds audio and video without captions",
+        false,
+    ),
+    copied(
+        "html-noninteractive-element-interactions",
+        "Finds event handlers on elements that are not interactive",
+        false,
+    ),
+    copied(
+        "html-noninteractive-element-to-interactive-role",
+        "Finds elements that are not interactive but have an interactive role",
+        true,
+    ),
+    copied(
+        "html-noninteractive-tabindex",
+        "Finds `tabindex` on elements that are not interactive",
+        true,
+    ),
+    copied("html-positive-tabindex", "Finds `tabindex` above 0", true),
+    copied(
+        "html-redundant-alt",
+        "Finds `alt` texts with words such as `image` or `photo`",
+        false,
+    ),
+    copied(
+        "html-redundant-roles",
+        "Finds roles that the element already has",
+        true,
+    ),
+    copied(
+        "html-restricted-elements",
+        "Forbids the elements that you name",
+        false,
+    ),
+    copied("html-script-url", "Finds `javascript:` links", false),
+    copied(
+        "html-semantic-elements",
+        "Finds roles for which HTML has an element",
+        false,
+    ),
+    copied(
+        "html-static-element-interactions",
+        "Finds event handlers on elements without a role",
+        false,
+    ),
+    copied(
+        "html-svg-without-title",
+        "Finds `<svg>` elements without a title",
+        false,
+    ),
+    copied(
+        "html-sync-scripts",
+        "Finds scripts that block the page",
+        false,
+    ),
+    copied("html-valid-anchor", "Finds links that lead nowhere", false),
+    copied(
+        "html-valid-aria-props",
+        "Finds ARIA attributes that do not exist",
+        true,
+    ),
+    copied(
+        "html-valid-aria-role",
+        "Finds roles that do not exist",
+        true,
+    ),
+    copied(
+        "html-valid-aria-values",
+        "Finds ARIA attributes with values that are not allowed",
+        false,
+    ),
+    copied(
+        "html-valid-autocomplete",
+        "Finds `autocomplete` with values that are not allowed",
+        false,
+    ),
+    copied(
+        "html-valid-lang",
+        "Finds `lang` with a language or country that does not exist",
+        false,
+    ),
+    copied(
+        "json-duplicate-dependencies",
+        "Finds a package that stands twice in `package.json`",
+        false,
+    ),
+    copied("json-empty-object-keys", "Finds empty keys in JSON", false),
+    copied(
+        "json-required-scripts",
+        "Requires the scripts that you name in `package.json`",
+        false,
+    ),
+    copied(
+        "json-untrusted-licenses",
+        "Finds dependencies with a licence that you do not trust",
+        false,
+    ),
 ];
 
 pub(crate) const ENGINE_FAMILIES: &[&str] = &[
@@ -295,6 +675,7 @@ pub(crate) const ENGINE_FAMILIES: &[&str] = &[
     "rustc",
     "shellcheck",
     "sqruff",
+    "swift-format",
     "swiftlint",
     "terraform",
     "tflint",
@@ -320,28 +701,52 @@ const OF_A_KOTLIN_FILE: &str = "ktlint/";
 
 fn is_known(id: &str, custom: &[&str]) -> bool {
     let is_of_an_engine = id.split_once('/').is_some_and(|(family, rule)| {
-        !rule.is_empty() && ENGINE_FAMILIES.contains(&family) || id == OF_A_KOTLIN_FILE
+        let is_rule = match family {
+            "swift-format" => rasp_swift::format::lint::is_reporting(rule),
+            _ => !rule.is_empty() && ENGINE_FAMILIES.contains(&family),
+        };
+        is_rule || id == OF_A_KOTLIN_FILE
     });
     is_of_an_engine || is_built_in(id) || custom.iter().any(|custom| names_custom(id, custom))
 }
 
-pub(crate) fn unknown(id: &str, place: &str, candidates: &[&str]) -> String {
+pub(crate) fn closest(name: &str, candidates: &[&str]) -> String {
     let closest = candidates
         .iter()
-        .map(|candidate| (strsim::jaro_winkler(id, candidate), *candidate))
+        .map(|candidate| (strsim::jaro_winkler(name, candidate), *candidate))
         .filter(|(score, _)| *score > 0.8)
         .max_by(|a, b| a.0.total_cmp(&b.0));
-    let hint = closest.map_or_default(|(_, candidate)| format!(" (did you mean `{candidate}`?)"));
+    closest.map_or_default(|(_, candidate)| format!(" (did you mean `{candidate}`?)"))
+}
+
+pub(crate) fn unknown(id: &str, place: &str, candidates: &[&str]) -> String {
+    let hint = closest(id, candidates);
     format!("unknown rule `{id}`{place}{hint}; run `rasp rules` to list them")
+}
+
+fn unknown_swift_format(id: &str, rule: &str, place: &str) -> String {
+    if rasp_swift::format::config::is_rule(rule) {
+        return format!(
+            "rule `{id}`{place} changes code, so `rasp fmt` applies it and `rasp lint` never reports it; set it under `rules` in [fmt.swift] or .swift-format"
+        );
+    }
+    let names: Vec<String> = rasp_swift::format::lint::rules()
+        .map(|rule| format!("swift-format/{rule}"))
+        .collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    format!("unknown rule `{id}`{place}{}", closest(id, &names))
 }
 
 pub(crate) fn unknown_message(id: &str, place: &str, custom: &[&str]) -> Option<String> {
     if is_known(id, custom) {
         return None;
     }
+    if let Some(rule) = id.strip_prefix("swift-format/") {
+        return Some(unknown_swift_format(id, rule, place));
+    }
     let own_settings = match id.split('/').next() {
         Some("ruff") => Some("[lint.python] or ruff.toml"),
-        Some("oxlint") => Some(".oxlintrc.json or oxlint.config.ts"),
+        Some("oxlint") => Some("[lint.javascript] or .oxlintrc.json"),
         _ => None,
     };
     if let Some(own_settings) = own_settings {
@@ -376,28 +781,82 @@ pub(crate) fn check_ids<'a>(
 }
 
 enum Takes {
+    Baseline,
     Count,
+    Elements,
+    Names,
     Patterns,
     Paths,
+    Switch,
 }
 
-fn option_of(rule: &str) -> Option<(&'static str, Takes)> {
+const IGNORE: &[(&str, Takes)] = &[("ignore", Takes::Names)];
+const INPUTS: &[(&str, Takes)] = &[("input_components", Takes::Names)];
+
+fn options_of(rule: &str) -> &'static [(&'static str, Takes)] {
     match rule {
-        "max-lines" => Some(("max", Takes::Count)),
-        "max-file-size" => Some(("max_bytes", Takes::Count)),
-        "no-comments" => Some(("allow", Takes::Patterns)),
-        "debug-leftovers" => Some(("allow_paths", Takes::Paths)),
-        _ => None,
+        "max-lines" => &[("max", Takes::Count)],
+        "max-file-size" => &[("max_bytes", Takes::Count)],
+        "no-comments" => &[("allow", Takes::Patterns), ("examples", Takes::Switch)],
+        "debug-leftovers" => &[("allow_paths", Takes::Paths)],
+        "css-baseline" => &[
+            ("available", Takes::Baseline),
+            ("allow_at_rules", Takes::Names),
+            ("allow_functions", Takes::Names),
+            ("allow_media_conditions", Takes::Names),
+            ("allow_properties", Takes::Names),
+            ("allow_property_values", Takes::Elements),
+            ("allow_selectors", Takes::Names),
+        ],
+        "css-excessive-selector-classes" => &[("max_classes", Takes::Count)],
+        "css-deprecated-media-type" => &[("allow", Takes::Names)],
+        "css-empty-source" => &[("allow_comments", Takes::Switch)],
+        "css-unknown-at-rules"
+        | "css-unknown-function"
+        | "css-unknown-property"
+        | "css-unknown-pseudo-class"
+        | "css-unknown-pseudo-element" => IGNORE,
+        "html-ambiguous-anchor-text" => &[("words", Takes::Names)],
+        "html-label-without-control" => &[
+            ("input_components", Takes::Names),
+            ("label_attributes", Takes::Names),
+            ("label_components", Takes::Names),
+        ],
+        "html-redundant-roles" => &[("ignore_elements", Takes::Names)],
+        "html-restricted-elements" => &[("elements", Takes::Elements)],
+        "html-valid-aria-role" => &[
+            ("allow_invalid_roles", Takes::Names),
+            ("ignore_non_dom", Takes::Switch),
+        ],
+        "html-valid-autocomplete" => INPUTS,
+        "json-required-scripts" => &[("required_scripts", Takes::Names)],
+        "json-untrusted-licenses" => &[
+            ("allow", Takes::Names),
+            ("deny", Takes::Names),
+            ("ignore_deprecated", Takes::Switch),
+            ("require_fsf_libre", Takes::Switch),
+            ("require_osi_approved", Takes::Switch),
+        ],
+        _ => &[],
+    }
+}
+
+fn known_options(rule: &str) -> String {
+    let names: Vec<String> = std::iter::once("level")
+        .chain(options_of(rule).iter().map(|(name, _)| *name))
+        .map(|name| format!("`{name}`"))
+        .collect();
+    match names.split_last() {
+        Some((last, [])) => format!("it takes only {last}"),
+        Some((last, before)) => format!("it takes {} and {last}", before.join(", ")),
+        None => String::new(),
     }
 }
 
 pub(crate) fn check_options(rule: &str, options: &toml::Table, place: &str) -> anyhow::Result<()> {
     for (key, value) in options {
-        let Some((_, takes)) = option_of(rule).filter(|(name, _)| name == key) else {
-            let known = option_of(rule).map_or_else(
-                || "it takes only `level`".to_owned(),
-                |(name, _)| format!("it takes `level` and `{name}`"),
-            );
+        let Some((_, takes)) = options_of(rule).iter().find(|(name, _)| name == key) else {
+            let known = known_options(rule);
             anyhow::bail!("unknown option `{key}` of rule `{rule}`{place}; {known}");
         };
         let texts = || {
@@ -408,10 +867,22 @@ pub(crate) fn check_options(rule: &str, options: &toml::Table, place: &str) -> a
                 .collect::<Option<Vec<_>>>()
         };
         let wanted = match takes {
+            Takes::Baseline
+                if !matches!(value.as_str(), Some("widely" | "newly"))
+                    && value
+                        .as_integer()
+                        .is_none_or(|year| !(2015..=9999).contains(&year)) =>
+            {
+                "`widely`, `newly` or a year since 2015"
+            }
             Takes::Count if value.as_integer().is_none_or(|count| count < 0) => {
                 "a whole number that is not negative"
             }
-            Takes::Patterns | Takes::Paths if texts().is_none() => "a list of strings",
+            Takes::Switch if !value.is_bool() => "`true` or `false`",
+            Takes::Elements if !value.is_table() => "a table",
+            Takes::Patterns | Takes::Paths | Takes::Names if texts().is_none() => {
+                "a list of strings"
+            }
             Takes::Patterns => {
                 for pattern in texts().unwrap_or_default() {
                     if Regex::new(pattern).is_err() {
@@ -422,15 +893,23 @@ pub(crate) fn check_options(rule: &str, options: &toml::Table, place: &str) -> a
                 }
                 continue;
             }
-            Takes::Count | Takes::Paths => continue,
+            Takes::Baseline
+            | Takes::Count
+            | Takes::Elements
+            | Takes::Names
+            | Takes::Paths
+            | Takes::Switch => continue,
         };
         anyhow::bail!("`{key}` of rule `{rule}`{place} must be {wanted}, not `{value}`");
     }
     Ok(())
 }
 
+static BY_ID: LazyLock<FxHashMap<&str, &Meta>> =
+    LazyLock::new(|| CATALOG.iter().map(|meta| (meta.id, meta)).collect());
+
 pub(crate) fn meta(id: &str) -> Option<&'static Meta> {
-    CATALOG.iter().find(|meta| meta.id == id)
+    BY_ID.get(id).copied()
 }
 
 pub(crate) fn base_level(config: &Config, meta: &Meta) -> Severity {
@@ -449,7 +928,9 @@ pub(crate) struct Options {
     pub(crate) max_lines: usize,
     pub(crate) max_bytes: u64,
     pub(crate) comment_allow: Vec<Regex>,
+    pub(crate) comments_in_examples: bool,
     pub(crate) debug_allow_paths: Vec<String>,
+    pub(crate) by_language: BTreeMap<&'static str, toml::Table>,
 }
 
 impl Options {
@@ -491,7 +972,15 @@ impl Options {
                 .and_then(|v| u64::try_from(v).ok())
                 .unwrap_or(1 << 20),
             comment_allow,
+            comments_in_examples: tables("no-comments")
+                .and_then(|options| options.get("examples"))
+                .and_then(toml::Value::as_bool)
+                .unwrap_or(false),
             debug_allow_paths,
+            by_language: by_language::rules()
+                .filter_map(|(id, _)| Some((*id, tables(id)?.clone())))
+                .filter(|(_, options)| !options.is_empty())
+                .collect(),
         }
     }
 }
@@ -501,6 +990,7 @@ const DIRECTIVES: &[&str] = &[
     "^SPDX-[A-Za-z-]+:",
     r"^@(license|preserve|generated|jsx|jsxImportSource|jsxRuntime|refresh|vitest-environment|jest-environment|flow|format|noflip)\b",
     "^(eslint|eslint-disable|eslint-enable|eslint-disable-next-line|eslint-disable-line|global|globals|jshint|jscs|istanbul|c8|v8|tslint|prettier-ignore|biome-ignore|biome-ignore-all|biome-ignore-start|biome-ignore-end|oxlint-disable|oxlint-enable|deno-lint-ignore|deno-fmt-ignore|dprint-ignore|rasp-ignore|stylelint-disable|stylelint-enable|webpackChunkName|webpackIgnore|@vite-ignore|markdownlint-disable|markdownlint-enable|markdownlint-capture|markdownlint-restore|cspell:|spell-checker:|typos:)",
+    r"^\[html-validate-(disable-next|disable-block|disable|enable)(\s[^\]]*)?\]$",
     r"^@ts-(ignore|expect-error|nocheck|check)\b",
     r"^<reference\s",
     r"^/\s*<reference\s",
@@ -512,6 +1002,9 @@ const DIRECTIVES: &[&str] = &[
     r"^(shellcheck\s|editorconfig-checker-|yaml-language-server:|zizmor:|swift-tools-version|swiftlint:|swift-format|syntax=|escape=|check=)",
     r"^(tflint-ignore|trivy:ignore|checkov:skip|kics-scan|hadolint\s)",
     r"^(region|endregion)\b",
+    r"^(luacheck:|stylua:|selene:|scalafmt:|scalastyle:|credo:|styler:|cmake-(format|lint):|buf:lint:ignore|clang-format\s|coverage:ignore|dart format\s|ignore(_for_file)?:\s)",
+    r"^@dart\s*=",
+    r"^>\s*using\s",
     r"^(This file is automatically @generated|It is not intended for manual editing|Code generated .* DO NOT EDIT\.?$)",
 ];
 
@@ -519,7 +1012,10 @@ static DIRECTIVE_SET: LazyLock<regex::RegexSet> =
     LazyLock::new(|| regex::RegexSet::new(DIRECTIVES).unwrap_or_else(|_| regex::RegexSet::empty()));
 
 fn directive(body: &str) -> bool {
-    if body.starts_with("/*!") || body.starts_with("#!") {
+    if ["/*!", "#!", "--!"]
+        .iter()
+        .any(|mark| body.starts_with(mark))
+    {
         return true;
     }
     let inner = body
@@ -532,7 +1028,7 @@ fn directive(body: &str) -> bool {
 }
 
 pub(crate) fn no_comments(ctx: &FileCtx<'_>, options: &Options, out: &mut Vec<Finding>) {
-    for comment in ctx.lexed().every_comment() {
+    for comment in comments::every::of_a_file(ctx, options.comments_in_examples) {
         if directive(&comment.body)
             || options
                 .comment_allow
@@ -1363,7 +1859,10 @@ static TODO: LazyLock<Option<Regex>> =
 
 pub(crate) fn todo_comments(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     let Some(re) = TODO.as_ref() else { return };
-    for comment in ctx.lexed().every_comment() {
+    if !re.is_match(ctx.text) {
+        return;
+    }
+    for comment in comments::every::of_code(ctx) {
         if let Some(found) = re.find(&comment.body) {
             out.push(Finding::new(
                 comment.start,
@@ -1411,7 +1910,7 @@ pub(crate) fn json_syntax(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     }
     let text = ctx.text.strip_prefix('\u{feff}').unwrap_or(ctx.text);
     if is_read_with_comments(ctx.path) {
-        let options = jsonc_parser::ParseOptions {
+        let options = ParseOptions {
             allow_loose_object_property_names: false,
             allow_missing_commas: false,
             allow_single_quoted_strings: false,
@@ -1436,6 +1935,59 @@ pub(crate) fn json_syntax(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
             offset,
             format!("invalid JSON: {error}"),
         ));
+    }
+}
+
+pub(crate) fn json_duplicate_keys(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
+    if holds_json_lines(ctx.path) {
+        return;
+    }
+    let text = ctx.text.strip_prefix('\u{feff}').unwrap_or(ctx.text);
+    if repeated::has_none(text) {
+        return;
+    }
+    let mark = ctx.text.len() - text.len();
+    let parsed =
+        jsonc_parser::parse_to_ast(text, &CollectOptions::default(), &ParseOptions::default());
+    let Ok(parsed) = parsed else {
+        return;
+    };
+    let lines = LazyCell::new(|| memchr::memchr_iter(b'\n', text.as_bytes()).collect::<Vec<_>>());
+    let first = out.len();
+    let mut open: Vec<JsonValue<'_>> = parsed.value.into_iter().collect();
+    while let Some(value) = open.pop() {
+        match value {
+            JsonValue::Array(array) => open.extend(array.elements),
+            JsonValue::Object(object) => {
+                let mut seen = FxHashMap::default();
+                for property in object.properties {
+                    let range = property.name.range();
+                    let key = property.name.into_string();
+                    open.push(property.value);
+                    if key == JSON_NOTE {
+                        continue;
+                    }
+                    match seen.entry(key) {
+                        Entry::Vacant(slot) => {
+                            _ = slot.insert(range.start);
+                        }
+                        Entry::Occupied(slot) => out.push(Finding::new(
+                            mark + range.start,
+                            mark + range.end,
+                            format!(
+                                "the key {:?} is already on line {} of this object, and most programs read only the last one",
+                                slot.key(),
+                                lines.partition_point(|end| end < slot.get()) + 1
+                            ),
+                        )),
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    if let Some(found) = out.get_mut(first..) {
+        found.sort_unstable_by_key(|finding| finding.start);
     }
 }
 

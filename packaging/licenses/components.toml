@@ -614,6 +614,33 @@ repository = "https://github.com/biomejs/biome"
 files = ["packaging/licenses/biome.txt"]
 
 [[component]]
+name = "The import organizer and lint rules of Biome"
+url = "https://github.com/biomejs/biome/tree/@biomejs/biome@2.6.4/crates/biome_js_analyze"
+version = "2.6.4"
+commit = "56538746c00fcd8e3ef8bad0a9bc59f024dc422d"
+license = "MIT"
+repository = "https://github.com/biomejs/biome"
+paths = [
+  "crates/rasp-biome-rules",
+  "crates/rasp-oxc-linter",
+  "scripts/biome-refused.json",
+  "tests/fixtures/biome-examples",
+  "tests/fixtures/biome-rules",
+]
+files = [
+  "crates/rasp-biome-rules/LICENSE",
+  "crates/rasp-oxc-linter/LICENSE-biome",
+]
+
+[[component]]
+name = "web-features, the browser data behind css-baseline"
+url = "https://github.com/web-platform-dx/web-features"
+version = "as in Biome 2.6.4"
+license = "Apache-2.0"
+paths = ["crates/rasp-biome-rules"]
+files = ["crates/rasp-biome-rules/LICENSE-web-features"]
+
+[[component]]
 name = "fd"
 url = "https://github.com/sharkdp/fd"
 version = "v10.5.2"

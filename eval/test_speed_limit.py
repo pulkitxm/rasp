@@ -48,6 +48,7 @@ class SpeedLimit(unittest.TestCase):
         with (
             mock.patch.object(speed, "instructions", instructions),
             mock.patch.object(speed, "settle"),
+            mock.patch.object(speed, "install_tools"),
             mock.patch.object(
                 speed.os, "sched_getaffinity", return_value={0}, create=True
             ),
@@ -102,6 +103,40 @@ class Application(unittest.TestCase):
     def test_packages_of_the_machine_are_not_looked_for(self):
         with mock.patch.dict("os.environ", {"NODE_PATH": "/elsewhere"}):
             self.assertNotIn("NODE_PATH", speed.environment(Path("cache")))
+
+    def test_each_rasp_lints_once_before_anything_is_counted(self):
+        seen = []
+
+        def run(command: list, root: Path, _: Path) -> None:
+            seen.append((Path(command[0]).name, command[1], root.name))
+
+        def measure(*_: object) -> int:
+            seen.append("counted")
+            return BASE
+
+        options = argparse.Namespace(
+            head=Path("head"),
+            base=Path("base"),
+            files=1,
+            only=["lint cold"],
+            repeat=1,
+            jobs=1,
+            limit=3,
+        )
+        with (
+            mock.patch.object(speed, "run", run),
+            mock.patch.object(speed, "measure", measure),
+            mock.patch.object(speed, "settle"),
+            mock.patch.object(
+                speed.os, "sched_getaffinity", return_value={0}, create=True
+            ),
+            mock.patch.object(speed, "size", return_value=""),
+            mock.patch.object(speed.shutil, "which", return_value="valgrind"),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(speed.count(options), 0)
+        linted = [(name, "lint", "project") for name in ("head", "base")]
+        self.assertEqual(seen, [*linted, "counted", "counted"])
 
     def test_a_watch_is_stopped_after_its_first_look(self):
         for said, after, expected in [

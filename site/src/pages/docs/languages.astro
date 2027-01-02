@@ -16,16 +16,16 @@ export const overview: string[][] = [
     "oxc_formatter, or Biome's formatter under a `biome.json`",
     "oxlint 1.98.0",
     "compiled in",
-    "Prettier config, `biome.json`, `.editorconfig`, `.oxlintrc.json`, `oxlint.config.ts`, `[fmt]`",
+    "`[fmt]` and `[lint.javascript]`; without them a Prettier config, `biome.json`, `.editorconfig`, `.oxlintrc.json` or `oxlint.config.ts`",
     "oxlint names, such as `eslint(no-debugger)`",
   ],
   [
     "Vue, Astro, HTML",
     "oxc_formatter_htmlish",
-    "oxlint for Vue and Astro scripts",
+    "oxlint for the scripts of Vue, Astro and, with `html = true`, HTML files, and the `html-` rules of `rasp check` for HTML",
     "compiled in",
-    "Prettier config, `biome.json`, `.editorconfig`, `[fmt.html]`",
-    "oxlint names",
+    "Prettier config, `biome.json`, `.editorconfig`, `[fmt.html]`, `[rules]`",
+    "oxlint names, and rasp names such as `html-button-type`",
   ],
   [
     "Svelte",
@@ -38,18 +38,18 @@ export const overview: string[][] = [
   [
     "CSS, SCSS, Less",
     "oxc_formatter_css",
-    "",
+    "the `css-` rules of `rasp check`, for CSS",
     "compiled in",
-    "Prettier config, `biome.json`, `.editorconfig`, `[fmt.css]`",
-    "",
+    "Prettier config, `biome.json`, `.editorconfig`, `[fmt.css]`, `[rules]`",
+    "rasp names, such as `css-unknown-unit`",
   ],
   [
     "JSON, JSONC, JSON5",
     "oxc_formatter_json",
-    "",
+    "`json-syntax` and the other `json-` rules of `rasp check`",
     "compiled in",
-    "Prettier config, `biome.json`, `.editorconfig`, `[fmt.json]`",
-    "",
+    "Prettier config, `biome.json`, `.editorconfig`, `[fmt.json]`, `[rules]`",
+    "rasp names, such as `json-duplicate-keys`",
   ],
   [
     "YAML, TOML, GraphQL",
@@ -118,10 +118,10 @@ export const overview: string[][] = [
   [
     "Swift",
     "swift-format 6.4.4",
-    "SwiftLint 0.65.1",
+    "SwiftLint 0.65.1 and the rules of swift-format",
     "compiled in",
-    "`.swift-format`, `.swiftlint.yml`",
-    "`swiftlint/identifier_name`",
+    "`.swift-format` or `[fmt.swift]`, `.swiftlint.yml`",
+    "`swiftlint/identifier_name`, `swift-format/NeverForceUnwrap`",
   ],
   [
     "Kotlin",
@@ -256,14 +256,21 @@ const sections: Section[] = [
       {
         code: '[rules]\n"shellcheck/SC2034" = "off"\n"hadolint/DL3008" = "warn"\nactionlint = "warn"\n\n[[overrides]]\nfiles = ["legacy/**"]\nrules = { clippy = "off" }',
       },
-      "ruff and oxlint keep their own configuration: `ruff.toml` or `[lint.python]`, and `.oxlintrc.json` or `oxlint.config.ts`. When ruff cannot read its configuration, `rasp fmt` leaves the Markdown files with Python blocks below it alone, names each one and exits `2`.",
+      "ruff and oxlint have tables of their own: `[lint.python]`, or a `ruff.toml`, and `[lint.javascript]`, or an `.oxlintrc.json` or `oxlint.config.ts`. When ruff cannot read its configuration, `rasp fmt` leaves the Markdown files with Python blocks below it alone, names each one and exits `2`.",
     ],
   },
   {
     title: "Web languages",
     blocks: [
       "JavaScript, TypeScript, JSX, TSX, CSS, SCSS, Less, JSON, Markdown, MDX, YAML, TOML, GraphQL, HTML, Vue and Astro are formatted by the oxc formatters compiled into rasp, and Svelte by a port of prettier-plugin-svelte. They follow Prettier's output and read Prettier configs, `.editorconfig` and `[fmt]` in `rasp.toml`. In a project with a `biome.json`, JavaScript, TypeScript, JSON, CSS and GraphQL go through Biome's own formatter crates instead. A file Biome does not format takes the nearest Prettier config, as a project that runs both tools does; without one, SCSS and Less are formatted with Biome's settings, HTML too when `html.formatter.enabled` is true, and of a Vue, Svelte or Astro file the first script; the rest are left alone. The files in the `templates` folder of a Helm chart are Go templates, so all of them except Python files stay as written. A GraphQL file of only comments stays as written too and counts as skipped with a warning, because a GraphQL document needs a definition; Biome formats it. Measured parity with Prettier is on the [rasp fmt](/docs/commands/fmt/) page.",
-      "oxlint 1.98.0 lints JavaScript, TypeScript, JSX, TSX and the scripts in Vue, Svelte and Astro files, with every rule and plugin, `eslint-disable` directives and the same config discovery as oxlint: `.oxlintrc.json`, `.oxlintrc.jsonc`, `oxlint.config.ts` and `oxlint.config.mts`. A TypeScript config is run with the Node.js 22.18 or newer, Bun or Deno on your `PATH`; [rasp lint](/docs/commands/lint/#how-it-works) explains when its result is reused and when to run `rasp cache clean`. Rules of the ESLint plugins in `jsPlugins` need oxlint from npm: rasp leaves them out and names them in a warning. An ESLint config is not read: without an oxlint config, `rasp lint` names it, and `rasp config migrate` imports its rules. The lint rules of a Biome config and a Stylelint config are not read either, and `rasp lint` names them.",
+      "oxlint 1.98.0 lints JavaScript, TypeScript, JSX, TSX and the scripts in Vue, Svelte and Astro files, with every rule and plugin, `eslint-disable` directives and the same config discovery as oxlint: `[lint.javascript]` in `rasp.toml`, `.oxlintrc.json`, `.oxlintrc.jsonc`, `oxlint.config.ts` and `oxlint.config.mts`. A TypeScript config is run with the Node.js 22.18 or newer, Bun or Deno on your `PATH`; [rasp lint](/docs/commands/lint/#how-it-works) explains when its result is reused and when to run `rasp cache clean`. Rules of the ESLint plugins in `jsPlugins` need oxlint from npm: rasp leaves them out and names them in a warning. An ESLint config is not read: without an oxlint config, `rasp lint` names it, and `rasp config migrate` imports its rules. The lint rules of a Biome config and a Stylelint config are not read either, and `rasp lint` names them.",
+      "CSS, HTML and JSON have rules of their own in [`rasp check`](/docs/rules/), with names that start with `css-`, `html-` and `json-`. Most of them are off until `[rules]` in `rasp.toml` turns them on:",
+      {
+        title: "rasp.toml",
+        lang: "toml",
+        code: '[rules]\ncss-unknown-unit = "error"\nhtml-button-type = "error"\njson-duplicate-keys = "error"',
+      },
+      "The `css-` rules read `.css` files and the `<style>` elements and `style` attributes of `.html` files, not SCSS or Less, and know the at-rules and functions of Tailwind CSS. `html = true` in `[lint.javascript]` also runs `rasp lint` on the scripts of `.html` files. A style or a script with template tags such as `{{ }}` is named as not checked.",
     ],
   },
   {
@@ -317,7 +324,7 @@ const sections: Section[] = [
   {
     title: "Shell",
     blocks: [
-      "`.sh`, `.bash`, `.ksh`, `.mksh` and `.bats` files are formatted by a port of shfmt 3.15.0 that is compiled into rasp and linted with ShellCheck 0.12.0. With no options, rasp reads `.editorconfig` as shfmt does. Options in `[fmt.shell]` map to shfmt flags and replace EditorConfig, as passing flags to shfmt does. A script without a `#!` line is read as bash. A script whose first line asks for `sh` is read as POSIX shell. When it holds syntax that only bash knows, such as `[[ ]]`, it stays as it is and the error says how to change the first line. When that reading fails, rasp uses the shell that a `# shellcheck shell=` comment, the first line or the ending of the file names, as ShellCheck does, so a `.ksh` script may use the syntax of ksh. A file whose first line runs a program for another language, such as `perl` or `expect`, is not formatted. A script in a section with `ignore = true` stays as it is in both cases:",
+      "`.sh`, `.bash`, `.ksh`, `.mksh` and `.bats` files, and scripts without an extension whose first line runs `sh`, `bash`, `dash`, `ash`, `ksh`, `mksh` or `bats`, are formatted by a port of shfmt 3.15.0 that is compiled into rasp and linted with ShellCheck 0.12.0. With no options, rasp reads `.editorconfig` as shfmt does. Options in `[fmt.shell]` map to shfmt flags and replace EditorConfig, as passing flags to shfmt does. A script without a `#!` line is read as bash. A script whose first line asks for `sh` is read as POSIX shell. When it holds syntax that only bash knows, such as `[[ ]]`, it stays as it is and the error says how to change the first line. When that reading fails, rasp uses the shell that a `# shellcheck shell=` comment, the first line or the ending of the file names, as ShellCheck does, so a `.ksh` script may use the syntax of ksh. A file whose first line runs a program for another language, such as `perl` or `expect`, is not formatted. A script in a section with `ignore = true` stays as it is in both cases:",
       {
         code: '[fmt.shell]\nindent = 4\nbinary_next_line = true\nswitch_case_indent = true\nspace_redirects = true\nfunc_next_line = true\nkeep_padding = true\nsimplify = true\nminify = false\nlanguage_dialect = "bash"',
       },
@@ -381,7 +388,29 @@ const sections: Section[] = [
     title: "Swift",
     blocks: [
       "Both tools are rewritten in Rust and compiled into rasp, so Swift needs no toolchain and no download on any platform. `rasp fmt` gives what swift-format 6.4.4 gives and reads `.swift-format` and `.swift-format-ignore`. It checks its own result: a file whose code, strings or comments would change, or that does not parse, stays as it is and is reported. A second run never changes anything. A project that has `.swiftformat`, the config of SwiftFormat, and no `.swift-format` keeps its Swift files as they are; rasp counts them as skipped, so a `--strict` run fails. A Swift file that could not be linted or fixed, for example because it is not UTF-8 text or its nested `.swiftlint.yml` contradicts itself, is named and makes `rasp lint` exit with code 2. One that `.swiftlint.yml` leaves out counts as skipped; one with a syntax error is reported as an error and gives exit code 1.",
-      "`rasp lint` reports what SwiftLint 0.65.1 reports, as `swiftlint/<rule>`, and `rasp lint --fix` applies its fixes until nothing is left to fix. All default and opt-in rules and `custom_rules` work. rasp reads `.swiftlint.yml`, with `included`, `excluded`, `parent_config`, `child_config`, `baseline`, `warning_threshold`, variables such as `${NAME}` and the nested files in subdirectories, and warns about options that a rule does not have. When the root has no `.swiftlint.yml`, the topmost folder that has one counts as the root of its files. The five rules that need the Swift compiler, `capture_variable`, `explicit_self`, `typesafe_array_init`, `unused_declaration` and `unused_import`, do not run: rasp names them in a warning when the config turns them on as `opt_in_rules` or `only_rules`. A file that does not parse is reported once as `swiftlint/syntax_error`.",
+      "`rasp lint` reports what SwiftLint 0.65.1 reports, as `swiftlint/<rule>`, and `rasp lint --fix` applies its fixes until nothing is left to fix. All default and opt-in rules and `custom_rules` work. rasp reads `.swiftlint.yml`, with `included`, `excluded`, `parent_config`, `child_config`, `baseline`, `warning_threshold`, variables such as `${NAME}` and the nested files in subdirectories, and warns about options that a rule does not have. Where a default rule rejects what `rasp fmt` writes, such as the comma after the last element of an array over several lines or a `{` on its own line after a long signature, rasp accepts the formatted code: `trailing_comma`, `opening_brace`, `closure_parameter_position`, `function_name_whitespace`, `colon` and `vertical_parameter_alignment`. `superfluous_disable_command` keeps quiet about comments that turn off a rule whose findings `rasp fmt` repairs, such as `line_length`. `file_length`, `type_body_length` and `function_body_length` count the lines of the formatted code, which are often more than before: in 23 public projects rasp reports exactly as many places as SwiftLint does behind the official swift-format. A rule that your `.swiftlint.yml` names, with options or in `only_rules` or `opt_in_rules`, works as in SwiftLint. When the root has no `.swiftlint.yml`, the topmost folder that has one counts as the root of its files. The five rules that need the Swift compiler, `capture_variable`, `explicit_self`, `typesafe_array_init`, `unused_declaration` and `unused_import`, do not run: rasp names them in a warning when the config turns them on as `opt_in_rules` or `only_rules`. A file that does not parse is reported once as `swiftlint/syntax_error`.",
+      "Without a `.swift-format`, the settings go into `[fmt.swift]` in `rasp.toml`, and `rasp config migrate --remove-sources` moves a `.swift-format` there:",
+      {
+        code: `[fmt.swift]
+print_width = 120
+tab_width = 4
+line_break_before_each_argument = true
+ordered_imports = { include_conditional_imports = true }
+
+[fmt.swift.rules]
+UseEarlyExits = true`,
+        lang: "toml",
+      },
+      '`print_width` is `lineLength`, `tab_width` is the number of spaces of one level, and `use_tabs = true` indents with tabs that count as `tab_width` columns, or 8. Every other key is the one of swift-format in snake case, and so are values such as `"never_used"`. `rules` switches single rules that change code on or off and leaves the others as they are. Where `[fmt.swift]` exists, rasp reads neither `.swift-format` nor `.swiftformat`; `.swift-format-ignore` still counts.',
+      "`rasp lint` also runs the 18 rules of swift-format that only report, as `swift-format/<rule>`. Where a `.swift-format` applies, its `rules` decide which of them run, and their findings are warnings. Without one they run when `[rules]` in `rasp.toml` names them:",
+      {
+        code: `[rules]
+"swift-format" = "error"
+"swift-format/NoLeadingUnderscores" = "error"
+"swift-format/AlwaysUseLowerCamelCase" = "off"`,
+        lang: "toml",
+      },
+      "`swift-format` sets the level of every rule that is on, which are the default rules of swift-format when there is no `.swift-format`. The full name of a rule turns that one rule on or off, whatever `.swift-format` says. `// swift-format-ignore` comments and `.swift-format-ignore` work here too. The other rules of swift-format change code, so `rasp fmt` applies them and `rasp fmt --check` reports the files.",
       "The few places where rasp deliberately differs, because the original tool changes the code or reports the wrong place, are listed with examples in [PARITY.md](https://github.com/pulkitxm/rasp/blob/main/crates/rasp-swift/PARITY.md).",
     ],
   },
@@ -462,7 +491,7 @@ const sections: Section[] = [
       "Without a `buf.yaml`, the module is the folder that the package and the imports of the file start from, such as `src/main/proto` in a Maven or Gradle project. An import that is not in that folder is looked up in the rest of the project. One that is not there either is an error, unless a Maven, Gradle, sbt or Bazel build above the file can take it from a dependency. Then rasp counts the file as skipped with the reason; what is certainly wrong in it is still reported.",
       '`against` under `[lint.protobuf]` names a commit, tag or branch, and `rasp lint` then compares every module with it, with the rules of `buf breaking` 1.76.0 and without buf. `against = "HEAD"` compares your files with the last commit. A path that starts with `./`, `../` or `/` names a folder with the older files instead, from the folder of the `rasp.toml`. The `breaking` section of `buf.yaml` chooses the rules, and findings are errors named `buf/<rule>`. A deleted file is reported at its old path, also when no `.proto` file is left. Changes in files that you did not choose give one warning. rasp reads the old files, and the submodules that are there, from git, and never downloads them. When it cannot compare, because the commit or its files are not in the clone or the old files do not compile, the run fails with exit `2`:',
       { code: '[lint.protobuf]\nagainst = "main"' },
-      "`.php` files go through mago 1.66.3. `rasp fmt` matches `mago fmt` and is compiled into rasp, so it needs no download. `rasp lint` runs the managed mago binary and reports findings as `mago/<rule>`, and `rasp lint --fix` applies mago's fixes. `mago.toml` is read as usual; `rasp fmt` does not check its `[linter]`, `[analyzer]`, `[guard]`, `[twig]` and `extension-hosts` settings, and it formats the files named `.php` whatever `extensions` in `[source]` says. When Laravel Pint (`pint.json`, or `laravel/pint` in `composer.json`) or PHP CS Fixer (`.php-cs-fixer.php`, `.php-cs-fixer.dist.php`, or `friendsofphp/php-cs-fixer` in `composer.json` or in a `composer.json` one folder below `tools` or `vendor-bin`) is set up, `rasp fmt` leaves the PHP files as they are and counts them as skipped, so a `--strict` run fails; add a `mago.toml` to format them with mago. `rasp lint` names a `phpcs.xml`, or a `composer.json` that requires PHP_CodeSniffer or a coding standard for it, which it does not read.",
+      "`.php` files, and scripts without an extension whose first line runs `php`, such as `bin/console`, go through mago 1.66.3. `rasp fmt` matches `mago fmt` and is compiled into rasp, so it needs no download. `rasp lint` runs the managed mago binary and reports findings as `mago/<rule>`, and `rasp lint --fix` applies mago's fixes. `mago.toml` is read as usual; `rasp fmt` does not check its `[linter]`, `[analyzer]`, `[guard]`, `[twig]` and `extension-hosts` settings, and it formats the files named `.php` whatever `extensions` in `[source]` says. When Laravel Pint (`pint.json`, or `laravel/pint` in `composer.json`) or PHP CS Fixer (`.php-cs-fixer.php`, `.php-cs-fixer.dist.php`, or `friendsofphp/php-cs-fixer` in `composer.json` or in a `composer.json` one folder below `tools` or `vendor-bin`) is set up, `rasp fmt` leaves the PHP files as they are and counts them as skipped, so a `--strict` run fails; add a `mago.toml` to format them with mago. `rasp lint` names a `phpcs.xml`, or a `composer.json` that requires PHP_CodeSniffer or a coding standard for it, which it does not read.",
       "Ruby files, such as `.rb`, `.rake`, `.gemspec`, `.ru`, `Gemfile`, `Rakefile` and the other names RuboCop reads except `.spec`, `.schema` and `.arb`, and scripts without an extension whose first line runs `ruby`, `jruby` or `rake`, go through a Rust port of the cops of RuboCop 1.93.0, compiled into rasp, so neither Ruby nor RuboCop has to be installed. `rasp fmt` applies the layout corrections only, `rasp lint` reports offenses as `rubocop/<Department>/<Cop>`, and `rasp lint --fix` applies the safe corrections, except those that would delete code or change what it does. A file is left as it was when it does not parse or when a correction would break it, and rasp never empties a file.",
       "The 52 cops of rubocop-performance 1.27.0, the 116 cops of rubocop-rspec 3.11.0, the 55 cops of rubocop-minitest 0.41.0, the 63 cops of rubocop-sorbet 0.17.2, the 5 cops of rubocop-rake 0.7.1 and the 2 cops of rubocop-shopify 3.1.0 are built in too and run when the configuration loads these plugins. Names that `RSpec: Language` adds are recognised. `inherit_gem: { rubocop-rails-omakase: rubocop.yml }`, the default of a new Rails app, and `inherit_gem: { rubocop-shopify: rubocop.yml }` work without the gems: rasp has the configurations of rubocop-rails-omakase 1.1.0 and rubocop-shopify 3.1.0 built in and uses the installed gem when there is one.",
       "Projects that use standard need no gem either. When a `.standard.yml` is nearer to a file than a `.rubocop.yml`, rasp applies the rules of standard 1.57.0 with standard-performance 1.9.0 and standard-custom 1.0.2. `ruby_version`, `ignore`, `default_ignores`, `extend_config`, `plugins`, `.standard_todo.yml` and `# standard:disable` comments apply. `ignore` and `default_ignores` count from the folder of their `.standard.yml`, wherever rasp runs. Files that the `AllCops: Exclude` of any `.rubocop.yml` further up in the repository leaves out stay left out, although `standardrb` does not read it (without those of a gem that is not installed). Without `ruby_version`, rasp takes the version from `.ruby-version` or a similar file and otherwise Ruby 3.4, while `standardrb` takes the Ruby it runs on. `fix`, `format` and `parallel` are options of the command `standardrb` and have no effect in rasp. `inherit_gem` with the files of these three gems works too. rasp does not have the cops of plugins such as standard-rails or rubocop-rails: `rasp lint` and `rasp fmt` name the plugins and exit `2`, unless `allow_unfollowed_settings = true` under `[ruby]` accepts that. A RuboCop that `RASP_RUBOCOP` names does not read `.standard.yml`.",

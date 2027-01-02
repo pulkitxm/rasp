@@ -1,0 +1,91 @@
+{
+  "css-baseline/invalid.css": [
+    "/* @supports selector() guards only its own block, not a separate rule */\n@supports selector(:has()) { a { color: red; } }"
+  ],
+  "css-baseline/valid.css": [
+    "/* @supports selector() suppresses the :has check inside the block */\n@supports selector(:has()) {\n    h1:has(+ h2) { color: red; }\n}"
+  ],
+  "css-duplicate-custom-properties/invalid.css": [
+    "@media { --custom-property: orange; .foo { --custom-property: black; --custom-property: white; } }",
+    "a { --custom-property: pink; { &:hover { --custom-property: orange; --custom-property: black; } } }"
+  ],
+  "css-duplicate-custom-properties/valid.css": [
+    "a { --cUstOm-prOpErtY: pink; { &:hover { --custom-property: orange; --cUstOm-prOpErtY: black; } } }",
+    "a { --custom-property: pink; { &:hover { --custom-property: orange; --cUstOm-prOpErtY: black; } } }"
+  ],
+  "css-duplicate-properties/invalid.css": [
+    "@media { color: orange; .foo { color: black; color: white; } }",
+    "a { color: pink; { &:hover { color: orange; color: black; } } }"
+  ],
+  "css-duplicate-properties/valid.css": [
+    "a { color: pink; { &:hover { color: orange; } } }"
+  ],
+  "css-empty-block/valid.css": ["@import url(x.css)"],
+  "css-irregular-whitespace/invalid.css": [
+    "/* \\u{2000} */\n.firstClass\u2000.secondClass {\n\tpadding: 10px;\n}",
+    "/* \\u{2001} */\n.firstClass .secondClass {\n\tflex: 1\u20011 100px;\n}",
+    "/* \\u{2003} */\n.firstClass .secondClass\u2003 {\n\tpadding: 10px;\n}",
+    "/* \\u{2004} */\n.firstClass\u2004.secondClass {\n\tpadding: 10px;\n}",
+    "/* \\u{2005} */\n.firstClass\u2005.secondClass {\n\tpadding: 10px;\n}",
+    "/* \\u{2006} */\n.firstClass\u2006.secondClass {\n\tpadding: 10px;\n}",
+    "/* \\u{2007} */\n.firstClass\u2007.secondClass {\n\tpadding: 10px;\n}",
+    "/* \\u{2008} */\n@view-transition {\n  navigation:\u2008auto;\n}",
+    "/* \\u{2009} */\n@layer state {\n\tbody {\n\t\tpadding:\u200910px;\n\t}\n}",
+    "/* \\u{200a} */\n@layer\u200astate {\n\tbody {\n\t\tpadding: 10px;\n\t}\n}",
+    "/* \\u{200b} */\n@keyframes slidein {\n\tfrom\u200b{\n\t\ttransform: translateX(0%);\n\t}\n\n\tto {\n\t\ttransform: translateX(100%);\n\t}\n}",
+    "/* \\u{202f} */\n@font-face\u202f{\n  font-family: \"Trickster\";\n  src:\n    local(\"Trickster\"),\n    url(\"trickster-COLRv1.otf\") format(\"opentype\") tech(color-COLRv1),\n    url(\"trickster-outline.otf\") format(\"opentype\"),\n    url(\"trickster-outline.woff\") format(\"woff\");\n}",
+    "/* \\u{205f} */\n@keyframes\u205fslidein {\n\tfrom {\n\t\ttransform: translateX(0%);\n\t}\n\n\tto {\n\t\ttransform: translateX(100%);\n\t}\n}",
+    "/* \\u{3000} */\n@container\u3000(width < 15rem) {\n\tcolor: blue;\n}",
+    "/* \\u{3000} after a comment */\n.comment-before-string {\n\tcontent:/* note */\u3000\"a\";\n}",
+    "/* \\u{3000} before a string */\n.irregular-space-before-string {\n\tcontent:\u3000\"a\";\n}",
+    "/* \\u{a0} after a string */\n.irregular-space-after-string {\n\tcontent: \"a\"\u00a0;\n}",
+    "/* \\u{a0} before a comment */\n.comment-after-irregular-value {\n\tcolor: red\u00a0/* note */;\n}",
+    "/* \\u{b}    */\n@import\u000b 'a.css';",
+    "/* \\u{c}    */\n@layer\fmodule, state;"
+  ],
+  "css-irregular-whitespace/invalid_bom.css": [
+    "\ufeff\f\n/* should generate diagnostics: U+000C form feed */\n.foo {\n\tcolor: red;\n}"
+  ],
+  "css-missing-var-function/invalid.css": [
+    ";",
+    "a {\n    color: calc(var(--foo) + --aaaa));\n}"
+  ],
+  "css-unknown-at-rules/valid.css": [
+    "/* should not generate diagnostics */\n@starting-style {\n    opacity: 0;\n}",
+    "@container (min-width: 700px)\n@CONTAINER (min-width: 500px)\n@CHARSET 'UTF-8';",
+    "@document url(http://www.w3.org/),\nurl-prefix(http: //www.w3.org/Style/), domain(mozilla.org), regexp('https:.*')\n@page :left {\n    margin-left: 4cm;\n}",
+    "@import 'custom.css'\n@import url('landscape.css') screen and (orientation:landscape);",
+    "@supports ((perspective: 10px) or (-webkit-perspective: 10px)) {\n    font-size: 10pt\n}"
+  ],
+  "css-unknown-function/valid.css": [
+    "a { transform: color.adjust(1px); transform: rgb(color.adjust(1px)); }",
+    "a { width: v-bind(color); }"
+  ],
+  "css-unknown-pseudo-class/invalid.css": [
+    "@page :blank:unknown { }",
+    "@page foo:unknown { }",
+    "body:not(div):noot(span) {}"
+  ],
+  "css-unknown-pseudo-class/valid.css": [
+    ":root { --custom-property-set: {} }",
+    "html { --custom-property-set: {} }"
+  ],
+  "css-unknown-pseudo-element/valid.css": [
+    ":root { --custom-property-set: {} }",
+    "html { --custom-property-set: {} }"
+  ],
+  "css-unknown-unit/invalid.css": [
+    "@media (min-width: 10px)\\n  and (max-width: 20PIX) {}"
+  ],
+  "css-unknown-unit/valid.css": [
+    "@media (min-width: 10px)\\n  and (max-width: 20px) {}",
+    "a { font-size: $fs10pix; }",
+    "a { font-size: @fs10pix; }",
+    "a: { --test: attr(data-test %); }",
+    "a: { --test: attr(data-test rem); }",
+    "a: { --test: attr(data-test type(*)); }",
+    "a: { --test: attr(data-test type(<color>)); }",
+    "a: { --test: attr(data-test type(length)); }",
+    "input[type=10pix] { margin: 10px; }"
+  ]
+}

@@ -1,3 +1,5 @@
+pub(crate) mod every;
+
 use crate::lang::{CommentStyle, Lang};
 
 #[derive(Debug, Clone, PartialEq, Eq)]

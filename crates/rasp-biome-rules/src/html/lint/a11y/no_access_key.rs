@@ -1,0 +1,102 @@
+use biome_analyze::{
+    Ast, FixKind, Rule, RuleDiagnostic, RuleSource, context::RuleContext, declare_lint_rule,
+};
+use biome_console::markup;
+use biome_diagnostics::Severity;
+use biome_html_syntax::AnyHtmlAttribute;
+use biome_rowan::{AstNode, BatchMutationExt};
+use biome_rule_options::no_access_key::NoAccessKeyOptions;
+
+use crate::html::HtmlRuleAction;
+
+declare_lint_rule! {
+    /// Disallow the `accesskey` attribute.
+    ///
+    /// `accesskey` assigns a keyboard shortcut to an element. The shortcut can conflict with browser,
+    /// operating-system, or screen-reader commands, and the activation keys differ between browsers.
+    /// Remove the attribute and provide keyboard access through standard interactive elements.
+    ///
+    /// ## Examples
+    ///
+    /// ### Invalid
+    ///
+    /// ```html,expect_diagnostic
+    /// <input type="submit" accesskey="s" value="Submit" />
+    /// ```
+    ///
+    /// ```html,expect_diagnostic
+    /// <a href="https://webaim.org/" accesskey="w">WebAIM.org</a>
+    /// ```
+    ///
+    /// ```html,expect_diagnostic
+    /// <button accesskey="n">Next</button>
+    /// ```
+    ///
+    /// ### Valid
+    ///
+    /// ```html
+    /// <button>Next</button>
+    /// ```
+    ///
+    /// ## Resources
+    ///
+    /// - [WebAIM: Keyboard Accessibility - Accesskey](https://webaim.org/techniques/keyboard/accesskey#spec)
+    /// - [MDN `accesskey` documentation](https://developer.mozilla.org/docs/Web/HTML/Global_attributes/accesskey)
+    ///
+    pub NoAccessKey {
+        version: "2.4.0",
+        name: "noAccessKey",
+        language: "html",
+        sources: &[RuleSource::EslintJsxA11y("no-access-key").inspired(), RuleSource::HtmlEslint("no-accesskey-attrs").same()],
+        recommended: true,
+        severity: Severity::Error,
+        fix_kind: FixKind::Unsafe,
+    }
+}
+
+impl Rule for NoAccessKey {
+    type Query = Ast<AnyHtmlAttribute>;
+    type State = ();
+    type Signals = Option<Self::State>;
+    type Options = NoAccessKeyOptions;
+
+    fn run(ctx: &RuleContext<Self>) -> Option<Self::State> {
+        let node = ctx.query();
+
+        if node.is_attribute_or_vue_binding("accesskey") {
+            return Some(());
+        }
+
+        None
+    }
+
+    fn diagnostic(ctx: &RuleContext<Self>, _state: &Self::State) -> Option<RuleDiagnostic> {
+        let node = ctx.query();
+        Some(
+            RuleDiagnostic::new(
+                rule_category!(),
+                node.syntax().text_trimmed_range(),
+                markup! {
+                    "Avoid the "<Emphasis>"accesskey"</Emphasis>" attribute."
+                },
+            ).note(
+                markup! {
+                    "Assigning keyboard shortcuts using the "<Emphasis>"accesskey"</Emphasis>" attribute leads to \
+                    inconsistent keyboard actions across applications, and the shortcuts can conflict with screen reader keyboard commands."
+                },
+            )
+        )
+    }
+
+    fn action(ctx: &RuleContext<Self>, _state: &Self::State) -> Option<HtmlRuleAction> {
+        let node = ctx.query();
+        let mut mutation = ctx.root().begin();
+        mutation.remove_node(node.clone());
+        Some(HtmlRuleAction::new(
+            ctx.metadata().action_category(ctx.category(), ctx.group()),
+            ctx.metadata().applicability(),
+            markup! { "Remove the "<Emphasis>"accesskey"</Emphasis>" attribute." }.to_owned(),
+            mutation,
+        ))
+    }
+}

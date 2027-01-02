@@ -45,6 +45,7 @@ pub struct CliRunner {
 #[derive(Debug, Clone)]
 pub struct LeftOut {
     pub rules: Option<usize>,
+    pub names: Vec<String>,
     pub type_check: bool,
     pub unused_directives: bool,
 }
@@ -433,7 +434,12 @@ impl CliRunner {
                 let unused_directives = config_store
                     .report_unused_disable_directives()
                     .is_some_and(AllowWarnDeny::is_warn_deny);
-                _ = slot.set(LeftOut { rules, type_check, unused_directives });
+                _ = slot.set(LeftOut {
+                    rules,
+                    names: config_store.tsgolint_rules(),
+                    type_check,
+                    unused_directives,
+                });
             }
             type_aware = false;
             type_check = false;

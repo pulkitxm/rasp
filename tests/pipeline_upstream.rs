@@ -398,3 +398,233 @@ fn a_package_that_changes_during_the_run_leaves_nothing_in_the_cache() {
         "{said}"
     );
 }
+
+const SEE: &str = "run = \"git hash-object --no-filters ../../packages/ui/state\"\nworkspaces = [\"web\"]\ncache = true";
+
+fn state(dir: &Path) -> String {
+    let out = Command::new("git")
+        .args(["hash-object", "--no-filters", "packages/ui/state"])
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    text(&out.stdout).trim().to_owned()
+}
+
+fn seen(said: &str, id: &str) -> String {
+    let mut lines = said.lines();
+    let _ = lines.find(|line| line.split_whitespace().nth(1) == Some(id));
+    let line = lines.next();
+    line.unwrap_or_else(|| panic!("nothing after {id} in:\n{said}"))
+        .trim()
+        .to_owned()
+}
+
+#[test]
+fn files_that_come_back_from_the_cache_count_for_the_tasks_after_them() {
+    let set = |color: &str| {
+        format!(
+            "run = \"git config --file packages/ui/state tea.is {color}\"\ncache = true\ninputs = [\"package.json\"]\noutputs = [\"packages/ui/state\"]"
+        )
+    };
+    let dir = shop(&format!(
+        "[tasks.green]\n{}\n[tasks.first]\n{SEE}\ndeps = [\"green\"]\n[tasks.black]\n{}\ndeps = [\"first\"]\n[tasks.second]\n{SEE}\ndeps = [\"black\"]\n",
+        set("green"),
+        set("black"),
+    ));
+    let root = dir.path();
+    write(root, "packages/ui/state", "[tea]\n\tis = green\n");
+    let green = state(root);
+    write(root, "packages/ui/state", "[tea]\n\tis = black\n");
+    let black = state(root);
+    for round in 0..3 {
+        let said = run(root, &["run", "second"]);
+        assert_eq!(seen(&said, "first#web"), green, "{round}: {said}");
+        assert_eq!(seen(&said, "second#web"), black, "{round}: {said}");
+        assert_eq!(is_cached(&said, "second#web"), round > 0, "{said}");
+    }
+}
+
+#[test]
+fn a_package_that_another_task_writes_to_at_the_same_time_is_never_cached_wrongly() {
+    for (package, file) in [("ui", "state"), ("docs", "../ui/state")] {
+        let dir = shop(&format!(
+            "[tasks.grow]\nrun = \"git config --file {file} --add tea.cups one\"\nworkspaces = [\"{package}\"]\n[tasks.see]\n{SEE}\n[tasks.see-again]\n{SEE}\n[pipelines.both]\ntasks = [\"see\", \"grow\", \"see-again\"]\n"
+        ));
+        let root = dir.path();
+        write(root, "packages/ui/state", "[tea]\n");
+        for round in 0..8 {
+            let both = run(root, &["run", "both"]);
+            let now = state(root);
+            for task in ["see", "see-again"] {
+                let id = format!("{task}#web");
+                let first = run(root, &["run", task]);
+                assert_eq!(seen(&first, &id), now, "{package} {round}: {both}{first}");
+                let again = run(root, &["run", task]);
+                assert!(is_cached(&again, &id), "{package} {round}: {again}");
+                assert_eq!(seen(&again, &id), now, "{package} {round}: {again}");
+            }
+        }
+    }
+}
+
+const PER_PACKAGE: &str = "[tasks.test]\nrun = \"true\"\ncache = true\nworkspaces = true\n";
+
+fn named_by_path() -> Vec<(&'static str, Vec<(&'static str, &'static str)>)> {
+    vec![
+        (
+            "npm",
+            vec![
+                (
+                    "package.json",
+                    r#"{"name": "shop", "private": true, "workspaces": ["a", "d", "e"]}"#,
+                ),
+                (
+                    "a/package.json",
+                    r#"{"name": "a", "dependencies": {"b": "file:../vendor/b"}}"#,
+                ),
+                (
+                    "vendor/b/package.json",
+                    r#"{"name": "b", "dependencies": {"c": "link:../c", "e": "*"}}"#,
+                ),
+                ("vendor/c/package.json", r#"{"name": "c"}"#),
+                ("d/package.json", r#"{"name": "d"}"#),
+                ("e/package.json", r#"{"name": "e"}"#),
+            ],
+        ),
+        (
+            "cargo",
+            vec![
+                (
+                    "Cargo.toml",
+                    "[workspace]\nmembers = [\"a\", \"d\", \"e\"]\nexclude = [\"vendor\"]\n",
+                ),
+                (
+                    "a/Cargo.toml",
+                    "[package]\nname = \"a\"\n[dependencies]\nb = { path = \"../vendor/b\" }\n",
+                ),
+                (
+                    "vendor/b/Cargo.toml",
+                    "[package]\nname = \"b\"\n[dependencies]\nc = { path = \"../c\" }\ne = { path = \"../../e\" }\n",
+                ),
+                ("vendor/c/Cargo.toml", "[package]\nname = \"c\"\n"),
+                ("d/Cargo.toml", "[package]\nname = \"d\"\n"),
+                ("e/Cargo.toml", "[package]\nname = \"e\"\n"),
+            ],
+        ),
+        (
+            "go",
+            vec![
+                (
+                    "go.work",
+                    "go 1.22\n\nuse (\n\t./a\n\t./d\n\t./e\n)\n\nreplace c => ./vendor/c\n",
+                ),
+                (
+                    "a/go.mod",
+                    "module a\n\nrequire b v0.0.0\n\nreplace (\n\tb v0.0.0 => ../vendor/b\n\tunused => ../d\n)\n",
+                ),
+                (
+                    "vendor/b/go.mod",
+                    "module b\n\nrequire (\n\tc v0.0.0\n\te v0.0.0\n)\n",
+                ),
+                ("vendor/c/go.mod", "module c\n"),
+                ("d/go.mod", "module d\n"),
+                ("e/go.mod", "module e\n"),
+            ],
+        ),
+        (
+            "uv",
+            vec![
+                (
+                    "pyproject.toml",
+                    "[tool.uv.workspace]\nmembers = [\"a\", \"d\", \"e\"]\n",
+                ),
+                (
+                    "a/pyproject.toml",
+                    "[project]\nname = \"a\"\ndependencies = [\"B_b\"]\n[tool.uv.sources]\nb-b = { path = \"../vendor/b\", editable = true }\n",
+                ),
+                (
+                    "vendor/b/pyproject.toml",
+                    "[project]\nname = \"b-b\"\ndependencies = [\"c\", \"e\"]\n[tool.uv.sources]\nc = [{ path = \"../c\" }]\n",
+                ),
+                ("vendor/c/pyproject.toml", "[project]\nname = \"c\"\n"),
+                ("d/pyproject.toml", "[project]\nname = \"d\"\n"),
+                ("e/pyproject.toml", "[project]\nname = \"e\"\n"),
+            ],
+        ),
+    ]
+}
+
+#[test]
+fn a_folder_that_a_package_names_by_path_counts_as_a_package_below_it() {
+    for (kind, files) in named_by_path() {
+        let dir = project(&files);
+        let root = dir.path();
+        write(root, "rasp.toml", PER_PACKAGE);
+        git(root, &["add", "-A"]);
+        git(root, &["commit", "-qm", "start"]);
+        for (folder, expected) in [
+            ("vendor/b", vec!["a"]),
+            ("vendor/c", vec!["a"]),
+            ("vendor/other", vec![]),
+            ("e", vec!["a", "e"]),
+            ("d", vec!["d"]),
+        ] {
+            let again = rerun_after(root, "test", || {
+                write(root, &format!("{folder}/new.txt"), "new\n");
+            });
+            assert_eq!(again, expected, "{kind}: {folder}");
+            assert_eq!(affected(root), again, "{kind}: {folder}");
+            std::fs::remove_file(root.join(folder).join("new.txt")).unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_folder_beside_the_workspace_counts_when_a_package_names_it() {
+    let dir = project(&[
+        (
+            "shop/package.json",
+            r#"{"name": "shop", "private": true, "workspaces": ["a", "d"]}"#,
+        ),
+        (
+            "shop/a/package.json",
+            r#"{"name": "a", "dependencies": {"b": "link:../../shared/b", "all": "link:../.."}}"#,
+        ),
+        ("shop/d/package.json", r#"{"name": "d"}"#),
+        ("shop/rasp.toml", PER_PACKAGE),
+        ("shared/b/index.js", "1\n"),
+    ]);
+    git(dir.path(), &["add", "-A"]);
+    git(dir.path(), &["commit", "-qm", "start"]);
+    let root = dir.path().join("shop");
+    let shared = |name: &str| dir.path().join("shared").join(name);
+    let again = rerun_after(&root, "test", || {
+        std::fs::write(shared("b/index.js"), "2\n").unwrap();
+    });
+    assert_eq!(again, ["a"]);
+    assert_eq!(affected(&root), ["a"]);
+    std::fs::write(shared("b/index.js"), "1\n").unwrap();
+    let again = rerun_after(&root, "test", || {
+        std::fs::write(shared("c.js"), "1\n").unwrap();
+    });
+    assert_eq!(again, NONE);
+    assert_eq!(affected(&root), NONE);
+}
+
+#[test]
+fn a_folder_inside_a_package_stands_for_that_package() {
+    let dir = project(&[
+        ROOT,
+        UI,
+        UTILS,
+        (
+            "apps/web/package.json",
+            r#"{"name": "web", "dependencies": {"built": "link:../../packages/ui/lib"}}"#,
+        ),
+        ("packages/ui/lib/index.js", "1\n"),
+        ("rasp.toml", PER_PACKAGE),
+    ]);
+    let after = |path: &str| rerun_after(dir.path(), "test", || write(dir.path(), path, "2\n"));
+    assert_eq!(after("packages/ui/src/a.js"), ["ui", "web"]);
+    assert_eq!(after("packages/ui/lib/index.js"), ["ui", "web"]);
+}

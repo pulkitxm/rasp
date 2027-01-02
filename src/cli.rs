@@ -35,6 +35,7 @@ use crate::progress::Spinner;
 use crate::python::{self, Unreadable};
 use crate::ruff_capture;
 use crate::rules::{self, CATALOG};
+use crate::script::ScriptKind;
 use crate::skipped::Skipped;
 use crate::spell;
 use crate::strict::{self, Gate};
@@ -199,7 +200,7 @@ enum Command {
         command: hooks::HooksCommand,
     },
     #[command(
-        about = "Import ESLint, Black, isort and Flake8 settings into the configs rasp reads"
+        about = "Import the settings of knip, depcheck, typos, actionlint, ESLint, Black, isort and Flake8 into the configs rasp reads"
     )]
     Config {
         #[command(subcommand)]
@@ -1222,6 +1223,10 @@ fn open(raw: Vec<OsString>) -> Result<Opened> {
     let root = loaded.root.canonicalize().unwrap_or(loaded.root);
     let tree = Arc::new(config::Tree::new(&root, None)?);
     let home = tree.home(&root)?;
+    let javascript = home.config.lint.javascript.as_ref();
+    if javascript.is_some_and(crate::lint_javascript::JavascriptLint::reads_html) {
+        oxlint::read_html();
+    }
     Ok(Opened {
         extras,
         cwd,
@@ -1492,6 +1497,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         return explain_ruff(&raw, at);
     }
     refuse_unknown_format(&raw)?;
+    let raw = config::take_named(raw, &crate::canonical::working_folder()?);
     let (to_file, raw) = target_of(raw)?;
     oxlint::register_barrier_before_threads();
     if shows_a_diff(&raw) {
@@ -2056,6 +2062,7 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
             _ = installed.insert(folder.clone());
             continue;
         }
+        crate::script::note_closed(&path);
         let linted = tools::linter(&path).is_some();
         let lintable = linted || (scripts && oxlint::is_lintable(&path));
         if python::is_python(&path)
@@ -2209,6 +2216,11 @@ fn engine_args(rest: &[OsString]) -> (Vec<OsString>, Vec<OsString>) {
         let value = (takes_value && inline.is_none())
             .then(|| args.next())
             .flatten();
+        let owner = if name == "--config" {
+            config_owner(inline.map_or_else(|| value.map(Path::new), |path| Some(Path::new(path))))
+        } else {
+            owner
+        };
         for (engine, list) in [(Owner::Ruff, &mut ruff), (Owner::Oxlint, &mut oxlint)] {
             let is_left_out = writes_nothing
                 && matches!(engine, Owner::Oxlint)
@@ -2224,7 +2236,21 @@ fn engine_args(rest: &[OsString]) -> (Vec<OsString>, Vec<OsString>) {
             }
         }
     }
+    if let Some(own) = crate::lint_javascript::named()
+        && !oxlint.iter().any(|arg| arg == "--config" || arg == "-c")
+    {
+        drop(oxlint.splice(0..0, ["--config".into(), own.into()]));
+    }
     (ruff, oxlint)
+}
+
+fn config_owner(config: Option<&Path>) -> Owner {
+    match config {
+        Some(file) if file.is_file() && config::is_toml(file) => Owner::Ruff,
+        Some(file) if file.is_file() => Owner::Oxlint,
+        Some(setting) if setting.to_string_lossy().contains('=') => Owner::Ruff,
+        _ => Owner::Both,
+    }
 }
 
 fn json_for(rest: &[OsString], flag: &str) -> Vec<OsString> {
@@ -2985,7 +3011,7 @@ fn has_flag(arg: &str, flag: char) -> bool {
     flags.contains(flag) && flags.chars().all(|flag| SHORT_FLAGS.contains(flag))
 }
 
-fn without_colors(text: &str) -> String {
+pub(crate) fn without_colors(text: &str) -> String {
     let mut plain = String::with_capacity(text.len());
     let mut chars = text.chars();
     while let Some(c) = chars.next() {
@@ -3084,7 +3110,8 @@ impl UnreadSetups {
             targets: lint_targets(setup),
             scripts: !is_quiet
                 && script.is_some_and(|scripts| !scripts.standalone())
-                && !asked(&["-c", "--config"]),
+                && !asked(&["-c", "--config"])
+                && crate::lint_javascript::named().is_none(),
             styles: !is_quiet && reads_files,
         }
     }
@@ -3637,7 +3664,13 @@ fn is_plain_name(path: &Path) -> bool {
         && path
             .file_name()
             .is_some_and(|name| !name.as_encoded_bytes().starts_with(b"."))
-        && (engine::is_stream(path) || !matches!(interpreter(path), Ok(Some(_))))
+        && (engine::is_stream(path) || !starts_with_a_program(path))
+}
+
+fn starts_with_a_program(path: &Path) -> bool {
+    let mut start = [0; 2];
+    rasp_write::once_let_go(path, || std::fs::File::open(path)?.read_exact(&mut start)).is_ok()
+        && start == *b"#!"
 }
 
 fn is_other_language(path: &Path) -> bool {
@@ -3657,37 +3690,7 @@ pub(crate) fn formats_as_python(path: &Path) -> bool {
 }
 
 pub(crate) fn python_script(path: &Path) -> std::io::Result<bool> {
-    if path.extension().is_some() {
-        return Ok(false);
-    }
-    Ok(interpreter(path)?.is_some_and(|name| name.starts_with("python")))
-}
-
-fn interpreter(path: &Path) -> std::io::Result<Option<String>> {
-    let mut head = Vec::new();
-    _ = rasp_write::once_let_go(path, || {
-        head.clear();
-        std::fs::File::open(path)?.take(256).read_to_end(&mut head)
-    })?;
-    let Some(command) = head.strip_prefix(b"#!") else {
-        return Ok(None);
-    };
-    let line = command
-        .split(|byte| *byte == b'\n')
-        .next()
-        .unwrap_or_default();
-    let line = String::from_utf8_lossy(line);
-    let mut words = line
-        .split_whitespace()
-        .filter(|word| !word.starts_with('-'))
-        .map(|word| word.rsplit('/').next().unwrap_or(word));
-    let program = words.next();
-    let interpreter = if program == Some("env") {
-        words.next()
-    } else {
-        program
-    };
-    Ok(interpreter.map(str::to_owned))
+    Ok(ScriptKind::read(path)? == Some(ScriptKind::Python))
 }
 
 fn python_only(
@@ -3845,6 +3848,79 @@ fn start_ruff(
     ruff_capture::Run::start(python, summarized, terse)
 }
 
+fn python_files<'run>(
+    run: &'run ruff_capture::Run,
+    prepared: &Prepared,
+    flags: &WebFlags,
+) -> Result<python::PythonFiles<'run>> {
+    let mut found = run.find()?;
+    let sources = found.sources();
+    crate::left_out::read_by_ruff(&sources, &prepared.ruff_args);
+    if sources.is_empty() {
+        return Ok(found);
+    }
+    let resolver = Choice::of(prepared, flags).resolver()?;
+    let mut left_out = HashSet::new();
+    for path in sources.into_iter().filter(|path| !is_markdown(path)) {
+        if let Some(reason) = resolver.python_left_out(&path) {
+            _ = crate::skipped::leave_out(&path, &reason);
+            _ = left_out.insert(path);
+        }
+    }
+    if !left_out.is_empty() {
+        found.leave_out(&left_out);
+    }
+    Ok(found)
+}
+
+fn piped_python(python: python::Invocation, prepared: &Prepared, flags: &WebFlags) -> Result<u8> {
+    let name = python
+        .stdin_name
+        .clone()
+        .unwrap_or_else(|| PathBuf::from("-"));
+    let path = crate::canonical::named(&name)?;
+    let resolver = Choice::of(prepared, flags).resolver()?;
+    let Some(reason) = resolver.python_left_out(&path) else {
+        return python::run(python);
+    };
+    let mut bytes = Vec::new();
+    _ = std::io::stdin().read_to_end(&mut bytes)?;
+    if flags.dry() {
+        say_piped_left_out(flags, &name, &reason)?;
+    } else {
+        rasp_write::stdout().lock().write_all(&bytes)?;
+    }
+    Ok(0)
+}
+
+fn say_piped_left_out_by_a_table(
+    flags: &WebFlags,
+    resolver: &fmt::Resolver,
+    root: &Path,
+    path: &Path,
+) -> Result<()> {
+    if !flags.dry() {
+        return Ok(());
+    }
+    let absolute = crate::canonical::named(path)?;
+    let rel = engine::relative(root, &absolute);
+    match fmt::left_out_by_a_table(resolver, &absolute, &rel) {
+        Some(reason) if !resolver.ignored(&absolute) => say_piped_left_out(flags, path, &reason),
+        _ => Ok(()),
+    }
+}
+
+fn say_piped_left_out(flags: &WebFlags, path: &Path, reason: &str) -> Result<()> {
+    if flags.level() >= LogLevel::Log {
+        writeln!(
+            rasp_write::stderr().lock(),
+            "{}",
+            visible_lines(&format!("{} {reason}", path.display()))
+        )?;
+    }
+    Ok(())
+}
+
 fn say_unformatted(prepared: &Prepared, flags: &WebFlags) -> Result<()> {
     if flags.level() >= LogLevel::Error {
         say_unreadable(&prepared.unreadable, &prepared.root, "formatted")?;
@@ -3863,8 +3939,7 @@ fn format_apart(
     let mut format = None;
     for (at, python) in runs.into_iter().enumerate() {
         let run = start_ruff(python, flags, summarized)?;
-        let found = run.find()?;
-        crate::left_out::read_by_ruff(&found.sources(), &prepared.ruff_args);
+        let found = python_files(&run, prepared, flags)?;
         let (captured, deep) = crash::once(&format!("ruff format {at}"), || run.format(found))?;
         all.extend(captured);
         too_deep.extend(deep);
@@ -3944,6 +4019,7 @@ fn needs_one_file(paths: &[PathBuf]) -> Result<()> {
 fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     rasp_write::has_space_to_work("rasp fmt", 64)?;
     crash::may_restart(true);
+    let raw = config::take_named(raw, &crate::canonical::working_folder()?);
     let command = raw.clone();
     let (flags, mut rest) = web_flags(raw)?;
     let has_dash = rest.iter().any(|arg| arg == "-");
@@ -3992,18 +4068,15 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     match python {
         Some(python) if python.stdin => {
             crash::may_restart(false);
-            codes.push(python::run(python)?);
+            codes.push(piped_python(python, &prepared, &flags)?);
         }
         Some(python) => run = Some(start_ruff(python, &flags, summarized)),
         None => {}
     }
     let found = run.as_ref().map(|run| match run {
-        Ok(run) => run.find().map(|found| (run, found)),
+        Ok(run) => python_files(run, &prepared, &flags).map(|found| (run, found)),
         Err(error) => Err(anyhow::anyhow!("{error:#}")),
     });
-    if let Some(Ok((_, found))) = &found {
-        crate::left_out::read_by_ruff(&found.sources(), &prepared.ruff_args);
-    }
     let mut blocks = if stdin || only_plain_files {
         python::Blocks::default()
     } else {
@@ -4316,6 +4389,7 @@ fn native_report(
         };
         let resolver = resolver.with_blocks(blocks);
         let configured = prepared.home.config.fmt.strict;
+        say_piped_left_out_by_a_table(flags, &resolver, &prepared.root, path)?;
         return format_stdin(flags, &resolver, &prepared.root, path, range, configured)
             .map(Native::Stdin);
     }
@@ -4543,6 +4617,8 @@ fn list_rules(json: bool) -> Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
     let style = Style::stdout();
+    let longest = CATALOG.iter().map(|m| m.id.len()).max();
+    let width = longest.unwrap_or_default() + 2;
     for m in CATALOG {
         let fix = if m.fixable {
             style.green(" fix")
@@ -4551,7 +4627,7 @@ fn list_rules(json: bool) -> Result<ExitCode> {
         };
         writeln!(
             out,
-            "{:<22}{:<9}{:<9}{}  {}",
+            "{:<width$}{:<9}{:<9}{}  {}",
             style.bold(m.id),
             m.recommended.label(),
             m.strict.label(),
@@ -4574,6 +4650,12 @@ fn explained_elsewhere(rule: &str) -> Option<String> {
     let name = rule.strip_prefix("oxlint/").unwrap_or(rule);
     let (id, _) = oxlint::rule(name).filter(|_| cfg!(feature = "js"))?;
     let (plugin, name) = id.split_once('/').unwrap_or(("eslint", &id));
+    if plugin == crate::lint_javascript::OF_BIOME {
+        return Some(format!(
+            "`{rule}` is a rule of Biome that rasp has built in; read about it at {}",
+            oxlint::page_of_rule(plugin, name)
+        ));
+    }
     let plugin = match plugin {
         "next" => "nextjs".to_owned(),
         plugin => plugin.replace('-', "_"),

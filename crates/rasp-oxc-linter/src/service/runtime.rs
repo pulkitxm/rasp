@@ -29,7 +29,10 @@ use crate::fixer::note_fixed;
 use crate::{
     DirectivesStore, ENGINE, Fixer, Linter, Message, PossibleFixes, RuleTimingStore,
     context::{ContextSubHost, ContextSubHostOptions},
-    loader::{JavaScriptSource, LINT_PARTIAL_LOADER_EXTENSIONS, PartialLoader, source_type},
+    loader::{
+        HTML_EXTENSIONS, JavaScriptSource, LINT_PARTIAL_LOADER_EXTENSIONS, PartialLoader,
+        SCRIPT_EXTENSION, holds_template_tags, is_partial, source_type,
+    },
     module_graph_scc::{ImportGraphGroup, ImportGraphRun, cyclic_components},
     module_record::ModuleRecord,
     suppression::DiffManager,
@@ -41,6 +44,12 @@ static ON_UNREAD_FILE: OnceLock<fn(&Path, &str)> = OnceLock::new();
 
 pub fn on_unread_file(hook: fn(&Path, &str)) {
     _ = ON_UNREAD_FILE.set(hook);
+}
+
+static ON_TEMPLATE_TAGS: OnceLock<fn(&Path, usize)> = OnceLock::new();
+
+pub fn on_template_tags(hook: fn(&Path, usize)) {
+    _ = ON_TEMPLATE_TAGS.set(hook);
 }
 
 static LEAVES_OUT: OnceLock<fn(&Path) -> bool> = OnceLock::new();
@@ -698,8 +707,7 @@ impl Runtime {
         allocator: &'a Allocator,
     ) -> Option<Result<Source<'a>, Error>> {
         let source_type = source_type(path);
-        let not_supported_yet =
-            source_type.as_ref().is_err_and(|_| !LINT_PARTIAL_LOADER_EXTENSIONS.contains(&ext));
+        let not_supported_yet = source_type.as_ref().is_err_and(|_| !is_partial(ext));
         if not_supported_yet {
             return None;
         }
@@ -1467,12 +1475,14 @@ impl Runtime {
         check_syntax_errors: bool,
         tx_error: Option<&DiagnosticSender>,
     ) -> Option<ProcessedModule<'a>> {
-        let ext = Path::new(path).extension().and_then(OsStr::to_str)?;
+        let ext = match Path::new(path).extension() {
+            Some(ext) => ext.to_str()?,
+            None => paths.contains(path).then_some(SCRIPT_EXTENSION)?,
+        };
 
-        if source_type(Path::new(path))
-            .as_ref()
-            .is_err_and(|_| !LINT_PARTIAL_LOADER_EXTENSIONS.contains(&ext))
-        {
+        let is_read = LINT_PARTIAL_LOADER_EXTENSIONS.contains(&ext)
+            || (HTML_EXTENSIONS.contains(&ext) && paths.contains(path));
+        if !is_read && source_type(Path::new(path)).is_err() {
             return None;
         }
 
@@ -1590,7 +1600,21 @@ impl Runtime {
                 return SmallVec::new();
             };
 
-            loader.parse(source_text)
+            let mut sections = loader.parse(source_text);
+            if HTML_EXTENSIONS.contains(&ext) {
+                let all = sections.len();
+                sections.retain(|section| {
+                    !holds_template_tags(&source_text[section.start as usize..section.end as usize])
+                });
+                let left = all - sections.len();
+                if left > 0
+                    && out_sections.is_some()
+                    && let Some(hook) = ON_TEMPLATE_TAGS.get()
+                {
+                    hook(path, left);
+                }
+            }
+            sections
         } else {
             // The whole file is 1 section. The parser checks that it's valid UTF-8.
             // `get_source` checked the file is shorter than 4 GiB.

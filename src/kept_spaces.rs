@@ -42,7 +42,7 @@ struct YamlBlock<'a> {
     chomping: &'a str,
 }
 
-type Script = (Arc<Lexed>, Vec<(usize, usize)>);
+pub(crate) type Script = (Arc<Lexed>, Vec<(usize, usize)>);
 
 const fn is_strict(lang: Lang) -> bool {
     lang.is_js_family()
@@ -61,7 +61,7 @@ const fn is_strict(lang: Lang) -> bool {
 }
 
 #[cfg(feature = "js")]
-fn parsed(ctx: &FileCtx<'_>) -> Option<Script> {
+pub(crate) fn parsed(ctx: &FileCtx<'_>) -> Option<Script> {
     matches!(ctx.lang, Lang::JavaScript | Lang::TypeScript)
         .then(|| crate::js_tokens::lex(ctx.text, ctx.path))
         .flatten()
@@ -69,7 +69,7 @@ fn parsed(ctx: &FileCtx<'_>) -> Option<Script> {
 }
 
 #[cfg(not(feature = "js"))]
-const fn parsed(_ctx: &FileCtx<'_>) -> Option<Script> {
+pub(crate) const fn parsed(_ctx: &FileCtx<'_>) -> Option<Script> {
     None
 }
 
@@ -91,7 +91,7 @@ fn script(ctx: &FileCtx<'_>) -> Option<Script> {
     if !matches!(ctx.lang, Lang::JavaScript | Lang::TypeScript)
         || !reads_alike(ctx.text, ctx.lexed())
     {
-        return parsed(ctx);
+        return ctx.parsed().cloned();
     }
     let mut lexed = Arc::clone(ctx.lexed());
     let is_trimmed = |comment: &Comment| comment.end - comment.start != comment.body.len();
@@ -104,7 +104,7 @@ fn script(ctx: &FileCtx<'_>) -> Option<Script> {
         }
     }
     #[cfg(test)]
-    if let Some((parsed, markup_text)) = parsed(ctx) {
+    if let Some((parsed, markup_text)) = ctx.parsed() {
         assert_eq!(format!("{parsed:?}"), format!("{lexed:?}"), "{}", ctx.text);
         assert!(markup_text.is_empty(), "{}", ctx.text);
     }
@@ -112,7 +112,9 @@ fn script(ctx: &FileCtx<'_>) -> Option<Script> {
 }
 
 #[cfg(not(feature = "js"))]
-use parsed as script;
+fn script(ctx: &FileCtx<'_>) -> Option<Script> {
+    ctx.parsed().cloned()
+}
 
 impl<'a> Places<'a> {
     pub(crate) fn new(ctx: &FileCtx<'a>) -> Self {

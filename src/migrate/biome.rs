@@ -1,0 +1,1134 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::sync::LazyLock;
+
+use anyhow::{Context as _, Result};
+use serde_json::{Value as Json, json};
+use toml::{Table, Value};
+
+use super::format::{has_files, with_extensions};
+use super::globs::of_biome;
+use super::native::{self, Natives};
+use super::own::{Move, Proof};
+use super::oxlint::{PATH, TARGET, put, to_toml};
+use super::{BIOME, Files, Removal, Source};
+use crate::lint_javascript::{DEFAULT_PLUGINS, OF_BIOME};
+
+const COPIED: &str = "biome/";
+const ORGANIZER: &str = "biome/organize-imports";
+const ORGANIZER_OF_BIOME: &str = "organizeImports";
+const LANGUAGES: [(&str, &[&str]); 4] = [
+    ("css", &["css", "scss"]),
+    ("graphql", &["graphql", "gql"]),
+    ("html", &["html", "vue", "svelte", "astro"]),
+    ("json", &["json", "jsonc"]),
+];
+const PACKAGES: [(&str, &[&str]); 14] = [
+    ("astro", &["astro"]),
+    ("convex", &["convex"]),
+    ("drizzle", &["drizzle-orm"]),
+    ("next", &["next"]),
+    ("playwright", &["@playwright/test"]),
+    ("qwik", &["@builder.io/qwik", "@qwik.dev/core"]),
+    ("react", &["react"]),
+    ("reactNative", &["react-native"]),
+    ("solid", &["solid-js"]),
+    ("svelte", &["svelte"]),
+    ("tailwind", &["tailwindcss"]),
+    ("test", &["jest", "mocha", "ava", "vitest"]),
+    ("turborepo", &["turbo"]),
+    ("vue", &["vue"]),
+];
+
+const OPTIONS_LIKE_BIOME: [(&str, &str); 12] = [
+    ("no-inner-declarations", "options = [\"both\"]"),
+    ("no-return-assign", "options = [\"always\"]"),
+    ("no-sequences", "allowInParentheses = false"),
+    ("eqeqeq", "options = [\"always\", { null = \"ignore\" }]"),
+    ("no-labels", "allowLoop = true"),
+    ("typescript/no-require-imports", "allowAsImport = true"),
+    (
+        "typescript/consistent-type-imports",
+        "disallowTypeAnnotations = false",
+    ),
+    ("one-var", "options = [\"never\"]"),
+    (
+        "no-use-before-define",
+        "allowNamedExports = true\nclasses = false\nenums = false\nfunctions = false\ntypedefs = false\nvariables = false",
+    ),
+    (
+        "unicorn/no-useless-undefined",
+        "checkArguments = false\ncheckArrowFunctionBody = false",
+    ),
+    (
+        "prefer-const",
+        "destructuring = \"all\"\nignoreReadBeforeAssign = true",
+    ),
+    (
+        "typescript/no-extraneous-class",
+        "allowConstructorOnly = true\nallowEmpty = true\nallowWithDecorator = true",
+    ),
+];
+
+struct Rule {
+    group: &'static str,
+    name: &'static str,
+    level: &'static str,
+    recommended: bool,
+    domains: Vec<&'static str>,
+    equal: Vec<&'static str>,
+    typed: Option<&'static str>,
+    within: Option<&'static str>,
+    is_narrower: bool,
+    is_syntax: bool,
+    language: Option<&'static str>,
+    also: Vec<&'static str>,
+    native: Vec<&'static str>,
+}
+
+static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
+    include_str!("../../data/biome-rules.txt")
+        .lines()
+        .filter_map(Rule::read)
+        .collect()
+});
+
+impl Rule {
+    fn read(line: &'static str) -> Option<Self> {
+        let mut words = line.split(' ');
+        let (group, name) = words.next()?.split_once('/')?;
+        let mut rule = Self {
+            group,
+            name,
+            level: words.next()?,
+            recommended: false,
+            domains: Vec::new(),
+            equal: Vec::new(),
+            typed: None,
+            within: None,
+            is_narrower: false,
+            is_syntax: false,
+            language: None,
+            also: Vec::new(),
+            native: Vec::new(),
+        };
+        for word in words {
+            match word.split_at_checked(1) {
+                Some(("@", domain)) => rule.domains.push(domain),
+                Some(("=", equal)) => rule.equal.push(equal),
+                Some((">", narrower)) => {
+                    rule.equal.push(narrower);
+                    rule.is_narrower = true;
+                }
+                Some(("~", typed)) => rule.typed = Some(typed),
+                Some(("<", wider)) => rule.within = Some(wider),
+                Some(("!", _)) => rule.is_syntax = true,
+                Some(("#", language)) => rule.language = Some(language),
+                Some(("+", language)) => rule.also.push(language),
+                Some(("$", native)) => rule.native.push(native),
+                _ => rule.recommended = true,
+            }
+        }
+        Some(rule)
+    }
+
+    fn named(name: &str) -> Option<&'static Self> {
+        RULES.iter().find(|rule| rule.name == name)
+    }
+
+    fn native_for(&self, language: &str) -> Option<&'static str> {
+        let natives = self.native.iter().copied();
+        natives
+            .into_iter()
+            .find(|id| native::language_of(id) == Some(language))
+    }
+
+    fn equal(&self, project: &Project) -> Vec<&'static str> {
+        let other = if project.has("vitest") {
+            "jest/"
+        } else {
+            "vitest/"
+        };
+        let twins = |prefix| self.equal.iter().any(|name| name.starts_with(prefix));
+        let has_both = twins("jest/") && twins("vitest/");
+        self.equal
+            .iter()
+            .filter(|name| !(has_both && name.starts_with(other)))
+            .copied()
+            .collect()
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+struct Chosen {
+    rules: Table,
+    native: Table,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Setting {
+    level: &'static str,
+    options: Json,
+    is_explicit: bool,
+}
+
+struct Project {
+    packages: BTreeSet<String>,
+    domains: BTreeMap<String, String>,
+    languages: BTreeSet<&'static str>,
+    has_pages_with_scripts: bool,
+    has_json_in_pages: bool,
+    can_read_types: bool,
+}
+
+impl Project {
+    fn read(files: &Files, config: &Json) -> Result<Self> {
+        let package = files.read(&files.path("package.json"))?;
+        let package: Json = package
+            .and_then(|text| crate::deep_json::from_str(&text).ok())
+            .unwrap_or_default();
+        let packages = ["dependencies", "devDependencies", "peerDependencies"]
+            .iter()
+            .filter_map(|key| package.get(key)?.as_object())
+            .flat_map(|packages| packages.keys().cloned())
+            .collect();
+        let domains = config
+            .pointer("/linter/domains")
+            .and_then(Json::as_object)
+            .into_iter()
+            .flatten()
+            .filter_map(|(name, value)| Some((name.clone(), value.as_str()?.to_owned())))
+            .collect();
+        let is_on = |language: &str| {
+            let enabled = config.pointer(&format!("/{language}/linter/enabled"));
+            enabled != Some(&Json::Bool(false))
+        };
+        let mut languages: BTreeSet<&'static str> = LANGUAGES
+            .iter()
+            .filter(|(language, extensions)| is_on(language) && has_files(files, extensions))
+            .map(|(language, _)| *language)
+            .collect();
+        let mut has_pages_with_scripts = false;
+        let mut has_json_in_pages = false;
+        if languages.contains("html") {
+            for page in with_extensions(files, &["html", "htm"]) {
+                let Ok(text) = rasp_write::read(&page) else {
+                    continue;
+                };
+                let text = String::from_utf8_lossy(&text).to_ascii_lowercase();
+                has_pages_with_scripts |= text.contains("<script");
+                has_json_in_pages |= is_on("json")
+                    && (text.contains("application/ld+json")
+                        || text.contains("application/json")
+                        || text.contains("importmap"));
+                if (text.contains("<style") || text.contains("style=")) && is_on("css") {
+                    _ = languages.insert("css");
+                }
+            }
+        }
+        Ok(Self {
+            packages,
+            domains,
+            languages,
+            has_pages_with_scripts,
+            has_json_in_pages,
+            can_read_types: crate::oxlint::can_read_types(&files.top),
+        })
+    }
+
+    fn has(&self, package: &str) -> bool {
+        self.packages.contains(package)
+    }
+
+    fn uses(&self, domain: &str) -> Option<bool> {
+        let (_, packages) = PACKAGES.iter().find(|(name, _)| *name == domain)?;
+        Some(packages.iter().any(|package| self.has(package)))
+    }
+
+    fn lacks_the_library_of(&self, rule: &Rule) -> bool {
+        !rule.domains.is_empty()
+            && rule
+                .domains
+                .iter()
+                .all(|name| self.uses(name) == Some(false))
+    }
+
+    fn turns_on(&self, rule: &Rule, preset: &str) -> bool {
+        if rule.group == "nursery" {
+            return false;
+        }
+        let set = |value: &str| {
+            let mut domains = rule.domains.iter();
+            domains.any(|name| self.domains.get(*name).is_some_and(|set| set == value))
+        };
+        if set("all") || (rule.recommended && set("recommended")) {
+            return true;
+        }
+        match preset {
+            _ if set("none") => false,
+            "all" => true,
+            "none" => false,
+            _ => {
+                let mut domains = rule.domains.iter();
+                rule.recommended
+                    && (rule.domains.is_empty()
+                        || domains.any(|name| {
+                            !self.domains.contains_key(*name) && self.uses(name) == Some(true)
+                        }))
+            }
+        }
+    }
+
+    fn settings(&self, rules: &Json) -> BTreeMap<&'static str, Setting> {
+        let base = preset(rules).unwrap_or("recommended");
+        let groups: Vec<&Json> = rules
+            .as_object()
+            .map_or_else(Vec::new, |groups| groups.values().collect());
+        RULES
+            .iter()
+            .filter_map(|rule| {
+                let group = rules.get(rule.group).unwrap_or(&Json::Null);
+                let own = groups.iter().find_map(|group| group.get(rule.name));
+                let level = match own.or(Some(group)).and_then(level) {
+                    Some("on") => rule.level,
+                    Some(level) => level,
+                    None if self.turns_on(rule, preset(group).unwrap_or(base)) => rule.level,
+                    None => return None,
+                };
+                let options = own.and_then(|own| own.get("options"));
+                Some((
+                    rule.name,
+                    Setting {
+                        level,
+                        options: options.cloned().unwrap_or_default(),
+                        is_explicit: own.is_some(),
+                    },
+                ))
+            })
+            .collect()
+    }
+}
+
+fn preset(rules: &Json) -> Option<&str> {
+    let flag = |key: &str| rules.get(key).and_then(Json::as_bool);
+    rules
+        .get("preset")
+        .and_then(Json::as_str)
+        .or_else(|| (flag("all") == Some(true)).then_some("all"))
+        .or_else(|| match flag("recommended") {
+            Some(true) => Some("recommended"),
+            Some(false) => Some("none"),
+            None => None,
+        })
+}
+
+fn level(value: &Json) -> Option<&'static str> {
+    let text = value.as_str().or_else(|| value.get("level")?.as_str())?;
+    match text {
+        "off" => Some("off"),
+        "on" => Some("on"),
+        "info" | "warn" => Some("warn"),
+        "error" => Some("error"),
+        _ => None,
+    }
+}
+
+pub(super) fn moves(files: &Files) -> Result<Vec<Move>> {
+    let Some(name) = BIOME.iter().find(|name| files.has(name)) else {
+        return Ok(Vec::new());
+    };
+    let Some(config) = crate::fmt::biome_settings(&files.path(name)) else {
+        return Ok(Vec::new());
+    };
+    let is_off = |section: &str| {
+        let enabled = config.pointer(section).and_then(Json::as_bool);
+        enabled == Some(false)
+    };
+    let is_linting = !is_off("/linter/enabled") && !is_off("/javascript/linter/enabled");
+    let is_sorting = config.get("assist").is_some() && organizer(&config).is_some();
+    let others = other_actions(&config);
+    if !is_linting && !is_sorting && others.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut source = Source::new(format!("the lint rules of {name}"), TARGET);
+    source.removal = Some(Removal::Files(vec![files.path(name)]));
+    let project = Project::read(files, &config)?;
+    let (mut table, native) = if is_linting {
+        table(&config, &project, &mut source)
+    } else {
+        (Table::new(), Table::new())
+    };
+    organize(&config, &mut table, &mut source);
+    if is_linting && project.has_pages_with_scripts {
+        put(&mut table, "html", Value::Boolean(true));
+        source.imported("the scripts inside of HTML files");
+    }
+    if is_linting && project.has_json_in_pages {
+        source.dropped(
+            "the JSON inside of `<script>` elements",
+            "data such as JSON-LD and import maps, which rasp does not check",
+        );
+    }
+    if !others.is_empty() {
+        source.lost(others.join(", "), "rasp has nothing like it");
+    }
+    Ok(vec![Move {
+        source,
+        path: PATH,
+        beside: &[],
+        table,
+        native: Some(native),
+        proof: Proof::Biome,
+        is_draft: false,
+    }])
+}
+
+fn table(config: &Json, project: &Project, source: &mut Source) -> (Table, Table) {
+    let none = json!({});
+    let base = config.pointer("/linter/rules").unwrap_or(&none);
+    let settings = project.settings(base);
+    let mut table = Table::new();
+    let mut natives = Natives::default();
+    let mut rules = Chosen::default();
+    let mut missing = Missing::new(project);
+    for (name, setting) in &settings {
+        missing.add(name, setting, &settings, &mut rules, source);
+    }
+    unknown(base, "", source);
+    let mut overrides = Vec::new();
+    let places = [config.pointer("/files"), config.pointer("/linter")];
+    let (files, exclude) = of_biome(places.into_iter().flatten());
+    let everywhere = rules.clone();
+    natives.everywhere(&files, &exclude, rules.native);
+    if files.is_empty() && exclude.is_empty() {
+        put(&mut table, "rules", Value::Table(rules.rules));
+    } else {
+        overrides.push(scope(&files, &exclude, rules.rules));
+    }
+    let own = config.get("overrides").and_then(Json::as_array);
+    for (at, item) in own.into_iter().flatten().enumerate() {
+        let mut merged = base.clone();
+        let place = format!("overrides[{at}].");
+        if let Some(over) = item.pointer("/linter/rules") {
+            crate::fmt::deep_merge(&mut merged, over.clone());
+            unknown(over, &place, source);
+        }
+        let is_off = item.pointer("/linter/enabled") == Some(&Json::Bool(false));
+        let mut rules = Chosen::default();
+        let after = project.settings(&merged);
+        let nothing = BTreeMap::new();
+        let in_force = if is_off { &nothing } else { &after };
+        let added = after.keys().filter(|name| !settings.contains_key(*name));
+        for name in settings.keys().chain(added) {
+            let off = Setting {
+                level: "off",
+                options: Json::Null,
+                is_explicit: false,
+            };
+            let now = in_force.get(name).unwrap_or(&off);
+            if settings.get(name).unwrap_or(&off).level != now.level {
+                missing.add(name, now, in_force, &mut rules, source);
+            }
+        }
+        let (files, exclude) = of_biome(std::iter::once(item));
+        let globals = own_globals(item);
+        natives.beside(&files, &exclude, rules.native, &everywhere.native);
+        if !rules.rules.is_empty() || !globals.is_empty() {
+            let mut place = scope(&files, &exclude, rules.rules);
+            if let Value::Table(fields) = &mut place {
+                put(fields, "globals", Value::Table(globals));
+            }
+            overrides.push(place);
+        }
+    }
+    if missing.imported.contains("noUndeclaredVariables") {
+        let known = ["browser", "node"].map(|name| (name.to_owned(), true.into()));
+        put(&mut table, "env", Value::Table(known.into_iter().collect()));
+    }
+    if !missing.typed.is_empty() {
+        put(&mut table, "type_aware", Value::Boolean(true));
+        let names: Vec<&str> = missing.typed.iter().copied().collect();
+        source.imported(format!(
+            "{} with `type_aware = true`: `oxlint-tsgolint` reads the types of the whole project for it, so every `rasp lint` takes longer, with its cache too: 0.6 s more on a website with 590 TypeScript files",
+            names.join(", ")
+        ));
+    }
+    let mut used = missing.tell(&everywhere.rules, source);
+    used.retain(|plugin| *plugin != OF_BIOME);
+    put(&mut table, "overrides", Value::Array(overrides));
+    put(&mut table, "globals", Value::Table(own_globals(config)));
+    if used.iter().any(|plugin| !DEFAULT_PLUGINS.contains(plugin)) {
+        let all: BTreeSet<&str> = used.into_iter().chain(DEFAULT_PLUGINS).collect();
+        let all = all.into_iter().map(|name| name.to_owned().into()).collect();
+        put(&mut table, "plugins", Value::Array(all));
+    }
+    (table, natives.table())
+}
+
+fn like_biome(rule: &str, level: &str) -> Value {
+    let level = Value::String(level.to_owned());
+    let options = OPTIONS_LIKE_BIOME.iter().find(|(name, _)| *name == rule);
+    match options {
+        Some((_, options)) if level.as_str() != Some("off") => {
+            let mut table: Table = toml::from_str(options).unwrap_or_default();
+            put(&mut table, "level", level);
+            Value::Table(table)
+        }
+        _ => level,
+    }
+}
+
+fn other_actions(config: &Json) -> Vec<String> {
+    if config.pointer("/assist/enabled") == Some(&Json::Bool(false)) {
+        return Vec::new();
+    }
+    let groups = config.pointer("/assist/actions").and_then(Json::as_object);
+    groups
+        .into_iter()
+        .flatten()
+        .filter_map(|(group, actions)| Some((group, actions.as_object()?)))
+        .flat_map(|(group, actions)| actions.iter().map(move |action| (group, action)))
+        .filter(|(_, (name, value))| {
+            *name != ORGANIZER_OF_BIOME && level(value).is_some_and(|level| level != "off")
+        })
+        .map(|(group, (name, _))| format!("{group}/{name}"))
+        .collect()
+}
+
+fn organizer(config: &Json) -> Option<&Json> {
+    let is_off = |place: &str| config.pointer(place) == Some(&Json::Bool(false));
+    if is_off("/assist/enabled") || is_off("/javascript/assist/enabled") {
+        return None;
+    }
+    let none = &Json::Null;
+    let actions = config.pointer("/assist/actions").unwrap_or(none);
+    let group = actions.get("source").unwrap_or(none);
+    let own = group.get(ORGANIZER_OF_BIOME).unwrap_or(none);
+    let is_on = level(own).or_else(|| level(group)).map_or_else(
+        || preset(group).or_else(|| preset(actions)) != Some("none"),
+        |level| level != "off",
+    );
+    is_on.then(|| own.get("options").unwrap_or(none))
+}
+
+fn organizer_setting(options: Option<&Json>, source: &mut Source) -> Value {
+    let Some(options) = options else {
+        return Value::String("off".to_owned());
+    };
+    let error = Value::String("error".to_owned());
+    match to_toml(options) {
+        Some(Value::Table(mut table)) if !table.is_empty() => {
+            put(&mut table, "level", error);
+            Value::Table(table)
+        }
+        None if !options.is_null() => {
+            source.lost(
+                "the options of source/organizeImports",
+                "TOML cannot say `null`, which they hold",
+            );
+            error
+        }
+        _ => error,
+    }
+}
+
+fn organize(config: &Json, table: &mut Table, source: &mut Source) {
+    let only = |value: Value| Table::from_iter([(ORGANIZER.to_owned(), value)]);
+    let places = |section: &str| {
+        let places = [config.pointer("/files"), config.pointer(section)];
+        of_biome(places.into_iter().flatten())
+    };
+    let everywhere = organizer(config);
+    let (files, exclude) = places("/assist");
+    let mut first = None;
+    if everywhere.is_some() {
+        let value = organizer_setting(everywhere, source);
+        if files.is_empty() && exclude.is_empty() {
+            let rules = table
+                .entry("rules")
+                .or_insert_with(|| Value::Table(Table::new()));
+            if let Value::Table(rules) = rules {
+                put(rules, ORGANIZER, value);
+            }
+        } else {
+            first = Some(scope(&files, &exclude, only(value)));
+        }
+        source.imported("source/organizeImports");
+    }
+    let mut last = Vec::new();
+    let own = config.get("overrides").and_then(Json::as_array);
+    for item in own.into_iter().flatten() {
+        let Some(over) = item.get("assist") else {
+            continue;
+        };
+        let mut merged = config.clone();
+        crate::fmt::deep_merge(&mut merged, json!({ "assist": over }));
+        let now = organizer(&merged);
+        if now != everywhere {
+            let value = organizer_setting(now, source);
+            let (files, exclude) = of_biome(std::iter::once(item));
+            last.push(scope(&files, &exclude, only(value)));
+        }
+    }
+    if first.is_none() && last.is_empty() {
+        return;
+    }
+    let overrides = table
+        .entry("overrides")
+        .or_insert_with(|| Value::Array(Vec::new()));
+    if let Value::Array(overrides) = overrides {
+        drop(overrides.splice(0..0, first));
+        overrides.extend(last);
+    }
+}
+
+fn own_globals(config: &Json) -> Table {
+    let globals = config.pointer("/javascript/globals");
+    globals
+        .and_then(Json::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|name| Some((name.as_str()?.to_owned(), "readonly".to_owned().into())))
+        .collect()
+}
+
+struct Missing<'p> {
+    project: &'p Project,
+    used: BTreeSet<&'static str>,
+    imported: BTreeSet<&'static str>,
+    styles: BTreeSet<&'static str>,
+    recommended: BTreeSet<String>,
+    typed: BTreeSet<&'static str>,
+    off: BTreeSet<String>,
+    unused: BTreeSet<String>,
+    foreign: BTreeSet<String>,
+    narrower: BTreeSet<String>,
+    elsewhere: BTreeMap<&'static str, BTreeSet<String>>,
+    within: BTreeMap<&'static str, BTreeSet<String>>,
+}
+
+impl<'p> Missing<'p> {
+    const fn new(project: &'p Project) -> Self {
+        Self {
+            project,
+            used: BTreeSet::new(),
+            imported: BTreeSet::new(),
+            styles: BTreeSet::new(),
+            recommended: BTreeSet::new(),
+            typed: BTreeSet::new(),
+            off: BTreeSet::new(),
+            unused: BTreeSet::new(),
+            foreign: BTreeSet::new(),
+            narrower: BTreeSet::new(),
+            elsewhere: BTreeMap::new(),
+            within: BTreeMap::new(),
+        }
+    }
+
+    fn add(
+        &mut self,
+        name: &str,
+        setting: &Setting,
+        all: &BTreeMap<&str, Setting>,
+        rules: &mut Chosen,
+        source: &mut Source,
+    ) {
+        let Some(rule) = Rule::named(name) else {
+            return;
+        };
+        let shown = format!("{}/{}", rule.group, rule.name);
+        let languages = self.project.languages.iter();
+        for id in languages.filter_map(|language| rule.native_for(language)) {
+            let value = native::setting(setting.level, to_toml(&setting.options));
+            put(&mut rules.native, id, value);
+            _ = self.styles.insert(id);
+            if rule.language == native::language_of(id) {
+                return;
+            }
+        }
+        let mut equal = rule.equal(self.project);
+        if let Some(typed) = rule.typed.filter(|_| self.project.can_read_types) {
+            equal.push(typed);
+            if setting.level != "off" {
+                _ = self.typed.insert(rule.name);
+            }
+        }
+        if equal.is_empty() {
+            match (rule.typed, rule.within) {
+                _ if setting.level == "off" => drop(self.off.insert(shown)),
+                _ if rule.is_syntax => {
+                    source.dropped(shown, "a syntax error, which rasp always reports");
+                }
+                _ if rule.language == Some(OF_BIOME) => {
+                    source.dropped(shown, "about biome.json itself");
+                }
+                _ if rule
+                    .language
+                    .is_some_and(|it| !self.project.languages.contains(it)) =>
+                {
+                    _ = self.unused.insert(shown);
+                }
+                _ if !setting.is_explicit && self.project.lacks_the_library_of(rule) => {
+                    _ = self.foreign.insert(shown);
+                }
+                (_, Some(wider)) => {
+                    _ = self.within.entry(wider).or_default().insert(shown);
+                }
+                (Some(typed), None) => source.lost(
+                    shown,
+                    format!("its equal {typed} reads types: add `oxlint-tsgolint` to the devDependencies, install it and run `rasp config migrate` again"),
+                ),
+                (None, None) if setting.is_explicit => source.lost(shown, "rasp has no equal rule"),
+                (None, None) => drop(self.recommended.insert(shown)),
+            }
+            return;
+        }
+        let languages = rule
+            .also
+            .iter()
+            .filter(|language| setting.level != "off" && rule.native_for(language).is_none());
+        for language in languages.filter(|it| self.project.languages.contains(*it)) {
+            let rules = self.elsewhere.entry(*language).or_default();
+            _ = rules.insert(shown.clone());
+        }
+        let reports_null = setting.options == json!({ "ignoreNull": false });
+        let is_about_null = rule.name == "noDoubleEquals"
+            && (reports_null || setting.options == json!({ "ignoreNull": true }));
+        let has_options =
+            !setting.options.is_null() && setting.options != json!({}) && !is_about_null;
+        let is_copied = equal.iter().all(|name| name.starts_with(COPIED));
+        if has_options && !is_copied && setting.level != "off" {
+            source.lost(
+                format!("the options of {shown}"),
+                format!("{} runs with its defaults", equal.join(" and ")),
+            );
+        }
+        for name in equal {
+            if let Some((canonical, plugin)) = crate::oxlint::rule(name) {
+                self.used.extend(plugin);
+                let level = strongest(name, setting.level, all);
+                let value = match to_toml(&setting.options) {
+                    Some(Value::Table(mut own)) if is_copied && level != "off" && has_options => {
+                        put(&mut own, "level", level.into());
+                        Value::Table(own)
+                    }
+                    _ if is_about_null && reports_null => level.into(),
+                    _ => like_biome(name, level),
+                };
+                put(&mut rules.rules, &canonical, value);
+            }
+        }
+        if rule.is_narrower && setting.level != "off" {
+            if !setting.is_explicit && self.project.lacks_the_library_of(rule) {
+                _ = self.foreign.insert(shown);
+            } else {
+                _ = self.narrower.insert(shown);
+            }
+        } else {
+            _ = self.imported.insert(rule.name);
+        }
+    }
+
+    fn tell(self, rules: &Table, source: &mut Source) -> BTreeSet<&'static str> {
+        for (wider, names) in self.within {
+            let is_on = crate::oxlint::rule(wider)
+                .and_then(|(name, _)| rules.get(&name))
+                .is_some_and(|level| level.as_str() != Some("off"));
+            let names = names.into_iter().collect::<Vec<_>>().join(", ");
+            if is_on {
+                source.dropped(names, format!("{wider} finds it as well"));
+            } else {
+                source.lost(
+                    names,
+                    format!("turn on {wider}, which finds more than this"),
+                );
+            }
+        }
+        let list = |names: BTreeSet<String>| names.into_iter().collect::<Vec<_>>().join(", ");
+        if !self.imported.is_empty() {
+            source.imported(format!(
+                "{} that rasp has as well",
+                crate::style::plural(self.imported.len(), "rule")
+            ));
+        }
+        if !self.styles.is_empty() {
+            source.imported(format!(
+                "{} for CSS, HTML or JSON into [rules], which `rasp check` runs",
+                crate::style::plural(self.styles.len(), "rule")
+            ));
+        }
+        for (language, names) in self.elsewhere {
+            source.lost(
+                list(names),
+                format!("rasp finds it in JavaScript and TypeScript, not in the {language} files"),
+            );
+        }
+        if !self.narrower.is_empty() {
+            source.lost(
+                format!("the rest of {}", list(self.narrower)),
+                "the equal rule is on, but it finds less than Biome's",
+            );
+        }
+        if !self.recommended.is_empty() {
+            source.lost(
+                list(self.recommended),
+                "recommended by Biome, and rasp has no equal rule",
+            );
+        }
+        if !self.unused.is_empty() {
+            source.dropped(
+                list(self.unused),
+                "for a language that this project has no files of or does not lint",
+            );
+        }
+        if !self.foreign.is_empty() {
+            source.dropped(
+                list(self.foreign),
+                "for a library that is not in package.json",
+            );
+        }
+        if !self.off.is_empty() {
+            source.dropped(list(self.off), "off, and rasp has no equal rule");
+        }
+        self.used
+    }
+}
+
+fn strongest(equal: &str, level: &'static str, all: &BTreeMap<&str, Setting>) -> &'static str {
+    let rank = |level: &&str| ["off", "warn", "error"].iter().position(|one| one == level);
+    RULES
+        .iter()
+        .filter(|rule| rule.equal.contains(&equal))
+        .filter_map(|rule| Some(all.get(rule.name)?.level))
+        .chain([level])
+        .max_by_key(rank)
+        .unwrap_or(level)
+}
+
+fn unknown(rules: &Json, place: &str, source: &mut Source) {
+    for (group, rules) in rules.as_object().into_iter().flatten() {
+        for (name, value) in rules.as_object().into_iter().flatten() {
+            if level(value).is_some() && Rule::named(name).is_none() {
+                source.lost(
+                    format!("{place}{group}/{name}"),
+                    "not a rule of the Biome that rasp knows",
+                );
+            }
+        }
+    }
+}
+
+fn scope(files: &[String], exclude: &[String], rules: Table) -> Value {
+    let list = |globs: &[String]| {
+        let globs = globs.iter().map(|glob| Value::String(glob.clone()));
+        Value::Array(globs.collect())
+    };
+    let every = ["**/*".to_owned()];
+    let mut table = Table::new();
+    put(
+        &mut table,
+        "files",
+        list(if files.is_empty() { &every } else { files }),
+    );
+    put(&mut table, "exclude_files", list(exclude));
+    put(&mut table, "rules", Value::Table(rules));
+    Value::Table(table)
+}
+
+type Pairs = BTreeSet<(String, String)>;
+
+fn found_by_rasp(top: &Path) -> Result<Pairs> {
+    let report: Json = serde_json::from_slice(&crate::oxlint::report(top)?)?;
+    let found = report.get("diagnostics").and_then(Json::as_array);
+    let native = native::found(top)?;
+    Ok(found
+        .into_iter()
+        .flatten()
+        .filter_map(|item| {
+            let file = item.get("filename")?.as_str()?.replace('\\', "/");
+            let (plugin, rule) = item.get("code")?.as_str()?.split_once('(')?;
+            let plugin = plugin.trim_start_matches("eslint-plugin-");
+            let rule = format!("{plugin}/{}", rule.trim_end_matches(')'));
+            Some((file, crate::oxlint::rule(&rule)?.0))
+        })
+        .chain(native)
+        .collect())
+}
+
+fn found_by_biome(top: &Path) -> Result<Option<Pairs>> {
+    let names: &[&str] = if cfg!(windows) {
+        &["biome.cmd", "biome.exe"]
+    } else {
+        &["biome"]
+    };
+    let folder = top.join("node_modules").join(".bin");
+    let Some(biome) = names
+        .iter()
+        .map(|name| folder.join(name))
+        .find(|path| path.is_file())
+    else {
+        return Ok(None);
+    };
+    let output = Command::new(biome)
+        .args([
+            "check",
+            "--formatter-enabled=false",
+            "--reporter=json",
+            "--max-diagnostics=none",
+        ])
+        .current_dir(top)
+        .env("NO_COLOR", "1")
+        .stdin(Stdio::null())
+        .output()
+        .context("cannot start Biome")?;
+    let report: Json =
+        serde_json::from_slice(&output.stdout).context("cannot read the report of Biome")?;
+    let found = report.get("diagnostics").and_then(Json::as_array);
+    Ok(Some(
+        found
+            .into_iter()
+            .flatten()
+            .filter_map(|item| {
+                let category = item.get("category")?.as_str()?;
+                let category = category
+                    .strip_prefix("lint/")
+                    .or_else(|| category.strip_prefix("assist/"))?;
+                let path = item.pointer("/location/path")?;
+                let path = path.as_str().or_else(|| path.get("file")?.as_str())?;
+                let path = path.trim_start_matches("./").replace('\\', "/");
+                Some((path, category.rsplit('/').next()?.to_owned()))
+            })
+            .collect(),
+    ))
+}
+
+const NAMED: usize = 3;
+
+pub(super) struct Settled {
+    pub(super) notes: Vec<String>,
+    pub(super) unproven: Option<String>,
+}
+
+pub(super) fn settle(next: &Files, config: &Path) -> Result<Settled> {
+    let theirs = found_by_biome(&next.top);
+    let before = found_by_rasp(&next.top)?;
+    next.save()?;
+    if reads_html(&crate::engine::read_text(config)?) {
+        crate::oxlint::read_html();
+    }
+    let mut after = found_by_rasp(&next.top)?;
+    let equal = equal_rules();
+    let set = rules_set(&crate::engine::read_text(config)?);
+    let known: BTreeSet<&String> = before.iter().map(|(_, rule)| rule).collect();
+    let extra: BTreeSet<String> = after
+        .iter()
+        .map(|(_, rule)| rule)
+        .filter(|rule| !known.contains(rule) && !set.contains(*rule))
+        .cloned()
+        .collect();
+    let mut notes = Vec::new();
+    if !extra.is_empty() {
+        turn_off(config, &extra)?;
+        after = found_by_rasp(&next.top)?;
+        let extra: Vec<String> = extra.into_iter().collect();
+        notes.push(format!(
+            "turned off {}: they come with the plugins, and neither Biome nor rasp reported them before",
+            extra.join(", ")
+        ));
+    }
+    let theirs = match theirs {
+        Ok(Some(theirs)) => theirs,
+        Ok(None) => {
+            return Ok(Settled {
+                notes,
+                unproven: Some(
+                    "Biome is not in node_modules, so nothing shows that both find the same"
+                        .to_owned(),
+                ),
+            });
+        }
+        Err(error) => {
+            return Ok(Settled {
+                notes,
+                unproven: Some(format!("{error:#}")),
+            });
+        }
+    };
+    let names = |rule: &str| equal.get(rule).into_iter().flatten().copied();
+    let all: BTreeSet<(&str, &str)> = after
+        .iter()
+        .flat_map(|(file, rule)| names(rule).map(move |name| (file.as_str(), name)))
+        .collect();
+    let moved: BTreeSet<&str> = set.iter().flat_map(|rule| names(rule)).collect();
+    let (same, lost): (Vec<_>, Vec<_>) = theirs
+        .iter()
+        .filter(|(_, rule)| moved.contains(rule.as_str()))
+        .map(|(file, rule)| (file.as_str(), rule.as_str()))
+        .partition(|pair| all.contains(pair));
+    let stricter: Vec<(&str, &str)> = after
+        .iter()
+        .filter(|pair| set.contains(&pair.1) && !before.contains(*pair))
+        .filter(|(file, rule)| {
+            equal.contains_key(rule)
+                && !names(rule).any(|name| theirs.contains(&(file.clone(), name.to_owned())))
+        })
+        .map(|(file, rule)| (file.as_str(), rule.as_str()))
+        .collect();
+    for (rule, files) in by_rule(&lost) {
+        notes.push(format!("  only Biome: {rule} in {files}"));
+    }
+    for (rule, files) in by_rule(&stricter) {
+        let names = names(rule).collect::<Vec<_>>().join(" and ");
+        notes.push(format!(
+            "stricter than before: {rule} finds more than Biome's {names}, in {files}"
+        ));
+    }
+    if !stricter.is_empty() {
+        notes.push(
+            "repair what the stricter rules find, or turn such a rule off in [lint.javascript]"
+                .to_owned(),
+        );
+    }
+    if lost.is_empty() {
+        notes.push(format!(
+            "`rasp lint` finds everything that Biome finds with the imported rules: {} compared",
+            same.len()
+        ));
+    }
+    Ok(Settled {
+        notes,
+        unproven: (!lost.is_empty()).then(|| {
+            format!(
+                "Biome finds {} that rasp does not",
+                crate::style::plural(lost.len(), "place")
+            )
+        }),
+    })
+}
+
+fn reads_html(text: &str) -> bool {
+    let config: Json = toml::from_str(text).unwrap_or_default();
+    config.pointer("/lint/javascript/html") == Some(&Json::Bool(true))
+}
+
+fn equal_rules() -> BTreeMap<String, BTreeSet<&'static str>> {
+    let mut equal: BTreeMap<String, BTreeSet<&'static str>> = BTreeMap::new();
+    for (name, theirs) in RULES
+        .iter()
+        .flat_map(|rule| {
+            let equal = rule.equal.iter().copied().chain(rule.typed);
+            equal.map(|name| (name, rule.name))
+        })
+        .chain([(ORGANIZER, ORGANIZER_OF_BIOME)])
+    {
+        if let Some((name, _)) = crate::oxlint::rule(name) {
+            _ = equal.entry(name).or_default().insert(theirs);
+        }
+    }
+    for rule in RULES.iter() {
+        for id in &rule.native {
+            _ = equal.entry((*id).to_owned()).or_default().insert(rule.name);
+        }
+    }
+    equal
+}
+
+fn by_rule<'a>(pairs: &[(&'a str, &'a str)]) -> Vec<(&'a str, String)> {
+    let mut rules: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for (file, rule) in pairs {
+        rules.entry(rule).or_default().push(file);
+    }
+    let line = |(rule, files): (&'a str, Vec<&str>)| {
+        let named = files.iter().take(NAMED).copied().collect::<Vec<_>>();
+        let more = match files.len().saturating_sub(NAMED) {
+            0 => String::new(),
+            more => format!(" and {}", crate::style::plural(more, "more file")),
+        };
+        (rule, format!("{}{more}", named.join(", ")))
+    };
+    rules.into_iter().map(line).collect()
+}
+
+fn rules_set(text: &str) -> BTreeSet<String> {
+    let config: Json = toml::from_str(text).unwrap_or_default();
+    let own = config.pointer("/lint/javascript").unwrap_or(&Json::Null);
+    let scopes = |table: &Json| {
+        let overrides = table.get("overrides").and_then(Json::as_array);
+        let overrides = overrides.cloned().unwrap_or_default();
+        std::iter::once(table.clone()).chain(overrides)
+    };
+    let native = scopes(&config).flat_map(|scope| {
+        let rules = scope.get("rules").and_then(Json::as_object);
+        rules.cloned().unwrap_or_default()
+    });
+    let native = native.filter(|(rule, _)| native::language_of(rule).is_some());
+    scopes(own)
+        .filter_map(|scope| scope.get("rules")?.as_object().cloned())
+        .flatten()
+        .chain(native)
+        .filter(|(_, level)| *level != "off")
+        .map(|(name, _)| name)
+        .collect()
+}
+
+fn turn_off(config: &Path, rules: &BTreeSet<String>) -> Result<()> {
+    let text = crate::engine::read_text(config)?;
+    let mut doc: toml_edit::DocumentMut = text.parse()?;
+    if let Some(table) = super::own::table_at(&mut doc, PATH) {
+        let own = table
+            .entry("rules")
+            .or_insert(toml_edit::Item::Table(toml_edit::Table::new()));
+        for rule in rules {
+            if let Some(own) = own.as_table_like_mut() {
+                drop(own.insert(rule, toml_edit::value("off")));
+            }
+        }
+    }
+    crate::write::amend(config, Some(&text), &doc.to_string())?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{OPTIONS_LIKE_BIOME, by_rule, like_biome};
+
+    #[test]
+    fn a_rule_that_finds_more_than_biome_gets_the_options_to_find_the_same() {
+        for (rule, options) in OPTIONS_LIKE_BIOME {
+            let (name, _) = crate::oxlint::rule(rule).unwrap();
+            assert_eq!(name, rule);
+            let set = like_biome(rule, "error");
+            assert_eq!(set["level"].as_str(), Some("error"));
+            let options: toml::Table = toml::from_str(options).unwrap();
+            assert!(
+                options
+                    .iter()
+                    .all(|(key, value)| set.get(key) == Some(value))
+            );
+            assert_eq!(like_biome(rule, "off").as_str(), Some("off"));
+        }
+        assert_eq!(like_biome("no-var", "warn").as_str(), Some("warn"));
+    }
+
+    #[test]
+    fn differences_are_one_line_for_each_rule() {
+        let pairs = [
+            ("a.ts", "prefer-const"),
+            ("a.ts", "no-var"),
+            ("b.ts", "prefer-const"),
+            ("c.ts", "prefer-const"),
+            ("d.ts", "prefer-const"),
+        ];
+        assert_eq!(
+            by_rule(&pairs),
+            [
+                ("no-var", "a.ts".to_owned()),
+                (
+                    "prefer-const",
+                    "a.ts, b.ts, c.ts and 1 more file".to_owned()
+                ),
+            ]
+        );
+    }
+}

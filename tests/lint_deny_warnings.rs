@@ -187,3 +187,77 @@ fn an_explicit_path_in_a_project_with_several_linters_keeps_rasp_output() {
     assert!(text.contains("1 error"), "{text}");
     assert_eq!(code, Some(1), "{text}");
 }
+
+const DENIED: &str = "[lint]\ndeny_warnings = true\n";
+
+#[test]
+fn rasp_toml_can_deny_the_warnings_of_every_linter() {
+    for (file, text, rule) in [
+        ("Dockerfile", "FROM alpine:3.20\nLABEL Name=app\n", "DL3048"),
+        ("index.js", "const unused = 1;\n", "no-unused-vars"),
+    ] {
+        let (_dir, root) = project();
+        std::fs::write(root.join(file), text).unwrap();
+        let (text, code) = lint(&root, &[]);
+        assert!(text.contains(rule), "{text}");
+        assert_eq!(code, Some(0), "a warning alone passes\n{text}");
+
+        std::fs::write(root.join("rasp.toml"), DENIED).unwrap();
+        for args in [&[][..], &["."], &[file], &["--deny-warnings"]] {
+            let (text, code) = lint(&root, args);
+            assert!(text.contains(rule), "{args:?}\n{text}");
+            assert_eq!(code, Some(1), "{args:?}\n{text}");
+        }
+        let (text, code) = lint(&root, &["--exit-zero"]);
+        assert_eq!(code, Some(0), "--exit-zero still wins\n{text}");
+    }
+}
+
+#[test]
+fn the_table_of_one_linter_denies_only_its_own_warnings() {
+    let (_dir, root) = project();
+    std::fs::write(
+        root.join("rasp.toml"),
+        "[lint.javascript]\ndeny_warnings = true\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("Dockerfile"),
+        "FROM alpine:3.20\nLABEL Name=app\n",
+    )
+    .unwrap();
+    let (text, code) = lint(&root, &[]);
+    assert!(text.contains("DL3048"), "{text}");
+    assert_eq!(code, Some(0), "{text}");
+    std::fs::write(root.join("index.js"), "const unused = 1;\n").unwrap();
+    let (text, code) = lint(&root, &[]);
+    assert!(text.contains("no-unused-vars"), "{text}");
+    assert_eq!(code, Some(1), "{text}");
+}
+
+#[test]
+fn the_lint_step_of_a_pipeline_follows_rasp_toml() {
+    let (_dir, root) = project();
+    let pipeline = "[pipelines.ci]\ntasks = [\"lint\"]\n\n[tasks.lint]\nstep = \"lint\"\n";
+    std::fs::write(root.join("index.js"), "const unused = 1;\n").unwrap();
+    let ci = |config: &str| {
+        std::fs::write(root.join("rasp.toml"), config).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["ci", "--no-cache"])
+            .current_dir(&root)
+            .env("NO_COLOR", "1")
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap();
+        let text = [output.stdout, output.stderr].concat();
+        (
+            String::from_utf8_lossy(&text).into_owned(),
+            output.status.code(),
+        )
+    };
+    let (text, code) = ci(pipeline);
+    assert_eq!(code, Some(0), "{text}");
+    let (text, code) = ci(&format!("{DENIED}\n{pipeline}"));
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("no-unused-vars"), "{text}");
+}

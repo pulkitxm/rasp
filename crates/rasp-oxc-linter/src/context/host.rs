@@ -6,12 +6,12 @@ use std::{
     sync::Arc,
 };
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use oxc_allocator::{Allocator, ArenaBox};
 use oxc_diagnostics::OxcDiagnostic;
 use oxc_parser::Token;
-use oxc_semantic::{NodeId, Semantic};
+use oxc_semantic::{NodeId, ReferenceId, Semantic};
 use oxc_span::SourceType;
 
 use crate::{
@@ -25,6 +25,7 @@ use crate::{
     },
     fixer::{FixKind, Message},
     frameworks::FrameworkOptions,
+    loader::HTML_EXTENSIONS,
     module_record::ModuleRecord,
     options::LintOptions,
     rules::RuleEnum,
@@ -183,9 +184,53 @@ pub struct ContextHost<'a> {
     /// Answers that a rule finds for a whole chain of nodes at its first node
     /// and gives at each later one. See [`ChainAnswers`].
     chain_answers: RefCell<ChainAnswers>,
+    page_names: OnceCell<Option<PageNames>>,
     /// Config-derived environment additions for that shared run (from the
     /// `react/capitalized-calls` rule's options).
     react_compiler_env_options: ReactCompilerEnvOptions,
+}
+
+pub struct PageNames {
+    declared: FxHashSet<String>,
+    read: FxHashSet<String>,
+}
+
+impl PageNames {
+    fn of(scripts: &[ContextSubHost<'_>]) -> Self {
+        let mut names = Self { declared: FxHashSet::default(), read: FxHashSet::default() };
+        for script in scripts {
+            let scoping = script.semantic.scoping();
+            let is_read = |ids: &[ReferenceId]| {
+                ids.iter().any(|id| {
+                    let reference = scoping.get_reference(*id);
+                    reference.is_read() && !reference.is_write()
+                })
+            };
+            for symbol in scoping.symbol_ids() {
+                if is_read(scoping.get_resolved_reference_ids(symbol)) {
+                    names.read.insert(scoping.symbol_name(symbol).to_string());
+                }
+            }
+            for (name, ids) in scoping.root_unresolved_references() {
+                if is_read(ids) {
+                    names.read.insert(name.to_string());
+                }
+            }
+            if script.semantic.source_type().is_module() {
+                let bindings = scoping.get_bindings(scoping.root_scope_id());
+                names.declared.extend(bindings.keys().map(ToString::to_string));
+            }
+        }
+        names
+    }
+
+    pub fn declares(&self, name: &str) -> bool {
+        self.declared.contains(name)
+    }
+
+    pub fn reads(&self, name: &str) -> bool {
+        self.read.contains(name)
+    }
 }
 
 /// A rule runs once per node. When the answer for one node of a chain needs the
@@ -238,6 +283,7 @@ impl<'a> ContextHost<'a> {
             with_ignore_fixes: options.with_ignore_fixes,
             react_compiler_results: OnceCell::new(),
             chain_answers: RefCell::default(),
+            page_names: OnceCell::new(),
             react_compiler_env_options: ReactCompilerEnvOptions::default(),
         }
         .sniff_for_frameworks()
@@ -579,6 +625,14 @@ impl<'a> ContextHost<'a> {
 
     pub fn frameworks_options(&self) -> FrameworkOptions {
         self.current_sub_host().framework_options
+    }
+
+    pub fn page_names(&self) -> Option<&PageNames> {
+        let names = self.page_names.get_or_init(|| {
+            let extension = self.file_extension()?.to_str()?;
+            HTML_EXTENSIONS.contains(&extension).then(|| PageNames::of(&self.sub_hosts))
+        });
+        names.as_ref()
     }
 
     pub fn other_file_hosts(&self) -> Vec<&ContextSubHost<'a>> {

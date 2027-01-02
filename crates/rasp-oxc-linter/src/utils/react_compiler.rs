@@ -13,7 +13,7 @@ use oxc_react_compiler::{
 
 use crate::{
     context::{ContextHost, LintContext},
-    loader::LINT_PARTIAL_LOADER_EXTENSIONS,
+    loader::is_partial,
 };
 
 /// Environment additions to the shared React Compiler run that come from rule
@@ -116,9 +116,7 @@ pub fn build_react_compiler_results(host: &ContextHost) -> ReactCompilerResults 
 /// would replay the first script section's findings for every later section.
 pub fn should_run_react_compiler(ctx: &ContextHost) -> bool {
     !ctx.file_path().to_string_lossy().contains("node_modules")
-        && !ctx
-            .file_extension()
-            .is_some_and(|ext| LINT_PARTIAL_LOADER_EXTENSIONS.iter().any(|e| e == &ext))
+        && !ctx.file_extension().and_then(|ext| ext.to_str()).is_some_and(is_partial)
         && may_contain_react_code(ctx.semantic().nodes().program())
 }
 

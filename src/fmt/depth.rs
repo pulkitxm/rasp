@@ -125,7 +125,7 @@ pub(crate) fn is_too_deep_to_lint(text: &str, jsx: bool) -> bool {
 #[cfg(feature = "js")]
 pub(crate) fn is_page_too_deep(path: &std::path::Path, text: &str) -> bool {
     let extension = super::extension(&path.to_string_lossy());
-    ["vue", "svelte", "astro"].contains(&extension.as_str()) && is_too_deep_to_lint(text, false)
+    oxc_linter::loader::is_partial(&extension) && is_too_deep_to_lint(text, false)
 }
 
 #[cfg(feature = "js")]

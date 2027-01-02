@@ -144,6 +144,7 @@ fn governs(path: &Path) -> Option<Governs> {
             return other(Linter::Clippy);
         }
         "composer.json" => return other(Linter::Mago),
+        ".swift-format" | ".swift-format-ignore" => return other(Linter::Swiftlint),
         ".clang-tidy" | "compile_commands.json" | "compile_flags.txt" | "CMakeLists.txt" => {
             return other(Linter::ClangTidy);
         }
@@ -707,6 +708,7 @@ impl Search<'_> {
                 file.file_name()
                     .and_then(|name| name.to_str())
                     .is_some_and(|name| name.contains("oxlint"))
+                    || crate::lint_javascript::read(file).is_some()
             })
             .collect();
         let settings: Vec<String> = CROSS_FILE_SETTINGS
@@ -788,12 +790,20 @@ fn affected_packages(root: &Path, changed: &[PathBuf]) -> Option<Vec<PathBuf>> {
     let real = crate::canonical::Canonical::default()
         .path(&workspace.root)
         .ok()?;
-    let direct: Option<BTreeSet<usize>> = changed
-        .iter()
-        .map(|path| workspace.owner_of(&crate::engine::relative(&real, path)))
-        .collect();
+    let mut direct = BTreeSet::new();
+    for path in changed {
+        let relative = crate::engine::relative(&real, path);
+        let touched: BTreeSet<usize> = workspace
+            .users_of(&relative)
+            .chain(workspace.owner_of(&relative))
+            .collect();
+        if touched.is_empty() {
+            return None;
+        }
+        direct.extend(touched);
+    }
     let packages: Vec<PathBuf> = workspace
-        .with_dependents(&direct?)
+        .with_dependents(&direct)
         .into_iter()
         .filter_map(|at| workspace.packages.get(at))
         .map(|package| {
@@ -990,6 +1000,23 @@ mod tests {
         ]);
         assert_eq!(project.lint(&["p/a/a.ts"], &[]), ["p/a/a.ts", "p/b/b.ts"]);
         assert_eq!(project.lint(&["p/c/c.ts"], &[]), ["p/c/c.ts"]);
+    }
+
+    #[test]
+    #[cfg(feature = "js")]
+    fn a_plugin_in_rasp_toml_checks_the_packages_that_use_a_module() {
+        let project = project(&[
+            ("package.json", r#"{"name":"r","workspaces":["p/*"]}"#),
+            ("rasp.toml", "[lint.javascript]\nplugins = [\"import\"]\n"),
+            ("p/a/package.json", r#"{"name":"a"}"#),
+            ("p/a/a.ts", ""),
+            (
+                "p/b/package.json",
+                r#"{"name":"b","dependencies":{"a":"*"}}"#,
+            ),
+            ("p/b/b.ts", ""),
+        ]);
+        assert_eq!(project.lint(&["p/a/a.ts"], &[]), ["p/a/a.ts", "p/b/b.ts"]);
     }
 
     #[test]

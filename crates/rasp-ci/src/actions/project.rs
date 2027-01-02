@@ -21,6 +21,56 @@ pub(crate) struct Config {
     paths: Vec<PathConfig>,
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct Settings {
+    pub labels: Vec<String>,
+    pub variables: Option<Vec<String>>,
+    pub ignore: Vec<(String, Vec<String>)>,
+}
+
+impl Settings {
+    pub fn check(&self) -> Result<(), String> {
+        self.config().map(drop)
+    }
+
+    fn config(&self) -> Result<Config, String> {
+        let mut room = go_regex::ROOM;
+        let paths = self
+            .ignore
+            .iter()
+            .map(|(pattern, ignore)| {
+                let ignore = ignore
+                    .iter()
+                    .map(|text| {
+                        go_regex::compile(text, &mut room).map_err(|reason| {
+                            format!("invalid regular expression {}: {reason}", quote(text))
+                        })
+                    })
+                    .collect::<Result<_, _>>()?;
+                Ok(PathConfig {
+                    glob: glob(pattern)
+                        .ok_or_else(|| format!("invalid glob pattern {}", quote(pattern)))?,
+                    ignore,
+                })
+            })
+            .collect::<Result<_, String>>()?;
+        Ok(Config {
+            labels: self.labels.clone(),
+            variables: self.variables.clone(),
+            paths,
+        })
+    }
+}
+
+fn glob(pattern: &str) -> Option<GlobMatcher> {
+    let glob = GlobBuilder::new(pattern)
+        .literal_separator(true)
+        .backslash_escape(true)
+        .empty_alternates(true)
+        .build();
+    glob.ok().map(|glob| glob.compile_matcher())
+}
+
 #[derive(Debug)]
 pub struct Project {
     pub(crate) root: PathBuf,
@@ -158,13 +208,8 @@ impl Config {
             .config(body, &mut config)
             .map_err(|e| e.describe(" "))?
         {
-            let glob = GlobBuilder::new(&pattern)
-                .literal_separator(true)
-                .backslash_escape(true)
-                .empty_alternates(true)
-                .build()
-                .map_err(|_| format!("invalid glob pattern {} in \"paths\"", quote(&pattern)))?
-                .compile_matcher();
+            let glob = glob(&pattern)
+                .ok_or_else(|| format!("invalid glob pattern {} in \"paths\"", quote(&pattern)))?;
             config.paths.push(PathConfig { glob, ignore });
         }
         Ok(config)
@@ -181,12 +226,28 @@ impl Config {
 
 impl Project {
     pub fn find(path: &Path) -> Result<Option<Self>, String> {
+        Self::root_of(path)?
+            .map(|root| Self::open(&root))
+            .transpose()
+    }
+
+    pub fn find_with(path: &Path, settings: &Settings) -> Result<Option<Self>, String> {
+        let Some(root) = Self::root_of(path)? else {
+            return Ok(None);
+        };
+        Ok(Some(Self {
+            root,
+            config: Some(settings.config()?),
+        }))
+    }
+
+    fn root_of(path: &Path) -> Result<Option<PathBuf>, String> {
         let path = std::path::absolute(path).map_err(|e| e.to_string())?;
         let path = clean(dunce::simplified(&path));
         let root = path.ancestors().find(|dir| {
             dir.join(".github").join("workflows").is_dir() && dir.join(".git").exists()
         });
-        root.map(Self::open).transpose()
+        Ok(root.map(|root| dunce::simplified(root).to_owned()))
     }
 
     pub fn open(root: &Path) -> Result<Self, String> {

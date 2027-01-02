@@ -114,7 +114,8 @@ pub use crate::{
     service::{
         LintService, LintServiceOptions, OsFileSystem, RuntimeFileSystem, SeeMessages,
         fix_as_oxlint, leave_files_with, leave_out_unread_files_with, messages_are_seen,
-        on_unread_file, refuse_scripts_with, see_messages_with, tell_of_unread_file,
+        on_template_tags, on_unread_file, refuse_scripts_with, see_messages_with,
+        tell_of_unread_file,
     },
     suppression::{OxlintSuppressionFileAction, SuppressionManager},
     timing::{RuleTimingRecord, RuleTimingSource, RuleTimingStore},
@@ -125,7 +126,7 @@ use crate::{
     config::{LintConfig, OxlintEnv, OxlintGlobals, OxlintSettings},
     context::ContextHost,
     fixer::CompositeFix,
-    loader::LINT_PARTIAL_LOADER_EXTENSIONS,
+    loader::is_partial,
     rules::RuleEnum,
     timing::{RuleTimingRecorder, RuleTimingStat},
 };
@@ -280,6 +281,17 @@ fn execute_rules<'a, const TIMINGS: bool>(
 /// Base URL for the documentation, used to generate rule documentation URLs when a diagnostic is reported.
 const WEBSITE_BASE_RULES_URL: &str = "https://oxc.rs/docs/guide/usage/linter/rules";
 
+/// The page that documents a rule.
+pub fn page_of_rule(plugin: &str, rule: &str) -> String {
+    match (plugin, rule) {
+        ("biome", "organize-imports") => {
+            format!("https://biomejs.dev/assist/actions/{rule}/")
+        }
+        ("biome", _) => format!("https://biomejs.dev/linter/rules/{rule}/"),
+        _ => format!("{WEBSITE_BASE_RULES_URL}/{plugin}/{rule}.html"),
+    }
+}
+
 #[derive(Debug)]
 #[expect(clippy::struct_field_names)]
 pub struct Linter {
@@ -390,9 +402,8 @@ impl Linter {
         #[cfg(debug_assertions)]
         let mut current_diagnostic_index = 0;
 
-        let is_partial_loader_file = ctx_host
-            .file_extension()
-            .is_some_and(|ext| LINT_PARTIAL_LOADER_EXTENSIONS.iter().any(|e| e == &ext));
+        let is_partial_loader_file =
+            ctx_host.file_extension().and_then(|ext| ext.to_str()).is_some_and(is_partial);
 
         // Linting is done in 3 passes over the sub hosts.
         //

@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use anyhow::{Context, Result, bail};
 use globset::{Glob, GlobBuilder, GlobSet, GlobSetBuilder};
@@ -11,6 +11,7 @@ use serde::{Deserialize, Deserializer};
 
 use crate::diagnostic::Severity;
 use crate::rules::CUSTOM;
+use crate::tools::SwiftFormat;
 
 pub(crate) const FILE_NAMES: [&str; 2] = ["rasp.toml", ".rasp.toml"];
 
@@ -25,6 +26,80 @@ pub(crate) fn names_a_file(name: &OsStr) -> bool {
         && name
             .to_str()
             .is_some_and(|name| is_config_name(name, cfg!(any(target_os = "macos", windows))))
+}
+
+static NAMED: OnceLock<PathBuf> = OnceLock::new();
+
+pub(crate) fn named<'a>() -> Option<&'a Path> {
+    NAMED.get().map(PathBuf::as_path)
+}
+
+pub(crate) fn take_named(args: Vec<OsString>, folder: &Path) -> Vec<OsString> {
+    let mut rest = Vec::with_capacity(args.len());
+    let mut args = args.into_iter().peekable();
+    while let Some(arg) = args.next() {
+        if arg == "--" {
+            rest.push(arg);
+            break;
+        }
+        let text = arg.to_str().unwrap_or_default();
+        let inline = text.strip_prefix("--config=").map(|path| folder.join(path));
+        if let Some(path) = inline.filter(|path| is_own(path)) {
+            drop(NAMED.set(path));
+            continue;
+        }
+        let next = args.peek().filter(|_| matches!(text, "--config" | "-c"));
+        if let Some(path) = next
+            .map(|path| folder.join(path))
+            .filter(|path| is_own(path))
+        {
+            drop(args.next());
+            drop(NAMED.set(path));
+            continue;
+        }
+        rest.push(arg);
+    }
+    rest.extend(args);
+    rest
+}
+
+pub(crate) fn is_own(file: &Path) -> bool {
+    if is_file_name(file) {
+        return true;
+    }
+    if !is_toml(file) {
+        return false;
+    }
+    let Ok(text) = crate::engine::read_text(file) else {
+        return false;
+    };
+    text.parse::<toml::Table>()
+        .map_or(true, |table| has_own_settings(&table))
+}
+
+pub(crate) fn is_toml(file: &Path) -> bool {
+    file.extension()
+        .is_some_and(|extension| extension == "toml")
+}
+
+fn has_own_settings(table: &toml::Table) -> bool {
+    table.iter().any(|(key, value)| {
+        let read = |value: &toml::Value| {
+            let alone = toml::Table::from_iter([(key.clone(), value.clone())]);
+            toml::Value::Table(alone).try_into::<Config>()
+        };
+        if !crate::python::is_ruff_key(key) {
+            let unknown = format!("unknown field `{key}`");
+            return read(value)
+                .map_or_else(|error| !error.message().starts_with(&unknown), |_| true);
+        }
+        value.as_table().is_some_and(|section| {
+            section.iter().any(|(name, value)| {
+                let alone = toml::Table::from_iter([(name.clone(), value.clone())]);
+                read(&toml::Value::Table(alone)).is_ok()
+            })
+        })
+    })
 }
 
 fn is_there(file: &Path) -> bool {
@@ -177,12 +252,18 @@ pub(crate) struct FmtConfig {
     pub(crate) go: crate::tools::GoFormat,
     #[serde(default)]
     pub(crate) java: crate::tools::JavaFormat,
+    pub(crate) swift: Option<SwiftFormat>,
     #[serde(skip)]
     pub(crate) ruby: crate::tools::RubySettings,
     #[serde(default)]
     pub(crate) overrides: Vec<FmtOverride>,
     #[serde(default)]
     pub(crate) off: Vec<crate::tools::Formatter>,
+    pub(crate) style: Option<crate::fmt::Style>,
+    #[serde(default)]
+    pub(crate) whole_components: bool,
+    #[serde(default, deserialize_with = "globs")]
+    pub(crate) exclude: Vec<String>,
     #[serde(default)]
     pub(crate) strict: bool,
     #[serde(flatten)]
@@ -255,7 +336,9 @@ pub(crate) struct Config {
     #[serde(default)]
     pub(crate) check: Gate,
     #[serde(default)]
-    pub(crate) spell: Gate,
+    pub(crate) spell: crate::spell::settings::Settings,
+    #[serde(default)]
+    pub(crate) deadcode: crate::deadcode::settings::Settings,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
@@ -319,6 +402,8 @@ pub(crate) struct LintConfig {
     #[serde(default)]
     pub(crate) strict: bool,
     #[serde(default)]
+    pub(crate) deny_warnings: bool,
+    #[serde(default)]
     #[schemars(with = "OpenTable")]
     pub(crate) python: toml::Table,
     #[serde(default)]
@@ -331,6 +416,8 @@ pub(crate) struct LintConfig {
     pub(crate) protobuf: crate::tools::ProtobufLint,
     #[serde(default)]
     pub(crate) links: crate::tools::LinksLint,
+    pub(crate) actions: Option<crate::tools::ActionsLint>,
+    pub(crate) javascript: Option<crate::lint_javascript::JavascriptLint>,
 }
 
 #[derive(Debug)]
@@ -374,7 +461,16 @@ impl Config {
         for item in &self.overrides {
             check_rules(&item.rules, " in [[overrides]] rules", &custom)?;
         }
+        self.fmt.swift.iter().try_for_each(SwiftFormat::check)?;
         crate::deploy::config::validate(&self.deploy)?;
+        self.deadcode.validate()?;
+        self.spell.validate()?;
+        if let Some(actions) = &self.lint.actions {
+            actions.validate()?;
+        }
+        if let Some(javascript) = &self.lint.javascript {
+            javascript.validate()?;
+        }
         let hooks = crate::hooks::config::GIT_HOOKS;
         if let Some(name) = self
             .hooks
@@ -453,7 +549,7 @@ struct Layers {
 }
 
 fn layers(start: &Path, explicit: Option<&Path>) -> Result<Layers> {
-    if let Some(path) = explicit {
+    if let Some(path) = explicit.or_else(named) {
         let text = crate::engine::read_text(path)
             .with_context(|| format!("cannot read {}", path.display()))?;
         let root = match path.parent() {
@@ -539,6 +635,7 @@ pub(crate) fn root_of(start: &Path) -> PathBuf {
 }
 
 pub(crate) fn load(start: &Path, explicit: Option<&Path>) -> Result<Loaded> {
+    let explicit = explicit.or_else(named);
     let Layers { root, files } = layers(start, explicit)?;
     let Some(origin) = files.first().map(|(origin, _)| origin.clone()) else {
         let config = Config::default();
@@ -709,7 +806,7 @@ pub(crate) struct Tree {
 
 impl Tree {
     pub(crate) fn new(root: &Path, explicit: Option<&Path>) -> Result<Self> {
-        let single = match explicit {
+        let single = match explicit.or_else(named) {
             Some(path) => {
                 let text = crate::engine::read_text(path)
                     .with_context(|| format!("cannot read {}", path.display()))?;
@@ -928,12 +1025,16 @@ fn anchor(table: &mut toml::Table, prefix: &str) {
     if let Some(toml::Value::Table(files)) = table.get_mut("files") {
         anchor_list(files, "exclude", prefix, below);
     }
+    if let Some(toml::Value::Table(spell)) = table.get_mut("spell") {
+        anchor_list(spell, "exclude", prefix, below);
+    }
     for key in ["overrides", "custom"] {
         for entry in entries(table, key) {
             anchor_list(entry, "files", prefix, below);
         }
     }
     if let Some(toml::Value::Table(fmt)) = table.get_mut("fmt") {
+        anchor_list(fmt, "exclude", prefix, below);
         for entry in entries(fmt, "overrides") {
             anchor_list(entry, "files", prefix, anchored);
             anchor_list(entry, "exclude_files", prefix, anchored);
@@ -1101,6 +1202,55 @@ fn anchor_list(table: &mut toml::Table, key: &str, prefix: &str, place: fn(&str,
     }
 }
 
+#[derive(Debug)]
+pub(crate) struct Own<T> {
+    pub(crate) dir: PathBuf,
+    pub(crate) file: PathBuf,
+    pub(crate) settings: T,
+}
+
+pub(crate) fn own_table<T: serde::de::DeserializeOwned>(
+    start: &Path,
+    explicit: Option<&Path>,
+    name: &str,
+) -> Result<Option<Own<T>>> {
+    for (file, table) in layers(start, explicit)?.files {
+        let table = table?;
+        if !table.contains_key(name) {
+            continue;
+        }
+        let dir = file.parent().unwrap_or(start).to_path_buf();
+        let found = section(vec![(file.clone(), Ok(table))], name)?;
+        return Ok(found.map(|settings| Own {
+            dir,
+            file,
+            settings,
+        }));
+    }
+    Ok(None)
+}
+
+pub(crate) fn table_in<T: serde::de::DeserializeOwned>(
+    file: &Path,
+    path: &[&str],
+) -> Result<Option<T>> {
+    let text = crate::engine::read_text(file)
+        .with_context(|| format!("cannot read {}", file.display()))?;
+    let mut value = toml::Value::Table(table(&text, file)?);
+    for key in path {
+        let next = value.as_table_mut().and_then(|table| table.remove(*key));
+        let Some(next) = next else {
+            return Ok(None);
+        };
+        value = next;
+    }
+    value
+        .try_into()
+        .map(Some)
+        .map_err(|error: toml::de::Error| anyhow::anyhow!(one_line(&error)))
+        .with_context(|| format!("invalid [{}]", path.join(".")))
+}
+
 pub(crate) fn schema_settings(
     start: &Path,
     explicit: Option<&Path>,
@@ -1147,6 +1297,15 @@ const TABLES: &[&str] = &[
     "ci",
     "custom.[]",
     "daemon",
+    "deadcode",
+    "deadcode.ignore_issues",
+    "deadcode.paths",
+    "deadcode.plugins",
+    "deadcode.rules",
+    "deadcode.workspaces.*",
+    "deadcode.workspaces.*.ignore_issues",
+    "deadcode.workspaces.*.paths",
+    "deadcode.workspaces.*.plugins",
     "doctor",
     "doctor.packs.[]",
     "env",
@@ -1166,6 +1325,11 @@ const TABLES: &[&str] = &[
     "fmt.overrides.[].options",
     "fmt.python",
     "fmt.shell",
+    "fmt.swift",
+    "fmt.swift.file_scoped_declaration_privacy",
+    "fmt.swift.no_assignment_in_expressions",
+    "fmt.swift.ordered_imports",
+    "fmt.swift.rules",
     "fmt.toml",
     "fmt.yaml",
     "hooks.*",
@@ -1178,8 +1342,22 @@ const TABLES: &[&str] = &[
     "i18n.usage",
     "limits",
     "lint",
+    "lint.actions",
+    "lint.actions.ignore",
     "lint.cpp",
     "lint.java",
+    "lint.javascript",
+    "lint.javascript.categories",
+    "lint.javascript.env",
+    "lint.javascript.globals",
+    "lint.javascript.overrides.[]",
+    "lint.javascript.overrides.[].env",
+    "lint.javascript.overrides.[].globals",
+    "lint.javascript.overrides.[].rules",
+    "lint.javascript.overrides.[].rules.*",
+    "lint.javascript.rules",
+    "lint.javascript.rules.*",
+    "lint.javascript.settings",
     "lint.links",
     "lint.protobuf",
     "lint.terraform",
@@ -1198,6 +1376,12 @@ const TABLES: &[&str] = &[
     "schema.rules.[].shape.*.of.[]",
     "schema.rules.[].shape.*.shape.*",
     "spell",
+    "spell.corrections",
+    "spell.identifier_corrections",
+    "spell.types",
+    "spell.types.*",
+    "spell.types.*.corrections",
+    "spell.types.*.identifier_corrections",
     "sql",
     "tasks.*",
 ];
@@ -1279,12 +1463,70 @@ fn one_line(error: &toml::de::Error) -> String {
             "expected one of the names of this setting in quotes",
         );
     let text = text.trim_end();
+    let hint = meant(text);
     match text.rsplit_once("\nin `") {
         Some((message, keys)) if !message.contains('\n') => {
-            format!("{message} in [{}]", keys.trim_end_matches('`'))
+            format!("{message} in [{}]{hint}", keys.trim_end_matches('`'))
         }
-        _ => text.to_owned(),
+        _ => format!("{text}{hint}"),
     }
+}
+
+fn meant(message: &str) -> String {
+    let unknown = message
+        .split_once("unknown field `")
+        .or_else(|| message.split_once("unknown variant `"))
+        .and_then(|(_, rest)| rest.split_once('`'));
+    unknown.map_or_default(|(name, rest)| {
+        if rest.contains("\nin `fmt.off") && LANGUAGES.contains(&name) {
+            return format!(
+                " (`off` takes names of formatters; set `enabled = false` under [fmt.{name}] instead)"
+            );
+        }
+        if let Some((_, expected)) = rest.split_once("expected one of ") {
+            let expected = expected.lines().next().unwrap_or_default();
+            let names: Vec<&str> = expected.split('`').skip(1).step_by(2).collect();
+            return crate::rules::closest(name, &names);
+        }
+        if rest.contains("expected `") {
+            return String::new();
+        }
+        let place = rest.rsplit_once("\nin `").map_or("", |(_, place)| place);
+        let names = keys_at(place.trim_end_matches('`'));
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        crate::rules::closest(name, &names)
+    })
+}
+
+const LANGUAGES: [&str; 9] = [
+    "python",
+    "javascript",
+    "json",
+    "markdown",
+    "css",
+    "html",
+    "yaml",
+    "toml",
+    "graphql",
+];
+
+fn keys_at(place: &str) -> Vec<String> {
+    let schema = schema();
+    let resolved = |at: &serde_json::Value| {
+        let name = at.get("$ref").and_then(serde_json::Value::as_str);
+        name.and_then(|name| schema.pointer(name.trim_start_matches('#')))
+            .unwrap_or(at)
+            .clone()
+    };
+    let mut at = schema.clone();
+    for key in place.split('.').filter(|key| !key.is_empty()) {
+        let Some(next) = at.get("properties").and_then(|known| known.get(key)) else {
+            return Vec::new();
+        };
+        at = resolved(next);
+    }
+    let known = at.get("properties").and_then(serde_json::Value::as_object);
+    known.map_or_default(|known| known.keys().cloned().collect())
 }
 
 fn table(text: &str, origin: &Path) -> Result<toml::Table> {
@@ -1296,7 +1538,14 @@ const CONCATENATED: &[&str] = &[
     "overrides",
     "custom",
     "files.exclude",
+    "fmt.exclude",
     "fmt.overrides",
+    "spell.exclude",
+    "spell.words",
+    "spell.identifiers",
+    "spell.ignore_patterns",
+    "spell.ignore_word_patterns",
+    "spell.ignore_identifier_patterns",
     "schema.mappings",
     "schema.rules",
     "i18n.exclude",
@@ -1344,7 +1593,9 @@ pub(crate) fn one_or_many<'de, D: Deserializer<'de>>(
     })
 }
 
-fn patterns<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::Error> {
+pub(crate) fn patterns<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<String>, D::Error> {
     named_files(Vec::deserialize(deserializer)?)
 }
 
@@ -1388,6 +1639,60 @@ pub(crate) fn globs<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<St
 
 pub(crate) fn schema() -> serde_json::Value {
     schemars::schema_for!(Config).to_value()
+}
+
+pub(crate) fn schema_of(tables: &[String]) -> serde_json::Value {
+    let mut schema = schema();
+    let Some(root) = schema.as_object_mut() else {
+        return schema;
+    };
+    if let Some(known) = root
+        .get_mut("properties")
+        .and_then(serde_json::Value::as_object_mut)
+    {
+        for (name, table) in known.iter_mut() {
+            if !tables.contains(name) {
+                *table = serde_json::Value::Bool(true);
+            }
+        }
+    }
+    let Some(serde_json::Value::Object(mut all)) = root.remove("$defs") else {
+        return schema;
+    };
+    let mut names = Vec::new();
+    for part in root.values() {
+        definitions(part, &mut names);
+    }
+    let mut used = serde_json::Map::new();
+    while let Some(name) = names.pop() {
+        if let Some(definition) = all.remove(&name) {
+            definitions(&definition, &mut names);
+            drop(used.insert(name, definition));
+        }
+    }
+    drop(root.insert("$defs".to_owned(), used.into()));
+    schema
+}
+
+fn definitions(part: &serde_json::Value, names: &mut Vec<String>) {
+    match part {
+        serde_json::Value::Object(fields) => {
+            let name = fields
+                .get("$ref")
+                .and_then(serde_json::Value::as_str)
+                .and_then(|place| place.strip_prefix("#/$defs/"));
+            names.extend(name.map(str::to_owned));
+            for part in fields.values() {
+                definitions(part, names);
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for part in items {
+                definitions(part, names);
+            }
+        }
+        _ => {}
+    }
 }
 
 pub(crate) fn schema_text() -> String {
@@ -1526,6 +1831,28 @@ mod tests {
 
     use super::{Config, Preset, RuleSetting, Tree};
     use crate::diagnostic::Severity;
+
+    #[test]
+    fn the_schema_of_one_table_knows_every_name_and_all_that_the_table_needs() {
+        let whole = super::schema();
+        let names = |schema: &serde_json::Value| -> Vec<String> {
+            let known = schema["properties"].as_object().unwrap();
+            known.keys().cloned().collect()
+        };
+        for name in names(&whole) {
+            let part = super::schema_of(std::slice::from_ref(&name));
+            assert_eq!(names(&part), names(&whole));
+            assert_eq!(part["properties"][&name], whole["properties"][&name]);
+            let mut used = Vec::new();
+            super::definitions(&part, &mut used);
+            for definition in used {
+                assert!(part["$defs"][&definition].is_object(), "{definition}");
+                assert_eq!(part["$defs"][&definition], whole["$defs"][&definition]);
+            }
+        }
+        let empty = super::schema_of(&[]);
+        assert_eq!(empty["$defs"], serde_json::json!({}));
+    }
 
     #[test]
     fn interleaved_files_join_their_own_home_in_first_seen_order() {

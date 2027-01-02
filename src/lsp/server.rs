@@ -1001,12 +1001,10 @@ impl Server {
         let name = document.path.to_string_lossy().replace('\\', "/");
         let file = name.rsplit('/').next().unwrap_or(&name);
         let is_python = crate::cli::formats_as_python(&document.path);
+        let kind = crate::fmt::Kind::of_text(file, document.text.whole());
         let is_slow = crate::tools::needs_toolchain(file)
-            || matches!(
-                crate::fmt::Kind::detect(file),
-                Some(crate::fmt::Kind::External(_))
-            );
-        let has_formatter = is_python || is_slow || crate::fmt::Kind::detect(file).is_some();
+            || matches!(kind, Some(crate::fmt::Kind::External(_)));
+        let has_formatter = is_python || is_slow || kind.is_some();
         if !has_formatter {
             return Ok(Some(Value::Array(Vec::new())));
         }

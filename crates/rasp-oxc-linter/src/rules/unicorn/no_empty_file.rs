@@ -4,7 +4,7 @@ use oxc_span::Span;
 
 use crate::{
     context::{ContextHost, LintContext},
-    loader::LINT_PARTIAL_LOADER_EXTENSIONS,
+    loader::is_partial,
     rule::Rule,
     utils::is_empty_stmt,
 };
@@ -120,8 +120,7 @@ impl Rule for NoEmptyFile {
     }
 
     fn should_run(&self, ctx: &ContextHost) -> bool {
-        ctx.file_extension()
-            .is_some_and(|ext| !LINT_PARTIAL_LOADER_EXTENSIONS.iter().any(|e| *e == ext))
+        ctx.file_extension().and_then(|ext| ext.to_str()).is_some_and(|ext| !is_partial(ext))
     }
 }
 

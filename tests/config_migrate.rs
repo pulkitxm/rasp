@@ -60,6 +60,12 @@ impl Repo {
         std::fs::read_to_string(self.root.join(path)).unwrap()
     }
 
+    fn javascript(&self) -> serde_json::Value {
+        assert!(!self.exists(".oxlintrc.json"));
+        let mut config: serde_json::Value = toml::from_str(&self.read("rasp.toml")).unwrap();
+        config["lint"]["javascript"].take()
+    }
+
     fn exists(&self, path: &str) -> bool {
         self.root.join(path).exists()
     }
@@ -160,7 +166,7 @@ fn a_setting_ruff_already_has_is_kept_and_reported() {
 }
 
 #[test]
-fn eslintrc_rules_plugins_and_overrides_become_an_oxlintrc() {
+fn eslintrc_rules_plugins_and_overrides_move_into_rasp_toml() {
     let repo = Repo::new(&[
         (
             ".eslintrc.json",
@@ -181,8 +187,7 @@ fn eslintrc_rules_plugins_and_overrides_become_an_oxlintrc() {
         out.contains("kept .eslintrc.json: 2 settings not imported"),
         "{out}"
     );
-    let mut written: serde_json::Value =
-        serde_json::from_str(&repo.read(".oxlintrc.json")).unwrap();
+    let mut written = repo.javascript();
     let rules = written["rules"].as_object_mut().unwrap();
     assert_eq!(rules.len(), 57, "{rules:?}");
     rules.retain(|name, _| name.contains('/') || name == "no-debugger");
@@ -191,7 +196,7 @@ fn eslintrc_rules_plugins_and_overrides_become_an_oxlintrc() {
         serde_json::json!({
             "plugins": ["typescript", "unicorn", "oxc", "react"],
             "env": { "browser": true },
-            "ignorePatterns": ["dist/"],
+            "exclude": ["dist/"],
             "rules": {
                 "no-debugger": "error",
                 "typescript/no-explicit-any": "warn",
@@ -220,7 +225,7 @@ fn eslint_settings_that_oxlint_cannot_read_are_named_and_left_out() {
         assert!(out.contains(&format!("not imported {lost}")), "{out}");
     }
     assert!(out.contains("settings react.version"), "{out}");
-    let written: serde_json::Value = serde_json::from_str(&repo.read(".oxlintrc.json")).unwrap();
+    let written = repo.javascript();
     assert_eq!(
         written["settings"],
         serde_json::json!({ "jsx-a11y": { "components": { "Link": "a" } } })
@@ -241,7 +246,7 @@ fn rules_of_next_get_the_name_that_oxlint_reads() {
         ),
     ]);
     drop(repo.rasp(&["config", "migrate"]));
-    let written: serde_json::Value = serde_json::from_str(&repo.read(".oxlintrc.json")).unwrap();
+    let written = repo.javascript();
     assert_eq!(
         written["rules"],
         serde_json::json!({
@@ -261,7 +266,7 @@ fn a_react_version_with_only_numbers_is_kept() {
         r#"{ "settings": { "react": { "version": "18.2" } } }"#,
     )]);
     drop(repo.rasp(&["config", "migrate"]));
-    let written: serde_json::Value = serde_json::from_str(&repo.read(".oxlintrc.json")).unwrap();
+    let written = repo.javascript();
     assert_eq!(written["settings"]["react"]["version"], "18.2");
 }
 
@@ -272,9 +277,10 @@ fn a_fully_imported_package_json_config_is_removed_from_package_json() {
         "{\n  \"name\": \"shop\",\n  \"eslintConfig\": {\n    \"rules\": { \"no-debugger\": \"error\" }\n  },\n  \"private\": true\n}\n",
     )]);
     let preview = repo.rasp(&["config", "migrate", "--dry-run", "--remove-sources"]);
-    assert!(preview.contains("+++ b/.oxlintrc.json"), "{preview}");
+    assert!(preview.contains("+++ b/rasp.toml"), "{preview}");
     assert!(preview.contains("-  \"eslintConfig\": {"), "{preview}");
-    assert!(!repo.exists(".oxlintrc.json"), "a dry run writes nothing");
+    assert!(!repo.exists("rasp.toml"), "a dry run writes nothing");
+    assert!(!preview.contains(".oxlintrc.json"), "{preview}");
     let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
     assert!(
         out.contains("removed `eslintConfig` from package.json"),
@@ -285,8 +291,8 @@ fn a_fully_imported_package_json_config_is_removed_from_package_json() {
         "{\n  \"name\": \"shop\",\n  \"private\": true\n}\n"
     );
     assert_eq!(
-        repo.read(".oxlintrc.json"),
-        "{\n  \"rules\": {\n    \"no-debugger\": \"error\"\n  }\n}\n"
+        repo.read("rasp.toml"),
+        "[lint.javascript.rules]\nno-debugger = \"error\"\n"
     );
 }
 
@@ -350,7 +356,7 @@ fn a_repo_without_old_configs_has_nothing_to_migrate() {
     let repo = Repo::new(&[("README.md", "# shop\n")]);
     let out = repo.rasp(&["config", "migrate"]);
     assert!(
-        out.starts_with("Found no ESLint, Black, isort or Flake8 config to migrate in "),
+        out.starts_with("Found no knip, depcheck, typos, actionlint, oxlint, ESLint, Biome, Prettier, swift-format, Black, isort or Flake8 config to migrate in "),
         "{out}"
     );
     assert_eq!(out.lines().count(), 1, "{out}");
@@ -361,7 +367,7 @@ fn an_eslintrc_with_comments_and_plain_values_is_read_as_eslint_reads_it() {
     let text = "// the rules\n{\n  /* all of them */\n  rules: {\n    \"no-var\": error, // \"always\"\n    \"no-script-url\": [\"error\"],\n  },\n  globals: { \"a//b\": true }\n}\n";
     let repo = Repo::new(&[(".eslintrc", text)]);
     let _out = repo.rasp(&["config", "migrate"]);
-    let written: serde_json::Value = serde_json::from_str(&repo.read(".oxlintrc.json")).unwrap();
+    let written = repo.javascript();
     assert_eq!(written["rules"]["no-var"], "error", "{written}");
     assert!(written["globals"].get("a//b").is_some(), "{written}");
 }
@@ -608,10 +614,10 @@ fn a_typescript_rule_that_replaces_a_rule_of_eslint_stays_on() {
     ]);
     let out = repo.rasp(&["config", "migrate"]);
     assert!(!out.contains("not imported rule"), "{out}");
-    let written: serde_json::Value = serde_json::from_str(&repo.read(".oxlintrc.json")).unwrap();
+    let written = repo.javascript();
     assert_eq!(
         written["rules"],
-        serde_json::json!({ "no-unused-vars": ["error", { "args": "none" }], "no-redeclare": "error" })
+        serde_json::json!({ "no-unused-vars": { "level": "error", "args": "none" }, "no-redeclare": "error" })
     );
     let (code, out) = repo.rasp_with(&["lint", "src"], None);
     assert_eq!(code, 1, "{out}");
@@ -634,7 +640,7 @@ fn options_that_oxlint_cannot_read_do_not_break_the_config() {
             "{out}"
         );
     }
-    let written: serde_json::Value = serde_json::from_str(&repo.read(".oxlintrc.json")).unwrap();
+    let written = repo.javascript();
     assert_eq!(
         written["rules"],
         serde_json::json!({ "no-debugger": "error", "no-var": "error", "eqeqeq": "error" })
@@ -685,12 +691,12 @@ fn an_eslintrc_in_yaml_with_comments_of_json_is_read() {
         "{\n    /* the shop */\n    \"globals\": { \"shop//main\": true },\n    rules: {\n        no-debugger: 2,\n        // no-empty: 2, not yet\n        eqeqeq: [2, \"always\"]\n    }\n}\n",
     )]);
     drop(repo.rasp(&["config", "migrate"]));
-    let written: serde_json::Value = serde_json::from_str(&repo.read(".oxlintrc.json")).unwrap();
+    let written = repo.javascript();
     assert_eq!(
         written,
         serde_json::json!({
             "globals": { "shop//main": "writable" },
-            "rules": { "no-debugger": "error", "eqeqeq": ["error", "always"] }
+            "rules": { "no-debugger": "error", "eqeqeq": { "level": "error", "options": ["always"] } }
         })
     );
 }
@@ -720,24 +726,6 @@ fn deleting_the_old_configs_is_offered_only_when_one_can_go() {
 }
 
 #[test]
-fn the_lint_rules_of_biome_are_named_as_not_imported() {
-    for (config, is_named) in [
-        ("{ \"linter\": { \"rules\": {} } }\n", true),
-        ("{ // off\n  \"linter\": { \"enabled\": false } }\n", false),
-    ] {
-        let repo = Repo::new(&[("biome.jsonc", config)]);
-        let out = repo.rasp(&["config", "migrate"]);
-        assert_eq!(
-            out.contains(
-                "not imported the lint rules of biome.jsonc: rasp reads only its formatter settings"
-            ),
-            is_named,
-            "{out}"
-        );
-    }
-}
-
-#[test]
 fn defaults_that_eslint_and_oxlint_do_not_share_are_written_out() {
     let repo = Repo::new(&[
         (
@@ -750,12 +738,12 @@ fn defaults_that_eslint_and_oxlint_do_not_share_are_written_out() {
         ),
     ]);
     drop(repo.rasp(&["config", "migrate"]));
-    let written: serde_json::Value = serde_json::from_str(&repo.read(".oxlintrc.json")).unwrap();
+    let written = repo.javascript();
     assert_eq!(
         written["rules"],
         serde_json::json!({
-            "eqeqeq": ["error", "always", { "null": "ignore" }],
-            "no-unused-vars": ["error", { "args": "none", "caughtErrors": "none" }]
+            "eqeqeq": { "level": "error", "options": ["always", { "null": "ignore" }] },
+            "no-unused-vars": { "level": "error", "args": "none", "caughtErrors": "none" }
         })
     );
     drop(repo.rasp(&["lint", "src"]));
@@ -798,6 +786,27 @@ fn a_comment_of_an_eslintrc_does_not_end_with_its_own_star() {
     let text = "{\n  /*/ all of them */\n  rules: { \"no-var\": error }\n}\n";
     let repo = Repo::new(&[(".eslintrc", text)]);
     drop(repo.rasp(&["config", "migrate"]));
-    let written: serde_json::Value = serde_json::from_str(&repo.read(".oxlintrc.json")).unwrap();
+    let written = repo.javascript();
     assert_eq!(written["rules"]["no-var"], "error", "{written}");
+}
+
+#[test]
+fn an_eslintrc_does_not_change_a_table_that_is_already_there() {
+    let config = "[lint.javascript.rules]\nno-var = \"error\"\n";
+    let old = r#"{ "rules": { "no-debugger": "error" } }"#;
+    let repo = Repo::new(&[(".eslintrc.json", old), ("rasp.toml", config)]);
+    let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+    assert!(
+        out.contains("not imported .eslintrc.json: rasp.toml already has a [lint.javascript] table with other settings"),
+        "{out}"
+    );
+    assert_eq!(repo.read("rasp.toml"), config, "{out}");
+    assert!(repo.exists(".eslintrc.json"), "{out}");
+    assert!(!repo.exists(".oxlintrc.json"), "{out}");
+    let same = r#"{ "rules": { "no-var": "error" } }"#;
+    let repo = Repo::new(&[(".eslintrc.json", same), ("rasp.toml", config)]);
+    let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+    assert_eq!(repo.read("rasp.toml"), config, "{out}");
+    assert!(!repo.exists(".eslintrc.json"), "{out}");
+    assert!(!repo.exists(".oxlintrc.json"), "{out}");
 }

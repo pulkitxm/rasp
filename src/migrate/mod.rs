@@ -1,7 +1,21 @@
+mod actions;
+#[cfg(feature = "js")]
+mod biome;
 mod eslint;
+mod format;
+mod globs;
 mod ini;
+#[cfg(feature = "js")]
+mod knip;
+#[cfg(feature = "js")]
+mod native;
+mod own;
+#[cfg(feature = "js")]
+mod oxlint;
 mod python;
+mod swift;
 mod toml_doc;
+mod typos;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -23,7 +37,7 @@ const BIOME: &[&str] = &["biome.json", "biome.jsonc", ".biome.json", ".biome.jso
 #[derive(Debug, Subcommand)]
 pub(crate) enum ConfigCommand {
     #[command(
-        about = "Import ESLint, Black, isort and Flake8 settings into .oxlintrc.json and ruff's config"
+        about = "Import the settings of other tools: knip, depcheck, typos, actionlint, oxlint, ESLint, Biome, Prettier and swift-format into rasp.toml, Black, isort and Flake8 into ruff's config"
     )]
     Migrate {
         #[arg(long, help = "Print the changes as a diff instead of writing them")]
@@ -54,7 +68,7 @@ pub(crate) struct Skip {
 
 #[derive(Debug)]
 pub(crate) enum Removal {
-    File(PathBuf),
+    Files(Vec<PathBuf>),
     PackageKey(&'static str),
     Table(PathBuf, Vec<&'static str>),
     IniSection(PathBuf, String),
@@ -167,6 +181,14 @@ impl Files {
         Ok(())
     }
 
+    fn originals(&self) -> Result<Originals> {
+        let texts = self.changed.keys().map(|path| {
+            let text = on_disk(path)?;
+            Ok((path.clone(), text))
+        });
+        Ok(Originals(texts.collect::<Result<_>>()?))
+    }
+
     pub(crate) fn write(&mut self, path: PathBuf, text: String) {
         drop(self.changed.insert(path, Some(text)));
     }
@@ -175,7 +197,7 @@ impl Files {
         drop(self.changed.insert(path, None));
     }
 
-    fn format_json(&mut self) {
+    fn format(&mut self) {
         let Some(resolver) = crate::config::Tree::new(&self.top, None)
             .ok()
             .and_then(|tree| {
@@ -194,7 +216,8 @@ impl Files {
             let Some(text) = text else {
                 continue;
             };
-            if path.file_name().is_none_or(|name| name != eslint::TARGET) {
+            let is_own = path.file_name().is_some_and(crate::config::names_a_file);
+            if !is_own && path.file_name().is_none_or(|name| name != eslint::TARGET) {
                 continue;
             }
             let rel = path
@@ -202,9 +225,18 @@ impl Files {
                 .unwrap_or(path)
                 .to_string_lossy()
                 .replace('\\', "/");
-            if let Ok(Some(formatted)) =
-                crate::fmt::format_file(&self.top, &resolver, path, &rel, text, None)
-            {
+            let format =
+                |text: &str| crate::fmt::format_file(&self.top, &resolver, path, &rel, text, None);
+            let was_plain = is_own
+                && self
+                    .found
+                    .borrow()
+                    .get(path)
+                    .and_then(Option::as_deref)
+                    .is_some_and(
+                        |before| matches!(format(before), Ok(Some(after)) if after != before),
+                    );
+            if let (false, Ok(Some(formatted))) = (was_plain, format(text)) {
                 *text = formatted;
             }
         }
@@ -218,6 +250,27 @@ impl Files {
     }
 }
 
+#[derive(Debug)]
+struct Originals(Vec<(PathBuf, Option<String>)>);
+
+impl Originals {
+    fn restore(&self) -> Result<()> {
+        for (path, before) in &self.0 {
+            let now = on_disk(path)?;
+            if now == *before {
+                continue;
+            }
+            match (before, &now) {
+                (Some(before), now) => crate::write::amend(path, now.as_deref(), before),
+                (None, Some(now)) => crate::write::remove(path, now),
+                (None, None) => Ok(()),
+            }
+            .with_context(|| format!("cannot put back {}", path.display()))?;
+        }
+        Ok(())
+    }
+}
+
 fn on_disk(path: &Path) -> Result<Option<String>> {
     match crate::engine::read_text(path) {
         Ok(text) => Ok(Some(text)),
@@ -228,9 +281,12 @@ fn on_disk(path: &Path) -> Result<Option<String>> {
 
 fn remove_source(files: &mut Files, removal: &Removal) -> Result<Option<String>> {
     match removal {
-        Removal::File(path) => {
-            files.remove(path.clone());
-            Ok(Some(format!("removed {}", files.shown(path))))
+        Removal::Files(paths) => {
+            let names: Vec<String> = paths.iter().map(|path| files.shown(path)).collect();
+            for path in paths {
+                files.remove(path.clone());
+            }
+            Ok(Some(format!("removed {}", names.join(" and "))))
         }
         Removal::PackageKey(key) => {
             let path = files.path("package.json");
@@ -312,20 +368,8 @@ fn unread(files: &Files) -> Option<String> {
     };
     (count > 0).then(|| {
         format!(
-            "not read {}{more}: only the configs in the top folder of the repository are imported, so move the settings of the others by hand, to an .oxlintrc.json or a ruff.toml in the same folder",
+            "not read {}{more}: only the configs in the top folder of the repository are imported, so move the settings of the others by hand, to a rasp.toml or a ruff.toml in the same folder",
             first.join(", ")
-        )
-    })
-}
-
-fn biome_rules(files: &Files) -> Option<String> {
-    let name = BIOME.iter().find(|name| files.has(name))?;
-    let text = files.read(&files.path(name)).ok()??;
-    let config: serde_json::Value = crate::deep_json::from_str(&text).ok()?;
-    let is_off = config.pointer("/linter/enabled") == Some(&serde_json::Value::Bool(false));
-    (!is_off).then(|| {
-        format!(
-            "not imported the lint rules of {name}: rasp reads only its formatter settings, so keep `biome lint` as a pipeline task for them"
         )
     })
 }
@@ -379,23 +423,78 @@ fn diff(files: &Files, out: &mut impl std::io::Write) -> Result<()> {
     Ok(())
 }
 
+fn own_moves(files: &Files) -> Result<Vec<own::Move>> {
+    type Importer = fn(&Files) -> Result<Vec<own::Move>>;
+    let importers: &[Importer] = &[
+        #[cfg(feature = "js")]
+        knip::moves,
+        typos::moves,
+        actions::moves,
+        format::moves,
+        swift::moves,
+        #[cfg(feature = "js")]
+        oxlint::moves,
+        #[cfg(feature = "js")]
+        biome::moves,
+    ];
+    let mut moves = Vec::new();
+    for import in importers {
+        moves.extend(import(files)?);
+    }
+    Ok(moves)
+}
+
+fn retarget(sources: &mut [Source]) {
+    for source in sources {
+        if source.target == eslint::TARGET {
+            "[lint.javascript] in rasp.toml".clone_into(&mut source.target);
+        }
+    }
+}
+
+#[cfg(not(feature = "js"))]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "matches the signature of the oxlint-enabled function"
+)]
+const fn is_draft(_: &mut Files, _: &mut [Source]) -> Result<bool> {
+    Ok(false)
+}
+
+#[cfg(feature = "js")]
+fn is_draft(files: &mut Files, sources: &mut [Source]) -> Result<bool> {
+    let draft = files.path(eslint::TARGET);
+    if !files.changed.contains_key(&draft) || draft.is_file() {
+        return Ok(false);
+    }
+    let Some(known) = own::table(files, oxlint::PATH)? else {
+        return Ok(true);
+    };
+    let is_same = oxlint::moves(files)?.iter().all(|step| step.table == known);
+    if !is_same {
+        let written = sources.iter_mut();
+        for source in written.filter(|source| source.target == eslint::TARGET) {
+            source.imported.clear();
+            source.lost(
+                source.name.clone(),
+                "rasp.toml already has a [lint.javascript] table with other settings",
+            );
+        }
+    }
+    retarget(sources);
+    drop(files.changed.remove(&draft));
+    Ok(false)
+}
+
 fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     let top = crate::hooks::toplevel(&std::env::current_dir()?)?;
     let mut files = Files::new(&top);
     let mut sources = Vec::new();
     eslint::import(&mut files, &mut sources)?;
+    let is_draft = is_draft(&mut files, &mut sources)?;
     python::import(&mut files, &mut sources)?;
-    let notes: Vec<String> = unread(&files)
-        .into_iter()
-        .chain(biome_rules(&files))
-        .collect();
-    if sources.is_empty() {
-        say(&mut std::io::stdout().lock(), &notes)?;
-        crate::footer::say("Found no ESLint, Black, isort or Flake8 config to migrate");
-        return Ok(ExitCode::SUCCESS);
-    }
+    let notes: Vec<String> = unread(&files).into_iter().collect();
     let mut out = std::io::stdout().lock();
-    let configs = crate::style::plural(sources.len(), "config");
     let mut removed = Vec::new();
     let mut kept = Vec::new();
     if remove_sources {
@@ -416,16 +515,37 @@ fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
             }
         }
     }
-    files.format_json();
+    files.format();
+    let mut steps = own_moves(&files)?;
+    for step in &mut steps {
+        step.is_draft = is_draft && step.source.name == eslint::TARGET;
+    }
+    if !dry_run {
+        files.save()?;
+        files = Files::new(&top);
+    }
+    let moved = own::apply(&mut files, steps, dry_run, remove_sources)?;
+    if is_draft && !files.has(eslint::TARGET) {
+        retarget(&mut sources);
+    }
+    sources.extend(moved.sources);
+    if sources.is_empty() {
+        say(&mut out, &notes)?;
+        crate::footer::say(
+            "Found no knip, depcheck, typos, actionlint, oxlint, ESLint, Biome, Prettier, swift-format, Black, isort or Flake8 config to migrate",
+        );
+        return Ok(ExitCode::SUCCESS);
+    }
+    let configs = crate::style::plural(sources.len(), "config");
+    kept.extend(moved.notes);
     if dry_run {
         diff(&files, &mut out)?;
         let mut err = std::io::stderr().lock();
         report(&mut err, &sources)?;
-        say(&mut err, &notes)?;
+        say(&mut err, notes.iter().chain(&kept))?;
         crate::footer::say_beside_data(format!("Read {configs}"));
         return Ok(ExitCode::SUCCESS);
     }
-    files.save()?;
     report(&mut out, &sources)?;
     say(&mut out, notes.iter().chain(&removed).chain(&kept))?;
     let can_remove = |source: &Source| source.removal.is_some() && source.complete();

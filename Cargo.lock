@@ -237,6 +237,46 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
+name = "biome_analyze"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "48041ff994554aad74b7bd165c601c75cf5468b0390f0b842a269b736cd7a27b"
+dependencies = [
+ "biome_analyze_macros",
+ "biome_console",
+ "biome_diagnostics",
+ "biome_parser",
+ "biome_rowan",
+ "biome_string_case",
+ "biome_suppression",
+ "biome_text_edit",
+ "biome_unicode_table",
+ "bitvec",
+ "camino",
+ "either",
+ "enumflags2",
+ "indexmap",
+ "parking_lot 0.12.5",
+ "rustc-hash",
+ "smallvec",
+]
+
+[[package]]
+name = "biome_analyze_macros"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b3135b6ebf156a68535575acde3ef47904cabfd6eb3a681d976a259e1622beb4"
+dependencies = [
+ "anyhow",
+ "biome_string_case",
+ "camino",
+ "prettyplease",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "biome_aria"
 version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -275,6 +315,16 @@ dependencies = [
  "termcolor",
  "unicode-segmentation",
  "unicode-width 0.2.3",
+]
+
+[[package]]
+name = "biome_control_flow"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32901048747588e9e3a5a1aa6b594ec164cdb29d41fc156e1c55d565fb58634a"
+dependencies = [
+ "biome_rowan",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -321,6 +371,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "biome_css_semantic"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "73fb203ad8dec5123b1b584bb7b77afe2ae070ce91963f4d2e5ba985f0cc1f45"
+dependencies = [
+ "biome_css_syntax",
+ "biome_db",
+ "biome_formatter",
+ "biome_languages",
+ "biome_parser",
+ "biome_rowan",
+ "biome_string_case",
+ "rustc-hash",
+ "salsa",
+]
+
+[[package]]
 name = "biome_css_syntax"
 version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -357,7 +424,10 @@ dependencies = [
  "biome_json_parser",
  "biome_json_syntax",
  "biome_rowan",
+ "camino",
  "enumflags2",
+ "indexmap",
+ "smallvec",
 ]
 
 [[package]]
@@ -459,6 +529,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "biome_glob"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f851b7022dbd6b40b43c5548012450e6268b30359e1fe5faab977bd579fe2b15"
+dependencies = [
+ "biome_deserialize",
+ "biome_deserialize_macros",
+ "biome_text_size",
+ "globset",
+ "serde",
+]
+
+[[package]]
 name = "biome_graphql_factory"
 version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -507,6 +590,74 @@ checksum = "9faf8444d03fc1439d9a6ec6b2854c8134e0f41a234a282dbe82b5720d167593"
 dependencies = [
  "biome_rowan",
  "serde",
+]
+
+[[package]]
+name = "biome_html_factory"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "af9ed9b301999a51b45a6fd96a3e2fa2ae37df15492784f8dbfa804186193149"
+dependencies = [
+ "biome_html_syntax",
+ "biome_rowan",
+]
+
+[[package]]
+name = "biome_html_parser"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "19b527b96f89cd3be2cfb66fb8b660452ce6b01bbb27759e1eaa1fb27a7db268"
+dependencies = [
+ "biome_console",
+ "biome_diagnostics",
+ "biome_html_factory",
+ "biome_html_syntax",
+ "biome_js_extent",
+ "biome_languages",
+ "biome_parser",
+ "biome_rowan",
+ "biome_string_case",
+ "biome_unicode_table",
+ "tracing",
+]
+
+[[package]]
+name = "biome_html_syntax"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "09d90f35138dddf2433ca17ac1e450a7dd518af30333d5891c10bae56353e2d9"
+dependencies = [
+ "biome_aria",
+ "biome_parser",
+ "biome_rowan",
+ "biome_string_case",
+ "camino",
+ "serde",
+]
+
+[[package]]
+name = "biome_js_control_flow"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e7a14f8b1ecc37434f220f85419feae0da40617ffce9bd96ee6b7bae0ff6cd22"
+dependencies = [
+ "biome_control_flow",
+ "biome_db",
+ "biome_js_syntax",
+ "biome_parser",
+ "biome_rowan",
+ "rustc-hash",
+ "salsa",
+]
+
+[[package]]
+name = "biome_js_extent"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f66942e92cab2dccd532dc272afc2cfa801d6f99b08ad69506599b3ef951c6bd"
+dependencies = [
+ "biome_unicode_table",
+ "smallvec",
 ]
 
 [[package]]
@@ -566,6 +717,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "biome_js_semantic"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9d2f74b7e58f7eb550617cf581a0749583b34b52c39d1dfd45835907caf588fa"
+dependencies = [
+ "biome_db",
+ "biome_formatter",
+ "biome_js_syntax",
+ "biome_jsdoc_comment",
+ "biome_languages",
+ "biome_parser",
+ "biome_rowan",
+ "rustc-hash",
+ "salsa",
+ "smallvec",
+]
+
+[[package]]
 name = "biome_js_syntax"
 version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -579,6 +748,18 @@ dependencies = [
  "enumflags2",
  "serde",
  "smallvec",
+]
+
+[[package]]
+name = "biome_jsdoc_comment"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1ee75e8db2e17764039470fa3702d8b7b311bac4e6b55bb57cf3cebb937a0ee9"
+dependencies = [
+ "biome_formatter",
+ "biome_js_parser",
+ "biome_js_syntax",
+ "biome_rowan",
 ]
 
 [[package]]
@@ -637,6 +818,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "biome_json_value"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fc620b47f4e1fb617054ae0f45f241cb5d404a48aa42891000e3dfea9099372e"
+dependencies = [
+ "biome_deserialize",
+ "biome_deserialize_macros",
+ "biome_json_syntax",
+ "biome_rowan",
+ "indexmap",
+ "rustc-hash",
+ "static_assertions",
+]
+
+[[package]]
 name = "biome_languages"
 version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -667,6 +863,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "biome_package"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e5bcf1b85ad2e5f4c32bb9253a8b1af34324febdbb921f5f5286c6cf58446374"
+dependencies = [
+ "biome_console",
+ "biome_deserialize",
+ "biome_deserialize_macros",
+ "biome_diagnostics",
+ "biome_fs",
+ "biome_json_parser",
+ "biome_json_syntax",
+ "biome_json_value",
+ "biome_parser",
+ "biome_rowan",
+ "biome_text_size",
+ "biome_yaml_parser",
+ "biome_yaml_syntax",
+ "camino",
+ "indexmap",
+ "rustc-hash",
+ "serde",
+ "static_assertions",
+]
+
+[[package]]
 name = "biome_parser"
 version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -684,6 +906,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "biome_resolver"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "25890f8e40acf1b4f89cad4fcc3e44bcd72699c5be2633b1ad68719f78ccdc52"
+dependencies = [
+ "biome_console",
+ "biome_db",
+ "biome_diagnostics",
+ "biome_fs",
+ "biome_json_value",
+ "biome_package",
+ "biome_parser",
+ "biome_rowan",
+ "camino",
+ "enumflags2",
+ "papaya",
+ "salsa",
+]
+
+[[package]]
 name = "biome_rowan"
 version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -697,11 +939,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "biome_rule_options"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7b8e2404ebf58cef2a7196b8c1114f6efb9e5657feade00c43f04665d5eb31f0"
+dependencies = [
+ "biome_console",
+ "biome_deserialize",
+ "biome_deserialize_macros",
+ "biome_diagnostics",
+ "biome_glob",
+ "biome_js_syntax",
+ "biome_resolver",
+ "biome_rowan",
+ "biome_string_case",
+ "biome_unicode_table",
+ "camino",
+ "enumflags2",
+ "indexmap",
+ "regex",
+ "rustc-hash",
+ "serde",
+ "smallvec",
+]
+
+[[package]]
 name = "biome_string_case"
 version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9da2d256f58a7b15702e1e316a0ec34de77e0187c8fba066cf4c6d50f5925ffc"
 dependencies = [
+ "biome_rowan",
  "caseless",
 ]
 
@@ -741,6 +1009,40 @@ name = "biome_unicode_table"
 version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f15ee61696f5e45b377e85eeaefde30d78b40facad206cabe28f775d17095910"
+
+[[package]]
+name = "biome_yaml_factory"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ee333a3c3250658c1f32a0ff8f1d48d511b7757b2f7c3a164efb9c1457632123"
+dependencies = [
+ "biome_rowan",
+ "biome_yaml_syntax",
+]
+
+[[package]]
+name = "biome_yaml_parser"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "64fc4f498c4b52f46c42ea7b94f6700b18a612a8ce7aff78a5fee09bdf97c015"
+dependencies = [
+ "biome_diagnostics",
+ "biome_parser",
+ "biome_rowan",
+ "biome_unicode_table",
+ "biome_yaml_factory",
+ "biome_yaml_syntax",
+]
+
+[[package]]
+name = "biome_yaml_syntax"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a1e23d043f58f6a98d167c25303e0652e7db5f085b22e42165ebac1596960483"
+dependencies = [
+ "biome_rowan",
+ "serde",
+]
 
 [[package]]
 name = "bit-set"
@@ -789,6 +1091,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
 dependencies = [
  "serde_core",
+]
+
+[[package]]
+name = "bitvec"
+version = "1.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ddcec3d12c579d40898fe0a9a358a803c23e9c52ca3c425707f81c9436211837"
+dependencies = [
+ "funty",
+ "radium",
+ "tap",
+ "wyz",
 ]
 
 [[package]]
@@ -1943,6 +2257,12 @@ checksum = "b5c95b673b8f6f7235229ae11c5642d81b04c2e64c1e2fb417bc0cf73ca45f29"
 dependencies = [
  "autocfg",
 ]
+
+[[package]]
+name = "funty"
+version = "2.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e6d5a32815ae3f33302d95fdcb2ce17862f8c65363dcfd29360480ba1001fc9c"
 
 [[package]]
 name = "futures-channel"
@@ -4677,6 +4997,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
 
 [[package]]
+name = "radium"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dc33ff2d4973d518d823d61aa239014831e521c75da58e3df4840d3f47749d09"
+
+[[package]]
 name = "rancor"
 version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4724,6 +5050,54 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "60aa6af80be32871323012e02e6e65f8a7cc7890931ae421d217ad8fe0df2ccf"
 dependencies = [
  "rand_core 0.10.1",
+]
+
+[[package]]
+name = "rasp-biome-rules"
+version = "0.1.10"
+dependencies = [
+ "biome_analyze",
+ "biome_analyze_macros",
+ "biome_aria",
+ "biome_aria_metadata",
+ "biome_console",
+ "biome_control_flow",
+ "biome_css_factory",
+ "biome_css_parser",
+ "biome_css_semantic",
+ "biome_css_syntax",
+ "biome_deserialize",
+ "biome_diagnostics",
+ "biome_fs",
+ "biome_html_factory",
+ "biome_html_parser",
+ "biome_html_syntax",
+ "biome_js_control_flow",
+ "biome_js_factory",
+ "biome_js_parser",
+ "biome_js_semantic",
+ "biome_js_syntax",
+ "biome_jsdoc_comment",
+ "biome_json_parser",
+ "biome_json_syntax",
+ "biome_languages",
+ "biome_package",
+ "biome_parser",
+ "biome_resolver",
+ "biome_rowan",
+ "biome_rule_options",
+ "biome_string_case",
+ "biome_suppression",
+ "biome_unicode_table",
+ "camino",
+ "either",
+ "enumflags2",
+ "phf 0.14.0",
+ "regex",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "smallvec",
 ]
 
 [[package]]
@@ -4838,6 +5212,7 @@ dependencies = [
  "proptest",
  "pulldown-cmark",
  "quick-xml",
+ "rasp-biome-rules",
  "rasp-cfamily",
  "rasp-ci",
  "rasp-crash",
@@ -5230,6 +5605,7 @@ name = "rasp-oxc-linter"
 version = "0.1.10"
 dependencies = [
  "bitflags 2.13.2",
+ "camino",
  "constcat",
  "convert_case",
  "cow-utils",
@@ -5264,6 +5640,7 @@ dependencies = [
  "oxc_syntax",
  "papaya",
  "phf 0.14.0",
+ "rasp-biome-rules",
  "rasp-crash",
  "rasp-oxc-config",
  "rasp-oxc-macros",
@@ -5453,6 +5830,7 @@ version = "0.1.10"
 dependencies = [
  "bumpalo",
  "fancy-regex 0.21.0",
+ "pulldown-cmark",
  "rasp-write",
  "regex",
  "rustc-hash",
@@ -7174,6 +7552,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "tap"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "55937e1799185b12863d447f42597ed69d9928686b8d88a1df17376a097d8369"
+
+[[package]]
 name = "tar"
 version = "0.4.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8546,6 +8930,15 @@ name = "writeable"
 version = "0.6.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
+
+[[package]]
+name = "wyz"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "05f360fc0b24296329c78fda852a1e9ae82de9cf7b27dae4b7f62f118f77b9ed"
+dependencies = [
+ "tap",
+]
 
 [[package]]
 name = "xattr"

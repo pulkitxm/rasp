@@ -442,6 +442,19 @@
       "license": "MIT"
     },
     {
+      "name": "The import organizer and lint rules of Biome",
+      "url": "https://github.com/biomejs/biome/tree/@biomejs/biome@2.6.4/crates/biome_js_analyze",
+      "version": "2.6.4",
+      "commit": "56538746c00fcd8e3ef8bad0a9bc59f024dc422d",
+      "license": "MIT"
+    },
+    {
+      "name": "web-features, the browser data behind css-baseline",
+      "url": "https://github.com/web-platform-dx/web-features",
+      "version": "as in Biome 2.6.4",
+      "license": "Apache-2.0"
+    },
+    {
       "name": "fd",
       "url": "https://github.com/sharkdp/fd",
       "version": "v10.5.2",
@@ -742,6 +755,16 @@
       "url": "https://github.com/marshallpierce/rust-base64"
     },
     {
+      "name": "biome_analyze",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/biomejs/biome"
+    },
+    {
+      "name": "biome_analyze_macros",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/biomejs/biome"
+    },
+    {
       "name": "biome_aria",
       "license": "MIT OR Apache-2.0",
       "url": "https://github.com/biomejs/biome"
@@ -757,6 +780,11 @@
       "url": "https://github.com/biomejs/biome"
     },
     {
+      "name": "biome_control_flow",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/biomejs/biome"
+    },
+    {
       "name": "biome_css_factory",
       "license": "MIT OR Apache-2.0",
       "url": "https://github.com/biomejs/biome"
@@ -768,6 +796,11 @@
     },
     {
       "name": "biome_css_parser",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/biomejs/biome"
+    },
+    {
+      "name": "biome_css_semantic",
       "license": "MIT OR Apache-2.0",
       "url": "https://github.com/biomejs/biome"
     },
@@ -817,6 +850,11 @@
       "url": "https://github.com/biomejs/biome"
     },
     {
+      "name": "biome_glob",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/biomejs/biome"
+    },
+    {
       "name": "biome_graphql_factory",
       "license": "MIT OR Apache-2.0",
       "url": "https://github.com/biomejs/biome"
@@ -837,6 +875,31 @@
       "url": "https://github.com/biomejs/biome"
     },
     {
+      "name": "biome_html_factory",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/biomejs/biome"
+    },
+    {
+      "name": "biome_html_parser",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/biomejs/biome"
+    },
+    {
+      "name": "biome_html_syntax",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/biomejs/biome"
+    },
+    {
+      "name": "biome_js_control_flow",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/biomejs/biome"
+    },
+    {
+      "name": "biome_js_extent",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/biomejs/biome"
+    },
+    {
       "name": "biome_js_factory",
       "license": "MIT OR Apache-2.0",
       "url": "https://github.com/biomejs/biome"
@@ -852,7 +915,17 @@
       "url": "https://github.com/biomejs/biome"
     },
     {
+      "name": "biome_js_semantic",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/biomejs/biome"
+    },
+    {
       "name": "biome_js_syntax",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/biomejs/biome"
+    },
+    {
+      "name": "biome_jsdoc_comment",
       "license": "MIT OR Apache-2.0",
       "url": "https://github.com/biomejs/biome"
     },
@@ -877,6 +950,11 @@
       "url": "https://github.com/biomejs/biome"
     },
     {
+      "name": "biome_json_value",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/biomejs/biome"
+    },
+    {
       "name": "biome_languages",
       "license": "MIT OR Apache-2.0",
       "url": "https://github.com/biomejs/biome"
@@ -887,12 +965,27 @@
       "url": "https://github.com/biomejs/biome"
     },
     {
+      "name": "biome_package",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/biomejs/biome"
+    },
+    {
       "name": "biome_parser",
       "license": "MIT OR Apache-2.0",
       "url": "https://github.com/biomejs/biome"
     },
     {
+      "name": "biome_resolver",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/biomejs/biome"
+    },
+    {
       "name": "biome_rowan",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/biomejs/biome"
+    },
+    {
+      "name": "biome_rule_options",
       "license": "MIT OR Apache-2.0",
       "url": "https://github.com/biomejs/biome"
     },
@@ -922,6 +1015,21 @@
       "url": "https://github.com/biomejs/biome"
     },
     {
+      "name": "biome_yaml_factory",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/biomejs/biome"
+    },
+    {
+      "name": "biome_yaml_parser",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/biomejs/biome"
+    },
+    {
+      "name": "biome_yaml_syntax",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/biomejs/biome"
+    },
+    {
       "name": "bit-set",
       "license": "Apache-2.0 OR MIT",
       "url": "https://github.com/contain-rs/bit-set"
@@ -940,6 +1048,11 @@
       "name": "bitflags",
       "license": "MIT/Apache-2.0",
       "url": "https://github.com/bitflags/bitflags"
+    },
+    {
+      "name": "bitvec",
+      "license": "MIT",
+      "url": "https://github.com/bitvecto-rs/bitvec"
     },
     {
       "name": "blake3",
@@ -1530,6 +1643,11 @@
       "name": "fs-err",
       "license": "MIT OR Apache-2.0",
       "url": "https://github.com/andrewhickman/fs-err"
+    },
+    {
+      "name": "funty",
+      "license": "MIT",
+      "url": "https://github.com/myrrlyn/funty"
     },
     {
       "name": "futures-channel",
@@ -2537,6 +2655,11 @@
       "url": "https://github.com/rust-pretty-assertions/rust-pretty-assertions"
     },
     {
+      "name": "prettyplease",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/dtolnay/prettyplease"
+    },
+    {
       "name": "proc-exit",
       "license": "MIT OR Apache-2.0",
       "url": "https://github.com/rust-cli/proc-exit"
@@ -2582,6 +2705,11 @@
       "url": "https://github.com/rkyv/ptr_meta"
     },
     {
+      "name": "pulldown-cmark",
+      "license": "MIT",
+      "url": "https://github.com/raphlinus/pulldown-cmark"
+    },
+    {
       "name": "pyproject-toml",
       "license": "MIT",
       "url": "https://github.com/PyO3/pyproject-toml-rs.git"
@@ -2595,6 +2723,11 @@
       "name": "quote",
       "license": "MIT OR Apache-2.0",
       "url": "https://github.com/dtolnay/quote"
+    },
+    {
+      "name": "radium",
+      "license": "MIT",
+      "url": "https://github.com/bitvecto-rs/radium"
     },
     {
       "name": "rancor",
@@ -3217,6 +3350,11 @@
       "url": "https://github.com/GuillaumeGomez/sysinfo"
     },
     {
+      "name": "tap",
+      "license": "MIT",
+      "url": "https://github.com/myrrlyn/tap"
+    },
+    {
       "name": "tar",
       "license": "MIT OR Apache-2.0",
       "url": "https://github.com/composefs/tar-rs"
@@ -3715,6 +3853,11 @@
       "name": "writeable",
       "license": "Unicode-3.0",
       "url": "https://github.com/unicode-org/icu4x"
+    },
+    {
+      "name": "wyz",
+      "license": "MIT",
+      "url": "https://github.com/myrrlyn/wyz"
     },
     {
       "name": "xattr",

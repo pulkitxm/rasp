@@ -1,0 +1,64 @@
+[package]
+name = "rasp-biome-rules"
+version.workspace = true
+edition = "2024"
+description = "The import organizer and lint rules behind rasp lint, vendored from Biome for rasp"
+repository = "https://github.com/pulkitxm/rasp"
+license = "MIT AND Apache-2.0"
+rust-version = "1.100"
+authors = ["Biome Developers and Contributors"]
+keywords = ["javascript", "typescript", "imports", "biome"]
+categories = ["development-tools"]
+
+[lib]
+name = "rasp_biome_rules"
+path = "src/lib.rs"
+test = false
+doctest = false
+
+[dependencies]
+biome_analyze = "0.7.3"
+biome_analyze_macros = "0.7.3"
+biome_aria = "0.7.3"
+biome_aria_metadata = "0.7.3"
+biome_console = "0.7.3"
+biome_control_flow = "0.7.3"
+biome_css_factory = "0.7.3"
+biome_css_parser = "0.7.3"
+biome_css_semantic = "0.7.3"
+biome_css_syntax = "0.7.3"
+biome_deserialize = "0.7.3"
+biome_diagnostics = "0.7.3"
+biome_fs = "0.7.3"
+biome_html_factory = "0.7.3"
+biome_html_parser = "0.7.3"
+biome_html_syntax = "0.7.3"
+biome_js_control_flow = "0.7.3"
+biome_js_factory = "0.7.3"
+biome_js_parser = "0.7.3"
+biome_js_semantic = "0.7.3"
+biome_js_syntax = "0.7.3"
+biome_jsdoc_comment = "0.7.3"
+biome_json_parser = "0.7.3"
+biome_json_syntax = "0.7.3"
+biome_languages = { version = "0.7.3", features = ["lang_css", "lang_html", "lang_json"] }
+biome_package = "0.7.3"
+biome_parser = "0.7.3"
+biome_resolver = "0.7.3"
+biome_rowan = "0.7.3"
+biome_rule_options = "0.7.3"
+biome_string_case = "0.7.3"
+biome_suppression = "0.7.3"
+biome_unicode_table = "0.7.3"
+camino = "1.2"
+either = "1"
+enumflags2 = "0.7"
+phf = { version = "0.14.0", features = ["macros"] }
+regex = "1"
+rustc-hash = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+smallvec = "1"
+
+[lints.clippy]
+enum_variant_names = "allow"

@@ -8,8 +8,8 @@ use std::sync::{Arc, OnceLock};
 
 use anyhow::{Context as _, Result};
 use oxlint::cli::{
-    CliRunResult, CliRunner, LeftOut, LintCommand, init_tracing, lint_command, skip_files_with,
-    skip_folders_with, skip_walked_files_with,
+    CliRunResult, CliRunner, LeftOut, LintCommand, OwnConfigs, init_tracing, lint_command,
+    read_own_configs_with, skip_files_with, skip_folders_with, skip_walked_files_with,
 };
 
 use crate::diagnostic::Fix;
@@ -220,7 +220,8 @@ impl Invocation {
 pub(crate) fn is_lintable(path: &Path) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| oxc_linter::loader::LINTABLE_EXTENSIONS.contains(&ext))
+        .is_some_and(oxc_linter::loader::is_lintable)
+        || crate::script::of_file(path) == Some(crate::script::ScriptKind::JavaScript)
 }
 
 pub(crate) fn run(invocation: Invocation) -> Result<Finished> {
@@ -274,9 +275,21 @@ fn incomplete(left_out: &LeftOut) -> String {
         parts.push("the report of unused disable comments".to_owned());
     }
     format!(
-        "oxlint left out {}: the project's `oxlint-tsgolint` or `tsrs` package is not installed. Every other rule ran.",
-        parts.join(" and ")
+        "oxlint left out {}: the project's `oxlint-tsgolint` or `tsrs` package is not installed. Every other rule ran. For {}, add `oxlint-tsgolint` to the devDependencies, install it and run `rasp lint` again.",
+        parts.join(" and "),
+        needing_types(&left_out.names)
     )
+}
+
+fn needing_types(names: &[String]) -> String {
+    match names {
+        [] => "a complete run".to_owned(),
+        [only] => only.clone(),
+        [first, second] => format!("{first} and {second}"),
+        [first, second, rest @ ..] => {
+            format!("{first}, {second} and {} more", rest.len())
+        }
+    }
 }
 
 const fn could_not_run(result: &CliRunResult) -> bool {
@@ -371,6 +384,10 @@ fn too_deep(script: &[u8], jsx: bool) -> Option<String> {
 }
 
 fn guard() {
+    read_own_configs_with(OwnConfigs {
+        find: crate::lint_javascript::file_in,
+        read: crate::lint_javascript::read,
+    });
     skip_files_with(crate::skipped::too_large);
     if details::wanted() {
         oxc_linter::see_messages_with(see);
@@ -383,6 +400,22 @@ fn guard() {
         })
     });
     oxc_linter::refuse_scripts_with(too_deep);
+    oxc_linter::on_template_tags(|path, scripts| {
+        let text = format!(
+            "{}: {} with template tags such as `{{{{ }}}}` not checked",
+            crate::slash::path(path),
+            plural(scripts, "script"),
+        );
+        crate::skipped::warn(path, &text);
+    });
+}
+
+pub(crate) fn can_read_types(root: &Path) -> bool {
+    oxc_linter::try_find_tsgolint_executable(root).is_ok()
+}
+
+pub(crate) fn read_html() {
+    oxc_linter::loader::read_scripts_of_html();
 }
 
 fn runner(command: LintCommand) -> CliRunner {
@@ -457,6 +490,10 @@ pub(crate) fn plugin(name: &str) -> Option<&'static str> {
     (!shown.is_empty()).then_some(shown)
 }
 
+pub(crate) fn page_of_rule(plugin: &str, rule: &str) -> String {
+    oxc_linter::page_of_rule(plugin, rule)
+}
+
 pub(crate) fn rule(name: &str) -> Option<(String, Option<&'static str>)> {
     let canonical = oxc_linter::normalize_rule_name(name);
     let found = oxc_linter::rules::RULES.iter().find(|rule| {
@@ -467,7 +504,10 @@ pub(crate) fn rule(name: &str) -> Option<(String, Option<&'static str>)> {
         "eslint" => None,
         other => plugin(other),
     };
-    Some((canonical, plugin))
+    let name = canonical
+        .strip_prefix("next/")
+        .map(|name| format!("nextjs/{name}"));
+    Some((name.unwrap_or(canonical), plugin))
 }
 
 pub(crate) fn takes(name: &str, options: &[serde_json::Value]) -> Result<(), String> {
@@ -487,6 +527,31 @@ pub(crate) fn takes(name: &str, options: &[serde_json::Value]) -> Result<(), Str
         .map_err(|error| format!("oxlint cannot read them, {error}"))
 }
 
+fn known_rules() -> Vec<String> {
+    oxc_linter::rules::RULES
+        .iter()
+        .map(|rule| match rule.plugin_name() {
+            "eslint" => rule.name().to_owned(),
+            plugin => format!("{}/{}", self::plugin(plugin).unwrap_or(plugin), rule.name()),
+        })
+        .collect()
+}
+
+pub(crate) fn check_own<'n>(
+    config: &serde_json::Value,
+    mut rules: impl Iterator<Item = &'n String>,
+) -> Result<()> {
+    if let Some(name) = rules.find(|name| rule(name).is_none()) {
+        let known = known_rules();
+        let known: Vec<&str> = known.iter().map(String::as_str).collect();
+        let hint = crate::rules::closest(name, &known);
+        anyhow::bail!("unknown rule `{name}` in [lint.javascript]{hint}");
+    }
+    oxc_linter::Oxlintrc::from_json_value(config)
+        .map(drop)
+        .map_err(|error| anyhow::anyhow!("{error} in [lint.javascript]"))
+}
+
 pub(crate) fn validate(config: &serde_json::Value) -> Result<()> {
     serde_json::from_value::<oxc_linter::Oxlintrc>(config.clone())
         .map(drop)
@@ -504,6 +569,28 @@ pub(crate) fn capture(root: &Path, args: &[OsString]) -> Result<Vec<u8>> {
     if could_not_run(&result) || stdout.is_empty() && !stderr.is_empty() {
         let said = [stdout, stderr].concat();
         anyhow::bail!("oxlint failed: {}", String::from_utf8_lossy(&said).trim());
+    }
+    Ok(stdout)
+}
+
+pub(crate) fn report(root: &Path) -> Result<Vec<u8>> {
+    leave_out(false);
+    let args = ["--format", "json"].map(OsString::from);
+    let command = invocation(&args)
+        .map_err(|rejected| anyhow::anyhow!("oxlint rejected its arguments: {:?}", rejected.0))?;
+    let mut stdout = Vec::new();
+    let mut stderr = Vec::new();
+    let result = lenient(command.command, &Arc::default())
+        .with_cwd(root.to_path_buf())
+        .run(&mut stdout, &mut stderr);
+    let found_nothing = matches!(result, CliRunResult::LintNoFilesFound);
+    if found_nothing && !stdout.starts_with(b"{") {
+        return Ok(b"{}".to_vec());
+    }
+    if could_not_run(&result) || stdout.is_empty() {
+        let said = [stdout, stderr].concat();
+        let said = crate::cli::without_colors(&String::from_utf8_lossy(&said));
+        anyhow::bail!("{}", said.trim());
     }
     Ok(stdout)
 }

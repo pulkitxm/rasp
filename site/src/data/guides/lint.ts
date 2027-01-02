@@ -12,11 +12,12 @@ const guide: CommandGuide = {
           numbered: [
             "Files handled by an official tool are linted first and reported in rasp's format, with one rule name per finding, such as `shellcheck/SC2086` or `hadolint/DL3008`. Several of these tools run at once: a quarter of the CPU cores, at least one and at most four. Set `RASP_LINT_JOBS` to change that, for example `RASP_LINT_JOBS=1` to run them one at a time on a busy machine. Findings and failures are printed in the same order either way. A value that is not a whole number above 0 prints one warning and the default is used. If one tool crashes, rasp reports it as that tool's failure and still prints the other tools' findings. `RASP_TIMINGS=timings.jsonl` [writes how long](/docs/performance/) each engine and each start of a tool took.",
             "JavaScript, TypeScript, JSX, TSX, Vue, Svelte and Astro files go to oxlint 1.98, which runs inside rasp.",
-            "Python files (`.py`, `.pyi`, `.ipynb`, and a script without an extension that you name, when its shebang runs Python) go to ruff 0.17.7, which runs inside rasp. A file you name that is not Python, such as `action.yml` or `notes.txt`, is never sent to ruff. A file you name that no linter reads gets one line, `warning: notes.txt has no linter in rasp, so it was not linted`, and counts as skipped.",
+            "Python files (`.py`, `.pyi` and `.ipynb`) go to ruff 0.17.7, which runs inside rasp. A file you name that is not Python, such as `action.yml` or `notes.txt`, is never sent to ruff. A file you name that no linter reads gets one line, `warning: notes.txt has no linter in rasp, so it was not linted`, and counts as skipped.",
           ],
         },
+        "A script without an extension, such as `hooks/pre-commit` or `bin/console`, is linted by its first line, in a run on the whole project as well as by name: `sh`, `bash`, `dash`, `ash`, `ksh`, `mksh` and `bats` go to shellcheck, `python`, `pypy` and `uv` to ruff, `ruby`, `jruby` and `rake` to the RuboCop port, `node` and `deno` to oxlint, and `php` to mago. A Python script is left out where the `include` of your ruff settings would leave out a `.py` file of the same name. The wrappers `gradlew` and `mvnw` are left alone, because Gradle and Maven write them.",
         "Your arguments are parsed by both ruff's and oxlint's command line parsers. A flag only ruff knows, such as `--select` or `--force-exclude`, goes to ruff alone, and oxlint still runs as usual. A flag only oxlint knows, such as `-D`, `-A` or `--max-warnings`, goes to oxlint alone, and ruff still runs. Flags both know, such as `--fix` or a list of paths, go to both. When the linter that owns a flag rejects it and has files to lint, the run stops with that linter's error instead of skipping it. The official tools run in every case. `rasp lint --help` lists ruff's flags, which pass straight through, with rasp's own `--staged`, `--changed`, `--affected`, `--strict`, `--deny-warnings`, `--explain` and `--online`. It does not list the flags of oxlint, such as `-D` or `--tsconfig`: run it in a directory with only JavaScript or TypeScript files, and it prints oxlint's help instead.",
-        "Each linter finds its own config the way it does on its own: `ruff.toml`, `.ruff.toml` and `pyproject.toml` for ruff, `.oxlintrc.json` (nested configs included) for oxlint, and each tool's file for the rest, such as `.shellcheckrc`, `.hadolint.yaml` or `.swiftlint.yml`. An `oxlint.config.ts` or `oxlint.config.mts` is run with the Node.js 22.18 or newer, Bun or Deno already on your PATH, which needs the packages it imports installed. With Node or Deno, rasp caches the result until the config, any file it imported (local or in `node_modules`) or a lockfile next to it or above it changes; files the config reads with `fs`, environment variables and packages relinked without a lockfile change do not refresh it, so run `rasp cache clean` after those. With Bun it runs the config every time. When no runtime can load the config, rasp fails the run and names the file. Directives in code keep working: `# noqa`, `eslint-disable` and `oxlint-disable`, `# shellcheck disable=` and the rest.",
+        "`rasp.toml` configures the linters: `[lint.javascript]` for JavaScript and TypeScript, `[lint.python]` for Python and `[lint.actions]` for GitHub workflows. A project without a table keeps the config it has: `ruff.toml`, `.ruff.toml` and `pyproject.toml` for ruff, `.oxlintrc.json` (nested configs included) for oxlint, and each tool's file for the rest, such as `.shellcheckrc`, `.hadolint.yaml` or `.swiftlint.yml`. An `oxlint.config.ts` or `oxlint.config.mts` is run with the Node.js 22.18 or newer, Bun or Deno already on your PATH, which needs the packages it imports installed. With Node or Deno, rasp caches the result until the config, any file it imported (local or in `node_modules`) or a lockfile next to it or above it changes; files the config reads with `fs`, environment variables and packages relinked without a lockfile change do not refresh it, so run `rasp cache clean` after those. With Bun it runs the config every time. When no runtime can load the config, rasp fails the run and names the file. Directives in code keep working: `# noqa`, `eslint-disable` and `oxlint-disable`, `# shellcheck disable=` and the rest.",
         "Findings of shellcheck, hadolint, ktlint, clang-tidy, actionlint, lychee and sqruff, and of the official Checkstyle and PMD, are kept in rasp's result cache, so a repeat run only checks files that changed, or whose config, tool version or linked files changed. Online link checks are never cached. [rasp cache](/docs/commands/cache/#what-rasp-lint-caches) lists what each result depends on; `RASP_NO_CACHE=1` runs every linter from scratch.",
         "Linting can run code of the project, as ESLint, RuboCop and Cargo do on their own: a file that `.rubocop.yml` names under `require`, or a `build.rs` when clippy builds the crate. So lint only projects you trust.",
         { h3: "Languages and linters" },
@@ -173,7 +174,7 @@ const guide: CommandGuide = {
           options: [
             {
               flag: "--fix",
-              text: "Apply safe fixes in every part: ruff's and oxlint's fixes, and the fixes of sqruff, SwiftLint, ktlint, `dart fix`, `cargo clippy --fix`, mago and RuboCop. It also removes unused local values of Terraform. Where fixes of oxlint overlap, rasp applies the rest in further passes, up to ten in all as ESLint does, so a second run finds nothing more to change. Some fixes of oxlint can change what a program does or break its types: `sort-keys`, `unicorn/prefer-type-error`, `unicorn/prefer-node-protocol`, `typescript/consistent-type-definitions`, `prefer-arrow-callback` for a function with a name, and `object-shorthand` for a function below a quoted key; in TypeScript also those that call something an older `lib` lacks or that lose a narrower type, such as `unicorn/prefer-at`, `unicorn/prefer-string-replace-all`, `prefer-object-has-own`, `preserve-caught-error`, `unicorn/prefer-bigint-literals`, `unicorn/prefer-string-raw`, `unicorn/no-useless-undefined` and `no-implicit-coercion`. rasp applies these only with `--fix-suggestions`. With a `--format` of oxlint rasp fixes as oxlint does: one pass, and these fixes too. An unused Python import (`F401`) stays unless you add `--unsafe-fixes` where something that ruff does not see may need the name: in `conftest.py` and `__init__.pyi`, for a test class or a fixture in a test file, and in a quoted type or a type comment. The same holds in `__init__.py` for sorted imports (`I001`) that would load the modules of the package in another order, for equal branches (`SIM114`) with a comment between them, and for sorted `__slots__` (`RUF023`) in a file that reads them. With an `--output-format` of ruff rasp fixes as ruff does. Of ShellCheck's fixes it applies only two, SC2006 and SC2250, because the others can change what a script does. Without a Dart SDK rasp fixes the findings of 60 Dart rules itself. mago fixes that can change what a program does are only reported. A SQL file is left alone when the fixes would change more of it than their rules intend, or when sqruff cannot read or parse it, crashes on it or runs past `[limits]`; rasp names the file with the reason and ends with exit code 2. SQL fixes that can change the result of a query are only reported, such as those of `sqruff/ST06`, which moves columns, and `sqruff/RF06`, which removes quotes. A fix does not touch [the files it must leave alone](/docs/commands/check/#what-a-fix-leaves-alone).",
+              text: "Apply safe fixes in every part: ruff's and oxlint's fixes, and the fixes of sqruff, SwiftLint, ktlint, `dart fix`, `cargo clippy --fix`, mago and RuboCop. It also removes unused local values of Terraform. Where fixes of oxlint overlap, rasp applies the rest in further passes, up to ten in all as ESLint does, so a second run finds nothing more to change. Some fixes of oxlint can change what a program does or break its types: `sort-keys`, `unicorn/prefer-type-error`, `unicorn/prefer-node-protocol`, `typescript/consistent-type-definitions`, `prefer-arrow-callback` for a function with a name, and `object-shorthand` for a function below a quoted key; in TypeScript also those that call something an older `lib` lacks or that lose a narrower type, such as `unicorn/prefer-at`, `unicorn/prefer-string-replace-all`, `prefer-object-has-own`, `preserve-caught-error`, `unicorn/prefer-bigint-literals`, `unicorn/prefer-string-raw`, `unicorn/no-useless-undefined` and `no-implicit-coercion`. So can most fixes of the rules from Biome, such as `biome/use-arrow-function`, `biome/use-export-type` and `biome/use-node-assert-strict`. rasp applies all of these only with `--fix-suggestions`; of the rules from Biome, `--fix` alone writes the fixes of `biome/organize-imports`, `biome/no-octal-escape`, `biome/no-unused-template-literal` and `biome/use-while`. With a `--format` of oxlint rasp fixes as oxlint does: one pass, and these fixes too. An unused Python import (`F401`) stays unless you add `--unsafe-fixes` where something that ruff does not see may need the name: in `conftest.py` and `__init__.pyi`, for a test class or a fixture in a test file, and in a quoted type or a type comment. The same holds in `__init__.py` for sorted imports (`I001`) that would load the modules of the package in another order, for equal branches (`SIM114`) with a comment between them, and for sorted `__slots__` (`RUF023`) in a file that reads them. With an `--output-format` of ruff rasp fixes as ruff does. Of ShellCheck's fixes it applies only two, SC2006 and SC2250, because the others can change what a script does. Without a Dart SDK rasp fixes the findings of 60 Dart rules itself. mago fixes that can change what a program does are only reported. A SQL file is left alone when the fixes would change more of it than their rules intend, or when sqruff cannot read or parse it, crashes on it or runs past `[limits]`; rasp names the file with the reason and ends with exit code 2. SQL fixes that can change the result of a query are only reported, such as those of `sqruff/ST06`, which moves columns, and `sqruff/RF06`, which removes quotes. A fix does not touch [the files it must leave alone](/docs/commands/check/#what-a-fix-leaves-alone).",
             },
             { flag: "--unsafe-fixes", text: "Also apply ruff's unsafe fixes." },
             {
@@ -213,7 +214,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--deny-warnings",
-              text: "Exit `1` on any warning from any linter: oxlint, ruff and every other tool such as shellcheck, hadolint and actionlint.",
+              text: "Exit `1` on any warning from any linter: oxlint, ruff and every other tool such as shellcheck, hadolint and actionlint. Also `deny_warnings = true` under `[lint]` in `rasp.toml`, which holds for the `lint` step of a pipeline and for hooks as well.",
             },
             {
               flag: "--max-warnings <N>",
@@ -231,6 +232,10 @@ const guide: CommandGuide = {
             {
               flag: "--select, --ignore, --extend-select <RULE_CODE>",
               text: "Choose ruff rules for this run, such as `--select E,F,I`.",
+            },
+            {
+              flag: "-c, --config <FILE>",
+              text: "A file with settings of rasp, under any name that ends in `.toml`: every linter gets its settings from that file instead of a `rasp.toml`, and its directory is the root. Any other `.toml` file, or a single setting such as `lint.select=['E']`, goes to ruff, and a JSON, JavaScript or TypeScript file goes to oxlint.",
             },
             {
               flag: "-D, -W, -A <RULE or CATEGORY>",
@@ -273,15 +278,23 @@ const guide: CommandGuide = {
     {
       title: "Configuration",
       blocks: [
-        "Each compiled linter keeps its own config file. `rasp.toml` adds a few tables on top:",
+        "Each compiled linter reads its own config file, and `rasp.toml` can hold all of it instead:",
         {
-          code: '[lint.python]\nline-length = 100\n\n[lint.python.lint]\nselect = ["E", "F", "I"]\nignore = ["E501"]\n\n[lint.cpp]\ncompile_commands = "build"\nchecks = "-*,bugprone-*,performance-*"\n\n[lint.java]\nengine = "pmd"\nconfig = "config/pmd/pmd.xml"\n\n[lint.terraform]\nconfig = "ci/tflint.hcl"\n\n[lint.links]\nonline = true\ntimeout = 20\n\n[rules]\n"shellcheck/SC2086" = "off"\n"hadolint/DL3008" = "warn"\nactionlint = "warn"',
+          code: '[lint.python]\nline-length = 100\n\n[lint.python.lint]\nselect = ["E", "F", "I"]\nignore = ["E501"]\n\n[lint.javascript.rules]\nno-var = "error"\n\n[lint.cpp]\ncompile_commands = "build"\nchecks = "-*,bugprone-*,performance-*"\n\n[lint.java]\nengine = "pmd"\nconfig = "config/pmd/pmd.xml"\n\n[lint.terraform]\nconfig = "ci/tflint.hcl"\n\n[lint.links]\nonline = true\ntimeout = 20\n\n[rules]\n"shellcheck/SC2086" = "off"\n"hadolint/DL3008" = "warn"\nactionlint = "warn"',
         },
         {
           defs: [
             [
               "`[lint.python]`",
               "Written like a `ruff.toml`. Linter keys such as `select`, `ignore` and `per-file-ignores` work directly under `[lint.python]` or under `[lint.python.lint]`, and rasp moves them into ruff's `lint` section. rasp passes the table to ruff as an override, so it wins over `ruff.toml` and `pyproject.toml`. It is the one open table in rasp's schema: ruff checks its keys, so an editor does not flag a misspelled one.",
+            ],
+            [
+              "`[lint.javascript]`",
+              'The settings of the linter for JavaScript and TypeScript. `[lint.javascript.rules]` gives a rule a level, or a table with its level and options: `max-params = { level = "error", max = 4 }`, and `eqeqeq = { level = "error", options = ["always", { null = "ignore" }] }` for a rule whose options are a list. `categories` sets the level of whole groups such as `correctness` and `suspicious`. `plugins`, `js_plugins`, `env`, `globals` and `settings` work as in `.oxlintrc.json`. `exclude` leaves files out of this linter alone. `[[lint.javascript.overrides]]` changes rules, `env`, `globals` and plugins for the `files` it names, less `exclude_files`. To switch a rule off for one file, name its path: `files = ["shop/src/measure.ts"]` with `rules = { "unicorn/prefer-dom-node-text-content" = "off" }`. Where several entries name a file, the last one counts, and each counts more than `[lint.javascript.rules]`. `deny_warnings` fails on warnings of this linter alone. `html = true` in the `rasp.toml` of the project root also lints the scripts inside of `.html` files. It is off by default. Data such as JSON-LD and import maps is never read as a script, and a script with template tags such as `{{ }}` is named as not checked. `type_aware`, `type_check`, `max_warnings`, `report_unused_disable_directives` and `respect_eslint_disable_directives` are the options of a run. With this table, the `.oxlintrc.json` or `oxlint.config.ts` in the same folder is not read, and `rasp config migrate` moves an `.oxlintrc.json` into it. A table in a folder further down stands alone for its files; `extends = ["../rasp.toml"]` builds on the one above.',
+            ],
+            [
+              "`[lint.actions]`",
+              'For GitHub Actions workflows. `runner_labels` lists the labels of your own runners, as globs. `config_variables` lists the names `vars` may have; without it every name is accepted, and an empty list accepts none. `ignore` maps a glob of workflow files to regular expressions, such as `{ ".github/workflows/release.yml" = ["SC2086"] }`, and leaves out the findings whose message matches one. With this table, `.github/actionlint.yaml` is not read, and `rasp config migrate` moves that file into it.',
             ],
             [
               "`[lint.cpp]`",
@@ -309,9 +322,67 @@ const guide: CommandGuide = {
             ],
             [
               "`[rules]`",
-              'Sets the level of findings from the official tools and sqruff: `"error"`, `"warn"` (or `"warning"`) or `"off"`, per rule such as `"shellcheck/SC2086"`, or for a whole tool such as `shellcheck`. A tool that is `"off"` as a whole does not run, so its files cannot fail the run either. An error that stops a compiler or a parser, such as `rustc/E0308` or `govet/compile`, stays an error at every level, because the code behind it was not checked. `[[overrides]]` can set them per glob. These levels do not apply to ruff or oxlint, which you configure in their own files.',
+              'Sets the level of findings from the official tools and sqruff: `"error"`, `"warn"` (or `"warning"`) or `"off"`, per rule such as `"shellcheck/SC2086"`, or for a whole tool such as `shellcheck`. A tool that is `"off"` as a whole does not run, so its files cannot fail the run either. An error that stops a compiler or a parser, such as `rustc/E0308` or `govet/compile`, stays an error at every level, because the code behind it was not checked. `[[overrides]]` can set them per glob. These levels do not apply to ruff or oxlint, which have `[lint.python]` and `[lint.javascript]`.',
             ],
           ],
+        },
+        "For a React project, name the plugins and then the rules. Each rule has its own level, so one can fail the run, one can warn and one can be off:",
+        {
+          code: '[lint.javascript]\nplugins = ["jsx-a11y", "react", "typescript"]\n\n[lint.javascript.rules]\neqeqeq = "error"\nprefer-const = "error"\n"react/jsx-key" = "error"\n"react/exhaustive-deps" = "warn"\n"typescript/no-explicit-any" = "error"\n"jsx-a11y/alt-text" = "off"',
+        },
+        {
+          table: {
+            head: ["Found in the code", "Rule"],
+            rows: [
+              ["An explicit `any`", "`typescript/no-explicit-any`"],
+              ["The non-null `!`", "`typescript/no-non-null-assertion`"],
+              ["`==` instead of `===`", "`eqeqeq`"],
+              ["A `let` that never changes", "`prefer-const`"],
+              ["A list item without `key`", "`react/jsx-key`"],
+              [
+                "A value missing in the dependencies of an effect",
+                "`react/exhaustive-deps`",
+              ],
+              ["An image without `alt`", "`jsx-a11y/alt-text`"],
+              ["A button without `type`", "`react/button-has-type`"],
+              [
+                "A click handler on a `div`",
+                "`jsx-a11y/click-events-have-key-events` and `jsx-a11y/no-static-element-interactions`",
+              ],
+              [
+                '`target="_blank"` without `rel`',
+                "`react/jsx-no-target-blank`",
+              ],
+              [
+                "Imports out of order",
+                "`biome/organize-imports`. It sorts and merges imports and exports, sorts the names in `{ }`, and never crosses an import for its side effect. `rasp lint --fix` writes the order, and the modules then load in that order. It takes the options of Biome's `organizeImports`: `groups`, `identifierOrder` and `sortBareImports`.",
+              ],
+              [
+                "A secret in the code",
+                "`biome/no-secrets`. It finds keys by their form and by how random a string is, with `entropyThreshold` as its option.",
+              ],
+              [
+                "An assignment inside of a condition or an argument",
+                "`biome/no-assign-in-expressions`",
+              ],
+              [
+                "A `for` loop that is a `while` loop",
+                "`biome/use-while`. It is one of the rules that rasp took over from Biome. Each of them is off until you name it, and naming it is enough: `plugins` needs no entry. `rasp explain biome/use-while` says where to read about one.",
+              ],
+              [
+                "`filter(…)[0]` instead of `find(…)`",
+                "`typescript/prefer-find`, the equal of Biome's `useArrayFind`. It reads types: it needs the npm package `oxlint-tsgolint` in the devDependencies of the project, and `type_aware = true` in `[lint.javascript]`.",
+              ],
+              [
+                "`sort()` without a function that compares",
+                "`typescript/require-array-sort-compare`, the equal of Biome's `useArraySortCompare`. It needs the npm package `oxlint-tsgolint` and `type_aware = true` as well.",
+              ],
+              [
+                "The other rules from Biome",
+                "`biome/no-accumulating-spread`, `biome/no-array-index-key`, `biome/no-barrel-file`, `biome/no-blank-target`, `biome/no-component-hook-factories`, `biome/no-delete`, `biome/no-deprecated-imports`, `biome/no-double-comparison`, `biome/no-duplicate-parameters`, `biome/no-duplicate-test-hooks`, `biome/no-dynamic-namespace-import-access`, `biome/no-evolving-types`, `biome/no-excessive-nested-callbacks`, `biome/no-flat-map-identity`, `biome/no-focused-tests`, `biome/no-for-in`, `biome/no-global-dirname-filename`, `biome/no-implicit-any-let`, `biome/no-implied-eval`, `biome/no-next-async-client-component`, `biome/no-noninteractive-element-interactions`, `biome/no-octal-escape`, `biome/no-parameters-only-used-in-recursion`, `biome/no-path-concat`, `biome/no-private-imports`, `biome/no-process-env`, `biome/no-process-global`, `biome/no-re-export-all`, `biome/no-redundant-default-export`, `biome/no-redundant-roles`, `biome/no-redundant-use-strict`, `biome/no-render-return-value`, `biome/no-restricted-globals`, `biome/no-skipped-tests`, `biome/no-string-case-mismatch`, `biome/no-suspicious-semicolon-in-jsx`, `biome/no-svg-without-title`, `biome/no-this-in-static`, `biome/no-undeclared-dependencies`, `biome/no-undeclared-env-vars`, `biome/no-unnecessary-template-expression`, `biome/no-unsafe-optional-chaining`, `biome/no-unused-template-literal`, `biome/no-useless-continue`, `biome/no-useless-else`, `biome/no-useless-string-raw`, `biome/no-void-type-return`, `biome/use-anchor-content`, `biome/use-array-literals`, `biome/use-array-some`, `biome/use-arrow-function`, `biome/use-bigint-literals`, `biome/use-error-cause`, `biome/use-exhaustive-dependencies`, `biome/use-export-type`, `biome/use-filenaming-convention`, `biome/use-focusable-interactive`, `biome/use-heading-content`, `biome/use-import-extensions`, `biome/use-iterable-callback-return`, `biome/use-json-import-attributes`, `biome/use-jsx-key-in-iterable`, `biome/use-literal-keys`, `biome/use-lowercase-test-title`, `biome/use-math-min-max`, `biome/use-node-assert-strict`, `biome/use-number-namespace`, `biome/use-optional-chain`, `biome/use-react-async-server-function`, `biome/use-semantic-elements`, `biome/use-simple-number-keys`, `biome/use-single-js-doc-asterisk`, `biome/use-static-response-methods`, `biome/use-strict-mode` and `biome/use-valid-test-title`",
+              ],
+            ],
+          },
         },
       ],
     },
@@ -419,7 +490,7 @@ const guide: CommandGuide = {
       blocks: [
         {
           list: [
-            "`[rules]` levels apply to the official tools, sqruff and RuboCop's cops only. Configure ruff in `[lint.python]` or `ruff.toml`, and oxlint in `.oxlintrc.json`.",
+            "`[rules]` levels apply to the official tools, sqruff and RuboCop's cops only. Configure ruff in `[lint.python]` and oxlint in `[lint.javascript]`.",
             "`--fix` applies every fix a tool offers and rasp's own fixes of Dart files, including fixes for rules you set to `off` in `[rules]`. Only the removal of unused local values of Terraform stops when its rule is off. A Dart rule that is off in `analysis_options.yaml` changes nothing. A tool that is turned off as a whole does not run at all.",
             'If a tool cannot run, rasp still lints with the others and prints their findings, then prints `rasp: shellcheck failed: ...` or the like for the broken tool and exits `2`. Java linting with a rules file that needs the official Checkstyle or PMD needs a working `java`, the full set of Dart rules the Dart SDK, Go linting `go` and Rust linting `cargo`. When one is missing, or is a stub such as the macOS `/usr/bin/java` without a JDK, the run is incomplete and exits `2`: `✗ incomplete: Java is not installed`, with `Java is not installed, so checkstyle did not lint 3 files; install a JDK or set JAVA_HOME or RASP_JAVA` on stderr. To go without a linter, turn it off, for everything or per folder, for example `ktlint = "off"` under `[rules]` or in `[[overrides]]`: `checkstyle` or `pmd`, `ktlint`, `dart`, `rubocop`, `govet`, `clippy`, `links` for lychee, or the name of any other tool. Alone, `clippy` also stands for `rustc` and `cargo`, and `govet` for `gomod`; once a level asks for one of them or for one of their rules, the tool runs and only what is set to `off` by name is left out. A script that ShellCheck is off for is still read when another script sources it, and no finding in it is reported. A tool that is off for some files keeps its own levels for the others. `shellcheck`, or `"actionlint/shellcheck"` alone, also keeps rasp from calling ShellCheck on the scripts of a workflow. rasp then counts its files as left out on purpose. A level other than `off` for one rule of the tool, such as `"ktlint/standard/indent" = "warn"`, asks for the tool again. rasp says nothing about a tool that no file needs.',
             "A JavaScript or TypeScript file whose brackets, functions, calls, tags or groups in regular expressions are nested more than 20,000 levels deep is not linted. It gets the error `nested more than 20000 levels deep, too deep to lint`, and the other files are linted as usual. The exit code is `2`, because the file was not checked. The same goes for a file with a `switch` of more than 10,000 cases, or with many `switch` statements that are as large together, counted by the squares of their cases. In a `.vue`, `.svelte` or `.astro` file only the script itself is left out. Python files have the same limit at 10,000 levels, which is deeper than Python itself can compile, and exit code `1`.",
@@ -437,7 +508,7 @@ const guide: CommandGuide = {
             "A file that `compile_commands.json` does not list takes the flags of the listed file most like it, as in clang-tidy itself, and flags that only another compiler knows are left out. When it does not compile with those flags but does without a command, and no other file includes it, rasp reads it without one. When the database cannot be read, has no command that fits, or names a build folder that is not there, rasp reads the files without a command and names the database. A file that does not compile that way is named as unchecked, and the run exits `2`.",
             "`__TIME__` and `__DATE__` in a C or C++ file are those of 1 January 1970, so a message that shows them is the same in every run. Set `SOURCE_DATE_EPOCH` for another moment.",
             "A Protobuf file outside a `buf.yaml` may import a file from another source root of the project, for example another Maven module. rasp finds that file and lints with both. An import that is nowhere in the project is an error, or, next to a Maven, Gradle or sbt build that may add it, makes rasp count the file as skipped; what is certainly wrong in it is still reported. A file whose import could be any of several files is named as unchecked too, with the line; a `buf.yaml` settles which one is meant. Files of different folders that declare the same name are linted apart, because projects often keep copies of a file, so rules that compare files see one group at a time and the repeated name is not reported; a file that imports two of them is named as unchecked. The same name declared twice in one folder and package is an error. A file that needs a file with an error is checked once that error is fixed, and is counted as skipped until then. When rasp cannot read a whole module, for example because its `buf.yaml` is broken, it names the folder of the module.",
-            "When an oxlint config turns on type-aware rules and neither `oxlint-tsgolint` nor `tsrs` is installed, every other rule still runs. rasp says how many rules were left out and exits `2`.",
+            "Type-aware rules, such as `typescript/prefer-find`, are not built in: they need the npm package `oxlint-tsgolint` or `tsrs` in the project. When `type_aware` is on and neither is installed, every other rule still runs. rasp says how many rules were left out, names them with the package to add, and exits `2`.",
             "The first run that meets a managed language downloads its tool. [Downloads and offline use](/docs/languages/#how-tools-are-installed) explains retries, `RASP_OFFLINE=1` and what fails without a network.",
           ],
         },

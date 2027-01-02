@@ -1,5 +1,5 @@
 $ rasp config migrate --remove-sources
-.eslintrc.json -> .oxlintrc.json
+.eslintrc.json -> [lint.javascript] in rasp.toml
   imported eslint:recommended as 55 rules, env browser, es2022, rules no-console, eqeqeq, ignorePatterns dist/
   left out root: oxlint does not need it
   left out no-dupe-args, no-extra-semi, no-mixed-spaces-and-tabs, no-new-symbol, no-octal of eslint:recommended: oxlint does not have them
@@ -10,10 +10,19 @@ $ rasp config migrate --remove-sources
 [tool.isort] in pyproject.toml -> pyproject.toml
   left out line-length = 88 (isort's default): ruff wraps imports at line-length, which is 100
   left out profile = "black": ruff sorts imports the way the black profile does
+.typos.toml -> [spell] in rasp.toml
+  imported default.extend-words
+.prettierrc -> [fmt] in rasp.toml
+  imported singleQuote, semi
 removed .eslintrc.json
 removed [tool.black] from pyproject.toml
 removed [tool.isort] from pyproject.toml
-Migrated 3 configs in 43ms
+`rasp spell` finds the same before and after [spell]: 0 findings
+removed .typos.toml
+`rasp fmt` finds the same before and after [fmt]: 0 findings
+removed .prettierrc
+`rasp lint` finds the same before and after [lint.javascript]: 0 findings
+Migrated 5 configs in 162ms
 $ rasp check
 ✓ no problems
-Checked 7 files in 31ms
+Checked 5 files in 1ms

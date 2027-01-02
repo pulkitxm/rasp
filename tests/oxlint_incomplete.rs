@@ -72,6 +72,8 @@ fn rules_without_types_run_when_the_type_aware_linter_is_not_installed() {
         "{failed:?}"
     );
     assert_eq!(code, Some(2));
+    let repair = "For typescript/await-thenable and typescript/no-floating-promises, add `oxlint-tsgolint` to the devDependencies, install it and run `rasp lint` again.";
+    assert!(failed[0].ends_with(repair), "{failed:?}");
 
     let output = lint(&root, &["index.ts"]);
     let text = String::from_utf8_lossy(&output.stdout).into_owned()

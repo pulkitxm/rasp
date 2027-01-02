@@ -838,6 +838,8 @@ impl<'a> Parser<'a> {
             if is_top_level {
                 self.failed_attempts.clear();
                 self.failed_attempts.shrink_to(KEPT_ATTEMPTS);
+                self.read_parens.clear();
+                self.read_parens.shrink_to(KEPT_ATTEMPTS);
             }
             // Set true for braced blocks AND `${}` placeholder statements: both
             // make the trailing terminator optional. A placeholder substitutes a

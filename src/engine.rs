@@ -379,6 +379,7 @@ struct OverrideCompiled {
 pub(crate) struct Plan {
     levels: BTreeMap<&'static str, Severity>,
     engine_levels: BTreeMap<String, Severity>,
+    uses_rules_by_language: bool,
     rule_filter: Vec<String>,
     overrides: Vec<OverrideCompiled>,
     custom: Vec<CustomCompiled>,
@@ -397,13 +398,16 @@ impl Plan {
                 rules::base_level(config, meta)
             } else if rule_filter.iter().any(|r| r == meta.id) {
                 match rules::base_level(config, meta) {
+                    Severity::Off if meta.strict == Severity::Off => Severity::Error,
                     Severity::Off => meta.strict,
                     level => level,
                 }
             } else {
                 Severity::Off
             };
-            _ = levels.insert(meta.id, level);
+            if level != Severity::Off {
+                _ = levels.insert(meta.id, level);
+            }
         }
         let overrides = config
             .overrides
@@ -454,9 +458,13 @@ impl Plan {
             .filter(|(id, _)| rules::meta(id).is_none())
             .filter_map(|(id, setting)| setting.level().map(|level| (id.clone(), level)))
             .collect();
+        let uses_rules_by_language = rules::by_language::rules().any(|(id, _)| {
+            levels.contains_key(id) || overrides.iter().any(|o| o.rules.contains_key(*id))
+        });
         Ok(Self {
             levels,
             engine_levels,
+            uses_rules_by_language,
             rule_filter: rule_filter.to_vec(),
             overrides,
             custom,
@@ -627,6 +635,12 @@ impl Plan {
     pub(crate) fn sets(&self, rule: &str) -> bool {
         self.engine_layers()
             .any(|rules| rules.get(rule).is_some_and(|level| *level != Severity::Off))
+    }
+
+    pub(crate) fn names(&self, family: &str) -> bool {
+        self.engine_layers()
+            .flat_map(BTreeMap::keys)
+            .any(|rule| rule.split('/').next() == Some(family))
     }
 
     pub(crate) fn may_report(&self, rule: &str) -> bool {
@@ -854,6 +868,7 @@ pub(crate) fn is_excluded_dir(start: &Path, dir: &Path) -> bool {
 
 pub(crate) use entered::{entered, note_entered};
 pub(crate) use path_order::{is_plain, sort as sort_by_path};
+pub(crate) use rasp_write::is_stream;
 pub(crate) use tracked::index_asked_for;
 pub(crate) use walk::{RASPIGNORE, VIRTUALENV, is_virtualenv, spread};
 
@@ -1329,12 +1344,6 @@ pub(crate) fn below<'a>(dir: &Path, path: &'a Path) -> Option<&'a Path> {
     path.strip_prefix(dir)
         .or_else(|_| dunce::simplified(path).strip_prefix(dunce::simplified(dir)))
         .ok()
-}
-
-pub(crate) fn is_stream(path: &Path) -> bool {
-    path == Path::new("/dev/stdin")
-        || path.starts_with("/dev/fd")
-        || path.starts_with("/proc/self/fd")
 }
 
 pub(crate) fn below_shown<'a>(root: &Path, path: &'a Path) -> Option<Cow<'a, str>> {
@@ -2426,7 +2435,7 @@ impl FilePlan<'_> {
         if wanted_fixes(text, found).is_empty() {
             return Ok(None);
         }
-        let lang = Lang::detect(rel);
+        let lang = Lang::of(rel, text);
         let check = |text: &str| self.built_in(rel, text, lang);
         let built_in = found.iter().filter(|(rule, ..)| !rule.starts_with(CUSTOM));
         let mut fixed = settled(shown, text.to_owned(), built_in.cloned().collect(), check)?;
@@ -2576,7 +2585,7 @@ fn end_like_the_rest(found: &mut [(String, Severity, Finding)]) {
 
 impl FilePlan<'_> {
     fn analyze(&self, rel: &str, text: &str) -> Vec<Hit> {
-        let mut out = self.built_in(rel, text, Lang::detect(rel));
+        let mut out = self.built_in(rel, text, Lang::of(rel, text));
         for custom in self.custom_rules(rel) {
             out.extend(self.custom_findings(custom, rel, text));
         }
@@ -2620,6 +2629,11 @@ impl FilePlan<'_> {
         if lang == Lang::Json {
             run("json-syntax", &|o| rules::json_syntax(&ctx, o));
         }
+        if matches!(lang, Lang::Json | Lang::Jsonc) {
+            run("json-duplicate-keys", &|o| {
+                rules::json_duplicate_keys(&ctx, o);
+            });
+        }
         if lang == Lang::Toml {
             run("toml-syntax", &|o| rules::toml_syntax(&ctx, o));
         }
@@ -2631,8 +2645,35 @@ impl FilePlan<'_> {
                 o,
             );
         });
+        if self.plan.uses_rules_by_language {
+            for language in rules::by_language::of(lang, rel) {
+                self.by_language(language, &ctx, &mut out);
+            }
+        }
         end_like_the_rest(&mut out);
         self.guarded(rel, text, out)
+    }
+
+    fn by_language(
+        &self,
+        language: &rules::by_language::Language,
+        ctx: &FileCtx<'_>,
+        out: &mut Vec<Hit>,
+    ) {
+        let wanted: Vec<_> = language
+            .rules
+            .iter()
+            .filter(|(id, _)| self.level(id) != Severity::Off)
+            .copied()
+            .collect();
+        let found = (language.check)(ctx, &wanted, &self.options);
+        out.extend(found.into_iter().map(|(id, outcome, finding)| {
+            let level = match outcome {
+                rules::by_language::Outcome::Problem => self.level(id),
+                rules::by_language::Outcome::Unchecked => Severity::Warn,
+            };
+            (id.to_owned(), level, finding)
+        }));
     }
 
     fn custom_rules(&self, rel: &str) -> impl Iterator<Item = &CustomCompiled> {

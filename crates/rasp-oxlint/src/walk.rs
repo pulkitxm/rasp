@@ -7,8 +7,9 @@ use std::{
 };
 
 use oxc_config::{all_paths_have_vcs_boundary, configure_walk_builder};
-use oxc_linter::LINTABLE_EXTENSIONS;
+use oxc_linter::loader::lintable_extensions;
 use rasp_grep::ignore::{DirEntry, ParallelVisitorBuilder as _, overrides::Override};
+use rasp_write::ScriptKind;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 
@@ -85,7 +86,7 @@ pub struct Extensions(pub Vec<&'static str>);
 
 impl Default for Extensions {
     fn default() -> Self {
-        Self(LINTABLE_EXTENSIONS.to_vec())
+        Self(lintable_extensions())
     }
 }
 
@@ -306,7 +307,10 @@ impl Walk {
         if [".min.", "-min.", "_min."].iter().any(|e| file_name.contains(e)) {
             return false;
         }
-        let Some(extension) = path.extension() else { return false };
+        let Some(extension) = path.extension() else {
+            return extensions.0.contains(&"js")
+                && ScriptKind::of_file(path) == Some(ScriptKind::JavaScript);
+        };
         let extension = extension.to_string_lossy();
         extensions.0.contains(&extension.as_ref())
     }

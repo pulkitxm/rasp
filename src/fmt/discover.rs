@@ -12,7 +12,7 @@ use super::editorconfig::{self, EditorConfig};
 use super::node_config::NodeError;
 use super::options::{
     ArrowParens, AstroCompressHtml, EmbeddedFormatting, EndOfLine, Expand, ObjectWrap,
-    OperatorPosition, Options, Parser, QuoteProps, TrailingComma, WhitespaceSensitivity,
+    OperatorPosition, Options, Parser, QuoteProps, Style, TrailingComma, WhitespaceSensitivity,
 };
 use rustc_hash::FxHashMap;
 
@@ -351,13 +351,87 @@ pub(crate) struct Resolved {
     pub(crate) skip: bool,
     pub(crate) origin: Origin,
     pub(crate) source: Option<PathBuf>,
+    pub(crate) by_table: Option<String>,
+}
+
+const TABLES: [(Group, &str); 11] = [
+    (Group::Python, "[fmt.python]"),
+    (Group::Script, "[fmt.javascript]"),
+    (Group::Json, "[fmt.json]"),
+    (Group::Markdown, "[fmt.markdown]"),
+    (Group::Css, "[fmt.css]"),
+    (Group::Html, "[fmt.html]"),
+    (Group::Svelte, "[fmt.html]"),
+    (Group::Handlebars, "[fmt.html]"),
+    (Group::Yaml, "[fmt.yaml]"),
+    (Group::Toml, "[fmt.toml]"),
+    (Group::Graphql, "[fmt.graphql]"),
+];
+
+pub(crate) fn python_left_out(home: &Home, path: &Path) -> Option<String> {
+    rasp_layers(&home.base, &home.config.fmt, &mut Vec::new())
+        .ok()?
+        .turned_off_by(path, Group::Python)
 }
 
 #[derive(Debug)]
 struct RaspLayers {
+    style: Option<Style>,
+    biome: Arc<External>,
+    excluded: Gitignore,
     global: Options,
     sections: HashMap<Group, Options>,
     overrides: Vec<(Matcher, Options)>,
+}
+
+impl RaspLayers {
+    fn turned_off_by(&self, path: &Path, group: Group) -> Option<String> {
+        let section = self.sections.get(&group).and_then(|own| own.enabled);
+        let of_section = || {
+            let known = TABLES.iter().find(|(known, _)| *known == group);
+            known.map_or("[fmt]", |found| found.1)
+        };
+        let last = self
+            .overrides
+            .iter()
+            .rev()
+            .filter(|(matcher, _)| matcher.matches(path))
+            .find_map(|(_, options)| Some((options.enabled?, "[[fmt.overrides]]")));
+        let (is_on, table) = last
+            .or_else(|| section.map(|is_on| (is_on, of_section())))
+            .or_else(|| self.global.enabled.map(|is_on| (is_on, "[fmt]")))?;
+        (!is_on).then(|| crate::skipped::turned_off_by(table))
+    }
+
+    fn may_turn_off(&self, group: Group) -> bool {
+        self.global.enabled == Some(false)
+            || self
+                .sections
+                .get(&group)
+                .is_some_and(|own| own.enabled == Some(false))
+            || self
+                .overrides
+                .iter()
+                .any(|(_, options)| options.enabled == Some(false))
+    }
+
+    fn lay_over(&self, options: &mut Options, path: &Path, group: Group) {
+        options.layer(&self.global);
+        if let Some(section) = self.sections.get(&group) {
+            options.layer(section);
+        }
+        for (matcher, layer) in &self.overrides {
+            if matcher.matches(path) {
+                options.layer(layer);
+            }
+        }
+    }
+
+    fn asks_for(&self, path: &Path, group: Group) -> bool {
+        let mut options = Options::default();
+        self.lay_over(&mut options, path, group);
+        options.enabled == Some(true)
+    }
 }
 
 #[derive(Debug)]
@@ -579,6 +653,19 @@ impl Resolver {
         self.is_listed(path, false) || in_helm_templates(path)
     }
 
+    pub(crate) fn python_left_out(&self, path: &Path) -> Option<String> {
+        let may_turn_off = |own: &Arc<RaspLayers>| own.may_turn_off(Group::Python);
+        let path = std::path::absolute(path).ok()?;
+        let own = self.rasp_for(&path).ok()?.filter(may_turn_off)?;
+        let real = path.canonicalize().unwrap_or(path);
+        own.turned_off_by(&real, Group::Python)
+    }
+
+    pub(crate) fn excluded(&self, path: &Path) -> bool {
+        self.rasp_for(path)
+            .is_ok_and(|own| own.is_some_and(|own| ignores(&own.excluded, path, false)))
+    }
+
     pub(crate) fn is_listed(&self, path: &Path, is_dir: bool) -> bool {
         self.ignores
             .iter()
@@ -793,14 +880,54 @@ impl Resolver {
             && std::fs::metadata(path).is_ok_and(|file| file.len() > limit)
         {
             found.skip = true;
-            let config = found.source.as_deref().unwrap_or(path);
+            if !found.source.as_deref().is_some_and(is_biome_config) {
+                found.by_table = Some(crate::skipped::TOO_LARGE_FOR_FMT.to_owned());
+            }
+            let config = found
+                .source
+                .as_deref()
+                .filter(|config| is_biome_config(config));
+            let setting = config.map_or_else(
+                || "`max_size` in rasp.toml".to_owned(),
+                |config| format!("`files.maxSize` in {}", config.display()),
+            );
             self.warn(format!(
-                "{} is larger than the {limit} bytes of `files.maxSize` in {} and is not formatted",
-                path.display(),
-                config.display()
+                "{} is larger than the {limit} bytes of {setting} and is not formatted",
+                path.display()
             ));
         }
         Ok(found)
+    }
+
+    fn external_of(
+        &self,
+        path: &Path,
+        group: Group,
+        own: Option<&RaspLayers>,
+    ) -> Result<Option<Arc<External>>> {
+        let dir = path.parent().unwrap_or(path);
+        let is_asked_for =
+            || !biome_formats(group) && own.is_some_and(|own| own.asks_for(path, group));
+        Ok(match &self.discovery {
+            Discovery::Off => None,
+            Discovery::Fixed(external) => Some(Arc::clone(external)),
+            Discovery::Auto => {
+                let found = match own.and_then(|own| own.style) {
+                    Some(Style::Biome) if is_asked_for() => None,
+                    Some(Style::Biome) => own.map(|own| Arc::clone(&own.biome)),
+                    Some(Style::Prettier) => self.prettier_for(dir)?,
+                    None => self.external_for(dir)?,
+                };
+                match found {
+                    Some(biome)
+                        if biome.origin == Origin::Biome && !biome.biome_formats(path, group) =>
+                    {
+                        self.prettier_for(dir)?.or(Some(biome))
+                    }
+                    other => other,
+                }
+            }
+        })
     }
 
     pub(crate) fn resolve(&self, path: &Path, kind: Group) -> Result<Resolved> {
@@ -816,18 +943,8 @@ impl Resolver {
             options.astro_compress_html = self.astro_compress_html(dir);
             unless_unread(dir, super::astro::decides)?;
         }
-        let external = match &self.discovery {
-            Discovery::Off => None,
-            Discovery::Fixed(external) => Some(Arc::clone(external)),
-            Discovery::Auto => match self.external_for(dir)? {
-                Some(biome)
-                    if biome.origin == Origin::Biome && !biome.biome_formats(path, group) =>
-                {
-                    self.prettier_for(dir)?.or(Some(biome))
-                }
-                other => other,
-            },
-        };
+        let own = self.rasp_for(path)?;
+        let external = self.external_of(path, group, own.as_deref())?;
         let is_a_script = external
             .as_ref()
             .is_some_and(|external| external.formats_the_script_of(path, group));
@@ -835,6 +952,7 @@ impl Resolver {
             group = Group::Script;
         }
         let mut skip = false;
+        let mut is_off = false;
         let mut origin = Origin::Defaults;
         let mut source = None;
         let discovers = !matches!(self.discovery, Discovery::Off);
@@ -884,24 +1002,28 @@ impl Resolver {
                 options.layer(&layer.options);
             }
             skip |= group == Group::Svelte && options.svelte == Some(false);
-            skip |= !external.enabled_for(path, group);
+            is_off = !external.enabled_for(path, group);
             skip |= external.formats_only_scripts_of(path, group);
             if is_a_script {
                 options.only_the_script = Some(true);
                 skip |= external.indents_scripts(path);
             }
         }
-        if let Some(rasp) = self.rasp_for(path)? {
-            options.layer(&rasp.global);
-            if let Some(section) = rasp.sections.get(&group) {
-                options.layer(section);
+        let is_excluded = own
+            .as_ref()
+            .is_some_and(|own| ignores(&own.excluded, path, false));
+        skip |= is_excluded;
+        let by_table = own.and_then(|own| {
+            own.lay_over(&mut options, path, group);
+            if is_excluded {
+                Some(crate::skipped::EXCLUDED_BY_FMT.to_owned())
+            } else if options.enabled == Some(false) {
+                own.turned_off_by(path, group)
+            } else {
+                None
             }
-            for (matcher, layer) in &rasp.overrides {
-                if matcher.matches(path) {
-                    options.layer(layer);
-                }
-            }
-        }
+        });
+        skip |= !options.enabled.unwrap_or(!is_off);
         options.python_markdown = group == Group::Markdown
             && self
                 .python_site_pages(dir)
@@ -915,6 +1037,7 @@ impl Resolver {
             skip,
             origin,
             source,
+            by_table,
         })
     }
 }
@@ -962,6 +1085,9 @@ fn matching<'a>(
     path: &Path,
     is_dir: bool,
 ) -> Option<&'a ignore::gitignore::Glob> {
+    if ignore.is_empty() {
+        return None;
+    }
     let rel = crate::engine::below(ignore.path(), path)?;
     let mut current = ignore.path().to_path_buf();
     let mut parts = rel.components().peekable();
@@ -1024,6 +1150,12 @@ fn toml_docs_dir(config: &str) -> Option<PathBuf> {
     config.project.unwrap_or(config.site).docs_dir
 }
 
+fn is_biome_config(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| BIOME_FILES.contains(&name))
+}
+
 const fn biome_formats(group: Group) -> bool {
     matches!(
         group,
@@ -1061,7 +1193,21 @@ fn rasp_layers(root: &Path, fmt: &FmtConfig, notes: &mut Vec<String>) -> Result<
             Options::from_rasp(&entry.options, notes),
         ));
     }
+    if fmt.style.is_some()
+        && let Some(name) = BIOME_FILES.iter().find(|name| root.join(name).is_file())
+    {
+        notes.push(format!(
+            "the formatter settings of {name} are no longer read, because rasp.toml sets `style` under [fmt]"
+        ));
+    }
+    let mut excluded = GitignoreBuilder::new(root);
+    for pattern in &fmt.exclude {
+        _ = excluded.add_line(None, pattern)?;
+    }
     Ok(RaspLayers {
+        style: fmt.style,
+        biome: Arc::new(own_biome(root, fmt.whole_components)),
+        excluded: excluded.build()?,
         global: Options::from_rasp(&fmt.options, notes),
         sections,
         overrides,
@@ -1235,7 +1381,7 @@ fn load(path: &Path, notes: &mut Vec<String>) -> Result<Option<External>> {
     Ok(Some(prettier(path, dir, &value, notes)))
 }
 
-pub(super) fn prettier_value(path: &Path) -> Result<Option<Value>> {
+pub(crate) fn prettier_value(path: &Path) -> Result<Option<Value>> {
     let name = path
         .file_name()
         .and_then(|n| n.to_str())
@@ -1608,7 +1754,7 @@ fn merge_biome(base: &mut Value, over: Value) {
     }
 }
 
-fn deep_merge(base: &mut Value, over: Value) {
+pub(crate) fn deep_merge(base: &mut Value, over: Value) {
     match (base, over) {
         (Value::Object(base), Value::Object(over)) => {
             for (key, value) in over {
@@ -1820,10 +1966,17 @@ fn biome_layers(
     Ok(())
 }
 
-fn biome(path: &Path, dir: &Path, value: &Value, notes: &mut Vec<String>) -> Result<External> {
-    let empty = Map::new();
-    let root = value.as_object().unwrap_or(&empty);
-    let mut layers = vec![Layer {
+fn defaults_of_biome() -> Options {
+    Options {
+        biome: Some(true),
+        use_tabs: Some(true),
+        embedded_language_formatting: Some(EmbeddedFormatting::Off),
+        ..Options::default()
+    }
+}
+
+fn json_of_biome() -> Layer {
+    Layer {
         groups: Some(vec![Group::Json]),
         matcher: None,
         options: Options {
@@ -1831,7 +1984,35 @@ fn biome(path: &Path, dir: &Path, value: &Value, notes: &mut Vec<String>) -> Res
             ..Options::default()
         },
         enabled: None,
-    }];
+    }
+}
+
+fn own_biome(root: &Path, formats_whole_components: bool) -> External {
+    let html = Layer {
+        groups: Some(vec![Group::Html, Group::Svelte]),
+        matcher: None,
+        options: Options::default(),
+        enabled: Some(false),
+    };
+    External {
+        origin: Origin::Biome,
+        path: root.join(crate::config::FILE_NAMES[0]),
+        base: defaults_of_biome(),
+        layers: vec![json_of_biome(), html],
+        includes: Vec::new(),
+        ignores: None,
+        editorconfig: false,
+        of_biome: OfBiome {
+            editorconfig: None,
+            formats_whole_components,
+        },
+    }
+}
+
+fn biome(path: &Path, dir: &Path, value: &Value, notes: &mut Vec<String>) -> Result<External> {
+    let empty = Map::new();
+    let root = value.as_object().unwrap_or(&empty);
+    let mut layers = vec![json_of_biome()];
     biome_layers(root, None, &mut layers, notes)?;
     if let Some(Value::Array(overrides)) = root.get("overrides") {
         for entry in overrides {
@@ -1862,12 +2043,7 @@ fn biome(path: &Path, dir: &Path, value: &Value, notes: &mut Vec<String>) -> Res
     Ok(External {
         origin: Origin::Biome,
         path: path.to_path_buf(),
-        base: Options {
-            biome: Some(true),
-            use_tabs: Some(true),
-            embedded_language_formatting: Some(EmbeddedFormatting::Off),
-            ..Options::default()
-        },
+        base: defaults_of_biome(),
         layers,
         includes,
         ignores: None,

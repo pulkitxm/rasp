@@ -347,7 +347,8 @@ fn a_typescript_app_moves_from_prettier_eslint_husky_and_lint_staged() {
         "{preview}"
     );
     assert!(
-        preview.contains("note: rasp lint reads .oxlintrc.json, not .eslintrc.json"),
+        preview
+            .contains("note: rasp lint reads [lint.javascript] in rasp.toml, not .eslintrc.json"),
         "{preview}"
     );
     assert!(!app.exists("rasp.toml"), "a dry run writes nothing");
@@ -370,12 +371,13 @@ fn a_typescript_app_moves_from_prettier_eslint_husky_and_lint_staged() {
     );
     let imported = app.rasp(&["config", "migrate"], 0);
     assert!(
-        imported.contains(".eslintrc.json -> .oxlintrc.json\n  imported rules no-debugger"),
+        imported.contains(
+            ".eslintrc.json -> [lint.javascript] in rasp.toml\n  imported rules no-debugger"
+        ),
         "{imported}"
     );
     assert!(
-        app.read(".oxlintrc.json")
-            .contains("\"no-debugger\": \"error\""),
+        app.read("rasp.toml").contains("no-debugger = \"error\""),
         "{imported}"
     );
     drop(app.commit("adopt rasp hooks", 0));
@@ -415,7 +417,7 @@ fn a_typescript_app_moves_from_prettier_eslint_husky_and_lint_staged() {
     app.formats_cleanly();
     assert!(
         app.read("src/price.ts").contains("'$'"),
-        "the .prettierrc applies"
+        "the setting of .prettierrc applies"
     );
 
     app.write("src/notes.ts", "export const notes = 'none'; \n");
@@ -429,10 +431,11 @@ fn a_typescript_app_moves_from_prettier_eslint_husky_and_lint_staged() {
     let removed = app.rasp(&["config", "migrate", "--remove-sources"], 0);
     assert!(removed.contains("removed .eslintrc.json"), "{removed}");
     assert!(!app.exists(".eslintrc.json"), "{removed}");
+    assert!(!app.exists(".prettierrc"), "{removed}");
     assert_eq!(
         app.outputs(),
         kept,
-        "removing .eslintrc.json changed rasp's output"
+        "removing the old configs changed rasp's output"
     );
 }
 
@@ -789,7 +792,7 @@ fn a_next_app_moves_from_eslint_and_prettier_and_gates_ci_on_doctor() {
     let migrated = app.rasp(&["config", "migrate"], 0);
     assert!(
         migrated.contains(
-            ".eslintrc.json -> .oxlintrc.json\n  imported eslint:recommended as 55 rules, rules no-debugger, react/jsx-key, plugins react\n"
+            ".eslintrc.json -> [lint.javascript] in rasp.toml\n  imported eslint:recommended as 55 rules, rules no-debugger, react/jsx-key, plugins react\n"
         ),
         "{migrated}"
     );

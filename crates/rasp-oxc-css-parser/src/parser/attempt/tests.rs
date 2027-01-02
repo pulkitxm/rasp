@@ -57,6 +57,9 @@ const FAMILIES: &[(Syntax, &str, &str, &str, &str, &str)] = &[
     (Syntax::Scss, "a { @include a(", "-(", "", "", "); }"),
     (Syntax::Scss, "@if ", "m.f(", "x !", ")", " { a { b: c } }"),
     (Syntax::Scss, "a", ":is(a ", "x !", ")", " { b: c }"),
+    (Syntax::Scss, "", "a{b:url(\"", "", "c\")}", ""),
+    (Syntax::Scss, "", "a{b:f((", "x", "))}", ""),
+    (Syntax::Less, "", "a{b:url(\"", "", "c\")}", ""),
     (Syntax::Less, "@media ", "url(", "", "", " { a { b: c } }"),
     (Syntax::Less, "@document ", "url(", "", "", " { a { b: c } }"),
     (Syntax::Less, "@layer ", "@r: {", "x !", "}", ";"),
@@ -110,17 +113,47 @@ fn a_file_that_takes_too_much_memory_is_refused() {
     assert!(allocator.used_bytes() < 2 << 20, "{}", allocator.used_bytes());
 }
 
-#[test]
-fn deep_blocks_inside_arguments_are_read_as_often_as_they_need() {
-    let source = nested("", "a{b:f(", &"a:b;".repeat(30_000), ")}", "", 60);
-    let reading = std::thread::Builder::new()
+fn read_on_a_large_stack(source: String, syntax: Syntax) -> Reading {
+    std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(move || read(&source, Syntax::Scss, None))
+        .spawn(move || read(&source, syntax, None))
         .unwrap()
         .join()
-        .unwrap();
+        .unwrap()
+}
+
+#[test]
+fn deep_blocks_inside_arguments_are_not_read_again_at_every_level() {
+    let source = nested("", "a{b:f(", &"a:b;".repeat(30_000), ")}", "", 60);
+    let reading = read_on_a_large_stack(source, Syntax::Scss);
+    assert!(reading.ast.is_ok() && !reading.gave_up);
+    assert!(reading.tokens <= 241_314, "{}", reading.tokens);
+}
+
+#[test]
+fn deep_blocks_with_comments_are_read_as_often_as_they_need() {
+    let source = nested("", "a{b:f(", &"a:b;/**/".repeat(30_000), ")}", "", 60);
+    let reading = read_on_a_large_stack(source, Syntax::Scss);
     assert!(reading.ast.is_ok() && !reading.gave_up);
     assert!(reading.tokens > 1 << 22, "{}", reading.tokens);
+}
+
+#[test]
+fn blocks_inside_arguments_are_read_as_often_at_any_depth() {
+    for (syntax, open, close) in [
+        (Syntax::Scss, "a{b:url(\"", "c\")}"),
+        (Syntax::Scss, "a{b:f(", ")}"),
+        (Syntax::Less, "a{b:url(\"", "c\")}"),
+    ] {
+        let tokens = |levels: usize| {
+            let source = nested("", open, "x", close, "", levels);
+            let reading = read_on_a_large_stack(source, syntax);
+            assert!(!reading.gave_up && reading.ast.is_ok(), "{syntax:?} {open}");
+            reading.tokens
+        };
+        let (few, many) = (tokens(20), tokens(80));
+        assert!(many < 5 * few, "{syntax:?} {open} {few} {many}");
+    }
 }
 
 #[test]

@@ -168,7 +168,7 @@ fn rules_json_lists_every_rule_and_explain_knows_each_one() {
     assert_eq!(run.code, Some(0), "{}", run.both());
     let rules: Value = serde_json::from_str(&run.stdout).unwrap();
     let rules = rules.as_array().unwrap();
-    assert_eq!(rules.len(), 16, "{}", run.stdout);
+    assert_eq!(rules.len(), 94, "{}", run.stdout);
     for rule in rules {
         for key in ["id", "summary", "recommended", "strict", "fixable"] {
             assert!(rule.get(key).is_some(), "{key} missing in {rule}");
@@ -530,6 +530,67 @@ fn json_that_its_tool_reads_with_comments_is_checked_as_such() {
 }
 
 #[test]
+fn a_json_key_that_stands_twice_in_one_object_is_named_with_the_first() {
+    let only = ["--rule", "json-duplicate-keys"];
+    let named = |line: usize, column: usize, key: &str, first: usize| {
+        format!(
+            ":{line}:{column}: error [json-duplicate-keys] the key \"{key}\" is already on line {first} "
+        )
+    };
+    let deep = "{\n  \"a\": [\n    { \"b\": 1, \"c\": { \"b\": 2 }, \"b\": 3 }\n  ],\n  \"a\": 1,\n  \"a\": 2\n}\n";
+    for name in [
+        "package.json",
+        "tsconfig.json",
+        "a.jsonc",
+        ".vscode/settings.json",
+    ] {
+        for (text, places) in [
+            (
+                deep.to_owned(),
+                vec![
+                    named(3, 32, "b", 3),
+                    named(5, 3, "a", 2),
+                    named(6, 3, "a", 2),
+                ],
+            ),
+            (
+                format!("\u{feff}{}", deep.replace('\n', "\r\n")),
+                vec![
+                    named(3, 32, "b", 3),
+                    named(5, 3, "a", 2),
+                    named(6, 3, "a", 2),
+                ],
+            ),
+            (
+                "{\n  \"\\u0061\": 1,\n  \"a\": 2\n}\n".to_owned(),
+                vec![named(3, 3, "a", 2)],
+            ),
+        ] {
+            let run = compact(project(&[(name, &text)]).path(), &only);
+            assert_eq!(run.code, Some(1), "{name}: {}", run.both());
+            for place in &places {
+                let place = format!("{name}{place}");
+                assert!(run.stdout.contains(&place), "{place}: {}", run.both());
+            }
+            let found = run.stdout.matches("[json-duplicate-keys]").count();
+            assert_eq!(found, places.len(), "{name}: {}", run.both());
+        }
+        let right = "{\n  \"//\": \"one note\",\n  \"//\": \"two notes\",\n  \"a\": { \"b\": 1 },\n  \"b\": [{ \"a\": 1 }, { \"a\": 1 }],\n  \"A\": 1\n}\n";
+        for text in [right, "{ \"a\": 1, \"a\" 2 }\n", "[]\n", ""] {
+            let run = compact(project(&[(name, text)]).path(), &only);
+            assert_eq!(run.code, Some(0), "{name} {text:?}: {}", run.both());
+        }
+    }
+    let lines = "{\"a\": 1}\n{\"a\": 1, \"a\": 2}\n";
+    let run = compact(project(&[("a.jsonl", lines)]).path(), &only);
+    assert!(
+        !run.stdout.contains("json-duplicate-keys"),
+        "{}",
+        run.both()
+    );
+}
+
+#[test]
 fn a_template_of_a_toml_file_is_checked_without_its_tags() {
     let template = "{{ range $i, $e := until 2 }}\n[routers.r{{ $e }}]\nrule = \"Host({{ $e }})\"\nweight = {{ .Weight }}\n{{ end }}\n{% if a %}\nb = 1\n{% endif %}\n";
     let broken = format!("{template}c = \n");
@@ -601,4 +662,87 @@ fn slashes_in_the_text_of_a_tag_hide_no_debug_call() {
         .collect();
     let wanted = ["a.tsx:3:21", "a.tsx:4:9", "b.js:1:27"];
     assert_eq!(places, wanted, "{}", run.both());
+}
+
+#[test]
+fn slashes_and_stars_in_the_text_of_a_tag_are_no_comment() {
+    let text = "export const a = (\n  <p>Open <code>demo://user@host</code> first.</p>\n);\n\
+                export const b = (\n  <p>\n    See https://example.com\n    for the TODO list.\n  </p>\n);\n\
+                export const c = <p>glob src/* and */ here</p>;\n\
+                export const d = <>a // b TODO</>;\n\
+                export const e = <a href=\"https://example.com\" title='/* f */'>f</a>;\n\
+                export const g = <p>don't {/* in braces */}</p>;\n\
+                export const h = <p>{`${1 /* in a template */}`}</p>; // at the end TODO\n\
+                export const i = <br /* in a tag */ />;\n";
+    let generic = "export const j = <T,>(x: T) => x; // after a generic\n";
+    let typed = format!("{text}{generic}");
+    let broken = "const l = <p>a // b</p>; // not closed\nconst = ;\n";
+    let rules = "[rules]\nno-comments = \"error\"\ntodo-comments = \"error\"\n";
+    let dir = project(&[
+        ("rasp.toml", rules),
+        ("a.tsx", &typed),
+        ("b.jsx", text),
+        ("c.js", text),
+        ("d.ts", "const k = \"</p>\"; // in a script\n"),
+        ("e.jsx", broken),
+        ("f.jsx", "const m = <p>don't {/* TODO */}</p>;\n"),
+        ("g.jsx", "const n = <p>don't {/* TODO */} won't</p>;\n"),
+    ]);
+    let comments = |file: &str, more: &[(usize, &str)]| -> Vec<String> {
+        [
+            (13, "/* in braces */"),
+            (14, "/* in a template */"),
+            (14, "// at the end TODO"),
+            (15, "/* in a tag */"),
+        ]
+        .iter()
+        .chain(more)
+        .map(|(line, comment)| format!("{file}:{line} {comment}"))
+        .collect()
+    };
+    let wanted = [
+        comments("a.tsx", &[(16, "// after a generic")]),
+        comments("b.jsx", &[]),
+        comments("c.js", &[]),
+        vec![
+            "d.ts:1 // in a script".to_owned(),
+            "e.jsx:1 // b</p>; // not closed".to_owned(),
+            "f.jsx:1 /* TODO */".to_owned(),
+            "g.jsx:1 /* TODO */".to_owned(),
+        ],
+    ]
+    .concat();
+    let found = |run: &Run, rule: &str| -> Vec<String> {
+        run.stdout
+            .lines()
+            .filter_map(|line| {
+                let (place, comment) = line.split_once(rule)?;
+                let (file, rest) = place.split_once(':')?;
+                let line = rest.split(':').next()?;
+                Some(format!("{file}:{line} {comment}"))
+            })
+            .collect()
+    };
+    for args in [&[][..], &["--fix"]] {
+        let run = compact(dir.path(), args);
+        let shown = run.both();
+        assert_eq!(
+            found(&run, "[no-comments] comment found: "),
+            wanted,
+            "{shown}"
+        );
+        let marked = found(&run, "[todo-comments] ");
+        let places = ["a.tsx:14", "b.jsx:14", "c.js:14", "f.jsx:1", "g.jsx:1"]
+            .map(|place| format!("{place} TODO marker"));
+        assert_eq!(marked, places, "{shown}");
+        for (file, before) in [
+            ("a.tsx", typed.as_str()),
+            ("b.jsx", text),
+            ("c.js", text),
+            ("e.jsx", broken),
+        ] {
+            let after = std::fs::read_to_string(dir.path().join(file)).unwrap();
+            assert_eq!(after, before, "{file} was changed");
+        }
+    }
 }

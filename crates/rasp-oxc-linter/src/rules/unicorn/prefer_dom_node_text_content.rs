@@ -51,7 +51,11 @@ impl Rule for PreferDomNodeTextContent {
         match node.kind() {
             AstKind::StaticMemberExpression(member_expr) => {
                 let (span, name) = member_expr.static_property_info();
-                if name == "innerText" {
+                let is_called = matches!(
+                    ctx.nodes().parent_kind(node.id()),
+                    AstKind::CallExpression(call) if call.callee.span() == member_expr.span
+                );
+                if name == "innerText" && !is_called {
                     ctx.diagnostic(prefer_dom_node_text_content_diagnostic(span));
                 }
             }
@@ -111,6 +115,7 @@ fn test() {
         "({[innerText]: text} = node);",
         "const foo = {innerText}",
         "const foo = {innerText: text}",
+        "await page.locator('main').innerText();",
     ];
 
     let fail = vec![

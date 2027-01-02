@@ -1,0 +1,103 @@
+pub mod baseline;
+mod fonts;
+pub mod lint;
+mod services;
+mod utils;
+
+use biome_analyze::RuleAction;
+use biome_css_parser::CssParserOptions;
+use biome_css_syntax::{CssLanguage, CssSyntaxToken};
+use biome_languages::CssFileSource;
+use biome_languages::css::{CssEmbeddingKind, EmbeddingHtmlKind};
+use camino::Utf8Path;
+
+use crate::Problem;
+use crate::native::{Found, rules_for, unread};
+
+pub(crate) type CssRuleAction = RuleAction<CssLanguage>;
+
+rules_for! {
+    CssLanguage,
+    CssSyntaxToken,
+    a11y::use_generic_font_names::UseGenericFontNames,
+    complexity::no_excessive_selector_classes::NoExcessiveSelectorClasses,
+    complexity::no_important_styles::NoImportantStyles,
+    correctness::no_invalid_direction_in_linear_gradient::NoInvalidDirectionInLinearGradient,
+    correctness::no_invalid_grid_areas::NoInvalidGridAreas,
+    correctness::no_invalid_position_at_import_rule::NoInvalidPositionAtImportRule,
+    correctness::no_missing_var_function::NoMissingVarFunction,
+    correctness::no_unknown_function::NoUnknownFunction,
+    correctness::no_unknown_media_feature_name::NoUnknownMediaFeatureName,
+    correctness::no_unknown_property::NoUnknownProperty,
+    correctness::no_unknown_pseudo_class::NoUnknownPseudoClass,
+    correctness::no_unknown_pseudo_element::NoUnknownPseudoElement,
+    correctness::no_unknown_type_selector::NoUnknownTypeSelector,
+    correctness::no_unknown_unit::NoUnknownUnit,
+    correctness::no_unmatchable_anb_selector::NoUnmatchableAnbSelector,
+    style::no_descending_specificity::NoDescendingSpecificity,
+    suspicious::no_deprecated_media_type::NoDeprecatedMediaType,
+    suspicious::no_duplicate_at_import_rules::NoDuplicateAtImportRules,
+    suspicious::no_duplicate_custom_properties::NoDuplicateCustomProperties,
+    suspicious::no_duplicate_font_names::NoDuplicateFontNames,
+    suspicious::no_duplicate_properties::NoDuplicateProperties,
+    suspicious::no_duplicate_selectors::NoDuplicateSelectors,
+    suspicious::no_duplicate_selectors_keyframe_block::NoDuplicateSelectorsKeyframeBlock,
+    suspicious::no_empty_block::NoEmptyBlock,
+    suspicious::no_empty_source::NoEmptySource,
+    suspicious::no_important_in_keyframe::NoImportantInKeyframe,
+    suspicious::no_irregular_whitespace::NoIrregularWhitespace,
+    suspicious::no_shorthand_property_overrides::NoShorthandPropertyOverrides,
+    suspicious::no_unknown_at_rules::NoUnknownAtRules,
+    suspicious::no_useless_escape_in_string::NoUselessEscapeInString,
+    suspicious::use_baseline::UseBaseline,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    Attribute,
+    Element,
+}
+
+pub fn problems(text: &str, path: &Utf8Path, rules: &Rules) -> Result<Vec<Found>, Problem> {
+    let source = CssFileSource::try_from(path).unwrap_or_else(|_| CssFileSource::css());
+    let is_module = path.as_str().ends_with(".module.css");
+    checked(text, source, is_module, rules)
+}
+
+pub fn problems_in_page(text: &str, place: Place, rules: &Rules) -> Result<Vec<Found>, Problem> {
+    let kind = match place {
+        Place::Attribute => CssEmbeddingKind::HtmlStyleAttribute,
+        Place::Element => CssEmbeddingKind::Html(EmbeddingHtmlKind::Html),
+    };
+    let source = CssFileSource::css().with_embedding_kind(kind);
+    checked(text, source, false, rules)
+}
+
+fn checked(
+    text: &str,
+    source: CssFileSource,
+    is_module: bool,
+    rules: &Rules,
+) -> Result<Vec<Found>, Problem> {
+    let plain = CssParserOptions::default().allow_tailwind_directives();
+    let modules = plain.allow_css_modules();
+    let parse = |options| biome_css_parser::parse_css(text, source, options);
+    let parsed = if is_module {
+        parse(modules)
+    } else {
+        let parsed = parse(plain);
+        if parsed.has_errors() {
+            Some(parse(modules))
+                .filter(|parsed| !parsed.has_errors())
+                .unwrap_or(parsed)
+        } else {
+            parsed
+        }
+    };
+    if parsed.has_errors() {
+        return Err(unread(parsed.diagnostics().first()));
+    }
+    Ok(run(text, parsed.tree(), rules, |services| {
+        services.insert_service(source);
+    }))
+}

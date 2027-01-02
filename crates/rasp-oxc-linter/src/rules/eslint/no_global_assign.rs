@@ -76,6 +76,7 @@ impl Rule for NoGlobalAssign {
                     && ctx
                         .get_global_variable_value(name)
                         .is_some_and(|global| global == GlobalValue::Readonly)
+                    && !ctx.page_names().is_some_and(|page| page.declares(name))
                 {
                     ctx.diagnostic(no_global_assign_diagnostic(
                         name,

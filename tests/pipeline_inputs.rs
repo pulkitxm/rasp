@@ -1252,3 +1252,25 @@ fn a_program_that_a_setup_task_installs_counts_as_it_is_then() {
         "{third}"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn a_script_without_an_extension_counts_the_programs_of_its_language() {
+    let dir = repo();
+    let root = dir.path();
+    let homes = tempfile::tempdir().unwrap();
+    let [one, other] = ["one", "other"].map(|name| homes.path().join(name));
+    let script = "#!/usr/bin/env ruby\n# frozen_string_literal: true\n\nputs 1\n";
+    program(&root.join("bin"), "brew", script);
+    program(&one, "ruby", "#!/bin/sh\necho 1\n");
+    program(&other, "ruby", "#!/bin/sh\necho 2\n");
+    write(root, "rasp.toml", "[tasks.tidy]\nstep = \"lint\"\n");
+    let with = |folder: &Path| {
+        let path = with_first_on_path(folder);
+        run_env(root, &["run", "tidy"], &[("PATH", path.as_str())])
+    };
+    let first = with(&one);
+    assert!(first.contains("1 passed"), "{first}");
+    assert!(is_cached(&with(&one), "tidy"));
+    assert!(!is_cached(&with(&other), "tidy"));
+}

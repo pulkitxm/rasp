@@ -183,7 +183,7 @@ impl Syntax {
 enum Source {
     Location(String),
     Rule(usize),
-    Rasp,
+    Rasp(Vec<String>),
 }
 
 #[derive(Debug, Clone)]
@@ -480,7 +480,7 @@ impl Loader {
         match source {
             Source::Rule(index) => self.rules.get(*index).cloned(),
             Source::Location(location) => self.fetcher.value(location).ok(),
-            Source::Rasp => Some(crate::config::schema()),
+            Source::Rasp(_) => Some(crate::config::schema()),
         }
     }
 
@@ -497,7 +497,7 @@ impl Loader {
             || self
                 .schema_value(source)
                 .is_some_and(|schema| secret_in_schema(&schema, &schema, &segments, 0));
-        if secret || !(self.show_values || *source == Source::Rasp) {
+        if secret || !(self.show_values || matches!(source, Source::Rasp(_))) {
             error.masked_with("***").to_string()
         } else {
             error.to_string()
@@ -577,7 +577,7 @@ impl Loader {
     fn build(&self, source: &Source) -> Compiled {
         let (schema, base) = match source {
             Source::Rule(index) => (self.rules.get(*index).cloned().ok_or("missing rule")?, None),
-            Source::Rasp => (crate::config::schema(), None),
+            Source::Rasp(tables) => (crate::config::schema_of(tables), None),
             Source::Location(location) => {
                 let schema = self.fetcher.value(location).map_err(|e| format!("{e:#}"))?;
                 let base = if is_remote(location) || location.starts_with("file://") {
@@ -903,7 +903,7 @@ fn check_file(
         .map_or_default(|n| n.to_string_lossy().into_owned());
     if crate::config::is_config_name(&file_name, cfg!(any(target_os = "macos", windows))) {
         assigned.push(Assigned {
-            source: Source::Rasp,
+            source: Source::Rasp(Vec::new()),
             label: "rasp schema".to_owned(),
         });
     }
@@ -963,6 +963,7 @@ fn check_file(
             return (true, found);
         }
     };
+    name_the_tables(&mut assigned, &documents);
     let named: Vec<Value> = documents
         .iter()
         .filter(|document| document.get("$schema").is_some())
@@ -1012,7 +1013,10 @@ fn check_file(
             ));
         }
     }
-    if assigned.iter().any(|schema| schema.source == Source::Rasp) {
+    if assigned
+        .iter()
+        .any(|schema| matches!(schema.source, Source::Rasp(_)))
+    {
         for (at, message) in documents.first().map_or_default(unknown_rule_ids) {
             let line = lines.line(&at, 0);
             found.push(diagnostic(
@@ -1025,6 +1029,25 @@ fn check_file(
         }
     }
     (true, found)
+}
+
+fn name_the_tables(assigned: &mut [Assigned], documents: &[Value]) {
+    for schema in assigned {
+        if let Source::Rasp(tables) = &mut schema.source {
+            *tables = names_of_tables(documents);
+        }
+    }
+}
+
+fn names_of_tables(documents: &[Value]) -> Vec<String> {
+    let mut names: Vec<String> = documents
+        .iter()
+        .filter_map(Value::as_object)
+        .flat_map(|document| document.keys().cloned())
+        .collect();
+    names.sort_unstable();
+    names.dedup();
+    names
 }
 
 fn unknown_rule_ids(document: &Value) -> Vec<(String, String)> {

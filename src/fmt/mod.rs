@@ -66,14 +66,15 @@ use serde::{Deserialize, Serialize};
 
 use self::discover::ConfigError;
 pub(crate) use self::discover::{
-    BIOME_FILES, Discovery, Group, Resolver, biome_settings, ignore_files, is_formatter_config,
+    BIOME_FILES, Discovery, Group, Resolver, biome_settings, deep_merge, ignore_files,
+    is_formatter_config, prettier_value, python_left_out,
 };
 use self::external_cache::Found;
 #[cfg(feature = "js")]
 pub(crate) use self::mdx::place_panic_hook;
 #[cfg(feature = "js")]
 use self::options::AstroCompressHtml;
-pub(crate) use self::options::{EndOfLine, FmtOptions, Options, Parser};
+pub(crate) use self::options::{EndOfLine, FmtOptions, Options, PRETTIER_KEYS, Parser, Style};
 #[cfg(feature = "js")]
 use self::oxc::verbatim_lines;
 pub(crate) use self::range::Span;
@@ -83,6 +84,7 @@ use self::stable::{Passes, Settled};
 use crate::cache::{Lookup, Pending};
 use crate::engine::{self, Request};
 use crate::keep::{Included, Keep};
+use crate::script::ScriptKind;
 use crate::skipped::{PARTLY_PARSED, POSTCSS_ONLY, Skipped};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -153,6 +155,29 @@ impl Kind {
             return Some(Self::Oxc(language));
         }
         None
+    }
+
+    pub(crate) fn of_file(path: &Path, rel: &str) -> Option<Self> {
+        Self::detect(rel).or_else(|| Self::of_script(crate::script::of_target(path)?))
+    }
+
+    pub(crate) fn of_text(rel: &str, text: &str) -> Option<Self> {
+        Self::detect(rel).or_else(|| Self::of_script(crate::script::of_text(rel, text)?))
+    }
+
+    fn of_script(script: ScriptKind) -> Option<Self> {
+        match script {
+            ScriptKind::Shell => Some(Self::External(crate::tools::Formatter::Shfmt)),
+            ScriptKind::Ruby => Some(RUBY),
+            #[cfg(feature = "python")]
+            ScriptKind::Python => Some(Self::Python),
+            #[cfg(feature = "js")]
+            ScriptKind::JavaScript => web_language("a.js", "js").map(Self::Oxc),
+            #[cfg(feature = "php")]
+            ScriptKind::Php => Some(Self::External(crate::tools::Formatter::Mago)),
+            #[cfg(not(all(feature = "python", feature = "js", feature = "php")))]
+            _ => None,
+        }
     }
 
     fn with_parser(self, parser: Option<Parser>) -> Result<Self, Parser> {
@@ -955,7 +980,7 @@ pub(crate) fn not_text(rel: &str, bytes: &[u8]) -> Option<&'static str> {
     let Ok(text) = std::str::from_utf8(bytes) else {
         return NOT_TEXT.first().copied();
     };
-    let kind = Kind::detect(rel)?;
+    let kind = Kind::of_text(rel, text)?;
     if kind == RUST {
         return None;
     }
@@ -988,11 +1013,10 @@ pub(crate) fn format_file(
     text: &str,
     range: Option<Span>,
 ) -> Result<Option<String>> {
-    let script = || crate::tools::ruby::is_script_text(path, text).then_some(RUBY);
-    let Some(kind) = Kind::detect(rel).or_else(script) else {
+    let Some(kind) = Kind::of_text(rel, text) else {
         bail!("no formatter handles {rel}");
     };
-    if matches!(kind, Kind::External(tool) if is_off(resolver, path, tool)) {
+    if matches!(kind, Kind::External(tool) if off_by(resolver, path, tool).is_some()) {
         return Ok(None);
     }
     if let Kind::External(formatter) = kind {
@@ -1193,10 +1217,12 @@ fn name_skip(rel: &str) -> Option<&'static str> {
 
 pub(crate) fn left_out(root: &Path, rel: &str, resolver: &Resolver) -> Result<bool> {
     let path = root.join(rel);
-    let script = || crate::tools::ruby::is_script(&path).then_some(RUBY);
-    let Some(kind) = Kind::detect(rel).or_else(script) else {
+    let Some(kind) = Kind::of_file(&path, rel) else {
         return Ok(true);
     };
+    if matches!(kind, Kind::External(_)) && resolver.excluded(&path) {
+        return Ok(true);
+    }
     if kind == RUST {
         return crate::tools::rustfmt::is_left_out(&path);
     }
@@ -1232,11 +1258,11 @@ pub(crate) fn left_out(root: &Path, rel: &str, resolver: &Resolver) -> Result<bo
 
 pub(crate) fn may_format(root: &Path, path: &Path) -> bool {
     let rel = engine::relative(root, path);
-    Kind::detect(&rel).is_some() || engine::name_skip(&rel).is_some()
+    Kind::of_file(path, &rel).is_some() || engine::name_skip(&rel).is_some()
 }
 
-pub(crate) fn has_formatter(rel: &str) -> bool {
-    Kind::detect(rel).is_some_and(Kind::native)
+pub(crate) fn has_formatter(path: &Path, rel: &str) -> bool {
+    Kind::of_file(path, rel).is_some_and(Kind::native)
 }
 
 impl Report {
@@ -1377,11 +1403,14 @@ fn sorted_out(
     let mut unhandled = Vec::new();
     for path in scoped {
         let rel = engine::relative(request.root, &path);
-        let script = || crate::tools::ruby::is_script(&path).then_some(RUBY);
-        match Kind::detect(&rel).or_else(script) {
+        match Kind::of_file(&path, &rel) {
             Some(kind) if !skips_the_name(&rel) => {
-                if matches!(kind, Kind::External(tool) if is_off(resolver, &path, tool)) {
-                    skipped.push(by_config(&rel, OFF));
+                let off = match kind {
+                    Kind::External(tool) => off_by(resolver, &path, tool),
+                    _ => None,
+                };
+                if let Some(reason) = off {
+                    skipped.push(by_config(&rel, reason));
                 } else if kind.native() {
                     files.push((path, rel, kind));
                 }
@@ -1574,14 +1603,26 @@ pub(crate) fn left_unformatted(path: &str, reason: &str) -> String {
     crate::style::visible_lines(&note).into_owned()
 }
 
-const OFF: &str = "is turned off under [fmt]";
-
 const RUST: Kind = Kind::External(crate::tools::Formatter::Rustfmt);
 
-fn is_off(resolver: &Resolver, path: &Path, formatter: crate::tools::Formatter) -> bool {
-    resolver
-        .home(path)
-        .is_ok_and(|home| home.config.fmt.off.contains(&formatter))
+fn off_by(
+    resolver: &Resolver,
+    path: &Path,
+    formatter: crate::tools::Formatter,
+) -> Option<&'static str> {
+    if resolver.excluded(path) {
+        return Some(crate::skipped::EXCLUDED_BY_FMT);
+    }
+    let home = resolver.home(path).ok()?;
+    let is_off = home.config.fmt.off.contains(&formatter);
+    is_off.then_some(crate::skipped::OFF_BY_FMT)
+}
+
+pub(crate) fn left_out_by_a_table(resolver: &Resolver, path: &Path, rel: &str) -> Option<String> {
+    match Kind::detect(rel)? {
+        Kind::External(tool) => off_by(resolver, path, tool).map(str::to_owned),
+        kind => resolver.resolve_file(path, kind.group()).ok()?.by_table,
+    }
 }
 
 fn by_config(rel: &str, reason: impl Into<String>) -> Skipped {
@@ -1645,6 +1686,9 @@ fn unformattable(asked: bool, path: &Path, rel: &str) -> Option<Unformattable> {
 }
 
 fn turned_off(rel: &str, settings: &discover::Resolved) -> FileOutcome {
+    if let Some(reason) = &settings.by_table {
+        return FileOutcome::Skipped(by_config(rel, reason));
+    }
     let by = settings
         .source
         .as_deref()

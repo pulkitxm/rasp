@@ -4,14 +4,49 @@ use crate::{
     ast::*,
     error::{Error, ErrorKind, PResult},
     pos::Span,
-    tokenizer::{Token, TokenWithSpan},
+    tokenizer::{Place, Token, TokenWithSpan},
 };
+use rustc_hash::FxHashMap;
+
+pub(super) type ReadParens<'a> = FxHashMap<Place, ReadParen<'a>>;
+
+#[derive(Clone, Copy)]
+pub(super) struct ReadParen<'a> {
+    tokens: &'a [TokenWithSpan<'a>],
+    closer: u32,
+}
+
+struct OpenParen {
+    place: Place,
+    first_token: usize,
+    comments: (usize, usize),
+}
+
+struct ClosedParen {
+    place: Place,
+    tokens: std::ops::Range<usize>,
+    closer: u32,
+}
+
+#[derive(Default)]
+struct InnerParens {
+    open: Vec<OpenParen>,
+    closed: Vec<ClosedParen>,
+}
 
 impl<'a> Parser<'a> {
     // The raw `( <any-value> )` body of a <general-enclosed>: balanced tokens up
     // to the matching `)`. https://www.w3.org/TR/mediaqueries-4/#typedef-general-enclosed
     pub(super) fn parse_tokens_in_parens(&mut self) -> PResult<TokenSeq<'a>> {
+        match self.parens_read_before() {
+            Some(read) => Ok(read),
+            None => self.read_tokens_in_parens(),
+        }
+    }
+
+    fn read_tokens_in_parens(&mut self) -> PResult<TokenSeq<'a>> {
         let start = self.cursor.tokenizer.current_offset();
+        let mut inner = InnerParens::default();
         let mut tokens = self.vec_with_capacity(1);
         let mut pairs = Vec::with_capacity(1);
         loop {
@@ -42,7 +77,25 @@ impl<'a> Parser<'a> {
                     }
                 }
             }
-            tokens.push(self.cursor.bump()?);
+            let token = self.cursor.bump()?;
+            tokens.push(token);
+            match token.token {
+                Token::LParen(..) => inner.open.push(OpenParen {
+                    place: self.cursor.tokenizer.place(),
+                    first_token: tokens.len(),
+                    comments: self.comments_seen(),
+                }),
+                Token::RParen(..) => {
+                    if let Some(OpenParen { place, first_token, comments }) = inner.open.pop()
+                        && comments == self.comments_seen()
+                        && first_token + 1 < tokens.len()
+                    {
+                        let tokens = first_token..tokens.len() - 1;
+                        inner.closed.push(ClosedParen { place, tokens, closer: token.span.start });
+                    }
+                }
+                _ => {}
+            }
         }
         let span = Span {
             start: tokens.first().map_or(start, |token| token.span.start),
@@ -52,7 +105,41 @@ impl<'a> Parser<'a> {
                 self.cursor.peek()?.span.start
             },
         };
-        Ok(TokenSeq { span, tokens: tokens.into_arena_slice() })
+        let tokens = tokens.into_arena_slice();
+        for ClosedParen { place, tokens: range, closer } in inner.closed {
+            self.read_parens.insert(place, ReadParen { tokens: &tokens[range], closer });
+        }
+        Ok(TokenSeq { span, tokens })
+    }
+
+    fn comments_seen(&self) -> (usize, usize) {
+        let tokenizer = &self.cursor.tokenizer;
+        (tokenizer.comments_count(), tokenizer.state.line_comments_seen)
+    }
+
+    fn parens_read_before(&mut self) -> Option<TokenSeq<'a>> {
+        if self.syntax == Syntax::Sass || self.cursor.cached_token.is_some() {
+            return None;
+        }
+        let &ReadParen { tokens, closer } = self.read_parens.get(&self.cursor.tokenizer.place())?;
+        let (first, last) = (tokens.first()?, tokens.last()?);
+        #[cfg(test)]
+        self.compare(tokens, closer);
+        self.cursor.tokenizer.skip_to(closer);
+        Some(TokenSeq { span: Span { start: first.span.start, end: last.span.end }, tokens })
+    }
+
+    #[cfg(test)]
+    fn compare(&mut self, tokens: &[TokenWithSpan<'a>], closer: u32) {
+        let (state, unread) = (self.cursor.tokenizer.state.clone(), self.cursor.tokenizer.unread);
+        self.cursor.tokenizer.unread = usize::MAX;
+        let seen = self.comments_seen();
+        let again = self.read_tokens_in_parens().unwrap();
+        assert!(again.tokens == tokens && seen == self.comments_seen());
+        assert!(self.cursor.peek().is_ok_and(|token| token.span.start == closer));
+        self.cursor.cached_token = None;
+        self.cursor.tokenizer.state = state;
+        self.cursor.tokenizer.unread = unread;
     }
 
     /// A raw statement prelude:

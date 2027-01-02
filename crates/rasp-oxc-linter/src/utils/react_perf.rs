@@ -83,9 +83,9 @@ pub fn run_react_perf_rule<'a>(
     ctx: &LintContext<'a>,
     message: &'static str,
     native_allow_list: &NativeAllowList,
-    check_for_violation_on_expr: impl Fn(&Expression<'_>) -> Option<Span>,
+    check_for_violation_on_expr: impl Fn(&Expression<'a>) -> Option<Span>,
     check_for_violation_on_ast_kind: impl Fn(
-        &AstKind<'_>,
+        &AstKind<'a>,
         SymbolId,
     ) -> Option<(
         /* decl */ Span,

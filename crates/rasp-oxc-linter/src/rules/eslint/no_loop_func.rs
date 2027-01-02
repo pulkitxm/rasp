@@ -631,6 +631,10 @@ impl<'a> VisitJs<'a> for UnsafeReferenceFinder<'a, '_> {
             return;
         };
 
+        if !reference.is_read() {
+            return;
+        }
+
         if !self.seen_symbols.insert(symbol_id) {
             return;
         }
@@ -667,6 +671,7 @@ fn test() {
         "for (var i in {}) { (function() {}) }",
         "for (var i of {}) { (function() {}) }",
         "for (let i=0; i<l; i++) { (function() { i; }) }",
+        "let held; for (const name of names) { on(name, () => { held = name; }); }",
         "for (let i in {}) { i = 7; (function() { i; }) }",
         "for (const i of {}) { (function() { i; }) }",
         "for (using i of foo) { (function() { i; }) }",

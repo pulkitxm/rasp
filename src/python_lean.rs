@@ -191,6 +191,8 @@ impl PythonFiles<'_> {
         std::collections::HashSet::new()
     }
 
+    pub(crate) const fn leave_out(&mut self, _: &std::collections::HashSet<PathBuf>) {}
+
     pub(crate) fn format(self, _: &mut (dyn std::io::Write + Send)) -> Result<Formatted> {
         Ok(Formatted::default())
     }
@@ -367,6 +369,10 @@ pub(crate) struct RuffCode {
     pub(crate) code: String,
     pub(crate) stable: usize,
     pub(crate) all: usize,
+}
+
+pub(crate) const fn is_ruff_key(_: &str) -> bool {
+    false
 }
 
 pub(crate) fn ruff_code(code: &str) -> Option<RuffCode> {

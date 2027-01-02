@@ -19,7 +19,7 @@ use std::path::Path;
 use unicode_width::UnicodeWidthChar;
 
 pub use metadata::Input;
-pub use project::Project;
+pub use project::{Project, Settings};
 
 use crate::shell::{Issue, PythonIssue, PythonScript, Script, ShellLinter};
 use crate::{Checked, Finding, Severity, Unchecked};

@@ -9,25 +9,29 @@ No `rasp` on the `PATH`? Use `npx @pulkitxm/rasp`. When it does not know a comma
 
 Start from a clean work tree. Delete nothing until rasp gives the same answer on the same commit and the user agrees.
 
-## 1. Keep the configs rasp reads
+## 1. Know where each config goes
 
-Do not copy these:
+One `rasp.toml` holds everything:
 
-- `rasp fmt` reads Prettier configs, the formatter settings in `biome.json`, and `.editorconfig`
-- `rasp fmt` and `rasp lint` read `ruff.toml` and `[tool.ruff]`
-- `rasp lint` reads `.oxlintrc.json`
-- `rasp spell` reads `typos.toml`
+- Prettier and the formatter settings of Biome: `[fmt]`
+- oxlint, ESLint and the lint rules of Biome: `[lint.javascript]`
+- actionlint: `[lint.actions]`
+- typos: `[spell]`
+- knip and depcheck: `[deadcode]`
+- Black, isort and Flake8: ruff's own config
 
-## 2. Import the configs rasp does not read
+Keep `.editorconfig`.
 
-ESLint goes to `.oxlintrc.json`, Black, isort and Flake8 to ruff's config:
+## 2. Move them
+
+It compares the findings before and after, and keeps the old file when they differ:
 
 ```sh
 rasp config migrate --dry-run
 rasp config migrate
 ```
 
-Tell the user about every `not imported` line. `Found no` means there is nothing to import. An `eslint.config.*` file needs the project's dependencies installed first. For Biome's lint rules and plugins with no counterpart, read [tools.md](references/tools.md).
+Tell the user about every `not imported` line. An `eslint.config.*` file needs the project's dependencies installed first. For Biome's lint rules and plugins with no counterpart, read [tools.md](references/tools.md).
 
 ## 3. Compare
 
