@@ -242,8 +242,11 @@ impl ConsistentGenericConstructors {
             let whitespace_len =
                 before_colon.chars().rev().take_while(char::is_ascii_whitespace).count();
             #[expect(clippy::cast_possible_truncation)]
-            {
-                colon_pos - whitespace_len as u32
+            let start = colon_pos - whitespace_len as u32;
+            if ctx.semantic().get_comment_at(start - 1).is_some_and(Comment::is_line) {
+                colon_pos
+            } else {
+                start
             }
         };
         let delete_span = Span::new(delete_start, type_ann.span.end);

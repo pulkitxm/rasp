@@ -334,6 +334,9 @@ impl ExplicitMemberAccessibility {
                                 &param.decorators,
                                 ctx.source_text(),
                             );
+                            if ctx.semantic().get_comment_at(insert_pos).is_some() {
+                                return fixer.noop();
+                            }
                             fixer.insert_text_before_range(
                                 Span::new(insert_pos, insert_pos),
                                 "public ",
@@ -377,6 +380,9 @@ impl ExplicitMemberAccessibility {
                 missing_accessibility_diagnostic(key_span, node_type, name),
                 |fixer| {
                     let insert_pos = find_insert_position(node_span, decorators, ctx.source_text());
+                    if ctx.semantic().get_comment_at(insert_pos).is_some() {
+                        return fixer.noop();
+                    }
                     fixer.insert_text_before_range(Span::new(insert_pos, insert_pos), "public ")
                 },
             );
