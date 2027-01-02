@@ -120,7 +120,6 @@ pub(super) fn write_number(number: &Number, f: &mut CssFormatter<'_, '_>) {
     }
 }
 
-/// For Prettier the value in `opacity=20.0` is a part of the word, so it stays as written.
 fn is_named(span: Span, source: SourceText<'_>) -> bool {
     let before = source.as_bytes()[..span.start as usize].strip_suffix(b"=");
     before
