@@ -29,6 +29,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 use clap::Args;
+use rayon::iter::{IntoParallelIterator as _, ParallelIterator as _};
 use serde_json::json;
 use sha2::{Digest as _, Sha256};
 
@@ -44,7 +45,7 @@ pub(crate) use self::serve::Servers;
 use crate::cli::git_toplevel;
 use crate::style::{Style, duration, plural, visible, visible_lines};
 use crate::workspaces::Upstream;
-use crate::workspaces::far::{self, Direct, Place};
+use crate::workspaces::far::{self, Direct, Numbers, Place};
 
 #[derive(Debug, Args)]
 pub(crate) struct Selection {
@@ -445,6 +446,7 @@ impl Beyond {
             .map(|(read, content)| read.far(node, content, loaded, workspace))
             .collect();
         let mut beyond = Vec::new();
+        let mut met = Numbers::default();
         while let Some(far) = left.pop() {
             found.doubt = found.doubt.take().or_else(|| far.doubt.clone());
             let files = far
@@ -455,6 +457,9 @@ impl Beyond {
             let Some(chosen) = &chosen else {
                 continue;
             };
+            if !met.has_new(&far.numbers) {
+                continue;
+            }
             for place in &far.places {
                 if seen.contains(&place.dir) || place.dir.starts_with(own_folder) {
                     continue;
@@ -1068,6 +1073,7 @@ struct Scheduler<'a> {
     stopped: bool,
     refused: Option<String>,
     running: usize,
+    patience: Duration,
     files: Files,
     witness: Witness,
     scenes: BTreeMap<usize, Vec<(Hashed, Scene)>>,
@@ -1088,6 +1094,8 @@ enum Next {
     Demanded,
 }
 
+const MOST_PATIENCE: Duration = Duration::from_millis(50);
+const WORTH_MANY_THREADS: usize = 8;
 const UP_TO_DATE: &str = "up to date";
 const NOT_NEEDED: &str = "not needed, every task that uses it is cached";
 
@@ -1548,10 +1556,49 @@ impl Scheduler<'_> {
         Ok(Next::Start)
     }
 
-    fn complete(&mut self, out: &mut dyn std::io::Write, message: Message) -> Result<()> {
-        self.running -= 1;
+    fn complete_all(&mut self, out: &mut dyn std::io::Write, messages: Vec<Message>) -> Result<()> {
+        let started = Instant::now();
+        self.running -= messages.len();
         self.hashes.clear();
+        self.loaded.around.forget();
+        self.loaded.far.forget();
         crate::tools::forget_sql_folders();
+        self.look_again(&messages);
+        for message in messages {
+            self.complete(out, message)?;
+        }
+        self.patience = MOST_PATIENCE.min(started.elapsed() / 2);
+        Ok(())
+    }
+
+    fn look_again(&mut self, messages: &[Message]) {
+        let mut wanted: HashMap<&Hashed, (&Node, bool)> = HashMap::new();
+        for message in messages.iter().filter(|message| message.result.is_ok()) {
+            let scenes = self.scenes.get(&message.index).into_iter().flatten();
+            let Some(node) = self.graph.nodes.get(message.index) else {
+                continue;
+            };
+            for (at, (folder, _)) in scenes.enumerate() {
+                _ = wanted.entry(folder).or_insert((node, at == 0));
+            }
+        }
+        if wanted.len() < WORTH_MANY_THREADS || !rasp_write::has_workers() {
+            return;
+        }
+        let loaded = self.loaded;
+        let found: Vec<(Hashed, Arc<Content>)> = wanted
+            .into_par_iter()
+            .filter_map(|(folder, (node, is_own))| {
+                let content = cache::hash_folder(folder, node.spec.run.is_some(), true).ok()?;
+                let workspace = node.workspace.as_deref().filter(|_| is_own);
+                drop(folder.far(node, &content, loaded, workspace));
+                Some((folder.clone(), Arc::new(content)))
+            })
+            .collect();
+        self.hashes.extend(found);
+    }
+
+    fn complete(&mut self, out: &mut dyn std::io::Write, message: Message) -> Result<()> {
         let Some(node) = self.graph.nodes.get(message.index) else {
             return Ok(());
         };
@@ -1887,6 +1934,7 @@ pub(crate) fn execute(
         stopped: false,
         refused: None,
         running: 0,
+        patience: Duration::ZERO,
         files: Files::Changed,
         witness: Witness::default(),
         scenes: BTreeMap::new(),
@@ -1927,10 +1975,19 @@ pub(crate) fn execute(
             if scheduler.running == 0 {
                 return scheduler.settle(&mut out);
             }
-            let message = receiver
+            let first = receiver
                 .recv()
                 .context("a task worker stopped unexpectedly")?;
-            scheduler.complete(&mut out, message)?;
+            let mut finished = vec![first];
+            let until = Instant::now() + scheduler.patience;
+            while finished.len() < scheduler.running {
+                let left = until.saturating_duration_since(Instant::now());
+                let Ok(another) = receiver.recv_timeout(left) else {
+                    break;
+                };
+                finished.push(another);
+            }
+            scheduler.complete_all(&mut out, finished)?;
         }
     })?;
     let has_failed = scheduler
