@@ -306,6 +306,7 @@ fn the_rules_of_a_lint_set_follow_the_version_of_the_project() {
                 "include: package:lints/recommended.yaml\n",
             ),
             ("lib/app.dart", "library app;\n"),
+            ("rasp.toml", "[rules]\nyaml = \"off\"\n"),
         ]);
         findings(&dir.path().join("my app"))
     };

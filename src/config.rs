@@ -418,6 +418,8 @@ pub(crate) struct LintConfig {
     pub(crate) links: crate::tools::LinksLint,
     pub(crate) actions: Option<crate::tools::ActionsLint>,
     pub(crate) javascript: Option<crate::lint_javascript::JavascriptLint>,
+    #[serde(default)]
+    pub(crate) yaml: crate::tools::YamlLint,
 }
 
 #[derive(Debug)]
@@ -1361,6 +1363,9 @@ const TABLES: &[&str] = &[
     "lint.links",
     "lint.protobuf",
     "lint.terraform",
+    "lint.yaml",
+    "lint.yaml.rules",
+    "lint.yaml.rules.*",
     "loc",
     "overrides.[]",
     "overrides.[].rules.*",

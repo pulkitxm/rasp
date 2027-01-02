@@ -215,9 +215,9 @@ fn a_file_that_cannot_be_parsed_fails_the_run_even_without_its_rule() {
             assert!(run.stdout.contains(file), "{}", run.stdout);
         }
         for level in [
-            "[rules]\nhadolint = \"off\"\nactionlint = \"off\"\n",
-            "[rules]\nhadolint = \"off\"\nactionlint = \"off\"\n\"hadolint/DL3059\" = \"off\"\n\"actionlint/events\" = \"off\"\n",
-            "[[overrides]]\nfiles = [\"**/*\"]\n[overrides.rules]\nhadolint = \"off\"\nactionlint = \"off\"\n",
+            "[rules]\nhadolint = \"off\"\nactionlint = \"off\"\nyaml = \"off\"\n",
+            "[rules]\nhadolint = \"off\"\nactionlint = \"off\"\nyaml = \"off\"\n\"hadolint/DL3059\" = \"off\"\n\"actionlint/events\" = \"off\"\n",
+            "[[overrides]]\nfiles = [\"**/*\"]\n[overrides.rules]\nhadolint = \"off\"\nactionlint = \"off\"\nyaml = \"off\"\n",
         ] {
             std::fs::write(project.root.join("rasp.toml"), level).unwrap();
             let run = project.lint(QUIET, &[]);

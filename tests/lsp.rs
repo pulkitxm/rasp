@@ -2889,6 +2889,16 @@ fn a_file_without_a_linter_is_logged_and_not_shown_to_the_user() {
 }
 
 #[test]
+fn a_duplicate_yaml_key_is_shown_in_the_editor() {
+    let text = "a: 1\na: 2\n";
+    let dir = project(&[("a.yaml", text)]);
+    let path = dir.path().join("a.yaml");
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.open(&path, text);
+    assert_eq!(rules(&client.published(&path, 1)), ["yaml/duplicate-keys"]);
+}
+
+#[test]
 fn a_buffer_without_a_name_is_formatted_and_has_no_findings() {
     let dir = project(&[]);
     let mut client = Client::start(dir.path(), &json!({}));
