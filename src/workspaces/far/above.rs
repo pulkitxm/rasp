@@ -44,8 +44,10 @@ const FOUND_BY_SEARCH: [Searched; 6] = [
         |format| matches!(format, Format::Node | Format::TypeScript),
         &[
             ".babelrc*",
+            ".cspell.json",
             ".browserslistrc",
             ".eslintrc*",
+            ".mocharc*",
             ".node-version",
             ".npmrc",
             ".nvmrc",
@@ -58,10 +60,17 @@ const FOUND_BY_SEARCH: [Searched; 6] = [
             ".yarnrc.yml",
             "babel.config.*",
             "biome.json*",
+            "cspell.config.*",
+            "cspell.json",
             "eslint.config.*",
             "postcss.config.*",
             "prettier.config.*",
             "stylelint.config.*",
+            "tsdown.config.*",
+            "tsup.config.*",
+            "vite.config.*",
+            "vitest.config.*",
+            "vitest.workspace.*",
         ],
     ),
     (
@@ -205,7 +214,7 @@ fn projects_of_gradle(settings: &str, folder: &Path) -> BTreeMap<String, PathBuf
     found
 }
 
-fn expanded(folder: &Path, pattern: &str) -> Vec<PathBuf> {
+pub(super) fn expanded(folder: &Path, pattern: &str) -> Vec<PathBuf> {
     let mut found = vec![folder.to_path_buf()];
     for part in pattern.split('/').filter(|part| !matches!(*part, "" | ".")) {
         if part == "**" {
@@ -431,6 +440,36 @@ impl Known {
         found
     }
 
+    fn package_of_go(&self, folder: &Path, module: &str) -> Arc<PackageOfGo> {
+        if let Some(known) = self.memory(|memory| memory.packages_of_go.get(folder).cloned()) {
+            return known;
+        }
+        let found = Arc::new(PackageOfGo::read(folder, module));
+        drop(self.memory(|memory| {
+            let known = &mut memory.packages_of_go;
+            known.insert(folder.to_path_buf(), Arc::clone(&found))
+        }));
+        found
+    }
+
+    fn gems_in(&self, folder: &Path) -> Arc<BTreeMap<String, PathBuf>> {
+        if let Some(known) = self.memory(|memory| memory.gems_in.get(folder).cloned()) {
+            return known;
+        }
+        let specs = ["*.gemspec", "*/*.gemspec", "*/*/*.gemspec"];
+        let specs = specs.iter().flat_map(|pattern| expanded(folder, pattern));
+        let found = specs.filter_map(|path| {
+            let name = path.file_stem()?.to_str()?.to_owned();
+            Some((name, path.parent()?.to_path_buf()))
+        });
+        let found: Arc<BTreeMap<String, PathBuf>> = Arc::new(found.collect());
+        drop(self.memory(|memory| {
+            let known = &mut memory.gems_in;
+            known.insert(folder.to_path_buf(), Arc::clone(&found))
+        }));
+        found
+    }
+
     fn workspace_of_go(&self, path: &Path) -> Arc<GoWorkspace> {
         if let Some(known) = self.memory(|memory| memory.modules_of_go.get(path).cloned()) {
             return known;
@@ -442,6 +481,35 @@ impl Known {
         }));
         found
     }
+}
+
+#[derive(Debug, Default)]
+pub(super) struct PackageOfGo {
+    imports: BTreeSet<String>,
+    needs_its_folders: bool,
+}
+
+impl PackageOfGo {
+    fn read(folder: &Path, module: &str) -> Self {
+        let mut found = Self::default();
+        for entry in rasp_write::folder_if_allowed(folder) {
+            let path = entry.path();
+            if path.extension().is_none_or(|end| end != "go") {
+                continue;
+            }
+            let text = read(&path).unwrap_or_default();
+            found.needs_its_folders |= text.contains("go:embed") || text.contains("\"C\"");
+            let names = text.split('"').skip(1).step_by(2);
+            let names = names.filter(|name| name.starts_with(module));
+            found.imports.extend(names.map(str::to_owned));
+        }
+        found
+    }
+}
+
+fn gems_wanted_by(text: &str) -> impl Iterator<Item = String> {
+    let lines = text.lines().filter(|line| line.contains("dependency"));
+    lines.filter_map(|line| Some((*strings(line).first()?).to_owned()))
 }
 
 #[derive(Debug, Default)]
@@ -528,7 +596,16 @@ impl Reader<'_> {
         self.texts.iter().filter(is_one).collect()
     }
 
-    fn own(&self, name: &str) -> Option<&str> {
+    fn speaks(&self, wanted: fn(Format) -> bool) -> bool {
+        self.texts.iter().any(|(path, _)| {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            manifests::format_of(&name)
+                .or_else(|| manifests::format_of_source(&name))
+                .is_some_and(wanted)
+        })
+    }
+
+    pub(super) fn own(&self, name: &str) -> Option<&str> {
         let path = self.dir.join(name);
         let mut texts = self.texts.iter();
         let (_, text) = texts.find(|(known, _)| *known == path)?;
@@ -558,6 +635,9 @@ impl Reader<'_> {
             self.sources_of_python_above(&above);
             self.dart_above(&above);
             self.gradle_above(&above);
+            self.scripts_above(&above);
+            self.gems_above(&above);
+            self.module_above(&above);
         }
         self.crates_above(&above);
         self.modules_of_go(&above);
@@ -598,7 +678,7 @@ impl Reader<'_> {
     fn settings_above(&mut self, above: &[PathBuf]) {
         let wanted: Vec<&str> = FOUND_BY_SEARCH
             .iter()
-            .filter(|(is_one, _)| !self.texts_of(*is_one).is_empty())
+            .filter(|(is_one, _)| self.speaks(*is_one))
             .flat_map(|(_, names)| names.iter().copied())
             .collect();
         for folder in above {
@@ -608,6 +688,127 @@ impl Reader<'_> {
                 wanted.any(|wanted| is_named(wanted, name))
             });
             self.searched.extend(found.map(|name| folder.join(name)));
+        }
+    }
+
+    fn scripts_above(&mut self, above: &[PathBuf]) {
+        let names = Sources::Scripts.settings();
+        let has_its_own = names.iter().any(|name| self.dir.join(name).is_file());
+        if has_its_own || !self.speaks(|format| matches!(format, Format::Node | Format::TypeScript))
+        {
+            return;
+        }
+        let mut next = above.iter().find_map(|folder| {
+            let mut paths = names.iter().map(|name| folder.join(name));
+            paths.find(|path| path.is_file())
+        });
+        while let Some(path) = next.filter(|path| self.found.files.insert(path.clone())) {
+            let settings = self.known.settings_of_scripts(&path);
+            if !settings.aliases.targets.is_empty() {
+                self.aliases.push(Arc::clone(&settings.aliases));
+            }
+            let json = self.known.json(&path);
+            let extends = json.as_ref().and_then(|json| json.get("extends")?.as_str());
+            next = extends
+                .filter(|extends| extends.starts_with('.'))
+                .and_then(|extends| {
+                    let folder = path.parent()?;
+                    let names = [extends.to_owned(), format!("{extends}.json")];
+                    let found = names.iter().filter_map(|name| real(&folder.join(name)));
+                    found.into_iter().find(|path| path.is_file())
+                });
+        }
+    }
+
+    fn gems_above(&mut self, above: &[PathBuf]) {
+        const LISTS: [&str; 2] = ["Gemfile", "gems.rb"];
+        let has_a_list = |folder: &Path| LISTS.iter().any(|name| folder.join(name).is_file());
+        let is_of_ruby = |path: &Path| {
+            let end = path.extension();
+            end.is_some_and(|end| end == "rb" || end == "gemspec")
+        };
+        if has_a_list(&self.dir) || !self.texts.iter().any(|(path, _)| is_of_ruby(path)) {
+            return;
+        }
+        let Some(folder) = above.iter().find(|folder| has_a_list(folder)) else {
+            return;
+        };
+        self.files_in(folder, &["Gemfile", "gems.rb"]);
+        for name in ["Gemfile.lock", "gems.locked"] {
+            let path = folder.join(name);
+            if path.is_file() {
+                _ = self.found.files.insert(path);
+            }
+        }
+        let names_its_gems = LISTS
+            .iter()
+            .filter_map(|name| self.known.text(&folder.join(name)))
+            .any(|text| {
+                text.lines()
+                    .any(|line| line.trim_start().starts_with("gemspec"))
+            });
+        if !names_its_gems {
+            return;
+        }
+        let known = self.known.gems_in(folder);
+        let own = self.texts.iter().filter(|(path, _)| is_of_ruby(path));
+        let mut left: Vec<String> = own.flat_map(|(_, text)| gems_wanted_by(text)).collect();
+        let mut seen = BTreeSet::new();
+        while let Some(name) = left.pop() {
+            let Some(gem) = known.get(&name).filter(|_| seen.insert(name.clone())) else {
+                continue;
+            };
+            self.place(gem);
+            let text = self.known.text(&gem.join(format!("{name}.gemspec")));
+            left.extend(gems_wanted_by(text.as_deref().unwrap_or_default()));
+        }
+    }
+
+    fn module_above(&mut self, above: &[PathBuf]) {
+        let is_of_go =
+            |(path, _): &(PathBuf, String)| path.extension().is_some_and(|end| end == "go");
+        if !self.texts.iter().any(is_of_go) {
+            return;
+        }
+        let root = above.iter().find(|folder| folder.join("go.mod").is_file());
+        let Some(root) = root.and_then(|root| real(root)) else {
+            return;
+        };
+        self.files_in(&root, &["go.mod"]);
+        let sums = root.join("go.sum");
+        if sums.is_file() {
+            _ = self.found.files.insert(sums);
+        }
+        self.place(&root.join("vendor"));
+        let text = self.known.text(&root.join("go.mod")).unwrap_or_default();
+        let Some(module) = detect::go_directives(&text, "module").into_iter().next() else {
+            return;
+        };
+        let below = |name: &String| {
+            let rest = name.strip_prefix(module.as_str())?;
+            let is_whole = rest.is_empty() || rest.starts_with('/');
+            is_whole.then(|| root.join(rest.trim_start_matches('/')))
+        };
+        let names = self.known.names_in(&self.dir);
+        let mut left: Vec<PathBuf> = names.of_kind(Sources::Go).filter_map(below).collect();
+        let mut seen = BTreeSet::new();
+        while let Some(folder) = left.pop() {
+            let folder = real(&folder).filter(|path| path.is_dir());
+            let Some(folder) = folder.filter(|path| !path.starts_with(&self.dir)) else {
+                continue;
+            };
+            if !folder.starts_with(&root) || !seen.insert(folder.clone()) {
+                continue;
+            }
+            let package = self.known.package_of_go(&folder, &module);
+            left.extend(package.imports.iter().filter_map(below));
+            let others = match self.dir.strip_prefix(&folder) {
+                _ if !package.needs_its_folders => vec!["!*/**".to_owned()],
+                Ok(own) => vec![super::without(own)],
+                Err(_) => Vec::new(),
+            };
+            let place = Place::new(folder, others, false);
+            _ = self.found.places.insert(place);
         }
     }
 
@@ -784,7 +985,10 @@ impl Reader<'_> {
                 }
                 if is_patched && let Some(config) = self.known.toml(&folder.join(name)) {
                     let path = folder.join("Cargo.toml");
-                    self.mentioned(&path, |found| manifests::patched(&config, found));
+                    self.mentioned(&path, |found| {
+                        manifests::patched(&config, found);
+                        manifests::vendored(&config, found);
+                    });
                 }
             }
         }
@@ -927,6 +1131,7 @@ impl Reader<'_> {
         {
             let folder = path.parent().map_or_default(Path::to_path_buf);
             self.files_in(&folder, &["go.work", "go.work.sum"]);
+            self.place(&folder.join("vendor"));
         }
         let workspace = path
             .as_ref()

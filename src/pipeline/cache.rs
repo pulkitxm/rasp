@@ -792,12 +792,7 @@ pub(super) fn hash_folder(wanted: &Hashed, keeps: bool) -> Result<Content> {
     if wanted.takes_ignored && found.files.is_empty() {
         found = walk(dir, Wanted::Ignored)?.into();
     }
-    let manifests = found
-        .files
-        .iter()
-        .filter(|(name, _)| far::is_manifest(name))
-        .map(|(_, path)| path.clone())
-        .collect();
+    let manifests = far::manifests_among(&found.files);
     let in_full = named_inputs(dir, inputs, &found.files)?;
     if !in_full.files.is_empty() {
         found.files.extend(in_full.files);

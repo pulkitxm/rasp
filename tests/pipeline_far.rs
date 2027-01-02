@@ -2484,6 +2484,7 @@ const NAMED_FROM_THE_TOP: &[Case] = &[
                 "import { tool } from \"./tools/tool\";\nexport default { tool };\n",
             ),
             ("tools/tool.ts", "export const tool = 1;\n"),
+            ("tools/tool/part.ts", "export const part = 1;\n"),
             ("tools/alone.ts", "export const alone = 1;\n"),
             (".eslintrc.base.json", "{}\n"),
             (".eslintrc.other.json", "{}\n"),
@@ -2595,6 +2596,320 @@ const NAMED_FROM_THE_TOP: &[Case] = &[
     },
 ];
 
+const SEEN_FROM_BELOW: &[Case] = &[
+    Case {
+        name: "typescript: a star between two folders",
+        files: &[
+            (
+                "package.json",
+                r#"{"name": "top", "private": true, "workspaces": ["packages/*"]}"#,
+            ),
+            ("packages/a/package.json", r#"{"name": "a"}"#),
+            (
+                "packages/a/tsconfig.json",
+                r#"{"compilerOptions": {"paths": {"@x/*": ["../*/src"]}}, "include": ["*.ts", "../*/types/*.d.ts"]}"#,
+            ),
+            ("packages/a/a.ts", "import { b } from \"@x/b\";\n"),
+            ("packages/b/package.json", r#"{"name": "b"}"#),
+            ("packages/b/src/index.ts", "export const b = 1;\n"),
+            ("packages/c/package.json", r#"{"name": "c"}"#),
+            ("packages/c/src/index.ts", "export const c = 1;\n"),
+            ("packages/c/types/c.d.ts", "declare const c: 1;\n"),
+        ],
+        changes: &["packages/b/src/index.ts", "packages/c/types/c.d.ts"],
+        keeps: &["packages/c/src/index.ts"],
+        ..IN_A
+    },
+    Case {
+        name: "typescript: a star between two folders in settings above",
+        files: &[
+            ("package.json", r#"{"name": "top", "private": true}"#),
+            (
+                "tsconfig.base.json",
+                r#"{"compilerOptions": {"paths": {"@x/*": ["./packages/*/src"]}}}"#,
+            ),
+            ("packages/a/package.json", r#"{"name": "a"}"#),
+            (
+                "packages/a/tsconfig.json",
+                r#"{"extends": "../../tsconfig.base.json"}"#,
+            ),
+            ("packages/a/a.ts", "import { b } from \"@x/b\";\n"),
+            ("packages/b/package.json", r#"{"name": "b"}"#),
+            ("packages/b/src/index.ts", "export const b = 1;\n"),
+            ("packages/c/package.json", r#"{"name": "c"}"#),
+            ("packages/c/src/index.ts", "export const c = 1;\n"),
+        ],
+        changes: &["packages/b/src/index.ts", "tsconfig.base.json"],
+        keeps: &["packages/c/src/index.ts"],
+        ..IN_A
+    },
+    Case {
+        name: "typescript: sources and types of settings above",
+        files: &[
+            (
+                "app/tsconfig.json",
+                r#"{"extends": "../conf/base.json", "compilerOptions": {"types": ["../types/one"]}}"#,
+            ),
+            ("app/a.ts", "export const a = 1;\n"),
+            ("conf/base.json", r#"{"include": ["./inc"]}"#),
+            ("conf/inc/a.d.ts", "declare const a: 1;\n"),
+            ("conf/out/a.d.ts", "declare const b: 1;\n"),
+            ("types/one.d.ts", "declare const one: 1;\n"),
+            ("types/two.d.ts", "declare const two: 1;\n"),
+        ],
+        changes: &["conf/inc/a.d.ts", "types/one.d.ts"],
+        keeps: &["conf/out/a.d.ts", "types/two.d.ts"],
+        ..APP
+    },
+    Case {
+        name: "typescript: own sources instead of those of settings above",
+        files: &[
+            (
+                "app/tsconfig.json",
+                r#"{"extends": "../conf/base.json", "include": ["*.ts"]}"#,
+            ),
+            ("app/a.ts", "export const a = 1;\n"),
+            ("conf/base.json", r#"{"include": ["./inc"]}"#),
+            ("conf/inc/a.d.ts", "declare const a: 1;\n"),
+        ],
+        changes: &["conf/base.json"],
+        keeps: &["conf/inc/a.d.ts"],
+        ..APP
+    },
+    Case {
+        name: "typescript: the next settings above a package without its own",
+        files: &[
+            ("package.json", r#"{"name": "top", "private": true}"#),
+            ("tsconfig.json", r#"{"extends": "./conf/base"}"#),
+            (
+                "conf/base.json",
+                r#"{"compilerOptions": {"paths": {"@x/b": ["../lib/b.ts"]}}}"#,
+            ),
+            ("conf/other.json", "{}\n"),
+            ("lib/b.ts", "export const b = 1;\n"),
+            ("app/package.json", r#"{"name": "app"}"#),
+            ("app/a.ts", "import { b } from \"@x/b\";\n"),
+        ],
+        changes: &["tsconfig.json", "conf/base.json", "lib/b.ts"],
+        keeps: &["conf/other.json"],
+        ..APP
+    },
+    Case {
+        name: "settings that tools look for above",
+        files: &[
+            ("package.json", r#"{"name": "top", "private": true}"#),
+            (
+                "eslint.config.js",
+                "import rules from \"./rules/own.js\";\nexport default [rules];\n",
+            ),
+            ("rules/own.js", "export default {};\n"),
+            ("rules/other.js", "export default {};\n"),
+            (".prettierrc", "{}\n"),
+            ("vitest.config.ts", "export default {};\n"),
+            (".editorconfig", "root = true\n"),
+            ("ruff.toml", "line-length = 100\n"),
+            ("app/package.json", r#"{"name": "app"}"#),
+            ("app/a.js", "export const a = 1;\n"),
+        ],
+        changes: &[
+            "eslint.config.js",
+            "rules/own.js",
+            ".prettierrc",
+            "vitest.config.ts",
+            ".editorconfig",
+        ],
+        keeps: &["rules/other.js", "ruff.toml"],
+        ..APP
+    },
+    Case {
+        name: "settings above a folder without a manifest",
+        files: &[
+            (
+                "pyproject.toml",
+                "[project]\nname = \"top\"\nversion = \"1\"\n",
+            ),
+            ("conftest.py", "A = 1\n"),
+            (".nvmrc", "24\n"),
+            ("app/test_a.py", "def test_a():\n    pass\n"),
+        ],
+        changes: &["pyproject.toml", "conftest.py"],
+        keeps: &[".nvmrc"],
+        ..APP
+    },
+    Case {
+        name: "lerna: packages and the lockfile",
+        files: &[
+            ("package.json", r#"{"name": "top", "private": true}"#),
+            (
+                "lerna.json",
+                r#"{"version": "1.0.0", "packages": ["packages/*"]}"#,
+            ),
+            ("package-lock.json", "{}\n"),
+            (
+                "packages/a/package.json",
+                r#"{"name": "a", "dependencies": {"b": "^1.0.0"}}"#,
+            ),
+            (
+                "packages/b/package.json",
+                r#"{"name": "b", "version": "1.0.0"}"#,
+            ),
+            ("packages/b/index.js", "module.exports = 1;\n"),
+            (
+                "packages/c/package.json",
+                r#"{"name": "c", "version": "1.0.0"}"#,
+            ),
+            ("packages/c/index.js", "module.exports = 1;\n"),
+        ],
+        changes: &["packages/b/index.js", "package-lock.json"],
+        keeps: &["packages/c/index.js"],
+        ..IN_A
+    },
+    Case {
+        name: "rush: projects and the lockfile",
+        files: &[
+            (
+                "rush.json",
+                "{\n  // all projects\n  \"projects\": [\n    {\"packageName\": \"a\", \"projectFolder\": \"packages/a\"},\n    {\"packageName\": \"b\", \"projectFolder\": \"libs/b\"},\n    {\"packageName\": \"c\", \"projectFolder\": \"libs/c\"}\n  ]\n}\n",
+            ),
+            ("common/config/rush/pnpm-lock.yaml", "lockfileVersion: 9\n"),
+            (
+                "packages/a/package.json",
+                r#"{"name": "a", "dependencies": {"b": "workspace:*"}}"#,
+            ),
+            (
+                "libs/b/package.json",
+                r#"{"name": "b", "version": "1.0.0"}"#,
+            ),
+            ("libs/b/index.js", "module.exports = 1;\n"),
+            (
+                "libs/c/package.json",
+                r#"{"name": "c", "version": "1.0.0"}"#,
+            ),
+            ("libs/c/index.js", "module.exports = 1;\n"),
+        ],
+        changes: &["libs/b/index.js", "common/config/rush/pnpm-lock.yaml"],
+        keeps: &["libs/c/index.js"],
+        ..IN_A
+    },
+    Case {
+        name: "go: a folder of a module",
+        files: &[
+            ("go.mod", "module shop.example/shop\n\ngo 1.24\n"),
+            (
+                "app/main.go",
+                "package main\n\nimport \"shop.example/shop/price\"\n\nfunc main() { println(price.Price) }\n",
+            ),
+            (
+                "price/price.go",
+                "package price\n\nimport \"shop.example/shop/money\"\n\nconst Price = money.One\n",
+            ),
+            ("price/inner/inner.go", "package inner\n"),
+            ("money/money.go", "package money\n\nconst One = 1\n"),
+            ("tax/tax.go", "package tax\n"),
+        ],
+        changes: &["price/price.go", "money/money.go", "go.mod"],
+        keeps: &["tax/tax.go", "price/inner/inner.go"],
+        ..APP
+    },
+    Case {
+        name: "go: the vendor folder of a workspace",
+        files: &[
+            ("go.work", "go 1.24\n\nuse ./app\n"),
+            (
+                "app/go.mod",
+                "module shop.example/app\n\ngo 1.24\n\nrequire lib.example/tax v1.0.0\n",
+            ),
+            ("app/a.go", "package app\n\nimport _ \"lib.example/tax\"\n"),
+            ("vendor/modules.txt", "## workspace\n"),
+            ("vendor/lib.example/tax/tax.go", "package tax\n"),
+        ],
+        changes: &["vendor/lib.example/tax/tax.go"],
+        ..APP
+    },
+    Case {
+        name: "cargo: vendored sources",
+        files: &[
+            (
+                ".cargo/config.toml",
+                "[source.crates-io]\nreplace-with = \"vendored\"\n\n[source.vendored]\ndirectory = \"vendor\"\n",
+            ),
+            ("vendor/tax/src/lib.rs", "pub const RATE: u32 = 1;\n"),
+            ("app/Cargo.toml", cargo!("app", "tax = \"1\"")),
+            ("app/src/lib.rs", "pub use tax::RATE;\n"),
+        ],
+        changes: &["vendor/tax/src/lib.rs"],
+        ..APP
+    },
+    Case {
+        name: "bundler: the next Gemfile above",
+        files: &[
+            ("Gemfile", "gemspec\ngem \"till\", path: \"till\"\n"),
+            ("Gemfile.lock", "GEM\n"),
+            (
+                "app/app.gemspec",
+                "Gem::Specification.new { |s| s.name = \"app\"; s.add_dependency \"cart\" }\n",
+            ),
+            (
+                "cart/cart.gemspec",
+                "Gem::Specification.new do |s|\n  s.add_dependency(\"tax\", \"1\")\nend\n",
+            ),
+            ("cart/lib/cart.rb", "CART = 1\n"),
+            (
+                "tax/tax.gemspec",
+                "Gem::Specification.new { |s| s.name = \"tax\" }\n",
+            ),
+            ("tax/lib/tax.rb", "TAX = 1\n"),
+            (
+                "till/till.gemspec",
+                "Gem::Specification.new { |s| s.name = \"till\" }\n",
+            ),
+            ("till/lib/till.rb", "TILL = 1\n"),
+            (
+                "mail/mail.gemspec",
+                "Gem::Specification.new { |s| s.name = \"mail\" }\n",
+            ),
+            ("mail/lib/mail.rb", "MAIL = 1\n"),
+        ],
+        changes: &[
+            "Gemfile",
+            "Gemfile.lock",
+            "cart/lib/cart.rb",
+            "tax/lib/tax.rb",
+            "till/lib/till.rb",
+        ],
+        keeps: &["mail/lib/mail.rb"],
+        ..APP
+    },
+    Case {
+        name: "bundler: a file seen from the Gemfile",
+        files: &[
+            (
+                "app/Gemfile",
+                "eval_gemfile File.expand_path(\"../../Gemfile.shared\", __FILE__)\n",
+            ),
+            ("Gemfile.shared", "gem \"rake\"\n"),
+            ("Gemfile.other", "gem \"rake\"\n"),
+        ],
+        changes: &["Gemfile.shared"],
+        keeps: &["Gemfile.other"],
+        ..APP
+    },
+    Case {
+        name: "a link to a file that reads another one",
+        files: &[
+            ("app/package.json", r#"{"name": "app"}"#),
+            ("app/a.js", "module.exports = 1;\n"),
+            ("conf/tool.js", "module.exports = require(\"./part.js\");\n"),
+            ("conf/part.js", "module.exports = 1;\n"),
+            ("conf/other.js", "module.exports = 1;\n"),
+        ],
+        links: &[("app/tool.config.js", "../conf/tool.js")],
+        changes: &["conf/tool.js", "conf/part.js"],
+        keeps: &["conf/other.js"],
+        ..APP
+    },
+];
+
 const ALL: &[&[Case]] = &[
     SWIFT,
     PATCHES,
@@ -2615,6 +2930,7 @@ const ALL: &[&[Case]] = &[
     PLACES,
     ON_THE_WAY,
     NAMED_FROM_THE_TOP,
+    SEEN_FROM_BELOW,
 ];
 
 fn text(bytes: &[u8]) -> String {

@@ -4,6 +4,7 @@ mod manifests;
 mod names;
 pub(crate) mod ways;
 
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ffi::OsStr;
@@ -61,17 +62,31 @@ impl Aliases {
         _ = targets.insert(target);
     }
 
-    fn used_by(&self, names: &Names) -> BTreeSet<&PathBuf> {
+    fn filled<'t>(target: &'t Path, rest: &str) -> Option<Cow<'t, Path>> {
+        let parts = target.to_str().and_then(|text| text.split_once('*'));
+        let Some((before, after)) = parts.filter(|(_, after)| after.contains('/')) else {
+            return Some(Cow::Borrowed(target));
+        };
+        let leads_up = rest.split('/').any(|part| part == "..");
+        (!leads_up).then(|| Cow::Owned(PathBuf::from(format!("{before}{rest}{after}"))))
+    }
+
+    fn used_by(&self, names: &Names) -> BTreeSet<Cow<'_, Path>> {
         let starts = names.of_kind(self.sources).flat_map(|name| {
             let lengths = self.lengths.iter();
             lengths.filter_map(|length| {
                 let (start, rest) = name.split_at_checked(*length)?;
                 let is_whole = rest.is_empty() || rest.starts_with('/');
-                (self.sources == Sources::Scripts || is_whole).then_some(start)
+                (self.sources == Sources::Scripts || is_whole).then_some((start, rest))
             })
         });
-        let found = starts.filter_map(|start| self.targets.get(start));
-        found.flatten().collect()
+        let found = starts.filter_map(|(start, rest)| Some((self.targets.get(start)?, rest)));
+        found
+            .flat_map(|(targets, rest)| {
+                let targets = targets.iter();
+                targets.filter_map(move |target| Self::filled(target, rest))
+            })
+            .collect()
     }
 }
 
@@ -82,6 +97,7 @@ struct Mentions {
     aliases: Arc<Aliases>,
     composer: Vec<String>,
     extended: Vec<String>,
+    inherited: Vec<String>,
     wanted_of_maven: BTreeSet<String>,
     properties: BTreeMap<String, String>,
     is_broken: bool,
@@ -237,6 +253,24 @@ pub(crate) struct Direct {
 
 pub(crate) fn is_manifest(name: &str) -> bool {
     manifests::format_of(name).is_some()
+}
+
+pub(crate) fn manifests_among(files: &[(String, PathBuf)]) -> Vec<PathBuf> {
+    let all = files.iter().filter(|(name, _)| is_manifest(name));
+    let mut found: Vec<PathBuf> = all.map(|(_, path)| path.clone()).collect();
+    let is_a_package = files
+        .iter()
+        .any(|(name, _)| !name.contains('/') && is_manifest(name));
+    if !is_a_package {
+        let mut known = BTreeSet::new();
+        for (name, path) in files {
+            let language = manifests::language_of(name);
+            if language.is_some_and(|language| known.insert(language)) {
+                found.push(path.clone());
+            }
+        }
+    }
+    found
 }
 
 fn read(path: &Path) -> Option<String> {
@@ -489,6 +523,8 @@ struct Memory {
     texts: BTreeMap<PathBuf, Option<Arc<str>>>,
     settings_in: BTreeMap<PathBuf, Arc<[String]>>,
     plugins_of_gradle: BTreeMap<PathBuf, Arc<[(String, String)]>>,
+    packages_of_go: BTreeMap<PathBuf, Arc<above::PackageOfGo>>,
+    gems_in: BTreeMap<PathBuf, Arc<BTreeMap<String, PathBuf>>>,
 }
 
 #[derive(Debug, Default)]
@@ -903,6 +939,10 @@ impl Reader<'_> {
                     continue;
                 };
                 is_found = true;
+                if mention.way == Way::Seen && self.dir.starts_with(&path) {
+                    self.each_of(&mentions.folder, group, manifest);
+                    continue;
+                }
                 if is_of_the_system(&path) || is_absolute && !self.is_near(&path) {
                     continue;
                 }
@@ -933,6 +973,41 @@ impl Reader<'_> {
         self.wanted_of_maven.extend(wanted);
         self.follow_composer(manifest, &mentions.folder, &mentions.composer);
         self.packages_extended(mentions.extended.iter().map(String::as_str));
+        if !mentions.inherited.is_empty() && !self.chooses_its_sources() {
+            let mut inherited = Mentions::at(&mentions.folder);
+            inherited.is_outside = true;
+            for path in &mentions.inherited {
+                manifests::script(path, &mut inherited);
+            }
+            self.take(manifest, &inherited);
+        }
+    }
+
+    fn chooses_its_sources(&self) -> bool {
+        let own = self
+            .own("tsconfig.json")
+            .or_else(|| self.own("jsconfig.json"));
+        let own = own.and_then(crate::lenient_json::parse);
+        own.is_some_and(|own| own.get("include").is_some() || own.get("files").is_some())
+    }
+
+    fn each_of(&mut self, folder: &Path, texts: &[String], manifest: &Path) {
+        for text in texts {
+            let mut parts: Vec<&str> = text.split('/').collect();
+            while parts.last().is_some_and(|part| part.contains('*')) {
+                _ = parts.pop();
+            }
+            let is_spread = parts.iter().any(|part| part.contains('*'));
+            if !is_spread || parts.contains(&"**") {
+                continue;
+            }
+            for path in above::expanded(folder, &parts.join("/")) {
+                let found = real(&path).filter(|path| !self.dir.starts_with(path));
+                if let Some(path) = found.filter(|path| self.is_near(path)) {
+                    self.count(&path, Way::Seen, manifest);
+                }
+            }
+        }
     }
 
     fn doubt(&mut self, manifest: &Path, why: &str) {
@@ -1101,18 +1176,17 @@ impl Reader<'_> {
             left.push((folder_of(&path), name.into_owned()));
         }
         while let Some((folder, way)) = left.pop() {
-            let named = without_glob(&way);
-            let path = folder.join(named);
-            let other_names = || {
-                let mut names = ways::other_names(named).map(|name| folder.join(name));
-                names.find(|path| path.is_file())
-            };
-            let path = if path.exists() {
-                Some(path)
-            } else {
-                other_names()
-            };
-            let Some(target) = path.and_then(|path| real(&path)) else {
+            let text = without_glob(&way);
+            let path = folder.join(text);
+            if !path.is_file() {
+                let mut endings = ways::other_names(text);
+                left.extend(
+                    endings
+                        .find(|name| folder.join(name).is_file())
+                        .map(|name| (folder.clone(), name)),
+                );
+            }
+            let Some(target) = real(&path) else {
                 continue;
             };
             if !seen.insert(target.clone())

@@ -436,7 +436,13 @@ fn steps_from(
     let direct = hashes.direct(asked, content, |ways| {
         let named = ways.as_ref().map(|ways| {
             let named = machine::known_names(cache, &wanted.dir, content);
-            named.ways.union(ways).cloned().collect()
+            let files = content.files.iter().zip(&content.looks);
+            let links = files.filter(|(_, (_, behind))| behind.is_some());
+            let linked = links.filter_map(|(file, _)| {
+                let path = dunce::canonicalize(wanted.dir.join(file)).ok()?;
+                path.into_os_string().into_string().ok()
+            });
+            named.ways.union(ways).cloned().chain(linked).collect()
         });
         let named = (&*content.manifests, named.unwrap_or_default());
         loaded.far.of(&wanted.dir, named, workspace)
@@ -463,6 +469,34 @@ fn steps_of(
     })
 }
 
+#[derive(Debug, Default)]
+struct Seen {
+    folders: Marks,
+    in_part: HashMap<usize, BTreeSet<String>>,
+}
+
+impl Seen {
+    fn wants(&mut self, step: kept::Next, left_out: impl FnOnce() -> BTreeSet<String>) -> bool {
+        let is_new = self.folders.insert(step.folder);
+        if is_new && !step.is_in_part {
+            return true;
+        }
+        let before = self.in_part.get(&step.folder);
+        if !is_new && before.is_none() {
+            return false;
+        }
+        let mut left_out = left_out();
+        if let Some(before) = before {
+            if before.is_subset(&left_out) {
+                return false;
+            }
+            left_out.retain(|part| before.contains(part));
+        }
+        drop(self.in_part.insert(step.folder, left_out));
+        true
+    }
+}
+
 impl Beyond {
     fn of(
         (index, node): (usize, &Node),
@@ -484,9 +518,11 @@ impl Beyond {
         let follows = chosen.is_some();
         let chosen = chosen.unwrap_or_default();
         let task = (node, hashes.number(Path::new(&node.task)));
-        let mut seen = Marks::default();
+        let mut seen = Seen::default();
         for read in std::iter::once(own.0).chain(read.iter().map(|(read, _)| &**read)) {
-            _ = seen.insert(hashes.number(dunce::simplified(&read.dir)));
+            _ = seen
+                .folders
+                .insert(hashes.number(dunce::simplified(&read.dir)));
         }
         let own_folder = dunce::simplified(&node.dir);
         let workspace = node.workspace.as_deref();
@@ -494,12 +530,11 @@ impl Beyond {
         for read in &read {
             left.push(steps_of(task, (loaded, cache), read, hashes, workspace));
         }
-        let mut in_part: HashMap<usize, BTreeSet<String>> = HashMap::new();
         for (wanted, _) in &read {
             let left_out = wanted.left_out(chosen.len());
             if !left_out.is_empty() {
                 let folder = hashes.number(dunce::simplified(&wanted.dir));
-                drop(in_part.insert(folder, left_out));
+                drop(seen.in_part.insert(folder, left_out));
             }
         }
         let mut seen_files = Marks::default();
@@ -512,26 +547,10 @@ impl Beyond {
                 let new = steps.files.iter().filter(|file| seen_files.insert(**file));
                 files.extend(new.copied());
                 for step in steps.next.iter().filter(|_| follows) {
-                    let is_new = seen.insert(step.folder);
-                    if is_new && !step.is_in_part {
-                        if !hashes.is_below(step.folder, own_folder) {
-                            wanted.push(step.place);
-                        }
-                        continue;
+                    let left_out = || hashes.left_out(step.place, chosen.len());
+                    if seen.wants(*step, left_out) && !hashes.is_below(step.folder, own_folder) {
+                        wanted.push(step.place);
                     }
-                    let before = in_part.get(&step.folder);
-                    if !is_new && before.is_none() || hashes.is_below(step.folder, own_folder) {
-                        continue;
-                    }
-                    let mut left_out = hashes.left_out(step.place, chosen.len());
-                    if let Some(before) = before {
-                        if before.is_subset(&left_out) {
-                            continue;
-                        }
-                        left_out.retain(|part| before.contains(part));
-                    }
-                    wanted.push(step.place);
-                    drop(in_part.insert(step.folder, left_out));
                 }
             }
             left.clear();

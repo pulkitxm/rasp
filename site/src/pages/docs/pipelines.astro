@@ -282,11 +282,15 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     <code>inputs</code>, the same globs choose the files there too.
   </p>
   <p>
-    rasp does not see a use that no manifest declares, such as a relative import
-    into another package. Name those files in <code>inputs</code> beside the
-    task's own, such as <code>["**", "../../libs/x/**"]</code>. Files that git
-    ignores do not count either, so add <code>^build</code> to <code>deps</code>{" "}
-    when a task reads what another package builds.
+    A relative path in the code, such as an import of{" "}
+    <code>../../libs/x/a.js</code>, counts as well, see{" "}
+    <a href="#what-counts-by-kind-of-project">what counts by kind of project</a>.
+    rasp does not see a path that the code puts together while it runs, and{" "}
+    <code>--affected</code> follows only what manifests declare. Name those files
+    in <code>inputs</code> beside the task's own, such as{" "}
+    <code>["**", "../../libs/x/**"]</code>. Files that git ignores do not count
+    either, so add <code>^build</code> to <code>deps</code> when a task reads
+    what another package builds.
   </p>
   <p>
     A folder that a package names by its path counts too, even when it is not a
@@ -840,9 +844,14 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     </thead>
     <tbody>
       <tr>
-        <td>npm, Yarn, Bun and pnpm</td>
+        <td>Every kind</td>
+        <td>folders outside the package that its code, its command or the settings files at its top name by a relative path, such as an import of <code>../../shared</code></td>
+        <td>files named the same way, and <code>.editorconfig</code>, <code>mise.toml</code> and <code>.tool-versions</code> of each folder above</td>
+      </tr>
+      <tr>
+        <td>npm, Yarn, Bun, pnpm, Lerna and Rush</td>
         <td>packages that <code>file:</code>, <code>link:</code> or <code>portal:</code> names, overrides and resolutions that lead to a folder, and the packages of the workspace that the package needs</td>
-        <td>patch files, the lockfile and the other workspace-wide files of the root</td>
+        <td>patch files, the lockfile and the other workspace-wide files of the root, and the settings that tools look for in each folder above: of ESLint, Prettier, Biome, Babel, PostCSS, Stylelint and Oxc, <code>.npmrc</code>, <code>.yarnrc.yml</code>, <code>.nvmrc</code> and <code>.browserslistrc</code></td>
       </tr>
       <tr>
         <td>TypeScript</td>
@@ -857,12 +866,12 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       <tr>
         <td>Go</td>
         <td>modules behind <code>replace</code>, and modules of <code>go.work</code> that the sources import</td>
-        <td><code>go.work</code> and <code>go.work.sum</code></td>
+        <td><code>go.work</code> and <code>go.work.sum</code>, and the settings of golangci-lint above</td>
       </tr>
       <tr>
         <td>uv, Poetry and pip</td>
         <td>packages behind <code>path</code> and <code>file:</code>, also in the sources of the workspace above</td>
-        <td>files behind <code>-r</code> and <code>-c</code></td>
+        <td>files behind <code>-r</code> and <code>-c</code>, and the settings that tools look for in each folder above: <code>pyproject.toml</code>, <code>setup.cfg</code>, <code>tox.ini</code>, <code>pytest.ini</code>, <code>conftest.py</code>, those of mypy, Ruff, Flake8 and Pyright, and <code>.python-version</code></td>
       </tr>
       <tr>
         <td>Gradle</td>
@@ -892,7 +901,7 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       <tr>
         <td>Bundler</td>
         <td>gems behind <code>path</code></td>
-        <td>none</td>
+        <td><code>.rubocop.yml</code>, <code>.rspec</code> and <code>.ruby-version</code> of each folder above</td>
       </tr>
       <tr>
         <td>Composer</td>
@@ -902,7 +911,7 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       <tr>
         <td>CMake</td>
         <td>folders behind <code>add_subdirectory</code> and the include folders</td>
-        <td>files behind <code>include</code></td>
+        <td>files behind <code>include</code>, and <code>.clang-format</code> and <code>.clang-tidy</code> above</td>
       </tr>
     </tbody>
   </table>
@@ -924,9 +933,9 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     as before it. A file that cannot be read is named, and the task runs without
     the cache. So does a task without <code>inputs</code> when a manifest in its
     directory names a folder in a way that cannot be worked out, such as a path
-    from an environment variable in <code>Package.swift</code>. A path that no
-    manifest names, such as an import of <code>../../shared/a.js</code>, is not
-    seen: name it in <code>inputs</code>.
+    from an environment variable in <code>Package.swift</code>. A path that the
+    code puts together while it runs is not seen: name it in{" "}
+    <code>inputs</code>.
   </p>
   <p>
     When the key matches a stored passing run, the task is marked{" "}

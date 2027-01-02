@@ -244,7 +244,10 @@ pub(super) fn read(format: Format, text: &str, found: &mut Mentions) {
         Format::Pnpm => yaml(text).map(|yaml| pnpm_of_its_own(&yaml, found)),
         Format::TypeScript => parsed(text).map(|json| type_script(&json, found)),
         Format::Deno => parsed(text).map(|json| every_json(&json, &mut |path| script(path, found))),
-        Format::CargoConfig => tables(text).map(|table| patched(&table, found)),
+        Format::CargoConfig => tables(text).map(|table| {
+            patched(&table, found);
+            vendored(&table, found);
+        }),
         Format::Cargo | Format::Python => tables(text).map(|table| toml_paths(&table, found)),
         Format::Dart | Format::Yaml => yaml(text).map(|yaml| yaml_paths(&yaml, found)),
         Format::Composer => parsed(text).map(|json| composer(&json, found)),
@@ -487,7 +490,27 @@ pub(super) fn pnpm_for_all(text: &str, needs_any: bool, found: &mut Mentions) {
     }
 }
 
-fn script(path: &str, found: &mut Mentions) {
+pub(super) fn language_of(name: &str) -> Option<&'static str> {
+    let (_, end) = name.rsplit_once('.')?;
+    match end {
+        "go" => Some("go"),
+        "py" => Some("python"),
+        "rb" => Some("ruby"),
+        "cjs" | "cts" | "js" | "jsx" | "mjs" | "mts" | "ts" | "tsx" => Some("node"),
+        _ => None,
+    }
+}
+
+pub(super) fn format_of_source(name: &str) -> Option<Format> {
+    Some(match language_of(name)? {
+        "go" => Format::Go,
+        "python" => Format::Python,
+        "ruby" => Format::Code(RUBY),
+        _ => Format::Node,
+    })
+}
+
+pub(super) fn script(path: &str, found: &mut Mentions) {
     let is_script = [".ts", ".tsx", ".mts", ".js", ".jsx", ".mjs"]
         .iter()
         .any(|end| path.ends_with(end));
@@ -495,7 +518,7 @@ fn script(path: &str, found: &mut Mentions) {
     if path.starts_with("..") && is_script && is_plain {
         found.project(path);
     } else {
-        found.seen(path);
+        found.seen_beside(path);
     }
 }
 
@@ -518,7 +541,13 @@ fn type_script(json: &Json, found: &mut Mentions) {
     }
     for part in ["include", "files"] {
         if let Some(paths) = json.get(part) {
-            every_json(paths, &mut |path| script(path, found));
+            every_json(paths, &mut |path| {
+                if found.is_outside {
+                    found.inherited.push(path.to_owned());
+                } else {
+                    script(path, found);
+                }
+            });
         }
     }
     let Some(options) = json.get("compilerOptions") else {
@@ -529,13 +558,24 @@ fn type_script(json: &Json, found: &mut Mentions) {
             every_json(paths, &mut |path| found.seen(path));
         }
     }
+    if let Some(types) = options.get("types") {
+        every_json(types, &mut |path| {
+            if path.starts_with('.') {
+                let names = vec![format!("{path}.d.ts"), path.to_owned()];
+                found.add(vec![names], super::Way::Seen, false);
+            }
+        });
+    }
     let base = options.get("baseUrl").and_then(Json::as_str).unwrap_or(".");
     let aliases = options.get("paths").and_then(Json::as_object);
     for (alias, targets) in aliases.into_iter().flatten() {
         let alias = alias.split('*').next().unwrap_or(alias);
         every_json(targets, &mut |path| {
             let path = format!("{base}/{path}");
-            if found.is_outside {
+            let is_filled = path
+                .split_once('*')
+                .is_some_and(|(_, after)| after.contains('/'));
+            if found.is_outside || is_filled {
                 found.alias(alias, &path);
             } else {
                 found.seen(&path);
@@ -1002,6 +1042,15 @@ fn xcode(text: &str, found: &mut Mentions) {
             "relativePath" | "location" => found.sure(path),
             "path" => found.seen(path),
             _ => {}
+        }
+    }
+}
+
+pub(super) fn vendored(table: &toml::Table, found: &mut Mentions) {
+    let sources = table.get("source").and_then(toml::Value::as_table);
+    for (_, source) in sources.into_iter().flatten() {
+        if let Some(folder) = source.get("directory").and_then(toml::Value::as_str) {
+            found.sure(folder);
         }
     }
 }

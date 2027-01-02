@@ -41,7 +41,7 @@ fn end_of(name: &str) -> &str {
 fn may_name_others(file: &str) -> bool {
     let (folder, name) = file.rsplit_once('/').unwrap_or(("", file));
     let end = end_of(name);
-    if CODE.contains(&end) {
+    if CODE.contains(&end) || name.starts_with("Gemfile") && end != "lock" {
         return true;
     }
     let is_settings = SETTINGS.contains(&end) || name.starts_with('.') && name.ends_with("rc");
@@ -72,6 +72,12 @@ fn is_written(before: &[u8]) -> bool {
         .last()
         .is_some_and(|last| *last == b' ' || *last == b'=');
     is_apart && (ends_with_an_arrow || WRITES.contains(&word_before(before).as_str()))
+}
+
+fn is_seen_from_the_file(after: &[u8]) -> bool {
+    let after = after.get(1..).unwrap_or_default().trim_ascii_start();
+    let after = after.strip_prefix(b",").unwrap_or_default();
+    after.trim_ascii_start().starts_with(b"__FILE__")
 }
 
 fn is_after_a_variable(before: &[u8]) -> bool {
@@ -119,6 +125,10 @@ fn paths(text: &[u8]) -> impl Iterator<Item = (&str, bool)> {
         let is_named = before.last().is_some_and(|last| *last != b'=');
         let is_wanted = is_open && !is_written(before) && (!is_below_a_name || is_named);
         let path = path.split(['?', '#']).next().unwrap_or(path);
+        let path = match path.strip_prefix("../") {
+            Some(path) if is_seen_from_the_file(text.get(end..)?) => path,
+            _ => path,
+        };
         is_wanted.then(|| (whole_folders(path), is_below_a_name))
     })
 }
@@ -283,6 +293,16 @@ mod tests {
             ),
             ("tsconfig.json", "{\"extends\": \"../a.json\"}", &[]),
             ("a.go", "\"../b\"", &[]),
+            (
+                "lib/a.rb",
+                "require File.expand_path('../../../b/c', __FILE__)",
+                &["../b/c"],
+            ),
+            (
+                "Gemfile",
+                "eval_gemfile File.expand_path(\"../../Gemfile.b\", __FILE__)",
+                &["../Gemfile.b"],
+            ),
             ("a.css", "@import url(../b/c.css?x);", &["../b/c.css"]),
         ] {
             assert_eq!(found(file, text), wanted, "{file}: {text}");
