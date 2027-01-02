@@ -44,7 +44,7 @@ pub(crate) use self::serve::Servers;
 use crate::cli::git_toplevel;
 use crate::style::{Style, duration, plural, visible, visible_lines};
 use crate::workspaces::Upstream;
-use crate::workspaces::far::{self, Direct, Place};
+use crate::workspaces::far::{self, Direct, Numbers, Place};
 
 #[derive(Debug, Args)]
 pub(crate) struct Selection {
@@ -445,6 +445,7 @@ impl Beyond {
             .map(|(read, content)| read.far(node, content, loaded, workspace))
             .collect();
         let mut beyond = Vec::new();
+        let mut met = Numbers::default();
         while let Some(far) = left.pop() {
             found.doubt = found.doubt.take().or_else(|| far.doubt.clone());
             let files = far
@@ -455,6 +456,9 @@ impl Beyond {
             let Some(chosen) = &chosen else {
                 continue;
             };
+            if !met.has_new(&far.numbers) {
+                continue;
+            }
             for place in &far.places {
                 if seen.contains(&place.dir) || place.dir.starts_with(own_folder) {
                     continue;
