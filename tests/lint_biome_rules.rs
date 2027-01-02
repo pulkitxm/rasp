@@ -516,6 +516,28 @@ fn a_redirect_becomes_a_redirect() {
 }
 
 #[test]
+fn an_escape_or_a_quote_is_not_written_in_capitals() {
+    stays_as_it_is(
+        "noStringCaseMismatch",
+        "a.js",
+        &[
+            "export const same = name.toUpperCase() === \"ab\\n\";\n",
+            "export const same = name.toUpperCase() === 'a\"b';\n",
+            "export const same = name.toUpperCase() === `a\nb`;\n",
+        ],
+    );
+}
+
+#[test]
+fn an_old_escape_does_not_swallow_the_digit_behind_it() {
+    stays_as_it_is(
+        "noUnnecessaryTemplateExpression",
+        "a.cjs",
+        &["exports.text = `${\"\\1\"}${\"2\"}`;\n"],
+    );
+}
+
+#[test]
 fn the_this_of_a_static_method_is_replaced_only_by_its_own_class() {
     is_no_finding(
         "noThisInStatic",
