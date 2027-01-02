@@ -1209,12 +1209,17 @@ fn ignored_workspaces(root: &Path, config: &KnipConfig) -> Vec<PathBuf> {
         .collect()
 }
 
-fn discover_workspaces(root: &Path, config: &KnipConfig) -> Vec<Ws> {
-    let mut dirs: Vec<(String, PathBuf)> = vec![(".".to_owned(), root.to_path_buf())];
+fn member_manifests(root: &Path, config: &KnipConfig) -> Vec<PathBuf> {
     let patterns = workspace_patterns(root, config);
     let is_shallow = patterns.iter().all(|pattern| !pattern.contains("**"));
-    let manifests = find_configs(root, &[&patterns], !is_shallow).pop();
-    for manifest in manifests.unwrap_or_default() {
+    find_configs(root, &[&patterns], !is_shallow)
+        .pop()
+        .unwrap_or_default()
+}
+
+fn discover_workspaces(root: &Path, config: &KnipConfig) -> Vec<Ws> {
+    let mut dirs: Vec<(String, PathBuf)> = vec![(".".to_owned(), root.to_path_buf())];
+    for manifest in member_manifests(root, config) {
         if let Some(dir) = manifest.parent()
             && dir != root
             && crate::skipped::text(&manifest).is_some_and(|text| {
@@ -4692,7 +4697,28 @@ fn resolver(types: bool) -> Resolver {
     })
 }
 
-pub(crate) fn root_of(start: &Path) -> Result<PathBuf> {
+fn project_apart(root: &Path, start: &Path, config: Option<&Path>) -> Option<PathBuf> {
+    let mut members = None;
+    for folder in start.ancestors().take_while(|folder| *folder != root) {
+        let manifest = folder.join("package.json");
+        if !rasp_write::is_there(&manifest) {
+            continue;
+        }
+        if members.is_none() {
+            let config = config::load(root, config).ok()?;
+            members = Some(member_manifests(root, &config));
+        }
+        if members.as_ref()?.contains(&manifest) {
+            return None;
+        }
+        if is_own_project(&manifest) {
+            return Some(folder.to_path_buf());
+        }
+    }
+    None
+}
+
+pub(crate) fn root_of(start: &Path, config: Option<&Path>) -> Result<PathBuf> {
     let mut dir = Some(start);
     let mut found = None;
     while let Some(current) = dir {
@@ -4707,7 +4733,7 @@ pub(crate) fn root_of(start: &Path) -> Result<PathBuf> {
     if let Ok(ws) = crate::workspaces::Workspace::load(start)
         && rasp_write::is_there(&ws.root.join("package.json"))
     {
-        return Ok(ws.root);
+        return Ok(project_apart(&ws.root, start, config).unwrap_or(ws.root));
     }
     let mut dir = Some(start);
     while let Some(current) = dir {

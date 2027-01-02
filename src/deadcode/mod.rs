@@ -301,22 +301,34 @@ fn projects_of(
     found
 }
 
-fn project_root(target: &Target) -> Option<PathBuf> {
+fn project_root(args: &DeadcodeArgs, target: &Target) -> Option<PathBuf> {
+    #[cfg(not(feature = "js"))]
+    let _ = args;
     match target.lang {
         #[cfg(feature = "js")]
-        Lang::Js if !target.discovered => js::root_of(&target.root).ok(),
+        Lang::Js if !target.discovered => js::root_of(&target.root, args.config.as_deref()).ok(),
         Lang::Rust => rust::manifest_root(&target.root),
         _ => Some(target.root.clone()),
     }
 }
 
-fn once_each(found: Vec<Target>) -> Vec<Target> {
+fn is_part_of_another(target: &Target, root: &Path) -> bool {
+    #[cfg(not(feature = "js"))]
+    let _ = root;
+    match target.lang {
+        #[cfg(feature = "js")]
+        Lang::Js => target.discovered || !js::is_own_project(&root.join("package.json")),
+        _ => false,
+    }
+}
+
+fn once_each(args: &DeadcodeArgs, found: Vec<Target>) -> Vec<Target> {
     let (python, others): (Vec<Target>, Vec<Target>) = found
         .into_iter()
         .partition(|target| target.lang == Lang::Python);
     let (mut projects, nowhere): (Vec<_>, Vec<_>) = others
         .into_iter()
-        .map(|target| (project_root(&target), target))
+        .map(|target| (project_root(args, &target), target))
         .partition(|(root, _)| root.is_some());
     let mut kept: Vec<(Option<PathBuf>, Target)> = Vec::new();
     projects.sort_by_key(|(root, _)| root.as_ref().map(|root| root.components().count()));
@@ -324,7 +336,9 @@ fn once_each(found: Vec<Target>) -> Vec<Target> {
         let is_known = kept.iter().any(|(known, other)| {
             other.lang == target.lang
                 && match (&root, known) {
-                    (Some(root), Some(known)) if target.lang == Lang::Js => root.starts_with(known),
+                    (Some(root), Some(known)) if is_part_of_another(&target, root) => {
+                        root.starts_with(known)
+                    }
                     (Some(root), Some(known)) => root == known,
                     (None, _) => true,
                     (Some(_), None) => false,
@@ -363,7 +377,7 @@ fn targets(args: &DeadcodeArgs, base: &Path, paths: &[PathBuf]) -> Vec<Target> {
             .iter()
             .flat_map(|folder| projects_of(folder, &requested, &args.lang, looks_deeper)),
     );
-    once_each(found)
+    once_each(args, found)
 }
 
 fn requested(args: &DeadcodeArgs) -> Vec<Lang> {
@@ -508,7 +522,7 @@ fn analyze_js(args: &DeadcodeArgs, target: &Target) -> Result<(PathBuf, js::Anal
     let root = if target.discovered {
         target.root.clone()
     } else {
-        js::root_of(&target.root)?
+        js::root_of(&target.root, args.config.as_deref())?
     };
     let options = js::Options {
         config: args.config.clone(),

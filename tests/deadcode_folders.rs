@@ -119,6 +119,61 @@ fn a_project_that_several_named_folders_belong_to_is_analyzed_once() {
 }
 
 #[test]
+fn a_named_folder_outside_the_workspace_around_it_is_a_project_of_its_own() {
+    let root = "{ \"name\": \"r\", \"private\": true, \"workspaces\": [\"packages/*\"] }\n";
+    let workspace =
+        "[workspace]\nresolver = \"2\"\nmembers = [\"crates/*\"]\nexclude = [\"fuzz\"]\n";
+    let dir = project(&[
+        ("package.json", root),
+        ("Cargo.toml", workspace),
+        ("packages/a/package.json", &package("one")),
+        ("packages/a/index.js", JS),
+        ("tools/x/package.json", &package("two")),
+        ("tools/x/index.js", JS),
+        ("crates/a/Cargo.toml", &cargo("three")),
+        ("crates/a/src/main.rs", RUST),
+        ("fuzz/Cargo.toml", &cargo("four")),
+        ("fuzz/src/main.rs", RUST),
+        ("loose/Cargo.toml", &cargo("five")),
+        ("loose/src/main.rs", RUST),
+    ]);
+    for (folder, found) in [
+        ("tools/x", "tools/x/package.json two"),
+        ("fuzz", "fuzz/Cargo.toml four"),
+        ("loose", "loose/Cargo.toml five"),
+        ("packages/a", "packages/a/package.json one"),
+        ("crates/a", "crates/a/Cargo.toml three"),
+    ] {
+        assert_eq!(unused(dir.path(), &[folder]), [found], "{folder}");
+        let code = deadcode(dir.path(), &[folder]).status.code();
+        assert_eq!(code, Some(1), "{folder}");
+        let (_, in_it) = found.rsplit_once('/').unwrap();
+        let inside = dir.path().join(folder);
+        assert_eq!(deadcode(&inside, &[]).status.code(), Some(1), "{folder}");
+        if !folder.ends_with("/a") {
+            assert_eq!(unused(&inside, &[]), [in_it], "{folder}");
+        }
+    }
+    assert_eq!(
+        unused(dir.path(), &["fuzz", "crates/a", "tools/x", "packages/a"]),
+        [
+            "crates/a/Cargo.toml three",
+            "fuzz/Cargo.toml four",
+            "packages/a/package.json one",
+            "tools/x/package.json two",
+        ]
+    );
+    assert_eq!(
+        unused(dir.path(), &["tools/x", "."]),
+        [
+            "crates/a/Cargo.toml three",
+            "packages/a/package.json one",
+            "tools/x/package.json two",
+        ]
+    );
+}
+
+#[test]
 fn fixing_several_named_folders_changes_each_of_them() {
     let dir = project(&[
         ("api/Cargo.toml", &cargo("one")),
