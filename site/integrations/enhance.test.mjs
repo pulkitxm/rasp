@@ -46,8 +46,34 @@ describe("enhance", () => {
     expect(html).toContain(
       '<code class="token">--include-entry-exports</code>',
     );
-    expect(html).toContain("<code>rasp check --fix</code>");
+    expect(html).toContain(
+      '<code>rasp check <span class="option">--fix</span></code>',
+    );
     expect(parse(html).querySelector("pre code.token")).toBeNull();
+  });
+
+  test("keeps every option of inline code in one piece", () => {
+    const html = enhance(
+      page(
+        '<p><code>rasp run --force -j 4 a-b &lt;x-y&gt; --level=low</code> <code><a href="/">rasp --dry-run</a> -</code></p><pre><code>rasp run --force</code></pre>',
+      ),
+    );
+    const root = parse(html);
+    expect(root.querySelectorAll(".option").map((node) => node.text)).toEqual([
+      "--force",
+      "-j",
+      "--level=low",
+      "--dry-run",
+    ]);
+    expect(root.querySelector("p").text).toBe(
+      "rasp run --force -j 4 a-b <x-y> --level=low rasp --dry-run -",
+    );
+    expect(root.querySelector("p a").getAttribute("href")).toBe("/");
+  });
+
+  test("keeps options together on a page without an article", () => {
+    const html = enhance("<html><body><code>a --b-c</code></body></html>");
+    expect(html).toContain('<span class="option">--b-c</span>');
   });
 
   test("marks single-token code longer than 30 characters separately", () => {

@@ -86,6 +86,9 @@ kbd {
   font-size: 0.85em;
   overflow-wrap: break-word;
 }
+code .option {
+  white-space: nowrap;
+}
 pre {
   margin: 0;
   overflow-x: auto;

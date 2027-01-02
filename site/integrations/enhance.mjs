@@ -42,6 +42,7 @@ const desktopColumn = 608;
 const reportColumn = 960;
 const tallTable = 20;
 const longestTerm = 23;
+const optionInCode = /(?<!\S)-[^\s<]{1,29}(?!\S)/g;
 
 function columnsOf(rows) {
   const labels = [];
@@ -163,14 +164,33 @@ function narrowest(rows) {
   return columns.reduce((sum, width) => sum + width, 0);
 }
 
+function keepOptionsTogether(root) {
+  let count = 0;
+  for (const code of root.querySelectorAll("code")) {
+    if (code.closest("pre") || !/\s/.test(code.text)) continue;
+    const parts = code.innerHTML.split(/(<[^>]*>)/);
+    const kept = parts.map((part, index) =>
+      index % 2
+        ? part
+        : part.replaceAll(optionInCode, (option) => {
+            count += 1;
+            return `<span class="option">${option}</span>`;
+          }),
+    );
+    code.set_content(kept.join(""));
+  }
+  return count > 0;
+}
+
 export function enhance(html) {
   const root = parse(html, {
     comment: false,
     blockTextElements: { script: true, noscript: true, style: true },
   });
+  const hasOptions = keepOptionsTogether(root);
   const article = root.querySelector("article.prose");
   if (!article) {
-    return html;
+    return hasOptions ? root.toString() : html;
   }
   const used = new Set(
     root.querySelectorAll("[id]").map((element) => element.id),
