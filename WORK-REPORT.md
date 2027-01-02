@@ -53,6 +53,24 @@ That is 20 to 25 ms more for each task of a first run, beside tasks that take se
 
 clippy at 604da5e5 is red in four places (my patches add none). The second clippy job of CI stops at crates/rasp-oxc-linter/src/loader/partial_loader/mod.rs:219, `to_ascii_lowercase` is a disallowed method there (use cow_to_ascii_lowercase). Three are in src/fmt/biome/kept.rs: line 189 `line_after` (similar_names), line 177 unsequenced read of `at` in the condition of the loop (mixed_read_write_in_expression), line 241 `wanted: Vec<Comment>` is not consumed (needless_pass_by_value).
 
+## The cached tasks that are still wrong, by kind
+
+Table of 136 random projects and 8,877 observations (604da5e5 in its state before the freeze, far folders unchanged since). 0.1.10: 1,583 wrong, now 87. Of these, 35 come from a `build.rs` that reads a file nobody declares, which rasp cannot know. The other 52 are below. I built each kind again by hand with the frozen code: every one is real, and in every one the line with `inputs` in the rasp.toml of the package makes the task run again.
+
+| Where | Kind | Number | Small example (package `app`) | What helps today |
+| --- | --- | --- | --- | --- |
+| git | Gradle, a script named with `$rootDir` | 4 | `app/build.gradle`: `apply from: "$rootDir/gradle-common/x.gradle"`, x.gradle changes | `inputs = ["**", "../gradle-common/**"]` |
+| git | `rust-toolchain.toml` above a crate without `[workspace]` | 3 | `rust-toolchain.toml` beside `app/`, its channel changes | `inputs = ["**", "../rust-toolchain.toml"]` |
+| no git | the same `rust-toolchain.toml` | 4 | as above | as above |
+| no git | .NET, files above the project | 20 | `Directory.Build.props` or `nuget.config` beside `app/` | `inputs = ["**", "../Directory.Build.props"]`, or `git init` |
+| no git | Gradle, settings and version catalog above | 12 | `gradle/libs.versions.toml` beside `app/` | `inputs = ["**", "../gradle/**"]`, or `git init` |
+| no git | Cargo, `[patch]` at the top | 6 | `pt = { path = "third/pt" }` in the top Cargo.toml, `third/pt` changes | `inputs = ["**", "../third/**"]`, or `git init` |
+| no git | npm and Bun, `overrides` at the top | 3 | `"ov": "file:./vendor/ov"` in the top package.json, `vendor/ov` changes | `inputs = ["**", "../vendor/**"]`, or `git init` |
+
+The last four kinds (41) have one cause: rasp.toml lies in the package and there is no `.git`, so rasp does not look above the package. Tried: with `.git` all four are right. That is the case of a Docker build without `.git` and of a source archive. 0.1.10 is wrong in all seven rows, nothing here is new. First for 0.2.0: look above without `.git` too (41), then `$rootDir` (4), then `rust-toolchain.toml` (7).
+
+Kinds that my random projects do not hold or hold rarely, each found by hand and also wrong in 0.1.10: a package that is first read in part and then named in full by another (F7), `extends` of a tsconfig package that only the root package.json names, `project(":core")` given in `subprojects {}` of the root build file, `${lib}` in the artifactId of Maven, an alias used only in .scss, an alias that begins with a colon.
+
 ## The frozen code, built and tried (12:05 UTC)
 
 Program of 64de31d2 (the same code as 3f8dd1408) with the two patches for the time, as in 46b0a772, and the patch for point 38 on top:
