@@ -1,3 +1,4 @@
+use std::cell::LazyCell;
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -474,10 +475,10 @@ fn risky_rules(
         .into_iter()
         .filter(|(_, is_risky)| is_risky(path, source, found))
         .map(|(rule, _)| rule);
-    let is_marked = has_marked_parts(source);
+    let is_marked = LazyCell::new(|| has_marked_parts(source));
     let reaching = found
         .iter()
-        .filter(|found| is_marked && reaches_out_of_a_part(found))
+        .filter(|found| reaches_out_of_a_part(found) && *is_marked)
         .filter_map(|found| found.secondary_code().map(SecondaryCode::as_str));
     let rules: BTreeSet<&str> = risky.chain(reaching).collect();
     rules
