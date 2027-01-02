@@ -14,7 +14,7 @@ use biome_js_semantic::SemanticModel;
 use biome_js_syntax::{
     AnyJsExportNamedSpecifier, JsExport, JsExportNamedClause, JsExportNamedFromClause,
     JsExportNamedFromSpecifier, JsExportNamedFromSpecifierList, JsExportNamedSpecifierList,
-    JsSyntaxToken, T,
+    JsSyntaxKind, JsSyntaxToken, T,
 };
 use biome_languages::JsFileSource;
 use biome_rowan::{
@@ -145,6 +145,10 @@ impl Rule for UseExportType {
             return None;
         }
         let export_named_clause = ctx.query();
+        let mut ancestors = export_named_clause.syntax().ancestors();
+        if ancestors.any(|node| node.kind() == JsSyntaxKind::TS_MODULE_BLOCK) {
+            return None;
+        }
         let style = ctx.options().style.unwrap_or_default();
         match export_named_clause {
             AnyJsExportNamedClause::JsExportNamedClause(clause) => {

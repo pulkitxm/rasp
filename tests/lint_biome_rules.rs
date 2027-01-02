@@ -538,6 +538,12 @@ fn a_response_is_rewritten_only_when_the_static_method_does_the_same() {
 }
 
 #[test]
+fn an_export_in_a_namespace_is_no_type_export() {
+    let text = "declare module \"till\" {\n  interface Till {}\n  export { Till };\n}\n";
+    assert_eq!(places("useExportType", &[("a.d.ts", text)]), Places::new());
+}
+
+#[test]
 fn a_function_that_makes_objects_stays_a_function() {
     let text = "const Shop = function () {};\nexport const shop = new Shop();\nconst Till = function () {};\nTill.prototype.open = 1;\nlib.Desk = function () {};\nlib.Desk.prototype.open = 1;\nclass Small extends lib.Lamp {}\nlib.Lamp = function () {};\nexport { Small };\n";
     assert_eq!(places("useArrowFunction", &[("a.js", text)]), Places::new());
