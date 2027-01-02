@@ -129,6 +129,11 @@ fn function_type_text(member: &TSSignature, ctx: &LintContext<'_>) -> Option<(Sp
     Some((span, suggestion))
 }
 
+fn line_end(ctx: &LintContext<'_>) -> &'static str {
+    let first = ctx.source_text().lines().next().map_or(0, str::len);
+    if ctx.source_text()[first..].starts_with("\r\n") { "\r\n" } else { "\n" }
+}
+
 fn check_interface<'a>(
     decl: &TSInterfaceDeclaration<'a>,
     node: &AstNode<'a>,
@@ -168,7 +173,7 @@ fn check_interface<'a>(
             .filter(|comment| !span.contains_inclusive(comment.span))
         {
             replacement.push_str(ctx.source_range(comment.span));
-            replacement.push('\n');
+            replacement.push_str(line_end(ctx));
         }
         replacement.push_str(keyword);
         replacement.push(' ');
@@ -211,7 +216,7 @@ fn check_type_literal<'a>(literal: &TSTypeLiteral<'a>, node: &AstNode<'a>, ctx: 
             replacement.push_str(ctx.source_range(comment.span));
             let ends_line =
                 comment.is_line() || ctx.source_range(between).contains(is_line_terminator);
-            replacement.push(if ends_line { '\n' } else { ' ' });
+            replacement.push_str(if ends_line { line_end(ctx) } else { " " });
         }
         if needs_parens {
             replacement.push('(');

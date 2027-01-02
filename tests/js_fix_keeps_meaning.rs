@@ -522,25 +522,29 @@ fn written_by_any_fix(rule: &str, name: &str, source: &str) -> String {
 
 #[test]
 fn no_fix_writes_code_behind_a_line_comment() {
-    for (rule, source) in [
+    for (rule, source, fixed) in [
         (
             "typescript/consistent-generic-constructors",
             "export const a // names\n: Map<string, number> = new Map();\n",
+            "export const a // names\n = new Map<string, number>();\n",
         ),
         (
             "typescript/prefer-function-type",
             "export type Name = { (): string // the name\n};\n",
+            "export type Name = // the name\n() => string;\n",
         ),
         (
             "sort-keys",
+            "export const a = { a: 1, c: 2, // two\nb: 3 };\n",
             "export const a = { a: 1, c: 2, // two\nb: 3 };\n",
         ),
         (
             "typescript/prefer-function-type",
             "export type Name = {\r\n  (): string; // the name\r\n};\r\n",
+            "export type Name = // the name\r\n() => string;\r\n",
         ),
     ] {
-        assert_eq!(written_by_any_fix(rule, "a.ts", source), source, "{rule}");
+        assert_eq!(written_by_any_fix(rule, "a.ts", source), fixed, "{rule}");
     }
 }
 
