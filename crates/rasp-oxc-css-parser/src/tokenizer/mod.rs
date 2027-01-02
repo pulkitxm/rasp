@@ -97,6 +97,13 @@ pub struct TokenizerState<'a> {
     pub(crate) line_comments_seen: usize,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Place {
+    offset: u32,
+    line_comments: bool,
+    sass_interpolation_depth: u32,
+}
+
 impl TokenizerState<'_> {
     pub(crate) fn offset(&self) -> u32 {
         self.chars.offset
@@ -208,6 +215,19 @@ impl<'a> Tokenizer<'a> {
     #[inline]
     pub fn bump_without_ws_or_comments(&mut self) -> PResult<TokenWithSpan<'a>> {
         self.next()
+    }
+
+    pub(crate) fn place(&self) -> Place {
+        Place {
+            offset: self.current_offset(),
+            line_comments: self.state.line_comments,
+            sass_interpolation_depth: self.state.sass_interpolation_depth,
+        }
+    }
+
+    pub(crate) fn skip_to(&mut self, offset: u32) {
+        debug_assert!(self.state.chars.offset <= offset);
+        self.state.chars.offset = offset;
     }
 
     /// Resume lexing at `offset`, an ASCII position inside the token last lexed.

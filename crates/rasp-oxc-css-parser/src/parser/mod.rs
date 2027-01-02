@@ -1,6 +1,7 @@
 use self::{
     attempt::{Attempt, FailedAttempts, StartedAttempt},
     state::ParserState,
+    token_seq::ReadParens,
 };
 use crate::{
     ParserOptions,
@@ -550,6 +551,7 @@ pub struct Parser<'a> {
     complex_child_scratch: Vec<ComplexSelectorChild<'a>>,
     simple_selector_scratch: Vec<SimpleSelector<'a>>,
     failed_attempts: FailedAttempts<'a>,
+    read_parens: ReadParens<'a>,
 }
 
 impl<'a> Parser<'a> {
@@ -575,6 +577,7 @@ impl<'a> Parser<'a> {
             complex_child_scratch: Vec::new(),
             simple_selector_scratch: Vec::new(),
             failed_attempts: FailedAttempts::default(),
+            read_parens: ReadParens::default(),
         }
     }
 
