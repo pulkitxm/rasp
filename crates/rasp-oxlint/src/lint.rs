@@ -45,7 +45,6 @@ pub struct CliRunner {
 
 #[derive(Debug, Clone)]
 pub struct LeftOut {
-    pub rules: Option<usize>,
     pub names: Vec<String>,
     pub type_check: bool,
     pub unused_directives: bool,
@@ -390,8 +389,7 @@ impl CliRunner {
             || chosen.needs_modules()
             || nested_configs.values().any(|config| config.plugins().has_import());
 
-        let config_store = ConfigStore::new(lint_config, nested_configs, external_plugin_store)
-            .with_chosen_typed_rules(chosen.typed());
+        let config_store = ConfigStore::new(lint_config, nested_configs, external_plugin_store);
         let type_check_only = self.options.type_check_only;
         let mut type_aware = config_store.type_aware_enabled();
         let mut type_check = config_store.type_check_enabled();
@@ -435,7 +433,6 @@ impl CliRunner {
         {
             left_out = true;
             _ = slot.set(LeftOut {
-                rules: Some(typed.len()),
                 names: typed,
                 type_check: false,
                 unused_directives: config_store
@@ -450,20 +447,15 @@ impl CliRunner {
             && let Some(slot) = &self.left_out
             && try_find_tsgolint_executable(&self.cwd).is_err()
         {
-            let has_typed_rules = config_store.has_tsgolint_rules();
-            let rules = config_store
-                .number_of_rules(true)
-                .zip(config_store.number_of_rules(false))
-                .map(|(all, untyped)| all.saturating_sub(untyped))
-                .filter(|rules| *rules > 0 || !has_typed_rules);
-            if type_check || has_typed_rules {
+            let names = config_store
+                .typed_rules_of(files_to_lint.iter().map(|path| Path::new(path.as_ref())));
+            if type_check || !names.is_empty() {
                 left_out = true;
                 let unused_directives = config_store
                     .report_unused_disable_directives()
                     .is_some_and(AllowWarnDeny::is_warn_deny);
                 _ = slot.set(LeftOut {
-                    rules,
-                    names: config_store.tsgolint_rules(),
+                    names,
                     type_check,
                     unused_directives,
                     types_are_off: false,
