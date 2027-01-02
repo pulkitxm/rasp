@@ -142,7 +142,7 @@ class RustTest(unittest.TestCase):
 
     def test_a_count_far_from_the_others_does_not_decide_about_fmt_rust(self):
         def measured(name):
-            counts = iter([900, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1400])
+            counts = iter([900, 900, 1000, 1000, 1000, 1000, 1000, 1000, 1400])
             cpus = Queue()
             cpus.put(0)
             with (
