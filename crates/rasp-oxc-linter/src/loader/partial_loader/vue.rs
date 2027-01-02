@@ -1,13 +1,8 @@
-use memchr::memmem::{Finder, FinderRev};
-
 use oxc_span::SourceType;
 
 use crate::frameworks::FrameworkOptions;
 
-use super::{
-    COMMENT_END, COMMENT_START, JavaScriptSource, SCRIPT_END, SCRIPT_START,
-    find_script_closing_angle, find_script_start,
-};
+use super::{JavaScriptSource, find_script_closing_angle, find_script_end, find_script_start};
 
 pub struct VuePartialLoader<'a> {
     source_text: &'a str,
@@ -45,20 +40,12 @@ impl<'a> VuePartialLoader<'a> {
 
     /// Find the next `<script>` block, starting at offset `pointer`, and advance `pointer` past it.
     fn parse_script(&self, pointer: &mut usize) -> Option<JavaScriptSource> {
-        let script_start_finder = Finder::new(SCRIPT_START);
-        let comment_start_finder = FinderRev::new(COMMENT_START);
-        let comment_end_finder: Finder<'_> = Finder::new(COMMENT_END);
         // find opening "<script"
-        *pointer += find_script_start(
-            self.source_text,
-            *pointer,
-            &script_start_finder,
-            &comment_start_finder,
-            &comment_end_finder,
-        )?;
+        *pointer += find_script_start(self.source_text, *pointer)?;
 
         // skip `<script-`
-        if !self.source_text[*pointer..].starts_with([' ', '>']) {
+        if !self.source_text[*pointer..].starts_with(|c: char| c.is_ascii_whitespace() || c == '>')
+        {
             return self.parse_script(pointer);
         }
 
@@ -85,10 +72,9 @@ impl<'a> VuePartialLoader<'a> {
         let js_start = *pointer;
 
         // find "</script>"
-        let script_end_finder: Finder<'_> = Finder::new(SCRIPT_END);
-        let offset = script_end_finder.find(&self.source_text.as_bytes()[*pointer..])?;
+        let (offset, end) = find_script_end(&self.source_text[*pointer..])?;
         let js_end = *pointer + offset;
-        *pointer += offset + SCRIPT_END.len();
+        *pointer += end;
 
         // NOTE: loader checked that source_text.len() is less than u32::MAX
         #[expect(clippy::cast_possible_truncation)]

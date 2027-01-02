@@ -1,13 +1,14 @@
-use memchr::memmem::{Finder, FinderRev};
+use memchr::memmem;
 
 use oxc_span::SourceType;
 
 use crate::loader::JavaScriptSource;
 
 use super::{
-    AttributeValue, COMMENT_END, COMMENT_START, SCRIPT_END, SCRIPT_START, find_attribute,
-    find_script_closing_angle, find_script_start,
+    AttributeValue, find_attribute, find_script_closing_angle, find_script_end, find_script_start,
 };
+
+const SCRIPT_CLOSE: &str = "</script";
 
 pub struct SveltePartialLoader<'a> {
     source_text: &'a str,
@@ -45,19 +46,9 @@ impl<'a> SveltePartialLoader<'a> {
 
     /// Find the next `<script>` block, starting at offset `pointer`, and advance `pointer` past it.
     fn parse_script(&self, pointer: &mut usize) -> Option<JavaScriptSource> {
-        let script_start_finder = Finder::new(SCRIPT_START);
-        let script_end_finder = Finder::new(SCRIPT_END);
-        let comment_start_finder = FinderRev::new(COMMENT_START);
-        let comment_end_finder: Finder<'_> = Finder::new(COMMENT_END);
         loop {
             // find opening "<script"
-            *pointer += find_script_start(
-                self.source_text,
-                *pointer,
-                &script_start_finder,
-                &comment_start_finder,
-                &comment_end_finder,
-            )?;
+            *pointer += find_script_start(self.source_text, *pointer)?;
 
             // skip `<script-...>` tags and keep searching for a real `<script>` block
             let is_script_tag_boundary = self.source_text[*pointer..]
@@ -86,14 +77,23 @@ impl<'a> SveltePartialLoader<'a> {
             let js_start = *pointer;
 
             // find "</script>"
-            let offset = script_end_finder.find(&self.source_text.as_bytes()[*pointer..])?;
+            let (offset, end) = Self::find_script_end(&self.source_text[*pointer..])?;
             let js_end = *pointer + offset;
-            *pointer += offset + SCRIPT_END.len();
+            *pointer += end;
 
             // NOTE: loader checked that source_text.len() is less than u32::MAX
             #[expect(clippy::cast_possible_truncation)]
             return Some(JavaScriptSource::partial(source_type, js_start as u32, js_end as u32));
         }
+    }
+
+    fn find_script_end(text: &str) -> Option<(usize, usize)> {
+        memmem::find_iter(text.as_bytes(), SCRIPT_CLOSE)
+            .find_map(|start| {
+                let rest = text[start + SCRIPT_CLOSE.len()..].trim_start();
+                rest.starts_with('>').then(|| (start, text.len() - rest.len() + 1))
+            })
+            .or_else(|| find_script_end(text))
     }
 
     fn extract_lang_attribute(content: &str) -> &str {
