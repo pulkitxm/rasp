@@ -205,9 +205,7 @@ impl Files {
 
     fn save(&self) -> Result<()> {
         self.save_on_trial()?;
-        for path in self.changed.keys() {
-            crate::write::keep(path);
-        }
+        crate::write::keep_all(self.changed.keys().map(PathBuf::as_path));
         Ok(())
     }
 
@@ -385,9 +383,7 @@ struct Originals(Vec<Original>);
 
 impl Originals {
     fn keep(&self) {
-        for file in &self.0 {
-            crate::write::keep(&file.path);
-        }
+        crate::write::keep_all(self.0.iter().map(|file| file.path.as_path()));
     }
 
     #[cfg(feature = "js")]

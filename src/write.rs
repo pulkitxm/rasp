@@ -83,7 +83,14 @@ fn whole_text(path: &Path) -> io::Result<Option<String>> {
 }
 
 pub(crate) fn keep(path: &Path) {
-    drop(trials().remove(path));
+    keep_all(std::iter::once(path));
+}
+
+pub(crate) fn keep_all<'a>(paths: impl Iterator<Item = &'a Path>) {
+    let mut trials = trials();
+    for path in paths {
+        drop(trials.remove(path));
+    }
 }
 
 pub(crate) fn take_back(path: &Path) -> io::Result<()> {
@@ -394,4 +401,18 @@ pub(crate) fn settling_names() -> Writers {
 pub(crate) fn formatted() -> Writers {
     crate::child::watch_signals();
     Writers::of_whole_texts()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+    use std::sync::TryLockError;
+
+    #[test]
+    fn no_stop_comes_between_the_files_of_a_move_that_is_kept() {
+        let paths = ["old.json", "rasp.toml"].map(Path::new);
+        let is_locked = || matches!(super::TRIALS.try_lock(), Err(TryLockError::WouldBlock));
+        let under_one_lock = |_: &&Path| assert!(is_locked());
+        super::keep_all(paths.into_iter().inspect(under_one_lock));
+    }
 }
