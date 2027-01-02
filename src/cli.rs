@@ -1213,7 +1213,12 @@ impl Setup {
         if code != 0 || self.exits_zero() {
             return Ok(code);
         }
-        for diagnostic in found.iter().filter(|one| one.severity == Severity::Warn) {
+        let warnings = found.iter().filter(|one| one.severity == Severity::Warn);
+        let mut last = None;
+        for diagnostic in warnings {
+            if last.replace(&diagnostic.path) == Some(&diagnostic.path) {
+                continue;
+            }
             let path = self.root.join(&diagnostic.path);
             let home = self.tree.home(path.parent().unwrap_or(&self.root))?;
             if home.config.lint.deny_warnings {

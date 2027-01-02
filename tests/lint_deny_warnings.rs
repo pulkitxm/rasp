@@ -219,7 +219,7 @@ fn a_package_that_denies_warnings_does_so_from_every_folder() {
     std::fs::create_dir_all(root.join("web")).unwrap();
     std::fs::write(root.join("rasp.toml"), "").unwrap();
     std::fs::write(root.join("web/rasp.toml"), DENIED).unwrap();
-    std::fs::write(root.join("index.js"), "const unused = 1;\n").unwrap();
+    std::fs::write(root.join("index.js"), "const one = 1;\nconst two = 2;\n").unwrap();
     let (text, code) = lint(&root, &[]);
     assert_eq!(code, Some(0), "only the package denies them\n{text}");
 
