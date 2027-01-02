@@ -68,6 +68,9 @@ fn root_project(
     // `pyproject.toml` file for every Python file later on, so these act as the
     // "default" settings.)
     let start = stdin_filename.map_or_else(|| cwd.clone(), fs::normalize_path);
+    for folder in start.ancestors() {
+        rasp_write::refuse_a_pipe(&folder.join("pyproject.toml"))?;
+    }
     if let Some(pyproject) = pyproject::find_settings_toml(&start)? {
         debug!(
             "Using configuration file (via parent) at: {}",

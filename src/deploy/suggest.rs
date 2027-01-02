@@ -144,7 +144,7 @@ fn of_a_wrangler_file(root: &Path) -> Option<String> {
             .iter()
             .map(|name| folder.join(name))
             .find(|file| file.is_file())?;
-        Some((folder, std::fs::read_to_string(file).ok()?))
+        Some((folder, crate::engine::read_text(file).ok()?))
     })?;
     let recipe = if text.contains("pages_build_output_dir") {
         "cloudflare-pages"
@@ -393,7 +393,7 @@ fn of_the_hosted_ci(root: &Path) -> Option<String> {
 }
 
 fn of_a_hosted_file(root: &Path, file: &Path) -> Option<String> {
-    let text = std::fs::read_to_string(file).ok()?;
+    let text = crate::engine::read_text(file).ok()?;
     let present: Vec<(Regex, &Service)> = SERVICES
         .iter()
         .filter(|service| text.contains(service.word))
@@ -465,7 +465,7 @@ fn of_a_hosted_file(root: &Path, file: &Path) -> Option<String> {
 }
 
 fn of_a_script(root: &Path) -> Option<String> {
-    let text = std::fs::read_to_string(root.join("package.json")).ok()?;
+    let text = crate::engine::read_text(root.join("package.json")).ok()?;
     let package: serde_json::Value = serde_json::from_str(&text).ok()?;
     _ = package.get("scripts")?.get("deploy")?.as_str()?;
     let runs = [

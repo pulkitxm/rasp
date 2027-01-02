@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 use crate::free::once_let_go;
+use crate::pipe::{bytes_of_file, text_of_file};
 use crate::preview;
 use crate::turns::Turn;
 use crate::unread::although_replaced;
@@ -84,23 +85,23 @@ fn from_disk<T>(path: &Path, read: impl Fn(&Path) -> io::Result<T>) -> io::Resul
 
 pub fn read_disk(path: impl AsRef<Path>) -> io::Result<Vec<u8>> {
     let path = path.as_ref();
-    once_let_go(path, || std::fs::read(path))
+    once_let_go(path, || bytes_of_file(path))
 }
 
 pub fn read_disk_to_string(path: impl AsRef<Path>) -> io::Result<String> {
     let path = path.as_ref();
-    once_let_go(path, || std::fs::read_to_string(path))
+    once_let_go(path, || text_of_file(path))
 }
 
 pub fn read(path: &Path) -> io::Result<Vec<u8>> {
-    held(path).map_or_else(|| from_disk(path, |path| std::fs::read(path)), Ok)
+    held(path).map_or_else(|| from_disk(path, bytes_of_file), Ok)
 }
 
 pub fn read_to_string(path: &Path) -> io::Result<String> {
     match held(path) {
         Some(contents) => String::from_utf8(contents)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error)),
-        None => from_disk(path, |path| std::fs::read_to_string(path)),
+        None => from_disk(path, text_of_file),
     }
 }
 
