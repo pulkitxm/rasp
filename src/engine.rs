@@ -2680,10 +2680,8 @@ impl FilePlan<'_> {
         run("final-newline", &|o| rules::final_newline(&ctx, o));
         run("no-crlf", &|o| rules::no_crlf(&ctx, o));
         run("todo-comments", &|o| rules::todo_comments(&ctx, o));
-        if lang == Lang::Json {
-            run("json-syntax", &|o| rules::json_syntax(&ctx, o));
-        }
         if matches!(lang, Lang::Json | Lang::Jsonc) {
+            run(JSON_SYNTAX, &|o| rules::json_syntax(&ctx, o));
             run("json-duplicate-keys", &|o| {
                 unsearched.set(rules::json_duplicate_keys(&ctx, o));
             });
@@ -2699,7 +2697,8 @@ impl FilePlan<'_> {
                 o,
             );
         });
-        if let Some(finding) = unsearched.take() {
+        let is_unread = out.iter().any(|(rule, ..)| rule == JSON_SYNTAX);
+        if let Some(finding) = unsearched.take().filter(|_| !is_unread) {
             out.push(("json-duplicate-keys".to_owned(), Severity::Warn, finding));
         }
         if self.plan.uses_rules_by_language {

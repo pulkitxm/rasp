@@ -654,17 +654,73 @@ fn a_settings_file_with_comments_that_cannot_be_read_is_named() {
         ("good.jsonc", "{ // tea\n  \"strict\": true,\n}\n"),
     ];
     let run = compact(project(&files).path(), &[]);
+    assert_eq!(run.code, Some(1), "{}", run.both());
+    for name in ["tsconfig.json:2:18", "a.jsonc:2:18"] {
+        let told = format!("{name}: error [json-syntax] invalid JSON: ");
+        assert!(run.stdout.contains(&told), "{}", run.both());
+    }
+    assert_eq!(run.stdout.lines().count(), 3, "{}", run.both());
+    let off = ("rasp.toml", "[rules]\njson-syntax = \"off\"\n");
+    let run = compact(project(&[&files[..], &[off]].concat()).path(), &[]);
     assert_eq!(run.code, Some(0), "{}", run.both());
     for name in ["tsconfig.json:2:18", "a.jsonc:2:18"] {
         let told = format!("{name}: warning [json-duplicate-keys] not checked");
         assert!(run.stdout.contains(&told), "{}", run.both());
     }
-    assert_eq!(
-        run.stdout.matches("not checked").count(),
-        2,
-        "{}",
-        run.both()
-    );
+}
+
+#[test]
+fn a_settings_file_that_does_not_parse_beside_its_comments_is_an_error() {
+    for (name, text) in [
+        ("tsconfig.json", "{ \"a\": }\n"),
+        ("tsconfig.build.json", "{ \"a\": 1 \"b\": 2 }\n"),
+        ("a.jsonc", "{ \"a\": [1, 2 }\n"),
+        ("shop.code-workspace", "{ 'folders': [] }\n"),
+        (".devcontainer/devcontainer.json", "{ \"a\": 1 } }\n"),
+        (".eslintrc.json", "{ \"rules\": { \"semi\": .5 } }\n"),
+        ("TSCONFIG.JSON", "{ a: 1 }\n"),
+        ("a.json5", "{ a: 1 b: 2 }\n"),
+        (".babelrc", "{ presets: [ }\n"),
+    ] {
+        let run = compact(project(&[(name, text)]).path(), &[]);
+        assert_eq!(run.code, Some(1), "{name}: {}", run.both());
+        let found = run.stdout.matches("error [json-syntax] invalid JSON: ");
+        assert_eq!(found.count(), 1, "{name}: {}", run.both());
+    }
+}
+
+#[test]
+fn a_settings_file_that_its_program_reads_is_no_error() {
+    let text = "\u{feff}// Tea\r\n{\r\n  /* cups */ \"a\": [1, 2,], // last\r\n  \"\\ud83d\": \"\\ud83c\\udf75 \\\\ud83c\", \"url\": \"http://tea\",\r\n}\r\n";
+    let json5 =
+        "// Tea\n{ a: 'x\\\ny', b: +.5, c: 0xF, d: [Infinity, -5.,], \u{e9}: \"\\x41\", }\n";
+    let deep = format!("{}{}\n", "[".repeat(600), "]".repeat(600));
+    let mut files = vec![
+        ("a.json5", json5),
+        ("empty.json5", ""),
+        (".babelrc", "{ 'presets': ['env'] }\n"),
+        ("deep.jsonc", &deep),
+        ("blank.jsonc", "\n"),
+        ("note.jsonc", "// Tea\n"),
+        ("empty.code-workspace", ""),
+        ("web/tsconfig.json", ""),
+    ];
+    for name in [
+        "tsconfig.json",
+        "jsconfig.json",
+        "tsconfig.node.json",
+        "a.jsonc",
+        "shop.code-workspace",
+        ".devcontainer/devcontainer.json",
+        ".eslintrc.json",
+        ".vscode/settings.json",
+        ".swcrc",
+        "turbo.json",
+    ] {
+        files.push((name, text));
+    }
+    let run = compact(project(&files).path(), &["--rule", "json-syntax"]);
+    assert_eq!(run.code, Some(0), "{}", run.both());
 }
 
 #[test]
