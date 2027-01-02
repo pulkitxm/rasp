@@ -1,15 +1,16 @@
-use std::{path::Path, sync::OnceLock};
+use std::{cell::RefCell, mem, path::Path, sync::OnceLock};
 
 use camino::Utf8Path;
 use cow_utils::CowUtils;
 use oxc_ast::{
     AstKind,
-    ast::{ConditionalExpression, Expression},
+    ast::{Argument, ConditionalExpression, Expression},
 };
 use oxc_diagnostics::OxcDiagnostic;
 use oxc_span::{GetSpan, Span};
 use rasp_biome_rules::{
-    Change, JsFileSource, NotParsed, Problem, check_options, problems, source_in_page, source_of,
+    Answer, Change, JsFileSource, NotParsed, Problem, check_options, problems, source_in_page,
+    source_of,
 };
 use serde::de::Error;
 use serde_json::{Map, Value};
@@ -64,15 +65,96 @@ impl BiomeRule {
         })
     }
 
-    pub fn run(&self, rule: &str, ctx: &LintContext) {
-        let Some((path, source)) = biome_source(ctx) else {
+    pub fn run(&self, rule: &'static str, ctx: &LintContext) {
+        if gathers(rule, &self.0) {
             return;
-        };
-        match problems(ctx.source_text(), source, path, rule, &self.0) {
-            Ok(found) => found.into_iter().for_each(|problem| tell_biome_problem(problem, ctx)),
-            Err(refused) => tell_refused_by_biome(&refused, ctx),
+        }
+        for problem in problems_of(rule, &self.0, ctx) {
+            if rule != DEPENDENCIES || !is_silenced_at_its_list(&problem, ctx) {
+                tell_biome_problem(problem, ctx);
+            }
         }
     }
+}
+
+const DEPENDENCIES: &str = "useExhaustiveDependencies";
+
+fn is_silenced_at_its_list(problem: &Problem, ctx: &LintContext) -> bool {
+    let Ok(at) = u32::try_from(problem.start) else {
+        return false;
+    };
+    let hooks = ctx.nodes().iter().filter_map(|node| match node.kind() {
+        AstKind::CallExpression(call) if call.span.contains_inclusive(Span::empty(at)) => {
+            call.arguments.iter().find_map(|argument| match argument {
+                Argument::ArrayExpression(list) => Some((call.span.size(), list.span)),
+                _ => None,
+            })
+        }
+        _ => None,
+    });
+    hooks.min_by_key(|(size, _)| *size).is_some_and(|(_, list)| {
+        ctx.disable_directives().contains("use-exhaustive-dependencies", list)
+    })
+}
+
+#[derive(Default)]
+enum Together {
+    #[default]
+    Apart,
+    Gathering(Vec<(&'static str, Value)>),
+    Gathered(Vec<(&'static str, Value)>),
+    Found(Answer),
+}
+
+thread_local! {
+    static TOGETHER: RefCell<Together> = const { RefCell::new(Together::Apart) };
+}
+
+pub fn gather_biome_rules(run_each: impl FnOnce()) {
+    TOGETHER.set(Together::Gathering(Vec::new()));
+    run_each();
+    TOGETHER.with_borrow_mut(|together| {
+        if let Together::Gathering(asked) = together {
+            *together = Together::Gathered(mem::take(asked));
+        }
+    });
+}
+
+pub fn run_biome_rules_apart() {
+    TOGETHER.set(Together::Apart);
+}
+
+fn gathers(rule: &'static str, options: &Value) -> bool {
+    TOGETHER.with_borrow_mut(|together| {
+        let Together::Gathering(asked) = together else {
+            return false;
+        };
+        asked.push((rule, options.clone()));
+        true
+    })
+}
+
+fn problems_of(rule: &'static str, options: &Value, ctx: &LintContext) -> Vec<Problem> {
+    let Some((path, source)) = biome_source(ctx) else {
+        return Vec::new();
+    };
+    let find = |asked: &[_]| problems(ctx.source_text(), source, path, asked);
+    TOGETHER.with_borrow_mut(|together| {
+        if let Together::Gathered(asked) = together {
+            *together = Together::Found(find(asked));
+        }
+        let alone;
+        let Answer { found, refused } = if let Together::Found(answer) = together {
+            answer
+        } else {
+            alone = find(&[(rule, options.clone())]);
+            &alone
+        };
+        if let Some(refused) = refused {
+            tell_refused_by_biome(refused, ctx);
+        }
+        found.get(rule).cloned().unwrap_or_default()
+    })
 }
 
 fn source_of_any(path: &Utf8Path) -> Option<JsFileSource> {

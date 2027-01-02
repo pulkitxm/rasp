@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -113,6 +114,10 @@ pub(crate) fn run_into(_: Invocation, _: &mut Vec<u8>) -> Result<Ran> {
 
 pub(crate) const VERSION: &str = "1.98.0";
 
+pub(crate) const fn category(_: &str) -> Option<&'static str> {
+    None
+}
+
 pub(crate) fn plugin(_: &str) -> Option<&'static str> {
     None
 }
@@ -135,6 +140,13 @@ pub(crate) fn validate(_: &serde_json::Value) -> Result<()> {
 
 pub(crate) fn capture(_: &Path, _: &[OsString]) -> Result<Vec<u8>> {
     anyhow::bail!("this rasp build has no JS support, so oxlint cannot run")
+}
+
+pub(crate) fn rules_of(
+    _: &BTreeSet<&str>,
+    _: impl Fn(&str) -> bool,
+) -> impl Iterator<Item = String> {
+    std::iter::empty()
 }
 
 pub(crate) fn check_own<'n>(

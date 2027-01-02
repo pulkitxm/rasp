@@ -43,6 +43,8 @@ export const docsNav: NavGroup[] = [
     title: "Check more",
     items: [
       { href: "/docs/deadcode/", label: "Dead code" },
+      { href: "/docs/markdown/", label: "Markdown rules" },
+      { href: "/docs/yaml/", label: "YAML rules" },
       { href: "/docs/doctor/", label: "Project health" },
       { href: "/docs/i18n/", label: "Translations" },
       { href: "/docs/audit/", label: "Web audits" },

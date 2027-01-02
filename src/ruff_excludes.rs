@@ -53,6 +53,7 @@ pub(crate) fn excluded(
         excluded.walked = Some(Walked {
             entries: kept,
             nested: layout.is_nested(),
+            unseen: layout.unseen(),
         });
     }
     Ok(excluded)

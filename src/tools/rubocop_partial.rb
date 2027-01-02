@@ -394,6 +394,4 @@ RuboCop::Cop::Lint::Syntax.prepend(Partial::AnyRuby)
 RuboCop::Cop::Team.singleton_class.prepend(Partial::SyntaxOnly)
 RuboCop::ConfigLoaderResolver.prepend(Partial::Resolver)
 RuboCop::ConfigValidator.prepend(Partial::Validator)
-if defined?(RuboCop::ConfigObsoletion::ExtractedCop)
-  RuboCop::ConfigObsoletion::ExtractedCop.prepend(Partial::Extracted)
-end
+RuboCop::ConfigObsoletion::ExtractedCop.prepend(Partial::Extracted) if defined?(RuboCop::ConfigObsoletion::ExtractedCop)

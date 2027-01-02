@@ -277,6 +277,10 @@ impl<'a> LintContext<'a> {
 
     /* Diagnostics */
 
+    pub fn is_silenced_for_biome(&self, span: Span) -> bool {
+        self.parent.disable_directives().is_silenced_for_biome(self.current_rule_name, span)
+    }
+
     /// Add a diagnostic message to the list of diagnostics. Outputs a diagnostic with the current rule
     /// name, severity, and a link to the rule's documentation URL.
     fn add_diagnostic(&self, mut message: Message) {

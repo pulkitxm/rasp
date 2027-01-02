@@ -3,6 +3,7 @@ pub(crate) mod batches;
 mod build_blocks;
 mod build_options;
 mod build_scripts;
+mod by_name;
 pub(crate) mod cache_home;
 pub(crate) mod cfamily;
 mod checkstyle_compat;
@@ -26,6 +27,7 @@ mod ktlint_options;
 mod links;
 mod lint_cache;
 pub(crate) mod managed;
+pub(crate) mod markdown;
 mod message;
 pub(crate) mod missing;
 mod needed;
@@ -57,6 +59,7 @@ pub(crate) mod rust;
 mod rust_modules;
 mod rust_scope;
 pub(crate) mod rustfmt;
+mod setting;
 mod settings_keys;
 pub(crate) mod shell;
 mod shell_links;
@@ -82,6 +85,7 @@ mod tidy_sources;
 pub(crate) use threads::largest_first;
 pub(crate) mod tool_key;
 mod unchecked;
+mod yaml;
 
 pub(crate) use self::actions::ActionsLint;
 pub(crate) use self::cfamily::CppLint;
@@ -100,8 +104,10 @@ pub(crate) use self::sql_config::{
 };
 pub(crate) use self::swift_settings::SwiftFormat;
 pub(crate) use self::terraform::TerraformLint;
+pub(crate) use self::yaml::{IDS as YAML_RULES, YamlLint};
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::ffi::OsStr;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Output};
@@ -111,6 +117,7 @@ use std::time::Instant;
 
 use anyhow::{Result, bail};
 use rayon::prelude::*;
+use rustc_hash::FxHashSet;
 use twox_hash::XxHash3_128;
 
 use self::batches::{Formatted, Results};
@@ -214,6 +221,8 @@ pub(crate) enum Linter {
     ClangTidy,
     Java,
     Tflint,
+    Yaml,
+    Markdown,
     #[cfg(feature = "sql")]
     Sqruff,
 }
@@ -263,13 +272,15 @@ impl Linter {
         Self::ClangTidy,
         Self::Java,
         Self::Tflint,
+        Self::Yaml,
+        Self::Markdown,
         #[cfg(feature = "sql")]
         Self::Sqruff,
     ];
 
     const fn runs_in_process(self) -> bool {
         match self {
-            Self::Ktlint => true,
+            Self::Ktlint | Self::Yaml | Self::Markdown => true,
             #[cfg(feature = "sql")]
             Self::Sqruff => true,
             _ => false,
@@ -294,6 +305,8 @@ impl Linter {
             Self::ClangTidy => "clang-tidy",
             Self::Java => "checkstyle or pmd",
             Self::Tflint => "tflint",
+            Self::Yaml => "yaml",
+            Self::Markdown => "markdown",
             #[cfg(feature = "sql")]
             Self::Sqruff => "sqruff",
         }
@@ -317,6 +330,8 @@ impl Linter {
             Self::ClangTidy => &["clang-tidy"],
             Self::Java => config.lint.java.families(),
             Self::Tflint => &["tflint", "terraform"],
+            Self::Yaml => &["yaml"],
+            Self::Markdown => &["markdown"],
             #[cfg(feature = "sql")]
             Self::Sqruff => &["sqruff"],
         }
@@ -1306,10 +1321,12 @@ fn linters(path: &Path) -> impl Iterator<Item = Linter> {
     let first = linter(path);
     let scripts = first == Some(Linter::Lychee) && shell::embedded::is_page_with_scripts(path);
     let format = first == Some(Linter::Swiftlint);
+    let yaml = first != Some(Linter::Yaml) && yaml::is_yaml(path);
     first
         .into_iter()
         .chain(scripts.then_some(Linter::Scripts))
         .chain(format.then_some(Linter::SwiftFormat))
+        .chain(yaml.then_some(Linter::Yaml))
 }
 
 pub(crate) fn programs_for(name: &str) -> &'static [&'static str] {
@@ -1335,10 +1352,17 @@ pub(crate) fn programs_for(name: &str) -> &'static [&'static str] {
 }
 
 pub(crate) fn linter(path: &Path) -> Option<Linter> {
+    let name = by_name::name_of(path)?;
+    by_name::deciding_end(&name).map_or_else(
+        || linter_with_care(path, &name),
+        |end| by_name::linter(path, &name, end),
+    )
+}
+
+fn linter_with_care(path: &Path, name: &str) -> Option<Linter> {
     if actions::is_workflow(path) {
         return Some(Linter::Actionlint);
     }
-    let name = &*path.file_name()?.to_string_lossy();
     if docker::may_be_image(name) && docker::holds_image(path) {
         return Some(Linter::Hadolint);
     }
@@ -1391,6 +1415,9 @@ pub(crate) fn linter(path: &Path) -> Option<Linter> {
     if shell::embedded::holds_scripts(path, name) {
         return Some(Linter::Scripts);
     }
+    if yaml::is_yaml(path) {
+        return Some(Linter::Yaml);
+    }
     match crate::script::of_file(path)? {
         ScriptKind::Shell => Some(Linter::Shellcheck),
         ScriptKind::Ruby => Some(Linter::Rubocop),
@@ -1401,6 +1428,16 @@ pub(crate) fn linter(path: &Path) -> Option<Linter> {
 
 fn named(config: &Config, key: &str) -> bool {
     config.rules.contains_key(key) || config.overrides.iter().any(|o| o.rules.contains_key(key))
+}
+
+fn switched(config: &Config, key: &str) -> Option<bool> {
+    let everywhere = config.rules.get(key);
+    let somewhere = config.overrides.iter().filter_map(|o| o.rules.get(key));
+    let is_on = everywhere
+        .into_iter()
+        .chain(somewhere)
+        .any(|setting| setting.level() != Some(Severity::Off));
+    is_on.then_some(true).or_else(|| everywhere.map(|_| false))
 }
 
 impl Found {
@@ -1416,6 +1453,7 @@ impl Found {
             | "swift-format/syntax_error"
             | "swiftlint/syntax_error"
             | "tflint/error"
+            | yaml::SYNTAX
             | golang::COMPILE => true,
             "actionlint/syntax-check" => self.message.starts_with("could not parse as YAML: "),
             _ => false,
@@ -1614,7 +1652,9 @@ impl<'a> Plans<'a> {
     fn settle(&self, rule: &Text, path: &str, own: Severity) -> Result<(Text, Severity)> {
         let placed = self.place(&self.root.join(path))?;
         let rule = reported_rule(&placed.home.config, rule);
-        let severity = if terraform::OPTIONAL.contains(&&*rule) {
+        let is_optional = terraform::OPTIONAL.contains(&&*rule)
+            || yaml::is_off_unless_named(&placed.home.config, &rule);
+        let severity = if is_optional {
             placed.plan.named_level(&rule, &placed.rel)
         } else {
             placed.plan.set_level(&rule, &placed.rel).unwrap_or(own)
@@ -1678,10 +1718,37 @@ impl<'a> Lintable<'a> {
         };
         for ((place, linter), files) in parts {
             if let Some(home) = homes.get(place) {
+                if linter == Linter::Lychee {
+                    lintable.add_markdown(home, &files)?;
+                }
                 lintable.add(linter, home, files)?;
             }
         }
+        lintable.keep_checked_markdown();
         Ok(lintable)
+    }
+
+    fn add_markdown(&mut self, home: &Arc<Home>, files: &[PathBuf]) -> Result<()> {
+        if markdown::Chosen::new(&home.config).is_empty() {
+            return Ok(());
+        }
+        let globs = crate::config::globset(&home.config.lint.markdown.exclude)?;
+        let files = files
+            .iter()
+            .filter(|file| markdown::is_read(file) && !globs.is_match(home.rel(file)));
+        self.add(Linter::Markdown, home, files.cloned().collect())
+    }
+
+    fn keep_checked_markdown(&mut self) {
+        let shares = self.shares.iter();
+        let checked: HashSet<String> = shares
+            .filter(|((linter, _), _)| *linter == Linter::Markdown)
+            .flat_map(|(_, (_, files))| files)
+            .map(|file| engine::relative(self.plans.root, file))
+            .collect();
+        if !checked.is_empty() {
+            self.turned_off.retain(|file| !checked.contains(&file.path));
+        }
     }
 
     fn add(&mut self, linter: Linter, home: &Arc<Home>, mut files: Vec<PathBuf>) -> Result<()> {
@@ -1689,6 +1756,9 @@ impl<'a> Lintable<'a> {
         self.turn_off(linter, home, &plan, &mut files);
         if linter == Linter::SwiftFormat {
             swift_format::keep_wanted(&home.config, &plan, &mut files);
+        }
+        if linter == Linter::Yaml {
+            self.leave_out_yaml(home, &mut files)?;
         }
         if files.is_empty() {
             return Ok(());
@@ -1736,6 +1806,22 @@ impl<'a> Lintable<'a> {
             files.append(&mut off);
             files.sort();
         }
+    }
+
+    fn leave_out_yaml(&mut self, home: &Home, files: &mut Vec<PathBuf>) -> Result<()> {
+        let is_off = yaml::Chosen::new(&home.config).is_empty();
+        let globs = crate::config::globset(&home.config.lint.yaml.exclude)?;
+        let left_out = files.extract_if(.., |file| is_off || globs.is_match(home.rel(file)));
+        let primary = left_out.filter(|file| linter(file) == Some(Linter::Yaml));
+        self.turned_off.extend(primary.map(|file| {
+            let path = engine::relative(self.plans.root, &file);
+            if is_off {
+                Skipped::new(&path, crate::skipped::TURNED_OFF)
+            } else {
+                Skipped::by_design(&path, crate::skipped::EXCLUDED_BY_YAML)
+            }
+        }));
+        Ok(())
     }
 
     fn settings(&self, linter: Linter, settings: &str) -> String {
@@ -1963,14 +2049,19 @@ const TEXT_ONLY: &[Linter] = &[
     Linter::SwiftFormat,
     Linter::Lychee,
     Linter::Dart,
+    Linter::Yaml,
+    Linter::Markdown,
     #[cfg(feature = "sql")]
     Linter::Sqruff,
 ];
 
 fn unusable(root: &Path, linter: Linter, file: &Path) -> Option<Skipped> {
     let reports_bytes = linter == Linter::Dart && dart::available();
+    let names_a_nul = linter == Linter::Yaml;
     let why = if TEXT_ONLY.contains(&linter) && !reports_bytes {
-        rasp_write::read(file).map(|bytes| engine::why_no_text(&bytes))
+        rasp_write::read(file).map(|bytes| {
+            engine::why_no_text(&bytes).filter(|why| !names_a_nul || *why != engine::HAS_A_NUL)
+        })
     } else {
         rasp_write::once_let_go(file, || std::fs::File::open(file)).map(|_| None)
     };
@@ -2451,6 +2542,8 @@ fn lint_settings(linter: Linter, config: &Config) -> String {
         ),
         Linter::Buf => format!("{:?}", config.lint.protobuf),
         Linter::Rubocop => format!("{:?}", config.ruby),
+        Linter::Yaml => yaml::Chosen::new(config).identity(),
+        Linter::Markdown => markdown::Chosen::new(config).identity(),
         _ => String::new(),
     }
 }
@@ -2516,6 +2609,8 @@ fn run_linter(
         | Linter::SwiftFormat
         | Linter::Swiftlint => Ok(lint_cache::Linted::default()),
         Linter::ClangTidy => cfamily::lint(root, files, &config.lint.cpp, !options.fix),
+        Linter::Yaml => Ok(yaml::lint(root, files, config)),
+        Linter::Markdown => Ok(markdown::lint(root, files, config)),
         #[cfg(feature = "sql")]
         Linter::Sqruff => Ok(sql::lint(root, files)),
     }
@@ -2700,14 +2795,16 @@ fn without_diff(
 }
 
 fn leave_out_excluded(root: &Path, files: &[PathBuf], found: &mut Vec<Found>) {
-    let files: HashSet<&Path> = files.iter().map(PathBuf::as_path).collect();
+    let names: FxHashSet<&OsStr> = files.iter().map(|file| file.as_os_str()).collect();
     let mut known = HashMap::new();
     found.retain(|item| {
         item.rule == golang::COMPILE
             || item.rule == cfamily::COMPILE_ERROR
             || *known.entry(item.path.clone()).or_insert_with(|| {
                 let path = root.join(&item.path);
-                files.contains(path.as_path()) || !crate::skipped::is_excluded(&path)
+                names.contains(path.as_os_str())
+                    || !crate::skipped::is_excluded(&path)
+                    || files.contains(&path)
             })
     });
 }
@@ -2931,6 +3028,7 @@ fn with_readable_names(root: &Path, mut files: Vec<PathBuf>) -> Vec<PathBuf> {
                                 | Linter::Swiftlint
                                 | Linter::Rubocop
                                 | Linter::Scripts
+                                | Linter::Yaml
                         )
                 })
                 .is_none_or(|linter| readable(root, file, linter.tool()))
@@ -3245,6 +3343,7 @@ pub(crate) fn lint(
     });
     crate::lsp::details::notes(&unchecked);
     outcome.diagnostics = to_diagnostics(&plans, root, found, &stopped)?;
+    yaml::leave_to_actionlint(&mut outcome.diagnostics);
     skipped.extend(lintable.turned_off);
     outcome.count_files(root, files, skipped, unlinted);
     outcome.duration = started.elapsed();
@@ -3302,7 +3401,7 @@ const ECOSYSTEMS: &[Ecosystem] = &[
 ];
 
 fn ecosystem(path: &Path) -> Option<&'static str> {
-    let linter = linter(path).filter(|linter| *linter != Linter::Scripts);
+    let linter = linter(path).filter(|linter| !matches!(linter, Linter::Scripts | Linter::Yaml));
     linter.map(|linter| match linter {
         Linter::Shellcheck | Linter::Scripts => "shell",
         Linter::Hadolint => "dockerfile",
@@ -3315,10 +3414,11 @@ fn ecosystem(path: &Path) -> Option<&'static str> {
         Linter::Buf => "protobuf",
         Linter::Mago => "php",
         Linter::Rubocop => "ruby",
-        Linter::Lychee => "markdown",
+        Linter::Lychee | Linter::Markdown => "markdown",
         Linter::ClangTidy => "c-family",
         Linter::Java => "java",
         Linter::Tflint => "terraform",
+        Linter::Yaml => "yaml",
         #[cfg(feature = "sql")]
         Linter::Sqruff => "sql",
     })

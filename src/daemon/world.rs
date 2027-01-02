@@ -15,7 +15,7 @@ use nix::sys::time::TimeSpec;
 use twox_hash::XxHash3_128;
 
 use crate::cache::Quiet;
-use crate::engine::{self, Pruning};
+use crate::engine::{self, Pruning, Unseen};
 
 const FINE: Duration = Duration::from_millis(200);
 const COARSE: Duration = Duration::from_secs(2);
@@ -302,6 +302,42 @@ impl Rules {
         }
         self.young = stamp.is_some_and(|stamp| stamp.young(clock));
         !read || content(&self.path) == self.content
+    }
+}
+
+#[derive(Debug)]
+pub(super) struct Behind {
+    unseen: Vec<Unseen>,
+    indexes: Vec<Rules>,
+    files: Vec<PathBuf>,
+}
+
+impl Behind {
+    pub(super) fn read(unseen: Vec<Unseen>) -> Self {
+        let clock = &Clock::now();
+        Self {
+            indexes: engine::indexes_of(&unseen)
+                .into_iter()
+                .map(|path| Rules::read(path, clock))
+                .collect(),
+            files: engine::tracked_behind_ignores(&unseen),
+            unseen,
+        }
+    }
+
+    pub(super) fn files(&mut self) -> Vec<PathBuf> {
+        let clock = &Clock::now();
+        let mut moved = false;
+        for index in &mut self.indexes {
+            if !index.sweep(clock, 0) {
+                index.content = content(&index.path);
+                moved = true;
+            }
+        }
+        if moved {
+            self.files = engine::tracked_behind_ignores(&self.unseen);
+        }
+        self.files.clone()
     }
 }
 

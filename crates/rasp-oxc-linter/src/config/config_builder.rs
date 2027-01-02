@@ -532,6 +532,7 @@ impl ConfigStoreBuilder {
                 );
 
                 Ok::<_, Vec<OverrideRulesError>>(ResolvedOxlintOverride {
+                    packages: override_config.packages,
                     files: override_config.files,
                     exclude_files: override_config.exclude_files,
                     env: override_config.env,

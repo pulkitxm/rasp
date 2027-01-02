@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
@@ -6,7 +7,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use anyhow::{Context, Result, bail};
 use globset::{Glob, GlobBuilder, GlobSet, GlobSetBuilder};
 use rustc_hash::FxHashMap;
-use schemars::JsonSchema;
+use schemars::{JsonSchema, SchemaGenerator};
 use serde::{Deserialize, Deserializer};
 
 use crate::diagnostic::Severity;
@@ -474,6 +475,10 @@ pub(crate) struct LintConfig {
     pub(crate) links: crate::tools::LinksLint,
     pub(crate) actions: Option<crate::tools::ActionsLint>,
     pub(crate) javascript: Option<crate::lint_javascript::JavascriptLint>,
+    #[serde(default)]
+    pub(crate) yaml: crate::tools::YamlLint,
+    #[serde(default)]
+    pub(crate) markdown: crate::tools::markdown::MarkdownLint,
 }
 
 #[derive(Debug)]
@@ -1305,6 +1310,27 @@ pub(crate) fn table_in<T: serde::de::DeserializeOwned>(
         .with_context(|| format!("invalid [{}]", path.join(".")))
 }
 
+fn written(file: &Path) -> Option<toml::Table> {
+    table(&crate::engine::read_text(file).ok()?, file).ok()
+}
+
+pub(crate) fn is_root(file: &Path) -> bool {
+    written(file).is_some_and(|table| table.get("root") == Some(&toml::Value::Boolean(true)))
+}
+
+pub(crate) fn names_a_preset(file: &Path) -> bool {
+    written(file).is_some_and(|table| table.contains_key("preset"))
+}
+
+pub(crate) fn preset_of(file: &Path) -> Preset {
+    let above = || {
+        let layers = layers(file.parent()?, named()).ok()?;
+        let mut tables = layers.files.into_iter().filter_map(|(_, table)| table.ok());
+        tables.find_map(|table| table.get("preset")?.clone().try_into().ok())
+    };
+    above().unwrap_or_default()
+}
+
 pub(crate) fn schema_settings(
     start: &Path,
     explicit: Option<&Path>,
@@ -1413,8 +1439,14 @@ const TABLES: &[&str] = &[
     "lint.javascript.rules.*",
     "lint.javascript.settings",
     "lint.links",
+    "lint.markdown",
+    "lint.markdown.rules",
+    "lint.markdown.rules.*",
     "lint.protobuf",
     "lint.terraform",
+    "lint.yaml",
+    "lint.yaml.rules",
+    "lint.yaml.rules.*",
     "loc",
     "overrides.[]",
     "overrides.[].rules.*",
@@ -1705,12 +1737,44 @@ pub(crate) fn globs<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<St
     filled_globs(Vec::deserialize(deserializer)?)
 }
 
+type NameOfSchema = fn() -> Cow<'static, str>;
+
+const APART: [(&str, NameOfSchema); 2] = [
+    (
+        "lint.yaml",
+        <crate::tools::YamlLint as JsonSchema>::schema_name,
+    ),
+    (
+        "lint.markdown",
+        <crate::tools::markdown::MarkdownLint as JsonSchema>::schema_name,
+    ),
+];
+
+pub(crate) fn tables_apart(is_set: impl Fn(&str, &str) -> bool) -> impl Iterator<Item = String> {
+    APART
+        .iter()
+        .filter(move |(table, _)| {
+            let place = table.split_once('.');
+            place.is_some_and(|(above, name)| is_set(above, name))
+        })
+        .map(|(table, _)| (*table).to_owned())
+}
+
 pub(crate) fn schema() -> serde_json::Value {
     schemars::schema_for!(Config).to_value()
 }
 
+fn schema_without(is_left_out: impl Fn(&str) -> bool) -> serde_json::Value {
+    let mut generator = SchemaGenerator::default();
+    for (_, name) in APART.iter().filter(|(table, _)| is_left_out(table)) {
+        let known = generator.definitions_mut();
+        drop(known.insert(name().into_owned(), serde_json::Value::Bool(true)));
+    }
+    generator.into_root_schema_for::<Config>().to_value()
+}
+
 pub(crate) fn schema_of(tables: &[String]) -> serde_json::Value {
-    let mut schema = schema();
+    let mut schema = schema_without(|table| tables.iter().all(|named| named != table));
     let Some(root) = schema.as_object_mut() else {
         return schema;
     };
@@ -1921,8 +1985,13 @@ mod tests {
             let known = schema["properties"].as_object().unwrap();
             known.keys().cloned().collect()
         };
+        let apart: Vec<String> = super::tables_apart(|_, _| true).collect();
         for name in names(&whole) {
-            let part = super::schema_of(std::slice::from_ref(&name));
+            let below = apart
+                .iter()
+                .filter(|table| table.starts_with(&format!("{name}.")));
+            let tables: Vec<String> = below.chain([&name]).cloned().collect();
+            let part = super::schema_of(&tables);
             assert_eq!(names(&part), names(&whole));
             assert_eq!(part["properties"][&name], whole["properties"][&name]);
             let mut used = Vec::new();
@@ -1934,6 +2003,17 @@ mod tests {
         }
         let empty = super::schema_of(&[]);
         assert_eq!(empty["$defs"], serde_json::json!({}));
+    }
+
+    #[test]
+    fn a_table_that_is_not_named_is_left_out_of_the_schema_of_the_one_above() {
+        let whole = super::schema();
+        let named = ["lint", "lint.yaml"].map(str::to_owned);
+        let part = super::schema_of(&named);
+        assert_eq!(part["$defs"]["LintConfig"], whole["$defs"]["LintConfig"]);
+        assert_eq!(part["$defs"]["YamlLint"], whole["$defs"]["YamlLint"]);
+        assert_eq!(part["$defs"]["MarkdownLint"], serde_json::json!(true));
+        assert!(whole["$defs"]["MarkdownLint"].is_object());
     }
 
     #[test]

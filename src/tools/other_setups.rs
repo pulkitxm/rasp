@@ -317,7 +317,7 @@ pub(super) fn unread_by_lint(root: &Path, files: &[PathBuf], java: &JavaLint) ->
         .collect()
 }
 
-const OXLINT: &[&str] = &[
+pub(crate) const OXLINT: &[&str] = &[
     ".oxlintrc.json",
     ".oxlintrc.jsonc",
     "oxlint.config.ts",
@@ -365,7 +365,7 @@ fn oxlint_config(dir: &Path) -> Option<PathBuf> {
     let mut names = OXLINT.iter().map(|name| dir.join(name));
     names
         .find(|path| rasp_write::is_file(path))
-        .or_else(|| crate::lint_javascript::file_in(dir))
+        .or_else(|| crate::lint_javascript::written_table_in(dir))
 }
 
 fn replaced_oxlint_configs(root: &Path, targets: &[PathBuf]) -> BTreeSet<PathBuf> {

@@ -160,7 +160,7 @@ const faq = [
   {
     question: "Do my existing configs keep working?",
     answer:
-      "Yes. rasp fmt reads Prettier configs, biome.json and .editorconfig. Python reads ruff.toml and pyproject.toml. rasp deadcode reads knip.json. rasp hooks migrate imports husky, lint-staged, lefthook, pre-commit and simple-git-hooks, and rasp config migrate imports the settings of knip, depcheck, typos, actionlint, oxlint, ESLint, Biome, Prettier, swift-format, Black, isort and Flake8. rasp.toml is only needed for what is new.",
+      "Yes. rasp fmt reads Prettier configs, biome.json and .editorconfig. Python reads ruff.toml and pyproject.toml. rasp deadcode reads knip.json. rasp hooks migrate imports husky, lint-staged, lefthook, pre-commit and simple-git-hooks, and rasp config migrate imports the settings of knip, depcheck, typos, actionlint, yamllint, markdownlint, oxlint, ESLint, Biome, Prettier, swift-format, Black, isort and Flake8. rasp.toml is only needed for what is new.",
   },
   {
     question: "Does it produce the same output as the tools it replaces?",
@@ -307,10 +307,11 @@ const faq = [
   </ul>
   <p>
     Two presets set their levels. <code>recommended</code> is the default and
-    keeps noise low. <code>strict</code> turns on every rule for all files, but
-    of the rules for CSS, HTML and JSON only <code>json-syntax</code> and{" "}
-    <code>json-duplicate-keys</code>. Any rule can be set to <code>error</code>,{" "}
-    <code>warn</code> or <code>off</code>, per project or per path. See{" "}
+    keeps noise low. <code>strict</code> turns more rules on, most of them as
+    errors: also those for CSS and HTML that Biome has on by default, and of the
+    rules for JSON <code>json-syntax</code> and <code>json-duplicate-keys</code>
+    . Any rule can be set to <code>error</code>, <code>warn</code> or{" "}
+    <code>off</code>, per project or per path. See{" "}
     <a href="/docs/rules/">Rules</a>.
   </p>
 

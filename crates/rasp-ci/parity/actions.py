@@ -32,7 +32,9 @@ def reference(actionlint, shellcheck, key):
         f"-shellcheck={shellcheck}",
         path,
     ]
-    result = subprocess.run(command, cwd=root, capture_output=True, timeout=120)
+    result = subprocess.run(
+        command, cwd=root, capture_output=True, timeout=120, check=False
+    )
     if result.returncode not in (0, 1):
         return [[0, 0, "error", result.stderr.decode(errors="replace").strip(), 0]]
     found = json.loads(result.stdout or b"[]")
@@ -70,6 +72,7 @@ def ours(args, keys):
             capture_output=True,
             env=environment,
             timeout=3000,
+            check=False,
         )
         if result.returncode:
             raise SystemExit(result.stderr.decode(errors="replace"))

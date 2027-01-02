@@ -17,8 +17,8 @@ const guide: CommandGuide = {
         },
         "A script without an extension, such as `hooks/pre-commit` or `bin/console`, is linted by its first line, in a run on the whole project as well as by name: `sh`, `bash`, `dash`, `ash`, `ksh`, `mksh` and `bats` go to shellcheck, `python`, `pypy` and `uv` to ruff, `ruby`, `jruby` and `rake` to the RuboCop port, `node` and `deno` to oxlint, and `php` to mago. A Python script is left out where the `include` of your ruff settings would leave out a `.py` file of the same name. The wrappers `gradlew` and `mvnw` are left alone, because Gradle and Maven write them.",
         "Your arguments are parsed by both ruff's and oxlint's command line parsers. A flag only ruff knows, such as `--select` or `--force-exclude`, goes to ruff alone, and oxlint still runs as usual. A flag only oxlint knows, such as `-D`, `-A` or `--max-warnings`, goes to oxlint alone, and ruff still runs. Flags both know, such as `--fix` or a list of paths, go to both. When the linter that owns a flag rejects it and has files to lint, the run stops with that linter's error instead of skipping it. The official tools run in every case. `rasp lint --help` lists ruff's flags, which pass straight through, with rasp's own `--staged`, `--changed`, `--affected`, `--strict`, `--deny-warnings`, `--explain` and `--online`. It does not list the flags of oxlint, such as `-D` or `--tsconfig`: run it in a directory with only JavaScript or TypeScript files, and it prints oxlint's help instead.",
-        "`rasp.toml` configures the linters: `[lint.javascript]` for JavaScript and TypeScript, `[lint.python]` for Python and `[lint.actions]` for GitHub workflows. A project without a table keeps the config it has: `ruff.toml`, `.ruff.toml` and `pyproject.toml` for ruff, `.oxlintrc.json` (nested configs included) for oxlint, and each tool's file for the rest, such as `.shellcheckrc`, `.hadolint.yaml` or `.swiftlint.yml`. An `oxlint.config.ts` or `oxlint.config.mts` is run with the Node.js 22.18 or newer, Bun or Deno already on your PATH, which needs the packages it imports installed. With Node or Deno, rasp caches the result until the config, any file it imported (local or in `node_modules`) or a lockfile next to it or above it changes; files the config reads with `fs`, environment variables and packages relinked without a lockfile change do not refresh it, so run `rasp cache clean` after those. With Bun it runs the config every time. When no runtime can load the config, rasp fails the run and names the file. Directives in code keep working: `# noqa`, `eslint-disable` and `oxlint-disable`, `# shellcheck disable=` and the rest.",
-        "Findings of shellcheck, hadolint, ktlint, clang-tidy, actionlint, lychee and sqruff, and of the official Checkstyle and PMD, are kept in rasp's result cache, so a repeat run only checks files that changed, or whose config, tool version or linked files changed. Online link checks are never cached. [rasp cache](/docs/commands/cache/#what-rasp-lint-caches) lists what each result depends on; `RASP_NO_CACHE=1` runs every linter from scratch.",
+        "`rasp.toml` configures the linters: `[lint.javascript]` for JavaScript and TypeScript, `[lint.python]` for Python, `[lint.yaml]` for YAML and `[lint.actions]` for GitHub workflows. A project without a table keeps the config it has: `ruff.toml`, `.ruff.toml` and `pyproject.toml` for ruff, `.oxlintrc.json` (nested configs included) for oxlint, and each tool's file for the rest, such as `.shellcheckrc`, `.hadolint.yaml` or `.swiftlint.yml`. An `oxlint.config.ts` or `oxlint.config.mts` is run with the Node.js 22.18 or newer, Bun or Deno already on your PATH, which needs the packages it imports installed. With Node or Deno, rasp caches the result until the config, any file it imported (local or in `node_modules`) or a lockfile next to it or above it changes; files the config reads with `fs`, environment variables and packages relinked without a lockfile change do not refresh it, so run `rasp cache clean` after those. With Bun it runs the config every time. When no runtime can load the config, rasp fails the run and names the file. Directives in code keep working: `# noqa`, `eslint-disable` and `oxlint-disable`, `# shellcheck disable=` and the rest.",
+        "Findings of shellcheck, hadolint, ktlint, clang-tidy, actionlint, lychee and sqruff, of the YAML rules, and of the official Checkstyle and PMD, are kept in rasp's result cache, so a repeat run only checks files that changed, or whose config, tool version or linked files changed. Online link checks are never cached. [rasp cache](/docs/commands/cache/#what-rasp-lint-caches) lists what each result depends on; `RASP_NO_CACHE=1` runs every linter from scratch.",
         "Linting can run code of the project, as ESLint, RuboCop and Cargo do on their own: a file that `.rubocop.yml` names under `require`, or a `build.rs` when clippy builds the crate. So lint only projects you trust.",
         { h3: "Languages and linters" },
         {
@@ -51,6 +51,13 @@ const guide: CommandGuide = {
                 "actionlint 1.7.12 rules, with ShellCheck for `run:` scripts and ruff's Pyflakes rules for `shell: python`",
                 "compiled in, ShellCheck managed",
                 "`actionlint/expression`",
+              ],
+              ["YAML", "rules of rasp", "compiled in", "`yaml/duplicate-keys`"],
+              [
+                "Markdown",
+                "rules of markdownlint 0.42.2",
+                "compiled in",
+                "`markdown/MD040`",
               ],
               [
                 "Markdown links",
@@ -103,7 +110,7 @@ const guide: CommandGuide = {
               ],
               [
                 "Rust",
-                "`cargo clippy --workspace --all-targets --keep-going`, with `--locked` when `Cargo.lock` is tracked",
+                "`cargo clippy --workspace --all-targets --keep-going`, with `--locked` when `Cargo.lock` is tracked, and with `--exclude` for a member whose files `[files] exclude` leaves out",
                 "toolchain",
                 "`clippy/eq_op`, `rustc/unused_variables`, `cargo/lockfile`",
               ],
@@ -122,25 +129,10 @@ const guide: CommandGuide = {
             ],
           },
         },
-        "Managed tools are the official release binaries. rasp downloads each one the first time it is needed, checks it against a SHA-256 built into rasp, and caches it under your user cache directory, in `~/.cache/rasp/tools` on macOS and Linux. Toolchain linters run from your own install. See [Languages](/docs/languages/) for what each tool reads and how to point rasp at your own binaries.",
-      ],
-    },
-    {
-      title: "When to use it",
-      blocks: [
-        {
-          list: [
-            "To lint a repository that mixes languages with one command and one exit code.",
-            "To keep using ruff and oxlint flags and configs you already have, without installing either.",
-            "In CI, where `--output-format github` turns findings into pull request annotations.",
-          ],
-        },
-        "rasp's own policy rules, such as secrets, conflict markers and em-dashes, belong to [rasp check](/docs/commands/check/), not to `rasp lint`. Layout belongs to [rasp fmt](/docs/commands/fmt/).",
-      ],
-    },
-    {
-      title: "Options",
-      blocks: [
+        { h3: "YAML" },
+        "rasp reads each `.yml` and `.yaml` file without another program. A file that is not valid YAML and a key that a mapping sets twice are errors from the start. 27 more rules, for anchors, tags, values and the layout, are off until `[lint.yaml.rules]` or `[rules]` turns them on. [YAML rules](/docs/yaml/) shows each of them with its options, an example and the move from `.yamllint`.",
+        { h3: "Markdown" },
+        "rasp has the 53 rules of markdownlint 0.42.2 for `.md` and `.markdown` files, and needs no Node for them. All of them are off until `[lint.markdown]` or `[rules]` turns them on. [Markdown rules](/docs/markdown/) shows each of them with its options, an example and the move from `.markdownlint.json`.",
         { h3: "Choosing files" },
         {
           options: [
@@ -297,6 +289,14 @@ const guide: CommandGuide = {
               'For GitHub Actions workflows. `runner_labels` lists the labels of your own runners, as globs. `config_variables` lists the names `vars` may have; without it every name is accepted, and an empty list accepts none. `ignore` maps a glob of workflow files to regular expressions, such as `{ ".github/workflows/release.yml" = ["SC2086"] }`, and leaves out the findings whose message matches one. With this table, `.github/actionlint.yaml` is not read, and `rasp config migrate` moves that file into it.',
             ],
             [
+              "`[lint.yaml]`",
+              '`[lint.yaml.rules]` gives a [YAML rule](/docs/yaml/) a level, or a table with its level and options: `duplicate-keys = { level = "error", merge_keys = true }`. A table without a level means `"error"`. `exclude` leaves files out of the YAML rules alone.',
+            ],
+            [
+              "`[lint.markdown]`",
+              '`default` is the level of the [Markdown rules](/docs/markdown/) that are not named. `[lint.markdown.rules]` gives a rule a level, or a table with its level and options: `MD013 = { level = "warn", line_length = 120 }`. `exclude` leaves files out of the Markdown rules alone.',
+            ],
+            [
               "`[lint.cpp]`",
               "`compile_commands` names the folder that holds `compile_commands.json`. `checks` sets clang-tidy's checks. For a file with no `.clang-tidy` in its folder or above, rasp enables `clang-diagnostic-*,bugprone-*` except `bugprone-easily-swappable-parameters`, which can spend minutes on one macro-heavy file; add `clang-analyzer-*` to `checks` for the static analyzer, which takes several times longer on large files.",
             ],
@@ -379,11 +379,58 @@ const guide: CommandGuide = {
               ],
               [
                 "The other rules from Biome",
-                "`biome/no-accumulating-spread`, `biome/no-array-index-key`, `biome/no-barrel-file`, `biome/no-blank-target`, `biome/no-component-hook-factories`, `biome/no-delete`, `biome/no-deprecated-imports`, `biome/no-double-comparison`, `biome/no-duplicate-parameters`, `biome/no-duplicate-test-hooks`, `biome/no-dynamic-namespace-import-access`, `biome/no-evolving-types`, `biome/no-excessive-nested-callbacks`, `biome/no-flat-map-identity`, `biome/no-focused-tests`, `biome/no-for-in`, `biome/no-global-dirname-filename`, `biome/no-implicit-any-let`, `biome/no-implied-eval`, `biome/no-next-async-client-component`, `biome/no-noninteractive-element-interactions`, `biome/no-octal-escape`, `biome/no-parameters-only-used-in-recursion`, `biome/no-path-concat`, `biome/no-private-imports`, `biome/no-process-env`, `biome/no-process-global`, `biome/no-re-export-all`, `biome/no-redundant-default-export`, `biome/no-redundant-roles`, `biome/no-redundant-use-strict`, `biome/no-render-return-value`, `biome/no-restricted-globals`, `biome/no-skipped-tests`, `biome/no-string-case-mismatch`, `biome/no-suspicious-semicolon-in-jsx`, `biome/no-svg-without-title`, `biome/no-this-in-static`, `biome/no-undeclared-dependencies`, `biome/no-undeclared-env-vars`, `biome/no-unnecessary-template-expression`, `biome/no-unsafe-optional-chaining`, `biome/no-unused-template-literal`, `biome/no-useless-continue`, `biome/no-useless-else`, `biome/no-useless-string-raw`, `biome/no-void-type-return`, `biome/use-anchor-content`, `biome/use-array-literals`, `biome/use-array-some`, `biome/use-arrow-function`, `biome/use-bigint-literals`, `biome/use-error-cause`, `biome/use-exhaustive-dependencies`, `biome/use-export-type`, `biome/use-filenaming-convention`, `biome/use-focusable-interactive`, `biome/use-heading-content`, `biome/use-import-extensions`, `biome/use-iterable-callback-return`, `biome/use-json-import-attributes`, `biome/use-jsx-key-in-iterable`, `biome/use-literal-keys`, `biome/use-lowercase-test-title`, `biome/use-math-min-max`, `biome/use-node-assert-strict`, `biome/use-number-namespace`, `biome/use-optional-chain`, `biome/use-react-async-server-function`, `biome/use-semantic-elements`, `biome/use-simple-number-keys`, `biome/use-single-js-doc-asterisk`, `biome/use-static-response-methods`, `biome/use-strict-mode` and `biome/use-valid-test-title`",
+                "`biome/no-accumulating-spread`, `biome/no-array-index-key`, `biome/no-autofocus`, `biome/no-banned-types`, `biome/no-barrel-file`, `biome/no-blank-target`, `biome/no-component-hook-factories`, `biome/no-confusing-void-type`, `biome/no-delete`, `biome/no-deprecated-imports`, `biome/no-double-comparison`, `biome/no-duplicate-parameters`, `biome/no-duplicate-test-hooks`, `biome/no-dynamic-namespace-import-access`, `biome/no-empty-interface`, `biome/no-evolving-types`, `biome/no-excessive-nested-callbacks`, `biome/no-flat-map-identity`, `biome/no-focused-tests`, `biome/no-for-in`, `biome/no-global-dirname-filename`, `biome/no-global-is-finite`, `biome/no-global-is-nan`, `biome/no-implicit-any-let`, `biome/no-implied-eval`, `biome/no-inner-declarations`, `biome/no-invalid-builtin-instantiation`, `biome/no-invalid-use-before-declaration`, `biome/no-next-async-client-component`, `biome/no-noninteractive-element-interactions`, `biome/no-octal-escape`, `biome/no-parameters-only-used-in-recursion`, `biome/no-path-concat`, `biome/no-private-imports`, `biome/no-process-env`, `biome/no-process-global`, `biome/no-re-export-all`, `biome/no-redeclare`, `biome/no-redundant-default-export`, `biome/no-redundant-roles`, `biome/no-redundant-use-strict`, `biome/no-render-return-value`, `biome/no-restricted-globals`, `biome/no-script-url`, `biome/no-skipped-tests`, `biome/no-string-case-mismatch`, `biome/no-suspicious-semicolon-in-jsx`, `biome/no-svg-without-title`, `biome/no-this-in-static`, `biome/no-undeclared-dependencies`, `biome/no-undeclared-env-vars`, `biome/no-unnecessary-template-expression`, `biome/no-unsafe-optional-chaining`, `biome/no-unused-template-literal`, `biome/no-useless-continue`, `biome/no-useless-else`, `biome/no-useless-fragments`, `biome/no-useless-string-raw`, `biome/no-useless-undefined-initialization`, `biome/no-void-type-return`, `biome/use-anchor-content`, `biome/use-array-literals`, `biome/use-array-some`, `biome/use-arrow-function`, `biome/use-bigint-literals`, `biome/use-error-cause`, `biome/use-exhaustive-dependencies`, `biome/use-export-type`, `biome/use-filenaming-convention`, `biome/use-focusable-interactive`, `biome/use-heading-content`, `biome/use-import-extensions`, `biome/use-iterable-callback-return`, `biome/use-json-import-attributes`, `biome/use-jsx-key-in-iterable`, `biome/use-literal-keys`, `biome/use-lowercase-test-title`, `biome/use-math-min-max`, `biome/use-node-assert-strict`, `biome/use-number-namespace`, `biome/use-optional-chain`, `biome/use-react-async-server-function`, `biome/use-semantic-elements`, `biome/use-simple-number-keys`, `biome/use-single-js-doc-asterisk`, `biome/use-static-response-methods`, `biome/use-strict-mode`, `biome/use-template` and `biome/use-valid-test-title`",
               ],
             ],
           },
         },
+      ],
+    },
+    {
+      title: "The strict preset",
+      blocks: [
+        '`preset = "strict"` in `rasp.toml` also counts for `rasp lint`. In JavaScript and TypeScript, the rules that Biome has on by default are then on, as far as rasp has them, each with the level it has in Biome: `eqeqeq` is an error, `typescript/no-explicit-any` a warning. The other rules that rasp reports as warnings without strict are errors:',
+        {
+          code: 'preset = "strict"\n\n[lint.javascript.rules]\n"biome/no-array-index-key" = "off"',
+          lang: "toml",
+        },
+        {
+          list: [
+            "A rule that the project names keeps the level it has there, and a category in `[lint.javascript.categories]` gives its rules their level. For a rule of Biome its group counts too, so `style` also reaches `biome/use-template`. What a file in `extends` says about rules and categories counts as well. Set a rule or its category to `error` when a warning of Biome should fail the run.",
+            "Rules for React, Next.js and other libraries count only for files whose nearest `package.json` names the library. Rules for tests count only in test files.",
+            "Where two rules report the same mistake, only one is on. Name the other one in `[lint.javascript.rules]` to get it instead.",
+            "Without `[lint.javascript]`, strict does not count where an oxlint config such as `.oxlintrc.json` applies, in the same folder or in one above: that file then decides alone.",
+            "A package with its own `preset` in its `rasp.toml` keeps the `[lint.javascript]` of the folders above, and strict is on or off only there.",
+            "The rules for [YAML](/docs/yaml/) and [Markdown](/docs/markdown/) are the same in every preset: `[lint.yaml.rules]` and `[lint.markdown]` turn them on.",
+            "An `eslint-disable` or `oxlint-disable` comment also silences the rule of Biome that strict has instead of the named one, such as `biome/use-exhaustive-dependencies` for `react-hooks/exhaustive-deps`.",
+            "The rules for CSS and HTML that Biome reports by default are part of [`rasp check`](/docs/rules/), and strict turns them on there, each with the level it has in Biome. Only `css-duplicate-properties` is milder than in Biome, a warning, because `height: 100vh; height: 100dvh` is a common way to serve old browsers. The CSS rules read `.css` files and the styles in HTML pages, not `.scss` files. The HTML rules read `.html` and `.htm` files, not `.svg` files or the templates of Vue, Svelte and Astro. A page that rasp cannot read, such as a template with `{{ }}` or `{% %}` that is no valid HTML, is named in a warning and not checked. To check the scripts of a page as well, set `html = true` in `[lint.javascript]`.",
+          ],
+        },
+        "Biome has these rules on by default and rasp does not have them, so strict does not report what they find:",
+        {
+          list: [
+            "For GraphQL: `noDuplicateArgumentNames`, `noDuplicateEnumValueNames`, `noDuplicateFieldDefinitionNames`, `noDuplicateFields`, `noDuplicateInputFieldNames`, `noDuplicateVariableNames`, `useDeprecatedReason`, `useGraphqlNamedOperations` and `useLoneAnonymousOperation`.",
+            "For Vue: `noVueDataObjectDeclaration`, `noVueRefAsOperand`, `noVueVIfWithVFor`, `noVueVOnNumberValues`, `useScopedStyles`, `useVueConsistentVBindStyle`, `useVueConsistentVOnStyle`, `useVueHyphenatedAttributes`, `useVueMultiWordComponentNames`, `useVueNextTickPromise`, `useVueVForKey`, `useVueValidTemplateRoot`, `useVueValidVBind`, `useVueValidVCloak`, `useVueValidVElse`, `useVueValidVElseIf`, `useVueValidVFor`, `useVueValidVHtml`, `useVueValidVIf`, `useVueValidVOn`, `useVueValidVOnce`, `useVueValidVPre` and `useVueValidVText`.",
+            "For Qwik: `noQwikUseVisibleTask`, `useImageSize`, `useQwikClasslist`, `useQwikLoaderLocation`, `useQwikMethodUsage` and `useQwikValidLexicalScope`.",
+            "For React Native: `noReactNativeDeepImports`, `noReactNativeRawText` and `useReactNativePlatformComponents`.",
+            "For Drizzle: `noDrizzleDeleteWithoutWhere` and `noDrizzleUpdateWithoutWhere`.",
+            "For Playwright: `noPlaywrightMissingAwait` and `usePlaywrightValidDescribeCallback`.",
+            "For Qwik and Solid: `noReactSpecificProps`.",
+          ],
+        },
+        "[`rasp config migrate`](/docs/commands/config/#how-it-works) names every rule of a `biome.json` that rasp does not have. Three groups of findings differ as well: rasp follows `eslint-disable` comments, which Biome does not read, seven rules [report less in rasp](/docs/commands/config/#how-it-works), and rasp adds the rules that oxlint has on by default.",
+        "Strict runs many more rules, so it takes longer: without a cache, `rasp lint` took 0.5 s instead of 0.2 s on hono and 5 s instead of 1.6 s on cal.diy, one of the largest projects we measured.",
+      ],
+    },
+    {
+      title: "Comments from Biome",
+      blocks: [
+        "`biome-ignore`, `biome-ignore-all`, `biome-ignore-start` and `biome-ignore-end` keep working in JavaScript and TypeScript. Each one silences the rule of rasp that stands for the named rule of Biome, in the lines that Biome reads it for:",
+        {
+          code: "// biome-ignore lint/suspicious/noDoubleEquals: null and undefined are the same here\nif (owner == null) return;",
+          lang: "ts",
+        },
+        "As in Biome, a comment without a reason after the colon silences nothing. A comment that names a group, such as `lint/suspicious`, silences the rules of that group.",
       ],
     },
     {

@@ -1,3 +1,6 @@
+mod nested;
+mod strict;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -6,7 +9,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use crate::config::{OpenTable, RuleSetting, globs, patterns};
+use crate::config::{OpenTable, Preset, RuleSetting, globs, patterns};
 use crate::diagnostic::Severity;
 
 const TABLE: [&str; 2] = ["lint", "javascript"];
@@ -156,7 +159,7 @@ impl JavascriptLint {
         Some(plugins)
     }
 
-    pub(crate) fn json(&self) -> Result<Value> {
+    fn json(&self, preset: Preset, extended: &[Value]) -> Result<Value> {
         let mut config = Map::new();
         let mut put = |key: &str, value: Value| {
             if !value.is_null() {
@@ -188,11 +191,49 @@ impl JavascriptLint {
             "overrides",
             Value::Array(overrides.collect::<Result<Vec<_>>>()?),
         );
+        if preset == Preset::Strict {
+            strict::add_to(&mut config, self, extended)?;
+        }
         Ok(Value::Object(config))
     }
 
+    fn seen_from_below(mut self, folders: &[&str]) -> Self {
+        let up = "../".repeat(folders.len());
+        for path in &mut self.extends {
+            if Path::new(path.as_str()).is_relative() {
+                path.insert_str(0, &up);
+            }
+        }
+        for plugin in std::iter::once(&mut self.js_plugins)
+            .chain(self.overrides.iter_mut().map(|item| &mut item.js_plugins))
+            .flatten()
+            .flatten()
+        {
+            let (JsPlugin::Path(place)
+            | JsPlugin::Named(NamedPlugin {
+                specifier: place, ..
+            })) = plugin;
+            if place.starts_with('.') {
+                place.insert_str(0, &up);
+            }
+        }
+        self.exclude = nested::below(&self.exclude, folders, nested::Kind::Ignored);
+        for item in &mut self.overrides {
+            item.files = nested::below(&item.files, folders, nested::Kind::Files);
+            item.exclude_files = nested::below(&item.exclude_files, folders, nested::Kind::Files);
+        }
+        self.overrides.retain(|item| !item.files.is_empty());
+        self.type_aware = None;
+        self.type_check = None;
+        self.deny_warnings = None;
+        self.max_warnings = None;
+        self.report_unused_disable_directives = None;
+        self.respect_eslint_disable_directives = None;
+        self
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
-        let json = self.json()?;
+        let json = self.json(Preset::default(), &[])?;
         let may_come_from_elsewhere = !self.extends.is_empty()
             || self.js_plugins.is_some()
             || self.overrides.iter().any(|item| item.js_plugins.is_some());
@@ -241,6 +282,14 @@ fn is_named(file: &Path) -> bool {
 }
 
 pub(crate) fn file_in(dir: &Path) -> Option<PathBuf> {
+    config_file_in(dir).filter(|path| applied(path).is_some())
+}
+
+pub(crate) fn written_table_in(dir: &Path) -> Option<PathBuf> {
+    config_file_in(dir).filter(|path| has_table(path))
+}
+
+fn config_file_in(dir: &Path) -> Option<PathBuf> {
     if crate::config::named().is_some() {
         return None;
     }
@@ -248,22 +297,151 @@ pub(crate) fn file_in(dir: &Path) -> Option<PathBuf> {
         .iter()
         .map(|name| dir.join(name))
         .find(|path| rasp_write::is_there(path))
-        .filter(|path| holds_settings(path))
 }
 
-fn holds_settings(file: &Path) -> bool {
+fn has_one_for_oxlint(dir: &Path) -> bool {
+    let mut names = crate::tools::other_setups::OXLINT.iter();
+    names.any(|name| dir.join(name).is_file())
+}
+
+fn has_table(file: &Path) -> bool {
     !matches!(
         crate::config::table_in::<toml::Value>(file, &TABLE),
         Ok(None)
     )
 }
 
-pub(crate) fn read(file: &Path) -> Option<Result<String, String>> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Applied {
+    table: Option<PathBuf>,
+    is_strict: bool,
+}
+
+enum Above {
+    Nothing,
+    OfOxlint,
+    Own(Applied),
+}
+
+fn above(dir: &Path) -> Above {
+    let mut dir = dir;
+    while !dir.join(".git").exists()
+        && let Some(parent) = dir.parent()
+    {
+        if let Some(own) = config_file_in(parent).and_then(|file| applied(&file)) {
+            return Above::Own(own);
+        }
+        if has_one_for_oxlint(parent) {
+            return Above::OfOxlint;
+        }
+        dir = parent;
+    }
+    Above::Nothing
+}
+
+fn applied(file: &Path) -> Option<Applied> {
     if !crate::config::is_file_name(file) && !is_named(file) {
         return None;
     }
-    let own = crate::config::table_in::<JavascriptLint>(file, &TABLE).transpose()?;
-    let json = own.and_then(|own| own.json());
+    if has_table(file) {
+        return Some(Applied {
+            table: Some(file.to_path_buf()),
+            is_strict: crate::config::preset_of(file) == Preset::Strict,
+        });
+    }
+    let starts_anew = crate::config::is_root(file);
+    if !starts_anew && !crate::config::names_a_preset(file) {
+        return None;
+    }
+    let dir = file.parent()?;
+    if has_one_for_oxlint(dir) {
+        return None;
+    }
+    let is_strict = crate::config::preset_of(file) == Preset::Strict;
+    let above = if is_named(file) {
+        Above::Nothing
+    } else {
+        above(dir)
+    };
+    match above {
+        Above::OfOxlint => None,
+        Above::Nothing => is_strict.then_some(Applied {
+            table: None,
+            is_strict,
+        }),
+        Above::Own(above) => {
+            let table = above.table.clone().filter(|_| !starts_anew);
+            let own = Applied { table, is_strict };
+            (own != above).then_some(own)
+        }
+    }
+}
+
+fn settings(file: &Path, applied: &Applied) -> Result<JavascriptLint> {
+    let Some(table) = &applied.table else {
+        return Ok(JavascriptLint::default());
+    };
+    let own = crate::config::table_in::<JavascriptLint>(table, &TABLE)?.unwrap_or_default();
+    let (Some(home), Some(dir)) = (table.parent(), file.parent()) else {
+        return Ok(own);
+    };
+    let below = dir.strip_prefix(home).unwrap_or_else(|_| Path::new(""));
+    let folders: Vec<_> = below.iter().map(|name| name.to_string_lossy()).collect();
+    if folders.is_empty() {
+        return Ok(own);
+    }
+    let folders: Vec<&str> = folders.iter().map(AsRef::as_ref).collect();
+    Ok(own.seen_from_below(&folders))
+}
+
+const MOST_EXTENDED: usize = 64;
+
+fn extended(dir: &Path, extends: &[String], found: &mut Vec<Value>) {
+    for path in extends {
+        if found.len() >= MOST_EXTENDED {
+            return;
+        }
+        let path = dir.join(path);
+        let Some(config) = crate::engine::read_text(&path)
+            .ok()
+            .and_then(|text| parsed(&text))
+        else {
+            continue;
+        };
+        let further: Vec<String> = config
+            .get("extends")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|path| path.as_str().map(str::to_owned))
+            .collect();
+        found.push(config);
+        extended(path.parent().unwrap_or(dir), &further, found);
+    }
+}
+
+fn parsed(text: &str) -> Option<Value> {
+    let options = jsonc_parser::ParseOptions::default();
+    jsonc_parser::cst::CstRootNode::parse(text, &options)
+        .ok()?
+        .to_serde_value()
+}
+
+pub(crate) fn read(file: &Path) -> Option<Result<String, String>> {
+    let applied = applied(file)?;
+    let json = settings(file, &applied).and_then(|own| {
+        let mut found = Vec::new();
+        if applied.is_strict {
+            let dir = file.parent().unwrap_or_else(|| Path::new(""));
+            extended(dir, &own.extends, &mut found);
+        }
+        let preset = if applied.is_strict {
+            Preset::Strict
+        } else {
+            Preset::default()
+        };
+        own.json(preset, &found)
+    });
     Some(
         json.map(|json| json.to_string())
             .map_err(|error| format!("{error:#}")),

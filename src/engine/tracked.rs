@@ -1,11 +1,11 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{Cursor, ErrorKind, Read, Seek, SeekFrom};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
 
-use super::{OUTPUT_DIRS, relative};
+use super::{OUTPUT_DIRS, Unseen, relative};
 
 type Paths = Arc<HashSet<Vec<u8>>>;
 type Known = (PathBuf, (SystemTime, u64), Paths);
@@ -104,6 +104,71 @@ fn tracked_paths(path: &Path) -> Option<Paths> {
     let read = (path.to_path_buf(), changed, Arc::clone(&paths));
     *LAST.lock().unwrap_or_else(PoisonError::into_inner) = Some(read);
     Some(paths)
+}
+
+pub(crate) fn behind_ignores(unseen: &[Unseen]) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for (top, paths) in by_repository(unseen) {
+        let mut names: Vec<(Vec<u8>, &Path)> = paths
+            .into_iter()
+            .map(|(name, unseen)| (name, unseen.path.as_path()))
+            .collect();
+        names.sort_unstable();
+        let pick = |name: &[u8]| {
+            let after = names.partition_point(|(unseen, _)| unseen.as_slice() <= name);
+            let (unseen, path) = names.get(after.checked_sub(1)?)?;
+            let rest = name.strip_prefix(unseen.as_slice())?;
+            if rest.is_empty() {
+                return Some(path.to_path_buf());
+            }
+            unseen
+                .ends_with(b"/")
+                .then(|| path.join(crate::hooks::git::name(rest)))
+        };
+        let split = || {
+            let listed = crate::hooks::git::look(&top, &["ls-files", "-z", "--cached"]).ok()?;
+            Some(
+                listed
+                    .stdout
+                    .split(|byte| *byte == 0)
+                    .filter_map(pick)
+                    .collect(),
+            )
+        };
+        found.extend(tracked(&top, pick).or_else(split).unwrap_or_default());
+    }
+    found
+}
+
+#[cfg(unix)]
+pub(crate) fn indexes_of(unseen: &[Unseen]) -> Vec<PathBuf> {
+    by_repository(unseen)
+        .keys()
+        .filter_map(|top| index_file(top))
+        .collect()
+}
+
+fn by_repository(unseen: &[Unseen]) -> BTreeMap<PathBuf, Vec<(Vec<u8>, &Unseen)>> {
+    let mut tops: HashMap<&Path, Option<PathBuf>> = HashMap::new();
+    let mut paths: BTreeMap<PathBuf, Vec<(Vec<u8>, &Unseen)>> = BTreeMap::new();
+    for item in unseen {
+        let Some(folder) = item.path.parent() else {
+            continue;
+        };
+        let top = tops.entry(folder).or_insert_with(|| {
+            let path = std::path::absolute(&item.path).ok()?;
+            repository_of(&path).map(Path::to_path_buf)
+        });
+        let (Some(top), Ok(path)) = (top, std::path::absolute(&item.path)) else {
+            continue;
+        };
+        let mut name = relative(top, &path).into_bytes();
+        if item.is_dir {
+            name.push(b'/');
+        }
+        paths.entry(top.clone()).or_default().push((name, item));
+    }
+    paths
 }
 
 pub(crate) fn tracked<T>(top: &Path, pick: impl Fn(&[u8]) -> Option<T>) -> Option<Vec<T>> {

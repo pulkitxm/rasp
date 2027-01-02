@@ -123,6 +123,9 @@ impl Key {
     }
 
     pub(crate) fn ancestors(&mut self, files: &[PathBuf], names: &[&str]) -> Option<()> {
+        if names.is_empty() {
+            return Some(());
+        }
         let mut dirs = FxHashSet::default();
         for file in files {
             let absolute = crate::engine::absolute(file).ok()?;
@@ -318,6 +321,9 @@ impl Key {
     }
 
     pub(crate) fn env(&mut self, prefixes: &[&str]) {
+        if prefixes.is_empty() {
+            return;
+        }
         let mut env: Vec<String> = std::env::vars_os()
             .filter_map(|(key, value)| {
                 let key = key.to_str()?;

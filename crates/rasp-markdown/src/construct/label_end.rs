@@ -1,5 +1,6 @@
 use crate::construct::partial_space_or_tab_eol::space_or_tab_eol;
 use crate::event::{Event, Kind, Name};
+use crate::record;
 use crate::resolve::Name as ResolveName;
 use crate::state::{Name as StateName, State};
 use crate::subtokenize::Subresult;
@@ -29,6 +30,8 @@ pub fn start(tokenizer: &mut Tokenizer) -> State {
             tokenizer.exit(Name::LabelEnd);
             return State::Next(StateName::LabelEndAfter);
         }
+
+        record::undefined(tokenizer, None);
     }
 
     State::Nok
@@ -107,6 +110,7 @@ fn pop_label_start(tokenizer: &mut Tokenizer) -> LabelStart {
     let state = &mut tokenizer.tokenize_state;
     let start = state.label_starts.pop().unwrap();
     state.label_starts_marked = state.label_starts_marked.min(state.label_starts.len());
+    record::bracket(tokenizer, &start);
     start
 }
 
@@ -140,6 +144,7 @@ pub fn ok(tokenizer: &mut Tokenizer) -> State {
 
 pub fn nok(tokenizer: &mut Tokenizer) -> State {
     let start = pop_label_start(tokenizer);
+    record::undefined(tokenizer, Some(&start));
     tokenizer.tokenize_state.label_starts_loose.push(start);
     tokenizer.tokenize_state.end = 0;
     State::Nok
@@ -365,6 +370,9 @@ pub fn resolve(tokenizer: &mut Tokenizer) -> Option<Subresult> {
     inject_labels(tokenizer, &labels);
     let starts = tokenizer.tokenize_state.label_starts.split_off(0);
     tokenizer.tokenize_state.label_starts_marked = 0;
+    for start in &starts {
+        record::bracket(tokenizer, start);
+    }
     mark_as_data(tokenizer, &starts);
     let starts = tokenizer.tokenize_state.label_starts_loose.split_off(0);
     mark_as_data(tokenizer, &starts);
@@ -484,6 +492,17 @@ fn mark_as_data(tokenizer: &mut Tokenizer, events: &[LabelStart]) {
     while index < events.len() {
         let data_enter_index = events[index].start.0;
         let data_exit_index = events[index].start.1;
+
+        let marker_exit_index = if tokenizer.events[data_enter_index].name == Name::LabelImage {
+            data_exit_index
+        } else {
+            data_enter_index + 2
+        };
+        record::leftover(
+            tokenizer,
+            &tokenizer.events[data_enter_index].point,
+            &tokenizer.events[marker_exit_index].point,
+        );
 
         tokenizer.map.add(
             data_enter_index,

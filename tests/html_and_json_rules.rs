@@ -287,17 +287,41 @@ fn every_rule_finds_its_example_and_nothing_in_the_repaired_one() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+const OFF_IN_STRICT: [&str; 3] = [
+    "html-iframe-sandbox",
+    "html-noninteractive-element-interactions",
+    "html-sync-scripts",
+];
+
+fn all_examples(config: &str) -> Run {
+    let mut files = vec![("rasp.toml".to_owned(), config.to_owned())];
+    for (id, bad, _) in EXAMPLES {
+        files.push((format!("{id}.html"), bad.to_owned()));
+    }
+    let files: Vec<(&str, &str)> = files.iter().map(|(a, b)| (&**a, &**b)).collect();
+    compact(project(&files).path(), &[])
+}
+
 #[test]
-fn the_rules_are_off_until_they_are_named() {
-    for preset in ["recommended", "strict"] {
-        let config = format!("preset = \"{preset}\"\n");
-        let mut files = vec![("rasp.toml".to_owned(), config)];
-        for (id, bad, _) in EXAMPLES {
-            files.push((format!("{id}.html"), bad.to_owned()));
-        }
-        let files: Vec<(&str, &str)> = files.iter().map(|(a, b)| (&**a, &**b)).collect();
-        let run = compact(project(&files).path(), &[]);
-        assert!(!run.stdout.contains("[html-"), "{}", run.both());
+fn the_rules_are_off_until_they_are_named_or_the_preset_is_strict() {
+    let run = all_examples("preset = \"recommended\"\n");
+    assert!(!run.stdout.contains("[html-"), "{}", run.both());
+
+    let run = all_examples("preset = \"strict\"\n");
+    for (id, _, _) in EXAMPLES {
+        let is_found = run.stdout.lines().any(|line| {
+            line.starts_with(&format!("{id}.html:")) && line.contains(&format!("[{id}]"))
+        });
+        assert_eq!(
+            is_found,
+            !OFF_IN_STRICT.contains(&id),
+            "{id}: {}",
+            run.both()
+        );
+    }
+    for id in OFF_IN_STRICT {
+        let is_named = run.stdout.contains(&format!("[{id}]"));
+        assert!(!is_named, "{id}: {}", run.both());
     }
 }
 
@@ -906,7 +930,7 @@ fn another_license_of_an_installed_package_is_seen_by_the_next_task() {
 fn a_comment_for_another_rule_does_not_hide_a_page_that_cannot_be_read() {
     let page = "<div {% if sale %}class=\"sale\"{% endif %}>Tea</div>";
     let config = rules(&["html-access-key", "html-alt-text"]);
-    let told = "a.html:1:6: warning [html-syntax] this page is not checked";
+    let told = "a.html:1:6: warning [html-syntax] a page with template tags";
     for comment in ["html-access-key", ""] {
         let text = format!("{page} <!-- rasp-ignore {comment} -->\n");
         let run = compact(
@@ -941,4 +965,38 @@ fn a_comment_for_another_rule_does_not_hide_json_that_cannot_be_read() {
         let told = format!("{name}:2:11: error [json-syntax] invalid JSON: ");
         assert!(run.stdout.contains(&told), "{}", run.both());
     }
+}
+
+#[test]
+fn a_page_with_template_tags_gives_no_false_errors() {
+    let value = "<button type=\"{{ kind }}\" aria-expanded=\"{{ open }}\">Pour</button>\n<input autocomplete=\"<%= fill %>\">\n<p lang=\"{{ lang }}\" role=\"{% role %}\">Tea</p>\n<button class=\"{{ kind }}\">Pour</button>\n<img src=\"{{ cup }}\">\n";
+    let files = [
+        ("rasp.toml", "preset = \"strict\"\n"),
+        ("a.html", value),
+        ("b.html", "{% if tea %}<div>{% endif %}\n"),
+        (
+            "c.html",
+            "<ul>{{#each teas}}<li {{this}}></li>{{/each}}</ul>\n",
+        ),
+        ("d.html", "<div>\n"),
+    ];
+    let run = compact(project(&files).path(), &[]);
+    let errors: Vec<&str> = run
+        .stdout
+        .lines()
+        .filter_map(|line| line.split_once(": error ")?.1.split(' ').next())
+        .collect();
+    let wanted = ["[html-button-type]", "[html-alt-text]"];
+    assert_eq!(errors, wanted, "{}", run.both());
+    let unread = run
+        .stdout
+        .matches("is not checked, because of invalid HTML");
+    assert_eq!(unread.count(), 2, "{}", run.both());
+    let broken = ": warning [html-syntax] this page is not checked";
+    let mut lines = run.stdout.lines();
+    assert!(
+        lines.any(|line| line.starts_with("d.html:") && line.contains(broken)),
+        "{}",
+        run.both()
+    );
 }

@@ -1,0 +1,28 @@
+$ rasp config migrate --dry-run
+--- a/rasp.toml
++++ b/rasp.toml
+@@ -0,0 +1,18 @@
++[lint.markdown]
++default = "error"
++
++[lint.markdown.rules]
++MD004 = "error"
++MD009 = "error"
++MD030 = "error"
++MD041 = "off"
++MD049 = "error"
++
++[lint.markdown.rules.MD013]
++line_length = 100
++
++[lint.markdown.rules.MD024]
++siblings_only = true
++
++[lint.markdown.rules.MD033]
++allowed_elements = ["br"]
+$ rasp config migrate --remove-sources
+.markdownlint.json -> [lint.markdown] in rasp.toml
+  imported MD013, MD024, MD033, MD041
+rasp reads [lint.markdown], compare what `rasp lint` finds with the old tool
+removed .markdownlint.json
+Migrated 1 config in 26ms

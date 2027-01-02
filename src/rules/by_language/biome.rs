@@ -18,11 +18,44 @@ pub(super) fn css(ctx: &FileCtx<'_>, wanted: &[Wanted], options: &Options) -> Fo
     })
 }
 
+const READ_A_VALUE: [&str; 5] = [
+    "useButtonType",
+    "useValidAriaRole",
+    "useValidAriaValues",
+    "useValidAutocomplete",
+    "useValidLang",
+];
+
 pub(super) fn html(ctx: &FileCtx<'_>, wanted: &[Wanted], options: &Options) -> Found {
+    let is_template = holds_template_tags(ctx.text);
     found(ctx, wanted, options, HTML_SYNTAX, |text, path, settings| {
         let rules = html::rules(path, settings.iter().map(|(name, own)| (*name, own)))?;
-        Ok(html::problems(text, path, &rules))
+        let mut problems = html::problems(text, path, &rules);
+        match &mut problems {
+            Ok(found) => {
+                found.retain(|found| !is_template || !is_about_a_template_tag(text, found));
+            }
+            Err(unread) => unread.message.insert_str(0, why_unread(is_template)),
+        }
+        Ok(problems)
     })
+}
+
+const fn why_unread(is_template: bool) -> &'static str {
+    if is_template {
+        "a page with template tags such as `{{ }}` is not checked, because of invalid HTML: "
+    } else {
+        "this page is not checked, because it could not be read: "
+    }
+}
+
+fn is_about_a_template_tag(text: &str, found: &Theirs) -> bool {
+    let problem = &found.problem;
+    READ_A_VALUE.contains(&found.rule)
+        && text
+            .get(problem.start..problem.end)
+            .is_some_and(holds_template_tags)
+        && (found.rule != "useButtonType" || problem.message.contains("valid type"))
 }
 
 pub(super) fn json(ctx: &FileCtx<'_>, wanted: &[Wanted], options: &Options) -> Found {
@@ -119,7 +152,7 @@ fn found(
     wanted: &[Wanted],
     options: &Options,
     syntax: &'static str,
-    problems: impl Fn(&str, &Utf8Path, &[(&str, Value)]) -> Result,
+    problems: impl FnOnce(&str, &Utf8Path, &[(&str, Value)]) -> Result,
 ) -> Found {
     let (text, mark) = without_mark(ctx.text);
     let settings = settings(wanted, options);
@@ -130,7 +163,7 @@ fn found(
 fn told(problems: Result, wanted: &[Wanted], syntax: &'static str, offset: usize) -> Found {
     let id_of = |rule: &str| wanted.iter().find(|(_, name)| *name == rule);
     let why = match syntax {
-        HTML_SYNTAX => "this page is not checked, because it could not be read: ",
+        HTML_SYNTAX => "",
         JSON_SYNTAX => "invalid JSON: ",
         _ => "invalid CSS: ",
     };

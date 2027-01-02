@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::io::IsTerminal as _;
 use std::path::{Component, Path, PathBuf};
@@ -6,6 +6,7 @@ use std::sync::OnceLock;
 use std::time::SystemTime;
 
 use rayon::prelude::*;
+use rustc_hash::FxHashMap;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -525,7 +526,8 @@ fn unseen_folders(
 }
 
 fn grouped(trail: Trail, unseen: Vec<Folder>, since: SystemTime) -> Option<Vec<Folder>> {
-    let mut places: HashMap<OsString, usize> = HashMap::with_capacity(trail.folders.len());
+    let mut places: FxHashMap<OsString, usize> = FxHashMap::default();
+    places.reserve(trail.folders.len());
     let mut grouped: Vec<Folder> = Vec::with_capacity(trail.folders.len());
     for (path, stamp) in trail.folders {
         let seen_twice = places
@@ -545,8 +547,9 @@ fn grouped(trail: Trail, unseen: Vec<Folder>, since: SystemTime) -> Option<Vec<F
         if !stamp.is_older_than(since) {
             return None;
         }
-        let folder = grouped.get_mut(*places.get(path.parent()?.as_os_str())?)?;
-        folder.names.push((path.file_name()?.to_owned(), stamp));
+        let (folder, name) = engine::folder_and_name(&path)?;
+        let folder = grouped.get_mut(*places.get(folder)?)?;
+        folder.names.push((name.to_owned(), stamp));
     }
     grouped.extend(unseen);
     Some(grouped)

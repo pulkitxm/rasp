@@ -124,7 +124,9 @@ impl Rule for PreferConst {
         };
 
         // Skip if not a `let` declaration (we do not check `var` or `const`)
-        if decl.kind != VariableDeclarationKind::Let {
+        if decl.kind != VariableDeclarationKind::Let
+            || ctx.is_silenced_for_biome(Span::sized(decl.span.start, 3))
+        {
             return;
         }
 

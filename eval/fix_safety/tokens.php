@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 $skipped = [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT, T_OPEN_TAG, T_CLOSE_TAG];
 while (($path = fgets(STDIN)) !== false) {
     try {

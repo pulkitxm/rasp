@@ -20,6 +20,8 @@ export const pageTitles: Record<string, string> = {
   "/docs/monorepos/": "Monorepos: workspaces and affected-only checks",
   "/docs/deadcode/":
     "Find dead code in JavaScript, TypeScript, Python and Rust",
+  "/docs/markdown/": "Markdown rules: markdownlint built into rasp lint",
+  "/docs/yaml/": "YAML rules: duplicate keys, strict YAML and layout",
   "/docs/doctor/":
     "Project health: score a codebase with rasp doctor and rule packs",
   "/docs/agents/": "Coding agents: rasp hooks and MCP tools",

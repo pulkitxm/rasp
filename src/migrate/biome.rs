@@ -1,7 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::sync::LazyLock;
 
 use anyhow::{Context as _, Result};
 use serde_json::{Value as Json, json};
@@ -13,6 +12,7 @@ use super::native::{self, Natives};
 use super::own::{Move, Proof};
 use super::oxlint::{PATH, TARGET, put, to_toml};
 use super::{BIOME, Files, Removal, Source};
+use crate::biome_rules::{PACKAGES, RULES, Rule, like_biome};
 use crate::lint_javascript::{DEFAULT_PLUGINS, OF_BIOME};
 
 const COPIED: &str = "biome/";
@@ -24,140 +24,27 @@ const LANGUAGES: [(&str, &[&str]); 4] = [
     ("html", &["html", "vue", "svelte", "astro"]),
     ("json", &["json", "jsonc"]),
 ];
-const PACKAGES: [(&str, &[&str]); 14] = [
-    ("astro", &["astro"]),
-    ("convex", &["convex"]),
-    ("drizzle", &["drizzle-orm"]),
-    ("next", &["next"]),
-    ("playwright", &["@playwright/test"]),
-    ("qwik", &["@builder.io/qwik", "@qwik.dev/core"]),
-    ("react", &["react"]),
-    ("reactNative", &["react-native"]),
-    ("solid", &["solid-js"]),
-    ("svelte", &["svelte"]),
-    ("tailwind", &["tailwindcss"]),
-    ("test", &["jest", "mocha", "ava", "vitest"]),
-    ("turborepo", &["turbo"]),
-    ("vue", &["vue"]),
-];
 
-const OPTIONS_LIKE_BIOME: [(&str, &str); 12] = [
-    ("no-inner-declarations", "options = [\"both\"]"),
-    ("no-return-assign", "options = [\"always\"]"),
-    ("no-sequences", "allowInParentheses = false"),
-    ("eqeqeq", "options = [\"always\", { null = \"ignore\" }]"),
-    ("no-labels", "allowLoop = true"),
-    ("typescript/no-require-imports", "allowAsImport = true"),
-    (
-        "typescript/consistent-type-imports",
-        "disallowTypeAnnotations = false",
-    ),
-    ("one-var", "options = [\"never\"]"),
-    (
-        "no-use-before-define",
-        "allowNamedExports = true\nclasses = false\nenums = false\nfunctions = false\ntypedefs = false\nvariables = false",
-    ),
-    (
-        "unicorn/no-useless-undefined",
-        "checkArguments = false\ncheckArrowFunctionBody = false",
-    ),
-    (
-        "prefer-const",
-        "destructuring = \"all\"\nignoreReadBeforeAssign = true",
-    ),
-    (
-        "typescript/no-extraneous-class",
-        "allowConstructorOnly = true\nallowEmpty = true\nallowWithDecorator = true",
-    ),
-];
-
-struct Rule {
-    group: &'static str,
-    name: &'static str,
-    level: &'static str,
-    recommended: bool,
-    domains: Vec<&'static str>,
-    equal: Vec<&'static str>,
-    typed: Option<&'static str>,
-    within: Option<&'static str>,
-    is_narrower: bool,
-    is_syntax: bool,
-    language: Option<&'static str>,
-    also: Vec<&'static str>,
-    native: Vec<&'static str>,
+fn native_for(rule: &Rule, language: &str) -> Option<&'static str> {
+    let natives = rule.native.iter().copied();
+    natives
+        .into_iter()
+        .find(|id| native::language_of(id) == Some(language))
 }
 
-static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
-    include_str!("../../data/biome-rules.txt")
-        .lines()
-        .filter_map(Rule::read)
+fn equal_to(rule: &Rule, project: &Project) -> Vec<&'static str> {
+    let other = if project.has("vitest") {
+        "jest/"
+    } else {
+        "vitest/"
+    };
+    let twins = |prefix| rule.equal.iter().any(|name| name.starts_with(prefix));
+    let has_both = twins("jest/") && twins("vitest/");
+    rule.equal
+        .iter()
+        .filter(|name| !(has_both && name.starts_with(other)))
+        .copied()
         .collect()
-});
-
-impl Rule {
-    fn read(line: &'static str) -> Option<Self> {
-        let mut words = line.split(' ');
-        let (group, name) = words.next()?.split_once('/')?;
-        let mut rule = Self {
-            group,
-            name,
-            level: words.next()?,
-            recommended: false,
-            domains: Vec::new(),
-            equal: Vec::new(),
-            typed: None,
-            within: None,
-            is_narrower: false,
-            is_syntax: false,
-            language: None,
-            also: Vec::new(),
-            native: Vec::new(),
-        };
-        for word in words {
-            match word.split_at_checked(1) {
-                Some(("@", domain)) => rule.domains.push(domain),
-                Some(("=", equal)) => rule.equal.push(equal),
-                Some((">", narrower)) => {
-                    rule.equal.push(narrower);
-                    rule.is_narrower = true;
-                }
-                Some(("~", typed)) => rule.typed = Some(typed),
-                Some(("<", wider)) => rule.within = Some(wider),
-                Some(("!", _)) => rule.is_syntax = true,
-                Some(("#", language)) => rule.language = Some(language),
-                Some(("+", language)) => rule.also.push(language),
-                Some(("$", native)) => rule.native.push(native),
-                _ => rule.recommended = true,
-            }
-        }
-        Some(rule)
-    }
-
-    fn named(name: &str) -> Option<&'static Self> {
-        RULES.iter().find(|rule| rule.name == name)
-    }
-
-    fn native_for(&self, language: &str) -> Option<&'static str> {
-        let natives = self.native.iter().copied();
-        natives
-            .into_iter()
-            .find(|id| native::language_of(id) == Some(language))
-    }
-
-    fn equal(&self, project: &Project) -> Vec<&'static str> {
-        let other = if project.has("vitest") {
-            "jest/"
-        } else {
-            "vitest/"
-        };
-        let twins = |prefix| self.equal.iter().any(|name| name.starts_with(prefix));
-        let has_both = twins("jest/") && twins("vitest/");
-        self.equal
-            .iter()
-            .filter(|name| !(has_both && name.starts_with(other)))
-            .copied()
-            .collect()
-    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -549,19 +436,6 @@ fn names_rule(item: &Json, name: &str) -> bool {
         .any(|(_, rules)| rules.get(name).is_some())
 }
 
-fn like_biome(rule: &str, level: &str) -> Value {
-    let level = Value::String(level.to_owned());
-    let options = OPTIONS_LIKE_BIOME.iter().find(|(name, _)| *name == rule);
-    match options {
-        Some((_, options)) if level.as_str() != Some("off") => {
-            let mut table: Table = toml::from_str(options).unwrap_or_default();
-            put(&mut table, "level", level);
-            Value::Table(table)
-        }
-        _ => level,
-    }
-}
-
 fn other_actions(config: &Json) -> Vec<String> {
     if config.pointer("/assist/enabled") == Some(&Json::Bool(false)) {
         return Vec::new();
@@ -726,7 +600,7 @@ impl<'p> Missing<'p> {
         };
         let shown = format!("{}/{}", rule.group, rule.name);
         let languages = self.project.languages.iter();
-        for id in languages.filter_map(|language| rule.native_for(language)) {
+        for id in languages.filter_map(|language| native_for(rule, language)) {
             let value = native::setting(setting.level, to_toml(&setting.options));
             put(&mut rules.native, id, value);
             _ = self.styles.insert(id);
@@ -734,7 +608,7 @@ impl<'p> Missing<'p> {
                 return;
             }
         }
-        let mut equal = rule.equal(self.project);
+        let mut equal = equal_to(rule, self.project);
         if let Some(typed) = rule.typed.filter(|_| self.project.can_read_types) {
             equal.push(typed);
             if setting.level != "off" {
@@ -774,7 +648,7 @@ impl<'p> Missing<'p> {
         let languages = rule
             .also
             .iter()
-            .filter(|language| setting.level != "off" && rule.native_for(language).is_none());
+            .filter(|language| setting.level != "off" && native_for(rule, language).is_none());
         for language in languages.filter(|it| self.project.languages.contains(*it)) {
             let rules = self.elsewhere.entry(*language).or_default();
             _ = rules.insert(shown.clone());
@@ -1182,7 +1056,8 @@ fn turn_off(config: &Path, rules: &BTreeSet<String>) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{OPTIONS_LIKE_BIOME, by_rule, like_biome};
+    use super::{by_rule, like_biome};
+    use crate::biome_rules::OPTIONS_LIKE_BIOME;
 
     #[test]
     fn a_rule_that_finds_more_than_biome_gets_the_options_to_find_the_same() {

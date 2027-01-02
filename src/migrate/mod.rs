@@ -7,6 +7,7 @@ mod globs;
 mod ini;
 #[cfg(feature = "js")]
 mod knip;
+mod markdownlint;
 #[cfg(feature = "js")]
 mod native;
 mod own;
@@ -16,6 +17,7 @@ mod python;
 mod swift;
 mod toml_doc;
 mod typos;
+pub(crate) mod yamllint;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -54,13 +56,23 @@ const OTHERS: &[&str] = &[
     ".depcheckrc.json",
     ".depcheckrc.yaml",
     ".depcheckrc.yml",
+    ".yamllint",
+    ".yamllint.yaml",
+    ".yamllint.yml",
+    ".markdownlint.jsonc",
+    ".markdownlint.json",
+    ".markdownlint.yaml",
+    ".markdownlint.yml",
+    ".markdownlintrc",
+    ".markdownlint-cli2.jsonc",
+    ".markdownlint-cli2.yaml",
 ];
 const IN_A_PACKAGE: [&str; 4] = ["eslintConfig", "prettier", "knip", "depcheck"];
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum ConfigCommand {
     #[command(
-        about = "Import the settings of other tools: knip, depcheck, typos, actionlint, oxlint, ESLint, Biome, Prettier and swift-format into rasp.toml, Black, isort and Flake8 into ruff's config"
+        about = "Import the settings of other tools: knip, depcheck, typos, actionlint, yamllint, markdownlint, oxlint, ESLint, Biome, Prettier and swift-format into rasp.toml, Black, isort and Flake8 into ruff's config"
     )]
     Migrate {
         #[arg(long, help = "Print the changes as a diff instead of writing them")]
@@ -542,6 +554,8 @@ fn own_moves(files: &Files) -> Result<Vec<own::Move>> {
         knip::moves,
         typos::moves,
         actions::moves,
+        yamllint::moves,
+        markdownlint::moves,
         format::moves,
         swift::moves,
         #[cfg(feature = "js")]
@@ -659,7 +673,7 @@ fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     if sources.is_empty() {
         say(&mut out, &notes)?;
         crate::footer::say(
-            "Found no knip, depcheck, typos, actionlint, oxlint, ESLint, Biome, Prettier, swift-format, Black, isort or Flake8 config to migrate",
+            "Found no knip, depcheck, typos, actionlint, yamllint, markdownlint, oxlint, ESLint, Biome, Prettier, swift-format, Black, isort or Flake8 config to migrate",
         );
         return Ok(ExitCode::SUCCESS);
     }

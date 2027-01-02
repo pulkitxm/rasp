@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::io::{BufWriter, Write};
 use std::path::{Component, Path, PathBuf};
@@ -553,6 +553,15 @@ pub(crate) fn rule(name: &str) -> Option<(String, Option<&'static str>)> {
     Some((name.unwrap_or(canonical), plugin))
 }
 
+pub(crate) fn category(name: &str) -> Option<&'static str> {
+    let canonical = oxc_linter::normalize_rule_name(name);
+    let found = oxc_linter::rules::RULES.iter().find(|rule| {
+        let full = format!("{}/{}", rule.plugin_name(), rule.name());
+        oxc_linter::normalize_rule_name(&full) == canonical
+    })?;
+    Some(found.category().as_str())
+}
+
 pub(crate) fn takes(name: &str, options: &[serde_json::Value]) -> Result<(), String> {
     let canonical = oxc_linter::normalize_rule_name(name);
     let found = oxc_linter::rules::RULES.iter().find(|rule| {
@@ -578,6 +587,16 @@ fn known_rules() -> Vec<String> {
             plugin => format!("{}/{}", self::plugin(plugin).unwrap_or(plugin), rule.name()),
         })
         .collect()
+}
+
+pub(crate) fn rules_of<'p>(
+    plugins: &'p BTreeSet<&'p str>,
+    is_on: impl Fn(&str) -> bool + 'p,
+) -> impl Iterator<Item = String> + 'p {
+    oxc_linter::rules::RULES.iter().filter_map(move |rule| {
+        let plugin = plugins.get(plugin(rule.plugin_name())?)?;
+        is_on(rule.category().as_str()).then(|| format!("{plugin}/{}", rule.name()))
+    })
 }
 
 pub(crate) fn check_own<'n>(

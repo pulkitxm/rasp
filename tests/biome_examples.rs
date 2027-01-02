@@ -4,7 +4,7 @@ use std::process::{Command, Output};
 
 use serde_json::{Value, json};
 
-const TABLE: &str = include_str!("../data/biome-rules.txt");
+const TABLE: &str = include_str!("../crates/rasp-biome-rules/rules.txt");
 const EXAMPLES: &str = include_str!("fixtures/biome-examples/examples.txt");
 const MISSED: &str = include_str!("fixtures/biome-examples/missed.txt");
 

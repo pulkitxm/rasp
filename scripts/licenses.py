@@ -140,6 +140,7 @@ def metadata(target):
         cwd=ROOT,
         capture_output=True,
         encoding="utf-8",
+        check=False,
     )
     if run.returncode:
         sys.exit(run.stderr)

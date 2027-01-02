@@ -3,7 +3,8 @@ use std::hash::{Hash, Hasher};
 use biome_rowan::{BatchMutation, Language, SyntaxElement, SyntaxKind, SyntaxNode, TextRange};
 use rustc_hash::FxHashMap;
 
-use crate::{Change, change_at, change_between};
+use crate::Change;
+use crate::analysis::{change_at, change_between};
 
 const FEW: usize = 32;
 
@@ -207,7 +208,7 @@ mod tests {
         let key = rules::key(name).unwrap();
         let options = rules::options(name, &json!({})).unwrap();
         let mut repairs = Vec::new();
-        crate::analyzed(root, source, path, key, options, |signal| {
+        crate::analysis::analyzed(root, source, path, vec![(key, options)], |signal| {
             let place = signal.diagnostic().and_then(|told| told.get_span());
             let mut actions = signal.actions(biome_analyze::ActionFilter::rule_fix());
             repairs.extend(actions.next().map(|action| Repair {
@@ -235,7 +236,7 @@ mod tests {
         let Some(source) = source_of(path) else {
             return 0;
         };
-        let Ok(root) = crate::parsed(text, source) else {
+        let Ok(root) = crate::analysis::parsed(text, source) else {
             return 0;
         };
         let mut seen = 0;
@@ -292,7 +293,8 @@ mod tests {
                 |count| line.repeat(count),
                 |text| {
                     let source = source_of(path).unwrap();
-                    let found = crate::problems(text, source, path, name, &json!({})).unwrap();
+                    let mut answer = crate::problems(text, source, path, &[(name, json!({}))]);
+                    let found = answer.found.remove(name).unwrap();
                     assert!(found.iter().all(|problem| problem.fix.is_some()));
                 },
             );
@@ -308,13 +310,14 @@ mod tests {
             "a(process.b);\nimport d from \"d\";\n// c\nprocess.e;\nimport \"f\";\nprocess.g(process.h);\n",
             "// c\n\nprocess.b;\n{ process.c; }\n",
         ] {
-            let root = crate::parsed(text, source).unwrap();
+            let root = crate::analysis::parsed(text, source).unwrap();
             let repairs = repairs_of("noProcessGlobal", &root, path, source);
             let mut alone: Vec<_> = changes_by(text, root.syntax(), repairs, usize::MAX)
                 .into_iter()
                 .map(|(_, change)| change.unwrap())
                 .collect();
-            let found = crate::problems(text, source, path, "noProcessGlobal", &json!({})).unwrap();
+            let mut answer = crate::problems(text, source, path, &[("noProcessGlobal", json!({}))]);
+            let found = answer.found.remove("noProcessGlobal").unwrap();
             let mut shared: Vec<_> = found
                 .into_iter()
                 .filter_map(|problem| problem.fix)

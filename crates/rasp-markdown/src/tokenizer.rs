@@ -2,7 +2,7 @@ use crate::event::{Content, Event, Kind, Link, Name, Point, VOID_EVENTS};
 use crate::message;
 use crate::parser::ParseState;
 use crate::resolve::{Name as ResolveName, call as call_resolve};
-use crate::state::{State, call};
+use crate::state::{Name as StateName, State, call};
 use crate::subtokenize::Subresult;
 
 use crate::util::{constant::TAB_SIZE, edit_map::EditMap};
@@ -316,6 +316,43 @@ impl<'a> Tokenizer<'a> {
         }
     }
 
+    fn skip_plain_bytes(&mut self, state: StateName, to: usize) {
+        let Some(bytes) = self.parse_state.bytes.get(self.point.index..to) else {
+            return;
+        };
+
+        let size = match state {
+            StateName::CodeIndentedInside
+            | StateName::ContentChunkInside
+            | StateName::DocumentFlowInside
+            | StateName::ParagraphInside
+            | StateName::RawFlowContentChunk => bytes
+                .iter()
+                .take_while(|byte| is_plain_in_line(**byte))
+                .count(),
+            StateName::HtmlFlowContinuation => bytes
+                .iter()
+                .take_while(|byte| is_plain_in_html(**byte))
+                .count(),
+            StateName::GfmTableBodyRowData | StateName::GfmTableHeadRowData => bytes
+                .iter()
+                .take_while(|byte| {
+                    is_plain_in_line(**byte) && !matches!(**byte, b' ' | b'\\' | b'|')
+                })
+                .count(),
+            StateName::DataInside => (0..bytes.len())
+                .take_while(|index| is_plain_in_text(&bytes[*index..]))
+                .count(),
+            _ => return,
+        };
+
+        if size > 0 && self.point.vs == 0 {
+            self.previous = Some(bytes[size - 1]);
+            self.point.index += size;
+            self.point.column += size;
+        }
+    }
+
     pub fn enter(&mut self, name: Name) {
         enter_impl(self, name, None);
     }
@@ -514,6 +551,8 @@ fn push_impl(
                 }
             }
             State::Next(name) => {
+                tokenizer.skip_plain_bytes(name, to.0);
+
                 let action = if tokenizer.point.index < to.0
                     || (tokenizer.point.index == to.0 && tokenizer.point.vs < to.1)
                 {
@@ -556,6 +595,38 @@ fn push_impl(
     }
 
     state
+}
+
+const fn is_plain_in_line(byte: u8) -> bool {
+    !matches!(byte, b'\t' | b'\n' | b'\r')
+}
+
+const fn is_plain_in_html(byte: u8) -> bool {
+    is_plain_in_line(byte) && !matches!(byte, b'-' | b'<' | b'>' | b'?' | b']')
+}
+
+const fn is_plain_in_text(rest: &[u8]) -> bool {
+    match rest {
+        [b'H' | b'h', b'T' | b't', ..] | [b'W' | b'w', b'W' | b'w', ..] => false,
+        [byte, ..] => {
+            is_plain_in_line(*byte)
+                && !matches!(
+                    byte,
+                    b'!' | b'$'
+                        | b'&'
+                        | b'*'
+                        | b'<'
+                        | b'['
+                        | b'\\'
+                        | b']'
+                        | b'_'
+                        | b'`'
+                        | b'{'
+                        | b'~'
+                )
+        }
+        [] => false,
+    }
 }
 
 fn byte_action(bytes: &[u8], point: &Point) -> ByteAction {

@@ -79,11 +79,17 @@ const fixable = reference.rules.filter((rule) => rule.fixable).length;
       <code>strict</code>
     </dt>
     <dd>
-      Turns every rule that reads all files into an error, except{" "}
+      Turns on the rules marked in the table, most of them as errors.{" "}
       <code>max-lines</code>, <code>todo-comments</code> and{" "}
-      <code>no-smart-quotes</code>, which become warnings. Most rules for one
-      language, such as <code>css-unknown-property</code>, stay off;{" "}
-      <code>json-syntax</code> and <code>json-duplicate-keys</code> are on.
+      <code>no-smart-quotes</code> become warnings. Of the rules for JSON, only{" "}
+      <code>json-syntax</code> and <code>json-duplicate-keys</code> are on; the
+      rules for CSS and HTML have the level they have in Biome. In{" "}
+      <code>rasp lint</code>,
+      the{" "}
+      <a href="/docs/commands/lint/#the-strict-preset">
+        rules that Biome has on by default
+      </a>{" "}
+      are on too, as far as rasp has them.
     </dd>
     <dt>
       <code>none</code>

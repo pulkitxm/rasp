@@ -5,6 +5,7 @@ use oxc_ast::Comment;
 use oxc_diagnostics::OxcDiagnostic;
 use oxc_span::Span;
 use oxc_syntax::line_terminator::is_line_terminator;
+use rasp_biome_rules::suppression::{Ignore, Reach, Silenced, ignores};
 use rust_lapper::{Interval, Lapper};
 use rustc_hash::{FxBuildHasher, FxHashMap};
 
@@ -336,7 +337,77 @@ impl DisableRuleComment {
 }
 
 #[derive(Debug, Clone)]
+struct BiomeIgnore {
+    ignore: Ignore,
+    start: u32,
+    stop: u32,
+}
+
+impl BiomeIgnore {
+    fn silences(&self, rule_name: &str, span: Span) -> bool {
+        let is_covered = if self.ignore.reach == Reach::NextLine {
+            (self.start..self.stop).contains(&span.start)
+        } else {
+            let range = self.start..=self.stop;
+            range.contains(&span.start) && range.contains(&span.end)
+        };
+        is_covered
+            && match &self.ignore.silenced {
+                Silenced::Everything => true,
+                Silenced::Rules(names) => names.iter().any(|name| is_same_rule(name, rule_name)),
+            }
+    }
+}
+
+const ALSO_KNOWN_AS: [(&str, &[&str]); 27] = [
+    ("no-assign-in-expressions", &["no-cond-assign", "no-return-assign"]),
+    ("no-banned-types", &["ban-types", "no-wrapper-object-types", "no-unsafe-function-type"]),
+    ("no-blank-target", &["jsx-no-target-blank"]),
+    ("no-confusing-void-type", &["no-invalid-void-type"]),
+    ("no-duplicate-parameters", &["no-dupe-args"]),
+    ("no-empty-interface", &["no-empty-object-type"]),
+    (
+        "no-invalid-builtin-instantiation",
+        &["new-for-builtins", "no-new-native-nonconstructor", "no-new-symbol", "no-new-wrappers"],
+    ),
+    ("no-invalid-use-before-declaration", &["no-use-before-define"]),
+    ("no-redundant-use-strict", &["strict"]),
+    ("no-script-url", &["jsx-no-script-url"]),
+    ("no-static-only-class", &["no-extraneous-class"]),
+    ("no-useless-fragments", &["jsx-no-useless-fragment"]),
+    ("no-useless-undefined-initialization", &["no-undef-init"]),
+    ("use-anchor-content", &["anchor-has-content"]),
+    ("use-array-literals", &["no-array-constructor"]),
+    ("use-arrow-function", &["prefer-arrow-callback"]),
+    ("use-exhaustive-dependencies", &["exhaustive-deps"]),
+    ("use-export-type", &["consistent-type-exports"]),
+    ("use-focusable-interactive", &["interactive-supports-focus"]),
+    ("use-heading-content", &["heading-has-content"]),
+    ("use-iterable-callback-return", &["array-callback-return"]),
+    ("use-jsx-key-in-iterable", &["jsx-key"]),
+    ("use-literal-keys", &["dot-notation"]),
+    ("use-math-min-max", &["prefer-math-min-max"]),
+    ("use-optional-chain", &["prefer-optional-chain"]),
+    ("use-semantic-elements", &["prefer-tag-over-role"]),
+    ("use-template", &["prefer-template"]),
+];
+
+fn names_its_twin(name: &str, rule_name: &str) -> bool {
+    let name = name.rsplit_once('/').map_or(name, |(_, rule)| rule);
+    ALSO_KNOWN_AS.iter().any(|(rule, twins)| *rule == rule_name && twins.contains(&name))
+}
+
+fn is_same_rule(name: &str, rule_name: &str) -> bool {
+    if rule_name.contains('/') {
+        name == rule_name
+    } else {
+        name.rsplit_once('/').map_or(name, |(_, rule)| rule) == rule_name
+    }
+}
+
+#[derive(Debug, Clone)]
 pub struct DisableDirectives {
+    of_biome: Box<[BiomeIgnore]>,
     /// All the disabled rules with their corresponding covering spans
     intervals: Lapper<u32, DisabledRule>,
     /// All comments that disable one or more specific rules
@@ -392,11 +463,7 @@ impl DisableDirectives {
                 // `canonical/no-re-export` would accidentally match oxlint's `export`
                 // rule because `"no-re-export".contains("export")` is true.
                 DisabledRule::Single { rule_name: name, .. } => {
-                    if rule_name.contains('/') {
-                        name == rule_name
-                    } else {
-                        name.rsplit_once('/').map_or(name.as_str(), |(_, rule)| rule) == rule_name
-                    }
+                    is_same_rule(name, rule_name) || names_its_twin(name, rule_name)
                 }
             };
 
@@ -423,7 +490,11 @@ impl DisableDirectives {
                 has_match = true;
             }
         }
-        has_match
+        has_match || self.is_silenced_for_biome(rule_name, span)
+    }
+
+    pub fn is_silenced_for_biome(&self, rule_name: &str, span: Span) -> bool {
+        self.of_biome.iter().any(|ignore| ignore.silences(rule_name, span))
     }
 
     pub fn disable_rule_comments(&self) -> &[DisableRuleComment] {
@@ -503,6 +574,7 @@ impl DisableDirectives {
 }
 
 pub struct DisableDirectivesBuilder {
+    of_biome: Vec<BiomeIgnore>,
     /// Which directive prefixes should be recognized.
     respect_eslint_disable_directives: bool,
     /// All the disabled rules with their corresponding covering spans
@@ -520,6 +592,7 @@ pub struct DisableDirectivesBuilder {
 impl DisableDirectivesBuilder {
     pub fn new() -> Self {
         Self {
+            of_biome: vec![],
             respect_eslint_disable_directives: true,
             intervals: Lapper::new(vec![]),
             disable_all_start: None,
@@ -540,13 +613,66 @@ impl DisableDirectivesBuilder {
 
     pub fn build(mut self, source_text: &str, comments: &[Comment]) -> DisableDirectives {
         self.build_impl(source_text, comments);
+        self.read_comments_for_biome(source_text, comments);
 
         DisableDirectives {
+            of_biome: self.of_biome.into_boxed_slice(),
             intervals: self.intervals,
             disable_rule_comments: self.disable_rule_comments.into_boxed_slice(),
             unused_enable_comments: self.unused_enable_comments.into_boxed_slice(),
             used_disable_comments: RefCell::new(Vec::new()),
             source_hash: None,
+        }
+    }
+
+    #[expect(clippy::cast_possible_truncation)]
+    fn read_comments_for_biome(&mut self, source_text: &str, comments: &[Comment]) {
+        let mut code_starts_after = source_text
+            .strip_prefix("#!")
+            .and_then(|line| line.find('\n'))
+            .map_or(0, |end| end + 2);
+        let mut is_before_code = true;
+        let mut same_target = 0;
+        for comment in comments {
+            let (start, end) = (comment.span.start as usize, comment.span.end as usize);
+            is_before_code = is_before_code
+                && source_text.get(code_starts_after..start).is_some_and(|between| {
+                    between.chars().all(|c| c.is_whitespace() || c == '\u{feff}')
+                });
+            code_starts_after = end;
+            for ignore in ignores(comment.span.source_text(source_text)) {
+                let (start, stop) = match ignore.reach {
+                    Reach::File if is_before_code => (0, u32::MAX),
+                    Reach::File => continue,
+                    Reach::Start => (comment.span.start, u32::MAX),
+                    Reach::End => {
+                        let open = self.of_biome.iter_mut().rev().find(|open| {
+                            open.ignore.reach == Reach::Start
+                                && open.stop == u32::MAX
+                                && open.ignore.named == ignore.named
+                        });
+                        if let Some(open) = open {
+                            open.stop = comment.span.end;
+                        }
+                        continue;
+                    }
+                    Reach::NextLine => {
+                        let lines = source_text[end..].split_inclusive('\n').take(2);
+                        let stop = comment.span.end + lines.map(str::len).sum::<usize>() as u32;
+                        let mut earlier = self.of_biome[same_target..]
+                            .iter_mut()
+                            .filter(|earlier| earlier.ignore.reach == Reach::NextLine)
+                            .peekable();
+                        if earlier.peek().is_some_and(|first| comment.span.end <= first.stop) {
+                            earlier.for_each(|earlier| earlier.stop = stop);
+                        } else {
+                            same_target = self.of_biome.len();
+                        }
+                        (comment.span.start, stop)
+                    }
+                };
+                self.of_biome.push(BiomeIgnore { ignore, start, stop });
+            }
         }
     }
 

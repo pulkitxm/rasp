@@ -13,6 +13,13 @@ struct Repo {
 
 impl Repo {
     fn new(rule: &str, options: &str) -> Self {
+        Self::with_rules(&format!(
+            "\"biome/{}\" = {{ level = \"error\"{options} }}\n",
+            kebab(rule)
+        ))
+    }
+
+    fn with_rules(rules: &str) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("repo");
         std::fs::create_dir_all(&root).unwrap();
@@ -23,8 +30,7 @@ impl Repo {
             .unwrap();
         assert!(status.success());
         let config = format!(
-            "[lint.javascript]\nplugins = []\n\n[lint.javascript.categories]\ncorrectness = \"off\"\n\n[lint.javascript.rules]\n\"biome/{}\" = {{ level = \"error\"{options} }}\n",
-            kebab(rule)
+            "[lint.javascript]\nplugins = []\n\n[lint.javascript.categories]\ncorrectness = \"off\"\n\n[lint.javascript.rules]\n{rules}"
         );
         std::fs::write(root.join("rasp.toml"), config).unwrap();
         Self { _dir: dir, root }
@@ -70,6 +76,27 @@ impl Repo {
         }
         places
     }
+
+    fn found_by(&self, rule: &str) -> Places {
+        let output = self.lint(&["--format", "json", rule]);
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let own = format!("oxlint/biome/{}", kebab(rule));
+        let mut places = Places::new();
+        for item in report["diagnostics"].as_array().unwrap() {
+            if item["rule"] != own.as_str() {
+                continue;
+            }
+            let file = item["path"].as_str().unwrap().replace('\\', "/");
+            places
+                .entry(file.strip_prefix(&format!("{rule}/")).unwrap().to_owned())
+                .or_default()
+                .push(format!("{}:{}", item["line"], item["column"]));
+        }
+        for places in places.values_mut() {
+            places.sort();
+        }
+        places
+    }
 }
 
 fn kebab(rule: &str) -> String {
@@ -103,7 +130,7 @@ fn copy(from: &Path, name: &str, repo: &Repo) {
 fn every_copied_rule_finds_what_biome_finds_in_its_own_examples() {
     let expected = std::fs::read_to_string(fixtures().join("expected.json")).unwrap();
     let expected: BTreeMap<String, Places> = serde_json::from_str(&expected).unwrap();
-    assert_eq!(expected.len(), 76);
+    assert_eq!(expected.len(), 90);
     let mut others = Vec::new();
     for (rule, mut places) in expected {
         let repo = Repo::new(&rule, "");
@@ -120,6 +147,43 @@ fn every_copied_rule_finds_what_biome_finds_in_its_own_examples() {
         }
     }
     assert!(others.is_empty(), "{}", others.join("\n"));
+}
+
+#[test]
+fn a_copied_rule_finds_the_same_beside_all_others() {
+    let expected = std::fs::read_to_string(fixtures().join("expected.json")).unwrap();
+    let expected: BTreeMap<String, Places> = serde_json::from_str(&expected).unwrap();
+    let rules: Vec<String> = expected
+        .keys()
+        .map(|rule| format!("\"biome/{}\" = \"error\"", kebab(rule)))
+        .collect();
+    let repo = Repo::with_rules(&rules.join("\n"));
+    for rule in expected.keys() {
+        copy(&fixtures().join(rule), &format!("{rule}/"), &repo);
+    }
+    let mut others = Vec::new();
+    for (rule, mut places) in expected {
+        for places in places.values_mut() {
+            places.sort();
+        }
+        let found = repo.found_by(&rule);
+        if found != places {
+            others.push(format!("{rule}: {found:?} and not {places:?}"));
+        }
+    }
+    assert!(others.is_empty(), "{}", others.join("\n"));
+}
+
+#[test]
+fn a_very_large_file_keeps_every_finding_and_every_suggestion() {
+    let repo = Repo::new("useLiteralKeys", "");
+    let filler = "x".repeat(4 << 20);
+    let code = "shop[\"price\"];\n".repeat(400);
+    repo.write("src/shop.ts", &format!("/* {filler} */\n{code}"));
+    assert_eq!(repo.found()["src/shop.ts"].len(), 400);
+    drop(repo.lint(&["--fix", "--fix-suggestions"]));
+    let text = repo.read("src/shop.ts");
+    assert_eq!(text.matches("shop.price;").count(), 400);
 }
 
 #[test]

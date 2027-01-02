@@ -21,6 +21,18 @@ struct Policy {
     whole_run: bool,
 }
 
+impl Policy {
+    const fn of_the_file_alone() -> Self {
+        Self {
+            tools: Vec::new(),
+            configs: &[],
+            home_configs: &[],
+            env_prefixes: &[],
+            whole_run: false,
+        }
+    }
+}
+
 fn policy(linter: Linter) -> Option<Policy> {
     match linter {
         Linter::Shellcheck => Some(Policy {
@@ -92,14 +104,9 @@ fn policy(linter: Linter) -> Option<Policy> {
             env_prefixes: &["LYCHEE_"],
             whole_run: false,
         }),
+        Linter::Yaml | Linter::Markdown => Some(Policy::of_the_file_alone()),
         #[cfg(feature = "sql")]
-        Linter::Sqruff => Some(Policy {
-            tools: Vec::new(),
-            configs: &[],
-            home_configs: &[],
-            env_prefixes: &[],
-            whole_run: false,
-        }),
+        Linter::Sqruff => Some(Policy::of_the_file_alone()),
         _ => None,
     }
 }

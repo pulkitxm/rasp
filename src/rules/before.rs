@@ -50,7 +50,7 @@ fn old_mask_secrets(line: &str) -> std::borrow::Cow<'_, str> {
     let spans: Vec<(usize, usize)> = SECRETS
         .iter()
         .filter_map(super::Secret::regex)
-        .flat_map(|re| re.find_iter(line).map(|m| (m.start(), m.end())))
+        .flat_map(|re| super::secrets_by(re, line).map(|m| (m.start(), m.end())))
         .chain(private_key::to_hide(line).map(|key| (key.start, key.end)))
         .collect();
     if spans.is_empty() {

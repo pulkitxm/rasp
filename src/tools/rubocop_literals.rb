@@ -2,9 +2,9 @@ require 'strscan'
 
 module Shape
   TEXTS = { str: :str, dstr: :str, xstr: :xstr, regexp: :regexp, sym: :sym, dsym: :sym }.freeze
-  CONTROL = /(?:\\(?:c|C-|M-))+(?:\\[^\n]|[^\\\n])/
-  OUTSIDE = /[^\\\[#(]+|#{CONTROL}|\\.|\(\?#(?:\\.|[^)\\])*\)|#[^\n]*/m
-  INSIDE = /[^\\\[\]\n]+|#{CONTROL}|\\[^\n]/
+  CONTROL = /(?:\\(?:c|C-|M-))+(?:\\[^\n]|[^\\\n])/.freeze
+  OUTSIDE = /[^\\\[#(]+|#{CONTROL}|\\.|\(\?#(?:\\.|[^)\\])*\)|#[^\n]*/m.freeze
+  INSIDE = /[^\\\[\]\n]+|#{CONTROL}|\\[^\n]/.freeze
 
   class << self
     def whole(source)
@@ -91,11 +91,11 @@ module Shape
 end
 
 module Dedent
-  CONTINUED = /(?<!\\)(?:\\\\)*\\\z/
-  CODE = /\#\{[^}]*\}/
-  ESCAPED = /\A\\([ \t]+)/
-  WRITTEN_OUT = /\A\#\{'([ \t]*)[[:space:]]*'\}\z/
-  READS_AS_BLANK = /\A[[:space:]]*(?:\\(?:[fnrstv]|x\h+|u(?:\h+|\{[\h ]*\})|[0-7]+|[[:space:]])[[:space:]]*)*\z/
+  CONTINUED = /(?<!\\)(?:\\\\)*\\\z/.freeze
+  CODE = /\#\{[^}]*\}/.freeze
+  ESCAPED = /\A\\([ \t]+)/.freeze
+  WRITTEN_OUT = /\A\#\{'([ \t]*)[[:space:]]*'\}\z/.freeze
+  READS_AS_BLANK = /\A[[:space:]]*(?:\\(?:[fnrstv]|x\h+|u(?:\h+|\{[\h ]*\})|[0-7]+|[[:space:]])[[:space:]]*)*\z/.freeze
 
   class << self
     def told(ast, without_code: false)
@@ -110,9 +110,9 @@ module Dedent
         mark = node.source[/\A<<[~-]?(["'`]?)(.*)\1\z/m, 2].strip
         raw = inner_lines(node) { |text| raw?(text) }
         node.each_child_node(:begin).any? { |part| raw.include?(part.first_line) } ||
-          (code_lines(node) + inner_lines(node)).any? { |line|
+          (code_lines(node) + inner_lines(node)).any? do |line|
             node.source_range.source_buffer.source_line(line).strip == mark
-          }
+          end
       end
     end
 
@@ -148,7 +148,7 @@ module Dedent
     def masked(part)
       return part.map { |inner| masked(inner) } if part.is_a?(Array)
 
-      part.is_a?(String) ? part.gsub(CODE, '#{}') : part
+      part.is_a?(String) ? part.gsub(CODE, "\#{}") : part
     end
 
     def kept(node)
@@ -306,9 +306,7 @@ module KeepLiteralText
       return true if Dedent.joins_a_literal?(heredoc)
 
       line = range.source_line
-      if heredoc.source.start_with?('<<~')
-        return Dedent.reads_as_blank?(line) && Dedent.counts_blank_lines?(heredoc)
-      end
+      return Dedent.reads_as_blank?(line) && Dedent.counts_blank_lines?(heredoc) if heredoc.source.start_with?('<<~')
       return false unless line.strip.empty?
 
       whitespace_is_indentation?(range, indent_level(heredoc.loc.heredoc_body.source))

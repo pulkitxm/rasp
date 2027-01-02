@@ -65,6 +65,7 @@ def run(args, cwd, seconds, **env):
             capture_output=True,
             timeout=seconds,
             env={**os.environ, **{key: str(value) for key, value in env.items()}},
+            check=False,
         )
     except subprocess.TimeoutExpired:
         return None
@@ -545,7 +546,7 @@ def compare_lint(kind, folder, tools, report):
                 differences.append(["official tool stops", place, nested["reason"]])
                 continue
 
-            def has_own(row):
+            def has_own(row, own=own):
                 return (
                     row[0][1:] if row[0].startswith("?") else os.path.dirname(row[0])
                 ) in own
@@ -571,7 +572,7 @@ def compare_lint(kind, folder, tools, report):
                 official["rows"], owned[root], rasp["failed"], total, differences
             )
 
-        def keys(rows):
+        def keys(rows, silent=silent):
             return {
                 (*row[:4], row[4] if kind == "protobuf" else ""): row[4]
                 for row in rows
@@ -1167,7 +1168,7 @@ def main():
         for entry, future in [(entry, pool.submit(job, entry)) for entry in entries]:
             try:
                 reports.append(future.result())
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001
                 broken.append(f"{entry['module']}: {error!r}")
     for line in broken:
         print(f"could not run {line}")

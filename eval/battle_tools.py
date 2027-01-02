@@ -224,6 +224,7 @@ def named_by_rasp(tool, base, files):
             capture_output=True,
             text=True,
             errors="replace",
+            check=False,
         )
         for line in run.ANSI.sub("", out.stderr).splitlines():
             path, why = named(line.strip(), known)

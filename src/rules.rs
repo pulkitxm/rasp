@@ -9,12 +9,14 @@ use std::collections::hash_map::Entry;
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, OnceLock};
 
-use aho_corasick::{AhoCorasick, MatchKind};
+use aho_corasick::{AhoCorasick, AhoCorasickKind, MatchKind};
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use jsonc_parser::ast::Value as JsonValue;
 use jsonc_parser::common::Ranged as _;
 use jsonc_parser::errors::ParseErrorKind;
 use jsonc_parser::{CollectOptions, ParseOptions};
-use regex::Regex;
+use regex::{Match, Regex};
 use rustc_hash::FxHashMap;
 
 use crate::comments::{self, Comment, Lexed};
@@ -207,6 +209,20 @@ const fn copied(id: &'static str, summary: &'static str, fixable: bool) -> Meta 
     }
 }
 
+const fn strict(id: &'static str, summary: &'static str, fixable: bool) -> Meta {
+    Meta {
+        strict: Severity::Error,
+        ..copied(id, summary, fixable)
+    }
+}
+
+const fn strict_warning(id: &'static str, summary: &'static str, fixable: bool) -> Meta {
+    Meta {
+        strict: Severity::Warn,
+        ..copied(id, summary, fixable)
+    }
+}
+
 pub(crate) const CATALOG: &[Meta] = &[
     Meta {
         id: "no-em-dash",
@@ -332,32 +348,32 @@ pub(crate) const CATALOG: &[Meta] = &[
         "Finds CSS that not every current browser supports",
         false,
     ),
-    copied(
+    strict_warning(
         "css-deprecated-media-type",
         "Finds media types that are no longer in use",
         false,
     ),
-    copied(
+    strict_warning(
         "css-descending-specificity",
         "Finds a weaker selector after a stronger one for the same element",
         false,
     ),
-    copied(
+    strict(
         "css-duplicate-at-import-rules",
         "Finds the same `@import` twice",
         false,
     ),
-    copied(
+    strict(
         "css-duplicate-custom-properties",
         "Finds a custom property that is set twice in one block",
         false,
     ),
-    copied(
+    strict(
         "css-duplicate-font-names",
         "Finds a font that stands twice in one list",
         false,
     ),
-    copied(
+    strict_warning(
         "css-duplicate-properties",
         "Finds a property that is set twice in one block",
         false,
@@ -367,55 +383,55 @@ pub(crate) const CATALOG: &[Meta] = &[
         "Finds the same selector twice in one file",
         false,
     ),
-    copied(
+    strict(
         "css-duplicate-selectors-keyframe-block",
         "Finds the same step twice in one `@keyframes`",
         false,
     ),
-    copied("css-empty-block", "Finds empty CSS blocks", false),
+    strict_warning("css-empty-block", "Finds empty CSS blocks", false),
     copied("css-empty-source", "Finds CSS files without a rule", false),
     copied(
         "css-excessive-selector-classes",
         "Finds selectors with more classes than `max_classes`",
         false,
     ),
-    copied(
+    strict(
         "css-generic-font-names",
         "Finds font lists without a generic family such as `sans-serif` at the end",
         false,
     ),
-    copied(
+    strict(
         "css-important-in-keyframe",
         "Finds `!important` in `@keyframes`, which browsers ignore",
         false,
     ),
-    copied("css-important-styles", "Forbids `!important` in CSS", false),
-    copied(
+    strict_warning("css-important-styles", "Forbids `!important` in CSS", false),
+    strict(
         "css-invalid-direction-in-linear-gradient",
         "Finds directions that `linear-gradient()` does not know",
         false,
     ),
-    copied(
+    strict(
         "css-invalid-grid-areas",
         "Finds `grid-template-areas` whose named areas are not rectangles",
         false,
     ),
-    copied(
+    strict(
         "css-invalid-position-at-import-rule",
         "Finds an `@import` after other rules, which browsers ignore",
         false,
     ),
-    copied(
+    strict_warning(
         "css-irregular-whitespace",
         "Finds unusual white space in CSS, such as a vertical tab",
         false,
     ),
-    copied(
+    strict(
         "css-missing-var-function",
         "Finds custom properties that are used without `var()`",
         false,
     ),
-    copied(
+    strict(
         "css-shorthand-property-overrides",
         "Finds a shorthand that overwrites a longer property before it",
         false,
@@ -425,160 +441,160 @@ pub(crate) const CATALOG: &[Meta] = &[
         "Reports CSS that does not parse, so that no other css- rule could check it",
         false,
     ),
-    copied(
+    strict(
         "css-unknown-at-rules",
         "Finds at-rules that do not exist",
         false,
     ),
-    copied(
+    strict(
         "css-unknown-function",
         "Finds CSS functions that do not exist",
         false,
     ),
-    copied(
+    strict(
         "css-unknown-media-feature-name",
         "Finds media features that do not exist",
         false,
     ),
-    copied(
+    strict(
         "css-unknown-property",
         "Finds CSS properties that do not exist",
         false,
     ),
-    copied(
+    strict(
         "css-unknown-pseudo-class",
         "Finds pseudo-classes that do not exist",
         false,
     ),
-    copied(
+    strict(
         "css-unknown-pseudo-element",
         "Finds pseudo-elements that do not exist",
         false,
     ),
-    copied(
+    strict(
         "css-unknown-type-selector",
         "Finds selectors for elements that do not exist",
         false,
     ),
-    copied(
+    strict(
         "css-unknown-unit",
         "Finds CSS units that do not exist",
         false,
     ),
-    copied(
+    strict(
         "css-unmatchable-anb-selector",
         "Finds `:nth-child()` formulas that match no element",
         false,
     ),
-    copied(
+    strict_warning(
         "css-useless-escape-in-string",
         "Finds backslashes in CSS strings that do nothing",
         true,
     ),
-    copied(
+    strict(
         "html-access-key",
         "Finds `accesskey` attributes, which clash with keyboard shortcuts",
         false,
     ),
-    copied(
+    strict(
         "html-alt-text",
         "Finds images and other media without a text alternative",
         false,
     ),
-    copied(
+    strict(
         "html-ambiguous-anchor-text",
         "Finds links whose text says nothing, such as `click here`",
         false,
     ),
-    copied(
+    strict(
         "html-anchor-content",
         "Finds links without content for screen readers",
         false,
     ),
-    copied(
+    strict(
         "html-aria-activedescendant-with-tabindex",
         "Finds `aria-activedescendant` without `tabindex`",
         false,
     ),
-    copied(
+    strict(
         "html-aria-hidden-on-focusable",
         "Finds `aria-hidden=\"true\"` on elements that take the focus",
         false,
     ),
-    copied(
+    strict(
         "html-aria-props-for-role",
         "Finds roles without the ARIA attributes that they require",
         false,
     ),
-    copied(
+    strict(
         "html-aria-props-supported-by-role",
         "Finds ARIA attributes that the role does not support",
         false,
     ),
-    copied(
+    strict(
         "html-aria-unsupported-elements",
         "Finds ARIA attributes on elements that do not support them",
         false,
     ),
-    copied("html-autofocus", "Finds `autofocus` attributes", false),
-    copied("html-button-type", "Finds buttons without a `type`", false),
-    copied(
+    strict("html-autofocus", "Finds `autofocus` attributes", false),
+    strict("html-button-type", "Finds buttons without a `type`", false),
+    strict(
         "html-distracting-elements",
         "Finds `<marquee>` and `<blink>`",
         false,
     ),
-    copied(
+    strict(
         "html-duplicate-attributes",
         "Finds an attribute that stands twice on one element",
         false,
     ),
-    copied(
+    strict(
         "html-focusable-interactive",
         "Finds interactive roles on elements that cannot take the focus",
         false,
     ),
-    copied(
+    strict(
         "html-header-scope",
         "Finds `scope` on elements other than `<th>`",
         false,
     ),
-    copied(
+    strict(
         "html-heading-content",
         "Finds headings without content for screen readers",
         false,
     ),
-    copied("html-html-lang", "Finds `<html>` without `lang`", false),
+    strict("html-html-lang", "Finds `<html>` without `lang`", false),
     copied(
         "html-iframe-sandbox",
         "Finds `<iframe>` without `sandbox`",
         false,
     ),
-    copied(
+    strict(
         "html-iframe-title",
         "Finds `<iframe>` without `title`",
         false,
     ),
-    copied(
+    strict(
         "html-interactive-element-to-noninteractive-role",
         "Finds interactive elements with a role that is not interactive",
         false,
     ),
-    copied(
+    strict(
         "html-key-with-click-events",
         "Finds click handlers without a handler for the keyboard",
         false,
     ),
-    copied(
+    strict(
         "html-key-with-mouse-events",
         "Finds mouse handlers without a handler for the focus",
         false,
     ),
-    copied(
+    strict(
         "html-label-without-control",
         "Finds labels without text or without a control",
         false,
     ),
-    copied(
+    strict(
         "html-media-caption",
         "Finds audio and video without captions",
         false,
@@ -588,23 +604,23 @@ pub(crate) const CATALOG: &[Meta] = &[
         "Finds event handlers on elements that are not interactive",
         false,
     ),
-    copied(
+    strict(
         "html-noninteractive-element-to-interactive-role",
         "Finds elements that are not interactive but have an interactive role",
         false,
     ),
-    copied(
+    strict(
         "html-noninteractive-tabindex",
         "Finds `tabindex` on elements that are not interactive",
         false,
     ),
-    copied("html-positive-tabindex", "Finds `tabindex` above 0", false),
-    copied(
+    strict("html-positive-tabindex", "Finds `tabindex` above 0", false),
+    strict(
         "html-redundant-alt",
         "Finds `alt` texts with words such as `image` or `photo`",
         false,
     ),
-    copied(
+    strict(
         "html-redundant-roles",
         "Finds roles that the element already has",
         false,
@@ -614,18 +630,18 @@ pub(crate) const CATALOG: &[Meta] = &[
         "Forbids the elements that you name",
         false,
     ),
-    copied("html-script-url", "Finds `javascript:` links", false),
-    copied(
+    strict("html-script-url", "Finds `javascript:` links", false),
+    strict(
         "html-semantic-elements",
         "Finds roles for which HTML has an element",
         false,
     ),
-    copied(
+    strict(
         "html-static-element-interactions",
         "Finds event handlers on elements without a role",
         false,
     ),
-    copied(
+    strict(
         "html-svg-without-title",
         "Finds `<svg>` elements without a title",
         false,
@@ -640,28 +656,28 @@ pub(crate) const CATALOG: &[Meta] = &[
         "Reports pages that do not parse, so that no other html- rule could check them",
         false,
     ),
-    copied("html-valid-anchor", "Finds links that lead nowhere", false),
-    copied(
+    strict("html-valid-anchor", "Finds links that lead nowhere", false),
+    strict(
         "html-valid-aria-props",
         "Finds ARIA attributes that do not exist",
         false,
     ),
-    copied(
+    strict(
         "html-valid-aria-role",
         "Finds roles that do not exist",
         false,
     ),
-    copied(
+    strict(
         "html-valid-aria-values",
         "Finds ARIA attributes with values that are not allowed",
         false,
     ),
-    copied(
+    strict(
         "html-valid-autocomplete",
         "Finds `autocomplete` with values that are not allowed",
         false,
     ),
-    copied(
+    strict(
         "html-valid-lang",
         "Finds `lang` with a language or country that does not exist",
         false,
@@ -698,6 +714,7 @@ pub(crate) const ENGINE_FAMILIES: &[&str] = &[
     "ktlint",
     "links",
     "mago",
+    "markdown",
     "pmd",
     "rubocop",
     "rustc",
@@ -708,6 +725,7 @@ pub(crate) const ENGINE_FAMILIES: &[&str] = &[
     "terraform",
     "tflint",
     "typos",
+    "yaml",
 ];
 
 pub(crate) const CUSTOM: &str = "custom/";
@@ -731,11 +749,17 @@ fn is_known(id: &str, custom: &[&str]) -> bool {
     let is_of_an_engine = id.split_once('/').is_some_and(|(family, rule)| {
         let is_rule = match family {
             "swift-format" => rasp_swift::format::lint::is_reporting(rule),
+            "markdown" | "yaml" => false,
             _ => !rule.is_empty() && ENGINE_FAMILIES.contains(&family),
         };
         is_rule || id == OF_A_KOTLIN_FILE
     });
-    is_of_an_engine || is_built_in(id) || custom.iter().any(|custom| names_custom(id, custom))
+    let is_of_a_file =
+        crate::tools::YAML_RULES.contains(&id) || crate::tools::markdown::IDS.contains(&id);
+    is_of_an_engine
+        || is_of_a_file
+        || is_built_in(id)
+        || custom.iter().any(|custom| names_custom(id, custom))
 }
 
 pub(crate) fn closest(name: &str, candidates: &[&str]) -> String {
@@ -792,6 +816,8 @@ pub(crate) fn unknown_message(id: &str, place: &str, custom: &[&str]) -> Option<
         .iter()
         .map(|meta| meta.id)
         .chain(ENGINE_FAMILIES.iter().copied())
+        .chain(crate::tools::YAML_RULES.iter().copied())
+        .chain(crate::tools::markdown::IDS.iter().copied())
         .chain(custom.iter().copied())
         .collect();
     Some(unknown(id, place, &candidates))
@@ -1378,7 +1404,7 @@ impl Secret {
     }
 }
 
-static SECRETS: [Secret; 9] = [
+static SECRETS: [Secret; 12] = [
     Secret::new(
         "AWS access key",
         &["AKIA", "ASIA"],
@@ -1416,6 +1442,33 @@ static SECRETS: [Secret; 9] = [
     ),
     Secret::new("Google API key", &["AIza"], r"\bAIza[0-9A-Za-z_-]{35}\b"),
     Secret::new("npm token", &["npm_"], r"\bnpm_[A-Za-z0-9]{36}\b"),
+    Secret::new(
+        "Cloudflare key",
+        &["cfk_", "cfut_", "cfat_", "v1.0-"],
+        r"\bcf(?:k|ut|at)_[A-Za-z0-9_-]{40,}|\bv1\.0-[0-9a-f]{24}-[0-9a-f]{146}\b",
+    ),
+    Secret::new(
+        "Cloudflare key",
+        &[
+            "cloudflare",
+            "Cloudflare",
+            "cloudFlare",
+            "CloudFlare",
+            "CLOUDFLARE",
+            "CF_",
+            "Cf_",
+            "cf_",
+            "CF-",
+            "Cf-",
+            "cf-",
+        ],
+        r#"(?i)(?:cloudflare[a-z0-9_.-]{0,20}?|\bcf[_-])(?:api|auth|global)[_-]?(?:api[_-]?)?(?:key|token)["']?\s{0,3}(?::|=>|=)\s{0,3}["'`]?([0-9a-f]{37}|[a-z0-9_-]{40})(?:[^a-z0-9_-]|$)"#,
+    ),
+    Secret::new(
+        "JSON Web Token",
+        &["eyJ"],
+        r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{40,}",
+    ),
 ];
 
 const PRIVATE_KEY_MARKS: &[&str] = &["PRIVATE KEY", private_key::ENCODED_START];
@@ -1432,10 +1485,81 @@ fn is_an_example(token: &str) -> bool {
         || token.starts_with('A') && token.ends_with("EXAMPLE")
         || EXAMPLES.iter().any(|example| body.starts_with(example))
         || private_key::is_filled_up(&body.replace('-', ""))
+        || is_an_open_web_token(token)
+}
+
+fn is_an_open_web_token(token: &str) -> bool {
+    let mut parts = token.split('.');
+    let (Some(head), Some(claims), Some(_)) = (parts.next(), parts.next(), parts.next()) else {
+        return false;
+    };
+    if !head.starts_with("eyJ") {
+        return false;
+    }
+    let object = |part: &str| -> Option<serde_json::Map<String, serde_json::Value>> {
+        serde_json::from_slice(&URL_SAFE_NO_PAD.decode(part).ok()?).ok()
+    };
+    let (Some(head), Some(claims)) = (object(head), object(claims)) else {
+        return true;
+    };
+    let says = |name: &str| claims.get(name).and_then(serde_json::Value::as_str);
+    !head.contains_key("alg")
+        || says("sub") == Some("1234567890")
+        || says("iss") == Some("supabase-demo")
+        || says("role") == Some("anon")
+        || claims
+            .get("exp")
+            .and_then(serde_json::Value::as_f64)
+            .map_or_else(
+                || {
+                    !NAMES_A_HOLDER
+                        .iter()
+                        .any(|claim| claims.contains_key(*claim))
+                },
+                |end| end < START_OF_2027,
+            )
+}
+
+const START_OF_2027: f64 = 1_798_761_600.0;
+
+const NAMES_A_HOLDER: [&str; 13] = [
+    "azp",
+    "client_id",
+    "email",
+    "id",
+    "jti",
+    "permissions",
+    "role",
+    "roles",
+    "scope",
+    "scopes",
+    "sub",
+    "user_id",
+    "userId",
+];
+
+fn is_a_word_for_a_key(key: &str) -> bool {
+    key.bytes().filter(u8::is_ascii_digit).count() < DIGITS_IN_A_KEY
+}
+
+const DIGITS_IN_A_KEY: usize = 2;
+
+fn secrets_by<'t>(pattern: &'t Regex, text: &'t str) -> impl Iterator<Item = Match<'t>> {
+    let is_named = pattern.captures_len() > 1;
+    pattern.find_iter(text).filter_map(move |found| {
+        if !is_named {
+            return Some(found);
+        }
+        pattern
+            .captures_at(text, found.start())?
+            .get(1)
+            .filter(|key| !is_a_word_for_a_key(key.as_str()))
+    })
 }
 
 static SECRET_HINT: LazyLock<Option<AhoCorasick>> = LazyLock::new(|| {
     AhoCorasick::builder()
+        .kind(Some(AhoCorasickKind::ContiguousNFA))
         .match_kind(MatchKind::LeftmostFirst)
         .build(
             SECRETS
@@ -1455,7 +1579,7 @@ pub(crate) fn secrets(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
         return;
     }
     for (name, re) in Secret::all_in(ctx.text) {
-        for found in re.find_iter(ctx.text) {
+        for found in secrets_by(re, ctx.text) {
             if is_an_example(found.as_str()) {
                 continue;
             }
@@ -1495,7 +1619,7 @@ pub(crate) fn mask_secrets(line: &str) -> Cow<'_, str> {
         .then(|| Secret::all_in(line))
         .into_iter()
         .flatten()
-        .flat_map(|(_, re)| re.find_iter(line).map(|found| found.range()))
+        .flat_map(|(_, re)| secrets_by(re, line).map(|found| found.range()))
         .chain(private_key::to_hide(line))
         .filter_map(|secret| {
             let (shown, _) = line
@@ -2170,13 +2294,16 @@ mod before;
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::{
-        ENGINE_FAMILIES, FileCtx, Options, conflict_markers, debug_leftovers, final_newline,
-        invisible_unicode, no_comments, no_em_dash, secrets, trailing_whitespace,
+        CATALOG, ENGINE_FAMILIES, FileCtx, Options, conflict_markers, debug_leftovers,
+        final_newline, invisible_unicode, no_comments, no_em_dash, secrets, trailing_whitespace,
     };
     use crate::config::Config;
-    use crate::diagnostic::Finding;
+    use crate::diagnostic::{Finding, Severity};
     use crate::lang::Lang;
+    use base64::Engine as _;
 
     fn run(
         path: &str,
@@ -2260,6 +2387,73 @@ mod tests {
             no_comments(ctx, &options, out);
         });
         assert_eq!(py.len(), 1, "python");
+    }
+
+    #[test]
+    fn strict_reports_the_css_rules_that_biome_reports_by_default() {
+        let by_biome = crate::biome_rules::RULES
+            .iter()
+            .filter(|rule| rule.recommended && rule.group != "nursery")
+            .flat_map(|rule| rule.native.iter().copied())
+            .filter(|id| id.starts_with("css-"));
+        let in_strict = CATALOG
+            .iter()
+            .filter(|meta| meta.id.starts_with("css-") && meta.strict == Severity::Error)
+            .map(|meta| meta.id);
+        assert_eq!(
+            in_strict.collect::<BTreeSet<_>>(),
+            by_biome.collect::<BTreeSet<_>>()
+        );
+    }
+
+    fn hex_key() -> String {
+        "a1b2c3d4e".chars().cycle().take(37).collect()
+    }
+
+    fn web_token(claims: &str) -> String {
+        let encode = |part: &str| super::URL_SAFE_NO_PAD.encode(part);
+        let sign = encode(&"signed by nobody".repeat(3));
+        [
+            encode(r#"{"alg":"HS256","typ":"JWT"}"#),
+            encode(claims),
+            sign,
+        ]
+        .join(".")
+    }
+
+    #[test]
+    fn open_web_tokens_and_words_behind_a_name_are_no_secrets() {
+        for claims in [
+            r#"{"sub":"1234567890","name":"John Doe","iat":1516239022}"#,
+            r#"{"iss":"supabase-demo","role":"service_role","exp":1983812996}"#,
+            r#"{"iss":"supabase","ref":"project","role":"anon"}"#,
+            r#"{"message":"hello world"}"#,
+            r#"{"iss":"https://issuer.example","aud":"shop","iat":1633046400}"#,
+            r#"{"sub":"7","role":"admin","iat":1617726273,"exp":1617727273}"#,
+        ] {
+            let line = format!("token = \"{}\"", web_token(claims));
+            assert!(run("a.ts", &line, secrets).is_empty(), "{claims}");
+            assert_ne!(super::mask_secrets(&line), line, "{claims}");
+        }
+        let words = "your-cloudflare-api-token-belongs-in-here";
+        for line in [
+            format!("CLOUDFLARE_API_TOKEN={}", words.get(..40).unwrap()),
+            "CLOUDFLARE_API_TOKEN=${{ secrets.CLOUDFLARE_API_TOKEN }}".to_owned(),
+            "cloudflare_api_token = var.cloudflare_api_token".to_owned(),
+            format!("CLOUDFLARE_ACCOUNT_ID={}", hex_key()),
+            format!("uses: cloudflare/wrangler-action@{}", "a1b2".repeat(10)),
+            [
+                "eyJ",
+                &"a1".repeat(20),
+                ".eyJ",
+                &"b2".repeat(20),
+                ".",
+                &"c3".repeat(20),
+            ]
+            .concat(),
+        ] {
+            assert!(run("a.yml", &line, secrets).is_empty(), "{line}");
+        }
     }
 
     #[test]
@@ -2364,6 +2558,14 @@ mod tests {
             ["sk-admin-", &exact(44)].concat(),
             ["AIza", &exact(35)].concat(),
             ["npm_", &exact(36)].concat(),
+            ["cfk_", &exact(48)].concat(),
+            ["cfut_", &exact(48)].concat(),
+            ["cfat_", &exact(48)].concat(),
+            ["v1.0-", &"a1".repeat(12), "-", &"b2".repeat(73)].concat(),
+            ["CLOUDFLARE_API_TOKEN=", &exact(40)].concat(),
+            ["cloudflareGlobalApiKey: '", &hex_key(), "'"].concat(),
+            ["CF_API_KEY=", &hex_key()].concat(),
+            web_token(r#"{"sub":"user-7","role":"admin"}"#),
             ["-----BEGIN ", "PRIVATE KEY-----", &long].concat(),
             ["-----BEGIN RSA ", "PRIVATE KEY-----", &long].concat(),
             ["-----BEGIN PGP ", "PRIVATE KEY BLOCK-----", &long].concat(),

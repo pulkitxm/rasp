@@ -5,6 +5,7 @@ use std::iter;
 pub mod batch;
 pub mod escape;
 pub mod items;
+pub mod new_expression;
 pub mod rename;
 pub mod same_reference;
 

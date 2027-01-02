@@ -120,7 +120,7 @@ pub use crate::{
     suppression::{OxlintSuppressionFileAction, SuppressionManager},
     timing::{RuleTimingRecord, RuleTimingSource, RuleTimingStore},
     tsgolint::{TsGoLintRun, TsGoLintState, try_find_tsgolint_executable},
-    utils::{on_refused_by_biome, read_to_string},
+    utils::{gather_biome_rules, on_refused_by_biome, read_to_string, run_biome_rules_apart},
 };
 use crate::{
     config::{LintConfig, OxlintEnv, OxlintGlobals, OxlintSettings},
@@ -214,6 +214,23 @@ fn execute_rules<'a, const TIMINGS: bool>(
     mut timing_recorder: Option<&mut RuleTimingRecorder>,
 ) {
     let mut timing_stats = TIMINGS.then(|| vec![RuleTimingStat::default(); rules.len()]);
+    let of_biome = || {
+        rules
+            .iter()
+            .filter(|(rule, _)| rule.plugin_name() == "biome" && rule.name() != "organize-imports")
+    };
+
+    if TIMINGS {
+        run_biome_rules_apart();
+    } else if of_biome().nth(1).is_some() {
+        gather_biome_rules(|| {
+            for (rule, ctx) in of_biome() {
+                rule.run_once::<false>(ctx, None);
+            }
+        });
+    } else {
+        run_biome_rules_apart();
+    }
 
     if with_runtime_optimization {
         // Bucket rules by the AST node types they care about into a reused per-thread buffer, then

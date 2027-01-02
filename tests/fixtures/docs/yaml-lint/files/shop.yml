@@ -1,0 +1,5 @@
+name: shop
+port: 8080
+regions: [ north,south]
+open: yes
+port: 9090

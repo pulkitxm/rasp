@@ -547,6 +547,12 @@
       "license": "MIT"
     },
     {
+      "name": "markdownlint",
+      "url": "https://github.com/DavidAnson/markdownlint",
+      "version": "0.42.2",
+      "license": "MIT"
+    },
+    {
       "name": "fast-glob",
       "url": "https://github.com/oxc-project/fast-glob",
       "license": "MIT"

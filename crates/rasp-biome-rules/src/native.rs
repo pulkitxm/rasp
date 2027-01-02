@@ -118,8 +118,9 @@ macro_rules! rules_for {
             let (registry, mut services, _, visitors) = registry.build();
             add_services(&mut services);
             let mut found = Vec::new();
+            let mut suggestions = crate::analysis::Suggestions::new();
             let mut emit = |signal: &dyn biome_analyze::AnalyzerSignal<$language>| {
-                found.extend(read_signal(text, signal));
+                found.extend(read_signal(text, signal, &mut suggestions));
                 std::ops::ControlFlow::<biome_analyze::Never>::Continue(())
             };
             let mut analyzer = biome_analyze::Analyzer::new(
@@ -144,6 +145,7 @@ macro_rules! rules_for {
         fn read_signal(
             text: &str,
             signal: &dyn biome_analyze::AnalyzerSignal<$language>,
+            suggestions: &mut crate::analysis::Suggestions,
         ) -> Option<crate::native::Found> {
             let diagnostic = signal.diagnostic()?;
             let category = biome_diagnostics::Diagnostic::category(&diagnostic)?.name();
@@ -161,7 +163,8 @@ macro_rules! rules_for {
                     change.start += start;
                     change.end += start;
                     Some(change)
-                });
+                })
+                .filter(|change| suggestions.has_room_for(&change.text));
             Some(crate::native::Found {
                 rule: NAMES.iter().copied().find(|name| *name == rule)?,
                 problem: crate::Problem {

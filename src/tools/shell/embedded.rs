@@ -20,7 +20,7 @@ use crate::diagnostic::{LineIndex, Severity};
 use crate::skipped::Skipped;
 use crate::tools::lint_cache::Linted;
 use crate::tools::shell_scripts::{Embedded, Placed, Shellcheck, settings_above};
-use crate::tools::{FileFailure, Found, Linter, Unusable, missing};
+use crate::tools::{FileFailure, Found, Linter, Unusable, by_name, missing};
 
 const ENGINE: &str = Linter::Scripts.tool();
 const NEVER: &[u32] = &[1090, 1091, 1128, 2153, 2154, 2209];
@@ -90,6 +90,9 @@ fn pipeline(path: &Path, name: &str) -> Option<Kind> {
     let folder = path.parent()?;
     if matches!(name, "action.yml" | "action.yaml") {
         return Some(Kind::Action);
+    }
+    if !by_name::GITLAB.is_in(path) && !by_name::CIRCLECI.is_in(path) {
+        return None;
     }
     let names: Vec<_> = folder.iter().collect();
     let included = names
