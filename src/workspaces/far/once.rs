@@ -90,9 +90,11 @@ pub(super) enum Group {
 type Shelf<K, V> = HashMap<K, V>;
 type Tree = BTreeMap<String, Vec<PathBuf>>;
 
+pub(super) type KeyOfFolder = (OsString, Option<OsString>, bool);
+
 #[derive(Debug, Default)]
 pub(super) struct Memory {
-    pub(super) folders: Shelf<(OsString, Option<OsString>), Arc<Direct>>,
+    pub(super) folders: Shelf<KeyOfFolder, Arc<Direct>>,
     pub(super) manifests: Shelf<PathBuf, Arc<[PathBuf]>>,
     pub(super) names: Shelf<PathBuf, Arc<Names>>,
     files: Shelf<PathBuf, Arc<[PathBuf]>>,

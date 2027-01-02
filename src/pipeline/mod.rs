@@ -307,17 +307,29 @@ fn affected_base(graph: &Graph, loaded: &Loaded) -> Result<Option<String>> {
         .transpose()
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Reading {
+    Folder,
+    FolderWithIgnored,
+    KindsAround,
+    SharedByPackages,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct Hashed {
     dir: PathBuf,
     inputs: Vec<String>,
     outputs: Vec<String>,
-    takes_ignored: bool,
+    reading: Reading,
 }
 
 type Hashes = HashMap<Hashed, Arc<Content>>;
 
 impl Hashed {
+    fn takes_ignored(&self) -> bool {
+        self.reading == Reading::FolderWithIgnored
+    }
+
     fn of(node: &Node) -> Option<Self> {
         let mut inputs = inputs_for(node)?;
         if !inputs.is_empty() && step_of(node).is_some() {
@@ -327,7 +339,7 @@ impl Hashed {
             dir: node.dir.clone(),
             inputs,
             outputs: node.spec.outputs.clone(),
-            takes_ignored: false,
+            reading: Reading::Folder,
         })
     }
 
@@ -346,7 +358,7 @@ impl Hashed {
             dir: package.dir.clone(),
             inputs: inputs.iter().chain(&package.others).cloned().collect(),
             outputs: node.spec.outputs.clone(),
-            takes_ignored: false,
+            reading: Reading::Folder,
         };
         node.upstream.iter().map(of).collect()
     }
@@ -367,7 +379,8 @@ impl Hashed {
         }
         loaded.far.of(
             &self.dir,
-            content.manifests.as_deref(),
+            content.manifests.get().map(Vec::as_slice),
+            self.takes_ignored(),
             far::Above {
                 root: &loaded.root,
                 workspace,
@@ -380,7 +393,11 @@ impl Hashed {
             dir: place.dir.clone(),
             inputs: chosen.iter().chain(&place.others).cloned().collect(),
             outputs: node.spec.outputs.clone(),
-            takes_ignored: !place.is_a_guess,
+            reading: if place.is_a_guess {
+                Reading::Folder
+            } else {
+                Reading::FolderWithIgnored
+            },
         }
     }
 
@@ -410,7 +427,7 @@ impl Hashed {
             dir: loaded.root.clone(),
             inputs,
             outputs: node.spec.outputs.clone(),
-            takes_ignored: false,
+            reading: Reading::Folder,
         })
     }
 }
@@ -551,7 +568,7 @@ fn shared_by_packages(node: &Node, hashes: &mut Hashes) -> Result<Option<String>
         dir: root.to_path_buf(),
         inputs: Vec::new(),
         outputs: Vec::new(),
-        takes_ignored: false,
+        reading: Reading::SharedByPackages,
     };
     if let Some(known) = hashes.get(&shared) {
         return Ok(Some(known.hash.clone()));
@@ -567,6 +584,10 @@ fn shared_by_packages(node: &Node, hashes: &mut Hashes) -> Result<Option<String>
 
 fn hashed(wanted: Hashed, hashes: &mut Hashes, keeps: bool, lists: bool) -> Result<Arc<Content>> {
     if let Some(known) = hashes.get(&wanted) {
+        if lists && known.manifests.get().is_none() {
+            let manifests = cache::manifests_of(&wanted)?;
+            _ = known.manifests.set(manifests);
+        }
         return Ok(Arc::clone(known));
     }
     let hash = cache::hash_folder(&wanted, keeps, lists)?;
@@ -1593,7 +1614,7 @@ impl Scheduler<'_> {
                 continue;
             };
             for (at, (folder, _)) in scenes.enumerate() {
-                if !folder.inputs.is_empty() && (at == 0 || folder.takes_ignored) {
+                if !folder.inputs.is_empty() && (at == 0 || folder.takes_ignored()) {
                     _ = wanted.entry(folder).or_insert((node, at == 0));
                 }
             }

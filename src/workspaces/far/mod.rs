@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use self::manifests::Format;
 use self::names::Names;
-use self::once::{Aliases, Memory, Understood};
+use self::once::{Aliases, KeyOfFolder, Memory, Understood};
 use super::{Upstream, Workspace};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -326,10 +326,11 @@ fn manifests_in(folder: &Path, others: &BTreeSet<PathBuf>) -> Arc<[PathBuf]> {
         .collect()
 }
 
-fn key_of(dir: &Path, workspace: Option<&Path>) -> (OsString, Option<OsString>) {
+fn key_of(dir: &Path, workspace: Option<&Path>, takes_ignored: bool) -> KeyOfFolder {
     (
         dir.as_os_str().to_owned(),
         workspace.map(|folder| folder.as_os_str().to_owned()),
+        takes_ignored,
     )
 }
 
@@ -374,7 +375,7 @@ impl Known {
     }
 
     pub(crate) fn knows(&self, dir: &Path, workspace: Option<&Path>) -> bool {
-        let key = key_of(dir, workspace);
+        let key = key_of(dir, workspace, false);
         self.memory(|memory| memory.folders.contains_key(&key))
     }
 
@@ -386,19 +387,20 @@ impl Known {
         &self,
         dir: &Path,
         manifests: Option<&[PathBuf]>,
+        takes_ignored: bool,
         above: Above<'_>,
     ) -> Arc<Direct> {
         if manifests.is_some_and(<[PathBuf]>::is_empty) {
             return Arc::default();
         }
-        let key = key_of(dir, above.workspace);
+        let key = key_of(dir, above.workspace, takes_ignored);
         if let Some(known) = self.memory(|memory| memory.folders.get(&key).cloned()) {
             return known;
         }
-        let found = match manifests {
-            Some(manifests) => Arc::new(self.look(dir, manifests, above)),
-            None => Arc::new(self.look(dir, &self.manifests_of_a_far_folder(dir), above)),
+        let Some(manifests) = manifests else {
+            return Arc::new(self.look(dir, &self.manifests_of_a_far_folder(dir), above));
         };
+        let found = Arc::new(self.look(dir, manifests, above));
         drop(self.memory(|memory| memory.folders.insert(key, Arc::clone(&found))));
         found
     }

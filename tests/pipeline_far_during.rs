@@ -417,3 +417,149 @@ deps = ["gate"]
         );
     }
 }
+
+struct Together {
+    name: &'static str,
+    tasks: &'static str,
+    files: &'static [(&'static str, &'static str)],
+    change: &'static str,
+}
+
+const TOGETHER: [Together; 3] = [
+    Together {
+        name: "tasks of the top folder without inputs, then the lock file changes",
+        tasks: r#"
+[tasks.top]
+run = "git --version"
+cache = true
+inputs = []
+
+[tasks.beside]
+run = "git --version"
+cache = true
+inputs = []
+deps = ["gate", "top"]
+
+[tasks.reader]
+run = "git --version"
+cache = true
+workspaces = true
+inputs = ["src/**"]
+deps = ["gate", "top"]
+"#,
+        files: &[
+            ("package-lock.json", "{}\n"),
+            (
+                "package.json",
+                r#"{"private": true, "workspaces": ["packages/*"]}"#,
+            ),
+        ],
+        change: "package-lock.json",
+    },
+    Together {
+        name: "a folder that git ignores as the own folder and as a far one",
+        tasks: r#"
+[tasks.beside]
+run = "git --version"
+cache = true
+cwd = "gen"
+deps = ["gate"]
+
+[tasks.reader]
+run = "git --version"
+cache = true
+cwd = "near"
+deps = ["gate"]
+"#,
+        files: &[
+            ("gen/.gitignore", "*\n"),
+            (
+                "gen/package.json",
+                r#"{"name": "gen", "dependencies": {"g": "file:../g"}}"#,
+            ),
+            (
+                "near/package.json",
+                r#"{"name": "near", "dependencies": {"gen": "file:../gen"}}"#,
+            ),
+            ("g/package.json", r#"{"name": "g"}"#),
+            ("g/index.js", "1;\n"),
+        ],
+        change: "g/index.js",
+    },
+    Together {
+        name: "a fmt step and a command in one folder with a link",
+        tasks: r#"
+[tasks.beside]
+step = "fmt"
+cache = true
+cwd = "near"
+deps = ["gate"]
+
+[tasks.reader]
+run = "git --version"
+cache = true
+cwd = "near"
+deps = ["gate"]
+"#,
+        files: &[
+            ("near/package.json", "{ \"name\": \"near\" }\n"),
+            (
+                "shared-src/package.json",
+                "{ \"name\": \"shared\", \"dependencies\": { \"g\": \"file:../g\" } }\n",
+            ),
+            ("g/package.json", "{ \"name\": \"g\" }\n"),
+            ("g/index.js", "1;\n"),
+        ],
+        change: "g/index.js",
+    },
+];
+
+fn of_readers(said: &str) -> impl Iterator<Item = &str> {
+    said.lines().filter(|line| line.starts_with("✓ reader"))
+}
+
+#[test]
+fn a_key_after_the_run_does_not_depend_on_what_ends_together_with_it() {
+    const GATE: &str = r#"[pipelines.all]
+tasks = ["gate", "beside", "reader"]
+parallel = 16
+
+[tasks.gate]
+run = "git --version"
+cache = true
+cwd = "app"
+"#;
+    let mut wrong = Vec::new();
+    for case in &TOGETHER {
+        for _ in 0..4 {
+            let dir = project(&(GATE.to_owned() + case.tasks));
+            let root = dir.path();
+            with_many_folders(root, 150);
+            for (path, text) in case.files {
+                write(root, path, text);
+            }
+            for at in 0..12 {
+                let package = format!("packages/p{at}");
+                let manifest = format!("{{ \"name\": \"p{at}\" }}\n");
+                write(root, &format!("{package}/package.json"), &manifest);
+                write(root, &format!("{package}/src/a.js"), "export {};\n");
+            }
+            if case.name.ends_with("link") {
+                std::os::unix::fs::symlink("../shared-src", root.join("near/shared")).unwrap();
+            }
+            let first = run(root, "all");
+            assert!(first.contains("(0 cached)"), "{}: {first}", case.name);
+            let second = run(root, "all");
+            if of_readers(&second).any(|line| !line.ends_with("cached")) {
+                wrong.push((case.name, "is not kept", second));
+            }
+            write(root, case.change, "{ \"changed\": 1 }\n");
+            let third = run(root, "all");
+            if of_readers(&third).any(|line| line.ends_with("cached")) {
+                wrong.push((case.name, "is stale", third));
+            }
+        }
+    }
+    let names: Vec<_> = wrong.iter().map(|(name, what, _)| (name, what)).collect();
+    assert!(wrong.is_empty(), "{names:#?}\n{wrong:#?}");
+}

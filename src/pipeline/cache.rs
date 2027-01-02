@@ -750,7 +750,7 @@ pub(crate) struct Content {
     pub(super) choosers: Vec<(PathBuf, Look)>,
     pub(super) apart: Vec<String>,
     pub(super) kept: Mutex<Vec<Option<Kept>>>,
-    pub(super) manifests: Option<Vec<PathBuf>>,
+    pub(super) manifests: OnceLock<Vec<PathBuf>>,
 }
 
 impl Content {
@@ -791,26 +791,40 @@ pub(crate) fn hash_inputs(
         dir: dir.to_path_buf(),
         inputs: inputs.to_vec(),
         outputs: outputs.to_vec(),
-        takes_ignored: false,
+        reading: super::Reading::Folder,
     };
     hash_folder(&wanted, keeps, true)
+}
+
+fn files_of(wanted: &Hashed) -> Result<Found> {
+    let found = all_inputs(&wanted.dir)?;
+    if wanted.takes_ignored() && found.files.is_empty() {
+        return Ok(walk(&wanted.dir, Wanted::Ignored)?.into());
+    }
+    Ok(found)
+}
+
+fn manifests_among(found: &Found) -> Vec<PathBuf> {
+    let files = found.files.iter();
+    files
+        .filter(|(name, _)| far::is_manifest(name))
+        .map(|(_, path)| path.clone())
+        .collect()
+}
+
+pub(super) fn manifests_of(wanted: &Hashed) -> Result<Vec<PathBuf>> {
+    Ok(manifests_among(&files_of(wanted)?))
 }
 
 pub(super) fn hash_folder(wanted: &Hashed, keeps: bool, lists: bool) -> Result<Content> {
     let (dir, inputs, outputs) = (wanted.dir.as_path(), &wanted.inputs, &wanted.outputs);
     let include = Patterns::known(inputs)?;
     let produced = Patterns::known(outputs)?;
-    let mut found = all_inputs(dir)?;
-    if wanted.takes_ignored && found.files.is_empty() {
-        found = walk(dir, Wanted::Ignored)?.into();
+    let mut found = files_of(wanted)?;
+    let manifests = OnceLock::new();
+    if lists {
+        _ = manifests.set(manifests_among(&found));
     }
-    let manifests = lists.then(|| {
-        let files = found.files.iter();
-        files
-            .filter(|(name, _)| far::is_manifest(name))
-            .map(|(_, path)| path.clone())
-            .collect()
-    });
     let in_full = named_inputs(dir, inputs, &found.files)?;
     if !in_full.files.is_empty() {
         found.files.extend(in_full.files);
