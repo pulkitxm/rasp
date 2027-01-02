@@ -83,6 +83,7 @@ pub(crate) struct Source {
     imported: Vec<String>,
     skipped: Vec<Skip>,
     removal: Option<Removal>,
+    failed: bool,
 }
 
 impl Source {
@@ -93,6 +94,7 @@ impl Source {
             imported: Vec::new(),
             skipped: Vec::new(),
             removal: None,
+            failed: false,
         }
     }
 
@@ -114,6 +116,11 @@ impl Source {
             why: why.into(),
             lost: false,
         });
+    }
+
+    pub(crate) fn fail(&mut self, what: impl Into<String>, why: impl Into<String>) {
+        self.lost(what, why);
+        self.failed = true;
     }
 
     fn complete(&self) -> bool {
@@ -512,6 +519,14 @@ fn is_draft(files: &mut Files, sources: &mut [Source]) -> Result<bool> {
     Ok(false)
 }
 
+fn exit_code(sources: &[Source]) -> ExitCode {
+    if sources.iter().any(|source| source.failed) {
+        ExitCode::from(2)
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
 fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     let top = crate::hooks::toplevel(&std::env::current_dir()?)?;
     let mut files = Files::new(&top);
@@ -577,7 +592,7 @@ fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
         report(&mut err, &sources)?;
         say(&mut err, notes.iter().chain(&kept))?;
         crate::footer::say_beside_data(format!("Read {configs}"));
-        return Ok(ExitCode::SUCCESS);
+        return Ok(exit_code(&sources));
     }
     report(&mut out, &sources)?;
     say(&mut out, notes.iter().chain(&removed).chain(&kept))?;
@@ -589,5 +604,5 @@ fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
         )?;
     }
     crate::footer::say(format!("Migrated {configs}"));
-    Ok(ExitCode::SUCCESS)
+    Ok(exit_code(&sources))
 }

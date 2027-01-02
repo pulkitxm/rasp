@@ -366,7 +366,8 @@ fn an_oxlint_config_with_comments_stops_no_other_move() {
         ),
         (".prettierrc", "{ \"semi\": false }\n"),
     ]);
-    let out = repo.migrate();
+    let (code, out) = repo.output(&["config", "migrate", "--remove-sources"]);
+    assert_eq!(code, Some(2), "{out}");
     for said in [
         "not imported the whole file: .oxlintrc.json has comments",
         "kept .eslintrc.json: 1 setting not imported",

@@ -324,10 +324,13 @@ fn a_flat_config_without_node_prints_the_command_to_run() {
 #[test]
 fn a_flat_config_whose_imports_are_missing_says_to_install_them() {
     use std::os::unix::fs::PermissionsExt as _;
-    let repo = Repo::new(&[(
-        "eslint.config.js",
-        "import js from \"@eslint/js\";\nexport default [js.configs.recommended];\n",
-    )]);
+    let repo = Repo::new(&[
+        (
+            "eslint.config.js",
+            "import js from \"@eslint/js\";\nexport default [js.configs.recommended];\n",
+        ),
+        ("typos.toml", "[default.extend-words]\nteh = \"teh\"\n"),
+    ]);
     let bin = repo.root.parent().unwrap().join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     let npx = bin.join("npx");
@@ -349,6 +352,10 @@ fn a_flat_config_whose_imports_are_missing_says_to_install_them() {
         "{out}"
     );
     assert!(!repo.exists(".oxlintrc.json"));
+    assert!(
+        repo.read("rasp.toml").contains("words = [\"teh\"]"),
+        "{out}"
+    );
 }
 
 #[test]

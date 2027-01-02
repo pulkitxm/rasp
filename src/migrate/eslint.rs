@@ -735,9 +735,14 @@ fn flat_config(files: &mut Files, sources: &mut Vec<Source>, name: &str) -> Resu
         .status()
         .with_context(|| format!("cannot run `{shown}`"))?;
     if !status.success() {
-        bail!(
-            "`{shown}` failed with {status}. It loads {name} with Node, so every package {name} imports must be installed: run your package manager's install, then rasp config migrate again"
+        source.fail(
+            name,
+            format!(
+                "`{shown}` failed with {status}. It loads {name} with Node, so every package {name} imports must be installed: run your package manager's install, then rasp config migrate again"
+            ),
         );
+        sources.push(source);
+        return Ok(());
     }
     let mut text =
         std::fs::read_to_string(&output).with_context(|| format!("`{shown}` wrote no {TARGET}"))?;
@@ -813,7 +818,7 @@ pub(crate) fn import(files: &mut Files, sources: &mut Vec<Source>) -> Result<()>
         Ok(value) => value,
         Err(error) => {
             source.imported.clear();
-            source.lost("the whole file", format!("{error:#}"));
+            source.fail("the whole file", format!("{error:#}"));
             sources.push(source);
             return Ok(());
         }
