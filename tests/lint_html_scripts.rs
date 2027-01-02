@@ -273,3 +273,13 @@ fn every_type_that_a_browser_runs_is_read() {
         assert_eq!(repo.places(), expected, "{kind}");
     }
 }
+
+#[test]
+fn the_escape_that_keeps_a_script_open_is_not_useless() {
+    let config = config(ON, "no-useless-escape = \"error\"\n");
+    let page = "<script>\n  document.write(\"<script src='a.js'><\\/script>\");\n</script>\n";
+    let repo = Repo::new(&[("rasp.toml", &config), ("page.html", page)]);
+    let (code, out) = repo.run(&["lint", "--fix-suggestions"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(repo.read("page.html"), page);
+}
