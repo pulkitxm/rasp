@@ -56,6 +56,16 @@ struct Mentions {
     depth: usize,
 }
 
+impl Alias {
+    fn has_an_inner_star(&self) -> bool {
+        let pattern = self
+            .pattern
+            .as_ref()
+            .map(|pattern| pattern.to_string_lossy());
+        !self.needle.is_empty() && pattern.is_some_and(|pattern| !pattern.ends_with("/*"))
+    }
+}
+
 impl Mentions {
     fn at(folder: &Path) -> Self {
         Self {
@@ -567,6 +577,10 @@ impl Reader<'_> {
         look(&mut mentions);
         self.properties = std::mem::take(&mut mentions.properties);
         self.take(path, &mentions);
+        if !mentions.aliases.is_empty() {
+            let aliases = Aliases::of(path, mentions.aliases);
+            self.aliases.push(Arc::new(aliases));
+        }
     }
 
     fn take(&mut self, manifest: &Path, mentions: &Mentions) {
@@ -751,7 +765,8 @@ impl Reader<'_> {
                 let Some(alias) = set.all.get(*index) else {
                     continue;
                 };
-                let targets = if self.dir.starts_with(&alias.target) {
+                let is_by_name = alias.has_an_inner_star() || self.dir.starts_with(&alias.target);
+                let targets = if is_by_name {
                     self.known.names_in(&folder).targets_of(alias)
                 } else {
                     vec![alias.target.clone()]

@@ -1,0 +1,211 @@
+From 323dbeecc29bbddfee82a90bb1c7fca5a6beaf8b Mon Sep 17 00:00:00 2001
+From: Pulkit <kpulkit15234@gmail.com>
+Date: Sat, 2 Jan 2027 11:52:16 +0000
+Subject: [PATCH 1/2] Leave the folders of the system out of cached tasks
+
+A manifest that names the folder for temporary files, the home folder or a
+folder such as /usr made rasp read all of it, and the task was never cached
+because something in there always changes. Such a folder no longer counts. An
+absolute path to any other folder counts as before.
+---
+ src/workspaces/far/mod.rs    | 36 +++++++++++++-----
+ src/workspaces/far/system.rs | 71 ++++++++++++++++++++++++++++++++++++
+ tests/pipeline_far_edges.rs  | 24 +++++++++++-
+ 3 files changed, 120 insertions(+), 11 deletions(-)
+ create mode 100644 src/workspaces/far/system.rs
+
+diff --git a/src/workspaces/far/mod.rs b/src/workspaces/far/mod.rs
+index a0a24a03..0375f315 100644
+--- a/src/workspaces/far/mod.rs
++++ b/src/workspaces/far/mod.rs
+@@ -2,6 +2,7 @@ mod above;
+ mod code;
+ mod manifests;
+ mod names;
++mod system;
+ 
+ use std::collections::{BTreeMap, BTreeSet, HashMap};
+ use std::ffi::OsStr;
+@@ -590,10 +591,15 @@ impl Reader<'_> {
+         for mention in named.into_iter().chain(seen) {
+             let mut is_found = false;
+             for group in &mention.groups {
+-                let Some(path) = self.first(&mentions.folder, group, mention.way) else {
++                let Some((path, is_absolute)) = self.first(&mentions.folder, group, mention.way)
++                else {
+                     continue;
+                 };
+                 is_found = true;
++                let base = self.top.as_deref().unwrap_or(&self.dir);
++                if system::is_of_the_system(&path, base, is_absolute) {
++                    continue;
++                }
+                 if mention.way == Way::Seen {
+                     has_other |= !sure.contains(&path)
+                         && !path.starts_with(&self.dir)
+@@ -634,22 +640,32 @@ impl Reader<'_> {
+         });
+     }
+ 
+-    fn first(&self, folder: &Path, texts: &[String], way: Way) -> Option<PathBuf> {
++    fn first(&self, folder: &Path, texts: &[String], way: Way) -> Option<(PathBuf, bool)> {
++        let is_absolute = |text: &String| {
++            let text = Path::new(text);
++            let is_near = text.starts_with(folder)
++                || text.starts_with(&self.dir)
++                || self.top.as_ref().is_some_and(|top| text.starts_with(top));
++            text.is_absolute() && !is_near
++        };
+         if way == Way::Top {
+             let top = self.top.as_deref().unwrap_or(folder);
+             let folders = folder.ancestors().take_while(|at| at.starts_with(top));
+-            return texts
+-                .iter()
+-                .find_map(|text| folders.clone().find_map(|folder| found_at(folder, text)));
++            return texts.iter().find_map(|text| {
++                let path = folders.clone().find_map(|folder| found_at(folder, text))?;
++                Some((path, is_absolute(text)))
++            });
+         }
+         let is_above = |path: &PathBuf| self.dir.starts_with(path) && *path != self.dir;
+-        let all = texts.iter().filter_map(|text| found_at(folder, text));
++        let all = texts
++            .iter()
++            .filter_map(|text| Some((found_at(folder, text)?, is_absolute(text))));
+         let mut above = None;
+-        for path in all {
++        for (path, is_absolute) in all {
+             if !is_above(&path) {
+-                return Some(path);
++                return Some((path, is_absolute));
+             }
+-            above = above.or(Some(path));
++            above = above.or(Some((path, is_absolute)));
+         }
+         above
+     }
+@@ -697,7 +713,7 @@ impl Reader<'_> {
+             let has_the_same = manifest
+                 .file_name()
+                 .is_some_and(|name| path.join(name).is_file());
+-            if !is_near && !has_the_same {
++            if !is_near && (!has_the_same || system::holds_a_personal_folder(path)) {
+                 self.doubt(manifest, "names a folder above the repository");
+                 return;
+             }
+diff --git a/src/workspaces/far/system.rs b/src/workspaces/far/system.rs
+new file mode 100644
+index 00000000..fc7fb354
+--- /dev/null
++++ b/src/workspaces/far/system.rs
+@@ -0,0 +1,71 @@
++use std::path::{Path, PathBuf};
++use std::sync::LazyLock;
++
++use super::real;
++
++const OF_THE_SYSTEM: [&str; 24] = [
++    "/Applications",
++    "/Library",
++    "/System",
++    "/bin",
++    "/boot",
++    "/dev",
++    "/etc",
++    "/lib",
++    "/lib32",
++    "/lib64",
++    "/nix",
++    "/opt",
++    "/private/etc",
++    "/private/tmp",
++    "/private/var",
++    "/proc",
++    "/run",
++    "/sbin",
++    "/snap",
++    "/sys",
++    "/tmp",
++    "/usr",
++    "/var",
++    "/var/tmp",
++];
++
++const NAMED_BY_WINDOWS: [&str; 4] = [
++    "ProgramData",
++    "ProgramFiles",
++    "ProgramFiles(x86)",
++    "SystemRoot",
++];
++
++static PERSONAL: LazyLock<Vec<PathBuf>> = LazyLock::new(|| {
++    let folders = [Some(std::env::temp_dir()), std::env::home_dir()];
++    folders
++        .into_iter()
++        .flatten()
++        .filter_map(|folder| real(&folder))
++        .collect()
++});
++
++static SYSTEM: LazyLock<Vec<PathBuf>> = LazyLock::new(|| {
++    let named = NAMED_BY_WINDOWS.iter().filter_map(std::env::var_os);
++    let fixed = OF_THE_SYSTEM.iter().map(PathBuf::from);
++    named
++        .map(PathBuf::from)
++        .chain(fixed)
++        .chain([std::env::temp_dir()])
++        .filter_map(|folder| real(&folder))
++        .collect()
++});
++
++pub(super) fn holds_a_personal_folder(path: &Path) -> bool {
++    PERSONAL.iter().any(|folder| folder.starts_with(path))
++}
++
++pub(super) fn is_of_the_system(path: &Path, base: &Path, is_absolute: bool) -> bool {
++    if path.starts_with(base) {
++        return false;
++    }
++    let is_apart = |folder: &PathBuf| path.starts_with(folder) && !base.starts_with(folder);
++    let is_personal = holds_a_personal_folder(path) && (is_absolute || !base.starts_with(path));
++    is_personal || SYSTEM.iter().any(is_apart)
++}
+diff --git a/tests/pipeline_far_edges.rs b/tests/pipeline_far_edges.rs
+index 6f31398c..f4da2b43 100644
+--- a/tests/pipeline_far_edges.rs
++++ b/tests/pipeline_far_edges.rs
+@@ -1,4 +1,4 @@
+-use std::path::Path;
++use std::path::{Path, PathBuf};
+ use std::process::Command;
+ use std::time::{Duration, Instant};
+ 
+@@ -223,3 +223,25 @@ fn many_packages_that_share_their_aliases_are_planned_soon() {
+     assert!(output.status.success(), "{output:?}");
+     assert!(took < Duration::from_secs(5), "{took:?}");
+ }
++
++#[test]
++fn a_folder_of_the_system_does_not_count() {
++    let folder = tempfile::tempdir().unwrap();
++    let top = dunce::canonicalize(folder.path()).unwrap();
++    git(&top);
++    let folders = [
++        ("temp", std::env::temp_dir()),
++        ("home", std::env::home_dir().unwrap()),
++        ("system", PathBuf::from("/usr")),
++        ("disk", PathBuf::from("/")),
++    ];
++    let named = folders.map(|(name, folder)| {
++        let folder = folder.to_string_lossy().replace('\\', "/");
++        format!("include(\":{name}\")\nproject(\":{name}\").projectDir = file(\"{folder}\")\n")
++    });
++    write(&top, "app/settings.gradle", &named.concat());
++    write(&top, "rasp.toml", &format!("{TASK}cwd = \"app\"\n"));
++    assert!(!is_cached(&top), "the first run");
++    let _new = tempfile::tempdir().unwrap();
++    assert!(is_cached(&top), "only a folder of the system changed");
++}
+-- 
+2.43.0
+
