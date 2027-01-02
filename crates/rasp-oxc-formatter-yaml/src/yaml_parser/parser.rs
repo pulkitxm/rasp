@@ -182,7 +182,7 @@ impl<'a> Parser<'a> {
 
     fn build_directive(&self, token: Token) -> Directive<'a> {
         let text = token.span.slice(self.source);
-        let mut words = text.trim_start_matches('%').split_ascii_whitespace();
+        let mut words = text.strip_prefix('%').unwrap_or(text).split_ascii_whitespace();
         let name = words.next().unwrap_or("");
         let parameters = Vec::from_iter_in(words, &self.allocator);
         Directive { span: token.span, name, parameters }
