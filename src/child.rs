@@ -1608,25 +1608,32 @@ fn supervise(
             let Usage { look, rss, times } = group_usage(child, started);
             let busy = spent.add(times);
             let since = watch.since(started);
-            if let Some(reason) = turn
+            let stop = turn
                 .as_mut()
                 .and_then(|turn| turn.ran_out(since, look, busy))
+                .or_else(|| {
+                    record(slot, tool, rss);
+                    let limit = limits.memory?;
+                    (rss > limit.saturating_mul(MIB)).then_some(Reason::Memory(limit))
+                })
+                .map(End::Stopped)
+                .or_else(|| gives_way(slot).then_some(End::Crowded(rss)));
+            if let Some(stop) = stop
+                && !has_just_ended(child, watch, ended)?
             {
-                return Ok(Err(End::Stopped(reason)));
-            }
-            record(slot, tool, rss);
-            if let Some(limit) = limits
-                .memory
-                .filter(|limit| rss > limit.saturating_mul(MIB))
-            {
-                return Ok(Err(End::Stopped(Reason::Memory(limit))));
-            }
-            if gives_way(slot) {
-                return Ok(Err(End::Crowded(rss)));
+                return Ok(Err(stop));
             }
         }
         thread::sleep(ended.map_or_else(|| pause(started.elapsed()), pause_after_the_end));
     }
+}
+
+fn has_just_ended(
+    child: &mut ProcessTree,
+    watch: Watch<'_>,
+    ended: Option<Instant>,
+) -> std::io::Result<bool> {
+    Ok(child.try_wait()?.is_some() && (ended.is_none() || watch.has_all_output()))
 }
 
 const BUSY_PART: u32 = 100;

@@ -7,11 +7,61 @@ use std::time::{Duration, Instant};
 
 #[cfg(windows)]
 use super::group_usage;
+use super::{Busy, Limits, RUNNING, Watch, admit, release, start, supervise};
 #[cfg(unix)]
 use super::{GRACE_FOR_TASKS, end, kill_families};
-use crate::process_tree::ProcessTree;
+use crate::process_tree::{ProcessTree, runs};
 #[cfg(unix)]
-use crate::process_tree::{ask_to_end, kill_group, runs};
+use crate::process_tree::{ask_to_end, kill_group};
+
+#[test]
+fn a_tool_that_ends_while_rasp_looks_at_its_limits_is_not_called_too_slow() {
+    use std::process::Stdio;
+    use std::sync::{Mutex, PoisonError};
+    let mut sort = Command::new("sort");
+    _ = sort.stdin(Stdio::piped()).stdout(Stdio::null());
+    let slot = admit("sort", false, 0);
+    let mut child = start(&mut sort, None, slot).unwrap();
+    let (number, input) = (child.id(), child.take_stdin().unwrap());
+    let started = Instant::now();
+    let heard = Mutex::new(started + Duration::from_hours(1));
+    let limits = Limits {
+        time: Some(Duration::from_millis(1)),
+        memory: None,
+        since_output: true,
+        leaves_nothing: false,
+    };
+    let is_measured = || {
+        let running = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);
+        running.get(&slot).is_some_and(|running| running.rss > 0)
+    };
+    let ended = std::thread::scope(|scope| {
+        let (heard, child) = (&heard, &mut child);
+        let watching = scope.spawn(move || {
+            let watch = Watch {
+                answered: None,
+                heard: Some(heard),
+                output: None,
+            };
+            supervise(child, limits, slot, "sort", watch, &mut Busy::default())
+        });
+        while !is_measured() {
+            assert!(!watching.is_finished(), "it ended before it was measured");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let mut since = heard.lock().unwrap();
+        *since = started;
+        std::thread::sleep(Duration::from_millis(500));
+        drop(input);
+        while runs(number) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        drop(since);
+        watching.join().unwrap()
+    });
+    release(slot);
+    assert!(matches!(ended, Ok(Ok(status)) if status.success()));
+}
 
 #[cfg(windows)]
 #[test]

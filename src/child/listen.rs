@@ -44,7 +44,7 @@ pub(super) fn to(
             Err(RecvTimeoutError::Disconnected) => thread::sleep(wait),
             Err(RecvTimeoutError::Timeout) => {}
         }
-        if started.elapsed() >= limit {
+        if started.elapsed() >= limit && child.try_wait()?.is_none() {
             child.kill();
             return Ok(Outcome::TimedOut);
         }
