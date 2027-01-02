@@ -828,3 +828,12 @@ fn a_loose_comparison_is_not_made_strict() {
         "import assert from \"node:assert/strict\";\nassert.ok(1);\n"
     );
 }
+
+#[test]
+fn a_semicolon_after_text_in_braces_belongs_to_the_text() {
+    let text = "export const shown = (\n  <code>\n    {\"}\"};\n  </code>\n);\nexport const shop = (\n  <div>\n    {open()};\n    <b />\n  </div>\n);\n";
+    assert_eq!(
+        places("noSuspiciousSemicolonInJsx", &[("a.jsx", text)]),
+        Places::from([("a.jsx".to_owned(), vec!["8:13".to_owned()])])
+    );
+}
