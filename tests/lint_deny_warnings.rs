@@ -257,6 +257,44 @@ fn a_package_denies_the_warnings_of_each_linter_alone_and_in_quiet() {
 }
 
 #[test]
+fn a_package_denies_its_warnings_in_every_output_format() {
+    let (_dir, root) = project();
+    for (file, text) in [
+        ("rasp.toml", ""),
+        ("web/rasp.toml", DENIED),
+        ("web/index.js", "const unused = 1;\n"),
+        ("other/index.js", "const unused = 1;\n"),
+    ] {
+        std::fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
+        std::fs::write(root.join(file), text).unwrap();
+    }
+    for format in [
+        "agent",
+        "checkstyle",
+        "default",
+        "github",
+        "gitlab",
+        "json",
+        "junit",
+        "sarif",
+        "stylish",
+        "unix",
+    ] {
+        for (args, expected) in [
+            (&["--format", format][..], 1),
+            (&["--format", format, "web"], 1),
+            (&["--format", format, "other"], 0),
+            (&["--format", format, "--exit-zero"], 0),
+        ] {
+            let (text, code) = lint(&root, args);
+            assert_eq!(code, Some(expected), "{args:?}\n{text}");
+        }
+    }
+    let (text, _) = lint(&root, &["--format", "stylish"]);
+    assert_eq!(text.matches("other/index.js").count(), 1, "{text}");
+}
+
+#[test]
 fn the_lint_step_of_a_pipeline_follows_the_rasp_toml_of_a_package() {
     for (file, text) in [
         ("web/Dockerfile", "FROM alpine:3.20\nLABEL Name=app\n"),
