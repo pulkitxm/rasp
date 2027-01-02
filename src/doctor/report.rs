@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
 use super::engines::{EngineRun, Status};
 use super::merge::Applied;
 use super::pack::Category;
-use super::score::{CategoryScore, Scored};
+use super::score::{CategoryScore, Coverage, Scored};
 use crate::diagnostic::{Diagnostic, Severity};
 use crate::style::Style;
 use crate::text::Text;
@@ -80,7 +80,14 @@ pub(crate) struct Summary {
     pub(crate) files: usize,
     pub(crate) rules_off: Vec<String>,
     pub(crate) unsupported: Vec<String>,
+    pub(crate) only_text: Vec<OnlyText>,
     pub(crate) gate: Gate,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct OnlyText {
+    pub(crate) language: &'static str,
+    pub(crate) files: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -285,6 +292,50 @@ pub(crate) fn counts(errors: usize, warnings: usize) -> String {
     }
 }
 
+impl CategoryScore {
+    fn says(&self) -> String {
+        match self.coverage {
+            Coverage::None => "not checked".to_owned(),
+            Coverage::Text if self.errors + self.warnings == 0 => {
+                "clean, read only as text".to_owned()
+            }
+            _ => counts(self.errors, self.warnings),
+        }
+    }
+
+    pub(crate) fn shown(&self) -> String {
+        if self.coverage == Coverage::None {
+            "-".to_owned()
+        } else {
+            self.score.to_string()
+        }
+    }
+}
+
+const LANGUAGES: usize = 5;
+
+fn only_text(report: &Report) -> Option<String> {
+    let mut languages: Vec<&OnlyText> = report.summary.only_text.iter().collect();
+    languages.sort_by_key(|one| std::cmp::Reverse(one.files));
+    let mut named: Vec<String> = languages
+        .iter()
+        .take(LANGUAGES)
+        .map(|one| {
+            let files = crate::style::plural(one.files, "file");
+            format!("{} ({files})", one.language)
+        })
+        .collect();
+    if languages.len() > LANGUAGES {
+        named.push(format!("{} more", languages.len() - LANGUAGES));
+    }
+    (!named.is_empty()).then(|| {
+        format!(
+            "read only as text, because no rule here knows the language: {}",
+            named.join(", ")
+        )
+    })
+}
+
 pub(crate) fn grouped(findings: &[Finding]) -> BTreeMap<Category, BTreeMap<&str, Vec<&Finding>>> {
     let mut groups: BTreeMap<Category, BTreeMap<&str, Vec<&Finding>>> = BTreeMap::new();
     for finding in findings {
@@ -327,10 +378,14 @@ pub(crate) fn markdown(out: &mut dyn Write, report: &Report) -> Result<()> {
                 out,
                 "| {} | {} | {} |",
                 category.title(),
-                score.score,
-                counts(score.errors, score.warnings)
+                score.shown(),
+                score.says()
             )?;
         }
+        writeln!(out)?;
+    }
+    if let Some(note) = only_text(report) {
+        writeln!(out, "{}.", capitalized(&note))?;
         writeln!(out)?;
     }
     if let Some(project) = report.project()
@@ -427,9 +482,13 @@ pub(crate) fn pretty(out: &mut dyn Write, report: &Report, verbose: bool) -> Res
                 out,
                 "  {:<18} {:>3}  {}  {}",
                 category.title(),
-                score.score,
-                bar(style, score.score),
-                style.dim(&counts(score.errors, score.warnings))
+                score.shown(),
+                if score.coverage == Coverage::None {
+                    " ".repeat(10)
+                } else {
+                    bar(style, score.score)
+                },
+                style.dim(&score.says())
             )?;
         }
         if let Some(category) = project.capped_by {
@@ -542,6 +601,9 @@ fn footer(out: &mut dyn Write, report: &Report, style: Style) -> Result<()> {
             report.summary.rules_off.join(", ")
         )?;
     }
+    if let Some(note) = only_text(report) {
+        writeln!(out, "{} {note}", style.dim("note"))?;
+    }
     for note in &report.summary.unsupported {
         writeln!(out, "{} {note}", style.dim("note"))?;
     }
@@ -597,6 +659,7 @@ mod tests {
                 files: 1,
                 rules_off: Vec::new(),
                 unsupported: Vec::new(),
+                only_text: Vec::new(),
                 gate: Gate {
                     passed: true,
                     reasons: Vec::new(),

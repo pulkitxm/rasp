@@ -813,6 +813,44 @@ fn a_level_of_ruff_or_oxlint_in_rasp_toml_does_not_change_the_report() {
     assert_eq!(rules(), before);
 }
 
+fn coverage<'a>(report: &'a Value, category: &str) -> &'a str {
+    let categories = &report["projects"][0]["categories"];
+    categories[category]["coverage"].as_str().unwrap()
+}
+
+#[test]
+fn a_category_that_no_rule_looked_at_is_not_called_clean() {
+    let (_dir, root) = project(&[
+        ("go.mod", "module example.com/a\n\ngo 1.22"),
+        ("main.go", "package main\n\nfunc main() {}"),
+    ]);
+    let go = report(&root, &[]);
+    assert_eq!(go["score"], 100, "{go}");
+    assert_eq!(coverage(&go, "security"), "text");
+    assert_eq!(coverage(&go, "correctness"), "text");
+    for category in ["dead-code", "performance", "accessibility", "state-effects"] {
+        assert_eq!(coverage(&go, category), "none", "{category}");
+    }
+    assert_eq!(go["summary"]["onlyText"][0]["language"], "Go", "{go}");
+    let shown = String::from_utf8(run(&root, &["--format", "pretty"]).stdout).unwrap();
+    let row = |name: &str| shown.lines().find(|l| l.trim().starts_with(name)).unwrap();
+    assert!(row("Dead code").ends_with("not checked"), "{shown}");
+    assert!(!row("Dead code").contains("100"), "{shown}");
+    assert!(
+        row("Correctness").ends_with("clean, read only as text"),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("no rule here knows the language: Go (1 file)"),
+        "{shown}"
+    );
+    let markdown = String::from_utf8(run(&root, &["--format", "markdown"]).stdout).unwrap();
+    assert!(
+        markdown.contains("| Dead code | - | not checked |"),
+        "{markdown}"
+    );
+}
+
 #[cfg(feature = "python")]
 #[test]
 fn a_python_script_without_an_ending_is_judged() {
@@ -823,4 +861,5 @@ fn a_python_script_without_an_ending_is_judged() {
     let report = report(&root, &[]);
     assert_eq!(engine(&report, "ruff")["status"], "ran", "{report}");
     assert_eq!(finding(&report, "ruff/F401")["path"], "tool", "{report}");
+    assert_eq!(coverage(&report, "security"), "code");
 }

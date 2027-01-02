@@ -371,6 +371,7 @@ struct Evaluated {
     engines: Vec<engines::EngineRun>,
     all: Vec<Finding>,
     files: usize,
+    only_text: std::collections::BTreeMap<&'static str, usize>,
     size: f64,
     scored: score::Scored,
 }
@@ -475,8 +476,10 @@ fn evaluate(
             severity: f.severity,
         })
         .collect();
-    let scored = score::score(&counted, &effective.score, size);
+    let mut scored = score::score(&counted, &effective.score, size);
+    scored.cover(&engines::coverage(effective, &files, &collected.engines));
     Ok(Evaluated {
+        only_text: files.only_text,
         engines: collected.engines,
         all,
         files: files.all.len(),
@@ -634,6 +637,11 @@ fn build(
             files: head.files,
             rules_off: effective.turned_off.clone(),
             unsupported,
+            only_text: head
+                .only_text
+                .into_iter()
+                .map(|(language, files)| report::OnlyText { language, files })
+                .collect(),
             gate,
         },
         projects: vec![report::scored_project(".", head.scored, head.size)],
