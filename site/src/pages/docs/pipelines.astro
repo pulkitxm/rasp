@@ -732,8 +732,10 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     wherever it lies, such as a shared one behind <code>extends</code>. In a
     project that is a folder of a git repository, <code>lint</code> and{" "}
     <code>schema</code> also count the files of the same languages in the rest
-    of the repository. Any other file outside of the project or one that git
-    ignores does not count, so name it in <code>inputs</code>.{" "}
+    of the repository. A file that git ignores counts when the step read it in
+    the last run, such as a generated config, a module that a script imports or
+    a schema. One that appears later does not count, and neither does any other
+    file outside of the project, so name it in <code>inputs</code>.{" "}
     <code>audit</code> looks at a built site, which git ignores, so it runs
     every time unless you set <code>inputs</code> or <code>cache = true</code>.
     So does a step with <code>--staged</code>, <code>--process</code> or{" "}

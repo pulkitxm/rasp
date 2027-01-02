@@ -76,6 +76,7 @@ pub(crate) struct FileState {
 
 impl FileState {
     pub(crate) fn of(path: &Path, meta: &Metadata) -> Self {
+        rasp_write::note_read(path);
         Self {
             len: meta.len(),
             stamp: stamp(path, meta).map_or(Stamp::UNKNOWN, Stamp::settled),
@@ -88,6 +89,7 @@ pub(crate) struct Mark(Option<Stamp>);
 
 impl Mark {
     pub(super) fn of(path: &Path, meta: &Metadata) -> Self {
+        rasp_write::note_read(path);
         Self(stamp(path, meta))
     }
 

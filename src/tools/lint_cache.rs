@@ -129,6 +129,7 @@ impl State {
 
 impl Dependency {
     pub(crate) fn read(path: PathBuf, bytes: &[u8]) -> Self {
+        rasp_write::note_read(&path);
         Self {
             path,
             content: true,
@@ -145,6 +146,7 @@ impl Dependency {
     }
 
     pub(crate) fn observe(path: PathBuf, content: bool) -> Self {
+        rasp_write::note_read(&path);
         let state = match std::fs::metadata(&path) {
             Err(error) if content && !rasp_write::is_absent(&error) => State::Unsure,
             Err(_) => State::Missing,
@@ -178,6 +180,7 @@ impl Dependency {
     }
 
     pub(crate) fn real(path: PathBuf) -> Self {
+        rasp_write::note_read(&path);
         let state = std::fs::canonicalize(&path).map_or(State::Missing, State::Real);
         Self {
             path,

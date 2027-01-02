@@ -1,4 +1,5 @@
 mod around;
+mod beyond;
 pub(crate) mod cache;
 pub(crate) mod config;
 pub(crate) mod exec;
@@ -26,7 +27,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{Arc, OnceLock, mpsc};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context as _, Result, bail};
 use clap::Args;
@@ -735,15 +736,13 @@ fn usable_key(
     hashes: &mut Hashes,
     cache: &Cache,
 ) -> Result<Option<String>> {
-    let is_limited = ring.base.is_some()
-        && ring
-            .graph
-            .nodes
-            .get(index)
-            .is_some_and(Node::follows_affected);
-    if is_limited {
+    let node = ring.graph.nodes.get(index);
+    if ring.base.is_some()
+        && let Some(node) = node.filter(|node| node.follows_affected())
+    {
         let whole = node_key(Keyring { base: None, ..ring }, index, keys, hashes)?;
-        if whole.as_ref().is_some_and(|key| cache.load(key).is_some()) {
+        let is_fitting = |key: &String| cache.fitting(node, key).is_some();
+        if whole.as_ref().is_some_and(is_fitting) {
             return Ok(whole);
         }
     }
@@ -822,7 +821,7 @@ fn planned(graph: &Graph, keys: &Keys, cache: &Cache, index: usize) -> &'static 
                 if node.spec.setup {
                     setup::is_current(cache, node, &key)
                 } else {
-                    cache.load(&key).is_some()
+                    cache.fitting(node, &key).is_some()
                 }
             }) =>
         {
@@ -1295,6 +1294,15 @@ impl Scheduler<'_> {
         Ok(())
     }
 
+    fn beyond(&self, node: &Node, finished: &Finished) -> Result<beyond::Digests, String> {
+        let wanted = Hashed::of(node).filter(|_| beyond::counts(node));
+        let Some(content) = wanted.and_then(|wanted| self.content(&wanted)) else {
+            return Ok(beyond::Digests::new());
+        };
+        beyond::of(node, &content, finished.reads.clone(), finished.since)
+            .map_err(|path| crate::engine::relative(&self.loaded.root, &path))
+    }
+
     fn doubt(&mut self, index: usize, passing: &[PathBuf]) -> Option<String> {
         let scenes = self.scenes.remove(&index)?;
         let found = scenes.iter().filter_map(|(wanted, scene)| {
@@ -1423,7 +1431,7 @@ impl Scheduler<'_> {
         if self.force {
             return Ok(None);
         }
-        let Some(mut record) = self.cache.load(key) else {
+        let Some(mut record) = self.cache.fitting(node, key) else {
             return Ok(None);
         };
         loop {
@@ -1435,7 +1443,7 @@ impl Scheduler<'_> {
                 }
                 Err(error) => {
                     self.hashes.clear();
-                    if let Some(newer) = self.cache.load(key)
+                    if let Some(newer) = self.cache.fitting(node, key)
                         && newer.folder != record.folder
                     {
                         record = newer;
@@ -1612,6 +1620,8 @@ impl Scheduler<'_> {
             duration: Duration::ZERO,
             background: exec::Background::Quiet,
             passing: Vec::new(),
+            reads: Vec::new(),
+            since: SystemTime::now(),
         });
         let before = self.keys.get(message.index).cloned().flatten();
         let is_done = finished.success && finished.background == exec::Background::Quiet;
@@ -1620,7 +1630,14 @@ impl Scheduler<'_> {
         } else {
             None
         };
-        let doubt = self.doubt(message.index, &finished.passing);
+        let beyond = if after.is_some() {
+            self.beyond(node, &finished)
+        } else {
+            Ok(beyond::Digests::new())
+        };
+        let doubt = self
+            .doubt(message.index, &finished.passing)
+            .or_else(|| beyond.as_ref().err().cloned());
         let after = after.filter(|_| doubt.is_none());
         if finished.success && after != before {
             self.remember(message.index, None);
@@ -1652,6 +1669,7 @@ impl Scheduler<'_> {
                 empty_folders: Vec::new(),
                 skipped: finished.skipped,
                 folder: None,
+                beyond: beyond.unwrap_or_default(),
             };
             let stored = if node.spec.setup {
                 setup::remember(&self.cache, node, &record.key)

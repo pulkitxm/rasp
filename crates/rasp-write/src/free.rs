@@ -114,6 +114,7 @@ pub fn once_a_file_is_free<T>(open: impl FnMut() -> io::Result<T>) -> io::Result
 }
 
 pub fn once_let_go<T>(path: &Path, mut open: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    crate::reads::note_read(path);
     once_a_file_is_free(|| platform::once_let_go(path, &mut open))
 }
 
