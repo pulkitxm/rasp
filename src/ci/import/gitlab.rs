@@ -53,11 +53,11 @@ pub(super) fn find(root: &Root) -> Result<Found> {
     let mut images = BTreeSet::new();
     let mut made: Vec<(usize, Option<Vec<String>>, Takes, Job)> = Vec::new();
     let mut listed: Vec<(String, usize, Option<Vec<String>>)> = Vec::new();
-    for (name, job) in yaml::entries(Some(&config)) {
-        if name.starts_with('.') || KEYWORDS.contains(&name.as_str()) || !job.is_mapping() {
+    for (name, given) in yaml::entries(Some(&config)) {
+        if name.starts_with('.') || KEYWORDS.contains(&name.as_str()) || !given.is_mapping() {
             continue;
         }
-        let job = reader.extended(job, 0);
+        let job = reader.extended(given, 0);
         let stage = yaml::text(&job, "stage").unwrap_or_else(|| "test".to_owned());
         let stage = stages
             .iter()
@@ -81,6 +81,7 @@ pub(super) fn find(root: &Root) -> Result<Found> {
             found.leave_out(&name, "", why);
             continue;
         }
+        reader.name_what_is_missing(&name, given, &job, &mut found);
         images.extend(
             reader
                 .inherited(&job, "image")
@@ -438,6 +439,18 @@ fn rules(job: &Yaml) -> Option<String> {
     })
 }
 
+fn sets_variables(rules: Option<&Yaml>) -> bool {
+    rules
+        .and_then(Yaml::as_sequence)
+        .into_iter()
+        .flatten()
+        .any(|rule| {
+            let condition = yaml::text(rule, "if");
+            condition.as_deref().map_or(Holds::Yes, holds) != Holds::No
+                && !yaml::entries(rule.get("variables")).is_empty()
+        })
+}
+
 fn only(job: &Yaml) -> Option<String> {
     let only = job.get("only")?;
     let refs = match only {
@@ -504,6 +517,69 @@ impl Reader<'_> {
         whole
     }
 
+    fn unknown_parents(&self, job: &Yaml, depth: usize) -> Vec<String> {
+        if depth >= DEEPEST {
+            return Vec::new();
+        }
+        yaml::strings(job.get("extends"))
+            .into_iter()
+            .flat_map(|name| {
+                self.config.get(name.as_str()).map_or_else(
+                    || vec![name.clone()],
+                    |parent| self.unknown_parents(parent, depth + 1),
+                )
+            })
+            .collect()
+    }
+
+    fn referred(&self, keys: &[String]) -> Option<&Yaml> {
+        let mut target = Some(self.config);
+        for key in keys {
+            target = target.and_then(|value| value.get(key.as_str()));
+        }
+        target
+    }
+
+    fn unknown_references(&self, value: Option<&Yaml>, depth: usize) -> Vec<String> {
+        match value {
+            Some(Yaml::Sequence(items)) => items
+                .iter()
+                .flat_map(|item| self.unknown_references(Some(item), depth))
+                .collect(),
+            Some(Yaml::Tagged(tagged)) if tagged.tag == "reference" && depth < DEEPEST => {
+                let keys = yaml::strings(Some(&tagged.value));
+                self.referred(&keys).map_or_else(
+                    || vec![keys.join(", ")],
+                    |target| self.unknown_references(Some(target), depth + 1),
+                )
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    fn name_what_is_missing(&self, name: &str, given: &Yaml, job: &Yaml, found: &mut Found) {
+        const ELSEWHERE: &str = "is not in a file of this project";
+        for parent in self.unknown_parents(given, 0) {
+            found.leave_out(name, format!("extends {parent}"), ELSEWHERE);
+        }
+        for script in [self.inherited(job, "before_script"), job.get("script")] {
+            for keys in self.unknown_references(script, 0) {
+                found.leave_out(name, format!("!reference [{keys}]"), ELSEWHERE);
+            }
+        }
+        if sets_variables(job.get("rules")) {
+            found.note(format!(
+                "{name} runs here without the variables that its rules set on hosted CI"
+            ));
+        }
+        let workflow = self.config.get("workflow");
+        if sets_variables(workflow.and_then(|workflow| workflow.get("rules"))) {
+            found.note(
+                "the variables that the rules of the workflow set on hosted CI are not set here",
+            );
+        }
+    }
+
     fn lines(&self, value: Option<&Yaml>, depth: usize) -> Vec<Option<String>> {
         match value {
             Some(Yaml::Sequence(items)) => items
@@ -511,11 +587,8 @@ impl Reader<'_> {
                 .flat_map(|item| self.lines(Some(item), depth))
                 .collect(),
             Some(Yaml::Tagged(tagged)) if tagged.tag == "reference" && depth < DEEPEST => {
-                let mut target = Some(self.config);
-                for key in yaml::strings(Some(&tagged.value)) {
-                    target = target.and_then(|value| value.get(key.as_str()));
-                }
-                self.lines(target, depth + 1)
+                let keys = yaml::strings(Some(&tagged.value));
+                self.lines(self.referred(&keys), depth + 1)
             }
             Some(other) => vec![yaml::scalar(other)],
             None => Vec::new(),
