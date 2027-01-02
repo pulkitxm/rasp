@@ -224,3 +224,9 @@ fn the_directives_of_html_validate_stay_and_other_comments_do_not() {
         assert_eq!(found_in("", "a.html", &page), ["1"], "{plain}");
     }
 }
+
+#[test]
+fn a_script_in_another_language_has_no_comments_of_javascript() {
+    let page = "<script language=\"VBScript\">\na = \"// x\" /* b */\n</script>\n<script language=\"JavaScript\">\n// real\n</script>\n";
+    assert_eq!(found_in("", "a.html", page), ["5"]);
+}

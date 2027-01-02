@@ -256,8 +256,10 @@ fn length_of_script(text: &str) -> Option<usize> {
 }
 
 fn source_type(attributes: &str) -> Option<SourceType> {
-    let Some(AttributeValue::Value(value)) = find_attribute(attributes, "type") else {
-        return Some(SourceType::script());
+    let value = match find_attribute(attributes, "type") {
+        Some(AttributeValue::Value(value)) => value,
+        Some(_) => "",
+        None => return is_javascript_by_language(attributes).then(SourceType::script),
     };
     if value.is_empty() {
         return Some(SourceType::script());
@@ -267,6 +269,16 @@ fn source_type(attributes: &str) -> Option<SourceType> {
         return Some(SourceType::mjs());
     }
     JAVASCRIPT_TYPES.iter().any(|name| value.eq_ignore_ascii_case(name)).then(SourceType::script)
+}
+
+fn is_javascript_by_language(attributes: &str) -> bool {
+    let Some(AttributeValue::Value(language)) = find_attribute(attributes, "language") else {
+        return true;
+    };
+    language.is_empty()
+        || JAVASCRIPT_TYPES.iter().any(|name| {
+            name.strip_prefix("text/").is_some_and(|name| language.eq_ignore_ascii_case(name))
+        })
 }
 
 pub fn holds_template_tags(script: &str) -> bool {
@@ -331,6 +343,24 @@ mod test {
             assert_eq!(scripts(&page), [("a", false)], "{name}");
         }
         assert!(scripts("<script type=\"text/vbscript\">a</script>").is_empty());
+    }
+
+    #[test]
+    fn the_language_counts_only_without_a_type() {
+        for (attributes, is_script) in [
+            ("language=\"VBScript\"", false),
+            ("LANGUAGE=vbs", false),
+            ("language=\"JavaScript\"", true),
+            ("language=JavaScript1.2", true),
+            ("language=\"\"", true),
+            ("language", true),
+            ("type=\"text/javascript\" language=\"VBScript\"", true),
+            ("type=\"\" language=\"VBScript\"", true),
+            ("type language=\"VBScript\"", true),
+        ] {
+            let page = format!("<script {attributes}>a</script>");
+            assert_eq!(scripts(&page).len(), usize::from(is_script), "{attributes}");
+        }
     }
 
     #[test]

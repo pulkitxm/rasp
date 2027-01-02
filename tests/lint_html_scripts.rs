@@ -537,6 +537,16 @@ fn an_element_whose_name_only_starts_like_a_script_is_no_script() {
 }
 
 #[test]
+fn a_script_in_another_language_is_not_read_as_javascript() {
+    let page = "<script language=\"VBScript\">\n  Dim till\n</script>\n<script LANGUAGE=\"JavaScript1.2\">debugger;</script>\n";
+    let settings = config(ON, "no-debugger = \"error\"\n");
+    let repo = Repo::new(&[("rasp.toml", &settings), ("a.html", page)]);
+    let (code, out) = repo.run(&["lint"]);
+    assert_eq!(code, 1, "{out}");
+    assert_eq!(repo.places(), ["no-debugger 4:34"], "{out}");
+}
+
+#[test]
 fn an_ending_in_capitals_is_linted_like_the_same_ending() {
     let settings = config(
         ON,
