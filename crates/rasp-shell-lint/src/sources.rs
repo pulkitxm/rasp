@@ -186,6 +186,7 @@ impl Loader<'_> {
             sourced: &[],
             known_events: OnceCell::new(),
             known_flow: OnceCell::new(),
+            known_outline: OnceCell::new(),
         })
         .and_then(|unreadable| unreadable.stop);
         stop.map_or(Ok((file, directives)), |stop| Err(stop.text))

@@ -186,8 +186,8 @@ fn read<'a>(script: &Script<'a>, call: &Call<'a>) -> Outcome {
 
 pub(super) fn is_glued(script: &Script<'_>, test: Id) -> bool {
     script
-        .named(&["["])
-        .any(|call| call.id == test && !read(script, call).glued.is_empty())
+        .call(test)
+        .is_some_and(|call| call.is(&["["]) && !read(script, call).glued.is_empty())
 }
 
 pub(super) fn missing_spaces(script: &Script<'_>, found: &mut Found) {

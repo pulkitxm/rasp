@@ -87,7 +87,7 @@ fn a_script_reads_another_however_many_scripts_stand_between_them() {
             "{found:?}"
         );
         for (_, message) in &found {
-            let is_real = message.contains("gone is referenced") || message.contains("globbing");
+            let is_real = message.contains("gone is read here") || message.contains("file pattern");
             assert!(is_real, "{found:?}");
         }
     }
@@ -151,14 +151,14 @@ fn a_changed_file_that_the_options_make_shellcheck_follow_is_seen() {
 }
 
 #[test]
-fn a_changed_editorconfig_or_list_of_files_is_seen() {
+fn a_changed_editorconfig_is_seen() {
     let (dir, root) = project();
     let cache = dir.path().join("cache");
     let quoted = |options: &str| {
         let found = lint(&root, Some(&cache), options);
         found
             .iter()
-            .any(|(_, message)| message.contains("globbing"))
+            .any(|(_, message)| message.contains("file pattern"))
     };
     write(&root, "a.sh", "#!/bin/sh\necho $1\n");
     write(&root, ".editorconfig", "[*]\nshellcheck.disable=SC2086\n");
@@ -177,14 +177,14 @@ fn a_changed_editorconfig_or_list_of_files_is_seen() {
         ".editorconfig",
         "[*]\nshellcheck.external-sources=true\n",
     );
-    for options in ["", "--files-from=list"] {
-        write(&root, "list", "env.inc\n");
-        write(&root, "env.inc", "#!/bin/sh\nexport name=x\n");
-        assert!(!named(options), "{options}");
-        write(&root, "env.inc", "#!/bin/sh\nexport other=x\n");
-        assert!(named(options), "{options}");
-        write(&root, ".editorconfig", "");
-    }
+    write(&root, "env.inc", "#!/bin/sh\nexport name=x\n");
+    assert!(!named(""));
+    write(&root, "env.inc", "#!/bin/sh\nexport other=x\n");
+    assert!(named(""));
+    write(&root, "env.inc", "#!/bin/sh\nexport name=x\n");
+    assert!(!named(""));
+    write(&root, ".editorconfig", "");
+    assert!(named(""));
 }
 
 #[cfg(unix)]

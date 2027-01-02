@@ -79,7 +79,7 @@ pub(crate) fn lint(
     files: &[PathBuf],
     own: Option<&ActionsLint>,
     without_shellcheck: &BTreeSet<PathBuf>,
-) -> Result<Linted> {
+) -> Linted {
     let settings = own.map(ActionsLint::settings);
     let mut projects: BTreeMap<Option<&Path>, Option<Project>> = BTreeMap::new();
     let mut failed = Vec::new();
@@ -136,7 +136,7 @@ pub(crate) fn lint(
             }
         })
         .collect();
-    let checked = shellcheck.check_files(&scripts)?;
+    let checked = shellcheck.check_files(&scripts);
     failed.extend(checked.failed);
     let python = check_python(&workflows, &mut failed);
     let deps = workflows
@@ -158,13 +158,13 @@ pub(crate) fn lint(
         }
         all.extend(found);
     }
-    Ok(Linted {
+    Linted {
         deps,
         uncacheable,
         found: all,
         failed,
         ..Linted::default()
-    })
+    }
 }
 
 #[expect(

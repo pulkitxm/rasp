@@ -62,6 +62,7 @@ pub(crate) fn with_files<T>(
         sourced: &sourced,
         known_events: OnceCell::new(),
         known_flow: OnceCell::new(),
+        known_outline: OnceCell::new(),
     })
 }
 

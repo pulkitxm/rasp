@@ -5,6 +5,7 @@ use rasp_shell::Token;
 use rasp_shell::ast::{Command, Word, WordPart};
 
 use crate::commands::Call;
+use crate::defined::Defined;
 use crate::dialect::Dialect;
 use crate::events::{Action, Attributes, Event, Value, effects, scope_kind};
 use crate::script::Script;
@@ -202,7 +203,7 @@ impl Switches {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct State {
     variables: Rc<[Facts]>,
-    functions: Rc<BTreeMap<u32, BTreeSet<Id>>>,
+    functions: Defined,
     switches: Switches,
 }
 
@@ -214,12 +215,7 @@ impl State {
                 *one = one.or(*two);
             }
         }
-        if !Rc::ptr_eq(&self.functions, &other.functions) && self.functions != other.functions {
-            let joined = Rc::make_mut(&mut self.functions);
-            for (name, bodies) in other.functions.iter() {
-                joined.entry(*name).or_default().extend(bodies);
-            }
-        }
+        self.functions.join(&other.functions);
         self.switches = self.switches.or(other.switches);
         self
     }
@@ -374,7 +370,7 @@ impl<'a> Run<'_, 'a> {
         }
         self.state = Some(State {
             variables: self.at_start(),
-            functions: Rc::default(),
+            functions: Defined::default(),
             switches,
         });
         self.children(Id::ROOT);
@@ -390,15 +386,11 @@ impl<'a> Run<'_, 'a> {
     }
 
     fn never_called(&mut self, end: &State) {
-        self.flow
-            .left_at_end
-            .extend(end.functions.values().flatten().copied());
+        self.flow.left_at_end.extend(end.functions.ids());
         self.flow.at_end = Some(Rc::clone(&end.variables));
         let never_called: Vec<Id> = end
             .functions
-            .values()
-            .flatten()
-            .copied()
+            .ids()
             .filter(|body| !self.flow.is_seen(*body))
             .collect();
         for body in never_called {
@@ -769,8 +761,7 @@ impl<'a> Run<'_, 'a> {
             body,
         ) {
             _ = self.flow.defined.insert(body);
-            let functions = Rc::make_mut(&mut state.functions);
-            drop(functions.insert(at, BTreeSet::from([body])));
+            state.functions.define(at, body);
         }
     }
 
@@ -887,7 +878,7 @@ impl<'a> Run<'_, 'a> {
         }
         for name in names.iter().filter_map(|name| name.literal.as_deref()) {
             if let (Some(at), Some(state)) = (self.flow.names.get(name), &mut self.state) {
-                drop(Rc::make_mut(&mut state.functions).remove(at));
+                state.functions.forget(*at);
             }
         }
     }
@@ -931,18 +922,18 @@ impl<'a> Run<'_, 'a> {
         let bodies = call
             .first()
             .and_then(|name| self.flow.names.get(name))
-            .and_then(|name| self.state.as_ref()?.functions.get(name).cloned());
+            .and_then(|name| self.state.as_ref()?.functions.get(*name).cloned());
         if let Some(bodies) = bodies {
             self.flow
                 .targets
                 .entry(id)
                 .or_default()
-                .extend(bodies.iter().copied());
+                .extend(bodies.ids());
             let entry = self.state.take();
             let mut after = None;
-            for body in bodies {
+            for body in bodies.ids() {
                 self.state.clone_from(&entry);
-                self.body(body);
+                self.body(*body);
                 after = join(after, self.state.take());
             }
             self.state = after;

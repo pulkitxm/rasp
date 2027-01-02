@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use rasp_shell::ast::{ArithmExpr, Assign, WordPart};
 
 use super::tables;
@@ -74,27 +76,42 @@ pub(super) fn too_late(script: &Script<'_>, found: &mut Found) {
     }
 }
 
-fn reads_inside(script: &Script<'_>, outer: Id, name: &str) -> bool {
-    script.events().all.iter().any(|event| {
-        event.name == name && event.action.reads() && script.tree.contains(outer, event.id)
-    })
-}
-
 pub(super) fn same_declaration(script: &Script<'_>, found: &mut Found) {
+    let mut reads: Vec<(Id, &str)> = script
+        .events()
+        .own(script)
+        .filter(|event| event.action.reads())
+        .map(|event| (event.id, event.name.as_ref()))
+        .collect();
+    reads.sort_unstable();
     for call in script.own_calls() {
-        for (at, arg) in call.args().iter().enumerate() {
-            let Some((_, name)) = plain_assign(script, arg.id) else {
-                continue;
-            };
-            let is_read_later = call
-                .args()
-                .iter()
-                .skip(at + 1)
-                .any(|later| reads_inside(script, later.id, name));
+        let sets: Vec<(Id, &str)> = call
+            .args()
+            .iter()
+            .filter_map(|arg| Some((arg.id, plain_assign(script, arg.id)?.1)))
+            .collect();
+        if call.args().len() < 2 || sets.is_empty() {
+            continue;
+        }
+        let mut last_read: HashMap<&str, Id> = HashMap::new();
+        let inside = reads.partition_point(|(id, _)| *id < call.id);
+        for (id, name) in reads.get(inside..).unwrap_or_default() {
+            if !script.tree.contains(call.id, *id) {
+                break;
+            }
+            _ = last_read.insert(name, *id);
+        }
+        let args_end = call.args().last().map_or(call.id, |arg| arg.id);
+        for (id, name) in sets {
+            let is_read_later = last_read.get(name).is_some_and(|read| {
+                *read > id
+                    && !script.tree.contains(id, *read)
+                    && (*read <= args_end || script.tree.contains(args_end, *read))
+            });
             if is_read_later {
                 found.add(
                     2318,
-                    name_span(script, arg.id, name),
+                    name_span(script, id, name),
                     format!("{name} is read in the same declaration, before it has this value; use two declarations"),
                 );
             }

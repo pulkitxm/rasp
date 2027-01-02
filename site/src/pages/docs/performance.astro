@@ -118,18 +118,18 @@ Measured the cache in 5ms`;
     into the binary, so most languages need no subprocess at all.
   </p>
   <p>
-    <code>rasp lint</code> runs the official tools it manages, such as
-    ShellCheck, mago or clang-tidy, several at a time: a quarter of the CPU
-    cores, at least one and at most four. Set <code>RASP_LINT_JOBS</code> to
-    change the limit, for example <code>RASP_LINT_JOBS=1</code> on a busy
-    laptop. A value that is not a whole number above 0 prints one warning and
-    the default is used. The output is the same either way, and if one tool
-    crashes, the others still report their findings.
+    <code>rasp lint</code> runs the official tools it manages, such as PMD, mago
+    or clang-tidy, several at a time: a quarter of the CPU cores, at least one
+    and at most four. Set <code>RASP_LINT_JOBS</code> to change the limit, for
+    example <code>RASP_LINT_JOBS=1</code> on a busy laptop. A value that is not
+    a whole number above 0 prints one warning and the default is used. The
+    output is the same either way, and if one tool crashes, the others still
+    report their findings.
   </p>
   <p>
     Files are handed to the official tools many at a time, split over the CPU
-    cores: ShellCheck, mago, Checkstyle and PMD start once for a batch of files,
-    not once for each. When a batch runs past a{" "}
+    cores: mago, Checkstyle and PMD start once for a batch of files, not once
+    for each. When a batch runs past a{" "}
     <a href="/docs/configuration/#limits">limit</a>, its files are tried again
     alone or in smaller batches, so the others keep their result.
     <code>RASP_LINT_JOBS</code> counts tools, not these processes. Java starts
@@ -137,27 +137,6 @@ Measured the cache in 5ms`;
     <code>-XX:TieredStopAtLevel=1</code>. Options you set in{" "}
     <code>JAVA_TOOL_OPTIONS</code>, <code>JDK_JAVA_OPTIONS</code> or{" "}
     <code>_JAVA_OPTIONS</code> win.
-  </p>
-  <p>
-    ShellCheck reads every script that another one sources again, so rasp hands
-    it many scripts in small batches, spread over the CPU cores. The findings
-    are those of one ShellCheck run over all scripts. On Linux, from 64 KiB of
-    scripts on, the batches run in a private temporary copy of the project that
-    holds only the scripts, their <code>.shellcheckrc</code> and{" "}
-    <code>.editorconfig</code> files, folders and links. The kernel (Landlock)
-    keeps ShellCheck from opening anything else.
-  </p>
-  <p>
-    The copy is left out on other systems, on kernels without Landlock, for your
-    own ShellCheck that does not start under it, and when it could change a
-    finding. That is the case, for example, with <code>external-sources</code>,{" "}
-    <code>SHELLCHECK_OPTS</code>, ShellCheck settings in your home folder, an
-    absolute <code>source-path</code>, a script that sources a device or reaches
-    the project through a path outside it, a source written in character codes,
-    or a very large number of folders. Then up to 512 scripts go to one
-    ShellCheck process, on Windows fewer when their paths are long. More are
-    split into batches that carry the scripts they source, as far as rasp can
-    read those from the text.
   </p>
   <p>
     To see where the time goes, set <code>RASP_TIMINGS</code> to a file. Each
@@ -397,7 +376,7 @@ rasp check src/payments`}</code></pre>
     fast, so the cache mostly saves reading files. The <code>rasp fmt</code> and{" "}
     <code>rasp lint</code> numbers were measured before rasp cached the results
     of external formatters such as ktlint and google-java-format and of linters
-    such as shellcheck and ktlint, as{" "}
+    such as PMD and ktlint, as{" "}
     <a href="/docs/commands/cache/#what-rasp-lint-caches">rasp cache</a>{" "}
     explains; a repeat run now skips those too. oxlint and clippy still run
     every time, and so does ruff, except on macOS and Linux when nothing

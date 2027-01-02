@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use rasp_shell::ast::Command;
 
 use crate::dialect::Dialect;
@@ -59,16 +61,17 @@ pub(super) fn local_outside(script: &Script<'_>, found: &mut Found) {
 }
 
 pub(super) fn called_too_early(script: &Script<'_>, found: &mut Found) {
-    let defined: Vec<(Id, &str)> = script
-        .commands()
-        .filter_map(|(id, command)| match command {
-            Command::Func(func) => Some((id, words::name(func.names.first()?))),
-            _ => None,
-        })
-        .collect();
+    let mut first_of: HashMap<&str, Id> = HashMap::new();
+    for (id, command) in script.commands() {
+        if let Command::Func(func) = command
+            && let Some(name) = func.names.first()
+        {
+            _ = first_of.entry(words::name(name)).or_insert(id);
+        }
+    }
     for call in script.own_calls() {
-        let mut bodies = defined.iter().filter(|(_, name)| call.starts_with(name));
-        let Some((first, name)) = bodies.next() else {
+        let called = call.words.first().and_then(|word| word.literal.as_deref());
+        let Some((name, first)) = called.and_then(|name| first_of.get_key_value(name)) else {
             continue;
         };
         let is_top_level = script

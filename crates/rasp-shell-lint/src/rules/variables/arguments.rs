@@ -1,3 +1,5 @@
+use std::collections::{HashMap, HashSet};
+
 use rasp_shell::Token;
 use rasp_shell::ast::Command;
 
@@ -8,6 +10,14 @@ use crate::tree::{Id, Role};
 use crate::words;
 
 pub(super) fn never_given(script: &Script<'_>, found: &mut Found) {
+    let mut by_name: HashMap<&str, Vec<&Call<'_>>> = HashMap::new();
+    for call in &script.calls {
+        if let Some(name) = call.words.first().and_then(|word| word.literal.as_deref()) {
+            by_name.entry(name).or_default().push(call);
+        }
+    }
+    let readers = reading_arguments(script);
+    let setters = setting_arguments(script);
     for (id, command) in script.commands() {
         let Command::Func(func) = command else {
             continue;
@@ -18,15 +28,11 @@ pub(super) fn never_given(script: &Script<'_>, found: &mut Found) {
         let Some(name) = func.names.first().map(words::name) else {
             continue;
         };
-        let calls: Vec<&Call<'_>> = script
-            .calls
-            .iter()
-            .filter(|call| call.starts_with(name))
-            .collect();
+        let calls = by_name.get(name).map_or(&[][..], Vec::as_slice);
         if calls.is_empty()
             || calls.iter().any(|call| call.words.len() > 1)
-            || !reads_arguments(script, body)
-            || sets_arguments(script, body)
+            || !readers.contains(&body)
+            || setters.contains(&body)
         {
             continue;
         }
@@ -39,7 +45,7 @@ pub(super) fn never_given(script: &Script<'_>, found: &mut Found) {
             .directives
             .iter()
             .any(|directive| directive.disables(2120) && directive.covers(script.span(id).0));
-        for call in calls.into_iter().filter(|_| !is_accepted) {
+        for call in calls.iter().filter(|_| !is_accepted) {
             if script.tree.file_of(call.id) == 0 {
                 found.add(
                     2119,
@@ -51,37 +57,38 @@ pub(super) fn never_given(script: &Script<'_>, found: &mut Found) {
     }
 }
 
-fn reads_arguments(script: &Script<'_>, body: Id) -> bool {
-    script.params().any(|(id, param)| {
-        script.function_around(id) == Some(body)
-            && words::param_name(param).is_some_and(|name| {
-                matches!(name, "@" | "*" | "#")
-                    || name != "0" && name.bytes().all(|byte| byte.is_ascii_digit())
-            })
-            && param.exp.as_ref().is_none_or(|expansion| {
-                !matches!(
-                    expansion.op,
-                    Token::Plus
-                        | Token::ColPlus
-                        | Token::Minus
-                        | Token::ColMinus
-                        | Token::Quest
-                        | Token::ColQuest
-                        | Token::Assgn
-                        | Token::ColAssgn
-                )
-            })
-    })
+fn reading_arguments(script: &Script<'_>) -> HashSet<Id> {
+    let reads = script.params().filter(|(_, param)| {
+        words::param_name(param).is_some_and(|name| {
+            matches!(name, "@" | "*" | "#")
+                || name != "0" && name.bytes().all(|byte| byte.is_ascii_digit())
+        }) && param.exp.as_ref().is_none_or(|expansion| {
+            !matches!(
+                expansion.op,
+                Token::Plus
+                    | Token::ColPlus
+                    | Token::Minus
+                    | Token::ColMinus
+                    | Token::Quest
+                    | Token::ColQuest
+                    | Token::Assgn
+                    | Token::ColAssgn
+            )
+        })
+    });
+    reads
+        .filter_map(|(id, _)| script.function_around(id))
+        .collect()
 }
 
-fn sets_arguments(script: &Script<'_>, body: Id) -> bool {
-    script.named(&["set"]).any(|call| {
-        script.function_around(call.id) == Some(body)
-            && call
-                .args()
-                .iter()
-                .any(|arg| arg.is("--") || !arg.starts_with("-") && !arg.starts_with("+"))
-    })
+fn setting_arguments(script: &Script<'_>) -> HashSet<Id> {
+    let sets = script.named(&["set"]).filter(|call| {
+        call.args()
+            .iter()
+            .any(|arg| arg.is("--") || !arg.starts_with("-") && !arg.starts_with("+"))
+    });
+    sets.filter_map(|call| script.function_around(call.id))
+        .collect()
 }
 
 pub(super) fn same_value(script: &Script<'_>, found: &mut Found) {

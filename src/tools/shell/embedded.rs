@@ -213,7 +213,7 @@ fn read(file: &Path) -> Result<(String, Vec<Step>), String> {
     Ok((text, steps))
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
+pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Linted {
     let mut linted = Linted::default();
     let mut checked = Vec::new();
     for file in files {
@@ -237,7 +237,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         }
     }
     if checked.is_empty() {
-        return Ok(linted);
+        return linted;
     }
     let shellcheck = Shellcheck {
         root,
@@ -256,7 +256,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             }
         })
         .collect();
-    let answer = shellcheck.check_pieces(&scripts)?;
+    let answer = shellcheck.check_pieces(&scripts);
     linted
         .unusable
         .extend(answer.failed.into_iter().map(|failure| Unusable {
@@ -273,7 +273,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     for (file, issues) in checked.iter().zip(&answer.issues) {
         linted.found.extend(found(file, issues));
     }
-    Ok(linted)
+    linted
 }
 
 fn found(file: &File, issues: &[Vec<Placed>]) -> Vec<Found> {

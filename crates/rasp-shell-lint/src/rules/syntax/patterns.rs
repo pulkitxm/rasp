@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use rasp_shell::ast::{CaseClause, Command, Word, WordPart};
 
 use super::behind_blanks;
@@ -95,14 +97,28 @@ fn overlaps(
         .filter(|(stops, ..)| *stops)
         .map(|(_, id, word)| (script.span(id), shape(word)))
         .collect();
-    for (at, (span, pattern)) in known.iter().enumerate() {
+    let mut next_same: HashMap<&[Piece], usize> = HashMap::new();
+    let mut repeats = vec![None; known.len()];
+    for (at, (_, pattern)) in known.iter().enumerate().rev() {
+        if let Some(repeat) = repeats.get_mut(at) {
+            *repeat = next_same.insert(pattern, at);
+        }
+    }
+    for ((at, (span, pattern)), repeat) in known.iter().enumerate().zip(repeats) {
         if pattern.contains(&Piece::Unknown) || pattern.contains(&Piece::Letter) {
             continue;
         }
-        let hidden = known
+        let is_open = pattern
             .iter()
-            .skip(at + 1)
-            .find(|(_, later)| covers(pattern, later));
+            .any(|piece| matches!(piece, Piece::Any | Piece::One));
+        let hidden = if is_open {
+            known
+                .iter()
+                .skip(at + 1)
+                .find(|(_, later)| covers(pattern, later))
+        } else {
+            repeat.and_then(|later| known.get(later))
+        };
         if let Some((later, _)) = hidden {
             found.add(
                 2221,
@@ -124,7 +140,7 @@ fn overlaps(
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Piece {
     Exactly(char),
     One,
@@ -210,6 +226,13 @@ fn closing(inside: &str) -> Option<usize> {
 }
 
 fn covers(pattern: &[Piece], other: &[Piece]) -> bool {
+    let fixed = pattern
+        .iter()
+        .take_while(|piece| matches!(piece, Piece::Exactly(_)))
+        .count();
+    if pattern.get(..fixed) != other.get(..fixed) {
+        return false;
+    }
     let mut reached = vec![false; other.len() + 1];
     if let Some(start) = reached.first_mut() {
         *start = true;

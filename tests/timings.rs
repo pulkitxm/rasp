@@ -16,7 +16,11 @@ fn lint(root: &Path, timings: &Path) -> std::process::Output {
 fn every_engine_and_tool_run_leaves_one_line() {
     let project = tempfile::tempdir().unwrap();
     let logs = tempfile::tempdir().unwrap();
-    std::fs::write(project.path().join("a.sh"), "#!/bin/sh\ntrue\n").unwrap();
+    std::fs::write(
+        project.path().join("a.php"),
+        "<?php\n\ndeclare(strict_types=1);\n",
+    )
+    .unwrap();
     let log = logs.path().join("timings.jsonl");
     for runs in 1..=2 {
         let output = lint(project.path(), &log);
@@ -26,10 +30,10 @@ fn every_engine_and_tool_run_leaves_one_line() {
             .lines()
             .map(|line| serde_json::from_str(line).unwrap())
             .collect();
-        for (kind, last) in [("engine", ""), ("tool", "a.sh")] {
+        for (kind, last) in [("engine", ""), ("tool", "a.php")] {
             let found: Vec<_> = lines
                 .iter()
-                .filter(|line| line["kind"] == kind && line["name"] == "shellcheck")
+                .filter(|line| line["kind"] == kind && line["name"] == "mago")
                 .collect();
             assert_eq!(found.len(), runs, "{lines:?}");
             assert!(found.iter().all(|line| line["last"] == last), "{lines:?}");

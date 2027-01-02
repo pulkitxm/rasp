@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub mod commands;
+pub(crate) mod defined;
 pub mod dialect;
 pub mod directive;
 pub mod events;
@@ -194,6 +195,7 @@ fn check_broken(
                 sourced: &[],
                 known_events: OnceCell::new(),
                 known_flow: OnceCell::new(),
+                known_outline: OnceCell::new(),
             },
             false,
         );
@@ -270,6 +272,7 @@ fn check_file(
         sourced: &sourced,
         known_events: OnceCell::new(),
         known_flow: OnceCell::new(),
+        known_outline: OnceCell::new(),
     };
     if let Some(Unreadable { until, stop, slips }) = rules::unreadable(&script) {
         let earlier = source.slips.iter().copied();

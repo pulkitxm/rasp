@@ -2010,11 +2010,6 @@
       "url": "https://github.com/Stranger6667/jsonschema"
     },
     {
-      "name": "landlock",
-      "license": "MIT OR Apache-2.0",
-      "url": "https://github.com/landlock-lsm/rust-landlock"
-    },
-    {
       "name": "language-tags",
       "license": "MIT/Apache-2.0",
       "url": "https://github.com/pyfisch/rust-language-tags"

@@ -10,6 +10,11 @@ pub struct Id(u32);
 impl Id {
     pub const ROOT: Self = Self(0);
 
+    #[cfg(test)]
+    pub(crate) const fn at(index: u32) -> Self {
+        Self(index)
+    }
+
     #[must_use]
     pub const fn index(self) -> usize {
         self.0 as usize

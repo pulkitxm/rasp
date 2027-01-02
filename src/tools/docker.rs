@@ -130,7 +130,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             lines: analysis.script_lines().collect(),
         })
         .collect();
-    let results = shellcheck.check_files(&scripts)?;
+    let results = shellcheck.check_files(&scripts);
     failed.extend(results.failed);
     let mut found = Vec::new();
     for ((file, path, analysis), issues) in checked.into_iter().zip(results.issues) {
