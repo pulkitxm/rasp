@@ -116,7 +116,18 @@ fn is_binary(text: &str) -> bool {
 }
 
 fn unary(notes: &mut Notes<'_, '_, '_>, operator: &str, span: (usize, usize)) {
+    let only_old = match operator {
+        "-k" => Some(3065),
+        "-G" => Some(3066),
+        "-O" => Some(3067),
+        _ => None,
+    };
+    if let Some(code) = only_old {
+        notes.only_sh(code, span, &format!("the test {operator}"));
+        return;
+    }
     let (code, what) = match operator {
+        "-N" => (3064, "the test -N"),
         "-v" => (3016, "the test -v"),
         "-a" => (3017, "the test -a for a file"),
         "-o" => (3062, "the test -o for a shell option"),

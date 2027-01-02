@@ -149,9 +149,10 @@ impl Parser<'_> {
         let old = self.pre_nested(quote::SUB_CMD_BRACES);
         _ = self.rune();
         self.next()?;
-        let (stmts, last) = self.stmt_list(&["}"])?;
+        let (mut stmts, last) = self.stmt_list(&["}"])?;
         self.post_nested(old);
-        let right = self.matched_rsrv(left, Token::DollBrace, Token::RightBrace)?;
+        let right = self.matched_rsrv(left, Token::DollBrace, Token::RightBrace);
+        let right = self.kept(right, &mut stmts)?;
         Ok(Some(WordPart::Cmd(Box::new(CmdSubst {
             left,
             right,
@@ -206,9 +207,10 @@ impl Parser<'_> {
         self.ensure_no_nested(op_pos)?;
         let old = self.pre_nested(quote::SUB_CMD);
         self.next()?;
-        let (stmts, last) = self.stmt_list(&[])?;
+        let (mut stmts, last) = self.stmt_list(&[])?;
         self.post_nested(old);
-        let rparen = self.matched(op_pos, op, Token::RightParen)?;
+        let rparen = self.matched(op_pos, op, Token::RightParen);
+        let rparen = self.kept(rparen, &mut stmts)?;
         self.closed();
         Ok(WordPart::Proc(Box::new(ProcSubst {
             op_pos,
@@ -326,9 +328,10 @@ impl Parser<'_> {
         self.opened(left);
         let old = self.pre_nested(quote::SUB_CMD);
         self.next()?;
-        let (stmts, last) = self.stmt_list(&[])?;
+        let (mut stmts, last) = self.stmt_list(&[])?;
         self.post_nested(old);
-        let right = self.matched(left, Token::DollParen, Token::RightParen)?;
+        let right = self.matched(left, Token::DollParen, Token::RightParen);
+        let right = self.kept(right, &mut stmts)?;
         self.closed();
         Ok(CmdSubst {
             left,

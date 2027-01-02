@@ -1,3 +1,6 @@
+use rasp_shell::ast::WordPart;
+
+use crate::commands::{Arg, Call};
 use crate::found::{Edit, Found};
 use crate::script::Script;
 use crate::words;
@@ -42,6 +45,9 @@ pub(super) fn expr(script: &Script<'_>, found: &mut Found) {
                 Some(":" | "<" | ">" | "<=" | ">=" | "length" | "substr" | "index" | "match")
             )
         });
+        if let Some(name) = call.command() {
+            operands(script, call, name, found);
+        }
         if let Some(name) = call.command()
             && !works_on_text
         {
@@ -49,6 +55,54 @@ pub(super) fn expr(script: &Script<'_>, found: &mut Found) {
                 2003,
                 script.span(name.id),
                 "expr starts a program for something the shell can do with $((...))",
+            );
+        }
+    }
+}
+
+fn operands(script: &Script<'_>, call: &Call<'_>, name: &Arg<'_>, found: &mut Found) {
+    let args = call.args();
+    let is_one = |arg: &Arg<'_>| {
+        arg.word.is_some_and(|word| {
+            !words::is_glob(word)
+                && !word
+                    .parts
+                    .iter()
+                    .any(|part| matches!(part, WordPart::Param(_) | WordPart::Cmd(_)))
+        })
+    };
+    let missing = match args {
+        [only] if is_one(only) => Some(script.span(only.id)),
+        [one, two] if is_one(one) && is_one(two) => {
+            Some((script.span(name.id).0, script.span(call.id).1))
+        }
+        _ => None,
+    };
+    let works_on_text = args.len() > 1
+        && args.first().is_some_and(|first| {
+            ["length", "substr", "index", "match"]
+                .iter()
+                .any(|word| first.is(word))
+        });
+    if let Some(first) = args.first().filter(|_| works_on_text) {
+        found.add(
+            2308,
+            script.span(first.id),
+            "not every expr knows this word, the shell has its own forms for it, as in ${#a} and ${a:1:2}",
+        );
+    } else if let Some(span) = missing {
+        found.add(
+            2307,
+            span,
+            "expr needs each number and each operator as a word of its own, with spaces between them",
+        );
+    }
+    for (at, arg) in args.iter().enumerate().skip(1) {
+        if script.source(arg.id) == "*" && at + 1 < args.len() {
+            found.add(
+                if args.len() == 3 { 2304 } else { 2306 },
+                script.span(arg.id),
+                "the shell replaces this * with names of files, write \\* to multiply",
             );
         }
     }
@@ -115,6 +169,23 @@ mod tests {
             ),
             [""; 0]
         );
+    }
+
+    #[test]
+    fn expr_needs_separate_words() {
+        assert_eq!(
+            places(2307, "bash", "expr 1+2; expr \"$a\" b; expr $a; expr 1 + 2"),
+            ["1:6-1:9", "1:11-1:22"]
+        );
+        assert_eq!(
+            places(2308, "bash", "expr length a; expr \"$a\" length b"),
+            ["1:6-1:12"]
+        );
+        assert_eq!(
+            places(2304, "bash", "expr 1 * 2; expr 1 \\* 2"),
+            ["1:8-1:9"]
+        );
+        assert_eq!(places(2306, "bash", "expr 1 + 2 * 3"), ["1:12-1:13"]);
     }
 
     #[test]

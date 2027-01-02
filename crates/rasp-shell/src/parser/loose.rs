@@ -1,5 +1,5 @@
 use super::{Parser, Res, quote};
-use crate::ast::{File, Lit, ParamExp};
+use crate::ast::{File, Lit, ParamExp, Stmt};
 use crate::lexer::EOF;
 use crate::pos::Pos;
 use crate::token::Token;
@@ -24,6 +24,12 @@ pub enum Slip {
     Extra,
     ExtraWord,
     AfterTest,
+    IfWithoutThen,
+    NoThen,
+    IfWithoutFi,
+    NoFi,
+    DoWithoutDone,
+    NoDone,
 }
 
 #[derive(Debug)]
@@ -196,6 +202,21 @@ impl Parser<'_> {
         };
         if let Some(loose) = &mut self.loose {
             loose.slips.push((slip, (place, place)));
+        }
+    }
+
+    pub(crate) fn kept<T>(&mut self, read: Res<T>, stmts: &mut Vec<Stmt>) -> Res<T> {
+        if read.is_err() && self.is_loose() {
+            self.finished.append(stmts);
+        }
+        read
+    }
+
+    pub(crate) fn unended<T>(&mut self, read: &Res<T>, start: Pos, slips: [Slip; 2]) {
+        if read.is_err() && self.is_loose() {
+            let [left, right] = slips;
+            self.slip_over(left, start, start);
+            self.slip(right, self.pos);
         }
     }
 

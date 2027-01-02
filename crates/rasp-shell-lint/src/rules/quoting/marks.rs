@@ -1,5 +1,5 @@
 use rasp_shell::Token;
-use rasp_shell::ast::{DblQuoted, SubstForm, TestExpr, WordPart};
+use rasp_shell::ast::{DblQuoted, SubstForm, TestExpr, Word, WordPart};
 
 use crate::found::Found;
 use crate::script::Script;
@@ -226,18 +226,40 @@ pub(super) fn gaps(script: &Script<'_>, found: &mut Found) {
                 );
             }
         }
+        for pair in word.parts.windows(2) {
+            if let [WordPart::Double(before), WordPart::Double(after)] = pair {
+                on_two_lines(before, after, found);
+            }
+        }
         for three in word.parts.windows(3) {
             if let [WordPart::Double(before), middle, WordPart::Double(after)] = three
                 && !before.dollar
                 && !after.dollar
             {
-                between_double(before, middle, after, found);
+                between_double(word, before, middle, after, found);
             }
         }
     }
 }
 
-fn between_double(before: &DblQuoted, middle: &WordPart, after: &DblQuoted, found: &mut Found) {
+fn on_two_lines(before: &DblQuoted, after: &DblQuoted, found: &mut Found) {
+    let end = offset(before.right) + 1;
+    if !before.dollar && !after.dollar && offset(after.left) > end && !are_values(before, after) {
+        found.add(
+            2140,
+            (end, end),
+            "the quotes end here and open again on the next line: escape them with a backslash if they belong to the text",
+        );
+    }
+}
+
+fn between_double(
+    word: &Word,
+    before: &DblQuoted,
+    middle: &WordPart,
+    after: &DblQuoted,
+    found: &mut Found,
+) {
     match middle {
         WordPart::Param(param) => found.add(
             2027,
@@ -254,7 +276,8 @@ fn between_double(before: &DblQuoted, middle: &WordPart, after: &DblQuoted, foun
                 && !lit.value.contains(['{', ' '])
                 && !matches!(lit.value.as_str(), "=" | ":" | "/")
                 && !lit.value.ends_with("$@")
-                && !are_values(before, after) =>
+                && !are_values(before, after)
+                && !super::braces::separates(word, lit) =>
         {
             found.add(
                 2140,
@@ -316,7 +339,7 @@ pub(super) fn brackets(script: &Script<'_>, found: &mut Found) {
             };
             let text = lit.value.as_str();
             let mut from = 0;
-            while let Some((start, end)) = bracket(text, from) {
+            while let Some((start, end)) = words::bracket(text, from) {
                 from = end;
                 let inside = text.get(start + 1..end - 1).unwrap_or_default();
                 let is_key = start == 0
@@ -342,23 +365,6 @@ fn is_exempt(script: &Script<'_>, id: Id) -> bool {
             .parent(id)
             .and_then(|parent| script.call(parent))
             .is_some_and(|call| call.is(&["tr", "read"]))
-}
-
-fn bracket(text: &str, from: usize) -> Option<(usize, usize)> {
-    let mut open = None;
-    let mut is_nested = false;
-    let mut letters = text.char_indices().skip_while(|(at, _)| *at < from);
-    while let Some((at, letter)) = letters.next() {
-        match (letter, open) {
-            ('\\', _) => _ = letters.next(),
-            ('[', Some(_)) => is_nested = true,
-            ('[', None) => open = Some(at),
-            (']', Some(_)) if is_nested => (open, is_nested) = (None, false),
-            (']', Some(start)) if at > start + 1 => return Some((start, at + 1)),
-            _ => {}
-        }
-    }
-    None
 }
 
 fn repeats(inside: &str) -> bool {
@@ -424,6 +430,14 @@ mod tests {
 
     #[test]
     fn text_between_quotes() {
+        assert_eq!(
+            places(2140, "bash", "a {\"b\",\"c\"} {\"b\"c\"d\",e} \"b\",\"c\""),
+            ["1:17-1:18", "1:28-1:29"]
+        );
+        assert_eq!(
+            places(2140, "bash", "a \"b\"\\\n\"c\" \"$b\"\\\n\"$c\" \"b\"\"c\""),
+            ["1:6-1:6"]
+        );
         assert_eq!(
             places(2140, "bash", "a \"b\"c\"d\" \"b\"=\"d\" \"$b\"c\"$d\""),
             ["1:6-1:7"]

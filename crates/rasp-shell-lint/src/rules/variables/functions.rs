@@ -82,7 +82,7 @@ pub(super) fn called_too_early(script: &Script<'_>, found: &mut Found) {
                 .ancestors(call.id)
                 .any(|id| matches!(script.tree.role(id), Role::FunctionBody | Role::BatsBody))
             && script.pipeline(call.stmt).len() == 1
-            && !ends_next(script, call.stmt)
+            && !ends_before(script, call.stmt, *first)
         {
             found.add(
                 2218,
@@ -93,12 +93,16 @@ pub(super) fn called_too_early(script: &Script<'_>, found: &mut Found) {
     }
 }
 
-fn ends_next(script: &Script<'_>, stmt: Id) -> bool {
+fn ends_before(script: &Script<'_>, stmt: Id, function: Id) -> bool {
     script.tree.parent(stmt).is_some_and(|list| {
         script
             .tree
             .children(list)
-            .filter(|next| *next > stmt && script.tree.role(*next) == script.tree.role(stmt))
+            .filter(|next| {
+                *next > stmt
+                    && *next < function
+                    && script.tree.role(*next) == script.tree.role(stmt)
+            })
             .filter_map(|next| script.call_of(next))
             .any(|call| call.is(&["exit", "return"]))
     })
@@ -142,10 +146,12 @@ mod tests {
     #[test]
     fn a_function_exists_from_its_definition_on() {
         assert_eq!(places(2218, "bash", "f; f() { a; }; f"), ["1:1-1:2"]);
+        assert_eq!(places(2218, "bash", "f; f() { a; }; exit"), ["1:1-1:2"]);
         for text in [
             "g() { f; }; f() { a; }",
             "f; if a; then f() { b; }; fi",
             "f() { a; }; f; f() { b; }",
+            "f; exit; f() { b; }",
             "a && { f; exit; }; f() { b; }",
             "@test a {\n f\n}\nf() { b; }",
         ] {

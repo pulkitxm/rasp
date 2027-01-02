@@ -53,6 +53,13 @@ fn counted(
                 .iter()
                 .any(|part| matches!(part, WordPart::Param(_)) || expands_to_many(part))
     });
+    if places == 0 && !values.is_empty() {
+        found.add(
+            2182,
+            script.span(format.id),
+            "this format has no place for the values behind it, %s makes one",
+        );
+    }
     if places > 0 && !is_open && (values.is_empty() || !values.len().is_multiple_of(places)) {
         found.add(
             2183,

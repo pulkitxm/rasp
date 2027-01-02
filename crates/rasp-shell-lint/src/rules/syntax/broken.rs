@@ -9,7 +9,9 @@ pub(super) fn syntax(source: &Source<'_>, found: &mut Found) {
         return;
     }
     for (slip, span) in source.slips {
-        if *slip == Slip::Decimals && source.dialect == Dialect::Ksh {
+        if *slip == Slip::Decimals
+            && (source.dialect == Dialect::Ksh || is_key(source.text, span.0))
+        {
             continue;
         }
         let (code, message) = meaning(*slip);
@@ -34,6 +36,29 @@ pub(super) fn syntax(source: &Source<'_>, found: &mut Found) {
             "the part that cannot be read is inside this",
         );
     }
+}
+
+fn is_key(text: &str, at: usize) -> bool {
+    let before = text.get(..at).unwrap_or_default();
+    let Some((before, _)) = before
+        .rsplit_once('[')
+        .filter(|(_, inside)| !inside.contains([']', '\n']))
+    else {
+        return false;
+    };
+    let name = before
+        .rsplit(|letter: char| !letter.is_ascii_alphanumeric() && letter != '_')
+        .next()
+        .unwrap_or_default();
+    !name.is_empty() && text.lines().any(|line| declares_table(line, name))
+}
+
+fn declares_table(line: &str, name: &str) -> bool {
+    let mut words = line
+        .split(|letter: char| letter.is_whitespace() || letter == ';')
+        .skip_while(|word| !matches!(*word, "declare" | "typeset" | "local"));
+    words.any(|word| word.starts_with('-') && word.contains('A'))
+        && words.any(|word| word.split('=').next() == Some(name))
 }
 
 const fn meaning(slip: Slip) -> (u16, &'static str) {
@@ -64,6 +89,12 @@ const fn meaning(slip: Slip) -> (u16, &'static str) {
         ),
         Slip::ExtraWord => (1141, "a ; or a new line is missing in front of this"),
         Slip::AfterTest => (1140, "&& or || is missing between this and the test"),
+        Slip::IfWithoutThen => (1049, "then is missing behind the condition of this if"),
+        Slip::NoThen => (1050, "then is missing here or further up"),
+        Slip::IfWithoutFi => (1046, "this if has no fi"),
+        Slip::NoFi => (1047, "fi is missing here or further up"),
+        Slip::DoWithoutDone => (1061, "this do has no done"),
+        Slip::NoDone => (1062, "done is missing here or further up"),
         Slip::Extra => (
             1070,
             "no command can start here, the script is read up to here only",
@@ -263,6 +294,17 @@ mod tests {
             ["1:3-1:6", "1:15-1:18"]
         );
         assert_eq!(places(2079, "bash", "x=([1.5]=a)"), ["1:5-1:8"]);
+        for text in [
+            "declare -A a; a[1.5]=b",
+            "declare -A a; a[b.8.c]=b",
+            "f() { local -gA b a=(); }\na[1.5]=b",
+        ] {
+            assert_eq!(places(2079, "bash", text), [""; 0], "{text}");
+        }
+        assert_eq!(
+            places(2079, "bash", "declare -A b; a[1.5]=b"),
+            ["1:17-1:20"]
+        );
         assert_eq!(places(1072, "bash", "a[1]= b"), [""; 0]);
         assert_eq!(places(1089, "bash", "a )"), ["1:3-1:3"]);
         assert_eq!(

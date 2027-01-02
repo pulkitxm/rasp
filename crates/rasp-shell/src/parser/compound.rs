@@ -35,9 +35,10 @@ impl Parser<'_> {
         self.opened(lparen);
         let old = self.pre_nested(quote::SUB_CMD);
         self.next()?;
-        let (stmts, last) = self.follow_stmts("(", lparen, &[])?;
+        let (mut stmts, last) = self.follow_stmts("(", lparen, &[])?;
         self.post_nested(old);
-        let rparen = self.matched(lparen, Token::LeftParen, Token::RightParen)?;
+        let rparen = self.matched(lparen, Token::LeftParen, Token::RightParen);
+        let rparen = self.kept(rparen, &mut stmts)?;
         self.closed();
         stmt.cmd = Some(Command::Subshell(Box::new(Subshell {
             lparen,
@@ -118,11 +119,12 @@ impl Parser<'_> {
         if read.is_err() && self.is_word("}") {
             self.slip(Slip::EmptyGroup, self.pos);
         }
-        let (stmts, last) = read?;
+        let (mut stmts, last) = read?;
         if !self.is_word("}") {
             self.slip(Slip::OpenGroup, self.pos);
         }
-        let rbrace = self.matched_rsrv(lbrace, Token::LeftBrace, Token::RightBrace)?;
+        let rbrace = self.matched_rsrv(lbrace, Token::LeftBrace, Token::RightBrace);
+        let rbrace = self.kept(rbrace, &mut stmts)?;
         self.closed();
         Ok(Block {
             lbrace,
@@ -133,13 +135,16 @@ impl Parser<'_> {
     }
 
     fn if_branch(&mut self, position: Pos, word: &str) -> Res<IfClause> {
-        let (cond, cond_last) = self.follow_stmts(word, position, &["then"])?;
-        let then_pos = self.follow_rsrv(position, &format!("{word} <cond>"), "then")?;
+        let (mut cond, cond_last) = self.follow_stmts(word, position, &["then"])?;
+        let then_pos = self.follow_rsrv(position, &format!("{word} <cond>"), "then");
+        self.unended(&then_pos, position, [Slip::IfWithoutThen, Slip::NoThen]);
+        let then_pos = self.kept(then_pos, &mut cond)?;
         let is_first = word == "if";
         if is_first {
             self.opened(then_pos);
         }
-        let (then, then_last) = self.follow_stmts("then", then_pos, &["fi", "elif", "else"])?;
+        let then = self.follow_stmts("then", then_pos, &["fi", "elif", "else"]);
+        let (then, then_last) = self.kept(then, &mut cond)?;
         if is_first {
             self.closed();
         }
@@ -166,12 +171,15 @@ impl Parser<'_> {
             let position = self.pos;
             self.opened(position);
             self.next()?;
-            clauses.push(self.if_branch(position, "elif")?);
+            let branch = self.if_branch(position, "elif");
+            let branch = self.kept_branches(branch, &mut clauses)?;
+            clauses.push(branch);
             self.closed();
         }
         if let Some(position) = self.got_rsrv("else")? {
             self.opened(position);
-            let (then, then_last) = self.follow_stmts("else", position, &["fi"])?;
+            let then = self.follow_stmts("else", position, &["fi"]);
+            let (then, then_last) = self.kept_branches(then, &mut clauses)?;
             self.closed();
             clauses.push(IfClause {
                 position,
@@ -181,11 +189,23 @@ impl Parser<'_> {
                 ..IfClause::default()
             });
         }
-        let fi_pos = self.stmt_end(position, "if", "fi")?;
+        let fi_pos = self.stmt_end(position, "if", "fi");
+        self.unended(&fi_pos, position, [Slip::IfWithoutFi, Slip::NoFi]);
+        let fi_pos = self.kept_branches(fi_pos, &mut clauses)?;
         self.closed();
         self.open_nodes = open_nodes;
         stmt.cmd = nest_ifs(clauses, fi_pos).map(|clause| Command::If(Box::new(clause)));
         Ok(())
+    }
+
+    fn kept_branches<T>(&mut self, read: Res<T>, clauses: &mut [IfClause]) -> Res<T> {
+        if read.is_err() && self.is_loose() {
+            for clause in clauses {
+                self.finished.append(&mut clause.cond);
+                self.finished.append(&mut clause.then);
+            }
+        }
+        read
     }
 
     pub(super) fn while_clause(&mut self, stmt: &mut Stmt) -> Res<()> {
@@ -195,9 +215,10 @@ impl Parser<'_> {
         self.opened(while_pos);
         self.next()?;
         self.unsep_ends = self.is_zsh();
-        let (cond, cond_last) = self.follow_stmts(word, while_pos, &["do"])?;
+        let (mut cond, cond_last) = self.follow_stmts(word, while_pos, &["do"])?;
         self.unsep_ends = false;
-        let body = self.loop_body(stmt, while_pos, word)?;
+        let body = self.loop_body(stmt, while_pos, word);
+        let body = self.kept(body, &mut cond)?;
         self.closed();
         stmt.cmd = Some(Command::While(Box::new(WhileClause {
             while_pos,
@@ -277,8 +298,12 @@ impl Parser<'_> {
             LoopForm::Foreach => ("foreach", "end", &["end"]),
             LoopForm::Short => return self.short_loop_body(stmt),
         };
-        let (stmts, last) = self.follow_stmts(start, do_pos, stops)?;
-        let done_pos = self.stmt_end(pos, word, end)?;
+        let (mut stmts, last) = self.follow_stmts(start, do_pos, stops)?;
+        let done_pos = self.stmt_end(pos, word, end);
+        if matches!(form, LoopForm::Do) {
+            self.unended(&done_pos, do_pos, [Slip::DoWithoutDone, Slip::NoDone]);
+        }
+        let done_pos = self.kept(done_pos, &mut stmts)?;
         Ok(LoopBody {
             do_pos,
             done_pos,
@@ -420,9 +445,12 @@ impl Parser<'_> {
         };
         let braces = braces.is_some();
         let end = if braces { "}" } else { "esac" };
-        let items = self.case_items(end, if braces { &["}"] } else { &["esac"] })?;
+        let mut items = Vec::new();
+        let read = self.case_items(&mut items, end, if braces { &["}"] } else { &["esac"] });
+        self.kept_items(read, &mut items)?;
         let last: Vec<Comment> = std::mem::take(&mut self.acc_coms);
-        let esac = self.stmt_end(case, "case", end)?;
+        let esac = self.stmt_end(case, "case", end);
+        let esac = self.kept_items(esac, &mut items)?;
         self.closed();
         stmt.cmd = Some(Command::Case(Box::new(CaseClause {
             case,
@@ -436,8 +464,21 @@ impl Parser<'_> {
         Ok(())
     }
 
-    fn case_items(&mut self, stop: &str, stops: &'static [&'static str]) -> Res<Vec<CaseItem>> {
-        let mut items = Vec::new();
+    fn kept_items<T>(&mut self, read: Res<T>, items: &mut [CaseItem]) -> Res<T> {
+        if read.is_err() && self.is_loose() {
+            for item in items {
+                self.finished.append(&mut item.stmts);
+            }
+        }
+        read
+    }
+
+    fn case_items(
+        &mut self,
+        items: &mut Vec<CaseItem>,
+        stop: &str,
+        stops: &'static [&'static str],
+    ) -> Res<()> {
         _ = self.got(Token::Newl)?;
         while self.tok != Token::Eof && !self.is_word(stop) {
             let mut item = CaseItem {
@@ -467,7 +508,7 @@ impl Parser<'_> {
                     self.closed();
                 }
                 items.push(item);
-                return Ok(items);
+                return Ok(());
             }
             self.closed();
             item.last.append(&mut self.acc_coms);
@@ -480,7 +521,7 @@ impl Parser<'_> {
             item.comments.append(&mut own);
             items.push(item);
         }
-        Ok(items)
+        Ok(())
     }
 
     fn case_patterns(&mut self, item: &mut CaseItem) -> Res<()> {

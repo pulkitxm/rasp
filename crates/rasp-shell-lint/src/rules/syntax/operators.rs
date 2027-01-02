@@ -7,6 +7,40 @@ use crate::script::Script;
 use crate::tree::{Node, offset};
 use crate::words;
 
+pub(super) fn files(script: &Script<'_>, found: &mut Found) {
+    for condition in conditions::all(script) {
+        if condition.form == Form::Command {
+            continue;
+        }
+        for (at, term) in condition.terms.iter().enumerate() {
+            let Term::Unary(operator, _) = term else {
+                continue;
+            };
+            if operator.is(&["-a"]) {
+                found.add(
+                    2331,
+                    operator.span,
+                    "-a also joins two conditions, write -e to ask whether a file is there",
+                );
+            }
+            let before = at.checked_sub(1).and_then(|at| condition.terms.get(at));
+            if let Some(Term::Not(not)) = before
+                && condition.form == Form::Single
+                && operator.is(&["-a", "-o"])
+            {
+                found.add(
+                    2332,
+                    not.span,
+                    format!(
+                        "! and the word behind it are two texts that {} joins here, write ! in front of [",
+                        operator.text
+                    ),
+                );
+            }
+        }
+    }
+}
+
 pub(super) fn joins(script: &Script<'_>, found: &mut Found) {
     for condition in conditions::all(script) {
         if condition.form != Form::Single {

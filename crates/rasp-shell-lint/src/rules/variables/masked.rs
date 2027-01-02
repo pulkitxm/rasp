@@ -37,8 +37,7 @@ fn runs_command(word: &Word) -> bool {
 }
 
 const fn is_command(part: &WordPart) -> bool {
-    matches!(part, WordPart::Cmd(subst)
-        if matches!(subst.form, SubstForm::Parens | SubstForm::Backquotes))
+    matches!(part, WordPart::Cmd(_))
 }
 
 pub(super) fn without_errexit(script: &Script<'_>, found: &mut Found) {
@@ -320,6 +319,10 @@ mod tests {
                 "export a=$(x) b=\"c`y`\" d=$((1)) e=(\"$(x)\")"
             ),
             ["1:8-1:9", "1:15-1:16"]
+        );
+        assert_eq!(
+            places(2155, "bash", "export a=${ b; } c=\"${| d; }\""),
+            ["1:8-1:9", "1:18-1:19"]
         );
         assert_eq!(
             places(2155, "bash", "f() { local a; a=$(x); local -r b=$(x); }"),

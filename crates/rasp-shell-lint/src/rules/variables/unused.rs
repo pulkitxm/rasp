@@ -22,7 +22,7 @@ pub(super) fn never_read(script: &Script<'_>, found: &mut Found) {
         .collect();
     let mut last = BTreeMap::new();
     for event in &events.all {
-        if is_set(event) {
+        if is_set(event) && !is_element_read(script, event) {
             _ = last.insert(event.name.as_ref(), event);
         }
     }
@@ -68,6 +68,11 @@ fn is_set(event: &Event<'_>) -> bool {
     !event.prefix
         && !event.attributes.function
         && (event.action.writes() || event.action == Action::Declare)
+}
+
+fn is_element_read(script: &Script<'_>, event: &Event<'_>) -> bool {
+    matches!(event.action, Action::Element { .. })
+        && !matches!(script.tree.node(event.id), Some(Node::Assign(_)))
 }
 
 fn place(script: &Script<'_>, event: &Event<'_>) -> (usize, usize) {

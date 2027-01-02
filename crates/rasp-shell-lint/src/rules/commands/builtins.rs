@@ -7,7 +7,7 @@ use super::{direct, whole, whole_stmt};
 use crate::dialect::Dialect;
 use crate::found::{Found, Level};
 use crate::script::Script;
-use crate::tree::Node;
+use crate::tree::{Id, Node, Place, Role};
 use crate::words;
 
 pub(super) fn set(script: &Script<'_>, found: &mut Found) {
@@ -224,9 +224,64 @@ pub(super) fn aliases(script: &Script<'_>, found: &mut Found) {
     }
 }
 
+pub(super) fn aliases_too_late(script: &Script<'_>, found: &mut Found) {
+    for call in direct(script, &["alias"]) {
+        let unit = read_at_once(script, call.id);
+        for arg in call.args() {
+            let Some((name, _)) = arg
+                .literal
+                .as_deref()
+                .and_then(|text| text.split_once('='))
+                .filter(|(name, _)| !name.is_empty())
+            else {
+                continue;
+            };
+            let used = script.own_calls().find(|other| {
+                other.id > arg.id
+                    && read_at_once(script, other.id) == unit
+                    && other
+                        .words
+                        .first()
+                        .is_some_and(|word| script.source(word.id).trim_start_matches('\\') == name)
+            });
+            if let Some(used) = used {
+                found.add(
+                    2262,
+                    script.span(arg.id),
+                    "the shell reads this line or block as a whole, so the alias is not known in the rest of it: write a function",
+                );
+                let (start, _) = script.span(used.id);
+                found.add(
+                    2263,
+                    (start, whole(script, used).1),
+                    format!("the alias {name} is not known here yet, because it is made on the same line or in the same block"),
+                );
+            }
+        }
+    }
+}
+
+fn read_at_once(script: &Script<'_>, id: Id) -> Option<usize> {
+    let stmt = script
+        .tree
+        .with_ancestors(id)
+        .filter(|id| script.tree.role(*id) == Role::Stmt(Place::Script))
+        .last()?;
+    let start = script.span(stmt).0;
+    let before = script.text.get(..start)?;
+    Some(before.rfind('\n').map_or(0, |at| at + 1))
+}
+
 #[cfg(test)]
 mod tests {
     use crate::testing::places;
+
+    #[test]
+    fn an_alias_is_known_from_the_next_line_on() {
+        let text = "alias a=b; a c\na d\nf() {\n alias e=f\n e g\n}\ne";
+        assert_eq!(places(2262, "bash", text), ["1:7-1:10", "4:8-4:11"]);
+        assert_eq!(places(2263, "bash", text), ["1:12-1:15", "5:2-5:5"]);
+    }
 
     #[test]
     fn builtins_have_their_own_rules() {

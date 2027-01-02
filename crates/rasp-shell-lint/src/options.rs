@@ -174,7 +174,7 @@ mod tests {
     #[test]
     fn an_included_code_can_still_be_turned_off() {
         let mut settings = Settings::default();
-        _ = settings.read_options("-i SC2086,SC2034").unwrap();
+        drop(settings.read_options("-i SC2086,SC2034").unwrap());
         assert!(settings.reports(2086) && !settings.reports(2035));
         drop(settings.read_rc("disable=SC2086\n"));
         assert!(!settings.reports(2086) && settings.reports(2034));

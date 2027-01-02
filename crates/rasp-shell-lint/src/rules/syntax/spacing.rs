@@ -34,6 +34,31 @@ pub(super) fn after_equals(script: &Script<'_>, found: &mut Found) {
     }
 }
 
+pub(super) fn doubled_equals(script: &Script<'_>, found: &mut Found) {
+    for (id, assign) in script.assigns() {
+        let (Some(name), Some(value)) = (&assign.name, &assign.value) else {
+            continue;
+        };
+        let at = offset(value.pos());
+        let is_doubled = script
+            .text
+            .get(at..)
+            .is_some_and(|rest| rest.starts_with('='))
+            && script.tree.role(id) == Role::Assign
+            && script
+                .text
+                .get(..at)
+                .is_some_and(|text| text.ends_with('='));
+        if is_doubled && offset(name.end) < at {
+            found.add(
+                1097,
+                (at, at),
+                "the second = is part of the value here: write one =, or quote it",
+            );
+        }
+    }
+}
+
 fn next_on_line(rest: &str) -> usize {
     let mut at = 0;
     loop {
@@ -82,6 +107,18 @@ pub(super) fn before_equals(script: &Script<'_>, found: &mut Found) {
 #[cfg(test)]
 mod tests {
     use crate::testing::places;
+
+    #[test]
+    fn a_second_equals_sign_is_part_of_the_value() {
+        assert_eq!(
+            places(
+                1097,
+                "bash",
+                "a==b; IFS== read -r c; a[1]==; a='='; [ b == c ]"
+            ),
+            ["1:3-1:3", "1:11-1:11", "1:29-1:29"]
+        );
+    }
 
     #[test]
     fn a_space_behind_other_assignments_is_reported() {
