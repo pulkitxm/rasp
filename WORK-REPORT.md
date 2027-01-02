@@ -1,3 +1,50 @@
+The repair for 0.2.0 is done: three commits on 0b1a0b578, last one ab8588d3092815af8adc737f9f8d67ce2fc329f3. The whole suite still has to run on it. For 0.1.11: patches/clippy-for-0-1-11.patch, see below.
+
+# State of 15:55 UTC, answers to READ-FIRST-9.md
+
+The three cases are one row each in `a_key_after_the_run_does_not_depend_on_what_ends_together_with_it` (tests/pipeline_far_during.rs), four rounds each:
+
+| case | 0b1a0b578 | 3e8d441c | now |
+|---|---|---|---|
+| 1. tasks of the top folder without inputs | right | not kept, 2 of 4 | right |
+| 2. a folder that git ignores, own and far | not kept, 4 of 4 | **stale, 4 of 4** | right |
+| 3. a fmt step and a command, folder with a link | not kept, 4 of 4 | not kept, 4 of 4 | right |
+
+**0.1.11 has a part of this**: with 0b1a0b578 the tasks of cases 2 and 3 run every time ("files it reads changed during the run"). Never stale, but never cached. Older than the batch.
+
+## Who reads and writes what under which key
+
+`hashes`, key `Hashed`, which now has a field `reading`:
+
+| reader and writer | reading | expects |
+|---|---|---|
+| own folder, packages of the workspace, far folder that is a guess, project of a step | Folder | files that git does not ignore. Names of manifests are added when a reader needs them and the writer did not list them |
+| far folder that a manifest names | FolderWithIgnored | the same, all files when git ignores every one |
+| kinds of files around a step (around.rs) | KindsAround | the hash of these kinds only, no list |
+| `shared_by_packages` | SharedByPackages | the hash of the lock files and manifests at the top |
+
+Before, all four had the same key when folder and patterns were equal. An entry for empty inputs is written only as SharedByPackages.
+
+Memory of far folders, key (folder, workspace, list). The list is `OfTheFolder`, `WithIgnored`, `WithoutOtherPackages` or `Walked` (the last two for `--affected`). A look without a list is never stored. `used` in once.rs has a third part in its key, the two lists of aliases INT found.
+
+Random test: I put a task without inputs, a fmt step and an ignored folder into `many-writers.py` of INT. 50 and 60 runs: 0 wrong with this state. It found 0 wrong with 3e8d441c as well, so it does not reach these faults and proves nothing about them. The table test above does.
+
+## The two faults of cbca8ce25
+
+- Below /opt, /run, /var and so on: only the folders themselves are left out, not what lies in them. `change-below-opt.sh`: "cached" before, runs now. Only /usr without /usr/local, /etc, /bin, /lib, /System, /nix, /dev, /proc, /sys, /boot count as the system with everything in them. A path far from the repository counts by its content now and does not stop the cache any more. Tests: `only_what_all_share_is_left_out` and `a_path_from_the_root_that_is_far_from_the_repository_counts_by_its_content`.
+- Key depends on the package before: `a_key_does_not_depend_on_the_package_that_was_looked_at_before`, red before. With `key-depends-on-others.sh` q is cached, and runs again after the change in t.
+
+## Speed against 0.1.10, 4 processors, quick build
+
+| packages | first run | one change |
+|---|---|---|
+| 100 flat | +0.118 s | +0.036 s |
+| 20 in a circle, 80 in a chain | +0.220 s | +0.270 s |
+| circle of 100 | +0.323 s | +0.362 s |
+| chain of 100 | +0.208 s | +0.273 s |
+
+# Earlier today, for 0.1.11
+
 Missing for 0.1.11: b9d301f06 (trial) does not pass clippy, in three places: `create_dir` in tests/pipeline_outputs.rs (seen on that commit), `named` beside `names` in tests/pipeline_far_during.rs (seen on that commit) and `execute` in src/pipeline/mod.rs, 122 lines of 120 (seen on my branch, where the function has the same text). patches/clippy-for-0-1-11.patch repairs all three on top of b9d301f06 and changes nothing else: `cargo clippy --all-targets -- -D warnings` and `cargo fmt --all --check` are clean with it. Take the newer tests/pipeline_far_during.rs from this branch: in bb48b5b3 the test "writes while the folders are looked at again" was never seen red, now it is. 3e8d441c passes all four. The older file also has a name that clippy refuses in `with_many_folders` (`named` beside `names`).
 
 # State of 14:27 UTC, for 3e8d441c (READ-FIRST-7.md)
