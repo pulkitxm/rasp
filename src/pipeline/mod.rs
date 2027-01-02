@@ -32,6 +32,7 @@ use clap::Args;
 use serde_json::json;
 use sha2::{Digest as _, Sha256};
 
+use self::around::Where;
 use self::cache::{Cache, Content, KeyParts, Reads, Record};
 use self::config::Step;
 use self::exec::Finished;
@@ -382,8 +383,11 @@ impl Hashed {
     }
 
     fn around(node: &Node, loaded: &Loaded, files: &[String]) -> Vec<Self> {
-        let kinds = kinds_outside(node, loaded, files);
-        let outside = loaded.around.wanted(&kinds).map(|(wanted, _)| wanted);
+        let outside = kinds_outside(node, loaded, files);
+        let outside = outside
+            .iter()
+            .filter_map(|kinds| loaded.around.wanted(kinds));
+        let outside = outside.map(|(wanted, _)| wanted).collect::<Vec<_>>();
         let project = Self::project(node, loaded, files);
         outside.into_iter().chain(project).collect()
     }
@@ -487,18 +491,27 @@ fn kinds_beside(step: Step, files: &[String]) -> Option<Vec<around::Kind>> {
         .flatten()
 }
 
-fn kinds_outside(node: &Node, loaded: &Loaded, files: &[String]) -> Vec<around::Kind> {
-    if step_of(node) != Some(Step::Lint) || node.spec.inputs.is_some() {
-        return Vec::new();
-    }
-    let (kinds, inner) = around::kinds_beside(files).map_or_else(
-        || (around::kinds_read_together(files), &loaded.root),
-        |kinds| (kinds, &node.dir),
-    );
-    if loaded.around.starts_at(inner) {
-        return Vec::new();
-    }
-    kinds
+fn kinds_outside(node: &Node, loaded: &Loaded, files: &[String]) -> Vec<around::Wanted> {
+    let outside = |kinds| (Where::OutsideOfTheProject, kinds, &loaded.root);
+    let found = match step_of(node).filter(|_| node.spec.inputs.is_none()) {
+        Some(Step::Lint) => around::kinds_beside(files).map_or_else(
+            || vec![outside(around::kinds_read_together(files))],
+            |kinds| {
+                vec![
+                    (Where::Everywhere, kinds, &node.dir),
+                    outside(around::settings_of_linters(files)),
+                ]
+            },
+        ),
+        Some(Step::Fmt) => vec![outside(around::settings_of_formatters(files))],
+        Some(Step::Schema) => vec![outside(vec![around::SCHEMAS])],
+        _ => Vec::new(),
+    };
+    let found = found.into_iter();
+    found
+        .filter(|(_, _, inner)| !loaded.around.starts_at(inner))
+        .map(|(place, kinds, _)| (place, kinds))
+        .collect()
 }
 
 fn step_of(node: &Node) -> Option<Step> {
@@ -563,8 +576,15 @@ fn around_step(
     hashes: &mut Hashes,
 ) -> Result<Vec<String>> {
     let mut parts = step::surroundings(node, step, loaded, files)?;
-    let kinds = kinds_outside(node, loaded, files);
-    parts.extend(loaded.around.beside(&kinds, hashes)?);
+    for kinds in kinds_outside(node, loaded, files) {
+        parts.extend(loaded.around.beside(&kinds, hashes)?);
+    }
+    let targets = loaded.around.targets_of_links(&loaded.root, node, files);
+    let targets = targets.into_iter().map(|(path, is_there)| {
+        let place = place_of(&loaded.root, &path);
+        format!("{place} {is_there}")
+    });
+    parts.extend(targets);
     if let Some(project) = Hashed::project(node, loaded, files) {
         parts.push(hashed(project, hashes, false, false)?.hash.clone());
     }

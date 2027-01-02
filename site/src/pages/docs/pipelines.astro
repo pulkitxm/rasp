@@ -779,6 +779,14 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       files of that kind;
     </li>
     <li>
+      for <code>lint</code>, <code>fmt</code> and <code>schema</code> in a
+      project that is a folder of a git repository, the files beside the project
+      that they can read: for <code>lint</code> those of the same languages and
+      the configs they can name, and whether what a page links to exists; for{" "}
+      <code>fmt</code> the configs of formatters; for <code>schema</code> JSON
+      and YAML files;
+    </li>
+    <li>
       the text of <code>rasp.toml</code> (or <code>.rasp.toml</code>, or the
       file passed to <code>--config</code>), and of each one above it in the
       repository; for a built-in step also of those and of every
