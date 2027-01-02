@@ -1437,7 +1437,36 @@ fn is_an_open_web_token(token: &str) -> bool {
         || says("sub") == Some("1234567890")
         || says("iss") == Some("supabase-demo")
         || says("role") == Some("anon")
+        || claims
+            .get("exp")
+            .and_then(serde_json::Value::as_f64)
+            .map_or_else(
+                || {
+                    !NAMES_A_HOLDER
+                        .iter()
+                        .any(|claim| claims.contains_key(*claim))
+                },
+                |end| end < START_OF_2027,
+            )
 }
+
+const START_OF_2027: f64 = 1_798_761_600.0;
+
+const NAMES_A_HOLDER: [&str; 13] = [
+    "azp",
+    "client_id",
+    "email",
+    "id",
+    "jti",
+    "permissions",
+    "role",
+    "roles",
+    "scope",
+    "scopes",
+    "sub",
+    "user_id",
+    "userId",
+];
 
 fn is_a_word_for_a_key(key: &str) -> bool {
     key.bytes().filter(u8::is_ascii_digit).count() < DIGITS_IN_A_KEY
@@ -2284,6 +2313,9 @@ mod tests {
             r#"{"sub":"1234567890","name":"John Doe","iat":1516239022}"#,
             r#"{"iss":"supabase-demo","role":"service_role","exp":1983812996}"#,
             r#"{"iss":"supabase","ref":"project","role":"anon"}"#,
+            r#"{"message":"hello world"}"#,
+            r#"{"iss":"https://issuer.example","aud":"shop","iat":1633046400}"#,
+            r#"{"sub":"7","role":"admin","iat":1617726273,"exp":1617727273}"#,
         ] {
             let line = format!("token = \"{}\"", web_token(claims));
             assert!(run("a.ts", &line, secrets).is_empty(), "{claims}");
