@@ -502,6 +502,7 @@ impl Reader<'_> {
                 Some(Alias {
                     needle,
                     target,
+                    pattern: None,
                     sources: Sources::Go,
                 })
             });

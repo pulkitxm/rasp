@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use self::manifests::Format;
 use self::names::Names;
-use self::once::{Aliases, Memory};
+use self::once::{Aliases, Distance, Memory};
 use super::{Upstream, Workspace};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -39,6 +39,7 @@ enum Sources {
 struct Alias {
     needle: String,
     target: PathBuf,
+    pattern: Option<PathBuf>,
     sources: Sources,
 }
 
@@ -113,6 +114,7 @@ impl Mentions {
         self.aliases.push(Alias {
             needle: alias.to_owned(),
             target: self.folder.join(path),
+            pattern: path.contains('*').then(|| self.folder.join(path)),
             sources: Sources::Scripts,
         });
     }
@@ -584,8 +586,15 @@ impl Reader<'_> {
                 };
                 is_found = true;
                 let base = self.top.as_deref().unwrap_or(&self.dir);
-                if once::is_foreign(&path, base, is_absolute) {
-                    continue;
+                match once::distance(&path, base, is_absolute) {
+                    Distance::Near => {}
+                    Distance::OfTheSystem => continue,
+                    Distance::Apart => {
+                        if mention.way != Way::Seen {
+                            self.doubt(manifest, "names a folder far from the repository");
+                        }
+                        continue;
+                    }
                 }
                 if mention.way == Way::Seen {
                     has_other |= !sure.contains(&path)
@@ -731,43 +740,48 @@ impl Reader<'_> {
 
     fn follow_aliases(&mut self, root: &Path) {
         let sets = std::mem::take(&mut self.aliases);
-        let is_far = |alias: &Alias, dir: &Path| {
-            !alias.target.starts_with(dir) && !dir.starts_with(&alias.target)
-        };
         let mut all = sets.iter().flat_map(|set| &set.all);
-        if !all.any(|alias| is_far(alias, &self.dir)) {
+        if !all.any(|alias| !alias.target.starts_with(&self.dir)) {
             return;
         }
         let mut left: Vec<(PathBuf, &Arc<Aliases>)> =
             sets.iter().map(|set| (self.dir.clone(), set)).collect();
         while let Some((folder, set)) = left.pop() {
             for index in self.known.used(&folder, set).iter() {
-                let alias = set.all.get(*index);
-                let Some(alias) = alias.filter(|alias| is_far(alias, &self.dir)) else {
+                let Some(alias) = set.all.get(*index) else {
                     continue;
                 };
-                let Some(reached) = self.use_alias(alias) else {
-                    continue;
+                let targets = if self.dir.starts_with(&alias.target) {
+                    self.known.names_in(&folder).targets_of(alias)
+                } else {
+                    vec![alias.target.clone()]
                 };
-                let theirs = self.known.aliases_of(&reached, root);
-                let missing = sets.iter().filter(|set| !theirs.contains(&set.manifest));
-                left.extend(missing.map(|set| (reached.clone(), set)));
+                for reached in targets
+                    .iter()
+                    .filter_map(|target| self.use_target(target))
+                    .collect::<Vec<_>>()
+                {
+                    let theirs = self.known.aliases_of(&reached, root);
+                    let missing = sets.iter().filter(|set| !theirs.contains(&set.manifest));
+                    left.extend(missing.map(|set| (reached.clone(), set)));
+                }
             }
         }
     }
 
-    fn use_alias(&mut self, alias: &Alias) -> Option<PathBuf> {
-        if is_installed(&alias.target, &self.dir) {
+    fn use_target(&mut self, target: &Path) -> Option<PathBuf> {
+        let is_near = target.starts_with(&self.dir) || self.dir.starts_with(target);
+        if is_near || is_installed(target, &self.dir) {
             return None;
         }
         let base = self.top.as_deref().unwrap_or(&self.dir);
-        let dir = self.known.package(&alias.target, base);
+        let dir = self.known.package(target, base);
         if !self.dir.starts_with(&dir) {
             let place = Place::new(dir.clone(), Vec::new(), false);
             return self.found.places.insert(place).then_some(dir);
         }
-        if alias.target.is_file() {
-            _ = self.found.files.insert(alias.target.clone());
+        if target.is_file() {
+            _ = self.found.files.insert(target.to_path_buf());
         }
         None
     }

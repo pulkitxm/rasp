@@ -396,19 +396,28 @@ pub(super) fn holds_a_personal_folder(path: &Path) -> bool {
     PERSONAL.iter().any(|folder| folder.starts_with(path))
 }
 
-pub(super) fn is_foreign(path: &Path, base: &Path, is_absolute: bool) -> bool {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Distance {
+    Near,
+    OfTheSystem,
+    Apart,
+}
+
+pub(super) fn distance(path: &Path, base: &Path, is_absolute: bool) -> Distance {
     if path.starts_with(base) {
-        return false;
+        return Distance::Near;
     }
     let is_apart = |folder: &PathBuf| path.starts_with(folder) && !base.starts_with(folder);
-    if SYSTEM.iter().any(is_apart) {
-        return true;
-    }
-    if holds_a_personal_folder(path) && (is_absolute || !base.starts_with(path)) {
-        return true;
+    let is_personal = holds_a_personal_folder(path) && (is_absolute || !base.starts_with(path));
+    if is_personal || SYSTEM.iter().any(is_apart) {
+        return Distance::OfTheSystem;
     }
     let is_beside = base
         .parent()
         .is_some_and(|folder| path != folder && path.starts_with(folder));
-    is_absolute && !is_beside
+    if is_absolute && !is_beside {
+        Distance::Apart
+    } else {
+        Distance::Near
+    }
 }

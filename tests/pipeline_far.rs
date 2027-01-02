@@ -2099,6 +2099,61 @@ const ON_THE_WAY: &[Case] = &[
         ..APP
     },
     Case {
+        name: "tsconfig: a wide alias in a package that is reached by a narrow one",
+        at: "apps/a",
+        files: &[
+            (
+                "tsconfig.base.json",
+                "{\"compilerOptions\": {\"baseUrl\": \".\", \"paths\": {\"@x\": [\"libs/x/src/index.ts\"], \"@libs/*\": [\"libs/*\"]}}}\n",
+            ),
+            ("apps/a/package.json", "{\"name\": \"a\"}\n"),
+            (
+                "apps/a/tsconfig.json",
+                "{\"extends\": \"../../tsconfig.base.json\"}\n",
+            ),
+            ("apps/a/src/index.ts", "import '@x';\n"),
+            ("libs/x/package.json", "{\"name\": \"x\"}\n"),
+            (
+                "libs/x/tsconfig.json",
+                "{\"extends\": \"../../tsconfig.base.json\"}\n",
+            ),
+            (
+                "libs/x/src/index.ts",
+                "import '@libs/y/foo';\nimport '@libs/one';\n",
+            ),
+            ("libs/one.ts", "1\n"),
+            ("libs/y/package.json", "{\"name\": \"y\"}\n"),
+            ("libs/y/foo.ts", "1\n"),
+            ("libs/z/package.json", "{\"name\": \"z\"}\n"),
+            ("libs/z/foo.ts", "1\n"),
+        ],
+        changes: &["libs/x/src/index.ts", "libs/y/foo.ts", "libs/one.ts"],
+        keeps: &["libs/z/foo.ts"],
+        ..APP
+    },
+    Case {
+        name: "tsconfig: a wide alias that holds the package itself",
+        at: "libs/x",
+        files: &[
+            (
+                "tsconfig.base.json",
+                "{\"compilerOptions\": {\"baseUrl\": \".\", \"paths\": {\"@libs/*\": [\"libs/lib-*/src\"]}}}\n",
+            ),
+            (
+                "libs/x/tsconfig.json",
+                "{\"extends\": \"../../tsconfig.base.json\"}\n",
+            ),
+            ("libs/x/src/index.ts", "import '@libs/y';\n"),
+            ("libs/lib-y/package.json", "{\"name\": \"y\"}\n"),
+            ("libs/lib-y/src/index.ts", "1\n"),
+            ("libs/lib-z/package.json", "{\"name\": \"z\"}\n"),
+            ("libs/lib-z/src/index.ts", "1\n"),
+        ],
+        changes: &["libs/lib-y/src/index.ts"],
+        keeps: &["libs/lib-z/src/index.ts"],
+        ..APP
+    },
+    Case {
         name: "gradle: settings above that cannot be worked out",
         at: "android/app",
         files: &[
@@ -3012,4 +3067,29 @@ fn two_hundred_packages_that_share_their_manifests_are_planned_in_good_time() {
     let time = start.elapsed();
     assert!(said.contains(&format!("Planned {MANY} tasks")), "{said}");
     assert!(time < Duration::from_secs(40), "{time:?}");
+}
+
+#[test]
+fn a_path_from_the_root_that_is_far_from_the_repository_runs_the_task_and_says_why() {
+    let outer = tempfile::tempdir().unwrap();
+    let top = dunce::canonicalize(outer.path()).unwrap();
+    let app = top.join("work/app");
+    let shared = top.join("shared/lib").to_string_lossy().replace('\\', "/");
+    write(&top, "shared/lib/a.txt", "1\n");
+    write(&app, ".git/HEAD", "ref: refs/heads/main\n");
+    write(
+        &app,
+        "settings.gradle",
+        &format!("include(\":lib\")\nproject(\":lib\").projectDir = file(\"{shared}\")\n"),
+    );
+    write(
+        &app,
+        "rasp.toml",
+        "[tasks.test]\nrun = \"git --version\"\ncache = true\n",
+    );
+    for _ in 0..2 {
+        let said = run(&app, &["run", "test"]);
+        assert!(!is_cached(&said, "test"), "{said}");
+        assert!(said.contains("far from the repository"), "{said}");
+    }
 }

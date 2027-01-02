@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use super::{Alias, Sources, every_file};
+use super::{Alias, Sources, every_file, real};
 use crate::cache::{Mark, mark};
 use crate::workspaces::detect;
 
@@ -50,6 +50,29 @@ fn starts_one(names: &BTreeSet<String>, start: &str) -> bool {
     names.next().is_some_and(|name| name.starts_with(start))
 }
 
+fn meant_by(path: &str, alias: &Alias) -> Option<PathBuf> {
+    let path = Path::new(path);
+    let is_script = |path: &Path| {
+        let name = path.file_name()?.to_string_lossy().into_owned();
+        let named = SCRIPTS.iter().map(|end| format!("{name}.{end}"));
+        named
+            .map(|name| path.with_file_name(name))
+            .find(|path| path.is_file())
+    };
+    let mut found = None;
+    for path in path.ancestors() {
+        if path.exists() {
+            found = real(path);
+            break;
+        }
+        found = is_script(path).and_then(|path| real(&path));
+        if found.is_some() {
+            break;
+        }
+    }
+    found.filter(|found| *found != alias.target && found.starts_with(&alias.target))
+}
+
 impl Names {
     pub(super) fn of(folder: &Path, before: Option<Arc<Self>>) -> (Arc<Self>, bool) {
         let since = SystemTime::now().checked_sub(SETTLED);
@@ -90,6 +113,21 @@ impl Names {
         }
         found.files = files;
         (Arc::new(found), may_be_kept)
+    }
+
+    pub(super) fn targets_of(&self, alias: &Alias) -> Vec<PathBuf> {
+        let Some(pattern) = &alias.pattern else {
+            return Vec::new();
+        };
+        let pattern = pattern.to_string_lossy();
+        let bounds = (Bound::Included(alias.needle.as_str()), Bound::Unbounded);
+        let names = self.scripts.range::<str, _>(bounds);
+        let found: BTreeSet<PathBuf> = names
+            .map_while(|name| name.strip_prefix(&alias.needle))
+            .filter(|rest| !rest.is_empty() && !rest.contains(".."))
+            .filter_map(|rest| meant_by(&pattern.replacen('*', rest, 1), alias))
+            .collect();
+        found.into_iter().collect()
     }
 
     pub(super) fn has(&self, alias: &Alias) -> bool {
