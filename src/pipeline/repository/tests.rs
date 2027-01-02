@@ -83,7 +83,7 @@ fn the_references_that_a_call_names_are_found() {
         ("git log --format=%D", "commit all"),
         ("git branch", "commit all"),
         ("git branch --show-current", "commit"),
-        ("git rev-parse @{u}", "commit all u"),
+        ("git rev-parse @{u}", "commit all @ u"),
         ("git status --porcelain", "commit index"),
         ("git status -sb", "commit index all"),
         ("git ls-files --exclude-standard src", "commit index"),

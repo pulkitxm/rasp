@@ -377,7 +377,7 @@ fn is_no_name(word: &str) -> bool {
     const SHORT_COMMIT: usize = 7;
     let is_a_commit =
         word.len() >= SHORT_COMMIT && word.bytes().all(|sign| sign.is_ascii_hexdigit());
-    word == "HEAD" || is_a_commit || word.bytes().all(|sign| sign.is_ascii_digit())
+    ["@", "HEAD"].contains(&word) || is_a_commit || word.bytes().all(|sign| sign.is_ascii_digit())
 }
 
 pub(super) fn state(dir: &Path, asked: &Asked) -> Vec<u8> {
