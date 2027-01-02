@@ -622,11 +622,12 @@ fn place(download: install::Download, path: &Path, asset: &Asset) -> Result<()> 
 }
 
 pub(super) fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
-    retry(
-        Duration::from_millis(20),
-        ErrorKind::PermissionDenied,
-        || std::fs::rename(from, to),
-    )
+    let first_wait = Duration::from_millis(20);
+    retry_when(first_wait, is_held, || std::fs::rename(from, to))
+}
+
+fn is_held(error: &std::io::Error) -> bool {
+    error.kind() == ErrorKind::PermissionDenied || rasp_write::may_pass(error).is_some()
 }
 
 fn next_entry(file: &mut File) -> Result<Option<zip::read::ZipFile<'_, File>>> {
@@ -694,12 +695,20 @@ fn is_too_deep(folder: &Path) -> bool {
 fn retry<T>(
     first_wait: Duration,
     reason: ErrorKind,
+    attempt: impl FnMut() -> std::io::Result<T>,
+) -> std::io::Result<T> {
+    retry_when(first_wait, |error| error.kind() == reason, attempt)
+}
+
+fn retry_when<T>(
+    first_wait: Duration,
+    may_pass: impl Fn(&std::io::Error) -> bool,
     mut attempt: impl FnMut() -> std::io::Result<T>,
 ) -> std::io::Result<T> {
     let mut wait = first_wait;
     for _ in 0..BUSY_RETRIES {
         match attempt() {
-            Err(error) if error.kind() == reason => {
+            Err(error) if may_pass(&error) => {
                 std::thread::sleep(wait);
                 wait = wait.saturating_mul(2);
             }
@@ -999,6 +1008,26 @@ mod tests {
             }
         });
         assert_eq!(result.ok(), Some(3), "the third attempt runs the tool");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_tool_that_a_scanner_looks_at_is_moved_once_it_is_let_go() {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        let folder = tempfile::tempdir().unwrap();
+        let (from, to) = (folder.path().join("new"), folder.path().join("tool"));
+        std::fs::write(&from, "tool").unwrap();
+        let mut look = std::fs::File::options();
+        let scanner = look.read(true).share_mode(1).open(&from).unwrap();
+        let refused = std::fs::rename(&from, &to).unwrap_err();
+        assert!(super::is_held(&refused), "{refused:?}");
+        std::thread::scope(|scope| {
+            let moved = scope.spawn(|| super::rename(&from, &to));
+            std::thread::sleep(Duration::from_millis(50));
+            drop(scanner);
+            moved.join().unwrap().unwrap();
+        });
+        assert_eq!(std::fs::read(&to).unwrap(), b"tool");
     }
 
     #[test]
