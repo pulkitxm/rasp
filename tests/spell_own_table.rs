@@ -217,6 +217,10 @@ fn a_mistake_in_the_table_is_named() {
         ),
         ("[spell]\nlocale = \"en-nz\"\n", "unknown variant `en-nz`"),
         (
+            "[spell.types.notes]\nfiles = [\"docs/*.{md,txt}\"]\ncheck_text = false\n",
+            "`files` in [spell.types.notes] matches the names of files, so `docs/*.{md,txt}` with a `/` never matches",
+        ),
+        (
             "[spell.types.notes]\nfiles = [\"docs/*.md\"]\ncheck_text = false\n",
             "`files` in [spell.types.notes] matches the names of files, so `docs/*.md` with a `/` never matches",
         ),

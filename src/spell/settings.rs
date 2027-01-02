@@ -127,7 +127,15 @@ pub(crate) fn needs_a_folder(glob: &str) -> bool {
     while let Some(rest) = name.strip_prefix("**/") {
         name = rest;
     }
-    name.contains('/') && !name.contains(['{', '['])
+    let mut open = 0_u32;
+    name.chars().any(|sign| {
+        match sign {
+            '{' | '[' => open += 1,
+            '}' | ']' => open = open.saturating_sub(1),
+            _ => {}
+        }
+        sign == '/' && open == 0
+    })
 }
 
 impl FileType {
