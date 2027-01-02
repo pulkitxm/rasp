@@ -109,6 +109,10 @@ const PROVIDED: &[(&str, &str)] = &[
         "RUNNER_OS",
         "\"$(uname -s | sed 's/Darwin/macOS/; s/^[CM].*_NT.*/Windows/')\"",
     ),
+    (
+        "RUNNER_ARCH",
+        "\"$(uname -m | sed 's/x86_64/X64/; s/amd64/X64/; s/aarch64/ARM64/; s/arm64/ARM64/')\"",
+    ),
     ("GITHUB_STEP_SUMMARY", "/dev/null"),
     ("GITHUB_OUTPUT", "/dev/null"),
 ];

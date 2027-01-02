@@ -4087,3 +4087,13 @@ fn what_another_system_would_run_is_not_named_step_by_step() {
     let said = ok(root, &["ci", "import"]);
     assert!(said.contains("frob"), "{said}");
 }
+
+#[test]
+fn the_system_of_the_runner_is_the_one_of_this_machine() {
+    let steps = "      - uses: actions/cache@v4\n        id: kept\n        with:\n          path: x\n          key: y\n      - run: cargo test\n        if: steps.kept.outputs.cache-matched-key == ''\n      - run: cargo run -- ${{ runner.os }} ${{ runner.arch }}\n      - run: cargo build\n        env:\n          WHERE: out-${{ runner.os }}\n";
+    let (said, config) = said_about(&[], steps);
+    assert!(!said.contains("only GitHub knows"), "{said}");
+    for wanted in ["cargo test", "$RUNNER_OS", "$RUNNER_ARCH", "cargo build"] {
+        assert!(config.contains(wanted), "{wanted}\n{config}");
+    }
+}
