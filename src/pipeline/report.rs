@@ -66,6 +66,15 @@ fn ending(outcome: &Outcome) -> String {
     )
 }
 
+pub(crate) fn last_words(outcome: &Outcome) -> String {
+    let said = tail(&outcome.log, 20);
+    if said.trim().is_empty() {
+        ending(outcome)
+    } else {
+        said
+    }
+}
+
 fn failed(outcomes: &[Outcome]) -> Vec<ToolFailure> {
     let unnamed = |outcome: &Outcome| {
         (outcome.status == Status::Failed && !names_its_failure(outcome)).then(|| ToolFailure {

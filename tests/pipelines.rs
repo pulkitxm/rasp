@@ -603,6 +603,22 @@ fn an_annotation_names_the_file_by_its_place_in_the_repository() {
 }
 
 #[test]
+fn a_task_that_fails_without_a_word_still_has_an_annotation() {
+    let dir = repo();
+    let root = dir.path();
+    write(root, "rasp.toml", "[tasks.quiet]\nrun = \"exit 3\"\n");
+    let actions = [
+        ("GITHUB_ACTIONS", "true"),
+        ("GITHUB_TOKEN", ""),
+        ("RASP_GITHUB_TOKEN", ""),
+    ];
+    let out = rasp_env(root, &["run", "quiet"], &actions);
+    let stdout = text(&out.stdout);
+    let told = "::error title=rasp task quiet failed::`exit 3` exited with 3";
+    assert!(stdout.contains(told), "{stdout}");
+}
+
+#[test]
 fn default_ci_pipeline_runs_check_fmt_and_lint() {
     let dir = repo();
     let root = dir.path();

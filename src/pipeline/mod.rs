@@ -1745,7 +1745,7 @@ fn github_report(
             out,
             "error",
             &format!("rasp task {} failed", outcome.id),
-            &report::tail(&outcome.log, 20),
+            &report::last_words(outcome),
         )?;
     }
     crate::output::append_step_summary(&summary)
