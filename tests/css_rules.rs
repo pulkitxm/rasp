@@ -582,3 +582,77 @@ fn code_that_only_looks_like_a_mistake_is_left_alone() {
         assert_eq!(run.code, Some(0), "{}", run.both());
     }
 }
+
+fn places(id: &str, css: &str) -> Vec<String> {
+    places_in("a.css", id, css)
+}
+
+fn places_in(path: &str, id: &str, text: &str) -> Vec<String> {
+    let config = rules(&[id]);
+    let dir = project(&[("rasp.toml", &config), (path, text)]);
+    let run = compact(dir.path(), &[]);
+    let lines = run.stdout.lines();
+    let found: Vec<String> = lines
+        .filter_map(|line| line.strip_prefix(path)?.strip_prefix(':'))
+        .filter_map(|line| Some(line.split_once(": ")?.0.to_owned()))
+        .collect();
+    assert_eq!(
+        run.code,
+        Some(i32::from(!found.is_empty())),
+        "{}",
+        run.both()
+    );
+    found
+}
+
+fn nothing_found(id: &str, texts: &[&str]) {
+    for text in texts {
+        assert_eq!(places(id, text), [""; 0], "{text}");
+    }
+}
+
+fn each_found(id: &str, texts: &[(&str, &str)]) {
+    for (text, place) in texts {
+        assert_eq!(places(id, text), [*place], "{text}");
+    }
+}
+
+#[test]
+fn the_same_selector_in_another_place_is_no_duplicate() {
+    nothing_found(
+        "css-duplicate-selectors",
+        &[
+            "@media (min-width: 9px) { .s { top: 0; } }\n.s { top: 0; }\n",
+            "@layer a { .s { top: 0; } }\n@layer b { .s { top: 0; } }\n",
+            "@layer { .s { top: 0; } }\n@layer { .s { top: 0; } }\n",
+            "@wide { .s { top: 0; } }\n@wide { .s { top: 0; } }\n",
+            "@utility one { .s { top: 0; } }\n@utility two { .s { top: 0; } }\n",
+            ".s { > li { top: 0; } li { top: 0; } ~ li { top: 0; } }\n",
+            ".x:not(.a.b).c { top: 0; }\n.a:not(.x.b).c { top: 0; }\n",
+            ".a::before:hover { top: 0; }\n.a:hover::before { top: 0; }\n",
+        ],
+    );
+    each_found(
+        "css-duplicate-selectors",
+        &[
+            (
+                "@layer a { .s { top: 0; } }\n@layer a { .s { top: 0; } }\n",
+                "2:12",
+            ),
+            (".s { &:hover { top: 0; } }\n.s:hover { top: 0; }\n", "2:1"),
+            (".s { > li { top: 0; } }\n.s > li { top: 0; }\n", "2:1"),
+            (".a.b { top: 0; }\n.b.a { top: 0; }\n", "2:1"),
+            ("DIV, .a { top: 0; }\n.a, div { top: 0; }\n", "2:1"),
+        ],
+    );
+}
+
+#[test]
+fn a_duplicate_selector_is_shown_as_it_is_written() {
+    let config = rules(&["css-duplicate-selectors"]);
+    let css = ".tea:is(.b, .a).cup > a { top: 0; }\n.tea:is(.b, .a).cup > a { top: 0; }\n";
+    let dir = project(&[("rasp.toml", &config), ("a.css", css)]);
+    let run = compact(dir.path(), &[]);
+    let message = "Duplicate selector list \".tea:is(.b, .a).cup > a\".";
+    assert!(run.stdout.contains(message), "{}", run.both());
+}
