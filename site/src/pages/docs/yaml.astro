@@ -194,7 +194,16 @@ const sections: Section[] = [
       { code: oldConfig.trimEnd(), lang: "yaml", title: ".yamllint" },
       "The first command only shows what would change, the second one writes it:",
       { code: migrated.trimEnd() },
-      "rasp does not have the rule `quoted-strings`, the options `check-multi-line-strings` and `ignored-keys`, and an `ignore` of one rule. The output names each of them, and the old file stays until nothing in it is lost. Comments such as `# yamllint disable-line rule:colons` keep working.",
+      "The output names each setting that rasp does not have, and the old file stays until nothing in it is lost. Comments such as `# yamllint disable-line rule:colons` keep working.",
+      "Still missing:",
+      {
+        list: [
+          "The rule `quoted-strings`.",
+          "The options `check-multi-line-strings` of `indentation` and `ignored-keys` of `key-ordering`.",
+          "`ignore` and `ignore-from-file` for one rule, `ignore-from-file` for all of them, and patterns that start with `!`.",
+          "`yaml-files`, `locale`, and `extends` with a config of your own.",
+        ],
+      },
     ],
   },
   {
@@ -207,6 +216,7 @@ const sections: Section[] = [
           "A flow list or a quoted text whose later lines have less indentation than YAML asks for is not valid YAML.",
           "A comment without a space before it is not valid YAML either.",
           "`check_keys = false` of `truthy` also leaves keys with an anchor alone.",
+          "A comment at the very end of a file is checked like any other, with or without a line break after it.",
         ],
       },
     ],

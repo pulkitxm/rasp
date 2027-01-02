@@ -2,6 +2,7 @@ use oxc_formatter_yaml::yaml_parser::ast::Root;
 
 use super::check::Found;
 use super::config::{Comments, Rules};
+use super::spacing::below;
 use super::tokens::{Kind, Token};
 
 pub(super) fn comments(source: &str, tokens: &[Token], options: &Comments, found: &mut Found<'_>) {
@@ -16,11 +17,7 @@ pub(super) fn comments(source: &str, tokens: &[Token], options: &Comments, found
                 && gap.len() < options.min_spaces_from_content
             {
                 found.place("yaml/comments", token.start, || {
-                    format!(
-                        "too few spaces before the comment: {}, expected at least {}",
-                        gap.len(),
-                        options.min_spaces_from_content
-                    )
+                    below(gap.len(), "before `#`", options.min_spaces_from_content)
                 });
             }
             let text = source.get(token.start..token.end).unwrap_or_default();

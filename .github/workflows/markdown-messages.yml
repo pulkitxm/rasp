@@ -1,0 +1,22 @@
+name: markdown messages
+
+on:
+  push:
+    branches: [markdown-lint-next]
+    paths: [.github/workflows/markdown-messages.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  messages:
+    name: What the official program prints
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/official"
+          "$RUNNER_TEMP/official/bin/pip" install --quiet yamllint
+          "$RUNNER_TEMP/official/bin/yamllint" --version
+          python3 .github/markdown-check/messages.py "$RUNNER_TEMP/official/bin/yamllint"

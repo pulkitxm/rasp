@@ -1,6 +1,7 @@
 use super::check::Found;
 use super::config::{Brackets, Forbid, Rules};
 use super::tokens::{Kind, Token};
+use crate::style::plural;
 
 pub(super) struct Spacing<'a> {
     pub(super) source: &'a str,
@@ -78,9 +79,10 @@ impl Spacing<'_> {
                 last.kind,
                 Kind::Dash | Kind::Question | Kind::OpenBrace | Kind::Comma
             );
-            if !is_start && spaces > options.max_spaces_before.max(needed) {
+            let allowed = options.max_spaces_before.max(needed);
+            if !is_start && spaces > allowed {
                 found.place("yaml/colons", token.start - 1, || {
-                    "too many spaces before the colon".to_owned()
+                    above(spaces, "before `:`", allowed)
                 });
             }
         }
@@ -88,17 +90,18 @@ impl Spacing<'_> {
             && spaces > options.max_spaces_after
         {
             found.place("yaml/colons", next.start - 1, || {
-                "too many spaces after the colon".to_owned()
+                above(spaces, "after `:`", options.max_spaces_after)
             });
         }
     }
 
     fn question(&self, at: usize, token: Token, found: &mut Found<'_>) {
+        let allowed = self.rules.colons.options.max_spaces_after;
         if let Some((spaces, next)) = self.after(at, token)
-            && spaces > self.rules.colons.options.max_spaces_after
+            && spaces > allowed
         {
             found.place("yaml/colons", next.start - 1, || {
-                "too many spaces after the question mark".to_owned()
+                above(spaces, "after `?`", allowed)
             });
         }
     }
@@ -108,14 +111,14 @@ impl Spacing<'_> {
         match self.before(at, token) {
             Some((spaces, _)) if spaces > options.max_spaces_before => {
                 found.place("yaml/commas", token.start - 1, || {
-                    "too many spaces before the comma".to_owned()
+                    above(spaces, "before `,`", options.max_spaces_before)
                 });
             }
             None => {
                 let before = self.source.get(..token.start).unwrap_or_default();
                 let place = token.start - usize::from(before.ends_with(' '));
                 found.place("yaml/commas", place, || {
-                    "the comma is at the start of a line".to_owned()
+                    "a line starts with `,`".to_owned()
                 });
             }
             _ => {}
@@ -123,22 +126,23 @@ impl Spacing<'_> {
         if let Some((spaces, next)) = self.after(at, token) {
             if spaces > options.max_spaces_after {
                 found.place("yaml/commas", next.start - 1, || {
-                    "too many spaces after the comma".to_owned()
+                    above(spaces, "after `,`", options.max_spaces_after)
                 });
             } else if spaces < options.min_spaces_after {
                 found.place("yaml/commas", next.start, || {
-                    "too few spaces after the comma".to_owned()
+                    below(spaces, "after `,`", options.min_spaces_after)
                 });
             }
         }
     }
 
     fn dash(&self, at: usize, token: Token, found: &mut Found<'_>) {
+        let allowed = self.rules.hyphens.options.max_spaces_after;
         if let Some((spaces, next)) = self.after(at, token)
-            && spaces > self.rules.hyphens.options.max_spaces_after
+            && spaces > allowed
         {
             found.place("yaml/hyphens", next.start - 1, || {
-                "too many spaces after the hyphen".to_owned()
+                above(spaces, "after `-`", allowed)
             });
         }
     }
@@ -182,16 +186,11 @@ impl Spacing<'_> {
         } else {
             (options.min_spaces_inside, options.max_spaces_inside)
         };
+        let inside = inside_of(token.kind, is_empty);
         if spaces > max {
-            let inside = if is_empty { "empty " } else { "" };
-            found.place(rule, next.start - 1, || {
-                format!("too many spaces inside {inside}{}", name_of(token.kind))
-            });
+            found.place(rule, next.start - 1, || above(spaces, inside, max));
         } else if spaces < min {
-            let inside = if is_empty { "empty " } else { "" };
-            found.place(rule, next.start, || {
-                format!("too few spaces inside {inside}{}", name_of(token.kind))
-            });
+            found.place(rule, next.start, || below(spaces, inside, min));
         }
     }
 
@@ -208,21 +207,32 @@ impl Spacing<'_> {
         if matches!(last.kind, Kind::OpenBrace | Kind::OpenBracket) {
             return;
         }
+        let inside = inside_of(token.kind, false);
         if spaces > options.max_spaces_inside {
             found.place(rule, token.start - 1, || {
-                format!("too many spaces inside {}", name_of(token.kind))
+                above(spaces, inside, options.max_spaces_inside)
             });
         } else if spaces < options.min_spaces_inside {
             found.place(rule, token.start, || {
-                format!("too few spaces inside {}", name_of(token.kind))
+                below(spaces, inside, options.min_spaces_inside)
             });
         }
     }
 }
 
-const fn name_of(kind: Kind) -> &'static str {
-    match kind {
-        Kind::OpenBrace | Kind::CloseBrace => "braces",
-        _ => "brackets",
+const fn inside_of(kind: Kind, is_empty: bool) -> &'static str {
+    match (kind, is_empty) {
+        (Kind::OpenBrace | Kind::CloseBrace, true) => "inside the empty `{}`",
+        (Kind::OpenBrace | Kind::CloseBrace, false) => "inside `{ }`",
+        (_, true) => "inside the empty `[]`",
+        (_, false) => "inside `[ ]`",
     }
+}
+
+fn above(spaces: usize, place: &str, allowed: usize) -> String {
+    format!("{} {place}, allowed are {allowed}", plural(spaces, "space"))
+}
+
+pub(super) fn below(spaces: usize, place: &str, needed: usize) -> String {
+    format!("{} {place}, needed are {needed}", plural(spaces, "space"))
 }
