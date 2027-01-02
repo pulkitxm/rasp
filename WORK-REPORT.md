@@ -14,11 +14,47 @@ The repairs are one commit each on this branch. The column for the commit is fil
 
 Base: 8274f3c7 (`settings-with-all-reviews`), 154 commits on 5a9b02bf9. Five independent readers, one for each area of the order, each with the built program.
 
+## Repaired
+
+One commit each, oldest first. Each test fails without its repair.
+
+| commit | what | new test |
+| --- | --- | --- |
+| 396650f5 | Refuse a file type glob with a folder before braces | - |
+| e378b8f0 | Format a file with many comments about constructors in the time it needs | - |
+| 9a99bf8c | Read ./ in the exclude of every [fmt] table as the folder of its file | `an_exclude_with_a_dot_holds_for_the_folder_of_its_table` in tests/fmt_own_table.rs, `a_line_that_prettierignore_never_matches_is_not_moved` in tests/fmt_own_table.rs |
+| bb797b52 | Count the text in the editor for the max_size of a Python file | `max_size_counts_the_text_in_the_editor` in tests/lsp.rs |
+| f729932a | Name the new places where the formatters print something else on purpose | - |
+| 42c04b6d | Keep a Black, isort or Flake8 config that rasp.toml would overrule | `a_setting_for_ruff_that_rasp_toml_beats_keeps_its_old_config` in tests/config_migrate.rs, `a_setting_for_ruff_that_rasp_toml_has_too_is_imported` in tests/config_migrate.rs |
+| 027e053c | Read keys that are merged into a hook of pre-commit or lefthook | `keys_that_are_merged_into_a_hook_of_pre_commit_or_lefthook_count` in tests/hooks_migrate_meaning.rs |
+| 84d9faba | Leave out only the file at the top for `exclude = ./setup.py` of Flake8 | `a_file_at_the_top_that_flake8_leaves_out_hides_no_other_of_that_name` in tests/config_migrate.rs |
+| 5f32bd50 | Keep the mode of a config that a move puts back | `a_config_that_is_put_back_after_its_proof_keeps_its_mode` in tests/config_migrate.rs |
+| dcf43267 | Name the lines of .eslintignore that take a file back from ignorePatterns | `an_eslintignore_that_takes_a_file_back_keeps_the_config` in tests/config_migrate.rs |
+| 89e87f8f | Let a package deny its warnings in every output format | `a_package_denies_its_warnings_in_every_output_format` in tests/lint_deny_warnings.rs |
+| fe9ae663 | Read a config of ruff in each spelling of -c | `a_config_of_ruff_counts_in_each_spelling_of_the_flag` in tests/named_config.rs |
+| d663fea0 | Let clippy pass with Rust 1.100.1 | - |
+| 5ad8d36f | SQL files are read again when --config names a file without a dialect | `a_named_rasp_file_without_a_dialect_leaves_sql_files_readable` in tests/named_config.rs |
+| e18b6997 | The steps of rasp run --config FILE read that file too | `builtin_steps_read_the_config_that_the_run_names` in tests/pipelines.rs |
+| 7e79f7dc | A lint report names a Python file that is not UTF-8 and is not complete | `a_report_with_a_python_file_that_is_not_utf8_is_not_complete` in tests/lint_not_utf8.rs |
+| a6e32c13 | A missing JavaScript file is refused with exit code 2 in every format | `a_missing_script_is_refused_as_any_other_missing_path_is` in tests/lint_explicit_paths.rs |
+| 453ecf08 | A quiet lint run that fails for too many warnings counts them | `a_quiet_run_that_fails_for_too_many_warnings_counts_them` in tests/lint_deny_warnings.rs |
+| b1ddb97a | Findings outside of the folder of the named config have paths that exist | `a_named_file_in_another_folder_keeps_the_places_of_all_findings` in tests/named_config.rs |
+| d0274b2a | A rule of ruff or oxlint under [rules] is told which table it belongs in | `a_rule_of_another_table_is_told_where_it_belongs` in tests/config_wrong_values.rs |
+| df01592c | The help of --config says that it takes a file with settings of rasp | `help_says_that_config_takes_a_file_with_settings_of_rasp` in tests/lint_help.rs |
+| e5c58b9a | The pages name every table and list that a package config can hold | `the_pages_name_every_list_that_a_package_adds_to` in tests/docs_match.rs, `the_page_says_for_every_table_which_config_decides` in tests/docs_match.rs |
+| 67273fc0 | Keep the backslash in CSS that would otherwise end its style element | `a_fix_does_not_end_the_style_element_it_is_in` in tests/html_and_json_rules.rs |
+| 9f3edd55 | Keep a name writable when something beside its script sets it | `a_name_that_is_set_beside_its_script_gets_no_const` in tests/lint_html_scripts.rs |
+| fdecfeb6 | Leave a JavaScript fix out that joins two statements | `a_fix_joins_no_statement_to_the_line_above` in tests/js_fix_keeps_meaning.rs |
+| bec8f6bc | Keep the semicolon that starts the line after a component | `a_component_keeps_the_semicolon_of_the_next_line` in tests/js_fix_keeps_meaning.rs |
+| 9bda292b | Keep an import that a decorated class may need at run time | `an_import_that_a_decorator_may_read_keeps_its_value` in tests/js_fix_keeps_meaning.rs |
+| 45b94e4e | Give the named config of a run a name that clippy takes | - |
+
 ## Across the areas
 
 | file:line | input | what happens | expected | how sure | new or old | repaired | before the merge |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| src/spell/settings.rs:125 | `files = ["docs/*.{md,txt}"]` in `[spell.types.notes]` | accepted, and no file ever matches, so its words are reported. `docs/*.md` is refused with a message | the same message | proven | new (90eb753b) | yes, being tested | no, but cheap |
+| src/spell/settings.rs:125 | `files = ["docs/*.{md,txt}"]` in `[spell.types.notes]` | accepted, and no file ever matches, so its words are reported. `docs/*.md` is refused with a message | the same message | proven | new (90eb753b) | 396650f5 | no, but cheap |
+| src/fmt/biome/kept.rs:177, :189, :241 and src/workspaces/far/manifests.rs:172, :176 | `cargo clippy --all-targets -- -D warnings` with 1.100.1, the version that CI takes | 6 errors (one more in tests/pipeline_far.rs), so the CI job for clippy is red | clean | proven | new | d663fea0 | yes, CI would be red |
 
 The released program 0.1.10 beside the new base on 15 public projects (express, svelte, vue core, starlight, flask, requests, gin, ripgrep, laravel framework, rubocop, gson, jekyll, Alamofire, handlebars.js, base-ui), each with `fmt`, `fmt` again with `--check`, `check`, `lint` and `lint --fix`: the same exit codes and the same files everywhere but for two wanted things. Scripts without an extension are checked and formatted now (7 files in jekyll, 4 in ripgrep, 1 in laravel), and two findings of no-useless-escape about `<\/` in Svelte files are gone.
 
@@ -34,6 +70,7 @@ The JavaScript, Python, CSS and page fixes hold up well (no panic, no broken syn
 | same file | `import A, { type B, C } from "./a" with { type: "json" }`, `--fix` | splits the import and drops the attributes from one half | leave the fix out | proven | old | being tested | no |
 | crates/rasp-oxc-linter/src/fixer/readable.rs | code without semicolons: `const a = b` / `console.log(a);` / `[1].map(a)` with no-console and `--fix-dangerously`; `const a = b` / `!!(c ? d : e) ? f() : g()` with no-extra-boolean-cast and `--fix` | the next line becomes part of the line above: `b[1].map(a)`, `b(c ? d : e)` | leave the fix out | proven, 15 rules | old | being tested | no |
 | no_var.rs, prefer_const.rs | `var n = 1` in Vue or Svelte with `@click="n = 2"`; `let n = 0` at the top of an Astro file with `{list.map(() => n++)}` | writes `const`, the template can no longer set it | `let` | proven | old | being tested | no |
+| crates/rasp-ruff/src/careful.rs | the usual module `try: from tomllib import loads` / `except ImportError: from tomli import loads`, default rules, `rasp lint --fix` | removes the fallback and leaves `pass`; other modules that import `loads` from it fail on an older Python | leave it unless --unsafe-fixes | proven | old (ruff 0.16.9 does the same) | being tested | no, but wanted: default rules and a very common file |
 | fixer/readable.rs | a file with CRLF and one of about 15 rules, such as `import/newline-after-import`, `--fix` | the new lines end with LF, the file has mixed line ends (551889f9 repaired one rule only) | CRLF | proven | old | being tested | no |
 | loader/partial_loader/html.rs `length_before_a_script` | Vue file whose template holds `:title="'<script>...</script>'"` above the real scripts | the text in the attribute is linted as the first script, the last real script is not read at all | read the real scripts | proven | old | being tested | no |
 | crates/rasp-oxc-linter/src/utils/biome.rs `run` | JavaScript that Biome's parser refuses, such as `if (a) function f() {}` | every `biome/*` rule is silent and the run says `no problems` | name the file as not checked | proven | old | no; 0 of 10,800 real files are hit | no |
@@ -77,28 +114,55 @@ What held, in about 200 tries: the common forms of npm, pnpm, yarn, Cargo, Go, u
 
 ## (4) rasp.toml, config migrate, hooks, rasp schema
 
-Verdict: nothing found that loses code or unstaged edits; five settings or modes are lost by the two migrate commands, each proven (repairs under way).
+Verdict: no case loses code, unstaged edits or staged content; seven proven faults in migrate, hooks migrate and lint are repaired in seven commits, and the three marked yes should be in before the merge.
 
-| file:line | input | what happens | expected | how sure | new or old | repaired | before the merge |
+| file:line | input | what happens | expected | how sure | new or old | repaired in commit | must be in before the merge |
 |---|---|---|---|---|---|---|---|
-| src/migrate/python.rs `Writer::set` | rasp.toml with `[lint.python.lint] select = ["F"]` and `.flake8` with `select = F,E501`, or `[fmt] print_width = 80` and `[tool.black] line-length = 120` | migrate says "imported", deletes the old config, but rasp.toml wins: the E501 finding of Flake8 is gone, Python is wrapped at 80 | name the setting as not imported and keep the old config | proven (flake8 and black beside rasp) | old | being written | yes: findings vanish without a word |
-| src/hooks/migrate.rs:1476 | `.pre-commit-config.yaml` with `<<: *common` holding `files` and `exclude` | the filters are lost without a note and the file is deleted | the merged keys are read, as pre-commit does | proven | old | being written | yes, cheap |
-| src/migrate/python.rs `"exclude"` of Flake8 | `exclude = ./foo.py` | `lint.exclude = ["foo.py"]`: sub/foo.py is no longer linted | only the file at the top is left out | proven (flake8 beside rasp) | new (range) | being written | yes: green although broken |
-| src/write.rs `put_back`, src/migrate/mod.rs `Originals::put_back` | `.prettierrc` with mode 0600, Ctrl-C during the proof | the file comes back with mode 0644 | the mode stays | proven | new (range) | being written | no, small |
-| src/migrate/eslint.rs `import` | `ignorePatterns: ["src/*"]` and `.eslintignore` with `!src/a.js` | src/a.js is no longer linted, nothing is named, .eslintrc.json is deleted | named as not imported | proven (ESLint 8 beside rasp) | old | being written | no, rare |
-| src/cli.rs `lint_with` (the call of `oxlint::run`) | `web/rasp.toml` with `[lint] deny_warnings = true`, a warning in web/index.js, `rasp lint --format stylish` (also default, checkstyle, agent) | ends with 0; json, github, unix, sarif end with 1 | 1 in every format, as "Let a package deny its warnings in every kind of run" says | proven | new (range) | being written | yes: CI stays green |
-| src/cli.rs `engine_args` | `rasp lint -cruff.toml`, `-c=ruff.toml`, `-c gone.toml` in a project with only Python | the flag is dropped without a word, other rules are used | same as `--config ruff.toml`; exit 2 for a file that is not there | proven | `-c FILE` is new, the silent rest old | being written | no, cheap |
+| src/migrate/python.rs `Writer::set`, `extend` | rasp.toml with `[lint.python.lint] select = ["F"]` and `.flake8` with `select = F,E501`; or `[fmt] print_width = 80` and `[tool.black] line-length = 120`; `rasp config migrate --remove-sources` | says "imported", deletes the old config, but rasp.toml wins: E501 of Flake8 is no longer found, Python is wrapped at 80 | named as not imported, the old config stays | proven beside flake8 and black | old | 37f7104b | yes: findings vanish without a word |
+| src/cli.rs `lint_with` (the call of `oxlint::run`) | `[lint] deny_warnings = true` only in web/rasp.toml, a warning in web/index.js, `rasp lint --format stylish` (also default, checkstyle, agent) | ends with 0; json, github, unix, sarif, gitlab, junit end with 1 | 1 in every format, as b926513c says ("in every kind of run") | proven | new (the setting of a package came in the range) | a9197894 | yes: CI stays green |
+| src/hooks/migrate.rs:1476, 1009 | `.pre-commit-config.yaml` with `<<: *common` that holds `files` and `exclude` | the filters are lost without a note and the file is deleted; lefthook names `<<` and keeps its file | the merged keys count, as in pre-commit | proven | old | b988deba | yes: cheap, and the hook runs on other files |
+| src/migrate/python.rs `"exclude"` of Flake8, line 794 | `exclude = ./setup.py` (and `**/setup.py`) | becomes `setup.py`: sub/setup.py is no longer linted (and with `**/`, the file at the top) | only the files that Flake8 leaves out | proven beside flake8 | new (b6f82f605) | 5b31f1d9 | no, but it hides findings |
+| src/write.rs `put_back`, src/migrate/mod.rs `Originals::put_back` | `.prettierrc` with mode 0600; Ctrl-C during the proof, or a plain run whose proof fails | the file comes back with mode 0644 | the mode stays | proven (18 of 60 random Ctrl-C, and each failed proof) | new (the putting back came in the range) | 3446f1bb | no, small |
+| src/migrate/eslint.rs `import` | `ignorePatterns: ["src/*"]` and `.eslintignore` with `!src/a.js` | src/a.js is no longer linted, nothing is named, .eslintrc.json is deleted | named as not imported | proven beside ESLint 8 | old | d86c07ce | no, rare |
+| src/cli.rs `engine_args` | `rasp lint -cruff.toml`, `-c=ruff.toml`, or `-c gone.toml` in a project with only Python | the flag is dropped without a word, other rules are used | as `--config ruff.toml`; exit 2 for a missing file | proven | the two spellings were dropped before too, `-c FILE` for ruff is new | 5fa0b004 | no, cheap |
+
+Open, low, not repaired:
+
+| where | input | what happens | how sure | new or old |
+|---|---|---|---|---|
+| src/schema, `rasp schema` | `[pipelines.ci]` without `tasks`, `print_width = 0`, `[schema] mappings` with empty files, a custom rule with id "", `[deploy]` without recipe or run | the schema accepts it, rasp refuses it with exit 2. Never the other way round | proven | old |
+| src/hooks/migrate.rs, simple-git-hooks | package.json with `"prepare": "simple-git-hooks"` | the script stays and prints an error at each npm install (exit 0, the hooks of rasp stay). For husky it is removed, for lefthook it is named | proven | old |
+| src/migrate/python.rs, Black | `[tool.black]` without line-length and `[fmt] print_width = 100` | the default width 88 of Black is not named. rasp fmt wraps at 100 before and after the move | proven | old |
+| src/migrate/python.rs, Black | committed `build/` folder | Black leaves it out by default, rasp fmt formats it, before and after the move | proven | old |
+| src/migrate/python.rs, isort | `force_sort_within_sections = true` and both `from . import a` and `from .. import b` | ruff sorts `..` first, isort `.` first: a loud new finding, not named | proven | old |
+| src/hooks/migrate.rs, lefthook | globs such as `*.JS` or `**/*.js` | lefthook ignores the case and needs a folder for `**/`; rasp does not | proven with lefthook 2.3.3 | old |
+| src/migrate/biome.rs | overrides with only negated includes, `!**/gen` inside overrides, a language turned off and a later override with a formatter | Biome and rasp read these differently, before and after the move alike | proven | old |
+| rasp.toml `[[overrides]] files = ["!src/**"]` | a list with only an excluded pattern | never matches, without a word | proven | old |
+| src/hooks/run.rs `set_aside_unstaged` | two runs start at the same moment | the list of partly staged files could be read while another run has the edits aside | GUESS, 225 rounds of three runs at once did not show it | new |
+
+What held: 1700 random hook runs (edits, renames, deletes, links, modes, CRLF, commit -a, commit path, amend, failing, killed), 180 random kills during a commit, 225 rounds of three runs at once, merge commits with conflicts, a linked worktree; 200 random ESLint, 200 Prettier, 300 Biome configs, 34 Black and 26 Flake8 exclude patterns, about 400 isort configs, each beside the original tool; 110 random kills of migrate; second runs; CRLF, BOM and comments.
 
 ## (5) docs, messages, exit codes, report formats
 
-No page has an untrue sentence that hides a broken project, but `--config FILE` of `rasp lint` and `rasp fmt` breaks every SQL file (older than the range), and some messages and reports of 0.2.0 name the wrong place. (Work goes on.)
+No page hides a broken project behind a wrong sentence, but the program did: `rasp run --config FILE` was green on a project that FILE refuses, and `--config FILE` broke every SQL file; both are older than the range and repaired here.
+
+Commits are in wt/docs (detached HEAD), in this order on top of the base: 50a56ec7, f911289b, c3eeebca, 2614416f, b565deb3, cb71daed, 451667b4, 7ee435cc, deadb190.
 
 | file:line | input | what happens | expected | how sure | new or old | repaired | before the merge |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| src/tools/sql_config.rs:11 | `rasp lint --config team.toml` or `rasp fmt --config team.toml` in a folder with any `.sql` file, where team.toml has no `[sql] dialect` | `sqruff crashed: it ended with exit status: 1`, no SQL file is checked or formatted, exit 2. The helper process is sent `"dialect": null`, which its reader refuses | the file is linted | proven | old (df56548f and before, so in 0.1.10) | being repaired | yes: 0.2.0 makes `--config` the one way to name settings |
-| src/pipeline/exec.rs:429 (`builtin`) | `rasp run --config team.toml` (also `rasp ci`) where team.toml sets `debug-leftovers = "error"` and `no-debugger = "error"`, and `a.js` holds `debugger;` | the steps are started without the file, so `check` and `lint` pass green and are stored in the cache, while `rasp check --config team.toml` and `rasp lint --config team.toml` exit 1 | the steps read the named file ("Read this `rasp.toml` instead of searching for one") | proven | old | being repaired | yes if cheap: a broken project is green, and `--config` carries all settings since 0.2.0 |
-| src/cli.rs:1582 | `rasp lint nope.js --output-format json` (or sarif, gitlab, junit, github) in a folder | prints `No files found to lint. ...` and then half a report of oxlint, exit 1 | `rasp: no such path nope.js`, exit 2, as for `nope.py`, `nope.sh` and a folder, and as the page of lint says | proven | old | planned | no, but cheap |
-| src/cli.rs:2447 | `rasp lint --quiet --max-warnings 0 a.js` with one warning | prints `✓ no problems` and exits 1 | the number of warnings that made it fail | proven | old | planned | no |
-| src/cli.rs:2622 | `rasp lint --output-format json` with a Python file that is not UTF-8 | exit 2, but `"complete": true`, `"failed": []` and SARIF `executionSuccessful: true`; the same with a JavaScript file says complete false | complete false and the file named in `failed` | proven | old | planned | no, but a report that says complete is wrong |
-| src/pipeline/exec.rs:592 | `rasp lint --config s/team.toml --output-format json` from the folder above `s` | `"root"` is `.../s` and the path of a JavaScript finding is `a.js`, which is not there; other linters give the full path | the full path | proven | old | planned | no |
-| src/rules.rs:749 | `"ruff/F401" = "off"` under `[rules]` | "is not set by rasp.toml; use [lint.python] or ruff.toml for it", although [lint.python] is in rasp.toml | the message names the table in rasp.toml and does not deny it | proven | old words, untrue since 0.2.0 | planned | no, but cheap |
+| src/tools/sql_config.rs:11 | `rasp lint --config team.toml` or `rasp fmt --config team.toml` with any `.sql` file, team.toml has no `[sql] dialect` | `sqruff crashed`, no SQL file is checked or formatted, exit 2. The helper is sent `"dialect": null`, which it refuses | the file is linted | proven | old, in 0.1.10 too | 50a56ec7 | yes: 0.2.0 makes `--config` the one way to name settings |
+| src/pipeline/exec.rs:429 | `rasp run --config team.toml` (also `rasp ci`), team.toml sets rules to `error` | the steps start without the file, pass and are cached, while `rasp check --config team.toml` exits 1 | the steps read the named file | proven | old | f911289b (`loc` has no `--config`; the page says so) | yes: a broken project is green |
+| src/cli.rs:2622 | `rasp lint --output-format json` with a Python file that is not UTF-8 | exit 2, but `"complete": true`, `"failed": []`, SARIF `executionSuccessful: true` | complete false and the file in `failed` | proven | old | c3eeebca | yes, cheap: a report says complete and is not |
+| src/cli.rs:1582 | `rasp lint nope.js --output-format json` (sarif, gitlab, junit, github) | `No files found to lint` and half a report of oxlint, exit 1 | `no such path nope.js`, exit 2, as for `nope.py` | proven | old | 2614416f | no, but cheap |
+| src/cli.rs:2447 | `rasp lint --quiet --max-warnings 0 a.js` with one warning | `no problems` and exit 1 | the number of warnings | proven | old | b565deb3 | no |
+| src/pipeline/exec.rs:592 | `rasp lint --config s/team.toml --output-format json` from the folder above `s` | `"root"` is `.../s`, the path of a JavaScript finding is `a.js`, which is not there | the full path, as other linters give | proven | old | cb71daed | no |
+| src/rules.rs:749 | `"ruff/F401" = "off"` or `no-debugger = "off"` under `[rules]` | "is not set by rasp.toml", or only "unknown rule" | the message names the table in rasp.toml | proven | old words, untrue since 0.2.0 | 451667b4 | no, but cheap |
+| src/python.rs, src/deadcode/mod.rs, src/tools/swift.rs | `rasp lint/fmt/deadcode --help`, the SwiftFormat warning | `--config` does not say that it takes a file with settings of rasp, oxlint's formats are missing, the warning asks for a file where `[fmt.swift]` is enough | as the pages say | proven | old words, incomplete since 0.2.0 | 7ee435cc | no |
+| site: maintaining-config, monorepos, cache, check, ci, config | read against the program | lists without `[spell]`, `[deadcode]`, `[deploy]`, `fmt.exclude`; "every task that passes" is cached; `files.exclude` relative to the root; a sample without one line | as the program does | proven | partly new | deadb190 | no |
+| src/pipeline/exec.rs (`parse_fmt`) | `rasp run fmt --report sarif` with a Python file that fmt cannot read | the run is red, but the SARIF report says `executionSuccessful: true` and GitLab is `[]` | the file is named in the report | proven | old | no | no: the exit code is right |
+| src/pipeline/exec.rs (`parse_fmt`) | the `fmt` step of `rasp run` and a file name with a newline | the report names `new/x0Aline.js` | the real name | proven | old | no | no, rare |
+| `rasp deadcode --reporter github-actions`, `markdown`, `compact` | a file name with a newline or a control character, or `back\slash.ts` on Linux | raw control characters, a broken list, `back/slash.ts` | the name made visible | proven | old | no | no, rare |
+| `rasp run -j 0` | | taken as 1 without a word | an error, or the page says it | proven | old | no | no |
+| `rasp lint` with a dangling symlink in a walk | | skipped without a word | named, or the page says it | proven | old | no | no |
+| `debug-leftovers` | `console.log(1);debugger` on one line | only the first is found | both | proven | old | no | no: oxlint finds the second |
+| `a.py was not checked: is left out by ...` | a named file that `files.exclude` leaves out | the sentence has no subject after the colon | plain words | proven | old | no | no |
