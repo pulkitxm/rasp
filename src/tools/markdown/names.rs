@@ -1,8 +1,9 @@
 use std::cmp::Reverse;
+use std::collections::BTreeMap;
 
 use regex::Regex;
 
-use super::lines::Area;
+use super::lines::{Area, Position};
 use super::options::ProperNames;
 use super::page::{Page, units};
 use super::rules::Out;
@@ -48,6 +49,37 @@ fn pattern(name: &str) -> Option<Regex> {
     Regex::new(&format!("(?i){start}({name}){end}")).ok()
 }
 
+#[derive(Default)]
+struct Known(BTreeMap<Position, Position>);
+
+impl Known {
+    fn meeting(&self, area: Area) -> Option<Area> {
+        let (&start, &end) = self.0.range(..=area.end).next_back()?;
+        (end >= area.start).then_some(Area { start, end })
+    }
+
+    fn meets(&self, area: Area) -> bool {
+        self.meeting(area).is_some()
+    }
+
+    fn add(&mut self, mut area: Area) {
+        while let Some(other) = self.meeting(area) {
+            _ = self.0.remove(&other.start);
+            area.start = area.start.min(other.start);
+            area.end = area.end.max(other.end);
+        }
+        _ = self.0.insert(area.start, area.end);
+    }
+}
+
+impl Extend<Area> for Known {
+    fn extend<T: IntoIterator<Item = Area>>(&mut self, areas: T) {
+        for area in areas {
+            self.add(area);
+        }
+    }
+}
+
 fn links(page: &Page<'_>, token: &Token) -> Vec<Area> {
     let text = page.tree.text(token);
     let after = page.end_column(token);
@@ -71,7 +103,7 @@ pub(super) fn md044(page: &Page<'_>, options: &ProperNames, out: &mut Out<'_>) {
     names.sort_by_key(|name| (Reverse(units(name)), name.to_lowercase()));
     let tokens = read_tokens(page, options);
     let mut is_scanned = vec![false; tokens.len()];
-    let mut known: Vec<Area> = Vec::new();
+    let mut known = Known::default();
     for name in &names {
         let Some(pattern) = pattern(name) else {
             continue;
@@ -83,13 +115,12 @@ pub(super) fn md044(page: &Page<'_>, options: &ProperNames, out: &mut Out<'_>) {
                 };
                 let start = page.column(token).saturating_add(found.start());
                 let area = Area::in_line(token.start_line, start, found.len());
-                let is_free = |known: &[Area]| !known.iter().any(|known| known.meets(area));
-                if !names.contains(&found.as_str()) && is_free(&known) {
+                if !names.contains(&found.as_str()) && !known.meets(area) {
                     if !*is_scanned {
                         *is_scanned = true;
                         known.extend(links(page, token));
                     }
-                    if is_free(&known) {
+                    if !known.meets(area) {
                         out.span(
                             token.start_line,
                             start..start.saturating_add(found.len()),
@@ -97,7 +128,7 @@ pub(super) fn md044(page: &Page<'_>, options: &ProperNames, out: &mut Out<'_>) {
                         );
                     }
                 }
-                known.push(area);
+                known.add(area);
             }
         }
     }

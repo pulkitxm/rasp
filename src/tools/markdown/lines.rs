@@ -8,7 +8,7 @@ use super::tokens::{HEADINGS, Kind, LISTS, Token};
 
 const CODE: &[Kind] = &[Kind::CodeFenced, Kind::CodeIndented];
 
-type Position = (usize, usize);
+pub(super) type Position = (usize, usize);
 
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Area {
