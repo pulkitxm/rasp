@@ -159,22 +159,13 @@ fn a_destructured_value_of_an_empty_then_block_is_kept() {
 }
 
 #[test]
-fn a_named_value_of_an_empty_then_block_is_dropped_like_prettier() {
-    for (source, expected) in [
-        (
-            "{#await load() then value}{/await}\n",
-            "{#await load()}{/await}\n",
-        ),
-        (
-            "{#await load()}wait{:then value}{/await}\n",
-            "{#await load()}wait{/await}\n",
-        ),
-        (
-            "{#await load() then value}{:catch error}{error}{/await}\n",
-            "{#await load() catch error}{error}{/await}\n",
-        ),
+fn a_named_value_of_an_empty_then_block_stays() {
+    for source in [
+        "{#await load() then value}{/await}\n",
+        "{#await load()}wait{:then value}{/await}\n",
+        "{#await load() then value}{:catch error}{error}{/await}\n",
     ] {
-        check("{}", source, expected);
+        check("{}", source, source);
     }
 }
 
