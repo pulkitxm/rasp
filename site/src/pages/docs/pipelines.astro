@@ -1145,13 +1145,15 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     holds the commit, the branch and every branch or tag that the command names.{" "}
     <code>git describe</code>, <code>git log</code> and <code>git tag</code> add
     all tags, and <code>git diff</code>, <code>git status</code> and{" "}
-    <code>git ls-files</code> add what is staged. Every branch and tag counts
-    when rasp cannot tell which one is meant, as in <code>git diff $BASE</code>,
-    and for a command that shows them all, such as <code>git log --all</code> or{" "}
-    <code>git branch</code>. <code>git rev-parse</code> with{" "}
-    <code>--show-toplevel</code> and the like only asks for a folder and does
-    not count, nor does a test file, because tests mostly make a repository of
-    their own.
+    <code>git ls-files</code> add what is staged. <code>git ls-files</code>{" "}
+    without <code>--with-tree</code> reads no history, so a task that asks git
+    for nothing else does not run again after a commit. Every branch and tag
+    counts when rasp cannot tell which one is meant, as in{" "}
+    <code>git diff $BASE</code>, and for a command that shows them all, such as{" "}
+    <code>git log --all</code> or <code>git branch</code>.{" "}
+    <code>git rev-parse</code> with <code>--show-toplevel</code> and the like
+    only asks for a folder and does not count, nor does a test file, because
+    tests mostly make a repository of their own.
   </p>
 
   <h3 id="variables-in-the-key">Variables in the key</h3>

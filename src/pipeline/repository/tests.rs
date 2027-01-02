@@ -86,7 +86,11 @@ fn the_references_that_a_call_names_are_found() {
         ("git rev-parse @{u}", "commit all @ u"),
         ("git status --porcelain", "commit index"),
         ("git status -sb", "commit index all"),
-        ("git ls-files --exclude-standard src", "commit index"),
+        ("git ls-files --exclude-standard src", "index"),
+        ("git ls-files --others", "index"),
+        ("git ls-files --with-tree=HEAD", "commit index"),
+        ("git ls-files -- --with-tree=HEAD", "index"),
+        ("git ls-files && git rev-parse HEAD", "commit index HEAD"),
     ] {
         assert_eq!(said(&asked_in_the_command(run)), asked, "{run}");
     }

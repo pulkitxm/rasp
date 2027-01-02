@@ -266,6 +266,43 @@ fn a_command_of_rasp_runs_again_when_a_file_that_git_ignores_and_it_read_changed
 }
 
 #[test]
+fn a_list_of_the_files_in_git_counts_what_is_staged_and_not_the_commit() {
+    let tasks = [
+        ("diff", "git diff --stat"),
+        (
+            "files",
+            "git ls-files -z -- '*.ts' | xargs -0 rasp fmt --check",
+        ),
+        ("others", "git ls-files --others --exclude-standard"),
+        ("status", "git status --porcelain"),
+        ("tree", "git ls-files --with-tree=HEAD"),
+    ];
+    let named = tasks.map(|(name, run)| {
+        let lines = format!("run = {run:?}\ncache = true");
+        (name.to_owned(), lines)
+    });
+    let dir = project(&all(&named));
+    let root = dir.path();
+    let machine = Machine::usual("1", "1", "1");
+    let commit = || {
+        let who = ["-c", "user.name=tea", "-c", "user.email=tea@example.com"];
+        let what = ["commit", "-q", "--allow-empty", "-m", "tea"];
+        git(root, &[who.as_slice(), what.as_slice()].concat());
+    };
+    commit();
+    let before = machine.keys(root);
+    commit();
+    let after = machine.keys(root);
+    assert_eq!(changed(&before, &after), ["diff", "status", "tree"]);
+    git(root, &["rm", "-q", "--cached", "docs/notes.md"]);
+    let unstaged = machine.keys(root);
+    assert_eq!(changed(&after, &unstaged), tasks.map(|(name, _)| name));
+    write(root, "src/a.ts", "export const a = 2;\n");
+    let written = machine.keys(root);
+    assert_eq!(changed(&unstaged, &written), tasks.map(|(name, _)| name));
+}
+
+#[test]
 fn another_rasp_on_the_path_is_another_program_and_counts_like_one() {
     let dir = project(&as_commands_and_steps());
     let root = dir.path();

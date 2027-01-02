@@ -122,8 +122,9 @@ impl Asked {
         };
         let is_about_the_place = word == "rev-parse" && has(&ABOUT_THE_PLACE);
         let index = OF_THE_INDEX.contains(&word);
+        let lists_the_index = word == "ls-files" && !has(&["--with"]);
         let mut asked = Self {
-            commit: index || OF_THE_COMMIT.contains(&word),
+            commit: index && !lists_the_index || OF_THE_COMMIT.contains(&word),
             index,
             listed: if OF_THE_TAGS.contains(&word) {
                 Listed::Tags
@@ -152,6 +153,7 @@ impl Asked {
             asked.references.extend(named.map(str::to_owned));
         }
         if lists_all {
+            asked.commit = true;
             asked.listed = Listed::Everything;
         }
         Some(asked)
@@ -380,31 +382,37 @@ fn is_no_name(word: &str) -> bool {
     ["@", "HEAD"].contains(&word) || is_a_commit || word.bytes().all(|sign| sign.is_ascii_digit())
 }
 
-pub(super) fn state(dir: &Path, asked: &Asked) -> Vec<u8> {
-    let mut seen = Vec::new();
-    let Some(repository) = Repository::around(dir).filter(|_| !asked.is_empty()) else {
-        return seen;
-    };
-    _ = repository.add(&mut seen, "HEAD");
+fn add_the_commit(repository: &Repository, asked: &Asked, seen: &mut Vec<u8>) {
+    _ = repository.add(seen, "HEAD");
     let mut listed = asked.listed;
     for word in asked.references.iter().filter(|word| !is_no_name(word)) {
         let is_at_the_top = word.ends_with("_HEAD");
-        let mut is_known = is_at_the_top && repository.add(&mut seen, word);
+        let mut is_known = is_at_the_top && repository.add(seen, word);
         for kind in ["refs/", "refs/heads/", "refs/tags/", "refs/remotes/"] {
-            is_known |= repository.add(&mut seen, &format!("{kind}{word}"));
+            is_known |= repository.add(seen, &format!("{kind}{word}"));
         }
         if !is_known {
             listed = Listed::Everything;
         }
     }
     match listed {
-        Listed::Everything => repository.add_all_below(&mut seen, "refs/"),
-        Listed::Tags => repository.add_all_below(&mut seen, "refs/tags/"),
+        Listed::Everything => repository.add_all_below(seen, "refs/"),
+        Listed::Tags => repository.add_all_below(seen, "refs/tags/"),
         Listed::Nothing => {}
     }
-    repository.add_tables(&mut seen);
+    repository.add_tables(seen);
     if let Some(shallow) = text_of(&repository.common.join("shallow")) {
         seen.extend(shallow.as_bytes());
+    }
+}
+
+pub(super) fn state(dir: &Path, asked: &Asked) -> Vec<u8> {
+    let mut seen = Vec::new();
+    let Some(repository) = Repository::around(dir).filter(|_| !asked.is_empty()) else {
+        return seen;
+    };
+    if asked.commit {
+        add_the_commit(&repository, asked, &mut seen);
     }
     if asked.index {
         let entries = crate::hooks::git::look(dir, &["ls-files", "--stage", "-z"]);
