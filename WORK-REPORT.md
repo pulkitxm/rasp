@@ -79,16 +79,12 @@ The one test run is tornado, which compares a stored copy of the text of its own
 | typos | 8906 | 3437, in generated and copied files | 0 |
 | knip | 1014 | 482 | 32 |
 
-**3. Against the cache**: `eval/local_ci.py` changes a source, a config, a lockfile, a file outside of the package, a variable, a setting, a tool, and more, and looks for a "cached" that hides a failure. It runs again with this branch; the first 111 projects have no wrong and no hidden result.
+**3. Against the cache** (`eval/local_ci.py`, 137 public projects, `site/src/data/local-ci.json`; published before: 92 projects):
 
-## What the release notes must say
-
-- **Cache:** after the update, some tasks run once more than before. A task now runs again when a variable changes that its files read in other ways than `process.env.X` or `os.environ["X"]`, when a script or a `Makefile` that its command calls changes, also beside explicit `inputs`, and when git answers something else than before.
-- **Python fixes:** `rasp lint --fix` leaves a few places alone that it changed before (`F841`, `B009`, `B010`, `I001`, `PLR0402` and others, only in files where the fix can break a type check, a waiting `try` or a copied part). `--unsafe-fixes` still does them.
-- **`rasp config migrate`:** whoever moved a flat ESLint config with a prerelease should look whether `rasp lint` reads their files, or move once more: an entry with its own `ignores` could take every JavaScript file out of the check. The command names what it does not move or what finds more or less than before, for Biome, ESLint, Flake8 and the configs that it does not know.
-- **`rasp config migrate` does not compare with ESLint itself.** It says so now. Run ESLint once more before you remove it.
-- **`biome/no-redundant-use-strict`** is quiet in a CommonJS package.
-- **`rasp run`** does not wait any more for a pipe or a device that a command names.
+- All 307 tasks end with the exit code that they have without rasp, 145 of them failing ones.
+- 1026 planted changes could be judged: a source, a config, a lockfile, a file outside of the package, a variable, a setting, another version of the tool, a file that the task writes itself, a killed run, two runs at once, a process left behind. None gives a wrong or a hidden result. 30 more belong to 5 projects whose task is never cached.
+- 290 tasks print the same. In the other 17 the lines differ by times, by order or by a time limit on the busy machine.
+- `rasp ci import` reads the CI of 72 of 75 projects, and all 147 imported tasks that ran end as they do without rasp.
 
 **4. Speed.** `scripts/bench.py count` against the base found two things that no test shows: `rasp lint` parsed every Python file with a finding once more (30.7% more instructions in a Python project, repaired), and `LD_PRELOAD` in the cache key (see above, taken out again). The run with the repaired program follows.
 
