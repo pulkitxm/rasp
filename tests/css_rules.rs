@@ -550,3 +550,22 @@ fn the_values_of_a_tailwind_utility_can_stand_together() {
     let found = places("css-duplicate-custom-properties", two);
     assert_eq!(found, ["1:17", "1:41"]);
 }
+
+#[test]
+fn an_escape_that_the_text_needs_stays() {
+    nothing_found(
+        "css-useless-escape-in-string",
+        &[
+            "a::after { content: \"\\2b1d\\ \"; }\n",
+            "a::after { content: \"\\01f600\\ b\"; }\n",
+            "a::after { content: \"<\\/style>\"; }\n",
+        ],
+    );
+    each_found(
+        "css-useless-escape-in-string",
+        &[
+            ("a::after { content: \"b\\ c\"; }\n", "1:23"),
+            ("a::after { content: \"b\\/c\"; }\n", "1:23"),
+        ],
+    );
+}

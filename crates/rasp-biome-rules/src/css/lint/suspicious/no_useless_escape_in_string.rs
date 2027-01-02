@@ -49,6 +49,15 @@ declare_lint_rule! {
     /// }
     /// ```
     ///
+    /// A space directly behind an escape with digits ends that escape, so a space that the page
+    /// shows needs its own escape:
+    ///
+    /// ```css
+    /// a::after {
+    ///   content: "\2b1d\ "
+    /// }
+    /// ```
+    ///
     pub NoUselessEscapeInString {
         version: "2.0.0",
         name: "noUselessEscapeInString",
@@ -103,11 +112,32 @@ impl Rule for NoUselessEscapeInString {
     }
 }
 
+/// Tells whether the escape at `index` changes the text, or the page around it: a space behind an
+/// escape with digits would end that escape, and `</style` would end the element.
+fn is_needed_escape(bytes: &[u8], index: usize) -> bool {
+    let before = bytes.get(..index).unwrap_or_default();
+    match bytes.get(index + 1) {
+        Some(b' ' | b'\t' | b'\x0c') => {
+            let digits = before
+                .iter()
+                .rev()
+                .take(6)
+                .take_while(|byte| byte.is_ascii_hexdigit())
+                .count();
+            digits > 0 && before.iter().rev().nth(digits) == Some(&b'\\')
+        }
+        Some(b'/') => before.last() == Some(&b'<'),
+        _ => false,
+    }
+}
+
 /// Returns the index in `str` of the first useless escape.
 fn next_useless_escape(str: &str, quote: u8) -> Option<usize> {
+    let bytes = str.as_bytes();
     let mut it = str.bytes().enumerate();
     while let Some((i, c)) = it.next() {
         if c == b'\\'
+            && !is_needed_escape(bytes, i)
             && let Some((_, c)) = it.next()
         {
             match c {
