@@ -159,7 +159,8 @@ impl Around {
         let name = stamp.map(|stamp| format!("{stamp:016x} {}", path.display()));
         let kept = name.as_ref().and_then(|name| {
             self.tools(|tools| {
-                let digest = tools.before.get(name)?.clone();
+                let known = tools.before.get(name).or_else(|| tools.used.get(name));
+                let digest = known?.clone();
                 drop(tools.used.insert(name.clone(), digest.clone()));
                 Some(digest)
             })
@@ -495,6 +496,25 @@ mod tests {
         assert_ne!(around.together(vec![shell]).unwrap(), first);
         assert_ne!(around.together(vec![terraform, shell]).unwrap(), both);
         assert_ne!(around.settings_in(folder.path()).unwrap(), settings);
+    }
+
+    #[test]
+    fn a_tool_is_read_once_in_a_run() {
+        let folder = tempfile::tempdir().unwrap();
+        let tool = folder.path().join("kettle");
+        std::fs::write(&tool, "kettle").unwrap();
+        _ = wait_until_settled(&tool);
+        let around = Around::new(folder.path());
+        let first = around.digest_of_a_tool(&tool).unwrap();
+        _ = around.tools(|tools| {
+            for digest in tools.used.values_mut() {
+                assert_eq!(*digest, first);
+                "kept".clone_into(digest);
+            }
+        });
+        assert_eq!(around.digest_of_a_tool(&tool).unwrap(), "kept");
+        std::fs::write(&tool, "kettles").unwrap();
+        assert_ne!(around.digest_of_a_tool(&tool).unwrap(), "kept");
     }
 
     #[test]

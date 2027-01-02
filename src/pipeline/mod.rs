@@ -954,6 +954,8 @@ struct Scheduler<'a> {
     printer: Printer,
     keys: Vec<Option<String>>,
     early: Vec<Option<String>>,
+    has_changed: bool,
+    put_off: BTreeSet<usize>,
     setups: Setups,
     hashes: Hashes,
     unread: BTreeMap<usize, String>,
@@ -1135,10 +1137,31 @@ impl Scheduler<'_> {
     fn learn(&mut self, index: usize, key: Option<String>, find: HowToFind) -> Result<()> {
         let is_behind = key.is_some() && self.setups.are_in_front_of(index);
         self.remember(index, key);
-        if is_behind {
-            let early = self.early_key(index, self.base.clone().as_ref(), find)?;
-            if let Some(slot) = self.early.get_mut(index) {
-                *slot = early;
+        if is_behind && !self.has_changed {
+            _ = self.put_off.insert(index);
+        } else if is_behind {
+            self.learn_early(index, find)?;
+        }
+        Ok(())
+    }
+
+    fn learn_early(&mut self, index: usize, find: HowToFind) -> Result<()> {
+        let early = self.early_key(index, self.base.clone().as_ref(), find)?;
+        if let Some(slot) = self.early.get_mut(index) {
+            *slot = early;
+        }
+        Ok(())
+    }
+
+    fn before_a_change(&mut self) -> Result<()> {
+        self.has_changed = true;
+        let put_off = std::mem::take(&mut self.put_off);
+        if put_off.is_empty() {
+            return Ok(());
+        }
+        for index in self.graph.levels.iter().flatten().copied() {
+            if put_off.contains(&index) && self.keys.get(index).is_some_and(Option::is_some) {
+                self.learn_early(index, usable_key)?;
             }
         }
         Ok(())
@@ -1431,15 +1454,18 @@ impl Scheduler<'_> {
         &mut self,
         index: usize,
         node: &Node,
-        key: &str,
+        key: Option<&String>,
         out: &mut dyn std::io::Write,
     ) -> Result<Option<Outcome>> {
-        if self.force {
+        let Some(key) = key.filter(|_| !self.force) else {
             return Ok(None);
-        }
+        };
         let Some(mut record) = self.cache.load(key) else {
             return Ok(None);
         };
+        if !node.spec.outputs.is_empty() {
+            self.before_a_change()?;
+        }
         loop {
             match self.cache.restore(node, &record) {
                 Ok(0) => break,
@@ -1468,7 +1494,7 @@ impl Scheduler<'_> {
             }
         }
         self.note_outputs(index, node, &record);
-        if record.key != key {
+        if record.key != *key {
             self.setups.found_without(index);
             if let Some(slot) = self.keys.get_mut(index) {
                 *slot = Some(record.key);
@@ -1560,6 +1586,7 @@ impl Scheduler<'_> {
                     return Ok(Next::Done);
                 }
             }
+            self.before_a_change()?;
             setup::forget(&self.cache, node);
         } else {
             let key = if self.use_cache {
@@ -1571,11 +1598,15 @@ impl Scheduler<'_> {
             if !node.spec.outputs.is_empty() {
                 self.files = Files::Changed;
             }
-            for key in [key, self.early_of(index)].into_iter().flatten() {
-                if let Some(outcome) = self.cached(index, node, &key, out)? {
-                    self.finish(out, index, outcome)?;
-                    return Ok(Next::Done);
-                }
+            let mut found = self.cached(index, node, key.as_ref(), out)?;
+            if found.is_none() {
+                self.before_a_change()?;
+                let early = self.early_of(index);
+                found = self.cached(index, node, early.as_ref(), out)?;
+            }
+            if let Some(outcome) = found {
+                self.finish(out, index, outcome)?;
+                return Ok(Next::Done);
             }
             if !undemanded.is_empty() {
                 self.demand(&undemanded);
@@ -1640,10 +1671,9 @@ impl Scheduler<'_> {
         self.end(message.index, is_done && may_have_brought);
         let doubt = self.doubt(message.index, &finished.passing);
         let after = after.filter(|_| doubt.is_none());
-        let (before, after) = match self.known_by_itself(message.index, after.as_ref())? {
-            Some(key) => (Some(key.clone()), Some(key)),
-            None => (before, after),
-        };
+        let (before, after) = self
+            .known_by_itself(message.index, after.as_ref())?
+            .map_or((before, after), |key| (Some(key.clone()), Some(key)));
         if finished.success && after != before {
             self.remember(message.index, None);
             if is_done {
@@ -1933,6 +1963,8 @@ pub(crate) fn execute(
         },
         keys: vec![None; graph.nodes.len()],
         early: vec![None; graph.nodes.len()],
+        has_changed: false,
+        put_off: BTreeSet::new(),
         setups: Setups::new(graph),
         hashes: Hashes::new(),
         unread: BTreeMap::new(),
