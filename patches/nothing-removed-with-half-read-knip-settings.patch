@@ -1,4 +1,4 @@
-From 19ff575bb1e66c9979b87e0234f2da46a2308e91 Mon Sep 17 00:00:00 2001
+From 4caabbf429d8073400ba6ae78b076f18868e34e2 Mon Sep 17 00:00:00 2001
 From: Pulkit <kpulkit15234@gmail.com>
 Date: Sat, 2 Jan 2027 11:52:28 +0000
 Subject: [PATCH] Remove nothing when knip settings are read only in part
@@ -119,7 +119,7 @@ index c57a495f..3890dc4b 100644
  }
  
 diff --git a/src/deadcode/js/parse.rs b/src/deadcode/js/parse.rs
-index dbf2518e..3443eeb0 100644
+index dbf2518e..2f1f19a1 100644
 --- a/src/deadcode/js/parse.rs
 +++ b/src/deadcode/js/parse.rs
 @@ -10,12 +10,12 @@ use std::path::Path;
@@ -132,12 +132,12 @@ index dbf2518e..3443eeb0 100644
 -    RegExpFlags, Statement, StaticMemberExpression, TSEnumMemberName, TSModuleReference,
 -    TSQualifiedName, TSType, TSTypeName, TSTypeOperatorOperator, TSTypeQuery, TSTypeQueryExprName,
 -    VariableDeclarator,
-+    Argument, ArrayExpression, ArrayExpressionElement, BinaryOperator, BindingPattern, Comment,
-+    Declaration, ExportDefaultDeclarationKind, Expression, ImportDeclarationSpecifier,
-+    ImportOrExportKind, JSXMemberExpression, JSXMemberExpressionObject, ModuleExportName,
-+    ObjectPropertyKind, Program, PropertyKey, RegExpFlags, Statement, StaticMemberExpression,
-+    TSEnumMemberName, TSModuleReference, TSQualifiedName, TSType, TSTypeName,
-+    TSTypeOperatorOperator, TSTypeQuery, TSTypeQueryExprName, VariableDeclarator,
++    Argument, ArrayExpressionElement, BinaryOperator, BindingPattern, Comment, Declaration,
++    ExportDefaultDeclarationKind, Expression, ImportDeclarationSpecifier, ImportOrExportKind,
++    JSXMemberExpression, JSXMemberExpressionObject, ModuleExportName, ObjectPropertyKind, Program,
++    PropertyKey, RegExpFlags, Statement, StaticMemberExpression, TSEnumMemberName,
++    TSModuleReference, TSQualifiedName, TSType, TSTypeName, TSTypeOperatorOperator, TSTypeQuery,
++    TSTypeQueryExprName, VariableDeclarator,
  };
  use oxc_ast_visit::{Visit, walk};
  use oxc_parser::Parser;
@@ -262,7 +262,7 @@ index dbf2518e..3443eeb0 100644
  }
  
 +fn list_to_json<'e, 'a>(
-+    array: &'e ArrayExpression<'a>,
++    array: &'e oxc_ast::ast::ArrayExpression<'a>,
 +    scope: &Scope<'_, 'e, 'a>,
 +    depth: u8,
 +) -> Json {
