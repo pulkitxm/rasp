@@ -42,10 +42,6 @@ fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
-fn code_of(line: &str) -> &str {
-    line.split('#').next().unwrap_or(line)
-}
-
 fn module_of(text: &str) -> Option<(usize, Vec<String>)> {
     let text: String = text.chars().filter(|c| !c.is_whitespace()).collect();
     let named = text.trim_start_matches('.');
@@ -62,25 +58,53 @@ fn first_word(text: &str) -> Option<String> {
     word.chars().all(is_word).then(|| word.to_owned())
 }
 
+fn imports_again(line: &str) -> bool {
+    line.split(|c| !is_word(c)).any(|word| word == "import")
+}
+
 fn statement(text: &str) -> String {
     let mut whole = String::new();
     let mut is_open = false;
-    for line in text.lines() {
-        let line = code_of(line).trim_end();
+    let mut rest = text;
+    loop {
+        let (line, after) = rest.split_at(rest.find(['\n', '#', ';']).unwrap_or(rest.len()));
+        if !whole.is_empty() && imports_again(line) {
+            break;
+        }
+        let line = line.trim_end();
         is_open |= line.contains('(');
         let (line, goes_on) = line
             .strip_suffix('\\')
             .map_or((line, false), |line| (line, true));
-        whole.push_str(line.split(';').next().unwrap_or(line));
+        whole.push_str(line);
         whole.push(' ');
-        if line.contains(')') || !is_open && !goes_on {
+        if line.contains(')') || !is_open && !goes_on || after.starts_with(';') {
             break;
         }
+        let Some((_, next)) = after.split_once('\n') else {
+            break;
+        };
+        rest = next;
     }
     whole
 }
 
+fn starts_of_lines(text: &str) -> Vec<usize> {
+    let mut starts = vec![0];
+    let mut goes_on = false;
+    let mut at = 0;
+    for line in text.split_inclusive('\n') {
+        if !goes_on {
+            starts.push(at);
+        }
+        goes_on = line.trim_end_matches(['\r', '\n']).ends_with('\\');
+        at += line.len();
+    }
+    starts
+}
+
 fn imports_in(text: &str) -> Vec<Import> {
+    let starts = starts_of_lines(text);
     let mut all = Vec::new();
     for at in memmem::find_iter(text.as_bytes(), "import") {
         let (Some(before), Some(after)) = (text.get(..at), text.get(at + "import".len()..)) else {
@@ -91,6 +115,10 @@ fn imports_in(text: &str) -> Vec<Import> {
         }
         let names = statement(after);
         let names = names.trim().trim_start_matches('(').trim_end_matches(')');
+        let line = starts.partition_point(|start| *start <= at);
+        let line = starts.get(line.saturating_sub(1)).copied();
+        let before = before.get(line.unwrap_or_default()..).unwrap_or_default();
+        let before = before.rsplit(';').next().unwrap_or(before);
         let module = before.rfind("from").map(|from| {
             let module = before.get(from + "from".len()..).unwrap_or_default();
             module.replace("\\\r\n", " ").replace("\\\n", " ")
@@ -304,6 +332,15 @@ mod tests {
             ("from b \\\n    import f\n", (0, "b", named(&["f"]))),
             ("import a.b as c\n", (0, "a", named(&["b"]))),
             ("import b; b.f()\n", (0, "", named(&["b"]))),
+            (
+                "from b import (\r\n    f,\r\n    important,\r\n)\r\n",
+                (0, "b", named(&["f", "important"])),
+            ),
+            (
+                "from \\\r\n  b \\\r\n  import f\r\n",
+                (0, "b", named(&["f"])),
+            ),
+            ("x = 1; from b import f\n", (0, "b", named(&["f"]))),
         ] {
             let (above, module, names) = expected;
             assert_eq!(read(text), [(above, module.to_owned(), names)], "{text}");
@@ -317,6 +354,26 @@ mod tests {
             let first = (0, "b".to_owned(), named(&["f"]));
             let second = (0, String::new(), named(&["c"]));
             assert_eq!(read(text), [first, second], "{text}");
+        }
+    }
+
+    fn slowest(text: &str) -> std::time::Duration {
+        let started = std::time::Instant::now();
+        std::hint::black_box(imports_in(text));
+        started.elapsed()
+    }
+
+    #[test]
+    fn many_imports_take_time_in_proportion_to_their_number() {
+        for line in [
+            "import a.b\n",
+            "import a; ",
+            "import (\n",
+            "from b import f\n",
+        ] {
+            let text = line.repeat(200_000);
+            let time = slowest(&text);
+            assert!(time.as_secs() < 10, "{line}: {time:?}");
         }
     }
 }
