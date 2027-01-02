@@ -8,7 +8,7 @@ use biome_console::markup;
 use biome_js_factory::make;
 use biome_js_syntax::{
     AnyFunctionLike, AnyJsExpression, AnyJsFunction, AnyJsFunctionBody, AnyJsRoot, JsDirective,
-    JsDirectiveList, JsExport, JsSyntaxToken, T, export_ext::AnyJsExported,
+    JsDirectiveList, JsExport, JsSyntaxKind, JsSyntaxToken, T, export_ext::AnyJsExported,
 };
 use biome_rowan::{AstNode, AstNodeList, BatchMutationExt, TokenText};
 use biome_rule_options::use_react_async_server_function::UseReactAsyncServerFunctionOptions;
@@ -142,6 +142,9 @@ impl Rule for UseReactAsyncServerFunction {
 
     fn action(ctx: &RuleContext<Self>, _state: &Self::State) -> Option<JsRuleAction> {
         let node = ctx.query();
+        if returns_no_promise(node) {
+            return None;
+        }
         let mut mutation = ctx.root().begin();
 
         match node {
@@ -356,4 +359,16 @@ fn function_binding_name(function: &AnyJsFunction) -> Option<TokenText> {
         .name_token()
         .ok()
         .map(|token| token.token_text_trimmed())
+}
+
+fn returns_no_promise(function: &AnyFunctionLike) -> bool {
+    function.syntax().children().any(|child| {
+        child.kind() == JsSyntaxKind::TS_RETURN_TYPE_ANNOTATION
+            && !child
+                .text_trimmed()
+                .to_string()
+                .trim_start_matches(':')
+                .trim_start()
+                .starts_with("Promise<")
+    })
 }
