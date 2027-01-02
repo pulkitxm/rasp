@@ -39,7 +39,44 @@ In work. Everything below was found with earlier states, against the released 0.
 39. Wrongly cached, low: an alias of tsconfig that begins with a colon (`":s/*"`), because `after_quotes` in names.rs leaves such names out (0.1.10 is wrong there too).
 40. For whoever joins the far folders: fd851899 resolves every target of an alias at once (`Aliases::of`), so the support of a star inside of a path (`"@x/*": ["../*/src"]`, `follow_stars`) of 604da5e5 is lost when its version is taken whole. tests/pipeline_far_edges.rs, `a_name_with_a_star_inside_of_its_path_counts`, shows it. This and the wrong cached of the wide alias speak for the fallback: 604da5e5 with my patch, and from fd851899 only the system folders, the doubts from above and the remembered Cargo.toml.
 
+41. **Worse than 0.1.10: a real run, not only the plan.** Each task of a run works out its key anew, and the memory of far folders is emptied after each finished task (`hashes.clear()` in `complete`, then `far.forget()` in `node_key`). `rasp run build` with tasks that do nothing:
+
+| | 0.1.10 | 93b3b12e | 604da5e5 with the patch for aliases |
+| --- | --- | --- | --- |
+| tidy Nx, 200 libraries, first run | 0.3 s | 12.4 s | 4.0 s |
+| the same, all cached | 0.09 s | 1.3 s | 0.35 s |
+| Cargo workspace, 500 crates, first run | 3.5 s | 16.8 s | 15.3 s |
+| the same, all cached | 0.24 s | 0.8 s | 1.1 s |
+
+That is 20 to 25 ms more for each task of a first run, beside tasks that take seconds themselves. I would let it go out with a sentence in the notes, but not the 62 ms per task and the cubic growth without the patch.
+42. The long line of point 33: with 604da5e5 4.0 s and 100 MB (0.1.10: 0.1 s and 26 MB). No longer endless; a page of this kind is rare.
+
 clippy at c4f9b8d8 and 604da5e5 is red, all three in src/fmt/biome/kept.rs: line 189 `line_after` (similar_names), line 177 unsequenced read of `at` in the condition of the loop (mixed_read_write_in_expression), line 241 `wanted: Vec<Comment>` is not consumed (needless_pass_by_value).
+
+## The three questions, final numbers at 93b3b12e
+
+**1. Does `rasp fmt` still lose or change anything?** Practically no. Against 0.1.10, all languages:
+
+| Style | Files | Changed | Different from 0.1.10 | Second run changes |
+| --- | --- | --- | --- | --- |
+| default | 38,909 | 26,281 | 13 | 0 |
+| biome.json `{}` | 18,860 web files | 11,263 | 3 | 0 |
+| .prettierrc | 18,860 web files | 16,826 | 9 | 0 |
+
+No file of a public project comes out differently. The differences are repairs seen in the test files of rasp itself (`{:then}`, test tables, `static const`, Javadoc), 3 SQL templates whose dialect depends on the files beside them, and 2 config files that had another name in the older run. A comment at a random place between two tokens: 19,842 + 9,600 + 14,607 variants, never gone, the second run changes nothing; in Biome style 32 differ, 30 were looked at, in 29 of them 0.1.10 lost the comment. Left are point 22 (the type of a `declare` property, only Biome style, as in 0.1.10) and point 34 (exit code).
+
+**2. Is a cached task ever wrong, and is the cache still used?** Random projects (136, with 2,044 changes and 8,877 observations), compared with what each task really reads:
+
+| | 0.1.10 | 93b3b12e |
+| --- | --- | --- |
+| wrongly cached, in git, dependency written in a manifest | 1,125 of 2,600 | 7 |
+| wrongly cached, outside of git | 409 | 45 |
+| runs again without need, in git | 54 of 3,674 (1.5 %) | 163 (4.4 %) |
+| a second run of a real package is cached | 132 of 132 | 130 of 132 |
+
+60 more projects against `--force` in a copy: 949 comparisons, none different. So it is far more right than 0.1.10, and still reused; the price is time (points 10, 37, 41).
+
+**3. Is anything green although it is broken, or does a fix lose something?** Better than 0.1.10 everywhere except point 32, for which the patch is there. 3,207 public components with a planted `debugger` in 5 forms: 0 missed, 0 damaged. Comments in JavaScript and TypeScript with all fixes on: 18,311 files, none lost (0.1.10: thousands). Still open and old: points 23, 24, 25, 26, 17 and 38.
 
 ## State 06164c93 (built by me, 11:00 UTC)
 
