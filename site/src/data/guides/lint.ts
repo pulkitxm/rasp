@@ -314,7 +314,7 @@ const guide: CommandGuide = {
             ],
             [
               "`[lint.links]`",
-              '`online = true` checks web links on every run. `max_cache_age` (`"1d"`), `max_concurrency` (`16`), `host_concurrency` (`4`), `host_request_interval` (`"100ms"`), `max_retries` (`2`) and `timeout` (`20` seconds) tune the online check. `private_hosts` names the hosts in a private network that rasp may ask, such as `["localhost"]`; without it rasp asks none. A link such as `/guide/`, from the root of a site, is checked only when `root_dir = "site"` names the folder that the site starts from, seen from the folder of this `rasp.toml`.',
+              '`online = true` checks web links on every run. `max_cache_age` (`"1d"`), `max_concurrency` (`16`), `host_concurrency` (`4`), `host_request_interval` (`"100ms"`), `max_retries` (`2`) and `timeout` (`20` seconds) tune the online check. `private_hosts` names the hosts in a private network that rasp may ask, such as `["localhost"]`; without it rasp asks only those that the settings of lychee name. A link such as `/guide/`, from the root of a site, is checked only when `root_dir = "site"` names the folder that the site starts from, seen from the folder of this `rasp.toml`.',
             ],
             [
               "`[sql]`",

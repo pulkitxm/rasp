@@ -945,7 +945,7 @@ It also reads the variable in `"Zeile $Ωl"` as text, because the name starts wi
 
 ## PHP: only the parts of a mago config that rasp uses are checked
 
-mago 1.66.3 refuses to run when `mago.toml` has a wrong key anywhere. rasp reads the parts that decide its answer, so a wrong key in `[linter]` or `[analyzer]` does not stop `rasp fmt`, and one in `[formatter]`, `[analyzer]` or `[guard]` does not stop `rasp lint`.
+mago 1.66.3 refuses to run when `mago.toml` has a wrong key anywhere. rasp reads the parts that decide its answer, so a wrong key in `[linter]` or `[analyzer]` does not stop `rasp fmt`, and one in `[analyzer]` or `[guard]` does not stop `rasp lint`.
 
 ## PHP: a file mago cannot finish is left as it is
 
@@ -3262,7 +3262,7 @@ Some fixes rasp applies, but not everywhere:
 | `no-redundant-readonly`                            | when `readonly` stands alone, as in `__construct(readonly int $x)`: without it, the class loses the property `$x`           |
 | `combine-consecutive-issets`, `no-redundant-isset` | when a comment stands between the parts, which the fix would delete                                                         |
 | `no-redundant-use`                                 | in a Blade template: mago does not see that `@if ($user instanceof User)` in the page uses the import                       |
-| `array-style`, `explicit-nullable-param`           | when the nearest `composer.json` allows a PHP that cannot read `[1]` (5.3) or `?A` (7.0), also with a mago config           |
+| `array-style`, `explicit-nullable-param`           | when the nearest `composer.json`, or a missing one, allows a PHP that cannot read `[1]` (5.3) or `?A` (7.0), also with a mago config           |
 | `explicit-octal`, `readable-literal`               | likewise for `0o755` (PHP 8.0) and `1_000_000` (PHP 7.3)                                                                    |
 | `sensitive-parameter`                              | likewise for `#[\SensitiveParameter]` (PHP 7.4)                                                                             |
 
@@ -4137,7 +4137,7 @@ to another host, headers and passwords of the first one are not sent. An
 address in a private network, such as `http://localhost:3000`, is only asked when
 a setting names its host; otherwise a warning counts its links, where lychee
 asks each of them.
-For a mail address rasp looks at its form and at the mail servers of its domain
+With `include_mail = true`, rasp looks at the form of a mail address and at the mail servers of its domain
 and never talks to one of them. Tests: `crates/rasp-links/tests/web.rs`.
 
 ## GitHub Actions: `shell: python` steps are checked with the Pyflakes rules of ruff
