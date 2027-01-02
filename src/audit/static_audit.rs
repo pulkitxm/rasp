@@ -186,6 +186,41 @@ impl Emitter<'_> {
     }
 }
 
+struct Lines {
+    tags: Vec<Option<markup::Tag>>,
+    next: usize,
+}
+
+impl Lines {
+    fn of(source: &str, tag: &str) -> Self {
+        let tags = markup::parsed_tags(source, &|name| name == tag);
+        Self {
+            tags: tags.into_iter().map(Some).collect(),
+            next: 0,
+        }
+    }
+
+    fn line(&mut self, element: &ElementRef<'_>) -> usize {
+        const FAR: usize = 200;
+        while self.tags.get(self.next).is_some_and(Option::is_none) {
+            self.next += 1;
+        }
+        let left = self.tags.get_mut(self.next..).unwrap_or_default();
+        let is_same = |tag: &markup::Tag| {
+            let attributes = || element.value().attrs();
+            attributes().count() == tag.attributes.len()
+                && attributes().all(|(name, value)| tag.get(name) == Some(value))
+        };
+        let same = left
+            .iter()
+            .take(FAR)
+            .position(|tag| tag.as_ref().is_some_and(is_same));
+        left.get_mut(same.unwrap_or(0))
+            .and_then(Option::take)
+            .map_or(1, |tag| tag.line)
+    }
+}
+
 fn tag_lines(source: &str, tag: &str) -> Vec<usize> {
     markup::parsed_tags(source, &|name| name == tag)
         .into_iter()
@@ -298,9 +333,9 @@ fn document_rules(emitter: &mut Emitter<'_>, document: &Html, source: &str) {
             "page has no <title> or it is empty".to_owned(),
         );
     }
-    let metas = tag_lines(source, "meta");
+    let mut metas = Lines::of(source, "meta");
     let viewport = elements(document, "meta")
-        .zip(metas.iter().copied().chain(std::iter::repeat(1)))
+        .map(|meta| (meta, metas.line(&meta)))
         .find(|(meta, _)| {
             attr(meta, "name").is_some_and(|name| name.eq_ignore_ascii_case("viewport"))
         });
@@ -340,9 +375,9 @@ fn document_rules(emitter: &mut Emitter<'_>, document: &Html, source: &str) {
 }
 
 fn image_rules(emitter: &mut Emitter<'_>, document: &Html, source: &str) {
-    let lines = tag_lines(source, "img");
-    for (index, image) in elements(document, "img").enumerate() {
-        let line = lines.get(index).copied().unwrap_or(1);
+    let mut lines = Lines::of(source, "img");
+    for image in elements(document, "img") {
+        let line = lines.line(&image);
         let name = attr(&image, "src")
             .or_else(|| attr(&image, "srcset"))
             .unwrap_or("image");
@@ -374,8 +409,9 @@ fn blocking_rules(
     source: &str,
     resolve: &dyn Fn(&str) -> Option<u64>,
 ) {
-    let script_lines = tag_lines(source, "script");
-    for (index, script) in elements(document, "script").enumerate() {
+    let mut script_lines = Lines::of(source, "script");
+    for script in elements(document, "script") {
+        let line = script_lines.line(&script);
         let Some(src) = attr(&script, "src") else {
             continue;
         };
@@ -386,17 +422,18 @@ fn blocking_rules(
         if !deferred && runs_as_script(&script) && in_head(&script) {
             emitter.emit(
                 "render-blocking-script",
-                script_lines.get(index).copied().unwrap_or(1),
+                line,
                 format!("<script src=\"{src}\"> in <head> blocks rendering; add defer or async"),
             );
         }
     }
-    let link_lines = tag_lines(source, "link");
+    let mut link_lines = Lines::of(source, "link");
     let base = elements(document, "base").find_map(|base| attr(&base, "href"));
     let mut blocking_bytes = 0;
     let mut first_line = None;
     let mut sheets = 0;
-    for (index, link) in elements(document, "link").enumerate() {
+    for link in elements(document, "link") {
+        let line = link_lines.line(&link);
         let is_sheet = attr(&link, "rel").is_some_and(|rel| {
             rel.split_ascii_whitespace()
                 .any(|r| r.eq_ignore_ascii_case("stylesheet"))
@@ -411,7 +448,7 @@ fn blocking_rules(
         if let Some(size) = resolve(&based(base, href)) {
             blocking_bytes += size;
             sheets += 1;
-            _ = first_line.get_or_insert_with(|| link_lines.get(index).copied().unwrap_or(1));
+            _ = first_line.get_or_insert(line);
         }
     }
     let limit = emitter.config.limits.blocking_css;
@@ -811,6 +848,32 @@ mod tests {
         ] {
             let link = format!("rel=\"stylesheet\" media=\"{media}\"");
             assert_eq!(!page(&link).is_empty(), blocks, "{media}");
+        }
+    }
+
+    #[test]
+    fn a_tag_that_the_browser_moves_or_a_closed_title_keeps_the_line() {
+        let images = "<!doctype html><table>\n<tr><td><img src=cell.png width=1 height=1></td></tr>\n<img src=moved.png width=1 height=1 alt=x>\n</table>\n<img src=last.png width=1 height=1>";
+        assert_eq!(
+            rules(&format!("{images}<title>x</title>"))
+                .into_iter()
+                .filter(|(rule, _)| rule == "image-alt")
+                .map(|(_, line)| line)
+                .collect::<Vec<_>>(),
+            [2, 5]
+        );
+        for closed in ["<title/>", "<style />", "<script href=\"a.js\"/>"] {
+            let html = format!(
+                "<svg>{closed}</svg>\n<img src=a.png width=1 height=1>\n<p><title>x</title><style></style><script></script></p>\n<img src=b.png alt=x>"
+            );
+            assert_eq!(
+                rules(&html),
+                [
+                    ("image-alt".to_owned(), 2),
+                    ("image-dimensions".to_owned(), 4)
+                ],
+                "{closed}"
+            );
         }
     }
 
