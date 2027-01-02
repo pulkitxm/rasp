@@ -34,6 +34,11 @@ In work. Everything below was found with earlier states, against the released 0.
 35. `lint --fix` on 7,807 Python files of 26 public projects with 06164c93: 3,532 changed, all still compile. `except ImportError: import json` becomes `pass`; the official ruff 0.17.8 and 0.1.10 do the same.
 36. Real packages, second run, with 93b3b12e: 130 of 132 cached, the other two are react-native and react-native-skia.
 
+37. **Worse than 0.1.10, serious.** Time in a Cargo workspace whose crates stand in `[workspace.dependencies]`: `rasp plan` needs with 500 crates 0.35 s before and 2.2 s now, with 1,000 crates 1.5 to 2.0 s and 10 s, with 2,000 crates it had not ended after 45 s. `crates_above` in src/workspaces/far/above.rs parses the Cargo.toml at the top again for every crate. Keep the parsed table. fd851899 of the far folders does that (`table` in once.rs), my patch does not.
+38. Old gap, deletes files in use: `deadcode --fix --allow-remove-files` with a knip.ts or knip.js whose lists hold a spread, `map`, an import or `push`: `entry: ["src/index.js", ...jobs]` loses `jobs` without a word and deletes `jobs/*.js`. `to_json` in src/deadcode/js/parse.rs drops what it cannot evaluate. It should refuse to remove files then.
+39. Wrongly cached, low: an alias of tsconfig that begins with a colon (`":s/*"`), because `after_quotes` in names.rs leaves such names out (0.1.10 is wrong there too).
+40. For whoever joins the far folders: fd851899 resolves every target of an alias at once (`Aliases::of`), so the support of a star inside of a path (`"@x/*": ["../*/src"]`, `follow_stars`) of 604da5e5 is lost when its version is taken whole. tests/pipeline_far_edges.rs, `a_name_with_a_star_inside_of_its_path_counts`, shows it. This and the wrong cached of the wide alias speak for the fallback: 604da5e5 with my patch, and from fd851899 only the system folders, the doubts from above and the remembered Cargo.toml.
+
 clippy at c4f9b8d8 and 604da5e5 is red, all three in src/fmt/biome/kept.rs: line 189 `line_after` (similar_names), line 177 unsequenced read of `at` in the condition of the loop (mixed_read_write_in_expression), line 241 `wanted: Vec<Comment>` is not consumed (needless_pass_by_value).
 
 ## State 06164c93 (built by me, 11:00 UTC)
