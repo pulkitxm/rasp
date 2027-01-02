@@ -1828,10 +1828,18 @@ fn extract_writes_placeholders_as_the_library_reads_them() {
     let double = "Hello {{name}}, welcome";
     for (package, catalog, expected) in [
         (r#"{"dependencies":{"react-i18next":"15"}}"#, "{}", double),
-        (r#"{"dependencies":{"i18next":"23"}}"#, r#"{"b":"{x}"}"#, double),
+        (
+            r#"{"dependencies":{"i18next":"23"}}"#,
+            r#"{"b":"{x}"}"#,
+            double,
+        ),
         ("{}", r#"{"b":"Hi {{who}}"}"#, double),
         ("{}", "{}", single),
-        (r#"{"dependencies":{"i18next":"23","i18next-icu":"2"}}"#, "{}", single),
+        (
+            r#"{"dependencies":{"i18next":"23","i18next-icu":"2"}}"#,
+            "{}",
+            single,
+        ),
         (r#"{"dependencies":{"next-intl":"3"}}"#, "{}", single),
     ] {
         let (catalog, component, _) = extracted(package, catalog, card);
@@ -1897,4 +1905,25 @@ fn a_bar_in_quotes_is_no_plural_form_of_vue() {
     write(d, "locales/en.json", r#"{"a":"Yes {'|'} no, {name}"}"#);
     write(d, "locales/de.json", r#"{"a":"Ja {'|'} nein, {name}"}"#);
     drop(code(d, &["i18n", "check"], 0));
+}
+
+#[test]
+fn a_named_placeholder_may_occur_once_or_twice() {
+    let dir = project();
+    let d = dir.path();
+    let en = r#"{"a":"The {name} is in. Add another {name}?","b":"{name} is here","c":"%(n)s","d":"%s of %s","e":"{x} {y}"}"#;
+    let de = r#"{"a":"{name} ist drin. Noch etwas?","b":"{name} ist hier, {name}!","c":"%(n)s, %(n)s?","d":"%s davon","e":"{x} {x}"}"#;
+    write(d, "locales/en.json", en);
+    write(d, "locales/de.json", de);
+    let found: Vec<String> = diagnostics(d, &[], 1)
+        .into_iter()
+        .map(|(.., message)| message)
+        .collect();
+    assert_eq!(
+        found,
+        [
+            "`d`: placeholders differ from the source: missing `%2$s`",
+            "`e`: placeholders differ from the source: missing `{y}`",
+        ]
+    );
 }

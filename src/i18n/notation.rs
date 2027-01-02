@@ -166,10 +166,7 @@ mod tests {
         for (text, expected) in [
             ("Fish &amp; chips&nbsp;today", "Fish & chips\u{a0}today"),
             ("&quot;a&#39; &#x2014; &lt;b&gt;", "\"a' \u{2014} <b>"),
-            (
-                "&amp;lt; R&D; a & b &nothing;",
-                "&lt; R&D; a & b &nothing;",
-            ),
+            ("&amp;lt; R&D; a & b &nothing;", "&lt; R&D; a & b &nothing;"),
         ] {
             assert_eq!(decoded(text), expected);
         }

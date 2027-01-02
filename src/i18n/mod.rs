@@ -513,7 +513,10 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
         _ => std::collections::BTreeMap::new(),
     };
     let catalog_place = catalog.iter().map(|(path, kind, _)| (path, *kind));
-    let code_place = files.iter().take(1).map(|(path, _)| (path, formats::Kind::Json));
+    let code_place = files
+        .iter()
+        .take(1)
+        .map(|(path, _)| (path, formats::Kind::Json));
     let framework = catalog_place
         .chain(code_place)
         .find_map(|(path, kind)| discover::framework_near(&ctx.root, path, kind));
