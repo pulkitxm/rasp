@@ -909,10 +909,7 @@ impl<'a> Printer<'a, '_> {
             })
         };
         let has_pending = filled(&block.pending);
-        let destructures = block
-            .value
-            .is_some_and(|value| !pattern::is_identifier(value));
-        let has_then = filled(&block.then) || block.then.is_some() && destructures;
+        let has_then = block.then.is_some();
         let expression = self.js(block.expression, js);
         let value = self.pattern(block.value);
         let error = self.pattern(block.error);
