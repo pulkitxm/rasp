@@ -709,6 +709,12 @@ fn yaml_str(value: &Yaml, key: &str) -> Option<String> {
     })
 }
 
+fn with_merged_keys(text: &str) -> Result<Yaml, serde_yaml_ng::Error> {
+    let mut doc: Yaml = serde_yaml_ng::from_str(text)?;
+    doc.apply_merge()?;
+    Ok(doc)
+}
+
 fn yaml_list(value: &Yaml, key: &str) -> Vec<String> {
     match value.get(key) {
         Some(Yaml::String(s)) => vec![s.clone()],
@@ -1006,8 +1012,7 @@ fn lefthook(top: &Path, migration: &mut Migration) -> Result<()> {
         }
         return Ok(());
     };
-    let doc: Yaml =
-        serde_yaml_ng::from_str(&text).with_context(|| format!("invalid {}", path.display()))?;
+    let doc = with_merged_keys(&text).with_context(|| format!("invalid {}", path.display()))?;
     if doc.is_null() {
         migration.notes.push(format!(
             "{} was not imported; it sets nothing",
@@ -1473,7 +1478,7 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
     let Some(text) = read(&path)? else {
         return Ok(());
     };
-    let doc: Yaml = serde_yaml_ng::from_str(&text).context("invalid .pre-commit-config.yaml")?;
+    let doc = with_merged_keys(&text).context("invalid .pre-commit-config.yaml")?;
     let default_stages = {
         let stages = yaml_list(&doc, "default_stages");
         if stages.is_empty() {
