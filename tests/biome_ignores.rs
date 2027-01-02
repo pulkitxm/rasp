@@ -22,7 +22,7 @@ const OF_BIOME: &str = r#"{
     "rules": {
       "preset": "none",
       "a11y": { "useAltText": "error" },
-      "correctness": { "noUnusedImports": "error", "noUnusedVariables": "error" },
+      "correctness": { "noConstantCondition": "error", "noUnusedImports": "error", "noUnusedVariables": "error" },
       "complexity": { "useWhile": "error" },
       "suspicious": {
         "noConsole": "error",
@@ -281,6 +281,10 @@ fn a_migrated_project_keeps_what_its_comments_for_biome_silenced() {
             "src/c.tsx",
             "export const photos = (\n  <p>\n    {/* biome-ignore lint/a11y/useAltText: decoration */}\n    <img src=\"a.png\" />\n    <img src=\"b.png\" />\n  </p>\n);\n",
         ),
+        (
+            "src/d.ts",
+            "// biome-ignore lint/correctness/noConstantCondition: on purpose\nif (1) alert(1);\nif (2) alert(2);\n",
+        ),
         ("src/desk.ts", "export const desk = 1;\n"),
         ("src/till.ts", "export const till = 1;\n"),
     ];
@@ -302,6 +306,7 @@ fn a_migrated_project_keeps_what_its_comments_for_biome_silenced() {
             "src/b.ts:6 use-while",
             "src/b.ts:7 no-debugger",
             "src/c.tsx:5 alt-text",
+            "src/d.ts:3 no-constant-condition",
         ]
     );
 }

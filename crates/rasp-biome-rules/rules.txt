@@ -97,6 +97,7 @@ correctness/noBeforeInteractiveScriptOutsideDocument error @next =nextjs/no-befo
 correctness/noChildrenProp error recommended @react =react/no-children-prop
 correctness/noComponentHookFactories error recommended @react =biome/no-component-hook-factories
 correctness/noConstAssign error recommended =no-const-assign
+correctness/noConstantCondition error recommended =no-constant-condition
 correctness/noConstantMathMinMaxClamp error recommended =oxc/bad-min-max-func
 correctness/noConstructorReturn error recommended =no-constructor-return
 correctness/noDuplicateArgumentNames error recommended #graphql
@@ -833,6 +834,7 @@ suspicious/noImportantInKeyframe error recommended #css $css-important-in-keyfra
 suspicious/noIrregularWhitespace warn recommended =no-irregular-whitespace +css $css-irregular-whitespace
 suspicious/noJsxLeakedDollar warn @react
 suspicious/noLabelVar error recommended =no-label-var
+suspicious/noLeakedRender warn @react
 suspicious/noLoopFunc warn =no-loop-func
 suspicious/noMisleadingCharacterClass error recommended =no-misleading-character-class
 suspicious/noMisleadingInstantiator error recommended =typescript/no-misused-new
