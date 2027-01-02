@@ -783,8 +783,10 @@ pub(crate) fn check_ids<'a>(
 
 enum Takes {
     Baseline,
+    Classes,
     Count,
     Elements,
+    Lists,
     Names,
     Patterns,
     Paths,
@@ -806,10 +808,10 @@ fn options_of(rule: &str) -> &'static [(&'static str, Takes)] {
             ("allow_functions", Takes::Names),
             ("allow_media_conditions", Takes::Names),
             ("allow_properties", Takes::Names),
-            ("allow_property_values", Takes::Elements),
+            ("allow_property_values", Takes::Lists),
             ("allow_selectors", Takes::Names),
         ],
-        "css-excessive-selector-classes" => &[("max_classes", Takes::Count)],
+        "css-excessive-selector-classes" => &[("max_classes", Takes::Classes)],
         "css-deprecated-media-type" => &[("allow", Takes::Names)],
         "css-empty-source" => &[("allow_comments", Takes::Switch)],
         "css-unknown-at-rules"
@@ -854,6 +856,15 @@ fn known_options(rule: &str) -> String {
     }
 }
 
+fn holds_only_lists(value: &toml::Value) -> bool {
+    let is_list = |value: &toml::Value| {
+        let texts = value.as_array();
+        texts.is_some_and(|texts| texts.iter().all(toml::Value::is_str))
+    };
+    let table = value.as_table();
+    table.is_some_and(|table| table.values().all(is_list))
+}
+
 pub(crate) fn check_options(rule: &str, options: &toml::Table, place: &str) -> anyhow::Result<()> {
     for (key, value) in options {
         let Some((_, takes)) = options_of(rule).iter().find(|(name, _)| name == key) else {
@@ -879,6 +890,14 @@ pub(crate) fn check_options(rule: &str, options: &toml::Table, place: &str) -> a
             Takes::Count if value.as_integer().is_none_or(|count| count < 0) => {
                 "a whole number that is not negative"
             }
+            Takes::Classes
+                if value
+                    .as_integer()
+                    .is_none_or(|count| u16::try_from(count).is_err()) =>
+            {
+                "a whole number from 0 to 65535"
+            }
+            Takes::Lists if !holds_only_lists(value) => "a table with lists of strings",
             Takes::Switch if !value.is_bool() => "`true` or `false`",
             Takes::Elements if !value.is_table() => "a table",
             Takes::Patterns | Takes::Paths | Takes::Names if texts().is_none() => {
@@ -895,8 +914,10 @@ pub(crate) fn check_options(rule: &str, options: &toml::Table, place: &str) -> a
                 continue;
             }
             Takes::Baseline
+            | Takes::Classes
             | Takes::Count
             | Takes::Elements
+            | Takes::Lists
             | Takes::Names
             | Takes::Paths
             | Takes::Switch => continue,

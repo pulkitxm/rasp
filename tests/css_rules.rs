@@ -535,3 +535,20 @@ fn the_same_selector_in_another_layer_is_no_duplicate() {
     assert_eq!(run.stdout.matches("error [").count(), 1, "{}", run.both());
     assert!(run.stdout.contains("a.css:6:3: error"), "{}", run.both());
 }
+
+#[test]
+fn a_wrong_value_of_an_option_is_told_once_and_not_for_every_file() {
+    for (id, option) in [
+        ("css-excessive-selector-classes", "max_classes = 70000"),
+        (
+            "css-baseline",
+            "allow_property_values = { color = \"red\" }",
+        ),
+    ] {
+        let config =
+            format!("preset = \"none\"\n\n[rules]\n{id} = {{ level = \"error\", {option} }}\n");
+        let dir = project(&[("rasp.toml", &config), ("a.css", "a { color: red; }\n")]);
+        let run = compact(dir.path(), &[]);
+        assert_eq!(run.code, Some(2), "{id}: {}", run.both());
+    }
+}
