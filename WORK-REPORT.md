@@ -1,7 +1,7 @@
 # Windows, Ctrl-Z, cache keys and the page audit
 
 Not finished: the WebP part of the page audit is still in work, and the whole
-set of tests is running (712 of 942 programs so far, one unit test failed and is
+set of tests is running (788 of 942 programs so far, one unit test failed and is
 repaired). Base: one-settings-file-and-more-rules at
 5a9b02bf.
 
