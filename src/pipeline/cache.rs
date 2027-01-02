@@ -16,12 +16,12 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use tempfile::TempDir;
 
-use super::Hashed;
 use super::config::Task;
 use super::graph::Node;
 use super::machine::Named;
 use super::notes::{Notes, Part, digest_of_a_file};
 use super::scene::{Look, Placed, look};
+use super::{Hashed, Listing};
 use crate::cache::{Mark, mark, removal};
 use crate::diagnostic::Diagnostic;
 use crate::output::hex;
@@ -745,7 +745,7 @@ pub(crate) struct Content {
     pub(super) kept: Mutex<Vec<Option<Kept>>>,
     pub(super) placed: OnceLock<Arc<Placed>>,
     pub(super) manifests: Vec<PathBuf>,
-    pub(super) is_ignored: bool,
+    pub(super) is_of_ignored: bool,
 }
 
 impl Content {
@@ -786,7 +786,7 @@ pub(crate) fn hash_inputs(
         dir: dir.to_path_buf(),
         inputs: inputs.to_vec(),
         outputs: outputs.to_vec(),
-        takes_ignored: false,
+        listing: Listing::Own,
     };
     hash_folder(&wanted, &Listed::of(dir)?, keeps)
 }
@@ -835,8 +835,8 @@ pub(super) fn hash_folder(wanted: &Hashed, listed: &Listed, keeps: bool) -> Resu
     let include = Patterns::new(inputs)?;
     let produced = Patterns::new(outputs)?;
     let ignored;
-    let is_ignored = wanted.takes_ignored && listed.found.files.is_empty();
-    let listed = if is_ignored {
+    let is_of_ignored = wanted.listing == Listing::OwnOrIgnored && listed.found.files.is_empty();
+    let listed = if is_of_ignored {
         ignored = Listed::new(dir, walk(dir, Wanted::Ignored)?.into());
         &ignored
     } else {
@@ -896,7 +896,7 @@ pub(super) fn hash_folder(wanted: &Hashed, listed: &Listed, keeps: bool) -> Resu
         kept: Mutex::new(kept),
         placed: OnceLock::new(),
         manifests: listed.manifests.clone(),
-        is_ignored,
+        is_of_ignored,
     })
 }
 

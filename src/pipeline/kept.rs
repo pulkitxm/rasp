@@ -8,7 +8,7 @@ use rayon::prelude::*;
 
 use super::cache::{self, Content, LOCKS, Listed};
 use super::scene::{Look, changed, looks};
-use super::{Hashed, Read};
+use super::{Hashed, Listing, Read};
 use crate::cache::{Mark, mark};
 use crate::workspaces::far::{Direct, Place};
 
@@ -246,11 +246,15 @@ impl Hashes {
 
     fn read_before(&self, wanted: &Hashed) -> Option<Arc<Content>> {
         let other = Hashed {
-            takes_ignored: !wanted.takes_ignored,
+            listing: match wanted.listing {
+                Listing::Own => Listing::OwnOrIgnored,
+                Listing::OwnOrIgnored => Listing::Own,
+                Listing::WithoutManifests => return None,
+            },
             ..wanted.clone()
         };
         let known = self.get(&other)?;
-        let is_the_same = !known.is_ignored && !known.manifests.is_empty();
+        let is_the_same = !known.manifests.is_empty() && !known.is_of_ignored;
         is_the_same.then(|| Arc::clone(known))
     }
 
@@ -481,7 +485,7 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use super::super::Hashed;
+    use super::super::{Hashed, Listing};
     use super::{Clock, Content, Hashes, cache};
 
     fn write(top: &Path, name: &str, text: &str) {
@@ -514,7 +518,7 @@ mod tests {
             dir: top.join("ui"),
             inputs: inputs.iter().map(|input| (*input).to_owned()).collect(),
             outputs: Vec::new(),
-            takes_ignored: false,
+            listing: Listing::Own,
         }
     }
 
@@ -612,13 +616,17 @@ mod tests {
     #[test]
     fn a_folder_that_a_task_read_is_not_read_again_for_another_package() {
         let dir = repository();
-        for (is_first, takes_ignored) in [(true, false), (false, true)] {
+        let listings = [
+            (true, Listing::Own, Listing::OwnOrIgnored),
+            (false, Listing::OwnOrIgnored, Listing::Own),
+        ];
+        for (is_first, listing, listing_of_the_other) in listings {
             let wanted = Hashed {
-                takes_ignored,
+                listing,
                 ..wanted(dir.path(), &["**"])
             };
             let other = Hashed {
-                takes_ignored: !takes_ignored,
+                listing: listing_of_the_other,
                 ..wanted.clone()
             };
             let mut hashes = Hashes::default();
@@ -634,6 +642,26 @@ mod tests {
                 (first, hashes.of(other, false).unwrap())
             };
             assert!(Arc::ptr_eq(&first, &second), "{is_first}");
+        }
+    }
+
+    #[test]
+    fn what_a_step_read_without_its_manifests_is_not_used_for_a_task() {
+        let dir = repository();
+        for listing in [Listing::Own, Listing::OwnOrIgnored] {
+            let of_a_task = Hashed {
+                listing,
+                ..wanted(dir.path(), &["**"])
+            };
+            let of_a_step = Hashed {
+                listing: Listing::WithoutManifests,
+                ..of_a_task.clone()
+            };
+            let mut hashes = Hashes::default();
+            hashes.insert(of_a_step.clone(), Arc::default());
+            let found = hashes.of(of_a_task, false).unwrap();
+            assert!(!found.manifests.is_empty(), "{listing:?}");
+            assert!(hashes.fresh(&of_a_step).unwrap().manifests.is_empty());
         }
     }
 
@@ -676,33 +704,22 @@ mod tests {
     fn a_folder_that_git_ignores_as_a_whole_is_read_for_the_package_that_names_it() {
         let dir = repository();
         write(dir.path(), "ui/.gitignore", "made/*\n");
-        let wanted = |takes_ignored| Hashed {
-            dir: dir.path().join("ui/made"),
-            takes_ignored,
-            ..wanted(dir.path(), &["**"])
-        };
-        let mut hashes = Hashes::default();
-        let own = hashes.of(wanted(false), false).unwrap();
-        let named = hashes.upstream(0, false, || vec![wanted(true)]).unwrap();
-        assert_eq!(own.files, Vec::<String>::new());
-        assert_eq!(named[0].1.files, ["api.json"]);
-    }
-
-    #[test]
-    fn a_task_in_a_folder_that_git_ignores_does_not_take_what_a_manifest_led_to() {
-        let dir = repository();
-        write(dir.path(), "ui/.gitignore", "made/*\n");
         write(dir.path(), "ui/made/package.json", "{}\n");
-        let wanted = |takes_ignored| Hashed {
+        let wanted = |listing| Hashed {
             dir: dir.path().join("ui/made"),
-            takes_ignored,
+            listing,
             ..wanted(dir.path(), &["**"])
         };
-        let mut hashes = Hashes::default();
-        let named = hashes.upstream(0, false, || vec![wanted(true)]).unwrap();
-        let own = hashes.of(wanted(false), false).unwrap();
-        assert_eq!(named[0].1.files, ["api.json", "package.json"]);
-        assert_eq!(own.files, Vec::<String>::new());
+        for is_read_first in [true, false] {
+            let mut hashes = Hashes::default();
+            let before = is_read_first.then(|| hashes.of(wanted(Listing::Own), false).unwrap());
+            let named = hashes
+                .upstream(0, false, || vec![wanted(Listing::OwnOrIgnored)])
+                .unwrap();
+            let own = before.unwrap_or_else(|| hashes.of(wanted(Listing::Own), false).unwrap());
+            assert_eq!(own.files, Vec::<String>::new(), "{is_read_first}");
+            assert_eq!(named[0].1.files, ["api.json", "package.json"]);
+        }
     }
 
     #[test]
