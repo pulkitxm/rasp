@@ -601,11 +601,11 @@ fn deploy(
     let place = target.place()?;
     let (commit, name) = (&place.commit, target.name);
     if args.if_new {
-        let reason = if !place.is_allowed {
-            place.refusals.first().cloned()
-        } else {
+        let reason = if place.is_allowed {
             let why = state.why_known(target.repo, &commit.id);
             why.map(|why| format!("{} {why}", commit.shown()))
+        } else {
+            place.refusals.first().cloned()
         };
         if let Some(reason) = reason {
             writeln!(

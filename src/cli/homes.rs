@@ -53,6 +53,15 @@ impl<'a> Folders<'a> {
         self.holds_a_config(parent)
     }
 
+    pub(super) fn may_differ_for_any<'p>(
+        &mut self,
+        targets: &[PathBuf],
+        mut only: impl Iterator<Item = &'p Path>,
+    ) -> bool {
+        targets.iter().any(|target| self.may_differ_for(target))
+            || only.any(|path| !path.starts_with(self.root) || self.hold_a_config_above(path))
+    }
+
     pub(super) fn may_differ_for(&mut self, target: &Path) -> bool {
         let is_real_file = look::is_real_file(target);
         let is_dir = !is_real_file
