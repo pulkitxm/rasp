@@ -1,11 +1,13 @@
 use cow_utils::CowUtils;
-use memchr::memmem::{Finder, FinderRev};
+use memchr::{memchr, memchr_iter, memmem};
 use oxc_span::SourceType;
 
 use super::{
-    AttributeValue, COMMENT_END, COMMENT_START, JavaScriptSource, SCRIPT_END, SCRIPT_START,
-    find_attribute, find_script_closing_angle, find_script_start,
+    AttributeValue, COMMENT_START, JavaScriptSource, SCRIPT_START, find_attribute,
+    find_script_closing_angle,
 };
+
+const SCRIPT_CLOSE: &str = "</script";
 
 const JAVASCRIPT_TYPES: [&str; 16] = [
     "application/ecmascript",
@@ -37,25 +39,27 @@ impl<'a> HtmlPartialLoader<'a> {
 
     pub fn parse(self) -> Vec<JavaScriptSource> {
         let lower = self.source_text.cow_to_ascii_lowercase();
-        let script_start = Finder::new(SCRIPT_START);
-        let script_end = Finder::new(SCRIPT_END);
-        let comment_start = FinderRev::new(COMMENT_START);
-        let comment_end = Finder::new(COMMENT_END);
         let mut sources = Vec::new();
         let mut pointer = 0;
-        while let Some(offset) =
-            find_script_start(&lower, pointer, &script_start, &comment_start, &comment_end)
-        {
+        while let Some(offset) = memchr(b'<', &lower.as_bytes()[pointer..]) {
             pointer += offset;
-            if !lower[pointer..].starts_with(|c: char| c.is_ascii_whitespace() || c == '>') {
+            let rest = &lower[pointer..];
+            if let Some(comment) = rest.strip_prefix(COMMENT_START) {
+                let Some(length) = length_of_comment(comment) else { break };
+                pointer += COMMENT_START.len() + length;
                 continue;
             }
+            if !rest.strip_prefix(SCRIPT_START).is_some_and(ends_a_name) {
+                pointer += 1;
+                continue;
+            }
+            pointer += SCRIPT_START.len();
             let Some(angle) = find_script_closing_angle(&lower, pointer) else { break };
             let source_type = source_type(&self.source_text[pointer..pointer + angle]);
             let start = pointer + angle + 1;
-            let Some(length) = script_end.find(&lower.as_bytes()[start..]) else { break };
+            let Some(length) = length_of_script(&lower[start..]) else { break };
             let end = start + length;
-            pointer = end + SCRIPT_END.len();
+            pointer = end + SCRIPT_CLOSE.len();
             if let Some(source_type) = source_type
                 && !self.source_text[start..end].trim().is_empty()
                 && let (Ok(start), Ok(end)) = (u32::try_from(start), u32::try_from(end))
@@ -65,6 +69,24 @@ impl<'a> HtmlPartialLoader<'a> {
         }
         sources
     }
+}
+
+fn ends_a_name(rest: &str) -> bool {
+    rest.starts_with(|c: char| c.is_ascii_whitespace() || matches!(c, '>' | '/'))
+}
+
+fn length_of_comment(text: &str) -> Option<usize> {
+    if let Some(end) = [">", "->"].iter().find(|end| text.starts_with(**end)) {
+        return Some(end.len());
+    }
+    memchr_iter(b'>', text.as_bytes())
+        .find(|at| ["--", "--!"].iter().any(|end| text[..*at].ends_with(end)))
+        .map(|at| at + 1)
+}
+
+fn length_of_script(text: &str) -> Option<usize> {
+    memmem::find_iter(text.as_bytes(), SCRIPT_CLOSE)
+        .find(|at| ends_a_name(&text[at + SCRIPT_CLOSE.len()..]))
 }
 
 fn source_type(attributes: &str) -> Option<SourceType> {
@@ -118,6 +140,31 @@ mod test {
     fn data_templates_comments_and_empty_scripts_are_left_out() {
         let page = "<script type=\"application/ld+json\">{}</script><script type=\"importmap\">{}</script><script type=\"text/x-template\"><p></p></script><!-- <script>a</script> --><script src=\"a.js\"> </script><script-list>a</script-list><script>b</script>";
         assert_eq!(scripts(page), [("b", false)]);
+    }
+
+    #[test]
+    fn a_comment_or_an_end_in_another_form_hides_no_script() {
+        for before in [
+            "<script>a = \"<!--\";</script>",
+            "<!-- a --!>",
+            "<!-->",
+            "<!--->",
+            "<script src=a.js></script >",
+            "<script src=a.js></script\n>",
+        ] {
+            let page = format!("{before}<script>b</script>");
+            assert_eq!(scripts(&page).last(), Some(&("b", false)), "{before}");
+        }
+        assert!(scripts("<!-- <script>a</script>").is_empty());
+    }
+
+    #[test]
+    fn every_type_that_browsers_run_is_a_script() {
+        for name in ["", "application/x-javascript", "TEXT/ECMAScript"] {
+            let page = format!("<script type=\"{name}\">a</script>");
+            assert_eq!(scripts(&page), [("a", false)], "{name}");
+        }
+        assert!(scripts("<script type=\"text/vbscript\">a</script>").is_empty());
     }
 
     #[test]
