@@ -259,6 +259,11 @@ fn a_comment_beside_a_useless_argument_breaks_nothing() {
             ),
             (
                 "a.js",
+                "export const a = new Set(globalThis.b // the ids\n ?? []);\n",
+                "export const a = new Set(globalThis.b // the ids\n ?? []);\n",
+            ),
+            (
+                "a.js",
                 "export const a = new Set((globalThis.b ?? []));\n",
                 "export const a = new Set(globalThis.b);\n",
             ),
@@ -321,6 +326,26 @@ fn a_modifier_stays_on_the_line_of_its_member() {
                 "a.ts",
                 "export class Shop {\n  @a() name() {}\n}\n",
                 "export class Shop {\n  @a() public name() {}\n}\n",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_type_that_becomes_an_interface_keeps_its_comments() {
+    check(
+        "--fix-suggestions",
+        r#"{"rules": {"typescript/consistent-type-definitions": ["error", "interface"]}}"#,
+        &[
+            (
+                "a.ts",
+                "export type Shop = // the shop\n{\n  name: string;\n};\n",
+                "export type Shop = // the shop\n{\n  name: string;\n};\n",
+            ),
+            (
+                "a.ts",
+                "export type Shop = {\n  name: string; // its name\n};\n",
+                "export interface Shop {\n  name: string; // its name\n}\n",
             ),
         ],
     );
