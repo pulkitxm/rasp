@@ -1002,6 +1002,7 @@ fn diagnose(args: &CheckArgs, label: &str, gone: Gone, run: Engine) -> Result<Ex
     }
     drop(err);
     outcome.failed.extend(crash::failures());
+    outcome.warnings_fail = args.deny_warnings;
     nothing::checked(&request, args.config.as_deref(), &outcome);
     if args.fix {
         crate::keep::note_findings(&scope.root, &outcome.diagnostics, !args.quiet);
@@ -2694,7 +2695,7 @@ fn show_lint(
     let files_checked = scan.checked(&setup.root, &found, python_checked, passed_over);
     let code = add_unread(&mut found.failed, code)?;
     found.failed.extend(crash::failures());
-    let outcome = engine::Outcome {
+    let mut outcome = engine::Outcome {
         diagnostics: found.diagnostics,
         files_checked,
         duration: started.elapsed(),
@@ -2705,6 +2706,7 @@ fn show_lint(
         ..engine::Outcome::default()
     };
     let code = setup.denied(code, &outcome.diagnostics)?;
+    outcome.settle(code);
     nothing::linted(setup, &outcome)?;
     let format = lint_format(&setup.extras.rest);
     let quiet = setup
@@ -2802,7 +2804,7 @@ fn lint_to_file(
     let files_checked = scan.checked(&setup.root, &found, python_checked, passed_over);
     let code = add_unread(&mut found.failed, code)?;
     found.failed.extend(crash::failures());
-    let outcome = engine::Outcome {
+    let mut outcome = engine::Outcome {
         diagnostics: found.diagnostics,
         files_checked,
         duration: started.elapsed(),
@@ -2813,6 +2815,7 @@ fn lint_to_file(
         ..engine::Outcome::default()
     };
     let code = setup.denied(code, &outcome.diagnostics)?;
+    outcome.settle(code);
     nothing::linted(setup, &outcome)?;
     let root = setup.root.to_string_lossy();
     let render = |out: &mut dyn Write| {
