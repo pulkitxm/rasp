@@ -111,6 +111,26 @@ fn meet(one: &str, other: &str) -> Result<Option<String>, Unclear> {
     if is_apart { Ok(None) } else { Err(Unclear) }
 }
 
+fn at_any_depth(glob: &str) -> Vec<String> {
+    if glob.starts_with("**") {
+        return vec![glob.to_owned()];
+    }
+    let glob = glob.trim_end_matches('/');
+    let deep = glob
+        .rsplit_once('/')
+        .filter(|(folder, name)| name.starts_with("*.") && !folder.ends_with("**"))
+        .map_or_else(
+            || format!("**/{glob}"),
+            |(folder, name)| format!("**/{folder}/**/{name}"),
+        );
+    let name = glob.rsplit('/').next().unwrap_or(glob);
+    if name.contains('*') {
+        return vec![deep];
+    }
+    let inside = format!("{deep}/**");
+    vec![deep, inside]
+}
+
 pub(super) fn of_biome<'c>(places: impl Iterator<Item = &'c Json>) -> Globs {
     let mut files = Vec::new();
     let mut exclude = Vec::new();
@@ -130,6 +150,10 @@ pub(super) fn of_biome<'c>(places: impl Iterator<Item = &'c Json>) -> Globs {
                     &mut files
                 };
                 let bare = bare.trim_start_matches("./");
+                if key != "includes" {
+                    list.extend(at_any_depth(bare));
+                    continue;
+                }
                 let names_files = bare.contains(['.', '*', '?']) && !bare.starts_with("**");
                 list.push(if key == "includes" && names_files && !bare.contains('/') {
                     format!("./{bare}")

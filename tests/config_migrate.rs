@@ -1230,3 +1230,35 @@ fn a_part_of_a_path_in_an_exclude_of_black_holds_at_every_depth() {
         assert_eq!(repo.read("b.py"), "x = {}\n", "{out}");
     }
 }
+
+#[test]
+fn globs_of_biome_1_hold_at_every_depth() {
+    let bad = "debugger;\n";
+    for (key, glob, found) in [
+        ("ignore", "made", &["src/a.ts", "src/b/a.ts"][..]),
+        ("ignore", "src/*.ts", &["b/made/a.ts"]),
+        (
+            "ignore",
+            "**/made",
+            &["b/made/a.ts", "src/a.ts", "src/b/a.ts"],
+        ),
+        ("include", "made", &["b/made/a.ts"]),
+    ] {
+        let config = format!("{{ \"linter\": {{ \"{key}\": [\"{glob}\"] }} }}\n");
+        let repo = Repo::new(&[
+            ("biome.json", &config),
+            ("b/made/a.ts", bad),
+            ("src/a.ts", bad),
+            ("src/b/a.ts", bad),
+        ]);
+        let out = repo.rasp(&["config", "migrate"]);
+        let (_, said) = repo.rasp_with(&["lint", "--output-format", "unix"], None);
+        let said = said.replace('\\', "/");
+        let errors: Vec<&str> = said
+            .lines()
+            .filter(|line| line.contains(": error"))
+            .filter_map(|line| line.split(':').next())
+            .collect();
+        assert_eq!(errors, found, "{key} {glob}\n{said}\n{out}");
+    }
+}
