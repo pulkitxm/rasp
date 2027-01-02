@@ -571,8 +571,12 @@ impl Markup<'_> {
                 },
                 Kind::Open(tag) => {
                     finish_run(self.source, &mut run, &mut out, self.ignore);
-                    self.attributes_of(tag, &mut out);
-                    if tag.has_content && SKIPPED_ELEMENTS.contains(&tag.name) {
+                    let is_plain = self.syntax == Syntax::Vue
+                        && tag.attributes.iter().any(|a| a.name == "v-pre");
+                    if !is_plain {
+                        self.attributes_of(tag, &mut out);
+                    }
+                    if tag.has_content && (is_plain || SKIPPED_ELEMENTS.contains(&tag.name)) {
                         left_out = Some(token.depth);
                     }
                 }

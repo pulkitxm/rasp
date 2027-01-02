@@ -158,3 +158,11 @@ fn a_pug_template_is_named_and_stays() {
     let found = extract(VUE, "{}", "A.vue", html);
     assert!(found.file.contains("$t('a.hi')"), "{}", found.file);
 }
+
+#[test]
+fn text_below_v_pre_stays() {
+    let before = "<template>\n  <p v-pre>Raw {{ word }} here<p>No</p> {{ </p>\n  <img v-pre alt=\"No\"><p>Yes</p>\n</template>\n";
+    let found = extract(VUE, r#"{"x":"X"}"#, "Pre.vue", before);
+    let after = before.replace("Yes", "{{ $t('pre.yes') }}");
+    assert_eq!(found.file, after, "{}", found.said);
+}

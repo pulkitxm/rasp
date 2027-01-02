@@ -68,6 +68,7 @@ struct Scan<'a> {
     syntax: Syntax,
     at: usize,
     open: Vec<&'a str>,
+    plain_from: Option<usize>,
     tokens: Vec<Token<'a>>,
 }
 
@@ -77,6 +78,7 @@ pub(super) fn tokens(source: &str, syntax: Syntax) -> Result<Vec<Token<'_>>, Str
         syntax,
         at: 0,
         open: Vec::new(),
+        plain_from: None,
         tokens: Vec::new(),
     };
     if syntax == Syntax::Vue {
@@ -213,7 +215,7 @@ impl<'a> Scan<'a> {
     fn is_code(&self, at: usize) -> bool {
         match self.syntax {
             Syntax::Svelte => true,
-            _ => self.byte(at + 1) == Some(b'{'),
+            _ => self.plain_from.is_none() && self.byte(at + 1) == Some(b'{'),
         }
     }
 
@@ -274,6 +276,9 @@ impl<'a> Scan<'a> {
         if let Some(at) = near.iter().rposition(is_it) {
             self.open.truncate(above + at);
         }
+        if self.plain_from.is_some_and(|from| self.open.len() <= from) {
+            self.plain_from = None;
+        }
         self.push(Kind::Close, start, end + 1);
         Ok(())
     }
@@ -283,12 +288,16 @@ impl<'a> Scan<'a> {
         let (tag, end) = self.tag(start)?;
         let (name, has_content) = (tag.name, tag.has_content);
         let is_vue = self.syntax == Syntax::Vue;
+        let is_plain = is_vue && tag.attributes.iter().any(|a| a.name == "v-pre");
         self.push(Kind::Open(tag), start, end);
         if !has_content {
             return Ok(());
         }
         if matches!(name, "script" | "style") {
             return self.raw(name, start);
+        }
+        if is_plain && self.plain_from.is_none() {
+            self.plain_from = Some(self.open.len());
         }
         self.open.push(name);
         if name == "textarea" || is_vue && name == "title" {
