@@ -1,0 +1,6 @@
+x = if a
+      b
+    elsif c then d
+    else
+      e
+    end

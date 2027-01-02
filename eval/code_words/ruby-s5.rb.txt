@@ -1,0 +1,9 @@
+begin
+  a
+rescue B, C => e
+  d
+else
+  f
+ensure
+  g
+end

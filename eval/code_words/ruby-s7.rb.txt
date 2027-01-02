@@ -1,0 +1,4 @@
+case a
+  when 1, 2 then b
+  else c
+end

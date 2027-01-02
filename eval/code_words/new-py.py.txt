@@ -1,0 +1,27 @@
+from __future__ import annotations
+type A[T: int, *Ts, **P = [int]] = dict[T, P]
+@b.c(1)
+class D[T](E, metaclass=F):
+    x: int = 1; y: "str"
+    def g(self, a, /, b: int = 1, *c: *Ts, d=2, **e) -> None: ...
+async def h():
+    async with a as b, c as (d, e): pass
+    with (a as b, c,): pass
+    async for i, *j in k: break
+    else: continue
+    match x:
+        case {"a": 1, **rest} if y: pass
+        case A(b, c=1) | [1, *_] as z: pass
+        case -1 | "a" "b" | None | a.b: return
+        case _: raise E from f
+    try: a
+    except* (A, B) as e: del a, b[1:2, ::3]
+
+    finally: global g; nonlocal_ = 1
+    x = [a async for a in b if c if d]; y = {a: b for a, b in c}; z = (a := 1)
+    f = lambda a, *b, c=1: a if b else c; g = not a and b or c in d is not e
+    h = f"a{b!r:>{c}}d{e=}" rf'{x["y"]}'; i = t"a{b}"; j = -a ** ~b // c @ d; k: int; l += 1
+    if a: pass
+    elif b: assert c, "d"
+    while a: await b; yield c; yield from d
+    print(*a, **b, c=1); return 1, *a

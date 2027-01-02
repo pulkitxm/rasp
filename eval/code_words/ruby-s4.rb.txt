@@ -1,0 +1,6 @@
+foo(<<~ONE, <<~TWO
+  one
+ONE
+  two
+TWO
+)

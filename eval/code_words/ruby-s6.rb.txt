@@ -1,0 +1,5 @@
+a && b ||
+  c
+long.
+  chain.
+  call(1)

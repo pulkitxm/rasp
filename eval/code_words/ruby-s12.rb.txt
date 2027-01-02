@@ -1,0 +1,7 @@
+a =
+  b
+c = foo do
+  d
+end
+a = b.c(d)
+  .e(f)

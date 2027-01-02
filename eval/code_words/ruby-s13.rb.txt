@@ -1,0 +1,9 @@
+def a(b, c,
+  d)
+  b + c
+end
+class << self
+  def a; end
+  def b; end
+end
+module A; class B; end; end

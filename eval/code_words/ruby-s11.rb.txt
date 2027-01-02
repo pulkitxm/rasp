@@ -1,0 +1,6 @@
+-> (x) { x }
+a&.b ; c
+foo(a) { b }
+def u a, b
+  a
+end

@@ -1,0 +1,5 @@
+while a do b end
+a = b = c
+a[1, 2] = d
+a  =  1
+bcd = 2

@@ -1,0 +1,14 @@
+class A < B
+  def z(a, b = 1, *c, d:, e: 2, **f, &g) = a + b
+  private
+  def y
+    1
+  end
+  include C
+  X = 1
+  attr_reader :a
+  public def w; end
+  def self.v() nil end
+  protected
+  def initialize; end
+end
