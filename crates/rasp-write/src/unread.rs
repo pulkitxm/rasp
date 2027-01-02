@@ -115,6 +115,11 @@ pub fn is_there(path: &Path) -> bool {
     )
 }
 
+pub fn has_entry(path: &Path) -> bool {
+    once_in_place(path, || std::fs::symlink_metadata(path))
+        .map_or_else(|error| !is_out_of_reach(path, &error), |_| true)
+}
+
 pub fn may_exist(path: &Path) -> bool {
     metadata(path).map_or_else(|error| !is_out_of_reach(path, &error), |_| true)
 }
