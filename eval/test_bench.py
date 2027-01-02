@@ -1,4 +1,5 @@
 import argparse
+import ast
 import io
 import os
 import re
@@ -17,6 +18,20 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import bench
+
+
+class BiomeParityTest(unittest.TestCase):
+    def test_a_piece_of_css_never_ends_inside_a_string(self):
+        source = (ROOT / "scripts" / "biome-parity.py").read_text()
+        found = [
+            node
+            for node in ast.parse(source).body
+            if isinstance(node, ast.FunctionDef) and node.name == "statements"
+        ]
+        names = {"re": re}
+        exec(compile(ast.Module(found, []), "biome-parity.py", "exec"), names)
+        rules = ['a { content: "x\\"}y"; }', "\nb { content: 'x\\'}y'; }"]
+        self.assertEqual(names["statements"]("".join(rules)), rules)
 
 
 class SizeTest(unittest.TestCase):

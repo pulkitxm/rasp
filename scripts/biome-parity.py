@@ -128,7 +128,7 @@ def by_rasp(ids, options):
 def statements(text):
     parts, start, depth, place = [], 0, 0, 0
     for token in re.finditer(
-        r"/\*.*?\*/|\"(?:\\\\.|[^\"\n])*\"|'(?:\\\\.|[^'\n])*'|[{};]", text, re.DOTALL
+        r"/\*.*?\*/|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'|[{};]", text, re.DOTALL
     ):
         mark, place = token[0], token.end()
         depth += {"{": 1, "}": -1}.get(mark, 0)
