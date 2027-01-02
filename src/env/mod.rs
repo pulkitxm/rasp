@@ -487,6 +487,33 @@ pub(crate) fn read(files: &[(PathBuf, String)]) -> Result<BTreeMap<String, Strin
         .collect())
 }
 
+fn without_values(vars: &BTreeMap<String, VarSpec>, has_example: bool) -> Option<String> {
+    if vars.is_empty() && !has_example {
+        return None;
+    }
+    let required: Vec<&str> = vars
+        .iter()
+        .filter(|(_, spec)| spec.is_required())
+        .map(|(name, _)| name.as_str())
+        .collect();
+    let unknown = if required.is_empty() {
+        String::new()
+    } else {
+        format!(
+            ", also not whether {} set: {}",
+            if required.len() == 1 {
+                "the required variable is"
+            } else {
+                "the required variables are"
+            },
+            required.join(", ")
+        )
+    };
+    Some(format!(
+        "found no .env file, so no value was checked{unknown}"
+    ))
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "the checks run in one pass over the parsed files"
@@ -545,6 +572,8 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
                 "no file matches `files` in [env]: {}",
                 patterns.join(", ")
             )];
+        } else if found.is_empty() && !args.process {
+            warnings.extend(without_values(&vars, is_there(&root.join(".env.example"))));
         }
         found
     } else {

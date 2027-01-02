@@ -13,7 +13,7 @@ No `rasp` on the `PATH`? Use `npx @pulkitxm/rasp`. When it does not know a comma
 rasp env check
 ```
 
-- Exit `0`: no error. Without a schema this says little: only the syntax and `.env.example` were checked.
+- Exit `0`: no error. Without a schema, or after `found no .env file`, only syntax and `.env.example` were checked.
 - Exit `1`: a value of the wrong type, a required variable that is not set, or broken syntax.
 - Exit `2`: `rasp.toml` is wrong, or a file cannot be read.
 
