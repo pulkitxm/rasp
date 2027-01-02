@@ -4053,3 +4053,19 @@ fn newer_builders_and_checkers_are_known() {
         ],
     );
 }
+
+#[test]
+fn the_scripts_that_match_an_expression_are_followed() {
+    let package = r#"{"scripts":{"build:a":"tsc -b a","build:b":"tsc -b b","send:a":"npm publish","lint:a":"eslint --fix .","test.x":"vitest run"}}"#;
+    takes_over(
+        &[("package.json", package), ("a.ts", "")],
+        &["pnpm run '/^build:.*/'", "pnpm run /^build:/"],
+        &[
+            "pnpm run '/^send:.*/'",
+            "pnpm run '/:a$/'",
+            "pnpm run '/^lint/'",
+            "pnpm run '/(/'",
+            "pnpm run '/build'",
+        ],
+    );
+}
