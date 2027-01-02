@@ -15,6 +15,8 @@ Found here while the projects were compared, and repaired:
 - A link or a router call that names a language always carries its prefix, as in next-intl.
 - The written components work with React 18 (`Context.Provider`, `forwardRef`).
 - The named formats had a type that was too wide for the strict types of `Intl`. The written files pass the type check with TypeScript 5.9 and 7.
+- A file or folder that cannot be read was left out without a word: `generate` wrote English texts in place of a closed `de.json`, and `migrate` took next-intl out of `package.json` although a closed file still imported it. Both commands now stop, name the path and write nothing, also with `--force`.
+- When a file could not be written, the app was left half moved. Now everything written before it is put back, and the message says that nothing was changed. This also holds for `rasp migrate`, which uses the same code.
 - The move read only one shape of the provider, the request settings and the routing settings. More shapes are read, and each one that cannot be read is named with file and line.
 
 ## Decisions

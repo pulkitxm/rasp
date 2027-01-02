@@ -1702,17 +1702,18 @@ fn keep_parts(
     };
     drop(fields.remove("$ref"));
     for (key, value) in definition {
-        let kept = match value.as_object().filter(|_| key == "properties") {
-            Some(known) => known
-                .iter()
-                .map(|(name, part)| {
+        let known = value.as_object().filter(|_| key == "properties");
+        let kept = known.map_or_else(
+            || value.clone(),
+            |known| {
+                let all = known.iter().map(|(name, part)| {
                     let is_named = parts.contains(&name.as_str());
                     let part = if is_named { part.clone() } else { true.into() };
                     (name.clone(), part)
-                })
-                .collect(),
-            None => value.clone(),
-        };
+                });
+                all.collect()
+            },
+        );
         drop(fields.insert(key.clone(), kept));
     }
 }

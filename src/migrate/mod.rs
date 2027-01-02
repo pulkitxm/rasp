@@ -308,15 +308,15 @@ struct Originals(Vec<(PathBuf, Option<String>)>);
 
 impl Originals {
     fn restore(&self) -> Result<()> {
-        let all = self.0.iter();
-        let results: Vec<Result<()>> = all.map(|(path, before)| put_back(path, before)).collect();
-        results.into_iter().collect()
+        self.0.iter().fold(Ok(()), |all, (path, before)| {
+            all.and(put_back(path, before.as_deref()))
+        })
     }
 }
 
-fn put_back(path: &Path, before: &Option<String>) -> Result<()> {
+fn put_back(path: &Path, before: Option<&str>) -> Result<()> {
     let now = on_disk(path)?;
-    if now == *before {
+    if now.as_deref() == before {
         return Ok(());
     }
     match (before, &now) {
