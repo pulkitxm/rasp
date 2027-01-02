@@ -1,5 +1,7 @@
+use crate::css::utils::vender_prefix;
 use biome_analyze::{Rule, RuleDiagnostic, RuleSource, context::RuleContext, declare_lint_rule};
 use biome_console::markup;
+use biome_css_syntax::CssFunction;
 use biome_css_syntax::{
     AnyCssProperty, CssDashedIdentifier, CssDeclaration, CssGenericProperty, CssIfBranch,
     CssSyntaxKind,
@@ -7,6 +9,7 @@ use biome_css_syntax::{
 use biome_diagnostics::Severity;
 use biome_rowan::{AstNode, Text};
 use biome_rule_options::no_missing_var_function::NoMissingVarFunctionOptions;
+use biome_string_case::StrLikeExtension;
 
 use crate::css::services::semantic::Semantic;
 
@@ -135,23 +138,50 @@ declare_lint_rule! {
     }
 }
 
-pub const IGNORED_PROPERTIES: [&str; 18] = [
+/// Properties whose value can be a name of its own that starts with two dashes.
+pub const IGNORED_PROPERTIES: [&str; 44] = [
+    "anchor-name",
+    "anchor-scope",
     "animation",
     "animation-name",
+    "animation-range",
+    "animation-timeline",
+    "animation-trigger",
+    "container",
     "container-name",
     "counter-increment",
     "counter-reset",
     "counter-set",
+    "font-palette",
+    "grid-area",
     "grid-column",
     "grid-column-end",
     "grid-column-start",
     "grid-row",
     "grid-row-end",
     "grid-row-start",
+    "grid-template",
+    "grid-template-areas",
+    "grid-template-columns",
+    "grid-template-rows",
     "list-style",
     "list-style-type",
+    "page",
+    "position-anchor",
+    "position-area",
+    "position-try",
+    "position-try-fallbacks",
+    "scroll-timeline",
+    "scroll-timeline-name",
+    "timeline-scope",
+    "timeline-trigger",
+    "timeline-trigger-name",
     "transition",
     "transition-property",
+    "view-timeline",
+    "view-timeline-name",
+    "view-transition-class",
+    "view-transition-group",
     "view-transition-name",
     "will-change",
 ];
@@ -171,7 +201,13 @@ impl Rule for NoMissingVarFunction {
         let property_name = get_property_name(node)?;
         let custom_variable_name = node.to_trimmed_text();
 
-        if IGNORED_PROPERTIES.contains(&property_name.text()) {
+        let property_name = property_name.to_ascii_lowercase_cow();
+        let bare_name = property_name
+            .strip_prefix(vender_prefix(&property_name))
+            .unwrap_or(&property_name);
+        if IGNORED_PROPERTIES.contains(&bare_name)
+            || property_name.starts_with("--") && !is_whole_value(node)
+        {
             return None;
         }
 
@@ -236,7 +272,13 @@ fn is_wrapped_in_var(node: &CssDashedIdentifier) -> bool {
             // e.g `color: --custom-property;`
             //             ^^^^^^^^^^^^^^^^ CSS_GENERIC_COMPONENT_VALUE_LIST
             CssSyntaxKind::CSS_GENERIC_COMPONENT_VALUE_LIST => return false,
-            CssSyntaxKind::CSS_FUNCTION => return parent.text_trimmed().starts_with("var"),
+            CssSyntaxKind::CSS_FUNCTION => {
+                let name = CssFunction::cast(parent)
+                    .and_then(|function| function.name().ok())
+                    .map(|name| name.to_trimmed_string().to_ascii_lowercase())
+                    .unwrap_or_default();
+                return takes_a_name(&name);
+            }
             CssSyntaxKind::CSS_IF_BRANCH
                 if CssIfBranch::cast_ref(&parent)
                     .and_then(|branch| branch.value().ok())
@@ -250,6 +292,24 @@ fn is_wrapped_in_var(node: &CssDashedIdentifier) -> bool {
         current_node = parent.parent();
     }
     false
+}
+
+/// Tells whether a function takes the name of a custom property. That is so for a function of a
+/// tool, such as `theme(--color-shop)` of Tailwind, and for one that the page defines itself.
+fn takes_a_name(function: &str) -> bool {
+    matches!(
+        function,
+        "var" | "theme" | "style" | "attr" | "anchor" | "anchor-size" | "inherit" | "ident"
+    ) || function.starts_with("--")
+}
+
+/// A custom property can hold a list for `transition`, so a name beside other words is no mistake.
+fn is_whole_value(node: &CssDashedIdentifier) -> bool {
+    node.syntax()
+        .ancestors()
+        .find_map(CssGenericProperty::cast)
+        .and_then(|property| property.value().ok())
+        .is_some_and(|value| value.range() == node.range())
 }
 
 fn get_property_name(node: &CssDashedIdentifier) -> Option<Text> {
