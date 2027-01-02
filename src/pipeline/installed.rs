@@ -7,7 +7,7 @@ use sha2::{Digest as _, Sha256};
 
 use super::around::Around;
 use super::graph::Node;
-use super::programs;
+use super::{programs, system};
 
 const MODULES: &str = "node_modules";
 
@@ -32,7 +32,7 @@ pub(super) const OF_PHP: Kind = Kind {
     states: &[("composer/installed.json", Manager::Composer)],
 };
 
-const LIBRARIES: [&str; 2] = ["gnu", "musl"];
+const LIBRARIES: [(&str, &str); 2] = [("glibc", "gnu"), ("musl", "musl")];
 const PLUG_AND_PLAY: [&str; 2] = [".pnp.cjs", ".pnp.data.json"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,31 +104,6 @@ struct Package {
     libc: Vec<String>,
 }
 
-fn system() -> &'static str {
-    match std::env::consts::OS {
-        "macos" => "darwin",
-        "windows" => "win32",
-        os => os,
-    }
-}
-
-fn processor() -> &'static str {
-    match std::env::consts::ARCH {
-        "x86_64" => "x64",
-        "aarch64" => "arm64",
-        "x86" => "ia32",
-        processor => processor,
-    }
-}
-
-fn fits(wanted: &[String], own: &str) -> bool {
-    let names = || wanted.iter().map(String::as_str);
-    let is_refused = names().any(|name| name.strip_prefix('!') == Some(own));
-    let mut chosen = names().filter(|name| !name.starts_with('!')).peekable();
-    !is_refused
-        && (chosen.peek().is_none() || chosen.any(|name| matches!(name, "any") || name == own))
-}
-
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 struct Packages {
@@ -151,9 +126,17 @@ impl Package {
     }
 
     fn is_for_this_machine(&self, name: &str) -> bool {
-        let is_for_one_libc =
-            !self.libc.is_empty() || LIBRARIES.iter().any(|libc| name.contains(libc));
-        !is_for_one_libc && fits(&self.os, system()) && fits(&self.cpu, processor())
+        let libc = system::libc();
+        let fits_the_libc = if self.libc.is_empty() {
+            let mut others = LIBRARIES.iter().filter(|(own, _)| Some(*own) != libc);
+            let is_known = LIBRARIES.iter().any(|(own, _)| Some(*own) == libc);
+            !(is_known && others.any(|(_, sign)| name.contains(sign)))
+        } else {
+            libc.is_none_or(|libc| system::fits(&self.libc, libc))
+        };
+        fits_the_libc
+            && system::fits(&self.os, system::os())
+            && system::fits(&self.cpu, system::cpu())
     }
 
     fn needs(&self) -> impl Iterator<Item = &str> {
@@ -181,7 +164,11 @@ fn npm_has_installed(lock: &str, state: &str) -> bool {
         let (above, name) = path.rsplit_once("node_modules/").unwrap_or(("", path));
         let above = above.trim_end_matches('/');
         let is_possible = is_there(above) && package.is_for_this_machine(name);
-        package.is_optional() && !(is_possible && needed.contains(name))
+        let has_the_other = [("gnu", "musl"), ("musl", "gnu")]
+            .iter()
+            .filter(|(sign, _)| name.contains(sign))
+            .any(|(sign, other)| state.contains_key(&path.replace(sign, other)));
+        package.is_optional() && !(is_possible && needed.contains(name) && !has_the_other)
     };
     let is_settled =
         |(path, package): (&String, &Package)| is_there(path) || may_be_missing((path, package));
@@ -360,7 +347,9 @@ fn is_in_step(around: &Around, lock: &Path, state: &Path, manager: Manager) -> b
     if manager == Manager::Pnpm {
         return false;
     }
-    let name = format!("{locked} installed as {installed}");
+    let (os, cpu) = (system::os(), system::cpu());
+    let libc = system::libc().unwrap_or_default();
+    let name = format!("{locked} installed as {installed} on {os} {cpu} {libc}");
     let found = around.known(name, || {
         let text = |path: &Path| std::fs::read_to_string(path).unwrap_or_default();
         manager.has_installed(&text(lock), &text(state)).to_string()
