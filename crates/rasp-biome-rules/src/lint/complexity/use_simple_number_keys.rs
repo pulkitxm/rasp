@@ -175,9 +175,18 @@ impl Rule for UseSimpleNumberKeys {
             WrongNumberLiteralName::Binary
             | WrongNumberLiteralName::Octal
             | WrongNumberLiteralName::Hexadecimal => {
+                const LARGEST_EXACT: f64 = (1_u64 << 53) as f64;
                 let text = literal.to_base_ten()?;
+                if token_text.ends_with('n') && text >= LARGEST_EXACT {
+                    return None;
+                }
                 mutation.replace_token(token, make::js_number_literal(text));
                 markup! ("Replace "{ token_text } " with "{text.to_string()}).to_owned()
+            }
+            WrongNumberLiteralName::BigInt if !is_exact_as_a_number(literal.value()) => {
+                let text = make::js_string_literal(literal.value());
+                mutation.replace_token(token, text.clone());
+                markup! ("Replace "{ token_text } " with "{text.text_trimmed()}).to_owned()
             }
             WrongNumberLiteralName::WithUnderscore | WrongNumberLiteralName::BigInt => {
                 let text = literal.value();
@@ -193,6 +202,13 @@ impl Rule for UseSimpleNumberKeys {
             mutation,
         ))
     }
+}
+
+fn is_exact_as_a_number(digits: &str) -> bool {
+    const LARGEST_EXACT: u64 = 1 << 53;
+    digits
+        .parse::<u64>()
+        .is_ok_and(|number| number <= LARGEST_EXACT)
 }
 
 pub struct NumberLiteralError;

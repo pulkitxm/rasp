@@ -147,7 +147,7 @@ fn a_fix_that_can_change_what_code_does_is_only_a_suggestion() {
             "useSimpleNumberKeys",
             "a.js",
             "export const prices = { 9007199254740993n: 1, 0o10: 2 };\n",
-            "{ 9007199254740993: 1, 8: 2 }",
+            "{ \"9007199254740993\": 1, 8: 2 }",
         ),
         (
             "useStrictMode",
@@ -422,6 +422,15 @@ fn a_continue_in_finally_is_not_useless() {
         &[
             "for (const shop of shops) {\n  try {\n    open(shop);\n  } finally {\n    continue;\n  }\n}\n",
         ],
+    );
+}
+
+#[test]
+fn a_key_that_no_number_can_hold_keeps_its_value() {
+    stays_as_it_is(
+        "useSimpleNumberKeys",
+        "a.js",
+        &["export const prices = { 0x20000000000001n: 1 };\n"],
     );
 }
 
