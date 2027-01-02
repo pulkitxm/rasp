@@ -16,6 +16,7 @@ const guide: CommandGuide = {
             "One `rasp ci` runs in a project at a time. A second one waits, then takes what it can from the cache.",
             "It ends with a table of every task, its state and its time, and the command that runs a failed task alone.",
             "A task whose files, environment and `rasp.toml` are the ones it last passed with comes from the cache, also after you commit them.",
+            "When a task runs again, the line under it says [why](/docs/pipelines/#why-a-task-ran-again), such as `ran again: src/cart.ts changed`. `--report json=PATH` lists every reason.",
           ],
         },
         "Imported tasks are cached, except those that read git, look something up that changes by the day, or upload files that git does not ignore or whose folder is not a known build folder. A task you write is cached when it says `cache = true` or lists `inputs`. When a task fails, its earlier pass for the same files is dropped.",

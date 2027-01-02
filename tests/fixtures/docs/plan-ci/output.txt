@@ -1,4 +1,5 @@
 pipeline ci (Checks, build and tests): 5 tasks, 5 would run, 0 cached, up to 4 at once
+no earlier run of any of them is in the cache
 level 1
   build  run       npm run build
   check  run       rasp check

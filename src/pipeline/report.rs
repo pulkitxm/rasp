@@ -92,6 +92,7 @@ fn json_value(graph: &Graph, outcomes: &[Outcome], elapsed: Duration) -> serde_j
             "exitCode": o.code,
             "durationMs": o.duration.as_secs_f64() * 1000.0,
             "reason": o.reason,
+            "why": o.why,
             "log": o.log,
             "diagnostics": o.diagnostics,
             "failed": o.failed,
