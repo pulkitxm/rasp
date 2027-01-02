@@ -20,6 +20,7 @@
   if ((Get-Command Invoke-WebRequest).Parameters.ContainsKey('OperationTimeoutSeconds')) {
     $limits['OperationTimeoutSeconds'] = 60
   }
+  $new = ''
   $tmp = Join-Path ([IO.Path]::GetTempPath()) ("rasp-" + [Guid]::NewGuid())
   New-Item -ItemType Directory -Force -Path $tmp | Out-Null
   try {
@@ -48,11 +49,23 @@
 
     Expand-Archive -Force -Path (Join-Path $tmp $asset) -DestinationPath (Join-Path $tmp 'unpacked')
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
-    Move-Item -Force -Path (Join-Path $tmp 'unpacked\rasp.exe') -Destination (Join-Path $dir 'rasp.exe')
+    $new = Join-Path $dir ".rasp.$PID.exe"
+    Move-Item -Force -Path (Join-Path $tmp 'unpacked\rasp.exe') -Destination $new
+    try {
+      $version = & $new --version
+      $runs = $LASTEXITCODE -eq 0 -and $version
+    } catch {
+      $runs = $false
+    }
+    if (-not $runs) {
+      throw "rasp: the downloaded rasp does not run in $dir, so nothing was installed"
+    }
+    Move-Item -Force -Path $new -Destination (Join-Path $dir 'rasp.exe')
   } finally {
     Remove-Item -Recurse -Force -Path $tmp -ErrorAction SilentlyContinue
+    if ($new) { Remove-Item -Force -Path $new -ErrorAction SilentlyContinue }
   }
-  Write-Host "Installed rasp to $(Join-Path $dir 'rasp.exe')"
+  Write-Host "Installed $version to $(Join-Path $dir 'rasp.exe')"
 
   $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
   $entries = @($userPath -split ';' | Where-Object { $_ })
