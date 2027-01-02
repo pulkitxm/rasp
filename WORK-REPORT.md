@@ -31,7 +31,7 @@ With the released 0.1.10, 557 of 1063 steps of the table below gave the old resu
 
 ## Table: before and after
 
-Each far file is changed alone, then the task runs. Half of the steps have `rasp.toml` at the top and a task with `cwd` or `workspaces`, the other half have `rasp.toml` inside the folder of the package. "Stale" means that rasp said `cached` although the file had changed. After each change an unrelated file was changed as well, and the task stayed cached in both versions.
+Each far file is changed alone, then the task runs. Half of the steps have `rasp.toml` at the top and a task with `cwd` or `workspaces`, the other half have `rasp.toml` inside the folder of the package. "Stale" means that rasp said `cached` although the file had changed. Where the case has one, an unrelated file was changed as well, and the task stayed cached in both versions.
 
 | Case | Far files changed, one at a time | Stale in 0.1.10 | Stale now |
 |---|---|---|---|
@@ -165,7 +165,10 @@ The same for the rest:
 
 ## Proof
 
-- In work.
+- The table test `tests/pipeline_far.rs` has 118 cases for every manager named above; one case is one entry. With the released 0.1.10 it fails in 557 of 1063 steps, now in none. Separate tests cover `rasp plan`, `--affected`, outputs, a circle and a path that cannot be worked out.
+- `tests/pipeline_far_folders.rs` of the other branch: 10 of 10. `pipeline_inputs` 43, `pipeline_outputs` 3, `pipeline_upstream` 8, `workspace_graph` 7, `workspaces` 16: all pass.
+- A far folder with 20,000 files and three tasks that need it: `rasp plan` opens each file once. `rasp run` opens them as often as the files of a workspace package (14,416 of them twice, the rest once), and 0.1.10 opens those at least as often. The three tasks do not read the folder three times.
+- `cargo check --all-targets --target x86_64-pc-windows-msvc` passes. There is no MSVC here, so C and assembler parts were replaced by empty objects; only Rust was checked. Nothing was run on Windows or macOS.
 
 ## Still not seen
 
