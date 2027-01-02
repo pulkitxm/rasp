@@ -1524,7 +1524,7 @@ fn node_value(config: &Path, spec: Option<&str>, reason: &str) -> Result<Value> 
 }
 
 #[cfg(not(feature = "js"))]
-fn shared_config(dir: &Path, name: &str) -> Result<PathBuf> {
+pub(super) fn shared_config(dir: &Path, name: &str) -> Result<PathBuf> {
     if name.starts_with('.') || Path::new(name).is_absolute() {
         return Ok(dir.join(name));
     }

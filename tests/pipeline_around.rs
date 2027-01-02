@@ -741,3 +741,45 @@ fn only_what_a_page_links_to_runs_its_lint_step_again() {
         passes(&app, "lint", true);
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn a_format_step_runs_again_when_a_shared_config_of_the_workspace_changes() {
+    for (config, named, entry, two, four) in [
+        (
+            ".prettierrc",
+            "\"@repo/style\"\n",
+            "index.json",
+            "{ \"tabWidth\": 2 }\n",
+            "{ \"tabWidth\": 4 }\n",
+        ),
+        (
+            ".prettierrc",
+            "\"@repo/style\"\n",
+            "index.js",
+            "module.exports = { tabWidth: 2 };\n",
+            "module.exports = { tabWidth: 4 };\n",
+        ),
+    ] {
+        let manifest = format!("{{ \"name\": \"@repo/style\", \"main\": \"{entry}\" }}\n");
+        let shared = format!("packages/style/{entry}");
+        let project = project(&[
+            ("rasp.toml", TASKS),
+            (".gitignore", "node_modules\n"),
+            (config, named),
+            ("packages/style/package.json", &manifest),
+            (&shared, two),
+            ("pk/a/x.json", "{\n  \"a\": {\n    \"b\": 1\n  }\n}\n"),
+        ]);
+        let root = project.path();
+        std::fs::create_dir_all(root.join("node_modules/@repo")).unwrap();
+        let link = root.join("node_modules/@repo/style");
+        std::os::unix::fs::symlink("../../packages/style", link).unwrap();
+        passes(root, "fmt", false);
+        passes(root, "fmt", true);
+        write(root, &shared, four);
+        let (code, shown) = run(root, "fmt");
+        assert_eq!(code, Some(1), "{entry}: {shown}");
+        assert!(shown.contains("x.json"), "{entry}: {shown}");
+    }
+}

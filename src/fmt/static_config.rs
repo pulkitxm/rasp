@@ -35,8 +35,11 @@ pub(super) fn evaluate(path: &Path) -> Result<Value> {
 }
 
 pub(super) fn evaluate_external(config: &Path, spec: &str) -> Result<Value> {
-    let target = resolve(config, spec, &REQUIRE).or_else(|_| resolve(config, spec, &IMPORT))?;
-    evaluate(&target)
+    evaluate(&find(config, spec)?)
+}
+
+pub(super) fn find(config: &Path, spec: &str) -> Result<PathBuf> {
+    resolve(config, spec, &REQUIRE).or_else(|_| resolve(config, spec, &IMPORT))
 }
 
 fn resolve(from: &Path, spec: &str, resolver: &Resolver) -> Result<PathBuf> {

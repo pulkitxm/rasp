@@ -498,7 +498,9 @@ fn named_behind(mut left: Vec<(PathBuf, String)>) -> Vec<PathBuf> {
             .chain(text.split(is_end))
             .filter(|name| name.contains(['/', '.']) && !name.contains('*'))
             .collect();
-        let paths = names.into_iter().filter_map(|name| config_at(folder, name));
+        let paths = names.into_iter().filter_map(|name| {
+            config_at(folder, name).or_else(|| crate::fmt::config_of_a_package(&file, name))
+        });
         for path in paths.chain(inherited_like(&file, folder, &text)) {
             if found.insert(path.clone()) {
                 left.extend(with_its_text(path));
