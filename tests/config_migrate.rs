@@ -934,6 +934,21 @@ fn a_folder_that_black_leaves_out_at_the_top_stays_at_the_top() {
 }
 
 #[test]
+fn the_knip_key_of_package_json_goes_although_the_lines_below_it_move() {
+    let repo = Repo::new(&[
+        (
+            "package.json",
+            "{\n  \"name\": \"shop\",\n  \"main\": \"a.js\",\n  \"knip\": {\n    \"ignore\": [\"b.js\"]\n  },\n  \"dependencies\": {\n    \"left-pad\": \"1.0.0\"\n  }\n}\n",
+        ),
+        ("a.js", "console.log(1);\n"),
+        ("b.js", "console.log(2);\n"),
+    ]);
+    let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+    assert!(!repo.read("package.json").contains("knip"), "{out}");
+    assert!(repo.read("rasp.toml").contains("b.js"), "{out}");
+}
+
+#[test]
 fn sorted_imports_that_biome_had_off_stay_off() {
     for (config, is_on) in [
         ("{ \"organizeImports\": { \"enabled\": false } }\n", false),
