@@ -120,11 +120,6 @@ const TOLERATED: &[(&str, &str, &str)] = &[
         "class A { static public a=1; constructor(readonly private b:C) {} async static m() {} }\n",
     ),
     (
-        "1047",
-        "optional-rest.ts",
-        "function a(...b?:string[]) {}\n",
-    ),
-    (
         "1049",
         "setter-parameters.ts",
         "class A { set a() {} set b(c,d) {} }\n",
@@ -154,7 +149,6 @@ const TOLERATED: &[(&str, &str, &str)] = &[
         "setter-return-type.ts",
         "class A { set a(b):void {} }\n",
     ),
-    ("1248", "const-member.ts", "class A { static const a=1 }\n"),
     (
         "1257",
         "required-after-optional-element.ts",
@@ -202,6 +196,8 @@ const REFUSED: &[(&str, &str)] = &[
 ];
 
 const INCOMPLETE: &[(&str, &str)] = &[
+    ("optional-rest.ts", "function a(...b?:string[]) {}\n"),
+    ("const-member.ts", "class A { static const a=1 }\n"),
     ("optional-accessor.ts", "class A { accessor a?: string }\n"),
     (
         "index-parameters.ts",
