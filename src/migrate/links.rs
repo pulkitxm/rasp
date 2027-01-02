@@ -102,13 +102,26 @@ pub(super) fn moves(files: &Files) -> Result<Vec<Move>> {
     }])
 }
 
+fn forget_nulls(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::Object(all) => {
+            all.retain(|_, value| !value.is_null());
+            all.values_mut().for_each(forget_nulls);
+        }
+        serde_json::Value::Array(all) => all.iter_mut().for_each(forget_nulls),
+        _ => {}
+    }
+}
+
 fn settings(name: &str, text: &str, keys: &[&str]) -> Result<Option<Table>> {
     let mut settings: Value = if name == "package.json" {
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);
         let mut package: serde_json::Value =
             serde_json::from_str(text).with_context(|| format!("invalid {name}"))?;
-        let given = package.get_mut("lychee").map(serde_json::Value::take);
+        let mut given = package.get_mut("lychee").map(serde_json::Value::take);
+        given.iter_mut().for_each(forget_nulls);
         let given = given
+            .filter(|given| !given.is_null())
             .map(Value::try_from)
             .transpose()
             .with_context(|| format!("invalid lychee settings in {name}"))?;
