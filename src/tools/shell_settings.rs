@@ -1,10 +1,12 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::{Result, anyhow};
 use rasp_shell_lint::{Problem, Setting, Settings, SettingsFile};
 
+use crate::config::Home;
+use crate::diagnostic::Severity;
 use crate::fmt::editorconfig::EditorConfig;
 
 const NAMES: [&str; 2] = [".shellcheckrc", "shellcheckrc"];
@@ -204,6 +206,45 @@ impl ForEditors {
     fn place(&self, key: &str) -> usize {
         let name = format!("{PREFIX}{key}");
         self.text.to_ascii_lowercase().rfind(&name).unwrap_or(0)
+    }
+}
+
+pub(super) fn codes_without_a_rule(homes: &[Arc<Home>]) -> Vec<String> {
+    let mut told = Vec::new();
+    for home in homes {
+        let config = &home.config;
+        let all = config
+            .overrides
+            .iter()
+            .map(|part| &part.rules)
+            .chain([&config.rules]);
+        let missing: BTreeSet<&str> = all
+            .flatten()
+            .filter(|(_, setting)| setting.level() != Some(Severity::Off))
+            .map(|(name, _)| name.as_str())
+            .filter(|name| is_without_a_rule(name))
+            .collect();
+        told.extend(missing.into_iter().map(|name| {
+            format!(
+                "`{name}` in {} has no effect: rasp has no rule for it",
+                home.shown_file()
+            )
+        }));
+    }
+    told
+}
+
+fn is_without_a_rule(name: &str) -> bool {
+    let number = |code: &str| code.strip_prefix("SC").and_then(|code| code.parse().ok());
+    let is_missing = |code| {
+        number(code)
+            .and_then(rasp_shell_lint::rules::rule)
+            .is_none()
+    };
+    match name.split_once('/') {
+        Some(("shellcheck", code)) => is_missing(code),
+        Some(("hadolint", code)) => code.starts_with("SC") && is_missing(code),
+        _ => false,
     }
 }
 

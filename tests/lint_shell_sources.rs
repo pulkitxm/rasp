@@ -411,3 +411,22 @@ fn a_script_with_too_many_paths_is_named_and_keeps_its_other_findings() {
         "shellcheck could not lint heavy.sh: it has more paths than rasp follows, so the rules that follow values were left out"
     );
 }
+
+#[test]
+fn a_setting_for_a_code_without_a_rule_is_named() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    write(root, "a.sh", "#!/bin/sh\nrm $1\n");
+    write(
+        root,
+        "rasp.toml",
+        "[rules]\n\"shellcheck/SC2114\" = \"error\"\n\"shellcheck/SC2086\" = \"error\"\n\"shellcheck/SC2067\" = \"off\"\n\"hadolint/DL3006\" = \"warn\"\n\n[[overrides]]\nfiles = [\"*.sh\"]\nrules = { \"hadolint/SC2289\" = \"warn\" }\n",
+    );
+    let output = rasp(root).output().unwrap();
+    let told = String::from_utf8_lossy(&output.stderr);
+    for name in ["shellcheck/SC2114", "hadolint/SC2289"] {
+        assert_eq!(told.matches(&format!("`{name}` in ")).count(), 1, "{told}");
+    }
+    assert_eq!(told.matches("rasp has no rule for it").count(), 2, "{told}");
+    assert_eq!(rules(&read(&output)), [named("a.sh", "SC2086")]);
+}

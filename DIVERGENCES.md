@@ -3625,7 +3625,7 @@ These codes are missing in a few places, with the number of findings that rasp d
 | SC1009, SC2026, SC2034, SC2093                                                                                                                                                                                                 | 2 each       |
 | SC1014, SC1058, SC1064, SC1075, SC1078, SC1079, SC1089, SC1098, SC1130, SC1135, SC2010, SC2016, SC2024, SC2028, SC2059, SC2060, SC2067, SC2114, SC2119, SC2126, SC2128, SC2145, SC2162, SC2185, SC2196, SC2202, SC2263, SC3051 | 1 each       |
 
-rasp has no rule for these codes, which ShellCheck gave in the projects above or for broken copies of their scripts: SC1014, SC1019, SC1026, SC1027, SC1044, SC1057, SC1063, SC1075, SC1076, SC1080, SC1085, SC1098, SC1108, SC1121, SC1129, SC1130, SC1132, SC1133, SC1135, SC2057, SC2058, SC2067, SC2109, SC2114, SC2202, SC2289, SC2326 and SC3051. SC1014, SC1075, SC1098, SC1130, SC1135, SC2067, SC2114, SC2202 and SC3051 had one finding each in the projects, the others none.
+rasp has no rule for these codes, which ShellCheck gave in the projects above or for broken copies of their scripts: SC1014, SC1019, SC1026, SC1027, SC1044, SC1057, SC1063, SC1075, SC1076, SC1080, SC1085, SC1098, SC1108, SC1121, SC1129, SC1130, SC1132, SC1133, SC1135, SC2057, SC2058, SC2067, SC2109, SC2114, SC2202, SC2289, SC2326 and SC3051. SC1014, SC1075, SC1098, SC1130, SC1135, SC2067, SC2114, SC2202 and SC3051 had one finding each in the projects, the others none. A setting such as `"shellcheck/SC2114" = "error"` in `rasp.toml` has no effect, and `rasp lint` says so.
 
 On purpose, rasp does not follow ShellCheck here:
 
