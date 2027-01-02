@@ -2661,7 +2661,7 @@ fn note_unread_python(setup: &Setup, found: &[Diagnostic]) -> Vec<engine::ToolFa
             .peekable();
         if shown.peek().is_none() {
             crate::skipped::unchecked(&path, &reason);
-        } else if shown.any(|diagnostic| diagnostic.rule == UNREADABLE_PYTHON) {
+        } else if shown.all(|diagnostic| diagnostic.rule == UNREADABLE_PYTHON) {
             failed.push(unread_python(&path, &reason));
         }
     }
