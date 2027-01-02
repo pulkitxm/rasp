@@ -4,7 +4,7 @@
 )]
 
 use std::borrow::Cow;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 
@@ -19,7 +19,7 @@ use oxc_ast::ast::{
 };
 use oxc_ast_visit::{Visit, walk};
 use oxc_parser::Parser;
-use oxc_span::SourceType;
+use oxc_span::{GetSpan as _, SourceType, Span};
 use oxc_str::JSStr;
 use serde_json::Value as Json;
 
@@ -1621,8 +1621,6 @@ fn commonjs_exports(expression: &Expression<'_>) -> Vec<(String, u32)> {
     Vec::new()
 }
 
-use oxc_span::GetSpan as _;
-
 fn has_a_type_of_its_own(variable: &VariableDeclarator<'_>) -> bool {
     let is_unique = variable.type_annotation.as_ref().is_some_and(|written| {
         matches!(&written.type_annotation, TSType::TSTypeOperatorType(operator)
@@ -2449,15 +2447,38 @@ fn named_value<'e, 'a>(
 }
 
 pub(crate) fn config_object(path: &Path, source: &str) -> Option<Json> {
-    blocks::with_room(source, || exported_object(path, source))
+    blocks::with_room(source, || evaluated(path, source).0)
 }
 
-fn exported_object(path: &Path, source: &str) -> Option<Json> {
+pub(crate) fn lines_left_unread(path: &Path, source: &str) -> Vec<usize> {
+    let missed = blocks::with_room(source, || evaluated(path, source).1);
+    let lines: BTreeSet<usize> = missed
+        .into_iter()
+        .filter_map(|at| source.get(..at as usize))
+        .map(|before| before.matches('\n').count() + 1)
+        .collect();
+    lines.into_iter().collect()
+}
+
+fn evaluated(path: &Path, source: &str) -> (Option<Json>, Vec<u32>) {
+    let missed = RefCell::default();
+    let value = exported_object(path, source, &missed);
+    (value, missed.into_inner())
+}
+
+fn only_declares(statement: &Statement<'_>) -> bool {
+    statement.is_declaration()
+        || statement.is_module_declaration()
+        || matches!(statement, Statement::EmptyStatement(_))
+}
+
+fn exported_object(path: &Path, source: &str, missed: &RefCell<Vec<u32>>) -> Option<Json> {
     let allocator = Allocator::default();
     let source = shallow(path, source);
     let program = program(&allocator, path, source);
     let mut constants: HashMap<&str, &Expression<'_>> = HashMap::new();
     let mut root: Option<&Expression<'_>> = None;
+    let miss = |span: Span| missed.borrow_mut().push(span.start);
     for statement in &program.body {
         match statement {
             Statement::VariableDeclaration(var) => {
@@ -2480,8 +2501,11 @@ fn exported_object(path: &Path, source: &str) -> Option<Json> {
                         })
                 {
                     root = Some(&assign.right);
+                } else {
+                    miss(stmt.span);
                 }
             }
+            other if !only_declares(other) => miss(other.span()),
             _ => {}
         }
     }
@@ -2499,6 +2523,10 @@ fn exported_object(path: &Path, source: &str) -> Option<Json> {
             for statement in &body.statements {
                 if let Statement::VariableDeclaration(var) = statement {
                     constants.extend(var.declarations.iter().filter_map(named_value));
+                } else if !only_declares(statement)
+                    && !matches!(statement, Statement::ReturnStatement(_))
+                {
+                    miss(statement.span());
                 }
             }
             node = body
@@ -2521,7 +2549,12 @@ fn exported_object(path: &Path, source: &str) -> Option<Json> {
             continue;
         }
         match node.get_inner_expression() {
-            Expression::CallExpression(call) => node = call.arguments.first()?.as_expression()?,
+            Expression::CallExpression(call) => {
+                if let Some(more) = call.arguments.get(1) {
+                    miss(more.span());
+                }
+                node = call.arguments.first()?.as_expression()?;
+            }
             Expression::Identifier(id) => node = constants.get(id.name.as_str())?,
             Expression::ArrowFunctionExpression(arrow) if arrow.body.is_expression() => {
                 node = arrow.body.as_expression()?;
@@ -2530,6 +2563,7 @@ fn exported_object(path: &Path, source: &str) -> Option<Json> {
                 let scope = Scope {
                     constants: &constants,
                     left: &Cell::new(CONFIG_SIZE),
+                    missed,
                     values: HashMap::new(),
                 };
                 return to_json(other, &scope, 0);
@@ -2552,6 +2586,7 @@ fn size(value: &Json) -> usize {
 struct Scope<'c, 'e, 'a> {
     constants: &'c HashMap<&'e str, &'e Expression<'a>>,
     left: &'c Cell<usize>,
+    missed: &'c RefCell<Vec<u32>>,
     values: HashMap<&'e str, Option<Json>>,
 }
 
@@ -2560,9 +2595,26 @@ fn to_json<'e, 'a>(
     scope: &Scope<'_, 'e, 'a>,
     depth: u8,
 ) -> Option<Json> {
+    let known = scope.missed.borrow().len();
+    let value = read_json(expression, scope, depth);
+    if value.is_none()
+        && scope.missed.borrow().len() == known
+        && !expression.is_specific_id("undefined")
+    {
+        scope.missed.borrow_mut().push(expression.span().start);
+    }
+    value
+}
+
+fn read_json<'e, 'a>(
+    expression: &'e Expression<'a>,
+    scope: &Scope<'_, 'e, 'a>,
+    depth: u8,
+) -> Option<Json> {
     if depth > 32 {
         return None;
     }
+    let miss = |span: Span| scope.missed.borrow_mut().push(span.start);
     let spend = |amount: usize| {
         scope.left.set(scope.left.get().checked_sub(amount)?);
         Some(())
@@ -2591,6 +2643,7 @@ fn to_json<'e, 'a>(
                 let outer = Scope {
                     constants: scope.constants,
                     left: scope.left,
+                    missed: scope.missed,
                     values: HashMap::new(),
                 };
                 to_json(value, &outer, depth + 1)
@@ -2613,6 +2666,7 @@ fn to_json<'e, 'a>(
             let mut inner = Scope {
                 constants: scope.constants,
                 left: scope.left,
+                missed: scope.missed,
                 values: HashMap::new(),
             };
             for (at, param) in arrow.params.items.iter().enumerate() {
@@ -2632,7 +2686,13 @@ fn to_json<'e, 'a>(
             array
                 .elements
                 .iter()
-                .filter_map(|e| e.as_expression().and_then(|e| to_json(e, scope, depth + 1)))
+                .filter_map(|e| {
+                    let Some(e) = e.as_expression() else {
+                        miss(e.span());
+                        return None;
+                    };
+                    to_json(e, scope, depth + 1)
+                })
                 .collect(),
         )),
         Expression::ObjectExpression(object) => {
@@ -2646,19 +2706,22 @@ fn to_json<'e, 'a>(
                                 .static_name()
                                 .and_then(|n| n.as_str().map(str::to_owned)),
                         };
+                        if key.is_none() {
+                            miss(p.span);
+                        }
                         if let (Some(key), Some(value)) = (key, to_json(&p.value, scope, depth + 1))
                         {
                             drop(map.insert(key, value));
                         }
                     }
                     ObjectPropertyKind::SpreadProperty(spread) => {
-                        if let Some(Json::Object(inner)) =
-                            to_json(&spread.argument, scope, depth + 1)
-                        {
-                            map.extend(inner);
+                        match to_json(&spread.argument, scope, depth + 1) {
+                            Some(Json::Object(inner)) => map.extend(inner),
+                            Some(_) => miss(spread.span),
+                            None => {}
                         }
                     }
-                    ObjectPropertyKind::MethodProperty(_) => {}
+                    ObjectPropertyKind::MethodProperty(method) => miss(method.span),
                 }
             }
             Some(Json::Object(map))

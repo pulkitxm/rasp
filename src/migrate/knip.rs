@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::sync::LazyLock;
 
 use anyhow::Result;
@@ -8,6 +9,7 @@ use toml::Value;
 use super::own::{Move, Proof};
 use super::{Files, Removal, Source};
 use crate::deadcode::js::config::{CONFIG_FILES, KNIP_ALONE, read_value, strings};
+use crate::deadcode::js::parse::lines_left_unread;
 use crate::deadcode::js::{depcheck, plugin_names};
 use crate::deadcode::report::Kind;
 use crate::deadcode::settings::ExportKind;
@@ -62,6 +64,12 @@ pub(crate) fn moves(files: &Files) -> Result<Vec<Move>> {
             );
             return Ok(vec![step(source, toml::Table::new())]);
         };
+        for line in unread_lines(files, &path)? {
+            source.lost(
+                format!("line {line}"),
+                "it is code that rasp does not run, so write what it gives into [deadcode] by hand",
+            );
+        }
         source.removal = Some(Removal::Files(vec![path]));
         return Ok(vec![from_knip(source, &settings)]);
     }
@@ -74,6 +82,17 @@ pub(crate) fn moves(files: &Files) -> Result<Vec<Move>> {
         return Ok(vec![from_knip(source, settings)]);
     }
     Ok(from_depcheck(files).into_iter().collect())
+}
+
+fn unread_lines(files: &Files, path: &Path) -> Result<Vec<usize>> {
+    let is_json = path
+        .extension()
+        .is_some_and(|extension| extension == "json" || extension == "jsonc");
+    if is_json {
+        return Ok(Vec::new());
+    }
+    let text = files.read(path)?.unwrap_or_default();
+    Ok(lines_left_unread(path, &text))
 }
 
 const fn step(source: Source, table: toml::Table) -> Move {
