@@ -621,6 +621,7 @@ fn deploy(
     let stopped = |stage, state: &State| stopped_at(target, commit, stage, state);
     let go = || -> Result<()> {
         let words = stopped(Stage::Before, &state);
+        let turn = crate::ci::turn(&loaded.root)?;
         before(loaded, target, &graphs, commit)?;
         if let Some(tool) = &tool {
             tool.check_it_is_there()?;
@@ -632,6 +633,7 @@ fn deploy(
         let words = stopped(Stage::Command, &state);
         let previous = previous.as_ref().map(|out| out.commit.as_str());
         let (finished, version) = way.command(node, Some(&commit.id), previous)?;
+        drop(turn);
         if !finished.success {
             bail!(ended_with(&finished));
         }
@@ -731,7 +733,6 @@ fn before(loaded: &Loaded, target: &Target<'_>, graphs: &[Graph], commit: &Commi
     if graphs.is_empty() {
         return Ok(());
     }
-    let _turn = crate::ci::turn(&loaded.root)?;
     let options = RunOptions::outside_git_hook();
     for graph in graphs {
         let title = format!("before {}: {}", target.name, graph.name);
