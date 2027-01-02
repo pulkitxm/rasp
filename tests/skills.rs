@@ -538,7 +538,36 @@ fn commands_in_the_i18n_skill_complete_a_language() {
             "added 1 key",
         ),
     ];
+    let next = [
+        step(
+            "rasp i18n migrate",
+            0,
+            "+import { useTranslations } from \"#i18n\";",
+        ),
+        step("rasp i18n migrate --write", 0, "wrote the typed texts"),
+        step("rasp i18n generate", 0, "2 texts in 2 languages"),
+        step("rasp i18n generate --check", 0, "is up to date"),
+    ];
     assert_covered("rasp-i18n", &steps);
+    let shop = project(&[
+        (
+            "package.json",
+            "{ \"dependencies\": { \"next\": \"16.5.3\", \"next-intl\": \"4.17.5\" } }\n",
+        ),
+        (
+            "messages/en.json",
+            "{ \"Home\": { \"title\": \"Fresh bread\", \"open\": \"Until 6 pm\" } }\n",
+        ),
+        (
+            "messages/de.json",
+            "{ \"Home\": { \"title\": \"Frisches Brot\", \"open\": \"Bis 18 Uhr\" } }\n",
+        ),
+        (
+            "app/page.tsx",
+            "import { useTranslations } from \"next-intl\";\n\nexport default function Home() {\n  const t = useTranslations(\"Home\");\n  return <h1>{t(\"title\")}</h1>;\n}\n",
+        ),
+    ]);
+    run(shop.path(), &next);
     let project = project(&[
         (
             "package.json",

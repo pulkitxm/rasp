@@ -1,0 +1,27 @@
+[[step]]
+git = ["init", "-q", "-b", "main"]
+dir = "bakery"
+
+[[step]]
+rasp = ["i18n", "migrate"]
+dir = "bakery"
+echo = true
+show = "merged"
+
+[[step]]
+rasp = ["i18n", "migrate", "--write"]
+dir = "bakery"
+echo = true
+show = "merged"
+
+[[step]]
+rasp = ["i18n", "check"]
+dir = "bakery"
+echo = true
+show = "merged"
+
+[[step]]
+rasp = ["i18n", "generate", "--check"]
+dir = "bakery"
+echo = true
+show = "merged"

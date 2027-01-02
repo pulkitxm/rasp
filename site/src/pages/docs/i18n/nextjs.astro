@@ -1,0 +1,58 @@
+---
+import Flow from "../../../components/Flow.astro";
+import Sections from "../../../components/Sections.astro";
+import Docs from "../../../layouts/Docs.astro";
+import { sections } from "../../../data/translations/nextjs";
+import scoped from "../../../../../tests/fixtures/docs/i18n-scope/output.txt?raw";
+import moved from "../../../../../tests/fixtures/docs/i18n-move/output.txt?raw";
+import started from "../../../../../tests/fixtures/docs/i18n-start/output.txt?raw";
+
+const steps = [
+  {
+    title: "You write",
+    text: "<code>messages/en.json</code> and one file for each other language.",
+  },
+  {
+    title: "rasp i18n generate",
+    text: "Reads the texts and your code, and writes a typed module into the app.",
+  },
+  {
+    title: "Your pages use it",
+    text: "<code>t(&quot;title&quot;)</code> from <code>#i18n</code>. A wrong key is an error in the editor.",
+  },
+];
+---
+
+<Docs
+  title="Translated Next.js apps"
+  description="Translate a Next.js app with rasp: from two JSON files to typed pages in two languages, on the server and in the browser, with no translation package."
+>
+  <h1>Translated Next.js apps</h1>
+  <p class="lead">
+    <code>rasp i18n generate</code> turns the locale files of a Next.js app into
+    a small typed module: the texts, the <code>t()</code> function, links that
+    keep the language, and the choice of the language for each visitor. The app
+    needs no translation package. This page explains all of it, from an app
+    without translations and from one that uses next-intl.
+  </p>
+  <Flow label="From a locale file to a page" steps={steps} />
+  <Sections sections={sections(started, scoped, moved)} />
+  <h2 id="related">Related</h2>
+  <ul>
+    <li>
+      <a href="/docs/i18n/texts/">Texts, numbers and dates</a>: values, plurals,
+      markup, formats, and what the editor shows.
+    </li>
+    <li>
+      <a href="/docs/i18n/routing/">Languages in the address</a>: prefixes,
+      links, and a switch for the language.
+    </li>
+    <li>
+      <a href="/docs/i18n/next-intl/">Move from next-intl</a>: one command, step
+      by step.
+    </li>
+    <li>
+      <a href="/docs/i18n/#i18n-generate">[i18n.generate]</a>: every setting.
+    </li>
+  </ul>
+</Docs>

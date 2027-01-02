@@ -1,0 +1,30 @@
+---
+import Sections from "../../../components/Sections.astro";
+import Docs from "../../../layouts/Docs.astro";
+import { sections } from "../../../data/translations/routing";
+---
+
+<Docs
+  title="Languages in the address"
+  description="Choose the language of a visitor by address, cookie and browser in a Next.js app, write links that keep it, and let people switch."
+>
+  <h1>Languages in the address</h1>
+  <p class="lead">
+    rasp writes the part of a Next.js app that decides which language a visitor
+    sees, and the links that keep it. A few settings say how your addresses
+    look. This page starts where{" "}
+    <a href="/docs/i18n/nextjs/">Translated Next.js apps</a> ends.
+  </p>
+  <Sections sections={sections} />
+  <h2 id="related">Related</h2>
+  <ul>
+    <li>
+      <a href="/docs/i18n/#i18n-generate">[i18n.generate]</a>: every setting in
+      one list.
+    </li>
+    <li>
+      <a href="/docs/i18n/nextjs/#static-pages">Static pages</a>: build each
+      page once for each language.
+    </li>
+  </ul>
+</Docs>
