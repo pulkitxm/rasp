@@ -335,6 +335,26 @@ fn a_key_that_no_number_can_hold_keeps_its_value() {
 }
 
 #[test]
+fn a_doc_comment_loses_only_the_asterisk_that_is_too_much() {
+    assert_eq!(
+        fixed(
+            "useSingleJsDocAsterisk",
+            "a.js",
+            "{\n    /**\n     ** Opens the shop\n     */\n    open();\n}\n"
+        ),
+        "{\n    /**\n     * Opens the shop\n     */\n    open();\n}\n"
+    );
+    is_no_finding(
+        "useSingleJsDocAsterisk",
+        "a.js",
+        &[
+            "/**\n  '*' stands for every shop\n  a * b\n */\nexport const total = 1;\n",
+            "/**\n\n  Opens the shop\n */\nexport const total = 1;\n",
+        ],
+    );
+}
+
+#[test]
 fn a_secret_is_found_by_its_form_and_by_its_entropy() {
     let key = ["AKIA", "1234567890", "EXAMPLE"].concat();
     let random = ["q8Zr2LxN", "v7TfWc4K", "mJ1sYbHd", "G5pRe9Ua"].concat();
