@@ -383,6 +383,16 @@ fn prettier_options(map: &Map<String, Json>, place: &str, source: &mut Source) -
         let value = match (key.as_str(), value) {
             ("astroCompressHTML", Json::Bool(true)) => Some(Value::String("html".to_owned())),
             ("astroCompressHTML", Json::Bool(false)) => Some(Value::String("none".to_owned())),
+            ("parser", value) => {
+                let Ok(parser) = serde_json::from_value::<crate::fmt::Parser>(value.clone()) else {
+                    source.dropped(
+                        format!("{named} {value}"),
+                        "rasp has no such parser and ignored it before",
+                    );
+                    continue;
+                };
+                Some(Value::String(parser.name().to_owned()))
+            }
             _ => plain(value),
         };
         match value {

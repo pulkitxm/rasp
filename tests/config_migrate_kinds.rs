@@ -377,3 +377,30 @@ fn an_oxlint_config_with_comments_stops_no_other_move() {
     }
     assert_eq!(repo.read(".eslintrc.json"), eslint);
 }
+
+#[test]
+fn a_parser_of_prettier_with_two_names_moves_under_the_name_in_the_schema() {
+    let config =
+        "{ \"overrides\": [{ \"files\": \"*.js\", \"options\": { \"parser\": \"flow\" } }] }\n";
+    let repo = Repo::new(&[(".prettierrc", config), ("a.js", "const a = 1;\n")]);
+    let out = repo.migrate();
+    assert!(!repo.exists(".prettierrc"), "{out}");
+    let options = &repo.settings()["fmt"]["overrides"][0]["options"];
+    assert_eq!(options["parser"].as_str(), Some("babel"), "{out}");
+}
+
+#[test]
+fn a_parser_of_a_plugin_stops_no_other_option_of_prettier() {
+    let config = "{ \"semi\": false, \"overrides\": [{ \"files\": \"*.html\", \"options\": { \"parser\": \"go-template\" } }] }\n";
+    let repo = Repo::new(&[(".prettierrc", config), ("a.js", "const a = 1;\n")]);
+    let out = repo.migrate();
+    assert!(
+        out.contains("left out overrides[0].parser \"go-template\": rasp has no such parser"),
+        "{out}"
+    );
+    assert_eq!(
+        repo.settings()["fmt"]["semi"].as_bool(),
+        Some(false),
+        "{out}"
+    );
+}
