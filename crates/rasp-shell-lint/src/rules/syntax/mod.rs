@@ -47,6 +47,7 @@ pub(super) const CHECKS: &[Check] = &[
             error(1064),
             error(1065),
             error(1070),
+            error(1069),
             error(1072),
             error(1073),
             error(1088),

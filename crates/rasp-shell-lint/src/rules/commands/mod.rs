@@ -9,6 +9,7 @@ mod options;
 mod pipelines;
 mod portable;
 mod reading;
+mod redirected;
 mod replaced;
 mod risky;
 
@@ -45,6 +46,10 @@ pub(super) const CHECKS: &[Check] = &[
         ],
         replaced::expr,
     ),
+    script(
+        &[warning(2238), error(2259), error(2260), error(2261)],
+        redirected::competing,
+    ),
     script(&[info(2291)], echoes::gaps),
     script(&[warning(2336)], replaced::copies),
     script(
@@ -62,7 +67,14 @@ pub(super) const CHECKS: &[Check] = &[
     script(&[style(2000)], pipelines::lengths),
     script(&[info(2018), info(2019), info(2021)], characters::ranges),
     script(
-        &[info(2185), warning(2226), warning(2253), warning(2174)],
+        &[
+            info(2185),
+            error(2224),
+            error(2225),
+            warning(2226),
+            warning(2253),
+            warning(2174),
+        ],
         files::arguments,
     ),
     script(
@@ -89,7 +101,7 @@ pub(super) const CHECKS: &[Check] = &[
     ),
     script(&[warning(2209)], names::values),
     script(&[error(2107)], names::joined_tests),
-    script(&[warning(2215)], names::options_alone),
+    script(&[error(2037), warning(2215)], names::options_alone),
     script(&[warning(2217)], names::unread),
 ];
 

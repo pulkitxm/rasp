@@ -1,6 +1,7 @@
 use rasp_shell::Token;
 use rasp_shell::ast::{ParamExp, ParamPrefix, SubstForm, WordPart};
 
+use super::names::names_variable;
 use crate::found::{Edit, Found};
 use crate::script::Script;
 use crate::tree::{Id, Role};
@@ -42,6 +43,7 @@ pub(super) fn params(script: &Script<'_>, found: &mut Found) {
 fn is_open(script: &Script<'_>, id: Id, param: &ParamExp) -> bool {
     script.is_split(id)
         && !(is_left_open(script, id)
+            || is_set(script, id)
             || param.prefix == ParamPrefix::Length
             || param.names.is_some()
             || words::is_every_element(param)
@@ -53,6 +55,15 @@ fn is_open(script: &Script<'_>, id: Id, param: &ParamExp) -> bool {
                 .exp
                 .as_ref()
                 .is_some_and(|expansion| matches!(expansion.op, Token::Plus | Token::ColPlus)))
+}
+
+fn is_set(script: &Script<'_>, id: Id) -> bool {
+    script.enclosing_word(id).is_some_and(|word| {
+        script.tree.role(word) == Role::Arg(0)
+            && script
+                .word_of(word)
+                .is_some_and(|word| names_variable(word).is_some())
+    })
 }
 
 fn is_known(script: &Script<'_>, id: Id) -> bool {

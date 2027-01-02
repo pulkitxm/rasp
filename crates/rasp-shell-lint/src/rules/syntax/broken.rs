@@ -21,6 +21,13 @@ pub(super) fn syntax(source: &Source<'_>, found: &mut Found) {
         return;
     };
     found.add(1072, (stop.at, stop.at), stop.text.as_str());
+    if let Some((at, keyword)) = glued_test(source.text, stop.at) {
+        found.add(
+            1069,
+            (at, at),
+            format!("a space is missing between {keyword} and ["),
+        );
+    }
     let mut open = stop.open.iter().rev();
     if let Some(at) = open.next() {
         found.add(
@@ -36,6 +43,25 @@ pub(super) fn syntax(source: &Source<'_>, found: &mut Found) {
             "the part that cannot be read is inside this",
         );
     }
+}
+
+fn glued_test(text: &str, stop: usize) -> Option<(usize, &'static str)> {
+    let before = text.get(..stop)?;
+    let start = before.rfind('\n').map_or(0, |at| at + 1);
+    let line = before.get(start..)?;
+    ["elif", "if", "while", "until"]
+        .into_iter()
+        .filter_map(|keyword| {
+            let at = line.rfind(keyword)?;
+            let (ahead, behind) = (line.get(..at)?, line.get(at + keyword.len()..)?);
+            let is_word = ahead.trim_end_matches([' ', '\t']).len() < ahead.len()
+                || ahead.is_empty()
+                || ahead.ends_with([';', '(', '&', '|']);
+            let is_glued =
+                behind.starts_with('[') || behind.is_empty() && text.get(stop..)?.starts_with('[');
+            (is_word && is_glued).then_some((start + at + keyword.len(), keyword))
+        })
+        .max()
 }
 
 fn is_key(text: &str, at: usize) -> bool {
@@ -111,6 +137,18 @@ mod tests {
             .iter()
             .map(|code| places(*code, "bash", text))
             .collect()
+    }
+
+    #[test]
+    fn a_keyword_needs_a_space() {
+        for (text, at) in [
+            ("if[ a ]; then b; fi", "1:3-1:3"),
+            ("a\n  while[[ a ]]; do b; done", "2:8-2:8"),
+            ("if a; then b; elif[ c ]; then d; fi", "1:19-1:19"),
+        ] {
+            assert_eq!(places(1069, "bash", text), [at], "{text}");
+        }
+        assert_eq!(places(1069, "bash", "gif[ a ]"), [""; 0]);
     }
 
     #[test]

@@ -89,23 +89,47 @@ pub fn unescaped(text: &str, in_quotes: bool) -> Cow<'_, str> {
 
 fn ansi(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars();
-    while let Some(c) = chars.next() {
-        if c != '\\' {
-            out.push(c);
+    let mut rest = text;
+    while let Some((before, after)) = rest.split_once('\\') {
+        out.push_str(before);
+        let Some(kind) = after.chars().next() else {
+            out.push('\\');
+            return out;
+        };
+        rest = after.get(kind.len_utf8()..).unwrap_or_default();
+        let (numbered, most, radix) = match kind {
+            'x' => (rest, 2, 16),
+            'u' => (rest, 4, 16),
+            'U' => (rest, 8, 16),
+            '0'..='7' => (after, 3, 8),
+            _ => ("", 0, 10),
+        };
+        let digits: &str = numbered
+            .char_indices()
+            .take(most)
+            .take_while(|(_, c)| c.is_digit(radix))
+            .last()
+            .and_then(|(at, _)| numbered.get(..=at))
+            .unwrap_or_default();
+        if let Ok(number) = u32::from_str_radix(digits, radix) {
+            out.extend(char::from_u32(number));
+            rest = numbered.get(digits.len()..).unwrap_or_default();
             continue;
         }
-        match chars.next() {
-            Some('n') => out.push('\n'),
-            Some('t') => out.push('\t'),
-            Some('r') => out.push('\r'),
-            Some('0') => out.push('\0'),
-            Some('e' | 'E') => out.push('\u{1b}'),
-            Some(other @ ('\\' | '\'' | '"' | '?')) => out.push(other),
-            Some(other) => out.extend(['\\', other]),
-            None => out.push('\\'),
+        match kind {
+            'n' => out.push('\n'),
+            't' => out.push('\t'),
+            'r' => out.push('\r'),
+            'a' => out.push('\u{7}'),
+            'b' => out.push('\u{8}'),
+            'f' => out.push('\u{c}'),
+            'v' => out.push('\u{b}'),
+            'e' | 'E' => out.push('\u{1b}'),
+            '\\' | '\'' | '"' | '?' => out.push(kind),
+            _ => out.extend(['\\', kind]),
         }
     }
+    out.push_str(rest);
     out
 }
 
@@ -241,6 +265,19 @@ pub fn mentioned(text: &str) -> impl Iterator<Item = &str> {
 #[cfg(test)]
 mod tests {
     use super::mentioned;
+
+    #[test]
+    fn escapes_of_a_quoted_text_are_read() {
+        for (text, read) in [
+            (r"z/l\x69b.sh", "z/lib.sh"),
+            (r"\101\x42\u0043\U00000044", "ABCD"),
+            (r"a\tb\'c\\d\q\x", "a\tb'c\\d\\q\\x"),
+            (r"\0end\", "\0end\\"),
+            ("plain \u{e9}", "plain \u{e9}"),
+        ] {
+            assert_eq!(super::ansi(text), read, "{text}");
+        }
+    }
 
     #[test]
     fn a_text_names_the_variables_it_uses() {
