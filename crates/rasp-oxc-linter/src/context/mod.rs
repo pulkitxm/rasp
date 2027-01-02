@@ -568,8 +568,7 @@ impl<'a> LintContext<'a> {
     }
 
     fn harms_a_comment(&self, fix: &Fix) -> bool {
-        self.writes_behind_a_line_comment(fix)
-            || (fix.kind == FixKind::SafeFix && self.loses_a_comment(fix))
+        self.writes_behind_a_line_comment(fix) || self.loses_a_comment(fix)
     }
 
     fn writes_behind_a_line_comment(&self, fix: &Fix) -> bool {
