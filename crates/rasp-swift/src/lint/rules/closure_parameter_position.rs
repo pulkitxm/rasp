@@ -1,7 +1,7 @@
 use super::Rule;
 use crate::lint::file::File;
 use crate::lint::options::Options;
-use crate::lint::report::Report;
+use crate::lint::report::{Layout, Report};
 use crate::syntax::{
     ClosureExprSyntax, ClosureParameterClauseSyntax, ClosureShorthandParameterListSyntax,
     ClosureSignatureSyntax, SyntaxCollection,
@@ -22,7 +22,7 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
             if file.line_number(position) != line {
                 report.at(position, REASON);
                 if starts_below {
-                    report.accept_from_formatter(position);
+                    report.accept_from_formatter(position, Layout::Always);
                 }
             }
         }

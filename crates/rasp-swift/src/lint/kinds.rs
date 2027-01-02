@@ -764,9 +764,11 @@ mod tests {
 
     use super::{ATTRIBUTES, FIELDS, Kind, kind_ranges};
     use crate::lint::with_file;
+    use crate::lint::written::{Formatter, default_settings};
 
     fn kinds(source: &str) -> Vec<(String, Kind)> {
-        with_file(Path::new("a.swift"), source, |file| {
+        let formatter = Formatter::new(&default_settings);
+        with_file(Path::new("a.swift"), source, &formatter, |file| {
             kind_ranges(file)
                 .into_iter()
                 .map(|range| (file.part(range.start..range.end).to_owned(), range.kind))

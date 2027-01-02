@@ -15,6 +15,7 @@ use super::without_byte_order_mark;
 use crate::arena::Arena;
 use crate::lint::file::File;
 use crate::lint::with_line_feeds;
+use crate::lint::written::{Formatter, default_settings};
 use crate::parser::{LanguageMode, SyntaxError, parse_source_file};
 use crate::syntax::{
     AttributeListSyntax, AttributeSyntax, CodeBlockItemListSyntax, FunctionDeclSyntax,
@@ -125,7 +126,8 @@ pub fn lint(
     let arena = Arena::new();
     let root = parse_source_file(&arena, source, LanguageMode::Swift6)
         .map_err(|error| error.at(source))?;
-    let file = File::new(path, source, root);
+    let formatter = Formatter::new(&default_settings);
+    let file = File::new(path, source, root, &formatter);
     let mut report = Report {
         rule: "",
         mask: RuleMask::new(root.syntax(), source),

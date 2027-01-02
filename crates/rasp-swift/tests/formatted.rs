@@ -1,11 +1,13 @@
 #![expect(clippy::expect_used, reason = "a test stops at the first problem")]
 
 use std::path::Path;
+use std::sync::Arc;
 
 use rasp_swift::format::config::Configuration as FormatConfiguration;
 use rasp_swift::format::format;
 use rasp_swift::lint::config::Configuration;
-use rasp_swift::lint::{fix, lint};
+use rasp_swift::lint::written::Formatter;
+use rasp_swift::lint::{check, correct, fix, lint};
 
 const SAMPLES: [(&str, &str); 10] = [
     (
@@ -77,10 +79,59 @@ fn lint_accepts_what_the_formatter_writes() {
     }
 }
 
+fn with_settings<T>(settings: &str, run: impl FnOnce(&Formatter<'_>) -> T) -> T {
+    let settings = FormatConfiguration::from_json(settings).expect("the settings are valid");
+    let settings = Arc::new(settings);
+    let layout = || Arc::clone(&settings);
+    run(&Formatter::new(&layout))
+}
+
+fn found_with(source: &str, settings: &str) -> Vec<String> {
+    with_settings(settings, |formatter| {
+        let config = Configuration::default();
+        let found = check(Path::new("Sample.swift"), source, &config, formatter);
+        let found = found.expect("the sample is valid").violations;
+        let rules = found.into_iter().map(|found| found.rule.into_owned());
+        rules.collect()
+    })
+}
+
+fn changed_back(source: &str, settings: &str) -> (String, Vec<&'static str>, Vec<String>) {
+    with_settings(settings, |formatter| {
+        let source = format(source, formatter.settings()).expect("the sample is valid");
+        let config = Configuration::default();
+        let fixed = correct(Path::new("Sample.swift"), &source, &config, formatter);
+        let fixed = fixed.expect("the sample is valid").rules;
+        let found = found_with(&source, settings);
+        (source, fixed, found)
+    })
+}
+
+#[test]
+fn a_fix_leaves_what_the_formatter_writes_at_every_width() {
+    for (_, source) in SAMPLES {
+        for width in [30, 40, 50, 60, 70, 79, 90, 100, 140] {
+            for indentation in ["spaces: 2", "spaces: 4", "tabs: 1", "tabs: 2"] {
+                for tab in [2, 8] {
+                    let settings = format!(
+                        "{{lineLength: {width}, tabWidth: {tab}, indentation: {{{indentation}}}}}"
+                    );
+                    let (source, fixed, found) = changed_back(source, &settings);
+                    assert!(fixed.is_empty(), "{settings}: {fixed:?}\n{source}");
+                    assert!(
+                        found.iter().all(|rule| rule != "opening_brace"),
+                        "{settings}: {found:?}\n{source}"
+                    );
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn lint_accepts_a_brace_below_a_line_that_tabs_fill() {
-    let config = FormatConfiguration::from_json(r#"{"indentation": {"tabs": 1}}"#)
-        .expect("the configuration is valid");
+    let settings = r#"{"indentation": {"tabs": 1}}"#;
+    let config = FormatConfiguration::from_json(settings).expect("the configuration is valid");
     let name = "Wall".repeat(11);
     let source = format!(
         "enum House {{\nenum Room {{\nenum Wall {{\nenum Stone {{\nfunc paint(one: Int) -> {name}\n{{\nwall\n}}\n}}\n}}\n}}\n}}\n"
@@ -90,14 +141,10 @@ fn lint_accepts_a_brace_below_a_line_that_tabs_fill() {
         source.contains(&format!("{name}\n\t\t\t\t{{\n")),
         "{source}"
     );
-    assert!(
-        !findings(&source, "{}")
-            .iter()
-            .any(|found| found.ends_with("opening_brace"))
-    );
-    let config = Configuration::default();
-    let fixed = fix(Path::new("Sample.swift"), &source, &config);
-    assert_eq!(fixed, Ok(source));
+    let (again, fixed, found) = changed_back(&source, settings);
+    assert_eq!(again, source);
+    assert!(fixed.is_empty(), "{fixed:?}");
+    assert!(found.iter().all(|rule| rule != "opening_brace"));
 }
 
 #[test]
@@ -133,6 +180,7 @@ fn code_that_the_formatter_would_change_is_still_found() {
             "let sum = [1].reduce(0) { first,\n  second in first + second }\n",
         ),
         ("function_name_whitespace", "func  paint() {}\n"),
+        ("opening_brace", "func paint(\n  wall: Int\n)\n{\n}\n"),
         ("colon", "let wall:Int = 1\n"),
         (
             "vertical_parameter_alignment",

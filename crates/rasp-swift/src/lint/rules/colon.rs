@@ -1,7 +1,7 @@
 use super::Rule;
 use crate::lint::file::File;
 use crate::lint::options::Options;
-use crate::lint::report::Report;
+use crate::lint::report::{Layout, Report};
 use crate::lint::trivia::{edit_unless_commented, has_block_comment, has_newline};
 use crate::syntax::{SyntaxKind, TokenKind, TokenSyntax, Trivia, TriviaPiece};
 
@@ -36,7 +36,7 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
             let end = start + leading_spaces(colon.trailing_trivia());
             report.at(colon.position(), REASON);
             if colon.trailing_trivia().is_empty() && is_joined_by_formatter(*colon) {
-                report.accept_from_formatter(colon.position());
+                report.accept_from_formatter(colon.position(), Layout::Always);
             }
             edit_unless_commented(file, report, colon.position(), start..end, " ");
         }

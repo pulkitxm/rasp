@@ -1,7 +1,7 @@
 use super::Rule;
 use crate::lint::file::File;
 use crate::lint::options::Options;
-use crate::lint::report::Report;
+use crate::lint::report::{Layout, Report};
 use crate::syntax::{
     ArrayElementListSyntax, DictionaryElementListSyntax, Syntax, SyntaxCollection, TokenSyntax,
 };
@@ -38,7 +38,7 @@ fn check_list(
             let position = comma.start_position();
             report.at(position, FORBIDDEN);
             if is_last_on_its_line(file, comma) {
-                report.accept_from_formatter(position);
+                report.accept_from_formatter(position, Layout::Always);
             }
             report.edit(position, position..end, "");
         }

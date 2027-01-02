@@ -1,7 +1,7 @@
 use super::Rule;
 use crate::lint::file::File;
 use crate::lint::options::Options;
-use crate::lint::report::Report;
+use crate::lint::report::{Layout, Report};
 use crate::lint::trivia::has_newline;
 use crate::syntax::{FunctionDeclSyntax, TokenKind, TokenSyntax, TriviaPiece, trivia_text};
 
@@ -65,7 +65,7 @@ fn check_keyword(function: FunctionDeclSyntax<'_>, is_operator: bool, report: &m
     };
     report.at(end, reason);
     if has_newline(name.leading_trivia()) {
-        report.accept_from_formatter(end);
+        report.accept_from_formatter(end, Layout::Always);
     }
     if !name.leading_trivia().iter().any(|piece| piece.is_comment()) {
         report.edit(end, end..name.start_position(), " ");

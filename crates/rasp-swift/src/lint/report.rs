@@ -1,7 +1,18 @@
 use std::borrow::Cow;
+use std::ops::Range;
+
+use rustc_hash::FxHashMap;
 
 use super::file::{File, Location};
 use super::options::Severity;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Layout {
+    Always,
+    Kept(Range<usize>),
+}
+
+pub type Accepted = FxHashMap<Location, Layout>;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Violation {
@@ -25,18 +36,18 @@ pub struct Report<'r, 'a> {
     pub severity: Severity,
     pub violations: Vec<Violation>,
     pub edits: Vec<Edit>,
-    pub written_by_formatter: Vec<Location>,
+    pub written_by_formatter: Accepted,
 }
 
 impl<'r, 'a> Report<'r, 'a> {
-    pub const fn new(file: &'r File<'a>, rule: &'static str, severity: Severity) -> Self {
+    pub fn new(file: &'r File<'a>, rule: &'static str, severity: Severity) -> Self {
         Self {
             file,
             rule,
             severity,
             violations: Vec::new(),
             edits: Vec::new(),
-            written_by_formatter: Vec::new(),
+            written_by_formatter: Accepted::default(),
         }
     }
 
@@ -69,17 +80,13 @@ impl<'r, 'a> Report<'r, 'a> {
         });
     }
 
-    pub fn accept_from_formatter(&mut self, violation: usize) {
-        self.written_by_formatter
-            .push(self.file.location(violation));
+    pub fn accept_from_formatter(&mut self, violation: usize, layout: Layout) {
+        _ = self
+            .written_by_formatter
+            .insert(self.file.location(violation), layout);
     }
 
-    pub fn edit(
-        &mut self,
-        violation: usize,
-        range: std::ops::Range<usize>,
-        text: impl Into<String>,
-    ) {
+    pub fn edit(&mut self, violation: usize, range: Range<usize>, text: impl Into<String>) {
         self.edits.push(Edit {
             location: self.file.location(violation),
             start: range.start,

@@ -2,7 +2,7 @@ use super::Rule;
 use crate::characters::character_count;
 use crate::lint::file::File;
 use crate::lint::options::Options;
-use crate::lint::report::Report;
+use crate::lint::report::{Layout, Report};
 use crate::syntax::{FunctionParameterListSyntax, Syntax, SyntaxCollection, SyntaxKind};
 
 pub const RULE: Rule = Rule::warning("vertical_parameter_alignment", check);
@@ -27,7 +27,7 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
             if line > previous_line && column != first_column {
                 report.at(position, REASON);
                 if follows_on_the_same_line(file, *parameter) {
-                    report.accept_from_formatter(position);
+                    report.accept_from_formatter(position, Layout::Always);
                 }
             }
             previous_line = line;

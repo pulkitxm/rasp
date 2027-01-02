@@ -94,6 +94,8 @@ The tables compare every rule that needs no compiler, with its default options (
 
 Six default rules of SwiftLint reject code that swift-format writes. This crate does not report the code of the second column, and `fix` leaves it as it is, unless the configuration names the rule: with options of its own, or in `only_rules` or `opt_in_rules`. Then the rule works as in SwiftLint. Everything else these rules find is always reported.
 
+For `opening_brace` the formatter itself is asked, with the settings of `[fmt.swift]` or `.swift-format` that count for the file: a finding is left out only where the formatter leaves the line breaks as they are.
+
 | Rule                         | What swift-format writes                                                          |
 | ---------------------------- | --------------------------------------------------------------------------------- |
 | trailing_comma               | A comma after the last element when the closing bracket is on another line        |
