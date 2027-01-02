@@ -375,7 +375,7 @@ fn a_setup_task_with_files_it_creates_stays_up_to_date() {
 #[test]
 fn what_follows_a_cached_task_is_cached_as_well() {
     let config = format!(
-        "{CONFIG}outputs = [\"made\"]\n\n[tasks.after]\ndeps = [\"check\"]\ninputs = [\"after.sh\"]\nrun = \"sh after.sh\"\n\n[tasks.format]\nstep = \"fmt\"\nargs = [\"a.json\"]\ndeps = [\"tools\"]\ninputs = [\"a.json\"]\n\n[tasks.lint]\nstep = \"lint\"\nargs = [\"a.js\"]\ndeps = [\"tools\"]\n\n[pipelines.ci]\ntasks = [\"after\", \"format\", \"lint\"]\n"
+        "{CONFIG}outputs = [\"made\"]\n\n[tasks.after]\ndeps = [\"check\"]\ninputs = [\"after.sh\"]\nrun = \"sh after.sh\"\n\n[tasks.format]\nstep = \"fmt\"\nargs = [\"a.json\"]\ndeps = [\"tools\"]\ninputs = [\"a.json\"]\n\n[tasks.lint]\nstep = \"lint\"\nargs = [\"a.js\"]\ninputs = [\"a.js\"]\ndeps = [\"tools\"]\n\n[pipelines.ci]\ntasks = [\"after\", \"format\", \"lint\"]\n"
     );
     let files = [
         ("rasp.toml", config.as_str()),
