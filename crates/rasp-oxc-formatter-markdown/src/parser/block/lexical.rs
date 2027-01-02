@@ -103,13 +103,12 @@ pub fn line_start(constructs: &Constructs, line: &str, in_paragraph: bool) -> Op
 ///
 /// [`line_start`] reports any delimiter-shaped line as [`LineStart::TableDelimiterRow`];
 /// the row steals `header` only when their cell counts match, otherwise both stay paragraph text
-/// (the engine's `try_start_table`, which also rules out a lazy or deep header).
+/// (the engine's `try_start_table`, which also rules out a lazy header).
 pub fn table_delimiter_activates(constructs: &Constructs, header: &str, row: &str) -> bool {
-    flow_tail(header).is_some()
-        && matches!(
-            flow_tail(row).and_then(|tail| probe(constructs, tail, true)),
-            Some(Start::TableDelimiter(align)) if scan::table_row_cells(header).len() == align.len()
-        )
+    matches!(
+        flow_tail(row).and_then(|tail| probe(constructs, tail, true)),
+        Some(Start::TableDelimiter(align)) if scan::table_row_cells(header).len() == align.len()
+    )
 }
 
 /// `line` from where a flow construct could start, `None` when it is indented-code-deep.
@@ -169,10 +168,7 @@ mod tests {
             "a cell count mismatch"
         );
         assert!(!table_delimiter_activates(&md, "| a | b |", "| a | b |"), "not a delimiter row");
-        assert!(
-            !table_delimiter_activates(&md, "    | a | b |", "| - | - |"),
-            "an indented header"
-        );
+        assert!(table_delimiter_activates(&md, "    | a | b |", "| - | - |"), "an indented header");
     }
 
     #[test]
