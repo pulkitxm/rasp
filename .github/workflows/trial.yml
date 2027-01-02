@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        commit: [0b1a0b578ab7702b91bf27973bdc2eaee235df7d, 4f4cc0edfa30a144201067a9fa0aa21c28ff81c9, 7dc459c1b40c357a1001785760682047ef12706e]
+        commit: [3e8d441c57e4104b01acfa0642f9189c6d68cc1a]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -107,3 +107,26 @@ jobs:
               out.write(text + "\n")
           PY
           python3 "$TO/circle.py" "$TO/rasp-0.1.10" "$PWD/target/release/rasp"
+
+  tests:
+    name: Tests of the small repair
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: 3e8d441c57e4104b01acfa0642f9189c6d68cc1a
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: test
+          save-if: false
+      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2
+        with:
+          tool: cargo-nextest@0.9.154
+      - run: cargo fmt --all -- --check
+      - run: cargo nextest run --config .github/tests.toml --locked --package rasp-cli --no-fail-fast -E 'binary(/pipeline|workspace|watch|cache|daemon|monorepo|plan/) | test(/pipeline::|workspaces::|watch::|daemon::/)'
+      - run: cargo clippy --config .github/tests.toml --locked --package rasp-cli --all-targets -- -D warnings
