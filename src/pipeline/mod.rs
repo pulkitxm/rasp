@@ -158,6 +158,7 @@ pub(crate) struct Loaded {
     pub(crate) config: crate::config::Config,
     config_text: String,
     configs: Vec<(PathBuf, Look)>,
+    pub(crate) named: Option<PathBuf>,
     around: around::Around,
     far: far::Known,
     is_strict: bool,
@@ -194,7 +195,13 @@ pub(crate) fn load(config: Option<&Path>) -> Result<Loaded> {
         .filter_map(|(path, _)| rasp_write::own_text(path))
         .collect::<Vec<_>>()
         .join("\n");
+    let is_found_anyway = |path: &Path| {
+        let names = crate::config::FILE_NAMES;
+        names.iter().any(|name| path.ends_with(name))
+    };
+    let named = config.filter(|path| !is_found_anyway(path));
     Ok(Loaded {
+        named: named.map(|path| cwd.join(path)),
         around: around::Around::new(&root),
         far: far::Known::new(&root),
         root,
@@ -1889,6 +1896,7 @@ pub(crate) fn execute(
     let style = Style::stdout();
     let ctx = exec::Context {
         root: &loaded.root,
+        config: loaded.named.as_deref(),
         affected: graph
             .affected
             .as_ref()

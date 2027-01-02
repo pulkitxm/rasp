@@ -373,6 +373,37 @@ fn config_given_as_a_bare_file_name_runs_from_the_current_directory() {
 }
 
 #[test]
+fn builtin_steps_read_the_config_that_the_run_names() {
+    let dir = repo();
+    let root = dir.path();
+    write(
+        root,
+        "rasp.toml",
+        "[rules]\ndebug-leftovers = \"off\"\ntypos = \"off\"\n",
+    );
+    write(
+        root,
+        "team.toml",
+        "[rules]\ndebug-leftovers = \"error\"\n\n[fmt]\nsemi = false\n\n[lint.javascript.rules]\nno-debugger = \"error\"\n",
+    );
+    write(root, "a.js", "debugger;\n");
+    write(root, "b.md", "# teh\n");
+    for step in ["check", "lint", "fmt", "spell"] {
+        let out = rasp(root, &["run", step]);
+        assert_eq!(out.status.code(), Some(0), "{step}: {}", text(&out.stdout));
+        for _ in 0..2 {
+            let out = rasp(root, &["run", step, "--config", "team.toml"]);
+            let said = text(&out.stdout);
+            assert_eq!(out.status.code(), Some(1), "{step}: {said}");
+            assert!(
+                said.contains("a.js") || said.contains("b.md"),
+                "{step}: {said}"
+            );
+        }
+    }
+}
+
+#[test]
 fn builtin_steps_feed_ci_reports_and_github_annotations() {
     let dir = repo();
     let root = dir.path();
