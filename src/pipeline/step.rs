@@ -12,6 +12,7 @@ use super::cache;
 use super::config::Step;
 use super::graph::Node;
 use super::machine::JAVA_HOME;
+use super::notes::{Notes, Part};
 use super::programs::{self, Names};
 use super::{Loaded, commit_of, commits_of_range, up_to_repository};
 use crate::script::ScriptKind;
@@ -67,10 +68,10 @@ const HOME_CONFIGS: [&str; 6] = [
 
 fn variables() -> &'static str {
     static FOUND: OnceLock<String> = OnceLock::new();
-    FOUND.get_or_init(read_variables)
+    FOUND.get_or_init(|| format!("{:?}", read_variables()))
 }
 
-fn read_variables() -> String {
+fn read_variables() -> Vec<(OsString, OsString)> {
     let mut found: Vec<(OsString, OsString)> = std::env::vars_os()
         .filter(|(name, _)| {
             let bytes = name.as_encoded_bytes();
@@ -81,7 +82,7 @@ fn read_variables() -> String {
         })
         .collect();
     found.sort_unstable();
-    format!("{found:?}")
+    found
 }
 
 fn programs_of(step: Step, dir: &Path, files: &[String]) -> Names {
@@ -107,7 +108,7 @@ fn programs_of(step: Step, dir: &Path, files: &[String]) -> Names {
     programs.into_iter().map(ToOwned::to_owned).collect()
 }
 
-fn tools(step: Step, loaded: &Loaded, dir: &Path, files: &[String]) -> String {
+fn tools(step: Step, loaded: &Loaded, dir: &Path, files: &[String], notes: &mut Notes) -> String {
     let around = &loaded.around;
     let mut programs = programs_of(step, dir, files);
     let mut seen = Vec::new();
@@ -121,7 +122,12 @@ fn tools(step: Step, loaded: &Loaded, dir: &Path, files: &[String]) -> String {
                 _ = programs.insert(file.to_string_lossy().into_owned());
             }
             if file.is_file() {
+                let start = seen.len();
                 programs::add_file(around, &mut seen, &file);
+                notes.program(
+                    &file.to_string_lossy(),
+                    seen.get(start..).unwrap_or_default(),
+                );
             }
         }
     }
@@ -129,10 +135,12 @@ fn tools(step: Step, loaded: &Loaded, dir: &Path, files: &[String]) -> String {
     if tools.contains_key("java")
         && let Some(home) = std::env::var_os(JAVA_HOME)
     {
+        notes.variable(Part::Variables, JAVA_HOME, home.as_encoded_bytes());
         seen.extend(home.as_encoded_bytes());
         seen.push(0);
     }
-    for tool in tools.values() {
+    for (name, tool) in &tools {
+        notes.program(name, &tool.seen);
         seen.extend(&tool.seen);
     }
     format!("{:032x}", XxHash3_128::oneshot(&seen))
@@ -341,33 +349,40 @@ pub(super) fn surroundings(
     step: Step,
     loaded: &Loaded,
     files: &[String],
+    notes: &mut Notes,
 ) -> Result<Vec<String>> {
     let mut parts = vec![
         variables().to_owned(),
-        tools(step, loaded, &node.dir, files),
+        tools(step, loaded, &node.dir, files, notes),
     ];
-    parts.push(cache::hash_files(&files_beside(
-        node, step, loaded, files,
-    )?)?);
+    if notes.are_wanted() {
+        for (name, value) in read_variables() {
+            let name = name.to_string_lossy();
+            notes.variable(Part::Variables, &name, value.as_encoded_bytes());
+        }
+    }
+    let beside = files_beside(node, step, loaded, files)?;
+    notes.files(Part::Around, &beside);
+    parts.push(cache::hash_files(&beside)?);
     if node.spec.inputs.is_none() {
         if around::reads_settings_alone(step, files) {
             for folder in folders_above(node, loaded) {
-                parts.push(loaded.around.settings_in(folder)?);
+                parts.push(loaded.around.settings_in(folder, notes)?);
             }
         } else {
-            parts.push(cache::hash_files(&above(node, step, loaded, files)?)?);
+            let above = above(node, step, loaded, files)?;
+            notes.files(Part::Around, &above);
+            parts.push(cache::hash_files(&above)?);
         }
     }
     if compares(&node.spec.args) {
-        parts.extend(
-            std::iter::once("HEAD")
-                .chain(values(&node.spec.args))
-                .map(|name| {
-                    commit_of(&loaded.root, name)
-                        .or_else(|| commits_of_range(&loaded.root, name))
-                        .unwrap_or_else(|| name.to_owned())
-                }),
-        );
+        for name in std::iter::once("HEAD").chain(values(&node.spec.args)) {
+            let commit = commit_of(&loaded.root, name)
+                .or_else(|| commits_of_range(&loaded.root, name))
+                .unwrap_or_else(|| name.to_owned());
+            notes.text(Part::Compared, name, &commit);
+            parts.push(commit);
+        }
     }
     Ok(parts)
 }

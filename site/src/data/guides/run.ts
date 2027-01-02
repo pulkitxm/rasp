@@ -117,6 +117,7 @@ const guide: CommandGuide = {
         {
           code: runCached,
         },
+        "When a task runs again, the line under it says why: `ran again: src/math.ts changed`, followed by the place that names the input, such as a pattern in `inputs`. It names a file, a variable, a program, a setting or another task, and never shows the value of a variable. `--report json=PATH` lists every reason under `why`. See [why a task ran again](/docs/pipelines/#why-a-task-ran-again).",
         "When a task fails, the tasks that depend on it are skipped and say why. In this run a `release` pipeline lists `flaky`, which exits 3, and `deploy`, which depends on `test`:",
         {
           code: runFailure,

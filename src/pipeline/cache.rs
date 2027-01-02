@@ -20,6 +20,7 @@ use super::Hashed;
 use super::config::Task;
 use super::graph::Node;
 use super::machine::Named;
+use super::notes::{Notes, Part, digest_of_a_file};
 use super::scene::{Look, Placed, look};
 use crate::cache::{Mark, mark, removal};
 use crate::diagnostic::Diagnostic;
@@ -728,6 +729,7 @@ fn digest_keeping(path: &Path, keeps: bool) -> std::io::Result<(String, Option<K
 pub(crate) struct Content {
     pub(super) hash: String,
     pub(super) files: Vec<String>,
+    pub(super) digests: Vec<Option<u32>>,
     pub(super) looks: Vec<Look>,
     pub(super) folders: Vec<(String, Mark)>,
     pub(super) choosers: Vec<(PathBuf, Look)>,
@@ -838,9 +840,10 @@ pub(super) fn hash_folder(wanted: &Hashed, keeps: bool) -> Result<Content> {
     } else {
         files.iter().map(looked).collect()
     };
-    let (hash, kept) = hash_keeping(&files, keeps)?;
+    let (hash, digests, kept) = hash_keeping(&files, keeps)?;
     Ok(Content {
         hash,
+        digests,
         files: files.into_iter().map(|(relative, _)| relative).collect(),
         looks,
         folders: found.folders,
@@ -853,10 +856,12 @@ pub(super) fn hash_folder(wanted: &Hashed, keeps: bool) -> Result<Content> {
 }
 
 pub(crate) fn hash_files(files: &[(String, PathBuf)]) -> Result<String> {
-    hash_keeping(files, false).map(|(hash, _)| hash)
+    hash_keeping(files, false).map(|(hash, ..)| hash)
 }
 
-fn hash_keeping(files: &[(String, PathBuf)], keeps: bool) -> Result<(String, Vec<Option<Kept>>)> {
+type Digested = (String, Vec<Option<u32>>, Vec<Option<Kept>>);
+
+fn hash_keeping(files: &[(String, PathBuf)], keeps: bool) -> Result<Digested> {
     let digested = |(_, path): &(String, PathBuf)| match digest_keeping(path, keeps) {
         Ok((digest, kept)) => Ok((Some(digest), kept)),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok((None, None)),
@@ -870,14 +875,17 @@ fn hash_keeping(files: &[(String, PathBuf)], keeps: bool) -> Result<(String, Vec
     }?;
     let (digests, kept): (Vec<_>, Vec<_>) = read.into_iter().unzip();
     let mut hasher = Sha256::new();
-    for ((relative, _), content) in files.iter().zip(digests) {
+    for ((relative, _), content) in files.iter().zip(&digests) {
         let Some(content) = content else { continue };
         hasher.update(relative.as_bytes());
         hasher.update([0]);
         hasher.update(content.as_bytes());
         hasher.update([0]);
     }
-    Ok((hex(&hasher.finalize()), kept))
+    let digests = digests
+        .iter()
+        .map(|digest| digest.as_deref().map(digest_of_a_file));
+    Ok((hex(&hasher.finalize()), digests.collect(), kept))
 }
 
 #[derive(Debug)]
@@ -929,9 +937,27 @@ fn for_compilers() -> &'static [(String, String)] {
     FOUND.get_or_init(|| {
         std::env::vars_os()
             .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
-            .filter(|(name, _)| TOOLCHAIN.contains(&name.as_str()) || is_cargo_setting(name))
+            .filter(|(name, _)| is_read_by_compilers(name))
             .collect()
     })
+}
+
+pub(super) fn is_read_by_compilers(name: &str) -> bool {
+    TOOLCHAIN.contains(&name) || is_cargo_setting(name)
+}
+
+pub(super) fn note_variables(node: &Node, notes: &mut Notes) {
+    if !notes.are_wanted() {
+        return;
+    }
+    for name in &node.spec.pass_env {
+        if let Some(value) = std::env::var_os(name) {
+            notes.variable(Part::PassedVariables, name, value.as_encoded_bytes());
+        }
+    }
+    for (name, value) in for_compilers() {
+        notes.variable(Part::CompilerVariables, name, value.as_bytes());
+    }
 }
 
 pub(crate) fn key(parts: &KeyParts<'_>) -> Result<String> {

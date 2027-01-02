@@ -6,6 +6,7 @@ npm workspace at /home/you/shop
 Found 3 packages in 12ms
 $ rasp ci -j 1
 rasp ci pipeline: 8 tasks, up to 1 at once
+no earlier run of any of them is in the cache
 ✓ check 18ms
 ✓ fmt 111ms
 ✓ lint 628ms
@@ -30,17 +31,24 @@ pipeline ci: 6 tasks, 6 would run, 0 cached, up to 4 at once
 affected since HEAD: @shop/price, web
 level 1
   build#@shop/price  run       npm run build
+    because packages/price/src/price.js changed (`src/**` in `inputs` of build in rasp.toml)
   check              run       rasp check
+    because packages/price/src/price.js changed (`rasp check` reads every file of its folder), and 1 more
   fmt                run       rasp fmt --check
+    because packages/price/src/price.js changed (`rasp fmt --check` reads every file of its folder), and 1 more
   lint               run       rasp lint
+    because packages/price/src/price.js changed (`rasp lint` reads every file of its folder), and 1 more
 level 2
   build#web          run       npm run build  <- build#@shop/price
+    because packages/price/src/price.js changed (in a package it depends on), and 1 more
 level 3
   test#web           run       npm test  <- build#web
+    because packages/price/src/price.js changed (in a package it depends on), and 1 more
 Planned 6 tasks in 23ms
 $ rasp ci --affected HEAD -j 1
 rasp ci pipeline: 6 tasks, up to 1 at once
 ✗ check failed, exit 1, 22ms
+  ran again: packages/price/src/price.js changed (`rasp check` reads every file of its folder), and 1 more
   packages/price/src/price.js:1:1: error [todo-comments] TODO marker
 - fmt skipped after an earlier failure
 - lint skipped after an earlier failure
