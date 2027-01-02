@@ -15,7 +15,7 @@ use crate::fragments::{self, Targets};
 use crate::guard::{self, Guard, PRIVATE};
 use crate::logins::Logins;
 use crate::quirks::{self, Repository};
-use crate::settings::{Codes, Fragments, Settings, host_name, host_of};
+use crate::settings::{Codes, Fragments, Settings, Tls, host_name, host_of};
 use crate::{Skip, Why};
 
 const LONGEST_TIMEOUT: Duration = Duration::from_hours(24);
@@ -78,7 +78,7 @@ fn tls(net: &Net, settings: &Settings) -> TlsConfig {
         reason = "ring builds on every release target without extra toolchains"
     )]
     let mut provider = rustls::crypto::ring::default_provider();
-    if settings.min_tls.as_deref() == Some("TLSv1_3") {
+    if settings.min_tls == Some(Tls::V13) {
         provider
             .cipher_suites
             .retain(|suite| suite.version() == &rustls::version::TLS13);
