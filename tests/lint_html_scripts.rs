@@ -322,6 +322,44 @@ fn only_place_behind(before: &str) -> [String; 1] {
 }
 
 #[test]
+fn a_comment_or_an_end_in_another_form_hides_no_script() {
+    for before in [
+        "<script>tea = \"<!--\";</script>",
+        "<!-- tea --!>",
+        "<!-->",
+        "<!--->",
+        "<script src=tea.js></script >",
+        "<script src=tea.js></script\n>",
+    ] {
+        let places = places_behind("a.html", before);
+        assert_eq!(places, only_place_behind(before), "{before}");
+    }
+}
+
+#[test]
+fn text_that_is_no_markup_hides_no_script_and_holds_none() {
+    for before in [
+        "<title><!--</title>",
+        "<textarea><script>debugger;</script></textarea>",
+        "<TEXTAREA><!-- </TextArea >",
+        "<style>a { content: \"<!--\"; }</style>",
+        "<noscript><!-- <script>debugger;</script></noscript>",
+        "<iframe srcdoc='<script>debugger;</script>'></iframe>",
+        "<a title=\"<!--\">",
+        "<a title = '<script>debugger;</script>'>",
+        "<a href=it's title=\">\">",
+        "<a href=?b=\" title=b>",
+        "<script type=\"text/template\"><!-- <script>debugger;</script> --></script>",
+        "<script><!-- tea(\"<script src=tea.js></script>\"); // --></script>",
+        "<script>tea = \"<!--<script>\";</script>",
+        "1 <2 <- <",
+    ] {
+        let places = places_behind("a.html", before);
+        assert_eq!(places, only_place_behind(before), "{before}");
+    }
+}
+
+#[test]
 fn a_mark_of_a_comment_in_a_component_hides_no_script() {
     for before in [
         "<div title=\"<!--\">Tea</div>",
