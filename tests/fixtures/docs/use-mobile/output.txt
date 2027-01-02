@@ -1,6 +1,6 @@
 $ rasp lint
 android/app/src/main/java/com/example/tea/Cart.kt
-      7:48  error  Missing spacing before '{' (can be auto-corrected)  ktlint/standard/curly-spacing
+      7:48  error  Missing spacing before '{' (can be auto-corrected) (fixable)  ktlint/standard/curly-spacing
          │  fun total(items: List<Item>): Int = items.sumOf{ it.cents }
          │                                                 ^
 
@@ -9,7 +9,7 @@ ios/Tea/Cart.swift
          │  let first = items.first as! Item
          │                          ^
 
-✗ 2 errors and 0 warnings in 2 files
+✗ 2 errors and 0 warnings in 2 files · 1 fixable with --fix
 Checked 2 files in 10ms
 $ rasp fmt --check
 would reformat android/app/src/main/java/com/example/tea/Cart.kt  +1 -1

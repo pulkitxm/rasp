@@ -9,15 +9,15 @@ Skipped 1 file: 1 lock file
 Checked 4 files in 8ms
 $ rasp lint
 src/lib.rs
-       3:5  warn   unneeded `return` statement  clippy/needless_return
+       3:5  warn   unneeded `return` statement (fixable)  clippy/needless_return
          │  return format!("{name}: {}.{:02}",cents / 100, cents % 100);
          │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-! 0 errors and 1 warning in 1 file
+! 0 errors and 1 warning in 1 file · 1 fixable with --fix
 Checked 1 file in 201ms
 $ rasp fmt --check
 would reformat src/lib.rs  +1 -1
-✗ 1 file needs formatting, 1 file skipped
+✗ 1 file needs formatting, 1 file skipped (1 left out by its name)
 Scanned 3 files in 15ms
 $ rasp hooks run pre-commit
 rasp hooks pre-commit
