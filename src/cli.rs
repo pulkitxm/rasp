@@ -1903,7 +1903,8 @@ fn names_and_options(rest: &[OsString]) -> (Vec<&OsString>, Vec<&str>) {
                 continue;
             };
             options.push(text);
-            skip_value = !text.contains('=')
+            skip_value = !rest.as_slice().is_empty()
+                && !text.contains('=')
                 && text != "--check"
                 && (FORMAT_FLAGS.contains(&text)
                     || python::flag_takes_value(text)

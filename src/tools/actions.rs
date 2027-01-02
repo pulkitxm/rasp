@@ -191,7 +191,35 @@ static SOURCING_QUOTED: LazyLock<Regex> = LazyLock::new(|| {
 fn sources_files(scripts: &[Script]) -> bool {
     scripts.iter().any(|script| {
         let plain = script.text.replace("\\\r\n", "").replace("\\\n", "");
-        SOURCING_QUOTED.is_match(&plain) || SOURCING.is_match(&plain.replace(['\\', '"', '\''], ""))
+        sources_a_file(&plain)
+    })
+}
+
+fn sources_a_file(plain: &str) -> bool {
+    let bare = plain.replace(['\\', '"', '\''], "");
+    may_source(plain) && SOURCING_QUOTED.is_match(plain)
+        || (bare.contains("source") || may_source(&bare)) && SOURCING.is_match(&bare)
+}
+
+fn may_source(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let is_start = |byte: &u8| {
+        byte.is_ascii_whitespace()
+            || !byte.is_ascii()
+            || matches!(
+                byte,
+                0x0B | b';' | b'&' | b'|' | b'(' | b')' | b'{' | b'}' | b'`' | b'!'
+            )
+            || matches!(byte, b'"' | b'\'' | b'\\')
+    };
+    let is_end = |byte: &u8| {
+        byte.is_ascii_whitespace()
+            || !byte.is_ascii()
+            || matches!(byte, 0x0B | b'&' | b'<' | b'>' | b'"' | b'\'' | b'\\')
+    };
+    memchr::memchr_iter(b'.', bytes).any(|at| {
+        let before = at.checked_sub(1).and_then(|at| bytes.get(at));
+        before.is_none_or(is_start) && bytes.get(at + 1).is_some_and(is_end)
     })
 }
 
@@ -333,4 +361,31 @@ fn found(
             fixes: Vec::new(),
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SOURCING, SOURCING_QUOTED, sources_a_file};
+    use crate::generate::Random;
+
+    #[test]
+    fn a_sourced_file_is_found_as_the_patterns_find_it() {
+        const PARTS: [&str; 30] = [
+            ".", ".", ".", " ", " ", "\n", "\t", "\u{b}", "\u{85}", "\u{a0}", ";", "&", "|", "(",
+            "{", "!", "`", "\"", "'", "\\", "<", ">", "-", "#", "a", "p", "ä", "source", "sou",
+            "rce",
+        ];
+        let mut random = Random::new(11);
+        let mut found = 0;
+        for _ in 0..40_000 {
+            let text: String = std::iter::repeat_with(|| PARTS[random.below(PARTS.len())])
+                .take(5)
+                .collect();
+            let bare = text.replace(['\\', '"', '\''], "");
+            let expected = SOURCING_QUOTED.is_match(&text) || SOURCING.is_match(&bare);
+            assert_eq!(sources_a_file(&text), expected, "{text:?}");
+            found += usize::from(expected);
+        }
+        assert!((2000..38_000).contains(&found), "{found}");
+    }
 }

@@ -1387,7 +1387,11 @@ const TABLES: &[&str] = &[
 ];
 
 fn is_a_table(path: &[&str]) -> bool {
-    TABLES.iter().any(|known| {
+    let may_hold = |known: &str| {
+        let rest = path.first().and_then(|first| known.strip_prefix(first));
+        rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+    };
+    TABLES.iter().filter(|known| may_hold(known)).any(|known| {
         let mut parts = known.split('.');
         let mut path = path.iter();
         path.by_ref().all(|key| {
