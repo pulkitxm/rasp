@@ -95,6 +95,17 @@ fn runner_labels_variables_and_ignored_messages_go_in_the_table() {
 }
 
 #[test]
+fn the_table_counts_in_a_folder_without_a_repository() {
+    let shop = Project::new(&[(
+        "rasp.toml",
+        "[lint.actions]\nrunner_labels = [\"big-linux\"]\nconfig_variables = [\"region\"]\n",
+    )]);
+    std::fs::remove_dir_all(shop.root.join(".git")).unwrap();
+    let (found, out, _) = shop.found();
+    assert_eq!(found, [7, 8], "{out}");
+}
+
+#[test]
 fn the_table_wins_over_actionlint_yaml() {
     let old = "self-hosted-runner:\n  labels: [big-linux]\n";
     let shop = Project::new(&[(".github/actionlint.yaml", old)]);
