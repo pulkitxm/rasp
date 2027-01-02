@@ -107,6 +107,49 @@ fn cargo_is_asked_once_for_each_workspace_and_not_for_each_file() {
 }
 
 #[test]
+fn a_member_with_only_excluded_files_is_not_linted() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let project = root.join("project");
+    write(
+        &project,
+        "Cargo.toml",
+        "[workspace]\nmembers = [\"app\", \"copies/copied\"]\nresolver = \"2\"\n",
+    );
+    let uses = "\n[dependencies]\ncopied = { path = \"../copies/copied\" }\n";
+    package(&project, "app", "app", 1, uses);
+    package(&project, "copies/copied", "copied", 1, "");
+    let tested = "pub mod part0;\n\n#[cfg(test)]\nmod tests {\n    use left_out::of_the_copy;\n}\n";
+    write(&project, "copies/copied/src/lib.rs", tested);
+    write(&project, ".gitignore", "target\nCargo.lock\n");
+    let lint = |config: &str| {
+        write(&project, "rasp.toml", config);
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "--format", "json"])
+            .current_dir(&project)
+            .env_remove("GITHUB_ACTIONS")
+            .env_remove("CARGO_TARGET_DIR")
+            .env("RASP_CARGO", cargo_that_logs(&root, ""))
+            .env("RASP_CACHE_DIR", root.join("cache"))
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&output.stderr).into_owned();
+        (String::from_utf8_lossy(&output.stdout).into_owned(), said)
+    };
+    let (report, said) = lint("[files]\nexclude = [\"copies/**\"]\n");
+    assert!(report.contains("\"app/src/part0.rs\""), "{report}{said}");
+    assert!(!report.contains("\"copies/"), "{report}{said}");
+    assert!(!said.contains("stopped at"), "{said}");
+    let calls = std::fs::read_to_string(root.join("calls.log")).unwrap();
+    assert!(calls.contains("--exclude copied"), "{calls}");
+
+    let (report, said) = lint("");
+    assert!(report.contains("copies/copied/src"), "{report}{said}");
+    let calls = std::fs::read_to_string(root.join("calls.log")).unwrap();
+    assert_eq!(calls.matches("--exclude copied").count(), 1, "{calls}");
+}
+
+#[test]
 fn a_workspace_that_cargo_cannot_read_is_named_and_the_others_are_linted() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();

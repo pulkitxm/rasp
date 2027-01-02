@@ -1477,6 +1477,25 @@ fn build_folders(workspace: &Workspace, target: Option<PathBuf>) -> Vec<PathBuf>
     std::iter::once(folder).chain(target).collect()
 }
 
+fn members_without_files<'a>(root: &Path, workspace: &'a Workspace) -> Vec<&'a str> {
+    let is_read = |package: &&Package| {
+        package.targets.iter().any(|target| {
+            let shown = told_path(root, &workspace.root, &target.src_path.to_string_lossy());
+            !crate::skipped::is_excluded(&root.join(shown))
+        })
+    };
+    let (read, unread): (Vec<_>, Vec<_>) = workspace.packages.iter().partition(is_read);
+    if read.is_empty() {
+        return Vec::new();
+    }
+    let names: BTreeSet<&str> = read.iter().map(|package| &*package.name).collect();
+    unread
+        .iter()
+        .map(|package| &*package.name)
+        .filter(|name| !names.contains(name))
+        .collect()
+}
+
 fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Result<Run> {
     let lock = workspace.root.join("Cargo.lock");
     let had_lock = lock.is_file() && rasp_crash::kept(NO_LOCK, &lock).is_none();
@@ -1492,19 +1511,17 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
     }
     let locked = had_lock && is_kept;
     let target = private_target(root, &workspace.root, &workspace.target);
+    let unread = members_without_files(root, workspace);
     let command = |selection: &[&str]| {
         let mut command = from_toolchain(cargo, online);
         _ = command
             .arg("clippy")
             .args(selection)
+            .args(unread.iter().flat_map(|name| ["--exclude", name]))
             .arg("--message-format=json")
+            .args(locked.then_some("--locked"))
+            .args((!online).then_some("--offline"))
             .current_dir(&workspace.root);
-        if locked {
-            _ = command.arg("--locked");
-        }
-        if !online {
-            _ = command.arg("--offline");
-        }
         if let Some(target) = &target {
             _ = command.arg("--target-dir").arg(target);
         }
