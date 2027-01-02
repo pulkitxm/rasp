@@ -525,3 +525,13 @@ fn a_string_with_many_useless_escapes_is_fixed_at_once() {
     let after = std::fs::read_to_string(dir.path().join("a.css")).unwrap();
     assert_eq!(after, text("z"));
 }
+
+#[test]
+fn the_same_selector_in_another_layer_is_no_duplicate() {
+    let config = rules(&["css-duplicate-selectors"]);
+    let text = "@layer base {\n  a { color: red; }\n}\n@layer theme {\n  a { color: blue; }\n  a { margin: 0; }\n}\n";
+    let dir = project(&[("rasp.toml", &config), ("a.css", text)]);
+    let run = compact(dir.path(), &[]);
+    assert_eq!(run.stdout.matches("error [").count(), 1, "{}", run.both());
+    assert!(run.stdout.contains("a.css:6:3: error"), "{}", run.both());
+}
