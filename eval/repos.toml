@@ -2690,12 +2690,12 @@ commit = "736ef9662d787a806cb20319346c03905cdff905"
 group = 5
 
 [[repo]]
-name = "calogica/dbt-expectations"
+name = "metaplane/dbt-expectations"
 category = "dbt"
 language = "Shell"
 stars = 1239
 size = 4286
-url = "https://github.com/calogica/dbt-expectations"
+url = "https://github.com/metaplane/dbt-expectations"
 commit = "db3dc81dada4bf987a3beee375978421568a240a"
 group = 4
 

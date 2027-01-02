@@ -10805,7 +10805,7 @@ issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 
 [[known]]
-repo = "calogica/dbt-expectations"
+repo = "metaplane/dbt-expectations"
 class = "lost finding"
 command = "lint"
 rule = "sqruff/LT02"
@@ -10814,7 +10814,7 @@ issue = 886
 reason = "False findings of 0.1.6, which read the template tags as SQL and asked for an indent for them or for the SQL in them"
 
 [[known]]
-repo = "calogica/dbt-expectations"
+repo = "metaplane/dbt-expectations"
 class = "lost finding"
 command = "lint"
 rule = "sqruff/LT05"
@@ -15963,7 +15963,7 @@ issue = 964
 reason = "The finding is at the end of the last line with text now, because the blank line below it goes too"
 
 [[known]]
-repo = "calogica/dbt-expectations"
+repo = "metaplane/dbt-expectations"
 class = "tool failure"
 command = "lint"
 tools = ["sqruff"]
@@ -15985,7 +15985,7 @@ message = "Unknown templater"
 reason = "The configuration of the project asks for the templater dbt, which sqruff does not have"
 
 [[known]]
-repo = "calogica/dbt-expectations"
+repo = "metaplane/dbt-expectations"
 class = "tool failure"
 command = "lint"
 tools = ["sqruff"]
