@@ -149,6 +149,35 @@ fn go_project(files: &[(&'static str, String)]) -> Project {
     Project::new(&files)
 }
 
+#[cfg(unix)]
+#[test]
+fn a_go_file_beside_one_that_cannot_be_read_is_not_called_clean() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let project = Project::new(&[
+        ("a.go", "package a\n\nfunc broken( {\n"),
+        ("b.go", "package a\n"),
+    ]);
+    let closed = project.root().join("b.go");
+    let allow = |mode| {
+        std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    allow(0o000);
+    if std::fs::File::open(&closed).is_ok() {
+        return;
+    }
+    let report = project.lint_paths(&["a.go"], &[]);
+    allow(0o644);
+    let names_it = |failure: &String| failure.contains("b.go cannot be read");
+    assert!(report.failed.iter().any(names_it), "{:?}", report.failed);
+    assert_eq!(report.code, Some(2), "{}", report.stderr);
+    assert!(report.skipped.is_empty(), "{:?}", report.skipped);
+    let report = project.lint_paths(&["a.go"], &[]);
+    let is_found = |rule: &String| rule.starts_with("a.go:") && rule.ends_with("govet/compile");
+    assert!(report.rules.iter().any(is_found), "{:?}", report.rules);
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
+    assert_eq!(report.code, Some(1), "{}", report.stderr);
+}
+
 #[test]
 fn packages_whose_modules_are_there_are_vetted_and_the_others_are_named() {
     let Some(go) = official("RASP_PARITY_GO", "go") else {
