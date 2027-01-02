@@ -1,0 +1,12 @@
+fn f() {
+    let a = 1; let (ref mut b, c @ 1..=2, ..): (u8, _) = d else { return; }; let mut x;
+    if a == 1 { b } else if let Some(x) = y { c } else { d };
+    match a { 1 | 2 if b => c, S { a, b: 3, .. } => { d } [a, .., b] => (), &mut x => x, A::B(..) | -1 => {} 'a'..='z' => 1, m!() => 2, _ => unreachable!("x {}", 1), }
+    'l: loop { break 'l 1; continue } while let Some(a) = b { } for (i, x) in 0..10 { }
+    let c = move |a: u8, &b| -> u8 { a + b }; let d = async { x }; let e = |_| (); unsafe { x() };
+    let f = S { a: 1, b, ..d }; let g = [1; 3]; let h = [1, 2,]; let i = (1,); let j = &mut *a; let k = a as u8 as i32;
+    a.b.c(1).d::<u8>().e.0.1[2] = 3; a += 1; x = -a + !b * (c - d) << 2; y = a..; z = ..=b; return x;
+    vec![1, 2, 3]; println!("{}", a,); mac! { a b c } let n = <T as A>::b::<u8>(1); let s = b"x\n"; let t = 'a'; let u = 1_000u32 + 0b1 + 1.0e3f32;
+    #[x] let y = #[y] 1; { inner() } const Q: u8 = 1; fn inner() {} ; let v = if a { 1 } else { 2 }; let w = "long \
+      string"; let z = &raw const a; let p: *const u8 = q; let r: fn(u8, x: u8) -> u8 = s; loop {}
+}

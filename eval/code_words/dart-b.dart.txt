@@ -1,0 +1,18 @@
+Future<void> f() async {
+  var (a, b: c) = (1, b: 2); final [x, ...rest, _] = list;
+  if (a case int y when y > 1) { b(); } else if (c) d(); else { e(); }
+  for (var i = 0, j = 1; i < 1; i++, j--) { continue; }
+  for (final v in list) print(v);
+  await for (var v in s) { break; }
+  while (a) { } do { b(); } while (c);
+  outer: for (;;) { break outer; }
+  switch (a) { case 1: case 2: b(); continue l; l: case Foo(x: 1, :var y): c(); default: d(); }
+  var r = switch (x) { 1 || 2 => 3, > 4 && < 5 => 6, [int a, ...] => 7, {'a': 1} => 8, null => 9, _ => throw 1, };
+  try { a(); } on E catch (e, s) { rethrow; } catch (e) { } finally { }
+  assert(a > 1, 'm'); return a;
+  var l = [1, if (a) 2 else 3, for (var i in x) i, ...?y, ]; var m = <String, int>{'a': 1, ...z}; var t = (1,); var s = const {1, 2};
+  var c = a?.b..c = 1..d(2)..e[1]; c ??= 1; c = a ? b : d ?? e!; c = a is! int; c = a as int;
+  var str = 'a $b ${c.d} \n' "x" r'raw\' '''multi
+ line''' + """x""";
+  f(1, name: 2, (x) => x, (y) { return y; }); void g() {} ; new Foo.bar(1); const Foo(); #sym; List<int>.filled; a = b = c; a ~/= 2; a >>> 3; -a; ~b; !c; --d; e++; f.g<int>(1);
+}

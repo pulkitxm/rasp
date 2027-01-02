@@ -1,0 +1,36 @@
+# top
+title = "x" # a
+a.b."c d".'e' = 0x1F
+1.2 = 3.5
+0.1 = 1
+list = [ 1, 2, [3, 4], { x = 1, y = [5] } ] # b
+long = [
+  "a", # first
+  "b"
+  , # second
+  # own
+  "c",
+]
+empty = []
+nothing = {}
+t = { a = 1, b = "two", c = { d = [1, 2], e = '''
+multi
+''' } } # c
+n = {
+  a = 1, # own
+  # line
+  b = 2,
+}
+date = 1979-05-27 07:32:00Z
+m = """
+a \
+  b
+"""
+[table] # d
+x = true
+[ a . b ] # e
+y = nan
+[[arr]] # f
+z = -inf
+[[ arr . in ]]
+# end

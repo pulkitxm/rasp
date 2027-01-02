@@ -1,0 +1,10 @@
+<html><?= $a, $b ?> text <?php if ($a): ?> x <?php elseif ($b): ?> y <?php else: ?> z <?php endif; ?>
+<?php
+declare(strict_types=1);
+namespace A\B;
+use C\D, E\F as G; use function H\i; use const J\K; use L\{M, N as O, function p};
+const X = 1, Y = 2;
+#[Attr(1, name: 2), Other]
+abstract class Foo extends Bar implements Baz, Qux { use T1, T2 { a as protected b; T1::c insteadof T2; } const int A = 1; public static ?int $x = 1, $y; var $z; private readonly array|null $w; abstract protected function f(int &$a, string ...$b): ?static; public function __construct(private int $q = 1, public readonly string $r = 'x',) {} final public static function g(): (A&B)|null { return parent::g(); } public string $h { get => 1; set(int $v) { $this->h = $v; } } }
+interface I extends J, K { function a(); } trait T { } enum S: string implements I { case A = 'a'; case B = "b"; const C = self::A; }
+function &h(array $a = [1, 2,], callable $b = null): void { global $c, $d; static $e = 1; unset($a, $b); }

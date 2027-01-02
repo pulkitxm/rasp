@@ -1,0 +1,29 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+=begin
+block text
+=end
+require 'a'; require "b"
+module A::B; class C < D; include E; attr_accessor :a, :b; CONST = [1, 2,].freeze; @@x = 1
+def initialize(a, b = 1, *c, d:, e: 2, **f, &g); @a, @b = a, b; super; end
+def <=>(o) a <=> o end
+class << self; def y; end; end; private; alias foo bar; undef z; end; end
+if a then b elsif c then d else e end
+unless a; b; else c; end; x = y if z unless w; a while b; begin; c; end until d
+case x when 1, 2 then a when String; b else c end
+case y
+in {a: Integer => b, **nil} if c then d
+in [1, *, ^x] | nil then e else f end
+begin; a; rescue A, B => e; retry; rescue; c; else d; ensure e; end
+for i in 1..2 do next end; until a do break end; loop { redo }
+a = b ? c : d; e ||= 1; f &&= 2; g, *h = i; j = [1, *k]; l = {a: 1, :b => 2, "c": 3, **m, d:}
+n = ->(x, y = 1) { x }; o = proc do |a, (b, c), *d; e| a end; p.q(1, *r, s: 2, &t)&.u&.v(&:w); puts [1].map { _1 + it }
+s = "a #{b + "c"} d" 'e'; t = %w[a b] + %i(c d); u = /a#{b}c/mix; v = `ls #{x}`; w = ?a; x = :"a b"; y = %q(a 'b') + %Q(c "d")
+z = <<~A + <<-'B'
+  text #{a}
+A
+  raw
+  B
+not a and b or c; defined?(x); yield 1, 2; return 1, 2; !a; -b; a**b; a..; 1_000 + 0xFF + 1r + 2i; a&.b = 1; $1; $stdout; __FILE__; BEGIN { a }; a => {b:}; a in b
+__END__
+data here

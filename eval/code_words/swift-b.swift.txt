@@ -1,0 +1,40 @@
+func flow() {
+  if (a == b) { one() } else if (c) { two() } else { three() }
+  if let _ = value { use() }
+  if let _ = value, let x = y as? Int { use() }
+  while (x < 1) { x += 1 }
+  repeat { y() } while (z)
+  guard let a = b, case .some(let q) = r else { return }
+  switch (x) {
+  case 1: fallthrough
+  case 2, 3: fallthrough
+  case .a(let b, let c) where b > c: print(b)
+  case let .d(e, f): break
+  case is Int, let z as String: break
+  @unknown default: break
+  }
+  for i in 0..<5 { if i > 1 { print(i) } }
+  for case let x? in xs where x > 1 { continue }
+  outer: for (k, v) in d { break outer }
+  do { try work() } catch let e as Failure { a() } catch { b() }
+  defer { close() }
+  let c = { [weak self, unowned b = d] (x: Int, _ y: String) -> Int in return x }
+  let s = { $0 + $1 }
+  run() { x in x }
+  run(1) { a() } done: { b() }
+  a = b = c
+  return a = b
+  let t = x ? y : z, u = (x as! Int), v = x?.y![1]
+  let w = try? await f(), k = \Foo.bar[0].baz
+  let str = "a \(b, c: 1) d", raw = #"a \#(b) "x""#
+  let multi = """
+    text \(value)
+      more \
+    end
+    """
+  let arr = [1, 2, 3,], dict = ["a": 1, "b": 2,]
+  if #available(iOS 15, macOS 12, *), #unavailable(tvOS 9) { }
+  let r = /ab+c/, m = #file, v2 = #selector(foo(_:)), e = if a { 1 } else { 2 }
+  #warning("careful"); let j = 1; let kk = 2;
+  x.a().b { $0 }.c(d: 1)?.e
+}

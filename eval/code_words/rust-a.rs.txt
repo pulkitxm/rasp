@@ -1,0 +1,18 @@
+#!/usr/bin/env run
+#![allow(dead_code, unused)]
+//! Inner doc
+extern crate a as b;
+use a::{b, c::{self, d as e}, f::*}; pub(crate) use ::x::y as _;
+mod m; pub(in a::b) mod n { #![x] fn f() {} }
+pub const A: usize = 0XFF; static mut B: &'static str = r#"x"#; const _: () = ();
+type T<'a, U: 'a + Copy = i32> where U: X = Box<dyn Fn(&'a U) -> u8 + Send + 'static>;
+#[derive(A, B,)] #[cfg_attr(a, b = "c")] pub struct S<'a, const N: usize, T: ?Sized + for<'b> F<'b>>(pub T, pub(crate) &'a [u8; N]) where T: A;
+struct U; struct V {} struct W { a: u8, #[x] pub b: (i32,), r#c: ! }
+union Un { a: u8 }
+enum E { A, B(u8, i32) , #[x] C { a: u8 } = 3, D = 1 << 2, }
+pub unsafe auto trait Tr<T>: A + B where Self: Sized { const X: u8 = 1; type Y<'a>: Z = u8 where T: A; fn f(&self) -> Self; fn g(self: Box<Self>, _: u8) { } m!(); }
+unsafe impl<T> !Send for S<T> where T: A { default const X: u8 = 1; pub(super) unsafe extern "C" fn f<'a>(&'a mut self, mut x: u8, (a, b): (u8, u8), ...) -> impl A + 'a { } }
+extern "C" { fn x(a: u8, ...) -> u8; static Y: u8; type Z; }
+macro_rules! mm { ($a:expr, $($b:tt)*) => { $a + $($b)* }; () => (1) }
+trait Al = A + B;
+fn g<T>() -> Result<(), E> where T: for<'a> A<&'a u8, B = u8>, { Ok(()) }

@@ -1,0 +1,32 @@
+/** Doc block
+ * more words
+ */
+@objc(Name) @available(*, deprecated, message: "no", renamed: "new")
+public final class Foo<T, each U>: Base, Proto where T: Codable {
+  /// Doc line
+  public private(set) lazy var a: Int = { 1 }()
+  static let b = 1, c = 2
+  @Wrapped(1) var d: Int
+  required init?(a: Int) throws { super.init() }
+  convenience init<A>(_ a: A) { self.init() }
+  deinit { done() }
+  subscript(i: Int, j: Int) -> Int { get { return 1 } set(new) { x = new } }
+  subscript<A>(a: A) -> A { return a }
+  var p: Int { get async throws { return 1 } }
+  var q: Int { get { return 1 } }
+  class func f() {}
+  struct Inner { let z: Int }
+  override mutating func g() -> some View { Text("a") }
+  func h(_ x: borrowing Int, y: isolated A) -> any P & Q { }
+}
+protocol P: AnyObject { associatedtype A: B = C where A: D
+  var x: Int { get set }
+  func y() -> Self
+  init()
+}
+actor Box { nonisolated func z() {} }
+extension Foo: @unchecked Sendable where T == Int { }
+#Preview("a") { View() }
+@attached(member, names: named(x)) macro Gen<T>(_ x: T) -> Int = #externalMacro(module: "a", type: "b")
+@resultBuilder struct B { static func buildBlock(_ a: Int...) -> [Int] { a } }
+func opt(a: Optional<Array<Int>>, b: Dictionary<Int, (Int) -> Void>.Key, c: Int!) {}

@@ -1,0 +1,23 @@
+terraform {
+  required_providers { a = { source = "x/y", version = "~> 1" } }
+}
+resource "a" "b" {
+  count = var.x ? 1 : 0
+  name  = "${var.y}-z"
+  one = "${var.q}"
+  tags = merge(local.t, { "a" : 1, b = 2, (c) = 3 })
+  list = [for k, v in var.m : upper(v) if v != null]
+  obj = { for k, v in var.m : k => v... if k }
+  x = a.b[*].c[0].d["e"] + -1.5e3 * (2 - !f) % 3 >= 1 && g || h
+  t = <<-EOT
+    text ${a} %{ if b }x%{ else }y%{ endif }
+  EOT
+  nested "l" { y = true }
+  dynamic "z" { 
+    for_each = [1, 2,]
+    content { a = z.value }
+  }
+  f = provider::a::b(1, [2]...)
+}
+variable v {}
+one_line { a = 1 }

@@ -1,0 +1,28 @@
+package a.b;
+
+import java.util.*;
+import java.util.List;
+import static java.lang.Math.max;
+import java.util.Map;;
+
+/** Doc. <p>Next {@code x} <pre> a  b </pre> <ul><li>one</li><li>two</li></ul>
+ * @param <T> type
+ * @return nothing at all
+ */
+@Deprecated()
+@SuppressWarnings({"a", "b",})
+public final class A<T extends Number & Comparable<T>, U> extends B<T>.C implements D, E<U[]> {
+  private static final int X = 0XFF, Y[] = {1, 2,}, Z = 1_000;
+  long l = 10l; double d = 1.0D; float f = .5f; char c = 'a';
+  static { init(); }
+  { other(); }
+  ;
+  public <V> A(@Nullable final V v, int... rest) throws IOException, Other { this(v); super.x(); }
+  abstract int f()[];
+  synchronized native <V extends T> List<? super V> g(A<T> this, List<?> a) ;
+  @interface Ann { int value() default 1; String[] names() default {}; }
+  enum Color implements D { RED(1) { int a() { return 1; } }, @Ann GREEN, BLUE(),; int z; Color() {} }
+  record Point<T>(@Ann int x, T... y) implements D { Point { check(x); } static int q; }
+  sealed interface S permits P, Q { default void m() {} private void n() {} }
+  non-sealed class P implements S {}
+}

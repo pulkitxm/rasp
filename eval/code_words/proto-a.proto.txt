@@ -1,0 +1,6 @@
+syntax = "proto2"; package a.b;
+import public "x.proto"; import weak 'y.proto';
+option java_package = "c.d"; option (my.opt).x = { a: 1, b { c: "x" "y" } d: [1, 2] e < f: -inf > };
+message A { option deprecated = true; required int32 a = 1 [default = 0x1F, deprecated = true, (o).p = "q"]; optional .b.C c = 2; map<string, int32> m = 3; oneof o { string s = 4; group G = 5 { } } reserved 6, 7 to 9, 10 to max; reserved "x", "y"; extensions 100 to 200 [verification = UNVERIFIED]; enum E { option allow_alias = true; X = 0; Y = -1 [(z) = 1.5e3]; reserved 3; } message N { } extend B { optional int32 q = 101; } repeated group R = 11 { optional bool b = 1; } ; }
+service S { option a = b; rpc M (stream A) returns (stream .b.C) { option (h) = { get: "/v" }; } rpc N (A) returns (C); }
+extend google.protobuf.X { optional string y = 5; }

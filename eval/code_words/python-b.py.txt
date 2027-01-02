@@ -1,0 +1,24 @@
+if a: b()
+elif c: d()
+else: e()
+for (i, j) in k: continue
+else: pass
+while x: break
+else: y
+try: a()
+except (A, B) as e: raise X from e
+else: b
+finally: c
+try: a
+except* C: pass
+match x:
+    case 1 | "a" | -2: pass
+    case [a, *b, _] if c: pass
+    case {"a": 1, **rest}: pass
+    case A(b, c=d) as e: pass
+a, *b = c = d; a += 1; a: int = 2; del x, y[1:2, ::3]; assert a, "m"
+f = lambda x, *y, z=1: (x, y); g = a if b else c; h = [x for x in y if z for w in v]; i = {**a, 'b': 1}; j = {1, 2}; k = (yield)
+s = f"a {b!r:>{w}} {c=}" 'd' rf'\x{b}' ; t = not a and b or c is not d not in e; u = -a ** ~b // c @ d; v = (1,); w = (y := 1); aa = 0XFF + 1E5 + 1J
+n = a.b(c)[d].e(f, *g, h=i, **j); m = x[a, b:c, ...]; o = {a: b for a, b in c}; p = (x for x in y)
+if (a and
+    b): pass

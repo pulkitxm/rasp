@@ -1,0 +1,20 @@
+#!/usr/bin/env python
+"""Doc."""
+from __future__ import annotations
+import a, b.c as d
+from . import (x, y as z,)
+from ..m import *
+type T[K: int, *V, **P] = dict[K, V]
+@dec
+@dec.a(1, b=2)
+class C[T](B, metaclass=M, *a, **k):
+    x: int = 1; y: str
+    def f(self, a, /, b: int=1, *args: int, c, d=2, **kw) -> int: return 1
+    async def g(self): await x; yield 1
+    async def p(self):
+        async for i in z: pass
+        async with a as b, c: pass
+def h(*, a): 
+    global q, r; nonlocal_ = 1
+    with (open(x) as f, open(y)): pass
+    return

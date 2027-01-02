@@ -1,0 +1,6 @@
+with recursive a (x, y) as (select 1, 2 union all select * from b) select distinct a.x as "X", count(*) filter (where y > 1) over (partition by z order by w desc nulls last rows between 1 preceding and current row) c, case when a then 'b' else null end, cast(a as int), b::text, -1.5e3 from t1 as t left outer join s.t2 u on t.a = u.b and not u.c is null cross join lateral (select 1) q where a in (1, 2) and b between 1 and 2 or c like '%x' escape '!' and exists (select 1) group by 1, 2 having sum(x) > 1 order by 1 asc limit 10 offset 5;
+insert into t (a, b) values (1, 'it''s'), (default, null) on conflict (a) do update set b = excluded.b returning *;
+update t set a = 1, b = (select 2) from u where t.id = u.id; delete from t using u where a = 1;
+create table if not exists s.t (id serial primary key, a varchar(10) not null default 'x' unique, b numeric(10, 2) check (b > 0), c int references u (id) on delete cascade, constraint k foreign key (a, b) references v (c, d));
+create or replace view v as select 1; create unique index i on t (a desc, lower(b)) where a > 1; alter table t add column z int, drop column y; drop table if exists t cascade; truncate t; grant select on t to u;
+select a from b except select c from d intersect (select e from f); select interval '1 day' + date '2020-01-01' || $1; begin; commit;

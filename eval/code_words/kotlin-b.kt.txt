@@ -1,0 +1,34 @@
+fun f() {
+  if (a) b() else if (c) { d() } else e()
+  val x = if (a) 1 else 2
+  when (val y = z) {
+    1, 2 -> a()
+    in 1..2 -> { b() }
+    !is Foo -> c()
+    else -> d()
+  }
+  when {
+    a > 1 && b -> c
+    else -> { }
+  }
+  for ((i, v) in list.withIndex()) println(i)
+  while (true) { break }
+  do { x++ } while (x < 1)
+  outer@ for (i in 1..<5 step 2) { continue@outer }
+  try { a() } catch (e: A) { b() } finally { c() }
+  val (p, _, q: Int) = t
+  val l = { a: Int, (b, c): P -> a + b }
+  list.map { it + 1 }.filter { x -> x != null }?.let { return@let it!! }
+  foo(1, *arr, name = 2) { bar }
+  val s = "a $b ${c.d} \n" + 'c' + """raw $x ${"$"}
+    | more
+  """.trimMargin()
+  val o = object : A(), B { override val z = 1 }
+  val g = fun(x: Int): Int { return x }
+  val r = Foo::bar; val k = Foo::class.java; val t2 = ::top
+  val z = a as? Int ?: throw E("x"); val n = -a + +b - !c
+  a[1, 2] = b[3]; a += 1; a?.b?.c = 2
+  val m = a and b shl 2 or c; val q2: Map<String, List<*>> = mapOf("a" to 1)
+  @Suppress("x") val w = 1UL + 0b1 + 1.5f + 1e3
+  return; 
+}

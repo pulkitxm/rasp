@@ -1,0 +1,27 @@
+class B {
+  void f() {
+    int a = 1, b[] = new int[3], c[][] = new int[2][], d[] = new int[] {1, 2};
+    final var x = (Runnable & Serializable) () -> {};
+    if (a == 1) b(); else if (c) { d(); } else ;
+    for (int i = 0, j = 1; i < 1; i++, j--) ;
+    for (final String s : list) { continue; }
+    for (;;) { break; }
+    while (true) do { x++; } while (--y > 0);
+    outer: while (a) break outer;
+    switch (a) { case 1: case 2: a(); break; default: b(); }
+    int r = switch (o) { case 1, 2 -> 3; case Foo f when f.x() -> { yield 4; } case R(int q, var z) -> 5; case null, default -> throw new E(); };
+    try (var in = open(); out) { a(); } catch (final A | B e) { b(); } finally { c(); }
+    synchronized (this) { assert a > 1 : "msg"; }
+    Object o = new Foo<>(1) { int q; }, p = outer.new Inner(), q = int[].class;
+    f = (a, b) -> a + b; g = String::valueOf; h = A<B>::new; k = (int x, int y) -> { return; };
+    b = a instanceof Foo f && !(a instanceof final Bar q) ? a >>> 2 : ~a;
+    String t = "a" + "b\tc" + """
+        text
+          more \
+        "x"
+        """;
+    list.stream().filter(x -> x > 1).map(A::b).<String>collect(toList());
+    int u = (a + b) * (c), w = a[1][2], v = ((a));
+    throw new X("a", 1);
+  }
+}
