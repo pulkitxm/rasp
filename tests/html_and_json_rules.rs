@@ -472,3 +472,48 @@ fn a_style_with_template_tags_is_named_and_makes_no_error() {
     assert_eq!(run.code, Some(0), "{}", run.both());
     assert!(run.stdout.contains("is not checked"), "{}", run.both());
 }
+
+fn places(id: &str, page: &str) -> Vec<String> {
+    let config = rules(&[id]);
+    let dir = project(&[("rasp.toml", &config), ("a.html", page)]);
+    let run = compact(dir.path(), &[]);
+    let lines = run.stdout.lines();
+    let found: Vec<String> = lines
+        .filter_map(|line| line.strip_prefix("a.html:"))
+        .filter_map(|line| Some(line.split_once(": ")?.0.to_owned()))
+        .collect();
+    let code = i32::from(!found.is_empty());
+    assert_eq!(run.code, Some(code), "{}", run.both());
+    found
+}
+
+fn nothing_found(id: &str, pages: &[&str]) {
+    for page in pages {
+        assert_eq!(places(id, page), [""; 0], "{page}");
+    }
+}
+
+fn each_found(id: &str, pages: &[(&str, &str)]) {
+    for (page, place) in pages {
+        assert_eq!(places(id, page), [*place], "{page}");
+    }
+}
+
+#[test]
+fn a_page_without_an_end_tag_is_checked() {
+    nothing_found(
+        "html-button-type",
+        &["</div>\n", "<ul>\n  <li>Tea\n  <li>Cup\n</ul>\n"],
+    );
+    each_found(
+        "html-button-type",
+        &[
+            (
+                "<ul>\n  <li>Tea\n  <li><button>Cup</button>\n</ul>\n",
+                "3:7",
+            ),
+            ("<div>\n  <p>Tea\n</div>\n<button>Cup</button>\n", "4:1"),
+            ("<button>Cup</button>\n</div>\n", "1:1"),
+        ],
+    );
+}
