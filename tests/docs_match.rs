@@ -96,6 +96,18 @@ fn option(command: &str, name: &str) -> String {
 }
 
 #[test]
+fn the_list_of_third_party_code_names_the_rules_of_biome() {
+    let list = text("THIRD-PARTY.md");
+    for folder in ["crates/rasp-biome-rules", "crates/rasp-oxc-linter"] {
+        let row = list
+            .lines()
+            .find(|line| line.starts_with(&format!("| `{folder}`")))
+            .unwrap_or_else(|| panic!("{folder} has no row"));
+        assert!(row.contains("github.com/biomejs/biome"), "{row}");
+    }
+}
+
+#[test]
 fn the_help_says_which_options_are_only_for_ruff() {
     let shared = [
         ("--exclude", "Python"),
