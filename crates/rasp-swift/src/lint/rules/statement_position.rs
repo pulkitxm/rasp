@@ -1,7 +1,7 @@
 use super::Rule;
 use crate::lint::file::File;
 use crate::lint::options::Options;
-use crate::lint::report::Report;
+use crate::lint::report::{Layout, Report};
 use crate::syntax::{Keyword, SyntaxKind, TokenKind, TokenSyntax};
 
 pub const RULE: Rule = Rule::warning("statement_position", check);
@@ -59,6 +59,13 @@ fn check_cuddled(
     };
     if gap != " " && gap.trim().is_empty() {
         report.at(position, CUDDLED);
+        if file
+            .written
+            .settings()
+            .line_break_before_control_flow_keywords
+        {
+            report.accept_from_formatter(position, Layout::Kept(start..end));
+        }
         report.edit(position, start..end, " ");
     }
 }
