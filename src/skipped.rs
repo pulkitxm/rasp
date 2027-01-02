@@ -14,6 +14,7 @@ const OVER_THE_LIMIT: &str = "is over the 10 MiB limit";
 pub(crate) const MAX_BYTES: u64 = MAX_MIB * MIB;
 
 static ANY: AtomicBool = AtomicBool::new(false);
+static WAITS: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn unchecked(path: &Path, reason: &dyn std::fmt::Display) {
     _ = enter(&UNCHECKED, path, reason);
@@ -716,7 +717,12 @@ impl Skipped {
     }
 }
 
+pub(crate) fn has_told_that_it_waits() -> bool {
+    WAITS.load(Ordering::Relaxed)
+}
+
 pub(crate) fn tell_that_it_waits() {
+    WAITS.store(true, Ordering::Relaxed);
     if let Some(file) = std::env::var_os(WAITS_FILE) {
         drop(std::fs::write(file, "waits"));
     }

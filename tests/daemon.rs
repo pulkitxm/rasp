@@ -528,6 +528,32 @@ fn paths_with_spaces_symlinks_and_nested_folders_are_right() {
 }
 
 #[test]
+fn a_rule_that_reads_licences_of_packages_is_not_answered_from_memory() {
+    let project = Project::new();
+    let installed = |license: &str| {
+        let text = format!("{{ \"name\": \"cups\", \"license\": \"{license}\" }}\n");
+        project.write("node_modules/cups/package.json", &text);
+    };
+    project.write(
+        "rasp.toml",
+        "preset = \"none\"\n\n[rules]\njson-untrusted-licenses = \"error\"\n",
+    );
+    project.write(".gitignore", "node_modules\n");
+    project.write(
+        "package.json",
+        "{ \"dependencies\": { \"cups\": \"1.0.0\" } }\n",
+    );
+    installed("MIT");
+    project.wait_for("the daemon does not say why", |status| {
+        drop(project.warm(&["check"]));
+        status.to_string().contains("a rule reads files")
+    });
+    installed("Nobody-1.0");
+    let run = project.assert_right(&["check"], "another licence");
+    assert!(run.stdout.contains("json-untrusted-licenses"), "{run:?}");
+}
+
+#[test]
 fn a_linked_manifest_that_loses_its_target_is_seen() {
     let project = Project::new();
     let target = project.home.path().join("manifest.json");

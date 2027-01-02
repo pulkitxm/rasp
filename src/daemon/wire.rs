@@ -91,6 +91,7 @@ pub(super) struct Shadow<O> {
     pub(super) left_out: Vec<PathBuf>,
     pub(super) large: bool,
     pub(super) nested: bool,
+    pub(super) reads_more: bool,
 }
 
 pub(super) fn send(mut stream: &UnixStream, message: &impl Serialize) -> Result<()> {

@@ -32,6 +32,7 @@ const RETRY: Duration = Duration::from_mins(1);
 const SLOW: &str = "comparing the files takes longer than a command waits";
 const OTHER_CONFIG: &str = "the settings are not the ones of the project folder";
 const OUTSIDE: &str = "a folder it checks is ignored";
+const READS_MORE: &str = "a rule reads files that are not watched";
 const FAILED: &str = "the run in the background failed or printed a warning";
 const REQUEST: Duration = Duration::from_secs(5);
 const SHADOW: Duration = Duration::from_mins(5);
@@ -71,6 +72,7 @@ enum Kept {
     Nested(Instant),
     OtherConfig,
     Outside,
+    ReadsMore,
 }
 
 struct Known {
@@ -132,7 +134,7 @@ impl State {
                 Kept::OtherConfig => true,
                 Kept::Failed(_, when) => when.elapsed() >= RETRY,
                 Kept::Large(when) | Kept::Nested(when) => when.elapsed() >= REFUSED,
-                Kept::Wanted | Kept::Answer(_) | Kept::Outside => false,
+                Kept::Wanted | Kept::Answer(_) | Kept::Outside | Kept::ReadsMore => false,
             };
             if again {
                 known.kept = Kept::Wanted;
@@ -318,6 +320,7 @@ impl Server {
                 state.known.iter().find_map(|known| match known.kept {
                     Kept::OtherConfig => Some(OTHER_CONFIG.to_owned()),
                     Kept::Outside => Some(OUTSIDE.to_owned()),
+                    Kept::ReadsMore => Some(READS_MORE.to_owned()),
                     Kept::Failed(..) => Some(FAILED.to_owned()),
                     Kept::Large(_) => Some(LARGE.to_owned()),
                     Kept::Nested(_) => Some(NESTED.to_owned()),
@@ -455,7 +458,11 @@ impl Server {
             .iter()
             .filter(|known| match &known.kept {
                 Kept::Wanted => true,
-                Kept::OtherConfig | Kept::Outside | Kept::Large(_) | Kept::Nested(_) => false,
+                Kept::OtherConfig
+                | Kept::Outside
+                | Kept::ReadsMore
+                | Kept::Large(_)
+                | Kept::Nested(_) => false,
                 Kept::Failed(version, _) => world.touched_since(*version).next().is_some(),
                 Kept::Answer(base) => {
                     world
@@ -502,6 +509,7 @@ impl Server {
             (Ok(shadow), _) if shadow.key != job.key => Kept::OtherConfig,
             (Ok(shadow), _) if shadow.large => Kept::Large(Instant::now()),
             (Ok(shadow), _) if shadow.nested => Kept::Nested(Instant::now()),
+            (Ok(shadow), _) if shadow.reads_more => Kept::ReadsMore,
             (Ok(shadow), Some(world)) => {
                 base(shadow, world, version).map_or(Kept::Outside, Kept::Answer)
             }

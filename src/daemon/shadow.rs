@@ -37,6 +37,7 @@ pub(super) fn run() -> Result<ExitCode> {
             left_out: Vec::new(),
             large: false,
             nested: false,
+            reads_more: false,
         })
     };
     if key != job.key {
@@ -83,6 +84,7 @@ pub(super) fn run() -> Result<ExitCode> {
         left_out: crate::left_out::folders(),
         large: false,
         nested: false,
+        reads_more: crate::skipped::has_told_that_it_waits(),
     })
 }
 

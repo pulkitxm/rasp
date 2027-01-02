@@ -88,6 +88,7 @@ impl Scene {
             left_out: Vec::new(),
             large: false,
             nested: false,
+            reads_more: false,
         }
     }
 }
