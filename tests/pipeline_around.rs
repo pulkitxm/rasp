@@ -1028,3 +1028,39 @@ fn a_step_stays_cached_when_a_variable_changes_that_no_tool_of_it_reads() {
         assert_eq!(changed, counts, "{folder} {task} {name}");
     }
 }
+
+#[test]
+fn a_step_counts_every_place_outside_of_the_project_where_a_tool_looks_for_settings() {
+    let project = project(&[("rasp.toml", ""), ("a.py", "A = 1\n")]);
+    for (variable, value, name) in [
+        ("HOME", "", ".config/go/env"),
+        ("HOME", "", ".config/rubocop/config.yml"),
+        ("CARGO_HOME", "moved", "moved/config.toml"),
+        ("GOENV", "moved/goenv", "moved/goenv"),
+        ("XDG_CONFIG_HOME", "moved", "moved/go/env"),
+        ("XDG_CONFIG_HOME", "moved", "moved/mago.toml"),
+        ("XDG_CONFIG_HOME", "moved", ".config/mago.toml"),
+    ] {
+        let home = tempfile::tempdir().unwrap();
+        write(home.path(), name, "a = 1\n");
+        let key = || {
+            let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+                .args(["plan", "lint", "--json"])
+                .current_dir(project.path())
+                .env_remove("CARGO_HOME")
+                .env_remove("GOENV")
+                .env_remove("XDG_CONFIG_HOME")
+                .env("USERPROFILE", home.path())
+                .env("HOME", home.path())
+                .env(variable, home.path().join(value))
+                .output()
+                .unwrap();
+            let plan: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+            plan["nodes"][0]["key"].as_str().unwrap().to_owned()
+        };
+        let before = key();
+        assert_eq!(key(), before, "{variable} {name}");
+        write(home.path(), name, "a = 2\n");
+        assert_ne!(key(), before, "{variable} {name}");
+    }
+}

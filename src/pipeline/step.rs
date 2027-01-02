@@ -78,13 +78,15 @@ const VARIABLES: [&str; 42] = [
     "_JAVA_OPTIONS",
 ];
 pub(super) const SIGN: &str = "drizzle.config.";
-const HOME_CONFIGS: [&str; 22] = [
+const HOME_CONFIGS: [&str; 26] = [
     ".cargo/config",
     ".cargo/config.toml",
     ".hadolint.yaml",
     ".rubocop.yml",
     ".rustfmt.toml",
     ".shellcheckrc",
+    "AppData/Roaming/go/env",
+    "Library/Application Support/go/env",
     "Library/Application Support/rustfmt/.rustfmt.toml",
     "Library/Application Support/rustfmt/rustfmt.toml",
     "mago.json",
@@ -92,11 +94,13 @@ const HOME_CONFIGS: [&str; 22] = [
     "mago.yaml",
     "mago.yml",
     "rustfmt.toml",
+    ".config/go/env",
     ".config/hadolint.yaml",
     ".config/mago.json",
     ".config/mago.toml",
     ".config/mago.yaml",
     ".config/mago.yml",
+    ".config/rubocop/config.yml",
     ".config/ruff/ruff.toml",
     ".config/rustfmt/.rustfmt.toml",
     ".config/rustfmt/rustfmt.toml",
@@ -194,22 +198,33 @@ fn tools(step: Step, loaded: &Loaded, dir: &Path, files: &[String]) -> String {
     format!("{:032x}", XxHash3_128::oneshot(&seen))
 }
 
+fn moved_from_home(name: &str) -> Option<PathBuf> {
+    let (folder, file) = name.split_once('/')?;
+    let variable = match folder {
+        ".cargo" => "CARGO_HOME",
+        ".config" => "XDG_CONFIG_HOME",
+        _ => return None,
+    };
+    Some(PathBuf::from(std::env::var_os(variable)?).join(file))
+}
+
 fn at_home() -> Vec<(String, PathBuf)> {
-    let shared = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
     let home = std::env::home_dir();
-    let of_shfmt = rasp_shell::user_file()
-        .filter(|path| path.is_file())
-        .map(|path| ("~/shfmt/editorconfig".to_owned(), path));
-    HOME_CONFIGS
-        .iter()
-        .filter_map(|name| {
-            let moved = name.strip_prefix(".config/").zip(shared.as_ref());
-            let path = moved
-                .map(|(rest, shared)| shared.join(rest))
-                .or_else(|| Some(home.as_ref()?.join(name)))?;
-            path.is_file().then(|| (format!("~/{name}"), path))
-        })
+    let known = HOME_CONFIGS.iter().flat_map(|name| {
+        let moved = moved_from_home(name).map(|path| (format!("moved/{name}"), path));
+        let usual = home.as_ref().map(|home| home.join(name));
+        moved
+            .into_iter()
+            .chain(usual.map(|path| (format!("~/{name}"), path)))
+    });
+    let of_go = std::env::var_os("GOENV").map(PathBuf::from);
+    let of_go = of_go.map(|path| ("GOENV".to_owned(), path));
+    let of_shfmt = rasp_shell::user_file();
+    let of_shfmt = of_shfmt.map(|path| ("~/shfmt/editorconfig".to_owned(), path));
+    known
+        .chain(of_go)
         .chain(of_shfmt)
+        .filter(|(_, path)| path.is_file())
         .collect()
 }
 
