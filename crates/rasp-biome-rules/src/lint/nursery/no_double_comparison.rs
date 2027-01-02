@@ -163,6 +163,12 @@ impl Rule for NoDoubleComparison {
     fn action(ctx: &RuleContext<Self>, combined: &Self::State) -> Option<JsRuleAction> {
         let node = ctx.query();
         let left = as_comparison(node.left().ok()?)?;
+        if matches!(
+            combined,
+            ComparisonOperator::StrictEquality | ComparisonOperator::StrictInequality
+        ) {
+            return None;
+        }
         let first = left.left().ok()?;
         let second = left.right().ok()?;
 

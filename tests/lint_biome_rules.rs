@@ -749,6 +749,14 @@ fn a_delete_whose_value_is_used_is_left_to_you() {
 }
 
 #[test]
+fn two_comparisons_of_objects_do_not_become_an_equality() {
+    for text in ["open(a < b || a > b);\n", "open(a <= b && a >= b);\n"] {
+        assert_eq!(places("noDoubleComparison", &[("a.js", text)]).len(), 1);
+        assert_eq!(repaired("noDoubleComparison", "a.js", text), text);
+    }
+}
+
+#[test]
 fn a_finding_says_in_words_what_its_repair_does() {
     for (rule, text, said) in [
         (
