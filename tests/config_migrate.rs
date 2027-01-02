@@ -1342,3 +1342,47 @@ fn a_name_of_black_says_nothing_about_the_folder_of_the_project() {
         assert_eq!(repo.read(name), text, "{name}: {said}");
     }
 }
+
+#[test]
+fn a_toml_file_that_the_move_writes_passes_the_formatter() {
+    let long = "[flake8]\nignore = E501\nexclude = venv,build,.tox,setup.py,fastentrypoints.py,migrations\n";
+    let tidy = "[project]\nname = \"shop\"\nversion = \"0.1.0\"\n";
+    let plain = "[project]\nname   =   \"shop\"\nversion = \"0.1.0\"\n\n[tool.ruff]\n";
+    for (pyproject, changed, code) in [
+        (None, "ruff.toml", 0),
+        (
+            Some(format!("{tidy}\n[tool.ruff]\nline-length = 88\n")),
+            "pyproject.toml",
+            0,
+        ),
+        (Some(plain.to_owned()), "pyproject.toml", 1),
+    ] {
+        let repo = Repo::new(&[(".flake8", long), ("a.py", "a = 1\n")]);
+        if let Some(text) = &pyproject {
+            std::fs::write(repo.root.join("pyproject.toml"), text).unwrap();
+        }
+        let out = repo.rasp(&["config", "migrate"]);
+        assert!(repo.read(changed).contains("fastentrypoints.py"), "{out}");
+        let (found, said) = repo.rasp_with(&["fmt", "--check", changed], None);
+        assert_eq!(found, code, "{said}\n{}", repo.read(changed));
+        if code == 1 {
+            assert!(repo.read(changed).starts_with("[project]\nname   =   "));
+        }
+    }
+}
+
+#[test]
+fn a_config_that_was_not_imported_is_not_counted_as_migrated() {
+    let knip = "{ \"entry\": [\"src/index.js\"] }\n";
+    let repo = Repo::new(&[
+        ("rasp.toml", "[deadcode]\nentry = [\"b.js\"]\n"),
+        ("knip.json", knip),
+    ]);
+    let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+    assert!(out.contains("Migrated no config in "), "{out}");
+    assert!(repo.exists("knip.json"), "{out}");
+    std::fs::write(repo.root.join(".prettierrc"), "{ \"semi\": false }\n").unwrap();
+    let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+    assert!(out.contains("Migrated 1 of 2 configs in "), "{out}");
+    assert!(!repo.exists(".prettierrc"), "{out}");
+}
