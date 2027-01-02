@@ -143,6 +143,30 @@ pub fn source_in_page(is_module: bool) -> JsFileSource {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    Vue { setup: bool },
+    Svelte,
+    Frontmatter,
+    Script,
+}
+
+pub fn source_in_component(part: Part, is_typescript: bool, is_jsx: bool) -> JsFileSource {
+    let inside = match part {
+        Part::Vue { setup: false } => JsFileSource::vue(),
+        Part::Vue { setup: true } => JsFileSource::vue_setup(),
+        Part::Svelte => JsFileSource::svelte(),
+        Part::Frontmatter => JsFileSource::astro(),
+        Part::Script => JsFileSource::js_module(),
+    };
+    let source = match (is_typescript, is_jsx) {
+        (true, true) => JsFileSource::tsx(),
+        (true, false) => JsFileSource::ts(),
+        (false, _) => JsFileSource::js_module().with_variant(LanguageVariant::Jsx),
+    };
+    source.with_embedding_kind(*inside.as_embedding_kind())
+}
+
 fn read_as(text: &str, source: JsFileSource) -> Parse<AnyJsRoot> {
     let options = JsParserOptions::default().with_parse_class_parameter_decorators();
     let parsed = biome_js_parser::parse(text, source, options);

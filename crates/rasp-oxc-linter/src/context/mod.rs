@@ -173,6 +173,11 @@ impl<'a> LintContext<'a> {
         self.parent.current_sub_host().source_text_offset as usize
     }
 
+    pub fn is_behind(&self, fence: &str) -> bool {
+        let file = self.parent.current_sub_host().file_text;
+        file.get(..self.start_of_script()).is_some_and(|before| before.ends_with(fence))
+    }
+
     /// Extension of the file currently being linted, without the leading dot.
     #[inline]
     pub fn file_extension(&self) -> Option<&OsStr> {
