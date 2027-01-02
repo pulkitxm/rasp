@@ -199,7 +199,14 @@ impl Writer {
             })
     }
 
-    fn expects(&self, source: &mut Source, section: &[&'static str], key: &str, default: &Value) {
+    fn expects(
+        &self,
+        source: &mut Source,
+        tool: &str,
+        section: &[&'static str],
+        key: &str,
+        default: &Value,
+    ) {
         let Some(known) = toml_doc::get(&self.doc, &self.full(section), key) else {
             return;
         };
@@ -208,7 +215,7 @@ impl Writer {
             .map_or_else(|| known.to_string().trim().to_owned(), toml_doc::normalized);
         if known != toml_doc::normalized(default) {
             source.lost(
-                format!("{} (Black's default)", Self::label(section, key, default)),
+                format!("{} ({tool}'s default)", Self::label(section, key, default)),
                 format!("{} already sets it to {known}", self.name),
             );
         }
@@ -380,20 +387,26 @@ fn black_defaults(source: &mut Source, writer: &Writer, table: &Settings) {
     let format: &[&'static str] = &["format"];
     let is_set = |key: &str| table.contains_key(key);
     if !is_set("line-length") {
-        writer.expects(source, &[], "line-length", &BLACK_WIDTH.into());
+        writer.expects(source, "Black", &[], "line-length", &BLACK_WIDTH.into());
     }
     let keeps_quotes = table
         .get("skip-string-normalization")
         .and_then(Raw::flag)
         .unwrap_or_default();
     if !keeps_quotes {
-        writer.expects(source, format, "quote-style", &"double".into());
+        writer.expects(source, "Black", format, "quote-style", &"double".into());
     }
     if !is_set("skip-magic-trailing-comma") {
-        writer.expects(source, format, "skip-magic-trailing-comma", &false.into());
+        writer.expects(
+            source,
+            "Black",
+            format,
+            "skip-magic-trailing-comma",
+            &false.into(),
+        );
     }
-    writer.expects(source, format, "indent-style", &"space".into());
-    writer.expects(source, &[], "indent-width", &4.into());
+    writer.expects(source, "Black", format, "indent-style", &"space".into());
+    writer.expects(source, "Black", &[], "indent-width", &4.into());
 }
 
 fn black(
@@ -525,13 +538,14 @@ fn isort_config(files: &Files) -> Result<Option<(String, Settings, Removal)>> {
     Ok(None)
 }
 
+const SPLITS: &str = "split-on-trailing-comma";
 const ISORT_FLAGS: &[&str] = &[
     "force-single-line",
     "force-sort-within-sections",
     "case-sensitive",
     "combine-as-imports",
     "force-wrap-aliases",
-    "split-on-trailing-comma",
+    SPLITS,
     "order-by-type",
     "from-first",
     "length-sort",
@@ -581,24 +595,8 @@ fn statements(raw: &Raw) -> Option<Vec<String>> {
         .then_some(items)
 }
 
-fn isort(files: &Files, writer: &mut Writer, sources: &mut Vec<Source>, width: i64) -> Result<()> {
-    let Some((name, settings, removal)) = isort_config(files)? else {
-        return Ok(());
-    };
-    let mut source = the_one_in_use(files, writer, name, removal, "isort")?;
-    let section: &[&'static str] = &["lint", "isort"];
-    if writer.leaves_out("I001") {
-        writer.extend(&mut source, &["lint"], "extend-select", &["I".to_owned()]);
-    }
-    let profile = settings.get("profile").and_then(Raw::text);
-    let has_black_style = profile.as_deref() == Some("black");
-    if profile.is_none() && !settings.contains_key("multi-line-output") {
-        source.dropped(
-            "multi-line-output = 0 (isort's default)",
-            "ruff wraps imports only in Black's style",
-        );
-    }
-    let default_width = if has_black_style {
+fn isort_defaults(source: &mut Source, writer: &Writer, settings: &Settings, width: i64) {
+    let default_width = if settings.get("profile").and_then(Raw::text).as_deref() == Some("black") {
         BLACK_WIDTH
     } else {
         PEP8_WIDTH
@@ -612,6 +610,42 @@ fn isort(files: &Files, writer: &mut Writer, sources: &mut Vec<Source>, width: i
             format!("ruff wraps imports at line-length, which is {width}"),
         );
     }
+    let section: &[&'static str] = &["lint", "isort"];
+    for flag in ISORT_FLAGS
+        .iter()
+        .filter(|flag| !settings.contains_key(**flag))
+    {
+        let known = toml_doc::get(&writer.doc, &writer.full(section), flag);
+        let known = known.and_then(toml_edit::Item::as_bool);
+        if *flag == SPLITS && known != Some(false) {
+            source.dropped(
+                format!("{flag} = false (isort's default)"),
+                "ruff keeps an import that ends with a comma on several lines",
+            );
+        } else if known.is_some() {
+            let default = (*flag == "order-by-type").into();
+            writer.expects(source, "isort", section, flag, &default);
+        }
+    }
+}
+
+fn isort(files: &Files, writer: &mut Writer, sources: &mut Vec<Source>, width: i64) -> Result<()> {
+    let Some((name, settings, removal)) = isort_config(files)? else {
+        return Ok(());
+    };
+    let mut source = the_one_in_use(files, writer, name, removal, "isort")?;
+    let section: &[&'static str] = &["lint", "isort"];
+    if writer.leaves_out("I001") {
+        writer.extend(&mut source, &["lint"], "extend-select", &["I".to_owned()]);
+    }
+    let profile = settings.get("profile").and_then(Raw::text);
+    if profile.is_none() && !settings.contains_key("multi-line-output") {
+        source.dropped(
+            "multi-line-output = 0 (isort's default)",
+            "ruff wraps imports only in Black's style",
+        );
+    }
+    isort_defaults(&mut source, writer, &settings, width);
     for (key, raw) in settings {
         let shown = format!("{key} = {}", raw.shown());
         if ISORT_FLAGS.contains(&key.as_str()) {

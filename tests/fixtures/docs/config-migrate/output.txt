@@ -9,6 +9,7 @@ $ rasp config migrate --remove-sources
   imported line-length = 100
 [tool.isort] in pyproject.toml -> pyproject.toml
   left out line-length = 88 (isort's default): ruff wraps imports at line-length, which is 100
+  left out split-on-trailing-comma = false (isort's default): ruff keeps an import that ends with a comma on several lines
   left out profile = "black": ruff sorts imports the way the black profile does
 .typos.toml -> [spell] in rasp.toml
   imported default.extend-words
