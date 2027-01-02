@@ -1,0 +1,404 @@
+[
+  {
+    "project": "Abo3baziz/banquee",
+    "folder": "",
+    "commit": "635de1456df89cf243d3c5aa00dd8434082e3deb",
+    "kind": "right to left, root params and cache components",
+    "run": 0,
+    "result": "explained",
+    "pages": 112,
+    "languages": 4,
+    "browser": 104,
+    "equal": 112,
+    "addresses": 36,
+    "equalAddresses": 20,
+    "why": "An address whose unknown language looks like the name of a file was answered with the error 500 and is not found (404) now",
+    "scripts": {
+      "before": 240,
+      "after": 229
+    }
+  },
+  {
+    "project": "irijabbutt/stickerly",
+    "folder": "",
+    "commit": "5f6c7a2b7bc829e9d2cb63af28c57525c79409c3",
+    "kind": "shop with trailingSlash, right to left, with products of our own in place of its database",
+    "run": 0,
+    "result": "refused",
+    "pages": 75,
+    "languages": 5,
+    "browser": 65,
+    "equal": 63,
+    "addresses": 65,
+    "equalAddresses": 65,
+    "why": "One of its scripts is not valid JavaScript, so rasp cannot move next-intl out of it. With --force every page is the same, apart from a countdown.",
+    "scripts": {
+      "before": 201,
+      "after": 194
+    }
+  },
+  {
+    "project": "Gamingmonster2/BTC",
+    "folder": "",
+    "commit": "31c52b22ef24cb439e59b5a482e453552cd5e1f1",
+    "kind": "prefix always, right to left first",
+    "run": 0,
+    "result": "equal",
+    "pages": 62,
+    "languages": 2,
+    "browser": 58,
+    "equal": 62,
+    "addresses": 18,
+    "equalAddresses": 18,
+    "why": "",
+    "scripts": {
+      "before": 228,
+      "after": 217
+    }
+  },
+  {
+    "project": "ixartz/Next-js-Boilerplate",
+    "folder": "",
+    "commit": "012eeac47c6847ba1fa3be57eb158395e5e1fcb3",
+    "kind": "starter with sign-in and database, static pages with setRequestLocale",
+    "run": 0,
+    "result": "equal",
+    "pages": 44,
+    "languages": 2,
+    "browser": 36,
+    "equal": 44,
+    "addresses": 16,
+    "equalAddresses": 16,
+    "why": "",
+    "scripts": {
+      "before": 297,
+      "after": 289
+    }
+  },
+  {
+    "project": "Ayoub-EDAHLOULI/Rezulens-Frontend",
+    "folder": "",
+    "commit": "12864ce22bb919d6b913a2de7bc03310b0eef76b",
+    "kind": "six languages, right to left",
+    "run": 0,
+    "result": "equal",
+    "pages": 42,
+    "languages": 6,
+    "browser": 30,
+    "equal": 42,
+    "addresses": 54,
+    "equalAddresses": 54,
+    "why": "",
+    "scripts": {
+      "before": 211,
+      "after": 202
+    }
+  },
+  {
+    "project": "FelipeKreulich/cipher-mesh-frontend",
+    "folder": "",
+    "commit": "47fe4c606e340414f74a571576eef9235862d1f7",
+    "kind": "landing page",
+    "run": 0,
+    "result": "refused",
+    "pages": 28,
+    "languages": 2,
+    "browser": 24,
+    "equal": 28,
+    "addresses": 18,
+    "equalAddresses": 18,
+    "why": "A helper of its tests gives the provider texts of its own, and that file would no longer build. With --force every page is the same.",
+    "scripts": {
+      "before": 249,
+      "after": 240
+    }
+  },
+  {
+    "project": "AppsYogi-com/ComposeYogi",
+    "folder": "",
+    "commit": "1f8ed8677a500883102d4776d1e571ca4ca0957e",
+    "kind": "music app, next-intl 3 without detection",
+    "run": 0,
+    "result": "refused",
+    "pages": 40,
+    "languages": 2,
+    "browser": 36,
+    "equal": 27,
+    "addresses": 14,
+    "equalAddresses": 11,
+    "why": "It uses next-intl 3, which sends other headers than version 4 and rasp. With --force every page is the same, and only the language cookie and the links in the header of a redirect differ.",
+    "scripts": {
+      "before": 382,
+      "after": 364
+    }
+  },
+  {
+    "project": "HarenaFiantso/Fikaliako",
+    "folder": "apps/web",
+    "commit": "5697514bb95a566d707f1a96e112f303e866b331",
+    "kind": "monorepo, language in a cookie",
+    "run": 0,
+    "result": "equal",
+    "pages": 27,
+    "languages": 3,
+    "browser": 21,
+    "equal": 27,
+    "addresses": 0,
+    "equalAddresses": 0,
+    "why": "",
+    "scripts": {
+      "before": 329,
+      "after": 322
+    }
+  },
+  {
+    "project": "nakamura196/nextjs-i18n-themes-ssr-template",
+    "folder": "",
+    "commit": "b2d0fec1f689ad30cc055a24947732ce61d5ed91",
+    "kind": "template below a basePath",
+    "run": 0,
+    "result": "equal",
+    "pages": 22,
+    "languages": 2,
+    "browser": 18,
+    "equal": 22,
+    "addresses": 17,
+    "equalAddresses": 17,
+    "why": "",
+    "scripts": {
+      "before": 154,
+      "after": 145
+    }
+  },
+  {
+    "project": "Anrsgrl/resume-builder",
+    "folder": "",
+    "commit": "f5e7bdd353273207dea4a5b39eb0dde54a79b3d7",
+    "kind": "plain JavaScript, next-intl 3 and Next 15",
+    "run": 0,
+    "result": "refused",
+    "pages": 35,
+    "languages": 5,
+    "browser": 25,
+    "equal": 20,
+    "addresses": 45,
+    "equalAddresses": 35,
+    "why": "It uses next-intl 3, which sends other headers than version 4 and rasp. With --force every page is the same, and only the language cookie and the links in the header of a redirect differ.",
+    "scripts": {
+      "before": 785,
+      "after": 770
+    }
+  },
+  {
+    "project": "Gunkev/localazy-nextjs",
+    "folder": "",
+    "commit": "adc53bc3f99cee5a0bfa31b6c59b93f9cc2bbb6f",
+    "kind": "localization example",
+    "run": 0,
+    "result": "equal",
+    "pages": 20,
+    "languages": 4,
+    "browser": 12,
+    "equal": 20,
+    "addresses": 36,
+    "equalAddresses": 36,
+    "why": "",
+    "scripts": {
+      "before": 164,
+      "after": 155
+    }
+  },
+  {
+    "project": "amannn/next-intl",
+    "folder": "examples/example-app-router",
+    "commit": "c77af0fe980178c3a6644662b078b30b8532886a",
+    "kind": "official example, translated pathnames",
+    "run": 0,
+    "result": "refused",
+    "pages": 14,
+    "languages": 2,
+    "browser": 10,
+    "equal": 14,
+    "addresses": 18,
+    "equalAddresses": 18,
+    "why": "A test picks a part of the texts and gives it to the provider, and that file would no longer build. With --force every page is the same.",
+    "scripts": {
+      "before": 159,
+      "after": 148
+    }
+  },
+  {
+    "project": "FernaandoJr/nowl",
+    "folder": "",
+    "commit": "b1bf361e71d1a5256ca5e99e2da3f07ddc239e8a",
+    "kind": "language in a cookie",
+    "run": 0,
+    "result": "equal",
+    "pages": 12,
+    "languages": 2,
+    "browser": 8,
+    "equal": 12,
+    "addresses": 0,
+    "equalAddresses": 0,
+    "why": "",
+    "scripts": {
+      "before": 186,
+      "after": 179
+    }
+  },
+  {
+    "project": "JanSzewczyk/lithos",
+    "folder": "",
+    "commit": "e8e60427be830580c488719a4d703db2ad11cbb9",
+    "kind": "landing page, prefix only when needed",
+    "run": 0,
+    "result": "refused",
+    "pages": 11,
+    "languages": 2,
+    "browser": 7,
+    "equal": 11,
+    "addresses": 19,
+    "equalAddresses": 19,
+    "why": "Three stories of Storybook give the provider texts of their own, and those files would no longer build. With --force every page is the same.",
+    "scripts": {
+      "before": 178,
+      "after": 172
+    }
+  },
+  {
+    "project": "MonkeyUI-dev/MonkeyUI-www",
+    "folder": "",
+    "commit": "31dbb18048b3d454f75304dbee8217a7a4b219e6",
+    "kind": "plain JavaScript",
+    "run": 0,
+    "result": "equal",
+    "pages": 10,
+    "languages": 2,
+    "browser": 6,
+    "equal": 10,
+    "addresses": 18,
+    "equalAddresses": 18,
+    "why": "",
+    "scripts": {
+      "before": 209,
+      "after": 200
+    }
+  },
+  {
+    "project": "Mr-Meshky/mown",
+    "folder": "",
+    "commit": "2e1f5c1de3fef2112e7bd4e93eaa4bf73e25cb6e",
+    "kind": "right to left, language in a cookie",
+    "run": 0,
+    "result": "refused",
+    "pages": 10,
+    "languages": 2,
+    "browser": 6,
+    "equal": 9,
+    "addresses": 0,
+    "equalAddresses": 0,
+    "why": "One language lacks texts. next-intl shows their keys and rasp would show the source language, so the missing texts have to be added first.",
+    "scripts": {
+      "before": 228,
+      "after": 221
+    }
+  },
+  {
+    "project": "amannn/next-intl",
+    "folder": "examples/example-app-router-without-i18n-routing",
+    "commit": "c77af0fe980178c3a6644662b078b30b8532886a",
+    "kind": "official example, no language in the URL",
+    "run": 0,
+    "result": "equal",
+    "pages": 8,
+    "languages": 2,
+    "browser": 4,
+    "equal": 8,
+    "addresses": 0,
+    "equalAddresses": 0,
+    "why": "",
+    "scripts": {
+      "before": 147,
+      "after": 140
+    }
+  },
+  {
+    "project": "bohd4nx/app-landing",
+    "folder": "",
+    "commit": "485c67c5cfe24c93e76823fe9e15a3ecb2be79fe",
+    "kind": "static export with trailingSlash, one language, messages in several files",
+    "run": 0,
+    "result": "equal",
+    "pages": 6,
+    "languages": 1,
+    "browser": 4,
+    "equal": 6,
+    "addresses": 0,
+    "equalAddresses": 0,
+    "why": "",
+    "scripts": {
+      "before": 171,
+      "after": 161
+    }
+  },
+  {
+    "project": "amannn/next-intl",
+    "folder": "examples/example-app-router-extracted",
+    "commit": "c77af0fe980178c3a6644662b078b30b8532886a",
+    "kind": "official example, extracted messages in PO files",
+    "run": 0,
+    "result": "refused",
+    "pages": 8,
+    "languages": 2,
+    "browser": 4,
+    "equal": 0,
+    "addresses": 0,
+    "equalAddresses": 0,
+    "why": "The texts are written in the code with useExtracted, which rasp does not support."
+  },
+  {
+    "project": "amannn/next-intl",
+    "folder": "examples/example-app-router-migration",
+    "commit": "c77af0fe980178c3a6644662b078b30b8532886a",
+    "kind": "official example, App Router and Pages Router together",
+    "run": 0,
+    "result": "refused",
+    "pages": 12,
+    "languages": 2,
+    "browser": 8,
+    "equal": 0,
+    "addresses": 18,
+    "equalAddresses": 0,
+    "why": "Some pages use the Pages Router, which rasp does not support."
+  },
+  {
+    "project": "amannn/next-intl",
+    "folder": "examples/example-app-router-playground",
+    "commit": "c77af0fe980178c3a6644662b078b30b8532886a",
+    "kind": "official example, own prefixes and translated pathnames",
+    "run": 0,
+    "result": "refused",
+    "pages": 78,
+    "languages": 5,
+    "browser": 68,
+    "equal": 0,
+    "addresses": 43,
+    "equalAddresses": 0,
+    "why": "Its routing settings are worked out while the app is built, and rasp needs plain values."
+  },
+  {
+    "project": "nodejs/nodejs.org",
+    "folder": "apps/site",
+    "commit": "5a995877ff897ef4c69e76f483dd6836f86b7f37",
+    "kind": "monorepo, many languages",
+    "run": 0,
+    "result": "refused",
+    "pages": 168,
+    "languages": 14,
+    "browser": 112,
+    "equal": 0,
+    "addresses": 98,
+    "equalAddresses": 0,
+    "why": "Its texts are in another package of the monorepo, and rasp reads only the files of the app."
+  }
+]

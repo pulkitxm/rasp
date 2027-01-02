@@ -335,6 +335,8 @@ const EXAMPLES_PER_PAGE: &[(&str, usize)] = &[
     ("site/src/data/guides/schema.ts", 2),
     ("site/src/data/guides/spell.ts", 4),
     ("site/src/data/rules.ts", 4),
+    ("site/src/data/translations/routing.ts", 5),
+    ("site/src/data/translations/texts.ts", 2),
     ("site/src/pages/docs/agents.astro", 2),
     ("site/src/pages/docs/ci.astro", 1),
     ("site/src/pages/docs/configuration.astro", 13),

@@ -1,0 +1,10 @@
+{
+  "Home": {
+    "title": "Fresh bread every morning",
+    "price": "A loaf is {price, number, price}",
+    "story": "Our story"
+  },
+  "Basket": {
+    "count": "{count, plural, one {# loaf} other {# loaves}}"
+  }
+}
