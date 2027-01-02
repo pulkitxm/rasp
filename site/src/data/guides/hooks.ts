@@ -97,7 +97,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--remove-sources",
-              text: "After writing, delete the old configs, remove the `lint-staged` and `simple-git-hooks` keys and the husky `prepare` script from package.json, and unset a `core.hooksPath` that husky set. A `.pre-commit-config.yaml` is kept while a hook still runs through pre-commit, and so are files in `.husky` that a hook may use.",
+              text: "After writing, delete the old configs, remove the `lint-staged` and `simple-git-hooks` keys and the husky `prepare` script from package.json, and unset a `core.hooksPath` that husky set. A `.pre-commit-config.yaml` is kept while a hook still runs through pre-commit, and so are files in `.husky` that a hook may use. Any old config with a setting that was not imported is kept too.",
             },
           ],
         },
