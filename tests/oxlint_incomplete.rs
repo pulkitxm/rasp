@@ -245,3 +245,27 @@ fn a_config_from_a_package_of_the_workspace_loads_before_an_install() {
         assert_eq!(code, Some(1), "{import}");
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn a_report_that_ends_in_the_middle_of_a_finding_is_not_clean() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let (_dir, root) = project(&[
+        (".oxlintrc.json", TYPED),
+        ("index.ts", "export const tea = 1;\n"),
+        (
+            "node_modules/.bin/tsgolint",
+            "#!/bin/sh\ncat > /dev/null\nprintf '\\100\\000\\000\\000\\001{\"kind\": 0'\n",
+        ),
+    ]);
+    let program = root.join("node_modules/.bin/tsgolint");
+    std::fs::set_permissions(program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let (code, _, failed) = report(&root, &["index.ts"]);
+    assert!(
+        failed
+            .iter()
+            .any(|message| message.contains("stopped in the middle of its report")),
+        "{failed:?}"
+    );
+    assert_eq!(code, Some(2));
+}
