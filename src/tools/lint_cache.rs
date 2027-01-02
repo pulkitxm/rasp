@@ -81,7 +81,13 @@ fn policy(linter: Linter) -> Option<Policy> {
         }),
         Linter::Lychee => Some(Policy {
             tools: vec![&links::LYCHEE],
-            configs: &["lychee.toml", ".lycheeignore"],
+            configs: &[
+                "lychee.toml",
+                ".lycheeignore",
+                "package.json",
+                "pyproject.toml",
+                "Cargo.toml",
+            ],
             home_configs: &[],
             env_prefixes: &["LYCHEE_"],
             whole_run: false,
