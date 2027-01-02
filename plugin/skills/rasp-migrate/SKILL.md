@@ -16,6 +16,7 @@ One `rasp.toml` holds everything:
 - Prettier and the formatter settings of Biome: `[fmt]`
 - oxlint, ESLint and the lint rules of Biome: `[lint.javascript]`
 - actionlint: `[lint.actions]`
+- yamllint: `[lint.yaml]`, without comparing
 - typos: `[spell]`
 - knip and depcheck: `[deadcode]`
 - Black, isort and Flake8: ruff's own config
@@ -24,7 +25,7 @@ Keep `.editorconfig`.
 
 ## 2. Move them
 
-It compares the findings before and after, and keeps the old file when they differ:
+It compares the findings, and keeps the old file when they differ:
 
 ```sh
 rasp config migrate --dry-run
@@ -44,7 +45,7 @@ rasp lint
 
 - Exit `1`: files to format or lint errors. Exit `2`: something was not checked.
 - A rule only the old tool has stays there, as a task of the `ci` pipeline. Never drop it silently.
-- Files the old tool never read, such as YAML, Markdown or SQL, are not a difference. Ask whether to format them or name them in `.raspignore`.
+- Files the old tool never read, such as Markdown or SQL, are not a difference. Ask whether to format them or name them in `.raspignore`.
 - Commit a first `rasp fmt` alone, and only when the user wants it.
 
 ## 4. Move git hooks
