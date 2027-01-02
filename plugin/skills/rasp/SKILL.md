@@ -30,7 +30,7 @@ Findings end with a rule id. It says which command found it:
 
 Fix the code by hand. Never turn a rule off, exclude a file or loosen a limit to get a green result. Only for a deliberate exception, silence that one line and rule, and tell the user:
 
-- `rasp check`: a comment with `rasp-ignore debug-leftovers`
+- `rasp check`: `rasp-ignore debug-leftovers` in a comment at the end of the line
 - `ruff`: `# noqa: F401`
 - `oxlint`: `// oxlint-disable-next-line no-debugger` on the line above
 
@@ -47,7 +47,7 @@ rasp check --changed
 - Exit `2`: something was not checked, such as a file that does not parse. This is not a pass: repair the reason, or tell the user.
 - A `Skipped` or `warning` line names files that were not checked and why. When it names a command, such as `go mod download`, run it and lint again.
 
-A rasp hook that ends with `+N more` has cut the list. Findings in code you did not touch are not yours to fix in the same change: name them.
+A rasp hook that ends with `+N more` has cut the list. Findings in code you did not touch: name them, do not fix them.
 
 ## Before a commit, a push or a release
 
@@ -55,6 +55,6 @@ A rasp hook that ends with `+N more` has cut the list. Findings in code you did 
 rasp ci
 ```
 
-It runs the project's CI. When a task fails, fix the cause and repeat. `rasp tasks` lists other tasks, `rasp run` starts one.
+It runs the project's CI here. When a task fails, fix the cause and repeat. `rasp tasks` lists other tasks, `rasp run` starts one.
 
-The `rasp` MCP server has tools for all this. Pass `changed: true`.
+The `rasp` MCP server has the tools `check`, `lint` and `format`, which take `changed: true`, and `explain` and `ci`.
