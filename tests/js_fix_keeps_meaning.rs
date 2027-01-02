@@ -731,6 +731,15 @@ fn a_fix_joins_no_statement_to_the_line_above() {
 }
 
 #[test]
+fn a_component_keeps_the_semicolon_of_the_next_line() {
+    let source = "const Shop = () => { return <p /> }\n;[1].map(Shop)\n";
+    let expected = "const Shop = function() { return <p /> }\n;[1].map(Shop)\n";
+    let options = r#"["warn", { "namedComponents": "function-expression" }]"#;
+    let rule = "react/function-component-definition";
+    assert_eq!(written_by_a_fix(rule, options, "a.jsx", source), expected);
+}
+
+#[test]
 fn an_import_that_a_decorator_may_read_keeps_its_value() {
     let rule = "typescript/consistent-type-imports";
     let class = |decorator: &str, body: &str| {
