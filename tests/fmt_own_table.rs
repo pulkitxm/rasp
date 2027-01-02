@@ -622,3 +622,31 @@ fn a_script_with_a_long_first_line_is_formatted() {
     assert_eq!(code, 1, "{out}");
     assert!(out.contains("hook"), "{out}");
 }
+
+#[test]
+fn a_biome_json_that_another_one_extends_is_kept() {
+    for (extends, is_kept) in [
+        ("[\"//\"]", true),
+        ("\"//\"", true),
+        ("[\"../biome.json\"]", true),
+        ("[\"./own.json\"]", false),
+    ] {
+        let below = format!("{{ \"root\": false, \"extends\": {extends} }}\n");
+        let repo = Repo::new(&[
+            (
+                "biome.json",
+                "{ \"formatter\": { \"indentStyle\": \"space\" }, \"linter\": { \"enabled\": false } }\n",
+            ),
+            ("web/biome.json", &below),
+            ("web/own.json", "{}\n"),
+        ]);
+        let (code, out) = repo.run(&["config", "migrate", "--remove-sources"]);
+        assert_eq!(code, 0, "{out}");
+        assert_eq!(repo.exists("biome.json"), is_kept, "{extends}:\n{out}");
+        assert_eq!(
+            out.contains("not imported what web/biome.json takes from biome.json"),
+            is_kept,
+            "{out}"
+        );
+    }
+}
