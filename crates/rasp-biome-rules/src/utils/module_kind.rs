@@ -4,6 +4,7 @@ use biome_js_syntax::{
 use biome_rowan::AstNode;
 use camino::Utf8Path;
 use serde_json::Value;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ModuleKind {
     EsModule,
@@ -101,12 +102,24 @@ fn uses_commonjs(root: &AnyJsRoot) -> bool {
         })
 }
 
+pub(crate) fn is_a_script_by_its_package(path: &Utf8Path) -> bool {
+    path.extension() == Some("js")
+        && manifest_of(path).is_some_and(|manifest| type_of(&manifest) == Some("commonjs"))
+}
+
 fn is_a_module_by_its_package(path: &Utf8Path) -> Option<bool> {
+    Some(type_of(&manifest_of(path)?) == Some("module"))
+}
+
+fn type_of(manifest: &Value) -> Option<&str> {
+    manifest.get("type").and_then(Value::as_str)
+}
+
+fn manifest_of(path: &Utf8Path) -> Option<Value> {
     let path = camino::absolute_utf8(path).ok()?;
     let text = path
         .ancestors()
         .skip(1)
         .find_map(|folder| std::fs::read_to_string(folder.join("package.json")).ok())?;
-    let manifest: Value = serde_json::from_str(&text).ok()?;
-    Some(manifest.get("type").and_then(Value::as_str) == Some("module"))
+    serde_json::from_str(&text).ok()
 }

@@ -36,6 +36,7 @@ use serde_json::Value;
 use crate::services::constructed::Constructed;
 use crate::services::embedded::EmbeddedService;
 use crate::services::project::Project;
+use crate::utils::module_kind::is_a_script_by_its_package;
 
 pub use biome_languages::JsFileSource;
 pub use biome_rule_options::organize_imports::OrganizeImportsOptions;
@@ -171,7 +172,9 @@ fn analyzed(
     match rule_name {
         "noUndeclaredDependencies" => services.insert_service(project.manifest()),
         "noUndeclaredEnvVars" => services.insert_service(project.turborepo()),
-        "useArrowFunction" => services.insert_service(Constructed::in_file(root)),
+        "noComponentHookFactories" | "useArrowFunction" => {
+            services.insert_service(Constructed::in_file(root))
+        }
         _ => services.insert_service(project),
     }
     let mut emit = |signal: &dyn AnalyzerSignal<JsLanguage>| {
@@ -282,7 +285,10 @@ pub fn problems(
     let (Some(rule), Ok(options)) = (rules::key(rule), rules::options(rule, options)) else {
         return Ok(Vec::new());
     };
-    let root = parsed(text, source)?;
+    let (source, root) = match in_its_package(text, source, path, rule) {
+        Some(script) => script,
+        None => (source, parsed(text, source)?),
+    };
     let category = format!("lint/{}/{}", rule.group(), rule.rule_name());
     let mut found = Vec::new();
     analyzed(&root, source, path, rule, options, |signal| {
@@ -319,6 +325,19 @@ pub fn problems(
         found.extend(problem(signal, fix));
     });
     Ok(found)
+}
+
+fn in_its_package(
+    text: &str,
+    source: JsFileSource,
+    path: &Utf8Path,
+    rule: RuleKey,
+) -> Option<(JsFileSource, AnyJsRoot)> {
+    if rule.rule_name() != "useStrictMode" || !is_a_script_by_its_package(path) {
+        return None;
+    }
+    let source = JsFileSource::js_script().with_variant(source.variant());
+    Some((source, parsed(text, source).ok()?))
 }
 
 fn problem(signal: &dyn AnalyzerSignal<JsLanguage>, fix: Option<Change>) -> Option<Problem> {

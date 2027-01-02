@@ -347,6 +347,40 @@ fn a_comment_of_one_line_stays_a_comment() {
 }
 
 #[test]
+fn a_list_in_a_doc_comment_is_no_second_asterisk() {
+    is_no_finding(
+        "useSingleJsDocAsterisk",
+        "a.js",
+        &[
+            "/**\n * Opens the shop:\n * * in the morning\n *   * before nine\n */\nexport const total = 1;\n",
+            "/**\n * * *Note:* it is closed on Sunday.\n */\nexport const total = 1;\n",
+        ],
+    );
+    assert!(is_found(
+        "useSingleJsDocAsterisk",
+        "a.js",
+        "/**\n ** Opens the shop\n * */\nexport const total = 1;\n"
+    ));
+}
+
+#[test]
+fn a_function_that_is_made_with_new_is_no_component() {
+    is_no_finding(
+        "noComponentHookFactories",
+        "a.js",
+        &[
+            "function open() {\n  function Shop() { this.isOpen = true; }\n  return new Shop();\n}\n",
+            "function open() {\n  function Shop() {}\n  Shop.prototype.close = close;\n  return Shop;\n}\n",
+        ],
+    );
+    assert!(is_found(
+        "noComponentHookFactories",
+        "a.jsx",
+        "function open() {\n  function Shop() { return <b>shop</b>; }\n  return <Shop />;\n}\n"
+    ));
+}
+
+#[test]
 fn a_redirect_becomes_a_redirect() {
     assert_eq!(
         fixed(
@@ -463,6 +497,26 @@ fn use_strict_is_not_added_to_a_file_that_then_no_longer_parses() {
             "delete shop;\n",
         ],
     );
+}
+
+#[test]
+fn a_file_of_a_commonjs_package_must_use_strict_too() {
+    for (package, file, found) in [
+        ("{ \"type\": \"commonjs\" }", "total = 1;\n", true),
+        ("{ \"type\": \"commonjs\" }", "with (shop) open();\n", true),
+        (
+            "{ \"type\": \"commonjs\" }",
+            "\"use strict\";\ntotal = 1;\n",
+            false,
+        ),
+        ("{ \"type\": \"module\" }", "total = 1;\n", false),
+        ("{ \"name\": \"shop\" }", "total = 1;\n", false),
+    ] {
+        let repo = Repo::new("useStrictMode", "");
+        repo.write("package.json", &format!("{package}\n"));
+        repo.write("src/a.js", file);
+        assert_eq!(!repo.found().is_empty(), found, "{package} {file}");
+    }
 }
 
 #[test]

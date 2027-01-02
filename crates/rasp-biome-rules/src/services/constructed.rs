@@ -6,45 +6,51 @@ use biome_rowan::{AstNode, AstSeparatedList, TokenText};
 use rustc_hash::FxHashSet;
 
 #[derive(Default)]
-pub struct Constructed(FxHashSet<TokenText>);
+pub struct Constructed {
+    made: FxHashSet<TokenText>,
+    extended: FxHashSet<TokenText>,
+}
 
 impl Constructed {
     pub(crate) fn in_file(root: &AnyJsRoot) -> Self {
-        let mut names = FxHashSet::default();
+        let (mut made, mut extended) = (FxHashSet::default(), FxHashSet::default());
         for node in root.syntax().descendants() {
             match node.kind() {
                 JsSyntaxKind::JS_NEW_EXPRESSION => {
                     let callee = JsNewExpression::cast(node).and_then(|new| new.callee().ok());
-                    names.extend(callee.and_then(|callee| last_name(callee.syntax())));
+                    made.extend(callee.and_then(|callee| last_name(callee.syntax())));
                 }
                 JsSyntaxKind::JS_EXTENDS_CLAUSE => {
                     let parent = JsExtendsClause::cast(node).and_then(|it| it.super_class().ok());
-                    names.extend(parent.and_then(|parent| last_name(parent.syntax())));
+                    extended.extend(parent.and_then(|parent| last_name(parent.syntax())));
                 }
                 JsSyntaxKind::JS_INSTANCEOF_EXPRESSION => {
                     let right = JsInstanceofExpression::cast(node).and_then(|it| it.right().ok());
-                    names.extend(right.and_then(|right| last_name(right.syntax())));
+                    made.extend(right.and_then(|right| last_name(right.syntax())));
                 }
                 JsSyntaxKind::JS_STATIC_MEMBER_EXPRESSION
                 | JsSyntaxKind::JS_STATIC_MEMBER_ASSIGNMENT => {
                     let is_prototype =
                         name_at_end(&node).is_some_and(|name| name.text_trimmed() == "prototype");
                     if is_prototype {
-                        names.extend(node.first_child().and_then(|object| last_name(&object)));
+                        made.extend(node.first_child().and_then(|object| last_name(&object)));
                     }
                 }
-                JsSyntaxKind::JS_CALL_EXPRESSION => names.extend(inherited(node)),
+                JsSyntaxKind::JS_CALL_EXPRESSION => extended.extend(inherited(node)),
                 _ => {}
             }
         }
-        Self(names)
+        Self { made, extended }
+    }
+
+    pub(crate) fn makes(&self, name: &JsSyntaxToken) -> bool {
+        self.made.contains(&name.token_text_trimmed())
     }
 
     pub(crate) fn holds(&self, function: &JsFunctionExpression) -> bool {
-        !self.0.is_empty()
-            && names_of(function.syntax())
-                .iter()
-                .any(|name| self.0.contains(name))
+        let is_known = |name| self.made.contains(name) || self.extended.contains(name);
+        !(self.made.is_empty() && self.extended.is_empty())
+            && names_of(function.syntax()).iter().any(is_known)
     }
 }
 
