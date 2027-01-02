@@ -356,7 +356,7 @@ fn a_repo_without_old_configs_has_nothing_to_migrate() {
     let repo = Repo::new(&[("README.md", "# shop\n")]);
     let out = repo.rasp(&["config", "migrate"]);
     assert!(
-        out.starts_with("Found no knip, depcheck, typos, actionlint, yamllint, oxlint, ESLint, Biome, Prettier, swift-format, Black, isort or Flake8 config to migrate in "),
+        out.starts_with("Found no knip, depcheck, typos, actionlint, yamllint, markdownlint, oxlint, ESLint, Biome, Prettier, swift-format, Black, isort or Flake8 config to migrate in "),
         "{out}"
     );
     assert_eq!(out.lines().count(), 1, "{out}");
@@ -852,4 +852,55 @@ fn a_moved_yamllint_config_is_removed_when_nothing_is_lost() {
     let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
     assert!(out.contains("rasp reads [lint.yaml]"), "{out}");
     assert!(!repo.exists(".yamllint.yml"));
+}
+
+#[test]
+fn a_markdownlint_config_moves_into_the_markdown_table() {
+    let old = "{\n  // ours\n  \"default\": true,\n  \"MD013\": false,\n  \"no-duplicate-heading\": { \"siblings_only\": true },\n  \"no-inline-html\": { \"allowed_elements\": [\"br\"], \"width\": 2 },\n  \"first-line-h1\": { \"level\": 2, \"severity\": \"warning\" },\n  \"own-rule\": true,\n  \"hr\": \"warning\",\n}\n";
+    let repo = Repo::new(&[
+        (".markdownlint.jsonc", old),
+        (".markdownlintignore", "# made\nlegacy/\n"),
+        ("README.md", "# Shop\n\nSee http://example.com\n"),
+        ("legacy/shop.md", "#Shop\n"),
+    ]);
+    let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+    for part in [
+        ".markdownlint.jsonc and .markdownlintignore -> [lint.markdown] in rasp.toml",
+        "not imported MD033.width",
+        "not imported own-rule",
+    ] {
+        assert!(out.contains(part), "{part}: {out}");
+    }
+    let config: toml::Table = repo.read("rasp.toml").parse().unwrap();
+    let markdown = &config["lint"]["markdown"];
+    assert_eq!(markdown["default"].as_str(), Some("error"));
+    assert_eq!(markdown["exclude"][0].as_str(), Some("legacy/"));
+    let rules = &markdown["rules"];
+    assert_eq!(rules["MD013"].as_str(), Some("off"));
+    for named in ["MD004", "MD009", "MD030", "MD049"] {
+        assert_eq!(rules[named].as_str(), Some("error"), "{markdown}");
+    }
+    assert_eq!(rules["MD024"]["siblings_only"].as_bool(), Some(true));
+    assert_eq!(rules["MD041"]["heading_level"].as_integer(), Some(2));
+    assert_eq!(rules["MD041"]["level"].as_str(), Some("warn"));
+    assert_eq!(rules["MD033"]["allowed_elements"][0].as_str(), Some("br"));
+    assert_eq!(rules["MD035"].as_str(), Some("warn"));
+    let (code, out) = repo.rasp_with(&["lint"], None);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("markdown/MD034"), "{out}");
+    assert!(!out.contains("markdown/MD018"), "{out}");
+}
+
+#[test]
+fn the_settings_of_a_markdownlint_run_move_too() {
+    let old = "config:\n  default: false\n  MD001: true\nignores:\n  - old/**\n";
+    let repo = Repo::new(&[(".markdownlint-cli2.yaml", old), ("README.md", "# Shop\n")]);
+    let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+    assert!(out.contains("rasp reads [lint.markdown]"), "{out}");
+    assert!(!repo.exists(".markdownlint-cli2.yaml"), "{out}");
+    let config: toml::Table = repo.read("rasp.toml").parse().unwrap();
+    let markdown = &config["lint"]["markdown"];
+    assert!(markdown.get("default").is_none(), "{markdown}");
+    assert_eq!(markdown["rules"]["MD001"].as_str(), Some("error"));
+    assert_eq!(markdown["exclude"][0].as_str(), Some("old/**"));
 }

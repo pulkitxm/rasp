@@ -16,7 +16,7 @@ One `rasp.toml` holds everything:
 - Prettier and the formatter settings of Biome: `[fmt]`
 - oxlint, ESLint and the lint rules of Biome: `[lint.javascript]`
 - actionlint: `[lint.actions]`
-- yamllint: `[lint.yaml]`, without comparing
+- yamllint: `[lint.yaml]`, markdownlint: `[lint.markdown]`, without comparing
 - typos: `[spell]`
 - knip and depcheck: `[deadcode]`
 - Black, isort and Flake8: ruff's own config
@@ -79,4 +79,4 @@ When the user agrees, delete the configs that were fully imported:
 rasp config migrate --remove-sources
 ```
 
-Then remove the old packages, scripts and CI jobs, and check again.
+Then remove the old packages, scripts and CI jobs. Check again.

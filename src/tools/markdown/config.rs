@@ -17,6 +17,12 @@ pub(crate) struct MarkdownLint {
     rules: Rules,
 }
 
+pub(crate) fn has_option(rule: &str, option: &str, value: &toml::Value) -> bool {
+    let options = toml::Table::from_iter([(option.to_owned(), value.clone())]);
+    let rules = toml::Table::from_iter([(rule.to_owned(), toml::Value::Table(options))]);
+    rules.try_into::<Rules>().is_ok()
+}
+
 pub(crate) struct Chosen {
     pub(super) choice: Choice,
     levels: Vec<Severity>,
