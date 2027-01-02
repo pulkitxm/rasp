@@ -397,6 +397,10 @@ impl<'a> Line<'a> {
     }
 }
 
+pub(super) fn starts(name: &str, text: &[u8], program: &str, at: usize) -> bool {
+    Line::around(text, at, is_a_script(name)).starts(program, at)
+}
+
 const SECONDS: [u32; 256] = seconds();
 
 const fn seconds_after(byte: u8) -> u32 {
@@ -673,7 +677,7 @@ fn look_up(around: &Around, names: &Names) -> Tools {
 const AS_A_SHELL_LOOKS: &[&str] = if cfg!(windows) { &[".exe", ""] } else { &[""] };
 const AS_WINDOWS_LOOKS: &[&str] = &[".exe", ".cmd", ".bat"];
 
-fn on_path(folders: &[PathBuf], name: &str) -> Vec<PathBuf> {
+pub(super) fn on_path(folders: &[PathBuf], name: &str) -> Vec<PathBuf> {
     let mut path = OsString::new();
     let mut first = |endings: &[&str]| {
         folders.iter().find_map(|folder| {
