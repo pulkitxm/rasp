@@ -795,6 +795,7 @@ pub(crate) fn is_formattable(path: &Path) -> bool {
     Gone::Format.covers(path)
 }
 
+const UNMERGED: &str = "its merge is not finished; resolve it and run `git add`";
 const EDITED: &str = "its text on disk is not the staged one, which is what a commit takes; run `git add`, or put the other edits aside with `git stash --keep-index`";
 
 fn name_unlike_the_commit(
@@ -806,6 +807,7 @@ fn name_unlike_the_commit(
     let reads_the_disk = matches!(command, Gone::Format) || std::env::var_os("RASP_HOOK").is_some();
     for (how, file) in hooks::git::unlike_the_index(top, staged)? {
         let reason = match how {
+            hooks::git::Unlike::Unmerged => UNMERGED,
             hooks::git::Unlike::Edited if reads_the_disk => continue,
             hooks::git::Unlike::Edited => EDITED,
         };

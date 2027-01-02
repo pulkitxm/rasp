@@ -452,6 +452,7 @@ pub(crate) fn staged_entries(top: &Path) -> Result<Vec<Staged>> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Unlike {
     Edited,
+    Unmerged,
 }
 
 const MOST_NAMED: usize = 200;
@@ -479,6 +480,7 @@ pub(crate) fn unlike_the_index(top: &Path, files: &[PathBuf]) -> Result<Vec<(Unl
     let mut unlike: Vec<(Unlike, PathBuf)> = Vec::new();
     for [status, path] in items.as_chunks().0 {
         let how = match *status {
+            b"U" => Unlike::Unmerged,
             b"M" => Unlike::Edited,
             _ => continue,
         };

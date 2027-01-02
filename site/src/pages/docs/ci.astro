@@ -1017,7 +1017,8 @@ tasks = ["check", "fmt", "lint", "spell"]`}</code></pre>
       <code>--staged</code> belongs in the pre-commit hook, not in CI: it checks
       what you are about to commit. It reads the files on disk, so when a file
       has edits that are not staged, <code>check</code>, <code>spell</code> and{" "}
-      <code>lint</code> name it and exit with <code>2</code>. Inside{" "}
+      <code>lint</code> name it and exit with <code>2</code>. Every command does
+      so for a file whose merge is not finished. Inside{" "}
       <code>rasp hooks</code> such edits are put aside first.
     </li>
     <li>
