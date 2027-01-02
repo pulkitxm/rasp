@@ -337,6 +337,20 @@ fn a_hook_that_git_runs_for_a_command_of_a_hook_runs_too() {
     project.nothing_left();
 }
 
+#[cfg(unix)]
+#[test]
+fn a_hook_for_changes_of_the_index_is_not_started_by_its_own_fixes() {
+    let config = "[hooks.post-index-change]\nstage_fixed = true\n[[hooks.post-index-change.commands]]\nrun = 'echo fixed >> a.txt; echo ran >> ../ran; test $(wc -l < ../ran) -lt 9'\n";
+    let project = project_with(config, &[]);
+    project.put("a.txt", "1\n");
+    drop(project.git(&["-c", "core.hooksPath=/dev/null", "add", "a.txt"]));
+    project.put("b.txt", "2\n");
+    let before = std::fs::read_to_string(project.room.path().join("ran")).unwrap_or_default();
+    drop(project.git(&["add", "b.txt"]));
+    let ran = std::fs::read_to_string(project.room.path().join("ran")).unwrap();
+    assert_eq!(ran.lines().count(), before.lines().count() + 1);
+}
+
 #[test]
 fn a_commit_of_named_files_leaves_its_fixes_staged() {
     let project = project("pre-commit", FIX);

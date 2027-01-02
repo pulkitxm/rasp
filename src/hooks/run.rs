@@ -24,6 +24,7 @@ use crate::style::{self, Style};
 
 static INTERRUPTED: LazyLock<Arc<AtomicBool>> = LazyLock::new(Arc::default);
 
+const INDEX_CHANGED: &str = "post-index-change";
 const STDIN_HOOKS: &[&str] = &["pre-push", "post-rewrite", "reference-transaction"];
 const STAGED_HOOKS: &[&str] = &[
     "pre-commit",
@@ -1169,7 +1170,13 @@ fn set_aside_unstaged(
     Ok((Some(aside), unstaged))
 }
 
-fn restage_files(top: &Path, candidates: &[PathBuf], dirty: &BTreeSet<PathBuf>) -> Result<usize> {
+fn restage_files(
+    ctx: &Context<'_>,
+    candidates: &[PathBuf],
+    dirty: &BTreeSet<PathBuf>,
+) -> Result<usize> {
+    let top = ctx.top;
+    let would_start_itself = ctx.hook == INDEX_CHANGED;
     let files: BTreeSet<&PathBuf> = candidates
         .iter()
         .filter(|file| !dirty.contains(*file))
@@ -1183,9 +1190,9 @@ fn restage_files(top: &Path, candidates: &[PathBuf], dirty: &BTreeSet<PathBuf>) 
         let diff = ["diff", "--name-only", "-z", "--"].map(OsStr::new);
         changed.extend(git::names(top, &[&diff[..], part].concat())?);
     }
-    git::add(top, None, &changed)?;
+    git::add(top, None, &changed, !would_start_itself)?;
     if let Some(index) = git::index_behind_a_partial_commit() {
-        git::add(top, Some(&index), &changed)?;
+        git::add(top, Some(&index), &changed, !would_start_itself)?;
     }
     Ok(changed.len())
 }
@@ -1400,7 +1407,7 @@ fn run_commands(
     let restaged = if failed {
         Ok(0)
     } else {
-        restage_files(ctx.top, &restage, &dirty)
+        restage_files(ctx, &restage, &dirty)
     };
     let back = aside.map_or_else(unstaged::Back::default, Unstaged::put_back);
     if let Some(told) = back.others_told() {
