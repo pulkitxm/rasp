@@ -191,3 +191,16 @@ fn a_tracked_file_is_refused_however_its_name_is_written() {
         assert!(said.contains("git tracks that file"), "{said}");
     }
 }
+
+#[test]
+fn a_long_log_of_a_server_starts_with_no_part_of_a_value() {
+    let token = "first-part-of-it-middle-part-of-it-last-part-of-it";
+    let project = Project::new(
+        "[tasks.serve]\nrun = 'cat said.txt; exit 1'\nserves = 'http://127.0.0.1:9/'\nenv_file = '.env'\n",
+    );
+    project.write(".env", &format!("TOKEN={token}\n"));
+    project.write("said.txt", &format!("{token} and more\n").repeat(1500));
+    let said = project.fails(&["run", "serve"], 1);
+    assert!(said.contains("*** and more"), "{said}");
+    assert!(!said.contains("of-it and"), "{said}");
+}

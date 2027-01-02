@@ -91,7 +91,13 @@ impl Servers {
                 let mut kept = kept.lock().unwrap_or_else(PoisonError::into_inner);
                 kept.extend(buffer.iter().take(read));
                 let old = kept.len().saturating_sub(KEPT);
-                drop(kept.drain(..old));
+                if old > 0 {
+                    let rest = kept.iter().skip(old);
+                    let line = rest.take_while(|byte| **byte != b'\n').count();
+                    let whole = old + line + 1;
+                    let old = if whole < kept.len() { whole } else { old };
+                    drop(kept.drain(..old));
+                }
             }
         };
         let thread = std::thread::Builder::new().spawn(listen);
