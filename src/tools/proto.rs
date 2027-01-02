@@ -192,11 +192,11 @@ fn project_of(file: &Path) -> Option<PathBuf> {
     let folders = || file.ancestors().skip(1);
     let is_project = |dir: &&Path| {
         let mut names = crate::config::FILE_NAMES.iter().chain(&[".git"]);
-        names.any(|name| dir.join(name).exists())
+        names.any(|name| rasp_write::exists(&dir.join(name)))
     };
     let is_configured = |dir: &&Path| {
         let mut names = ["buf.work.yaml", "buf.yaml"].iter();
-        names.any(|name| dir.join(name).is_file())
+        names.any(|name| rasp_write::is_file(&dir.join(name)))
     };
     let project = folders().find(is_project);
     let project = project.or_else(|| folders().filter(is_configured).last());
@@ -220,7 +220,7 @@ fn links_to(root: &Path, files: &HashSet<&PathBuf>) -> BTreeMap<PathBuf, Vec<Pat
     for path in super::walk(&[root.to_path_buf()]) {
         if path.to_str().is_some_and(is_proto)
             && path.is_symlink()
-            && let Ok(real) = dunce::canonicalize(&path)
+            && let Ok(real) = crate::canonical::simple(&path)
             && files.contains(&real)
         {
             links.entry(real).or_default().push(path);

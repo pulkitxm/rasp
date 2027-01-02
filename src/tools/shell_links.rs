@@ -41,7 +41,7 @@ fn looked_up(
                 continue;
             }
             let path = root.join(folder).join(end);
-            let Ok(real) = std::fs::canonicalize(&path) else {
+            let Ok(real) = rasp_write::canonicalize(&path) else {
                 missing.push(path);
                 continue;
             };

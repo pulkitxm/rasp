@@ -488,7 +488,7 @@ impl Settings {
         let workspace = &self.source.workspace;
         if !pattern.contains('*') {
             let path = workspace.join(pattern);
-            return Exclusion::Path(Cow::Owned(path.canonicalize().unwrap_or(path)));
+            return Exclusion::Path(Cow::Owned(rasp_write::canonicalize(&path).unwrap_or(path)));
         }
         Exclusion::Pattern(
             pattern
@@ -501,7 +501,7 @@ impl Settings {
 
     fn select(&self, path: &Path, text: &str) -> Result<Option<File>> {
         let workspace = &self.source.workspace;
-        let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+        let canonical = rasp_write::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         let name = crate::engine::relative(workspace, &canonical);
         let glob = &self.source.glob;
         let configuration = DatabaseConfiguration {

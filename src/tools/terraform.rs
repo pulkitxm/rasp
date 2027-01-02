@@ -83,7 +83,7 @@ fn own_config(dir: &Path) -> Option<PathBuf> {
 fn in_hidden_dir(file: &str) -> bool {
     let is_project = |dir: &&Path| {
         let mut names = crate::config::FILE_NAMES.iter().chain(&[".git"]);
-        names.any(|name| dir.join(name).exists())
+        names.any(|name| rasp_write::exists(&dir.join(name)))
     };
     let path = Path::new(file);
     let folder = path.parent().unwrap_or(path);
@@ -510,7 +510,7 @@ impl Project<'_> {
             || self.selected.contains(path)
             || path.ends_with(".tflint.hcl")
             || path.ends_with(".tflint.json")
-            || !self.root.join(path).exists()
+            || !rasp_write::exists(&self.root.join(path))
     }
 
     fn found(&self, finding: tflint::Finding) -> Found {

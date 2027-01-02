@@ -540,7 +540,7 @@ fn searched_by_options(options: &str) -> Vec<String> {
 }
 
 fn settings_in(folder: &Path) -> Vec<Settings> {
-    let is_there = |name: &str| folder.join(name).symlink_metadata().is_ok();
+    let is_there = |name: &str| rasp_write::symlink_metadata(&folder.join(name)).is_ok();
     let read = |name: &str| rasp_write::own_file(&folder.join(name));
     let own = CONFIGS
         .into_iter()

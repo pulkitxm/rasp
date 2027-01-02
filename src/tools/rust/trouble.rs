@@ -260,7 +260,8 @@ impl Trouble {
             Self::NoBuild(NoBuild { package, said, .. })
                 if !manifests.all(|manifest| {
                     package.as_ref().is_some_and(|package| {
-                        dunce::canonicalize(package).ok() == dunce::canonicalize(manifest).ok()
+                        crate::canonical::simple(package).ok()
+                            == crate::canonical::simple(&manifest).ok()
                     })
                 }) =>
             {

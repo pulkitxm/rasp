@@ -28,7 +28,7 @@ fn holds_sources(folder: &Path) -> bool {
     !is_foreign
         && !["Cargo.toml", "CACHEDIR.TAG"]
             .iter()
-            .any(|name| folder.join(name).exists())
+            .any(|name| rasp_write::exists(&folder.join(name)))
 }
 
 fn sources(package: &Path) -> Vec<PathBuf> {
@@ -131,7 +131,7 @@ impl Source {
             Self::beside(path.join("mod.rs")),
         ]
         .into_iter()
-        .filter(|source| source.file.is_file())
+        .filter(|source| rasp_write::is_file(&source.file))
         .collect()
     }
 
@@ -154,7 +154,7 @@ impl Source {
         });
         if module.is_file {
             return Some(Self::beside(path))
-                .filter(|source| source.file.is_file())
+                .filter(|source| rasp_write::is_file(&source.file))
                 .into_iter()
                 .collect();
         }
@@ -195,7 +195,7 @@ impl Scope {
     fn add(&mut self, package: &Path, manifest: &toml::Table) -> Result<()> {
         let roots: HashSet<Source> = roots(package, manifest)
             .into_iter()
-            .filter(|file| file.is_file())
+            .filter(|file| rasp_write::is_file(file))
             .map(Source::root)
             .collect();
         let mut files = sources(package);

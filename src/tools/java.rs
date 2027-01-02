@@ -588,7 +588,7 @@ pub(super) const QUICKSTART: &str = "rulesets/java/quickstart.xml";
 fn google_suppressions(root: &Path) -> Option<&'static str> {
     GOOGLE_SUPPRESSIONS
         .into_iter()
-        .find(|name| root.join(name).is_file())
+        .find(|name| rasp_write::is_file(&root.join(name)))
 }
 
 enum Rules {
@@ -627,7 +627,7 @@ fn pmd_rules(
     let sets = prepared.source.to_string_lossy();
     let ruleset = if let Some(ruleset) = pmd::project::Ruleset::of_categories(&sets) {
         Some(ruleset)
-    } else if sets.contains(',') && !prepared.source.is_file() {
+    } else if sets.contains(',') && !rasp_write::is_file(&prepared.source) {
         return Err("rasp reads one rule set of a project at a time".to_owned());
     } else {
         rasp_write::read_to_string(&prepared.source)
@@ -707,7 +707,7 @@ fn checkstyle_rules(
     let place = |name: &str| {
         let name = with_verbatim_separators(name);
         let places = checkstyle_config::places(root, folder, &name);
-        places.into_iter().find(|place| place.is_file())
+        places.into_iter().find(|place| rasp_write::is_file(place))
     };
     let read = |name: &str| {
         let place = place(name).ok_or(std::io::ErrorKind::NotFound)?;
@@ -904,7 +904,7 @@ fn official(
 }
 
 fn named(root: &Path, source: &Path) -> String {
-    if source.is_file() {
+    if rasp_write::is_file(source) {
         return crate::engine::relative(root, source);
     }
     let sets = source.to_string_lossy();
@@ -1046,7 +1046,7 @@ const NO_RUNTIME: &str = "`runtime` in `[fmt.java]` no longer does anything, bec
 const LARGE_FILE: usize = 128 * 1024;
 
 fn is_large(path: &Path) -> bool {
-    std::fs::metadata(path)
+    rasp_write::metadata(path)
         .is_ok_and(|file| usize::try_from(file.len()).is_ok_and(|len| len > LARGE_FILE))
 }
 
@@ -1495,7 +1495,7 @@ fn run_checkstyle(
     if let Some(folder) = rules
         .source
         .parent()
-        .filter(|_| !is_set && rules.source.is_file())
+        .filter(|_| !is_set && rasp_write::is_file(&rules.source))
     {
         args.push(format!(
             "-Dconfig_loc={}",
@@ -1707,7 +1707,7 @@ fn unusable_rules(root: &Path, ruleset: &str, errors: Vec<PmdConfigError>) -> Ve
     let own = std::iter::once(ruleset)
         .chain(ruleset.split(','))
         .map(|name| root.join(name))
-        .find(|path| path.is_file());
+        .find(|path| rasp_write::is_file(path));
     let builds = ["pom.xml", "build.gradle", "build.gradle.kts"];
     let place = own
         .clone()
@@ -1715,7 +1715,7 @@ fn unusable_rules(root: &Path, ruleset: &str, errors: Vec<PmdConfigError>) -> Ve
             builds
                 .iter()
                 .map(|name| root.join(name))
-                .find(|path| path.is_file())
+                .find(|path| rasp_write::is_file(path))
         })
         .unwrap_or_else(|| root.join(ruleset));
     let path = crate::engine::relative(root, &place);

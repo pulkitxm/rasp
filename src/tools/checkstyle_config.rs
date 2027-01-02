@@ -134,9 +134,9 @@ fn with_variables(text: &str) -> Cow<'_, str> {
 
 pub(super) fn is_chosen(root: &Path) -> bool {
     let is_usual = || {
-        !root.join("checkstyle.xml").exists()
-            && root.join(USUAL).is_file()
-            && !root.join("pom.xml").exists()
+        !rasp_write::exists(&root.join("checkstyle.xml"))
+            && rasp_write::is_file(&root.join(USUAL))
+            && !rasp_write::exists(&root.join("pom.xml"))
             && !checkstyle_scripts(root).any(|text| NAMES_RULES.is_match(&text))
     };
     declared(root).is_some() || is_usual()
@@ -469,7 +469,7 @@ pub(super) fn existing(root: &Path, value: &str) -> Option<PathBuf> {
         from_root(root, value),
     ]
     .into_iter()
-    .find(|path| path.is_absolute() && path.is_file())
+    .find(|path| path.is_absolute() && rasp_write::is_file(path))
 }
 
 fn from_root(root: &Path, value: &str) -> PathBuf {
@@ -522,7 +522,7 @@ fn of_a_module(root: &Path, name: &str) -> Option<PathBuf> {
         let resources = module.join("src/main/resources");
         let is_inside = module.components().all(is_plain);
         let path = root.join(resources).join(name);
-        (is_inside && path.is_file()).then_some(path)
+        (is_inside && rasp_write::is_file(&path)).then_some(path)
     });
     let file = files.next()?;
     files.next().is_none().then_some(file)
@@ -539,7 +539,11 @@ fn gradle(root: &Path) -> Option<Declared> {
 }
 
 fn of_the_modules(root: &Path) -> Option<Declared> {
-    let has = |names: &[&str]| names.iter().any(|name| root.join(name).is_file());
+    let has = |names: &[&str]| {
+        names
+            .iter()
+            .any(|name| rasp_write::is_file(&root.join(name)))
+    };
     if !has(&["settings.gradle", "settings.gradle.kts"]) || has(&["checkstyle.xml", USUAL]) {
         return None;
     }
@@ -566,8 +570,8 @@ fn of_the_modules(root: &Path) -> Option<Declared> {
 
 fn is_same(path: &Path, other: &Path) -> bool {
     path == other
-        || dunce::canonicalize(path)
-            .is_ok_and(|path| dunce::canonicalize(other).is_ok_and(|other| path == other))
+        || crate::canonical::simple(path)
+            .is_ok_and(|path| crate::canonical::simple(other).is_ok_and(|other| path == other))
 }
 
 pub(super) fn gradle_files(root: &Path) -> Vec<PathBuf> {

@@ -169,7 +169,9 @@ fn parent(pom: &Path) -> Option<PathBuf> {
         .or_else(|| found.get("project/parent/groupId"));
     let is_meant = found.get("project/artifactId") == Some(name)
         && group == known.get("project/parent/groupId");
-    is_meant.then(|| dunce::canonicalize(path).ok()).flatten()
+    is_meant
+        .then(|| crate::canonical::simple(&path).ok())
+        .flatten()
 }
 
 pub(super) struct Published {

@@ -102,14 +102,14 @@ impl Database {
             return true;
         };
         let path = root.join(rel);
-        let target = std::fs::canonicalize(&path).ok();
+        let target = rasp_write::canonicalize(&path).ok();
         path.file_name()
             .and_then(|name| listed.get(name))
             .into_iter()
             .flatten()
             .any(|entry| {
                 dunce::simplified(entry) == dunce::simplified(&path)
-                    || (target.is_some() && std::fs::canonicalize(entry).ok() == target)
+                    || (target.is_some() && rasp_write::canonicalize(entry).ok() == target)
             })
     }
 
@@ -382,7 +382,7 @@ impl Folders {
         if let Ok(rest) = dunce::simplified(&path).strip_prefix(root) {
             return self.root.join(rest);
         }
-        let real = |path: &Path| dunce::canonicalize(path).ok();
+        let real = |path: &Path| crate::canonical::simple(path).ok();
         real(&path)
             .zip(real(root))
             .and_then(|(path, base)| Some(self.root.join(path.strip_prefix(base).ok()?)))

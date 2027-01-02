@@ -24,6 +24,15 @@ pub(crate) fn named(path: &Path) -> anyhow::Result<PathBuf> {
     Ok(real.unwrap_or(full))
 }
 
+pub(crate) fn simple(path: &Path) -> std::io::Result<PathBuf> {
+    let real = rasp_write::canonicalize(path)?;
+    Ok(if cfg!(windows) {
+        dunce::simplified(&real).to_path_buf()
+    } else {
+        real
+    })
+}
+
 pub(crate) fn spelled(path: &Path) -> Cow<'_, Path> {
     if cfg!(windows) {
         spelled_like(path, |path| path.canonicalize().ok())

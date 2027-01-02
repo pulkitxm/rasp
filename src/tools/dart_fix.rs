@@ -345,7 +345,7 @@ fn library_of(part: &Path, text: &str, texts: &Texts) -> Option<PathBuf> {
     let line = part_lines(text).find(is_owned)?;
     if let Some(uri) = line.split(['\'', '"']).nth(1) {
         let library = super::rust_scope::normal(&part.parent()?.join(uri));
-        return library.is_file().then_some(library);
+        return rasp_write::is_file(&library).then_some(library);
     }
     texts
         .iter()

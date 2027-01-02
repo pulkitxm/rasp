@@ -355,7 +355,7 @@ impl Refused {
         let dir = asked.parent().unwrap_or(asked);
         let manifest = |path: &str| {
             Some(crate::engine::without_parents(&dir.join(path)))
-                .filter(|path| path.ends_with("Cargo.toml") && path.is_file())
+                .filter(|path| path.ends_with("Cargo.toml") && rasp_write::is_file(path))
         };
         let placed = said
             .lines()
@@ -637,7 +637,7 @@ fn enable_features(packages: &mut [Package], enabled: &Features, platform: Optio
 }
 
 fn canonical(path: &Path) -> PathBuf {
-    dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+    crate::canonical::simple(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 fn told_path(root: &Path, workspace: &Path, name: &str) -> String {
@@ -1400,7 +1400,7 @@ fn relative_inside(root: &Path, path: &Path) -> Option<String> {
     let mut existing = path;
     let mut rest = Vec::new();
     let base = loop {
-        if let Ok(found) = dunce::canonicalize(existing) {
+        if let Ok(found) = crate::canonical::simple(existing) {
             break found;
         }
         rest.push(existing.file_name()?);
@@ -1479,7 +1479,7 @@ fn build_folders(workspace: &Workspace, target: Option<PathBuf>) -> Vec<PathBuf>
 
 fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Result<Run> {
     let lock = workspace.root.join("Cargo.lock");
-    let had_lock = lock.is_file() && rasp_crash::kept(NO_LOCK, &lock).is_none();
+    let had_lock = rasp_write::is_file(&lock) && rasp_crash::kept(NO_LOCK, &lock).is_none();
     let is_kept = !ignored(root, &lock);
     let made_by_cargo = (!had_lock && is_kept)
         .then(|| {

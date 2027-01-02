@@ -83,7 +83,11 @@ pub(super) fn applied_by(dir: &Path, script: &str) -> Vec<PathBuf> {
     }
     let root = || {
         dir.ancestors()
-            .find(|dir| SETTINGS.iter().any(|name| dir.join(name).is_file()))
+            .find(|dir| {
+                SETTINGS
+                    .iter()
+                    .any(|name| rasp_write::is_file(&dir.join(name)))
+            })
             .unwrap_or(dir)
     };
     without_comments(script)
@@ -96,7 +100,7 @@ pub(super) fn applied_by(dir: &Path, script: &str) -> Vec<PathBuf> {
                 |found| root().join(path.get(found.end()..).unwrap_or_default()),
             )
         })
-        .filter_map(|path| dunce::canonicalize(path).ok())
-        .filter(|path| path.is_file())
+        .filter_map(|path| crate::canonical::simple(&path).ok())
+        .filter(|path| rasp_write::is_file(path))
         .collect()
 }

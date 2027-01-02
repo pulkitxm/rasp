@@ -877,7 +877,7 @@ impl<'a> Places<'a> {
     fn new(root: &'a Path) -> Self {
         Self {
             root,
-            pom: dunce::canonicalize(root.join("pom.xml")).ok(),
+            pom: crate::canonical::simple(&root.join("pom.xml")).ok(),
             modules: super::project_formatter::modules(root),
             known: HashMap::new(),
         }
@@ -893,11 +893,11 @@ impl<'a> Places<'a> {
         let mut place = dir.parent().map_or_default(|above| self.of(above));
         let in_dir = |names: [&str; 2]| {
             let mut paths = names.into_iter().map(|name| dir.join(name));
-            paths.find(|path| path.is_file())
+            paths.find(|path| rasp_write::is_file(path))
         };
         let settings = in_dir(["settings.gradle", "settings.gradle.kts"]);
         let script = in_dir(["build.gradle", "build.gradle.kts"]);
-        let pom = Some(dir.join("pom.xml")).filter(|pom| pom.is_file());
+        let pom = Some(dir.join("pom.xml")).filter(|pom| rasp_write::is_file(pom));
         let is_included = self.modules.folders.contains(dir);
         if is_included {
             place.is_another_gradle_build = false;

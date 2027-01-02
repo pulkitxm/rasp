@@ -103,7 +103,7 @@ fn go_sources(dir: &Path) -> std::io::Result<Vec<GoSource>> {
     let mut sources = Vec::new();
     for entry in rasp_write::list(dir)? {
         let name = entry.file_name().to_string_lossy().into_owned();
-        if is_go(&name) && entry.path().is_file() {
+        if is_go(&name) && rasp_write::is_file(&entry.path()) {
             let bytes = rasp_write::read(&entry.path())?;
             sources.push(GoSource {
                 name,
@@ -508,7 +508,7 @@ fn is_current(
         .collect();
     move |item| {
         !COMMENTS.contains(&&*item.rule)
-            || !left_out.contains(item.path.as_str()) && root.join(&item.path).exists()
+            || !left_out.contains(item.path.as_str()) && rasp_write::exists(&root.join(&item.path))
     }
 }
 
@@ -627,7 +627,7 @@ fn lint_module(
 }
 
 fn needs_modules(module: &Path) -> bool {
-    module.join("go.sum").exists()
+    rasp_write::exists(&module.join("go.sum"))
         || rasp_write::own_text(&module.join("go.mod"))
             .is_some_and(|text| text.lines().any(|line| line.starts_with("require")))
 }
