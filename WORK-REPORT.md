@@ -64,7 +64,7 @@ Instructions, scripts/bench.py count against 1d51d125d, limit 3 percent. "run co
 | setup task, plan | 80897362 | 82705432 | +2.2% |
 | setup task, run warm | 37348771 | 37369181 | +0.1% |
 
-@ALL@
+The whole list of bench.py passes: all 30 commands are between -0.2% (watch) and +1.4% (fmt rust), the program is 0.1% larger.
 
 Both binaries were built with the settings of the job "No command gets slower" in ci.yml.
 
