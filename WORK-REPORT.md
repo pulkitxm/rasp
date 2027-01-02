@@ -18,10 +18,29 @@ Work in progress. Base: `one-settings-file-and-more-rules`.
 12. **`rasp config migrate`, flat ESLint config: a config that nothing can read.** Options that oxlint refuses (react/jsx-no-undef, react/no-unescaped-entities) were copied, so `rasp lint` stopped with an error after a move that said it went well.
 13. **`rasp lint --fix`, Python: code that no longer passes.** lark failed 5 of its 1251 tests (copied parts between marker comments), wcwidth one (`import a.b as b` in a `try`), and mypy refused boltons, deepdiff, lark and responses (`F841`, `B009`, `B010`). These fixes need `--unsafe-fixes` now where the file has such a place.
 14. **`rasp config migrate` a second time.** In ipython the second run set `line-length = 160` for `rasp fmt`, because the first had removed `[tool.black]`.
-15. **`rasp config migrate`, Biome: new findings without a word.** Some rules of oxlint find more than the rule of Biome that they stand for. With Biome in `node_modules` rasp says so; without it, 1943 new findings in one project (halovfx/vfx) came without a word. They are named now.
-16. **`no-redundant-use-strict`** called `"use strict"` needless in a CommonJS package, where it is not.
+15. **`rasp config migrate`, Biome: new findings without a word.** Some rules of oxlint find more than the rule of Biome that they stand for. With Biome in `node_modules` rasp says so; without it, 1943 new findings in one project (halovfx/vfx) came without a word. The rules and the number of their files are named now.
+16. **`biome/no-redundant-use-strict`** called `"use strict"` needless in a package with `"type": "commonjs"`, where it is not. Biome is silent there.
+17. **`rasp config migrate`, Biome: rules that are on and read nothing.** `noUselessThisAlias`, `noTsIgnore` and `noTripleSlashReference` became rules of oxlint that skip every JavaScript file, `useGetterReturn` one that skips every TypeScript file, and `noShadowRestrictedNames` one that knows five names and not the other builtins (259 of 259 findings missed in the measured projects). A clean project got "finds the same" and lost the rule. They are named now with the reason, and `biome.json` stays when it asks for one of them by name.
+
+In the evaluation itself: `eval/fix_effects/checks.py` counted a moved line number inside of a message of mypy as a new type error (tabulate). It no longer does.
 
 ## Changed expectations
 
 - `the_recommended_rules_of_biome_are_carried_over_without_being_written_down` expects `exclude = ["/dist"]` at the top of `[lint.javascript]` and no longer `exclude_files` in an override: the same files, written once.
 - `tests/fixtures/docs/config-migrate/output.txt` and the switching guide show the new sentence of fault 8.
+
+## Decided
+
+- What ruff calls unsafe stays available with `--unsafe-fixes`. Existing tests ask for it, and the name says what it is.
+- A rule of Biome that rasp knows only in a wider form stays imported, and the new findings are named. Leaving it out would lose findings and keep `biome.json` in almost every project.
+- A file that a command reads through a pipe or a device is no input of the cache.
+
+## Left as it is, and worth knowing
+
+- **`--unsafe-fixes` breaks tests in some projects**, as the unsafe fixes of ruff do: SIM401 (`.get` on a class without it, markdown), PLC0414 and then F401 (a name that is exported again, boltons), PYI034 (asgiref), F401 for names that only a string uses (lark), also in parso, tinydb, toolz, tornado and deepdiff.
+- **tornado**: `rasp lint --fix` changes the text of its own API, which a test compares with a stored copy. No code breaks.
+- **The cache does not see** what its page names as limits: files outside of explicit `inputs`, ignored files that no command names, a program that only an input file starts, the content of `node_modules` or of a venv without a lockfile, and a `.env` that code reads itself. 102 of 144 ways to read a variable start the task again. The other 42 are names that are put together while the program runs, or variables that only a tool reads, such as `NODE_EXTRA_CA_CERTS`.
+- **ESLint leaves `.ts` files alone** when no entry of a flat config names them. rasp reads them always (sonic-boom).
+- **Not found after a move from ESLint**: style rules such as `semi` and `quotes`, `no-undef`, `no-unreachable-loop`. Each is named by the command.
+- A few more rules of Biome find places that the oxlint rule of the same meaning does not, such as `noInvalidUseBeforeDeclaration`, `useAriaPropsSupportedByRole`, `noGlobalAssign` for names of the browser, and `noPrecisionLoss` for decimals. `tests/fixtures/biome-examples/missed.txt` lists the known ones. With Biome in `node_modules`, the command names each finding that gets lost. Without it, it says that nothing is proven.
+- **The same hole after ESLint**: `@typescript-eslint/no-this-alias`, `ban-ts-comment` and `triple-slash-reference` do not read JavaScript files in oxlint either. The command says that it does not compare with ESLint, and does not name these rules.
