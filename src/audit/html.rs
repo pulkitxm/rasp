@@ -266,7 +266,7 @@ fn findings(body: &mut String, report: &Report) {
         .chain(&left_out(report))
         .map(|note| ("note", escaped(note)))
         .collect();
-    lines(body, "Left out", &notes);
+    lines(body, "Notes", &notes);
 }
 
 pub(crate) fn html(report: &Report) -> String {

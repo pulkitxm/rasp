@@ -51,6 +51,7 @@ struct Told {
     code: Option<i32>,
     shown: String,
     report: Value,
+    pages: String,
     runs: usize,
 }
 
@@ -108,6 +109,7 @@ fn audit(root: &Path, args: &[&str]) -> Told {
         code: output.status.code(),
         shown: String::from_utf8_lossy(&output.stdout).into_owned(),
         report: serde_json::from_str(&report).unwrap_or_else(|error| panic!("{error}: {told}")),
+        pages: read(&root.join("site/out/report.md")) + &read(&root.join("site/out/report.html")),
         runs: read(&root.join("fake.log")).lines().count(),
     }
 }
@@ -129,6 +131,9 @@ fn a_warning_of_lighthouse_is_told_once_for_all_pages() {
     let note = format!("Lighthouse warned on 2 pages, such as /a/: {slow}");
     assert_eq!(told.report["notes"], json!([note]), "{}", told.shown);
     assert!(told.shown.contains(&note), "{}", told.shown);
+    for heading in ["### Notes", "<h2>Notes</h2>"] {
+        assert!(told.pages.contains(heading), "{heading}: {}", told.pages);
+    }
 }
 
 fn without_speed(said: &str) -> Value {
