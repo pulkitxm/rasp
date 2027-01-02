@@ -389,6 +389,13 @@ struct RaspLayers {
 }
 
 impl RaspLayers {
+    fn sets_something(&self) -> bool {
+        self.style.is_some()
+            || self.sections.values().any(|own| *own != Options::default())
+            || !self.overrides.is_empty()
+            || self.global != Options::default()
+    }
+
     fn turned_off_by(&self, path: &Path, group: Group) -> Option<String> {
         let section = self.sections.get(&group).and_then(|own| own.enabled);
         let of_section = || {
@@ -516,6 +523,7 @@ pub(crate) struct Resolver {
     astro_projects: Mutex<HashMap<PathBuf, Option<AstroCompressHtml>>>,
     ignores: Vec<Gitignore>,
     notes: Mutex<BTreeSet<String>>,
+    vite_plus: OnceLock<()>,
     left: Mutex<Option<String>>,
     untouched: Mutex<Option<String>>,
     pub(crate) blocks: crate::python::Blocks,
@@ -584,6 +592,7 @@ impl Resolver {
             astro_projects: Mutex::new(HashMap::new()),
             ignores,
             notes: Mutex::new(BTreeSet::new()),
+            vite_plus: OnceLock::new(),
             left: Mutex::new(None),
             untouched: Mutex::new(None),
             blocks: crate::python::Blocks::default(),
@@ -951,6 +960,13 @@ impl Resolver {
                     None => self.external_for(dir)?,
                 };
                 match found {
+                    None if group != Group::Python
+                        && self.vite_plus.get().is_none()
+                        && !own.is_some_and(RaspLayers::sets_something) =>
+                    {
+                        self.name_vite_plus(path)?;
+                        None
+                    }
                     Some(biome)
                         if biome.origin == Origin::Biome && !biome.biome_formats(path, group) =>
                     {
@@ -960,6 +976,19 @@ impl Resolver {
                 }
             }
         })
+    }
+
+    fn name_vite_plus(&self, path: &Path) -> Result<()> {
+        let home = self.home(path)?;
+        _ = self.vite_plus.get_or_init(|| {
+            if let Some(config) = super::vite_plus_config(&home.base, "fmt") {
+                self.warn(format!(
+                    "{} sets `fmt` for Vite+ and is not read by `rasp fmt`. Write these settings into [fmt] in rasp.toml, or move them to .oxfmtrc.json, which rasp reads",
+                    config.file_name().unwrap_or_default().display()
+                ));
+            }
+        });
+        Ok(())
     }
 
     pub(crate) fn resolve(&self, path: &Path, kind: Group) -> Result<Resolved> {
