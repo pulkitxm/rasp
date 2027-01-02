@@ -2230,10 +2230,15 @@ fn engine_args(rest: &[OsString]) -> (Vec<OsString>, Vec<OsString>) {
         let value = (takes_value && inline.is_none())
             .then(|| args.next())
             .flatten();
-        let owner = if name == "--config" {
+        let of_config = || {
             config_owner(inline.map_or_else(|| value.map(Path::new), |path| Some(Path::new(path))))
-        } else {
-            owner
+        };
+        let (owner, flag) = match name {
+            "--config" => (of_config(), arg.clone()),
+            "-c" if inline.is_none() && matches!(of_config(), Owner::Ruff) => {
+                (Owner::Ruff, OsString::from("--config"))
+            }
+            _ => (owner, arg.clone()),
         };
         for (engine, list) in [(Owner::Ruff, &mut ruff), (Owner::Oxlint, &mut oxlint)] {
             let is_left_out = writes_nothing
@@ -2245,13 +2250,16 @@ fn engine_args(rest: &[OsString]) -> (Vec<OsString>, Vec<OsString>) {
                     (Owner::Both, _) | (Owner::Ruff, Owner::Ruff) | (Owner::Oxlint, Owner::Oxlint)
                 )
             {
-                list.push(arg.clone());
+                list.push(flag.clone());
                 list.extend(value.cloned());
             }
         }
     }
+    let names_a_config = |arg: &OsString| {
+        arg == "--config" || arg == "-c" || arg.as_encoded_bytes().starts_with(b"--config=")
+    };
     if let Some(own) = crate::lint_javascript::named()
-        && !oxlint.iter().any(|arg| arg == "--config" || arg == "-c")
+        && !oxlint.iter().any(names_a_config)
     {
         drop(oxlint.splice(0..0, ["--config".into(), own.into()]));
     }

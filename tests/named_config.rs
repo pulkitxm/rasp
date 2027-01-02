@@ -216,8 +216,10 @@ fn a_config_of_ruff_or_oxlint_reaches_only_its_own_linter() {
         ("a.py", "import os\nprint(1)\n"),
         ("a.js", "console.log(2);\n"),
     ]);
-    let (_, found, said) = repo.linted("", &["--config", "strict-ruff.toml"]);
-    assert_eq!(rules(&found), ["ruff/T201"], "{said}");
+    for flag in ["--config", "-c"] {
+        let (_, found, said) = repo.linted("", &[flag, "strict-ruff.toml"]);
+        assert_eq!(rules(&found), ["ruff/T201"], "{flag}: {said}");
+    }
     let (_, found, said) = repo.linted("", &["--config", "lint.select=['T201']"]);
     assert_eq!(rules(&found), ["ruff/T201"], "{said}");
     let (_, found, said) = repo.linted("", &["--config", "ox.json"]);
@@ -226,6 +228,23 @@ fn a_config_of_ruff_or_oxlint_reaches_only_its_own_linter() {
         text.contains("F401") && text.contains("no-console"),
         "{text}\n{said}"
     );
+}
+
+#[test]
+fn a_config_of_oxlint_wins_beside_a_named_rasp_file() {
+    let repo = Repo::new(&[
+        (OTHER, SETTINGS),
+        ("ox.json", "{ \"rules\": { \"no-debugger\": \"error\" } }\n"),
+        ("a.js", "console.log(2);\ndebugger;\n"),
+    ]);
+    for args in [
+        &["--config", OTHER, "--config", "ox.json"][..],
+        &["--config", OTHER, "--config=ox.json"],
+    ] {
+        let (code, found, said) = repo.linted("", args);
+        assert_eq!(code, Some(1), "{args:?}: {said}");
+        assert_eq!(rules(&found), ["oxlint/eslint/no-debugger"], "{args:?}");
+    }
 }
 
 #[test]
