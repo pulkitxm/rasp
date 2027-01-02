@@ -10,7 +10,7 @@ mod html;
 mod svelte;
 mod vue;
 pub use astro::AstroPartialLoader;
-pub use html::{HtmlPartialLoader, holds_template_tags};
+pub use html::{HtmlPartialLoader, beside_scripts, holds_template_tags};
 pub use svelte::SveltePartialLoader;
 pub use vue::VuePartialLoader;
 

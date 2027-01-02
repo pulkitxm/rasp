@@ -25,7 +25,7 @@ use crate::{
     },
     fixer::{FixKind, Message},
     frameworks::FrameworkOptions,
-    loader::HTML_EXTENSIONS,
+    loader::{HTML_EXTENSIONS, beside_scripts},
     module_record::ModuleRecord,
     options::LintOptions,
     rules::RuleEnum,
@@ -56,6 +56,7 @@ pub struct ContextSubHost<'a> {
     pub(super) parser_tokens: ArenaBox<'a, [Token]>,
     /// The source text offset of the sub host
     pub(super) source_text_offset: u32,
+    file_text: &'a str,
 }
 
 impl<'a> ContextSubHost<'a> {
@@ -90,6 +91,7 @@ impl<'a> ContextSubHost<'a> {
             disable_directives,
             framework_options: options.framework_options,
             parser_tokens: options.parser_tokens,
+            file_text: options.file_text,
         }
     }
 
@@ -116,6 +118,7 @@ pub struct ContextSubHostOptions<'a> {
     pub framework_options: FrameworkOptions,
     pub parser_tokens: ArenaBox<'a, [Token]>,
     pub respect_eslint_disable_directives: bool,
+    pub file_text: &'a str,
 }
 
 impl Default for ContextSubHostOptions<'_> {
@@ -124,6 +127,7 @@ impl Default for ContextSubHostOptions<'_> {
             framework_options: FrameworkOptions::Default,
             parser_tokens: ArenaBox::new_empty_boxed_slice(),
             respect_eslint_disable_directives: true,
+            file_text: "",
         }
     }
 }
@@ -195,6 +199,35 @@ pub struct PageNames {
     read: FxHashSet<String>,
 }
 
+const DECLARING: [&str; 5] = ["class", "const", "function", "let", "var"];
+
+fn words(text: &str) -> impl Iterator<Item = (usize, &str)> {
+    let is_outside = |c: char| !(c.is_alphanumeric() || matches!(c, '_' | '$'));
+    let mut next = 0;
+    let parts = text.split_inclusive(is_outside).map(move |part| {
+        let at = next;
+        next += part.len();
+        (at, part.trim_end_matches(is_outside))
+    });
+    parts.filter(|(_, word)| !word.is_empty())
+}
+
+fn declared_in(text: &str) -> Vec<&str> {
+    let mut is_named = false;
+    let mut found = Vec::new();
+    for (at, word) in words(text) {
+        let after = text[at + word.len()..].trim_start();
+        let is_set = after.starts_with('=')
+            && !["==", "=>"].iter().any(|other| after.starts_with(other))
+            && !text[..at].trim_end().ends_with('.');
+        if is_named || is_set {
+            found.push(word);
+        }
+        is_named = DECLARING.contains(&word);
+    }
+    found
+}
+
 impl PageNames {
     fn of(scripts: &[ContextSubHost<'_>]) -> Self {
         let mut names = Self { declared: FxHashSet::default(), read: FxHashSet::default() };
@@ -216,6 +249,14 @@ impl PageNames {
                 names.declared.extend(bindings.keys().map(ToString::to_string));
             }
         }
+        let file_text = scripts.first().map_or("", |script| script.file_text);
+        let read: FxHashSet<u32> = scripts.iter().map(|script| script.source_text_offset).collect();
+        let (handlers, unread) = beside_scripts(file_text, |start| read.contains(&start));
+        for text in &unread {
+            names.declared.extend(declared_in(text).into_iter().map(ToString::to_string));
+        }
+        let read = handlers.iter().chain(&unread).flat_map(|text| words(text));
+        names.read.extend(read.map(|(_, word)| word.to_string()));
         names
     }
 

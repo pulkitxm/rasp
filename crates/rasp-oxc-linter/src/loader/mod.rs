@@ -6,7 +6,8 @@ mod partial_loader;
 mod source;
 pub use partial_loader::{
     HTML_EXTENSIONS, LINT_PARTIAL_LOADER_EXTENSIONS, LINTABLE_EXTENSIONS, PartialLoader,
-    holds_template_tags, is_lintable, is_partial, lintable_extensions, read_scripts_of_html,
+    beside_scripts, holds_template_tags, is_lintable, is_partial, lintable_extensions,
+    read_scripts_of_html,
 };
 pub use source::JavaScriptSource;
 

@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use cow_utils::CowUtils;
 use memchr::{memchr, memchr_iter, memchr2_iter, memmem};
 use oxc_span::SourceType;
@@ -48,6 +50,10 @@ impl<'a> HtmlPartialLoader<'a> {
     }
 
     pub fn parse(self) -> Vec<JavaScriptSource> {
+        self.parse_with(|_| {})
+    }
+
+    fn parse_with(self, mut on_tag: impl FnMut(Range<usize>)) -> Vec<JavaScriptSource> {
         let lower = self.source_text.cow_to_ascii_lowercase();
         let mut sources = Vec::new();
         let mut pointer = 0;
@@ -65,6 +71,7 @@ impl<'a> HtmlPartialLoader<'a> {
             }
             let Some(length) = length_of_tag(rest) else { break };
             let tag = &rest[..length];
+            on_tag(pointer..pointer + length);
             pointer += length;
             if !tag.strip_prefix(SCRIPT_START).is_some_and(ends_a_name) {
                 if let Some(name) = name_of_text(tag) {
@@ -88,6 +95,43 @@ impl<'a> HtmlPartialLoader<'a> {
         }
         sources
     }
+}
+
+pub fn beside_scripts(page: &str, is_read: impl Fn(u32) -> bool) -> (Vec<&str>, Vec<&str>) {
+    let mut handlers = Vec::new();
+    let scripts = HtmlPartialLoader::new(page).parse_with(|tag| {
+        handlers.extend(handlers_of(&page[tag]));
+    });
+    let unread = scripts
+        .iter()
+        .filter(|script| !script.source_type.is_module() && !is_read(script.start))
+        .map(|script| &page[script.start as usize..script.end as usize]);
+    (handlers, unread.collect())
+}
+
+fn handlers_of(tag: &str) -> Vec<&str> {
+    let starts = |text: &str, with: &str| {
+        text.get(..with.len()).is_some_and(|start| start.eq_ignore_ascii_case(with))
+    };
+    let mut found = Vec::new();
+    let mut from = 0;
+    while let Some(offset) = tag[from..].find('=') {
+        let at = from + offset;
+        from = at + 1;
+        let name = tag[..at].trim_ascii_end();
+        let name = &name[name.trim_end_matches(|c: char| c.is_ascii_alphabetic()).len()..];
+        let value = tag[from..].trim_ascii_start();
+        let quote = value.chars().next().filter(|c| matches!(c, '"' | '\''));
+        let value = &value[quote.map_or(0, char::len_utf8)..];
+        let start = tag.len() - value.len();
+        if starts(name, "on") || starts(value.trim_ascii_start(), "javascript:") {
+            let ends = |c: char| quote.map_or(c.is_ascii_whitespace() || c == '>', |end| c == end);
+            let value = &value[..value.find(ends).unwrap_or(value.len())];
+            found.push(value);
+            from = start + value.len();
+        }
+    }
+    found
 }
 
 fn ends_a_name(rest: &str) -> bool {
