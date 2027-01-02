@@ -832,6 +832,24 @@ impl Reader<'_> {
         }
     }
 
+    pub(super) fn root_of_gradle(&self, path: &Path, text: &str) -> Option<String> {
+        let name = path.file_name()?.to_string_lossy();
+        let is_gradle = name.ends_with(".gradle") || name.ends_with(".gradle.kts");
+        let asks = || ["rootDir", "rootProject", "settingsDir"].iter();
+        if !is_gradle || !asks().any(|word| text.contains(word)) {
+            return None;
+        }
+        let folder = path.parent()?;
+        let top = self.top.as_deref().unwrap_or(&self.dir);
+        let mut above = folder.ancestors().take_while(|at| at.starts_with(top));
+        let root = above.find(|at| {
+            SETTINGS_OF_GRADLE
+                .iter()
+                .any(|name| at.join(name).is_file())
+        })?;
+        (root != folder).then(|| root.to_string_lossy().replace('\\', "/"))
+    }
+
     fn gradle_above(&mut self, above: &[PathBuf]) {
         let is_settings = |path: &Path| {
             let name = path.file_name().unwrap_or_default();
