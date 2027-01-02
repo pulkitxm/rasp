@@ -478,7 +478,9 @@ fn compared_files(node: &Node, loaded: &Loaded, content: &Content) -> Result<Vec
 
 type Read = (PathBuf, Arc<Content>);
 
-fn read_by(wanted: Hashed, node: &Node, hashes: &mut Hashes) -> Result<(Arc<Content>, Vec<Read>)> {
+type Reading = (Arc<Content>, Vec<Read>);
+
+fn read_by(wanted: Hashed, node: &Node, hashes: &mut Hashes) -> Result<Reading> {
     let needs_names = node.spec.run.is_some();
     let content = if wanted.inputs.is_empty() {
         Arc::default()
@@ -955,6 +957,7 @@ struct Scheduler<'a> {
     keys: Vec<Option<String>>,
     early: Vec<Option<String>>,
     put_off: Option<BTreeSet<usize>>,
+    readings: BTreeMap<usize, BTreeMap<usize, Reading>>,
     setups: Setups,
     hashes: Hashes,
     unread: BTreeMap<usize, String>,
@@ -1211,7 +1214,18 @@ impl Scheduler<'_> {
         }
     }
 
-    fn machine(&mut self, index: usize) -> Option<Machine> {
+    fn reading(&mut self, index: usize) -> Option<Reading> {
+        let node = self.graph.nodes.get(index)?;
+        if self.hashes.is_empty() {
+            self.loaded.around.forget();
+        }
+        match Hashed::of(node) {
+            Some(wanted) => read_by(wanted, node, &mut self.hashes).ok(),
+            None => Some((Arc::default(), Vec::new())),
+        }
+    }
+
+    fn machine(&self, index: usize, (content, upstream): &Reading) -> Option<Machine> {
         let node = self.graph.nodes.get(index)?;
         let ring = Keyring {
             graph: self.graph,
@@ -1222,43 +1236,48 @@ impl Scheduler<'_> {
             brought: &[],
             system: None,
         };
-        if self.hashes.is_empty() {
-            self.loaded.around.forget();
-        }
-        let (content, upstream) = match Hashed::of(node) {
-            Some(wanted) => read_by(wanted, node, &mut self.hashes).ok()?,
-            None => (Arc::default(), Vec::new()),
-        };
         if let Some(step) = step_of(node) {
             let tools = step::tools(step, self.loaded, &content.files, &[])?;
             return Some(Machine::holding(tools));
         }
-        look_at_the_machine(ring, node, &content, &upstream)
+        look_at_the_machine(ring, node, content, upstream)
     }
 
-    fn machines_of_the_users(&mut self, task: usize) -> Machines {
-        let users = self.setups.users_of(task).into_iter();
-        users
-            .filter_map(|user| Some((user, self.machine(user)?)))
+    fn machines(&self, readings: &BTreeMap<usize, Reading>) -> Machines {
+        let readings = readings.iter();
+        readings
+            .filter_map(|(index, reading)| Some((*index, self.machine(*index, reading)?)))
             .collect()
     }
 
     fn start(&mut self, index: usize, node: &Node) {
         let is_tracked = self.setups.are_in_front_of(index) && Hashed::of(node).is_some();
-        let seen = is_tracked.then(|| self.machines_of_the_users(index));
+        let seen = is_tracked.then(|| {
+            let users = self.setups.users_of(index).into_iter();
+            let readings = users
+                .filter_map(|user| Some((user, self.reading(user)?)))
+                .collect();
+            let seen = self.machines(&readings);
+            drop(self.readings.insert(index, readings));
+            seen
+        });
         self.setups.start(index, seen);
     }
 
     fn end(&mut self, index: usize, has_passed: bool) {
+        let readings = self.readings.remove(&index).unwrap_or_default();
         let seen = self.setups.end(index).filter(|_| has_passed);
         let Some((before, beside)) = seen else {
             return;
         };
-        let after = self.machines_of_the_users(index);
+        let after = self.machines(&readings);
         let mut setups = std::mem::take(&mut self.setups);
         setups.compare(self.graph, index, &before, &after, || {
             let is_beside_a_setup = beside.iter().any(|other| self.is_setup(*other));
-            let beside = beside.iter().map(|other| self.machine(*other));
+            let beside = beside.iter().map(|other| {
+                let reading = self.reading(*other)?;
+                self.machine(*other, &reading)
+            });
             (is_beside_a_setup, beside.collect())
         });
         self.setups = setups;
@@ -1963,6 +1982,7 @@ pub(crate) fn execute(
         keys: vec![None; graph.nodes.len()],
         early: vec![None; graph.nodes.len()],
         put_off: Some(BTreeSet::new()),
+        readings: BTreeMap::new(),
         setups: Setups::new(graph),
         hashes: Hashes::new(),
         unread: BTreeMap::new(),
