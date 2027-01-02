@@ -15,8 +15,9 @@ use crate::deadcode::settings::ExportKind;
 const PROOF: Proof = Proof::Run {
     args: &["deadcode", "--reporter", "json", "--no-exit-code"],
     row: |row| {
-        static PLACES: LazyLock<Option<Regex>> =
-            LazyLock::new(|| Regex::new(r#","(?:line|col|pos)":\d+"#).ok());
+        if is_about_the_config(row) {
+            return None;
+        }
         let places = PLACES.as_ref().filter(|_| row.contains("package.json\""));
         Some(places.map_or_else(
             || row.to_owned(),
@@ -25,6 +26,9 @@ const PROOF: Proof = Proof::Run {
     },
 };
 const TARGET: &str = "[deadcode] in rasp.toml";
+
+static PLACES: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r#","(?:line|col|pos)":\d+"#).ok());
 
 const LISTS: [(&str, &str); 8] = [
     ("entry", "entry"),
@@ -36,6 +40,12 @@ const LISTS: [(&str, &str); 8] = [
     ("ignoreUnresolved", "ignore_unresolved"),
     ("ignoreMembers", "ignore_members"),
 ];
+
+fn is_about_the_config(row: &str) -> bool {
+    CONFIG_FILES
+        .iter()
+        .any(|name| row.contains(&format!("{{\"file\":\"{name}\"")))
+}
 
 pub(crate) fn moves(files: &Files) -> Result<Vec<Move>> {
     let found = CONFIG_FILES
