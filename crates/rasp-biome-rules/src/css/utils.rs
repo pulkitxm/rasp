@@ -56,6 +56,16 @@ pub fn is_page_pseudo_class(prop: &str) -> bool {
     AT_RULE_PAGE_PSEUDO_CLASSES.binary_search(&prop).is_ok()
 }
 
+const LATER_PSEUDO_CLASSES: [&str; 7] = [
+    "heading",
+    "interest-source",
+    "interest-target",
+    "local-link",
+    "nth-col",
+    "nth-last-col",
+    "target-within",
+];
+
 pub fn is_known_pseudo_class(prop: &str) -> bool {
     LEVEL_ONE_AND_TWO_PSEUDO_ELEMENTS
         .binary_search(&prop)
@@ -72,6 +82,56 @@ pub fn is_known_pseudo_class(prop: &str) -> bool {
             .is_ok()
         || RESOURCE_STATE_PSEUDO_CLASSES.binary_search(&prop).is_ok()
         || OTHER_PSEUDO_CLASSES.binary_search(&prop).is_ok()
+        || LATER_PSEUDO_CLASSES.contains(&prop)
+}
+
+/// Properties that a browser reads or has read and that the lists do not name.
+const OTHER_PROPERTIES: [&str; 40] = [
+    "animation-trigger",
+    "bleed",
+    "border-shape",
+    "color-profile",
+    "column-height",
+    "column-wrap",
+    "enable-background",
+    "event-trigger",
+    "font-smooth",
+    "inset-area",
+    "interactivity",
+    "interest-delay",
+    "interest-delay-end",
+    "interest-delay-start",
+    "marks",
+    "row-rule",
+    "row-rule-break",
+    "row-rule-color",
+    "row-rule-style",
+    "row-rule-width",
+    "rule",
+    "rule-break",
+    "rule-color",
+    "rule-style",
+    "rule-width",
+    "scroll-initial-target",
+    "scroll-snap-coordinate",
+    "scroll-snap-destination",
+    "scroll-snap-points-x",
+    "scroll-snap-points-y",
+    "scrollbar-3dlight-color",
+    "scrollbar-arrow-color",
+    "scrollbar-base-color",
+    "scrollbar-darkshadow-color",
+    "scrollbar-face-color",
+    "scrollbar-highlight-color",
+    "scrollbar-shadow-color",
+    "scrollbar-track-color",
+    "text-decoration-inset",
+    "timeline-trigger",
+];
+
+/// Tells whether a name is a property of Office and Outlook, which emails use.
+pub fn is_office_property(prop: &str) -> bool {
+    prop.starts_with("mso-")
 }
 
 pub fn is_known_properties(prop: &str) -> bool {

@@ -682,3 +682,19 @@ fn a_resolution_range_and_the_hacks_for_internet_explorer_have_known_units() {
         ],
     );
 }
+
+#[test]
+fn a_css_module_needs_no_module_in_its_name() {
+    nothing_found(
+        "css-unknown-pseudo-class",
+        &[
+            ":global(.tea) { top: 0; }\n",
+            ":local(.tea) { top: 0; }\n",
+            "a:target-within { top: 0; }\n",
+        ],
+    );
+    each_found(
+        "css-unknown-pseudo-class",
+        &[("a:hoover { top: 0; }\n", "1:3")],
+    );
+}
