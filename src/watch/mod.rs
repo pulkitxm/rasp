@@ -1393,6 +1393,29 @@ mod tests {
     }
 
     #[test]
+    fn a_large_change_that_pauses_for_a_moment_is_one_gathering() {
+        const GAP: Duration = Duration::from_millis(100);
+        const TOO_SLOW: Duration = Duration::from_millis(200);
+
+        loop {
+            let (send, receive) = channel();
+            send.send(saved(0..250)).unwrap();
+            let began = Instant::now();
+            let later = std::thread::spawn(move || {
+                std::thread::sleep(GAP);
+                send.send(saved(250..500)).unwrap();
+                began.elapsed()
+            });
+            let mut batch = Batch::default();
+            batch.gather(false, &receive, &mut VecDeque::new());
+            if later.join().unwrap() < TOO_SLOW {
+                assert_eq!(batch.paths.len(), 500);
+                return;
+            }
+        }
+    }
+
+    #[test]
     fn the_wait_for_more_grows_with_the_gathering_and_ends_after_a_second() {
         let quiet = |files: usize, follows: bool, took: u64| {
             let paths = (0..files).map(|file| PathBuf::from(file.to_string()));
