@@ -33,17 +33,19 @@ Not reused, on purpose:
 
 * A program that was already there when the setup task started counts by what it contains. A result made with it is no result of the setup task.
 * A program that changed after the setup task brought it, that is gone again, or that a setup task replaced instead of adding.
-* A program that appeared while another setup task, or a task that names the same program, ran at the same time, unless the script of the setup task names the program. Then nobody can say who brought it. Example: two setup tasks side by side, and one of them runs "apt-get install golang-go", which does not name "go". Remedy: name the program in the script (go version), or put the setup tasks one behind the other.
+* A program of which nobody can say for certain who brought it. A setup task that names the program brought it, unless another setup task that names it too ran at the same time. A setup task that does not name it, and any other task, brought it only when nothing that ran at the same time is a setup task or names it. Examples: two setup tasks side by side, and one of them runs "apt-get install golang-go", which does not name "go"; two tests side by side that both start with pip install. Remedy: name the program in the script (go version), make the installing task a setup task, or put the tasks one behind the other.
+* A program that arrives while a task runs and that the task did not bring itself: that task stores nothing.
 
 ## Tests
 
-tests/pipeline_setups.rs is new, with 17 tests on Unix and one on Windows. Every run in it is compared with rasp plan just before it. With the program of 0.1.10 14 of the first 16 fail; the two that pass guard what must stay as it is. The 17th guards what 0.1.10 already did right, a task that installs something itself.
+tests/pipeline_setups.rs is new, with 19 tests on Unix and one on Windows. Every run in it is compared with rasp plan just before it. With the program of 0.1.10 14 of the 19 fail; the five that pass guard what it already did right.
 
 * the four runs on one machine; store on A, missing on B with the cache kept: reused, and the setup task is not started
 * a changed install script or variable runs both again; another version that is already there on B runs again
 * a program that goes or changes during a run stores nothing; a missing program without a setup task in front stays missing
 * a setup task that installs two programs of which one is there; a chain of two setup tasks; two side by side; packages instead of programs
-* a task that installs something itself, beside another task and in front of a third
+* a task that installs something itself, with another task behind it
+* a program that a neighbouring setup task brings while a task runs stores nothing for that task; a program that two setup tasks side by side name belongs to neither
 * a built-in step and a task further behind; a task behind a reused one finds the program; a failure forgets both keys
 * Windows: deno.cmd, deno.bat and deno.exe, called with and without the ending. This one only ran through clippy for Windows here, not on a Windows machine.
 
@@ -59,6 +61,8 @@ Random runs: a throwaway script built small random projects (one setup task, two
 
 ## Open
 
+* A task without setup = true that installs a program for the tasks behind it is reused like any other task, and then the program is not there for a task behind it that has to run. 0.1.10 does the same whenever it reuses such a task; now that happens on fresh machines too. Remedy: setup = true.
+* A setup task that passes without installing anything (a download that fails and still ends with 0): the result made without the program is stored, and a machine where the program is missing finds it. 0.1.10 does the same. Not changed: leaving such results out would also hit every setup task that only asks whether a program is there (command -v yarn || npm ci).
 * On Windows nothing was run, only checked by clippy. The Windows job of CI must pass before the release.
 * When a task is cached under its ordinary key because it does not name the program of the setup task, and a task further behind does use that program, the setup task is still not started. 0.1.10 does the same. Remedy: name the setup task in the deps of the task that uses the program.
 * After a setup task replaced a program by another version, the tasks behind it are known by content only, as in 0.1.10.
