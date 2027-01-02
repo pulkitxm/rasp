@@ -109,6 +109,35 @@ const BY_END: [(&str, Format); 12] = [
     (".mk", Format::Make),
 ];
 
+const fn sign(name: &str) -> u128 {
+    match name.as_bytes() {
+        [.., third, second, last] => {
+            let mixed = third
+                .wrapping_mul(17)
+                .wrapping_add(second.wrapping_mul(21))
+                .wrapping_add(*last);
+            1 << (mixed & 127)
+        }
+        _ => 0,
+    }
+}
+
+const fn signs(mut known: &[(&str, Format)]) -> u128 {
+    let mut found = 0;
+    while let [(name, _), others @ ..] = known {
+        found |= sign(name);
+        known = others;
+    }
+    found
+}
+
+const SIGNS: u128 = signs(&BY_NAME)
+    | signs(&BY_END)
+    | sign("config")
+    | sign("config.toml")
+    | sign(".json")
+    | sign(".txt");
+
 impl Format {
     pub(super) const fn names_its_own_kind(self) -> bool {
         matches!(
@@ -119,6 +148,9 @@ impl Format {
 }
 
 pub(super) fn format_of(path: &str) -> Option<Format> {
+    if SIGNS & sign(path) == 0 {
+        return None;
+    }
     let mut parts = path.rsplit(['/', '\\']);
     let name = parts.next()?;
     if matches!(name, "config.toml" | "config") {
