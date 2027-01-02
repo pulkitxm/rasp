@@ -88,7 +88,7 @@ struct Rule {
 }
 
 static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
-    include_str!("../../data/biome-rules.txt")
+    rasp_biome_rules::TABLE
         .lines()
         .filter_map(Rule::read)
         .collect()

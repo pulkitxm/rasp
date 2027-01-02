@@ -11,7 +11,7 @@ pub mod react;
 mod rules;
 pub mod services;
 pub mod shared;
-mod suppression;
+pub mod suppression;
 pub mod utils;
 
 use std::cell::RefCell;
@@ -39,6 +39,8 @@ use serde_json::Value;
 
 use crate::services::embedded::EmbeddedService;
 use crate::services::project::Project;
+
+pub const TABLE: &str = include_str!("../rules.txt");
 
 pub use biome_languages::JsFileSource;
 pub use biome_rule_options::organize_imports::OrganizeImportsOptions;
