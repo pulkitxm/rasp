@@ -15,7 +15,9 @@ LYCHEE = ["--no-progress", "--include-fragments", "--format", "json", "--verbose
 
 
 def run(command, folder, codes=(0,)):
-    done = subprocess.run(command, cwd=folder, capture_output=True, text=True, errors="replace")
+    done = subprocess.run(
+        command, cwd=folder, capture_output=True, text=True, errors="replace"
+    )
     if done.returncode not in codes:
         sys.exit(f"{command[:3]} ended with {done.returncode}: {done.stderr[-2000:]}")
     return done.stdout
@@ -42,9 +44,15 @@ def of_lychee(lychee, folder, files, how):
         for page, links in report.get(name, {}).items():
             for link in links:
                 span = link.get("span") or {}
-                place = (page.removeprefix("./"), span.get("line", 0), span.get("column", 0))
+                place = (
+                    page.removeprefix("./"),
+                    span.get("line", 0),
+                    span.get("column", 0),
+                )
                 status = link["status"]["text"]
-                found.setdefault(place, []).append((result or kind(status), link["url"], status))
+                found.setdefault(place, []).append(
+                    (result or kind(status), link["url"], status)
+                )
     return found
 
 
@@ -66,7 +74,9 @@ def results(links):
 def known(folder, place, theirs, ours):
     page, line, _ = place
     targets = [link[1] for link in ours]
-    if any(result == "broken" and "root-relative" in text for result, _, text in theirs):
+    if any(
+        result == "broken" and "root-relative" in text for result, _, text in theirs
+    ):
         return None
     if results(ours) <= {"fine", "left out"} and results(theirs) & {"no anchor"}:
         for target in targets:
@@ -92,7 +102,9 @@ def known(folder, place, theirs, ours):
             (folder / page).read_text(encoding="utf-8")
         except UnicodeDecodeError:
             return "page that is not UTF-8"
-    if any(text.startswith("error") or url.startswith("file://") for _, url, text in theirs):
+    if any(
+        text.startswith("error") or url.startswith("file://") for _, url, text in theirs
+    ):
         first = (folder / page).read_text(errors="replace").split("\n")[line - 1]
         if "(//" in first or '"//' in first or ": //" in first:
             return "address without a scheme"
@@ -119,14 +131,26 @@ def compare(folder, theirs, ours):
 def pages(folder):
     listed = run(["git", "ls-files", "-z"], folder).split("\0")
     chosen = [name for name in listed if name.lower().endswith(ENDINGS)]
-    chosen = [name for name in chosen if (folder / name).is_file() and not (folder / name).is_symlink()]
+    chosen = [
+        name
+        for name in chosen
+        if (folder / name).is_file() and not (folder / name).is_symlink()
+    ]
     chosen = [name for name in chosen if not re.search(r"[\[\]{}*?\n:]", name)]
     return chosen[:MOST_FILES]
 
 
 def offline(lychee, rasp, repository, work, web):
     folder = work / repository.replace("/", "__")
-    clone = ["git", "clone", "-q", "--depth", "1", f"https://github.com/{repository}", str(folder)]
+    clone = [
+        "git",
+        "clone",
+        "-q",
+        "--depth",
+        "1",
+        f"https://github.com/{repository}",
+        str(folder),
+    ]
     run(clone, work)
     folder = folder.resolve()
     head = run(["git", "rev-parse", "--short", "HEAD"], folder).strip()
@@ -143,7 +167,11 @@ def offline(lychee, rasp, repository, work, web):
         seconds[1] += time.monotonic() - middle
     same, explained, others = compare(folder, theirs, ours)
     for links in ours.values():
-        web.update(url for result, url, _ in links if result == "left out" and url.startswith("http"))
+        web.update(
+            url
+            for result, url, _ in links
+            if result == "left out" and url.startswith("http")
+        )
     print(
         f"{repository} {head}: {len(files)} files, {len(theirs)} places, {same} the same, "
         f"{sum(explained.values())} known, {len(others)} other; "
@@ -170,12 +198,22 @@ def online(lychee, rasp, work, web):
 
     def ask(urls):
         (folder / "a.md").write_text("".join(f"[x](<{url}>)\n" for url in urls))
-        settings = ["--host-concurrency=1", "--host-request-interval=300ms", "--max-retries=2"]
+        settings = [
+            "--host-concurrency=1",
+            "--host-request-interval=300ms",
+            "--max-retries=2",
+        ]
         theirs = of_lychee(lychee, folder, ["a.md"], [*settings, "--timeout=20"])
         ours = of_rasp(rasp, folder, ["a.md"], "--online")
         rows = []
         for number, url in enumerate(urls, 1):
-            rows.append((url, theirs.get(("a.md", number, 1), []), ours.get(("a.md", number, 1), [])))
+            rows.append(
+                (
+                    url,
+                    theirs.get(("a.md", number, 1), []),
+                    ours.get(("a.md", number, 1), []),
+                )
+            )
         return rows
 
     rows = ask(chosen)
@@ -186,10 +224,16 @@ def online(lychee, rasp, work, web):
     print(f"online: {len(differ)} differ at first")
     time.sleep(60)
     for _ in range(2):
-        differ = [row for row in ask([row[0] for row in differ]) if results(row[1]) != results(row[2])]
+        differ = [
+            row
+            for row in ask([row[0] for row in differ])
+            if results(row[1]) != results(row[2])
+        ]
         print(f"online: {len(differ)} differ when asked again")
     for url, left, right in differ:
-        print(f"    {url}\n        lychee {[link[2] for link in left]}\n        rasp   {[link[2] for link in right]}")
+        print(
+            f"    {url}\n        lychee {[link[2] for link in left]}\n        rasp   {[link[2] for link in right]}"
+        )
 
 
 def main():

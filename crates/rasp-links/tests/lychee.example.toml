@@ -40,17 +40,13 @@ no_ignore = true
 include_verbatim = false
 glob_ignore_case = false
 exclude = [
-    '^https://example\.com/home$',
-    '^https?://example\.com',
-    '^https://(www\.)?linkedin\.com',
-    '^https://(.*\.)?github(usercontent)?\.(com|io)',
+  '^https://example\.com/home$',
+  '^https?://example\.com',
+  '^https://(www\.)?linkedin\.com',
+  '^https://(.*\.)?github(usercontent)?\.(com|io)',
 ]
-exclude_path = [
-    "\\.txt$",
-    "(^|/)test/",
-    "[aeiouAEIOU]",
-]
-extensions = ["md","txt","html"]
+exclude_path = ["\\.txt$", "(^|/)test/", "[aeiouAEIOU]"]
+extensions = ["md", "txt", "html"]
 include = ['gist\.github\.com.*']
 exclude_all_private = false
 exclude_private = false

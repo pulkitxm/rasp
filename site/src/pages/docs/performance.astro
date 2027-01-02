@@ -119,8 +119,8 @@ Measured the cache in 5ms`;
   </p>
   <p>
     <code>rasp lint</code> runs the official tools it manages, such as
-    ShellCheck, clang-tidy or Checkstyle, several at a time: a quarter of the CPU
-    cores, at least one and at most four. Set <code>RASP_LINT_JOBS</code> to
+    ShellCheck, clang-tidy or Checkstyle, several at a time: a quarter of the
+    CPU cores, at least one and at most four. Set <code>RASP_LINT_JOBS</code> to
     change the limit, for example <code>RASP_LINT_JOBS=1</code> on a busy
     laptop. A value that is not a whole number above 0 prints one warning and
     the default is used. The output is the same either way, and if one tool
@@ -212,10 +212,11 @@ rasp check src/payments`}</code></pre>
     </li>
     <li>
       <code>rasp lint</code>: the findings of shellcheck, hadolint, ktlint,
-      clang-tidy, actionlint, sqruff and the link checker for each file, and those of
-      Checkstyle and PMD when the official tools run, except online link checks.
-      See <a href="/docs/commands/cache/#what-rasp-lint-caches">rasp cache</a>{" "}
-      for what each result depends on.
+      clang-tidy, actionlint, sqruff and the link checker for each file, and
+      those of Checkstyle and PMD when the official tools run, except online
+      link checks. See{" "}
+      <a href="/docs/commands/cache/#what-rasp-lint-caches">rasp cache</a> for
+      what each result depends on.
     </li>
     <li>
       <code>rasp i18n check</code>: the keys each source file uses, for the

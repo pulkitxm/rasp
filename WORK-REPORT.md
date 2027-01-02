@@ -28,11 +28,11 @@ Base: `one-settings-file-and-more-rules` at 5a9b02bf.
 
 All of them drove the two external programs: download, checksums and start of lychee and mago, the certificate file that was written for lychee, the `LYCHEE_` family of variables, and the rows for the two in tables of tests. Removed tests, and what stands in their place:
 
-| Gone | Now |
-| --- | --- |
-| `a_file_that_stops_mago_costs_no_other_file_its_findings`, `..._its_fixes` | the two `a_hostile_file_*` tests in `tests/php_lint.rs` |
-| `a_link_target_that_changed_while_lychee_ran_is_looked_at_again` | `a_link_target_that_changed_during_the_check_is_looked_at_again` |
-| `the_installed_lychee_starts_on_any_linux`, `mago_that_says_nothing_is_told`, `the_root_file_reads_back_as_the_same_certificates` | nothing is installed, started or written any more |
+| Gone                                                                                                                              | Now                                                              |
+| --------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `a_file_that_stops_mago_costs_no_other_file_its_findings`, `..._its_fixes`                                                        | the two `a_hostile_file_*` tests in `tests/php_lint.rs`          |
+| `a_link_target_that_changed_while_lychee_ran_is_looked_at_again`                                                                  | `a_link_target_that_changed_during_the_check_is_looked_at_again` |
+| `the_installed_lychee_starts_on_any_linux`, `mago_that_says_nothing_is_told`, `the_root_file_reads_back_as_the_same_certificates` | nothing is installed, started or written any more                |
 
 About 40 tests returned early when the official mago or lychee was not there. They now always run.
 
