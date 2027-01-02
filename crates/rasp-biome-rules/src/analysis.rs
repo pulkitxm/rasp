@@ -305,6 +305,28 @@ fn comments(root: &AnyJsRoot) -> Vec<String> {
     found
 }
 
+const MOST_TEXT_FOR_SUGGESTIONS: usize = 64 << 20;
+
+pub(crate) struct Suggestions {
+    text_left: usize,
+}
+
+impl Suggestions {
+    pub(crate) const fn new() -> Self {
+        Self {
+            text_left: MOST_TEXT_FOR_SUGGESTIONS,
+        }
+    }
+
+    pub(crate) const fn has_room_for(&mut self, text: &str) -> bool {
+        let Some(left) = self.text_left.checked_sub(text.len()) else {
+            return false;
+        };
+        self.text_left = left;
+        true
+    }
+}
+
 const KEEPS_BEHAVIOUR: [&str; 3] = ["noOctalEscape", "noUnusedTemplateLiteral", "useWhile"];
 
 fn is_a_statement_of_its_own(root: &AnyJsRoot, signal: &dyn AnalyzerSignal<JsLanguage>) -> bool {
@@ -465,6 +487,7 @@ fn problems_together(
         })
         .collect();
     let mut found = ByRule::default();
+    let mut suggestions = Suggestions::new();
     analyzed(&root, source, path, wanted, |signal| {
         let Some(diagnostic) = signal.diagnostic() else {
             return;
@@ -481,6 +504,7 @@ fn problems_together(
         let fix = signal
             .actions(ActionFilter::rule_fix())
             .next()
+            .filter(|_| KEEPS_BEHAVIOUR.contains(rule) || suggestions.has_room_for(text))
             .and_then(|action| {
                 let is_safe =
                     KEEPS_BEHAVIOUR.contains(rule) && !is_a_statement_of_its_own(&root, signal);
