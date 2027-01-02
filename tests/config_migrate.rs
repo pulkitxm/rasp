@@ -1453,6 +1453,23 @@ fn a_file_at_the_top_that_flake8_leaves_out_hides_no_other_of_that_name() {
 }
 
 #[test]
+fn an_eslintignore_that_takes_a_file_back_keeps_the_config() {
+    let repo = Repo::new(&[
+        (
+            ".eslintrc.json",
+            r#"{ "rules": { "no-alert": "error" }, "ignorePatterns": ["src/*"] }"#,
+        ),
+        (".eslintignore", "dist\n!src/a.js\n"),
+    ]);
+    let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+    assert!(
+        out.contains("not imported the lines of .eslintignore"),
+        "{out}"
+    );
+    assert!(repo.exists(".eslintrc.json"), "{out}");
+}
+
+#[test]
 fn a_second_run_does_not_double_the_overrides_of_eslint() {
     let repo = Repo::new(&[
         (
