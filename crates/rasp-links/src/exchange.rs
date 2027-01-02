@@ -86,7 +86,7 @@ pub(crate) fn request(
     if let Some(login) = logins.of(&ask.url) {
         _ = headers.insert(header::AUTHORIZATION, login.clone());
     }
-    if let Some(token) = &ask.token {
+    if let Some(token) = ask.token.as_ref().filter(|_| !ask.has_left) {
         let mut token =
             HeaderValue::from_str(&format!("Bearer {token}")).map_err(|error| error.to_string())?;
         token.set_sensitive(true);
@@ -263,6 +263,15 @@ mod tests {
         let away = sent(&ask("https://b.dev/x", true));
         assert!(!away.contains_key(header::AUTHORIZATION) && !away.contains_key("x-key"));
         assert_eq!(away["accept-language"], "de");
+        let with_token = |has_left| Ask {
+            token: Some("key".to_owned()),
+            ..ask("https://b.dev/x", has_left)
+        };
+        assert_eq!(
+            sent(&with_token(false))[header::AUTHORIZATION],
+            "Bearer key"
+        );
+        assert!(!sent(&with_token(true)).contains_key(header::AUTHORIZATION));
     }
 
     #[test]
