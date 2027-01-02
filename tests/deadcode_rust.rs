@@ -149,3 +149,30 @@ fn a_manifest_without_any_code_is_named_and_gets_no_finding() {
     assert!(!shown.contains("unused dependency"), "{shown}");
     assert!(shown.contains("its folder holds no Rust file"), "{shown}");
 }
+
+#[test]
+fn packages_outside_the_workspace_are_named() {
+    let dir = project(&[
+        ("Cargo.toml", &manifest("")),
+        ("src/main.rs", "fn main() {}\n"),
+        ("fuzz/Cargo.toml", &manifest("a = \"1\"\n")),
+        ("fuzz/src/main.rs", "fn main() {}\n"),
+        (
+            "web/package.json",
+            "{ \"name\": \"web\", \"dependencies\": { \"a\": \"1\" } }\n",
+        ),
+        ("web/index.js", "console.log(1);\n"),
+        ("testdata/Cargo.toml", &manifest("a = \"1\"\n")),
+    ]);
+    let shown = said(&deadcode(dir.path(), &[]));
+    assert!(
+        shown.contains("did not look at 2 packages outside the workspace: fuzz, web;"),
+        "{shown}"
+    );
+    let output = deadcode(dir.path(), &["--reporter", "json"]);
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let left = report["not_checked"].as_array().unwrap();
+    assert_eq!(left.len(), 2, "{report}");
+    let shown = said(&deadcode(dir.path(), &["fuzz"]));
+    assert!(!shown.contains("did not look at"), "{shown}");
+}

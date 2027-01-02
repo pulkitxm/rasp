@@ -144,13 +144,20 @@ pub(super) fn tools() -> Vec<Value> {
                                 "line": { "type": "integer" },
                                 "kind": { "type": "string" },
                                 "name": { "type": "string" },
-                                "confidence": { "type": "integer", "description": "Python only, 0 to 100" }
+                                "confidence": { "type": "integer", "description": "Python only, 0 to 100" },
+                                "guess": { "type": "boolean", "description": "Rust only: the name of its library is not known, so it can be in use" }
                             },
                             "required": ["path", "kind", "name"]
                         }
                     },
                     "omitted": { "type": "integer", "description": "Entries left out of `unused`" },
                     "note": { "type": "string", "description": NOTHING_LOOKED_AT },
+                    "not_checked": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "Folders of packages outside the workspace, which were not looked at; give one in `paths` to look at it"
+                    },
+                    "not_checked_omitted": omitted_schema("not_checked"),
                     "failed": failed_schema("What could not be read, so `unused` can be wrong"),
                     "failed_omitted": omitted_schema("failed")
                 },
@@ -538,6 +545,10 @@ pub(super) fn deadcode(args: &Value, cancelled: &AtomicBool) -> ToolResult {
     let (unused, omitted) = limited(unused);
     let mut answer = json!({ "unused": unused, "omitted": omitted });
     put_lists(&mut answer, [("failed", items(report.get("failed")))]);
+    let not_checked = items(report.get("not_checked"));
+    if !not_checked.is_empty() {
+        put_lists(&mut answer, [("not_checked", not_checked)]);
+    }
     Ok(with_note(answer, note))
 }
 
@@ -548,6 +559,7 @@ fn unused_entry(path: Option<&Value>, kind: Option<&Value>, entry: &Value) -> Va
         ("kind", kind),
         ("name", entry.get("name")),
         ("confidence", entry.get("confidence")),
+        ("guess", entry.get("guess")),
     ];
     fields
         .into_iter()

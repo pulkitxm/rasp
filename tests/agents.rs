@@ -2573,3 +2573,23 @@ fn undo_removes_a_skill_once_that_two_folders_share() {
     assert_eq!(undone.status.code(), Some(0), "{}", text(&undone.stderr));
     assert!(!root.join(".agents/skills/rasp/SKILL.md").exists(), "gone");
 }
+
+#[test]
+fn mcp_deadcode_names_the_packages_it_did_not_look_at() {
+    let dir = git_repo();
+    std::fs::create_dir_all(dir.path().join("src")).unwrap();
+    std::fs::create_dir_all(dir.path().join("fuzz/src")).unwrap();
+    let manifest = |name: &str| format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\n");
+    write_files(
+        dir.path(),
+        &[
+            ("Cargo.toml", &manifest("p")),
+            ("src/main.rs", "fn main() {}\n"),
+            ("fuzz/Cargo.toml", &manifest("fuzz")),
+            ("fuzz/src/main.rs", "fn main() {}\n"),
+        ],
+    );
+    let reply = call_tool(dir.path(), "deadcode", &json!({}));
+    let report = &reply["structuredContent"];
+    assert_eq!(report["not_checked"], json!(["fuzz"]), "{reply}");
+}

@@ -30,9 +30,14 @@ pub(crate) fn has_manifest(dir: &Path, lang: Lang) -> bool {
 pub(crate) struct Nested {
     pub(crate) roots: BTreeMap<Lang, Vec<PathBuf>>,
     pub(crate) python_files: Vec<PathBuf>,
+    pub(crate) manifests: Vec<PathBuf>,
 }
 
 pub(crate) fn nested(base: &Path, langs: &[Lang]) -> Nested {
+    nested_beside(base, langs, Vec::new())
+}
+
+pub(crate) fn nested_beside(base: &Path, langs: &[Lang], walked: Vec<PathBuf>) -> Nested {
     let start = base.to_path_buf();
     let mut walk = rasp_grep::ignore::WalkBuilder::new(base);
     _ = walk
@@ -43,10 +48,12 @@ pub(crate) fn nested(base: &Path, langs: &[Lang]) -> Nested {
         .filter_entry(move |entry| {
             entry.depth() == 0
                 || !(entry.file_type().is_some_and(|kind| kind.is_dir())
-                    && crate::engine::is_excluded_dir(&start, entry.path()))
+                    && (crate::engine::is_excluded_dir(&start, entry.path())
+                        || walked.iter().any(|folder| folder == entry.path())))
         });
     let mut found: BTreeMap<Lang, Vec<PathBuf>> = BTreeMap::new();
     let mut python_files = Vec::new();
+    let mut manifests = Vec::new();
     for entry in crate::skipped::walked(&walk) {
         if entry.depth() == 0 || entry.file_type().is_none_or(|kind| kind.is_dir()) {
             continue;
@@ -63,6 +70,7 @@ pub(crate) fn nested(base: &Path, langs: &[Lang]) -> Nested {
             let is_loose = lang == Lang::Python && is_hidden(base, path);
             if dir != base && is_manifest(lang, &name) && !is_loose {
                 found.entry(lang).or_default().push(dir.to_path_buf());
+                manifests.push(path.to_path_buf());
             }
         }
     }
@@ -74,6 +82,7 @@ pub(crate) fn nested(base: &Path, langs: &[Lang]) -> Nested {
     Nested {
         roots,
         python_files,
+        manifests,
     }
 }
 
