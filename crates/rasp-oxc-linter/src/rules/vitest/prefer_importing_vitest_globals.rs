@@ -16,7 +16,7 @@ use crate::{
     fixer::{RuleFix, RuleFixer},
     module_record::ImportImportName,
     rule::Rule,
-    utils::is_vitest_import_source,
+    utils::{insert_at_the_top, is_vitest_import_source},
 };
 
 fn prefer_importing_vitest_globals_diagnostic(
@@ -265,18 +265,13 @@ impl PreferImportingVitestGlobals {
             .unwrap_or("vitest");
 
         let text = format!("import {{ {globals_imports} }} from '{import_source}';");
-        let program = ctx.nodes().program();
-        if let Some(directive) = program.directives.last() {
-            return fixer.insert_text_after_range(directive.span, format!("\n{text}"));
-        }
-        if let Some(hashbang) = &program.hashbang {
-            return fixer.insert_text_after_range(hashbang.span, format!("\n{text}"));
-        }
-        if ctx.file_extension().is_some_and(|extension| extension == "astro") {
+        if ctx.file_extension().is_some_and(|extension| extension == "astro")
+            && ctx.nodes().program().directives.is_empty()
+        {
             let line_end = if ctx.source_text().starts_with(['\n', '\r']) { "" } else { "\n" };
             return fixer.insert_text_before_range(Span::empty(0), format!("\n{text}{line_end}"));
         }
-        fixer.insert_text_before_range(Span::empty(0), format!("{text}\n"))
+        insert_at_the_top(ctx, &fixer, &text)
     }
 
     /// Try to append missing names to an existing `const { ... } = require(...)` from a Vitest source.

@@ -774,3 +774,47 @@ fn an_import_with_attributes_is_not_split() {
     let fixed = fixed_by("typescript/consistent-type-imports", "a.ts", source);
     assert_eq!(fixed, source);
 }
+
+#[test]
+fn an_added_import_stands_below_what_speaks_for_the_whole_file() {
+    let fixed = |plugin: &str, name: &str, source: &str| {
+        let config = format!(
+            r#"{{ "plugins": ["{plugin}"], "categories": {{ "correctness": "off" }}, "rules": {{ "{plugin}/prefer-importing-{plugin}-globals": "warn" }} }}"#
+        );
+        fixed_file(name, &config, source)
+    };
+    let code = "describe(\"a\", () => {});\n";
+    for (plugin, added) in [
+        ("jest", "const { describe } = require('@jest/globals');\n"),
+        ("vitest", "import { describe } from 'vitest';\n"),
+    ] {
+        for above in [
+            "",
+            "\u{feff}",
+            "#!/usr/bin/env node\n",
+            "// @ts-nocheck\n",
+            "'use strict';\n",
+            "#!/usr/bin/env node\n/* @ts-check */\n",
+            "/**\n * @jest-environment jsdom\n */\n",
+            "/** @vitest-environment jsdom */\n",
+            "\u{feff}// @license MIT\n",
+        ] {
+            assert_eq!(
+                fixed(plugin, "a.ts", &format!("{above}{code}")),
+                format!("{above}{added}{code}")
+            );
+        }
+        assert_eq!(
+            fixed(
+                plugin,
+                "a.ts",
+                &format!("// Sold by the shop\n\n// The box\n{code}")
+            ),
+            format!("// Sold by the shop\n{added}\n// The box\n{code}")
+        );
+        assert_eq!(
+            fixed(plugin, "a.ts", &format!("/* @ts-check */ {code}")),
+            format!("/* @ts-check */\n{added} {code}")
+        );
+    }
+}
