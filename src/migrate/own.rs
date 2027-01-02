@@ -569,9 +569,8 @@ fn formatting(top: &Path, options: &[&str]) -> Result<BTreeSet<String>> {
             change.push('\n');
             change.push_str(line);
         }
-        let is_config = Path::new(&file).file_name().is_some_and(|name| {
-            crate::config::names_a_file(name) || name.to_str().is_some_and(names_an_old_config)
-        });
+        let is_config =
+            crate::config::names_a_file(file.as_ref()) || names_an_old_config(file.as_str());
         if !is_config {
             _ = found.insert(format!("{file}{change}"));
         }

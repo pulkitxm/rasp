@@ -465,3 +465,19 @@ fn files_that_only_black_or_only_flake8_leaves_out_stay_with_the_other_one() {
     );
     assert_eq!(repo.read("pyproject.toml"), before, "{second}");
 }
+
+#[test]
+fn a_config_further_down_that_would_be_formatted_another_way_stops_the_move() {
+    let below = "module.exports = {\n    tabWidth: 4,\n};\n";
+    let repo = Repo::new(&[
+        (".prettierrc", "{ \"tabWidth\": 2 }\n"),
+        ("fixtures/.prettierrc.js", below),
+    ]);
+    let out = repo.migrate();
+    assert!(
+        out.contains("`rasp fmt` would find something else, so .prettierrc stays in use"),
+        "{out}"
+    );
+    assert!(out.contains("only after: fixtures/.prettierrc.js"), "{out}");
+    assert!(repo.exists(".prettierrc") && !repo.exists("rasp.toml"));
+}
