@@ -310,3 +310,23 @@ fn a_page_uses_its_names_in_handlers_and_in_scripts_that_are_not_checked() {
     ];
     assert_eq!(repo.places(), expected);
 }
+
+#[test]
+fn the_tag_of_a_script_in_a_component_may_span_several_lines() {
+    let config = config("", "no-debugger = \"error\"\n");
+    for name in ["a.vue", "a.svelte", "a.astro"] {
+        for end in ["\n", "\r\n"] {
+            let text = [
+                "<script",
+                "  lang=\"ts\"",
+                ">",
+                "debugger;",
+                "</script>",
+                "",
+            ]
+            .join(end);
+            let repo = Repo::new(&[("rasp.toml", &config), (name, &text)]);
+            assert_eq!(repo.places(), ["no-debugger 4:1"], "{name}: {end:?}");
+        }
+    }
+}
