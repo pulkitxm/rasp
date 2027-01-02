@@ -8,6 +8,7 @@ use super::own::config_path;
 use super::toml_doc::{self, Set};
 use super::{Files, Removal, Source, ini};
 
+const LOCAL_PLUGINS: &str = "flake8:local-plugins";
 const BLACK_WIDTH: i64 = 88;
 const PEP8_WIDTH: i64 = 79;
 const OLDEST_TARGET: u32 = 7;
@@ -1051,7 +1052,23 @@ fn flake8(
     let Some((name, mut settings, removal)) = flake8_config(files)? else {
         return Ok(());
     };
+    let mut local = Vec::new();
+    if let Removal::IniSection(path, _) = &removal {
+        let text = files.read(path)?.unwrap_or_default();
+        let found = ini::section(&text, &[LOCAL_PLUGINS])?;
+        local.extend(
+            found
+                .into_iter()
+                .flat_map(|(_, settings)| settings.into_keys()),
+        );
+    }
     let mut source = the_one_in_use(files, writer, name, removal, "Flake8")?;
+    for plugin in local {
+        source.lost(
+            format!("{plugin} in [{LOCAL_PLUGINS}]"),
+            "ruff runs no plugins written in Python",
+        );
+    }
     let lint: &[&'static str] = &["lint"];
     let mut ignored = Vec::new();
     let has_complexity = settings
