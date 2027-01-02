@@ -399,6 +399,16 @@ fn the_tag_of_a_script_in_a_component_may_span_several_lines() {
 }
 
 #[test]
+fn a_fix_may_leave_a_script_empty() {
+    let config = config(ON, "no-debugger = \"error\"\n");
+    let page = "<script>debugger;</script>\n<script>\n  shop();\n</script>\n";
+    let repo = Repo::new(&[("rasp.toml", &config), ("page.html", page)]);
+    let (code, out) = repo.run(&["lint", "--fix-suggestions"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(repo.read("page.html"), page.replace("debugger;", ""));
+}
+
+#[test]
 fn a_fix_may_leave_a_script_without_code() {
     for name in ["a.html", "a.vue"] {
         let repo = Repo::new(&[
