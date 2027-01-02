@@ -845,13 +845,13 @@ pub(super) fn hash_folder(wanted: &Hashed, listed: &Listed, keeps: bool) -> Resu
     }
     let is_included = |file: &&(String, PathBuf)| include.matches(&file.0);
     let (mut files, others): (Vec<_>, Vec<_>) = all.into_iter().partition(is_included);
-    let mut locks = ignored_locks(&files);
+    let mut held = ignored_locks(&files);
     if inputs.iter().any(|input| input.contains("lock")) {
-        locks.extend(ignored_locks(&others));
+        held.extend(ignored_locks(&others));
     }
-    locks.retain(|(relative, _)| include.matches(relative));
-    if !locks.is_empty() {
-        files.extend(&locks);
+    held.retain(|(relative, _)| include.matches(relative));
+    if !held.is_empty() {
+        files.extend(&held);
         files.sort();
         files.dedup();
     }

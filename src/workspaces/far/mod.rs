@@ -557,19 +557,19 @@ impl Known {
         if let Some(known) = self.memory(|memory| memory.real.get(path).cloned()) {
             return known;
         }
-        let found = self.real_in_its_folder(path).unwrap_or_else(|| real(path));
+        let found = self.real_in_its_folder(path).or_else(|| real(path));
         drop(self.memory(|memory| memory.real.insert(path.to_path_buf(), found.clone())));
         found
     }
 
-    fn real_in_its_folder(&self, path: &Path) -> Option<Option<PathBuf>> {
+    fn real_in_its_folder(&self, path: &Path) -> Option<PathBuf> {
         if !cfg!(target_os = "linux") {
             return None;
         }
         let folder = self.real(path.parent()?)?;
         let there = folder.join(path.file_name()?);
         let is_a_link = there.symlink_metadata().ok()?.is_symlink();
-        (!is_a_link).then_some(Some(there))
+        (!is_a_link).then_some(there)
     }
 
     fn found_at(&self, folder: &Path, text: &str) -> Option<PathBuf> {
