@@ -96,13 +96,23 @@ pub fn styles(text: &str, path: &Utf8Path) -> Result<Vec<(Range<usize>, Place)>,
 }
 
 fn of_element(element: &HtmlElement) -> Option<(Range<usize>, Place)> {
-    if !element.is_style_tag() || element.has_attribute_with_value("lang", "scss") {
+    if !element.is_style_tag()
+        || element.has_attribute_with_value("lang", "scss")
+        || !is_css(element)
+    {
         return None;
     }
     let content = element.children().into_iter().next()?;
     let content = content.as_any_html_content()?.as_html_embedded_content()?;
     let range = content.value_token().ok()?.text_range();
     Some((range.start().into()..range.end().into(), Place::Element))
+}
+
+fn is_css(element: &HtmlElement) -> bool {
+    element.find_attribute_by_name("type").is_none()
+        || ["", "text/css", "text/tailwindcss"]
+            .iter()
+            .any(|kind| element.has_attribute_with_value("type", kind))
 }
 
 fn of_attribute(attribute: &HtmlAttribute) -> Option<(Range<usize>, Place)> {

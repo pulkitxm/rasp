@@ -687,3 +687,15 @@ fn an_ending_in_capitals_is_the_same_ending() {
     assert_eq!(run.stdout.matches("error [").count(), 4, "{}", run.both());
     assert!(!run.stdout.contains("LOG.JSONL"), "{}", run.both());
 }
+
+#[test]
+fn a_style_element_of_another_type_is_no_css() {
+    let config = rules(&["css-unknown-unit"]);
+    let page = "<style type=\"text/less\">\n@a: 1;\n.b { .c; }\n</style>\n<style type=\"TEXT/CSS\">a { width: 1pixels; }</style>\n";
+    let run = compact(
+        project(&[("rasp.toml", &config), ("a.html", page)]).path(),
+        &[],
+    );
+    assert_eq!(run.stdout.matches("error [").count(), 1, "{}", run.both());
+    assert!(run.stdout.contains("a.html:5:"), "{}", run.both());
+}
