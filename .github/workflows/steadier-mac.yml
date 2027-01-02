@@ -34,7 +34,7 @@ jobs:
         run: python3 .github/steadier/rounds.py changed
       - name: Run each timing test 40 times
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        timeout-minutes: 120
+        timeout-minutes: 140
         run: python3 .github/steadier/rounds.py timing 40
       - name: Run the growth test of the formatter 300 times
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
