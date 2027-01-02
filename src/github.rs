@@ -484,6 +484,20 @@ pub(crate) fn command_name() -> String {
     words.join(" ")
 }
 
+fn in_the_repository(diagnostics: &[Diagnostic], root: &Path) -> Vec<Diagnostic> {
+    let workspace = std::env::var_os("GITHUB_WORKSPACE")
+        .filter(|folder| !folder.is_empty())
+        .map(PathBuf::from);
+    let place = |path: &str| repo_path(Some(workspace.as_deref()?), root, path);
+    diagnostics
+        .iter()
+        .map(|found| Diagnostic {
+            path: place(&found.path).map_or_else(|| found.path.clone(), Into::into),
+            ..found.clone()
+        })
+        .collect()
+}
+
 pub(crate) fn annotate(
     out: &mut dyn Write,
     name: &str,
@@ -555,7 +569,7 @@ pub(crate) fn annotate(
             ),
         )?;
     }
-    crate::output::annotations(out, diagnostics)
+    crate::output::annotations(out, &in_the_repository(diagnostics, root))
 }
 
 #[cfg(test)]

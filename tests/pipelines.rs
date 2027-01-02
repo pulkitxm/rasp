@@ -567,6 +567,42 @@ fn builtin_steps_feed_ci_reports_and_github_annotations() {
 }
 
 #[test]
+fn an_annotation_names_the_file_by_its_place_in_the_repository() {
+    let dir = repo();
+    let root = dir.path();
+    write(
+        root,
+        "web/rasp.toml",
+        "[rules]\ntrailing-whitespace = \"error\"\n",
+    );
+    write(root, "web/src/app.py", "x = 1   \n");
+    write(root, "web/docs/README.md", "# demo\n");
+    for (folder, args) in [
+        ("web", &["run", "check"][..]),
+        ("web/docs", &["run", "check"]),
+        ("web/docs", &["ci", "--job", "check"]),
+        ("web", &["check"]),
+    ] {
+        let out = rasp_env(
+            &root.join(folder),
+            args,
+            &[
+                ("GITHUB_ACTIONS", "true"),
+                ("GITHUB_TOKEN", ""),
+                ("RASP_GITHUB_TOKEN", ""),
+                ("GITHUB_WORKSPACE", root.to_str().unwrap()),
+            ],
+        );
+        let stdout = text(&out.stdout);
+        assert!(
+            stdout.contains("::error file=web/src/app.py,line=1"),
+            "{folder} {args:?}: {stdout}{}",
+            text(&out.stderr)
+        );
+    }
+}
+
+#[test]
 fn default_ci_pipeline_runs_check_fmt_and_lint() {
     let dir = repo();
     let root = dir.path();
