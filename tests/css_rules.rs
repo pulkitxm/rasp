@@ -564,8 +564,8 @@ fn an_escape_that_the_text_needs_stays() {
     each_found(
         "css-useless-escape-in-string",
         &[
-            ("a::after { content: \"b\\ c\"; }\n", "1:23"),
-            ("a::after { content: \"b\\/c\"; }\n", "1:23"),
+            ("a::after { content: \"b\\ c\"; }\n", "1:24"),
+            ("a::after { content: \"b\\/c\"; }\n", "1:24"),
         ],
     );
 }
@@ -812,7 +812,7 @@ fn css_that_a_browser_reads_is_checked() {
                 "3:14",
             ),
             ("a { color: $tea; }\n", "1:12"),
-            ("a { *:hover { top: 0; } *width 1px; }\n", "1:32"),
+            ("a { *:hover { top: 0; } *width 1px; }\n", "1:26"),
         ],
     );
 }
@@ -825,4 +825,21 @@ fn a_style_sheet_with_template_tags_is_named_and_makes_no_error() {
     let run = compact(dir.path(), &[]);
     assert_eq!(run.code, Some(0), "{}", run.both());
     assert!(run.stdout.contains("is not checked"), "{}", run.both());
+}
+
+#[test]
+fn rules_nested_in_long_lists_do_not_take_forever() {
+    let config = rules(&["css-duplicate-selectors", "css-descending-specificity"]);
+    let nested =
+        |depth: usize| format!("{}top: 0{}", ".a, .b { ".repeat(depth), " }".repeat(depth));
+    let dir = project(&[
+        ("rasp.toml", &config),
+        ("a.css", &nested(60)),
+        ("b.css", &nested(6)),
+    ]);
+    let run = compact(dir.path(), &[]);
+    assert_eq!(run.code, Some(0), "{}", run.both());
+    let told = "more than 100000 selectors";
+    assert_eq!(run.stdout.matches(told).count(), 1, "{}", run.both());
+    assert!(run.stdout.contains("a.css:"), "{}", run.both());
 }

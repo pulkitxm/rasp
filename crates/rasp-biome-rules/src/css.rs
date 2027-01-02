@@ -8,9 +8,10 @@ mod utils;
 
 use biome_analyze::RuleAction;
 use biome_css_parser::CssParserOptions;
-use biome_css_syntax::{CssLanguage, CssSyntaxToken};
+use biome_css_syntax::{CssLanguage, CssSyntaxKind, CssSyntaxNode, CssSyntaxToken};
 use biome_languages::CssFileSource;
 use biome_languages::css::{CssEmbeddingKind, EmbeddingHtmlKind};
+use biome_rowan::{AstNode as _, TextRange, WalkEvent};
 use camino::Utf8Path;
 
 use crate::Problem;
@@ -75,6 +76,35 @@ pub fn problems_in_page(text: &str, place: Place, rules: &Rules) -> Result<Vec<F
     checked(text, source, false, rules)
 }
 
+pub const TOO_MANY_SELECTORS: &str =
+    "the nested rules stand for more than 100000 selectors, so the file is not checked";
+
+fn too_many_selectors(root: &CssSyntaxNode) -> Option<TextRange> {
+    let mut around = vec![1_usize];
+    let mut all = 0_usize;
+    for event in root.preorder() {
+        let (WalkEvent::Enter(node) | WalkEvent::Leave(node)) = &event;
+        if !matches!(
+            node.kind(),
+            CssSyntaxKind::CSS_QUALIFIED_RULE | CssSyntaxKind::CSS_NESTED_QUALIFIED_RULE
+        ) {
+            continue;
+        }
+        if matches!(event, WalkEvent::Leave(_)) {
+            around.pop();
+            continue;
+        }
+        let own = node.first_child().map_or(1, |list| list.children().count());
+        let resolved = around.last()?.saturating_mul(own.max(1));
+        all = all.saturating_add(resolved);
+        if around.len() > 1 && all > 100_000 {
+            return Some(node.text_trimmed_range());
+        }
+        around.push(resolved);
+    }
+    None
+}
+
 fn checked(
     text: &str,
     source: CssFileSource,
@@ -102,6 +132,14 @@ fn checked(
     } else {
         strict
     };
+    if let Some(place) = too_many_selectors(parsed.tree().syntax()) {
+        return Err(Problem {
+            start: place.start().into(),
+            end: place.end().into(),
+            message: TOO_MANY_SELECTORS.to_owned(),
+            fix: None,
+        });
+    }
     Ok(run(parsed.tree(), rules, |services| {
         services.insert_service(source);
     }))

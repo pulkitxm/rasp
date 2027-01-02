@@ -61,6 +61,7 @@ pub(super) fn keep_what_is_certain(root: &HtmlSyntaxNode, text: &str, found: &mu
             .map(|node| usize::from(node.text_trimmed_range().start()))
             .collect::<Vec<_>>()
     });
+    let mut last: Option<(usize, Tag<'_>)> = None;
     found.retain(|found| {
         let problem = &found.problem;
         let place = text.get(problem.start..problem.end).unwrap_or_default();
@@ -76,9 +77,14 @@ pub(super) fn keep_what_is_certain(root: &HtmlSyntaxNode, text: &str, found: &mu
             }
         }
         let after = tags.partition_point(|start| *start <= problem.start);
-        let start = after.checked_sub(1).and_then(|at| tags.get(at));
-        let tag = start.and_then(|start| text.get(*start..));
-        tag.is_none_or(|tag| is_certain(found.rule, &Tag::read(tag)))
+        let Some(start) = after.checked_sub(1).and_then(|at| tags.get(at)) else {
+            return true;
+        };
+        if last.as_ref().is_none_or(|(at, _)| at != start) {
+            last = text.get(*start..).map(|tag| (*start, Tag::read(tag)));
+        }
+        last.as_ref()
+            .is_none_or(|(_, tag)| is_certain(found.rule, tag))
     });
 }
 

@@ -471,11 +471,17 @@ fn check_property(
         return None;
     }
 
+    let is_old = ["clip", "page-break-inside"]
+        .iter()
+        .any(|old| prop_text.text().eq_ignore_ascii_case(old));
+
     // Check property name baseline
-    if let Some(status) = find_baseline(
-        &BASELINE_PROPERTIES,
-        &prop_text.text().to_ascii_lowercase_cow(),
-    ) && !is_acceptable(options, status.tier, status.year)
+    if !is_old
+        && let Some(status) = find_baseline(
+            &BASELINE_PROPERTIES,
+            &prop_text.text().to_ascii_lowercase_cow(),
+        )
+        && !is_acceptable(options, status.tier, status.year)
     {
         return Some(UseBaselineState {
             feature_name: prop_text.into(),
