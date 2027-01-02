@@ -1646,19 +1646,28 @@ pub(crate) fn schema_of(tables: &[String]) -> serde_json::Value {
     let Some(root) = schema.as_object_mut() else {
         return schema;
     };
+    let Some(serde_json::Value::Object(mut all)) = root.remove("$defs") else {
+        return schema;
+    };
     if let Some(known) = root
         .get_mut("properties")
         .and_then(serde_json::Value::as_object_mut)
     {
         for (name, table) in known.iter_mut() {
-            if !tables.contains(name) {
+            if tables.contains(name) {
+                continue;
+            }
+            let parts: Vec<&str> = tables
+                .iter()
+                .filter_map(|part| part.strip_prefix(name.as_str())?.strip_prefix('.'))
+                .collect();
+            if parts.is_empty() {
                 *table = serde_json::Value::Bool(true);
+            } else {
+                keep_parts(table, &parts, &all);
             }
         }
     }
-    let Some(serde_json::Value::Object(mut all)) = root.remove("$defs") else {
-        return schema;
-    };
     let mut names = Vec::new();
     for part in root.values() {
         definitions(part, &mut names);
@@ -1672,6 +1681,41 @@ pub(crate) fn schema_of(tables: &[String]) -> serde_json::Value {
     }
     drop(root.insert("$defs".to_owned(), used.into()));
     schema
+}
+
+fn keep_parts(
+    table: &mut serde_json::Value,
+    parts: &[&str],
+    all: &serde_json::Map<String, serde_json::Value>,
+) {
+    let Some(fields) = table.as_object_mut() else {
+        return;
+    };
+    let definition = fields
+        .get("$ref")
+        .and_then(serde_json::Value::as_str)
+        .and_then(|place| all.get(place.strip_prefix("#/$defs/")?))
+        .and_then(serde_json::Value::as_object)
+        .filter(|definition| definition.contains_key("properties"));
+    let Some(definition) = definition else {
+        return;
+    };
+    drop(fields.remove("$ref"));
+    for (key, value) in definition {
+        let known = value.as_object().filter(|_| key == "properties");
+        let kept = known.map_or_else(
+            || value.clone(),
+            |known| {
+                let all = known.iter().map(|(name, part)| {
+                    let is_named = parts.contains(&name.as_str());
+                    let part = if is_named { part.clone() } else { true.into() };
+                    (name.clone(), part)
+                });
+                all.collect()
+            },
+        );
+        drop(fields.insert(key.clone(), kept));
+    }
 }
 
 fn definitions(part: &serde_json::Value, names: &mut Vec<String>) {
@@ -1852,6 +1896,22 @@ mod tests {
         }
         let empty = super::schema_of(&[]);
         assert_eq!(empty["$defs"], serde_json::json!({}));
+    }
+
+    #[test]
+    fn the_schema_of_a_part_of_a_table_knows_every_name_of_the_table() {
+        let whole = super::schema();
+        let table = &whole["$defs"]["I18nConfig"];
+        let part = super::schema_of(&["i18n.source".to_owned(), "i18n.usage".to_owned()]);
+        let found = &part["properties"]["i18n"];
+        assert_eq!(found["additionalProperties"], serde_json::json!(false));
+        for (name, field) in table["properties"].as_object().unwrap() {
+            let is_named = name == "source" || name == "usage";
+            let wanted = if is_named { field } else { &true.into() };
+            assert_eq!(&found["properties"][name], wanted, "{name}");
+        }
+        assert!(part["$defs"]["Usage"].is_object());
+        assert!(part["$defs"]["Generate"].is_null());
     }
 
     #[test]
