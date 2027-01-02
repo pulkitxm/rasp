@@ -175,7 +175,7 @@ pub(crate) struct Book {
 }
 
 pub(crate) struct Turn {
-    _lock: File,
+    pub(super) lock: File,
     pub(crate) has_waited: bool,
 }
 
@@ -272,10 +272,7 @@ impl Book {
                 });
             }
         }
-        Ok(Turn {
-            _lock: lock,
-            has_waited,
-        })
+        Ok(Turn { lock, has_waited })
     }
 }
 

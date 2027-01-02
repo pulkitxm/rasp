@@ -542,6 +542,44 @@ clean = false
     assert!(!status.contains("stopped"), "{status}");
 }
 
+#[cfg(unix)]
+#[test]
+fn no_deployment_starts_beside_the_command_of_a_killed_one() {
+    let project = Project::new(
+        r#"
+[deploy.site]
+run = "echo begin >> $LOG; test -f twice && exit 0; while [ ! -f go ]; do sleep 0.02; done; echo end >> $LOG"
+clean = false
+"#,
+    );
+    let mut killed = project
+        .command(&["deploy"])
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    wait_until("it starts", || project.said() == "begin\n");
+    killed.kill().unwrap();
+    _ = killed.wait().unwrap();
+    project.write("twice", "");
+    let said = project.fails(&["deploy"], 2);
+    assert!(
+        said.contains("left the command that deploys site"),
+        "{said}"
+    );
+    assert_eq!(project.said(), "begin\n");
+    project.write("go", "");
+    wait_until("its command ends", || project.said() == "begin\nend\n");
+    wait_until("the next one may start", || {
+        project
+            .command(&["deploy"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    });
+    assert_eq!(project.said(), "begin\nend\nbegin\n");
+}
+
 #[test]
 fn a_dirty_tree_is_refused() {
     let project = Project::new(TWO_STEPS);

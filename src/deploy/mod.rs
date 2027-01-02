@@ -20,7 +20,7 @@ use serde_json::json;
 
 use self::config::{ANY_BRANCH, Deployment, Recipe};
 use self::recipe::Tool;
-use self::record::{Book, Ending, Release, Stage, State};
+use self::record::{Book, Ending, Release, Stage, State, Turn};
 use self::repo::{Commit, Repo};
 use crate::child::Leftover;
 use crate::pipeline::config::Task;
@@ -360,6 +360,11 @@ pub(crate) fn run(args: &DeployArgs) -> Result<ExitCode> {
             "{name} is being deployed already; this one starts when it is done"
         )?)
     })?;
+    if let Some(process) = crate::orphan::of(&turn.lock) {
+        bail!(
+            "a rasp that was killed left the command that deploys {name} running (process {process}); wait until it has ended, or end it, and deploy again"
+        );
+    }
     if turn.has_waited {
         loaded = pipeline::load(args.config.as_deref())?;
         loaded.env_root.clone_from(&args.env_from);
@@ -368,9 +373,9 @@ pub(crate) fn run(args: &DeployArgs) -> Result<ExitCode> {
     let target = Target::new(&loaded, &repo, &name)?;
     let state = book.read()?;
     let report = if args.rollback {
-        go_back(&loaded, &target, state, &by)?
+        go_back(&loaded, &target, state, &by, &turn)?
     } else {
-        Next::Told(deploy(&loaded, &target, state, &by, args)?)
+        Next::Told(deploy(&loaded, &target, state, &by, args, &turn)?)
     };
     drop(turn);
     match report {
@@ -477,6 +482,7 @@ struct Way<'a> {
     target: &'a Target<'a>,
     secrets: &'a Secrets,
     tool: Option<&'a Tool>,
+    turn: &'a Turn,
 }
 
 impl Way<'_> {
@@ -535,7 +541,7 @@ impl Way<'_> {
                 servers: &servers,
                 says: Some(&says),
             },
-            None,
+            Some(&self.turn.lock),
         )?;
         Ok((finished, recipe::version_in(told.path())))
     }
@@ -571,6 +577,7 @@ fn deploy(
     mut state: State,
     by: &str,
     args: &DeployArgs,
+    turn: &Turn,
 ) -> Result<Option<Report>> {
     let started = Instant::now();
     let place = target.place()?;
@@ -616,6 +623,7 @@ fn deploy(
         target,
         secrets,
         tool: tool.as_ref(),
+        turn,
     };
     let go = || -> Result<()> {
         before(loaded, target, &graphs, commit)?;
@@ -729,7 +737,13 @@ fn before(loaded: &Loaded, target: &Target<'_>, graphs: &[Graph], commit: &Commi
     Ok(())
 }
 
-fn go_back(loaded: &Loaded, target: &Target<'_>, mut state: State, by: &str) -> Result<Next> {
+fn go_back(
+    loaded: &Loaded,
+    target: &Target<'_>,
+    mut state: State,
+    by: &str,
+    turn: &Turn,
+) -> Result<Next> {
     let started = Instant::now();
     let name = target.name;
     let release = state.way_back().cloned();
@@ -785,6 +799,7 @@ fn go_back(loaded: &Loaded, target: &Target<'_>, mut state: State, by: &str) -> 
         target,
         secrets,
         tool: tool.as_ref(),
+        turn,
     };
     let go = || -> Result<()> {
         let (finished, _) = way.command(node, Some(&commit.id), Some(&bad))?;
