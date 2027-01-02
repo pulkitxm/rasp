@@ -32,6 +32,8 @@ const CROSS_FILE_SETTINGS: [&str; 5] = [
     "jsPlugins",
 ];
 
+const LYCHEE_MANIFESTS: [&str; 3] = ["package.json", "pyproject.toml", "Cargo.toml"];
+
 const MOST_ROUNDS: usize = 8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -574,6 +576,13 @@ impl Search<'_> {
             _ => reach,
         };
         self.add(|file, language| governs.holds(language) && file.starts_with(&folder));
+        if config.parent() == Some(self.root)
+            && config
+                .file_name()
+                .is_some_and(|name| LYCHEE_MANIFESTS.iter().any(|manifest| name == *manifest))
+        {
+            self.add(|_, language| language == Language::Other(Linter::Lychee));
+        }
     }
 
     fn follow_lists(&mut self, delta: &Delta) {
@@ -880,6 +889,27 @@ mod tests {
         assert_eq!(project.lint(&["etc/other.txt"], &[]), Vec::<String>::new());
         for script in ["gradle/lint.gradle", "buildSrc/own-java.gradle"] {
             assert_eq!(project.lint(&[script], &[]), ["app/A.java", "app/a.kt"]);
+        }
+    }
+
+    #[test]
+    fn a_manifest_that_may_hold_lychee_settings_reaches_the_links() {
+        let project = project(&[
+            ("package.json", "{}"),
+            ("web/package.json", "{}"),
+            ("pyproject.toml", ""),
+            ("Cargo.toml", ""),
+            ("docs/a.md", ""),
+            ("web/a.js", ""),
+        ]);
+        assert_eq!(
+            project.lint(&["package.json"], &[]),
+            ["docs/a.md", "web/a.js"]
+        );
+        assert_eq!(project.lint(&["web/package.json"], &[]), ["web/a.js"]);
+        for manifest in ["pyproject.toml", "Cargo.toml"] {
+            assert_eq!(project.lint(&[manifest], &[]), ["docs/a.md"]);
+            assert_eq!(project.lint(&[], &[manifest]), ["docs/a.md"]);
         }
     }
 
