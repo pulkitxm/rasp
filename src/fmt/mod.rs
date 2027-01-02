@@ -12,7 +12,7 @@ mod block;
 mod component;
 pub(crate) mod depth;
 pub(crate) mod discover;
-mod editorconfig;
+pub(crate) mod editorconfig;
 #[cfg(feature = "js")]
 mod erb;
 mod external_cache;

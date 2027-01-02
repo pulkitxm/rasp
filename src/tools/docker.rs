@@ -128,10 +128,9 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             path,
             scripts: analysis.scripts(),
             lines: analysis.script_lines().collect(),
-            settings: None,
         })
         .collect();
-    let results = shellcheck.check_files(&scripts);
+    let results = shellcheck.check_files(&scripts)?;
     failed.extend(results.failed);
     let mut found = Vec::new();
     for ((file, path, analysis), issues) in checked.into_iter().zip(results.issues) {
@@ -161,7 +160,6 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     Ok(Linted {
         found,
         failed,
-        unchecked: results.unchecked,
         ..Linted::default()
     })
 }

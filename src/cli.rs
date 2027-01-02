@@ -2955,7 +2955,6 @@ impl External {
                 || failure.is::<tools::Unusable>()
                 || failure.is::<tools::missing::MissingProgram>()
                 || failure.is::<tools::FixFailure>()
-                || failure.is::<tools::ScriptsUnchecked>()
                 || failure.is::<engine::Unsaved>()
                 || tools::is_refused_fix(failure)
                 || said.starts_with(linter.tool());

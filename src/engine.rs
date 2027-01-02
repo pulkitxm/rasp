@@ -213,13 +213,9 @@ impl ToolFailure {
                 let missing = error.downcast_ref::<crate::tools::missing::MissingProgram>()?;
                 Some((Problem::Missing, missing.program))
             });
-        let helper = error
-            .downcast_ref::<crate::tools::ScriptsUnchecked>()
-            .map(|helper| helper.tool);
         Self {
             tool: missing
                 .map(|(_, missing)| missing)
-                .or(helper)
                 .unwrap_or(tool)
                 .to_owned(),
             problem: if let Some((problem, _)) = missing {
@@ -227,7 +223,7 @@ impl ToolFailure {
             } else if let Some(unusable) = error.downcast_ref::<crate::tools::Unusable>() {
                 if unusable.fatal {
                     Problem::FileFailed
-                } else if unusable.tool == crate::tools::shell::SHELLCHECK.name {
+                } else if unusable.tool == crate::tools::shell::NAME {
                     Problem::ScriptsUnread
                 } else {
                     Problem::SetupUnused
@@ -632,28 +628,10 @@ impl Plan {
             && self.engine_layers().all(is_quiet)
     }
 
-    pub(crate) fn sets(&self, rule: &str) -> bool {
-        self.engine_layers()
-            .any(|rules| rules.get(rule).is_some_and(|level| *level != Severity::Off))
-    }
-
     pub(crate) fn names(&self, family: &str) -> bool {
         self.engine_layers()
             .flat_map(BTreeMap::keys)
             .any(|rule| rule.split('/').next() == Some(family))
-    }
-
-    pub(crate) fn may_report(&self, rule: &str) -> bool {
-        let family = rule.split('/').next().unwrap_or(rule);
-        let level = |rules: &BTreeMap<String, Severity>| {
-            rules.get(rule).or_else(|| rules.get(family)).copied()
-        };
-        level(&self.engine_levels) != Some(Severity::Off)
-            || self
-                .overrides
-                .iter()
-                .filter_map(|o| level(&o.rules))
-                .any(|level| level != Severity::Off)
     }
 
     fn engine_layers(&self) -> impl Iterator<Item = &BTreeMap<String, Severity>> {

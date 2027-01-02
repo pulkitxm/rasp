@@ -25,7 +25,6 @@ mod ci;
 mod cli;
 mod comments;
 mod config;
-mod confined;
 #[cfg(windows)]
 mod cradle;
 mod crash;

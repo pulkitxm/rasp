@@ -59,12 +59,9 @@ mod rust_scope;
 pub(crate) mod rustfmt;
 mod settings_keys;
 pub(crate) mod shell;
-mod shell_links;
-mod shell_places;
+mod shell_check;
 mod shell_scripts;
-mod shell_sources;
-#[cfg_attr(not(target_os = "linux"), path = "shell_unstaged.rs")]
-mod shell_stage;
+mod shell_settings;
 mod spotless;
 mod spotless_ktlint;
 #[cfg(feature = "sql")]
@@ -466,25 +463,6 @@ impl std::fmt::Display for Crashed {
 }
 
 impl std::error::Error for Crashed {}
-
-#[derive(Debug, Clone)]
-pub(crate) struct ScriptsUnchecked {
-    pub(crate) tool: &'static str,
-    paths: Vec<String>,
-}
-
-impl std::fmt::Display for ScriptsUnchecked {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "{} could not check the scripts in {}",
-            self.tool,
-            self.paths.join(", ")
-        )
-    }
-}
-
-impl std::error::Error for ScriptsUnchecked {}
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Found {
@@ -1537,26 +1515,6 @@ impl Collected {
                 .into(),
         ));
     }
-
-    fn unchecked(
-        &mut self,
-        linter: Linter,
-        error: anyhow::Error,
-        way_out: impl FnOnce() -> String,
-    ) {
-        if let Some(scripts) = error.downcast_ref::<ScriptsUnchecked>() {
-            if error.is::<managed::NotInstalled>() {
-                let reason = missing::skipped_as(scripts.tool);
-                let skipped = scripts.paths.iter();
-                self.skipped
-                    .extend(skipped.map(|path| Skipped::new(path, reason.as_str())));
-            } else {
-                self.unlinted.extend(scripts.paths.iter().cloned());
-            }
-        }
-        let error = missing::with_way_out(error, linter, way_out);
-        self.failures.push((linter, error));
-    }
 }
 
 pub(crate) struct Plans<'a> {
@@ -1863,9 +1821,9 @@ fn collect(
         }
         drop(prepared.insert(share, ready));
     }
-    managed::prefetch(work.iter().flat_map(|(share, home, files, _)| {
+    managed::prefetch(work.iter().flat_map(|(share, home, ..)| {
         let groups = java_groups.get(share).map(Vec::as_slice);
-        linter_tools(share.0, (root, &home.config), files, groups)
+        linter_tools(share.0, (root, &home.config), groups)
     }));
     let engines: Vec<_> = work
         .iter()
@@ -1876,12 +1834,12 @@ fn collect(
         let timer = crate::timings::Timer::start();
         let _patience = crate::child::patience(linter.tool(), files.len());
         let linted = match linter {
-            Linter::Actionlint => Ok(actions::lint(
+            Linter::Actionlint => actions::lint(
                 root,
                 &files,
                 home.config.lint.actions.as_ref(),
                 &lintable.without_shellcheck,
-            )),
+            ),
             Linter::SwiftFormat => swift_format::lint(root, &files, lintable.plans),
             Linter::Java => {
                 let groups = java_groups.get(share).map(Vec::as_slice);
@@ -1895,9 +1853,8 @@ fn collect(
     for ((share, home, files), result) in engines.into_iter().zip(results) {
         let linter = share.0;
         let result = result.map(|linted| {
-            linted.map_err(|error| {
-                missing::with_way_out(error, linter, || lintable.way_out(linter, &files))
-            })
+            linted
+                .map_err(|error| missing::with_way_out(error, || lintable.way_out(linter, &files)))
         });
         if let Ok(Err(error)) = &result
             && let Some(missing) = error.downcast_ref::<managed::NotInstalled>()
@@ -1913,19 +1870,13 @@ fn collect(
                 linted
                     .skipped
                     .extend(left_out.remove(share).into_iter().flatten());
-                if let Some(ready) = prepared.remove(share)
-                    && linted.unchecked.is_none()
-                {
+                if let Some(ready) = prepared.remove(share) {
                     ready.finish(&linted);
                 }
                 for absent in std::mem::take(&mut linted.absent) {
                     collected.absent(root, linter, &home.config, lintable, &absent);
                 }
-                let unchecked = linted.unchecked.take();
                 collected.take(root, linter, linted);
-                if let Some(error) = unchecked {
-                    collected.unchecked(linter, error, || lintable.way_out(linter, &files));
-                }
             }
             Ok(Err(error)) => collected.failures.push((linter, error)),
             Err(panic) => collected.failures.push((
@@ -2098,6 +2049,7 @@ fn replaced_tools(files: &[PathBuf]) -> impl Iterator<Item = String> {
         ("RASP_ACTIONLINT", Linter::Actionlint, "workflows"),
         ("RASP_HADOLINT", Linter::Hadolint, "Dockerfiles"),
         ("RASP_KTLINT", Linter::Ktlint, "Kotlin files"),
+        ("RASP_SHELLCHECK", Linter::Shellcheck, "shell scripts"),
         ("RASP_SWIFTLINT", Linter::Swiftlint, "Swift files"),
     ]
     .into_iter()
@@ -2164,13 +2116,6 @@ where
 }
 
 const GIVES_UP_AFTER: usize = 8;
-
-fn why_stopped(error: anyhow::Error) -> Result<String> {
-    Ok(match error.downcast::<Crashed>() {
-        Ok(crashed) => crashed.0,
-        Err(error) => error.downcast::<crate::child::Stopped>()?.to_string(),
-    })
-}
 
 fn argument(rel: &str) -> String {
     if rel.starts_with(['-', '@', '!', '~']) {
@@ -2483,7 +2428,7 @@ fn run_linter(
     }
     match linter {
         Linter::Shellcheck => shell::lint(root, files),
-        Linter::Scripts => Ok(shell::embedded::lint(root, files)),
+        Linter::Scripts => shell::embedded::lint(root, files),
         Linter::Hadolint => docker::lint(root, files),
         Linter::Govet => Ok(golang::lint(root, files, options.online)),
         Linter::Tflint => {
@@ -2509,20 +2454,9 @@ fn run_linter(
 fn linter_tools(
     linter: Linter,
     (root, config): (&Path, &Config),
-    files: &[PathBuf],
     java_groups: Option<&[java::Group]>,
 ) -> Vec<&'static managed::Tool> {
     match linter {
-        Linter::Shellcheck
-            if !shell::SHELLCHECK.is_installed() && !shell::scripts(files).is_empty() =>
-        {
-            vec![&shell::SHELLCHECK]
-        }
-        Linter::Scripts
-            if !shell::SHELLCHECK.is_installed() && shell::embedded::needs_shellcheck(files) =>
-        {
-            vec![&shell::SHELLCHECK]
-        }
         Linter::Mago => vec![&php::MAGO],
         Linter::Lychee => vec![&links::LYCHEE],
         Linter::ClangTidy => vec![&cfamily::CLANG_TIDY],
@@ -3248,14 +3182,6 @@ struct Ecosystem {
 
 const ECOSYSTEMS: &[Ecosystem] = &[
     Ecosystem {
-        name: "shell",
-        tools: &[&shell::SHELLCHECK],
-    },
-    Ecosystem {
-        name: "dockerfile",
-        tools: &[&shell::SHELLCHECK],
-    },
-    Ecosystem {
         name: "c-family",
         tools: &[&cfamily::CLANG_TIDY],
     },
@@ -3266,10 +3192,6 @@ const ECOSYSTEMS: &[Ecosystem] = &[
     Ecosystem {
         name: "markdown",
         tools: &[&links::LYCHEE],
-    },
-    Ecosystem {
-        name: "github-actions",
-        tools: &[&shell::SHELLCHECK],
     },
 ];
 
@@ -3297,6 +3219,15 @@ fn ecosystem(path: &Path) -> Option<&'static str> {
 }
 
 const TOOLCHAINS: &[(&str, &str)] = &[
+    ("shell", "a shell formatter and linter, compiled into rasp"),
+    (
+        "dockerfile",
+        "the hadolint rules and a shell linter for RUN, compiled into rasp",
+    ),
+    (
+        "github-actions",
+        "the actionlint rules and a shell linter for run, compiled into rasp",
+    ),
     (
         "go",
         "gofmt built into rasp, go vet and go mod tidy from your Go toolchain",
@@ -3468,6 +3399,9 @@ fn is_off(
 
 fn uses(ecosystem: &str) -> (Option<Formatter>, Option<Linter>) {
     match ecosystem {
+        "shell" => (Some(Formatter::Shfmt), Some(Linter::Shellcheck)),
+        "dockerfile" => (None, Some(Linter::Hadolint)),
+        "github-actions" => (None, Some(Linter::Actionlint)),
         "swift" => (Some(Formatter::SwiftFormat), Some(Linter::Swiftlint)),
         "kotlin" => (Some(Formatter::Ktlint), Some(Linter::Ktlint)),
         "dart" => (Some(Formatter::Dart), Some(Linter::Dart)),
@@ -3479,14 +3413,7 @@ fn uses(ecosystem: &str) -> (Option<Formatter>, Option<Linter>) {
     }
 }
 
-fn is_tool_off(config: &Config, plan: &Plan, ecosystem: &str, tool: &'static str) -> bool {
-    if ecosystem == "github-actions" && tool == shell::SHELLCHECK.name {
-        return !plan.may_report(actions::SHELLCHECK_RULE)
-            || (plan.is_off_everywhere(&[tool]) && !plan.sets(actions::SHELLCHECK_RULE));
-    }
-    if ecosystem == "dockerfile" && tool == shell::SHELLCHECK.name {
-        return is_off(config, plan, None, Some(Linter::Hadolint));
-    }
+fn is_tool_off(config: &Config, plan: &Plan, tool: &'static str) -> bool {
     let formatter = serde_json::from_value(tool.into()).ok();
     let linter = Linter::ALL
         .iter()
@@ -3545,7 +3472,7 @@ pub(crate) fn init(root: &Path, home: &Home) -> Result<ExitCode> {
         eco.tools
             .iter()
             .copied()
-            .filter(move |tool| tool.native() && !is_tool_off(config, plan, eco.name, tool.name))
+            .filter(move |tool| tool.native() && !is_tool_off(config, plan, tool.name))
     };
     let is_java = found.contains(&"java") && !is_off(config, &plan, None, Some(Linter::Java));
     let official = is_java

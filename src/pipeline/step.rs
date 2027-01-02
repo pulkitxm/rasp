@@ -29,7 +29,7 @@ const FAMILIES: [&str; 11] = [
     "SWIFTLINT_",
     "TFLINT_",
 ];
-const VARIABLES: [&str; 24] = [
+const VARIABLES: [&str; 23] = [
     "LANG",
     "RASP_ACTIONLINT",
     "RASP_BUF",
@@ -48,7 +48,6 @@ const VARIABLES: [&str; 24] = [
     "RASP_OFFLINE",
     "RASP_PMD",
     "RASP_RUBOCOP",
-    "RASP_SHELLCHECK",
     "RASP_SHFMT",
     "RASP_TERRAFORM",
     "RASP_TFLINT",
