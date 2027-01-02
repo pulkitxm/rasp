@@ -537,3 +537,22 @@ fn links_to_the_root_of_a_site_are_checked_only_when_the_root_is_known() {
     assert_eq!(messages, missing(&["lost.md", "gone.md"]));
     assert_eq!(told(), Vec::<String>::new());
 }
+
+#[test]
+fn a_heading_that_starts_with_the_prefix_of_github_is_found() {
+    if official().is_none() {
+        return;
+    }
+    let (_dir, root) = project();
+    std::fs::create_dir_all(root.join("docs/more")).unwrap();
+    let links = "[a](more/#user-content-guide) [b](more/#user-content-set-up) [c](more/#set-up) [d](more/#user-content-gone)\n";
+    std::fs::write(root.join("docs/hub.md"), links).unwrap();
+    let text = "# More\n\n## User Content Guide\n\n## Set up\n";
+    std::fs::write(root.join("docs/more/README.md"), text).unwrap();
+    let (_, messages) = rasp_findings(&root);
+    let missing: Vec<&str> = messages
+        .iter()
+        .filter_map(|message| message.strip_prefix("Cannot find fragment: docs/more"))
+        .collect();
+    assert_eq!(missing, ["#user-content-gone"]);
+}
