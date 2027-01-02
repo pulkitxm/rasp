@@ -20,8 +20,9 @@ pub(crate) fn changes<L: Language>(
     text: &str,
     root: &SyntaxNode<L>,
     repairs: Vec<Repair<L>>,
+    is_taken: impl FnMut(&Change) -> bool,
 ) -> Vec<(usize, Option<Change>)> {
-    changes_by(text, root, repairs, FEW)
+    changes_by(text, root, repairs, FEW, is_taken)
 }
 
 fn changes_by<L: Language>(
@@ -29,14 +30,18 @@ fn changes_by<L: Language>(
     root: &SyntaxNode<L>,
     repairs: Vec<Repair<L>>,
     few: usize,
+    mut is_taken: impl FnMut(&Change) -> bool,
 ) -> Vec<(usize, Option<Change>)> {
     let alone = |repair: Repair<L>| {
         let after = repair.mutation.commit();
         let change = change_between(text, root, &after, repair.is_safe);
         (repair.problem, change)
     };
+    let mut taken = |(problem, change): (usize, Option<Change>)| {
+        (problem, change.filter(|change| is_taken(change)))
+    };
     if repairs.len() < few {
-        return repairs.into_iter().map(alone).collect();
+        return repairs.into_iter().map(alone).map(taken).collect();
     }
     let mut left: Vec<(SyntaxNode<L>, Repair<L>)> = repairs
         .into_iter()
@@ -60,12 +65,16 @@ fn changes_by<L: Language>(
         left = others;
         if apart.len() < few.max(1) {
             left.extend(apart);
-            found.extend(left.into_iter().map(|(_, repair)| alone(repair)));
+            let left = left.into_iter().map(|(_, repair)| alone(repair));
+            found.extend(left.map(&mut taken));
             break;
         }
         match together(text, root, &apart) {
-            Some(changes) => found.extend(changes),
-            None => found.extend(apart.into_iter().map(|(_, repair)| alone(repair))),
+            Some(changes) => found.extend(changes.into_iter().map(&mut taken)),
+            None => {
+                let apart = apart.into_iter().map(|(_, repair)| alone(repair));
+                found.extend(apart.map(&mut taken));
+            }
         }
     }
     found
@@ -242,8 +251,8 @@ mod tests {
         let mut seen = 0;
         for name in rules::NAMES {
             let repairs = repairs_of(name, &root, path, source);
-            let one_by_one = changes_by(text, root.syntax(), repairs.clone(), usize::MAX);
-            let mut at_once = changes_by(text, root.syntax(), repairs, 1);
+            let one_by_one = changes_by(text, root.syntax(), repairs.clone(), usize::MAX, |_| true);
+            let mut at_once = changes_by(text, root.syntax(), repairs, 1, |_| true);
             at_once.sort_by_key(|(problem, _)| *problem);
             assert_eq!(at_once, one_by_one, "{name} {path}");
             seen += one_by_one.len();
@@ -312,7 +321,7 @@ mod tests {
         ] {
             let root = crate::analysis::parsed(text, source).unwrap();
             let repairs = repairs_of("noProcessGlobal", &root, path, source);
-            let mut alone: Vec<_> = changes_by(text, root.syntax(), repairs, usize::MAX)
+            let mut alone: Vec<_> = changes_by(text, root.syntax(), repairs, usize::MAX, |_| true)
                 .into_iter()
                 .map(|(_, change)| change.unwrap())
                 .collect();

@@ -550,7 +550,7 @@ impl OfRule {
         source: JsFileSource,
         mut is_taken: impl FnMut(&Change) -> bool,
     ) -> Vec<Problem> {
-        for (at, change) in repairs::changes(text, root.syntax(), self.repairs) {
+        for (at, change) in repairs::changes(text, root.syntax(), self.repairs, &mut is_taken) {
             if let Some(problem) = self.found.get_mut(at) {
                 problem.fix = change;
             }
@@ -561,11 +561,8 @@ impl OfRule {
                 .get(first)
                 .and_then(|problem| problem.fix.clone());
             if let Some(problem) = self.found.get_mut(at) {
-                problem.fix = fix;
+                problem.fix = fix.filter(&mut is_taken);
             }
-        }
-        for problem in &mut self.found {
-            problem.fix = problem.fix.take().filter(&mut is_taken);
         }
         drop_unreadable_fixes(text, root.syntax(), source, &mut self.found);
         self.found
