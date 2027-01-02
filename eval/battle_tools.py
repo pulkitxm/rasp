@@ -130,7 +130,7 @@ GAVE_UP = re.compile(
 )
 CRASHED = re.compile(
     r"^Traceback \(most recent|panicked at|^Unhandled exception|StackOverflowError|"
-    r"^Exception in thread|Fatal error: |JavaScript heap out of memory|internal error",
+    r"^Exception in thread|Fatal error: |JavaScript heap out of memory|An internal error occurred",
     re.MULTILINE,
 )
 
@@ -199,6 +199,9 @@ class Tool:
         if code < 0 or code in (101, 134, 137, 139):
             return True
         return self.name != "rasp" and bool(CRASHED.search(text))
+
+    def only_refused(self, code, text):
+        return self.name == "rustfmt" and code == 101 and not CRASHED.search(text)
 
     def gave_up(self, text):
         if self.name == "rasp" and re.search(r"^failed /", text, re.MULTILINE):

@@ -228,6 +228,17 @@ class BattleTest(unittest.TestCase):
         ):
             self.assertEqual(battle_judge.written("swift", word), expected)
 
+    def test_a_syntax_error_or_a_word_of_the_source_is_no_crash(self):
+        rustfmt = battle_tools.Tool("rustfmt", [], "1")
+        quote = "error[E0765]: unterminated double quote string"
+        self.assertTrue(rustfmt.only_refused(101, quote))
+        self.assertFalse(rustfmt.only_refused(101, "thread panicked at a.rs"))
+        self.assertFalse(battle_tools.Tool("rasp", [], "1").only_refused(101, ""))
+        rubocop = battle_tools.Tool("rubocop", [], "1")
+        self.assertFalse(rubocop.crashed(1, 'it "raises internal errors" do'))
+        ktlint = battle_tools.Tool("ktlint", [], "1")
+        self.assertTrue(ktlint.crashed(1, "An internal error occurred in the Rule"))
+
     def test_a_program_that_no_release_holds_is_named_as_such(self):
         with tempfile.TemporaryDirectory() as root:
             for args in (
