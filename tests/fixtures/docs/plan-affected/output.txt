@@ -6,5 +6,5 @@ level 1
 level 2
   build#web       run       npm run build  <- build#@shop/ui
 level 3
-  test#web        uncached  npm test  <- build#web
+  test#web        uncached  npm test  <- build#web  (not cached: no `inputs`)
 Planned 4 tasks in 46ms
