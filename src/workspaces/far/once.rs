@@ -2,15 +2,16 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ffi::OsString;
 use std::hash::Hash;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, PoisonError};
 
 use serde_json::Value as Json;
 
 use super::above::{expanded, keys_of};
-use super::manifests::{self, Project};
+use super::manifests::{self, Format, Project};
 use super::names::Names;
 use super::{
-    Alias, Direct, Known, Mentions, every_file, found_at, holds_a_package, package_of, read, real,
+    Alias, Direct, Known, Mentions, every_file, folder_of, found_at, holds_a_package, package_of,
+    read, real,
 };
 use crate::workspaces::{self, Upstream, Workspace, detect};
 
@@ -21,15 +22,43 @@ pub(super) struct Aliases {
 }
 
 impl Aliases {
-    pub(super) fn of(manifest: &Path, aliases: Vec<Alias>) -> Self {
-        let resolved = aliases.into_iter().filter_map(|alias| {
+    pub(super) fn of(manifest: &Path, aliases: &[Alias]) -> Self {
+        let resolved = aliases.iter().filter_map(|alias| {
             let text = alias.target.to_string_lossy().into_owned();
             let target = found_at(Path::new(""), &text)?;
-            Some(Alias { target, ..alias })
+            Some(Alias {
+                target,
+                ..alias.clone()
+            })
         });
         Self {
             manifest: manifest.to_path_buf(),
             all: resolved.collect(),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(super) struct Understood {
+    text: String,
+    depth: Option<usize>,
+    pub(super) mentions: Mentions,
+    pub(super) patches: Option<String>,
+}
+
+impl Understood {
+    fn of(format: Format, (path, depth): (&Path, Option<usize>), text: &str) -> Self {
+        let mut mentions = Mentions::at(&folder_of(path));
+        mentions.is_outside = depth.is_none();
+        mentions.depth = depth.unwrap_or_default();
+        manifests::read(format, text, &mut mentions);
+        let may_patch =
+            matches!(format, Format::Node) && manifests::leads_out(text, mentions.depth);
+        Self {
+            text: text.to_owned(),
+            depth,
+            patches: may_patch.then(|| manifests::patch_folder(text)).flatten(),
+            mentions,
         }
     }
 }
@@ -67,7 +96,7 @@ pub(super) struct Memory {
     files: Shelf<PathBuf, Arc<[PathBuf]>>,
     texts: Shelf<PathBuf, Option<Arc<str>>>,
     tables: Shelf<PathBuf, Option<Arc<toml::Table>>>,
-    scripts: Shelf<PathBuf, (Arc<Mentions>, Arc<Aliases>)>,
+    scripts: Shelf<PathBuf, (Arc<Understood>, Arc<Aliases>)>,
     modules: Shelf<PathBuf, Arc<Aliases>>,
     carried: Shelf<PathBuf, Arc<[PathBuf]>>,
     used: Shelf<(PathBuf, PathBuf), Arc<[usize]>>,
@@ -200,18 +229,38 @@ impl Known {
         )
     }
 
+    pub(super) fn understood(
+        &self,
+        format: Format,
+        (path, depth): (&Path, Option<usize>),
+        text: &str,
+    ) -> Arc<Understood> {
+        let kept = || {
+            self.understood
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+        };
+        let before = kept().get(path).cloned();
+        if let Some(before) = before.filter(|known| known.depth == depth && known.text == text) {
+            return before;
+        }
+        let found = Arc::new(Understood::of(format, (path, depth), text));
+        drop(kept().insert(path.to_path_buf(), Arc::clone(&found)));
+        found
+    }
+
     pub(super) fn script(
         &self,
         path: &Path,
-        make: impl FnOnce() -> Mentions,
-    ) -> (Arc<Mentions>, Arc<Aliases>) {
+        make: impl FnOnce() -> Arc<Understood>,
+    ) -> (Arc<Understood>, Arc<Aliases>) {
         self.once(
             |memory| &mut memory.scripts,
             &path.to_path_buf(),
             || {
-                let mut mentions = make();
-                let aliases = std::mem::take(&mut mentions.aliases);
-                (Arc::new(mentions), Arc::new(Aliases::of(path, aliases)))
+                let understood = make();
+                let aliases = Aliases::of(path, &understood.mentions.aliases);
+                (understood, Arc::new(aliases))
             },
         )
     }
@@ -220,7 +269,7 @@ impl Known {
         self.once(
             |memory| &mut memory.modules,
             &path.to_path_buf(),
-            || Arc::new(Aliases::of(path, make())),
+            || Arc::new(Aliases::of(path, &make())),
         )
     }
 

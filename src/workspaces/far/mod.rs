@@ -4,14 +4,14 @@ mod manifests;
 mod names;
 mod once;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use self::manifests::Format;
 use self::names::Names;
-use self::once::{Aliases, Distance, Memory};
+use self::once::{Aliases, Distance, Memory, Understood};
 use super::{Upstream, Workspace};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -35,7 +35,7 @@ enum Sources {
     Go,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Alias {
     needle: String,
     target: PathBuf,
@@ -314,6 +314,7 @@ pub(crate) struct Above<'a> {
 pub(crate) struct Known {
     memory: Mutex<Memory>,
     names: Mutex<BTreeMap<PathBuf, Arc<Names>>>,
+    understood: Mutex<HashMap<PathBuf, Arc<Understood>>>,
 }
 
 fn manifests_in(folder: &Path, others: &BTreeSet<PathBuf>) -> Arc<[PathBuf]> {
@@ -530,47 +531,48 @@ impl Reader<'_> {
         }
     }
 
-    fn depth_of(&self, manifest: &Path) -> usize {
-        folder_of(manifest)
-            .strip_prefix(&self.dir)
-            .map_or(0, |inside| inside.components().count())
+    fn depth_of(&self, manifest: &Path) -> Option<usize> {
+        let inside = manifest.strip_prefix(&self.dir).ok()?;
+        Some(folder_of(inside).components().count())
     }
 
     fn manifest(&mut self, path: &Path, text: &str) {
         let Some(format) = manifests::format_of(&path.to_string_lossy()) else {
             return;
         };
-        let may_be_left_out = format.needs_a_sign() && path.starts_with(&self.dir);
-        if !may_be_left_out || manifests::leads_out(text, self.depth_of(path)) {
-            self.read_as(format, path, text);
+        let depth = self.depth_of(path);
+        let may_be_left_out = format.needs_a_sign() && depth.is_some();
+        if !may_be_left_out || manifests::leads_out(text, depth.unwrap_or_default()) {
+            self.read_as(format, (path, depth), text);
         }
     }
 
-    fn read_as(&mut self, format: Format, path: &Path, text: &str) {
+    fn read_as(&mut self, format: Format, (path, depth): (&Path, Option<usize>), text: &str) {
         if !self.read.insert(path.to_path_buf()) {
             return;
         }
-        let depth = self.depth_of(path);
-        if matches!(format, Format::TypeScript) && !path.starts_with(&self.dir) {
-            let (mentions, aliases) = self.known.script(path, || {
-                let mut found = Mentions::at(&folder_of(path));
-                found.is_outside = true;
-                manifests::read(format, text, &mut found);
-                found
+        if !format.needs_a_sign() {
+            self.mentioned(path, |found| {
+                found.depth = depth.unwrap_or_default();
+                manifests::read(format, text, found);
             });
-            self.take(path, &mentions);
+            return;
+        }
+        let understood = || self.known.understood(format, (path, depth), text);
+        if matches!(format, Format::TypeScript) && depth.is_none() {
+            let (understood, aliases) = self.known.script(path, understood);
+            self.take(path, &understood.mentions);
             self.aliases.push(aliases);
             return;
         }
-        self.mentioned(path, |found| {
-            found.depth = depth;
-            manifests::read(format, text, found);
-        });
-        if matches!(format, Format::Node)
-            && manifests::leads_out(text, depth)
-            && let Some(patches) = manifests::patch_folder(text)
-        {
-            self.mentioned(path, |found| found.sure(&patches));
+        let understood = understood();
+        self.take(path, &understood.mentions);
+        if !understood.mentions.aliases.is_empty() {
+            let aliases = Aliases::of(path, &understood.mentions.aliases);
+            self.aliases.push(Arc::new(aliases));
+        }
+        if let Some(patches) = &understood.patches {
+            self.mentioned(path, |found| found.sure(patches));
         }
     }
 
@@ -582,7 +584,7 @@ impl Reader<'_> {
         self.properties = std::mem::take(&mut mentions.properties);
         self.take(path, &mentions);
         if !mentions.aliases.is_empty() {
-            let aliases = Aliases::of(path, mentions.aliases);
+            let aliases = Aliases::of(path, &mentions.aliases);
             self.aliases.push(Arc::new(aliases));
         }
     }
@@ -661,10 +663,10 @@ impl Reader<'_> {
     fn first(&self, folder: &Path, texts: &[String], way: Way) -> Option<(PathBuf, bool)> {
         let is_absolute = |text: &String| {
             let text = Path::new(text);
-            let is_near = text.starts_with(folder)
-                || text.starts_with(&self.dir)
-                || self.top.as_ref().is_some_and(|top| text.starts_with(top));
-            text.is_absolute() && !is_near
+            text.is_absolute()
+                && !text.starts_with(folder)
+                && !text.starts_with(&self.dir)
+                && !self.top.as_ref().is_some_and(|top| text.starts_with(top))
         };
         if way == Way::Top {
             let top = self.top.as_deref().unwrap_or(folder);
@@ -714,7 +716,7 @@ impl Reader<'_> {
         if let Some(format) = format
             && let Some(text) = self.known.text(path)
         {
-            self.read_as(format, path, &text);
+            self.read_as(format, (path, self.depth_of(path)), &text);
         }
     }
 
