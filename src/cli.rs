@@ -1180,6 +1180,20 @@ impl Setup {
         self.flag("--exit-zero") || self.flag("-e")
     }
 
+    fn denied(&self, code: u8, found: &[Diagnostic]) -> Result<u8> {
+        if code != 0 || self.exits_zero() {
+            return Ok(code);
+        }
+        for diagnostic in found.iter().filter(|one| one.severity == Severity::Warn) {
+            let path = self.root.join(&diagnostic.path);
+            let home = self.tree.home(path.parent().unwrap_or(&self.root))?;
+            if home.config.lint.deny_warnings {
+                return Ok(1);
+            }
+        }
+        Ok(0)
+    }
+
     fn add_reported(&self, skipped: &mut Vec<Skipped>) {
         skipped.extend(crate::skipped::reported(&self.root));
         skipped.sort();
@@ -2659,6 +2673,7 @@ fn show_lint(
         fixes_applied: found.fixes_applied,
         ..engine::Outcome::default()
     };
+    let code = setup.denied(code, &outcome.diagnostics)?;
     nothing::linted(setup, &outcome)?;
     let format = lint_format(&setup.extras.rest);
     let quiet = setup
@@ -2766,6 +2781,7 @@ fn lint_to_file(
         fixes_applied: found.fixes_applied,
         ..engine::Outcome::default()
     };
+    let code = setup.denied(code, &outcome.diagnostics)?;
     nothing::linted(setup, &outcome)?;
     let root = setup.root.to_string_lossy();
     let render = |out: &mut dyn Write| {

@@ -214,6 +214,27 @@ fn rasp_toml_can_deny_the_warnings_of_every_linter() {
 }
 
 #[test]
+fn a_package_that_denies_warnings_does_so_from_every_folder() {
+    let (_dir, root) = project();
+    std::fs::create_dir_all(root.join("web")).unwrap();
+    std::fs::write(root.join("rasp.toml"), "").unwrap();
+    std::fs::write(root.join("web/rasp.toml"), DENIED).unwrap();
+    std::fs::write(root.join("index.js"), "const unused = 1;\n").unwrap();
+    let (text, code) = lint(&root, &[]);
+    assert_eq!(code, Some(0), "only the package denies them\n{text}");
+
+    std::fs::write(root.join("web/index.js"), "const unused = 1;\n").unwrap();
+    for args in [&[][..], &["web"], &["-o", "report.json"]] {
+        let (text, code) = lint(&root, args);
+        assert_eq!(code, Some(1), "{args:?}\n{text}");
+    }
+    let (text, code) = lint(&root.join("web"), &[]);
+    assert_eq!(code, Some(1), "{text}");
+    let (text, code) = lint(&root, &["--exit-zero"]);
+    assert_eq!(code, Some(0), "{text}");
+}
+
+#[test]
 fn the_table_of_one_linter_denies_only_its_own_warnings() {
     let (_dir, root) = project();
     std::fs::write(
