@@ -1392,3 +1392,26 @@ fn the_format_task_names_python_files_without_printing_their_diffs() {
     let shown = told(&["run", "fmt"]);
     assert!(shown.contains("+x = {\"a\": 1}"), "{shown}");
 }
+
+#[test]
+fn a_task_of_every_package_runs_in_the_root_package_too() {
+    let dir = repo();
+    let root = dir.path();
+    write(
+        root,
+        "Cargo.toml",
+        "[package]\nname = \"top\"\n\n[workspace]\nmembers = [\"part\"]\n",
+    );
+    write(root, "part/Cargo.toml", "[package]\nname = \"part\"\n");
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.t]\nrun = \"git --version\"\nworkspaces = true\n",
+    );
+    let plan: Value = serde_json::from_str(&ok(root, &["plan", "t", "--json"])).unwrap();
+    let nodes = plan["nodes"].as_array().unwrap();
+    let mut ids: Vec<&str> = nodes.iter().map(|n| n["id"].as_str().unwrap()).collect();
+    ids.sort_unstable();
+    assert_eq!(ids, ["t#part", "t#top"], "{plan}");
+    assert!(ok(root, &["run", "t"]).contains("2 passed"), "both ran");
+}
