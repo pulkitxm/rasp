@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use serde::Deserialize;
-use serde::de::IgnoredAny;
+use serde_json::Value;
 
 use super::around::Around;
 use super::graph::Node;
@@ -10,7 +10,7 @@ use super::installed::MODULES;
 
 const WITH_TEXT: &str = "bun.lock";
 
-type Names = BTreeMap<String, IgnoredAny>;
+type Names = BTreeMap<String, Value>;
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]

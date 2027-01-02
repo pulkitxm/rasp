@@ -250,11 +250,13 @@ fn registry_in_code(code: &str) -> Option<String> {
     }
 }
 
+type Sources = Vec<(Option<String>, IgnoredAny)>;
+
 fn names_in_pnp(state: &str) -> Option<BTreeSet<String>> {
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct Registry {
-        package_registry_data: Vec<(Option<String>, Vec<(Option<String>, IgnoredAny)>)>,
+        package_registry_data: Vec<(Option<String>, Sources)>,
     }
     let registry: Registry = if state.starts_with('{') {
         serde_json::from_str(state).ok()?
