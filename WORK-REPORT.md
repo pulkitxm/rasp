@@ -44,6 +44,7 @@ In the evaluation itself: `eval/fix_effects/checks.py` counted a moved line numb
 - **`--unsafe-fixes` breaks something in 12 of 137 projects**, all of them Python: arrow, asgiref, boltons, deepdiff, lark, markdown, parso, responses, tinydb, toolz, tornado and wcwidth. `ruff check --fix --unsafe-fixes` breaks the same 12 projects, and changes as many files in 11 of them (parso: rasp 41, ruff 59). The rules behind the largest: SIM401 (`.get` on a class without it, markdown), PLC0414 and then F401 (a name that is exported again, boltons), PYI034 (asgiref), F401 for names that only a string uses (lark).
 - **tornado**: `rasp lint --fix` changes the text of its own API, which a test compares with a stored copy. No code breaks.
 - **The cache does not see** what its page names as limits: files outside of explicit `inputs`, ignored files that no command names, a program that only an input file starts, the content of `node_modules` or of a venv without a lockfile, and a `.env` that code reads itself. 102 of 144 ways to read a variable start the task again. The other 42 are names that are put together while the program runs, or variables that only a tool reads, such as `NODE_EXTRA_CA_CERTS`.
+- **`LD_PRELOAD` does not count for every task**, only where a file or `pass_env` names it, as before this branch. Counting it is a little safer, but valgrind sets it, so the benchmark `run warm` measured tasks that run again (100.7% more instructions) and the limit of 3% would fail. The benchmark itself is unchanged. Whoever wants it to count for every task has to warm up that benchmark under valgrind too; that is a decision for the owner.
 - **ESLint leaves `.ts` files alone** when no entry of a flat config names them. rasp reads them always (sonic-boom).
 - **Not found after a move from ESLint**: style rules such as `semi` and `quotes`, `no-undef`, `no-unreachable-loop`. Each is named by the command.
 - A few more rules of Biome find places that the oxlint rule of the same meaning does not, such as `noInvalidUseBeforeDeclaration`, `useAriaPropsSupportedByRole`, `noGlobalAssign` for names of the browser, and `noPrecisionLoss` for decimals. `tests/fixtures/biome-examples/missed.txt` lists the known ones. With Biome in `node_modules`, the command names each finding that gets lost. Without it, it says that nothing is proven.
@@ -78,7 +79,7 @@ The one test run is tornado, which compares a stored copy of the text of its own
 | typos | 8906 | 3437, in generated and copied files | 0 |
 | knip | 1014 | 482 | 32 |
 
-**3. Against the cache**: `eval/local_ci.py` changes a source, a config, a lockfile, a file outside of the package, a variable, a setting, a tool, and more, and looks for a "cached" that hides a failure. It runs again with this branch; the first 63 projects have no wrong and no hidden result.
+**3. Against the cache**: `eval/local_ci.py` changes a source, a config, a lockfile, a file outside of the package, a variable, a setting, a tool, and more, and looks for a "cached" that hides a failure. It runs again with this branch; the first 84 projects have no wrong and no hidden result.
 
 ## What the release notes must say
 
