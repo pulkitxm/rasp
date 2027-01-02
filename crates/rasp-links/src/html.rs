@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use html5gum::emitters::callback::{Callback, CallbackEmitter, CallbackEvent};
 use html5gum::{Span, Tokenizer};
 
@@ -99,9 +101,10 @@ impl Walk {
 
     fn close_start_tag(&mut self) {
         if !self.is_left_out() && !self.points_nowhere() {
-            for (at, attribute) in self.attributes.iter().enumerate() {
-                let mut earlier = self.attributes.iter().take(at);
-                if attribute.value.is_empty() || earlier.any(|one| one.name == attribute.name) {
+            let mut seen = HashSet::new();
+            for attribute in &self.attributes {
+                let is_first = seen.insert(attribute.name.as_str());
+                if attribute.value.is_empty() || !is_first {
                     continue;
                 }
                 let (name, value) = (attribute.name.as_str(), attribute.value.as_str());
@@ -176,6 +179,7 @@ impl Callback<(), usize> for &mut Walk {
     fn handle_event(&mut self, event: CallbackEvent<'_>, span: Span<usize>) -> Option<()> {
         match event {
             CallbackEvent::OpenStartTag { name } => {
+                self.attributes.clear();
                 self.element = String::from_utf8_lossy(name).into_owned();
                 if self.element == "style" {
                     let text = String::new();
@@ -340,6 +344,14 @@ mod tests {
     fn ids_and_names_are_anchors() {
         let page = "<pre id=a><a name=b></a></pre><h2 id='c d'>x</h2>";
         assert_eq!(ids(page).collect::<Vec<_>>(), ["a", "b", "c d"]);
+    }
+
+    #[test]
+    fn attributes_of_an_end_tag_belong_to_no_other_tag() {
+        let page = "<a href=b.md>x</a href=c.md id=x><a href=d.md id=y>y</a>";
+        let found: Vec<String> = links(page, false).into_iter().map(|raw| raw.text).collect();
+        assert_eq!(found, ["b.md", "d.md"]);
+        assert_eq!(ids(page).collect::<Vec<_>>(), ["y"]);
     }
 
     #[test]
