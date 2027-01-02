@@ -39,7 +39,7 @@ deps = ["tools"]
 inputs = ["pour.sh"]
 
 [tasks.ci]
-deps = ["check", "lint", "schema", "brew", "compile", "film", "unit", "pour"]
+deps = ["check", "lint", "schema", "brew", "compile", "film", "unit"]
 """
 WORKFLOW = """name: Tea
 
@@ -91,6 +91,7 @@ TASKS = (
     "tools",
     "pour",
 )
+TARGETS = ("ci", "pour")
 BROUGHT = "deno"
 MORE = {
     "install.sh": "echo more\n",
@@ -117,27 +118,30 @@ def run(rasp, project, first=None):
     own = [str(first)] if first else []
     own.append(str(project.parent / "bin"))
     env["PATH"] = os.pathsep.join(own + without_the_brought(env["PATH"]))
-    started = time.monotonic()
-    done = subprocess.run(
-        [str(rasp), "run", "ci"],
-        cwd=project,
-        env=env,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
-    took = time.monotonic() - started
-    said = done.stdout + done.stderr
+    codes = []
     states = {}
-    for line in said.splitlines():
-        words = line.split()
-        if len(words) > 1 and words[1] in TASKS:
-            states[words[1]] = words[-1] == "cached"
-    print(said)
-    print(f"took {took:.3f} s, exit code {done.returncode}", flush=True)
-    return done.returncode, states
+    for target in TARGETS:
+        started = time.monotonic()
+        done = subprocess.run(
+            [str(rasp), "run", target],
+            cwd=project,
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+        took = time.monotonic() - started
+        said = done.stdout + done.stderr
+        for line in said.splitlines():
+            words = line.split()
+            if len(words) > 1 and words[1] in TASKS:
+                states[words[1]] = words[-1] == "cached"
+        print(said)
+        print(f"took {took:.3f} s, exit code {done.returncode}", flush=True)
+        codes.append(done.returncode)
+    return max(codes, key=abs), states
 
 
 def program(folder, name, real):
@@ -184,7 +188,7 @@ def read(rasp, work):
         ("another gcc", "gcc", None, ("compile",)),
         ("another browser", "google-chrome", None, ("brew", "film")),
         ("another ffprobe", "ffprobe", None, ("brew", "film")),
-        ("another deno", "deno", None, ("tools", "pour")),
+        ("another deno", "deno", None, ("lint", "brew", "tools", "pour")),
         (
             "another install script",
             None,
