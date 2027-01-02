@@ -148,12 +148,23 @@ fn arrays_stay_long_where_php_reads_no_short_ones() {
     for (constraint, wanted) in [
         ("^5.3.2 || ^7.0 || ^8.0", source),
         ("^5.4 || ^8.0", "<?php\n$list = [1];\n"),
+        ("<8.1", source),
+        ("*", source),
     ] {
         let manifest = format!("{{\"require\": {{\"php\": \"{constraint}\"}}}}");
         let (_dir, root) = project(&[("composer.json", &manifest), ("a.php", source)]);
         let output = run_fix(&root);
         let text = std::fs::read_to_string(root.join("a.php")).unwrap();
         assert_eq!(text, wanted, "{constraint}: {output:?}");
+        let above = "{\"require\": {\"php\": \"^8.2\"}}";
+        let (_dir, root) = project(&[
+            ("composer.json", above),
+            ("pkg/composer.json", &manifest),
+            ("pkg/a.php", source),
+        ]);
+        let output = run_fix(&root);
+        let text = std::fs::read_to_string(root.join("pkg/a.php")).unwrap();
+        assert_eq!(text, wanted, "{constraint} below ^8.2: {output:?}");
     }
 }
 
