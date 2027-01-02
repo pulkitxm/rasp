@@ -5,8 +5,8 @@ use oxc_span::SourceType;
 use crate::loader::JavaScriptSource;
 
 use super::{
-    AttributeValue, COMMENT_END, COMMENT_START, SCRIPT_END, SCRIPT_START, find_attribute,
-    find_script_closing_angle, find_script_start,
+    AttributeValue, COMMENT_END, COMMENT_START, SCRIPT_START, find_attribute,
+    find_script_closing_angle, find_script_end, find_script_start,
 };
 
 const ASTRO_SPLIT: &str = "---";
@@ -40,16 +40,13 @@ impl<'a> AstroPartialLoader<'a> {
     /// Parse `---` frontmatter block
     #[expect(clippy::cast_possible_truncation)]
     fn parse_frontmatter(&self) -> Option<(JavaScriptSource, usize)> {
+        let start = self.opening_fence()?;
         let split_finder = Finder::new(ASTRO_SPLIT);
-        let mut offsets = split_finder
-            .find_iter(self.source_text.as_bytes())
-            .filter(|offset| self.is_fence(*offset));
-
-        let start = offsets.next()?;
-        if !self.source_text[..start].chars().all(char::is_whitespace) {
-            return None;
-        }
-        let end = offsets.next()?;
+        let code = start + ASTRO_SPLIT.len();
+        let end = split_finder
+            .find_iter(&self.source_text.as_bytes()[code..])
+            .map(|offset| code + offset)
+            .find(|offset| self.is_fence(*offset))?;
 
         let Ok(start) = u32::try_from(start) else {
             return None;
@@ -63,6 +60,15 @@ impl<'a> AstroPartialLoader<'a> {
         let frontmatter = JavaScriptSource::partial(SourceType::ts(), start, end);
 
         Some((frontmatter, end as usize + ASTRO_SPLIT.len()))
+    }
+
+    fn opening_fence(&self) -> Option<usize> {
+        let mut rest = self.source_text.trim_start_matches('\u{feff}').trim_start();
+        while let Some(comment) = rest.strip_prefix(COMMENT_START) {
+            let end = comment.find(COMMENT_END)?;
+            rest = comment[end + COMMENT_END.len()..].trim_start();
+        }
+        rest.starts_with(ASTRO_SPLIT).then(|| self.source_text.len() - rest.len())
     }
 
     fn is_fence(&self, offset: usize) -> bool {
@@ -83,7 +89,6 @@ impl<'a> AstroPartialLoader<'a> {
     /// <https://docs.astro.build/en/guides/client-side-scripts/#using-script-in-astro>
     fn parse_scripts(&self, start: usize) -> Vec<JavaScriptSource> {
         let script_start_finder = Finder::new(SCRIPT_START);
-        let script_end_finder = Finder::new(SCRIPT_END);
         let comment_start_finder = FinderRev::new(COMMENT_START);
         let comment_end_finder = Finder::new(COMMENT_END);
 
@@ -120,11 +125,9 @@ impl<'a> AstroPartialLoader<'a> {
             }) {
                 js_end = pointer;
             // find "</script>" if no self closing tag was found
-            } else if let Some(offset) =
-                script_end_finder.find(&self.source_text.as_bytes()[pointer..])
-            {
+            } else if let Some((offset, end)) = find_script_end(&self.source_text[pointer..]) {
                 js_end = pointer + offset;
-                pointer += offset + SCRIPT_END.len();
+                pointer += end;
             } else {
                 break;
             }

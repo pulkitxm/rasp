@@ -5,8 +5,8 @@ use oxc_span::SourceType;
 use crate::frameworks::FrameworkOptions;
 
 use super::{
-    COMMENT_END, COMMENT_START, JavaScriptSource, SCRIPT_END, SCRIPT_START,
-    find_script_closing_angle, find_script_start,
+    COMMENT_END, COMMENT_START, JavaScriptSource, SCRIPT_START, find_script_closing_angle,
+    find_script_end, find_script_start,
 };
 
 pub struct VuePartialLoader<'a> {
@@ -58,7 +58,8 @@ impl<'a> VuePartialLoader<'a> {
         )?;
 
         // skip `<script-`
-        if !self.source_text[*pointer..].starts_with([' ', '>']) {
+        if !self.source_text[*pointer..].starts_with(|c: char| c.is_ascii_whitespace() || c == '>')
+        {
             return self.parse_script(pointer);
         }
 
@@ -85,10 +86,9 @@ impl<'a> VuePartialLoader<'a> {
         let js_start = *pointer;
 
         // find "</script>"
-        let script_end_finder: Finder<'_> = Finder::new(SCRIPT_END);
-        let offset = script_end_finder.find(&self.source_text.as_bytes()[*pointer..])?;
+        let (offset, end) = find_script_end(&self.source_text[*pointer..])?;
         let js_end = *pointer + offset;
-        *pointer += offset + SCRIPT_END.len();
+        *pointer += end;
 
         // NOTE: loader checked that source_text.len() is less than u32::MAX
         #[expect(clippy::cast_possible_truncation)]

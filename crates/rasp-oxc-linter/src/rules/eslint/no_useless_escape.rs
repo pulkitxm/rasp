@@ -15,6 +15,7 @@ use oxc_span::Span;
 use crate::{
     AstNode,
     context::LintContext,
+    loader::LINT_PARTIAL_LOADER_EXTENSIONS,
     rule::{DefaultRuleConfig, Rule},
 };
 
@@ -160,9 +161,16 @@ fn is_within_jsx_attribute(id: NodeId, ctx: &LintContext) -> bool {
 #[expect(clippy::cast_possible_truncation)]
 fn check(ctx: &LintContext<'_>, node_id: NodeId, start: u32, offsets: &[usize]) {
     let source_text = ctx.source_text();
+    let is_in_page = ctx
+        .file_extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| LINT_PARTIAL_LOADER_EXTENSIONS.contains(&ext));
     for offset in offsets {
         let offset = start as usize + offset;
         let c = source_text[offset..].chars().next().unwrap();
+        if is_in_page && matches!(c, '/' | '!') && source_text[..offset].ends_with("<\\") {
+            continue;
+        }
         let offset = offset as u32;
         let len = c.len_utf8() as u32;
 

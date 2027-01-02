@@ -5,8 +5,8 @@ use oxc_span::SourceType;
 use crate::loader::JavaScriptSource;
 
 use super::{
-    AttributeValue, COMMENT_END, COMMENT_START, SCRIPT_END, SCRIPT_START, find_attribute,
-    find_script_closing_angle, find_script_start,
+    AttributeValue, COMMENT_END, COMMENT_START, SCRIPT_START, find_attribute,
+    find_script_closing_angle, find_script_end, find_script_start,
 };
 
 pub struct SveltePartialLoader<'a> {
@@ -46,7 +46,6 @@ impl<'a> SveltePartialLoader<'a> {
     /// Find the next `<script>` block, starting at offset `pointer`, and advance `pointer` past it.
     fn parse_script(&self, pointer: &mut usize) -> Option<JavaScriptSource> {
         let script_start_finder = Finder::new(SCRIPT_START);
-        let script_end_finder = Finder::new(SCRIPT_END);
         let comment_start_finder = FinderRev::new(COMMENT_START);
         let comment_end_finder: Finder<'_> = Finder::new(COMMENT_END);
         loop {
@@ -86,9 +85,9 @@ impl<'a> SveltePartialLoader<'a> {
             let js_start = *pointer;
 
             // find "</script>"
-            let offset = script_end_finder.find(&self.source_text.as_bytes()[*pointer..])?;
+            let (offset, end) = find_script_end(&self.source_text[*pointer..])?;
             let js_end = *pointer + offset;
-            *pointer += offset + SCRIPT_END.len();
+            *pointer += end;
 
             // NOTE: loader checked that source_text.len() is less than u32::MAX
             #[expect(clippy::cast_possible_truncation)]

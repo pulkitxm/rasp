@@ -1,4 +1,4 @@
-use memchr::{memmem::Finder, memmem::FinderRev};
+use memchr::memmem::{self, Finder, FinderRev};
 use oxc_span::VALID_EXTENSIONS;
 
 use crate::loader::JavaScriptSource;
@@ -11,7 +11,7 @@ pub use svelte::SveltePartialLoader;
 pub use vue::VuePartialLoader;
 
 const SCRIPT_START: &str = "<script";
-const SCRIPT_END: &str = "</script>";
+const SCRIPT_CLOSE: &str = "</script";
 const COMMENT_START: &str = "<!--";
 const COMMENT_END: &str = "-->";
 
@@ -131,11 +131,9 @@ fn find_script_start(
         new_pointer +=
             script_start_finder.find(&source_text.as_bytes()[new_pointer..])? + SCRIPT_START.len();
 
-        if let Some(offset) = comment_start_finder.rfind(&source_text.as_bytes()[..new_pointer]) {
-            if comment_end_finder
-                .find(&source_text.as_bytes()[offset + COMMENT_START.len()..new_pointer])
-                .is_some()
-            {
+        let passed = &source_text.as_bytes()[pointer..new_pointer];
+        if let Some(offset) = comment_start_finder.rfind(passed) {
+            if comment_end_finder.find(&passed[offset + COMMENT_START.len()..]).is_some() {
                 break;
             }
         } else {
@@ -144,6 +142,16 @@ fn find_script_start(
     }
 
     Some(new_pointer - pointer)
+}
+
+fn find_script_end(text: &str) -> Option<(usize, usize)> {
+    memmem::find_iter(text.as_bytes(), SCRIPT_CLOSE).find_map(|start| {
+        let rest = &text[start + SCRIPT_CLOSE.len()..];
+        if !rest.starts_with(|c: char| c.is_ascii_whitespace() || matches!(c, '>' | '/')) {
+            return None;
+        }
+        Some((start, start + SCRIPT_CLOSE.len() + rest.find('>')? + 1))
+    })
 }
 
 enum AttributeValue<'a> {
