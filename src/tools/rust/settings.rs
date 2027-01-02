@@ -100,6 +100,29 @@ pub(super) fn missed_by_clippy(workspace: &Workspace, stdout: &str) -> bool {
         })
 }
 
+pub(super) fn missed_by_cargo(workspace: &Workspace, stdout: &str) -> bool {
+    let members: BTreeSet<&str> = (workspace.packages.iter())
+        .map(|package| &*package.id)
+        .collect();
+    let is_old = |list: &PathBuf| {
+        let Some(text) = rasp_write::own_text(list) else {
+            return false;
+        };
+        sources(&text)
+            .map(|file| workspace.root.join(file))
+            .any(|file| crate::cache::changed_after(&file, list))
+    };
+    stdout
+        .lines()
+        .filter(|line| line.contains("\"fresh\":true"))
+        .filter_map(|line| serde_json::from_str::<Event>(line).ok())
+        .filter(|event| event.reason == "compiler-artifact" && members.contains(&*event.package_id))
+        .any(|event| {
+            let mut lists = event.filenames.iter().flat_map(|file| dep_infos(file));
+            lists.any(|list| is_old(&list))
+        })
+}
+
 fn flags(value: Option<&toml::Value>) -> Vec<String> {
     match value {
         Some(toml::Value::String(flags)) => words(flags),

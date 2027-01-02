@@ -194,6 +194,15 @@ pub(crate) fn changed_since(path: &Path, time: SystemTime) -> bool {
         .is_none_or(|stamp| is_after(stamp.modified.max(stamp.changed), nanos(time)))
 }
 
+pub(crate) fn changed_after(path: &Path, other: &Path) -> bool {
+    let last = |path: &Path| {
+        let meta = std::fs::metadata(path).ok()?;
+        let stamp = stamp(path, &meta)?;
+        Some(stamp.modified.max(stamp.changed))
+    };
+    last(path).is_some_and(|changed| last(other).is_some_and(|other| changed > other))
+}
+
 const fn is_after(changed: i64, time: i64) -> bool {
     let tick = if changed % 1_000_000_000 == 0 {
         2_000_000_000
