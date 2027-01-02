@@ -202,6 +202,39 @@ fn a_fix_that_can_change_what_code_does_is_only_a_suggestion() {
 }
 
 #[test]
+fn a_fix_that_would_no_longer_parse_is_not_offered() {
+    for (rule, text) in [
+        (
+            "useWhile",
+            "for (; more() // there is more\n;) {\n  work();\n}\n",
+        ),
+        (
+            "useArrowFunction",
+            "run(function (shop) // the shop\n{\n  return 1;\n});\n",
+        ),
+        ("useLiteralKeys", "export const shop = { ['a\"b']: 1 };\n"),
+        ("useLiteralKeys", "1['toString']();\n"),
+        (
+            "useMathMinMax",
+            "export const most = one > two // both\n  ? one // first\n  : two;\n",
+        ),
+        (
+            "useOptionalChain",
+            "export const text = (shop || {}).sign`open`;\n",
+        ),
+    ] {
+        let repo = Repo::new(rule, "");
+        repo.write("a.js", text);
+        for args in [&["--fix"][..], &["--fix", "--fix-suggestions"]] {
+            let output = repo.lint(args);
+            let said = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(output.status.code(), Some(1), "{rule}\n{said}");
+            assert_eq!(repo.read("a.js"), text, "{rule}");
+        }
+    }
+}
+
+#[test]
 fn a_fix_that_keeps_what_code_does_is_written_by_fix_alone() {
     for (rule, file, before, after) in [
         (

@@ -27,9 +27,9 @@ use biome_analyze::{
 use biome_aria::AriaRoles;
 use biome_diagnostics::{Diagnostic, PrintDescription};
 use biome_js_parser::JsParserOptions;
-use biome_js_syntax::{AnyJsRoot, JsLanguage, JsSyntaxKind, JsSyntaxToken};
+use biome_js_syntax::{AnyJsRoot, JsLanguage, JsSyntaxKind, JsSyntaxNode, JsSyntaxToken};
 use biome_languages::javascript::LanguageVariant;
-use biome_rowan::{AstNode, BatchMutation, TextRange};
+use biome_rowan::{AstNode, BatchMutation, TextRange, TextSize};
 use camino::Utf8Path;
 use serde_json::Value;
 
@@ -255,6 +255,19 @@ fn is_a_statement_of_its_own(root: &AnyJsRoot, signal: &dyn AnalyzerSignal<JsLan
     })
 }
 
+fn still_parses(after: &JsSyntaxNode, start: usize, source: JsFileSource) -> bool {
+    let Ok(start) = u32::try_from(start).map(TextSize::from) else {
+        return false;
+    };
+    let around = after
+        .children()
+        .flat_map(|list| list.children())
+        .find(|item| item.text_range_with_trivia().contains_inclusive(start));
+    let text = around.as_ref().unwrap_or(after).to_string();
+    let options = JsParserOptions::default().with_parse_class_parameter_decorators();
+    !biome_js_parser::parse(&text, source, options).has_errors()
+}
+
 pub fn organizer_options(options: &Value) -> Result<OrganizeImportsOptions, String> {
     rules::read(options)
 }
@@ -292,7 +305,8 @@ pub fn problems(
                 let is_safe = KEEPS_BEHAVIOUR.contains(&rule.rule_name())
                     && !is_a_statement_of_its_own(&root, signal);
                 let after = action.mutation.commit();
-                changed(text, &after.to_string(), is_safe)
+                let change = changed(text, &after.to_string(), is_safe)?;
+                still_parses(&after, change.start, source).then_some(change)
             });
         found.extend(problem(signal, fix));
     });
