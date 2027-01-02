@@ -327,3 +327,29 @@ fn every_settings_file_at_the_top_is_named() {
         assert!(out.contains(said), "{said} is missing:\n{out}");
     }
 }
+
+#[test]
+fn a_merge_key_in_yaml_counts_as_it_does_for_the_old_tool() {
+    let prettier = "overrides:\n  - files: \"*.md\"\n    options: &wide\n      semi: false\n  - files: \"*.ts\"\n    options:\n      <<: *wide\n      singleQuote: true\n";
+    let eslint = "overrides:\n  - files: [\"*.js\"]\n    rules: &all\n      no-console: error\nrules:\n  <<: *all\n  eqeqeq: error\n";
+    let repo = Repo::new(&[
+        (".prettierrc.yaml", prettier),
+        (".eslintrc.yml", eslint),
+        ("a.ts", "export const a = 'b'\n"),
+    ]);
+    let before = repo.rasp(&["fmt", "--check"]);
+    assert!(before.contains("0 files need formatting"), "{before}");
+    let out = repo.migrate();
+    let settings = repo.settings();
+    let options = &settings["fmt"]["overrides"][1]["options"];
+    assert_eq!(options["semi"].as_bool(), Some(false), "{out}");
+    assert_eq!(options["single_quote"].as_bool(), Some(true), "{out}");
+    let rules = settings["lint"]["javascript"]["rules"].as_table().unwrap();
+    assert!(
+        rules.contains_key("no-console") && rules.contains_key("eqeqeq"),
+        "{out}"
+    );
+    for gone in [".prettierrc.yaml", ".eslintrc.yml"] {
+        assert!(!repo.exists(gone), "{gone} is still there:\n{out}");
+    }
+}

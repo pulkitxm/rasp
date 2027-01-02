@@ -1425,11 +1425,11 @@ fn read_value(path: &Path) -> Result<Value> {
         "json" | "json5" | "jsonc" => {
             crate::deep_json::from_str(&text).map_err(anyhow::Error::from)
         }
-        "yaml" | "yml" => serde_yaml_ng::from_str(&text).map_err(anyhow::Error::from),
+        "yaml" | "yml" => crate::merged_yaml::from_str(&text).map_err(anyhow::Error::from),
         "toml" => toml::from_str(&text).map_err(anyhow::Error::from),
         _ => serde_json::from_str(&text)
             .map_err(anyhow::Error::from)
-            .or_else(|_| serde_yaml_ng::from_str(&text).map_err(anyhow::Error::from)),
+            .or_else(|_| crate::merged_yaml::from_str(&text).map_err(anyhow::Error::from)),
     };
     parsed.with_context(|| format!("invalid config {}", path.display()))
 }

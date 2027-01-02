@@ -627,11 +627,11 @@ fn without_comments(text: &str) -> std::borrow::Cow<'_, str> {
 }
 
 fn parse_legacy(name: &str, text: &str) -> Result<Json> {
-    let yaml = || serde_yaml_ng::from_str::<Json>(text).with_context(|| format!("invalid {name}"));
+    let yaml = || crate::merged_yaml::from_str(text).with_context(|| format!("invalid {name}"));
     match name {
         ".eslintrc.yaml" | ".eslintrc.yml" => yaml(),
         ".eslintrc" => crate::deep_json::from_str(text)
-            .or_else(|_| serde_yaml_ng::from_str(&without_comments(text)).or_else(|_| yaml())),
+            .or_else(|_| crate::merged_yaml::from_str(&without_comments(text)).or_else(|_| yaml())),
         _ => crate::deep_json::from_str(text).with_context(|| format!("invalid {name}")),
     }
 }
