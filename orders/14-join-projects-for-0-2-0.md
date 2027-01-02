@@ -7,3 +7,5 @@ For each: take it when its WORK-REPORT.md ends with READY, or when its newest st
 After each branch: build, clippy, the tests of both areas. At the end the whole test suite and scripts/bench.py count (limit 3 % against origin/main).
 Known decisions: of battle-fixes hold 38f59c317 back when it is not proven with the real converter; docs-for-0-2-0 comes in last, because it describes the others, and every sentence about something that stays out goes out as well; packages: nothing that publishes is started, only tested dry.
 Push wip-join-projects-for-0-2-0 after every branch that is in, with a table in WORK-REPORT.md: branch, commit, in or out, why, tests. Take what is ready by 18:00 UTC today, finish by 20:00 UTC.
+
+Also take in patches/nothing-removed-with-half-read-knip-settings.patch of origin/wip-stranger-tries-0-1-11: without it, deadcode --fix --allow-remove-files deletes files in use when a knip.ts computes its lists. Run its tests, and both clippy jobs also for the build without the optional languages.
