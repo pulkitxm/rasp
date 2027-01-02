@@ -933,3 +933,32 @@ fn a_drawing_with_a_name_needs_no_title() {
         ],
     );
 }
+
+#[test]
+fn a_language_tag_has_many_forms() {
+    nothing_found(
+        "html-valid-lang",
+        &[
+            "<html lang=\"en\"></html>\n",
+            "<html lang=\"en-us\"></html>\n",
+            "<html lang=\"es-419\"></html>\n",
+            "<html lang=\"de-DE-1996\"></html>\n",
+            "<html lang=\"haw\"></html>\n",
+            "<html lang=\"zh-cmn-Hans\"></html>\n",
+            "<html lang=\"sr-Latn-RS\"></html>\n",
+            "<html lang=\"en-US-x-tea\"></html>\n",
+            "<html lang=\"\"></html>\n",
+        ],
+    );
+    each_found(
+        "html-valid-lang",
+        &[
+            ("<html lang=\"us\"></html>\n", "1:12"),
+            ("<html lang=\"tea-cup-pot-milk\"></html>\n", "1:12"),
+            ("<html lang=\"en-XX\"></html>\n", "1:12"),
+            ("<html lang=\"en-Teaa\"></html>\n", "1:12"),
+            ("<html lang=\"en_US\"></html>\n", "1:12"),
+            ("<html lang=\"en-tea1\"></html>\n", "1:12"),
+        ],
+    );
+}
