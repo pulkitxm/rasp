@@ -103,7 +103,7 @@ const guide: CommandGuide = {
               ],
               [
                 "Rust",
-                "`cargo clippy --workspace --all-targets --keep-going`, with `--locked` when `Cargo.lock` is tracked",
+                "`cargo clippy --workspace --all-targets --keep-going`, with `--locked` when `Cargo.lock` is tracked, and with `--exclude` for a member whose files `[files] exclude` leaves out",
                 "toolchain",
                 "`clippy/eq_op`, `rustc/unused_variables`, `cargo/lockfile`",
               ],
