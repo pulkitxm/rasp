@@ -13,7 +13,7 @@ use super::arguments;
 use super::config::GIT_HOOKS;
 use super::config::{Conventional, HookCommand, HookConfig, Hooks, Skip, SkipWhen};
 use super::git;
-use crate::config;
+use crate::config::{self, RuleSetting};
 use crate::write::Seen;
 
 #[derive(Debug)]
@@ -1381,11 +1381,20 @@ fn known_pre_commit(id: &str, args: &[String]) -> Option<Mapped> {
         "detect-private-key" | "detect-aws-credentials" => {
             Mapped::Command(rasp_check("secrets", false))
         }
-        "check-added-large-files" => {
+        LARGE_FILES => {
             Mapped::Command("rasp check --deny-warnings --rule max-file-size {files}".to_owned())
         }
         "conventional-pre-commit" | "commitizen" | "commitlint" => Mapped::Conventional,
         _ => return None,
+    })
+}
+
+const LARGE_FILES: &str = "check-added-large-files";
+
+fn sets_a_size(top: &Path) -> bool {
+    config::load(top, None).is_ok_and(|loaded| {
+        let setting = loaded.config.setting("max-file-size");
+        matches!(setting, Some(RuleSetting::Table(table)) if table.options.contains_key("max_bytes"))
     })
 }
 
@@ -1534,6 +1543,11 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
                         && (*mapped == Mapped::Conventional || !adds_to_the_tool(spec, &id))
                 })
             };
+            if id == LARGE_FILES && mapped.is_some() && !sets_a_size(top) {
+                migration.note(format!(
+                    "{LARGE_FILES}: pre-commit stops a file over 500 KB, and rasp one over 1 MiB; for the old limit, set `max-file-size = {{ max_bytes = 512000 }}` under [rules] in rasp.toml, which counts for `rasp check` too"
+                ));
+            }
             for stage in &stages {
                 let Some(hook) = stage_hook(stage) else {
                     migration.lose(format!(
