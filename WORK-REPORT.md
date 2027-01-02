@@ -1,4 +1,4 @@
-State: in progress (13:48), numbers marked with @@ follow.
+State: in progress (13:55), numbers marked with @@ follow.
 
 Branch `js-rules-check`, on top of 5a9b02bf (`one-settings-file-and-more-rules`).
 Checked: the 35 rules `biome/<name>` that are new there, `no-comments`, `todo-comments`,
@@ -53,7 +53,7 @@ examples on purpose, `OTHER_THAN_BIOME` in the test lists the three places.
 | noDuplicateParameters | 7 | 2 | 4 | 0 | 4 / 0 | 2 | none | none |
 | noDynamicNamespaceImportAccess | 91 | 90 | 0 | 0 | 0 / 0 | 15 | none | none |
 | noEvolvingTypes | 5858 | 5760 | 0 | 0 | 0 / 0 | 15 | none | none |
-| noFlatMapIdentity | 6 | 2 | 4 | 0 | 0 / 0 | 6 | suggestion | async, generator, namespace, iterator and stream reported; type arguments left behind |
+| noFlatMapIdentity | 6 | 2 | 4 | 0 | 0 / 0 | 6 | suggestion | async, generator, namespace and iterator reported; type arguments left behind |
 | noForIn | 4481 | 4266 | 3 | 0 | 3 / 0 | 15 | none | none |
 | noGlobalDirnameFilename | 3899 | 1967 | 1679 | 0 | 0 / 204 | 15 | suggestion | reported in CommonJS; repair wrote import.meta where it does not exist |
 | noImplicitAnyLet | 3470 | 3400 | 0 | 0 | 0 / 0 | 15 | none | none |
@@ -65,7 +65,7 @@ examples on purpose, `OTHER_THAN_BIOME` in the test lists the three places.
 | noSecrets | 77572 | 76912 | 4 | 0 | 82 / 78 | 15 | none | none |
 | noStringCaseMismatch | 0 | 0 | 0 | 0 | 0 / 0 | 0 | suggestion | null and escapes; missed a letter after an escape; quotes broken |
 | noSuspiciousSemicolonInJsx | 10 | 8 | 0 | 0 | 0 / 0 | 8 | none | semicolon after text in braces |
-| noSvgWithoutTitle | 1483 | 1479 | 1 | 0 | 0 / 0 | 15 | none | title on the same line not seen; message |
+| noSvgWithoutTitle | 1483 | 1479 | 1 | 0 | 0 / 0 | 15 | none | title on the same line or in braces not seen; message |
 | noThisInStatic | 1649 | 1644 | 2 | 0 | 2 / 0 | 15 | suggestion | super.method(), shadowed name, computed name |
 | noUnnecessaryTemplateExpression | 16 | 16 | 0 | 0 | 0 / 0 | 15 | suggestion | new octal escape |
 | noUnusedTemplateLiteral | 24152 | 24227 | 0 | 148 | 3 / 52 | 15 | safe | none |
@@ -95,7 +95,13 @@ examples on purpose, `OTHER_THAN_BIOME` in the test lists the three places.
 - The differences that are left are meant: `useStrictMode`, `noRedundantUseStrict` and
   `noGlobalDirnameFilename` in CommonJS scripts, `useArrowFunction` on constructors,
   `useSingleJsDocAsterisk` on lists, `useOptionalChain` where a value is set, and
-  `noSvgWithoutTitle` with a title on the same line.
+  `noSvgWithoutTitle` with a title in braces. The findings of `noUnusedTemplateLiteral` and
+  `noProcessGlobal` that only rasp has stand in `.yarn/sdks`, a folder that Biome skips. The
+  few others that only Biome has stand in code that is broken on purpose, in the tests of
+  parsers.
+- The comparison ran before the last two small repairs, in `noSuspiciousSemicolonInJsx` (one
+  finding fewer, in the documentation of Strapi) and a part of `useExportType` that was taken
+  back (no finding in these projects).
 
 ## What proves the repairs
 
