@@ -392,7 +392,7 @@ fn guard() {
     oxc_linter::choose_rules_with(oxc_linter::ChosenRules {
         of_file: |path| chosen::of(path)?.scripts(),
         everywhere: || chosen::everywhere()?.scripts(),
-        in_places: || chosen::in_places()?.scripts(),
+        turned_on: |files| chosen::turned_on(files)?.scripts(),
     });
     skip_files_with(crate::skipped::too_large);
     if details::wanted() {

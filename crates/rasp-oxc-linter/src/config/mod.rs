@@ -15,7 +15,7 @@ mod oxlintrc;
 pub mod plugins;
 mod rules;
 mod settings;
-pub use chosen::{ChosenRules, choose_rules_with, chosen_rules_need_modules};
+pub use chosen::{ChosenRules, TurnedOn, choose_rules_with, chosen_rules_in};
 pub use config_builder::{ConfigBuilderError, ConfigStoreBuilder};
 pub use config_store::{Config, ConfigStore, ResolvedLinterState};
 pub use env::OxlintEnv;
@@ -81,10 +81,7 @@ impl From<Oxlintrc> for LintConfig {
             globals,
             path: Some(path),
             options,
-            metadata: Arc::new(ConfigFileMetadata {
-                schema,
-                ignore_patterns,
-            }),
+            metadata: Arc::new(ConfigFileMetadata { schema, ignore_patterns }),
         }
     }
 }
@@ -103,9 +100,7 @@ mod test {
 
     #[test]
     fn test_from_file() {
-        let fixture_path = env::current_dir()
-            .unwrap()
-            .join("fixtures/eslint_config.json");
+        let fixture_path = env::current_dir().unwrap().join("fixtures/eslint_config.json");
         let config = Oxlintrc::from_file(&fixture_path).unwrap();
         assert!(!config.rules.is_empty());
         assert!(config.path.ends_with("fixtures/eslint_config.json"));
@@ -143,20 +138,10 @@ mod test {
         }));
         assert!(config.is_ok());
 
-        let Oxlintrc {
-            rules,
-            settings,
-            env,
-            globals,
-            ..
-        } = config.unwrap();
+        let Oxlintrc { rules, settings, env, globals, .. } = config.unwrap();
         assert!(!rules.is_empty());
         assert_eq!(
-            settings
-                .jsx_a11y
-                .polymorphic_prop_name
-                .as_ref()
-                .map(CompactStr::as_str),
+            settings.jsx_a11y.polymorphic_prop_name.as_ref().map(CompactStr::as_str),
             Some("role")
         );
         assert_eq!(env.iter().count(), 1);
@@ -194,9 +179,8 @@ mod test {
 
     #[test]
     fn test_vitest_rule_replace() {
-        let fixture_path: std::path::PathBuf = env::current_dir()
-            .unwrap()
-            .join("fixtures/eslint_config_vitest_replace.json");
+        let fixture_path: std::path::PathBuf =
+            env::current_dir().unwrap().join("fixtures/eslint_config_vitest_replace.json");
         let config = Oxlintrc::from_file(&fixture_path).unwrap();
         let mut set = FxHashMap::default();
         let mut external_rules_for_override = FxHashMap::default();

@@ -166,10 +166,7 @@ impl Config {
             options,
             metadata,
         } = self.base.config.as_ref();
-        let ConfigFileMetadata {
-            schema,
-            ignore_patterns,
-        } = metadata.as_ref();
+        let ConfigFileMetadata { schema, ignore_patterns } = metadata.as_ref();
         let mut overrides = OxlintOverrides::default();
         overrides.extend(self.overrides.iter().map(|override_config| OxlintOverride {
             files: override_config.files.clone(),
@@ -218,9 +215,7 @@ impl Config {
             .path
             .as_ref()
             .and_then(|config_path| {
-                config_path
-                    .parent()
-                    .map(|parent| path.strip_prefix(parent).unwrap_or(path))
+                config_path.parent().map(|parent| path.strip_prefix(parent).unwrap_or(path))
             })
             .unwrap_or(path);
 
@@ -305,9 +300,7 @@ impl Config {
                             None
                         }
                     }) {
-                        rules
-                            .entry(rule)
-                            .or_insert_with(|| RuleConfig::new(*severity));
+                        rules.entry(rule).or_insert_with(|| RuleConfig::new(*severity));
                     }
                     configured_plugins |= unconfigured_plugins;
                 }
@@ -390,19 +383,22 @@ impl ConfigStore {
         external_plugin_store: ExternalPluginStore,
     ) -> Self {
         if let Some(everywhere) = chosen::everywhere() {
-            let rules = chosen::with_levels(
-                &base_config.base.rules,
-                &base_config.base_rules,
-                &everywhere,
-            );
+            let rules =
+                chosen::with_levels(&base_config.base.rules, &base_config.base_rules, &everywhere);
             base_config.base.rules = Arc::from(rules);
         }
         Self {
             base: base_config,
             nested_configs,
             external_plugin_store: Arc::new(external_plugin_store),
-            chosen_typed_rules: chosen::typed(),
+            chosen_typed_rules: Vec::new(),
         }
+    }
+
+    #[must_use]
+    pub fn with_chosen_typed_rules(mut self, names: Vec<String>) -> Self {
+        self.chosen_typed_rules = names;
+        self
     }
 
     /// Serializes the built root configuration.
@@ -421,12 +417,7 @@ impl ConfigStore {
         }
 
         let mut builtin_rules = if type_aware_enabled {
-            self.base
-                .base
-                .rules
-                .iter()
-                .map(|(rule, _)| rule.clone())
-                .collect::<FxHashSet<_>>()
+            self.base.base.rules.iter().map(|(rule, _)| rule.clone()).collect::<FxHashSet<_>>()
         } else {
             self.base
                 .base
@@ -470,10 +461,7 @@ impl ConfigStore {
         let mut names: Vec<String> = std::iter::once(&self.base)
             .chain(self.nested_configs.values())
             .flat_map(|config| {
-                let overridden = config
-                    .overrides
-                    .iter()
-                    .flat_map(|it| &it.rules.builtin_rules);
+                let overridden = config.overrides.iter().flat_map(|it| &it.rules.builtin_rules);
                 config.base.rules.iter().chain(overridden)
             })
             .filter(|(rule, config)| rule.is_tsgolint_rule() && config.severity.is_warn_deny())
@@ -489,22 +477,16 @@ impl ConfigStore {
         if !self.chosen_typed_rules.is_empty() {
             return true;
         }
-        std::iter::once(&self.base)
-            .chain(self.nested_configs.values())
-            .any(|config| {
-                config
-                    .base
-                    .rules
-                    .iter()
-                    .any(|(rule, _)| rule.is_tsgolint_rule())
-                    || config.overrides.iter().any(|overridden| {
-                        overridden.rules.builtin_rules.iter().any(|(rule, config)| {
-                            config.severity.is_warn_deny() && rule.is_tsgolint_rule()
-                        }) || overridden
-                            .plugins
-                            .is_some_and(|plugins| config.adds_tsgolint_rules(plugins, overridden))
-                    })
-            })
+        std::iter::once(&self.base).chain(self.nested_configs.values()).any(|config| {
+            config.base.rules.iter().any(|(rule, _)| rule.is_tsgolint_rule())
+                || config.overrides.iter().any(|overridden| {
+                    overridden.rules.builtin_rules.iter().any(|(rule, config)| {
+                        config.severity.is_warn_deny() && rule.is_tsgolint_rule()
+                    }) || overridden
+                        .plugins
+                        .is_some_and(|plugins| config.adds_tsgolint_rules(plugins, overridden))
+                })
+        })
     }
 
     /// Whether type-aware linting is enabled in the root config.
@@ -529,21 +511,12 @@ impl ConfigStore {
 
     /// The severity for reporting unused disable directives, if set in the root config.
     pub fn report_unused_disable_directives(&self) -> Option<AllowWarnDeny> {
-        self.base
-            .base
-            .config
-            .options
-            .report_unused_disable_directives
+        self.base.base.config.options.report_unused_disable_directives
     }
 
     /// Whether eslint-style disable directives are respected.
     pub fn respect_eslint_disable_directives(&self) -> bool {
-        self.base
-            .base
-            .config
-            .options
-            .respect_eslint_disable_directives
-            .unwrap_or(true)
+        self.base.base.config.options.respect_eslint_disable_directives.unwrap_or(true)
     }
 
     pub(crate) fn get_related_config(&self, path: &Path) -> &Config {
@@ -581,8 +554,7 @@ impl ConfigStore {
         &self,
         external_rule_id: ExternalRuleId,
     ) -> (/* plugin name */ &str, /* rule name */ &str) {
-        self.external_plugin_store
-            .resolve_plugin_rule_names(external_rule_id)
+        self.external_plugin_store.resolve_plugin_rule_names(external_rule_id)
     }
 
     pub fn external_plugin_store(&self) -> &ExternalPluginStore {
@@ -644,10 +616,7 @@ mod test {
             exclude_files: GlobSet::default(),
             plugins: None,
             globals: None,
-            rules: ResolvedOxlintOverrideRules {
-                builtin_rules: vec![],
-                external_rules: vec![],
-            },
+            rules: ResolvedOxlintOverrideRules { builtin_rules: vec![], external_rules: vec![] },
         }]);
         let store = ConfigStore::new(
             Config::new(
@@ -666,10 +635,7 @@ mod test {
 
         assert_eq!(rules_for_source_file.rules.len(), 1);
         assert_eq!(rules_for_test_file.rules.len(), 1);
-        assert_eq!(
-            rules_for_test_file.rules[0].0.id(),
-            rules_for_source_file.rules[0].0.id()
-        );
+        assert_eq!(rules_for_test_file.rules[0].0.id(), rules_for_source_file.rules[0].0.id());
     }
 
     /// adding plugins but no rules is a no-op
@@ -689,10 +655,7 @@ mod test {
                     | LintPlugins::JSX_A11Y,
             ),
             globals: None,
-            rules: ResolvedOxlintOverrideRules {
-                builtin_rules: vec![],
-                external_rules: vec![],
-            },
+            rules: ResolvedOxlintOverrideRules { builtin_rules: vec![], external_rules: vec![] },
         }]);
         let store = ConfigStore::new(
             Config::new(
@@ -711,10 +674,7 @@ mod test {
 
         assert_eq!(rules_for_source_file.rules.len(), 1);
         assert_eq!(rules_for_test_file.rules.len(), 1);
-        assert_eq!(
-            rules_for_test_file.rules[0].0.id(),
-            rules_for_source_file.rules[0].0.id()
-        );
+        assert_eq!(rules_for_test_file.rules[0].0.id(), rules_for_source_file.rules[0].0.id());
     }
 
     #[test]
@@ -791,20 +751,8 @@ mod test {
         assert_eq!(store.resolve("App.tsx".as_ref()).rules.len(), 1);
         assert_eq!(store.resolve("src/App.tsx".as_ref()).rules.len(), 2);
         assert_eq!(store.resolve("src/App.ts".as_ref()).rules.len(), 2);
-        assert_eq!(
-            store
-                .resolve("src/foo/bar/baz/App.tsx".as_ref())
-                .rules
-                .len(),
-            2
-        );
-        assert_eq!(
-            store
-                .resolve("src/foo/bar/baz/App.spec.tsx".as_ref())
-                .rules
-                .len(),
-            2
-        );
+        assert_eq!(store.resolve("src/foo/bar/baz/App.tsx".as_ref()).rules.len(), 2);
+        assert_eq!(store.resolve("src/foo/bar/baz/App.spec.tsx".as_ref()).rules.len(), 2);
     }
 
     #[test]
@@ -983,10 +931,7 @@ mod test {
 
     #[test]
     fn test_add_plugins() {
-        let base_config = LintConfig {
-            plugins: LintPlugins::IMPORT,
-            ..Default::default()
-        };
+        let base_config = LintConfig { plugins: LintPlugins::IMPORT, ..Default::default() };
         let overrides = ResolvedOxlintOverrides::new(vec![
             ResolvedOxlintOverride {
                 external_plugins: None,
@@ -1015,13 +960,7 @@ mod test {
         ]);
 
         let store = ConfigStore::new(
-            Config::new(
-                vec![],
-                vec![],
-                OxlintCategories::default(),
-                base_config,
-                overrides,
-            ),
+            Config::new(vec![], vec![], OxlintCategories::default(), base_config, overrides),
             FxHashMap::default(),
             ExternalPluginStore::default(),
         );
@@ -1038,18 +977,12 @@ mod test {
         assert_eq!(app.plugins, LintPlugins::IMPORT | LintPlugins::TYPESCRIPT);
 
         let app = store.resolve("App.tsx".as_ref()).config;
-        assert_eq!(
-            app.plugins,
-            LintPlugins::IMPORT | LintPlugins::REACT | LintPlugins::TYPESCRIPT
-        );
+        assert_eq!(app.plugins, LintPlugins::IMPORT | LintPlugins::REACT | LintPlugins::TYPESCRIPT);
     }
 
     #[test]
     fn test_add_env() {
-        let base_config = LintConfig {
-            plugins: LintPlugins::ESLINT,
-            ..Default::default()
-        };
+        let base_config = LintConfig { plugins: LintPlugins::ESLINT, ..Default::default() };
         let overrides = ResolvedOxlintOverrides::new(vec![ResolvedOxlintOverride {
             external_plugins: None,
             env: Some(OxlintEnv::from_iter(["es2024".to_string()])),
@@ -1057,20 +990,11 @@ mod test {
             exclude_files: GlobSet::default(),
             plugins: None,
             globals: None,
-            rules: ResolvedOxlintOverrideRules {
-                builtin_rules: vec![],
-                external_rules: vec![],
-            },
+            rules: ResolvedOxlintOverrideRules { builtin_rules: vec![], external_rules: vec![] },
         }]);
 
         let store = ConfigStore::new(
-            Config::new(
-                vec![],
-                vec![],
-                OxlintCategories::default(),
-                base_config,
-                overrides,
-            ),
+            Config::new(vec![], vec![], OxlintCategories::default(), base_config, overrides),
             FxHashMap::default(),
             ExternalPluginStore::default(),
         );
@@ -1082,10 +1006,8 @@ mod test {
 
     #[test]
     fn test_replace_env() {
-        let base_config = LintConfig {
-            env: OxlintEnv::from_iter(["es2024".into()]),
-            ..Default::default()
-        };
+        let base_config =
+            LintConfig { env: OxlintEnv::from_iter(["es2024".into()]), ..Default::default() };
         let overrides = ResolvedOxlintOverrides::new(vec![ResolvedOxlintOverride {
             external_plugins: None,
             files: GlobSet::new(vec!["*.tsx"]),
@@ -1093,20 +1015,11 @@ mod test {
             env: Some(from_json!({ "es2024": false })),
             plugins: None,
             globals: None,
-            rules: ResolvedOxlintOverrideRules {
-                builtin_rules: vec![],
-                external_rules: vec![],
-            },
+            rules: ResolvedOxlintOverrideRules { builtin_rules: vec![], external_rules: vec![] },
         }]);
 
         let store = ConfigStore::new(
-            Config::new(
-                vec![],
-                vec![],
-                OxlintCategories::default(),
-                base_config,
-                overrides,
-            ),
+            Config::new(vec![], vec![], OxlintCategories::default(), base_config, overrides),
             FxHashMap::default(),
             ExternalPluginStore::default(),
         );
@@ -1118,10 +1031,7 @@ mod test {
 
     #[test]
     fn test_add_globals() {
-        let base_config = LintConfig {
-            plugins: LintPlugins::ESLINT,
-            ..Default::default()
-        };
+        let base_config = LintConfig { plugins: LintPlugins::ESLINT, ..Default::default() };
 
         let overrides = ResolvedOxlintOverrides::new(vec![ResolvedOxlintOverride {
             external_plugins: None,
@@ -1130,20 +1040,11 @@ mod test {
             env: None,
             plugins: None,
             globals: Some(from_json!({ "React": "readonly", "Secret": "writable" })),
-            rules: ResolvedOxlintOverrideRules {
-                builtin_rules: vec![],
-                external_rules: vec![],
-            },
+            rules: ResolvedOxlintOverrideRules { builtin_rules: vec![], external_rules: vec![] },
         }]);
 
         let store = ConfigStore::new(
-            Config::new(
-                vec![],
-                vec![],
-                OxlintCategories::default(),
-                base_config,
-                overrides,
-            ),
+            Config::new(vec![], vec![], OxlintCategories::default(), base_config, overrides),
             FxHashMap::default(),
             ExternalPluginStore::default(),
         );
@@ -1170,9 +1071,7 @@ mod test {
             vec!["no-debugger".into()],
         );
 
-        let rule_id = external_plugin_store
-            .lookup_rule_id("custom", "no-debugger")
-            .unwrap();
+        let rule_id = external_plugin_store.lookup_rule_id("custom", "no-debugger").unwrap();
 
         let overrides = ResolvedOxlintOverrides::new(vec![ResolvedOxlintOverride {
             external_plugins: None,
@@ -1181,10 +1080,7 @@ mod test {
             env: None,
             plugins: None,
             globals: None,
-            rules: ResolvedOxlintOverrideRules {
-                builtin_rules: vec![],
-                external_rules: vec![],
-            },
+            rules: ResolvedOxlintOverrideRules { builtin_rules: vec![], external_rules: vec![] },
         }]);
 
         let store = ConfigStore::new(
@@ -1223,20 +1119,11 @@ mod test {
             env: None,
             plugins: None,
             globals: Some(from_json!({ "React": "off", "Secret": "off" })),
-            rules: ResolvedOxlintOverrideRules {
-                builtin_rules: vec![],
-                external_rules: vec![],
-            },
+            rules: ResolvedOxlintOverrideRules { builtin_rules: vec![], external_rules: vec![] },
         }]);
 
         let store = ConfigStore::new(
-            Config::new(
-                vec![],
-                vec![],
-                OxlintCategories::default(),
-                base_config,
-                overrides,
-            ),
+            Config::new(vec![], vec![], OxlintCategories::default(), base_config, overrides),
             FxHashMap::default(),
             ExternalPluginStore::default(),
         );
@@ -1374,10 +1261,7 @@ mod test {
             exclude_files: GlobSet::default(),
             plugins: Some(LintPlugins::REACT),
             globals: None,
-            rules: ResolvedOxlintOverrideRules {
-                builtin_rules: vec![],
-                external_rules: vec![],
-            },
+            rules: ResolvedOxlintOverrideRules { builtin_rules: vec![], external_rules: vec![] },
         }]);
 
         let store = ConfigStore::new(
@@ -1390,15 +1274,10 @@ mod test {
         let rules_for_tsx = store.resolve("App.tsx".as_ref());
 
         // Check that react rules are present (categories were applied to the new plugin)
-        let has_react_rules = rules_for_tsx
-            .rules
-            .iter()
-            .any(|(rule, _)| rule.plugin_name() == "react");
+        let has_react_rules =
+            rules_for_tsx.rules.iter().any(|(rule, _)| rule.plugin_name() == "react");
 
-        assert!(
-            has_react_rules,
-            "React rules should be enabled by categories for new plugin"
-        );
+        assert!(has_react_rules, "React rules should be enabled by categories for new plugin");
     }
 
     #[test]
@@ -1500,10 +1379,7 @@ mod test {
             exclude_files: GlobSet::default(),
             plugins: Some(LintPlugins::TYPESCRIPT),
             globals: None,
-            rules: ResolvedOxlintOverrideRules {
-                builtin_rules: vec![],
-                external_rules: vec![],
-            },
+            rules: ResolvedOxlintOverrideRules { builtin_rules: vec![], external_rules: vec![] },
         }]);
 
         let store = ConfigStore::new(
@@ -1531,10 +1407,7 @@ mod test {
         let base_config = LintConfig::default();
 
         let base_rules = vec![
-            (
-                RuleEnum::EslintCurly(EslintCurly::default()),
-                RuleConfig::new(AllowWarnDeny::Deny),
-            ),
+            (RuleEnum::EslintCurly(EslintCurly::default()), RuleConfig::new(AllowWarnDeny::Deny)),
             (
                 // This is a type-aware, tsgolint rule
                 RuleEnum::TypescriptNoMisusedPromises(TypescriptNoMisusedPromises::default()),
@@ -1550,11 +1423,8 @@ mod test {
             ResolvedOxlintOverrides::new(vec![]),
         );
 
-        let store = ConfigStore::new(
-            base.clone(),
-            FxHashMap::default(),
-            ExternalPluginStore::default(),
-        );
+        let store =
+            ConfigStore::new(base.clone(), FxHashMap::default(), ExternalPluginStore::default());
 
         let mut nested_configs = FxHashMap::default();
         // Then add another so we have more than just the base config here.
@@ -1589,11 +1459,7 @@ mod test {
         )];
         let base = Config::new(
             base_rules,
-            vec![(
-                ExternalRuleId::from_usize(1),
-                ExternalOptionsId::NONE,
-                AllowWarnDeny::Warn,
-            )],
+            vec![(ExternalRuleId::from_usize(1), ExternalOptionsId::NONE, AllowWarnDeny::Warn)],
             OxlintCategories::default(),
             base_config,
             ResolvedOxlintOverrides::new(vec![]),
@@ -1619,10 +1485,8 @@ mod test {
 
         // Base config has external rule with options A, severity warn
         let base_external_rule_id = store.lookup_rule_id("custom", "my-rule").unwrap();
-        let base_options_id = store.add_options(
-            ExternalRuleId::DUMMY,
-            &smallvec![serde_json::json!({ "opt": "A" })],
-        );
+        let base_options_id =
+            store.add_options(ExternalRuleId::DUMMY, &smallvec![serde_json::json!({ "opt": "A" })]);
 
         let base = Config::new(
             vec![],
@@ -1670,10 +1534,7 @@ mod test {
             vec![],
             OxlintCategories::default(),
             LintConfig {
-                options: OxlintOptions {
-                    type_aware: Some(true),
-                    ..OxlintOptions::default()
-                },
+                options: OxlintOptions { type_aware: Some(true), ..OxlintOptions::default() },
                 ..LintConfig::default()
             },
             ResolvedOxlintOverrides::new(vec![]),
@@ -1702,10 +1563,7 @@ mod test {
             vec![],
             OxlintCategories::default(),
             LintConfig {
-                options: OxlintOptions {
-                    type_check: Some(true),
-                    ..OxlintOptions::default()
-                },
+                options: OxlintOptions { type_check: Some(true), ..OxlintOptions::default() },
                 ..LintConfig::default()
             },
             ResolvedOxlintOverrides::new(vec![]),
@@ -1734,10 +1592,7 @@ mod test {
             vec![],
             OxlintCategories::default(),
             LintConfig {
-                options: OxlintOptions {
-                    deny_warnings: Some(true),
-                    ..OxlintOptions::default()
-                },
+                options: OxlintOptions { deny_warnings: Some(true), ..OxlintOptions::default() },
                 ..LintConfig::default()
             },
             ResolvedOxlintOverrides::new(vec![]),
@@ -1775,10 +1630,7 @@ mod test {
             ResolvedOxlintOverrides::new(vec![]),
         );
         let store = ConfigStore::new(base, FxHashMap::default(), ExternalPluginStore::default());
-        assert_eq!(
-            store.report_unused_disable_directives(),
-            Some(AllowWarnDeny::Warn)
-        );
+        assert_eq!(store.report_unused_disable_directives(), Some(AllowWarnDeny::Warn));
     }
 
     #[test]
@@ -1801,10 +1653,7 @@ mod test {
             vec![],
             OxlintCategories::default(),
             LintConfig {
-                options: OxlintOptions {
-                    max_warnings: Some(3),
-                    ..OxlintOptions::default()
-                },
+                options: OxlintOptions { max_warnings: Some(3), ..OxlintOptions::default() },
                 ..LintConfig::default()
             },
             ResolvedOxlintOverrides::new(vec![]),
@@ -1903,14 +1752,8 @@ mod test {
         }))
         .unwrap();
         let configs = [
-            Oxlintrc {
-                extends: vec![path],
-                ..root.clone()
-            },
-            Oxlintrc {
-                extends_configs: vec![base.clone()],
-                ..root.clone()
-            },
+            Oxlintrc { extends: vec![path], ..root.clone() },
+            Oxlintrc { extends_configs: vec![base.clone()], ..root.clone() },
             Oxlintrc {
                 extends_configs: vec![Oxlintrc {
                     extends_configs: vec![base],
@@ -1925,10 +1768,7 @@ mod test {
                 let mut store = ExternalPluginStore::default();
                 let config = ConfigStoreBuilder::from_oxlintrc(
                     false,
-                    Oxlintrc {
-                        schema: schema.clone(),
-                        ..oxlintrc.clone()
-                    },
+                    Oxlintrc { schema: schema.clone(), ..oxlintrc.clone() },
                     None,
                     &mut store,
                     None,
@@ -1965,19 +1805,10 @@ mod test {
         }))
         .unwrap();
         let configs = [
+            Oxlintrc { extends: vec![path], ..root.clone() },
+            Oxlintrc { extends_configs: vec![base.clone()], ..root.clone() },
             Oxlintrc {
-                extends: vec![path],
-                ..root.clone()
-            },
-            Oxlintrc {
-                extends_configs: vec![base.clone()],
-                ..root.clone()
-            },
-            Oxlintrc {
-                extends_configs: vec![Oxlintrc {
-                    extends_configs: vec![base],
-                    ..root
-                }],
+                extends_configs: vec![Oxlintrc { extends_configs: vec![base], ..root }],
                 ..Oxlintrc::default()
             },
         ];
@@ -2046,10 +1877,7 @@ mod test {
                 "custom/my-rule": ["deny", ["nested"], null, true, 3]
             })
         );
-        assert_eq!(
-            printed["overrides"][1]["rules"],
-            json!({ "custom/my-rule": "allow" })
-        );
+        assert_eq!(printed["overrides"][1]["rules"], json!({ "custom/my-rule": "allow" }));
     }
 
     #[test]
@@ -2088,55 +1916,23 @@ mod test {
         );
 
         for (path, severity, options) in [
-            (
-                "file.js",
-                AllowWarnDeny::Deny,
-                Some(json!([{ "allow": ["warn"] }])),
-            ),
-            (
-                "file.ts",
-                AllowWarnDeny::Warn,
-                Some(json!([{ "allow": ["info"] }])),
-            ),
-            (
-                "file.skip.ts",
-                AllowWarnDeny::Deny,
-                Some(json!([{ "allow": ["warn"] }])),
-            ),
-            (
-                "file.test.ts",
-                AllowWarnDeny::Deny,
-                Some(json!([{ "allow": ["error"] }])),
-            ),
+            ("file.js", AllowWarnDeny::Deny, Some(json!([{ "allow": ["warn"] }]))),
+            ("file.ts", AllowWarnDeny::Warn, Some(json!([{ "allow": ["info"] }]))),
+            ("file.skip.ts", AllowWarnDeny::Deny, Some(json!([{ "allow": ["warn"] }]))),
+            ("file.test.ts", AllowWarnDeny::Deny, Some(json!([{ "allow": ["error"] }]))),
             ("file.defaults.ts", AllowWarnDeny::Warn, None),
             ("file.reenabled.ts", AllowWarnDeny::Warn, None),
-            (
-                "nested/file.ts",
-                AllowWarnDeny::Deny,
-                Some(json!([{ "allow": ["debug"] }])),
-            ),
+            ("nested/file.ts", AllowWarnDeny::Deny, Some(json!([{ "allow": ["debug"] }]))),
         ] {
             let resolved = store.resolve(Path::new(path));
-            let (_, config) = resolved
-                .rules
-                .iter()
-                .find(|(rule, _)| rule.name() == "no-console")
-                .unwrap();
+            let (_, config) =
+                resolved.rules.iter().find(|(rule, _)| rule.name() == "no-console").unwrap();
             assert_eq!(config.severity, severity, "{path}");
-            assert_eq!(
-                config.options.as_deref().map(|options| json!(options)),
-                options,
-                "{path}"
-            );
+            assert_eq!(config.options.as_deref().map(|options| json!(options)), options, "{path}");
         }
 
         let disabled = store.resolve(Path::new("file.disabled.ts"));
-        assert!(
-            !disabled
-                .rules
-                .iter()
-                .any(|(rule, _)| rule.name() == "no-console")
-        );
+        assert!(!disabled.rules.iter().any(|(rule, _)| rule.name() == "no-console"));
     }
 
     #[test]
@@ -2161,33 +1957,21 @@ mod test {
 
         let regular = config.apply_overrides(Path::new("src/app.js"));
         assert!(
-            regular
-                .rules
-                .iter()
-                .any(|(rule, _)| rule.name() == "no-var"),
+            regular.rules.iter().any(|(rule, _)| rule.name() == "no-var"),
             "first override should apply to regular JS files"
         );
         assert!(
-            regular
-                .rules
-                .iter()
-                .any(|(rule, _)| rule.name() == "no-console"),
+            regular.rules.iter().any(|(rule, _)| rule.name() == "no-console"),
             "second override should apply to regular JS files"
         );
 
         let generated = config.apply_overrides(Path::new("src/app.generated.js"));
         assert!(
-            !generated
-                .rules
-                .iter()
-                .any(|(rule, _)| rule.name() == "no-var"),
+            !generated.rules.iter().any(|(rule, _)| rule.name() == "no-var"),
             "excludeFiles should exclude only the override where it is declared"
         );
         assert!(
-            generated
-                .rules
-                .iter()
-                .any(|(rule, _)| rule.name() == "no-console"),
+            generated.rules.iter().any(|(rule, _)| rule.name() == "no-console"),
             "excludeFiles should not globally ignore the file"
         );
     }
@@ -2197,10 +1981,7 @@ mod test {
         // ESLINT = 0 (bitflag value 0) causes `unconfigured_plugins.contains(ESLINT)`
         // to always return true, incorrectly including eslint rules when applying
         // categories to newly added plugins.
-        let base_config = LintConfig {
-            plugins: LintPlugins::default(),
-            ..LintConfig::default()
-        };
+        let base_config = LintConfig { plugins: LintPlugins::default(), ..LintConfig::default() };
 
         let mut categories = OxlintCategories::default();
         categories.insert(RuleCategory::Suspicious, AllowWarnDeny::Warn);
@@ -2217,10 +1998,7 @@ mod test {
             exclude_files: GlobSet::default(),
             plugins: Some(LintPlugins::IMPORT),
             globals: None,
-            rules: ResolvedOxlintOverrideRules {
-                builtin_rules: vec![],
-                external_rules: vec![],
-            },
+            rules: ResolvedOxlintOverrideRules { builtin_rules: vec![], external_rules: vec![] },
         }]);
 
         let store = ConfigStore::new(
@@ -2237,11 +2015,8 @@ mod test {
             .iter()
             .filter(|(rule, _)| rule.plugin_name() == "eslint")
             .count();
-        let eslint_rules_with = with_override
-            .rules
-            .iter()
-            .filter(|(rule, _)| rule.plugin_name() == "eslint")
-            .count();
+        let eslint_rules_with =
+            with_override.rules.iter().filter(|(rule, _)| rule.plugin_name() == "eslint").count();
 
         assert_eq!(
             eslint_rules_without, eslint_rules_with,
@@ -2273,10 +2048,8 @@ mod test {
 
         let resolved = config.apply_overrides("testfile.ts".as_ref());
 
-        let no_unused_vars = resolved
-            .rules
-            .iter()
-            .find(|(rule, _)| rule.name() == "no-unused-vars");
+        let no_unused_vars =
+            resolved.rules.iter().find(|(rule, _)| rule.name() == "no-unused-vars");
 
         assert!(
             no_unused_vars.is_none(),
