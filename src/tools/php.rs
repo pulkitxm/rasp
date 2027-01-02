@@ -75,14 +75,13 @@ fn names_a_php(dir: &Path) -> bool {
 
 pub(super) fn project_version(
     dir: &Path,
+    workspace: &Path,
     fallback: Option<&str>,
 ) -> Result<Option<String>, LeftAlone> {
     let configured = std::env::var_os("MAGO_PHP_VERSION").is_some()
-        || dir.ancestors().any(|dir| {
-            MAGO_CONFIGS
-                .iter()
-                .any(|name| rasp_write::is_there(&dir.join(name)))
-        });
+        || MAGO_CONFIGS
+            .iter()
+            .any(|name| rasp_write::is_there(&workspace.join(name)));
     if configured {
         return Ok(None);
     }
@@ -91,7 +90,8 @@ pub(super) fn project_version(
 
 fn given(dir: &Path, fallback: Option<&str>) -> Result<Given> {
     let dir = std::path::absolute(dir)?;
-    let version = project_version(&dir, fallback).unwrap_or_else(|_| fallback.map(str::to_owned));
+    let version =
+        project_version(&dir, &dir, fallback).unwrap_or_else(|_| fallback.map(str::to_owned));
     Given::read(&dir, version)
 }
 
@@ -376,6 +376,66 @@ fn first_php_that_reads(rule: &str) -> (u32, u32) {
     }
 }
 
+fn keep_the_closing_tag(text: &[u8], edit: &mut Edit) {
+    let removed = text.get(edit.range.clone()).unwrap_or_default();
+    if edit.new_text.is_empty() && removed.trim_ascii_end().ends_with(b"?>") {
+        edit.range.end = edit.range.start + removed.trim_ascii_end().len() - b"?>".len();
+    }
+}
+
+fn frees_a_yield(text: &[u8], edit: &Edit) -> bool {
+    let removed = text.get(edit.range.clone()).unwrap_or_default();
+    let after = text.get(edit.range.end..).unwrap_or_default();
+    let word = after.trim_ascii_start().get(..b"yield".len());
+    removed.ends_with(b"(") && word.is_some_and(|word| word.eq_ignore_ascii_case(b"yield"))
+}
+
+fn first_php_that_reads_all(issue: &Issue, text: &[u8]) -> (u32, u32) {
+    let is_freed = issue.code == "no-redundant-parentheses"
+        && issue.edits.iter().any(|edit| frees_a_yield(text, edit));
+    if is_freed {
+        (7, 0)
+    } else {
+        first_php_that_reads(&issue.code)
+    }
+}
+
+const fn joins(before: u8, after: u8) -> bool {
+    const fn is_word(byte: u8) -> bool {
+        byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'\\') || !byte.is_ascii()
+    }
+    is_word(before) && is_word(after)
+        || matches!((before, after), (b'+', b'+') | (b'-', b'-'))
+        || before == b'.' && after.is_ascii_digit()
+        || before.is_ascii_digit() && after == b'.'
+}
+
+fn append(all: &mut Vec<u8>, piece: &[u8], was_apart: bool) {
+    let ends = all.last().zip(piece.first());
+    if was_apart && ends.is_some_and(|(before, after)| joins(*before, *after)) {
+        all.push(b' ');
+    }
+    all.extend(piece);
+}
+
+fn with_edits(text: &[u8], mut edits: Vec<Edit>) -> Vec<u8> {
+    edits.sort_by_key(|edit| (edit.range.start, edit.range.end));
+    let mut all = Vec::with_capacity(text.len());
+    let mut past = 0;
+    let mut was_apart = false;
+    for edit in edits {
+        let kept = text.get(past..edit.range.start).unwrap_or_default();
+        append(&mut all, kept, was_apart);
+        was_apart &= kept.is_empty();
+        let removed = text.get(edit.range.clone()).unwrap_or_default();
+        was_apart |= matches!(removed.trim_ascii(), b"(" | b")" | b"[" | b"]");
+        append(&mut all, &edit.new_text, was_apart);
+        past = edit.range.end;
+    }
+    append(&mut all, text.get(past..).unwrap_or_default(), was_apart);
+    all
+}
+
 fn keeps_the_rest(rule: &str, path: &Path, text: &[u8], edit: &Edit) -> bool {
     let (Some(before), Some(removed), Some(after)) = (
         text.get(..edit.range.start),
@@ -391,6 +451,9 @@ fn keeps_the_rest(rule: &str, path: &Path, text: &[u8], edit: &Edit) -> bool {
         }
         "no-redundant-use" => !path.to_string_lossy().ends_with(".blade.php"),
         "braced-string-interpolation" => !goes_on_with_a_property(after),
+        "combine-consecutive-issets" => {
+            edit.new_text != b"," || !before.trim_ascii_end().ends_with(b",")
+        }
         _ => true,
     };
     is_sound && (!holds_comment(removed) || holds_comment(&edit.new_text))
@@ -404,11 +467,15 @@ fn corrected(dir: &Path, offered: Vec<Issue>, texts: Texts) -> Vec<Corrected> {
         .collect();
     let mut chosen: HashMap<PathBuf, (usize, Vec<Edit>)> = HashMap::new();
     let mut oldest: HashMap<PathBuf, Option<(u32, u32)>> = HashMap::new();
-    for issue in offered.into_iter().filter(|issue| !issue.edits.is_empty()) {
+    for mut issue in offered.into_iter().filter(|issue| !issue.edits.is_empty()) {
         let Ok(path) = std::fs::canonicalize(dir.join(&issue.name)) else {
             continue;
         };
-        if let Some((_, text)) = texts.get(&path).filter(|_| !unparsed.contains(&path))
+        let text = texts.get(&path).filter(|_| !unparsed.contains(&path));
+        for edit in text.iter().flat_map(|_| &mut issue.edits) {
+            keep_the_closing_tag(text.map_or(&[], |(_, text)| text), edit);
+        }
+        if let Some((_, text)) = text
             && text.len() == issue.size
             && let Some(folder) = path.parent()
             && oldest
@@ -418,7 +485,7 @@ fn corrected(dir: &Path, offered: Vec<Issue>, texts: Texts) -> Vec<Corrected> {
                     Ok(None) if !names_a_php(folder) => None,
                     Ok(None) | Err(_) => Some((0, 0)),
                 })
-                .is_none_or(|version| version >= first_php_that_reads(&issue.code))
+                .is_none_or(|version| version >= first_php_that_reads_all(&issue, text))
             && issue
                 .edits
                 .iter()
@@ -430,12 +497,8 @@ fn corrected(dir: &Path, offered: Vec<Issue>, texts: Texts) -> Vec<Corrected> {
     texts
         .into_iter()
         .filter_map(|(found, (path, before))| {
-            let (problems, mut edits) = chosen.remove(&found)?;
-            edits.sort_by_key(|edit| std::cmp::Reverse((edit.range.start, edit.range.end)));
-            let mut after = before.clone();
-            for edit in edits {
-                drop(after.splice(edit.range, edit.new_text));
-            }
+            let (problems, edits) = chosen.remove(&found)?;
+            let after = with_edits(&before, edits);
             Some(Corrected {
                 path,
                 before,
@@ -504,11 +567,12 @@ fn has_a_nul_at(text: &[u8], found: &[&Found]) -> bool {
         return false;
     }
     let lines: Vec<&[u8]> = text.split(|byte| *byte == b'\n').collect();
-    let byte = |one: &Found| {
+    let sign = |one: &Found| {
         let line = lines.get(one.line.checked_sub(1)?)?;
-        line.get(one.column.checked_sub(1)?).copied()
+        let line = String::from_utf8_lossy(line);
+        line.chars().nth(one.column.checked_sub(1)?)
     };
-    found.iter().any(|one| byte(one) == Some(0))
+    found.iter().any(|one| sign(one) == Some('\0'))
 }
 
 fn lint_folder(root: &Path, dir: &Path, files: &[PathBuf]) -> Result<Linted> {
@@ -527,6 +591,14 @@ fn lint_folder(root: &Path, dir: &Path, files: &[PathBuf]) -> Result<Linted> {
             names,
             Limits::per_batch(names.len()),
         )?;
+        if let Some((path, reason)) = &answer.unread_baseline {
+            crate::skipped::warn(
+                Path::new(path),
+                &format!(
+                    "mago cannot read the baseline {path}, so its problems are shown: {reason}"
+                ),
+            );
+        }
         if let Ok(mut left_out) = left_out.lock() {
             left_out.extend(answer.left_out.iter().map(|name| {
                 let path = crate::engine::relative(root, &dir.join(name));

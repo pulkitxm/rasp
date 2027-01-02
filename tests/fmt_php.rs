@@ -806,3 +806,40 @@ fn a_modifier_for_writing_may_have_any_case() {
         assert!(now.contains(&wanted), "{now}");
     }
 }
+
+#[test]
+fn white_space_that_a_page_prints_at_its_end_stays() {
+    let dir = tempfile::tempdir().unwrap();
+    for source in [
+        "<?php $greeting = \"Dear\"; ?>\n<?= $greeting ?> ",
+        "<p>\n<?php echo 1; ?>\n  ",
+        "main/page  ",
+    ] {
+        write(dir.path(), "a.php", source);
+        let output = rasp(dir.path(), &["a.php"]);
+        assert!(output.status.success(), "{}", text(&output));
+        let after = read(dir.path(), "a.php");
+        let end = |text: &str| text[text.trim_end().len()..].to_owned();
+        assert_eq!(end(&after), end(source), "{after}");
+    }
+}
+
+#[test]
+fn a_yield_keeps_the_parentheses_that_php_5_needs() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = "<?php\n\nfunction all()\n{\n    $x = (yield 1);\n    return  $x;\n}\n";
+    for (php, is_freed) in [("^5.5 || ^7.0", false), ("^7.0", true)] {
+        let manifest = format!("{{\"require\": {{\"php\": \"{php}\"}}}}");
+        write(dir.path(), "composer.json", &manifest);
+        write(dir.path(), "a.php", source);
+        let output = rasp(dir.path(), &["a.php"]);
+        let after = read(dir.path(), "a.php");
+        assert_eq!(
+            after.contains("= yield 1"),
+            is_freed,
+            "{php}: {}",
+            text(&output)
+        );
+        assert!(is_freed || after == source, "{after}");
+    }
+}

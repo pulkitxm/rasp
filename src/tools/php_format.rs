@@ -86,7 +86,7 @@ impl Given {
             .ancestors()
             .find(|dir| local_config(dir).is_some())
             .unwrap_or(dir);
-        Self::read(root, project_version(dir, Some(OLDEST_PHP))?)
+        Self::read(root, project_version(dir, root, Some(OLDEST_PHP))?)
     }
 
     pub(super) fn read(root: &Path, version: Option<String>) -> Result<Self> {
@@ -622,6 +622,13 @@ fn shared_config() -> Option<PathBuf> {
     shared_places().find(|path| rasp_write::is_there(path))
 }
 
+pub(crate) fn above(folder: &Path) -> impl Iterator<Item = PathBuf> {
+    folder.ancestors().skip(1).flat_map(|dir| {
+        let names = MAGO_CONFIGS.into_iter().chain(["composer.json"]);
+        names.map(|name| dir.join(name))
+    })
+}
+
 pub(crate) fn places(files: &[PathBuf]) -> Vec<PathBuf> {
     Above::the(files)
         .dirs
@@ -820,18 +827,26 @@ fn format_here(path: &Path, text: &str, given: &Given) -> Result<String> {
     let mut formatted = with_constants(formatted, &constants, short_tags)?;
     if ends_in_an_open_line(program) {
         formatted.truncate(formatted.trim_ascii_end().len());
+        let shown = text.trim_ascii_end().len();
+        formatted.extend(text.as_bytes().get(shown..).unwrap_or_default());
     }
     if formatted == text.as_bytes() {
         return Ok(text.to_owned());
     }
     let reordered = Reordered::by(&style);
     let before = Meaning::of(&file, program, lexer, reordered);
+    let freed = yields_in_parentheses(program);
     drop(arena);
     let output = File::ephemeral(file.name.clone(), Cow::Owned(formatted));
     let arena = LocalArena::new();
     let written = parse(&arena, &output, short_tags);
     if let Some(error) = written.errors.first() {
         bail!("mago would break this file, so it is left as it is: {error}");
+    }
+    if freed > yields_in_parentheses(written) && settings.php_version < PHPVersion::PHP70 {
+        bail!(
+            "mago would remove the parentheses that PHP 5 needs around a `yield`, so it is left as it is"
+        );
     }
     let after = Meaning::of(&output, written, lexer, reordered);
     if before.code != after.code {
@@ -854,10 +869,24 @@ fn format_here(path: &Path, text: &str, given: &Given) -> Result<String> {
     Ok(String::from_utf8(output.contents.into_owned())?)
 }
 
+fn yields_in_parentheses(program: &Program<'_>) -> usize {
+    let mut pending = vec![Node::Program(program)];
+    let mut found = 0;
+    while let Some(node) = pending.pop() {
+        if let Node::Parenthesized(inner) = node
+            && matches!(inner.expression, Expression::Yield(_))
+        {
+            found += 1;
+        }
+        node.visit_children(|child| pending.push(child));
+    }
+    found
+}
+
 fn ends_in_an_open_line(program: &Program<'_>) -> bool {
     matches!(
         program.statements.last(),
-        Some(Statement::Inline(page)) if page.value.last().is_some_and(|byte| !byte.is_ascii_whitespace())
+        Some(Statement::Inline(page)) if page.value.last().is_some_and(|byte| !matches!(byte, b'\r' | b'\n'))
     )
 }
 

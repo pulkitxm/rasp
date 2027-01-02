@@ -550,3 +550,41 @@ fn a_very_small_number_does_not_stop_the_linter() {
     let found = found(&root);
     assert!(found.iter().any(|one| one.contains("no-eval")), "{found:?}");
 }
+
+#[test]
+fn a_mago_config_above_the_project_does_not_hide_its_php() {
+    let (_dir, root) = project(&[
+        ("mago.toml", ""),
+        ("app/composer.json", "{\"require\": {\"php\": \"^7.4\"}}"),
+        ("app/a.php", "<?php\n\nenum A\n{\n    case B;\n}\n"),
+    ]);
+    let app = root.join("app");
+    std::fs::create_dir(app.join(".git")).unwrap();
+    std::fs::write(app.join("rasp.toml"), "").unwrap();
+    let shown = report(&app).to_string();
+    assert!(shown.contains("PHP 7.4"), "{shown}");
+}
+
+#[test]
+fn a_column_counts_characters() {
+    let line = "$größe = \"äöü😀\"; eval(\"1;\");";
+    let source = format!("<?php\ndeclare(strict_types=1);\n{line}\n");
+    let (_dir, root) = project(&[("a.php", &source)]);
+    assert_eq!(found(&root), ["a.php:3:18 mago/no-eval error"]);
+}
+
+#[test]
+fn a_baseline_that_cannot_be_read_is_named() {
+    for baseline in [None, Some("not = [toml\n")] {
+        let (_dir, root) = project(&[
+            ("mago.toml", "[linter]\nbaseline = \"known.toml\"\n"),
+            ("a.php", EVAL),
+        ]);
+        if let Some(baseline) = baseline {
+            std::fs::write(root.join("known.toml"), baseline).unwrap();
+        }
+        let shown = text(&command(&root, &["."]).output().unwrap());
+        assert!(shown.contains("cannot read the baseline"), "{shown}");
+        assert!(shown.contains("no-eval"), "{shown}");
+    }
+}

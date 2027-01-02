@@ -443,19 +443,50 @@ fn is_of_mago(config: &Path) -> bool {
     name.to_string_lossy().starts_with("mago.")
 }
 
-fn config_folders(folder: &Path, text: &str) -> Vec<PathBuf> {
-    let is_end = |c: char| c.is_whitespace() || "\"'`,()[]{}<>=".contains(c);
-    let names: BTreeSet<&str> = text
-        .split(['"', '\'', '\n'])
-        .chain(text.split(is_end))
-        .filter(|name| !name.is_empty())
-        .collect();
-    names
+fn collect_names(value: &serde_json::Value, found: &mut BTreeSet<String>) {
+    let Some(table) = value.as_object() else {
+        return;
+    };
+    for (key, value) in table {
+        if matches!(key.as_str(), "extends" | "baseline") {
+            let many = value
+                .as_array()
+                .map_or(std::slice::from_ref(value), Vec::as_slice);
+            found.extend(
+                many.iter()
+                    .filter_map(|name| name.as_str().map(str::to_owned)),
+            );
+        } else {
+            collect_names(value, found);
+        }
+    }
+}
+
+fn names_for_mago(path: &Path, text: &str) -> BTreeSet<String> {
+    let extension = path.extension().unwrap_or_default().to_ascii_lowercase();
+    let layer: Option<serde_json::Value> = match extension.to_str() {
+        Some("toml") => toml::from_str(text).ok(),
+        Some("yaml" | "yml") => serde_yaml_ng::from_str(text).ok(),
+        Some("json") => serde_json::from_str(text).ok(),
+        _ => None,
+    };
+    let mut found = BTreeSet::new();
+    collect_names(&layer.unwrap_or_default(), &mut found);
+    found
+}
+
+fn files_for_mago(path: PathBuf) -> Vec<PathBuf> {
+    let files = if path.is_dir() {
+        ENDINGS_OF_SETTINGS
+            .map(|ending| path.join(format!("mago.{ending}")))
+            .to_vec()
+    } else {
+        vec![path]
+    };
+    files
         .into_iter()
-        .map(|name| folder.join(name))
-        .filter(|path| path != folder && path.is_dir())
-        .flat_map(|path| ENDINGS_OF_SETTINGS.map(|ending| path.join(format!("mago.{ending}"))))
-        .filter_map(|path| dunce::canonicalize(path).ok())
+        .filter(|file| file.is_file())
+        .filter_map(|file| dunce::canonicalize(file).ok())
         .collect()
 }
 
@@ -483,12 +514,10 @@ pub(super) fn named_by_settings(settings: Vec<PathBuf>, projects: &[&Path]) -> V
             .filter_map(|name| config_at(folder, name))
             .collect();
         if is_of_mago {
-            paths.extend(config_folders(folder, &text));
-            let beside = projects.iter().flat_map(|project| {
-                let names = names.iter();
-                names.filter_map(|name| config_at(project, name))
-            });
-            paths.extend(beside);
+            let places = projects.iter().copied().chain([folder]);
+            let names = names_for_mago(&file, &text);
+            let named = places.flat_map(|place| names.iter().map(|name| place.join(name)));
+            paths.extend(named.flat_map(files_for_mago));
         }
         for path in paths {
             if found.insert(path.clone()) {

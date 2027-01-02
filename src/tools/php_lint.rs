@@ -61,6 +61,7 @@ struct Asked {
 pub(super) struct Answer {
     pub(super) issues: Vec<Issue>,
     pub(super) left_out: Vec<String>,
+    pub(super) unread_baseline: Option<(String, String)>,
 }
 
 pub(super) fn ask(
@@ -270,8 +271,14 @@ impl Asked {
             external,
         };
         let mut found = run.all(&database)?;
-        if let Some(baseline) = baseline.as_deref().and_then(read_baseline) {
-            found = baseline.filter_issues(found, &database);
+        let mut unread_baseline = None;
+        if let Some(path) = baseline {
+            match read_baseline(&path) {
+                Ok(baseline) => found = baseline.filter_issues(found, &database),
+                Err(reason) => {
+                    unread_baseline = Some((path.display().to_string(), format!("{reason:#}")));
+                }
+            }
         }
         Ok(Answer {
             issues: found
@@ -279,6 +286,7 @@ impl Asked {
                 .filter_map(|issue| told(issue, &database, &names, fails_at))
                 .collect(),
             left_out,
+            unread_baseline,
         })
     }
 
@@ -391,21 +399,17 @@ impl Run<'_> {
     }
 }
 
-fn read_baseline(path: &Path) -> Option<Baseline> {
+fn read_baseline(path: &Path) -> Result<Baseline> {
     #[derive(Deserialize)]
     struct Header {
         #[serde(default)]
         variant: Option<BaselineVariant>,
     }
-    let text = std::fs::read_to_string(path).ok()?;
-    match toml::from_str::<Header>(&text).ok()?.variant {
-        Some(BaselineVariant::Loose) => toml::from_str::<LooseBaseline>(&text)
-            .ok()
-            .map(Baseline::Loose),
-        _ => toml::from_str::<StrictBaseline>(&text)
-            .ok()
-            .map(Baseline::Strict),
-    }
+    let text = std::fs::read_to_string(path)?;
+    Ok(match toml::from_str::<Header>(&text)?.variant {
+        Some(BaselineVariant::Loose) => Baseline::Loose(toml::from_str::<LooseBaseline>(&text)?),
+        _ => Baseline::Strict(toml::from_str::<StrictBaseline>(&text)?),
+    })
 }
 
 fn code_follows(after: &[u8]) -> bool {
@@ -443,10 +447,12 @@ fn told(
     let file = database.get_ref(&place.file_id).ok()?;
     let position = |offset| {
         let line = file.line_number(offset);
-        let start = file.lines.get(usize::try_from(line).ok()?)?;
+        let start = *file.lines.get(usize::try_from(line).ok()?)?;
+        let before = usize::try_from(start).ok()?..usize::try_from(offset).ok()?;
+        let before = file.contents.get(before)?;
         Some(Position {
             line: usize::try_from(line).ok()? + 1,
-            column: usize::try_from(offset - start).ok()? + 1,
+            column: String::from_utf8_lossy(before).chars().count() + 1,
         })
     };
     let edits = issue.edits.get(&place.file_id).into_iter().flatten();

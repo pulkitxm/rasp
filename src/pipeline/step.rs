@@ -149,6 +149,22 @@ fn shared_configs_of_mago() -> std::iter::Empty<(String, PathBuf)> {
     std::iter::empty()
 }
 
+#[cfg(feature = "php")]
+fn configs_above_for_php(node: &Node, files: &[String]) -> Vec<PathBuf> {
+    let has_php = files.iter().any(|file| {
+        let path = node.dir.join(file);
+        crate::tools::linter(&path) == Some(crate::tools::Linter::Mago)
+    });
+    let above = has_php.then(|| crate::tools::php_format::above(&node.dir));
+    let above = above.into_iter().flatten();
+    above.filter(|path| path.is_file()).collect()
+}
+
+#[cfg(not(feature = "php"))]
+const fn configs_above_for_php(_: &Node, _: &[String]) -> Vec<PathBuf> {
+    Vec::new()
+}
+
 fn at_home() -> Vec<(String, PathBuf)> {
     let shared = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
     let home = std::env::home_dir();
@@ -313,8 +329,11 @@ fn named_by_settings(
     let projects: Vec<&Path> = std::iter::once(node.dir.as_path())
         .chain(folders_above(node, loaded))
         .collect();
+    let above = configs_above_for_php(node, files);
+    settings.extend(above.iter().cloned());
     Ok(around::named_by_settings(settings, &projects)
         .into_iter()
+        .chain(above)
         .map(|path| (crate::engine::relative(&loaded.root, &path), path))
         .collect())
 }

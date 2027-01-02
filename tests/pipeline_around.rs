@@ -589,6 +589,21 @@ fn lint_runs_again_when_a_config_that_mago_reads_from_elsewhere_changes() {
             "extends = \"vendor/co/base.toml\"\n",
             "vendor/co/strict/mago.toml",
         ),
+        (
+            "mago.json",
+            "{\"extends\": \"vendor\\/co\"}\n",
+            "vendor/co/mago.toml",
+        ),
+        (
+            "mago.toml",
+            "extends = \"vendor\\u002fco\"\n",
+            "vendor/co/mago.toml",
+        ),
+        (
+            "mago.yaml",
+            "extends: vendor/co co\n",
+            "vendor/co co/mago.toml",
+        ),
         ("README.txt", "a\n", "~/mago.toml"),
         ("README.txt", "a\n", "~/.config/mago.toml"),
     ] {
@@ -629,22 +644,51 @@ fn lint_runs_again_when_a_config_that_mago_reads_from_elsewhere_changes() {
 #[test]
 fn lint_runs_again_when_the_baseline_of_a_shared_config_changes() {
     let home = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
-    let project = project(&[
-        ("rasp.toml", "[tasks.lint]\nstep = \"lint\"\n"),
-        (".gitignore", "vendor\nknown.toml\n"),
-        ("a.php", "<?php\ndeclare(strict_types=1);\neval('1;');\n"),
-        ("mago.toml", "extends = \"vendor/co/mago.toml\"\n"),
+    for name in ["known.toml", "known", "baseline.txt", "mago-baseline.lock"] {
+        let config = format!("[linter]\nbaseline = \"{name}\"\n");
+        let ignored = format!("vendor\n{name}\n");
+        let project = project(&[
+            ("rasp.toml", "[tasks.lint]\nstep = \"lint\"\n"),
+            (".gitignore", &ignored),
+            ("a.php", "<?php\ndeclare(strict_types=1);\neval('1;');\n"),
+            ("mago.toml", "extends = \"vendor/co/mago.toml\"\n"),
+            ("vendor/co/mago.toml", &config),
+        ]);
+        let root = project.path();
+        let known = "variant = \"strict\"\n[[entries.\"a.php\".issues]]\ncode = \"no-eval\"\nstart_line = 2\nend_line = 2\n";
+        write(root, name, known);
+        let first = lint_at_home(root, home.path());
+        assert_eq!(first, (Some(0), false), "{name}");
+        assert_eq!(lint_at_home(root, home.path()), (Some(0), true), "{name}");
+        write(root, name, "variant = \"strict\"\n");
+        assert_eq!(lint_at_home(root, home.path()), (Some(1), false), "{name}");
+    }
+}
+
+#[test]
+fn fmt_runs_again_when_a_config_above_the_repository_changes() {
+    for (name, before, after) in [
+        ("mago.toml", "", "[formatter]\nuse-tabs = true\n"),
         (
-            "vendor/co/mago.toml",
-            "[linter]\nbaseline = \"known.toml\"\n",
+            "composer.json",
+            "{\"require\": {\"php\": \"^8.0\"}}",
+            "{\"require\": {\"php\": \"^7.2\"}}",
         ),
-    ]);
-    let root = project.path();
-    let known = "variant = \"strict\"\n[[entries.\"a.php\".issues]]\ncode = \"no-eval\"\nstart_line = 2\nend_line = 2\n";
-    write(root, "known.toml", known);
-    let first = lint_at_home(root, home.path());
-    assert_eq!(first, (Some(0), false));
-    assert_eq!(lint_at_home(root, home.path()), (Some(0), true));
-    write(root, "known.toml", "variant = \"strict\"\n");
-    assert_eq!(lint_at_home(root, home.path()), (Some(1), false));
+    ] {
+        let project = project(&[
+            (name, before),
+            ("app/rasp.toml", "[tasks.fmt]\nstep = \"fmt\"\n"),
+            (
+                "app/a.php",
+                "<?php\n\nfunction add(\n    int $the_first_of_the_two_numbers_to_add_together,\n    int $the_second_of_the_two_numbers_to_add_together,\n): int {\n    return $the_first_of_the_two_numbers_to_add_together;\n}\n",
+            ),
+        ]);
+        let root = project.path().join("app");
+        std::fs::create_dir_all(root.join(".git")).unwrap_or_else(|error| panic!("{error}"));
+        passes(&root, "fmt", false);
+        passes(&root, "fmt", true);
+        write(project.path(), name, after);
+        let (code, shown) = run(&root, "fmt");
+        assert_eq!(code, Some(1), "{name}: {shown}");
+    }
 }
