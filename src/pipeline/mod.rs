@@ -38,7 +38,7 @@ use self::config::Step;
 use self::exec::Finished;
 use self::graph::Node;
 pub(crate) use self::graph::{Graph, validate};
-use self::kept::{Hashes, Steps};
+use self::kept::{Hashes, Made, Seen, Steps};
 use self::scene::{Look, Scene, Witness};
 use self::secrets::Secrets;
 pub(crate) use self::serve::Servers;
@@ -1090,7 +1090,31 @@ struct Scheduler<'a> {
     files: Files,
     witness: Witness,
     scenes: BTreeMap<usize, Vec<(Arc<Hashed>, Scene)>>,
-    made: BTreeMap<usize, Vec<PathBuf>>,
+    made: BTreeMap<usize, Made>,
+    made_before: BTreeMap<usize, MadeBefore>,
+}
+
+#[derive(Debug)]
+struct MadeBefore {
+    dir: PathBuf,
+    own: Reads,
+    seen: Vec<(usize, Seen)>,
+}
+
+impl MadeBefore {
+    fn first_change(&self, before: &Seen, now: &Seen) -> Option<String> {
+        if Arc::ptr_eq(before, now) {
+            return None;
+        }
+        let pairs = before.iter().zip(now.iter());
+        let mut changed = pairs.filter(|(before, now)| before != now);
+        changed.find_map(|((path, _), _)| {
+            let inner = path.strip_prefix(&self.dir).ok();
+            let name = inner.map(|name| name.to_string_lossy().replace('\\', "/"));
+            let is_own = name.is_some_and(|name| self.own.file(&name));
+            (!is_own).then(|| inner.unwrap_or(path).display().to_string())
+        })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1251,17 +1275,6 @@ impl Scheduler<'_> {
         if chooses_sql {
             others.extend(content.choosers.iter().cloned());
         }
-        let own = Reads::new(&wanted.outputs, &[], false)?;
-        let made = self
-            .with_deps(&[index], |_| true)
-            .into_iter()
-            .filter_map(|dep| self.made.get(&dep))
-            .flatten()
-            .filter(|path| {
-                let name = path.strip_prefix(&node.dir);
-                !name.is_ok_and(|name| own.file(&name.to_string_lossy().replace('\\', "/")))
-            });
-        others.extend(scene::looks(made.cloned()));
         let around =
             step_of(node).map(|step| step::files_around(node, step, self.loaded, &content.files));
         let compared = compared_files(node, self.loaded, &content);
@@ -1300,11 +1313,16 @@ impl Scheduler<'_> {
             scenes.push((wanted, scene));
         }
         drop(self.scenes.insert(index, scenes));
+        let made_before = self.made_before(index, node)?;
+        drop(self.made_before.insert(index, made_before));
         Ok(())
     }
 
     fn doubt(&mut self, index: usize, passing: &[PathBuf]) -> Option<String> {
         let scenes = self.scenes.remove(&index)?;
+        if let Some(path) = self.changed_output(index) {
+            return Some(path);
+        }
         let found = scenes.iter().filter_map(|(wanted, scene)| {
             let now = self.hashes.get(wanted).map(Arc::clone);
             Some((
@@ -1313,6 +1331,29 @@ impl Scheduler<'_> {
             ))
         });
         self.witness.first_doubt(found, passing)
+    }
+
+    fn made_before(&mut self, index: usize, node: &Node) -> Result<MadeBefore> {
+        let round = self.hashes.round();
+        let mut seen = Vec::new();
+        for earlier in self.with_deps(&[index], |_| true) {
+            let made = self.made.get_mut(&earlier).filter(|made| !made.is_empty());
+            seen.extend(made.map(|made| (earlier, made.now(round))));
+        }
+        Ok(MadeBefore {
+            dir: node.dir.clone(),
+            own: Reads::new(&node.spec.outputs, &[], false)?,
+            seen,
+        })
+    }
+
+    fn changed_output(&mut self, index: usize) -> Option<String> {
+        let round = self.hashes.round();
+        let before = self.made_before.remove(&index)?;
+        before.seen.iter().find_map(|(earlier, seen)| {
+            let now = self.made.get_mut(earlier)?.now(round);
+            before.first_change(seen, &now)
+        })
     }
 
     fn reads_of(&mut self, wanted: &Arc<Hashed>) -> Result<Arc<Reads>> {
@@ -1327,7 +1368,8 @@ impl Scheduler<'_> {
     fn note_outputs(&mut self, index: usize, node: &Node, record: &Record) {
         let outputs = record.outputs.iter().chain(record.links.keys());
         let outputs = outputs.map(|path| node.dir.join(path));
-        drop(self.made.insert(index, outputs.collect()));
+        let made = Made::new(outputs.collect(), self.hashes.round());
+        drop(self.made.insert(index, made));
     }
 
     fn keys_to_drop(&mut self, index: usize) -> Vec<String> {
@@ -1936,6 +1978,7 @@ pub(crate) fn execute(
         witness: Witness::default(),
         scenes: BTreeMap::new(),
         made: BTreeMap::new(),
+        made_before: BTreeMap::new(),
     };
     let mut out = stdout();
     writeln!(

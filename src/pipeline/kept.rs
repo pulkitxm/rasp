@@ -73,6 +73,60 @@ fn read(wanted: &Hashed, keeps: bool) -> Result<Content> {
     cache::hash_folder(wanted, keeps)
 }
 
+fn are_as_before(files: &[(PathBuf, Look)]) -> bool {
+    let is_same = |(path, before): &(PathBuf, Look)| look(path) == *before;
+    if rasp_write::has_workers() {
+        files.par_iter().all(is_same)
+    } else {
+        files.iter().all(is_same)
+    }
+}
+
+pub(super) type Seen = Arc<[(PathBuf, Look)]>;
+
+fn seen_now(paths: Vec<PathBuf>) -> Seen {
+    let seen = |path: PathBuf| {
+        let look = look(&path);
+        (path, look)
+    };
+    let all: Vec<(PathBuf, Look)> = if rasp_write::has_workers() {
+        paths.into_par_iter().map(seen).collect()
+    } else {
+        paths.into_iter().map(seen).collect()
+    };
+    all.into()
+}
+
+#[derive(Debug)]
+pub(super) struct Made {
+    seen: Seen,
+    round: usize,
+}
+
+impl Made {
+    pub(super) fn new(paths: Vec<PathBuf>, round: usize) -> Self {
+        Self {
+            seen: seen_now(paths),
+            round,
+        }
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.seen.is_empty()
+    }
+
+    pub(super) fn now(&mut self, round: usize) -> Seen {
+        if self.round != round {
+            self.round = round;
+            if !are_as_before(&self.seen) {
+                let paths = self.seen.iter().map(|(path, _)| path.clone());
+                self.seen = seen_now(paths.collect());
+            }
+        }
+        Arc::clone(&self.seen)
+    }
+}
+
 #[derive(Debug)]
 struct Kept {
     content: Arc<Content>,
@@ -113,12 +167,12 @@ impl Kept {
 
     fn is_as_before(&self) -> bool {
         let is_same_folder = |(path, before): &(PathBuf, Mark)| mark(path) == *before;
-        let is_same_file = |(path, before): &(PathBuf, Look)| look(path) == *before;
-        if rasp_write::has_workers() {
-            self.folders.par_iter().all(is_same_folder) && self.files.par_iter().all(is_same_file)
+        let are_same_folders = if rasp_write::has_workers() {
+            self.folders.par_iter().all(is_same_folder)
         } else {
-            self.folders.iter().all(is_same_folder) && self.files.iter().all(is_same_file)
-        }
+            self.folders.iter().all(is_same_folder)
+        };
+        are_same_folders && are_as_before(&self.files)
     }
 }
 
@@ -206,6 +260,10 @@ impl Default for Hashes {
 impl Hashes {
     pub(super) fn is_empty(&self) -> bool {
         self.fresh.is_empty()
+    }
+
+    pub(super) const fn round(&self) -> usize {
+        self.round
     }
 
     pub(super) fn clear(&mut self) {
@@ -465,7 +523,7 @@ mod tests {
     use std::time::Duration;
 
     use super::super::Hashed;
-    use super::{Clock, Content, Hashes, cache};
+    use super::{Clock, Content, Hashes, Made, cache};
 
     fn write(top: &Path, name: &str, text: &str) {
         fs::create_dir_all(top.join(name).parent().unwrap()).unwrap();
@@ -622,6 +680,26 @@ mod tests {
             assert_eq!(after_a_task(&mut reads), real(&project));
         }
         assert_eq!(reads.len(), 2);
+    }
+
+    #[test]
+    fn many_tasks_look_once_in_a_round_at_what_a_task_before_them_made() {
+        let dir = repository();
+        let paths = ["ui/made/api.json", "ui/src/made/c.js"].map(|name| dir.path().join(name));
+        let mut made = Made::new(paths.to_vec(), 1);
+        let first = made.now(1);
+        write(dir.path(), "ui/made/api.json", "[1, 2]");
+        let in_the_same_round = (0..500).filter(|_| Arc::ptr_eq(&first, &made.now(1)));
+        assert_eq!(in_the_same_round.count(), 500);
+        let second = made.now(2);
+        let pairs = first.iter().zip(second.iter());
+        let changed: Vec<bool> = pairs.map(|(before, now)| before != now).collect();
+        assert_eq!(changed, [true, false]);
+        for round in 3..50 {
+            assert!(Arc::ptr_eq(&second, &made.now(round)), "{round}");
+        }
+        fs::remove_file(&paths[1]).unwrap();
+        assert_ne!(second[1], made.now(50)[1]);
     }
 
     #[test]
