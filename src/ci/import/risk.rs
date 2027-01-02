@@ -547,6 +547,7 @@ pub(super) struct Root {
     path: PathBuf,
     allow: Rc<[String]>,
     ignored: Rc<RefCell<BTreeMap<String, bool>>>,
+    tracked: Rc<OnceCell<Vec<String>>>,
 }
 
 impl Root {
@@ -555,6 +556,7 @@ impl Root {
             path: path.to_path_buf(),
             allow: allow.into(),
             ignored: Rc::default(),
+            tracked: Rc::default(),
         }
     }
 
@@ -628,6 +630,7 @@ impl Project {
         Self {
             root: Some(root.path.clone()),
             allow: Rc::clone(&root.allow),
+            tracked: Rc::clone(&root.tracked),
             dir: dir.map_or_default(PathBuf::from),
             ..Self::default()
         }
@@ -766,10 +769,15 @@ impl Project {
             .insert((self.dir.clone(), what.to_owned()))
     }
 
-    fn git(&self, args: &[&str]) -> Vec<String> {
-        let root = self.root.as_deref();
-        let found = root.and_then(|root| crate::hooks::git::look(root, args).ok());
-        found.map_or_default(|found| crate::hooks::git::listed(&found.stdout))
+    fn tracked(&self) -> &[String] {
+        self.tracked.get_or_init(|| {
+            let root = self.root.as_deref();
+            let found =
+                root.and_then(|root| crate::hooks::git::look(root, &["ls-files", "-z"]).ok());
+            let mut files = found.map_or_default(|found| crate::hooks::git::listed(&found.stdout));
+            files.sort_unstable();
+            files
+        })
     }
 
     #[cfg(unix)]
@@ -798,11 +806,7 @@ impl Project {
         if inside.is_empty() || inside.contains('\0') {
             return false;
         }
-        let all = self.tracked.get_or_init(|| {
-            let mut files = self.git(&["ls-files", "-z"]);
-            files.sort_unstable();
-            files
-        });
+        let all = self.tracked();
         let listed = |folder: &str| -> Vec<&String> {
             let prefix = format!("{folder}/");
             let start = all.partition_point(|file| file.as_str() < folder);
@@ -1090,7 +1094,7 @@ impl Project {
     }
 
     fn packages(&self) -> Vec<Self> {
-        self.git(&["ls-files", "-z"])
+        self.tracked()
             .iter()
             .filter_map(|file| file.strip_suffix("package.json"))
             .filter(|dir| dir.is_empty() || dir.ends_with('/'))
