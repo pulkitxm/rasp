@@ -163,10 +163,12 @@ fn find_script_closing_angle(source_text: &str, pointer: usize) -> Option<usize>
     None
 }
 
+const MOST_UNCLOSED_TAGS: u8 = 8;
+
 #[derive(Default)]
 struct Unclosed<'a> {
     has_comment: bool,
-    has_tag: bool,
+    tags: u8,
     texts: Vec<&'a str>,
 }
 
@@ -188,7 +190,7 @@ fn find_script_start<'a>(
             let length = (!unclosed.has_comment).then(|| length_of_comment(rest)).flatten();
             unclosed.has_comment = length.is_none();
             length
-        } else if reads_tags && !unclosed.has_tag {
+        } else if reads_tags && unclosed.tags < MOST_UNCLOSED_TAGS {
             let length = length_before_a_script(rest, unclosed, &mut passed);
             reads_tags = length.is_some();
             length
@@ -213,7 +215,7 @@ fn length_before_a_script<'a>(
         return Some(1);
     }
     let Some(length) = find_script_closing_angle(rest, 1) else {
-        unclosed.has_tag = true;
+        unclosed.tags += 1;
         return None;
     };
     let (tag, after) = rest.split_at(length + 2);

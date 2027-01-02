@@ -250,6 +250,16 @@ fn a_script_inside_a_comment_is_left_out() {
 }
 
 #[test]
+fn a_tag_that_never_ends_hides_no_later_quote_around_a_script() {
+    let text = "<template>\n<p>a <b it's</p>\n</template>\n<script>\nexport const a = 1;\n</script>\n<p title=\"<script>debugger;</script>\">Tea</p>\n";
+    for file in ["a.vue", "a.svelte", "a.astro"] {
+        let dir = folder(&[RULES, (file, text)]);
+        let (code, said) = lint(dir.path(), &[]);
+        assert_eq!(code, Some(0), "{file}: {said}");
+    }
+}
+
+#[test]
 fn the_escape_that_keeps_a_script_open_stays() {
     let text = "<script>\ndocument.write(\"<script src='a.js'><\\/script>\");\n</script>\n";
     for file in ["a.vue", "a.svelte", "a.astro"] {
