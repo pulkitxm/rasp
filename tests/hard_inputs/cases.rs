@@ -603,6 +603,13 @@ pub(crate) const WIDE: &[Case] = &[
     ),
     many(
         "a.ts",
+        "constructors_in_comments",
+        "",
+        "// constructor\n",
+        "class A {}\n",
+    ),
+    many(
+        "a.ts",
         "non_null_members_after_a_call",
         "x = a.b()",
         ".property_number_§!",

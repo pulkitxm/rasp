@@ -14,6 +14,7 @@ pub fn lost_word(program: &Program<'_>) -> Option<&'static str> {
     }
     let mut constructors = WrongConstructors {
         candidates: memmem::find_iter(program.source_text.as_bytes(), "constructor")
+            .filter(|key| comment_around(program, key + 1).is_none())
             .filter_map(|key| Some((wrong_word_before(program, key)?, key)))
             .collect(),
         found: false,
@@ -48,14 +49,18 @@ fn code_after<'a>(program: &Program<'a>, mut at: usize) -> &'a str {
     }
 }
 
+fn comment_around(program: &Program<'_>, at: usize) -> Option<usize> {
+    let next = program.comments.partition_point(|comment| (comment.span.start as usize) < at);
+    let last = program.comments[next.checked_sub(1)?].span;
+    (last.end as usize >= at).then_some(last.start as usize)
+}
+
 fn wrong_word_before(program: &Program<'_>, key: usize) -> Option<usize> {
     let mut rest = program.source_text[..key].trim_end();
     loop {
-        let end = rest.len();
-        let next = program.comments.partition_point(|comment| (comment.span.start as usize) < end);
-        let start = match next.checked_sub(1).map(|last| program.comments[last].span) {
-            Some(comment) if comment.end as usize >= end => comment.start as usize,
-            _ => {
+        let start = match comment_around(program, rest.len()) {
+            Some(start) => start,
+            None => {
                 let start = rest.trim_end_matches(|c: char| c.is_ascii_alphabetic()).len();
                 match &rest[start..] {
                     "const" | "in" | "out" => return Some(start),
@@ -77,8 +82,9 @@ impl<'a> Visit<'a> for WrongConstructors {
     fn visit_method_definition(&mut self, method: &MethodDefinition<'a>) {
         let start = method.decorators.last().map_or(method.span.start, |last| last.span.end);
         let key = method.key.span().start as usize;
+        let candidate = self.candidates.binary_search_by_key(&key, |&(_, at)| at);
         self.found |= method.kind.is_constructor()
-            && self.candidates.iter().any(|&(word, at)| at == key && word >= start as usize);
+            && candidate.is_ok_and(|found| self.candidates[found].0 >= start as usize);
         walk::walk_method_definition(self, method);
     }
 }
