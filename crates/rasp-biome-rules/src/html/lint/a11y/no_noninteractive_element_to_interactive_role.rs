@@ -80,11 +80,9 @@ impl Rule for NoNoninteractiveElementToInteractiveRole {
         let role_attribute_static_value = role_attribute.as_static_value()?;
         let role_attribute_value = role_attribute_static_value.text();
 
-        // Exception: role `treeitem` is allowed on `<li>`
-        // Reason: `treeitem` has the superclass role `listitem`, which means it is made to be used on `<li>`
-        // Ref: https://w3c.github.io/aria/#treeitem
-        // Ref: https://www.w3.org/WAI/ARIA/apg/patterns/treeview/examples/treeview-1a/
-        if tag_kind == Some(T![li]) && role_attribute_value == "treeitem" {
+        let name = node.tag_name()?.text().to_ascii_lowercase();
+        let role = role_attribute_value.trim();
+        if roles_of(&name).contains(&role) {
             return None;
         }
 
@@ -138,6 +136,41 @@ impl Rule for NoNoninteractiveElementToInteractiveRole {
 
 /// `<div>` and `<span>` are neither interactive nor non-interactive without a
 /// role, so they are not reported here.
+fn roles_of(element: &str) -> &'static [&'static str] {
+    match element {
+        "ul" | "ol" | "menu" => &[
+            "listbox",
+            "menu",
+            "menubar",
+            "radiogroup",
+            "tablist",
+            "toolbar",
+            "tree",
+            "treegrid",
+        ],
+        "li" => &[
+            "menuitem",
+            "menuitemcheckbox",
+            "menuitemradio",
+            "option",
+            "radio",
+            "row",
+            "separator",
+            "tab",
+            "treeitem",
+        ],
+        "nav" => &["menu", "menubar", "tablist"],
+        "table" | "tbody" | "thead" | "tfoot" => &["grid", "treegrid", "listbox", "rowgroup"],
+        "tr" => &["row", "option"],
+        "td" | "th" => &["gridcell", "columnheader", "rowheader"],
+        "fieldset" => &["radiogroup"],
+        "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => &["tab"],
+        "hr" => &["separator"],
+        "progress" | "meter" => &["progressbar"],
+        _ => &[],
+    }
+}
+
 const ROLE_SENSITIVE_ELEMENTS: TokenSet<HtmlSyntaxKind> = token_set!(T![div], T![span]);
 
 pub struct RuleState {
