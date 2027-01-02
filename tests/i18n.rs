@@ -1847,3 +1847,54 @@ fn extract_writes_placeholders_as_the_library_reads_them() {
     assert_eq!(catalog.as_object().unwrap().len(), 1, "{catalog}");
     assert!(component.contains("t(\"old\", { name })"), "{component}");
 }
+
+#[test]
+fn extract_writes_the_characters_that_a_page_shows() {
+    let text = "Fish &amp; chips&nbsp;today &hellip;";
+    let shown = "Fish & chips\u{a0}today \u{2026}";
+    let vue = format!("<template>\n  <p alt='A &quot;cat&quot;'>{text}</p>\n</template>\n");
+    let jsx = format!("export const A = () => <p alt=\"A &quot;cat&quot;\">{text}</p>;\n");
+    for (file, component) in [("src/A.vue", vue), ("src/A.jsx", jsx)] {
+        let (catalog, component, _) = extracted("{}", "{}", (file, &component));
+        assert_eq!(catalog["a"]["fishChipsToday"], shown, "{file}: {catalog}");
+        assert_eq!(catalog["a"]["aCat"], "A \"cat\"", "{file}: {catalog}");
+        assert!(component.contains("a.fishChipsToday"), "{component}");
+    }
+}
+
+#[test]
+fn extract_escapes_what_a_message_would_read_as_syntax() {
+    let vue = (
+        "src/A.vue",
+        "<template>\n  <p>Use a | b or @home {curly} {{ name }}</p>\n</template>\n",
+    );
+    let package = r#"{"dependencies":{"vue-i18n":"9"}}"#;
+    let (catalog, component, _) = extracted(package, "{}", vue);
+    let expected = "Use a {'|'} b or {'@'}home {'{'}curly{'}'} {name}";
+    assert_eq!(catalog["a"]["useABOrHome"], expected, "{catalog}");
+    assert!(
+        component.contains("$t('a.useABOrHome', { name })"),
+        "{component}"
+    );
+
+    let jsx = (
+        "src/A.jsx",
+        "export const A = ({ name }) => <p>Delete &#39;{name}&#39; &#123;now&#125;</p>;\n",
+    );
+    let package = r#"{"dependencies":{"next-intl":"3"}}"#;
+    let (catalog, ..) = extracted(package, "{}", jsx);
+    assert_eq!(
+        catalog["a"]["delete"], "Delete ''{name}' '{now}'",
+        "{catalog}"
+    );
+}
+
+#[test]
+fn a_bar_in_quotes_is_no_plural_form_of_vue() {
+    let dir = project();
+    let d = dir.path();
+    write(d, "package.json", r#"{"dependencies":{"vue-i18n":"9"}}"#);
+    write(d, "locales/en.json", r#"{"a":"Yes {'|'} no, {name}"}"#);
+    write(d, "locales/de.json", r#"{"a":"Ja {'|'} nein, {name}"}"#);
+    drop(code(d, &["i18n", "check"], 0));
+}
